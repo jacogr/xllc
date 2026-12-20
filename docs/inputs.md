@@ -59,6 +59,8 @@ Python reuses its own ordered traversal for the supported source subset. This op
 
 Stage depfiles only for successful full builds. Protect existing output on failure. Two independent renames cannot commit atomically together. Stage both first, retain the previous dependency file for rollback and publish the primary output last. If rollback fails invalidate the sidecar and force regeneration. Reject colliding output and sidecar paths.
 
+The [C track](bindings.md#discovery-and-lowering) shares disk inputs across declaration catalogues while keeping traversal state and declaration indices separate. Track explicit archives as link inputs only.
+
 ## Named bytes
 
 ```llvm

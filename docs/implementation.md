@@ -185,17 +185,6 @@ Keep combined fallible optionals, arbitrary call chaining, specialized code gene
 - Keep byte-prefix literals, interpolation, user macros, general infix expressions and whole-program inference out until workloads justify them. String manipulation belongs in XLLC libraries initially.
 - Keep arbitrary indirect, variadic and special-ABI calls in LLVM. Modules, separate compilation, direct bitcode emission and LLVM parser modifications are outside the bootstrap.
 
-### Embedding files and importing C declarations
+## External declarations
 
-Follow the [input plan](inputs.md) for embedded assets. Keep selective C imports separate.
-
-For now, use `&include` with curated declarations like [libc.xlls](../src/lib/libc.xlls). After self-hosting, ship maintained bindings grouped by C header and target so projects can reuse them. Start with **explicit selective imports**. The spelling is provisional.
-
-```llvm
-&include-c <stdlib.h> exit
-&include-c <stdio.h> fopen, fclose
-```
-
-Pass 1 looks up each requested name in the bundled declarations for the target. Register only those symbols in the signature table and emit each declaration once across the module. The first line alone adds just `@exit`. Diagnose missing names at the import and point to both sites for conflicting declarations. Defer whole-header imports and automatic selection based on uses.
-
-Embedding could package the bindings with the compiler. If maintaining them becomes costly, try a separate Clang-based generator that writes reviewable `.xlls` for a given target, header search path and set of defines. Flag unsupported macros, layouts and calling conventions for manual binding or a C wrapper. Importing arbitrary headers would still require a C frontend and the appropriate target headers. Both features remain outside the expansion track.
+The [C track](native-plan.md#external-bindings) uses [file-local imports and declaration catalogues](bindings.md). Keep [embedded assets](inputs.md) separate. Catalogue packaging is an evaluation after self-hosting. The bootstrap continues using ordinary includes.

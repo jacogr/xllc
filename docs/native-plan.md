@@ -9,7 +9,7 @@ This is the implementation issue index. The [existing delivery history](implemen
 
 ## Order and gates
 
-1. [E13](https://github.com/jacogr/xllc/issues/71) established external reproduction and [V1a](https://github.com/jacogr/xllc/issues/128) delivered the independent process library. V1b and L0 can now proceed in parallel. Prioritize V → S, with no dependency on L, D, P, F or ownership.
+1. [E13](https://github.com/jacogr/xllc/issues/71) established external reproduction and [V1a](https://github.com/jacogr/xllc/issues/128) delivered the independent process library. V1b and L0 can now proceed in parallel. Prioritize V → S, with no dependency on L, D, P, F, C or ownership.
 2. Allow any ready L increment alongside V and S when edits are independent. Coordinate changes to the harness, CLI, diagnostics and the shared `@emit.module` boundary. Keep syntax pilots in fixtures. Compare the same revision and selected host root while investigating reproduction failures.
 3. After V4, S1 builds intermediate A from Python and final B with A. S2 compares A and B expanding the same sources with the same host root and toolchain, tests B and verifies another rebuild from B. Reach this first fixpoint before migrating live sources. A compiler built by Python can run language fixtures before this point. That alone does not demonstrate self-hosting.
 4. S3 makes B the routine development compiler once S2 is reliable. It can land independently of R1. A clean checkout must always rebuild through Python and LLVM. No previous XLLC binary, downloaded seed or checked-in compiler artifact is required. Local incremental reuse is optional.
@@ -122,6 +122,21 @@ Keep the existing Make entry points and test harness. Check the intended target 
 | [D5](https://github.com/jacogr/xllc/issues/177) | [D4](https://github.com/jacogr/xllc/issues/175) | Link executables through Clang. Preserve ordered -l, -L and `--link-input` arguments. Test an external object and archive, missing library, executable permissions and old output on failure. |
 | [D6](https://github.com/jacogr/xllc/issues/180) | [D5](https://github.com/jacogr/xllc/issues/177) | Forward explicit driver arguments and report verbose invocations. Verify one argv element per flag, spaces, phase routing, output safeguards and separate stderr. |
 | [D7](https://github.com/jacogr/xllc/issues/196) | [D6](https://github.com/jacogr/xllc/issues/180), [D3](https://github.com/jacogr/xllc/issues/173), [P0c](https://github.com/jacogr/xllc/issues/191) | Save `build.json` and raw tool stderr automatically. Share the report writer and serialize once for both destinations. Check failure, incomplete artifacts, paths and no duplicate stats file. |
+
+## External bindings
+
+See the [catalogue contract](bindings.md). C1 can start with ordinary declaration fixtures after E13. Keep catalogue work outside the compiler root and clear of S and L changes to the same lookup code. F1 enables isolated collection. C3 can use external linking before D5. C4a and C4b can proceed independently. F2 and P0c enable the combined dependency and reporting checks. C5 evaluates packaging after S2 and embedding. No C issue requires Python language changes or gates V, S, L, O or R.
+
+| Issue | Needs | Scope and acceptance |
+|---|---|---|
+| [C1](https://github.com/jacogr/xllc/issues/209) | [E13](https://github.com/jacogr/xllc/issues/71) | Prepare target-aware C binding fixtures. Assemble unchanged LLVM fragments and check the maintained host interfaces. |
+| [C2a](https://github.com/jacogr/xllc/issues/210) | [C1](https://github.com/jacogr/xllc/issues/209), [F1](https://github.com/jacogr/xllc/issues/183) | Collect isolated declaration catalogues and export mappings. Preserve default names beside aliases and keep declarations private until selected. |
+| [C2b](https://github.com/jacogr/xllc/issues/211) | [C2a](https://github.com/jacogr/xllc/issues/210) | Resolve file-local import namespaces and qualified uses. Check file-local visibility, forward references, merged providers and quoted LLVM names. |
+| [C3](https://github.com/jacogr/xllc/issues/212) | [C2b](https://github.com/jacogr/xllc/issues/211) | Lower imported calls and function addresses to canonical LLVM symbols. Prove one physical declaration across calls, globals and function pointers. Diagnose ABI conflicts. |
+| [C4a](https://github.com/jacogr/xllc/issues/213) | [C3](https://github.com/jacogr/xllc/issues/212) | Expose import provenance through inspect. Compare used and available symbols, import origins and stable inspection locations. |
+| [C4b](https://github.com/jacogr/xllc/issues/214) | [C3](https://github.com/jacogr/xllc/issues/212), [D5](https://github.com/jacogr/xllc/issues/177) | Activate catalogue link requirements at first use. Test shared exports in both import orders, library search, relative archives, inactive providers and failed links. |
+| [C4c](https://github.com/jacogr/xllc/issues/215) | [C4a](https://github.com/jacogr/xllc/issues/213), [C4b](https://github.com/jacogr/xllc/issues/214), [F2](https://github.com/jacogr/xllc/issues/184), [P0c](https://github.com/jacogr/xllc/issues/191) | Report catalogue inputs and track link dependencies. Compare inspection with reports and depfiles across catalogue edits and link inputs. |
+| [C5](https://github.com/jacogr/xllc/issues/217) | [C4c](https://github.com/jacogr/xllc/issues/215), [F5](https://github.com/jacogr/xllc/issues/187), [S2](https://github.com/jacogr/xllc/issues/137) | Evaluate packaging maintained bindings with the compiler. Compare disk and embedded providers before deciding on compiler adoption. |
 
 ## Compiler adoption (R)
 

@@ -1,0 +1,122 @@
+<!--
+Copyright (c) 2026 xllc contributors
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
+
+# External declaration catalogues
+
+The planned [C track](native-plan.md#external-bindings) lets a source file name external functions through a local namespace. Each declaration keeps the actual LLVM symbol. An import makes the interface available, a qualified use selects a declaration, and the final link supplies its implementation.
+
+## Using a library
+
+A library can ship the following files together. The consumer can also maintain the binding alongside a third-party library.
+
+```text
+project/
+  src/main.xlls
+  vendor/foo/foo.xlls
+  vendor/foo/generated/foo.ll
+  vendor/foo/lib/libfoo.a
+```
+
+```llvm
+; vendor/foo/generated/foo.ll — ordinary LLVM, independently assemblable
+declare ptr @foo_create()
+declare void @foo_destroy(ptr)
+declare i32 @foo_process(ptr, ptr)
+declare i32 @foo_version()
+```
+
+```llvm
+; vendor/foo/foo.xlls — XLLC interface over the unchanged declarations
+&include "generated/foo.ll"
+&link file "lib/libfoo.a"
+
+&export @foo_create as @create
+&export @foo_destroy as @destroy
+&export @foo_process as @process
+```
+
+```llvm
+; src/main.xlls — process one message and release the context
+&import "../vendor/foo/foo.xlls" as foo
+
+; Return an error if the library cannot create a context.
+define i32 @main() {
+    ~ctx: ptr = @foo::create()
+    ; Avoid calling the processor with a null context.
+    &if icmp eq ptr ~ctx, null {
+        &ret 1
+    }
+    ~result: i32 = @foo::process(~ctx, &"hello")
+    @foo::destroy(~ctx)
+    &ret ~result
+}
+```
+
+With C4b and D5, `xllc build src/main.xlls -o main` uses the archive relative to foo.xlls. Before driver integration, link the emitted module externally with the same archive. The archive must supply the actual ABI-compatible definitions. A header or declaration alone cannot satisfy the linker.
+
+A catalogue can instead contain declarations inline and request a library by name with `&link "foo"`. Supply a search directory with `-Lvendor/foo/lib`. Keep the same .xlls extension for implementation and interface files. Loading through `&import` selects catalogue mode. `&include` composes ordinary source, and `&embed` incorporates bytes.
+
+## Names and exports
+
+```llvm
+; All three imports contribute to one namespace in this file.
+&import <stdlib.h> as libc
+&import <string.h> as libc
+&import <stdio.h> as libc
+
+; The function address is a use even without a direct call.
+@release_callback = internal constant ptr @libc::free
+
+; Only malloc and free are required by this example.
+define ptr @allocate(i64 %bytes) {
+    &ret @libc::malloc(%bytes)
+}
+```
+
+Use standalone module-scope directives. Angle brackets select a shipped target-aware binding by header key. Quoted paths select a user catalogue relative to the importing source. Apply the existing include path rules to file requests, including nested includes relative to their own containing file. No C header search, macro expansion or host header parsing. The initial binding format accepts ordinary external function declarations, relative includes of declaration fragments, export mappings and link requirements. Reject definitions, executable code, nested catalogue imports and unsupported declaration forms with located corrections. Use simple case-sensitive identifier components for the namespace and exposed name initially. An LLVM identifier that cannot be exposed directly needs an explicit representable alias.
+
+Every eligible declaration is exposed under its physical name by default. `&export @physical as @local` replaces only that entry. It refers to the declaration's original name regardless of order. Other declarations retain their default names. In the example `@foo::create` refers to `@foo_create`, `@foo::foo_version` remains available, and `@foo::foo_create` is unavailable. Diagnose unknown mapping targets, contradictory mappings and collisions with default names. Do not generate wrappers, LLVM aliases, renamed definitions or symbol mangling. No import lists or implicit unqualified lookup.
+
+A namespace belongs to the physical source containing the directive and is visible throughout that file, including before the directive. It never leaks to the including file, included files or siblings. Repeating an identical registration is harmless. Several catalogues may contribute to a namespace. A second source can import stdlib.h as `mem`, use `@mem::free` and share the same declaration as `@libc::free`. A source may bind the same catalogue under several names. Preserve ordinary module-wide visibility for explicit LLVM declarations and definitions.
+
+## Discovery and lowering
+
+1. Share [immutable inputs](inputs.md) and canonical file resolution. Index a catalogue once per provider, target and identity. Build a separate declaration table using the existing collector, spans and signature records. Keep catalogue traversal and include-once state separate from the main module and other catalogues. A shared file can supply bytes to each without suppressing a later visit. Retain the physical origin of each declaration, including those from nested fragments.
+2. Collect source-local registrations as ordered rows containing source ID, namespace, provider ID and directive span. Linear search suffices initially. During pass 1 retain spans of qualified references in headers, bodies and global operands. Resolve after collecting registrations and explicit declarations. Preserve the shallow inspection scan. Skip comments, strings and quoted identifiers. `@libc.free` and `@"libc::free"` remain ordinary LLVM names.
+3. Look up the exposed name only among that source's registered providers. Reject unknown namespaces, missing exports and ambiguous physical targets at the use, with related sites and a suggested import or rename. When several providers expose the same name for one compatible physical symbol, retain every matching registration in local import order. Validate the entire match set before activating any provider for this use. Distinct namespaces can expose different physical functions with the same short name.
+4. Register only selected functions in the ordinary module index by physical symbol. Reuse an existing compatible declaration, or create one external declaration in deterministic first-use order. Preserve the original ABI and authored attributes. Compare lowered result, parameters, variadic flag, calling convention and ABI-relevant attributes. Reject uncertain compatibility, conflicting managed contracts, incompatible declarations and occupied names including unrelated internal definitions or globals. Report both origins. An unused catalogue member never reserves a module name.
+5. Pass 2 uses the resolved signature for shorthand calls. In native operands replace only the qualified identifier through the mapped edit stack. A function pointer, callback argument, comparison, global initializer or native variadic call selects the same underlying symbol. Preserve native call arguments and attributes. An ordinary unqualified reference never activates a catalogue entry. Leave indirect calls and C variadic promotions to explicit LLVM.
+
+```llvm
+; Representative operands within a function that imports libc.
+~release: ptr = @libc::free
+call void @register_cleanup(ptr @libc::free)
+%same = icmp eq ptr %callback, @libc::free
+call i32 (ptr, ...) @libc::printf(ptr &"%d\0A", i32 42)
+```
+
+## Linking and provenance
+
+Collect `&link "foo"` and `&link file "lib/libfoo.a"` as structured requirements. Process qualified references in composed source order, including address-only uses. For each successful lookup, activate every matching provider in that file and namespace in import order, even when reusing an existing LLVM declaration. Append each catalogue’s requirements at its first activation only. Repeated imports, aliases and subsequent uses never move or duplicate its list. Preserve order and repetitions within each list. A mere import does not activate a catalogue.
+
+For example, A and B both expose `@foo::open` as `@foo_open`. A requests libraries a1 and a2, B requests b. With A imported first, one use contributes a1, a2, b and emits one declaration. Reversing the imports contributes b, a1, a2. If B was activated earlier through another alias, b retains its earlier position. Attribute the selected name to both matching registrations in inspection, retain both binding origins for the single physical declaration and associate each requirement with its originating directive in reports. A third provider contributing only an unrelated name stays inactive.
+
+Start with the generated object, ordered explicit link arguments and then catalogue requirements. Use direct driver inputs for more complex archive ordering. Restrict names to library identities and files to resolved paths, never arbitrary option strings or shell commands. Treat third-party bindings and libraries as trusted build inputs.
+
+Only executable linking consumes requirements. Check, inspection, bitcode and object generation need no installed implementation library. Surface requirements for external build systems. Preserve existing output on linker failure and identify the contributing directive. Use [driver reporting](driver.md#reporting) for tool results.
+
+Extend successful inspection with ordered registrations, including source index, namespace, provider key/path, site and selected exposed names. Report physical declarations once with binding origin and export mapping. Keep source indices navigable. A sample registration in the second example follows.
+
+```json
+{"source":0,"namespace":"libc","header":"stdlib.h","symbols":["free","malloc"]}
+```
+
+Record every on-disk catalogue and included fragment read in [reports and depfiles](inputs.md#reports-and-make), even when unused. Report active library requirements on non-linking outputs too. Only add an explicit archive as a link dependency when consumed. Preserve driver input order and avoid reading archives into the source inventory. Bundled bytes, if adopted, belong to the compiler build. Record provider version and target in consumer reports.
+
+## Boundaries
+
+Keep the bootstrap on ordinary includes such as [libc.xlls](../src/lib/libc.xlls). No Python import parser, new language dependency or previous compiler binary. Use isolated catalogues and fixtures until adoption is justified. Keep shipped declarations limited to maintained target ABIs. The first implementation covers external functions, including pointer arguments, returns and native variadics.
+
+Defer external globals, qualified type and constant imports, layout-sensitive records, implementation-module exports and automatic renaming of local definitions. A later separate Clang-based generator could translate vendor headers into reviewable .ll declarations plus .xlls mappings for a chosen target, include path and defines. Check ABI lowering and unsupported macros, inline functions and layouts explicitly. Use a C wrapper when necessary. Generating bindings and parsing arbitrary C headers are outside the initial compiler track.

@@ -257,6 +257,10 @@ Coalesce contiguous exact ranges from the same file, adjacent generated ranges w
 
 Index line starts in the final output. Convert a located LLVM diagnostic to a byte offset using the tool's position conventions, binary-search the map, then use the source manager and existing diagnostic renderer. Keep generated locations explicit for unmappable errors and preserve verifier messages without locations. Exercise tabs, UTF-8, CRLF and EOF boundaries. Keep mapping internal and use the same emission path for `expand`, `check` and `build`.
 
+## External declaration catalogues
+
+The [C design](bindings.md#discovery-and-lowering) separates catalogue lookup by physical file and namespace from canonical module symbol lookup. Discover uses in pass 1 and reuse ordinary signature and mapped operand machinery in pass 2.
+
 ## Tool boundary
 
 Use a shared internal path from source to LLVM text to `llvm-as`. The Python executable exposes **only `build`**. It returns bitcode through the requested output file. Native Stage 2 exposes the [command and diagnostic contracts](tooling.md). Its `inspect` stops after declaration collection, `expand` after emission and `check` after verification without a persistent artifact. Through V4, Make orchestrates optimization and linking. D adds native driver support without changing the source-only bootstrap.
