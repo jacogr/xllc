@@ -223,6 +223,32 @@ define private i64 @type.digits(&unpack %Str %word) {
 	&ret ~n
 }
 
+; Recognize a native address-space pointer without erasing its layout or
+; treating it as a managed pointer annotation. Leave the space number to LLVM.
+define internal i1 @type.qualified_pointer(&ref %Type.Parser ~parser, %Span %range) {
+	~parts: %Type.Parts
+	; Only a complete pointer type can contribute an allocation stride.
+	&try @type.parts(&~parser, %range, &~parts)
+	; Reject trailing operands and missing address-space arguments.
+	&try icmp eq i64 ~parts.len, 3
+	; The keyword pair is distinct from a function type or a value.
+	&try @str.equal(@span.bytes(~parser.sources, ~parts.first[0]), &s"ptr")
+	; No other native pointer suffix has this grammar.
+	&try @str.equal(@span.bytes(~parser.sources, ~parts.first[1]), &s"addrspace")
+	%group = ~parts.first[2]
+	%text = @span.bytes(~parser.sources, %group)
+	&unpack %text
+	; Only strip a balanced pair of parentheses.
+	&try icmp eq i8 %text.data[0], '('
+	; Ignore trivia around the unsigned decimal address space.
+	&try @type.parts(&~parser, @type.interior(%group), &~parts)
+	; The group must contain a single numeric token.
+	&try icmp eq i64 ~parts.len, 1
+	%number = @span.bytes(~parser.sources, ~parts.span)
+	&unpack %number
+	&ret icmp eq i64 &(@type.digits(%number)), %number.len
+}
+
 ; Parse the shared count and element syntax for arrays and vector wrappers.
 ; A symbolic count keeps its source span alongside its resolved decimal extent.
 define private i1 @type.sequence(&ref %Type.Parser ~parser, &ref %Type ~out, i1 %vector, i1 %reference) {

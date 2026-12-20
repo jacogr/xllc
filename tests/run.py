@@ -2311,6 +2311,21 @@ def native_expand_literals():
 			sys.exit(f"native_expand_literals: wrong {bits}-bit layout: {folded!r}")
 
 	root.write_bytes(
+		b'target datalayout = "e-p:64:64-p1:32:32"\n'
+		b'; The measured pointer belongs to the narrower address space.\n'
+		b'define i64 @size() { &ret &sizeof(ptr addrspace(1)) }\n'
+		b'; Preserve the same element spelling inside a named array query.\n'
+		b'define i64 @array() {\n %n = &sizeof([4 x ptr addrspace(1)])\n ret i64 %n\n}\n')
+	ir = assemble(root)
+	if b"getelementptr (ptr addrspace(1), ptr null" not in ir or b"getelementptr [4 x ptr addrspace(1)], ptr null" not in ir:
+		# The null base stays in the default space while the element keeps its own.
+		sys.exit(f"native_expand_literals: lost address space: {ir!r}")
+	folded = subprocess.check_output([llvm / "opt", "-S", "-passes=instcombine", output, "-o", "-"])
+	if b"ret i64 4\n" not in folded or b"ret i64 16\n" not in folded:
+		# Applying the default pointer layout would produce 8 and 32 instead.
+		sys.exit(f"native_expand_literals: wrong address-space layout: {folded!r}")
+
+	root.write_bytes(
 		b'%Loop = &type { item: %Loop }\n'
 		b'%Scalable = &type { items: <vscale x 2 x i32> }\n'
 		b'@recursive = constant i64 &sizeof(%Loop)\n'
@@ -2325,6 +2340,8 @@ def native_expand_literals():
 			(b"'\\GG'", b"invalid_character"), (b'&s"\\0G"', b"invalid_string_escape"),
 			(b'&"\\F"', b"invalid_string_escape"), (b"&sizeof", b"invalid_sizeof"),
 			(b"&sizeof([i8])", b"unbounded_array"), (b"&sizeof(void)", b"unsized_type"),
+			(b"&sizeof(ptr addrspace(~n))", b"unsized_type"),
+			(b"&sizeof(ptr addrspace(1) null)", b"unsized_type"),
 			(b"&sizeof(42)", b"unsized_type"), (b"&sizeof(~n)", b"unsized_type"),
 			(b"&sizeof({ i8, <vscale x 2 x i32> })", b"unsized_type")):
 		# The first initializer cannot escape if a later constant fails.

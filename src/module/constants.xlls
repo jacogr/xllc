@@ -91,7 +91,10 @@ define private i1 @constant.fixed(&ref %FunctionEmitter ~work, &ref %Type ~typ) 
 	&if icmp eq i32 ~typ.kind, &Type.Native {
 		; A void result has no storage.
 		&if @str.equal(~typ.llvm, &s"void") { &ret false }
-		&ret or i1 &(@type.scalar(~typ.llvm)), &(@operand.member(~typ.llvm, &s"x86_mmx x86_amx"))
+		; Single-token native storage types need no further parsing.
+		&if or i1 &(@type.scalar(~typ.llvm)), &(@operand.member(~typ.llvm, &s"x86_mmx x86_amx")) { &ret true }
+		~parser: %Type.Parser = @type.init(~work.inputs.sources, ~work.inputs.diagnostics, &~work.arena)
+		&ret @type.qualified_pointer(&~parser, ~typ.span)
 	}
 	; Arrays, vectors and packed records carry their element separately.
 	&if icmp ne ptr ~typ.element, null { &ret @constant.fixed(&~work, ~typ.element) }
