@@ -347,15 +347,17 @@ define internal i1 @machine.render(&ref %Json ~out, &ref %Context ~ctx, i1 %succ
 	&try @json.field.string(&~out, &s"command", @machine.string(~run.command))
 	; Input inventory paths are canonical, unlike this requested root.
 	&try @json.field.string(&~out, &s"source", @machine.string(~run.source))
-	; Only explicit destinations have a path.
+	; Build records the derived destination even without an explicit path.
 	&if icmp ne ptr ~run.output, null {
 		; Retain the requested destination even when publication fails.
 		&try @json.field.string(&~out, &s"output", @machine.string(~run.output))
 	}
 	; Distinguish the existing bitcode and textual emitters.
 	&if icmp eq i32 &(@strcmp(~run.command, &"build")), 0 {
-		; Build currently publishes verified bitcode only.
-		&try @json.field.string(&~out, &s"emit", &s"bc")
+		; The plan can be valid even when a later stage is unavailable.
+		&try @json.field.string(&~out, &s"emit", ~run.plan.emit)
+		; Use the optimization spelling without its command-line dash.
+		&try @json.field.string(&~out, &s"optimization", ~run.plan.optimization)
 	} &elif icmp eq i32 &(@strcmp(~run.command, &"expand")), 0 {
 		; Expansion can stream its output without an explicit path.
 		&try @json.field.string(&~out, &s"emit", &s"ll")

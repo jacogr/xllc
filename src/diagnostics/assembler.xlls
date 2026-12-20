@@ -132,10 +132,7 @@ define internal void @asdiag.report(&ref %Diagnostics ~items, &ref %Section ~ir,
 	~item.unlocated = true
 	%tool = @buffer.view(&~result.executable)
 	@diagnostic.string(&~item, &s"executable", %tool)
-	~selection: %Str = &s"LLVM_BIN"
-	; Only a bare executable delegates lookup to PATH.
-	&if @str.equal(%tool, &s"llvm-as") { ~selection = &s"PATH" }
-	@diagnostic.string(&~item, &s"selection", ~selection)
+	@diagnostic.string(&~item, &s"selection", ~result.selection)
 	~item.message = @buffer.view(&~result.process.stderr)
 	%status = zext i32 ~result.process.code to i64
 	~reason: %Str
@@ -175,7 +172,7 @@ define internal void @asdiag.report(&ref %Diagnostics ~items, &ref %Section ~ir,
 	~detail: %Buffer = zeroinitializer
 	~item.help = &s"check LLVM_BIN or PATH"
 	; Retain the static fallback on allocation failure.
-	&if @asdiag.detail(&~detail, %tool, ~reason, ~result.process.code, ~selection) { ~item.help = @buffer.view(&~detail) }
+	&if @asdiag.detail(&~detail, %tool, ~reason, ~result.process.code, ~result.selection) { ~item.help = @buffer.view(&~detail) }
 	@diagnostics.add(&~items, &~item)
 	@buffer.destroy(&~detail)
 	&ret

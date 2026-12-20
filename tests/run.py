@@ -3739,7 +3739,7 @@ def native_depfile():
 				if not python.returncode or not python.stderr or python.stdout or snapshot() != before:
 					# Python must preserve both public names and remove all temporary files.
 					sys.exit(f"native_depfile: Python failed preservation for {code!r}: {python}")
-			result = run("build", entry, "-o", target, "--depfile", dep, *extra)
+			result = run("build", entry, "--emit=bc", "-o", target, "--depfile", dep, *extra)
 			if result.returncode != 1 or code not in result.stderr or snapshot() != before:
 				# Neither failure nor rollback can leave a newly published rule behind.
 				sys.exit(f"native_depfile: expected preserved outputs for {code!r}: {result}")
@@ -3782,6 +3782,121 @@ def native_depfile():
 				sys.exit(f"native_depfile: accepted invalid arguments: {args}")
 
 
+def native_driver():
+	"""Check output planning separately from actual verified bitcode publication."""
+	driver = (build / "xllc").resolve()
+	with tempfile.TemporaryDirectory(dir=build, prefix="driver ") as folder:
+		base = Path(folder).resolve()
+		sub = base / "source.dir"
+		sub.mkdir()
+		source = sub / "answer.v1.xlls"
+		good = b"define i32 @main() { ret i32 42 }\n"
+		source.write_bytes(good)
+		report = base / "report.json"
+		missing = str(base / "missing clang")
+		sdk = str(base / "host sdk")
+
+		def run(*args, status=0, **env):
+			"""Use a fresh report marker to distinguish usage errors from failed plans."""
+			report.write_bytes(b"old")
+			config = {**os.environ, "CLANG": missing, "SDKROOT": sdk, **env}
+			result = subprocess.run([driver, "build", "--report", report, *args], cwd=base,
+				env=config, capture_output=True, timeout=15)
+			if result.returncode != status or result.stdout or bool(result.stderr) != bool(status):
+				# Both usage and stage diagnostics belong exclusively on stderr.
+				sys.exit(f"native_driver: unexpected outcome: {result}")
+			if status == 2:
+				# Invalid options cannot authorize sidecar publication.
+				if report.read_bytes() != b"old":
+					# A stale report is preferable to overwriting an unvalidated path.
+					sys.exit(f"native_driver: usage touched report: {args}")
+				return result.stderr
+			doc = json.loads(report.read_bytes())
+			if doc["source"] != str(source) or doc["success"] != (status == 0):
+				# Option order must not leak into source identification.
+				sys.exit(f"native_driver: wrong source or success: {doc}")
+			return doc
+
+		def verified(path, *args):
+			"""Check real assembly under an unavailable Clang override."""
+			doc = run(*args)
+			tool, = doc["invocations"]
+			if (doc["output"] != path or doc["emit"] != "bc" or doc["optimization"] != "O0"
+					or tool["stage"] != "assemble" or tool["exit_code"] or Path(tool["argv"][0]).name != "llvm-as"
+					or not (base / path).read_bytes().startswith(b"BC")):
+				# The direct path must record only the actual assembler invocation.
+				sys.exit(f"native_driver: wrong direct route: {doc}")
+
+		verified("answer.v1.bc", "--emit=bc", source, "--depfile", "module.d")
+		if not (base / "module.d").read_bytes().startswith(b"answer.v1.bc: ") or (sub / "answer.v1.bc").exists():
+			# The derived basename belongs in the command directory and in the Make target.
+			sys.exit("native_driver: derived output or dependency target is misplaced")
+		verified("named.o", "-o", "named.o", "-O0", source, "--emit", "bc")
+		verified("result.custom", source, "--emit=bc", "-o", "result.custom")
+		verified("literal.bc", "-O0", source, "-o", "literal.bc")
+		verified("--stats", source, "-o", "--stats", "--emit=bc")
+
+		def unavailable(kind, output, *args, level="O0", selection="CLANG", executable=missing, **env):
+			"""A planned tool is diagnostic context and must never appear as an invocation."""
+			target = base / output
+			target.write_bytes(b"untouched")
+			doc = run(*args, status=1, **env)
+			error, = doc["diagnostics"]
+			facts = error["data"]
+			if (doc["invocations"] or error["code"] != "build_stage_unavailable" or doc["emit"] != kind
+					or doc["output"] != output or doc["optimization"] != level or target.read_bytes() != b"untouched"
+					or doc["failed_stage"] != ("optimize" if kind == "bc" else "codegen")
+					or facts["executable"] != executable or facts["selection"] != selection
+					or facts.get("sdkroot") != (sdk if sys.platform == "darwin" else None)):
+				# Selection must be literal and independent of tool availability.
+				sys.exit(f"native_driver: unexpected plan: {doc}")
+
+		unavailable("exe", "answer.v1", source)
+		for kind, suffix in (("exe", ""), ("ll", ".ll"), ("asm", ".s"), ("obj", ".o")):
+			# Explicit format controls default naming and inferred suffixes use only the basename.
+			unavailable(kind, "answer.v1" + suffix, "--emit=" + kind, source)
+			unavailable(kind, "source.dir/other" + suffix, source, "-o", "source.dir/other" + suffix)
+		unavailable("exe", "overridden.bc", source, "-o", "overridden.bc", "--emit=exe")
+		unavailable("obj", "object.bin", "--emit=obj", source, "-o", "object.bin", CLANG="",
+			LLVM_BIN="tools dir/", selection="LLVM_BIN", executable="tools dir/clang")
+		unavailable("ll", "text.ll", source, "-o", "text.ll", CLANG="", LLVM_BIN="", PATH="",
+			selection="PATH", executable="clang")
+		for level in ("O1", "O2", "O3", "Os", "Oz"):
+			# Optimized bitcode cannot silently fall back to O0 or truncate earlier output.
+			unavailable("bc", "optimized.bc", "-" + level, source, "-o", "optimized.bc", level=level)
+		for args, code in ((["-o", "bad.bin"], b"unknown_output_suffix"), (["--emit=so"], b"invalid_emit"),
+				(["--emit="], b"invalid_emit"), (["--emit", "bc", "--emit=ll"], b"invalid_emit"),
+				(["-O4"], b"invalid_optimization"), (["-Os", "-Oz"], b"invalid_optimization"),
+				(["--target=other"], b"unknown_option"), (["-o", ""], b"invalid_output_path"),
+				(["-o", "a.bc", "-o", "b.bc"], b"invalid_output_count")):
+			# Invalid arguments take precedence over a nonexistent source.
+			if code not in run("absent", *args, status=2):
+				# Pin the correction to the rejected part of the command.
+				sys.exit(f"native_driver: wrong usage error: {args}")
+
+		(base / "answer.v1.bc").write_bytes(b"original")
+		source.write_bytes(b"invalid IR\n")
+		doc = run(source, "--emit=bc", status=1)
+		tool, = doc["invocations"]
+		if (tool["stage"] != "assemble" or not tool["exit_code"] or doc["failed_stage"] != "assemble"
+				or (base / "answer.v1.bc").read_bytes() != b"original" or list(base.glob(".xllc-*"))):
+			# A real failed tool must leave both the default output and directory intact.
+			sys.exit(f"native_driver: failed publication: {doc}")
+		source.write_bytes(good)
+		(base / "link.bc").symlink_to(sub)
+		doc = run(source, "-o", "link.bc", status=1)
+		if doc["invocations"] or not (base / "link.bc").is_symlink():
+			# Replacing a directory symlink could hide the input directory.
+			sys.exit(f"native_driver: unsafe directory replacement: {doc}")
+		source.write_text('&include "../answer.v1.bc"\n')
+		(base / "answer.v1.bc").write_bytes(good)
+		doc = run("--emit=bc", source, status=1)
+		if (doc["diagnostics"][0]["code"] != "output_is_source" or doc["invocations"]
+				or (base / "answer.v1.bc").read_bytes() != good):
+			# Inference must not bypass the complete input inventory.
+			sys.exit(f"native_driver: lost an included input: {doc}")
+
+
 def native_build():
 	"""Check same-directory publication, preservation on failure and executable bitcode."""
 	driver = (build / "xllc").resolve()
@@ -3797,7 +3912,7 @@ def native_build():
 		def reject(code, *details, target=output, **env):
 			"""A rejected build may neither alter existing files nor leave a sibling behind."""
 			before = {p: p.read_bytes() if p.is_file() else None for p in root.rglob("*")}
-			result = subprocess.run([driver, "build", source, "-o", target], cwd=root,
+			result = subprocess.run([driver, "build", source, "--emit=bc", "-o", target], cwd=root,
 				env={**os.environ, **env}, capture_output=True, timeout=15)
 			if result.returncode != 1 or result.stdout or not all(
 					part in result.stderr for part in (b"error[" + code + b"]", *details)):
@@ -4435,7 +4550,7 @@ def native_stats():
 		compare(["check", source, "--json"], verified)
 		compare(["check", source, "--json"], verified, 1, LLVM_BIN=str(root))
 		compare(["build", source, "-o", output], [*verified, "publish"])
-		compare(["build", source, "-o", root], [*verified, "publish"], 1)
+		compare(["build", source, "--emit=bc", "-o", root], [*verified, "publish"], 1)
 		compare(["check"], [], 2)
 		# A literal output path remains a path even when another --stats enables timing.
 		compare(["expand", source, "-o", "--stats"], [*expanded, "publish"])
@@ -4536,10 +4651,10 @@ def native_cli():
 		(["unknown"], "unknown_command"),
 		(["--help", "--version"], "unexpected_arguments"),
 		(["build"], "invalid_input_count"),
-		(["build", "input"], "invalid_output_count"),
+		(["build", "--emit=bc"], "invalid_input_count"),
 		(["build", "input", "-o"], "invalid_output_count"),
-		(["build", "input", "--json"], "unexpected_arguments"),
-		(["build", "input", "-o", "out", "extra"], "invalid_output_count"),
+		(["build", "input", "--json"], "unknown_option"),
+		(["build", "input", "-o", "out", "extra"], "invalid_input_count"),
 		(["build", "--unknown", "-o", "out"], "unknown_option"),
 		(["check"], "invalid_input_count"),
 		(["check", "--unknown"], "unknown_option"),
@@ -4570,7 +4685,7 @@ def main():
 		generic_reserve, generic_locals, generic_receivers, generic_storage, erased_errors, generic_collections,
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
-			constants, constants_errors, native_cli, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_build, native_str, native_storage, native_process, native_assembler, native_source,
+			constants, constants_errors, native_cli, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_driver, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
 			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_indirect, native_allocation,

@@ -1,7 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&include "commands/verify.xlls"
+&include "commands/driver.xlls"
 &include "commands/expand.xlls"
 &include "commands/report.xlls"
 &include "context.xlls"
@@ -20,7 +20,7 @@ define private i32 @cli.usage(&ref %Context ~ctx, %Str %code, %Str %reason) {
 	~item.unlocated = true
 	~item.code = %code
 	~item.message = %reason
-	~item.help = &s"Usage: xllc inspect input.xlls [--json] | expand input.xlls [-o output.ll] | build input.xlls -o output.bc [--depfile PATH] | check input.xlls [--json] | --help | --version (source commands accept --stats and --report PATH)"
+	~item.help = &s"Usage: xllc inspect input.xlls [--json] | expand input.xlls [-o output.ll] | build input.xlls [-o PATH] [--emit=KIND] [-OLEVEL] [--depfile PATH] | check input.xlls [--json] | --help | --version (source commands accept --stats and --report PATH)"
 	@diagnostics.add(&~ctx.diagnostics, &~item)
 	&ret &Status.Usage
 }
@@ -39,46 +39,25 @@ define private i32 @cli.prepare(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv, %
 	&ret &Status.Success
 }
 
-; Validate output options before reading the source or creating a staging file.
-define private i32 @cli.emit(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv, i1 %build) {
+; Raw expansion never probes an LLVM tool or infers an output format.
+define private i32 @cli.expand(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) {
 	~output: ptr(i8) = null
-	; Build requires a destination even though expand can stream to stdout.
-	&if %build {
-		; Require the source before its output flag.
-		&if icmp ult i32 %argc, 3 { &ret @cli.usage(&~ctx, &s"invalid_input_count", &s"build expects one input file") }
-		; Never infer an output name in the bitcode-only driver.
-		&if icmp eq i32 %argc, 3 { &ret @cli.usage(&~ctx, &s"invalid_output_count", &s"build requires -o output.bc") }
-	}
 	~count: i32 = %argc
-	; Both commands accept exactly one trailing destination pair.
+	; Expansion accepts exactly one trailing destination pair.
 	&if icmp ugt i32 %argc, 3 {
 		; Reject unsupported options before processing the source.
 		&if icmp ne i32 &(@strcmp(%argv[3], &"-o")), 0 { &ret @cli.usage(&~ctx, &s"unexpected_arguments", &s"expected -o followed by an output file") }
 		; Check arity before reading the destination.
 		&if icmp ne i32 %argc, 5 { &ret @cli.usage(&~ctx, &s"invalid_output_count", &s"-o expects one output file") }
 		~output = %argv[4]
+		~ctx.report.output = ~output
 		~count = 3
 	}
-	; Both commands prepare the same source interfaces before emission.
-	&if %build {
-		; Path protection also runs when no timing or JSON report was requested.
-		&if icmp ne ptr ~ctx.inputs.requests.depfile, null {
-			~ctx.report.source = %argv[2]
-			~ctx.report.output = ~output
-		}
-		%prepared = @cli.prepare(&~ctx, ~count, %argv, &s"build expects one input file", &s"unknown build option")
-		; Preserve distinct source and usage statuses.
-		&if icmp ne i32 %prepared, &Status.Success { &ret %prepared }
-		; Only a successfully published module is a successful build.
-		&if !@verify.module(&~ctx, ~output) { &ret &Status.Failure }
-	} &else {
-		; Raw expansion never probes an LLVM tool.
-		%expanded = @cli.prepare(&~ctx, ~count, %argv, &s"expand expects one input file", &s"unknown expand option")
-		; A malformed input must not truncate an existing destination.
-		&if icmp ne i32 %expanded, &Status.Success { &ret %expanded }
-		; Staging and publication must both succeed.
-		&if !@expand.run(&~ctx, ~output) { &ret &Status.Failure }
-	}
+	%expanded = @cli.prepare(&~ctx, ~count, %argv, &s"expand expects one input file", &s"unknown expand option")
+	; A malformed input must not truncate an existing destination.
+	&if icmp ne i32 %expanded, &Status.Success { &ret %expanded }
+	; Staging and publication must both succeed.
+	&if !@expand.run(&~ctx, ~output) { &ret &Status.Failure }
 	&ret &Status.Success
 }
 
@@ -88,9 +67,9 @@ define private i32 @cli.dispatch(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) 
 	&if icmp ult i32 %argc, 2 { &ret @cli.usage(&~ctx, &s"missing_command", &s"expected a command or option") }
 	%option: ptr(i8) = %argv[1]
 	; Expansion owns its output destination independently of inspection.
-	&if icmp eq i32 &(@strcmp(%option, &"expand")), 0 { &ret @cli.emit(&~ctx, %argc, %argv, false) }
-	; Build publishes verified bitcode to an explicit destination.
-	&if icmp eq i32 &(@strcmp(%option, &"build")), 0 { &ret @cli.emit(&~ctx, %argc, %argv, true) }
+	&if icmp eq i32 &(@strcmp(%option, &"expand")), 0 { &ret @cli.expand(&~ctx, %argc, %argv) }
+	; Plan build arguments independently of their position around the root.
+	&if icmp eq i32 &(@strcmp(%option, &"build")), 0 { &ret @driver.build(&~ctx, %argc, %argv) }
 	%check = icmp eq i32 &(@strcmp(%option, &"check")), 0
 	%inspect = icmp eq i32 &(@strcmp(%option, &"inspect")), 0
 	; Both source reports accept one root followed by an optional format flag.
@@ -125,7 +104,7 @@ define private i32 @cli.dispatch(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) 
 	&if icmp ne i32 %argc, 2 { &ret @cli.usage(&~ctx, &s"unexpected_arguments", &s"unexpected arguments") }
 	; Advertise only commands that this executable can already perform.
 	&if icmp eq i32 &(@strcmp(%option, &"--help")), 0 {
-		@puts(&"Usage: xllc inspect input.xlls [--json] | expand input.xlls [-o output.ll] | build input.xlls -o output.bc [--depfile PATH] | check input.xlls [--json] | --help | --version (source commands accept --stats and --report PATH)\0A  inspect input.xlls [--json]       List source interfaces\0A  expand input.xlls [-o output.ll]  Write LLVM IR to stdout or a file\0A  build input.xlls -o output.bc     Write verified bitcode\0A  check input.xlls [--json]         Verify through LLVM\0A  --depfile PATH                    Write Make dependencies for build\0A  --report PATH                     Write a versioned JSON report\0A  --stats                           Print timings and counters to stderr\0A  --help                            Show this help\0A  --version                         Show the compiler version")
+		@puts(&"Usage: xllc inspect input.xlls [--json] | expand input.xlls [-o output.ll] | build input.xlls [-o PATH] [--emit=KIND] [-OLEVEL] [--depfile PATH] | check input.xlls [--json] | --help | --version (source commands accept --stats and --report PATH)\0A  inspect input.xlls [--json]       List source interfaces\0A  expand input.xlls [-o output.ll]  Write LLVM IR to stdout or a file\0A  build input.xlls -o output.bc     Write verified bitcode\0A  --emit=bc|ll|asm|obj|exe          Select output (only O0 bc available)\0A  -O0|-O1|-O2|-O3|-Os|-Oz          Select optimization (default -O0)\0A  check input.xlls [--json]         Verify through LLVM\0A  --depfile PATH                    Write Make dependencies for build\0A  --report PATH                     Write a versioned JSON report\0A  --stats                           Print timings and counters to stderr\0A  --help                            Show this help\0A  --version                         Show the compiler version")
 		&ret &Status.Success
 	}
 	; Keep the version on one line for scripts that capture stdout.
@@ -189,7 +168,7 @@ define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) ~argv, &ref
 		~argv[~count] = %arg
 		~count = add i64 ~count, 1
 		; Preserve a literal filename even when it spells an auxiliary option.
-		&if icmp eq i32 &(@strcmp(%arg, &"-o")), 0 {
+		&if or i1 &(icmp eq i32 &(@strcmp(%arg, &"-o")), 0), &(icmp eq i32 &(@strcmp(%arg, &"--emit")), 0) {
 			; Missing output arguments remain for command-specific validation.
 			&if icmp ult i64 ~i, %limit {
 				~argv[~count] = ~argv[~i]
@@ -208,8 +187,6 @@ define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) ~argv, &ref
 			~snapshot.emission.details = &~ctx.report
 			~ctx.report.command = ~command
 			~ctx.report.source = ~argv[2]
-			; Only a validated output command can consume this pair.
-			&if icmp eq i64 ~count, 5 { ~ctx.report.output = ~argv[4] }
 		}
 		~ctx.timing.clock = &System.Monotonic
 		~ctx.timing.start = @system.monotonic_ns(~ctx.timing.clock)
