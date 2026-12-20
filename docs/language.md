@@ -285,6 +285,10 @@ For `%Node` substitute `ptrtoint (ptr getelementptr (%Node, ptr null, i32 1) to 
 
 Native generic functions take both values for each declared type variable in [declaration order](extensions.md#uniform-calling-convention). Querying a bare variable reads the corresponding incoming scalar. A pointer to that variable still uses the fixed pointer layout.
 
+A bare generic local such as `~tmp: T` reserves aligned bytes once per function invocation. Use `&~tmp` to take its address or pass it by reference. Even zero-sized locals have distinct addresses. A bare variable has no direct LLVM value for a load or literal initializer. Fixed local initializers still run at each visit to the declaration.
+
+Native callers must supply a nonzero power-of-two alignment. The [padded size](extensions.md#storage-indexing-and-copies) must fit the target and the available stack. Use explicit allocation for large objects.
+
 ## Strings and characters
 
 | Source | Expansion |

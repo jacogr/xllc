@@ -9,6 +9,7 @@
 &include "functions.xlls"
 &include "module.xlls"
 &include "section.xlls"
+&include "slots.xlls"
 &include "substitution.xlls"
 &include "type.xlls"
 &include "typedef.xlls"
@@ -140,27 +141,8 @@ define internal i1 @ssa.unpack(&ref %FunctionEmitter ~work, &ref %Section ~out, 
 	&ret true
 }
 
-; Parameters and locals share the entry allocation section in discovery order.
-define internal i1 @storage.allocate(&ref %FunctionEmitter ~work, %Str %abi, %Span %site, &ref %Str ~slot) {
-	; A private address never consumes a numeric result.
-	&try @name.temp(&~work, &~slot)
-	~work.scratch.len = 0
-	; Allocate named storage for the object.
-	&try @buffer.append(&~work.scratch, ~slot)
-	; Use the lowered value type for the stack slot.
-	&try @buffer.append(&~work.scratch, &s" = alloca ")
-	; Keep the richer source annotation only in the binding.
-	&try @buffer.append(&~work.scratch, %abi)
-	; Separate later allocations from this one.
-	&try @buffer.append(&~work.scratch, &s"\0A\09")
-	; Hoist the slot ahead of all parameter setup.
-	&ret @section.generated(&~work.allocations, @buffer.view(&~work.scratch), %site)
-}
-
 ; By-value copies initialize their private slots once before the body.
-define private i1 @parameter.copy(&ref %FunctionEmitter ~work, &ref %Parameter ~arg, %Str %incoming, &ref %Str ~slot) {
-	; All slots must precede any entry store.
-	&try @storage.allocate(&~work, ~arg.abi, ~arg.span, &~slot)
+define private i1 @parameter.copy(&ref %FunctionEmitter ~work, &ref %Parameter ~arg, %Str %incoming, %Str %slot) {
 	~work.scratch.len = 0
 	; Initialize exactly once in the entry block.
 	&try @buffer.append(&~work.scratch, &s"store ")
@@ -173,7 +155,7 @@ define private i1 @parameter.copy(&ref %FunctionEmitter ~work, &ref %Parameter ~
 	; The address operand uses LLVM's opaque pointer spelling.
 	&try @buffer.append(&~work.scratch, &s", ptr ")
 	; Write only to the new slot.
-	&try @buffer.append(&~work.scratch, ~slot)
+	&try @buffer.append(&~work.scratch, %slot)
 	; Leave the body on a new line.
 	&try @buffer.append(&~work.scratch, &s"\0A\09")
 	&ret @section.generated(&~work.prologue, @buffer.view(&~work.scratch), ~arg.span)
@@ -192,8 +174,10 @@ define private i1 @parameter.bind(&ref %FunctionEmitter ~work, &ref %Parameter ~
 	~storage.address = ~incoming
 	; References and caller snapshots already carry the object address.
 	&if icmp eq i32 ~arg.passing, &Passing.Direct {
-		; A by-value parameter instead exposes the initialized copy.
-		&try @parameter.copy(&~work, &~arg, ~incoming, &~storage.address)
+		; Reserve private storage ahead of all parameter stores.
+		&try @storage.allocate(&~work, ~storage.type, ~arg.span, &~storage)
+		; Initialize the copy only after the allocation section.
+		&try @parameter.copy(&~work, &~arg, ~incoming, ~storage.address)
 	}
 	&ret @bindings.add(&~work.bindings, ~work.inputs.diagnostics, ~arg.name, ~storage, ~arg.name_span)
 }

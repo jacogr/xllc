@@ -137,6 +137,8 @@ def compare_generations(out, *, native):
 	cases.extend([(Path("tests/pass/headers.xlls"), None), (Path("tests/native/native_storage.xlls"), 0)])
 	# Compare the native argument evidence and forwarded layouts against Stage 1.
 	cases.append((Path("tests/native/generic_evidence.xlls"), 42))
+	# Compare fixed initialization and aligned slot addresses across generations.
+	cases.append((Path("tests/native/generic_slots.xlls"), 0))
 	# Compare typed allocation, growth and rejection with the Python baseline.
 	cases.append((Path("tests/fixtures/pilot/allocation.xlls"), 0))
 	# Compare the G6 reserve path independently of later append and receiver syntax.

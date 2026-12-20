@@ -2543,6 +2543,38 @@ def native_generic_evidence():
 			sys.exit(f"native_generic_evidence: wrong diagnostic for {call}: {result}")
 
 
+def native_slots():
+	"""Check entry-only allocation and per-visit initialization independently."""
+	driver = build / "xllc"
+	path = Path("tests/native/generic_slots.xlls")
+	ir = subprocess.check_output([driver, "expand", path], timeout=15)
+	probe = ir.split(b"define internal i1 @probe(", 1)[1].split(b"\n}", 1)[0]
+	slots = ir.split(b"define internal i1 @slots(", 1)[1].split(b"\n}", 1)[0]
+	entry, store, body = slots.partition(b"store i32 %xllc.arg.0, ptr ")
+	if (not store or b"entry:" not in entry or b" = alloca " in probe or b" = alloca " in body
+			or entry.count(b"alloca i32") != 3 or entry.count(b"alloca ptr") != 1
+			or entry.count(b"alloca i8, i64 ") != 2 or entry.count(b"getelementptr i8, ptr ") != 2
+			or entry.count(b"add i64 %xllc.size.1, %xllc.align.1") != 2):
+		# Both dynamic slots must use the second layout pair before any parameter store.
+		sys.exit(f"native_slots: unexpected entry storage: {slots!r}")
+	if (b"call i32 @tick(" in entry or body.count(b"call i32 @tick(") != 1
+			or b"call i32 @tick(" not in body.partition(b"br label ")[2]):
+		# Hoisting the initializer would lose the counter update on later visits.
+		sys.exit(f"native_slots: misplaced loop initializer: {body!r}")
+	output = build / "generic-slots.bc"
+	subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
+	subprocess.run([llvm / "lli", output], check=True, timeout=15)
+
+	source = build / "slots-invalid.xlls"
+	source.write_text("&generic T\ndefine void @bad() {\n ~local: T = zeroinitializer\n ret void\n}\n")
+	result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+	error, = report(result, 1)["diagnostics"]
+	if (error["code"] != "erased_value" or selected(source.read_bytes(), error["location"]) != "zeroinitializer"
+			or "address" not in error.get("help", "")):
+		# Point to the invalid direct value while leaving the slot declaration legal.
+		sys.exit(f"native_slots: wrong initializer diagnostic: {error}")
+
+
 def native_aliases():
 	"""Exercise transparent aliases across collection, inspection and emission."""
 	driver = build / "xllc"
@@ -3959,7 +3991,7 @@ def main():
 			constants, constants_errors, native_cli, native_stats, native_machine_report, native_check, native_depfile, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_allocation,
+			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:

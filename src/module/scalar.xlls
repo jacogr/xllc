@@ -19,6 +19,7 @@
 &include "operands.xlls"
 &include "parameters.xlls"
 &include "resolve.xlls"
+&include "slots.xlls"
 &include "storage.xlls"
 &include "type.xlls"
 
@@ -278,10 +279,8 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 		&try @scalar.type(&~work, &~stmt, &~target.type)
 		; References bind the captured address directly without a slot or copy.
 		&if ~stmt.reference { &ret @scalar.reference(&~work, &~stmt, %name, &~target) }
-		; A bare variable has no typed alloca spelling.
-		&try @emitter.direct(&~work, ~target.type, ~stmt.first)
 		; Only the slot moves ahead of the parameter prologue.
-		&try @storage.allocate(&~work, ~target.type[].llvm, ~stmt.span, &~target.address)
+		&try @storage.allocate(&~work, ~target.type, ~stmt.span, &~target)
 	} &else {
 		; Every store requires a complete assignment.
 		&if icmp eq i64 ~stmt.equal.end, 0 { &ret @emit.unsupported(~work.inputs.diagnostics, ~stmt.span) }
@@ -289,8 +288,6 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 		~lhs.end = ~stmt.equal.start
 		; Capture an existing destination before touching any RHS operand.
 		&try @storage.resolve(&~work, ~lhs, zeroinitializer, &~target, true)
-		; Ordinary stores require a direct LLVM operand.
-		&try @emitter.direct(&~work, ~target.type, ~lhs)
 		; A view supplies an element address but no whole-object store type.
 		&if icmp eq i32 ~target.type[].kind, &Type.View {
 			&ret @diagnostics.error(~work.inputs.diagnostics, ~stmt.first, &s"invalid_view_access", &s"cannot store an entire view", &s"select an element")
@@ -303,6 +300,8 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 		&if icmp eq i64 ~stmt.rhs.end, 0 {
 			&ret @diagnostics.error(~work.inputs.diagnostics, ~stmt.equal, &s"missing_assignment_value", &s"missing assignment value", &s"supply a value after the equals sign")
 		}
+		; A runtime-sized slot has an address but no direct store type.
+		&try @emitter.direct(&~work, ~target.type, ~stmt.rhs)
 		; The new name remains invisible to every initializer operand.
 		&try @value.materialize(&~work, ~stmt.rhs, ~target.type, zeroinitializer, &~value)
 		; The final write remains at the original execution point.
