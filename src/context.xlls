@@ -1,0 +1,49 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "diagnostics/diagnostic.xlls"
+&include "diagnostics/text.xlls"
+&include "lib/arena.xlls"
+&include "lib/buffer.xlls"
+&include "lib/libc.xlls"
+&include "source/source.xlls"
+
+; Zero-initialize once in final storage. Workers borrow fields, never a copy.
+%Context = &type { arena: %Arena, sources: %Sources, diagnostics: %Diagnostics }
+
+; Only the invocation owner writes diagnostics. Finish short writes without
+; repeating a prefix or truncating embedded zero bytes.
+define private i1 @context.report(&ref %Context ~ctx, &ref %Buffer ~out) {
+	~i: i64 = 0
+	; Render in insertion order while all sources and message bytes are live.
+	&while icmp ult i64 ~i, ~ctx.diagnostics.len {
+		; Do not emit a partial rendering on allocation failure.
+		&try @text.render(&~out, &~ctx.sources, ~ctx.diagnostics.data[~i])
+		~i = add i64 ~i, 1
+	}
+	~sent: i64 = 0
+	; Empty invocations never touch stderr.
+	&while icmp ult i64 ~sent, ~out.len {
+		%n = @write(2, &~out.data[~sent], &(sub i64 ~out.len, ~sent))
+		; Stop on error or lack of progress instead of retrying forever.
+		&try icmp sgt i64 %n, 0
+		~sent = add i64 ~sent, %n
+	}
+	&ret true
+}
+
+; Consume the invocation on both success and failure, preserving usage status.
+define internal i32 @context.finish(&ref %Context ~ctx, i32 %status) {
+	~out: %Buffer = zeroinitializer
+	%reported = @context.report(&~ctx, &~out)
+	%errors = icmp ne i64 ~ctx.diagnostics.len, 0
+	@buffer.destroy(&~out)
+	@diagnostics.destroy(&~ctx.diagnostics)
+	@sources.destroy(&~ctx.sources)
+	@arena.destroy(&~ctx.arena)
+	; A rendering or stream failure must never become a successful command.
+	&if !%reported { &ret 1 }
+	; A recovering worker can finish traversal despite a recorded error.
+	&if %errors { &ret 1 }
+	&ret %status
+}
