@@ -4,9 +4,6 @@
 &include "source.xlls"
 &include "../lib/str.xlls"
 
-; A live file ID and zero-based half-open byte range [start, end).
-; Callers provide 0 <= start <= end <= file length, including empty EOF spans.
-%Span = &type { file: i32, start: i64, end: i64 }
 %Location = &type { line: i64, column: i64 }
 
 ; Borrow bytes until sources are destroyed, independently of descriptor growth.

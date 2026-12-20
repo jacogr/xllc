@@ -10,6 +10,7 @@
 ; An empty note omits the related location. Help is optional when no fix is known.
 %Diagnostic = &type {
 	primary: %Span,
+	unlocated: i1, ; A root open failure has no source bytes.
 	message: %Str,
 	related: %Span,
 	note: %Str,

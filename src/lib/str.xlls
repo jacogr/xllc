@@ -45,3 +45,51 @@ define internal i64 @str.find_byte(&unpack %Str %text, i8 %byte) {
 	}
 	&ret -1
 }
+
+; Validate UTF-8 scalar values without reading beyond the borrowed slice.
+define internal i1 @str.utf8(&unpack %Str %text) {
+	~i: i64 = 0
+	; Consume a complete scalar at each step, rejecting truncated sequences.
+	&while icmp ult i64 ~i, %text.len {
+		%first = %text.data[~i]
+		~i = add i64 ~i, 1
+		; Single-byte ASCII has no continuation bytes.
+		&if icmp ult i8 %first, 128 { &continue }
+		; Reject isolated continuation bytes and overlong two-byte leads.
+		&try icmp uge i8 %first, 194
+		; F4 is the last possible lead for a Unicode scalar.
+		&try icmp ule i8 %first, 244
+		~remaining: i64 = 1
+		~low: i8 = 128
+		~high: i8 = 191
+		; Four-byte sequences have restricted second bytes at both extremes.
+		&if icmp uge i8 %first, 240 {
+			~remaining = 3
+			; F0 must encode at least U+10000.
+			&if icmp eq i8 %first, 240 { ~low = 144 }
+			; F4 cannot exceed U+10FFFF.
+			&if icmp eq i8 %first, 244 { ~high = 143 }
+		} &elif icmp uge i8 %first, 224 {
+			; Three-byte sequences must exclude overlong forms and surrogates.
+			~remaining = 2
+			; E0 must encode at least U+0800.
+			&if icmp eq i8 %first, 224 { ~low = 160 }
+			; ED A0 and above would encode a surrogate.
+			&if icmp eq i8 %first, 237 { ~high = 159 }
+		}
+		; Validate the full remaining length before indexing continuation bytes.
+		&try icmp ule i64 ~remaining, &(sub i64 %text.len, ~i)
+		; Only the first continuation needs the tighter scalar bounds.
+		&while icmp ne i64 ~remaining, 0 {
+			; Reject a byte below the required continuation range.
+			&try icmp uge i8 %text.data[~i], ~low
+			; Reject another lead byte or an out-of-range scalar.
+			&try icmp ule i8 %text.data[~i], ~high
+			~low = 128
+			~high = 191
+			~i = add i64 ~i, 1
+			~remaining = sub i64 ~remaining, 1
+		}
+	}
+	&ret true
+}

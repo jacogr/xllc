@@ -33,3 +33,9 @@ declare i32 @fclose(ptr)
 
 ; Write an explicit byte count, returning progress or a negative error.
 declare i64 @write(i32, ptr, i64)
+
+; Resolve a POSIX path, allocating the canonical spelling for a null destination.
+declare ptr @realpath(ptr, ptr)
+
+; Measure a NUL-terminated libc result before borrowing it as a slice.
+declare i64 @strlen(ptr)

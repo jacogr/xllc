@@ -77,8 +77,29 @@ define private i1 @text.excerpt(&ref %Buffer ~out, &ref %Sources ~files, &unpack
 	&ret @buffer.append_byte(&~out, '\0A')
 }
 
+; Trace first visits back to the root. A repeated include never changes a site.
+define private i1 @text.include_chain(&ref %Buffer ~out, &ref %Sources ~files, i32 ~file) {
+	; Each nonempty site refers to an earlier file, so cycles cannot recur.
+	&while true {
+		%id = zext i32 ~file to i64
+		~site: %Span = ~files.data[%id].site
+		; Root files and standalone sources have no parent.
+		&if icmp eq i64 ~site.start, ~site.end { &ret true }
+		~file = ~site.file
+		; Resolve positions only while the original buffers are live.
+		&try @text.position(&~out, &~files, ~file, @span.location(&~files, ~site))
+		; Keep include context distinct from the original error.
+		&try @buffer.append(&~out, &s": note: included from here\0A")
+	}
+	unreachable
+}
+
 ; Render one record into caller-owned storage without writing to a stream.
 define internal i1 @text.render(&ref %Buffer ~out, &ref %Sources ~files, &unpack %Diagnostic %item) {
+	; An unreadable root has no descriptor from which to resolve a location.
+	&if %item.unlocated {
+		&ret icmp eq i32 &(@fmt.write2(&~out, &s"xllc: error: {}\0Ahelp: {}\0A", %item.message, %item.help)), &Fmt.Ok
+	}
 	%loc = @span.location(&~files, %item.primary)
 	&unpack %loc
 	&unpack %Span %item.primary
@@ -98,6 +119,8 @@ define internal i1 @text.render(&ref %Buffer ~out, &ref %Sources ~files, &unpack
 		; Keep the secondary explanation distinct from another error.
 		&try icmp eq i32 &(@fmt.write1(&~out, &s": note: {}\0A", %item.note)), &Fmt.Ok
 	}
+	; Show the source ancestry without repeating the primary error.
+	&try @text.include_chain(&~out, &~files, %item.primary.file)
 	&unpack %Str %item.help
 	; Only offer a correction when the producer supplied one.
 	&if icmp ne i64 %item.help.len, 0 {
