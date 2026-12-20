@@ -138,6 +138,47 @@ def generic_allocation():
 	run_example("allocation", 0, "tests/fixtures/pilot")
 
 
+def generic_collections():
+	"""Check shared header layouts and a bare reference call without layout pairs."""
+	ir = run_example("generic_collections", 42)
+	for header in (b"%Array = type { ptr, i64 }", b"%Map = type { %Array, %Array, %Array }"):
+		# A specialized or repeated definition would break the shared ABI.
+		if ir.count(header) != 1:
+			# Identify the missing or duplicated layout.
+			sys.exit(f"generic_collections: expected one {header!r}")
+	if not re.search(rb"call void @clear\(ptr %[^,\s)]+\)", ir):
+		# An erased operation receives only the direct address.
+		sys.exit("generic_collections: unexpected erased ABI")
+	expand = runpy.run_path("bootstrap/xllc.py")["expand"]
+	# A bare receiver cannot supply an element type through a dependent field.
+	header = b"&generic T\n%Box = &type { value: "
+	erased = header + b"""ptr(T) }
+
+; An erased data pointer has no element stride for indexing.
+define void @probe(&ref %Box ~box) {
+	~box.value[] = 0
+	&ret
+}
+"""
+	for source, reason in (
+		(erased, "missing element annotation"),
+		(header + b"T }", "variable-size inline"),
+		(header + b"[16 x T] }", "variable-size inline"),
+		(header + b"ptr(U) }", "undeclared field variable"),
+		(header + b"%Box(T, T) }", "type argument count"),
+	):
+		# Check both declaration errors and lost evidence at an erased use.
+		try:
+			expand(source)
+		except ValueError as error:
+			# An unrelated translation failure cannot satisfy the diagnostic check.
+			if reason in str(error):
+				# This case failed for the expected reason.
+				continue
+			raise
+		sys.exit(f"generic_collections: accepted {source!r}")
+
+
 def generic_inference():
 	"""Check call-local layout bindings, typed results and single evaluation."""
 	run_example("generic_inference", 42)
@@ -1857,7 +1898,8 @@ def main():
 	build.mkdir(exist_ok=True)
 	selection = os.environ.get("TEST", "")
 	count = 0
-	for test in (plain, assembly_error, scanner, scanner_lists, managed_types, generic, generic_allocation, generic_inference, generic_wrappers, generic_errors,
+	for test in (plain, assembly_error, scanner, scanner_lists, managed_types, generic, generic_allocation, generic_collections,
+		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
 			constants, constants_errors, native_cli, native_str, native_storage, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
