@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from typing import NamedTuple, Optional
 
 
 # LLVM uses hex escapes for quote bytes, so only a literal matching quote ends text.
@@ -135,69 +136,123 @@ def pieces(source, start, end):
 	return parts
 
 
-def type_info(text, reference=False):
-	"""Keep source spelling and immediate element text without resolving named types."""
-	parts = pieces(text, 0, len(text))
-	# Extra native attributes and variadic tails are outside the shorthand ABI.
-	info = dict(source=text, llvm=text, element=None, simple=len(parts) == 1 and text != b"...")
-	if text[parts[0]] == b"ptr" and len(parts) == 2 and text[parts[1]].startswith(b"("):
-		# Retain nested annotations for later dereferences through the opaque pointer.
-		group = parts[1]
-		inner = pieces(text, group.start + 1, group.stop - 1)
-		info.update(llvm=b"ptr", element=text[inner[0].start:inner[-1].stop], simple=True)
-	elif text.startswith(b"{") and len(parts) == 1 and b"ptr" in text:
-		# Inline struct fields can contain the same annotations as named fields.
-		output = []
-		cursor = 0
-		for field in spans(text, 1, len(text) - 1, b","):
-			# Preserve native field separators and trivia around each lowered type.
-			output.extend((text[cursor:field.start], type_info(text[field])["llvm"]))
-			cursor = field.stop
-		info["llvm"] = b"".join(output) + text[cursor:]
-	elif text.startswith((b"[", b"<")) and len(parts) == 1:
-		# Arrays and fixed vectors share a count followed by x.
-		inner = pieces(text, 1, len(text) - 1)
-		count = text[inner[0]]
-		prefix = 0
-		if re.fullmatch(rb"[0-9]+x", count):
-			# LLVM accepts the count and separator as one scanner unit.
-			prefix = 1
-		elif count.isdigit() and len(inner) >= 3 and text[inner[1]] == b"x":
-			# Whitespace or comments can separate the two units.
-			prefix = 2
-		if prefix or text.startswith(b"<"):
-			# Packed structs wrap the entire inner struct without a count prefix.
-			start, end = inner[prefix].start, inner[-1].stop
-			element = text[start:end]
-			info["llvm"] = text[:start] + type_info(element)["llvm"] + text[end:]
-			if text.startswith(b"["):
-				# Only arrays support storage indexing through their element annotation.
-				info["element"] = element
-		elif reference:
-			# An unbounded view has no whole-value LLVM type.
-			info.update(element=text[inner[0].start:inner[-1].stop], llvm=None)
-		else:
+class Type(NamedTuple):
+	"""Immutable syntax and ABI spelling, independent of declaration bindings."""
+	source: bytes
+	llvm: Optional[bytes]
+	kind: str = "native"
+	children: tuple = ()
+	count: Optional[int] = None
+	simple: bool = True
+
+	@property
+	def element(self):
+		"""Only managed containers expose a child for storage traversal."""
+		if self.kind in ("pointer", "array", "view") and self.children:
+			# One storage step consumes exactly one child.
+			return self.children[0]
+		# Native wrappers and opaque pointers cannot supply an index type.
+		return None
+
+
+class Types:
+	"""Share parsed type spellings for one compilation, without resolving names."""
+
+	def __init__(self):
+		"""Keep the cache local to the module that owns these annotations."""
+		self.cache = {}
+
+	def get(self, text, reference=False):
+		"""Check view eligibility at each use, including cache hits."""
+		if text not in self.cache:
+			# Only syntax depends on the spelling, never the parameter mode.
+			self.cache[text] = self.parse(text)
+		info = self.cache[text]
+		if info.kind == "view" and not reference:
 			# A view cannot supply an allocation size or a by-value ABI.
 			raise ValueError(f"unbounded array requires &ref: {text!r}")
-	return info
+		return info
+
+	def pointer(self, child):
+		"""Create an address annotation directly from the selected storage type."""
+		text = b"ptr(" + child.source + b")"
+		if text not in self.cache:
+			# Reuse the resolved child without scanning a synthesized spelling.
+			self.cache[text] = Type(text, b"ptr", "pointer", (child,))
+		return self.cache[text]
+
+	def parse(self, text):
+		"""Lower balanced wrappers once while retaining ordered source children."""
+		parts = pieces(text, 0, len(text))
+		if text == b"ptr":
+			# Opaque pointers have no known pointee.
+			return Type(text, text, "pointer")
+		if text[parts[0]] == b"ptr" and len(parts) == 2 and text[parts[1]].startswith(b"("):
+			# One dereference consumes exactly one annotation layer.
+			group = parts[1]
+			inner = pieces(text, group.start + 1, group.stop - 1)
+			child = self.get(text[inner[0].start:inner[-1].stop])
+			return Type(text, b"ptr", "pointer", (child,))
+		if len(parts) != 1 or text == b"...":
+			# Native attributes and variadic tails remain unavailable for shorthand.
+			return Type(text, text, simple=False)
+		if text.startswith(b"{"):
+			# Keep native field order, separators and trivia around lowered types.
+			children = []
+			output = []
+			cursor = 0
+			for field in spans(text, 1, len(text) - 1, b","):
+				# Nested fields use the same syntax cache as top-level annotations.
+				child = self.get(text[field])
+				children.append(child)
+				output.extend((text[cursor:field.start], child.llvm))
+				cursor = field.stop
+			return Type(text, b"".join(output) + text[cursor:], "struct", tuple(children))
+		if not text.startswith((b"[", b"<")):
+			# Named types and ordinary LLVM leaves stay symbolic.
+			return Type(text, text)
+
+		inner = pieces(text, 1, len(text) - 1)
+		first = text[inner[0]]
+		count = None
+		prefix = 0
+		if re.fullmatch(rb"[0-9]+x", first):
+			# LLVM accepts the count and separator as one scanner unit.
+			count, prefix = int(first[:-1]), 1
+		elif first.isdigit() and len(inner) >= 3 and text[inner[1]] == b"x":
+			# Whitespace or comments can separate the two units.
+			count, prefix = int(first), 2
+		start, end = inner[prefix].start, inner[-1].stop
+		child = self.get(text[start:end])
+		llvm = text[:start] + child.llvm + text[end:]
+		if text.startswith(b"<"):
+			# Preserve native vector and packed struct wrappers without array indexing.
+			if count is not None:
+				# Fixed vectors retain a lane count without array semantics.
+				return Type(text, llvm, "vector", (child,), count)
+			return Type(text, llvm, "wrapper", (child,))
+		if count is None:
+			# Unlike a zero-length array, a view has no whole-value LLVM type.
+			return Type(text, None, "view", (child,))
+		return Type(text, llvm, "array", (child,), count)
 
 
-def collect_fields(source, item):
+def collect_fields(source, item, types):
 	"""Assign field ordinals in source order without chasing forward references."""
 	body = item["body"]
 	fields = {}
-	types = []
+	layout = []
 	for span in spans(source, body.start + 1, body.stop - 1, b","):
 		# The name and colon precede the entire balanced field type.
 		parts = pieces(source, span.start, span.stop)
 		name = source[parts[0]]
-		info = type_info(source[parts[2].start:span.stop])
-		fields[name] = dict(index=len(types), type=info, span=span)
-		types.append(info["llvm"])
-	item.update(fields=fields, lowered=item["name"] + b" = type { " + b", ".join(types) + b" }")
+		info = types.get(source[parts[2].start:span.stop])
+		fields[name] = dict(index=len(layout), type=info, span=span)
+		layout.append(info.llvm)
+	item.update(fields=fields, lowered=item["name"] + b" = type { " + b", ".join(layout) + b" }")
 
 
-def parameter(source, span, ordinal):
+def parameter(source, span, ordinal, types):
 	"""Separate the incoming ABI from the binding needed at function entry."""
 	parts = pieces(source, span.start, span.stop)
 	mode = b"ssa"
@@ -214,15 +269,15 @@ def parameter(source, span, ordinal):
 			if mode == b"ssa":
 				# Mutable by-value arguments will need a local copy.
 				mode = b"copy"
-	info = type_info(source[parts[0].start:parts[-1].stop], mode == b"&ref")
-	abi = info["llvm"]
+	info = types.get(source[parts[0].start:parts[-1].stop], mode == b"&ref")
+	abi = info.llvm
 	if mode == b"&ref":
 		# The caller supplies the address even for scalar references.
 		abi = b"ptr"
 	return dict(mode=mode, name=name, incoming=incoming, type=info, abi=abi, span=span)
 
 
-def collect_signature(source, item):
+def collect_signature(source, item, types):
 	"""Record a fixed direct interface and rewrite only managed header fragments."""
 	header = item["header"]
 	parts = pieces(source, header.start, header.stop)
@@ -242,24 +297,24 @@ def collect_signature(source, item):
 	if source[parts[i - 1]].startswith(b"(") and source[parts[i - 2]] == b"ptr":
 		# Include the pointer keyword in the annotated result.
 		start = parts[i - 2].start
-	result = type_info(source[start:parts[i - 1].stop])
+	result = types.get(source[start:parts[i - 1].stop])
 	# Preserve native conventions and attributes without guessing their call ABI.
 	first_type = 1
 	if source[parts[1]] in (b"internal", b"private"):
 		# Local linkage affects visibility without changing the calling convention.
 		first_type += 1
 	eligible = start == parts[first_type].start and i + 2 == len(parts)
-	output = [source[header.start:start], result["llvm"]]
+	output = [source[header.start:start], result.llvm]
 	cursor = parts[i - 1].stop
 	args = []
 	abi = []
 	for span in spans(source, params.start + 1, params.stop - 1, b","):
 		# The list splitter has already excluded any managed trailing comma.
-		arg = parameter(source, span, len(args))
+		arg = parameter(source, span, len(args), types)
 		args.append(arg)
 		abi.append(arg["abi"])
-		eligible = eligible and arg["type"]["simple"]
-		if arg["mode"] != b"ssa" or arg["abi"] != arg["type"]["source"]:
+		eligible = eligible and arg["type"].simple
+		if arg["mode"] != b"ssa" or arg["abi"] != arg["type"].source:
 			# Raw parameters keep their exact formatting and LLVM attributes.
 			output.extend((source[cursor:span.start], arg["abi"]))
 			if arg["incoming"]:
@@ -279,7 +334,7 @@ def collect_signature(source, item):
 		eligible=eligible, lowered=b"".join(output))
 
 
-def collect(source):
+def collect(source, types):
 	"""Complete the module tables before any function can request a later interface."""
 	items = index_module(source)
 	fields, calls = {}, {}
@@ -287,19 +342,19 @@ def collect(source):
 		# Globals stay raw until literal substitution is available.
 		if item["kind"] == b"&type":
 			# Keep field lookup independent of the order of named type definitions.
-			collect_fields(source, item)
+			collect_fields(source, item, types)
 			fields[item["name"]] = item["fields"]
 		elif item["kind"] in (b"declare", b"define"):
 			# Definitions and external declarations share the same call lookup.
-			collect_signature(source, item)
+			collect_signature(source, item, types)
 			calls[item["name"]] = item
 	return items, fields, calls
 
 
-def size_type(group):
+def size_type(group, types):
 	"""Erase annotations inside sizeof while leaving target layout to LLVM."""
 	parts = pieces(group, 1, len(group) - 1)
-	return type_info(group[parts[0].start:parts[-1].stop])["llvm"]
+	return types.get(group[parts[0].start:parts[-1].stop]).llvm
 
 
 def decode_escape(match):
@@ -401,7 +456,7 @@ def substitute_symbols(source):
 	return _atom.sub(replace, b"".join(output))
 
 
-def constants(text, literals):
+def constants(text, literals, types):
 	"""Replace constant operands in source order without inspecting LLVM quotes or comments."""
 	output = []
 	cursor = 0
@@ -412,7 +467,7 @@ def constants(text, literals):
 		if token == b"&sizeof":
 			# The operand is one balanced type group, possibly with nested annotations.
 			a, end = next(units(text, end, len(text)))
-			base = size_type(text[a:end])
+			base = size_type(text[a:end], types)
 			value = b"ptrtoint (ptr getelementptr (" + base + b", ptr null, i32 1) to i64)"
 		elif token.startswith(b"'"):
 			# Character literals are untyped integers, never addresses.
@@ -462,12 +517,13 @@ def bare_call(text):
 class Function:
 	"""Buffer one definition while tracking SSA annotations separately from storage."""
 
-	def __init__(self, item, fields, calls, literals):
+	def __init__(self, item, fields, calls, literals, types):
 		"""Collect incoming bindings before expanding the first source statement."""
+		self.types = types
 		self.fields = fields
 		self.calls = calls
 		self.literals = literals
-		self.result = item["result"]["llvm"]
+		self.result = item["result"].llvm
 		self.blocks = []
 		self.open = True
 		self.counter = 0
@@ -502,17 +558,17 @@ class Function:
 	def allocate(self, info):
 		"""Hoist only the slot, leaving its binding and initializer to the caller."""
 		address = self.fresh()
-		self.allocations.append(address + b" = alloca " + info["llvm"])
+		self.allocations.append(address + b" = alloca " + info.llvm)
 		return info, address
 
 	def unpack(self, name, info):
 		"""Expose named SSA fields while retaining the original aggregate value."""
 		lines = []
-		for field, entry in self.fields[info["source"]].items():
+		for field, entry in self.fields[info.source].items():
 			# Source ordinals match LLVM's unpacked struct layout.
 			result = name + b"." + field
 			self.ssa[result] = entry["type"]
-			lines.append(result + b" = extractvalue " + info["llvm"] + b" " + name
+			lines.append(result + b" = extractvalue " + info.llvm + b" " + name
 				+ b", " + str(entry["index"]).encode())
 		return lines
 
@@ -531,7 +587,7 @@ class Function:
 	def load(self, slot, dest=None):
 		"""Read one object, retaining its annotation for further path operations."""
 		info, address = slot
-		return self.emit(b"load " + info["llvm"] + b", ptr " + address, dest, info)
+		return self.emit(b"load " + info.llvm + b", ptr " + address, dest, info)
 
 	def index(self, group):
 		"""Evaluate an index once, preferring explicit width over known integer type."""
@@ -546,7 +602,7 @@ class Function:
 		value = self.materialize(group[parts[0].start:parts[-1].stop])
 		if not width:
 			# Untyped literals and unannotated LLVM results default to i64.
-			width = self.ssa.get(value, {}).get("llvm", b"i64")
+			width = self.ssa.get(value, self.types.get(b"i64")).llvm
 		return width + b" " + value
 
 	def resolve(self, path, dest=None):
@@ -565,28 +621,28 @@ class Function:
 		for i, part in enumerate(parts[1:], 1):
 			# Each step selects the next object using LLVM's own layout.
 			step = path[part]
-			base = info["llvm"]
+			base = info.llvm
 			if step.startswith(b"."):
 				# Field selection requires a struct address and a constant ordinal.
-				field = self.fields[info["source"]][step[1:]]
+				field = self.fields[info.source][step[1:]]
 				indices = b"i32 0, i32 " + str(field["index"]).encode()
 				info = field["type"]
 			else:
 				# Arrays require the leading object index. Views and pointers do not.
-				if not info["element"]:
+				if not info.element:
 					# LLVM's opaque pointers carry no usable GEP element type.
 					raise ValueError(f"missing element annotation for {path!r}")
-				element = type_info(info["element"])
-				if base == b"ptr" and (i > 1 or root.startswith(b"~")):
+				element = info.element
+				if info.kind == "pointer" and (i > 1 or root.startswith(b"~")):
 					# Read the current pointer before evaluating the index expression.
 					address = self.load((info, address))
 				indices = self.index(step)
-				if base and base.startswith(b"["):
+				if info.kind == "array":
 					# Index into an owned array without decaying it to its first element.
 					indices = b"i32 0, " + indices
 				else:
 					# The pointer or reference view already points at element zero.
-					base = element["llvm"]
+					base = element.llvm
 				info = element
 			target = None
 			if i == len(parts) - 1:
@@ -598,21 +654,21 @@ class Function:
 	def address(self, path, dest):
 		"""Take the final address without loading, naming a bare slot via identity GEP."""
 		info, address = self.resolve(path, dest)
-		if not info["llvm"]:
+		if info.kind == "view":
 			# A view's address points at its first element, never a whole array.
-			info = type_info(info["element"])
+			info = info.element
 		if dest:
 			# Later indexing must recover the selected object's annotated type.
-			self.ssa[dest] = type_info(b"ptr(" + info["source"] + b")")
+			self.ssa[dest] = self.types.pointer(info)
 			if address != dest:
 				# LLVM has no bare SSA alias instruction.
-				address = self.emit(b"getelementptr " + info["llvm"] + b", ptr " + address + b", i64 0", dest)
+				address = self.emit(b"getelementptr " + info.llvm + b", ptr " + address + b", i64 0", dest)
 		return address
 
 	def store(self, slot, value):
 		"""Use the destination type even when LLVM alone knows the RHS result type."""
 		info, address = slot
-		return b"store " + info["llvm"] + b" " + value + b", ptr " + address
+		return b"store " + info.llvm + b" " + value + b", ptr " + address
 
 	def call(self, site, dest=None, standalone=False):
 		"""Lower a bare direct call using only its previously collected interface."""
@@ -630,8 +686,8 @@ class Function:
 			# Complete each argument, including any nested calls, before its successor.
 			values.append(abi + b" " + self.materialize(group[arg]))
 		info = signature["result"]
-		line = b"call " + info["llvm"] + b" " + name + b"(" + b", ".join(values) + b")"
-		if info["llvm"] == b"void":
+		line = b"call " + info.llvm + b" " + name + b"(" + b", ".join(values) + b")"
+		if info.llvm == b"void":
 			# Only a standalone call can consume a void result.
 			if not standalone:
 				# LLVM cannot assign a name to a void instruction.
@@ -651,12 +707,12 @@ class Function:
 			return self.call(site, dest)
 		if dest and text.startswith(b"&sizeof"):
 			# An SSA definition requires instructions instead of a bare constant expression.
-			base = size_type(text[len(b"&sizeof"):].strip())
+			base = size_type(text[len(b"&sizeof"):].strip(), self.types)
 			ptr = self.emit(b"getelementptr " + base + b", ptr null, i32 1")
-			return self.emit(b"ptrtoint ptr " + ptr + b" to i64", dest, type_info(b"i64"))
+			return self.emit(b"ptrtoint ptr " + ptr + b" to i64", dest, self.types.get(b"i64"))
 		if text.startswith((b"'", b'&"', b'&s"', b'&z"', b"&sizeof")):
 			# Initializers and returns can use constants directly.
-			return constants(text, self.literals)
+			return constants(text, self.literals, self.types)
 		if text.startswith(b"~") or indexed(text):
 			# Load only after resolving the complete path.
 			return self.load(self.resolve(text), dest)
@@ -671,7 +727,7 @@ class Function:
 			b"true", b"false", b"null", b"undef", b"poison", b"zeroinitializer", b"none"
 		):
 			# Direct aggregate operands may contain literal fields.
-			return constants(text, self.literals)
+			return constants(text, self.literals, self.types)
 		else:
 			# LLVM determines the opcode semantics and result type.
 			instruction = self.operands(text)
@@ -692,11 +748,11 @@ class Function:
 			following = text[end:end + 1]
 			if part.startswith((b"'", b'&"', b'&s"', b'&z"')):
 				# Decode only the current site so an index can materialize its own literals.
-				value = constants(part, self.literals)
+				value = constants(part, self.literals, self.types)
 			elif part == b"&sizeof":
 				# A size operand consumes the balanced type immediately after it.
 				end = parts[i + 1].stop
-				value = constants(text[span.start:end], self.literals)
+				value = constants(text[span.start:end], self.literals, self.types)
 			elif part == b"&" and following == b"(":
 				# Nested instructions materialize immediately before their consumer.
 				end = parts[i + 1].stop
@@ -737,7 +793,7 @@ class Function:
 			value = text[parts[-1]]
 			if len(parts) == 3:
 				# An explicit named type also works with raw LLVM SSA results.
-				self.ssa[value] = type_info(text[parts[1]])
+				self.ssa[value] = self.types.get(text[parts[1]])
 			return b"\n\t".join(self.unpack(value, self.ssa[value]))
 		if name == b"&ref":
 			# Bind the computed address once, with the supplied local interpretation.
@@ -761,7 +817,7 @@ class Function:
 		if text[parts[1]] == b":":
 			# Both SSA annotations and storage declarations use the source type.
 			reference = text.startswith(b"&ref")
-			info = type_info(text[parts[2].start:parts[equal - 1].stop], reference)
+			info = self.types.get(text[parts[2].start:parts[equal - 1].stop], reference)
 			if reference:
 				# No allocation or copy is needed for a reference.
 				self.storage[name] = info, self.materialize(rhs)
@@ -973,19 +1029,20 @@ def expand(source):
 	cursor = 0
 	literals = []
 	source = substitute_symbols(source)
-	items, fields, calls = collect(source)
+	types = Types()
+	items, fields, calls = collect(source, types)
 	for item in items:
 		# Leave trivia and unrelated module text in the gap before each header.
 		output.append(source[cursor:item["full"].start])
 		if item["kind"] == b"global":
 			# Global initializers allow only constant substitutions.
-			output.append(constants(source[item["full"]], literals))
+			output.append(constants(source[item["full"]], literals, types))
 		else:
 			# Use the field layout or function header prepared in pass one.
 			output.append(item["lowered"])
 		if item["kind"] == b"define":
 			# Function-local bindings and name counters reset for each body.
-			output.append(Function(item, fields, calls, literals).expand(source, item["body"]))
+			output.append(Function(item, fields, calls, literals, types).expand(source, item["body"]))
 		cursor = item["full"].stop
 	output.append(source[cursor:])
 	if literals:
