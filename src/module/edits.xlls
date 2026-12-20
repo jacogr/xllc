@@ -1,0 +1,169 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../lib/buffer.xlls"
+&include "../lib/str.xlls"
+&include "../source/source.xlls"
+&include "../source/span.xlls"
+&include "functions.xlls"
+&include "typedef.xlls"
+&include "type.xlls"
+
+; A cursor covers one balanced range. Each edit commits the untouched prefix
+; and advances past its original spelling. All offsets remain source-relative.
+%Edits = &type {
+	out: ptr(%Buffer), files: ptr(%Sources), pending: %Span,
+	layout: ptr(%TypeDef), signature: ptr(%Function), ordinal: i64,
+	list_end: i64, comma: %Span, definition: i1
+}
+
+; Commit only the gap before the edit so intervening trivia survives verbatim.
+define internal i1 @edits.replace(&ref %Edits ~edits, %Span ~site, %Str %replacement) {
+	~gap: %Span = ~edits.pending
+	~gap.end = ~site.start
+	; Copy original bytes exactly once, including comments and line endings.
+	&try @buffer.append(~edits.out, @span.bytes(~edits.files, ~gap))
+	~edits.pending.start = ~site.end
+	&ret @buffer.append(~edits.out, %replacement)
+}
+
+; External mutable bindings need a legal incoming name without consuming a
+; numeric slot or colliding with an existing SSA parameter of the same name.
+define private i1 @edits.incoming(&ref %Edits ~edits, %Span %site, i64 %depth) {
+	; The prefix depth already accounts for quoted names in this signature.
+	&try @edits.replace(&~edits, %site, &s"%xllc")
+	~i: i64 = 0
+	; Extend beyond every occupied generated prefix.
+	&while icmp ult i64 ~i, %depth {
+		; Each underscore moves to the next prefix family.
+		&try @buffer.append_byte(~edits.out, '_')
+		~i = add i64 ~i, 1
+	}
+	; Separate the incoming parameter family from other generated names.
+	&try @buffer.append(~edits.out, &s".arg.")
+	&ret @buffer.append_decimal(~edits.out, ~edits.ordinal)
+}
+
+; Locate only pointer annotations recorded by the type parser. The ordinary
+; token walk must still see literal uses inside native siblings of this type.
+define private i1 @edits.type(&ref %Edits ~edits, &ref %Type ~typ, i64 %start) {
+	; Named references and native leaves have no nested source occurrences.
+	&if icmp ne ptr ~typ.element, null {
+		; An annotated pointer erases its entire pointee in one edit.
+		&if icmp eq i32 ~typ.kind, &Type.Pointer {
+			; The token must start this occurrence, not an earlier modifier.
+			&if icmp eq i64 %start, ~typ.span.start {
+				&ret @edits.replace(&~edits, ~typ.span, ~typ.llvm)
+			}
+			&ret true
+		}
+		; Array, vector and packed wrappers retain their original delimiters.
+		&ret @edits.type(&~edits, ~typ.element, %start)
+	}
+	~i: i64 = 0
+	; Only one inline member can contain this token.
+	&while icmp ult i64 ~i, ~typ.len {
+		&ref ~member: %Type = &~typ.members[~i]
+		; Source order lets us stop at the first possible enclosing member.
+		&if icmp ult i64 %start, ~member.span.end {
+			&ret @edits.type(&~edits, &~member, %start)
+		}
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
+; Erase annotations only at collected signature positions. Native attributes
+; between the type and binding remain available for symbolic substitution.
+define private i1 @edits.signature(&ref %Edits ~edits, &ref %Function ~fn, %Span ~site, i8 %byte) {
+	; Return annotations precede the function name and fixed arguments.
+	&if icmp ult i64 ~site.start, ~fn.result.span.end {
+		; Only a ptr keyword can start an annotated pointer occurrence.
+		&if icmp eq i8 %byte, 'p' { &ret @edits.type(&~edits, &~fn.result, ~site.start) }
+		&ret true
+	}
+	; Advance only after passing the binding and attributes of this parameter.
+	&while icmp ult i64 ~edits.ordinal, ~fn.count {
+		&ref ~arg: %Parameter = &~fn.args[~edits.ordinal]
+		; A preceding modifier or separator belongs to the untouched gap.
+		&if icmp ult i64 ~site.start, ~arg.span.start { &ret true }
+		; A leading directive changes either the passing type or just the binding.
+		&if icmp eq i64 ~site.start, ~arg.span.start {
+			~prefix: %Span = ~arg.span
+			; A reference passes only an opaque pointer, including for views.
+			&if icmp eq i32 ~arg.mode, &Parameter.Reference {
+				~prefix.end = ~arg.typ.span.end
+				&ret @edits.replace(&~edits, ~prefix, ~arg.abi)
+			}
+			; Unpacking leaves the named aggregate type in place.
+			&if icmp eq i32 ~arg.mode, &Parameter.Unpack {
+				~prefix.end = ~arg.typ.span.start
+				&ret @edits.replace(&~edits, ~prefix, zeroinitializer)
+			}
+		}
+		; Inspect potential pointer annotations only within the parameter type.
+		&if and i1 &(icmp eq i8 %byte, 'p'), &(icmp ult i64 ~site.start, ~arg.typ.span.end) {
+			&ret @edits.type(&~edits, &~arg.typ, ~site.start)
+		}
+		; Only a mutable binding changes its local name.
+		&if and i1 &(icmp eq i8 %byte, '~'), &(icmp eq i64 ~site.start, ~arg.name_span.start) {
+			&ret @edits.incoming(&~edits, ~site, ~fn.local_depth)
+		}
+		; The current operand may be a symbolic attribute inside the parameter.
+		&if icmp ult i64 ~site.start, ~arg.span.end { &ret true }
+		~edits.ordinal = add i64 ~edits.ordinal, 1
+	}
+	&ret true
+}
+
+; Lower each managed field in declaration order without rebuilding the braces.
+define private i1 @edits.layout(&ref %Edits ~edits, &ref %TypeDef ~def, %Span ~site, i8 %byte) {
+	; Only the directive changes in the original named type header.
+	&if icmp eq i8 %byte, '&' {
+		; Symbolic references elsewhere use the ordinary operand walk.
+		&if @str.equal(@span.bytes(~edits.files, ~site), &s"&type") {
+			&ret @edits.replace(&~edits, ~site, &s"type")
+		}
+	}
+	; Process only the field that contains the current source offset.
+	&while icmp ult i64 ~edits.ordinal, ~def.count {
+		&ref ~field: %Field = &~def.fields[~edits.ordinal]
+		; Between fields the separator remains part of the original text.
+		&if icmp ult i64 ~site.start, ~field.span.start { &ret true }
+		; Remove only the name and separator when comments span the prefix.
+		&if icmp ult i64 ~site.start, ~field.typ.span.start {
+			~prefix: %Span = ~site
+			~prefix.end = ~field.typ.span.start
+			; Keep physical lines and comments between the name, colon and type.
+			&if icmp ne i64 &(@str.find_byte(@span.bytes(~edits.files, ~prefix), '\0A')), -1 {
+				~prefix = ~site
+			}
+			&ret @edits.replace(&~edits, ~prefix, zeroinitializer)
+		}
+		; Leave ordinary type syntax and symbolic counts in the shared scan.
+		&if icmp ult i64 ~site.start, ~field.span.end {
+			; Pointer annotations can be nested inside arrays and structures.
+			&if icmp eq i8 %byte, 'p' { &ret @edits.type(&~edits, &~field.typ, ~site.start) }
+			&ret true
+		}
+		~edits.ordinal = add i64 ~edits.ordinal, 1
+	}
+	&ret true
+}
+
+; A comma immediately before the managed list closer can have comments after it.
+define internal i1 @edits.interface(&ref %Edits ~edits, %Span ~site, i8 %byte) {
+	; Drop only the final separator, leaving inner lists and variadics alone.
+	&if icmp eq i64 ~site.end, ~edits.list_end {
+		; No pending comma means the original list ended normally.
+		&if icmp ne i64 ~edits.comma.end, 0 {
+			&ret @edits.replace(&~edits, ~edits.comma, zeroinitializer)
+		}
+	}
+	~edits.comma.end = 0
+	; Only significant tokens reach this worker, so trivia cannot clear a comma.
+	&if icmp eq i8 %byte, ',' { ~edits.comma = ~site }
+	; A rewrite cursor belongs to exactly one interface kind.
+	&if icmp ne ptr ~edits.layout, null { &ret @edits.layout(&~edits, ~edits.layout, ~site, %byte) }
+	&ret @edits.signature(&~edits, ~edits.signature, ~site, %byte)
+}
