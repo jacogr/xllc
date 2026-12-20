@@ -10,13 +10,10 @@
 &include "../lib/str.xlls"
 &include "../lib/json.xlls"
 &include "inspect_json.xlls"
-&include "../module/collect.xlls"
 &include "../module/functions.xlls"
 &include "../module/globals.xlls"
 &include "../module/module.xlls"
-&include "../module/resolve.xlls"
 &include "../module/typedef.xlls"
-&include "../source/include.xlls"
 &include "../source/source.xlls"
 &include "../source/span.xlls"
 
@@ -170,16 +167,6 @@ define private i1 @inspect.text(&ref %Buffer ~out, &ref %Sources ~files, &ref %M
 		}
 	}
 	&ret true
-}
-
-; Complete validation before publishing any inventory bytes on stdout.
-define internal i1 @inspect.index(&ref %Context ~ctx, %Str %path) {
-	; Resolve includes with the same source ownership as later expansion.
-	&try @include.load(&~ctx.sources, &~ctx.diagnostics, &~ctx.fragments, %path)
-	; Header collection deliberately skips balanced body expressions.
-	&try @module.collect(&~ctx)
-	; Only frozen interfaces may reach the renderer.
-	&ret @module.resolve(&~ctx)
 }
 
 ; Buffer either format until the whole report is ready to publish.

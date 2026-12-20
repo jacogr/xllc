@@ -6,7 +6,7 @@
 &include "str.xlls"
 
 ; The caller retains the attempted path for diagnostics on failure.
-&enum File { Ok, InvalidPath, OpenError, ReadError, CloseError, NoSpace }
+&enum File { Ok, InvalidPath, OpenError, ReadError, CloseError, NoSpace, WriteError }
 
 ; Read without seeking or assuming a file size. Partial output belongs to the caller.
 define private i32 @file.read_stream(ptr %stream, &ref %Buffer ~out) {
@@ -51,4 +51,20 @@ define internal i1 @file.write_all(i32 %fd, &unpack %Str %text) {
 		~sent = add i64 ~sent, %n
 	}
 	&ret true
+}
+
+; Open only after the caller has finished staging the complete byte sequence.
+define internal i32 @file.write(ptr %path, &unpack %Str %text) {
+	%stream = @fopen(%path, &"wb")
+	; An inaccessible destination owns no stream.
+	&if icmp eq ptr %stream, null { &ret &File.OpenError }
+	~written: i64 = 0
+	; Empty output still creates or truncates the file without passing null to libc.
+	&if icmp ne i64 %text.len, 0 { ~written = @fwrite(%text.data, 1, %text.len, %stream) }
+	%closed = @fclose(%stream)
+	; A short byte count signals a stream error even if close succeeds.
+	&if icmp ne i64 ~written, %text.len { &ret &File.WriteError }
+	; Buffered writes may fail only on the final flush.
+	&if icmp ne i32 %closed, 0 { &ret &File.CloseError }
+	&ret &File.Ok
 }
