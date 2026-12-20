@@ -3148,8 +3148,10 @@ def native_depfile():
 
 		def query(expected):
 			"""Run the actual Make parser, distinguishing stale targets from syntax errors."""
+			# Parent options such as -B must not force a current fixture to rebuild.
+			env = dict(os.environ, MAKEFLAGS="", MFLAGS="", GNUMAKEFLAGS="", MAKEFILES="")
 			result = subprocess.run(["make", "-q", "-f", "rules", output.name], cwd=root,
-				capture_output=True, timeout=15)
+				env=env, capture_output=True, timeout=15)
 			if result.returncode != expected:
 				# Status two usually means a broken escape or missing fallback rule.
 				sys.exit(f"native_depfile: expected make status {expected}: {result}, {deps.read_text()!r}")
@@ -3210,7 +3212,15 @@ def native_depfile():
 		reject(b"invalid_depfile_path", output, deps, "--report", deps)
 		reject(b"depfile_write_failed", output, root / "absent/graph.d")
 		reject(b"depfile_write_failed", output, sub)
-		reject(b"invalid_depfile_name", "bad\nname")
+		for name in ("bad\nname", "tab\tname", "trailing "):
+			# Make cannot represent these names reliably in a target position.
+			reject(b"invalid_depfile_name", name)
+		for name in ("tab\tname", "trailing "):
+			# The final prerequisite and its empty rule must agree on every byte.
+			(root / name).write_text("; invalid Make name")
+			main.write_text(f'&include "{name}"\n' + body)
+			reject(b"invalid_depfile_name")
+		main.write_text(body)
 		# Renaming regular bitcode over a directory fails after publishing the rule.
 		reject(b"output_publish_failed", sub, deps)
 		reject(b"output_publish_failed", sub, root / "new.d")

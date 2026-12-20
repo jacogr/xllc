@@ -11,12 +11,16 @@ define private i1 @depfile.word(&ref %Buffer ~out, &unpack %Str %word, i1 %targe
 	&try icmp ne i64 %word.len, 0
 	; A leading tilde invokes Make's home directory expansion.
 	&try icmp ne i8 %word.data[0], '~'
+	; GNU Make trims final prerequisite whitespace even after an escape.
+	&try icmp ne i8 %word.data[&(sub i64 %word.len, 1)], ' '
 	~i: i64 = 0
 	; Consume bytes literally without involving shell quoting or UTF-8 conversion.
 	&while icmp ult i64 ~i, %word.len {
 		%byte = %word.data[~i]
+		; GNU Make 3.81 parses tabs differently in rules and prerequisites.
+		&try icmp uge i8 %byte, 32
 		; Colons in prerequisites cannot be quoted reliably on GNU Make 3.81.
-		&try icmp eq i64 &(@str.find_byte(&s"\00\0A\0D\5C:;|=*?[]()", %byte)), -1
+		&try icmp eq i64 &(@str.find_byte(&s"\5C:;|=*?[]()", %byte)), -1
 		; Dollar doubling survives Make variable expansion.
 		&if icmp eq i8 %byte, '$' {
 			; The common append below supplies the second dollar.
@@ -24,8 +28,8 @@ define private i1 @depfile.word(&ref %Buffer ~out, &unpack %Str %word, i1 %targe
 		} &else {
 			; Percent introduces a pattern only on the target side.
 			%pattern = and i1 %target, &(icmp eq i8 %byte, '%')
-			%quote = icmp ne i64 &(@str.find_byte(&s" \09#", %byte)), -1
-			; Preserve spaces, tabs and literal comment markers within the word.
+			%quote = icmp ne i64 &(@str.find_byte(&s" #", %byte)), -1
+			; Preserve spaces and literal comment markers within the word.
 			&if or i1 %pattern, %quote {
 				; The next byte is part of the filename, never a separator.
 				&try @buffer.append_byte(&~out, '\5C')
