@@ -1,0 +1,125 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../src/lib/arena.xlls"
+&include "../../src/lib/buffer.xlls"
+
+; Keep two typed pointers live across multiple block additions.
+define private i1 @test.arena(&ref %Arena ~arena) {
+	; Empty requests must leave the arena unallocated.
+	&try icmp eq ptr &(@arena.alloc(&~arena, 0, 1)), null
+	; An odd-sized first allocation must not misalign the following word.
+	~first: ptr(i8) = @arena.alloc(&~arena, 1, 1)
+	; Never dereference a failed allocation.
+	&try icmp ne ptr ~first, null
+	~first[] = 42
+	~word: ptr(i64) = @arena.alloc(&~arena, 1, &sizeof(i64))
+	; Verify both alignment and disjoint storage.
+	&try icmp ne ptr ~word, null
+	%address = ptrtoint ptr ~word to i64
+	; A misaligned store can appear to work on some hosts.
+	&try icmp eq i64 &(and i64 %address, 7), 0
+	~word[] = 1234
+	~i: i64 = 0
+	; Each array exceeds a default block and must remain contiguous.
+	&while icmp ult i64 ~i, 3 {
+		~large: ptr(i64) = @arena.alloc(&~arena, 1024, &sizeof(i64))
+		; Touch both ends of each allocation only after successful growth.
+		&try icmp ne ptr ~large, null
+		~large[0] = 9
+		~large[1023] = 10
+		~i = add i64 ~i, 1
+	}
+	; Multiplication overflow must fail before attempting allocation.
+	&try icmp eq ptr &(@arena.alloc(&~arena, &Array.Max, 8)), null
+	; A representable payload may still overflow when adding padding.
+	&try icmp eq ptr &(@arena.alloc(&~arena, &Array.Max, 1)), null
+	; Aligned payloads also need room for the block header.
+	&try icmp eq ptr &(@arena.alloc(&~arena, 1152921504606846975, 8)), null
+	; Reuse the original pointers after both growth and failed requests.
+	&try icmp eq i8 ~first[], 42
+	&ret icmp eq i64 ~word[], 1234
+}
+
+; Exercise byte and slice growth and verify every byte after reallocation.
+define private i1 @test.buffer(&ref %Buffer ~buf) {
+	; A null empty slice needs no allocation or copy.
+	&try @buffer.append(&~buf, zeroinitializer)
+	; An empty append must not allocate even the initial capacity.
+	&try icmp eq ptr ~buf.data, null
+	~i: i64 = 0
+	; Cross multiple doubling boundaries with distinct byte values.
+	&while icmp ult i64 ~i, 128 {
+		; A failed append cannot contribute to the expected sequence.
+		&try @buffer.append_byte(&~buf, &(trunc i64 ~i to i8))
+		~i = add i64 ~i, 1
+	}
+	; Append zero as a digit before a slice containing an embedded zero.
+	&try @buffer.append_decimal(&~buf, 0)
+	; Copy all three bytes without relying on a terminator.
+	&try @buffer.append(&~buf, &s":\00:")
+	; The largest unsigned value exercises all twenty digit slots.
+	&try @buffer.append_decimal(&~buf, -1)
+	; An empty append to populated storage must preserve the suffix.
+	&try @buffer.append(&~buf, &s"")
+	; Bound the following reads and reject any extra terminator.
+	&try icmp eq i64 ~buf.len, 152
+	~i = 0
+	; Reacquire each byte from the final base after growth.
+	&while icmp ult i64 ~i, 128 {
+		; A lost or overwritten prefix identifies a broken resize.
+		&try icmp eq i8 ~buf.data[~i], &(trunc i64 ~i to i8)
+		~i = add i64 ~i, 1
+	}
+	%tail = @str.slice(@buffer.view(&~buf), 128, ~buf.len)
+	&ret @str.equal(%tail, &s"0:\00:18446744073709551615")
+}
+
+; Reject impossible counts before realloc can consume the live buffer.
+define private i1 @test.overflow(&ref %Buffer ~buf) {
+	~size: i64 = 42
+	; Exercise the arithmetic directly so allocator refusal cannot mask overflow.
+	&try !@array.add(&Array.Max, 1, &~size)
+	; A count that wraps the byte product to zero must fail before realloc.
+	&try !@array.bytes(2305843009213693952, 8, &~size)
+	; A zero stride must fail before division.
+	&try !@array.bytes(1, 0, &~size)
+	; None of the rejected computations may publish an output.
+	&try icmp eq i64 ~size, 42
+	%base = ~buf.data
+	%cap = ~buf.cap
+	; Length plus extra exceeds the index limit.
+	&try !@array.reserve(&~buf.data, &~buf.cap, ~buf.len, &Array.Max, 1)
+	; A large stride makes the next capacity unrepresentable in bytes.
+	&try !@array.reserve(&~buf.data, &~buf.cap, ~buf.len, %cap, &Array.Max)
+	; Use synthetic metadata to exercise doubling without a large allocation.
+	~cap: i64 = 4611686018427387904
+	; Doubling 2^62 exceeds the signed offset limit.
+	&try !@array.reserve(&~buf.data, &~cap, ~cap, 1, 1)
+	; Neither the pointer nor its real capacity may change on failure.
+	&try icmp eq ptr ~buf.data, %base
+	&ret icmp eq i64 ~buf.cap, %cap
+}
+
+; Own both containers across all worker exits and check repeated destruction.
+define i32 @main() {
+	~arena: %Arena = zeroinitializer
+	~buf: %Buffer = zeroinitializer
+	@arena.destroy(&~arena)
+	@buffer.destroy(&~buf)
+	%arena_ok = @test.arena(&~arena)
+	%buffer_ok = @test.buffer(&~buf)
+	%overflow_ok = @test.overflow(&~buf)
+	@buffer.destroy(&~buf)
+	@arena.destroy(&~arena)
+	; Report the failing worker only after releasing its storage.
+	&if !%arena_ok { &ret 1 }
+	; Content checks cover growth, empty append and decimal output.
+	&if !%buffer_ok { &ret 2 }
+	; Distinguish arithmetic failures from ordinary byte mismatches.
+	&if !%overflow_ok { &ret 3 }
+	; Reset containers must be safe to destroy again.
+	@buffer.destroy(&~buf)
+	@arena.destroy(&~arena)
+	&ret 0
+}

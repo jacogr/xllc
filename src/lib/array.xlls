@@ -1,0 +1,57 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "libc.xlls"
+
+; Keep offsets representable as nonnegative signed indices on 64-bit hosts.
+&const Array.Max = 9223372036854775807
+
+; Publish a sum only if both unsigned counts and their sum fit.
+define internal i1 @array.add(i64 %a, i64 %b, &ref i64 ~sum) {
+	; Bound the first operand before computing the remaining allowance.
+	&try icmp ule i64 %a, &Array.Max
+	; Reject wraparound before the addition.
+	&try icmp ule i64 %b, &(sub i64 &Array.Max, %a)
+	~sum = add i64 %a, %b
+	&ret true
+}
+
+; Convert an element count to bytes without overflowing the allocation size.
+define internal i1 @array.bytes(i64 %count, i64 %stride, &ref i64 ~bytes) {
+	; Zero-sized elements cannot supply distinct storage or a valid divisor.
+	&try icmp ne i64 %stride, 0
+	; Division gives the largest safe count for this element type.
+	&try icmp ule i64 %count, &(udiv i64 &Array.Max, %stride)
+	~bytes = mul i64 %count, %stride
+	&ret true
+}
+
+; Reserve extra elements without publishing a new length. Reacquire addresses
+; after success. On failure the caller still owns the original allocation.
+define internal i1 @array.reserve(&ref ptr ~data, &ref i64 ~cap, i64 %len, i64 %extra, i64 %stride) {
+	; Reject inconsistent metadata before trusting the spare capacity.
+	&try icmp ule i64 %len, ~cap
+	~need: i64
+	; The caller can safely add extra to len after this succeeds.
+	&try @array.add(%len, %extra, &~need)
+	; Reuse existing storage, including a zero-length reservation on null.
+	&if icmp ule i64 ~need, ~cap { &ret true }
+
+	~next: i64 = 8
+	; Double established capacities, stopping before a count can overflow.
+	&if icmp ne i64 ~cap, 0 {
+		; Refuse growth if the doubling policy exceeds the index range.
+		&try @array.add(~cap, ~cap, &~next)
+	}
+	; A large append can skip several growth steps in one allocation.
+	&if icmp ult i64 ~next, ~need { ~next = ~need }
+	~bytes: i64
+	; Capacity is in elements while realloc accepts bytes.
+	&try @array.bytes(~next, %stride, &~bytes)
+	%data = @realloc(~data, ~bytes)
+	; Commit the pointer and capacity together only on success.
+	&try icmp ne ptr %data, null
+	~data = %data
+	~cap = ~next
+	&ret true
+}
