@@ -22,10 +22,15 @@
 }
 %Function = &type {
 	decl: i64, generics: ptr(%Generics), parameters: %Span, definition: i1,
-	body_candidate: i1, local_depth: i64, header_rewrite: i1, prologue: i1,
+	body_candidate: i1, local_depth: i64, header_rewrite: i1, prologue: i1, split_body: i1,
 	layout_start: i64, layouts: ptr(%Layout), output: %Str, indirect: i1, abi: %Str,
 	linkage: %Str, result: %Type, args: ptr(%Parameter), count: i64,
 	variadic: i1, ordinary_abi: i1, eligible: i1, implementation: ptr(%Function)
+}
+
+; Report both a missing definition body and a misplaced managed opener.
+define internal i1 @function.missing_body(&ref %Diagnostics ~items, %Span %name) {
+	&ret @diagnostics.error(&~items, %name, &s"missing_function_body", &s"missing function body", &s"open the body with '{' on the final header line")
 }
 
 ; Share pass one's decoded prefix choice with external parameter spelling.
@@ -111,8 +116,9 @@ define private i1 @function.result(&ref %Type.Parser ~parser, &ref %Function ~fn
 		~range.start = ~parts.previous.start
 		; A native address space belongs to the entire pointer spelling.
 		&if @str.equal(%prev, &s"addrspace") { ~range.start = ~parts.earlier.start }
-		; Only a managed pointer suffix has a known shorthand interface.
-		&if !@str.equal(%prev, &s"ptr") { ~fn.eligible = false }
+		&unpack %prev
+		; A named constructor can be confirmed only after forward lookup.
+		&if and i1 &(icmp ne i8 %prev.data[0], '%'), &(xor i1 &(@str.equal(%prev, &s"ptr")), true) { ~fn.eligible = false }
 	}
 	; An explicit default convention has no extra call-site requirements.
 	&if @str.equal(@span.bytes(~parser.sources, ~parts.first[~index]), &s"ccc") {
@@ -126,7 +132,10 @@ define private i1 @function.result(&ref %Type.Parser ~parser, &ref %Function ~fn
 	&if icmp ne i64 ~range.start, ~parts.first[~index].start { ~fn.eligible = false }
 	; The result retains both its source annotation and its lowered spelling.
 	&try @type.parse(&~parser, ~range, false, &~fn.result)
-	~fn.header_rewrite = xor i1 &(@str.equal(@span.bytes(~parser.sources, ~range), ~fn.result.llvm)), true
+	; A pending application may still resolve to untouched native syntax.
+	&if icmp ne i64 ~fn.result.llvm.len, 0 {
+		~fn.header_rewrite = xor i1 &(@str.equal(@span.bytes(~parser.sources, ~range), ~fn.result.llvm)), true
+	}
 	&ret true
 }
 
@@ -219,7 +228,7 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 			~range.end = ~parts.first[~index].end
 			~index = add i64 ~index, 1
 			; Other grouped native types stay available for raw calls.
-			&if !@str.equal(%base, &s"ptr") { ~fn.eligible = false }
+			&if and i1 &(icmp ne i8 %base.data[0], '%'), &(xor i1 &(@str.equal(%base, &s"ptr")), true) { ~fn.eligible = false }
 		} &elif @str.equal(%next, &s"addrspace") {
 			; Preserve a native pointer address space without assuming a default ABI.
 			~fn.eligible = false
@@ -306,7 +315,8 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 	}
 	; Establish stable argument expectations before publishing the signature.
 	&try @function.interface(&~parser, &~arg)
-	%same = @str.equal(@span.bytes(~parser.sources, ~range), ~arg.abi)
+	%pending = icmp eq i64 ~arg.abi.len, 0
+	%same = or i1 %pending, &(@str.equal(@span.bytes(~parser.sources, ~range), ~arg.abi))
 	; A lowered annotation can require rewriting even on an ordinary parameter.
 	&if or i1 &(icmp ne i32 ~arg.mode, &Parameter.Ordinary), &(xor i1 %same, true) { ~fn.header_rewrite = true }
 	%copy = icmp eq i32 ~arg.mode, &Parameter.Mutable

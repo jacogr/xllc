@@ -13,6 +13,7 @@
 &include "parameters.xlls"
 &include "typedef.xlls"
 &include "section.xlls"
+&include "substitution.xlls"
 &include "type.xlls"
 
 ; Inspect the next byte without consuming the surrounding instruction.
@@ -302,7 +303,8 @@ define private i1 @path.fields(&ref %FunctionEmitter ~work, &ref %Storage ~objec
 		~field: ptr(%Field) = @typedef.find(~typ.identity, %name)
 		; Keep the failed component distinct from earlier successful selections.
 		&if icmp eq ptr ~field, null { &ret @path.unknown(&~work, &~typ, ~group, %name) }
-		~object.type = &~field[].typ
+		; Discovery and emission use the same instantiated field annotation.
+		&try @type.field(&~work, &~typ, ~field, ~group, &~object.type)
 		; Discovery needs only the field annotation, never a GEP or a name.
 		&if %emit {
 			~work.scratch.len = 0

@@ -150,7 +150,7 @@ Resolve each occurrence in its final storage before sharing it. A shallow copy w
 | Pointer | Retain the immediate element, absent for plain `ptr`. Lower to `ptr`. Each explicit dereference consumes one annotation. |
 | Fixed array | Retain the count and immediate element. Recursively lower the element and index through the array object. |
 | View | Retain the element only for a directly referenced `&ref` view. Index from the supplied base. |
-| Named | Keep the name span. Resolve to a stable definition after collection. Native named types have no XLLC field names. |
+| Named | Keep the original occurrence and resolve the base name after collection. Applied headers expose ordered `arguments` in JSON and retain the base as their LLVM spelling. Native named types have no XLLC field names. |
 | Inline aggregate | Store one child per member in declaration order, including zero children for an empty struct. |
 | Packed | Keep the braced structure as one child. Its outer wrapper remains distinct from an ordinary single-member struct. |
 | Vector | Keep the element as one child, retain the scalable flag and compare the normalized count. |

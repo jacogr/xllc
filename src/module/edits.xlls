@@ -78,11 +78,11 @@ define private i1 @edits.incoming(&ref %Edits ~edits, %Span %site, i64 %depth) {
 	&ret ~ok
 }
 
-; Locate only pointer annotations recorded by the type parser. The ordinary
+; Locate only annotations recorded by the type parser. The ordinary
 ; token walk must still see literal uses inside native siblings of this type.
 define private i1 @edits.type(&ref %Edits ~edits, &ref %Type ~typ, i64 %start) {
-	; An annotated pointer erases its entire pointee in one edit.
-	&if icmp eq i32 ~typ.kind, &Type.Pointer {
+	; Both an annotated pointer and an applied name erase the entire suffix.
+	&if or i1 &(icmp eq i32 ~typ.kind, &Type.Pointer), &(icmp eq i32 ~typ.kind, &Type.Named) {
 		; Match the opener even after a compact count without touching bare ptr.
 		%inside = icmp ugt i64 %start, ~typ.span.start
 		&if and i1 %inside, &(icmp ult i64 %start, ~typ.span.end) {

@@ -199,6 +199,10 @@ Classify direct values by syntax. Support numeric and byte constants, `true`, `f
 
 An `&type` definition emits an ordinary unpacked named LLVM struct in field order. Record field names, zero-based indices and type spellings. Reject duplicate fields. Separate fields with commas on one or more lines. Plain LLVM types remain available without named access. LLVM determines offsets, alignment and allocation size.
 
+Declare a fixed generic header with `&generic T` before a named `&type`. An application such as `%Array(ptr(i32))` supplies one type per binder. All applications share the same named LLVM struct. Fields may contain `ptr(T)`, `[2 x ptr(T)]` or another fixed header such as `%Array(T)`. A bare `T` or `[2 x T]` would make the layout depend on the caller and is invalid.
+
+Field access and `&unpack` substitute arguments in declaration order. On a bare receiver, `ptr(T)` becomes `ptr` and `%Map(i32, T)` loses its entire argument list. A concrete field such as `%Array(i64)` keeps its arguments.
+
 | Source type | LLVM representation | Indexing rule |
 |---|---|---|
 | `ptr` | `ptr` | Unknown element type, use an annotation or explicit LLVM |
@@ -206,6 +210,7 @@ An `&type` definition emits an ordinary unpacked named LLVM struct in field orde
 | `[N x T]` | `[N x lowered(T)]` | GEP through the array object with leading zero and element index |
 | `[T]` | Reference-only view with a `ptr` base | Index directly by `T` without loading a pointer from the base |
 | `%T` | `%T` | Named fields if declared with `&type` |
+| `%Box(T)` | `%Box` | Select fields with the supplied argument substituted |
 
 Annotations are legal in managed type positions. Erase them recursively, including arrays containing annotated pointers. `[T]` is legal only as the directly referenced type of `&ref`. It has no count, allocation, whole-value load or whole-value store. Its base address can be passed explicitly. Neither `ptr(T)` nor `[T]` carries a bounds or lifetime guarantee.
 
@@ -238,10 +243,11 @@ Apply the same checks to XLLC initializers, assignments, explicit annotations, s
 
 | Relationship | Rule |
 |---|---|
-| Known equal types | Accept after normalizing supported type syntax. Named structs match by identity |
+| Known equal types | Accept after normalizing supported type syntax. Named structs match by identity and ordered arguments |
+| Applied header to its bare base | Accept by value or through one direct pointer or reference. Never infer arguments from the bare base or erase inside a deeper pointer, array or application |
 | Known incompatible types | Reject, including unequal integer widths and pointer versus non-pointer |
 | Top-level `ptr` and any pointer | Accept unchecked in either direction. A destination annotation can refine an opaque result |
-| Two annotated pointers | Require equal element annotations at every level. `ptr(ptr)` and `ptr(ptr(i8))` conflict |
+| Two annotated pointers | Except for direct base erasure, require equal element annotations at every level. `ptr(ptr)` and `ptr(ptr(i8))` conflict |
 | Unknown SSA result or unrecognized raw spelling | Defer what cannot be established to LLVM. An unknown value cannot be indexed without a suitable annotation |
 | Literal | Use context for untyped numeric and character widths. `null` is a pointer constant. Leave ordinary numeric interpretation to LLVM |
 

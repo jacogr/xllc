@@ -384,7 +384,7 @@ def generic_reserve():
 
 def generic_collections():
 	"""Check shared header layouts and a bare reference call without layout pairs."""
-	ir = run_example("generic_collections", 42, builder=bootstrap)
+	ir = run_example("generic_collections", 42)
 	for header in (b"%Array = type { ptr, i64 }", b"%Map = type { %Array, %Array, %Array }"):
 		# A specialized or repeated definition would break the shared ABI.
 		if ir.count(header) != 1:
@@ -2527,6 +2527,69 @@ def native_generic_evidence():
 			sys.exit(f"native_generic_evidence: wrong diagnostic for {call}: {result}")
 
 
+def native_generic_headers():
+	"""Check shared header layouts, substituted field annotations and direct erasure."""
+	driver = build / "xllc"
+	path = Path("tests/native/generic_headers.xlls")
+	program = build / "generic-headers.bc"
+	ir = subprocess.check_output([driver, "expand", path], timeout=15)
+	for header in (b"%Pair = type { [2 x ptr], ptr, ptr }", b"%Map = type { %Pair, %Pair, %Pair }"):
+		# Each declaration has a single fixed LLVM layout across all applications.
+		if ir.count(header) != 1:
+			# Include the affected header without dumping the whole module.
+			sys.exit(f"native_generic_headers: unexpected layout for {header!r}")
+	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True)
+	if subprocess.run([llvm / "lli", program], timeout=15).returncode != 42:
+		# The fixture exercises bare calls, recursive links and both unpack forms.
+		sys.exit("native_generic_headers: wrong instantiated field or stride")
+
+	inventory = report(subprocess.run([driver, "inspect", path, "--json"], capture_output=True, timeout=15), 0)
+	data = path.read_bytes()
+	nested = inventory["declarations"][0]["fields"][1]["type"]
+	inner, fixed = nested["arguments"]
+	if (nested["name"] != "%Pair" or nested["llvm"] != "%Pair" or "element" in nested
+			or selected(data, nested) != "%Pair(%Pair(K, V), i64)" or selected(data, fixed) != "i64"
+			or [selected(data, arg) for arg in inner["arguments"]] != ["K", "V"]):
+		# Each argument retains its own original range even after recursive erasure.
+		sys.exit(f"native_generic_headers: lost application ranges: {nested}")
+
+	source = build / "header-cases.xlls"
+	header = "&generic T\n%Box = &type { data: ptr(T) }\n"
+	for body, code, site in (
+		("declare void @bad(%Box())", "wrong_type_arity", "()"),
+		("declare void @bad(%Box(i32, i8))", "wrong_type_arity", "(i32, i8)"),
+		("declare void @bad(%Box(U))", "unknown_type_variable", "U"),
+		("declare void @bad(%Box(%Missing))", "unknown_named_type", "%Missing"),
+		("&generic U\n%Bad = &type { value: U }", "dynamic_member", "U"),
+		("&generic U\n%Bad = &type { value: [2 x U] }", "dynamic_member", "U"),
+		("define i32 @bad(&ref %Box ~b) { &ret ~b.data[] }", "missing_element_annotation", "[]"),
+		("declare void @sink(%Box(i8))\ndefine void @bad(%Box %x) {\n @sink(%x)\n ret void\n}",
+			"argument_type_mismatch", "%x"),
+		("declare void @sink(ptr(ptr(%Box)))\ndefine void @bad(ptr(ptr(%Box(i8))) %x) {\n @sink(%x)\n ret void\n}",
+			"argument_type_mismatch", "%x"),
+		("declare void @sink(%Box(%Box))\ndefine void @bad(%Box(%Box(i8)) %x) {\n @sink(%x)\n ret void\n}",
+			"argument_type_mismatch", "%x"),
+		("declare void @sink(&ref ptr(%Box))\ndefine void @bad(&ref ptr(%Box(i8)) ~x) {\n @sink(&~x)\n ret void\n}",
+			"invalid_reference_argument", "&~x"),
+		("&generic U\ndeclare void @sink(%Box(U), %Box(U))\n"
+			"define void @bad(%Box(i8) %x, %Box(i32) %y) {\n @sink(%x, %y)\n ret void\n}",
+			"conflicting_type_arguments", "%y"),
+	):
+		# Keep invalid uses isolated so each one must fail for its own reason.
+		source.write_text(header + body + "\n")
+		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+		error, = report(result, 1)["diagnostics"]
+		if error["code"] != code or selected(source.read_bytes(), error["location"]) != site or not error.get("help"):
+			# A generic assembler failure cannot establish the source-level boundary.
+			sys.exit(f"native_generic_headers: {body}: {error}")
+
+	raw = b"%Plain = type { i32 }\ndeclare void @native(ptr byval(%Plain))\n"
+	source.write_bytes(raw + b"define void @use() {\n %Box = alloca %Plain\n ret void\n}\n")
+	if subprocess.check_output([driver, "expand", source], timeout=15) != source.read_bytes():
+		# Native attribute groups and local names must survive unchanged.
+		sys.exit("native_generic_headers: rewrote native LLVM")
+
+
 def native_generic_paths():
 	"""Check discovery, source order and replacement ownership across nested calls."""
 	driver = build / "xllc"
@@ -3413,7 +3476,7 @@ def main():
 			constants, constants_errors, native_cli, native_stats, native_check, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_allocation,
+			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:

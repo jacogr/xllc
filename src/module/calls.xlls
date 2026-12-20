@@ -44,8 +44,30 @@ define private i1 @call.describe(&ref %FunctionEmitter ~work, &ref %Type ~typ) {
 			&ret @buffer.append(&~work.scratch, &s")")
 		}
 	}
-	; Fixed wrappers retain their delimiters and counts. Only nested pointer
-	; annotations can contain variables in these direct value types.
+	; Application arguments can come from unrelated caller spans. Render the
+	; substituted tree directly, including bare bases with erased arguments.
+	&if icmp eq i32 ~typ.kind, &Type.Named {
+		; Keep the actual constructor spelling even after substitution.
+		&try @buffer.append(&~work.scratch, ~typ.llvm)
+		; A bare header has no parenthesized suffix.
+		&if icmp eq i64 ~typ.len, 0 { &ret true }
+		; Begin the ordered list of actual types.
+		&try @buffer.append(&~work.scratch, &s"(")
+		~arg: i64 = 0
+		; Never visit the named declaration's recursive fields.
+		&while icmp ult i64 ~arg, ~typ.len {
+			; Omit the separator before the first argument.
+			&if icmp ne i64 ~arg, 0 {
+				; Keep neighboring type spellings distinct.
+				&try @buffer.append(&~work.scratch, &s", ")
+			}
+			; Render the bound subtree without consulting its template range.
+			&try @call.describe(&~work, &~typ.children[~arg])
+			~arg = add i64 ~arg, 1
+		}
+		&ret @buffer.append(&~work.scratch, &s")")
+	}
+	; Fixed wrappers retain their delimiters and counts.
 	&if icmp ne i64 ~typ.len, 0 {
 		~gap: %Span = ~typ.span
 		~i: i64 = 0

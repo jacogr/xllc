@@ -72,15 +72,22 @@ define private i1 @inspect.json.type(&ref %Json ~out, &ref %Sources ~files, &ref
 		; Select the original count token without parsing the spelling.
 		&try @json.range(&~out, &s"count_range", ~typ.sequence[].count)
 	}
+	%named = icmp eq i32 ~typ.kind, &Type.Named
+	%list = or i1 %named, &(icmp eq i32 ~typ.kind, &Type.Aggregate)
 	; Only wrappers with a known element expose a child descriptor.
-	&if and i1 &(icmp ne i64 ~typ.len, 0), &(icmp ne i32 ~typ.kind, &Type.Aggregate) {
+	&if and i1 &(icmp ne i64 ~typ.len, 0), &(xor i1 %list, true) {
 		; The child owns its own range inside the wrapper.
 		&try @json.key(&~out, &s"element")
 		; Preserve nested pointer and array annotations.
 		&try @inspect.json.type(&~out, &~files, &~module, ~typ.children)
-	} &elif icmp eq i32 ~typ.kind, &Type.Aggregate {
-		; Inline structure elements have types without field names.
-		&try @json.field.array(&~out, &s"members")
+	} &elif %list {
+		; Bare names preserve the original compact inventory.
+		&if and i1 %named, &(icmp eq i64 ~typ.len, 0) { &ret @json.end_object(&~out) }
+		~key: %Str = &s"members"
+		; Application arguments are syntactic occurrences, independent of fields.
+		&if %named { ~key = &s"arguments" }
+		; Inline members and applied arguments both keep source order.
+		&try @json.field.array(&~out, ~key)
 		~i: i64 = 0
 		; Preserve the order of anonymous members, including an empty struct.
 		&while icmp ult i64 ~i, ~typ.len {

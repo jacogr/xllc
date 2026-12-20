@@ -18,7 +18,7 @@
 %Replacements = &type { data: ptr(%Replacement), len: i64, cap: i64 }
 
 ; Entries correspond to the callee's binders. Actual types belong to the caller.
-%Substitution = &type { scope: ptr(%Generics), args: ptr(%TypeArgument), site: %Span, remaining: i64, explicit: i1 }
+%Substitution = &type { scope: ptr(%Generics), args: ptr(%TypeArgument), header: ptr(%Type), site: %Span, remaining: i64, explicit: i1 }
 
 ; Publish only complete generic decisions. The list is local to one statement.
 %ResolvedCall = &type {
