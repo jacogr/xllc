@@ -1289,6 +1289,14 @@ def native_expand_bindings():
 	run_example("native_bindings", 0, "tests/native", stderr=b"")
 	source = build / "bindings-negative.xlls"
 
+	result = expand(b'define void @compact([2xptr(i8)] ~p, <2xptr(i8)> ~v, [2x[3xptr(i32)]] ~n) { ret void }')
+	for spelling in (b"[2x ptr]", b"<2x ptr>", b"[2x[3x ptr]]"):
+		# The header, hoisted slot and entry store must all separate x from ptr.
+		if result.returncode or result.stderr or result.stdout.count(spelling) != 3:
+			# Check the generated instructions even if a future LLVM accepts fused tokens.
+			sys.exit(f"native_expand_bindings: wrong compact type {spelling!r}: {result}")
+	subprocess.run([llvm / "llvm-as", "-o", output], input=result.stdout, check=True)
+
 	for earlier, later in (
 		(b'%p.left = add i32 1, 2', b'&unpack %p'),
 		(b'&unpack %p', b'%"p\\2Eleft" = add i32 1, 2'),
