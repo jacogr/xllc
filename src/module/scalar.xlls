@@ -26,7 +26,7 @@
 
 ; An annotated SSA operand carries its real type. A bare forward use supplies
 ; no evidence and must remain legal even without a definition table entry.
-define private i1 @value.direct(&ref %FunctionEmitter ~work, %Span %site, &unpack %Str %word, &ref %Value ~out) {
+define internal i1 @value.direct(&ref %FunctionEmitter ~work, %Span %site, &unpack %Str %word, &ref %Value ~out) {
 	~out.value = %word
 	; Null is an opaque pointer compatible with any top-level pointer annotation.
 	&if @str.equal(%word, &s"null") {
@@ -102,17 +102,19 @@ define private i1 @value.expand(&ref %FunctionEmitter ~work, %Span %expr, ptr(%T
 	%word = @span.bytes(~parser.sources, ~parts.first[0])
 	&unpack %word
 	%address = @str.equal(%word, &s"&")
-	; A direct scalar read or address can use the requested name itself.
-	&if or i1 %address, &(icmp eq i8 %word.data[0], '~') {
-		%count = select i1 %address, i64 2, i64 1
-		; Do not silently truncate an indexed path or a nested expression.
-		&if icmp ne i64 ~parts.len, %count { &ret @emit.unsupported(~parser.diagnostics, %expr) }
-		; An ampersand can wrap an instruction or take a mutable address.
+	%indexed = and i1 &(icmp eq i8 %word.data[0], '%'), &(icmp ugt i64 ~parts.len, 1)
+	; The final path step can take the requested destination directly.
+	&if or i1 %indexed, &(or i1 %address, &(icmp eq i8 %word.data[0], '~')) {
+		; An ampersand can wrap an instruction or take a storage address.
 		&if %address {
+			; Do not inspect a missing second token.
+			&if icmp ult i64 ~parts.len, 2 { &ret @emit.unsupported(~parser.diagnostics, %expr) }
 			%next = @span.bytes(~parser.sources, ~parts.first[1])
 			&unpack %next
 			; Materialize the complete balanced group into the requested destination.
 			&if icmp eq i8 %next.data[0], '(' {
+				; The wrapper must consume the entire expression.
+				&if icmp ne i64 ~parts.len, 2 { &ret @emit.unsupported(~parser.diagnostics, %expr) }
 				~inner: %Type.Parts
 				; Trim surrounding trivia so the generated assignment precedes the opcode.
 				&try @type.parts(&~parser, @type.interior(~parts.first[1]), &~inner)
@@ -128,7 +130,7 @@ define private i1 @value.expand(&ref %FunctionEmitter ~work, %Span %expr, ptr(%T
 				&ret @value.instruction(&~work, ~inner.span, %expr, %dest, &~out)
 			}
 			; Other ampersand forms need their own expression lowering.
-			&if icmp ne i8 %next.data[0], '~' { &ret @emit.unsupported(~parser.diagnostics, %expr) }
+			&if icmp eq i64 &(@str.find_byte(&s"~%", %next.data[0])), -1 { &ret @emit.unsupported(~parser.diagnostics, %expr) }
 		}
 		; A snapshot consumes its storage exactly once.
 		&try @storage.read(&~work, %expr, %address, %dest, &~out)
@@ -191,8 +193,12 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 		; Only the slot moves ahead of the parameter prologue.
 		&try @storage.allocate(&~work, ~target.type[].llvm, ~stmt.span, &~target.address)
 	} &else {
+		; Every store requires a complete assignment.
+		&if icmp eq i64 ~stmt.equal.end, 0 { &ret @emit.unsupported(~work.inputs.diagnostics, ~stmt.span) }
+		~lhs: %Span = ~stmt.first
+		~lhs.end = ~stmt.equal.start
 		; Capture an existing destination before touching any RHS operand.
-		&try @storage.resolve(&~work, ~stmt.first, &~target)
+		&try @storage.resolve(&~work, ~lhs, zeroinitializer, &~target)
 		; A view supplies an element address but no whole-object store type.
 		&if icmp eq i32 ~target.type[].kind, &Type.View {
 			&ret @diagnostics.error(~work.inputs.diagnostics, ~stmt.first, &s"invalid_view_access", &s"cannot store an entire view", &s"select an element")
@@ -224,12 +230,11 @@ define private i1 @scalar.statement(&ref %FunctionEmitter ~work, &ref %Statement
 	%colon = icmp eq i8 ~scan.data[~stmt.second.start], ':'
 	; A leading mutable name must declare or update storage.
 	&if icmp eq i8 %name.data[0], '~' {
-		; Defer path destinations until their full address can be captured.
-		&if !%colon {
-			; A bare mutable expression cannot introduce an implicit declaration.
-			&if icmp ne i8 ~scan.data[~stmt.second.start], '=' { &ret @emit.unsupported(~scan.diagnostics, ~stmt.span) }
-		}
 		&ret @scalar.assign(&~work, &~stmt, %name, %colon)
+	}
+	; A write through an SSA pointer leaves the pointer definition unchanged.
+	&if and i1 &(icmp eq i8 %name.data[0], '%'), &(icmp eq i8 ~scan.data[~stmt.second.start], '[') {
+		&ret @scalar.assign(&~work, &~stmt, %name, false)
 	}
 	; Only a complete storage or nested RHS can take the requested destination.
 	&if and i1 &(icmp eq i8 %name.data[0], '%'), &(icmp ne i64 ~stmt.rhs.end, 0) {
@@ -239,7 +244,7 @@ define private i1 @scalar.statement(&ref %FunctionEmitter ~work, &ref %Statement
 		}
 		%byte = ~scan.data[~stmt.rhs.start]
 		; An ordinary opcode still needs its own native operand walk.
-		&if icmp ne i64 &(@str.find_byte(&s"~&", %byte)), -1 {
+		&if icmp ne i64 &(@str.find_byte(&s"~&%", %byte)), -1 {
 			~expected: ptr(%Type) = null
 			; An explicit annotation constrains the actual storage type.
 			&if %colon {
@@ -293,6 +298,7 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 	~token: %Token
 	~opcode: i1 = false
 	~atomic: i1 = false
+	~previous: %Str = zeroinitializer
 	; Groups and lines continued by a comma or equals stay in one statement.
 	&while true {
 		; Never split an extended operand at a nested newline.
@@ -300,14 +306,17 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 		; An empty statement denotes the end of the body.
 		&if icmp eq i32 ~token.kind, &Token.Eof { &ret true }
 		%byte = ~scan.data[~token.span.start]
+		; A pointer path may be the only extension in an otherwise raw body.
+		&if @emit.indexed(&~scan, %byte, ~previous, false) { ~stmt.extended = true }
+		~previous = @span.bytes(~work.inputs.sources, ~token.span)
 		; A mutable operand at any depth requires a staged instruction.
 		&if icmp eq i8 %byte, '~' { ~stmt.extended = true }
 		; Nested arithmetic can require prerequisites without any mutable name.
 		&if and i1 &(icmp eq i8 %byte, '&'), &(icmp ult i64 ~token.span.end, ~scan.end) {
 			; A symbolic name followed by a group is not a bare wrapper.
 			&if icmp eq i64 &(sub i64 ~token.span.end, ~token.span.start), 1 {
-				; Only an adjacent opener introduces a nested instruction.
-				&if icmp eq i8 ~scan.data[~token.span.end], '(' { ~stmt.extended = true }
+				; An adjacent SSA name introduces an address request.
+				&if icmp ne i64 &(@str.find_byte(&s"(%", ~scan.data[~token.span.end])), -1 { ~stmt.extended = true }
 			}
 		}
 		; Preserve an adjacent label in the raw prefix before any loads.
@@ -429,9 +438,12 @@ define private i1 @scalar.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 ; Release the logical-line delimiter stack even after a failed declaration.
 define internal i1 @scalar.body(&ref %FunctionEmitter ~work, %Span %range) {
 	%text = @span.bytes(~work.inputs.sources, %range)
-	; Only storage and nested instruction sigils can request prerequisites.
+	; Skip logical statements when no operand can request prerequisites.
 	&if and i1 &(icmp eq i64 &(@str.find_byte(%text, '~')), -1), &(icmp eq i64 &(@str.find_byte(%text, '&')), -1) {
-		&ret @emit.span(&~work.inputs, &~work.body, %range, &~work, null)
+		; An SSA path can occur without a mutable name or ampersand.
+		&if icmp eq i64 &(@str.find_byte(%text, '[')), -1 {
+			&ret @emit.span(&~work.inputs, &~work.body, %range, &~work, null)
+		}
 	}
 	~scan: %Scanner = @scanner.init(~work.inputs.sources, ~work.inputs.diagnostics, %range)
 	%ok = @scalar.walk(&~work, &~scan, %range)
