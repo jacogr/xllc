@@ -752,7 +752,7 @@ def native_inspect():
 	root.write_text(
 		"&const Width = 4\n"
 		'&include "inspect-child.xlls"\n'
-		"@data = global i8 0\n"
+		'@data = global i8 0 ; %Ignored &type {}\n'
 		"define ptr(%Pair) @main(i8 %a, i32 ~n, &ref [i8] ~data, &unpack %Pair %p) {\n"
 		"  invalid &Missing\n}\n"
 	)
@@ -796,6 +796,8 @@ def native_inspect():
 		sys.exit(f"native_inspect: unexpected write failure: {result}")
 	bad = build / "inspect-invalid.xlls"
 	for header, message in (
+		("%Bad &type { x: i32 }", b":2:6: error: expected '=' before &type"),
+		("%Bad &type", b":2:6: error: expected '=' before &type"),
 		("define void @bad(&ref i8 %x) {}", b":2:26: error: expected mutable reference binding"),
 		("declare ptr(%Absent) @bad()", b":2:13: error: unknown named type"),
 	):
