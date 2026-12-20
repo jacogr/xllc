@@ -42,6 +42,10 @@ Run `xllc check input.xlls` to verify the same IR that `expand` emits. Set `LLVM
 
 An `llvm_rejected_ir` diagnostic retains tool stderr. A recognized stdin error points to the copied source byte or the source expression that generated the instruction. A position without an origin is labeled `llvm_generated_ir`. Verifier messages without a position stay unlocated. The driver distinguishes `llvm_launch_failed`, `llvm_system_failed` and `llvm_signaled` from an ordinary nonzero exit.
 
+Run `xllc check input.xlls --json` with the format flag last to receive one compact UTF-8 object followed by LF on stdout. A complete report leaves stderr empty and preserves the text command’s exit status. Success produces `{"success":true,"diagnostics":[]}`. On failure, `success` is false and the ordered [diagnostics](#ranges-and-diagnostics) include any source locations and structured facts. Verification never includes an inspection inventory. If the report cannot be buffered or written, the driver attempts a human diagnostic on stderr.
+
+For LLVM rejections, `message` retains tool stderr when present. The `data` object records the executable, selection by `LLVM_BIN` or `PATH`, and exit code. Recognized IR positions add `ir_line`, `ir_column` and an `origin` of `exact`, `generated` or `synthetic`. Only exact and generated origins have a source location.
+
 ## Inspection JSON
 
 Run `xllc inspect input.xlls --json` with the format flag last. The command writes one compact UTF-8 object followed by LF to stdout. A complete report leaves stderr empty. Exit status is 0 for success, 1 for source or output failure and 2 for usage errors. If the report itself cannot be buffered or written, the driver attempts a human diagnostic on stderr.
