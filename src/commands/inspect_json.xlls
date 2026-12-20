@@ -36,8 +36,11 @@ define private i1 @inspect.json.type(&ref %Json ~out, &ref %Sources ~files, &ref
 			&try @json.field.string(&~out, &s"spelling", %raw)
 		}
 	} &else {
-		; A bare pointer has no element annotation.
-		&if icmp eq i32 ~typ.kind, &Type.Pointer {
+		; A variable retains its use-site spelling and range.
+		&if icmp eq i32 ~typ.kind, &Type.Variable {
+			~kind = &s"variable"
+		} &elif icmp eq i32 ~typ.kind, &Type.Pointer {
+			; A bare pointer has no element annotation.
 			~kind = &s"pointer"
 		} &elif icmp eq i32 ~typ.kind, &Type.Array {
 			; Fixed arrays own both a count and an element.
@@ -102,8 +105,33 @@ define private i1 @inspect.json.site(&ref %Json ~out, %Span %span, %Str ~name, %
 	&ret @json.range(&~out, &s"name_range", %site)
 }
 
+; Parameter positions in the array are their declaration-local ordinals.
+define private i1 @inspect.json.generics(&ref %Json ~out, ptr(%Generics) ~scope) {
+	; Omit the optional field for ordinary declarations.
+	&if icmp eq ptr ~scope, null { &ret true }
+	; Keep the complete list even when some parameters have no occurrences.
+	&try @json.field.array(&~out, &s"generics")
+	~i: i64 = 0
+	; Expose each original binder independently of its use sites.
+	&while icmp ult i64 ~i, ~scope[].len {
+		&ref ~param: %Generic = &~scope[].data[~i]
+		; Each binder has exactly one name and location.
+		&try @json.object(&~out)
+		; Preserve the spelling from this declaration.
+		&try @json.field.string(&~out, &s"name", ~param.name)
+		; The name alone is the editable range.
+		&try @json.range(&~out, &s"range", ~param.span)
+		; Finish the binder before advancing its ordinal.
+		&try @json.end_object(&~out)
+		~i = add i64 ~i, 1
+	}
+	&ret @json.end_array(&~out)
+}
+
 ; Keep fixed parameters separate from the variadic marker and body bytes.
 define private i1 @inspect.json.function(&ref %Json ~out, &ref %Sources ~files, &ref %Module ~module, &ref %Function ~fn) {
+	; Include the declaration-local scope for nested type occurrences.
+	&try @inspect.json.generics(&~out, ~fn.generics)
 	; Functions and global assignments occupy distinct inventory kinds.
 	&try @json.field.string(&~out, &s"kind", &s"function")
 	; External linkage alone cannot indicate a declaration.
@@ -146,6 +174,8 @@ define private i1 @inspect.json.function(&ref %Json ~out, &ref %Sources ~files, 
 
 ; Preserve native layout text without inventing field names or ordinals.
 define private i1 @inspect.json.layout(&ref %Json ~out, &ref %Sources ~files, &ref %Module ~module, &ref %TypeDef ~def) {
+	; Include the declaration-local scope for nested type occurrences.
+	&try @inspect.json.generics(&~out, ~def.generics)
 	; Both native and managed names can be referenced by source types.
 	&try @json.field.string(&~out, &s"kind", &s"type")
 	; Native layouts have no managed field table.

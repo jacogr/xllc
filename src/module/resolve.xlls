@@ -62,6 +62,8 @@ define private i1 @resolve.count(&ref %Type.Parser ~parser, &ref %Module ~module
 ; Resolve a final occurrence bottom up. Named edges terminate at stable records,
 ; so mutually recursive definitions never recursively visit each other's fields.
 define internal i1 @resolve.type(&ref %Type.Parser ~parser, &ref %Module ~module, &ref %Type ~typ) {
+	; A bound variable has no independent LLVM spelling.
+	&if @type.runtime_sized(&~typ) { &ret true }
 	; Both native and managed names have a definition identity.
 	&if icmp eq i32 ~typ.kind, &Type.Named {
 		~typ.identity = @module.find_type(&~module, ~typ.llvm)
@@ -119,8 +121,15 @@ define private i1 @resolve.same(&ref %Function ~left, &ref %Function ~right) {
 	&try icmp eq i1 ~left.variadic, ~right.variadic
 	; A raw-only header must not leave an earlier shorthand target callable.
 	&try icmp eq i1 ~left.ordinary_abi, ~right.ordinary_abi
+	; Arity includes parameters unused by either declaration.
+	&try icmp eq i1 &(icmp eq ptr ~left.generics, null), &(icmp eq ptr ~right.generics, null)
+	; Only generic signatures own parameter arrays.
+	&if icmp ne ptr ~left.generics, null {
+		; Correspondence is positional and total.
+		&try icmp eq i64 ~left.generics[].len, ~right.generics[].len
+	}
 	; The two results must agree before pointer erasure.
-	&try @type.equal(&~left.result, &~right.result)
+	&try @type.match(&~left.result, &~right.result, ~left.generics, ~right.generics)
 	~i: i64 = 0
 	; Ignore parameter names and definition-local by-value modes.
 	&while icmp ult i64 ~i, ~left.count {
@@ -129,7 +138,7 @@ define private i1 @resolve.same(&ref %Function ~left, &ref %Function ~right) {
 		; An explicit reference cannot silently become a by-value pointer.
 		&try icmp eq i1 %a, %b
 		; Assignment compatibility would incorrectly relax nested annotations.
-		&try @type.equal(&~left.args[~i].typ, &~right.args[~i].typ)
+		&try @type.match(&~left.args[~i].typ, &~right.args[~i].typ, ~left.generics, ~right.generics)
 		~i = add i64 ~i, 1
 	}
 	&ret true
