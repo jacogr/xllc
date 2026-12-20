@@ -23,7 +23,7 @@ Create files as their responsibilities appear. Small related routines can share 
 src/
   xllc.xlls          entry point, invocation lifetime and dispatch
   cli.xlls           arguments, options, help and version
-  lib/               libc.xlls, str.xlls, arena.xlls, buffer.xlls, file.xlls
+  lib/               libc.xlls, str.xlls, arena.xlls, array.xlls, buffer.xlls, file.xlls
   source/            source.xlls, span.xlls, scanner.xlls, include.xlls
   diagnostics/       diagnostic.xlls, text.xlls, json.xlls
   module/            module.xlls, types.xlls, functions.xlls, collect.xlls, resolve.xlls
@@ -76,6 +76,23 @@ The driver owns one `%Context` per invocation. Initialize it in its final storag
 - Stable context fields do not guarantee stable addresses inside growable storage. A worker must respect the lifetime of each borrowed value.
 - Use `&try` in fallible workers. The owning wrapper saves the worker result, reports diagnostics, releases separately owned storage and destroys the arena on either outcome before returning the result. Keep borrowed data alive until its last consumer has finished.
 
+## Collections and stable references
+
+Keep typed collection definitions beside their owners. Use `data: ptr(T)`, `len: i64` and `cap: i64` for a growable array of elements of type `T`. Share checked increment, capacity growth, byte-size multiplication and reallocation in `lib/array.xlls`. Pass the element stride from `&sizeof`. Keep typed indexing and insertion with the caller. Defer generics until actual implementations show which operations repeat.
+
+| Lifetime and use | Representation | Reference to retain |
+|---|---|---|
+| Source descriptors, diagnostics and declaration order | Append-only contiguous arrays | Index. Never reorder or compact while IDs are live |
+| Source bytes | Immutable storage independent of descriptor growth | Span or borrowed byte slice |
+| Line offsets, delimiter stacks and later scope stacks | Contiguous arrays | Index or depth valid for the active range |
+| Shared function and named type records | Individually allocated in non-moving arena blocks | Typed record pointer. A growing array of references can move independently |
+| Parameters and fields of a completed declaration | Fixed arena array and count | Ordinal within its owner |
+| Temporary and output buffers | Resizable byte storage | Offset until reset |
+
+After any operation that can grow an array, reacquire element addresses from its current base. In particular, keep the parent file ID across recursive inclusion. Check that the ID fits the span's file field before narrowing it. Keep growth tests small and force a resize while earlier references are still in use.
+
+For balanced parameter and field lists, count elements with the shared scanner, allocate the exact array and fill it on a second traversal. Treat an empty list as zero elements and ignore a permitted final comma. For unpredictable counts, a reusable scratch array can be copied into the arena once complete.
+
 ## Proposed increments
 
 Start I1 after [B9](https://github.com/jacogr/xllc/issues/19) and [B10](https://github.com/jacogr/xllc/issues/20). Each row builds on the previous one. Adjust PR boundaries as the code grows.
@@ -84,7 +101,7 @@ Start I1 after [B9](https://github.com/jacogr/xllc/issues/19) and [B10](https://
 |---|---|---|
 | I1 | Native entry point, CLI, libc declarations, Make and CI | Replace the placeholder CI build. Build and run help and version. Explain incorrect usage. |
 | I2 | Slices and strings | Compare by content, slice and search length-delimited bytes including empty input. |
-| I3 | Arena and growable buffer | Grow without losing content, guard size arithmetic and release owned storage. |
+| I3 | Arena, shared array growth and growable buffer | Grow without losing content, guard size arithmetic and release owned storage. |
 | I4 | File I/O, source storage and spans | Read a file and map offsets to lines and columns, including EOF. |
 | I5 | Diagnostic records and text rendering | Locate and underline the offending text, explain the error and give a supported correction. |
 | I6 | Shared scanner | Handle quotes, comments, nested delimiters and multiline constructs. Locate unmatched openers. |
