@@ -2378,6 +2378,57 @@ def native_expand_loops():
 			sys.exit(f"native_expand_loops: missing guard locations: {result}")
 
 
+def native_generic_evidence():
+	"""Check simultaneous substitution and source origins before erasing pointers."""
+	driver = build / "xllc"
+	program = build / "generic-evidence.bc"
+	ir = subprocess.check_output([driver, "expand", "tests/native/generic_evidence.xlls"], timeout=15)
+	for expected in (
+		b"@sizes(ptr %b, ptr %a, i64 %xllc.size.1, i64 %xllc.align.1, i64 %xllc.size.0, i64 %xllc.align.0)",
+		b"i64 %xllc.size.0, i64 %xllc.align.0, i64 ptrtoint (ptr getelementptr (ptr, ptr null, i32 1)",
+		b"@measure(ptr %wrapped, i64 ptrtoint (ptr getelementptr (i32, ptr null, i32 1)",
+	):
+		# Execution checks sizes while these assertions also cover unused alignments.
+		if expected not in ir:
+			# Fail independently of the caller and callee agreeing on a wrong order.
+			sys.exit(f"native_generic_evidence: missing layout sequence {expected!r}: {ir!r}")
+	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True)
+	if subprocess.run([llvm / "lli", program], timeout=15).returncode != 42:
+		# Distinct exit codes in the fixture identify incorrect substitutions.
+		sys.exit("native_generic_evidence: incorrect forwarded layouts")
+
+	path = build / "evidence-errors.xlls"
+	header = ("&generic T\ndeclare void @same(ptr(T), ptr(T), ptr(T))\n"
+		"&generic K, V\ndefine void @test(ptr(K) %a, ptr(V) %b, ptr %opaque, "
+		"ptr(ptr) %slot, ptr(ptr(i8)) %typed) {\n %raw = inttoptr i64 0 to ptr\n ")
+	for call, first, later in (
+		("@same(%a, %b, %slot)", "%a", "%b"),
+		("@same(%opaque, %slot, %typed)", "%slot", "%typed"),
+		("@same(%raw, %a, %b)", "%a", "%b"),
+	):
+		# Compare original use ranges even when two LLVM operands have identical types.
+		path.write_text(header + call + "\n ret void\n}\n")
+		result = subprocess.run([driver, "check", path, "--json"], capture_output=True, timeout=15)
+		error, = report(result, 1)["diagnostics"]
+		data = path.read_bytes()
+		if (error["code"] != "conflicting_type_arguments" or "T" not in error["message"] or not error.get("help") or
+				selected(data, error["location"]) != later or selected(data, error["related"]["location"]) != first or
+				error["location"]["line"] != 6 or error["related"]["location"]["line"] != 6):
+			# Retain the first disagreement, including its initial binding site.
+			sys.exit(f"native_generic_evidence: wrong conflict origins for {call}: {error}")
+	for call, code in (
+		("@same(null, %opaque, %raw)", "missing_type_arguments"),
+		("@same<K>(%a, %b, %opaque)", "argument_type_mismatch"),
+		("@same<ptr>(%slot, %typed, null)", "argument_type_mismatch"),
+	):
+		# Opaque arguments supply no guesses and explicit lists cannot override known types.
+		path.write_text(header + call + "\n ret void\n}\n")
+		result = subprocess.run([driver, "expand", path], capture_output=True, timeout=15)
+		if result.returncode != 1 or result.stdout or b":6:" not in result.stderr or code.encode() not in result.stderr:
+			# An assembler failure cannot stand in for source validation.
+			sys.exit(f"native_generic_evidence: wrong diagnostic for {call}: {result}")
+
+
 def native_generic_calls():
 	"""Compare explicit G2 calls and check the native caller's substituted types."""
 	driver = build / "xllc"
@@ -2433,7 +2484,7 @@ def native_generic_calls():
 		("@query<i32,i8>(@forward<i16>(%p))", "argument_type_mismatch", "@forward"),
 		("@slot<i32>(%pp)", "invalid_reference_argument", "%pp"),
 		("@query<i16,void>(%p)", "unsized_type", "void"),
-		("@query<i16,Caller>(%p)", "generic_forwarding_unavailable", "Caller"),
+		("@query<Caller,i16>(%p)", "argument_type_mismatch", "%p"),
 		("@output<i32>()", "indirect_call_result", "@output"),
 		("@snapshot<i32>(0)", "indirect_call_argument", "@snapshot"),
 		("@deep<i8>(null)", "type_substitution_limit", "<i8>"),
@@ -3109,7 +3160,7 @@ def main():
 			constants, constants_errors, native_cli, native_stats, native_check, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls,
+			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:

@@ -16,7 +16,6 @@
 &enum Parameter { Ordinary, Mutable, Reference, Unpack }
 ; Passing follows the declared template even for a concrete instantiation.
 &enum Passing { Direct, Reference, Indirect }
-%Layout = &type { size: %Str, alignment: %Str }
 %Parameter = &type {
 	span: %Span, name_span: %Span, name: %Str, mode: i32, passing: i32,
 	typ: %Type, abi: %Str, expected: ptr(%Type)

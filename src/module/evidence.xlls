@@ -1,0 +1,139 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../diagnostics/diagnostic.xlls"
+&include "../lib/arena.xlls"
+&include "../lib/buffer.xlls"
+&include "../lib/str.xlls"
+&include "../source/scanner.xlls"
+&include "../source/span.xlls"
+&include "constants.xlls"
+&include "emitter.xlls"
+&include "functions.xlls"
+&include "storage.xlls"
+&include "substitution.xlls"
+&include "type.xlls"
+
+; Inspect only complete named operands. This pass cannot execute instructions,
+; allocate SSA names or touch the pending argument stack.
+define private i1 @evidence.operand(&ref %FunctionEmitter ~work, %Span %site, &ref %Value ~value) {
+	~value = zeroinitializer
+	~parser: %Type.Parser = @type.init(~work.inputs.sources, ~work.inputs.diagnostics, &~work.arena)
+	~parts: %Type.Parts
+	; Distinguish a bare binding from a path or nested expression.
+	&try @type.parts(&~parser, %site, &~parts)
+	%word = @span.bytes(~work.inputs.sources, ~parts.first[0])
+	&unpack %word
+	%address = @str.equal(%word, &s"&")
+	; Only a single storage name can determine an address without walking a path.
+	&if %address {
+		; Leave nested instructions and indexed addresses to ordinary emission.
+		&if icmp ne i64 ~parts.len, 2 { &ret true }
+	} &else {
+		; A compound expression cannot borrow its first token's annotation.
+		&if icmp ne i64 ~parts.len, 1 { &ret true }
+		; Reuse decoded SSA lookup, including unknown native instruction results.
+		&if icmp eq i8 %word.data[0], '%' { &ret @value.direct(&~work, %site, %word, &~value) }
+	}
+	%last = @span.bytes(~work.inputs.sources, ~parts.last)
+	&unpack %last
+	; Literals, including null, supply no independent argument type.
+	&if icmp ne i8 %last.data[0], '~' { &ret true }
+	~object: %Storage
+	; Read the declared annotation without loading the current value.
+	&try @storage.binding(&~work, ~parts.last, &~object)
+	~value.type = ~object.type
+	; References and views have the same normalized shape as during emission.
+	&if %address {
+		~value.type = @type.address(&~work.arena, ~object.type, %site)
+		&ret icmp ne ptr ~value.type, null
+	}
+	&ret true
+}
+
+; Match all independently known arguments before selecting layout operands.
+define internal i1 @evidence.collect(&ref %FunctionEmitter ~work, &ref %Function ~fn, &ref %Substitution ~env, &ref %Scanner ~scan) {
+	%start = ~scan.pos
+	~i: i64 = 0
+	; Arity has already been checked on this bounded list.
+	&while icmp ult i64 ~i, ~fn.count {
+		~site: %Span
+		; Use the argument expression itself as the origin of any evidence.
+		&try @scanner.element(&~scan, &~site)
+		&ref ~param: %Parameter = &~fn.args[~i]
+		~i = add i64 ~i, 1
+		; Fixed parameters still undergo normal validation during materialization.
+		&if !~param.expected[].has_variables { &continue }
+		~value: %Value
+		; A later argument can establish a binding missing from an opaque input.
+		&try @evidence.operand(&~work, ~site, &~value)
+		; No evidence leaves the parameter available to a later argument.
+		&if icmp eq ptr ~value.type, null { &continue }
+		; Incompatible outer shapes cannot supply an alternative interpretation.
+		&if !@type.accept(~param.expected, ~value.type, ~env.scope, ~env.args, ~site) {
+			&ret @call.argument_error(&~work, &~param, ~site, ~param.expected, &~value)
+		}
+	}
+	~scan.pos = %start
+	&ret true
+}
+
+; Report the two actual use sites, which may have identical LLVM spellings.
+define private i1 @evidence.conflict(&ref %FunctionEmitter ~work, &ref %TypeArgument ~arg, %Str %name) {
+	~work.scratch.len = 0
+	; Identify the variable from the callee declaration.
+	&try @buffer.append(&~work.scratch, &s"conflicting types for ")
+	; Keep the original binder spelling.
+	&try @buffer.append(&~work.scratch, %name)
+	; Present the first constraint before the conflicting one.
+	&try @buffer.append(&~work.scratch, &s" from ")
+	; Retain nested source annotations in the first type.
+	&try @call.describe(&~work, ~arg.typ)
+	; Separate the competing candidates.
+	&try @buffer.append(&~work.scratch, &s" and ")
+	; Show the conflicting source type before erasure.
+	&try @call.describe(&~work, ~arg.conflict)
+	~item: %Diagnostic = zeroinitializer
+	~item.code = &s"conflicting_type_arguments"
+	~item.primary = ~arg.other
+	~item.related = ~arg.origin
+	~item.note = &s"first argument establishing this type"
+	~item.message = @buffer.view(&~work.scratch)
+	~item.help = &s"pass arguments with matching annotations for this type variable"
+	@diagnostics.add(~work.inputs.diagnostics, &~item)
+	&ret false
+}
+
+; Finalize both explicit and inferred calls in declaration order. No slot
+; can borrow another slot's layout merely because their names coincide.
+define internal i1 @evidence.complete(&ref %FunctionEmitter ~work, &ref %Substitution ~env) {
+	~i: i64 = 0
+	; Diagnose established conflicts before reporting an unrelated missing type.
+	&while icmp ult i64 ~i, ~env.scope[].len {
+		&ref ~entry: %TypeArgument = &~env.args[~i]
+		; An explicit type list bypasses evidence collection entirely.
+		&if icmp ne ptr ~entry.conflict, null {
+			&ret @evidence.conflict(&~work, &~entry, ~env.scope[].data[~i].name)
+		}
+		~i = add i64 ~i, 1
+	}
+	~i = 0
+	; Preserve repeated layouts and unused explicit arguments.
+	&while icmp ult i64 ~i, ~env.scope[].len {
+		&ref ~arg: %TypeArgument = &~env.args[~i]
+		; Do not infer a type from a destination, raw opcode or default literal.
+		&if icmp eq ptr ~arg.typ, null {
+			&ref ~param: %Generic = &~env.scope[].data[~i]
+			~work.scratch.len = 0
+			; Point the user to the unresolved variable.
+			&try @buffer.append(&~work.scratch, &s"cannot infer type argument ")
+			; Use the callee's name even if a caller reuses the same letter.
+			&try @buffer.append(&~work.scratch, ~param.name)
+			&ret @call.error(&~work, ~env.site, ~param.span, &s"missing_type_arguments", @buffer.view(&~work.scratch), &s"add a complete type list or pass an argument with a known pointee type")
+		}
+		; Bound variables forward runtime pairs. Fixed wrappers use target layout.
+		&try @type.layout(&~work, ~arg.typ, ~arg.origin, &~arg.layout.size, &~arg.layout.alignment, zeroinitializer)
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}

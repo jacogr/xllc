@@ -1,0 +1,71 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+target datalayout = "e-p:64:64-i64:64"
+
+; Keep each stride in its own decimal place so switching arguments is observable.
+&generic K, V
+define i64 @sizes(ptr(K) %a, ptr(V) %b) {
+	&ret add i64 &(mul i64 &sizeof(K), 10), &sizeof(V)
+}
+
+; Swapping same-spelled binders must forward the original layout pairs once.
+&generic K, V
+define i64 @flip(ptr(K) %a, ptr(V) %b) {
+	&ret @sizes(%b, %a)
+}
+
+; Fixed pointer layout is independent of the runtime object it points to.
+&generic T
+define i64 @mixed(ptr(T) %p) {
+	~slot: ptr(T) = %p
+	&ret @sizes<T, ptr(T)>(%p, &~slot)
+}
+
+; An opaque hint cannot obscure the evidence supplied by an output slot.
+&generic T
+define i64 @query(ptr(T) %hint, &ref ptr(T) ~out) {
+	&ret &sizeof(T)
+}
+
+; A pointer result retains its caller's type inside several erased wrappers.
+&generic T
+define ptr(<{ i8, <2 x ptr(T)> }>) @wrap(ptr(T) %value) {
+	&ret null
+}
+
+; Recover the original annotation after binding the previous call result.
+&generic U
+define i64 @measure(ptr(<{ i8, <2 x ptr(U)> }>) %p) {
+	&ret &sizeof(U)
+}
+
+; The caller's T differs from the binder declared on wrap.
+&generic T
+define i64 @shadow(ptr(T) %p, ptr(i32) %arg) {
+	%wrapped = @wrap(%arg)
+	&ret @measure(%wrapped)
+}
+
+; Test repeated, swapped, opaque and nested evidence without path discovery.
+define i32 @main() {
+	~small: i16 = 0
+	~word: i32 = 0
+	~opaque: ptr = null
+	~slot: ptr(i32) = null
+	; Two variables may independently bind the same concrete type.
+	&if icmp ne i64 &(@sizes(&~small, &~small)), 22 { &ret 1 }
+	; Forward caller T alongside the concrete layout of ptr(T).
+	&if icmp ne i64 &(@mixed(&~small)), 28 { &ret 2 }
+	; The address of an opaque pointer carries one informative pointer level.
+	&if icmp ne i64 &(@mixed(&~opaque)), 88 { &ret 3 }
+	; A later argument supplies the type missing from null.
+	&if icmp ne i64 &(@query(null, &~slot)), 4 { &ret 4 }
+	; Loading an opaque pointer must neither bind T nor conflict with i32.
+	&if icmp ne i64 &(@query(~opaque, &~slot)), 4 { &ret 5 }
+	; The wrapper's own T is i32 even though shadow receives T = i16.
+	&if icmp ne i64 &(@shadow(&~small, &~word)), 4 { &ret 6 }
+	; The forwarded strides arrive in reverse order.
+	%swapped = @flip(&~small, &~word)
+	&ret trunc i64 %swapped to i32
+}

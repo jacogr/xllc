@@ -10,6 +10,7 @@
 &include "constants.xlls"
 &include "edits.xlls"
 &include "emitter.xlls"
+&include "evidence.xlls"
 &include "functions.xlls"
 &include "module.xlls"
 &include "section.xlls"
@@ -133,9 +134,6 @@ define private i1 @call.explicit(&ref %FunctionEmitter ~work, &ref %Substitution
 	&if icmp ne i64 ~count, ~env.scope[].len {
 		&ret @call.arity(&~work, ~env.scope[].site, ~env.site, ~env.scope[].len, ~count, true)
 	}
-	~env.args = @arena.alloc(&~work.arena, ~count, &sizeof(%TypeArgument))
-	; Keep every pair independent of scratch and nested replacement stack growth.
-	&try icmp ne ptr ~env.args, null
 	~i: i64 = 0
 	; Bind against the caller's context before entering the callee template.
 	&while icmp ult i64 ~i, ~count {
@@ -145,12 +143,7 @@ define private i1 @call.explicit(&ref %FunctionEmitter ~work, &ref %Substitution
 		&ref ~arg: %TypeArgument = &~env.args[~i]
 		; Resolve counts, named identities and nested pointer annotations.
 		&try @annotation.type(&~work, ~span, false, &~arg.typ)
-		; Forwarding caller variables requires the later generic completion pass.
-		&if ~arg.typ[].has_variables {
-			&ret @call.error(&~work, ~span, ~env.scope[].data[~i].span, &s"generic_forwarding_unavailable", &s"cannot forward a type variable in this call", &s"supply a concrete type or use a native LLVM call with explicit layouts")
-		}
-		; Request both components even for an unused declaration parameter.
-		&try @type.layout(&~work, ~arg.typ, ~span, &~arg.layout.size, &~arg.layout.alignment, zeroinitializer)
+		~arg.origin = ~span
 		~i = add i64 ~i, 1
 	}
 	&ret true
@@ -174,6 +167,15 @@ define private i1 @call.direct(&ref %FunctionEmitter ~work, &ref %Function ~fn, 
 	&ret true
 }
 
+; Both discovery and final validation cite the original parameter declaration.
+define internal i1 @call.argument_error(&ref %FunctionEmitter ~work, &ref %Parameter ~param, %Span %site, ptr(%Type) %expected, &ref %Value ~value) {
+	; A borrowed address must preserve the declared object annotation.
+	&if icmp eq i32 ~param.mode, &Parameter.Reference {
+		&ret @call.mismatch(&~work, %site, ~param.span, %expected, &~value, &s"invalid_reference_argument", &s"pass a matching pointer or take the address of storage with &")
+	}
+	&ret @call.mismatch(&~work, %site, ~param.span, %expected, &~value, &s"argument_type_mismatch", &s"use a compatible value or an explicit LLVM conversion")
+}
+
 ; Materialize a complete argument before appending its stable replacement.
 define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %Function ~fn, &ref %Substitution ~env, &ref %Scanner ~scan, %Span %site) {
 	~count: i64
@@ -181,6 +183,16 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %Function ~f
 	&try @type.count_list(&~scan, &~count)
 	; Neither missing nor surplus operands may index the parameter array.
 	&if icmp ne i64 ~count, ~fn.count { &ret @call.arity(&~work, ~fn.parameters, %site, ~fn.count, ~count, false) }
+	; Generic bindings must be complete before the first argument is emitted.
+	&if icmp ne ptr ~env.scope, null {
+		; A complete explicit list fixes every binding without inference.
+		&if !~env.explicit {
+			; The scanner rewinds for the single left-to-right evaluation pass.
+			&try @evidence.collect(&~work, &~fn, &~env, &~scan)
+		}
+		; Select layout pairs only after resolving all conflicts.
+		&try @evidence.complete(&~work, &~env)
+	}
 	~edits: %Edits = zeroinitializer
 	~edits.staged = &~work.replacements
 	~i: i64 = 0
@@ -198,11 +210,7 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %Function ~f
 		&try @value.materialize(&~work, ~arg, null, zeroinitializer, &~value)
 		; Compare against the finalized pointer expectation for a reference.
 		&if !@call.matches(~expected, &~value) {
-			; Never silently take the address of a value argument.
-			&if icmp eq i32 ~param.mode, &Parameter.Reference {
-				&ret @call.mismatch(&~work, ~arg, ~param.span, ~expected, &~value, &s"invalid_reference_argument", &s"pass a matching pointer or take the address of storage with &")
-			}
-			&ret @call.mismatch(&~work, ~arg, ~param.span, ~expected, &~value, &s"argument_type_mismatch", &s"use a compatible value or an explicit LLVM conversion")
+			&ret @call.argument_error(&~work, &~param, ~arg, ~expected, &~value)
 		}
 		; Nested calls have already restored their own marks.
 		&try @edits.replace(&~edits, ~arg, ~value.value)
@@ -217,7 +225,7 @@ define private i1 @call.layouts(&ref %FunctionEmitter ~work, &ref %Substitution 
 	; Preserve declaration order independently of variable usage in the body.
 	&while icmp ult i64 ~i, ~env.scope[].len {
 		&ref ~arg: %TypeArgument = &~env.args[~i]
-		%site = ~arg.typ[].span
+		%site = ~arg.origin
 		; A first pair without preceding value operands needs no comma.
 		&if or i1 &(icmp ne i64 %count, 0), &(icmp ne i64 ~i, 0) {
 			; The separator belongs to the following type argument.
@@ -225,7 +233,7 @@ define private i1 @call.layouts(&ref %FunctionEmitter ~work, &ref %Substitution 
 		}
 		; The first scalar is the target allocation stride.
 		&try @section.generated(&~work.body, &s"i64 ", %site)
-		; Reuse the resolved constant expression without recalculating it.
+		; Reuse the incoming runtime scalar or the resolved constant expression.
 		&try @section.generated(&~work.body, ~arg.layout.size, %site)
 		; The next scalar always uses the same width.
 		&try @section.generated(&~work.body, &s", i64 ", %site)
@@ -329,17 +337,27 @@ define internal i1 @call.expand(&ref %FunctionEmitter ~work, &ref %Type.Parts ~p
 	~env.scope = ~fn[].generics
 	; Only a generic signature can consume an explicit type group.
 	&if icmp ne ptr ~env.scope, null {
-		; Direct calls currently require a complete concrete type list.
-		&if !%explicit {
-			&ret @call.error(&~work, ~parts.first[0], ~env.scope[].site, &s"missing_type_arguments", &s"missing generic type arguments", &s"add a complete type list before the arguments, for example @name<i32>(...)")
-		}
-		~env.site = ~parts.first[1]
+		~env.site = ~parts.first[0]
 		~env.remaining = &Substitution.MaxNodes
-		~types: %Scanner = @scanner.init(~work.inputs.sources, ~work.inputs.diagnostics, @type.interior(~env.site))
-		%bound = @call.explicit(&~work, &~env, &~types)
-		@scanner.destroy(&~types)
-		; Release the delimiter stack even after a failed layout query.
-		&try %bound
+		~env.explicit = %explicit
+		~env.args = @arena.alloc(&~work.arena, ~env.scope[].len, &sizeof(%TypeArgument))
+		; Every binding and captured subtree must outlive nested calls.
+		&try icmp ne ptr ~env.args, null
+		~i: i64 = 0
+		; Begin with no evidence, even when reusing an arena block.
+		&while icmp ult i64 ~i, ~env.scope[].len {
+			~env.args[~i] = zeroinitializer
+			~i = add i64 ~i, 1
+		}
+		; Resolve every supplied type in the current caller's scope.
+		&if %explicit {
+			~env.site = ~parts.first[1]
+			~types: %Scanner = @scanner.init(~work.inputs.sources, ~work.inputs.diagnostics, @type.interior(~env.site))
+			%bound = @call.explicit(&~work, &~env, &~types)
+			@scanner.destroy(&~types)
+			; Release the delimiter stack even after a failed type lookup.
+			&try %bound
+		}
 		; Only direct values and borrowed addresses are materializable here.
 		&try @call.direct(&~work, ~fn, %site)
 	} &elif %explicit {

@@ -29,6 +29,15 @@ define internal ptr(%Generic) @generic.find(ptr(%Generics) ~scope, %Str %name) {
 	&ret null
 }
 
+; Ordinal lookup alone would capture identically named variables from another scope.
+define internal i1 @generic.owns(ptr(%Generics) ~scope, &ref %Generic ~variable) {
+	; A non-generic declaration owns no binders.
+	&if icmp eq ptr ~scope, null { &ret false }
+	; A foreign binder can have an ordinal beyond the current scope.
+	&try icmp ult i64 ~variable.ordinal, ~scope[].len
+	&ret icmp eq ptr &~variable, &~scope[].data[~variable.ordinal]
+}
+
 ; Only counted arrays and vectors retain an extent and its original token.
 %TypeSequence = &type { count: %Span, extent: %Str }
 
@@ -38,6 +47,12 @@ define internal ptr(%Generic) @generic.find(ptr(%Generics) ~scope, %Str %name) {
 %Type = &type {
 	kind: i32, has_variables: i1, variable: ptr(%Generic), scalable: i1, span: %Span, llvm: %Str, identity: ptr(%TypeDef),
 	children: ptr(%Type), len: i64, sequence: ptr(%TypeSequence)
+}
+
+; Keep argument use sites separate from the captured type's declaration span.
+%Layout = &type { size: %Str, alignment: %Str }
+%TypeArgument = &type {
+	typ: ptr(%Type), origin: %Span, conflict: ptr(%Type), other: %Span, layout: %Layout
 }
 
 ; Reference parameters and storage addresses borrow the same stable object
@@ -497,24 +512,45 @@ define private %Str @type.normal_count(&unpack %Str %digits) {
 	&ret @str.slice(%digits, ~i, %digits.len)
 }
 
-; Compare resolved source structures strictly, even below an erased pointer.
-define internal i1 @type.match(&ref %Type ~left, &ref %Type ~right, ptr(%Generics) ~a, ptr(%Generics) ~b) {
+; Direct templates expose variables through invariant positions. Keep the
+; first candidate and first disagreement until every argument has been seen.
+define private void @type.capture(&ref %TypeArgument ~arg, &ref %Type ~actual, %Span %origin) {
+	; The entire actual subtree is evidence, including a bare opaque pointer.
+	&if icmp eq ptr ~arg.typ, null {
+		~arg.typ = &~actual
+		~arg.origin = %origin
+		ret void
+	}
+	; Later arguments must not overwrite either side of the first conflict.
+	&if icmp ne ptr ~arg.conflict, null { ret void }
+	; Assignment's outer pointer relaxation never applies within a captured type.
+	&if !@type.equal(~arg.typ, &~actual) {
+		~arg.conflict = &~actual
+		~arg.other = %origin
+	}
+	ret void
+}
+
+; One structural walk handles exact types, paired interfaces and argument evidence.
+define private i1 @type.walk(&ref %Type ~left, &ref %Type ~right, ptr(%Generics) ~a, ptr(%Generics) ~b, ptr(%TypeArgument) ~args, %Span %origin) {
+	; Capture before comparing constructors so a variable can bind any subtree.
+	&if and i1 &(icmp ne ptr ~args, null), &(icmp eq i32 ~left.kind, &Type.Variable) {
+		; Only the formal variable is substituted, never the incoming evidence.
+		&try @generic.owns(~a, ~left.variable)
+		@type.capture(&~args[~left.variable[].ordinal], &~right, %origin)
+		&ret true
+	}
 	; Distinct constructors cannot represent the same annotation.
 	&try icmp eq i32 ~left.kind, ~right.kind
 	; Exact matches use identity. Interface matches pair only the two owners.
 	&if icmp eq i32 ~left.kind, &Type.Variable {
 		; Ordinary comparisons cannot rename either variable.
 		&if icmp eq ptr ~a, null { &ret icmp eq ptr ~left.variable, ~right.variable }
-		%index = ~left.variable[].ordinal
-		; Both scopes must contain the same slot.
-		&try icmp ne ptr ~b, null
-		; Reject a variable borrowed from another scope before indexing.
-		&try icmp ult i64 %index, ~a[].len
-		; Bound the right lookup independently of the left.
-		&try icmp ult i64 %index, ~b[].len
-		; Equal ordinals alone cannot establish binder membership.
-		&try icmp eq ptr ~left.variable, &~a[].data[%index]
-		&ret icmp eq ptr ~right.variable, &~b[].data[%index]
+		; Both variables must belong to their corresponding declarations.
+		&try @generic.owns(~a, ~left.variable)
+		; A matching ordinal in a foreign scope supplies no correspondence.
+		&try @generic.owns(~b, ~right.variable)
+		&ret icmp eq i64 ~left.variable[].ordinal, ~right.variable[].ordinal
 	}
 	; Named identities terminate recursive structures without visiting fields.
 	&if icmp eq i32 ~left.kind, &Type.Named {
@@ -537,10 +573,15 @@ define internal i1 @type.match(&ref %Type ~left, &ref %Type ~right, ptr(%Generic
 	; Member comparison never relaxes the opaque pointer rule.
 	&while icmp ult i64 ~i, ~left.len {
 		; Preserve hidden annotations even if LLVM prints the same aggregate.
-		&try @type.match(&~left.children[~i], &~right.children[~i], ~a, ~b)
+		&try @type.walk(&~left.children[~i], &~right.children[~i], ~a, ~b, ~args, %origin)
 		~i = add i64 ~i, 1
 	}
 	&ret true
+}
+
+; Interface comparison can rename binders but cannot collect evidence.
+define internal i1 @type.match(&ref %Type ~left, &ref %Type ~right, ptr(%Generics) ~a, ptr(%Generics) ~b) {
+	&ret @type.walk(&~left, &~right, ~a, ~b, null, zeroinitializer)
 }
 
 ; Exact comparison has no declaration correspondence.
@@ -602,8 +643,8 @@ define internal i1 @type.scalar(&unpack %Str %word) {
 	&ret @str.equal(%word, &s"ppc_fp128")
 }
 
-; Assignment can refine or erase only the outermost opaque pointer.
-define internal i1 @type.compatible(&ref %Type ~left, &ref %Type ~right) {
+; Assignment and inference relax opaque pointers only at the operand boundary.
+define internal i1 @type.accept(&ref %Type ~left, &ref %Type ~right, ptr(%Generics) ~scope, ptr(%TypeArgument) ~args, %Span %origin) {
 	; Unknown SSA results defer checking until LLVM verification.
 	&if !@type.known(&~left) { &ret true }
 	; An unknown destination likewise supplies no constraint.
@@ -614,5 +655,10 @@ define internal i1 @type.compatible(&ref %Type ~left, &ref %Type ~right) {
 		; Either side may provide the missing outer annotation.
 		&if or i1 &(icmp eq i64 ~left.len, 0), &(icmp eq i64 ~right.len, 0) { &ret true }
 	}
-	&ret @type.equal(&~left, &~right)
+	&ret @type.walk(&~left, &~right, ~scope, null, ~args, %origin)
+}
+
+; Ordinary assignment and final validation never change selected bindings.
+define internal i1 @type.compatible(&ref %Type ~left, &ref %Type ~right) {
+	&ret @type.accept(&~left, &~right, null, null, zeroinitializer)
 }

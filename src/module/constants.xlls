@@ -188,6 +188,10 @@ define private i1 @layout.fixed(&ref %FunctionEmitter ~work, &ref %Type ~typ, %S
 define internal i1 @type.layout(&ref %FunctionEmitter ~work, &ref %Type ~typ, %Span %site, ptr(%Str) ~size, ptr(%Str) ~alignment, &unpack %Str %dest) {
 	; A bare variable borrows its declaration's incoming operands by ordinal.
 	&if @type.runtime_sized(&~typ) {
+		; Only the current function can supply a variable's runtime pair.
+		&if !@generic.owns(~work.fn[].generics, ~typ.variable) {
+			&ret @diagnostics.error(~work.inputs.diagnostics, %site, &s"unbound_layout", &s"type variable has no incoming layout", &s"supply a concrete type or a variable declared on this function")
+		}
 		&ref ~pair: %Layout = &~work.fn[].layouts[~typ.variable[].ordinal]
 		~value: %Str = ~pair.size
 		; Pair consumers receive the same operands as individual queries.
