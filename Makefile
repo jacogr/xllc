@@ -9,14 +9,13 @@ SOURCES := $(sort $(shell find src -type f))
 
 # Select the platform once for both the compiler and its reproduction tests.
 HOST_OS := $(shell uname -s)
+XLLC_ROOT := src/xllc.xlls
 ifeq ($(HOST_OS),Darwin)
-XLLC_ROOT := src/xllc-darwin.xlls
 # Homebrew clang can point at a stale Command Line Tools SDK.
 SDKROOT ?= $(shell xcrun --show-sdk-path)
 LDFLAGS += -isysroot "$(SDKROOT)" --sysroot="$(SDKROOT)"
 else ifeq ($(HOST_OS),Linux)
 # The Linux platform implementation targets glibc.
-XLLC_ROOT := src/xllc-linux.xlls
 else
 # Do not link the wrong errno accessor on an unknown host.
 $(error Unsupported compiler host $(HOST_OS))
@@ -26,7 +25,7 @@ endif
 export CLANG LDFLAGS XLLC_ROOT
 
 # Include sorted source membership so a removed file still invalidates the build.
-DEVELOPMENT_SETTINGS := $(XLLC_ROOT)|$(LLVM_BIN)|$(CLANG)|$(LDFLAGS)|$(SOURCES)
+DEVELOPMENT_SETTINGS := $(HOST_OS)|$(XLLC_ROOT)|$(LLVM_BIN)|$(CLANG)|$(LDFLAGS)|$(SOURCES)
 
 # The default executable is final B. Record settings only after both links succeed.
 build/xllc: build/xllc.bc

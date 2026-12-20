@@ -741,7 +741,7 @@ def native_storage():
 
 def link_host_fixture(name):
 	"""Use the compiler's host, linker and SDK flags for executable fixtures."""
-	host = compiler_root.stem.removeprefix("xllc-")
+	host = sys.platform
 	source = Path("tests/native") / f"{name}-{host}.xlls"
 	program = build / f"native_{name}"
 	bitcode = program.with_suffix(".bc")
@@ -981,6 +981,52 @@ def native_include():
 			# Only a directive error establishes that the path was never opened.
 			sys.exit(f"native_include: accepted invalid path {invalid!r}: {result}")
 
+	# Compare the standalone native walker with the exact bytes Python assembles.
+	read_module = runpy.run_path("bootstrap/xllc.py")["read_module"]
+	active = f'&cfg(os="{sys.platform}")'.encode()
+	other = {"darwin": "linux", "linux": "darwin"}[sys.platform]
+	inactive = f'&cfg ( os = "{other}" )'.encode()
+	inert = b'; &cfg(os="other")\n@text = constant [4 x i8] c"&cfg"\n'
+	root.write_bytes(inert + inactive + b' &include "missing.ll" ; skipped\r\n'
+		+ inactive + b' &include "nested/left.xlls"\nmarker\n'
+		+ active + b'\t&include"nested/left.xlls"\nend')
+	left.write_bytes(active + b' &include "../root.xlls"\nleft ; eof')
+	expected = inert + b' ; skipped\r\n\nmarker\n\nleft ; eof\nend'
+	result = compose()
+	if result.returncode or result.stderr or result.stdout != expected or read_module(root) != expected:
+		# Skipping a file cannot reserve its place ahead of the marker or alter trivia.
+		sys.exit(f"native_include: guarded cycle mismatch: {result}")
+
+	for line, code in (
+		(active + b' &include "missing.ll"', b"unreadable_source"),
+		(b'&cfg(os="windows") &include "missing.ll"', b"invalid_include_guard"),
+		(b'&cfg(cpu="linux") &include "missing.ll"', b"invalid_include_guard"),
+		(b'&cfg(os== "linux") &include "missing.ll"', b"invalid_include_guard"),
+		(b'&cfg(os=\n"linux") &include "missing.ll"', b"invalid_include_guard"),
+		(inactive + b'\n&include "missing.ll"', b"invalid_include_guard"),
+		(inactive + b' &const X = 1', b"invalid_include_guard"),
+		(inactive + b' &include "/absolute"', b"invalid_include_path"),
+		(inactive + b' &include "bad\x00path"', b"invalid_include_path"),
+		(inactive + b' &include "file" extra', b"invalid_include_path"),
+	):
+		# Both loaders must reject the directive before processing any later line.
+		root.write_bytes(b"; test\n  " + line)
+		result = compose()
+		if result.returncode != 1 or result.stdout or b":2:3: error[" + code + b"]" not in result.stderr or b"help:" not in result.stderr:
+			# A missing file error alone cannot establish validation of an inactive path.
+			sys.exit(f"native_include: wrong guard diagnostic for {line!r}: {result}")
+		try:
+			# Use the same input without invoking an assembler that might reject raw text.
+			read_module(root)
+		except ValueError as error:
+			# Only a real active visit may fail while opening the missing file.
+			if ("missing.ll" in str(error)) != (code == b"unreadable_source"):
+				# Distinguish invalid syntax from accidental traversal.
+				sys.exit(f"native_include: unexpected Python error for {line!r}: {error}")
+		else:
+			# Successful expansion would leave the bootstrap and native subsets different.
+			sys.exit(f"native_include: Python accepted {line!r}")
+
 
 def native_module():
 	"""Index the compiler and a cross-file module, then reject a broken header."""
@@ -1194,6 +1240,11 @@ def native_inspect():
 		# Self-inspection should succeed without compiler or assembler diagnostics.
 		sys.exit(f"native_inspect: compiler root failed: {result.stderr!r}")
 	compiler_doc = inspect_json(compiler_root)
+	platform = str(Path(f"src/lib/platform/{sys.platform}.xlls").resolve())
+	sources = compiler_doc["sources"]
+	if sources[1] != platform or [path for path in sources if "/lib/platform/" in path] != [platform]:
+		# Only the selected host may precede the common compiler sources.
+		sys.exit(f"native_inspect: unexpected platform selection: {sources}")
 	# Match each text anchor to its original declaration in the JSON index.
 	anchors = {(compiler_doc["sources"][item["source"]], item["name"]) for item in compiler_doc["declarations"]}
 	for source, name, entry in (
@@ -3005,6 +3056,15 @@ def native_development():
 		if trace.read_text().splitlines() != expected + ["-B", "tests/run.py"]:
 			# A shared fixture uses B, leaving only the runner itself to Python.
 			sys.exit("native_development: shared test reran the translator")
+		# Simulate a different cached host without overriding the running compiler.
+		settings = root / "build/intermediate/settings"
+		current = settings.read_text()
+		settings.write_text(current.replace(os.uname().sysname + "|", "Other|", 1))
+		probe = subprocess.run([*args, "-q"], cwd=root, env=env, timeout=15)
+		if probe.returncode != 1:
+			# A shared root path cannot establish that the saved platform still matches.
+			sys.exit("native_development: stale host settings reused")
+		settings.write_text(current)
 		# Observe a real partial rebuild through A, with no second Python translation.
 		intermediate.rename(intermediate.with_suffix(".real"))
 		intermediate.write_text("""#!/bin/sh

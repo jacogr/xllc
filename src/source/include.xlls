@@ -1,6 +1,9 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+; Standalone loaders need the host too. Compiler roots already visited it.
+&cfg(os = "darwin") &include "../lib/platform/darwin.xlls"
+&cfg(os = "linux") &include "../lib/platform/linux.xlls"
 &include "../diagnostics/diagnostic.xlls"
 &include "../lib/array.xlls"
 &include "../lib/buffer.xlls"
@@ -46,6 +49,59 @@ define private i1 @include.directive(&unpack %Str %line) {
 	; A bare directive must still reach the missing-path diagnostic.
 	&if icmp eq i64 %line.len, 8 { &ret true }
 	&ret icmp ne i64 &(@str.find_byte(&s" \09\22", %line.data[8])), -1
+}
+
+; Match a complete guard keyword without consuming unrelated longer names.
+define private i1 @include.guarded(&unpack %Str %line) {
+	; Bound the keyword slice before reading it.
+	&try icmp uge i64 %line.len, 4
+	; Ordinary statements do not need a guard parse.
+	&try @str.equal(@str.slice(%line, 0, 4), &s"&cfg")
+	; A bare keyword still needs a located diagnostic.
+	&if icmp eq i64 %line.len, 4 { &ret true }
+	&ret xor i1 &(@scanner.word(%line.data[4])), true
+}
+
+; Match a literal after horizontal whitespace, leaving a mismatch for alternatives.
+define private i1 @include.take(&unpack %Str %line, &ref i64 ~pos, &unpack %Str %token) {
+	; Never cross a physical line inside a balanced selector.
+	&while icmp ult i64 ~pos, %line.len {
+		; Retain the first non-space byte for the literal.
+		&if icmp eq i64 &(@str.find_byte(&s" \09", %line.data[~pos])), -1 { &break }
+		~pos = add i64 ~pos, 1
+	}
+	; A truncated token cannot match.
+	&try icmp ule i64 %token.len, &(sub i64 %line.len, ~pos)
+	%end = add i64 ~pos, %token.len
+	; Advance past the literal only on success.
+	&try @str.equal(@str.slice(%line, ~pos, %end), %token)
+	~pos = %end
+	&ret true
+}
+
+; Peel one OS selector and hand the remaining include to the ordinary path parser.
+define private i1 @include.guard(&unpack %Str %line, &ref %Str ~directive, &ref i1 ~active) {
+	~pos: i64 = 4
+	; Require one parenthesized selector.
+	&try @include.take(%line, &~pos, &s"(")
+	; OS is the only supported key.
+	&try @include.take(%line, &~pos, &s"os")
+	; Accept only a single equality sign.
+	&try @include.take(%line, &~pos, &s"=")
+	; The selected platform fixes the native loader's host at compile time.
+	&if @include.take(%line, &~pos, &s"\22darwin\22") {
+		~active = icmp eq i32 &System.IsDarwin, 1
+	} &else {
+		; Linux is the sole remaining legal selector.
+		&try @include.take(%line, &~pos, &s"\22linux\22")
+		~active = icmp eq i32 &System.IsDarwin, 0
+	}
+	; No additional tests or arguments may follow the value.
+	&try @include.take(%line, &~pos, &s")")
+	; Consume the keyword to locate its start after optional spaces.
+	&try @include.take(%line, &~pos, &s"&include")
+	~directive = @str.slice(%line, &(sub i64 ~pos, 8), %line.len)
+	&ret @include.directive(~directive)
 }
 
 ; The scanner already trimmed trailing trivia. Require exactly one quoted
@@ -171,11 +227,21 @@ define private i1 @include.expand(&unpack %Inclusion %walk, &ref %Scanner ~scan,
 			&ret @fragments.append(%walk.parts, ~scan.file, ~start, ~scan.end)
 		}
 		%line = @span.bytes(%walk.files, ~site)
-		; Leave ordinary declarations and balanced bodies in the pending gap.
-		&if !@include.directive(%line) { &continue }
+		~directive: %Str = %line
+		~active: i1 = true
+		; Validate guarded statements before deciding whether to visit the path.
+		&if @include.guarded(%line) {
+			; The entire original statement anchors the correction.
+			&if !@include.guard(%line, &~directive, &~active) {
+				&ret @diagnostics.error(%walk.items, ~site, &s"invalid_include_guard", &s"invalid include guard", &s"use &cfg(os = \22darwin\22) &include \22relative/path\22 or select \22linux\22")
+			}
+		} &elif !@include.directive(%line) {
+			; Leave ordinary declarations and balanced bodies in the pending gap.
+			&continue
+		}
 		~path: %Str
 		; Reject malformed directives at the original statement.
-		&if !@include.parse(%line, &~path) {
+		&if !@include.parse(~directive, &~path) {
 			~item: %Diagnostic = zeroinitializer
 			~item.primary = ~site
 			~item.code = &s"invalid_include_path"
@@ -186,8 +252,11 @@ define private i1 @include.expand(&unpack %Inclusion %walk, &ref %Scanner ~scan,
 		}
 		; Flush the parent prefix before visiting the dependency in place.
 		&try @fragments.append(%walk.parts, ~scan.file, ~start, ~site.start)
-		; Propagate a failed dependency without duplicating its diagnostic.
-		&try @include.visit(%walk, ~site, %base, ~path)
+		; Inactive paths never reach canonicalization or registration.
+		&if ~active {
+			; Propagate a failed dependency without duplicating its diagnostic.
+			&try @include.visit(%walk, ~site, %base, ~path)
+		}
 		; Preserve trailing trivia and the original newline after the child.
 		~start = ~site.end
 	}

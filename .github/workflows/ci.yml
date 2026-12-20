@@ -29,6 +29,11 @@ jobs:
       # Exercise the native rebuild before any ordinary compiler exists.
       - run: make test TEST=native_fixpoint
       - run: make
+      # Compare both loaders and both generations on the Linux host.
+      - run: make test TEST=native_include
+      - run: make test TEST=native_inspect
+      - run: make test TEST=native_development
+      - run: make test TEST=native_reproduction
       - run: make test TEST=native_cli
       # Check the Linux monotonic clock and phase accounting without speed gates.
       - run: make test TEST=native_stats

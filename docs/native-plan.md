@@ -87,7 +87,7 @@ Keep the existing Make entry points and test harness. Check the intended target 
 
 | Issue | Needs | Scope and acceptance |
 |---|---|---|
-| [F0](https://github.com/jacogr/xllc/issues/225) | [S3](https://github.com/jacogr/xllc/issues/138) | [Guard includes by OS](inputs.md#host-guards) in both translators and retire the two compiler wrappers. Prefer before F1 to avoid concurrent loader edits. |
+| [F0](https://github.com/jacogr/xllc/issues/225) | [S3](https://github.com/jacogr/xllc/issues/138) | [Guard includes by OS](inputs.md#host-guards) in both translators and retire the two compiler wrappers. Use the shared root for F1. |
 | [F1](https://github.com/jacogr/xllc/issues/183) | [E13](https://github.com/jacogr/xllc/issues/71) | Separate shared input ownership from source metadata. Preserve source IDs, paths, sites, line indices, diagnostics and include cycles. Test repeated loads, binary bytes and growth without dangling views. |
 | [F2](https://github.com/jacogr/xllc/issues/184) | [F1](https://github.com/jacogr/xllc/issues/183), [V4](https://github.com/jacogr/xllc/issues/135) | Generate native Make dependencies from loaded inputs. Test escaping, repeated includes, deleted headers, incomplete traversal and preserving good output. Incorporate explicit link inputs and embedded files as supported. |
 | [F3](https://github.com/jacogr/xllc/issues/185) | [F2](https://github.com/jacogr/xllc/issues/184), [S2](https://github.com/jacogr/xllc/issues/137) | Mirror `--depfile` in bootstrap build and replace Make directory scans. Compare native and Python dependencies. Exercise clean builds, absent sidecars, included versus unrelated changes and deleted includes. Keep Python language frozen. |

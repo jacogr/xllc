@@ -1553,17 +1553,27 @@ def read_module(root):
 			return
 		seen.add(path)
 		source = path.read_bytes()
-		if b"&include" not in source:
+		if b"&include" not in source and b"&cfg" not in source:
 			# Ordinary modules need no extra scanner pass.
 			output.append(source)
 			return
 		cursor = 0
 		for first, last in boundaries(source, 0, len(source), b"\n"):
 			# Balanced function bodies, comments and quoted text stay opaque.
-			if source[first] != b"&include":
+			if source[first] not in (b"&include", b"&cfg"):
 				# Keep unrelated module text in the gap before the next directive.
 				continue
-			match = re.fullmatch(rb'&include[ \t]*"([^"\r\n]+)"', source[first.start:last.stop])
+			line = source[first.start:last.stop]
+			active = True
+			if source[first] == b"&cfg":
+				# Only horizontal whitespace can separate tokens on this physical line.
+				guard = re.fullmatch(rb'&cfg[ \t]*\([ \t]*os[ \t]*=[ \t]*"(darwin|linux)"[ \t]*\)[ \t]*(&include.*)', line)
+				if not guard or sys.platform not in ("darwin", "linux"):
+					# Reject unknown hosts and malformed guards even on an inactive branch.
+					raise ValueError(f"{path}: invalid include guard at byte {first.start}")
+				active = guard[1].decode() == sys.platform
+				line = guard[2]
+			match = re.fullmatch(rb'&include[ \t]*"([^"\r\n\x00]+)"', line)
 			if not match:
 				# The entire directive must fit on one physical line.
 				raise ValueError(f"{path}: invalid include at byte {first.start}")
@@ -1572,7 +1582,13 @@ def read_module(root):
 				# Dependencies are relative to the file containing this directive.
 				raise ValueError(f"{path}: expected relative include path: {child}")
 			output.append(source[cursor:first.start])
-			visit(path.parent / child)
+			if active:
+				# Inactive paths never reach resolution or the visited set.
+				try:
+					visit(path.parent / child)
+				except OSError as error:
+					# Attribute the first unreadable dependency to its parent directive.
+					raise ValueError(f"{path}: include at byte {first.start}: {error}") from error
 			# Retain the directive's newline even if the child ends in a comment.
 			cursor = last.stop
 		output.append(source[cursor:])

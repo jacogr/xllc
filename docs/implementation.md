@@ -175,7 +175,7 @@ Keep combined fallible optionals, arbitrary call chaining, specialized code gene
 
 - Revisit unions after self-hosting using the four typed `%Decl` payload pointers as a concrete example. Explore overlapping pointer storage and checked tagged access separately. General members would require size and alignment rules. Keep I12c on ordinary typed fields.
 
-- [F0](inputs.md#host-guards) schedules OS guards on includes. Defer architecture and ABI selectors, combinations and guards on declarations until a cross-target design exists.
+- [F0](inputs.md#host-guards) supports OS guards on includes. Defer architecture and ABI selectors, combinations and guards on declarations until a cross-target design exists.
 
 - Consider `&scope { ... }` for explicit case-local lifetimes and future cleanup. Native labels remain independent of lexical scope. When `&defer` lands, start a fresh region at registration and revisit native exits that could bypass cleanup.
 - Explore array argument shorthand such as `@fmt.write(&~out, %format, [%a, %b])` for an adjacent view and count. A possible lowering fills a temporary fixed array left to right and passes its base and length for the call. Settle empty arrays, inference and lifetime rules before adopting syntax. I5 uses explicit wrappers.
