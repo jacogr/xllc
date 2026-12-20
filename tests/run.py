@@ -138,6 +138,11 @@ def generic_inference():
 	run_example("generic_inference", 42)
 
 
+def generic_wrappers():
+	"""Check that callee variables cannot capture same-named caller layouts."""
+	run_example("generic_wrappers", 4)
+
+
 def generic_errors():
 	"""Reject ambiguous declarations and incomplete or surplus explicit type lists."""
 	path = build / "generic-error.xlls"
@@ -1700,7 +1705,7 @@ def main():
 	build.mkdir(exist_ok=True)
 	selection = os.environ.get("TEST", "")
 	count = 0
-	for test in (plain, assembly_error, scanner, scanner_lists, managed_types, generic, generic_inference, generic_errors,
+	for test in (plain, assembly_error, scanner, scanner_lists, managed_types, generic, generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
 			constants, constants_errors, native_cli, native_str, native_storage, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,

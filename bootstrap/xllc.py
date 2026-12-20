@@ -193,18 +193,25 @@ class Types:
 		if info.source in bindings:
 			# Captured subtrees belong to the caller, even when variable names overlap.
 			return bindings[info.source]
-		if not bindings or not info.element:
+		if not bindings or not info.children:
 			# Native leaves and opaque pointers keep their spelling.
 			return info
-		child = self.substitute(info.element, bindings)
-		if child is info.element:
-			# Reuse the original node when no variable occurs in the result.
+		children = []
+		for child in info.children:
+			# Visit every position that contributed evidence, including native wrappers.
+			children.append(self.substitute(child, bindings))
+		if tuple(children) == info.children:
+			# Reuse unchanged syntax and its original formatting.
 			return info
 		if info.kind == "pointer":
 			# Preserve each surrounding pointer layer for subsequent storage access.
-			return self.pointer(child)
-		# Fixed arrays inside a returned pointer retain their original extent.
-		return self.get(b"[" + str(info.count).encode() + b" x " + child.source + b"]")
+			return self.pointer(children[0])
+		inner = b", ".join(child.source for child in children)
+		if info.count is not None:
+			# Fixed arrays and vectors retain their extent, including zero.
+			inner = str(info.count).encode() + b" x " + inner
+		# Rebuild the original wrapper around the already substituted caller types.
+		return self.get(info.source[:1] + inner + info.source[-1:], info.kind == "view")
 
 	def parse(self, text):
 		"""Lower balanced wrappers once while retaining ordered source children."""
