@@ -145,6 +145,18 @@ class Type(NamedTuple):
 	count: Optional[int] = None
 	simple: bool = True
 
+	def variables(self, inline=False):
+		"""Find variable leaves, optionally following only layout-dependent edges."""
+		if inline and self.kind in ("pointer", "application"):
+			# Neither representation embeds the argument's storage.
+			return
+		if re.fullmatch(rb"[A-Z]\w*", self.source):
+			# Uppercase leaves are reserved for declaration-local variables.
+			yield self.source
+		for child in self.children:
+			# Nested arrays and aggregates inherit the same traversal policy.
+			yield from child.variables(inline)
+
 	@property
 	def element(self):
 		"""Only managed containers expose a child for storage traversal."""
@@ -156,11 +168,12 @@ class Type(NamedTuple):
 
 
 class Types:
-	"""Share parsed type spellings for one compilation, without resolving names."""
+	"""Share parsed type spellings for one compilation, with a fixed set of named constructors."""
 
 	def __init__(self):
 		"""Keep the cache local to the module that owns these annotations."""
 		self.cache = {}
+		self.constructors = {}
 
 	def get(self, text, reference=False):
 		"""Check view eligibility at each use, including cache hits."""
@@ -188,14 +201,27 @@ class Types:
 			info = info.element
 		return self.pointer(info)
 
+	def field_type(self, receiver, field):
+		"""Instantiate a field without changing the shared declaration or caller."""
+		names = self.constructors.get(receiver.llvm)
+		if not names:
+			# Ordinary records have no variable positions to resolve.
+			return field
+		bindings = dict.fromkeys(names)
+		bindings.update(zip(names, receiver.children))
+		return self.substitute(field, bindings)
+
 	def substitute(self, info, bindings):
-		"""Apply one simultaneous substitution to the managed return annotation."""
+		"""Apply one simultaneous substitution to the managed field or result."""
 		if info.source in bindings:
 			# Captured subtrees belong to the caller, even when variable names overlap.
 			return bindings[info.source]
 		if not bindings or not info.children:
 			# Native leaves and opaque pointers keep their spelling.
 			return info
+		if info.kind == "application" and any(bindings.get(v, True) is None for v in info.variables()):
+			# A partially known application loses all arguments at an erased base.
+			return self.get(info.llvm)
 		children = []
 		for child in info.children:
 			# Visit every position that contributed evidence, including native wrappers.
@@ -205,8 +231,17 @@ class Types:
 			return info
 		if info.kind == "pointer":
 			# Preserve each surrounding pointer layer for subsequent storage access.
+			if children[0] is None:
+				# The erased receiver cannot supply its field's pointee.
+				return self.get(b"ptr")
 			return self.pointer(children[0])
+		if None in children:
+			# An unknown inline layout under a pointer erases the pointee as a whole.
+			return None
 		inner = b", ".join(child.source for child in children)
+		if info.kind == "application":
+			# Retain the constructor while replacing only its arguments.
+			return self.get(info.llvm + b"(" + inner + b")")
 		if info.count is not None:
 			# Fixed arrays and vectors retain their extent, including zero.
 			inner = str(info.count).encode() + b" x " + inner
@@ -225,6 +260,15 @@ class Types:
 			inner = pieces(text, group.start + 1, group.stop - 1)
 			child = self.get(text[inner[0].start:inner[-1].stop])
 			return Type(text, b"ptr", "pointer", (child,))
+		base = text[parts[0]]
+		if base in self.constructors and len(parts) == 2 and text[parts[1]].startswith(b"("):
+			# Only registered managed constructors consume an argument group.
+			group = parts[1]
+			args = tuple(self.get(text[a]) for a in spans(text, group.start + 1, group.stop - 1, b","))
+			if len(args) != len(self.constructors[base]):
+				# A bare base omits the entire group, never individual arguments.
+				raise ValueError(f"wrong type argument count for {base!r}")
+			return Type(text, base, "application", args)
 		if len(parts) != 1 or text == b"...":
 			# Native attributes and variadic tails remain unavailable for shorthand.
 			return Type(text, text, simple=False)
@@ -279,6 +323,12 @@ def collect_fields(source, item, types):
 		parts = pieces(source, span.start, span.stop)
 		name = source[parts[0]]
 		info = types.get(source[parts[2].start:span.stop])
+		if set(info.variables()).difference(item["layouts"]):
+			# An unknown variable is never an erased binding.
+			raise ValueError(f"undeclared field variable in {info.source!r}")
+		if any(info.variables(inline=True)):
+			# The header must have one LLVM layout for every application.
+			raise ValueError(f"variable-size inline field {name!r}")
 		fields[name] = dict(index=len(layout), type=info, span=span)
 		layout.append(info.llvm)
 	item.update(fields=fields, lowered=item["name"] + b" = type { " + b", ".join(layout) + b" }")
@@ -326,8 +376,10 @@ def collect_signature(source, item, types):
 		raise ValueError(f"incomplete signature at byte {header.start}")
 	params = parts[i + 1]
 	start = parts[i - 1].start
-	if source[parts[i - 1]].startswith(b"(") and source[parts[i - 2]] == b"ptr":
-		# Include the pointer keyword in the annotated result.
+	if source[parts[i - 1]].startswith(b"(") and (
+		source[parts[i - 2]] == b"ptr" or source[parts[i - 2]] in types.constructors
+	):
+		# Include the constructor name in the annotated result.
 		start = parts[i - 2].start
 	result = types.get(source[start:parts[i - 1].stop])
 	# Preserve native conventions and attributes without guessing their call ABI.
@@ -386,7 +438,7 @@ def collect(source, types):
 	for item in items:
 		# Globals stay raw until literal substitution is available.
 		if item["kind"] == b"&generic":
-			# The directive supplies ordered variables for the following function only.
+			# The directive supplies ordered variables for the following declaration.
 			header = item["header"]
 			item["lowered"] = b""
 			for span in spans(source, header.start + len(b"&generic"), header.stop, b","):
@@ -396,14 +448,21 @@ def collect(source, types):
 					# Type variables have a declaration-local uppercase namespace.
 					raise ValueError(f"invalid or duplicate generic variable {name!r}")
 				layouts[name] = (b"%xllc.size." + name, b"%xllc.align." + name)
-		elif item["kind"] == b"&type":
+		elif item["kind"] in (b"&type", b"declare", b"define"):
+			# Register all constructors before parsing any forward applications.
+			item["layouts"] = layouts
+			if item["kind"] == b"&type" and layouts:
+				# Struct variables describe fields and never add runtime parameters.
+				types.constructors[item["name"]] = tuple(layouts)
+			layouts = {}
+	for item in items:
+		# Resolve interfaces against the complete constructor table.
+		if item["kind"] == b"&type":
 			# Keep field lookup independent of the order of named type definitions.
 			collect_fields(source, item, types)
 			fields[item["name"]] = item["fields"]
 		elif item["kind"] in (b"declare", b"define"):
 			# Definitions and external declarations share the same call lookup.
-			item["layouts"] = layouts
-			layouts = {}
 			collect_signature(source, item, types)
 			calls[item["name"]] = item
 	return items, fields, calls
@@ -607,6 +666,9 @@ def match_type(formal, actual, bindings):
 		# At a variable even an opaque pointer is a complete, sized subtree.
 		bindings[formal.source] = actual
 		return
+	if formal.kind == "application" and formal.llvm != actual.llvm:
+		# Different named headers cannot supply one another's arguments.
+		return
 	if formal.kind == actual.kind and formal.count == actual.count:
 		# An opaque pointer has no children, so it cannot reveal a pointee.
 		for expected, supplied in zip(formal.children, actual.children):
@@ -665,10 +727,10 @@ class Function:
 	def unpack(self, name, info):
 		"""Expose named SSA fields while retaining the original aggregate value."""
 		lines = []
-		for field, entry in self.fields[info.source].items():
+		for field, entry in self.fields[info.llvm].items():
 			# Source ordinals match LLVM's unpacked struct layout.
 			result = name + b"." + field
-			self.ssa[result] = entry["type"]
+			self.ssa[result] = self.types.field_type(info, entry["type"])
 			lines.append(result + b" = extractvalue " + info.llvm + b" " + name
 				+ b", " + str(entry["index"]).encode())
 		return lines
@@ -725,9 +787,9 @@ class Function:
 			base = info.llvm
 			if step.startswith(b"."):
 				# Field selection requires a struct address and a constant ordinal.
-				field = self.fields[info.source][step[1:]]
+				field = self.fields[info.llvm][step[1:]]
 				indices = b"i32 0, i32 " + str(field["index"]).encode()
-				info = field["type"]
+				info = self.types.field_type(info, field["type"])
 			else:
 				# Arrays require the leading object index. Views and pointers do not.
 				if not info.element:
@@ -959,9 +1021,9 @@ class Function:
 		if name == b"&unpack":
 			# A local unpack may reuse an aggregate annotation from a snapshot.
 			value = text[parts[-1]]
-			if len(parts) == 3:
+			if len(parts) >= 3:
 				# An explicit named type also works with raw LLVM SSA results.
-				self.ssa[value] = self.types.get(text[parts[1]])
+				self.ssa[value] = self.types.get(text[parts[1].start:parts[-2].stop])
 			return b"\n\t".join(self.unpack(value, self.ssa[value]))
 		if name == b"&ref":
 			# Bind the computed address once, with the supplied local interpretation.
