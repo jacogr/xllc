@@ -1,0 +1,84 @@
+<!--
+Copyright (c) 2026 xllc contributors
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
+
+# Inputs, dependencies and embedded assets
+
+Planned F track. Keep the existing source IDs, scanner and independently navigable diagnostics. The input inventory covers files actually read by the front end. Track explicit link objects and archives separately by path without loading their bytes. System libraries, implicit SDK inputs and tool binaries are outside this inventory.
+
+## Ownership and discovery
+
+```llvm
+%Input = &type {
+    path: %Str, bytes: %Str, site: %Span, source: i64, embedded: i1
+}
+%Inputs = &type {
+    data: ptr(%Input), len: i64, cap: i64, paths: %Index
+}
+%Source = &type {
+    input: i64, path: %Str, bytes: %Str, starts: ptr(i64), lines: i64, site: %Span
+}
+```
+
+Keep inputs beside sources in the context. Resolve relative to the containing file. Canonicalize and deduplicate by path, retaining first-request order. Reuse the binary reader. Publish a descriptor and index key only after a complete read. Keep stable owned bytes including embedded zeroes, arbitrary non-UTF-8 data and empty files. Avoid retaining array element pointers across growth. Release borrowed views and the path index before input storage.
+
+An input owns its path and bytes. Its site is the first request. Source ID −1 means no source yet. A source borrows the path and bytes and owns the line index. Record its first inclusion site separately. Register a source before recursive descent to break cycles. Keep `%Span.file` and inspection indices source-only. Include then embed, embed then include and repeated requests all share one snapshot. Only sources incur scanning and line indexing. Track first sites without a full edge graph.
+
+Recognize literal-path `&embed` during pass 1 even in bodies, skipping comments and quoted text. Retain the use span and input ID for pass 2. Report missing assets at the directive, including unused declarations. No expression expansion in paths. Inspection can discover dependencies without evaluating bodies. Keep `inspect --json` source paths and ranges compatible.
+
+## Reports and Make
+
+A [report](driver.md) exposes ordered `inputs` with canonical path, bytes, optional source index and indexed lines, embedded flag when applicable, first request and inclusion sites as source index plus byte range. Include `sources_complete` for load failures. Exclude unread bytes and retain the attempted spelling in the diagnostic. Count unique input bytes once, while source and embedded subtotals may overlap.
+
+Use existing `@str.hash` over exact original bytes on report request only. Emit `hash_algorithm` as `fnv1a64` and each hash as 16 lowercase hex digits. No decoding, reread or hash work for ordinary builds or depfiles. Fingerprints aid comparisons. Defer module hashes, checkout-independent path identity and caching. Build identity would also need toolchain, flags, target, external inputs and environment.
+
+An example input entry for a source also embedded as bytes follows. Source indices still refer to the inspection inventory. Omit source fields for binary-only inputs.
+
+```json
+{
+  "path": "/work/src/help.xlls",
+  "bytes": 4821,
+  "hash": "e64e3234473b2114",
+  "source": 2,
+  "lines": 123,
+  "embedded": true,
+  "requested_from": {"source": 0, "range": [31, 56]},
+  "included_from": {"source": 1, "range": [90, 110]}
+}
+```
+
+```sh
+xllc build src/main.xlls -o build/main.o --depfile build/main.d
+python3 bootstrap/xllc.py build src/xllc-linux.xlls -o build/a.bc --depfile build/a.d
+```
+
+Generate a Make rule for the actual output with the root first, loaded dependencies in discovery order and explicit link inputs. Deduplicate and include empty rules for non-root dependencies so removing an obsolete include can recover. Escape Make-sensitive characters including spaces, dollar signs and hashes. Diagnose unrepresentable names. Retain relevant requested aliases alongside canonical files for symlink tracking. Timestamp checks alone cannot guarantee detection of every symlink retarget or timestamp-preserving edit.
+
+Python reuses its own ordered traversal for the supported source subset. This optional build sidecar is the approved G9 integration exception. No second parser, native seed, new command or Python embedding support. Compare both dependency inventories on shared roots. Replace Make’s broad source scan with optional .d inclusion for each generation. Keep the translator, selected root and relevant build tools as explicit prerequisites. Force regeneration if an existing output lacks its sidecar. Verify clean checkout, unrelated files, edits outside src, changed host root, added and removed includes and failure recovery.
+
+Stage depfiles only for successful full builds. Protect existing output on failure. Two independent renames cannot commit atomically together. Stage both first, retain the previous dependency file for rollback and publish the primary output last. If rollback fails invalidate the sidecar and force regeneration. Reject colliding output and sidecar paths.
+
+## Named bytes
+
+```llvm
+&const Schema = &embed "assets/schema.json"
+&const SchemaZ = &embed z"assets/schema.json"
+&const Logo = &embed s"assets/logo.png"
+&const Program = &s"xllc"
+&const Caption = &z"XLLC"
+&const Size = &len(&Schema)
+
+@default_schema = private constant %Str &Schema
+
+; Return the same immutable bytes used by the global.
+define %Str @schema.source() {
+    &ret &Schema
+}
+```
+
+Use a slice by default for embedded files and with s. Use a zero-terminated pointer with z. Ordinary `&"..."` retains its pointer default. Keep b reserved and qualified names unchanged. No .z or .len selectors. Include embedded zeroes in the logical length. Append one backing zero even for empty assets, with termination guaranteed to consumers only for z and ordinary pointer literals. Keep named slice types contextual.
+
+Extend `@collect.literal` beyond its single-token scalar RHS. Preserve scalar symbols and enum members. An optional arena-backed byte descriptor on `%Literal` carries borrowed data, representation, origin and input ID (−1 for inline bytes). Preserve authored spelling and metadata for inspect without serializing embedded payloads. Validate nonnegative scalar counts before reading the spelling. Reject byte constants directly as extents. See [length rules](queries.md#length).
+
+At use, return a pointer or a constant aggregate operand. Emit no independent LLVM variable for the XLLC name. Assign collision-free identities from stable input IDs, track required globals in module emission and escape bytes once at finalization through the literal machinery. Share one backing array across functions, global initializers and both representations of the same input. A three-byte file A, zero, B uses `[4 x i8] c"A\00B\00"` and a slice length of three. No emission for unused or length-only assets. Preserve successful function commit semantics and withhold unsuccessful module output.

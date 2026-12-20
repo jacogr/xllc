@@ -19,7 +19,7 @@ Expand one root and its included sources into a single module and assemble it wi
 
 ## Stage 2
 
-The native compiler keeps the same bitcode build contract. The following commands are the initial user and agent interface.
+V4 retains the initial bitcode build contract. See the [native driver](driver.md) for subsequent executable builds, optimization, `--stats`, `--report` and `--save-temps`. The following commands are the initial user and agent interface.
 
 | Invocation | Contract |
 |---|---|
@@ -144,7 +144,7 @@ Use one Makefile, the Python standard library, a matched LLVM toolchain and a na
 
 These are planned targets. Bring up `make test` with the first Python build path. Native targets depend on the existence of the Stage 2 source. Keep `make check` and the compiler CLI distinct. No Python `check` subcommand is needed.
 
-Pass only the root to `build`. When native sources arrive, make the bitcode depend on the translator and all compiler source files, including included `.ll` files. A conservative rebuild is sufficient without dependency-file generation.
+Pass only the selected host root to `build`. Keep conservative discovery until both translators support [Make depfiles](inputs.md#reports-and-make). S3 makes B the routine compiler and P0d adds optional `make bench`.
 
 ## Shared tests
 

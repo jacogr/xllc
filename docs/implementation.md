@@ -91,7 +91,8 @@ Share module preparation and emission across `expand`, `check` and `build`. Keep
 
 | ID | Deliverable |
 |---|---|
-| V1 | Select a host root and implement [synchronous execution](architecture.md#v1-host-selection) with captured stderr and structured failures. |
+| V1a | [Synchronous execution](https://github.com/jacogr/xllc/issues/128) with captured stderr and structured failures, independent of E13. |
+| V1b | [Host roots and assembler integration](https://github.com/jacogr/xllc/issues/131) after E13 and V1a. |
 | V2 | Verify with `check`. Map located assembler diagnostics where possible and label unmapped generated IR. |
 | V3 | Render `check --json` with the same errors and exit status. |
 | V4 | Produce verified bitcode with `build` and protect existing output on failure. |
@@ -103,9 +104,9 @@ Share module preparation and emission across `expand`, `check` and `build`. Keep
 
 The G track extends the build-only Python bootstrap. [Language and ABI design](extensions.md) and [ownership](ownership.md) describe the full native destination. B1–B11 already build the current compiler. The E, V and S milestones keep their existing scope. Use isolated bootstrap fixtures until the native emitter can expand the same source. Migrate live compiler code only after S2 and the corresponding adoption gate. Keep the existing Make targets and focused test harness.
 
-See the [native delivery and adoption plan](native-plan.md) for E/V/S dependencies, L and O language work and R migrations. Review these increments before creating issues.
+Use the [native delivery and adoption index](native-plan.md) for issues, dependencies and measurement points. The [driver](driver.md), [inputs](inputs.md) and [query rules](queries.md) extend the baseline in stages.
 
-**Retain G1–G6 and proceed through G9. Stop after G9 before G10.** The [G4 decision](https://github.com/jacogr/xllc/issues/102#issuecomment-7890883188) retained typed output inference. The [G6 decision](https://github.com/jacogr/xllc/issues/104#issuecomment-7891285385) retained shared headers and aliases for compatible policies. Compare the G7 append snapshot, G8 receiver and G9 inferred forms, incremental and cumulative Python cost, same-source compiler IR, inspection and limitations on [G9](https://github.com/jacogr/xllc/issues/107). G10–G12 are candidates pending that decision.
+**Retain G1–G9. Pause G10–G12 until a separate adoption decision.** The [G4 decision](https://github.com/jacogr/xllc/issues/102#issuecomment-7890883188) retained typed output inference. The [G6 decision](https://github.com/jacogr/xllc/issues/104#issuecomment-7891285385) retained shared headers and aliases for compatible policies. The [G9 pilot](g9-pilot.md) demonstrated identical IR across append spellings and same-source compiler parity. The [review](https://github.com/jacogr/xllc/issues/107#issuecomment-7891971349) closes this language tranche. The optional Python depfile in F3 is build integration.
 
 ### 1. Translate the computational subset
 
@@ -174,19 +175,19 @@ Keep combined fallible optionals, arbitrary call chaining, specialized code gene
 
 - Revisit unions after self-hosting using the four typed `%Decl` payload pointers as a concrete example. Explore overlapping pointer storage and checked tagged access separately. General members would require size and alignment rules. Keep I12c on ordinary typed fields.
 
-- Before V1, weigh a limited OS-only guard on includes against the two explicit roots. A provisional single-line `&cfg(os = "darwin") &include "lib/platform/darwin.xlls"` lets the bootstrap reuse the existing include matcher. Restrict it to known OS names and skip disabled files before opening or registering them. Both compilers must agree on the selected OS when expanding themselves. Native builds can default to the host while host and compilation target coincide. Keep explicit roots unless both implementations stay small.
+- V1 uses explicit roots. Revisit limited OS-only guards later. A provisional single-line `&cfg(os = "darwin") &include "lib/platform/darwin.xlls"` lets the bootstrap reuse the existing include matcher. Restrict it to known OS names and skip disabled files before opening or registering them. Both compilers must agree on the selected OS when expanding themselves. Native builds can default to the host while host and compilation target coincide. Keep explicit roots unless both implementations stay small.
 - Defer wider `&cfg` support until after self-hosting. Consider architecture and ABI selectors and whole declarations, constants and definitions. Evaluate against the compilation target and exclude disabled items before indexing, resolution, inspection and emission.
 
 - Consider `&scope { ... }` for explicit case-local lifetimes and future cleanup. Native labels remain independent of lexical scope. When `&defer` lands, start a fresh region at registration and revisit native exits that could bypass cleanup.
 - Explore array argument shorthand such as `@fmt.write(&~out, %format, [%a, %b])` for an adjacent view and count. A possible lowering fills a temporary fixed array left to right and passes its base and length for the call. Settle empty arrays, inference and lifetime rules before adopting syntax. I5 uses explicit wrappers.
-- Defer `&offsetof`, value-based size queries, language-level test discovery and native linking in the compiler driver.
+- Defer `&offsetof` and language-level test discovery.
 - Revisit `&for`, `&switch` and short-circuit conditions against real scanner or dispatch code. Use `&while true` for unconditional loops. Leave implicit dereferencing, slice ranges and bounds checks out of the initial subset.
 - Keep byte-prefix literals, interpolation, user macros, general infix expressions and whole-program inference out until workloads justify them. String manipulation belongs in XLLC libraries initially.
 - Keep arbitrary indirect, variadic and special-ABI calls in LLVM. Modules, separate compilation, direct bitcode emission and LLVM parser modifications are outside the bootstrap.
 
 ### Embedding files and importing C declarations
 
-Revisit `&embed` after E12 if a real binary asset needs to ship with a program. Resolve paths relative to the containing file as for `&include`, track the file as a build dependency and preserve every byte, including embedded zeroes. Reuse E12’s backing globals. A byte slice with an explicit length would work for text and binary data alike. Decide separately whether to offer zero termination. Keep the compiler’s own sources usable by the Python bootstrap.
+Follow the [input plan](inputs.md) for embedded assets. Keep selective C imports separate.
 
 For now, use `&include` with curated declarations like [libc.xlls](../src/lib/libc.xlls). After self-hosting, ship maintained bindings grouped by C header and target so projects can reuse them. Start with **explicit selective imports**. The spelling is provisional.
 

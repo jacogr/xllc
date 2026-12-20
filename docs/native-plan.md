@@ -3,78 +3,138 @@ Copyright (c) 2026 xllc contributors
 SPDX-License-Identifier: MIT OR Apache-2.0
 -->
 
-# Native extensions and compiler adoption
+# Native delivery and compiler adoption
 
-This is a plan for review before issue creation. The IDs below name reviewable increments. The [existing delivery plan](implementation.md#expansion-after-inspect) defines E, V, S and the Python G work. See the [native design](native.md), [language changes](extensions.md) and [ownership rules](ownership.md) for the contracts.
+This is the implementation issue index. The [existing delivery history](implementation.md) records E and G. Dependencies below are prerequisites. Row order is a suggested sequence.
 
 ## Order and gates
 
-1. Finish E through E13 on the current source subset. E delivers expansion of the compiler root and fixtures. Keep the new syntax in isolated fixtures while its implementation is being written.
-2. After E13, prioritize V1 → V2 → V3 → V4 (host execution, mapped check, JSON, verified build). L0–L4 can proceed alongside V when changes to shared emitters and fixtures can be kept independent. V and S have no dependency on L, traits or ownership.
+1. [E13](https://github.com/jacogr/xllc/issues/71) established external reproduction and [V1a](https://github.com/jacogr/xllc/issues/128) delivered the independent process library. V1b and L0 can now proceed in parallel. Prioritize V → S, with no dependency on L, D, P, F or ownership.
+2. Allow any ready L increment alongside V and S when edits are independent. Coordinate changes to the harness, CLI, diagnostics and the shared `@emit.module` boundary. Keep syntax pilots in fixtures. Compare the same revision and selected host root while investigating reproduction failures.
 3. After V4, S1 builds intermediate A from Python and final B with A. S2 compares A and B expanding the same sources with the same host root and toolchain, tests B and verifies another rebuild from B. Reach this first fixpoint before migrating live sources. A compiler built by Python can run language fixtures before this point. That alone does not demonstrate self-hosting.
 4. S3 makes B the routine development compiler once S2 is reliable. It can land independently of R1. A clean checkout must always rebuild through Python and LLVM. No previous XLLC binary, downloaded seed or checked-in compiler artifact is required. Local incremental reuse is optional.
 5. Native language work (L), behaviour and ownership (O) can progress without adopting those features in compiler source. R changes that source only after S2 and the corresponding Python and native support. Each adoption repeats the clean source build, native IR comparison, focused behaviour tests and compiler inspection checks. Compare identical inputs across compilers. A deliberate source rewrite need not reproduce the previous revision’s IR.
 
 Keep the existing Make entry points and test harness. Check the intended target layout before optimization. Use focused IR checks for ordering and allocation, execution for semantics, and negative fixtures with source locations and suggested fixes. Keep generated names deterministic and comments on every function and control-flow branch. A change to the Python subset requires its own scope decision.
 
+## Verification and self-hosting
+
+[Host and process contracts](architecture.md#v1-host-selection) · [Verification](driver.md#verification) · [Bootstrap](bootstrap.md)
+
+| Issue | Needs | Scope and acceptance |
+|---|---|---|
+| [V1b](https://github.com/jacogr/xllc/issues/131) | [E13](https://github.com/jacogr/xllc/issues/71), [V1a](https://github.com/jacogr/xllc/issues/128) | Select the host root and integrate llvm-as with staged output. Keep host selection consistent across inspection, expansion and reproduction. |
+| [V2](https://github.com/jacogr/xllc/issues/133) | [V1b](https://github.com/jacogr/xllc/issues/131) | Implement native check and translate LLVM diagnostics. Exercise exact and generated origins, unlocated verifier errors, launch failures and empty stderr. Keep successful checks silent and leave no persistent output. |
+| [V3](https://github.com/jacogr/xllc/issues/134) | [V2](https://github.com/jacogr/xllc/issues/133) | Render check `--json` with the shared diagnostic writer. Compare codes, locations, facts and exit status with text mode for source errors, rejected IR and missing tools. Require one document on stdout. |
+| [V4](https://github.com/jacogr/xllc/issues/135) | [V3](https://github.com/jacogr/xllc/issues/134) | Build verified bitcode and publish it atomically. Stage beside the destination, clean up on every error and verify old output survives translation, tool and publication failures. Test with `llvm-dis` and a real linked program. |
+| [S1](https://github.com/jacogr/xllc/issues/136) | [V4](https://github.com/jacogr/xllc/issues/135) | Build intermediate A and final B from source with `make bootstrap`. Use Python once, A build for B and external Clang for linking. Verify a clean checkout with no previous compiler and no downloaded binary. |
+| [S2](https://github.com/jacogr/xllc/issues/137) | [S1](https://github.com/jacogr/xllc/issues/136) | Verify the native fixpoint through the build command. Compare A and B expand byte for byte on the same host root, use B to rebuild C, and run representative success and failure fixtures. Record settings and repeat from clean sources in CI. |
+| [S3](https://github.com/jacogr/xllc/issues/138) | [S2](https://github.com/jacogr/xllc/issues/137) | Use final B for routine development. Preserve the Python entry point for clean rebuilds, bootstrap-only tests and reproduction. Exercise clean and incremental Make targets without a seed binary. |
+
 ## Native language delivery
 
-The order below is the suggested work sequence. The prerequisites identify where an increment can move independently. Preserve ordinary LLVM passthrough, source maps and authored signatures in inspect throughout.
+[Passes and type representation](native.md) · [Extension semantics](extensions.md) · [Queries and operands](queries.md). Preserve authored inspection, ordinary LLVM passthrough and source maps. L9h is an integration check independent of query delivery.
 
-| ID | Needs | Deliverable and review evidence |
+| Issue | Needs | Scope and acceptance |
 |---|---|---|
-| L0 | E13 | Unify type children and split sequence details. Compare existing inspection, expansion and wrapper equality including packed aggregates. |
-| L1 | L0 | Declaration-local variables, type queries and the shared matcher. Check shadowed spellings, alpha-equivalent interfaces and strict nested annotations. |
-| L2a | L1 | Resolve generic headers, concrete and runtime layout queries, parameter passing and hidden ABI order. Check padded records, pointer layouts and unused pairs. |
-| L2b | L2a | Complete explicit type lists and direct calls. Compare the G2 fixtures and reject missing or extra arguments. |
-| L3a | L2b | Materialized simultaneous substitution, inference evidence and forwarding. Exercise swapped K/V, opaque inputs and conflict origins. |
-| L3b | L3a | Retain generic call decisions, discover path types without effects and complete argument-driven calls. Verify later evidence, single evaluation and stack restoration. L9 adds destination and default rules. |
-| L4 | L3b | Run the G4 allocation and growth pilot natively. Verify unchanged outputs on rejection and review before migrating allocation sites. |
-| L5 | L4 | Fixed generic headers, substituted fields and direct base erasure. Check nested maps, pointer arrays, missing arguments and protected boundaries as access support lands. |
-| L6 | L5 | Transparent alias templates, forward chains, cycles and retained source identities. Run the G6 collection comparison. |
-| L7a | L6 | Shared fixed and aligned dynamic slots. Check loop-local initialization, zero size and supported over-alignment. |
-| L7b | L7a | Runtime indexing, overlapping copies and independent indirect arguments/results. Run G7 append including self-source growth. Check declared generic ABI with a concrete caller. |
-| L7c | L7b | Temporary reuse and evaluation marks. Compare sequential and overlapping slot counts in unoptimized IR, including separate K and V. |
-| L7d | L7c | Forward fresh destinations and independent return slots. Preserve assignment snapshots and never alias live inputs. |
-| L8 | L6 | Receiver shorthand. Compare direct and receiver calls, dotted owners, reference selection and a side-effecting indexed receiver. |
-| L9a | L8, L3b | Typed operands, literal fallback, inferred locals and immediate expectations. Keep raw instruction results opaque. |
-| L9b | L9a | Complete bounded nested inference. Check inward context, outward evidence, conflicts and unresolved calls. |
-| L10a | L7d, L9b | Fallible and optional ABI, hidden results and successful publication. Distinguish successful false, failure and absence. |
-| L10b | L10a | Whole-RHS propagation, condition bindings, loop retry and early exits. Check failure preserves existing destinations. |
-| L10c | L10b | Forward compatible result slots, then handle nested managed failure edges. Verify left-to-right preparation and stop before evaluating later arguments on failure. |
-| L11 | L9b | Shallow input references, pointer qualifiers and access-safe weakening. Test nested slots, erased collections, address extraction and literal backing bytes. |
-| L12 / O1 | E13 | One lexical cleanup implementation shared by both tracks. It can start early. Test reverse order and native region boundaries. Extend exit tests as L10 and ownership land. |
-
-Run the full G9 comparison once both L9b and L7b land. The append fixture needs a bare T snapshot, runtime indexing and overlapping copies. Keep this joint check separate from inference and require it before R4.
+| [L0](https://github.com/jacogr/xllc/issues/132) | [E13](https://github.com/jacogr/xllc/issues/71) | Unify type children and split sequence details. Compare existing inspection, expansion and wrapper equality including packed aggregates. |
+| [L1](https://github.com/jacogr/xllc/issues/139) | [L0](https://github.com/jacogr/xllc/issues/132) | Declaration-local variables, type queries and the shared matcher. Check shadowed spellings, alpha-equivalent interfaces and strict nested annotations. |
+| [L2a](https://github.com/jacogr/xllc/issues/140) | [L1](https://github.com/jacogr/xllc/issues/139) | Resolve generic headers, concrete and runtime layout queries, parameter passing and hidden ABI order. Check padded records, pointer layouts and unused pairs. |
+| [L2b](https://github.com/jacogr/xllc/issues/141) | [L2a](https://github.com/jacogr/xllc/issues/140) | Complete explicit type lists and direct calls. Compare the G2 fixtures and reject missing or extra arguments. |
+| [L3a](https://github.com/jacogr/xllc/issues/142) | [L2b](https://github.com/jacogr/xllc/issues/141) | Materialized simultaneous substitution, inference evidence and forwarding. Exercise swapped K/V, opaque inputs and conflict origins. |
+| [L3b](https://github.com/jacogr/xllc/issues/143) | [L3a](https://github.com/jacogr/xllc/issues/142) | Retain generic call decisions, discover path types without effects and complete argument-driven calls. Verify later evidence, single evaluation and stack restoration. L9 adds destination and default rules. |
+| [L4](https://github.com/jacogr/xllc/issues/144) | [L3b](https://github.com/jacogr/xllc/issues/143) | Run the G4 allocation and growth pilot natively. Verify unchanged outputs on rejection and review before migrating allocation sites. |
+| [L5](https://github.com/jacogr/xllc/issues/145) | [L4](https://github.com/jacogr/xllc/issues/144) | Fixed generic headers, substituted fields and direct base erasure. Check nested maps, pointer arrays, missing arguments and protected boundaries as access support lands. |
+| [L6](https://github.com/jacogr/xllc/issues/146) | [L5](https://github.com/jacogr/xllc/issues/145) | Transparent alias templates, forward chains, cycles and retained source identities. Run the G6 collection comparison. |
+| [L7a](https://github.com/jacogr/xllc/issues/147) | [L6](https://github.com/jacogr/xllc/issues/146) | Shared fixed and aligned dynamic slots. Check loop-local initialization, zero size and supported over-alignment. |
+| [L7b](https://github.com/jacogr/xllc/issues/148) | [L7a](https://github.com/jacogr/xllc/issues/147) | Lower erased indexing, initialization and overlap-safe assignment. Check signed offsets, explicit dereference and self-copy. Run the G7 reference append pilot with aliased growth and rejection. |
+| [L7c](https://github.com/jacogr/xllc/issues/149) | [L7b](https://github.com/jacogr/xllc/issues/148) | Lower independent indirect arguments and results. Give each snapshot and result a distinct slot. Test concrete callers of bare T, nested calls and a later argument mutating an earlier source. Leave reuse and forwarding to P. |
+| [L8](https://github.com/jacogr/xllc/issues/150) | [L6](https://github.com/jacogr/xllc/issues/146) | Receiver shorthand. Compare direct and receiver calls, dotted owners, reference selection and a side-effecting indexed receiver. |
+| [L9a](https://github.com/jacogr/xllc/issues/151) | [L3b](https://github.com/jacogr/xllc/issues/143) | Resolve typed operands and contextual literal categories. Test explicit widths, provisional defaults, constants, context-only null and opaque raw results without registering incidental SSA annotations. |
+| [L9b](https://github.com/jacogr/xllc/issues/152) | [L9a](https://github.com/jacogr/xllc/issues/151) | Infer fresh bindings and use immediate destinations. Resolve before registration, distinguish assignment from declaration, test typed fields and result-only producers and reject ambiguous initializers. |
+| [L9c](https://github.com/jacogr/xllc/issues/153) | [L9b](https://github.com/jacogr/xllc/issues/152) | Complete bounded nested inference. Test inward expectations, later argument evidence, mixed known and provisional siblings, conflicts and unresolved calls. Preserve single evaluation without solver retries. |
+| [L9d](https://github.com/jacogr/xllc/issues/154) | [L9b](https://github.com/jacogr/xllc/issues/152) | Resolve local `&typeof` and shared unevaluated queries. Extend size and alignment to values and support fixed array lengths. Test SSA/type collisions, explicit dereferences, preserved qualifiers and absence of emitted loads or calls. |
+| [L9e](https://github.com/jacogr/xllc/issues/155) | [L9d](https://github.com/jacogr/xllc/issues/154), [L6](https://github.com/jacogr/xllc/issues/146) | Resolve lexical aliases immediately. Test duplicates, outer shadowing, module conflicts, sibling arms, generic identity and visibility after a loop. Keep local templates and forward references out. |
+| [L9f](https://github.com/jacogr/xllc/issues/156) | [L9e](https://github.com/jacogr/xllc/issues/155) | Substitute `&type` and `&typeof` into native LLVM. Check module operands, nested aliases, phi positions and quoted text. Reject bare erased representations while permitting erased pointers and fixed headers. |
+| [L9g](https://github.com/jacogr/xllc/issues/157) | [L9f](https://github.com/jacogr/xllc/issues/156), [L7c](https://github.com/jacogr/xllc/issues/149) | Materialize `&typed` operands in function bodies. Test indirect calls, address versus load, attributes left to LLVM, indexed effects exactly once and rejection of bare erased operands and illegal placements. |
+| [L9h](https://github.com/jacogr/xllc/issues/158) | [L7b](https://github.com/jacogr/xllc/issues/148), [L8](https://github.com/jacogr/xllc/issues/150), [L9c](https://github.com/jacogr/xllc/issues/153) | Compare the full G9 append pilot natively. Exercise direct, receiver and inferred snapshots before growth, failure and retry. Compare same-source semantics, inspection and generated IR. Record differences before R4. |
+| [L10a](https://github.com/jacogr/xllc/issues/159) | [L7c](https://github.com/jacogr/xllc/issues/149) | Lower fallible and optional producers. Verify hidden output positions with a raw LLVM caller. Distinguish `!void`, successful false, failure, absence and erased payloads. Publish only successful results. |
+| [L10b](https://github.com/jacogr/xllc/issues/160) | [L10a](https://github.com/jacogr/xllc/issues/159), [L9b](https://github.com/jacogr/xllc/issues/152) | Propagate whole-expression results through `&try`. Test statements, assignments and returns with independent slots, preserved destinations on failure, incompatible status and rejected propagation of absence. |
+| [L10c](https://github.com/jacogr/xllc/issues/161) | [L10b](https://github.com/jacogr/xllc/issues/160) | Bind local outcomes in conditionals and loops. Exercise successful scope, SSA uniqueness, continue retry, absence exit and explicit failure arms. Never swallow a scanner error as EOF. |
+| [L10d](https://github.com/jacogr/xllc/issues/162) | [L10b](https://github.com/jacogr/xllc/issues/160), [L9c](https://github.com/jacogr/xllc/issues/153) | Propagate nested managed failures in evaluation order. Skip subsequent arguments on failure and preserve earlier snapshots across calls. Keep placement-sensitive LLVM operands protected. |
+| [L11](https://github.com/jacogr/xllc/issues/163) | [L9c](https://github.com/jacogr/xllc/issues/153) | Enforce shallow inputs and pointer access qualifiers. Check nested slots, erased collections, address extraction, receiver access when available and literal backing bytes. |
+| [L12](https://github.com/jacogr/xllc/issues/164) | [E13](https://github.com/jacogr/xllc/issues/71) | Emit lexical `&defer` cleanup (also O1). Verify reverse registration order, binding capture, loops, propagation, return preservation and native region boundaries. Extend coverage as new exit forms land. |
 
 ## Behaviour and ownership delivery
 
-O1 is the same delivery as L12. Count it once. Keep the library as the first consumer of each feature. Use fixtures for functionality outside the compiler’s bootstrappable subset.
+[Ownership contract](ownership.md) · [Behaviour and implementations](extensions.md#behaviour-and-implementations). O1 and L12 are one delivery. Keep consumption in library fixtures until adoption.
 
-| ID | Needs | Deliverable and review evidence |
+| Issue | Needs | Scope and acceptance |
 |---|---|---|
-| O2a | L11 | Callable `&builtin destroy` and direct generic receiver resolution. Check duplicate roles, invalid signatures and operation without a trait import. |
-| O2b | O2a, L7b | Trait signatures, explicit implementations, derived single-method membership, ordered constraints and contextual method ABI. Check direct calls and mixed address/value adapters. |
-| O3 | O1, O2b, L10b | Owned bindings and synthetic cleanup. Activate only after success, including per-iteration acquisition. |
-| O4 | O3 | Whole-binding moves, reinitialization and reachable branch joins. Check moves conflicting with deferred uses. |
-| O5 | O4, L10c | Unconditional and success-only transfer. Check failed argument preparation, retries and multiple provisional resources. |
-| O6 | O5 | Explicit initialization, extraction and relocation. Protect borrowed and tracked slots and preserve return values across cleanup. |
-| O7 | O6 | Owning collection pilot. Exercise append, pop, ordered removal, growth and exactly-once destruction. Review the library contract before broadening it. |
-| O8a | O2b | Generic implementation adapters, global and invocation-local contexts, forwarding and cycle diagnostics. Check a provider across a shared-library boundary. |
-| O8b | O7, O8a | Nested destruction and fallible library cloning. Fail at different inner and outer elements, verify reverse cleanup and source validity. |
+| [O2a](https://github.com/jacogr/xllc/issues/166) | [L11](https://github.com/jacogr/xllc/issues/163), [L8](https://github.com/jacogr/xllc/issues/150) | Callable `&builtin destroy` and direct generic receiver resolution. Check duplicate roles, invalid signatures and operation without a trait import. |
+| [O2b](https://github.com/jacogr/xllc/issues/168) | [O2a](https://github.com/jacogr/xllc/issues/166), [L7c](https://github.com/jacogr/xllc/issues/149) | Trait signatures, explicit implementations, derived single-method membership, ordered constraints and contextual method ABI. Check direct calls and mixed address/value adapters. |
+| [O3](https://github.com/jacogr/xllc/issues/170) | [L12](https://github.com/jacogr/xllc/issues/164), [O2b](https://github.com/jacogr/xllc/issues/168), [L10c](https://github.com/jacogr/xllc/issues/161) | Owned bindings and synthetic cleanup. Activate only after success, including per-iteration acquisition. |
+| [O4](https://github.com/jacogr/xllc/issues/172) | [O3](https://github.com/jacogr/xllc/issues/170) | Whole-binding moves, reinitialization and reachable branch joins. Check moves conflicting with deferred uses. |
+| [O5](https://github.com/jacogr/xllc/issues/174) | [O4](https://github.com/jacogr/xllc/issues/172), [L10d](https://github.com/jacogr/xllc/issues/162) | Unconditional and success-only transfer. Check failed argument preparation, retries and multiple provisional resources. |
+| [O6](https://github.com/jacogr/xllc/issues/176) | [O5](https://github.com/jacogr/xllc/issues/174) | Explicit initialization, extraction and relocation. Protect borrowed and tracked slots and preserve return values across cleanup. |
+| [O7](https://github.com/jacogr/xllc/issues/179) | [O6](https://github.com/jacogr/xllc/issues/176) | Owning collection pilot. Exercise append, pop, ordered removal, growth and exactly-once destruction. Review the library contract before broadening it. |
+| [O8a](https://github.com/jacogr/xllc/issues/181) | [O2b](https://github.com/jacogr/xllc/issues/168) | Generic implementation adapters, global and invocation-local contexts, forwarding and cycle diagnostics. Check a provider across a shared-library boundary. |
+| [O8b](https://github.com/jacogr/xllc/issues/182) | [O7](https://github.com/jacogr/xllc/issues/179), [O8a](https://github.com/jacogr/xllc/issues/181), [L10d](https://github.com/jacogr/xllc/issues/162) | Nested destruction and fallible library cloning. Fail at different inner and outer elements, verify reverse cleanup and source validity. |
+
+## File inputs and dependencies
+
+[Input inventory and syntax](inputs.md). F2–F3 cover the native and Python depfiles plus Make integration. When F4 or D5 lands, extend dependency coverage for the newly available inputs.
+
+| Issue | Needs | Scope and acceptance |
+|---|---|---|
+| [F1](https://github.com/jacogr/xllc/issues/183) | [E13](https://github.com/jacogr/xllc/issues/71) | Separate shared input ownership from source metadata. Preserve source IDs, paths, sites, line indices, diagnostics and include cycles. Test repeated loads, binary bytes and growth without dangling views. |
+| [F2](https://github.com/jacogr/xllc/issues/184) | [F1](https://github.com/jacogr/xllc/issues/183), [V4](https://github.com/jacogr/xllc/issues/135) | Generate native Make dependencies from loaded inputs. Test escaping, repeated includes, deleted headers, incomplete traversal and preserving good output. Incorporate explicit link inputs and embedded files as supported. |
+| [F3](https://github.com/jacogr/xllc/issues/185) | [F2](https://github.com/jacogr/xllc/issues/184), [S2](https://github.com/jacogr/xllc/issues/137) | Mirror `--depfile` in bootstrap build and replace Make directory scans. Compare native and Python dependencies. Exercise clean builds, absent sidecars, included versus unrelated changes and deleted includes. Keep Python language frozen. |
+| [F4](https://github.com/jacogr/xllc/issues/186) | [F1](https://github.com/jacogr/xllc/issues/183) | Discover literal &embed paths in pass 1. Check containing-file resolution, include and embed of the same file in either order, repeated references, unused missing assets and diagnostics at the request. |
+| [F5](https://github.com/jacogr/xllc/issues/187) | [F4](https://github.com/jacogr/xllc/issues/186) | Emit shared embedded slices and zero-terminated pointers. Verify exact bytes, empty assets, embedded zeroes, one backing global per input across functions and no output for unused assets. |
+| [F6](https://github.com/jacogr/xllc/issues/188) | [F5](https://github.com/jacogr/xllc/issues/187) | Collect named embedded and inline byte constants. Preserve lookup, forward references, inspection spelling and global initializer use. Reject noninteger extents and check repeated use across functions. |
+| [F7](https://github.com/jacogr/xllc/issues/189) | [F6](https://github.com/jacogr/xllc/issues/188), [L9d](https://github.com/jacogr/xllc/issues/154) | Resolve byte lengths and scalar &const length initializers. Check decoded escapes, embedded zeroes, trailing terminators, forward references, named array extents and length-only use without emitting storage. |
+
+## Statistics and performance
+
+[Measurement contract](driver.md#statistics-and-measurement). P1, P2 and P3 replace the proposed L7d, L7e and L10e optimizations. Keep the conservative baseline. P0d provides the common benchmark once available.
+
+| Issue | Needs | Scope and acceptance |
+|---|---|---|
+| [P0a](https://github.com/jacogr/xllc/issues/165) | [V1b](https://github.com/jacogr/xllc/issues/131) | Add opt-in `--stats`, a host monotonic clock and phase timing. Retain failed durations, distinguish omitted and zero phases, keep stdout clean and add external timings as commands land. |
+| [P0b](https://github.com/jacogr/xllc/issues/167) | [P0a](https://github.com/jacogr/xllc/issues/165) | Snapshot memory and emission statistics. Walk sources, declarations and arena blocks on request. Capture committed section lengths and peaks before destruction. Verify failed functions do not inflate committed counts. |
+| [P0c](https://github.com/jacogr/xllc/issues/191) | [P0b](https://github.com/jacogr/xllc/issues/167), [F1](https://github.com/jacogr/xllc/issues/183) | Write the versioned `--report` JSON envelope. Include per-function structural records, diagnostics, input fingerprints and available invocation data. Test partial loads, binary hashes and independent stdout JSON. |
+| [P0d](https://github.com/jacogr/xllc/issues/192) | [P0c](https://github.com/jacogr/xllc/issues/191), [S2](https://github.com/jacogr/xllc/issues/137) | Establish `make bench` with repeatable compiler workloads. Time Python, native phases and external tools, report medians, memory and IR counts. Compare identical inputs and verify clean reproduction. Avoid CI performance thresholds. |
+| [P1](https://github.com/jacogr/xllc/issues/193) | [L7c](https://github.com/jacogr/xllc/issues/149) | Reuse temporary slots under evaluation marks. Compare sequential and overlapping counts, K/V separation, cleanup lifetimes and surviving results. Prefer measurement after R3. |
+| [P2](https://github.com/jacogr/xllc/issues/194) | [L7c](https://github.com/jacogr/xllc/issues/149) | Construct directly into independent destinations. Retain conservative copies for existing or exposed storage. Check source mutation, nested calls and aliasing. Prefer measurement after R4. |
+| [P3](https://github.com/jacogr/xllc/issues/195) | [L10b](https://github.com/jacogr/xllc/issues/160), [P2](https://github.com/jacogr/xllc/issues/194) | Forward compatible fallible return slots. Test rejection, cleanup order, output independence and successful publication. Prefer measurement after R5 or use an equivalent scanner fixture. |
+
+## Native driver
+
+[Driver and publication contract](driver.md). The first verified build is V4. D extends that interface incrementally. Add timings at the invocation boundary whenever a stage becomes available.
+
+| Issue | Needs | Scope and acceptance |
+|---|---|---|
+| [D1](https://github.com/jacogr/xllc/issues/169) | [V4](https://github.com/jacogr/xllc/issues/135) | Select output kind, optimization level and Clang driver. Test explicit format precedence, default naming, unknown suffixes, configuration and unsupported paths. Diagnose stages still unavailable. |
+| [D2](https://github.com/jacogr/xllc/issues/171) | [D1](https://github.com/jacogr/xllc/issues/169) | Manage private workspaces and `--save-temps`. Reuse V4 publication. Test concurrent builds, partial output, preserved destinations, cleanup and unique retained directories. D7 adds automatic reports. |
+| [D3](https://github.com/jacogr/xllc/issues/173) | [D2](https://github.com/jacogr/xllc/issues/171) | Generate optimized bitcode and textual LLVM through Clang. Preserve the O0 bitcode path. Exercise target layout on padded aggregates, verify outputs and compare with raw expand. |
+| [D4](https://github.com/jacogr/xllc/issues/175) | [D2](https://github.com/jacogr/xllc/issues/171) | Generate host assembly and objects. Check target-aware optimized code, external linking and execution, stage timing and preservation on failure. |
+| [D5](https://github.com/jacogr/xllc/issues/177) | [D4](https://github.com/jacogr/xllc/issues/175) | Link executables through Clang. Preserve ordered -l, -L and `--link-input` arguments. Test an external object and archive, missing library, executable permissions and old output on failure. |
+| [D6](https://github.com/jacogr/xllc/issues/180) | [D5](https://github.com/jacogr/xllc/issues/177) | Forward explicit driver arguments and report verbose invocations. Verify one argv element per flag, spaces, phase routing, output safeguards and separate stderr. |
+| [D7](https://github.com/jacogr/xllc/issues/196) | [D6](https://github.com/jacogr/xllc/issues/180), [D3](https://github.com/jacogr/xllc/issues/173), [P0c](https://github.com/jacogr/xllc/issues/191) | Save `build.json` and raw tool stderr automatically. Share the report writer and serialize once for both destinations. Check failure, incomplete artifacts, paths and no duplicate stats file. |
 
 ## Compiler adoption (R)
 
-Start each row only after the clean S2 gate and the listed capabilities actually work on the chosen source. These are candidates for small before/after comparisons. Retain the simpler spelling when there is no measurable or readability benefit.
+Each pilot needs the clean S2 gate and both translators supporting the exact source. Compare before and after. Keep the simpler version when the change brings no clear benefit. R5–R7 remain blocked by the Python freeze.
 
-| ID | Python / native minimum | First use and guardrail |
+| Issue | Needs | Scope and acceptance |
 |---|---|---|
-| R1 | G4 / L4 | Typed creation in function interfaces and reserve in bindings. Keep concrete headers, explicit initialization and raw byte helpers. |
-| R2 | G6 / L6 | Shared array headers and transparent aliases for repeated binding and definition tables. Keep different ownership or growth policies separate. |
-| R3 | G7 / L7b | Snapshot-before-growth append for compatible tables. Use the address-taking pilot until both translators support indirect by-value calls. |
-| R4 | G8–G9 / L7b, L8–L9b | Select readable receiver calls and inferred bindings. Check order, ambiguity and generated output. |
-| R5 | G10 / L10b | Pilot fallible scanner results. Retain explicit EOF and failure distinctions. Use only supported status forms. |
-| R6 | G11 / L11 | Start with borrowed strings and input interfaces. Audit foreign writes and nested access. |
-| R7 | G11–G12 as needed / O1–O6 as needed | Start with dispensable lexical cleanup. Adopt ownership only after proving the intermediate resource bound and native exactly-once behaviour. |
+| [R1](https://github.com/jacogr/xllc/issues/197) | [S2](https://github.com/jacogr/xllc/issues/137), [G4](https://github.com/jacogr/xllc/issues/102), [L4](https://github.com/jacogr/xllc/issues/144) | Typed creation in function interfaces and reserve in bindings. Keep concrete headers, explicit initialization and raw byte helpers. |
+| [R2](https://github.com/jacogr/xllc/issues/198) | [S2](https://github.com/jacogr/xllc/issues/137), [G6](https://github.com/jacogr/xllc/issues/104), [L6](https://github.com/jacogr/xllc/issues/146) | Shared array headers and transparent aliases for repeated binding and definition tables. Keep different ownership or growth policies separate. |
+| [R3](https://github.com/jacogr/xllc/issues/199) | [S2](https://github.com/jacogr/xllc/issues/137), [G7](https://github.com/jacogr/xllc/issues/105), [L7b](https://github.com/jacogr/xllc/issues/148) | Snapshot-before-growth append for compatible tables. Use the address-taking pilot until both translators support indirect by-value calls. |
+| [R4](https://github.com/jacogr/xllc/issues/200) | [S2](https://github.com/jacogr/xllc/issues/137), [G8](https://github.com/jacogr/xllc/issues/106), [G9](https://github.com/jacogr/xllc/issues/107), [L9h](https://github.com/jacogr/xllc/issues/158) | Select readable receiver calls and inferred bindings. Check order, ambiguity and generated output. |
+| [R5](https://github.com/jacogr/xllc/issues/201) | [S2](https://github.com/jacogr/xllc/issues/137), [G10](https://github.com/jacogr/xllc/issues/108), [L10c](https://github.com/jacogr/xllc/issues/161) | Pilot fallible scanner results. Retain explicit EOF and failure distinctions. Use only supported status forms. |
+| [R6](https://github.com/jacogr/xllc/issues/202) | [S2](https://github.com/jacogr/xllc/issues/137), [G11](https://github.com/jacogr/xllc/issues/109), [L11](https://github.com/jacogr/xllc/issues/163) | Start with borrowed strings and input interfaces. Audit foreign writes and nested access. |
+| [R7](https://github.com/jacogr/xllc/issues/203) | [S2](https://github.com/jacogr/xllc/issues/137), [G11](https://github.com/jacogr/xllc/issues/109), [L12](https://github.com/jacogr/xllc/issues/164) | Start with dispensable lexical cleanup. Adopt ownership only after proving the intermediate resource bound and native exactly-once behaviour. Require G12 and O3–O6 for transfers and O8b for nested ownership. |
 
-G10–G12 remain subject to the G9 review. No R row authorizes unsupported computation in Python. Keep explicit callbacks for computational traits, explicit release where needed, and direct operations for unsupported indexing. Native-only features can ship to users without becoming compiler-source dependencies.
+The [G9 decision](https://github.com/jacogr/xllc/issues/107#issuecomment-7891971349) retains G1–G9. G10–G12 require a separate scope decision. F3 only authorizes a build sidecar. Retain explicit essential cleanup and callbacks in intermediate sources.
