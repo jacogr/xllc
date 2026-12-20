@@ -163,6 +163,14 @@ Distinguish unknown SSA results from known opaque pointers. Propagate source ann
 
 Lower `&sizeof(T)` to the [allocation-size expression](language.md#allocation-size) after erasing annotations on `T`. Leave layout to the target toolchain. A named result uses equivalent instructions so the emitter never tries to assign a bare constant to an SSA name.
 
+### Sparse SSA definitions
+
+In transformed functions keep `%Definitions` sparse. Retain known source annotations and user-visible unpacked fields for the whole function. For untyped native definitions retain only dotted local names and dotted labels. Every extracted name contains a dot, so these are the only untyped candidates needed to catch earlier conflicts with a later local `&unpack`. Do this during statement processing without another pass 1 flag or per-name registration of private temporaries.
+
+Keep a decoded name key, optional type, origin span and kind (typed, unpacked, native or label). Compare quoted and hex-escaped spellings by decoded bytes. Distinguish definitions from uses. Check collisions in either order and report both source sites. For repeated unpacking report the conflicting directive once. References to an extracted value remain legal.
+
+An absent entry means no retained type information. Pass ordinary LLVM references through, including forward uses. Require an annotation when a managed operation needs it. Leave ordinary native duplicates and dominance to LLVM. Consider locating an unrecorded definition on demand only when it would improve a diagnostic.
+
 ### Materialize values once
 
 Use one operation for initializers, assignments, conditions, nested operands, returns and arguments. Distinguish a direct value, a storage read, a nested instruction, a shorthand call and an ordinary RHS instruction. For an instruction, rewrite its operands and emit a named result. Use a requested SSA destination where possible. Treat `%p: ptr(i8) = call ptr ...` as an annotation on a native SSA instruction. Do not attempt to infer its result by scanning opcode text.
