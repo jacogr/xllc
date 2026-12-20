@@ -9,6 +9,7 @@
 &include "../source/span.xlls"
 &include "annotations.xlls"
 &include "bindings.xlls"
+&include "calls.xlls"
 &include "emitter.xlls"
 &include "lexical.xlls"
 &include "module.xlls"
@@ -21,7 +22,7 @@
 ; Keep only the boundaries needed to distinguish a destination from an operand.
 %Statement = &type {
 	span: %Span, first: %Span, second: %Span, equal: %Span, rhs: %Span,
-	extended: i1, mixed: %Span, tail: i1, returns: i1, unpack: i1, reference: i1
+	extended: i1, mixed: %Span, tail: i1, returns: i1, unpack: i1, reference: i1, standalone: i1
 }
 
 ; An annotated SSA operand carries its real type. A bare forward use supplies
@@ -121,7 +122,14 @@ define private i1 @value.expand(&ref %FunctionEmitter ~work, %Span %expr, ptr(%T
 				; A wrapper must contain a value-producing instruction.
 				&if icmp ult i64 ~inner.len, 2 { &ret @emit.unsupported(~parser.diagnostics, %expr) }
 				%opcode = @span.bytes(~parser.sources, ~inner.first[0])
-				; Calls with shorthand syntax and placement-sensitive opcodes are excluded.
+				&unpack %opcode
+				; A wrapped direct call participates in the same argument stack.
+				&if icmp eq i8 %opcode.data[0], '@' {
+					; Keep the enclosing wrapper as the generated instruction origin.
+					&try @call.expand(&~work, &~inner, %expr, %dest, false, &~out)
+					&ret @value.check(&~work, %expr, %expected, ~out.type)
+				}
+				; Placement-sensitive opcodes cannot be nested.
 				&if !@scalar.opcode(%opcode) { &ret @emit.unsupported(~parser.diagnostics, %expr) }
 				; Side-effect-only instructions cannot supply a value.
 				&if @operand.member(%opcode, &s"store fence ret resume unreachable") {
@@ -153,13 +161,16 @@ define private i1 @value.expand(&ref %FunctionEmitter ~work, %Span %expr, ptr(%T
 		}
 		; Single operands flow to the final store without an artificial alias.
 		&try @value.direct(&~work, %expr, %word, &~out)
+	} &elif icmp eq i8 %word.data[0], '@' {
+		; Only a grouped call can follow a global in value position.
+		&try @call.expand(&~work, &~parts, %expr, %dest, false, &~out)
 	} &else {
 		; Edge-sensitive instructions cannot supply an ordinary store prerequisite.
 		&if or i1 &(@scalar.edge(%word)), &(@operand.member(%word, &s"phi musttail catchpad cleanuppad landingpad store fence ret resume unreachable")) {
 			&ret @emit.unsupported(~parser.diagnostics, %expr)
 		}
-		; Do not reinterpret a deferred path or shorthand call as a native opcode.
-		&if icmp ne i64 &(@str.find_byte(&s"%@&", %word.data[0])), -1 { &ret @emit.unsupported(~parser.diagnostics, %expr) }
+		; Do not reinterpret an invalid path as a native opcode.
+		&if icmp ne i64 &(@str.find_byte(&s"%&", %word.data[0])), -1 { &ret @emit.unsupported(~parser.diagnostics, %expr) }
 		&ret @value.instruction(&~work, %expr, %expr, %dest, &~out)
 	}
 	&ret @value.check(&~work, %expr, %expected, ~out.type)
@@ -271,6 +282,17 @@ define private i1 @scalar.statement(&ref %FunctionEmitter ~work, &ref %Statement
 	}
 	%name = @span.bytes(~work.inputs.sources, ~stmt.first)
 	&unpack %name
+	; A void return may consist only of the directive.
+	&if @str.equal(%name, &s"&ret") { &ret @call.return(&~work, ~stmt.span, ~stmt.second) }
+	; A standalone call may discard a result or have no result at all.
+	&if ~stmt.standalone {
+		~parser: %Type.Parser = @type.init(~work.inputs.sources, ~scan.diagnostics, &~work.arena)
+		~parts: %Type.Parts
+		; Resolve a complete call before naming a discarded result.
+		&try @type.parts(&~parser, ~stmt.span, &~parts)
+		~ignored: %Value
+		&ret @call.expand(&~work, &~parts, ~stmt.span, zeroinitializer, true, &~ignored)
+	}
 	; An isolated mutable name supplies neither a declaration nor an assignment.
 	&if icmp eq i64 ~stmt.second.end, 0 { &ret @emit.unsupported(~scan.diagnostics, ~stmt.span) }
 	%colon = icmp eq i8 ~scan.data[~stmt.second.start], ':'
@@ -290,7 +312,7 @@ define private i1 @scalar.statement(&ref %FunctionEmitter ~work, &ref %Statement
 		}
 		%byte = ~scan.data[~stmt.rhs.start]
 		; An ordinary opcode still needs its own native operand walk.
-		&if icmp ne i64 &(@str.find_byte(&s"~&%", %byte)), -1 {
+		&if icmp ne i64 &(@str.find_byte(&s"~&%@", %byte)), -1 {
 			~expected: ptr(%Type) = null
 			; An explicit annotation constrains the actual storage type.
 			&if %colon {
@@ -339,7 +361,7 @@ define internal i1 @scalar.opcode(%Str %word) {
 }
 
 ; Observe each significant token while the shared scanner finds logical lines.
-define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, &ref %Statement ~stmt, &ref %Span ~edge) {
+define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, &ref %Statement ~stmt, &ref %Span ~edge, &ref i1 ~native, &ref i1 ~result) {
 	~stmt = zeroinitializer
 	~token: %Token
 	~opcode: i1 = false
@@ -355,6 +377,22 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 		; A pointer path may be the only extension in an otherwise raw body.
 		&if @emit.indexed(&~scan, %byte, ~previous, false) { ~stmt.extended = true }
 		~previous = @span.bytes(~work.inputs.sources, ~token.span)
+		; A native callee can start a physical line after its return type.
+		&if and i1 &(icmp eq i8 %byte, '@'), &(xor i1 ~native, true) {
+			; Only a leading call or the first RHS token changes statement dispatch.
+			&if icmp eq i8 &(@path.follow(&~scan, false)), '(' {
+				; A global in a raw operand is never an implicit nested call.
+				&if icmp eq i64 ~stmt.first.end, 0 {
+					~stmt.standalone = true
+					~stmt.extended = true
+				} &elif and i1 &(icmp ne i64 ~stmt.equal.end, 0), &(icmp eq i64 ~stmt.rhs.end, 0) {
+					; An SSA definition may contain no other extension.
+					~stmt.extended = true
+				}
+			}
+		}
+		; Retain the native call state across logical lines without rewriting bytes.
+		&try @emit.native(&~scan, &~token, ~previous, %byte, false, &~native, &~result)
 		; A mutable operand at any depth requires a staged instruction.
 		&if icmp eq i8 %byte, '~' { ~stmt.extended = true }
 		; Nested arithmetic can require prerequisites without any mutable name.
@@ -380,6 +418,8 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 				}
 			}
 			~stmt.first = ~token.span
+			; An extended return always uses the current function signature.
+			&if @str.equal(~previous, &s"&ret") { ~stmt.extended = true }
 			; The directive starts a declaration even with a malformed binding.
 			&if @str.equal(~previous, &s"&ref") {
 				~stmt.reference = true
@@ -443,11 +483,13 @@ define private i1 @scalar.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 	~edge: %Span = zeroinitializer
 	~local: %Span = zeroinitializer
 	~tail: i1 = false
+	~native: i1 = false
+	~result: i1 = false
 	~stmt: %Statement
 	; Split only around statements that require operand work.
 	&while true {
 		; Observe native edges even before the first binding appears.
-		&try @scalar.next(&~work, &~scan, &~stmt, &~edge)
+		&try @scalar.next(&~work, &~scan, &~stmt, &~edge, &~native, &~result)
 		; Keep the closing trivia in the final raw suffix.
 		&if icmp eq i64 ~stmt.span.end, 0 { &break }
 		; A jump could bypass a local reference capture just like a slot initializer.
@@ -493,8 +535,8 @@ define internal i1 @scalar.body(&ref %FunctionEmitter ~work, %Span %range) {
 	%text = @span.bytes(~work.inputs.sources, %range)
 	; Skip logical statements when no operand can request prerequisites.
 	&if and i1 &(icmp eq i64 &(@str.find_byte(%text, '~')), -1), &(icmp eq i64 &(@str.find_byte(%text, '&')), -1) {
-		; An SSA path can occur without a mutable name or ampersand.
-		&if icmp eq i64 &(@str.find_byte(%text, '[')), -1 {
+		; An SSA path or direct call can occur without a mutable name or ampersand.
+		&if and i1 &(icmp eq i64 &(@str.find_byte(%text, '[')), -1), &(icmp eq i64 &(@str.find_byte(%text, '@')), -1) {
 			&ret @emit.span(&~work.inputs, &~work.body, %range, &~work, null)
 		}
 	}

@@ -33,6 +33,7 @@ define private i1 @origins(&ref %Sources ~files, &ref %Section ~out) {
 	~prefix: i1 = false
 	~wrapper: %Span = zeroinitializer
 	~matches: i64 = 0
+	~argument: i1 = false
 	~i: i64 = 0
 	; Each start is resolved independently after function cleanup.
 	&while icmp ult i64 ~i, ~out.len {
@@ -58,6 +59,12 @@ define private i1 @origins(&ref %Sources ~files, &ref %Section ~out) {
 		&if icmp ne i32 %kind, &Mapping.Generated { &continue }
 		%source = @span.bytes(&~files, ~site)
 		&unpack %source
+		; A shorthand operand retains its argument origin through stack growth.
+		&if @str.equal(%source, &s"27") {
+			%argument = @str.slice(@buffer.view(&~out.bytes), %start, ~end)
+			; The lowered type and value map to the same argument.
+			&if @str.equal(%argument, &s"i32 27") { ~argument = true }
+		}
 		; Storage reads and allocation sites have other origins.
 		&if icmp ult i64 %source.len, 7 { &continue }
 		; The nested native call is the only wrapper in this function.
@@ -75,6 +82,8 @@ define private i1 @origins(&ref %Sources ~files, &ref %Section ~out) {
 		}
 		~matches = add i64 ~matches, 1
 	}
+	; Both the native wrapper and shorthand argument must survive cleanup.
+	&try ~argument
 	&ret icmp eq i64 ~matches, 2
 }
 
@@ -91,8 +100,16 @@ define private i1 @check(&ref %Context ~ctx, &ref %ModuleEmitter ~parent, &ref %
 	; Run the same growth path with an unresolved final binding.
 	&try @exercise(&~parent, &~work, &~ctx.module.data[1], false)
 	@emitter.release(&~work)
-	; Only the failed child should have reported an error.
-	&try icmp eq i64 ~ctx.diagnostics.len, 1
+	; The inner shorthand call grows the stack after the outer first argument.
+	&try @exercise(&~parent, &~work, &~ctx.module.data[2], true)
+	@emitter.release(&~work)
+	; A failed nested call must restore the sentinel without an outer raw rewrite.
+	&try @exercise(&~parent, &~work, &~ctx.module.data[3], false)
+	@emitter.release(&~work)
+	; Each failed child must report exactly one independent error.
+	&try icmp eq i64 ~ctx.diagnostics.len, 2
+	; The shorthand child fails only after consuming its valid argument prefix.
+	&try @str.equal(~ctx.diagnostics.data[1].code, &s"unknown_binding")
 	; Check the actual failure rather than accepting a syntax rejection.
 	&try @str.equal(~ctx.diagnostics.data[0].code, &s"unknown_binding")
 	&ret @origins(&~ctx.sources, &~parent.output)

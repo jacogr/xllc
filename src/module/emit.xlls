@@ -63,6 +63,40 @@ define private i1 @emit.result(%Str %word, i8 %byte) {
 	&ret @type.scalar(%word)
 }
 
+; Share the native call boundary between logical-line discovery and raw replay.
+define internal i1 @emit.native(&ref %Scanner ~scan, &ref %Token ~token, %Str %word, i8 %byte, i1 %required, &ref i1 ~native, &ref i1 ~result) {
+	; Nested operands are scanned again in their own bounded expressions.
+	%outer = zext i1 &(icmp eq i32 ~token.kind, &Token.Open) to i64
+	&if icmp ne i64 ~scan.depth, %outer { &ret true }
+	; A native call can split its return type and callee across lines.
+	&if or i1 &(@str.equal(%word, &s"call")), &(or i1 &(@str.equal(%word, &s"invoke")), &(@str.equal(%word, &s"callbr"))) {
+		~native = true
+		~result = false
+	}
+	; Only a pending native call needs a result or callee.
+	&if ~native {
+		; The outer call result follows any convention and return attributes.
+		; Nested argument groups and quoted names cannot supply this token.
+		&if and i1 %required, &(@str.equal(%word, &s"void")) {
+			&ret @emit.unsupported(~scan.diagnostics, ~token.span)
+		}
+		; Direct callees and inline assembly consume the call even when the
+		; native result spelling is unfamiliar to the interface parser.
+		&if or i1 &(icmp eq i8 %byte, '@'), &(@str.equal(%word, &s"asm")) {
+			~native = false
+		} &elif ~result {
+			; The next outer operand can be a local or a constant expression.
+			%group = or i1 &(icmp eq i32 ~token.kind, &Token.Open), &(icmp eq i32 ~token.kind, &Token.Close)
+			; Explicit function types and pointer address spaces extend the result.
+			~native = or i1 %group, &(@str.equal(%word, &s"addrspace"))
+		} &else {
+			; Attributes before the result do not establish a callee position.
+			~result = @emit.result(%word, %byte)
+		}
+	}
+	&ret true
+}
+
 ; Resolve a complete literal token once and point failures at the original use.
 define internal i1 @emit.symbol(&ref %Emission ~ctx, %Span %site, &unpack %Str %word, &ref %Str ~result) {
 	%key = @str.slice(%word, 1, %word.len)
@@ -239,37 +273,12 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 		&if and i1 ~call, &(icmp eq i8 %byte, '(') {
 			&ret @emit.unsupported(~scan.diagnostics, ~site)
 		}
-		; A native call can split its return type and callee across lines.
-		&if or i1 &(@str.equal(%word, &s"call")), &(or i1 &(@str.equal(%word, &s"invoke")), &(@str.equal(%word, &s"callbr"))) {
-			~native = true
-			~result = false
-		}
 		%assignment = @str.equal(~previous, &s"=")
 		%start = or i1 &(@str.equal(~previous, &s"{")), &(@str.equal(~previous, &s":"))
 		%standalone = or i1 %start, &(and i1 ~line, &(xor i1 ~native, true))
 		~call = and i1 &(icmp eq i8 %byte, '@'), &(or i1 %assignment, %standalone)
-		; Count an opener at its parent depth, ignoring nested type arguments.
-		%outer = zext i1 &(icmp eq i32 ~token.kind, &Token.Open) to i64
-		&if and i1 ~native, &(icmp eq i64 ~scan.depth, %outer) {
-			; The outer call result follows any convention and return attributes.
-			; Nested argument groups and quoted names cannot supply this token.
-			&if and i1 ~edits.result, &(@str.equal(%word, &s"void")) {
-				&ret @emit.unsupported(~scan.diagnostics, ~token.span)
-			}
-			; Direct callees and inline assembly consume the call even when the
-			; native result spelling is unfamiliar to the interface parser.
-			&if or i1 &(icmp eq i8 %byte, '@'), &(@str.equal(%word, &s"asm")) {
-				~native = false
-			} &elif ~result {
-				; The next outer operand can be a local or a constant expression.
-				%group = or i1 &(icmp eq i32 ~token.kind, &Token.Open), &(icmp eq i32 ~token.kind, &Token.Close)
-				; Explicit function types and pointer address spaces extend the result.
-				~native = or i1 %group, &(@str.equal(%word, &s"addrspace"))
-			} &else {
-				; Attributes before the result do not establish a callee position.
-				~result = @emit.result(%word, %byte)
-			}
-		}
+		; Preserve a native callee across a split result spelling.
+		&try @emit.native(&~scan, &~token, %word, %byte, ~edits.result, &~native, &~result)
 		~line = false
 		~local = icmp eq i8 %byte, '%'
 		~before = ~previous

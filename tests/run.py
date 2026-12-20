@@ -1170,23 +1170,27 @@ def native_expand():
 	# A consumed direct call must release the next line even for unfamiliar native results.
 	mmx = (b"declare x86_mmx @mm()\ndeclare void @target()\n"
 		b"define void @f() {\n %v = call x86_mmx @mm()\n @target()\n ret void\n}")
+	for data in (mmx, mmx.replace(b"x86_mmx", b"future_result"), collision,
+			collision.replace(b"call void %fp()", b"%v = call x86_mmx %fp()"),
+			collision.replace(b"call void %fp()", b"call void inttoptr (i64 32 to ptr)()")):
+		# Preserve the preceding native call and lower only the standalone shorthand.
+		root.write_bytes(data)
+		result = expand()
+		expected = data.replace(b"\n  @target()", b"\n  call void @target()").replace(b"\n @target()", b"\n call void @target()")
+		if result.returncode or result.stderr or result.stdout != expected:
+			# A stale native-call state would swallow the following shorthand.
+			sys.exit(f"native_expand: incorrect call boundary: {result}")
 	output.write_bytes(b"keep")
 	for tail, code in (
 		(b'@text = constant ptr &"late"', "unsupported_extension"),
 		(b'!0 = !{i32 &Width}', "unknown_symbolic_literal"),
-		(b'define void @bad() { &ret }', "unsupported_extension"),
-		(b'define void @bad(i32 ~x) { &ret ~x }', "unsupported_extension"),
+		(b'define void @bad(i32 ~x) { &ret ~x }', "unexpected_return_value"),
 		(b'define i8 @bad() { ret i8 \'x\' }', "unsupported_extension"),
-		(b'define void @bad() { ~x: i32 = @main() }', "unsupported_extension"),
-		(b'define void @bad() { %v: i32 = @main() }', "unsupported_extension"),
+		(b'define void @bad() { ~x: i64 = @main() }', "storage_type_mismatch"),
+		(b'define void @bad() { %v: i64 = @main() }', "storage_type_mismatch"),
 		(b'define void @bad(ptr %p) { %v = %p[] }', "missing_element_annotation"),
-		(b'define void @bad() { %v = @main() }', "unsupported_extension"),
-		(b'define void @bad() { @main() }', "unsupported_extension"),
-		(mmx, "unsupported_extension"),
-		(mmx.replace(b"x86_mmx", b"future_result"), "unsupported_extension"),
-		(collision, "unsupported_extension"),
-		(collision.replace(b"call void %fp()", b"%v = call x86_mmx %fp()"), "unsupported_extension"),
-		(collision.replace(b"call void %fp()", b"call void inttoptr (i64 32 to ptr)()"), "unsupported_extension"),
+		(b'define void @bad() { %v = @missing() }', "unknown_function"),
+		(b'define void @bad() { @missing() }', "unknown_function"),
 		(b'define void @bad()\n; no body\n', "missing_function_body"),
 		(b'define void @bad()\ndeclare void @next()', "missing_function_body"),
 		(b'define void @bad(i32 ~x)\n{ ret void }', "missing_function_body"),
@@ -1316,7 +1320,7 @@ def native_expand_sections():
 		# A later valid definition cannot authorize either publication path.
 		result = subprocess.run([build / "xllc", "expand", source, *args], capture_output=True, timeout=15)
 		first = result.stderr.find(b"sections.xlls:1:29: error[unknown_symbolic_literal]")
-		second = result.stderr.find(b"sections.xlls:2:24: error[unsupported_extension]")
+		second = result.stderr.find(b"sections.xlls:2:24: error[unexpected_return_value]")
 		if result.returncode != 1 or result.stdout or not 0 <= first < second or output.read_bytes() != expected:
 			# Source errors must survive cleanup in traversal order.
 			sys.exit(f"native_expand_sections: unexpected recovery: {result}")
@@ -1571,7 +1575,12 @@ def native_expand_operands():
 	good = (b"define i32 @good(i32 ~n) {\n %sum = add nsw i32 ~n, &(call i32 (i32, ...) @first("
 		+ args + b"))\n ret i32 %sum\n}\n")
 	bad = good.replace(b"@good", b"@bad").replace(b"~n))", b"~missing))")
-	(build / "operand-stack.xlls").write_bytes(good + bad)
+	# A standalone shorthand parent cannot rely on a raw instruction to unwind its mark.
+	inner = b"@wide(" + b"~n, " * 11 + b"27)"
+	parent = b"define void @outer(i32 ~n) {\n @pair(~n, " + inner + b")\n &ret\n}\n"
+	failed = parent.replace(b"@outer", b"@failed").replace(b"27)", b"~missing)")
+	signatures = b"declare void @pair(i32, i32)\ndeclare i32 @wide(" + b"i32, " * 11 + b"i32)\n"
+	(build / "operand-stack.xlls").write_bytes(good + bad + parent + failed + signatures)
 	run_example("native_operands", 0, "tests/native", stderr=b"")
 	source = build / "operand-cases.xlls"
 	source.write_bytes(good + b"define i32 @first(i32 %x, ...) { ret i32 %x }\n"
@@ -1742,6 +1751,75 @@ def native_expand_fields():
 			sys.exit(f"native_expand_fields: expected {code!r} for {body!r}: {result}")
 
 
+def native_expand_calls():
+	"""Run observable call ordering and check diagnostics against resolved interfaces."""
+	driver = build / "xllc"
+	program = build / "calls-native.bc"
+	result = subprocess.run([driver, "expand", "tests/native/calls.xlls"], capture_output=True, timeout=15)
+	if result.returncode or result.stderr:
+		# Distinguish an expansion failure from invalid generated LLVM.
+		sys.exit(f"native_expand_calls: expansion failed: {result}")
+	ir = result.stdout
+	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True)
+	for name, expected in (("loads", 15), ("nested", 113), ("destination", 1), ("main", 42)):
+		# Execute each scenario separately so one wrong result cannot cancel another.
+		status = subprocess.run([llvm / "lli", "--entry-function=" + name, program], timeout=10).returncode
+		if status != expected:
+			# Include the scenario name to identify the failed ordering guarantee.
+			sys.exit(f"native_expand_calls: {name} returned {status}, expected {expected}")
+	main = ir.split(b"define i32 @main()", 1)[1].split(b"}", 1)[0]
+	if not re.search(rb"%xllc[\w.]+ = call i32 @take\(ptr [^)]*\).*%0 = add", main, re.S):
+		# Discarding a non-void call must preserve the first numeric slot.
+		sys.exit(f"native_expand_calls: missing discarded result name: {main!r}")
+
+	source = build / "call-cases.xlls"
+	source.write_bytes(
+		b"declare ptr @alloc(i64)\ndeclare fastcc i32 @native(i32)\n"
+		b"define i32 @read(&ref [i32] ~v) { &ret ~v[0] }\n"
+		b"define i32 @use(i32 %x) {\n %p: ptr(i32) = @alloc(4)\n"
+		b" %y = call fastcc i32 @native(i32 %x)\n %p[] = %y\n &ret @read(%p)\n}\n")
+	result = subprocess.run([driver, "expand", source], capture_output=True, timeout=10)
+	if (result.returncode or b"%p = call ptr @alloc(i64 4)" not in result.stdout
+			or b"call fastcc i32 @native(i32 %x)" not in result.stdout or b"call i32 @read(ptr %p)" not in result.stdout):
+		# Explicit annotations can refine an opaque result and raw calls keep their ABI.
+		sys.exit(f"native_expand_calls: incorrect ABI or missing annotation: {result}")
+	subprocess.run([llvm / "llvm-as", "-o", program], input=result.stdout, check=True)
+
+	header = (b"define i32 @take(&ref i32 ~n) { &ret ~n }\n"
+		b"declare void @sink()\ndeclare i32 @id(i32)\ndeclare i32 @var(i32, ...)\n"
+		b"declare fastcc i32 @fast(i32)\ndeclare i32 @attr(i32 noundef)\n")
+	for body, code in (
+		(b"@take()", b"wrong_arity"),
+		(b"@take(~missing, 1)", b"wrong_arity"),
+		(b"@take(~n)", b"invalid_reference_argument"),
+		(b"@take(%wrong)", b"invalid_reference_argument"),
+		(b"@take(1)", b"invalid_reference_argument"),
+		(b"@id(%wrong)", b"argument_type_mismatch"),
+		(b"@var(1)", b"ineligible_call"),
+		(b"@fast(1)", b"ineligible_call"),
+		(b"@attr(1)", b"ineligible_call"),
+		(b"@unknown()", b"unknown_function"),
+		(b"@id(@sink())", b"void_value"),
+		(b"%x = @sink()", b"void_value"),
+		(b"&ret @sink()", b"void_value"),
+		(b"&ret", b"missing_return_value"),
+		(b"&ret %wrong", b"return_type_mismatch"),
+		(b"&ret @id(,)", b"missing_list_element"),
+		(b"&ret " + b"@id(" * 80 + b"0" + b")" * 80, b"expression_depth")):
+		# The failed function and its successfully expanded predecessor must stay private.
+		source.write_bytes(header + b"define i32 @bad(i32 ~n, ptr(i8) %wrong) {\n " + body + b"\n}\n")
+		result = subprocess.run([driver, "expand", source], capture_output=True, timeout=10)
+		if result.returncode != 1 or result.stdout or b"error[" + code + b"]" not in result.stderr:
+			# Ensure each failure identifies the intended call rule.
+			sys.exit(f"native_expand_calls: expected {code!r} for {body!r}: {result}")
+		if body == b"@take(~n)" and (b":8:8: error[" not in result.stderr or b":1:18: note:" not in result.stderr):
+			# Point to the argument that needs an address and the original parameter.
+			sys.exit(f"native_expand_calls: wrong reference locations: {result}")
+		if body == b"@take()" and (b":8:2: error[" not in result.stderr or b":1:17: note:" not in result.stderr):
+			# A missing operand has no source span, so cite the complete call and parameter list.
+			sys.exit(f"native_expand_calls: wrong arity locations: {result}")
+
+
 def native_cli():
 	"""Check the native driver's exit status and keep both output streams distinct."""
 	driver = build / "xllc"
@@ -1784,7 +1862,7 @@ def main():
 			constants, constants_errors, native_cli, native_str, native_storage, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields):
+			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
 			continue
