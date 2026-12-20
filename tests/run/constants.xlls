@@ -1,0 +1,29 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Type = &type { bytes: [&Buffer.InitialCapacity x i8] }
+@kind = constant i32 &Type.Pointer
+@"&Type.Pointer" = constant i32 &InvalidIndex
+@text = private constant ptr &"&Type.Pointer"
+
+; Accept only the pointer discriminator defined in the later dependency.
+define i1 @is_pointer(i32 %kind) {
+	&ret icmp eq i32 %kind, &Type.Pointer
+}
+
+; All symbols below must resolve before the first function is translated.
+define i32 @main() {
+	~value: %Type
+	~value.bytes[1] = &Char.Star
+	; Keep &Type.Pointer literal in this comment.
+	&if !&Enabled { &ret 1 }
+	; A quoted semicolon must decode as a byte.
+	&if icmp ne i8 &Char.Semicolon, 59 { &ret 4 }
+	; A matching qualified member must pass through the shorthand signature.
+	&if !@is_pointer(&Type.Pointer) { &ret 2 }
+	; Explicit values reset numbering and aliases may share a value.
+	&if icmp ne i32 &Code.Answer, &Code.Alias { &ret 3 }
+	&ret zext i8 ~value.bytes[1] to i32
+}
+
+&include "../fixtures/constants/values.xlls"

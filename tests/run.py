@@ -367,13 +367,42 @@ def include_missing():
 		sys.exit(f"include_missing: unexpected result {result.returncode}, {result.stderr!r}")
 
 
+def constants():
+	"""Verify forward substitution, exact token boundaries and protected text."""
+	ir = run_example("constants", 42)
+	for fragment in (b"%Type = type { [2 x i8] }", b"@kind = constant i32 2",
+			b'@"&Type.Pointer" = constant i32 -1', b'c"&Type.Pointer\\00"',
+			b"; &Type.Pointer is the next implicit member.", b"; Keep &Type.Pointer literal", b"icmp eq i32 %kind, 2", b"call i1 @is_pointer(i32 2)"):
+		# Execution alone cannot reveal a rewritten comment or an unused global.
+		if fragment not in ir:
+			# Identify the specific substitution or protected token that changed.
+			sys.exit(f"constants: missing {fragment!r}")
+
+
+def constants_errors():
+	"""Require unknown and duplicate keys to fail with the original qualified name."""
+	path = build / "constant-error.xlls"
+	for source, key in (
+		(b"&const Type.Pointer = 1\n@x = constant i32 &Type.PointerExtra", b"Type.PointerExtra"),
+		(b"&const Flag = false\n&const Flag = true", b"Flag"),
+		(b"&enum Type { Pointer }\n&const Type.Pointer = 2", b"Type.Pointer"),
+	):
+		# Each failure must come from the shared symbol table before assembly.
+		path.write_bytes(source)
+		result = subprocess.run([compiler, "build", path, "-o", build / "constant-error.bc"], stderr=subprocess.PIPE)
+		if not result.returncode or key not in result.stderr or b"Traceback" in result.stderr:
+			# An unrelated compiler exception cannot stand in for a brief diagnostic.
+			sys.exit(f"constants_errors: unexpected result for {key!r}: {result.stderr!r}")
+
+
 def main():
 	"""Select tests by name substring and keep all generated files together."""
 	build.mkdir(exist_ok=True)
 	selection = os.environ.get("TEST", "")
 	count = 0
 	for test in (plain, assembly_error, scanner, scanner_lists, headers, variables, storage,
-			control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing):
+			control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
+			constants, constants_errors):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
 			continue
