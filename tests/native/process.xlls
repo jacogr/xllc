@@ -59,7 +59,7 @@ define private i32 @test.child(ptr(ptr) %argv) {
 	}
 	~record: %Process.Launch
 	~record.magic = &Process.Magic
-	~record.operation = &Process.Op.Exec
+	~record.operation = &ProcessOp.Exec
 	~record.error = &System.ENOENT
 	; An incomplete launch record is ordinary stderr.
 	&if icmp eq i32 &(@strcmp(%argv[1], &"short")), 0 {
@@ -68,7 +68,7 @@ define private i32 @test.child(ptr(ptr) %argv) {
 	}
 	; A parent-only operation cannot describe a child launch failure.
 	&if icmp eq i32 &(@strcmp(%argv[1], &"operation")), 0 {
-		~record.operation = &Process.Op.Wait
+		~record.operation = &ProcessOp.Wait
 	} &else {
 		; Zero is never a system error.
 		~record.error = 0
@@ -84,7 +84,7 @@ define private i1 @test.capture(&ref %Process.Result ~result) {
 	; Detect any child-side argument or redirection failure.
 	&try icmp eq i32 ~result.code, 0
 	; Reusing a prior failure result must clear its operation.
-	&try icmp eq i32 ~result.operation, &Process.Op.None
+	&try icmp eq i32 ~result.operation, &ProcessOp.None
 	; Bound the following reads and reject truncation or padding.
 	&try icmp eq i64 ~result.stderr.len, 8193
 	~i: i64 = 0
@@ -125,7 +125,7 @@ define private i1 @test.run(ptr %program, ptr %in, ptr %out, &ref %Process.Resul
 	; The parent rejects an invalid descriptor before acquiring a stream.
 	&try icmp eq i32 ~result.kind, &Process.Failed
 	; The failing operation must identify the bad input.
-	&try icmp eq i32 ~result.operation, &Process.Op.Input
+	&try icmp eq i32 ~result.operation, &ProcessOp.Input
 	; Preserve tool stderr even at the reserved child failure code.
 	&try @test.ordinary(%program, &"ordinary", 12, %input, &~result)
 	; Compare the actual bytes of the record-sized diagnostic.
@@ -147,7 +147,7 @@ define private i1 @test.run(ptr %program, ptr %in, ptr %out, &ref %Process.Resul
 	; Only a complete validated record can turn 127 into a launch failure.
 	&try icmp eq i32 ~result.kind, &Process.Failed
 	; The failed operation must be execvp rather than descriptor setup.
-	&try icmp eq i32 ~result.operation, &Process.Op.Exec
+	&try icmp eq i32 ~result.operation, &ProcessOp.Exec
 	; The child's errno survives the parent wait and stream operations.
 	&try icmp eq i32 ~result.code, &System.ENOENT
 	; The private protocol never escapes as tool stderr.

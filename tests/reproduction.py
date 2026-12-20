@@ -13,6 +13,10 @@ import subprocess
 import sys
 
 
+# Direct harness runs use the same host spelling as the Make-selected root.
+compiler_root = Path(os.environ.get("XLLC_ROOT", f"src/xllc-{sys.platform}.xlls"))
+
+
 def digest(path):
 	"""Identify the exact bytes even in a dirty checkout or source archive."""
 	return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -22,7 +26,7 @@ def native_reproduction():
 	"""Build A with Stage 1 and B from A's IR, then exercise both expanders."""
 	out = Path("build/reproduction")
 	out.mkdir(parents=True, exist_ok=True)
-	root = Path("src/xllc.xlls")
+	root = compiler_root
 	bootstrap = Path("bootstrap/xllc.py")
 	llvm = Path(os.environ.get("LLVM_BIN", ""))
 	assembler = llvm / "llvm-as"

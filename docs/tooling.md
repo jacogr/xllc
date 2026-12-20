@@ -9,8 +9,10 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 The [Python bootstrap](bootstrap.md) has **one command**.
 
+Make selects `src/xllc-linux.xlls` on Linux with glibc and `src/xllc-darwin.xlls` on macOS. Use the matching root for manual commands. The examples below use Linux.
+
 ```sh
-python3 bootstrap/xllc.py build src/xllc.xlls -o build/xllc.bc
+python3 bootstrap/xllc.py build src/xllc-linux.xlls -o build/xllc.bc
 ```
 
 Expand one root and its included sources into a single module and assemble it with `llvm-as`. Success produces verified bitcode. Return a nonzero status on detected translation, tool or I/O failure and preserve the assembler's error output. Stage 1 exposes no text output mode, validation command, inspection API, test discovery, optimizer or linker. Make owns the native build.
@@ -160,7 +162,7 @@ Routine tests cover the contract and observed regressions. Use selected disassem
 
 ## Native expansion reproduction
 
-Run `make test TEST=native_reproduction LLVM_BIN=/path/to/llvm/bin` with a matched toolchain. The test also runs in the full suite. It builds intermediate A with the Python bootstrap and links it with `CLANG` and `LDFLAGS`. A expands `src/xllc.xlls`. External `llvm-as` and the same linker driver produce B. B expands the same root, and the test compares the two LLVM modules byte for byte. Neither native executable needs a build or check command.
+Run `make test TEST=native_reproduction LLVM_BIN=/path/to/llvm/bin` with a matched toolchain. The test also runs in the full suite. It builds intermediate A with the Python bootstrap and links it with `CLANG` and `LDFLAGS`. A expands the same host root that Make selected for the compiler. External `llvm-as` and the same linker driver produce B. B expands the same root, and the test compares the two LLVM modules byte for byte. Neither native executable needs a build or check command.
 
 Inspect `build/reproduction/a.ll` and `b.ll` at the reported first differing byte if the comparison fails. A successful run writes `build/reproduction/record.json` with the revision when available, source hashes in include order, tool versions, target, commands and fixture results. The two `.link.log` files retain linker versions. Run each toolchain separately and save the directory before switching versions.
 

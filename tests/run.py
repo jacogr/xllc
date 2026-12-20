@@ -6,10 +6,13 @@ import os
 from pathlib import Path
 import re
 import runpy
+import shlex
+import shutil
 import subprocess
 import sys
+import tempfile
 
-from reproduction import native_reproduction
+from reproduction import compiler_root, native_reproduction
 
 
 compiler = os.environ.get("COMPILER", "bootstrap/xllc.py")
@@ -734,19 +737,83 @@ def native_storage():
 	run_example("native_storage", 0, "tests/native")
 
 
-def native_process():
-	"""Link a self-executing fixture so execvp runs a real host executable."""
-	source = Path("tests/native") / f"process-{sys.platform}.xlls"
-	bitcode = build / "native_process.bc"
-	program = build / "native_process"
+def link_host_fixture(name):
+	"""Use the compiler's host, linker and SDK flags for executable fixtures."""
+	host = compiler_root.stem.removeprefix("xllc-")
+	source = Path("tests/native") / f"{name}-{host}.xlls"
+	program = build / f"native_{name}"
+	bitcode = program.with_suffix(".bc")
 	subprocess.run([compiler, "build", source, "-o", bitcode], check=True)
-	flags = []
-	if sys.platform == "darwin":
-		# Use the active SDK even when Homebrew clang has a stale default.
-		sdk = subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip()
-		flags = ["-isysroot", sdk, "--sysroot=" + sdk]
-	subprocess.run([llvm / "clang", *flags, bitcode, "-o", program], check=True)
-	subprocess.run([program], check=True, timeout=15)
+	clang = shlex.split(os.environ.get("CLANG") or str(llvm / "clang"))
+	flags = shlex.split(os.environ.get("LDFLAGS", ""))
+	subprocess.run([*clang, *flags, bitcode, "-o", program], check=True)
+	return program
+
+
+def native_process():
+	"""Run a real host executable so execvp can launch it again."""
+	subprocess.run([link_host_fixture("process")], check=True, timeout=15)
+
+
+def native_assembler():
+	"""Compare descriptor-based assembly to a direct invocation of the same tool."""
+	with tempfile.TemporaryDirectory(prefix="assembler tools ", dir=build) as temp:
+		# Isolate symlinks so a previous test or a parallel runner cannot select a stand-in.
+		check_assembler(link_host_fixture("assembler"), Path(temp).resolve())
+
+
+def check_assembler(program, directory):
+	"""Check real tool output, PATH search, launch failures and signal status."""
+	source = build / "assembler-input.ll"
+	pending = build / "assembler-pending.bc"
+	tool = (llvm / "llvm-as").absolute() if os.environ.get("LLVM_BIN") else Path(shutil.which("llvm-as"))
+	link = directory / "llvm-as"
+	link.symlink_to(tool)
+	valid = b"; padding\n" * 2048 + b"define i32 @main() { ret i32 42 }\n"
+
+	def invoke(data, configured, expected, output):
+		"""Control tool lookup without changing the environment of other groups."""
+		source.write_bytes(data)
+		env = {**os.environ, "PATH": str(directory)}
+		if configured is None:
+			# Only the fallback case should search PATH.
+			env.pop("LLVM_BIN", None)
+		else:
+			# A missing configured directory must not fall through to a working PATH.
+			env["LLVM_BIN"] = str(configured)
+		return subprocess.run([program, source, expected], env=env, stdout=output,
+			stderr=subprocess.PIPE, timeout=20)
+
+	# Compare the actual bitcode bytes written to a caller-owned pending file.
+	direct = subprocess.run([link, "-o", "-"], input=valid, capture_output=True, check=True)
+	with pending.open("wb") as stream:
+		# A trailing separator and spaces must not change argv boundaries.
+		result = invoke(valid, str(directory) + "/", link, stream)
+	if result.returncode or result.stderr != direct.stderr or pending.read_bytes() != direct.stdout:
+		# A truncated input can still be valid IR, so require exact bitcode parity.
+		sys.exit(f"native_assembler: pending output mismatch: {result}")
+	result = invoke(valid, None, "llvm-as", subprocess.DEVNULL)
+	if result.returncode or result.stderr != direct.stderr:
+		# PATH lookup and discard require neither a destination path nor a shell.
+		sys.exit(f"native_assembler: PATH or discard failed: {result}")
+	bad = b"define i32 @bad() {" + b" " * 8192 + b"ret i32 %missing }\n"
+	direct = subprocess.run([link, "-o", "-"], input=bad, capture_output=True)
+	result = invoke(bad, directory, link, subprocess.PIPE)
+	if not direct.returncode or len(direct.stderr) <= 4096 or (
+			result.returncode, result.stdout, result.stderr) != (direct.returncode, direct.stdout, direct.stderr):
+		# Avoid pinning the wording of LLVM's parser diagnostics.
+		sys.exit(f"native_assembler: lost rejection details: {result}")
+	missing = directory / "missing"
+	result = invoke(valid, missing, missing / "llvm-as", subprocess.PIPE)
+	if result.returncode != 126 or result.stdout or result.stderr:
+		# Launch records are private, with operation and errno checked in the fixture.
+		sys.exit(f"native_assembler: wrong launch failure: {result}")
+	link.unlink()
+	link.symlink_to(program.resolve())
+	result = invoke(valid, directory, link, subprocess.PIPE)
+	if result.returncode != 143 or result.stdout or result.stderr:
+		# The stand-in verifies argv before raising SIGTERM.
+		sys.exit(f"native_assembler: lost signal status: {result}")
 
 
 def native_source():
@@ -949,7 +1016,7 @@ def native_module():
 	)
 	output = build / "native_module.bc"
 	subprocess.run([compiler, "build", "tests/native/native_module.xlls", "-o", output], check=True)
-	for args in (["src/xllc.xlls"], [root, "check"]):
+	for args in ([compiler_root], [root, "check"]):
 		# The compiler exercises real headers while the synthetic module checks IDs.
 		result = subprocess.run([llvm / "lli", output, *args], capture_output=True, timeout=15)
 		if result.returncode or result.stdout or result.stderr:
@@ -1064,7 +1131,7 @@ def native_resolve():
 	run_example("native_resolve", 0, "tests/native", stderr=b"")
 	command = [llvm / "lli", build / "native_resolve.bc"]
 	# Self-inspection exercises the compiler's complete real include graph.
-	subprocess.run([*command, "src/xllc.xlls"], check=True, timeout=20)
+	subprocess.run([*command, compiler_root], check=True, timeout=20)
 	path = build / "resolve-invalid.xlls"
 	child = build / "resolve-first.xlls"
 	for source, diagnostic in (
@@ -1114,14 +1181,15 @@ def native_inspect():
 		"""Collect the inventory and diagnostics independently for each invocation."""
 		return subprocess.run([driver, "inspect", path], env=env, capture_output=True, timeout=15)
 
-	result = inspect("src/xllc.xlls")
+	result = inspect(compiler_root)
 	if result.returncode or result.stderr:
 		# Self-inspection should succeed without compiler or assembler diagnostics.
 		sys.exit(f"native_inspect: compiler root failed: {result.stderr!r}")
-	compiler_doc = inspect_json("src/xllc.xlls")
+	compiler_doc = inspect_json(compiler_root)
 	# Match each text anchor to its original declaration in the JSON index.
 	anchors = {(compiler_doc["sources"][item["source"]], item["name"]) for item in compiler_doc["declarations"]}
 	for source, name, entry in (
+		(f"lib/platform/{sys.platform}.xlls", "@system.errno", "define internal @system.errno -> i32"),
 		("lib/libc.xlls", "@strcmp", "declare external @strcmp -> i32"),
 		("lib/buffer.xlls", "%Buffer", "&type %Buffer"),
 		("lib/buffer.xlls", "@buffer.append", "define internal @buffer.append -> i1"),
@@ -2410,7 +2478,7 @@ def main():
 		generic_reserve, generic_locals, generic_receivers, generic_storage, erased_errors, generic_collections,
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
-			constants, constants_errors, native_cli, native_str, native_storage, native_process, native_source,
+			constants, constants_errors, native_cli, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
 			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals,

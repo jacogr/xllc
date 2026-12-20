@@ -7,21 +7,30 @@ export COMPILER LLVM_BIN TEST
 CLANG ?= $(if $(LLVM_BIN),$(LLVM_BIN)/)clang
 SOURCES := $(shell find src -type f)
 
+# Select the platform once for both the compiler and its reproduction tests.
+HOST_OS := $(shell uname -s)
+ifeq ($(HOST_OS),Darwin)
+XLLC_ROOT := src/xllc-darwin.xlls
 # Homebrew clang can point at a stale Command Line Tools SDK.
-ifeq ($(shell uname -s),Darwin)
 SDKROOT ?= $(shell xcrun --show-sdk-path)
 LDFLAGS += -isysroot "$(SDKROOT)" --sysroot="$(SDKROOT)"
+else ifeq ($(HOST_OS),Linux)
+# The Linux platform implementation targets glibc.
+XLLC_ROOT := src/xllc-linux.xlls
+else
+# Do not link the wrong errno accessor on an unknown host.
+$(error Unsupported compiler host $(HOST_OS))
 endif
 
 # Both native generations use the same driver and SDK flags as Make.
-export CLANG LDFLAGS
+export CLANG LDFLAGS XLLC_ROOT
 
 build/xllc: build/xllc.bc
 	$(CLANG) $(LDFLAGS) $< -o $@
 
-build/xllc.bc: bootstrap/xllc.py $(SOURCES)
+build/xllc.bc: Makefile bootstrap/xllc.py $(SOURCES)
 	mkdir -p build
-	python3 bootstrap/xllc.py build src/xllc.xlls -o $@
+	python3 bootstrap/xllc.py build $(XLLC_ROOT) -o $@
 
 .PHONY: test clean
 
