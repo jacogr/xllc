@@ -578,6 +578,31 @@ def native_module():
 		sys.exit(f"native_module: unexpected header diagnostic: {result}")
 
 
+def native_types():
+	"""Check stored type occurrences after scratch reuse and reject invalid fields."""
+	path = build / "types.xlls"
+	(build / "view.xlls").write_text("[ptr(%Later)]")
+	path.write_text(
+		"%Node = &type { raw: ptr, links: [2x ptr(ptr(%Node))],\n"
+		"  packed: <{ i32, [4 x ptr(i8)] }>, vector: <2 x ptr(i8)>,\n"
+		"  pending: [&Size.Count x %Later], comment: [3 x ; item\n ptr(i8)],\n"
+		"  native: i32, pair: { i8, <vscale x 4 x ptr(i8)> }, }\n"
+		"%Raw = type { i32 }\n%Later = &type {}\n&const Size.Count = 4\n"
+	)
+	run_example("native_types", 0, "tests/native", stderr=b"")
+	for fields, errors in (
+		("a: i32,\n  a: i64", (b":2:3: error: duplicate field name", b":1:16: note: first field declared here")),
+		("a: [i8]", (b"unbounded array requires &ref",)),
+		("a: ptr([i8])", (b"unbounded array requires &ref",)),
+	):
+		# Each failure must come from the production collector with its own source span.
+		(build / "types-invalid.xlls").write_text(f"%Bad = &type {{ {fields} }}\n")
+		result = subprocess.run([llvm / "lli", build / "native_types.bc", "invalid"], capture_output=True, timeout=10)
+		if result.returncode != 1 or result.stdout or not all(error in result.stderr for error in errors):
+			# A crash or unrelated parser error cannot stand in for the expected diagnostic.
+			sys.exit(f"native_types: unexpected result for {fields!r}: {result}")
+
+
 def native_cli():
 	"""Check the native driver's exit status and keep both output streams distinct."""
 	driver = build / "xllc"
@@ -604,7 +629,7 @@ def main():
 	for test in (plain, assembly_error, scanner, scanner_lists, headers, variables, storage,
 			control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
 			constants, constants_errors, native_cli, native_str, native_storage, native_source,
-			native_fmt, native_diagnostic, native_scanner, native_index, native_include, native_module):
+			native_fmt, native_diagnostic, native_scanner, native_index, native_include, native_module, native_types):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
 			continue
