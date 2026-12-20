@@ -85,7 +85,7 @@ Reuse applicable bootstrap fixtures through the existing runner. Assemble native
 
 ## Verification and self-hosting
 
-Share module preparation and emission across `expand`, `check` and `build`. Keep LLVM integration at the external tool boundary.
+Share module preparation and emission across `expand`, `check` and `build`. Keep LLVM integration at the external tool boundary. For optimized execution tests set the intended target layout before layout-dependent passes run. In I7 the LLVM 16 source fixture failed under standalone `opt -O2` with a 20-byte `%Span` stride instead of the host’s 24 bytes. Use the target toolchain’s layout and avoid hardcoded host sizes.
 
 | ID | Deliverable |
 |---|---|
