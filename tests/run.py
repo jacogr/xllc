@@ -395,6 +395,24 @@ def constants_errors():
 			sys.exit(f"constants_errors: unexpected result for {key!r}: {result.stderr!r}")
 
 
+def native_cli():
+	"""Check the native driver's exit status and keep both output streams distinct."""
+	driver = build / "xllc"
+	for option, expected in (("--help", (b"Usage: xllc", b"--help", b"--version")),
+			("--version", (b"xllc ", b"."))):
+		# Each standalone option must produce its own response on stdout alone.
+		result = subprocess.run([driver, option], capture_output=True)
+		if result.returncode or result.stderr or not all(part in result.stdout for part in expected):
+			# Include both streams so linker or runtime failures remain visible.
+			sys.exit(f"native_cli: unexpected {option} response: {result}")
+	for args in ([], ["--unknown"], ["--help", "--version"]):
+		# Cover missing, unknown and excess arguments before any successful dispatch.
+		result = subprocess.run([driver, *args], capture_output=True)
+		if result.returncode <= 0 or result.stdout or b"Usage: xllc" not in result.stderr:
+			# A crash or silent failure cannot substitute for actionable guidance.
+			sys.exit(f"native_cli: unexpected usage response: {result}")
+
+
 def main():
 	"""Select tests by name substring and keep all generated files together."""
 	build.mkdir(exist_ok=True)
@@ -402,7 +420,7 @@ def main():
 	count = 0
 	for test in (plain, assembly_error, scanner, scanner_lists, headers, variables, storage,
 			control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
-			constants, constants_errors):
+			constants, constants_errors, native_cli):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
 			continue

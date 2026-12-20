@@ -1,0 +1,34 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "lib/libc.xlls"
+
+&const Status.Success = 0
+&const Status.Usage = 2
+
+; Explain invalid invocations without mixing diagnostics into piped output.
+define private i32 @cli.usage(ptr %reason) {
+	%written = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr &"xllc: %s\0AUsage: xllc --help | --version\0A", ptr %reason)
+	&ret &Status.Usage
+}
+
+; Only standalone informational options are available before inspection lands.
+define internal i32 @cli.run(i32 %argc, ptr(ptr) %argv) {
+	; Validate arity before reading argv[1] or printing any success output.
+	&if icmp ne i32 %argc, 2 {
+		&ret @cli.usage(&"expected exactly one option")
+	}
+	%option = %argv[1]
+	; Advertise only commands that this executable can already perform.
+	&if icmp eq i32 &(@strcmp(%option, &"--help")), 0 {
+		@puts(&"Usage: xllc --help | --version\0A  --help     Show this help\0A  --version  Show the compiler version")
+		&ret &Status.Success
+	}
+	; Keep the version on one line for scripts that capture stdout.
+	&if icmp eq i32 &(@strcmp(%option, &"--version")), 0 {
+		@puts(&"xllc 0.1.0-dev")
+		&ret &Status.Success
+	}
+	; Reject unrecognized arguments even when the argument count is valid.
+	&ret @cli.usage(&"unknown option")
+}
