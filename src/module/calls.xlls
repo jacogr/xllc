@@ -1,0 +1,244 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../diagnostics/diagnostic.xlls"
+&include "../lib/buffer.xlls"
+&include "../lib/str.xlls"
+&include "../source/scanner.xlls"
+&include "../source/span.xlls"
+&include "edits.xlls"
+&include "emitter.xlls"
+&include "functions.xlls"
+&include "module.xlls"
+&include "section.xlls"
+&include "storage.xlls"
+&include "type.xlls"
+
+; Report a use together with the original interface that constrains it.
+define private i1 @call.error(&ref %FunctionEmitter ~work, %Span %site, %Span %decl, %Str %code, %Str %message, %Str %help) {
+	~item: %Diagnostic = zeroinitializer
+	~item.code = %code
+	~item.primary = %site
+	~item.related = %decl
+	~item.note = &s"declared here"
+	~item.message = %message
+	~item.help = %help
+	@diagnostics.add(~work.inputs.diagnostics, &~item)
+	&ret false
+}
+
+; Show source pointer annotations even when both LLVM spellings are ptr.
+define private i1 @call.describe(&ref %FunctionEmitter ~work, &ref %Type ~typ) {
+	; Synthesized address types may have only a use span of their own.
+	&if icmp ne ptr ~typ.element, null {
+		; Reference expectations and captured addresses share this representation.
+		&if icmp eq i32 ~typ.kind, &Type.Pointer {
+			; The element occurrence retains its original source type.
+			&try @buffer.append(&~work.scratch, &s"ptr(")
+			; Preserve nested pointer annotations and named identities.
+			&try @buffer.append(&~work.scratch, @span.bytes(~work.inputs.sources, ~typ.element[].span))
+			&ret @buffer.append(&~work.scratch, &s")")
+		}
+	}
+	; A null literal carries an opaque pointer with a literal use span.
+	&if icmp eq i32 ~typ.kind, &Type.Pointer { &ret @buffer.append(&~work.scratch, &s"ptr") }
+	&ret @buffer.append(&~work.scratch, @span.bytes(~work.inputs.sources, ~typ.span))
+}
+
+; Keep argument and return mismatch diagnostics consistent across call contexts.
+define private i1 @call.mismatch(&ref %FunctionEmitter ~work, %Span %site, %Span %decl, &ref %Type ~expected, &ref %Value ~actual, %Str %code, %Str %help) {
+	~work.scratch.len = 0
+	; Describe the constraint before the operand that failed it.
+	&try @buffer.append(&~work.scratch, &s"expected ")
+	; Use the finalized source descriptor before erasure.
+	&try @call.describe(&~work, &~expected)
+	; Identify the actual type or untyped literal independently.
+	&try @buffer.append(&~work.scratch, &s", got ")
+	; Literals have no independent type spelling in the source.
+	&if icmp eq ptr ~actual.type, null {
+		; Preserve the offending literal in the message.
+		&try @buffer.append(&~work.scratch, ~actual.value)
+	} &else {
+		; Show the element annotation for a known pointer.
+		&try @call.describe(&~work, ~actual.type)
+	}
+	&ret @call.error(&~work, %site, %decl, %code, @buffer.view(&~work.scratch), %help)
+}
+
+; Report the two counts before emitting any argument prerequisites.
+define private i1 @call.arity(&ref %FunctionEmitter ~work, &ref %Function ~fn, %Span %site, i64 %count) {
+	~work.scratch.len = 0
+	; Show the fixed count even for a parameterless function.
+	&try @buffer.append(&~work.scratch, &s"expected ")
+	; Use the resolved signature's fixed parameter count.
+	&try @buffer.append_decimal(&~work.scratch, ~fn.count)
+	; Separate the expected count from the caller's count.
+	&try @buffer.append(&~work.scratch, &s" arguments, got ")
+	; Ignore a permitted trailing comma when reporting the actual count.
+	&try @buffer.append_decimal(&~work.scratch, %count)
+	&ret @call.error(&~work, %site, ~fn.parameters, &s"wrong_arity", @buffer.view(&~work.scratch), &s"match the declared parameter list")
+}
+
+; Compare known annotations before erasure. An untyped literal cannot supply
+; a pointer by implicit conversion, while a native SSA result can be opaque.
+define private i1 @call.matches(&ref %Type ~expected, &ref %Value ~actual) {
+	; Managed operands retain their complete source type.
+	&if icmp ne ptr ~actual.type, null { &ret @type.compatible(&~expected, ~actual.type) }
+	; Numeric constants borrow the width of their value context.
+	&if icmp ne i32 ~expected.kind, &Type.Pointer { &ret true }
+	%word = ~actual.value
+	&unpack %word
+	; Native names can be forward references without a known type.
+	&if icmp ne i64 &(@str.find_byte(&s"%@", %word.data[0])), -1 { &ret true }
+	&ret @operand.member(%word, &s"undef poison zeroinitializer")
+}
+
+; Materialize a complete argument before appending its stable replacement.
+define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %Function ~fn, &ref %Scanner ~scan, %Span %site) {
+	~count: i64
+	; Validate list syntax and rewind before any side effects.
+	&try @type.count_list(&~scan, &~count)
+	; Neither missing nor surplus operands may index the parameter array.
+	&if icmp ne i64 ~count, ~fn.count { &ret @call.arity(&~work, &~fn, %site, ~count) }
+	~edits: %Edits = zeroinitializer
+	~edits.staged = &~work.replacements
+	~i: i64 = 0
+	; Nested materialization may relocate the pending stack at each step.
+	&while icmp ult i64 ~i, ~count {
+		~arg: %Span
+		; The bounded scanner preserves the original argument location.
+		&try @scanner.element(&~scan, &~arg)
+		&ref ~param: %Parameter = &~fn.args[~i]
+		~value: %Value
+		; Check the result here so a mismatch can cite the parameter declaration.
+		&try @value.materialize(&~work, ~arg, null, zeroinitializer, &~value)
+		; Compare against the finalized pointer expectation for a reference.
+		&if !@call.matches(~param.expected, &~value) {
+			; Never silently take the address of a value argument.
+			&if icmp eq i32 ~param.mode, &Parameter.Reference {
+				&ret @call.mismatch(&~work, ~arg, ~param.span, ~param.expected, &~value, &s"invalid_reference_argument", &s"pass a matching pointer or take the address of storage with &")
+			}
+			&ret @call.mismatch(&~work, ~arg, ~param.span, ~param.expected, &~value, &s"argument_type_mismatch", &s"use a compatible value or an explicit LLVM conversion")
+		}
+		; Nested calls have already restored their own marks.
+		&try @edits.replace(&~edits, ~arg, ~value.value)
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
+; Emit the callee and its retained ABI spellings only after all children finish.
+define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %Function ~fn, %Str %name, %Span %site, i64 %mark, &unpack %Str %dest, i1 %discard, &ref %Value ~out) {
+	~out.type = &~fn.result
+	; Void calls have no destination, even when used as standalone statements.
+	&if !@str.equal(~fn.result.llvm, &s"void") {
+		~out.value = %dest
+		; Discarded results still need a private name to preserve LLVM slot numbers.
+		&if icmp eq i64 %dest.len, 0 {
+			; Borrow the temporary through any later replacement stack growth.
+			&try @name.temp(&~work, &~out.value)
+		}
+		; Name the result at the original call expression.
+		&try @section.generated(&~work.body, ~out.value, %site)
+		; Separate the result name from the opcode.
+		&try @section.generated(&~work.body, &s" = ", %site)
+	}
+	; Shorthand is restricted to ordinary direct calls.
+	&try @section.generated(&~work.body, &s"call ", %site)
+	; Use the actual result even when the caller ignores it.
+	&try @section.generated(&~work.body, ~fn.result.llvm, %site)
+	; Keep the callee distinct from its result type.
+	&try @section.generated(&~work.body, &s" ", %site)
+	; Use the source global spelling.
+	&try @section.generated(&~work.body, %name, %site)
+	; Open the lowered argument list.
+	&try @section.generated(&~work.body, &s"(", %site)
+	~i: i64 = 0
+	; Stack offsets remain valid after recursive calls have grown the allocation.
+	&while icmp ult i64 ~i, ~fn.count {
+		; Only adjacent operands require separators.
+		&if icmp ne i64 ~i, 0 {
+			; Never reproduce a trailing source comma.
+			&try @section.generated(&~work.body, &s", ", %site)
+		}
+		&ref ~entry: %Replacement = &~work.replacements.data[&(add i64 %mark, ~i)]
+		; Map the ABI spelling to its argument instead of the callee.
+		&try @section.generated(&~work.body, ~fn.args[~i].abi, ~entry.site)
+		; Keep the ABI type and spelling distinct.
+		&try @section.generated(&~work.body, &s" ", ~entry.site)
+		; Reuse exactly the operand captured at this evaluation point.
+		&try @section.generated(&~work.body, ~entry.value, ~entry.site)
+		~i = add i64 ~i, 1
+	}
+	; Close the generated call before resuming the parent expression.
+	&try @section.generated(&~work.body, &s")", %site)
+	; Statements and named definitions already own their source suffix.
+	&if or i1 %discard, &(icmp ne i64 %dest.len, 0) { &ret true }
+	&ret @section.synthetic(&~work.body, &s"\0A\09")
+}
+
+; Resolve the signature first and own all temporary state until replay ends.
+define internal i1 @call.expand(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, %Span %site, %Str %dest, i1 %discard, &ref %Value ~out) {
+	; A shorthand call must consume the entire expression.
+	&if icmp ne i64 ~parts.len, 2 { &ret @emit.unsupported(~work.inputs.diagnostics, %site) }
+	%group = @span.bytes(~work.inputs.sources, ~parts.first[1])
+	&unpack %group
+	; A global reference alone is not an argument list.
+	&if icmp ne i8 %group.data[0], '(' { &ret @emit.unsupported(~work.inputs.diagnostics, %site) }
+	%name = @span.bytes(~work.inputs.sources, ~parts.first[0])
+	&unpack %name
+	~fn: ptr(%Function) = @module.find_function(~work.inputs.module, %name)
+	; Forward calls have already been indexed, including external declarations.
+	&if icmp eq ptr ~fn, null {
+		&ret @diagnostics.error(~work.inputs.diagnostics, ~parts.first[0], &s"unknown_function", &s"unknown shorthand call target", &s"declare or define the function, or use an explicit LLVM call")
+	}
+	%decl = ~work.inputs.module[].data[~fn[].decl].name_span
+	; Reject quoted aliases of an eligible unquoted declaration too.
+	&if or i1 &(xor i1 ~fn[].eligible, true), &(icmp eq i8 %name.data[1], '"') {
+		&ret @call.error(&~work, ~parts.first[0], %decl, &s"ineligible_call", &s"cannot reproduce this call interface in shorthand", &s"use a native LLVM call with its full ABI")
+	}
+	; A void instruction cannot supply a replacement operand.
+	&if and i1 &(xor i1 %discard, true), &(@str.equal(~fn[].result.llvm, &s"void")) {
+		&ret @call.error(&~work, %site, ~fn[].result.span, &s"void_value", &s"void call used as a value", &s"call the function as a standalone statement")
+	}
+	%mark = ~work.replacements.len
+	~scan: %Scanner = @scanner.init(~work.inputs.sources, ~work.inputs.diagnostics, @type.interior(~parts.first[1]))
+	~ok: i1 = @call.arguments(&~work, ~fn, &~scan, %site)
+	@scanner.destroy(&~scan)
+	; Failed arguments never authorize a partial parent call.
+	&if ~ok { ~ok = @call.emit(&~work, ~fn, %name, %site, %mark, %dest, %discard, &~out) }
+	~work.replacements.len = %mark
+	&ret ~ok
+}
+
+; An extended return uses the enclosing function's resolved result spelling.
+define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span ~rhs) {
+	&ref ~result: %Type = &~work.fn[].result
+	; A void return may not silently discard a supplied value.
+	&if @str.equal(~result.llvm, &s"void") {
+		; Diagnose surplus operands even if the operand is itself a void call.
+		&if icmp ne i64 ~rhs.end, 0 {
+			&ret @call.error(&~work, ~site, ~result.span, &s"unexpected_return_value", &s"void function cannot return a value", &s"use &ret alone")
+		}
+		&ret @section.generated(&~work.body, &s"ret void", ~site)
+	}
+	; Every non-void result requires an operand.
+	&if icmp eq i64 ~rhs.end, 0 {
+		&ret @call.error(&~work, ~site, ~result.span, &s"missing_return_value", &s"missing return value", &s"supply a value matching the declared result")
+	}
+	~rhs.end = ~site.end
+	~value: %Value
+	; Complete all prerequisites before emitting the terminator.
+	&try @value.materialize(&~work, ~rhs, null, zeroinitializer, &~value)
+	; Preserve pointer element annotations through the final compatibility check.
+	&if !@call.matches(&~result, &~value) {
+		&ret @call.mismatch(&~work, ~rhs, ~result.span, &~result, &~value, &s"return_type_mismatch", &s"use a compatible value or an explicit LLVM conversion")
+	}
+	; Keep the generated opcode associated with the whole return.
+	&try @section.generated(&~work.body, &s"ret ", ~site)
+	; The function signature alone determines the LLVM return type.
+	&try @section.generated(&~work.body, ~result.llvm, ~site)
+	; Separate the return type and its value.
+	&try @section.generated(&~work.body, &s" ", ~site)
+	&ret @section.generated(&~work.body, ~value.value, ~rhs)
+}
