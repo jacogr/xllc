@@ -49,6 +49,8 @@ Use [`--stats`](driver.md#native-phase-timing) for phase timings and aggregate s
 
 Run `xllc build main.xlls -O2 -o main` to produce a host executable. Add objects and libraries in dependency order, for example `--link-input helper.o -Llib -lmathhelper`. The driver runs Clang separately for code generation and linking. On Darwin, export `SDKROOT="$(xcrun --show-sdk-path)"` if Clang cannot locate the system libraries. See [output and tool selection](driver.md#output-and-tool-selection) for explicit formats and link arguments.
 
+Use [argument forwarding and verbose output](driver.md#forwarding-arguments-and-inspecting-invocations) to inspect the exact arguments passed to each tool. For example, `xllc build main.xlls --clang-arg=-g --link-arg=-Llib --verbose -o main` sends `-g` to code generation and `-Llib` to linking. Each invocation appears on stderr as a JSON line.
+
 ## Native assembly and objects
 
 Use `xllc build input.xlls --emit=asm` to write `input.s` or `xllc build input.xlls --emit=obj` to write `input.o`. Both run Clang once on the verified module. Link either file externally as shown in the [host output examples](driver.md#output-and-tool-selection).

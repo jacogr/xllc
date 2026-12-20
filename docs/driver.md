@@ -60,7 +60,26 @@ xllc build main.xlls --link-input support.o -Llib -lhelpers -o main
 xllc build main.xlls --link-input support.o --link-input lib/libhelpers.a -o main
 ```
 
-D6 will forward repeated `--clang-arg=ARG` during compilation and `--link-arg=ARG` to the Clang link driver. Each occurrence supplies one argument, with no shell or word splitting. Advanced flags are trusted configuration. Protect driver-owned output paths, phase selection and inputs. Print unambiguous invocations to stderr with `--verbose`. Rendering is separate from execution. Keep the driver layer responsible for argument vectors, process diagnostics and staging.
+## Forwarding arguments and inspecting invocations
+
+Use `--clang-arg=ARG` for LLVM emission or host code generation and `--link-arg=ARG` for the separate Clang link driver. Repeat the flag for each self-contained option. Use the equals sign and quote the entire shell argument if it contains spaces. The driver forwards the value verbatim as one argument without shell expansion. Clang can interpret its own syntax, including the commas in `-Wl,`.
+
+```sh
+xllc build main.xlls -O2 --clang-arg=-g --clang-arg=-fno-omit-frame-pointer -o main.o
+xllc build main.xlls '--link-arg=-Wl,-rpath,/opt/example libs' -Llib -lhelpers --verbose -o main
+```
+
+Compilation options follow the driver options in occurrence order. Link options keep their position relative to `--link-input`, `-L` and `-l` after the generated object. A phase must run to receive its options. For example, `-O0` bitcode rejects `--clang-arg` and an object build rejects `--link-arg`.
+
+Use trusted toolchain configuration. The [option checks](../src/commands/forward.xlls) reserve the input files, output path, optimization level and phase for xllc. Positional files, response files, options such as `-o`, `-x` and `-c`, indirect switches such as `-Xclang`, and linker output overrides such as `-Wl,-o,other` are usage errors. Supply objects with `--link-input`. These checks do not sandbox Clang or its linker.
+
+Add `--verbose` once to a build. Immediately before each tool launch the driver writes one JSON object with `stage` and `argv` to stderr. For example, a direct bitcode build using PATH prints a single line.
+
+```json
+{"stage":"assemble","argv":["llvm-as","-o","-"]}
+```
+
+The same JSON escaping preserves argument boundaries in command reports. Diagnostic messages, saved workspace notices and requested statistics also use stderr. Verbose output leaves stdout unchanged. If a verbose write fails, the driver skips that invocation and preserves the prior output. A failed launch still has a verbose record. Use `--report` for process outcomes and durations.
 
 C4b adds [catalogue link requirements](bindings.md#linking-and-provenance) after D5. Keep them structured through reporting and consume them only at the final link.
 

@@ -2,6 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "verify.xlls"
+&include "forward.xlls"
 &include "machine.xlls"
 &include "../module/prepare.xlls"
 
@@ -82,6 +83,33 @@ define private i32 @driver.options(&ref %Context ~ctx, i64 %limit, ptr(ptr) %arg
 		%word = @machine.string(~arg)
 		&unpack %word
 		~i = add i64 ~i, 1
+		; Verbose output is build-only and independent of file reports and timing.
+		&if @str.equal(%word, &s"--verbose") {
+			; Multiple requests cannot produce duplicate records.
+			&if ~run.plan.verbose { &ret @cli.usage(&~ctx, &s"unexpected_arguments", &s"duplicate --verbose") }
+			~run.plan.verbose = true
+			&continue
+		}
+		; The equals form protects embedded spaces and values that look like xllc options.
+		&if @forward.starts(%word, &s"--clang-arg=") {
+			%value = @str.slice(%word, 12, %word.len)
+			; Reject attempts to replace xllc's selected phase or files before loading inputs.
+			&if !@forward.allowed(%value, false) {
+				&ret @cli.usage(&~ctx, &s"invalid_clang_arg", &s"expected one self-contained Clang option preserving the build phase and files")
+			}
+			; One slot per command argument bounds even a fully repeated option list.
+			&if icmp eq ptr ~run.plan.flags, null {
+				~run.plan.flags = @arena.alloc(&~ctx.arena, %limit, &sizeof(ptr))
+				; The driver must never silently omit an option on allocation failure.
+				&if icmp eq ptr ~run.plan.flags, null {
+					@stage.error(&~ctx.diagnostics, &s"tool_arguments_failed", &s"cannot store Clang arguments", &s"check available memory")
+					&ret &Status.Failure
+				}
+			}
+			~run.plan.flags[~run.plan.flagCount] = &~arg[12]
+			~run.plan.flagCount = add i64 ~run.plan.flagCount, 1
+			&continue
+		}
 		; A link item contributes exactly one argument, without splitting or sorting.
 		%input = @str.equal(%word, &s"--link-input")
 		~flag: i1 = false
@@ -89,6 +117,16 @@ define private i32 @driver.options(&ref %Context ~ctx, i64 %limit, ptr(ptr) %arg
 		&if icmp uge i64 %word.len, 2 {
 			%prefix = @str.slice(%word, 0, 2)
 			~flag = or i1 &(@str.equal(%prefix, &s"-L")), &(@str.equal(%prefix, &s"-l"))
+		}
+		; Join forwarded linker switches to the existing ordered input sequence.
+		&if @forward.starts(%word, &s"--link-arg=") {
+			%option = @str.slice(%word, 11, %word.len)
+			; Reject operands and alternate output or phase selectors.
+			&if !@forward.allowed(%option, true) {
+				&ret @cli.usage(&~ctx, &s"invalid_link_arg", &s"expected one self-contained link option preserving the build phase and files")
+			}
+			~arg = &~arg[11]
+			~flag = true
 		}
 		; Store only validated values so flags remain distinguishable from file paths.
 		&if or i1 %input, ~flag {
@@ -211,6 +249,13 @@ define internal i32 @driver.build(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv)
 		; An explicit kind is independent of the destination spelling.
 		&if icmp ne i64 ~run.plan.emit.len, 0 { &ret @cli.usage(&~ctx, &s"invalid_emit", &s"expected bc, ll, asm, obj or exe") }
 		&ret @cli.usage(&~ctx, &s"unknown_output_suffix", &s"unknown output suffix, specify --emit")
+	}
+	; Direct bitcode has no Clang stage to receive compilation arguments.
+	&if icmp ne i64 ~run.plan.flagCount, 0 {
+		; Require the caller to choose a Clang-backed output explicitly.
+		&if and i1 &(@str.equal(~run.plan.emit, &s"bc")), &(@str.equal(~run.plan.optimization, &s"O0")) {
+			&ret @cli.usage(&~ctx, &s"unexpected_clang_arg", &s"unoptimized bitcode does not run Clang")
+		}
 	}
 	; A non-linking build must never silently discard requested dependencies.
 	&if icmp ne i64 ~run.plan.linkCount, 0 {
