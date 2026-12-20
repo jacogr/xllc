@@ -51,14 +51,21 @@ define private i1 @resolve.count(&ref %Type.Parser ~parser, &ref %Module ~module
 	&if icmp eq i64 %id, -1 {
 		&ret @diagnostics.error(~parser.diagnostics, ~typ.sequence[].count, &s"unknown_symbolic_count", &s"unknown symbolic count", &s"declare the constant or enum member")
 	}
-	%value = ~module.symbols.data[%id].value
-	&unpack %value
-	; Validated literal values can also be negative or boolean.
-	&if icmp uge i8 &(sub i8 %value.data[0], '0'), 10 {
-		&ret @diagnostics.error(~parser.diagnostics, ~typ.sequence[].count, &s"invalid_symbolic_count", &s"invalid symbolic count", &s"use a nonnegative integer")
+	&ret @resolve.extent(&~module, ~parser.diagnostics, %id, ~typ.sequence[].count, &~typ.sequence[].extent)
+}
+
+; Managed types and raw LLVM arrays require the same nonnegative scalar.
+define internal i1 @resolve.extent(&ref %Module ~module, &ref %Diagnostics ~items, i64 %id, %Span %site, &ref %Str ~out) {
+	&ref ~symbol: %Symbol = &~module.symbols.data[%id]
+	; Never interpret the authored byte expression as a decimal operand.
+	&if icmp eq ptr ~module.data[~symbol.decl].literal[].bytes, null {
+		; Collected scalar values are nonempty integers or booleans.
+		&if icmp ult i8 &(sub i8 ~symbol.value.data[0], '0'), 10 {
+			~out = ~symbol.value
+			&ret true
+		}
 	}
-	~typ.sequence[].extent = %value
-	&ret true
+	&ret @diagnostics.error(&~items, %site, &s"invalid_symbolic_count", &s"invalid symbolic count", &s"use a nonnegative integer")
 }
 
 ; Only a registered generic header gives a parenthesized suffix managed meaning.

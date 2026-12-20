@@ -18,6 +18,7 @@
 &include "operands.xlls"
 &include "parameters.xlls"
 &include "path.xlls"
+&include "resolve.xlls"
 &include "scalar.xlls"
 &include "storage.xlls"
 &include "type.xlls"
@@ -101,7 +102,7 @@ define internal i1 @emit.native(&ref %Scanner ~scan, &ref %Token ~token, %Str %w
 }
 
 ; Resolve a complete literal token once and point failures at the original use.
-define internal i1 @emit.symbol(&ref %Emission ~ctx, %Span %site, &unpack %Str %word, &ref %Str ~result) {
+define internal i1 @emit.symbol(&ref %Emission ~ctx, ptr(%FunctionEmitter) %owner, i1 %extent, %Span %site, &unpack %Str %word, &ref %Str ~result) {
 	%key = @str.slice(%word, 1, %word.len)
 	; Lowercase directives and extended strings belong to later milestones.
 	&if !@literal.name(%key, true) { &ret @emit.unsupported(~ctx.diagnostics, %site) }
@@ -110,7 +111,17 @@ define internal i1 @emit.symbol(&ref %Emission ~ctx, %Span %site, &unpack %Str %
 	&if icmp eq i64 %id, -1 {
 		&ret @diagnostics.error(~ctx.diagnostics, %site, &s"unknown_symbolic_literal", &s"unknown symbolic literal", &s"declare the constant or enum member")
 	}
-	~result = ~ctx.module[].symbols.data[%id].value
+	; Raw global types bypass the managed type resolver.
+	&if %extent { &ret @resolve.extent(~ctx.module, ~ctx.diagnostics, %id, %site, &~result) }
+	&ref ~symbol: %Symbol = &~ctx.module[].symbols.data[%id]
+	~bytes: ptr(%ByteLiteral) = ~ctx.module[].data[~symbol.decl].literal[].bytes
+	; An operand requiring storage must participate in the owner's commit.
+	&if icmp ne ptr ~bytes, null {
+		; Metadata and raw gaps have no transaction for backing storage.
+		&if icmp eq ptr %owner, null { &ret @emit.unsupported(~ctx.diagnostics, %site) }
+		&ret @asset.reference(%owner, %site, ~bytes[].slot, ~bytes[].data, ~bytes[].terminated, &~result)
+	}
+	~result = ~symbol.value
 	&ret true
 }
 
@@ -289,8 +300,13 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 					&try @operand.allow(&~policy, ~scan.diagnostics, ~use, ~previous, true)
 				}
 			} &else {
-				; Symbolic substitutions remain available in metadata and attributes.
-				&try @emit.symbol(&~ctx, ~use, %word, &~literal)
+				~extent: i1 = false
+				; A bracket may introduce a native count or a phi operand.
+				&if or i1 &(@str.equal(~previous, &s"[")), &(@str.equal(~previous, &s"<")) {
+					~extent = icmp eq i8 &(@path.follow(&~scan, true)), 'x'
+				}
+				; Validate native counts before staging a symbolic operand.
+				&try @emit.symbol(&~ctx, %owner, ~extent, ~use, %word, &~literal)
 			}
 			; Replacement bytes are never fed back through the scanner.
 			&try @edits.replace(&~edits, ~use, ~literal)
@@ -298,7 +314,10 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 		; Mutable storage requires a function instruction.
 		&if icmp eq i8 %byte, '~' { &ret @emit.unsupported(~scan.diagnostics, ~token.span) }
 		; Only function bodies admit shorthand calls and local paths.
-		&if icmp eq ptr %work, null { &continue }
+		&if icmp eq ptr %work, null {
+			~previous = %word
+			&continue
+		}
 		; Nested operands cannot introduce an SSA annotation.
 		&if and i1 ~local, &(icmp eq i8 %byte, ':') {
 			&ret @emit.unsupported(~scan.diagnostics, ~token.span)
@@ -611,9 +630,9 @@ define private i1 @emit.item(&ref %ModuleEmitter ~parent, &ref %Decl ~item, ptr(
 
 ; Advance both cursors in include order, preserving gaps after failed items.
 define internal i1 @emit.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
-	; Bind original asset requests before workers can stage operands.
-	&try @asset.prepare(&~out, &~ctx.inputs)
 	~out.inputs.module = &~ctx.module
+	; Reserve backing slots before workers can stage operands.
+	&try @asset.prepare(&~out, &~ctx.inputs)
 	~out.inputs.sources = &~ctx.sources
 	~out.inputs.diagnostics = &~ctx.diagnostics
 	~part: i64 = 0

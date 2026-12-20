@@ -85,7 +85,7 @@ Each diagnostic has a stable [code](#diagnostic-codes), a human-readable `messag
 
 | Kind | Additional fields |
 |---|---|
-| `constant` | `value` is the computed operand as a string, preserving integer precision. |
+| `constant` | Scalar `value` is the computed operand as a string, preserving integer precision. For named bytes, `value` preserves the authored spelling. `value_range`, `bytes` (logical length), `embedded` (boolean) and `representation` (`pointer` or `slice`) describe the operand without including file contents. |
 | `enum` | Ordered `members`, each with unqualified `name`, `name_range`, `range` and computed string `value`, including implicit successors. |
 | `type` | Managed types have ordered `fields`, each with `name`, `name_range`, `range` and `type`. Native types have `native: true` and omit fields. When present, `rhs` and `rhs_range` select the layout after `type`, including internal trivia. |
 | `alias` | `target` records the written type and its nested arguments. The `llvm` spelling, when different, reflects the resolved target. |

@@ -5,39 +5,16 @@
 &include "constants.xlls"
 &include "emitter.xlls"
 
-; Identify a request without hashing source text or reading span padding.
-define private %Str @asset.key(&ref %AssetKey ~key, &unpack %Span %site) {
-	~key.file = zext i32 %site.file to i64
-	~key.start = %site.start
-	~bytes: %Str
-	&ref ~first: i8 = &~key
-	~bytes.data = &~first
-	~bytes.len = &sizeof(%AssetKey)
-	&ret ~bytes
-}
-
-; Index original offsets once so nested operands can be lowered in any order.
+; Give named inline constants distinct slots after the stable input IDs.
 define internal i1 @asset.prepare(&ref %ModuleEmitter ~out, &ref %Inputs ~files) {
 	~out.inputs.files = &~files
-	~out.inputs.requests = &~out.requests
-	; Source-only modules need no additional allocation.
-	&if icmp eq i64 ~files.embeds.len, 0 { &ret true }
-	~out.assets = @calloc(~files.len, &sizeof(%Span))
-	; A zero end offset denotes an input without a committed use.
-	&try icmp ne ptr ~out.assets, null
-	~out.keys = @calloc(~files.embeds.len, &sizeof(%AssetKey))
-	; The index borrows immovable keys for the lifetime of the module.
-	&try icmp ne ptr ~out.keys, null
-	~i: i64 = 0
-	; Lookup cost stays independent of the number of earlier references.
-	&while icmp ult i64 ~i, ~files.embeds.len {
-		%key = @asset.key(&~out.keys[~i], ~files.embeds.data[~i].site)
-		~previous: i64
-		; Only a complete index may be shared with workers.
-		&try @index.insert(&~out.requests, %key, ~i, &~previous)
-		~i = add i64 ~i, 1
-	}
-	&ret true
+	%inline = ~out.inputs.module[].inline_count
+	; Modules without byte definitions or requests need no additional allocation.
+	&if and i1 &(icmp eq i64 ~files.embeds.len, 0), &(icmp eq i64 %inline, 0) { &ret true }
+	; The combined slot count must fit before allocating the backing table.
+	&try @array.add(~files.len, %inline, &~out.asset_count)
+	~out.assets = @calloc(~out.asset_count, &sizeof(%Backing))
+	&ret icmp ne ptr ~out.assets, null
 }
 
 ; All representations and workers derive the same collision-free symbol.
@@ -48,8 +25,7 @@ define private i1 @asset.name(&ref %Buffer ~buf, i64 %depth, i64 %input) {
 
 ; Consume exactly the discovered spelling without resolving or reopening a path.
 define internal i1 @asset.operand(&ref %FunctionEmitter ~work, &ref %Span ~site, i64 %end, i1 %exact, &ref %Str ~out) {
-	~key: %AssetKey
-	%id = @index.find(~work.inputs.requests, @asset.key(&~key, ~site))
+	%id = @literal.request(~work.inputs.module, ~site)
 	; Never infer a different request from partial or synthetic text.
 	&if icmp eq i64 %id, -1 { &ret @emit.unsupported(~work.inputs.diagnostics, ~site) }
 	~use: ptr(%EmbedUse) = &~work.inputs.files[].embeds.data[%id]
@@ -60,19 +36,26 @@ define internal i1 @asset.operand(&ref %FunctionEmitter ~work, &ref %Span ~site,
 	; A scalar expression cannot silently drop trailing tokens.
 	&if and i1 %exact, &(icmp ne i64 %limit, %end) { &ret @emit.unsupported(~work.inputs.diagnostics, ~site) }
 	%input = ~use[].input
+	&ret @asset.reference(&~work, ~site, %input, ~work.inputs.files[].data[%input].bytes, ~use[].terminated, &~out)
+}
+
+; Direct and named references share one transaction and one backing per slot.
+define internal i1 @asset.reference(&ref %FunctionEmitter ~work, %Span %site, i64 %slot, &unpack %Str %data, i1 %terminated, &ref %Str ~out) {
 	~name: %Str
 	; Stable input IDs live in a separate family from inline literals.
-	&try @asset.name(&~work.scratch, ~work.inputs.module[].global_depth, %input)
+	&try @asset.name(&~work.scratch, ~work.inputs.module[].global_depth, %slot)
 	; A slice formatter reuses scratch storage immediately.
 	&try @emitter.retain(&~work, &~name)
 	%pending = @arena.alloc(&~work.arena, 1, &sizeof(%PendingAsset))
 	; Keep the use private until the definition commits.
 	&try icmp ne ptr %pending, null
 	&ref ~entry: %PendingAsset = %pending
-	~entry.use = ~use
+	~entry.slot = %slot
+	~entry.backing.data = %data
+	~entry.backing.site = %site
 	~entry.next = ~work.pending
 	~work.pending = %pending
-	&ret @constant.operand(&~work, ~name, ~work.inputs.files[].data[%input].bytes.len, ~use[].terminated, &~out)
+	&ret @constant.operand(&~work, ~name, %data.len, %terminated, &~out)
 }
 
 ; Preserve printable bytes and hex-escape everything LLVM could reinterpret.
@@ -105,10 +88,10 @@ define private i1 @asset.payload(&ref %Buffer ~buf, &unpack %Str %bytes) {
 define private i1 @asset.write(&ref %ModuleEmitter ~out, &ref %Buffer ~name, &ref %Buffer ~buf) {
 	~i: i64 = 0
 	; Only committed references own a nonempty mapping span.
-	&while icmp ult i64 ~i, ~out.inputs.files[].len {
+	&while icmp ult i64 ~i, ~out.asset_count {
 		; A discovered but unused input needs no backing object.
-		&if icmp ne i64 ~out.assets[~i].end, 0 {
-			%bytes = ~out.inputs.files[].data[~i].bytes
+		&if icmp ne i64 ~out.assets[~i].site.end, 0 {
+			%bytes = ~out.assets[~i].data
 			&unpack %bytes
 			; Reconstruct the name after the worker arena has been released.
 			&try @asset.name(&~name, ~out.inputs.module[].global_depth, ~i)
@@ -117,7 +100,7 @@ define private i1 @asset.write(&ref %ModuleEmitter ~out, &ref %Buffer ~name, &re
 			; Escape each used input exactly once.
 			&try @asset.payload(&~buf, %bytes)
 			; Attribute the complete generated definition to a committed use.
-			&try @section.generated(&~out.literals, @buffer.view(&~buf), ~out.assets[~i])
+			&try @section.generated(&~out.literals, @buffer.view(&~buf), ~out.assets[~i].site)
 		}
 		~i = add i64 ~i, 1
 	}

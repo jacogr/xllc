@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Inputs, dependencies and embedded assets
 
-OS guards, input ownership, command reports and both build depfile writers are implemented. Native compilation discovers literal assets in pass 1 and emits shared backing globals. Named byte constants are planned. Keep the existing source IDs, scanner and independently navigable diagnostics. The input inventory covers files actually read by the front end. Track explicit link objects and archives separately by path without loading their bytes. System libraries, implicit SDK inputs and tool binaries are outside this inventory.
+OS guards, input ownership, command reports and both build depfile writers are implemented. Native compilation discovers literal assets in pass 1 and emits shared backing globals. Native named byte constants share that storage. Length queries are planned. Keep the existing source IDs, scanner and independently navigable diagnostics. The input inventory covers files actually read by the front end. Track explicit link objects and archives separately by path without loading their bytes. System libraries, implicit SDK inputs and tool binaries are outside this inventory.
 
 ## Host guards
 
@@ -92,7 +92,6 @@ The [asset emitter](../src/module/assets.xlls) looks up requests by source ID an
 &const Logo = &embed s"assets/logo.png"
 &const Program = &s"xllc"
 &const Caption = &z"XLLC"
-&const Size = &len(&Schema)
 
 @default_schema = private constant %Str &Schema
 
@@ -104,6 +103,6 @@ define %Str @schema.source() {
 
 Use a slice by default for embedded files and with s. Use a zero-terminated pointer with z. Ordinary `&"..."` retains its pointer default. Keep b reserved and qualified names unchanged. No .z or .len selectors. Include embedded zeroes in the logical length. Append one backing zero even for empty assets, with termination guaranteed to consumers only for z and ordinary pointer literals. Keep named slice types contextual.
 
-Extend `@collect.literal` beyond its single-token scalar RHS. Preserve scalar symbols and enum members. An optional arena-backed byte descriptor on `%Literal` carries borrowed data, representation, origin and input ID (−1 for inline bytes). Preserve authored spelling and metadata for inspect without serializing embedded payloads. Validate nonnegative scalar counts before reading the spelling. Reject byte constants directly as extents. See [length rules](queries.md#length).
+Native `&const` accepts a single inline byte string or literal embed request. Forward references use the same qualified symbol table as scalar constants and enum members. The [collector](../src/module/collect.xlls) retains the authored right-hand side for inspection. Its arena-backed descriptor holds a borrowed snapshot or decoded inline bytes, the original range, representation and input ID (−1 for inline bytes). A byte constant cannot supply an integer array extent. A future `&len(&Schema)` query will return its logical byte count. See [length rules](queries.md#length).
 
 At use, return a pointer or a constant aggregate operand. Emit no independent LLVM variable for the XLLC name. Assign collision-free identities from stable input IDs, track required globals in module emission and escape bytes once at finalization through the literal machinery. Share one backing array across functions, global initializers and both representations of the same input. A three-byte file A, zero, B uses `[4 x i8] c"A\00B\00"` and a slice length of three. No emission for unused or length-only assets. Preserve successful function commit semantics and withhold unsuccessful module output.
