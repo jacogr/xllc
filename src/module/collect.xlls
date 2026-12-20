@@ -29,6 +29,11 @@ define private void @collect.observe(&ref %Context ~ctx, &ref %Head ~head, &ref 
 	&unpack %text
 	&unpack %Span %token.span
 	%byte = %text.data[0]
+	; A type-prefixed RHS can be the sole extension of an otherwise native body.
+	&if @str.equal(~head.facts.previous, &s"=") {
+		; Retain the body even when the value is just another SSA name.
+		&if @type.operand_start(%text) { ~head.facts.candidate = true }
+	}
 	@lexical.observe(&~head.facts, &~ctx.module.global_depth, %token.kind, %text)
 	; An outer closing token completes the active parameter or body span.
 	&if icmp eq i32 %token.kind, &Token.Close {
@@ -183,10 +188,18 @@ define private i1 @collect.literal(&ref %Context ~ctx, &ref %Head ~head, i1 %con
 	~entry.key = %name
 	~entry.span = ~head.full
 	~entry.name_span = ~head.first[1]
-	%value = @span.bytes(&~ctx.sources, ~head.first[3])
+	~token: %Span = ~head.first[3]
+	; The scanner separates a positive exponent sign from its decimal token.
+	&if icmp eq i64 ~head.count, 6 {
+		~full: %Span = ~token
+		~full.end = ~head.full.end
+		; Only a complete contiguous floating spelling can absorb the extra units.
+		&if @literal.floating(@span.bytes(&~ctx.sources, ~full)) { ~token = ~full }
+	}
+	%value = @span.bytes(&~ctx.sources, ~token)
 	%embedded = @str.equal(%value, &s"&embed")
-	; Only an embed request can span multiple outer tokens.
-	&if and i1 &(icmp ne i64 ~head.count, 4), &(xor i1 %embedded, true) {
+	; An embed request validates the remainder against its recorded source span.
+	&if and i1 &(icmp ne i64 ~token.end, ~head.full.end), &(xor i1 %embedded, true) {
 		&ret @diagnostics.error(&~ctx.diagnostics, ~head.full, &s"invalid_constant", &s"invalid constant", &s"use &const Name = literal")
 	}
 	~bytes: ptr(%ByteLiteral) = null
@@ -199,11 +212,14 @@ define private i1 @collect.literal(&ref %Context ~ctx, &ref %Head ~head, i1 %con
 		&try @literal.bytes(&~ctx, ~site, %embedded, &~bytes)
 	} &elif !@literal.constant(&~ctx.arena, %value, &~entry.value) {
 		; Preserve the value token for precise invalid-literal diagnostics.
-		&ret @diagnostics.error(&~ctx.diagnostics, ~head.first[3], &s"invalid_constant_value", &s"invalid constant value", &s"use a decimal integer, boolean, byte character, string or embedded path")
+		&ret @diagnostics.error(&~ctx.diagnostics, ~head.first[3], &s"invalid_constant_value", &s"invalid constant value", &s"use a decimal number, boolean, byte character, string or embedded path")
 	}
 	; Create the declaration before linking its one symbol.
 	&try @collect.add(&~ctx, &~head, &Decl.Constant, ~head.first[1], zeroinitializer)
 	~ctx.module.data[%id].literal[].bytes = ~bytes
+	; Preserve byte defaults even after converting the symbol to decimal digits.
+	&unpack %value
+	~ctx.module.data[%id].literal[].character = icmp eq i8 %value.data[0], '\27'
 	&ret @module.add_symbol(&~ctx.module.symbols, ~ctx.module.data[%id].literal, ~entry)
 }
 

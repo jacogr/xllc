@@ -77,7 +77,7 @@ define internal i1 @is_pointer(i32 %kind) {
 
 `&Type.Pointer` expands to `2`. `&Exit.Usage` and `&Exit.Data` expand to `64` and `65`. The emitted comparison is `icmp eq i32 %kind, 2`. The directives themselves emit no LLVM declarations, storage or instructions.
 
-- A constant holds one decimal integer with optional leading minus, `true`, `false` or a [byte character](#strings-and-characters). Use its byte value for a character. Native compilation also accepts [named inline strings and embedded files](inputs.md#named-bytes). Exclude expressions, aliases to other constants and size queries.
+- A constant holds one decimal integer with optional leading minus, `true`, `false` or a [byte character](#strings-and-characters). Use its byte value for a character. Native compilation also accepts decimal floating literals and [named inline strings and embedded files](inputs.md#named-bytes). Exclude expressions, aliases to other constants and size queries.
 - An enum registers each member as `Owner.Member` in the same table. Start at zero. An explicit decimal integer resets the current value. The next implicit member takes the preceding value plus one. Allow a trailing comma, multiline member lists and repeated numeric values. Reject duplicate symbolic keys, including collisions between a member and a qualified constant.
 - Resolve includes first. Collect definitions across the entire module before expanding references, including forward uses in other files. Include paths remain literal. An enum creates no LLVM type. `%Type` and `&Type.Pointer` can coexist. The surrounding LLVM construct supplies the literal's type.
 - Substitute a complete token wherever the resulting literal is valid, including `~kind = &Type.Pointer`, `@f(&Exit.Data)`, `[&Buffer.InitialCapacity x i8]`, globals and ordinary LLVM instructions. This includes unquoted numeric positions in metadata and attributes such as `!0 = !{i32 &Answer}` and `call void @consume(ptr align &Alignment %p)`. Preserve whitespace around the replacement. Leave quoted identifiers, strings, characters and comments untouched. No recursive substitution occurs.
@@ -112,7 +112,7 @@ The following grammar sketches the extension boundaries. `type` and `instruction
 ```ebnf
 include     = [ hostGuard ] "&include" quotedRelativePath
 hostGuard   = "&cfg" "(" "os" "=" ( '"darwin"' | '"linux"' ) ")"
-constant    = "&const" symbol "=" (decimal | "true" | "false" | character)
+constant    = "&const" symbol "=" (decimal | decimalFloat | "true" | "false" | character)
 enumeration = "&enum" upperName "{" member { "," member } [ "," ] "}"
 member      = upperName [ "=" decimal ]
 symbol      = upperName { "." upperName }
@@ -125,7 +125,7 @@ parameter   = type (local | mutable) | "&ref" type mutable | "&unpack" namedType
 unpack      = "&unpack" [ namedType ] local
 declaration = mutable ":" type [ "=" rhs ]
 reference   = "&ref" mutable ":" type "=" operand
-ssaDef      = local [ ":" type ] "=" (instruction | call | path | address | size)
+ssaDef      = local [ ":" type ] "=" (instruction | [ type ] (call | path | address | size | nested))
 size        = ("&sizeof" | "&alignof") "(" type ")"
 nested      = "&(" (instruction | call) ")"
 assignment  = storage "=" rhs
@@ -135,8 +135,8 @@ address     = "&" path
 typeArgs    = "<" type { "," type } [ "," ] ">"
 receiver    = (path | local) "." name
 call        = (global | receiver) [ typeArgs ] "(" [ argument { "," argument } [ "," ] ] ")"
-argument    = operand | call
-rhs         = operand | instruction | call
+argument    = [ type ] (operand | call)
+rhs         = argument | instruction
 condition   = [ "!" ] rhs
 propagate   = "&try" condition
 return      = "&ret" [ rhs ]
@@ -170,6 +170,8 @@ statement   = declaration | reference | unpack | ssaDef | assignment | call
 - `%p: T = instruction` records a source annotation and emits `%p = instruction`. An annotation is an author assertion for expansion. It need not be derivable from the opcode and does not guarantee validity. No general SSA aliases, constant assignments or implicit allocation for SSA names.
 - `%v = ~x` or `%v = %p[]` captures a load directly into `%v`. `%v = &~buf.data[~i]` can name the final GEP. If a named address result requires no computation, use a zero-index identity GEP, for example `%v = getelementptr i32, ptr %slot, i64 0`. Never emit `%v = %other`.
 - Ordinary operands read storage at each use. Evaluate extended operands left to right, nested operands before their containing instruction. For an assignment, resolve the destination address before evaluating the RHS, then perform one store. Use explicit LLVM for volatile or atomic accesses.
+
+An explicit type on a managed operand applies to that use alone. Examples include `ptr(%Decl) null`, `%Buffer zeroinitializer`, `%Bytes &s"abc"`, `i32 %value`, `i32 ~item` and `i64 &(add i64 %a, 1)`. Check known types before accepting the assertion. An unannotated native SSA result stays unknown at subsequent uses. To assert the type of an unwrapped instruction, annotate its destination. Native LLVM instructions retain their own typed operands.
 
 Classify direct values by syntax. Support numeric and byte constants, `true`, `false`, `null`, `undef`, `poison`, `zeroinitializer`, applicable `none`, globals, locals, paths, addresses and balanced aggregate constants. Recognize calls before bare globals. In an RHS position treat remaining instruction-shaped text as an LLVM instruction producing a result. LLVM constant expressions beginning with an opcode are outside this shorthand. Use native typed LLVM operands for those cases.
 
@@ -261,7 +263,7 @@ Apply the same checks to XLLC initializers, assignments, explicit annotations, s
 | Top-level `ptr` and any pointer | Accept unchecked in either direction. A destination annotation can refine an opaque result |
 | Two annotated pointers | Except for direct base erasure, require equal element annotations at every level. `ptr(ptr)` and `ptr(ptr(i8))` conflict |
 | Unknown SSA result or unrecognized raw spelling | Defer what cannot be established to LLVM. An unknown value cannot be indexed without a suitable annotation |
-| Literal | Use context for untyped numeric and character widths. `null` is a pointer constant. Leave ordinary numeric interpretation to LLVM |
+| Literal | Use compatible context for numeric and character widths. Require pointer context for `null` and leave native LLVM operands to the assembler |
 
 A **local** `&ref` explicitly reinterprets an existing address. Reject a known non-pointer, but allow a different element annotation. The author is responsible for alignment, object size, lifetime and permitted access. A **reference parameter** instead checks the supplied pointer against the expected address type under the table above. For example `&ref %Buffer ~out` expects `ptr(%Buffer)`, and `&ref [i8] ~data` expects `ptr(i8)`.
 
@@ -336,7 +338,11 @@ The declaration determines the calling convention even when a caller knows the c
 
 A function returning a bare type variable receives a separate output pointer before the ordinary arguments and returns LLVM `void`. Its `&ret` copies the value into that output. Each nested call has its own output slot, including calls whose result is discarded. A concrete caller can load the result as an SSA value. A caller that still sees a bare variable can use the result to initialize or assign storage, supply another by-value argument or return it with `&ret`.
 
-Omit the list when arguments determine every variable. The native compiler uses annotated SSA values, storage paths, their addresses and the results of nested direct calls. A plain `ptr`, `null` or unannotated SSA value cannot establish a pointee. Given `ptr(T)` and an argument of type `ptr(ptr)`, the binding is `T = ptr`. Repeated evidence must agree exactly. Supply explicit types if a call would need its destination or a literal default to determine a variable.
+Omit the list when arguments determine every variable. The native compiler uses annotated SSA values, storage paths, their addresses and the results of nested direct calls. A plain `ptr`, `null` or unannotated SSA value cannot establish a pointee. Given `ptr(T)` and an argument of type `ptr(ptr)`, the binding is `T = ptr`. Repeated known evidence must agree exactly. Supply explicit types if a call would need its destination to determine a variable.
+
+For a managed argument without a known type, decimal integers and enum members default to `i64`, byte characters to `i8`, booleans to `i1` and decimal floating literals to `double`. Named constants retain their category. Terminated strings supply `ptr(i8)`. Counted byte slices default to `{ ptr(i8), i64 }` and can use a compatible named record. A known argument overrides provisional defaults in either order. If only incompatible defaults remain, supply an explicit type. A bare `null`, `zeroinitializer`, `undef`, `poison` or aggregate constant supplies no default.
+
+Integer and character literals can use the requested integer width. For `iN`, accept negative values down to `-2^(N-1)` and nonnegative values through `2^N - 1`. Reject overflow and changes of numeric category. Booleans require `i1`. LLVM validates the spelling and precision of floating operands.
 
 For example, in `@keep(@choose(null, &~items[@next()]))`, the array element determines the missing pointee type. The compiler discovers the element type without evaluating the index. It retains the nested call decision for this statement and evaluates `@next()` once, in argument order.
 
@@ -399,7 +405,7 @@ All dispatch targets above belong to the same loop region. Inserting a local bin
 ```
 
 - Use `&if`, zero or more `&elif` arms and an optional final `&else`. Put `} &elif ... {` and `} &else {` on one line. Each arm has its own scope. Only evaluate a later condition if preceding ones were false.
-- A condition takes a value, ordinary instruction or direct call and must produce `i1`. No outer parentheses or additional type prefix on a simple value. Load mutable booleans just as in other operand positions. A single leading `!` swaps destinations, including for `&elif` and `&while`. It is not a general negation operator. LLVM `and` and `or` are eager.
+- A condition takes a value, ordinary instruction or direct call and must produce `i1`. An explicit operand type must be `i1`. Omit outer parentheses. Load mutable booleans just as in other operand positions. A single leading `!` swaps destinations, including for `&elif` and `&while`. It is not a general negation operator. LLVM `and` and `or` are eager.
 - `&while` evaluates the entire condition on every visit to the header. `&while true` expresses an unconditional loop. `&break` exits the nearest enclosing loop. `&continue` returns to its condition. Both require a loop and terminate the current block.
 - Emit a fallthrough branch only from an open block. If every arm including a final else terminates, leave the region terminated. Do not invent a dangling merge label or a dead continuation. A missing else always leaves a false continuation. Terminate every emitted block, even an unreachable loop exit. After a final `&while true` with no later return, write `unreachable`.
 - Track native labels and terminators in transformed functions. No branch into a structured scope from outside. See [native LLVM compatibility](#native-llvm-compatibility).

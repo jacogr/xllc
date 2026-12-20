@@ -59,7 +59,7 @@ define internal ptr(%Type) @type.canonical(&ref %Type ~typ) {
 ; Keep argument use sites separate from the captured type's declaration span.
 %Layout = &type { size: %Str, alignment: %Str }
 %TypeArgument = &type {
-	typ: ptr(%Type), origin: %Span, conflict: ptr(%Type), other: %Span, layout: %Layout
+	typ: ptr(%Type), origin: %Span, provisional: i1, conflict: ptr(%Type), other: %Span, layout: %Layout
 }
 
 ; Reference parameters and storage addresses borrow the same stable object
@@ -297,7 +297,7 @@ define internal i1 @type.members(&ref %Type.Parser ~parser, &ref %Type ~out, &re
 }
 
 ; Return the decimal prefix length, including for compact LLVM forms like 2xi8.
-define private i64 @type.digits(&unpack %Str %word) {
+define internal i64 @type.digits(&unpack %Str %word) {
 	~n: i64 = 0
 	; Stop before the x separator or any unrelated native spelling.
 	&while icmp ult i64 ~n, %word.len {
@@ -541,13 +541,18 @@ define private %Str @type.normal_count(&unpack %Str %digits) {
 
 ; Direct templates expose variables through invariant positions. Keep the
 ; first candidate and first disagreement until every argument has been seen.
-define private void @type.capture(&ref %TypeArgument ~arg, &ref %Type ~actual, %Span %origin) {
+define internal void @type.capture(&ref %TypeArgument ~arg, &ref %Type ~actual, %Span %origin, i1 %provisional) {
+	; Established argument evidence supersedes every competing default.
+	&if and i1 ~arg.provisional, &(xor i1 %provisional, true) { ~arg = zeroinitializer }
 	; The entire actual subtree is evidence, including a bare opaque pointer.
 	&if icmp eq ptr ~arg.typ, null {
 		~arg.typ = &~actual
+		~arg.provisional = %provisional
 		~arg.origin = %origin
 		ret void
 	}
+	; A weaker literal cannot conflict with a known argument.
+	&if icmp ne i1 ~arg.provisional, %provisional { ret void }
 	; Later arguments must not overwrite either side of the first conflict.
 	&if icmp ne ptr ~arg.conflict, null { ret void }
 	; Assignment's outer pointer relaxation never applies within a captured type.
@@ -564,7 +569,7 @@ define private i1 @type.walk(&ref %Type ~left, &ref %Type ~right, ptr(%Generics)
 	&if and i1 &(icmp ne ptr ~args, null), &(icmp eq i32 ~left.kind, &Type.Variable) {
 		; Only the formal variable is substituted, never the incoming evidence.
 		&try @generic.owns(~a, ~left.variable)
-		@type.capture(&~args[~left.variable[].ordinal], &~right, %origin)
+		@type.capture(&~args[~left.variable[].ordinal], &~right, %origin, false)
 		&ret true
 	}
 	; Distinct constructors cannot represent the same annotation.
@@ -706,4 +711,21 @@ define internal i1 @type.accept(&ref %Type ~left, &ref %Type ~right, ptr(%Generi
 ; Ordinary assignment and final validation never change selected bindings.
 define internal i1 @type.compatible(&ref %Type ~left, &ref %Type ~right) {
 	&ret @type.accept(&~left, &~right, null, null, zeroinitializer)
+}
+
+; Recognize integer widths independently of signedness.
+define internal i1 @type.integer(&unpack %Str %word) {
+	; Unknown and reference-only types can have no LLVM spelling.
+	&if icmp ult i64 %word.len, 2 { &ret false }
+	; Other scalar types are not integers.
+	&if icmp ne i8 %word.data[0], 'i' { &ret false }
+	&ret @type.scalar(%word)
+}
+
+; Collection and statement dispatch must agree on every possible leading type.
+; An SSA name may also start a path or receiver, which operand parsing resolves.
+define internal i1 @type.operand_start(&unpack %Str %word) {
+	; Named types, aliases and balanced type constructors have distinct openers.
+	&if icmp ne i64 &(@str.find_byte(&s"%[{<", %word.data[0])), -1 { &ret true }
+	&ret or i1 &(@type.scalar(%word)), &(@str.equal(%word, &s"ptr"))
 }

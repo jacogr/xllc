@@ -59,8 +59,8 @@ define internal i1 @resolve.extent(&ref %Module ~module, &ref %Diagnostics ~item
 	&ref ~symbol: %Symbol = &~module.symbols.data[%id]
 	; Never interpret the authored byte expression as a decimal operand.
 	&if icmp eq ptr ~module.data[~symbol.decl].literal[].bytes, null {
-		; Collected scalar values are nonempty integers or booleans.
-		&if icmp ult i8 &(sub i8 ~symbol.value.data[0], '0'), 10 {
+		; Exclude decimal floating constants even when they start with digits.
+		&if icmp eq i64 &(@type.digits(~symbol.value)), ~symbol.value.len {
 			~out = ~symbol.value
 			&ret true
 		}
