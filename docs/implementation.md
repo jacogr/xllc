@@ -13,14 +13,14 @@ The [bootstrap contract](bootstrap.md) defines the scope of these eight incremen
 
 | ID | Depends on | Deliverable | Acceptance evidence |
 |---|---|---|---|
-| B1 | — | Bootstrap driver and build infrastructure | Build one native LLVM fixture and run it through the minimal test harness. |
-| B2 | B1 | Source scanning and declaration indexing | Keep declaration, header and body spans. Exercise balanced multiline input and raw gaps. |
-| B3 | B2 | Types and function headers | Lower annotated signatures and named fields, including forward references. |
-| B4 | B3 | Variables and materialization | Buffer functions, hoist slots and evaluate initializers and nested instructions once. |
-| B5 | B4 | Storage access and references | Exercise aliasing, indexing, unpacking and the difference between pointer and array views. |
-| B6 | B4 | Structured control flow | Run loops and conditionals without double terminators or empty final merge blocks. |
-| B7 | B4 | Literals and allocation size | Check byte lengths, slice backing and LLVM-computed allocation size. |
-| B8 | B5, B6, B7 | Shorthand calls and integration | Build and execute the scanner and buffer examples with expected results 2 and 42. |
+| [B1](https://github.com/jacogr/xllc/issues/2) | — | Bootstrap driver and build infrastructure | Build one native LLVM fixture and run it through the minimal test harness. |
+| [B2](https://github.com/jacogr/xllc/issues/3) | B1 | Source scanning and declaration indexing | Keep declaration, header and body spans. Exercise balanced multiline input and raw gaps. |
+| [B3](https://github.com/jacogr/xllc/issues/4) | B2 | Types and function headers | Lower annotated signatures and named fields, including forward references. |
+| [B4](https://github.com/jacogr/xllc/issues/5) | B3 | Variables and materialization | Buffer functions, hoist slots and evaluate initializers and nested instructions once. |
+| [B5](https://github.com/jacogr/xllc/issues/6) | B4 | Storage access and references | Exercise aliasing, indexing, unpacking and the difference between pointer and array views. |
+| [B6](https://github.com/jacogr/xllc/issues/7) | B4 | Structured control flow | Run loops and conditionals without double terminators or empty final merge blocks. |
+| [B7](https://github.com/jacogr/xllc/issues/8) | B4 | Literals and allocation size | Check byte lengths, slice backing and LLVM-computed allocation size. |
+| [B8](https://github.com/jacogr/xllc/issues/9) | B5, B6, B7 | Shorthand calls and integration | Build and execute the scanner and buffer examples with expected results 2 and 42. |
 
 B3 records parameter modes. B4 emits mutable copies and B5 binds references and extracts named fields. B5, B6 and B7 share B4's operand machinery but can be tested independently. Keep the test runner small and use valid inputs throughout.
 
