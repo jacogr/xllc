@@ -16,6 +16,17 @@ define private i1 @pilot.create(&ref %Type.Parser ~parser, &ref %Parameter ~arg)
 	&ret true
 }
 
+; Check the original live descriptor and arena cursor after each rejection.
+define private i1 @pilot.unchanged(&ref %Arena ~arena, &ref %Parameter ~arg, ptr(%Type) %old, ptr(%Arena.Block) %head, i64 %used) {
+	; A rejection must leave ownership with the same arena block.
+	&try icmp eq ptr ~arena.head, %head
+	; No bump allocation may escape a rejected request.
+	&try icmp eq i64 ~arena.head[].used, %used
+	; Check the original pointer before reading its initialized child.
+	&try icmp eq ptr ~arg.expected, %old
+	&ret icmp eq ptr %old[].children, &~arg.typ
+}
+
 ; Check that unsupported requests never replace a live output or advance the arena.
 define private i1 @pilot.arena(&ref %Arena ~arena) {
 	~parser: %Type.Parser = zeroinitializer
@@ -30,31 +41,35 @@ define private i1 @pilot.arena(&ref %Arena ~arena) {
 	&try icmp eq i64 %old[].len, 1
 	; Zero initialization must clear the optional record pointer.
 	&try icmp eq ptr %old[].sequence, null
+	%head = ~arena.head
 	%used = ~arena.head[].used
 	&ref ~empty: ptr([0 x i8]) = &~arg.expected
 	&ref ~wide: ptr(<4 x i32>) = &~arg.expected
 	; Only reinterpret the slot for rejected requests, never dereference the aliases.
 	&try !@arena.create(&~arena, &~empty)
 	; The empty layout must not publish null over a valid result.
-	&try icmp eq ptr ~arg.expected, %old
+	&try @pilot.unchanged(&~arena, &~arg, %old, %head, %used)
 	; Ensure the host vector really does exceed the supported alignment.
 	&try icmp ugt i64 &alignof(<4 x i32>), 8
 	; Refuse the over-aligned layout before attempting to allocate.
 	&try !@arena.create(&~arena, &~wide)
 	; Check the over-aligned failure independently of the overflow path.
-	&try icmp eq ptr ~arg.expected, %old
+	&try @pilot.unchanged(&~arena, &~arg, %old, %head, %used)
 	; Inject the maximum stride through the uniform ABI to overflow arena rounding.
 	&try !call i1 @arena.create(ptr &~arena, ptr &~arg.expected, i64 &Array.Max, i64 1)
 	; The raw null return must not overwrite the old record.
-	&try icmp eq ptr ~arg.expected, %old
-	&ret icmp eq i64 ~arena.head[].used, %used
+	&ret @pilot.unchanged(&~arena, &~arg, %old, %head, %used)
 }
 
 ; Check pointer and element capacity immediately after each rejected request.
 define private i1 @pilot.same(&ref %Bindings ~bindings, ptr %old, i64 %cap) {
 	; A failed reserve must leave the caller owning the original allocation.
 	&try icmp eq ptr ~bindings.data, %old
-	&ret icmp eq i64 ~bindings.cap, %cap
+	; Capacity is counted in records even after a byte-count failure.
+	&try icmp eq i64 ~bindings.cap, %cap
+	; No rejected request can publish a longer live prefix.
+	&try icmp eq i64 ~bindings.len, 1
+	&ret @str.equal(~bindings.data[0].name, &s"first")
 }
 
 ; Exercise invalid element shapes both with spare space and when growth is required.
