@@ -30,13 +30,13 @@ define private i1 @call.error(&ref %FunctionEmitter ~work, %Span %site, %Span %d
 ; Show source pointer annotations even when both LLVM spellings are ptr.
 define private i1 @call.describe(&ref %FunctionEmitter ~work, &ref %Type ~typ) {
 	; Synthesized address types may have only a use span of their own.
-	&if icmp ne ptr ~typ.element, null {
+	&if icmp ne ptr ~typ.children, null {
 		; Reference expectations and captured addresses share this representation.
 		&if icmp eq i32 ~typ.kind, &Type.Pointer {
 			; The element occurrence retains its original source type.
 			&try @buffer.append(&~work.scratch, &s"ptr(")
 			; Preserve nested pointer annotations and named identities.
-			&try @buffer.append(&~work.scratch, @span.bytes(~work.inputs.sources, ~typ.element[].span))
+			&try @buffer.append(&~work.scratch, @span.bytes(~work.inputs.sources, ~typ.children[].span))
 			&ret @buffer.append(&~work.scratch, &s")")
 		}
 	}

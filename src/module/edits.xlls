@@ -81,24 +81,19 @@ define private i1 @edits.incoming(&ref %Edits ~edits, %Span %site, i64 %depth) {
 ; Locate only pointer annotations recorded by the type parser. The ordinary
 ; token walk must still see literal uses inside native siblings of this type.
 define private i1 @edits.type(&ref %Edits ~edits, &ref %Type ~typ, i64 %start) {
-	; Named references and native leaves have no nested source occurrences.
-	&if icmp ne ptr ~typ.element, null {
-		; An annotated pointer erases its entire pointee in one edit.
-		&if icmp eq i32 ~typ.kind, &Type.Pointer {
-			; Match the opener even when the preceding word includes a compact count.
-			%inside = icmp ugt i64 %start, ~typ.span.start
-			&if and i1 %inside, &(icmp ult i64 %start, ~typ.span.end) {
-				&ret @edits.pointer(&~edits, ~typ.span, ~typ.llvm)
-			}
-			&ret true
+	; An annotated pointer erases its entire pointee in one edit.
+	&if icmp eq i32 ~typ.kind, &Type.Pointer {
+		; Match the opener even after a compact count without touching bare ptr.
+		%inside = icmp ugt i64 %start, ~typ.span.start
+		&if and i1 %inside, &(icmp ult i64 %start, ~typ.span.end) {
+			&ret @edits.pointer(&~edits, ~typ.span, ~typ.llvm)
 		}
-		; Array, vector and packed wrappers retain their original delimiters.
-		&ret @edits.type(&~edits, ~typ.element, %start)
+		&ret true
 	}
 	~i: i64 = 0
-	; Only one inline member can contain this token.
+	; Only one child can contain this token, including in unary wrappers.
 	&while icmp ult i64 ~i, ~typ.len {
-		&ref ~member: %Type = &~typ.members[~i]
+		&ref ~member: %Type = &~typ.children[~i]
 		; Source order lets us stop at the first possible enclosing member.
 		&if icmp ult i64 %start, ~member.span.end {
 			&ret @edits.type(&~edits, &~member, %start)

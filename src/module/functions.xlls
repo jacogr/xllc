@@ -78,17 +78,8 @@ define private i1 @function.interface(&ref %Type.Parser ~parser, &ref %Parameter
 		&ret true
 	}
 	~arg.abi = &s"ptr"
-	~arg.expected = @arena.alloc(~parser.arena, 1, &sizeof(%Type))
-	; A reference adds one stable pointer descriptor around its object.
-	&try icmp ne ptr ~arg.expected, null
-	~arg.expected[] = zeroinitializer
-	~arg.expected[].kind = &Type.Pointer
-	~arg.expected[].llvm = ~arg.abi
-	~arg.expected[].span = ~arg.typ.span
-	~arg.expected[].element = &~arg.typ
-	; Views address their first element directly, without an array object.
-	&if icmp eq i32 ~arg.typ.kind, &Type.View { ~arg.expected[].element = ~arg.typ.element }
-	&ret true
+	~arg.expected = @type.address(~parser.arena, &~arg.typ, ~arg.typ.span)
+	&ret icmp ne ptr ~arg.expected, null
 }
 
 ; Native attributes may contain nested types, but a top-level binding or

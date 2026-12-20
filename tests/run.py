@@ -1111,6 +1111,10 @@ def native_resolve():
 		"%Node = &type { next: ptr(%Link), bytes: [&Size.Count x ptr(%Raw)] }\n"
 		"declare { [&Size.Count x ptr(%Node)], ptr } @forward([&Size.Count x ptr(%Link)],\n"
 		"  &ref [&Length x i8], &ref [[&Length x i8]])\n"
+		# Compare the same nested children under packed, inline and counted wrappers.
+		"declare void @wrappers(<{ [&Size.Count x ptr(i8)] }>, <{ [004x ptr(i8)] }>,\n"
+		"  { { [4 x ptr(i8)] } }, <{ [4 x ptr] }>, <{ [5 x ptr(i8)] }>,\n"
+		"  <4 x ptr(i8)>, [4 x ptr(i8)], { i8, i32 }, { i32, i8 })\n"
 		"declare void @compare(ptr, ptr(i8), ptr(ptr), ptr(ptr(i8)), i8, i32, %A, %B,\n"
 		"  { ptr }, { ptr(i8) }, <4 x i8>, <vscale x &Size.Count x i8>, opaque_native, float)\n"
 		'declare void @"P\\61ir"(%"Pair", %"P\\61ir", %0, %"0", %"\\30", %Quoted)\n'

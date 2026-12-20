@@ -53,14 +53,14 @@ define private i1 @check(&ref %Context ~ctx, &ref %ModuleEmitter ~parent, &ref %
 	; Extraction publishes typed results in the SSA namespace.
 	&try icmp ne ptr ~field, null
 	; The field's source element survives ABI erasure.
-	&try icmp ne ptr ~field[].typ[].element, null
+	&try icmp ne ptr ~field[].typ[].children, null
 	; Check the actual pointee rather than just the outer pointer.
-	&try @str.equal(~field[].typ[].element[].llvm, &s"i8")
+	&try @str.equal(~field[].typ[].children[].llvm, &s"i8")
 	~typed: ptr(%Definition) = @definitions.find(&~work.definitions, &s"%q")
 	; The explicit annotation is retained without opcode inference.
 	&try icmp ne ptr ~typed, null
 	; An annotated native result retains its structural element.
-	&try icmp ne ptr ~typed[].typ[].element, null
+	&try icmp ne ptr ~typed[].typ[].children, null
 	; A plain untyped instruction should not occupy a definition slot.
 	&try icmp eq ptr &(@definitions.find(&~work.definitions, &s"%sum")), null
 	; A dotted native result can conflict with a later unpack.

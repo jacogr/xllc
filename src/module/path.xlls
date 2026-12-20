@@ -187,7 +187,7 @@ define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object,
 		}
 	}
 	; Opaque pointers cannot determine the stride or the final load type.
-	&if icmp eq ptr ~typ.element, null {
+	&if icmp eq ptr ~typ.children, null {
 		&ret @diagnostics.error(~work.inputs.diagnostics, %group, &s"missing_element_annotation", &s"opaque pointer has no element annotation", &s"annotate the pointer as ptr(T) or use explicit LLVM")
 	}
 	; Capture a stored pointer before evaluating any effects in the index.
@@ -201,7 +201,7 @@ define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object,
 	~index: %Str
 	; All prerequisites for this index precede the next path step.
 	&try @path.index(&~work, %group, %pointer, &~width, &~index)
-	~object.type = ~typ.element
+	~object.type = ~typ.children
 	~base: %Str = ~object.type[].llvm
 	; Fixed arrays retain their full object type for the first GEP index.
 	&if %array { ~base = ~typ.llvm }

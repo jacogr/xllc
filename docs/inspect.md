@@ -139,7 +139,7 @@ Resolve interface uses such as `[&Buffer.InitialCapacity x i8]` against the comp
 
 ## Source type occurrences
 
-Keep each occurrence's original span for inspection and diagnostics. In `type.xlls` distinguish six cases. In `typedef.xlls` keep the named definitions and ordered field records. Store the root `%Type` inline in each field, parameter and function result. Allocate nested element records in the compilation arena. A parser taking `&ref %Type ~out` fills either location directly. Reserve kind zero for an unknown type. A known opaque pointer instead has pointer kind with no element.
+Keep each occurrence's original span for inspection and diagnostics. In `typedef.xlls` keep the named definitions and ordered field records. Store the root `%Type` inline in each field, parameter and function result. Allocate each ordered `children` array in its final arena storage. Only arrays and vectors allocate a `%TypeSequence` with the original count span and resolved decimal extent. A parser taking `&ref %Type ~out` fills either location directly. Reserve kind zero for an unknown type. A known opaque pointer instead has pointer kind with no element.
 
 Resolve each occurrence in its final storage before sharing it. A shallow copy would share nested records while duplicating the root's unresolved state. Treat resolved descriptors as immutable. Later bindings and expression results can borrow pointers to stable types. Never retain addresses into resizable arrays across growth. Give generated types storage lasting through their last use and preserve the originating expression span for diagnostics.
 
@@ -150,9 +150,11 @@ Resolve each occurrence in its final storage before sharing it. A shallow copy w
 | Fixed array | Retain the count and immediate element. Recursively lower the element and index through the array object. |
 | View | Retain the element only for a directly referenced `&ref` view. Index from the supplied base. |
 | Named | Keep the name span. Resolve to a stable definition after collection. Native named types have no XLLC field names. |
-| Inline aggregate | Revisit balanced member spans for annotation lowering, resolution and comparison. Preserve native syntax including packed forms. Apply the same scanning approach to supported vector wrappers. |
+| Inline aggregate | Store one child per member in declaration order, including zero children for an empty struct. |
+| Packed | Keep the braced structure as one child. Its outer wrapper remains distinct from an ordinary single-member struct. |
+| Vector | Keep the element as one child, retain the scalable flag and compare the normalized count. |
 
-Follow element links when resolving nested annotations. Stop at a named definition's identity. Resolve its own fields independently so recursive pointer types terminate. Preserve forward references and distinguish a missing managed name from a native definition without named fields.
+Traverse children in order when resolving nested annotations. Inspection JSON retains the `aggregate` kind for inline structures, packed wrappers and vectors. Inline structures expose `members`, while wrappers expose `element`. Stop at a named definition's identity. Resolve its own fields independently so recursive pointer types terminate. Preserve forward references and distinguish a missing managed name from a native definition without named fields.
 
 Separate structural equality from [assignment compatibility](language.md#annotation-propagation-and-compatibility). Apply the unchecked opaque pointer rule only at the outermost comparison. Compare nested annotations strictly and named types by resolved identity. Preserve unknown native spellings for LLVM. Leave layout to LLVM and defer interning.
 

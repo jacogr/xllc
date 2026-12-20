@@ -42,20 +42,20 @@ define private i1 @resolve.symbols(&ref %Diagnostics ~items, &ref %Symbols ~symb
 
 ; Borrow the computed decimal while retaining the original use-site count span.
 define private i1 @resolve.count(&ref %Type.Parser ~parser, &ref %Module ~module, &ref %Type ~typ) {
-	%word = @span.bytes(~parser.sources, ~typ.count)
+	%word = @span.bytes(~parser.sources, ~typ.sequence[].count)
 	&unpack %word
 	%id = @module.find_symbol(&~module, @str.slice(%word, 1, %word.len))
 	; Diagnose the use, including a reference from an earlier file.
 	&if icmp eq i64 %id, -1 {
-		&ret @diagnostics.error(~parser.diagnostics, ~typ.count, &s"unknown_symbolic_count", &s"unknown symbolic count", &s"declare the constant or enum member")
+		&ret @diagnostics.error(~parser.diagnostics, ~typ.sequence[].count, &s"unknown_symbolic_count", &s"unknown symbolic count", &s"declare the constant or enum member")
 	}
 	%value = ~module.symbols.data[%id].value
 	&unpack %value
 	; Validated literal values can also be negative or boolean.
 	&if icmp uge i8 &(sub i8 %value.data[0], '0'), 10 {
-		&ret @diagnostics.error(~parser.diagnostics, ~typ.count, &s"invalid_symbolic_count", &s"invalid symbolic count", &s"use a nonnegative integer")
+		&ret @diagnostics.error(~parser.diagnostics, ~typ.sequence[].count, &s"invalid_symbolic_count", &s"invalid symbolic count", &s"use a nonnegative integer")
 	}
-	~typ.extent = %value
+	~typ.sequence[].extent = %value
 	&ret true
 }
 
@@ -71,31 +71,25 @@ define internal i1 @resolve.type(&ref %Type.Parser ~parser, &ref %Module ~module
 		}
 		&ret true
 	}
-	%counted = icmp ne i64 ~typ.count.end, 0
-	; Numeric extents were already borrowed during parsing.
-	&if and i1 %counted, &(icmp eq i64 ~typ.extent.len, 0) {
-		; Resolve this use before any nested count for source-order diagnostics.
-		&try @resolve.count(&~parser, &~module, &~typ)
-	}
-	; Erased pointers still carry source elements that may need resolution.
-	&if icmp ne ptr ~typ.element, null {
-		; Finish the child before using scratch to reconstruct the parent.
-		&try @resolve.type(&~parser, &~module, ~typ.element)
-		; A reference view deliberately has no standalone value spelling.
-		&if icmp eq i32 ~typ.kind, &Type.View { &ret true }
-		; Leave previously lowered pointers and arrays untouched.
-		&if icmp ne i64 ~typ.llvm.len, 0 { &ret true }
-		&ret @type.lower(&~parser, &~typ, ~typ.element, 1)
+	; Resolve a symbolic extent before its children for source-order diagnostics.
+	&if icmp ne ptr ~typ.sequence, null {
+		; Numeric extents were already borrowed during parsing.
+		&if icmp eq i64 ~typ.sequence[].extent.len, 0 {
+			; Preserve the original count span after computing its value.
+			&try @resolve.count(&~parser, &~module, &~typ)
+		}
 	}
 	~i: i64 = 0
-	; Inline members retain their own source occurrences after lowering.
+	; Erased pointers and views still need their nested annotations resolved.
 	&while icmp ult i64 ~i, ~typ.len {
 		; Resolve every annotation even when the member ABI is already known.
-		&try @resolve.type(&~parser, &~module, &~typ.members[~i])
+		&try @resolve.type(&~parser, &~module, &~typ.children[~i])
 		~i = add i64 ~i, 1
 	}
-	; Only a pending inline aggregate requires another spelling.
-	&if icmp eq i64 ~typ.llvm.len, 0 { &ret @type.lower(&~parser, &~typ, ~typ.members, ~typ.len) }
+	; Reference views have no standalone value spelling.
+	&if icmp eq i32 ~typ.kind, &Type.View { &ret true }
+	; Rebuild only pending wrappers after resolving every child.
+	&if icmp eq i64 ~typ.llvm.len, 0 { &ret @type.lower(&~parser, &~typ) }
 	&ret true
 }
 

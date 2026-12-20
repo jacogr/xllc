@@ -51,7 +51,7 @@ define private i1 @test.interfaces(&ref %Context ~ctx) {
 	; The object expectation is a pointer to the entire pointer slot.
 	&try icmp eq i32 ~obj.expected[].kind, &Type.Pointer
 	; The inner pointer retains its own annotation.
-	&try icmp eq ptr ~obj.expected[].element, &~obj.typ
+	&try icmp eq ptr ~obj.expected[].children, &~obj.typ
 	; Check that this level really is a pointer.
 	&try icmp eq i32 ~obj.typ.kind, &Type.Pointer
 	; The view expectation instead points directly to its element.
@@ -59,8 +59,8 @@ define private i1 @test.interfaces(&ref %Context ~ctx) {
 	; Reference permission must preserve the view in the source record.
 	&try icmp eq i32 ~view.typ.kind, &Type.View
 	; A view never introduces another pointer level.
-	&try icmp eq ptr ~view.expected[].element, ~view.typ.element
-	&ret @str.equal(~view.expected[].element[].llvm, &s"i8")
+	&try icmp eq ptr ~view.expected[].children, ~view.typ.children
+	&ret @str.equal(~view.expected[].children[].llvm, &s"i8")
 }
 
 ; Compare the three independent expansion decisions for each definition.
