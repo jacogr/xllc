@@ -36,6 +36,8 @@ build/xllc.bc: Makefile bootstrap/xllc.py $(SOURCES)
 
 # Rebuild both generations together so stale binaries or flags cannot seed a bootstrap.
 bootstrap: Makefile bootstrap/xllc.py $(SOURCES)
+	# Invalidate the previous comparison before any generation can change or fail.
+	$(RM) build/bootstrap/record.json
 	mkdir -p build/bootstrap
 	python3 bootstrap/xllc.py build "$(XLLC_ROOT)" -o build/bootstrap/a.bc
 	$(CLANG) $(LDFLAGS) build/bootstrap/a.bc -o build/bootstrap/a

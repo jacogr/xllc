@@ -173,7 +173,7 @@ Run `make test TEST=native_bootstrap` to exercise this path without an existing 
 
 Run `make test TEST=native_fixpoint LLVM_BIN=/path/to/llvm/bin` to rebuild A and B through `make bootstrap`, compare their expansions of the selected host root byte for byte, and have B build C. The same Clang and link flags produce C. Its expansion must match B’s. Both B and C build and execute control, include and storage fixtures and must reject invalid source and invalid LLVM IR at the expected locations while preserving existing output.
 
-Inspect `build/bootstrap/a.ll`, `b.ll` and `c.ll` at the reported first differing byte on failure. A successful comparison writes `build/bootstrap/record.json` with the selected root, revision when available, source hashes in include order, target, tool versions, link flags, comparison commands, IR hashes and fixture results. CI runs this check on a fresh checkout before the default build. The full suite also runs it.
+Inspect `build/bootstrap/a.ll`, `b.ll` and `c.ll` at the reported first differing byte on failure. A successful comparison writes `build/bootstrap/record.json` with the selected root, revision when available, source hashes in include order, target, tool versions, link flags, comparison commands, IR hashes and fixture results. Every bootstrap invalidates the previous record before replacing artifacts. CI runs this check on a fresh checkout before the default build. The full suite also runs it.
 
 ## Shared tests
 

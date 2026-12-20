@@ -2782,6 +2782,14 @@ exec "$INTERPRETER" "$@"
 				# Exercise the linked compiler without running the separate fixpoint comparison.
 				sys.exit(f"native_bootstrap: invalid compiler {name}: {result}")
 
+		# A failed first link never reaches the comparison harness.
+		record = root / "build/bootstrap/record.json"
+		record.write_text('{"previous": true}\n')
+		failed = subprocess.run([*args, "CLANG=false"], cwd=root, env=env, capture_output=True, timeout=120)
+		if not failed.returncode or record.exists():
+			# A prior success must not describe a partially rebuilt generation.
+			sys.exit(f"native_bootstrap: stale comparison after link failure: {failed}")
+
 
 def native_cli():
 	"""Check the native driver's exit status and keep both output streams distinct."""
