@@ -221,14 +221,18 @@ def check_append(ir):
 	"""Prove snapshot order even when the host allocator grows in place."""
 	body = ir.split(b"define internal i1 @array.append(", 1)[1].split(b"}", 1)[0]
 	before, after = body.split(b"call i1 @array.grow(")
-	copies = rb"call void @llvm\.memmove\.p0\.p0\.i64\(ptr (\S+), ptr (\S+), i64 %xllc\.size\.T, i1 false\)"
+	copies = rb"call void @llvm\.memmove\.p0\.p0\.i64\(ptr (\S+), ptr (\S+), i64 %xllc\.size\.(?:T|0), i1 false\)"
 	first = re.findall(copies, before)
 	last = re.findall(copies, after)
 	if len(first) != 1 or len(last) != 1 or first[0][1] != b"%xllc.arg.1" or last[0][1] != first[0][0]:
 		# The post-growth copy must read the pre-growth snapshot, never the source.
 		sys.exit("generic_reserve: missing independent append snapshot")
-	load = after.find(b"load ptr,")
-	slot = after.find(last[0][0] + b" = getelementptr i8,")
+	fresh = re.search(rb"(%\S+) = load ptr,", after)
+	if fresh is None:
+		# Growth can invalidate every earlier pointer into the buffer.
+		sys.exit("generic_reserve: missing data reload")
+	load = fresh.start()
+	slot = after.find(last[0][0] + b" = getelementptr i8, ptr " + fresh[1] + b",")
 	copy = after.find(b"call void @llvm.memmove")
 	if not 0 <= load < slot < copy < after.find(b"store i64 ") or b"store i64 " in before:
 		# Reacquire the data address before copying and publish the length last.
@@ -318,7 +322,11 @@ define void @probe(%Cell %value, ptr(%Cell) %p, ptr %opaque, &ref %Cell ~slot) {
 
 def generic_storage():
 	"""Verify entry-only allocation and runtime byte addressing in the loop."""
-	ir = run_example("generic_storage", 42, builder=bootstrap)
+	check_storage(run_example("generic_storage", 42))
+
+
+def check_storage(ir):
+	"""Require the same erased storage invariants in both translators."""
 	if ir.count(b"declare void @llvm.memmove.p0.p0.i64(") != 1:
 		# All erased operations share one intrinsic declaration.
 		sys.exit("generic_storage: missing or duplicate memmove")
@@ -330,7 +338,8 @@ def generic_storage():
 	if b"@llvm.memmove" in entry or loop.count(b"@llvm.memmove") != 4:
 		# The initializer runs inside the loop and self-assignment is a legal copy.
 		sys.exit("generic_storage: incorrect copy placement")
-	for fragment in (b"sext i32 %back to i64", b"trunc i128 1 to i64", b"sext i8 -1 to i64",
+	for fragment in (b"@llvm.memmove.p0.p0.i64(ptr %xllc.arg.0, ptr %xllc.arg.0,",
+			b"getelementptr i8, ptr %slot, i64 0", b"sext i32 %back to i64", b"trunc i128 1 to i64", b"sext i8 -1 to i64",
 			b"%slot = getelementptr i8,", b"getelementptr ptr, ptr %table, i32 0"):
 		# The signed byte path must coexist with ordinary typed pointer indexing.
 		if fragment not in ir:
@@ -2543,6 +2552,58 @@ def native_generic_evidence():
 			sys.exit(f"native_generic_evidence: wrong diagnostic for {call}: {result}")
 
 
+def native_erased():
+	"""Check runtime strides, overlap-safe copies and reference append publication."""
+	driver = build / "xllc"
+	for path, expected, verify in (
+		(Path("tests/run/generic_storage.xlls"), 42, check_storage),
+		(Path("tests/fixtures/pilot/append.xlls"), 0, check_append),
+	):
+		# Execute the same native IR whose instruction order was checked.
+		ir = subprocess.check_output([driver, "expand", path], timeout=15)
+		verify(ir)
+		output = build / f"native-{path.stem}.bc"
+		subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
+		if subprocess.run([llvm / "lli", output], timeout=15).returncode != expected:
+			# Identify the failing fixture without dumping its included compiler modules.
+			sys.exit(f"native_erased: wrong result for {path}")
+
+	source = build / "erased-cases.xlls"
+	header = "&generic T, U\ndefine void @probe(&ref T ~a, &ref U ~b, ptr(T) %p, i32 ~fixed, &ref [T] ~view) {\n"
+	for statement, code, site in (
+		("~a = ~b", "incompatible_erased_copy", "~b"),
+		("~a = ~fixed", "incompatible_erased_copy", "~fixed"),
+		("~a = &~a", "erased_value", "&~a"),
+		("~a = add i32 1, 2", "erased_value", "add i32 1, 2"),
+		("~a = %p", "invalid_ssa_address", "%p"),
+		("~a = ~view[]", "invalid_dereference", "[]"),
+		("~tmp: T = ~tmp", "unknown_binding", "~tmp"),
+		("%v = %p[]", "erased_value", "%p[]"),
+	):
+		# No source can rely on byte size alone or on a direct erased register.
+		source.write_text(header + statement + "\nret void\n}\n")
+		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+		error, = report(result, 1)["diagnostics"]
+		if error["code"] != code or selected(source.read_bytes(), error["location"]) != site or not error.get("help"):
+			# The original path must remain selectable after address lowering.
+			sys.exit(f"native_erased: {statement}: {error}")
+
+	source.write_text(header + "%address = &%p[]\nret void\n}\n")
+	ir = subprocess.check_output([driver, "expand", source], timeout=15)
+	if b"@llvm.memmove" in ir or b"%address = getelementptr i8, ptr %p, i64 0" not in ir:
+		# Naming the pointee requires neither a copy nor a dynamic stride.
+		sys.exit(f"native_erased: unexpected address lowering: {ir!r}")
+	for name in ("llvm.memmove.p0.p0.i64", '"llvm.memmove.p0.p0.i64"', r'"\6Clvm\2ememmove.p0.p0.i64"'):
+		# An equivalent native declaration may appear after the first use.
+		declaration = f"declare void @{name}(ptr, ptr, i64, i1 immarg)\n"
+		source.write_text(header + "~a = ~a\nret void\n}\n" + declaration)
+		ir = subprocess.check_output([driver, "expand", source], timeout=15)
+		if declaration.encode() not in ir or ir.count(b"declare void @") != 1:
+			# Preserve quoted original bytes and avoid duplicate intrinsic symbols.
+			sys.exit(f"native_erased: changed declaration: {ir!r}")
+		subprocess.run([llvm / "llvm-as", "-o", build / "erased-decl.bc"], input=ir, check=True, timeout=15)
+
+
 def native_slots():
 	"""Check entry-only allocation and per-visit initialization independently."""
 	driver = build / "xllc"
@@ -4098,7 +4159,7 @@ def main():
 			constants, constants_errors, native_cli, native_stats, native_machine_report, native_check, native_depfile, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_allocation,
+			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:

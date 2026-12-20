@@ -9,6 +9,7 @@
 &include "../source/span.xlls"
 &include "bindings.xlls"
 &include "emitter.xlls"
+&include "erased.xlls"
 &include "lexical.xlls"
 &include "parameters.xlls"
 &include "typedef.xlls"
@@ -87,7 +88,7 @@ define private i1 @path.integer(&unpack %Str %word) {
 }
 
 ; Materialize one index after capturing the current base address.
-define private i1 @path.index(&ref %FunctionEmitter ~work, %Span %group, i1 %pointer, &ref %Str ~width, &ref %Str ~index) {
+define private i1 @path.index(&ref %FunctionEmitter ~work, %Span %group, i1 %pointer, &ref %Type ~element, &ref %Str ~width, &ref %Str ~index) {
 	~parser: %Type.Parser = @type.init(~work.inputs.sources, ~work.inputs.diagnostics, &~work.arena)
 	~parts: %Type.Parts
 	; Trim comments while preserving nested operand boundaries.
@@ -127,6 +128,13 @@ define private i1 @path.index(&ref %FunctionEmitter ~work, %Span %group, i1 %poi
 			&ret @diagnostics.error(~parser.diagnostics, ~parts.span, &s"invalid_index_type", &s"index type differs from explicit width", &s"match the index width or convert the value explicitly")
 		}
 		~width = ~value.type[].llvm
+	}
+	; Empty brackets already selected offset zero without evaluating an index.
+	&if @type.runtime_sized(&~element) {
+		; Only an erased element needs an explicit signed byte displacement.
+		&try @erased.offset(&~work, &~element, %group, ~width, ~value.value, &~index)
+		~width = &s"i64"
+		&ret true
 	}
 	~index = ~value.value
 	&ret true
@@ -191,8 +199,6 @@ define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object,
 	&if icmp eq ptr ~typ.children, null {
 		&ret @diagnostics.error(~work.inputs.diagnostics, %group, &s"missing_element_annotation", &s"opaque pointer has no element annotation", &s"annotate the pointer as ptr(T) or use explicit LLVM")
 	}
-	; Dynamic indexing needs a runtime stride before a GEP can be emitted.
-	&try @emitter.direct(&~work, ~typ.children, %group)
 	; Discovery consumes the balanced group without executing its index.
 	&if !%emit {
 		~object.type = ~typ.children
@@ -208,9 +214,11 @@ define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object,
 	~width: %Str
 	~index: %Str
 	; All prerequisites for this index precede the next path step.
-	&try @path.index(&~work, %group, %pointer, &~width, &~index)
+	&try @path.index(&~work, %group, %pointer, ~typ.children, &~width, &~index)
 	~object.type = ~typ.children
 	~base: %Str = ~object.type[].llvm
+	; An erased object has only a byte address, even for an explicit dereference.
+	&if @type.runtime_sized(~object.type) { ~base = &s"i8" }
 	; Fixed arrays retain their full object type for the first GEP index.
 	&if %array { ~base = ~typ.llvm }
 	&ret @path.gep(&~work, &~object, ~base, %array, ~width, ~index, %dest, %site)

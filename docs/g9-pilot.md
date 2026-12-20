@@ -74,3 +74,9 @@ Endpoint diffs for `bootstrap/xllc.py` include comments and blank lines. G7 adde
 - Run `make test` with `LLVM_BIN` pointing to the chosen toolchain. All 58 groups passed on LLVM 22.1.8. The focused `TEST=generic_locals` and `TEST=generic_reserve` cases passed on LLVM 16.0.6 and 22.1.8 on arm64 macOS.
 - The append test checks spare capacity, forced growth, header and live record preservation on failure, and retry. The IR check verifies the snapshot before reserve and a fresh destination load before copying and publishing length. Failure uses an unsupported alignment through the raw ABI. Realloc may grow in place and the test does not force allocator exhaustion.
 - Padding and object size must fit the available stack. A snapshot grants no ownership of referenced data. Explicit releases remain in the pilot. No cleanup omission or performance improvement is assumed.
+
+## Native G7 comparison
+
+The [direct-call fixture](../tests/fixtures/pilot/append.xlls) and the [receiver and inference fixture](../tests/fixtures/pilot/collections.xlls) use the same [append checks](../tests/fixtures/pilot/append_checks.xlls). The first runs in both compilers. The second keeps the later syntax in the Python pilot. Each supplies its own append helper and a small adapter for the binding records.
+
+Run `make test TEST=native_erased` to check the native copy order and execute the G7 fixture. The test follows the snapshot from the original source through growth, checks that the destination uses the reloaded data pointer, and requires the length store to follow the copy. A rejected alignment at full capacity must preserve the data pointer, capacity, length and live contents before a successful retry.

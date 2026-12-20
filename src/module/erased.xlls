@@ -1,0 +1,107 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../diagnostics/diagnostic.xlls"
+&include "../lib/buffer.xlls"
+&include "../lib/str.xlls"
+&include "../source/span.xlls"
+&include "bindings.xlls"
+&include "constants.xlls"
+&include "emitter.xlls"
+&include "section.xlls"
+&include "type.xlls"
+
+; Match LLVM's signed index conversion without parsing arbitrarily long width
+; spellings into a machine integer. The caller has validated the decimal digits.
+define private i1 @erased.index(&ref %FunctionEmitter ~work, %Span %site, &unpack %Str %width, %Str %value, &ref %Str ~index) {
+	~bits: i64 = 0
+	~i: i64 = 1
+	; Once wider than 64, later digits cannot change the conversion.
+	&while icmp ult i64 ~i, %width.len {
+		%digit = sub i8 %width.data[~i], '0'
+		~bits = add i64 &(mul i64 ~bits, 10), &(zext i8 %digit to i64)
+		; Avoid overflow even when the native width is invalid for LLVM.
+		&if icmp ugt i64 ~bits, 64 { &break }
+		~i = add i64 ~i, 1
+	}
+	; A full-width operand already has the required representation.
+	&if icmp eq i64 ~bits, 64 {
+		~index = %value
+		&ret true
+	}
+	~op: %Str = &s" = trunc "
+	; Preserve negative indices when widening to pointer width.
+	&if icmp ult i64 ~bits, 64 { ~op = &s" = sext " }
+	; The converted index must survive the subsequent multiplication.
+	&try @name.temp(&~work, &~index)
+	~work.scratch.len = 0
+	; Keep the cast separate from the byte displacement.
+	&try @buffer.append(&~work.scratch, ~index)
+	; Use exactly one conversion for a non-native index width.
+	&try @buffer.append(&~work.scratch, ~op)
+	; Preserve the authored or inferred integer type.
+	&try @buffer.append(&~work.scratch, %width)
+	; Separate the type from its operand.
+	&try @buffer.append(&~work.scratch, &s" ")
+	; Reuse the already evaluated index.
+	&try @buffer.append(&~work.scratch, %value)
+	; Leave the multiplication on its own line.
+	&try @buffer.append(&~work.scratch, &s" to i64\0A\09")
+	&ret @section.generated(&~work.body, @buffer.view(&~work.scratch), %site)
+}
+
+; Scale a materialized element index by the allocation stride, with no overflow
+; flags or bounds claims. The caller emits a plain GEP on the original pointer.
+define internal i1 @erased.offset(&ref %FunctionEmitter ~work, &ref %Type ~element, %Span %site, %Str %width, %Str %value, &ref %Str ~offset) {
+	~index: %Str
+	; Convert before scaling so negative offsets retain their direction.
+	&try @erased.index(&~work, %site, %width, %value, &~index)
+	~size: %Str
+	; Use the stride of the immediate element, including any tail padding.
+	&try @type.layout(&~work, &~element, %site, &~size, null, zeroinitializer)
+	; The address calculation will reuse scratch storage.
+	&try @name.temp(&~work, &~offset)
+	~work.scratch.len = 0
+	; Name the displacement independently of the final pointer.
+	&try @buffer.append(&~work.scratch, ~offset)
+	; All runtime strides use the supported pointer width.
+	&try @buffer.append(&~work.scratch, &s" = mul i64 ")
+	; Scale the normalized signed index.
+	&try @buffer.append(&~work.scratch, ~index)
+	; Separate the two factors.
+	&try @buffer.append(&~work.scratch, &s", ")
+	; An empty element contributes a zero displacement.
+	&try @buffer.append(&~work.scratch, ~size)
+	; Leave the GEP on the next line.
+	&try @buffer.append(&~work.scratch, &s"\0A\09")
+	&ret @section.generated(&~work.body, @buffer.view(&~work.scratch), %site)
+}
+
+; Copy one addressable erased object after both addresses are stable. Distinct
+; binders need not describe the same type even when their layout pairs agree.
+define internal i1 @erased.copy(&ref %FunctionEmitter ~work, &ref %Storage ~target, &ref %Storage ~source, %Span %rhs, %Span %site) {
+	; Compare source identities before losing their annotations to opaque pointers.
+	&if !@type.equal(~target.type, ~source.type) {
+		&ret @diagnostics.error(~work.inputs.diagnostics, %rhs, &s"incompatible_erased_copy", &s"erased copy requires matching storage types", &s"select an object of the same type variable as the destination")
+	}
+	~size: %Str
+	; The byte count excludes alignment padding added by the slot allocator.
+	&try @type.layout(&~work, ~target.type, %site, &~size, null, zeroinitializer)
+	~work.scratch.len = 0
+	; Self-assignment and overlapping ranges both require move semantics.
+	&try @buffer.append(&~work.scratch, &s"call void @llvm.memmove.p0.p0.i64(ptr ")
+	; The destination was captured before evaluating the source.
+	&try @buffer.append(&~work.scratch, ~target.address)
+	; Both addresses use the default address space.
+	&try @buffer.append(&~work.scratch, &s", ptr ")
+	; Read the source without an intermediate erased SSA value.
+	&try @buffer.append(&~work.scratch, ~source.address)
+	; The intrinsic overload uses the incoming i64 byte count.
+	&try @buffer.append(&~work.scratch, &s", i64 ")
+	; Empty objects still evaluate both address expressions.
+	&try @buffer.append(&~work.scratch, ~size)
+	; Ordinary managed assignments are nonvolatile.
+	&try @buffer.append(&~work.scratch, &s", i1 false)")
+	~work.needs_memmove = true
+	&ret @section.generated(&~work.body, @buffer.view(&~work.scratch), %site)
+}

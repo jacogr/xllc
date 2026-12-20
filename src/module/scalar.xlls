@@ -13,6 +13,7 @@
 &include "conditional.xlls"
 &include "constants.xlls"
 &include "emitter.xlls"
+&include "erased.xlls"
 &include "lexical.xlls"
 &include "loops.xlls"
 &include "module.xlls"
@@ -295,17 +296,30 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 	}
 	; Uninitialized declarations must not generate a store.
 	&if icmp ne i64 ~stmt.equal.end, 0 {
-		~value: %Value
 		; An empty RHS has no valid source span of its own.
 		&if icmp eq i64 ~stmt.rhs.end, 0 {
 			&ret @diagnostics.error(~work.inputs.diagnostics, ~stmt.equal, &s"missing_assignment_value", &s"missing assignment value", &s"supply a value after the equals sign")
 		}
-		; A runtime-sized slot has an address but no direct store type.
-		&try @emitter.direct(&~work, ~target.type, ~stmt.rhs)
-		; The new name remains invisible to every initializer operand.
-		&try @value.materialize(&~work, ~stmt.rhs, ~target.type, zeroinitializer, &~value)
-		; The final write remains at the original execution point.
-		&try @storage.store(&~work, &~target, ~value.value, ~stmt.span)
+		; Both paths evaluate the source before publishing a new binding.
+		&if @type.runtime_sized(~target.type) {
+			%rhs = @span.bytes(~work.inputs.sources, ~stmt.rhs)
+			&unpack %rhs
+			; An address operand, literal or instruction is not an object to copy.
+			&if icmp eq i64 &(@str.find_byte(&s"~%", %rhs.data[0])), -1 {
+				&ret @diagnostics.error(~work.inputs.diagnostics, ~stmt.rhs, &s"erased_value", &s"expected an addressable erased source", &s"use addressable storage of the same type or dereference a typed pointer with %p[]")
+			}
+			~source: %Storage
+			; Resolve exactly once after capturing the destination.
+			&try @storage.resolve(&~work, ~stmt.rhs, zeroinitializer, &~source, true)
+			; Copies stay at the execution site, including every loop visit.
+			&try @erased.copy(&~work, &~target, &~source, ~stmt.rhs, ~stmt.span)
+		} &else {
+			~value: %Value
+			; Fixed objects retain the ordinary direct-value checks.
+			&try @value.materialize(&~work, ~stmt.rhs, ~target.type, zeroinitializer, &~value)
+			; The final write remains at the original execution point.
+			&try @storage.store(&~work, &~target, ~value.value, ~stmt.span)
+		}
 	}
 	; Assignment changes the object without replacing its binding.
 	&if !%declare { &ret true }
