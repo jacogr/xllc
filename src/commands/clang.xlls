@@ -1,0 +1,159 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../assembler.xlls"
+&include "workspace.xlls"
+
+; Query a completed regular output without consuming its contents.
+declare i64 @lseek(i32, i64, i32)
+
+; Select the host driver without running a separate discovery process.
+define internal i1 @clang.select(&ref %BuildPlan ~plan) {
+	; Only the Darwin driver consumes a configured SDK root.
+	&if icmp eq i32 &System.IsDarwin, 1 {
+		%sdk = @getenv(&"SDKROOT")
+		; Absence leaves the tool's normal SDK selection intact.
+		&if icmp ne ptr %sdk, null { ~plan.sdk = @machine.string(%sdk) }
+	}
+	%override = @getenv(&"CLANG")
+	; A nonempty override names one executable, including any spaces.
+	&if icmp ne ptr %override, null {
+		; Empty overrides fall back to the LLVM tool directory.
+		&if icmp ne i8 %override[0], 0 {
+			~plan.selection = &s"CLANG"
+			; Never split environment values into flags or shell words.
+			&try @buffer.append(&~plan.clang, @machine.string(%override))
+			; Retain an exec-ready name without counting its terminator.
+			&try @buffer.append_byte(&~plan.clang, 0)
+			~plan.clang.len = sub i64 ~plan.clang.len, 1
+			&ret true
+		}
+	}
+	&ret @tool.resolve(&~plan.clang, &s"clang", &~plan.selection)
+}
+
+; Use the same argument array for execution and reporting, leaving its last slot null.
+define private void @clang.arguments(&ref %Invocation ~tool, &ref %BuildPlan ~plan, i1 %text) {
+	~tool.stage = &s"optimize"
+	~tool.input = &s"assembled_bitcode"
+	~tool.output = &s"staged_bitcode"
+	~tool.argv[0] = ~plan.clang.data
+	~tool.argv[1] = &"-x"
+	~tool.argv[2] = &"ir"
+	~tool.argv[3] = ~plan.level
+	~tool.argv[4] = &"-emit-llvm"
+	~tool.argv[5] = &"-c"
+	; Both formats use the host target, including textual LLVM at O0.
+	&if %text {
+		~tool.argv[5] = &"-S"
+		~tool.output = &s"staged_ir"
+	}
+	~tool.argv[6] = &"-o"
+	~tool.argv[7] = &"-"
+	~tool.argv[8] = &"-"
+	~tool.count = 9
+	; Darwin's configured SDK path is a single argument.
+	&if icmp ne i64 ~plan.sdk.len, 0 {
+		~tool.argv[9] = &"-isysroot"
+		~tool.argv[10] = ~plan.sdk.data
+		~tool.count = 11
+	}
+	&ret
+}
+
+; Clang reads bitcode, so its stderr has no direct mapping to expanded source lines.
+define private i1 @clang.outcome(&ref %Context ~ctx, &ref %Process.Result ~result) {
+	%normal = icmp eq i32 ~result.kind, &Process.Exited
+	; Warnings alone do not reject a completed process.
+	&if and i1 %normal, &(icmp eq i32 ~result.code, 0) { &ret true }
+	&ref ~plan: %BuildPlan = &~ctx.report.plan
+	~item: %Diagnostic = zeroinitializer
+	~item.unlocated = true
+	~item.message = @buffer.view(&~result.stderr)
+	~item.help = &s"check CLANG, LLVM_BIN or PATH and LLVM version compatibility"
+	@diagnostic.string(&~item, &s"executable", @buffer.view(&~plan.clang))
+	@diagnostic.string(&~item, &s"selection", ~plan.selection)
+	@diagnostic.string(&~item, &s"stage", &s"optimize")
+	@diagnostic.string(&~item, &s"optimization", ~plan.optimization)
+	@diagnostic.string(&~item, &s"emit", ~plan.emit)
+	%status = zext i32 ~result.code to i64
+	; Distinguish tool rejection from signals and system errors.
+	&if %normal {
+		~item.code = &s"clang_failed"
+		@diagnostic.integer(&~item, &s"exit_code", %status)
+	} &elif icmp eq i32 ~result.kind, &Process.Signaled {
+		; Preserve the signal even if stderr was empty.
+		~item.code = &s"clang_signaled"
+		@diagnostic.integer(&~item, &s"signal", %status)
+	} &else {
+		; System failures retain both the failing operation and errno.
+		~item.code = &s"clang_system_failed"
+		@diagnostic.integer(&~item, &s"errno", %status)
+		@diagnostic.integer(&~item, &s"operation", &(zext i32 ~result.operation to i64))
+		; Exec failure points directly to the selected program.
+		&if icmp eq i32 ~result.operation, &ProcessOp.Exec { ~item.code = &s"clang_launch_failed" }
+	}
+	; A launch failure may have no child output at all.
+	&if icmp eq i64 ~item.message.len, 0 { ~item.message = &s"Clang failed to emit LLVM output" }
+	@diagnostics.add(&~ctx.diagnostics, &~item)
+	&ret false
+}
+
+; Redirect verified input and staged output without exposing the public path to Clang.
+define private i1 @clang.run(&ref %Context ~ctx, i32 %fd, i1 %text) {
+	%stream = @fopen(~ctx.report.workspace.assembled.owned, &"rb")
+	; The completed assembly must still be readable.
+	&if icmp eq ptr %stream, null {
+		@stage.error(&~ctx.diagnostics, &s"input_read_failed", &s"cannot reopen assembled bitcode", &s"check the build directory")
+		&ret false
+	}
+	%input = @fileno(%stream)
+	&ref ~tool: %Invocation = &~ctx.report.optimize
+	~result: %Process.Result = zeroinitializer
+	@clang.arguments(&~tool, &~ctx.report.plan, %text)
+	%start = @system.monotonic_ns(~ctx.timing.clock)
+	@process.run(&~tool.argv[0], %input, %fd, &~result)
+	@timing.stop(~ctx.timing.clock, %start, &~ctx.timing.optimize)
+	~tool.kind = ~result.kind
+	~tool.code = ~result.code
+	~tool.operation = ~result.operation
+	%closed = @fclose(%stream)
+	%ok = @clang.outcome(&~ctx, &~result)
+	@buffer.destroy(&~result.stderr)
+	; Preserve the tool diagnostic ahead of secondary stream failures.
+	&try %ok
+	; Successful emission also requires a clean input close.
+	&if icmp ne i32 %closed, 0 {
+		@stage.error(&~ctx.diagnostics, &s"input_close_failed", &s"cannot close assembled bitcode", &s"check the build directory")
+		&ret false
+	}
+	; A successful no-op executable must never replace a good destination.
+	&if icmp sle i64 &(@lseek(%fd, 0, 2)), 0 {
+		@stage.error(&~ctx.diagnostics, &s"empty_clang_output", &s"Clang produced no output", &s"check the selected Clang executable")
+		&ret false
+	}
+	&ret true
+}
+
+; Seal only successful Clang output and leave failures marked partial for saved builds.
+define internal i1 @clang.optimize(&ref %Context ~ctx, i1 %text) {
+	~ctx.report.stage = &s"optimize"
+	; Resolve Clang lazily after assembly has succeeded.
+	&if !@clang.select(&~ctx.report.plan) {
+		@stage.error(&~ctx.diagnostics, &s"tool_selection_failed", &s"cannot select Clang", &s"check available memory")
+		&ret false
+	}
+	&ref ~file: %Artifact = &~ctx.report.workspace.optimized
+	~partial: %Str = &s"/optimized.bc.partial"
+	~complete: %Str = &s"/optimized.bc"
+	; Saved names reflect the selected emission even with a custom output suffix.
+	&if %text {
+		~partial = &s"/optimized.ll.partial"
+		~complete = &s"/optimized.ll"
+	}
+	%fd = @workspace.open(&~ctx, &~file, ~partial, ~complete)
+	; Only an opened descriptor requires sealing.
+	&try icmp sge i32 %fd, 0
+	%ok = @clang.run(&~ctx, %fd, %text)
+	&ret @workspace.seal(&~ctx, &~file, %fd, %ok)
+}

@@ -42,6 +42,7 @@ define internal void @stats.print(&ref %Timing ~timing) {
 	@stats.phase(&"expand", &~timing.expand, %total, &~sum)
 	@stats.phase(&"inspect", &~timing.inspect, %total, &~sum)
 	@stats.phase(&"assemble", &~timing.assemble, %total, &~sum)
+	@stats.phase(&"optimize", &~timing.optimize, %total, &~sum)
 	@stats.phase(&"publish", &~timing.publish, %total, &~sum)
 	@stats.row(&"unaccounted", &(sub i64 %total, ~sum), %total)
 	@stats.row(&"total", %total, %total)

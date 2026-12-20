@@ -10,16 +10,21 @@
 	body: i64, literal_bytes: i64, temporaries: i64, labels: i64
 }
 ; Build planning is separate from the record of actual tool invocations.
-%BuildPlan = &type { emit: %Str, optimization: %Str, clang: %Buffer, selection: %Str, sdk: %Str }
+%BuildPlan = &type { emit: %Str, optimization: %Str, level: ptr(i8), clang: %Buffer, selection: %Str, sdk: %Str }
 ; Only owned paths may be removed. The complete name may still be prospective.
 %Artifact = &type { owned: ptr(i8), complete: ptr(i8) }
-%Workspace = &type { save: i1, created: i1, finished: i1, directory: %Buffer, expanded: %Artifact, assembled: %Artifact, published: i1 }
+%Workspace = &type { save: i1, created: i1, finished: i1, directory: %Buffer, expanded: %Artifact, assembled: %Artifact, optimized: %Artifact, published: i1 }
+; Arguments borrow invocation-lifetime strings. Count excludes the null terminator.
+%Invocation = &type {
+	stage: %Str, input: %Str, output: %Str, argv: [12 x ptr], count: i64,
+	kind: i32, code: i32, operation: i32
+}
 %RunReport = &type {
 	workspace: %Workspace,
 	plan: %BuildPlan,
 	path: ptr(i8), command: ptr(i8), source: ptr(i8), output: ptr(i8),
 	complete: i1, stage: %Str, data: ptr(%FunctionStats), len: i64, cap: i64, failed: i1,
-	invoked: i1, executable: %Buffer, kind: i32, code: i32, operation: i32
+	executable: %Buffer, assemble: %Invocation, optimize: %Invocation
 }
 
 ; Aggregate fields are owned numbers. No source or worker pointers survive cleanup.
