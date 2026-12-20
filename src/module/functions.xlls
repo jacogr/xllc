@@ -104,6 +104,15 @@ define private i1 @function.attributes(&ref %Scanner ~scan) {
 		; Names within byval(%T) and other groups are part of the attribute.
 		&if icmp ne i64 ~scan.depth, 0 { &continue }
 		%first = ~scan.data[~token.span.start]
+		; A numeric attribute such as align can use a symbolic literal.
+		&if icmp eq i8 %first, '&' {
+			; Only uppercase references can occupy an attribute operand.
+			&if icmp ugt i64 ~token.span.end, &(add i64 ~token.span.start, 1) {
+				%initial = ~scan.data[&(add i64 ~token.span.start, 1)]
+				; Expansion resolves the complete token against the frozen symbol table.
+				&if icmp ult i8 &(sub i8 %initial, 'A'), 26 { &continue }
+			}
+		}
 		; No earlier binding or managed directive can be an attribute.
 		&if icmp ne i64 &(@str.find_byte(&s"%~&", %first)), -1 {
 			&ret @diagnostics.error(~scan.diagnostics, ~token.span, &s"misplaced_parameter_binding", &s"misplaced parameter binding or directive", &s"put the binding last and separate parameters with commas")

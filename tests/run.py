@@ -1087,16 +1087,12 @@ def native_expand():
 	# A consumed direct call must release the next line even for unfamiliar native results.
 	mmx = (b"declare x86_mmx @mm()\ndeclare void @target()\n"
 		b"define void @f() {\n %v = call x86_mmx @mm()\n @target()\n ret void\n}")
-	(build / "expand-child.ll").write_bytes(b"declare void @child()\n")
 	output.write_bytes(b"keep")
 	for tail, code in (
-		(b'&include "expand-child.ll"', "unsupported_extension"),
-		(b"&const Width = 2", "unsupported_extension"),
-		(b'%Pair = &type { left: i32 }', "unsupported_extension"),
-		(b'declare ptr(i8) @annotated()', "unsupported_extension"),
 		(b'@text = constant ptr &"late"', "unsupported_extension"),
-		(b'!0 = !{i32 &Width}', "unsupported_extension"),
+		(b'!0 = !{i32 &Width}', "unknown_symbolic_literal"),
 		(b'define void @bad() { &ret }', "unsupported_extension"),
+		(b'define void @bad(i32 ~x) { ret void }', "unsupported_extension"),
 		(b'define i8 @bad() { ret i8 \'x\' }', "unsupported_extension"),
 		(b'define void @bad() { ~x: i32 = 1 }', "unsupported_extension"),
 		(b'define void @bad() { %v: i32 = add i32 1, 2 }', "unsupported_extension"),
@@ -1136,6 +1132,80 @@ def native_expand():
 	if result.returncode != 1 or b"error[output_write_failed]" not in result.stderr:
 		# A staged result alone cannot signal a successful write.
 		sys.exit(f"native_expand: missed write failure: {result}")
+
+
+def native_expand_module():
+	"""Assemble the composed output and verify source order, edits and diagnostics."""
+	base = build / "expand-module"
+	base.mkdir(exist_ok=True)
+	root = base / "root.xlls"
+	child = base / "child.xlls"
+	leaf = base / "leaf.xlls"
+	output = base / "module.ll"
+	env = {**os.environ, "PATH": str(build / "no-tools"), "LLVM_BIN": str(build / "no-tools")}
+
+	def expand(*args):
+		"""Keep LLVM available only to the external verification steps."""
+		return subprocess.run([build / "xllc", "expand", root, *args], env=env, capture_output=True, timeout=15)
+
+	# Revisit the parent and a metadata-only leaf without duplicating either one.
+	leaf.write_bytes(b'&include "root.xlls"\r\n!0 = !{i32 &Code.Next, i8 &Char.Semi, i1 &On, !"&Unknown"}\r\n; leaf')
+	child.write_bytes(
+		b'%Node = &type { next: ptr(%Node), links: [&Width x ptr(i8)], ; &Unknown\r\n}\r\n'
+		b'&include "leaf.xlls"\r\n'
+		b'declare fastcc ptr(%Node) @external(ptr(i8) align &Align %xllc.arg.1, &ref [i8] ~data, ; keep\r\n)\r\n'
+		b'declare void @other(&unpack %Node %node, i8 ~b, &ref i32, ...)\r\n'
+		b'declare void @consume(ptr align &Align)\r\n'
+		b'declare void @adjacent(ptr(i8)nonnull %p, &ref [i8]nonnull ~q, ptr(i8)align &Align %r)\r\n'
+		b'declare void @compact([2xptr(i8)] %xs)\r\n'
+		b'declare void @nested({ ptr(i8), target("custom", &Width) })\r\n'
+		b'&enum Code { Base = 41, ; &Code.Next\r\nNext, }\r\n'
+		b'@last = constant i32 &Negative')
+	root.write_bytes(
+		b'@"&Code.Next" = constant i32 &Code.Next ; &Unknown\r\n'
+		b'&include "child.xlls"\r\n&include "leaf.xlls"\r\n'
+		b'&const Width = 2\r\n&const Align = 8\r\n&const On = true\r\n'
+		b"&const Char.Semi = ';'\r\n&const Negative = -1\r\n"
+		b'@text = constant [6 x i8] c"&Width"\r\n'
+		b'define void @count([&Width x i8] %v) { ret void }\r\n'
+		b'define void @caller(ptr %p) { call void @consume(ptr align &Align %p) ret void }\r\n'
+		b'define i32 @main() { ret i32 &Code.Next }\r\n; tail')
+	expected = (
+		b'@"&Code.Next" = constant i32 42 ; &Unknown\r\n'
+		b'%Node = type { ptr, [2 x ptr] ; &Unknown\r\n}\r\n'
+		b'\r\n!0 = !{i32 42, i8 59, i1 true, !"&Unknown"}\r\n; leaf\r\n'
+		b'declare fastcc ptr @external(ptr align 8 %xllc.arg.1, ptr %xllc_.arg.1 ; keep\r\n)\r\n'
+		b'declare void @other(%Node %node, i8 %xllc.arg.1, ptr, ...)\r\n'
+		b'declare void @consume(ptr align 8)\r\n'
+		b'declare void @adjacent(ptr nonnull %p, ptr nonnull %xllc.arg.1, ptr align 8 %r)\r\n'
+		b'declare void @compact([2x ptr] %xs)\r\n'
+		b'declare void @nested({ ptr, target("custom", 2) })\r\n'
+		b' ; &Code.Next\r\n\r\n'
+		b'@last = constant i32 -1' + b"\r\n" * 7 +
+		b'@text = constant [6 x i8] c"&Width"\r\n'
+		b'define void @count([2 x i8] %v) { ret void }\r\n'
+		b'define void @caller(ptr %p) { call void @consume(ptr align 8 %p) ret void }\r\n'
+		b'define i32 @main() { ret i32 42 }\r\n; tail')
+	result = expand()
+	if result.returncode or result.stderr or result.stdout != expected:
+		# Compare the entire module, including fragment boundaries and protected text.
+		sys.exit(f"native_expand_module: unexpected composition: {result}")
+	result = expand("-o", output)
+	if result.returncode or result.stdout or result.stderr or output.read_bytes() != expected:
+		# A second expansion to a different destination must be deterministic.
+		sys.exit(f"native_expand_module: unexpected file output: {result}")
+	subprocess.run([llvm / "llvm-as", output, "-o", base / "module.bc"], check=True)
+
+	for use in (b"!1 = !{i32 &Code.NextExtra}", b"@missing = constant i32 &Code.NextExtra",
+			b"declare void @bad(ptr align &Code.NextExtra)", b"define i32 @bad() { ret i32 &Code.NextExtra }"):
+		# The longer key must never resolve by matching a declared prefix.
+		leaf.write_bytes(b"; use site\n" + use)
+		result = expand("-o", output)
+		where = f"leaf.xlls:2:{use.index(b'&') + 1}: error[unknown_symbolic_literal]".encode()
+		if (result.returncode != 1 or result.stdout or where not in result.stderr or b"&Code.NextExtra" not in result.stderr
+				or b"help:" not in result.stderr or output.read_bytes() != expected):
+			# Original file coordinates must survive substitution and nested inclusion.
+			sys.exit(f"native_expand_module: bad symbolic diagnostic: {result}")
 
 
 def native_cli():
@@ -1179,7 +1249,8 @@ def main():
 			control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
 			constants, constants_errors, native_cli, native_str, native_storage, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
-			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand):
+			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
+			native_expand_module):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
 			continue

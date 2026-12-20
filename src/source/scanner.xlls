@@ -116,7 +116,7 @@ define private i1 @scanner.punctuation(&ref %Scanner ~scan, &ref %Token ~token, 
 }
 
 ; Classify ASCII identifier bytes without interpreting LLVM or XLLC names.
-define private i1 @scanner.word(i8 %byte) {
+define internal i1 @scanner.word(i8 %byte) {
 	%lower = or i8 %byte, 32
 	; ASCII letters fold to a contiguous lowercase range.
 	&if icmp ult i8 &(sub i8 %lower, 'a'), 26 { &ret true }
