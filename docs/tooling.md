@@ -153,15 +153,17 @@ Use one Makefile, the Python standard library, a matched LLVM toolchain and a na
 
 | Target | Responsibility |
 |---|---|
-| `make` | Build intermediate A from the Stage 2 source through Python `build` and link the bitcode |
+| `make` | Build final B at `build/xllc` from the selected host root |
 | `make check` | Validate compiler source without native linking. With Python, build bitcode under `build/`. With an explicitly selected native compiler use its `check` command |
-| `make test` | Run the applicable fixtures for the selected compiler. Use `TEST=buffer` for a subset and `COMPILER=build/xllc` to select the native compiler |
+| `make test` | Run shared fixtures through B by default. Use `TEST=buffer` for a subset or `COMPILER=bootstrap/xllc.py` to run shared builds through Python |
 | `make bootstrap` | Rebuild intermediate A with Python and use A to build final B |
 | `make clean` | Remove generated artifacts under `build/` |
 
-These are planned targets. Bring up `make test` with the first Python build path. Native targets depend on the existence of the Stage 2 source. Keep `make check` and the compiler CLI distinct. No Python `check` subcommand is needed.
+On a clean checkout, `make` uses Python to build intermediate A at `build/intermediate/a`. A runs its native `build` on the same host root to produce `build/xllc.bc`. External Clang links both generations. Unchanged builds reuse both stages. A source change or a change to `XLLC_ROOT`, `LLVM_BIN`, `CLANG` or `LDFLAGS` rebuilds from A. Run `make clean` before replacing a tool in place.
 
-Pass only the selected host root to `build`. Keep conservative discovery until both translators support [Make depfiles](inputs.md#reports-and-make). S3 makes B the routine compiler and P0d adds optional `make bench`.
+Python-specific tests, including the generic pilots and raw assembler forwarding, always use the bootstrap. Native CLI tests always use the local B. Run `make test TEST=native_development` to exercise clean builds, partial rebuilds and compiler selection. The planned `make check` target remains separate from the native `check` command.
+
+Pass only the selected host root to `build`. Keep conservative discovery until both translators support [Make depfiles](inputs.md#reports-and-make). P0d adds optional `make bench`.
 
 ### Source bootstrap
 

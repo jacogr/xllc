@@ -1,7 +1,7 @@
 # Copyright (c) 2026 xllc contributors
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
-COMPILER ?= bootstrap/xllc.py
+COMPILER ?= build/xllc
 export COMPILER LLVM_BIN TEST
 
 CLANG ?= $(if $(LLVM_BIN),$(LLVM_BIN)/)clang
@@ -25,14 +25,27 @@ endif
 # Both native generations use the same driver and SDK flags as Make.
 export CLANG LDFLAGS XLLC_ROOT
 
+# The default executable is final B. Its bitcode comes from the current source-built A.
 build/xllc: build/xllc.bc
 	$(CLANG) $(LDFLAGS) $< -o $@
 
-build/xllc.bc: Makefile bootstrap/xllc.py $(SOURCES)
-	mkdir -p build
-	python3 bootstrap/xllc.py build $(XLLC_ROOT) -o $@
+build/xllc.bc: build/intermediate/a
+	$< build "$(XLLC_ROOT)" -o $@
 
-.PHONY: bootstrap test clean
+build/intermediate/a: build/intermediate/a.bc
+	$(CLANG) $(LDFLAGS) $< -o $@
+
+build/intermediate/a.bc: Makefile bootstrap/xllc.py $(SOURCES) build/intermediate/settings
+	python3 bootstrap/xllc.py build "$(XLLC_ROOT)" -o $@
+
+# Reconsider settings on every invocation, retaining the stamp for identical builds.
+build/intermediate/settings: FORCE
+	@mkdir -p build/intermediate
+	@printf '%s\n' "$$XLLC_ROOT" "$$LLVM_BIN" "$$CLANG" "$$LDFLAGS" > $@.new
+	@if cmp -s $@.new $@; then $(RM) $@.new; else mv $@.new $@; fi
+
+.PHONY: FORCE bootstrap test clean
+FORCE:
 
 # Rebuild both generations together so stale binaries or flags cannot seed a bootstrap.
 bootstrap: Makefile bootstrap/xllc.py $(SOURCES)
@@ -49,8 +62,15 @@ ifeq ($(findstring $(TEST),native_fixpoint),$(TEST))
 test: bootstrap
 endif
 
-# Bootstrap-only filters should not require a native linker.
-ifeq ($(findstring $(TEST),native_cli native_check native_build native_inspect native_inspect_json native_expand native_expand_module native_expand_sections native_expand_bindings native_expand_scalar native_expand_operands native_expand_paths native_expand_fields native_expand_calls native_expand_conditionals native_expand_loops native_expand_literals native_generic_abi native_generic_calls),$(TEST))
+# CLI tests always exercise the local native executable. Shared builds respect COMPILER.
+DRIVER_TESTS := native_cli native_check native_build native_inspect native_inspect_json native_expand native_expand_module native_expand_sections native_expand_bindings native_expand_scalar native_expand_operands native_expand_paths native_expand_fields native_expand_calls native_expand_conditionals native_expand_loops native_expand_literals native_generic_abi native_generic_calls
+ifeq ($(COMPILER),build/xllc)
+DRIVER_TESTS += plain headers variables storage control literals sizeof calls skip buffer try_condition include include_missing constants constants_errors
+DRIVER_TESTS += native_str native_storage native_process native_assembler native_source native_fmt native_json native_diagnostic native_scanner native_index native_include native_module native_types native_functions native_resolve
+endif
+
+# Match the runner's substring filters without linking for Python-only tests.
+ifeq ($(findstring $(TEST),$(DRIVER_TESTS)),$(TEST))
 test: build/xllc
 endif
 
