@@ -138,6 +138,76 @@ def generic_allocation():
 	run_example("allocation", 0, "tests/fixtures/pilot")
 
 
+def erased_errors():
+	"""Fail before LLVM sees a bare SSA value or a mismatched erased assignment."""
+	expand = runpy.run_path("bootstrap/xllc.py")["expand"]
+	header = b"&generic T, U\ndefine void @probe(&ref T ~a, &ref U ~b) {\n"
+	for statement, reason in (
+		(b"%bad = ~a", "cannot load"),
+		(b"%bad: T = add i32 1, 2", "cannot bind"),
+		(b"~a = ~b", "incompatible erased copy"),
+		(b"~tmp: T = zeroinitializer", "expected an erased storage source"),
+		(b"%bad = &~a.field", "cannot select a field"),
+	):
+		# Each unsupported operation must fail in the translator.
+		try:
+			expand(header + statement + b"\nret void\n}")
+		except ValueError as error:
+			# Check the reason independently of assembly diagnostics.
+			if reason in str(error):
+				# This operation reached the intended guard.
+				continue
+			raise
+		sys.exit(f"erased_errors: accepted {statement!r}")
+	declaration = b"declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1 immarg)\n"
+	if expand(header + b"ret void\n}").count(b"@llvm.memmove"):
+		# Merely receiving references does not require the intrinsic.
+		sys.exit("erased_errors: unused intrinsic")
+	if expand(header + b"~a = ~a\nret void\n}\n" + declaration).count(declaration) != 1:
+		# The complete call table includes declarations after the generic definition.
+		sys.exit("erased_errors: duplicated native declaration")
+
+
+def check_append(ir):
+	"""Prove snapshot order even when the host allocator grows in place."""
+	body = ir.split(b"define internal i1 @array.append(", 1)[1].split(b"}", 1)[0]
+	before, after = body.split(b"call i1 @array.grow(")
+	copies = rb"call void @llvm\.memmove\.p0\.p0\.i64\(ptr (\S+), ptr (\S+), i64 %xllc\.size\.T, i1 false\)"
+	first = re.findall(copies, before)
+	last = re.findall(copies, after)
+	if len(first) != 1 or len(last) != 1 or first[0][1] != b"%xllc.arg.1" or last[0][1] != first[0][0]:
+		# The post-growth copy must read the pre-growth snapshot, never the source.
+		sys.exit("generic_reserve: missing independent append snapshot")
+	load = after.find(b"load ptr,")
+	slot = after.find(last[0][0] + b" = getelementptr i8,")
+	copy = after.find(b"call void @llvm.memmove")
+	if not 0 <= load < slot < copy < after.find(b"store i64 ") or b"store i64 " in before:
+		# Reacquire the data address before copying and publish the length last.
+		sys.exit("generic_reserve: append publication order")
+
+
+def generic_storage():
+	"""Verify entry-only allocation and runtime byte addressing in the loop."""
+	ir = run_example("generic_storage", 42)
+	if ir.count(b"declare void @llvm.memmove.p0.p0.i64(") != 1:
+		# All erased operations share one intrinsic declaration.
+		sys.exit("generic_storage: missing or duplicate memmove")
+	swap = ir.split(b"define i1 @swap(", 1)[1].split(b"}", 1)[0]
+	entry, loop = swap.split(b"br label", 1)
+	if entry.count(b"alloca i8, i64") != 1 or b" = alloca " in loop or b"ptrtoint" in loop:
+		# Both storage and alignment arithmetic belong in entry.
+		sys.exit("generic_storage: repeated allocation or alignment")
+	if b"@llvm.memmove" in entry or loop.count(b"@llvm.memmove") != 4:
+		# The initializer runs inside the loop and self-assignment is a legal copy.
+		sys.exit("generic_storage: incorrect copy placement")
+	for fragment in (b"sext i32 %back to i64", b"trunc i128 1 to i64", b"sext i8 -1 to i64",
+			b"%slot = getelementptr i8,", b"getelementptr ptr, ptr %table, i32 0"):
+		# The signed byte path must coexist with ordinary typed pointer indexing.
+		if fragment not in ir:
+			# Identify the lost representation or width conversion.
+			sys.exit(f"generic_storage: missing {fragment!r}")
+
+
 def generic_aliases():
 	"""Check transparent signatures, native SSA names and definition cycles."""
 	ir = run_example("generic_aliases", 42)
@@ -169,6 +239,7 @@ def generic_aliases():
 def generic_reserve():
 	"""Compare concrete and shared reserve paths on real compiler records."""
 	ir = run_example("collections", 0, "tests/fixtures/pilot")
+	check_append(ir)
 	if ir.count(b"define internal i1 @array.grow(") != 1 or ir.count(b"%Array = type { ptr, i64, i64 }") != 1:
 		# Both element types must share one reserve body and one header.
 		sys.exit("generic_reserve: unexpected specialization")
@@ -2049,7 +2120,7 @@ def main():
 	selection = os.environ.get("TEST", "")
 	count = 0
 	for test in (plain, assembly_error, scanner, scanner_lists, managed_types, generic, generic_allocation, generic_aliases,
-		generic_reserve, generic_collections,
+		generic_reserve, generic_storage, erased_errors, generic_collections,
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
 			constants, constants_errors, native_cli, native_str, native_storage, native_source,

@@ -1,0 +1,116 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Each iteration reinitializes one entry slot from the current first object.
+&generic T
+define i1 @swap(&ref T ~a, &ref T ~b) {
+	~last: ptr = null
+	~i: i32 = 0
+	; Three swaps distinguish a fresh snapshot from a stale initialization.
+	&while icmp ult i32 ~i, 3 {
+		~tmp: T = ~a
+		%slot = &~tmp
+		; Compare slot addresses on every iteration after the first.
+		&if icmp ne ptr ~last, null {
+			; The loop must not allocate a new temporary each time.
+			&try icmp eq ptr ~last, %slot
+		}
+		~last = %slot
+		~a = ~b
+		~b = %slot[]
+		~i = add i32 ~i, 1
+	}
+	~a = ~a
+	&ret true
+}
+
+; Empty objects still receive distinct storage and over-aligned slots honor the ABI.
+&generic T
+define i1 @aligned() {
+	~first: T
+	~second: T = ~first
+	%a = &~first
+	%b = &~second
+	; The two live addresses must be independently usable even at zero stride.
+	&try icmp ne ptr %a, %b
+	%mask = sub i64 &alignof(T), 1
+	%bits = ptrtoint ptr %b to i64
+	&ret icmp eq i64 &(and i64 %bits, %mask), 0
+}
+
+; Normalize signed indices on views and pointers before multiplying by stride.
+&generic T
+define void @shift(&ref [T] ~view, ptr(T) %middle, i32 %back) {
+	~view[i128 1] = %middle[%back]
+	%at = &~view[i8 -1]
+	%at[] = ~view[i32 1]
+	&ret
+}
+
+; Return consecutive indices so reversing or duplicating evaluation is visible.
+define i64 @next(&ref i64 ~count) {
+	%index = ~count
+	~count = add i64 ~count, 1
+	&ret %index
+}
+
+; Resolve the destination at zero before the source at one.
+&generic T
+define i64 @ordered(ptr(T) %items) {
+	~count: i64 = 0
+	%items[@next(&~count)] = %items[@next(&~count)]
+	&ret ~count
+}
+
+; Copy an addressable object even when the source and destination overlap.
+&generic T
+define void @move(&ref T ~dst, &ref T ~src) {
+	~dst = ~src
+	&ret
+}
+
+; A pointer element keeps a fixed LLVM representation inside a generic body.
+&generic T
+define ptr(T) @pick(ptr(ptr(T)) %table) {
+	&ret %table[i32 0]
+}
+
+; Observe swaps, alignment, signed indexing and an overlapping four-byte move.
+define i32 @main() {
+	~a: i32 = 7
+	~b: i32 = 42
+	; The loop checks slot reuse separately from the visible values.
+	&if !@swap(&~a, &~b) { &ret 1 }
+	; An odd number of swaps exchanges both values.
+	&if icmp ne i32 ~a, 42 { &ret 2 }
+	; A hoisted initializer would leave the wrong second value.
+	&if icmp ne i32 ~b, 7 { &ret 3 }
+	; Force a 64-byte layout through the raw ABI independently of host vector rules.
+	&if !call i1 @aligned(i64 64, i64 64) { &ret 5 }
+	; Empty locals still have address identity.
+	&if !@aligned<[0 x i8]>() { &ret 6 }
+	~words: [3 x i32] = zeroinitializer
+	~words[0] = 17
+	@shift(&~words[1], &~words[1], -1)
+	; The first word reaches the last through a negative pointer index.
+	&if icmp ne i32 ~words[2], 17 { &ret 7 }
+	; Each side must evaluate its own index exactly once.
+	&if icmp ne i64 &(@ordered(&~words[0])), 2 { &ret 12 }
+	; The zero middle word must replace the first word.
+	&if icmp ne i32 ~words[0], 0 { &ret 13 }
+	~bytes: [5 x i8] = [i8 1, i8 2, i8 3, i8 4, i8 5]
+	&ref ~src: [4 x i8] = &~bytes[0]
+	&ref ~dst: [4 x i8] = &~bytes[1]
+	@move(&~dst, &~src)
+	; Check the overlapping region against the original four-byte snapshot.
+	&if icmp ne i8 ~bytes[1], 1 { &ret 8 }
+	; Check the first overwritten source byte.
+	&if icmp ne i8 ~bytes[2], 2 { &ret 9 }
+	; Check the interior of the copied range.
+	&if icmp ne i8 ~bytes[3], 3 { &ret 10 }
+	; The tail must retain the old final source byte.
+	&if icmp ne i8 ~bytes[4], 4 { &ret 11 }
+	~p: ptr(i32) = &~a
+	%answer = @pick(&~p)
+	&ret %answer[]
+}
