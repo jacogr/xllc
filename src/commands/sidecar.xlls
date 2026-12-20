@@ -4,6 +4,8 @@
 &include "machine.xlls"
 &include "verify.xlls"
 
+declare ptr @mkdtemp(ptr)
+declare i32 @rmdir(ptr)
 declare i64 @readlink(ptr, ptr, i64)
 
 ; Compare missing filenames in their resolved parent, including ./ and ../ aliases.
@@ -22,45 +24,88 @@ define private ptr @sidecar.parent(%Str %path) {
 	&ret ~resolved
 }
 
-; Compare unresolved leaf names conservatively across case-sensitive and
-; case-insensitive mounts. Ordinary existing targets also get a realpath check.
-define private i1 @sidecar.leaf(&unpack %Str %left, &unpack %Str %right) {
-	; ASCII case changes preserve byte length.
-	&try icmp eq i64 %left.len, %right.len
-	~i: i64 = 0
-	; Only fold letters, leaving punctuation and non-ASCII bytes intact.
-	&while icmp ult i64 ~i, %left.len {
-		%a = %left.data[~i]
-		%b = %right.data[~i]
-		; Equal bytes already denote the same spelling.
-		&if icmp ne i8 %a, %b {
-			%lower = or i8 %a, 32
-			; Never equate punctuation that differs by the case bit.
-			&try icmp ult i8 &(sub i8 %lower, 'a'), 26
-			; Both bytes must denote the same ASCII letter.
-			&try icmp eq i8 %lower, &(or i8 %b, 32)
+; Test two unresolved basenames on the destination filesystem. A private
+; sibling directory inherits its name comparison rules without publishing
+; either requested path, including transiently.
+define private i1 @sidecar.probe(&ref %Buffer ~dir, %Str %first, %Str %second) {
+	; Turn the terminated directory name into a reusable prefix.
+	~dir.data[&(sub i64 ~dir.len, 1)] = '/'
+	%base = @buffer.view(&~dir)
+	~one: %Buffer = zeroinitializer
+	~two: %Buffer = zeroinitializer
+	~distinct: i1 = false
+	; Do not create a probe until both path buffers are complete.
+	&if @sidecar.name(&~one, %base, %first) {
+		; Both arguments contain only a final component, never a slash.
+		&if @sidecar.name(&~two, %base, %second) {
+			%stream = @fopen(~one.data, &"wx")
+			; Never unlink an entry that was not exclusively created here.
+			&if icmp ne ptr %stream, null {
+				%closed = @fclose(%stream)
+				%found = @realpath(~two.data, null)
+				; Only a definite miss establishes distinct names.
+				&if icmp eq ptr %found, null {
+					~distinct = icmp eq i32 &(@system.errno()), &System.ENOENT
+				}
+				@free(%found)
+				%removed = @unlink(~one.data)
+				; Treat any probe cleanup failure as an unsafe destination.
+				&if icmp ne i32 &(or i32 %closed, %removed), 0 { ~distinct = false }
+			}
 		}
-		~i = add i64 ~i, 1
 	}
-	&ret true
+	@buffer.destroy(&~one)
+	@buffer.destroy(&~two)
+	~dir.data[&(sub i64 ~dir.len, 1)] = 0
+	&ret ~distinct
 }
 
-; Match the actual directory entry even when one path is a dangling symlink.
+; Resolve a protected path normally whenever it exists. For missing entries
+; compare parent directories first, then ask the volume about leaf equivalence.
 define private i1 @sidecar.alias(&unpack %Str %left, &unpack %Str %right) {
-	~a: %Str = @file.directory(%left)
-	~b: %Str = @file.directory(%right)
-	; Reject potential case aliases even when the target does not exist.
-	&try @sidecar.leaf(@str.slice(%left, ~a.len, %left.len), @str.slice(%right, ~b.len, %right.len))
-	%ap = @sidecar.parent(%left)
-	%bp = @sidecar.parent(%right)
-	~same: i1 = true
-	; If identity cannot be established, fail closed for equal basenames.
-	&if and i1 &(icmp ne ptr %ap, null), &(icmp ne ptr %bp, null) {
-		~same = icmp eq i32 &(@strcmp(%ap, %bp)), 0
+	%existing = @realpath(%right.data, null)
+	; Existing entries need no scratch directory or case-folding assumptions.
+	&if icmp ne ptr %existing, null {
+		%target = @realpath(%left.data, null)
+		~match: i1 = false
+		; A missing destination cannot alias an existing entry.
+		&if icmp ne ptr %target, null {
+			~match = icmp eq i32 &(@strcmp(%existing, %target)), 0
+		}
+		@free(%existing)
+		@free(%target)
+		&ret ~match
 	}
+	%bp = @sidecar.parent(%right)
+	; A regular report cannot supply missing intermediate directories.
+	&if icmp eq ptr %bp, null { &ret false }
+	%ap = @sidecar.parent(%left)
+	~same: i1 = false
+	; Only names in the same resolved parent can collide.
+	&if icmp ne ptr %ap, null { ~same = icmp eq i32 &(@strcmp(%ap, %bp)), 0 }
 	@free(%ap)
 	@free(%bp)
-	&ret ~same
+	; Different directories never require a probe.
+	&if !~same { &ret false }
+	~a: %Str = @file.directory(%left)
+	~b: %Str = @file.directory(%right)
+	%first = @str.slice(%left, ~a.len, %left.len)
+	%second = @str.slice(%right, ~b.len, %right.len)
+	; Identical spellings are always unsafe.
+	&if @str.equal(%first, %second) { &ret true }
+	~dir: %Buffer = zeroinitializer
+	~distinct: i1 = false
+	; Fail closed if a private comparison cannot be completed.
+	&if @build.template(&~dir, %left) {
+		; Only a successfully created directory belongs to this invocation.
+		&if icmp ne ptr &(@mkdtemp(~dir.data)), null {
+			~distinct = @sidecar.probe(&~dir, %first, %second)
+			; Remove only the owned directory after its probe has been released.
+			&if icmp ne i32 &(@rmdir(~dir.data)), 0 { ~distinct = false }
+		}
+	}
+	@buffer.destroy(&~dir)
+	&ret xor i1 ~distinct, true
 }
 
 ; Own a terminated spelling for readlink, which also accepts dangling links.
@@ -145,17 +190,6 @@ define private i1 @sidecar.safe(&ref %Context ~ctx, %Str %path, ptr %resolved) {
 	&if icmp ne ptr ~ctx.report.output, null {
 		; Refuse identical entries even before either file exists.
 		&try @sidecar.separate(%path, @machine.string(~ctx.report.output))
-		; Existing aliases can use different final names.
-		&if icmp ne ptr %resolved, null {
-			%output = @realpath(~ctx.report.output, null)
-			; The prior output might be a symlink to the requested report.
-			&if icmp ne ptr %output, null {
-				%same = icmp eq i32 &(@strcmp(%resolved, %output)), 0
-				@free(%output)
-				; Preserve the already determined publication outcome.
-				&if %same { &ret false }
-			}
-		}
 	}
 	; Never create the missing dependency responsible for a load failure.
 	&if icmp ne i64 ~ctx.diagnostics.len, 0 {

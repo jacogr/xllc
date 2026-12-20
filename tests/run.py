@@ -3406,6 +3406,29 @@ def native_machine_report():
 			if b"report_write_failed" not in result.stderr or (root / "missing2").exists():
 				# realpath cannot canonicalize the case of a nonexistent leaf.
 				sys.exit(f"native_machine_report: supplied case alias: {result}")
+		for protected, destination in (("CAFÉ.bc", "café.bc"), ("café.bc", "cafe\u0301.bc")):
+			# Discover the actual filesystem rules without assuming a host-wide policy.
+			first = root / protected
+			second = root / destination
+			first.touch()
+			equivalent = second.exists()
+			first.unlink()
+			for command in ("build", "inspect"):
+				# The same unresolved filename can be an output or a missing include.
+				if command == "build":
+					# A missing root stops before creation of the output.
+					result = run("build", "missing", "-o", protected, "--report", destination)
+				else:
+					# Keep the requested dependency absent before the loader runs.
+					leaf.write_text(f'&include "{protected}"\n')
+					result = run("inspect", source, "--report", destination)
+				if (result.returncode != 1 or first.exists() or second.exists() == equivalent
+						or (b"report_write_failed" in result.stderr) != equivalent or list(root.glob(".xllc-*"))):
+					# Equivalent names must remain absent. Distinct names still get a report.
+					sys.exit(f"native_machine_report: wrong filesystem alias decision: {result}")
+				if not equivalent:
+					# Restore the missing destination before checking the other command.
+					second.unlink()
 		leaf.write_bytes(b"")
 		source.write_bytes(prefix + good)
 		with report.open("wb") as stream:
