@@ -113,17 +113,19 @@ I7a supplies `src/lib/index.xlls` for canonical source paths. I8 uses separate i
 
 ## Ordered declaration index
 
-Use one append-only array of `%Decl` in expanded source order. The array index is the declaration ID. Keep the original name slice including its sigil, full source span, kind and the applicable typed payload. Allocate function and named type records in the arena. Each carries its declaration ID for access to the name and location after array growth.
+Use one append-only array of `%Decl` in expanded source order. The array index is the declaration ID. Keep the original name slice including its sigil, full source span, kind and the applicable typed payload. Allocate payloads in the compilation arena. Each carries its declaration ID for access to the name and location after array growth. Keep four nullable typed pointers on `%Decl`. Dispatch on `kind` and use the corresponding typed field directly. Only `@module.add` establishes these pointers. Leave all inactive fields null.
 
-| Source occurrence | `function: ptr(%Function)` | `type_def: ptr(%TypeDef)` |
+| Declaration kind | Active field | Payload |
 |---|---|---|
-| Managed type definition | null | Field records in declaration order |
-| Function declaration or definition | Header, optional body span, signature, linkage and flags | null |
-| Source global | null | null |
+| Function | `function: ptr(%Function)` | Signature, linkage, flags and parameter records |
+| Type | `type_def: ptr(%TypeDef)` | Managed field records or native identity |
+| Constant or enum | `literal: ptr(%Literal)` | Ordered symbol range |
+| Global | `global: ptr(%Global)` | Source global classification from I12c |
+| Raw | None | Skip during inspection |
 
-Only insertion routines establish the kind and payload. Retain every occurrence, including conflicting interfaces, so diagnostics can cite both locations. Resolve names after collection. Check managed conflicts before using a signature. Leave native LLVM validity to LLVM.
+Retain every occurrence, including conflicting interfaces, so diagnostics can cite both locations. Resolve names after collection. Check managed conflicts before using a signature. Leave native LLVM validity to LLVM.
 
-Index managed spellings by declaration ID. `@module.find` returns an ID or `-1`. Typed wrappers such as `@module.find_function` and `@module.find_type` return stable pointers or null. Check the kind since globals and functions share the `@` prefix.
+Index managed spellings by declaration ID. `@module.find` returns an ID or `-1`. Typed wrappers such as `@module.find_function`, `@module.find_type` and `@module.find_global` return stable pointers or null for a missing or wrong-kind name. Check the kind since globals and functions share the `@` prefix.
 
 Inspection and emission walk the same array. Retain ordered source fragments separately so pass 2 can copy raw gaps across include boundaries. Exercise forward references, missing names, conflicting interfaces and typed lookup after array growth.
 
@@ -167,6 +169,8 @@ I10 keeps `abi: %Str` and `expected: ptr(%Type)` alongside each inline parameter
 I11 finishes dependent spellings after resolving symbolic counts and names, then freezes the descriptors before consumers borrow them. Finalization can occur as part of resolution. Avoid a separate whole-module traversal. Keep inspection spelling and locations intact. Check repeated access after scratch reuse and declaration array growth. Use function-lifetime storage for types synthesized during body emission.
 
 ## Native declaration inventory
+
+In I12c, classify each source global during the existing pass 1 scan. Retain `%Global` with `decl: i64`, `kind: i32`, `status: i32` and `linkage: %Str`. Use `GlobalKind` (Unknown, Variable, Constant, Alias, IFunc) and `GlobalStatus` (Unknown, Declaration, Definition) with zero for unknown. Empty linkage denotes uncertainty. Reuse the parent declaration's name and spans. Defer global types, keyword and initializer spans. The frozen index remains independent of the emitter's staged backing data.
 
 I12c exposes source globals in declaration order. Preserve the name and source ranges even when classification is incomplete. Recognize `global`, `constant`, `alias` and `ifunc` in the top-level assignment prefix. Report effective linkage and definition status only when established. Distinguish an explicit external declaration from a definition with default external linkage. Ignore apparent modifiers in quoted names, comments, nested groups and initializer bytes. Leave unfamiliar native syntax to LLVM.
 
