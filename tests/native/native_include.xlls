@@ -2,6 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "../../src/context.xlls"
+&include "../../src/lib/index.xlls"
 &include "../../src/lib/libc.xlls"
 &include "../../src/source/include.xlls"
 &include "../../src/source/span.xlls"
@@ -11,6 +12,14 @@ define private i1 @test.compose(&ref %Context ~ctx, %Str %root) {
 	; A failed traversal must not emit the partially composed prefix.
 	&try @include.load(&~ctx.sources, &~ctx.diagnostics, &~ctx.fragments, %root)
 	~i: i64 = 0
+	; Canonical lookups must retain file IDs after descriptor and index growth.
+	&while icmp ult i64 ~i, ~ctx.sources.len {
+		%path = ~ctx.sources.data[~i].path
+		; The temporary realpath result was freed before visiting children.
+		&try icmp eq i64 &(@index.find(&~ctx.sources.paths, %path)), ~i
+		~i = add i64 ~i, 1
+	}
+	~i = 0
 	; Resolve every ID after all recursive descriptor growth has finished.
 	&while icmp ult i64 ~i, ~ctx.fragments.len {
 		%part = @span.bytes(&~ctx.sources, ~ctx.fragments.data[~i])

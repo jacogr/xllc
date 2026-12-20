@@ -4,6 +4,7 @@
 &include "../lib/array.xlls"
 &include "../lib/buffer.xlls"
 &include "../lib/file.xlls"
+&include "../lib/index.xlls"
 &include "../lib/libc.xlls"
 &include "../lib/str.xlls"
 
@@ -15,7 +16,7 @@
 ; Each descriptor owns its immutable path, bytes and sorted line starts.
 %Source = &type { path: %Str, bytes: %Str, starts: ptr(i64), lines: i64, site: %Span }
 ; File IDs are zero-based unsigned i32 indices. Only descriptor addresses move.
-%Sources = &type { data: ptr(%Source), len: i64, cap: i64 }
+%Sources = &type { data: ptr(%Source), len: i64, cap: i64, paths: %Index }
 
 ; Index byte zero even for empty input. Each LF starts a line after it,
 ; including the empty line at EOF. CR in CRLF remains on the preceding line.
@@ -90,6 +91,14 @@ define internal i32 @sources.load(&ref %Sources ~files, %Str %path, &ref i32 ~id
 		@source.destroy(&~src)
 		&ret %status
 	}
+	~previous: i64
+	; Index the owned spelling, never the temporary path passed by the caller.
+	; Direct loads may repeat a path, but lookup always retains its first ID.
+	&if !@index.insert(&~files.paths, ~src.path, ~files.len, &~previous) {
+		; Failed indexing publishes neither the descriptor nor its ID.
+		@source.destroy(&~src)
+		&ret &File.NoSpace
+	}
 	~files.data[~files.len] = ~src
 	~id = trunc i64 ~files.len to i32
 	~files.len = add i64 ~files.len, 1
@@ -98,6 +107,8 @@ define internal i32 @sources.load(&ref %Sources ~files, %Str %path, &ref i32 ~id
 
 ; Release descriptors before their containing array and invalidate all borrowed views.
 define internal void @sources.destroy(&ref %Sources ~files) {
+	; Drop all borrowed keys before releasing the owning source paths.
+	@index.destroy(&~files.paths)
 	; Only the published prefix contains initialized descriptors.
 	&while icmp ne i64 ~files.len, 0 {
 		~files.len = sub i64 ~files.len, 1

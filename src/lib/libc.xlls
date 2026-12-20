@@ -39,3 +39,6 @@ declare ptr @realpath(ptr, ptr)
 
 ; Measure a NUL-terminated libc result before borrowing it as a slice.
 declare i64 @strlen(ptr)
+
+; Allocate cleared storage for a checked count and element size.
+declare ptr @calloc(i64, i64)
