@@ -122,20 +122,52 @@ def scanner_lists():
 		sys.exit(f"scanner_lists: unexpected statements {actual}")
 
 
+def managed_types():
+	"""Check shared syntax without conflating storage views and fixed array values."""
+	types = runpy.run_path("bootstrap/xllc.py")["Types"]()
+	fixed = types.get(b"[0x ptr(ptr(%Node))]")
+	view = types.get(b"[ptr(ptr(%Node))]", reference=True)
+	if fixed.count != 0 or fixed.llvm != b"[0x ptr]" or view.count is not None or view.llvm is not None:
+		# A zero-length array still has an LLVM value type.
+		sys.exit("managed_types: lost array extent or view distinction")
+	pointer = fixed.element
+	if pointer is not view.element or pointer.element.element is not types.get(b"%Node"):
+		# The same nested syntax must be shared across different declaration contexts.
+		sys.exit("managed_types: nested pointer layers were rebuilt or lost")
+	if types.pointer(pointer.element) is not pointer or types.get(b"ptr").element is not None:
+		# Taking an address restores one layer while opaque pointers have no pointee.
+		sys.exit("managed_types: inconsistent pointer construction")
+	try:
+		# Parsing a reference first must not permit the cached view by value.
+		types.get(view.source)
+	except ValueError:
+		# The cached syntax remains usable at later reference sites.
+		if types.get(view.source, reference=True) is not view:
+			# A rejected use must not invalidate shared syntax.
+			sys.exit("managed_types: discarded cached view")
+	else:
+		# Accepting the same spelling by value would leak context into the cache.
+		sys.exit("managed_types: accepted a view by value")
+	wrapper = types.get(b"<{ i8, <2 x ptr(%Node)> }>")
+	if wrapper.llvm != b"<{ i8, <2 x ptr> }>" or wrapper.element is not None:
+		# Packed aggregates and vectors retain LLVM syntax without array indexing.
+		sys.exit("managed_types: incorrect native wrapper lowering")
+
+
 def headers():
 	"""Check pass-one forward lookup and assemble the same module through the CLI."""
 	path = Path("tests/pass/headers.xlls")
 	source = path.read_bytes()
 	driver = runpy.run_path("bootstrap/xllc.py")
-	items, fields, calls = driver["collect"](source)
-	if items[0]["name"] != b"@first" or calls[b"@later"]["result"]["source"] != b"ptr(%Node)":
+	items, fields, calls = driver["collect"](source, driver["Types"]())
+	if items[0]["name"] != b"@first" or calls[b"@later"]["result"].source != b"ptr(%Node)":
 		# The first body needs the later result annotation before emission begins.
 		sys.exit("headers: missing forward signature")
 	node = fields[b"%Node"]
 	if (node[b"next"]["index"], node[b"links"]["index"], node[b"tag"]["index"]) != (0, 1, 2):
 		# Named lookup and LLVM extraction must agree on field order.
 		sys.exit("headers: wrong field ordinals")
-	if node[b"links"]["type"]["element"] != b"ptr(ptr(%Node))":
+	if node[b"links"]["type"].element.source != b"ptr(ptr(%Node))":
 		# Indexing must recover the full annotation after array erasure.
 		sys.exit("headers: lost array element annotation")
 	if not calls[b"@accept"]["eligible"] or calls[b"@external"]["abi"] != [b"ptr", b"%Node"]:
@@ -149,18 +181,18 @@ def headers():
 	if modes != [b"&unpack", b"copy", b"&ref", b"&ref", b"ssa"]:
 		# Later prologue generation depends on these source modes.
 		sys.exit(f"headers: wrong modes {modes}")
-	if args[2]["type"]["element"] != b"ptr(%Node)" or args[2]["type"]["llvm"] is not None:
+	if args[2]["type"].element.source != b"ptr(%Node)" or args[2]["type"].llvm is not None:
 		# The view is addressable but has no whole-value representation.
 		sys.exit("headers: wrong reference view")
 	if calls[b"@accept"]["abi"] != [b"%Node", b"i32", b"ptr", b"ptr", b"[2 x [3 x ptr]]"]:
 		# Calls need erased types even when the source includes nested annotations.
 		sys.exit("headers: wrong argument ABI")
 	fixed = calls[b"@borrow"]["args"][0]["type"]
-	if fixed["llvm"] != b"[2x i8]" or fixed["element"] != b"i8":
+	if fixed.llvm != b"[2x i8]" or fixed.element.source != b"i8":
 		# A compact count still requires indexing through the fixed array.
 		sys.exit("headers: compact fixed array mistaken for a view")
 	raw = b"declare fastcc i32 @native(i32 signext)\ndeclare void @var(ptr, ...)\n"
-	_, _, native = driver["collect"](raw)
+	_, _, native = driver["collect"](raw, driver["Types"]())
 	if native[b"@native"]["eligible"] or native[b"@var"]["eligible"] or driver["expand"](raw) != raw:
 		# Unsupported call conventions belong to LLVM and must survive unchanged.
 		sys.exit("headers: native interface changed or marked eligible")
@@ -1483,7 +1515,7 @@ def main():
 	build.mkdir(exist_ok=True)
 	selection = os.environ.get("TEST", "")
 	count = 0
-	for test in (plain, assembly_error, scanner, scanner_lists, headers, variables, storage,
+	for test in (plain, assembly_error, scanner, scanner_lists, managed_types, headers, variables, storage,
 			control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
 			constants, constants_errors, native_cli, native_str, native_storage, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
