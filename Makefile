@@ -5,7 +5,7 @@ COMPILER ?= build/xllc
 export COMPILER LLVM_BIN TEST
 
 CLANG ?= $(if $(LLVM_BIN),$(LLVM_BIN)/)clang
-SOURCES := $(shell find src -type f)
+SOURCES := $(sort $(shell find src -type f))
 
 # Select the platform once for both the compiler and its reproduction tests.
 HOST_OS := $(shell uname -s)
@@ -38,10 +38,12 @@ build/intermediate/a: build/intermediate/a.bc
 build/intermediate/a.bc: Makefile bootstrap/xllc.py $(SOURCES) build/intermediate/settings
 	python3 bootstrap/xllc.py build "$(XLLC_ROOT)" -o $@
 
+# Remember source membership too. A removed include is no longer a prerequisite.
+build/intermediate/settings: export XLLC_SOURCES := $(SOURCES)
 # Reconsider settings on every invocation, retaining the stamp for identical builds.
 build/intermediate/settings: FORCE
 	@mkdir -p build/intermediate
-	@printf '%s\n' "$$XLLC_ROOT" "$$LLVM_BIN" "$$CLANG" "$$LDFLAGS" > $@.new
+	@printf '%s\n' "$$XLLC_ROOT" "$$LLVM_BIN" "$$CLANG" "$$LDFLAGS" "$$XLLC_SOURCES" > $@.new
 	@if cmp -s $@.new $@; then $(RM) $@.new; else mv $@.new $@; fi
 
 .PHONY: FORCE bootstrap test clean

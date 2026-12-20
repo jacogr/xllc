@@ -159,7 +159,7 @@ Use one Makefile, the Python standard library, a matched LLVM toolchain and a na
 | `make bootstrap` | Rebuild intermediate A with Python and use A to build final B |
 | `make clean` | Remove generated artifacts under `build/` |
 
-On a clean checkout, `make` uses Python to build intermediate A at `build/intermediate/a`. A runs its native `build` on the same host root to produce `build/xllc.bc`. External Clang links both generations. Unchanged builds reuse both stages. A source change or a change to `XLLC_ROOT`, `LLVM_BIN`, `CLANG` or `LDFLAGS` rebuilds from A. Run `make clean` before replacing a tool in place.
+On a clean checkout, `make` uses Python to build intermediate A at `build/intermediate/a`. A runs its native `build` on the same host root to produce `build/xllc.bc`. External Clang links both generations. Unchanged builds reuse both stages. Adding, editing or removing files under `src/` or changing `XLLC_ROOT`, `LLVM_BIN`, `CLANG` or `LDFLAGS` triggers a rebuild from A. Run `make clean` before replacing a tool in place.
 
 Python-specific tests, including the generic pilots and raw assembler forwarding, always use the bootstrap. Native CLI tests always use the local B. Run `make test TEST=native_development` to exercise clean builds, partial rebuilds and compiler selection. The planned `make check` target remains separate from the native `check` command.
 

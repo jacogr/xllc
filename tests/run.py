@@ -2915,6 +2915,21 @@ exec build/intermediate/a.real "$@"
 		if trace.read_text().splitlines() != expected or driver.stat().st_mtime_ns == prior:
 			# Rebuilding only A would leave the routine compiler stale.
 			sys.exit("native_development: source change did not reach final B")
+		# A removed include disappears from Make's current prerequisites.
+		dependency = root / "src/lib/str.xlls"
+		saved = root / "str.xlls"
+		dependency.rename(saved)
+		failed = subprocess.run(args, cwd=root, env=env, capture_output=True, timeout=120)
+		if not failed.returncode or b"str.xlls" not in failed.stderr:
+			# A stale B cannot substitute for compiling the reduced source tree.
+			sys.exit(f"native_development: missed removed include: {failed}")
+		# Restore the original mtime and require recovery before changing the root.
+		saved.rename(dependency)
+		trace.write_text("")
+		make()
+		if trace.read_text().splitlines() != expected:
+			# The restored source list must rebuild even with old timestamps.
+			sys.exit("native_development: skipped recovery after restoring an include")
 		# Changing the selected root must also invalidate otherwise current artifacts.
 		trace.write_text("")
 		make("XLLC_ROOT=src/alternate.xlls")
