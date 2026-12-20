@@ -11,7 +11,11 @@
 }
 ; Build planning is separate from the record of actual tool invocations.
 %BuildPlan = &type { emit: %Str, optimization: %Str, clang: %Buffer, selection: %Str, sdk: %Str }
+; Only owned paths may be removed. The complete name may still be prospective.
+%Artifact = &type { owned: ptr(i8), complete: ptr(i8) }
+%Workspace = &type { save: i1, created: i1, finished: i1, directory: %Buffer, expanded: %Artifact, assembled: %Artifact, published: i1 }
 %RunReport = &type {
+	workspace: %Workspace,
 	plan: %BuildPlan,
 	path: ptr(i8), command: ptr(i8), source: ptr(i8), output: ptr(i8),
 	complete: i1, stage: %Str, data: ptr(%FunctionStats), len: i64, cap: i64, failed: i1,

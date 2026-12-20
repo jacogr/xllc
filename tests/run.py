@@ -3954,6 +3954,141 @@ def native_driver():
 			sys.exit(f"native_driver: lost an included input: {doc}")
 
 
+def native_workspace():
+	"""Check private staging, concurrent retention, rollback and bounded cleanup."""
+	driver = (build / "xllc").resolve()
+	with tempfile.TemporaryDirectory(dir=build, prefix="workspace ") as folder:
+		base = Path(folder).resolve()
+		src = base / "source.xlls"
+		outdir = base / "output dir"
+		outdir.mkdir()
+		output = outdir / "same.bc"
+		deps = base / "same.d"
+		report = base / "report.json"
+		src.write_bytes(b'define i32 @main() { &ret 42 }\n; exact tail')
+		expanded = subprocess.check_output([driver, "expand", src])
+		args = [driver, "build", src, "-o", output]
+		prefix = b"xllc: saved temporaries in "
+		seen = set()
+
+		def retained(stderr):
+			"""Resolve the single announced path and verify private sibling ownership."""
+			paths = [line[len(prefix):] for line in stderr.splitlines() if line.startswith(prefix)]
+			if len(paths) != 1:
+				# Every saved operation must identify exactly one directory.
+				sys.exit(f"native_workspace: missing or duplicate notice: {stderr!r}")
+			path = base / os.fsdecode(paths[0])
+			if (path.parent != outdir or path in seen or not path.is_dir() or path.is_symlink()
+					or path.stat().st_mode & 0o077):
+				# Distinct requests may target the same output but never share scratch state.
+				sys.exit(f"native_workspace: unsafe or reused workspace: {path}")
+			seen.add(path)
+			return path
+
+		# Concurrent saves publish complete identical modules to one destination.
+		children = [subprocess.Popen([*args, "--save-temps"], cwd=base,
+			stdout=subprocess.PIPE, stderr=subprocess.PIPE) for _ in range(6)]
+		for child in children:
+			# Check each child's own notice and exact expansion independently.
+			stdout, stderr = child.communicate(timeout=30)
+			path = retained(stderr)
+			if (child.returncode or stdout or set(path.iterdir()) != {path / "expanded.ll"}
+					or (path / "expanded.ll").read_bytes() != expanded):
+				# No duplicate bitcode, automatic report or tool stream is expected in D2.
+				sys.exit(f"native_workspace: concurrent build failed: {stderr!r}")
+		subprocess.run([llvm / "llvm-dis", output, "-o", os.devnull], check=True)
+
+		def saved(*extra, status=0, target=output, **env):
+			"""Compare explicit report paths with actual retained filesystem entries."""
+			result = subprocess.run([driver, "build", "--save-temps", src, "-o", target, "--report", report, *extra],
+				cwd=base, env={**os.environ, **env}, capture_output=True, timeout=20)
+			if result.returncode != status or result.stdout:
+				# Preserve both the tool diagnosis and workspace notice on failure.
+				sys.exit(f"native_workspace: wrong outcome: {result}")
+			path = retained(result.stderr)
+			doc = json.loads(report.read_bytes())
+			artifacts = {key: base / value for key, value in doc["artifacts"].items()}
+			if (base / doc["workspace"] != path or doc["success"] != (status == 0)
+					or any(not p.is_file() for p in artifacts.values())
+					or set(path.iterdir()) != {p for p in artifacts.values() if p.parent == path}):
+				# Never advertise prospective files or consumed intermediate names.
+				sys.exit(f"native_workspace: stale artifact paths: {doc}")
+			return path, artifacts, doc
+
+		path, artifacts, doc = saved("--depfile", deps)
+		if (artifacts != {"expanded": path / "expanded.ll", "assembled": output}
+				or any(p.stat().st_mode & 0o077 for p in artifacts.values())
+				or artifacts["expanded"].read_bytes() != expanded or [t["stage"] for t in doc["invocations"]] != ["assemble"]
+				or not deps.read_bytes() or b".xllc-" in deps.read_bytes()):
+			# The final rename consumes assembled.bc and the Make rule names only public paths.
+			sys.exit(f"native_workspace: wrong successful publication: {doc}")
+		old = output.read_bytes()
+		deps.write_bytes(b"old dependency rule")
+		blocked = outdir / "blocked.bc"
+		blocked.mkdir()
+		path, artifacts, doc = saved("--depfile", deps, status=1, target=blocked)
+		if (doc["failed_stage"] != "publish" or not blocked.is_dir() or deps.read_bytes() != b"old dependency rule"
+				or artifacts["assembled"] != path / "assembled.bc" or artifacts["assembled"].read_bytes() != old):
+			# Roll back the old rule and keep the verified bitcode for diagnosis.
+			sys.exit(f"native_workspace: lost completed artifact: {doc}")
+
+		tool = base / "llvm-as"
+		tool.write_text("""#!/bin/sh
+# Leave observable partial bytes before reporting the assembler failure.
+cat >/dev/null
+printf partial
+printf 'staged then failed\\n' >&2
+exit 1
+""")
+		tool.chmod(0o755)
+		path, artifacts, doc = saved("--depfile", deps, status=1, LLVM_BIN=str(base))
+		if (doc["failed_stage"] != "assemble" or artifacts["assembled"] != path / "assembled.bc.partial"
+				or artifacts["assembled"].read_bytes() != b"partial" or artifacts["expanded"].read_bytes() != expanded
+				or output.read_bytes() != old or deps.read_bytes() != b"old dependency rule"):
+			# A tool error cannot promote partial output or disturb a prior pair.
+			sys.exit(f"native_workspace: wrong partial state: {doc}")
+
+		# Use an isolated output directory so the fake tool can identify its workspace.
+		isolated = base / "isolated"
+		isolated.mkdir()
+		target = isolated / "answer.bc"
+		target.write_bytes(b"prior")
+		tool.write_text("""#!/bin/sh
+set -eu
+# Model an otherwise successful tool leaving an unowned nested entry.
+cat >/dev/null
+set -- "$OUTDIR"/.xllc-*
+test "$#" = 1
+mkdir "$1/extra"
+printf sentinel >"$1/extra/unknown"
+printf complete
+""")
+		result = subprocess.run([driver, "build", src, "-o", target, "--depfile", deps], cwd=base,
+			env={**os.environ, "LLVM_BIN": str(base), "OUTDIR": str(isolated)}, capture_output=True, timeout=20)
+		left, = isolated.glob(".xllc-*")
+		if (result.returncode != 1 or b"output_cleanup_failed" not in result.stderr or os.fsencode(left) not in result.stderr
+				or target.read_bytes() != b"prior" or deps.read_bytes() != b"old dependency rule"
+				or set(left.iterdir()) != {left / "extra"} or (left / "extra/unknown").read_bytes() != b"sentinel"):
+			# Never recurse into foreign names, and fail before publication.
+			sys.exit(f"native_workspace: unsafe cleanup: {result}")
+
+		src.write_bytes(b'define i32 @main() { &ret ~missing }\n')
+		path, artifacts, doc = saved(status=1)
+		if artifacts or doc["invocations"] or doc["failed_stage"] != "expand":
+			# A partial module must never become expanded.ll.
+			sys.exit(f"native_workspace: partial expansion escaped: {doc}")
+		src.rename(base / "away")
+		path, artifacts, doc = saved(status=1)
+		if artifacts or doc["invocations"] or doc["failed_stage"] != "load" or output.read_bytes() != old:
+			# A retained directory is useful even before the first tool runs.
+			sys.exit(f"native_workspace: unexpected early failure: {doc}")
+		for bad in ([*args, "--save-temps", "--save-temps"], [driver, "check", src, "--save-temps"]):
+			# Neither invalid form may create another workspace.
+			if subprocess.run(bad, capture_output=True).returncode != 2 or set(outdir.glob(".xllc-*")) != seen:
+				# Usage validation must precede all filesystem activity.
+				sys.exit(f"native_workspace: accepted invalid retention: {bad}")
+
+
 def native_build():
 	"""Check same-directory publication, preservation on failure and executable bitcode."""
 	driver = (build / "xllc").resolve()
@@ -4000,7 +4135,7 @@ def native_build():
 set -eu
 cat >/dev/null
 printf partial
-set -- "$OUTDIR"/.xllc-*
+set -- "$OUTDIR"/.xllc-*/assembled.bc.partial
 test "$#" = 1
 test "$(cat "$1")" = partial
 test "$(cat "$FINAL")" = 'old output'
@@ -4742,7 +4877,7 @@ def main():
 		generic_reserve, generic_locals, generic_receivers, generic_storage, erased_errors, generic_collections,
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
-			constants, constants_errors, native_cli, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_driver, native_build, native_str, native_storage, native_process, native_assembler, native_source,
+			constants, constants_errors, native_cli, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_driver, native_workspace, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
 			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_indirect, native_receivers, native_allocation,

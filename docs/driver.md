@@ -44,6 +44,16 @@ C4b adds [catalogue link requirements](bindings.md#linking-and-provenance) after
 
 ## Saved workspaces
 
+```sh
+xllc build main.xlls -o main.bc --save-temps --report result.json
+```
+
+Native bitcode builds stage in a [private workspace](../src/commands/workspace.xlls) named `.xllc-XXXXXX` beside the destination. With `--save-temps`, stderr identifies the directory on success or failure. A complete expansion is saved as `expanded.ll`. The assembler writes to `assembled.bc.partial`. Successful verification, synchronization and close promote it to `assembled.bc`. A successful publication moves that file to the destination. If publication fails, the verified module stays in the workspace.
+
+With an explicit report, `workspace` identifies the retained directory and `artifacts.expanded` and `artifacts.assembled` identify files actually created. Paths use the command working directory as their base, including relative output names. A failed stage keeps the `.partial` suffix. Failures before expansion can leave an empty directory and an empty artifact map. Automatic `build.json` and tool stream retention are planned for D7.
+
+Without retention, the driver moves completed bitcode to an exclusive sibling staging name and removes the workspace before publishing the Make rule or primary output. If an unexpected entry prevents directory removal, the driver reports its location and leaves the entry and both prior destinations intact.
+
 Give each multi-step build a unique private sibling directory such as `.main.xllc-XXXXXX` via mkdtemp. Stage any single-file V4 output on the destination filesystem too. Never pass the final path to a tool. Use predictable names inside the workspace and a .partial suffix until a stage succeeds. Record only artifacts actually produced. An optimized object build need not emit optimized.bc. Use explicit release in compiler sources, even on failure. Check close, flush and tool status before promotion.
 
 | Resource | Rule |
