@@ -62,6 +62,14 @@ Choose a code by the failed rule and likely correction. Reuse `missing_return_ty
 
 Store `code: %Str` as a borrowed static literal in `%Diagnostic`. Require it in `@diagnostics.error` and direct record construction. Avoid numeric translation tables. Check representative codes alongside actionable text, locations and exit status. I13 validates the spelling of returned codes and parity across renderers.
 
+## Structured diagnostic data
+
+I12a adds optional facts to primary diagnostics. I13 serializes them in a `data` object, using `{}` when there are none. Each key is a unique lower snake_case identifier within that diagnostic. Strings and signed 64-bit integers become JSON strings and numbers. E8 adds ordered arrays of strings. Keep each key’s meaning and value type stable for a given code. Consumers must tolerate missing and unfamiliar keys.
+
+Store up to eight facts. On duplicate keys or overflow, keep the first values, preserve the original diagnostic and emit `data_truncated: true` alongside `data`. Omit the flag otherwise. A list counts as one fact regardless of length. For example, E8 can report `unknown_field` with `type`, `field` and `available` in declaration order. Preserve human guidance even when facts are present.
+
+Producers supply typed values. The shared diagnostic renderer for `inspect` and `check` escapes and formats them by value kind without dispatching on diagnostic codes. See [fact storage](architecture.md#diagnostic-facts).
+
 ## Keep Make small
 
 Use one Makefile, the Python standard library, a matched LLVM toolchain and a native linker driver such as `clang`. Let `LLVM_BIN` select the tool directory, for example `make test LLVM_BIN=/opt/homebrew/opt/llvm@22/bin`. Keep output under `build/`. No automatic installs, package manager or second build system.
