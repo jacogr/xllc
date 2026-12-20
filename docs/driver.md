@@ -34,6 +34,8 @@ Default to `-O0`. Accept -O1, -O2, -O3, -Os and -Oz. Forward to the target-aware
 
 Accept one root. Retain the order of `--link-input PATH`, `-Lpath` and `-lname` after the generated object. Forward repeated `--clang-arg=ARG` during compilation and `--link-arg=ARG` to the Clang link driver. Each occurrence supplies one argument, with no shell or word splitting. Advanced flags are trusted configuration. Protect driver-owned output paths, phase selection and inputs. Print unambiguous invocations to stderr with `--verbose`. Rendering is separate from execution. Keep the driver layer responsible for argument vectors, process diagnostics and staging.
 
+C4b adds [catalogue link requirements](bindings.md#linking-and-provenance) after D5. Keep them structured through reporting and consume them only at the final link.
+
 ## Saved workspaces
 
 Give each multi-step build a unique private sibling directory such as `.main.xllc-XXXXXX` via mkdtemp. Stage any single-file V4 output on the destination filesystem too. Never pass the final path to a tool. Use predictable names inside the workspace and a .partial suffix until a stage succeeds. Record only artifacts actually produced. An optimized object build need not emit optimized.bc. Use explicit release in compiler sources, even on failure. Check close, flush and tool status before promotion.
