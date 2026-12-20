@@ -98,7 +98,7 @@ Create a fresh `%FunctionEmitter` for each transformed definition. Pass direct r
 |---|---|
 | Arena | Store generated names, persistent operand spellings and generated type descriptors at stable addresses until commit or discard. |
 | Scratch buffer | Copy any needed bytes before reset or growth. |
-| Bindings, scope marks, block frames and names | Start fresh for each definition. Retain indices across growth. Track the current block's termination separately. |
+| Bindings, definitions, block frames and names | Start fresh for each definition. Retain indices across growth. Track the current block's termination separately. |
 | Mapped output | Stage the header, allocations, prologue, body and literal globals privately. |
 
 The wrapper zero-initializes the emitter in its final location. All owned containers must be safe to destroy from their empty state. A worker can use `&try` during preparation, header and body expansion and final checks. The wrapper saves its result and always reaches cleanup.
@@ -116,6 +116,23 @@ Use a default prefix such as `xllc.` and a fresh variant on collision. Generate 
 Preserve user identifiers, implicit entry blocks and raw instructions. Never number generated values or blocks with LLVM numeric slots. Name even discarded non-void shorthand call results. Leave numeric slot validation to LLVM. Source-visible `&unpack` bindings have fixed spellings. Diagnose conflicts with definitions and labels while permitting references to the extracted values.
 
 Test occupied prefixes including escaped names, a numbered parameter and implicit entry block, numeric labels, discarded calls and a conflicting unpacked field. Exercise existing global names in included files.
+
+### Mutable bindings and SSA definitions
+
+Keep two collections per transformed function. The source sigil determines which to consult. `~value` and `%value` can coexist. Start with linear lookup and keep references into growable tables short-lived.
+
+| Collection | Record | Lifetime |
+|---|---|---|
+| `%Bindings` | Mutable name, typed `%Storage` and declaration span | Active lexical scope |
+| `%Definitions` | Function-local name, source annotation when known and origin span for retained definitions | Entire function |
+
+Bind mutable parameters and reference parameters at function entry. For a local, reject an already active name and evaluate the initializer or reference address before registering the new binding. A storage descriptor works the same way for an allocation and an alias.
+
+Save the binding length on entry to each lexical body. Restore that length on both success and failure, including between conditional arms. Keep the mark in the recursive caller or the existing block frame. No separate `%Scopes` collection is needed. A scope exit neither releases entry allocations nor rewinds generated names.
+
+Keep SSA annotations available after leaving a lexical body. Record parameters, explicit annotations, managed results and unpacked fields where their source types are known. Missing annotation information alone cannot establish that an LLVM value is undefined. Preserve bare forward references and require structural type information only for operations that need it. Leave dominance to LLVM.
+
+Exercise independent arm-local bindings, duplicate active names, use after scope exit and same-spelling mutable and SSA names. Verify a branch-local SSA result used after the other arm returns. When a path bypasses that definition, LLVM verification must reject the use.
 
 ### Resolve before reading
 
