@@ -36,6 +36,15 @@ define private i1 @emit.native_list(%Str %before) {
 	&ret @str.equal(%before, &s"within")
 }
 
+; Recognize SSA indices consistently in statement discovery and operand staging.
+define internal i1 @emit.indexed(&ref %Scanner ~scan, i8 %byte, %Str %previous, i1 %bounded) {
+	; Mutable operands always enter the storage walker separately.
+	&if icmp ne i8 %byte, '%' { &ret false }
+	; A native bracket list remains part of its surrounding instruction.
+	&if @emit.native_list(%previous) { &ret false }
+	&ret icmp eq i8 &(@path.follow(&~scan, %bounded)), '['
+}
+
 ; Identify the start of a call result at instruction depth. Nested attribute
 ; arguments and explicit function type components cannot supply a callee.
 define private i1 @emit.result(%Str %word, i8 %byte) {
@@ -174,11 +183,13 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 			~nested: i1 = false
 			; The two bare ampersand forms consume the complete following operand.
 			&if and i1 &(@str.equal(%word, &s"&")), &(icmp ult i64 ~token.span.end, ~scan.end) {
-				~address = icmp eq i8 ~scan.data[~token.span.end], '~'
+				~address = icmp ne i64 &(@str.find_byte(&s"~%", ~scan.data[~token.span.end])), -1
 				~nested = icmp eq i8 ~scan.data[~token.span.end], '('
 			}
+			; The staged range excludes subsequent statements even after stripping &(...).
+			%indexed = @emit.indexed(&~scan, %byte, ~previous, true)
 			; Visit every extension in source order before replaying this instruction.
-			&if or i1 ~nested, &(or i1 ~address, &(icmp eq i8 %byte, '~')) {
+			&if or i1 &(or i1 ~nested, %indexed), &(or i1 ~address, &(icmp eq i8 %byte, '~')) {
 				; Reject illegal prerequisites at the operand that requested them.
 				&try @operand.allow(&~policy, ~scan.diagnostics, ~token.span, ~previous, ~address)
 				; Nested instructions may grow the stack while outer edits are live.
@@ -186,8 +197,13 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 					; Replace the wrapper only after all of its children have completed.
 					&try @operand.nested(%work, &~edits, &~scan, ~token.span)
 				} &else {
+					%length = ~edits.out[].bytes.len
 					; A scalar address can stay direct even on an incoming phi edge.
 					&try @storage.operand(%work, &~edits, &~scan, ~token.span, ~address)
+					; Incoming phi operands cannot execute a GEP in the destination block.
+					&if and i1 &(icmp eq i32 ~policy.mode, &Operand.Direct), &(icmp ne i64 %length, ~edits.out[].bytes.len) {
+						&ret @operand.allow(&~policy, ~scan.diagnostics, ~token.span, ~previous, false)
+					}
 				}
 				~local = false
 				~call = false

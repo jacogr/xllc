@@ -1,0 +1,60 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; The same address denotes either an array of pointers or its first pointer.
+define i32 @compare(&ref [ptr(i32)] ~args, &ref ptr(i32) ~first) {
+	%a = ~args[1][]
+	%b = ~first[1]
+	%sum = add i32 %a, %b
+	ret i32 %sum
+}
+
+; Mutating the pointer reveals whether the caller already captured its base.
+define i32 @swap(ptr %slot, ptr %other) {
+	store ptr %other, ptr %slot
+	ret i32 0
+}
+
+; A pointer snapshot retains its element annotation across a later store.
+define void @write(ptr(ptr(i32)) %table, i16 %col) {
+	%row = %table[]
+	%row[%col] = 20
+	ret void
+}
+
+; Both pointer levels must be traversed to reach the integer.
+define i32 @read(ptr(ptr(i32)) %table) {
+	ret i32 %table[][]
+}
+
+; Raw SSA indices default to i64 while explicit widths remain intact.
+define i32 @indices(ptr(i32) %data) {
+	%i = add i64 0, 1
+	%sum = add i32 %data[%i], %data[i32 1]
+	ret i32 %sum
+}
+
+; A nested instruction keeps both paths balanced across comments and newlines.
+define i32 @multiline(ptr(i32) %p, &ref [i32] ~v) {
+	%i = add i32 0, 1
+	ret i32 &(add i32 %p ; first index
+		[i32 %i], ~v ; second index
+		[0])
+}
+
+; A changed base or a late store destination corrupts the expected sum.
+define i32 @main() {
+	~matrix: [2 x [2 x i32]] = zeroinitializer
+	~table: [2 x ptr(i32)]
+	~table[0] = &~matrix[0][0]
+	~table[1] = &~matrix[i16 1][0]
+	%base = &~table[0]
+	call void @write(ptr %base, i16 1)
+	~cursor: ptr(i32) = ~table[1]
+	~cursor[i32 &(call i32 @swap(ptr &~cursor, ptr ~table[0]))] = 22
+	~cursor[0] = call i32 @swap(ptr &~cursor, ptr ~table[1])
+	~indices: [1 x i16] = zeroinitializer
+	~matrix[~indices[0]][0] = 0
+	%sum = call i32 @compare(ptr %base, ptr %base)
+	ret i32 %sum
+}

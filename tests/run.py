@@ -1164,7 +1164,7 @@ def native_expand():
 		(b'define i8 @bad() { ret i8 \'x\' }', "unsupported_extension"),
 		(b'define void @bad() { ~x: i32 = @main() }', "unsupported_extension"),
 		(b'define void @bad() { %v: i32 = @main() }', "unsupported_extension"),
-		(b'define void @bad(ptr %p) { %v = %p[] }', "unsupported_extension"),
+		(b'define void @bad(ptr %p) { %v = %p[] }', "missing_element_annotation"),
 		(b'define void @bad() { %v = @main() }', "unsupported_extension"),
 		(b'define void @bad() { @main() }', "unsupported_extension"),
 		(mmx, "unsupported_extension"),
@@ -1501,7 +1501,7 @@ def native_expand_scalar():
 		(b"br label %next\n~x: i32\nnext:", b"unsupported_native_edge"),
 		(b"~x: i32\nswitch i32 0, label %next []\nnext:", b"unsupported_native_edge"),
 		(b"%v = add i32 1, ~arg.field", b"unsupported_extension"),
-		(b"ret i32 ~arg[0]", b"unsupported_extension"),
+		(b"ret i32 ~arg[0]", b"invalid_index_base"),
 		(b"%x = phi i32 [ ~arg, %start ]", b"direct_operand_required")):
 		# Check both declaration orders and every way to read an unpublished binding.
 		source.write_bytes(b"define void @bad(i32 ~arg) {\n" + body + b"\n}")
@@ -1603,6 +1603,61 @@ def native_expand_operands():
 			sys.exit(f"native_expand_operands: missing phi guidance: {result}")
 
 
+def native_expand_paths():
+	"""Check storage traversal, index widths and evaluation order through LLVM."""
+	driver = build / "xllc"
+	program = build / "paths.bc"
+	result = subprocess.run([driver, "expand", "tests/native/paths.xlls"], capture_output=True, timeout=15)
+	if result.returncode or result.stderr:
+		# Expansion must succeed before asking LLVM to verify the generated paths.
+		sys.exit(f"native_expand_paths: expansion failed: {result}")
+	ir = result.stdout
+	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True)
+	if subprocess.run([llvm / "lli", program], timeout=10).returncode != 42:
+		# A late base load or recomputed destination changes the observed matrix.
+		sys.exit("native_expand_paths: wrong pointer or index evaluation order")
+	if any(word in ir for word in (b"inbounds", b"sext ", b"zext ", b"trunc ")):
+		# Neither bounds guarantees nor signedness can be inferred from a path.
+		sys.exit("native_expand_paths: implicit bounds or index conversion")
+	for fragment in (
+		b"getelementptr ptr, ptr %xllc.arg.0, i64 1",
+		b"load ptr, ptr %xllc.arg.1",
+		b"%row = load ptr, ptr ",
+		b"getelementptr i32, ptr %row, i16 %col",
+		b"getelementptr i32, ptr %data, i64 %i",
+		b"getelementptr i32, ptr %data, i32 1",
+		b"getelementptr i32, ptr %p, i32 %i",
+		b"%base = getelementptr [2 x ptr], ptr ",
+		b", i32 0, i16 1", b", i32 0, i16 %", b", i32 %"):
+		# Inspect widths and direct base selection even when zero indices alias.
+		if fragment not in ir:
+			# Identify the missing operation without depending on temporary numbering.
+			sys.exit(f"native_expand_paths: missing {fragment!r} in {ir!r}")
+	read = ir.split(b"define i32 @read(", 1)[1].split(b"}", 1)[0]
+	if read.count(b" = load ") != 2 or b"load ptr, ptr %table" in read:
+		# The SSA root already supplies the first address of the two-level path.
+		sys.exit(f"native_expand_paths: wrong dereference depth: {read!r}")
+	source = build / "paths-negative.xlls"
+	for body, code in (
+		(b"ret i32 %opaque[1]", b"missing_element_annotation"),
+		(b"ret i32 %unknown[]", b"unknown_pointer_type"),
+		(b"ret ptr &%p", b"invalid_ssa_address"),
+		(b"ret i32 ~view[]", b"invalid_dereference"),
+		(b"ret i32 %p[0][]", b"invalid_index_base"),
+		(b"ret i32 %p[i32 %i]", b"invalid_index_type"),
+		(b"ret i32 %p[%p]", b"invalid_index_type"),
+		(b"ret i32 %p[i32]", b"missing_index"),
+		(b"%p[0] = %p", b"storage_type_mismatch"),
+		(b"%v = phi ptr [ &%p[1], %start ]", b"direct_operand_required"),
+		(b"ret i32 " + b"%p[" * 80 + b"0" + b"]" * 80, b"expression_depth")):
+		# Each failure must discard all intermediate loads and address calculations.
+		source.write_bytes(b"define i32 @bad(ptr %opaque, ptr(i32) %p, i16 %i, &ref [i32] ~view) {\n " + body + b"\n}\n")
+		result = subprocess.run([driver, "expand", source], capture_output=True, timeout=15)
+		if result.returncode != 1 or result.stdout or b"error[" + code + b"]" not in result.stderr:
+			# Distinguish the requested diagnostic from an unrelated scanner failure.
+			sys.exit(f"native_expand_paths: expected {code!r} for {body!r}: {result}")
+
+
 def native_cli():
 	"""Check the native driver's exit status and keep both output streams distinct."""
 	driver = build / "xllc"
@@ -1645,7 +1700,7 @@ def main():
 			constants, constants_errors, native_cli, native_str, native_storage, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands):
+			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
 			continue
