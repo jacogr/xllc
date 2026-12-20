@@ -16,6 +16,13 @@
 define internal void @process.fail(&ref %Process.Result ~result, i32 %operation, i32 %error) {
 	; A previous operation already explains why the process failed.
 	&if icmp eq i32 ~result.kind, &Process.Failed { &ret }
+	; Cleanup can invalidate success but cannot replace a tool failure or signal.
+	&if icmp eq i32 %operation, &ProcessOp.Close {
+		; A terminated child keeps its signal even if closing a descriptor fails.
+		&if icmp ne i32 ~result.kind, &Process.Exited { &ret }
+		; A nonzero exit already explains the tool failure.
+		&if icmp ne i32 ~result.code, 0 { &ret }
+	}
 	~result.kind = &Process.Failed
 	~result.operation = %operation
 	~result.code = %error

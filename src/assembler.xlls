@@ -84,17 +84,13 @@ define internal i1 @assembler.run(%Str %ir, i32 %output, &ref %Assembler.Result 
 		&ret false
 	}
 	@assembler.invoke(%stream, %ir, %output, &~result)
-	%closed = @fclose(%stream)
-	; Keep the tool's failure or signal when cleanup also fails.
-	&try icmp eq i32 ~result.process.kind, &Process.Exited
-	; A rejected module retains the complete assembler stderr.
-	&try icmp eq i32 ~result.process.code, 0
-	; Even an otherwise successful run must account for its input stream.
-	&if icmp ne i32 %closed, 0 {
+	; Use the same cleanup precedence as the capture stream and duplicate descriptors.
+	&if icmp ne i32 &(@fclose(%stream)), 0 {
 		@process.fail(&~result.process, &ProcessOp.Close, @system.errno())
-		&ret false
 	}
-	&ret true
+	; Only a normal zero exit with successful cleanup permits publication.
+	&try icmp eq i32 ~result.process.kind, &Process.Exited
+	&ret icmp eq i32 ~result.process.code, 0
 }
 
 ; Release retained diagnostics and the executable name on every caller exit.

@@ -113,8 +113,40 @@ define private i1 @test.ordinary(ptr %program, ptr %mode, i64 %length, i32 %fd, 
 	&ret icmp eq i64 ~result.stderr.len, %length
 }
 
+; Inject a cleanup error without depending on a filesystem that fails close.
+define private i1 @test.cleanup(&ref %Process.Result ~result) {
+	@process.reset(&~result)
+	@process.fail(&~result, &ProcessOp.Close, 5)
+	; A successful exit cannot hide a failed close.
+	&try icmp eq i32 ~result.kind, &Process.Failed
+	; Retain the failed operation for the caller.
+	&try icmp eq i32 ~result.operation, &ProcessOp.Close
+	@process.fail(&~result, &ProcessOp.Close, 9)
+	; Preserve the original errno across a second cleanup failure.
+	&try icmp eq i32 ~result.code, 5
+	@process.reset(&~result)
+	~result.code = 1
+	@process.fail(&~result, &ProcessOp.Close, 5)
+	; A rejection already has its own exit code and diagnostics.
+	&try icmp eq i32 ~result.kind, &Process.Exited
+	; The code survives cleanup independently of the result kind.
+	&try icmp eq i32 ~result.code, 1
+	~result.kind = &Process.Signaled
+	~result.code = 15
+	@process.fail(&~result, &ProcessOp.Close, 5)
+	; Keep the terminating signal when descriptor cleanup fails too.
+	&try icmp eq i32 ~result.kind, &Process.Signaled
+	; The close errno must not replace the signal number.
+	&try icmp eq i32 ~result.code, 15
+	; Cleanup precedence must not suppress a genuine capture failure.
+	@process.fail(&~result, &ProcessOp.Read, 5)
+	&ret icmp eq i32 ~result.operation, &ProcessOp.Read
+}
+
 ; Exercise failures, reuse, redirection and complete binary capture on borrowed files.
 define private i1 @test.run(ptr %program, ptr %in, ptr %out, &ref %Process.Result ~result) {
+	; Check result precedence before reusing the result for real launches.
+	&try @test.cleanup(&~result)
 	%input = @fileno(%in)
 	%output = @fileno(%out)
 	~args: [4 x ptr] = zeroinitializer
