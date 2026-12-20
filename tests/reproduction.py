@@ -137,6 +137,8 @@ def compare_generations(out, *, native):
 	cases.extend([(Path("tests/pass/headers.xlls"), None), (Path("tests/native/native_storage.xlls"), 0)])
 	# Compare the native argument evidence and forwarded layouts against Stage 1.
 	cases.append((Path("tests/native/generic_evidence.xlls"), 42))
+	# Compare typed allocation, growth and rejection with the Python baseline.
+	cases.append((Path("tests/fixtures/pilot/allocation.xlls"), 0))
 	for path, expected in cases:
 		# Stage 1 defines the observable result, including both output streams.
 		bitcode = out / f"{path.stem}.bc"

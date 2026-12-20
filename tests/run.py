@@ -142,7 +142,46 @@ def generic():
 
 def generic_allocation():
 	"""Run the isolated typed pilot with production records and allocation helpers."""
-	run_example("allocation", 0, "tests/fixtures/pilot", builder=bootstrap)
+	run_example("allocation", 0, "tests/fixtures/pilot", stderr=b"")
+
+
+def native_allocation():
+	"""Compare the pilot layout operands and reject mismatched output annotations."""
+	driver = build / "xllc"
+	path = Path("tests/fixtures/pilot/allocation.xlls")
+	stage1 = runpy.run_path(bootstrap)
+	baseline = stage1["expand"](stage1["read_module"](path))
+	native = subprocess.check_output([driver, "expand", path], timeout=15)
+
+	def layouts(ir, name):
+		"""Collect only computed layout pairs, excluding injected raw overflow probes."""
+		calls = [line for line in ir.splitlines() if b"call i1 @" + name + b"(" in line]
+		return [line[line.index(b"i64 ptrtoint"):] for line in calls if b"i64 ptrtoint" in line]
+
+	for name, record, count in ((b"arena.create", b"%Type", 1), (b"array.reserve_typed", b"%Binding", 4)):
+		# Compare both operands independently of temporary names and instruction selection.
+		pairs = layouts(native, name)
+		if pairs != layouts(baseline, name) or sum(b"getelementptr (" + record + b"," in pair for pair in pairs) != count:
+			# The two translators must agree on every inferred layout including rejected ones.
+			sys.exit(f"native_allocation: incorrect layout pairs for {name!r}: {pairs!r}")
+
+	source = build / "allocation-mismatch.xlls"
+	source.write_text('&include "../tests/fixtures/pilot/typed.xlls"\n'
+		'; Explicit type arguments cannot reinterpret the writable pointer slot.\n'
+		'define i1 @bad(&ref %Arena ~arena, &ref ptr(i32) ~out) {\n'
+		' &ret @arena.create<i8>(&~arena, &~out)\n}\n')
+	output = build / "allocation-mismatch.ll"
+	output.write_bytes(b"previous output\n")
+	result = subprocess.run([driver, "expand", source, "-o", output], capture_output=True, timeout=15)
+	if result.returncode != 1 or result.stdout or output.read_bytes() != b"previous output\n":
+		# A rejected call may not replace an earlier successful expansion.
+		sys.exit(f"native_allocation: failed output preservation: {result}")
+	result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+	error, = report(result, 1)["diagnostics"]
+	if (error["code"] != "invalid_reference_argument" or not error.get("help")
+			or selected(source.read_bytes(), error["location"]) != "&~out"):
+		# Point to the actual output operand before erasing the incompatible pointees.
+		sys.exit(f"native_allocation: incorrect slot diagnostic: {error}")
 
 
 def erased_errors():
@@ -3366,7 +3405,7 @@ def main():
 			constants, constants_errors, native_cli, native_stats, native_check, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths,
+			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
