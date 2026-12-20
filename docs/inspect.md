@@ -23,7 +23,7 @@ Create files as their responsibilities appear. Small related routines can share 
 src/
   xllc.xlls          entry point, invocation lifetime and dispatch
   cli.xlls           arguments, options, help and version
-  lib/               libc.xlls, str.xlls, arena.xlls, array.xlls, index.xlls, buffer.xlls, file.xlls, fmt.xlls
+  lib/               libc.xlls, str.xlls, arena.xlls, array.xlls, index.xlls, buffer.xlls, file.xlls, fmt.xlls, json.xlls
   source/            source.xlls, span.xlls, scanner.xlls, include.xlls
   diagnostics/       diagnostic.xlls, text.xlls, json.xlls
   module/            module.xlls, type.xlls, typedef.xlls, functions.xlls, collect.xlls, resolve.xlls
@@ -166,6 +166,14 @@ I10 keeps `abi: %Str` and `expected: ptr(%Type)` alongside each inline parameter
 
 I11 finishes dependent spellings after resolving symbolic counts and names, then freezes the descriptors before consumers borrow them. Finalization can occur as part of resolution. Avoid a separate whole-module traversal. Keep inspection spelling and locations intact. Check repeated access after scratch reuse and declaration array growth. Use function-lifetime storage for types synthesized during body emission.
 
+## Shared JSON writer
+
+I12b provides `src/lib/json.xlls` independently of command schemas. A zero-initialized `%Json` owns one growable buffer and a pending-comma boolean. Every successful value renderer emits one complete value into that writer. A key, scalar or opening delimiter first emits a pending comma. Keys include the colon. Keys and opening delimiters clear the flag. Scalars and closing delimiters set it. A closing delimiter never takes a prefix. Callers pair containers correctly without a writer stack.
+
+Provide object and array boundaries, keys, strings, signed and unsigned integers, booleans, null and dotted helpers such as `@json.field.string`. Reuse integer formatting. Escape keys and values identically, copying unchanged UTF-8 runs in bulk. Escape quotes, backslashes and control bytes including NUL. Replace malformed UTF-8 with U+FFFD without changing original source offsets. Finish compact documents with one newline. Propagate failures and discard partial buffers before publication.
+
+I13 renders the inventory and diagnostics through this writer. V3 reuses the diagnostic renderer. Parse representative output in the Python runner with duplicate-key detection. Exercise nested and empty containers, omitted fields between siblings, escaping, malformed bytes and integer boundaries.
+
 ## Proposed increments
 
 Start I1 after [B11](https://github.com/jacogr/xllc/issues/25). Each row builds on the previous one. Adjust PR boundaries as the code grows.
@@ -186,6 +194,7 @@ Start I1 after [B11](https://github.com/jacogr/xllc/issues/25). Each row builds 
 | [I11](https://github.com/jacogr/xllc/issues/36) | Interface resolution | Resolve forward type and constant references and finalize call interfaces. Diagnose conflicting managed interfaces and duplicate keys with both locations. |
 | [I12](https://github.com/jacogr/xllc/issues/37) | Human-readable inspection | Inspect the compiler root and check constants, enum values, linkage and representative interfaces from included files. |
 | [I12a](https://github.com/jacogr/xllc/issues/78) | [Symbolic diagnostic codes](tooling.md#diagnostic-codes) | Cover located and unlocated errors, related spans, stable identifiers and [eight inline scalar facts](architecture.md#diagnostic-facts). |
+| [I12b](https://github.com/jacogr/xllc/issues/82) | [Shared JSON writer](#shared-json-writer) | Check compact nested output, separators, escaping and integer boundaries before command integration. |
 | [I13](https://github.com/jacogr/xllc/issues/38) | JSON inspection | Document the schema. Parse one JSON document on success or failure and verify constants, enum values, linkage, locations, order, diagnostic codes, [typed data](tooling.md#structured-diagnostic-data) and exit status. |
 
 Keep errors actionable from I1. I5 centralizes rendering as soon as source locations are available. Follow the [comment requirements](architecture.md#code-comments) in the compiler and test helpers.
