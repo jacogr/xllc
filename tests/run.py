@@ -248,12 +248,67 @@ def control():
 		sys.exit("control: wrong loop condition or initializer placement")
 
 
+def literals():
+	"""Run decoded byte checks and verify module-wide backing storage order."""
+	path = Path("tests/run/literals.xlls")
+	output = build / "literals.bc"
+	subprocess.run([compiler, "build", path, "-o", output], check=True)
+	status = subprocess.run([llvm / "lli", output]).returncode
+	if status != 42:
+		# Each failing byte comparison returns its own diagnostic status.
+		sys.exit(f"literals: expected 42, got {status}")
+	driver = runpy.run_path("bootstrap/xllc.py")
+	source = path.read_bytes() + b'; &s"ignored"'
+	ir = driver["expand"](source)
+	if ir != driver["expand"](source) or ir.count(b"private unnamed_addr constant") != 5:
+		# Ordering is per module and comments cannot create additional literals.
+		sys.exit("literals: unexpected backing constants")
+	for fragment in (b"@empty = private constant %Str { ptr @.xllc.str.1, i64 0 }",
+			b'@.xllc.str.1 = private unnamed_addr constant [1 x i8] c"\\00"',
+			b'c"&sizeof(i8); { &if }\\00"', b"@byte = private constant i8 42",
+			b"ptrtoint (ptr getelementptr ([2 x ptr], ptr null, i32 1) to i64)",
+			b'; &s"ignored"\n@.xllc.str.0'):
+		# Check only the relevant constant or raw boundary, independent of temporary names.
+		if fragment not in ir:
+			# Identify the specific substitution that failed.
+			sys.exit(f"literals: missing {fragment!r}")
+
+
+def sizeof():
+	"""Let LLVM fold both forms of the padded struct stride under explicit layouts."""
+	path = build / "sizeof.xlls"
+	output = build / "sizeof.bc"
+	for bits, stride in ((32, 12), (64, 24)):
+		# Only the pointer size and alignment vary between these two modules.
+		path.write_text(f'target datalayout = "e-p:{bits}:{bits}"\n' + """
+; Packed fields and fixed vector elements both require nested annotation erasure.
+@packed = constant i64 &sizeof(<{i8,ptr(i8)}>)
+@vector = constant i64 &sizeof(<2 x ptr(i8)>)
+
+; Return the allocation stride as a constant expression.
+define i64 @direct() {
+	&ret &sizeof({ i8, ptr, i8 })
+}
+
+; Force the same size through a named instruction result.
+define i64 @named() {
+	%size = &sizeof({ i8, ptr(i8), i8 })
+	ret i64 %size
+}
+""")
+		subprocess.run([compiler, "build", path, "-o", output], check=True)
+		ir = subprocess.check_output([llvm / "opt", "-S", "-passes=instcombine", output, "-o", "-"])
+		if ir.count(f"ret i64 {stride}\n".encode()) != 2:
+			# Both paths must agree with LLVM's padded allocation size.
+			sys.exit(f"sizeof: expected two {stride}-byte strides for {bits}-bit pointers")
+
+
 def main():
 	"""Select tests by name substring and keep all generated files together."""
 	build.mkdir(exist_ok=True)
 	selection = os.environ.get("TEST", "")
 	count = 0
-	for test in (plain, assembly_error, scanner, scanner_lists, headers, variables, storage, control):
+	for test in (plain, assembly_error, scanner, scanner_lists, headers, variables, storage, control, literals, sizeof):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
 			continue
