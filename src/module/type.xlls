@@ -1,0 +1,341 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../diagnostics/diagnostic.xlls"
+&include "../lib/arena.xlls"
+&include "../lib/buffer.xlls"
+&include "../lib/libc.xlls"
+&include "../lib/str.xlls"
+&include "../source/scanner.xlls"
+&include "../source/source.xlls"
+&include "../source/span.xlls"
+
+; The root lives in its owner. Nested elements and inline members have stable
+; arena addresses. A zero-length llvm slice means pending or not a value type.
+&enum Type { Unknown, Native, Pointer, Array, View, Named, Aggregate }
+%Type = &type {
+	kind: i32, span: %Span, llvm: %Str,
+	count: %Span, element: ptr(%Type),
+	members: ptr(%Type), len: i64
+}
+
+; Share scratch only while collecting a batch. No occurrence may borrow it.
+%Type.Parser = &type {
+	sources: ptr(%Sources), diagnostics: ptr(%Diagnostics), arena: ptr(%Arena),
+	scratch: %Buffer
+}
+
+; Retain the leading top-level units for a type or field, plus the full extent.
+; Five units suffice for the prefix of a scalable vector.
+%Type.Parts = &type { first: [5 x %Span], len: i64, span: %Span, extra_colon: %Span }
+
+; Ignore trivia between units while keeping all original offsets and comments.
+define private i1 @type.units(&ref %Scanner ~scan, &ref %Type.Parts ~parts) {
+	~token: %Token
+	; Drain the bounded scanner so nested groups are validated as one unit.
+	&while true {
+		; Only the scanner reports unbalanced groups and unfinished quotes.
+		&try @scanner.next(&~scan, &~token)
+		; End of range also permits an empty field list.
+		&if icmp eq i32 ~token.kind, &Token.Eof { &ret true }
+		; Comments inside an enclosing list are trivia between type tokens.
+		&if icmp eq i32 ~token.kind, &Token.Comment { &continue }
+		; A type can span physical lines inside any enclosing delimiter.
+		&if icmp eq i32 ~token.kind, &Token.Newline { &continue }
+		; A matched close extends its opening unit to cover the full group.
+		&if icmp eq i32 ~token.kind, &Token.Close {
+			; Inner closes cannot finish the current outer unit.
+			&if icmp ne i64 ~scan.depth, 0 { &continue }
+			; Only the fixed prefix has separately recorded spans.
+			&if icmp ule i64 ~parts.len, 5 {
+				~parts.first[&(sub i64 ~parts.len, 1)].end = ~token.span.end
+			}
+		} &else {
+			; A top-level opener has already increased the depth by one.
+			%open = zext i1 &(icmp eq i32 ~token.kind, &Token.Open) to i64
+			; The nested type parser will inspect the interior as needed.
+			&if icmp ne i64 ~scan.depth, %open { &continue }
+			; A second field separator can occur beyond the stored prefix.
+			&if icmp eq i8 ~scan.data[~token.span.start], ':' {
+				; Keep the first unexpected colon after a possible name and colon.
+				%after_name = icmp uge i64 ~parts.len, 2
+				&if and i1 %after_name, &(icmp eq i64 ~parts.extra_colon.end, 0) {
+					~parts.extra_colon = ~token.span
+				}
+			}
+			; Keep the leading units without tokenizing a whole aggregate.
+			&if icmp ult i64 ~parts.len, 5 { ~parts.first[~parts.len] = ~token.span }
+			~parts.len = add i64 ~parts.len, 1
+		}
+		~parts.span.start = ~parts.first[0].start
+		~parts.span.end = ~token.span.end
+	}
+	unreachable
+}
+
+; Split a bounded occurrence and release the temporary delimiter stack.
+define internal i1 @type.parts(&ref %Type.Parser ~parser, %Span ~range, &ref %Type.Parts ~parts) {
+	~parts = zeroinitializer
+	~parts.span.file = ~range.file
+	~scan: %Scanner = @scanner.init(~parser.sources, ~parser.diagnostics, ~range)
+	%ok = @type.units(&~scan, &~parts)
+	@scanner.destroy(&~scan)
+	&ret %ok
+}
+
+; Strip only the balanced delimiter bytes, preserving physical source offsets.
+define internal %Span @type.interior(%Span ~group) {
+	~group.start = add i64 ~group.start, 1
+	~group.end = sub i64 ~group.end, 1
+	&ret ~group
+}
+
+; Count a managed list before allocating final storage. Rewind the same scanner
+; for the fill pass while retaining its reusable delimiter allocation.
+define internal i1 @type.count_list(&ref %Scanner ~scan, &ref i64 ~count) {
+	%start = ~scan.pos
+	~count = 0
+	~part: %Span
+	; Balanced elements can contain commas at any deeper nesting level.
+	&while true {
+		; Missing elements are diagnosed once by the shared scanner.
+		&try @scanner.element(&~scan, &~part)
+		; An empty list or a permitted trailing comma contributes no element.
+		&if icmp eq i64 ~part.start, ~part.end { &break }
+		~count = add i64 ~count, 1
+	}
+	~scan.pos = %start
+	&ret true
+}
+
+; Reuse source bytes when unchanged. Rebuild only after nested parsing has
+; finished, so recursive calls can safely reuse the same scratch buffer.
+define private i1 @type.lower(&ref %Type.Parser ~parser, &ref %Type ~out, ptr(%Type) %children, i64 %count) {
+	~i: i64 = 0
+	~changed: i1 = false
+	; Pending children defer the containing spelling until resolution.
+	&while icmp ult i64 ~i, %count {
+		; Do not publish a partially erased aggregate.
+		&if icmp eq i64 %children[~i].llvm.len, 0 {
+			~out.llvm = zeroinitializer
+			&ret true
+		}
+		%raw = @span.bytes(~parser.sources, %children[~i].span)
+		; A changed child requires copying the surrounding native syntax.
+		&if !@str.equal(%raw, %children[~i].llvm) { ~changed = true }
+		~i = add i64 ~i, 1
+	}
+	; The original source slice already describes every unchanged child.
+	&if !~changed { &ret true }
+	~parser.scratch.len = 0
+	~gap: %Span = ~out.span
+	~i = 0
+	; Copy punctuation and intervening comments exactly as written.
+	&while icmp ult i64 ~i, %count {
+		~gap.end = %children[~i].span.start
+		; Retain the original bytes preceding this child.
+		&try @buffer.append(&~parser.scratch, @span.bytes(~parser.sources, ~gap))
+		; Child spellings never point into this scratch allocation.
+		&try @buffer.append(&~parser.scratch, %children[~i].llvm)
+		~gap.start = %children[~i].span.end
+		~i = add i64 ~i, 1
+	}
+	~gap.end = ~out.span.end
+	; Preserve the outer delimiter and trailing trivia.
+	&try @buffer.append(&~parser.scratch, @span.bytes(~parser.sources, ~gap))
+	%copy = @arena.alloc(~parser.arena, ~parser.scratch.len, 1)
+	; Publish the new spelling only in stable storage.
+	&try icmp ne ptr %copy, null
+	@memcpy(%copy, ~parser.scratch.data, ~parser.scratch.len)
+	~out.llvm.data = %copy
+	~out.llvm.len = ~parser.scratch.len
+	&ret true
+}
+
+; Parse a nested occurrence directly in the arena. Only an outer &ref may
+; introduce a view, so nested occurrences always require a value type.
+define private i1 @type.child(&ref %Type.Parser ~parser, &ref %Type ~out, %Span %range) {
+	~out.element = @arena.alloc(~parser.arena, 1, &sizeof(%Type))
+	; Never descend with a null output pointer.
+	&try icmp ne ptr ~out.element, null
+	&ret @type.parse(&~parser, %range, false, ~out.element)
+}
+
+; Count and fill a fixed array for inline struct members in declaration order.
+define private i1 @type.members(&ref %Type.Parser ~parser, &ref %Type ~out, &ref %Scanner ~scan) {
+	; Nested aggregates remain single members on both traversals.
+	&try @type.count_list(&~scan, &~out.len)
+	; An empty struct borrows its original spelling and owns no member array.
+	&if icmp eq i64 ~out.len, 0 { &ret true }
+	~out.members = @arena.alloc(~parser.arena, ~out.len, &sizeof(%Type))
+	; The entire member array must have stable addresses before parsing.
+	&try icmp ne ptr ~out.members, null
+	~i: i64 = 0
+	~member: %Span
+	; Fill each final slot directly so nested records are never shallow-copied.
+	&while icmp ult i64 ~i, ~out.len {
+		; Revisit the same bounded range as the counting pass.
+		&try @scanner.element(&~scan, &~member)
+		; A struct member cannot be an unbounded reference view.
+		&try @type.parse(&~parser, ~member, false, &~out.members[~i])
+		~i = add i64 ~i, 1
+	}
+	&ret @type.lower(&~parser, &~out, ~out.members, ~out.len)
+}
+
+; Return the decimal prefix length, including for compact LLVM forms like 2xi8.
+define private i64 @type.digits(&unpack %Str %word) {
+	~n: i64 = 0
+	; Stop before the x separator or any unrelated native spelling.
+	&while icmp ult i64 ~n, %word.len {
+		; Counts are unsigned decimal tokens.
+		&if icmp uge i8 &(sub i8 %word.data[~n], '0'), 10 { &break }
+		~n = add i64 ~n, 1
+	}
+	&ret ~n
+}
+
+; Parse the shared count and element syntax for arrays and vector wrappers.
+; A symbolic count keeps its source span until I11 can supply the number.
+define private i1 @type.sequence(&ref %Type.Parser ~parser, &ref %Type ~out, i1 %vector, i1 %reference) {
+	~parts: %Type.Parts
+	; Ignore outer trivia when identifying the count and immediate element.
+	&try @type.parts(&~parser, @type.interior(~out.span), &~parts)
+	; Empty brackets do not identify an element type.
+	&if icmp eq i64 ~parts.len, 0 {
+		&ret @diagnostics.error(~parser.diagnostics, ~out.span, &s"missing element type", &s"put a type inside the delimiters")
+	}
+	~unit: i64 = 0
+	~word: %Str = @span.bytes(~parser.sources, ~parts.first[0])
+	; Packed structs retain the native angle brackets around the inner struct.
+	&if and i1 %vector, &(icmp eq i8 ~word.data[0], '{') {
+		; The inner struct lowers its own members first.
+		&try @type.child(&~parser, &~out, ~parts.span)
+		&ret @type.lower(&~parser, &~out, ~out.element, 1)
+	}
+	; A scalable vector has an additional vscale x prefix.
+	&if and i1 %vector, &(@str.equal(~word, &s"vscale")) {
+		; Preserve unknown native extensions for LLVM.
+		&if icmp ult i64 ~parts.len, 3 { &ret true }
+		~unit = 2
+		~word = @span.bytes(~parser.sources, ~parts.first[~unit])
+	}
+	%symbolic = icmp eq i8 ~word.data[0], '&'
+	~width: i64 = @type.digits(~word)
+	; A symbolic token occupies its entire scanner unit.
+	&if %symbolic { ~width = ~word.len }
+	; Without an explicit count, only a direct reference can admit a view.
+	&if icmp eq i64 ~width, 0 {
+		; Native angle-bracket spellings outside supported wrappers stay opaque.
+		&if %vector { &ret true }
+		; A view cannot be stored, returned or nested inside another type.
+		&if !%reference {
+			&ret @diagnostics.error(~parser.diagnostics, ~out.span, &s"unbounded array requires &ref", &s"use a fixed count or pass the view directly by reference")
+		}
+		~out.kind = &Type.View
+		~out.llvm = zeroinitializer
+		&ret @type.child(&~parser, &~out, ~parts.span)
+	}
+	~out.count = ~parts.first[~unit]
+	~out.count.end = add i64 ~out.count.start, ~width
+	~separator: i64 = ~width
+	; A spaced separator starts the next unit. Compact counts share the first.
+	&if icmp eq i64 ~width, ~word.len {
+		~unit = add i64 ~unit, 1
+		; A standalone count cannot determine a sequence type.
+		&if icmp uge i64 ~unit, ~parts.len {
+			&ret @diagnostics.error(~parser.diagnostics, ~out.count, &s"missing array element", &s"follow the count with x and an element type")
+		}
+		~word = @span.bytes(~parser.sources, ~parts.first[~unit])
+		~separator = 0
+	}
+	; The count and element must be separated by x even without spaces.
+	&if icmp ne i8 ~word.data[~separator], 'x' {
+		&ret @diagnostics.error(~parser.diagnostics, ~parts.first[~unit], &s"expected 'x' after count", &s"use a count followed by x and an element type")
+	}
+	~parts.span.start = add i64 ~parts.first[~unit].start, &(add i64 ~separator, 1)
+	; The nested parser trims any comments and whitespace after the separator.
+	&try @type.child(&~parser, &~out, ~parts.span)
+	; Keep the element annotation even while the count remains unresolved.
+	&if %symbolic {
+		~out.llvm = zeroinitializer
+		&ret true
+	}
+	&ret @type.lower(&~parser, &~out, ~out.element, 1)
+}
+
+; Parse a root in its final storage. Reference permission applies only to
+; this occurrence. Unrecognized native spellings remain available to LLVM.
+define internal i1 @type.parse(&ref %Type.Parser ~parser, %Span %range, i1 %reference, &ref %Type ~out) {
+	~out = zeroinitializer
+	~parts: %Type.Parts
+	; Keep a trimmed type span while preserving internal syntax verbatim.
+	&try @type.parts(&~parser, %range, &~parts)
+	; Never dereference a missing first token.
+	&if icmp eq i64 ~parts.len, 0 {
+		&ret @diagnostics.error(~parser.diagnostics, %range, &s"missing type", &s"provide a type such as i32")
+	}
+	~out.span = ~parts.span
+	~out.llvm = @span.bytes(~parser.sources, ~out.span)
+	~out.kind = &Type.Native
+	%first = @span.bytes(~parser.sources, ~parts.first[0])
+	&unpack %first
+	; A plain opaque pointer is known even without a pointee annotation.
+	&if @str.equal(%first, &s"ptr") {
+		; Address spaces and unrelated native suffixes are not annotations.
+		&if icmp eq i64 ~parts.len, 2 {
+			%group = @span.bytes(~parser.sources, ~parts.first[1])
+			&unpack %group
+			; Erase only a complete parenthesized annotation.
+			&if icmp eq i8 %group.data[0], '(' {
+				~out.kind = &Type.Pointer
+				~out.llvm = &s"ptr"
+				&ret @type.child(&~parser, &~out, @type.interior(~parts.first[1]))
+			}
+		}
+		; Bare ptr retains its original borrowed bytes.
+		&if icmp eq i64 ~parts.len, 1 { ~out.kind = &Type.Pointer }
+		&ret true
+	}
+	; Multi-unit native syntax is outside the managed wrappers.
+	&if icmp ne i64 ~parts.len, 1 { &ret true }
+	; Named occurrences retain their sigil and resolve after collection.
+	&if icmp eq i8 %first.data[0], '%' {
+		~out.kind = &Type.Named
+		&ret true
+	}
+	; Arrays and reference-only views share the same opening bracket.
+	&if icmp eq i8 %first.data[0], '[' {
+		~out.kind = &Type.Array
+		&ret @type.sequence(&~parser, &~out, false, %reference)
+	}
+	; Vectors and packed structs are aggregates without array indexing rules.
+	&if icmp eq i8 %first.data[0], '<' {
+		~out.kind = &Type.Aggregate
+		&ret @type.sequence(&~parser, &~out, true, false)
+	}
+	; Inline fields have ordered types but no managed names.
+	&if icmp eq i8 %first.data[0], '{' {
+		~out.kind = &Type.Aggregate
+		~scan: %Scanner = @scanner.init(~parser.sources, ~parser.diagnostics, @type.interior(~out.span))
+		%ok = @type.members(&~parser, &~out, &~scan)
+		@scanner.destroy(&~scan)
+		&ret %ok
+	}
+	&ret true
+}
+
+; Borrow stable owners and give this parsing batch its own temporary buffer.
+define internal %Type.Parser @type.init(&ref %Sources ~sources, &ref %Diagnostics ~items, &ref %Arena ~arena) {
+	~parser: %Type.Parser = zeroinitializer
+	~parser.sources = &~sources
+	~parser.diagnostics = &~items
+	~parser.arena = &~arena
+	&ret ~parser
+}
+
+; All published type spellings outlive this scratch allocation.
+define internal void @type.destroy(&ref %Type.Parser ~parser) {
+	@buffer.destroy(&~parser.scratch)
+	ret void
+}

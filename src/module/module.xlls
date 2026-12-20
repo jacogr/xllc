@@ -7,6 +7,7 @@
 &include "../lib/libc.xlls"
 &include "../lib/str.xlls"
 &include "../source/source.xlls"
+&include "typedef.xlls"
 
 ; IDs, not pointers into the growable declaration array, link stable records.
 &enum Decl { Raw, Function, Type, Global, Constant, Enum }
@@ -14,7 +15,6 @@
 	decl: i64, parameters: %Span, definition: i1,
 	body_candidate: i1, local_depth: i64
 }
-%TypeDef = &type { decl: i64 }
 ; A constant owns one symbol. Enum members occupy a contiguous ordered range.
 %Literal = &type { decl: i64, first: i64, count: i64 }
 %Decl = &type {
@@ -50,7 +50,7 @@ define internal ptr(%Function) @module.find_function(&ref %Module ~module, %Str 
 ; Return a stable named definition only for a matching type occurrence.
 define internal ptr(%TypeDef) @module.find_type(&ref %Module ~module, %Str %name) {
 	%id = @module.find(&~module, %name)
-	; Raw native types need not have managed records.
+	; Missing names have no type identity.
 	&if icmp eq i64 %id, -1 { &ret null }
 	&ret ~module.data[%id].type_def
 }
@@ -85,6 +85,7 @@ define internal i1 @module.add(&ref %Module ~module, &ref %Arena ~arena, i32 %ki
 		~item.type_def = @arena.alloc(&~arena, 1, &sizeof(%TypeDef))
 		; Do not publish a managed type without its definition record.
 		&try icmp ne ptr ~item.type_def, null
+		~item.type_def[] = zeroinitializer
 		~item.type_def[].decl = ~module.len
 	} &elif icmp ne i32 %kind, &Decl.Global {
 		; Only constant and enum declarations own a symbol range.

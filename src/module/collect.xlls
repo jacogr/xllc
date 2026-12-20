@@ -9,6 +9,8 @@
 &include "lexical.xlls"
 &include "literals.xlls"
 &include "module.xlls"
+&include "type.xlls"
+&include "typedef.xlls"
 
 ; Retain only the fixed directive prefix and structural landmarks of one item.
 ; A balanced top-level group counts as one unit, regardless of its contents.
@@ -181,20 +183,34 @@ define private i1 @collect.publish(&ref %Context ~ctx, &ref %Head ~head) {
 	&if icmp eq i8 %first.data[0], '@' {
 		&ret @collect.add(&~ctx, &~head, &Decl.Global, ~head.first[0], zeroinitializer)
 	}
-	; Only a named managed type has field metadata to collect.
+	; Both native and managed type declarations begin with a local name.
 	&if icmp ne i8 %first.data[0], '%' { &ret true }
-	; Short native statements have no managed type keyword.
+	; Short native statements have no type keyword.
 	&if icmp ult i64 ~head.count, 3 { &ret true }
-	; Raw LLVM named types retain their native spelling and layout.
-	&if !@str.equal(@span.bytes(&~ctx.sources, ~head.first[2]), &s"&type") { &ret true }
+	%keyword = @span.bytes(&~ctx.sources, ~head.first[2])
 	%equals = @str.equal(@span.bytes(&~ctx.sources, ~head.first[1]), &s"=")
+	%id = ~ctx.module.len
+	; Preserve native layout syntax, including opaque and packed definitions.
+	&if and i1 %equals, &(@str.equal(%keyword, &s"type")) {
+		; The declaration retains its entire native spelling as its header.
+		&try @collect.add(&~ctx, &~head, &Decl.Type, ~head.first[0], zeroinitializer)
+		~ctx.module.data[%id].type_def[].native = true
+		&ret true
+	}
+	; Other raw LLVM text remains outside the managed field parser.
+	&if !@str.equal(%keyword, &s"&type") { &ret true }
 	%braces = icmp eq i64 ~head.body.end, ~head.full.end
-	; A managed type has exactly four units including the balanced field group.
 	%valid = and i1 %equals, &(and i1 %braces, &(icmp eq i64 ~head.count, 4))
+	; A managed type has exactly four units including the balanced field group.
 	&if !%valid {
 		&ret @diagnostics.error(&~ctx.diagnostics, ~head.full, &s"invalid type definition", &s"use %Name = &type { fields }")
 	}
-	&ret @collect.add(&~ctx, &~head, &Decl.Type, ~head.first[0], ~head.body)
+	; Install the stable identity before parsing self-referential fields.
+	&try @collect.add(&~ctx, &~head, &Decl.Type, ~head.first[0], ~head.body)
+	~parser: %Type.Parser = @type.init(&~ctx.sources, &~ctx.diagnostics, &~ctx.arena)
+	%ok = @typedef.collect(&~parser, ~ctx.module.data[%id].type_def, ~head.body)
+	@type.destroy(&~parser)
+	&ret %ok
 }
 
 ; Observe each significant token during the same walk that finds item boundaries.
