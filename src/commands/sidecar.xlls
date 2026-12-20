@@ -4,6 +4,8 @@
 &include "machine.xlls"
 &include "verify.xlls"
 
+declare i64 @readlink(ptr, ptr, i64)
+
 ; Compare missing filenames in their resolved parent, including ./ and ../ aliases.
 define private ptr @sidecar.parent(%Str %path) {
 	~dir: %Str = @file.directory(%path)
@@ -20,12 +22,35 @@ define private ptr @sidecar.parent(%Str %path) {
 	&ret ~resolved
 }
 
+; Compare unresolved leaf names conservatively across case-sensitive and
+; case-insensitive mounts. Ordinary existing targets also get a realpath check.
+define private i1 @sidecar.leaf(&unpack %Str %left, &unpack %Str %right) {
+	; ASCII case changes preserve byte length.
+	&try icmp eq i64 %left.len, %right.len
+	~i: i64 = 0
+	; Only fold letters, leaving punctuation and non-ASCII bytes intact.
+	&while icmp ult i64 ~i, %left.len {
+		%a = %left.data[~i]
+		%b = %right.data[~i]
+		; Equal bytes already denote the same spelling.
+		&if icmp ne i8 %a, %b {
+			%lower = or i8 %a, 32
+			; Never equate punctuation that differs by the case bit.
+			&try icmp ult i8 &(sub i8 %lower, 'a'), 26
+			; Both bytes must denote the same ASCII letter.
+			&try icmp eq i8 %lower, &(or i8 %b, 32)
+		}
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
 ; Match the actual directory entry even when one path is a dangling symlink.
 define private i1 @sidecar.alias(&unpack %Str %left, &unpack %Str %right) {
 	~a: %Str = @file.directory(%left)
 	~b: %Str = @file.directory(%right)
-	; Different final names cannot be the same entry in a case-sensitive directory.
-	&try @str.equal(@str.slice(%left, ~a.len, %left.len), @str.slice(%right, ~b.len, %right.len))
+	; Reject potential case aliases even when the target does not exist.
+	&try @sidecar.leaf(@str.slice(%left, ~a.len, %left.len), @str.slice(%right, ~b.len, %right.len))
 	%ap = @sidecar.parent(%left)
 	%bp = @sidecar.parent(%right)
 	~same: i1 = true
@@ -38,14 +63,88 @@ define private i1 @sidecar.alias(&unpack %Str %left, &unpack %Str %right) {
 	&ret ~same
 }
 
+; Own a terminated spelling for readlink, which also accepts dangling links.
+define private i1 @sidecar.name(&ref %Buffer ~name, %Str %base, %Str %suffix) {
+	; A relative link inherits its containing directory.
+	&try @buffer.append(&~name, %base)
+	; The next path component is borrowed only until this copy completes.
+	&try @buffer.append(&~name, %suffix)
+	&ret @buffer.append_byte(&~name, 0)
+}
+
+; Reject every protected directory entry along a dangling symlink chain.
+; The kernel resolves parent components. Only the final component can be
+; supplied by renaming a regular report file into place.
+define private i1 @sidecar.separate(%Str %path, %Str %protected) {
+	~current: %Str = %protected
+	~target: [4096 x i8]
+	~name: %Buffer = zeroinitializer
+	~base: %Str = zeroinitializer
+	~safe: i1 = false
+	~depth: i32 = 0
+	; Bound symlink loops without retaining a recursive stack of path buffers.
+	&while icmp ult i32 ~depth, 64 {
+		~next: %Buffer = zeroinitializer
+		%copied = @sidecar.name(&~next, ~base, ~current)
+		@buffer.destroy(&~name)
+		~name = ~next
+		; Never use an incomplete or unterminated path.
+		&if !%copied { &break }
+		~name.len = sub i64 ~name.len, 1
+		%entry = @buffer.view(&~name)
+		; Renaming over any link in the chain would change the protected path.
+		&if @sidecar.alias(%path, %entry) { &break }
+		%n = @readlink(~name.data, &~target[0], 4096)
+		; ENOENT, ENOTDIR and EINVAL mean no final symlink remains to follow.
+		&if icmp slt i64 %n, 0 {
+			%err = @system.errno()
+			%absent = or i1 &(icmp eq i32 %err, &System.ENOENT), &(icmp eq i32 %err, 20)
+			~safe = or i1 %absent, &(icmp eq i32 %err, 22)
+			&break
+		}
+		; A full buffer might be truncated, and empty targets are unusable.
+		&if icmp uge i64 &(sub i64 %n, 1), 4095 { &break }
+		~current.data = &~target[0]
+		~current.len = %n
+		~base = zeroinitializer
+		; Resolve relative targets against the link, independent of the command cwd.
+		&if icmp ne i8 ~target[0], '/' { ~base = @file.directory(%entry) }
+		~depth = add i32 ~depth, 1
+	}
+	@buffer.destroy(&~name)
+	&ret ~safe
+}
+
+; Ask each host for the file behind a redirected standard stream.
+define private i1 @sidecar.stream(ptr %resolved, i32 %fd) {
+	~path: ptr = null
+	; Darwin exposes the current vnode path through F_GETPATH.
+	&if icmp eq i32 &System.IsDarwin, 1 {
+		~name: [1024 x i8]
+		%status = call i32 (i32, i32, ...) @fcntl(i32 %fd, i32 50, ptr &~name[0])
+		; Pipes and sockets need no destination comparison.
+		&if icmp ne i32 %status, 0 { &ret false }
+		~path = @realpath(&~name[0], null)
+	} &else {
+		; Linux exposes the descriptors through the process filesystem.
+		%link = select i1 &(icmp eq i32 %fd, 1), ptr &"/proc/self/fd/1", ptr &"/proc/self/fd/2"
+		~path = @realpath(%link, null)
+	}
+	; Anonymous streams have no filesystem entry to replace.
+	&if icmp eq ptr ~path, null { &ret false }
+	%same = icmp eq i32 &(@strcmp(~path, %resolved)), 0
+	@free(~path)
+	&ret %same
+}
+
 ; Check the requested destination against published snapshots and command paths.
 define private i1 @sidecar.safe(&ref %Context ~ctx, %Str %path, ptr %resolved) {
 	; The requested root might itself be missing.
-	&if @sidecar.alias(%path, @machine.string(~ctx.report.source)) { &ret false }
+	&try @sidecar.separate(%path, @machine.string(~ctx.report.source))
 	; A failed build can leave an absent output or an earlier artifact.
 	&if icmp ne ptr ~ctx.report.output, null {
 		; Refuse identical entries even before either file exists.
-		&if @sidecar.alias(%path, @machine.string(~ctx.report.output)) { &ret false }
+		&try @sidecar.separate(%path, @machine.string(~ctx.report.output))
 		; Existing aliases can use different final names.
 		&if icmp ne ptr %resolved, null {
 			%output = @realpath(~ctx.report.output, null)
@@ -64,11 +163,15 @@ define private i1 @sidecar.safe(&ref %Context ~ctx, %Str %path, ptr %resolved) {
 		; The loader stores the attempted path as its first string fact.
 		&if @str.equal(~first.code, &s"unreadable_source") {
 			; Check relative spellings independently of realpath success.
-			&if @sidecar.alias(%path, ~first.facts[0].string) { &ret false }
+			&try @sidecar.separate(%path, ~first.facts[0].string)
 		}
 	}
 	; A new report cannot be an existing input.
 	&if icmp eq ptr %resolved, null { &ret true }
+	; A shell redirection already opened the stdout entry before command dispatch.
+	&if @sidecar.stream(%resolved, 1) { &ret false }
+	; Preserve diagnostics and human statistics redirected to a separate file.
+	&if @sidecar.stream(%resolved, 2) { &ret false }
 	~target: %Str = @machine.string(%resolved)
 	; Never rename a regular sidecar over a device or inherited stream.
 	&if icmp uge i64 ~target.len, 5 {

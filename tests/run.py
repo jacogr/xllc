@@ -3387,8 +3387,51 @@ def native_machine_report():
 		if result.returncode != 1 or (root / "missing.ll").exists():
 			# Reporting a missing dependency must not supply it for a later invocation.
 			sys.exit(f"native_machine_report: created missing input: {result}")
+		# A missing target must stay missing through a chain of relative and absolute links.
+		sub = root / "links"
+		sub.mkdir()
+		(sub / "broken").symlink_to("../middle")
+		(root / "middle").symlink_to(root / "absent")
+		leaf.write_bytes(b'&include "links/broken"\n')
+		for args in (["inspect", source], ["build", "missing", "-o", "links/broken"], ["check", "links/broken"]):
+			# Exercise the failed dependency, requested output and root separately.
+			result = run(*args, "--report", "absent")
+			if result.returncode != 1 or b"report_write_failed" not in result.stderr or (root / "absent").exists():
+				# A successful report here would change the next command's input graph.
+				sys.exit(f"native_machine_report: supplied dangling target: {result}")
+		if (root / "MAIN.XLLS").exists():
+			# Only a case-insensitive directory makes these spellings the same entry.
+			leaf.write_bytes(b'&include "MISSING2"\n')
+			result = run("inspect", source, "--report", "missing2")
+			if b"report_write_failed" not in result.stderr or (root / "missing2").exists():
+				# realpath cannot canonicalize the case of a nonexistent leaf.
+				sys.exit(f"native_machine_report: supplied case alias: {result}")
 		leaf.write_bytes(b"")
 		source.write_bytes(prefix + good)
+		with report.open("wb") as stream:
+			# The shell can bind stdout to the requested report before launch.
+			result = subprocess.run([driver, "inspect", source, "--json", "--report", report],
+				stdout=stream, stderr=subprocess.PIPE, timeout=20)
+		if (result.returncode != 1 or b"report_write_failed" not in result.stderr
+				or "declarations" not in json.loads(report.read_bytes())):
+			# Independent stdout remains visible under its original directory entry.
+			sys.exit(f"native_machine_report: replaced stdout: {result}")
+		with report.open("wb") as stream:
+			# A redirected stderr must still receive the report failure diagnostic.
+			result = subprocess.run([driver, "check", source, "--report", report],
+				stdout=subprocess.PIPE, stderr=stream, timeout=20)
+		if result.returncode != 1 or b"report_write_failed" not in report.read_bytes():
+			# Auxiliary publication cannot replace the diagnostic stream.
+			sys.exit(f"native_machine_report: replaced stderr: {result}")
+		with source.open("rb") as stream:
+			# Verification succeeds before the read-only stdout rejects JSON.
+			result = subprocess.run([driver, "check", source, "--json", "--report", report],
+				stdout=stream, stderr=subprocess.PIPE, timeout=20)
+		doc = json.loads(report.read_bytes(), object_pairs_hook=unique)
+		if (result.returncode != 1 or doc["failed_stage"] != "publish"
+				or doc["invocations"][0]["exit_code"] or doc["diagnostics"][0]["code"] != "output_write_failed"):
+			# Output failure must not invent an inspection phase after verification.
+			sys.exit(f"native_machine_report: wrong stdout failure: {doc}")
 		alias = root / "alias"
 		alias.symlink_to(leaf)
 		for path in (source, leaf, alias, root):
