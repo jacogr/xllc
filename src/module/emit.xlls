@@ -37,6 +37,10 @@ define private i1 @emit.result(%Str %word, i8 %byte) {
 	&if @str.equal(%word, &s"ptr") { &ret true }
 	; Special native results can occur on intrinsic and target-specific calls.
 	&if @str.equal(%word, &s"token") { &ret true }
+	; Older LLVM targets also permit these register types on indirect calls.
+	&if @str.equal(%word, &s"x86_mmx") { &ret true }
+	; Matrix registers likewise supply a complete result before a local callee.
+	&if @str.equal(%word, &s"x86_amx") { &ret true }
 	; Target extension types carry their own parenthesized arguments.
 	&if @str.equal(%word, &s"target") { &ret true }
 	&ret @type.scalar(%word)
@@ -100,9 +104,12 @@ define private i1 @emit.check(&ref %Sources ~files, &ref %Scanner ~scan, i1 %bod
 		; Count an opener at its parent depth, ignoring nested type arguments.
 		%outer = add i64 1, &(zext i1 &(icmp eq i32 ~token.kind, &Token.Open) to i64)
 		&if and i1 ~native, &(icmp eq i64 ~scan.depth, %outer) {
-			; The next outer operand after the result is the callee, even if a
-			; local shares the result type's name or a constant expression calls it.
-			&if ~result {
+			; Direct callees and inline assembly consume the call even when the
+			; native result spelling is unfamiliar to the interface parser.
+			&if or i1 &(icmp eq i8 %byte, '@'), &(@str.equal(%word, &s"asm")) {
+				~native = false
+			} &elif ~result {
+				; The next outer operand can be a local or a constant expression.
 				%group = or i1 &(icmp eq i32 ~token.kind, &Token.Open), &(icmp eq i32 ~token.kind, &Token.Close)
 				; Explicit function types and pointer address spaces extend the result.
 				~native = or i1 %group, &(@str.equal(%word, &s"addrspace"))

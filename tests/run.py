@@ -1084,6 +1084,9 @@ def native_expand():
 		# Assembly is an external check of the fixture, independent of expansion.
 		subprocess.run([llvm / "llvm-as", output, "-o", build / "expanded.bc"], check=True)
 
+	# A consumed direct call must release the next line even for unfamiliar native results.
+	mmx = (b"declare x86_mmx @mm()\ndeclare void @target()\n"
+		b"define void @f() {\n %v = call x86_mmx @mm()\n @target()\n ret void\n}")
 	(build / "expand-child.ll").write_bytes(b"declare void @child()\n")
 	output.write_bytes(b"keep")
 	for tail, code in (
@@ -1100,7 +1103,10 @@ def native_expand():
 		(b'define void @bad(ptr %p) { %v = %p[] }', "unsupported_extension"),
 		(b'define void @bad() { %v = @main() }', "unsupported_extension"),
 		(b'define void @bad() { @main() }', "unsupported_extension"),
+		(mmx, "unsupported_extension"),
+		(mmx.replace(b"x86_mmx", b"future_result"), "unsupported_extension"),
 		(collision, "unsupported_extension"),
+		(collision.replace(b"call void %fp()", b"%v = call x86_mmx %fp()"), "unsupported_extension"),
 		(collision.replace(b"call void %fp()", b"call void inttoptr (i64 32 to ptr)()"), "unsupported_extension"),
 		(b'define void @bad()\n; no body\n', "missing_function_body"),
 		(b'define void @bad()\ndeclare void @next()', "missing_function_body"),
