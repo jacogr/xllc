@@ -121,13 +121,6 @@ define private i1 @value.expand(&ref %FunctionEmitter ~work, %Span %expr, ptr(%T
 				%opcode = @span.bytes(~parser.sources, ~inner.first[0])
 				; Calls with shorthand syntax and placement-sensitive opcodes are excluded.
 				&if !@scalar.opcode(%opcode) { &ret @emit.unsupported(~parser.diagnostics, %expr) }
-				; A native void call has no value for an enclosing operand.
-				&if @str.equal(%opcode, &s"call") {
-					; Direct void results can be diagnosed without inferring the ABI.
-					&if @str.equal(@span.bytes(~parser.sources, ~inner.first[1]), &s"void") {
-						&ret @emit.unsupported(~parser.diagnostics, %expr)
-					}
-				}
 				; Side-effect-only instructions cannot supply a value.
 				&if @operand.member(%opcode, &s"store fence ret resume unreachable") {
 					&ret @emit.unsupported(~parser.diagnostics, %expr)
@@ -361,7 +354,7 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 			; Atomic RMW operations such as add are part of the same instruction.
 			&if and i1 ~opcode, &(xor i1 ~atomic, true) {
 				; A parenthesized constant expression is part of the current operand.
-				&if !@operand.constant(&~scan, %word) { ~stmt.mixed = ~token.span }
+				&if !@operand.constant(&~scan, %word, false) { ~stmt.mixed = ~token.span }
 			}
 			~opcode = true
 		}

@@ -123,7 +123,7 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 					%volatile = and i1 &(@str.equal(~previous, &s"volatile")), &(@str.equal(~before, &s"atomicrmw"))
 					%atomic = or i1 %volatile, &(@str.equal(~previous, &s"atomicrmw"))
 					%tail = and i1 &(@str.equal(%word, &s"call")), &(@operand.member(~previous, &s"tail notail"))
-					%part = or i1 %atomic, &(or i1 %tail, &(@operand.constant(&~scan, %word)))
+					%part = or i1 %atomic, &(or i1 %tail, &(@operand.constant(&~scan, %word, true)))
 					; A second instruction cannot be moved ahead of the first.
 					&if !%part {
 						&ret @diagnostics.error(~scan.diagnostics, ~token.span, &s"mixed_storage_instructions", &s"multiple instructions in one expression", &s"put each instruction on a separate line")
@@ -235,6 +235,11 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 		; Count an opener at its parent depth, ignoring nested type arguments.
 		%outer = zext i1 &(icmp eq i32 ~token.kind, &Token.Open) to i64
 		&if and i1 ~native, &(icmp eq i64 ~scan.depth, %outer) {
+			; The outer call result follows any convention and return attributes.
+			; Nested argument groups and quoted names cannot supply this token.
+			&if and i1 ~edits.result, &(@str.equal(%word, &s"void")) {
+				&ret @emit.unsupported(~scan.diagnostics, ~token.span)
+			}
 			; Direct callees and inline assembly consume the call even when the
 			; native result spelling is unfamiliar to the interface parser.
 			&if or i1 &(icmp eq i8 %byte, '@'), &(@str.equal(%word, &s"asm")) {

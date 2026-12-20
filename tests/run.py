@@ -1495,10 +1495,22 @@ def native_expand_operands():
 		b"define i32 @main() { ret i32 &(call i32 @good(i32 21)) }\n")
 	execute(source)
 
+	source.write_bytes(
+		b"@a = global i32 42\n"
+		b"define fastcc i32 @read(ptr %p) { %v = load i32, ptr %p ret i32 %v }\n"
+		b"define i32 @main() {\n ret i32 &(call fastcc i32 @read(ptr getelementptr ; ignored (\r\n"
+		b" inbounds ; ignored )\n (i32, ptr @a, i32 0)))\n}\n")
+	if b"call fastcc i32 @read(ptr getelementptr ; ignored (\r\n" not in execute(source):
+		# A nonvoid result and literal index keep the convention and surrounding trivia.
+		sys.exit("native_expand_operands: lost multiline constant expression")
+
 	for body, code in (
 		(b"%v = phi i32 [ &(add i32 1, 2), %start ]", b"direct_operand_required"),
 		(b"switch i32 1, label %no [ i32 ~x, label %yes ]", b"constant_operand_required"),
 		(b"store i32 ~x, ptr getelementptr (i32, ptr @a, i32 ~x)", b"constant_operand_required"),
+		(b"call void @use(ptr getelementptr\n (i32, ptr @a, i32 ~x))", b"constant_operand_required"),
+		(b"call void @use(ptr getelementptr ; )\r\n inbounds ; (\n (i32, ptr @a, i32 ~x))", b"constant_operand_required"),
+		(b"ret i32 &(load i32, ptr getelementptr ; ignored\n (i32, ptr @a, i32 ~x))", b"constant_operand_required"),
 		(b"call void @f(ptr align ~x null)", b"constant_operand_required"),
 		(b"call void @f(ptr dereferenceable(~x) null)", b"constant_operand_required"),
 		(b"call void @f(metadata i32 ~x)", b"constant_operand_required"),
@@ -1508,6 +1520,9 @@ def native_expand_operands():
 		(b"ret i32 &(add i32 1, 2 ret i32 1)", b"mixed_storage_instructions"),
 		(b"ret i32 &(phi i32 [ 1, %start ])", b"unsupported_extension"),
 		(b"ret i32 &(call void @f())", b"unsupported_extension"),
+		(b"ret i32 &(call fastcc void @f())", b"unsupported_extension"),
+		(b"ret i32 &(call cc 8 void @f())", b"unsupported_extension"),
+		(b"~x = call fastcc void @f()", b"unsupported_extension"),
 		(b"ret i32 " + b"&(add i32 1, " * 90 + b"2" + b")" * 90, b"expression_depth")):
 		# Verify failures at the requester without publishing any prerequisites.
 		source.write_bytes(b"define i32 @bad(i32 ~x) {\n " + body + b"\n}\n")

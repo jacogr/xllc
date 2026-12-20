@@ -40,7 +40,7 @@ define internal i1 @operand.member(&unpack %Str %word, &unpack %Str %names) {
 
 ; A constant expression wraps the operands in parentheses after any flags.
 ; Only look ahead at the current statement, without moving the real cursor.
-define internal i1 @operand.constant(&ref %Scanner ~scan, %Str %word) {
+define internal i1 @operand.constant(&ref %Scanner ~scan, %Str %word, i1 %bounded) {
 	; Ordinary calls and memory instructions cannot be constant expressions.
 	&if !@operand.member(%word, &s"getelementptr bitcast addrspacecast inttoptr ptrtoint trunc zext sext add sub mul shl lshr ashr and or xor icmp fcmp select extractelement insertelement shufflevector") { &ret false }
 	~pos: i64 = ~scan.pos
@@ -49,6 +49,24 @@ define internal i1 @operand.constant(&ref %Scanner ~scan, %Str %word) {
 		%byte = ~scan.data[~pos]
 		; A grouped operand list distinguishes the expression from an instruction.
 		&if icmp eq i8 %byte, '(' { &ret true }
+		; A bounded expression may span lines even when rescanned without its outer group.
+		&if %bounded {
+			; A comment may contain misleading parentheses or modifier names.
+			&if icmp eq i8 %byte, ';' {
+				; Leave LF for the same continuation rule as a blank line.
+				&while icmp ult i64 ~pos, ~scan.end {
+					; A final comment can also end at the scan boundary.
+					&if icmp eq i8 ~scan.data[~pos], '\0A' { &break }
+					~pos = add i64 ~pos, 1
+				}
+				&continue
+			}
+			; The enclosing range already excludes any subsequent logical line.
+			&if icmp eq i8 %byte, '\0A' {
+				~pos = add i64 ~pos, 1
+				&continue
+			}
+		}
 		; Skip horizontal trivia within the logical line.
 		&if icmp ne i64 &(@str.find_byte(&s" \09\0D\0B\0C", %byte)), -1 {
 			~pos = add i64 ~pos, 1
@@ -115,7 +133,7 @@ define internal void @operand.observe(&ref %Operand.Policy ~policy, &ref %Scanne
 	&if !@operand.member(%word, &s"inbounds nusw nuw nsw exact disjoint samesign") {
 		~policy.immediate = @operand.member(%word, &s"align alignstack allocsize dereferenceable dereferenceable_or_null byval byref sret preallocated elementtype range addrspace captures initializes memory vscale_range nofpclass")
 		; A parenthesized constant expression is one operand of this instruction.
-		&if @operand.constant(&~scan, %word) { ~policy.immediate = true }
+		&if @operand.constant(&~scan, %word, true) { ~policy.immediate = true }
 	}
 	ret void
 }
