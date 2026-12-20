@@ -175,6 +175,22 @@ An absent entry means no retained type information. Pass ordinary LLVM reference
 
 Use one operation for initializers, assignments, conditions, nested operands, returns and arguments. Distinguish a direct value, a storage read, a nested instruction, a shorthand call and an ordinary RHS instruction. For an instruction, rewrite its operands and emit a named result. Use a requested SSA destination where possible. Treat `%p: ptr(i8) = call ptr ...` as an annotation on a native SSA instruction. Do not attempt to infer its result by scanning opcode text.
 
+Use one recursive `@value.materialize` entry point taking the function emitter, expression span, optional expected type, optional requested SSA destination and an output `%Value` valid on success. A null expected type means unknown. An empty destination allows a generated name when required. An expected type constrains a known result. It cannot establish the actual type of an opaque LLVM result. Never pass an instruction's expected result type down to its raw operands. For example, an `icmp` condition produces `i1` while comparing operands of another type.
+
+Use `@operand.rewrite` to visit extensions in raw instructions. Preserve native syntax, strings, comments and quoted names. Consume each complete extension site once. Finish materializing one operand, including all its prerequisites, before visiting the next. Emit the containing instruction last. Check for excessive recursive expansion depth before exhausting the native stack. Ordinary copied LLVM text consumes no materialization depth.
+
+### Pending replacements
+
+Give each function emitter one growable stack of `%Replacement` records pairing an original `%Span` with a stable `%Str` operand spelling. Save its length on entering an instruction. Emit prerequisites directly into the body and append each completed replacement. Nested instructions consume only entries above their own mark. Keep indices across growth and never borrow replacement bytes from reusable scratch storage.
+
+After all operands succeed, replay the current range in source order. Copy exact gaps and the final suffix, mapping each substituted spelling to its original operand. Restore the saved length on success and failure. Use an owning wrapper when early propagation would skip restoration. Release the backing allocation during emitter cleanup. A failed function discards any prerequisites already emitted.
+
+Exercise `%r = add i32 ~n, &(mul i32 &(@take(&~n)), ~n)`. With `~n` initially 3 and `@take` returning the old counter and incrementing it once, the load, call, load sequence must produce 15. Check nested origin spans and growth while the outer range is live.
+
+Keep constant-only global contexts separate. Avoid inserting prerequisites at illegal sites such as immediately before a `phi` for an incoming edge. Preserve native instructions and diagnose unsupported materialization when correct placement cannot be guaranteed.
+
+### Shorthand calls
+
 A shorthand call looks up its signature before emitting arguments. Check arity and eligibility, materialize each argument with its known parameter type and emit the lowered function result and typed argument list. A nested call finishes before its parent. In a raw instruction `&(@f(...))` explicitly requests this operation. A named result inherits the callee's source annotation. Explicit address operands use the address resolver. Emit the real return type even if the result is discarded. Missing type information in ordinary LLVM remains opaque.
 
 ### Construct control flow without backpatching
