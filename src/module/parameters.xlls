@@ -130,21 +130,27 @@ define internal i1 @ssa.unpack(&ref %FunctionEmitter ~work, &ref %Section ~out, 
 	&ret true
 }
 
-; All by-value slots precede any parameter store, regardless of argument order.
-define private i1 @parameter.copy(&ref %FunctionEmitter ~work, &ref %Parameter ~arg, %Str %incoming, &ref %Str ~slot) {
+; Parameters and locals share the entry allocation section in discovery order.
+define internal i1 @storage.allocate(&ref %FunctionEmitter ~work, %Str %abi, %Span %site, &ref %Str ~slot) {
 	; A private address never consumes a numeric result.
 	&try @name.temp(&~work, &~slot)
 	~work.scratch.len = 0
-	; Allocate named storage for the local copy.
+	; Allocate named storage for the object.
 	&try @buffer.append(&~work.scratch, ~slot)
 	; Use the lowered value type for the stack slot.
 	&try @buffer.append(&~work.scratch, &s" = alloca ")
 	; Keep the richer source annotation only in the binding.
-	&try @buffer.append(&~work.scratch, ~arg.abi)
+	&try @buffer.append(&~work.scratch, %abi)
 	; Separate later allocations from this one.
 	&try @buffer.append(&~work.scratch, &s"\0A\09")
 	; Hoist the slot ahead of all parameter setup.
-	&try @section.generated(&~work.allocations, @buffer.view(&~work.scratch), ~arg.span)
+	&ret @section.generated(&~work.allocations, @buffer.view(&~work.scratch), %site)
+}
+
+; By-value copies initialize their private slots once before the body.
+define private i1 @parameter.copy(&ref %FunctionEmitter ~work, &ref %Parameter ~arg, %Str %incoming, &ref %Str ~slot) {
+	; All slots must precede any entry store.
+	&try @storage.allocate(&~work, ~arg.abi, ~arg.span, &~slot)
 	~work.scratch.len = 0
 	; Initialize exactly once in the entry block.
 	&try @buffer.append(&~work.scratch, &s"store ")

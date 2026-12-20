@@ -15,7 +15,7 @@
 &include "type.xlls"
 
 ; Parse a local occurrence into stable function storage using the resolved index.
-define private i1 @annotation.type(&ref %FunctionEmitter ~work, %Span %range, &ref ptr(%Type) ~typ) {
+define internal i1 @annotation.type(&ref %FunctionEmitter ~work, %Span %range, &ref ptr(%Type) ~typ) {
 	~typ = @arena.alloc(&~work.arena, 1, &sizeof(%Type))
 	; The root and all nested occurrences must outlive the transient parser.
 	&try icmp ne ptr ~typ, null

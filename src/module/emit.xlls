@@ -14,11 +14,13 @@
 &include "literals.xlls"
 &include "module.xlls"
 &include "parameters.xlls"
+&include "scalar.xlls"
+&include "storage.xlls"
 &include "type.xlls"
 &include "typedef.xlls"
 
 ; Stop at the first unimplemented construct instead of publishing extended IR.
-define private i1 @emit.unsupported(&ref %Diagnostics ~items, %Span %site) {
+define internal i1 @emit.unsupported(&ref %Diagnostics ~items, %Span %site) {
 	&ret @diagnostics.error(&~items, %site, &s"unsupported_extension", &s"native expansion does not yet support this extension", &s"use ordinary LLVM here or the bootstrap compiler for extended input")
 }
 
@@ -52,7 +54,7 @@ define private i1 @emit.result(%Str %word, i8 %byte) {
 }
 
 ; Resolve a complete literal token once and point failures at the original use.
-define private i1 @emit.symbol(&ref %Emission ~ctx, &ref %Edits ~edits, %Span %site, &unpack %Str %word) {
+define internal i1 @emit.symbol(&ref %Emission ~ctx, %Span %site, &unpack %Str %word, &ref %Str ~result) {
 	%key = @str.slice(%word, 1, %word.len)
 	; Lowercase directives and extended strings belong to later milestones.
 	&if !@literal.name(%key, true) { &ret @emit.unsupported(~ctx.diagnostics, %site) }
@@ -61,7 +63,8 @@ define private i1 @emit.symbol(&ref %Emission ~ctx, &ref %Edits ~edits, %Span %s
 	&if icmp eq i64 %id, -1 {
 		&ret @diagnostics.error(~ctx.diagnostics, %site, &s"unknown_symbolic_literal", &s"unknown symbolic literal", &s"declare the constant or enum member")
 	}
-	&ret @edits.replace(&~edits, %site, ~ctx.module[].symbols.data[%id].value)
+	~result = ~ctx.module[].symbols.data[%id].value
+	&ret true
 }
 
 ; Edit only syntax that needs rewriting. Leave ordinary opcodes, attributes,
@@ -82,6 +85,8 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 		&try @scanner.next(&~scan, &~token)
 		; Append every remaining byte, including any final comment without LF.
 		&if icmp eq i32 ~token.kind, &Token.Eof {
+			; A staged instruction defers all source bytes until operand replay.
+			&if icmp ne ptr ~edits.staged, null { &ret true }
 			&ret @section.source(~edits.out, ~edits.files, ~edits.pending)
 		}
 		; Still balance tokens inside a type already replaced from the index.
@@ -139,10 +144,31 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 				}
 			}
 		}
+		; Only a staged instruction may emit loads before its source prefix.
+		&if icmp ne ptr ~edits.staged, null {
+			~address: i1 = false
+			; A bare ampersand can introduce a direct mutable address.
+			&if and i1 &(icmp eq i8 %byte, '&'), &(icmp ult i64 ~token.span.end, ~scan.end) {
+				~address = icmp eq i8 ~scan.data[~token.span.end], '~'
+			}
+			; Each scalar occurrence produces a distinct pending replacement.
+			&if or i1 ~address, &(icmp eq i8 %byte, '~') {
+				; The consumer will be replayed after its final prerequisite.
+				&try @storage.operand(%work, &~edits, &~scan, ~token.span, ~address)
+				~local = false
+				~call = false
+				~previous = zeroinitializer
+				~line = false
+				&continue
+			}
+		}
 		; Symbolic operands can appear at any depth, including raw metadata.
 		&if icmp eq i8 %byte, '&' {
+			~literal: %Str
+			; Direct assignments and raw operands share the same literal lookup.
+			&try @emit.symbol(&~ctx, ~token.span, %word, &~literal)
 			; Replacement bytes are never fed back through the scanner.
-			&try @emit.symbol(&~ctx, &~edits, ~token.span, @span.bytes(~edits.files, ~token.span))
+			&try @edits.replace(&~edits, ~token.span, ~literal)
 		}
 		; Other mutable names and character operands still require lowering.
 		&if icmp ne i64 &(@str.find_byte(&s"~\27", %byte)), -1 {
@@ -198,8 +224,53 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 	unreachable
 }
 
+; Replay only this instruction's edits after its prerequisite loads. A result
+; prefix belongs to the source RHS and must also wait for those loads.
+define private i1 @operand.replay(&ref %FunctionEmitter ~work, %Span %range, &unpack %Str %dest, i64 ~mark) {
+	; RHS instructions need an explicit result, native instructions already own theirs.
+	&if icmp ne i64 %dest.len, 0 {
+		; Avoid assigning numeric slots to generated results.
+		&try @section.generated(&~work.body, %dest, %range)
+		; Leave the original opcode and flags in the exact source gap.
+		&try @section.generated(&~work.body, &s" = ", %range)
+	}
+	~edits: %Edits = zeroinitializer
+	~edits.out = &~work.body
+	~edits.files = ~work.inputs.sources
+	~edits.pending = %range
+	; Reacquire entries by index after any prior stack growth.
+	&while icmp ult i64 ~mark, ~work.replacements.len {
+		&ref ~edit: %Replacement = &~work.replacements.data[~mark]
+		; Copy the exact prefix and map each use to its original operand.
+		&try @edits.replace(&~edits, ~edit.site, ~edit.value)
+		~mark = add i64 ~mark, 1
+	}
+	; Keep the exact suffix, including any nested closing delimiters.
+	&try @section.source(&~work.body, ~edits.files, ~edits.pending)
+	; The generated result is followed by the assignment's store.
+	&if icmp ne i64 %dest.len, 0 { &ret @section.synthetic(&~work.body, &s"\0A\09") }
+	&ret true
+}
+
+; Isolate one instruction's pending replacements on both exit paths.
+define internal i1 @operand.rewrite(&ref %FunctionEmitter ~work, %Span %range, %Str %dest) {
+	%mark = ~work.replacements.len
+	~edits: %Edits = zeroinitializer
+	~edits.files = ~work.inputs.sources
+	~edits.out = &~work.body
+	~edits.pending = %range
+	~edits.staged = &~work.replacements
+	~scan: %Scanner = @scanner.init(~work.inputs.sources, ~work.inputs.diagnostics, %range)
+	~ok: i1 = @emit.tokens(&~work.inputs, &~edits, &~scan, &~work)
+	@scanner.destroy(&~scan)
+	; An operand failure must never replay a partial instruction.
+	&if ~ok { ~ok = @operand.replay(&~work, %range, %dest, %mark) }
+	~work.replacements.len = %mark
+	&ret ~ok
+}
+
 ; Scan one balanced range with optional interface edits and release its stack.
-define private i1 @emit.span(&ref %Emission ~ctx, &ref %Section ~out, %Span ~span, ptr(%FunctionEmitter) %work, ptr(%Decl) ~interface) {
+define internal i1 @emit.span(&ref %Emission ~ctx, &ref %Section ~out, %Span ~span, ptr(%FunctionEmitter) %work, ptr(%Decl) ~interface) {
 	; Adjacent declarations have no intervening bytes.
 	&if icmp eq i64 ~span.start, ~span.end { &ret true }
 	~edits: %Edits = zeroinitializer
@@ -323,7 +394,7 @@ define internal i1 @emit.definition(&ref %FunctionEmitter ~work, &ref %Decl ~ite
 	; Entry extractions can conflict with native definitions even in a raw body.
 	&if or i1 ~fn.body_candidate, ~fn.prologue {
 		; A failed operand discards this definition's header as well.
-		&try @emit.span(&~work.inputs, &~work.body, ~rest, &~work, null)
+		&try @scalar.body(&~work, ~rest)
 		~rest.start = ~rest.end
 	}
 	~rest.end = ~item.body.end

@@ -1,0 +1,390 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../diagnostics/diagnostic.xlls"
+&include "../lib/arena.xlls"
+&include "../lib/buffer.xlls"
+&include "../lib/str.xlls"
+&include "../source/scanner.xlls"
+&include "../source/span.xlls"
+&include "annotations.xlls"
+&include "bindings.xlls"
+&include "emitter.xlls"
+&include "lexical.xlls"
+&include "module.xlls"
+&include "parameters.xlls"
+&include "resolve.xlls"
+&include "storage.xlls"
+&include "type.xlls"
+
+; Keep only the boundaries needed to distinguish a destination from an operand.
+%Statement = &type {
+	span: %Span, first: %Span, second: %Span, equal: %Span, rhs: %Span,
+	mutable: i1, restricted: i1, mixed: %Span
+}
+
+; An annotated SSA operand carries its real type. A bare forward use supplies
+; no evidence and must remain legal even without a definition table entry.
+define private i1 @value.direct(&ref %FunctionEmitter ~work, %Span %site, &unpack %Str %word, &ref %Value ~out) {
+	~out.value = %word
+	; Null is an opaque pointer compatible with any top-level pointer annotation.
+	&if @str.equal(%word, &s"null") {
+		~out.type = @arena.alloc(&~work.arena, 1, &sizeof(%Type))
+		; Retain the literal type until the caller has checked its destination.
+		&try icmp ne ptr ~out.type, null
+		~out.type[] = zeroinitializer
+		~out.type[].kind = &Type.Pointer
+		~out.type[].llvm = &s"ptr"
+		~out.type[].span = %site
+		&ret true
+	}
+	; Only SSA names have local annotations.
+	&if icmp eq i8 %word.data[0], '%' {
+		~key: %Str
+		; Look up quoted operands by decoded name.
+		&try @module.key(&~work.arena, %word, &~key)
+		~def: ptr(%Definition) = @definitions.find(&~work.definitions, ~key)
+		; Missing type information is distinct from an opaque pointer.
+		&if icmp ne ptr ~def, null { ~out.type = ~def[].typ }
+	}
+	; A compile-time operand has no prerequisite instructions.
+	&if icmp eq i8 %word.data[0], '&' {
+		&ret @emit.symbol(&~work.inputs, %site, %word, &~out.value)
+	}
+	&ret true
+}
+
+; Materialize a scalar assignment or a direct SSA snapshot. Native instruction
+; results stay untyped unless the author supplies an annotation.
+define internal i1 @value.materialize(&ref %FunctionEmitter ~work, %Span %expr, ptr(%Type) %expected, &unpack %Str %dest, &ref %Value ~out) {
+	~out = zeroinitializer
+	~parser: %Type.Parser = zeroinitializer
+	~parser.sources = ~work.inputs.sources
+	~parser.diagnostics = ~work.inputs.diagnostics
+	~parts: %Type.Parts
+	; Inspect only outer units so nested argument lists remain opaque.
+	&try @type.parts(&~parser, %expr, &~parts)
+	; An assignment cannot fall through as an uninitialized declaration.
+	&if icmp eq i64 ~parts.len, 0 {
+		&ret @diagnostics.error(~parser.diagnostics, %expr, &s"missing_assignment_value", &s"missing assignment value", &s"supply a value after the equals sign")
+	}
+	%word = @span.bytes(~parser.sources, ~parts.first[0])
+	&unpack %word
+	%address = @str.equal(%word, &s"&")
+	; A direct scalar read or address can use the requested name itself.
+	&if or i1 %address, &(icmp eq i8 %word.data[0], '~') {
+		%count = select i1 %address, i64 2, i64 1
+		; Do not silently truncate an indexed path or a nested expression.
+		&if icmp ne i64 ~parts.len, %count { &ret @emit.unsupported(~parser.diagnostics, %expr) }
+		; Only an immediate mutable name is an address at this milestone.
+		&if %address {
+			%next = @span.bytes(~parser.sources, ~parts.first[1])
+			&unpack %next
+			; Other ampersand forms need their own expression lowering.
+			&if icmp ne i8 %next.data[0], '~' { &ret @emit.unsupported(~parser.diagnostics, %expr) }
+		}
+		; A snapshot consumes its storage exactly once.
+		&try @storage.read(&~work, %expr, %address, %dest, &~out)
+	} &elif icmp eq i64 ~parts.len, 1 {
+		; Character literals still need byte decoding.
+		&if icmp eq i8 %word.data[0], '\27' { &ret @emit.unsupported(~parser.diagnostics, %expr) }
+		; Aggregate constants share the module's constant-only edit policy.
+		&if icmp ne i64 &(@str.find_byte(&s"[{<", %word.data[0])), -1 {
+			~constant: %Section = zeroinitializer
+			~ok: i1 = @emit.span(&~work.inputs, &~constant, %expr, null, null)
+			; Copy the lowered operand before releasing the temporary section.
+			&if ~ok {
+				~work.scratch.len = 0
+				~ok = @buffer.append(&~work.scratch, @buffer.view(&~constant.bytes))
+			}
+			@section.destroy(&~constant)
+			; Never retain an incomplete aggregate after a failed edit.
+			&try ~ok
+			&ret @emitter.retain(&~work, &~out.value)
+		}
+		; Single operands flow to the final store without an artificial alias.
+		&try @value.direct(&~work, %expr, %word, &~out)
+	} &else {
+		; Do not reinterpret a deferred path or shorthand call as a native opcode.
+		&if icmp ne i64 &(@str.find_byte(&s"%@&", %word.data[0])), -1 { &ret @emit.unsupported(~parser.diagnostics, %expr) }
+		~out.value = %dest
+		; An assignment needs a private instruction result before its store.
+		&if icmp eq i64 %dest.len, 0 {
+			; Choose a name outside the user's local namespace.
+			&try @name.temp(&~work, &~out.value)
+		}
+		; Operand loads precede the instruction and retain their own origin spans.
+		&try @operand.rewrite(&~work, %expr, ~out.value)
+	}
+	&ret @value.check(&~work, %expr, %expected, ~out.type)
+}
+
+; Parse an explicit destination annotation between the colon and assignment.
+define private i1 @scalar.type(&ref %FunctionEmitter ~work, &ref %Statement ~stmt, &ref ptr(%Type) ~typ) {
+	~range: %Span = ~stmt.span
+	~range.start = ~stmt.second.end
+	; A declaration without an initializer ends with its type.
+	&if icmp ne i64 ~stmt.equal.end, 0 { ~range.end = ~stmt.equal.start }
+	&ret @annotation.type(&~work, ~range, &~typ)
+}
+
+; Register a declaration only once its initializer has finished successfully.
+define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~stmt, &unpack %Str %name, i1 %declare) {
+	~target: %Storage
+	; New slots live in the entry block regardless of their initializer site.
+	&if %declare {
+		; Only the restricted mutable alphabet may enter the binding table.
+		&if !@lexical.storage_name(@str.slice(%name, 1, %name.len)) {
+			&ret @diagnostics.error(~work.inputs.diagnostics, ~stmt.first, &s"invalid_binding", &s"invalid mutable name", &s"use a letter or underscore followed by letters, digits or underscores")
+		}
+		~old: ptr(%Binding) = @bindings.find(&~work.bindings, %name)
+		; Reject a duplicate before inspecting its initializer.
+		&if icmp ne ptr ~old, null {
+			&ret @resolve.conflict(~work.inputs.diagnostics, ~stmt.first, ~old[].site, &s"duplicate_binding", &s"mutable binding already active", &s"choose a different mutable name")
+		}
+		; Every declaration requires an explicit resolved source type.
+		&try @scalar.type(&~work, &~stmt, &~target.type)
+		; Only the slot moves ahead of the parameter prologue.
+		&try @storage.allocate(&~work, ~target.type[].llvm, ~stmt.span, &~target.address)
+	} &else {
+		; Capture an existing destination before touching any RHS operand.
+		&try @storage.resolve(&~work, ~stmt.first, &~target)
+		; A view supplies an element address but no whole-object store type.
+		&if icmp eq i32 ~target.type[].kind, &Type.View {
+			&ret @diagnostics.error(~work.inputs.diagnostics, ~stmt.first, &s"invalid_view_access", &s"cannot store an entire view", &s"select an element")
+		}
+	}
+	; Uninitialized declarations must not generate a store.
+	&if icmp ne i64 ~stmt.equal.end, 0 {
+		~value: %Value
+		; An empty RHS has no valid source span of its own.
+		&if icmp eq i64 ~stmt.rhs.end, 0 {
+			&ret @diagnostics.error(~work.inputs.diagnostics, ~stmt.equal, &s"missing_assignment_value", &s"missing assignment value", &s"supply a value after the equals sign")
+		}
+		; The new name remains invisible to every initializer operand.
+		&try @value.materialize(&~work, ~stmt.rhs, ~target.type, zeroinitializer, &~value)
+		; The final write remains at the original execution point.
+		&try @storage.store(&~work, &~target, ~value.value, ~stmt.span)
+	}
+	; Assignment changes the object without replacing its binding.
+	&if !%declare { &ret true }
+	&ret @bindings.add(&~work.bindings, ~work.inputs.diagnostics, %name, ~target, ~stmt.first)
+}
+
+; Scalar snapshots supply annotations even without an explicit destination type.
+define private i1 @scalar.statement(&ref %FunctionEmitter ~work, &ref %Statement ~stmt, &ref %Scanner ~scan) {
+	%name = @span.bytes(~work.inputs.sources, ~stmt.first)
+	&unpack %name
+	; An isolated mutable name supplies neither a declaration nor an assignment.
+	&if icmp eq i64 ~stmt.second.end, 0 { &ret @emit.unsupported(~scan.diagnostics, ~stmt.span) }
+	%colon = icmp eq i8 ~scan.data[~stmt.second.start], ':'
+	; A leading mutable name must declare or update storage.
+	&if icmp eq i8 %name.data[0], '~' {
+		; Defer path destinations until their full address can be captured.
+		&if !%colon {
+			; A bare mutable expression cannot introduce an implicit declaration.
+			&if icmp ne i8 ~scan.data[~stmt.second.start], '=' { &ret @emit.unsupported(~scan.diagnostics, ~stmt.span) }
+		}
+		&ret @scalar.assign(&~work, &~stmt, %name, %colon)
+	}
+	; Only a complete storage RHS turns an SSA definition into a snapshot.
+	&if and i1 &(icmp eq i8 %name.data[0], '%'), &(icmp ne i64 ~stmt.rhs.end, 0) {
+		; An SSA path on the left needs full destination resolution.
+		&if and i1 &(xor i1 %colon, true), &(icmp ne i8 ~scan.data[~stmt.second.start], '=') {
+			&ret @emit.unsupported(~scan.diagnostics, ~stmt.first)
+		}
+		%byte = ~scan.data[~stmt.rhs.start]
+		; An ordinary opcode still needs its own native operand walk.
+		&if icmp ne i64 &(@str.find_byte(&s"~&", %byte)), -1 {
+			~expected: ptr(%Type) = null
+			; An explicit annotation constrains the actual storage type.
+			&if %colon {
+				; Resolve the annotation before comparing the captured value.
+				&try @scalar.type(&~work, &~stmt, &~expected)
+			}
+			~value: %Value
+			; Write the load or identity GEP directly into the user's SSA name.
+			&try @value.materialize(&~work, ~stmt.rhs, ~expected, %name, &~value)
+			; Explicit assertions may refine an opaque pointer.
+			&if icmp eq ptr ~expected, null { ~expected = ~value.type }
+			&ret @ssa.define(&~work, %name, ~expected, ~stmt.first, &Definition.Typed)
+		}
+	}
+	&ret @operand.rewrite(&~work, ~stmt.span, zeroinitializer)
+}
+
+; Until lexical regions are available, reject native edges in either order
+; relative to local declarations. Native returns introduce no target.
+define private i1 @scalar.edge(%Str %word) {
+	; Direct jumps and switches can bypass an initializer.
+	&if @str.equal(%word, &s"br") { &ret true }
+	; A switch has a default destination even without cases.
+	&if @str.equal(%word, &s"switch") { &ret true }
+	; Computed transfers can target an arbitrary listed block.
+	&if @str.equal(%word, &s"indirectbr") { &ret true }
+	; Inline assembly may select a successor.
+	&if @str.equal(%word, &s"callbr") { &ret true }
+	; Exceptional transfers need their own placement rules.
+	&if @str.equal(%word, &s"invoke") { &ret true }
+	; A handler dispatch can enter several pads.
+	&if @str.equal(%word, &s"catchswitch") { &ret true }
+	; A catch return branches to its continuation.
+	&if @str.equal(%word, &s"catchret") { &ret true }
+	&ret @str.equal(%word, &s"cleanupret")
+}
+
+; Recognize potential instruction starts without interpreting operand types.
+; Transfers, phi and pads already have separate placement restrictions below.
+define private i1 @scalar.opcode(&unpack %Str %word) {
+	; Sigils, quotes, numbers and punctuation cannot start an opcode.
+	&if icmp uge i8 &(sub i8 %word.data[0], 'a'), 26 { &ret false }
+	~names: %Str = &s"ret resume unreachable fneg add fadd sub fsub mul fmul udiv sdiv fdiv urem srem frem shl lshr ashr and or xor extractelement insertelement shufflevector extractvalue insertvalue alloca load store fence cmpxchg atomicrmw getelementptr trunc zext sext fptrunc fpext fptoui fptosi uitofp sitofp ptrtoint inttoptr bitcast addrspacecast icmp fcmp select freeze call va_arg"
+	~start: i64 = 0
+	; Compare whole words so identifier fragments cannot become opcodes.
+	&while icmp ult i64 ~start, ~names.len {
+		%rest = @str.slice(~names, ~start, ~names.len)
+		%width = @str.find_byte(%rest, ' ')
+		; The last entry ends at the literal boundary.
+		&if icmp eq i64 %width, -1 { &ret @str.equal(%word, %rest) }
+		%end = add i64 ~start, %width
+		; Only a complete token denotes a possible instruction boundary.
+		&if @str.equal(%word, @str.slice(~names, ~start, %end)) { &ret true }
+		~start = add i64 %end, 1
+	}
+	&ret false
+}
+
+; Observe each significant token while the shared scanner finds logical lines.
+define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, &ref %Statement ~stmt, &ref %Span ~edge) {
+	~stmt = zeroinitializer
+	~token: %Token
+	~opcode: i1 = false
+	~atomic: i1 = false
+	; Groups and lines continued by a comma or equals stay in one statement.
+	&while true {
+		; Never split an extended operand at a nested newline.
+		&try @scanner.step(&~scan, false, &~stmt.span, &~token)
+		; An empty statement denotes the end of the body.
+		&if icmp eq i32 ~token.kind, &Token.Eof { &ret true }
+		%byte = ~scan.data[~token.span.start]
+		; A mutable operand at any depth requires a staged instruction.
+		&if icmp eq i8 %byte, '~' { ~stmt.mutable = true }
+		; Preserve an adjacent label in the raw prefix before any loads.
+		&if icmp eq i64 ~stmt.first.end, 0 {
+			; Sigil-prefixed names introduce type annotations instead.
+			&if or i1 &(@scanner.word(%byte)), &(icmp eq i8 %byte, '"') {
+				; The last token cannot have an adjacent colon.
+				&if icmp ult i64 ~token.span.end, ~scan.end {
+					; Entry labels were already consumed by the header walker.
+					&if icmp eq i8 ~scan.data[~token.span.end], ':' {
+						~scan.pos = add i64 ~token.span.end, 1
+						~stmt.span = zeroinitializer
+						&continue
+					}
+				}
+			}
+			~stmt.first = ~token.span
+		} &elif icmp eq i64 ~stmt.second.end, 0 {
+			; Only a leading name followed by a colon can declare storage.
+			~stmt.second = ~token.span
+		}
+		; The first significant RHS byte excludes comments after an equals sign.
+		&if icmp ne i64 ~stmt.equal.end, 0 {
+			; Only the first operand token sets the left boundary.
+			&if icmp eq i64 ~stmt.rhs.end, 0 { ~stmt.rhs = ~token.span }
+			~stmt.rhs.end = ~token.span.end
+		}
+		; Nested tokens cannot define the outer destination or branch opcode.
+		&if icmp ne i64 ~scan.depth, 0 { &continue }
+		; Keep the equals sign separate from any preceding type annotation.
+		&if icmp eq i8 %byte, '=' {
+			; A subsequent assignment cannot share the same prerequisite queue.
+			&if or i1 ~opcode, &(icmp ne i64 ~stmt.equal.end, 0) { ~stmt.mixed = ~token.span }
+			~stmt.equal = ~token.span
+		}
+		%word = @span.bytes(~work.inputs.sources, ~token.span)
+		; Even a direct local initializer must finish before a subsequent return.
+		&if icmp ne i64 ~token.span.start, ~stmt.first.start {
+			; A return has no enclosing opcode or result assignment.
+			&if @str.equal(%word, &s"ret") { ~stmt.mixed = ~token.span }
+		}
+		; A second top-level instruction may read a value written by the first.
+		&if @scalar.opcode(%word) {
+			; Atomic RMW operations such as add are part of the same instruction.
+			&if and i1 ~opcode, &(xor i1 ~atomic, true) { ~stmt.mixed = ~token.span }
+			~opcode = true
+		}
+		; An optional volatile modifier precedes the atomic operation.
+		&if !@str.equal(%word, &s"volatile") { ~atomic = @str.equal(%word, &s"atomicrmw") }
+		; Defer mixed edges until there is enough information to prove safety.
+		&if @scalar.edge(%word) {
+			~edge = ~token.span
+			~stmt.restricted = true
+		}
+		; A phi's incoming edge cannot receive a load in this block.
+		&if @str.equal(%word, &s"phi") { ~stmt.restricted = true }
+		; Tail and pad placement require context beyond ordinary instructions.
+		&if @str.equal(%word, &s"musttail") { ~stmt.restricted = true }
+		; An exception pad must remain first in its block.
+		&if @str.equal(%word, &s"landingpad") { ~stmt.restricted = true }
+		; A catch pad also has strict predecessor requirements.
+		&if @str.equal(%word, &s"catchpad") { ~stmt.restricted = true }
+		; A cleanup pad must precede ordinary instructions.
+		&if @str.equal(%word, &s"cleanuppad") { ~stmt.restricted = true }
+	}
+	unreachable
+}
+
+; Keep native runs intact across line breaks, including split native calls.
+define private i1 @scalar.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %Span ~gap) {
+	%end = ~gap.end
+	~edge: %Span = zeroinitializer
+	~local: %Span = zeroinitializer
+	~stmt: %Statement
+	; Split only around statements that contain mutable syntax.
+	&while true {
+		; Observe native edges even before the first binding appears.
+		&try @scalar.next(&~work, &~scan, &~stmt, &~edge)
+		; Keep the closing trivia in the final raw suffix.
+		&if icmp eq i64 ~stmt.span.end, 0 { &break }
+		; A declaration starts a lexical region even without an initializer.
+		&if and i1 ~stmt.mutable, &(icmp ne i64 ~stmt.second.end, 0) {
+			; A typed SSA name does not change mutable visibility.
+			&if and i1 &(icmp eq i8 ~scan.data[~stmt.first.start], '~'), &(icmp eq i8 ~scan.data[~stmt.second.start], ':') {
+				~local = ~stmt.first
+			}
+		}
+		; Registration and transfers can appear in either source order.
+		&if and i1 &(icmp ne i64 ~edge.end, 0), &(icmp ne i64 ~local.end, 0) {
+			&ret @diagnostics.error(~scan.diagnostics, ~edge, &s"unsupported_native_edge", &s"cannot verify native branch across local bindings", &s"avoid native jumps in functions declaring mutable locals")
+		}
+		; Non-storage statements still use the existing shared token walker.
+		&if !~stmt.mutable { &continue }
+		; Staging across an instruction boundary could move a load before a store.
+		&if icmp ne i64 ~stmt.mixed.end, 0 {
+			&ret @diagnostics.error(~scan.diagnostics, ~stmt.mixed, &s"mixed_storage_instructions", &s"cannot stage multiple instructions with mutable operands", &s"put each instruction on a separate line")
+		}
+		; Refuse placements that cannot safely accept prerequisite loads.
+		&if ~stmt.restricted { &ret @emit.unsupported(~scan.diagnostics, ~stmt.span) }
+		~gap.end = ~stmt.span.start
+		; Earlier definitions must be visible to the next managed statement.
+		&try @emit.span(&~work.inputs, &~work.body, ~gap, &~work, null)
+		; Emit only after preserving the original leading trivia.
+		&try @scalar.statement(&~work, &~stmt, &~scan)
+		~gap.start = ~stmt.span.end
+	}
+	~gap.end = %end
+	&ret @emit.span(&~work.inputs, &~work.body, ~gap, &~work, null)
+}
+
+; Release the logical-line delimiter stack even after a failed declaration.
+define internal i1 @scalar.body(&ref %FunctionEmitter ~work, %Span %range) {
+	; A range without a mutable sigil cannot require scalar materialization.
+	&if icmp eq i64 &(@str.find_byte(@span.bytes(~work.inputs.sources, %range), '~')), -1 {
+		&ret @emit.span(&~work.inputs, &~work.body, %range, &~work, null)
+	}
+	~scan: %Scanner = @scanner.init(~work.inputs.sources, ~work.inputs.diagnostics, %range)
+	%ok = @scalar.walk(&~work, &~scan, %range)
+	@scanner.destroy(&~scan)
+	&ret %ok
+}

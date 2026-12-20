@@ -13,12 +13,16 @@
 &include "module.xlls"
 &include "section.xlls"
 
+; Pending instruction operands borrow stable source or function-arena bytes.
+%Replacement = &type { site: %Span, value: %Str }
+%Replacements = &type { data: ptr(%Replacement), len: i64, cap: i64 }
+
 ; A worker borrows only resolved inputs and the long-lived diagnostic sink.
 %Emission = &type { module: ptr(%Module), sources: ptr(%Sources), diagnostics: ptr(%Diagnostics) }
 %ModuleEmitter = &type { inputs: %Emission, output: %Section, literals: %Section, next_literal: i64 }
 %FunctionEmitter = &type {
 	inputs: %Emission, fn: ptr(%Function), arena: %Arena, scratch: %Buffer,
-	bindings: %Bindings, definitions: %Definitions,
+	bindings: %Bindings, definitions: %Definitions, replacements: %Replacements,
 	header: %Section, allocations: %Section, prologue: %Section, body: %Section, literals: %Section,
 	next_temp: i64, next_label: i64, next_literal: i64
 }
@@ -128,6 +132,8 @@ define internal void @emitter.release(&ref %FunctionEmitter ~work) {
 	@section.destroy(&~work.prologue)
 	@section.destroy(&~work.body)
 	@section.destroy(&~work.literals)
+	@free(~work.replacements.data)
+	~work.replacements = zeroinitializer
 	@free(~work.bindings.data)
 	~work.bindings = zeroinitializer
 	@free(~work.definitions.data)

@@ -16,11 +16,22 @@
 %Edits = &type {
 	out: ptr(%Section), files: ptr(%Sources), pending: %Span,
 	layout: ptr(%TypeDef), signature: ptr(%Function), ordinal: i64,
-	list_end: i64, comma: %Span
+	list_end: i64, comma: %Span, staged: ptr(%Replacements)
 }
 
 ; Commit only the gap before the edit so intervening trivia survives verbatim.
 define internal i1 @edits.replace(&ref %Edits ~edits, %Span ~site, %Str %replacement) {
+	; A consuming instruction must wait until all operand loads have run.
+	&if icmp ne ptr ~edits.staged, null {
+		&ref ~stack: %Replacements = ~edits.staged
+		; Retain indices across growth and never borrow scratch spellings.
+		&try @array.reserve(&~stack.data, &~stack.cap, ~stack.len, 1, &sizeof(%Replacement))
+		~stack.data[~stack.len].site = ~site
+		~stack.data[~stack.len].value = %replacement
+		~stack.len = add i64 ~stack.len, 1
+		~edits.pending.start = ~site.end
+		&ret true
+	}
 	~gap: %Span = ~edits.pending
 	~gap.end = ~site.start
 	; Copy original bytes exactly once, including comments and line endings.
