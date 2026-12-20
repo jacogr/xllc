@@ -277,7 +277,24 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan) {
 				&if icmp eq i64 ~scan.pos, ~scan.end { &break }
 				; Keep the original start while skipping intervening trivia.
 				&if @collect.pending(&~ctx, &~head, &~scan) { &continue }
-				&break
+				; Only a lone name could still be waiting for its assignment.
+				&if icmp ne i64 ~head.count, 1 { &break }
+				%sigil = ~scan.data[~head.full.start]
+				; Both source globals and named types allow trivia before '='.
+				&if icmp eq i64 &(@str.find_byte(&s"@%", %sigil)), -1 { &break }
+				~next: %Span = zeroinitializer
+				; Read the next significant token once, preserving delimiter state.
+				&try @scanner.step(&~scan, false, &~next, &~token)
+				; A trailing reference has no assignment to publish.
+				&if icmp eq i32 ~token.kind, &Token.Eof { &break }
+				; Keep the name location only when the assignment is confirmed.
+				&if icmp eq i8 ~scan.data[~next.start], '=' {
+					~head.full.end = ~next.end
+				} &else {
+					; Discard the reference and start the next item with this token.
+					~head = zeroinitializer
+					~head.full = ~next
+				}
 			}
 			@collect.observe(&~ctx, &~head, &~scan, ~token)
 		}

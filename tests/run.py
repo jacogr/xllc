@@ -823,6 +823,10 @@ def native_inspect():
 		"@varref = global ptr\n  @bytes\n"
 		"@split = private ; global\n  constant i8 1\n"
 		"%Packed = type\n  <{ i32, i8 }>\n"
+		"@before ; name\n  ; trivia\n  = internal global i32 1\n"
+		"@after = global i8 2\n"
+		"%Layout\n  = type {i32}\n"
+		"declare void @h(%Layout)\n"
 	)
 	expected = (
 		f"{root}:1:8  &const Width = 4\n"
@@ -851,6 +855,11 @@ def native_inspect():
 		f"{child}:19:1  define external global @varref\n"
 		f"{child}:21:1  define private constant @split\n"
 		f"{child}:23:1  %Packed = type\n  <{{ i32, i8 }}>\n"
+		f"{child}:25:1  define internal global @before\n"
+		f"{child}:28:1  define external global @after\n"
+		f"{child}:29:1  %Layout\n  = type {{i32}}\n"
+		f"{child}:31:14  declare external @h -> void\n"
+		f"  {child}:31:17  param ordinary %Layout\n"
 		f"{root}:3:1  define external global @data\n"
 		f"{root}:4:19  define external @main -> ptr(%Pair)\n"
 		f"  {root}:4:25  param ordinary i8 %a\n"
