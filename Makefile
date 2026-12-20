@@ -25,9 +25,15 @@ endif
 # Both native generations use the same driver and SDK flags as Make.
 export CLANG LDFLAGS XLLC_ROOT
 
-# The default executable is final B. Its bitcode comes from the current source-built A.
+# Include sorted source membership so a removed file still invalidates the build.
+DEVELOPMENT_SETTINGS := $(XLLC_ROOT)|$(LLVM_BIN)|$(CLANG)|$(LDFLAGS)|$(SOURCES)
+
+# The default executable is final B. Record settings only after both links succeed.
 build/xllc: build/xllc.bc
 	$(CLANG) $(LDFLAGS) $< -o $@
+	@printf '%s\n' "$$XLLC_SETTINGS" > build/intermediate/settings
+
+build/xllc: export XLLC_SETTINGS := $(DEVELOPMENT_SETTINGS)
 
 build/xllc.bc: build/intermediate/a
 	$< build "$(XLLC_ROOT)" -o $@
@@ -35,16 +41,15 @@ build/xllc.bc: build/intermediate/a
 build/intermediate/a: build/intermediate/a.bc
 	$(CLANG) $(LDFLAGS) $< -o $@
 
-build/intermediate/a.bc: Makefile bootstrap/xllc.py $(SOURCES) build/intermediate/settings
+build/intermediate/a.bc: Makefile bootstrap/xllc.py $(SOURCES)
+	@mkdir -p build/intermediate
+	@$(RM) build/intermediate/settings
 	python3 bootstrap/xllc.py build "$(XLLC_ROOT)" -o $@
 
-# Remember source membership too. A removed include is no longer a prerequisite.
-build/intermediate/settings: export XLLC_SOURCES := $(SOURCES)
-# Reconsider settings on every invocation, retaining the stamp for identical builds.
-build/intermediate/settings: FORCE
-	@mkdir -p build/intermediate
-	@printf '%s\n' "$$XLLC_ROOT" "$$LLVM_BIN" "$$CLANG" "$$LDFLAGS" "$$XLLC_SOURCES" > $@.new
-	@if cmp -s $@.new $@; then $(RM) $@.new; else mv $@.new $@; fi
+# Force the entire chain on a settings change even with second-resolution Make.
+ifneq ($(DEVELOPMENT_SETTINGS),$(shell cat build/intermediate/settings 2>/dev/null))
+build/intermediate/a.bc build/intermediate/a build/xllc.bc build/xllc: FORCE
+endif
 
 .PHONY: FORCE bootstrap test clean
 FORCE:

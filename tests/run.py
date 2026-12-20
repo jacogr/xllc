@@ -2891,6 +2891,8 @@ def native_development():
 		if before != [path.stat().st_mtime_ns for path in artifacts]:
 			# Identical sources and settings must reuse both generations.
 			sys.exit("native_development: unchanged invocation rebuilt the compiler")
+		# Query mode must see a clean build without touching a settings stamp.
+		make("-q")
 		make("test", "TEST=plain")
 		if trace.read_text().splitlines() != expected + ["-B", "tests/run.py"]:
 			# A shared fixture uses B, leaving only the runner itself to Python.
@@ -2932,6 +2934,10 @@ exec build/intermediate/a.real "$@"
 			sys.exit("native_development: skipped recovery after restoring an include")
 		# Changing the selected root must also invalidate otherwise current artifacts.
 		trace.write_text("")
+		probe = subprocess.run([*args, "-q", "XLLC_ROOT=src/alternate.xlls"], cwd=root, env=env, timeout=15)
+		if probe.returncode != 1:
+			# Configuration changes must be visible before any timestamp update.
+			sys.exit("native_development: changed root should require a rebuild")
 		make("XLLC_ROOT=src/alternate.xlls")
 		if trace.read_text().splitlines() != [*expected[:2], "src/alternate.xlls", *expected[3:]]:
 			# Source discovery alone cannot track a root selection change.
