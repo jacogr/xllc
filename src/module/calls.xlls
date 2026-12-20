@@ -36,6 +36,8 @@ define private i1 @call.error(&ref %FunctionEmitter ~work, %Span %site, %Span %d
 
 ; Show source pointer annotations even when both LLVM spellings are ptr.
 define private i1 @call.describe(&ref %FunctionEmitter ~work, &ref %Type ~typ) {
+	; An unresolved sibling has no source spelling to slice.
+	&if icmp eq i32 ~typ.kind, &Type.Unknown { &ret @buffer.append(&~work.scratch, &s"?") }
 	; Synthesized address types may have only a use span of their own.
 	&if icmp ne ptr ~typ.children, null {
 		; Reference expectations and captured addresses share this representation.
@@ -196,7 +198,7 @@ define internal i1 @call.argument_error(&ref %FunctionEmitter ~work, &ref %Param
 }
 
 ; Check arity before accessing any parameter, then bind independent evidence.
-define private i1 @call.prepare(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, &ref %Scanner ~scan, %Span %site, ptr(%Type) %context) {
+define private i1 @call.prepare(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, &ref %Scanner ~scan, %Span %site) {
 	&ref ~fn: %Function = ~call.fn
 	&ref ~env: %Substitution = &~call.env
 	~count: i64
@@ -207,19 +209,9 @@ define private i1 @call.prepare(&ref %FunctionEmitter ~work, &ref %ResolvedCall 
 	%expected = sub i64 ~fn.count, %implicit
 	; Report the number of arguments expected inside the parentheses.
 	&if icmp ne i64 ~count, %expected { &ret @call.arity(&~work, ~fn.parameters, %site, %expected, ~count, false) }
-	; Generic bindings must be complete before the first argument is emitted.
-	&if icmp ne ptr ~env.scope, null {
-		; A complete explicit list fixes every binding without inference.
-		&if !~env.explicit {
-			; Nested generic decisions become available before replay.
-			&try @evidence.collect(&~work, &~call, &~scan)
-			; A known destination can supply missing layouts before literal defaults settle.
-			&try @evidence.destination(&~work, &~call, %context)
-		}
-		; Select layout pairs only after resolving all conflicts.
-		&try @evidence.complete(&~work, &~env)
-	}
-	&ret true
+	; Ordinary and explicit calls have no choices to discover.
+	&if or i1 ~env.explicit, &(icmp eq ptr ~env.scope, null) { &ret true }
+	&ret @evidence.collect(&~work, &~call, &~scan)
 }
 
 ; The declared ABI requires a private copy even when the caller can load T.
@@ -400,19 +392,124 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %Function ~fn, &r
 	&ret @section.synthetic(&~work.body, &s"\0A\09")
 }
 
-; A nested call discovered by its parent must reuse the exact same bindings.
-define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, %Span %site, i1 %discard, ptr(%Type) %context, &ref %ResolvedCall ~call) {
+; Look up an argument by its complete use span, including any wrapper.
+define private ptr(%ResolvedCall) @call.find(&ref %FunctionEmitter ~work, &unpack %Span %site) {
 	~saved: ptr(%ResolvedCall) = ~work.calls
 	; Original spans distinguish repeated spellings and adjacent nested calls.
 	&while icmp ne ptr ~saved, null {
-		%file = icmp eq i32 ~saved[].site.file, ~parts.span.file
-		%start = icmp eq i64 ~saved[].site.start, ~parts.span.start
+		%file = icmp eq i32 ~saved[].site.file, %site.file
+		%start = icmp eq i64 ~saved[].site.start, %site.start
 		; Compare both boundaries, including the complete argument group.
-		&if and i1 &(and i1 %file, %start), &(icmp eq i64 ~saved[].site.end, ~parts.span.end) {
-			~call = ~saved[]
-			&ret true
-		}
+		&if and i1 &(and i1 %file, %start), &(icmp eq i64 ~saved[].site.end, %site.end) { &ret ~saved }
 		~saved = ~saved[].next
+	}
+	&ret null
+}
+
+; Match the result twice only when a literal can fill a hole. Neither
+; projection chooses layouts or mutates the argument evidence.
+define private i1 @call.project(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, ptr(ptr(%Type)) ~defaults) {
+	; A parent missing its own evidence must not hide a nested conflict.
+	&try @evidence.consistent(&~work, &~call.env, false)
+	~preview: %Substitution = ~call.env
+	~preview.preview = true
+	; The strong projection retains known components beside unresolved ones.
+	&try @type.substitute(&~work, &~preview, &~call.fn[].result, &~call.result)
+	; A complete result needs no weaker evidence.
+	&if !~call.result[].partial {
+		~call.env.remaining = ~preview.remaining
+		~call.state = &CallState.Known
+		&ret true
+	}
+	~i: i64 = 0
+	; Only an unambiguous default can inform an enclosing parameter.
+	&while icmp ult i64 ~i, ~preview.scope[].len {
+		&ref ~arg: %TypeArgument = &~preview.args[~i]
+		; Conflicting defaults wait for a concrete consumer.
+		&if and i1 ~arg.provisional, &(icmp eq ptr ~arg.conflict, null) {
+			~preview.defaults = true
+			; The fallback has the same depth and work bounds as the strong tree.
+			~preview.remaining = ~call.env.remaining
+			; Substitute without consuming the final signature budget.
+			&try @type.substitute(&~work, &~preview, &~call.fn[].result, ~defaults)
+			; An incomplete default can still supply an independent sibling.
+			&if !~defaults[][].partial { ~call.state = &CallState.Provisional }
+			&break
+		}
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
+; Complete discovered children against final parameter types before any
+; argument runs. Receiver paths contribute evidence without consuming a span.
+define private i1 @call.children(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, &ref %Scanner ~scan) {
+	~i: i64 = zext i1 &(icmp ne ptr ~call.receiver.actual, null) to i64
+	~env: %Substitution = ~call.env
+	; Rescan only the immediate arguments, never their evidence.
+	&while icmp ult i64 ~i, ~call.fn[].count {
+		~site: %Span
+		; The original balanced span is the statement-local decision key.
+		&try @scanner.element(&~scan, &~site)
+		~child: ptr(%ResolvedCall) = @call.find(&~work, ~site)
+		&ref ~param: %Parameter = &~call.fn[].args[~i]
+		~i = add i64 ~i, 1
+		; Fixed and ordinary operands need no saved generic decision.
+		&if icmp eq ptr ~child, null { &continue }
+		~expected: ptr(%Type)
+		; Use the same normalized shape as materialization, including borrows.
+		&try @type.substitute(&~work, &~env, ~param.expected, &~expected)
+		; Recursion follows only the already depth-checked discovery chain.
+		&try @call.finish(&~work, ~child, ~expected)
+		~value: %Value = zeroinitializer
+		~value.type = ~child[].result
+		; Established child results cannot be reinterpreted by the parent.
+		&if !@call.matches(~expected, &~value) {
+			&ret @call.argument_error(&~work, &~param, ~site, ~expected, &~value)
+		}
+	}
+	&ret true
+}
+
+; Commit each decision once, from the outer consumer towards its arguments.
+define private i1 @call.finish(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, ptr(%Type) %context) {
+	; Replaying a completed site cannot select a new layout.
+	&if icmp eq i32 ~call.state, &CallState.Complete { &ret true }
+	%known = icmp eq i32 ~call.state, &CallState.Known
+	; An established result or explicit type list cannot use more evidence.
+	&if and i1 &(xor i1 %known, true), &(xor i1 ~call.env.explicit, true) {
+		~call.result = @type.canonical(&~call.fn[].result)
+		; Always match the template, never a partial discovery result.
+		&try @evidence.destination(&~work, &~call, %context)
+	}
+	; Select layout pairs only after resolving all conflicts.
+	&try @evidence.complete(&~work, &~call.env)
+	; A fully known projection already owns its final substituted result.
+	&if !%known {
+		; Partial trees never reach materialization or SSA uses.
+		&try @type.substitute(&~work, &~call.env, &~call.fn[].result, &~call.result)
+	}
+	; Only calls that discovered nested decisions need to rescan their lists.
+	&if icmp ne i64 ~call.group.end, 0 {
+		~scan: %Scanner = @scanner.init(~work.inputs.sources, ~work.inputs.diagnostics, @type.interior(~call.group))
+		%ok = @call.children(&~work, &~call, &~scan)
+		@scanner.destroy(&~scan)
+		; Preserve the innermost failure without emitting the parent.
+		&try %ok
+	}
+	~call.state = &CallState.Complete
+	&ret true
+}
+
+; A nested call discovered by its parent must reuse the exact same bindings.
+define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, %Span %site, i1 %discard, ptr(%Type) %context, ptr(ptr(%Type)) ~defaults, &ref %ResolvedCall ~call) {
+	~saved: ptr(%ResolvedCall) = @call.find(&~work, %site)
+	; The consumer completes a cached decision before materialization.
+	&if icmp ne ptr ~saved, null {
+		; A fresh binding may already have completed this entire subtree.
+		&try @call.finish(&~work, ~saved, %context)
+		~call = ~saved[]
+		&ret true
 	}
 	; Both call forms end with the same optional type list and argument group.
 	&if icmp ult i64 ~parts.len, 2 { &ret @emit.unsupported(~work.inputs.diagnostics, %site) }
@@ -428,7 +525,7 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 	; A global reference alone is not an argument list.
 	&if icmp ne i8 %group.data[0], '(' { &ret @emit.unsupported(~work.inputs.diagnostics, %site) }
 	~call = zeroinitializer
-	~call.site = ~parts.span
+	~call.site = %site
 	~head: %Span = ~parts.first[0]
 	; Resolve only a final operation in managed operand position.
 	&if @receiver.syntax(&~work, &~parts) {
@@ -489,12 +586,21 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 	; Ordinary results are independent of their operands and need no record.
 	&if icmp eq ptr ~env.scope, null { &ret true }
 	~scan: %Scanner = @scanner.init(~work.inputs.sources, ~work.inputs.diagnostics, @type.interior(~parts.last))
-	%ok = @call.prepare(&~work, &~call, &~scan, %site, %context)
+	%before = ~work.calls
+	%ok = @call.prepare(&~work, &~call, &~scan, %site)
 	@scanner.destroy(&~scan)
-	; Never publish a partial binding or a failed substitution.
+	; Never publish a failed discovery.
 	&try %ok
-	; Preserve the annotation across replacement growth and later SSA uses.
-	&try @type.substitute(&~work, &~env, &~fn[].result, &~call.result)
+	; A changed list head means at least one child needs completion.
+	&if icmp ne ptr %before, ~work.calls { ~call.group = ~parts.last }
+	; A parent requests projections. Root expressions can commit immediately.
+	&if icmp ne ptr ~defaults, null {
+		; Keep missing evidence local until the parent supplies its expectation.
+		&try @call.project(&~work, &~call, ~defaults)
+	} &else {
+		; A fresh local has no context and must resolve from arguments alone.
+		&try @call.finish(&~work, &~call, %context)
+	}
 	~record: ptr(%ResolvedCall) = @arena.alloc(&~work.arena, 1, &sizeof(%ResolvedCall))
 	; Link after recursion so every nested decision remains reachable.
 	&try icmp ne ptr ~record, null
@@ -508,7 +614,7 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 define internal i1 @call.expand(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, %Span %site, ptr(%Type) %context, %Str %dest, i1 %discard, &ref %Value ~out, ptr(%Storage) ~object) {
 	~call: %ResolvedCall
 	; Reuse a nested decision or complete this call before operand emission.
-	&try @call.resolve(&~work, &~parts, %site, %discard, %context, &~call)
+	&try @call.resolve(&~work, &~parts, %site, %discard, %context, null, &~call)
 	~out.type = ~call.result
 	; A direct instruction cannot supply storage for an erased consumer.
 	&if and i1 &(icmp ne ptr ~object, null), &(xor i1 ~call.fn[].indirect, true) {
@@ -519,7 +625,7 @@ define internal i1 @call.expand(&ref %FunctionEmitter ~work, &ref %Type.Parts ~p
 	~ok: i1 = true
 	; Generic arity was checked when the decision was made.
 	&if icmp eq ptr ~call.env.scope, null {
-		~ok = @call.prepare(&~work, &~call, &~scan, %site, %context)
+		~ok = @call.prepare(&~work, &~call, &~scan, %site)
 	}
 	; Never index the parameter array after a failed arity check.
 	&if ~ok { ~ok = @call.arguments(&~work, &~call, &~scan) }

@@ -1,0 +1,114 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&generic A, B
+%Pair = &type { left: ptr(A), right: ptr(B) }
+
+; A generic snapshot returns an independent copy of the input.
+&generic T
+define T @id(T ~value) {
+	&ret ~value
+}
+
+; These defaults can disagree until a stronger context selects their width.
+&generic T
+define T @choose(T ~lhs, T ~rhs) {
+	&ret ~lhs
+}
+
+; Only the immediate consumer can determine the size recorded here.
+&generic T
+define ptr(T) @make(ptr %raw, &ref i64 ~trace) {
+	~trace = add i64 &(mul i64 ~trace, 10), &sizeof(T)
+	&ret %raw
+}
+
+; The later parameter supplies evidence without running its expression.
+&generic T
+define ptr(T) @first(ptr(T) %left, ptr(T) %right) {
+	&ret %left
+}
+
+; Observe a second argument's position after the result-only producer.
+define ptr(i32) @later(ptr(i32) %p, &ref i64 ~trace) {
+	~trace = add i64 &(mul i64 ~trace, 10), 9
+	&ret %p
+}
+
+; A pointer constructor carries the expectation through a generic return.
+&generic T
+define ptr(T) @pass(ptr(T) %p) {
+	&ret %p
+}
+
+; The return destination fixes both nested result types.
+define ptr(i16) @small(ptr %p, &ref i64 ~trace) {
+	&ret @pass(@make(%p, &~trace))
+}
+
+; The second component may be provisional or absent during discovery.
+&generic A, B
+define %Pair(A, B) @pair(ptr(A) %a, B ~b, &ref i64 ~trace) {
+	~trace = add i64 &(mul i64 &sizeof(A), 10), &sizeof(B)
+	&ret zeroinitializer
+}
+
+; Keep independent evidence for both invariant children through a second call.
+&generic T, U
+define %Pair(T, U) @forward(%Pair(T, U) %value) {
+	&ret %value
+}
+
+; The first default yields to the known sibling and the last argument fixes U.
+&generic T, U
+define i64 @width(T ~hint, %Pair(T, U) %pair, ptr(U) %other) {
+	&ret add i64 &(mul i64 &sizeof(T), 10), &sizeof(U)
+}
+
+; Mark a source index without participating in evidence discovery.
+define i64 @index(&ref i64 ~trace) {
+	~trace = add i64 &(mul i64 ~trace, 10), 8
+	&ret 0
+}
+
+; Each result checks a different flow of evidence or order of evaluation.
+define i32 @main() {
+	~word: i32 = 42
+	~short: i16 = 7
+	~trace = 0
+	~slots: [1 x ptr(i32)]
+	~slots[0] = &~word
+	~selected = @first(@make(~slots[@index(&~trace)], &~trace), @later(&~word, &~trace))
+	; Resolve later evidence first but execute index, producer and hint in order.
+	&if icmp ne i64 ~trace, 849 { &ret 1 }
+	~small = @small(&~short, &~trace)
+	; The nested call uses its enclosing return's two-byte stride once.
+	&if icmp ne i64 ~trace, 8492 { &ret 2 }
+	; The inferred pointee must be readable at its selected width.
+	&if icmp ne i16 ~small[], 7 { &ret 3 }
+	~default = @id(@id(42))
+	; Without an expectation both indirect results default to i64.
+	&if icmp ne i64 ~default, 42 { &ret 4 }
+	~context: i32 = @id(@id(42))
+	; Both snapshots must instead use a four-byte layout.
+	&if icmp ne i32 ~context, 42 { &ret 5 }
+	~chosen: i32 = @id(@choose('*', 42))
+	; The outer annotation resolves conflicting defaults in a nested argument.
+	&if icmp ne i32 ~chosen, 42 { &ret 6 }
+	~mixed = @width('*', @forward(@pair(&~word, 7, &~trace)), &~short)
+	; The known first component survives a provisional second component.
+	&if icmp ne i64 ~mixed, 42 { &ret 7 }
+	; The inner call must receive the same pair of layout arguments.
+	&if icmp ne i64 ~trace, 42 { &ret 8 }
+	~trace = 0
+	~partial = @width('*', @forward(@pair(&~word, zeroinitializer, &~trace)), &~short)
+	; An unresolved sibling cannot prevent capture of the first component.
+	&if icmp ne i64 ~partial, 42 { &ret 9 }
+	; A missing argument receives the later two-byte expectation.
+	&if icmp ne i64 ~trace, 42 { &ret 10 }
+	~trace = 0
+	~wrapped = @first(&(@make(~selected, &~trace)), @pass(&~word))
+	; A wrapper retains the same decision key through both passes.
+	&if icmp ne i64 ~trace, 4 { &ret 11 }
+	&ret ~wrapped[]
+}

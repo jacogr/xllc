@@ -45,7 +45,7 @@ define internal i1 @generic.owns(ptr(%Generics) ~scope, &ref %Generic ~variable)
 ; A zero-length llvm slice means pending or not a standalone value type.
 &enum Type { Unknown, Native, Pointer, Array, View, Named, Aggregate, Packed, Vector, Variable }
 %Type = &type {
-	kind: i32, has_variables: i1, variable: ptr(%Generic), scalable: i1, span: %Span, llvm: %Str, identity: ptr(%TypeDef), canonical: ptr(%Type),
+	kind: i32, has_variables: i1, partial: i1, variable: ptr(%Generic), scalable: i1, span: %Span, llvm: %Str, identity: ptr(%TypeDef), canonical: ptr(%Type),
 	children: ptr(%Type), len: i64, sequence: ptr(%TypeSequence)
 }
 
@@ -564,12 +564,16 @@ define internal void @type.capture(&ref %TypeArgument ~arg, &ref %Type ~actual, 
 }
 
 ; One structural walk handles exact types, paired interfaces and argument evidence.
-define private i1 @type.walk(&ref %Type ~left, &ref %Type ~right, ptr(%Generics) ~a, ptr(%Generics) ~b, ptr(%TypeArgument) ~args, %Span %origin) {
+define private i1 @type.walk(&ref %Type ~left, &ref %Type ~right, ptr(%Generics) ~a, ptr(%Generics) ~b, ptr(%TypeArgument) ~args, %Span %origin, i1 %provisional) {
+	; An unresolved projected leaf contributes nothing, even inside a constructor.
+	&if and i1 ~right.partial, &(icmp eq i32 ~right.kind, &Type.Unknown) { &ret true }
 	; Capture before comparing constructors so a variable can bind any subtree.
 	&if and i1 &(icmp ne ptr ~args, null), &(icmp eq i32 ~left.kind, &Type.Variable) {
 		; Only the formal variable is substituted, never the incoming evidence.
 		&try @generic.owns(~a, ~left.variable)
-		@type.capture(&~args[~left.variable[].ordinal], &~right, %origin, false)
+		; A whole subtree must be complete before a variable can capture it.
+		&if ~right.partial { &ret true }
+		@type.capture(&~args[~left.variable[].ordinal], &~right, %origin, %provisional)
 		&ret true
 	}
 	; Distinct constructors cannot represent the same annotation.
@@ -606,7 +610,7 @@ define private i1 @type.walk(&ref %Type ~left, &ref %Type ~right, ptr(%Generics)
 	; Member comparison never relaxes the opaque pointer rule.
 	&while icmp ult i64 ~i, ~left.len {
 		; Preserve hidden annotations even if LLVM prints the same aggregate.
-		&try @type.walk(&~left.children[~i], &~right.children[~i], ~a, ~b, ~args, %origin)
+		&try @type.walk(&~left.children[~i], &~right.children[~i], ~a, ~b, ~args, %origin, %provisional)
 		~i = add i64 ~i, 1
 	}
 	&ret true
@@ -614,7 +618,7 @@ define private i1 @type.walk(&ref %Type ~left, &ref %Type ~right, ptr(%Generics)
 
 ; Interface comparison can rename binders but cannot collect evidence.
 define internal i1 @type.match(&ref %Type ~left, &ref %Type ~right, ptr(%Generics) ~a, ptr(%Generics) ~b) {
-	&ret @type.walk(@type.canonical(&~left), @type.canonical(&~right), ~a, ~b, null, zeroinitializer)
+	&ret @type.walk(@type.canonical(&~left), @type.canonical(&~right), ~a, ~b, null, zeroinitializer, false)
 }
 
 ; Exact comparison has no declaration correspondence.
@@ -689,7 +693,7 @@ define private i1 @type.base(&ref %Type ~left, &ref %Type ~right) {
 }
 
 ; Assignment and inference relax opaque pointers only at the operand boundary.
-define internal i1 @type.accept(&ref %Type ~left, &ref %Type ~right, ptr(%Generics) ~scope, ptr(%TypeArgument) ~args, %Span %origin) {
+define internal i1 @type.accept(&ref %Type ~left, &ref %Type ~right, ptr(%Generics) ~scope, ptr(%TypeArgument) ~args, %Span %origin, i1 %provisional) {
 	; Unknown SSA results defer checking until LLVM verification.
 	&if !@type.known(&~left) { &ret true }
 	; An unknown destination likewise supplies no constraint.
@@ -705,12 +709,12 @@ define internal i1 @type.accept(&ref %Type ~left, &ref %Type ~right, ptr(%Generi
 		; By-value erasure leaves the original caller annotation intact.
 		&ret true
 	}
-	&ret @type.walk(&~left, &~right, ~scope, null, ~args, %origin)
+	&ret @type.walk(&~left, &~right, ~scope, null, ~args, %origin, %provisional)
 }
 
 ; Ordinary assignment and final validation never change selected bindings.
 define internal i1 @type.compatible(&ref %Type ~left, &ref %Type ~right) {
-	&ret @type.accept(&~left, &~right, null, null, zeroinitializer)
+	&ret @type.accept(&~left, &~right, null, null, zeroinitializer, false)
 }
 
 ; Recognize integer widths independently of signedness.

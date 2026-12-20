@@ -8,7 +8,7 @@
 &include "typedef.xlls"
 
 ; Entries correspond to the callee's binders. Actual types belong to the caller.
-%Substitution = &type { scope: ptr(%Generics), args: ptr(%TypeArgument), header: ptr(%Type), site: %Span, remaining: i64, explicit: i1 }
+%Substitution = &type { scope: ptr(%Generics), args: ptr(%TypeArgument), header: ptr(%Type), site: %Span, remaining: i64, explicit: i1, preview: i1, defaults: i1 }
 
 &const Substitution.MaxDepth = 64
 &const Substitution.MaxNodes = 65536
@@ -50,7 +50,21 @@ define private i1 @substitution.copy(ptr(%Arena) %arena, ptr(%Diagnostics) %item
 				~out = ~bound
 			} &else {
 				; Direct calls retain their evidence in declaration order.
-				~out = ~env.args[~source.variable[].ordinal].typ[]
+				&ref ~arg: %TypeArgument = &~env.args[~source.variable[].ordinal]
+				; Project holes only while discovering a nested result. A completed
+				; signature always has a concrete subtree for each ordinal.
+				&if ~env.preview {
+					%missing = icmp eq ptr ~arg.typ, null
+					%ambiguous = icmp ne ptr ~arg.conflict, null
+					%weak = and i1 ~arg.provisional, &(xor i1 ~env.defaults, true)
+					; Keep sibling evidence without exposing the callee's binder.
+					&if or i1 %weak, &(or i1 %missing, %ambiguous) {
+						~out = zeroinitializer
+						~out.partial = true
+						&ret true
+					}
+				}
+				~out = ~arg.typ[]
 			}
 			&ret true
 		}
@@ -73,6 +87,7 @@ define private i1 @substitution.copy(ptr(%Arena) %arena, ptr(%Diagnostics) %item
 	&while icmp ult i64 ~i, ~source.len {
 		; Each child independently chooses sharing or reconstruction.
 		&try @substitution.copy(%arena, %items, &~env, &~source.children[~i], &~out.children[~i], &(add i64 %depth, 1))
+		~out.partial = or i1 ~out.partial, ~out.children[~i].partial
 		~out.has_variables = or i1 ~out.has_variables, ~out.children[~i].has_variables
 		~i = add i64 ~i, 1
 	}
