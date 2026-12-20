@@ -99,6 +99,16 @@ On success append completed sections in order, rebasing mappings into module-own
 
 Release output sections, growable collections and scratch storage before destroying the function arena. No pointers into that arena may survive. After a recoverable failure resume at the next indexed function and withhold the final artifact. Start with destruction per function and measure before introducing storage reuse.
 
+### Generated identifiers
+
+Keep the bootstrap's reserved spellings confined to Stage 1. For each transformed native definition choose a deterministic prefix unused by source locals and block labels. Both share one namespace. Include header parameters, references and forward uses. Compare decoded names for quoted identifiers, including hex escapes. Ignore comments and ordinary string contents.
+
+Use a default prefix such as `xllc.` and a fresh variant on collision. Generate explicitly named results such as `%xllc.1` and block names such as `xllc.if.1` from distinct families with function-lifetime counters. Keep label names bare until printing the definition or branch operand. Never reset counters on scope exit. Select a separate collision-free prefix for literal globals across the entire composed module.
+
+Preserve user identifiers, implicit entry blocks and raw instructions. Never number generated values or blocks with LLVM numeric slots. Name even discarded non-void shorthand call results. Leave numeric slot validation to LLVM. Source-visible `&unpack` bindings have fixed spellings. Diagnose conflicts with definitions and labels while permitting references to the extracted values.
+
+Test occupied prefixes including escaped names, a numbered parameter and implicit entry block, numeric labels, discarded calls and a conflicting unpacked field. Exercise existing global names in included files.
+
 ### Resolve before reading
 
 A binding or intermediate path denotes either a typed SSA value or typed storage with an LLVM address. A bare unannotated LLVM operand can flow through without a source type. Require type information at the first access that needs it.
