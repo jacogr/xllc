@@ -1947,6 +1947,19 @@ def native_expand_conditionals():
 			# LLVM must reject the bypassing edge instead of accepting a repaired graph.
 			sys.exit(f"native_expand_conditionals: missing dominance rejection: {verified}")
 
+	# Native whitespace can separate a return type from its operand or join two blocks.
+	fragments = (
+		b"define i32 @split(i1 %flag, i32 %n) {\nentry:\n &if %flag { &ret 1 }\n ret i32\n %n\n}\n",
+		b"define i32 @inline(i1 %flag, i32 %n) {\nentry:\n ~x: i32 = 1\n br label %a a: ret i32 %n\n}\n",
+		b'define i32 @chain(i32 ~n) {\n br label %a a: br label %"b" "b": ret\n i32 ; value\n ~n\n}\n',
+		b"define { i32, i32 } @pair(i1 %flag) {\n &if %flag { unreachable }\n ret\n { i32, i32 }\n zeroinitializer\n}\n",
+		b"define ptr @address(i1 %flag) {\n &if %flag { unreachable }\n ret ptr getelementptr\n (i8, ptr null, i64 1)\n}\n")
+	result = expand(b"".join(fragments))
+	if result.returncode or b"ret i32\n %n" not in result.stdout or b"br label %a a: ret i32 %n" not in result.stdout:
+		# Raw return operands and same-line block boundaries retain their original bytes.
+		sys.exit(f"native_expand_conditionals: lost native instruction boundary: {result}")
+	subprocess.run([llvm / "llvm-as", "-o", program], input=result.stdout, check=True)
+
 	native = b"define void @raw(ptr %p) {\n indirectbr ptr %p, [label %done]\ndone:\n ret void\n}\n"
 	result = expand(native)
 	if result.returncode or result.stdout != native:
@@ -1963,6 +1976,7 @@ def native_expand_conditionals():
 	for body, code in (
 		(b"br i1 %flag, label %init\n , label %end\ninit:\n ~x: i32 = 1\n &ret\nend:\n &ret", b"native_region_mismatch"),
 		(b"br i1 %flag, label %end, label %init\ninit:\n &ref ~x: i32 = %ptr\n &ret\nend:\n &ret", b"native_region_mismatch"),
+		(b"br i1 %flag, label %end, label %init init:\n ~x: i32 = 1\n ret void end: ret void", b"native_region_mismatch"),
 		(b"~x: i32\n br label %entry", b"native_region_mismatch"),
 		(b'br label %"in\\6Eer"\n &if %flag { inner: &ret }', b"native_region_mismatch"),
 		(b"&if %flag { br label %right } &else { right: &ret }", b"native_region_mismatch"),

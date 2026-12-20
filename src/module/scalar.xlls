@@ -360,12 +360,51 @@ define internal i1 @scalar.opcode(%Str %word) {
 	&ret @operand.member(%word, &s"ret resume unreachable fneg add fadd sub fsub mul fmul udiv sdiv fdiv urem srem frem shl lshr ashr and or xor extractelement insertelement shufflevector extractvalue insertvalue alloca load store fence cmpxchg atomicrmw getelementptr trunc zext sext fptrunc fpext fptoui fptosi uitofp sitofp ptrtoint inttoptr bitcast addrspacecast icmp fcmp select freeze call va_arg")
 }
 
+; A native label ends the preceding block even without a physical newline.
+define private i1 @scalar.label(&ref %Scanner ~scan, %Span ~site, i8 %byte) {
+	; Nested attribute and aggregate punctuation cannot start a block.
+	&if icmp ne i64 ~scan.depth, 0 { &ret false }
+	; A bare or quoted identifier must be immediately followed by a colon.
+	&if icmp uge i64 ~site.end, ~scan.end { &ret false }
+	; Exclude type annotations on sigil-prefixed SSA and mutable names.
+	&if icmp ne i8 ~scan.data[~site.end], ':' { &ret false }
+	&ret or i1 &(@scanner.word(%byte)), &(icmp eq i8 %byte, '"')
+}
+
+; Native returns can span physical lines without a comma or equals sign.
+; Count a balanced type or operand once at its closing delimiter.
+&enum ReturnPart { Complete, Type, Value, Suffix, Expression }
+define private i32 @scalar.return_part(&ref %Scanner ~scan, i32 %part, %Str %word, i32 %kind) {
+	; A void return ends with its type alone.
+	&if icmp eq i32 %part, &ReturnPart.Type {
+		; Void has no following operand.
+		&if @str.equal(%word, &s"void") { &ret &ReturnPart.Complete }
+		; A target extension type includes a parenthesized type description.
+		&if @str.equal(%word, &s"target") { &ret &ReturnPart.Suffix }
+		&ret &ReturnPart.Value
+	}
+	; The type suffix and a constant expression both end at their outer close.
+	&if icmp eq i32 %part, &ReturnPart.Suffix { &ret &ReturnPart.Value }
+	; A constant expression may have flags before the grouped operands.
+	&if icmp eq i32 %part, &ReturnPart.Expression {
+		; Keep the group with the opcode across comments and newlines.
+		&if icmp eq i32 %kind, &Token.Close { &ret &ReturnPart.Complete }
+		&ret %part
+	}
+	; Pointer address spaces extend the type before its actual value.
+	&if @str.equal(%word, &s"addrspace") { &ret &ReturnPart.Suffix }
+	; A parenthesized constant expression is one native return operand.
+	&if @operand.constant(&~scan, %word, true) { &ret &ReturnPart.Expression }
+	&ret &ReturnPart.Complete
+}
+
 ; Observe each significant token while the shared scanner finds logical lines.
 define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, &ref %Statement ~stmt, &ref i1 ~native, &ref i1 ~result) {
 	~stmt = zeroinitializer
 	~token: %Token
 	~opcode: i1 = false
 	~atomic: i1 = false
+	~returning: i32 = &ReturnPart.Complete
 	~direct: i1 = false
 	~target: i1 = false
 	~cases: i1 = false
@@ -374,12 +413,17 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 	~previous: %Str = zeroinitializer
 	; Groups and lines continued by a comma or equals stay in one statement.
 	&while true {
+		%prior = ~stmt.span.end
 		; Never split an extended operand at a nested newline.
 		&try @scanner.step(&~scan, false, &~stmt.span, &~token)
 		; A native switch can place its opening bracket on a separate line.
 		&if icmp eq i32 ~token.kind, &Token.Eof {
 			; Never look beyond the bounded sequence at physical EOF.
 			&if icmp ult i64 ~scan.pos, ~scan.end {
+				; Defer block closure until the native return operand is complete.
+				&if icmp ne i32 ~returning, &ReturnPart.Complete { &continue }
+				; Attach metadata even when its leading comma starts a new line.
+				&if and i1 ~stmt.returns, &(icmp eq i8 &(@path.follow(&~scan, true)), ',') { &continue }
 				; The pending target may also follow a split label keyword.
 				&if ~target { &continue }
 				; A split native opcode still owns the first label operand.
@@ -394,6 +438,20 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 		; Conditional arms own their statements, labels and native edges.
 		&if ~stmt.conditional { &continue }
 		%byte = ~scan.data[~token.span.start]
+		; Replay an inline label on the next visit after closing the prior block.
+		&if @scalar.label(&~scan, ~token.span, %byte) {
+			; The next logical statement owns the label and its region check.
+			&if icmp ne i64 ~stmt.first.end, 0 {
+				~scan.pos = ~token.span.start
+				~stmt.span.end = %prior
+				&ret true
+			}
+			; A native label reopens the block in its existing region.
+			&try @region.label(&~work, ~token.span)
+			~scan.pos = add i64 ~token.span.end, 1
+			~stmt.span = zeroinitializer
+			&continue
+		}
 		%text = @span.bytes(~work.inputs.sources, ~token.span)
 		; Only explicit label operands of direct transfers constrain regions.
 		&if ~direct {
@@ -453,20 +511,6 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 		}
 		; Preserve an adjacent label in the raw prefix before any loads.
 		&if icmp eq i64 ~stmt.first.end, 0 {
-			; Sigil-prefixed names introduce type annotations instead.
-			&if or i1 &(@scanner.word(%byte)), &(icmp eq i8 %byte, '"') {
-				; The last token cannot have an adjacent colon.
-				&if icmp ult i64 ~token.span.end, ~scan.end {
-					; Entry labels were already consumed by the header walker.
-					&if icmp eq i8 ~scan.data[~token.span.end], ':' {
-						; A native label reopens the block in its existing region.
-						&try @region.label(&~work, ~token.span)
-						~scan.pos = add i64 ~token.span.end, 1
-						~stmt.span = zeroinitializer
-						&continue
-					}
-				}
-			}
 			~stmt.first = ~token.span
 			; The outer scanner only bounds a complete chain of arms.
 			&if @str.equal(~previous, &s"&if") {
@@ -538,8 +582,14 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 		&if @operand.member(%word, &s"ret resume unreachable") { ~stmt.terminates = true }
 		; A musttail call permits prerequisites only ahead of the call itself.
 		&if @str.equal(%word, &s"musttail") { ~stmt.tail = true }
-		; A raw return ends the adjacency requirement.
-		&if @str.equal(%word, &s"ret") { ~stmt.returns = true }
+		; Track the type and value independently of physical line endings.
+		&if @str.equal(%word, &s"ret") {
+			~stmt.returns = true
+			~returning = &ReturnPart.Type
+		} &elif icmp ne i32 ~returning, &ReturnPart.Complete {
+			; Only outer tokens reach this point, including balanced closes.
+			~returning = @scalar.return_part(&~scan, ~returning, %word, ~token.kind)
+		}
 		; Local extraction also inserts instructions despite lacking mutable names.
 		&if @str.equal(%word, &s"&unpack") { ~stmt.unpack = true }
 	}
