@@ -907,6 +907,47 @@ def expand(source):
 	return b"".join(output)
 
 
+def read_module(root):
+	"""Splice standalone includes into one byte buffer before declaration indexing."""
+	seen = set()
+	output = []
+
+	def visit(path):
+		"""Emit a file once at its first depth-first encounter, including the root."""
+		path = path.resolve()
+		if path in seen:
+			# Marking before descent makes cycles equivalent to duplicate imports.
+			return
+		seen.add(path)
+		source = path.read_bytes()
+		if b"&include" not in source:
+			# Ordinary modules need no extra scanner pass.
+			output.append(source)
+			return
+		cursor = 0
+		for first, last in boundaries(source, 0, len(source), b"\n"):
+			# Balanced function bodies, comments and quoted text stay opaque.
+			if source[first] != b"&include":
+				# Keep unrelated module text in the gap before the next directive.
+				continue
+			match = re.fullmatch(rb'&include[ \t]*"([^"\r\n]+)"', source[first.start:last.stop])
+			if not match:
+				# The entire directive must fit on one physical line.
+				raise ValueError(f"{path}: invalid include at byte {first.start}")
+			child = Path(match[1].decode("utf-8"))
+			if child.is_absolute():
+				# Dependencies are relative to the file containing this directive.
+				raise ValueError(f"{path}: expected relative include path: {child}")
+			output.append(source[cursor:first.start])
+			visit(path.parent / child)
+			# Retain the directive's newline even if the child ends in a comment.
+			cursor = last.stop
+		output.append(source[cursor:])
+
+	visit(root)
+	return b"".join(output)
+
+
 def main(args):
 	"""Assemble one in-memory module, leaving verification and diagnostics to LLVM."""
 	if len(args) != 4 or args[0] != "build" or args[2] != "-o":
@@ -916,7 +957,7 @@ def main(args):
 	assembler = Path(os.environ.get("LLVM_BIN", "")) / "llvm-as"
 	try:
 		# Preserve raw bytes throughout both passes and inherit assembler stderr.
-		source = expand(Path(args[1]).read_bytes())
+		source = expand(read_module(Path(args[1])))
 		return subprocess.run([assembler, "-o", args[3]], input=source).returncode
 	except KeyError as error:
 		# A missing field or SSA annotation prevents storage expansion.
