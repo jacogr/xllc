@@ -111,7 +111,9 @@ Inspection and emission walk the same array. Retain ordered source fragments sep
 
 ## Source type occurrences
 
-Keep each occurrence's original span for inspection and diagnostics. In `type.xlls` distinguish six cases. In `typedef.xlls` keep the named definitions and ordered field records. Decide root storage separately from type semantics.
+Keep each occurrence's original span for inspection and diagnostics. In `type.xlls` distinguish six cases. In `typedef.xlls` keep the named definitions and ordered field records. Store the root `%Type` inline in each field, parameter and function result. Allocate nested element records in the compilation arena. A parser taking `&ref %Type ~out` fills either location directly. Reserve kind zero for an unknown type. A known opaque pointer instead has pointer kind with no element.
+
+Resolve each occurrence in its final storage before sharing it. A shallow copy would share nested records while duplicating the root's unresolved state. Treat resolved descriptors as immutable. Later bindings and expression results can borrow pointers to stable types. Never retain addresses into resizable arrays across growth. Give generated types storage lasting through their last use and preserve the originating expression span for diagnostics.
 
 | Kind | Information and operations |
 |---|---|
