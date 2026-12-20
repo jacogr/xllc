@@ -13,18 +13,18 @@ Confirm the [proposed defaults](README.md#review-boundaries), review both [refer
 
 ## Stage 1 — Python bootstrap
 
-Start with standard Python and a standalone text expander. Keep the driver separate. Use the prototype to identify regression tests without carrying over the regex grammar. Build the [architecture](architecture.md) in small, testable increments.
+Use standard Python. Separate internal expansion from the [build-only driver](tooling.md#stage-1). Use the prototype to identify regression tests without carrying over the regex grammar. Build the [architecture](architecture.md) in small, testable increments.
 
 | ID | Depends on | Deliverable | Acceptance evidence |
 |---|---|---|---|
-| B1 | Design review | Single-file source, spans, scanner, raw pass-through and text driver | Byte-for-byte preservation including quoted names, metadata, comments, escaped bytes, multiline LLVM strings and missing final newline. Split nested arguments correctly. Report a malformed extended literal at its source location |
-| B2 | B1 | Top-level declaration scan, type erasure, named field and signature tables | Preserve ordinary declarations. Lower annotated headers and nested pointer types. Resolve later structs and mutually recursive functions. Reject duplicate field names and incompatible declarations |
-| B3 | B1, B2 | Function buffering, SSA annotations, mutable declarations, snapshots, direct assignments and instruction materialization | Assemble assignments and nested arithmetic. Show initialization stays in place and allocas follow an explicit entry label. Check generated-name collisions, undefined slots and invalid untyped declarations |
-| B4 | B3 | Structured blocks, scope marks, condition materialization and returns | Execute nested loops, negation, early exits and an elif chain. Promote a local counter with `mem2reg`. Reject orphan arms, invalid loop exits and escaped bindings |
-| B5 | B3 | Typed paths, references, fields, indexing, unpack and parameter prologues | Distinguish pointer rebinding from mutation through a reference. Exercise array-of-pointers versus reference-to-pointer, an SSA pointer store, an explicit index width and nested struct access. Reject bare opaque pointer indexing and missing dereferences |
-| B6 | B1, B3 | Characters, zero-terminated literals and slices | Verify empty, UTF-8, escaped and embedded-zero lengths, stable generated globals, literal contents containing directive syntax and rejection of multi-byte characters |
-| B7 | B2–B6 | Direct call expansion and result propagation in every agreed context | Exercise forward and nested calls, character widths, named slices, explicit reference arguments, annotated pointer results and discarded non-void results. Reject unknown targets, wrong arity, void value uses and unsupported ABI shorthand |
-| B8 | B4–B7 | LLVM assembly driver and end-to-end conformance suite | Expand and run both worked examples from XLLC, verify text and bitcode output, propagate assembler failures and establish reproducible output across runs |
+| B1 | Design review | Single-file source, spans, scanner, raw pass-through and `build` via `llvm-as` | Check byte-for-byte preservation internally, including quoted names, metadata, comments, escaped bytes, multiline LLVM strings and missing final newline. Cover multiline logical statements and nested lists. Build one LLVM-only fixture to bitcode. Report a malformed extended literal at its source location |
+| B2 | B1 | Top-level declaration scan, type erasure, named field and signature tables | Preserve ordinary declarations. Lower annotated headers and nested pointer types. Resolve later structs and mutually recursive functions. Reject duplicate field names and incompatible declarations. Handle managed trailing commas |
+| B3 | B1, B2 | Function buffering, SSA annotations, mutable declarations, snapshots, direct assignments and instruction materialization | Assemble assignments and nested arithmetic. Show initialization stays in place and allocas follow an explicit entry label. Propagate snapshot types. Check generated-name collisions, undefined slots and invalid untyped declarations |
+| B4 | B3 | Structured blocks, scope marks, condition materialization and returns | Execute nested loops, negation, early exits and an elif chain. Promote a local counter with `mem2reg`. Reject orphan arms, invalid loop exits and escaped bindings. Require a terminator after a final unconditional loop |
+| B5 | B3 | Typed paths, references, fields, indexing, unpack and parameter prologues | Distinguish pointer rebinding from mutation through a reference. Exercise array-of-pointers versus reference-to-pointer, an SSA pointer store, an explicit index width and nested struct access. Reject bare opaque pointer indexing and missing dereferences. Cover local reinterpretation, top-level opaque refinement, exact nested annotations and named address results |
+| B6 | B1, B3 | Characters, zero-terminated literals, slices and `&sizeof` | Verify empty, UTF-8, escaped and embedded-zero lengths, stable generated globals, literal contents containing directive syntax and rejection of multi-byte characters. Test padded struct sizes under explicit 32-bit and 64-bit layouts |
+| B7 | B2–B6 | Direct call expansion and result propagation in every agreed context | Exercise forward and nested calls, character widths, named slices, explicit reference arguments, annotated pointer results and discarded non-void results before numbered SSA. Check reference arguments against declared pointer types. Reject unknown targets, wrong arity, void value uses and unsupported ABI shorthand |
+| B8 | B4–B7 | Consolidate the shared build-based suite | Build and run both worked examples from XLLC. Check assembly failures, deterministic internal expansion and targeted test selection |
 
 B4, B5 and B6 can be reviewed independently after their prerequisites. Earlier milestones may diagnose unsupported extension sites until the corresponding feature lands. Keep ordinary LLVM working throughout.
 
@@ -35,7 +35,7 @@ The original Python experiment exposed two failures. Carry these forward as focu
 1. Initialize `~flag: i1 = true` and branch on `&if ~flag {`. The branch must consume a loaded `i1`. Exercise `!~flag` and reevaluation inside a loop too.
 2. Return from both arms of a final conditional. The function must assemble without a stray merge block. Add cases with an earlier fallthrough arm in an `&elif` chain, an absent else, and a loop body split between break and continue.
 
-For each positive integration case, inspect emitted text, assemble with `llvm-as`, round-trip through `llvm-dis` and reassemble. Run representative cases before and after optimization. Verify observable results and the relevant structural properties. LLVM verification alone cannot establish correct loads, pointer annotations, call ABI, evaluation order or resource handling. For negative cases assert a nonzero exit, source location and actionable diagnostic.
+Keep routine [shared tests](tooling.md#shared-tests) small. Add a raw `switch` with an adjacent empty case list and a discarded non-void shorthand call before `%0`. Use selected round trips or optimized execution for structural regressions. Stage 1 negative cases need only a location and basic reason.
 
 ## Bootstrap workload
 
@@ -52,10 +52,10 @@ Use ordinary LLVM declarations and libc where appropriate. Source slices borrow 
 
 ## Stage 2 — native compiler
 
-1. Reuse the proven support routines. Translate declaration collection, source type lowering and signature lookup. Compare tables and diagnostics on the same fixtures.
-2. Translate function expansion, storage resolution, calls, control flow and output. Run the shared positive and negative suite against both implementations. Compare semantics and relevant IR structure when generated names differ.
+1. Establish source spans and [actionable diagnostics](tooling.md#diagnostics) with the first native routines. Translate declaration collection, source type lowering and signature lookup. Exercise `inspect` on readable interfaces with an incomplete implementation. Compare rejection reasons across stages and separately check Stage 2 guidance.
+2. Translate function expansion, storage resolution, calls, control flow and output. Expose `build`, `check` and `expand` plus JSON reports for `check` and `inspect`. Run the shared positive and negative suite against both implementations. Compare semantics and relevant IR structure when generated names differ.
 3. Build the complete Stage 2 source using Stage 1 and a fixed LLVM toolchain and linker. Call this executable **A**. Record source revision, target, tool versions, flags and input order under `build/`.
-4. Use A to expand the same source and build **B** with the same tools. Run B on that source without Python. Compare the expanded LLVM text emitted by A and B byte for byte. Investigate differences before claiming a stable bootstrap. Binary equality is a separate reproducible-build check because linkers may embed build-specific data.
+4. Use A’s `build` to produce bitcode and link **B** with the same tools. Run A and B’s `expand` on that source without Python. Compare the expanded LLVM text emitted by A and B byte for byte. Investigate differences before claiming a stable bootstrap. Binary equality is a separate reproducible-build check because linkers may embed build-specific data.
 5. Run the shared suite with B and confirm it can produce a working compiler again. The release compiler must run without the Python bootstrap. Retain the bootstrap and its fixtures for future rebuilds.
 
 ## First extension after the initial subset
@@ -63,6 +63,8 @@ Use ordinary LLVM declarations and libc where appropriate. Source slices borrow 
 Add `&include "relative/path.xlls"` when the Stage 2 source first warrants splitting. Resolve source composition before declaration collection so every file contributes to the same module. Preserve origin spans and deterministic ordering. Decide path roots, duplicate treatment, cycle errors and include-chain diagnostics then. Add support to Stage 1 before Stage 2 sources depend on it. Until then use one source module.
 
 ## Deferred decisions
+
+- Defer `&alignof`, `&offsetof`, value-based size queries, language-level test discovery and native linking in the compiler driver.
 
 - Revisit `&defer` with explicit scope exits and cleanup ordering. Ownership transfer, borrowing and lifetime checks need their own semantics. `&ref` currently makes no such promises.
 - Revisit `&for`, `&switch` and short-circuit conditions against real scanner or dispatch code. Use `&while true` for unconditional loops. Leave implicit dereferencing, slice ranges and bounds checks out of the initial subset.

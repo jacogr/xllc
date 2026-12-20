@@ -97,7 +97,7 @@ The pointer is used only after the unsigned bound test. The loop reloads the pos
 
 ## 2. Write through a buffer reference
 
-The caller supplies one byte of capacity. The first append succeeds, the second fails and the first byte remains **42**. Both arms of the final conditional return. No merge block is needed. The buffer must describe writable storage of at least `cap` bytes. This helper reports a full buffer explicitly.
+The caller uses `&sizeof([1 x i8])` to supply one byte of capacity. The managed header and first call use trailing commas. The first append succeeds, the second fails and the first byte remains **42**. Both arms of the final conditional return. No merge block is needed. The buffer must describe writable storage of at least `cap` bytes. This helper reports a full buffer explicitly.
 
 ### XLLC
 
@@ -110,7 +110,10 @@ The caller supplies one byte of capacity. The first append succeeds, the second 
 	cap: i64
 }
 
-define i1 @push(&ref %Buffer ~out, i8 %ch) {
+define i1 @push(
+	&ref %Buffer ~out,
+	i8 %ch,
+) {
 	&if icmp uge i64 ~out.len, ~out.cap {
 		&ret false
 	}
@@ -124,8 +127,12 @@ entry:
 	~bytes: [1 x i8]
 	~buf: %Buffer = zeroinitializer
 	~buf.data = &~bytes[0]
-	~buf.cap = 1
-	~ok: i1 = @push(&~buf, 42)
+	~buf.cap = &sizeof([1 x i8])
+	~ok: i1 =
+		@push(
+			&~buf,
+			42,
+		)
 	&if !~ok {
 		&ret 1
 	}
@@ -178,7 +185,7 @@ entry:
 	%start = getelementptr [1 x i8], ptr %bytes, i32 0, i64 0
 	store ptr %start, ptr %data
 	%cap = getelementptr %Buffer, ptr %buf, i32 0, i32 2
-	store i64 1, ptr %cap
+	store i64 ptrtoint (ptr getelementptr ([1 x i8], ptr null, i32 1) to i64), ptr %cap
 	%first = call i1 @push(ptr %buf, i8 42)
 	store i1 %first, ptr %ok
 	%flag = load i1, ptr %ok

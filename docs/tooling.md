@@ -1,0 +1,81 @@
+<!--
+Copyright (c) 2026 xllc contributors
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
+
+# Commands, diagnostics and build workflow
+
+## Stage 1
+
+The Python bootstrap has **one command**.
+
+```sh
+python3 bootstrap/xllc.py build src/xllc.xlls -o build/xllc.bc
+```
+
+Expand one input internally and assemble it with `llvm-as`. Success produces verified bitcode. Return a nonzero status on source, tool or I/O failure and preserve the assembler's error output. Stage 1 exposes no text output mode, validation command, inspection API, test discovery, optimizer or linker. Make owns the native build.
+
+## Stage 2
+
+The native compiler keeps the same bitcode build contract. The following commands are the initial user and agent interface.
+
+| Invocation | Contract |
+|---|---|
+| `xllc build input.xlls -o build/output.bc` | Expand and assemble verified bitcode |
+| `xllc check input.xlls` | Expand and verify through LLVM, silent on success, no persistent output |
+| `xllc expand input.xlls` | Write readable LLVM IR to stdout without requiring LLVM tools. Support `-o build/output.ll` |
+| `xllc inspect input.xlls` | List types, fields, functions and external declarations from the declaration scan |
+| `xllc check input.xlls --json` | Emit a machine-readable diagnostic report and retain the normal exit status |
+| `xllc inspect input.xlls --json` | Emit the declaration inventory with source locations |
+
+Provide `--help` and `--version` on the native driver. Keep stdout suitable for pipelines, send human diagnostics to stderr and return zero only on success. A JSON command writes one JSON document to stdout without progress messages. Preserve source order. The exact JSON schema and error codes are review items for Stage 2.
+
+Inspection reads the same interface table used by calls. Include original type annotations, field order, parameter names and modes, return types and declaration locations. Distinguish declarations from definitions. A well-delimited body containing an invalid expression should not prevent inspection. Report structural or header errors that prevent collecting interfaces. Inspection does not certify that the module builds.
+
+## Diagnostics
+
+Stage 1 needs only a source location and short explanation, with fail-fast behaviour. Avoid implementing the native diagnostic renderer in Python.
+
+Stage 2 must make the first reported error actionable **from the first native milestone**. Record source spans for declarations, fields, parameters, delimiter openers, arguments and individual path accesses. Keep diagnostic creation separate from text and JSON rendering.
+
+- Identify the file, line, column and smallest useful span. Render the relevant source with a caret or underline.
+- Explain the failed rule and show expected and actual types, arity or tokens when known. Point back to the relevant declaration or opening delimiter.
+- Give a concrete correction when supported by the evidence. List available fields or missing parameters where helpful. Do not recommend an unchecked reinterpretation just to silence an error.
+- Recover at reliable statement or block boundaries where practical. Suppress errors caused by an earlier invalid construct.
+- Test diagnostic content and locations alongside functionality. Preserve origin spans so future include chains and downstream LLVM diagnostics can be mapped to source. Until accurate remapping exists, label LLVM locations as generated IR.
+
+For example, given `~node: ptr(%Node)` and a known field `slot`, the missing dereference should be apparent without opening the compiler source.
+
+```text
+lookup.xlls:12:12: error: member access requires struct storage
+  12 | %id = ~node.slot
+     |            ^^^^^
+note: '~node' has type 'ptr(%Node)' (declared at lookup.xlls:8:1)
+help: dereference the pointer first with '~node[].slot'
+```
+
+## Keep Make small
+
+Use one Makefile, the Python standard library, a matched LLVM toolchain and a native linker driver such as `clang`. Let `LLVM_BIN` select the tool directory, for example `make test LLVM_BIN=/opt/homebrew/opt/llvm@22/bin`. Keep output under `build/`. No automatic installs, package manager or second build system.
+
+| Target | Responsibility |
+|---|---|
+| `make` | Build native A from the Stage 2 source through Python `build` and link the bitcode |
+| `make check` | Validate compiler source without native linking. With Python, build bitcode under `build/`. With an explicitly selected native compiler use its `check` command |
+| `make test` | Run the shared fixture suite. Use `TEST=buffer` for a subset and `COMPILER=build/xllc` to select the native compiler |
+| `make bootstrap` | Rebuild with the native compiler and verify the [self-hosting comparison](implementation.md#stage-2--native-compiler) |
+| `make clean` | Remove generated artifacts under `build/` |
+
+These are planned targets. Bring up `make test` with the first Python build path. Native targets depend on the existence of the Stage 2 source. Keep `make check` and the compiler CLI distinct. No Python `check` subcommand is needed.
+
+## Shared tests
+
+One dependency-free `tests/run.py` invokes the selected compiler's `build` command. Use a small set of ordinary `.xlls` modules. No language-level `&test` or `&assert` is required.
+
+| Directory | Expected result |
+|---|---|
+| `tests/pass/` | Successful assembly, with focused structural checks only where useful |
+| `tests/fail/` | Nonzero exit and the relevant source location and reason. Check detailed guidance separately on Stage 2 |
+| `tests/run/` | Execute bitcode with `lli` and check the expected exit status or output |
+
+Routine tests cover the contract and observed regressions. Use selected disassembly, optimization and cross-version checks when they address a specific risk. Keep the self-hosting comparison separate. Avoid snapshots of unrelated formatting or incidental temporary names.

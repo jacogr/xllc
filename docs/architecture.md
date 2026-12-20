@@ -19,11 +19,11 @@ source buffer + file identity
                                         literal globals
                                              │
                                         textual .ll
-                                             ├─ inspect with -E
-                                             └─ llvm-as → .bc → optional opt / native build
+                                             ├─ Stage 2 expand → .ll
+                                             └─ llvm-as → .bc → Make handles linking
 ```
 
-Keep the source bytes alive throughout both scans. A span refers to a file ID, byte offset and byte length. Record line starts for diagnostics. A single input is enough now. Keep the module context independent of file identity so a future include resolver can provide an ordered collection of source spans before pass 1.
+Keep the source bytes alive throughout both scans. A span refers to a file ID, byte offset and byte length. Keep subspans for nested constructs. Record line starts for diagnostics. A single input is enough now. Keep the module context independent of file identity so a future include resolver can provide an ordered collection of source spans before pass 1.
 
 | Lifetime | Records | Key invariant |
 |---|---|---|
@@ -32,11 +32,13 @@ Keep the source bytes alive throughout both scans. A span refers to a file ID, b
 | Scope | Mutable binding mark, opener span, control targets where applicable | Restore the mark on every arm or loop-body exit |
 | Expression | Resolved values and addresses, generated instruction prefix | Emit once in source evaluation order at a legal insertion point |
 
-Keep SSA and mutable keys separate. Deterministic generated names must avoid collisions with globals, locals and labels, including names defined later. One implementation can reserve a module-specific prefix absent from decoded input identifiers. Account for quoted spellings. Explicit unpack names are user-visible and collisions are errors. Never depend on hash iteration, process addresses or absolute checkout paths in generated IR.
+Keep SSA and mutable keys separate. Give all generated blocks and result-producing instructions explicit names, including discarded non-void calls, to leave numeric SSA numbering intact. Deterministic generated names must avoid collisions with globals, locals and labels, including names defined later. One implementation can reserve a module-specific prefix absent from decoded input identifiers. Account for quoted spellings. Explicit unpack names are user-visible and collisions are errors. Never depend on hash iteration, process addresses or absolute checkout paths in generated IR.
 
 ## Shared scanner
 
 Track normal text, comments, quoted LLVM text including quoted names, extended byte strings and character literals. Carry lexical state across physical lines for LLVM quoted text. Preserve raw spans for output. Use balanced delimiters to split argument lists, aggregate constants and nested instructions only at the current depth. For instance `{ i32, i64 }` is one parameter type. Distinguish array indexing attached to a path from LLVM brackets elsewhere.
+
+Use a stack of delimiter kinds and opening spans. Finish a [logical statement](language.md#logical-statements) only at a permitted newline, carrying the last significant token over blank lines and comments. Keep physical offsets even across continuations. Split lists at their own depth and drop only an allowed final comma. Preserve the distinction between an aggregate and the structural opening of a body. For example, an empty switch case list follows a label even when the brackets touch the label name.
 
 Recognize module, function and structured block boundaries only in structural context. A closing brace in a string, aggregate or comment is never a block exit. Do not treat every `@f(` as a shorthand call. A native `call`, declaration or definition already owns that syntax. A module with no extensions should round-trip unchanged, including its final newline state.
 
@@ -44,7 +46,7 @@ Recognize module, function and structured block boundaries only in structural co
 
 1. Walk the top level, skipping bodies using structural depth. Use the same header reader in both passes. Preserve native declarations that do not participate in shorthand.
 2. Collect `&type` names and ordered fields as source type, ordinal and span. Retain named references symbolically, including self-references through `ptr(T)`. No layout recursion is necessary.
-3. Collect definition and declaration signatures. Keep source return type, ordered parameter types, by-value versus reference mode, shorthand eligibility and source location. Preserve enough header context to refuse unsupported conventions. Parameter names, `~` copies and `&unpack` affect the callee prologue only.
+3. Collect definition and declaration signatures. Keep source return type, ordered parameter types, by-value versus reference mode, shorthand eligibility and source location. Preserve enough header context to refuse unsupported conventions. Parameter names, `~` copies and `&unpack` have no effect on the calling ABI. Stage 2 retains names, modes and spans for diagnostics and inspection.
 4. Resolve forward names after collection. Diagnose duplicate extended definitions and incompatible interfaces. Do not synthesize duplicate LLVM declarations to enable forward calls. Ordinary LLVM declaration validity remains LLVM's responsibility.
 
 Type handling recognizes raw LLVM spellings, named struct references, annotated pointers, fixed arrays and reference-only unbounded arrays. Retain the source type separately from its lowered spelling. For example `ptr(ptr(i8))` lowers to `ptr` but dereferencing once still yields a `ptr(i8)` object.
@@ -79,11 +81,17 @@ A binding or intermediate path denotes either a typed SSA value or typed storage
 
 For `~ctx.variables[~i].name`, first locate the pointer field. Load that pointer, read the index, advance by `%Variable` elements and locate the name field. Only a value use loads the final `%Str`. Never fold a pointer load into a chain of struct indices. The [buffer example](examples.md#2-write-through-a-buffer-reference) shows the equivalent steps for a byte store.
 
+### Propagate explicit type information
+
+Distinguish unknown SSA results from known opaque pointers. Propagate source annotations from calls, snapshots, addresses and unpacked fields. Compare known types before erasure using the [compatibility rules](language.md#annotation-propagation-and-compatibility). Only a top-level opaque pointer acts as a wildcard. Local `&ref` can explicitly reinterpret a pointer. Reference arguments follow ordinary address compatibility. Use a zero-index identity GEP if an address definition needs a new SSA name without another calculation.
+
+Lower `&sizeof(T)` to the [allocation-size expression](language.md#allocation-size) after erasing annotations on `T`. Leave layout to the target toolchain. A named result uses equivalent instructions so the emitter never tries to assign a bare constant to an SSA name.
+
 ### Materialize values once
 
 Use one operation for initializers, assignments, conditions, nested operands, returns and arguments. Distinguish a direct value, a storage read, a nested instruction, a shorthand call and an ordinary RHS instruction. For an instruction, rewrite its operands and emit a named result. Use a requested SSA destination where possible. Treat `%p: ptr(i8) = call ptr ...` as an annotation on a native SSA instruction. Do not attempt to infer its result by scanning opcode text.
 
-A shorthand call looks up its signature before emitting arguments. Check arity and eligibility, materialize each argument with its known parameter type and emit the lowered function result and typed argument list. A nested call finishes before its parent. A named result inherits the callee's source annotation. Explicit address operands use the address resolver. Emit the real return type even if the result is discarded. Missing type information in ordinary LLVM remains opaque.
+A shorthand call looks up its signature before emitting arguments. Check arity and eligibility, materialize each argument with its known parameter type and emit the lowered function result and typed argument list. A nested call finishes before its parent. In a raw instruction `&(@f(...))` explicitly requests this operation. A named result inherits the callee's source annotation. Explicit address operands use the address resolver. Emit the real return type even if the result is discarded. Missing type information in ordinary LLVM remains opaque.
 
 ### Construct control flow without backpatching
 
@@ -98,11 +106,13 @@ Track whether the current LLVM basic block is open. An emitted terminator closes
 | Close with else | If any arm falls through, complete its edge and emit the common continuation. Otherwise stay terminated and emit no merge block |
 | Open `&while` | Branch to a fresh header. Materialize the condition there, then branch to body or exit. Push continue and break targets |
 | `&continue` or `&break` | Find the nearest loop frame and terminate with a branch to its header or exit |
-| Close loop | Branch back only from an open body, pop the frame and open the loop exit |
+| Close loop | Branch back only from an open body, pop the frame and open the loop exit even for `&while true`. Require a terminator there |
 | `&ret` or native return | Emit one return and close the block |
 
 Swap the two destinations for a negated condition. Keep a pending false label distinct from the final end across an `&elif` chain. Explicitly track scope exits even though cleanup generation is deferred. Raw terminators and labels require structural recognition inside extended functions. Do not try to repair arbitrary malformed LLVM.
 
 ## Tool boundary
 
-The proposed driver exposes expanded text on stdout with `-E` and supports `-o file.ll` or assembly via `llvm-as` for `-o file.bc`. Keep expansion independent of LLVM installation. Preserve assembler diagnostics and return a failure status on expansion or assembly errors. Keep optimization and native linking separate from expansion. Text and bitcode represent the same IR. Use a matched LLVM toolchain for checks and keep generated artifacts under `build/`.
+Use a shared internal path from source to LLVM text to `llvm-as`. The Python executable exposes **only `build`**. It returns bitcode through the requested output file. Native Stage 2 exposes the [command and diagnostic contracts](tooling.md). Its `inspect` stops after declaration collection, `expand` after emission and `check` after verification without a persistent artifact. Keep optimization and native linking in the build system.
+
+Stage 2 builds diagnostics from source spans and related declarations before choosing a terminal or JSON renderer. Keep an association between generated fragments and source spans through entry-block reordering. Stage 1 only needs a located reason and the original assembler failure.

@@ -13,12 +13,13 @@ This is a design for review. The examples describe intended behaviour. There is 
 |---|---|
 | [Language specification](language.md) | Source syntax, meaning, diagnostics and the boundary with LLVM |
 | [Architecture](architecture.md) | Two source scans, binding and storage resolution, control flow and output |
+| [Tooling](tooling.md) | Build-only Python bootstrap, native commands, diagnostic quality and Make targets |
 | [Examples](examples.md) | Complete source modules with corresponding LLVM IR and expected behaviour |
 | [Implementation plan](implementation.md) | Dependencies, acceptance tests, self-hosting and deferred work |
 
 ## Bootstrap contract
 
-**Stage 1** is the small Python bootstrap compiler. It expands enough XLLC to build Stage 2. **Stage 2** is the native compiler written in XLLC, used both by users and to rebuild itself. Stage numbers identify the implementations. Rebuilding Stage 2 does not create another product stage.
+**Stage 1** is the small Python bootstrap compiler. Its only command is `build`, producing bitcode for the native build. **Stage 2** is the native compiler written in XLLC, used both by users and to rebuild itself. Stage numbers identify the implementations. Rebuilding Stage 2 does not create another product stage.
 
 ```text
 Stage 2 source ── Stage 1 ──► LLVM IR ── LLVM tools and linker ──► native A
@@ -30,12 +31,8 @@ Both implementations share the bootstrap subset. Stage 2 can eventually accept m
 
 ## Review boundaries
 
-The language document takes precedence over examples. The following **proposed defaults** close gaps for test planning and can be changed before implementation.
+The language document governs the shared source subset. The command contracts intentionally differ by stage. Use UTF-8 input, a single module and a 64-bit host for the initial libc workload. Slice lengths remain `i64` independently of the host.
 
-- Use a single input module, UTF-8 source bytes and a 64-bit host for the initial libc workload. Slice lengths are always `i64` independently of the host.
-- Keep extended statements and extended headers on one logical line initially. Keep braces on the lines shown in the examples. Raw LLVM quoted text may span lines.
-- Use explicit addresses for reference arguments, one function-wide namespace for SSA names and lexical scopes without shadowing for mutable names.
-- Use `&ret` and explicit `&unpack`. An annotated aggregate does not create hidden field names. Assign a shorthand call to an SSA temporary before using it inside a raw LLVM instruction. Resolve assignment destinations before evaluating the RHS.
-- Target the fixed-arity direct-call subset first. Exact CLI naming, minimum LLVM version, unsupported mixed-IR diagnostics and generated-name spelling remain implementation review items.
+Before splitting implementation issues, review the architecture, especially the boundary between native LLVM and extended operand scanning, the minimum LLVM baseline and handling of unsupported mixed control flow. Stage 2 diagnostic quality is an initial requirement. Machine-readable schema details can follow in the native driver milestone.
 
 The first delivery is documentation. Implementation work and issue assignment follow review.
