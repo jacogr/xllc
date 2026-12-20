@@ -9,6 +9,29 @@
 &include "commands/sidecar.xlls"
 &include "stats.xlls"
 
+; Render once after the command timer stops and attempt both destinations independently.
+define private i1 @reports.write(&ref %Context ~ctx, i1 %success) {
+	%explicit = icmp ne ptr ~ctx.report.path, null
+	%saved = and i1 ~ctx.report.workspace.save, ~ctx.report.workspace.created
+	; An unavailable workspace without a sidecar has no report destination.
+	&if xor i1 &(or i1 %explicit, %saved), true { &ret true }
+	~out: %Json = zeroinitializer
+	~ok: i1 = @machine.render(&~out, &~ctx, %success)
+	; Neither destination may receive an incomplete document.
+	&if ~ok {
+		%bytes = @buffer.view(&~out.buffer)
+		; Save the operation outcome even when the explicit report path is unsafe.
+		&if %saved { ~ok = @workspace.report(&~ctx, %bytes) }
+		; A private write failure must not suppress a valid external report.
+		&if %explicit {
+			%written = @sidecar.write(&~ctx, %bytes)
+			~ok = and i1 ~ok, %written
+		}
+	}
+	@json.destroy(&~out)
+	&ret ~ok
+}
+
 ; Borrow the process arguments for the duration of this invocation.
 define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	~ctx: %Context = zeroinitializer
@@ -21,8 +44,8 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	}
 	~written: i1 = true
 	; Usage errors do not establish a validated report destination.
-	&if and i1 &(icmp ne ptr ~ctx.report.path, null), &(icmp ne i32 %status, &Status.Usage) {
-		~written = @sidecar.write(&~ctx, &(icmp eq i32 %status, &Status.Success))
+	&if and i1 ~ctx.report.enabled, &(icmp ne i32 %status, &Status.Usage) {
+		~written = @reports.write(&~ctx, &(icmp eq i32 %status, &Status.Success))
 	}
 	%result = @context.finish(&~ctx, %status)
 	; Timing and snapshot numbers remain valid after context cleanup.

@@ -295,24 +295,20 @@ define internal i1 @sidecar.allowed(&ref %Context ~ctx, ptr %destination) {
 	&ret %safe
 }
 
-; Rendering and publication use only private storage after the command timer stops.
-define internal i1 @sidecar.write(&ref %Context ~ctx, i1 %success) {
+; Publish the shared report bytes only after checking the explicit destination.
+define internal i1 @sidecar.write(&ref %Context ~ctx, %Str %bytes) {
 	%path = @machine.string(~ctx.report.path)
 	; A failed build must never overwrite the prior dependency rule with JSON.
 	&if icmp ne ptr ~ctx.inputs.requests.depfile, null {
 		; Protect even dangling links and equivalent names in the same directory.
 		&try @sidecar.distinct(~ctx.report.path, ~ctx.inputs.requests.depfile)
 	}
-	; Refuse collisions before allocating a report.
+	; Refuse collisions before creating any temporary file.
 	&try @sidecar.allowed(&~ctx, ~ctx.report.path)
-	~out: %Json = zeroinitializer
 	~name: %Buffer = zeroinitializer
-	~ok: i1 = @machine.render(&~out, &~ctx, %success)
-	; Stage in the report directory so publication is a single rename.
-	&if ~ok { ~ok = @build.template(&~name, %path) }
+	~ok: i1 = @build.template(&~name, %path)
 	; Never pass partial JSON or an unfinished template to the filesystem.
-	&if ~ok { ~ok = @sidecar.publish(~name.data, ~ctx.report.path, @buffer.view(&~out.buffer)) }
+	&if ~ok { ~ok = @sidecar.publish(~name.data, ~ctx.report.path, %bytes) }
 	@buffer.destroy(&~name)
-	@json.destroy(&~out)
 	&ret ~ok
 }

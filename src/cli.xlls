@@ -104,7 +104,7 @@ define private i32 @cli.dispatch(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) 
 	&if icmp ne i32 %argc, 2 { &ret @cli.usage(&~ctx, &s"unexpected_arguments", &s"unexpected arguments") }
 	; Advertise only commands that this executable can already perform.
 	&if icmp eq i32 &(@strcmp(%option, &"--help")), 0 {
-		@puts(&"Usage: xllc inspect input.xlls [--json] | expand input.xlls [-o output.ll] | build input.xlls [-o PATH] [--emit=KIND] [-OLEVEL] [--verbose] [--save-temps] [--depfile PATH] | check input.xlls [--json] | --help | --version (source commands accept --stats and --report PATH)\0A  inspect input.xlls [--json]       List source interfaces\0A  expand input.xlls [-o output.ll]  Write LLVM IR to stdout or a file\0A  build input.xlls -o output.bc     Write verified bitcode\0A  --emit=bc|ll|asm|obj|exe          Select output (default exe)\0A  --link-input PATH | -Ldir | -lname  Add ordered executable link inputs\0A  -O0|-O1|-O2|-O3|-Os|-Oz          Select optimization (default -O0)\0A  check input.xlls [--json]         Verify through LLVM\0A  --clang-arg=ARG | --link-arg=ARG  Forward one argument to the selected phase\0A  --verbose                         Print invocation JSON lines to stderr\0A  --save-temps                      Retain build workspace on success or failure\0A  --depfile PATH                    Write Make dependencies for build\0A  --report PATH                     Write a versioned JSON report\0A  --stats                           Print timings and counters to stderr\0A  --help                            Show this help\0A  --version                         Show the compiler version")
+		@puts(&"Usage: xllc inspect input.xlls [--json] | expand input.xlls [-o output.ll] | build input.xlls [-o PATH] [--emit=KIND] [-OLEVEL] [--verbose] [--save-temps] [--depfile PATH] | check input.xlls [--json] | --help | --version (source commands accept --stats and --report PATH)\0A  inspect input.xlls [--json]       List source interfaces\0A  expand input.xlls [-o output.ll]  Write LLVM IR to stdout or a file\0A  build input.xlls -o output.bc     Write verified bitcode\0A  --emit=bc|ll|asm|obj|exe          Select output (default exe)\0A  --link-input PATH | -Ldir | -lname  Add ordered executable link inputs\0A  -O0|-O1|-O2|-O3|-Os|-Oz          Select optimization (default -O0)\0A  check input.xlls [--json]         Verify through LLVM\0A  --clang-arg=ARG | --link-arg=ARG  Forward one argument to the selected phase\0A  --verbose                         Print invocation JSON lines to stderr\0A  --save-temps                      Keep artifacts, build.json and tool stderr\0A  --depfile PATH                    Write Make dependencies for build\0A  --report PATH                     Write a versioned JSON report\0A  --stats                           Print timings and counters to stderr\0A  --help                            Show this help\0A  --version                         Show the compiler version")
 		&ret &Status.Success
 	}
 	; Keep the version on one line for scripts that capture stdout.
@@ -139,6 +139,17 @@ define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) ~argv, &ref
 			; Do not silently accept duplicate switches.
 			&if ~ctx.human { &ret @cli.usage(&~ctx, &s"unexpected_arguments", &s"duplicate --stats") }
 			~ctx.human = true
+			&continue
+		}
+		; Retention requests a full report even without an explicit sidecar.
+		&if icmp eq i32 &(@strcmp(%arg, &"--save-temps")), 0 {
+			; Other commands have no build workspace.
+			&if icmp ne i32 &(@strcmp(~command, &"build")), 0 {
+				&ret @cli.usage(&~ctx, &s"unknown_option", &s"--save-temps requires build")
+			}
+			; One invocation owns exactly one retained workspace.
+			&if ~ctx.report.workspace.save { &ret @cli.usage(&~ctx, &s"unexpected_arguments", &s"duplicate --save-temps") }
+			~ctx.report.workspace.save = true
 			&continue
 		}
 		; Only build publishes a file with a Make target.
@@ -179,12 +190,13 @@ define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) ~argv, &ref
 		}
 	}
 	~argv[~count] = null
+	~ctx.report.enabled = or i1 ~ctx.report.workspace.save, &(icmp ne ptr ~ctx.report.path, null)
 	; Uninstrumented commands retain their clock-free path.
-	&if or i1 ~ctx.human, &(icmp ne ptr ~ctx.report.path, null) {
+	&if or i1 ~ctx.human, ~ctx.report.enabled {
 		~snapshot = zeroinitializer
 		~ctx.snapshot = &~snapshot
 		; Keep argv views alive until the report has been written.
-		&if icmp ne ptr ~ctx.report.path, null {
+		&if ~ctx.report.enabled {
 			~snapshot.emission.details = &~ctx.report
 			~ctx.report.command = ~command
 			~ctx.report.source = ~argv[2]

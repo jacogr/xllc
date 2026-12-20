@@ -12,7 +12,7 @@ define internal i1 @verify.run(&ref %Context ~ctx, &ref %Section ~ir, i32 %fd) {
 	~result: %Assembler.Result = zeroinitializer
 	~result.verbose = ~ctx.report.plan.verbose
 	; Preserve the failing phase even when the clock is unavailable.
-	&if icmp ne ptr ~ctx.report.path, null { ~ctx.report.stage = &s"assemble" }
+	&if ~ctx.report.enabled { ~ctx.report.stage = &s"assemble" }
 	%ok = @assembler.run(@buffer.view(&~ir.bytes), %fd, ~ctx.timing.clock, &~result)
 	~ctx.timing.assemble = ~result.elapsed
 	; A failed verbose write belongs to the driver before the assembler starts.
@@ -22,8 +22,9 @@ define internal i1 @verify.run(&ref %Context ~ctx, &ref %Section ~ir, i32 %fd) {
 		; Only assembler failures should be mapped to the emitted IR.
 		@asdiag.report(&~ctx.diagnostics, &~ir, &~result)
 	}
-	; Move only invocation metadata. The captured stderr still dies with the result.
-	&if and i1 ~result.invoked, &(icmp ne ptr ~ctx.report.path, null) {
+	~retained: i1 = true
+	; Only actual assembler attempts have a raw stream and invocation metadata.
+	&if and i1 ~result.invoked, ~ctx.report.enabled {
 		&ref ~tool: %Invocation = &~ctx.report.assemble
 		~ctx.report.executable = ~result.executable
 		~result.executable = zeroinitializer
@@ -40,15 +41,16 @@ define internal i1 @verify.run(&ref %Context ~ctx, &ref %Section ~ir, i32 %fd) {
 		~tool.kind = ~result.process.kind
 		~tool.code = ~result.process.code
 		~tool.operation = ~result.process.operation
+		~retained = @workspace.stderr(&~ctx, &~tool, @buffer.view(&~result.process.stderr))
 	}
 	@assembler.destroy(&~result)
-	&ret %ok
+	&ret and i1 %ok, ~retained
 }
 
 ; Discard verified bitcode without creating a named artifact.
 define private i1 @check.discard(&ref %Context ~ctx, &ref %Section ~ir) {
 	; Preserve the failing phase even when the clock is unavailable.
-	&if icmp ne ptr ~ctx.report.path, null { ~ctx.report.stage = &s"assemble" }
+	&if ~ctx.report.enabled { ~ctx.report.stage = &s"assemble" }
 	%stream = @fopen(&"/dev/null", &"wb")
 	; An unopened stream has no descriptor or close obligation.
 	&if icmp eq ptr %stream, null {

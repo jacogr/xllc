@@ -167,8 +167,10 @@ define private i1 @clang.run(&ref %Context ~ctx, i32 %fd, i1 %text) {
 	~tool.code = ~result.code
 	~tool.operation = ~result.operation
 	%closed = @fclose(%stream)
-	%ok = @clang.outcome(&~ctx, &~result)
+	%accepted = @clang.outcome(&~ctx, &~result)
+	%retained = @workspace.stderr(&~ctx, &~tool, @buffer.view(&~result.stderr))
 	@buffer.destroy(&~result.stderr)
+	%ok = and i1 %accepted, %retained
 	; Preserve the tool diagnostic ahead of secondary stream failures.
 	&try %ok
 	; Successful emission also requires a clean input close.

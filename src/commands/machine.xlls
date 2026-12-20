@@ -112,8 +112,11 @@ define private i1 @machine.tool(&ref %Json ~out, &ref %Invocation ~run, &ref %Du
 	&try @json.field.string(&~out, &s"stdin", ~run.input)
 	; The tool never writes directly to a public path.
 	&try @json.field.string(&~out, &s"stdout", ~run.output)
-	; Captured stderr is translated into diagnostics and then released.
-	&try @json.field.string(&~out, &s"stderr", &s"captured")
+	~stderr: %Str = &s"captured"
+	; A retained path exists only after a complete raw write and close.
+	&if icmp ne ptr ~run.stderrPath, null { ~stderr = @machine.string(~run.stderrPath) }
+	; Keep process metadata independent of diagnostic decoding.
+	&try @json.field.string(&~out, &s"stderr", ~stderr)
 	; Use the same sample as the stage timing.
 	&try @machine.duration(&~out, &s"duration_ns", &~elapsed)
 	%code = zext i32 ~run.code to i64
@@ -358,7 +361,15 @@ define internal i1 @machine.render(&ref %Json ~out, &ref %Context ~ctx, i1 %succ
 	}
 	; Only retained directories have live paths when this report is rendered.
 	&ref ~space: %Workspace = &~run.workspace
+	; The same report can live in two directories, including after an early failure.
 	&if ~space.created {
+		%base = @realpath(&".", null)
+		; Never guess how to resolve relative paths if the working directory disappeared.
+		&try icmp ne ptr %base, null
+		%recorded = @json.field.string(&~out, &s"artifact_base", @machine.string(%base))
+		@free(%base)
+		; Release the resolved path before propagating a rendering failure.
+		&try %recorded
 		; Artifact paths use the same working directory as the output spelling.
 		&try @json.field.string(&~out, &s"workspace", @buffer.view(&~space.directory))
 		; Record only artifacts actually produced, even after early failure.

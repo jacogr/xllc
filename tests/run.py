@@ -4150,9 +4150,9 @@ def native_workspace():
 			# Check each child's own notice and exact expansion independently.
 			stdout, stderr = child.communicate(timeout=30)
 			path = retained(stderr)
-			if (child.returncode or stdout or set(path.iterdir()) != {path / "expanded.ll"}
+			if (child.returncode or stdout or set(path.iterdir()) != {path / "expanded.ll", path / "build.json", path / "assemble.stderr"}
 					or (path / "expanded.ll").read_bytes() != expanded):
-				# No duplicate bitcode, automatic report or tool stream is expected in D2.
+				# Each save keeps its own report and stderr without duplicating published bitcode.
 				sys.exit(f"native_workspace: concurrent build failed: {stderr!r}")
 		subprocess.run([llvm / "llvm-dis", output, "-o", os.devnull], check=True)
 
@@ -4166,9 +4166,11 @@ def native_workspace():
 			path = retained(result.stderr)
 			doc = json.loads(report.read_bytes())
 			artifacts = {key: base / value for key, value in doc["artifacts"].items()}
+			retained_files = {path / "build.json", *(base / item["stderr"] for item in doc["invocations"])}
 			if (base / doc["workspace"] != path or doc["success"] != (status == 0)
+					or (path / "build.json").read_bytes() != report.read_bytes()
 					or any(not p.is_file() for p in artifacts.values())
-					or set(path.iterdir()) != {p for p in artifacts.values() if p.parent == path}):
+					or set(path.iterdir()) != retained_files | {p for p in artifacts.values() if p.parent == path}):
 				# Never advertise prospective files or consumed intermediate names.
 				sys.exit(f"native_workspace: stale artifact paths: {doc}")
 			return path, artifacts, doc
@@ -4191,7 +4193,7 @@ def native_workspace():
 		path = base / doc["workspace"]
 		if (result.returncode != 1 or result.stdout or doc["success"] or doc["failed_stage"] != "workspace"
 				or doc["diagnostics"][0]["code"] != "workspace_notice_failed" or doc["invocations"]
-				or doc["artifacts"] or path in seen or list(path.iterdir()) or output.read_bytes() != b"prior bitcode"
+				or doc["artifacts"] or path in seen or set(path.iterdir()) != {path / "build.json"} or output.read_bytes() != b"prior bitcode"
 				or deps.read_bytes() != b"old dependency rule"):
 			# The explicit report is the only available diagnostic channel.
 			sys.exit(f"native_workspace: published despite failed notice: {doc}")
@@ -4367,7 +4369,8 @@ define i32 @main() {
 		paths = {k: base / v for k, v in doc["artifacts"].items()}
 		if (paths["expanded"].read_bytes() != raw or paths["assembled"].read_bytes() != verified
 				or paths["optimized"] != base / "custom.bc" or b"target triple" not in paths["optimized"].read_bytes()
-				or set((base / doc["workspace"]).iterdir()) != {paths["expanded"], paths["assembled"]}):
+				or set(p.name for p in (base / doc["workspace"]).iterdir()) != {
+					"expanded.ll", "assembled.bc", "build.json", "assemble.stderr", "optimize.stderr"}):
 			# Publication consumes only the final artifact even with a misleading suffix.
 			sys.exit(f"native_optimized: wrong intermediates: {doc}")
 
@@ -4391,6 +4394,11 @@ define i32 @main() {
 					or paths["assembled"].read_bytes() != verified or paths["optimized"].name != "optimized.bc.partial"):
 				# Never publish failed tool output or its dependency rule.
 				sys.exit(f"native_optimized: wrong failure state: {doc}")
+			retained = base / doc["invocations"][1]["stderr"]
+			if (retained != base / doc["workspace"] / "optimize.stderr"
+					or retained.read_bytes() != (b"rejected\n" if code == "clang_failed" else b"")):
+				# Empty captures still have a path. Launch metadata stays outside the stream.
+				sys.exit(f"native_optimized: unexpected stderr bytes: {doc}")
 			if code == "clang_failed":
 				# Keep both partial bytes and the original tool message.
 				if (paths["optimized"].read_bytes() != b"partial" or doc["invocations"][1]["exit_code"] != 7
@@ -4473,7 +4481,8 @@ define i32 @main() {
 			if (doc["emit"] != kind or tool["argv"][:8] != [clang[0], "-x", "ir", "-O2", mode, "-o", "-", "-"]
 					or tool["stdout"] != "staged_" + key or tool["exit_code"] or paths[key] != target
 					or paths["expanded"].read_bytes() != raw or paths["assembled"].read_bytes() != verified.read_bytes()
-					or set((base / doc["workspace"]).iterdir()) != {paths["expanded"], paths["assembled"]}):
+					or set(p.name for p in (base / doc["workspace"]).iterdir()) != {
+						"expanded.ll", "assembled.bc", "build.json", "assemble.stderr", "codegen.stderr"}):
 				# Codegen retains verified inputs and publishes only the host artifact.
 				sys.exit(f"native_codegen: wrong codegen route: {doc}")
 			if kind == "asm" and b"padded_size" in target.read_bytes():
@@ -4576,7 +4585,8 @@ define i32 @main() {
 				or base / argv[1] != paths["object"] or argv[2:2 + len(ordered)] != ordered
 				or argv[2 + len(ordered)] != "-o" or base / argv[3 + len(ordered)] != workspace / "linked.partial"
 				or paths["executable"] != target or not os.access(target, os.X_OK)
-				or set(workspace.iterdir()) != {workspace / n for n in ("expanded.ll", "assembled.bc", "compiled.o")}
+				or set(workspace.iterdir()) != {workspace / n for n in ("expanded.ll", "assembled.bc", "compiled.o",
+					"build.json", "assemble.stderr", "codegen.stderr", "link.stderr")}
 				or subprocess.run([target], timeout=10).returncode != 42):
 			# Publication consumes only the linked artifact and keeps its executable mode.
 			sys.exit(f"native_link: wrong saved pipeline: {doc}")
@@ -4770,6 +4780,141 @@ os.execvp(os.environ["REAL_CLANG"], [os.environ["REAL_CLANG"], *sys.argv[1:]])
 			if obj.read_bytes() != saved or out.read_bytes() != original:
 				# A successful help action must never publish its text as an artifact.
 				sys.exit(f"native_forward: informational action replaced output: {value}")
+
+
+def native_saved_reports():
+	"""Verify a single report snapshot and exact raw streams throughout the saved pipeline."""
+	driver = (build / "xllc").resolve()
+	clang = shutil.which(shlex.split(os.environ.get("CLANG") or str(llvm / "clang"))[0])
+	assembler = shutil.which(str(llvm / "llvm-as"))
+	with tempfile.TemporaryDirectory(dir=build, prefix="saved reports ") as folder:
+		base = Path(folder).resolve()
+		src = base / "main.xlls"
+		src.write_bytes(b"define i32 @main() { ret i32 42 }\n")
+		env = dict(os.environ, LLVM_BIN=str(base), CLANG=str(base / "host clang"),
+			REAL_AS=assembler, REAL_CLANG=clang)
+		if sys.platform == "darwin":
+			# The real host link still requires the installed SDK.
+			env["SDKROOT"] = env.get("SDKROOT") or subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip()
+		wrapper = base / "llvm-as"
+		wrapper.write_text(r"""#!/usr/bin/env python3
+import os, subprocess, sys
+from pathlib import Path
+# Both wrappers emit a distinct raw marker even when their real tool is silent.
+if Path(sys.argv[0]).name == "llvm-as":
+	stage = "assemble"
+elif "-emit-llvm" in sys.argv:
+	# LLVM outputs share the optimize process.
+	stage = "optimize"
+elif "-x" in sys.argv:
+	# The compilation consumes stdin while linking uses named files.
+	stage = "codegen"
+else:
+	stage = "link"
+os.write(2, stage.encode() + b"\x00\xff\r\n" + b"x" * 9000)
+if stage == "assemble" and os.environ.get("OCCUPY"):
+	# Simulate a tool creating an unexpected file in its own workspace.
+	space, = Path("out").glob(".xllc-*")
+	(space / os.environ["OCCUPY"]).write_bytes(b"untouched")
+if stage == os.environ.get("FAIL_AT"):
+	# A rejected link leaves its named partial file, other writers use stdout.
+	if stage == "link":
+		Path(sys.argv[sys.argv.index("-o") + 1]).write_bytes(b"partial")
+	else:
+		os.write(1, b"partial")
+	sys.exit(9)
+tool = os.environ["REAL_AS" if stage == "assemble" else "REAL_CLANG"]
+# Suppress platform-specific driver warnings so the expected bytes are exact.
+sys.exit(subprocess.run([tool, *sys.argv[1:]], stderr=subprocess.DEVNULL).returncode)
+""")
+		wrapper.chmod(0o700)
+		(base / "host clang").symlink_to(wrapper)
+
+		def run(label, suffix, *extra, status=0, **config):
+			"""Use separate output directories and relative paths to expose ambiguous report bases."""
+			cwd = base / label
+			cwd.mkdir()
+			(cwd / "out").mkdir()
+			(cwd / "reports").mkdir()
+			target = cwd / ("out/program" + suffix)
+			target.write_bytes(b"old")
+			(cwd / "out/dep").write_bytes(b"old rule")
+			result = subprocess.run([driver, "build", "--save-temps", src, "-o", "out/" + target.name,
+				"--depfile", "out/dep", *extra], cwd=cwd, env={**env, **config}, capture_output=True, timeout=30)
+			if result.returncode != status or result.stdout:
+				# Report failures must surface independently from the recorded build outcome.
+				sys.exit(f"native_saved_reports: unexpected outcome: {result}")
+			space, = (cwd / "out").glob(".xllc-*")
+			saved = space / "build.json"
+			external = cwd / "reports/result.json"
+			if config.get("OCCUPY") == "build.json":
+				# The explicit destination must still receive the complete report.
+				if saved.read_bytes() != b"untouched":
+					# Private publication must never replace a tool-created entry.
+					sys.exit("native_saved_reports: replaced occupied build.json")
+				raw = external.read_bytes()
+			else:
+				# Without an explicit path the workspace alone must hold the full report.
+				raw = saved.read_bytes()
+				if external.exists() and external.read_bytes() != raw:
+					# Both destinations share byte-identical timings, diagnostics and paths.
+					sys.exit("native_saved_reports: report bytes differ")
+			doc = json.loads(raw)
+			if (Path(doc["artifact_base"]) != cwd or cwd / doc["workspace"] != space
+					or "total" not in doc["stats"]["timing_ns"] or (space / "stats.json").exists()
+					or any(not (cwd / name).is_file() for name in doc["artifacts"].values())):
+				# Even pre-launch failures identify all retained files and the common base.
+				sys.exit(f"native_saved_reports: invalid inventory: {doc}")
+			for tool in doc["invocations"]:
+				# Stream contents must survive invalid UTF-8, NUL and capture-buffer boundaries.
+				stage = tool["stage"]
+				path = space / (stage + ".stderr")
+				if config.get("OCCUPY") == path.name:
+					# The tool's file is not a retained stream and must not be advertised.
+					if tool["stderr"] != "captured" or path.read_bytes() != b"untouched":
+						# Failed retention must preserve an unexpected entry.
+						sys.exit(f"native_saved_reports: occupied stream: {doc}")
+					continue
+				if (cwd / tool["stderr"] != path or path.stat().st_mode & 0o077
+						or path.read_bytes() != stage.encode() + b"\x00\xff\r\n" + b"x" * 9000):
+					# JSON diagnostics can replace malformed bytes, raw files cannot.
+					sys.exit(f"native_saved_reports: damaged {stage} stderr")
+			if not doc["success"] and (target.read_bytes() != b"old" or (cwd / "out/dep").read_bytes() != b"old rule"):
+				# A failed operation must preserve both previous public files.
+				sys.exit(f"native_saved_reports: premature publication: {doc}")
+			return doc, result.stderr, target, space
+
+		doc, stderr, target, space = run("automatic", "")
+		if (not doc["success"] or not doc["functions"] or not doc["sources_complete"] or b"xllc stats:" in stderr
+				or [t["stage"] for t in doc["invocations"]] != ["assemble", "codegen", "link"]
+				or subprocess.run([target], timeout=10).returncode != 42):
+			# Saving alone must enable full statistics without human output or a duplicate sidecar.
+			sys.exit(f"native_saved_reports: incomplete automatic report: {doc}")
+		for stage, suffix, key in (("assemble", ".bc", "assembled"), ("optimize", ".ll", "optimized"),
+				("codegen", ".o", "object"), ("link", "", "executable")):
+			# Every attempted phase must retain raw stderr even on rejection.
+			doc, _, _, space = run(stage, suffix, "--report", "reports/result.json", status=1, FAIL_AT=stage)
+			partial = space.parent.parent / doc["artifacts"][key]
+			if (doc["success"] or doc["failed_stage"] != stage or doc["invocations"][-1]["exit_code"] != 9
+					or partial.suffix != ".partial" or partial.read_bytes() != b"partial"
+					or not (space.parent.parent / "reports/result.json").is_file()):
+				# A failed stage can never claim a completed or published output.
+				sys.exit(f"native_saved_reports: wrong failed artifact: {doc}")
+		doc, _, _, _ = run("occupied stream", ".bc", status=1, OCCUPY="assemble.stderr")
+		if doc["success"] or doc["diagnostics"][0]["code"] != "stderr_write_failed" or doc["invocations"][0]["exit_code"]:
+			# A driver I/O failure must preserve the successful child outcome.
+			sys.exit(f"native_saved_reports: lost retention failure: {doc}")
+		for label, dest, occupied in (("private", "reports/result.json", "build.json"), ("explicit", "reports", "")):
+			# Either report writer may fail after a successful operation.
+			doc, stderr, target, _ = run(label, ".bc", "--report", dest, status=1, OCCUPY=occupied)
+			if not doc["success"] or b"report_write_failed" not in stderr or not target.read_bytes().startswith(b"BC"):
+				# Report I/O cannot retroactively change the recorded build or undo publication.
+				sys.exit(f"native_saved_reports: report failure changed operation: {doc}")
+		src.unlink()
+		doc, _, _, _ = run("load", ".bc", status=1)
+		if doc["failed_stage"] != "load" or doc["invocations"] or doc["artifacts"] or doc["sources_complete"]:
+			# An automatic report must also explain failure before expansion.
+			sys.exit(f"native_saved_reports: missing load failure: {doc}")
 
 
 def native_build():
@@ -5560,7 +5705,7 @@ def main():
 		generic_reserve, generic_locals, generic_receivers, generic_storage, erased_errors, generic_collections,
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
-			constants, constants_errors, native_cli, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_forward, native_build, native_str, native_storage, native_process, native_assembler, native_source,
+			constants, constants_errors, native_cli, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
 			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_indirect, native_receivers, native_typed_operands, native_inferred_bindings, native_allocation,
