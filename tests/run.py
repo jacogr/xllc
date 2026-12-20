@@ -1208,6 +1208,45 @@ def native_expand_module():
 			sys.exit(f"native_expand_module: bad symbolic diagnostic: {result}")
 
 
+def native_expand_sections():
+	"""Check implicit slots, explicit entries and recovery through the native emitter."""
+	source = build / "sections.xlls"
+	output = build / "sections.ll"
+	source.write_bytes(
+		b'define ptr(i8) @implicit(ptr(i8) %0,) { ; implicit\r\n'
+		b'  %2 = getelementptr i8, ptr %0, i64 1\r\n  ret ptr %2 }\r\n'
+		b'define void @explicit(ptr(i8) %0) { 1: ret void }\r\n')
+	expected = source.read_bytes().replace(b"ptr(i8)", b"ptr").replace(b",)", b")")
+	result = subprocess.run([build / "xllc", "expand", source, "-o", output], capture_output=True, timeout=15)
+	if result.returncode or result.stdout or result.stderr or output.read_bytes() != expected:
+		# A header-only edit must leave both bodies and their numeric slots intact.
+		sys.exit(f"native_expand_sections: unexpected header edits: {result}")
+	subprocess.run([llvm / "llvm-as", output, "-o", build / "sections.bc"], check=True)
+
+	source.write_bytes(
+		b'define i32 @bad() { ret i32 &Missing }\n'
+		b'define void @other() { &ret void }\n'
+		b'define ptr(i8) @good(ptr(i8) %"xllc\\2E1",) { ; entry\n'
+		b'"start": ret ptr %"xllc\\2E1" }\n'
+		b'@.xllc.str.1 = global i8 0\n')
+	for args in ([], ["-o", output]):
+		# A later valid definition cannot authorize either publication path.
+		result = subprocess.run([build / "xllc", "expand", source, *args], capture_output=True, timeout=15)
+		first = result.stderr.find(b"sections.xlls:1:29: error[unknown_symbolic_literal]")
+		second = result.stderr.find(b"sections.xlls:2:24: error[unsupported_extension]")
+		if result.returncode != 1 or result.stdout or not 0 <= first < second or output.read_bytes() != expected:
+			# Source errors must survive cleanup in traversal order.
+			sys.exit(f"native_expand_sections: unexpected recovery: {result}")
+
+	helper = build / "native_sections.bc"
+	subprocess.run([compiler, "build", "tests/native/native_sections.xlls", "-o", helper], check=True)
+	result = subprocess.run([llvm / "lli", helper], capture_output=True, timeout=15)
+	if result.returncode or result.stderr or b'"start": %xllc_.1 = alloca i8\nbr label %xllc_.if.1' not in result.stdout:
+		# The helper checks private state and exposes its generated entry for assembly.
+		sys.exit(f"native_expand_sections: failed staged emission: {result}")
+	subprocess.run([llvm / "llvm-as", "-o", build / "sections-private.bc"], input=result.stdout, check=True)
+
+
 def native_cli():
 	"""Check the native driver's exit status and keep both output streams distinct."""
 	driver = build / "xllc"
@@ -1250,7 +1289,7 @@ def main():
 			constants, constants_errors, native_cli, native_str, native_storage, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module):
+			native_expand_module, native_expand_sections):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
 			continue

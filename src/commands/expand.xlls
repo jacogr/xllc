@@ -41,15 +41,15 @@ define private i1 @expand.publish(&ref %Diagnostics ~items, ptr %path, %Str %byt
 
 ; Keep all staged bytes private on failure and release them on either outcome.
 define internal i1 @expand.run(&ref %Context ~ctx, ptr %path) {
-	~out: %Buffer = zeroinitializer
+	~out: %ModuleEmitter = zeroinitializer
 	~ok: i1 = @emit.module(&~ctx, &~out)
 	; Never open or truncate the output file during translation.
 	&if ~ok {
-		~ok = @expand.publish(&~ctx.diagnostics, %path, @buffer.view(&~out))
+		~ok = @expand.publish(&~ctx.diagnostics, %path, @buffer.view(&~out.output.bytes))
 	} &elif icmp eq i64 ~ctx.diagnostics.len, 0 {
 		; Allocation failure can leave no source diagnostic.
 		@expand.error(&~ctx.diagnostics, &s"output_render_failed", &s"cannot stage expanded module", &s"check available memory")
 	}
-	@buffer.destroy(&~out)
+	@emitter.destroy(&~out)
 	&ret ~ok
 }
