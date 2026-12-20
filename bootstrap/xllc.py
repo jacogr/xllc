@@ -807,6 +807,13 @@ class Function:
 		if op == b"&if":
 			# All elif and else arms share the same logical statement.
 			self.conditional(text, parts)
+		elif op == b"&try":
+			# Test once and preserve the surrounding scope and loop targets on success.
+			resume, failure = self.label(), self.label()
+			self.condition(text[parts[1].start:], resume, failure)
+			self.begin(failure)
+			self.terminate(b"ret i1 false")
+			self.begin(resume)
 		elif op == b"&while":
 			# The back edge must rerun every load and nested instruction of the test.
 			header, body, exit_label = self.label(), self.label(), self.label()

@@ -340,13 +340,18 @@ def buffer():
 	run_example("buffer", 42)
 
 
+def try_condition():
+	"""Check single evaluation and early boolean returns inside a loop."""
+	run_example("try", 42)
+
+
 def main():
 	"""Select tests by name substring and keep all generated files together."""
 	build.mkdir(exist_ok=True)
 	selection = os.environ.get("TEST", "")
 	count = 0
 	for test in (plain, assembly_error, scanner, scanner_lists, headers, variables, storage,
-			control, literals, sizeof, calls, skip, buffer):
+			control, literals, sizeof, calls, skip, buffer, try_condition):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
 			continue
