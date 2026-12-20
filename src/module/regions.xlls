@@ -1,0 +1,168 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../diagnostics/diagnostic.xlls"
+&include "../lib/array.xlls"
+&include "../lib/buffer.xlls"
+&include "../lib/str.xlls"
+&include "../source/span.xlls"
+&include "emitter.xlls"
+&include "module.xlls"
+
+; Keep generated and native terminators on the same block state.
+define internal void @block.close(&ref %FunctionEmitter ~work, %Span %origin) {
+	~work.flow.block.terminated = true
+	~work.flow.block.origin = %origin
+	ret void
+}
+
+; Attach a prior terminator, target or scope boundary to an actionable error.
+define internal i1 @flow.error(&ref %FunctionEmitter ~work, %Span %site, %Span %prior, %Str %note, %Str %code, %Str %message, %Str %help) {
+	~item: %Diagnostic = zeroinitializer
+	~item.primary = %site
+	~item.related = %prior
+	~item.note = %note
+	~item.code = %code
+	~item.message = %message
+	~item.help = %help
+	@diagnostics.add(~work.inputs.diagnostics, &~item)
+	&ret false
+}
+
+; A local binding and each new arm create different lexical regions. Restoring
+; an enclosing region must never recycle the identifier of an earlier sibling.
+define internal void @region.enter(&ref %FunctionEmitter ~work, %Span %site) {
+	; Remember the first boundary for unsupported transfers in either order.
+	&if icmp eq i64 ~work.flow.fresh, 0 { ~work.flow.boundary = %site }
+	~work.flow.fresh = add i64 ~work.flow.fresh, 1
+	~work.flow.region.id = ~work.flow.fresh
+	~work.flow.region.site = %site
+	ret void
+}
+
+; Always blame the jump when its destination was defined later. Two forward
+; references can already disagree before the definition becomes available.
+define private i1 @region.conflict(&ref %FunctionEmitter ~work, &ref %Target ~first, %Span ~site, i1 %definition) {
+	~other: %Span = ~first.site
+	~note: %Str = &s"another branch requires this target in a different region"
+	; A later definition supplies the target location for the original jump.
+	&if %definition {
+		~other = ~site
+		~site = ~first.site
+	}
+	; A definition in either order is more useful than another branch.
+	&if or i1 %definition, ~first.defined { ~note = &s"target defined here in a different lexical region" }
+	~boundary: %Span = ~work.flow.region.site
+	; The more recent region has a concrete opener even when the other is root.
+	&if icmp ugt i64 ~first.region.id, ~work.flow.region.id { ~boundary = ~first.region.site }
+	%location = @span.location(~work.inputs.sources, ~boundary)
+	&unpack %location
+	~work.scratch.len = 0
+	; Keep the jump and destination excerpts available alongside the boundary.
+	&try @buffer.append(&~work.scratch, &s"keep both ends in the same scope and on the same side of the binding or arm at line ")
+	; Report the original boundary even after restoring the parent.
+	&try @buffer.append_decimal(&~work.scratch, %location.line)
+	&ret @flow.error(&~work, ~site, ~other, ~note, &s"native_region_mismatch", &s"native jump crosses a lexical boundary", @buffer.view(&~work.scratch))
+}
+
+; Compare a definition or direct destination with its first region requirement.
+define internal i1 @region.target(&ref %FunctionEmitter ~work, %Span %site, i1 %definition) {
+	~name: %Str = @span.bytes(~work.inputs.sources, %site)
+	; Definitions omit the percent sigil used by LLVM branch operands.
+	&if %definition {
+		~work.scratch.len = 0
+		; Normalize to the operand spelling before decoding quoted names.
+		&try @buffer.append(&~work.scratch, &s"%")
+		; Preserve numeric slots and escapes for the canonical decoder.
+		&try @buffer.append(&~work.scratch, ~name)
+		; The region table must not borrow a reusable spelling.
+		&try @emitter.retain(&~work, &~name)
+	}
+	~key: %Str
+	; Quoted digits and numeric slots occupy distinct namespaces.
+	&try @module.key(&~work.arena, ~name, &~key)
+	&ref ~flow: %Flow = &~work.flow
+	~i: i64 = 0
+	; Store one requirement per target, independent of the sparse SSA table.
+	&while icmp ult i64 ~i, ~flow.len {
+		&ref ~first: %Target = &~flow.targets[~i]
+		; Both forward and backward references must agree with this region.
+		&if @str.equal(~first.key, ~key) {
+			; The first incompatible occurrence is enough to reject the edge.
+			&if icmp ne i64 ~first.region.id, ~flow.region.id {
+				&ret @region.conflict(&~work, &~first, %site, %definition)
+			}
+			; Later references can point directly at the definition.
+			&if %definition {
+				~first.site = %site
+				~first.defined = true
+			}
+			&ret true
+		}
+		~i = add i64 ~i, 1
+	}
+	; Grow before taking any address in the new slot.
+	&try @array.reserve(&~flow.targets, &~flow.cap, ~flow.len, 1, &sizeof(%Target))
+	~flow.targets[~i].key = ~key
+	~flow.targets[~i].region = ~flow.region
+	~flow.targets[~i].site = %site
+	~flow.targets[~i].defined = %definition
+	~flow.len = add i64 ~i, 1
+	&ret true
+}
+
+; A source label opens a block without advancing lexical visibility.
+define internal i1 @region.label(&ref %FunctionEmitter ~work, %Span %site) {
+	; Check forward destinations before accepting the new block.
+	&try @region.target(&~work, %site, true)
+	; Delay structural errors until the function is known to need expansion.
+	&if !~work.flow.block.terminated {
+		; Preserve the first unclosed fallthrough.
+		&if icmp eq i64 ~work.flow.open.end, 0 { ~work.flow.open = %site }
+	}
+	~work.flow.block = zeroinitializer
+	&ret true
+}
+
+; Finish native validation only after all forward declarations and scope
+; changes are known. Untouched LLVM remains the verifier's responsibility.
+define internal i1 @flow.finish(&ref %FunctionEmitter ~work) {
+	&ref ~flow: %Flow = &~work.flow
+	; Exceptional transfers cannot be checked against managed boundaries.
+	&if and i1 &(icmp ne i64 ~flow.fresh, 0), &(icmp ne i64 ~flow.unsupported.end, 0) {
+		&ret @flow.error(&~work, ~flow.unsupported, ~flow.boundary, &s"managed region introduced here", &s"unsupported_native_edge", &s"cannot validate this indirect or exceptional transfer", &s"use a direct branch within the region or isolate the transfer in a native function")
+	}
+	; False positives from the body candidate scan must stay byte-exact.
+	&if !~flow.managed { &ret true }
+	; A native switch accepts materialization only for its selector.
+	&if icmp ne i64 ~flow.dynamic.end, 0 {
+		&ret @diagnostics.error(~work.inputs.diagnostics, ~flow.dynamic, &s"constant_operand_required", &s"switch case requires a constant integer", &s"use a literal or a symbolic integer constant")
+	}
+	; A closed block needs a label before another instruction.
+	&if icmp ne i64 ~flow.after.end, 0 {
+		&ret @flow.error(&~work, ~flow.after, ~flow.closed, &s"block terminated here", &s"instruction_after_terminator", &s"instruction follows a terminator", &s"remove the unreachable instruction or start a new labeled block")
+	}
+	; A preceding open block cannot fall through to a native label.
+	&if icmp ne i64 ~flow.open.end, 0 {
+		&ret @diagnostics.error(~work.inputs.diagnostics, ~flow.open, &s"missing_terminator", &s"block before label is still open", &s"add a branch, return or unreachable before the label")
+	}
+	; Check unresolved explicit branch targets when lexical validation is needed.
+	&if icmp ne i64 ~flow.fresh, 0 {
+		~i: i64 = 0
+		; A missing target has no region to compare with the branch.
+		&while icmp ult i64 ~i, ~flow.len {
+			; Labels with no incoming transfers remain legal.
+			&if !~flow.targets[~i].defined {
+				&ret @diagnostics.error(~work.inputs.diagnostics, ~flow.targets[~i].site, &s"unknown_branch_target", &s"native branch target is not defined", &s"define the label in the same lexical region")
+			}
+			~i = add i64 ~i, 1
+		}
+	}
+	; A missing else always leaves a continuation requiring a terminator.
+	&if !~flow.block.terminated {
+		~end: %Span = ~work.inputs.module[].data[~work.fn[].decl].body
+		~end.start = sub i64 ~end.end, 1
+		&ret @diagnostics.error(~work.inputs.diagnostics, ~end, &s"missing_terminator", &s"function ends with an open block", &s"add a return, branch or unreachable on every path")
+	}
+	&ret true
+}

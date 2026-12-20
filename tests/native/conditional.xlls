@@ -1,0 +1,101 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&const Choice = 7
+
+; A negated mutable condition swaps successors without a boolean instruction.
+define i32 @finish(i1 ~flag, i32 %value) {
+	; Both exits terminate and leave no merge label.
+	&if !~flag {
+		&ret %value
+	} &else {
+		; Raw returns close the same block as extended returns.
+		ret i32 0
+	}
+}
+
+; A bypassing edge would invalidate the SSA value under LLVM dominance.
+define i32 @dominates(i32 %visit) {
+	; Only the first arm reaches the continuation.
+	&if icmp eq i32 %visit, 2 {
+		~slot: i32 = 7
+		%points = ~slot
+	} &elif icmp eq i32 %visit, 1 {
+		~slot: i32 = 0
+		&ret ~slot
+	} &else {
+		; Even a terminating final arm must retain the earlier merge.
+		&ret 0
+	}
+	&ret %points
+}
+
+; An effectful later test must run only when the first test fails.
+define i1 @bump(&ref i32 ~count) {
+	~count = add i32 ~count, 1
+	&ret false
+}
+
+; A missing else retains the false path and restores outer visibility.
+define i32 @choose(i1 %skip) {
+	~count: i32 = 0
+	; Two falling arms and the last false edge must meet at one continuation.
+	&if %skip {
+		~count = 7
+	} &elif !@bump(&~count) {
+		; The nested test sees the increment performed by its parent.
+		&if icmp eq i32 ~count, 1 {~count = 7}
+	}
+	&ret ~count
+}
+
+; Direct dispatch within the arm uses the same region as its labels.
+define i32 @dispatch(i32 ~index) {
+	; A false path bypasses the arm and its local reference.
+	&if icmp sge i32 ~index, 0 {
+		&ref ~key: i32 = &~index
+		; Keep the balanced case list attached across a physical line break.
+		switch i32 ~key, label %other
+		[
+			i32 &Choice, label %"se\6Cected"
+		]
+	other:
+		; The adjacent empty brackets belong to the native switch.
+		switch i32 ~index, label %done[]
+	selected:
+		; Only the selected case contributes the original value.
+		&ret ~key
+	done:
+		; The default path returns independently of the outer continuation.
+		&ret 0
+	}
+	&ret 0
+}
+
+; Local declarations precede all direct jumps in this region.
+define i32 @same(i1 %again) {
+	~number: i32 = 7
+	; The jump spans the entire conditional in the parent region.
+	br i1 %again, label %join, label %work
+work:
+	; A sibling binding must not affect the later parent label.
+	&if %again { ~private: i32 = 0 }
+	; A backward edge remains legal after the conditional.
+	br i1 %again, label %work, label %join
+join:
+	&ret ~number
+}
+
+; Combine independent contributions to observe all continuation paths.
+define i32 @main() {
+	%a = @dominates(2)
+	%b = @choose(true)
+	%c = @choose(false)
+	%d = @dispatch(7)
+	%e = @same(false)
+	%f = @same(true)
+	%ab = add i32 %a, %b
+	%cd = add i32 %c, %d
+	%ef = add i32 %e, %f
+	&ret @finish(false, &(add i32 %ab, &(add i32 %cd, %ef)))
+}

@@ -17,6 +17,16 @@
 %Replacement = &type { site: %Span, value: %Str }
 %Replacements = &type { data: ptr(%Replacement), len: i64, cap: i64 }
 
+; Lexical region identity is independent of basic blocks and SSA visibility.
+%Region = &type { id: i64, site: %Span }
+%Target = &type { key: %Str, region: %Region, site: %Span, defined: i1 }
+%BlockState = &type { terminated: i1, origin: %Span }
+%Flow = &type {
+	block: %BlockState, managed: i1, depth: i64, region: %Region, fresh: i64,
+	targets: ptr(%Target), len: i64, cap: i64, boundary: %Span,
+	unsupported: %Span, dynamic: %Span, after: %Span, closed: %Span, open: %Span
+}
+
 ; A worker borrows only resolved inputs and the long-lived diagnostic sink.
 %Emission = &type { module: ptr(%Module), sources: ptr(%Sources), diagnostics: ptr(%Diagnostics) }
 %ModuleEmitter = &type { inputs: %Emission, output: %Section, literals: %Section, next_literal: i64 }
@@ -24,7 +34,7 @@
 	inputs: %Emission, fn: ptr(%Function), arena: %Arena, scratch: %Buffer,
 	bindings: %Bindings, definitions: %Definitions, replacements: %Replacements, depth: i64,
 	header: %Section, allocations: %Section, prologue: %Section, body: %Section, literals: %Section,
-	next_temp: i64, next_label: i64, next_literal: i64
+	flow: %Flow, next_temp: i64, next_label: i64, next_literal: i64
 }
 
 ; Share pass one's decoded prefix choice with external parameter spelling.
@@ -132,6 +142,8 @@ define internal void @emitter.release(&ref %FunctionEmitter ~work) {
 	@section.destroy(&~work.prologue)
 	@section.destroy(&~work.body)
 	@section.destroy(&~work.literals)
+	@free(~work.flow.targets)
+	~work.flow = zeroinitializer
 	@free(~work.replacements.data)
 	~work.replacements = zeroinitializer
 	@free(~work.bindings.data)

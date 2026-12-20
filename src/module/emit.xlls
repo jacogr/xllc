@@ -429,6 +429,8 @@ define private i1 @emit.entry(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, 
 			; The other legal label form is a bare quoted identifier.
 			&if icmp ne i8 %first, '"' { &ret true }
 		}
+		; The explicit entry belongs to the function root before any local binding.
+		&try @region.target(&~work, ~token.span, true)
 		; An explicit entry shares the unpacked field namespace.
 		&try @ssa.label(&~work, ~token.span)
 		~scan.pos = add i64 ~token.span.end, 1
@@ -455,9 +457,12 @@ define internal i1 @emit.definition(&ref %FunctionEmitter ~work, &ref %Decl ~ite
 	; Copy the opening brace through the insertion point exactly once.
 	&try @section.source(&~work.header, ~work.inputs.sources, ~prefix)
 	; Entry extractions can conflict with native definitions even in a raw body.
-	&if or i1 ~fn.body_candidate, ~fn.prologue {
+	~work.flow.managed = or i1 ~fn.header_rewrite, ~fn.prologue
+	&if or i1 ~fn.body_candidate, ~work.flow.managed {
 		; A failed operand discards this definition's header as well.
-		&try @scalar.body(&~work, ~rest)
+		&try @scalar.sequence(&~work, ~rest)
+		; Validate all native target constraints before committing the function.
+		&try @flow.finish(&~work)
 		~rest.start = ~rest.end
 	}
 	~rest.end = ~item.body.end
