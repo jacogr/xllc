@@ -185,8 +185,8 @@ Start I1 after [B11](https://github.com/jacogr/xllc/issues/25). Each row builds 
 | [I10](https://github.com/jacogr/xllc/issues/35) | Function signatures | Record linkage, parameter modes, external declarations, return types, shorthand eligibility, argument expectations, ABI spellings and header/prologue flags. |
 | [I11](https://github.com/jacogr/xllc/issues/36) | Interface resolution | Resolve forward type and constant references and finalize call interfaces. Diagnose conflicting managed interfaces and duplicate keys with both locations. |
 | [I12](https://github.com/jacogr/xllc/issues/37) | Human-readable inspection | Inspect the compiler root and check constants, enum values, linkage and representative interfaces from included files. |
-| [I12a](https://github.com/jacogr/xllc/issues/78) | [Symbolic diagnostic codes](tooling.md#diagnostic-codes) | Cover located and unlocated errors, related spans and stable identifiers before JSON rendering. |
-| [I13](https://github.com/jacogr/xllc/issues/38) | JSON inspection | Document the schema. Parse one JSON document on success or failure and verify constants, enum values, linkage, locations, order, diagnostic codes and exit status. |
+| [I12a](https://github.com/jacogr/xllc/issues/78) | [Symbolic diagnostic codes](tooling.md#diagnostic-codes) | Cover located and unlocated errors, related spans, stable identifiers and [eight inline scalar facts](architecture.md#diagnostic-facts). |
+| [I13](https://github.com/jacogr/xllc/issues/38) | JSON inspection | Document the schema. Parse one JSON document on success or failure and verify constants, enum values, linkage, locations, order, diagnostic codes, [typed data](tooling.md#structured-diagnostic-data) and exit status. |
 
 Keep errors actionable from I1. I5 centralizes rendering as soon as source locations are available. Follow the [comment requirements](architecture.md#code-comments) in the compiler and test helpers.
 

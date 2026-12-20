@@ -232,6 +232,12 @@ Keep resource ownership in a wrapper that calls a fallible worker, releases reso
 
 For recoverable source errors resume at a known declaration or indexed function boundary. Discard partial function output and reset local state. Withhold the final artifact if any errors occurred.
 
+### Diagnostic facts
+
+I12a embeds `[&Diagnostic.MaxFacts x %Fact]` in `%Diagnostic` with capacity eight, `factCount: i32` and `factsTruncated: i1`. Zero initialization yields no facts. A fact has a static `%Str` key, a kind and ordinary value fields for `%Str` and `i64`. Add the string array pointer and length in E8. Use a linear scan over populated slots to detect duplicate keys. On duplicates or overflow set the flag and skip that insertion. Optional facts must never suppress the primary diagnostic.
+
+String and integer helpers borrow values until publication and require no allocator. Pass the completed record by reference to `@diagnostics.add`. Reserve a destination slot, copy once, stabilize borrowed text in diagnostic storage and publish only after success. Borrow static keys and codes directly. For E8 lists, stabilize both the slice array and its contents. Keep the existing arena lifetime. Test scratch reuse, the eighth and ninth insertions and repeated keys. See the [rendering contract](tooling.md#structured-diagnostic-data).
+
 ## Mapped output sections
 
 Pair each growable byte buffer with an ordered source map. Use separate sections for the function header, entry allocations, parameter prologue and body. Stage generated literal globals until their originating function succeeds. Commit completed sections in emission order to module-owned storage before releasing function-local memory. Discard failed sections and retain diagnostics.

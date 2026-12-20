@@ -72,7 +72,7 @@ Start E1 after [I13](https://github.com/jacogr/xllc/issues/38). Each subsequent 
 | [E5](https://github.com/jacogr/xllc/issues/63) | Scalar storage | Hoist allocations while preserving initializer execution sites. Check loads, stores and addresses. Diagnose mixed native branches when region safety cannot yet be established. |
 | [E6](https://github.com/jacogr/xllc/issues/64) | Operand rewriting | Exercise [native operand policies](language.md#native-llvm-compatibility), nested instructions and single evaluation. |
 | [E7](https://github.com/jacogr/xllc/issues/65) | Pointers and arrays | Exercise explicit dereferences, fixed arrays, views and index widths. |
-| [E8](https://github.com/jacogr/xllc/issues/66) | Fields and local references | Resolve nested paths, field ordinals, snapshots and explicit reinterpretation. |
+| [E8](https://github.com/jacogr/xllc/issues/66) | Fields and local references | Resolve nested paths, field ordinals, snapshots and explicit reinterpretation. Add [string-list facts](tooling.md#structured-diagnostic-data) for available fields. |
 | [E9](https://github.com/jacogr/xllc/issues/67) | Calls and returns | Use collected signatures, check argument evaluation order and retain result annotations. Exercise discarded calls. |
 | [E10](https://github.com/jacogr/xllc/issues/68) | Conditionals | Exercise negated conditions, chained arms, native labels, multiline `switch` and [native region checks](architecture.md#native-branch-regions) in both directions. |
 | [E11](https://github.com/jacogr/xllc/issues/69) | Loops and propagation | Exercise loop-local native switch dispatch, rejected jumps across loop boundaries, nested break and continue targets and early `&try` returns. |
