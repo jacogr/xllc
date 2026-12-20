@@ -10,7 +10,7 @@ import sys
 
 
 # LLVM uses hex escapes for quote bytes, so only a literal matching quote ends text.
-_atom = re.compile(rb""";[^\n]*|\n|[@%]?"[^"]*"|'[^']*'|~\w+|\.\w+|[@%&]?[-\w.$]+|\S""")
+_atom = re.compile(rb""";[^\n]*|\n|(?:[@%]|&[sz]?)?"[^"]*"|'[^']*'|~\w+|\.\w+|[@%&]?[-\w.$]+|\S""")
 _pairs = {b"(": b")", b"[": b"]", b"<": b">", b"{": b"}"}
 
 
@@ -145,6 +145,15 @@ def type_info(text, reference=False):
 		group = parts[1]
 		inner = pieces(text, group.start + 1, group.stop - 1)
 		info.update(llvm=b"ptr", element=text[inner[0].start:inner[-1].stop], simple=True)
+	elif text.startswith(b"{") and len(parts) == 1 and b"ptr" in text:
+		# Inline struct fields can contain the same annotations as named fields.
+		output = []
+		cursor = 0
+		for field in spans(text, 1, len(text) - 1, b","):
+			# Preserve native field separators and trivia around each lowered type.
+			output.extend((text[cursor:field.start], type_info(text[field])["llvm"]))
+			cursor = field.stop
+		info["llvm"] = b"".join(output) + text[cursor:]
 	elif text.startswith(b"[") and len(parts) == 1:
 		# Only a count followed by x makes this an owned array.
 		inner = pieces(text, 1, len(text) - 1)
@@ -280,6 +289,61 @@ def collect(source):
 	return items, fields, calls
 
 
+def size_type(group):
+	"""Erase annotations inside sizeof while leaving target layout to LLVM."""
+	parts = pieces(group, 1, len(group) - 1)
+	return type_info(group[parts[0].start:parts[-1].stop])["llvm"]
+
+
+def decode_escape(match):
+	"""Decode a doubled backslash or two hexadecimal digits into a single byte."""
+	if match[1] == b"\\":
+		# A literal backslash consumes both bytes of the escape.
+		return b"\\"
+	return bytes([int(match[1], 16)])
+
+
+def constants(text, literals):
+	"""Replace constant operands in source order without inspecting LLVM quotes or comments."""
+	output = []
+	cursor = 0
+	for match in _atom.finditer(text):
+		# Use the shared scanner so delimiters inside literals remain ordinary bytes.
+		token = match[0]
+		start, end = match.span()
+		if token == b"&sizeof":
+			# The operand is one balanced type group, possibly with nested annotations.
+			a, end = next(units(text, end, len(text)))
+			base = size_type(text[a:end])
+			value = b"ptrtoint (ptr getelementptr (" + base + b", ptr null, i32 1) to i64)"
+		elif token.startswith((b"'", b'&"', b'&s"', b'&z"')):
+			# Count decoded bytes but reuse the original LLVM spelling in the backing array.
+			raw = token[token.index(token[-1]) + 1:-1]
+			data = re.sub(rb"\\(\\|[0-9a-fA-F]{2})", decode_escape, raw)
+			if token.startswith(b"'"):
+				# Character literals are untyped integers, never addresses.
+				if len(data) != 1:
+					# A multi-byte character cannot be represented by one byte constant.
+					raise ValueError(f"expected a single byte: {token!r}")
+				value = str(data[0]).encode()
+			else:
+				# Allocate one private constant per occurrence, including empty slices.
+				value = b"@.xllc.str." + str(len(literals)).encode()
+				count = str(len(data) + 1).encode()
+				literals.append(value + b" = private unnamed_addr constant [" + count
+					+ b' x i8] c"' + raw + b'\\00"\n')
+				if token.startswith(b"&s"):
+					# Only the appended terminator is excluded from the length.
+					value = b"{ ptr " + value + b", i64 " + str(len(data)).encode() + b" }"
+		else:
+			# Unrelated source, including raw LLVM strings, passes through verbatim.
+			continue
+		output.extend((text[cursor:start], value))
+		cursor = end
+	output.append(text[cursor:])
+	return b"".join(output)
+
+
 def indexed(text):
 	"""Only brackets attached to an SSA name begin a storage operand."""
 	if not text.startswith(b"%"):
@@ -291,9 +355,10 @@ def indexed(text):
 class Function:
 	"""Buffer one definition while tracking SSA annotations separately from storage."""
 
-	def __init__(self, item, fields):
+	def __init__(self, item, fields, literals):
 		"""Collect incoming bindings before expanding the first source statement."""
 		self.fields = fields
+		self.literals = literals
 		self.result = item["result"]["llvm"]
 		self.blocks = []
 		self.open = True
@@ -443,6 +508,14 @@ class Function:
 
 	def materialize(self, text, dest=None):
 		"""Emit one value before its consumer, using a requested SSA name for snapshots."""
+		if dest and text.startswith(b"&sizeof"):
+			# An SSA definition requires instructions instead of a bare constant expression.
+			base = size_type(text[len(b"&sizeof"):].strip())
+			ptr = self.emit(b"getelementptr " + base + b", ptr null, i32 1")
+			return self.emit(b"ptrtoint ptr " + ptr + b" to i64", dest, type_info(b"i64"))
+		if text.startswith((b"'", b'&"', b'&s"', b'&z"', b"&sizeof")):
+			# Initializers and returns can use constants directly.
+			return constants(text, self.literals)
 		if text.startswith(b"~") or indexed(text):
 			# Load only after resolving the complete path.
 			return self.load(self.resolve(text), dest)
@@ -455,8 +528,8 @@ class Function:
 		elif text[:1] in b"%@-+0123456789[{<" or text.startswith(b'c"') or text in (
 			b"true", b"false", b"null", b"undef", b"poison", b"zeroinitializer", b"none"
 		):
-			# Direct operands need no synthetic SSA alias.
-			return text
+			# Direct aggregate operands may contain literal fields.
+			return constants(text, self.literals)
 		else:
 			# LLVM determines the opcode semantics and result type.
 			instruction = self.operands(text)
@@ -475,7 +548,14 @@ class Function:
 			part = text[span]
 			end = span.stop
 			following = text[end:end + 1]
-			if part == b"&" and following == b"(":
+			if part.startswith((b"'", b'&"', b'&s"', b'&z"')):
+				# Decode only the current site so an index can materialize its own literals.
+				value = constants(part, self.literals)
+			elif part == b"&sizeof":
+				# A size operand consumes the balanced type immediately after it.
+				end = parts[i + 1].stop
+				value = constants(text[span.start:end], self.literals)
+			elif part == b"&" and following == b"(":
 				# Nested instructions materialize immediately before their consumer.
 				end = parts[i + 1].stop
 				value = self.materialize(text[span.start:end])
@@ -555,7 +635,7 @@ class Function:
 			# A store through an SSA pointer uses the same path as a mutable store.
 			slot = self.resolve(text[:parts[equal - 1].stop])
 			return self.store(slot, self.materialize(rhs))
-		if rhs.startswith((b"~", b"&(", b"&~", b"&%")) or indexed(rhs):
+		if rhs.startswith((b"~", b"&(", b"&~", b"&%", b"&sizeof")) or indexed(rhs):
 			# Use the requested name for a snapshot, address or nested instruction.
 			self.materialize(rhs, name)
 			line = b""
@@ -737,21 +817,26 @@ def expand(source):
 	"""Emit collected interfaces in source order, preserving raw gaps between declarations."""
 	output = []
 	cursor = 0
+	literals = []
 	items, fields, calls = collect(source)
 	for item in items:
 		# Leave trivia and unrelated module text in the gap before each header.
 		output.append(source[cursor:item["full"].start])
 		if item["kind"] == b"global":
-			# Global initializers still pass through unchanged.
-			output.append(source[item["full"]])
+			# Global initializers allow only constant substitutions.
+			output.append(constants(source[item["full"]], literals))
 		else:
 			# Use the field layout or function header prepared in pass one.
 			output.append(item["lowered"])
 		if item["kind"] == b"define":
 			# Function-local bindings and name counters reset for each body.
-			output.append(Function(item, fields).expand(source, item["body"]))
+			output.append(Function(item, fields, literals).expand(source, item["body"]))
 		cursor = item["full"].stop
 	output.append(source[cursor:])
+	if literals:
+		# Separate appended globals even when a final source comment has no newline.
+		output.append(b"\n")
+		output.extend(literals)
 	return b"".join(output)
 
 
