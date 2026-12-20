@@ -2,6 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "../../src/context.xlls"
+&include "../../src/diagnostics/diagnostic.xlls"
 &include "../../src/lib/file.xlls"
 &include "../../src/lib/str.xlls"
 &include "../../src/module/collect.xlls"
@@ -93,6 +94,28 @@ define private i1 @test.fields(&ref %Context ~ctx) {
 	&ret icmp eq ptr &(@typedef.find(~raw, &s"links")), null
 }
 
+; Check the duplicate field producer before rendering hides the typed facts.
+define private i1 @test.duplicate(&ref %Diagnostics ~items) {
+	; All invalid fixtures should have exactly one primary.
+	&try icmp eq i64 ~items.len, 1
+	&ref ~item: %Diagnostic = &~items.data[0]
+	; Other header errors have no field metadata requirement.
+	&if !@str.equal(~item.code, &s"duplicate_field") { &ret true }
+	; Both the spelling and original position must fit inline.
+	&try icmp eq i32 ~item.factCount, 2
+	; A field name remains a string even after publication.
+	&try icmp eq i32 ~item.facts[0].kind, &Fact.String
+	; Field spelling is distinct from the full diagnostic message.
+	&try @str.equal(~item.facts[0].key, &s"field")
+	; The fixture repeats its first field.
+	&try @str.equal(~item.facts[0].string, &s"a")
+	; The original field ordinal is a typed integer.
+	&try icmp eq i32 ~item.facts[1].kind, &Fact.Integer
+	; The key distinguishes first occurrence from duplicate location.
+	&try @str.equal(~item.facts[1].key, &s"first_ordinal")
+	&ret icmp eq i64 ~item.facts[1].integer, 0
+}
+
 ; Separate malformed-source runs from successful field and view assertions.
 define i32 @main(i32 %argc, ptr %argv) {
 	~ctx: %Context = zeroinitializer
@@ -104,7 +127,13 @@ define i32 @main(i32 %argc, ptr %argv) {
 		&ret @context.finish(&~ctx, 2)
 	}
 	; Return the production diagnostic when the test supplies an invalid type.
-	&if !@module.collect(&~ctx) { &ret @context.finish(&~ctx, 1) }
+	&if !@module.collect(&~ctx) {
+		%valid = @test.duplicate(&~ctx.diagnostics)
+		%status = @context.finish(&~ctx, 1)
+		; Distinguish invalid facts from the expected source failure.
+		&if !%valid { &ret 5 }
+		&ret %status
+	}
 	; Successful collection must leave all field pointers and spellings valid.
 	&if !@test.fields(&~ctx) { &ret @context.finish(&~ctx, 3) }
 	; Reference permission is explicit and applies only at the root.

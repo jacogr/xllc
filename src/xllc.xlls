@@ -8,5 +8,8 @@
 define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	~ctx: %Context = zeroinitializer
 	%status = @cli.run(&~ctx, %argc, %argv)
-	&ret @context.finish(&~ctx, %status)
+	%result = @context.finish(&~ctx, %status)
+	; CLI misuse retains its distinct exit status after shared reporting.
+	&if icmp eq i32 %status, &Status.Usage { &ret &Status.Usage }
+	&ret %result
 }

@@ -91,12 +91,17 @@ define private i1 @collect.function(&ref %Context ~ctx, &ref %Head ~head, i1 %de
 	; A return type must precede the global name and its parenthesized arguments.
 	%short = icmp ult i64 ~head.name_unit, 3
 	%width = sub i64 ~head.name.end, ~head.name.start
-	&if or i1 %short, &(icmp ult i64 %width, 2) {
-		&ret @diagnostics.error(&~ctx.diagnostics, ~head.first[0], &s"missing function name or return type", &s"write the return type followed by @name(parameters)")
+	; A complete name immediately after the keyword lacks a return annotation.
+	&if and i1 %short, &(icmp uge i64 %width, 2) {
+		&ret @diagnostics.error(&~ctx.diagnostics, ~head.first[0], &s"missing_return_type", &s"missing function name or return type", &s"write the return type followed by @name(parameters)")
+	}
+	; Without an identifier the declaration cannot enter the module index.
+	&if icmp ult i64 %width, 2 {
+		&ret @diagnostics.error(&~ctx.diagnostics, ~head.first[0], &s"missing_function_name", &s"missing function name or return type", &s"write the return type followed by @name(parameters)")
 	}
 	; No unrelated nested or return-type group can replace the parameter list.
 	&if icmp eq i64 ~head.parameters.end, 0 {
-		&ret @diagnostics.error(&~ctx.diagnostics, ~head.name, &s"missing parameter list", &s"add parentheses after the function name")
+		&ret @diagnostics.error(&~ctx.diagnostics, ~head.name, &s"missing_parameter_list", &s"missing parameter list", &s"add parentheses after the function name")
 	}
 	~body: %Span = zeroinitializer
 	; A declaration has no body, even if its return type is an aggregate.
@@ -105,7 +110,7 @@ define private i1 @collect.function(&ref %Context ~ctx, &ref %Head ~head, i1 %de
 		%before = icmp ult i64 ~head.body.start, ~head.parameters.end
 		%partial = icmp ne i64 ~head.body.end, ~head.full.end
 		&if or i1 %before, %partial {
-			&ret @diagnostics.error(&~ctx.diagnostics, ~head.name, &s"missing function body", &s"open the body with '{' on the final header line")
+			&ret @diagnostics.error(&~ctx.diagnostics, ~head.name, &s"missing_function_body", &s"missing function body", &s"open the body with '{' on the final header line")
 		}
 		~body = ~head.body
 	}
@@ -129,12 +134,12 @@ define private i1 @collect.function(&ref %Context ~ctx, &ref %Head ~head, i1 %de
 define private i1 @collect.literal(&ref %Context ~ctx, &ref %Head ~head, i1 %constant) {
 	; A directive by itself has no name span to resolve.
 	&if icmp ult i64 ~head.count, 2 {
-		&ret @diagnostics.error(&~ctx.diagnostics, ~head.full, &s"missing literal name", &s"provide an uppercase name")
+		&ret @diagnostics.error(&~ctx.diagnostics, ~head.full, &s"missing_literal_name", &s"missing literal name", &s"provide an uppercase name")
 	}
 	%name = @span.bytes(&~ctx.sources, ~head.first[1])
 	; A constant may use a qualified key, while an enum owner cannot.
 	&if !@literal.name(%name, %constant) {
-		&ret @diagnostics.error(&~ctx.diagnostics, ~head.first[1], &s"invalid literal name", &s"start each name component with an uppercase letter")
+		&ret @diagnostics.error(&~ctx.diagnostics, ~head.first[1], &s"invalid_literal_name", &s"invalid literal name", &s"start each name component with an uppercase letter")
 	}
 	%id = ~ctx.module.len
 	; An enum body is a managed list of ordered symbol occurrences.
@@ -142,7 +147,7 @@ define private i1 @collect.literal(&ref %Context ~ctx, &ref %Head ~head, i1 %con
 		%wrong = icmp ne i64 ~head.count, 3
 		; The final unit must be a complete brace group.
 		&if or i1 %wrong, &(icmp ne i64 ~head.body.end, ~head.full.end) {
-			&ret @diagnostics.error(&~ctx.diagnostics, ~head.full, &s"invalid enum body", &s"enclose the member list in braces")
+			&ret @diagnostics.error(&~ctx.diagnostics, ~head.full, &s"invalid_enum_body", &s"invalid enum body", &s"enclose the member list in braces")
 		}
 		; Publish the owner before appending any members.
 		&try @collect.add(&~ctx, &~head, &Decl.Enum, ~head.first[1], ~head.body)
@@ -150,11 +155,11 @@ define private i1 @collect.literal(&ref %Context ~ctx, &ref %Head ~head, i1 %con
 	}
 	; A constant requires exactly a name, equals sign and single value.
 	&if icmp ne i64 ~head.count, 4 {
-		&ret @diagnostics.error(&~ctx.diagnostics, ~head.full, &s"invalid constant", &s"use &const Name = literal")
+		&ret @diagnostics.error(&~ctx.diagnostics, ~head.full, &s"invalid_constant", &s"invalid constant", &s"use &const Name = literal")
 	}
 	; Only an assignment separates the key and its operand.
 	&if !@str.equal(@span.bytes(&~ctx.sources, ~head.first[2]), &s"=") {
-		&ret @diagnostics.error(&~ctx.diagnostics, ~head.first[2], &s"expected '='", &s"insert '=' before the literal")
+		&ret @diagnostics.error(&~ctx.diagnostics, ~head.first[2], &s"missing_equals", &s"expected '='", &s"insert '=' before the literal")
 	}
 	~entry: %Symbol = zeroinitializer
 	~entry.name = %name
@@ -164,7 +169,7 @@ define private i1 @collect.literal(&ref %Context ~ctx, &ref %Head ~head, i1 %con
 	%value = @span.bytes(&~ctx.sources, ~head.first[3])
 	; Preserve the value token for precise invalid-literal diagnostics.
 	&if !@literal.constant(&~ctx.arena, %value, &~entry.value) {
-		&ret @diagnostics.error(&~ctx.diagnostics, ~head.first[3], &s"invalid constant value", &s"use a decimal integer, boolean or byte character")
+		&ret @diagnostics.error(&~ctx.diagnostics, ~head.first[3], &s"invalid_constant_value", &s"invalid constant value", &s"use a decimal integer, boolean or byte character")
 	}
 	; Create the declaration before linking its one symbol.
 	&try @collect.add(&~ctx, &~head, &Decl.Constant, ~head.first[1], zeroinitializer)
@@ -194,7 +199,7 @@ define private i1 @collect.publish(&ref %Context ~ctx, &ref %Head ~head) {
 	%second = @span.bytes(&~ctx.sources, ~head.first[1])
 	; An omitted separator moves the managed keyword ahead of its usual slot.
 	&if @str.equal(%second, &s"&type") {
-		&ret @diagnostics.error(&~ctx.diagnostics, ~head.first[1], &s"expected '=' before &type", &s"insert '=' between the type name and &type")
+		&ret @diagnostics.error(&~ctx.diagnostics, ~head.first[1], &s"missing_equals", &s"expected '=' before &type", &s"insert '=' between the type name and &type")
 	}
 	; Other short native statements have no managed type keyword.
 	&if icmp ult i64 ~head.count, 3 { &ret true }
@@ -214,7 +219,7 @@ define private i1 @collect.publish(&ref %Context ~ctx, &ref %Head ~head) {
 	%valid = and i1 %equals, &(and i1 %braces, &(icmp eq i64 ~head.count, 4))
 	; A managed type has exactly four units including the balanced field group.
 	&if !%valid {
-		&ret @diagnostics.error(&~ctx.diagnostics, ~head.full, &s"invalid type definition", &s"use %Name = &type { fields }")
+		&ret @diagnostics.error(&~ctx.diagnostics, ~head.full, &s"invalid_type_definition", &s"invalid type definition", &s"use %Name = &type { fields }")
 	}
 	; Install the stable identity before parsing self-referential fields.
 	&try @collect.add(&~ctx, &~head, &Decl.Type, ~head.first[0], ~head.body)

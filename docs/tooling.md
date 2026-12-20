@@ -62,6 +62,17 @@ Choose a code by the failed rule and likely correction. Reuse `missing_return_ty
 
 Store `code: %Str` as a borrowed static literal in `%Diagnostic`. Require it in `@diagnostics.error` and direct record construction. Avoid numeric translation tables. Check representative codes alongside actionable text, locations and exit status. I13 validates the spelling of returned codes and parity across renderers.
 
+The following examples identify existing conditions. The source location, attached notes and help remain part of the same diagnostic.
+
+| Code | Condition | Optional facts |
+|---|---|---|
+| `duplicate_field` | A managed type repeats a field name | `field` (string), `first_ordinal` (zero-based integer) |
+| `missing_return_type` | A function header omits its result type | |
+| `unreadable_source` | The root or an included file cannot be read | `path` (attempted path string) |
+| `unknown_named_type` | A source annotation refers to an undeclared type | |
+
+An unreadable root has no source span. Its message starts with `xllc: error[unreadable_source]:`. Usage errors exit with status 2. Source errors exit with status 1.
+
 ## Structured diagnostic data
 
 I12a adds optional facts to primary diagnostics. I13 serializes them in a `data` object, using `{}` when there are none. Each key is a unique lower snake_case identifier within that diagnostic. Strings and signed 64-bit integers become JSON strings and numbers. E8 adds ordered arrays of strings. Keep each key’s meaning and value type stable for a given code. Consumers must tolerate missing and unfamiliar keys.

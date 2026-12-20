@@ -223,7 +223,7 @@ define private i1 @type.sequence(&ref %Type.Parser ~parser, &ref %Type ~out, i1 
 	&try @type.parts(&~parser, @type.interior(~out.span), &~parts)
 	; Empty brackets do not identify an element type.
 	&if icmp eq i64 ~parts.len, 0 {
-		&ret @diagnostics.error(~parser.diagnostics, ~out.span, &s"missing element type", &s"put a type inside the delimiters")
+		&ret @diagnostics.error(~parser.diagnostics, ~out.span, &s"missing_element_type", &s"missing element type", &s"put a type inside the delimiters")
 	}
 	~unit: i64 = 0
 	~word: %Str = @span.bytes(~parser.sources, ~parts.first[0])
@@ -257,7 +257,7 @@ define private i1 @type.sequence(&ref %Type.Parser ~parser, &ref %Type ~out, i1 
 		}
 		; A view cannot be stored, returned or nested inside another type.
 		&if !%reference {
-			&ret @diagnostics.error(~parser.diagnostics, ~out.span, &s"unbounded array requires &ref", &s"use a fixed count or pass the view directly by reference")
+			&ret @diagnostics.error(~parser.diagnostics, ~out.span, &s"unbounded_array", &s"unbounded array requires &ref", &s"use a fixed count or pass the view directly by reference")
 		}
 		~out.kind = &Type.View
 		~out.llvm = zeroinitializer
@@ -271,14 +271,14 @@ define private i1 @type.sequence(&ref %Type.Parser ~parser, &ref %Type ~out, i1 
 		~unit = add i64 ~unit, 1
 		; A standalone count cannot determine a sequence type.
 		&if icmp uge i64 ~unit, ~parts.len {
-			&ret @diagnostics.error(~parser.diagnostics, ~out.count, &s"missing array element", &s"follow the count with x and an element type")
+			&ret @diagnostics.error(~parser.diagnostics, ~out.count, &s"missing_element_type", &s"missing array element", &s"follow the count with x and an element type")
 		}
 		~word = @span.bytes(~parser.sources, ~parts.first[~unit])
 		~separator = 0
 	}
 	; The count and element must be separated by x even without spaces.
 	&if icmp ne i8 ~word.data[~separator], 'x' {
-		&ret @diagnostics.error(~parser.diagnostics, ~parts.first[~unit], &s"expected 'x' after count", &s"use a count followed by x and an element type")
+		&ret @diagnostics.error(~parser.diagnostics, ~parts.first[~unit], &s"missing_count_separator", &s"expected 'x' after count", &s"use a count followed by x and an element type")
 	}
 	~parts.span.start = add i64 ~parts.first[~unit].start, &(add i64 ~separator, 1)
 	; The nested parser trims any comments and whitespace after the separator.
@@ -301,7 +301,7 @@ define internal i1 @type.parse(&ref %Type.Parser ~parser, %Span %range, i1 %refe
 	&try @type.parts(&~parser, %range, &~parts)
 	; Never dereference a missing first token.
 	&if icmp eq i64 ~parts.len, 0 {
-		&ret @diagnostics.error(~parser.diagnostics, %range, &s"missing type", &s"provide a type such as i32")
+		&ret @diagnostics.error(~parser.diagnostics, %range, &s"missing_type", &s"missing type", &s"provide a type such as i32")
 	}
 	~out.span = ~parts.span
 	~out.llvm = @span.bytes(~parser.sources, ~out.span)

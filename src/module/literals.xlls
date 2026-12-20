@@ -177,17 +177,17 @@ define private i1 @literal.members(&ref %Context ~ctx, ptr(%Literal) %owner, %St
 				~entry.name_span = ~token.span
 				; Reject dotted or lowercase member names at their original site.
 				&if !@literal.name(%word, false) {
-					&ret @diagnostics.error(&~ctx.diagnostics, ~token.span, &s"invalid enum member", &s"start the member name with an uppercase letter")
+					&ret @diagnostics.error(&~ctx.diagnostics, ~token.span, &s"invalid_enum_member", &s"invalid enum member", &s"start the member name with an uppercase letter")
 				}
 			} &elif icmp eq i64 ~count, 1 {
 				; An explicit value requires an equals sign.
 				&if !@str.equal(%word, &s"=") {
-					&ret @diagnostics.error(&~ctx.diagnostics, ~token.span, &s"expected '=' or ','", &s"separate enum members with commas")
+					&ret @diagnostics.error(&~ctx.diagnostics, ~token.span, &s"invalid_enum_separator", &s"expected '=' or ','", &s"separate enum members with commas")
 				}
 			} &else {
 				; Accept exactly one decimal literal after the equals sign.
 				&if or i1 &(icmp ne i64 ~count, 2), &(xor i1 &(@literal.decimal(%word)), true) {
-					&ret @diagnostics.error(&~ctx.diagnostics, ~token.span, &s"invalid enum value", &s"use a single decimal integer")
+					&ret @diagnostics.error(&~ctx.diagnostics, ~token.span, &s"invalid_enum_value", &s"invalid enum value", &s"use a single decimal integer")
 				}
 				~entry.value = %word
 			}
@@ -197,7 +197,7 @@ define private i1 @literal.members(&ref %Context ~ctx, ptr(%Literal) %owner, %St
 		&if icmp eq i64 ~count, 0 { &ret true }
 		; An explicit assignment cannot omit the number.
 		&if icmp eq i64 ~count, 2 {
-			&ret @diagnostics.error(&~ctx.diagnostics, ~entry.span, &s"missing enum value", &s"add a decimal integer after '='")
+			&ret @diagnostics.error(&~ctx.diagnostics, ~entry.span, &s"missing_enum_value", &s"missing enum value", &s"add a decimal integer after '='")
 		}
 		; Implicit members advance from the preceding explicit or implicit value.
 		&if icmp eq i64 ~count, 1 {

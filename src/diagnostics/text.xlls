@@ -95,36 +95,32 @@ define private i1 @text.include_chain(&ref %Buffer ~out, &ref %Sources ~files, i
 }
 
 ; Render one record into caller-owned storage without writing to a stream.
-define internal i1 @text.render(&ref %Buffer ~out, &ref %Sources ~files, &unpack %Diagnostic %item) {
+define internal i1 @text.render(&ref %Buffer ~out, &ref %Sources ~files, &ref %Diagnostic ~item) {
 	; An unreadable root has no descriptor from which to resolve a location.
-	&if %item.unlocated {
-		&ret icmp eq i32 &(@fmt.write2(&~out, &s"xllc: error: {}\0Ahelp: {}\0A", %item.message, %item.help)), &Fmt.Ok
+	&if ~item.unlocated {
+		&ret icmp eq i32 &(@fmt.write3(&~out, &s"xllc: error[{}]: {}\0Ahelp: {}\0A", ~item.code, ~item.message, ~item.help)), &Fmt.Ok
 	}
-	%loc = @span.location(&~files, %item.primary)
+	%loc = @span.location(&~files, ~item.primary)
 	&unpack %loc
-	&unpack %Span %item.primary
 	; Start with a location usable by editors and build logs.
-	&try @text.position(&~out, &~files, %item.primary.file, %loc)
+	&try @text.position(&~out, &~files, ~item.primary.file, %loc)
 	; Preserve generated text verbatim.
-	&try icmp eq i32 &(@fmt.write1(&~out, &s": error: {}\0A", %item.message)), &Fmt.Ok
+	&try icmp eq i32 &(@fmt.write2(&~out, &s": error[{}]: {}\0A", ~item.code, ~item.message)), &Fmt.Ok
 	; Only the primary span needs a source excerpt.
-	&try @text.excerpt(&~out, &~files, %item.primary, %loc.line)
-	&unpack %Str %item.note
+	&try @text.excerpt(&~out, &~files, ~item.primary, %loc.line)
 	; A note identifies an earlier declaration or opener, possibly in another file.
-	&if icmp ne i64 %item.note.len, 0 {
-		&unpack %Span %item.related
-		%related = @span.location(&~files, %item.related)
+	&if icmp ne i64 ~item.note.len, 0 {
+		%related = @span.location(&~files, ~item.related)
 		; Resolve the related span independently of the primary source.
-		&try @text.position(&~out, &~files, %item.related.file, %related)
+		&try @text.position(&~out, &~files, ~item.related.file, %related)
 		; Keep the secondary explanation distinct from another error.
-		&try icmp eq i32 &(@fmt.write1(&~out, &s": note: {}\0A", %item.note)), &Fmt.Ok
+		&try icmp eq i32 &(@fmt.write1(&~out, &s": note: {}\0A", ~item.note)), &Fmt.Ok
 	}
 	; Show the source ancestry without repeating the primary error.
-	&try @text.include_chain(&~out, &~files, %item.primary.file)
-	&unpack %Str %item.help
+	&try @text.include_chain(&~out, &~files, ~item.primary.file)
 	; Only offer a correction when the producer supplied one.
-	&if icmp ne i64 %item.help.len, 0 {
-		&ret icmp eq i32 &(@fmt.write1(&~out, &s"help: {}\0A", %item.help)), &Fmt.Ok
+	&if icmp ne i64 ~item.help.len, 0 {
+		&ret icmp eq i32 &(@fmt.write1(&~out, &s"help: {}\0A", ~item.help)), &Fmt.Ok
 	}
 	&ret true
 }

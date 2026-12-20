@@ -97,6 +97,8 @@ define private i1 @include.parse(&unpack %Str %line, &ref %Str ~path) {
 ; Record the attempted path even when canonicalization failed before opening.
 define private i1 @include.unreadable(ptr %items, %Span ~site, %Str %path) {
 	~item: %Diagnostic = zeroinitializer
+	~item.code = &s"unreadable_source"
+	@diagnostic.string(&~item, &s"path", %path)
 	~item.primary = ~site
 	~item.unlocated = icmp eq i64 ~site.start, ~site.end
 	~item.help = &s"check the path and read permissions"
@@ -105,7 +107,7 @@ define private i1 @include.unreadable(ptr %items, %Span ~site, %Str %path) {
 	; Only retain a complete message, never a partial path.
 	&if icmp eq i32 %status, &Fmt.Ok {
 		~item.message = @buffer.view(&~message)
-		@diagnostics.add(%items, ~item)
+		@diagnostics.add(%items, &~item)
 	}
 	@buffer.destroy(&~message)
 	&ret false
@@ -187,9 +189,10 @@ define private i1 @include.expand(&unpack %Inclusion %walk, &ref %Scanner ~scan,
 		&if !@include.parse(%line, &~path) {
 			~item: %Diagnostic = zeroinitializer
 			~item.primary = ~site
+			~item.code = &s"invalid_include_path"
 			~item.message = &s"invalid include path"
 			~item.help = &s"use &include \22relative/path\22 on its own line"
-			@diagnostics.add(%walk.items, ~item)
+			@diagnostics.add(%walk.items, &~item)
 			&ret false
 		}
 		; Flush the parent prefix before visiting the dependency in place.

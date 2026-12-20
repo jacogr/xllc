@@ -20,7 +20,7 @@ define private i1 @context.report(&ref %Context ~ctx, &ref %Buffer ~out) {
 	; Render in insertion order while all sources and message bytes are live.
 	&while icmp ult i64 ~i, ~ctx.diagnostics.len {
 		; Do not emit a partial rendering on allocation failure.
-		&try @text.render(&~out, &~ctx.sources, ~ctx.diagnostics.data[~i])
+		&try @text.render(&~out, &~ctx.sources, &~ctx.diagnostics.data[~i])
 		~i = add i64 ~i, 1
 	}
 	&ret @file.write_all(2, @buffer.view(&~out))
