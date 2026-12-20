@@ -255,6 +255,21 @@ define private i1 @inspect.json.literal(&ref %Json ~out, &ref %Symbols ~symbols,
 	&if icmp eq i32 ~item.kind, &Decl.Constant {
 		; Separate compile-time constants from global storage.
 		&try @json.field.string(&~out, &s"kind", &s"constant")
+		; Byte metadata describes the authored operand without serializing file contents.
+		&if icmp ne ptr ~literal.bytes, null {
+			&ref ~bytes: %ByteLiteral = ~literal.bytes
+			; The value range selects the complete RHS including any prefix.
+			&try @json.range(&~out, &s"value_range", ~bytes.site)
+			; Count decoded bytes before the backing terminator.
+			&try @json.field.unsigned(&~out, &s"bytes", ~bytes.data.len)
+			; Preserve the distinction between inline and file-backed values.
+			&try @json.field.boolean(&~out, &s"embedded", &(icmp ne i64 ~bytes.input, -1))
+			~form: %Str = &s"slice"
+			; The ordinary inline pointer and explicit z share one representation.
+			&if ~bytes.terminated { ~form = &s"pointer" }
+			; The slice type remains contextual at each use.
+			&try @json.field.string(&~out, &s"representation", ~form)
+		}
 		&ret @json.field.string(&~out, &s"value", ~symbols.data[~literal.first].value)
 	}
 	; The owning enum supplies the qualifier for each member.

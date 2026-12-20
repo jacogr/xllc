@@ -3464,6 +3464,146 @@ define i32 @main() {
 			sys.exit(f"native_assets: unexpected rollback: {result}")
 
 
+def native_named_bytes():
+	"""Check named byte operands across files, declaration order and backing lifetimes."""
+	driver = (build / "xllc").resolve()
+	with tempfile.TemporaryDirectory(dir=build, prefix="named bytes ") as folder:
+		base = Path(folder).resolve()
+		nested = base / "nested"
+		nested.mkdir()
+		root = base / "main.xlls"
+		names = nested / "names.xlls"
+		report = base / "report.json"
+		output = base / "main.bc"
+		(nested / "data").write_bytes(b"A\0B")
+		(nested / "unused").write_bytes(b"SECRET_PAYLOAD")
+		definitions = br'''&const File.Data = &embed  "data"
+&const File.Alias = &embed s"./data"
+&const File.Z = &embed z"data"
+&const Inline = &s"I\00\22\\\FF"
+&const Pointer = &"plain"
+&const Empty = &z""
+&const Unused = &embed "unused"
+&const Ignored = &s"unused inline"
+&const Size = 3
+&const Char = 'A'
+&enum Code { First = 4, Second }
+'''
+		names.write_bytes(definitions)
+		root.write_bytes(br'''%Bytes = &type { data: ptr(i8), len: i64 }
+@global = private constant %Bytes &File.Data
+@inline = private constant %Bytes &Inline
+@pointer = private constant ptr &Pointer
+@empty = private constant ptr &Empty
+@counts = private constant [&Size x i8] [i8 &Char, i8 &Code.First, i8 &Code.Second]
+; The global, this function and the direct embed must agree.
+define ptr @address() { &ret &File.Z }
+; The slice is supplied in the named return type context.
+define %Bytes @bytes() { ret %Bytes &File.Alias }
+; Reuse a named inline literal in a separate worker.
+define %Bytes @text() { &ret &Inline }
+; Every symbolic use above precedes the nested include.
+&include "nested/names.xlls"
+; Compare the backing addresses and logical lengths at runtime.
+define i32 @main() {
+	~direct: ptr(i8) = &embed z"nested/data"
+	~named: %Bytes = &File.Data
+	%a = load %Bytes, ptr @global
+	%b = call %Bytes @bytes()
+	%i = load %Bytes, ptr @inline
+	%j = call %Bytes @text()
+	&unpack %Bytes %a
+	&unpack %Bytes %b
+	&unpack %Bytes %i
+	&unpack %Bytes %j
+	; Named and direct representations of the same input share one object.
+	&if icmp ne ptr ~direct, &(call ptr @address()) { &ret 1 }
+	; The file-backed global also uses the shared object.
+	&if icmp ne ptr %a.data, ~direct { &ret 2 }
+	; Dot aliases have no independent storage.
+	&if icmp ne ptr %b.data, ~named.data { &ret 3 }
+	; The internal zero counts toward the logical length.
+	&if icmp ne i64 ~named.len, 3 { &ret 4 }
+	; A named inline constant owns one backing across workers.
+	&if icmp ne ptr %i.data, %j.data { &ret 5 }
+	; Escaped quote, backslash and high byte each count once.
+	&if icmp ne i64 %i.len, 5 { &ret 6 }
+	&ret 0
+}
+''')
+
+		def run(command, *args, status=0):
+			"""Keep ordinary results independent of the versioned report."""
+			result = subprocess.run([driver, command, root, *args, "--report", report],
+				capture_output=True, timeout=15)
+			if result.returncode != status:
+				# Include the original diagnostic in any unexpected outcome.
+				sys.exit(f"native_named_bytes: wrong status: {result}")
+			return result.stdout, json.loads(report.read_bytes())
+
+		raw, doc = run("inspect", "--json")
+		view = json.loads(raw)
+		constants = {item["name"]: item for item in view["declarations"] if item["kind"] == "constant"}
+		text, _ = run("inspect")
+		for name, length, form, embedded in (("File.Data", 3, "slice", True), ("File.Alias", 3, "slice", True),
+				("File.Z", 3, "pointer", True), ("Inline", 5, "slice", False), ("Pointer", 5, "pointer", False),
+				("Empty", 0, "pointer", False), ("Unused", 14, "slice", True)):
+			# Select the original spelling by byte offsets, including authored whitespace.
+			item = constants[name]
+			start, end = item["value_range"]
+			value = definitions[start:end]
+			if (item["source"] != 1 or item["value"].encode() != value or item["bytes"] != length
+					or item["representation"] != form or item["embedded"] != embedded
+					or b"&const " + name.encode() + b" = " + value not in text):
+				# Neither format should replace the RHS with decoded data or a generated name.
+				sys.exit(f"native_named_bytes: changed spelling or metadata: {item}")
+		if (b"SECRET_PAYLOAD" in raw + text or len(doc["inputs"]) != 4 or constants["Char"]["value"] != "65"
+				or "bytes" in constants["Size"]):
+			# Discovery includes unused inputs while scalar records retain the old shape.
+			sys.exit(f"native_named_bytes: wrong inventory: {view}, {doc}")
+		ir, _ = run("expand")
+		arrays = [line.split(b" constant ")[1] for line in ir.splitlines() if b"private unnamed_addr constant" in line]
+		if (arrays != [br'[4 x i8] c"A\00B\00"', br'[6 x i8] c"I\00\22\5C\FF\00"',
+				br'[6 x i8] c"plain\00"', br'[1 x i8] c"\00"']
+				or b"[3 x i8] [i8 65, i8 4, i8 5]" not in ir or b"&const" in ir or b"@File.Data" in ir):
+			# No unused declarations, independent XLLC variables or duplicate backings.
+			sys.exit(f"native_named_bytes: incorrect globals: {ir!r}")
+		run("build", "-o", output)
+		subprocess.run([llvm / "lli", output], check=True, timeout=15)
+		old = output.read_bytes()
+		(nested / "unused").rename(nested / "away")
+		stdout, failure = run("build", "-o", output, status=1)
+		error = failure["diagnostics"][0]
+		start = definitions.index(b'&embed "unused"')
+		if (stdout or output.read_bytes() != old or failure["failed_stage"] != "load" or failure["sources_complete"]
+				or error["code"] != "unreadable_source" or error["location"]["path"] != str(names)
+				or error["location"]["range"] != [start, start + len(b'&embed "unused"')]):
+			# Unused asset errors precede all collection and preserve the old output.
+			sys.exit(f"native_named_bytes: missing unused input: {failure}")
+		vector = b'define void @f() {\n %a = alloca <vscale x &N x i32>\n ret void\n}\n&const N = '
+		root.write_bytes(vector + b'4')
+		ir, _ = run("expand")
+		if b"alloca <vscale x 4 x i32>" not in ir:
+			# A valid integer count must still expand in a raw scalable vector.
+			sys.exit(f"native_named_bytes: wrong scalable count: {ir!r}")
+		subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True)
+		for source, code in ((b'%A = &type { a: [&N x i8] }\n&const N = &s"12"', "invalid_symbolic_count"),
+				(b'declare void @f([&N x i8])\n&const N = &embed "nested/data"', "invalid_symbolic_count"),
+				(b'@a = global [&N x i8] zeroinitializer\n&const N = &"2"', "invalid_symbolic_count"),
+				(vector + b'&"4"', "invalid_symbolic_count"),
+				(vector + b'true', "invalid_symbolic_count"),
+				(b'&const N = &s"\\q"', "invalid_string_escape"),
+				(b'&const N = &embed "nested/data" extra', "invalid_constant"),
+				(b'&const N = &s"x" extra', "invalid_constant"),
+				(b'&const K.A = &z"x"\n&enum K { A }', "duplicate_symbolic_key")):
+			# Reject invalid definitions and illegal uses even before LLVM assembly.
+			root.write_bytes(source)
+			stdout, failure = run("expand", status=1)
+			if stdout or failure["diagnostics"][0]["code"] != code:
+				# Failed emission must never publish a partially expanded module.
+				sys.exit(f"native_named_bytes: expected {code} for {source!r}: {failure}")
+
+
 def native_depfile():
 	"""Use the generated rules in GNU Make and exercise two-file publication failures."""
 	driver = (build / "xllc").resolve()
@@ -4430,7 +4570,7 @@ def main():
 		generic_reserve, generic_locals, generic_receivers, generic_storage, erased_errors, generic_collections,
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
-			constants, constants_errors, native_cli, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_build, native_str, native_storage, native_process, native_assembler, native_source,
+			constants, constants_errors, native_cli, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
 			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_indirect, native_allocation,

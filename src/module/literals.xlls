@@ -12,6 +12,94 @@
 &include "lexical.xlls"
 &include "module.xlls"
 
+; Identify a request without hashing source text or reading span padding.
+define private %Str @asset.key(&ref %AssetKey ~key, &unpack %Span %site) {
+	~key.file = zext i32 %site.file to i64
+	~key.start = %site.start
+	~bytes: %Str
+	&ref ~first: i8 = &~key
+	~bytes.data = &~first
+	~bytes.len = &sizeof(%AssetKey)
+	&ret ~bytes
+}
+
+; Build one immutable lookup table for both named and direct embed operands.
+define internal i1 @literal.requests(&ref %Context ~ctx) {
+	&ref ~uses: %Embeds = &~ctx.inputs.embeds
+	; Source-only modules need no key storage.
+	&if icmp eq i64 ~uses.len, 0 { &ret true }
+	~keys: ptr(%AssetKey) = @arena.alloc(&~ctx.arena, ~uses.len, &sizeof(%AssetKey))
+	; The module index borrows keys until the context releases its arena.
+	&try icmp ne ptr ~keys, null
+	~i: i64 = 0
+	; Index every request once regardless of declaration or evaluation order.
+	&while icmp ult i64 ~i, ~uses.len {
+		%key = @asset.key(&~keys[~i], ~uses.data[~i].site)
+		~previous: i64
+		; Do not collect declarations against a partial request table.
+		&try @index.insert(&~ctx.module.requests, %key, ~i, &~previous)
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
+; Match the original source ID and ampersand offset without reopening a path.
+define internal i64 @literal.request(&ref %Module ~module, %Span %site) {
+	~key: %AssetKey
+	&ret @index.find(&~module.requests, @asset.key(&~key, %site))
+}
+
+; Decode named inline bytes once, while retaining the authored token separately.
+define private i1 @literal.inline(&ref %Context ~ctx, &ref %ByteLiteral ~bytes, &unpack %Str %word) {
+	~bytes.input = -1
+	~bytes.terminated = icmp ne i8 %word.data[1], 's'
+	; Inline identities follow all file-backed slots, including data-only files.
+	&try @array.add(~ctx.inputs.len, ~ctx.module.inline_count, &~bytes.slot)
+	~ctx.module.inline_count = add i64 ~ctx.module.inline_count, 1
+	~pos: i64 = select i1 &(icmp eq i8 %word.data[1], '"'), i64 2, i64 3
+	%end = sub i64 %word.len, 1
+	; Empty strings have no readable payload until backing storage is emitted.
+	&if icmp eq i64 ~pos, %end { &ret true }
+	~bytes.data.data = @arena.alloc(&~ctx.arena, &(sub i64 %end, ~pos), 1)
+	; Escape decoding can only shorten the source payload.
+	&try icmp ne ptr ~bytes.data.data, null
+	%payload = @str.slice(%word, 0, %end)
+	; Keep the logical length independent of the final backing terminator.
+	&while icmp ult i64 ~pos, %end {
+		; Diagnose malformed escapes even when the name has no uses.
+		&if !@lexical.byte(%payload, &~pos, &~bytes.data.data[~bytes.data.len]) {
+			&ret @diagnostics.error(&~ctx.diagnostics, ~bytes.site, &s"invalid_string_escape", &s"invalid string escape", &s"use two hexadecimal digits or a doubled backslash")
+		}
+		~bytes.data.len = add i64 ~bytes.data.len, 1
+	}
+	&ret true
+}
+
+; Attach a complete byte expression to its declaration without emitting storage.
+define internal i1 @literal.bytes(&ref %Context ~ctx, %Span %site, i1 %embedded, &ref ptr(%ByteLiteral) ~bytes) {
+	~bytes = @arena.alloc(&~ctx.arena, 1, &sizeof(%ByteLiteral))
+	; Only arena storage can survive declaration array growth.
+	&try icmp ne ptr ~bytes, null
+	~bytes[] = zeroinitializer
+	~bytes[].site = %site
+	; The scanner already classified the entire inline string as one token.
+	&if !%embedded { &ret @literal.inline(&~ctx, ~bytes, @span.bytes(&~ctx.sources, %site)) }
+	%id = @literal.request(&~ctx.module, %site)
+	; Discovery must have retained a complete literal path.
+	&try icmp ne i64 %id, -1
+	&ref ~use: %EmbedUse = &~ctx.inputs.embeds.data[%id]
+	&unpack %site
+	; Do not discard extra tokens after the path.
+	&if icmp ne i64 %site.end, ~use.site.end {
+		&ret @diagnostics.error(&~ctx.diagnostics, %site, &s"invalid_constant", &s"invalid constant", &s"use one embedded path without trailing operands")
+	}
+	~bytes[].input = ~use.input
+	~bytes[].slot = ~use.input
+	~bytes[].terminated = ~use.terminated
+	~bytes[].data = ~ctx.inputs.data[~use.input].bytes
+	&ret true
+}
+
 ; Validate uppercase components. Only standalone constants admit dotted names.
 define internal i1 @literal.name(&unpack %Str %name, i1 %qualified) {
 	~initial: i1 = true

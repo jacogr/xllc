@@ -5,7 +5,6 @@
 &include "../lib/arena.xlls"
 &include "../lib/array.xlls"
 &include "../lib/buffer.xlls"
-&include "../lib/index.xlls"
 &include "../lib/libc.xlls"
 &include "../lib/str.xlls"
 &include "../source/source.xlls"
@@ -34,15 +33,14 @@
 	unsupported: %Span, dynamic: %Span, after: %Span, closed: %Span, open: %Span
 }
 
-; Equal-width fields form a fully initialized binary key for each original token.
-%AssetKey = &type { file: i64, start: i64 }
-; Pending requests borrow pass 1 descriptors until the current worker commits.
-%PendingAsset = &type { use: ptr(%EmbedUse), next: ptr(%PendingAsset) }
+; Only the worker owns pending links. The module retains stable byte views.
+%Backing = &type { data: %Str, site: %Span }
+%PendingAsset = &type { slot: i64, backing: %Backing, next: ptr(%PendingAsset) }
 
 ; A worker borrows only resolved inputs and the long-lived diagnostic sink.
-%Emission = &type { requests: ptr(%Index), files: ptr(%Inputs), module: ptr(%Module), sources: ptr(%Sources), diagnostics: ptr(%Diagnostics) }
+%Emission = &type { files: ptr(%Inputs), module: ptr(%Module), sources: ptr(%Sources), diagnostics: ptr(%Diagnostics) }
 %ModuleEmitter = &type {
-	keys: ptr(%AssetKey), requests: %Index, assets: ptr(%Span), inputs: %Emission,
+	asset_count: i64, assets: ptr(%Backing), inputs: %Emission,
 	output: %Section, literals: %Section, next_literal: i64, needs_memmove: i1
 }
 %FunctionEmitter = &type {
@@ -141,10 +139,9 @@ define internal i1 @emitter.commit(&ref %ModuleEmitter ~parent, &ref %FunctionEm
 	}
 	; Transfer only stable spans after the final fallible append succeeds.
 	&while icmp ne ptr ~work.pending, null {
-		%use = ~work.pending[].use
-		&ref ~site: %Span = &~parent.assets[%use[].input]
+		&ref ~backing: %Backing = &~parent.assets[~work.pending[].slot]
 		; Retain one committed origin for each deferred backing object.
-		&if icmp eq i64 ~site.end, 0 { ~site = %use[].site }
+		&if icmp eq i64 ~backing.site.end, 0 { ~backing = ~work.pending[].backing }
 		~work.pending = ~work.pending[].next
 	}
 	~parent.needs_memmove = or i1 ~parent.needs_memmove, ~work.needs_memmove
@@ -176,9 +173,7 @@ define internal void @emitter.release(&ref %FunctionEmitter ~work) {
 
 ; Release module-owned bytes independently of the borrowed compilation inputs.
 define internal void @emitter.destroy(&ref %ModuleEmitter ~parent) {
-	@index.destroy(&~parent.requests)
-	@free(~parent.keys)
-	~parent.keys = null
+	~parent.asset_count = 0
 	@free(~parent.assets)
 	~parent.assets = null
 	@section.destroy(&~parent.output)

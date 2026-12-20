@@ -18,7 +18,7 @@
 ; Retain only the fixed directive prefix and structural landmarks of one item.
 ; A balanced top-level group counts as one unit, regardless of its contents.
 %Head = &type {
-	generics: ptr(%Generics), full: %Span, first: [4 x %Span], count: i64,
+	generics: ptr(%Generics), full: %Span, first: [4 x %Span], byte_string: i1, count: i64,
 	name: %Span, name_unit: i64, parameters: %Span, body: %Span, split_body: i1, facts: %Lexical, global: %Global.Prefix
 }
 
@@ -51,7 +51,9 @@ define private void @collect.observe(&ref %Context ~ctx, &ref %Head ~head, &ref 
 	%outer = zext i1 %opening to i64
 	; Depth includes a just-consumed opener, but not ordinary tokens.
 	&if icmp ne i64 ~scan.depth, %outer { ret void }
-	; Four leading units cover the longest fixed directive grammar.
+	; Only a scanner-classified string can supply a single-token byte value.
+	&if icmp eq i64 ~head.count, 3 { ~head.byte_string = icmp eq i32 %token.kind, &Token.ByteString }
+	; Four leading units cover the directive prefix through the first RHS token.
 	&if icmp ult i64 ~head.count, 4 { ~head.first[~head.count] = %token.span }
 	~head.count = add i64 ~head.count, 1
 	; A leading @name may start an assignment or continue an initializer.
@@ -168,8 +170,8 @@ define private i1 @collect.literal(&ref %Context ~ctx, &ref %Head ~head, i1 %con
 		&try @collect.add(&~ctx, &~head, &Decl.Enum, ~head.first[1], ~head.body)
 		&ret @literal.enumeration(&~ctx, ~ctx.module.data[%id].literal, %name, ~head.body)
 	}
-	; A constant requires exactly a name, equals sign and single value.
-	&if icmp ne i64 ~head.count, 4 {
+	; Require a complete prefix before examining the first value token.
+	&if icmp ult i64 ~head.count, 4 {
 		&ret @diagnostics.error(&~ctx.diagnostics, ~head.full, &s"invalid_constant", &s"invalid constant", &s"use &const Name = literal")
 	}
 	; Only an assignment separates the key and its operand.
@@ -182,12 +184,26 @@ define private i1 @collect.literal(&ref %Context ~ctx, &ref %Head ~head, i1 %con
 	~entry.span = ~head.full
 	~entry.name_span = ~head.first[1]
 	%value = @span.bytes(&~ctx.sources, ~head.first[3])
-	; Preserve the value token for precise invalid-literal diagnostics.
-	&if !@literal.constant(&~ctx.arena, %value, &~entry.value) {
-		&ret @diagnostics.error(&~ctx.diagnostics, ~head.first[3], &s"invalid_constant_value", &s"invalid constant value", &s"use a decimal integer, boolean or byte character")
+	%embedded = @str.equal(%value, &s"&embed")
+	; Only an embed request can span multiple outer tokens.
+	&if and i1 &(icmp ne i64 ~head.count, 4), &(xor i1 %embedded, true) {
+		&ret @diagnostics.error(&~ctx.diagnostics, ~head.full, &s"invalid_constant", &s"invalid constant", &s"use &const Name = literal")
+	}
+	~bytes: ptr(%ByteLiteral) = null
+	; Byte-valued constants preserve their complete authored RHS for inspection.
+	&if or i1 ~head.byte_string, %embedded {
+		~site: %Span = ~head.first[3]
+		~site.end = ~head.full.end
+		~entry.value = @span.bytes(&~ctx.sources, ~site)
+		; Decode inline data or borrow the original binary snapshot.
+		&try @literal.bytes(&~ctx, ~site, %embedded, &~bytes)
+	} &elif !@literal.constant(&~ctx.arena, %value, &~entry.value) {
+		; Preserve the value token for precise invalid-literal diagnostics.
+		&ret @diagnostics.error(&~ctx.diagnostics, ~head.first[3], &s"invalid_constant_value", &s"invalid constant value", &s"use a decimal integer, boolean, byte character, string or embedded path")
 	}
 	; Create the declaration before linking its one symbol.
 	&try @collect.add(&~ctx, &~head, &Decl.Constant, ~head.first[1], zeroinitializer)
+	~ctx.module.data[%id].literal[].bytes = ~bytes
 	&ret @module.add_symbol(&~ctx.module.symbols, ~ctx.module.data[%id].literal, ~entry)
 }
 
@@ -435,6 +451,8 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan) {
 
 ; Collect once after inclusion, keeping fragment order authoritative across files.
 define internal i1 @module.collect(&ref %Context ~ctx) {
+	; Both declaration collection and later emission reuse discovery sites.
+	&try @literal.requests(&~ctx)
 	~i: i64 = 0
 	; Includes split files only between complete module constructs.
 	&while icmp ult i64 ~i, ~ctx.fragments.len {
