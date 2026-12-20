@@ -1,0 +1,37 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Call the later definition through its erased ABI before the type is defined.
+define ptr(%Node) @first(ptr(ptr(%Node)) %links) {
+	%node = call ptr @later(ptr %links)
+	ret ptr %node
+}
+
+%Node = &type {
+	next: ptr(%Node),
+	links: [2 x ptr(ptr(%Node))],
+	tag: i8,
+}
+
+; Each binding mode contributes one argument without requiring a prologue yet.
+define void @accept(
+	&unpack %Node %node,
+	i32 ~count,
+	&ref [ptr(%Node)] ~nodes,
+	&ref i64 ~size,
+	[2 x [3 x ptr(i8)]] %table, ; preserve this comment
+) {
+	ret void
+}
+
+; Compact array counts must retain their extent both by value and by reference.
+declare void @fixed([2x i8])
+declare void @borrow(&ref [2x i8] ~buf)
+
+declare ptr(i8) @external(ptr(ptr(i8)), %Node,)
+
+; The annotation on the result is independent of the incoming pointer depth.
+define ptr(%Node) @later(ptr(ptr(%Node)) %links) {
+	%node = load ptr, ptr %links
+	ret ptr %node
+}
