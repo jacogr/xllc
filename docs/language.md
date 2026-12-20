@@ -7,6 +7,8 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 This document defines the user-facing Stage 2 language. The [Python bootstrap](bootstrap.md) translates the controlled subset needed by Stage 2 and can assume valid input. Validation and general native LLVM compatibility rules below apply to Stage 2. The [LLVM Language Reference](https://llvm.org/docs/LangRef.html) governs ordinary instructions, types, constants, linkage, attributes and validity of the expanded module.
 
+See [proposed extensions](extensions.md) and [access and ownership](ownership.md) for the next design. Their examples are outside this baseline until adopted in the [implementation plan](implementation.md#extension-plan-for-review).
+
 ## Source and compatibility
 
 The unit of expansion is one textual LLVM module using opaque pointers. Collect named types and function signatures before expanding bodies. Forward references and mutual recursion through direct calls work within the module.

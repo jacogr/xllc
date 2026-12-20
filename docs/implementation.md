@@ -99,22 +99,83 @@ Share module preparation and emission across `expand`, `check` and `build`. Keep
 | S2 | Compare native expansions, test B and verify another rebuild. |
 | S3 | Use the native compiler for ordinary development and retain the Python bootstrap. |
 
+## Extension plan for review
+
+The [language and ABI design](extensions.md) and [ownership design](ownership.md) describe the destination. The split below is a proposed cut for review before opening issues. B1–B11 already build the current compiler. No new syntax is a prerequisite for the existing E, V or S milestones. Keep the existing source buildable until **both** implementations can expand each newly adopted construct. Change the translators before migrating compiler sources. Keep Python build-only, the Make workflow small and native diagnostics actionable.
+
+### 1. Bootstrap essentials
+
+The hard requirement is a working native rebuild. For the proposed typed allocation and growth pilot, start with the following narrow dependency chain. If those two operations do not justify a Python extension, retain explicit layout parameters and the existing bootstrap.
+
+| Order | Smallest useful change | Focused evidence |
+|---|---|---|
+| Type handling | Parse recursive managed shapes, retain native spellings and handle explicit layout queries. Preserve the existing ABI for ordinary code. | Expand the compiler unchanged. Round-trip nested pointers, views and a fixed array. Check stride and alignment with the target layout. |
+| Generic functions | One or more declared variables, erased pointer and reference parameters, annotated pointer results where needed and inference from informative arguments. Forward two scalars per variable. | Allocate one record by explicit type. Grow a pointer array. Check opaque first argument, missing evidence and reversed forwarding. |
+| Pilot and parity | Reuse current boolean status and explicit output slots where convenient. Keep ordinary LLVM for copies and operations that lack syntax. | Compare allocation and growth behaviour with existing helpers, including failure. Inspect the compiler root and compare native rebuild output when available. |
+
+Use [function parameters](../src/module/functions.xlls) and [binding growth](../src/module/bindings.xlls) as the comparison. With the existing boolean convention both can infer T from an address, so even explicit generic arguments can wait if these are the only adopters.
+
+```llvm
+; Current allocation and failure check, shown as a design fragment.
+~arg.expected = @arena.alloc(~parser.arena, 1, &sizeof(%Type))
+&try icmp ne ptr ~arg.expected, null
+
+; Alternative with &ref ptr(T) as the final output parameter.
+&try @arena.create(~parser.arena, &~arg.expected)
+
+; Infer the stride from the address of the typed data pointer.
+&try @array.reserve(&~bindings.data, &~bindings.cap, ~bindings.len, 1)
+```
+
+Keep a raw allocator behind the typed wrapper. The [current arena](../src/lib/arena.xlls) supports alignment up to eight bytes. It must honor the requested alignment or reject the request before publishing a result. Layout queries alone do not upgrade the allocator. Include no full expression checker, alias analysis or implementation-body ABI inference in this group.
+
+### 2. Bootstrap conveniences
+
+Select independently by repeated use in compiler sources and measured translator complexity. Each row has an existing fallback. The first two candidates address current resource cleanup and repeated collection wrappers directly.
+
+| Candidate and dependency | Why include it | Test and fallback |
+|---|---|---|
+| Ordinary lexical defer on existing structured exits | File, buffer and scanner cleanup | Trace reverse order on early failure, loop continue and break. Keep explicit cleanup otherwise. |
+| Fixed-layout generic collections on recursive types | Share array headers and infer from empty collections | Check field substitution, erased-base calls and a pointer element. Retain concrete headers and raw reserve otherwise. |
+| Transparent aliases, destination inference and convention-based receivers on known interfaces | Shorten repeated nested types and first arguments | Check alias cycles, one receiver evaluation and unknown destinations. Use explicit type arguments and direct calls otherwise. |
+| Erased indexing, address copies and aligned locals on layout pairs | Enable swap and generic element movement | Check overlap, zero size, signed indices, repeated initialization and an over-aligned slot. Use explicit byte operations otherwise. |
+| Shallow input references and persistent pointer access on typed paths | Protect borrowed bytes and input records | Check direct writes, nested weakening, view extraction and protected receiver calls. Retain documented read-only conventions otherwise. |
+| Limited local inference and indirect values on typed operands | Preserve value snapshots and reduce output boilerplate | Check aliasing, argument order and a concrete SSA destination. Keep typed locals and explicit output references otherwise. |
+| Fallible and optional returns on hidden outputs | Separate absence from failure and keep success bindings scoped | Check false payload, missing key, EOF and scanner failure. Retain boolean propagation with explicit outputs otherwise. |
+| Minimal traits and concrete adapters after access and signature support | Share hash and equality across key types if a second key type is needed | Exercise collisions and mixed value/reference implementations. Existing string index or ordinary callback tables suffice otherwise. |
+
+Keep conservative output temporaries first. Combine generic values, traits or conditional ownership only when callers actually need them. A successful isolated prototype alone does not require migrating the compiler.
+
+### 3. Stage 2 language extensions
+
+Mirror the adopted bootstrap subset first. For every adopted feature implement full native validation, source-preserving inspection, mapped lowering and specific diagnostics. Keep native-only features out of the compiler sources while Python must still build them.
+
+| Work | Prerequisite and acceptance |
+|---|---|
+| Remaining generic, access and call features from group 2 | Use existing index and emitter. Check incompatible bindings with both origins, precise argument evaluation, no permission recovery through erasure and native ABI compatibility. |
+| Behaviour and library integration | Add outstanding trait validation, explicit receiver registration and selective visibility after interfaces stabilize. Test duplicate registrations and external signatures. Use ordinary library functions for slices and maps. |
+| Structured cleanup and ownership | Complete lexical exits and native edge checks before synthetic destructors. Introduce whole-local moves, owning results and unconditional parameters before provisional acceptance. Verify retry, multiple transfers, use after a branch and exactly-once destruction. |
+| Owning collections | Exercise the explicit destruction-aware API with owned buffers and borrowed arena pointers. Decide wrapper versus explicit operations before automating nested destruction. |
+
+Keep combined fallible optionals, arbitrary call chaining, specialized code generation, partial moves, full borrowing, implicit recursive destruction and broader trait machinery as separate future questions. They have no scheduled implementation group. The optional third layout argument is excluded from the agreed ABI.
+
+### Stage 1 review
+
+Before splitting work into issues, compare the cost of the allocator and growth pilot with the existing explicit helpers. Decide whether ordinary defer should precede generics, whether any source actually needs generic applications beyond pointer annotations, and which remaining conveniences have a second concrete use. Run focused tests through the existing harness and preserve the [native rebuild checks](#verification-and-self-hosting). Do not require a separate benchmark suite or a new Python command.
+
 ## Deferred decisions
 
 - Revisit unions after self-hosting using the four typed `%Decl` payload pointers as a concrete example. Explore overlapping pointer storage and checked tagged access separately. General members would require size and alignment rules. Keep I12c on ordinary typed fields.
-
-- After self-hosting, explore receiver shorthand for repeated first arguments such as `&~json` in `@json.field.string(&~json, &s"name", %name)`. Reuse known signatures and preserve explicit call semantics, including single evaluation. Leave syntax and name lookup open. I12b uses ordinary calls.
 
 - Before V1, weigh a limited OS-only guard on includes against the two explicit roots. A provisional single-line `&cfg(os = "darwin") &include "lib/platform/darwin.xlls"` lets the bootstrap reuse the existing include matcher. Restrict it to known OS names and skip disabled files before opening or registering them. Both compilers must agree on the selected OS when expanding themselves. Native builds can default to the host while host and compilation target coincide. Keep explicit roots unless both implementations stay small.
 - Defer wider `&cfg` support until after self-hosting. Consider architecture and ABI selectors and whole declarations, constants and definitions. Evaluate against the compilation target and exclude disabled items before indexing, resolution, inspection and emission.
 
 - Consider `&scope { ... }` for explicit case-local lifetimes and future cleanup. Native labels remain independent of lexical scope. When `&defer` lands, start a fresh region at registration and revisit native exits that could bypass cleanup.
 - Explore array argument shorthand such as `@fmt.write(&~out, %format, [%a, %b])` for an adjacent view and count. A possible lowering fills a temporary fixed array left to right and passes its base and length for the call. Settle empty arrays, inference and lifetime rules before adopting syntax. I5 uses explicit wrappers.
-- Defer `&alignof`, `&offsetof`, value-based size queries, language-level test discovery and native linking in the compiler driver.
-- Revisit `&defer` with explicit scope exits and cleanup ordering. Ownership transfer, borrowing and lifetime checks need their own semantics. `&ref` currently makes no such promises.
+- Defer `&offsetof`, value-based size queries, language-level test discovery and native linking in the compiler driver.
 - Revisit `&for`, `&switch` and short-circuit conditions against real scanner or dispatch code. Use `&while true` for unconditional loops. Leave implicit dereferencing, slice ranges and bounds checks out of the initial subset.
-- Keep byte-prefix literals, interpolation, user macros, general infix expressions and inference out until workloads justify them. String manipulation belongs in XLLC libraries initially.
-- Keep indirect, variadic and special-ABI calls in LLVM. Modules, separate compilation, direct bitcode emission and LLVM parser modifications are outside the bootstrap.
+- Keep byte-prefix literals, interpolation, user macros, general infix expressions and whole-program inference out until workloads justify them. String manipulation belongs in XLLC libraries initially.
+- Keep arbitrary indirect, variadic and special-ABI calls in LLVM. Modules, separate compilation, direct bitcode emission and LLVM parser modifications are outside the bootstrap.
 
 ### Embedding files and importing C declarations
 
