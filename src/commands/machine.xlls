@@ -300,6 +300,8 @@ define private i1 @machine.stats(&ref %Json ~out, &ref %Context ~ctx, &ref %Snap
 	&try @machine.duration(&~out, &s"assemble", &~time.assemble)
 	; Direct bitcode builds never sample optimization.
 	&try @machine.duration(&~out, &s"optimize", &~time.optimize)
+	; Host assembly and objects share a single code generation phase.
+	&try @machine.duration(&~out, &s"codegen", &~time.codegen)
 	; Omit skipped publish timing while retaining measured zero.
 	&try @machine.duration(&~out, &s"publish", &~time.publish)
 	; Omit skipped total timing while retaining measured zero.
@@ -382,13 +384,13 @@ define internal i1 @machine.render(&ref %Json ~out, &ref %Context ~ctx, i1 %succ
 			; Direct publication consumes the assembly name.
 			&try @json.field.string(&~out, &s"assembled", @machine.string(~run.output))
 		}
-		; A failed optimization or rename keeps its private path.
-		&if icmp ne ptr ~space.optimized.owned, null {
+		; A failed compilation or rename keeps its private path.
+		&if icmp ne ptr ~space.compiled.owned, null {
 			; Report the actual retained file even on failure.
-			&try @json.field.string(&~out, &s"optimized", @machine.string(~space.optimized.owned))
-		} &elif and i1 ~space.published, &(icmp ne i64 ~run.optimize.count, 0) {
+			&try @json.field.string(&~out, ~space.product, @machine.string(~space.compiled.owned))
+		} &elif and i1 ~space.published, &(icmp ne i64 ~run.compile.count, 0) {
 			; Successful publication moves the Clang result.
-			&try @json.field.string(&~out, &s"optimized", @machine.string(~run.output))
+			&try @json.field.string(&~out, ~space.product, @machine.string(~run.output))
 		}
 		; Close the artifact map independently of the command envelope.
 		&try @json.end_object(&~out)
@@ -409,8 +411,14 @@ define internal i1 @machine.render(&ref %Json ~out, &ref %Context ~ctx, i1 %succ
 		%cwd = @realpath(&".", null)
 		~ok: i1 = @machine.tool(&~out, &~run.assemble, &~ctx.timing.assemble, %cwd)
 		; An assembler rejection precludes a second invocation.
-		&if and i1 ~ok, &(icmp ne i64 ~run.optimize.count, 0) {
-			~ok = @machine.tool(&~out, &~run.optimize, &~ctx.timing.optimize, %cwd)
+		&if and i1 ~ok, &(icmp ne i64 ~run.compile.count, 0) {
+			; Use the same sample as the selected compilation stage.
+			&if @str.equal(~run.compile.stage, &s"codegen") {
+				~ok = @machine.tool(&~out, &~run.compile, &~ctx.timing.codegen, %cwd)
+			} &else {
+				; LLVM emission has its own phase even for unoptimized text.
+				~ok = @machine.tool(&~out, &~run.compile, &~ctx.timing.optimize, %cwd)
+			}
 		}
 		@free(%cwd)
 		; Release the directory even if JSON construction failed.

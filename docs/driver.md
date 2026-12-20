@@ -13,7 +13,7 @@ The shared compiler root selects the [host implementation](architecture.md#v1-ho
 
 ## Output and tool selection
 
-The [native build planner](../src/commands/driver.xlls) selects the output kind, optimization level and host driver. Both `bc` and `ll` support all six optimization levels. Other valid plans report `build_stage_unavailable` after input preparation, before starting any tools or creating a staging file. The examples below include later stages.
+The [native build planner](../src/commands/driver.xlls) selects the output kind, optimization level and host driver. The formats `bc`, `ll`, `asm` and `obj` support all six optimization levels. An executable plan reports `build_stage_unavailable` after input preparation, before starting any tools or creating a staging file. The examples below include later stages.
 
 Use `--emit=KIND` or `--emit KIND` once. Build options may appear before or after the single source argument. A filename such as `src/answer.v1.xlls` gives `answer.v1.bc` in the working directory with `--emit=bc`, or `answer.v1` with no options. A leading dot alone does not introduce an extension. An explicit format preserves an explicit output name verbatim.
 
@@ -38,7 +38,16 @@ An explicit `--emit` wins. Otherwise infer from the destination. With no destina
 | obj | .o | Clang -c |
 | exe | none | Generate an object then invoke Clang separately to link |
 
-For textual LLVM and optimized bitcode the [Clang stage](../src/commands/clang.xlls) reads verified bitcode from stdin using `-x ir`. Clang sets the host triple and data layout before optimization. It writes to a staged descriptor with `-o -`. For example, on a host with eight-byte alignment for `i64`, `-O2` folds the size of `{ i8, i64 }` to 16. Raw `expand` preserves the symbolic size expression.
+For host assembly, relocatable objects, textual LLVM and optimized bitcode the [Clang stage](../src/commands/clang.xlls) reads verified bitcode from stdin using `-x ir`. Clang sets the host triple and data layout before optimization. It writes to a staged descriptor with `-o -`. For example, on a host with eight-byte alignment for `i64`, `-O2` folds the size of `{ i8, i64 }` to 16. Raw `expand` preserves the symbolic size expression.
+
+For host formats, a single Clang invocation handles optimization and code generation. Use `--emit=asm` to inspect assembly or `--emit=obj` to produce a relocatable object. Link externally with the host toolchain and its usual SDK and library flags.
+
+```sh
+xllc build main.xlls -O2 -o main.s
+xllc build main.xlls -O2 -o main.o --save-temps --report result.json
+clang main.o -o main
+./main
+```
 
 Default to `-O0`. Accept -O1, -O2, -O3, -Os and -Oz. Forward to the target-aware Clang compilation step. Check host layout before layout-dependent optimization, particularly on padded records. No separate opt or llc dependency. Use a named .bc input or explicitly select IR for temporary names. Keep host selection consistent with Make, respect a CLANG override, then LLVM_BIN and PATH and the configured SDK. Leave startup objects, system libraries and linker selection to Clang. Defer cross-compilation, shared and static library outputs, LTO, sanitizers, debug generation, profiles, custom passes and object caching.
 
@@ -52,9 +61,9 @@ C4b adds [catalogue link requirements](bindings.md#linking-and-provenance) after
 xllc build main.xlls -o main.bc --save-temps --report result.json
 ```
 
-Native LLVM builds stage in a [private workspace](../src/commands/workspace.xlls) named `.xllc-XXXXXX` beside the destination. With `--save-temps`, stderr identifies the directory as soon as it is created. If the notice fails, the driver stops before starting a tool or replacing either public file. Private staging uses same-directory hard links to claim unoccupied names without overwriting unexpected files. A complete expansion is saved as `expanded.ll`. The assembler writes to `assembled.bc.partial`. Successful verification, synchronization and close promote it to `assembled.bc`. When Clang runs, it leaves that module intact and writes `optimized.bc.partial` or `optimized.ll.partial`. The driver removes the partial suffix after successful emission, synchronization and close. Publication moves only the final artifact to the destination. A failed rename leaves the completed artifact in the saved workspace.
+Native builds stage in a [private workspace](../src/commands/workspace.xlls) named `.xllc-XXXXXX` beside the destination. With `--save-temps`, stderr identifies the directory as soon as it is created. If the notice fails, the driver stops before starting a tool or replacing either public file. Private staging uses same-directory hard links to claim unoccupied names without overwriting unexpected files. A complete expansion is saved as `expanded.ll`. The assembler writes to `assembled.bc.partial`. Successful verification, synchronization and close promote it to `assembled.bc`. When Clang runs, it leaves that module intact and writes `optimized.bc.partial`, `optimized.ll.partial`, `compiled.s.partial` or `compiled.o.partial`. The driver removes the partial suffix after successful emission, synchronization and close. Publication moves only the final artifact to the destination. A failed rename leaves the completed artifact in the saved workspace.
 
-With an explicit report, `workspace` identifies the retained directory and `artifacts.expanded`, `artifacts.assembled` and `artifacts.optimized` identify files actually created. Paths use the command working directory as their base, including relative output names. A failed stage keeps the `.partial` suffix. Failures before expansion can leave an empty directory and an empty artifact map. Automatic `build.json` and tool stream retention are planned for D7.
+With an explicit report, `workspace` identifies the retained directory and `artifacts.expanded`, `artifacts.assembled`, `artifacts.optimized`, `artifacts.assembly` and `artifacts.object` identify files actually created. Paths use the command working directory as their base, including relative output names. A failed stage keeps the `.partial` suffix. Failures before expansion can leave an empty directory and an empty artifact map. Automatic `build.json` and tool stream retention are planned for D7.
 
 Without retention, the driver moves completed bitcode to an exclusive sibling staging name and removes the workspace before publishing the Make rule or primary output. If an unexpected entry prevents directory removal, the driver reports its location and leaves the entry and both prior destinations intact.
 
@@ -113,7 +122,7 @@ The report is one UTF-8 JSON object. The command keeps its normal stdout, stderr
 - `sources_complete`, `hash_algorithm` and [ordered inputs](inputs.md#reports-and-make) describe the loaded prefix. Each optional `site` or `include_site` contains a source index and a half-open byte `range`. The root omits both.
 - `stats` contains `sources`, `declarations`, `memory`, the diagnostic count, `timing_ns` and, when available, `expansion`. The command timer stops before serialization. Only requested reports compute payload fingerprints and retain individual function records.
 - When expansion ran, `functions` lists committed definitions in order, even after recovery. Each row has a name, name location, byte counts for header, allocations, prologue, body and deferred literals, and counts of temporaries and labels. Deferred bytes belong to the module literal total.
-- `invocations` is empty until a tool is attempted. The `assemble` stage precedes any `optimize` attempt. Each attempt records the working directory when available, argv, stage, duration when measured and exactly one process outcome. An outcome uses `exit_code`, `signal` or the same numeric `operation` and `errno` as the process diagnostics. The assembler reads `expanded_ir` and writes `staged_bitcode` or `/dev/null`. Clang reads `assembled_bitcode` and writes `staged_ir` or `staged_bitcode`. Both use `captured` for stderr. These describe redirection. The current driver retains no stream files.
+- `invocations` is empty until a tool is attempted. The `assemble` stage precedes any `optimize` or `codegen` attempt. Each attempt records the working directory when available, argv, stage, duration when measured and exactly one process outcome. An outcome uses `exit_code`, `signal` or the same numeric `operation` and `errno` as the process diagnostics. The assembler reads `expanded_ir` and writes `staged_bitcode` or `/dev/null`. Clang reads `assembled_bitcode` and writes `staged_ir`, `staged_bitcode`, `staged_assembly` or `staged_object`. Both use `captured` for stderr. These describe redirection. The current driver retains no stream files.
 
 ## Native phase timing
 
@@ -130,6 +139,7 @@ The summary follows ordinary diagnostics. Each measured phase shows nanoseconds,
 | `expand` | Emit the mapped module |
 | `assemble` | Run the llvm-as process, including launch, wait and stderr capture |
 | `optimize` | Run Clang to emit LLVM text or optimized bitcode, including launch, wait and stderr capture |
+| `codegen` | Run Clang to generate host assembly or a relocatable object, including optimization, launch, wait and stderr capture |
 | `publish` | Write expanded text or commit the completed build artifact and optional depfile |
 
 ### Reading the aggregate counters

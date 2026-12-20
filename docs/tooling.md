@@ -24,6 +24,8 @@ The native build planner supports output selection and publishes verified O0 bit
 | Invocation | Contract |
 |---|---|
 | `xllc build input.xlls -o build/output.bc` | Expand and assemble verified bitcode |
+| `xllc build input.xlls -O2 -o build/output.s` | Generate optimized host assembly |
+| `xllc build input.xlls -O2 -o build/output.o` | Generate a relocatable host object for external linking |
 | `xllc check input.xlls` | Expand and verify through LLVM, silent on success, no persistent output |
 | `xllc expand input.xlls` | Write readable LLVM IR to stdout without requiring LLVM tools. Support `-o build/output.ll` |
 | `xllc inspect input.xlls` | List constants, enums, types, fields, source globals, functions and external declarations from the declaration scan |
@@ -41,6 +43,10 @@ On native or Python `build`, use [`--depfile PATH`](inputs.md#reports-and-make) 
 Use [`--report PATH`](driver.md#version-1-command-reports) on any native source command to write a separate JSON file with input fingerprints, diagnostics, statistics, committed functions and tool attempts. The command still writes its usual output, including independent `--json` documents on inspect and check.
 
 Use [`--stats`](driver.md#native-phase-timing) for phase timings and aggregate source, memory and emission counts on stderr with any native source command. The flag preserves stdout and the ordinary command status, including for JSON reports.
+
+## Native assembly and objects
+
+Use `xllc build input.xlls --emit=asm` to write `input.s` or `xllc build input.xlls --emit=obj` to write `input.o`. Both run Clang once on the verified module. Link either file externally as shown in the [host output examples](driver.md#output-and-tool-selection).
 
 ## Native bitcode builds
 

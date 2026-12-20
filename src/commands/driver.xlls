@@ -74,7 +74,7 @@ define private i1 @driver.default(&ref %Context ~ctx, &unpack %Str %suffix) {
 ; Capture tool selection as diagnostic context without inventing an invocation.
 define private i32 @driver.unavailable(&ref %Context ~ctx) {
 	&ref ~plan: %BuildPlan = &~ctx.report.plan
-	~ctx.report.stage = &s"codegen"
+	~ctx.report.stage = &s"link"
 	; Allocation failure must never expose an incomplete executable.
 	&if !@clang.select(&~plan) {
 		@stage.error(&~ctx.diagnostics, &s"tool_selection_failed", &s"cannot prepare Clang path", &s"check available memory")
@@ -83,8 +83,8 @@ define private i32 @driver.unavailable(&ref %Context ~ctx) {
 	~item: %Diagnostic = zeroinitializer
 	~item.unlocated = true
 	~item.code = &s"build_stage_unavailable"
-	~item.message = &s"Clang code generation is not available in this build"
-	~item.help = &s"use --emit=bc or --emit=ll for LLVM output"
+	~item.message = &s"executable linking is not available in this build"
+	~item.help = &s"use --emit=obj and link externally"
 	@diagnostic.string(&~item, &s"stage", ~ctx.report.stage)
 	@diagnostic.string(&~item, &s"emit", ~plan.emit)
 	@diagnostic.string(&~item, &s"optimization", ~plan.optimization)
@@ -232,8 +232,8 @@ define private i32 @driver.execute(&ref %Context ~ctx) {
 	}
 	; Never expand a partially collected module.
 	&if !%ready { &ret &Status.Failure }
-	; Both LLVM outputs start with the same mapped assembly and verification.
-	&if or i1 &(@str.equal(~run.plan.emit, &s"bc")), &(@str.equal(~run.plan.emit, &s"ll")) {
+	; Only executables need a separate linking stage.
+	&if !@str.equal(~run.plan.emit, &s"exe") {
 		; Verification owns local staging, cleanup and atomic publication.
 		&if !@verify.module(&~ctx, ~run.output) { &ret &Status.Failure }
 		&ret &Status.Success
