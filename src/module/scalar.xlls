@@ -10,6 +10,7 @@
 &include "annotations.xlls"
 &include "bindings.xlls"
 &include "calls.xlls"
+&include "conditional.xlls"
 &include "emitter.xlls"
 &include "lexical.xlls"
 &include "module.xlls"
@@ -22,7 +23,7 @@
 ; Keep only the boundaries needed to distinguish a destination from an operand.
 %Statement = &type {
 	span: %Span, first: %Span, second: %Span, equal: %Span, rhs: %Span,
-	extended: i1, mixed: %Span, tail: i1, returns: i1, unpack: i1, reference: i1, standalone: i1
+	extended: i1, mixed: %Span, tail: i1, returns: i1, unpack: i1, reference: i1, standalone: i1, conditional: i1, terminates: i1
 }
 
 ; An annotated SSA operand carries its real type. A bare forward use supplies
@@ -334,8 +335,7 @@ define private i1 @scalar.statement(&ref %FunctionEmitter ~work, &ref %Statement
 	&ret @operand.rewrite(&~work, ~stmt.span, ~stmt.span, zeroinitializer)
 }
 
-; Until lexical regions are available, reject native edges in either order
-; relative to local declarations. Native returns introduce no target.
+; Native transfers are distinct from terminal instructions without targets.
 define internal i1 @scalar.edge(%Str %word) {
 	; Direct jumps and switches can bypass an initializer.
 	&if @str.equal(%word, &s"br") { &ret true }
@@ -361,22 +361,68 @@ define internal i1 @scalar.opcode(%Str %word) {
 }
 
 ; Observe each significant token while the shared scanner finds logical lines.
-define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, &ref %Statement ~stmt, &ref %Span ~edge, &ref i1 ~native, &ref i1 ~result) {
+define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, &ref %Statement ~stmt, &ref i1 ~native, &ref i1 ~result) {
 	~stmt = zeroinitializer
 	~token: %Token
 	~opcode: i1 = false
 	~atomic: i1 = false
+	~direct: i1 = false
+	~target: i1 = false
+	~cases: i1 = false
+	~default: i1 = false
+	~inside: i1 = false
 	~previous: %Str = zeroinitializer
 	; Groups and lines continued by a comma or equals stay in one statement.
 	&while true {
 		; Never split an extended operand at a nested newline.
 		&try @scanner.step(&~scan, false, &~stmt.span, &~token)
-		; An empty statement denotes the end of the body.
-		&if icmp eq i32 ~token.kind, &Token.Eof { &ret true }
+		; A native switch can place its opening bracket on a separate line.
+		&if icmp eq i32 ~token.kind, &Token.Eof {
+			; Never look beyond the bounded sequence at physical EOF.
+			&if icmp ult i64 ~scan.pos, ~scan.end {
+				; The pending target may also follow a split label keyword.
+				&if ~target { &continue }
+				; A split native opcode still owns the first label operand.
+				&if and i1 ~direct, &(xor i1 ~default, true) { &continue }
+				; Keep the case list in the selector's operand policy.
+				&if and i1 ~cases, &(icmp eq i8 &(@path.follow(&~scan, true)), '[') { &continue }
+			}
+			&ret true
+		}
+		; Conditional arms own their statements, labels and native edges.
+		&if ~stmt.conditional { &continue }
 		%byte = ~scan.data[~token.span.start]
+		%text = @span.bytes(~work.inputs.sources, ~token.span)
+		; Only explicit label operands of direct transfers constrain regions.
+		&if ~direct {
+			; The selector and phi predecessors do not name branch destinations.
+			&if ~target {
+				; Leave malformed label syntax to LLVM without losing a real reference.
+				&if icmp eq i8 %byte, '%' {
+					; A case target has the same region requirement as the default.
+					&try @region.target(&~work, ~token.span, false)
+				}
+				~default = true
+				~target = false
+			} &elif and i1 ~inside, &(icmp eq i8 %byte, '%') {
+				; A direct SSA use in a case cannot be a constant integer.
+				&if icmp eq i64 ~scan.depth, 1 { ~work.flow.dynamic = ~token.span }
+			}
+			; Only the bracket after the default is the case list. The selector may index storage.
+			&if and i1 ~cases, ~default {
+				; An adjacent empty pair belongs to the switch itself.
+				&if icmp eq i8 %byte, '[' {
+					~cases = false
+					~inside = true
+				}
+			}
+			; Metadata following the case list has a separate operand policy.
+			&if icmp eq i64 ~scan.depth, 0 { ~inside = false }
+			~target = @str.equal(%text, &s"label")
+		}
 		; A pointer path may be the only extension in an otherwise raw body.
 		&if @emit.indexed(&~scan, %byte, ~previous, false) { ~stmt.extended = true }
-		~previous = @span.bytes(~work.inputs.sources, ~token.span)
+		~previous = %text
 		; A native callee can start a physical line after its return type.
 		&if and i1 &(icmp eq i8 %byte, '@'), &(xor i1 ~native, true) {
 			; Only a leading call or the first RHS token changes statement dispatch.
@@ -411,6 +457,8 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 				&if icmp ult i64 ~token.span.end, ~scan.end {
 					; Entry labels were already consumed by the header walker.
 					&if icmp eq i8 ~scan.data[~token.span.end], ':' {
+						; A native label reopens the block in its existing region.
+						&try @region.label(&~work, ~token.span)
 						~scan.pos = add i64 ~token.span.end, 1
 						~stmt.span = zeroinitializer
 						&continue
@@ -418,8 +466,21 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 				}
 			}
 			~stmt.first = ~token.span
+			; The outer scanner only bounds a complete chain of arms.
+			&if @str.equal(~previous, &s"&if") {
+				~stmt.conditional = true
+				~stmt.extended = true
+				&continue
+			}
+			; Alternates must follow the preceding closing brace on its line.
+			&if or i1 &(@str.equal(~previous, &s"&elif")), &(@str.equal(~previous, &s"&else")) {
+				&ret @diagnostics.error(~scan.diagnostics, ~token.span, &s"unexpected_arm", &s"conditional arm has no matching if", &s"put &elif or &else on the same line as the preceding closing brace")
+			}
 			; An extended return always uses the current function signature.
-			&if @str.equal(~previous, &s"&ret") { ~stmt.extended = true }
+			&if @str.equal(~previous, &s"&ret") {
+				~stmt.extended = true
+				~stmt.terminates = true
+			}
 			; The directive starts a declaration even with a malformed binding.
 			&if @str.equal(~previous, &s"&ref") {
 				~stmt.reference = true
@@ -465,8 +526,14 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 			; A transfer cannot share a queue with a preceding instruction.
 			&if ~opcode { ~stmt.mixed = ~token.span }
 			~opcode = true
-			~edge = ~token.span
+			~stmt.terminates = true
+			~cases = @str.equal(%word, &s"switch")
+			~direct = or i1 ~cases, &(@str.equal(%word, &s"br"))
+			; Postpone rejection until a managed region actually exists.
+			&if !~direct { ~work.flow.unsupported = ~token.span }
 		}
+		; Native returns and unreachable close a block without named edges.
+		&if @operand.member(%word, &s"ret resume unreachable") { ~stmt.terminates = true }
 		; A musttail call permits prerequisites only ahead of the call itself.
 		&if @str.equal(%word, &s"musttail") { ~stmt.tail = true }
 		; A raw return ends the adjacency requirement.
@@ -480,8 +547,6 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 ; Keep native runs intact across line breaks, including split native calls.
 define private i1 @scalar.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %Span ~gap) {
 	%end = ~gap.end
-	~edge: %Span = zeroinitializer
-	~local: %Span = zeroinitializer
 	~tail: i1 = false
 	~native: i1 = false
 	~result: i1 = false
@@ -489,22 +554,16 @@ define private i1 @scalar.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 	; Split only around statements that require operand work.
 	&while true {
 		; Observe native edges even before the first binding appears.
-		&try @scalar.next(&~work, &~scan, &~stmt, &~edge, &~native, &~result)
+		&try @scalar.next(&~work, &~scan, &~stmt, &~native, &~result)
 		; Keep the closing trivia in the final raw suffix.
 		&if icmp eq i64 ~stmt.span.end, 0 { &break }
-		; A jump could bypass a local reference capture just like a slot initializer.
-		&if ~stmt.reference { ~local = ~stmt.first }
-		; A declaration starts a lexical region even without an initializer.
-		&if and i1 ~stmt.extended, &(icmp ne i64 ~stmt.second.end, 0) {
-			; A typed SSA name does not change mutable visibility.
-			&if and i1 &(icmp eq i8 ~scan.data[~stmt.first.start], '~'), &(icmp eq i8 ~scan.data[~stmt.second.start], ':') {
-				~local = ~stmt.first
-			}
+		; A native label has already reopened the block during discovery.
+		&if and i1 ~work.flow.block.terminated, &(icmp eq i64 ~work.flow.after.end, 0) {
+			~work.flow.after = ~stmt.first
+			~work.flow.closed = ~work.flow.block.origin
 		}
-		; Registration and transfers can appear in either source order.
-		&if and i1 &(icmp ne i64 ~edge.end, 0), &(icmp ne i64 ~local.end, 0) {
-			&ret @diagnostics.error(~scan.diagnostics, ~edge, &s"unsupported_native_edge", &s"cannot verify native branch across local bindings", &s"avoid native jumps in functions declaring mutable locals")
-		}
+		; Only transformed functions require structural completion checks.
+		&if or i1 ~stmt.extended, ~stmt.unpack { ~work.flow.managed = true }
 		; Never inject an instruction between musttail and its native return.
 		&if and i1 ~tail, &(or i1 ~stmt.extended, ~stmt.unpack) {
 			&ret @diagnostics.error(~scan.diagnostics, ~stmt.span, &s"musttail_adjacency", &s"expansion would interrupt the musttail return sequence", &s"compute the operand before the musttail call")
@@ -513,6 +572,8 @@ define private i1 @scalar.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 		&if ~stmt.tail { ~tail = true }
 		; Native returns, including their raw syntax, are preserved.
 		&if ~stmt.returns { ~tail = false }
+		; The next statement observes the end of this complete logical line.
+		&if ~stmt.terminates { @block.close(&~work, ~stmt.span) }
 		; Statements without operand work still use the shared token walker.
 		&if !~stmt.extended { &continue }
 		; Staging across an instruction boundary could move a load before a store.
@@ -522,8 +583,17 @@ define private i1 @scalar.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 		~gap.end = ~stmt.span.start
 		; Earlier definitions must be visible to the next managed statement.
 		&try @emit.span(&~work.inputs, &~work.body, ~gap, &~work, null)
-		; Emit only after preserving the original leading trivia.
-		&try @scalar.statement(&~work, &~stmt, &~scan)
+		; Pending arms need the block state established by the preceding gap.
+		&if ~stmt.conditional {
+			; Recursively process each scoped body exactly once.
+			&try @control.conditional(&~work, ~stmt.span, ~stmt.first)
+		} &else {
+			%mark = ~work.bindings.len
+			; Emit only after preserving the original leading trivia.
+			&try @scalar.statement(&~work, &~stmt, &~scan)
+			; A successful declaration changes the region after its initializer.
+			&if icmp ne i64 ~work.bindings.len, %mark { @region.enter(&~work, ~stmt.first) }
+		}
 		~gap.start = ~stmt.span.end
 	}
 	~gap.end = %end
@@ -531,15 +601,7 @@ define private i1 @scalar.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 }
 
 ; Release the logical-line delimiter stack even after a failed declaration.
-define internal i1 @scalar.body(&ref %FunctionEmitter ~work, %Span %range) {
-	%text = @span.bytes(~work.inputs.sources, %range)
-	; Skip logical statements when no operand can request prerequisites.
-	&if and i1 &(icmp eq i64 &(@str.find_byte(%text, '~')), -1), &(icmp eq i64 &(@str.find_byte(%text, '&')), -1) {
-		; An SSA path or direct call can occur without a mutable name or ampersand.
-		&if and i1 &(icmp eq i64 &(@str.find_byte(%text, '[')), -1), &(icmp eq i64 &(@str.find_byte(%text, '@')), -1) {
-			&ret @emit.span(&~work.inputs, &~work.body, %range, &~work, null)
-		}
-	}
+define internal i1 @scalar.sequence(&ref %FunctionEmitter ~work, %Span %range) {
 	~scan: %Scanner = @scanner.init(~work.inputs.sources, ~work.inputs.diagnostics, %range)
 	%ok = @scalar.walk(&~work, &~scan, %range)
 	@scanner.destroy(&~scan)

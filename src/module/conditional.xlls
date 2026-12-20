@@ -1,0 +1,255 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../diagnostics/diagnostic.xlls"
+&include "../lib/str.xlls"
+&include "../source/scanner.xlls"
+&include "../source/span.xlls"
+&include "emitter.xlls"
+&include "operands.xlls"
+&include "regions.xlls"
+&include "section.xlls"
+&include "storage.xlls"
+&include "type.xlls"
+
+&const Control.MaxDepth = 64
+
+; Generated labels reopen a block without participating in native region checks.
+define internal i1 @block.label(&ref %FunctionEmitter ~work, %Str %name, %Span %site) {
+	; Separate even a compact arm from the following label.
+	&try @section.generated(&~work.body, &s"\0A", %site)
+	; Definitions omit the percent sigil.
+	&try @section.generated(&~work.body, %name, %site)
+	; Keep the next generated instruction off the label line.
+	&try @section.generated(&~work.body, &s":\0A\09", %site)
+	~work.flow.block = zeroinitializer
+	&ret true
+}
+
+; Emit an unconditional structured transfer only for a live fallthrough.
+define internal i1 @block.jump(&ref %FunctionEmitter ~work, %Str %target, %Span %site) {
+	; A terminated arm already has its only outgoing instruction.
+	&if ~work.flow.block.terminated { &ret true }
+	; Separate compact source from the generated branch.
+	&try @section.generated(&~work.body, &s"\0A\09br label %", %site)
+	; Use the exact destination reserved by the recursive caller.
+	&try @section.generated(&~work.body, %target, %site)
+	@block.close(&~work, %site)
+	&ret true
+}
+
+; A branch tests one materialized value. Negation reverses the successors.
+define internal i1 @block.test(&ref %FunctionEmitter ~work, %Span %site, %Span ~condition, %Str %yes, %Str %no) {
+	%text = @span.bytes(~work.inputs.sources, ~condition)
+	&unpack %text
+	; An empty condition must not read beyond its bounded selection.
+	&if icmp eq i64 %text.len, 0 {
+		&ret @diagnostics.error(~work.inputs.diagnostics, %site, &s"missing_condition", &s"missing condition", &s"provide an i1 value before the opening brace")
+	}
+	%negate = icmp eq i8 %text.data[0], '!'
+	; Only a single leading exclamation mark is a condition operator.
+	&if %negate {
+		~condition.start = add i64 ~condition.start, 1
+		~parser: %Type.Parser = @type.init(~work.inputs.sources, ~work.inputs.diagnostics, &~work.arena)
+		~parts: %Type.Parts
+		; Remove intervening trivia without losing the source operand location.
+		&try @type.parts(&~parser, ~condition, &~parts)
+		~condition = ~parts.span
+		; Require a value after negation.
+		&if icmp eq i64 ~parts.len, 0 {
+			&ret @diagnostics.error(~work.inputs.diagnostics, %site, &s"missing_condition", &s"missing condition after !", &s"provide a boolean operand")
+		}
+	}
+	%word = @span.bytes(~work.inputs.sources, ~condition)
+	&unpack %word
+	; Reject a second negation, outer parentheses and typed literal prefixes.
+	%invalid = icmp ne i64 &(@str.find_byte(&s"!(", %word.data[0])), -1
+	; Inspect potential integer type prefixes separately from ordinary opcodes.
+	&if or i1 %invalid, &(icmp eq i8 %word.data[0], 'i') {
+		~check: %Type.Parser = @type.init(~work.inputs.sources, ~work.inputs.diagnostics, &~work.arena)
+		~units: %Type.Parts
+		; Compare the leading word independently from a valid icmp instruction.
+		&try @type.parts(&~check, ~condition, &~units)
+		; Type prefixes are not part of an untyped condition.
+		&if or i1 %invalid, &(@type.scalar(@span.bytes(~check.sources, ~units.first[0]))) {
+			&ret @diagnostics.error(~check.diagnostics, ~condition, &s"invalid_condition", &s"expected an untyped boolean condition", &s"use a value, instruction or call with at most one leading !")
+		}
+	}
+	~value: %Value
+	; Finish each prerequisite before the conditional branch.
+	&try @value.materialize(&~work, ~condition, null, zeroinitializer, &~value)
+	; Unknown native instruction results remain under LLVM verification.
+	&if icmp ne ptr ~value.type, null {
+		; Known conditions never gain an implicit comparison or conversion.
+		&if !@str.equal(~value.type[].llvm, &s"i1") {
+			&ret @diagnostics.error(~work.inputs.diagnostics, ~condition, &s"condition_type_mismatch", &s"condition must have type i1", &s"use an explicit comparison or an i1 value")
+		}
+	}
+	; Branch on the captured result exactly once.
+	&try @section.generated(&~work.body, &s"br i1 ", %site)
+	; Retain the complete operand origin for the branch use.
+	&try @section.generated(&~work.body, ~value.value, ~condition)
+	; Introduce the true successor.
+	&try @section.generated(&~work.body, &s", label %", %site)
+	; Swap only the target names for a negated test.
+	&try @section.generated(&~work.body, &(select i1 %negate, %Str %no, %Str %yes), %site)
+	; Introduce the false successor.
+	&try @section.generated(&~work.body, &s", label %", %site)
+	; Keep the untaken destination distinct from the final merge.
+	&try @section.generated(&~work.body, &(select i1 %negate, %Str %yes, %Str %no), %site)
+	@block.close(&~work, %site)
+	&ret true
+}
+
+; A lexical arm owns its bindings and region even on a failed recursive walk.
+define internal i1 @control.scope(&ref %FunctionEmitter ~work, %Span %site, %Span %body) {
+	%mark = ~work.bindings.len
+	%parent = ~work.flow.region
+	@region.enter(&~work, %site)
+	%ok = @scalar.sequence(&~work, %body)
+	@bindings.restore(&~work.bindings, %mark)
+	~work.flow.region = %parent
+	&ret %ok
+}
+
+; Consume one complete arm, retaining a trimmed condition and the body interior.
+define private i1 @control.arm(&ref %Scanner ~scan, &ref %Span ~condition, &ref %Span ~body) {
+	~token: %Token
+	~condition = zeroinitializer
+	; Find the structural opener outside nested operand groups.
+	&while true {
+		; Quoted braces and delimiters in comments never change the depth.
+		&try @scanner.next(&~scan, &~token)
+		; A missing arm opener is diagnosed at the directive.
+		&if icmp eq i32 ~token.kind, &Token.Eof { &ret true }
+		; Ignore comments between significant tokens of a multiline condition.
+		&if icmp eq i32 ~token.kind, &Token.Comment { &continue }
+		; The logical statement already owns any permitted continuation.
+		&if icmp eq i32 ~token.kind, &Token.Newline { &continue }
+		; A top-level brace may also introduce a native aggregate operand.
+		&if and i1 &(icmp eq i64 ~scan.depth, 1), &(icmp eq i8 ~scan.data[~token.span.start], '{') {
+			%start = ~token.span.end
+			; Capture through the matching closer without recursive token parsing.
+			&while icmp ne i64 ~scan.depth, 0 {
+				; The outer logical line guarantees a balanced candidate.
+				&try @scanner.next(&~scan, &~token)
+			}
+			%next = @path.follow(&~scan, true)
+			; A final body or a following arm ends this selection.
+			&if or i1 &(icmp eq i8 %next, 0), &(icmp eq i8 %next, '&') {
+				~body = ~token.span
+				~body.start = %start
+				~body.end = ~token.span.start
+				&ret true
+			}
+		}
+		; An operand can begin immediately after the directive.
+		&if icmp eq i64 ~condition.end, 0 { ~condition = ~token.span }
+		~condition.end = ~token.span.end
+	}
+	unreachable
+}
+
+; Keep one pending false successor and allocate a shared merge only when
+; an earlier arm can reach the continuation. Later tests run on false edges.
+define private i1 @control.chain(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %Span %site) {
+	~pending: %Str = zeroinitializer
+	~merge: %Str = zeroinitializer
+	~final: i1 = false
+	~token: %Token
+	; Every iteration consumes one complete arm or the end of the chain.
+	&while true {
+		; The owning logical statement excludes any following source instruction.
+		&try @scanner.next(&~scan, &~token)
+		; An absent else leaves an open false continuation.
+		&if icmp eq i32 ~token.kind, &Token.Eof { &break }
+		; Only significant directive tokens start a new arm.
+		&if icmp eq i32 ~token.kind, &Token.Comment { &continue }
+		; Ignore line endings inside an already bounded selection.
+		&if icmp eq i32 ~token.kind, &Token.Newline { &continue }
+		%op = ~token.span
+		%word = @span.bytes(~work.inputs.sources, %op)
+		; Every later directive must consume the preceding false edge.
+		&if icmp ne i64 ~pending.len, 0 {
+			%otherwise = @str.equal(%word, &s"&else")
+			%later = or i1 %otherwise, &(@str.equal(%word, &s"&elif"))
+			; The optional final arm cannot itself have another successor.
+			&if or i1 ~final, &(xor i1 %later, true) {
+				&ret @diagnostics.error(~scan.diagnostics, %op, &s"unexpected_arm", &s"unexpected conditional arm", &s"place each &elif before a single final &else")
+			}
+			~final = %otherwise
+			; A live earlier arm must skip all remaining tests.
+			&if !~work.flow.block.terminated {
+				; The first such exit reserves the shared continuation.
+				&if icmp eq i64 ~merge.len, 0 {
+					; Keep the name stable across nested body emission.
+					&try @name.label(&~work, &~merge)
+				}
+				; Never branch to the next arm on a successful test.
+				&try @block.jump(&~work, ~merge, %site)
+			}
+			; Open the pending false destination before evaluating this condition.
+			&try @block.label(&~work, ~pending, %op)
+		}
+		~condition: %Span
+		~body: %Span = zeroinitializer
+		; Isolate this body from any nested or following arm.
+		&try @control.arm(&~scan, &~condition, &~body)
+		; An empty body has equal nonzero offsets, a missing opener has neither.
+		&if icmp eq i64 ~body.end, 0 {
+			&ret @diagnostics.error(~scan.diagnostics, %op, &s"missing_arm_body", &s"missing conditional body", &s"open the body with { on the same logical line")
+		}
+		; The final else uses the already opened false block.
+		&if ~final {
+			; A conditional alternate requires the elif spelling.
+			&if icmp ne i64 ~condition.end, 0 {
+				&ret @diagnostics.error(~scan.diagnostics, ~condition, &s"unexpected_condition", &s"else does not take a condition", &s"use &elif for another condition")
+			}
+		} &else {
+			~yes: %Str
+			; Reserve a distinct true destination for this arm.
+			&try @name.label(&~work, &~yes)
+			; Keep a new false destination independent of the shared end.
+			&try @name.label(&~work, &~pending)
+			; Lower the test before making any arm-local names visible.
+			&try @block.test(&~work, %op, ~condition, ~yes, ~pending)
+			; Only the true edge reaches the body.
+			&try @block.label(&~work, ~yes, %op)
+		}
+		; Each sibling gets a fresh scope and restores the same parent.
+		&try @control.scope(&~work, %op, ~body)
+	}
+	; Without an else the last false destination must always exist.
+	&if !~final {
+		~end: %Str = ~merge
+		; Reuse the false block directly if no earlier exits need a join.
+		&if icmp eq i64 ~merge.len, 0 { ~end = ~pending }
+		; An open last arm reaches the same continuation.
+		&try @block.jump(&~work, ~end, %site)
+		; Open the last false edge even when every tested body returned.
+		&try @block.label(&~work, ~pending, %site)
+	}
+	; Any earlier fallthrough keeps the continuation reachable.
+	&if icmp ne i64 ~merge.len, 0 {
+		; Connect the last open path without disturbing a terminator.
+		&try @block.jump(&~work, ~merge, %site)
+		&ret @block.label(&~work, ~merge, %site)
+	}
+	; All arms returned, so cite the complete conditional on a later use.
+	&if ~work.flow.block.terminated { @block.close(&~work, %site) }
+	&ret true
+}
+
+; Bound recursive scopes independently from operand materialization depth.
+define internal i1 @control.conditional(&ref %FunctionEmitter ~work, %Span %site, %Span %op) {
+	; Reject excessive nesting at the opener before creating another child.
+	&if icmp uge i64 ~work.flow.depth, &Control.MaxDepth {
+		&ret @diagnostics.error(~work.inputs.diagnostics, %op, &s"control_depth", &s"conditional nesting is too deep", &s"move inner arms into a helper function")
+	}
+	~work.flow.depth = add i64 ~work.flow.depth, 1
+	~scan: %Scanner = @scanner.init(~work.inputs.sources, ~work.inputs.diagnostics, %site)
+	%ok = @control.chain(&~work, &~scan, %site)
+	@scanner.destroy(&~scan)
+	~work.flow.depth = sub i64 ~work.flow.depth, 1
+	&ret %ok
+}

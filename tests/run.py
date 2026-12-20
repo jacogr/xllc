@@ -1600,9 +1600,9 @@ def native_expand_scalar():
 		(b"%address = &~arg\n~p: ptr(i8) = %address", b"storage_type_mismatch"),
 		(b"%bad: i64 = ~arg", b"storage_type_mismatch"),
 		(b"~x: i32 =", b"missing_assignment_value"),
-		(b"~x: i32\nbr label %next\nnext:", b"unsupported_native_edge"),
-		(b"br label %next\n~x: i32\nnext:", b"unsupported_native_edge"),
-		(b"~x: i32\nswitch i32 0, label %next []\nnext:", b"unsupported_native_edge"),
+		(b"~x: i32\nbr label %next\nnext:", b"missing_terminator"),
+		(b"br label %next\n~x: i32\nnext:", b"native_region_mismatch"),
+		(b"~x: i32\nswitch i32 0, label %next []\nnext:", b"missing_terminator"),
 		(b"%v = add i32 1, ~arg.field", b"invalid_field_base"),
 		(b"ret i32 ~arg[0]", b"invalid_index_base"),
 		(b"%x = phi i32 [ ~arg, %start ]", b"direct_operand_required")):
@@ -1825,7 +1825,7 @@ def native_expand_fields():
 		(b"&ref ~bad: i32", b"missing_reference_address"),
 		(b"&ref ~bad: i32 = &~bad", b"unknown_binding"),
 		(b"&ref ~obj: i32 = &~obj.value", b"duplicate_binding"),
-		(b"&ref ~x: i32 = &~obj.value\n br label %exit", b"unsupported_native_edge")):
+		(b"&ref ~x: i32 = &~obj.value\n br label %exit", b"unknown_branch_target")):
 		# A failing path must discard all intermediate pointer loads and GEPs.
 		source.write_bytes(b"%N = &type { value: i32, next: ptr(%N), deep: ptr(ptr(i32)) }\n"
 			b"define i32 @bad(&ref %N ~obj, ptr(ptr(i8)) %other) {\n " + body + b"\n}\n")
@@ -1904,6 +1904,99 @@ def native_expand_calls():
 			sys.exit(f"native_expand_calls: wrong arity locations: {result}")
 
 
+def native_expand_conditionals():
+	"""Check conditional continuations and region requirements in both directions."""
+	driver = build / "xllc"
+	program = build / "conditional.bc"
+	source = build / "conditional-cases.xlls"
+
+	def expand(data):
+		"""Exercise the native command independently of LLVM verification."""
+		source.write_bytes(data)
+		return subprocess.run([driver, "expand", source], capture_output=True, timeout=15)
+
+	result = expand(Path("tests/native/conditional.xlls").read_bytes())
+	if result.returncode or result.stderr:
+		# Include the original diagnostic for any unexpected rejection.
+		sys.exit(f"native_expand_conditionals: expansion failed: {result}")
+	ir = result.stdout
+	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True)
+	if subprocess.run([llvm / "lli", program], timeout=10).returncode != 42:
+		# Both outcomes of the first test must avoid eager alternate evaluation.
+		sys.exit("native_expand_conditionals: incorrect branching or scope restoration")
+	finish = ir.split(b"define i32 @finish(", 1)[1].split(b"}", 1)[0]
+	if finish.count(b"br i1 ") != 1 or finish.count(b"ret i32 ") != 2 or b"br label" in finish or b"xor i1" in finish:
+		# Fully terminated arms need neither a synthetic continuation nor an inversion.
+		sys.exit(f"native_expand_conditionals: unexpected merge or negation: {finish!r}")
+	if b"label %done[]" not in ir or b'i32 7, label %"se\\6Cected"' not in ir:
+		# Only the selector and symbolic constant should change in the switch.
+		sys.exit(f"native_expand_conditionals: damaged native switch: {ir!r}")
+
+	for other in (b"&ret 0", b""):
+		# Only the terminating alternate leaves the definition dominating its use.
+		result = expand(b"define i32 @f(i1 %flag) {\n &if %flag { %v: i32 = add i32 1, 2 } &else { "
+			+ other + b" }\n &ret %v\n}\n")
+		if result.returncode or result.stderr:
+			# SSA annotations survive arm exit irrespective of dominance.
+			sys.exit(f"native_expand_conditionals: premature SSA rejection: {result}")
+		verified = subprocess.run([llvm / "llvm-as", "-o", program], input=result.stdout, capture_output=True)
+		if other:
+			# The successful arm is the sole predecessor of the merge.
+			verified.check_returncode()
+		elif not verified.returncode or b"dominate" not in verified.stderr:
+			# LLVM must reject the bypassing edge instead of accepting a repaired graph.
+			sys.exit(f"native_expand_conditionals: missing dominance rejection: {verified}")
+
+	native = b"define void @raw(ptr %p) {\n indirectbr ptr %p, [label %done]\ndone:\n ret void\n}\n"
+	result = expand(native)
+	if result.returncode or result.stdout != native:
+		# Entirely native exceptional or indirect transfers remain LLVM's responsibility.
+		sys.exit(f"native_expand_conditionals: changed native transfer: {result}")
+	result = expand(b'define void @digits(i1 %c) {\nentry:\n br label %0\n0:\n'
+		b' ~n: i32 = 1\n br label %"0"\n"0":\n &ret\n}\n')
+	if result.returncode or result.stderr:
+		# The numeric slot and quoted digit name belong to different regions.
+		sys.exit(f"native_expand_conditionals: conflated label identities: {result}")
+	subprocess.run([llvm / "llvm-as", "-o", program], input=result.stdout, check=True)
+
+	header = b"define void @bad(i1 %flag, i32 %n, ptr %ptr) {\nentry:\n"
+	for body, code in (
+		(b"br i1 %flag, label %end, label %init\ninit:\n ~x: i32 = 1\n &ret\nend:\n &ret", b"native_region_mismatch"),
+		(b"br i1 %flag, label %end, label %init\ninit:\n &ref ~x: i32 = %ptr\n &ret\nend:\n &ret", b"native_region_mismatch"),
+		(b"~x: i32\n br label %entry", b"native_region_mismatch"),
+		(b'br label %"in\\6Eer"\n &if %flag { inner: &ret }', b"native_region_mismatch"),
+		(b"&if %flag { br label %right } &else { right: &ret }", b"native_region_mismatch"),
+		(b"&if %flag { br label %after }\nafter:\n &ret", b"native_region_mismatch"),
+		(b"switch i32 %n, label %init [\n i32 1, label %end\n]\ninit:\n ~x: i32\n &ret\nend:\n &ret", b"native_region_mismatch"),
+		(b"switch i32 %n, label %end[]\n ~x: i32\nend:\n &ret", b"native_region_mismatch"),
+		(b"~x: i32\n indirectbr ptr %ptr, [label %end]\nend:\n &ret", b"unsupported_native_edge"),
+		(b"invoke void @f() to label %ok unwind label %err\nok:\n ~x: i32\n &ret", b"unsupported_native_edge"),
+		(b"~x: i32 = 1\n switch i32 ~x, label %end [ i32 %n, label %end ]\nend:\n &ret", b"constant_operand_required"),
+		(b"~x: i32 = 1\n switch i32 ~x, label %end\n [ i32 ~x, label %end ]\nend:\n &ret", b"constant_operand_required"),
+		(b"&if %flag { &ret } &else { unreachable }\n ; blank\n &ret", b"instruction_after_terminator"),
+		(b"&ret\n unreachable", b"instruction_after_terminator"),
+		(b"&if %flag { &ret }", b"missing_terminator"),
+		(b"&if %flag { ~x: i32 = 0 }\n ~x = 1", b"unknown_binding"),
+		(b"&if %n { &ret }", b"condition_type_mismatch"),
+		(b"&if !!%flag { &ret }", b"invalid_condition"),
+		(b"&if { &ret }", b"missing_condition"),
+		(b"&if %flag", b"missing_arm_body"),
+		(b"&if %flag { &ret }\n &else { &ret }", b"unexpected_arm"),
+		(b"&if %flag {} &else {} &else {}", b"unexpected_arm"),
+		(b"&if true { " * 80 + b"&ret" + b" }" * 80, b"control_depth")):
+		# Each failure must withhold already staged instructions and labels.
+		result = expand(header + b" " + body + b"\n}\n")
+		if result.returncode != 1 or result.stdout or b"error[" + code + b"]" not in result.stderr or b"help:" not in result.stderr:
+			# Checking the rule prevents unrelated parsing errors from passing.
+			sys.exit(f"native_expand_conditionals: expected {code!r} for {body!r}: {result}")
+		if code == b"native_region_mismatch" and (b"note:" not in result.stderr or b"at line " not in result.stderr):
+			# Retain the branch, conflicting target and region boundary together.
+			sys.exit(f"native_expand_conditionals: incomplete jump diagnostic: {result}")
+		if body.startswith(b"&if %flag { &ret } &else") and b":3:2: note:" not in result.stderr:
+			# The whole conditional closed the block, not just its last return.
+			sys.exit(f"native_expand_conditionals: wrong terminator origin: {result}")
+
+
 def native_cli():
 	"""Check the native driver's exit status and keep both output streams distinct."""
 	driver = build / "xllc"
@@ -1948,7 +2041,7 @@ def main():
 			constants, constants_errors, native_cli, native_str, native_storage, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls):
+			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
 			continue
