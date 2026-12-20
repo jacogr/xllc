@@ -3,6 +3,8 @@
 
 &include "../diagnostics/diagnostic.xlls"
 &include "../lib/arena.xlls"
+&include "../lib/buffer.xlls"
+&include "../lib/libc.xlls"
 &include "../lib/str.xlls"
 &include "../source/scanner.xlls"
 &include "../source/source.xlls"
@@ -12,15 +14,75 @@
 
 ; Expected can point into this very record. Never move a populated parameter.
 &enum Parameter { Ordinary, Mutable, Reference, Unpack }
+; Passing follows the declared template even for a concrete instantiation.
+&enum Passing { Direct, Reference, Indirect }
+%Layout = &type { size: %Str, alignment: %Str }
 %Parameter = &type {
-	span: %Span, name_span: %Span, name: %Str, mode: i32,
+	span: %Span, name_span: %Span, name: %Str, mode: i32, passing: i32,
 	typ: %Type, abi: %Str, expected: ptr(%Type)
 }
 %Function = &type {
 	decl: i64, generics: ptr(%Generics), parameters: %Span, definition: i1,
 	body_candidate: i1, local_depth: i64, header_rewrite: i1, prologue: i1,
+	layout_start: i64, layouts: ptr(%Layout), output: %Str, indirect: i1, abi: %Str,
 	linkage: %Str, result: %Type, args: ptr(%Parameter), count: i64,
 	variadic: i1, ordinary_abi: i1, eligible: i1, implementation: ptr(%Function)
+}
+
+; Share pass one's decoded prefix choice with external parameter spelling.
+define internal i1 @name.write(&ref %Buffer ~out, %Str %base, i64 %depth, %Str %family, i64 %number) {
+	; The base includes a sigil only for values.
+	&try @buffer.append(&~out, %base)
+	~i: i64 = 0
+	; Extend beyond the longest occupied prefix in this namespace.
+	&while icmp ult i64 ~i, %depth {
+		; Each underscore selects a new prefix.
+		&try @buffer.append_byte(&~out, '_')
+		~i = add i64 ~i, 1
+	}
+	; Distinct families can safely share a numeric suffix.
+	&try @buffer.append(&~out, %family)
+	&ret @buffer.append_decimal(&~out, %number)
+}
+
+; Retain hidden names in the same arena as the resolved signature.
+define private i1 @function.hidden(&ref %Type.Parser ~parser, i64 %depth, %Str %family, i64 %ordinal, &ref %Str ~out) {
+	~parser.scratch.len = 0
+	; Use the same collision-free local prefix as ordinary parameters.
+	&try @name.write(&~parser.scratch, &s"%xllc", %depth, %family, %ordinal)
+	~out.len = ~parser.scratch.len
+	~out.data = @arena.alloc(~parser.arena, ~out.len, 1)
+	; Never retain the reusable scratch bytes themselves.
+	&try icmp ne ptr ~out.data, null
+	@memcpy(~out.data, ~parser.scratch.data, ~out.len)
+	&ret true
+}
+
+; Resolve the result and all hidden operands without consulting body uses.
+define internal i1 @function.abi(&ref %Type.Parser ~parser, &ref %Function ~fn) {
+	~fn.abi = ~fn.result.llvm
+	; Ordinary functions need no layout environment.
+	&if icmp eq ptr ~fn.generics, null { &ret true }
+	~fn.indirect = @type.runtime_sized(&~fn.result)
+	; A bare result has an independent output address before all inputs.
+	&if ~fn.indirect {
+		~fn.abi = &s"void"
+		; Keep the output name available to future materialization.
+		&try @function.hidden(&~parser, ~fn.local_depth, &s".out.", 0, &~fn.output)
+	}
+	~fn.layouts = @arena.alloc(~parser.arena, ~fn.generics[].len, &sizeof(%Layout))
+	; Every binder has a pair, including unused variables.
+	&try icmp ne ptr ~fn.layouts, null
+	~i: i64 = 0
+	; Align the environment with the stable declaration ordinals.
+	&while icmp ult i64 ~i, ~fn.generics[].len {
+		; Size precedes alignment for every variable.
+		&try @function.hidden(&~parser, ~fn.local_depth, &s".size.", ~i, &~fn.layouts[~i].size)
+		; Keep the two incoming scalar names distinct.
+		&try @function.hidden(&~parser, ~fn.local_depth, &s".align.", ~i, &~fn.layouts[~i].alignment)
+		~i = add i64 ~i, 1
+	}
+	&ret true
 }
 
 ; Read the result from the right so native modifiers cannot displace it.
@@ -73,10 +135,17 @@ define private i1 @function.result(&ref %Type.Parser ~parser, &ref %Function ~fn
 define private i1 @function.interface(&ref %Type.Parser ~parser, &ref %Parameter ~arg) {
 	; All by-value modes borrow the final inline descriptor, including pending types.
 	&if icmp ne i32 ~arg.mode, &Parameter.Reference {
+		~arg.passing = &Passing.Direct
 		~arg.abi = ~arg.typ.llvm
+		; Bare values arrive in independent caller-owned snapshot storage.
+		&if @type.runtime_sized(&~arg.typ) {
+			~arg.passing = &Passing.Indirect
+			~arg.abi = &s"ptr"
+		}
 		~arg.expected = &~arg.typ
 		&ret true
 	}
+	~arg.passing = &Passing.Reference
 	~arg.abi = &s"ptr"
 	~arg.expected = @type.address(~parser.arena, &~arg.typ, ~arg.typ.span)
 	&ret icmp ne ptr ~arg.expected, null
@@ -207,6 +276,13 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 	; Keep views restricted to the outermost reference occurrence.
 	&try @type.parse(&~parser, ~range, %ref, &~arg.typ)
 	%unpack = icmp eq i32 ~arg.mode, &Parameter.Unpack
+	; Erased values cannot supply an immutable LLVM register.
+	&if and i1 &(icmp eq i32 ~arg.mode, &Parameter.Ordinary), &(@type.runtime_sized(&~arg.typ)) {
+		; An unnamed prototype still communicates indirect passing.
+		&if or i1 ~fn.definition, &(icmp ne i64 ~arg.name.len, 0) {
+			&ret @diagnostics.error(~parser.diagnostics, ~arg.span, &s"erased_ssa_parameter", &s"bare type variable requires an addressable parameter", &s"use T ~value for a private copy or &ref T ~value to borrow storage")
+		}
+	}
 	; Named fields cannot be extracted from a scalar or an anonymous aggregate.
 	&if and i1 %unpack, &(icmp ne i32 ~arg.typ.kind, &Type.Named) {
 		&ret @diagnostics.error(~parser.diagnostics, ~range, &s"invalid_unpack_type", &s"expected named unpack type", &s"use &unpack %Type %name")
@@ -245,6 +321,7 @@ define private i1 @function.arguments(&ref %Type.Parser ~parser, &ref %Function 
 	%start = ~scan.pos
 	~span: %Span
 	~tail: %Span = @type.interior(~fn.parameters)
+	~fn.layout_start = ~tail.end
 	; Count only fixed arguments and remember the end of the last spelling.
 	&while true {
 		; Nested commas are never parameter boundaries.
@@ -258,6 +335,7 @@ define private i1 @function.arguments(&ref %Type.Parser ~parser, &ref %Function 
 		}
 		; A variadic tail has no argument descriptor or shorthand ABI.
 		&if @str.equal(@span.bytes(~parser.sources, ~span), &s"...") {
+			~fn.layout_start = ~span.start
 			~fn.variadic = true
 			~fn.eligible = false
 			&continue

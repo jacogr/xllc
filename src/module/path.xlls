@@ -190,6 +190,8 @@ define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object,
 	&if icmp eq ptr ~typ.children, null {
 		&ret @diagnostics.error(~work.inputs.diagnostics, %group, &s"missing_element_annotation", &s"opaque pointer has no element annotation", &s"annotate the pointer as ptr(T) or use explicit LLVM")
 	}
+	; Dynamic indexing needs a runtime stride before a GEP can be emitted.
+	&try @emitter.direct(&~work, ~typ.children, %group)
 	; Capture a stored pointer before evaluating any effects in the index.
 	&if and i1 %pointer, &(xor i1 %ssa, true) {
 		~loaded: %Value

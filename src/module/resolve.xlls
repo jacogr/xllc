@@ -100,13 +100,15 @@ define private i1 @resolve.function(&ref %Type.Parser ~parser, &ref %Module ~mod
 	; Finalize the result even for a declaration without parameters.
 	&try @resolve.type(&~parser, &~module, &~fn.result)
 	~i: i64 = 0
+	; Freeze the declared ABI before any body is emitted.
+	&try @function.abi(&~parser, &~fn)
 	; Finish argument types in place before exposing the interface.
 	&while icmp ult i64 ~i, ~fn.count {
 		&ref ~arg: %Parameter = &~fn.args[~i]
 		; Object and view reference expectations share these same occurrences.
 		&try @resolve.type(&~parser, &~module, &~arg.typ)
-		; A reference always emits ptr, including a view with no value spelling.
-		&if icmp ne i32 ~arg.mode, &Parameter.Reference { ~arg.abi = ~arg.typ.llvm }
+		; Only a direct operand inherits the resolved object spelling.
+		&if icmp eq i32 ~arg.passing, &Passing.Direct { ~arg.abi = ~arg.typ.llvm }
 		~i = add i64 ~i, 1
 	}
 	&ret true
@@ -133,10 +135,8 @@ define private i1 @resolve.same(&ref %Function ~left, &ref %Function ~right) {
 	~i: i64 = 0
 	; Ignore parameter names and definition-local by-value modes.
 	&while icmp ult i64 ~i, ~left.count {
-		%a = icmp eq i32 ~left.args[~i].mode, &Parameter.Reference
-		%b = icmp eq i32 ~right.args[~i].mode, &Parameter.Reference
-		; An explicit reference cannot silently become a by-value pointer.
-		&try icmp eq i1 %a, %b
+		; A borrowed address must never substitute for an independent snapshot.
+		&try icmp eq i32 ~left.args[~i].passing, ~right.args[~i].passing
 		; Assignment compatibility would incorrectly relax nested annotations.
 		&try @type.match(&~left.args[~i].typ, &~right.args[~i].typ, ~left.generics, ~right.generics)
 		~i = add i64 ~i, 1

@@ -124,7 +124,7 @@ unpack      = "&unpack" [ namedType ] local
 declaration = mutable ":" type [ "=" rhs ]
 reference   = "&ref" mutable ":" type "=" operand
 ssaDef      = local [ ":" type ] "=" (instruction | call | path | address | size)
-size        = "&sizeof" "(" type ")"
+size        = ("&sizeof" | "&alignof") "(" type ")"
 nested      = "&(" (instruction | call) ")"
 assignment  = storage "=" rhs
 access      = "." name | "[" "]" | "[" [integerType] operand "]"
@@ -254,7 +254,7 @@ Here the allocator returns generic storage. The annotated call result refines `p
 
 ### Allocation size
 
-`&sizeof(T)` is an `i64` LLVM constant expression giving the allocation stride in bytes, including ABI padding. Accept a fixed-size type, lower its annotations and leave layout to LLVM. `&sizeof(ptr(%Node))` measures a pointer. No value operands, unbounded arrays, unsized types or scalable types. Reject known unsupported forms and leave opaque native type validity to LLVM.
+For a fixed type, `&sizeof(T)` gives the allocation stride in bytes, including ABI padding. `&alignof(T)` gives its ABI alignment in bytes. Both produce `i64` LLVM constant expressions in operand positions. Accept a fixed-size type, lower its annotations and leave layout to LLVM. `&sizeof(ptr(%Node))` measures a pointer. No value operands, unbounded arrays, unsized types or scalable types. Reject known unsupported forms and leave opaque native type validity to LLVM.
 
 ```llvm
 @node_size = constant i64 &sizeof(%Node)
@@ -262,6 +262,8 @@ Here the allocator returns generic storage. The annotated call result refines `p
 ```
 
 For `%Node` substitute `ptrtoint (ptr getelementptr (%Node, ptr null, i32 1) to i64)`, without `inbounds`. A named result uses the equivalent GEP and `ptrtoint` instructions. Initial support assumes ordinary integral address-space-zero pointers and sizes representable in the target index range and `i64`. Use the intended target layout before optimization. No allocation or overflow checks are implied.
+
+Native generic functions take both values for each declared type variable in [declaration order](extensions.md#uniform-calling-convention). Querying a bare variable reads the corresponding incoming scalar. A pointer to that variable still uses the fixed pointer layout.
 
 ## Strings and characters
 

@@ -214,6 +214,8 @@ define internal i1 @call.expand(&ref %FunctionEmitter ~work, &ref %Type.Parts ~p
 ; An extended return uses the enclosing function's resolved result spelling.
 define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span ~rhs) {
 	&ref ~result: %Type = &~work.fn[].result
+	; Returning a bare value needs an independent output materialization.
+	&try @emitter.direct(&~work, &~result, ~site)
 	; A void return may not silently discard a supplied value.
 	&if @str.equal(~result.llvm, &s"void") {
 		; Diagnose surplus operands even if the operand is itself a void call.

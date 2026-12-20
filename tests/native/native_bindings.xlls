@@ -68,6 +68,13 @@ define private i1 @check(&ref %Context ~ctx, &ref %ModuleEmitter ~parent, &ref %
 	; Decode escaped label bytes before retaining a dotted name.
 	&try icmp ne ptr &(@definitions.find(&~work.definitions, &s"%entry.name")), null
 	~origin: %Span
+	~layout: %Layout
+	; Pair queries must keep both spellings alive through scratch reuse.
+	&try @type.layout(&~work, ~field[].typ, ~field[].typ[].span, &~layout.size, &~layout.alignment, zeroinitializer)
+	; The fixed pointer stride comes from the target.
+	&try @str.equal(~layout.size, &s"ptrtoint (ptr getelementptr (ptr, ptr null, i32 1) to i64)")
+	; Alignment uses the padded offset of an unpacked field.
+	&try @str.equal(~layout.alignment, &s"ptrtoint (ptr getelementptr ({ i8, ptr }, ptr null, i32 0, i32 1) to i64)")
 	; The hoisted allocation retains the parameter origin.
 	&try icmp eq i32 &(@section.lookup(&~work.allocations, 0, &~origin)), &Mapping.Generated
 	; The original declaration is the first parameter.

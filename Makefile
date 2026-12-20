@@ -43,7 +43,7 @@ bootstrap: Makefile bootstrap/xllc.py $(SOURCES)
 	$(CLANG) $(LDFLAGS) build/bootstrap/b.bc -o build/bootstrap/b
 
 # Bootstrap-only filters should not require a native linker.
-ifeq ($(findstring $(TEST),native_cli native_check native_build native_inspect native_inspect_json native_expand native_expand_module native_expand_sections native_expand_bindings native_expand_scalar native_expand_operands native_expand_paths native_expand_fields native_expand_calls native_expand_conditionals native_expand_loops native_expand_literals),$(TEST))
+ifeq ($(findstring $(TEST),native_cli native_check native_build native_inspect native_inspect_json native_expand native_expand_module native_expand_sections native_expand_bindings native_expand_scalar native_expand_operands native_expand_paths native_expand_fields native_expand_calls native_expand_conditionals native_expand_loops native_expand_literals native_generic_abi),$(TEST))
 test: build/xllc
 endif
 

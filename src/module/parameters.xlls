@@ -15,6 +15,12 @@
 ; Decode only definitions. Ordinary uses, including forward uses, add no key.
 define internal i1 @ssa.define(&ref %FunctionEmitter ~work, %Str %name, ptr(%Type) %typ, %Span %site, i32 %kind) {
 	&unpack %name
+	~annotation: ptr(%Type) = %typ
+	; Native definitions can lack types, but typed SSA values must be direct.
+	&if icmp ne ptr ~annotation, null {
+		; An assertion cannot give erased storage an SSA representation.
+		&try @emitter.direct(&~work, ~annotation, %site)
+	}
 	; A malformed lone sigil has no payload to decode or extend.
 	&if icmp ult i64 %name.len, 2 {
 		&ret @diagnostics.error(~work.inputs.diagnostics, %site, &s"missing_local_name", &s"missing local name", &s"provide a name after the local sigil")
@@ -180,8 +186,8 @@ define private i1 @parameter.bind(&ref %FunctionEmitter ~work, &ref %Parameter ~
 	~storage: %Storage
 	~storage.type = &~arg.typ
 	~storage.address = ~incoming
-	; A reference already carries the object's address, including for views.
-	&if icmp eq i32 ~arg.mode, &Parameter.Mutable {
+	; References and caller snapshots already carry the object address.
+	&if icmp eq i32 ~arg.passing, &Passing.Direct {
 		; A by-value parameter instead exposes the initialized copy.
 		&try @parameter.copy(&~work, &~arg, ~incoming, &~storage.address)
 	}

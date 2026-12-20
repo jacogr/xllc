@@ -37,20 +37,13 @@
 	layout_state: ptr(i8), flow: %Flow, next_temp: i64, next_label: i64, next_literal: i64
 }
 
-; Share pass one's decoded prefix choice with external parameter spelling.
-define internal i1 @name.write(&ref %Buffer ~out, %Str %base, i64 %depth, %Str %family, i64 %number) {
-	; The base includes a sigil only for values.
-	&try @buffer.append(&~out, %base)
-	~i: i64 = 0
-	; Extend beyond the longest occupied prefix in this namespace.
-	&while icmp ult i64 ~i, %depth {
-		; Each underscore selects a new prefix.
-		&try @buffer.append_byte(&~out, '_')
-		~i = add i64 ~i, 1
+; Reject operations which would otherwise print a missing LLVM value type.
+define internal i1 @emitter.direct(&ref %FunctionEmitter ~work, &ref %Type ~typ, %Span %site) {
+	; Fixed values and native operands keep their existing validation paths.
+	&if @type.runtime_sized(&~typ) {
+		&ret @diagnostics.error(~work.inputs.diagnostics, %site, &s"erased_value", &s"bare type variable has no direct LLVM value", &s"use a pointer or a reference to the object and operate on its address")
 	}
-	; Distinct families can safely share a numeric suffix.
-	&try @buffer.append(&~out, %family)
-	&ret @buffer.append_decimal(&~out, %number)
+	&ret true
 }
 
 ; Freeze a nonempty scratch spelling for the remaining function lifetime.

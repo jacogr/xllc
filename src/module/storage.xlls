@@ -78,6 +78,8 @@ define internal i1 @storage.finish(&ref %FunctionEmitter ~work, &ref %Storage ~o
 		&if icmp eq i32 ~object.type[].kind, &Type.View {
 			&ret @diagnostics.error(~work.inputs.diagnostics, ~site, &s"invalid_view_access", &s"cannot load an entire view", &s"select an element or use its address")
 		}
+		; An erased object is addressable but cannot supply an SSA load.
+		&try @emitter.direct(&~work, ~object.type, ~site)
 		~out.type = ~object.type
 	}
 	~out.value = %dest
@@ -97,8 +99,11 @@ define internal i1 @storage.finish(&ref %FunctionEmitter ~work, &ref %Storage ~o
 		; Ordinary storage reads never inherit consumer volatility.
 		&try @buffer.append(&~work.scratch, &s" = load ")
 	}
-	; Both instructions operate on the lowered object type.
-	&try @buffer.append(&~work.scratch, ~element[].llvm)
+	~base: %Str = ~element[].llvm
+	; Address identity needs only a zero byte offset for an erased object.
+	&if @type.runtime_sized(~element) { ~base = &s"i8" }
+	; Direct loads use their resolved value spelling.
+	&try @buffer.append(&~work.scratch, ~base)
 	; The storage operand is always an opaque LLVM pointer.
 	&try @buffer.append(&~work.scratch, &s", ptr ")
 	; Use the captured address without resolving the binding again.
