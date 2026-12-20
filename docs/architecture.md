@@ -254,3 +254,28 @@ Index line starts in the final output. Convert a located LLVM diagnostic to a by
 Use a shared internal path from source to LLVM text to `llvm-as`. The Python executable exposes **only `build`**. It returns bitcode through the requested output file. Native Stage 2 exposes the [command and diagnostic contracts](tooling.md). Its `inspect` stops after declaration collection, `expand` after emission and `check` after verification without a persistent artifact. Keep optimization and native linking in the build system.
 
 Stage 2 builds diagnostics from source spans and related declarations before choosing a terminal or JSON renderer. Keep an association between generated fragments and source spans through entry-block reordering. Stage 1 fails fast with the original assembler error or a basic translation error, located when available.
+
+### V1 host selection
+
+Starting in V1, Make selects one checked-in root for the host that will run the resulting compiler. Each root includes its platform implementation and the common `src/xllc.xlls` entry point in that order. Use the same selected root for compiler inspection, expansion, checking, building and bootstrap comparisons. Existing relative includes and pass 1 resolve the interfaces in one module. No generated sources or Python changes are required.
+
+| Host | Compiler root | Platform implementation |
+|---|---|---|
+| macOS | `src/xllc-darwin.xlls` | `src/lib/platform/darwin.xlls` |
+| Linux with glibc | `src/xllc-linux.xlls` | `src/lib/platform/linux.xlls` |
+
+Each implementation initially defines only `@system.errno()`, loading an `i32` via `@__error()` on Darwin or `@__errno_location()` on glibc. Capture the error immediately after failure. Keep shared declarations and the constants actually used in `lib/libc.xlls`. On the initial 64-bit hosts these include `ENOENT` (2), `EINTR` (4) and `EACCES` (13). Check ABI assumptions when adding hosts. Use opaque libc streams and keep stream helpers in `lib/file.xlls`.
+
+### V1 process execution
+
+Resolve `llvm-as` from `LLVM_BIN` when set or search `PATH` otherwise. The assembler layer prepares a null-terminated argument vector for `llvm-as -o -`. Write the completed module to a `tmpfile()` stream, check the write, flush and seek to the beginning. The caller supplies and retains ownership of stdin and stdout descriptors. Use `/dev/null` for `check` and a pending destination file for `build`. Release acquired streams on every return through an owning wrapper.
+
+Keep `lib/process.xlls` synchronous and independent of compiler state. `@process.run` takes the argument vector, input and output descriptors and a result reference. It owns a second temporary stream for stderr. Return the captured bytes in a caller-owned buffer alongside the result kind, code and failed operation.
+
+- Prepare arguments and resources before `fork`. Keep redirection sources distinct from descriptors 0–2. In the child use `dup2` and `execvp`, preventing original descriptors from leaking into the executed tool. Keep the original error descriptor available through launch.
+- On child setup or execution failure, save `errno`, write a private fixed-size record containing magic, operation and error to the original error descriptor, then call `_exit(127)`. Handle interrupted and partial writes. Avoid allocation and diagnostic formatting in the child.
+- Wait for the specific child with `waitpid` and zero options. Retry interrupted waits. On both initial hosts the low seven bits are zero for normal exit, 127 for a special status requiring further handling, otherwise the terminating signal. Extract the normal exit code from bits 8–15.
+- Seek and read stderr after termination. Only consume a launch record on exit 127 with exact size, magic, known child operation and valid error. Exit 127 alone proves nothing. Preserve ordinary tool failures and never infer a system error from an incomplete record. The protocol assumes a cooperating tool and cannot distinguish an exact imitation.
+- Report `Exited` with the exit code, `Signaled` with the signal or `Failed` with the operation and system error. Include parent failures such as stream creation, fork, wait and capture errors. The assembler layer renders diagnostics, including the attempted executable and relevant configuration.
+
+Exercise explicit arguments with spaces, missing tools, ordinary exit 127, signal termination, captured diagnostics and cleanup. Keep the process tests independent of LLVM message wording.
