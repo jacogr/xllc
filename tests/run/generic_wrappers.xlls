@@ -1,0 +1,41 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Return an annotation whose inner T belongs to this callee.
+&generic T
+define ptr({ptr(T)}) @wrap(ptr(T) %x) {
+	&ret null
+}
+
+; Recover the pointee layout through the returned struct.
+&generic U
+define i64 @measure(ptr({ptr(U)}) %p) {
+	&ret &sizeof(U)
+}
+
+; Retain the same evidence inside a packed struct containing a vector.
+&generic T
+define ptr(<{i8, <2 x ptr(T)>}>) @packed(ptr(T) %x) {
+	&ret null
+}
+
+; Recover a type from a later field below both native wrappers.
+&generic U
+define i64 @measure_packed(ptr(<{i8, <2 x ptr(U)>}>) %p) {
+	&ret &sizeof(U)
+}
+
+; The caller's T is i16, but both nested calls bind their own T to i32.
+&generic T
+define i64 @outer(ptr(T) %p, ptr(i32) %arg) {
+	%plain = @measure(@wrap(%arg))
+	; Distinguish a stale inner T from the expected four-byte result.
+	&if icmp ne i64 %plain, 4 { &ret %plain }
+	&ret @measure_packed(@packed(%arg))
+}
+
+; Null pointers are sufficient because this test observes only the layout pairs.
+define i32 @main() {
+	%size = @outer<i16>(null, null)
+	&ret trunc i64 %size to i32
+}

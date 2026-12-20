@@ -181,6 +181,38 @@ class Types:
 			self.cache[text] = Type(text, b"ptr", "pointer", (child,))
 		return self.cache[text]
 
+	def address_type(self, info):
+		"""A view supplies an element address while a fixed array retains its extent."""
+		if info.kind == "view":
+			# Views have no addressable whole-array object.
+			info = info.element
+		return self.pointer(info)
+
+	def substitute(self, info, bindings):
+		"""Apply one simultaneous substitution to the managed return annotation."""
+		if info.source in bindings:
+			# Captured subtrees belong to the caller, even when variable names overlap.
+			return bindings[info.source]
+		if not bindings or not info.children:
+			# Native leaves and opaque pointers keep their spelling.
+			return info
+		children = []
+		for child in info.children:
+			# Visit every position that contributed evidence, including native wrappers.
+			children.append(self.substitute(child, bindings))
+		if tuple(children) == info.children:
+			# Reuse unchanged syntax and its original formatting.
+			return info
+		if info.kind == "pointer":
+			# Preserve each surrounding pointer layer for subsequent storage access.
+			return self.pointer(children[0])
+		inner = b", ".join(child.source for child in children)
+		if info.count is not None:
+			# Fixed arrays and vectors retain their extent, including zero.
+			inner = str(info.count).encode() + b" x " + inner
+		# Rebuild the original wrapper around the already substituted caller types.
+		return self.get(info.source[:1] + inner + info.source[-1:], info.kind == "view")
+
 	def parse(self, text):
 		"""Lower balanced wrappers once while retaining ordered source children."""
 		parts = pieces(text, 0, len(text))
@@ -566,6 +598,22 @@ def bare_call(text):
 	return None
 
 
+def match_type(formal, actual, bindings):
+	"""Bind variables at matching positions in consistent bootstrap inputs."""
+	if actual is None:
+		# Unknown operands leave all variables available for later evidence.
+		return
+	if formal.source in bindings:
+		# At a variable even an opaque pointer is a complete, sized subtree.
+		bindings[formal.source] = actual
+		return
+	if formal.kind == actual.kind and formal.count == actual.count:
+		# An opaque pointer has no children, so it cannot reveal a pointee.
+		for expected, supplied in zip(formal.children, actual.children):
+			# Match corresponding children only, without searching unrelated subtrees.
+			match_type(expected, supplied, bindings)
+
+
 class Function:
 	"""Buffer one definition while tracking SSA annotations separately from storage."""
 
@@ -658,7 +706,7 @@ class Function:
 			width = self.ssa.get(value, self.types.get(b"i64")).llvm
 		return width + b" " + value
 
-	def resolve(self, path, dest=None):
+	def resolve(self, path, dest=None, inspect=False):
 		"""Traverse storage in order, loading intermediate pointers but never the target."""
 		parts = pieces(path, 0, len(path))
 		root = path[parts[0]]
@@ -686,6 +734,10 @@ class Function:
 					# LLVM's opaque pointers carry no usable GEP element type.
 					raise ValueError(f"missing element annotation for {path!r}")
 				element = info.element
+				if inspect:
+					# The index value cannot affect the selected element type.
+					info = element
+					continue
 				if info.kind == "pointer" and (i > 1 or root.startswith(b"~")):
 					# Read the current pointer before evaluating the index expression.
 					address = self.load((info, address))
@@ -697,6 +749,9 @@ class Function:
 					# The pointer or reference view already points at element zero.
 					base = element.llvm
 				info = element
+			if inspect:
+				# Field lookup needs no address computation during discovery.
+				continue
 			target = None
 			if i == len(parts) - 1:
 				# A named address can use the last GEP directly.
@@ -707,12 +762,10 @@ class Function:
 	def address(self, path, dest):
 		"""Take the final address without loading, naming a bare slot via identity GEP."""
 		info, address = self.resolve(path, dest)
-		if info.kind == "view":
-			# A view's address points at its first element, never a whole array.
-			info = info.element
 		if dest:
-			# Later indexing must recover the selected object's annotated type.
-			self.ssa[dest] = self.types.pointer(info)
+			# Discovery and emission use the same normalized reference shape.
+			self.ssa[dest] = self.types.address_type(info)
+			info = self.ssa[dest].element
 			if address != dest:
 				# LLVM has no bare SSA alias instruction.
 				address = self.emit(b"getelementptr " + info.llvm + b", ptr " + address + b", i64 0", dest)
@@ -723,34 +776,77 @@ class Function:
 		info, address = slot
 		return b"store " + info.llvm + b" " + value + b", ptr " + address
 
-	def call(self, site, dest=None, standalone=False):
-		"""Lower a bare direct call using only its previously collected interface."""
+	def evidence(self, text):
+		"""Discover annotated argument types without executing calls or indices."""
+		site = bare_call(text)
+		if site:
+			# Nested calls have independent bindings and a substituted return type.
+			return self.call_info(site)[-1]
+		if text.startswith(b"&("):
+			# A wrapped call supplies evidence just like a direct call.
+			inner = pieces(text, 2, len(text) - 1)
+			return self.evidence(text[inner[0].start:inner[-1].stop])
+		if text.startswith((b"&~", b"&%")):
+			# An address preserves the selected object's entire pointer depth.
+			info, _ = self.resolve(text[1:], inspect=True)
+			return self.types.address_type(info)
+		if text.startswith(b"~") or indexed(text):
+			# A storage read has the selected type without emitting its load.
+			info, _ = self.resolve(text, inspect=True)
+			return info
+		# Unknown SSA results, raw instructions and untyped literals give no evidence.
+		return self.ssa.get(text)
+
+	def call_info(self, site):
+		"""Resolve all call-local bindings before emitting the first argument."""
 		name, group, explicit = site
 		signature = self.calls.get(name)
 		if not signature or not signature["eligible"]:
 			# Native calls retain their own calling convention and ABI attributes.
 			raise ValueError(f"unavailable shorthand signature for {name!r}")
-		type_args = []
-		if explicit is not None:
-			# Split only the outer list so aggregate types remain intact.
-			type_args = list(spans(explicit, 1, len(explicit) - 1, b","))
-		if len(type_args) != len(signature["layouts"]):
-			# No partial bindings or inference are available in the explicit call path.
-			raise ValueError(f"wrong type argument count for {name!r}")
 		args = list(spans(group, 1, len(group) - 1, b","))
 		if len(args) != len(signature["abi"]):
 			# Never silently truncate extra arguments and their side effects.
 			raise ValueError(f"wrong argument count for {name!r}")
+		bindings = dict.fromkeys(signature["layouts"])
+		if explicit is not None:
+			# An explicit list must still supply every variable in declaration order.
+			type_args = list(spans(explicit, 1, len(explicit) - 1, b","))
+			if len(type_args) != len(bindings):
+				# Partial explicit lists cannot fall back to inference.
+				raise ValueError(f"wrong type argument count for {name!r}")
+			for variable, span in zip(bindings, type_args):
+				# Interpret the entire supplied type in the caller's context.
+				bindings[variable] = self.types.get(explicit[span])
+		elif bindings:
+			# Later arguments may supply evidence missing from an opaque earlier one.
+			for arg, param in zip(args, signature["args"]):
+				# Reference parameters match the address supplied by the caller.
+				formal = param["type"]
+				if param["mode"] == b"&ref":
+					# A pointer slot has one more layer than its stored pointer.
+					formal = self.types.address_type(formal)
+				match_type(formal, self.evidence(group[arg]), bindings)
+		for variable, actual in bindings.items():
+			# Layouts are mandatory even for variables unused in the callee body.
+			if actual is None:
+				# Fail before caller state changes or an incomplete LLVM call is emitted.
+				raise ValueError(f"missing layout for {variable!r} in {name!r}")
+		result = self.types.substitute(signature["result"], bindings)
+		return signature, args, bindings, result
+
+	def call(self, site, dest=None, standalone=False):
+		"""Materialize ordinary arguments once in source order, then forward layouts."""
+		name, group, _ = site
+		signature, args, bindings, info = self.call_info(site)
 		values = []
 		for arg, abi in zip(args, signature["abi"]):
-			# Complete each argument, including any nested calls, before its successor.
+			# Finish each argument, including any nested calls, before its successor.
 			values.append(abi + b" " + self.materialize(group[arg]))
-		for span in type_args:
-			# Append target-dependent layout values in the declared variable order.
-			actual = self.types.get(explicit[span])
-			values.append(b"i64 " + layout_value(actual, b"&sizeof"))
-			values.append(b"i64 " + layout_value(actual, b"&alignof"))
-		info = signature["result"]
+		for actual in bindings.values():
+			# Only bare caller variables forward runtime pairs. Pointers use LLVM layout.
+			values.append(b"i64 " + layout_value(actual, b"&sizeof", self.layouts))
+			values.append(b"i64 " + layout_value(actual, b"&alignof", self.layouts))
 		line = b"call " + info.llvm + b" " + name + b"(" + b", ".join(values) + b")"
 		if info.llvm == b"void":
 			# Only a standalone call can consume a void result.
