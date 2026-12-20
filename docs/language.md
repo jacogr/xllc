@@ -130,7 +130,8 @@ assignment  = storage "=" rhs
 access      = "." name | "[" "]" | "[" [integerType] operand "]"
 path        = mutable { access } | local "[" [ [integerType] operand ] "]" { access }
 address     = "&" path
-call        = global "(" [ argument { "," argument } [ "," ] ] ")"
+typeArgs    = "<" type { "," type } [ "," ] ">"
+call        = global [ typeArgs ] "(" [ argument { "," argument } [ "," ] ] ")"
 argument    = operand | call
 rhs         = operand | instruction | call
 condition   = [ "!" ] rhs
@@ -301,6 +302,8 @@ Use type-first parameters in signatures and name-first declarations in bodies. T
 %len = @strlen(@get_filename(&~ctx))
 &ret @find_variable(&~ctx, %name)
 ```
+
+Native direct calls to generic functions require a complete concrete type list, for example `@check<%Item, i16>(&~item, &~word)`. Supply one type per variable in declaration order, even for unused variables. The compiler checks the substituted annotations and appends the [layout pairs](extensions.md#uniform-calling-convention) after the ordinary arguments. Substitution permits up to 64 nested dependent wrappers and 65,536 rebuilt child slots per call. Use explicit LLVM calls for signatures that require indirect by-value arguments or results.
 
 Bare calls are supported as standalone statements, initializers, assignments, conditions, returns and nested arguments. Lookup determines the return type and each argument's LLVM type, including integer width, character width and the named type for a slice. Evaluate arguments left to right. Calls may consume an ordinary SSA value with no local annotation. Bind a named SSA result to the callee's return annotation. A standalone call can discard a non-void result while preserving its true call type. Assign every discarded non-void result a fresh named temporary so it consumes no numeric SSA ID.
 

@@ -6,12 +6,15 @@
 &include "../lib/str.xlls"
 &include "../source/scanner.xlls"
 &include "../source/span.xlls"
+&include "annotations.xlls"
+&include "constants.xlls"
 &include "edits.xlls"
 &include "emitter.xlls"
 &include "functions.xlls"
 &include "module.xlls"
 &include "section.xlls"
 &include "storage.xlls"
+&include "substitution.xlls"
 &include "type.xlls"
 
 ; Report a use together with the original interface that constrains it.
@@ -35,10 +38,29 @@ define private i1 @call.describe(&ref %FunctionEmitter ~work, &ref %Type ~typ) {
 		&if icmp eq i32 ~typ.kind, &Type.Pointer {
 			; The element occurrence retains its original source type.
 			&try @buffer.append(&~work.scratch, &s"ptr(")
-			; Preserve nested pointer annotations and named identities.
-			&try @buffer.append(&~work.scratch, @span.bytes(~work.inputs.sources, ~typ.children[].span))
+			; Render the substituted child even when its template spelled ptr(T).
+			&try @call.describe(&~work, ~typ.children)
 			&ret @buffer.append(&~work.scratch, &s")")
 		}
+	}
+	; Fixed wrappers retain their delimiters and counts. Only nested pointer
+	; annotations can contain variables in these direct value types.
+	&if icmp ne i64 ~typ.len, 0 {
+		~gap: %Span = ~typ.span
+		~i: i64 = 0
+		; Wrapper members keep their own template ranges across substitution.
+		&while icmp ult i64 ~i, ~typ.len {
+			&ref ~child: %Type = &~typ.children[~i]
+			~gap.end = ~child.span.start
+			; Copy the source prefix up to the next member.
+			&try @buffer.append(&~work.scratch, @span.bytes(~work.inputs.sources, ~gap))
+			; Descend through the actual bound annotation.
+			&try @call.describe(&~work, &~child)
+			~gap.start = ~child.span.end
+			~i = add i64 ~i, 1
+		}
+		~gap.end = ~typ.span.end
+		&ret @buffer.append(&~work.scratch, @span.bytes(~work.inputs.sources, ~gap))
 	}
 	; A null literal carries an opaque pointer with a literal use span.
 	&if icmp eq i32 ~typ.kind, &Type.Pointer { &ret @buffer.append(&~work.scratch, &s"ptr") }
@@ -66,17 +88,26 @@ define private i1 @call.mismatch(&ref %FunctionEmitter ~work, %Span %site, %Span
 }
 
 ; Report the two counts before emitting any argument prerequisites.
-define private i1 @call.arity(&ref %FunctionEmitter ~work, &ref %Function ~fn, %Span %site, i64 %count) {
+define private i1 @call.arity(&ref %FunctionEmitter ~work, %Span %decl, %Span %site, i64 %expected, i64 %count, i1 %types) {
 	~work.scratch.len = 0
 	; Show the fixed count even for a parameterless function.
 	&try @buffer.append(&~work.scratch, &s"expected ")
-	; Use the resolved signature's fixed parameter count.
-	&try @buffer.append_decimal(&~work.scratch, ~fn.count)
+	; The two lists have independent arities and corrections.
+	&try @buffer.append_decimal(&~work.scratch, %expected)
+	; Distinguish the type list from the ordinary argument list.
+	&if %types {
+		; Keep the actual count and expected count in the same diagnostic.
+		&try @buffer.append(&~work.scratch, &s" type")
+	}
 	; Separate the expected count from the caller's count.
 	&try @buffer.append(&~work.scratch, &s" arguments, got ")
 	; Ignore a permitted trailing comma when reporting the actual count.
 	&try @buffer.append_decimal(&~work.scratch, %count)
-	&ret @call.error(&~work, %site, ~fn.parameters, &s"wrong_arity", @buffer.view(&~work.scratch), &s"match the declared parameter list")
+	; Point at the generic directive for type list errors.
+	&if %types {
+		&ret @call.error(&~work, %site, %decl, &s"wrong_type_arity", @buffer.view(&~work.scratch), &s"supply one type per generic parameter in declaration order")
+	}
+	&ret @call.error(&~work, %site, %decl, &s"wrong_arity", @buffer.view(&~work.scratch), &s"match the declared parameter list")
 }
 
 ; Compare known annotations before erasure. An untyped literal cannot supply
@@ -93,13 +124,63 @@ define private i1 @call.matches(&ref %Type ~expected, &ref %Value ~actual) {
 	&ret @operand.member(%word, &s"undef poison zeroinitializer")
 }
 
+; Count the whole list before resolving any type or evaluating any argument.
+define private i1 @call.explicit(&ref %FunctionEmitter ~work, &ref %Substitution ~env, &ref %Scanner ~scan) {
+	~count: i64
+	; Nested wrappers and aggregate members remain single type arguments.
+	&try @type.count_list(&~scan, &~count)
+	; A partial list cannot ask inference to complete the remaining positions.
+	&if icmp ne i64 ~count, ~env.scope[].len {
+		&ret @call.arity(&~work, ~env.scope[].site, ~env.site, ~env.scope[].len, ~count, true)
+	}
+	~env.args = @arena.alloc(&~work.arena, ~count, &sizeof(%TypeArgument))
+	; Keep every pair independent of scratch and nested replacement stack growth.
+	&try icmp ne ptr ~env.args, null
+	~i: i64 = 0
+	; Bind against the caller's context before entering the callee template.
+	&while icmp ult i64 ~i, ~count {
+		~span: %Span
+		; Retain the supplied type as the origin of both layout scalars.
+		&try @scanner.element(&~scan, &~span)
+		&ref ~arg: %TypeArgument = &~env.args[~i]
+		; Resolve counts, named identities and nested pointer annotations.
+		&try @annotation.type(&~work, ~span, false, &~arg.typ)
+		; Forwarding caller variables requires the later generic completion pass.
+		&if ~arg.typ[].has_variables {
+			&ret @call.error(&~work, ~span, ~env.scope[].data[~i].span, &s"generic_forwarding_unavailable", &s"cannot forward a type variable in this call", &s"supply a concrete type or use a native LLVM call with explicit layouts")
+		}
+		; Request both components even for an unused declaration parameter.
+		&try @type.layout(&~work, ~arg.typ, ~span, &~arg.layout.size, &~arg.layout.alignment, zeroinitializer)
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
+; Direct lowering cannot silently change the ABI of an erased value or result.
+define private i1 @call.direct(&ref %FunctionEmitter ~work, &ref %Function ~fn, %Span %site) {
+	; Known concrete type arguments still require an independent output address.
+	&if ~fn.indirect {
+		&ret @call.error(&~work, %site, ~fn.result.span, &s"indirect_call_result", &s"generic result requires independent storage", &s"use a native LLVM call with an output address before the ordinary arguments")
+	}
+	~i: i64 = 0
+	; Refuse snapshot parameters before emitting any child expression.
+	&while icmp ult i64 ~i, ~fn.count {
+		; A reference may borrow an address, while a value needs a private copy.
+		&if icmp eq i32 ~fn.args[~i].passing, &Passing.Indirect {
+			&ret @call.error(&~work, %site, ~fn.args[~i].span, &s"indirect_call_argument", &s"generic value argument requires a snapshot", &s"use a native LLVM call with a private copy or declare a reference parameter")
+		}
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
 ; Materialize a complete argument before appending its stable replacement.
-define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %Function ~fn, &ref %Scanner ~scan, %Span %site) {
+define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %Function ~fn, &ref %Substitution ~env, &ref %Scanner ~scan, %Span %site) {
 	~count: i64
 	; Validate list syntax and rewind before any side effects.
 	&try @type.count_list(&~scan, &~count)
 	; Neither missing nor surplus operands may index the parameter array.
-	&if icmp ne i64 ~count, ~fn.count { &ret @call.arity(&~work, &~fn, %site, ~count) }
+	&if icmp ne i64 ~count, ~fn.count { &ret @call.arity(&~work, ~fn.parameters, %site, ~fn.count, ~count, false) }
 	~edits: %Edits = zeroinitializer
 	~edits.staged = &~work.replacements
 	~i: i64 = 0
@@ -109,16 +190,19 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %Function ~f
 		; The bounded scanner preserves the original argument location.
 		&try @scanner.element(&~scan, &~arg)
 		&ref ~param: %Parameter = &~fn.args[~i]
+		~expected: ptr(%Type)
+		; Substitute the normalized address shape for references and views.
+		&try @type.substitute(&~work, &~env, ~param.expected, &~expected)
 		~value: %Value
 		; Check the result here so a mismatch can cite the parameter declaration.
 		&try @value.materialize(&~work, ~arg, null, zeroinitializer, &~value)
 		; Compare against the finalized pointer expectation for a reference.
-		&if !@call.matches(~param.expected, &~value) {
+		&if !@call.matches(~expected, &~value) {
 			; Never silently take the address of a value argument.
 			&if icmp eq i32 ~param.mode, &Parameter.Reference {
-				&ret @call.mismatch(&~work, ~arg, ~param.span, ~param.expected, &~value, &s"invalid_reference_argument", &s"pass a matching pointer or take the address of storage with &")
+				&ret @call.mismatch(&~work, ~arg, ~param.span, ~expected, &~value, &s"invalid_reference_argument", &s"pass a matching pointer or take the address of storage with &")
 			}
-			&ret @call.mismatch(&~work, ~arg, ~param.span, ~param.expected, &~value, &s"argument_type_mismatch", &s"use a compatible value or an explicit LLVM conversion")
+			&ret @call.mismatch(&~work, ~arg, ~param.span, ~expected, &~value, &s"argument_type_mismatch", &s"use a compatible value or an explicit LLVM conversion")
 		}
 		; Nested calls have already restored their own marks.
 		&try @edits.replace(&~edits, ~arg, ~value.value)
@@ -127,11 +211,37 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %Function ~f
 	&ret true
 }
 
+; Keep layout arguments after all source arguments, including for nullary calls.
+define private i1 @call.layouts(&ref %FunctionEmitter ~work, &ref %Substitution ~env, i64 %count) {
+	~i: i64 = 0
+	; Preserve declaration order independently of variable usage in the body.
+	&while icmp ult i64 ~i, ~env.scope[].len {
+		&ref ~arg: %TypeArgument = &~env.args[~i]
+		%site = ~arg.typ[].span
+		; A first pair without preceding value operands needs no comma.
+		&if or i1 &(icmp ne i64 %count, 0), &(icmp ne i64 ~i, 0) {
+			; The separator belongs to the following type argument.
+			&try @section.generated(&~work.body, &s", ", %site)
+		}
+		; The first scalar is the target allocation stride.
+		&try @section.generated(&~work.body, &s"i64 ", %site)
+		; Reuse the resolved constant expression without recalculating it.
+		&try @section.generated(&~work.body, ~arg.layout.size, %site)
+		; The next scalar always uses the same width.
+		&try @section.generated(&~work.body, &s", i64 ", %site)
+		; Keep the alignment associated with the same source type.
+		&try @section.generated(&~work.body, ~arg.layout.alignment, %site)
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
 ; Emit the callee and its retained ABI spellings only after all children finish.
-define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %Function ~fn, %Str %name, %Span %site, i64 %mark, &unpack %Str %dest, i1 %discard, &ref %Value ~out) {
-	~out.type = &~fn.result
+define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %Function ~fn, &ref %Substitution ~env, %Str %name, %Span %site, i64 %mark, &unpack %Str %dest, i1 %discard, &ref %Value ~out) {
+	; Preserve the instantiated source result for later uses of the same SSA name.
+	&try @type.substitute(&~work, &~env, &~fn.result, &~out.type)
 	; Void calls have no destination, even when used as standalone statements.
-	&if !@str.equal(~fn.result.llvm, &s"void") {
+	&if !@str.equal(~fn.abi, &s"void") {
 		~out.value = %dest
 		; Discarded results still need a private name to preserve LLVM slot numbers.
 		&if icmp eq i64 %dest.len, 0 {
@@ -146,7 +256,7 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %Function ~fn, %S
 	; Shorthand is restricted to ordinary direct calls.
 	&try @section.generated(&~work.body, &s"call ", %site)
 	; Use the actual result even when the caller ignores it.
-	&try @section.generated(&~work.body, ~fn.result.llvm, %site)
+	&try @section.generated(&~work.body, ~fn.abi, %site)
 	; Keep the callee distinct from its result type.
 	&try @section.generated(&~work.body, &s" ", %site)
 	; Use the source global spelling.
@@ -170,6 +280,11 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %Function ~fn, %S
 		&try @section.generated(&~work.body, ~entry.value, ~entry.site)
 		~i = add i64 ~i, 1
 	}
+	; Ordinary calls retain exactly their existing argument list.
+	&if icmp ne ptr ~env.scope, null {
+		; Layouts follow source values and never affect stack offsets.
+		&try @call.layouts(&~work, &~env, ~fn.count)
+	}
 	; Close the generated call before resuming the parent expression.
 	&try @section.generated(&~work.body, &s")", %site)
 	; Statements and named definitions already own their source suffix.
@@ -179,10 +294,23 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %Function ~fn, %S
 
 ; Resolve the signature first and own all temporary state until replay ends.
 define internal i1 @call.expand(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, %Span %site, %Str %dest, i1 %discard, &ref %Value ~out) {
-	; A shorthand call must consume the entire expression.
-	&if icmp ne i64 ~parts.len, 2 { &ret @emit.unsupported(~work.inputs.diagnostics, %site) }
-	%group = @span.bytes(~work.inputs.sources, ~parts.first[1])
+	; A complete call has one argument group and optionally a type group.
+	%explicit = icmp eq i64 ~parts.len, 3
+	&if %explicit {
+		%types = @span.bytes(~work.inputs.sources, ~parts.first[1])
+		&unpack %types
+		; A second value group cannot stand in for a type list.
+		&if icmp ne i8 %types.data[0], '<' { &ret @emit.unsupported(~work.inputs.diagnostics, %site) }
+	} &elif icmp ne i64 ~parts.len, 2 {
+		; Reject trailing units instead of dropping part of the expression.
+		&ret @emit.unsupported(~work.inputs.diagnostics, %site)
+	}
+	%group = @span.bytes(~work.inputs.sources, ~parts.last)
 	&unpack %group
+	; A type list must be followed by a value group even on a nullary call.
+	&if icmp eq i8 %group.data[0], '<' {
+		&ret @diagnostics.error(~work.inputs.diagnostics, ~parts.last, &s"missing_call_arguments", &s"missing call argument list", &s"add parentheses after the type arguments")
+	}
 	; A global reference alone is not an argument list.
 	&if icmp ne i8 %group.data[0], '(' { &ret @emit.unsupported(~work.inputs.diagnostics, %site) }
 	%name = @span.bytes(~work.inputs.sources, ~parts.first[0])
@@ -197,16 +325,37 @@ define internal i1 @call.expand(&ref %FunctionEmitter ~work, &ref %Type.Parts ~p
 	&if or i1 &(xor i1 ~fn[].eligible, true), &(icmp eq i8 %name.data[1], '"') {
 		&ret @call.error(&~work, ~parts.first[0], %decl, &s"ineligible_call", &s"cannot reproduce this call interface in shorthand", &s"use a native LLVM call with its full ABI")
 	}
+	~env: %Substitution = zeroinitializer
+	~env.scope = ~fn[].generics
+	; Only a generic signature can consume an explicit type group.
+	&if icmp ne ptr ~env.scope, null {
+		; Direct calls currently require a complete concrete type list.
+		&if !%explicit {
+			&ret @call.error(&~work, ~parts.first[0], ~env.scope[].site, &s"missing_type_arguments", &s"missing generic type arguments", &s"add a complete type list before the arguments, for example @name<i32>(...)")
+		}
+		~env.site = ~parts.first[1]
+		~env.remaining = &Substitution.MaxNodes
+		~types: %Scanner = @scanner.init(~work.inputs.sources, ~work.inputs.diagnostics, @type.interior(~env.site))
+		%bound = @call.explicit(&~work, &~env, &~types)
+		@scanner.destroy(&~types)
+		; Release the delimiter stack even after a failed layout query.
+		&try %bound
+		; Only direct values and borrowed addresses are materializable here.
+		&try @call.direct(&~work, ~fn, %site)
+	} &elif %explicit {
+		; Even an empty type list is unexpected on an ordinary function.
+		&ret @call.error(&~work, ~parts.first[1], %decl, &s"unexpected_type_arguments", &s"function has no generic parameters", &s"remove the angle-bracketed type list")
+	}
 	; A void instruction cannot supply a replacement operand.
-	&if and i1 &(xor i1 %discard, true), &(@str.equal(~fn[].result.llvm, &s"void")) {
+	&if and i1 &(xor i1 %discard, true), &(@str.equal(~fn[].abi, &s"void")) {
 		&ret @call.error(&~work, %site, ~fn[].result.span, &s"void_value", &s"void call used as a value", &s"call the function as a standalone statement")
 	}
 	%mark = ~work.replacements.len
-	~scan: %Scanner = @scanner.init(~work.inputs.sources, ~work.inputs.diagnostics, @type.interior(~parts.first[1]))
-	~ok: i1 = @call.arguments(&~work, ~fn, &~scan, %site)
+	~scan: %Scanner = @scanner.init(~work.inputs.sources, ~work.inputs.diagnostics, @type.interior(~parts.last))
+	~ok: i1 = @call.arguments(&~work, ~fn, &~env, &~scan, %site)
 	@scanner.destroy(&~scan)
 	; Failed arguments never authorize a partial parent call.
-	&if ~ok { ~ok = @call.emit(&~work, ~fn, %name, %site, %mark, %dest, %discard, &~out) }
+	&if ~ok { ~ok = @call.emit(&~work, ~fn, &~env, %name, %site, %mark, %dest, %discard, &~out) }
 	~work.replacements.len = %mark
 	&ret ~ok
 }
