@@ -23,7 +23,7 @@ Create files as their responsibilities appear. Small related routines can share 
 src/
   xllc.xlls          entry point, invocation lifetime and dispatch
   cli.xlls           arguments, options, help and version
-  lib/               libc.xlls, str.xlls, arena.xlls, array.xlls, buffer.xlls, file.xlls, fmt.xlls
+  lib/               libc.xlls, str.xlls, arena.xlls, array.xlls, index.xlls, buffer.xlls, file.xlls, fmt.xlls
   source/            source.xlls, span.xlls, scanner.xlls, include.xlls
   diagnostics/       diagnostic.xlls, text.xlls, json.xlls
   module/            module.xlls, type.xlls, typedef.xlls, functions.xlls, collect.xlls, resolve.xlls
@@ -101,6 +101,16 @@ Replace only exact `{}` pairs, in order. Copy all other bytes unchanged. Insert 
 
 Exercise a diagnostic such as `expected '{}', found '{}'`, verbatim arguments, ordinary braces and both mismatch directions. Later emission helpers can format a generated line under one source origin. Mixed-origin instructions still need separate mapped writes.
 
+## Shared lookup index
+
+I7a supplies `src/lib/index.xlls` for canonical source paths. I8 uses separate instances for declaration names and qualified compile-time constants. Preserve ordered arrays as the authoritative storage and always traverse them for emission and inspection. Leave small field lists, lexical bindings and sparse SSA definitions linear initially.
+
+- Use `@str.hash` with 64-bit FNV-1a. Start at `14695981039346656037`, XOR each zero-extended byte and multiply by `1099511628211` with wrapping arithmetic. Hash exactly the slice length.
+- Each entry borrows immutable key bytes and retains the hash and an encoded nonnegative ID. Store ID plus one, reserving zero for vacant entries. Empty keys, embedded zeroes and ID zero are valid. Keep generated keys such as qualified enum members and canonical paths in stable owner storage. Never retain scratch bytes.
+- Start empty. Allocate 16 slots on first insertion and double before exceeding 75% occupancy. Mask the hash by capacity minus one. Probe linearly with wraparound and compare bytes on hash matches. Stop at an empty entry. No deletion is needed.
+- Reserve for an expected element count with checked arithmetic. Reinsert occupied entries into cleared replacement storage using cached hashes. Publish only after success. Destroy only the table storage and restore its zero state.
+- Lookup returns `-1` on absence. Insertion preserves the first ID and reports it for duplicates or `-1` for a new key. Use a separate failure status for allocation errors. The caller handles conflicts and retains source occurrences.
+
 ## Ordered declaration index
 
 Use one append-only array of `%Decl` in expanded source order. The array index is the declaration ID. Keep the original name slice including its sigil, full source span, kind and two nullable typed pointers. Allocate function and named type records in the arena. Each carries its declaration ID for access to the name and location after array growth.
@@ -113,7 +123,7 @@ Use one append-only array of `%Decl` in expanded source order. The array index i
 
 Only insertion routines establish the kind and payload. Retain every occurrence, including conflicting interfaces, so diagnostics can cite both locations. Resolve names after collection. Check managed conflicts before using a signature. Leave native LLVM validity to LLVM.
 
-Start with linear lookup by spelling for managed names. `@module.find` returns an ID or `-1`. Typed wrappers such as `@module.find_function` and `@module.find_type` return stable pointers or null. Check the kind since globals and functions share the `@` prefix. A future lookup accelerator can store declaration IDs without affecting order or record lifetime.
+Index managed spellings by declaration ID. `@module.find` returns an ID or `-1`. Typed wrappers such as `@module.find_function` and `@module.find_type` return stable pointers or null. Check the kind since globals and functions share the `@` prefix.
 
 Inspection and emission walk the same array. Retain ordered source fragments separately so pass 2 can copy raw gaps across include boundaries. Exercise forward references, missing names, conflicting interfaces and typed lookup after array growth.
 
@@ -169,6 +179,7 @@ Start I1 after [B11](https://github.com/jacogr/xllc/issues/25). Each row builds 
 | [I5](https://github.com/jacogr/xllc/issues/30) | Diagnostic records, slice formatting and text rendering | Format messages from borrowed arguments. Locate and underline the offending text, explain the error and give a supported correction. |
 | [I6](https://github.com/jacogr/xllc/issues/31) | Shared scanner | Handle quotes, comments, nested delimiters and multiline constructs. Locate unmatched openers. |
 | [I7](https://github.com/jacogr/xllc/issues/32) | Source inclusion | Traverse shared and cyclic dependencies once in order. Preserve file locations and report missing dependencies with their include chain. |
+| [I7a](https://github.com/jacogr/xllc/issues/52) | Shared lookup index | Exercise collisions, growth, borrowed keys and stable include IDs. |
 | [I8](https://github.com/jacogr/xllc/issues/33) | Module index | Index definitions, declarations, constants and ordered enum members. Retain [lexical facts for expansion](architecture.md#lexical-facts-for-expansion). Skip balanced bodies containing invalid expressions. |
 | [I9](https://github.com/jacogr/xllc/issues/34) | Source types and named fields | Retain source spans, field order and stable lowered spellings. |
 | [I10](https://github.com/jacogr/xllc/issues/35) | Function signatures | Record linkage, parameter modes, external declarations, return types, shorthand eligibility, argument expectations, ABI spellings and header/prologue flags. |
