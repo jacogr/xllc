@@ -7,8 +7,10 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 The Python translator has one customer, the controlled source of the native Stage 2 compiler. Translate valid bootstrap programs correctly. The [language specification](language.md) describes the user-facing compiler. Python need not diagnose every violation of that specification or generalize beyond this subset.
 
+Make selects `src/xllc-linux.xlls` on Linux with glibc and `src/xllc-darwin.xlls` on macOS. Use the matching root for manual commands. The examples below use Linux.
+
 ```sh
-python3 bootstrap/xllc.py build src/xllc.xlls -o build/xllc.bc
+python3 bootstrap/xllc.py build src/xllc-linux.xlls -o build/xllc.bc
 ```
 
 `build` is the only command. Read one root and its dependencies as one module, expand it in memory and invoke `llvm-as` to produce bitcode. Propagate tool failures. A short error with a source location when available is sufficient for translation failures. Do not recover from malformed input. Reject unsupported computational constructs. The controlled cleanup exception below applies only to building the intermediate compiler.

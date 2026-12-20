@@ -1,0 +1,101 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "lib/process.xlls"
+
+; Zero-initialize before first use. Both buffers survive until reuse or destruction.
+%Assembler.Result = &type { executable: %Buffer, process: %Process.Result }
+
+; Keep the exact attempted executable for later diagnostics, excluding its trailing NUL.
+define private i1 @assembler.resolve(&ref %Buffer ~path) {
+	~path.len = 0
+	%bin = @getenv(&"LLVM_BIN")
+	; An unset or empty directory leaves execvp to search PATH.
+	&if icmp ne ptr %bin, null {
+		~dir: %Str
+		~dir.data = %bin
+		~dir.len = @strlen(%bin)
+		; Retain the configured directory as one argument even when it contains spaces.
+		&if icmp ne i64 ~dir.len, 0 {
+			; The environment storage remains borrowed.
+			&try @buffer.append(&~path, ~dir)
+			; Avoid adding a second slash to an already terminated directory.
+			&if icmp ne i8 %bin[&(sub i64 ~dir.len, 1)], '/' {
+				; Separate a relative or absolute directory from the tool name.
+				&try @buffer.append_byte(&~path, '/')
+			}
+		}
+	}
+	; Reserve the terminator together with the executable name.
+	&try @buffer.append(&~path, &s"llvm-as\00")
+	~path.len = sub i64 ~path.len, 1
+	&ret true
+}
+
+; Commit the entire IR before handing the borrowed input descriptor to execvp.
+define private void @assembler.invoke(ptr %stream, &unpack %Str %ir, i32 %output, &ref %Assembler.Result ~result) {
+	; Empty modules may use a null data pointer.
+	&if icmp ne i64 %ir.len, 0 {
+		%written = @fwrite(%ir.data, 1, %ir.len, %stream)
+		; Never assemble a partial module.
+		&if icmp ne i64 %written, %ir.len {
+			@process.fail(&~result.process, &ProcessOp.Write, @system.errno())
+			&ret
+		}
+	}
+	; A buffered write can defer an error until flush.
+	&if icmp ne i32 &(@fflush(%stream)), 0 {
+		@process.fail(&~result.process, &ProcessOp.Flush, @system.errno())
+		&ret
+	}
+	; The child reads from the shared file offset.
+	&if icmp ne i32 &(@fseek(%stream, 0, 0)), 0 {
+		@process.fail(&~result.process, &ProcessOp.Seek, @system.errno())
+		&ret
+	}
+	%input = @fileno(%stream)
+	; A failed descriptor lookup leaves the stream with the caller.
+	&if icmp slt i32 %input, 0 {
+		@process.fail(&~result.process, &ProcessOp.Descriptor, @system.errno())
+		&ret
+	}
+	~argv: [4 x ptr] = zeroinitializer
+	~argv[0] = ~result.executable.data
+	~argv[1] = &"-o"
+	~argv[2] = &"-"
+	@process.run(&~argv[0], %input, %output, &~result.process)
+	&ret
+}
+
+; Borrow the output fd for discard or a pending file. The caller owns publication.
+define internal i1 @assembler.run(%Str %ir, i32 %output, &ref %Assembler.Result ~result) {
+	@process.reset(&~result.process)
+	; Resolve before acquiring the input stream so failures retain the attempted path.
+	&if !@assembler.resolve(&~result.executable) {
+		@process.fail(&~result.process, &ProcessOp.Resolve, &System.ENOMEM)
+		&ret false
+	}
+	; A closed output must not become the temporary input when tmpfile reuses its fd.
+	&try @process.validate(%output, &ProcessOp.Output, &~result.process)
+	%stream = @tmpfile()
+	; Failed creation transfers no close obligation.
+	&if icmp eq ptr %stream, null {
+		@process.fail(&~result.process, &ProcessOp.Temporary, @system.errno())
+		&ret false
+	}
+	@assembler.invoke(%stream, %ir, %output, &~result)
+	; Use the same cleanup precedence as the capture stream and duplicate descriptors.
+	&if icmp ne i32 &(@fclose(%stream)), 0 {
+		@process.fail(&~result.process, &ProcessOp.Close, @system.errno())
+	}
+	; Only a normal zero exit with successful cleanup permits publication.
+	&try icmp eq i32 ~result.process.kind, &Process.Exited
+	&ret icmp eq i32 ~result.process.code, 0
+}
+
+; Release retained diagnostics and the executable name on every caller exit.
+define internal void @assembler.destroy(&ref %Assembler.Result ~result) {
+	@buffer.destroy(&~result.process.stderr)
+	@buffer.destroy(&~result.executable)
+	&ret
+}

@@ -7,10 +7,12 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 The first native milestone is a compiler that can describe its own interfaces. Build it with Stage 1. Run both commands without invoking LLVM at inspection time.
 
+Make selects `src/xllc-linux.xlls` on Linux with glibc and `src/xllc-darwin.xlls` on macOS. Use the matching root for manual commands. The examples below use Linux.
+
 ```sh
 make
-build/xllc inspect src/xllc.xlls
-build/xllc inspect src/xllc.xlls --json
+build/xllc inspect src/xllc-linux.xlls
+build/xllc inspect src/xllc-linux.xlls --json
 ```
 
 Both renderers consume the [pass 1 index](architecture.md#pass-1--collect-interfaces) that later drives expansion. Keep declarations in source order with original file spans, source types, ordered fields, parameter names and modes, return types and declaration or definition status. Retain the header and optional body span. Skip balanced bodies even if their expressions are invalid. Report structural errors and invalid managed interfaces. See the [command contract](tooling.md#stage-2).

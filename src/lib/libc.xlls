@@ -80,3 +80,9 @@ declare void @_exit(i32) noreturn
 
 ; Collect the specific child's status without consuming unrelated children.
 declare i32 @waitpid(i32, ptr, i32)
+
+; Borrow a process environment value until the next environment change.
+declare ptr(i8) @getenv(ptr)
+
+; Commit pending stream output before lending its descriptor to a child.
+declare i32 @fflush(ptr)
