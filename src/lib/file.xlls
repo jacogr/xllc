@@ -68,3 +68,15 @@ define internal i32 @file.write(ptr %path, &unpack %Str %text) {
 	&if icmp ne i32 %closed, 0 { &ret &File.CloseError }
 	&ret &File.Ok
 }
+
+; Borrow the directory prefix including the last slash or empty for a basename.
+define internal %Str @file.directory(&unpack %Str %path) {
+	~end: i64 = %path.len
+	; Search backwards so the root directory also retains its slash.
+	&while icmp ne i64 ~end, 0 {
+		; The next byte after this slash starts the filename.
+		&if icmp eq i8 %path.data[&(sub i64 ~end, 1)], '/' { &break }
+		~end = sub i64 ~end, 1
+	}
+	&ret @str.slice(%path, 0, ~end)
+}

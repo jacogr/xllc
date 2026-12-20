@@ -36,6 +36,10 @@ Native `expand` currently passes ordinary LLVM through byte for byte. It shares 
 
 Inspection reads the same interface table used by calls. Include constant and enum member names, values and locations in both formats. Retain original type annotations, field order, parameter names and modes, return types and declaration locations. Distinguish declarations from definitions. Report effective LLVM function linkage in text and JSON, including default `external` when omitted. Preserve source order and include `private` helpers. For source globals, show the original name and location plus the storage kind, linkage and declaration status when known. Omit initializers and generated backing globals. A well-delimited body containing an invalid expression should not prevent inspection. Report structural or header errors that prevent collecting interfaces. Inspection does not certify that the module builds.
 
+## Native bitcode builds
+
+Run `xllc build input.xlls -o output.bc` to publish the same module verified by `check`. The output path is required. The driver creates a private file beside the destination and passes its descriptor to `llvm-as`. Only after assembly, synchronization and close succeed does a single rename replace the destination. A failed build removes its pending file and preserves any earlier output. The driver rejects destinations that resolve to the root or an included source.
+
 ## Native verification
 
 Run `xllc check input.xlls` to verify the same IR that `expand` emits. Set `LLVM_BIN` to the directory containing `llvm-as` or leave it empty to search `PATH`. The driver discards bitcode and returns 0 silently on success, 1 on failure and 2 for invalid usage.

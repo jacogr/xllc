@@ -86,3 +86,15 @@ declare ptr(i8) @getenv(ptr)
 
 ; Commit pending stream output before lending its descriptor to a child.
 declare i32 @fflush(ptr)
+
+; Replace a trailing XXXXXX in a writable template and open the new private file.
+declare i32 @mkstemp(ptr)
+
+; Surface delayed write failures before closing a pending output.
+declare i32 @fsync(i32)
+
+; Atomically replace a directory entry on the same filesystem.
+declare i32 @rename(ptr, ptr)
+
+; Remove a single owned staging name without following links.
+declare i32 @unlink(ptr)

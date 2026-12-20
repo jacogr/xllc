@@ -1,7 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&include "commands/check.xlls"
+&include "commands/verify.xlls"
 &include "commands/expand.xlls"
 &include "commands/report.xlls"
 &include "context.xlls"
@@ -20,7 +20,7 @@ define private i32 @cli.usage(&ref %Context ~ctx, %Str %code, %Str %reason) {
 	~item.unlocated = true
 	~item.code = %code
 	~item.message = %reason
-	~item.help = &s"Usage: xllc inspect input.xlls [--json] | expand input.xlls [-o output.ll] | check input.xlls [--json] | --help | --version"
+	~item.help = &s"Usage: xllc inspect input.xlls [--json] | expand input.xlls [-o output.ll] | build input.xlls -o output.bc | check input.xlls [--json] | --help | --version"
 	@diagnostics.add(&~ctx.diagnostics, &~item)
 	&ret &Status.Usage
 }
@@ -39,28 +39,41 @@ define private i32 @cli.prepare(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv, %
 	&ret &Status.Success
 }
 
-; Parse expansion output before preparation so invalid invocations cannot open files.
-define private i32 @cli.expand(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) {
-	; The input must precede any output option.
-	&if icmp ult i32 %argc, 3 { &ret @cli.usage(&~ctx, &s"invalid_input_count", &s"expand expects one input file") }
-	~path: %Str
-	~path.data = %argv[2]
-	~path.len = @strlen(~path.data)
-	; A flag in the input position is never a filename.
-	&if icmp eq i8 ~path.data[0], '-' { &ret @cli.usage(&~ctx, &s"unknown_option", &s"unknown expand option") }
+; Validate output options before reading the source or creating a staging file.
+define private i32 @cli.emit(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv, i1 %build) {
 	~output: ptr(i8) = null
-	; With no output option, expansion writes to stdout.
+	; Build requires a destination even though expand can stream to stdout.
+	&if %build {
+		; Require the source before its output flag.
+		&if icmp ult i32 %argc, 3 { &ret @cli.usage(&~ctx, &s"invalid_input_count", &s"build expects one input file") }
+		; Never infer an output name in the bitcode-only driver.
+		&if icmp eq i32 %argc, 3 { &ret @cli.usage(&~ctx, &s"invalid_output_count", &s"build requires -o output.bc") }
+	}
+	~count: i32 = %argc
+	; Both commands accept exactly one trailing destination pair.
 	&if icmp ugt i32 %argc, 3 {
-		; Only a single trailing output option is supported.
+		; Reject unsupported options before processing the source.
 		&if icmp ne i32 &(@strcmp(%argv[3], &"-o")), 0 { &ret @cli.usage(&~ctx, &s"unexpected_arguments", &s"expected -o followed by an output file") }
 		; Check arity before reading the destination.
 		&if icmp ne i32 %argc, 5 { &ret @cli.usage(&~ctx, &s"invalid_output_count", &s"-o expects one output file") }
 		~output = %argv[4]
+		~count = 3
 	}
-	; Resolve exactly the same interfaces that inspection would expose.
-	&if !@module.prepare(&~ctx, ~path) { &ret &Status.Failure }
-	; Staging and publication must both succeed.
-	&if !@expand.run(&~ctx, ~output) { &ret &Status.Failure }
+	; Both commands prepare the same source interfaces before emission.
+	&if %build {
+		%prepared = @cli.prepare(&~ctx, ~count, %argv, &s"build expects one input file", &s"unknown build option")
+		; Preserve distinct source and usage statuses.
+		&if icmp ne i32 %prepared, &Status.Success { &ret %prepared }
+		; Only a successfully published module is a successful build.
+		&if !@verify.module(&~ctx, ~output) { &ret &Status.Failure }
+	} &else {
+		; Raw expansion never probes an LLVM tool.
+		%expanded = @cli.prepare(&~ctx, ~count, %argv, &s"expand expects one input file", &s"unknown expand option")
+		; A malformed input must not truncate an existing destination.
+		&if icmp ne i32 %expanded, &Status.Success { &ret %expanded }
+		; Staging and publication must both succeed.
+		&if !@expand.run(&~ctx, ~output) { &ret &Status.Failure }
+	}
 	&ret &Status.Success
 }
 
@@ -70,7 +83,9 @@ define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) {
 	&if icmp ult i32 %argc, 2 { &ret @cli.usage(&~ctx, &s"missing_command", &s"expected a command or option") }
 	%option: ptr(i8) = %argv[1]
 	; Expansion owns its output destination independently of inspection.
-	&if icmp eq i32 &(@strcmp(%option, &"expand")), 0 { &ret @cli.expand(&~ctx, %argc, %argv) }
+	&if icmp eq i32 &(@strcmp(%option, &"expand")), 0 { &ret @cli.emit(&~ctx, %argc, %argv, false) }
+	; Build publishes verified bitcode to an explicit destination.
+	&if icmp eq i32 &(@strcmp(%option, &"build")), 0 { &ret @cli.emit(&~ctx, %argc, %argv, true) }
 	%check = icmp eq i32 &(@strcmp(%option, &"check")), 0
 	%inspect = icmp eq i32 &(@strcmp(%option, &"inspect")), 0
 	; Both source reports accept one root followed by an optional format flag.
@@ -87,7 +102,7 @@ define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) {
 			; Keep preparation and usage errors intact for either renderer.
 			&if icmp eq i32 ~status, &Status.Success {
 				; Verification errors still require a complete JSON document.
-				&if !@check.run(&~ctx) { ~status = &Status.Failure }
+				&if !@verify.module(&~ctx, null) { ~status = &Status.Failure }
 			}
 		} &else {
 			; Inspection stops at the resolved interfaces.
@@ -105,7 +120,7 @@ define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) {
 	&if icmp ne i32 %argc, 2 { &ret @cli.usage(&~ctx, &s"unexpected_arguments", &s"unexpected arguments") }
 	; Advertise only commands that this executable can already perform.
 	&if icmp eq i32 &(@strcmp(%option, &"--help")), 0 {
-		@puts(&"Usage: xllc inspect input.xlls [--json] | expand input.xlls [-o output.ll] | check input.xlls [--json] | --help | --version\0A  inspect input.xlls [--json]       List source interfaces\0A  expand input.xlls [-o output.ll]  Write LLVM IR to stdout or a file\0A  check input.xlls [--json]         Verify through LLVM\0A  --help                            Show this help\0A  --version                         Show the compiler version")
+		@puts(&"Usage: xllc inspect input.xlls [--json] | expand input.xlls [-o output.ll] | build input.xlls -o output.bc | check input.xlls [--json] | --help | --version\0A  inspect input.xlls [--json]       List source interfaces\0A  expand input.xlls [-o output.ll]  Write LLVM IR to stdout or a file\0A  build input.xlls -o output.bc     Write verified bitcode\0A  check input.xlls [--json]         Verify through LLVM\0A  --help                            Show this help\0A  --version                         Show the compiler version")
 		&ret &Status.Success
 	}
 	; Keep the version on one line for scripts that capture stdout.
