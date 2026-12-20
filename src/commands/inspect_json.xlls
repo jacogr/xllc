@@ -183,6 +183,14 @@ define private i1 @inspect.json.function(&ref %Json ~out, &ref %Sources ~files, 
 define private i1 @inspect.json.layout(&ref %Json ~out, &ref %Sources ~files, &ref %Module ~module, &ref %TypeDef ~def) {
 	; Include the declaration-local scope for nested type occurrences.
 	&try @inspect.json.generics(&~out, ~def.generics)
+	; An alias declaration owns a written target, never a field list.
+	&if icmp ne ptr ~def.target, null {
+		; Keep this declaration distinct from the aliased struct.
+		&try @json.field.string(&~out, &s"kind", &s"alias")
+		; Inspect original occurrences without recursively expanding definitions.
+		&try @json.key(&~out, &s"target")
+		&ret @inspect.json.type(&~out, &~files, &~module, ~def.target)
+	}
 	; Both native and managed names can be referenced by source types.
 	&try @json.field.string(&~out, &s"kind", &s"type")
 	; Native layouts have no managed field table.

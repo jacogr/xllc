@@ -86,10 +86,11 @@ Each diagnostic has a stable [code](#diagnostic-codes), a human-readable `messag
 | `constant` | `value` is the computed operand as a string, preserving integer precision. |
 | `enum` | Ordered `members`, each with unqualified `name`, `name_range`, `range` and computed string `value`, including implicit successors. |
 | `type` | Managed types have ordered `fields`, each with `name`, `name_range`, `range` and `type`. Native types have `native: true` and omit fields. When present, `rhs` and `rhs_range` select the layout after `type`, including internal trivia. |
+| `alias` | `target` records the written type and its nested arguments. The `llvm` spelling, when different, reflects the resolved target. |
 | `global` | Known assignments include `storage` (`global`, `constant`, `alias` or `ifunc`), effective `linkage` and boolean `definition`. Unknown prefixes omit these properties. |
 | `function` | Effective `linkage`, boolean `definition` and `variadic`, a `return` type and ordered fixed `parameters`. Each parameter has `range`, `mode` (`ordinary`, `mutable`, `&ref` or `&unpack`) and `type`. Named parameters add `name` and `name_range`. A distinct passing type adds `abi`, for example `ptr` for a reference view. |
 
-Generic functions and managed types add an ordered `generics` array. Each entry has a `name` and a `range` selecting the binder in the preceding `&generic` directive. The declaration range still starts at the declaration itself. Inspection compares corresponding binders by position. The inventory keeps the declared result and source parameters. Expansion adds the [hidden ABI operands](extensions.md#uniform-calling-convention). Native [direct calls](language.md#functions-and-direct-calls) supply these operands from explicit type lists or known argument annotations.
+Generic functions, managed types and aliases add an ordered `generics` array. Each entry has a `name` and a `range` selecting the binder in the preceding `&generic` directive. The declaration range still starts at the declaration itself. Inspection compares corresponding binders by position. The inventory keeps the declared result and source parameters. Expansion adds the [hidden ABI operands](extensions.md#uniform-calling-convention). Native [direct calls](language.md#functions-and-direct-calls) supply these operands from explicit type lists or known argument annotations.
 
 ### Source types
 

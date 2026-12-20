@@ -4,16 +4,17 @@
 &include "../diagnostics/diagnostic.xlls"
 &include "../lib/arena.xlls"
 &include "../source/span.xlls"
-&include "emitter.xlls"
-&include "functions.xlls"
 &include "type.xlls"
 &include "typedef.xlls"
+
+; Entries correspond to the callee's binders. Actual types belong to the caller.
+%Substitution = &type { scope: ptr(%Generics), args: ptr(%TypeArgument), header: ptr(%Type), site: %Span, remaining: i64, explicit: i1 }
 
 &const Substitution.MaxDepth = 64
 &const Substitution.MaxNodes = 65536
 
 ; Charge only reconstructed arrays. A bound subtree is shared, never traversed.
-define private i1 @substitution.copy(&ref %FunctionEmitter ~work, &ref %Substitution ~env, &ref %Type ~source, &ref %Type ~out, i64 %depth) {
+define private i1 @substitution.copy(ptr(%Arena) %arena, ptr(%Diagnostics) %items, &ref %Substitution ~env, &ref %Type ~source, &ref %Type ~out, i64 %depth) {
 	; Fixed subtrees retain their immutable children, counts and resolved names.
 	&if !~source.has_variables {
 		~out = ~source
@@ -45,7 +46,8 @@ define private i1 @substitution.copy(&ref %FunctionEmitter ~work, &ref %Substitu
 		&if @generic.owns(~env.scope, ~source.variable) {
 			; Field arguments already live in the resolved receiver's child array.
 			&if icmp ne ptr ~env.header, null {
-				~out = ~env.header[].children[~source.variable[].ordinal]
+				&ref ~bound: %Type = @type.canonical(&~env.header[].children[~source.variable[].ordinal])
+				~out = ~bound
 			} &else {
 				; Direct calls retain their evidence in declaration order.
 				~out = ~env.args[~source.variable[].ordinal].typ[]
@@ -57,20 +59,20 @@ define private i1 @substitution.copy(&ref %FunctionEmitter ~work, &ref %Substitu
 	}
 	; Bound both recursion and cumulative work across one instantiated signature.
 	&if or i1 &(icmp uge i64 %depth, &Substitution.MaxDepth), &(icmp ugt i64 ~source.len, ~env.remaining) {
-		&ret @diagnostics.error(~work.inputs.diagnostics, ~env.site, &s"type_substitution_limit", &s"generic signature exceeds the type substitution limit", &s"simplify nested annotations or split the signature")
+		&ret @diagnostics.error(%items, ~env.site, &s"type_substitution_limit", &s"generic signature exceeds the type substitution limit", &s"simplify nested annotations or split the signature")
 	}
 	~env.remaining = sub i64 ~env.remaining, ~source.len
 	; Direct wrappers keep their declared LLVM spelling because pointers erase.
 	~out = ~source
 	~out.has_variables = false
-	~out.children = @arena.alloc(&~work.arena, ~source.len, &sizeof(%Type))
+	~out.children = @arena.alloc(%arena, ~source.len, &sizeof(%Type))
 	; Rebuild in final storage so no descendant points into temporary state.
 	&try icmp ne ptr ~out.children, null
 	~i: i64 = 0
 	; Keep constructor order and refresh dependency flags from the new children.
 	&while icmp ult i64 ~i, ~source.len {
 		; Each child independently chooses sharing or reconstruction.
-		&try @substitution.copy(&~work, &~env, &~source.children[~i], &~out.children[~i], &(add i64 %depth, 1))
+		&try @substitution.copy(%arena, %items, &~env, &~source.children[~i], &~out.children[~i], &(add i64 %depth, 1))
 		~out.has_variables = or i1 ~out.has_variables, ~out.children[~i].has_variables
 		~i = add i64 ~i, 1
 	}
@@ -79,22 +81,13 @@ define private i1 @substitution.copy(&ref %FunctionEmitter ~work, &ref %Substitu
 
 ; An ordinary call can borrow the interface directly. Dependent results must
 ; survive the argument stack and any subsequent use of their SSA binding.
-define internal i1 @type.substitute(&ref %FunctionEmitter ~work, &ref %Substitution ~env, &ref %Type ~source, &ref ptr(%Type) ~out) {
+define internal i1 @substitution.apply(ptr(%Arena) %arena, ptr(%Diagnostics) %items, &ref %Substitution ~env, &ref %Type ~written, &ref ptr(%Type) ~out) {
+	&ref ~source: %Type = @type.canonical(&~written)
 	~out = &~source
 	; Do not allocate a new root for a fixed annotation.
 	&if !~source.has_variables { &ret true }
-	~out = @arena.alloc(&~work.arena, 1, &sizeof(%Type))
-	; The function arena owns the root and every rebuilt child array.
+	~out = @arena.alloc(%arena, 1, &sizeof(%Type))
+	; The selected arena owns the root and every rebuilt child array.
 	&try icmp ne ptr ~out, null
-	&ret @substitution.copy(&~work, &~env, &~source, ~out, 0)
-}
-
-; Select a field through the same simultaneous substitution as a call result.
-define internal i1 @type.field(&ref %FunctionEmitter ~work, &ref %Type ~header, &ref %Field ~field, %Span %site, &ref ptr(%Type) ~out) {
-	~env: %Substitution = zeroinitializer
-	~env.scope = ~header.identity[].generics
-	~env.header = &~header
-	~env.site = %site
-	~env.remaining = &Substitution.MaxNodes
-	&ret @type.substitute(&~work, &~env, &~field.typ, &~out)
+	&ret @substitution.copy(%arena, %items, &~env, &~source, ~out, 0)
 }

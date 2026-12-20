@@ -559,6 +559,11 @@ define private void @emit.snapshot(&ref %EmissionStats ~stats, &ref %Decl ~item,
 
 ; This wrapper is the sole publication and cleanup point for a definition.
 define private i1 @emit.item(&ref %ModuleEmitter ~parent, &ref %Decl ~item, ptr(%Snapshot) %snapshot) {
+	; Alias declarations have inspection identity but emit no LLVM symbol.
+	&if icmp eq i32 ~item.kind, &Decl.Type {
+		; Raw and managed named structs still retain their definitions.
+		&if icmp ne ptr ~item.type_def[].target, null { &ret true }
+	}
 	%global = icmp eq i32 ~item.kind, &Decl.Global
 	~fn: ptr(%Function) = null
 	; Only function bodies and global initializers need transactional storage.

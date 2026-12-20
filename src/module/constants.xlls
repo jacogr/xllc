@@ -116,7 +116,7 @@ define private i1 @constant.fixed(&ref %FunctionEmitter ~work, &ref %Type ~typ) 
 		; All fields must have a fixed layout independent of runtime values.
 		&while icmp ult i64 ~i, ~typ.identity[].count {
 			; Reject an embedded scalable or unsized member.
-			&try @constant.fixed(&~work, &~typ.identity[].fields[~i].typ)
+			&try @constant.fixed(&~work, @type.canonical(&~typ.identity[].fields[~i].typ))
 			~i = add i64 ~i, 1
 		}
 		~work.layout_state[%id] = 2

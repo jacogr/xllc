@@ -45,8 +45,15 @@ define internal i1 @generic.owns(ptr(%Generics) ~scope, &ref %Generic ~variable)
 ; A zero-length llvm slice means pending or not a standalone value type.
 &enum Type { Unknown, Native, Pointer, Array, View, Named, Aggregate, Packed, Vector, Variable }
 %Type = &type {
-	kind: i32, has_variables: i1, variable: ptr(%Generic), scalable: i1, span: %Span, llvm: %Str, identity: ptr(%TypeDef),
+	kind: i32, has_variables: i1, variable: ptr(%Generic), scalable: i1, span: %Span, llvm: %Str, identity: ptr(%TypeDef), canonical: ptr(%Type),
 	children: ptr(%Type), len: i64, sequence: ptr(%TypeSequence)
+}
+
+; Authored occurrences keep their own identity. Replacements are alias-free.
+define internal ptr(%Type) @type.canonical(&ref %Type ~typ) {
+	; A canonical root never needs another lookup.
+	&if icmp ne ptr ~typ.canonical, null { &ret ~typ.canonical }
+	&ret &~typ
 }
 
 ; Keep argument use sites separate from the captured type's declaration span.
@@ -76,7 +83,7 @@ define internal ptr(%Type) @type.address(&ref %Arena ~arena, &ref %Type ~object,
 ; Share scratch only while collecting a batch. No occurrence may borrow it.
 %Type.Parser = &type {
 	sources: ptr(%Sources), diagnostics: ptr(%Diagnostics), arena: ptr(%Arena),
-	generics: ptr(%Generics), managed: i1, scratch: %Buffer
+	generics: ptr(%Generics), managed: i1, alias_depth: i64, scratch: %Buffer
 }
 
 ; Retain the leading top-level units for a type or field, plus the full extent.
@@ -602,7 +609,7 @@ define private i1 @type.walk(&ref %Type ~left, &ref %Type ~right, ptr(%Generics)
 
 ; Interface comparison can rename binders but cannot collect evidence.
 define internal i1 @type.match(&ref %Type ~left, &ref %Type ~right, ptr(%Generics) ~a, ptr(%Generics) ~b) {
-	&ret @type.walk(&~left, &~right, ~a, ~b, null, zeroinitializer)
+	&ret @type.walk(@type.canonical(&~left), @type.canonical(&~right), ~a, ~b, null, zeroinitializer)
 }
 
 ; Exact comparison has no declaration correspondence.
@@ -612,7 +619,8 @@ define internal i1 @type.equal(&ref %Type ~left, &ref %Type ~right) {
 
 ; Only a bare parameter needs a runtime layout.
 define internal i1 @type.runtime_sized(&ref %Type ~typ) {
-	&ret icmp eq i32 ~typ.kind, &Type.Variable
+	&ref ~actual: %Type = @type.canonical(&~typ)
+	&ret icmp eq i32 ~actual.kind, &Type.Variable
 }
 
 ; A pointer has a direct representation even when its pointee is dynamic.

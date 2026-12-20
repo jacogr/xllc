@@ -66,3 +66,9 @@ The comparison pins all compiler inputs to `c41cf0d`. Counts include comments an
 - The concrete path allocates with raw reserve and grows with G4. The shared path uses G6 for both steps. Both verify larger capacities and intact first records. G6 also checks unchanged lengths, writes and reads slots beyond the old capacity, and checks both strides in the emitted calls. The caller reacquires addresses after growth and frees all four buffers on either outcome.
 - The pre-G1, G4 and G6 translators expanded the same compiler root to byte-identical IR (944,042 bytes). After assembly and linking with LLVM 22.1.8, the three intermediate compilers produced identical `inspect src/xllc.xlls` text (179,431 bytes) and `--json` output (273,185 bytes). These comparisons cover the existing compiler source only. They do not establish native support for aliases or a self-rebuild.
 - The helper inherits the G4 alignment ceiling of eight bytes and checked capacity arithmetic. The pilot neither forces realloc to move nor measures optimized performance. It establishes no new cleanup omissions. Aliases are transparent and grant no separate type identity or access protection.
+
+## Native reserve comparison
+
+Run `make test TEST=generic_reserve` with the native compiler selected. [The reserve fixture](../tests/fixtures/pilot/reserve.xlls) compares the concrete tables and aliased headers using the same [growth checks](../tests/fixtures/pilot/growth.xlls) as the Python append pilot. Direct calls keep reserve independent of receiver syntax. Only the raw allocator calls need opaque slot views. Production collections remain unchanged.
+
+`make test TEST=native_aliases` checks the native IR for one header, one grow body and two calls with each record's stride. The reproduction suite compares both the reserve result and the recursive [alias example](../tests/run/generic_aliases.xlls) against the bootstrap.

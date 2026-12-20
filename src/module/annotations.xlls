@@ -30,6 +30,8 @@ define internal i1 @annotation.type(&ref %FunctionEmitter ~work, %Span %range, i
 	; Resolve named types and symbolic counts before publishing the annotation.
 	&if ~ok { ~ok = @resolve.type(&~parser, ~work.inputs.module, ~typ) }
 	@type.destroy(&~parser)
+	; Locals need only the resolved meaning after the original use is validated.
+	&if ~ok { ~typ = @type.canonical(~typ) }
 	&ret ~ok
 }
 

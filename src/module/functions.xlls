@@ -140,7 +140,19 @@ define private i1 @function.result(&ref %Type.Parser ~parser, &ref %Function ~fn
 }
 
 ; Separate the emitted operand spelling from the source argument constraint.
-define private i1 @function.interface(&ref %Type.Parser ~parser, &ref %Parameter ~arg) {
+define internal i1 @function.interface(&ref %Type.Parser ~parser, &ref %Parameter ~arg, i1 %definition) {
+	&ref ~actual: %Type = @type.canonical(&~arg.typ)
+	; Erased values cannot supply an immutable LLVM register.
+	&if and i1 &(icmp eq i32 ~arg.mode, &Parameter.Ordinary), &(@type.runtime_sized(&~arg.typ)) {
+		; An unnamed prototype still communicates indirect passing.
+		&if or i1 %definition, &(icmp ne i64 ~arg.name.len, 0) {
+			&ret @diagnostics.error(~parser.diagnostics, ~arg.span, &s"erased_ssa_parameter", &s"bare type variable requires an addressable parameter", &s"use T ~value for a private copy or &ref T ~value to borrow storage")
+		}
+	}
+	; Named fields cannot be extracted from a scalar or an anonymous aggregate.
+	&if and i1 &(icmp eq i32 ~arg.mode, &Parameter.Unpack), &(icmp ne i32 ~actual.kind, &Type.Named) {
+		&ret @diagnostics.error(~parser.diagnostics, ~arg.typ.span, &s"invalid_unpack_type", &s"expected named unpack type", &s"use &unpack %Type %name")
+	}
 	; All by-value modes borrow the final inline descriptor, including pending types.
 	&if icmp ne i32 ~arg.mode, &Parameter.Reference {
 		~arg.passing = &Passing.Direct
@@ -150,12 +162,12 @@ define private i1 @function.interface(&ref %Type.Parser ~parser, &ref %Parameter
 			~arg.passing = &Passing.Indirect
 			~arg.abi = &s"ptr"
 		}
-		~arg.expected = &~arg.typ
+		~arg.expected = &~actual
 		&ret true
 	}
 	~arg.passing = &Passing.Reference
 	~arg.abi = &s"ptr"
-	~arg.expected = @type.address(~parser.arena, &~arg.typ, ~arg.typ.span)
+	~arg.expected = @type.address(~parser.arena, &~actual, ~arg.typ.span)
 	&ret icmp ne ptr ~arg.expected, null
 }
 
@@ -284,17 +296,6 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 	; Keep views restricted to the outermost reference occurrence.
 	&try @type.parse(&~parser, ~range, %ref, &~arg.typ)
 	%unpack = icmp eq i32 ~arg.mode, &Parameter.Unpack
-	; Erased values cannot supply an immutable LLVM register.
-	&if and i1 &(icmp eq i32 ~arg.mode, &Parameter.Ordinary), &(@type.runtime_sized(&~arg.typ)) {
-		; An unnamed prototype still communicates indirect passing.
-		&if or i1 ~fn.definition, &(icmp ne i64 ~arg.name.len, 0) {
-			&ret @diagnostics.error(~parser.diagnostics, ~arg.span, &s"erased_ssa_parameter", &s"bare type variable requires an addressable parameter", &s"use T ~value for a private copy or &ref T ~value to borrow storage")
-		}
-	}
-	; Named fields cannot be extracted from a scalar or an anonymous aggregate.
-	&if and i1 %unpack, &(icmp ne i32 ~arg.typ.kind, &Type.Named) {
-		&ret @diagnostics.error(~parser.diagnostics, ~range, &s"invalid_unpack_type", &s"expected named unpack type", &s"use &unpack %Type %name")
-	}
 	; Declarations can describe an interface without naming its arguments.
 	&if icmp eq i64 ~arg.name.len, 0 {
 		; Managed definition bindings must have a usable local name.
@@ -314,7 +315,7 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 		}
 	}
 	; Establish stable argument expectations before publishing the signature.
-	&try @function.interface(&~parser, &~arg)
+	&try @function.interface(&~parser, &~arg, ~fn.definition)
 	%pending = icmp eq i64 ~arg.abi.len, 0
 	%same = or i1 %pending, &(@str.equal(@span.bytes(~parser.sources, ~range), ~arg.abi))
 	; A lowered annotation can require rewriting even on an ordinary parameter.

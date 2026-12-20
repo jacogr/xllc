@@ -12,13 +12,11 @@
 &include "functions.xlls"
 &include "module.xlls"
 &include "section.xlls"
+&include "substitution.xlls"
 
 ; Pending instruction operands borrow stable source or function-arena bytes.
 %Replacement = &type { site: %Span, value: %Str }
 %Replacements = &type { data: ptr(%Replacement), len: i64, cap: i64 }
-
-; Entries correspond to the callee's binders. Actual types belong to the caller.
-%Substitution = &type { scope: ptr(%Generics), args: ptr(%TypeArgument), header: ptr(%Type), site: %Span, remaining: i64, explicit: i1 }
 
 ; Publish only complete generic decisions. The list is local to one statement.
 %ResolvedCall = &type {
@@ -163,4 +161,19 @@ define internal void @emitter.destroy(&ref %ModuleEmitter ~parent) {
 	@section.destroy(&~parent.output)
 	@section.destroy(&~parent.literals)
 	ret void
+}
+
+; A function-local instantiation must survive later expressions and bindings.
+define internal i1 @type.substitute(&ref %FunctionEmitter ~work, &ref %Substitution ~env, &ref %Type ~source, &ref ptr(%Type) ~out) {
+	&ret @substitution.apply(&~work.arena, ~work.inputs.diagnostics, &~env, &~source, &~out)
+}
+
+; Select a field through the same simultaneous substitution as a call result.
+define internal i1 @type.field(&ref %FunctionEmitter ~work, &ref %Type ~header, &ref %Field ~field, %Span %site, &ref ptr(%Type) ~out) {
+	~env: %Substitution = zeroinitializer
+	~env.scope = ~header.identity[].generics
+	~env.header = &~header
+	~env.site = %site
+	~env.remaining = &Substitution.MaxNodes
+	&ret @type.substitute(&~work, &~env, &~field.typ, &~out)
 }

@@ -340,13 +340,23 @@ def generic_storage():
 
 def generic_aliases():
 	"""Check transparent signatures, native SSA names and definition cycles."""
-	ir = run_example("generic_aliases", 42, builder=bootstrap)
+	ir = run_example("generic_aliases", 42)
+	check_aliases(ir)
+	alias_errors()
+
+
+def check_aliases(ir):
+	"""Keep aliases out of LLVM types and preserve identically named values."""
 	if b"&alias" in ir or re.search(rb"%(Nodes|Record|Word|Pointers|Link|List|Identity) = type", ir):
 		# Alias declarations must never create named LLVM layouts.
 		sys.exit("generic_aliases: emitted an alias")
 	if b"%Nodes = add i32 %Word, 1" not in ir or b"ret i32 %Nodes" not in ir:
 		# A matching alias spelling in a native instruction still names a value.
 		sys.exit("generic_aliases: rewrote native SSA names")
+
+
+def alias_errors():
+	"""Check that the bootstrap rejects unused invalid definitions."""
 	expand = runpy.run_path("bootstrap/xllc.py")["expand"]
 	for source, reason in (
 		(b"%A = &alias ptr(%A)", "alias cycle"),
@@ -369,7 +379,13 @@ def generic_aliases():
 def generic_reserve():
 	"""Compare concrete and shared reserve paths on real compiler records."""
 	ir = run_example("collections", 0, "tests/fixtures/pilot", builder=bootstrap)
+	check_reserve(run_example("reserve", 0, "tests/fixtures/pilot", stderr=b""))
 	check_append(ir)
+	check_reserve(ir)
+
+
+def check_reserve(ir):
+	"""Require one shared implementation with an inferred stride at each call."""
 	if ir.count(b"define internal i1 @array.grow(") != 1 or ir.count(b"%Array = type { ptr, i64, i64 }") != 1:
 		# Both element types must share one reserve body and one header.
 		sys.exit("generic_reserve: unexpected specialization")
@@ -2527,6 +2543,59 @@ def native_generic_evidence():
 			sys.exit(f"native_generic_evidence: wrong diagnostic for {call}: {result}")
 
 
+def native_aliases():
+	"""Exercise transparent aliases across collection, inspection and emission."""
+	driver = build / "xllc"
+	path = Path("tests/run/generic_aliases.xlls")
+	check_aliases(subprocess.check_output([driver, "expand", path], timeout=15))
+	check_reserve(subprocess.check_output([driver, "expand", "tests/fixtures/pilot/reserve.xlls"], timeout=15))
+	inventory = report(subprocess.run([driver, "inspect", path, "--json"], capture_output=True, timeout=15), 0)
+	data = path.read_bytes()
+	nodes = inventory["declarations"][0]
+	target = nodes["target"]
+	record, = target["arguments"]
+	if (nodes["kind"] != "alias" or nodes["name"] != "%Nodes" or "fields" in nodes
+			or target["name"] != "%Pointers" or selected(data, target) != "%Pointers(%Record)"
+			or target["llvm"] != "%Array" or record["llvm"] != "%Node" or selected(data, record) != "%Record"
+			or b"&alias %Nodes = %Pointers(%Record)" not in subprocess.check_output([driver, "inspect", path], timeout=15)):
+		# Both renderers must retain written targets even after forward resolution.
+		sys.exit(f"native_aliases: lost source identity: {nodes}")
+
+	source = build / "alias-cases.xlls"
+	for body, code, site in (
+		("%A = &alias", "invalid_alias", "%A = &alias"),
+		("%A = &alias %A", "alias_cycle", "%A"),
+		("%A = &alias ptr(%B)\n%B = &alias %A", "alias_cycle", "%A"),
+		("&generic T\n%A = &alias %B(T)\n&generic U\n%B = &alias ptr(%A(U))", "alias_cycle", "%A(U)"),
+		("%A = &alias %Unknown", "unknown_named_type", "%Unknown"),
+		("&generic T\n%A = &alias ptr(T)\n%B = &alias %A", "missing_type_arguments", "%A"),
+		("&generic T\n%A = &alias T\n%B = &alias %A(i32,i8)", "wrong_type_arity", "(i32,i8)"),
+		("%A = &alias i32\n%B = &alias %A(i32)", "unexpected_type_arguments", "(i32)"),
+		("&generic T\n%A = &alias T\n&generic U\n%B = &type { value: %A(U) }", "dynamic_member", "%A(U)"),
+	):
+		# Invalid targets must fail even when no function refers to them.
+		source.write_text(body + "\n")
+		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+		error, = report(result, 1)["diagnostics"]
+		if error["code"] != code or selected(source.read_bytes(), error["location"]) != site or not error.get("help"):
+			# Check the authored use and correction independently of LLVM.
+			sys.exit(f"native_aliases: {body}: {error}")
+		if code == "alias_cycle" and error["related"]["location"]["range"] != [body.index("%A"), body.index("%A") + 2]:
+			# Distinguish the back edge from the declaration that started the chain.
+			sys.exit(f"native_aliases: missing cycle origin: {error}")
+
+	header = build / "alias-word.xlls"
+	header.write_text("%Word = &alias i32\ndeclare void @take([2 x %Word])\n")
+	source.write_text('&include "alias-word.xlls"\ndefine void @bad([2 x i16] %xs) {\n @take(%xs)\n ret void\n}\n')
+	result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+	error, = report(result, 1)["diagnostics"]
+	if (error["code"] != "argument_type_mismatch" or error["message"] != "expected [2 x i32], got [2 x i16]"
+			or selected(source.read_bytes(), error["location"]) != "%xs"
+			or selected(header.read_bytes(), error["related"]["location"]) != "[2 x %Word]"):
+		# A substituted element can live in another source than its enclosing use.
+		sys.exit(f"native_aliases: wrong cross-file mismatch: {error}")
+
+
 def native_generic_headers():
 	"""Check shared header layouts, substituted field annotations and direct erasure."""
 	driver = build / "xllc"
@@ -3735,7 +3804,7 @@ def main():
 			constants, constants_errors, native_cli, native_stats, native_machine_report, native_check, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_allocation,
+			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:

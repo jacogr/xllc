@@ -81,6 +81,12 @@ define private i1 @edits.incoming(&ref %Edits ~edits, %Span %site, i64 %depth) {
 ; Locate only annotations recorded by the type parser. The ordinary
 ; token walk must still see literal uses inside native siblings of this type.
 define private i1 @edits.type(&ref %Edits ~edits, &ref %Type ~typ, i64 %start) {
+	; An alias can be a single name or a complete application. Only its
+	; collected occurrence can be edited, never a same-spelled SSA operand.
+	&if and i1 &(icmp eq i64 %start, ~typ.span.start), &(icmp eq i32 ~typ.kind, &Type.Named) {
+		; Preserve ordinary named types and their original quoting.
+		&if icmp ne ptr ~typ.identity[].target, null { &ret @edits.pointer(&~edits, ~typ.span, ~typ.llvm) }
+	}
 	; Both an annotated pointer and an applied name erase the entire suffix.
 	&if or i1 &(icmp eq i32 ~typ.kind, &Type.Pointer), &(icmp eq i32 ~typ.kind, &Type.Named) {
 		; Match the opener even after a compact count without touching bare ptr.
@@ -141,7 +147,7 @@ define private i1 @edits.signature(&ref %Edits ~edits, &ref %Function ~fn, %Span
 	; An indirect result changes only the result spelling and opening delimiter.
 	&if ~fn.indirect {
 		; Retain the source payload in the interface for inspection.
-		&if icmp eq i64 ~site.start, ~fn.result.span.start { &ret @edits.replace(&~edits, ~site, ~fn.abi) }
+		&if icmp eq i64 ~site.start, ~fn.result.span.start { &ret @edits.replace(&~edits, ~fn.result.span, ~fn.abi) }
 		; The output address is always first.
 		&if icmp eq i64 ~site.start, ~fn.parameters.start {
 			; Emit the opening delimiter before the hidden address.
@@ -159,8 +165,8 @@ define private i1 @edits.signature(&ref %Edits ~edits, &ref %Function ~fn, %Span
 	}
 	; Return annotations precede the function name and fixed arguments.
 	&if icmp ult i64 ~site.start, ~fn.result.span.end {
-		; A parenthesis within the recorded result can open a pointee annotation.
-		&if icmp eq i8 %byte, '(' { &ret @edits.type(&~edits, &~fn.result, ~site.start) }
+		; A local sigil can start an alias within the return type.
+		&if or i1 &(icmp eq i8 %byte, '('), &(icmp eq i8 %byte, '%') { &ret @edits.type(&~edits, &~fn.result, ~site.start) }
 		&ret true
 	}
 	; Advance only after passing the binding and attributes of this parameter.
@@ -182,8 +188,9 @@ define private i1 @edits.signature(&ref %Edits ~edits, &ref %Function ~fn, %Span
 				&ret @edits.replace(&~edits, ~prefix, zeroinitializer)
 			}
 		}
-		; Inspect potential pointer annotations only within the parameter type.
-		&if and i1 &(icmp eq i8 %byte, '('), &(icmp ult i64 ~site.start, ~arg.typ.span.end) {
+		%type_token = or i1 &(icmp eq i8 %byte, '('), &(icmp eq i8 %byte, '%')
+		; Inspect potential aliases and annotations only within the parameter type.
+		&if and i1 %type_token, &(icmp ult i64 ~site.start, ~arg.typ.span.end) {
 			&ret @edits.type(&~edits, &~arg.typ, ~site.start)
 		}
 		; Only a mutable binding changes its local name.
@@ -223,8 +230,8 @@ define private i1 @edits.layout(&ref %Edits ~edits, &ref %TypeDef ~def, %Span ~s
 		}
 		; Leave ordinary type syntax and symbolic counts in the shared scan.
 		&if icmp ult i64 ~site.start, ~field.span.end {
-			; Pointer annotations can be nested inside arrays and structures.
-			&if icmp eq i8 %byte, '(' { &ret @edits.type(&~edits, &~field.typ, ~site.start) }
+			; Aliases and pointer annotations can nest inside inline aggregates.
+			&if or i1 &(icmp eq i8 %byte, '('), &(icmp eq i8 %byte, '%') { &ret @edits.type(&~edits, &~field.typ, ~site.start) }
 			&ret true
 		}
 		~edits.ordinal = add i64 ~edits.ordinal, 1

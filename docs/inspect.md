@@ -157,6 +157,8 @@ Resolve each occurrence in its final storage before sharing it. A shallow copy w
 
 Traverse children in order when resolving nested annotations. Inspection JSON retains the `aggregate` kind for inline structures, packed wrappers and vectors. Inline structures expose `members`, while wrappers expose `element`. Stop at a named definition's identity. Resolve its own fields independently so recursive pointer types terminate. Preserve forward references and distinguish a missing managed name from a native definition without named fields.
 
+Keep the original alias declaration and each occurrence, including the spans of nested arguments. Resolve targets in declaration scope, including unused templates. Resolve arguments in caller scope before applying a template, so nested applications such as `%Id(%Id(i32))` are valid. Re-entering an unfinished target reports `alias_cycle` at the reference with the first declaration as a related location. Use the resulting type for comparison and lowering without replacing the written tree.
+
 Separate structural equality from [assignment compatibility](language.md#annotation-propagation-and-compatibility). Apply the unchecked opaque pointer rule only at the outermost comparison. Compare nested annotations strictly and named types by resolved identity. Preserve unknown native spellings for LLVM. Leave layout to LLVM and defer interning.
 
 ### Finalized call interfaces
