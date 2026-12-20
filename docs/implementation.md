@@ -48,8 +48,10 @@ Use ordinary LLVM declarations and libc where appropriate. Source slices borrow 
 
 ## Stage 2 — native compiler
 
+Start with the [native inspection plan](inspect.md). Deliver both text and JSON inspection before expanding function bodies.
+
 1. Establish source spans and [actionable diagnostics](tooling.md#diagnostics) with the first native routines. Translate declaration collection, source type lowering and signature lookup. Exercise `inspect` on readable interfaces with an incomplete implementation. Check Stage 2 rejection reasons and guidance against the language specification.
-2. Translate function expansion, storage resolution, calls, control flow and output. Expose `build`, `check` and `expand` plus JSON reports for `check` and `inspect`. Run shared valid inputs through both implementations and negative language cases through Stage 2. Compare behaviour across implementations. Python output need not match native IR text.
+2. Translate function expansion, storage resolution, calls, control flow and output. Expose `build`, `check` and `expand` plus JSON reports for `check`. Run shared valid inputs through both implementations and negative language cases through Stage 2. Compare behaviour across implementations. Python output need not match native IR text.
 3. Build the complete Stage 2 source using Stage 1 and a fixed LLVM toolchain and linker. Call this executable **A**. Record source revision, target, tool versions, flags and input order under `build/`.
 4. Use A’s `build` to produce bitcode and link **B** with the same tools. Run A and B’s `expand` on that source without Python. Compare the expanded LLVM text emitted by A and B byte for byte. Investigate differences before claiming a stable bootstrap. Binary equality is a separate reproducible-build check because linkers may embed build-specific data.
 5. Run the native suite with B and confirm it can produce a working compiler again. The release compiler must run without the Python bootstrap. Retain the bootstrap and its fixtures for future rebuilds.
