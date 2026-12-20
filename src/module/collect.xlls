@@ -18,7 +18,7 @@
 ; A balanced top-level group counts as one unit, regardless of its contents.
 %Head = &type {
 	full: %Span, first: [4 x %Span], count: i64,
-	name: %Span, name_unit: i64, parameters: %Span, body: %Span, facts: %Lexical, global: %Global.Prefix
+	name: %Span, name_unit: i64, parameters: %Span, body: %Span, split_body: i1, facts: %Lexical, global: %Global.Prefix
 }
 
 ; Observe lexical facts at every depth but identify header groups only at
@@ -92,6 +92,11 @@ define private i1 @collect.add(&ref %Context ~ctx, &ref %Head ~head, i32 %kind, 
 	&ret @module.add(&~ctx.module, &~ctx.arena, %kind, %text, %name, ~head.full, ~header, ~body)
 }
 
+; Report both a missing definition body and a misplaced managed opener.
+define private i1 @collect.missing_body(&ref %Context ~ctx, %Span %name) {
+	&ret @diagnostics.error(&~ctx.diagnostics, %name, &s"missing_function_body", &s"missing function body", &s"open the body with '{' on the final header line")
+}
+
 ; Bound the signature before collecting its types independently of the body.
 define private i1 @collect.function(&ref %Context ~ctx, &ref %Head ~head, i1 %definition) {
 	; A return type must precede the global name and its parenthesized arguments.
@@ -116,7 +121,7 @@ define private i1 @collect.function(&ref %Context ~ctx, &ref %Head ~head, i1 %de
 		%before = icmp ult i64 ~head.body.start, ~head.parameters.end
 		%partial = icmp ne i64 ~head.body.end, ~head.full.end
 		&if or i1 %before, %partial {
-			&ret @diagnostics.error(&~ctx.diagnostics, ~head.name, &s"missing_function_body", &s"missing function body", &s"open the body with '{' on the final header line")
+			&ret @collect.missing_body(&~ctx, ~head.name)
 		}
 		~body = ~head.body
 	}
@@ -132,7 +137,13 @@ define private i1 @collect.function(&ref %Context ~ctx, &ref %Head ~head, i1 %de
 	~parser: %Type.Parser = @type.init(&~ctx.sources, &~ctx.diagnostics, &~ctx.arena)
 	%ok = @function.collect(&~parser, %fn, ~ctx.module.data[%id].header, ~head.name)
 	@type.destroy(&~parser)
-	&ret %ok
+	; Only a successfully parsed signature can establish whether it is extended.
+	&try %ok
+	; Managed headers must open their body on the final logical header line.
+	&if and i1 ~head.split_body, ~fn.header_rewrite {
+		&ret @collect.missing_body(&~ctx, ~head.name)
+	}
+	&ret true
 }
 
 ; Register a constant or enum and retain its original declaration separately
@@ -277,18 +288,32 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan) {
 				&if icmp eq i64 ~scan.pos, ~scan.end { &break }
 				; Keep the original start while skipping intervening trivia.
 				&if @collect.pending(&~ctx, &~head, &~scan) { &continue }
-				; Only a lone name could still be waiting for its assignment.
-				&if icmp ne i64 ~head.count, 1 { &break }
-				%sigil = ~scan.data[~head.full.start]
-				; Both source globals and named types allow trivia before '='.
-				&if icmp eq i64 &(@str.find_byte(&s"@%", %sigil)), -1 { &break }
+				; A native definition may put its opening brace after line trivia.
+				&if icmp ne i64 ~head.parameters.end, 0 {
+					; A completed body ends at this boundary.
+					&if icmp uge i64 ~head.body.start, ~head.parameters.end { &break }
+					; Only definitions require a structural opener.
+					&if !@str.equal(@span.bytes(&~ctx.sources, ~head.first[0]), &s"define") { &break }
+					~head.split_body = true
+				} &else {
+					; Only a lone name could still be waiting for its assignment.
+					&if icmp ne i64 ~head.count, 1 { &break }
+					%sigil = ~scan.data[~head.full.start]
+					; Both source globals and named types allow trivia before '='.
+					&if icmp eq i64 &(@str.find_byte(&s"@%", %sigil)), -1 { &break }
+				}
 				~next: %Span = zeroinitializer
 				; Read the next significant token once, preserving delimiter state.
 				&try @scanner.step(&~scan, false, &~next, &~token)
-				; A trailing reference has no assignment to publish.
+				; Exhaustion leaves a lone reference or an incomplete header.
 				&if icmp eq i32 ~token.kind, &Token.Eof { &break }
-				; Keep the name location only when the assignment is confirmed.
-				&if icmp eq i8 ~scan.data[~next.start], '=' {
+				; A missing body must not silently absorb a following declaration.
+				&if ~head.split_body {
+					; Leave the header incomplete for the usual missing-body diagnostic.
+					&if icmp ne i8 ~scan.data[~next.start], '{' { &break }
+					~head.full.end = ~next.end
+				} &elif icmp eq i8 ~scan.data[~next.start], '=' {
+					; Keep the original name location for a confirmed assignment.
 					~head.full.end = ~next.end
 				} &else {
 					; Discard the reference and start the next item with this token.

@@ -1,0 +1,17 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../context.xlls"
+&include "../lib/str.xlls"
+&include "../source/include.xlls"
+&include "collect.xlls"
+&include "resolve.xlls"
+
+; A command may consume the index only after every interface has resolved.
+define internal i1 @module.prepare(&ref %Context ~ctx, %Str %path) {
+	; Keep original file bytes alive through output and diagnostics.
+	&try @include.load(&~ctx.sources, &~ctx.diagnostics, &~ctx.fragments, %path)
+	; Collect headers without interpreting balanced function bodies.
+	&try @module.collect(&~ctx)
+	&ret @module.resolve(&~ctx)
+}

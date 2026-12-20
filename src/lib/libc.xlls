@@ -25,6 +25,9 @@ declare ptr @fopen(ptr, ptr)
 ; Read up to count elements, returning the number completed.
 declare i64 @fread(ptr, i64, i64, ptr)
 
+; Write up to count elements, returning the number completed.
+declare i64 @fwrite(ptr, i64, i64, ptr)
+
 ; Distinguish a read failure from ordinary end of file.
 declare i32 @ferror(ptr)
 

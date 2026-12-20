@@ -1038,10 +1038,110 @@ def native_inspect_json():
 		sys.exit(f"incorrect incomplete facts: {error}")
 
 
+def native_expand():
+	"""Check exact publication and staging failures without any LLVM tools on PATH."""
+	driver = build / "xllc"
+	root = build / "expand.xlls"
+	output = build / "expanded.ll"
+	env = {**os.environ, "PATH": str(build / "no-tools"), "LLVM_BIN": str(build / "no-tools")}
+
+	def expand(*args):
+		"""Invoke the native command alone, including for invalid invocations."""
+		return subprocess.run([driver, "expand", root, *args], env=env, capture_output=True, timeout=15)
+
+	plain = Path("tests/run/plain.xlls").read_bytes()
+	# Exercise both direct copies and false positives from the body candidate scan.
+	module = (
+		b'; &include "ignored" \xff\r\nsource_filename = "&ret } ; ~x"\r\n'
+		b'%"~;{}" = type { i32 }\r\n'
+		b'@"&foo" = private constant [4 x i8] c"&x;}"\r\n'
+		b'declare i32 @callee(i32)\r\ndeclare %"~;{}" @other(i32)\r\n'
+		b'; gap &const Ignored = 3\r\n'
+		b'define i32 @f(i32 %"~arg") {\r\n'
+		b'  %n = call i32 (i32)\r\n    @callee(i32 %"~arg")\r\n'
+		b'  %q = call %"~;{}" (i32)\r\n    @other(i32 %n)\r\n'
+		b'  switch i32 %n, label %done[] ; &if [\r\n'
+		b'done:\r\n  %p = phi %"~;{}" [ zeroinitializer, %0 ]\r\n'
+		b'  ret i32 %n\r\n}\r\n'
+		b'!0 = !{!"&Size ; ~ [ }"}\r\n; final comment without LF')
+	# A type and an indirect callee can have exactly the same spelling.
+	collision = (b"%fp = type {i32}\ndeclare void @target()\n"
+		b"define void @f(ptr %fp) {\n  call void %fp()\n  @target()\n  ret void\n}")
+	native = collision.replace(b"  @target()", b"  call void @target()")
+	split = b"define void @split() ; ignored {\r\n\r\n  ; another line\r\n{\r\n  ret void\r\n}"
+	for source in (plain, module, native, split, b"", b"; only trivia\r\n", plain.rstrip(b"\n")):
+		# Cover both final newline states and zero-length file truncation.
+		root.write_bytes(source)
+		result = expand()
+		if result.returncode or result.stderr or result.stdout != source:
+			# Byte equality includes leading gaps, quoted tokens and trailing comments.
+			sys.exit(f"native_expand: changed stdout: {result}")
+		output.write_bytes(b"old contents")
+		result = expand("-o", output)
+		if result.returncode or result.stderr or result.stdout or output.read_bytes() != source:
+			# File mode must never duplicate the module on stdout.
+			sys.exit(f"native_expand: wrong file output: {result}")
+		# Assembly is an external check of the fixture, independent of expansion.
+		subprocess.run([llvm / "llvm-as", output, "-o", build / "expanded.bc"], check=True)
+
+	# A consumed direct call must release the next line even for unfamiliar native results.
+	mmx = (b"declare x86_mmx @mm()\ndeclare void @target()\n"
+		b"define void @f() {\n %v = call x86_mmx @mm()\n @target()\n ret void\n}")
+	(build / "expand-child.ll").write_bytes(b"declare void @child()\n")
+	output.write_bytes(b"keep")
+	for tail, code in (
+		(b'&include "expand-child.ll"', "unsupported_extension"),
+		(b"&const Width = 2", "unsupported_extension"),
+		(b'%Pair = &type { left: i32 }', "unsupported_extension"),
+		(b'declare ptr(i8) @annotated()', "unsupported_extension"),
+		(b'@text = constant ptr &"late"', "unsupported_extension"),
+		(b'!0 = !{i32 &Width}', "unsupported_extension"),
+		(b'define void @bad() { &ret }', "unsupported_extension"),
+		(b'define i8 @bad() { ret i8 \'x\' }', "unsupported_extension"),
+		(b'define void @bad() { ~x: i32 = 1 }', "unsupported_extension"),
+		(b'define void @bad() { %v: i32 = add i32 1, 2 }', "unsupported_extension"),
+		(b'define void @bad(ptr %p) { %v = %p[] }', "unsupported_extension"),
+		(b'define void @bad() { %v = @main() }', "unsupported_extension"),
+		(b'define void @bad() { @main() }', "unsupported_extension"),
+		(mmx, "unsupported_extension"),
+		(mmx.replace(b"x86_mmx", b"future_result"), "unsupported_extension"),
+		(collision, "unsupported_extension"),
+		(collision.replace(b"call void %fp()", b"%v = call x86_mmx %fp()"), "unsupported_extension"),
+		(collision.replace(b"call void %fp()", b"call void inttoptr (i64 32 to ptr)()"), "unsupported_extension"),
+		(b'define void @bad()\n; no body\n', "missing_function_body"),
+		(b'define void @bad()\ndeclare void @next()', "missing_function_body"),
+		(b'define void @bad(i32 ~x)\n{ ret void }', "missing_function_body"),
+		(b'define void @bad(ptr(i8) %x)\n{ ret void }', "missing_function_body"),
+		(b'declare %Missing @bad()', "unknown_named_type"),
+		(b'define void @bad() {', "unclosed_delimiter"),
+	):
+		# A valid earlier definition must stay private on late failure.
+		root.write_bytes(plain + tail)
+		for args in ((), ("-o", output)):
+			# Both destinations share the same validation and staging boundary.
+			result = expand(*args)
+			if (result.returncode != 1 or result.stdout or output.read_bytes() != b"keep" or
+					f"error[{code}]".encode() not in result.stderr or b"expand.xlls:" not in result.stderr or b"help:" not in result.stderr):
+				# Check the diagnostic to exclude crashes and unrelated failures.
+				sys.exit(f"native_expand: unexpected failure for {tail!r}: {result}")
+
+	root.write_bytes(plain)
+	result = expand("-o", build)
+	if result.returncode != 1 or result.stdout or b"error[output_open_failed]" not in result.stderr:
+		# A directory cannot be opened as an output file.
+		sys.exit(f"native_expand: missed open failure: {result}")
+	with open(os.devnull, "rb") as readonly:
+		# A read-only stdout descriptor fails without relying on pipe signals.
+		result = subprocess.run([driver, "expand", root], env=env, stdout=readonly, stderr=subprocess.PIPE, timeout=15)
+	if result.returncode != 1 or b"error[output_write_failed]" not in result.stderr:
+		# A staged result alone cannot signal a successful write.
+		sys.exit(f"native_expand: missed write failure: {result}")
+
+
 def native_cli():
 	"""Check the native driver's exit status and keep both output streams distinct."""
 	driver = build / "xllc"
-	for option, expected in (("--help", (b"Usage: xllc", b"inspect input.xlls", b"--help", b"--version")),
+	for option, expected in (("--help", (b"Usage: xllc", b"inspect input.xlls", b"expand input.xlls", b"--help", b"--version")),
 			("--version", (b"xllc ", b"."))):
 		# Each standalone option must produce its own response on stdout alone.
 		result = subprocess.run([driver, option], capture_output=True)
@@ -1053,6 +1153,11 @@ def native_cli():
 		(["--unknown"], "unknown_option"),
 		(["unknown"], "unknown_command"),
 		(["--help", "--version"], "unexpected_arguments"),
+		(["expand"], "invalid_input_count"),
+		(["expand", "--json"], "unknown_option"),
+		(["expand", "input", "--json"], "unexpected_arguments"),
+		(["expand", "input", "-o"], "invalid_output_count"),
+		(["expand", "input", "-o", "out", "extra"], "invalid_output_count"),
 		(["inspect"], "invalid_input_count"),
 		(["inspect", "a", "b"], "invalid_input_count"),
 		(["inspect", "--unknown"], "unknown_option"),
@@ -1074,7 +1179,7 @@ def main():
 			control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
 			constants, constants_errors, native_cli, native_str, native_storage, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
-			native_types, native_functions, native_resolve, native_inspect, native_inspect_json):
+			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
 			continue

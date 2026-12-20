@@ -1,11 +1,13 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&include "commands/expand.xlls"
 &include "commands/inspect.xlls"
 &include "context.xlls"
 &include "diagnostics/diagnostic.xlls"
 &include "lib/libc.xlls"
 &include "lib/str.xlls"
+&include "module/prepare.xlls"
 
 &const Status.Success = 0
 &const Status.Failure = 1
@@ -17,7 +19,7 @@ define private i32 @cli.usage(&ref %Context ~ctx, %Str %code, %Str %reason) {
 	~item.unlocated = true
 	~item.code = %code
 	~item.message = %reason
-	~item.help = &s"Usage: xllc inspect input.xlls [--json] | --help | --version"
+	~item.help = &s"Usage: xllc inspect input.xlls [--json] | expand input.xlls [-o output.ll] | --help | --version"
 	@diagnostics.add(&~ctx.diagnostics, &~item)
 	&ret &Status.Usage
 }
@@ -32,15 +34,42 @@ define private i32 @cli.inspect(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) {
 	; Options cannot silently become source names.
 	&if icmp eq i8 ~path.data[0], '-' { &ret @cli.usage(&~ctx, &s"unknown_option", &s"unknown inspect option") }
 	; No renderer may traverse a partially resolved module.
-	&if !@inspect.index(&~ctx, ~path) { &ret &Status.Failure }
+	&if !@module.prepare(&~ctx, ~path) { &ret &Status.Failure }
 	&ret &Status.Success
 }
 
-; Dispatch inspection separately from standalone informational options.
+; Parse expansion output before preparation so invalid invocations cannot open files.
+define private i32 @cli.expand(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) {
+	; The input must precede any output option.
+	&if icmp ult i32 %argc, 3 { &ret @cli.usage(&~ctx, &s"invalid_input_count", &s"expand expects one input file") }
+	~path: %Str
+	~path.data = %argv[2]
+	~path.len = @strlen(~path.data)
+	; A flag in the input position is never a filename.
+	&if icmp eq i8 ~path.data[0], '-' { &ret @cli.usage(&~ctx, &s"unknown_option", &s"unknown expand option") }
+	~output: ptr(i8) = null
+	; With no output option, expansion writes to stdout.
+	&if icmp ugt i32 %argc, 3 {
+		; Only a single trailing output option is supported.
+		&if icmp ne i32 &(@strcmp(%argv[3], &"-o")), 0 { &ret @cli.usage(&~ctx, &s"unexpected_arguments", &s"expected -o followed by an output file") }
+		; Check arity before reading the destination.
+		&if icmp ne i32 %argc, 5 { &ret @cli.usage(&~ctx, &s"invalid_output_count", &s"-o expects one output file") }
+		~output = %argv[4]
+	}
+	; Resolve exactly the same interfaces that inspection would expose.
+	&if !@module.prepare(&~ctx, ~path) { &ret &Status.Failure }
+	; Staging and publication must both succeed.
+	&if !@expand.run(&~ctx, ~output) { &ret &Status.Failure }
+	&ret &Status.Success
+}
+
+; Dispatch source commands separately from standalone informational options.
 define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) {
 	; Validate arity before reading argv[1].
 	&if icmp ult i32 %argc, 2 { &ret @cli.usage(&~ctx, &s"missing_command", &s"expected a command or option") }
 	%option: ptr(i8) = %argv[1]
+	; Expansion owns its output destination independently of inspection.
+	&if icmp eq i32 &(@strcmp(%option, &"expand")), 0 { &ret @cli.expand(&~ctx, %argc, %argv) }
 	; Inspection accepts one source root and writes only the resolved inventory.
 	&if icmp eq i32 &(@strcmp(%option, &"inspect")), 0 {
 		~count: i32 = %argc
@@ -61,7 +90,7 @@ define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) {
 	&if icmp ne i32 %argc, 2 { &ret @cli.usage(&~ctx, &s"unexpected_arguments", &s"unexpected arguments") }
 	; Advertise only commands that this executable can already perform.
 	&if icmp eq i32 &(@strcmp(%option, &"--help")), 0 {
-		@puts(&"Usage: xllc inspect input.xlls [--json] | --help | --version\0A  inspect input.xlls [--json]  List source interfaces\0A  --help                       Show this help\0A  --version                    Show the compiler version")
+		@puts(&"Usage: xllc inspect input.xlls [--json] | expand input.xlls [-o output.ll] | --help | --version\0A  inspect input.xlls [--json]       List source interfaces\0A  expand input.xlls [-o output.ll]  Write LLVM IR to stdout or a file\0A  --help                            Show this help\0A  --version                         Show the compiler version")
 		&ret &Status.Success
 	}
 	; Keep the version on one line for scripts that capture stdout.

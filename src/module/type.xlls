@@ -427,8 +427,11 @@ define private i1 @type.known(&ref %Type ~typ) {
 	&if icmp eq i32 ~typ.kind, &Type.Unknown { &ret false }
 	; Structured source types are always comparable after resolution.
 	&if icmp ne i32 ~typ.kind, &Type.Native { &ret true }
-	%word = ~typ.llvm
-	&unpack %word
+	&ret @type.scalar(~typ.llvm)
+}
+
+; Recognize scalar type words independently of a collected type occurrence.
+define internal i1 @type.scalar(&unpack %Str %word) {
 	; Native leaves are nonempty. An integer width consists only of digits.
 	&if and i1 &(icmp ugt i64 %word.len, 1), &(icmp eq i8 %word.data[0], 'i') {
 		%width = sub i64 %word.len, 1
