@@ -991,6 +991,64 @@ def native_index():
 	run_example("native_index", 0, "tests/native", stderr=b"")
 
 
+def native_c_bindings():
+	"""Check disk-backed C declarations independently and through each host compiler."""
+	root = Path("tests/fixtures/bindings").resolve()
+	probe = Path("tests/native/c_bindings.xlls")
+	driver = build / "xllc"
+	clang = shlex.split(os.environ.get("CLANG") or str(llvm / "clang"))
+	link = clang + shlex.split(os.environ.get("LDFLAGS", ""))
+	scanners = {"darwin": "@sscanf", "linux": "@__isoc99_sscanf"}
+	shared = [root / name for name in ("stdlib.ll", "string.ll", "stdio.ll")]
+	host = root / sys.platform / "stdio.ll"
+	with tempfile.TemporaryDirectory(dir=build, prefix="C bindings ") as folder:
+		work = Path(folder)
+		for index, fragment in enumerate([*shared, *(root / os_name / "stdio.ll" for os_name in scanners)]):
+			# The inactive host fragment must also assemble without preprocessing or a prelude.
+			subprocess.run([llvm / "llvm-as", fragment, "-o", work / f"fragment-{index}.bc"], check=True, timeout=15)
+
+		doc = inspect_json(probe)
+		sources = [Path(path) for path in doc["sources"]]
+		selected = [*shared, host]
+		if [p for p in sources if p.suffix == ".ll"] != selected:
+			# Exactly one physical scanner declaration belongs to this host.
+			sys.exit(f"native_c_bindings: unexpected declaration fragments: {sources}")
+		expected = {"@malloc": shared[0], "@free": shared[0], "@memcpy": shared[1], "@strlen": shared[1],
+			"@strcmp": shared[1], "@printf": shared[2], scanners[sys.platform]: host}
+		seen = []
+		for item in doc["declarations"]:
+			# The executable and its scanner pointer live outside the declaration fragments.
+			if item["kind"] != "function" or item["definition"]:
+				continue
+			name = item["name"]
+			source = sources[item["source"]]
+			start, end = item["name_range"]
+			if (expected.get(name) != source or source.read_bytes()[start:end] != name.encode()
+					or item["variadic"] != (name in ("@printf", scanners[sys.platform]))):
+				# Physical symbols, byte offsets and native variadics must survive composition.
+				sys.exit(f"native_c_bindings: wrong declaration origin or ABI: {item}")
+			seen.append(name)
+		if seen != list(expected):
+			# Missing and repeated declarations both change the ordinary include contract.
+			sys.exit(f"native_c_bindings: wrong declaration order: {seen}")
+		expanded = subprocess.check_output([driver, "expand", probe], timeout=15)
+		for fragment in selected:
+			# Preserve the complete authored LLVM, including the original function names.
+			if expanded.count(fragment.read_bytes()) != 1:
+				# A rewritten fragment would make physical source offsets misleading.
+				sys.exit(f"native_c_bindings: altered fragment: {fragment}")
+		for label, compiler_args in (("bootstrap", [sys.executable, bootstrap]), ("native", [driver])):
+			# External linking verifies both compilers against the same host C library.
+			bitcode = work / (label + ".bc")
+			app = work / label
+			subprocess.run([*compiler_args, "build", probe, "-o", bitcode], check=True, timeout=30)
+			subprocess.run([*link, bitcode, "-o", app], check=True, timeout=30)
+			result = subprocess.run([app], capture_output=True, timeout=10)
+			if result.returncode or result.stdout != b"42\n" or result.stderr:
+				# A correct exit alone cannot demonstrate that the variadic conversion worked.
+				sys.exit(f"native_c_bindings: {label} host calls failed: {result}")
+
+
 def native_include():
 	"""Compose a cyclic diamond from another directory and verify failure ancestry."""
 	base = (build / "native-includes").resolve()
@@ -5705,7 +5763,7 @@ def main():
 		generic_reserve, generic_locals, generic_receivers, generic_storage, erased_errors, generic_collections,
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
-			constants, constants_errors, native_cli, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
+			constants, constants_errors, native_cli, native_c_bindings, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
 			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_indirect, native_receivers, native_typed_operands, native_inferred_bindings, native_allocation,

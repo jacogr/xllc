@@ -1,0 +1,47 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Exercise the disk fragments through ordinary includes in both compiler generations.
+&include "../fixtures/bindings/stdlib.ll"
+&include "../fixtures/bindings/string.ll"
+&include "../fixtures/bindings/stdio.xlls"
+&cfg(os = "darwin") &include "c_bindings/darwin.xlls"
+&cfg(os = "linux") &include "c_bindings/linux.xlls"
+
+@digits = private constant [3 x i8] c"42\00"
+@decimal = private constant [3 x i8] c"%d\00"
+@line = private constant [4 x i8] c"%d\0A\00"
+
+; Borrow three writable bytes for the two digits and the string terminator.
+define internal i32 @exercise(ptr %storage) {
+	%copied = @memcpy(%storage, @digits, 3)
+	; The C function returns the original destination.
+	&if icmp ne ptr %copied, %storage { &ret 2 }
+	; A missing terminator would invalidate both following string operations.
+	&if icmp ne i8 &(load i8, ptr &(getelementptr i8, ptr %storage, i64 2)), 0 { &ret 3 }
+	; The size_t result excludes the copied terminator.
+	&if icmp ne i64 &(@strlen(%storage)), 2 { &ret 4 }
+	; Both strings must contain the same bytes.
+	&if icmp ne i32 &(@strcmp(%storage, @digits)), 0 { &ret 5 }
+	%scan = load ptr, ptr @scanner
+	%value = alloca i32
+	%read = call i32 (ptr, ptr, ...) %scan(ptr %storage, ptr @decimal, ptr %value)
+	; Only a successful conversion initializes the destination.
+	&if icmp ne i32 %read, 1 { &ret 6 }
+	%number = load i32, ptr %value
+	; The native variadic call passes a C int for %d.
+	%written = call i32 (ptr, ...) @printf(ptr @line, i32 %number)
+	; Include the newline in the formatted output byte count.
+	&if icmp ne i32 %written, 3 { &ret 7 }
+	&ret 0
+}
+
+; Own and release the allocation across every check in the borrowing helper.
+define i32 @main() {
+	%storage = @malloc(3)
+	; No byte operation can proceed after a failed allocation.
+	&if icmp eq ptr %storage, null { &ret 1 }
+	%result = @exercise(%storage)
+	@free(%storage)
+	&ret %result
+}
