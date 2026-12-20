@@ -76,9 +76,28 @@ An illustrative failed report, abbreviated to show the envelope, follows.
 
 Include [inputs and completeness](inputs.md#reports-and-make), existing structured diagnostics and available stats. Omit inapplicable stages and fields. Record ordered argv and working directory, redirections, duration and the actual process outcome (exit code, signal or failed operation and errno). Record retained stderr paths instead of embedding raw byte streams. Treat reports as potentially sensitive because paths and arguments may include private data. Keep result metadata alive after releasing process buffers. Use the same stats object for hand-written and machine summaries. Group numeric fields under `sources`, `declarations`, `expansion`, `memory` and `timing_ns`. The report includes a `functions` array of structural records when expansion ran.
 
+### Version 1 command reports
+
+Use one `--report PATH` on any native source command, before or after the root, alongside `--json` where supported or `--stats` on any command. The argument after `--report` or `-o` is a literal filename. Keep the report private because paths, diagnostics and tool arguments can expose local information.
+
+```sh
+build/xllc inspect src/xllc.xlls --json --report build/inspection.json >build/interfaces.json
+build/xllc expand src/xllc.xlls --report build/expansion.json -o build/compiler.ll
+build/xllc check --report build/check.json src/xllc.xlls --stats
+build/xllc build src/xllc.xlls -o build/compiler.bc --report build/translation.json
+```
+
+The report is one UTF-8 JSON object. The command keeps its normal stdout, stderr and status when the report succeeds. Usage errors exit with status 2 before writing a report. A report failure adds `report_write_failed` on stderr and exits with status 1. Publication uses a private temporary file beside the requested destination and a final rename. Choose a separate writable file for the report. The compiler refuses collisions with loaded sources and command output. Report failure leaves the command's publication outcome intact.
+
+- `version` is 1. `command`, `source` and optional `output` preserve argument spellings. Build and expand set `emit` to `bc` and `ll` respectively. `success` and `diagnostics` use the [command JSON contract](tooling.md). Failures include `failed_stage`.
+- `sources_complete`, `hash_algorithm` and [ordered inputs](inputs.md#reports-and-make) describe the loaded prefix. Each optional `site` or `include_site` contains a source index and a half-open byte `range`. The root omits both.
+- `stats` contains `sources`, `declarations`, `memory`, the diagnostic count, `timing_ns` and, when available, `expansion`. The command timer stops before serialization. Only requested reports compute payload fingerprints and retain individual function records.
+- When expansion ran, `functions` lists committed definitions in order, even after recovery. Each row has a name, name location, byte counts for header, allocations, prologue, body and deferred literals, and counts of temporaries and labels. Deferred bytes belong to the module literal total.
+- `invocations` is empty until a tool is attempted. Each assembler attempt records the working directory when available, argv, stage, duration when measured and exactly one process outcome. An outcome uses `exit_code`, `signal` or the same numeric `operation` and `errno` as the process diagnostics. Streams use `expanded_ir` for stdin, `staged_bitcode` or `/dev/null` for stdout and `captured` for stderr. These describe redirection. The current driver retains no stream files.
+
 ## Native phase timing
 
-Add `--stats` to `inspect`, `expand`, `check` or `build`. For example, `xllc check input.xlls --json --stats` leaves the JSON document on stdout and writes timings to stderr. The flag may follow the command or the input and may appear before or after `--json`. A filename immediately following `-o` remains a filename. With no flag the compiler takes no clock samples.
+Add `--stats` to `inspect`, `expand`, `check` or `build`. For example, `xllc check input.xlls --json --stats` leaves the JSON document on stdout and writes timings to stderr. The flag may follow the command or the input and may appear before or after `--json`. A filename immediately following `-o` remains a filename. Without either --stats or --report the compiler takes no clock samples.
 
 The summary follows ordinary diagnostics. Each measured phase shows nanoseconds, milliseconds and its percentage of command time. A measured zero has a row. Skipped phases have none. A failed operation retains its duration. The total stops before printing human diagnostics and statistics. The unaccounted row is the total minus all measured phases, including any gaps for staging and cleanup.
 

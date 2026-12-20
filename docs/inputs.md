@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Inputs, dependencies and embedded assets
 
-OS guards and input ownership are implemented. Asset discovery, reports and dependency generation are planned. Keep the existing source IDs, scanner and independently navigable diagnostics. The input inventory covers files actually read by the front end. Track explicit link objects and archives separately by path without loading their bytes. System libraries, implicit SDK inputs and tool binaries are outside this inventory.
+OS guards, input ownership and command reports are implemented. Asset discovery and dependency generation are planned. Keep the existing source IDs, scanner and independently navigable diagnostics. The input inventory covers files actually read by the front end. Track explicit link objects and archives separately by path without loading their bytes. System libraries, implicit SDK inputs and tool binaries are outside this inventory.
 
 ## Host guards
 
@@ -42,7 +42,7 @@ Recognize literal-path `&embed` during pass 1 even in bodies, skipping comments 
 
 ## Reports and Make
 
-A [report](driver.md) exposes ordered `inputs` with canonical path, bytes, optional source index and indexed lines, embedded flag when applicable, first request and inclusion sites as source index plus byte range. Include `sources_complete` for load failures. Exclude unread bytes and retain the attempted spelling in the diagnostic. Count unique input bytes once, while source and embedded subtotals may overlap.
+A [version 1 report](driver.md#version-1-command-reports) exposes ordered `inputs` with canonical path, bytes, optional source index and indexed lines, embedded flag when applicable, first request and inclusion sites as source index plus byte range. Include `sources_complete` for load failures. Exclude unread bytes and retain the attempted spelling in the diagnostic. Count unique input bytes once, while source and embedded subtotals may overlap.
 
 Use existing `@str.hash` over exact original bytes on report request only. Emit `hash_algorithm` as `fnv1a64` and each hash as 16 lowercase hex digits. No decoding, reread or hash work for ordinary builds or depfiles. Fingerprints aid comparisons. Defer module hashes, checkout-independent path identity and caching. Build identity would also need toolchain, flags, target, external inputs and environment.
 

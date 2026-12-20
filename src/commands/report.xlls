@@ -29,6 +29,8 @@ define private i1 @report.json(&ref %Json ~out, &ref %Context ~ctx, i1 %success,
 
 ; Buffer either format until the whole report is ready to publish.
 define internal i1 @report.output(&ref %Context ~ctx, i1 %json, i1 %success, i1 %inventory) {
+	; Successful preparation leaves only rendering or stdout publication.
+	&if and i1 %success, &(icmp ne ptr ~ctx.report.path, null) { ~ctx.report.stage = &s"inspect" }
 	~rendered: i1 = false
 	~ok: i1 = false
 	; JSON reports failures and successes on the same stream.

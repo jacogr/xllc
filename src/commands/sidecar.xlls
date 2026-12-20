@@ -1,0 +1,120 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "machine.xlls"
+&include "verify.xlls"
+
+; Compare missing filenames in their resolved parent, including ./ and ../ aliases.
+define private ptr @sidecar.parent(%Str %path) {
+	~dir: %Str = @file.directory(%path)
+	; A bare filename belongs to the command's current directory.
+	&if icmp eq i64 ~dir.len, 0 { &ret @realpath(&".", null) }
+	~name: %Buffer = zeroinitializer
+	~resolved: ptr = null
+	; Resolve only a complete terminated directory spelling.
+	&if @buffer.append(&~name, ~dir) {
+		; Directory views end in a slash, not a C terminator.
+		&if @buffer.append_byte(&~name, 0) { ~resolved = @realpath(~name.data, null) }
+	}
+	@buffer.destroy(&~name)
+	&ret ~resolved
+}
+
+; Match the actual directory entry even when one path is a dangling symlink.
+define private i1 @sidecar.alias(&unpack %Str %left, &unpack %Str %right) {
+	~a: %Str = @file.directory(%left)
+	~b: %Str = @file.directory(%right)
+	; Different final names cannot be the same entry in a case-sensitive directory.
+	&try @str.equal(@str.slice(%left, ~a.len, %left.len), @str.slice(%right, ~b.len, %right.len))
+	%ap = @sidecar.parent(%left)
+	%bp = @sidecar.parent(%right)
+	~same: i1 = true
+	; If identity cannot be established, fail closed for equal basenames.
+	&if and i1 &(icmp ne ptr %ap, null), &(icmp ne ptr %bp, null) {
+		~same = icmp eq i32 &(@strcmp(%ap, %bp)), 0
+	}
+	@free(%ap)
+	@free(%bp)
+	&ret ~same
+}
+
+; Check the requested destination against published snapshots and command paths.
+define private i1 @sidecar.safe(&ref %Context ~ctx, %Str %path, ptr %resolved) {
+	; The requested root might itself be missing.
+	&if @sidecar.alias(%path, @machine.string(~ctx.report.source)) { &ret false }
+	; A failed build can leave an absent output or an earlier artifact.
+	&if icmp ne ptr ~ctx.report.output, null {
+		; Refuse identical entries even before either file exists.
+		&if @sidecar.alias(%path, @machine.string(~ctx.report.output)) { &ret false }
+		; Existing aliases can use different final names.
+		&if icmp ne ptr %resolved, null {
+			%output = @realpath(~ctx.report.output, null)
+			; The prior output might be a symlink to the requested report.
+			&if icmp ne ptr %output, null {
+				%same = icmp eq i32 &(@strcmp(%resolved, %output)), 0
+				@free(%output)
+				; Preserve the already determined publication outcome.
+				&if %same { &ret false }
+			}
+		}
+	}
+	; Never create the missing dependency responsible for a load failure.
+	&if icmp ne i64 ~ctx.diagnostics.len, 0 {
+		&ref ~first: %Diagnostic = &~ctx.diagnostics.data[0]
+		; The loader stores the attempted path as its first string fact.
+		&if @str.equal(~first.code, &s"unreadable_source") {
+			; Check relative spellings independently of realpath success.
+			&if @sidecar.alias(%path, ~first.facts[0].string) { &ret false }
+		}
+	}
+	; A new report cannot be an existing input.
+	&if icmp eq ptr %resolved, null { &ret true }
+	~target: %Str = @machine.string(%resolved)
+	; Never rename a regular sidecar over a device or inherited stream.
+	&if icmp uge i64 ~target.len, 5 {
+		; Device destinations cannot provide a persistent private report.
+		&if @str.equal(@str.slice(~target, 0, 5), &s"/dev/") { &ret false }
+	}
+	&ret icmp eq i64 &(@index.find(&~ctx.inputs.paths, ~target)), -1
+}
+
+; Atomically replace one entry without truncating symlink targets or hard links.
+define private i1 @sidecar.publish(ptr %name, ptr %path, %Str %bytes) {
+	%fd = @mkstemp(%name)
+	; An unsuccessful creation conveys no right to unlink the template.
+	&if icmp slt i32 %fd, 0 { &ret false }
+	%written = @file.write_all(%fd, %bytes)
+	%closed = icmp eq i32 &(@close(%fd)), 0
+	; Keep the old report intact until every byte has been accepted.
+	&if and i1 %written, %closed {
+		; A successful rename consumes the temporary name.
+		&if icmp eq i32 &(@rename(%name, %path)), 0 { &ret true }
+	}
+	@unlink(%name)
+	&ret false
+}
+
+; Rendering and publication use only private storage after the command timer stops.
+define internal i1 @sidecar.write(&ref %Context ~ctx, i1 %success) {
+	%path = @machine.string(~ctx.report.path)
+	%resolved = @realpath(~ctx.report.path, null)
+	; Only a genuinely absent destination can bypass a canonical comparison.
+	&if icmp eq ptr %resolved, null {
+		; An inaccessible path is not a safe new name.
+		&try icmp eq i32 &(@system.errno()), &System.ENOENT
+	}
+	%safe = @sidecar.safe(&~ctx, %path, %resolved)
+	@free(%resolved)
+	; Refuse collisions before allocating a report.
+	&try %safe
+	~out: %Json = zeroinitializer
+	~name: %Buffer = zeroinitializer
+	~ok: i1 = @machine.render(&~out, &~ctx, %success)
+	; Stage in the report directory so publication is a single rename.
+	&if ~ok { ~ok = @build.template(&~name, %path) }
+	; Never pass partial JSON or an unfinished template to the filesystem.
+	&if ~ok { ~ok = @sidecar.publish(~name.data, ~ctx.report.path, @buffer.view(&~out.buffer)) }
+	@buffer.destroy(&~name)
+	@json.destroy(&~out)
+	&ret ~ok
+}

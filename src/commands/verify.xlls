@@ -7,16 +7,29 @@
 ; Keep verification independent of publication. The caller owns the output descriptor.
 define internal i1 @verify.run(&ref %Context ~ctx, &ref %Section ~ir, i32 %fd) {
 	~result: %Assembler.Result = zeroinitializer
+	; Preserve the failing phase even when the clock is unavailable.
+	&if icmp ne ptr ~ctx.report.path, null { ~ctx.report.stage = &s"assemble" }
 	%ok = @assembler.run(@buffer.view(&~ir.bytes), %fd, ~ctx.timing.clock, &~result)
 	~ctx.timing.assemble = ~result.elapsed
 	; Successful assembly is silent even when the tool prints warnings.
 	&if !%ok { @asdiag.report(&~ctx.diagnostics, &~ir, &~result) }
+	; Move only invocation metadata. The captured stderr still dies with the result.
+	&if and i1 ~result.invoked, &(icmp ne ptr ~ctx.report.path, null) {
+		~ctx.report.invoked = true
+		~ctx.report.executable = ~result.executable
+		~result.executable = zeroinitializer
+		~ctx.report.kind = ~result.process.kind
+		~ctx.report.code = ~result.process.code
+		~ctx.report.operation = ~result.process.operation
+	}
 	@assembler.destroy(&~result)
 	&ret %ok
 }
 
 ; Discard verified bitcode without creating a named artifact.
 define private i1 @check.discard(&ref %Context ~ctx, &ref %Section ~ir) {
+	; Preserve the failing phase even when the clock is unavailable.
+	&if icmp ne ptr ~ctx.report.path, null { ~ctx.report.stage = &s"assemble" }
 	%stream = @fopen(&"/dev/null", &"wb")
 	; An unopened stream has no descriptor or close obligation.
 	&if icmp eq ptr %stream, null {
@@ -52,7 +65,7 @@ define private i1 @build.destination(&ref %Context ~ctx, ptr %path) {
 }
 
 ; A fixed-length sibling name also works for destinations near NAME_MAX.
-define private i1 @build.template(&ref %Buffer ~name, %Str %path) {
+define internal i1 @build.template(&ref %Buffer ~name, %Str %path) {
 	; A relative basename stages in the current directory.
 	&try @buffer.append(&~name, @file.directory(%path))
 	&ret @buffer.append(&~name, &s".xllc-XXXXXX\00")
@@ -60,6 +73,8 @@ define private i1 @build.template(&ref %Buffer ~name, %Str %path) {
 
 ; Consume one exclusive pending file. The child never sees the final path.
 define private i1 @build.publish(&ref %Context ~ctx, &ref %Section ~ir, ptr %name, ptr %path) {
+	; Preserve the failing phase even when the clock is unavailable.
+	&if icmp ne ptr ~ctx.report.path, null { ~ctx.report.stage = &s"publish" }
 	%fd = @mkstemp(%name)
 	; Never unlink a template whose creation failed.
 	&if icmp slt i32 %fd, 0 {
@@ -68,7 +83,11 @@ define private i1 @build.publish(&ref %Context ~ctx, &ref %Section ~ir, ptr %nam
 	~ok: i1 = @verify.run(&~ctx, &~ir, %fd)
 	~start: i64 = -1
 	; Only a complete tool result can start publication.
-	&if ~ok { ~start = @system.monotonic_ns(~ctx.timing.clock) }
+	&if ~ok {
+		; From here a failed flush, close or rename is a publication failure.
+		&if icmp ne ptr ~ctx.report.path, null { ~ctx.report.stage = &s"publish" }
+		~start = @system.monotonic_ns(~ctx.timing.clock)
+	}
 	; The child writes directly to the descriptor. Check delayed I/O before promotion.
 	&if ~ok {
 		; Even a successful tool cannot authorize an incomplete filesystem write.
@@ -103,6 +122,9 @@ define private i1 @build.publish(&ref %Context ~ctx, &ref %Section ~ir, ptr %nam
 ; Own the writable template through both publication and cleanup.
 define private i1 @build.run(&ref %Context ~ctx, &ref %Section ~ir, ptr(i8) %path) {
 	; Check source collisions before acquiring any output resource.
+	; Destination checks can fail before the assembler starts.
+	&if icmp ne ptr ~ctx.report.path, null { ~ctx.report.stage = &s"publish" }
+	; Never create a pending file over a known input.
 	&try @build.destination(&~ctx, %path)
 	~dest: %Str
 	~dest.data = %path

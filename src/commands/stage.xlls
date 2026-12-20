@@ -19,6 +19,8 @@ define internal i1 @stage.error(&ref %Diagnostics ~items, %Str %code, %Str %mess
 
 ; All output commands consume the same completed IR and its final source map.
 define internal i1 @stage.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
+	; Preserve the failing phase even when the clock is unavailable.
+	&if icmp ne ptr ~ctx.report.path, null { ~ctx.report.stage = &s"expand" }
 	%start = @system.monotonic_ns(~ctx.timing.clock)
 	%ok = @emit.module(&~ctx, &~out)
 	@timing.stop(~ctx.timing.clock, %start, &~ctx.timing.expand)

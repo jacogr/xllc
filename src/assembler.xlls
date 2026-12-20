@@ -5,7 +5,7 @@
 &include "lib/timing.xlls"
 
 ; Zero-initialize before first use. Both buffers survive until reuse or destruction.
-%Assembler.Result = &type { executable: %Buffer, process: %Process.Result, elapsed: %Duration }
+%Assembler.Result = &type { executable: %Buffer, process: %Process.Result, elapsed: %Duration, invoked: i1 }
 
 ; Keep the exact attempted executable for later diagnostics, excluding its trailing NUL.
 define private i1 @assembler.resolve(&ref %Buffer ~path) {
@@ -66,6 +66,7 @@ define private void @assembler.invoke(ptr %stream, &unpack %Str %ir, i32 %output
 	~argv[2] = &"-"
 	; Measure only the process boundary, including launch, wait and capture.
 	%start = @system.monotonic_ns(%clock)
+	~result.invoked = true
 	@process.run(&~argv[0], %input, %output, &~result.process)
 	@timing.stop(%clock, %start, &~result.elapsed)
 	&ret
@@ -73,6 +74,7 @@ define private void @assembler.invoke(ptr %stream, &unpack %Str %ir, i32 %output
 
 ; Borrow the output fd for discard or a pending file. The caller owns publication.
 define internal i1 @assembler.run(%Str %ir, i32 %output, i32 %clock, &ref %Assembler.Result ~result) {
+	~result.invoked = false
 	@process.reset(&~result.process)
 	~result.elapsed = zeroinitializer
 	; Resolve before acquiring the input stream so failures retain the attempted path.

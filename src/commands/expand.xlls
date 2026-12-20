@@ -34,6 +34,8 @@ define internal i1 @expand.run(&ref %Context ~ctx, ptr %path) {
 	~ok: i1 = @stage.module(&~ctx, &~out)
 	; Never open or truncate the output file during translation.
 	&if ~ok {
+		; Keep write failures distinct from translation failures.
+		&if icmp ne ptr ~ctx.report.path, null { ~ctx.report.stage = &s"publish" }
 		%start = @system.monotonic_ns(~ctx.timing.clock)
 		~ok = @expand.publish(&~ctx.diagnostics, %path, @buffer.view(&~out.output.bytes))
 		@timing.stop(~ctx.timing.clock, %start, &~ctx.timing.publish)

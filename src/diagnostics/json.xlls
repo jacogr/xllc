@@ -19,7 +19,7 @@ define internal i1 @json.range(&ref %Json ~out, %Str %key, &unpack %Span %span) 
 }
 
 ; Resolve a standalone diagnostic site without depending on an inventory.
-define private i1 @diagnostic.json.location(&ref %Json ~out, &ref %Sources ~files, %Span ~site) {
+define internal i1 @diagnostic.json.location(&ref %Json ~out, &ref %Sources ~files, %Span ~site) {
 	%id = zext i32 ~site.file to i64
 	%loc = @span.location(&~files, ~site)
 	&unpack %loc

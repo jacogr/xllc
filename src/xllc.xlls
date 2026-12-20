@@ -6,6 +6,7 @@
 &include "assembler.xlls"
 &include "cli.xlls"
 &include "context.xlls"
+&include "commands/sidecar.xlls"
 &include "stats.xlls"
 
 ; Borrow the process arguments for the duration of this invocation.
@@ -18,13 +19,23 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 		@timing.stop(~ctx.timing.clock, ~ctx.timing.start, &~ctx.timing.total)
 		@context.snapshot(&~ctx, &~snapshot)
 	}
+	~written: i1 = true
+	; Usage errors do not establish a validated report destination.
+	&if and i1 &(icmp ne ptr ~ctx.report.path, null), &(icmp ne i32 %status, &Status.Usage) {
+		~written = @sidecar.write(&~ctx, &(icmp eq i32 %status, &Status.Success))
+	}
 	%result = @context.finish(&~ctx, %status)
 	; Timing and snapshot numbers remain valid after context cleanup.
-	&if icmp ne i32 ~ctx.timing.clock, 0 {
+	&if and i1 ~ctx.human, &(icmp ne i32 ~ctx.timing.clock, 0) {
 		@stats.print(&~ctx.timing)
 		@stats.counts(&~snapshot)
 	}
 	; CLI misuse retains its distinct exit status after shared reporting.
 	&if icmp eq i32 %status, &Status.Usage { &ret &Status.Usage }
+	; A sidecar failure cannot retract an already published command output.
+	&if !~written {
+		@file.write_all(2, &s"xllc: error[report_write_failed]: cannot write report, choose a writable path separate from inputs and outputs\0A")
+		&ret &Status.Failure
+	}
 	&ret %result
 }
