@@ -460,7 +460,7 @@ define internal i1 @emit.definition(&ref %FunctionEmitter ~work, &ref %Decl ~ite
 	~work.flow.managed = or i1 ~fn.header_rewrite, ~fn.prologue
 	&if or i1 ~fn.body_candidate, ~work.flow.managed {
 		; A failed operand discards this definition's header as well.
-		&try @scalar.sequence(&~work, ~rest)
+		&try @scalar.sequence(&~work, ~rest, null)
 		; Validate all native target constraints before committing the function.
 		&try @flow.finish(&~work)
 		~rest.start = ~rest.end

@@ -2121,6 +2121,77 @@ def native_expand_conditionals():
 			sys.exit(f"native_expand_conditionals: wrong terminator origin: {result}")
 
 
+def native_expand_loops():
+	"""Verify structured exits, lexical regions and single-evaluation propagation."""
+	driver = build / "xllc"
+	program = build / "loops-native.bc"
+
+	def execute(path):
+		"""Ask LLVM to check every block and execute the fixture's observable counters."""
+		result = subprocess.run([driver, "expand", path], capture_output=True, timeout=15)
+		if result.returncode or result.stderr:
+			# Preserve the native diagnostic independently of any LLVM failure.
+			sys.exit(f"native_expand_loops: failed expansion of {path}: {result}")
+		subprocess.run([llvm / "llvm-as", "-o", program], input=result.stdout, check=True)
+		status = subprocess.run([llvm / "lli", program], timeout=10).returncode
+		if status != 42:
+			# Each failure path in the execution fixtures has its own return code.
+			sys.exit(f"native_expand_loops: {path} returned {status}, expected 42")
+		return result.stdout
+
+	execute("tests/run/control.xlls")
+	guard = execute("tests/run/try.xlls")
+	if guard.count(b"call i1 @advance(") != 1 or guard.count(b"ret i1 false") != 3:
+		# Each guard owns one failure return and the effectful operand has one call site.
+		sys.exit(f"native_expand_loops: duplicated guard or failure path: {guard!r}")
+	ir = execute("tests/native/loops.xlls")
+	closed = ir.split(b"define void @closed()", 1)[1].split(b"}", 1)[0]
+	if closed.count(b"br label %") != 1 or b"ret void" not in closed or b"unreachable" not in closed:
+		# LLVM accepts anonymous dead blocks, so also forbid a redundant back edge.
+		sys.exit(f"native_expand_loops: unexpected transfer after return: {closed!r}")
+	if b"xor i1" in ir or ir.count(b"call i1 @visit(") != 1:
+		# A negated condition swaps destinations and header work is emitted only once.
+		sys.exit("native_expand_loops: incorrect condition lowering")
+
+	source = build / "loop-cases.xlls"
+	for result_type, body, code in (
+		(b"void", b"&break", b"outside_loop"),
+		(b"void", b"&if %flag { &continue }", b"outside_loop"),
+		(b"void", b"&while false { &break }\n &continue", b"outside_loop"),
+		(b"void", b"&while true { &break %flag }", b"unexpected_loop_operand"),
+		(b"void", b"&while true { &continue }", b"missing_terminator"),
+		(b"void", b"&while true { &ret }", b"missing_terminator"),
+		(b"void", b"&while true { &break\n &ret }", b"instruction_after_terminator"),
+		(b"void", b"&while true { &continue\n &ret }", b"instruction_after_terminator"),
+		(b"void", b"&while true { ~n: i32 = 1\n &break }\n ~n = 2", b"unknown_binding"),
+		(b"void", b"&while true { br label %entry }\n &ret", b"native_region_mismatch"),
+		(b"void", b"&while true { br label %done }\ndone: &ret", b"native_region_mismatch"),
+		(b"void", b"br i1 %flag, label %inside, label %start\nstart:\n &while %flag { inside: &break }\n &ret",
+			b"native_region_mismatch"),
+		(b"void", b"&while true { switch i1 %flag, label %next [i1 true, label %end]\nnext: &continue }\nend: &ret",
+			b"native_region_mismatch"),
+		(b"void", b"&while true { &while false { br label %outer }\nouter: &break }\n &ret", b"native_region_mismatch"),
+		(b"void", b"&while %n { &break }", b"condition_type_mismatch"),
+		(b"void", b"&while { &break }", b"missing_condition"),
+		(b"void", b"&while true", b"missing_loop_body"),
+		(b"void", b"&while true {} &else {}", b"unexpected_loop_suffix"),
+		(b"i32", b"&try %flag", b"invalid_try_result"),
+		(b"void", b"&try true", b"invalid_try_result"),
+		(b"i1", b"&try", b"missing_condition"),
+		(b"i1", b"&try !%n", b"condition_type_mismatch"),
+		(b"i1", b"&try true", b"missing_terminator"),
+		(b"void", b"&while true { &if true { " * 34 + b"&break" + b" } }" * 34, b"control_depth")):
+		# The binding and transfer scope must be correct even after earlier arms close.
+		source.write_bytes(b"define " + result_type + b" @bad(i1 %flag, i32 %n) {\nentry:\n " + body + b"\n}\n")
+		result = subprocess.run([driver, "expand", source], capture_output=True, timeout=15)
+		if result.returncode != 1 or result.stdout or b"error[" + code + b"]" not in result.stderr or b"help:" not in result.stderr:
+			# Reject silent failures, partial IR and unrelated syntax diagnostics.
+			sys.exit(f"native_expand_loops: expected {code!r} for {body!r}: {result}")
+		if code == b"invalid_try_result" and (b":3:2: error[" not in result.stderr or b":1:8: note:" not in result.stderr):
+			# Cite both the propagation directive and the incompatible return type.
+			sys.exit(f"native_expand_loops: missing guard locations: {result}")
+
+
 def native_cli():
 	"""Check the native driver's exit status and keep both output streams distinct."""
 	driver = build / "xllc"
@@ -2165,7 +2236,7 @@ def main():
 			constants, constants_errors, native_cli, native_str, native_storage, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals):
+			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
 			continue

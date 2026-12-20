@@ -14,6 +14,9 @@
 
 &const Control.MaxDepth = 64
 
+; Recursive statement walks borrow the innermost active loop or null.
+%Loop = &type { header: %Str, exit: %Str }
+
 ; Generated labels reopen a block without participating in native region checks.
 define internal i1 @block.label(&ref %FunctionEmitter ~work, %Str %name, %Span %site) {
 	; Separate even a compact arm from the following label.
@@ -44,7 +47,7 @@ define internal i1 @block.test(&ref %FunctionEmitter ~work, %Span %site, %Span ~
 	&unpack %text
 	; An empty condition must not read beyond its bounded selection.
 	&if icmp eq i64 %text.len, 0 {
-		&ret @diagnostics.error(~work.inputs.diagnostics, %site, &s"missing_condition", &s"missing condition", &s"provide an i1 value before the opening brace")
+		&ret @diagnostics.error(~work.inputs.diagnostics, %site, &s"missing_condition", &s"missing condition", &s"provide an i1 value after the directive")
 	}
 	%negate = icmp eq i8 %text.data[0], '!'
 	; Only a single leading exclamation mark is a condition operator.
@@ -101,19 +104,19 @@ define internal i1 @block.test(&ref %FunctionEmitter ~work, %Span %site, %Span ~
 	&ret true
 }
 
-; A lexical arm owns its bindings and region even on a failed recursive walk.
-define internal i1 @control.scope(&ref %FunctionEmitter ~work, %Span %site, %Span %body) {
+; A scoped arm or loop owns its bindings and region even on a failed recursive walk.
+define internal i1 @control.scope(&ref %FunctionEmitter ~work, %Span %site, %Span %body, ptr(%Loop) %loop) {
 	%mark = ~work.bindings.len
 	%parent = ~work.flow.region
 	@region.enter(&~work, %site)
-	%ok = @scalar.sequence(&~work, %body)
+	%ok = @scalar.sequence(&~work, %body, %loop)
 	@bindings.restore(&~work.bindings, %mark)
 	~work.flow.region = %parent
 	&ret %ok
 }
 
 ; Consume one complete arm, retaining a trimmed condition and the body interior.
-define private i1 @control.arm(&ref %Scanner ~scan, &ref %Span ~condition, &ref %Span ~body) {
+define internal i1 @control.arm(&ref %Scanner ~scan, &ref %Span ~condition, &ref %Span ~body) {
 	~token: %Token
 	~condition = zeroinitializer
 	; Find the structural opener outside nested operand groups.
@@ -152,7 +155,7 @@ define private i1 @control.arm(&ref %Scanner ~scan, &ref %Span ~condition, &ref 
 
 ; Keep one pending false successor and allocate a shared merge only when
 ; an earlier arm can reach the continuation. Later tests run on false edges.
-define private i1 @control.chain(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %Span %site) {
+define internal i1 @control.chain(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %Span %site, ptr(%Loop) %loop) {
 	~pending: %Str = zeroinitializer
 	~merge: %Str = zeroinitializer
 	~final: i1 = false
@@ -217,7 +220,7 @@ define private i1 @control.chain(&ref %FunctionEmitter ~work, &ref %Scanner ~sca
 			&try @block.label(&~work, ~yes, %op)
 		}
 		; Each sibling gets a fresh scope and restores the same parent.
-		&try @control.scope(&~work, %op, ~body)
+		&try @control.scope(&~work, %op, ~body, %loop)
 	}
 	; Without an else the last false destination must always exist.
 	&if !~final {
@@ -238,18 +241,4 @@ define private i1 @control.chain(&ref %FunctionEmitter ~work, &ref %Scanner ~sca
 	; All arms returned, so cite the complete conditional on a later use.
 	&if ~work.flow.block.terminated { @block.close(&~work, %site) }
 	&ret true
-}
-
-; Bound recursive scopes independently from operand materialization depth.
-define internal i1 @control.conditional(&ref %FunctionEmitter ~work, %Span %site, %Span %op) {
-	; Reject excessive nesting at the opener before creating another child.
-	&if icmp uge i64 ~work.flow.depth, &Control.MaxDepth {
-		&ret @diagnostics.error(~work.inputs.diagnostics, %op, &s"control_depth", &s"conditional nesting is too deep", &s"move inner arms into a helper function")
-	}
-	~work.flow.depth = add i64 ~work.flow.depth, 1
-	~scan: %Scanner = @scanner.init(~work.inputs.sources, ~work.inputs.diagnostics, %site)
-	%ok = @control.chain(&~work, &~scan, %site)
-	@scanner.destroy(&~scan)
-	~work.flow.depth = sub i64 ~work.flow.depth, 1
-	&ret %ok
 }
