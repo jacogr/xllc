@@ -84,7 +84,10 @@ def scanner():
 		):
 			# Matching text alone could conceal a misplaced boundary.
 			sys.exit(f"scanner: wrong offsets for {kind}: {item}")
-	if driver["expand"](source) != source:
+	# Only the managed type and trailing parameter commas should change.
+	expected_ir = source.replace(typedef, b"%Pair = type { i32, [2 x i8] }")
+	expected_ir = expected_ir.replace(b"ptr,\n)", b"ptr\n)").replace(b"%p, ;", b"%p ;")
+	if driver["expand"](source) != expected_ir:
 		# Include raw gaps, CRLF and a suffix without a terminating newline.
 		sys.exit("scanner: module bytes changed")
 
@@ -115,12 +118,60 @@ def scanner_lists():
 		sys.exit(f"scanner_lists: unexpected statements {actual}")
 
 
+def headers():
+	"""Check pass-one forward lookup and assemble the same module through the CLI."""
+	path = Path("tests/pass/headers.xlls")
+	source = path.read_bytes()
+	driver = runpy.run_path("bootstrap/xllc.py")
+	items, fields, calls = driver["collect"](source)
+	if items[0]["name"] != b"@first" or calls[b"@later"]["result"]["source"] != b"ptr(%Node)":
+		# The first body needs the later result annotation before emission begins.
+		sys.exit("headers: missing forward signature")
+	node = fields[b"%Node"]
+	if (node[b"next"]["index"], node[b"links"]["index"], node[b"tag"]["index"]) != (0, 1, 2):
+		# Named lookup and LLVM extraction must agree on field order.
+		sys.exit("headers: wrong field ordinals")
+	if node[b"links"]["type"]["element"] != b"ptr(ptr(%Node))":
+		# Indexing must recover the full annotation after array erasure.
+		sys.exit("headers: lost array element annotation")
+	if not calls[b"@accept"]["eligible"] or calls[b"@external"]["abi"] != [b"ptr", b"%Node"]:
+		# Ordinary direct signatures include unnamed external arguments.
+		sys.exit("headers: missing fixed call interface")
+	args = calls[b"@accept"]["args"]
+	modes = []
+	for arg in args:
+		# Equal pointer ABIs must not collapse distinct entry bindings.
+		modes.append(arg["mode"])
+	if modes != [b"&unpack", b"copy", b"&ref", b"&ref", b"ssa"]:
+		# Later prologue generation depends on these source modes.
+		sys.exit(f"headers: wrong modes {modes}")
+	if args[2]["type"]["element"] != b"ptr(%Node)" or args[2]["type"]["llvm"] is not None:
+		# The view is addressable but has no whole-value representation.
+		sys.exit("headers: wrong reference view")
+	if calls[b"@accept"]["abi"] != [b"%Node", b"i32", b"ptr", b"ptr", b"[2 x [3 x ptr]]"]:
+		# Calls need erased types even when the source includes nested annotations.
+		sys.exit("headers: wrong argument ABI")
+	raw = b"declare fastcc i32 @native(i32 signext)\ndeclare void @var(ptr, ...)\n"
+	_, _, native = driver["collect"](raw)
+	if native[b"@native"]["eligible"] or native[b"@var"]["eligible"] or driver["expand"](raw) != raw:
+		# Unsupported call conventions belong to LLVM and must survive unchanged.
+		sys.exit("headers: native interface changed or marked eligible")
+	ir = driver["expand"](source)
+	for fragment in (b"%Node = type { ptr, [2 x ptr], i8 }", b"declare ptr @external(ptr, %Node)",
+			b"define ptr @first(ptr %links)", b"[2 x [3 x ptr]] %table ; preserve this comment"):
+		# Assembly alone would not reveal a reordered field or discarded comment.
+		if fragment not in ir:
+			# Report the specific missing ABI fragment.
+			sys.exit(f"headers: missing {fragment!r}")
+	subprocess.run([compiler, "build", path, "-o", build / "headers.bc"], check=True)
+
+
 def main():
 	"""Select tests by name substring and keep all generated files together."""
 	build.mkdir(exist_ok=True)
 	selection = os.environ.get("TEST", "")
 	count = 0
-	for test in (plain, assembly_error, scanner, scanner_lists):
+	for test in (plain, assembly_error, scanner, scanner_lists, headers):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
 			continue
