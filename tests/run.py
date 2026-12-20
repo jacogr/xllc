@@ -133,23 +133,28 @@ def generic():
 		sys.exit("generic: wrong layout order")
 
 
+def generic_inference():
+	"""Check call-local layout bindings, typed results and single evaluation."""
+	run_example("generic_inference", 42)
+
+
 def generic_errors():
 	"""Reject ambiguous declarations and incomplete or surplus explicit type lists."""
 	path = build / "generic-error.xlls"
 	for variables, call, reason in (
 		("T, T", "<i8, i16>", b"duplicate generic variable"),
 		("T, U", "<i8>", b"type argument count"),
-		("T, U", "", b"type argument count"),
+		("T", "", b"missing layout"),
 		("T, U", "<i8, i16, i32>", b"type argument count"),
 	):
-		# No ordinary parameters can supply a missing layout in these cases.
+		# An opaque pointer alone cannot supply its missing pointee layout.
 		path.write_text(f"""
 &generic {variables}
-declare i32 @query()
+declare i32 @query(ptr(T))
 
-; Force the declaration and explicit list to agree before assembly.
-define i32 @main() {{
-	&ret @query{call}()
+; The unannotated pointer must not bind T when no explicit types are supplied.
+define i32 @probe(ptr %opaque) {{
+	&ret @query{call}(%opaque)
 }}
 """)
 		result = subprocess.run([compiler, "build", path, "-o", build / "generic-error.bc"], stderr=subprocess.PIPE)
@@ -1640,8 +1645,8 @@ def main():
 	build.mkdir(exist_ok=True)
 	selection = os.environ.get("TEST", "")
 	count = 0
-	for test in (plain, assembly_error, scanner, scanner_lists, managed_types, generic, generic_errors, headers, variables, storage,
-			control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
+	for test in (plain, assembly_error, scanner, scanner_lists, managed_types, generic, generic_inference, generic_errors,
+			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
 			constants, constants_errors, native_cli, native_str, native_storage, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,

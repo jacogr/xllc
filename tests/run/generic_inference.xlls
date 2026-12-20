@@ -1,0 +1,78 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+target datalayout = "e-p:64:64-i64:64"
+
+; Encode the ordered pair of strides in separate decimal positions.
+&generic K, V
+define i64 @sizes(ptr(K) %a, ptr(V) %b) {
+	&ret add i64 &(mul i64 &sizeof(K), 10), &sizeof(V)
+}
+
+; Swapping identically named variables requires simultaneous substitution.
+&generic K, V
+define i64 @flip(ptr(K) %a, ptr(V) %b) {
+	&ret @sizes(%b, %a)
+}
+
+; Forward T's incoming layout alongside the concrete layout of ptr(T).
+&generic T
+define i64 @mixed(ptr(T) %p) {
+	~slot: ptr(T) = %p
+	&ret @sizes<T, ptr(T)>(%p, &~slot)
+}
+
+; Only the output slot provides the pointee type when the hint is null.
+&generic T
+define i1 @publish(ptr(T) %hint, &ref ptr(T) ~out, ptr %value) {
+	~out = %value
+	&ret icmp eq i64 &sizeof(T), 4
+}
+
+; Make duplicate or out-of-order evaluation observable without changing the index.
+define i32 @index(&ref i32 ~calls) {
+	~calls = add i32 ~calls, 1
+	&ret 0
+}
+
+; The first argument must be captured before the index increments the counter.
+&generic T
+define ptr(T) @select(i32 %before, ptr(T) %item, &ref i32 ~seen) {
+	~seen = %before
+	&ret %item
+}
+
+; Preserve the full annotation through a nested generic call.
+&generic T
+define ptr(T) @identity(ptr(T) %item) {
+	&ret %item
+}
+
+; Check forwarded layouts and read through a typed output slot.
+define i32 @main() {
+	~small: i16 = 0
+	~items: [1 x i32]
+	~items[0] = 42
+	; Caller K is i16 and V is i32, so the callee sees strides four and two.
+	&if icmp ne i64 &(@flip(&~small, &~items[0])), 42 { &ret 1 }
+	; Equal concrete layouts must occupy two independent pairs.
+	&if icmp ne i64 &(@sizes(&~small, &~small)), 22 { &ret 2 }
+	; A pointer to the caller's variable has the target pointer stride.
+	&if icmp ne i64 &(@mixed(&~small)), 28 { &ret 3 }
+	~opaque: ptr = null
+	; An address of a ptr slot supplies T = ptr even without a deeper annotation.
+	&if icmp ne i64 &(@mixed(&~opaque)), 88 { &ret 8 }
+	~calls: i32 = 0
+	~seen: i32 = -1
+	%selected = @identity(@select(~calls, &~items[@index(&~calls)], &~seen))
+	; Discovery must neither load a later snapshot nor execute the index.
+	&if icmp ne i32 ~seen, 0 { &ret 4 }
+	; The selected address must be computed once.
+	&if icmp ne i32 ~calls, 1 { &ret 5 }
+	; Indexing requires substitution on both pointer results.
+	&if icmp ne i32 %selected[], 42 { &ret 6 }
+	~out: ptr(i32) = null
+	; Resolve T from the slot after an uninformative first argument.
+	&if !@publish(null, &~out, %selected) { &ret 7 }
+	&ret ~out[]
+}
