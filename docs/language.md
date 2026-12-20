@@ -330,7 +330,7 @@ Limit shorthand to fixed-arity direct functions with ordinary calling convention
 - A condition takes a value, ordinary instruction or direct call and must produce `i1`. No outer parentheses or additional type prefix on a simple value. Load mutable booleans just as in other operand positions. A single leading `!` swaps destinations, including for `&elif` and `&while`. It is not a general negation operator. LLVM `and` and `or` are eager.
 - `&while` evaluates the entire condition on every visit to the header. `&while true` expresses an unconditional loop. `&break` exits the nearest enclosing loop. `&continue` returns to its condition. Both require a loop and terminate the current block.
 - Emit a fallthrough branch only from an open block. If every arm including a final else terminates, leave the region terminated. Do not invent a dangling merge label or a dead continuation. A missing else always leaves a false continuation. Terminate every emitted block, even an unreachable loop exit. After a final `&while true` with no later return, write `unreachable`.
-- Within extended regions support ordinary single-line `ret`, `br` and `unreachable` and explicit basic-block labels. No branch into a structured scope from outside. Keep placement-sensitive terminators, multi-line switches and exception handling in raw regions unless the expander can track them correctly. Diagnose unsupported mixtures instead of guessing.
+- Track native labels and terminators in transformed functions. No branch into a structured scope from outside. See [native LLVM compatibility](#native-llvm-compatibility).
 
 ### Boolean propagation
 
@@ -348,6 +348,29 @@ define i1 @read_count(ptr %reader, &ref i64 ~count) {
 ```
 
 `&try` creates no binding or scope and performs no diagnostic reporting, cleanup or exception handling. Use explicit control flow when failure needs additional work.
+
+## Native LLVM compatibility
+
+Stage 2 preserves ordinary LLVM functions byte for byte. In mixed functions preserve native syntax outside extension sites. Recognize instructions at structural boundaries and diagnose unsupported mixtures at the extension that requires an illegal insertion.
+
+| Operand policy | Permitted expansion |
+|---|---|
+| Constant | Substitute a literal or supported constant expression with no prerequisite instructions |
+| Direct | Also allow an existing operand such as a bound storage address, provided no instruction is needed |
+| Materialize | Also emit prerequisite instructions in left-to-right order before the consumer |
+
+| Native context | Stage 2 handling |
+|---|---|
+| Ordinary instructions, native call arguments, loads, stores and atomics | Materialize ordinary operands. Preserve flags, ABI, ordering and volatility. Generated prerequisite loads are ordinary loads. Both operands of `select` are eager. |
+| `ret`, `br`, `unreachable` | Materialize value operands where applicable. Preserve label references and close the block. |
+| `switch` | Materialize the selector. Require constant integer cases. Preserve destinations and close the block after the balanced case list, including an adjacent empty `[]`. |
+| `phi` | Direct incoming operands only. Never insert prerequisite instructions in the phi group or rewrite predecessor edges. Suggest an explicit SSA value on the appropriate incoming path. |
+| `musttail` | Preserve the native return sequence. Argument prerequisites may precede the call. Reject extension-generated instructions that would split the required sequence. |
+| `invoke`, `callbr`, `indirectbr`, exception pads and exceptional transfers | Preserve native structure. Limit substitution to known safe literal sites. Respect pad placement and recognize complete terminators. Reject unsupported combinations when boundaries or placement are uncertain. |
+| Global initializers | Constant expansion only |
+| Assembly strings, quoted names, metadata and attributes | Preserve opaque text. Eligible ordinary operands outside quoted strings can still be rewritten. |
+
+LLVM validates native operand types, constant requirements, dominance and ABI restrictions. `expand` alone does not certify valid LLVM. These policies bound what XLLC introduces. For example, `phi i32 [ &Status.Ok, %ok ], [ 1, %failed ]` can substitute an integer, while `~value` in the same position would require a load.
 
 ## Diagnostics
 
