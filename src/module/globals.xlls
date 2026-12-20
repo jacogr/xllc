@@ -10,7 +10,7 @@
 %Global = &type { decl: i64, kind: i32, status: i32, linkage: %Str }
 
 ; Keep only transient assignment-prefix state during the balanced item walk.
-%Global.Prefix = &type { active: i1, group: i1, kind: i32, linkage: %Str }
+%Global.Prefix = &type { assignment: i1, active: i1, group: i1, kind: i32, linkage: %Str }
 
 ; Classify only complete top-level storage keywords.
 define private i32 @global.kind(%Str %word) {
@@ -54,7 +54,8 @@ define private i1 @global.modifier(%Str %word) {
 define internal void @global.observe(&ref %Global.Prefix ~prefix, i64 %unit, %Str %word) {
 	; Only a top-level assignment can introduce a source global interface.
 	&if icmp eq i64 %unit, 2 {
-		~prefix.active = @str.equal(%word, &s"=")
+		~prefix.assignment = @str.equal(%word, &s"=")
+		~prefix.active = ~prefix.assignment
 		ret void
 	}
 	; Retain the completed decision throughout the remaining statement.

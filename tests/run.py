@@ -583,7 +583,7 @@ def native_module():
 		"declare void @external()\n"
 		'@"future" = extension (private constant) "external global"\n'
 		"%Opaque = type    opaque ; omitted\n"
-		"%Packed = type <{ i8, ; field\n  [2 x ptr] }>\n"
+		"%Packed = type ; layout\n  ; trivia\n  <{ i8, ; field\n  [2 x ptr] }>\n"
 		'!0 = !{ptr @".xllc___\\2Eraw"}\n'
 	)
 	root.write_text(
@@ -819,6 +819,10 @@ def native_inspect():
 		'@quoted = "external constant" ; global\n'
 		'@bytes = global [5 x i8] c"ifunc"\n'
 		"!0 = !{ptr @not_a_declaration}\n"
+		"@fnref = global ptr\n  @external\n"
+		"@varref = global ptr\n  @bytes\n"
+		"@split = private ; global\n  constant i8 1\n"
+		"%Packed = type\n  <{ i32, i8 }>\n"
 	)
 	expected = (
 		f"{root}:1:8  &const Width = 4\n"
@@ -843,6 +847,10 @@ def native_inspect():
 		f"{child}:13:1  @future\n"
 		f"{child}:14:1  @quoted\n"
 		f"{child}:15:1  define external global @bytes\n"
+		f"{child}:17:1  define external global @fnref\n"
+		f"{child}:19:1  define external global @varref\n"
+		f"{child}:21:1  define private constant @split\n"
+		f"{child}:23:1  %Packed = type\n  <{{ i32, i8 }}>\n"
 		f"{root}:3:1  define external global @data\n"
 		f"{root}:4:19  define external @main -> ptr(%Pair)\n"
 		f"  {root}:4:25  param ordinary i8 %a\n"
@@ -862,6 +870,7 @@ def native_inspect():
 		sys.exit(f"native_inspect: unexpected write failure: {result}")
 	bad = build / "inspect-invalid.xlls"
 	for header, message in (
+		("declare void @f()\n@f = private\n  constant i8 1", b":3:1: error[conflicting_global_and_function]"),
 		("declare @bad()", b":2:1: error[missing_return_type]: missing function name or return type"),
 		("declare external @bad()", b":2:18: error[missing_return_type]: missing return type"),
 		("%Bad &type { x: i32 }", b":2:6: error[missing_equals]: expected '=' before &type"),
