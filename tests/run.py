@@ -588,10 +588,15 @@ def native_types():
 		"  pending: [&Size.Count x %Later], comment: [3 x ; item\n ptr(i8)],\n"
 		"  native: i32, pair: { i8, <vscale x 4 x ptr(i8)> }, }\n"
 		"%Raw = type { i32 }\n%Later = &type {}\n&const Size.Count = 4\n"
+		# Only top-level colons separate names from types in managed fields.
+		'%Punctuation = &type { quoted: %"a:b", nested: opaque(a:b), next: i8 }\n'
 	)
 	run_example("native_types", 0, "tests/native", stderr=b"")
 	for fields, errors in (
 		("a: i32,\n  a: i64", (b":2:3: error: duplicate field name", b":1:16: note: first field declared here")),
+		("a: i32 a: i64", (b":1:24: error: unexpected ':'", b"insert a comma between fields")),
+		("a: ptr(i8) b: [i8]", (b":1:28: error: unexpected ':'", b"insert a comma between fields")),
+		("a: ptr addrspace(1) b: i64", (b":1:37: error: unexpected ':'", b"insert a comma between fields")),
 		("a: [i8]", (b"unbounded array requires &ref",)),
 		("a: ptr([i8])", (b"unbounded array requires &ref",)),
 	):

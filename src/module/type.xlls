@@ -27,7 +27,7 @@
 
 ; Retain the leading top-level units for a type or field, plus the full extent.
 ; Five units suffice for the prefix of a scalable vector.
-%Type.Parts = &type { first: [5 x %Span], len: i64, span: %Span }
+%Type.Parts = &type { first: [5 x %Span], len: i64, span: %Span, extra_colon: %Span }
 
 ; Ignore trivia between units while keeping all original offsets and comments.
 define private i1 @type.units(&ref %Scanner ~scan, &ref %Type.Parts ~parts) {
@@ -55,6 +55,14 @@ define private i1 @type.units(&ref %Scanner ~scan, &ref %Type.Parts ~parts) {
 			%open = zext i1 &(icmp eq i32 ~token.kind, &Token.Open) to i64
 			; The nested type parser will inspect the interior as needed.
 			&if icmp ne i64 ~scan.depth, %open { &continue }
+			; A second field separator can occur beyond the stored prefix.
+			&if icmp eq i8 ~scan.data[~token.span.start], ':' {
+				; Keep the first unexpected colon after a possible name and colon.
+				%after_name = icmp uge i64 ~parts.len, 2
+				&if and i1 %after_name, &(icmp eq i64 ~parts.extra_colon.end, 0) {
+					~parts.extra_colon = ~token.span
+				}
+			}
 			; Keep the leading units without tokenizing a whole aggregate.
 			&if icmp ult i64 ~parts.len, 5 { ~parts.first[~parts.len] = ~token.span }
 			~parts.len = add i64 ~parts.len, 1

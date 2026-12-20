@@ -65,6 +65,10 @@ define private i1 @typedef.field(&ref %Type.Parser ~parser, &ref %TypeDef ~def, 
 	&if !@str.equal(@span.bytes(~parser.sources, ~parts.first[1]), &s":") {
 		&ret @diagnostics.error(~parser.diagnostics, ~parts.first[1], &s"expected ':' after field name", &s"write name: type")
 	}
+	; An omitted comma must not fold the next field into opaque native syntax.
+	&if icmp ne i64 ~parts.extra_colon.end, 0 {
+		&ret @diagnostics.error(~parser.diagnostics, ~parts.extra_colon, &s"unexpected ':' in field type", &s"insert a comma between fields")
+	}
 	~prior: ptr(%Field) = @typedef.find(&~def, %name)
 	; Report the second name together with the original field location.
 	&if icmp ne ptr ~prior, null {
