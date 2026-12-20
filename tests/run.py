@@ -1,6 +1,7 @@
 # Copyright (c) 2026 xllc contributors
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
+import json
 import os
 from pathlib import Path
 import runpy
@@ -414,6 +415,46 @@ def native_source():
 	(build / "source-mixed").write_bytes("A\r\n\né\0Z".encode())
 	(build / "source-large").write_bytes(b"x" * 4095 + b"\r\n" + b"\n" * 9)
 	run_example("native_source", 0, "tests/native")
+
+
+def native_json():
+	"""Parse a compact native document with strict byte and key checks."""
+	def unique(pairs):
+		"""Reject duplicate keys at every nesting depth before building a dictionary."""
+		obj = dict(pairs)
+		if len(obj) != len(pairs):
+			# A last-value-wins parse could hide an extra field.
+			sys.exit(f"native_json: repeated key in {pairs!r}")
+		return obj
+
+	output = build / "native_json.bc"
+	subprocess.run([compiler, "build", "tests/native/native_json.xlls", "-o", output], check=True)
+	data = (bytes(range(32)) + b'"\\' + "café雪🪴".encode() + b"x" * 512
+		+ b"\x80\xc0\xaf|\xed\xa0\x80|\xf4\x90\x80\x80|\xe2\x82Z\xf0\x9f")
+	(build / "json-input.bin").write_bytes(data)
+	result = subprocess.run([llvm / "lli", output], capture_output=True, timeout=10)
+	if result.returncode or result.stderr:
+		# The native fixture checks cleanup and propagation before publishing.
+		sys.exit(f"native_json: writer failed: {result}")
+	raw = result.stdout
+	if not raw.endswith(b"\n") or any(byte in raw[:-1] for byte in b" \t\r\n"):
+		# This fixture has no literal spaces in strings, so any whitespace is extra.
+		sys.exit("native_json: expected compact output and exactly one final newline")
+	if "café雪🪴".encode() not in raw:
+		# Valid multi-byte runs should pass through unchanged.
+		sys.exit("native_json: UTF-8 run was rewritten")
+	obj = json.loads(raw.decode("utf-8"), object_pairs_hook=unique)
+	text = data.decode("utf-8", errors="replace")
+	expected = {
+		text: text,
+		"nested": [{}, [], None, True, "", 0, 2**63 - 1],
+		"numbers": {"min": -(2**63), "max": 2**64 - 1},
+		"flag": False,
+		"nothing": None,
+	}
+	if obj != expected or obj["flag"] is not False or obj["nested"][3] is not True:
+		# Compare decoded values rather than choosing an escape spelling.
+		sys.exit(f"native_json: unexpected decoded document: {obj!r}")
 
 
 def native_fmt():
@@ -846,7 +887,7 @@ def main():
 	for test in (plain, assembly_error, scanner, scanner_lists, headers, variables, storage,
 			control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
 			constants, constants_errors, native_cli, native_str, native_storage, native_source,
-			native_fmt, native_diagnostic, native_scanner, native_index, native_include, native_module,
+			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
