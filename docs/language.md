@@ -306,6 +306,30 @@ Limit shorthand to fixed-arity direct functions with ordinary calling convention
 
 `&ret rhs` materializes a value and emits `ret` with the enclosing function's lowered return type. `&ret` alone emits `ret void` in a void function. Reject a missing or surplus return value. Native typed `ret` remains available with expanded operands. A void call is a statement, never a return value.
 
+## Native branches and lexical regions
+
+A native label starts a basic block and leaves lexical visibility unchanged. In a function with managed scope boundaries, a native branch and each of its destinations must occupy the same lexical region. This applies to every `br` target and every `switch` case and default, including forward and backward references.
+
+- Each conditional arm and loop body begins a distinct region. Leaving the body restores the enclosing region. A branch may skip an entire structured construct if both endpoints remain in the same enclosing region.
+- A local mutable declaration or `&ref` binding starts a new region in that scope, including a declaration without an initializer. A native jump cannot bypass the declaration or jump back across it. Ordinary instructions, SSA definitions and labels leave the region unchanged.
+- Use `&break`, `&continue`, `&ret` and `&try` for structured exits. Native returns retain their existing semantics. Reject mixed indirect or exceptional transfers when their scope safety cannot be established. Preserve entirely native functions unchanged.
+
+```llvm
+; Dispatch within one loop body. The read handler advances the operation.
+&while %running {
+	switch i32 ~kind, label %done [
+		i32 &Kind.Read, label %read
+	]
+read:
+	@read_next(&~kind)
+	&continue
+done:
+	&break
+}
+```
+
+All dispatch targets above belong to the same loop region. Inserting a local binding between `read:` and `done:` would make the direct switch edge to `done` cross that declaration. Declare shared storage before dispatch or isolate case-specific work in a helper.
+
 ## Structured control flow
 
 ```llvm
