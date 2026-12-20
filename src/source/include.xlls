@@ -136,8 +136,8 @@ define private i1 @include.parse(&unpack %Str %line, &ref %Str ~path) {
 	&ret @str.utf8(~path)
 }
 
-; Borrow only the three stable owners shared across recursive visits.
-%Inclusion = &type { files: ptr(%Sources), items: ptr(%Diagnostics), parts: ptr(%Fragments) }
+; Borrow only the stable owners shared across recursive visits.
+%Inclusion = &type { inputs: ptr(%Inputs), files: ptr(%Sources), items: ptr(%Diagnostics), parts: ptr(%Fragments) }
 
 ; Record the attempted path even when canonicalization failed before opening.
 define private i1 @include.unreadable(ptr %items, %Span ~site, %Str %path) {
@@ -186,13 +186,9 @@ define private i1 @include.visit(&unpack %Inclusion %walk, %Span %site, %Str %di
 	}
 	@buffer.destroy(&~name)
 	~canonical.len = @strlen(~canonical.data)
-	; Never descend twice, even if an alias points to the active root.
-	&if icmp ne i64 &(@index.find(&%walk.files[].paths, ~canonical)), -1 {
-		@free(~canonical.data)
-		&ret true
-	}
+	%before = %walk.files[].len
 	~id: i32
-	%status = @sources.load(%walk.files, ~canonical, &~id)
+	%status = @sources.load(%walk.files, %walk.inputs, ~canonical, %site, &~id)
 	; An existing path can still fail while opening or reading.
 	&if icmp ne i32 %status, &File.Ok {
 		@include.unreadable(%walk.items, %site, ~canonical)
@@ -200,9 +196,9 @@ define private i1 @include.visit(&unpack %Inclusion %walk, %Span %site, %Str %di
 		&ret false
 	}
 	@free(~canonical.data)
+	; Only new source registrations descend, including a data-only input's first use.
+	&if icmp eq i64 %walk.files[].len, %before { &ret true }
 	%id = zext i32 ~id to i64
-	; Publication marks this file visited before any recursive calls.
-	%walk.files[].data[%id].site = %site
 	~range: %Span = zeroinitializer
 	~range.file = ~id
 	~range.end = %walk.files[].data[%id].bytes.len
@@ -263,10 +259,11 @@ define private i1 @include.expand(&unpack %Inclusion %walk, &ref %Scanner ~scan,
 	unreachable
 }
 
-; Compose one root into fresh source and fragment owners. The caller destroys
-; both owners on either outcome and consumes fragments only after success.
-define internal i1 @include.load(&ref %Sources ~files, &ref %Diagnostics ~items, &ref %Fragments ~parts, %Str %root) {
+; Compose one root with optional preloaded inputs and fresh source and fragment
+; owners. The caller releases all three on success or failure.
+define internal i1 @include.load(&ref %Inputs ~inputs, &ref %Sources ~files, &ref %Diagnostics ~items, &ref %Fragments ~parts, %Str %root) {
 	~walk: %Inclusion
+	~walk.inputs = &~inputs
 	~walk.files = &~files
 	~walk.items = &~items
 	~walk.parts = &~parts

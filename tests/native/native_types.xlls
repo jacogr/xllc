@@ -17,7 +17,7 @@
 define private i1 @test.view(&ref %Context ~ctx) {
 	~range: %Span = zeroinitializer
 	; Load a separate source to exercise the stored file ID.
-	&try icmp eq i32 &(@sources.load(&~ctx.sources, &s"build/view.xlls", &~range.file)), &File.Ok
+	&try icmp eq i32 &(@sources.load(&~ctx.sources, &~ctx.inputs, &s"build/view.xlls", zeroinitializer, &~range.file)), &File.Ok
 	%id = zext i32 ~range.file to i64
 	~range.end = ~ctx.sources.data[%id].bytes.len
 	~parser: %Type.Parser = @type.init(&~ctx.sources, &~ctx.diagnostics, &~ctx.arena)
@@ -135,7 +135,7 @@ define i32 @main(i32 %argc, ptr %argv) {
 	; Keep the successful source available for standalone optimized checks.
 	&if icmp eq i32 %argc, 2 { ~path = &s"build/types-invalid.xlls" }
 	; Do not collect an incomplete source graph.
-	&if !@include.load(&~ctx.sources, &~ctx.diagnostics, &~ctx.fragments, ~path) {
+	&if !@include.load(&~ctx.inputs, &~ctx.sources, &~ctx.diagnostics, &~ctx.fragments, ~path) {
 		&ret @context.finish(&~ctx, 2)
 	}
 	; Return the production diagnostic when the test supplies an invalid type.

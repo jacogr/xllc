@@ -42,9 +42,9 @@ define private i1 @build.destination(&ref %Context ~ctx, ptr %path) {
 		&ret @stage.error(&~ctx.diagnostics, &s"output_open_failed", &s"cannot resolve bitcode destination", &s"check the destination directory and permissions")
 	}
 	~canonical.len = @strlen(~canonical.data)
-	%id = @index.find(&~ctx.sources.paths, ~canonical)
+	%id = @index.find(&~ctx.inputs.paths, ~canonical)
 	@free(~canonical.data)
-	; The source table contains every file used by this invocation.
+	; The input table contains every file used by this invocation.
 	&if icmp ne i64 %id, -1 {
 		&ret @stage.error(&~ctx.diagnostics, &s"output_is_source", &s"bitcode destination is a source file", &s"choose a separate output path")
 	}

@@ -224,7 +224,7 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 		~path.len = @strlen(~path.data)
 	}
 	; Never collect a partial include graph.
-	&if !@include.load(&~ctx.sources, &~ctx.diagnostics, &~ctx.fragments, ~path) {
+	&if !@include.load(&~ctx.inputs, &~ctx.sources, &~ctx.diagnostics, &~ctx.fragments, ~path) {
 		&ret @context.finish(&~ctx, 2)
 	}
 	; Resolve only after all declaration and symbol growth.

@@ -13,7 +13,7 @@
 &include "source/source.xlls"
 
 ; Zero-initialize once in final storage. Workers borrow fields, never a copy.
-%Context = &type { arena: %Arena, sources: %Sources, fragments: %Fragments, diagnostics: %Diagnostics, module: %Module, reported: i1, timing: %Timing, snapshot: ptr(%Snapshot) }
+%Context = &type { arena: %Arena, inputs: %Inputs, sources: %Sources, fragments: %Fragments, diagnostics: %Diagnostics, module: %Module, reported: i1, timing: %Timing, snapshot: ptr(%Snapshot) }
 
 ; Snapshot the available prefix even when loading or declaration collection failed.
 define internal void @context.snapshot(&ref %Context ~ctx, &ref %Snapshot ~out) {
@@ -44,8 +44,8 @@ define internal void @context.snapshot(&ref %Context ~ctx, &ref %Snapshot ~out) 
 		~i = add i64 ~i, 1
 	}
 	; Count occupied slots and capacity across the three persistent lookup tables.
-	~out.entries = add i64 ~ctx.sources.paths.len, &(add i64 ~ctx.module.names.len, ~ctx.module.symbols.keys.len)
-	~out.slots = add i64 ~ctx.sources.paths.cap, &(add i64 ~ctx.module.names.cap, ~ctx.module.symbols.keys.cap)
+	~out.entries = add i64 ~ctx.inputs.paths.len, &(add i64 ~ctx.module.names.len, ~ctx.module.symbols.keys.len)
+	~out.slots = add i64 ~ctx.inputs.paths.cap, &(add i64 ~ctx.module.names.cap, ~ctx.module.symbols.keys.cap)
 	@snapshot.arena(&~out.permanent, &~ctx.arena)
 	@snapshot.arena(&~out.messages, &~ctx.diagnostics.text)
 	&ret
@@ -76,6 +76,7 @@ define internal i32 @context.finish(&ref %Context ~ctx, i32 %status) {
 	@module.destroy(&~ctx.module)
 	@fragments.destroy(&~ctx.fragments)
 	@sources.destroy(&~ctx.sources)
+	@inputs.destroy(&~ctx.inputs)
 	@arena.destroy(&~ctx.arena)
 	; A rendering or stream failure must never become a successful command.
 	&if !%reported { &ret 1 }

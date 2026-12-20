@@ -66,6 +66,7 @@ The driver owns one `%Context` per invocation. Initialize it in its final storag
 %Context = &type {
 	options:     %Options,
 	arena:       %Arena,
+	inputs:      %Inputs,
 	sources:     %Sources,
 	diagnostics: %Diagnostics,
 	module:      %Module

@@ -103,7 +103,7 @@ define private i1 @test.scan(&ref %Context ~ctx, &ref %Scanner ~scan) {
 define i32 @main() {
 	~ctx: %Context = zeroinitializer
 	~range: %Span = zeroinitializer
-	%status = @sources.load(&~ctx.sources, &s"build/scan.xlls", &~range.file)
+	%status = @sources.load(&~ctx.sources, &~ctx.inputs, &s"build/scan.xlls", zeroinitializer, &~range.file)
 	; Infrastructure failures must not look like the expected syntax error.
 	&if icmp ne i32 %status, &File.Ok { &ret @context.finish(&~ctx, 2) }
 	~range.end = ~ctx.sources.data[0].bytes.len

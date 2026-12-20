@@ -859,6 +859,10 @@ def check_assembler(program, directory):
 
 def native_source():
 	"""Write binary fixtures without host newline translation and check byte locations."""
+	(build / "source-binary").write_bytes(b"\xff\x00\xfe\n")
+	for suffix in "abcdefghijklmnop":
+		# Distinct paths force descriptor and hash table growth despite deduplication.
+		(build / f"source-grow-{suffix}").write_bytes(suffix.encode())
 	(build / "source-empty").write_bytes(b"")
 	(build / "source-mixed").write_bytes("A\r\n\né\0Z".encode())
 	(build / "source-large").write_bytes(b"x" * 4095 + b"\r\n" + b"\n" * 9)
@@ -984,9 +988,9 @@ def native_include():
 	output = (build / "native_include.bc").resolve()
 	subprocess.run([compiler, "build", "tests/native/native_include.xlls", "-o", output], check=True)
 
-	def compose(path="../root.xlls"):
+	def compose(path="../root.xlls", *preload):
 		"""Invoke the native fixture outside the root's directory."""
-		return subprocess.run([llvm / "lli", output, path], cwd=sub,
+		return subprocess.run([llvm / "lli", output, path, *preload], cwd=sub,
 			capture_output=True, timeout=10)
 
 	result = compose()
@@ -995,8 +999,12 @@ def native_include():
 	if result.returncode or result.stderr or result.stdout != expected.encode():
 		# The parent's retained newline must terminate the shared leaf's final comment.
 		sys.exit(f"native_include: unexpected expansion: {result}")
+	result = compose("../root.xlls", leaf)
+	if result.returncode or result.stderr or result.stdout != expected.encode():
+		# A data-only snapshot still needs its first visit through the nested include.
+		sys.exit(f"native_include: preloaded leaf changed traversal: {result}")
 	leaf.write_text('&include "missing.ll"')
-	result = compose()
+	result = compose("../root.xlls", leaf)
 	expected = (f"{leaf}:1:1: error[unreadable_source]: cannot read '{base / 'missing.ll'}'\n"
 		'  | &include "missing.ll"\n'
 		'  | ^^^^^^^^^^^^^^^^^^^^^\n'
