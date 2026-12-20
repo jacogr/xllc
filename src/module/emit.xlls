@@ -50,21 +50,21 @@ define private i1 @emit.result(%Str %word, i8 %byte) {
 }
 
 ; Resolve a complete literal token once and point failures at the original use.
-define private i1 @emit.symbol(&ref %Context ~ctx, &ref %Edits ~edits, %Span %site, &unpack %Str %word) {
+define private i1 @emit.symbol(&ref %Emission ~ctx, &ref %Edits ~edits, %Span %site, &unpack %Str %word) {
 	%key = @str.slice(%word, 1, %word.len)
 	; Lowercase directives and extended strings belong to later milestones.
-	&if !@literal.name(%key, true) { &ret @emit.unsupported(&~ctx.diagnostics, %site) }
-	%id = @module.find_symbol(&~ctx.module, %key)
+	&if !@literal.name(%key, true) { &ret @emit.unsupported(~ctx.diagnostics, %site) }
+	%id = @module.find_symbol(~ctx.module, %key)
 	; Forward lookup is complete before any declaration is emitted.
 	&if icmp eq i64 %id, -1 {
-		&ret @diagnostics.error(&~ctx.diagnostics, %site, &s"unknown_symbolic_literal", &s"unknown symbolic literal", &s"declare the constant or enum member")
+		&ret @diagnostics.error(~ctx.diagnostics, %site, &s"unknown_symbolic_literal", &s"unknown symbolic literal", &s"declare the constant or enum member")
 	}
-	&ret @edits.replace(&~edits, %site, ~ctx.module.symbols.data[%id].value)
+	&ret @edits.replace(&~edits, %site, ~ctx.module[].symbols.data[%id].value)
 }
 
 ; Edit only syntax that needs rewriting. Leave ordinary opcodes, attributes,
 ; strings, quoted identifiers and native calls to LLVM.
-define private i1 @emit.tokens(&ref %Context ~ctx, &ref %Edits ~edits, &ref %Scanner ~scan, i1 %body) {
+define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Scanner ~scan, i1 %body) {
 	~token: %Token
 	~before: %Str = zeroinitializer
 	~previous: %Str = zeroinitializer
@@ -80,7 +80,7 @@ define private i1 @emit.tokens(&ref %Context ~ctx, &ref %Edits ~edits, &ref %Sca
 		&try @scanner.next(&~scan, &~token)
 		; Append every remaining byte, including any final comment without LF.
 		&if icmp eq i32 ~token.kind, &Token.Eof {
-			&ret @buffer.append(~edits.out, @span.bytes(~edits.files, ~edits.pending))
+			&ret @section.source(~edits.out, ~edits.files, ~edits.pending)
 		}
 		; Still balance tokens inside a type already replaced from the index.
 		&if icmp ult i64 ~token.span.start, ~edits.pending.start { &continue }
@@ -97,12 +97,8 @@ define private i1 @emit.tokens(&ref %Context ~ctx, &ref %Edits ~edits, &ref %Sca
 			%cursor = ~edits.pending.start
 			; The edit can cover more than this first token.
 			&try @edits.interface(&~edits, ~token.span, %byte)
-			; Definition headers may substitute literals but still lack entry lowering.
-			&if icmp ne i64 %cursor, ~edits.pending.start {
-				; Only external signatures can commit structural edits at this stage.
-				&if ~edits.definition { &ret @emit.unsupported(&~ctx.diagnostics, ~token.span) }
-				&continue
-			}
+			; An interface edit already consumed the current token.
+			&if icmp ne i64 %cursor, ~edits.pending.start { &continue }
 		}
 		; Symbolic operands can appear at any depth, including raw metadata.
 		&if icmp eq i8 %byte, '&' {
@@ -139,7 +135,7 @@ define private i1 @emit.tokens(&ref %Context ~ctx, &ref %Edits ~edits, &ref %Sca
 		%standalone = or i1 %start, &(and i1 ~line, &(xor i1 ~native, true))
 		~call = and i1 &(icmp eq i8 %byte, '@'), &(or i1 %assignment, %standalone)
 		; Count an opener at its parent depth, ignoring nested type arguments.
-		%outer = add i64 1, &(zext i1 &(icmp eq i32 ~token.kind, &Token.Open) to i64)
+		%outer = zext i1 &(icmp eq i32 ~token.kind, &Token.Open) to i64
 		&if and i1 ~native, &(icmp eq i64 ~scan.depth, %outer) {
 			; Direct callees and inline assembly consume the call even when the
 			; native result spelling is unfamiliar to the interface parser.
@@ -165,14 +161,14 @@ define private i1 @emit.tokens(&ref %Context ~ctx, &ref %Edits ~edits, &ref %Sca
 }
 
 ; Scan one balanced range with optional interface edits and release its stack.
-define private i1 @emit.span(&ref %Context ~ctx, &ref %Buffer ~out, %Span ~span, i1 %body, ptr(%Decl) ~interface) {
+define private i1 @emit.span(&ref %Emission ~ctx, &ref %Section ~out, %Span ~span, i1 %body, ptr(%Decl) ~interface) {
 	; Adjacent declarations have no intervening bytes.
 	&if icmp eq i64 ~span.start, ~span.end { &ret true }
 	~edits: %Edits = zeroinitializer
 	~edits.pending = ~span
-	~edits.files = &~ctx.sources
+	~edits.files = ~ctx.sources
 	~edits.out = &~out
-	~scan: %Scanner = @scanner.init(&~ctx.sources, &~ctx.diagnostics, ~span)
+	~scan: %Scanner = @scanner.init(~ctx.sources, ~ctx.diagnostics, ~span)
 	~omit: i1 = false
 	; Gaps and function bodies have no structural interface edits.
 	&if icmp ne ptr ~interface, null {
@@ -190,7 +186,6 @@ define private i1 @emit.span(&ref %Context ~ctx, &ref %Buffer ~out, %Span ~span,
 			&if ~interface[].function[].header_rewrite {
 				~edits.signature = ~interface[].function
 				~edits.list_end = ~edits.signature[].parameters.end
-				~edits.definition = ~edits.signature[].definition
 			}
 		}
 	}
@@ -236,25 +231,99 @@ define private i1 @emit.trivia(&ref %Edits ~edits, &ref %Scanner ~scan) {
 	unreachable
 }
 
-; Reuse pass one's interface and candidate facts without another naming pass.
-define private i1 @emit.item(&ref %Context ~ctx, &ref %Buffer ~out, &ref %Decl ~item) {
-	; Only functions separate a signature from a candidate instruction body.
-	&if icmp ne i32 ~item.kind, &Decl.Function {
-		&ret @emit.span(&~ctx, &~out, ~item.full, false, &~item)
+; Preserve leading trivia and one explicit entry label before insertions.
+; Without a label LLVM must still allocate its implicit entry slot.
+define private i1 @emit.entry(&ref %Scanner ~scan, &ref %Span ~rest) {
+	~token: %Token
+	~label: i1 = false
+	; Comments and blank lines can surround the entry label.
+	&while true {
+		; Quoted colons and comment text never terminate an identifier.
+		&try @scanner.next(&~scan, &~token)
+		; Leave all leading trivia in the header.
+		&if icmp eq i32 ~token.kind, &Token.Comment { &continue }
+		; Preserve physical newlines including those after the colon.
+		&if icmp eq i32 ~token.kind, &Token.Newline { &continue }
+		~rest.start = ~token.span.start
+		; A second label begins the body even in an empty entry block.
+		&if ~label { &ret true }
+		; The last token cannot have an adjacent colon.
+		&if icmp uge i64 ~token.span.end, ~rest.end { &ret true }
+		; LLVM label definitions include the colon in their spelling.
+		&if icmp ne i8 ~scan.data[~token.span.end], ':' { &ret true }
+		%first = ~scan.data[~token.span.start]
+		; Sigil-prefixed SSA annotations belong to the instruction parser.
+		&if !@scanner.word(%first) {
+			; The other legal label form is a bare quoted identifier.
+			&if icmp ne i8 %first, '"' { &ret true }
+		}
+		~scan.pos = add i64 ~token.span.end, 1
+		~label = true
 	}
-	&ref ~fn: %Function = ~item.function
-	; Keep native conventions, attributes and parameter names outside edits.
-	&try @emit.span(&~ctx, &~out, ~item.header, false, &~item)
-	; An external declaration has no body bytes to append.
-	&if !~fn.definition { &ret true }
-	; Body candidates include ordinary instructions with symbolic operands.
-	&if ~fn.body_candidate { &ret @emit.span(&~ctx, &~out, ~item.body, true, null) }
-	&ret @buffer.append(&~out, @span.bytes(&~ctx.sources, ~item.body))
+	unreachable
 }
 
-; Advance both cursors in include order. A parent can resume later in the same
-; file even when an intervening include contributed no indexed declarations.
-define internal i1 @emit.module(&ref %Context ~ctx, &ref %Buffer ~out) {
+; Lower a definition privately, reusing pass one's signature and body facts.
+define internal i1 @emit.definition(&ref %FunctionEmitter ~work, &ref %Decl ~item) {
+	&ref ~fn: %Function = ~work.fn
+	~i: i64 = 0
+	; Until parameter bindings are available, reject any mode needing one.
+	&while icmp ult i64 ~i, ~fn.count {
+		; Ordinary annotated pointers need only an ABI spelling change.
+		&if icmp ne i32 ~fn.args[~i].mode, &Parameter.Ordinary {
+			&ret @emit.unsupported(~work.inputs.diagnostics, ~fn.args[~i].span)
+		}
+		~i = add i64 ~i, 1
+	}
+	; Scan attributes for symbolic operands even in native signatures.
+	&try @emit.span(&~work.inputs, &~work.header, ~item.header, false, &~item)
+	~rest: %Span = @type.interior(~item.body)
+	~scan: %Scanner = @scanner.init(~work.inputs.sources, ~work.inputs.diagnostics, ~rest)
+	%ok = @emit.entry(&~scan, &~rest)
+	@scanner.destroy(&~scan)
+	; Do not publish a partial entry after a scanner failure.
+	&try %ok
+	~prefix: %Span = ~item.body
+	~prefix.end = ~rest.start
+	; Copy the opening brace through the insertion point exactly once.
+	&try @section.source(&~work.header, ~work.inputs.sources, ~prefix)
+	; Only candidate bodies need an operand walk inside the braces.
+	&if ~fn.body_candidate {
+		; A failed operand discards this definition's header as well.
+		&try @emit.span(&~work.inputs, &~work.body, ~rest, true, null)
+		~rest.start = ~rest.end
+	}
+	~rest.end = ~item.body.end
+	&ret @section.source(&~work.body, ~work.inputs.sources, ~rest)
+}
+
+; This wrapper is the sole publication and cleanup point for a definition.
+define private i1 @emit.item(&ref %ModuleEmitter ~parent, &ref %Decl ~item) {
+	; Module declarations have no instruction state.
+	&if icmp ne i32 ~item.kind, &Decl.Function {
+		&ret @emit.span(&~parent.inputs, &~parent.output, ~item.full, false, &~item)
+	}
+	; External signatures need no entry section.
+	&if !~item.function[].definition {
+		&ret @emit.span(&~parent.inputs, &~parent.output, ~item.header, false, &~item)
+	}
+	~work: %FunctionEmitter
+	@emitter.begin(&~work, &~parent, ~item.function)
+	%before = ~parent.inputs.diagnostics[].len
+	~ok: i1 = @emit.definition(&~work, &~item)
+	; Commit only complete functions, including their deferred globals.
+	&if ~ok { ~ok = @emitter.commit(&~parent, &~work) }
+	@emitter.release(&~work)
+	; A recorded source error permits recovery at the next indexed item.
+	; Allocation failures without a new diagnostic must still stop traversal.
+	&ret or i1 ~ok, &(icmp ugt i64 ~parent.inputs.diagnostics[].len, %before)
+}
+
+; Advance both cursors in include order, preserving gaps after failed items.
+define internal i1 @emit.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
+	~out.inputs.module = &~ctx.module
+	~out.inputs.sources = &~ctx.sources
+	~out.inputs.diagnostics = &~ctx.diagnostics
 	~part: i64 = 0
 	~i: i64 = 0
 	; Inclusion has already removed directive spans and suppressed repeat visits.
@@ -270,16 +339,26 @@ define internal i1 @emit.module(&ref %Context ~ctx, &ref %Buffer ~out) {
 			&if icmp uge i64 ~item.full.start, %end { &break }
 			~gap.end = ~item.full.start
 			; Preserve raw LLVM and trivia before this declaration.
-			&try @emit.span(&~ctx, &~out, ~gap, false, null)
-			; No staged output is published if an edit fails.
-			&try @emit.item(&~ctx, &~out, &~item)
+			&try @emit.span(&~out.inputs, &~out.output, ~gap, false, null)
+			; A fatal failure leaves the staged module unpublished.
+			&try @emit.item(&~out, &~item)
 			~gap.start = ~item.full.end
 			~i = add i64 ~i, 1
 		}
 		~gap.end = %end
 		; Copy even fragments that consist entirely of comments or metadata.
-		&try @emit.span(&~ctx, &~out, ~gap, false, null)
+		&try @emit.span(&~out.inputs, &~out.output, ~gap, false, null)
 		~part = add i64 ~part, 1
 	}
-	&ret icmp eq i64 ~i, ~ctx.module.len
+	; Recovery collects errors but never authorizes publication.
+	&try icmp eq i64 ~ctx.diagnostics.len, 0
+	; Every indexed declaration must belong to a consumed fragment.
+	&try icmp eq i64 ~i, ~ctx.module.len
+	; Separate deferred globals from a possible trailing source comment.
+	&if icmp ne i64 ~out.literals.bytes.len, 0 {
+		; There is no original selection for this separator.
+		&try @section.synthetic(&~out.output, &s"\0A")
+		&ret @section.append(&~out.output, &~out.literals)
+	}
+	&ret true
 }

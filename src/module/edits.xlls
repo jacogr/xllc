@@ -6,6 +6,7 @@
 &include "../source/scanner.xlls"
 &include "../source/source.xlls"
 &include "../source/span.xlls"
+&include "emitter.xlls"
 &include "functions.xlls"
 &include "typedef.xlls"
 &include "type.xlls"
@@ -13,9 +14,9 @@
 ; A cursor covers one balanced range. Each edit commits the untouched prefix
 ; and advances past its original spelling. All offsets remain source-relative.
 %Edits = &type {
-	out: ptr(%Buffer), files: ptr(%Sources), pending: %Span,
+	out: ptr(%Section), files: ptr(%Sources), pending: %Span,
 	layout: ptr(%TypeDef), signature: ptr(%Function), ordinal: i64,
-	list_end: i64, comma: %Span, definition: i1
+	list_end: i64, comma: %Span
 }
 
 ; Commit only the gap before the edit so intervening trivia survives verbatim.
@@ -23,9 +24,9 @@ define internal i1 @edits.replace(&ref %Edits ~edits, %Span ~site, %Str %replace
 	~gap: %Span = ~edits.pending
 	~gap.end = ~site.start
 	; Copy original bytes exactly once, including comments and line endings.
-	&try @buffer.append(~edits.out, @span.bytes(~edits.files, ~gap))
+	&try @section.source(~edits.out, ~edits.files, ~gap)
 	~edits.pending.start = ~site.end
-	&ret @buffer.append(~edits.out, %replacement)
+	&ret @section.generated(~edits.out, %replacement, ~site)
 }
 
 ; Replacing a delimited type with a bare pointer can join adjacent words.
@@ -41,15 +42,15 @@ define private i1 @edits.pointer(&ref %Edits ~edits, %Span ~site, %Str %abi) {
 		; Retain the separator as a distinct LLVM token.
 		&if @scanner.word(%bytes.data[&(sub i64 ~site.start, 1)]) {
 			; The gap already includes the original array count and x.
-			&try @buffer.append_byte(~edits.out, ' ')
+			&try @section.generated(~edits.out, &s" ", ~site)
 		}
 	}
 	; Both an annotated pointer and a reference pass an opaque pointer.
-	&try @buffer.append(~edits.out, %abi)
+	&try @section.generated(~edits.out, %abi, ~site)
 	; A trailing attribute can start just after the erased closing delimiter.
 	&if icmp ult i64 ~site.end, ~edits.pending.end {
 		; Whitespace, punctuation and binding sigils already separate tokens.
-		&if @scanner.word(%bytes.data[~site.end]) { &ret @buffer.append_byte(~edits.out, ' ') }
+		&if @scanner.word(%bytes.data[~site.end]) { &ret @section.generated(~edits.out, &s" ", ~site) }
 	}
 	&ret true
 }
@@ -57,18 +58,12 @@ define private i1 @edits.pointer(&ref %Edits ~edits, %Span ~site, %Str %abi) {
 ; External mutable bindings need a legal incoming name without consuming a
 ; numeric slot or colliding with an existing SSA parameter of the same name.
 define private i1 @edits.incoming(&ref %Edits ~edits, %Span %site, i64 %depth) {
-	; The prefix depth already accounts for quoted names in this signature.
-	&try @edits.replace(&~edits, %site, &s"%xllc")
-	~i: i64 = 0
-	; Extend beyond every occupied generated prefix.
-	&while icmp ult i64 ~i, %depth {
-		; Each underscore moves to the next prefix family.
-		&try @buffer.append_byte(~edits.out, '_')
-		~i = add i64 ~i, 1
-	}
-	; Separate the incoming parameter family from other generated names.
-	&try @buffer.append(~edits.out, &s".arg.")
-	&ret @buffer.append_decimal(~edits.out, ~edits.ordinal)
+	~name: %Buffer = zeroinitializer
+	~ok: i1 = @name.write(&~name, &s"%xllc", %depth, &s".arg.", ~edits.ordinal)
+	; The mapped replacement owns a copy before scratch is released.
+	&if ~ok { ~ok = @edits.replace(&~edits, %site, @buffer.view(&~name)) }
+	@buffer.destroy(&~name)
+	&ret ~ok
 }
 
 ; Locate only pointer annotations recorded by the type parser. The ordinary
