@@ -1,0 +1,112 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../lib/str.xlls"
+&include "lexical.xlls"
+
+; The declaration retains its spelling and source spans even for unknown forms.
+&enum GlobalKind { Unknown, Variable, Constant, Alias, IFunc }
+&enum GlobalStatus { Unknown, Declaration, Definition }
+%Global = &type { decl: i64, kind: i32, status: i32, linkage: %Str }
+
+; Keep only transient assignment-prefix state during the balanced item walk.
+%Global.Prefix = &type { active: i1, group: i1, kind: i32, linkage: %Str }
+
+; Classify only complete top-level storage keywords.
+define private i32 @global.kind(%Str %word) {
+	; Mutable storage and constant storage share declaration syntax.
+	&if @str.equal(%word, &s"global") { &ret &GlobalKind.Variable }
+	; A native constant is distinct from a compile-time literal directive.
+	&if @str.equal(%word, &s"constant") { &ret &GlobalKind.Constant }
+	; Aliases define a second symbol for an existing value.
+	&if @str.equal(%word, &s"alias") { &ret &GlobalKind.Alias }
+	; Indirect functions are global assignments with a resolver.
+	&if @str.equal(%word, &s"ifunc") { &ret &GlobalKind.IFunc }
+	&ret &GlobalKind.Unknown
+}
+
+; These modifiers do not change the default linkage or declaration status.
+define private i1 @global.modifier(%Str %word) {
+	; Preemption specifiers are separate from linkage.
+	&if @str.equal(%word, &s"dso_local") { &ret true }
+	; A preemptable definition still defaults to external linkage.
+	&if @str.equal(%word, &s"dso_preemptable") { &ret true }
+	; Explicit default visibility is independent of linkage.
+	&if @str.equal(%word, &s"default") { &ret true }
+	; Hidden visibility does not imply internal linkage.
+	&if @str.equal(%word, &s"hidden") { &ret true }
+	; Protected symbols may also have external linkage.
+	&if @str.equal(%word, &s"protected") { &ret true }
+	; DLL storage classes do not themselves identify the storage keyword.
+	&if @str.equal(%word, &s"dllimport") { &ret true }
+	; Exported names may precede either storage form.
+	&if @str.equal(%word, &s"dllexport") { &ret true }
+	; Address significance is independent of the stored value.
+	&if @str.equal(%word, &s"unnamed_addr") { &ret true }
+	; Local address insignificance does not make the symbol local.
+	&if @str.equal(%word, &s"local_unnamed_addr") { &ret true }
+	; External initialization still describes a definition.
+	&ret @str.equal(%word, &s"externally_initialized")
+}
+
+; Observe one outer unit after the initial global name. Stop permanently at
+; the storage keyword or an unfamiliar prefix, before any initializer bytes.
+define internal void @global.observe(&ref %Global.Prefix ~prefix, i64 %unit, %Str %word) {
+	; Only a top-level assignment can introduce a source global interface.
+	&if icmp eq i64 %unit, 2 {
+		~prefix.active = @str.equal(%word, &s"=")
+		ret void
+	}
+	; Retain the completed decision throughout the remaining statement.
+	&if !~prefix.active { ret void }
+	; A linkage keyword, when present, is the first unit after the equals sign.
+	&if icmp eq i64 %unit, 3 {
+		%extra = or i1 &(@str.equal(%word, &s"appending")), &(@str.equal(%word, &s"common"))
+		; Common and appending are specific to global storage.
+		&if or i1 %extra, &(@lexical.linkage(%word)) {
+			~prefix.linkage = %word
+			ret void
+		}
+	}
+	; Only known modifiers may introduce a parenthesized argument.
+	&if ~prefix.group {
+		~prefix.group = false
+		; The outer scanner skips all tokens inside this group.
+		&if @str.equal(%word, &s"(") { ret void }
+	}
+	%tls = @str.equal(%word, &s"thread_local")
+	; TLS models and address spaces can contain nested native operands.
+	&if or i1 %tls, &(@str.equal(%word, &s"addrspace")) {
+		~prefix.group = true
+		ret void
+	}
+	; Skip only well-known prefix words, never arbitrary native operands.
+	&if @global.modifier(%word) { ret void }
+	~prefix.kind = @global.kind(%word)
+	~prefix.active = false
+	ret void
+}
+
+; Transfer established facts to the final arena record without copying its ID.
+define internal void @global.classify(&ref %Global ~global, &ref %Global.Prefix ~prefix) {
+	; Unrecognized native syntax remains navigable by name and location.
+	&if icmp eq i32 ~prefix.kind, &GlobalKind.Unknown { ret void }
+	~global.kind = ~prefix.kind
+	~global.status = &GlobalStatus.Definition
+	~global.linkage = ~prefix.linkage
+	; Omitted linkage gives a definition external visibility.
+	&if icmp eq i64 ~global.linkage.len, 0 {
+		~global.linkage = &s"external"
+		ret void
+	}
+	; An alias defines a symbol even when it explicitly says external.
+	&if icmp eq i32 ~global.kind, &GlobalKind.Alias { ret void }
+	; The same applies to a resolver-backed indirect function.
+	&if icmp eq i32 ~global.kind, &GlobalKind.IFunc { ret void }
+	%external = @str.equal(~global.linkage, &s"external")
+	; Only explicitly external or weak external storage is a declaration.
+	&if or i1 %external, &(@str.equal(~global.linkage, &s"extern_weak")) {
+		~global.status = &GlobalStatus.Declaration
+	}
+	ret void
+}

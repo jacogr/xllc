@@ -13,7 +13,7 @@
 ; Every field owns its root occurrence in the final, ordered arena array.
 %Field = &type { name: %Str, name_span: %Span, span: %Span, ordinal: i64, typ: %Type }
 ; Native definitions have identity and source syntax but no managed fields.
-%TypeDef = &type { decl: i64, native: i1, fields: ptr(%Field), count: i64 }
+%TypeDef = &type { decl: i64, native: i1, rhs: %Span, fields: ptr(%Field), count: i64 }
 
 ; Search only the initialized prefix, including during duplicate detection.
 define internal ptr(%Field) @typedef.find(&ref %TypeDef ~def, %Str %name) {

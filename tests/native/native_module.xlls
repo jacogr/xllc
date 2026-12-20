@@ -5,7 +5,9 @@
 &include "../../src/lib/libc.xlls"
 &include "../../src/lib/str.xlls"
 &include "../../src/module/collect.xlls"
+&include "../../src/module/globals.xlls"
 &include "../../src/module/module.xlls"
+&include "../../src/module/typedef.xlls"
 &include "../../src/source/include.xlls"
 &include "../../src/source/span.xlls"
 
@@ -22,6 +24,67 @@ define private i1 @test.value(&ref %Module ~module, %Str %key, %Str %expected) {
 	; An absent key must not index the array with the sentinel.
 	&try icmp sge i64 %id, 0
 	&ret @str.equal(~module.symbols.data[%id].value, %expected)
+}
+
+; Global payloads remain stable after the declaration array and index grow.
+define private i1 @test.globals(&ref %Context ~ctx) {
+	&ref ~module: %Module = &~ctx.module
+	~global: ptr(%Global) = @module.find_global(&~module, &s"@forward")
+	; The very first global survives later declarations and includes.
+	&try icmp ne ptr ~global, null
+	; Its declaration ID is independent of its final arena address.
+	&try icmp eq i64 ~global[].decl, 0
+	; Reacquiring the parent by ID must return the original allocation.
+	&try icmp eq ptr ~module.data[0].global, ~global
+	; Native constant storage never receives a compile-time literal payload.
+	&try icmp eq ptr ~module.data[0].literal, null
+	; Globals have no named field layout of their own.
+	&try icmp eq ptr ~module.data[0].type_def, null
+	; Neither does a type payload double as a global.
+	&try icmp eq ptr ~module.data[1].global, null
+	; A function with the same sigil has no global payload.
+	&try icmp eq ptr &(@module.find_global(&~module, &s"@external")), null
+	; Missing names must not use a negative index.
+	&try icmp eq ptr &(@module.find_global(&~module, &s"@missing")), null
+	; A source global cannot be queried as a named layout.
+	&try icmp eq ptr &(@module.find_type(&~module, &s"@forward")), null
+	; A default external definition has no explicit linkage token.
+	&try @str.equal(~global[].linkage, &s"external")
+	; The initializer does not change the constant storage classification.
+	&try icmp eq i32 ~global[].kind, &GlobalKind.Constant
+	; Only explicit external storage would be a declaration.
+	&try icmp eq i32 ~global[].status, &GlobalStatus.Definition
+	~unknown: ptr(%Global) = @module.find_global(&~module, &s"@future")
+	; A quoted definition remains searchable by its decoded spelling.
+	&try icmp ne ptr ~unknown, null
+	; Nested keywords cannot classify an unfamiliar native construct.
+	&try icmp eq i32 ~unknown[].kind, &GlobalKind.Unknown
+	; Preserve uncertainty independently for linkage and status.
+	&try icmp eq i64 ~unknown[].linkage.len, 0
+	; Never infer a definition solely from the presence of an equals sign.
+	&try icmp eq i32 ~unknown[].status, &GlobalStatus.Unknown
+	&ref ~item: %Decl = &~module.data[~unknown[].decl]
+	; Keep the actual source sigil and quotes for inspection.
+	&ret @str.equal(@span.bytes(&~ctx.sources, ~item.name_span), &s"@\22future\22")
+}
+
+; Native layouts retain their exact RHS ranges in the included source.
+define private i1 @test.layouts(&ref %Context ~ctx) {
+	~opaque: ptr(%TypeDef) = @module.find_type(&~ctx.module, &s"%Opaque")
+	~packed: ptr(%TypeDef) = @module.find_type(&~ctx.module, &s"%Packed")
+	; Both layouts remain addressable independently of managed definitions.
+	&try icmp ne ptr ~opaque, null
+	; Packed structs retain nested native punctuation.
+	&try icmp ne ptr ~packed, null
+	; Neither native layout should invent managed fields.
+	&try and i1 ~opaque[].native, ~packed[].native
+	; The packed layout has no field array despite its braces.
+	&try icmp eq ptr ~packed[].fields, null
+	; The range starts after type and excludes trailing comments.
+	&try @str.equal(@span.bytes(&~ctx.sources, ~opaque[].rhs), &s"opaque")
+	; Preserve the included file ID and inner comments.
+	&try icmp eq i32 ~packed[].rhs.file, 1
+	&ret @str.equal(@span.bytes(&~ctx.sources, ~packed[].rhs), &s"<{ i8, ; field\0A  [2 x ptr] }>")
 }
 
 ; Verify source-order IDs and stable payloads after both arrays have grown.
@@ -140,6 +203,10 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	&if icmp eq i32 %argc, 3 {
 		; Distinguish ordered index failures from lexical summary failures.
 		&if !@test.order(&~ctx) { &ret @context.finish(&~ctx, 3) }
+		; Source globals retain stable payloads after repeated growth.
+		&if !@test.globals(&~ctx) { &ret @context.finish(&~ctx, 5) }
+		; Native layout ranges remain available to later renderers.
+		&if !@test.layouts(&~ctx) { &ret @context.finish(&~ctx, 6) }
 		; Prefix depth and candidate detection must agree with the source.
 		&if !@test.facts(&~ctx) { &ret @context.finish(&~ctx, 4) }
 	}

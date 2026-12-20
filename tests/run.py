@@ -581,6 +581,9 @@ def native_module():
 	child.write_text(
 		"&enum Code { First, Base = 41, Answer, Alias = 42, Minus = -1, Reset, Last, }\n"
 		"declare void @external()\n"
+		'@"future" = extension (private constant) "external global"\n'
+		"%Opaque = type    opaque ; omitted\n"
+		"%Packed = type <{ i8, ; field\n  [2 x ptr] }>\n"
 		'!0 = !{ptr @".xllc___\\2Eraw"}\n'
 	)
 	root.write_text(
@@ -736,6 +739,8 @@ def native_resolve():
 			# Include the original fixture for a misplaced error.
 			sys.exit(f"native_resolve: unexpected diagnostic for {source!r}: {result}")
 	for first, second, code, message, original, later in (
+		("@f = global i8 1", "declare void @f()", "conflicting_global_and_function", "conflicting global and function", 1, 14),
+		("declare void @f()", "@f = external global i8", "conflicting_global_and_function", "conflicting global and function", 14, 1),
 		("declare void @f(ptr(ptr))", "declare void @f(ptr(ptr(i8)))", "conflicting_function_signatures", "conflicting function signatures", 14, 14),
 		("declare ptr(i8) @f()", "declare ptr(i32) @f()", "conflicting_function_signatures", "conflicting function signatures", 17, 18),
 		("declare void @f(&ref i8)", "declare void @f(ptr(i8))", "conflicting_function_signatures", "conflicting function signatures", 14, 14),
@@ -804,6 +809,16 @@ def native_inspect():
 		"declare i32 @external(ptr, ...)\n"
 		"define internal void @helper() { ret void }\n"
 		"define private void @local() { ret void }\n"
+		'@"external global" = private unnamed_addr constant %Str &s"alias ifunc"\n'
+		"@import = external global i32\n"
+		"@weak = extern_weak constant i8\n"
+		"@addr = internal thread_local(localexec) addrspace(1) global i8 0\n"
+		"@also = external alias i8, ptr @addr\n"
+		"@dispatch = ifunc i8 (), ptr @resolver\n"
+		'@future = extension (constant) "private global" ; alias\n'
+		'@quoted = "external constant" ; global\n'
+		'@bytes = global [5 x i8] c"ifunc"\n'
+		"!0 = !{ptr @not_a_declaration}\n"
 	)
 	expected = (
 		f"{root}:1:8  &const Width = 4\n"
@@ -819,6 +834,16 @@ def native_inspect():
 		"  ...\n"
 		f"{child}:5:22  define internal @helper -> void\n"
 		f"{child}:6:21  define private @local -> void\n"
+		f'{child}:7:1  define private constant @"external global"\n'
+		f"{child}:8:1  declare external global @import\n"
+		f"{child}:9:1  declare extern_weak constant @weak\n"
+		f"{child}:10:1  define internal global @addr\n"
+		f"{child}:11:1  define external alias @also\n"
+		f"{child}:12:1  define external ifunc @dispatch\n"
+		f"{child}:13:1  @future\n"
+		f"{child}:14:1  @quoted\n"
+		f"{child}:15:1  define external global @bytes\n"
+		f"{root}:3:1  define external global @data\n"
 		f"{root}:4:19  define external @main -> ptr(%Pair)\n"
 		f"  {root}:4:25  param ordinary i8 %a\n"
 		f"  {root}:4:32  param mutable i32 ~n\n"

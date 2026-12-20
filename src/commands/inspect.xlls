@@ -10,6 +10,7 @@
 &include "../lib/str.xlls"
 &include "../module/collect.xlls"
 &include "../module/functions.xlls"
+&include "../module/globals.xlls"
 &include "../module/module.xlls"
 &include "../module/resolve.xlls"
 &include "../module/typedef.xlls"
@@ -117,28 +118,63 @@ define private i1 @inspect.function(&ref %Buffer ~out, &ref %Sources ~files, &re
 	&ret true
 }
 
-; Traverse the authoritative declaration order once, omitting raw globals.
+; Print only established source properties, never an initializer or backing data.
+define private i1 @inspect.global(&ref %Buffer ~out, &ref %Decl ~item) {
+	&ref ~global: %Global = ~item.global
+	; A definition may have the same external linkage as a declaration.
+	&if icmp eq i32 ~global.status, &GlobalStatus.Definition {
+		; Mark a source definition without inspecting its initializer.
+		&try @buffer.append(&~out, &s"define ")
+	} &elif icmp eq i32 ~global.status, &GlobalStatus.Declaration {
+		; Explicit external storage is a declaration.
+		&try @buffer.append(&~out, &s"declare ")
+	}
+	; Unknown linkage has no default once the prefix is unfamiliar.
+	&if icmp ne i64 ~global.linkage.len, 0 {
+		; Keep the original linkage word before the storage kind.
+		&try icmp eq i32 &(@fmt.write1(&~out, &s"{} ", ~global.linkage)), &Fmt.Ok
+	}
+	; Use native storage keywords so variables and constants stay distinct.
+	&if icmp eq i32 ~global.kind, &GlobalKind.Variable {
+		; Mutable storage uses the global keyword.
+		&try @buffer.append(&~out, &s"global ")
+	} &elif icmp eq i32 ~global.kind, &GlobalKind.Constant {
+		; This is source storage, separate from a compile-time literal.
+		&try @buffer.append(&~out, &s"constant ")
+	} &elif icmp eq i32 ~global.kind, &GlobalKind.Alias {
+		; The referenced symbol belongs to the omitted initializer.
+		&try @buffer.append(&~out, &s"alias ")
+	} &elif icmp eq i32 ~global.kind, &GlobalKind.IFunc {
+		; Keep the resolver expression out of the inventory.
+		&try @buffer.append(&~out, &s"ifunc ")
+	}
+	; Every global, even one of unknown form, retains its original spelling.
+	&ret icmp eq i32 &(@fmt.write1(&~out, &s"{}\0A", ~item.name)), &Fmt.Ok
+}
+
+; Traverse the authoritative declaration order once, skipping raw entries.
 define private i1 @inspect.text(&ref %Buffer ~out, &ref %Sources ~files, &ref %Module ~module) {
 	~i: i64 = 0
 	; Include expansion has already interleaved declarations from all files.
 	&while icmp ult i64 ~i, ~module.len {
 		&ref ~item: %Decl = &~module.data[~i]
 		~i = add i64 ~i, 1
-		; Globals participate in name resolution but have no inspection fields.
-		&if icmp eq i32 ~item.kind, &Decl.Global { &continue }
 		; Only declarations with an interface have an inventory row.
 		&if icmp eq i32 ~item.kind, &Decl.Raw { &continue }
 		; Use the declaration name as the navigation target.
 		&try @inspect.position(&~out, &~files, ~item.name_span, false)
 		; A function record carries both declaration and definition interfaces.
-		&if icmp ne ptr ~item.function, null {
+		&if icmp eq i32 ~item.kind, &Decl.Function {
 			; Finish all parameter rows before continuing to another declaration.
 			&try @inspect.function(&~out, &~files, &~item)
-		} &elif icmp ne ptr ~item.type_def, null {
+		} &elif icmp eq i32 ~item.kind, &Decl.Type {
 			; Managed and native types have different field availability.
 			&try @inspect.type(&~out, &~files, &~item)
-		} &else {
-			; Remaining declarations own constant or enum symbol ranges.
+		} &elif icmp eq i32 ~item.kind, &Decl.Global {
+			; Source globals have no generated backing records.
+			&try @inspect.global(&~out, &~item)
+		} &elif or i1 &(icmp eq i32 ~item.kind, &Decl.Constant), &(icmp eq i32 ~item.kind, &Decl.Enum) {
+			; Both literal kinds own contiguous symbol ranges.
 			&try @inspect.literal(&~out, &~files, &~module.symbols, &~item)
 		}
 	}
