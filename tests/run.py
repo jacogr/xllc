@@ -3199,6 +3199,12 @@ def native_depfile():
 		main.write_text("invalid IR\n")
 		reject(b"llvm_rejected_ir")
 		main.write_text(body)
+		# A final rename over a directory symlink would cut off the whole subtree.
+		main.write_text('&include "jump/../left.xlls"\n' + body)
+		left.write_text("; nested")
+		reject(b"invalid_depfile_path", output, root / "jump")
+		reject(b"invalid_depfile_path", root / "jump", deps)
+		main.write_text(body)
 		reject(b"invalid_depfile_path", output, entry)
 		reject(b"invalid_depfile_path", output, "./" + output.name)
 		reject(b"invalid_depfile_path", output, deps, "--report", deps)

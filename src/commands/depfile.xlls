@@ -87,6 +87,8 @@ define private i1 @depfile.render(&ref %Inputs ~inputs, %Str %output, &ref %Buff
 define private i1 @depfile.allowed(&ref %Context ~ctx, ptr %path, ptr %output) {
 	; Reuse input, stream and destination checks even without a JSON report.
 	&try @sidecar.allowed(&~ctx, %path)
+	; A primary rename must not replace a directory used by a prerequisite.
+	&try @sidecar.file(%output)
 	; The depfile can itself be a link to a still absent output.
 	&try @sidecar.separate(@machine.string(%output), @machine.string(%path))
 	; A report must never consume the pending Make rule.

@@ -243,8 +243,32 @@ define private i1 @sidecar.publish(ptr %name, ptr %path, %Str %bytes) {
 	&ret false
 }
 
+; A rename can replace a directory symlink even though it cannot replace a
+; directory. Keep such links live for nested inputs and sibling outputs.
+define internal i1 @sidecar.file(ptr %path) {
+	~byte: i8
+	; Ordinary entries rely on rename's own directory check.
+	&if icmp slt i64 &(@readlink(%path, &~byte, 1)), 0 { &ret true }
+	~probe: %Buffer = zeroinitializer
+	~ok: i1 = false
+	; Resolving a trailing dot requires a directory referent without opening it.
+	&if @sidecar.name(&~probe, @machine.string(%path), &s"/.") {
+		%resolved = @realpath(~probe.data, null)
+		; Only a non-directory or missing referent is safe to replace.
+		&if icmp eq ptr %resolved, null {
+			%err = @system.errno()
+			~ok = or i1 &(icmp eq i32 %err, &System.ENOENT), &(icmp eq i32 %err, 20)
+		}
+		@free(%resolved)
+	}
+	@buffer.destroy(&~probe)
+	&ret ~ok
+}
+
 ; Share the same filesystem collision policy with Make dependency publication.
 define internal i1 @sidecar.allowed(&ref %Context ~ctx, ptr %destination) {
+	; A dependency or output may reside beneath a linked directory.
+	&try @sidecar.file(%destination)
 	%path = @machine.string(%destination)
 	%resolved = @realpath(%destination, null)
 	; Only a genuinely absent destination can bypass a canonical comparison.
