@@ -1,0 +1,253 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../src/lib/process.xlls"
+
+; Read redirected standard input directly in the executed helper.
+declare i64 @read(i32, ptr, i64)
+
+; Inspect the shared file offset after swapping standard descriptors.
+declare i64 @lseek(i32, i64, i32)
+
+; Terminate the helper by a known signal on either supported host.
+declare i32 @raise(i32)
+
+; Produce more than two capture chunks, including embedded zero bytes.
+define private i32 @test.copy(ptr %argument) {
+	; One space-containing argument must arrive byte for byte.
+	&if icmp ne i32 &(@strcmp(%argument, &"two words *")), 0 { &ret 71 }
+	~fd: i32 = 3
+	; The harness starts with only standard descriptors and uses the next three slots.
+	&while icmp ult i32 ~fd, 6 {
+		%flags = call i32 (i32, i32, ...) @fcntl(i32 ~fd, i32 1)
+		; Successful exec must close the original redirection and launch descriptors.
+		&if icmp sge i32 %flags, 0 { &ret 70 }
+		~fd = add i32 ~fd, 1
+	}
+	~bytes: [5 x i8]
+	; The parent stages exactly five bytes before launching the helper.
+	&if icmp ne i64 &(@read(0, &~bytes[0], 5)), 5 { &ret 72 }
+	; Echo the input via the supplied output descriptor.
+	&if icmp ne i64 &(@write(1, &~bytes[0], 5)), 5 { &ret 73 }
+	~chunk: [4096 x i8] = zeroinitializer
+	~chunk[0] = 'a'
+	~chunk[4095] = 'z'
+	; Check exact boundaries on both sides of the reader's chunk size.
+	&if icmp ne i64 &(@write(2, &~chunk[0], 4096)), 4096 { &ret 74 }
+	; A second full chunk rules out a one-buffer capture.
+	&if icmp ne i64 &(@write(2, &~chunk[0], 4096)), 4096 { &ret 75 }
+	; Include an unterminated final byte.
+	&if icmp ne i64 &(@write(2, &"!", 1)), 1 { &ret 76 }
+	&ret 0
+}
+
+; These tool outcomes use no compiler diagnostics or command interpreter.
+define private i32 @test.child(ptr(ptr) %argv) {
+	; The success path also tests argv boundaries.
+	&if icmp eq i32 &(@strcmp(%argv[1], &"copy")), 0 {
+		&ret @test.copy(%argv[2])
+	}
+	; A signal is distinct from an ordinary exit with the same number.
+	&if icmp eq i32 &(@strcmp(%argv[1], &"signal")), 0 {
+		@raise(15)
+		&ret 77
+	}
+	; A record-sized ordinary diagnostic must survive exit 127.
+	&if icmp eq i32 &(@strcmp(%argv[1], &"ordinary")), 0 {
+		@file.write_all(2, &s"not a record")
+		&ret 127
+	}
+	~record: %Process.Launch
+	~record.magic = &Process.Magic
+	~record.operation = &Process.Op.Exec
+	~record.error = &System.ENOENT
+	; An incomplete launch record is ordinary stderr.
+	&if icmp eq i32 &(@strcmp(%argv[1], &"short")), 0 {
+		@write(2, &~record, 7)
+		&ret 127
+	}
+	; A parent-only operation cannot describe a child launch failure.
+	&if icmp eq i32 &(@strcmp(%argv[1], &"operation")), 0 {
+		~record.operation = &Process.Op.Wait
+	} &else {
+		; Zero is never a system error.
+		~record.error = 0
+	}
+	@write(2, &~record, &sizeof(%Process.Launch))
+	&ret 127
+}
+
+; Verify the entire captured binary sequence, including both interior zero runs.
+define private i1 @test.capture(&ref %Process.Result ~result) {
+	; A successful tool has no failing operation.
+	&try icmp eq i32 ~result.kind, &Process.Exited
+	; Detect any child-side argument or redirection failure.
+	&try icmp eq i32 ~result.code, 0
+	; Reusing a prior failure result must clear its operation.
+	&try icmp eq i32 ~result.operation, &Process.Op.None
+	; Bound the following reads and reject truncation or padding.
+	&try icmp eq i64 ~result.stderr.len, 8193
+	~i: i64 = 0
+	; Each full chunk contains distinct boundary markers.
+	&while icmp ult i64 ~i, 8192 {
+		%offset = and i64 ~i, 4095
+		%tail = select i1 &(icmp eq i64 %offset, 4095), i8 'z', i8 0
+		%want = select i1 &(icmp eq i64 %offset, 0), i8 'a', i8 %tail
+		; Check every captured byte independently of string conventions.
+		&try icmp eq i8 ~result.stderr.data[~i], %want
+		~i = add i64 ~i, 1
+	}
+	&ret icmp eq i8 ~result.stderr.data[8192], '!'
+}
+
+; Check that malformed records retain both the ordinary exit code and their bytes.
+define private i1 @test.ordinary(ptr %program, ptr %mode, i64 %length, i32 %fd, &ref %Process.Result ~result) {
+	~args: [3 x ptr] = zeroinitializer
+	~args[0] = %program
+	~args[1] = %mode
+	@process.run(&~args[0], %fd, %fd, &~result)
+	; One borrowed descriptor may back both input and output.
+	&try icmp eq i32 ~result.kind, &Process.Exited
+	; An exit code alone is insufficient to identify a launch failure.
+	&try icmp eq i32 ~result.code, 127
+	&ret icmp eq i64 ~result.stderr.len, %length
+}
+
+; Exercise failures, reuse, redirection and complete binary capture on borrowed files.
+define private i1 @test.run(ptr %program, ptr %in, ptr %out, &ref %Process.Result ~result) {
+	%input = @fileno(%in)
+	%output = @fileno(%out)
+	~args: [4 x ptr] = zeroinitializer
+	~args[0] = %program
+	~args[1] = &"copy"
+	~args[2] = &"two words *"
+	@process.run(&~args[0], -1, %output, &~result)
+	; The parent rejects an invalid descriptor before acquiring a stream.
+	&try icmp eq i32 ~result.kind, &Process.Failed
+	; The failing operation must identify the bad input.
+	&try icmp eq i32 ~result.operation, &Process.Op.Input
+	; Preserve tool stderr even at the reserved child failure code.
+	&try @test.ordinary(%program, &"ordinary", 12, %input, &~result)
+	; Compare the actual bytes of the record-sized diagnostic.
+	&try @str.equal(@buffer.view(&~result.stderr), &s"not a record")
+	; A truncated message cannot carry a system error.
+	&try @test.ordinary(%program, &"short", 7, %input, &~result)
+	; Reject a matching magic word with an invalid operation.
+	&try @test.ordinary(%program, &"operation", 12, %input, &~result)
+	; Reject a matching operation with no system error.
+	&try @test.ordinary(%program, &"errno", 12, %input, &~result)
+	~args[1] = &"signal"
+	@process.run(&~args[0], %input, %output, &~result)
+	; A signaled process has no exit code.
+	&try icmp eq i32 ~result.kind, &Process.Signaled
+	; Both hosts assign SIGTERM the value fifteen.
+	&try icmp eq i32 ~result.code, 15
+	~args[0] = &"/nonexistent/xllc-v1a-missing"
+	@process.run(&~args[0], %input, %output, &~result)
+	; Only a complete validated record can turn 127 into a launch failure.
+	&try icmp eq i32 ~result.kind, &Process.Failed
+	; The failed operation must be execvp rather than descriptor setup.
+	&try icmp eq i32 ~result.operation, &Process.Op.Exec
+	; The child's errno survives the parent wait and stream operations.
+	&try icmp eq i32 ~result.code, &System.ENOENT
+	; The private protocol never escapes as tool stderr.
+	&try icmp eq i64 ~result.stderr.len, 0
+	~args[0] = %program
+	~args[1] = &"copy"
+	; Both original descriptors remain valid after successful and failed launches.
+	&try @file.write_all(%input, &s"hello")
+	; Position the input before borrowing it again.
+	&try icmp eq i32 &(@fseek(%in, 0, 0)), 0
+	@process.run(&~args[0], %input, %output, &~result)
+	; Check the binary capture before inspecting the independent output file.
+	&try @test.capture(&~result)
+	; The caller can still seek and read its own descriptor.
+	&try icmp eq i32 &(@fseek(%out, 0, 0)), 0
+	~echo: [6 x i8] = zeroinitializer
+	; Require precisely the five input bytes and immediate EOF.
+	&try icmp eq i64 &(@read(%output, &~echo[0], 6)), 5
+	&ret icmp eq i32 &(@strcmp(&~echo[0], &"hello")), 0
+}
+
+; Return the first available high descriptor without keeping the probe open.
+define private i32 @test.available(i32 %fd) {
+	%probe = call i32 (i32, i32, ...) @fcntl(i32 %fd, i32 0, i32 3)
+	; A failed probe cannot establish a cleanup baseline.
+	&if icmp slt i32 %probe, 0 { &ret -1 }
+	; Release the probe so the next capture can reuse it.
+	&if icmp ne i32 &(@close(%probe)), 0 { &ret -1 }
+	&ret %probe
+}
+
+; Swap descriptors zero and one and force the capture stream into closed stderr.
+define private i1 @test.low(ptr %program, &ref %Process.Result ~result) {
+	~args: [4 x ptr] = zeroinitializer
+	~args[0] = %program
+	~args[1] = &"copy"
+	~args[2] = &"two words *"
+	%before = @test.available(0)
+	; The next temporary stream must use a low descriptor too.
+	&try icmp eq i32 &(@close(2)), 0
+	@process.run(&~args[0], 1, 0, &~result)
+	; A naive first dup2 would overwrite the second source.
+	&try @test.capture(&~result)
+	; Each borrowed descriptor must advance independently by exactly five bytes.
+	&try icmp eq i64 &(@lseek(0, 0, 1)), 5
+	; An overwritten output source would have doubled the input offset.
+	&try icmp eq i64 &(@lseek(1, 0, 1)), 5
+	; Temporary high sources must be released in the parent.
+	&try icmp eq i32 &(@test.available(0)), %before
+	; The capture stream must not leave the original stderr slot occupied.
+	%flags = call i32 (i32, i32, ...) @fcntl(i32 2, i32 1)
+	&ret icmp slt i32 %flags, 0
+}
+
+; These changes to standard descriptors are confined to the fixture process.
+define private i1 @test.swap(ptr %in, ptr %out) {
+	; Rewind the staged input before lending it as descriptor one.
+	&try icmp eq i32 &(@fseek(%in, 0, 0)), 0
+	; Start the output offset at zero so both advances are observable.
+	&try icmp eq i32 &(@fseek(%out, 0, 0)), 0
+	; Place the output in the first redirection target.
+	&try icmp eq i32 &(@dup2(@fileno(%out), 0)), 0
+	&ret icmp eq i32 &(@dup2(@fileno(%in), 1)), 1
+}
+
+; Close both streams and release the result buffer regardless of test outcome.
+define i32 @main(i32 %argc, ptr(ptr) %argv) {
+	; Children execute the same binary with an explicit mode.
+	&if icmp sgt i32 %argc, 1 { &ret @test.child(%argv) }
+	%in = @tmpfile()
+	; No stream is owned if the first allocation fails.
+	&if icmp eq ptr %in, null { &ret 1 }
+	%out = @tmpfile()
+	; Release the first stream on partial setup.
+	&if icmp eq ptr %out, null {
+		@fclose(%in)
+		&ret 2
+	}
+	~result: %Process.Result = zeroinitializer
+	%before = @test.available(@fileno(%in))
+	%ok = @test.run(%argv[0], %in, %out, &~result)
+	%after = @test.available(@fileno(%in))
+	%swapped = @test.swap(%in, %out)
+	%first = @fclose(%in)
+	%second = @fclose(%out)
+	~low: i1 = false
+	; Exercise the swapped targets only after the original streams have closed.
+	&if %swapped { ~low = @test.low(%argv[0], &~result) }
+	@buffer.destroy(&~result.stderr)
+	; Separate a failed case from descriptor cleanup errors.
+	&if !%ok { &ret 3 }
+	; The first high slot must remain available after all captures.
+	&if icmp slt i32 %before, 0 { &ret 4 }
+	; A leaked temporary descriptor would occupy the probe's slot.
+	&if icmp ne i32 %before, %after { &ret 5 }
+	; Both borrowed streams must remain closable.
+	&if icmp ne i32 %first, 0 { &ret 6 }
+	; Check the second close independently.
+	&if icmp ne i32 %second, 0 { &ret 7 }
+	; Low descriptor handling includes parent cleanup after exec.
+	&if !~low { &ret 8 }
+	&ret 0
+}
