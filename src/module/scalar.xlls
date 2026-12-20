@@ -2,6 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "../diagnostics/diagnostic.xlls"
+&include "../lib/arena.xlls"
 &include "../lib/buffer.xlls"
 &include "../lib/str.xlls"
 &include "../source/scanner.xlls"
@@ -19,13 +20,24 @@
 ; Keep only the boundaries needed to distinguish a destination from an operand.
 %Statement = &type {
 	span: %Span, first: %Span, second: %Span, equal: %Span, rhs: %Span,
-	mutable: i1, restricted: i1
+	mutable: i1, restricted: i1, mixed: %Span
 }
 
 ; An annotated SSA operand carries its real type. A bare forward use supplies
 ; no evidence and must remain legal even without a definition table entry.
 define private i1 @value.direct(&ref %FunctionEmitter ~work, %Span %site, &unpack %Str %word, &ref %Value ~out) {
 	~out.value = %word
+	; Null is an opaque pointer compatible with any top-level pointer annotation.
+	&if @str.equal(%word, &s"null") {
+		~out.type = @arena.alloc(&~work.arena, 1, &sizeof(%Type))
+		; Retain the literal type until the caller has checked its destination.
+		&try icmp ne ptr ~out.type, null
+		~out.type[] = zeroinitializer
+		~out.type[].kind = &Type.Pointer
+		~out.type[].llvm = &s"ptr"
+		~out.type[].span = %site
+		&ret true
+	}
 	; Only SSA names have local annotations.
 	&if icmp eq i8 %word.data[0], '%' {
 		~key: %Str
@@ -221,10 +233,33 @@ define private i1 @scalar.edge(%Str %word) {
 	&ret @str.equal(%word, &s"cleanupret")
 }
 
+; Recognize potential instruction starts without interpreting operand types.
+; Transfers, phi and pads already have separate placement restrictions below.
+define private i1 @scalar.opcode(&unpack %Str %word) {
+	; Sigils, quotes, numbers and punctuation cannot start an opcode.
+	&if icmp uge i8 &(sub i8 %word.data[0], 'a'), 26 { &ret false }
+	~names: %Str = &s"ret resume unreachable fneg add fadd sub fsub mul fmul udiv sdiv fdiv urem srem frem shl lshr ashr and or xor extractelement insertelement shufflevector extractvalue insertvalue alloca load store fence cmpxchg atomicrmw getelementptr trunc zext sext fptrunc fpext fptoui fptosi uitofp sitofp ptrtoint inttoptr bitcast addrspacecast icmp fcmp select freeze call va_arg"
+	~start: i64 = 0
+	; Compare whole words so identifier fragments cannot become opcodes.
+	&while icmp ult i64 ~start, ~names.len {
+		%rest = @str.slice(~names, ~start, ~names.len)
+		%width = @str.find_byte(%rest, ' ')
+		; The last entry ends at the literal boundary.
+		&if icmp eq i64 %width, -1 { &ret @str.equal(%word, %rest) }
+		%end = add i64 ~start, %width
+		; Only a complete token denotes a possible instruction boundary.
+		&if @str.equal(%word, @str.slice(~names, ~start, %end)) { &ret true }
+		~start = add i64 %end, 1
+	}
+	&ret false
+}
+
 ; Observe each significant token while the shared scanner finds logical lines.
 define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, &ref %Statement ~stmt, &ref %Span ~edge) {
 	~stmt = zeroinitializer
 	~token: %Token
+	~opcode: i1 = false
+	~atomic: i1 = false
 	; Groups and lines continued by a comma or equals stay in one statement.
 	&while true {
 		; Never split an extended operand at a nested newline.
@@ -262,8 +297,25 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 		; Nested tokens cannot define the outer destination or branch opcode.
 		&if icmp ne i64 ~scan.depth, 0 { &continue }
 		; Keep the equals sign separate from any preceding type annotation.
-		&if icmp eq i8 %byte, '=' { ~stmt.equal = ~token.span }
+		&if icmp eq i8 %byte, '=' {
+			; A subsequent assignment cannot share the same prerequisite queue.
+			&if or i1 ~opcode, &(icmp ne i64 ~stmt.equal.end, 0) { ~stmt.mixed = ~token.span }
+			~stmt.equal = ~token.span
+		}
 		%word = @span.bytes(~work.inputs.sources, ~token.span)
+		; Even a direct local initializer must finish before a subsequent return.
+		&if icmp ne i64 ~token.span.start, ~stmt.first.start {
+			; A return has no enclosing opcode or result assignment.
+			&if @str.equal(%word, &s"ret") { ~stmt.mixed = ~token.span }
+		}
+		; A second top-level instruction may read a value written by the first.
+		&if @scalar.opcode(%word) {
+			; Atomic RMW operations such as add are part of the same instruction.
+			&if and i1 ~opcode, &(xor i1 ~atomic, true) { ~stmt.mixed = ~token.span }
+			~opcode = true
+		}
+		; An optional volatile modifier precedes the atomic operation.
+		&if !@str.equal(%word, &s"volatile") { ~atomic = @str.equal(%word, &s"atomicrmw") }
 		; Defer mixed edges until there is enough information to prove safety.
 		&if @scalar.edge(%word) {
 			~edge = ~token.span
@@ -308,6 +360,10 @@ define private i1 @scalar.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 		}
 		; Non-storage statements still use the existing shared token walker.
 		&if !~stmt.mutable { &continue }
+		; Staging across an instruction boundary could move a load before a store.
+		&if icmp ne i64 ~stmt.mixed.end, 0 {
+			&ret @diagnostics.error(~scan.diagnostics, ~stmt.mixed, &s"mixed_storage_instructions", &s"cannot stage multiple instructions with mutable operands", &s"put each instruction on a separate line")
+		}
 		; Refuse placements that cannot safely accept prerequisite loads.
 		&if ~stmt.restricted { &ret @emit.unsupported(~scan.diagnostics, ~stmt.span) }
 		~gap.end = ~stmt.span.start

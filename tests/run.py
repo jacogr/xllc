@@ -1389,6 +1389,28 @@ def native_expand_scalar():
 		# A native store through the direct address must feed the subsequent call.
 		sys.exit("native_expand_scalar: wrong parameter result")
 
+	source.write_bytes(
+		b'define void @pointers() {\n ~a: ptr = null\n ~b: ptr(i32) = null\n ~a = null\n ~b = null\n ret void\n}\n'
+		b'define i32 @main() {\n ~x: i32 = 1\n store i32 42, ptr &~x\n ret i32 ~x\n}\n'
+		b'define i32 @native(ptr %p) { store i32 42, ptr %p ret i32 42 }\n'
+		b'define i32 @atomic(i32 ~x) {\n %old = atomicrmw add ptr &~x, i32 1 monotonic\n ret i32 %old\n}\n')
+	result = subprocess.run([driver, "expand", source], capture_output=True, timeout=15)
+	if (result.returncode or result.stderr or result.stdout.count(b"store ptr null, ptr ") != 4
+			or b"store i32 42, ptr %p ret i32 42" not in result.stdout):
+		# Null supports both pointer forms and ordinary compact LLVM remains untouched.
+		sys.exit(f"native_expand_scalar: pointer or native regression: {result}")
+	subprocess.run([llvm / "llvm-as", "-o", output], input=result.stdout, check=True)
+	if subprocess.run([llvm / "lli", output], timeout=10).returncode != 42:
+		# The return load must observe the preceding store through the captured address.
+		sys.exit("native_expand_scalar: return read moved before store")
+
+	source.write_bytes(b"define i32 @main() {\n ~x: i32 = 1\n store i32 42, ptr &~x ret i32 ~x\n}\n")
+	result = subprocess.run([driver, "expand", source, "-o", output], capture_output=True, timeout=15)
+	if (result.returncode != 1 or result.stdout or b"error[mixed_storage_instructions]" not in result.stderr
+			or b"separate line" not in result.stderr or subprocess.run([llvm / "lli", output], timeout=10).returncode != 42):
+		# Do not publish reordered IR or overwrite the previously verified program.
+		sys.exit(f"native_expand_scalar: unsafe same-line store and read: {result}")
+
 	for body, code in (
 		(b"~x: i32 = ~x", b"unknown_binding"),
 		(b"~x: i32 = add i32 1, ~x", b"unknown_binding"),
@@ -1396,6 +1418,11 @@ def native_expand_scalar():
 		(b"~missing = ~rhs", b"unknown_binding"),
 		(b"~x: i32\n~x: i32 = ~missing", b"duplicate_binding"),
 		(b"~arg: i32", b"duplicate_binding"),
+		(b"~x: i32 = null", b"storage_type_mismatch"),
+		(b"~x: i32\n~x = null", b"storage_type_mismatch"),
+		(b"~arg = null", b"storage_type_mismatch"),
+		(b"~x: [2 x i32] = null", b"storage_type_mismatch"),
+		(b"store i32 42, ptr &~arg %v = add i32 ~arg, 0", b"mixed_storage_instructions"),
 		(b"~x: i64 = ~arg", b"storage_type_mismatch"),
 		(b"~x: ptr(i8) = &~arg", b"storage_type_mismatch"),
 		(b"%x = ~arg\n~y: i64 = %x", b"storage_type_mismatch"),
