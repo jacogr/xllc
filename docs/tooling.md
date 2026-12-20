@@ -134,10 +134,10 @@ Use one Makefile, the Python standard library, a matched LLVM toolchain and a na
 
 | Target | Responsibility |
 |---|---|
-| `make` | Build native A from the Stage 2 source through Python `build` and link the bitcode |
+| `make` | Build intermediate A from the Stage 2 source through Python `build` and link the bitcode |
 | `make check` | Validate compiler source without native linking. With Python, build bitcode under `build/`. With an explicitly selected native compiler use its `check` command |
 | `make test` | Run the applicable fixtures for the selected compiler. Use `TEST=buffer` for a subset and `COMPILER=build/xllc` to select the native compiler |
-| `make bootstrap` | Rebuild with the native compiler and verify the [self-hosting comparison](implementation.md#stage-2--native-compiler) |
+| `make bootstrap` | Use intermediate A to build final B and verify the [self-hosting comparison](implementation.md#stage-2--native-compiler) |
 | `make clean` | Remove generated artifacts under `build/` |
 
 These are planned targets. Bring up `make test` with the first Python build path. Native targets depend on the existence of the Stage 2 source. Keep `make check` and the compiler CLI distinct. No Python `check` subcommand is needed.
