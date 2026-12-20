@@ -2,6 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 %Bytes = &type { data: ptr(i8), len: i64 }
+%Native = type { ptr, i64 }
 %Count = &alias i32
 &const Byte = '*'
 &const Real = 1.5
@@ -58,6 +59,7 @@ define i32 @main() {
 	%null = @pointee(ptr(i16) null)
 	%anonymous = @width(&Slice)
 	%named = @width(%Bytes &Slice)
+	%native = @width(%Native &s"ab")
 	%zero = @width(%Bytes zeroinitializer)
 	; Terminated bytes establish a single-byte pointee.
 	&if icmp ne i64 %pointer, 1 { &ret 7 }

@@ -215,7 +215,9 @@ define private i1 @value.emit(&ref %FunctionEmitter ~work, &ref %Type.Parser ~pa
 		&try @storage.read(&~work, %expr, %address, %dest, &~out)
 	} &elif @str.equal(%word, &s"&embed") {
 		; A direct assignment or call argument must consume exactly one request.
-		&ret @asset.operand(&~work, &~parts.first[0], ~parts.span.end, true, &~out.value)
+		~request: %Span = ~parts.first[0]
+		; Asset expansion extends its span. Preserve the directive token for category lookup.
+		&ret @asset.operand(&~work, &~request, ~parts.span.end, true, &~out.value)
 	} &elif @constant.query(%word) {
 		~valid: i1 = false
 		; A missing argument has no second span to inspect.

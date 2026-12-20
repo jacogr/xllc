@@ -2569,7 +2569,7 @@ def native_typed_operands():
 		b"%copy = load i32,", b"store i64 -42,", b"store i8 42,", b"store i64 42,", b"store i1 true,",
 		b"store double 1.5,", b"store double 1.0e+2,", b"store float 1.5,",
 		b"store i32 65,", b"store i32 -1,", b"store i128 18446744073709551616,",
-		b"store { ptr, i64 } { ptr @", b"store %Bytes { ptr @", b"store %Bytes zeroinitializer,",
+		b"store { ptr, i64 } { ptr @", b"store %Bytes { ptr @", b"store %Bytes zeroinitializer,", b"store %Native { ptr @",
 	):
 		# Inspect the actual snapshot type before the shared ABI erases it.
 		if fragment not in ir:
@@ -2585,6 +2585,7 @@ def native_typed_operands():
 		sys.exit("native_typed_operands: wrong result")
 
 	source = build / "typed-operand-cases.xlls"
+	(build / "typed-asset.bin").write_bytes(b"abc")
 	header = """
 %Bad = &type { data: ptr, len: i32 }
 &const Byte = '*'
@@ -2616,6 +2617,8 @@ define i32 @probe(i16 %fixed) {
 		("~a: double = 5", "storage_type_mismatch", "5"),
 		('~a: ptr(i32) = &z"x"', "storage_type_mismatch", '&z"x"'),
 		('~a: %Bad = &s"x"', "storage_type_mismatch", '&s"x"'),
+		('~a: i32 = &embed "typed-asset.bin"', "storage_type_mismatch", '&embed "typed-asset.bin"'),
+		('~a: %Bad = &embed z"typed-asset.bin"', "storage_type_mismatch", '&embed z"typed-asset.bin"'),
 		("~a: i8 = &Huge", "integer_literal_overflow", "&Huge"),
 		("~a: i8 = -129", "integer_literal_overflow", "-129"),
 		("@width(18446744073709551616)", "integer_literal_overflow", "18446744073709551616"),
@@ -2625,6 +2628,9 @@ define i32 @probe(i16 %fixed) {
 		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
 		error, = report(result, 1)["diagnostics"]
 		location = error["location"]
+		if code == "conflicting_type_arguments" and "i8 and i64" not in error["message"]:
+			# The original literals remain selectable while the message explains their defaults.
+			sys.exit(f"native_typed_operands: missing provisional types: {error}")
 		if error["code"] != code or selected(source.read_bytes(), location) != site or not error.get("help"):
 			# Require a correction and the original source operand before LLVM assembly.
 			sys.exit(f"native_typed_operands: {statement}: {error}")
