@@ -1,0 +1,250 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../diagnostics/diagnostic.xlls"
+&include "../lib/buffer.xlls"
+&include "../lib/str.xlls"
+&include "../source/scanner.xlls"
+&include "../source/span.xlls"
+&include "bindings.xlls"
+&include "emitter.xlls"
+&include "parameters.xlls"
+&include "section.xlls"
+&include "type.xlls"
+
+; Inspect the next byte without consuming the surrounding instruction.
+define internal i8 @path.follow(&ref %Scanner ~scan, i1 %bounded) {
+	~pos: i64 = ~scan.pos
+	; Horizontal trivia never separates a base from its index.
+	&while icmp ult i64 ~pos, ~scan.end {
+		%byte = ~scan.data[~pos]
+		; Newlines inside balanced operands are still part of the expression.
+		&if or i1 %bounded, &(icmp ne i64 ~scan.depth, 0) {
+			; Ignore punctuation in a trailing comment within a group.
+			&if icmp eq i8 %byte, ';' {
+				; Resume at LF or the end of the bounded range.
+				&while icmp ult i64 ~pos, ~scan.end {
+					; The next iteration consumes the newline.
+					&if icmp eq i8 ~scan.data[~pos], '\0A' { &break }
+					~pos = add i64 ~pos, 1
+				}
+				&continue
+			}
+			; A group owns the next physical line.
+			&if icmp eq i8 %byte, '\0A' {
+				~pos = add i64 ~pos, 1
+				&continue
+			}
+		}
+		; Stop at the next significant byte or a statement boundary.
+		&if icmp eq i64 &(@str.find_byte(&s" \09\0D\0B\0C", %byte)), -1 { &ret %byte }
+		~pos = add i64 ~pos, 1
+	}
+	&ret 0
+}
+
+; Consume exactly one bracket group, leaving nested indices for materialization.
+define internal i1 @path.group(&ref %Scanner ~scan, &ref %Span ~group) {
+	%depth = ~scan.depth
+	~token: %Token
+	; The caller has already verified the next significant byte is an opener.
+	&while true {
+		; The scanner handles quoted delimiters and balances nested instructions.
+		&try @scanner.next(&~scan, &~token)
+		; Skip trivia preceding the opening bracket.
+		&if icmp eq i32 ~token.kind, &Token.Comment { &continue }
+		; Balanced callers can continue the path across physical lines.
+		&if icmp eq i32 ~token.kind, &Token.Newline { &continue }
+		~group = ~token.span
+		&break
+	}
+	; A matching close returns to the original operand depth.
+	&while icmp ugt i64 ~scan.depth, %depth {
+		; Never consume the next step as part of this index.
+		&try @scanner.next(&~scan, &~token)
+		~group.end = ~token.span.end
+	}
+	&ret true
+}
+
+; An index width is an LLVM integer type, independent of signedness.
+define private i1 @path.integer(&unpack %Str %word) {
+	; Unknown and reference-only types can have no LLVM spelling.
+	&if icmp ult i64 %word.len, 2 { &ret false }
+	; Other scalar types are not integer indices.
+	&if icmp ne i8 %word.data[0], 'i' { &ret false }
+	&ret @type.scalar(%word)
+}
+
+; Materialize one index after capturing the current base address.
+define private i1 @path.index(&ref %FunctionEmitter ~work, %Span %group, i1 %pointer, &ref %Str ~width, &ref %Str ~index) {
+	~parser: %Type.Parser = @type.init(~work.inputs.sources, ~work.inputs.diagnostics, &~work.arena)
+	~parts: %Type.Parts
+	; Trim comments while preserving nested operand boundaries.
+	&try @type.parts(&~parser, @type.interior(%group), &~parts)
+	~width = &s"i64"
+	; Empty brackets consume exactly one pointer level.
+	&if icmp eq i64 ~parts.len, 0 {
+		; Arrays and reference views require an explicit element selection.
+		&if !%pointer {
+			&ret @diagnostics.error(~parser.diagnostics, %group, &s"invalid_dereference", &s"empty brackets require an annotated pointer", &s"use an explicit array or view index")
+		}
+		~index = &s"0"
+		&ret true
+	}
+	%first = @span.bytes(~parser.sources, ~parts.first[0])
+	%explicit = @path.integer(%first)
+	; The width selects the GEP operand type without generating a conversion.
+	&if %explicit {
+		; A width alone cannot identify an element.
+		&if icmp eq i64 ~parts.len, 1 {
+			&ret @diagnostics.error(~parser.diagnostics, %group, &s"missing_index", &s"missing index after integer type", &s"provide an index value after the width")
+		}
+		~width = %first
+		~parts.span.start = ~parts.first[1].start
+	}
+	~value: %Value
+	; Index expressions share the operand depth bound and evaluation order.
+	&try @value.materialize(&~work, ~parts.span, null, zeroinitializer, &~value)
+	; Unannotated native SSA operands and literals keep the default width.
+	&if icmp ne ptr ~value.type, null {
+		; Never infer an integer conversion from a pointer or aggregate.
+		&if !@path.integer(~value.type[].llvm) {
+			&ret @diagnostics.error(~parser.diagnostics, ~parts.span, &s"invalid_index_type", &s"expected an integer index", &s"use an integer value or an explicit LLVM conversion")
+		}
+		; Preserve an explicitly written width even when a type is known.
+		&if !%explicit { ~width = ~value.type[].llvm }
+	}
+	~index = ~value.value
+	&ret true
+}
+
+; Select one element with a plain GEP. Only a fixed array base points at an
+; aggregate object that requires a leading zero before the element index.
+define private i1 @path.gep(&ref %FunctionEmitter ~work, &ref %Storage ~object, %Str %base, i1 %array, %Str %width, %Str %index, &unpack %Str %dest, %Span %site) {
+	%address = ~object.address
+	~object.address = %dest
+	; Intermediate results must survive scratch reuse by later indices.
+	&if icmp eq i64 %dest.len, 0 {
+		; Keep generated values out of the user's numeric slot sequence.
+		&try @name.temp(&~work, &~object.address)
+	}
+	~work.scratch.len = 0
+	; Name the selected address, never an implicit load.
+	&try @buffer.append(&~work.scratch, ~object.address)
+	; Do not assert bounds or provenance beyond the source annotation.
+	&try @buffer.append(&~work.scratch, &s" = getelementptr ")
+	; Let LLVM determine the stride of the lowered base type.
+	&try @buffer.append(&~work.scratch, %base)
+	; All storage addresses use the opaque LLVM pointer spelling.
+	&try @buffer.append(&~work.scratch, &s", ptr ")
+	; Use the address captured before index evaluation.
+	&try @buffer.append(&~work.scratch, %address)
+	; Fixed arrays select an element inside the current array object.
+	&if %array {
+		; The leading zero keeps the current aggregate base.
+		&try @buffer.append(&~work.scratch, &s", i32 0")
+	}
+	; Separate the dynamic index from the preceding address or zero.
+	&try @buffer.append(&~work.scratch, &s", ")
+	; Honor the selected integer width without an implicit cast.
+	&try @buffer.append(&~work.scratch, %width)
+	; Keep the type and value as separate LLVM tokens.
+	&try @buffer.append(&~work.scratch, &s" ")
+	; Consume the already evaluated index exactly once.
+	&try @buffer.append(&~work.scratch, %index)
+	; A named address snapshot retains the original statement ending.
+	&if icmp eq i64 %dest.len, 0 {
+		; Leave the following step or consumer on its own line.
+		&try @buffer.append(&~work.scratch, &s"\0A\09")
+	}
+	&ret @section.generated(&~work.body, @buffer.view(&~work.scratch), %site)
+}
+
+; The SSA root already holds a pointer. Subsequent objects, including selected
+; pointer elements and reference parameters, are storage at a known address.
+define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object, i1 %ssa, %Span %group, %Str %dest, %Span %site) {
+	&ref ~typ: %Type = ~object.type
+	%pointer = icmp eq i32 ~typ.kind, &Type.Pointer
+	%array = icmp eq i32 ~typ.kind, &Type.Array
+	%view = icmp eq i32 ~typ.kind, &Type.View
+	; A scalar reference is not an implicit array or a pointer value.
+	&if !%pointer {
+		; Only addressable arrays and views can be indexed without a pointer.
+		&if or i1 %ssa, &(xor i1 &(or i1 %array, %view), true) {
+			&ret @diagnostics.error(~work.inputs.diagnostics, %group, &s"invalid_index_base", &s"cannot index this value", &s"use an annotated pointer, fixed array storage or a reference view")
+		}
+	}
+	; Opaque pointers cannot determine the stride or the final load type.
+	&if icmp eq ptr ~typ.element, null {
+		&ret @diagnostics.error(~work.inputs.diagnostics, %group, &s"missing_element_annotation", &s"opaque pointer has no element annotation", &s"annotate the pointer as ptr(T) or use explicit LLVM")
+	}
+	; Capture a stored pointer before evaluating any effects in the index.
+	&if and i1 %pointer, &(xor i1 %ssa, true) {
+		~loaded: %Value
+		; Exactly one load obtains this step's pointer value.
+		&try @storage.finish(&~work, &~object, %site, false, zeroinitializer, &~loaded)
+		~object.address = ~loaded.value
+	}
+	~width: %Str
+	~index: %Str
+	; All prerequisites for this index precede the next path step.
+	&try @path.index(&~work, %group, %pointer, &~width, &~index)
+	~object.type = ~typ.element
+	~base: %Str = ~object.type[].llvm
+	; Fixed arrays retain their full object type for the first GEP index.
+	&if %array { ~base = ~typ.llvm }
+	&ret @path.gep(&~work, &~object, ~base, %array, ~width, ~index, %dest, %site)
+}
+
+; Resolve a bounded path iteratively. Only nested index expressions recurse.
+define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %Str %dest, &ref %Storage ~object) {
+	~root: %Token
+	; The first significant token selects the source namespace.
+	&try @scanner.next(&~scan, &~root)
+	~ssa: i1 = icmp eq i8 ~scan.data[~root.span.start], '%'
+	; A pointer value supplies its own address on the first step only.
+	&if ~ssa {
+		; A bare SSA value cannot serve as an addressable object.
+		&if icmp ne i8 &(@path.follow(&~scan, true)), '[' {
+			&ret @diagnostics.error(~scan.diagnostics, ~root.span, &s"invalid_ssa_address", &s"SSA value is not storage", &s"select an element or dereference an annotated pointer")
+		}
+		~value: %Value = zeroinitializer
+		; Reuse decoded definition lookup without inventing a source type.
+		&try @value.direct(&~work, ~root.span, @span.bytes(~work.inputs.sources, ~root.span), &~value)
+		; An unannotated native instruction has no known pointer information.
+		&if icmp eq ptr ~value.type, null {
+			&ret @diagnostics.error(~scan.diagnostics, ~root.span, &s"unknown_pointer_type", &s"unknown SSA pointer type", &s"annotate the SSA definition with ptr(T)")
+		}
+		~object.address = ~value.value
+		~object.type = ~value.type
+	} &else {
+		; A mutable binding supplies both the object type and its address.
+		&try @storage.binding(&~work, ~root.span, &~object)
+	}
+	~site: %Span = ~root.span
+	; Iterative steps preserve the selected address across later evaluations.
+	&while icmp eq i8 &(@path.follow(&~scan, true)), '[' {
+		~group: %Span
+		; Consume the full index including nested array paths.
+		&try @path.group(&~scan, &~group)
+		~site.end = ~group.end
+		~target: %Str = zeroinitializer
+		; Only the last address calculation can use the requested destination.
+		&if icmp eq i8 &(@path.follow(&~scan, true)), 0 { ~target = %dest }
+		; Each bracket pair consumes exactly one source element level.
+		&try @path.step(&~work, &~object, ~ssa, ~group, ~target, ~site)
+		~ssa = false
+	}
+	; Never publish a partial path with a trailing field or unconsumed operator.
+	&if icmp ne i8 &(@path.follow(&~scan, true)), 0 { &ret @emit.unsupported(~scan.diagnostics, ~site) }
+	&ret true
+}
+
+; The caller owns an independent delimiter stack for each bounded path.
+define internal i1 @storage.resolve(&ref %FunctionEmitter ~work, %Span %range, %Str %dest, &ref %Storage ~object) {
+	~scan: %Scanner = @scanner.init(~work.inputs.sources, ~work.inputs.diagnostics, %range)
+	%ok = @path.walk(&~work, &~scan, %dest, &~object)
+	@scanner.destroy(&~scan)
+	&ret %ok
+}

@@ -17,8 +17,10 @@
 ; A direct operand can lack a source annotation. Storage always has one.
 %Value = &type { type: ptr(%Type), value: %Str }
 
-; Capture an address before evaluating any RHS that could change its source.
-define internal i1 @storage.resolve(&ref %FunctionEmitter ~work, %Span %site, &ref %Storage ~out) {
+&include "path.xlls"
+
+; Start a storage path at an active mutable binding.
+define internal i1 @storage.binding(&ref %FunctionEmitter ~work, %Span %site, &ref %Storage ~out) {
 	%name = @span.bytes(~work.inputs.sources, %site)
 	~binding: ptr(%Binding) = @bindings.find(&~work.bindings, %name)
 	; The binding under initialization is deliberately absent from lookup.
@@ -57,14 +59,22 @@ define private i1 @storage.pointer(&ref %FunctionEmitter ~work, &ref %Storage ~o
 	&ret true
 }
 
-; Name a load or an identity address calculation directly into its destination.
+; Reserve the requested destination for the last GEP or the final load.
 define internal i1 @storage.read(&ref %FunctionEmitter ~work, %Span ~site, i1 %address, &unpack %Str %dest, &ref %Value ~out) {
 	~name: %Span = ~site
-	; Lookup uses only the mutable name, while mappings include the ampersand.
+	; Lookup starts at the root name, while mappings include the ampersand.
 	&if %address { ~name.start = add i64 ~name.start, 1 }
 	~object: %Storage
+	~target: %Str = zeroinitializer
+	; Only address snapshots name the selected storage itself.
+	&if %address { ~target = %dest }
 	; Resolve once even when the caller only wants the address.
-	&try @storage.resolve(&~work, ~name, &~object)
+	&try @storage.resolve(&~work, ~name, ~target, &~object)
+	&ret @storage.finish(&~work, &~object, ~site, %address, %dest, &~out)
+}
+
+; Materialize a captured object without repeating its path or indices.
+define internal i1 @storage.finish(&ref %FunctionEmitter ~work, &ref %Storage ~object, %Span ~site, i1 %address, &unpack %Str %dest, &ref %Value ~out) {
 	~element: ptr(%Type) = ~object.type
 	; A direct address operand needs neither a load nor a generated temporary.
 	&if %address {
@@ -72,6 +82,8 @@ define internal i1 @storage.read(&ref %FunctionEmitter ~work, %Span ~site, i1 %a
 		&try @storage.pointer(&~work, &~object, ~site, &~out)
 		; Only a requested SSA name needs an identity instruction.
 		&if icmp eq i64 %dest.len, 0 { &ret true }
+		; An indexed address already has its requested name.
+		&if @str.equal(~object.address, %dest) { &ret true }
 		~element = ~out.type[].element
 	} &else {
 		; A whole view cannot be read as a value.
@@ -125,18 +137,15 @@ define internal i1 @storage.operand(&ref %FunctionEmitter ~work, &ref %Edits ~ed
 		&try @scanner.next(&~scan, &~token)
 		~site.end = ~token.span.end
 	}
-	~pos: i64 = ~site.end
-	; Refuse a partial scalar rewrite when a path continues after the name.
-	&while icmp ult i64 ~pos, ~scan.end {
-		%next = ~scan.data[~pos]
-		; Both fields and indices require a more specific address.
-		&if icmp ne i64 &(@str.find_byte(&s".[", %next)), -1 {
-			&ret @emit.unsupported(~scan.diagnostics, ~site)
-		}
-		; Horizontal trivia does not end an operand.
-		&if icmp eq i64 &(@str.find_byte(&s" \09\0D\0B\0C", %next)), -1 { &break }
-		~pos = add i64 ~pos, 1
+	~group: %Span
+	; Bound the entire path before recursively evaluating its indices.
+	&while icmp eq i8 &(@path.follow(&~scan, false)), '[' {
+		; Consume balanced groups without splitting a nested instruction.
+		&try @path.group(&~scan, &~group)
+		~site.end = ~group.end
 	}
+	; Never emit a partial rewrite of a field selection.
+	&if icmp eq i8 &(@path.follow(&~scan, false)), '.' { &ret @emit.unsupported(~scan.diagnostics, ~site) }
 	~value: %Value
 	; A load goes to the body before any part of its containing instruction.
 	&try @value.materialize(&~work, ~site, null, zeroinitializer, &~value)
