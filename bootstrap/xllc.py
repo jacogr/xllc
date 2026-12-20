@@ -310,6 +310,97 @@ def decode_escape(match):
 	return bytes([int(match[1], 16)])
 
 
+def byte_value(token):
+	"""Decode a character to the same decimal operand in directives and instructions."""
+	data = re.sub(rb"\\(\\|[0-9a-fA-F]{2})", decode_escape, token[1:-1])
+	if len(data) != 1:
+		# A multi-byte character cannot be represented by one byte constant.
+		raise ValueError(f"expected a single byte: {token!r}")
+	return str(data[0]).encode()
+
+
+def substitute_symbols(source):
+	"""Collect module symbols across included files before replacing any uses."""
+	if not re.search(rb"&(?:const|enum|[A-Z])", source):
+		# Most modules need no extra scan for declarations or symbolic uses.
+		return source
+	symbols = {}
+	output = []
+	cursor = 0
+
+	def register(name, value):
+		"""Use the same qualified key for a constant and an enum member."""
+		if not re.fullmatch(rb"[A-Z]\w*(?:\.[A-Z]\w*)*", name):
+			# Lowercase spellings belong to language directives.
+			raise ValueError(f"invalid constant name {name!r}")
+		if name in symbols:
+			# Equal values are legal only under distinct keys.
+			raise ValueError(f"duplicate constant {name.decode()}")
+		symbols[name] = value
+
+	def erase(match):
+		"""Remove definition tokens while preserving comments and physical lines."""
+		if match[0].startswith((b";", b"\n")):
+			# A quoted semicolon is a character token and cannot start a comment.
+			return match[0]
+		# Directive syntax has no runtime representation.
+		return b""
+
+	def replace(match):
+		"""Substitute whole symbolic atoms once, leaving quotes and comments opaque."""
+		token = match[0]
+		if token.startswith(b"&") and token[1:2].isupper():
+			# No prefix fallback is allowed for a longer dotted key.
+			name = token[1:]
+			if name not in symbols:
+				# Report the original spelling before LLVM sees an unknown directive.
+				raise ValueError(f"unknown constant {name.decode()}")
+			return symbols[name]
+		# All other atoms, including address operators, retain their original bytes.
+		return token
+
+	for first, last in boundaries(source, 0, len(source), b"\n"):
+		# Only complete module-level statements can define symbols.
+		op = source[first]
+		if op not in (b"&const", b"&enum"):
+			# Keep raw gaps for the substitution pass.
+			continue
+		parts = pieces(source, first.stop, last.stop)
+		name = source[parts[0]]
+		if op == b"&const":
+			# One literal is the complete value. Never expand aliases or expressions.
+			if len(parts) != 3 or source[parts[1]] != b"=":
+				# Reject extra operands before removing the definition.
+				raise ValueError(f"expected a literal for {name!r}")
+			value = source[last]
+			if value.startswith(b"'"):
+				# Character literals share the ordinary byte decoder.
+				value = byte_value(value)
+			elif not re.fullmatch(rb"-?[0-9]+|true|false", value):
+				# Only untyped decimal and boolean literals remain.
+				raise ValueError(f"invalid constant value {value!r}")
+			register(name, value)
+		else:
+			# Each enum starts at zero and explicit values reset the sequence.
+			number = 0
+			for member in spans(source, last.start + 1, last.stop - 1, b","):
+				# A member's integer can repeat an earlier value under a different key.
+				entry = pieces(source, member.start, member.stop)
+				if len(entry) > 1:
+					# Resume implicit numbering from the explicit integer.
+					if len(entry) != 3 or source[entry[1]] != b"=" or not re.fullmatch(rb"-?[0-9]+", source[entry[2]]):
+						# Reject expressions instead of silently consuming just the first operand.
+						raise ValueError(f"expected a decimal enum value: {source[member]!r}")
+					number = int(source[entry[2]])
+				register(name + b"." + source[entry[0]], str(number).encode())
+				number += 1
+		output.append(source[cursor:first.start])
+		output.append(_atom.sub(erase, source[first.start:last.stop]))
+		cursor = last.stop
+	output.append(source[cursor:])
+	return _atom.sub(replace, b"".join(output))
+
+
 def constants(text, literals):
 	"""Replace constant operands in source order without inspecting LLVM quotes or comments."""
 	output = []
@@ -323,25 +414,21 @@ def constants(text, literals):
 			a, end = next(units(text, end, len(text)))
 			base = size_type(text[a:end])
 			value = b"ptrtoint (ptr getelementptr (" + base + b", ptr null, i32 1) to i64)"
-		elif token.startswith((b"'", b'&"', b'&s"', b'&z"')):
+		elif token.startswith(b"'"):
+			# Character literals are untyped integers, never addresses.
+			value = byte_value(token)
+		elif token.startswith((b'&"', b'&s"', b'&z"')):
 			# Count decoded bytes but reuse the original LLVM spelling in the backing array.
-			raw = token[token.index(token[-1]) + 1:-1]
+			raw = token[token.index(b'"') + 1:-1]
 			data = re.sub(rb"\\(\\|[0-9a-fA-F]{2})", decode_escape, raw)
-			if token.startswith(b"'"):
-				# Character literals are untyped integers, never addresses.
-				if len(data) != 1:
-					# A multi-byte character cannot be represented by one byte constant.
-					raise ValueError(f"expected a single byte: {token!r}")
-				value = str(data[0]).encode()
-			else:
-				# Allocate one private constant per occurrence, including empty slices.
-				value = b"@.xllc.str." + str(len(literals)).encode()
-				count = str(len(data) + 1).encode()
-				literals.append(value + b" = private unnamed_addr constant [" + count
-					+ b' x i8] c"' + raw + b'\\00"\n')
-				if token.startswith(b"&s"):
-					# Only the appended terminator is excluded from the length.
-					value = b"{ ptr " + value + b", i64 " + str(len(data)).encode() + b" }"
+			# Allocate one private constant per occurrence, including empty slices.
+			value = b"@.xllc.str." + str(len(literals)).encode()
+			count = str(len(data) + 1).encode()
+			literals.append(value + b" = private unnamed_addr constant [" + count
+				+ b' x i8] c"' + raw + b'\\00"\n')
+			if token.startswith(b"&s"):
+				# Only the appended terminator is excluded from the length.
+				value = b"{ ptr " + value + b", i64 " + str(len(data)).encode() + b" }"
 		else:
 			# Unrelated source, including raw LLVM strings, passes through verbatim.
 			continue
@@ -885,6 +972,7 @@ def expand(source):
 	output = []
 	cursor = 0
 	literals = []
+	source = substitute_symbols(source)
 	items, fields, calls = collect(source)
 	for item in items:
 		# Leave trivia and unrelated module text in the gap before each header.

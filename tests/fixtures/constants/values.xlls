@@ -1,0 +1,15 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&const Buffer.InitialCapacity = 2
+&const InvalidIndex = -1
+&const Enabled = true
+&const Char.Semicolon = ';'
+&const Char.Star = '\2A'
+
+&enum Type {
+	Unknown,
+	Native, ; &Type.Pointer is the next implicit member.
+	Pointer,
+}
+&enum Code { Base = 41, Answer, Alias = 42, }
