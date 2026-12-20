@@ -93,6 +93,22 @@ After any operation that can grow an array, reacquire element addresses from its
 
 For balanced parameter and field lists, count elements with the shared scanner, allocate the exact array and fill it on a second traversal. Treat an empty list as zero elements and ignore a permitted final comma. For unpredictable counts, a reusable scratch array can be copied into the arena once complete.
 
+## Ordered declaration index
+
+Use one append-only array of `%Decl` in expanded source order. The array index is the declaration ID. Keep the original name slice including its sigil, full source span, kind and two nullable typed pointers. Allocate function and named type records in the arena. Each carries its declaration ID for access to the name and location after array growth.
+
+| Source occurrence | `function: ptr(%Function)` | `type_def: ptr(%TypeDef)` |
+|---|---|---|
+| Managed type definition | null | Field records in declaration order |
+| Function declaration or definition | Header, optional body span, signature, linkage and flags | null |
+| Global requiring expansion | null | null |
+
+Only insertion routines establish the kind and payload. Retain every occurrence, including conflicting interfaces, so diagnostics can cite both locations. Resolve names after collection. Check managed conflicts before using a signature. Leave native LLVM validity to LLVM.
+
+Start with linear lookup by spelling for managed names. `@module.find` returns an ID or `-1`. Typed wrappers such as `@module.find_function` and `@module.find_type` return stable pointers or null. Check the kind since globals and functions share the `@` prefix. A future lookup accelerator can store declaration IDs without affecting order or record lifetime.
+
+Inspection and emission walk the same array. Retain ordered source fragments separately so pass 2 can copy raw gaps across include boundaries. Exercise forward references, missing names, conflicting interfaces and typed lookup after array growth.
+
 ## Proposed increments
 
 Start I1 after [B9](https://github.com/jacogr/xllc/issues/19) and [B10](https://github.com/jacogr/xllc/issues/20). Each row builds on the previous one. Adjust PR boundaries as the code grows.
