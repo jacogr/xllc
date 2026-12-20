@@ -1,0 +1,55 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Resolve a chain of forward references to an array of node pointers.
+%Nodes = &alias %Pointers(%Record)
+%Record = &alias %Node
+%Word = &alias i32
+
+&generic U
+%Pointers = &alias %List(%Link(U))
+&generic T
+%Link = &alias ptr(T)
+&generic T
+%List = &alias %Array(T)
+&generic T
+%Identity = &alias T
+
+; A recursive field ends at the named record without expanding its fields.
+%Node = &type { next: %Link(%Record), value: %Word }
+&generic T
+%Array = &type { data: ptr(T) }
+
+; Use the same alias spelling for an unrelated native SSA value.
+define %Word @increment(%Word %Word) {
+	%Nodes = add i32 %Word, 1
+	ret i32 %Nodes
+}
+
+; Match the resolved constructor and return the actual pointer annotation.
+&generic T
+define %Identity(%List(T)) @copy(%List(T) %items) {
+	&ret %items
+}
+
+; Explicit aliases must also work in layout arguments.
+&generic T
+define i64 @stride() {
+	&ret &sizeof(T)
+}
+
+; Follow two pointer levels, then traverse the recursive named field.
+define i32 @main() {
+	~last: %Identity(%Identity(%Record)) = zeroinitializer
+	~last.value = 41
+	~first: %Record = zeroinitializer
+	~first.next = &~last
+	~slot: %Link(%Record) = &~first
+	~nodes: %Nodes
+	~nodes.data = &~slot
+	; An explicit generic alias and its ordinary alias must agree on layout.
+	&if icmp ne i64 &(@stride<%Pointers(%Record)>()), &sizeof(%Nodes) { &ret 1 }
+	%copy = @copy(~nodes)
+	&unpack %copy
+	&ret @increment(%copy.data[0][].next[].value)
+}
