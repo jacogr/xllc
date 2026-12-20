@@ -11,6 +11,9 @@ The [implementation plan](implementation.md) tracks the Python bootstrap and nat
 
 | Document | What to review |
 |---|---|
+| [Extension plan for review](implementation.md#extension-plan-for-review) | Bootstrap essentials, optional conveniences and native extensions before issue creation |
+| [Proposed language extensions](extensions.md) | Generic ABI, inference, calls, receivers, traits and examples |
+| [Proposed access and ownership](ownership.md) | Read-only views, lexical cleanup, ownership transfer and collections |
 | [Python bootstrap](bootstrap.md) | Minimal translation contract, controlled source conventions and completion criteria |
 | [Language specification](language.md) | Source syntax, meaning, diagnostics and the boundary with LLVM |
 | [Architecture](architecture.md) | Declaration index and body expansion, binding and storage resolution, control flow and output |

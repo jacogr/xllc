@@ -7,6 +7,8 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 The [language specification](language.md) defines native behaviour. Apply the [bootstrap contract](bootstrap.md) to Python. These are implementation boundaries for the Python bootstrap and its eventual XLLC replacement. Keep LLVM as the parser and verifier of the emitted instructions. XLLC needs a scanner, explicit type information and local control-flow bookkeeping. It does not need an expression AST, target layout engine or general instruction result inference.
 
+The [proposed type and ABI design](extensions.md#type-representation-and-passes) and [cleanup design](ownership.md#ordinary-lexical-cleanup) extend these passes in later work. The current expansion milestones retain their existing scope.
+
 ## Code comments
 
 In both Python and XLLC, document **every function and every control-flow branch**, including test helpers. Give each function a comment or Python docstring explaining its purpose and important assumptions. Comment each conditional arm, fallback, loop path and early exit at the decision it explains. Include the reason for the path or the invariant it preserves. For example, explain that naming a discarded result preserves user SSA numbering. Keep comments current when the logic changes.

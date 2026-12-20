@@ -13,6 +13,8 @@ python3 bootstrap/xllc.py build src/xllc.xlls -o build/xllc.bc
 
 `build` is the only command. Read one root and its dependencies as one module, expand it in memory and invoke `llvm-as` to produce bitcode. Propagate tool failures. A short error with a source location when available is sufficient for translation failures. Do not recover from malformed input. Never silently omit a construct the translator cannot lower.
 
+The [extension plan](implementation.md#extension-plan-for-review) proposes a separate review of typed allocation, growth and optional conveniences. B1–B11 remain the current contract. Python may keep its own scratch storage until exit. Any adopted source cleanup must execute in the emitted program.
+
 ## Keep the implementation small
 
 - Start with one `bootstrap/xllc.py` using only the Python standard library. Use ordinary dictionaries, string or byte slices and integer offsets. No framework, package hierarchy, full token stream or instruction AST.
