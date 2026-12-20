@@ -1156,6 +1156,8 @@ def native_expand_module():
 		b'declare fastcc ptr(%Node) @external(ptr(i8) align &Align %xllc.arg.1, &ref [i8] ~data, ; keep\r\n)\r\n'
 		b'declare void @other(&unpack %Node %node, i8 ~b, &ref i32, ...)\r\n'
 		b'declare void @consume(ptr align &Align)\r\n'
+		b'declare void @adjacent(ptr(i8)nonnull %p, &ref [i8]nonnull ~q, ptr(i8)align &Align %r)\r\n'
+		b'declare void @compact([2xptr(i8)] %xs)\r\n'
 		b'declare void @nested({ ptr(i8), target("custom", &Width) })\r\n'
 		b'&enum Code { Base = 41, ; &Code.Next\r\nNext, }\r\n'
 		b'@last = constant i32 &Negative')
@@ -1175,6 +1177,8 @@ def native_expand_module():
 		b'declare fastcc ptr @external(ptr align 8 %xllc.arg.1, ptr %xllc_.arg.1 ; keep\r\n)\r\n'
 		b'declare void @other(%Node %node, i8 %xllc.arg.1, ptr, ...)\r\n'
 		b'declare void @consume(ptr align 8)\r\n'
+		b'declare void @adjacent(ptr nonnull %p, ptr nonnull %xllc.arg.1, ptr align 8 %r)\r\n'
+		b'declare void @compact([2x ptr] %xs)\r\n'
 		b'declare void @nested({ ptr, target("custom", 2) })\r\n'
 		b' ; &Code.Next\r\n\r\n'
 		b'@last = constant i32 -1' + b"\r\n" * 7 +

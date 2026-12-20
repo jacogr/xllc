@@ -3,6 +3,7 @@
 
 &include "../lib/buffer.xlls"
 &include "../lib/str.xlls"
+&include "../source/scanner.xlls"
 &include "../source/source.xlls"
 &include "../source/span.xlls"
 &include "functions.xlls"
@@ -25,6 +26,32 @@ define internal i1 @edits.replace(&ref %Edits ~edits, %Span ~site, %Str %replace
 	&try @buffer.append(~edits.out, @span.bytes(~edits.files, ~gap))
 	~edits.pending.start = ~site.end
 	&ret @buffer.append(~edits.out, %replacement)
+}
+
+; Replacing a delimited type with a bare pointer can join adjacent words.
+; Insert separators only where the original bytes supply no token boundary.
+define private i1 @edits.pointer(&ref %Edits ~edits, %Span ~site, %Str %abi) {
+	%file = zext i32 ~site.file to i64
+	%bytes = ~edits.files[].data[%file].bytes
+	&unpack %bytes
+	; Commit the original gap before inserting any required separator.
+	&try @edits.replace(&~edits, ~site, zeroinitializer)
+	; A compact array can put the count separator directly before ptr.
+	&if icmp ne i64 ~site.start, 0 {
+		; Retain the separator as a distinct LLVM token.
+		&if @scanner.word(%bytes.data[&(sub i64 ~site.start, 1)]) {
+			; The gap already includes the original array count and x.
+			&try @buffer.append_byte(~edits.out, ' ')
+		}
+	}
+	; Both an annotated pointer and a reference pass an opaque pointer.
+	&try @buffer.append(~edits.out, %abi)
+	; A trailing attribute can start just after the erased closing delimiter.
+	&if icmp ult i64 ~site.end, ~edits.pending.end {
+		; Whitespace, punctuation and binding sigils already separate tokens.
+		&if @scanner.word(%bytes.data[~site.end]) { &ret @buffer.append_byte(~edits.out, ' ') }
+	}
+	&ret true
 }
 
 ; External mutable bindings need a legal incoming name without consuming a
@@ -51,9 +78,10 @@ define private i1 @edits.type(&ref %Edits ~edits, &ref %Type ~typ, i64 %start) {
 	&if icmp ne ptr ~typ.element, null {
 		; An annotated pointer erases its entire pointee in one edit.
 		&if icmp eq i32 ~typ.kind, &Type.Pointer {
-			; The token must start this occurrence, not an earlier modifier.
-			&if icmp eq i64 %start, ~typ.span.start {
-				&ret @edits.replace(&~edits, ~typ.span, ~typ.llvm)
+			; Match the opener even when the preceding word includes a compact count.
+			%inside = icmp ugt i64 %start, ~typ.span.start
+			&if and i1 %inside, &(icmp ult i64 %start, ~typ.span.end) {
+				&ret @edits.pointer(&~edits, ~typ.span, ~typ.llvm)
 			}
 			&ret true
 		}
@@ -78,8 +106,8 @@ define private i1 @edits.type(&ref %Edits ~edits, &ref %Type ~typ, i64 %start) {
 define private i1 @edits.signature(&ref %Edits ~edits, &ref %Function ~fn, %Span ~site, i8 %byte) {
 	; Return annotations precede the function name and fixed arguments.
 	&if icmp ult i64 ~site.start, ~fn.result.span.end {
-		; Only a ptr keyword can start an annotated pointer occurrence.
-		&if icmp eq i8 %byte, 'p' { &ret @edits.type(&~edits, &~fn.result, ~site.start) }
+		; A parenthesis within the recorded result can open a pointee annotation.
+		&if icmp eq i8 %byte, '(' { &ret @edits.type(&~edits, &~fn.result, ~site.start) }
 		&ret true
 	}
 	; Advance only after passing the binding and attributes of this parameter.
@@ -93,7 +121,7 @@ define private i1 @edits.signature(&ref %Edits ~edits, &ref %Function ~fn, %Span
 			; A reference passes only an opaque pointer, including for views.
 			&if icmp eq i32 ~arg.mode, &Parameter.Reference {
 				~prefix.end = ~arg.typ.span.end
-				&ret @edits.replace(&~edits, ~prefix, ~arg.abi)
+				&ret @edits.pointer(&~edits, ~prefix, ~arg.abi)
 			}
 			; Unpacking leaves the named aggregate type in place.
 			&if icmp eq i32 ~arg.mode, &Parameter.Unpack {
@@ -102,7 +130,7 @@ define private i1 @edits.signature(&ref %Edits ~edits, &ref %Function ~fn, %Span
 			}
 		}
 		; Inspect potential pointer annotations only within the parameter type.
-		&if and i1 &(icmp eq i8 %byte, 'p'), &(icmp ult i64 ~site.start, ~arg.typ.span.end) {
+		&if and i1 &(icmp eq i8 %byte, '('), &(icmp ult i64 ~site.start, ~arg.typ.span.end) {
 			&ret @edits.type(&~edits, &~arg.typ, ~site.start)
 		}
 		; Only a mutable binding changes its local name.
@@ -143,7 +171,7 @@ define private i1 @edits.layout(&ref %Edits ~edits, &ref %TypeDef ~def, %Span ~s
 		; Leave ordinary type syntax and symbolic counts in the shared scan.
 		&if icmp ult i64 ~site.start, ~field.span.end {
 			; Pointer annotations can be nested inside arrays and structures.
-			&if icmp eq i8 %byte, 'p' { &ret @edits.type(&~edits, &~field.typ, ~site.start) }
+			&if icmp eq i8 %byte, '(' { &ret @edits.type(&~edits, &~field.typ, ~site.start) }
 			&ret true
 		}
 		~edits.ordinal = add i64 ~edits.ordinal, 1
