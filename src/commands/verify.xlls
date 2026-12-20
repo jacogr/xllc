@@ -3,6 +3,7 @@
 
 &include "../diagnostics/assembler.xlls"
 &include "stage.xlls"
+&include "depfile.xlls"
 
 ; Keep verification independent of publication. The caller owns the output descriptor.
 define internal i1 @verify.run(&ref %Context ~ctx, &ref %Section ~ir, i32 %fd) {
@@ -64,13 +65,6 @@ define private i1 @build.destination(&ref %Context ~ctx, ptr %path) {
 	&ret true
 }
 
-; A fixed-length sibling name also works for destinations near NAME_MAX.
-define internal i1 @build.template(&ref %Buffer ~name, %Str %path) {
-	; A relative basename stages in the current directory.
-	&try @buffer.append(&~name, @file.directory(%path))
-	&ret @buffer.append(&~name, &s".xllc-XXXXXX\00")
-}
-
 ; Consume one exclusive pending file. The child never sees the final path.
 define private i1 @build.publish(&ref %Context ~ctx, &ref %Section ~ir, ptr %name, ptr %path) {
 	; Preserve the failing phase even when the clock is unavailable.
@@ -102,12 +96,20 @@ define private i1 @build.publish(&ref %Context ~ctx, &ref %Section ~ir, ptr %nam
 	}
 	; Rename is the sole operation allowed to replace a prior artifact.
 	&if ~ok {
-		; Successful publication consumes the pending name.
-		%renamed = @rename(%name, %path)
-		@timing.stop(~ctx.timing.clock, ~start, &~ctx.timing.publish)
-		; Both rename outcomes have a measured publication interval.
-		&if icmp eq i32 %renamed, 0 { &ret true }
-		@stage.error(&~ctx.diagnostics, &s"output_publish_failed", &s"cannot publish verified bitcode", &s"check the destination path and permissions")
+		; An optional Make rule must be staged first and rolled back on failure.
+		&if icmp ne ptr ~ctx.inputs.requests.depfile, null {
+			~ok = @depfile.publish(&~ctx, %name, %path)
+			@timing.stop(~ctx.timing.clock, ~start, &~ctx.timing.publish)
+			; A successful pair consumes both pending names.
+			&if ~ok { &ret true }
+		} &else {
+			; Successful publication consumes the pending name.
+			%renamed = @rename(%name, %path)
+			@timing.stop(~ctx.timing.clock, ~start, &~ctx.timing.publish)
+			; Both rename outcomes have a measured publication interval.
+			&if icmp eq i32 %renamed, 0 { &ret true }
+			@stage.error(&~ctx.diagnostics, &s"output_publish_failed", &s"cannot publish verified bitcode", &s"check the destination path and permissions")
+		}
 	} &else {
 		; A failed flush or close still counts, while a failed tool has no start.
 		@timing.stop(~ctx.timing.clock, ~start, &~ctx.timing.publish)

@@ -2,11 +2,16 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "machine.xlls"
-&include "verify.xlls"
 
 declare ptr @mkdtemp(ptr)
 declare i32 @rmdir(ptr)
-declare i64 @readlink(ptr, ptr, i64)
+
+; A fixed-length sibling name also works for destinations near NAME_MAX.
+define internal i1 @build.template(&ref %Buffer ~name, %Str %path) {
+	; A relative basename stages in the current directory.
+	&try @buffer.append(&~name, @file.directory(%path))
+	&ret @buffer.append(&~name, &s".xllc-XXXXXX\00")
+}
 
 ; Compare missing filenames in their resolved parent, including ./ and ../ aliases.
 define private ptr @sidecar.parent(%Str %path) {
@@ -120,7 +125,7 @@ define private i1 @sidecar.name(&ref %Buffer ~name, %Str %base, %Str %suffix) {
 ; Reject every protected directory entry along a dangling symlink chain.
 ; The kernel resolves parent components. Only the final component can be
 ; supplied by renaming a regular report file into place.
-define private i1 @sidecar.separate(%Str %path, %Str %protected) {
+define internal i1 @sidecar.separate(%Str %path, %Str %protected) {
 	~current: %Str = %protected
 	~target: [4096 x i8]
 	~name: %Buffer = zeroinitializer
@@ -158,6 +163,13 @@ define private i1 @sidecar.separate(%Str %path, %Str %protected) {
 	}
 	@buffer.destroy(&~name)
 	&ret ~safe
+}
+
+; Neither auxiliary destination may resolve through the other, even before creation.
+define internal i1 @sidecar.distinct(ptr %left, ptr %right) {
+	; Protect an unresolved link chain in either direction.
+	&try @sidecar.separate(@machine.string(%left), @machine.string(%right))
+	&ret @sidecar.separate(@machine.string(%right), @machine.string(%left))
 }
 
 ; Ask each host for the file behind a redirected standard stream.
@@ -231,10 +243,10 @@ define private i1 @sidecar.publish(ptr %name, ptr %path, %Str %bytes) {
 	&ret false
 }
 
-; Rendering and publication use only private storage after the command timer stops.
-define internal i1 @sidecar.write(&ref %Context ~ctx, i1 %success) {
-	%path = @machine.string(~ctx.report.path)
-	%resolved = @realpath(~ctx.report.path, null)
+; Share the same filesystem collision policy with Make dependency publication.
+define internal i1 @sidecar.allowed(&ref %Context ~ctx, ptr %destination) {
+	%path = @machine.string(%destination)
+	%resolved = @realpath(%destination, null)
 	; Only a genuinely absent destination can bypass a canonical comparison.
 	&if icmp eq ptr %resolved, null {
 		; An inaccessible path is not a safe new name.
@@ -242,8 +254,19 @@ define internal i1 @sidecar.write(&ref %Context ~ctx, i1 %success) {
 	}
 	%safe = @sidecar.safe(&~ctx, %path, %resolved)
 	@free(%resolved)
+	&ret %safe
+}
+
+; Rendering and publication use only private storage after the command timer stops.
+define internal i1 @sidecar.write(&ref %Context ~ctx, i1 %success) {
+	%path = @machine.string(~ctx.report.path)
+	; A failed build must never overwrite the prior dependency rule with JSON.
+	&if icmp ne ptr ~ctx.inputs.requests.depfile, null {
+		; Protect even dangling links and equivalent names in the same directory.
+		&try @sidecar.distinct(~ctx.report.path, ~ctx.inputs.requests.depfile)
+	}
 	; Refuse collisions before allocating a report.
-	&try %safe
+	&try @sidecar.allowed(&~ctx, ~ctx.report.path)
 	~out: %Json = zeroinitializer
 	~name: %Buffer = zeroinitializer
 	~ok: i1 = @machine.render(&~out, &~ctx, %success)
