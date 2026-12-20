@@ -171,12 +171,43 @@ def headers():
 	subprocess.run([compiler, "build", path, "-o", build / "headers.bc"], check=True)
 
 
+def variables():
+	"""Check entry layout and execute the snapshot and evaluation-order regression."""
+	path = Path("tests/run/variables.xlls")
+	output = build / "variables.bc"
+	subprocess.run([compiler, "build", path, "-o", output], check=True)
+	status = subprocess.run([llvm / "lli", output]).returncode
+	if status != 42:
+		# A live alias, hoisted initializer or reordered call changes the result.
+		sys.exit(f"variables: expected 42, got {status}")
+
+	driver = runpy.run_path("bootstrap/xllc.py")
+	source = path.read_bytes()
+	ir = driver["expand"](source)
+	if ir != driver["expand"](source):
+		# Function-local names must be stable across consecutive builds.
+		sys.exit("variables: unstable generated names")
+	body = ir.split(b"@compute(", 1)[1].split(b"}", 1)[0]
+	if body.count(b"alloca i32") != 3 or body.count(b"call i32 @next()") != 2:
+		# Each mutable binding owns one slot and each nested call executes once.
+		sys.exit("variables: unexpected allocation or nested call count")
+	position = 0
+	for fragment in (b"start:", b"alloca", b"alloca", b"alloca", b"store i32 %xllc.arg.",
+			b"%before = load", b"add i32", b"store", b"load", b"store", b"call i32 @next()"):
+		# Only allocations and parameter setup belong ahead of the snapshot.
+		position = body.find(fragment, position)
+		if position < 0:
+			# Identify the first missing or misplaced instruction.
+			sys.exit(f"variables: out of order or missing {fragment!r}")
+		position += len(fragment)
+
+
 def main():
 	"""Select tests by name substring and keep all generated files together."""
 	build.mkdir(exist_ok=True)
 	selection = os.environ.get("TEST", "")
 	count = 0
-	for test in (plain, assembly_error, scanner, scanner_lists, headers):
+	for test in (plain, assembly_error, scanner, scanner_lists, headers, variables):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
 			continue

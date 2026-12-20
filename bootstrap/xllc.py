@@ -280,8 +280,191 @@ def collect(source):
 	return items, fields, calls
 
 
+class Function:
+	"""Buffer one definition while tracking SSA annotations separately from storage."""
+
+	def __init__(self, item):
+		"""Collect incoming bindings before expanding the first source statement."""
+		self.counter = 0
+		self.ssa = {}
+		self.storage = {}
+		self.allocations = []
+		self.initializers = []
+		self.body = []
+		for arg in item["args"]:
+			# Retain the source annotation even when LLVM sees only an opaque pointer.
+			name, info = arg["name"], arg["type"]
+			if arg["mode"] == b"copy":
+				# Copy by-value parameters after all entry slots have been allocated.
+				slot = self.allocate(info)
+				self.storage[name] = slot
+				self.initializers.append(self.store(slot, arg["incoming"]))
+			elif name.startswith(b"%"):
+				# Ordinary arguments and the original unpack aggregate are SSA values.
+				self.ssa[name] = info
+
+	def fresh(self):
+		"""Reserve a per-function name without consuming any numeric SSA identifiers."""
+		self.counter += 1
+		return b"%xllc." + str(self.counter).encode()
+
+	def allocate(self, info):
+		"""Hoist only the slot, leaving its binding and initializer to the caller."""
+		address = self.fresh()
+		self.allocations.append(address + b" = alloca " + info["llvm"])
+		return info, address
+
+	def resolve(self, name):
+		"""Resolve a mutable binding to its object type and address without loading."""
+		if name not in self.storage:
+			# An unresolved path cannot safely produce a value or destination.
+			raise ValueError(f"unknown storage {name!r}")
+		return self.storage[name]
+
+	def store(self, slot, value):
+		"""Use the destination type even when LLVM alone knows the RHS result type."""
+		info, address = slot
+		return b"store " + info["llvm"] + b" " + value + b", ptr " + address
+
+	def materialize(self, text, dest=None):
+		"""Emit one value before its consumer, using a requested SSA name for snapshots."""
+		if text.startswith(b"~"):
+			# Each read captures the current object, independently of subsequent stores.
+			info, address = self.resolve(text)
+			instruction = b"load " + info["llvm"] + b", ptr " + address
+			if dest:
+				# A snapshot inherits the source annotation for later storage access.
+				self.ssa[dest] = info
+		elif text.startswith(b"&("):
+			# A nested operand owns exactly one instruction result.
+			instruction = self.operands(text[2:-1].strip())
+		elif text[:1] in b"%@-+0123456789[{<" or text.startswith(b'c"') or text in (
+			b"true", b"false", b"null", b"undef", b"poison", b"zeroinitializer", b"none"
+		):
+			# Direct operands need no synthetic SSA alias.
+			return text
+		else:
+			# LLVM determines the opcode semantics and result type.
+			instruction = self.operands(text)
+		name = dest or self.fresh()
+		self.body.append(name + b" = " + instruction)
+		if not dest:
+			# A generated temporary precedes a consumer on a separate line.
+			self.body.append(b"\n\t")
+		return name
+
+	def operands(self, text):
+		"""Rewrite operand sites left to right, skipping quoted and commented text."""
+		output = []
+		cursor = 0
+		sites = units(text, 0, len(text))
+		for a, b in sites:
+			# Consume each operand site once in source order.
+			part = text[a:b]
+			if part.startswith(b"~"):
+				# Read storage at its position relative to other side effects.
+				value = self.materialize(part)
+			elif part == b"&" and text[b:b + 1] == b"(":
+				# The scanner bounds the instruction even when it contains nested calls.
+				_, b = next(sites)
+				value = self.materialize(text[a:b])
+			elif part[:1] in _pairs and (b"~" in part or b"&(" in part):
+				# Native call arguments may contain extended operands at deeper levels.
+				value = part[:1] + self.operands(part[1:-1]) + part[-1:]
+			else:
+				# Preserve raw text between substitutions, including its original trivia.
+				continue
+			output.extend((text[cursor:a], value))
+			cursor = b
+		output.append(text[cursor:])
+		return b"".join(output)
+
+	def statement(self, text):
+		"""Lower a binding or assignment while preserving ordinary LLVM statements."""
+		parts = pieces(text, 0, len(text))
+		name = text[parts[0]]
+		if not name.startswith((b"~", b"%")) or len(parts) < 2:
+			# Native stores, returns and calls still need operand expansion.
+			return self.operands(text)
+		equal = len(parts)
+		for i, part in enumerate(parts):
+			# Ignore equals signs inside balanced groups or quoted names.
+			if text[part] == b"=":
+				# The first assignment separates the destination from the entire RHS.
+				equal = i
+				break
+		info = None
+		if text[parts[1]] == b":":
+			# Both SSA annotations and storage declarations use the source type.
+			info = type_info(text[parts[2].start:parts[equal - 1].stop])
+		if name.startswith(b"~"):
+			# Resolve the target before evaluating any RHS instruction.
+			if not info and equal != 1:
+				# A compound target needs path resolution before any store is safe.
+				raise ValueError(f"unsupported assignment target {text!r}")
+			if info:
+				# Keep the new binding invisible inside its own initializer.
+				slot = self.allocate(info)
+			else:
+				# Assignment reuses an existing address.
+				slot = self.resolve(name)
+			line = b""
+			if equal < len(parts):
+				# Initialization executes here, even when the slot was hoisted.
+				line = self.store(slot, self.materialize(text[parts[equal + 1].start:]))
+			self.storage[name] = slot
+			return line
+		if equal == len(parts):
+			# Leave unrecognized native statements for the assembler.
+			return self.operands(text)
+		rhs = text[parts[equal + 1].start:]
+		if rhs.startswith((b"~", b"&(")):
+			# Use the requested name for a snapshot or a whole nested instruction.
+			self.materialize(rhs, name)
+			line = b""
+		elif info:
+			# Erase only the source annotation on an ordinary instruction.
+			line = name + b" = " + self.operands(rhs)
+		else:
+			# Preserve the original spacing of raw SSA definitions.
+			return self.operands(text)
+		if info:
+			# An explicit annotation takes precedence over an inherited one.
+			self.ssa[name] = info
+		return line
+
+	def expand(self, source, body):
+		"""Insert entry code after leading trivia and an optional explicit label."""
+		start, end = body.start + 1, body.stop - 1
+		first = next(spans(source, start, end), None)
+		if first is not None:
+			# Only entry can own a label before the prologue, possibly on the same line.
+			parts = pieces(source, first.start, first.stop)
+			if len(parts) > 1 and source[parts[1]] == b":" and not source[parts[0]].startswith((b"%", b"~")):
+				# A colon after a local name instead belongs to its type annotation.
+				start = parts[1].stop
+		cursor = None
+		for span in spans(source, start, end):
+			# Keep the entire opening region ahead of the generated entry instructions.
+			if cursor is None:
+				# Leading comments belong to the header, even without an explicit label.
+				header = source[body.start:span.start]
+			else:
+				# Preserve comments and whitespace between source statements.
+				self.body.append(source[cursor:span.start])
+			line = self.statement(source[span])
+			self.body.append(line)
+			cursor = span.stop
+		if cursor is None:
+			# Preserve empty bodies for LLVM to diagnose.
+			return source[body]
+		entry = self.allocations + self.initializers
+		entry.append(b"".join(self.body))
+		return header + b"\n\t".join(entry) + source[cursor:body.stop]
+
+
 def expand(source):
-	"""Emit collected interfaces in source order, preserving gaps and function bodies."""
+	"""Emit collected interfaces in source order, preserving raw gaps between declarations."""
 	output = []
 	cursor = 0
 	items, fields, calls = collect(source)
@@ -295,8 +478,8 @@ def expand(source):
 			# Use the field layout or function header prepared in pass one.
 			output.append(item["lowered"])
 		if item["kind"] == b"define":
-			# Body braces belong to the body, never to the next gap.
-			output.append(source[item["body"]])
+			# Function-local bindings and name counters reset for each body.
+			output.append(Function(item).expand(source, item["body"]))
 		cursor = item["full"].stop
 	output.append(source[cursor:])
 	return b"".join(output)

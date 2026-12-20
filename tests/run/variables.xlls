@@ -1,0 +1,35 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+@calls = global i32 0
+
+; Return the next sequence number so order and repeated calls are observable.
+define i32 @next() {
+	%old = load i32, ptr @calls
+	%new = add i32 %old, 1
+	store i32 %new, ptr @calls
+	ret i32 %new
+}
+
+; Mutating the parameter must leave its earlier SSA snapshot intact.
+define i32 @compute(i32 ~n) {
+	; The generated entry slots must follow this label.
+start:
+	%before = ~n
+	~n = add i32 ~n, 2
+	~after: i32 = ~n
+	~delta: i32
+	~delta = sub i32 &(call i32 @next()), &(call i32 @next())
+	%sum: i32 = add i32 %before, &(add i32 ~after, ~delta)
+	ret i32 %sum
+}
+
+; For input 20, expect 20 + 22 + (1 - 2) plus one for exactly two calls.
+define i32 @main() {
+	%sum = call i32 @compute(i32 20)
+	%count = load i32, ptr @calls
+	%ok = icmp eq i32 %count, 2
+	%bonus = zext i1 %ok to i32
+	%answer = add i32 %sum, %bonus
+	ret i32 %answer
+}
