@@ -191,7 +191,13 @@ def check_append(ir):
 
 def generic_locals():
 	"""Check bounded result completion and require evidence at the declaration."""
-	run_example("generic_locals", 42)
+	ir = run_example("generic_locals", 42)
+	for call in (b"call %Pair @pair(", b"call i64 @width("):
+		# Both nested and enclosing calls must agree on both layouts for each sibling case.
+		lines = [line for line in ir.splitlines() if call in line]
+		if len(lines) != 2 or not all(re.search(rb"getelementptr \(i32,.*getelementptr \(i16,", line) for line in lines):
+			# Checking only the returned first stride could miss a wrong second binding.
+			sys.exit(f"generic_locals: inconsistent pair layouts for {call!r}")
 	expand = runpy.run_path("bootstrap/xllc.py")["expand"]
 	header = b"""
 &generic T

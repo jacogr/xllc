@@ -61,6 +61,22 @@ define i64 @index(&ref i64 ~trace) {
 	&ret 0
 }
 
+; A nested result has independent evidence for each type argument.
+&generic A, B
+%Pair = &type { left: ptr(A), right: ptr(B) }
+
+; The first pointer can be known while the second waits for context.
+&generic A, B
+define %Pair(A, B) @pair(ptr(A) %a, ptr(B) %b) {
+	&ret zeroinitializer
+}
+
+; The first argument defaults to bytes unless the pair supplies a stronger type.
+&generic T, U
+define i64 @width(ptr(T) %hint, %Pair(T, U) %pair, ptr(U) %other) {
+	&ret &sizeof(T)
+}
+
 ; Observe typed locals, immediate destinations and once-only argument evaluation.
 define i32 @main() {
 	~result: %Result = zeroinitializer
@@ -123,6 +139,12 @@ define i32 @main() {
 	~chosen = @first(@hint(&z"x", &~size), &~short)
 	; Strong evidence from a later argument overrides the nested byte default.
 	&if icmp ne i64 ~size, 2 { &ret 15 }
+	~mixed = @width(&z"x", @pair(&~word, &z"y"), &~short)
+	; A provisional sibling cannot demote the known i32 component.
+	&if icmp ne i64 ~mixed, 4 { &ret 19 }
+	~partial = @width(&z"x", @pair(&~word, null), &~short)
+	; An unresolved sibling must also retain the first component's evidence.
+	&if icmp ne i64 ~partial, 4 { &ret 20 }
 	~flag = true
 	~byte = '*'
 	~text = &"x"

@@ -57,18 +57,18 @@ The [focused cases](../tests/run/generic_locals.xlls) use a producer whose only 
 ~selected = @first(@obtain(~slot, &~trace), @later(~slot, &~trace))
 ```
 
-Discovery reads annotations without running expressions. Completion uses the immediate destination or a resolved outer parameter. Literal defaults stay provisional through nested calls. Starting from zero, the second example records 49. The producer records the four-byte stride before the later argument appends nine. An indexed destination similarly records 84, with the index first. A new local initialized only by a result-only call still needs an annotation or explicit type argument.
+Discovery reads annotations without running expressions. Completion uses the immediate destination or a resolved outer parameter. Literal defaults stay provisional through nested calls. In a pair result, a known first component still supplies its layout when the second defaults or awaits context. Starting from zero, the second example records 49. The producer records the four-byte stride before the later argument appends nine. An indexed destination similarly records 84, with the index first. A new local initialized only by a result-only call still needs an annotation or explicit type argument.
 
 An inferred reference selects one typed object. Use annotations for views, reinterpretation, named string records, numbers, null, zero initialization and unknown native results. A misspelled bare name can introduce a local. No later statement supplies evidence, no native opcode supplies a type and no iterative solver resolves mutually unknown calls. The bootstrap assumes consistent annotations.
 
 ## Cost and verification
 
-Endpoint diffs for `bootstrap/xllc.py` include comments and blank lines. G7 added 83 net lines, G8 added 63 and G9 added 61.
+Endpoint diffs for `bootstrap/xllc.py` include comments and blank lines. G7 added 83 net lines, G8 added 63 and G9 added 73.
 
 | Range | Baseline | Added | Removed | Net | Lines before → after |
 |---|---|---:|---:|---:|---:|
-| G7–G9 | `cb8926b` | 267 | 60 | +207 | 1,386 → 1,593 |
-| G1–G9 | `7d394d1` | 693 | 160 | +533 | 1,060 → 1,593 |
+| G7–G9 | `cb8926b` | 283 | 64 | +219 | 1,386 → 1,605 |
+| G1–G9 | `7d394d1` | 705 | 160 | +545 | 1,060 → 1,605 |
 
 - The pre-G1, G6, G7, G8 and G9 translators all expanded the same `src/xllc.xlls` root and dependencies at `29a7e40` to identical IR (1,034,973 bytes). Assembling and linking each with LLVM 22.1.8 yielded intermediate compilers with byte-identical `inspect src/xllc.xlls` text (193,237 bytes) and `--json` output (293,154 bytes). Use the same checkout path because inspection includes file paths. This checks existing compiler behavior, leaving native support for these extensions and self-rebuild unverified.
 - Run `make test` with `LLVM_BIN` pointing to the chosen toolchain. All 58 groups passed on LLVM 22.1.8. The focused `TEST=generic_locals` and `TEST=generic_reserve` cases passed on LLVM 16.0.6 and 22.1.8 on arm64 macOS.

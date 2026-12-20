@@ -146,6 +146,7 @@ class Type(NamedTuple):
 	children: tuple = ()
 	count: Optional[int] = None
 	simple: bool = True
+	partial: bool = False
 
 	def variables(self, inline=False):
 		"""Find variable leaves, optionally following only layout-dependent edges."""
@@ -230,7 +231,7 @@ class Types:
 		bindings.update(zip(names, receiver.children))
 		return self.substitute(field, bindings)
 
-	def substitute(self, info, bindings):
+	def substitute(self, info, bindings, discover=False):
 		"""Apply one simultaneous substitution to the managed field or result."""
 		if info.source in bindings:
 			# Captured subtrees belong to the caller, even when variable names overlap.
@@ -238,13 +239,16 @@ class Types:
 		if not bindings or not info.children:
 			# Native leaves and opaque pointers keep their spelling.
 			return info
-		if info.kind == "application" and any(bindings.get(v, True) is None for v in info.variables()):
+		if not discover and info.kind == "application" and any(bindings.get(v, True) is None for v in info.variables()):
 			# A partially known application loses all arguments at an erased base.
 			return self.get(info.llvm)
 		children = []
 		for child in info.children:
 			# Visit every position that contributed evidence, including native wrappers.
-			children.append(self.substitute(child, bindings))
+			children.append(self.substitute(child, bindings, discover))
+		if discover and any(child is None or child.partial for child in children):
+			# Retain known siblings for matching only. Never cache or emit a partial type.
+			return info._replace(children=tuple(children), partial=True)
 		if tuple(children) == info.children:
 			# Reuse unchanged syntax and its original formatting.
 			return info
@@ -731,8 +735,10 @@ def match_type(formal, actual, bindings):
 		# Unknown operands leave all variables available for later evidence.
 		return
 	if formal.source in bindings:
-		# At a variable even an opaque pointer is a complete, sized subtree.
-		bindings[formal.source] = bindings[formal.source] or actual
+		# Capturing a whole subtree requires every component, even during discovery.
+		if not actual.partial:
+			# An opaque pointer is complete, unlike a still unknown pointee variable.
+			bindings[formal.source] = bindings[formal.source] or actual
 		return
 	if formal.kind == "application" and formal.llvm != actual.llvm:
 		# Different named headers cannot supply one another's arguments.
@@ -986,7 +992,7 @@ class Function:
 		return None
 
 	def evidence(self, text, discover=False):
-		"""Return a type and whether it depends on a provisional literal default."""
+		"""Return independent evidence and a fallback for any defaulted components."""
 		site = bare_call(text)
 		if site:
 			# Nested calls have independent bindings and a substituted return type.
@@ -998,19 +1004,22 @@ class Function:
 		if text.startswith((b"&~", b"&%")):
 			# An address preserves the selected object's entire pointer depth.
 			info, _ = self.resolve(text[1:], inspect=True)
-			return self.types.address_type(info), False
+			return self.types.address_type(info), None
 		if text.startswith(b"~") or indexed(text):
 			# A storage read has the selected type without emitting its load.
 			info, _ = self.resolve(text, inspect=True)
-			return info, False
+			return info, None
 		if text.startswith((b"&sizeof", b"&alignof")):
 			# Both forwarded and concrete layout queries produce i64.
-			return self.types.get(b"i64"), False
+			return self.types.get(b"i64"), None
 		if text in self.ssa:
 			# Source annotations and earlier snapshots take precedence over defaults.
-			return self.ssa[text], False
+			return self.ssa[text], None
 		default = self.literal_type(text)
-		return default, default is not None
+		if discover:
+			# Delay literal choices until the enclosing call has its strong evidence.
+			return None, default
+		return default, None
 
 	def receiver(self, path):
 		"""Discover a canonical owner and adapt the first operand without effects."""
@@ -1074,7 +1083,6 @@ class Function:
 			# Never silently truncate extra arguments and their side effects.
 			raise ValueError(f"wrong argument count for {name!r}")
 		bindings = dict.fromkeys(signature["layouts"])
-		provisional = False
 		if explicit is not None:
 			# An explicit list must still supply every variable in declaration order.
 			type_args = list(spans(explicit, 1, len(explicit) - 1, b","))
@@ -1092,31 +1100,35 @@ class Function:
 				formal = self.argument_type(param)
 				if i == 0 and receiver_type:
 					# A receiver always denotes an already typed object.
-					actual, weak = receiver_type, False
+					actual, fallback = receiver_type, None
 				else:
 					# Inspect nested calls without demanding unresolved layouts yet.
-					actual, weak = self.evidence(arg, discover=True)
-				if weak:
+					actual, fallback = self.evidence(arg, discover=True)
+				match_type(formal, actual, bindings)
+				if fallback is not None:
 					# A nested default must yield to later arguments and destinations.
-					defaults.append((formal, actual))
-				else:
-					# Concrete argument evidence can complete independent variables.
-					match_type(formal, actual, bindings)
+					defaults.append((formal, fallback))
 			match_type(signature["result"], expected, bindings)
-			provisional = any(bindings.get(v) is None for v in signature["result"].variables())
+			if discover:
+				# Project independent evidence before defaults fill any remaining holes.
+				strong = self.types.substitute(signature["result"], bindings, discover=True)
 			for formal, default in defaults:
-				# Leave resolved arguments and destination bindings intact.
+				# Fill only the still-missing components of the caller's bindings.
 				match_type(formal, default, bindings)
-			if discover and None in bindings.values():
-				# An unresolved nested call waits for its immediate parameter type.
-				return signature, args, bindings, None, False
+			if discover:
+				# Partial trees stop here. Emission requires a complete layout for each variable.
+				fallback = None
+				if defaults:
+					# A parent may need a default from just one component of the result.
+					fallback = self.types.substitute(signature["result"], bindings, discover=True)
+				return signature, args, bindings, strong, fallback
 		for variable, actual in bindings.items():
 			# Layouts are mandatory even for variables unused in the callee body.
 			if actual is None:
 				# Fail before caller state changes or an incomplete LLVM call is emitted.
 				raise ValueError(f"missing layout for {variable!r} in {name!r}")
 		result = self.types.substitute(signature["result"], bindings)
-		return signature, args, bindings, result, provisional
+		return signature, args, bindings, result, None
 
 	def call(self, site, dest=None, standalone=False, expected=None):
 		"""Materialize ordinary arguments once in source order, then forward layouts."""
