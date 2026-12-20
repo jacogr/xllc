@@ -11,7 +11,7 @@ The [implementation plan](implementation.md) tracks the Python bootstrap and nat
 
 | Document | What to review |
 |---|---|
-| [Extension plan for review](implementation.md#extension-plan-for-review) | Bootstrap essentials, optional conveniences and native extensions before issue creation |
+| [Extension plan for review](implementation.md#extension-plan-for-review) | G1–G12, the G4 allocation and growth review, and work reserved for native evaluation |
 | [Proposed language extensions](extensions.md) | Generic ABI, inference, calls, receivers, traits and examples |
 | [Proposed access and ownership](ownership.md) | Read-only views, lexical cleanup, ownership transfer and collections |
 | [Python bootstrap](bootstrap.md) | Minimal translation contract, controlled source conventions and completion criteria |
