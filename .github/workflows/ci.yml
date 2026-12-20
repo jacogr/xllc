@@ -31,6 +31,8 @@ jobs:
       - run: make
       # Compare both loaders and both generations on the Linux host.
       - run: make test TEST=native_include
+      # Link the selected glibc declarations with the host runtime.
+      - run: make test TEST=native_c_bindings
       - run: make test TEST=native_inspect
       - run: make test TEST=native_development
       - run: make test TEST=native_reproduction

@@ -7,6 +7,20 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 The planned [C track](native-plan.md#external-bindings) lets a source file name external functions through a local namespace. Each declaration keeps the actual LLVM symbol. An import makes the interface available, a qualified use selects a declaration, and the final link supplies its implementation.
 
+## C header fixtures
+
+The [C1 fixtures](../tests/fixtures/bindings) use ordinary includes and independently assemblable LLVM declarations. They live outside the compiler root. The [bootstrap declarations](../src/lib/libc.xlls) remain available without installing any catalogue or reading system headers.
+
+| Header | Entry | Physical functions |
+|---|---|---|
+| `stdlib.h` | [stdlib.ll](../tests/fixtures/bindings/stdlib.ll) | `@malloc`, `@free` |
+| `string.h` | [string.ll](../tests/fixtures/bindings/string.ll) | `@memcpy`, `@strlen`, `@strcmp` |
+| `stdio.h` | [stdio.xlls](../tests/fixtures/bindings/stdio.xlls) | Shared [`@printf`](../tests/fixtures/bindings/stdio.ll) and the host scanner |
+
+The maintained 64-bit hosts use `i64` for `size_t`, `i32` for C `int` and opaque `ptr` for pointers. Darwin uses [`@sscanf`](../tests/fixtures/bindings/darwin/stdio.ll). The Linux fixture selects [`@__isoc99_sscanf`](../tests/fixtures/bindings/linux/stdio.ll) for the [glibc C99 interface](https://codebrowser.dev/glibc/glibc/libio/stdio.h.html#470). The [OS guards](inputs.md#host-guards) include only the selected declaration. The scanner takes two fixed pointers and a variadic argument list on both hosts.
+
+Run `make test TEST=native_c_bindings` with a matched LLVM toolchain. The test assembles each fragment separately, checks the original name spans and links the [host probe](../tests/native/c_bindings.xlls) from both bootstrap and native bitcode. The probe copies a terminated string into allocated storage, checks its length and contents, calls the host scanner through a function pointer, prints `42` and releases the allocation. Its native variadic calls supply a pointer for input conversion and an `i32` for output.
+
 ## Using a library
 
 A library can ship the following files together. The consumer can also maintain the binding alongside a third-party library.
