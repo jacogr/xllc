@@ -128,10 +128,10 @@ def compare_generations(out, *, native):
 		print(f"{label}: {root}, {record['ir_bytes']} bytes, SHA-256 {record['a_sha256']}")
 		return
 
-	# Compare the entire shared pre-generics set without requiring identical
+	# Compare shared examples including explicit generic calls without requiring identical
 	# instruction selection or generated names from the Python implementation.
 	fixtures = ("plain", "variables", "scalar", "storage", "control", "literals",
-		"calls", "skip", "buffer", "try", "include", "constants")
+		"calls", "skip", "buffer", "try", "include", "constants", "generic")
 	# The whitespace scanner reports the skipped byte count. Other examples return 42.
 	cases = [(Path(f"tests/run/{name}.xlls"), 2 if name == "skip" else 42) for name in fixtures]
 	cases.extend([(Path("tests/pass/headers.xlls"), None), (Path("tests/native/native_storage.xlls"), 0)])

@@ -2376,6 +2376,82 @@ def native_expand_loops():
 			sys.exit(f"native_expand_loops: missing guard locations: {result}")
 
 
+def native_generic_calls():
+	"""Compare explicit G2 calls and check the native caller's substituted types."""
+	driver = build / "xllc"
+	output = build / "generic-calls.bc"
+
+	def execute(path):
+		"""Verify the complete expansion and observe argument evaluation under lli."""
+		ir = subprocess.check_output([driver, "expand", path], timeout=15)
+		subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True)
+		status = subprocess.run([llvm / "lli", output], timeout=15).returncode
+		if status != 42:
+			# The result checks the runtime ABI independently of the IR assertions.
+			sys.exit(f"native_generic_calls: {path} returned {status}")
+		return ir
+
+	g2 = Path("tests/run/generic.xlls")
+	bootstrap = runpy.run_path("bootstrap/xllc.py")["expand"](g2.read_bytes())
+	native = execute(g2)
+	for name in (b"@check", b"@unused"):
+		# Compare the entire hidden suffix independently of generated SSA names.
+		pattern = rb"call i32 " + name + rb"\(.*?(i64 ptrtoint .*)\)"
+		expected, = re.findall(pattern, bootstrap)
+		actual, = re.findall(pattern, native)
+		if actual != expected:
+			# Report the exact pair sequence emitted for the shared callee.
+			sys.exit(f"native_generic_calls: G2 layout mismatch for {name!r}: {actual!r}")
+	ir = execute("tests/native/generic_calls.xlls")
+	if (ir.count(b"call i32 @take(") != 3 or b"getelementptr i32, ptr %p" not in ir or
+			b"call ptr @view(ptr " not in ir or b"call void @increment(ptr " not in ir):
+		# Every nested argument runs once and a dependent result remains indexable.
+		sys.exit(f"native_generic_calls: missing or duplicate calls: {ir!r}")
+
+	path = build / "explicit-call.xlls"
+	header = ("&generic T, U\ndeclare i32 @query(ptr(T))\n"
+		"&generic V\ndeclare i32 @slot(&ref ptr(V))\n"
+		"&generic W\ndeclare ptr(W) @forward(ptr(W))\n"
+		"&generic X\ndeclare X @output()\n"
+		"&generic Y\ndeclare i32 @snapshot(Y)\n"
+		"&generic Z\ndeclare i32 @deep(" + "ptr(" * 65 + "Z" + ")" * 65 + ")\n"
+		"declare i32 @plain()\n&generic Caller\n"
+		"define i32 @bad(ptr(i16) %p, ptr(ptr(i16)) %pp) {\n &ret ")
+	line = header.count("\n") + 1
+	column = len(header.split("\n")[-1]) + 1
+	for call, code, site in (
+		("@query(%p)", "missing_type_arguments", "@query"),
+		("@query<>(%p)", "wrong_type_arity", "<>"),
+		("@query<i16>(~missing)", "wrong_type_arity", "<i16>"),
+		("@query<i16,i32,i8>(%p)", "wrong_type_arity", "<i16,i32,i8>"),
+		("@query<i16,i32>", "missing_call_arguments", "<i16,i32>"),
+		("@query<i16,i32>()", "wrong_arity", "@query"),
+		("@query<i16,i32>(%p, %p)", "wrong_arity", "@query"),
+		("@query<i32,i8>(%p)", "argument_type_mismatch", "%p"),
+		("@query<i32,i8>(@forward<i16>(%p))", "argument_type_mismatch", "@forward"),
+		("@slot<i32>(%pp)", "invalid_reference_argument", "%pp"),
+		("@query<i16,void>(%p)", "unsized_type", "void"),
+		("@query<i16,Caller>(%p)", "generic_forwarding_unavailable", "Caller"),
+		("@output<i32>()", "indirect_call_result", "@output"),
+		("@snapshot<i32>(0)", "indirect_call_argument", "@snapshot"),
+		("@deep<i8>(null)", "type_substitution_limit", "<i8>"),
+		("@plain<i8>()", "unexpected_type_arguments", "<i8>"),
+	):
+		# Require a located source diagnostic before LLVM sees any partial module.
+		path.write_text(header + call + "\n}\n")
+		result = subprocess.run([driver, "expand", path], capture_output=True, timeout=15)
+		location = f":{line}:{column + call.index(site)}: error[{code}]".encode()
+		if result.returncode != 1 or result.stdout or location not in result.stderr or b"help:" not in result.stderr:
+			# Separate call syntax errors from declaration and assembly failures.
+			sys.exit(f"native_generic_calls: expected {location!r} for {call}: {result}")
+		if code == "wrong_type_arity" and b":1:1: note:" not in result.stderr:
+			# The declaration note must select the callee's binder list.
+			sys.exit(f"native_generic_calls: missing type declaration: {result}")
+		if code == "invalid_reference_argument" and b"expected ptr(ptr(i32)), got ptr(ptr(i16))" not in result.stderr:
+			# Render the substituted nested type even though both operands lower to ptr.
+			sys.exit(f"native_generic_calls: stale template annotation: {result}")
+
+
 def native_generic_abi():
 	"""Verify the erased header independently with native LLVM calls."""
 	driver = build / "xllc"
@@ -2844,7 +2920,7 @@ def main():
 			constants, constants_errors, native_cli, native_check, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi,
+			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls,
 			native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:

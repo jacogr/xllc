@@ -521,7 +521,7 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 		; A native callee can start a physical line after its return type.
 		&if and i1 &(icmp eq i8 %byte, '@'), &(xor i1 ~native, true) {
 			; Only a leading call or the first RHS token changes statement dispatch.
-			&if icmp eq i8 &(@path.follow(&~scan, false)), '(' {
+			&if icmp ne i64 &(@str.find_byte(&s"(<", @path.follow(&~scan, false))), -1 {
 				; A global in a raw operand is never an implicit nested call.
 				&if icmp eq i64 ~stmt.first.end, 0 {
 					~stmt.standalone = true

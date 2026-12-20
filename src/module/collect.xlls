@@ -142,11 +142,8 @@ define private i1 @collect.function(&ref %Context ~ctx, &ref %Head ~head, i1 %de
 	@type.destroy(&~parser)
 	; Only a successfully parsed signature can establish whether it is extended.
 	&try %ok
-	; Generic signatures require hidden operands and explicit native calls.
-	&if icmp ne ptr ~fn.generics, null {
-		~fn.header_rewrite = true
-		~fn.eligible = false
-	}
+	; Even unused generic parameters require the hidden layout suffix.
+	&if icmp ne ptr ~fn.generics, null { ~fn.header_rewrite = true }
 	; Managed headers must open their body on the final logical header line.
 	&if and i1 ~head.split_body, ~fn.header_rewrite {
 		&ret @collect.missing_body(&~ctx, ~head.name)
