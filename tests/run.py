@@ -122,6 +122,42 @@ def scanner_lists():
 		sys.exit(f"scanner_lists: unexpected statements {actual}")
 
 
+def generic():
+	"""Run an explicit two-type call and check the fixed layout ABI."""
+	ir = run_example("generic", 42)
+	if b"define i32 @unused(i64 %xllc.size.Element, i64 %xllc.align.Element)" not in ir:
+		# An unused type variable must still contribute both scalars.
+		sys.exit("generic: missing unused layout pair")
+	if b"ptr %word, i64 %xllc.size.T, i64 %xllc.align.T, i64 %xllc.size.U, i64 %xllc.align.U)" not in ir:
+		# Caller and callee could agree on the same incorrect parameter order.
+		sys.exit("generic: wrong layout order")
+
+
+def generic_errors():
+	"""Reject ambiguous declarations and incomplete or surplus explicit type lists."""
+	path = build / "generic-error.xlls"
+	for variables, call, reason in (
+		("T, T", "<i8, i16>", b"duplicate generic variable"),
+		("T, U", "<i8>", b"type argument count"),
+		("T, U", "", b"type argument count"),
+		("T, U", "<i8, i16, i32>", b"type argument count"),
+	):
+		# No ordinary parameters can supply a missing layout in these cases.
+		path.write_text(f"""
+&generic {variables}
+declare i32 @query()
+
+; Force the declaration and explicit list to agree before assembly.
+define i32 @main() {{
+	&ret @query{call}()
+}}
+""")
+		result = subprocess.run([compiler, "build", path, "-o", build / "generic-error.bc"], stderr=subprocess.PIPE)
+		if not result.returncode or reason not in result.stderr:
+			# An assembler error would leave the ABI mismatch undiagnosed.
+			sys.exit(f"generic_errors: unexpected result for {variables} and {call}: {result.stderr!r}")
+
+
 def managed_types():
 	"""Check shared syntax without conflating storage views and fixed array values."""
 	types = runpy.run_path("bootstrap/xllc.py")["Types"]()
@@ -1604,7 +1640,7 @@ def main():
 	build.mkdir(exist_ok=True)
 	selection = os.environ.get("TEST", "")
 	count = 0
-	for test in (plain, assembly_error, scanner, scanner_lists, managed_types, headers, variables, storage,
+	for test in (plain, assembly_error, scanner, scanner_lists, managed_types, generic, generic_errors, headers, variables, storage,
 			control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
 			constants, constants_errors, native_cli, native_str, native_storage, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
