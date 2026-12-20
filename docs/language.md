@@ -303,7 +303,11 @@ Use type-first parameters in signatures and name-first declarations in bodies. T
 &ret @find_variable(&~ctx, %name)
 ```
 
-Native direct calls to generic functions require a complete concrete type list, for example `@check<%Item, i16>(&~item, &~word)`. Supply one type per variable in declaration order, even for unused variables. The compiler checks the substituted annotations and appends the [layout pairs](extensions.md#uniform-calling-convention) after the ordinary arguments. Substitution permits up to 64 nested dependent wrappers and 65,536 rebuilt child slots per call. Use explicit LLVM calls for signatures that require indirect by-value arguments or results.
+Native direct calls can supply a complete type list, for example `@check<%Item, i16>(&~item, &~word)`. Supply one type per variable in declaration order, even for unused variables. The compiler checks the substituted annotations and appends the [layout pairs](extensions.md#uniform-calling-convention) after the ordinary arguments. Substitution permits up to 64 nested dependent wrappers and 65,536 rebuilt child slots per call. Use explicit LLVM calls for signatures that require indirect by-value arguments or results.
+
+Omit the list when named arguments determine every variable. The native compiler uses annotated SSA values, mutable bindings and their addresses. A plain `ptr`, `null` or unannotated SSA value cannot establish a pointee. Given `ptr(T)` and an argument of type `ptr(ptr)`, the binding is `T = ptr`. Repeated evidence must agree exactly. Supply explicit types for variables that would require discovering a path, nested call or destination type.
+
+The compiler substitutes all parameters simultaneously. A caller variable forwards its incoming layout pair. A pointer to a caller variable uses the fixed pointer layout. Swapping the arguments to `@sizes(ptr(K), ptr(V))` swaps the corresponding pairs, even when both declarations use the same parameter names.
 
 Bare calls are supported as standalone statements, initializers, assignments, conditions, returns and nested arguments. Lookup determines the return type and each argument's LLVM type, including integer width, character width and the named type for a slice. Evaluate arguments left to right. Calls may consume an ordinary SSA value with no local annotation. Bind a named SSA result to the callee's return annotation. A standalone call can discard a non-void result while preserving its true call type. Assign every discarded non-void result a fresh named temporary so it consumes no numeric SSA ID.
 

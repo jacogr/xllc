@@ -9,8 +9,7 @@
 &include "type.xlls"
 
 ; Entries correspond to the callee's binders. Actual types belong to the caller.
-%TypeArgument = &type { typ: ptr(%Type), layout: %Layout }
-%Substitution = &type { scope: ptr(%Generics), args: ptr(%TypeArgument), site: %Span, remaining: i64 }
+%Substitution = &type { scope: ptr(%Generics), args: ptr(%TypeArgument), site: %Span, remaining: i64, explicit: i1 }
 
 &const Substitution.MaxDepth = 64
 &const Substitution.MaxNodes = 65536
@@ -24,14 +23,10 @@ define private i1 @substitution.copy(&ref %FunctionEmitter ~work, &ref %Substitu
 	}
 	; Simultaneous substitution stops at the supplied root, even for nested calls.
 	&if icmp eq i32 ~source.kind, &Type.Variable {
-		%ordinal = ~source.variable[].ordinal
-		; An ordinal is meaningful only in the scope that allocated the binder.
-		&if icmp ult i64 %ordinal, ~env.scope[].len {
-			; Never capture a caller variable sharing the same spelling or position.
-			&if icmp eq ptr ~source.variable, &~env.scope[].data[%ordinal] {
-				~out = ~env.args[%ordinal].typ[]
-				&ret true
-			}
+		; Ordinals identify slots only within the declaration that owns them.
+		&if @generic.owns(~env.scope, ~source.variable) {
+			~out = ~env.args[~source.variable[].ordinal].typ[]
+			&ret true
 		}
 		~out = ~source
 		&ret true
