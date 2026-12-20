@@ -32,6 +32,30 @@ src/
 
 Keep support routines independent of compiler state. The driver owns one invocation's options, memory, source files, diagnostics and module. Pass only the required state to lower-level routines. Borrow source bytes for strings and keep file IDs and half-open byte ranges for persistent locations. Keep the scanner independent of signatures and rendering.
 
+## Compiler source conventions
+
+These conventions apply to the compiler's own sources. They add no language syntax or access checks.
+
+| Construct | Convention | Examples |
+|---|---|---|
+| Files and directories | Use snake_case. Keep a type with the routines that own it. | `lib/buffer.xlls`, `source/scanner.xlls` |
+| Named types | Use PascalCase. Qualify subordinate types where it clarifies ownership. | `%Buffer`, `%Scanner.Delimiter` |
+| Functions | Use a lowercase owner and snake_case operation separated by a dot. Add a qualifier for a group of related operations. | `@buffer.append_byte`, `@inspect.json.field` |
+| Locals | Use snake_case. Avoid dots in hand-written SSA names so field accesses stand out. | `~source_id`, `%next`, `~buf.len` |
+| Generated names | Preserve the [bootstrap reservations](bootstrap.md#source-conventions). | `%xllc.1`, `xllc.end.1` |
+
+Name functions for their logical owner even when the implementation spans files. For object operations pass the object first. Pass small immutable values such as `%Str` by value and mutable storage through `&ref`. For example, `@buffer.append(&~buf, %text)` takes the buffer address and a slice value.
+
+Keep dependencies directed from commands to the module index, then to scanning and diagnostics, source storage and finally library routines. Diagnostics can render a source span without importing function definitions. Keep shared types with their owners and avoid relying on include cycles to supply undeclared dependencies.
+
+### Linkage
+
+Use ordinary external linkage for `@main` and intentional external interfaces, `internal` for shared compiler routines and `private` for implementation helpers and private constants. Retain the owner prefix even on helpers, for example `@buffer.grow` and `@arena.grow`.
+
+All included files form one LLVM module. A helper marked `private` remains callable from another included file and its name must still be unique in the module. Respect that helper boundary by convention. Neither shorthand lookup nor inspection rejects a call on the basis of its source file.
+
+Retain function linkage in the signature index independently of declaration or definition status. Both inspection formats report it in source order. Exercise an ordinary definition, an external declaration, an `internal` routine and a `private` helper in one fixture.
+
 ## Proposed increments
 
 Start I1 after [B9](https://github.com/jacogr/xllc/issues/19) and [B10](https://github.com/jacogr/xllc/issues/20). Each row builds on the previous one. Adjust PR boundaries as the code grows.
@@ -47,10 +71,10 @@ Start I1 after [B9](https://github.com/jacogr/xllc/issues/19) and [B10](https://
 | I7 | Source inclusion | Traverse shared and cyclic dependencies once in order. Preserve file locations and report missing dependencies with their include chain. |
 | I8 | Module index | Distinguish declarations from definitions and skip balanced bodies containing invalid expressions. |
 | I9 | Source types and named fields | Retain annotations and field order alongside lowered types. |
-| I10 | Function signatures | Record parameter modes, external declarations, return types and shorthand eligibility. |
+| I10 | Function signatures | Record linkage, parameter modes, external declarations, return types and shorthand eligibility. |
 | I11 | Interface resolution | Resolve forward references and diagnose conflicting managed interfaces with both locations. |
-| I12 | Human-readable inspection | Inspect the compiler root and check representative interfaces from included files. |
-| I13 | JSON inspection | Document the schema. Parse one JSON document on success or failure and verify locations, order and exit status. |
+| I12 | Human-readable inspection | Inspect the compiler root and check linkage and representative interfaces from included files. |
+| I13 | JSON inspection | Document the schema. Parse one JSON document on success or failure and verify linkage, locations, order and exit status. |
 
 Keep errors actionable from I1. I5 centralizes rendering as soon as source locations are available. Follow the [comment requirements](architecture.md#code-comments) in the compiler and test helpers.
 
