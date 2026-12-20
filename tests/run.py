@@ -2441,10 +2441,69 @@ def native_expand_literals():
 			sys.exit(f"native_expand_literals: expected {code!r} for {value!r}: {result}")
 
 
+def native_check():
+	"""Verify real IR and isolate mapping and process failures with a controlled tool."""
+	driver = (build / "xllc").resolve()
+	with tempfile.TemporaryDirectory(dir=build, prefix="check tool ") as directory:
+		root = Path(directory).resolve()
+		source = root / "main.xlls"
+		tool = root / "llvm-as"
+
+		def check(status, *expected, **env):
+			"""Require an empty stdout and preserve all unrelated directory entries."""
+			before = set(root.iterdir())
+			result = subprocess.run([driver, "check", source], cwd=root,
+				env={**os.environ, **env}, capture_output=True)
+			if result.returncode != status or result.stdout or not all(part in result.stderr for part in expected):
+				# Check the status independently of any matching error fragments.
+				sys.exit(f"native_check: unexpected response: {result}")
+			if (not status and result.stderr) or before != set(root.iterdir()):
+				# A successful check may neither print warnings nor publish bitcode.
+				sys.exit(f"native_check: leaked output: {result}")
+			return result.stderr
+
+		source.write_bytes(b"define i32 @f() {\n\t~n: i32 = 1\n\t&ret ~n\n}\n")
+		check(0)
+		check(1, b"error[llvm_launch_failed]", bytes(tool), b"LLVM_BIN", LLVM_BIN=str(root))
+		check(1, b"error[llvm_launch_failed]", b"llvm-as", b"PATH", LLVM_BIN="", PATH=str(root))
+		tool.write_text("#!/bin/sh\ncat >/dev/null\nprintf 'discard me'\nprintf '%s' \"$REPORT\" >&2\nexit \"$STATUS\"\n")
+		tool.chmod(0o755)
+
+		def reject(report, *parts):
+			"""Exit 127 without a launch record is an ordinary assembler rejection."""
+			return check(1, report, *parts, LLVM_BIN=str(root), REPORT=report.decode(), STATUS="127")
+
+		check(0, LLVM_BIN=str(root), REPORT="warning", STATUS="0")
+		reject(b"", b"without diagnostics", b"status 127", bytes(tool))
+		reject(b"llvm-as: <stdin>:4:12: error: load\nmore\n", b"main.xlls:3:7:", b"generated IR")
+		source.write_bytes(";\té\r\n; next\n".encode())
+		for position in ("1:1", "1:5", "1:6", "2:1"):
+			# UTF-8 bytes, tabs and CR count towards the column, LF starts the next row.
+			reject(f"<stdin>:{position}: error: exact".encode(), f"main.xlls:{position}:".encode())
+		for position in ("1:7", "3:1", "4:1"):
+			# A column spilling onto the next line and EOF have no source origin.
+			reject(f"<stdin>:{position}: error: outside".encode(), b"xllc: error[llvm_generated_ir]", b"generated IR")
+		for header in ("<stdin>:0:1: error:", "<stdin>:1:0: error:", "<stdin>:1:1: warning:",
+				"<stdin>:18446744073709551617:1: error:", "other:1:1: error:", "note: <stdin>:1:1: error:"):
+			# Invalid coordinates and unrelated messages must stay unlocated.
+			reject(header.encode(), b"xllc: error[llvm_rejected_ir]")
+		source.write_bytes(b'@text = global ptr &"hello"\n')
+		reject(b"<stdin>:2:1: error: separator", b"xllc: error[llvm_generated_ir]")
+		tool.write_text("#!/bin/sh\nprintf partial >&2\nkill -TERM $$\n")
+		check(1, b"error[llvm_signaled]", b"partial", b"signal 15", LLVM_BIN=str(root))
+		source.write_bytes(b'&include "missing.xlls"\n')
+		check(1, b"missing.xlls", LLVM_BIN=str(root))
+		source.write_bytes(b'&include "included.xlls"\n')
+		(root / "included.xlls").write_bytes(b"; first\n\tinvalid IR\n")
+		check(1, b"included.xlls:2:2:", b"error[llvm_rejected_ir]", b"included from here", b"<stdin>:")
+		source.write_bytes(b"define i32 @bad(i1 %c) {\n br i1 %c, label %a, label %b\na:\n %n = add i32 1, 2\n br label %b\nb:\n ret i32 %n\n}\n")
+		check(1, b"xllc: error[llvm_rejected_ir]", b"dominate", b"%n = add", b"ret i32 %n")
+
+
 def native_cli():
 	"""Check the native driver's exit status and keep both output streams distinct."""
 	driver = build / "xllc"
-	for option, expected in (("--help", (b"Usage: xllc", b"inspect input.xlls", b"expand input.xlls", b"--help", b"--version")),
+	for option, expected in (("--help", (b"Usage: xllc", b"inspect input.xlls", b"expand input.xlls", b"check input.xlls", b"--help", b"--version")),
 			("--version", (b"xllc ", b"."))):
 		# Each standalone option must produce its own response on stdout alone.
 		result = subprocess.run([driver, option], capture_output=True)
@@ -2456,6 +2515,9 @@ def native_cli():
 		(["--unknown"], "unknown_option"),
 		(["unknown"], "unknown_command"),
 		(["--help", "--version"], "unexpected_arguments"),
+		(["check"], "invalid_input_count"),
+		(["check", "--unknown"], "unknown_option"),
+		(["check", "a", "b"], "invalid_input_count"),
 		(["expand"], "invalid_input_count"),
 		(["expand", "--json"], "unknown_option"),
 		(["expand", "input", "--json"], "unexpected_arguments"),
@@ -2482,7 +2544,7 @@ def main():
 		generic_reserve, generic_locals, generic_receivers, generic_storage, erased_errors, generic_collections,
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
-			constants, constants_errors, native_cli, native_str, native_storage, native_process, native_assembler, native_source,
+			constants, constants_errors, native_cli, native_check, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
 			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals,

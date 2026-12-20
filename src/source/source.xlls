@@ -20,7 +20,7 @@
 
 ; Index byte zero even for empty input. Each LF starts a line after it,
 ; including the empty line at EOF. CR in CRLF remains on the preceding line.
-define private i1 @source.index(&ref %Source ~src) {
+define internal i1 @source.index(&ref %Source ~src) {
 	~cap: i64 = 0
 	&ref ~slot_ptr: ptr = &~src.starts
 	; Seed line one so every offset through EOF has a predecessor.

@@ -1,0 +1,27 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../context.xlls"
+&include "../diagnostics/diagnostic.xlls"
+&include "../lib/str.xlls"
+&include "../module/emit.xlls"
+
+; A stream failure has no source selection, even after successful translation.
+define internal i1 @stage.error(&ref %Diagnostics ~items, %Str %code, %Str %message, %Str %help) {
+	~item: %Diagnostic = zeroinitializer
+	~item.unlocated = true
+	~item.code = %code
+	~item.message = %message
+	~item.help = %help
+	@diagnostics.add(&~items, &~item)
+	&ret false
+}
+
+; All output commands consume the same completed IR and its final source map.
+define internal i1 @stage.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
+	; Success transfers a complete mapping to the caller.
+	&if @emit.module(&~ctx, &~out) { &ret true }
+	; Keep specific source diagnostics instead of appending a generic failure.
+	&if icmp ne i64 ~ctx.diagnostics.len, 0 { &ret false }
+	&ret @stage.error(&~ctx.diagnostics, &s"output_render_failed", &s"cannot stage expanded module", &s"check available memory")
+}

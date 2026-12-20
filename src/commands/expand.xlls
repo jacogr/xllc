@@ -6,18 +6,7 @@
 &include "../lib/buffer.xlls"
 &include "../lib/file.xlls"
 &include "../lib/str.xlls"
-&include "../module/emit.xlls"
-
-; A stream failure has no source selection, even after successful translation.
-define private i1 @expand.error(&ref %Diagnostics ~items, %Str %code, %Str %message, %Str %help) {
-	~item: %Diagnostic = zeroinitializer
-	~item.unlocated = true
-	~item.code = %code
-	~item.message = %message
-	~item.help = %help
-	@diagnostics.add(&~items, &~item)
-	&ret false
-}
+&include "stage.xlls"
 
 ; Publication begins only once the entire module has been staged.
 define private i1 @expand.publish(&ref %Diagnostics ~items, ptr %path, %Str %bytes) {
@@ -25,16 +14,16 @@ define private i1 @expand.publish(&ref %Diagnostics ~items, ptr %path, %Str %byt
 	&if icmp eq ptr %path, null {
 		; Retain the command failure even after a short write.
 		&if @file.write_all(1, %bytes) { &ret true }
-		&ret @expand.error(&~items, &s"output_write_failed", &s"cannot write expanded module", &s"check that stdout is writable")
+		&ret @stage.error(&~items, &s"output_write_failed", &s"cannot write expanded module", &s"check that stdout is writable")
 	}
 	%status = @file.write(%path, %bytes)
 	; An open failure leaves the destination untouched.
 	&if icmp eq i32 %status, &File.OpenError {
-		&ret @expand.error(&~items, &s"output_open_failed", &s"cannot open output file", &s"check the destination directory and permissions")
+		&ret @stage.error(&~items, &s"output_open_failed", &s"cannot open output file", &s"check the destination directory and permissions")
 	}
 	; Buffered output may fail while closing the stream.
 	&if icmp ne i32 %status, &File.Ok {
-		&ret @expand.error(&~items, &s"output_write_failed", &s"cannot write expanded module", &s"check available space and file permissions")
+		&ret @stage.error(&~items, &s"output_write_failed", &s"cannot write expanded module", &s"check available space and file permissions")
 	}
 	&ret true
 }
@@ -42,13 +31,10 @@ define private i1 @expand.publish(&ref %Diagnostics ~items, ptr %path, %Str %byt
 ; Keep all staged bytes private on failure and release them on either outcome.
 define internal i1 @expand.run(&ref %Context ~ctx, ptr %path) {
 	~out: %ModuleEmitter = zeroinitializer
-	~ok: i1 = @emit.module(&~ctx, &~out)
+	~ok: i1 = @stage.module(&~ctx, &~out)
 	; Never open or truncate the output file during translation.
 	&if ~ok {
 		~ok = @expand.publish(&~ctx.diagnostics, %path, @buffer.view(&~out.output.bytes))
-	} &elif icmp eq i64 ~ctx.diagnostics.len, 0 {
-		; Allocation failure can leave no source diagnostic.
-		@expand.error(&~ctx.diagnostics, &s"output_render_failed", &s"cannot stage expanded module", &s"check available memory")
 	}
 	@emitter.destroy(&~out)
 	&ret ~ok
