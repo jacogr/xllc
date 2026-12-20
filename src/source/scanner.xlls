@@ -268,15 +268,10 @@ define internal i1 @scanner.next(&ref %Scanner ~scan, &ref %Token ~token) {
 	&ret true
 }
 
-; Read one statement or managed list element from a bounded range at depth zero.
-; Trim outer trivia but retain all original bytes between significant tokens.
-; An empty output span means exhaustion, including after a single trailing comma.
-define private i1 @scanner.item(&ref %Scanner ~scan, i1 %list, &ref %Span ~out) {
-	~out.file = ~scan.file
-	~out.start = ~scan.end
-	~out.end = ~scan.end
-	~continued: i1 = false
-	~token: %Token
+; Yield one significant token in an item, using Token.Eof at the separator
+; or bounded EOF. Start with an empty span. Consumers can observe all nesting
+; depths while sharing the same continuation and list rules.
+define internal i1 @scanner.step(&ref %Scanner ~scan, i1 %list, &ref %Span ~out, &ref %Token ~token) {
 	; Each successful step consumes a token or reaches the range end.
 	&while true {
 		; Propagate structural failures without appending another diagnostic.
@@ -285,19 +280,19 @@ define private i1 @scanner.item(&ref %Scanner ~scan, i1 %list, &ref %Span ~out) 
 		&if icmp eq i32 ~token.kind, &Token.Eof { &ret true }
 		; Comments cannot cancel a preceding comma or assignment.
 		&if icmp eq i32 ~token.kind, &Token.Comment { &continue }
-		%empty = icmp eq i64 ~out.start, ~scan.end
+		%empty = icmp eq i64 ~out.start, ~out.end
 		; Only a complete outer statement can end at a physical newline.
 		&if icmp eq i32 ~token.kind, &Token.Newline {
-			; Lists, nested groups, blank lines and continuations ignore LF.
+			; Lists and blank lines ignore LF.
 			&if or i1 %list, %empty { &continue }
 			; A group owns every newline until its closing delimiter.
 			&if icmp ne i64 ~scan.depth, 0 { &continue }
-			; Preserve the previous significant token across comment-only lines.
-			&if ~continued { &continue }
-			&ret true
+			%last = ~scan.data[&(sub i64 ~out.end, 1)]
+			; The last significant byte survives comment-only lines.
+			&if icmp ne i64 &(@str.find_byte(&s",=", %last)), -1 { &continue }
+			&break
 		}
-		%first = ~scan.data[~token.span.start]
-		%comma = icmp eq i8 %first, ','
+		%comma = icmp eq i8 ~scan.data[~token.span.start], ','
 		; Only commas outside nested groups separate managed elements.
 		&if and i1 %list, %comma {
 			; A nested comma remains inside the current element.
@@ -306,13 +301,34 @@ define private i1 @scanner.item(&ref %Scanner ~scan, i1 %list, &ref %Span ~out) 
 				&if %empty {
 					&ret @scanner.fail(&~scan, ~token.span, &s"missing list element", &s"remove the extra comma")
 				}
-				&ret true
+				&break
 			}
 		}
 		; The first nontrivial token establishes the left edge.
-		&if %empty { ~out.start = ~token.span.start }
+		&if %empty {
+			~out.file = ~scan.file
+			~out.start = ~token.span.start
+		}
 		~out.end = ~token.span.end
-		~continued = or i1 %comma, &(icmp eq i8 %first, '=')
+		&ret true
+	}
+	~token.kind = &Token.Eof
+	&ret true
+}
+
+; Trim outer trivia but retain all original bytes between significant tokens.
+; An empty output span means exhaustion, including after a single trailing comma.
+define private i1 @scanner.item(&ref %Scanner ~scan, i1 %list, &ref %Span ~out) {
+	~out.file = ~scan.file
+	~out.start = ~scan.end
+	~out.end = ~scan.end
+	~token: %Token
+	; Discard individual tokens when the caller needs only the complete range.
+	&while true {
+		; Only a successful step can establish a boundary.
+		&try @scanner.step(&~scan, %list, &~out, &~token)
+		; A separator or physical EOF completes this item.
+		&if icmp eq i32 ~token.kind, &Token.Eof { &ret true }
 	}
 	unreachable
 }

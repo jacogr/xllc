@@ -1,0 +1,126 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../lib/arena.xlls"
+&include "../lib/array.xlls"
+&include "../lib/index.xlls"
+&include "../lib/libc.xlls"
+&include "../lib/str.xlls"
+&include "../source/source.xlls"
+
+; IDs, not pointers into the growable declaration array, link stable records.
+&enum Decl { Raw, Function, Type, Global, Constant, Enum }
+%Function = &type {
+	decl: i64, parameters: %Span, definition: i1,
+	body_candidate: i1, local_depth: i64
+}
+%TypeDef = &type { decl: i64 }
+; A constant owns one symbol. Enum members occupy a contiguous ordered range.
+%Literal = &type { decl: i64, first: i64, count: i64 }
+%Decl = &type {
+	kind: i32, name: %Str, name_span: %Span, full: %Span, header: %Span, body: %Span,
+	function: ptr(%Function), type_def: ptr(%TypeDef), literal: ptr(%Literal),
+	previous: i64
+}
+
+; Preserve the source occurrence separately from the computed operand spelling.
+%Symbol = &type {
+	decl: i64, name: %Str, key: %Str, value: %Str,
+	span: %Span, name_span: %Span, previous: i64
+}
+%Symbols = &type { data: ptr(%Symbol), len: i64, cap: i64, keys: %Index }
+%Module = &type {
+	data: ptr(%Decl), len: i64, cap: i64, names: %Index,
+	symbols: %Symbols, global_depth: i64
+}
+
+; Resolve a managed spelling to the first occurrence, or -1 on absence.
+define internal i64 @module.find(&ref %Module ~module, %Str %name) {
+	&ret @index.find(&~module.names, %name)
+}
+
+; A global can share the same sigil but carries no function record.
+define internal ptr(%Function) @module.find_function(&ref %Module ~module, %Str %name) {
+	%id = @module.find(&~module, %name)
+	; Never index the negative absence sentinel.
+	&if icmp eq i64 %id, -1 { &ret null }
+	&ret ~module.data[%id].function
+}
+
+; Return a stable named definition only for a matching type occurrence.
+define internal ptr(%TypeDef) @module.find_type(&ref %Module ~module, %Str %name) {
+	%id = @module.find(&~module, %name)
+	; Raw native types need not have managed records.
+	&if icmp eq i64 %id, -1 { &ret null }
+	&ret ~module.data[%id].type_def
+}
+
+; Constant keys omit the use-site ampersand and include the enum owner.
+define internal i64 @module.find_symbol(&ref %Module ~module, %Str %key) {
+	&ret @index.find(&~module.symbols.keys, %key)
+}
+
+; Append one source occurrence. Only this routine establishes payload pointers.
+; The caller supplies syntax spans and fills the typed record before further growth.
+define internal i1 @module.add(&ref %Module ~module, &ref %Arena ~arena, i32 %kind,
+	%Str %name, %Span %name_span, %Span %full, %Span %header, %Span %body) {
+	; Reserve before publishing either the ordered record or the lookup ID.
+	&try @array.reserve(&~module.data, &~module.cap, ~module.len, 1, &sizeof(%Decl))
+	~item: %Decl = zeroinitializer
+	~item.kind = %kind
+	~item.name = %name
+	~item.name_span = %name_span
+	~item.full = %full
+	~item.header = %header
+	~item.body = %body
+	; Functions retain lexical facts even before signature resolution.
+	&if icmp eq i32 %kind, &Decl.Function {
+		~item.function = @arena.alloc(&~arena, 1, &sizeof(%Function))
+		; Zero the record in its final storage before attaching it.
+		&try icmp ne ptr ~item.function, null
+		~item.function[] = zeroinitializer
+		~item.function[].decl = ~module.len
+	} &elif icmp eq i32 %kind, &Decl.Type {
+		; Later field collection extends this stable named identity.
+		~item.type_def = @arena.alloc(&~arena, 1, &sizeof(%TypeDef))
+		; Do not publish a managed type without its definition record.
+		&try icmp ne ptr ~item.type_def, null
+		~item.type_def[].decl = ~module.len
+	} &elif icmp ne i32 %kind, &Decl.Global {
+		; Only constant and enum declarations own a symbol range.
+		~item.literal = @arena.alloc(&~arena, 1, &sizeof(%Literal))
+		; The range starts at the next ordered symbol, even for an empty enum.
+		&try icmp ne ptr ~item.literal, null
+		~item.literal[].decl = ~module.len
+		~item.literal[].first = ~module.symbols.len
+		~item.literal[].count = 0
+	}
+	; Keep conflicts for resolution without replacing the first occurrence.
+	&try @index.insert(&~module.names, %name, ~module.len, &~item.previous)
+	~module.data[~module.len] = ~item
+	~module.len = add i64 ~module.len, 1
+	&ret true
+}
+
+; Release indexes before their borrowed source and arena keys expire.
+define internal void @module.destroy(&ref %Module ~module) {
+	@index.destroy(&~module.names)
+	@index.destroy(&~module.symbols.keys)
+	@free(~module.data)
+	@free(~module.symbols.data)
+	~module = zeroinitializer
+	ret void
+}
+
+; Append every literal occurrence so later resolution can cite both locations.
+define internal i1 @module.add_symbol(&ref %Symbols ~symbols, &ref %Literal ~owner, %Symbol ~entry) {
+	; Grow before indexing so a failed allocation cannot publish a dangling ID.
+	&try @array.reserve(&~symbols.data, &~symbols.cap, ~symbols.len, 1, &sizeof(%Symbol))
+	; A duplicate retains the first ID and still occupies its own ordered slot.
+	&try @index.insert(&~symbols.keys, ~entry.key, ~symbols.len, &~entry.previous)
+	~entry.decl = ~owner.decl
+	~symbols.data[~symbols.len] = ~entry
+	~symbols.len = add i64 ~symbols.len, 1
+	~owner.count = add i64 ~owner.count, 1
+	&ret true
+}
