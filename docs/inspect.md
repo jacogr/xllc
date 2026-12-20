@@ -155,9 +155,9 @@ Start I1 after [B11](https://github.com/jacogr/xllc/issues/25). Each row builds 
 | [I5](https://github.com/jacogr/xllc/issues/30) | Diagnostic records, slice formatting and text rendering | Format messages from borrowed arguments. Locate and underline the offending text, explain the error and give a supported correction. |
 | [I6](https://github.com/jacogr/xllc/issues/31) | Shared scanner | Handle quotes, comments, nested delimiters and multiline constructs. Locate unmatched openers. |
 | [I7](https://github.com/jacogr/xllc/issues/32) | Source inclusion | Traverse shared and cyclic dependencies once in order. Preserve file locations and report missing dependencies with their include chain. |
-| [I8](https://github.com/jacogr/xllc/issues/33) | Module index | Index definitions, declarations, constants and ordered enum members. Skip balanced bodies containing invalid expressions. |
+| [I8](https://github.com/jacogr/xllc/issues/33) | Module index | Index definitions, declarations, constants and ordered enum members. Retain [lexical facts for expansion](architecture.md#lexical-facts-for-expansion). Skip balanced bodies containing invalid expressions. |
 | [I9](https://github.com/jacogr/xllc/issues/34) | Source types and named fields | Retain annotations and field order alongside lowered types. |
-| [I10](https://github.com/jacogr/xllc/issues/35) | Function signatures | Record linkage, parameter modes, external declarations, return types and shorthand eligibility. |
+| [I10](https://github.com/jacogr/xllc/issues/35) | Function signatures | Record linkage, parameter modes, external declarations, return types, shorthand eligibility and header/prologue flags. |
 | [I11](https://github.com/jacogr/xllc/issues/36) | Interface resolution | Resolve forward type and constant references. Diagnose conflicting managed interfaces and duplicate keys with both locations. |
 | [I12](https://github.com/jacogr/xllc/issues/37) | Human-readable inspection | Inspect the compiler root and check constants, enum values, linkage and representative interfaces from included files. |
 | [I13](https://github.com/jacogr/xllc/issues/38) | JSON inspection | Document the schema. Parse one JSON document on success or failure and verify constants, enum values, linkage, locations, order and exit status. |

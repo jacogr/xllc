@@ -69,6 +69,14 @@ Recognize module, function and structured block boundaries only in structural co
 
 Type handling recognizes raw LLVM spellings, named struct references, annotated pointers, fixed arrays and reference-only unbounded arrays. Retain the source type separately from its lowered spelling. For example `ptr(ptr(i8))` lowers to `ptr` but dereferencing once still yields a `ptr(i8)` object.
 
+### Lexical facts for expansion
+
+[I8](https://github.com/jacogr/xllc/issues/33) owns the pass 1 summary. During the existing balanced body walk, retain a conservative body expansion flag and a collision-free local prefix depth. Observe tokens even in nested groups. Ignore comments and ordinary string contents. A possible extension is enough to disable direct copying. Leave statement interpretation, binding validation and instruction errors to pass 2. Inspection still accepts a balanced body with an invalid expression.
+
+Use `xllc.` by default. For names starting with `xllc` followed by zero or more underscores and a dot, choose a depth greater than every observed underscore count. Include parameters, decoded quoted identifiers, labels and potential names derived by unpacking. Apply the same rule to the separate `.xllc.` global family across all files, including raw regions. Retain the depth and construct the prefix only when needed.
+
+Signature collection adds independent header rewrite and entry prologue flags. Copy an unchanged definition in full. If only the header changes, preserve the original body. Use the function emitter when entry work or a body candidate requires it. A false positive must still preserve ordinary LLVM exactly. Reuse these facts at E1 and E3 without a second naming scan.
+
 ## Pass 2 — emit the module
 
 Walk the ordered index. Copy the raw gap before each item and the final suffix exactly once. Reuse pass 1's parsed headers and fields. Lower managed declarations and global initializers, preserve unextended spans and expand function bodies independently. Buffer the module in memory with separate current-function sections so declarations discovered late can contribute allocas to the entry block. Assemble the function in this order.
