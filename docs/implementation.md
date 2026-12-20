@@ -21,8 +21,8 @@ The [bootstrap contract](bootstrap.md) defines the scope of these ten increments
 | [B6](https://github.com/jacogr/xllc/issues/7) | B4 | Structured control flow | Run loops and conditionals without double terminators or empty final merge blocks. |
 | [B7](https://github.com/jacogr/xllc/issues/8) | B4 | Literals and allocation size | Check byte lengths, slice backing and LLVM-computed allocation size. |
 | [B8](https://github.com/jacogr/xllc/issues/9) | B5, B6, B7 | Shorthand calls and integration | Build and execute the scanner and buffer examples with expected results 2 and 42. |
-| B9 | B8 | [Boolean propagation](language.md#boolean-propagation) | Exercise both outcomes, negation and a side effect proving single evaluation. |
-| B10 | B8 | [Source inclusion](language.md#source-inclusion) | Build a diamond with a cycle, relative aliases, cross-file forward references and a final comment without a newline. Check missing-file failure. |
+| [B9](https://github.com/jacogr/xllc/issues/19) | B8 | [Boolean propagation](language.md#boolean-propagation) | Exercise both outcomes, negation and a side effect proving single evaluation. |
+| [B10](https://github.com/jacogr/xllc/issues/20) | B8 | [Source inclusion](language.md#source-inclusion) | Build a diamond with a cycle, relative aliases, cross-file forward references and a final comment without a newline. Check missing-file failure. |
 
 B3 records parameter modes. B4 emits mutable copies and B5 binds references and extracts named fields. B5, B6 and B7 share B4's operand machinery but can be tested independently. Keep the test runner small and use valid inputs throughout.
 
