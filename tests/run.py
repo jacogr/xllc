@@ -581,6 +581,9 @@ def native_module():
 	child.write_text(
 		"&enum Code { First, Base = 41, Answer, Alias = 42, Minus = -1, Reset, Last, }\n"
 		"declare void @external()\n"
+		'@"future" = extension (private constant) "external global"\n'
+		"%Opaque = type    opaque ; omitted\n"
+		"%Packed = type ; layout\n  ; trivia\n  <{ i8, ; field\n  [2 x ptr] }>\n"
 		'!0 = !{ptr @".xllc___\\2Eraw"}\n'
 	)
 	root.write_text(
@@ -736,6 +739,8 @@ def native_resolve():
 			# Include the original fixture for a misplaced error.
 			sys.exit(f"native_resolve: unexpected diagnostic for {source!r}: {result}")
 	for first, second, code, message, original, later in (
+		("@f = global i8 1", "declare void @f()", "conflicting_global_and_function", "conflicting global and function", 1, 14),
+		("declare void @f()", "@f = external global i8", "conflicting_global_and_function", "conflicting global and function", 14, 1),
 		("declare void @f(ptr(ptr))", "declare void @f(ptr(ptr(i8)))", "conflicting_function_signatures", "conflicting function signatures", 14, 14),
 		("declare ptr(i8) @f()", "declare ptr(i32) @f()", "conflicting_function_signatures", "conflicting function signatures", 17, 18),
 		("declare void @f(&ref i8)", "declare void @f(ptr(i8))", "conflicting_function_signatures", "conflicting function signatures", 14, 14),
@@ -804,6 +809,24 @@ def native_inspect():
 		"declare i32 @external(ptr, ...)\n"
 		"define internal void @helper() { ret void }\n"
 		"define private void @local() { ret void }\n"
+		'@"external global" = private unnamed_addr constant %Str &s"alias ifunc"\n'
+		"@import = external global i32\n"
+		"@weak = extern_weak constant i8\n"
+		"@addr = internal thread_local(localexec) addrspace(1) global i8 0\n"
+		"@also = external alias i8, ptr @addr\n"
+		"@dispatch = ifunc i8 (), ptr @resolver\n"
+		'@future = extension (constant) "private global" ; alias\n'
+		'@quoted = "external constant" ; global\n'
+		'@bytes = global [5 x i8] c"ifunc"\n'
+		"!0 = !{ptr @not_a_declaration}\n"
+		"@fnref = global ptr\n  @external\n"
+		"@varref = global ptr\n  @bytes\n"
+		"@split = private ; global\n  constant i8 1\n"
+		"%Packed = type\n  <{ i32, i8 }>\n"
+		"@before ; name\n  ; trivia\n  = internal global i32 1\n"
+		"@after = global i8 2\n"
+		"%Layout\n  = type {i32}\n"
+		"declare void @h(%Layout)\n"
 	)
 	expected = (
 		f"{root}:1:8  &const Width = 4\n"
@@ -819,6 +842,25 @@ def native_inspect():
 		"  ...\n"
 		f"{child}:5:22  define internal @helper -> void\n"
 		f"{child}:6:21  define private @local -> void\n"
+		f'{child}:7:1  define private constant @"external global"\n'
+		f"{child}:8:1  declare external global @import\n"
+		f"{child}:9:1  declare extern_weak constant @weak\n"
+		f"{child}:10:1  define internal global @addr\n"
+		f"{child}:11:1  define external alias @also\n"
+		f"{child}:12:1  define external ifunc @dispatch\n"
+		f"{child}:13:1  @future\n"
+		f"{child}:14:1  @quoted\n"
+		f"{child}:15:1  define external global @bytes\n"
+		f"{child}:17:1  define external global @fnref\n"
+		f"{child}:19:1  define external global @varref\n"
+		f"{child}:21:1  define private constant @split\n"
+		f"{child}:23:1  %Packed = type\n  <{{ i32, i8 }}>\n"
+		f"{child}:25:1  define internal global @before\n"
+		f"{child}:28:1  define external global @after\n"
+		f"{child}:29:1  %Layout\n  = type {{i32}}\n"
+		f"{child}:31:14  declare external @h -> void\n"
+		f"  {child}:31:17  param ordinary %Layout\n"
+		f"{root}:3:1  define external global @data\n"
 		f"{root}:4:19  define external @main -> ptr(%Pair)\n"
 		f"  {root}:4:25  param ordinary i8 %a\n"
 		f"  {root}:4:32  param mutable i32 ~n\n"
@@ -837,6 +879,7 @@ def native_inspect():
 		sys.exit(f"native_inspect: unexpected write failure: {result}")
 	bad = build / "inspect-invalid.xlls"
 	for header, message in (
+		("declare void @f()\n@f = private\n  constant i8 1", b":3:1: error[conflicting_global_and_function]"),
 		("declare @bad()", b":2:1: error[missing_return_type]: missing function name or return type"),
 		("declare external @bad()", b":2:18: error[missing_return_type]: missing return type"),
 		("%Bad &type { x: i32 }", b":2:6: error[missing_equals]: expected '=' before &type"),

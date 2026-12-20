@@ -23,27 +23,6 @@
 	variadic: i1, ordinary_abi: i1, eligible: i1, implementation: ptr(%Function)
 }
 
-; Only linkage keywords can override implicit external linkage.
-define private i1 @function.linkage(%Str %word) {
-	; Common local definitions keep the ordinary calling convention.
-	&if @str.equal(%word, &s"internal") { &ret true }
-	; Private helpers remain visible across included sources.
-	&if @str.equal(%word, &s"private") { &ret true }
-	; Explicit external linkage behaves like the omitted default.
-	&if @str.equal(%word, &s"external") { &ret true }
-	; Externally available bodies may be discarded by LLVM.
-	&if @str.equal(%word, &s"available_externally") { &ret true }
-	; Weak declarations may resolve to null.
-	&if @str.equal(%word, &s"extern_weak") { &ret true }
-	; Keep both weak definition variants distinct for inspection.
-	&if @str.equal(%word, &s"weak") { &ret true }
-	; The ODR suffix is part of the effective linkage.
-	&if @str.equal(%word, &s"weak_odr") { &ret true }
-	; Link-once definitions likewise have two variants.
-	&if @str.equal(%word, &s"linkonce") { &ret true }
-	&ret @str.equal(%word, &s"linkonce_odr")
-}
-
 ; Read the result from the right so native modifiers cannot displace it.
 define private i1 @function.result(&ref %Type.Parser ~parser, &ref %Function ~fn, %Span ~header, %Span ~name) {
 	~parts: %Type.Parts
@@ -54,7 +33,7 @@ define private i1 @function.result(&ref %Type.Parser ~parser, &ref %Function ~fn
 	~index: i64 = 1
 	%word = @span.bytes(~parser.sources, ~parts.first[1])
 	; A linkage keyword is independent of the call interface.
-	&if @function.linkage(%word) {
+	&if @lexical.linkage(%word) {
 		~fn.linkage = %word
 		~index = 2
 	}

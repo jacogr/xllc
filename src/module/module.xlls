@@ -8,6 +8,7 @@
 &include "../lib/str.xlls"
 &include "../source/source.xlls"
 &include "functions.xlls"
+&include "globals.xlls"
 &include "lexical.xlls"
 &include "typedef.xlls"
 
@@ -17,7 +18,7 @@
 %Literal = &type { decl: i64, first: i64, count: i64 }
 %Decl = &type {
 	kind: i32, name: %Str, name_span: %Span, full: %Span, header: %Span, body: %Span,
-	function: ptr(%Function), type_def: ptr(%TypeDef), literal: ptr(%Literal),
+	function: ptr(%Function), type_def: ptr(%TypeDef), literal: ptr(%Literal), global: ptr(%Global),
 	previous: i64
 }
 
@@ -96,6 +97,8 @@ define internal ptr(%Function) @module.find_function(&ref %Module ~module, %Str 
 	%id = @module.find(&~module, %name)
 	; Never index the negative absence sentinel.
 	&if icmp eq i64 %id, -1 { &ret null }
+	; A global can occupy the same indexed namespace.
+	&if icmp ne i32 ~module.data[%id].kind, &Decl.Function { &ret null }
 	&ret ~module.data[%id].function
 }
 
@@ -104,7 +107,19 @@ define internal ptr(%TypeDef) @module.find_type(&ref %Module ~module, %Str %name
 	%id = @module.find(&~module, %name)
 	; Missing names have no type identity.
 	&if icmp eq i64 %id, -1 { &ret null }
+	; Only a type declaration carries a layout identity.
+	&if icmp ne i32 ~module.data[%id].kind, &Decl.Type { &ret null }
 	&ret ~module.data[%id].type_def
+}
+
+; Only a source global has an inventory payload, even for an unfamiliar form.
+define internal ptr(%Global) @module.find_global(&ref %Module ~module, %Str %name) {
+	%id = @module.find(&~module, %name)
+	; An absent name cannot denote a generated backing allocation.
+	&if icmp eq i64 %id, -1 { &ret null }
+	; Function names share the sigil but have a separate payload.
+	&if icmp ne i32 ~module.data[%id].kind, &Decl.Global { &ret null }
+	&ret ~module.data[%id].global
 }
 
 ; Constant keys omit the use-site ampersand and include the enum owner.
@@ -141,7 +156,14 @@ define internal i1 @module.add(&ref %Module ~module, &ref %Arena ~arena, i32 %ki
 		&try icmp ne ptr ~item.type_def, null
 		~item.type_def[] = zeroinitializer
 		~item.type_def[].decl = ~module.len
-	} &elif icmp ne i32 %kind, &Decl.Global {
+	} &elif icmp eq i32 %kind, &Decl.Global {
+		; Unclassified globals still retain their own stable declaration ID.
+		~item.global = @arena.alloc(&~arena, 1, &sizeof(%Global))
+		; Unknown kind and status both use zero until classification succeeds.
+		&try icmp ne ptr ~item.global, null
+		~item.global[] = zeroinitializer
+		~item.global[].decl = ~module.len
+	} &elif or i1 &(icmp eq i32 %kind, &Decl.Constant), &(icmp eq i32 %kind, &Decl.Enum) {
 		; Only constant and enum declarations own a symbol range.
 		~item.literal = @arena.alloc(&~arena, 1, &sizeof(%Literal))
 		; The range starts at the next ordered symbol, even for an empty enum.

@@ -7,6 +7,7 @@
 &include "../source/scanner.xlls"
 &include "../source/span.xlls"
 &include "functions.xlls"
+&include "globals.xlls"
 &include "lexical.xlls"
 &include "literals.xlls"
 &include "module.xlls"
@@ -17,7 +18,7 @@
 ; A balanced top-level group counts as one unit, regardless of its contents.
 %Head = &type {
 	full: %Span, first: [4 x %Span], count: i64,
-	name: %Span, name_unit: i64, parameters: %Span, body: %Span, facts: %Lexical
+	name: %Span, name_unit: i64, parameters: %Span, body: %Span, facts: %Lexical, global: %Global.Prefix
 }
 
 ; Observe lexical facts at every depth but identify header groups only at
@@ -52,6 +53,11 @@ define private void @collect.observe(&ref %Context ~ctx, &ref %Head ~head, &ref 
 	; Four leading units cover the longest fixed directive grammar.
 	&if icmp ult i64 ~head.count, 4 { ~head.first[~head.count] = %token.span }
 	~head.count = add i64 ~head.count, 1
+	; A leading @name may start an assignment or continue an initializer.
+	&if icmp eq i64 ~head.name_unit, 1 {
+		@global.observe(&~head.global, ~head.count, %text)
+		ret void
+	}
 	; A top-level function name precedes its parameter group.
 	&if icmp eq i8 %byte, '@' {
 		; Ignore subsequent global references in header attributes.
@@ -188,9 +194,15 @@ define private i1 @collect.publish(&ref %Context ~ctx, &ref %Head ~head) {
 	&if @str.equal(%first, &s"&const") { &ret @collect.literal(&~ctx, &~head, true) }
 	; Enumerations also introduce their ordered member ranges.
 	&if @str.equal(%first, &s"&enum") { &ret @collect.literal(&~ctx, &~head, false) }
-	; Retain globals so typed lookup cannot mistake them for functions.
+	; Source globals retain their position even without a known storage kind.
 	&if icmp eq i8 %first.data[0], '@' {
-		&ret @collect.add(&~ctx, &~head, &Decl.Global, ~head.first[0], zeroinitializer)
+		; A line-leading initializer reference has no assignment of its own.
+		&if !~head.global.assignment { &ret true }
+		%global_id = ~ctx.module.len
+		; Only module.add establishes the permanent payload and declaration ID.
+		&try @collect.add(&~ctx, &~head, &Decl.Global, ~head.first[0], zeroinitializer)
+		@global.classify(~ctx.module.data[%global_id].global, &~head.global)
+		&ret true
 	}
 	; Both native and managed type declarations begin with a local name.
 	&if icmp ne i8 %first.data[0], '%' { &ret true }
@@ -210,7 +222,13 @@ define private i1 @collect.publish(&ref %Context ~ctx, &ref %Head ~head) {
 	&if and i1 %equals, &(@str.equal(%keyword, &s"type")) {
 		; The declaration retains its entire native spelling as its header.
 		&try @collect.add(&~ctx, &~head, &Decl.Type, ~head.first[0], zeroinitializer)
-		~ctx.module.data[%id].type_def[].native = true
+		&ref ~native: %TypeDef = ~ctx.module.data[%id].type_def
+		~native.native = true
+		; Preserve the exact layout after type, including balanced packed groups.
+		&if icmp uge i64 ~head.count, 4 {
+			~native.rhs = ~head.full
+			~native.rhs.start = ~head.first[3].start
+		}
 		&ret true
 	}
 	; Other raw LLVM text remains outside the managed field parser.
@@ -229,6 +247,19 @@ define private i1 @collect.publish(&ref %Context ~ctx, &ref %Head ~head) {
 	&ret %ok
 }
 
+; Recognize incomplete native prefixes across physical line boundaries.
+define private i1 @collect.pending(&ref %Context ~ctx, &ref %Head ~head, &ref %Scanner ~scan) {
+	; Known global modifiers still need a storage keyword.
+	&if ~head.global.active { &ret true }
+	; A native type needs one more unit after the three-token prefix.
+	&if icmp ne i64 ~head.count, 3 { &ret false }
+	; Restrict continuation to named layouts so unrelated items stay separate.
+	&if icmp ne i8 ~scan.data[~head.full.start], '%' { &ret false }
+	; Only a native assignment can precede the layout.
+	&if !@str.equal(@span.bytes(&~ctx.sources, ~head.first[1]), &s"=") { &ret false }
+	&ret @str.equal(@span.bytes(&~ctx.sources, ~head.first[2]), &s"type")
+}
+
 ; Observe each significant token during the same walk that finds item boundaries.
 define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan) {
 	~token: %Token
@@ -240,8 +271,31 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan) {
 		&while true {
 			; The scanner owns delimiter diagnostics and continuation rules.
 			&try @scanner.step(&~scan, false, &~head.full, &~token)
-			; A boundary completes the item without contributing a spelling.
-			&if icmp eq i32 ~token.kind, &Token.Eof { &break }
+			; A newline can interrupt a native prefix before its required operand.
+			&if icmp eq i32 ~token.kind, &Token.Eof {
+				; Physical exhaustion always ends the item, even for incomplete text.
+				&if icmp eq i64 ~scan.pos, ~scan.end { &break }
+				; Keep the original start while skipping intervening trivia.
+				&if @collect.pending(&~ctx, &~head, &~scan) { &continue }
+				; Only a lone name could still be waiting for its assignment.
+				&if icmp ne i64 ~head.count, 1 { &break }
+				%sigil = ~scan.data[~head.full.start]
+				; Both source globals and named types allow trivia before '='.
+				&if icmp eq i64 &(@str.find_byte(&s"@%", %sigil)), -1 { &break }
+				~next: %Span = zeroinitializer
+				; Read the next significant token once, preserving delimiter state.
+				&try @scanner.step(&~scan, false, &~next, &~token)
+				; A trailing reference has no assignment to publish.
+				&if icmp eq i32 ~token.kind, &Token.Eof { &break }
+				; Keep the name location only when the assignment is confirmed.
+				&if icmp eq i8 ~scan.data[~next.start], '=' {
+					~head.full.end = ~next.end
+				} &else {
+					; Discard the reference and start the next item with this token.
+					~head = zeroinitializer
+					~head.full = ~next
+				}
+			}
 			@collect.observe(&~ctx, &~head, &~scan, ~token)
 		}
 		; An empty item marks the end of this original source fragment.
