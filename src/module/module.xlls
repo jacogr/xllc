@@ -13,7 +13,8 @@
 &include "typedef.xlls"
 
 ; IDs, not pointers into the growable declaration array, link stable records.
-&enum Decl { Raw, Function, Type, Global, Constant, Enum }
+; Count bounds the statistics table and is never stored as a declaration kind.
+&enum Decl { Raw, Function, Type, Global, Constant, Enum, Count }
 ; A constant owns one symbol. Enum members occupy a contiguous ordered range.
 %Literal = &type { decl: i64, first: i64, count: i64 }
 %Decl = &type {

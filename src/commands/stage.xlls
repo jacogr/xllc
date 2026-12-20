@@ -22,6 +22,17 @@ define internal i1 @stage.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 	%start = @system.monotonic_ns(~ctx.timing.clock)
 	%ok = @emit.module(&~ctx, &~out)
 	@timing.stop(~ctx.timing.clock, %start, &~ctx.timing.expand)
+	; Capture the actual output and committed deferred section before destruction.
+	&if icmp ne ptr ~ctx.snapshot, null {
+		&ref ~stats: %EmissionStats = &~ctx.snapshot[].emission
+		~stats.present = true
+		~stats.output = ~out.output.bytes.len
+		~stats.capacity = ~out.output.bytes.cap
+		~stats.mappings = ~out.output.len
+		; The module cursor counts literals from globals and functions exactly once.
+		~stats.literals = ~out.next_literal
+		~stats.literal_bytes = ~out.literals.bytes.len
+	}
 	; Success transfers a complete mapping to the caller.
 	&if %ok { &ret true }
 	; Keep specific source diagnostics instead of appending a generic failure.

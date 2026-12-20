@@ -3040,7 +3040,17 @@ def native_stats():
 			# The marker separates ordinary diagnostics from one timing block.
 			sys.exit(f"native_stats: missing summary: {summary!r}")
 		values = {}
+		counts = {}
 		for line in lines[1:]:
+			# Aggregate rows follow the timing table and carry only unsigned integers.
+			if b"=" in line:
+				group, fields = line.decode().strip().split(": ")
+				pairs = [field.split("=") for field in fields.split()]
+				if group in counts or len(dict(pairs)) != len(pairs) or not all(value.isdecimal() for _, value in pairs):
+					# Repeated or malformed values cannot be reconciled with module totals.
+					sys.exit(f"native_stats: invalid counts: {line!r}")
+				counts[group] = {key: int(value) for key, value in pairs}
+				continue
 			# A duration can be zero regardless of host clock precision.
 			match = re.fullmatch(rb"  ([a-z]+): (\d+) ns \(\d+\.\d{3} ms, \d+\.\d{2}%\)", line)
 			if not match or match[1].decode() in values:
@@ -3050,13 +3060,20 @@ def native_stats():
 		if list(values) != [*phases, "unaccounted", "total"] or sum(values.values()) != 2 * values["total"]:
 			# Each measured interval belongs to one stage or to the remainder.
 			sys.exit(f"native_stats: expected {phases}, got {values}")
-		return values
+		for group in ("permanent", "messages"):
+			# The synthetic timing-only fixture has no invocation snapshot.
+			if group in counts:
+				arena = counts[group]
+				if arena["used"] + arena["slack"] != arena["reserved"]:
+					# Headers and padding must not be added twice.
+					sys.exit(f"native_stats: unbalanced arena: {arena}")
+		return values, counts
 
 	# Synthesize an all-zero clock reading independently of real command timings.
 	fixture = build / "timing.bc"
 	subprocess.run([driver, "build", "tests/native/native_timing.xlls", "-o", fixture], check=True)
 	zero = subprocess.run([llvm / "lli", fixture], capture_output=True, check=True)
-	if zero.stdout or any(rows(zero.stderr, ["load"]).values()):
+	if zero.stdout or any(rows(zero.stderr, ["load"])[0].values()):
 		# A skipped collect and a measured zero load must remain distinct.
 		sys.exit(f"native_stats: wrong zero summary: {zero}")
 
@@ -3074,7 +3091,8 @@ def native_stats():
 					or not timed.stderr.startswith(plain.stderr) or b"xllc stats:" in plain.stderr):
 				# Compare the entire original output, including any LLVM excerpts.
 				sys.exit(f"native_stats: changed command behavior: {plain}, {timed}")
-			rows(timed.stderr[len(plain.stderr):], phases)
+			_, counts = rows(timed.stderr[len(plain.stderr):], phases)
+			return timed.stdout, counts
 
 		compare(["inspect", source], ["load"], 1)
 		source.write_text("%Bad = &type { a: i32, a: i64 }\n")
@@ -3105,6 +3123,77 @@ def native_stats():
 			# A format flag after the timing flag still requests one ordinary document.
 			sys.exit(f"native_stats: invalid JSON: {result}")
 		rows(result.stderr, verified)
+
+		# A failed function allocates scratch, names and a literal before rollback.
+		bad = (b'define ptr @bad(i32 ~n) {\n ~s: ptr = &"discard"\n'
+			b' &if icmp eq i32 ~n, 0 { &ret ~s }\n &ret ~missing\n}\n')
+		source.write_bytes(bad)
+		_, failed = compare(["expand", source], expanded, 1)
+		if (not all(failed["function_peaks"].values()) or any(failed["committed"].values())
+				or any(failed["function_bytes"].values()) or failed["expansion"]["literals"]
+				or failed["expansion"]["literal_bytes"] or not failed["messages"]["used"]
+				or failed["sources"]["diagnostics"] != 1):
+			# Peak memory is sampled before release even when nothing is committed.
+			sys.exit(f"native_stats: incorrect rollback accounting: {failed}")
+
+		child = root / "definitions.xlls"
+		data = (b'&const Width = 4\n&enum Code { First, Last }\n'
+			b'%Pair = &type { left: i32, right: i32 }\n@text = global ptr &"outside"\n'
+			b'declare void @sink(ptr)\ndefine i32 @good(i32 ~n) {\n @sink(&"inside")\n'
+			b' &if icmp eq i32 ~n, 0 { &ret 1 }\n &ret ~n\n}\n')
+		child.write_bytes(data)
+		include = b'&include "definitions.xlls"\n'
+		source.write_bytes(include)
+		_, inventory = compare(["inspect", source, "--json"], [*prepared, "inspect"])
+		if (inventory["sources"] != {"files": 2, "bytes": len(data + include), "lines": data.count(b"\n") + 3,
+				"fragments": 2, "diagnostics": 0} or "expansion" in inventory or inventory["declarations"] != {
+				"total": 6, "raw": 0, "functions": 2, "types": 1, "globals": 1, "constants": 1, "enums": 1}):
+			# Count original bytes and each source's final indexed line, even after LF.
+			sys.exit(f"native_stats: wrong source inventory: {inventory}")
+		info = inventory["interfaces"]
+		if (info["definitions"], info["parameters"], info["symbols"]) != (1, 2, 3) or not 0 < info["index_entries"] <= info["index_slots"]:
+			# A declaration contributes parameters but has no committed function body.
+			sys.exit(f"native_stats: wrong interface totals: {info}")
+
+		ir, good = compare(["expand", source], [*expanded, "publish"])
+		module = good["expansion"]
+		literals = [line for line in ir.splitlines(keepends=True) if line.startswith(b"@.xllc.str.")]
+		if (module["bytes"] != len(ir) or module["capacity"] < len(ir) or not module["mappings"]
+				or module["literals"] != len(literals) or len(literals) != 2
+				or module["literal_bytes"] != sum(map(len, literals))):
+			# The final IR already contains both deferred globals exactly once.
+			sys.exit(f"native_stats: incorrect module output: {module}")
+		sections = good["function_bytes"]
+		size = ir.index(b"\n}") + 2 - ir.index(b"define i32 @good")
+		if (sections["literals"] != len(literals[1]) or not all(sections.values())
+				or sum(sections.values()) - sections["literals"] != size
+				or good["committed"]["largest_function_bytes"] != size
+				or good["committed"]["functions"] != 1 or not good["committed"]["temporaries"]
+				or not good["committed"]["labels"]):
+			# Function sections exclude global initializers and separate deferred literals.
+			sys.exit(f"native_stats: incorrect function output: {good}")
+		# Two equivalent workers have the same peaks but contribute twice the output.
+		second = data[data.index(b"define i32"):].replace(b"@good", b"@also")
+		source.write_bytes(include + second)
+		_, pair = compare(["expand", source], [*expanded, "publish"])
+		if (pair["function_peaks"] != good["function_peaks"] or pair["committed"]["largest_function_bytes"] != size
+				or pair["committed"]["functions"] != 2 or pair["committed"]["temporaries"] != 2 * good["committed"]["temporaries"]
+				or pair["committed"]["labels"] != 2 * good["committed"]["labels"]):
+			# Counters restart per worker and peak memory must not accumulate.
+			sys.exit(f"native_stats: incorrect multi-function totals: {pair}")
+		source.write_bytes(bad + include)
+		_, mixed = compare(["expand", source], expanded, 1)
+		if (mixed["committed"] != good["committed"] or mixed["function_bytes"] != sections
+				or mixed["expansion"]["literals"] != 2 or mixed["expansion"]["literal_bytes"] != module["literal_bytes"]
+				or mixed["interfaces"]["definitions"] != 2):
+			# Recovery commits the later definition without carrying over failed counters.
+			sys.exit(f"native_stats: incorrect recovery totals: {mixed}")
+		source.write_text("".join(f"declare void @f{i}(i32)\n" for i in range(100)))
+		_, many = compare(["inspect", source], [*prepared, "inspect"])
+		arena = many["permanent"]
+		if arena["blocks"] < 2 or not 0 < arena["largest_block"] < arena["reserved"]:
+			# Count the entire chain rather than just the current allocation block.
+			sys.exit(f"native_stats: incomplete permanent arena: {arena}")
 
 
 def native_cli():

@@ -508,8 +508,33 @@ define internal i1 @emit.definition(&ref %FunctionEmitter ~work, &ref %Decl ~ite
 	&ret @section.source(&~work.body, ~work.inputs.sources, ~rest)
 }
 
+; Sample each definition once while all private storage is still live.
+define private void @emit.snapshot(&ref %EmissionStats ~stats, &ref %FunctionEmitter ~work, i1 %committed) {
+	~arena: %ArenaStats = zeroinitializer
+	@snapshot.arena(&~arena, &~work.arena)
+	@snapshot.maximum(&~stats.peak_used, ~arena.used)
+	@snapshot.maximum(&~stats.peak_reserved, ~arena.reserved)
+	@snapshot.maximum(&~stats.peak_scratch, ~work.scratch.cap)
+	; Rollback discards all output contributions but cannot undo memory already used.
+	&if !%committed { &ret }
+	~stats.functions = add i64 ~stats.functions, 1
+	~stats.header = add i64 ~stats.header, ~work.header.bytes.len
+	~stats.allocations = add i64 ~stats.allocations, ~work.allocations.bytes.len
+	~stats.prologue = add i64 ~stats.prologue, ~work.prologue.bytes.len
+	~stats.body = add i64 ~stats.body, ~work.body.bytes.len
+	~stats.function_literals = add i64 ~stats.function_literals, ~work.literals.bytes.len
+	; Temporary and label sequences restart at zero for every worker.
+	~stats.temporaries = add i64 ~stats.temporaries, ~work.next_temp
+	~stats.labels = add i64 ~stats.labels, ~work.next_label
+	; Deferred globals lie outside the contiguous definition in final IR.
+	%entry = add i64 ~work.header.bytes.len, ~work.allocations.bytes.len
+	%code = add i64 ~work.prologue.bytes.len, ~work.body.bytes.len
+	@snapshot.maximum(&~stats.largest, &(add i64 %entry, %code))
+	&ret
+}
+
 ; This wrapper is the sole publication and cleanup point for a definition.
-define private i1 @emit.item(&ref %ModuleEmitter ~parent, &ref %Decl ~item) {
+define private i1 @emit.item(&ref %ModuleEmitter ~parent, &ref %Decl ~item, ptr(%Snapshot) %snapshot) {
 	%global = icmp eq i32 ~item.kind, &Decl.Global
 	~fn: ptr(%Function) = null
 	; Only function bodies and global initializers need transactional storage.
@@ -537,6 +562,11 @@ define private i1 @emit.item(&ref %ModuleEmitter ~parent, &ref %Decl ~item) {
 	}
 	; Commit only complete definitions, including their deferred globals.
 	&if ~ok { ~ok = @emitter.commit(&~parent, &~work) }
+	; Global initializers share staging machinery but are not function definitions.
+	&if icmp ne ptr %snapshot, null {
+		; The commit result precedes recovery, which can turn failure into continuation.
+		&if !%global { @emit.snapshot(&%snapshot[].emission, &~work, ~ok) }
+	}
 	@emitter.release(&~work)
 	; A recorded source error permits recovery at the next indexed item.
 	; Allocation failures without a new diagnostic must still stop traversal.
@@ -581,7 +611,7 @@ define internal i1 @emit.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 			; Preserve raw LLVM and trivia before this declaration.
 			&try @emit.span(&~out.inputs, &~out.output, ~gap, null, null)
 			; A fatal failure leaves the staged module unpublished.
-			&try @emit.item(&~out, &~item)
+			&try @emit.item(&~out, &~item, ~ctx.snapshot)
 			~gap.start = ~item.full.end
 			~i = add i64 ~i, 1
 		}
