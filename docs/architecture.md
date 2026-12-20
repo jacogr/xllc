@@ -193,6 +193,10 @@ Keep constant-only global contexts separate. Avoid inserting prerequisites at il
 
 A shorthand call looks up its signature before emitting arguments. Check arity and eligibility, materialize each argument with its known parameter type and emit the lowered function result and typed argument list. A nested call finishes before its parent. In a raw instruction `&(@f(...))` explicitly requests this operation. A named result inherits the callee's source annotation. Explicit address operands use the address resolver. Emit the real return type even if the result is discarded. Missing type information in ordinary LLVM remains opaque.
 
+Reuse the function's pending replacement stack for shorthand calls. Save a mark and collect one span and stable operand spelling per argument in source order. Validate each against the [finalized parameter expectation](inspect.md#finalized-call-interfaces) before appending. Nested calls restore their own marks before their parent records the result. Never retain array element addresses across growth. Restore the caller's mark on either outcome.
+
+Emit the return spelling and interleave each parameter's retained ABI spelling with the replacement at `mark + ordinal`. Map argument bytes to their own spans. A native instruction instead replays exact gaps between replacements. Neither path requires another argument collection. With `~n` initially 1 and `@take` as above, `add i32 ~n, &(@pack(~n, @take(&~n), ~n))` must pass 1, 1, 2 to `@pack`.
+
 ### Construct control flow without backpatching
 
 Centralize label, branch, conditional branch and return emission. Use a stack of structured frames without building a control-flow graph. Track whether the current LLVM basic block is open. An emitted terminator closes it. A label opens another block. Comments and blank lines never change this state. Reject a new instruction after a terminator without a valid continuation. Never emit a second branch to close an already terminated block.
