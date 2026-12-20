@@ -145,7 +145,7 @@ define private i1 @value.expand(&ref %FunctionEmitter ~work, %Span %expr, ptr(%T
 		}
 		; A snapshot consumes its storage exactly once.
 		&try @storage.read(&~work, %expr, %address, %dest, &~out)
-	} &elif @str.equal(%word, &s"&sizeof") {
+	} &elif @constant.query(%word) {
 		~valid: i1 = false
 		; A missing argument has no second span to inspect.
 		&if icmp eq i64 ~parts.len, 2 {
@@ -155,10 +155,14 @@ define private i1 @value.expand(&ref %FunctionEmitter ~work, %Span %expr, ptr(%T
 		}
 		; Reject extra operands instead of silently consuming them.
 		&if !~valid {
+			; Identify the requested component in the correction.
+			&if @str.equal(%word, &s"&alignof") {
+				&ret @diagnostics.error(~parser.diagnostics, %expr, &s"invalid_alignof", &s"expected one alignof type", &s"write &alignof(T) with a sized type")
+			}
 			&ret @diagnostics.error(~parser.diagnostics, %expr, &s"invalid_sizeof", &s"expected one sizeof type", &s"write &sizeof(T) with a fixed-size type")
 		}
 		; A destination selects instructions instead of a constant expression.
-		&try @constant.size(&~work, %expr, ~parts.first[1], %dest, &~out.value)
+		&try @constant.layout(&~work, %expr, ~parts.first[1], @str.equal(%word, &s"&alignof"), %dest, &~out.value)
 		~out.type = @arena.alloc(&~work.arena, 1, &sizeof(%Type))
 		; Keep the i64 result type available to later uses of a named query.
 		&try icmp ne ptr ~out.type, null
@@ -260,6 +264,8 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 		&try @scalar.type(&~work, &~stmt, &~target.type)
 		; References bind the captured address directly without a slot or copy.
 		&if ~stmt.reference { &ret @scalar.reference(&~work, &~stmt, %name, &~target) }
+		; A bare variable has no typed alloca spelling.
+		&try @emitter.direct(&~work, ~target.type, ~stmt.first)
 		; Only the slot moves ahead of the parameter prologue.
 		&try @storage.allocate(&~work, ~target.type[].llvm, ~stmt.span, &~target.address)
 	} &else {
@@ -269,6 +275,8 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 		~lhs.end = ~stmt.equal.start
 		; Capture an existing destination before touching any RHS operand.
 		&try @storage.resolve(&~work, ~lhs, zeroinitializer, &~target)
+		; Ordinary stores require a direct LLVM operand.
+		&try @emitter.direct(&~work, ~target.type, ~lhs)
 		; A view supplies an element address but no whole-object store type.
 		&if icmp eq i32 ~target.type[].kind, &Type.View {
 			&ret @diagnostics.error(~work.inputs.diagnostics, ~stmt.first, &s"invalid_view_access", &s"cannot store an entire view", &s"select an element")
@@ -528,10 +536,12 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 		&try @emit.native(&~scan, &~token, ~previous, %byte, false, &~native, &~result)
 		; A mutable operand at any depth requires a staged instruction.
 		&if icmp eq i8 %byte, '~' { ~stmt.extended = true }
-		; A named size needs a GEP and a conversion at the assignment site.
-		&if and i1 &(icmp ne i64 ~stmt.equal.end, 0), &(icmp eq i64 ~stmt.rhs.end, 0) {
-			; Embedded queries remain constant edits in their consuming instruction.
-			&if @str.equal(%text, &s"&sizeof") { ~stmt.extended = true }
+		; Named layout queries produce instructions. Generic operands also need
+		; the instruction policy to protect constant-only positions.
+		%named_query = and i1 &(icmp ne i64 ~stmt.equal.end, 0), &(icmp eq i64 ~stmt.rhs.end, 0)
+		&if or i1 %named_query, &(icmp ne ptr ~work.fn[].generics, null) {
+			; Other words retain the native instruction path.
+			&if @constant.query(%text) { ~stmt.extended = true }
 		}
 		; Nested arithmetic can require prerequisites without any mutable name.
 		&if and i1 &(icmp eq i8 %byte, '&'), &(icmp ult i64 ~token.span.end, ~scan.end) {

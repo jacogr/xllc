@@ -76,6 +76,14 @@ define private i1 @test.variables(&ref %Module ~module) {
 	&ref ~value: %Type = &~a[].result
 	&ref ~view: %Type = &~a[].args[0].typ
 	&ref ~nested: %Type = &~a[].args[1].typ
+	; The template determines passing before any calls are inspected.
+	&try ~a[].indirect
+	; An indirect output replaces the source result with LLVM void.
+	&try @str.equal(~a[].abi, &s"void")
+	; The view borrows the caller's address.
+	&try icmp eq i32 ~a[].args[0].passing, &Passing.Reference
+	; A dependent fixed wrapper remains a direct argument.
+	&try icmp eq i32 ~a[].args[1].passing, &Passing.Direct
 	; A dynamic result has storage but no direct operand spelling.
 	&try @type.runtime_sized(&~value)
 	; Dynamic size does not prevent object allocation.

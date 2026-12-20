@@ -142,7 +142,7 @@ define private i1 @collect.function(&ref %Context ~ctx, &ref %Head ~head, i1 %de
 	@type.destroy(&~parser)
 	; Only a successfully parsed signature can establish whether it is extended.
 	&try %ok
-	; Generic signatures participate in comparison before ABI support lands.
+	; Generic signatures require hidden operands and explicit native calls.
 	&if icmp ne ptr ~fn.generics, null {
 		~fn.header_rewrite = true
 		~fn.eligible = false

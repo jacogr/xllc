@@ -85,7 +85,7 @@ Each diagnostic has a stable [code](#diagnostic-codes), a human-readable `messag
 | `global` | Known assignments include `storage` (`global`, `constant`, `alias` or `ifunc`), effective `linkage` and boolean `definition`. Unknown prefixes omit these properties. |
 | `function` | Effective `linkage`, boolean `definition` and `variadic`, a `return` type and ordered fixed `parameters`. Each parameter has `range`, `mode` (`ordinary`, `mutable`, `&ref` or `&unpack`) and `type`. Named parameters add `name` and `name_range`. A distinct passing type adds `abi`, for example `ptr` for a reference view. |
 
-Generic functions and managed types add an ordered `generics` array. Each entry has a `name` and a `range` selecting the binder in the preceding `&generic` directive. The declaration range still starts at the declaration itself. Inspection compares corresponding binders by position. Expansion reports `unsupported_generic_expansion` until generic lowering is available.
+Generic functions and managed types add an ordered `generics` array. Each entry has a `name` and a `range` selecting the binder in the preceding `&generic` directive. The declaration range still starts at the declaration itself. Inspection compares corresponding binders by position. The inventory keeps the declared result and source parameters. Expansion adds the [hidden ABI operands](extensions.md#uniform-calling-convention). Use explicit LLVM calls to supply these operands until managed generic calls are supported.
 
 ### Source types
 

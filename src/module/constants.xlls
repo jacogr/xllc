@@ -131,16 +131,8 @@ define private i1 @constant.fixed(&ref %FunctionEmitter ~work, &ref %Type ~typ) 
 	&ret true
 }
 
-; Ask LLVM for a one-element stride in the target layout. A named result uses
-; two instructions, while embedded and global operands stay constant expressions.
-define internal i1 @constant.size(&ref %FunctionEmitter ~work, %Span %site, %Span %group, &unpack %Str %dest, &ref %Str ~out) {
-	~typ: ptr(%Type)
-	; Resolve symbolic counts and erase managed pointee annotations.
-	&try @annotation.type(&~work, @type.interior(%group), false, &~typ)
-	; Reject known unsupported layouts before constructing an invalid GEP.
-	&if !@constant.fixed(&~work, ~typ) {
-		&ret @diagnostics.error(~work.inputs.diagnostics, %site, &s"unsized_type", &s"sizeof requires a fixed-size type", &s"provide a sized type or measure a pointer to it")
-	}
+; Format a fixed component as a constant operand or a named instruction pair.
+define private i1 @layout.fixed(&ref %FunctionEmitter ~work, &ref %Type ~typ, %Span %site, i1 %alignment, &unpack %Str %dest, &ref %Str ~out) {
 	%named = icmp ne i64 %dest.len, 0
 	~ptr: %Str
 	~work.scratch.len = 0
@@ -157,10 +149,21 @@ define internal i1 @constant.size(&ref %FunctionEmitter ~work, %Span %site, %Spa
 		; Nest both operations in the constant expression.
 		&try @buffer.append(&~work.scratch, &s"ptrtoint (ptr getelementptr (")
 	}
-	; Use the lowered LLVM type without guessing host sizes.
-	&try @buffer.append(&~work.scratch, ~typ[].llvm)
-	; One array step includes any ABI tail padding.
-	&try @buffer.append(&~work.scratch, &s", ptr null, i32 1")
+	; A one-byte prefix forces LLVM to align field one to the object's ABI.
+	&if %alignment {
+		; Use an unpacked structure so target padding is visible.
+		&try @buffer.append(&~work.scratch, &s"{ i8, ")
+	}
+	; Both queries use the resolved, erased object spelling.
+	&try @buffer.append(&~work.scratch, ~typ.llvm)
+	; Select the second field or take a full stride including tail padding.
+	&if %alignment {
+		; The offset of field one equals the required alignment.
+		&try @buffer.append(&~work.scratch, &s" }, ptr null, i32 0, i32 1")
+	} &else {
+		; One array step includes any ABI tail padding.
+		&try @buffer.append(&~work.scratch, &s", ptr null, i32 1")
+	}
 	; Constant operands require no emitted instructions.
 	&if !%named {
 		; Finish the pointer and integer constant expressions.
@@ -179,4 +182,64 @@ define internal i1 @constant.size(&ref %FunctionEmitter ~work, %Span %site, %Spa
 	&try @buffer.append(&~work.scratch, &s" to i64")
 	~out = %dest
 	&ret @section.generated(&~work.body, @buffer.view(&~work.scratch), %site)
+}
+
+; A null output skips that component. A named query requests only one scalar.
+define internal i1 @type.layout(&ref %FunctionEmitter ~work, &ref %Type ~typ, %Span %site, ptr(%Str) ~size, ptr(%Str) ~alignment, &unpack %Str %dest) {
+	; A bare variable borrows its declaration's incoming operands by ordinal.
+	&if @type.runtime_sized(&~typ) {
+		&ref ~pair: %Layout = &~work.fn[].layouts[~typ.variable[].ordinal]
+		~value: %Str = ~pair.size
+		; Pair consumers receive the same operands as individual queries.
+		&if icmp ne ptr ~size, null { ~size[] = ~pair.size }
+		; The alignment name is independent of the allocation stride.
+		&if icmp ne ptr ~alignment, null {
+			~alignment[] = ~pair.alignment
+			~value = ~pair.alignment
+		}
+		; An embedded use needs no instruction or temporary.
+		&if icmp eq i64 %dest.len, 0 { &ret true }
+		; Bind an explicit SSA name with an identity operation.
+		&try @section.generated(&~work.body, %dest, %site)
+		; No arithmetic flags constrain the incoming layout.
+		&try @section.generated(&~work.body, &s" = add i64 0, ", %site)
+		&ret @section.generated(&~work.body, ~value, %site)
+	}
+	; Validate the whole object once before emitting either component.
+	&if !@constant.fixed(&~work, &~typ) {
+		&ret @diagnostics.error(~work.inputs.diagnostics, %site, &s"unsized_type", &s"layout query requires a sized type", &s"provide a sized type or measure a pointer to it")
+	}
+	; Pair requests retain each independent spelling before scratch reuse.
+	&if icmp ne ptr ~size, null {
+		; Size uses one target allocation stride.
+		&try @layout.fixed(&~work, &~typ, %site, false, %dest, ~size)
+	}
+	; A size-only query needs no second GEP.
+	&if icmp ne ptr ~alignment, null {
+		&ret @layout.fixed(&~work, &~typ, %site, true, %dest, ~alignment)
+	}
+	&ret true
+}
+
+; Share type resolution across raw operands, globals and managed expressions.
+define internal i1 @constant.layout(&ref %FunctionEmitter ~work, %Span %site, %Span %group, i1 %alignment, &unpack %Str %dest, &ref %Str ~out) {
+	~typ: ptr(%Type)
+	; Local variables resolve only against the enclosing function.
+	&try @annotation.type(&~work, @type.interior(%group), false, &~typ)
+	; Request only the component named by the source directive.
+	&if %alignment {
+		; A named result uses the original binding after the instruction.
+		&try @type.layout(&~work, ~typ, %site, null, &~out, %dest)
+	} &else {
+		; A global or embedded query has no destination register.
+		&try @type.layout(&~work, ~typ, %site, &~out, null, %dest)
+	}
+	; Keep the SSA binding visible to the enclosing expression.
+	&if icmp ne i64 %dest.len, 0 { ~out = %dest }
+	&ret true
+}
+
+; Match complete directive words without accepting longer symbolic names.
+define internal i1 @constant.query(%Str %word) {
+	&ret or i1 &(@str.equal(%word, &s"&sizeof")), &(@str.equal(%word, &s"&alignof"))
 }

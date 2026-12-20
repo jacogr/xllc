@@ -1393,11 +1393,6 @@ def inspect_generics(path):
 	if b":2:13  generic Value_2\n" not in text.stdout:
 		# The second parameter starts at its own byte column.
 		sys.exit(f"missing binder location: {text}")
-	result = subprocess.run([build / "xllc", "expand", path], capture_output=True, timeout=15)
-	if (result.returncode != 1 or result.stdout or b":2:1: error[unsupported_generic_expansion]" not in result.stderr or
-			b"help: use inspect" not in result.stderr):
-		# No partially lowered ABI may escape the expansion staging buffer.
-		sys.exit(f"unexpected generic expansion: {result}")
 	prefix = "&generic T, U\ndeclare T @f(ptr(ptr(U)))\n"
 	for source, code, site in (
 		("&generic", "missing_generic_parameter", "&generic"),
@@ -1408,6 +1403,7 @@ def inspect_generics(path):
 		("&generic T\ndeclare U @f()", "unknown_type_variable", "U"),
 		("&generic T\ndeclare T @a()\ndeclare void @b(ptr(T))", "unknown_type_variable", "T"),
 		("&generic T\n%Box = &type { data: [2 x T] }", "dynamic_member", "T"),
+		("&generic T\ndeclare void @f(T)\n&generic U\ndeclare void @f(&ref U)", "conflicting_function_signatures", "@f"),
 		(prefix + "&generic U, T\ndeclare T @f(ptr(ptr(U)))", "conflicting_function_signatures", "@f"),
 		(prefix + "&generic K, V\ndeclare K @f(ptr(ptr))", "conflicting_function_signatures", "@f"),
 		(prefix + "&generic K, V, W\ndeclare K @f(ptr(ptr(V)))", "conflicting_function_signatures", "@f"),
@@ -2380,6 +2376,54 @@ def native_expand_loops():
 			sys.exit(f"native_expand_loops: missing guard locations: {result}")
 
 
+def native_generic_abi():
+	"""Verify the erased header independently with native LLVM calls."""
+	driver = build / "xllc"
+	source = Path("tests/native/generic_abi.xlls")
+	output = build / "generic-abi.bc"
+	ir = subprocess.check_output([driver, "expand", source], timeout=15)
+	for expected in (
+		b"%Header = type { ptr, i64 }",
+		b"declare void @external(ptr %xllc.out.0, i32, ptr, ptr, ptr, i64 %xllc.size.0, i64 %xllc.align.0, i64 %xllc.size.1, i64 %xllc.align.1)",
+		b"declare void @varargs(i32, i64 %xllc.size.0, i64 %xllc.align.0, ...)",
+		b"define void @never(ptr %xllc.out.0, i64 %xllc.size.0, i64 %xllc.align.0)",
+		b"define ptr @forward(ptr %p, i64 %xllc.size.0, i64 %xllc.align.0)",
+		b"i64 %xllc_.align.0, i64 %xllc_.size.1, i64 %xllc_.align.1, i64 %xllc_.size.2",
+	):
+		# Execution alone cannot distinguish every unused scalar or pointer.
+		if expected not in ir:
+			sys.exit(f"missing generic ABI fragment {expected!r}: {ir!r}")
+	if ir.count(b"alloca i64") != 1 or b"alloca ptr" in ir:
+		# Only the concrete mutable integer needs a callee copy.
+		sys.exit(f"unexpected generic parameter copy: {ir!r}")
+	subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True)
+	subprocess.run([llvm / "lli", output], check=True, timeout=15)
+	items = inspect_json(source)["declarations"]
+	external = items[1]
+	if (external["return"]["kind"] != "variable" or len(external["parameters"]) != 4 or
+			external["parameters"][1]["abi"] != "ptr" or external["parameters"][2]["mode"] != "&ref"):
+		# Hidden operands do not replace the source-level parameter inventory.
+		sys.exit(f"lost generic source interface: {external}")
+
+	path = build / "generic-abi-invalid.xlls"
+	for body, code in (
+		("define void @bad(T %arg) { ret void }", "erased_ssa_parameter"),
+		("define T @bad(T ~x) { &ret ~x }", "erased_value"),
+		("define void @bad(&ref T ~x) {\n %v = ~x\n ret void\n}", "erased_value"),
+		("define i64 @bad() { &ret &alignof(Missing) }", "unknown_type_variable"),
+		("define i64 @bad() { &ret &alignof(void) }", "unsized_type"),
+		("define i64 @bad() { &ret &alignof }", "invalid_alignof"),
+		("define i64 @bad(ptr %p) {\n %v = load i64, ptr %p, align &alignof(T)\n ret i64 %v\n}", "constant_operand_required"),
+	):
+		# An unsupported operation must leave no partial header or body.
+		path.write_text("&generic T\n" + body + "\n")
+		result = subprocess.run([driver, "expand", path], capture_output=True, timeout=15)
+		if (result.returncode != 1 or result.stdout or b"help:" not in result.stderr or
+				not re.search(rb":[23]:\d+: error\[" + code.encode() + rb"\]", result.stderr)):
+			# Check the original body or parameter site after directive removal.
+			sys.exit(f"wrong generic diagnostic for {body!r}: {result}")
+
+
 def native_expand_literals():
 	"""Check byte storage, declaration order, failure handling and target layouts."""
 	driver = build / "xllc"
@@ -2432,12 +2476,19 @@ def native_expand_literals():
 		root.write_bytes(f'target datalayout = "e-p:{bits}:{bits}"\n'.encode() +
 			b'%Node = &type { tag: i8, next: ptr(%Node), flag: i8 }\n'
 			b'&const Count = 2\n@nodes = constant i64 &sizeof([&Count x %Node])\n'
+			b'@node_align = constant i64 &alignof(%Node)\n'
 			b'@packed = constant i64 &sizeof(<{i8,ptr(i8)}>)\n'
 			b'@vector = constant i64 &sizeof(<2 x ptr(i8)>)\n'
 			b'; Ask LLVM for a named record stride.\n'
 			b'define i64 @direct() { &ret &sizeof(%Node) }\n'
 			b'; Compute the equivalent anonymous stride with named instructions.\n'
 			b'define i64 @named() {\n %size = &sizeof({ i8, ptr(i8), i8 })\n ret i64 %size\n}\n'
+			b'; Match concrete queries even when the pointer references a variable.\n'
+			b'&generic T\ndefine i64 @pointer_align() { &ret &alignof(ptr(T)) }\n'
+			b'; A named alignment uses the second field offset.\n'
+			b'define i64 @named_align() {\n %a = &alignof(%Node)\n ret i64 %a\n}\n'
+			b'; Packed record alignment is independent of pointer width.\n'
+			b'define i64 @packed_align() { ret i64 &alignof(<{ i8, ptr }>) }\n'
 			b'; Use an embedded query in a raw instruction.\n'
 			b'define i64 @width() { ret i64 &sizeof(ptr(%Node)) }\n')
 		ir = assemble(root)
@@ -2445,7 +2496,8 @@ def native_expand_literals():
 			# Constant and named queries require distinct LLVM syntax.
 			sys.exit(f"native_expand_literals: incorrect size lowering: {ir!r}")
 		folded = subprocess.check_output([llvm / "opt", "-S", "-passes=instcombine", output, "-o", "-"])
-		if folded.count(f"ret i64 {stride}\n".encode()) != 2 or f"ret i64 {bits//8}\n".encode() not in folded:
+		if (folded.count(f"ret i64 {stride}\n".encode()) != 2 or folded.count(f"ret i64 {bits//8}\n".encode()) != 3 or
+				b"ret i64 1\n" not in folded or b"@node_align = constant i64 ptrtoint (ptr getelementptr ({ i8, %Node }" not in ir):
 			# The named and constant forms must agree on padding and pointer width.
 			sys.exit(f"native_expand_literals: wrong {bits}-bit layout: {folded!r}")
 
@@ -2784,7 +2836,7 @@ def main():
 			constants, constants_errors, native_cli, native_check, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals,
+			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi,
 			native_bootstrap, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:

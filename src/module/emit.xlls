@@ -101,10 +101,6 @@ define internal i1 @emit.native(&ref %Scanner ~scan, &ref %Token ~token, %Str %w
 
 ; Resolve a complete literal token once and point failures at the original use.
 define internal i1 @emit.symbol(&ref %Emission ~ctx, %Span %site, &unpack %Str %word, &ref %Str ~result) {
-	; Generic directives remain in the gap before their declaration header.
-	&if @str.equal(%word, &s"&generic") {
-		&ret @diagnostics.error(~ctx.diagnostics, %site, &s"unsupported_generic_expansion", &s"generic expansion is not available", &s"use inspect to check the interface or provide a concrete declaration")
-	}
 	%key = @str.slice(%word, 1, %word.len)
 	; Lowercase directives and extended strings belong to later milestones.
 	&if !@literal.name(%key, true) { &ret @emit.unsupported(~ctx.diagnostics, %site) }
@@ -263,19 +259,28 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 				&if icmp eq ptr %owner, null { &ret @emit.unsupported(~scan.diagnostics, ~use) }
 				; Use the same decoded length in raw and managed operands.
 				&try @constant.bytes(%owner, ~use, %word, &~literal)
-			} &elif @str.equal(%word, &s"&sizeof") {
-				; Size queries consume exactly one balanced type group.
+			} &elif @constant.query(%word) {
+				; Layout queries consume exactly one balanced type group.
 				&if icmp eq ptr %owner, null { &ret @emit.unsupported(~scan.diagnostics, ~use) }
 				; Do not accidentally consume the following instruction as a type.
 				&if icmp ne i8 &(@path.follow(&~scan, true)), '(' {
+					; Identify the requested component in the correction.
+					&if @str.equal(%word, &s"&alignof") {
+						&ret @diagnostics.error(~scan.diagnostics, ~use, &s"invalid_alignof", &s"expected one alignof type", &s"write &alignof(T) with a sized type")
+					}
 					&ret @diagnostics.error(~scan.diagnostics, ~use, &s"invalid_sizeof", &s"missing sizeof type", &s"write &sizeof(T) with a fixed-size type")
 				}
 				~group: %Span
 				; Preserve nesting and quoted type names inside the group.
 				&try @path.group(&~scan, &~group)
 				~use.end = ~group.end
-				; Constant expressions need no temporary names.
-				&try @constant.size(%owner, ~use, ~group, zeroinitializer, &~literal)
+				; Embedded queries borrow an incoming scalar or a constant expression.
+				&try @constant.layout(%owner, ~use, ~group, @str.equal(%word, &s"&alignof"), zeroinitializer, &~literal)
+				; Incoming scalar registers are direct phi inputs but never constants.
+				&if icmp eq i8 ~literal.data[0], '%' {
+					; Constant-only operands cannot consume a runtime size or alignment.
+					&try @operand.allow(&~policy, ~scan.diagnostics, ~use, ~previous, true)
+				}
 			} &else {
 				; Symbolic substitutions remain available in metadata and attributes.
 				&try @emit.symbol(&~ctx, ~use, %word, &~literal)
@@ -557,6 +562,22 @@ define internal i1 @emit.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 			; A later fragment of this file has its own gap cursor.
 			&if icmp uge i64 ~item.full.start, %end { &break }
 			~gap.end = ~item.full.start
+			~scope: ptr(%Generics) = null
+			; Only a collected directive can be erased from the source gap.
+			&if icmp eq i32 ~item.kind, &Decl.Function {
+				~scope = ~item.function[].generics
+			} &elif icmp eq i32 ~item.kind, &Decl.Type {
+				; Fixed generic records keep one erased LLVM layout.
+				~scope = ~item.type_def[].generics
+			}
+			; Preserve comments and newlines on either side of the directive.
+			&if icmp ne ptr ~scope, null {
+				~gap.end = ~scope[].site.start
+				; Leave unrelated native operands in the ordinary token stream.
+				&try @emit.span(&~out.inputs, &~out.output, ~gap, null, null)
+				~gap.start = ~scope[].site.end
+				~gap.end = ~item.full.start
+			}
 			; Preserve raw LLVM and trivia before this declaration.
 			&try @emit.span(&~out.inputs, &~out.output, ~gap, null, null)
 			; A fatal failure leaves the staged module unpublished.

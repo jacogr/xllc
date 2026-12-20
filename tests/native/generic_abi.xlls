@@ -1,0 +1,64 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; One fixed representation suffices even with a dependent annotation.
+&generic T
+%Header = &type { data: ptr(T), count: i64 }
+
+; The output address precedes ordinary inputs, including a direct integer.
+&generic T, Spare
+declare T @external(i32, T, &ref T, ptr(T),)
+
+; Insert every layout scalar before a native variadic tail.
+&generic T
+declare void @varargs(i32, ...)
+
+; Preserve a hidden output even when the body cannot return.
+&generic T
+define T @never() { unreachable }
+
+; Exercise a user spelling that would collide with the first generated size.
+; The unused middle pair must not displace either component of V.
+&generic K, Unused, V
+define i64 @probe(K ~copy, &ref V ~ref, ptr(K) %xllc.size.0, i64 ~count,) {
+	%key = &sizeof(K)
+	%align = &alignof(V)
+	%address = &~copy
+	%eq = icmp eq ptr %address, %xllc.size.0
+	%n = select i1 %eq, i64 ~count, i64 0
+	%a = mul i64 %key, 1000000
+	%b = mul i64 &alignof(K), 10000
+	%c = mul i64 &sizeof(V), 100
+	%d = add i64 %a, %b
+	%e = add i64 %c, %align
+	%f = add i64 %d, %e
+	%sum = add i64 %f, %n
+	store i32 42, ptr &~ref
+	&ret %sum
+}
+
+; An otherwise nullary function still receives the complete pair.
+&generic T
+define i64 @alignment() { &ret &alignof(T) }
+
+; Pointer parameters and results stay direct even with a dependent pointee.
+&generic T
+define ptr(T) @forward(ptr(T) %p) { &ret %p }
+
+; Use native calls so the caller supplies the exact ABI independently.
+define i32 @main() {
+	%x = alloca [3 x i64], align 8
+	%y = alloca i32
+	store i32 0, ptr %y
+	%p = call ptr @forward(ptr %x, i64 24, i64 8)
+	%r = call i64 @probe(ptr %x, ptr %y, ptr %p, i64 1, i64 24, i64 8, i64 32, i64 16, i64 4, i64 4)
+	%v = load i32, ptr %y
+	%a = call i64 @alignment(i64 24, i64 8)
+	%wrong = icmp ne i64 %r, 24080405
+	%lost = icmp ne i32 %v, 42
+	%size = icmp ne i64 %a, 8
+	%bad = or i1 %wrong, %lost
+	%failed = or i1 %bad, %size
+	%exit = zext i1 %failed to i32
+	ret i32 %exit
+}
