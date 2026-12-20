@@ -5,6 +5,9 @@
 &include "stage.xlls"
 &include "../lib/fmt.xlls"
 
+; Create a second name exclusively without replacing a preexisting entry.
+declare i32 @link(ptr, ptr)
+
 ; A fixed-size private sibling keeps publication on the output filesystem even
 ; for long basenames. Only a successful mkdtemp establishes directory ownership.
 define internal i1 @workspace.create(&ref %Context ~ctx) {
@@ -17,6 +20,13 @@ define internal i1 @workspace.create(&ref %Context ~ctx) {
 		&if icmp ne ptr &(@mkdtemp(~space.directory.data)), null {
 			~space.directory.len = sub i64 ~space.directory.len, 1
 			~space.created = true
+			; The required notice must succeed before any tool or public rename.
+			&if ~space.save {
+				; Preserve a structured reason even when stderr itself is unwritable.
+				&if !@workspace.notice(&~space) {
+					&ret @stage.error(&~ctx.diagnostics, &s"workspace_notice_failed", &s"cannot announce saved workspace", &s"check standard error permissions")
+				}
+			}
 			&ret true
 		}
 	}
@@ -38,6 +48,18 @@ define private ptr(i8) @workspace.name(&ref %Context ~ctx, &unpack %Str %leaf) {
 	&ret ~path
 }
 
+; Both names are inside the same private directory. Link first so an
+; unexpected entry, including a dangling symlink, can never be replaced.
+define private i1 @workspace.move(ptr %current, ptr %next) {
+	; Only a successful link transfers ownership of the new entry.
+	&try icmp eq i32 &(@link(%current, %next)), 0
+	; After unlinking the original, exactly one live name remains.
+	&if icmp eq i32 &(@unlink(%current)), 0 { &ret true }
+	; Undo only our own link on failure, leaving the original tracked name.
+	@unlink(%next)
+	&ret false
+}
+
 ; Reserve a mode-0600 file before exposing its predictable partial name.
 define internal i32 @workspace.open(&ref %Context ~ctx, &ref %Artifact ~file, %Str %partial, %Str %complete) {
 	%template = @workspace.name(&~ctx, &s"/.stage-XXXXXX")
@@ -50,8 +72,8 @@ define internal i32 @workspace.open(&ref %Context ~ctx, &ref %Artifact ~file, %S
 		; Only a successful creation transfers ownership to this invocation.
 		&if icmp sge i32 %fd, 0 {
 			~file.owned = %template
-			; The descriptor remains open through the private rename.
-			&if icmp eq i32 &(@rename(%template, %path)), 0 {
+			; The descriptor remains open through the private move.
+			&if @workspace.move(%template, %path) {
 				~file.owned = %path
 				&ret %fd
 			}
@@ -80,8 +102,8 @@ define internal i1 @workspace.seal(&ref %Context ~ctx, &ref %Artifact ~file, i32
 	&if icmp ne i32 %closed, 0 {
 		&ret @stage.error(&~ctx.diagnostics, &s"output_write_failed", &s"cannot close staged artifact", &s"check the destination filesystem")
 	}
-	; Transfer ownership only after the rename has succeeded.
-	&if icmp ne i32 &(@rename(~file.owned, ~file.complete)), 0 {
+	; Refuse an occupied final name even after a successful tool exit.
+	&if !@workspace.move(~file.owned, ~file.complete) {
 		&ret @stage.error(&~ctx.diagnostics, &s"output_publish_failed", &s"cannot complete staged artifact", &s"check the workspace directory")
 	}
 	~file.owned = ~file.complete
@@ -129,7 +151,7 @@ define internal i1 @workspace.finish(&ref %Context ~ctx) {
 	&if ~space.finished { &ret true }
 	~space.finished = true
 	; Retained artifacts survive success, failed tools and publication errors.
-	&if ~space.save { &ret @workspace.notice(&~space) }
+	&if ~space.save { &ret true }
 	%assembled = @workspace.remove(&~space.assembled)
 	%expanded = @workspace.remove(&~space.expanded)
 	%removed = icmp eq i32 &(@rmdir(~space.directory.data)), 0

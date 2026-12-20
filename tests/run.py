@@ -4024,6 +4024,21 @@ def native_workspace():
 			sys.exit(f"native_workspace: wrong successful publication: {doc}")
 		old = output.read_bytes()
 		deps.write_bytes(b"old dependency rule")
+		# An unwritable descriptor 2 must fail before either public name changes.
+		output.write_bytes(b"prior bitcode")
+		with src.open("rb") as stream:
+			result = subprocess.run([*args, "--save-temps", "--report", report, "--depfile", deps],
+				cwd=base, stdout=subprocess.PIPE, stderr=stream, timeout=20)
+		doc = json.loads(report.read_bytes())
+		path = base / doc["workspace"]
+		if (result.returncode != 1 or result.stdout or doc["success"] or doc["failed_stage"] != "workspace"
+				or doc["diagnostics"][0]["code"] != "workspace_notice_failed" or doc["invocations"]
+				or doc["artifacts"] or path in seen or list(path.iterdir()) or output.read_bytes() != b"prior bitcode"
+				or deps.read_bytes() != b"old dependency rule"):
+			# The explicit report is the only available diagnostic channel.
+			sys.exit(f"native_workspace: published despite failed notice: {doc}")
+		seen.add(path)
+		output.write_bytes(old)
 		blocked = outdir / "blocked.bc"
 		blocked.mkdir()
 		path, artifacts, doc = saved("--depfile", deps, status=1, target=blocked)
@@ -4071,6 +4086,28 @@ printf complete
 				or set(left.iterdir()) != {left / "extra"} or (left / "extra/unknown").read_bytes() != b"sentinel"):
 			# Never recurse into foreign names, and fail before publication.
 			sys.exit(f"native_workspace: unsafe cleanup: {result}")
+
+		occupied = base / "occupied"
+		occupied.mkdir()
+		target = occupied / "answer.bc"
+		target.write_bytes(b"prior")
+		tool.write_text("""#!/bin/sh
+set -eu
+# An untracked file already occupies the planned complete name.
+set -- "$OUTDIR"/.xllc-*
+test "$#" = 1
+printf sentinel >"$1/assembled.bc"
+exec "$REAL_AS" -o -
+""")
+		result = subprocess.run([driver, "build", src, "-o", target, "--depfile", deps], cwd=base,
+			env={**os.environ, "LLVM_BIN": str(base), "OUTDIR": str(occupied),
+				"REAL_AS": str(Path(shutil.which(str(llvm / "llvm-as"))).absolute())}, capture_output=True, timeout=20)
+		left, = occupied.glob(".xllc-*")
+		if (result.returncode != 1 or b"output_publish_failed" not in result.stderr or os.fsencode(left) not in result.stderr
+				or target.read_bytes() != b"prior" or deps.read_bytes() != b"old dependency rule"
+				or set(left.iterdir()) != {left / "assembled.bc"} or (left / "assembled.bc").read_bytes() != b"sentinel"):
+			# Promotion may only claim an absent name, even if the spelling is predictable.
+			sys.exit(f"native_workspace: replaced unexpected entry: {result}")
 
 		src.write_bytes(b'define i32 @main() { &ret ~missing }\n')
 		path, artifacts, doc = saved(status=1)
