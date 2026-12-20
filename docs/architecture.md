@@ -218,6 +218,12 @@ Centralize label, branch, conditional branch, return and unreachable emission. K
 
 Swap the two destinations for a negated condition. Keep a pending false label distinct from the final end across an `&elif` chain. Restore mutable bindings on every arm and loop-body exit. Defer cleanup generation. Raw terminators and labels require structural recognition inside extended functions. Do not try to repair arbitrary malformed LLVM.
 
+### Native branch regions
+
+Implement the [lexical region rules](language.md#native-branches-and-lexical-regions) with one current region ID and a monotonically increasing fresh-ID counter per transformed function. Start at the function root. Save the active ID alongside each recursive binding mark, enter each arm or loop body with a fresh ID and restore the saved ID on return. Advance to another fresh ID after registering a local mutable binding or reference. Never rewind the counter. Native labels do not change the ID.
+
+For native transfers record the region required by the first reference or label definition. Compare every subsequent reference and definition against it. Retain the relevant source spans to identify the branch, target and conflicting boundary in diagnostics. Decode quoted names and distinguish numeric slots from quoted digit names. Keep this check separate from sparse SSA annotation lookup. A `phi` predecessor is not a branch destination. Compiler-generated structured transfers are controlled by the emitter and exempt from native edge checks. No edge list or control-flow graph is required.
+
 ## Stage 2 failure handling
 
 Represent expected absence with a predicate, null or a suitable sentinel. For operations that can fail, return `i1` and write results through `&ref` parameters. Callers may consume those outputs only on success. Report an actionable error once where the cause is understood. A diagnostic helper can return false directly. Callers propagate quietly with [`&try`](language.md#boolean-propagation).
