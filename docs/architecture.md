@@ -69,6 +69,14 @@ Recognize module, function and structured block boundaries only in structural co
 
 Type handling recognizes raw LLVM spellings, named struct references, annotated pointers, fixed arrays and reference-only unbounded arrays. Retain the source type separately from its lowered spelling. For example `ptr(ptr(i8))` lowers to `ptr` but dereferencing once still yields a `ptr(i8)` object.
 
+### Lexical facts for expansion
+
+[I8](https://github.com/jacogr/xllc/issues/33) owns the pass 1 summary. During the existing balanced body walk, retain a conservative body expansion flag and a collision-free local prefix depth. Observe tokens even in nested groups. Ignore comments and ordinary string contents. A possible extension is enough to disable direct copying. Leave statement interpretation, binding validation and instruction errors to pass 2. Inspection still accepts a balanced body with an invalid expression.
+
+Use `xllc.` by default. For names starting with `xllc` followed by zero or more underscores and a dot, choose a depth greater than every observed underscore count. Include parameters, decoded quoted identifiers, labels and potential names derived by unpacking. Apply the same rule to the separate `.xllc.` global family across all files, including raw regions. Retain the depth and construct the prefix only when needed.
+
+Signature collection adds independent header rewrite and entry prologue flags. Copy an unchanged definition in full. If only the header changes, preserve the original body. Use the function emitter when entry work or a body candidate requires it. A false positive must still preserve ordinary LLVM exactly. Reuse these facts at E1 and E3 without a second naming scan.
+
 ## Pass 2 — emit the module
 
 Walk the ordered index. Copy the raw gap before each item and the final suffix exactly once. Reuse pass 1's parsed headers and fields. Lower managed declarations and global initializers, preserve unextended spans and expand function bodies independently. Buffer the module in memory with separate current-function sections so declarations discovered late can contribute allocas to the entry block. Assemble the function in this order.
@@ -80,9 +88,42 @@ Walk the ordered index. Copy the raw gap before each item and the final suffix e
 
 Append private literal globals in encounter order with a separating newline. Count decoded bytes and preserve stable escaping. A separate constant per occurrence is sufficient. Keep original spans for errors. Optional source comments or line mapping must not alter raw pass-through.
 
+### Emitter lifetime and cleanup
+
+Create a `%ModuleEmitter` for one expansion. Borrow the resolved module, source manager and diagnostics from the compilation context. Own the committed output section, deferred literal section and next literal number. Keep emission state out of `inspect`.
+
+Create a fresh `%FunctionEmitter` for each transformed definition. Pass direct references to the module, current function, sources and diagnostics. Give the worker a copy of the next literal number. Only the owning wrapper needs access to the parent emitter. A function proven to require no changes can be copied directly with an exact source mapping.
+
+| Function-local state | Lifetime rule |
+|---|---|
+| Arena | Store generated names, persistent operand spellings and generated type descriptors at stable addresses until commit or discard. |
+| Scratch buffer | Copy any needed bytes before reset or growth. |
+| Bindings, scope marks, block frames and names | Start fresh for each definition. Retain indices across growth. Track the current block's termination separately. |
+| Mapped output | Stage the header, allocations, prologue, body and literal globals privately. |
+
+The wrapper zero-initializes the emitter in its final location. All owned containers must be safe to destroy from their empty state. A worker can use `&try` during preparation, header and body expansion and final checks. The wrapper saves its result and always reaches cleanup.
+
+On success append completed sections in order, rebasing mappings into module-owned storage. Append staged globals to the deferred literal section and commit the updated counter. On failure publish none of these. Keep diagnostics by copying any generated messages or suggestions into diagnostic-lifetime storage. Source spans remain valid through rendering.
+
+Release output sections, growable collections and scratch storage before destroying the function arena. No pointers into that arena may survive. After a recoverable failure resume at the next indexed function and withhold the final artifact. Start with destruction per function and measure before introducing storage reuse.
+
+### Generated identifiers
+
+Keep the bootstrap's reserved spellings confined to Stage 1. For each transformed native definition choose a deterministic prefix unused by source locals and block labels. Both share one namespace. Include header parameters, references and forward uses. Compare decoded names for quoted identifiers, including hex escapes. Ignore comments and ordinary string contents.
+
+Use a default prefix such as `xllc.` and a fresh variant on collision. Generate explicitly named results such as `%xllc.1` and block names such as `xllc.if.1` from distinct families with function-lifetime counters. Keep label names bare until printing the definition or branch operand. Never reset counters on scope exit. Select a separate collision-free prefix for literal globals across the entire composed module.
+
+Preserve user identifiers, implicit entry blocks and raw instructions. Never number generated values or blocks with LLVM numeric slots. Name even discarded non-void shorthand call results. Leave numeric slot validation to LLVM. Source-visible `&unpack` bindings have fixed spellings. Diagnose conflicts with definitions and labels while permitting references to the extracted values.
+
+Test occupied prefixes including escaped names, a numbered parameter and implicit entry block, numeric labels, discarded calls and a conflicting unpacked field. Exercise existing global names in included files.
+
 ### Resolve before reading
 
-A binding or intermediate path denotes either a typed SSA value or typed storage with an LLVM address. A bare unannotated LLVM operand can flow through without a source type. Require type information at the first access that needs it.
+Keep two distinct descriptors. `%Storage` pairs `type: ptr(%Type)` for the stored object with `address: %Str` for its LLVM address. `%Value` pairs the value's type with `value: %Str` for the materialized operand. Borrow stable type descriptors and spellings for the required lifetime. A bare unannotated LLVM operand can flow through without a source type. Require type information at the first access that needs it.
+
+Walk a path left to right with one current storage descriptor. A mutable binding supplies storage directly. For an annotated SSA pointer consume its first index or dereference using the pointer value itself. The result is storage. Each subsequent step updates the object type and address. A stored pointer must be loaded to traverse it. Struct fields, fixed arrays and reference views require no intermediate aggregate load.
+
+Resolve the address at the required evaluation point and defer only the final read. In `~items[~i] = @next(&~i)` capture the destination before invoking the call. A store or address request consumes the resolved address directly. Load each mutable value use independently, even within one instruction. Local `&ref` captures an address once. Never retain a lazy path that could recompute indices or follow a replaced pointer.
 
 | Operation | Expansion |
 |---|---|
@@ -101,7 +142,7 @@ For `~ctx.variables[~i].name`, first locate the pointer field. Load that pointer
 
 ### Propagate explicit type information
 
-Distinguish unknown SSA results from known opaque pointers. Propagate source annotations from calls, snapshots, addresses and unpacked fields. Stage 2 compares known types before erasure using the [compatibility rules](language.md#annotation-propagation-and-compatibility). Only a top-level opaque pointer acts as a wildcard. Local `&ref` can explicitly reinterpret a pointer. Reference arguments follow ordinary address compatibility. Use a zero-index identity GEP if an address definition needs a new SSA name without another calculation.
+Distinguish unknown SSA results from known opaque pointers. Propagate source annotations from calls, snapshots, addresses and unpacked fields. Stage 2 compares known types before erasure using the [compatibility rules](language.md#annotation-propagation-and-compatibility). Only a top-level opaque pointer acts as a wildcard. Local `&ref` can explicitly reinterpret a pointer. Reference arguments follow ordinary address compatibility. Give the final load or GEP the requested SSA destination where possible. Use a zero-index identity GEP if an address definition needs a new SSA name without another calculation.
 
 Lower `&sizeof(T)` to the [allocation-size expression](language.md#allocation-size) after erasing annotations on `T`. Leave layout to the target toolchain. A named result uses equivalent instructions so the emitter never tries to assign a bare constant to an SSA name.
 
@@ -137,6 +178,23 @@ Represent expected absence with a predicate, null or a suitable sentinel. For op
 Keep resource ownership in a wrapper that calls a fallible worker, releases resources on either outcome and returns its status. Stop the affected operation on I/O failure. Centralize fatal handling for allocation failure, capacity overflow and broken internal invariants.
 
 For recoverable source errors resume at a known declaration or indexed function boundary. Discard partial function output and reset local state. Withhold the final artifact if any errors occurred.
+
+## Mapped output sections
+
+Pair each growable byte buffer with an ordered source map. Use separate sections for the function header, entry allocations, parameter prologue and body. Stage generated literal globals until their originating function succeeds. Commit completed sections in emission order to module-owned storage before releasing function-local memory. Discard failed sections and retain diagnostics.
+
+Each mapping starts at a section-relative byte offset and extends to the next start or the section end. Cover all emitted bytes. Skip empty writes. Provide three write operations and one section append operation.
+
+| Operation | Mapping |
+|---|---|
+| `@section.source` | Copy unchanged bytes. Translate an offset by the same displacement into the original span. |
+| `@section.generated` | Associate replacement bytes or a prerequisite instruction with the entire originating span. |
+| `@section.synthetic` | Mark bytes without a meaningful source origin for generated-IR reporting. |
+| `@section.append` | Copy bytes and rebase incoming offsets by the previous destination length. |
+
+Coalesce contiguous exact ranges from the same file, adjacent generated ranges with identical origins and adjacent synthetic ranges. For a rewritten operand preserve the exact prefix and suffix. Map both its generated temporary use and its prerequisite load to the operand span. Hoisted allocations retain the declaration origin.
+
+Index line starts in the final output. Convert a located LLVM diagnostic to a byte offset using the tool's position conventions, binary-search the map, then use the source manager and existing diagnostic renderer. Keep generated locations explicit for unmappable errors and preserve verifier messages without locations. Exercise tabs, UTF-8, CRLF and EOF boundaries. Keep mapping internal and use the same emission path for `expand`, `check` and `build`.
 
 ## Tool boundary
 
