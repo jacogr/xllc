@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # XLLC bootstrap design
 
-XLLC extends textual LLVM IR. Write ordinary LLVM for the computation and use XLLC for storage, addressing, calls and structured control flow. The expansion is readable `.ll` that can be assembled by an unmodified `llvm-as`.
+XLLC source files use `.xlls` and extend textual LLVM IR. Write ordinary LLVM for the computation and use XLLC for storage, addressing, calls and structured control flow. The expansion is readable `.ll` that can be assembled by an unmodified `llvm-as`.
 
 This is a design for review. The examples describe intended behaviour. There is no compiler in this checkout yet.
 
@@ -32,7 +32,7 @@ Both implementations share the bootstrap subset. Stage 2 can eventually accept m
 
 The language document takes precedence over examples. The following **proposed defaults** close gaps for test planning and can be changed before implementation.
 
-- Use `.xll` for examples, a single input module, UTF-8 source bytes and a 64-bit host for the initial libc workload. Slice lengths are always `i64` independently of the host.
+- Use a single input module, UTF-8 source bytes and a 64-bit host for the initial libc workload. Slice lengths are always `i64` independently of the host.
 - Keep extended statements and extended headers on one logical line initially. Keep braces on the lines shown in the examples. Raw LLVM quoted text may span lines.
 - Use explicit addresses for reference arguments, one function-wide namespace for SSA names and lexical scopes without shadowing for mutable names.
 - Use `&ret` and explicit `&unpack`. An annotated aggregate does not create hidden field names. Assign a shorthand call to an SSA temporary before using it inside a raw LLVM instruction. Resolve assignment destinations before evaluating the RHS.

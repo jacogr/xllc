@@ -60,7 +60,7 @@ Use ordinary LLVM declarations and libc where appropriate. Source slices borrow 
 
 ## First extension after the initial subset
 
-Add `&include "relative/path.xll"` when the Stage 2 source first warrants splitting. Resolve source composition before declaration collection so every file contributes to the same module. Preserve origin spans and deterministic ordering. Decide path roots, duplicate treatment, cycle errors and include-chain diagnostics then. Add support to Stage 1 before Stage 2 sources depend on it. Until then use one source module.
+Add `&include "relative/path.xlls"` when the Stage 2 source first warrants splitting. Resolve source composition before declaration collection so every file contributes to the same module. Preserve origin spans and deterministic ordering. Decide path roots, duplicate treatment, cycle errors and include-chain diagnostics then. Add support to Stage 1 before Stage 2 sources depend on it. Until then use one source module.
 
 ## Deferred decisions
 
