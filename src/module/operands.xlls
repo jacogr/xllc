@@ -1,0 +1,174 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../diagnostics/diagnostic.xlls"
+&include "../lib/str.xlls"
+&include "../source/scanner.xlls"
+&include "../source/span.xlls"
+&include "edits.xlls"
+&include "emitter.xlls"
+&include "storage.xlls"
+&include "type.xlls"
+
+; The policy belongs to one instruction. Delimiter depths keep restrictions
+; local to an attribute, constant expression or metadata argument.
+&enum Operand { Materialize, Direct, Constant }
+%Operand.Policy = &type {
+	mode: i32, selector: i1, group: i64, metadata: i64, immediate: i1
+}
+
+; Match complete words in a space-separated vocabulary, never a sigil name.
+define internal i1 @operand.member(&unpack %Str %word, &unpack %Str %names) {
+	; Empty predecessors have no opcode or attribute meaning.
+	&if icmp eq i64 %word.len, 0 { &ret false }
+	; Quoted identifiers, numbers and punctuation cannot introduce an opcode.
+	&if icmp uge i8 &(sub i8 %word.data[0], 'a'), 26 { &ret false }
+	~start: i64 = 0
+	; Each candidate ends at the next separator or the end of the vocabulary.
+	&while icmp ult i64 ~start, %names.len {
+		%rest = @str.slice(%names, ~start, %names.len)
+		%width = @str.find_byte(%rest, ' ')
+		; The last candidate has no trailing separator.
+		&if icmp eq i64 %width, -1 { &ret @str.equal(%word, %rest) }
+		%end = add i64 ~start, %width
+		; A complete match identifies the keyword independent of nearby trivia.
+		&if @str.equal(%word, @str.slice(%names, ~start, %end)) { &ret true }
+		~start = add i64 %end, 1
+	}
+	&ret false
+}
+
+; A constant expression wraps the operands in parentheses after any flags.
+; Only look ahead at the current statement, without moving the real cursor.
+define internal i1 @operand.constant(&ref %Scanner ~scan, %Str %word, i1 %bounded) {
+	; Ordinary calls and memory instructions cannot be constant expressions.
+	&if !@operand.member(%word, &s"getelementptr bitcast addrspacecast inttoptr ptrtoint trunc zext sext add sub mul shl lshr ashr and or xor icmp fcmp select extractelement insertelement shufflevector") { &ret false }
+	~pos: i64 = ~scan.pos
+	; Flags between a GEP opcode and its operand group are part of the expression.
+	&while icmp ult i64 ~pos, ~scan.end {
+		%byte = ~scan.data[~pos]
+		; A grouped operand list distinguishes the expression from an instruction.
+		&if icmp eq i8 %byte, '(' { &ret true }
+		; A bounded expression may span lines even when rescanned without its outer group.
+		&if %bounded {
+			; A comment may contain misleading parentheses or modifier names.
+			&if icmp eq i8 %byte, ';' {
+				; Leave LF for the same continuation rule as a blank line.
+				&while icmp ult i64 ~pos, ~scan.end {
+					; A final comment can also end at the scan boundary.
+					&if icmp eq i8 ~scan.data[~pos], '\0A' { &break }
+					~pos = add i64 ~pos, 1
+				}
+				&continue
+			}
+			; The enclosing range already excludes any subsequent logical line.
+			&if icmp eq i8 %byte, '\0A' {
+				~pos = add i64 ~pos, 1
+				&continue
+			}
+		}
+		; Skip horizontal trivia within the logical line.
+		&if icmp ne i64 &(@str.find_byte(&s" \09\0D\0B\0C", %byte)), -1 {
+			~pos = add i64 ~pos, 1
+			&continue
+		}
+		%start = ~pos
+		; Read one complete modifier without swallowing the next delimiter.
+		&while icmp ult i64 ~pos, ~scan.end {
+			; The first non-word byte belongs to the next unit.
+			&if !@scanner.word(~scan.data[~pos]) { &break }
+			~pos = add i64 ~pos, 1
+		}
+		~flag: %Str
+		~flag.data = &~scan.data[%start]
+		~flag.len = sub i64 ~pos, %start
+		; A type, delimiter or newline cannot introduce a constant-expression flag.
+		&if !@operand.member(~flag, &s"inbounds nusw nuw nsw exact disjoint samesign") { &ret false }
+	}
+	&ret false
+}
+
+; Observe only original tokens, including groups around ordinary call arguments.
+define internal void @operand.observe(&ref %Operand.Policy ~policy, &ref %Scanner ~scan, i32 %kind, i8 %byte, %Str %word) {
+	; A closing delimiter restores the policy outside its protected group.
+	&if icmp ult i64 ~scan.depth, ~policy.group { ~policy.group = 0 }
+	; Metadata parameters end at their argument separator or closing parenthesis.
+	&if icmp ne i64 ~policy.metadata, 0 {
+		%level = add i64 ~scan.depth, 1
+		; Ignore commas nested inside metadata.
+		&if or i1 &(icmp ult i64 %level, ~policy.metadata), &(and i1 &(icmp eq i64 %level, ~policy.metadata), &(icmp eq i8 %byte, ',')) {
+			~policy.metadata = 0
+		}
+	}
+	; A top-level opcode controls the whole instruction or switch selector.
+	&if icmp eq i64 ~scan.depth, 0 {
+		; Phi inputs must already be available on their predecessor edges.
+		&if @str.equal(%word, &s"phi") { ~policy.mode = &Operand.Direct }
+		; Only the selector can have prerequisites before a switch.
+		&if @str.equal(%word, &s"switch") { ~policy.selector = true }
+		; Destinations and the case list follow the first outer comma.
+		&if and i1 ~policy.selector, &(icmp eq i8 %byte, ',') { ~policy.mode = &Operand.Constant }
+		; Exceptional transfers and pads can only substitute known literals.
+		&if @operand.member(%word, &s"invoke callbr indirectbr catchswitch catchret cleanupret catchpad cleanuppad landingpad resume unreachable") {
+			~policy.mode = &Operand.Constant
+		}
+	}
+	; A metadata marker or argument constrains its whole operand.
+	&if or i1 &(icmp eq i8 %byte, '!'), &(@str.equal(%word, &s"metadata")) {
+		; Preserve an outer metadata boundary through nested nodes.
+		&if icmp eq i64 ~policy.metadata, 0 { ~policy.metadata = add i64 ~scan.depth, 1 }
+	}
+	; Keep an enclosing protected group until its matching close.
+	&if icmp ne i64 ~policy.group, 0 { ret void }
+	; The scanner has already increased depth on an opening delimiter.
+	&if icmp eq i32 %kind, &Token.Open {
+		; Aggregate constants and types cannot contain runtime instructions.
+		&if icmp ne i64 &(@str.find_byte(&s"{<", %byte)), -1 { ~policy.group = ~scan.depth }
+		; A phi's brackets contain direct operands, other lists require constants.
+		&if and i1 &(icmp eq i8 %byte, '['), &(icmp ne i32 ~policy.mode, &Operand.Direct) { ~policy.group = ~scan.depth }
+		; Attribute arguments and constant expressions introduce no evaluation site.
+		&if and i1 &(icmp eq i8 %byte, '('), ~policy.immediate { ~policy.group = ~scan.depth }
+	}
+	; Pending group restrictions survive recognized constant-expression flags.
+	&if !@operand.member(%word, &s"inbounds nusw nuw nsw exact disjoint samesign") {
+		~policy.immediate = @operand.member(%word, &s"align alignstack allocsize dereferenceable dereferenceable_or_null byval byref sret preallocated elementtype range addrspace captures initializes memory vscale_range nofpclass")
+		; A parenthesized constant expression is one operand of this instruction.
+		&if @operand.constant(&~scan, %word, true) { ~policy.immediate = true }
+	}
+	ret void
+}
+
+; Validate the insertion point before allocating a name or emitting a load.
+define internal i1 @operand.allow(&ref %Operand.Policy ~policy, &ref %Diagnostics ~items, %Span %site, %Str %previous, i1 %address) {
+	%constant = or i1 &(icmp ne i64 ~policy.group, 0), &(icmp ne i64 ~policy.metadata, 0)
+	; Bare alignment operands lack enclosing attribute delimiters.
+	%attribute = @operand.member(%previous, &s"align alignstack immarg")
+	; Literal tokens take a separate substitution path and never reach this check.
+	&if or i1 %constant, &(or i1 %attribute, &(icmp eq i32 ~policy.mode, &Operand.Constant)) {
+		&ret @diagnostics.error(&~items, %site, &s"constant_operand_required", &s"this position requires a constant operand", &s"use a literal or a native constant expression")
+	}
+	; A captured address is already available without splitting a phi group.
+	&if and i1 &(icmp eq i32 ~policy.mode, &Operand.Direct), &(xor i1 %address, true) {
+		&ret @diagnostics.error(&~items, %site, &s"direct_operand_required", &s"phi input would require a prerequisite instruction", &s"define an explicit SSA value on the incoming path")
+	}
+	&ret true
+}
+
+; Consume exactly one nested site at the current delimiter depth. A nested
+; instruction owns a fresh operand policy and its own replacement stack mark.
+define internal i1 @operand.nested(&ref %FunctionEmitter ~work, &ref %Edits ~edits, &ref %Scanner ~scan, %Span ~site) {
+	%depth = ~scan.depth
+	~token: %Token
+	; The caller has seen the ampersand and verified the adjacent opener.
+	&while true {
+		; The shared scanner keeps quoted parentheses and comments inert.
+		&try @scanner.next(&~scan, &~token)
+		; The matching closer restores the enclosing depth.
+		&if icmp eq i64 ~scan.depth, %depth { &break }
+	}
+	~site.end = ~token.span.end
+	~value: %Value
+	; Do not propagate the result constraint of the enclosing instruction.
+	&try @value.materialize(&~work, ~site, null, zeroinitializer, &~value)
+	&ret @edits.replace(&~edits, ~site, ~value.value)
+}

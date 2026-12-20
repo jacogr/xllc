@@ -13,6 +13,7 @@
 &include "functions.xlls"
 &include "literals.xlls"
 &include "module.xlls"
+&include "operands.xlls"
 &include "parameters.xlls"
 &include "scalar.xlls"
 &include "storage.xlls"
@@ -70,7 +71,9 @@ define internal i1 @emit.symbol(&ref %Emission ~ctx, %Span %site, &unpack %Str %
 ; Edit only syntax that needs rewriting. Leave ordinary opcodes, attributes,
 ; strings, quoted identifiers and native calls to LLVM.
 define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Scanner ~scan, ptr(%FunctionEmitter) %work) {
+	%initial = ~scan.pos
 	~token: %Token
+	~policy: %Operand.Policy = zeroinitializer
 	~before: %Str = zeroinitializer
 	~previous: %Str = zeroinitializer
 	~site: %Span = zeroinitializer
@@ -108,6 +111,26 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 			&if icmp ne i64 %cursor, ~edits.pending.start { &continue }
 		}
 		%word = @span.bytes(~edits.files, ~token.span)
+		; Nested instruction groups were opaque to the outer logical-line scan.
+		&if and i1 ~edits.result, &(icmp eq i64 ~scan.depth, 0) {
+			; Never permit another assignment inside a materialized expression.
+			&if icmp eq i8 %byte, '=' { &ret @emit.unsupported(~scan.diagnostics, ~token.span) }
+			; A result-producing expression cannot contain another bare opcode.
+			&if icmp ne i64 ~token.span.start, %initial {
+				%transfer = or i1 &(@scalar.edge(%word)), &(@operand.member(%word, &s"phi landingpad catchpad cleanuppad"))
+				; Recognize atomic modifiers and grouped constant operands.
+				&if or i1 %transfer, &(@scalar.opcode(%word)) {
+					%volatile = and i1 &(@str.equal(~previous, &s"volatile")), &(@str.equal(~before, &s"atomicrmw"))
+					%atomic = or i1 %volatile, &(@str.equal(~previous, &s"atomicrmw"))
+					%tail = and i1 &(@str.equal(%word, &s"call")), &(@operand.member(~previous, &s"tail notail"))
+					%part = or i1 %atomic, &(or i1 %tail, &(@operand.constant(&~scan, %word, true)))
+					; A second instruction cannot be moved ahead of the first.
+					&if !%part {
+						&ret @diagnostics.error(~scan.diagnostics, ~token.span, &s"mixed_storage_instructions", &s"multiple instructions in one expression", &s"put each instruction on a separate line")
+					}
+				}
+			}
+		}
 		; Only outer body tokens can define locals or unpack an aggregate.
 		&if and i1 &(icmp ne ptr %work, null), &(icmp eq i64 ~scan.depth, 0) {
 			; A local directive emits at the use site, never in the prologue.
@@ -146,15 +169,26 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 		}
 		; Only a staged instruction may emit loads before its source prefix.
 		&if icmp ne ptr ~edits.staged, null {
+			@operand.observe(&~policy, &~scan, ~token.kind, %byte, %word)
 			~address: i1 = false
-			; A bare ampersand can introduce a direct mutable address.
-			&if and i1 &(icmp eq i8 %byte, '&'), &(icmp ult i64 ~token.span.end, ~scan.end) {
+			~nested: i1 = false
+			; The two bare ampersand forms consume the complete following operand.
+			&if and i1 &(@str.equal(%word, &s"&")), &(icmp ult i64 ~token.span.end, ~scan.end) {
 				~address = icmp eq i8 ~scan.data[~token.span.end], '~'
+				~nested = icmp eq i8 ~scan.data[~token.span.end], '('
 			}
-			; Each scalar occurrence produces a distinct pending replacement.
-			&if or i1 ~address, &(icmp eq i8 %byte, '~') {
-				; The consumer will be replayed after its final prerequisite.
-				&try @storage.operand(%work, &~edits, &~scan, ~token.span, ~address)
+			; Visit every extension in source order before replaying this instruction.
+			&if or i1 ~nested, &(or i1 ~address, &(icmp eq i8 %byte, '~')) {
+				; Reject illegal prerequisites at the operand that requested them.
+				&try @operand.allow(&~policy, ~scan.diagnostics, ~token.span, ~previous, ~address)
+				; Nested instructions may grow the stack while outer edits are live.
+				&if ~nested {
+					; Replace the wrapper only after all of its children have completed.
+					&try @operand.nested(%work, &~edits, &~scan, ~token.span)
+				} &else {
+					; A scalar address can stay direct even on an incoming phi edge.
+					&try @storage.operand(%work, &~edits, &~scan, ~token.span, ~address)
+				}
 				~local = false
 				~call = false
 				~previous = zeroinitializer
@@ -201,6 +235,11 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 		; Count an opener at its parent depth, ignoring nested type arguments.
 		%outer = zext i1 &(icmp eq i32 ~token.kind, &Token.Open) to i64
 		&if and i1 ~native, &(icmp eq i64 ~scan.depth, %outer) {
+			; The outer call result follows any convention and return attributes.
+			; Nested argument groups and quoted names cannot supply this token.
+			&if and i1 ~edits.result, &(@str.equal(%word, &s"void")) {
+				&ret @emit.unsupported(~scan.diagnostics, ~token.span)
+			}
 			; Direct callees and inline assembly consume the call even when the
 			; native result spelling is unfamiliar to the interface parser.
 			&if or i1 &(icmp eq i8 %byte, '@'), &(@str.equal(%word, &s"asm")) {
@@ -226,13 +265,13 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 
 ; Replay only this instruction's edits after its prerequisite loads. A result
 ; prefix belongs to the source RHS and must also wait for those loads.
-define private i1 @operand.replay(&ref %FunctionEmitter ~work, %Span %range, &unpack %Str %dest, i64 ~mark) {
+define private i1 @operand.replay(&ref %FunctionEmitter ~work, %Span %range, %Span %origin, &unpack %Str %dest, i64 ~mark) {
 	; RHS instructions need an explicit result, native instructions already own theirs.
 	&if icmp ne i64 %dest.len, 0 {
 		; Avoid assigning numeric slots to generated results.
-		&try @section.generated(&~work.body, %dest, %range)
+		&try @section.generated(&~work.body, %dest, %origin)
 		; Leave the original opcode and flags in the exact source gap.
-		&try @section.generated(&~work.body, &s" = ", %range)
+		&try @section.generated(&~work.body, &s" = ", %origin)
 	}
 	~edits: %Edits = zeroinitializer
 	~edits.out = &~work.body
@@ -246,25 +285,24 @@ define private i1 @operand.replay(&ref %FunctionEmitter ~work, %Span %range, &un
 		~mark = add i64 ~mark, 1
 	}
 	; Keep the exact suffix, including any nested closing delimiters.
-	&try @section.source(&~work.body, ~edits.files, ~edits.pending)
-	; The generated result is followed by the assignment's store.
-	&if icmp ne i64 %dest.len, 0 { &ret @section.synthetic(&~work.body, &s"\0A\09") }
-	&ret true
+	&ret @section.source(&~work.body, ~edits.files, ~edits.pending)
 }
 
 ; Isolate one instruction's pending replacements on both exit paths.
-define internal i1 @operand.rewrite(&ref %FunctionEmitter ~work, %Span %range, %Str %dest) {
+define internal i1 @operand.rewrite(&ref %FunctionEmitter ~work, %Span %range, %Span %origin, %Str %dest) {
 	%mark = ~work.replacements.len
 	~edits: %Edits = zeroinitializer
 	~edits.files = ~work.inputs.sources
 	~edits.out = &~work.body
 	~edits.pending = %range
 	~edits.staged = &~work.replacements
+	&unpack %dest
+	~edits.result = icmp ne i64 %dest.len, 0
 	~scan: %Scanner = @scanner.init(~work.inputs.sources, ~work.inputs.diagnostics, %range)
 	~ok: i1 = @emit.tokens(&~work.inputs, &~edits, &~scan, &~work)
 	@scanner.destroy(&~scan)
 	; An operand failure must never replay a partial instruction.
-	&if ~ok { ~ok = @operand.replay(&~work, %range, %dest, %mark) }
+	&if ~ok { ~ok = @operand.replay(&~work, %range, %origin, %dest, %mark) }
 	~work.replacements.len = %mark
 	&ret ~ok
 }
