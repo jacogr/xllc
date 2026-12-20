@@ -154,8 +154,8 @@ def type_info(text, reference=False):
 			output.extend((text[cursor:field.start], type_info(text[field])["llvm"]))
 			cursor = field.stop
 		info["llvm"] = b"".join(output) + text[cursor:]
-	elif text.startswith(b"[") and len(parts) == 1:
-		# Only a count followed by x makes this an owned array.
+	elif text.startswith((b"[", b"<")) and len(parts) == 1:
+		# Arrays and fixed vectors share a count followed by x.
 		inner = pieces(text, 1, len(text) - 1)
 		count = text[inner[0]]
 		prefix = 0
@@ -165,11 +165,14 @@ def type_info(text, reference=False):
 		elif count.isdigit() and len(inner) >= 3 and text[inner[1]] == b"x":
 			# Whitespace or comments can separate the two units.
 			prefix = 2
-		if prefix:
-			# Preserve count and spacing while erasing annotations inside the array.
+		if prefix or text.startswith(b"<"):
+			# Packed structs wrap the entire inner struct without a count prefix.
 			start, end = inner[prefix].start, inner[-1].stop
 			element = text[start:end]
-			info.update(element=element, llvm=text[:start] + type_info(element)["llvm"] + text[end:])
+			info["llvm"] = text[:start] + type_info(element)["llvm"] + text[end:]
+			if text.startswith(b"["):
+				# Only arrays support storage indexing through their element annotation.
+				info["element"] = element
 		elif reference:
 			# An unbounded view has no whole-value LLVM type.
 			info.update(element=text[inner[0].start:inner[-1].stop], llvm=None)

@@ -281,6 +281,10 @@ def sizeof():
 	for bits, stride in ((32, 12), (64, 24)):
 		# Only the pointer size and alignment vary between these two modules.
 		path.write_text(f'target datalayout = "e-p:{bits}:{bits}"\n' + """
+; Packed fields and fixed vector elements both require nested annotation erasure.
+@packed = constant i64 &sizeof(<{i8,ptr(i8)}>)
+@vector = constant i64 &sizeof(<2 x ptr(i8)>)
+
 ; Return the allocation stride as a constant expression.
 define i64 @direct() {
 	&ret &sizeof({ i8, ptr, i8 })
