@@ -2,21 +2,15 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "../lib/array.xlls"
-&include "../lib/buffer.xlls"
 &include "../lib/file.xlls"
-&include "../lib/index.xlls"
 &include "../lib/libc.xlls"
-&include "../lib/str.xlls"
+&include "input.xlls"
 
-; A live file ID and zero-based half-open byte range [start, end).
-; Callers provide 0 <= start <= end <= file length, including empty EOF spans.
-%Span = &type { file: i32, start: i64, end: i64 }
-
-; A nonempty site points to the directive that first loaded this file.
-; Each descriptor owns its immutable path, bytes and sorted line starts.
-%Source = &type { path: %Str, bytes: %Str, starts: ptr(i64), lines: i64, site: %Span }
-; File IDs are zero-based unsigned i32 indices. Only descriptor addresses move.
-%Sources = &type { data: ptr(%Source), len: i64, cap: i64, paths: %Index }
+; Borrow stable input views and own only line starts. The site records the
+; first source inclusion, which can differ from the first input request.
+%Source = &type { input: i64, path: %Str, bytes: %Str, starts: ptr(i64), lines: i64, site: %Span }
+; File IDs are zero-based unsigned i32 indices independent of input order.
+%Sources = &type { data: ptr(%Source), len: i64, cap: i64 }
 
 ; Index byte zero even for empty input. Each LF starts a line after it,
 ; including the empty line at EOF. CR in CRLF remains on the preceding line.
@@ -42,79 +36,54 @@ define internal i1 @source.index(&ref %Source ~src) {
 	&ret true
 }
 
-; Build an unpublished descriptor. The caller releases partial storage on failure.
-define private i32 @source.read(&ref %Source ~src, %Str %path) {
-	; Never let stdio silently truncate a length-delimited path.
-	&if icmp ne i64 &(@str.find_byte(%path, 0)), -1 { &ret &File.InvalidPath }
-	~name: %Buffer = zeroinitializer
-	; Copy the path so callers can immediately reuse their scratch space.
-	&if !@buffer.append(&~name, %path) { &ret &File.NoSpace }
-	; Terminate the owned path only for libc, excluding the zero from its view.
-	&if !@buffer.append_byte(&~name, 0) {
-		; No ownership transfer has occurred yet.
-		@buffer.destroy(&~name)
-		&ret &File.NoSpace
+; Register a snapshot once, leaving an input reusable after indexing failure.
+define internal i32 @sources.register(&ref %Sources ~files, &ref %Inputs ~inputs, i64 %input, %Span %site, &ref i32 ~id) {
+	%existing = ~inputs.data[%input].source
+	; Repeated requests preserve both the source ID and the original site.
+	&if icmp ne i64 %existing, -1 {
+		~id = trunc i64 %existing to i32
+		&ret &File.Ok
 	}
-	~src.path.data = ~name.data
-	~src.path.len = sub i64 ~name.len, 1
-	~content: %Buffer = zeroinitializer
-	%status = @file.read(~name.data, &~content)
-	; Transfer even partial bytes to the descriptor's single cleanup path.
-	~src.bytes = @buffer.view(&~content)
-	; Index only a completely read file.
-	&if icmp ne i32 %status, &File.Ok { &ret %status }
-	; Never publish a partial line index.
-	&if !@source.index(&~src) { &ret &File.NoSpace }
-	&ret &File.Ok
-}
-
-; Release all independent allocations, including partially initialized descriptors.
-define private void @source.destroy(&ref %Source ~src) {
-	@free(~src.path.data)
-	@free(~src.bytes.data)
-	@free(~src.starts)
-	ret void
-}
-
-; Append a complete source or return a File status without changing the output ID.
-define internal i32 @sources.load(&ref %Sources ~files, %Str %path, &ref i32 ~id) {
 	; Check representability before narrowing the next descriptor index.
 	&if icmp ugt i64 ~files.len, 4294967295 { &ret &File.NoSpace }
 	&ref ~slot_ptr: ptr = &~files.data
-	; Reserve first to avoid reading a file we cannot store. Reacquire descriptors even on failure.
+	; Reserve before allocating the line index. Only source descriptors can move here.
 	&if !@array.reserve(&~slot_ptr, &~files.cap, ~files.len, 1, &sizeof(%Source)) {
 		; No descriptor has been initialized yet.
 		&ret &File.NoSpace
 	}
 	~src: %Source = zeroinitializer
-	%status = @source.read(&~src, %path)
-	; Failed reads consume no ID and retain no partial allocations.
-	&if icmp ne i32 %status, &File.Ok {
-		@source.destroy(&~src)
-		&ret %status
-	}
-	~previous: i64
-	; Index the owned spelling, never the temporary path passed by the caller.
-	; Direct loads may repeat a path, but lookup always retains its first ID.
-	&if !@index.insert(&~files.paths, ~src.path, ~files.len, &~previous) {
-		; Failed indexing publishes neither the descriptor nor its ID.
-		@source.destroy(&~src)
+	~src.input = %input
+	~src.path = ~inputs.data[%input].path
+	~src.bytes = ~inputs.data[%input].bytes
+	~src.site = %site
+	; A failed index owns only its partial line starts.
+	&if !@source.index(&~src) {
+		@free(~src.starts)
 		&ret &File.NoSpace
 	}
 	~files.data[~files.len] = ~src
+	~inputs.data[%input].source = ~files.len
 	~id = trunc i64 ~files.len to i32
 	~files.len = add i64 ~files.len, 1
 	&ret &File.Ok
 }
 
-; Release descriptors before their containing array and invalidate all borrowed views.
+; Load a resolved path as source, registering even a previously data-only input.
+define internal i32 @sources.load(&ref %Sources ~files, &ref %Inputs ~inputs, %Str %path, %Span %site, &ref i32 ~id) {
+	~input: i64
+	%status = @inputs.load(&~inputs, %path, %site, &~input)
+	; Unreadable inputs must never acquire source metadata.
+	&if icmp ne i32 %status, &File.Ok { &ret %status }
+	&ret @sources.register(&~files, &~inputs, ~input, %site, &~id)
+}
+
+; Discard line indexes and borrowed views before releasing the input owner.
 define internal void @sources.destroy(&ref %Sources ~files) {
-	; Drop all borrowed keys before releasing the owning source paths.
-	@index.destroy(&~files.paths)
-	; Only the published prefix contains initialized descriptors.
+	; Only published descriptors own complete line indexes.
 	&while icmp ne i64 ~files.len, 0 {
 		~files.len = sub i64 ~files.len, 1
-		@source.destroy(&~files.data[~files.len])
+		@free(~files.data[~files.len].starts)
 	}
 	@free(~files.data)
 	~files = zeroinitializer

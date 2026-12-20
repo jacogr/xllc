@@ -11,7 +11,7 @@
 define internal i1 @module.prepare(&ref %Context ~ctx, %Str %path) {
 	; Keep original file bytes alive through output and diagnostics.
 	%loadStart = @system.monotonic_ns(~ctx.timing.clock)
-	%loaded = @include.load(&~ctx.sources, &~ctx.diagnostics, &~ctx.fragments, %path)
+	%loaded = @include.load(&~ctx.inputs, &~ctx.sources, &~ctx.diagnostics, &~ctx.fragments, %path)
 	@timing.stop(~ctx.timing.clock, %loadStart, &~ctx.timing.load)
 	; A failed include graph never reaches collection.
 	&try %loaded

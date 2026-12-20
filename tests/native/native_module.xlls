@@ -14,7 +14,7 @@
 ; Collect through production inclusion so every check uses original file IDs.
 define private i1 @test.collect(&ref %Context ~ctx, %Str %path) {
 	; A failed composition must not be indexed as a complete module.
-	&try @include.load(&~ctx.sources, &~ctx.diagnostics, &~ctx.fragments, %path)
+	&try @include.load(&~ctx.inputs, &~ctx.sources, &~ctx.diagnostics, &~ctx.fragments, %path)
 	&ret @module.collect(&~ctx)
 }
 

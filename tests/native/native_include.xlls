@@ -10,13 +10,16 @@
 ; Replay original spans so the runner can verify first-visit order and every gap.
 define private i1 @test.compose(&ref %Context ~ctx, %Str %root) {
 	; A failed traversal must not emit the partially composed prefix.
-	&try @include.load(&~ctx.sources, &~ctx.diagnostics, &~ctx.fragments, %root)
+	&try @include.load(&~ctx.inputs, &~ctx.sources, &~ctx.diagnostics, &~ctx.fragments, %root)
 	~i: i64 = 0
 	; Canonical lookups must retain file IDs after descriptor and index growth.
 	&while icmp ult i64 ~i, ~ctx.sources.len {
 		%path = ~ctx.sources.data[~i].path
-		; The temporary realpath result was freed before visiting children.
-		&try icmp eq i64 &(@index.find(&~ctx.sources.paths, %path)), ~i
+		%input = ~ctx.sources.data[~i].input
+		; A preloaded child can have an earlier input ID than its parent.
+		&try icmp eq i64 &(@index.find(&~ctx.inputs.paths, %path)), %input
+		; Source registration must map back to the original traversal order.
+		&try icmp eq i64 ~ctx.inputs.data[%input].source, ~i
 		~i = add i64 ~i, 1
 	}
 	~i = 0
@@ -33,10 +36,19 @@ define private i1 @test.compose(&ref %Context ~ctx, %Str %root) {
 
 ; Accept a root independent of the test process's working directory.
 define i32 @main(i32 %argc, ptr(ptr) %argv) {
-	; Require the runner to supply exactly one input path.
-	&if icmp ne i32 %argc, 2 { &ret 2 }
+	; Accept a root and optionally a resolved child to request as data first.
+	&if icmp ugt i32 &(sub i32 %argc, 2), 1 { &ret 2 }
 	~ctx: %Context = zeroinitializer
 	~path: %Str
+	; Prime the snapshot cache without assigning a source ID or marking a visit.
+	&if icmp eq i32 %argc, 3 {
+		~path.data = %argv[2]
+		~path.len = @strlen(~path.data)
+		~input: i64
+		%read = @inputs.load(&~ctx.inputs, ~path, zeroinitializer, &~input)
+		; Clear partial state even if the fixture was unavailable.
+		&if icmp ne i32 %read, &File.Ok { &ret @context.finish(&~ctx, 2) }
+	}
 	~path.data = %argv[1]
 	~path.len = @strlen(~path.data)
 	%ok = @test.compose(&~ctx, ~path)

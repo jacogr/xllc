@@ -1,0 +1,95 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../lib/array.xlls"
+&include "../lib/buffer.xlls"
+&include "../lib/file.xlls"
+&include "../lib/index.xlls"
+&include "../lib/libc.xlls"
+&include "../lib/str.xlls"
+
+; A live file ID and zero-based half-open byte range [start, end).
+; Callers provide 0 <= start <= end <= file length, including empty EOF spans.
+%Span = &type { file: i32, start: i64, end: i64 }
+
+; Own immutable allocations independently of the movable descriptor array.
+%Input = &type { path: %Str, bytes: %Str, site: %Span, source: i64, embedded: i1 }
+; The path index borrows owned keys and records first-request order.
+%Inputs = &type { data: ptr(%Input), len: i64, cap: i64, paths: %Index }
+
+; Build an unpublished descriptor. The caller releases partial storage on failure.
+define private i32 @input.read(&ref %Input ~src, %Str %path) {
+	; Never let stdio silently truncate a length-delimited path.
+	&if icmp ne i64 &(@str.find_byte(%path, 0)), -1 { &ret &File.InvalidPath }
+	~name: %Buffer = zeroinitializer
+	; Copy the path so callers can immediately reuse their scratch space.
+	&if !@buffer.append(&~name, %path) { &ret &File.NoSpace }
+	; Terminate the owned path only for libc, excluding the zero from its view.
+	&if !@buffer.append_byte(&~name, 0) {
+		; No ownership transfer has occurred yet.
+		@buffer.destroy(&~name)
+		&ret &File.NoSpace
+	}
+	~src.path.data = ~name.data
+	~src.path.len = sub i64 ~name.len, 1
+	~content: %Buffer = zeroinitializer
+	%status = @file.read(~name.data, &~content)
+	; Transfer even partial bytes to the descriptor's single cleanup path.
+	~src.bytes = @buffer.view(&~content)
+	&ret %status
+}
+
+; Release complete snapshots and unpublished partial reads through one path.
+define private void @input.destroy(&ref %Input ~item) {
+	@free(~item.path.data)
+	@free(~item.bytes.data)
+	ret void
+}
+
+; The caller resolves the spelling before lookup. Reuse the original snapshot
+; even when a later request has a different site or needs a source ID.
+define internal i32 @inputs.load(&ref %Inputs ~inputs, %Str %path, %Span %site, &ref i64 ~id) {
+	%found = @index.find(&~inputs.paths, %path)
+	; A hit neither reads the file again nor changes the first request.
+	&if icmp ne i64 %found, -1 {
+		~id = %found
+		&ret &File.Ok
+	}
+	&ref ~slot_ptr: ptr = &~inputs.data
+	; Reserve before reading so publication needs only an index insertion.
+	&if !@array.reserve(&~slot_ptr, &~inputs.cap, ~inputs.len, 1, &sizeof(%Input)) {
+		&ret &File.NoSpace
+	}
+	~item: %Input = zeroinitializer
+	~item.site = %site
+	~item.source = -1
+	%status = @input.read(&~item, %path)
+	; A failed read consumes neither an ID nor an index entry.
+	&if icmp ne i32 %status, &File.Ok {
+		@input.destroy(&~item)
+		&ret %status
+	}
+	~previous: i64
+	; Publish only owned keys once the bytes are complete.
+	&if !@index.insert(&~inputs.paths, ~item.path, ~inputs.len, &~previous) {
+		@input.destroy(&~item)
+		&ret &File.NoSpace
+	}
+	~inputs.data[~inputs.len] = ~item
+	~id = ~inputs.len
+	~inputs.len = add i64 ~inputs.len, 1
+	&ret &File.Ok
+}
+
+; Drop borrowed keys before their backing allocations, after all source users.
+define internal void @inputs.destroy(&ref %Inputs ~inputs) {
+	@index.destroy(&~inputs.paths)
+	; Only the published prefix owns storage.
+	&while icmp ne i64 ~inputs.len, 0 {
+		~inputs.len = sub i64 ~inputs.len, 1
+		@input.destroy(&~inputs.data[~inputs.len])
+	}
+	@free(~inputs.data)
+	~inputs = zeroinitializer
+	ret void
+}

@@ -44,7 +44,7 @@ Keep SSA and mutable keys separate. Give all generated blocks and result-produci
 
 ### Source composition
 
-Resolve [includes](language.md#source-inclusion) before collecting interfaces. Reuse the scanner's top-level boundaries to recognize complete directives. Walk dependencies in place with a per-module set of resolved paths. Insert each path before reading its dependencies. This handles diamonds and cycles with the same check.
+Resolve [includes](language.md#source-inclusion) before collecting interfaces. Reuse the scanner's top-level boundaries to recognize complete directives. Walk dependencies in place. The [input table](inputs.md#ownership-and-discovery) owns each resolved path and its bytes once. Register a separate source ID and line index before descending. A repeated source ID ends the visit, including diamonds and cycles. An input without a source ID still needs its first source visit.
 
 Python can join the resulting byte ranges once and index that buffer. Preserve newline boundaries around replacements. Stage 2 keeps the original buffers and an ordered sequence of file spans, recording the including directive for each first visit. Use those spans for both `inspect` and emission. On a missing file show the directive, attempted path and include chain. Keep a single module index and literal counter.
 

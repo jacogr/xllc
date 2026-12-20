@@ -113,11 +113,11 @@ define private i1 @test.borrowed(&ref %Diagnostics ~items) {
 define private i1 @test.worker(&ref %Context ~ctx, &ref %Buffer ~scratch, &ref %Arena ~local) {
 	~item: %Diagnostic = zeroinitializer
 	; Use different files to catch accidentally reusing the primary location.
-	&try icmp eq i32 &(@sources.load(&~ctx.sources, &s"build/decl.xlls", &~item.related.file)), &File.Ok
+	&try icmp eq i32 &(@sources.load(&~ctx.sources, &~ctx.inputs, &s"build/decl.xlls", zeroinitializer, &~item.related.file)), &File.Ok
 	~item.related.start = 0
 	~item.related.end = 3
 	; Both fixtures place a four-byte token at the same byte offset.
-	&try icmp eq i32 &(@sources.load(&~ctx.sources, &s"build/use.xlls", &~item.primary.file)), &File.Ok
+	&try icmp eq i32 &(@sources.load(&~ctx.sources, &~ctx.inputs, &s"build/use.xlls", zeroinitializer, &~item.primary.file)), &File.Ok
 	~item.primary.start = 8
 	~item.primary.end = 12
 
