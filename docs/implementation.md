@@ -47,7 +47,7 @@ Before translating the compiler, exercise the subset with small XLLC programs th
 | Symbol tables | Look up names by content, resolve a later declaration, restore lexical scope and avoid stale pointers after growth |
 | Driver and file I/O | Read input, report a located error, process `argv`, write expanded text and surface failures |
 
-Use ordinary LLVM declarations and libc where appropriate. Source slices borrow from a buffer kept alive through emission. A linear table is sufficient initially. No standard string type, mandatory allocator or runtime dependency for user programs follows from these choices.
+Use ordinary LLVM declarations and libc where appropriate. Source slices borrow from a buffer kept alive through emission. Use the [shared lookup index](inspect.md#shared-lookup-index) for paths, module names and constants. Keep small local tables linear. No standard string type, mandatory allocator or runtime dependency for user programs follows from these choices.
 
 ## Stage 2 — native compiler
 
@@ -85,7 +85,7 @@ Reuse applicable bootstrap fixtures through the existing runner. Assemble native
 
 ## Verification and self-hosting
 
-Share module preparation and emission across `expand`, `check` and `build`. Keep LLVM integration at the external tool boundary.
+Share module preparation and emission across `expand`, `check` and `build`. Keep LLVM integration at the external tool boundary. For optimized execution tests set the intended target layout before layout-dependent passes run. In I7 the LLVM 16 source fixture failed under standalone `opt -O2` with a 20-byte `%Span` stride instead of the host’s 24 bytes. Use the target toolchain’s layout and avoid hardcoded host sizes.
 
 | ID | Deliverable |
 |---|---|
