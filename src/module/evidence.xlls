@@ -22,7 +22,7 @@ define private i1 @evidence.call(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 	~call: %ResolvedCall
 	; Bound recursion even when the entire expression precedes emission.
 	&try @value.enter(&~work, %site)
-	%ok = @call.resolve(&~work, &~parts, %site, false, &~call)
+	%ok = @call.resolve(&~work, &~parts, %site, false, null, &~call)
 	~work.depth = sub i64 ~work.depth, 1
 	; A failed resolution has no result annotation to propagate.
 	&try %ok
@@ -32,7 +32,7 @@ define private i1 @evidence.call(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 
 ; Inspect only independent annotations without allocating names, evaluating
 ; indices or touching the pending replacement stack.
-define private i1 @evidence.operand(&ref %FunctionEmitter ~work, %Span %site, &ref %Value ~value, &ref i1 ~fallback) {
+define internal i1 @evidence.operand(&ref %FunctionEmitter ~work, %Span %site, &ref %Value ~value, &ref i1 ~fallback) {
 	~value = zeroinitializer
 	~parser: %Type.Parser = @type.init(~work.inputs.sources, ~work.inputs.diagnostics, &~work.arena)
 	~parts: %Type.Parts
@@ -158,6 +158,53 @@ define internal i1 @evidence.collect(&ref %FunctionEmitter ~work, &ref %Resolved
 	&ret true
 }
 
+; Match the successful result against one immediate consumer. Collect into
+; separate slots so a partial shape match cannot affect argument evidence.
+define internal i1 @evidence.destination(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, ptr(%Type) ~expected) {
+	; A fresh binding or a discarded result supplies no context.
+	&if icmp eq ptr ~expected, null { &ret true }
+	; A fixed result cannot determine any generic layout.
+	&if !~call.result[].has_variables { &ret true }
+	&ref ~env: %Substitution = &~call.env
+	%count = ~env.scope[].len
+	~i: i64 = 0
+	; Established arguments outrank the destination even when they conflict.
+	&while icmp ult i64 ~i, %count {
+		; Only a missing or provisional slot can benefit from a result match.
+		&if or i1 &(icmp eq ptr ~env.args[~i].typ, null), ~env.args[~i].provisional { &break }
+		~i = add i64 ~i, 1
+	}
+	; Leave ordinary compatibility checking to the consuming expression.
+	&if icmp eq i64 ~i, %count { &ret true }
+	~candidates: ptr(%TypeArgument) = @arena.alloc(&~work.arena, %count, &sizeof(%TypeArgument))
+	; Retain the actual destination subtrees through result substitution.
+	&try icmp ne ptr ~candidates, null
+	~i = 0
+	; A repeated result variable needs the same consistency check as an argument.
+	&while icmp ult i64 ~i, %count {
+		~candidates[~i] = zeroinitializer
+		~i = add i64 ~i, 1
+	}
+	; Unrelated constructors cannot establish a partial result layout.
+	&if !@type.accept(~call.result, ~expected, ~env.scope, ~candidates, ~expected[].span) { &ret true }
+	~i = 0
+	; Replace competing literal defaults only where the result provides evidence.
+	&while icmp ult i64 ~i, %count {
+		&ref ~arg: %TypeArgument = &~env.args[~i]
+		; Established arguments remain authoritative until the final result check.
+		&if or i1 &(icmp eq ptr ~arg.typ, null), ~arg.provisional {
+			; A repeated variable can only take one layout from the destination.
+			&if icmp ne ptr ~candidates[~i].conflict, null {
+				&ret @call.error(&~work, ~env.site, ~expected[].span, &s"incompatible_result_type", &s"the same result variable has incompatible destination types", &s"use matching types for repeated occurrences in the destination")
+			}
+			; Do not clear a default for a variable absent from the result.
+			&if icmp ne ptr ~candidates[~i].typ, null { ~arg = ~candidates[~i] }
+		}
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
 ; Report the two actual use sites, which may have identical LLVM spellings.
 define private i1 @evidence.conflict(&ref %FunctionEmitter ~work, &ref %TypeArgument ~arg, %Str %name) {
 	~work.scratch.len = 0
@@ -209,7 +256,7 @@ define internal i1 @evidence.complete(&ref %FunctionEmitter ~work, &ref %Substit
 			&try @buffer.append(&~work.scratch, &s"cannot infer type argument ")
 			; Use the callee's name even if a caller reuses the same letter.
 			&try @buffer.append(&~work.scratch, ~param.name)
-			&ret @call.error(&~work, ~env.site, ~param.span, &s"missing_type_arguments", @buffer.view(&~work.scratch), &s"add a complete type list or pass an argument with a known pointee type")
+			&ret @call.error(&~work, ~env.site, ~param.span, &s"missing_type_arguments", @buffer.view(&~work.scratch), &s"add a complete type list, annotate the destination or pass a typed argument")
 		}
 		; Bound variables forward runtime pairs. Fixed wrappers use target layout.
 		&try @type.layout(&~work, ~arg.typ, ~arg.origin, &~arg.layout.size, &~arg.layout.alignment, zeroinitializer)

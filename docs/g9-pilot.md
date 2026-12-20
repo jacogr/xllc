@@ -83,4 +83,8 @@ Run `make test TEST=native_erased` to check the native copy order and execute th
 
 ## Native G8 comparison
 
-Run `make test TEST=native_receivers` to compare the native LLVM output for the direct and receiver forms byte for byte. Both use the same binding records and append checks. The receiver form borrows the array for both append and growth, with the element layout inferred from the collection. The G9 fixture keeps the inferred local in the Python pilot.
+Run `make test TEST=native_receivers` to compare the native LLVM output for the direct and receiver forms byte for byte. Both use the same binding records and append checks. The receiver form borrows the array for both append and growth, with the element layout inferred from the collection.
+
+## Native G9 comparison
+
+Run `make test TEST=native_inferred_bindings` to compare the inferred snapshot in `collections.xlls` with the explicitly typed snapshot in `receiver.xlls`. Both produce identical native LLVM output and preserve the value across growth. The separate `generic_locals.xlls` fixture still uses the Python pilot for nested generic calls.

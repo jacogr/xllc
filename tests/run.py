@@ -387,7 +387,7 @@ def alias_errors():
 
 def generic_reserve():
 	"""Compare concrete and shared reserve paths on real compiler records."""
-	ir = run_example("collections", 0, "tests/fixtures/pilot", builder=bootstrap)
+	ir = run_example("collections", 0, "tests/fixtures/pilot", stderr=b"")
 	check_reserve(run_example("reserve", 0, "tests/fixtures/pilot", stderr=b""))
 	check_append(ir)
 	check_reserve(ir)
@@ -2008,7 +2008,7 @@ def native_expand_scalar():
 		(b"~x: i32 = ~x", b"unknown_binding"),
 		(b"~x: i32 = add i32 1, ~x", b"unknown_binding"),
 		(b"~x: ptr = &~x", b"unknown_binding"),
-		(b"~missing = ~rhs", b"unknown_binding"),
+		(b"~missing.field = ~rhs", b"unknown_binding"),
 		(b"~x: i32\n~x: i32 = ~missing", b"duplicate_binding"),
 		(b"~arg: i32", b"duplicate_binding"),
 		(b"~x: i32 = null", b"storage_type_mismatch"),
@@ -2412,7 +2412,7 @@ def native_expand_conditionals():
 		(b"&if %flag { &ret } &else { unreachable }\n ; blank\n &ret", b"instruction_after_terminator"),
 		(b"&ret\n unreachable", b"instruction_after_terminator"),
 		(b"&if %flag { &ret }", b"missing_terminator"),
-		(b"&if %flag { ~x: i32 = 0 }\n ~x = 1", b"unknown_binding"),
+		(b"&if %flag { ~x: i32 = 0 }\n ~x = ~x", b"unknown_binding"),
 		(b"&if %n { &ret }", b"condition_type_mismatch"),
 		(b"&if !!%flag { &ret }", b"invalid_condition"),
 		(b"&if { &ret }", b"missing_condition"),
@@ -2475,7 +2475,7 @@ def native_expand_loops():
 		(b"void", b"&while true { &ret }", b"missing_terminator"),
 		(b"void", b"&while true { &break\n &ret }", b"instruction_after_terminator"),
 		(b"void", b"&while true { &continue\n &ret }", b"instruction_after_terminator"),
-		(b"void", b"&while true { ~n: i32 = 1\n &break }\n ~n = 2", b"unknown_binding"),
+		(b"void", b"&while true { ~n: i32 = 1\n &break }\n ~n = ~n", b"unknown_binding"),
 		(b"void", b"&while true { br label %entry }\n &ret", b"native_region_mismatch"),
 		(b"void", b"&while true { br label %done }\ndone: &ret", b"native_region_mismatch"),
 		(b"void", b"br i1 %flag, label %inside, label %start\nstart:\n &while %flag { inside: &break }\n &ret",
@@ -2557,6 +2557,86 @@ def native_generic_evidence():
 		if result.returncode != 1 or result.stdout or b":6:" not in result.stderr or code.encode() not in result.stderr:
 			# An assembler failure cannot stand in for source validation.
 			sys.exit(f"native_generic_evidence: wrong diagnostic for {call}: {result}")
+
+
+def native_inferred_bindings():
+	"""Check local scope, destination evidence and single evaluation against explicit calls."""
+	driver = build / "xllc"
+	path = Path("tests/native/inferred_bindings.xlls")
+	ir = subprocess.check_output([driver, "expand", path], timeout=15)
+	source = build / "inferred-cases.xlls"
+	text = path.read_text().replace("= @obtain(", "= @obtain<i32>(").replace("&(@obtain(", "&(@obtain<i32>(")
+	text = text.replace("&ret @box(", "&ret @box<i32>(").replace("= @first(", "= @first<i32>(")
+	text = text.replace("= @pair(", "= @pair<i32, i16>(").replace("= @relay(", "= @relay<i32>(")
+	text = text.replace("&ret @readValue(", "&ret @readValue<U>(")
+	source.write_text(text)
+	if subprocess.check_output([driver, "expand", source], timeout=15) != ir:
+		# Resolving layouts from the destination must consume no names or instructions.
+		sys.exit("native_inferred_bindings: destination and explicit calls differ")
+	if ir.count(b"call i64 @index(") != 3 or ir.count(b"call ptr @obtain(") != 4:
+		# Discovery cannot execute a producer or an index on either side of the assignment.
+		sys.exit("native_inferred_bindings: missing or repeated effect")
+	output = build / "inferred-bindings.bc"
+	subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
+	if subprocess.run([llvm / "lli", output], timeout=15).returncode != 42:
+		# The runtime trace checks order, copy independence and active binding updates.
+		sys.exit("native_inferred_bindings: incorrect result")
+
+	pilot = Path("tests/fixtures/pilot")
+	inferred = subprocess.check_output([driver, "expand", pilot / "collections.xlls"], timeout=15)
+	if inferred != subprocess.check_output([driver, "expand", pilot / "receiver.xlls"], timeout=15):
+		# Inferring an erased local must preserve the independent pre-growth snapshot.
+		sys.exit("native_inferred_bindings: changed erased snapshot")
+	check_append(inferred)
+
+	header = """
+&generic T
+declare ptr(T) @make()
+&generic T
+declare T @pick(T, T)
+&generic T
+declare ptr(T) @id(ptr(T))
+&generic A, B
+%Pair = &type { left: ptr(A), right: ptr(B) }
+&generic A, B
+declare %Pair(A, B) @pair(ptr(A))
+&generic T
+declare %Pair(T, T) @same()
+
+; The unannotated arithmetic result cannot supply initializer evidence.
+define void @probe(ptr %opaque, i16 %small, i32 %wide, ptr(i16) %short) {
+ %raw = add i32 1, 2
+"""
+	for statement, code, site in (
+		("~x = ~x", "unknown_binding", "~x"),
+		("~x = &~x", "unknown_binding", "~x"),
+		("~x.field = true", "unknown_binding", "~x"),
+		("~x[0] = 4", "unknown_binding", "~x"),
+		("~x = null", "missing_initializer_type", "null"),
+		("~x = undef", "missing_initializer_type", "undef"),
+		("~x = poison", "missing_initializer_type", "poison"),
+		("~x = zeroinitializer", "missing_initializer_type", "zeroinitializer"),
+		("~x = { i32 1 }", "missing_initializer_type", "{ i32 1 }"),
+		("~x = add i32 1, 2", "missing_initializer_type", "add i32 1, 2"),
+		("~x = %raw", "missing_initializer_type", "%raw"),
+		("~x = @make()\n~y: ptr(i32) = ~x", "missing_type_arguments", "@make"),
+		("~x: ptr = @make()", "missing_type_arguments", "@make"),
+		("&ref ~x = %opaque", "missing_reference_type", "%opaque"),
+		("~x = true\n~x = i32 42", "storage_type_mismatch", "i32 42"),
+		("~x = %wide\n~x: i32 = 0", "duplicate_binding", "~x"),
+		("~x: %Pair(i32, i16) = @pair(%short)", "storage_type_mismatch", "@pair(%short)"),
+		("~x: %Pair(i32, i16) = @same()", "incompatible_result_type", "@same"),
+		("~x: ptr(i32) = @id(%short)", "storage_type_mismatch", "@id(%short)"),
+		("~x: i32 = @pick(%small, %wide)", "conflicting_type_arguments", "%wide"),
+		("~x: i32 = @pick<i16>(0, 1)", "storage_type_mismatch", "@pick<i16>(0, 1)"),
+	):
+		# A later declaration or an expected result cannot repair a conflicting use.
+		source.write_text(header + statement + "\nret void\n}\n")
+		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+		error, = report(result, 1)["diagnostics"]
+		if error["code"] != code or selected(source.read_bytes(), error["location"]) != site or not error.get("help"):
+			# Retain the problematic initializer or path alongside a concrete correction.
+			sys.exit(f"native_inferred_bindings: {statement}: {error}")
 
 
 def native_typed_operands():
@@ -5481,7 +5561,7 @@ def main():
 			constants, constants_errors, native_cli, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_forward, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_indirect, native_receivers, native_typed_operands, native_allocation,
+			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_indirect, native_receivers, native_typed_operands, native_inferred_bindings, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
