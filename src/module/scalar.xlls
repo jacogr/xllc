@@ -8,6 +8,7 @@
 &include "../source/scanner.xlls"
 &include "../source/span.xlls"
 &include "annotations.xlls"
+&include "assets.xlls"
 &include "bindings.xlls"
 &include "calls.xlls"
 &include "conditional.xlls"
@@ -154,6 +155,9 @@ define private i1 @value.expand(&ref %FunctionEmitter ~work, %Span %expr, ptr(%T
 		}
 		; A snapshot consumes its storage exactly once.
 		&try @storage.read(&~work, %expr, %address, %dest, &~out)
+	} &elif @str.equal(%word, &s"&embed") {
+		; A direct assignment or call argument must consume exactly one request.
+		&ret @asset.operand(&~work, &~parts.first[0], ~parts.span.end, true, &~out.value)
 	} &elif @constant.query(%word) {
 		~valid: i1 = false
 		; A missing argument has no second span to inspect.

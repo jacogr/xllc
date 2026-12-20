@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Inputs, dependencies and embedded assets
 
-OS guards, input ownership, command reports and both build depfile writers are implemented. Native pass 1 discovers literal assets. Backing globals and named byte constants are planned. Keep the existing source IDs, scanner and independently navigable diagnostics. The input inventory covers files actually read by the front end. Track explicit link objects and archives separately by path without loading their bytes. System libraries, implicit SDK inputs and tool binaries are outside this inventory.
+OS guards, input ownership, command reports and both build depfile writers are implemented. Native compilation discovers literal assets in pass 1 and emits shared backing globals. Named byte constants are planned. Keep the existing source IDs, scanner and independently navigable diagnostics. The input inventory covers files actually read by the front end. Track explicit link objects and archives separately by path without loading their bytes. System libraries, implicit SDK inputs and tool binaries are outside this inventory.
 
 ## Host guards
 
@@ -77,6 +77,12 @@ Python reuses its existing ordered include walk. The optional sidecar adds no la
 Stage depfiles only for successful full builds. Protect existing output on failure. Two independent renames cannot commit atomically together. Stage both first, retain the previous dependency file for rollback and publish the primary output last. If rollback fails invalidate the sidecar and force regeneration. Reject colliding output and sidecar paths.
 
 The [C track](bindings.md#discovery-and-lowering) shares disk inputs across declaration catalogues while keeping traversal state and declaration indices separate. Track explicit archives as link inputs only.
+
+## Literal assets
+
+Native global initializers and function operands accept `&embed "path"` and `&embed s"path"` for a contextual slice or `&embed z"path"` for a terminated pointer. For example, a three-byte file containing A, zero and B yields a slice of length three. All uses share one private four-byte array with a final zero. An empty file yields a zero-length slice and a one-byte array.
+
+The [asset emitter](../src/module/assets.xlls) looks up requests by source ID and byte offset. It uses the pass 1 snapshot and records backing storage only when a function or initializer commits. At module finalization it writes each required array once in input order. Python bootstrap sources continue to use inline strings.
 
 ## Named bytes
 

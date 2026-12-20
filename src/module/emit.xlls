@@ -9,6 +9,7 @@
 &include "../source/source.xlls"
 &include "../source/span.xlls"
 &include "annotations.xlls"
+&include "assets.xlls"
 &include "constants.xlls"
 &include "edits.xlls"
 &include "functions.xlls"
@@ -259,6 +260,12 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 				&if icmp eq ptr %owner, null { &ret @emit.unsupported(~scan.diagnostics, ~use) }
 				; Use the same decoded length in raw and managed operands.
 				&try @constant.bytes(%owner, ~use, %word, &~literal)
+			} &elif @str.equal(%word, &s"&embed") {
+				; Only initializers and definitions can commit a backing array.
+				&if icmp eq ptr %owner, null { &ret @emit.unsupported(~scan.diagnostics, ~use) }
+				; Replace the entire request, including its optional representation.
+				&try @asset.operand(%owner, &~use, ~scan.end, false, &~literal)
+				~scan.pos = ~use.end
 			} &elif @constant.query(%word) {
 				; Layout queries consume exactly one balanced type group.
 				&if icmp eq ptr %owner, null { &ret @emit.unsupported(~scan.diagnostics, ~use) }
@@ -604,6 +611,8 @@ define private i1 @emit.item(&ref %ModuleEmitter ~parent, &ref %Decl ~item, ptr(
 
 ; Advance both cursors in include order, preserving gaps after failed items.
 define internal i1 @emit.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
+	; Bind original asset requests before workers can stage operands.
+	&try @asset.prepare(&~out, &~ctx.inputs)
 	~out.inputs.module = &~ctx.module
 	~out.inputs.sources = &~ctx.sources
 	~out.inputs.diagnostics = &~ctx.diagnostics
@@ -661,6 +670,8 @@ define internal i1 @emit.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 			&try @section.synthetic(&~out.output, &s"\0Adeclare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1 immarg)\0A")
 		}
 	}
+	; Materialize committed snapshots once, after all definitions succeeded.
+	&try @asset.finish(&~out)
 	; Separate deferred globals from a possible trailing source comment.
 	&if icmp ne i64 ~out.literals.bytes.len, 0 {
 		; There is no original selection for this separator.
