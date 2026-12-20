@@ -3580,9 +3580,18 @@ define i32 @main() {
 				or error["location"]["range"] != [start, start + len(b'&embed "unused"')]):
 			# Unused asset errors precede all collection and preserve the old output.
 			sys.exit(f"native_named_bytes: missing unused input: {failure}")
+		vector = b'define void @f() {\n %a = alloca <vscale x &N x i32>\n ret void\n}\n&const N = '
+		root.write_bytes(vector + b'4')
+		ir, _ = run("expand")
+		if b"alloca <vscale x 4 x i32>" not in ir:
+			# A valid integer count must still expand in a raw scalable vector.
+			sys.exit(f"native_named_bytes: wrong scalable count: {ir!r}")
+		subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True)
 		for source, code in ((b'%A = &type { a: [&N x i8] }\n&const N = &s"12"', "invalid_symbolic_count"),
 				(b'declare void @f([&N x i8])\n&const N = &embed "nested/data"', "invalid_symbolic_count"),
 				(b'@a = global [&N x i8] zeroinitializer\n&const N = &"2"', "invalid_symbolic_count"),
+				(vector + b'&"4"', "invalid_symbolic_count"),
+				(vector + b'true', "invalid_symbolic_count"),
 				(b'&const N = &s"\\q"', "invalid_string_escape"),
 				(b'&const N = &embed "nested/data" extra', "invalid_constant"),
 				(b'&const N = &s"x" extra', "invalid_constant"),

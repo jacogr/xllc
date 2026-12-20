@@ -301,8 +301,10 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 				}
 			} &else {
 				~extent: i1 = false
-				; A bracket may introduce a native count or a phi operand.
-				&if or i1 &(@str.equal(~previous, &s"[")), &(@str.equal(~previous, &s"<")) {
+				%fixed = or i1 &(@str.equal(~previous, &s"[")), &(@str.equal(~previous, &s"<"))
+				%scalable = and i1 &(@str.equal(~before, &s"vscale")), &(@str.equal(~previous, &s"x"))
+				; Fixed and scalable counts precede x, unlike incoming phi operands.
+				&if or i1 %fixed, %scalable {
 					~extent = icmp eq i8 &(@path.follow(&~scan, true)), 'x'
 				}
 				; Validate native counts before staging a symbolic operand.
@@ -313,8 +315,9 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 		}
 		; Mutable storage requires a function instruction.
 		&if icmp eq i8 %byte, '~' { &ret @emit.unsupported(~scan.diagnostics, ~token.span) }
-		; Only function bodies admit shorthand calls and local paths.
+		; Track the vscale x prefix even outside function instructions.
 		&if icmp eq ptr %work, null {
+			~before = ~previous
 			~previous = %word
 			&continue
 		}
