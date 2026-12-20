@@ -3176,14 +3176,14 @@ def native_depfile():
 			return subprocess.run([sys.executable, Path(bootstrap).resolve(), "build", *args],
 				cwd=root, capture_output=True, timeout=30)
 
-		def build_rule():
+		def build_rule(requested=entry.name):
 			"""Regenerate both outputs and a distinct JSON report in one invocation."""
 			python_deps = root / "python.d"
-			result = python_build("--depfile", python_deps.name, entry.name, "-o", output.name)
+			result = python_build("--depfile", python_deps.name, requested, "-o", output.name)
 			if result.returncode or result.stderr or result.stdout or not output.read_bytes().startswith(b"BC"):
 				# A native success cannot mask an invalid bootstrap invocation.
 				sys.exit(f"native_depfile: unexpected Python result: {result}")
-			result = run("build", "--depfile", deps.name, entry.name, "-o", output.name, "--report", report)
+			result = run("build", "--depfile", deps.name, requested, "-o", output.name, "--report", report)
 			if result.returncode or result.stderr or result.stdout or not output.read_bytes().startswith(b"BC"):
 				# A successful pair must retain normal silent build behavior.
 				sys.exit(f"native_depfile: unexpected build result: {result}")
@@ -3229,6 +3229,27 @@ def native_depfile():
 		if word(leaf) in deps.read_text() or word(active) in deps.read_text():
 			# Regeneration replaces the entire inventory without carrying stale names.
 			sys.exit("native_depfile: stale dependency survived regeneration")
+
+		# Two hard links remain distinct prerequisites even though stat IDs match.
+		first = root / "Original.ll"
+		second = root / "Other.ll"
+		first.write_text("; distinct names")
+		os.link(first, second)
+		main.write_text('&include "Original.ll"\n&include "Other.ll"\n' + body)
+		build_rule()
+		if any(word(path) not in deps.read_text() for path in (first, second)):
+			# Deduplication is by resolved filename, never inode alone.
+			sys.exit("native_depfile: lost hard-link spelling")
+		if (root / "MAIN.XLLS").exists():
+			# An actual definition detects duplicate expansion as well as duplicate rules.
+			first.write_text(body)
+			main.write_text('&include "ORIGINAL.LL"\n&include "Original.ll"\n')
+			build_rule("MAIN.XLLS")
+			if deps.read_text().splitlines()[0] != f"{word(output.name, True)}: {word(main)} {word(first)}":
+				# Use the stored directory entries rather than the supplied case.
+				sys.exit("native_depfile: case aliases changed the canonical graph")
+		main.write_text(body)
+		build_rule()
 
 		def reject(code, target=output, dep=deps, *extra):
 			"""Compare bytes and timestamps to detect replacement as well as truncation."""
@@ -3451,6 +3472,12 @@ def native_development():
 		if probe.returncode != 1:
 			# A shared root path cannot establish that the saved platform still matches.
 			sys.exit("native_development: stale host settings reused")
+		# Preserve tool paths but simulate absolute graphs from a different checkout.
+		settings.write_text(current.replace(f"|{root}|", "|/moved/source|", 1))
+		probe = subprocess.run([*args, "-q"], cwd=root, env=env, timeout=15)
+		if probe.returncode != 1:
+			# Loading another checkout's graph could mask edits to local includes.
+			sys.exit("native_development: foreign checkout graph reused")
 		settings.write_text(current)
 		# Removing either graph must invalidate its generation without a source edit.
 		python_deps = intermediate.with_suffix(".d")

@@ -1542,6 +1542,36 @@ def expand(source):
 	return b"".join(output)
 
 
+if sys.platform == "darwin":
+	# pathlib retains the requested case here. Use the same allocating realpath
+	# as the native walker so case aliases collapse and hard links stay distinct.
+	import ctypes
+
+	_libc = ctypes.CDLL(None, use_errno=True)
+	_libc.realpath.argtypes = [ctypes.c_char_p, ctypes.c_void_p]
+	_libc.realpath.restype = ctypes.c_void_p
+	_libc.free.argtypes = [ctypes.c_void_p]
+	_libc.free.restype = None
+
+
+def canonical_path(requested):
+	"""Resolve each active spelling before include-once lookup and path publication."""
+	if sys.platform != "darwin":
+		# Linux uses ordinary case-sensitive realpath resolution.
+		return Path(requested).resolve(strict=True)
+	address = _libc.realpath(os.fsencode(requested), None)
+	if not address:
+		# Preserve the failed path and errno for the enclosing directive.
+		error = ctypes.get_errno()
+		raise OSError(error, os.strerror(error), requested)
+	try:
+		# Copy the spelling into Python storage before releasing libc's allocation.
+		return Path(os.fsdecode(ctypes.string_at(address)))
+	finally:
+		# Even decoding failures must release the result of realpath.
+		_libc.free(address)
+
+
 def read_module(root, dependencies=None):
 	"""Splice standalone includes into one byte buffer before declaration indexing."""
 	seen = set()
@@ -1549,7 +1579,7 @@ def read_module(root, dependencies=None):
 
 	def visit(requested):
 		"""Emit a file once at its first depth-first encounter, including the root."""
-		path = Path(requested).resolve(strict=True)
+		path = canonical_path(requested)
 		if dependencies is not None:
 			# Collect alias requests before canonical include-once suppression.
 			remember(dependencies, requested, str(path), not seen)

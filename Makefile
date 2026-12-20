@@ -36,8 +36,8 @@ PYTHON_TOOL := $(call tool_path,python3)
 ASSEMBLER_TOOL := $(call tool_path,$(if $(LLVM_BIN),$(LLVM_BIN)/)llvm-as)
 CLANG_TOOL := $(call tool_path,$(firstword $(CLANG)))
 
-# Source membership lives in the two generated rules. Track non-file settings here.
-DEVELOPMENT_SETTINGS := $(HOST_OS)|$(XLLC_ROOT)|$(LLVM_BIN)|$(CLANG)|$(LDFLAGS)|$(PYTHON_TOOL)|$(ASSEMBLER_TOOL)|$(CLANG_TOOL)
+# Absolute dependency names belong only to the checkout that generated them.
+DEVELOPMENT_SETTINGS := $(HOST_OS)|$(CURDIR)|$(XLLC_ROOT)|$(LLVM_BIN)|$(CLANG)|$(LDFLAGS)|$(PYTHON_TOOL)|$(ASSEMBLER_TOOL)|$(CLANG_TOOL)
 
 # The default executable is final B. Record settings only after both links succeed.
 build/xllc: build/xllc.bc $(call prerequisite,$(CLANG_TOOL))
