@@ -113,6 +113,13 @@ Share module preparation and emission across `expand`, `check` and `build`. Keep
 
 Revisit `&embed` after E12 if a real binary asset needs to ship with a program. Resolve paths relative to the containing file as for `&include`, track the file as a build dependency and preserve every byte, including embedded zeroes. Reuse E12’s backing globals. A byte slice with an explicit length would work for text and binary data alike. Decide separately whether to offer zero termination. Keep the compiler’s own sources usable by the Python bootstrap.
 
-For known C interfaces, start with `&include` and curated declarations like [libc.xlls](../src/lib/libc.xlls). As a first distribution step, ship one maintained set of bindings per supported target with `xllc` so projects can import them without copying or redeclaring them. Define how to locate bundled files separately from relative user includes before adopting an import spelling. If maintaining these becomes costly, try a separate Clang-based generator that writes reviewable `.xlls` for a given target, header search path and set of defines. Flag unsupported macros, layouts and calling conventions for manual binding or a C wrapper.
+For now, use `&include` with curated declarations like [libc.xlls](../src/lib/libc.xlls). After self-hosting, ship maintained bindings grouped by C header and target so projects can reuse them. Start with **explicit selective imports**. The spelling is provisional.
 
-A future `&include-c` could select a pre-generated bundle by header and target. Embedding could package those bundles with the compiler. Importing arbitrary headers would still require a C frontend and the appropriate target headers. Both spellings are exploratory and outside the expansion track.
+```llvm
+&include-c <stdlib.h> exit
+&include-c <stdio.h> fopen, fclose
+```
+
+Pass 1 looks up each requested name in the bundled declarations for the target. Register only those symbols in the signature table and emit each declaration once across the module. The first line alone adds just `@exit`. Diagnose missing names at the import and point to both sites for conflicting declarations. Defer whole-header imports and automatic selection based on uses.
+
+Embedding could package the bindings with the compiler. If maintaining them becomes costly, try a separate Clang-based generator that writes reviewable `.xlls` for a given target, header search path and set of defines. Flag unsupported macros, layouts and calling conventions for manual binding or a C wrapper. Importing arbitrary headers would still require a C frontend and the appropriate target headers. Both features remain outside the expansion track.
