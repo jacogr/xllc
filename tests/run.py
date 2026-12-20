@@ -15,7 +15,9 @@ import tempfile
 from reproduction import compiler_root, native_fixpoint, native_reproduction
 
 
-compiler = os.environ.get("COMPILER", "bootstrap/xllc.py")
+# Bootstrap-only syntax and raw assembler forwarding still exercise Stage 1 directly.
+bootstrap = "bootstrap/xllc.py"
+compiler = os.environ.get("COMPILER", "build/xllc")
 llvm = Path(os.environ.get("LLVM_BIN", ""))
 build = Path("build")
 
@@ -37,7 +39,7 @@ def assembly_error():
 	output = build / "invalid.bc"
 	expected = subprocess.run([llvm / "llvm-as", "-o", output],
 		input=source.read_bytes(), stderr=subprocess.PIPE)
-	actual = subprocess.run([compiler, "build", source, "-o", output], stderr=subprocess.PIPE)
+	actual = subprocess.run([bootstrap, "build", source, "-o", output], stderr=subprocess.PIPE)
 	if not actual.returncode or not expected.stderr or actual.stderr != expected.stderr:
 		# An unrelated driver failure must not count as an assembler rejection.
 		sys.exit(f"assembly_error: expected llvm-as failure, got {actual.returncode}, {actual.stderr!r}")
@@ -129,7 +131,7 @@ def scanner_lists():
 
 def generic():
 	"""Run an explicit two-type call and check the fixed layout ABI."""
-	ir = run_example("generic", 42)
+	ir = run_example("generic", 42, builder=bootstrap)
 	if b"define i32 @unused(i64 %xllc.size.Element, i64 %xllc.align.Element)" not in ir:
 		# An unused type variable must still contribute both scalars.
 		sys.exit("generic: missing unused layout pair")
@@ -140,7 +142,7 @@ def generic():
 
 def generic_allocation():
 	"""Run the isolated typed pilot with production records and allocation helpers."""
-	run_example("allocation", 0, "tests/fixtures/pilot")
+	run_example("allocation", 0, "tests/fixtures/pilot", builder=bootstrap)
 
 
 def erased_errors():
@@ -196,7 +198,7 @@ def check_append(ir):
 
 def generic_locals():
 	"""Check bounded result completion and require evidence at the declaration."""
-	ir = run_example("generic_locals", 42)
+	ir = run_example("generic_locals", 42, builder=bootstrap)
 	for call in (b"call %Pair @pair(", b"call i64 @width("):
 		# Both nested and enclosing calls must agree on both layouts for each sibling case.
 		lines = [line for line in ir.splitlines() if call in line]
@@ -241,7 +243,7 @@ define void @probe(ptr %opaque) {
 
 def generic_receivers():
 	"""Check conventional dispatch without implicit spills or pointer conversions."""
-	ir = run_example("generic_receivers", 42)
+	ir = run_example("generic_receivers", 42, builder=bootstrap)
 	if b"%native.result = call i32 @data.cell.read(%Data.Cell %cell.value)" not in ir:
 		# Native calls retain both their dotted symbols and explicit types.
 		sys.exit("generic_receivers: changed native call")
@@ -277,7 +279,7 @@ define void @probe(%Cell %value, ptr(%Cell) %p, ptr %opaque, &ref %Cell ~slot) {
 
 def generic_storage():
 	"""Verify entry-only allocation and runtime byte addressing in the loop."""
-	ir = run_example("generic_storage", 42)
+	ir = run_example("generic_storage", 42, builder=bootstrap)
 	if ir.count(b"declare void @llvm.memmove.p0.p0.i64(") != 1:
 		# All erased operations share one intrinsic declaration.
 		sys.exit("generic_storage: missing or duplicate memmove")
@@ -299,7 +301,7 @@ def generic_storage():
 
 def generic_aliases():
 	"""Check transparent signatures, native SSA names and definition cycles."""
-	ir = run_example("generic_aliases", 42)
+	ir = run_example("generic_aliases", 42, builder=bootstrap)
 	if b"&alias" in ir or re.search(rb"%(Nodes|Record|Word|Pointers|Link|List|Identity) = type", ir):
 		# Alias declarations must never create named LLVM layouts.
 		sys.exit("generic_aliases: emitted an alias")
@@ -327,7 +329,7 @@ def generic_aliases():
 
 def generic_reserve():
 	"""Compare concrete and shared reserve paths on real compiler records."""
-	ir = run_example("collections", 0, "tests/fixtures/pilot")
+	ir = run_example("collections", 0, "tests/fixtures/pilot", builder=bootstrap)
 	check_append(ir)
 	if ir.count(b"define internal i1 @array.grow(") != 1 or ir.count(b"%Array = type { ptr, i64, i64 }") != 1:
 		# Both element types must share one reserve body and one header.
@@ -343,7 +345,7 @@ def generic_reserve():
 
 def generic_collections():
 	"""Check shared header layouts and a bare reference call without layout pairs."""
-	ir = run_example("generic_collections", 42)
+	ir = run_example("generic_collections", 42, builder=bootstrap)
 	for header in (b"%Array = type { ptr, i64 }", b"%Map = type { %Array, %Array, %Array }"):
 		# A specialized or repeated definition would break the shared ABI.
 		if ir.count(header) != 1:
@@ -384,12 +386,12 @@ define void @probe(&ref %Box ~box) {
 
 def generic_inference():
 	"""Check call-local layout bindings, typed results and single evaluation."""
-	run_example("generic_inference", 42)
+	run_example("generic_inference", 42, builder=bootstrap)
 
 
 def generic_wrappers():
 	"""Check that callee variables cannot capture same-named caller layouts."""
-	run_example("generic_wrappers", 4)
+	run_example("generic_wrappers", 4, builder=bootstrap)
 
 
 def generic_errors():
@@ -411,7 +413,7 @@ define i32 @probe(ptr %opaque) {{
 	&ret @query{call}(%opaque)
 }}
 """)
-		result = subprocess.run([compiler, "build", path, "-o", build / "generic-error.bc"], stderr=subprocess.PIPE)
+		result = subprocess.run([bootstrap, "build", path, "-o", build / "generic-error.bc"], stderr=subprocess.PIPE)
 		if not result.returncode or reason not in result.stderr:
 			# An assembler error would leave the ABI mismatch undiagnosed.
 			sys.exit(f"generic_errors: unexpected result for {variables} and {call}: {result.stderr!r}")
@@ -632,7 +634,7 @@ define i64 @named() {
 			sys.exit(f"sizeof: expected two {stride}-byte strides for {bits}-bit pointers")
 
 
-def run_example(name, expected, directory="tests/run", stderr=None):
+def run_example(name, expected, directory="tests/run", stderr=None, *, builder=compiler):
 	"""Check deterministic bootstrap output and run the selected compiler's bitcode."""
 	path = Path(directory) / (name + ".xlls")
 	output = build / (name + ".bc")
@@ -642,7 +644,7 @@ def run_example(name, expected, directory="tests/run", stderr=None):
 	if ir != driver["expand"](source):
 		# Counters and literal collections must start fresh for each module.
 		sys.exit(f"{name}: unstable generated text")
-	subprocess.run([compiler, "build", path, "-o", output], check=True)
+	subprocess.run([builder, "build", path, "-o", output], check=True)
 	result = subprocess.run([llvm / "lli", output], timeout=10, capture_output=stderr is not None)
 	if result.returncode != expected:
 		# Use the unoptimized program's observable result as the integration gate.
@@ -1804,7 +1806,7 @@ def native_expand_bindings():
 
 
 def native_expand_scalar():
-	"""Execute scalar storage through both compilers and inspect placement and reads."""
+	"""Execute scalar storage and inspect native instruction placement and reads."""
 	run_example("scalar", 42, stderr=b"")
 	run_example("native_scalar", 0, "tests/native", stderr=b"")
 	driver = build / "xllc"
@@ -2820,28 +2822,134 @@ exit 1
 			sys.exit(f"native_build: failed relative destination: {result}")
 
 
-def native_bootstrap():
-	"""Run the Make bootstrap with only source inputs and no prior build directory."""
-	with tempfile.TemporaryDirectory(dir=build, prefix="bootstrap ") as directory:
-		root = Path(directory).resolve()
-		shutil.copyfile("Makefile", root / "Makefile")
-		shutil.copytree("src", root / "src")
-		(root / "bootstrap").mkdir()
-		shutil.copyfile("bootstrap/xllc.py", root / "bootstrap/xllc.py")
-		# Record Python's actual invocation independently of Make's recipe echo.
-		probe = root / "python3"
-		probe.write_text("""#!/bin/sh
+def source_build(root):
+	"""Prepare a source-only Make fixture and trace each Python invocation."""
+	shutil.copyfile("Makefile", root / "Makefile")
+	shutil.copytree("src", root / "src")
+	(root / "bootstrap").mkdir()
+	shutil.copy("bootstrap/xllc.py", root / "bootstrap/xllc.py")
+	# Record Python's actual invocation independently of Make's recipe echo.
+	probe = root / "python3"
+	probe.write_text("""#!/bin/sh
 # Record the bootstrap translation and delegate to the harness interpreter.
 printf '%s\\n' "$@" >> python.args
 exec "$INTERPRETER" "$@"
 """)
-		probe.chmod(0o755)
-		env = {**os.environ, "PATH": str(root) + os.pathsep + os.environ["PATH"], "INTERPRETER": sys.executable}
-		# The outer Make has already applied host SDK flags. Pass them through once.
-		args = ["make", "bootstrap", "COMPILER=build/absent", f"XLLC_ROOT={compiler_root}"]
-		if "LDFLAGS" in env:
-			# Command-line assignment prevents appending the SDK options a second time.
-			args.append("LDFLAGS=" + env["LDFLAGS"])
+	probe.chmod(0o755)
+	env = {**os.environ, "PATH": str(root) + os.pathsep + os.environ["PATH"], "INTERPRETER": sys.executable}
+	# The outer Make has already applied host SDK flags. Pass them through once.
+	args = ["make", f"XLLC_ROOT={compiler_root}"]
+	if "LDFLAGS" in env:
+		# Command-line assignment prevents appending the SDK options a second time.
+		args.append("LDFLAGS=" + env["LDFLAGS"])
+	return args, env
+
+
+def native_development():
+	"""Verify the default source chain, incremental reuse and compiler selection."""
+	with tempfile.TemporaryDirectory(dir=build, prefix="development ") as directory:
+		root = Path(directory).resolve()
+		args, env = source_build(root)
+		# Use the actual runner and only the inputs needed for these filtered builds.
+		(root / "tests/run").mkdir(parents=True)
+		for path in ("tests/run.py", "tests/reproduction.py", "tests/run/plain.xlls"):
+			# No prebuilt compiler or fixture output is copied.
+			shutil.copyfile(path, root / path)
+		# Keep the nested default independent of the outer test filter and compiler.
+		for key in ("MAKEFLAGS", "MAKEOVERRIDES", "COMPILER", "TEST"):
+			# The fixture supplies command-line settings explicitly below.
+			env.pop(key, None)
+
+		def make(*targets):
+			"""Run from the isolated source tree and keep build failures actionable."""
+			result = subprocess.run([*args, *targets], cwd=root, env=env, capture_output=True, timeout=120)
+			if result.returncode:
+				# Preserve Make and tool diagnostics in the enclosing harness.
+				sys.exit(f"native_development: {result}")
+			return result.stdout
+
+		driver = root / "build/xllc"
+		make("test", "TEST=plain", "COMPILER=bootstrap/xllc.py", "CLANG=false")
+		if driver.exists():
+			# An explicit bootstrap run must not require a linked compiler.
+			sys.exit("native_development: bootstrap selection built the native driver")
+		make("clean")
+		# Both roots already exist before the first build, so only selection can invalidate it.
+		alternate = root / "src/alternate.xlls"
+		shutil.copyfile(compiler_root, alternate)
+		trace = root / "python.args"
+		trace.write_text("")
+		make()
+		expected = ["bootstrap/xllc.py", "build", str(compiler_root), "-o", "build/intermediate/a.bc"]
+		if trace.read_text().splitlines() != expected:
+			# Only A may be built through Python.
+			sys.exit("native_development: unexpected bootstrap translation")
+		intermediate = root / "build/intermediate/a"
+		artifacts = (intermediate.with_suffix(".bc"), intermediate, driver.with_suffix(".bc"), driver)
+		before = [path.stat().st_mtime_ns for path in artifacts]
+		make()
+		if before != [path.stat().st_mtime_ns for path in artifacts]:
+			# Identical sources and settings must reuse both generations.
+			sys.exit("native_development: unchanged invocation rebuilt the compiler")
+		# Query mode must see a clean build without touching a settings stamp.
+		make("-q")
+		make("test", "TEST=plain")
+		if trace.read_text().splitlines() != expected + ["-B", "tests/run.py"]:
+			# A shared fixture uses B, leaving only the runner itself to Python.
+			sys.exit("native_development: shared test reran the translator")
+		# Observe a real partial rebuild through A, with no second Python translation.
+		intermediate.rename(intermediate.with_suffix(".real"))
+		intermediate.write_text("""#!/bin/sh
+# Record the native build and delegate to the source-built intermediate.
+printf '%s\\n' "$@" > native.args
+exec build/intermediate/a.real "$@"
+""")
+		intermediate.chmod(0o755)
+		driver.with_suffix(".bc").unlink()
+		make()
+		if (root / "native.args").read_text().splitlines() != ["build", str(compiler_root), "-o", "build/xllc.bc"]:
+			# B must use the same selected source root as A.
+			sys.exit("native_development: wrong native translation")
+		# A fresh source timestamp must invalidate both stages without relying on sleeps.
+		prior = driver.stat().st_mtime_ns
+		trace.write_text("")
+		make("-W", "src/lib/str.xlls")
+		if trace.read_text().splitlines() != expected or driver.stat().st_mtime_ns == prior:
+			# Rebuilding only A would leave the routine compiler stale.
+			sys.exit("native_development: source change did not reach final B")
+		# A removed include disappears from Make's current prerequisites.
+		dependency = root / "src/lib/str.xlls"
+		saved = root / "str.xlls"
+		dependency.rename(saved)
+		failed = subprocess.run(args, cwd=root, env=env, capture_output=True, timeout=120)
+		if not failed.returncode or b"str.xlls" not in failed.stderr:
+			# A stale B cannot substitute for compiling the reduced source tree.
+			sys.exit(f"native_development: missed removed include: {failed}")
+		# Restore the original mtime and require recovery before changing the root.
+		saved.rename(dependency)
+		trace.write_text("")
+		make()
+		if trace.read_text().splitlines() != expected:
+			# The restored source list must rebuild even with old timestamps.
+			sys.exit("native_development: skipped recovery after restoring an include")
+		# Changing the selected root must also invalidate otherwise current artifacts.
+		trace.write_text("")
+		probe = subprocess.run([*args, "-q", "XLLC_ROOT=src/alternate.xlls"], cwd=root, env=env, timeout=15)
+		if probe.returncode != 1:
+			# Configuration changes must be visible before any timestamp update.
+			sys.exit("native_development: changed root should require a rebuild")
+		make("XLLC_ROOT=src/alternate.xlls")
+		if trace.read_text().splitlines() != [*expected[:2], "src/alternate.xlls", *expected[3:]]:
+			# Source discovery alone cannot track a root selection change.
+			sys.exit("native_development: ignored the selected host root")
+
+
+def native_bootstrap():
+	"""Run the Make bootstrap with only source inputs and no prior build directory."""
+	with tempfile.TemporaryDirectory(dir=build, prefix="bootstrap ") as directory:
+		root = Path(directory).resolve()
+		args, env = source_build(root)
+		args.extend(["bootstrap", "COMPILER=build/absent"])
 		subprocess.run(args, cwd=root, env=env, check=True, timeout=120)
 		if (root / "python.args").read_text().splitlines() != [
 				"bootstrap/xllc.py", "build", str(compiler_root), "-o", "build/bootstrap/a.bc"]:
@@ -2921,7 +3029,7 @@ def main():
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
 			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls,
-			native_bootstrap, native_fixpoint, native_reproduction):
+			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
 			continue
