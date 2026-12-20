@@ -119,7 +119,11 @@ Test occupied prefixes including escaped names, a numbered parameter and implici
 
 ### Resolve before reading
 
-A binding or intermediate path denotes either a typed SSA value or typed storage with an LLVM address. A bare unannotated LLVM operand can flow through without a source type. Require type information at the first access that needs it.
+Keep two distinct descriptors. `%Storage` pairs `type: ptr(%Type)` for the stored object with `address: %Str` for its LLVM address. `%Value` pairs the value's type with `value: %Str` for the materialized operand. Borrow stable type descriptors and spellings for the required lifetime. A bare unannotated LLVM operand can flow through without a source type. Require type information at the first access that needs it.
+
+Walk a path left to right with one current storage descriptor. A mutable binding supplies storage directly. For an annotated SSA pointer consume its first index or dereference using the pointer value itself. The result is storage. Each subsequent step updates the object type and address. A stored pointer must be loaded to traverse it. Struct fields, fixed arrays and reference views require no intermediate aggregate load.
+
+Resolve the address at the required evaluation point and defer only the final read. In `~items[~i] = @next(&~i)` capture the destination before invoking the call. A store or address request consumes the resolved address directly. Load each mutable value use independently, even within one instruction. Local `&ref` captures an address once. Never retain a lazy path that could recompute indices or follow a replaced pointer.
 
 | Operation | Expansion |
 |---|---|
@@ -138,7 +142,7 @@ For `~ctx.variables[~i].name`, first locate the pointer field. Load that pointer
 
 ### Propagate explicit type information
 
-Distinguish unknown SSA results from known opaque pointers. Propagate source annotations from calls, snapshots, addresses and unpacked fields. Stage 2 compares known types before erasure using the [compatibility rules](language.md#annotation-propagation-and-compatibility). Only a top-level opaque pointer acts as a wildcard. Local `&ref` can explicitly reinterpret a pointer. Reference arguments follow ordinary address compatibility. Use a zero-index identity GEP if an address definition needs a new SSA name without another calculation.
+Distinguish unknown SSA results from known opaque pointers. Propagate source annotations from calls, snapshots, addresses and unpacked fields. Stage 2 compares known types before erasure using the [compatibility rules](language.md#annotation-propagation-and-compatibility). Only a top-level opaque pointer acts as a wildcard. Local `&ref` can explicitly reinterpret a pointer. Reference arguments follow ordinary address compatibility. Give the final load or GEP the requested SSA destination where possible. Use a zero-index identity GEP if an address definition needs a new SSA name without another calculation.
 
 Lower `&sizeof(T)` to the [allocation-size expression](language.md#allocation-size) after erasing annotations on `T`. Leave layout to the target toolchain. A named result uses equivalent instructions so the emitter never tries to assign a bare constant to an SSA name.
 
