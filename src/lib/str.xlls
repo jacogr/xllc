@@ -1,0 +1,47 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Borrow len readable bytes for the lifetime of the view. Empty views may use null.
+%Str = &type { data: ptr(i8), len: i64 }
+
+; Compare the full payload, including any embedded zero bytes.
+define internal i1 @str.equal(&unpack %Str %left, &unpack %Str %right) {
+	; A common prefix cannot make unequal lengths equal.
+	&if icmp ne i64 %left.len, %right.len {
+		&ret false
+	}
+	~i: i64 = 0
+	; The equal lengths bound both reads, even for null empty views.
+	&while icmp ult i64 ~i, %left.len {
+		; One differing byte disproves equality regardless of the suffix.
+		&if icmp ne i8 %left.data[~i], %right.data[~i] {
+			&ret false
+		}
+		; All bytes before the next index now match.
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
+; Borrow [start, end). The caller must ensure 0 <= start <= end <= text.len.
+define internal %Str @str.slice(&unpack %Str %text, i64 %start, i64 %end) {
+	~view: %Str
+	~view.data = getelementptr i8, ptr %text.data, i64 %start
+	~view.len = sub i64 %end, %start
+	&ret ~view
+}
+
+; Return the first slice-relative byte index or -1 when the byte is absent.
+define internal i64 @str.find_byte(&unpack %Str %text, i8 %byte) {
+	~i: i64 = 0
+	; Stop at the view boundary even when the backing buffer continues.
+	&while icmp ult i64 ~i, %text.len {
+		; Forward traversal makes the first match the lowest valid index.
+		&if icmp eq i8 %text.data[~i], %byte {
+			&ret ~i
+		}
+		; Advance past every nonmatch, including zero.
+		~i = add i64 ~i, 1
+	}
+	&ret -1
+}

@@ -303,9 +303,9 @@ define i64 @named() {
 			sys.exit(f"sizeof: expected two {stride}-byte strides for {bits}-bit pointers")
 
 
-def run_example(name, expected):
+def run_example(name, expected, directory="tests/run"):
 	"""Check deterministic bootstrap output and run the selected compiler's bitcode."""
-	path = Path("tests/run") / (name + ".xlls")
+	path = Path(directory) / (name + ".xlls")
 	output = build / (name + ".bc")
 	driver = runpy.run_path("bootstrap/xllc.py")
 	source = driver["read_module"](path)
@@ -395,6 +395,11 @@ def constants_errors():
 			sys.exit(f"constants_errors: unexpected result for {key!r}: {result.stderr!r}")
 
 
+def native_str():
+	"""Exercise borrowed string operations independently of the compiler driver."""
+	run_example("str", 0, "tests/native")
+
+
 def native_cli():
 	"""Check the native driver's exit status and keep both output streams distinct."""
 	driver = build / "xllc"
@@ -420,7 +425,7 @@ def main():
 	count = 0
 	for test in (plain, assembly_error, scanner, scanner_lists, headers, variables, storage,
 			control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
-			constants, constants_errors, native_cli):
+			constants, constants_errors, native_cli, native_str):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
 			continue
