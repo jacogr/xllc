@@ -44,46 +44,56 @@ define private i1 @call.describe(&ref %FunctionEmitter ~work, &ref %Type ~typ) {
 			&ret @buffer.append(&~work.scratch, &s")")
 		}
 	}
-	; Application arguments can come from unrelated caller spans. Render the
-	; substituted tree directly, including bare bases with erased arguments.
+	; A canonical child can originate in another file. Render delimiters from
+	; the resolved shape instead of slicing between unrelated source spans.
+	~open: %Str = &s"<"
+	~close: %Str = &s">"
+	; Named arguments stop at the constructor, never its recursive fields.
 	&if icmp eq i32 ~typ.kind, &Type.Named {
-		; Keep the actual constructor spelling even after substitution.
+		; Retain the constructor's own spelling after substitution.
 		&try @buffer.append(&~work.scratch, ~typ.llvm)
-		; A bare header has no parenthesized suffix.
+		; Bare names have no argument suffix.
 		&if icmp eq i64 ~typ.len, 0 { &ret true }
-		; Begin the ordered list of actual types.
-		&try @buffer.append(&~work.scratch, &s"(")
-		~arg: i64 = 0
-		; Never visit the named declaration's recursive fields.
-		&while icmp ult i64 ~arg, ~typ.len {
-			; Omit the separator before the first argument.
-			&if icmp ne i64 ~arg, 0 {
-				; Keep neighboring type spellings distinct.
+		~open = &s"("
+		~close = &s")"
+	} &elif icmp eq i32 ~typ.kind, &Type.Aggregate {
+		; A packed record wraps this complete struct in angle brackets.
+		~open = &s"{"
+		~close = &s"}"
+	} &elif or i1 &(icmp eq i32 ~typ.kind, &Type.Array), &(icmp eq i32 ~typ.kind, &Type.View) {
+		; Only a fixed array also prints an extent.
+		~open = &s"["
+		~close = &s"]"
+	}
+	; Both unary wrappers and ordered argument lists use resolved children.
+	&if icmp ne i64 ~typ.len, 0 {
+		; Write the constructor delimiter before the optional count.
+		&try @buffer.append(&~work.scratch, ~open)
+		; Scalable vectors distinguish their minimum count.
+		&if ~typ.scalable {
+			; The multiplier precedes the element count.
+			&try @buffer.append(&~work.scratch, &s"vscale x ")
+		}
+		; Arrays and vectors have a normalized count independent of their source.
+		&if icmp ne ptr ~typ.sequence, null {
+			; Preserve the full decimal extent without integer conversion.
+			&try @buffer.append(&~work.scratch, ~typ.sequence[].extent)
+			; Separate the count from the child type.
+			&try @buffer.append(&~work.scratch, &s" x ")
+		}
+		~i: i64 = 0
+		; Only siblings share a separator.
+		&while icmp ult i64 ~i, ~typ.len {
+			; No comma precedes the first type.
+			&if icmp ne i64 ~i, 0 {
+				; Separate adjacent member or application arguments.
 				&try @buffer.append(&~work.scratch, &s", ")
 			}
-			; Render the bound subtree without consulting its template range.
-			&try @call.describe(&~work, &~typ.children[~arg])
-			~arg = add i64 ~arg, 1
-		}
-		&ret @buffer.append(&~work.scratch, &s")")
-	}
-	; Fixed wrappers retain their delimiters and counts.
-	&if icmp ne i64 ~typ.len, 0 {
-		~gap: %Span = ~typ.span
-		~i: i64 = 0
-		; Wrapper members keep their own template ranges across substitution.
-		&while icmp ult i64 ~i, ~typ.len {
-			&ref ~child: %Type = &~typ.children[~i]
-			~gap.end = ~child.span.start
-			; Copy the source prefix up to the next member.
-			&try @buffer.append(&~work.scratch, @span.bytes(~work.inputs.sources, ~gap))
-			; Descend through the actual bound annotation.
-			&try @call.describe(&~work, &~child)
-			~gap.start = ~child.span.end
+			; Each canonical child retains its own source origin.
+			&try @call.describe(&~work, &~typ.children[~i])
 			~i = add i64 ~i, 1
 		}
-		~gap.end = ~typ.span.end
-		&ret @buffer.append(&~work.scratch, @span.bytes(~work.inputs.sources, ~gap))
+		&ret @buffer.append(&~work.scratch, ~close)
 	}
 	; A null literal carries an opaque pointer with a literal use span.
 	&if icmp eq i32 ~typ.kind, &Type.Pointer { &ret @buffer.append(&~work.scratch, &s"ptr") }
@@ -408,7 +418,7 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 	&if and i1 &(xor i1 %discard, true), &(@str.equal(~fn[].abi, &s"void")) {
 		&ret @call.error(&~work, %site, ~fn[].result.span, &s"void_value", &s"void call used as a value", &s"call the function as a standalone statement")
 	}
-	~call.result = &~fn[].result
+	~call.result = @type.canonical(&~fn[].result)
 	; Ordinary results are independent of their operands and need no record.
 	&if icmp eq ptr ~env.scope, null { &ret true }
 	~scan: %Scanner = @scanner.init(~work.inputs.sources, ~work.inputs.diagnostics, @type.interior(~parts.last))
@@ -472,8 +482,8 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 	; Complete all prerequisites before emitting the terminator.
 	&try @value.materialize(&~work, ~rhs, null, zeroinitializer, &~value)
 	; Preserve pointer element annotations through the final compatibility check.
-	&if !@call.matches(&~result, &~value) {
-		&ret @call.mismatch(&~work, ~rhs, ~result.span, &~result, &~value, &s"return_type_mismatch", &s"use a compatible value or an explicit LLVM conversion")
+	&if !@call.matches(@type.canonical(&~result), &~value) {
+		&ret @call.mismatch(&~work, ~rhs, ~result.span, @type.canonical(&~result), &~value, &s"return_type_mismatch", &s"use a compatible value or an explicit LLVM conversion")
 	}
 	; Keep the generated opcode associated with the whole return.
 	&try @section.generated(&~work.body, &s"ret ", ~site)

@@ -1,86 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&include "typed.xlls"
-&include "../../../src/module/bindings.xlls"
-
-; Keep both concrete production headers available for a side-by-side comparison.
-&generic T
-%Array = &type { data: ptr(T), len: i64, cap: i64 }
-%Pilot.Bindings = &alias %Array(%Binding)
-%Pilot.Definitions = &alias %Array(%Definition)
-
-; Forward the inferred element layout through the checked G4 wrapper.
-&generic T
-define internal i1 @array.grow(&ref %Array(T) ~items, i64 %extra) {
-	&ret @array.reserve_typed(&~items.data, &~items.cap, ~items.len, %extra)
-}
-
-; Allocate with the production calls and force both concrete tables to grow via G4.
-define private i1 @pilot.concrete(&ref %Bindings ~bindings, &ref %Definitions ~defs) {
-	; Supply the binding stride explicitly as in bindings.add.
-	&try @array.reserve(&~bindings.data, &~bindings.cap, ~bindings.len, 1, &sizeof(%Binding))
-	; The definition record has its own stride.
-	&try @array.reserve(&~defs.data, &~defs.cap, ~defs.len, 1, &sizeof(%Definition))
-	~bindings.data[0] = zeroinitializer
-	~bindings.data[0].name = &s"binding"
-	~bindings.len = 1
-	~defs.data[0] = zeroinitializer
-	~defs.data[0].key = &s"definition"
-	~defs.len = 1
-	%b = ~bindings.cap
-	%d = ~defs.cap
-	; Each request exceeds the old capacity by one live record.
-	&try @array.reserve_typed(&~bindings.data, &~bindings.cap, ~bindings.len, %b)
-	; Infer the second stride from the independent pointer slot.
-	&try @array.reserve_typed(&~defs.data, &~defs.cap, ~defs.len, %d)
-	; Check capacity before reading through the updated owners.
-	&try icmp ugt i64 ~bindings.cap, %b
-	; Both reallocations must have grown their own header.
-	&try icmp ugt i64 ~defs.cap, %d
-	; The binding survives the concrete growth path.
-	&try @str.equal(~bindings.data[0].name, &s"binding")
-	&ret @str.equal(~defs.data[0].key, &s"definition")
-}
-
-; Use one generic operation for two independently owned aliased arrays.
-define private i1 @pilot.shared(&ref %Pilot.Bindings ~bindings, &ref %Pilot.Definitions ~defs) {
-	; Infer each layout from an empty typed header.
-	&try ~bindings.grow(1)
-	; No pointer or capacity argument can come from the other table.
-	&try ~defs.grow<%Definition>(1)
-	~bindings.data[0] = zeroinitializer
-	~bindings.data[0].name = &s"binding"
-	~bindings.len = 1
-	~defs.data[0] = zeroinitializer
-	~defs.data[0].key = &s"definition"
-	~defs.len = 1
-	%b = ~bindings.cap
-	%d = ~defs.cap
-	; Force growth with the same requests as the concrete path.
-	&try ~bindings.grow(%b)
-	; The second application shares the body but supplies its own layout.
-	&try ~defs.grow(%d)
-	; Reacquire addresses only after both capacities have increased.
-	&try icmp ugt i64 ~bindings.cap, %b
-	; The definition table must also cover the requested index.
-	&try icmp ugt i64 ~defs.cap, %d
-	~bindings.data[%b] = zeroinitializer
-	~bindings.data[%b].name = &s"new binding"
-	~defs.data[%d] = zeroinitializer
-	~defs.data[%d].key = &s"new definition"
-	; Reserve cannot publish new elements on behalf of the caller.
-	&try icmp eq i64 ~bindings.len, 1
-	; Each length remains independent of the new capacity.
-	&try icmp eq i64 ~defs.len, 1
-	; The original records and new slots must all remain distinct.
-	&try @str.equal(~bindings.data[0].name, &s"binding")
-	; Check the other live prefix after writing beyond the old boundary.
-	&try @str.equal(~defs.data[0].key, &s"definition")
-	; Verify both concrete element strides at the new indices.
-	&try @str.equal(~bindings.data[%b].name, &s"new binding")
-	&ret @str.equal(~defs.data[%d].key, &s"new definition")
-}
+&include "growth.xlls"
 
 ; Preserve an aliased source across growth and publish only a completed copy.
 &generic T
@@ -150,26 +71,13 @@ define private i1 @pilot.append(&ref %Pilot.Bindings ~items) {
 	&ret @pilot.contents(&~items)
 }
 
-; Release all five allocations even on an early failure in either path.
+; Exercise later append syntax alongside the shared G6 comparison.
 define i32 @main() {
-	~bindings: %Bindings = zeroinitializer
-	~defs: %Definitions = zeroinitializer
-	~sharedBindings: %Pilot.Bindings = zeroinitializer
-	~sharedDefs: %Pilot.Definitions = zeroinitializer
 	~appended: %Pilot.Bindings = zeroinitializer
 	%appended = @pilot.append(&~appended)
-	%concrete = @pilot.concrete(&~bindings, &~defs)
-	%shared = @pilot.shared(&~sharedBindings, &~sharedDefs)
+	%reserve = @pilot.reserve()
 	@free(~appended.data)
-	@free(~bindings.data)
-	@free(~defs.data)
-	@free(~sharedBindings.data)
-	@free(~sharedDefs.data)
-	; Distinguish a failed baseline from a failed shared helper.
-	&if !%concrete { &ret 1 }
-	; The aliased path must independently preserve its records.
-	&if !%shared { &ret 2 }
 	; Isolate append and failure preservation from reserve-only checks.
 	&if !%appended { &ret 3 }
-	&ret 0
+	&ret %reserve
 }

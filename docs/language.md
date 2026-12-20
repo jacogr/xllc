@@ -201,6 +201,17 @@ An `&type` definition emits an ordinary unpacked named LLVM struct in field orde
 
 Declare a fixed generic header with `&generic T` before a named `&type`. An application such as `%Array(ptr(i32))` supplies one type per binder. All applications share the same named LLVM struct. Fields may contain `ptr(T)`, `[2 x ptr(T)]` or another fixed header such as `%Array(T)`. A bare `T` or `[2 x T]` would make the layout depend on the caller and is invalid.
 
+A module-level `%Word = &alias i32` gives a type another spelling. Place `&generic` before an alias to declare a template. Supply all template arguments, even when the target is a header that supports bare use.
+
+```llvm
+%Links = &alias %Array(%Link(%Node))
+&generic T
+%Link = &alias ptr(T)
+%Node = &type { next: %Link(%Node), value: i32 }
+```
+
+Aliases may refer to later declarations. They introduce no LLVM layout or symbol. Type checking, field access and layout queries use the resolved target. A recursive field can point to its named struct as above. An alias chain that returns to itself, even through a pointer, is invalid. Function-local aliases are outside this syntax.
+
 Field access and `&unpack` substitute arguments in declaration order. On a bare receiver, `ptr(T)` becomes `ptr` and `%Map(i32, T)` loses its entire argument list. A concrete field such as `%Array(i64)` keeps its arguments.
 
 | Source type | LLVM representation | Indexing rule |

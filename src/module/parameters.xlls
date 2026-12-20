@@ -188,7 +188,7 @@ define private i1 @parameter.bind(&ref %FunctionEmitter ~work, &ref %Parameter ~
 	; Direct references retain this address for the function lifetime.
 	&try @emitter.retain(&~work, &~incoming)
 	~storage: %Storage
-	~storage.type = &~arg.typ
+	~storage.type = @type.canonical(&~arg.typ)
 	~storage.address = ~incoming
 	; References and caller snapshots already carry the object address.
 	&if icmp eq i32 ~arg.passing, &Passing.Direct {
@@ -215,11 +215,11 @@ define internal i1 @parameters.emit(&ref %FunctionEmitter ~work) {
 			&continue
 		}
 		; An unpacked parameter also remains an ordinary aggregate value.
-		&try @ssa.define(&~work, ~arg.name, &~arg.typ, ~arg.name_span, &Definition.Typed)
+		&try @ssa.define(&~work, ~arg.name, @type.canonical(&~arg.typ), ~arg.name_span, &Definition.Typed)
 		; Only explicit unpack parameters produce field instructions at entry.
 		&if icmp eq i32 ~arg.mode, &Parameter.Unpack {
 			; Keep extractions in parameter order among entry stores.
-			&try @ssa.unpack(&~work, &~work.prologue, ~arg.name, &~arg.typ, ~arg.span)
+			&try @ssa.unpack(&~work, &~work.prologue, ~arg.name, @type.canonical(&~arg.typ), ~arg.span)
 		}
 	}
 	&ret true

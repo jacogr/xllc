@@ -219,7 +219,10 @@ define private i1 @collect.publish(&ref %Context ~ctx, &ref %Head ~head) {
 	&if icmp ult i64 ~head.count, 2 { &ret true }
 	%second = @span.bytes(&~ctx.sources, ~head.first[1])
 	; An omitted separator moves the managed keyword ahead of its usual slot.
-	&if @str.equal(%second, &s"&type") {
+	&if @str.equal(%second, &s"&alias") {
+		&ret @diagnostics.error(&~ctx.diagnostics, ~head.first[1], &s"missing_equals", &s"expected '=' before &alias", &s"insert '=' between the type name and &alias")
+	} &elif @str.equal(%second, &s"&type") {
+		; Keep the established diagnostic for an ordinary struct.
 		&ret @diagnostics.error(&~ctx.diagnostics, ~head.first[1], &s"missing_equals", &s"expected '=' before &type", &s"insert '=' between the type name and &type")
 	}
 	; Other short native statements have no managed type keyword.
@@ -239,6 +242,28 @@ define private i1 @collect.publish(&ref %Context ~ctx, &ref %Head ~head) {
 			~native.rhs.start = ~head.first[3].start
 		}
 		&ret true
+	}
+	; An alias owns its written target but introduces no LLVM definition.
+	&if @str.equal(%keyword, &s"&alias") {
+		; Require a complete right side before taking its first token.
+		&if or i1 &(xor i1 %equals, true), &(icmp ult i64 ~head.count, 4) {
+			&ret @diagnostics.error(&~ctx.diagnostics, ~head.full, &s"invalid_alias", &s"missing alias target or separator", &s"write %Name = &alias Type")
+		}
+		; Use the same namespace and stable identity as a named struct.
+		&try @collect.add(&~ctx, &~head, &Decl.Type, ~head.first[0], zeroinitializer)
+		&ref ~alias: %TypeDef = ~ctx.module.data[%id].type_def
+		~alias.generics = ~head.generics
+		~alias.rhs = ~head.full
+		~alias.rhs.start = ~head.first[3].start
+		~alias.target = @arena.alloc(&~ctx.arena, 1, &sizeof(%Type))
+		; Preserve an independent written target for inspection and resolution.
+		&try icmp ne ptr ~alias.target, null
+		~reader: %Type.Parser = @type.init(&~ctx.sources, &~ctx.diagnostics, &~ctx.arena)
+		~reader.managed = true
+		~reader.generics = ~head.generics
+		%parsed = @type.parse(&~reader, ~alias.rhs, false, ~alias.target)
+		@type.destroy(&~reader)
+		&ret %parsed
 	}
 	; Other raw LLVM text remains outside the managed field parser.
 	&if !@str.equal(%keyword, &s"&type") { &ret true }
@@ -306,7 +331,7 @@ define private i1 @collect.binders(&ref %Context ~ctx, &ref %Scanner ~scan, &ref
 
 ; A directive cannot cross a fragment boundary or skip another item.
 define private i1 @collect.misplaced(&ref %Context ~ctx, &ref %Generics ~scope) {
-	&ret @diagnostics.error(&~ctx.diagnostics, ~scope.site, &s"misplaced_generic", &s"missing generic declaration", &s"put &generic immediately before a function or managed &type")
+	&ret @diagnostics.error(&~ctx.diagnostics, ~scope.site, &s"misplaced_generic", &s"missing generic declaration", &s"put &generic immediately before a function, &type or &alias")
 }
 
 ; Observe each significant token during the same walk that finds item boundaries.
@@ -377,7 +402,12 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan) {
 				; Reject raw text before examining the fixed keyword slot.
 				&if or i1 &(icmp ult i64 ~head.count, 3), &(icmp ne i8 ~scan.data[~head.full.start], '%') { &ret @collect.misplaced(&~ctx, ~pending) }
 				; Native type definitions cannot introduce type variables.
-				&if !@str.equal(@span.bytes(&~ctx.sources, ~head.first[2]), &s"&type") { &ret @collect.misplaced(&~ctx, ~pending) }
+				%directive = @span.bytes(&~ctx.sources, ~head.first[2])
+				; Both managed declarations introduce their own binder scope.
+				&if !@str.equal(%directive, &s"&type") {
+					; A native type cannot introduce a template.
+					&if !@str.equal(%directive, &s"&alias") { &ret @collect.misplaced(&~ctx, ~pending) }
+				}
 			}
 			~head.generics = ~pending
 			~pending = null

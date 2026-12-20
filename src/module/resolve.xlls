@@ -7,6 +7,7 @@
 &include "../source/scanner.xlls"
 &include "../source/source.xlls"
 &include "../source/span.xlls"
+&include "aliases.xlls"
 &include "functions.xlls"
 &include "module.xlls"
 &include "type.xlls"
@@ -69,7 +70,13 @@ define private i1 @resolve.application(&ref %Type.Parser ~parser, &ref %Module ~
 	~typ.identity = @module.find_type(&~module, ~typ.llvm)
 	~scope: ptr(%Generics) = null
 	; Native function type syntax can also start with a named return type.
-	&if icmp ne ptr ~typ.identity, null { ~scope = ~typ.identity[].generics }
+	&if icmp ne ptr ~typ.identity, null {
+		~scope = ~typ.identity[].generics
+		; An ordinary alias cannot consume a supplied type list.
+		&if and i1 &(icmp eq ptr ~scope, null), &(icmp ne ptr ~typ.identity[].target, null) {
+			&ret @resolve.conflict(~parser.diagnostics, ~parts.last, ~module.data[~typ.identity[].decl].name_span, &s"unexpected_type_arguments", &s"alias has no type parameters", &s"remove the parenthesized type list")
+		}
+	}
 	; Leave unknown native groups entirely opaque, including their contents.
 	&if icmp eq ptr ~scope, null {
 		~typ.kind = &Type.Native
@@ -87,6 +94,10 @@ define private i1 @resolve.application(&ref %Type.Parser ~parser, &ref %Module ~
 	&try %ok
 	; Only a completely bare name can intentionally erase all arguments.
 	&if icmp ne i64 ~typ.len, ~scope[].len {
+		; Aliases cannot drop the entire list to obtain an erased base.
+		&if icmp ne ptr ~typ.identity[].target, null {
+			&ret @resolve.conflict(~parser.diagnostics, ~parts.last, ~scope[].site, &s"wrong_type_arity", &s"wrong number of alias type arguments", &s"supply one type per alias variable in declaration order")
+		}
 		&ret @resolve.conflict(~parser.diagnostics, ~parts.last, ~scope[].site, &s"wrong_type_arity", &s"wrong number of header type arguments", &s"supply one type per declared variable or omit the parentheses for the bare header")
 	}
 	&ret true
@@ -123,17 +134,36 @@ define internal i1 @resolve.type(&ref %Type.Parser ~parser, &ref %Module ~module
 		}
 	}
 	~i: i64 = 0
+	~changed: i1 = false
+	~typ.has_variables = false
+	%inline = or i1 &(icmp ne ptr ~typ.sequence, null), &(icmp eq i32 ~typ.kind, &Type.Aggregate)
 	; Erased pointers and views still need their nested annotations resolved.
 	&while icmp ult i64 ~i, ~typ.len {
 		; Resolve every annotation even when the member ABI is already known.
 		&try @resolve.type(&~parser, &~module, &~typ.children[~i])
+		; Aliases cannot smuggle a variable-sized object into inline storage.
+		&if %inline {
+			; Validate the resolved member while retaining its use-site range.
+			&try @type.fixed_member(&~parser, &~typ.children[~i])
+		}
+		~changed = or i1 ~changed, &(icmp ne ptr ~typ.children[~i].canonical, null)
 		~typ.has_variables = or i1 ~typ.has_variables, ~typ.children[~i].has_variables
 		~i = add i64 ~i, 1
 	}
-	; Reference views have no standalone value spelling.
-	&if icmp eq i32 ~typ.kind, &Type.View { &ret true }
-	; Rebuild only pending wrappers after resolving every child.
-	&if icmp eq i64 ~typ.llvm.len, 0 { &ret @type.lower(&~parser, &~typ) }
+	; Enter an alias only after resolving every supplied argument.
+	&if icmp ne ptr ~typ.identity, null {
+		; Struct definitions stop here, even through recursive pointers.
+		&if icmp ne ptr ~typ.identity[].target, null { &ret @alias.apply(&~parser, &~module, &~typ) }
+	}
+	; Inline wrappers must incorporate any new LLVM spelling from an alias.
+	%container = or i1 %inline, &(icmp eq i32 ~typ.kind, &Type.Packed)
+	; Leave direct pointer and header spellings independent of their arguments.
+	&if and i1 %container, &(or i1 ~changed, &(icmp eq i64 ~typ.llvm.len, 0)) {
+		; The authored child spans still select the original delimiters.
+		&try @type.lower(&~parser, &~typ)
+	}
+	; Most types can serve as their own canonical representations.
+	&if ~changed { &ret @alias.wrapper(&~parser, &~typ) }
 	&ret true
 }
 
@@ -147,7 +177,7 @@ define private i1 @resolve.signature(&ref %Type.Parser ~parser, &ref %Module ~mo
 	&if and i1 %named, &(icmp eq i32 ~typ.kind, &Type.Native) {
 		~fn.ordinary_abi = false
 		~fn.eligible = false
-	} &elif %pending {
+	} &elif or i1 %pending, &(icmp ne ptr ~typ.canonical, null) {
 		; Confirm a rewrite only after resolving grouped and symbolic children.
 		&if !@str.equal(@span.bytes(~parser.sources, ~typ.span), ~typ.llvm) { ~fn.header_rewrite = true }
 	}
@@ -167,6 +197,11 @@ define private i1 @resolve.function(&ref %Type.Parser ~parser, &ref %Module ~mod
 		&ref ~arg: %Parameter = &~fn.args[~i]
 		; Object and view reference expectations share these same occurrences.
 		&try @resolve.signature(&~parser, &~module, &~fn, &~arg.typ)
+		; Recompute the passing shape if an alias hid the actual argument type.
+		&if icmp ne ptr ~arg.typ.canonical, null {
+			; Validation and the ABI must agree on direct versus indirect values.
+			&try @function.interface(&~parser, &~arg, ~fn.definition)
+		}
 		; Synthesized reference roots predate resolution of forward applications.
 		&if icmp eq i32 ~arg.passing, &Passing.Reference { ~arg.expected[].has_variables = ~arg.typ.has_variables }
 		; Only a direct operand inherits the resolved object spelling.
@@ -232,12 +267,16 @@ define private i1 @resolve.declaration(&ref %Type.Parser ~parser, &ref %Module ~
 	; Each field is a root, independent of uses of this definition elsewhere.
 	&if icmp eq i32 ~item.kind, &Decl.Type {
 		&ref ~def: %TypeDef = ~item.type_def
+		; Even an unused alias must have a valid target and no definition cycle.
+		&if icmp ne ptr ~def.target, null { &ret @alias.prepare(&~parser, &~module, &~def, ~item.name_span) }
 		~parser.generics = ~def.generics
 		~i: i64 = 0
 		; Native definitions have no managed field entries.
 		&while icmp ult i64 ~i, ~def.count {
 			; Preserve the field descriptor's inline address.
 			&try @resolve.type(&~parser, &~module, &~def.fields[~i].typ)
+			; A transparent alias must obey the same fixed field rule as its target.
+			&try @type.fixed_member(&~parser, &~def.fields[~i].typ)
 			~i = add i64 ~i, 1
 		}
 		&ret true

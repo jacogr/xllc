@@ -68,6 +68,12 @@ define private i1 @inspect.generics(&ref %Buffer ~out, &ref %Sources ~files, ptr
 ; Native definitions retain their full header. Managed types expose ordered fields.
 define private i1 @inspect.type(&ref %Buffer ~out, &ref %Sources ~files, &ref %Decl ~item) {
 	&ref ~def: %TypeDef = ~item.type_def
+	; Keep both the authored alias name and its target before expansion.
+	&if icmp ne ptr ~def.target, null {
+		; The target may be another alias or a nested application.
+		&try icmp eq i32 &(@fmt.write2(&~out, &s"&alias {} = {}\0A", ~item.name, @span.bytes(&~files, ~def.target[].span))), &Fmt.Ok
+		&ret @inspect.generics(&~out, &~files, ~def.generics)
+	}
 	; Native layouts have no managed field table.
 	&if ~def.native {
 		&ret icmp eq i32 &(@fmt.write1(&~out, &s"{}\0A", @span.bytes(&~files, ~item.header))), &Fmt.Ok
