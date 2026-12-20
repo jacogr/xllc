@@ -56,6 +56,26 @@ All included files form one LLVM module. A helper marked `private` remains calla
 
 Retain function linkage in the signature index independently of declaration or definition status. Both inspection formats report it in source order. Exercise an ordinary definition, an external declaration, an `internal` routine and a `private` helper in one fixture.
 
+## Compilation context
+
+The driver owns one `%Context` per invocation. Initialize it in its final storage and pass it by reference. Keep its address stable until destruction so workers can borrow individual fields. Use no mutable global state. Add fields as their implementations arrive, starting with the context at I5 and the module at I8.
+
+```llvm
+%Context = &type {
+	options:     %Options,
+	arena:       %Arena,
+	sources:     %Sources,
+	diagnostics: %Diagnostics,
+	module:      %Module
+}
+```
+
+- Commands and phase entry points can take `&ref %Context ~ctx`. Pass specific subsystems or values to lower-level routines. Keep the current file, cursor, function, scope stacks, temporary buffers and rendering state local to the operation.
+- A scanner borrows source bytes and a pointer to the diagnostics field. Bound its cursor to a file ID and byte range. Record failures using original spans. Resolve locations and render diagnostics while source buffers are still alive. Independent scanners can traverse nested ranges without disturbing their callers.
+- Introduce a collector record only if the same dependencies recur across collection routines. Borrow the required subsystems, keeping traversal state local to the collector.
+- Stable context fields do not guarantee stable addresses inside growable storage. A worker must respect the lifetime of each borrowed value.
+- Use `&try` in fallible workers. The owning wrapper saves the worker result, reports diagnostics, releases separately owned storage and destroys the arena on either outcome before returning the result. Keep borrowed data alive until its last consumer has finished.
+
 ## Proposed increments
 
 Start I1 after [B9](https://github.com/jacogr/xllc/issues/19) and [B10](https://github.com/jacogr/xllc/issues/20). Each row builds on the previous one. Adjust PR boundaries as the code grows.
