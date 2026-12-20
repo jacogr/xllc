@@ -155,6 +155,14 @@ define internal i1 @type.lower(&ref %Type.Parser ~parser, &ref %Type ~out, ptr(%
 		~gap.end = %children[~i].span.start
 		; Retain the original bytes preceding this child.
 		&try @buffer.append(&~parser.scratch, @span.bytes(~parser.sources, ~gap))
+		; A counted sequence always has a separator before the element.
+		&if and i1 &(icmp ne i64 ~out.count.end, 0), &(icmp eq i32 %children[~i].kind, &Type.Pointer) {
+			; Compact arrays and vectors must not fuse x with the erased ptr.
+			&if icmp eq i8 ~parser.scratch.data[&(sub i64 ~parser.scratch.len, 1)], 'x' {
+				; Keep generated slots and stores consistent with signature edits.
+				&try @buffer.append_byte(&~parser.scratch, ' ')
+			}
+		}
 		; Child spellings never point into this scratch allocation.
 		&try @buffer.append(&~parser.scratch, %children[~i].llvm)
 		~gap.start = %children[~i].span.end

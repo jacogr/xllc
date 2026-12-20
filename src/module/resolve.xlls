@@ -12,7 +12,7 @@
 &include "typedef.xlls"
 
 ; Point at the later occurrence while keeping the first source site accessible.
-define private i1 @resolve.conflict(&ref %Diagnostics ~items, %Span %later, %Span %first, %Str %code, %Str %message, %Str %help) {
+define internal i1 @resolve.conflict(&ref %Diagnostics ~items, %Span %later, %Span %first, %Str %code, %Str %message, %Str %help) {
 	~item: %Diagnostic = zeroinitializer
 	~item.primary = %later
 	~item.code = %code

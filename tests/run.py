@@ -1092,10 +1092,10 @@ def native_expand():
 		(b'@text = constant ptr &"late"', "unsupported_extension"),
 		(b'!0 = !{i32 &Width}', "unknown_symbolic_literal"),
 		(b'define void @bad() { &ret }', "unsupported_extension"),
-		(b'define void @bad(i32 ~x) { ret void }', "unsupported_extension"),
+		(b'define void @bad(i32 ~x) { ret i32 ~x }', "unsupported_extension"),
 		(b'define i8 @bad() { ret i8 \'x\' }', "unsupported_extension"),
 		(b'define void @bad() { ~x: i32 = 1 }', "unsupported_extension"),
-		(b'define void @bad() { %v: i32 = add i32 1, 2 }', "unsupported_extension"),
+		(b'define void @bad() { %v: i32 = @main() }', "unsupported_extension"),
 		(b'define void @bad(ptr %p) { %v = %p[] }', "unsupported_extension"),
 		(b'define void @bad() { %v = @main() }', "unsupported_extension"),
 		(b'define void @bad() { @main() }', "unsupported_extension"),
@@ -1247,6 +1247,101 @@ def native_expand_sections():
 	subprocess.run([llvm / "llvm-as", "-o", build / "sections-private.bc"], input=result.stdout, check=True)
 
 
+def native_expand_bindings():
+	"""Verify entry setup, source annotations and sparse collision checks."""
+	source = build / "bindings.xlls"
+	output = build / "bindings.bc"
+	layout = b"%Pair = &type { left: i32, right: ptr(i8) }\n"
+
+	def expand(data):
+		"""Exercise the same standalone expansion path for success and diagnostics."""
+		source.write_bytes(layout + data)
+		return subprocess.run([build / "xllc", "expand", source], capture_output=True, timeout=15)
+
+	result = expand(
+		b'define i32 @consume(i32 ~x, i32 %x, &ref [i8] ~data, &unpack %Pair %p) {\n'
+		b'"entry\\2Ename":\n'
+		b'  %q: ptr(i8) = freeze ptr %p.right\n'
+		b'  %raw.name = add i32 %x, %p.left\n'
+		b'  %sum = add i32 %raw.name, 1\n  ret i32 %sum\n}\n'
+		b'define i32 @main() {\n'
+		b'  %pair: %Pair = insertvalue %Pair zeroinitializer, i32 40, 0\n'
+		b'  &unpack %pair ; keep this comment\n'
+		b'  %r = call i32 @consume(i32 9, i32 1, ptr null, %Pair %pair)\n'
+		b'  ret i32 %r\n}\n'
+		b'define i32 @local(%Pair %p) {\n  %copy = freeze %Pair %p\n'
+		b'  &unpack %Pair %copy\n  ret i32 %copy.left\n}\n'
+		b'define i32 @quoted(&unpack %Pair %"a\\2Eb") { ret i32 %a.b.left }\n'
+		b'define i32 @forward(i1 %flag) {\n  br label %loop\nloop:\n'
+		b'  %a = phi i32 [ 0, %0 ], [ %later, %loop ]\n'
+		b'  %later: i32 = add i32 %a, 1\n  br i1 %flag, label %loop, label %exit\nexit:\n  ret i32 %later\n}\n')
+	entry = (b'"entry\\2Ename":\n  %xllc.1 = alloca i32\n\tstore i32 %xllc.arg.0, ptr %xllc.1\n'
+		b'\t%p.left = extractvalue %Pair %p, 0\n\t%p.right = extractvalue %Pair %p, 1\n\t%q = freeze ptr %p.right')
+	if (result.returncode or result.stderr or entry not in result.stdout or result.stdout.count(b"alloca ") != 1
+			or result.stdout.count(b"store ") != 1 or b"%pair.right = extractvalue %Pair %pair, 1 ; keep" not in result.stdout
+			or b"%copy.left = extractvalue %Pair %copy, 0" not in result.stdout):
+		# Direct references must not introduce slots or stores alongside the copied parameter.
+		sys.exit(f"native_expand_bindings: wrong entry or local extraction: {result}")
+	subprocess.run([llvm / "llvm-as", "-o", output], input=result.stdout, check=True)
+	if subprocess.run([llvm / "lli", output], timeout=10).returncode != 42:
+		# The SSA parameter and the original aggregate remain usable after entry setup.
+		sys.exit("native_expand_bindings: wrong execution result")
+	run_example("native_bindings", 0, "tests/native", stderr=b"")
+	source = build / "bindings-negative.xlls"
+
+	result = expand(b'define void @compact([2xptr(i8)] ~p, <2xptr(i8)> ~v, [2x[3xptr(i32)]] ~n) { ret void }')
+	for spelling in (b"[2x ptr]", b"<2x ptr>", b"[2x[3x ptr]]"):
+		# The header, hoisted slot and entry store must all separate x from ptr.
+		if result.returncode or result.stderr or result.stdout.count(spelling) != 3:
+			# Check the generated instructions even if a future LLVM accepts fused tokens.
+			sys.exit(f"native_expand_bindings: wrong compact type {spelling!r}: {result}")
+	subprocess.run([llvm / "llvm-as", "-o", output], input=result.stdout, check=True)
+
+	for earlier, later in (
+		(b'%p.left = add i32 1, 2', b'&unpack %p'),
+		(b'&unpack %p', b'%"p\\2Eleft" = add i32 1, 2'),
+		(b'%p.left: i32 = add i32 1, 2', b'&unpack %p'),
+		(b'&unpack %p', b'%p.left: i32 = add i32 1, 2'),
+		(b'"p\\2Eright":', b'&unpack %p'),
+		(b'&unpack %p', b'"p\\2Eright":'),
+		(b'&unpack %p', b'&unpack %p')):
+		# Both definition orders share one diagnostic, even for multiple extracted fields.
+		result = expand(b'define void @bad(%Pair %p) {\n  ' + earlier + b'\n  ' + later + b'\n  ret void\n}')
+		if (result.returncode != 1 or result.stdout or result.stderr.count(b"error[") != 1
+				or b":4:3: error[unpack_conflict]" not in result.stderr or b":3:3: note:" not in result.stderr):
+			# Retain the first site even after the failed function has been discarded.
+			sys.exit(f"native_expand_bindings: wrong collision locations: {result}")
+
+	for signature, body, code in (
+		(b'&unpack %Pair %p, i32 %p.left', b'', b'unpack_conflict'),
+		(b'i32 %p.left, &unpack %Pair %p', b'', b'unpack_conflict'),
+		(b'&unpack %Pair %p', b'"p\\2Eleft":', b'unpack_conflict'),
+		(b'i32 ~x, &ref i32 ~x', b'', b'duplicate_binding'),
+		(b'i32 %p', b'&unpack %Pair %p', b'unpack_type_mismatch'),
+		(b'', b'&unpack %unknown', b'missing_unpack_type'),
+		(b'', b'%x: %Missing = freeze i32 0', b'unknown_named_type')):
+		# Distinguish invalid binding modes and unavailable structural information.
+		result = expand(b'define void @bad(' + signature + b') {\n' + body + b'\nret void\n}')
+		if result.returncode != 1 or result.stdout or b"error[" + code + b"]" not in result.stderr:
+			# A crash or unrelated parser error cannot satisfy a rejection case.
+			sys.exit(f"native_expand_bindings: expected {code!r}: {result}")
+
+	for alternate in (b"ret i32 0", b"br label %join"):
+		# Changing only the other arm determines whether the annotated value dominates.
+		result = expand(b'define i32 @arms(i1 %flag) {\n br i1 %flag, label %yes, label %no\n'
+			b'yes:\n %v: i32 = add i32 1, 2\n br label %join\nno:\n ' + alternate + b'\njoin:\n ret i32 %v\n}')
+		if result.returncode or result.stderr:
+			# Expansion retains both uses and leaves graph validation to LLVM.
+			sys.exit(f"native_expand_bindings: premature dominance check: {result}")
+		verified = subprocess.run([llvm / "llvm-as", "-o", output], input=result.stdout, capture_output=True)
+		if alternate.startswith(b"ret"):
+			# The defining arm is the sole predecessor of the join.
+			verified.check_returncode()
+		elif not verified.returncode or b"dominate" not in verified.stderr:
+			# A bypass edge makes the same raw SSA use invalid.
+			sys.exit(f"native_expand_bindings: missing dominance rejection: {verified}")
+
+
 def native_cli():
 	"""Check the native driver's exit status and keep both output streams distinct."""
 	driver = build / "xllc"
@@ -1289,7 +1384,7 @@ def main():
 			constants, constants_errors, native_cli, native_str, native_storage, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module, native_expand_sections):
+			native_expand_module, native_expand_sections, native_expand_bindings):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
 			continue
