@@ -10,7 +10,7 @@ import sys
 
 
 # LLVM uses hex escapes for quote bytes, so only a literal matching quote ends text.
-_atom = re.compile(rb""";[^\n]*|\n|[@%]?"[^"]*"|'[^']*'|[@%&~]?[-\w.$]+|\S""")
+_atom = re.compile(rb""";[^\n]*|\n|[@%]?"[^"]*"|'[^']*'|~\w+|\.\w+|[@%&]?[-\w.$]+|\S""")
 _pairs = {b"(": b")", b"[": b"]", b"<": b">", b"{": b"}"}
 
 
@@ -280,11 +280,20 @@ def collect(source):
 	return items, fields, calls
 
 
+def indexed(text):
+	"""Only brackets attached to an SSA name begin a storage operand."""
+	if not text.startswith(b"%"):
+		# Mutable paths are already recognizable by their sigil.
+		return False
+	return text[_atom.match(text).end():].startswith(b"[")
+
+
 class Function:
 	"""Buffer one definition while tracking SSA annotations separately from storage."""
 
-	def __init__(self, item):
+	def __init__(self, item, fields):
 		"""Collect incoming bindings before expanding the first source statement."""
+		self.fields = fields
 		self.counter = 0
 		self.ssa = {}
 		self.storage = {}
@@ -299,9 +308,15 @@ class Function:
 				slot = self.allocate(info)
 				self.storage[name] = slot
 				self.initializers.append(self.store(slot, arg["incoming"]))
+			elif arg["mode"] == b"&ref":
+				# Reference parameters alias the caller's storage directly.
+				self.storage[name] = info, arg["incoming"]
 			elif name.startswith(b"%"):
 				# Ordinary arguments and the original unpack aggregate are SSA values.
 				self.ssa[name] = info
+				if arg["mode"] == b"&unpack":
+					# Extract fields at entry after all slots have been reserved.
+					self.initializers.extend(self.unpack(name, info))
 
 	def fresh(self):
 		"""Reserve a per-function name without consuming any numeric SSA identifiers."""
@@ -314,12 +329,109 @@ class Function:
 		self.allocations.append(address + b" = alloca " + info["llvm"])
 		return info, address
 
-	def resolve(self, name):
-		"""Resolve a mutable binding to its object type and address without loading."""
-		if name not in self.storage:
-			# An unresolved path cannot safely produce a value or destination.
-			raise ValueError(f"unknown storage {name!r}")
-		return self.storage[name]
+	def unpack(self, name, info):
+		"""Expose named SSA fields while retaining the original aggregate value."""
+		lines = []
+		for field, entry in self.fields[info["source"]].items():
+			# Source ordinals match LLVM's unpacked struct layout.
+			result = name + b"." + field
+			self.ssa[result] = entry["type"]
+			lines.append(result + b" = extractvalue " + info["llvm"] + b" " + name
+				+ b", " + str(entry["index"]).encode())
+		return lines
+
+	def emit(self, instruction, dest=None, info=None):
+		"""Use the requested SSA destination or place a temporary before its consumer."""
+		name = dest or self.fresh()
+		if info:
+			# Preserve known types without inferring results from LLVM opcodes.
+			self.ssa[name] = info
+		self.body.append(name + b" = " + instruction)
+		if not dest:
+			# A generated temporary precedes a consumer on a separate line.
+			self.body.append(b"\n\t")
+		return name
+
+	def load(self, slot, dest=None):
+		"""Read one object, retaining its annotation for further path operations."""
+		info, address = slot
+		return self.emit(b"load " + info["llvm"] + b", ptr " + address, dest, info)
+
+	def index(self, group):
+		"""Evaluate an index once, preferring explicit width over known integer type."""
+		parts = pieces(group, 1, len(group) - 1)
+		if not parts:
+			# Empty brackets select the pointee at offset zero.
+			return b"i64 0"
+		width = None
+		if re.fullmatch(rb"i[0-9]+", group[parts[0]]):
+			# An explicit index type requests no conversion.
+			width = group[parts.pop(0)]
+		value = self.materialize(group[parts[0].start:parts[-1].stop])
+		if not width:
+			# Untyped literals and unannotated LLVM results default to i64.
+			width = self.ssa.get(value, {}).get("llvm", b"i64")
+		return width + b" " + value
+
+	def resolve(self, path, dest=None):
+		"""Traverse storage in order, loading intermediate pointers but never the target."""
+		parts = pieces(path, 0, len(path))
+		root = path[parts[0]]
+		if root.startswith(b"~"):
+			# A mutable name already denotes an address, including a reference base.
+			if root not in self.storage:
+				# An unresolved path cannot safely produce a value or destination.
+				raise ValueError(f"unknown storage {root!r}")
+			info, address = self.storage[root]
+		else:
+			# The first index consumes the SSA pointer value directly.
+			info, address = self.ssa[root], root
+		for i, part in enumerate(parts[1:], 1):
+			# Each step selects the next object using LLVM's own layout.
+			step = path[part]
+			base = info["llvm"]
+			if step.startswith(b"."):
+				# Field selection requires a struct address and a constant ordinal.
+				field = self.fields[info["source"]][step[1:]]
+				indices = b"i32 0, i32 " + str(field["index"]).encode()
+				info = field["type"]
+			else:
+				# Arrays require the leading object index. Views and pointers do not.
+				if not info["element"]:
+					# LLVM's opaque pointers carry no usable GEP element type.
+					raise ValueError(f"missing element annotation for {path!r}")
+				element = type_info(info["element"])
+				if base == b"ptr" and (i > 1 or root.startswith(b"~")):
+					# Read the current pointer before evaluating the index expression.
+					address = self.load((info, address))
+				indices = self.index(step)
+				if base and base.startswith(b"["):
+					# Index into an owned array without decaying it to its first element.
+					indices = b"i32 0, " + indices
+				else:
+					# The pointer or reference view already points at element zero.
+					base = element["llvm"]
+				info = element
+			target = None
+			if i == len(parts) - 1:
+				# A named address can use the last GEP directly.
+				target = dest
+			address = self.emit(b"getelementptr " + base + b", ptr " + address + b", " + indices, target)
+		return info, address
+
+	def address(self, path, dest):
+		"""Take the final address without loading, naming a bare slot via identity GEP."""
+		info, address = self.resolve(path, dest)
+		if not info["llvm"]:
+			# A view's address points at its first element, never a whole array.
+			info = type_info(info["element"])
+		if dest:
+			# Later indexing must recover the selected object's annotated type.
+			self.ssa[dest] = type_info(b"ptr(" + info["source"] + b")")
+			if address != dest:
+				# LLVM has no bare SSA alias instruction.
+				address = self.emit(b"getelementptr " + info["llvm"] + b", ptr " + address + b", i64 0", dest)
+		return address
 
 	def store(self, slot, value):
 		"""Use the destination type even when LLVM alone knows the RHS result type."""
@@ -328,13 +440,12 @@ class Function:
 
 	def materialize(self, text, dest=None):
 		"""Emit one value before its consumer, using a requested SSA name for snapshots."""
-		if text.startswith(b"~"):
-			# Each read captures the current object, independently of subsequent stores.
-			info, address = self.resolve(text)
-			instruction = b"load " + info["llvm"] + b", ptr " + address
-			if dest:
-				# A snapshot inherits the source annotation for later storage access.
-				self.ssa[dest] = info
+		if text.startswith(b"~") or indexed(text):
+			# Load only after resolving the complete path.
+			return self.load(self.resolve(text), dest)
+		if text.startswith((b"&~", b"&%")):
+			# Address operands stop before the final read.
+			return self.address(text[1:], dest)
 		elif text.startswith(b"&("):
 			# A nested operand owns exactly one instruction result.
 			instruction = self.operands(text[2:-1].strip())
@@ -346,44 +457,64 @@ class Function:
 		else:
 			# LLVM determines the opcode semantics and result type.
 			instruction = self.operands(text)
-		name = dest or self.fresh()
-		self.body.append(name + b" = " + instruction)
-		if not dest:
-			# A generated temporary precedes a consumer on a separate line.
-			self.body.append(b"\n\t")
-		return name
+		return self.emit(instruction, dest)
 
 	def operands(self, text):
 		"""Rewrite operand sites left to right, skipping quoted and commented text."""
 		output = []
 		cursor = 0
-		sites = units(text, 0, len(text))
-		for a, b in sites:
-			# Consume each operand site once in source order.
-			part = text[a:b]
-			if part.startswith(b"~"):
-				# Read storage at its position relative to other side effects.
-				value = self.materialize(part)
-			elif part == b"&" and text[b:b + 1] == b"(":
-				# The scanner bounds the instruction even when it contains nested calls.
-				_, b = next(sites)
-				value = self.materialize(text[a:b])
-			elif part[:1] in _pairs and (b"~" in part or b"&(" in part):
+		parts = pieces(text, 0, len(text))
+		for i, span in enumerate(parts):
+			# A path or nested instruction consumes its whole range in one operation.
+			if span.start < cursor:
+				# The preceding operand already emitted this suffix.
+				continue
+			part = text[span]
+			end = span.stop
+			following = text[end:end + 1]
+			if part == b"&" and following == b"(":
+				# Nested instructions materialize immediately before their consumer.
+				end = parts[i + 1].stop
+				value = self.materialize(text[span.start:end])
+			elif (part.startswith(b"~") or (part.startswith(b"%") and following == b"[")
+					or (part == b"&" and following in (b"~", b"%"))):
+				# Only attached suffixes extend a storage path inside raw LLVM.
+				if part == b"&":
+					# Include the root following the address operator.
+					i += 1
+					end = parts[i].stop
+				while i + 1 < len(parts) and parts[i + 1].start == end and text[end:end + 1] in (b"[", b"."):
+					# Defer all index evaluation to the shared resolver.
+					i += 1
+					end = parts[i].stop
+				value = self.materialize(text[span.start:end])
+			elif part[:1] in _pairs:
 				# Native call arguments may contain extended operands at deeper levels.
 				value = part[:1] + self.operands(part[1:-1]) + part[-1:]
 			else:
 				# Preserve raw text between substitutions, including its original trivia.
 				continue
-			output.extend((text[cursor:a], value))
-			cursor = b
+			output.extend((text[cursor:span.start], value))
+			cursor = end
 		output.append(text[cursor:])
 		return b"".join(output)
 
 	def statement(self, text):
-		"""Lower a binding or assignment while preserving ordinary LLVM statements."""
+		"""Resolve each destination before materializing its RHS exactly once."""
 		parts = pieces(text, 0, len(text))
 		name = text[parts[0]]
-		if not name.startswith((b"~", b"%")) or len(parts) < 2:
+		if name == b"&unpack":
+			# A local unpack may reuse an aggregate annotation from a snapshot.
+			value = text[parts[-1]]
+			if len(parts) == 3:
+				# An explicit named type also works with raw LLVM SSA results.
+				self.ssa[value] = type_info(text[parts[1]])
+			return b"\n\t".join(self.unpack(value, self.ssa[value]))
+		if name == b"&ref":
+			# Bind the computed address once, with the supplied local interpretation.
+			name = text[parts[1]]
+			parts = parts[1:]
+		elif not name.startswith((b"~", b"%")) or len(parts) < 2:
 			# Native stores, returns and calls still need operand expansion.
 			return self.operands(text)
 		equal = len(parts)
@@ -393,33 +524,37 @@ class Function:
 				# The first assignment separates the destination from the entire RHS.
 				equal = i
 				break
+		rhs = b""
+		if equal < len(parts):
+			# Skip continuation trivia after the assignment.
+			rhs = text[parts[equal + 1].start:]
 		info = None
 		if text[parts[1]] == b":":
 			# Both SSA annotations and storage declarations use the source type.
-			info = type_info(text[parts[2].start:parts[equal - 1].stop])
-		if name.startswith(b"~"):
-			# Resolve the target before evaluating any RHS instruction.
-			if not info and equal != 1:
-				# A compound target needs path resolution before any store is safe.
-				raise ValueError(f"unsupported assignment target {text!r}")
-			if info:
-				# Keep the new binding invisible inside its own initializer.
-				slot = self.allocate(info)
-			else:
-				# Assignment reuses an existing address.
-				slot = self.resolve(name)
+			reference = text.startswith(b"&ref")
+			info = type_info(text[parts[2].start:parts[equal - 1].stop], reference)
+			if reference:
+				# No allocation or copy is needed for a reference.
+				self.storage[name] = info, self.materialize(rhs)
+				return b""
+		if name.startswith(b"~") and info:
+			# Keep a new slot invisible until its initializer has been evaluated.
+			slot = self.allocate(info)
 			line = b""
-			if equal < len(parts):
-				# Initialization executes here, even when the slot was hoisted.
-				line = self.store(slot, self.materialize(text[parts[equal + 1].start:]))
+			if rhs:
+				# Only the allocation moves to the entry block.
+				line = self.store(slot, self.materialize(rhs))
 			self.storage[name] = slot
 			return line
-		if equal == len(parts):
+		if not rhs:
 			# Leave unrecognized native statements for the assembler.
 			return self.operands(text)
-		rhs = text[parts[equal + 1].start:]
-		if rhs.startswith((b"~", b"&(")):
-			# Use the requested name for a snapshot or a whole nested instruction.
+		if name.startswith(b"~") or text[parts[1]].startswith(b"["):
+			# A store through an SSA pointer uses the same path as a mutable store.
+			slot = self.resolve(text[:parts[equal - 1].stop])
+			return self.store(slot, self.materialize(rhs))
+		if rhs.startswith((b"~", b"&(", b"&~", b"&%")) or indexed(rhs):
+			# Use the requested name for a snapshot, address or nested instruction.
 			self.materialize(rhs, name)
 			line = b""
 		elif info:
@@ -479,7 +614,7 @@ def expand(source):
 			output.append(item["lowered"])
 		if item["kind"] == b"define":
 			# Function-local bindings and name counters reset for each body.
-			output.append(Function(item).expand(source, item["body"]))
+			output.append(Function(item, fields).expand(source, item["body"]))
 		cursor = item["full"].stop
 	output.append(source[cursor:])
 	return b"".join(output)
@@ -496,6 +631,9 @@ def main(args):
 		# Preserve raw bytes throughout both passes and inherit assembler stderr.
 		source = expand(Path(args[1]).read_bytes())
 		return subprocess.run([assembler, "-o", args[3]], input=source).returncode
+	except KeyError as error:
+		# A missing field or SSA annotation prevents storage expansion.
+		sys.exit(f"unknown field or annotation: {error}")
 	except (OSError, ValueError) as error:
 		# Report scanner offsets and I/O failures without a Python traceback.
 		sys.exit(str(error))
