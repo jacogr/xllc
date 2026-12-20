@@ -55,8 +55,8 @@ Start with the [native inspection plan](inspect.md). Deliver both text and JSON 
 
 1. Establish source spans and [actionable diagnostics](tooling.md#diagnostics) with the first native routines. Translate declaration collection, source type lowering and signature lookup. Exercise `inspect` on readable interfaces with an incomplete implementation. Check Stage 2 rejection reasons and guidance against the language specification.
 2. Translate function expansion, storage resolution, calls, control flow and output. Expose `build`, `check` and `expand` plus JSON reports for `check`. Run shared valid inputs through both implementations and negative language cases through Stage 2. Compare behaviour across implementations. Python output need not match native IR text.
-3. Build the complete Stage 2 source using Stage 1 and a fixed LLVM toolchain and linker. Call this executable **A**. Record source revision, target, tool versions, flags and input order under `build/`.
-4. Use A’s `build` to produce bitcode and link **B** with the same tools. Run A and B’s `expand` on that source without Python. Compare the expanded LLVM text emitted by A and B byte for byte. Investigate differences before claiming a stable bootstrap. Binary equality is a separate reproducible-build check because linkers may embed build-specific data.
+3. Build the complete Stage 2 source using Stage 1 and a fixed LLVM toolchain and linker. Call this executable **intermediate A**. Apply the [controlled cleanup exception](bootstrap.md#bootstrap-intermediate-and-final). Record source revision, target, tool versions, flags and input order under `build/`.
+4. Use A’s `build` to produce bitcode and link **final B** with the same tools. Run A and B’s `expand` on that source without Python. Compare the expanded LLVM text emitted by A and B byte for byte. Investigate differences before claiming a stable bootstrap. Binary equality is a separate reproducible-build check because linkers may embed build-specific data.
 5. Run the native suite with B and confirm it can produce a working compiler again. The release compiler must run without the Python bootstrap. Retain the bootstrap and its fixtures for future rebuilds.
 
 ## Expansion after inspect
@@ -95,7 +95,7 @@ Share module preparation and emission across `expand`, `check` and `build`. Keep
 | V2 | Verify with `check`. Map located assembler diagnostics where possible and label unmapped generated IR. |
 | V3 | Render `check --json` with the same errors and exit status. |
 | V4 | Produce verified bitcode with `build` and protect existing output on failure. |
-| S1 | Build native A with Python and native B with A through `make bootstrap`. |
+| S1 | Build intermediate A with Python and final B with A through `make bootstrap`. |
 | S2 | Compare native expansions, test B and verify another rebuild. |
 | S3 | Use the native compiler for ordinary development and retain the Python bootstrap. |
 
@@ -105,7 +105,7 @@ The [language and ABI design](extensions.md) and [ownership design](ownership.md
 
 ### 1. Bootstrap essentials
 
-The hard requirement is a working native rebuild. For the proposed typed allocation and growth pilot, start with the following narrow dependency chain. If those two operations do not justify a Python extension, retain explicit layout parameters and the existing bootstrap.
+The hard requirement is that intermediate A can build final B with full native semantics. Python can omit dispensable cleanup in A. For the proposed typed allocation and growth pilot, start with the following narrow dependency chain. If those two operations do not justify a Python extension, retain explicit layout parameters and the existing bootstrap.
 
 | Order | Smallest useful change | Focused evidence |
 |---|---|---|
@@ -127,7 +127,7 @@ Use [function parameters](../src/module/functions.xlls) and [binding growth](../
 &try @array.reserve(&~bindings.data, &~bindings.cap, ~bindings.len, 1)
 ```
 
-Keep a raw allocator behind the typed wrapper. The [current arena](../src/lib/arena.xlls) supports alignment up to eight bytes. It must honor the requested alignment or reject the request before publishing a result. Layout queries alone do not upgrade the allocator. Include no full expression checker, alias analysis or implementation-body ABI inference in this group.
+Keep a raw allocator behind the typed wrapper. The [current arena](../src/lib/arena.xlls) supports alignment up to eight bytes. It must honor the requested alignment or reject the request before publishing a result. Test zero stride and unsupported alignment for growth as well as allocation. The realloc-based growth helper cannot promise arbitrary alignment. Reject unsupported requests before changing the old pointer or capacity. Include no full expression checker, alias analysis or implementation-body ABI inference in this group.
 
 ### 2. Bootstrap conveniences
 
@@ -135,7 +135,7 @@ Select independently by repeated use in compiler sources and measured translator
 
 | Candidate and dependency | Why include it | Test and fallback |
 |---|---|---|
-| Ordinary lexical defer on existing structured exits | File, buffer and scanner cleanup | Trace reverse order on early failure, loop continue and break. Keep explicit cleanup otherwise. |
+| Recognize resource-only defer and ownership syntax | Allow native cleanup in compiler sources without Python cleanup injection | Explicitly perform essential effects. Verify cleanup order on failure, continue and break through A and B. |
 | Fixed-layout generic collections on recursive types | Share array headers and infer from empty collections | Check field substitution, erased-base calls and a pointer element. Retain concrete headers and raw reserve otherwise. |
 | Transparent aliases, destination inference and convention-based receivers on known interfaces | Shorten repeated nested types and first arguments | Check alias cycles, one receiver evaluation and unknown destinations. Use explicit type arguments and direct calls otherwise. |
 | Erased indexing, address copies and aligned locals on layout pairs | Enable swap and generic element movement | Check overlap, zero size, signed indices, repeated initialization and an over-aligned slot. Use explicit byte operations otherwise. |
@@ -161,7 +161,7 @@ Keep combined fallible optionals, arbitrary call chaining, specialized code gene
 
 ### Stage 1 review
 
-Before splitting work into issues, compare the cost of the allocator and growth pilot with the existing explicit helpers. Decide whether ordinary defer should precede generics, whether any source actually needs generic applications beyond pointer annotations, and which remaining conveniences have a second concrete use. Run focused tests through the existing harness and preserve the [native rebuild checks](#verification-and-self-hosting). Do not require a separate benchmark suite or a new Python command.
+Before splitting work into issues, compare the cost of the allocator and growth pilot with the existing explicit helpers. Decide which cleanup statements can safely be skipped inside A, whether any source actually needs generic applications beyond pointer annotations, and which remaining conveniences have a second concrete use. Run focused tests through the existing harness and preserve the [native rebuild checks](#verification-and-self-hosting). Do not require a separate benchmark suite or a new Python command.
 
 ## Deferred decisions
 

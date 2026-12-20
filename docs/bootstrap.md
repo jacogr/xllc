@@ -11,9 +11,23 @@ The Python translator has one customer, the controlled source of the native Stag
 python3 bootstrap/xllc.py build src/xllc.xlls -o build/xllc.bc
 ```
 
-`build` is the only command. Read one root and its dependencies as one module, expand it in memory and invoke `llvm-as` to produce bitcode. Propagate tool failures. A short error with a source location when available is sufficient for translation failures. Do not recover from malformed input. Never silently omit a construct the translator cannot lower.
+`build` is the only command. Read one root and its dependencies as one module, expand it in memory and invoke `llvm-as` to produce bitcode. Propagate tool failures. A short error with a source location when available is sufficient for translation failures. Do not recover from malformed input. Reject unsupported computational constructs. The controlled cleanup exception below applies only to building the intermediate compiler.
 
-The [extension plan](implementation.md#extension-plan-for-review) proposes a separate review of typed allocation, growth and optional conveniences. B1–B11 remain the current contract. Python may keep its own scratch storage until exit. Any adopted source cleanup must execute in the emitted program.
+The [extension plan](implementation.md#extension-plan-for-review) proposes a separate review of typed allocation, growth and optional conveniences. B1–B11 remain the current contract. Python may keep its own scratch storage until exit.
+
+## Bootstrap, intermediate and final
+
+The build has three roles and two implementations. The Python bootstrap translates the controlled compiler source. Its output, linked as **intermediate A**, runs once per bootstrap to produce **final B** through the full native expansion, LLVM tools and linker. B is the compiler for users and routine rebuilds. The same native source implements A and B.
+
+Python need not inject resource cleanup into A. Keep operations essential to successful compilation explicit, including flushing and closing output before another tool reads it, waiting for children, publishing files and restoring state. In bootstrap sources reserve deferred cleanup for effects safe to omit for the entire invocation. Check resource bounds even for repeated operations in loops. Descriptor exhaustion or a missing file close can still break the build.
+
+| Proposed source feature | Minimum Python translation for A |
+|---|---|
+| Resource-only deferred call | Consume the complete statement without evaluating it. The compiler source author ensures omission is safe. |
+| Ownership, moves and access | Erase checks, destructor scheduling and active flags where unused. Preserve reference passing, snapshots, value copies, successful results and required side effects. |
+| Layout, storage, calls and control flow | Preserve computations, ABI agreement, evaluation order, status branches and failure propagation. |
+
+This exception concerns cleanup **inside A**. A must emit the full native semantics when compiling B, including cleanup and transfer logic. Python must preserve the code that generates those instructions. Never strip cleanup from the program A emits. Test this distinction with a small native input whose cleanup changes an observable counter and is emitted identically by A and B. Keep that input out of the Python behaviour-parity suite.
 
 ## Keep the implementation small
 
@@ -44,7 +58,7 @@ Reserve `%xllc.` for generated locals, `xllc.` for generated labels and `@.xllc.
 
 | Responsibility | Stage 1 Python | Stage 2 native |
 |---|---|---|
-| Valid bootstrap input | Correct deterministic translation | Same observable behaviour |
+| Valid bootstrap input | Deterministic translation under the controlled contract | Same observable behaviour on the shared subset |
 | Annotations and scopes | Track information needed to lower valid source | Enforce known compatibility, visibility and duplicate rules |
 | Unknown fields and unusable calls | Fail when expansion cannot proceed | Explain the error, declaration and correction |
 | Raw LLVM | Preserve supported source patterns | Preserve ordinary input, protect native contexts and handle collisions |
@@ -56,7 +70,7 @@ For example, Python may lower two incompatible pointer annotations to `ptr` on i
 ## Evidence of completion
 
 1. Build the small valid fixtures and execute the relevant programs without optimization. Check driver failures without requiring a Python negative-language suite.
-2. Once native sources exist, build and link native A using Python's bitcode. Run the native conformance tests.
-3. Build and link B with A. Run the same tests with B and confirm it can rebuild. Compare **A's and B's** expanded IR for the same source and settings byte for byte. Python's generated IR may differ in naming and instruction sequence.
+2. Once native sources exist, build and link intermediate A using Python's bitcode. Exercise the build path and check that A emits native cleanup when adopted.
+3. Build and link final B with A. Run native conformance tests with B and confirm it can rebuild. Compare **A's and B's** expanded IR for the same source and settings byte for byte. Python's generated IR may differ in naming and instruction sequence.
 
 The first check is the initial Stage 1 delivery gate. The remaining checks establish self-hosting once Stage 2 exists. See the [milestones](implementation.md#stage-1--python-bootstrap).
