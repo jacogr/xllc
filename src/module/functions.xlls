@@ -7,6 +7,7 @@
 &include "../source/scanner.xlls"
 &include "../source/source.xlls"
 &include "../source/span.xlls"
+&include "lexical.xlls"
 &include "type.xlls"
 
 ; Expected can point into this very record. Never move a populated parameter.
@@ -111,6 +112,27 @@ define private i1 @function.interface(&ref %Type.Parser ~parser, &ref %Parameter
 	&ret true
 }
 
+; Native attributes may contain nested types, but a top-level binding or
+; directive between the type and final name indicates a malformed parameter.
+define private i1 @function.attributes(&ref %Scanner ~scan) {
+	~token: %Token
+	; Check all attributes, including those beyond the fixed type prefix.
+	&while true {
+		; Retain the scanner diagnostic for an incomplete group.
+		&try @scanner.next(&~scan, &~token)
+		; A clean end leaves native attribute interpretation to LLVM.
+		&if icmp eq i32 ~token.kind, &Token.Eof { &ret true }
+		; Names within byval(%T) and other groups are part of the attribute.
+		&if icmp ne i64 ~scan.depth, 0 { &continue }
+		%first = ~scan.data[~token.span.start]
+		; No earlier binding or managed directive can be an attribute.
+		&if icmp ne i64 &(@str.find_byte(&s"%~&", %first)), -1 {
+			&ret @diagnostics.error(~scan.diagnostics, ~token.span, &s"misplaced parameter binding or directive", &s"put the binding last and separate parameters with commas")
+		}
+	}
+	unreachable
+}
+
 ; Parse one fixed argument in place. A single named type can be anonymous.
 define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function ~fn, &ref %Parameter ~arg, %Span %span) {
 	~arg = zeroinitializer
@@ -134,6 +156,12 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 		&ret @diagnostics.error(~parser.diagnostics, %span, &s"missing parameter type", &s"add a type after the directive")
 	}
 	~range: %Span = ~parts.first[~index]
+	%base = @span.bytes(~parser.sources, ~range)
+	&unpack %base
+	; A repeated directive or a mutable binding cannot supply the type.
+	&if icmp ne i64 &(@str.find_byte(&s"~&", %base.data[0])), -1 {
+		&ret @diagnostics.error(~parser.diagnostics, ~range, &s"expected parameter type", &s"write one optional directive followed by the type")
+	}
 	~index = add i64 ~index, 1
 	; Attach the parenthesized component of annotated and native types.
 	&if icmp ult i64 ~index, ~parts.len {
@@ -141,7 +169,6 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 		&unpack %next
 		; A group immediately after ptr is its pointee annotation.
 		&if icmp eq i8 %next.data[0], '(' {
-			%base = @span.bytes(~parser.sources, ~range)
 			~range.end = ~parts.first[~index].end
 			~index = add i64 ~index, 1
 			; Other grouped native types stay available for raw calls.
@@ -152,6 +179,12 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 			~index = add i64 ~index, 1
 			; Include the group only within the parameter bounds.
 			&if icmp ult i64 ~index, ~parts.len {
+				%space = @span.bytes(~parser.sources, ~parts.first[~index])
+				&unpack %space
+				; Never absorb a binding into a malformed address space.
+				&if icmp ne i8 %space.data[0], '(' {
+					&ret @diagnostics.error(~parser.diagnostics, ~parts.first[~index], &s"expected address space group", &s"use addrspace(number)")
+				}
 				~range.end = ~parts.first[~index].end
 				~index = add i64 ~index, 1
 			}
@@ -167,12 +200,30 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 			~arg.name = %last
 			~arg.name_span = ~parts.last
 			~index = add i64 ~index, 1
+			; A storage parameter accepts exactly one restricted identifier.
+			&if %mutable {
+				; Validate the spelling after the sigil, including the empty case.
+				&if !@lexical.storage_name(@str.slice(%last, 1, %last.len)) {
+					&ret @diagnostics.error(~parser.diagnostics, ~arg.name_span, &s"invalid mutable parameter name", &s"use ~ followed by a letter or underscore, then letters, digits or underscores")
+				}
+			}
 			; Only an ordinary mutable binding needs a by-value copy.
 			&if and i1 %mutable, &(icmp eq i32 ~arg.mode, &Parameter.Ordinary) { ~arg.mode = &Parameter.Mutable }
 		}
 	}
 	; Unconsumed attributes can change the ABI of an otherwise simple type.
-	&if icmp ne i64 ~index, ~parts.len { ~fn.eligible = false }
+	&if icmp ne i64 ~index, ~parts.len {
+		~fn.eligible = false
+		~attrs: %Span = %span
+		~attrs.start = ~range.end
+		; Exclude the one permitted final binding from the attribute region.
+		&if icmp ne i64 ~arg.name.len, 0 { ~attrs.end = ~arg.name_span.start }
+		~scan: %Scanner = @scanner.init(~parser.sources, ~parser.diagnostics, ~attrs)
+		%ok = @function.attributes(&~scan)
+		@scanner.destroy(&~scan)
+		; Never publish a signature that silently dropped another binding.
+		&try %ok
+	}
 	; Keep views restricted to the outermost reference occurrence.
 	&try @type.parse(&~parser, ~range, %ref, &~arg.typ)
 	%unpack = icmp eq i32 ~arg.mode, &Parameter.Unpack

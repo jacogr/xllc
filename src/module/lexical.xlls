@@ -8,6 +8,29 @@
 ; recognize a label or potential SSA annotation when its colon arrives.
 %Lexical = &type { local_depth: i64, candidate: i1, previous: %Str, unpack_left: i8 }
 
+; Fields and mutable bindings share this alphabet after removing the sigil.
+define internal i1 @lexical.storage_name(&unpack %Str %name) {
+	~i: i64 = 0
+	; A bare mutable sigil leaves an empty spelling.
+	&try icmp ne i64 %name.len, 0
+	; Apply the restricted alphabet to every byte.
+	&while icmp ult i64 ~i, %name.len {
+		%byte = %name.data[~i]
+		%lower = or i8 %byte, 32
+		%letter = icmp ult i8 &(sub i8 %lower, 'a'), 26
+		%alpha = or i1 %letter, &(icmp eq i8 %byte, '_')
+		; Only a noninitial digit may extend the alphabet.
+		&if !%alpha {
+			; The initial character must be a letter or underscore.
+			&try icmp ne i64 ~i, 0
+			; Reject dots, sigils and punctuation in storage names.
+			&try icmp ult i8 &(sub i8 %byte, '0'), 10
+		}
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
 ; Decode an ASCII hex digit or return -1 for a non-digit.
 define private i8 @lexical.hex(i8 %byte) {
 	%digit = sub i8 %byte, '0'

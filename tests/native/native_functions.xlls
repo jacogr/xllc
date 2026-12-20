@@ -149,5 +149,7 @@ define i32 @main(i32 %argc, ptr %argv) {
 	&if !@test.raw(&~ctx, &s"@fast", false) { &ret @context.finish(&~ctx, 6) }
 	; Native parameter attributes can change the ABI.
 	&if !@test.raw(&~ctx, &s"@attr", false) { &ret @context.finish(&~ctx, 7) }
+	; A nested named type is valid inside a native attribute group.
+	&if !@test.raw(&~ctx, &s"@nested_attr", false) { &ret @context.finish(&~ctx, 8) }
 	&ret @context.finish(&~ctx, 0)
 }

@@ -7,6 +7,7 @@
 &include "../source/scanner.xlls"
 &include "../source/source.xlls"
 &include "../source/span.xlls"
+&include "lexical.xlls"
 &include "type.xlls"
 
 ; Every field owns its root occurrence in the final, ordered arena array.
@@ -26,27 +27,6 @@ define internal ptr(%Field) @typedef.find(&ref %TypeDef ~def, %Str %name) {
 	&ret null
 }
 
-; Field names use the restricted mutable-name alphabet without the sigil.
-define private i1 @typedef.valid_name(&unpack %Str %name) {
-	~i: i64 = 0
-	; All name tokens supplied by the scanner are nonempty.
-	&while icmp ult i64 ~i, %name.len {
-		%byte = %name.data[~i]
-		%lower = or i8 %byte, 32
-		%letter = icmp ult i8 &(sub i8 %lower, 'a'), 26
-		%alpha = or i1 %letter, &(icmp eq i8 %byte, '_')
-		; Only a noninitial digit may extend the alphabet.
-		&if !%alpha {
-			; The initial character must be a letter or underscore.
-			&try icmp ne i64 ~i, 0
-			; Reject dots, sigils and punctuation in storage field names.
-			&try icmp ult i8 &(sub i8 %byte, '0'), 10
-		}
-		~i = add i64 ~i, 1
-	}
-	&ret true
-}
-
 ; Parse one field into its final slot, retaining both sites of a duplicate.
 define private i1 @typedef.field(&ref %Type.Parser ~parser, &ref %TypeDef ~def, %Span %span) {
 	~parts: %Type.Parts
@@ -58,7 +38,7 @@ define private i1 @typedef.field(&ref %Type.Parser ~parser, &ref %TypeDef ~def, 
 	}
 	%name = @span.bytes(~parser.sources, ~parts.first[0])
 	; A malformed spelling must not enter the lookup prefix.
-	&if !@typedef.valid_name(%name) {
+	&if !@lexical.storage_name(%name) {
 		&ret @diagnostics.error(~parser.diagnostics, ~parts.first[0], &s"invalid field name", &s"use a letter or underscore followed by letters, digits or underscores")
 	}
 	; Keep any colon nested in a type out of the field boundary.

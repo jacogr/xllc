@@ -591,12 +591,21 @@ def native_functions():
 		"declare i32 @var(ptr, ...)\n"
 		"declare fastcc void @fast(i32)\n"
 		"declare void @attr(i8 signext %x)\n"
+		"declare void @nested_attr(ptr noundef byval(%Pair) align 8 %x)\n"
 		"%Pair = &type { left: i32, right: i32 }\n"
 		# Force declaration growth after publishing inline parameter addresses.
 		+ "".join(f"declare {{ ptr(i32), i8 }} @later{i}()\n" for i in range(64))
 	)
 	run_example("native_functions", 0, "tests/native", stderr=b"")
 	for parameter, error in (
+		("i32 ~", b"invalid mutable parameter name"),
+		("&ref i8 ~9bad", b"invalid mutable parameter name"),
+		("i32 ~bad.field", b"misplaced parameter binding or directive"),
+		("i32 ~a i32 ~b", b"misplaced parameter binding or directive"),
+		("i32 %a &ref i8 ~b", b"misplaced parameter binding or directive"),
+		("ptr noundef byval(%Pair) align 8 %a i32 %b", b"misplaced parameter binding or directive"),
+		("i32 &ref i8 ~b", b"misplaced parameter binding or directive"),
+		("&ref &unpack %Pair ~x", b"expected parameter type"),
 		("&ref i8 %x", b"expected mutable reference binding"),
 		("&unpack i8 %x", b"expected named unpack type"),
 		("&unpack %Pair ~x", b"expected SSA unpack binding"),
