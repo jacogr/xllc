@@ -29,6 +29,11 @@ define private void @collect.observe(&ref %Context ~ctx, &ref %Head ~head, &ref 
 	&unpack %text
 	&unpack %Span %token.span
 	%byte = %text.data[0]
+	; A type-prefixed RHS can be the sole extension of an otherwise native body.
+	&if @str.equal(~head.facts.previous, &s"=") {
+		; Retain the body even when the value is just another SSA name.
+		&if @type.operand_start(%text) { ~head.facts.candidate = true }
+	}
 	@lexical.observe(&~head.facts, &~ctx.module.global_depth, %token.kind, %text)
 	; An outer closing token completes the active parameter or body span.
 	&if icmp eq i32 %token.kind, &Token.Close {

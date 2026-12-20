@@ -2575,6 +2575,9 @@ def native_typed_operands():
 		if fragment not in ir:
 			# Identify the lost category or rewritten native token sequence.
 			sys.exit(f"native_typed_operands: missing {fragment!r}")
+	if ir.count(b"%result = call %Bytes @empty()") != 2:
+		# Both the named and aliased prefix must produce ordinary typed LLVM calls.
+		sys.exit("native_typed_operands: named result assertion bypassed lowering")
 	if ir.count(b"store i32 42,") != 2 or ir.count(b"add i64 40, 2") != 1:
 		# The later i32 settles both defaults without executing a wrapped instruction twice.
 		sys.exit("native_typed_operands: wrong contextual width or repeated instruction")
@@ -2586,8 +2589,17 @@ def native_typed_operands():
 
 	source = build / "typed-operand-cases.xlls"
 	(build / "typed-asset.bin").write_bytes(b"abc")
+	for terminator in ("ret void", "&ret"):
+		# A native terminator must give the same result as a managed one.
+		source.write_text(f"define void @alias(i32 %n) {{\n %r = i32 %n\n {terminator}\n}}\n")
+		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+		error, = report(result, 1)["diagnostics"]
+		if error["code"] != "invalid_ssa_operand" or selected(source.read_bytes(), error["location"]) != "%n":
+			# The assertion cannot invent an instruction to define the destination.
+			sys.exit(f"native_typed_operands: unchecked assertion with {terminator}: {error}")
 	header = """
 %Bad = &type { data: ptr, len: i32 }
+%Other = &alias %Bad
 &const Byte = '*'
 &const Huge = 256
 &generic T
@@ -2609,6 +2621,8 @@ define i32 @probe(i16 %fixed) {
 		("@width(i32 %raw)\n@width(%raw)", "missing_type_arguments", "@width"),
 		("@width(i32 %fixed)", "storage_type_mismatch", "%fixed"),
 		("@width(i32 null)", "storage_type_mismatch", "null"),
+		("~a: %Bad = %Bad %Bad zeroinitializer", "duplicate_operand_type", "%Bad"),
+		("~a: %Bad = %Bad %Other zeroinitializer", "duplicate_operand_type", "%Other"),
 		("@pair(&Byte, 42)", "conflicting_type_arguments", "42"),
 		("~a: i32 = i64 42", "storage_type_mismatch", "i64 42"),
 		("~a: i32 = i32 add i32 1, 2", "typed_instruction", "add i32 1, 2"),

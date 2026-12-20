@@ -129,13 +129,14 @@ define private i1 @value.expand(&ref %FunctionEmitter ~work, %Span %expr, ptr(%T
 	&try @typed.split(&~work, &~parts, &~annotation, &~operand)
 	; A bare operand needs no recursive constraint.
 	&if icmp ne ptr ~annotation, null {
+		%before = ~work.body.bytes.len
 		; Compare against any known source type before asserting the result.
 		&try @value.materialize(&~work, ~operand, ~annotation, %dest, &~out)
 		&unpack %dest
 		; An operand annotation cannot synthesize an SSA alias for a constant.
 		&if icmp ne i64 %dest.len, 0 {
 			; A named result requires a real instruction defining that name.
-			&if !@str.equal(~out.value, %dest) {
+			&if icmp eq i64 ~work.body.bytes.len, %before {
 				&ret @diagnostics.error(~parser.diagnostics, ~operand, &s"invalid_ssa_operand", &s"operand does not define an SSA instruction", &s"use a storage binding or pass the typed operand directly")
 			}
 		}
@@ -687,8 +688,7 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 		%named_query = and i1 &(icmp ne i64 ~stmt.equal.end, 0), &(icmp eq i64 ~stmt.rhs.end, 0)
 		; Only a leading type can annotate an SSA-producing load, call or wrapper.
 		&if %named_query {
-			%group = icmp ne i64 &(@str.find_byte(&s"[{<", %byte)), -1
-			~stmt.typed_rhs = or i1 %group, &(or i1 &(@type.scalar(%text)), &(@str.equal(%text, &s"ptr")))
+			~stmt.typed_rhs = @type.operand_start(%text)
 			; Typed calls can be the sole extension of the statement.
 			&if ~stmt.typed_rhs { ~stmt.extended = true }
 		}

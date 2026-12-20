@@ -4,6 +4,7 @@
 %Bytes = &type { data: ptr(i8), len: i64 }
 %Native = type { ptr, i64 }
 %Count = &alias i32
+%Packet = &alias %Bytes
 &const Byte = '*'
 &const Real = 1.5
 &const Number = 42
@@ -28,6 +29,23 @@ define i64 @choose(T ~a, T ~b, T ~c) {
 &generic T
 define i64 @pointee(ptr(T) %p) {
 	&ret &sizeof(T)
+}
+
+; Produce a named result without requiring a managed instruction in the body.
+define %Bytes @empty() {
+	ret %Bytes zeroinitializer
+}
+
+; An otherwise native body must still lower the leading named call assertion.
+define %Bytes @named() {
+	%result = %Bytes @empty()
+	ret %Bytes %result
+}
+
+; A transparent alias uses the same call path and canonical return type.
+define %Bytes @aliased() {
+	%result = %Packet @empty()
+	ret %Bytes %result
 }
 
 ; Keep native typed text intact, including a multiline typed argument.
