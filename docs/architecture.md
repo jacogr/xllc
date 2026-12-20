@@ -1,0 +1,108 @@
+<!--
+Copyright (c) 2026 xllc contributors
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
+
+# Bootstrap architecture
+
+The [language specification](language.md) defines observable behaviour. These are implementation boundaries for the Python bootstrap and its eventual XLLC replacement. Keep LLVM as the parser and verifier of the emitted instructions. XLLC needs a scanner, explicit type information and local control-flow bookkeeping. It does not need an expression AST, target layout engine or general instruction result inference.
+
+## Module lifetime
+
+```text
+source buffer + file identity
+   │
+   ├─ 1. Scan top-level declarations ──► named fields and signatures
+   │
+   └─ 2. Revisit source in order ─────► rewritten headers, functions, raw text
+                                             │
+                                        literal globals
+                                             │
+                                        textual .ll
+                                             ├─ inspect with -E
+                                             └─ llvm-as → .bc → optional opt / native build
+```
+
+Keep the source bytes alive throughout both scans. A span refers to a file ID, byte offset and byte length. Record line starts for diagnostics. A single input is enough now. Keep the module context independent of file identity so a future include resolver can provide an ordered collection of source spans before pass 1.
+
+| Lifetime | Records | Key invariant |
+|---|---|---|
+| Module | Sources, field lists, signatures, generated globals, output fragments | Stable source order drives emitted names and text |
+| Function | Current return type, SSA annotations, mutable bindings, labels, block frames, entry storage, prologue and body | Reset function state between definitions |
+| Scope | Mutable binding mark, opener span, control targets where applicable | Restore the mark on every arm or loop-body exit |
+| Expression | Resolved values and addresses, generated instruction prefix | Emit once in source evaluation order at a legal insertion point |
+
+Keep SSA and mutable keys separate. Deterministic generated names must avoid collisions with globals, locals and labels, including names defined later. One implementation can reserve a module-specific prefix absent from decoded input identifiers. Account for quoted spellings. Explicit unpack names are user-visible and collisions are errors. Never depend on hash iteration, process addresses or absolute checkout paths in generated IR.
+
+## Shared scanner
+
+Track normal text, comments, quoted LLVM text including quoted names, extended byte strings and character literals. Carry lexical state across physical lines for LLVM quoted text. Preserve raw spans for output. Use balanced delimiters to split argument lists, aggregate constants and nested instructions only at the current depth. For instance `{ i32, i64 }` is one parameter type. Distinguish array indexing attached to a path from LLVM brackets elsewhere.
+
+Recognize module, function and structured block boundaries only in structural context. A closing brace in a string, aggregate or comment is never a block exit. Do not treat every `@f(` as a shorthand call. A native `call`, declaration or definition already owns that syntax. A module with no extensions should round-trip unchanged, including its final newline state.
+
+## Pass 1 — collect interfaces
+
+1. Walk the top level, skipping bodies using structural depth. Use the same header reader in both passes. Preserve native declarations that do not participate in shorthand.
+2. Collect `&type` names and ordered fields as source type, ordinal and span. Retain named references symbolically, including self-references through `ptr(T)`. No layout recursion is necessary.
+3. Collect definition and declaration signatures. Keep source return type, ordered parameter types, by-value versus reference mode, shorthand eligibility and source location. Preserve enough header context to refuse unsupported conventions. Parameter names, `~` copies and `&unpack` affect the callee prologue only.
+4. Resolve forward names after collection. Diagnose duplicate extended definitions and incompatible interfaces. Do not synthesize duplicate LLVM declarations to enable forward calls. Ordinary LLVM declaration validity remains LLVM's responsibility.
+
+Type handling recognizes raw LLVM spellings, named struct references, annotated pointers, fixed arrays and reference-only unbounded arrays. Retain the source type separately from its lowered spelling. For example `ptr(ptr(i8))` lowers to `ptr` but dereferencing once still yields a `ptr(i8)` object.
+
+## Pass 2 — emit the module
+
+Emit raw spans in order. Lower named structs and strip annotations from managed signatures. Buffer one extended function so declarations discovered late can contribute allocas to its entry block. Assemble the function in this order.
+
+1. Header and existing leading comments and entry label, if present. Preserve an implicit entry block without inventing a numbered identifier.
+2. Named allocas in declaration order. Never insert an instruction before an explicit entry label.
+3. Parameter copies and requested field extractions. Direct references bind the incoming pointer without a store.
+4. Body in source order, including local initializers at their original execution points. Check scope balance and termination before closing.
+
+Append private literal globals in encounter order with a separating newline. Count decoded bytes and preserve stable escaping. A separate constant per occurrence is sufficient. Keep original spans for errors. Optional source comments or line mapping must not alter raw pass-through.
+
+### Resolve before reading
+
+A binding or intermediate path denotes either a typed SSA value or typed storage with an LLVM address. A bare unannotated LLVM operand can flow through without a source type. Require type information at the first access that needs it.
+
+| Operation | Expansion |
+|---|---|
+| Read SSA | Use the value directly |
+| Read storage | Emit a load of the lowered object type |
+| Bind `&ref` | Evaluate the pointer once and register it as the storage address |
+| Struct member | GEP through the struct with `i32 0, i32 ordinal` |
+| Fixed array index | GEP through the array with leading zero and supplied index |
+| Unbounded array index | GEP by element type from the bound base address |
+| Annotated pointer index | Read the pointer, then GEP by element type |
+| Dereference | Select the annotated pointer's current element |
+| Address | Return the selected address without a final load |
+| Assignment | Resolve storage, materialize RHS and store using the lowered target type |
+
+For `~ctx.variables[~i].name`, first locate the pointer field. Load that pointer, read the index, advance by `%Variable` elements and locate the name field. Only a value use loads the final `%Str`. Never fold a pointer load into a chain of struct indices. The [buffer example](examples.md#2-write-through-a-buffer-reference) shows the equivalent steps for a byte store.
+
+### Materialize values once
+
+Use one operation for initializers, assignments, conditions, nested operands, returns and arguments. Distinguish a direct value, a storage read, a nested instruction, a shorthand call and an ordinary RHS instruction. For an instruction, rewrite its operands and emit a named result. Use a requested SSA destination where possible. Treat `%p: ptr(i8) = call ptr ...` as an annotation on a native SSA instruction. Do not attempt to infer its result by scanning opcode text.
+
+A shorthand call looks up its signature before emitting arguments. Check arity and eligibility, materialize each argument with its known parameter type and emit the lowered function result and typed argument list. A nested call finishes before its parent. A named result inherits the callee's source annotation. Explicit address operands use the address resolver. Emit the real return type even if the result is discarded. Missing type information in ordinary LLVM remains opaque.
+
+### Construct control flow without backpatching
+
+Track whether the current LLVM basic block is open. An emitted terminator closes it. A label opens another block. Comments and blank lines never change this state. Reject a new instruction after a terminator without a valid continuation. Never emit a second branch to close an already terminated block.
+
+| Event | Action |
+|---|---|
+| Open `&if` | Materialize the condition, branch to a body and pending false label, open the body scope |
+| `&elif` | Close the previous arm, branch to a shared end if still open and record that edge. Open the false label and test the next condition with a fresh false target |
+| `&else` | Close the prior arm in the same way, consume the pending false label and open the final arm |
+| Close without else | Use the pending false label as continuation if no earlier arm needs a shared end. Otherwise route fallthrough to the shared end, with a branch from the pending false label as needed |
+| Close with else | If any arm falls through, complete its edge and emit the common continuation. Otherwise stay terminated and emit no merge block |
+| Open `&while` | Branch to a fresh header. Materialize the condition there, then branch to body or exit. Push continue and break targets |
+| `&continue` or `&break` | Find the nearest loop frame and terminate with a branch to its header or exit |
+| Close loop | Branch back only from an open body, pop the frame and open the loop exit |
+| `&ret` or native return | Emit one return and close the block |
+
+Swap the two destinations for a negated condition. Keep a pending false label distinct from the final end across an `&elif` chain. Explicitly track scope exits even though cleanup generation is deferred. Raw terminators and labels require structural recognition inside extended functions. Do not try to repair arbitrary malformed LLVM.
+
+## Tool boundary
+
+The proposed driver exposes expanded text on stdout with `-E` and supports `-o file.ll` or assembly via `llvm-as` for `-o file.bc`. Keep expansion independent of LLVM installation. Preserve assembler diagnostics and return a failure status on expansion or assembly errors. Keep optimization and native linking separate from expansion. Text and bitcode represent the same IR. Use a matched LLVM toolchain for checks and keep generated artifacts under `build/`.
