@@ -28,7 +28,7 @@ The native compiler keeps the same bitcode build contract. The following command
 | `xllc check input.xlls --json` | Emit a machine-readable diagnostic report and retain the normal exit status |
 | `xllc inspect input.xlls --json` | Emit the declaration inventory with source locations |
 
-Provide `--help` and `--version` on the native driver. Keep stdout suitable for pipelines, send human diagnostics to stderr and return zero only on success. A JSON command writes one JSON document to stdout without progress messages. Preserve source order. The exact JSON schema and error codes are review items for Stage 2.
+Provide `--help` and `--version` on the native driver. Keep stdout suitable for pipelines, send human diagnostics to stderr and return zero only on success. A JSON command writes one JSON document to stdout without progress messages. Preserve source order. I13 documents the inspection JSON schema. Use the same [diagnostic codes](#diagnostic-codes) in both formats.
 
 Inspection reads the same interface table used by calls. Include constant and enum member names, values and locations in both formats. Retain original type annotations, field order, parameter names and modes, return types and declaration locations. Distinguish declarations from definitions. Report effective LLVM function linkage in text and JSON, including default `external` when omitted. Preserve source order and include `private` helpers. A well-delimited body containing an invalid expression should not prevent inspection. Report structural or header errors that prevent collecting interfaces. Inspection does not certify that the module builds.
 
@@ -47,12 +47,20 @@ Stage 2 must make the first reported error actionable **from the first native mi
 For example, given `~node: ptr(%Node)` and a known field `slot`, the missing dereference should be apparent without opening the compiler source.
 
 ```text
-lookup.xlls:12:12: error: member access requires struct storage
+lookup.xlls:12:12: error[missing_dereference]: member access requires struct storage
   12 | %id = ~node.slot
      |            ^^^^^
 note: '~node' has type 'ptr(%Node)' (declared at lookup.xlls:8:1)
 help: dereference the pointer first with '~node[].slot'
 ```
+
+### Diagnostic codes
+
+Starting in [I12a](https://github.com/jacogr/xllc/issues/78), give every native primary diagnostic a stable, nonempty lower snake_case identifier. Render `error[duplicate_field]: ...` in text and `"code": "duplicate_field"` in JSON. Unlocated failures follow the same rule. Attached notes and help belong to their parent.
+
+Choose a code by the failed rule and likely correction. Reuse `missing_return_type` across equivalent sites. Distinguish `unknown_field` from `missing_dereference`. Keep names independent of wording, severity, command, source values and internal phase. Once published, preserve each code’s meaning and never recycle it. Consumers should accept unfamiliar codes and use the message, severity and available location.
+
+Store `code: %Str` as a borrowed static literal in `%Diagnostic`. Require it in `@diagnostics.error` and direct record construction. Avoid numeric translation tables. Check representative codes alongside actionable text, locations and exit status. I13 validates the spelling of returned codes and parity across renderers.
 
 ## Keep Make small
 

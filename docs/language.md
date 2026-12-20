@@ -399,4 +399,6 @@ LLVM validates native operand types, constant requirements, dominance and ABI re
 
 ## Diagnostics
 
-Use `file:line:column: error: message` at the offending source span. For an unfinished block report the opener. Include the original declaration site when reporting a duplicate. Reject malformed escapes, directives outside a function where inappropriate, unmatched or duplicate arms, invalid storage paths, unknown fields, wrong reference operands and unsupported shorthand signatures. Stage 1 need only fail fast on translation failures with a basic reason and location when available. Stage 2 must show source context and how to fix the problem from its first milestone. See [diagnostic requirements](tooling.md#diagnostics).
+Report the offending source span. For an unfinished block report the opener. Include the original declaration site when reporting a duplicate. Reject malformed escapes, directives outside a function where inappropriate, unmatched or duplicate arms, invalid storage paths, unknown fields, wrong reference operands and unsupported shorthand signatures.
+
+Stage 1 need only fail fast on translation failures with a basic reason and location when available. Stage 2 must show source context and how to fix the problem from its first milestone. Starting in I12a, use `file:line:column: error[code]: message` for located native errors. See [diagnostic requirements](tooling.md#diagnostics) and [diagnostic codes](tooling.md#diagnostic-codes).
