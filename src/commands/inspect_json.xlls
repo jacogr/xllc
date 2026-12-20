@@ -1,0 +1,302 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../context.xlls"
+&include "../diagnostics/json.xlls"
+&include "../lib/json.xlls"
+&include "../lib/str.xlls"
+&include "../module/functions.xlls"
+&include "../module/globals.xlls"
+&include "../module/module.xlls"
+&include "../module/type.xlls"
+&include "../module/typedef.xlls"
+&include "../source/source.xlls"
+&include "../source/span.xlls"
+
+; Emit one source occurrence. Recurse only into syntactic children, so a
+; self-referential named layout cannot cause an unbounded traversal.
+define private i1 @inspect.json.type(&ref %Json ~out, &ref %Sources ~files, &ref %Module ~module, &ref %Type ~typ) {
+	%raw = @span.bytes(&~files, ~typ.span)
+	; Every type can be selected independently of the enclosing field.
+	&try @json.object(&~out)
+	; Use the exact original spelling boundaries before lowering.
+	&try @json.range(&~out, &s"range", ~typ.span)
+	~kind: %Str = &s"native"
+	; A named reference stops at the defining name, including its sigil.
+	&if icmp eq i32 ~typ.kind, &Type.Named {
+		~kind = &s"named"
+		&ref ~identity: %TypeDef = ~typ.identity
+		%name = ~module.data[~identity.decl].name
+		; Use the declaration spelling even for alternate quoted references.
+		&try @json.field.string(&~out, &s"name", %name)
+		; Retain the use-site spelling only when it differs.
+		&if !@str.equal(%name, %raw) {
+			; Alternate quoted spellings still refer to the same identity.
+			&try @json.field.string(&~out, &s"spelling", %raw)
+		}
+	} &else {
+		; A bare pointer has no element annotation.
+		&if icmp eq i32 ~typ.kind, &Type.Pointer {
+			~kind = &s"pointer"
+		} &elif icmp eq i32 ~typ.kind, &Type.Array {
+			; Fixed arrays own both a count and an element.
+			~kind = &s"array"
+		} &elif icmp eq i32 ~typ.kind, &Type.View {
+			; Only a direct reference can introduce a count-free view.
+			~kind = &s"view"
+		} &elif icmp eq i32 ~typ.kind, &Type.Aggregate {
+			; Preserve native vector and packed structure syntax.
+			~kind = &s"aggregate"
+		}
+		; Retain inline syntax and source annotations before erasure.
+		&try @json.field.string(&~out, &s"spelling", %raw)
+	}
+	; Expose a stable schema word independently of compiler enum values.
+	&try @json.field.string(&~out, &s"kind", ~kind)
+	; Reference views have no standalone value representation.
+	&if icmp ne i64 ~typ.llvm.len, 0 {
+		; Equal source and LLVM spellings need only one string.
+		&if !@str.equal(%raw, ~typ.llvm) {
+			; Keep distinct lowered types for annotated or symbolic occurrences.
+			&try @json.field.string(&~out, &s"llvm", ~typ.llvm)
+		}
+	}
+	; Counts can exceed the precision of a JSON consumer's number type.
+	&if icmp ne i64 ~typ.extent.len, 0 {
+		; Use the resolved decimal digits even for symbolic counts.
+		&try @json.field.string(&~out, &s"count", ~typ.extent)
+		; Select the original count token without parsing the spelling.
+		&try @json.range(&~out, &s"count_range", ~typ.count)
+	}
+	; Only wrappers with a known element expose a child descriptor.
+	&if icmp ne ptr ~typ.element, null {
+		; The child owns its own range inside the wrapper.
+		&try @json.key(&~out, &s"element")
+		; Preserve nested pointer and array annotations.
+		&try @inspect.json.type(&~out, &~files, &~module, ~typ.element)
+	} &elif icmp eq i32 ~typ.kind, &Type.Aggregate {
+		; Inline structure elements have types without field names.
+		&try @json.field.array(&~out, &s"members")
+		~i: i64 = 0
+		; Preserve the order of anonymous members, including an empty struct.
+		&while icmp ult i64 ~i, ~typ.len {
+			; Stop at any named reference inside the aggregate.
+			&try @inspect.json.type(&~out, &~files, &~module, &~typ.members[~i])
+			~i = add i64 ~i, 1
+		}
+		; Close the member sequence before the type object.
+		&try @json.end_array(&~out)
+	}
+	&ret @json.end_object(&~out)
+}
+
+; Share name and selection fields across declarations and nested members.
+define private i1 @inspect.json.site(&ref %Json ~out, %Span %span, %Str ~name, %Span %site) {
+	; The full range remains useful for anonymous parameters.
+	&try @json.range(&~out, &s"range", %span)
+	; An unnamed parameter has no editable name range.
+	&if icmp eq i64 ~name.len, 0 { &ret true }
+	; Preserve any sigil and original quoting.
+	&try @json.field.string(&~out, &s"name", ~name)
+	&ret @json.range(&~out, &s"name_range", %site)
+}
+
+; Keep fixed parameters separate from the variadic marker and body bytes.
+define private i1 @inspect.json.function(&ref %Json ~out, &ref %Sources ~files, &ref %Module ~module, &ref %Function ~fn) {
+	; Functions and global assignments occupy distinct inventory kinds.
+	&try @json.field.string(&~out, &s"kind", &s"function")
+	; External linkage alone cannot indicate a declaration.
+	&try @json.field.boolean(&~out, &s"definition", ~fn.definition)
+	; Include effective default linkage.
+	&try @json.field.string(&~out, &s"linkage", ~fn.linkage)
+	; The variadic tail has no corresponding fixed argument.
+	&try @json.field.boolean(&~out, &s"variadic", ~fn.variadic)
+	; The result descriptor preserves source annotations.
+	&try @json.key(&~out, &s"return")
+	; Render the same occurrence used for interface resolution.
+	&try @inspect.json.type(&~out, &~files, &~module, &~fn.result)
+	; Empty signatures still have an ordered parameter array.
+	&try @json.field.array(&~out, &s"parameters")
+	~i: i64 = 0
+	; Walk only the fixed parameters in declaration order.
+	&while icmp ult i64 ~i, ~fn.count {
+		&ref ~arg: %Parameter = &~fn.args[~i]
+		; Each fixed argument retains its own binding information.
+		&try @json.object(&~out)
+		; The full parameter includes attributes and optional binding.
+		&try @inspect.json.site(&~out, ~arg.span, ~arg.name, ~arg.name_span)
+		; Use the same mode labels as text inspection.
+		&try @json.field.string(&~out, &s"mode", @parameter.mode(~arg.mode))
+		; Keep the annotated object separate from the passing mode.
+		&try @json.key(&~out, &s"type")
+		; References can expose a view without a standalone LLVM type.
+		&try @inspect.json.type(&~out, &~files, &~module, &~arg.typ)
+		; Direct references can pass a pointer in place of the object.
+		&if !@str.equal(~arg.abi, ~arg.typ.llvm) {
+			; Do not repeat ordinary parameter lowering.
+			&try @json.field.string(&~out, &s"abi", ~arg.abi)
+		}
+		; Finish this binding before the next parameter.
+		&try @json.end_object(&~out)
+		~i = add i64 ~i, 1
+	}
+	&ret @json.end_array(&~out)
+}
+
+; Preserve native layout text without inventing field names or ordinals.
+define private i1 @inspect.json.layout(&ref %Json ~out, &ref %Sources ~files, &ref %Module ~module, &ref %TypeDef ~def) {
+	; Both native and managed names can be referenced by source types.
+	&try @json.field.string(&~out, &s"kind", &s"type")
+	; Native layouts have no managed field table.
+	&if ~def.native {
+		; Distinguish even an incomplete native layout from an empty managed one.
+		&try @json.field.boolean(&~out, &s"native", true)
+		; An absent operand has no source bytes to select.
+		&if icmp eq i64 ~def.rhs.end, 0 { &ret true }
+		; Keep comments and whitespace inside the layout.
+		&try @json.field.string(&~out, &s"rhs", @span.bytes(&~files, ~def.rhs))
+		&ret @json.range(&~out, &s"rhs_range", ~def.rhs)
+	}
+	; An empty managed layout exposes an empty list.
+	&try @json.field.array(&~out, &s"fields")
+	~i: i64 = 0
+	; Field order is the source layout order.
+	&while icmp ult i64 ~i, ~def.count {
+		&ref ~field: %Field = &~def.fields[~i]
+		; Each name belongs to one field occurrence.
+		&try @json.object(&~out)
+		; Return both the whole field and the rename target.
+		&try @inspect.json.site(&~out, ~field.span, ~field.name, ~field.name_span)
+		; A field has exactly one source type.
+		&try @json.key(&~out, &s"type")
+		; Preserve element types and resolved array counts.
+		&try @inspect.json.type(&~out, &~files, &~module, &~field.typ)
+		; Keep subsequent fields independent.
+		&try @json.end_object(&~out)
+		~i = add i64 ~i, 1
+	}
+	&ret @json.end_array(&~out)
+}
+
+; Globals expose only facts established before the initializer.
+define private i1 @inspect.json.global(&ref %Json ~out, &ref %Global ~global) {
+	; Even an unfamiliar assignment has a navigable symbol.
+	&try @json.field.string(&~out, &s"kind", &s"global")
+	; An unclassified prefix has no reliable storage, status or linkage.
+	&if icmp eq i32 ~global.kind, &GlobalKind.Unknown { &ret true }
+	~storage: %Str = &s"global"
+	; Use LLVM storage keywords independently of compile-time constants.
+	&if icmp eq i32 ~global.kind, &GlobalKind.Constant {
+		~storage = &s"constant"
+	} &elif icmp eq i32 ~global.kind, &GlobalKind.Alias {
+		; An alias has a target outside this interface.
+		~storage = &s"alias"
+	} &elif icmp eq i32 ~global.kind, &GlobalKind.IFunc {
+		; Resolver details remain in the source.
+		~storage = &s"ifunc"
+	}
+	; Classification supplies all three properties together.
+	&try @json.field.string(&~out, &s"storage", ~storage)
+	; Include effective linkage for implicit external definitions.
+	&try @json.field.string(&~out, &s"linkage", ~global.linkage)
+	&ret @json.field.boolean(&~out, &s"definition", &(icmp eq i32 ~global.status, &GlobalStatus.Definition))
+}
+
+; Keep computed values as strings so large integers survive every consumer.
+define private i1 @inspect.json.literal(&ref %Json ~out, &ref %Symbols ~symbols, &ref %Decl ~item) {
+	&ref ~literal: %Literal = ~item.literal
+	; A standalone literal has exactly one value.
+	&if icmp eq i32 ~item.kind, &Decl.Constant {
+		; Separate compile-time constants from global storage.
+		&try @json.field.string(&~out, &s"kind", &s"constant")
+		&ret @json.field.string(&~out, &s"value", ~symbols.data[~literal.first].value)
+	}
+	; The owning enum supplies the qualifier for each member.
+	&try @json.field.string(&~out, &s"kind", &s"enum")
+	; Retain an empty enum even when it introduces no symbols.
+	&try @json.field.array(&~out, &s"members")
+	~i: i64 = 0
+	; The owner's contiguous symbol range includes implicit successors.
+	&while icmp ult i64 ~i, ~literal.count {
+		&ref ~member: %Symbol = &~symbols.data[&(add i64 ~literal.first, ~i)]
+		; Preserve separate occurrences even for equal values.
+		&try @json.object(&~out)
+		; Use the unqualified name selected by the source range.
+		&try @inspect.json.site(&~out, ~member.span, ~member.name, ~member.name_span)
+		; Share the evaluated operand spelling with text inspection.
+		&try @json.field.string(&~out, &s"value", ~member.value)
+		; Complete one member before advancing the symbol index.
+		&try @json.end_object(&~out)
+		~i = add i64 ~i, 1
+	}
+	&ret @json.end_array(&~out)
+}
+
+; Visit each resolved occurrence in include-expanded order without exposing IDs.
+define private i1 @inspect.json.declarations(&ref %Json ~out, &ref %Sources ~files, &ref %Module ~module) {
+	; An empty module has a valid empty inventory.
+	&try @json.field.array(&~out, &s"declarations")
+	~i: i64 = 0
+	; Ordered storage retains repeated compatible declarations.
+	&while icmp ult i64 ~i, ~module.len {
+		&ref ~item: %Decl = &~module.data[~i]
+		~i = add i64 ~i, 1
+		; Raw fragments carry no source interface.
+		&if icmp eq i32 ~item.kind, &Decl.Raw { &continue }
+		; Common navigation precedes the kind-specific payload.
+		&try @json.object(&~out)
+		; Nested ranges inherit this source index.
+		&try @json.field.unsigned(&~out, &s"source", &(zext i32 ~item.full.file to i64))
+		; Keep original spelling even when lookup normalizes a name.
+		&try @inspect.json.site(&~out, ~item.full, ~item.name, ~item.name_span)
+		; A body span partitions the full range into header and body.
+		&if icmp ne i64 ~item.body.end, 0 {
+			; Select the balanced group without serializing its bytes.
+			&try @json.range(&~out, &s"body_range", ~item.body)
+		}
+		; Only the matching payload is populated by the index.
+		&if icmp eq i32 ~item.kind, &Decl.Function {
+			; Include source signatures for declarations and definitions.
+			&try @inspect.json.function(&~out, &~files, &~module, ~item.function)
+		} &elif icmp eq i32 ~item.kind, &Decl.Type {
+			; The layout owns either fields or a native RHS.
+			&try @inspect.json.layout(&~out, &~files, &~module, ~item.type_def)
+		} &elif icmp eq i32 ~item.kind, &Decl.Global {
+			; Never visit global initializer operands.
+			&try @inspect.json.global(&~out, ~item.global)
+		} &elif or i1 &(icmp eq i32 ~item.kind, &Decl.Constant), &(icmp eq i32 ~item.kind, &Decl.Enum) {
+			; Both literal kinds own a contiguous symbol range.
+			&try @inspect.json.literal(&~out, &~module.symbols, &~item)
+		}
+		; Close each declaration before advancing to the next source site.
+		&try @json.end_object(&~out)
+	}
+	&ret @json.end_array(&~out)
+}
+
+; Publish only a resolved index. Failures still carry the shared command report.
+define internal i1 @inspect.json(&ref %Json ~out, &ref %Context ~ctx, i1 %success) {
+	; A command writes exactly one root object.
+	&try @json.object(&~out)
+	; Resolve diagnostics before the invocation releases source bytes.
+	&try @diagnostics.json(&~out, &~ctx.sources, &~ctx.diagnostics, %success)
+	; Never expose an incomplete inventory after an error.
+	&if %success {
+		; The source table includes files with no declarations.
+		&try @json.field.array(&~out, &s"sources")
+		~i: i64 = 0
+		; Stable source indices follow first encounter order.
+		&while icmp ult i64 ~i, ~ctx.sources.len {
+			; Store each canonical path once.
+			&try @json.string(&~out, ~ctx.sources.data[~i].path)
+			~i = add i64 ~i, 1
+		}
+		; Finish the inventory before referring to its entries.
+		&try @json.end_array(&~out)
+		; Render the same resolved declarations as the text command.
+		&try @inspect.json.declarations(&~out, &~ctx.sources, &~ctx.module)
+	}
+	; Complete the document before publishing any bytes.
+	&try @json.end_object(&~out)
+	&ret @json.finish(&~out)
+}
