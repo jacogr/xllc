@@ -2,8 +2,11 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "cli.xlls"
+&include "context.xlls"
 
 ; Borrow the process arguments for the duration of this invocation.
 define i32 @main(i32 %argc, ptr(ptr) %argv) {
-	&ret @cli.run(%argc, %argv)
+	~ctx: %Context = zeroinitializer
+	%status = @cli.run(%argc, %argv)
+	&ret @context.finish(&~ctx, %status)
 }

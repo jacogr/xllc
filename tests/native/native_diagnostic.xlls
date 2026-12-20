@@ -1,0 +1,71 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../src/context.xlls"
+&include "../../src/diagnostics/diagnostic.xlls"
+&include "../../src/lib/arena.xlls"
+&include "../../src/lib/buffer.xlls"
+&include "../../src/lib/file.xlls"
+&include "../../src/lib/fmt.xlls"
+&include "../../src/lib/libc.xlls"
+&include "../../src/source/source.xlls"
+
+; Simulate a worker whose explanation and correction die before reporting.
+define private i1 @test.worker(&ref %Context ~ctx, &ref %Buffer ~scratch, &ref %Arena ~local) {
+	~item: %Diagnostic = zeroinitializer
+	; Use different files to catch accidentally reusing the primary location.
+	&try icmp eq i32 &(@sources.load(&~ctx.sources, &s"build/decl.xlls", &~item.related.file)), &File.Ok
+	~item.related.start = 0
+	~item.related.end = 3
+	; The second line starts after a CRLF and contains a leading tab.
+	&try icmp eq i32 &(@sources.load(&~ctx.sources, &s"build/use.xlls", &~item.primary.file)), &File.Ok
+	~item.primary.start = 8
+	~item.primary.end = 12
+
+	; Build the explanation in resettable output storage.
+	&try icmp eq i32 &(@fmt.write2(&~scratch, &s"expected '{}', found '{}'", &s"i32", &s"i128")), &Fmt.Ok
+	~item.message = @buffer.view(&~scratch)
+	~item.note = &s"parameter declared here"
+	~item.help.data = @arena.alloc(&~local, 7, 1)
+	; Use a worker-owned suggestion so a borrowed pointer would dangle.
+	&try icmp ne ptr ~item.help.data, null
+	@memcpy(~item.help.data, &"use i32", 7)
+	~item.help.len = 7
+	; Record the error once and propagate failure without printing it.
+	&try @diagnostics.add(&~ctx.diagnostics, ~item)
+	~scratch.data[0] = 'X'
+	~item.help.data[] = 'X'
+	&ret false
+}
+
+; Propagate worker failure quietly through a second frame.
+define private i1 @test.phase(&ref %Context ~ctx, &ref %Buffer ~scratch, &ref %Arena ~local) {
+	; No caller should re-record a worker's diagnostic.
+	&try @test.worker(&~ctx, &~scratch, &~local)
+	&ret true
+}
+
+; Exercise success and failure lifetimes and report through the production owner.
+define i32 @main() {
+	~ctx: %Context = zeroinitializer
+	%allocation = @arena.alloc(&~ctx.arena, 16, 1)
+	; An empty successful invocation must clean up without emitting anything.
+	&if icmp ne i32 &(@context.finish(&~ctx, 0)), 0 { &ret 2 }
+	; The same final storage can be reused after cleanup.
+	&if icmp ne ptr ~ctx.arena.head, null { &ret 3 }
+	~scratch: %Buffer = zeroinitializer
+	~local: %Arena = zeroinitializer
+	%ok = @test.phase(&~ctx, &~scratch, &~local)
+	@buffer.destroy(&~scratch)
+	@arena.destroy(&~local)
+	%status = @context.finish(&~ctx, 1)
+	; Success would mean quiet failure propagation was lost.
+	&if %ok { &ret 4 }
+	; Neither the source array nor the diagnostic storage may survive.
+	&if icmp ne ptr ~ctx.sources.data, null { &ret 5 }
+	; Records have a separate allocation from their text.
+	&if icmp ne ptr ~ctx.diagnostics.data, null { &ret 6 }
+	; Diagnostic text must be released after its final use.
+	&if icmp ne ptr ~ctx.diagnostics.text.head, null { &ret 7 }
+	&ret %status
+}

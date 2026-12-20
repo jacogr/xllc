@@ -303,7 +303,7 @@ define i64 @named() {
 			sys.exit(f"sizeof: expected two {stride}-byte strides for {bits}-bit pointers")
 
 
-def run_example(name, expected, directory="tests/run"):
+def run_example(name, expected, directory="tests/run", stderr=None):
 	"""Check deterministic bootstrap output and run the selected compiler's bitcode."""
 	path = Path(directory) / (name + ".xlls")
 	output = build / (name + ".bc")
@@ -314,10 +314,13 @@ def run_example(name, expected, directory="tests/run"):
 		# Counters and literal collections must start fresh for each module.
 		sys.exit(f"{name}: unstable generated text")
 	subprocess.run([compiler, "build", path, "-o", output], check=True)
-	status = subprocess.run([llvm / "lli", output], timeout=10).returncode
-	if status != expected:
+	result = subprocess.run([llvm / "lli", output], timeout=10, capture_output=stderr is not None)
+	if result.returncode != expected:
 		# Use the unoptimized program's observable result as the integration gate.
-		sys.exit(f"{name}: expected {expected}, got {status}")
+		sys.exit(f"{name}: expected {expected}, got {result.returncode}")
+	if stderr is not None and (result.stdout or result.stderr != stderr):
+		# A duplicated diagnostic or output on the wrong stream is a failure.
+		sys.exit(f"{name}: unexpected streams: {result}")
 	return ir
 
 
@@ -413,6 +416,24 @@ def native_source():
 	run_example("native_source", 0, "tests/native")
 
 
+def native_fmt():
+	"""Check exact substitutions, binary data and both internal arity errors."""
+	run_example("native_fmt", 0, "tests/native", stderr=b"")
+
+
+def native_diagnostic():
+	"""Require one actionable error after the worker's temporary storage is gone."""
+	(build / "decl.xlls").write_bytes(b"i32 %value\n")
+	(build / "use.xlls").write_bytes(b"first\r\n\ti128\r\n")
+	run_example("native_diagnostic", 1, "tests/native", stderr=(
+		b"build/use.xlls:2:2: error: expected 'i32', found 'i128'\n"
+		b"  | \ti128\n"
+		b"  | \t^^^^\n"
+		b"build/decl.xlls:1:1: note: parameter declared here\n"
+		b"help: use i32\n"
+	))
+
+
 def native_cli():
 	"""Check the native driver's exit status and keep both output streams distinct."""
 	driver = build / "xllc"
@@ -438,7 +459,8 @@ def main():
 	count = 0
 	for test in (plain, assembly_error, scanner, scanner_lists, headers, variables, storage,
 			control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
-			constants, constants_errors, native_cli, native_str, native_storage, native_source):
+			constants, constants_errors, native_cli, native_str, native_storage, native_source,
+			native_fmt, native_diagnostic):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
 			continue

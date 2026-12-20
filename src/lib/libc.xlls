@@ -30,3 +30,6 @@ declare i32 @ferror(ptr)
 
 ; Release the stream and report any pending close error.
 declare i32 @fclose(ptr)
+
+; Write an explicit byte count, returning progress or a negative error.
+declare i64 @write(i32, ptr, i64)

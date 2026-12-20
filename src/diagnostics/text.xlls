@@ -1,0 +1,94 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "diagnostic.xlls"
+&include "../lib/buffer.xlls"
+&include "../lib/fmt.xlls"
+&include "../source/source.xlls"
+&include "../source/span.xlls"
+
+; Resolve the file ID afresh and print byte coordinates in editor order.
+define private i1 @text.position(&ref %Buffer ~out, &ref %Sources ~files, i32 %file, &unpack %Location %loc) {
+	%id = zext i32 %file to i64
+	; Treat braces in paths as data.
+	&try icmp eq i32 &(@fmt.write1(&~out, &s"{}:", ~files.data[%id].path)), &Fmt.Ok
+	; Numbers have their own conversion outside the slice formatter.
+	&try @buffer.append_decimal(&~out, %loc.line)
+	; Separate the two one-based coordinates.
+	&try @buffer.append_byte(&~out, ':')
+	&ret @buffer.append_decimal(&~out, %loc.column)
+}
+
+; Show the first affected line without its LF or CRLF and clip the underline
+; to that line. A zero-width span, including EOF, still gets one caret.
+define private i1 @text.excerpt(&ref %Buffer ~out, &ref %Sources ~files, &unpack %Span %span, i64 %line) {
+	%id = zext i32 %span.file to i64
+	&ref ~src: %Source = &~files.data[%id]
+	%start = ~src.starts[&(sub i64 %line, 1)]
+	~end: i64 = ~src.bytes.len
+	; A following line supplies the offset just after this line's LF.
+	&if icmp ult i64 %line, ~src.lines {
+		~end = sub i64 ~src.starts[%line], 1
+		; Avoid looking behind an empty line.
+		&if icmp ugt i64 ~end, %start {
+			; Suppress CR only as part of CRLF.
+			&if icmp eq i8 ~src.bytes.data[&(sub i64 ~end, 1)], '\0D' {
+				~end = sub i64 ~end, 1
+			}
+		}
+	}
+	%source = @str.slice(~src.bytes, %start, ~end)
+	; Copy source bytes literally even if the line itself contains placeholders.
+	&try icmp eq i32 &(@fmt.write1(&~out, &s"  | {}\0A  | ", %source)), &Fmt.Ok
+	~i: i64 = %start
+	; Align a byte-based marker with the source, preserving tab stops.
+	&while icmp ult i64 ~i, %span.start {
+		; Clamp positions inside CRLF to the end of visible content.
+		&if icmp uge i64 ~i, ~end { &break }
+		%tab = icmp eq i8 ~src.bytes.data[~i], '\09'
+		; Preserve tabs and replace all other prefix bytes with spaces.
+		&try @buffer.append_byte(&~out, &(select i1 %tab, i8 9, i8 32))
+		~i = add i64 ~i, 1
+	}
+	; Always mark the first position even when no byte is selected.
+	&try @buffer.append_byte(&~out, '^')
+	~i = add i64 ~i, 1
+	; Half-open spans exclude their end byte.
+	&while icmp ult i64 ~i, %span.end {
+		; A multiline range continues beyond this excerpt.
+		&if icmp uge i64 ~i, ~end { &break }
+		; Mark each additional byte on the primary line.
+		&try @buffer.append_byte(&~out, '^')
+		~i = add i64 ~i, 1
+	}
+	&ret @buffer.append_byte(&~out, '\0A')
+}
+
+; Render one record into caller-owned storage without writing to a stream.
+define internal i1 @text.render(&ref %Buffer ~out, &ref %Sources ~files, &unpack %Diagnostic %item) {
+	%loc = @span.location(&~files, %item.primary)
+	&unpack %loc
+	&unpack %Span %item.primary
+	; Start with a location usable by editors and build logs.
+	&try @text.position(&~out, &~files, %item.primary.file, %loc)
+	; Preserve generated text verbatim.
+	&try icmp eq i32 &(@fmt.write1(&~out, &s": error: {}\0A", %item.message)), &Fmt.Ok
+	; Only the primary span needs a source excerpt.
+	&try @text.excerpt(&~out, &~files, %item.primary, %loc.line)
+	&unpack %Str %item.note
+	; A note identifies an earlier declaration or opener, possibly in another file.
+	&if icmp ne i64 %item.note.len, 0 {
+		&unpack %Span %item.related
+		%related = @span.location(&~files, %item.related)
+		; Resolve the related span independently of the primary source.
+		&try @text.position(&~out, &~files, %item.related.file, %related)
+		; Keep the secondary explanation distinct from another error.
+		&try icmp eq i32 &(@fmt.write1(&~out, &s": note: {}\0A", %item.note)), &Fmt.Ok
+	}
+	&unpack %Str %item.help
+	; Only offer a correction when the producer supplied one.
+	&if icmp ne i64 %item.help.len, 0 {
+		&ret icmp eq i32 &(@fmt.write1(&~out, &s"help: {}\0A", %item.help)), &Fmt.Ok
+	}
+	&ret true
+}
