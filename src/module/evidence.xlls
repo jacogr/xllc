@@ -14,8 +14,21 @@
 &include "substitution.xlls"
 &include "type.xlls"
 
-; Inspect only complete named operands. This pass cannot execute instructions,
-; allocate SSA names or touch the pending argument stack.
+; Discover a direct result under the same depth limit as materialization.
+define private i1 @evidence.call(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, %Span %site, &ref %Value ~value) {
+	~call: %ResolvedCall
+	; Bound recursion even when the entire expression precedes emission.
+	&try @value.enter(&~work, %site)
+	%ok = @call.resolve(&~work, &~parts, %site, false, &~call)
+	~work.depth = sub i64 ~work.depth, 1
+	; A failed resolution has no result annotation to propagate.
+	&try %ok
+	~value.type = ~call.result
+	&ret true
+}
+
+; Inspect only independent annotations without allocating names, evaluating
+; indices or touching the pending replacement stack.
 define private i1 @evidence.operand(&ref %FunctionEmitter ~work, %Span %site, &ref %Value ~value) {
 	~value = zeroinitializer
 	~parser: %Type.Parser = @type.init(~work.inputs.sources, ~work.inputs.diagnostics, &~work.arena)
@@ -25,23 +38,41 @@ define private i1 @evidence.operand(&ref %FunctionEmitter ~work, %Span %site, &r
 	%word = @span.bytes(~work.inputs.sources, ~parts.first[0])
 	&unpack %word
 	%address = @str.equal(%word, &s"&")
-	; Only a single storage name can determine an address without walking a path.
+	; A wrapper may contain a direct call or a raw instruction with no evidence.
 	&if %address {
-		; Leave nested instructions and indexed addresses to ordinary emission.
-		&if icmp ne i64 ~parts.len, 2 { &ret true }
-	} &else {
-		; A compound expression cannot borrow its first token's annotation.
-		&if icmp ne i64 ~parts.len, 1 { &ret true }
-		; Reuse decoded SSA lookup, including unknown native instruction results.
-		&if icmp eq i8 %word.data[0], '%' { &ret @value.direct(&~work, %site, %word, &~value) }
+		; Leave malformed address expressions to normal operand validation.
+		&if icmp ult i64 ~parts.len, 2 { &ret true }
+		%next = @span.bytes(~parser.sources, ~parts.first[1])
+		&unpack %next
+		; Use the same inner span as emission for the retained decision.
+		&if icmp eq i8 %next.data[0], '(' {
+			~inner: %Type.Parts
+			; Never infer an opcode result from its operand annotations.
+			&try @type.parts(&~parser, @type.interior(~parts.first[1]), &~inner)
+			; A bare global is not a call.
+			&if icmp ult i64 ~inner.len, 2 { &ret true }
+			%opcode = @span.bytes(~parser.sources, ~inner.first[0])
+			&unpack %opcode
+			; Raw LLVM results remain unknown even if they contain calls.
+			&if icmp ne i8 %opcode.data[0], '@' { &ret true }
+			&ret @evidence.call(&~work, &~inner, %site, &~value)
+		}
+		; Only a named root can start an addressable path.
+		&if icmp eq i64 &(@str.find_byte(&s"~%", %next.data[0])), -1 { &ret true }
+	} &elif icmp eq i8 %word.data[0], '@' {
+		; A standalone function address supplies no result type.
+		&if icmp eq i64 ~parts.len, 1 { &ret true }
+		&ret @evidence.call(&~work, &~parts, %site, &~value)
+	} &elif icmp eq i8 %word.data[0], '%' {
+		; An indexed SSA root already holds the first pointer.
+		&if icmp eq i64 ~parts.len, 1 { &ret @value.direct(&~work, %site, %word, &~value) }
+	} &elif icmp ne i8 %word.data[0], '~' {
+		; Literals, including null, supply no independent argument type.
+		&ret true
 	}
-	%last = @span.bytes(~work.inputs.sources, ~parts.last)
-	&unpack %last
-	; Literals, including null, supply no independent argument type.
-	&if icmp ne i8 %last.data[0], '~' { &ret true }
 	~object: %Storage
-	; Read the declared annotation without loading the current value.
-	&try @storage.binding(&~work, ~parts.last, &~object)
+	; Walk the original path without capturing an address or reading storage.
+	&try @storage.resolve(&~work, %site, zeroinitializer, &~object, false)
 	~value.type = ~object.type
 	; References and views have the same normalized shape as during emission.
 	&if %address {

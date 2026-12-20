@@ -174,7 +174,7 @@ define private i1 @path.gep(&ref %FunctionEmitter ~work, &ref %Storage ~object, 
 
 ; The SSA root already holds a pointer. Subsequent objects, including selected
 ; pointer elements and reference parameters, are storage at a known address.
-define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object, i1 %ssa, %Span %group, %Str %dest, %Span %site) {
+define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object, i1 %ssa, %Span %group, %Str %dest, %Span %site, i1 %emit) {
 	&ref ~typ: %Type = ~object.type
 	%pointer = icmp eq i32 ~typ.kind, &Type.Pointer
 	%array = icmp eq i32 ~typ.kind, &Type.Array
@@ -192,6 +192,11 @@ define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object,
 	}
 	; Dynamic indexing needs a runtime stride before a GEP can be emitted.
 	&try @emitter.direct(&~work, ~typ.children, %group)
+	; Discovery consumes the balanced group without executing its index.
+	&if !%emit {
+		~object.type = ~typ.children
+		&ret true
+	}
 	; Capture a stored pointer before evaluating any effects in the index.
 	&if and i1 %pointer, &(xor i1 %ssa, true) {
 		~loaded: %Value
@@ -266,7 +271,7 @@ define private i1 @path.unknown(&ref %FunctionEmitter ~work, &ref %Type ~typ, %S
 
 ; A dotted suffix token may contain several fields. Split it only after
 ; storage selection so a dotted LLVM local retains its original identity.
-define private i1 @path.fields(&ref %FunctionEmitter ~work, &ref %Storage ~object, %Span ~group, %Str %dest, %Span ~site) {
+define private i1 @path.fields(&ref %FunctionEmitter ~work, &ref %Storage ~object, %Span ~group, %Str %dest, %Span ~site, i1 %emit) {
 	%end = ~group.end
 	; Each step selects the next field without loading the enclosing aggregate.
 	&while icmp ult i64 ~group.start, %end {
@@ -297,25 +302,28 @@ define private i1 @path.fields(&ref %FunctionEmitter ~work, &ref %Storage ~objec
 		~field: ptr(%Field) = @typedef.find(~typ.identity, %name)
 		; Keep the failed component distinct from earlier successful selections.
 		&if icmp eq ptr ~field, null { &ret @path.unknown(&~work, &~typ, ~group, %name) }
-		~work.scratch.len = 0
-		; LLVM struct indices are constant i32 ordinals.
-		&try @buffer.append_decimal(&~work.scratch, ~field[].ordinal)
-		~index: %Str
-		; Address naming reuses scratch before consuming the ordinal.
-		&try @emitter.retain(&~work, &~index)
-		~target: %Str = zeroinitializer
-		; Only the last field may claim the requested address name.
-		&if icmp eq i64 ~group.end, %end { ~target = %dest }
 		~object.type = &~field[].typ
-		; The selected field keeps its original source type and nested annotations.
-		&try @path.gep(&~work, &~object, ~typ.llvm, true, &s"i32", ~index, ~target, ~site)
+		; Discovery needs only the field annotation, never a GEP or a name.
+		&if %emit {
+			~work.scratch.len = 0
+			; LLVM struct indices are constant i32 ordinals.
+			&try @buffer.append_decimal(&~work.scratch, ~field[].ordinal)
+			~index: %Str
+			; Address naming reuses scratch before consuming the ordinal.
+			&try @emitter.retain(&~work, &~index)
+			~target: %Str = zeroinitializer
+			; Only the last field may claim the requested address name.
+			&if icmp eq i64 ~group.end, %end { ~target = %dest }
+			; The selected field keeps its original source type and nested annotations.
+			&try @path.gep(&~work, &~object, ~typ.llvm, true, &s"i32", ~index, ~target, ~site)
+		}
 		~group.start = ~group.end
 	}
 	&ret true
 }
 
 ; Resolve a bounded path iteratively. Only nested index expressions recurse.
-define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %Str %dest, &ref %Storage ~object) {
+define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %Str %dest, &ref %Storage ~object, i1 %emit) {
 	~root: %Token
 	; The first significant token selects the source namespace.
 	&try @scanner.next(&~scan, &~root)
@@ -359,10 +367,10 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 		; Dotted tokens can select several nested aggregate objects.
 		&if icmp eq i8 ~scan.data[~group.start], '.' {
 			; Resolve each field against the preceding selected type.
-			&try @path.fields(&~work, &~object, ~group, ~target, ~site)
+			&try @path.fields(&~work, &~object, ~group, ~target, ~site, %emit)
 		} &else {
 			; Each bracket pair consumes exactly one source element level.
-			&try @path.step(&~work, &~object, ~ssa, ~group, ~target, ~site)
+			&try @path.step(&~work, &~object, ~ssa, ~group, ~target, ~site, %emit)
 		}
 		~ssa = false
 	}
@@ -372,9 +380,9 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 }
 
 ; The caller owns an independent delimiter stack for each bounded path.
-define internal i1 @storage.resolve(&ref %FunctionEmitter ~work, %Span %range, %Str %dest, &ref %Storage ~object) {
+define internal i1 @storage.resolve(&ref %FunctionEmitter ~work, %Span %range, %Str %dest, &ref %Storage ~object, i1 %emit) {
 	~scan: %Scanner = @scanner.init(~work.inputs.sources, ~work.inputs.diagnostics, %range)
-	%ok = @path.walk(&~work, &~scan, %dest, &~object)
+	%ok = @path.walk(&~work, &~scan, %dest, &~object, %emit)
 	@scanner.destroy(&~scan)
 	&ret %ok
 }

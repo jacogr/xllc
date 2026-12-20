@@ -57,7 +57,7 @@ define internal i1 @storage.read(&ref %FunctionEmitter ~work, %Span ~site, i1 %a
 	; Only address snapshots name the selected storage itself.
 	&if %address { ~target = %dest }
 	; Resolve once even when the caller only wants the address.
-	&try @storage.resolve(&~work, ~site, ~target, &~object)
+	&try @storage.resolve(&~work, ~site, ~target, &~object, true)
 	&ret @storage.finish(&~work, &~object, ~site, %address, %dest, &~out)
 }
 

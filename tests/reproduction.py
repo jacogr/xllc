@@ -131,7 +131,7 @@ def compare_generations(out, *, native):
 	# Compare shared examples including generic calls without requiring identical
 	# instruction selection or generated names from the Python implementation.
 	fixtures = ("plain", "variables", "scalar", "storage", "control", "literals",
-		"calls", "skip", "buffer", "try", "include", "constants", "generic")
+		"calls", "skip", "buffer", "try", "include", "constants", "generic", "generic_inference")
 	# The whitespace scanner reports the skipped byte count. Other examples return 42.
 	cases = [(Path(f"tests/run/{name}.xlls"), 2 if name == "skip" else 42) for name in fixtures]
 	cases.extend([(Path("tests/pass/headers.xlls"), None), (Path("tests/native/native_storage.xlls"), 0)])

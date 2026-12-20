@@ -176,8 +176,8 @@ define internal i1 @call.argument_error(&ref %FunctionEmitter ~work, &ref %Param
 	&ret @call.mismatch(&~work, %site, ~param.span, %expected, &~value, &s"argument_type_mismatch", &s"use a compatible value or an explicit LLVM conversion")
 }
 
-; Materialize a complete argument before appending its stable replacement.
-define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %Function ~fn, &ref %Substitution ~env, &ref %Scanner ~scan, %Span %site) {
+; Check arity before accessing any parameter, then bind independent evidence.
+define private i1 @call.prepare(&ref %FunctionEmitter ~work, &ref %Function ~fn, &ref %Substitution ~env, &ref %Scanner ~scan, %Span %site) {
 	~count: i64
 	; Validate list syntax and rewind before any side effects.
 	&try @type.count_list(&~scan, &~count)
@@ -187,17 +187,22 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %Function ~f
 	&if icmp ne ptr ~env.scope, null {
 		; A complete explicit list fixes every binding without inference.
 		&if !~env.explicit {
-			; The scanner rewinds for the single left-to-right evaluation pass.
+			; Nested generic decisions become available before replay.
 			&try @evidence.collect(&~work, &~fn, &~env, &~scan)
 		}
 		; Select layout pairs only after resolving all conflicts.
 		&try @evidence.complete(&~work, &~env)
 	}
+	&ret true
+}
+
+; Materialize a complete argument before appending its stable replacement.
+define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %Function ~fn, &ref %Substitution ~env, &ref %Scanner ~scan) {
 	~edits: %Edits = zeroinitializer
 	~edits.staged = &~work.replacements
 	~i: i64 = 0
 	; Nested materialization may relocate the pending stack at each step.
-	&while icmp ult i64 ~i, ~count {
+	&while icmp ult i64 ~i, ~fn.count {
 		~arg: %Span
 		; The bounded scanner preserves the original argument location.
 		&try @scanner.element(&~scan, &~arg)
@@ -246,8 +251,6 @@ define private i1 @call.layouts(&ref %FunctionEmitter ~work, &ref %Substitution 
 
 ; Emit the callee and its retained ABI spellings only after all children finish.
 define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %Function ~fn, &ref %Substitution ~env, %Str %name, %Span %site, i64 %mark, &unpack %Str %dest, i1 %discard, &ref %Value ~out) {
-	; Preserve the instantiated source result for later uses of the same SSA name.
-	&try @type.substitute(&~work, &~env, &~fn.result, &~out.type)
 	; Void calls have no destination, even when used as standalone statements.
 	&if !@str.equal(~fn.abi, &s"void") {
 		~out.value = %dest
@@ -300,8 +303,20 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %Function ~fn, &r
 	&ret @section.synthetic(&~work.body, &s"\0A\09")
 }
 
-; Resolve the signature first and own all temporary state until replay ends.
-define internal i1 @call.expand(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, %Span %site, %Str %dest, i1 %discard, &ref %Value ~out) {
+; A nested call discovered by its parent must reuse the exact same bindings.
+define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, %Span %site, i1 %discard, &ref %ResolvedCall ~call) {
+	~saved: ptr(%ResolvedCall) = ~work.calls
+	; Original spans distinguish repeated spellings and adjacent nested calls.
+	&while icmp ne ptr ~saved, null {
+		%file = icmp eq i32 ~saved[].site.file, ~parts.span.file
+		%start = icmp eq i64 ~saved[].site.start, ~parts.span.start
+		; Compare both boundaries, including the complete argument group.
+		&if and i1 &(and i1 %file, %start), &(icmp eq i64 ~saved[].site.end, ~parts.span.end) {
+			~call = ~saved[]
+			&ret true
+		}
+		~saved = ~saved[].next
+	}
 	; A complete call has one argument group and optionally a type group.
 	%explicit = icmp eq i64 ~parts.len, 3
 	&if %explicit {
@@ -333,7 +348,10 @@ define internal i1 @call.expand(&ref %FunctionEmitter ~work, &ref %Type.Parts ~p
 	&if or i1 &(xor i1 ~fn[].eligible, true), &(icmp eq i8 %name.data[1], '"') {
 		&ret @call.error(&~work, ~parts.first[0], %decl, &s"ineligible_call", &s"cannot reproduce this call interface in shorthand", &s"use a native LLVM call with its full ABI")
 	}
-	~env: %Substitution = zeroinitializer
+	~call = zeroinitializer
+	~call.site = ~parts.span
+	~call.fn = ~fn
+	&ref ~env: %Substitution = &~call.env
 	~env.scope = ~fn[].generics
 	; Only a generic signature can consume an explicit type group.
 	&if icmp ne ptr ~env.scope, null {
@@ -368,12 +386,44 @@ define internal i1 @call.expand(&ref %FunctionEmitter ~work, &ref %Type.Parts ~p
 	&if and i1 &(xor i1 %discard, true), &(@str.equal(~fn[].abi, &s"void")) {
 		&ret @call.error(&~work, %site, ~fn[].result.span, &s"void_value", &s"void call used as a value", &s"call the function as a standalone statement")
 	}
+	~call.result = &~fn[].result
+	; Ordinary results are independent of their operands and need no record.
+	&if icmp eq ptr ~env.scope, null { &ret true }
+	~scan: %Scanner = @scanner.init(~work.inputs.sources, ~work.inputs.diagnostics, @type.interior(~parts.last))
+	%ok = @call.prepare(&~work, ~fn, &~env, &~scan, %site)
+	@scanner.destroy(&~scan)
+	; Never publish a partial binding or a failed substitution.
+	&try %ok
+	; Preserve the annotation across replacement growth and later SSA uses.
+	&try @type.substitute(&~work, &~env, &~fn[].result, &~call.result)
+	~record: ptr(%ResolvedCall) = @arena.alloc(&~work.arena, 1, &sizeof(%ResolvedCall))
+	; Link after recursion so every nested decision remains reachable.
+	&try icmp ne ptr ~record, null
+	~call.next = ~work.calls
+	~record[] = ~call
+	~work.calls = ~record
+	&ret true
+}
+
+; Materialize the chosen call once, unwinding the replacement stack on failure.
+define internal i1 @call.expand(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, %Span %site, %Str %dest, i1 %discard, &ref %Value ~out) {
+	~call: %ResolvedCall
+	; Reuse a nested decision or complete this call before operand emission.
+	&try @call.resolve(&~work, &~parts, %site, %discard, &~call)
+	~out.type = ~call.result
+	%name = @span.bytes(~work.inputs.sources, ~parts.first[0])
 	%mark = ~work.replacements.len
 	~scan: %Scanner = @scanner.init(~work.inputs.sources, ~work.inputs.diagnostics, @type.interior(~parts.last))
-	~ok: i1 = @call.arguments(&~work, ~fn, &~env, &~scan, %site)
+	~ok: i1 = true
+	; Generic arity was checked when the decision was made.
+	&if icmp eq ptr ~call.env.scope, null {
+		~ok = @call.prepare(&~work, ~call.fn, &~call.env, &~scan, %site)
+	}
+	; Never index the parameter array after a failed arity check.
+	&if ~ok { ~ok = @call.arguments(&~work, ~call.fn, &~call.env, &~scan) }
 	@scanner.destroy(&~scan)
 	; Failed arguments never authorize a partial parent call.
-	&if ~ok { ~ok = @call.emit(&~work, ~fn, &~env, %name, %site, %mark, %dest, %discard, &~out) }
+	&if ~ok { ~ok = @call.emit(&~work, ~call.fn, &~call.env, %name, %site, %mark, %dest, %discard, &~out) }
 	~work.replacements.len = %mark
 	&ret ~ok
 }

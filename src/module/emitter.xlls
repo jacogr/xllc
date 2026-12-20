@@ -17,6 +17,14 @@
 %Replacement = &type { site: %Span, value: %Str }
 %Replacements = &type { data: ptr(%Replacement), len: i64, cap: i64 }
 
+; Entries correspond to the callee's binders. Actual types belong to the caller.
+%Substitution = &type { scope: ptr(%Generics), args: ptr(%TypeArgument), site: %Span, remaining: i64, explicit: i1 }
+
+; Publish only complete generic decisions. The list is local to one statement.
+%ResolvedCall = &type {
+	site: %Span, fn: ptr(%Function), env: %Substitution, result: ptr(%Type), next: ptr(%ResolvedCall)
+}
+
 ; Lexical region identity is independent of basic blocks and SSA visibility.
 %Region = &type { id: i64, site: %Span }
 %Target = &type { key: %Str, region: %Region, site: %Span, defined: i1 }
@@ -32,7 +40,7 @@
 %ModuleEmitter = &type { inputs: %Emission, output: %Section, literals: %Section, next_literal: i64 }
 %FunctionEmitter = &type {
 	inputs: %Emission, fn: ptr(%Function), arena: %Arena, scratch: %Buffer,
-	bindings: %Bindings, definitions: %Definitions, replacements: %Replacements, depth: i64,
+	bindings: %Bindings, definitions: %Definitions, replacements: %Replacements, calls: ptr(%ResolvedCall), depth: i64,
 	header: %Section, allocations: %Section, prologue: %Section, body: %Section, literals: %Section,
 	layout_state: ptr(i8), flow: %Flow, next_temp: i64, next_label: i64, next_literal: i64
 }
