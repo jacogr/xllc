@@ -531,6 +531,53 @@ def native_include():
 			sys.exit(f"native_include: accepted invalid path {invalid!r}: {result}")
 
 
+def native_module():
+	"""Index the compiler and a cross-file module, then reject a broken header."""
+	base = build / "module"
+	base.mkdir(exist_ok=True)
+	root = base / "root.xlls"
+	child = base / "child.xlls"
+	child.write_text(
+		"&enum Code { First, Base = 41, Answer, Alias = 42, Minus = -1, Reset, Last, }\n"
+		"declare void @external()\n"
+		'!0 = !{ptr @".xllc___\\2Eraw"}\n'
+	)
+	root.write_text(
+		"@forward = constant i32 &Code.Answer\n"
+		"%Pair = &type { bytes: [&Code.Answer x i8] }\n"
+		'&include "child.xlls"\n'
+		"&const Code.Alias = 99\n"
+		"&enum Wide { Base = 99999999999999999999, Next }\n"
+		"&const Byte = '\\FF'\n"
+		+ "".join(f"&const Flag{i} = true\n" for i in range(32))
+		+ 'define { i8, i8 } @nested(i8 %x) { bogus (%"xllc__\\2E1", &(bad)) }\n'
+		'define void @raw() {\n"xllc_.label":\n'
+		'  ; %xllc_______.ignored &ret @.xllc_______.ignored\n'
+		'  opaque "xllc________.ignored &x @.xllc________.ignored"\n}\n'
+		"define void @parameter(i8 %xllc.1) { ret void }\n"
+		"define void @annotation() { %v: i8 = bogus }\n"
+		"define void @indexed() { invalid %v[0] }\n"
+		"define void @shorthand() { bogus (@nested()) }\n"
+		"define void @character() { bogus ';' }\n"
+		'define void @bytes() { bogus &s"x" }\n'
+		"define void @external() { ret void }\n"
+	)
+	output = build / "native_module.bc"
+	subprocess.run([compiler, "build", "tests/native/native_module.xlls", "-o", output], check=True)
+	for args in (["src/xllc.xlls"], [root, "check"]):
+		# The compiler exercises real headers while the synthetic module checks IDs.
+		result = subprocess.run([llvm / "lli", output, *args], capture_output=True, timeout=15)
+		if result.returncode or result.stdout or result.stderr:
+			# Indexing must stay quiet, even with deferred conflicts and invalid bodies.
+			sys.exit(f"native_module: unexpected collection result: {result}")
+	root = base / "broken.xlls"
+	root.write_text("define void @broken { ret void }\n")
+	result = subprocess.run([llvm / "lli", output, root], capture_output=True, timeout=10)
+	if result.returncode != 1 or b"broken.xlls:1:13: error: missing parameter list" not in result.stderr:
+		# A structural header error needs the original function name location.
+		sys.exit(f"native_module: unexpected header diagnostic: {result}")
+
+
 def native_cli():
 	"""Check the native driver's exit status and keep both output streams distinct."""
 	driver = build / "xllc"
@@ -557,7 +604,7 @@ def main():
 	for test in (plain, assembly_error, scanner, scanner_lists, headers, variables, storage,
 			control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
 			constants, constants_errors, native_cli, native_str, native_storage, native_source,
-			native_fmt, native_diagnostic, native_scanner, native_index, native_include):
+			native_fmt, native_diagnostic, native_scanner, native_index, native_include, native_module):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
 			continue

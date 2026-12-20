@@ -1,0 +1,117 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../lib/str.xlls"
+&include "../source/scanner.xlls"
+
+; Transient facts for one statement. The preceding spelling is enough to
+; recognize a label or potential SSA annotation when its colon arrives.
+%Lexical = &type { local_depth: i64, candidate: i1, previous: %Str }
+
+; Decode an ASCII hex digit or return -1 for a non-digit.
+define private i8 @lexical.hex(i8 %byte) {
+	%digit = sub i8 %byte, '0'
+	; Decimal digits have the same value in both cases.
+	&if icmp ult i8 %digit, 10 { &ret %digit }
+	%letter = sub i8 &(or i8 %byte, 32), 'a'
+	; LLVM accepts both lowercase and uppercase hex letters.
+	&if icmp ult i8 %letter, 6 { &ret add i8 %letter, 10 }
+	&ret -1
+}
+
+; Consume one raw byte, doubled backslash or hex escape within a spelling.
+define internal i1 @lexical.byte(&unpack %Str %text, &ref i64 ~pos, &ref i8 ~byte) {
+	; Do not look past the closing quote or bounded input.
+	&try icmp ult i64 ~pos, %text.len
+	~byte = %text.data[~pos]
+	~pos = add i64 ~pos, 1
+	; Ordinary bytes need no decoding.
+	&if icmp ne i8 ~byte, '\5C' { &ret true }
+	; A backslash must introduce another byte.
+	&try icmp ult i64 ~pos, %text.len
+	%first = %text.data[~pos]
+	~pos = add i64 ~pos, 1
+	; Two backslashes represent the single byte already in the output.
+	&if icmp eq i8 %first, '\5C' { &ret true }
+	; Hex escapes need a second digit.
+	&try icmp ult i64 ~pos, %text.len
+	%high = @lexical.hex(%first)
+	%low = @lexical.hex(%text.data[~pos])
+	; Neither invalid nibble may contribute to a decoded spelling.
+	&try icmp ne i8 &(or i8 %high, %low), -1
+	~pos = add i64 ~pos, 1
+	~byte = or i8 &(shl i8 %high, 4), %low
+	&ret true
+}
+
+; Compare only the decoded prefix. Malformed or unrelated names do not
+; require expression validation or a materialized copy of the identifier.
+define private void @lexical.prefix(%Str %name, i64 ~pos, &unpack %Str %prefix, &ref i64 ~depth) {
+	&unpack %Str %name
+	; Skip a quoted spelling's opening quote after the optional sigil.
+	&if icmp ult i64 ~pos, %name.len {
+		; Unquoted labels and sigil names start directly at the first byte.
+		&if icmp eq i8 %name.data[~pos], '"' { ~pos = add i64 ~pos, 1 }
+	}
+	~byte: i8
+	~i: i64 = 0
+	; Compare xllc or .xllc in decoded bytes, including escaped dots.
+	&while icmp ult i64 ~i, %prefix.len {
+		; A shorter name cannot collide with the generated family.
+		&if !@lexical.byte(%name, &~pos, &~byte) { ret void }
+		; Reject a different prefix before counting underscores.
+		&if icmp ne i8 ~byte, %prefix.data[~i] { ret void }
+		~i = add i64 ~i, 1
+	}
+	~needed: i64 = 1
+	; Count one more underscore than the longest conflicting prefix.
+	&while @lexical.byte(%name, &~pos, &~byte) {
+		; A dot completes a conflicting prefix even inside a longer name.
+		&if icmp eq i8 ~byte, '.' {
+			; Never reduce the depth required by earlier names.
+			&if icmp ugt i64 ~needed, ~depth { ~depth = ~needed }
+			ret void
+		}
+		; Any non-underscore before the dot rules out this family.
+		&if icmp ne i8 ~byte, '_' { ret void }
+		~needed = add i64 ~needed, 1
+	}
+	ret void
+}
+
+; Observe all significant tokens, including nested groups and raw regions.
+; False positives only prevent a direct body copy. Do not validate instructions.
+define internal void @lexical.observe(&ref %Lexical ~facts, &ref i64 ~global_depth, i32 %kind, &unpack %Str %text) {
+	; An ordinary quoted string can never supply an identifier or label.
+	&if icmp eq i32 %kind, &Token.String {
+		~facts.previous = zeroinitializer
+		ret void
+	}
+	%first = %text.data[0]
+	; Only a global spelling can reserve the module-wide generated prefix.
+	&if icmp eq i8 %first, '@' {
+		@lexical.prefix(%text, 1, &s".xllc", &~global_depth)
+		; A global reference could introduce a shorthand call.
+		~facts.candidate = true
+	} &elif icmp eq i8 %first, '%' {
+		; SSA definitions, parameters and forward references share the local namespace.
+		@lexical.prefix(%text, 1, &s"xllc", &~facts.local_depth)
+	} &elif icmp eq i8 %first, ':' {
+		; Labels lack a sigil. A colon after an SSA name may instead be an annotation.
+		@lexical.prefix(~facts.previous, 0, &s"xllc", &~facts.local_depth)
+		; A bare label alone does not require expansion.
+		&if icmp ne i64 ~facts.previous.len, 0 {
+			; Preserve possible type annotations without attempting to parse them.
+			&if icmp eq i8 ~facts.previous.data[0], '%' { ~facts.candidate = true }
+		}
+	} &elif icmp ne i64 &(@str.find_byte(&s"&~[\27", %first)), -1 {
+		; Includes wrapped operands, byte strings, storage paths and character literals.
+		~facts.candidate = true
+	} &elif @str.equal(%text, &s"ptr") {
+		; An annotated pointer may have trivia before its opening parenthesis.
+		~facts.candidate = true
+	}
+	; Retain only the most recent borrowed spelling, never a body token stream.
+	~facts.previous = %text
+	ret void
+}

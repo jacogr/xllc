@@ -1,0 +1,236 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../context.xlls"
+&include "../diagnostics/diagnostic.xlls"
+&include "../lib/str.xlls"
+&include "../source/scanner.xlls"
+&include "../source/span.xlls"
+&include "lexical.xlls"
+&include "literals.xlls"
+&include "module.xlls"
+
+; Retain only the fixed directive prefix and structural landmarks of one item.
+; A balanced top-level group counts as one unit, regardless of its contents.
+%Head = &type {
+	full: %Span, first: [4 x %Span], count: i64,
+	name: %Span, name_unit: i64, parameters: %Span, body: %Span, facts: %Lexical
+}
+
+; Observe lexical facts at every depth but identify header groups only at
+; depth zero. No body tokens survive the current step.
+define private void @collect.observe(&ref %Context ~ctx, &ref %Head ~head, &ref %Scanner ~scan, &unpack %Token %token) {
+	%text = @span.bytes(&~ctx.sources, %token.span)
+	&unpack %text
+	&unpack %Span %token.span
+	%byte = %text.data[0]
+	@lexical.observe(&~head.facts, &~ctx.module.global_depth, %token.kind, %text)
+	; An outer closing token completes the active parameter or body span.
+	&if icmp eq i32 %token.kind, &Token.Close {
+		; Inner closes belong to the outer group and cannot end its span.
+		&if icmp ne i64 ~scan.depth, 0 { ret void }
+		; Only a recorded parameter opener can be completed by this close.
+		&if icmp eq i8 %byte, ')' {
+			%started = icmp ne i64 ~head.parameters.start, 0
+			; Do not extend a complete span over later attribute groups.
+			&if and i1 %started, &(icmp eq i64 ~head.parameters.end, 0) {
+				~head.parameters.end = %token.span.end
+			}
+		} &elif icmp eq i8 %byte, '}' {
+			; Only a final outer brace pair can serve as the body.
+			~head.body.end = %token.span.end
+		}
+		ret void
+	}
+	%opening = icmp eq i32 %token.kind, &Token.Open
+	%outer = zext i1 %opening to i64
+	; Depth includes a just-consumed opener, but not ordinary tokens.
+	&if icmp ne i64 ~scan.depth, %outer { ret void }
+	; Four leading units cover the longest fixed directive grammar.
+	&if icmp ult i64 ~head.count, 4 { ~head.first[~head.count] = %token.span }
+	~head.count = add i64 ~head.count, 1
+	; A top-level function name precedes its parameter group.
+	&if icmp eq i8 %byte, '@' {
+		; Ignore subsequent global references in header attributes.
+		&if icmp eq i64 ~head.name.end, 0 {
+			~head.name = %token.span
+			~head.name_unit = ~head.count
+		}
+	} &elif icmp eq i8 %byte, '(' {
+		%named = icmp ne i64 ~head.name_unit, 0
+		%adjacent = icmp eq i64 ~head.count, &(add i64 ~head.name_unit, 1)
+		; Only the first group immediately following the name supplies parameters.
+		&if and i1 %named, %adjacent {
+			~head.parameters.file = %token.span.file
+			~head.parameters.start = %token.span.start
+		}
+	} &elif icmp eq i8 %byte, '{' {
+		; A later outer brace supersedes an aggregate return type.
+		~head.body = %token.span
+		; Body candidacy excludes the header, but parameter names still count.
+		&if icmp ne i64 ~head.parameters.end, 0 { ~head.facts.candidate = false }
+	}
+	ret void
+}
+
+; Append one typed declaration with brace-inclusive body and an exclusive
+; header end. Empty body spans represent declarations without a definition.
+define private i1 @collect.add(&ref %Context ~ctx, &ref %Head ~head, i32 %kind, %Span %name, %Span ~body) {
+	~header: %Span = ~head.full
+	; Preserve the original whitespace leading up to a structural opener.
+	&if icmp ne i64 ~body.end, 0 { ~header.end = ~body.start }
+	%text = @span.bytes(&~ctx.sources, %name)
+	&ret @module.add(&~ctx.module, &~ctx.arena, %kind, %text, %name, ~head.full, ~header, ~body)
+}
+
+; Recognize function structure only. I10 owns linkage and parameter semantics.
+define private i1 @collect.function(&ref %Context ~ctx, &ref %Head ~head, i1 %definition) {
+	; A return type must precede the global name and its parenthesized arguments.
+	%short = icmp ult i64 ~head.name_unit, 3
+	%width = sub i64 ~head.name.end, ~head.name.start
+	&if or i1 %short, &(icmp ult i64 %width, 2) {
+		&ret @diagnostics.error(&~ctx.diagnostics, ~head.first[0], &s"missing function name or return type", &s"write the return type followed by @name(parameters)")
+	}
+	; No unrelated nested or return-type group can replace the parameter list.
+	&if icmp eq i64 ~head.parameters.end, 0 {
+		&ret @diagnostics.error(&~ctx.diagnostics, ~head.name, &s"missing parameter list", &s"add parentheses after the function name")
+	}
+	~body: %Span = zeroinitializer
+	; A declaration has no body, even if its return type is an aggregate.
+	&if %definition {
+		; Only a complete final brace group after the parameters is structural.
+		%before = icmp ult i64 ~head.body.start, ~head.parameters.end
+		%partial = icmp ne i64 ~head.body.end, ~head.full.end
+		&if or i1 %before, %partial {
+			&ret @diagnostics.error(&~ctx.diagnostics, ~head.name, &s"missing function body", &s"open the body with '{' on the final header line")
+		}
+		~body = ~head.body
+	}
+	%id = ~ctx.module.len
+	; Obtain the stable record only after the ordered array has grown.
+	&try @collect.add(&~ctx, &~head, &Decl.Function, ~head.name, ~body)
+	%fn = ~ctx.module.data[%id].function
+	&ref ~fn: %Function = %fn
+	~fn.parameters = ~head.parameters
+	~fn.definition = %definition
+	~fn.body_candidate = and i1 %definition, ~head.facts.candidate
+	~fn.local_depth = ~head.facts.local_depth
+	&ret true
+}
+
+; Register a constant or enum and retain its original declaration separately
+; from the qualified symbol table used at reference sites.
+define private i1 @collect.literal(&ref %Context ~ctx, &ref %Head ~head, i1 %constant) {
+	; A directive by itself has no name span to resolve.
+	&if icmp ult i64 ~head.count, 2 {
+		&ret @diagnostics.error(&~ctx.diagnostics, ~head.full, &s"missing literal name", &s"provide an uppercase name")
+	}
+	%name = @span.bytes(&~ctx.sources, ~head.first[1])
+	; A constant may use a qualified key, while an enum owner cannot.
+	&if !@literal.name(%name, %constant) {
+		&ret @diagnostics.error(&~ctx.diagnostics, ~head.first[1], &s"invalid literal name", &s"start each name component with an uppercase letter")
+	}
+	%id = ~ctx.module.len
+	; An enum body is a managed list of ordered symbol occurrences.
+	&if !%constant {
+		%wrong = icmp ne i64 ~head.count, 3
+		; The final unit must be a complete brace group.
+		&if or i1 %wrong, &(icmp ne i64 ~head.body.end, ~head.full.end) {
+			&ret @diagnostics.error(&~ctx.diagnostics, ~head.full, &s"invalid enum body", &s"enclose the member list in braces")
+		}
+		; Publish the owner before appending any members.
+		&try @collect.add(&~ctx, &~head, &Decl.Enum, ~head.first[1], ~head.body)
+		&ret @literal.enumeration(&~ctx, ~ctx.module.data[%id].literal, %name, ~head.body)
+	}
+	; A constant requires exactly a name, equals sign and single value.
+	&if icmp ne i64 ~head.count, 4 {
+		&ret @diagnostics.error(&~ctx.diagnostics, ~head.full, &s"invalid constant", &s"use &const Name = literal")
+	}
+	; Only an assignment separates the key and its operand.
+	&if !@str.equal(@span.bytes(&~ctx.sources, ~head.first[2]), &s"=") {
+		&ret @diagnostics.error(&~ctx.diagnostics, ~head.first[2], &s"expected '='", &s"insert '=' before the literal")
+	}
+	~entry: %Symbol = zeroinitializer
+	~entry.name = %name
+	~entry.key = %name
+	~entry.span = ~head.full
+	~entry.name_span = ~head.first[1]
+	%value = @span.bytes(&~ctx.sources, ~head.first[3])
+	; Preserve the value token for precise invalid-literal diagnostics.
+	&if !@literal.constant(&~ctx.arena, %value, &~entry.value) {
+		&ret @diagnostics.error(&~ctx.diagnostics, ~head.first[3], &s"invalid constant value", &s"use a decimal integer, boolean or byte character")
+	}
+	; Create the declaration before linking its one symbol.
+	&try @collect.add(&~ctx, &~head, &Decl.Constant, ~head.first[1], zeroinitializer)
+	&ret @module.add_symbol(&~ctx.module.symbols, ~ctx.module.data[%id].literal, ~entry)
+}
+
+; Index supported occurrences, leaving unrelated raw regions in their fragments.
+define private i1 @collect.publish(&ref %Context ~ctx, &ref %Head ~head) {
+	%first = @span.bytes(&~ctx.sources, ~head.first[0])
+	&unpack %first
+	; Definitions need a complete body after their signature.
+	&if @str.equal(%first, &s"define") { &ret @collect.function(&~ctx, &~head, true) }
+	; External declarations have only a header.
+	&if @str.equal(%first, &s"declare") { &ret @collect.function(&~ctx, &~head, false) }
+	; Single literal declarations and enums share one symbol namespace.
+	&if @str.equal(%first, &s"&const") { &ret @collect.literal(&~ctx, &~head, true) }
+	; Enumerations also introduce their ordered member ranges.
+	&if @str.equal(%first, &s"&enum") { &ret @collect.literal(&~ctx, &~head, false) }
+	; Retain globals so typed lookup cannot mistake them for functions.
+	&if icmp eq i8 %first.data[0], '@' {
+		&ret @collect.add(&~ctx, &~head, &Decl.Global, ~head.first[0], zeroinitializer)
+	}
+	; Only a named managed type has field metadata to collect.
+	&if icmp ne i8 %first.data[0], '%' { &ret true }
+	; Short native statements have no managed type keyword.
+	&if icmp ult i64 ~head.count, 3 { &ret true }
+	; Raw LLVM named types retain their native spelling and layout.
+	&if !@str.equal(@span.bytes(&~ctx.sources, ~head.first[2]), &s"&type") { &ret true }
+	%equals = @str.equal(@span.bytes(&~ctx.sources, ~head.first[1]), &s"=")
+	%braces = icmp eq i64 ~head.body.end, ~head.full.end
+	; A managed type has exactly four units including the balanced field group.
+	%valid = and i1 %equals, &(and i1 %braces, &(icmp eq i64 ~head.count, 4))
+	&if !%valid {
+		&ret @diagnostics.error(&~ctx.diagnostics, ~head.full, &s"invalid type definition", &s"use %Name = &type { fields }")
+	}
+	&ret @collect.add(&~ctx, &~head, &Decl.Type, ~head.first[0], ~head.body)
+}
+
+; Observe each significant token during the same walk that finds item boundaries.
+define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan) {
+	~token: %Token
+	; Every item starts with fresh header state and local prefix depth.
+	&while true {
+		~head: %Head = zeroinitializer
+		~head.full.file = ~scan.file
+		; Continue through nested operands, skipping comments and line trivia.
+		&while true {
+			; The scanner owns delimiter diagnostics and continuation rules.
+			&try @scanner.step(&~scan, false, &~head.full, &~token)
+			; A boundary completes the item without contributing a spelling.
+			&if icmp eq i32 ~token.kind, &Token.Eof { &break }
+			@collect.observe(&~ctx, &~head, &~scan, ~token)
+		}
+		; An empty item marks the end of this original source fragment.
+		&if icmp eq i64 ~head.count, 0 { &ret true }
+		; Preserve every occurrence, even if a later resolution pass rejects it.
+		&try @collect.publish(&~ctx, &~head)
+	}
+	unreachable
+}
+
+; Collect once after inclusion, keeping fragment order authoritative across files.
+define internal i1 @module.collect(&ref %Context ~ctx) {
+	~i: i64 = 0
+	; Includes split files only between complete module constructs.
+	&while icmp ult i64 ~i, ~ctx.fragments.len {
+		~scan: %Scanner = @scanner.init(&~ctx.sources, &~ctx.diagnostics, ~ctx.fragments.data[~i])
+		%ok = @collect.fragment(&~ctx, &~scan)
+		@scanner.destroy(&~scan)
+		; Release the delimiter stack before propagating failure.
+		&try %ok
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}

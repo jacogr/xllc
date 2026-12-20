@@ -57,3 +57,13 @@ define internal void @diagnostics.destroy(&ref %Diagnostics ~items) {
 	~items = zeroinitializer
 	ret void
 }
+
+; Record a single primary failure and propagate it quietly to the owner.
+define internal i1 @diagnostics.error(&ref %Diagnostics ~items, %Span %where, %Str %message, %Str %help) {
+	~item: %Diagnostic = zeroinitializer
+	~item.primary = %where
+	~item.message = %message
+	~item.help = %help
+	@diagnostics.add(&~items, ~item)
+	&ret false
+}

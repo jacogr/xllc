@@ -3,6 +3,7 @@
 
 &include "cli.xlls"
 &include "context.xlls"
+&include "module/collect.xlls"
 
 ; Borrow the process arguments for the duration of this invocation.
 define i32 @main(i32 %argc, ptr(ptr) %argv) {

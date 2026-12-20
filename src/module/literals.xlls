@@ -1,0 +1,229 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../diagnostics/diagnostic.xlls"
+&include "../context.xlls"
+&include "../lib/arena.xlls"
+&include "../lib/array.xlls"
+&include "../lib/libc.xlls"
+&include "../lib/str.xlls"
+&include "../source/scanner.xlls"
+&include "../source/span.xlls"
+&include "lexical.xlls"
+&include "module.xlls"
+
+; Validate uppercase components. Only standalone constants admit dotted names.
+define internal i1 @literal.name(&unpack %Str %name, i1 %qualified) {
+	~initial: i1 = true
+	~i: i64 = 0
+	; A dot resets the component rule without accepting an empty component.
+	&while icmp ult i64 ~i, %name.len {
+		%byte = %name.data[~i]
+		%upper = icmp ult i8 &(sub i8 %byte, 'A'), 26
+		; Every component must start with an uppercase ASCII letter.
+		&if ~initial {
+			&try %upper
+			~initial = false
+		} &elif icmp eq i8 %byte, '.' {
+			; Enum owners and members are each a single component.
+			&try %qualified
+			~initial = true
+		} &else {
+			; Subsequent characters admit letters, digits and underscore.
+			%lower = icmp ult i8 &(sub i8 %byte, 'a'), 26
+			%digit = icmp ult i8 &(sub i8 %byte, '0'), 10
+			%word = or i1 %digit, &(icmp eq i8 %byte, '_')
+			&try or i1 %word, &(or i1 %upper, %lower)
+		}
+		~i = add i64 ~i, 1
+	}
+	&ret xor i1 ~initial, true
+}
+
+; Retain decimal spellings without imposing a machine integer width on LLVM.
+define private i1 @literal.decimal(&unpack %Str %value) {
+	; Reject the absence of a value before reading its first byte.
+	&try icmp ne i64 %value.len, 0
+	~i: i64 = zext i1 &(icmp eq i8 %value.data[0], '-') to i64
+	; A minus sign alone is not an integer.
+	&try icmp ult i64 ~i, %value.len
+	; Reject expressions and nondecimal suffixes.
+	&while icmp ult i64 ~i, %value.len {
+		; Unsigned subtraction rejects bytes below zero as well as above nine.
+		&try icmp ult i8 &(sub i8 %value.data[~i], '0'), 10
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
+; Compute the successor of a validated decimal in stable arena bytes. Work
+; right to left so both carries and borrows preserve arbitrary-width values.
+define private i1 @literal.next(&ref %Arena ~arena, &unpack %Str %old, &ref %Str ~out) {
+	%negative = icmp eq i8 %old.data[0], '-'
+	%start = zext i1 %negative to i64
+	%size = add i64 %old.len, 1
+	~digits: ptr(i8) = @arena.alloc(&~arena, %size, 1)
+	; Reserve one extra leading position for a carry or minus sign.
+	&try icmp ne ptr ~digits, null
+	~i: i64 = %old.len
+	~carry: i1 = true
+	; Decrement the magnitude of negatives and increment positives.
+	&while icmp ugt i64 ~i, %start {
+		~i = sub i64 ~i, 1
+		~digit: i8 = %old.data[~i]
+		; Once the carry clears, earlier digits pass through unchanged.
+		&if ~carry {
+			%limit = select i1 %negative, i8 48, i8 57
+			~carry = icmp eq i8 ~digit, %limit
+			%wrap = select i1 %negative, i8 57, i8 48
+			%step = select i1 %negative, i8 -1, i8 1
+			~digit = select i1 ~carry, i8 %wrap, i8 &(add i8 ~digit, %step)
+		}
+		~digits[&(add i64 ~i, 1)] = ~digit
+	}
+	; A borrow through every digit means the input was negative zero.
+	&if and i1 %negative, ~carry {
+		~out = &s"1"
+		&ret true
+	}
+	~digits[0] = '1'
+	~i = select i1 ~carry, i64 0, i64 &(add i64 %start, 1)
+	; Strip leading zeros, retaining one digit for the value zero.
+	&while icmp ult i64 ~i, %old.len {
+		; Stop at the first significant digit.
+		&if icmp ne i8 ~digits[~i], '0' { &break }
+		~i = add i64 ~i, 1
+	}
+	; Crossing from -1 to zero also drops the sign.
+	&if and i1 %negative, &(icmp ne i8 ~digits[~i], '0') {
+		~i = sub i64 ~i, 1
+		~digits[~i] = '-'
+	}
+	~out.data = &~digits[~i]
+	~out.len = sub i64 %size, ~i
+	&ret true
+}
+
+; Convert one decoded character to a decimal operand. Other literal spelling
+; is already suitable for LLVM and can borrow the original source bytes.
+define internal i1 @literal.constant(&ref %Arena ~arena, &unpack %Str %value, &ref %Str ~out) {
+	~out = %value
+	; Booleans retain their keyword spelling.
+	&if @str.equal(%value, &s"true") { &ret true }
+	; False is the only other boolean constant.
+	&if @str.equal(%value, &s"false") { &ret true }
+	; A scanner token is nonempty and characters include both quotes.
+	&if icmp ne i8 %value.data[0], '\27' { &ret @literal.decimal(%value) }
+	~pos: i64 = 1
+	~byte: i8
+	; Decode exactly one byte before the final quote.
+	&try @lexical.byte(%value, &~pos, &~byte)
+	; A second payload byte would not fit a character literal.
+	&try icmp eq i64 ~pos, &(sub i64 %value.len, 1)
+	~digits: ptr(i8) = @arena.alloc(&~arena, 3, 1)
+	; Three decimal digits suffice for an unsigned byte.
+	&try icmp ne ptr ~digits, null
+	~pos = 3
+	; Emit at least one digit, including for a zero character.
+	&while true {
+		~pos = sub i64 ~pos, 1
+		~digits[~pos] = add i8 &(urem i8 ~byte, 10), '0'
+		~byte = udiv i8 ~byte, 10
+		; The most significant digit completes the operand.
+		&if icmp eq i8 ~byte, 0 { &break }
+	}
+	~out.data = &~digits[~pos]
+	~out.len = sub i64 3, ~pos
+	&ret true
+}
+
+; Concatenate a qualified key once in storage that survives scanner cleanup.
+define private i1 @literal.qualify(&ref %Arena ~arena, &unpack %Str %owner, &unpack %Str %name, &ref %Str ~key) {
+	~len: i64
+	; Include the separator in checked size arithmetic.
+	&try @array.add(%owner.len, 1, &~len)
+	%offset = ~len
+	; Validate the final allocation size before copying either name.
+	&try @array.add(~len, %name.len, &~len)
+	~key.data = @arena.alloc(&~arena, ~len, 1)
+	; Never insert an incompletely constructed key.
+	&try icmp ne ptr ~key.data, null
+	~key.len = ~len
+	@memcpy(~key.data, %owner.data, %owner.len)
+	~key.data[%owner.len] = '.'
+	@memcpy(&~key.data[%offset], %name.data, %name.len)
+	&ret true
+}
+
+; Collect a comma-delimited member without retaining a token array. Only
+; the name and optional equals and decimal token belong to the grammar.
+define private i1 @literal.members(&ref %Context ~ctx, ptr(%Literal) %owner, %Str %prefix, &ref %Scanner ~scan) {
+	~previous: %Str = zeroinitializer
+	; Each element consumes a comma or the bounded end of the enum body.
+	&while true {
+		~entry: %Symbol = zeroinitializer
+		~token: %Token
+		~count: i64 = 0
+		; Retain the original value token for explicit assignments.
+		&while true {
+			; The scanner diagnoses a missing element between commas.
+			&try @scanner.step(&~scan, true, &~entry.span, &~token)
+			; Only a top-level separator completes a member.
+			&if icmp eq i32 ~token.kind, &Token.Eof { &break }
+			%word = @span.bytes(&~ctx.sources, ~token.span)
+			; The first token identifies the member independently of its owner.
+			&if icmp eq i64 ~count, 0 {
+				~entry.name = %word
+				~entry.name_span = ~token.span
+				; Reject dotted or lowercase member names at their original site.
+				&if !@literal.name(%word, false) {
+					&ret @diagnostics.error(&~ctx.diagnostics, ~token.span, &s"invalid enum member", &s"start the member name with an uppercase letter")
+				}
+			} &elif icmp eq i64 ~count, 1 {
+				; An explicit value requires an equals sign.
+				&if !@str.equal(%word, &s"=") {
+					&ret @diagnostics.error(&~ctx.diagnostics, ~token.span, &s"expected '=' or ','", &s"separate enum members with commas")
+				}
+			} &else {
+				; Accept exactly one decimal literal after the equals sign.
+				&if or i1 &(icmp ne i64 ~count, 2), &(xor i1 &(@literal.decimal(%word)), true) {
+					&ret @diagnostics.error(&~ctx.diagnostics, ~token.span, &s"invalid enum value", &s"use a single decimal integer")
+				}
+				~entry.value = %word
+			}
+			~count = add i64 ~count, 1
+		}
+		; Exhaustion after a trailing comma does not create another member.
+		&if icmp eq i64 ~count, 0 { &ret true }
+		; An explicit assignment cannot omit the number.
+		&if icmp eq i64 ~count, 2 {
+			&ret @diagnostics.error(&~ctx.diagnostics, ~entry.span, &s"missing enum value", &s"add a decimal integer after '='")
+		}
+		; Implicit members advance from the preceding explicit or implicit value.
+		&if icmp eq i64 ~count, 1 {
+			; Start each enum independently at zero.
+			&if icmp eq i64 ~previous.len, 0 {
+				~entry.value = &s"0"
+			} &else {
+				; Generated decimal bytes outlive this traversal.
+				&try @literal.next(&~ctx.arena, ~previous, &~entry.value)
+			}
+		}
+		~previous = ~entry.value
+		; The lookup table must never borrow a temporary concatenation.
+		&try @literal.qualify(&~ctx.arena, %prefix, ~entry.name, &~entry.key)
+		; Retain aliases and conflicts in member order.
+		&try @module.add_symbol(&~ctx.module.symbols, %owner, ~entry)
+	}
+	unreachable
+}
+
+; Bound the member cursor inside the braces and clean up on both outcomes.
+define internal i1 @literal.enumeration(&ref %Context ~ctx, ptr(%Literal) %owner, %Str %prefix, %Span ~body) {
+	~body.start = add i64 ~body.start, 1
+	~body.end = sub i64 ~body.end, 1
+	~scan: %Scanner = @scanner.init(&~ctx.sources, &~ctx.diagnostics, ~body)
+	%ok = @literal.members(&~ctx, %owner, %prefix, &~scan)
+	@scanner.destroy(&~scan)
+	&ret %ok
+}
