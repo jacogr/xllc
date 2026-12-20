@@ -1,0 +1,70 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../context.xlls"
+&include "../diagnostics/json.xlls"
+&include "../lib/file.xlls"
+&include "../lib/json.xlls"
+&include "inspect.xlls"
+&include "inspect_json.xlls"
+
+; Both commands publish the same outcome, including usage and unlocated errors.
+define private i1 @report.json(&ref %Json ~out, &ref %Context ~ctx, i1 %success, i1 %inventory) {
+	; A command writes exactly one root object.
+	&try @json.object(&~out)
+	; Resolve diagnostics before the invocation releases source bytes.
+	&try @diagnostics.json(&~out, &~ctx.sources, &~ctx.diagnostics, %success)
+	; Verification and failed inspection have no inventory.
+	&if and i1 %success, %inventory {
+		; Never publish partial declarations after an allocation failure.
+		&try @inspect.json(&~out, &~ctx)
+	}
+	; Complete the document before publishing any bytes.
+	&try @json.end_object(&~out)
+	&ret @json.finish(&~out)
+}
+
+; Buffer either format until the whole report is ready to publish.
+define internal i1 @report.output(&ref %Context ~ctx, i1 %json, i1 %success, i1 %inventory) {
+	~rendered: i1 = false
+	~ok: i1 = false
+	; JSON reports failures and successes on the same stream.
+	&if %json {
+		~doc: %Json = zeroinitializer
+		~rendered = @report.json(&~doc, &~ctx, %success, %inventory)
+		; Suppress text diagnostics only after a complete report reaches stdout.
+		&if ~rendered { ~ok = @file.write_all(1, @buffer.view(&~doc.buffer)) }
+		~ctx.reported = ~ok
+		@json.destroy(&~doc)
+	} &else {
+		; Text failures are reported by the invocation owner on stderr.
+		&if !%success { &ret false }
+		; Successful text verification has no stdout payload.
+		&if !%inventory { &ret true }
+		~out: %Buffer = zeroinitializer
+		~rendered = @inspect.text(&~out, &~ctx.sources, &~ctx.module)
+		; Never write a partially formatted inventory.
+		&if ~rendered { ~ok = @file.write_all(1, @buffer.view(&~out)) }
+		@buffer.destroy(&~out)
+	}
+	; Output failures do not have a source span.
+	&if !~ok {
+		~error: %Diagnostic = zeroinitializer
+		~error.unlocated = true
+		~error.code = &s"output_render_failed"
+		~error.message = &s"cannot render inspection output"
+		; Report construction failures belong to the requested command.
+		&if !%inventory { ~error.message = &s"cannot render verification output" }
+		~error.help = &s"check available memory"
+		; Distinguish a failed stream from failure to construct the text.
+		&if ~rendered {
+			~error.code = &s"output_write_failed"
+			~error.message = &s"cannot write inspection output"
+			; The JSON sink can fail after successful verification.
+			&if !%inventory { ~error.message = &s"cannot write verification output" }
+			~error.help = &s"check that stdout is writable"
+		}
+		@diagnostics.add(&~ctx.diagnostics, &~error)
+	}
+	&ret ~ok
+}

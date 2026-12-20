@@ -5,11 +5,8 @@
 &include "../diagnostics/diagnostic.xlls"
 &include "../diagnostics/text.xlls"
 &include "../lib/buffer.xlls"
-&include "../lib/file.xlls"
 &include "../lib/fmt.xlls"
 &include "../lib/str.xlls"
-&include "../lib/json.xlls"
-&include "inspect_json.xlls"
 &include "../module/functions.xlls"
 &include "../module/globals.xlls"
 &include "../module/module.xlls"
@@ -141,7 +138,7 @@ define private i1 @inspect.global(&ref %Buffer ~out, &ref %Decl ~item) {
 }
 
 ; Traverse the authoritative declaration order once, skipping raw entries.
-define private i1 @inspect.text(&ref %Buffer ~out, &ref %Sources ~files, &ref %Module ~module) {
+define internal i1 @inspect.text(&ref %Buffer ~out, &ref %Sources ~files, &ref %Module ~module) {
 	~i: i64 = 0
 	; Include expansion has already interleaved declarations from all files.
 	&while icmp ult i64 ~i, ~module.len {
@@ -167,43 +164,4 @@ define private i1 @inspect.text(&ref %Buffer ~out, &ref %Sources ~files, &ref %M
 		}
 	}
 	&ret true
-}
-
-; Buffer either format until the whole report is ready to publish.
-define internal i1 @inspect.output(&ref %Context ~ctx, i1 %json, i1 %success) {
-	~rendered: i1 = false
-	~ok: i1 = false
-	; JSON reports failures and successes on the same stream.
-	&if %json {
-		~doc: %Json = zeroinitializer
-		~rendered = @inspect.json(&~doc, &~ctx, %success)
-		; Suppress text diagnostics only after a complete report reaches stdout.
-		&if ~rendered { ~ok = @file.write_all(1, @buffer.view(&~doc.buffer)) }
-		~ctx.reported = ~ok
-		@json.destroy(&~doc)
-	} &else {
-		; Text failures are reported by the invocation owner on stderr.
-		&if !%success { &ret false }
-		~out: %Buffer = zeroinitializer
-		~rendered = @inspect.text(&~out, &~ctx.sources, &~ctx.module)
-		; Never write a partially formatted inventory.
-		&if ~rendered { ~ok = @file.write_all(1, @buffer.view(&~out)) }
-		@buffer.destroy(&~out)
-	}
-	; Output failures do not have a source span.
-	&if !~ok {
-		~error: %Diagnostic = zeroinitializer
-		~error.unlocated = true
-		~error.code = &s"output_render_failed"
-		~error.message = &s"cannot render inspection output"
-		~error.help = &s"check available memory"
-		; Distinguish a failed stream from failure to construct the text.
-		&if ~rendered {
-			~error.code = &s"output_write_failed"
-			~error.message = &s"cannot write inspection output"
-			~error.help = &s"check that stdout is writable"
-		}
-		@diagnostics.add(&~ctx.diagnostics, &~error)
-	}
-	&ret ~ok
 }

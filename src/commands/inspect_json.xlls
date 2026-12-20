@@ -275,29 +275,19 @@ define private i1 @inspect.json.declarations(&ref %Json ~out, &ref %Sources ~fil
 	&ret @json.end_array(&~out)
 }
 
-; Publish only a resolved index. Failures still carry the shared command report.
-define internal i1 @inspect.json(&ref %Json ~out, &ref %Context ~ctx, i1 %success) {
-	; A command writes exactly one root object.
-	&try @json.object(&~out)
-	; Resolve diagnostics before the invocation releases source bytes.
-	&try @diagnostics.json(&~out, &~ctx.sources, &~ctx.diagnostics, %success)
-	; Never expose an incomplete inventory after an error.
-	&if %success {
-		; The source table includes files with no declarations.
-		&try @json.field.array(&~out, &s"sources")
-		~i: i64 = 0
-		; Stable source indices follow first encounter order.
-		&while icmp ult i64 ~i, ~ctx.sources.len {
-			; Store each canonical path once.
-			&try @json.string(&~out, ~ctx.sources.data[~i].path)
-			~i = add i64 ~i, 1
-		}
-		; Finish the inventory before referring to its entries.
-		&try @json.end_array(&~out)
-		; Render the same resolved declarations as the text command.
-		&try @inspect.json.declarations(&~out, &~ctx.sources, &~ctx.module)
+; Append the resolved inventory only to successful inspection reports.
+define internal i1 @inspect.json(&ref %Json ~out, &ref %Context ~ctx) {
+	; The source table includes files with no declarations.
+	&try @json.field.array(&~out, &s"sources")
+	~i: i64 = 0
+	; Stable source indices follow first encounter order.
+	&while icmp ult i64 ~i, ~ctx.sources.len {
+		; Store each canonical path once.
+		&try @json.string(&~out, ~ctx.sources.data[~i].path)
+		~i = add i64 ~i, 1
 	}
-	; Complete the document before publishing any bytes.
-	&try @json.end_object(&~out)
-	&ret @json.finish(&~out)
+	; Finish the inventory before referring to its entries.
+	&try @json.end_array(&~out)
+	; Render the same resolved declarations as the text command.
+	&ret @inspect.json.declarations(&~out, &~ctx.sources, &~ctx.module)
 }

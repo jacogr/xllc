@@ -2449,22 +2449,65 @@ def native_check():
 		source = root / "main.xlls"
 		tool = root / "llvm-as"
 
-		def check(status, *expected, **env):
-			"""Require an empty stdout and preserve all unrelated directory entries."""
+		def check(status, *expected, inputs=(source,), **env):
+			"""Compare text and JSON for the same invocation, including the original tool message."""
 			before = set(root.iterdir())
-			result = subprocess.run([driver, "check", source], cwd=root,
-				env={**os.environ, **env}, capture_output=True)
+			args = [driver, "check", *inputs]
+			options = dict(cwd=root, env={**os.environ, **env}, capture_output=True, timeout=15)
+			result = subprocess.run(args, **options)
 			if result.returncode != status or result.stdout or not all(part in result.stderr for part in expected):
 				# Check the status independently of any matching error fragments.
 				sys.exit(f"native_check: unexpected response: {result}")
-			if (not status and result.stderr) or before != set(root.iterdir()):
-				# A successful check may neither print warnings nor publish bitcode.
-				sys.exit(f"native_check: leaked output: {result}")
-			return result.stderr
+			doc = report(subprocess.run([*args, "--json"], **options), status)
+			if set(doc) != {"success", "diagnostics"} or before != set(root.iterdir()):
+				# Verification never publishes bitcode or an inspection inventory.
+				sys.exit(f"native_check: leaked output: {doc}")
+			if not status:
+				# The text mode has no success report.
+				if result.stderr:
+					# Successful assembly warnings must not escape capture.
+					sys.exit(f"native_check: unexpected stderr: {result}")
+				return
+			error, = doc["diagnostics"]
+			prefix = "xllc"
+			if "location" in error:
+				# Text and JSON must agree on the original file and byte position.
+				loc = error["location"]
+				prefix = f"{loc['path']}:{loc['line']}:{loc['column']}"
+			header = f"{prefix}: error[{error['code']}]: {error['message']}"
+			if not result.stderr.startswith(header.encode()) or error.get("help", "").encode() not in result.stderr:
+				# This includes every line of verifier output and any suggested correction.
+				sys.exit(f"native_check: mismatched diagnostics: {result}, {error}")
+			return error
 
+		# Recovery across functions must still produce one ordered document.
+		source.write_bytes(b"define i32 @one() {\n &ret ~unknown\n}\ndefine i32 @two() {\n &ret ~missing\n}\n")
+		doc = report(subprocess.run([driver, "check", source, "--json"], capture_output=True), 1)
+		if [(e["code"], e["location"]["line"]) for e in doc["diagnostics"]] != [
+				("unknown_binding", 2), ("unknown_binding", 5)]:
+			# Do not lose earlier diagnostics when releasing a failed function.
+			sys.exit(f"native_check: expected both function errors: {doc}")
+		check(2, b"invalid_input_count", inputs=())
+		check(2, b"unknown_option", inputs=("--unknown",))
+		source.write_bytes(b"%Node = &type { x: i32, y: i32 }\ndefine i32 @f(&ref %Node ~node) {\n ret i32 ~node.nope\n}\n")
+		error = check(1, b"unknown_field", b"x, y")
+		if (error["data"] != {"type": "%Node", "field": "nope", "available": ["x", "y"]} or
+				selected(source.read_bytes(), error["location"]) != "nope" or
+				selected(source.read_bytes(), error["related"]["location"]) != "%Node"):
+			# Expansion facts and the related type declaration survive emitter teardown.
+			sys.exit(f"native_check: lost field context: {error}")
 		source.write_bytes(b"define i32 @f() {\n\t~n: i32 = 1\n\t&ret ~n\n}\n")
 		check(0)
-		check(1, b"error[llvm_launch_failed]", bytes(tool), b"LLVM_BIN", LLVM_BIN=str(root))
+		with open(os.devnull, "rb") as readonly:
+			result = subprocess.run([driver, "check", source, "--json"], stdout=readonly, stderr=subprocess.PIPE)
+		if result.returncode != 1 or b"error[output_write_failed]" not in result.stderr:
+			# Failed JSON publication must leave human reporting enabled.
+			sys.exit(f"native_check: missed report write failure: {result}")
+		error = check(1, b"error[llvm_launch_failed]", bytes(tool), b"LLVM_BIN", LLVM_BIN=str(root))
+		data = error["data"]
+		if data["executable"] != str(tool) or data["selection"] != "LLVM_BIN" or not data["errno"]:
+			# Keep the executable with spaces intact and expose the system error.
+			sys.exit(f"native_check: missing launch facts: {error}")
 		check(1, b"error[llvm_launch_failed]", b"llvm-as", b"PATH", LLVM_BIN="", PATH=str(root))
 		tool.write_text("#!/bin/sh\ncat >/dev/null\nprintf 'discard me'\nprintf '%s' \"$REPORT\" >&2\nexit \"$STATUS\"\n")
 		tool.chmod(0o755)
@@ -2475,7 +2518,13 @@ def native_check():
 
 		check(0, LLVM_BIN=str(root), REPORT="warning", STATUS="0")
 		reject(b"", b"without diagnostics", b"status 127", bytes(tool))
-		reject(b"llvm-as: <stdin>:4:12: error: load\nmore\n", b"main.xlls:3:7:", b"generated IR")
+		message = b'llvm-as: <stdin>:4:12: error: "load"\nmore\n'
+		error = reject(message, b"main.xlls:3:7:", b"generated IR")
+		data = error["data"]
+		if (error["message"].encode() != message or data["exit_code"] != 127 or data["origin"] != "generated" or
+				(data["ir_line"], data["ir_column"]) != (4, 12) or selected(source.read_bytes(), error["location"]) != "~n"):
+			# Retain the full operand span separately from the reported IR coordinates.
+			sys.exit(f"native_check: wrong generated origin: {error}")
 		source.write_bytes(";\té\r\n; next\n".encode())
 		for position in ("1:1", "1:5", "1:6", "2:1"):
 			# UTF-8 bytes, tabs and CR count towards the column, LF starts the next row.
@@ -2501,15 +2550,21 @@ def native_check():
 		check(1, b"main.xlls:2:1: error[llvm_rejected_ir]", b"invalid")
 		source.write_bytes(b'&include "included.xlls"\n')
 		(root / "included.xlls").write_bytes(b"; first\n\tinvalid IR\n")
-		check(1, b"included.xlls:2:2:", b"error[llvm_rejected_ir]", b"included from here", b"<stdin>:")
+		error = check(1, b"included.xlls:2:2:", b"error[llvm_rejected_ir]", b"included from here", b"<stdin>:")
+		if error["data"]["origin"] != "exact" or error["location"]["range"] != [9, 10]:
+			# A copied byte retains its position in the included source.
+			sys.exit(f"native_check: wrong exact location: {error}")
 		source.write_bytes(b"define i32 @bad(i1 %c) {\n br i1 %c, label %a, label %b\na:\n %n = add i32 1, 2\n br label %b\nb:\n ret i32 %n\n}\n")
-		check(1, b"xllc: error[llvm_rejected_ir]", b"dominate", b"%n = add", b"ret i32 %n")
+		error = check(1, b"xllc: error[llvm_rejected_ir]", b"dominate", b"%n = add", b"ret i32 %n")
+		if "location" in error or "origin" in error["data"] or "ret i32 %n" not in error["message"]:
+			# An instruction dump does not imply a source position.
+			sys.exit(f"native_check: wrong verifier report: {error}")
 
 
 def native_cli():
 	"""Check the native driver's exit status and keep both output streams distinct."""
 	driver = build / "xllc"
-	for option, expected in (("--help", (b"Usage: xllc", b"inspect input.xlls", b"expand input.xlls", b"check input.xlls", b"--help", b"--version")),
+	for option, expected in (("--help", (b"Usage: xllc", b"inspect input.xlls", b"expand input.xlls", b"check input.xlls [--json]", b"--help", b"--version")),
 			("--version", (b"xllc ", b"."))):
 		# Each standalone option must produce its own response on stdout alone.
 		result = subprocess.run([driver, option], capture_output=True)
