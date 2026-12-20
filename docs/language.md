@@ -18,6 +18,7 @@ Preserve ordinary LLVM text outside extension sites. In particular, do not inter
 | `@f`, `%x`, `%T` | LLVM global, local SSA name or named type as appropriate to the context |
 | `~x` | Mutable storage binding |
 | `&keyword` | XLLC operation |
+| `&Name`, `&Type.Pointer` | Compile-time literal substitution |
 | `&~x`, `&%p[i64 2]` | Address of the final storage selected by the path |
 | `&(instruction)` | Materialize an LLVM instruction as an operand |
 | `@f(...)` | Direct call in an extended expression or statement position |
@@ -43,6 +44,41 @@ Use ordinary unquoted named LLVM identifiers for annotated SSA names and shortha
 - Write a nonempty relative UTF-8 path in double quotes. Spaces, `.` and `..` are allowed. Read the path literally without escapes or interpolation. Resolve it from the containing file's directory, independent of the working directory. Supply the exact filename, including any suffix. Plain `.ll` files work too. There are no search paths, globs or implicit extensions.
 - Visit files depth first at the directive in source order. The first visit to a canonical resolved path wins for this build. Mark the root and every included file before descending. Silently skip subsequent visits, including cycles. In the example, the buffer appears once at the directive in `inspect.xlls`. Preserve line boundaries even if a file ends in a comment without a newline.
 - Collect types and signatures across the entire module before expanding bodies. Forward calls and mutual recursion work across files. File boundaries introduce no namespaces or linkage changes. Authors must keep globals, metadata and module settings compatible. An unreadable dependency fails the build.
+
+### Compile-time constants
+
+Declare `&const` and `&enum` at module scope between complete constructs. Include the `&` at the use site. A name starts with an uppercase ASCII letter. Use letters, digits and underscores for the remainder. Qualified constants join such names with dots. Matching is case-sensitive. Dots in a constant name carry no field lookup semantics.
+
+```llvm
+&const Buffer.InitialCapacity = 64
+&const InvalidIndex = -1
+&const Enabled = true
+&const Char.Newline = '\0A'
+
+&enum Type {
+	Unknown,
+	Native,
+	Pointer,
+	Array,
+}
+
+&enum Exit { Success, Failure, Usage = 64, Data }
+
+@initial = internal constant i64 &Buffer.InitialCapacity
+
+; Check the source type discriminator.
+define internal i1 @is_pointer(i32 %kind) {
+	&ret icmp eq i32 %kind, &Type.Pointer
+}
+```
+
+`&Type.Pointer` expands to `2`. `&Exit.Usage` and `&Exit.Data` expand to `64` and `65`. The emitted comparison is `icmp eq i32 %kind, 2`. The directives themselves emit no LLVM declarations, storage or instructions.
+
+- A constant holds one decimal integer with optional leading minus, `true`, `false` or a [byte character](#strings-and-characters). Use its byte value for a character. Exclude expressions, aliases to other constants, strings and size queries.
+- An enum registers each member as `Owner.Member` in the same table. Start at zero. An explicit decimal integer resets the current value. The next implicit member takes the preceding value plus one. Allow a trailing comma, multiline member lists and repeated numeric values. Reject duplicate symbolic keys, including collisions between a member and a qualified constant.
+- Resolve includes first. Collect definitions across the entire module before expanding references, including forward uses in other files. Include paths remain literal. An enum creates no LLVM type. `%Type` and `&Type.Pointer` can coexist. The surrounding LLVM construct supplies the literal's type.
+- Substitute a complete token wherever the resulting literal is valid, including `~kind = &Type.Pointer`, `@f(&Exit.Data)`, `[&Buffer.InitialCapacity x i8]`, globals and ordinary LLVM instructions. Preserve whitespace around the replacement. Leave quoted identifiers, strings, characters and comments untouched. No recursive substitution occurs.
+- Unknown names and duplicate definitions are errors. Stage 2 points at the reference or duplicate, cites the original definition for a collision and offers a correction when supported. Inspection resolves interface uses while continuing to skip function bodies.
 
 ### Logical statements
 
@@ -72,6 +108,11 @@ The following grammar sketches the extension boundaries. `type` and `instruction
 
 ```ebnf
 include     = "&include" quotedRelativePath
+constant    = "&const" symbol "=" (decimal | "true" | "false" | character)
+enumeration = "&enum" upperName "{" member { "," member } [ "," ] "}"
+member      = upperName [ "=" decimal ]
+symbol      = upperName { "." upperName }
+constantUse = "&" symbol
 typeDef     = namedType "=" "&type" "{" fields "}"
 fields      = [ field { "," field } [ "," ] ]
 field       = name ":" type

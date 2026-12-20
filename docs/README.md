@@ -7,7 +7,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 XLLC source files use `.xlls` and extend textual LLVM IR. Write ordinary LLVM for the computation and use XLLC for storage, addressing, calls and structured control flow. The expansion is readable `.ll` that can be assembled by an unmodified `llvm-as`.
 
-The [implementation plan](implementation.md) tracks the Python bootstrap and native compiler. The bootstrap extensions cover [boolean propagation](language.md#boolean-propagation) and [source inclusion](language.md#source-inclusion).
+The [implementation plan](implementation.md) tracks the Python bootstrap and native compiler. The bootstrap extensions cover [boolean propagation](language.md#boolean-propagation), [source inclusion](language.md#source-inclusion) and [compile-time constants](language.md#compile-time-constants).
 
 | Document | What to review |
 |---|---|

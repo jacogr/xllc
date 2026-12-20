@@ -46,6 +46,10 @@ Resolve [includes](language.md#source-inclusion) before collecting interfaces. R
 
 Python can join the resulting byte ranges once and index that buffer. Preserve newline boundaries around replacements. Stage 2 keeps the original buffers and an ordered sequence of file spans, recording the including directive for each first visit. Use those spans for both `inspect` and emission. On a missing file show the directive, attempted path and include chain. Keep a single module index and literal counter.
 
+### Symbolic literals
+
+After source composition collect `&const` and `&enum` into one module-wide table. Python may expand the combined buffer before pass 1. Stage 2 keeps declarations, ordered member values and original spans. Resolve tokens in managed interfaces before interpreting literal-dependent shapes such as fixed array lengths. Preserve body uses for pass 2. Use the same literal lookup for raw emission and managed operands. No target layout, expression evaluator or runtime lookup is required.
+
 ## Shared scanner
 
 Scan an immutable byte buffer on demand. Use half-open spans `[start, end)` and a cursor bounded by its current span. Read a name, skip trivia, consume quoted or balanced text, find a separator or split a list at the current depth. Reuse these operations in both passes. Retain declaration spans and ephemeral operand slices without tokenizing the whole module.

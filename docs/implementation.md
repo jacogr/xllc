@@ -9,7 +9,7 @@ Stages identify the two compilers. Each milestone includes focused tests and fol
 
 ## Stage 1 — Python bootstrap
 
-The [bootstrap contract](bootstrap.md) defines the scope of these ten increments. Use a single standard-library Python translator and the [build-only interface](tooling.md#stage-1). B8 integrates the original subset. B9 and B10 extend it for the first native workload. The two native builds are a later gate.
+The [bootstrap contract](bootstrap.md) defines the scope of these eleven increments. Use a single standard-library Python translator and the [build-only interface](tooling.md#stage-1). B8 integrates the original subset. B9 through B11 extend it for the first native workload. The two native builds are a later gate.
 
 | ID | Depends on | Deliverable | Acceptance evidence |
 |---|---|---|---|
@@ -23,6 +23,7 @@ The [bootstrap contract](bootstrap.md) defines the scope of these ten increments
 | [B8](https://github.com/jacogr/xllc/issues/9) | B5, B6, B7 | Shorthand calls and integration | Build and execute the scanner and buffer examples with expected results 2 and 42. |
 | [B9](https://github.com/jacogr/xllc/issues/19) | B8 | [Boolean propagation](language.md#boolean-propagation) | Exercise both outcomes, negation and a side effect proving single evaluation. |
 | [B10](https://github.com/jacogr/xllc/issues/20) | B8 | [Source inclusion](language.md#source-inclusion) | Build a diamond with a cycle, relative aliases, cross-file forward references and a final comment without a newline. Check missing-file failure. |
+| B11 | B10 | [Compile-time constants and enums](language.md#compile-time-constants) | Exercise qualified names, cross-file forward uses, numbering, character and boolean literals, array bounds and untouched comments and strings. |
 
 B3 records parameter modes. B4 emits mutable copies and B5 binds references and extracts named fields. B5, B6 and B7 share B4's operand machinery but can be tested independently. Keep the test runner small and use valid inputs throughout.
 
