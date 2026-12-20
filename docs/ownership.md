@@ -74,6 +74,7 @@ Require structured returns where cleanup is pending. Native labels create no lex
 
 ```llvm
 %Destroy = &trait {
+	&builtin destroy
 	void @destroy(&ref Self)
 }
 
@@ -89,7 +90,7 @@ define internal &own !%Buffer @buffer.create(i64 %capacity) {
 
 `%Destroy` supplies a capability. A particular binding acquires cleanup responsibility through an explicitly owning return, a successful move or explicit local adoption. Inferred and typed fresh locals both preserve that responsibility. Ordinary untracked values retain shallow copy semantics. A zero-initialized owned local requires a valid destructible zero state. Defer uninitialized owners, automatic replacement of live owners and owned SSA aggregates. Raw pointers have no inferred destructor for their pointees.
 
-- Require `&move ~name` to transfer an existing whole owner. Reject implicit duplication, moving borrowed storage and passing a move to an ordinary value parameter. Borrow with `&in` or `&ref`, or clone deliberately. Defer moves from arbitrary fields, indexed slots and dereferenced pointers. A collection operation can implement extraction explicitly while maintaining its initialized range.
+- Require `&move ~name` to transfer an existing whole owner. Reject implicit duplication, moving borrowed storage and passing a move to an ordinary value parameter. Borrow with `&in` or `&ref`, or clone deliberately. Reject ordinary `&move` from fields, indexed slots and dereferenced pointers. A collection operation can implement extraction explicitly while maintaining its initialized range.
 - Require an owning return signature to return responsibility. Fresh owned results may forward directly. Reject discarded owned results. A fresh binding initialized from `&move` becomes owned. A moved binding can be reinitialized after a successful new acquisition. Reuse its original cleanup registration.
 - Add a synthetic destructor to the ordinary defer collection only after initialization succeeds. Call concrete destructors directly. For bare generic T requiring automatic destruction, require a `T: %Destroy` bound and call its table slot. Destructors return void and must not propagate failure.
 - Start with one entry-block `i1` active slot per tracked owner. Activate on acquisition, deactivate on completed transfer, test before cleanup. Reset per iteration. No ownership flag crosses the ABI. Keep ordinary defers unconditional. Reject duplicate destruction or moving a binding still required by an ordinary defer.
@@ -133,4 +134,84 @@ Keep the two-scalar layout ABI. An array of arena-owned record pointers releases
 
 A dedicated `%OwnedArray(T)` wrapping `%Array(T)` is an illustrative library option. Its append takes ownership on success, get borrows, pop returns an owned optional, and removal, truncation and clearing must account for each live element. Success bindings in loops get per-iteration cleanup. Keep element policy out of transparent aliases. Decide the public wrapper versus explicit operations from a real resource-bearing workload.
 
-A single nullable destructor pointer cannot capture the runtime element layout of an arbitrary nested generic. Defer a third uniform argument, specialized concrete adapters, callback contexts, recursive descriptors, metadata in every collection and general dependent trait implementations. Explicit generic destruction calls can already receive the layout and behaviour they need.
+Use [contextual implementation tables](extensions.md#contextual-implementation-tables) for nested generic destruction. An explicitly registered generic destructor can be called directly with its inferred layout and constraints. A slot adapter is needed when passing that operation as behaviour. Use explicit library cleanup until this capability exists.
+
+## Binding responsibility and storage lifetime
+
+A live owner is responsible for the value currently in its slot. A destructor capability alone does not create an owner. Reject direct copies of tracked owners, unchecked replacement, moves through borrowed references and ordinary returns claiming an independent owner without an acquisition. Explicit local adoption of an external resource is an author assertion. It cannot bypass known duplication. Keep direct references borrowed. An ordinary writable reference must preserve valid resources on return. The compiler cannot prove that arbitrary library writes or escaping shallow descriptors obey this rule.
+
+Defer `&ref &own`, owning pointer annotations, general borrowing, partial moves and exclusive alias analysis. Ordinary swap, reverse and sorting can permute initialized objects with compatible ownership policies without invoking destruction or cloning. Swap supports identical or disjoint objects. Sorting may require an ordering trait. Keep every comparison or potential failure outside an incomplete permutation.
+
+### Initialization and extraction
+
+Use explicit dereference even for annotated SSA pointers. Restrict lifetime assertions to writable, externally managed storage such as pointer-addressed backing slots. Reject read-only paths, direct tracked bindings and embedded fields of tracked owners. Use ordinary reinitialization of moved bindings. A borrowed pointer alone gives no proof of ownership.
+
+```llvm
+; Install an owner, recover it, or relocate between distinct slots.
+&init %destination[] = &move ~value
+~removed = &extract %source[]
+&init ~items.data[~hole] = &extract ~items.data[~last]
+```
+
+These are independent examples. Resolve the destination before the source and each address once. The author guarantees available uninitialized destination storage, a live owned source for extraction, compatible layouts, valid lifetimes and independent slots. The compiler checks known access, types and transfer eligibility. Initialization invokes no old destructor. Ordinary values can initialize storage without acquiring ownership. Extraction leaves the old bytes logically dead and delivers an owner to a fresh binding, owning return or direct relocation. Defer arbitrary nested extractions. Preserve an independent temporary for a fallible producer targeting an arbitrary slot. On failure publish nothing. Keep the target valid during evaluation.
+
+```llvm
+; Publish the new element only after reserve succeeds.
+&generic T
+define internal !void @ownedarray.append(&ref %OwnedArray(T) ~items, &take T ~value) {
+    ; Complete all fallible work before accepting the provisional resource.
+    &try ~items.reserve(1)
+    &init ~items.data[~items.len] = &move ~value
+    ~items.len = add i64 ~items.len, 1
+    &ret
+}
+
+; Transfer the last live element to the caller.
+&generic T: %Destroy
+define internal &own ?T @ownedarray.pop(&ref %OwnedArray(T) ~items) {
+    ; An empty collection transfers nothing.
+    &if icmp eq i64 ~items.len, 0 {
+        &none
+    }
+    ~items.len = sub i64 ~items.len, 1
+    &ret &extract ~items.data[~items.len]
+}
+```
+
+An accepted provisional resource commits the callee to success. Diagnose reachable failures after acceptance and require all provisional transfers to be accounted for. The caller deactivates them together on success. A library may need to finish fallible work even earlier, before leaving its representation temporarily inconsistent.
+
+### Relocation and collection invariants
+
+Ordinary values must tolerate bitwise relocation. Use indirection for stable-address or self-referential objects. Relocation transfers the live representation without running a destructor on abandoned bytes. Keep live elements in [0, len) and spare capacity uninitialized. Successful growth invalidates old element addresses. Reacquire them even if the allocator reused the address. Preserve pointer, capacity, length and ownership on rejection. Validate byte arithmetic and alignment. Snapshot an aliased append input before growth. Never free referenced resources when only replacing backing storage.
+
+| Operation | Library obligation |
+|---|---|
+| Ordered removal at i | Extract i. Move len − i − 1 elements from i + 1 to i. Reduce length. Never destroy the stale last slot. |
+| Ordered insertion at i | Reserve first. Move len − i elements right one slot. Initialize the hole and publish length. |
+| Swap removal | Extract i. Unless it was last, relocate the last element into the hole. Reduce length. |
+| Clear or destroy | Destroy only live elements in reverse initialization order. Release backing storage once when appropriate. |
+
+Skip empty tails. Use an ordinary library `@memory.relocate` with checked or proven count × allocation stride and LLVM memmove for overlap. Only source positions outside the new live range become dead. Leave stale bytes untouched. No callbacks, failure exits or cleanup observing the collection while a hole exists. No relocation primitive, implicit element walk, bitmap or %Copy requirement.
+
+### Deliberate duplication
+
+```llvm
+%Clone = &trait {
+    &own !Self @clone(&in Self)
+}
+
+; Reserve once and publish only completed clones.
+&generic T: %Clone + %Destroy
+define internal &own !%OwnedArray(T) @ownedarray.clone(&in %OwnedArray(T) ~source) {
+    &own ~result: %OwnedArray(T) = zeroinitializer
+    &try ~result.reserve(~source.len)
+    ; The ordinary destructor rolls back exactly this initialized prefix.
+    &while icmp ult i64 ~result.len, ~source.len {
+        &init ~result.data[~result.len] = &try ~source.data[~result.len].clone()
+        ~result.len = add i64 ~result.len, 1
+    }
+    &ret &move ~result
+}
+```
+
+Assume a destructible zero state and the registered collection destructor. Clone is an ordinary explicit library trait. A successful result carries independent responsibility, possibly through reference counting. Preserve the source on either outcome. If element three fails, clean up the partial producer, destroy two then one and free the backing storage. Nested clones apply the same rule at each level. An alternative pilot uses a named pending clone and conditional append so a rejected append first destroys the pending owner. No implicit cloning, allocator requirement or trait inheritance. Request destruction explicitly where cleanup is needed. Keep arena-directed duplication a separate library operation.

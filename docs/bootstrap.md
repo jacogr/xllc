@@ -13,11 +13,11 @@ python3 bootstrap/xllc.py build src/xllc.xlls -o build/xllc.bc
 
 `build` is the only command. Read one root and its dependencies as one module, expand it in memory and invoke `llvm-as` to produce bitcode. Propagate tool failures. A short error with a source location when available is sufficient for translation failures. Do not recover from malformed input. Reject unsupported computational constructs. The controlled cleanup exception below applies only to building the intermediate compiler.
 
-The [G track](implementation.md#extension-plan-for-review) starts with recursive types and generic layouts. Review typed allocation and growth at G4 before adopting later extensions. B1–B11 remain the current contract. Python may keep its own scratch storage until exit.
+The [G track](implementation.md#extension-plan-for-review) starts with recursive types and generic layouts. G4 and G6 reviews retained the pilots. Stop after G9 for review before G10. Keep B1–B11 as the baseline for live sources until each [adoption gate](native-plan.md#compiler-adoption-r) passes. Python may keep its own scratch storage until exit.
 
 ## Bootstrap, intermediate and final
 
-The build has three roles and two implementations. The Python bootstrap translates the controlled compiler source. Its output, linked as **intermediate A**, is used to build **final B** and verify the rebuild through the full native expansion, LLVM tools and linker. B is the compiler for users and routine rebuilds. The same native source implements A and B.
+Every clean build starts from checked-in source, Python and the LLVM and host toolchain. Never require a previous XLLC binary, including after self-hosting. The build has three roles and two implementations. The Python bootstrap translates the controlled compiler source. Its output, linked as **intermediate A**, is used to build **final B** and verify the rebuild through the full native expansion, LLVM tools and linker. B is the compiler for users and routine rebuilds. The same native source implements A and B.
 
 Python need not inject resource cleanup into A. Keep operations essential to successful compilation explicit, including flushing and closing output before another tool reads it, waiting for children, publishing files and restoring state. In bootstrap sources reserve deferred cleanup for effects safe to omit for the entire invocation. Check resource bounds even for repeated operations in loops. Descriptor exhaustion or a missing file close can still break the build.
 

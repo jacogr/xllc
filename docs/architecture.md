@@ -5,9 +5,9 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Bootstrap architecture
 
-The [language specification](language.md) defines native behaviour. Apply the [bootstrap contract](bootstrap.md) to Python. These are implementation boundaries for the Python bootstrap and its eventual XLLC replacement. Keep LLVM as the parser and verifier of the emitted instructions. XLLC needs a scanner, explicit type information and local control-flow bookkeeping. It does not need an expression AST, target layout engine or general instruction result inference.
+The [language specification](language.md) defines native behaviour. Apply the [bootstrap contract](bootstrap.md) to Python. These are implementation boundaries for the permanent Python bootstrap and the self-hosted native compiler. Keep LLVM as the parser and verifier of the emitted instructions. XLLC needs a scanner, explicit type information and local control-flow bookkeeping. It does not need an expression AST, target layout engine or general instruction result inference.
 
-The [proposed type and ABI design](extensions.md#type-representation-and-passes) and [cleanup design](ownership.md#ordinary-lexical-cleanup) extend these passes in later work. The current expansion milestones retain their existing scope.
+The [proposed type and ABI design](extensions.md#type-representation-and-passes) and [cleanup design](ownership.md#ordinary-lexical-cleanup) extend these passes in later work. The current expansion milestones retain their existing scope. See the [native extension architecture](native.md) and [delivery and adoption plan](native-plan.md) for the later changes.
 
 ## Code comments
 

@@ -101,9 +101,11 @@ Share module preparation and emission across `expand`, `check` and `build`. Keep
 
 ## Extension plan for review
 
-The G track extends the build-only Python bootstrap. [Language and ABI design](extensions.md) and [ownership](ownership.md) describe the full native destination. B1–B11 already build the current compiler. The E, V and S milestones keep their existing scope. Use isolated bootstrap fixtures until the native emitter can expand the same source. Only then migrate live compiler code. Keep the existing Make targets and focused test harness.
+The G track extends the build-only Python bootstrap. [Language and ABI design](extensions.md) and [ownership](ownership.md) describe the full native destination. B1–B11 already build the current compiler. The E, V and S milestones keep their existing scope. Use isolated bootstrap fixtures until the native emitter can expand the same source. Migrate live compiler code only after S2 and the corresponding adoption gate. Keep the existing Make targets and focused test harness.
 
-**Start G1–G4. Stop after G4 for the allocation and growth review.** G5–G12 are sequenced proposals. Retain, revise or drop them based on the pilot before resuming. Each increment depends on the preceding one for delivery. The tables identify which capabilities actually depend on earlier features so that optional work can be removed.
+See the [native delivery and adoption plan](native-plan.md) for E/V/S dependencies, L and O language work and R migrations. Review these increments before creating issues.
+
+**Retain G1–G6 and proceed through G9. Stop after G9 before G10.** The [G4 decision](https://github.com/jacogr/xllc/issues/102#issuecomment-7890883188) retained typed output inference. The [G6 decision](https://github.com/jacogr/xllc/issues/104#issuecomment-7891285385) retained shared headers and aliases for compatible policies. Compare the G7 append snapshot, G8 receiver and G9 inferred forms, incremental and cumulative Python cost, same-source compiler IR, inspection and limitations on [G9](https://github.com/jacogr/xllc/issues/107). G10–G12 are candidates pending that decision.
 
 ### 1. Translate the computational subset
 
@@ -125,16 +127,14 @@ The two alternatives below use the existing boolean convention. Keep the pilot i
 &try @arena.create(~parser.arena, &~arg.expected)
 
 ; Infer the stride from the address of the typed data pointer.
-&try @array.reserve(&~bindings.data, &~bindings.cap, ~bindings.len, 1)
+&try @array.reserve_typed(&~bindings.data, &~bindings.cap, ~bindings.len, 1)
 ```
 
 Keep a raw allocator behind the typed wrapper. The [current arena](../src/lib/arena.xlls) supports alignment up to eight bytes. It must honor the requested alignment or reject the request before publishing a result. Test zero stride and unsupported alignment for growth as well as allocation. The realloc-based growth helper cannot promise arbitrary alignment. Reject unsupported requests before changing the old pointer or capacity. Include no full expression checker, alias analysis or implementation-body ABI inference in this group.
 
 ### G4 review point
 
-Compare [parameter allocation](../src/module/functions.xlls) and [binding growth](../src/module/bindings.xlls) with the pilot on the same revision. Measure the Python delta, show both call sites and helper bodies, and report test results, LLVM version, unsupported layouts and changes in compiler inspection. Verify growth preserves earlier data and failure preserves outputs. Use the existing native rebuild comparison when available. Keep explicit layout parameters if the pilot does not justify the translator cost.
-
-Both sites infer T from an existing typed address. Compare that path with G2's explicit call form before requiring angle brackets in compiler code. Decide whether generic headers and aliases are worth adopting, which later features have another concrete use, and what cleanup can safely be skipped inside intermediate A. Capture the outcome on G4. Merging the pilot alone does not authorize proceeding past this review.
+The [allocation pilot](g4-pilot.md) found identical typed explicit and inferred IR. Retain raw helpers for independent slots and variable counts. The [collection pilot](g6-pilot.md) reduced four source arguments to two at the cost of a wrapper call and 101 net Python lines for G5–G6. Neither pilot justifies new cleanup omissions or production migration before native parity.
 
 ### Translation after review
 
