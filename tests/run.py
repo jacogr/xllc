@@ -2559,6 +2559,64 @@ def native_generic_evidence():
 			sys.exit(f"native_generic_evidence: wrong diagnostic for {call}: {result}")
 
 
+def native_indirect():
+	"""Check independent snapshots and hidden outputs for fixed and erased callers."""
+	driver = build / "xllc"
+	path = Path("tests/native/generic_indirect.xlls")
+	ir = subprocess.check_output([driver, "expand", path], timeout=15)
+	output = build / "generic-indirect.bc"
+	subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
+	if subprocess.run([llvm / "lli", output], timeout=15).returncode != 42:
+		# Each failing mutation or raw ABI check returns a different small integer.
+		sys.exit("native_indirect: wrong snapshot or result")
+
+	relay = ir.split(b"define internal void @relay(", 1)[1].split(b"\n}", 1)[0]
+	pairs = re.findall(rb"call void @identity\(ptr (%\S+), ptr (%\S+), i64 %xllc.size.0, i64 %xllc.align.0\)", relay)
+	addresses = {address for pair in pairs for address in pair}
+	if (len(pairs) != 4 or len(addresses) != 8 or relay.count(b"alloca i8, i64 ") != 9
+			or b"%xllc.out.0" in addresses or b"%xllc.arg.0" in addresses
+			or b"ptr %xllc.out.0, ptr " + pairs[-1][0] + b"," not in relay):
+		# Four erased calls need eight independent slots in addition to the local.
+		sys.exit(f"native_indirect: reused or forwarded a slot: {pairs}")
+	main = ir.split(b"define i32 @main()", 1)[1]
+	concrete = re.findall(rb"call void @identity\(ptr (%\S+), ptr (%\S+), i64 ptrtoint", main)
+	fixed = {address for pair in concrete for address in pair}
+	if (len(concrete) != 4 or len(fixed) != 8 or any(name + b" = alloca i32" not in main for name in fixed)
+			or b"load i32, ptr " + concrete[1][0] + b"\n" in main):
+		# The discarded concrete result still needs storage, but no subsequent load.
+		sys.exit(f"native_indirect: wrong concrete call storage: {concrete}")
+	identity = inspect_json(path)["declarations"][0]
+	param, = identity["parameters"]
+	if (identity["return"]["kind"] != "variable" or param["name"] != "~value"
+			or param["type"]["kind"] != "variable" or param["abi"] != "ptr"):
+		# Hidden pointers and layout pairs do not enter the source signature.
+		sys.exit(f"native_indirect: changed source interface: {identity}")
+
+	source = build / "indirect-cases.xlls"
+	prefix = "&generic T\ndeclare T @id(T)\n&generic T\ndeclare T @produce()\n"
+	source.write_text(prefix + "define i32 @use() {\n &ret @id(@produce<i32>())\n}\n")
+	nested = subprocess.check_output([driver, "expand", source], timeout=15)
+	if not re.search(rb"call void @produce\(ptr %\S+, i64 ptrtoint", nested):
+		# Nullary producers put their result immediately before the first layout pair.
+		sys.exit(f"native_indirect: wrong nullary hidden argument: {nested!r}")
+	subprocess.run([llvm / "llvm-as", "-o", build / "indirect-nullary.bc"], input=nested, check=True, timeout=15)
+	for body, code, site in (
+		("&ret 0", "erased_value", "0"),
+		("&ret @id<T>(42)", "erased_value", "42"),
+		("&ret &sizeof(@id(~x))", "erased_value", "&sizeof(@id(~x))"),
+		("&ret @id(~y)", "incompatible_erased_copy", "@id(~y)"),
+		("%v = @id(~x)\n &ret ~x", "erased_value", "@id(~x)"),
+		("&ret @id<i32>(0)", "incompatible_erased_copy", "@id<i32>(0)"),
+	):
+		# A hidden address cannot supply a direct register or a different variable.
+		source.write_text(prefix + "&generic T, U\ndefine T @bad(T ~x, &ref U ~y) {\n " + body + "\n}\n")
+		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+		error, = report(result, 1)["diagnostics"]
+		if error["code"] != code or selected(source.read_bytes(), error["location"]) != site or not error.get("help"):
+			# Check the actual operand, including the complete nested call site.
+			sys.exit(f"native_indirect: {body}: {error}")
+
+
 def native_erased():
 	"""Check runtime strides, overlap-safe copies and reference append publication."""
 	driver = build / "xllc"
@@ -2890,8 +2948,8 @@ def native_generic_calls():
 		("@slot<i32>(%pp)", "invalid_reference_argument", "%pp"),
 		("@query<i16,void>(%p)", "unsized_type", "void"),
 		("@query<Caller,i16>(%p)", "argument_type_mismatch", "%p"),
-		("@output<i32>()", "indirect_call_result", "@output"),
-		("@snapshot<i32>(0)", "indirect_call_argument", "@snapshot"),
+		("@output<i16>()", "return_type_mismatch", "@output"),
+		("@snapshot<i32>(%p)", "argument_type_mismatch", "%p"),
 		("@deep<i8>(null)", "type_substitution_limit", "<i8>"),
 		("@plain<i8>()", "unexpected_type_arguments", "<i8>"),
 	):
@@ -2942,7 +3000,7 @@ def native_generic_abi():
 	path = build / "generic-abi-invalid.xlls"
 	for body, code in (
 		("define void @bad(T %arg) { ret void }", "erased_ssa_parameter"),
-		("define T @bad(T ~x) { &ret ~x }", "erased_value"),
+		("define T @bad(T ~x) { &ret }", "missing_return_value"),
 		("define void @bad(&ref T ~x) {\n %v = ~x\n ret void\n}", "erased_value"),
 		("define i64 @bad() { &ret &alignof(Missing) }", "unknown_type_variable"),
 		("define i64 @bad() { &ret &alignof(void) }", "unsized_type"),
@@ -4363,7 +4421,7 @@ def main():
 			constants, constants_errors, native_cli, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_allocation,
+			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_indirect, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:

@@ -139,7 +139,7 @@ define private i1 @value.expand(&ref %FunctionEmitter ~work, %Span %expr, ptr(%T
 				; A wrapped direct call participates in the same argument stack.
 				&if icmp eq i8 %opcode.data[0], '@' {
 					; Keep the enclosing wrapper as the generated instruction origin.
-					&try @call.expand(&~work, &~inner, %expr, %dest, false, &~out)
+					&try @call.expand(&~work, &~inner, %expr, %dest, false, &~out, null)
 					&ret @value.check(&~work, %expr, %expected, ~out.type)
 				}
 				; Placement-sensitive opcodes cannot be nested.
@@ -215,7 +215,7 @@ define private i1 @value.expand(&ref %FunctionEmitter ~work, %Span %expr, ptr(%T
 		~out.value = @span.bytes(~parser.sources, %expr)
 	} &elif icmp eq i8 %word.data[0], '@' {
 		; Only a grouped call can follow a global in value position.
-		&try @call.expand(&~work, &~parts, %expr, %dest, false, &~out)
+		&try @call.expand(&~work, &~parts, %expr, %dest, false, &~out, null)
 	} &else {
 		; Edge-sensitive instructions cannot supply an ordinary store prerequisite.
 		&if or i1 &(@scalar.edge(%word)), &(@operand.member(%word, &s"phi musttail catchpad cleanuppad landingpad store fence ret resume unreachable")) {
@@ -226,6 +226,48 @@ define private i1 @value.expand(&ref %FunctionEmitter ~work, %Span %expr, ptr(%T
 		&ret @value.instruction(&~work, %expr, %expr, %dest, &~out)
 	}
 	&ret @value.check(&~work, %expr, %expected, ~out.type)
+}
+
+; A runtime-sized operand can borrow an existing path or receive the fresh
+; result of a nested call. Neither case exposes the address as a direct value.
+define internal i1 @erased.source(&ref %FunctionEmitter ~work, %Span %rhs, &ref %Storage ~source) {
+	%bytes = @span.bytes(~work.inputs.sources, %rhs)
+	&unpack %bytes
+	; Capture storage once, including any index effects.
+	&if icmp ne i64 &(@str.find_byte(&s"~%", %bytes.data[0])), -1 {
+		&ret @storage.resolve(&~work, %rhs, zeroinitializer, &~source, true)
+	}
+	~parser: %Type.Parser = @type.init(~work.inputs.sources, ~work.inputs.diagnostics, &~work.arena)
+	~parts: %Type.Parts
+	; Bound the complete operand before looking through an instruction wrapper.
+	&try @type.parts(&~parser, %rhs, &~parts)
+	; Only a standalone ampersand can open a wrapper. Named directives
+	; such as sizeof must never be stripped from a putative operand.
+	&if and i1 &(icmp eq i64 ~parts.len, 2), &(@str.equal(@span.bytes(~parser.sources, ~parts.first[0]), &s"&")) {
+		%group = @span.bytes(~parser.sources, ~parts.last)
+		&unpack %group
+		; Use the same inner call span as evidence discovery.
+		&if icmp eq i8 %group.data[0], '(' {
+			%inner = @type.interior(~parts.last)
+			; Empty groups cannot supply a result.
+			&try @type.parts(&~parser, %inner, &~parts)
+		}
+	}
+	; A bare global, address or literal has no erased object representation.
+	&if icmp uge i64 ~parts.len, 2 {
+		%word = @span.bytes(~parser.sources, ~parts.first[0])
+		&unpack %word
+		; Nested calls share the depth limit used by ordinary operands.
+		&if icmp eq i8 %word.data[0], '@' {
+			~ignored: %Value
+			; Count this call until all its arguments finish.
+			&try @value.enter(&~work, %rhs)
+			%ok = @call.expand(&~work, &~parts, %rhs, zeroinitializer, false, &~ignored, &~source)
+			~work.depth = sub i64 ~work.depth, 1
+			&ret %ok
+		}
+	}
+	&ret @diagnostics.error(~work.inputs.diagnostics, %rhs, &s"erased_value", &s"expected an addressable erased source", &s"use addressable storage or a call returning the same type variable")
 }
 
 ; Parse an explicit destination annotation between the colon and assignment.
@@ -306,15 +348,9 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 		}
 		; Both paths evaluate the source before publishing a new binding.
 		&if @type.runtime_sized(~target.type) {
-			%rhs = @span.bytes(~work.inputs.sources, ~stmt.rhs)
-			&unpack %rhs
-			; An address operand, literal or instruction is not an object to copy.
-			&if icmp eq i64 &(@str.find_byte(&s"~%", %rhs.data[0])), -1 {
-				&ret @diagnostics.error(~work.inputs.diagnostics, ~stmt.rhs, &s"erased_value", &s"expected an addressable erased source", &s"use addressable storage of the same type or dereference a typed pointer with %p[]")
-			}
 			~source: %Storage
-			; Resolve exactly once after capturing the destination.
-			&try @storage.resolve(&~work, ~stmt.rhs, zeroinitializer, &~source, true)
+			; Resolve a path or complete an independent result after capturing the destination.
+			&try @erased.source(&~work, ~stmt.rhs, &~source)
 			; Copies stay at the execution site, including every loop visit.
 			&try @erased.copy(&~work, &~target, &~source, ~stmt.rhs, ~stmt.span)
 		} &else {
@@ -358,7 +394,7 @@ define private i1 @scalar.statement(&ref %FunctionEmitter ~work, &ref %Statement
 		; Resolve a complete call before naming a discarded result.
 		&try @type.parts(&~parser, ~stmt.span, &~parts)
 		~ignored: %Value
-		&ret @call.expand(&~work, &~parts, ~stmt.span, zeroinitializer, true, &~ignored)
+		&ret @call.expand(&~work, &~parts, ~stmt.span, zeroinitializer, true, &~ignored, null)
 	}
 	; An isolated mutable name supplies neither a declaration nor an assignment.
 	&if icmp eq i64 ~stmt.second.end, 0 { &ret @emit.unsupported(~scan.diagnostics, ~stmt.span) }
