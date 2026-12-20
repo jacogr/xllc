@@ -313,7 +313,8 @@ Use type-first parameters in signatures and name-first declarations in bodies. T
 |---|---|---|
 | `i32 %n` | `i32` | Ordinary SSA parameter |
 | `ptr(i8) %p` | `ptr` | Annotated SSA pointer, so `%p[%n]` is storage |
-| `T ~x` | Lowered `T` | Mutable local initialized from the incoming value |
+| `i32 ~x` | `i32` | Mutable local initialized from the incoming value |
+| Bare generic `T ~x` | `ptr` | Independent caller snapshot, writable by the callee |
 | `ptr(T) ~p` | `ptr` | Mutable pointer copy. Rebinding it leaves the caller's pointer alone |
 | `&ref T ~x` | `ptr` | Direct binding to the caller's storage, including `[T]` views |
 | `&unpack %Str %s` | `%Str` | Retain the aggregate and explicitly extract its named fields at entry |
@@ -328,7 +329,11 @@ Use type-first parameters in signatures and name-first declarations in bodies. T
 &ret @find_variable(&~ctx, %name)
 ```
 
-Native direct calls can supply a complete type list, for example `@check<%Item, i16>(&~item, &~word)`. Supply one type per variable in declaration order, even for unused variables. The compiler checks the substituted annotations and appends the [layout pairs](extensions.md#uniform-calling-convention) after the ordinary arguments. Substitution permits up to 64 nested dependent wrappers and 65,536 rebuilt child slots per call. Use explicit LLVM calls for signatures that require indirect by-value arguments or results.
+Native direct calls can supply a complete type list, for example `@check<%Item, i16>(&~item, &~word)`. Supply one type per variable in declaration order, even for unused variables. The compiler checks the substituted annotations and appends the [layout pairs](extensions.md#uniform-calling-convention) after the ordinary arguments. Substitution permits up to 64 nested dependent wrappers and 65,536 rebuilt child slots per call.
+
+The declaration determines the calling convention even when a caller knows the concrete type. For a bare generic by-value parameter, the caller copies the argument into a private slot before evaluating the next argument. A later write to the original object cannot change the captured value. A reference parameter still borrows the original address.
+
+A function returning a bare type variable receives a separate output pointer before the ordinary arguments and returns LLVM `void`. Its `&ret` copies the value into that output. Each nested call has its own output slot, including calls whose result is discarded. A concrete caller can load the result as an SSA value. A caller that still sees a bare variable can use the result to initialize or assign storage, supply another by-value argument or return it with `&ret`.
 
 Omit the list when arguments determine every variable. The native compiler uses annotated SSA values, storage paths, their addresses and the results of nested direct calls. A plain `ptr`, `null` or unannotated SSA value cannot establish a pointee. Given `ptr(T)` and an argument of type `ptr(ptr)`, the binding is `T = ptr`. Repeated evidence must agree exactly. Supply explicit types if a call would need its destination or a literal default to determine a variable.
 
@@ -336,7 +341,7 @@ For example, in `@keep(@choose(null, &~items[@next()]))`, the array element dete
 
 The compiler substitutes all parameters simultaneously. A caller variable forwards its incoming layout pair. A pointer to a caller variable uses the fixed pointer layout. Swapping the arguments to `@sizes(ptr(K), ptr(V))` swaps the corresponding pairs, even when both declarations use the same parameter names.
 
-Bare calls are supported as standalone statements, initializers, assignments, conditions, returns and nested arguments. Lookup determines the return type and each argument's LLVM type, including integer width, character width and the named type for a slice. Evaluate arguments left to right. Calls may consume an ordinary SSA value with no local annotation. Bind a named SSA result to the callee's return annotation. A standalone call can discard a non-void result while preserving its true call type. Assign every discarded non-void result a fresh named temporary so it consumes no numeric SSA ID.
+Bare calls are supported as standalone statements, initializers, assignments, conditions, returns and nested arguments. Lookup determines the return type and each argument's LLVM type, including integer width, character width and the named type for a slice. Evaluate arguments left to right. Calls may consume an ordinary SSA value with no local annotation. Bind a named SSA result to the callee's return annotation. A standalone call can discard a non-void result while preserving its true call type. Assign every discarded direct non-void result a fresh named temporary so it consumes no numeric SSA ID.
 
 Reference parameters take an explicit address such as `&~buf` or an existing pointer value. Passing `~buf` alone reads the value. Never silently take its address. No implicit integer conversions, ownership transfer, alias promises or nullability checks. Report wrong arity, void used as a value, unknown shorthand targets and known incompatible types. Unknown SSA types are not inferred. LLVM verification cannot prove that memory behind an opaque pointer matches an annotation.
 

@@ -63,3 +63,19 @@ define internal i1 @storage.allocate(&ref %FunctionEmitter ~work, ptr(%Type) ~ty
 	; Derive the aligned pointer from the allocation itself.
 	&ret @slot.emit(&~work, %site, &~out.address, &s" = getelementptr i8, ptr ", ~raw, &s", i64 ", ~pad)
 }
+
+; Generic snapshots and hidden outputs require distinct addresses even when
+; LLVM gives the concrete object zero allocation size. Keep it at offset zero
+; in an unpacked wrapper so LLVM preserves its alignment and reserves a byte.
+define internal i1 @storage.temporary(&ref %FunctionEmitter ~work, ptr(%Type) ~typ, %Span %site, &ref %Storage ~out) {
+	&ref ~actual: %Type = @type.canonical(~typ)
+	%record = or i1 &(icmp eq i32 ~actual.kind, &Type.Named), &(icmp eq i32 ~actual.kind, &Type.Aggregate)
+	%sequence = or i1 &(icmp eq i32 ~actual.kind, &Type.Array), &(icmp eq i32 ~actual.kind, &Type.Packed)
+	; Even a nonempty array or record can contain only zero-sized elements.
+	&if or i1 %record, %sequence {
+		~out.type = &~actual
+		&ret @slot.emit(&~work, %site, &~out.address, &s" = alloca { ", ~actual.llvm, &s", i8 }", zeroinitializer)
+	}
+	; Scalars have positive size and runtime slots already include padding.
+	&ret @storage.allocate(&~work, &~actual, %site, &~out)
+}
