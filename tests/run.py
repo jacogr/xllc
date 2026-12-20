@@ -308,7 +308,7 @@ def run_example(name, expected):
 	path = Path("tests/run") / (name + ".xlls")
 	output = build / (name + ".bc")
 	driver = runpy.run_path("bootstrap/xllc.py")
-	source = path.read_bytes()
+	source = driver["read_module"](path)
 	ir = driver["expand"](source)
 	if ir != driver["expand"](source):
 		# Counters and literal collections must start fresh for each module.
@@ -345,13 +345,35 @@ def try_condition():
 	run_example("try", 42)
 
 
+def include():
+	"""Execute the cyclic diamond and check first-visit order and module numbering."""
+	ir = run_example("include", 42)
+	if not (ir.index(b"define i32 @base()") < ir.index(b"%Box =") < ir.index(b"define i32 @right")):
+		# The shared leaf belongs at the first nested directive, before its caller.
+		sys.exit("include: wrong depth-first order")
+	if (b"@left_msg = private constant ptr @.xllc.str.0" not in ir or
+			b"@right_msg = private constant ptr @.xllc.str.1" not in ir):
+		# Both arms must draw names from the same module counter.
+		sys.exit("include: literal numbering restarted across dependencies")
+
+
+def include_missing():
+	"""Require a missing dependency to fail with the requested filename."""
+	path = build / "include-missing.xlls"
+	path.write_bytes(b'&include "absent dependency.xlls"')
+	result = subprocess.run([compiler, "build", path, "-o", build / "missing.bc"], stderr=subprocess.PIPE)
+	if not result.returncode or b"absent dependency.xlls" not in result.stderr:
+		# A generic assembler failure would not identify the missing file.
+		sys.exit(f"include_missing: unexpected result {result.returncode}, {result.stderr!r}")
+
+
 def main():
 	"""Select tests by name substring and keep all generated files together."""
 	build.mkdir(exist_ok=True)
 	selection = os.environ.get("TEST", "")
 	count = 0
 	for test in (plain, assembly_error, scanner, scanner_lists, headers, variables, storage,
-			control, literals, sizeof, calls, skip, buffer, try_condition):
+			control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
 			continue
