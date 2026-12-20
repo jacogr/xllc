@@ -8,9 +8,6 @@
 &include "functions.xlls"
 &include "type.xlls"
 
-; Entries correspond to the callee's binders. Actual types belong to the caller.
-%Substitution = &type { scope: ptr(%Generics), args: ptr(%TypeArgument), site: %Span, remaining: i64, explicit: i1 }
-
 &const Substitution.MaxDepth = 64
 &const Substitution.MaxNodes = 65536
 

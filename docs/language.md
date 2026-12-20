@@ -305,7 +305,9 @@ Use type-first parameters in signatures and name-first declarations in bodies. T
 
 Native direct calls can supply a complete type list, for example `@check<%Item, i16>(&~item, &~word)`. Supply one type per variable in declaration order, even for unused variables. The compiler checks the substituted annotations and appends the [layout pairs](extensions.md#uniform-calling-convention) after the ordinary arguments. Substitution permits up to 64 nested dependent wrappers and 65,536 rebuilt child slots per call. Use explicit LLVM calls for signatures that require indirect by-value arguments or results.
 
-Omit the list when named arguments determine every variable. The native compiler uses annotated SSA values, mutable bindings and their addresses. A plain `ptr`, `null` or unannotated SSA value cannot establish a pointee. Given `ptr(T)` and an argument of type `ptr(ptr)`, the binding is `T = ptr`. Repeated evidence must agree exactly. Supply explicit types for variables that would require discovering a path, nested call or destination type.
+Omit the list when arguments determine every variable. The native compiler uses annotated SSA values, storage paths, their addresses and the results of nested direct calls. A plain `ptr`, `null` or unannotated SSA value cannot establish a pointee. Given `ptr(T)` and an argument of type `ptr(ptr)`, the binding is `T = ptr`. Repeated evidence must agree exactly. Supply explicit types if a call would need its destination or a literal default to determine a variable.
+
+For example, in `@keep(@choose(null, &~items[@next()]))`, the array element determines the missing pointee type. The compiler discovers the element type without evaluating the index. It retains the nested call decision for this statement and evaluates `@next()` once, in argument order.
 
 The compiler substitutes all parameters simultaneously. A caller variable forwards its incoming layout pair. A pointer to a caller variable uses the fixed pointer layout. Swapping the arguments to `@sizes(ptr(K), ptr(V))` swaps the corresponding pairs, even when both declarations use the same parameter names.
 

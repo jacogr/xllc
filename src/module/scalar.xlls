@@ -61,13 +61,20 @@ define internal i1 @value.direct(&ref %FunctionEmitter ~work, %Span %site, &unpa
 
 &const Operand.MaxDepth = 64
 
-; Bound only recursive expression work. Raw token scanning is iterative.
-define internal i1 @value.materialize(&ref %FunctionEmitter ~work, %Span %expr, ptr(%Type) %expected, %Str %dest, &ref %Value ~out) {
+; Discovery and emission use the same nesting budget for recursive operands.
+define internal i1 @value.enter(&ref %FunctionEmitter ~work, %Span %expr) {
 	; Stop before opening another chain of scanners and instruction frames.
 	&if icmp uge i64 ~work.depth, &Operand.MaxDepth {
 		&ret @diagnostics.error(~work.inputs.diagnostics, %expr, &s"expression_depth", &s"operand nesting is too deep", &s"split the expression into named SSA instructions")
 	}
 	~work.depth = add i64 ~work.depth, 1
+	&ret true
+}
+
+; Bound only recursive expression work. Raw token scanning is iterative.
+define internal i1 @value.materialize(&ref %FunctionEmitter ~work, %Span %expr, ptr(%Type) %expected, %Str %dest, &ref %Value ~out) {
+	; Account for this expression until its entire expansion finishes.
+	&try @value.enter(&~work, %expr)
 	%ok = @value.expand(&~work, %expr, %expected, %dest, &~out)
 	~work.depth = sub i64 ~work.depth, 1
 	&ret %ok
@@ -281,7 +288,7 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 		~lhs: %Span = ~stmt.first
 		~lhs.end = ~stmt.equal.start
 		; Capture an existing destination before touching any RHS operand.
-		&try @storage.resolve(&~work, ~lhs, zeroinitializer, &~target)
+		&try @storage.resolve(&~work, ~lhs, zeroinitializer, &~target, true)
 		; Ordinary stores require a direct LLVM operand.
 		&try @emitter.direct(&~work, ~target.type, ~lhs)
 		; A view supplies an element address but no whole-object store type.
@@ -699,6 +706,8 @@ define private i1 @scalar.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 			; A successful declaration changes the region after its initializer.
 			&if icmp ne i64 ~work.bindings.len, %mark { @region.enter(&~work, ~stmt.first) }
 		}
+		; Only inferred binding types survive the statement that selected them.
+		~work.calls = null
 		~gap.start = ~stmt.span.end
 	}
 	~gap.end = %end

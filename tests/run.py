@@ -386,7 +386,7 @@ define void @probe(&ref %Box ~box) {
 
 def generic_inference():
 	"""Check call-local layout bindings, typed results and single evaluation."""
-	run_example("generic_inference", 42, builder=bootstrap)
+	run_example("generic_inference", 42)
 
 
 def generic_wrappers():
@@ -2429,6 +2429,63 @@ def native_generic_evidence():
 			sys.exit(f"native_generic_evidence: wrong diagnostic for {call}: {result}")
 
 
+def native_generic_paths():
+	"""Check discovery, source order and replacement ownership across nested calls."""
+	driver = build / "xllc"
+	program = build / "generic-paths.bc"
+	fixture = Path("tests/native/generic_paths.xlls")
+	ir = subprocess.check_output([driver, "expand", fixture], timeout=15)
+	source = build / "nested-evidence.xlls"
+	prefix, body = fixture.read_text().split("define i32 @main()", 1)
+	source.write_text(prefix + "define i32 @main()" + body.replace("@keep(", "@keep<i32>(").replace("@choose(", "@choose<i32>("))
+	if subprocess.check_output([driver, "expand", source], timeout=15) != ir:
+		# Explicit calls bypass discovery, exposing any extra loads or consumed names.
+		sys.exit("native_generic_paths: inferred and explicit instructions differ")
+	for step in (b"call i32 @redirect(", b"call ptr @choose(", b"call ptr @fixed("):
+		# A second evaluation can be hidden when both invocations return the same pointer.
+		if ir.count(step) != 1:
+			# Identify which discovery step leaked into emitted instructions.
+			sys.exit(f"native_generic_paths: expected one {step!r}")
+	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True)
+	if subprocess.run([llvm / "lli", program], timeout=15).returncode != 42:
+		# The fixture checks snapshots on either side of a mutating index.
+		sys.exit("native_generic_paths: incorrect evaluation order or base capture")
+
+	header = ("&generic T\ndefine ptr(T) @pick(i32 %tag, ptr(T) %p, i32 %tail) { &ret %p }\n")
+	expr = "&~value"
+	for tag in range(24):
+		# Force growth with each parent's first replacement still on the stack.
+		expr = f"@pick({tag}, {expr}, {100 + tag})"
+	source.write_text(header + "define i32 @main() {\n ~value: i32 = 42\n %p = " + expr + "\n &ret %p[]\n}\n")
+	ir = subprocess.check_output([driver, "expand", source], timeout=15)
+	pairs = re.findall(rb"call ptr @pick\(i32 (\d+), ptr [^,]+, i32 (\d+),", ir)
+	if [(int(a), int(b)) for a, b in pairs] != [(i, 100 + i) for i in range(24)]:
+		# Compare the two siblings around each nested operand in evaluation order.
+		sys.exit(f"native_generic_paths: lost pending replacements: {pairs}")
+	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True)
+	if subprocess.run([llvm / "lli", program], timeout=15).returncode != 42:
+		# The deepest address must reach the outermost annotated result.
+		sys.exit("native_generic_paths: incorrect nested result")
+
+	deep = "@pick(1, " * 65 + "&~value" + ", 2)" * 65
+	source.write_text(header + "define void @test() {\n ~value: i32\n " + deep + "\n ret void\n}\n")
+	result = subprocess.run([driver, "expand", source], capture_output=True, timeout=15)
+	if result.returncode != 1 or result.stdout or b"expression_depth" not in result.stderr or b":5:" not in result.stderr:
+		# Recursive discovery must stop before building an unbounded scanner stack.
+		sys.exit(f"native_generic_paths: missing nesting limit: {result}")
+
+	header += "&generic U\ndeclare void @same(ptr(U), ptr(U))\ndefine void @test(ptr(i16) %a, ptr(i32) %b) {\n "
+	first = "@pick(1, &%a[0], 2)"
+	later = "&%b[0]"
+	source.write_text(header + f"@same({first}, {later})\n ret void\n}}\n")
+	error, = report(subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15), 1)["diagnostics"]
+	data = source.read_bytes()
+	if (error["code"] != "conflicting_type_arguments" or not error.get("help")
+			or selected(data, error["location"]) != later or selected(data, error["related"]["location"]) != first):
+		# The parent must cite its actual argument spans, including the nested call.
+		sys.exit(f"native_generic_paths: wrong conflict locations: {error}")
+
+
 def native_generic_calls():
 	"""Compare explicit G2 calls and check the native caller's substituted types."""
 	driver = build / "xllc"
@@ -3249,7 +3306,7 @@ def main():
 			constants, constants_errors, native_cli, native_stats, native_check, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence,
+			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
