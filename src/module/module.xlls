@@ -7,14 +7,11 @@
 &include "../lib/libc.xlls"
 &include "../lib/str.xlls"
 &include "../source/source.xlls"
+&include "functions.xlls"
 &include "typedef.xlls"
 
 ; IDs, not pointers into the growable declaration array, link stable records.
 &enum Decl { Raw, Function, Type, Global, Constant, Enum }
-%Function = &type {
-	decl: i64, parameters: %Span, definition: i1,
-	body_candidate: i1, local_depth: i64
-}
 ; A constant owns one symbol. Enum members occupy a contiguous ordered range.
 %Literal = &type { decl: i64, first: i64, count: i64 }
 %Decl = &type {

@@ -26,8 +26,11 @@
 }
 
 ; Retain the leading top-level units for a type or field, plus the full extent.
-; Five units suffice for the prefix of a scalable vector.
-%Type.Parts = &type { first: [5 x %Span], len: i64, span: %Span, extra_colon: %Span }
+; The last three cover ptr addrspace(1) even after a long attribute list.
+%Type.Parts = &type {
+	first: [5 x %Span], len: i64, span: %Span, extra_colon: %Span,
+	earlier: %Span, previous: %Span, last: %Span
+}
 
 ; Ignore trivia between units while keeping all original offsets and comments.
 define private i1 @type.units(&ref %Scanner ~scan, &ref %Type.Parts ~parts) {
@@ -46,6 +49,7 @@ define private i1 @type.units(&ref %Scanner ~scan, &ref %Type.Parts ~parts) {
 		&if icmp eq i32 ~token.kind, &Token.Close {
 			; Inner closes cannot finish the current outer unit.
 			&if icmp ne i64 ~scan.depth, 0 { &continue }
+			~parts.last.end = ~token.span.end
 			; Only the fixed prefix has separately recorded spans.
 			&if icmp ule i64 ~parts.len, 5 {
 				~parts.first[&(sub i64 ~parts.len, 1)].end = ~token.span.end
@@ -63,6 +67,9 @@ define private i1 @type.units(&ref %Scanner ~scan, &ref %Type.Parts ~parts) {
 					~parts.extra_colon = ~token.span
 				}
 			}
+			~parts.earlier = ~parts.previous
+			~parts.previous = ~parts.last
+			~parts.last = ~token.span
 			; Keep the leading units without tokenizing a whole aggregate.
 			&if icmp ult i64 ~parts.len, 5 { ~parts.first[~parts.len] = ~token.span }
 			~parts.len = add i64 ~parts.len, 1

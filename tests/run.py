@@ -578,6 +578,39 @@ def native_module():
 		sys.exit(f"native_module: unexpected header diagnostic: {result}")
 
 
+def native_functions():
+	"""Check stable call interfaces, lexical facts and native fallback."""
+	(build / "functions.xlls").write_text(
+		"declare { ptr(i8), i32 } @ext(%Pair, ptr(i8), { i8, ptr(i32) },)\n"
+		"define void @refs(&ref ptr(i8) ~p, &ref [i8] ~bytes) { ret void }\n"
+		"define void @plain(i8 %xllc_.1) { ret void }\n"
+		"define void @annotated(ptr(i8) %p) { ret void }\n"
+		"define internal void @copy(i32 ~n) { ret void }\n"
+		"define private void @fields(&unpack %Pair %xllc__) { ret void }\n"
+		"define void @body() { &unpack %xllc___\n bogus &(invalid) }\n"
+		"declare i32 @var(ptr, ...)\n"
+		"declare fastcc void @fast(i32)\n"
+		"declare void @attr(i8 signext %x)\n"
+		"%Pair = &type { left: i32, right: i32 }\n"
+		# Force declaration growth after publishing inline parameter addresses.
+		+ "".join(f"declare {{ ptr(i32), i8 }} @later{i}()\n" for i in range(64))
+	)
+	run_example("native_functions", 0, "tests/native", stderr=b"")
+	for parameter, error in (
+		("&ref i8 %x", b"expected mutable reference binding"),
+		("&unpack i8 %x", b"expected named unpack type"),
+		("&unpack %Pair ~x", b"expected SSA unpack binding"),
+		("&ref [i8]", b"missing parameter binding"),
+		("..., i32", b"parameter after ellipsis"),
+	):
+		# Isolate each error so a previous diagnostic cannot satisfy the check.
+		(build / "functions-invalid.xlls").write_text(f"define void @bad({parameter}) {{ ret void }}\n")
+		result = subprocess.run([llvm / "lli", build / "native_functions.bc", "invalid"], capture_output=True, timeout=10)
+		if result.returncode != 1 or error not in result.stderr:
+			# Check the production diagnostic as well as clean failure.
+			sys.exit(f"native_functions: unexpected result for {parameter!r}: {result}")
+
+
 def native_types():
 	"""Check stored type occurrences after scratch reuse and reject invalid fields."""
 	path = build / "types.xlls"
@@ -634,7 +667,7 @@ def main():
 	for test in (plain, assembly_error, scanner, scanner_lists, headers, variables, storage,
 			control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
 			constants, constants_errors, native_cli, native_str, native_storage, native_source,
-			native_fmt, native_diagnostic, native_scanner, native_index, native_include, native_module, native_types):
+			native_fmt, native_diagnostic, native_scanner, native_index, native_include, native_module, native_types, native_functions):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
 			continue

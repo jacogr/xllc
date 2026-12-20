@@ -6,7 +6,7 @@
 
 ; Transient facts for one statement. The preceding spelling is enough to
 ; recognize a label or potential SSA annotation when its colon arrives.
-%Lexical = &type { local_depth: i64, candidate: i1, previous: %Str }
+%Lexical = &type { local_depth: i64, candidate: i1, previous: %Str, unpack_left: i8 }
 
 ; Decode an ASCII hex digit or return -1 for a non-digit.
 define private i8 @lexical.hex(i8 %byte) {
@@ -46,7 +46,7 @@ define internal i1 @lexical.byte(&unpack %Str %text, &ref i64 ~pos, &ref i8 ~byt
 
 ; Compare only the decoded prefix. Malformed or unrelated names do not
 ; require expression validation or a materialized copy of the identifier.
-define private void @lexical.prefix(%Str %name, i64 ~pos, &unpack %Str %prefix, &ref i64 ~depth) {
+define private void @lexical.prefix(%Str %name, i64 ~pos, &unpack %Str %prefix, i1 %derived, &ref i64 ~depth) {
 	&unpack %Str %name
 	; Skip a quoted spelling's opening quote after the optional sigil.
 	&if icmp ult i64 ~pos, %name.len {
@@ -72,16 +72,24 @@ define private void @lexical.prefix(%Str %name, i64 ~pos, &unpack %Str %prefix, 
 			&if icmp ugt i64 ~needed, ~depth { ~depth = ~needed }
 			ret void
 		}
+		; An unpacked quoted base gains a dot just before its closing quote.
+		&if and i1 %derived, &(icmp eq i8 ~byte, '"') { &break }
 		; Any non-underscore before the dot rules out this family.
 		&if icmp ne i8 ~byte, '_' { ret void }
 		~needed = add i64 ~needed, 1
 	}
+	; Every extracted field appends a dot to its complete base name.
+	&if and i1 %derived, &(icmp ugt i64 ~needed, ~depth) { ~depth = ~needed }
 	ret void
 }
 
 ; Observe all significant tokens, including nested groups and raw regions.
 ; False positives only prevent a direct body copy. Do not validate instructions.
 define internal void @lexical.observe(&ref %Lexical ~facts, &ref i64 ~global_depth, i32 %kind, &unpack %Str %text) {
+	; Either of the next two names may be the unpack base with an optional type.
+	%derived = icmp ne i8 ~facts.unpack_left, 0
+	; Bound the lookahead without retaining any body expressions.
+	&if %derived { ~facts.unpack_left = sub i8 ~facts.unpack_left, 1 }
 	; An ordinary quoted string can never supply an identifier or label.
 	&if icmp eq i32 %kind, &Token.String {
 		~facts.previous = zeroinitializer
@@ -90,21 +98,23 @@ define internal void @lexical.observe(&ref %Lexical ~facts, &ref i64 ~global_dep
 	%first = %text.data[0]
 	; Only a global spelling can reserve the module-wide generated prefix.
 	&if icmp eq i8 %first, '@' {
-		@lexical.prefix(%text, 1, &s".xllc", &~global_depth)
+		@lexical.prefix(%text, 1, &s".xllc", false, &~global_depth)
 		; A global reference could introduce a shorthand call.
 		~facts.candidate = true
 	} &elif icmp eq i8 %first, '%' {
 		; SSA definitions, parameters and forward references share the local namespace.
-		@lexical.prefix(%text, 1, &s"xllc", &~facts.local_depth)
+		@lexical.prefix(%text, 1, &s"xllc", %derived, &~facts.local_depth)
 	} &elif icmp eq i8 %first, ':' {
 		; Labels lack a sigil. A colon after an SSA name may instead be an annotation.
-		@lexical.prefix(~facts.previous, 0, &s"xllc", &~facts.local_depth)
+		@lexical.prefix(~facts.previous, 0, &s"xllc", false, &~facts.local_depth)
 		; A bare label alone does not require expansion.
 		&if icmp ne i64 ~facts.previous.len, 0 {
 			; Preserve possible type annotations without attempting to parse them.
 			&if icmp eq i8 ~facts.previous.data[0], '%' { ~facts.candidate = true }
 		}
 	} &elif icmp ne i64 &(@str.find_byte(&s"&~[\27", %first)), -1 {
+		; Reserve possible field names during this same balanced scan.
+		&if @str.equal(%text, &s"&unpack") { ~facts.unpack_left = 2 }
 		; Includes wrapped operands, byte strings, storage paths and character literals.
 		~facts.candidate = true
 	} &elif @str.equal(%text, &s"ptr") {
