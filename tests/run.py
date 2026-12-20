@@ -653,6 +653,9 @@ def native_types():
 def native_resolve():
 	"""Resolve complete module interfaces while leaving body expressions opaque."""
 	(build / "resolve.xlls").write_text(
+		# LLVM preserves incomplete escapes in names, including a final backslash.
+		'%"a\\q" = type { i32 }\n%"b\\5C1z" = type { i32 }\n%"c\\5C" = type { i32 }\n'
+		'declare void @slashes(%"a\\5Cq", %"a\\\\q", %"b\\1z", %"c\\")\n'
 		"%Node = &type { next: ptr(%Link), bytes: [&Size.Count x ptr(%Raw)] }\n"
 		"declare { [&Size.Count x ptr(%Node)], ptr } @forward([&Size.Count x ptr(%Link)],\n"
 		"  &ref [&Length x i8], &ref [[&Length x i8]])\n"
@@ -680,6 +683,7 @@ def native_resolve():
 	path = build / "resolve-invalid.xlls"
 	child = build / "resolve-first.xlls"
 	for source, diagnostic in (
+		("&const Bad = '\\q'", b":1:14: error: invalid constant value"),
 		("declare ptr(%Missing) @f()", b":1:13: error: unknown named type"),
 		("%A = &type { a: [&Absent x i8] }", b":1:18: error: unknown symbolic count"),
 		("&const Bad = -1\ndeclare void @f([&Bad x i8])", b":2:18: error: invalid symbolic count"),

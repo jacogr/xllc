@@ -54,7 +54,7 @@ define private i1 @module.key(&ref %Arena ~arena, %Str ~name, &ref %Str ~key) {
 		; Bound the existing LLVM escape decoder before the closing quote.
 		&while icmp ult i64 ~pos, ~name.len {
 			; Never index a partially decoded spelling.
-			&try @lexical.byte(~name, &~pos, &~key.data[~key.len])
+			&try @lexical.name_byte(~name, &~pos, &~key.data[~key.len])
 			~key.len = add i64 ~key.len, 1
 		}
 		&ret true
