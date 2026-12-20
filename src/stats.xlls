@@ -1,0 +1,48 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "lib/libc.xlls"
+&include "lib/timing.xlls"
+
+; Keep exact nanoseconds alongside scaled units. Percentages never divide by zero.
+define private void @stats.row(ptr %name, i64 %ns, i64 %total) {
+	%nonzero = icmp ne i64 %total, 0
+	%divisor = select i1 %nonzero, i64 %total, i64 1
+	%elapsed = uitofp i64 %ns to double
+	%ms = fdiv double %elapsed, 1.000000e+06
+	%ratio = fdiv double %elapsed, &(uitofp i64 %divisor to double)
+	%percent = fmul double %ratio, 1.000000e+02
+	%written = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr &"  %s: %llu ns (%.3f ms, %.2f%%)\0A", ptr %name, i64 %ns, double %ms, double %percent)
+	&ret
+}
+
+; Only measured phases contribute to the displayed sum, including measured zeros.
+define private void @stats.phase(ptr %name, &ref %Duration ~phase, i64 %total, &ref i64 ~accounted) {
+	; An omitted stage is different from one shorter than a clock tick.
+	&if !~phase.measured { &ret }
+	@stats.row(%name, ~phase.ns, %total)
+	~accounted = add i64 ~accounted, ~phase.ns
+	&ret
+}
+
+; Reporting happens after ordinary diagnostics and never overrides their exit status.
+define internal void @stats.print(&ref %Timing ~timing) {
+	; A failed total read cannot support a meaningful breakdown.
+	&if !~timing.total.measured {
+		%missing = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr &"xllc stats: monotonic clock unavailable\0A")
+		&ret
+	}
+	%header = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr &"xllc stats:\0A")
+	~sum: i64 = 0
+	%total = ~timing.total.ns
+	@stats.phase(&"load", &~timing.load, %total, &~sum)
+	@stats.phase(&"collect", &~timing.collect, %total, &~sum)
+	@stats.phase(&"resolve", &~timing.resolve, %total, &~sum)
+	@stats.phase(&"expand", &~timing.expand, %total, &~sum)
+	@stats.phase(&"inspect", &~timing.inspect, %total, &~sum)
+	@stats.phase(&"assemble", &~timing.assemble, %total, &~sum)
+	@stats.phase(&"publish", &~timing.publish, %total, &~sum)
+	@stats.row(&"unaccounted", &(sub i64 %total, ~sum), %total)
+	@stats.row(&"total", %total, %total)
+	&ret
+}

@@ -2,9 +2,10 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "lib/process.xlls"
+&include "lib/timing.xlls"
 
 ; Zero-initialize before first use. Both buffers survive until reuse or destruction.
-%Assembler.Result = &type { executable: %Buffer, process: %Process.Result }
+%Assembler.Result = &type { executable: %Buffer, process: %Process.Result, elapsed: %Duration }
 
 ; Keep the exact attempted executable for later diagnostics, excluding its trailing NUL.
 define private i1 @assembler.resolve(&ref %Buffer ~path) {
@@ -33,7 +34,7 @@ define private i1 @assembler.resolve(&ref %Buffer ~path) {
 }
 
 ; Commit the entire IR before handing the borrowed input descriptor to execvp.
-define private void @assembler.invoke(ptr %stream, &unpack %Str %ir, i32 %output, &ref %Assembler.Result ~result) {
+define private void @assembler.invoke(ptr %stream, &unpack %Str %ir, i32 %output, i32 %clock, &ref %Assembler.Result ~result) {
 	; Empty modules may use a null data pointer.
 	&if icmp ne i64 %ir.len, 0 {
 		%written = @fwrite(%ir.data, 1, %ir.len, %stream)
@@ -63,13 +64,17 @@ define private void @assembler.invoke(ptr %stream, &unpack %Str %ir, i32 %output
 	~argv[0] = ~result.executable.data
 	~argv[1] = &"-o"
 	~argv[2] = &"-"
+	; Measure only the process boundary, including launch, wait and capture.
+	%start = @system.monotonic_ns(%clock)
 	@process.run(&~argv[0], %input, %output, &~result.process)
+	@timing.stop(%clock, %start, &~result.elapsed)
 	&ret
 }
 
 ; Borrow the output fd for discard or a pending file. The caller owns publication.
-define internal i1 @assembler.run(%Str %ir, i32 %output, &ref %Assembler.Result ~result) {
+define internal i1 @assembler.run(%Str %ir, i32 %output, i32 %clock, &ref %Assembler.Result ~result) {
 	@process.reset(&~result.process)
+	~result.elapsed = zeroinitializer
 	; Resolve before acquiring the input stream so failures retain the attempted path.
 	&if !@assembler.resolve(&~result.executable) {
 		@process.fail(&~result.process, &ProcessOp.Resolve, &System.ENOMEM)
@@ -83,7 +88,7 @@ define internal i1 @assembler.run(%Str %ir, i32 %output, &ref %Assembler.Result 
 		@process.fail(&~result.process, &ProcessOp.Temporary, @system.errno())
 		&ret false
 	}
-	@assembler.invoke(%stream, %ir, %output, &~result)
+	@assembler.invoke(%stream, %ir, %output, %clock, &~result)
 	; Use the same cleanup precedence as the capture stream and duplicate descriptors.
 	&if icmp ne i32 &(@fclose(%stream)), 0 {
 		@process.fail(&~result.process, &ProcessOp.Close, @system.errno())

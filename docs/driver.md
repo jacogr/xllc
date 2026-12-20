@@ -76,6 +76,22 @@ An illustrative failed report, abbreviated to show the envelope, follows.
 
 Include [inputs and completeness](inputs.md#reports-and-make), existing structured diagnostics and available stats. Omit inapplicable stages and fields. Record ordered argv and working directory, redirections, duration and the actual process outcome (exit code, signal or failed operation and errno). Record retained stderr paths instead of embedding raw byte streams. Treat reports as potentially sensitive because paths and arguments may include private data. Keep result metadata alive after releasing process buffers. Use the same stats object for hand-written and machine summaries. Group numeric fields under `sources`, `declarations`, `expansion`, `memory` and `timing_ns`. The report includes a `functions` array of structural records when expansion ran.
 
+## Native phase timing
+
+Add `--stats` to `inspect`, `expand`, `check` or `build`. For example, `xllc check input.xlls --json --stats` leaves the JSON document on stdout and writes timings to stderr. The flag may follow the command or the input and may appear before or after `--json`. A filename immediately following `-o` remains a filename. With no flag the compiler takes no clock samples.
+
+The summary follows ordinary diagnostics. Each measured phase shows nanoseconds, milliseconds and its percentage of command time. A measured zero has a row. Skipped phases have none. A failed operation retains its duration. The total stops before printing human diagnostics and statistics. The unaccounted row is the total minus all measured phases, including any gaps for staging and cleanup.
+
+| Phase | Timed operation |
+|---|---|
+| `load` | Read the root and follow includes |
+| `collect` | Collect module declarations |
+| `resolve` | Resolve interfaces |
+| `inspect` | Render the text or JSON inventory |
+| `expand` | Emit the mapped module |
+| `assemble` | Run the llvm-as process, including launch, wait and stderr capture |
+| `publish` | Write expanded text or synchronize, close and rename verified bitcode |
+
 ## Statistics and measurement
 
 Use one optional invocation report with aggregate statistics and ordered invocation metadata. Borrow it through emission only where necessary. Reuse the JSON writer. No per-instruction instrumentation. Keep disabled paths cheap.

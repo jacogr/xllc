@@ -16,8 +16,11 @@ define private i1 @report.json(&ref %Json ~out, &ref %Context ~ctx, i1 %success,
 	&try @diagnostics.json(&~out, &~ctx.sources, &~ctx.diagnostics, %success)
 	; Verification and failed inspection have no inventory.
 	&if and i1 %success, %inventory {
+		%start = @system.monotonic_ns(~ctx.timing.clock)
+		%rendered = @inspect.json(&~out, &~ctx)
+		@timing.stop(~ctx.timing.clock, %start, &~ctx.timing.inspect)
 		; Never publish partial declarations after an allocation failure.
-		&try @inspect.json(&~out, &~ctx)
+		&try %rendered
 	}
 	; Complete the document before publishing any bytes.
 	&try @json.end_object(&~out)
@@ -42,7 +45,9 @@ define internal i1 @report.output(&ref %Context ~ctx, i1 %json, i1 %success, i1 
 		; Successful text verification has no stdout payload.
 		&if !%inventory { &ret true }
 		~out: %Buffer = zeroinitializer
+		%start = @system.monotonic_ns(~ctx.timing.clock)
 		~rendered = @inspect.text(&~out, &~ctx.sources, &~ctx.module)
+		@timing.stop(~ctx.timing.clock, %start, &~ctx.timing.inspect)
 		; Never write a partially formatted inventory.
 		&if ~rendered { ~ok = @file.write_all(1, @buffer.view(&~out)) }
 		@buffer.destroy(&~out)

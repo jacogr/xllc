@@ -19,8 +19,11 @@ define internal i1 @stage.error(&ref %Diagnostics ~items, %Str %code, %Str %mess
 
 ; All output commands consume the same completed IR and its final source map.
 define internal i1 @stage.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
+	%start = @system.monotonic_ns(~ctx.timing.clock)
+	%ok = @emit.module(&~ctx, &~out)
+	@timing.stop(~ctx.timing.clock, %start, &~ctx.timing.expand)
 	; Success transfers a complete mapping to the caller.
-	&if @emit.module(&~ctx, &~out) { &ret true }
+	&if %ok { &ret true }
 	; Keep specific source diagnostics instead of appending a generic failure.
 	&if icmp ne i64 ~ctx.diagnostics.len, 0 { &ret false }
 	&ret @stage.error(&~ctx.diagnostics, &s"output_render_failed", &s"cannot stage expanded module", &s"check available memory")

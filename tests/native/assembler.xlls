@@ -15,10 +15,10 @@ define private i32 @test.assemble(%Str %ir, ptr %expected, &ref %Assembler.Resul
 	; Release the probe before checking the invalid output path.
 	&if icmp ne i32 &(@close(%unused)), 0 { &ret 93 }
 	; Invalid output must fail before staging can alias the borrowed descriptor.
-	&if @assembler.run(%ir, %unused, &~result) { &ret 94 }
+	&if @assembler.run(%ir, %unused, 0, &~result) { &ret 94 }
 	; Ensure the failed operation survives in the reusable result.
 	&if icmp ne i32 ~result.process.operation, &ProcessOp.Output { &ret 95 }
-	%ok = @assembler.run(%ir, 1, &~result)
+	%ok = @assembler.run(%ir, 1, 0, &~result)
 	; Both the staged input and private capture stream must be released.
 	%next = call i32 (i32, i32, ...) @fcntl(i32 1, i32 0, i32 3)
 	; Close the probe even when the previous call leaked a descriptor.
