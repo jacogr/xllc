@@ -36,33 +36,46 @@ define private i1 @constant.string(&ref %FunctionEmitter ~work, %Span %site, &un
 	~name: %Str
 	; Reserve a name only in the current transaction.
 	&try @name.literal(&~work, &~name)
-	~work.scratch.len = 0
-	; Keep the backing object private to this module.
-	&try @buffer.append(&~work.scratch, ~name)
-	; The initializer includes one extra byte even for empty strings.
-	&try @buffer.append(&~work.scratch, &s" = private unnamed_addr constant [")
-	; The source delimiters leave room for the extra byte.
-	&try @buffer.append_decimal(&~work.scratch, &(add i64 ~len, 1))
-	; Open an LLVM byte array initializer.
-	&try @buffer.append(&~work.scratch, &s" x i8] c\22")
+	; Both byte sources share the LLVM array shape and terminator convention.
+	&try @constant.header(&~work.scratch, ~name, ~len)
 	; Preserve embedded zeros and escaped punctuation verbatim.
 	&try @buffer.append(&~work.scratch, @str.slice(%word, %start, %end))
 	; Terminate the backing array independently of the payload.
 	&try @buffer.append(&~work.scratch, &s"\5C00\22\0A")
 	; Publish backing storage only with a successful definition.
 	&try @section.generated(&~work.literals, @buffer.view(&~work.scratch), %site)
-	~out = ~name
+	&ret @constant.operand(&~work, ~name, ~len, &(xor i1 %slice, true), &~out)
+}
+
+; Leave the initializer open for validated source text or escaped binary bytes.
+define internal i1 @constant.header(&ref %Buffer ~buf, %Str %name, i64 %len) {
+	~buf.len = 0
+	~size: i64
+	; Include a trailing byte even for an empty payload.
+	&try @array.add(%len, 1, &~size)
+	; The name must already be independent of this scratch buffer.
+	&try @buffer.append(&~buf, %name)
+	; Backing arrays are private to the expanded module.
+	&try @buffer.append(&~buf, &s" = private unnamed_addr constant [")
+	; LLVM counts the extra byte in the array type.
+	&try @buffer.append_decimal(&~buf, ~size)
+	&ret @buffer.append(&~buf, &s" x i8] c\22")
+}
+
+; The operand is a direct pointer or a slice in its enclosing type context.
+define internal i1 @constant.operand(&ref %FunctionEmitter ~work, %Str %name, i64 %len, i1 %terminated, &ref %Str ~out) {
+	~out = %name
 	; Both pointer spellings refer directly to the first backing byte.
-	&if !%slice { &ret true }
+	&if %terminated { &ret true }
 	~work.scratch.len = 0
 	; The enclosing operand supplies the aggregate type.
 	&try @buffer.append(&~work.scratch, &s"{ ptr ")
 	; Point at the same backing array as a terminated pointer.
-	&try @buffer.append(&~work.scratch, ~name)
+	&try @buffer.append(&~work.scratch, %name)
 	; The length is independent of the target pointer width.
 	&try @buffer.append(&~work.scratch, &s", i64 ")
 	; Exclude only the appended terminator.
-	&try @buffer.append_decimal(&~work.scratch, ~len)
+	&try @buffer.append_decimal(&~work.scratch, %len)
 	; Close the slice value before freezing its storage.
 	&try @buffer.append(&~work.scratch, &s" }")
 	&ret @emitter.retain(&~work, &~out)

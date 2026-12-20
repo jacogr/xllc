@@ -5,6 +5,7 @@
 &include "../lib/arena.xlls"
 &include "../lib/array.xlls"
 &include "../lib/buffer.xlls"
+&include "../lib/index.xlls"
 &include "../lib/libc.xlls"
 &include "../lib/str.xlls"
 &include "../source/source.xlls"
@@ -33,14 +34,22 @@
 	unsupported: %Span, dynamic: %Span, after: %Span, closed: %Span, open: %Span
 }
 
+; Equal-width fields form a fully initialized binary key for each original token.
+%AssetKey = &type { file: i64, start: i64 }
+; Pending requests borrow pass 1 descriptors until the current worker commits.
+%PendingAsset = &type { use: ptr(%EmbedUse), next: ptr(%PendingAsset) }
+
 ; A worker borrows only resolved inputs and the long-lived diagnostic sink.
-%Emission = &type { module: ptr(%Module), sources: ptr(%Sources), diagnostics: ptr(%Diagnostics) }
-%ModuleEmitter = &type { inputs: %Emission, output: %Section, literals: %Section, next_literal: i64, needs_memmove: i1 }
+%Emission = &type { requests: ptr(%Index), files: ptr(%Inputs), module: ptr(%Module), sources: ptr(%Sources), diagnostics: ptr(%Diagnostics) }
+%ModuleEmitter = &type {
+	keys: ptr(%AssetKey), requests: %Index, assets: ptr(%Span), inputs: %Emission,
+	output: %Section, literals: %Section, next_literal: i64, needs_memmove: i1
+}
 %FunctionEmitter = &type {
 	inputs: %Emission, fn: ptr(%Function), arena: %Arena, scratch: %Buffer,
 	bindings: %Bindings, definitions: %Definitions, replacements: %Replacements, calls: ptr(%ResolvedCall), depth: i64,
 	header: %Section, allocations: %Section, prologue: %Section, body: %Section, literals: %Section,
-	layout_state: ptr(i8), flow: %Flow, next_temp: i64, next_label: i64, next_literal: i64, needs_memmove: i1
+	pending: ptr(%PendingAsset), layout_state: ptr(i8), flow: %Flow, next_temp: i64, next_label: i64, next_literal: i64, needs_memmove: i1
 }
 
 ; Reject operations which would otherwise print a missing LLVM value type.
@@ -130,6 +139,14 @@ define internal i1 @emitter.commit(&ref %ModuleEmitter ~parent, &ref %FunctionEm
 		&if icmp ne i64 %runs, 0 { ~parent.output.data[&(sub i64 %runs, 1)].site.end = ~end }
 		&ret false
 	}
+	; Transfer only stable spans after the final fallible append succeeds.
+	&while icmp ne ptr ~work.pending, null {
+		%use = ~work.pending[].use
+		&ref ~site: %Span = &~parent.assets[%use[].input]
+		; Retain one committed origin for each deferred backing object.
+		&if icmp eq i64 ~site.end, 0 { ~site = %use[].site }
+		~work.pending = ~work.pending[].next
+	}
 	~parent.needs_memmove = or i1 ~parent.needs_memmove, ~work.needs_memmove
 	~parent.next_literal = ~work.next_literal
 	&ret true
@@ -159,6 +176,11 @@ define internal void @emitter.release(&ref %FunctionEmitter ~work) {
 
 ; Release module-owned bytes independently of the borrowed compilation inputs.
 define internal void @emitter.destroy(&ref %ModuleEmitter ~parent) {
+	@index.destroy(&~parent.requests)
+	@free(~parent.keys)
+	~parent.keys = null
+	@free(~parent.assets)
+	~parent.assets = null
 	@section.destroy(&~parent.output)
 	@section.destroy(&~parent.literals)
 	ret void

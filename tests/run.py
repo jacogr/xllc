@@ -3295,6 +3295,105 @@ def native_embed():
 				sys.exit(f"native_embed: wrong path handling for {operand!r}: {doc}")
 
 
+def native_assets():
+	"""Verify shared immutable backing arrays through LLVM assembly and execution."""
+	driver = (build / "xllc").resolve()
+	with tempfile.TemporaryDirectory(dir=build, prefix="assets ") as folder:
+		base = Path(folder).resolve()
+		nested = base / "nested"
+		nested.mkdir()
+		root = base / "main.xlls"
+		leaf = nested / "leaf.xlls"
+		asset = nested / "binary"
+		empty = nested / "empty"
+		output = base / "program.bc"
+		deps = base / "program.d"
+		asset.write_bytes(bytes(range(256)))
+		empty.write_bytes(b"")
+		(nested / "alias").symlink_to(asset)
+		leaf.write_bytes(br'''@slice = private constant %Bytes &embed "binary"
+@pointer = private constant ptr &embed z"alias"
+@empty = private constant %Bytes &embed s"empty"
+; Raw instructions and direct returns use the same backing symbols.
+define ptr @raw() { ret ptr &embed z"./binary" }
+; The named slice type comes from the signature.
+define %Bytes @get() { &ret &embed s"alias" }
+; A later escaped global forces all asset names into a fresh namespace.
+@".xllc\2Eembed.2" = private constant i8 1
+''')
+		root.write_bytes(br'''%Bytes = &type { data: ptr(i8), len: i64 }
+&include "nested/leaf.xlls"
+; A managed call argument must preserve the complete binary slice.
+define i64 @length(%Bytes %bytes) {
+	&unpack %Bytes %bytes
+	&ret %bytes.len
+}
+; Compare addresses across functions, global initializers and local values.
+define i32 @main() {
+	~data: %Bytes = &embed "nested/binary"
+	~ptr: ptr(i8) = &embed z"nested/alias"
+	~empty: ptr(i8) = &embed z"nested/empty"
+	%p = load ptr, ptr @pointer
+	%a = load %Bytes, ptr @slice
+	%b = call %Bytes @get()
+	%e = load %Bytes, ptr @empty
+	&unpack %Bytes %a
+	&unpack %Bytes %b
+	&unpack %Bytes %e
+	; A slice includes every payload byte, including the initial zero.
+	&if icmp ne i64 ~data.len, 256 { &ret 1 }
+	; Pointer and slice forms must share the same first byte.
+	&if icmp ne ptr ~data.data, ~ptr { &ret 2 }
+	; Both globals use the same snapshot.
+	&if icmp ne ptr %a.data, %p { &ret 3 }
+	; Check direct and raw returns across the include boundary.
+	&if icmp ne ptr %b.data, &(call ptr @raw()) { &ret 4 }
+	; The root and included function must agree.
+	&if icmp ne ptr ~ptr, %b.data { &ret 5 }
+	; The last non-ASCII byte must survive LLVM escaping.
+	&if icmp ne i8 ~ptr[255], -1 { &ret 6 }
+	; Termination occurs immediately after the physical payload.
+	&if icmp ne i8 ~ptr[256], 0 { &ret 7 }
+	; Empty assets have no logical payload.
+	&if icmp ne i64 %e.len, 0 { &ret 8 }
+	; The empty backing still has a readable terminator.
+	&if icmp ne i8 ~empty[], 0 { &ret 9 }
+	; Use the default slice as a contextual call argument.
+	~len: i64 = @length(&embed "nested/binary")
+	&if icmp ne i64 ~len, 256 { &ret 10 }
+	&ret 0
+}
+; trailing comment''')
+		ir = subprocess.check_output([driver, "expand", root], timeout=15)
+		# Compute the expected LLVM payload independently over the full byte range.
+		payload = b"".join(bytes([b]) if 32 <= b < 127 and b not in (34, 92)
+			else f"\\{b:02X}".encode() for b in range(256))
+		expected = [b'@.xllc_.embed.2 = private unnamed_addr constant [257 x i8] c"' + payload + b'\\00"',
+			b'@.xllc_.embed.3 = private unnamed_addr constant [1 x i8] c"\\00"']
+		if ([line for line in ir.splitlines() if b"private unnamed_addr constant" in line] != expected
+				or ir != subprocess.check_output([driver, "expand", root], timeout=15)):
+			# One deterministic backing per input must cover every representation.
+			sys.exit(f"native_assets: unexpected backing arrays: {ir!r}")
+		subprocess.run([driver, "build", root, "-o", output, "--depfile", deps], check=True, timeout=15)
+		subprocess.run([llvm / "lli", output], check=True, timeout=15)
+		if b"/binary" not in deps.read_bytes() or b"/alias" not in deps.read_bytes():
+			# The native dependency writer must retain the replaceable symlink too.
+			sys.exit(f"native_assets: incomplete depfile: {deps.read_bytes()!r}")
+
+		asset.write_bytes(b"A\0B")
+		root.write_bytes(b'@a = constant ptr &embed z"nested/binary"\n'
+			b'@b = constant { ptr, i64 } &embed "nested/binary"\n'
+			b'@unused = constant ptr &embed z"nested/empty"\n')
+		helper = base / "assets.bc"
+		subprocess.run([driver, "build", "tests/native/native_assets.xlls", "-o", helper], check=True)
+		subprocess.run([llvm / "lli", helper, root], check=True, timeout=15)
+		root.write_bytes(b'define ptr @bad() {\n ~p: ptr = &embed z"nested/binary"\n &ret ~unknown\n}\n')
+		result = subprocess.run([driver, "expand", root], capture_output=True, timeout=15)
+		if result.returncode != 1 or result.stdout or b"unknown" not in result.stderr:
+			# Failed workers cannot publish partial instructions or deferred arrays.
+			sys.exit(f"native_assets: unexpected rollback: {result}")
+
+
 def native_depfile():
 	"""Use the generated rules in GNU Make and exercise two-file publication failures."""
 	driver = (build / "xllc").resolve()
@@ -4261,7 +4360,7 @@ def main():
 		generic_reserve, generic_locals, generic_receivers, generic_storage, erased_errors, generic_collections,
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
-			constants, constants_errors, native_cli, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_build, native_str, native_storage, native_process, native_assembler, native_source,
+			constants, constants_errors, native_cli, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
 			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_allocation,

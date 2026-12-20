@@ -1,0 +1,40 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../src/module/emit.xlls"
+&include "../../src/module/prepare.xlls"
+
+; Model an unused declaration by emitting only the first two globals after
+; normal discovery. Both remaining operands must share the original snapshot.
+define private i1 @test.assets(&ref %Context ~ctx, &ref %ModuleEmitter ~out, %Str %root) {
+	; Discover both files even though one will have no emitted references.
+	&try @module.prepare(&~ctx, %root)
+	; The fixture contains one source and two binary inputs.
+	&try icmp eq i64 ~ctx.inputs.len, 3
+	; Two references share an input and the final one is unused.
+	&try icmp eq i64 ~ctx.inputs.embeds.len, 3
+	; The single source permits an exact prefix without splitting an include.
+	&try icmp eq i64 ~ctx.fragments.len, 1
+	; The third declaration is excluded together with its raw source range.
+	&try icmp eq i64 ~ctx.module.len, 3
+	~ctx.fragments.data[0].end = ~ctx.module.data[2].full.start
+	~ctx.module.len = 2
+	; Emit the retained prefix from the complete pass 1 inventory.
+	&try @emit.module(&~ctx, &~out)
+	; Compare the entire literal section, including the absence of unused bytes.
+	&ret @str.equal(@buffer.view(&~out.literals.bytes), &s"@.xllc.embed.1 = private unnamed_addr constant [4 x i8] c\22A\5C00B\5C00\22\0A")
+}
+
+; Always release partially prepared inputs and module state on a failed check.
+define i32 @main(i32 %argc, ptr(ptr) %argv) {
+	; The harness supplies the source in its own temporary directory.
+	&if icmp ne i32 %argc, 2 { &ret 2 }
+	~ctx: %Context = zeroinitializer
+	~out: %ModuleEmitter = zeroinitializer
+	~root: %Str
+	~root.data = %argv[1]
+	~root.len = @strlen(~root.data)
+	%ok = @test.assets(&~ctx, &~out, ~root)
+	@emitter.destroy(&~out)
+	&ret @context.finish(&~ctx, &(select i1 %ok, i32 0, i32 1))
+}
