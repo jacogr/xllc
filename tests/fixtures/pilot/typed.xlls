@@ -1,0 +1,30 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../../src/lib/arena.xlls"
+&include "../../../src/lib/array.xlls"
+
+; Publish one uninitialized object only after the arena accepts its layout.
+&generic T
+define internal i1 @arena.create(&ref %Arena ~arena, &ref ptr(T) ~out) {
+	; Empty objects have no distinct arena slot.
+	&try icmp ne i64 &sizeof(T), 0
+	; Blocks and cursors guarantee at most eight-byte alignment.
+	&try icmp ule i64 &alignof(T), 8
+	%slot = @arena.alloc(&~arena, 1, &sizeof(T))
+	; A failed allocation must leave the caller's prior output intact.
+	&try icmp ne ptr %slot, null
+	~out = %slot
+	&ret true
+}
+
+; Delegate growth and ownership transfer to the existing raw reserve helper.
+&generic T
+define internal i1 @array.reserve_typed(&ref ptr(T) ~data, &ref i64 ~cap, i64 %len, i64 %extra) {
+	; Restrict realloc storage to the same alignment ceiling as the arena.
+	&try icmp ule i64 &alignof(T), 8
+	~bytes: i64
+	; Reject zero stride and impossible capacity even on the raw reuse path.
+	&try @array.bytes(~cap, &sizeof(T), &~bytes)
+	&ret @array.reserve(&~data, &~cap, %len, %extra, &sizeof(T))
+}
