@@ -70,12 +70,12 @@ Use the resolved [inspection index](inspect.md) and shared scanner to implement 
 | E3 | Function emission | Exercise entry labels, ordered output sections, generated name collisions and isolation after failure. |
 | E4 | Bindings and scopes | Track SSA annotations, mutable parameter copies, references and unpacking. |
 | E5 | Scalar storage | Hoist allocations while preserving initializer execution sites. Check loads, stores and addresses. |
-| E6 | Operand rewriting | Materialize nested instructions and evaluate side effects exactly once. |
+| E6 | Operand rewriting | Exercise [native operand policies](language.md#native-llvm-compatibility), nested instructions and single evaluation. |
 | E7 | Pointers and arrays | Exercise explicit dereferences, fixed arrays, views and index widths. |
 | E8 | Fields and local references | Resolve nested paths, field ordinals, snapshots and explicit reinterpretation. |
 | E9 | Calls and returns | Use collected signatures, check arguments and retain result annotations even when handling discarded calls. |
-| E10 | Conditionals | Exercise negated conditions, chained arms and terminated blocks. |
-| E11 | Loops and propagation | Exercise nested break and continue targets and early `&try` returns. |
+| E10 | Conditionals | Exercise negated conditions, chained arms, native labels and termination including multiline `switch`. |
+| E11 | Loops and propagation | Exercise loop-local native switch dispatch, nested break and continue targets and early `&try` returns. |
 | E12 | Literals and allocation size | Check bytes, strings, slices, managed globals and LLVM-computed sizes. |
 | E13 | Integration | Expand the compiler, assemble and link externally, then compare expanded compiler IR across native generations. |
 

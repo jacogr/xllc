@@ -70,7 +70,7 @@ The driver owns one `%Context` per invocation. Initialize it in its final storag
 }
 ```
 
-- Commands and phase entry points can take `&ref %Context ~ctx`. Pass specific subsystems or values to lower-level routines. Keep the current file, cursor, function, scope stacks, temporary buffers and rendering state local to the operation.
+- Commands and phase entry points can take `&ref %Context ~ctx`. Pass specific subsystems or values to lower-level routines. Keep the current file, cursor, function, lexical binding marks, temporary buffers and rendering state local to the operation.
 - A scanner borrows source bytes and a pointer to the diagnostics field. Bound its cursor to a file ID and byte range. Record failures using original spans. Resolve locations and render diagnostics while source buffers are still alive. Independent scanners can traverse nested ranges without disturbing their callers.
 - Introduce a collector record only if the same dependencies recur across collection routines. Borrow the required subsystems, keeping traversal state local to the collector.
 - Stable context fields do not guarantee stable addresses inside growable storage. A worker must respect the lifetime of each borrowed value.
@@ -84,7 +84,7 @@ Keep typed collection definitions beside their owners. Use `data: ptr(T)`, `len:
 |---|---|---|
 | Source descriptors, diagnostics and declaration order | Append-only contiguous arrays | Index. Never reorder or compact while IDs are live |
 | Source bytes | Immutable storage independent of descriptor growth | Span or borrowed byte slice |
-| Line offsets, delimiter stacks and later scope stacks | Contiguous arrays | Index or depth valid for the active range |
+| Line offsets and delimiter stacks | Contiguous arrays | Index or depth valid for the active range |
 | Shared function and named type records | Individually allocated in non-moving arena blocks | Typed record pointer. A growing array of references can move independently |
 | Parameters and fields of a completed declaration | Fixed arena array and count | Ordinal within its owner |
 | Temporary and output buffers | Resizable byte storage | Offset until reset |
