@@ -167,7 +167,13 @@ Pass only the selected host root to `build`. Keep conservative discovery until b
 
 Run `make bootstrap LLVM_BIN=/path/to/llvm/bin` from the repository root. Each invocation starts from source, even if `build/xllc` or earlier bootstrap artifacts exist. Python translates the selected host root once to `build/bootstrap/a.bc`. External Clang links `build/bootstrap/a`, which runs its native `build` on the same root to produce `build/bootstrap/b.bc`. Clang links the final compiler at `build/bootstrap/b`. Both links use the same `CLANG` and `LDFLAGS`.
 
-Run `make test TEST=native_bootstrap` to exercise this path without an existing compiler. The [external reproduction test](#native-expansion-reproduction) remains independent. The [native fixpoint comparison](implementation.md#stage-2--native-compiler) is scheduled for S2.
+Run `make test TEST=native_bootstrap` to exercise this path without an existing compiler. The [external reproduction test](#native-expansion-reproduction) remains independent.
+
+### Native fixpoint
+
+Run `make test TEST=native_fixpoint LLVM_BIN=/path/to/llvm/bin` to rebuild A and B through `make bootstrap`, compare their expansions of the selected host root byte for byte, and have B build C. The same Clang and link flags produce C. Its expansion must match B’s. Both B and C build and execute control, include and storage fixtures and must reject invalid source and invalid LLVM IR at the expected locations while preserving existing output.
+
+Inspect `build/bootstrap/a.ll`, `b.ll` and `c.ll` at the reported first differing byte on failure. A successful comparison writes `build/bootstrap/record.json` with the selected root, revision when available, source hashes in include order, target, tool versions, link flags, comparison commands, IR hashes and fixture results. CI runs this check on a fresh checkout before the default build. The full suite also runs it.
 
 ## Shared tests
 

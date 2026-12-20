@@ -42,6 +42,11 @@ bootstrap: Makefile bootstrap/xllc.py $(SOURCES)
 	build/bootstrap/a build "$(XLLC_ROOT)" -o build/bootstrap/b.bc
 	$(CLANG) $(LDFLAGS) build/bootstrap/b.bc -o build/bootstrap/b
 
+# The fixpoint always consumes freshly linked A and B, including in the full suite.
+ifeq ($(findstring $(TEST),native_fixpoint),$(TEST))
+test: bootstrap
+endif
+
 # Bootstrap-only filters should not require a native linker.
 ifeq ($(findstring $(TEST),native_cli native_check native_build native_inspect native_inspect_json native_expand native_expand_module native_expand_sections native_expand_bindings native_expand_scalar native_expand_operands native_expand_paths native_expand_fields native_expand_calls native_expand_conditionals native_expand_loops native_expand_literals native_generic_abi),$(TEST))
 test: build/xllc

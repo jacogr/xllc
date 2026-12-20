@@ -24,7 +24,17 @@ def digest(path):
 
 def native_reproduction():
 	"""Build A with Stage 1 and B from A's IR, then exercise both expanders."""
-	out = Path("build/reproduction")
+	compare_generations(Path("build/reproduction"), native=False)
+
+
+def native_fixpoint():
+	"""Verify the two Make bootstrap generations and the next native rebuild."""
+	compare_generations(Path("build/bootstrap"), native=True)
+
+
+def compare_generations(out, *, native):
+	"""Share expansion comparison and settings without changing how E13 builds B."""
+	label = "native_fixpoint" if native else "native_reproduction"
 	out.mkdir(parents=True, exist_ok=True)
 	root = compiler_root
 	bootstrap = Path("bootstrap/xllc.py")
@@ -43,7 +53,7 @@ def native_reproduction():
 		result = subprocess.run(args, capture_output=True, timeout=120)
 		if check and result.returncode:
 			# Include driver and assembler errors without dumping the compiler IR.
-			sys.exit(f"native_reproduction: {args} failed: {result.stderr.decode(errors='replace')}")
+			sys.exit(f"{label}: {args} failed: {result.stderr.decode(errors='replace')}")
 		return result
 
 	def link_native(executable):
@@ -56,21 +66,31 @@ def native_reproduction():
 		result = run(driver, "expand", source)
 		if result.stderr or not result.stdout:
 			# A missing module must never reuse an earlier run's successful output.
-			sys.exit(f"native_reproduction: unexpected output from {driver}: {result.stderr!r}")
+			sys.exit(f"{label}: unexpected output from {driver}: {result.stderr!r}")
 		target.write_bytes(result.stdout)
 
-	# Rebuild A independently of Make timestamps and any earlier LLVM selection.
-	run(sys.executable, bootstrap, "build", root, "-o", a.with_suffix(".bc"))
-	link_native(a)
+	def compare(left, right):
+		"""Identify the first differing byte, including strict prefix mismatches."""
+		before, after = left.read_bytes(), right.read_bytes()
+		if before != after:
+			# Retain both expansion files for direct inspection.
+			offset = next((i for i, pair in enumerate(zip(before, after)) if pair[0] != pair[1]),
+				min(len(before), len(after)))
+			sys.exit(f"{label}: {left} and {right} first differ at byte {offset}")
+
+	# A failed rerun must never leave a previous successful comparison on display.
+	(out / "record.json").unlink(missing_ok=True)
+	if not native:
+		# E13 builds its own A independently of Make's bootstrap and LLVM selection.
+		run(sys.executable, bootstrap, "build", root, "-o", a.with_suffix(".bc"))
+		link_native(a)
 	expand(a, root, first)
-	run(assembler, first, "-o", b.with_suffix(".bc"))
-	link_native(b)
+	if not native:
+		# E13 deliberately bypasses the compiler's native assembler wrapper.
+		run(assembler, first, "-o", b.with_suffix(".bc"))
+		link_native(b)
 	expand(b, root, second)
-	left, right = first.read_bytes(), second.read_bytes()
-	if left != right:
-		# Include a length-only difference when one module is a strict prefix.
-		offset = next((i for i, pair in enumerate(zip(left, right)) if pair[0] != pair[1]), min(len(left), len(right)))
-		sys.exit(f"native_reproduction: {first} and {second} first differ at byte {offset}")
+	compare(first, second)
 
 	# Use the native include order and content hashes to identify the inputs.
 	sources = json.loads(run(a, "inspect", root, "--json").stdout)["sources"]
@@ -83,11 +103,30 @@ def native_reproduction():
 		"sources": [{"path": os.path.relpath(path), "sha256": digest(Path(path))} for path in sources],
 		"python": sys.version, "target": run(*link, "-print-target-triple").stdout.decode().strip(),
 		"tools": {}, "commands": commands, "fixtures": {},
-		"ir_bytes": len(left), "a_sha256": digest(first), "b_sha256": digest(second),
+		"root": str(root), "llvm_bin": os.environ.get("LLVM_BIN", ""), "link": link,
+		"ir_bytes": first.stat().st_size, "a_sha256": digest(first), "b_sha256": digest(second),
 	}
 	for tool in ([assembler], clang, [lli]):
 		# Use the same binaries for version reporting and actual execution.
 		record["tools"][str(tool[0])] = run(*tool, "--version").stdout.decode().strip()
+
+	if native:
+		# Rebuild with B and the same host linker settings used for A and B.
+		c = out / "c"
+		bitcode = c.with_suffix(".bc")
+		# A command that exits successfully without writing must not reuse stale C.
+		bitcode.unlink(missing_ok=True)
+		c.unlink(missing_ok=True)
+		run(b, "build", root, "-o", bitcode)
+		run(*link, bitcode, "-o", c)
+		third = out / "c.ll"
+		expand(c, root, third)
+		compare(second, third)
+		record["c_sha256"] = digest(third)
+		verify_native_builds(run, out, (b, c), lli, record["fixtures"])
+		(out / "record.json").write_text(json.dumps(record, indent=2) + "\n")
+		print(f"{label}: {root}, {record['ir_bytes']} bytes, SHA-256 {record['a_sha256']}")
+		return
 
 	# Compare the entire shared pre-generics set without requiring identical
 	# instruction selection or generated names from the Python implementation.
@@ -105,7 +144,7 @@ def native_reproduction():
 			baseline = run(lli, bitcode, check=False)
 			if baseline.returncode != expected:
 				# Distinguish a broken baseline from a native translation failure.
-				sys.exit(f"native_reproduction: unexpected Stage 1 result for {path}: {baseline}")
+				sys.exit(f"{label}: unexpected Stage 1 result for {path}: {baseline}")
 		for driver in (a, b):
 			# Both generations must independently produce externally valid IR.
 			text = out / f"{path.stem}.{driver.name}.ll"
@@ -117,7 +156,7 @@ def native_reproduction():
 			actual = run(lli, bitcode, check=False)
 			if (actual.returncode, actual.stdout, actual.stderr) != (expected, baseline.stdout, baseline.stderr):
 				# Identify which generation differed without relying on IR naming.
-				sys.exit(f"native_reproduction: {driver} disagrees with Stage 1 for {path}: {actual}")
+				sys.exit(f"{label}: {driver} disagrees with Stage 1 for {path}: {actual}")
 		record["fixtures"][str(path)] = expected
 
 	# The real allocator still requires ptr(ptr). Only an explicit local
@@ -132,5 +171,44 @@ def native_reproduction():
 		result = run(driver, "expand", bad, check=False)
 		if result.returncode != 1 or result.stdout or b"error[invalid_reference_argument]" not in result.stderr:
 			# Reject a missing include or an unrelated expansion failure.
-			sys.exit(f"native_reproduction: missing slot mismatch from {driver}: {result}")
+			sys.exit(f"{label}: missing slot mismatch from {driver}: {result}")
 	(out / "record.json").write_text(json.dumps(record, indent=2) + "\n")
+
+
+def verify_native_builds(run, out, drivers, lli, fixtures):
+	"""Require working native builds and specific failures from both B and C."""
+	for name in ("control", "include", "storage"):
+		# Execute control flow, source composition and pointer operations independently.
+		source = Path(f"tests/run/{name}.xlls")
+		for driver in drivers:
+			# Require fresh output even if a previous run left valid bitcode behind.
+			target = out / f"{name}.{driver.name}.bc"
+			target.unlink(missing_ok=True)
+			result = run(driver, "build", source, "-o", target)
+			if result.stdout or result.stderr:
+				# A successful build has no diagnostic output.
+				sys.exit(f"native_fixpoint: noisy build from {driver}: {result}")
+			actual = run(lli, target, check=False)
+			if (actual.returncode, actual.stdout, actual.stderr) != (42, b"", b""):
+				# Matching incorrect behavior between generations must still fail.
+				sys.exit(f"native_fixpoint: {driver} failed {source}: {actual}")
+		fixtures[str(source)] = 42
+
+	for code, text, position in (
+		("unknown_binding", "define i32 @bad() {\n &ret ~missing\n}\n", "2:7"),
+		("llvm_rejected_ir", "; Pass through to LLVM.\ninvalid IR\n", "2:1"),
+	):
+		# Exercise both translator diagnostics and mapped downstream rejection.
+		source = out / f"{code}.xlls"
+		source.write_text(text)
+		for driver in drivers:
+			# Failure must preserve old output rather than publishing a partial module.
+			target = out / f"{code}.{driver.name}.bc"
+			target.write_bytes(b"previous")
+			result = run(driver, "build", source, "-o", target, check=False)
+			prefix = f"{source.resolve()}:{position}: error[{code}]: ".encode()
+			if (result.returncode != 1 or result.stdout or not result.stderr.startswith(prefix)
+					or target.read_bytes() != b"previous"):
+				# Reject a crash, unrelated error, misplaced location or damaged destination.
+				sys.exit(f"native_fixpoint: {driver} failed to diagnose {source}: {result}")
+		fixtures[str(source)] = code
