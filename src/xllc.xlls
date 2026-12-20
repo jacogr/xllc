@@ -3,12 +3,10 @@
 
 &include "cli.xlls"
 &include "context.xlls"
-&include "module/collect.xlls"
-&include "module/resolve.xlls"
 
 ; Borrow the process arguments for the duration of this invocation.
 define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	~ctx: %Context = zeroinitializer
-	%status = @cli.run(%argc, %argv)
+	%status = @cli.run(&~ctx, %argc, %argv)
 	&ret @context.finish(&~ctx, %status)
 }

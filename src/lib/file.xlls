@@ -39,3 +39,16 @@ define internal i32 @file.read(ptr %path, &ref %Buffer ~out) {
 	&if icmp ne i32 %closed, 0 { &ret &File.CloseError }
 	&ret &File.Ok
 }
+
+; Write a complete borrowed slice, resuming after each short write.
+define internal i1 @file.write_all(i32 %fd, &unpack %Str %text) {
+	~sent: i64 = 0
+	; An empty slice requires no system call.
+	&while icmp ult i64 ~sent, %text.len {
+		%n = @write(%fd, &(getelementptr i8, ptr %text.data, i64 ~sent), &(sub i64 %text.len, ~sent))
+		; Stop on error or lack of progress instead of retrying forever.
+		&try icmp sgt i64 %n, 0
+		~sent = add i64 ~sent, %n
+	}
+	&ret true
+}

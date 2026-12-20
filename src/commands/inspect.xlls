@@ -1,0 +1,176 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../context.xlls"
+&include "../diagnostics/diagnostic.xlls"
+&include "../diagnostics/text.xlls"
+&include "../lib/buffer.xlls"
+&include "../lib/file.xlls"
+&include "../lib/fmt.xlls"
+&include "../lib/str.xlls"
+&include "../module/collect.xlls"
+&include "../module/functions.xlls"
+&include "../module/module.xlls"
+&include "../module/resolve.xlls"
+&include "../module/typedef.xlls"
+&include "../source/include.xlls"
+&include "../source/source.xlls"
+&include "../source/span.xlls"
+
+; Every row starts at its own original source site, including included members.
+define private i1 @inspect.position(&ref %Buffer ~out, &ref %Sources ~files, %Span ~site, i1 %nested) {
+	; Indent children independently of their physical source indentation.
+	&if %nested {
+		; Keep the path and both coordinates together for editor navigation.
+		&try @buffer.append(&~out, &s"  ")
+	}
+	; Share the one-based byte coordinates used by diagnostics.
+	&try @text.position(&~out, &~files, ~site.file, @span.location(&~files, ~site))
+	&ret @buffer.append(&~out, &s"  ")
+}
+
+; Constants and enum members use the same computed values as interface counts.
+define private i1 @inspect.literal(&ref %Buffer ~out, &ref %Sources ~files, &ref %Symbols ~symbols, &ref %Decl ~item) {
+	&ref ~literal: %Literal = ~item.literal
+	; A standalone constant owns exactly one value at the declaration site.
+	&if icmp eq i32 ~item.kind, &Decl.Constant {
+		&ret icmp eq i32 &(@fmt.write2(&~out, &s"&const {} = {}\0A", ~item.name, ~symbols.data[~literal.first].value)), &Fmt.Ok
+	}
+	; Even an empty enum has an owner in the inventory.
+	&try icmp eq i32 &(@fmt.write1(&~out, &s"&enum {}\0A", ~item.name)), &Fmt.Ok
+	~i: i64 = 0
+	; Walk only this owner's contiguous range, including implicit successors.
+	&while icmp ult i64 ~i, ~literal.count {
+		&ref ~member: %Symbol = &~symbols.data[&(add i64 ~literal.first, ~i)]
+		; Members on the same line still have distinct columns.
+		&try @inspect.position(&~out, &~files, ~member.name_span, true)
+		; Print the qualified key so individual rows remain unambiguous.
+		&try icmp eq i32 &(@fmt.write2(&~out, &s"{} = {}\0A", ~member.key, ~member.value)), &Fmt.Ok
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
+; Native definitions retain their full header. Managed types expose ordered fields.
+define private i1 @inspect.type(&ref %Buffer ~out, &ref %Sources ~files, &ref %Decl ~item) {
+	&ref ~def: %TypeDef = ~item.type_def
+	; Native layouts have no managed field table.
+	&if ~def.native {
+		&ret icmp eq i32 &(@fmt.write1(&~out, &s"{}\0A", @span.bytes(&~files, ~item.header))), &Fmt.Ok
+	}
+	; Show the original sigil and quoting even when the lookup key differs.
+	&try icmp eq i32 &(@fmt.write1(&~out, &s"&type {}\0A", ~item.name)), &Fmt.Ok
+	~i: i64 = 0
+	; Field ordinals follow source order, independent of uses or layout.
+	&while icmp ult i64 ~i, ~def.count {
+		&ref ~field: %Field = &~def.fields[~i]
+		; Point at the field name rather than the enclosing type.
+		&try @inspect.position(&~out, &~files, ~field.name_span, true)
+		%typ = @span.bytes(&~files, ~field.typ.span)
+		; Source types preserve symbolic counts and nested pointer annotations.
+		&try icmp eq i32 &(@fmt.write2(&~out, &s"field {}: {}\0A", ~field.name, %typ)), &Fmt.Ok
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
+; Name the source binding mode independently of its erased call operand.
+define private %Str @inspect.mode(i32 %mode) {
+	; Mutable copies receive an incoming value.
+	&if icmp eq i32 %mode, &Parameter.Mutable { &ret &s"mutable" }
+	; Direct references retain their object or view annotation.
+	&if icmp eq i32 %mode, &Parameter.Reference { &ret &s"&ref" }
+	; Unpacking preserves the by-value aggregate.
+	&if icmp eq i32 %mode, &Parameter.Unpack { &ret &s"&unpack" }
+	&ret &s"ordinary"
+}
+
+; Render a signature without ever reading its optional body.
+define private i1 @inspect.function(&ref %Buffer ~out, &ref %Sources ~files, &ref %Decl ~item) {
+	&ref ~fn: %Function = ~item.function
+	~status: %Str = &s"declare"
+	; Definition status is independent of the effective linkage.
+	&if ~fn.definition { ~status = &s"define" }
+	%result = @span.bytes(&~files, ~fn.result.span)
+	; Report the source result even when a call would emit only ptr.
+	&try icmp eq i32 &(@fmt.write4(&~out, &s"{} {} {} -> {}\0A", ~status, ~fn.linkage, ~item.name, %result)), &Fmt.Ok
+	~i: i64 = 0
+	; Fixed parameters precede any variadic tail.
+	&while icmp ult i64 ~i, ~fn.count {
+		&ref ~arg: %Parameter = &~fn.args[~i]
+		; The entire parameter has a location even for an anonymous declaration.
+		&try @inspect.position(&~out, &~files, ~arg.span, true)
+		%typ = @span.bytes(&~files, ~arg.typ.span)
+		; Keep mode and type explicit when no binding name follows.
+		&try icmp eq i32 &(@fmt.write2(&~out, &s"param {} {}", @inspect.mode(~arg.mode), %typ)), &Fmt.Ok
+		; An unnamed parameter must not acquire an invented local.
+		&if icmp ne i64 ~arg.name.len, 0 {
+			; The original name already includes its binding sigil.
+			&try icmp eq i32 &(@fmt.write1(&~out, &s" {}", ~arg.name)), &Fmt.Ok
+		}
+		; End the row before starting another source location.
+		&try @buffer.append_byte(&~out, '\0A')
+		~i = add i64 ~i, 1
+	}
+	; The ellipsis is not a fixed parameter with its own type.
+	&if ~fn.variadic { &ret @buffer.append(&~out, &s"  ...\0A") }
+	&ret true
+}
+
+; Traverse the authoritative declaration order once, omitting raw globals.
+define private i1 @inspect.text(&ref %Buffer ~out, &ref %Sources ~files, &ref %Module ~module) {
+	~i: i64 = 0
+	; Include expansion has already interleaved declarations from all files.
+	&while icmp ult i64 ~i, ~module.len {
+		&ref ~item: %Decl = &~module.data[~i]
+		~i = add i64 ~i, 1
+		; Globals participate in name resolution but have no inspection fields.
+		&if icmp eq i32 ~item.kind, &Decl.Global { &continue }
+		; Only declarations with an interface have an inventory row.
+		&if icmp eq i32 ~item.kind, &Decl.Raw { &continue }
+		; Use the declaration name as the navigation target.
+		&try @inspect.position(&~out, &~files, ~item.name_span, false)
+		; A function record carries both declaration and definition interfaces.
+		&if icmp ne ptr ~item.function, null {
+			; Finish all parameter rows before continuing to another declaration.
+			&try @inspect.function(&~out, &~files, &~item)
+		} &elif icmp ne ptr ~item.type_def, null {
+			; Managed and native types have different field availability.
+			&try @inspect.type(&~out, &~files, &~item)
+		} &else {
+			; Remaining declarations own constant or enum symbol ranges.
+			&try @inspect.literal(&~out, &~files, &~module.symbols, &~item)
+		}
+	}
+	&ret true
+}
+
+; Complete validation before publishing any inventory bytes on stdout.
+define internal i1 @inspect.run(&ref %Context ~ctx, %Str %path) {
+	; Resolve includes with the same source ownership as later expansion.
+	&try @include.load(&~ctx.sources, &~ctx.diagnostics, &~ctx.fragments, %path)
+	; Header collection deliberately skips balanced body expressions.
+	&try @module.collect(&~ctx)
+	; Only frozen interfaces may reach the renderer.
+	&try @module.resolve(&~ctx)
+	~out: %Buffer = zeroinitializer
+	%rendered = @inspect.text(&~out, &~ctx.sources, &~ctx.module)
+	~ok: i1 = false
+	; Never write a partially formatted inventory.
+	&if %rendered { ~ok = @file.write_all(1, @buffer.view(&~out)) }
+	@buffer.destroy(&~out)
+	; Output failures do not have a source span.
+	&if !~ok {
+		~error: %Diagnostic = zeroinitializer
+		~error.unlocated = true
+		~error.message = &s"cannot render inspection output"
+		~error.help = &s"check available memory"
+		; Distinguish a failed stream from failure to construct the text.
+		&if %rendered {
+			~error.message = &s"cannot write inspection output"
+			~error.help = &s"check that stdout is writable"
+		}
+		@diagnostics.add(&~ctx.diagnostics, ~error)
+	}
+	&ret ~ok
+}

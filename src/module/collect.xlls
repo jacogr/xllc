@@ -189,10 +189,17 @@ define private i1 @collect.publish(&ref %Context ~ctx, &ref %Head ~head) {
 	}
 	; Both native and managed type declarations begin with a local name.
 	&if icmp ne i8 %first.data[0], '%' { &ret true }
-	; Short native statements have no type keyword.
+	; A lone local name has no following directive.
+	&if icmp ult i64 ~head.count, 2 { &ret true }
+	%second = @span.bytes(&~ctx.sources, ~head.first[1])
+	; An omitted separator moves the managed keyword ahead of its usual slot.
+	&if @str.equal(%second, &s"&type") {
+		&ret @diagnostics.error(&~ctx.diagnostics, ~head.first[1], &s"expected '=' before &type", &s"insert '=' between the type name and &type")
+	}
+	; Other short native statements have no managed type keyword.
 	&if icmp ult i64 ~head.count, 3 { &ret true }
 	%keyword = @span.bytes(&~ctx.sources, ~head.first[2])
-	%equals = @str.equal(@span.bytes(&~ctx.sources, ~head.first[1]), &s"=")
+	%equals = @str.equal(%second, &s"=")
 	%id = ~ctx.module.len
 	; Preserve native layout syntax, including opaque and packed definitions.
 	&if and i1 %equals, &(@str.equal(%keyword, &s"type")) {
