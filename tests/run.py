@@ -1421,10 +1421,10 @@ def native_expand():
 			sys.exit(f"native_expand: incorrect call boundary: {result}")
 	output.write_bytes(b"keep")
 	for tail, code in (
-		(b'@text = constant ptr &"late"', "unsupported_extension"),
+		(b'@text = constant ptr &"late\\GG"', "invalid_string_escape"),
 		(b'!0 = !{i32 &Width}', "unknown_symbolic_literal"),
 		(b'define void @bad(i32 ~x) { &ret ~x }', "unexpected_return_value"),
-		(b'define i8 @bad() { ret i8 \'x\' }', "unsupported_extension"),
+		(b'define i8 @bad() { ret i8 \'xy\' }', "invalid_character"),
 		(b'define void @bad() { ~x: i64 = @main() }', "storage_type_mismatch"),
 		(b'define void @bad() { %v: i64 = @main() }', "storage_type_mismatch"),
 		(b'define void @bad(ptr %p) { %v = %p[] }', "missing_element_annotation"),
@@ -1550,7 +1550,7 @@ def native_expand_sections():
 	subprocess.run([llvm / "llvm-as", output, "-o", build / "sections.bc"], check=True)
 
 	source.write_bytes(
-		b'define i32 @bad() { ret i32 &Missing }\n'
+		b'define i32 @bad() { store ptr &"discard", ptr null\n ret i32 &Missing }\n'
 		b'define void @other() { &ret void }\n'
 		b'define ptr(i8) @good(ptr(i8) %"xllc\\2E1",) { ; entry\n'
 		b'"start": ret ptr %"xllc\\2E1" }\n'
@@ -1558,8 +1558,8 @@ def native_expand_sections():
 	for args in ([], ["-o", output]):
 		# A later valid definition cannot authorize either publication path.
 		result = subprocess.run([build / "xllc", "expand", source, *args], capture_output=True, timeout=15)
-		first = result.stderr.find(b"sections.xlls:1:29: error[unknown_symbolic_literal]")
-		second = result.stderr.find(b"sections.xlls:2:24: error[unexpected_return_value]")
+		first = result.stderr.find(b"sections.xlls:2:10: error[unknown_symbolic_literal]")
+		second = result.stderr.find(b"sections.xlls:3:24: error[unexpected_return_value]")
 		if result.returncode != 1 or result.stdout or not 0 <= first < second or output.read_bytes() != expected:
 			# Source errors must survive cleanup in traversal order.
 			sys.exit(f"native_expand_sections: unexpected recovery: {result}")
@@ -2241,6 +2241,100 @@ def native_expand_loops():
 			sys.exit(f"native_expand_loops: missing guard locations: {result}")
 
 
+def native_expand_literals():
+	"""Check byte storage, declaration order, failure handling and target layouts."""
+	driver = build / "xllc"
+	root = build / "literal-native.xlls"
+	output = build / "literal-native.bc"
+
+	def assemble(path):
+		"""Verify the native output before execution or target-specific folding."""
+		result = subprocess.run([driver, "expand", path], capture_output=True, timeout=15)
+		if result.returncode or result.stderr:
+			# Surface the source diagnostic before asking LLVM to parse the result.
+			sys.exit(f"native_expand_literals: {path}: {result}")
+		subprocess.run([llvm / "llvm-as", "-o", output], input=result.stdout, check=True)
+		return result.stdout
+
+	for fixture in ("calls", "literals"):
+		# Both untyped call arguments and global byte initializers must execute.
+		ir = assemble(f"tests/run/{fixture}.xlls")
+		if subprocess.run([llvm / "lli", output], timeout=10).returncode != 42:
+			# The literal fixture checks escaped bytes and the extra terminator.
+			sys.exit(f"native_expand_literals: {fixture} returned the wrong value")
+	for fragment in (b"@message = private constant %Str { ptr @.xllc.str.1, i64 6 }",
+			b'@.xllc.str.2 = private unnamed_addr constant [1 x i8] c"\\00"',
+			b'c"&sizeof(i8); { &if }\\00"', b"@byte = private constant i8 42",
+			b"ptrtoint (ptr getelementptr ([2 x ptr], ptr null, i32 1) to i64)"):
+		# Verify unreferenced globals too, before LLVM can discard them.
+		if fragment not in ir:
+			# Pin the exact constant expression or decoded length that diverged.
+			sys.exit(f"native_expand_literals: missing {fragment!r}")
+
+	(build / "literal-leaf.xlls").write_bytes(
+		b'@".xllc\\2Estr.1" = global i8 0\n@leaf = constant ptr &z"last"\n')
+	root.write_bytes(
+		b'@first = constant ptr &"one"\n'
+		b'; Return both constant pointers without instruction prerequisites.\n'
+		b'define { ptr, ptr } @pair() { &ret { ptr &z"two", ptr &"three" } }\n'
+		b'; Raw returns also participate in the module sequence.\n'
+		b'define ptr @raw() { ret ptr &"four" }\n'
+		b'&include "literal-leaf.xlls"\n; &s"ignored"')
+	ir = assemble(root)
+	# Each occurrence owns one terminated array in source order across files.
+	expected = [f'@.xllc_.str.{i} = private unnamed_addr constant [{len(word)+1} x i8] c"{word}\\00"'.encode()
+		for i, word in enumerate(("one", "two", "three", "four", "last"), 1)]
+	if ir.split(b'; &s"ignored"\n')[-1].splitlines() != expected or assemble(root) != ir:
+		# A later included collision must affect even the first reference.
+		sys.exit(f"native_expand_literals: unstable or reordered globals: {ir!r}")
+
+	for bits, stride in ((32, 12), (64, 24)):
+		# Set the intended pointer width before any optimization takes place.
+		root.write_bytes(f'target datalayout = "e-p:{bits}:{bits}"\n'.encode() +
+			b'%Node = &type { tag: i8, next: ptr(%Node), flag: i8 }\n'
+			b'&const Count = 2\n@nodes = constant i64 &sizeof([&Count x %Node])\n'
+			b'@packed = constant i64 &sizeof(<{i8,ptr(i8)}>)\n'
+			b'@vector = constant i64 &sizeof(<2 x ptr(i8)>)\n'
+			b'; Ask LLVM for a named record stride.\n'
+			b'define i64 @direct() { &ret &sizeof(%Node) }\n'
+			b'; Compute the equivalent anonymous stride with named instructions.\n'
+			b'define i64 @named() {\n %size = &sizeof({ i8, ptr(i8), i8 })\n ret i64 %size\n}\n'
+			b'; Use an embedded query in a raw instruction.\n'
+			b'define i64 @width() { ret i64 &sizeof(ptr(%Node)) }\n')
+		ir = assemble(root)
+		if b"%size = ptrtoint ptr " not in ir or b"getelementptr inbounds" in ir or b"[2 x %Node]" not in ir:
+			# Constant and named queries require distinct LLVM syntax.
+			sys.exit(f"native_expand_literals: incorrect size lowering: {ir!r}")
+		folded = subprocess.check_output([llvm / "opt", "-S", "-passes=instcombine", output, "-o", "-"])
+		if folded.count(f"ret i64 {stride}\n".encode()) != 2 or f"ret i64 {bits//8}\n".encode() not in folded:
+			# The named and constant forms must agree on padding and pointer width.
+			sys.exit(f"native_expand_literals: wrong {bits}-bit layout: {folded!r}")
+
+	root.write_bytes(
+		b'%Loop = &type { item: %Loop }\n'
+		b'%Scalable = &type { items: <vscale x 2 x i32> }\n'
+		b'@recursive = constant i64 &sizeof(%Loop)\n'
+		b'@varying = constant i64 &sizeof(%Scalable)\n'
+		b'@pointer = constant i64 &sizeof(ptr(%Scalable))\n')
+	result = subprocess.run([driver, "expand", root], capture_output=True, timeout=15)
+	if result.returncode != 1 or result.stdout or result.stderr.count(b"error[unsized_type]") != 2:
+		# Pointer layout is independent of the two invalid by-value layouts.
+		sys.exit(f"native_expand_literals: wrong managed layout diagnostics: {result}")
+
+	for value, code in ((b"''", b"invalid_character"), (b"'ab'", b"invalid_character"),
+			(b"'\\GG'", b"invalid_character"), (b'&s"\\0G"', b"invalid_string_escape"),
+			(b'&"\\F"', b"invalid_string_escape"), (b"&sizeof", b"invalid_sizeof"),
+			(b"&sizeof([i8])", b"unbounded_array"), (b"&sizeof(void)", b"unsized_type"),
+			(b"&sizeof(42)", b"unsized_type"), (b"&sizeof(~n)", b"unsized_type"),
+			(b"&sizeof({ i8, <vscale x 2 x i32> })", b"unsized_type")):
+		# The first initializer cannot escape if a later constant fails.
+		root.write_bytes(b'@ok = constant ptr &"ok"\n@bad = constant i64 ' + value + b"\n")
+		result = subprocess.run([driver, "expand", root], capture_output=True, timeout=15)
+		if result.returncode != 1 or result.stdout or b"error[" + code + b"]" not in result.stderr:
+			# Exclude partial output and unrelated parse errors.
+			sys.exit(f"native_expand_literals: expected {code!r} for {value!r}: {result}")
+
+
 def native_cli():
 	"""Check the native driver's exit status and keep both output streams distinct."""
 	driver = build / "xllc"
@@ -2285,7 +2379,7 @@ def main():
 			constants, constants_errors, native_cli, native_str, native_storage, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops):
+			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
 			continue

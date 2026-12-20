@@ -11,6 +11,7 @@
 &include "bindings.xlls"
 &include "calls.xlls"
 &include "conditional.xlls"
+&include "constants.xlls"
 &include "emitter.xlls"
 &include "lexical.xlls"
 &include "loops.xlls"
@@ -144,13 +145,38 @@ define private i1 @value.expand(&ref %FunctionEmitter ~work, %Span %expr, ptr(%T
 		}
 		; A snapshot consumes its storage exactly once.
 		&try @storage.read(&~work, %expr, %address, %dest, &~out)
+	} &elif @str.equal(%word, &s"&sizeof") {
+		~valid: i1 = false
+		; A missing argument has no second span to inspect.
+		&if icmp eq i64 ~parts.len, 2 {
+			%group = @span.bytes(~parser.sources, ~parts.first[1])
+			&unpack %group
+			~valid = icmp eq i8 %group.data[0], '('
+		}
+		; Reject extra operands instead of silently consuming them.
+		&if !~valid {
+			&ret @diagnostics.error(~parser.diagnostics, %expr, &s"invalid_sizeof", &s"expected one sizeof type", &s"write &sizeof(T) with a fixed-size type")
+		}
+		; A destination selects instructions instead of a constant expression.
+		&try @constant.size(&~work, %expr, ~parts.first[1], %dest, &~out.value)
+		~out.type = @arena.alloc(&~work.arena, 1, &sizeof(%Type))
+		; Keep the i64 result type available to later uses of a named query.
+		&try icmp ne ptr ~out.type, null
+		~out.type[] = zeroinitializer
+		~out.type[].kind = &Type.Native
+		~out.type[].llvm = &s"i64"
+		~out.type[].span = %expr
 	} &elif icmp eq i64 ~parts.len, 1 {
-		; Character literals still need byte decoding.
-		&if icmp eq i8 %word.data[0], '\27' { &ret @emit.unsupported(~parser.diagnostics, %expr) }
+		; A quoted byte operand has already been bounded by the scanner.
+		&if icmp eq i8 %word.data[0], '\27' { &ret @constant.bytes(&~work, %expr, %word, &~out.value) }
+		; Only complete byte strings end with a quote after the sigil.
+		&if and i1 &(icmp eq i8 %word.data[0], '&'), &(icmp eq i8 %word.data[&(sub i64 %word.len, 1)], '"') {
+			&ret @constant.bytes(&~work, %expr, %word, &~out.value)
+		}
 		; Aggregate constants share the module's constant-only edit policy.
 		&if icmp ne i64 &(@str.find_byte(&s"[{<", %word.data[0])), -1 {
 			~constant: %Section = zeroinitializer
-			~ok: i1 = @emit.span(&~work.inputs, &~constant, %expr, null, null)
+			~ok: i1 = @emit.span(&~work.inputs, &~constant, %expr, &~work, null)
 			; Copy the lowered operand before releasing the temporary section.
 			&if ~ok {
 				~work.scratch.len = 0
@@ -502,6 +528,11 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 		&try @emit.native(&~scan, &~token, ~previous, %byte, false, &~native, &~result)
 		; A mutable operand at any depth requires a staged instruction.
 		&if icmp eq i8 %byte, '~' { ~stmt.extended = true }
+		; A named size needs a GEP and a conversion at the assignment site.
+		&if and i1 &(icmp ne i64 ~stmt.equal.end, 0), &(icmp eq i64 ~stmt.rhs.end, 0) {
+			; Embedded queries remain constant edits in their consuming instruction.
+			&if @str.equal(%text, &s"&sizeof") { ~stmt.extended = true }
+		}
 		; Nested arithmetic can require prerequisites without any mutable name.
 		&if and i1 &(icmp eq i8 %byte, '&'), &(icmp ult i64 ~token.span.end, ~scan.end) {
 			; A symbolic name followed by a group is not a bare wrapper.

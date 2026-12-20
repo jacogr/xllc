@@ -34,7 +34,7 @@
 	inputs: %Emission, fn: ptr(%Function), arena: %Arena, scratch: %Buffer,
 	bindings: %Bindings, definitions: %Definitions, replacements: %Replacements, depth: i64,
 	header: %Section, allocations: %Section, prologue: %Section, body: %Section, literals: %Section,
-	flow: %Flow, next_temp: i64, next_label: i64, next_literal: i64
+	layout_state: ptr(i8), flow: %Flow, next_temp: i64, next_label: i64, next_literal: i64
 }
 
 ; Share pass one's decoded prefix choice with external parameter spelling.
@@ -142,6 +142,8 @@ define internal void @emitter.release(&ref %FunctionEmitter ~work) {
 	@section.destroy(&~work.prologue)
 	@section.destroy(&~work.body)
 	@section.destroy(&~work.literals)
+	@free(~work.layout_state)
+	~work.layout_state = null
 	@free(~work.flow.targets)
 	~work.flow = zeroinitializer
 	@free(~work.replacements.data)

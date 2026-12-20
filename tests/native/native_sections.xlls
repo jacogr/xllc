@@ -55,6 +55,10 @@ define private i1 @check(&ref %Context ~ctx, &ref %ModuleEmitter ~parent, &ref %
 	&try xor i1 &(@emit.module(&~ctx, &~parent)), true
 	; Recovery must diagnose the second failure too.
 	&try icmp eq i64 ~ctx.diagnostics.len, 2
+	; The first definition staged a real string before its unknown literal.
+	&try icmp eq i64 ~parent.literals.bytes.len, 0
+	; A later worker must be able to reuse its discarded number.
+	&try icmp eq i64 ~parent.next_literal, 0
 	; Only the successful definition, gaps and global survive traversal.
 	&try @str.equal(@buffer.view(&~parent.output.bytes), &s"\0A\0Adefine ptr @good(ptr %\22xllc\5C2E1\22) { ; entry\0A\22start\22: ret ptr %\22xllc\5C2E1\22 }\0A@.xllc.str.1 = global i8 0\0A")
 	@section.destroy(&~parent.output)
