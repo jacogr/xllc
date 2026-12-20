@@ -133,8 +133,9 @@ define internal i1 @module.add(&ref %Module ~module, &ref %Arena ~arena, i32 %ki
 	%Str %name, %Span %name_span, %Span %full, %Span %header, %Span %body) {
 	; Published interfaces must never become stale through later insertion.
 	&if ~module.resolved { &ret false }
+	&ref ~slot_ptr: ptr = &~module.data
 	; Reserve before publishing either the ordered record or the lookup ID.
-	&try @array.reserve(&~module.data, &~module.cap, ~module.len, 1, &sizeof(%Decl))
+	&try @array.reserve(&~slot_ptr, &~module.cap, ~module.len, 1, &sizeof(%Decl))
 	~item: %Decl = zeroinitializer
 	~item.kind = %kind
 	~item.name = %name
@@ -194,8 +195,9 @@ define internal void @module.destroy(&ref %Module ~module) {
 
 ; Append every literal occurrence so later resolution can cite both locations.
 define internal i1 @module.add_symbol(&ref %Symbols ~symbols, &ref %Literal ~owner, %Symbol ~entry) {
+	&ref ~slot_ptr: ptr = &~symbols.data
 	; Grow before indexing so a failed allocation cannot publish a dangling ID.
-	&try @array.reserve(&~symbols.data, &~symbols.cap, ~symbols.len, 1, &sizeof(%Symbol))
+	&try @array.reserve(&~slot_ptr, &~symbols.cap, ~symbols.len, 1, &sizeof(%Symbol))
 	; A duplicate retains the first ID and still occupies its own ordered slot.
 	&try @index.insert(&~symbols.keys, ~entry.key, ~symbols.len, &~entry.previous)
 	~entry.decl = ~owner.decl

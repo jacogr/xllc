@@ -22,8 +22,9 @@
 ; including the empty line at EOF. CR in CRLF remains on the preceding line.
 define private i1 @source.index(&ref %Source ~src) {
 	~cap: i64 = 0
+	&ref ~slot_ptr: ptr = &~src.starts
 	; Seed line one so every offset through EOF has a predecessor.
-	&try @array.reserve(&~src.starts, &~cap, 0, 1, &sizeof(i64))
+	&try @array.reserve(&~slot_ptr, &~cap, 0, 1, &sizeof(i64))
 	~src.starts[0] = 0
 	~src.lines = 1
 	~i: i64 = 0
@@ -32,7 +33,7 @@ define private i1 @source.index(&ref %Source ~src) {
 		; Only LF advances the line number, including in a CRLF pair.
 		&if icmp eq i8 ~src.bytes.data[~i], '\0A' {
 			; Grow before indexing because the starts allocation may move.
-			&try @array.reserve(&~src.starts, &~cap, ~src.lines, 1, &sizeof(i64))
+			&try @array.reserve(&~slot_ptr, &~cap, ~src.lines, 1, &sizeof(i64))
 			~src.starts[~src.lines] = add i64 ~i, 1
 			~src.lines = add i64 ~src.lines, 1
 		}
@@ -79,8 +80,9 @@ define private void @source.destroy(&ref %Source ~src) {
 define internal i32 @sources.load(&ref %Sources ~files, %Str %path, &ref i32 ~id) {
 	; Check representability before narrowing the next descriptor index.
 	&if icmp ugt i64 ~files.len, 4294967295 { &ret &File.NoSpace }
+	&ref ~slot_ptr: ptr = &~files.data
 	; Reserve first to avoid reading a file we cannot store. Reacquire descriptors even on failure.
-	&if !@array.reserve(&~files.data, &~files.cap, ~files.len, 1, &sizeof(%Source)) {
+	&if !@array.reserve(&~slot_ptr, &~files.cap, ~files.len, 1, &sizeof(%Source)) {
 		; No descriptor has been initialized yet.
 		&ret &File.NoSpace
 	}

@@ -88,14 +88,16 @@ define private i1 @test.overflow(&ref %Buffer ~buf) {
 	&try icmp eq i64 ~size, 42
 	%base = ~buf.data
 	%cap = ~buf.cap
+	; Bind the slot once so failed growth must leave its typed pointer intact.
+	&ref ~slot_ptr: ptr = &~buf.data
 	; Length plus extra exceeds the index limit.
-	&try !@array.reserve(&~buf.data, &~buf.cap, ~buf.len, &Array.Max, 1)
+	&try !@array.reserve(&~slot_ptr, &~buf.cap, ~buf.len, &Array.Max, 1)
 	; A large stride makes the next capacity unrepresentable in bytes.
-	&try !@array.reserve(&~buf.data, &~buf.cap, ~buf.len, %cap, &Array.Max)
+	&try !@array.reserve(&~slot_ptr, &~buf.cap, ~buf.len, %cap, &Array.Max)
 	; Use synthetic metadata to exercise doubling without a large allocation.
 	~cap: i64 = 4611686018427387904
 	; Doubling 2^62 exceeds the signed offset limit.
-	&try !@array.reserve(&~buf.data, &~cap, ~cap, 1, 1)
+	&try !@array.reserve(&~slot_ptr, &~cap, ~cap, 1, 1)
 	; Neither the pointer nor its real capacity may change on failure.
 	&try icmp eq ptr ~buf.data, %base
 	&ret icmp eq i64 ~buf.cap, %cap
