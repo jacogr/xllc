@@ -81,10 +81,13 @@ Each diagnostic has a stable [code](#diagnostic-codes), a human-readable `messag
 | `global` | Known assignments include `storage` (`global`, `constant`, `alias` or `ifunc`), effective `linkage` and boolean `definition`. Unknown prefixes omit these properties. |
 | `function` | Effective `linkage`, boolean `definition` and `variadic`, a `return` type and ordered fixed `parameters`. Each parameter has `range`, `mode` (`ordinary`, `mutable`, `&ref` or `&unpack`) and `type`. Named parameters add `name` and `name_range`. A distinct passing type adds `abi`, for example `ptr` for a reference view. |
 
+Generic functions and managed types add an ordered `generics` array. Each entry has a `name` and a `range` selecting the binder in the preceding `&generic` directive. The declaration range still starts at the declaration itself. Inspection compares corresponding binders by position. Expansion reports `unsupported_generic_expansion` until generic lowering is available.
+
 ### Source types
 
 Each descriptor has a `kind` and `range`. The `spelling` preserves the occurrence's source text. A `named` reference uses its declaration's `name` and adds `spelling` only for a different use-site spelling. Traversal stops there, including for recursive types. A distinct lowered value type adds `llvm`. A reference view has no standalone lowered value.
 
+- `variable` identifies a use of a declaration-local parameter by its spelling and has no standalone LLVM type.
 - `native` retains a primitive or opaque inline spelling.
 - `pointer` adds `element` only for an annotated pointee.
 - `array` has an `element`, resolved decimal string `count` and original `count_range`, which may select a symbolic count.

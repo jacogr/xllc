@@ -23,6 +23,7 @@ define internal i1 @annotation.type(&ref %FunctionEmitter ~work, %Span %range, i
 	~parser.sources = ~work.inputs.sources
 	~parser.diagnostics = ~work.inputs.diagnostics
 	~parser.arena = &~work.arena
+	~parser.managed = true
 	~ok: i1 = @type.parse(&~parser, %range, %reference, ~typ)
 	; Resolve named types and symbolic counts before publishing the annotation.
 	&if ~ok { ~ok = @resolve.type(&~parser, ~work.inputs.module, ~typ) }

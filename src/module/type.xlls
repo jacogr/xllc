@@ -9,15 +9,34 @@
 &include "../source/scanner.xlls"
 &include "../source/source.xlls"
 &include "../source/span.xlls"
+&include "lexical.xlls"
+
+; Each binder lives at a stable address in its declaration's ordered array.
+%Generic = &type { name: %Str, span: %Span, ordinal: i64 }
+%Generics = &type { data: ptr(%Generic), len: i64, site: %Span }
+
+; Only the initialized prefix participates in duplicate checks and lookup.
+define internal ptr(%Generic) @generic.find(ptr(%Generics) ~scope, %Str %name) {
+	; Ordinary declarations have no scope allocation.
+	&if icmp eq ptr ~scope, null { &ret null }
+	~i: i64 = 0
+	; Bind by spelling only within this declaration.
+	&while icmp ult i64 ~i, ~scope[].len {
+		; Retain the identity of the binder, independent of the use span.
+		&if @str.equal(~scope[].data[~i].name, %name) { &ret &~scope[].data[~i] }
+		~i = add i64 ~i, 1
+	}
+	&ret null
+}
 
 ; Only counted arrays and vectors retain an extent and its original token.
 %TypeSequence = &type { count: %Span, extent: %Str }
 
 ; Roots stay inline. Children occupy their final arena slots in source order.
 ; A zero-length llvm slice means pending or not a standalone value type.
-&enum Type { Unknown, Native, Pointer, Array, View, Named, Aggregate, Packed, Vector }
+&enum Type { Unknown, Native, Pointer, Array, View, Named, Aggregate, Packed, Vector, Variable }
 %Type = &type {
-	kind: i32, scalable: i1, span: %Span, llvm: %Str, identity: ptr(%TypeDef),
+	kind: i32, has_variables: i1, variable: ptr(%Generic), scalable: i1, span: %Span, llvm: %Str, identity: ptr(%TypeDef),
 	children: ptr(%Type), len: i64, sequence: ptr(%TypeSequence)
 }
 
@@ -35,13 +54,14 @@ define internal ptr(%Type) @type.address(&ref %Arena ~arena, &ref %Type ~object,
 	~out[].children = &~object
 	; A view addresses the first element directly, without an array object.
 	&if icmp eq i32 ~object.kind, &Type.View { ~out[].children = ~object.children }
+	~out[].has_variables = ~out[].children[].has_variables
 	&ret ~out
 }
 
 ; Share scratch only while collecting a batch. No occurrence may borrow it.
 %Type.Parser = &type {
 	sources: ptr(%Sources), diagnostics: ptr(%Diagnostics), arena: ptr(%Arena),
-	scratch: %Buffer
+	generics: ptr(%Generics), managed: i1, scratch: %Buffer
 }
 
 ; Retain the leading top-level units for a type or field, plus the full extent.
@@ -205,7 +225,19 @@ define private i1 @type.child(&ref %Type.Parser ~parser, &ref %Type ~out, %Span 
 	~out.children = @arena.alloc(~parser.arena, 1, &sizeof(%Type))
 	; Never descend with a null output pointer.
 	&try icmp ne ptr ~out.children, null
-	&ret @type.parse(&~parser, %range, false, ~out.children)
+	; Collect the child's dependency before erasing a pointer annotation.
+	&try @type.parse(&~parser, %range, false, ~out.children)
+	~out.has_variables = ~out.children[].has_variables
+	&ret true
+}
+
+; A fixed container cannot embed a dynamically sized element by value.
+define internal i1 @type.fixed_member(&ref %Type.Parser ~parser, &ref %Type ~typ) {
+	; Pointer annotations may still mention variables behind the pointer.
+	&if @type.runtime_sized(&~typ) {
+		&ret @diagnostics.error(~parser.diagnostics, ~typ.span, &s"dynamic_member", &s"member requires a fixed layout", &s"use ptr(T) to store a pointer to a variable-sized object")
+	}
+	&ret true
 }
 
 ; Count and fill a fixed array for inline struct members in declaration order.
@@ -225,6 +257,9 @@ define private i1 @type.members(&ref %Type.Parser ~parser, &ref %Type ~out, &ref
 		&try @scanner.element(&~scan, &~member)
 		; A struct member cannot be an unbounded reference view.
 		&try @type.parse(&~parser, ~member, false, &~out.children[~i])
+		; Inline fields must preserve the layout of the aggregate.
+		&try @type.fixed_member(&~parser, &~out.children[~i])
+		~out.has_variables = or i1 ~out.has_variables, ~out.children[~i].has_variables
 		~i = add i64 ~i, 1
 	}
 	&ret @type.lower(&~parser, &~out)
@@ -341,6 +376,8 @@ define private i1 @type.sequence(&ref %Type.Parser ~parser, &ref %Type ~out, i1 
 	~parts.span.start = add i64 ~parts.first[~unit].start, &(add i64 ~separator, 1)
 	; The nested parser trims any comments and whitespace after the separator.
 	&try @type.child(&~parser, &~out, ~parts.span)
+	; Counted sequences require fixed element stride.
+	&try @type.fixed_member(&~parser, ~out.children)
 	; Keep the element annotation even while the count remains unresolved.
 	&if %symbolic {
 		~out.llvm = zeroinitializer
@@ -376,7 +413,11 @@ define internal i1 @type.parse(&ref %Type.Parser ~parser, %Span %range, i1 %refe
 			&if icmp eq i8 %group.data[0], '(' {
 				~out.kind = &Type.Pointer
 				~out.llvm = &s"ptr"
-				&ret @type.child(&~parser, &~out, @type.interior(~parts.first[1]))
+				%outer = ~parser.managed
+				~parser.managed = true
+				%parsed = @type.child(&~parser, &~out, @type.interior(~parts.first[1]))
+				~parser.managed = %outer
+				&ret %parsed
 			}
 		}
 		; Bare ptr retains its original borrowed bytes.
@@ -385,6 +426,24 @@ define internal i1 @type.parse(&ref %Type.Parser ~parser, %Span %range, i1 %refe
 	}
 	; Multi-unit native syntax is outside the managed wrappers.
 	&if icmp ne i64 ~parts.len, 1 { &ret true }
+	; Reserve uppercase identifiers only in managed positions.
+	%upper = icmp ult i8 &(sub i8 %first.data[0], 'A'), 26
+	%managed = or i1 ~parser.managed, &(icmp ne ptr ~parser.generics, null)
+	; Native signatures can carry unknown type words without a binder.
+	&if and i1 %upper, %managed {
+		; Unfamiliar native words with punctuation retain their spelling.
+		&if @lexical.storage_name(%first) {
+			~out.variable = @generic.find(~parser.generics, %first)
+			; Never resolve a variable against a previous declaration.
+			&if icmp eq ptr ~out.variable, null {
+				&ret @diagnostics.error(~parser.diagnostics, ~out.span, &s"unknown_type_variable", &s"undeclared type variable", &s"declare the variable with &generic or use %Name for a named type")
+			}
+			~out.kind = &Type.Variable
+			~out.has_variables = true
+			~out.llvm = zeroinitializer
+			&ret true
+		}
+	}
 	; Named occurrences retain their sigil and resolve after collection.
 	&if icmp eq i8 %first.data[0], '%' {
 		~out.kind = &Type.Named
@@ -439,9 +498,24 @@ define private %Str @type.normal_count(&unpack %Str %digits) {
 }
 
 ; Compare resolved source structures strictly, even below an erased pointer.
-define internal i1 @type.equal(&ref %Type ~left, &ref %Type ~right) {
+define internal i1 @type.match(&ref %Type ~left, &ref %Type ~right, ptr(%Generics) ~a, ptr(%Generics) ~b) {
 	; Distinct constructors cannot represent the same annotation.
 	&try icmp eq i32 ~left.kind, ~right.kind
+	; Exact matches use identity. Interface matches pair only the two owners.
+	&if icmp eq i32 ~left.kind, &Type.Variable {
+		; Ordinary comparisons cannot rename either variable.
+		&if icmp eq ptr ~a, null { &ret icmp eq ptr ~left.variable, ~right.variable }
+		%index = ~left.variable[].ordinal
+		; Both scopes must contain the same slot.
+		&try icmp ne ptr ~b, null
+		; Reject a variable borrowed from another scope before indexing.
+		&try icmp ult i64 %index, ~a[].len
+		; Bound the right lookup independently of the left.
+		&try icmp ult i64 %index, ~b[].len
+		; Equal ordinals alone cannot establish binder membership.
+		&try icmp eq ptr ~left.variable, &~a[].data[%index]
+		&ret icmp eq ptr ~right.variable, &~b[].data[%index]
+	}
 	; Named identities terminate recursive structures without visiting fields.
 	&if icmp eq i32 ~left.kind, &Type.Named {
 		&ret icmp eq ptr ~left.identity, ~right.identity
@@ -463,10 +537,36 @@ define internal i1 @type.equal(&ref %Type ~left, &ref %Type ~right) {
 	; Member comparison never relaxes the opaque pointer rule.
 	&while icmp ult i64 ~i, ~left.len {
 		; Preserve hidden annotations even if LLVM prints the same aggregate.
-		&try @type.equal(&~left.children[~i], &~right.children[~i])
+		&try @type.match(&~left.children[~i], &~right.children[~i], ~a, ~b)
 		~i = add i64 ~i, 1
 	}
 	&ret true
+}
+
+; Exact comparison has no declaration correspondence.
+define internal i1 @type.equal(&ref %Type ~left, &ref %Type ~right) {
+	&ret @type.match(&~left, &~right, null, null)
+}
+
+; Only a bare parameter needs a runtime layout.
+define internal i1 @type.runtime_sized(&ref %Type ~typ) {
+	&ret icmp eq i32 ~typ.kind, &Type.Variable
+}
+
+; A pointer has a direct representation even when its pointee is dynamic.
+define internal i1 @type.direct(&ref %Type ~typ) {
+	; Unknown operands provide no standalone type.
+	&if !@type.known(&~typ) { &ret false }
+	; A view describes reference indexing only.
+	&if icmp eq i32 ~typ.kind, &Type.View { &ret false }
+	; Void supplies no value for an LLVM operand.
+	&if icmp eq i32 ~typ.kind, &Type.Native { &ret xor i1 &(@str.equal(~typ.llvm, &s"void")), true }
+	&ret xor i1 &(@type.runtime_sized(&~typ)), true
+}
+
+; Dynamic objects still support storage through a supplied layout.
+define internal i1 @type.storable(&ref %Type ~typ) {
+	&ret or i1 &(@type.direct(&~typ)), &(@type.runtime_sized(&~typ))
 }
 
 ; Limit assignment diagnostics to native leaves whose meaning is known.

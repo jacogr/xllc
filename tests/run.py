@@ -1120,6 +1120,8 @@ def native_resolve():
 		'declare void @"P\\61ir"(%"Pair", %"P\\61ir", %0, %"0", %"\\30", %Quoted)\n'
 		'declare void @Pair(%Pair, %Pair, %0, %"0", %"0", %Quoted)\n'
 		'&include "resolve-child.xlls"\n'
+		"&generic T\ndeclare T @first(&ref [T], { i32, [2 x ptr(T)] })\n"
+		"&generic T\ndeclare T @second()\n"
 		# Later dependent types repeatedly overwrite the shared spelling scratch.
 		+ "".join(f"declare [2 x [&Length x i8]] @later{i}()\n" for i in range(64))
 	)
@@ -1372,8 +1374,56 @@ def selected(data, item, key="range"):
 	return data[start:end].decode()
 
 
+def inspect_generics(path):
+	"""Bind only the next declaration and compare its interface before erasure."""
+	path.write_text("%T = type opaque\n&generic T, Value_2\n%Pair = &type { data: [2 x ptr(Value_2)] }\n"
+		"&generic T, U\ndeclare T @copy(ptr(U), &ref [T], %T)\n"
+		"&generic V, W\ndefine V @copy(ptr(W) %src, &ref [V] ~dest, %T %n) { unreachable }\n")
+	data = path.read_bytes()
+	native, pair, decl, impl = inspect_json(path)["declarations"]
+	element = pair["fields"][0]["type"]["element"]["element"]
+	if ("generics" in native or [selected(data, p) for p in pair["generics"]] != ["T", "Value_2"] or
+			element["kind"] != "variable" or selected(data, element) != "Value_2" or
+			decl["parameters"][2]["type"]["kind"] != "named" or
+			impl["generics"][0]["name"] != "V" or impl["return"]["kind"] != "variable" or
+			selected(data, impl["return"]) != "V" or "llvm" in impl["return"]):
+		# Declaration and occurrence ranges must retain their own source spelling.
+		sys.exit(f"incorrect variable bindings: {pair}, {decl}, {impl}")
+	text = subprocess.run([build / "xllc", "inspect", path], capture_output=True, timeout=15, check=True)
+	if b":2:13  generic Value_2\n" not in text.stdout:
+		# The second parameter starts at its own byte column.
+		sys.exit(f"missing binder location: {text}")
+	result = subprocess.run([build / "xllc", "expand", path], capture_output=True, timeout=15)
+	if (result.returncode != 1 or result.stdout or b":2:1: error[unsupported_generic_expansion]" not in result.stderr or
+			b"help: use inspect" not in result.stderr):
+		# No partially lowered ABI may escape the expansion staging buffer.
+		sys.exit(f"unexpected generic expansion: {result}")
+	prefix = "&generic T, U\ndeclare T @f(ptr(ptr(U)))\n"
+	for source, code, site in (
+		("&generic", "missing_generic_parameter", "&generic"),
+		("&generic T, T", "duplicate_generic_parameter", "T"),
+		("&generic K.x", "invalid_generic_parameter", "K.x"),
+		("&generic lower", "invalid_generic_parameter", "lower"),
+		("&generic T\n%T = type opaque", "misplaced_generic", "&generic T"),
+		("&generic T\ndeclare U @f()", "unknown_type_variable", "U"),
+		("&generic T\ndeclare T @a()\ndeclare void @b(ptr(T))", "unknown_type_variable", "T"),
+		("&generic T\n%Box = &type { data: [2 x T] }", "dynamic_member", "T"),
+		(prefix + "&generic U, T\ndeclare T @f(ptr(ptr(U)))", "conflicting_function_signatures", "@f"),
+		(prefix + "&generic K, V\ndeclare K @f(ptr(ptr))", "conflicting_function_signatures", "@f"),
+		(prefix + "&generic K, V, W\ndeclare K @f(ptr(ptr(V)))", "conflicting_function_signatures", "@f"),
+	):
+		# Exercise invalid binders and mismatches with identical erased pointers.
+		path.write_text(source + "\n")
+		error, = inspect_json(path, 1)["diagnostics"]
+		if (error["code"] != code or not error.get("help") or
+				error["location"]["range"] != [source.rindex(site), source.rindex(site) + len(site)]):
+			# Select the later occurrence for duplicates and conflicting signatures.
+			sys.exit(f"unexpected generic diagnostic for {source!r}: {error}")
+
+
 def native_inspect_json():
 	"""Check source navigation, nested descriptors and independent diagnostics."""
+	inspect_generics(build / "generics.xlls")
 	base = (build / "inventory").resolve()
 	base.mkdir(exist_ok=True)
 	root = base / "root.xlls"

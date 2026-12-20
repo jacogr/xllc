@@ -13,7 +13,10 @@
 ; Every field owns its root occurrence in the final, ordered arena array.
 %Field = &type { name: %Str, name_span: %Span, span: %Span, ordinal: i64, typ: %Type }
 ; Native definitions have identity and source syntax but no managed fields.
-%TypeDef = &type { decl: i64, native: i1, rhs: %Span, fields: ptr(%Field), count: i64 }
+%TypeDef = &type {
+	decl: i64, generics: ptr(%Generics), native: i1, rhs: %Span,
+	fields: ptr(%Field), count: i64
+}
 
 ; Search only the initialized prefix, including during duplicate detection.
 define internal ptr(%Field) @typedef.find(&ref %TypeDef ~def, %Str %name) {
@@ -72,6 +75,8 @@ define private i1 @typedef.field(&ref %Type.Parser ~parser, &ref %TypeDef ~def, 
 	~parts.span.start = ~parts.first[2].start
 	; A stored field can never be an unbounded view.
 	&try @type.parse(&~parser, ~parts.span, false, &~field.typ)
+	; Every instance shares the same fixed field layout.
+	&try @type.fixed_member(&~parser, &~field.typ)
 	~def.count = add i64 ~def.count, 1
 	&ret true
 }

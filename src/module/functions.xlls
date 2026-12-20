@@ -17,7 +17,7 @@
 	typ: %Type, abi: %Str, expected: ptr(%Type)
 }
 %Function = &type {
-	decl: i64, parameters: %Span, definition: i1,
+	decl: i64, generics: ptr(%Generics), parameters: %Span, definition: i1,
 	body_candidate: i1, local_depth: i64, header_rewrite: i1, prologue: i1,
 	linkage: %Str, result: %Type, args: ptr(%Parameter), count: i64,
 	variadic: i1, ordinary_abi: i1, eligible: i1, implementation: ptr(%Function)
@@ -203,6 +203,7 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 		; Never publish a signature that silently dropped another binding.
 		&try %ok
 	}
+	~parser.managed = icmp ne i32 ~arg.mode, &Parameter.Ordinary
 	; Keep views restricted to the outermost reference occurrence.
 	&try @type.parse(&~parser, ~range, %ref, &~arg.typ)
 	%unpack = icmp eq i32 ~arg.mode, &Parameter.Unpack

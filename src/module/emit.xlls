@@ -101,6 +101,10 @@ define internal i1 @emit.native(&ref %Scanner ~scan, &ref %Token ~token, %Str %w
 
 ; Resolve a complete literal token once and point failures at the original use.
 define internal i1 @emit.symbol(&ref %Emission ~ctx, %Span %site, &unpack %Str %word, &ref %Str ~result) {
+	; Generic directives remain in the gap before their declaration header.
+	&if @str.equal(%word, &s"&generic") {
+		&ret @diagnostics.error(~ctx.diagnostics, %site, &s"unsupported_generic_expansion", &s"generic expansion is not available", &s"use inspect to check the interface or provide a concrete declaration")
+	}
 	%key = @str.slice(%word, 1, %word.len)
 	; Lowercase directives and extended strings belong to later milestones.
 	&if !@literal.name(%key, true) { &ret @emit.unsupported(~ctx.diagnostics, %site) }

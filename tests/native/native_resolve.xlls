@@ -63,6 +63,51 @@ define private i1 @test.names(&ref %Module ~module) {
 	&ret icmp eq ptr ~args[5].typ.identity, &(@module.find_type(&~module, &s"%\22Quoted\22"))
 }
 
+; Exercise parameter identity after arena growth and separate query semantics.
+define private i1 @test.variables(&ref %Module ~module) {
+	~a: ptr(%Function) = @module.find_function(&~module, &s"@first")
+	~b: ptr(%Function) = @module.find_function(&~module, &s"@second")
+	; Both declarations reuse T at ordinal zero.
+	&try icmp ne ptr ~a, null
+	; An absent second declaration cannot supply an independent binder.
+	&try icmp ne ptr ~b, null
+	; Borrow only the complete reference and wrapper parameters.
+	&try icmp eq i64 ~a[].count, 2
+	&ref ~value: %Type = &~a[].result
+	&ref ~view: %Type = &~a[].args[0].typ
+	&ref ~nested: %Type = &~a[].args[1].typ
+	; A dynamic result has storage but no direct operand spelling.
+	&try @type.runtime_sized(&~value)
+	; Dynamic size does not prevent object allocation.
+	&try @type.storable(&~value)
+	; Only a lowered pointer may represent this value directly.
+	&if @type.direct(&~value) { &ret false }
+	; The view has no storage apart from its referenced objects.
+	&if @type.storable(&~view) { &ret false }
+	; Address synthesis preserves the element dependency.
+	&try ~a[].args[0].expected[].has_variables
+	; The synthesized pointer itself has a fixed layout.
+	&try @type.direct(~a[].args[0].expected)
+	; All occurrences in this declaration share the same record.
+	&try @type.equal(&~value, ~view.children)
+	; Identical spellings in separate scopes never enable assignment.
+	&if @type.compatible(&~value, &~b[].result) { &ret false }
+	; Only a correspondence between the actual owners can rename binders.
+	&if @type.match(&~value, &~b[].result, ~a[].generics, ~a[].generics) { &ret false }
+	; Nested dependencies survive both aggregation and pointer erasure.
+	&try ~nested.has_variables
+	; Fixed wrappers still admit direct values.
+	&try @type.direct(&~nested)
+	~unknown: %Type = zeroinitializer
+	; A missing operand has no known storage.
+	&if @type.storable(&~unknown) { &ret false }
+	~unknown.kind = &Type.Native
+	~unknown.llvm = &s"void"
+	; A void result never creates a slot.
+	&if @type.storable(&~unknown) { &ret false }
+	&ret @type.match(&~value, &~b[].result, ~a[].generics, ~b[].generics)
+}
+
 ; Compare wrapper identity after the declaration array and parser scratch grew.
 define private i1 @test.wrappers(&ref %Module ~module) {
 	~fn: ptr(%Function) = @module.find_function(&~module, &s"@wrappers")
@@ -191,6 +236,8 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	&if !@test.compare(&~ctx.module) { &ret @context.finish(&~ctx, 6) }
 	; Nested wrappers must preserve both constructor and child identity.
 	&if !@test.wrappers(&~ctx.module) { &ret @context.finish(&~ctx, 12) }
+	; Verify local identity independently of interface alpha equivalence.
+	&if !@test.variables(&~ctx.module) { &ret @context.finish(&~ctx, 13) }
 	; Capture a borrowed spelling before requesting a second read.
 	%bytes = ~fn[].result.llvm.data
 	; The first reader sees fully resolved types.

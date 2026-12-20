@@ -48,6 +48,23 @@ define private i1 @inspect.literal(&ref %Buffer ~out, &ref %Sources ~files, &ref
 	&ret true
 }
 
+; Show binders at their original sites before fields or arguments.
+define private i1 @inspect.generics(&ref %Buffer ~out, &ref %Sources ~files, ptr(%Generics) ~scope) {
+	; Preserve ordinary declaration output byte for byte.
+	&if icmp eq ptr ~scope, null { &ret true }
+	~i: i64 = 0
+	; Source order gives the correspondence used for interface matching.
+	&while icmp ult i64 ~i, ~scope[].len {
+		&ref ~param: %Generic = &~scope[].data[~i]
+		; Point at the name rather than the whole directive.
+		&try @inspect.position(&~out, &~files, ~param.span, true)
+		; Keep the original spelling even on a renamed definition.
+		&try icmp eq i32 &(@fmt.write1(&~out, &s"generic {}\0A", ~param.name)), &Fmt.Ok
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
 ; Native definitions retain their full header. Managed types expose ordered fields.
 define private i1 @inspect.type(&ref %Buffer ~out, &ref %Sources ~files, &ref %Decl ~item) {
 	&ref ~def: %TypeDef = ~item.type_def
@@ -57,6 +74,8 @@ define private i1 @inspect.type(&ref %Buffer ~out, &ref %Sources ~files, &ref %D
 	}
 	; Show the original sigil and quoting even when the lookup key differs.
 	&try icmp eq i32 &(@fmt.write1(&~out, &s"&type {}\0A", ~item.name)), &Fmt.Ok
+	; List any type variables before their uses.
+	&try @inspect.generics(&~out, &~files, ~def.generics)
 	~i: i64 = 0
 	; Field ordinals follow source order, independent of uses or layout.
 	&while icmp ult i64 ~i, ~def.count {
@@ -80,6 +99,8 @@ define private i1 @inspect.function(&ref %Buffer ~out, &ref %Sources ~files, &re
 	%result = @span.bytes(&~files, ~fn.result.span)
 	; Report the source result even when a call would emit only ptr.
 	&try icmp eq i32 &(@fmt.write4(&~out, &s"{} {} {} -> {}\0A", ~status, ~fn.linkage, ~item.name, %result)), &Fmt.Ok
+	; List any type variables before their uses.
+	&try @inspect.generics(&~out, &~files, ~fn.generics)
 	~i: i64 = 0
 	; Fixed parameters precede any variadic tail.
 	&while icmp ult i64 ~i, ~fn.count {
