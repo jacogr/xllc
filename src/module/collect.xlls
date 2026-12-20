@@ -6,6 +6,7 @@
 &include "../lib/str.xlls"
 &include "../source/scanner.xlls"
 &include "../source/span.xlls"
+&include "functions.xlls"
 &include "lexical.xlls"
 &include "literals.xlls"
 &include "module.xlls"
@@ -85,7 +86,7 @@ define private i1 @collect.add(&ref %Context ~ctx, &ref %Head ~head, i32 %kind, 
 	&ret @module.add(&~ctx.module, &~ctx.arena, %kind, %text, %name, ~head.full, ~header, ~body)
 }
 
-; Recognize function structure only. I10 owns linkage and parameter semantics.
+; Bound the signature before collecting its types independently of the body.
 define private i1 @collect.function(&ref %Context ~ctx, &ref %Head ~head, i1 %definition) {
 	; A return type must precede the global name and its parenthesized arguments.
 	%short = icmp ult i64 ~head.name_unit, 3
@@ -117,7 +118,10 @@ define private i1 @collect.function(&ref %Context ~ctx, &ref %Head ~head, i1 %de
 	~fn.definition = %definition
 	~fn.body_candidate = and i1 %definition, ~head.facts.candidate
 	~fn.local_depth = ~head.facts.local_depth
-	&ret true
+	~parser: %Type.Parser = @type.init(&~ctx.sources, &~ctx.diagnostics, &~ctx.arena)
+	%ok = @function.collect(&~parser, %fn, ~ctx.module.data[%id].header, ~head.name)
+	@type.destroy(&~parser)
+	&ret %ok
 }
 
 ; Register a constant or enum and retain its original declaration separately
