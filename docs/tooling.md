@@ -161,13 +161,14 @@ Use one Makefile, the Python standard library, a matched LLVM toolchain and a na
 | `make check` | Validate compiler source without native linking. With Python, build bitcode under `build/`. With an explicitly selected native compiler use its `check` command |
 | `make test` | Run shared fixtures through B by default. Use `TEST=buffer` for a subset or `COMPILER=bootstrap/xllc.py` to run shared builds through Python |
 | `make bootstrap` | Rebuild intermediate A with Python and use A to build final B |
+| `make bench` | Verify a fresh compiler and [measure repeated workloads](bench.md) |
 | `make clean` | Remove generated artifacts under `build/` |
 
 On a clean checkout, `make` uses Python to build intermediate A at `build/intermediate/a`. A runs its native `build` on the same host root to produce `build/xllc.bc`. External Clang links both generations. Unchanged builds reuse both stages. Adding, editing or removing files under `src/` or changing the host OS, `XLLC_ROOT`, `LLVM_BIN`, `CLANG` or `LDFLAGS` triggers a rebuild from A. Run `make clean` before replacing a tool in place.
 
 Python-specific tests, including the generic pilots and raw assembler forwarding, always use the bootstrap. Native CLI tests always use the local B. Run `make test TEST=native_development` to exercise clean builds, partial rebuilds and compiler selection. The planned `make check` target remains separate from the native `check` command.
 
-Pass only the selected host root to `build`. Keep conservative discovery until both translators support [Make depfiles](inputs.md#reports-and-make). P0d adds optional `make bench`.
+Pass only the selected host root to `build`. Keep conservative discovery until both translators support [Make depfiles](inputs.md#reports-and-make).
 
 ### Source bootstrap
 

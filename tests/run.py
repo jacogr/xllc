@@ -3253,6 +3253,42 @@ def native_bootstrap():
 			sys.exit(f"native_bootstrap: stale comparison after link failure: {failed}")
 
 
+def benchmark_helpers():
+	"""Check benchmark accounting without running performance workloads in CI."""
+	from bench import fingerprint, instructions, inventory, medians
+
+	ir = build / "benchmark-counts.ll"
+	ir.write_bytes(b'''; Ignore these spellings: load i32, store i64 and alloca i1
+declare ptr @memcpy(ptr, ptr, i64)
+@text = constant [4 x i8] c"load"
+%a = alloca i32, align 4
+%b = alloca [3 x i32], i64 2
+%c = alloca { i32, i64 }, i64 %count, align 8
+%value = load volatile i32, ptr %a
+store i32 %value, ptr %a
+%copy = call ptr @memcpy(ptr %b, ptr %c, i64 4)
+tail call void @llvm.memmove.p0.p0.i64(ptr %b, ptr %a, i64 4, i1 false)
+''')
+	if instructions(ir) != dict(fixed_allocas=2, dynamic_allocas=1, copies=2, loads=1, stores=1):
+		# Delimiters in aggregate types and comments must not create spurious counts.
+		sys.exit("benchmark_helpers: incorrect IR classification")
+	if fingerprint(b"a") != "af63dc4c8601ec8c":
+		# Cross-check the independent reader against a known FNV-1a value.
+		sys.exit("benchmark_helpers: wrong fingerprint")
+	if medians([{"phase": {"ns": n}} for n in (10, 0, 4, 2)]) != {"phase": {"ns": 3}}:
+		# Zero is measured, and the even median averages both central observations.
+		sys.exit("benchmark_helpers: wrong median")
+	for action, args in ((medians, [{"load": 0}, {}]),
+			(inventory, {"version": 1, "success": True, "sources_complete": False, "inputs": []})):
+		# Missing phases and incomplete inputs both invalidate a comparison.
+		try:
+			action(args)
+		except ValueError:
+			# Only an explicit refusal prevents a misleading result record.
+			continue
+		sys.exit(f"benchmark_helpers: accepted incomplete {action.__name__}")
+
+
 def native_machine_report():
 	"""Check report structure independently of stdout, clocks and tool speed."""
 	driver = (build / "xllc").resolve()
@@ -3692,7 +3728,7 @@ def main():
 	build.mkdir(exist_ok=True)
 	selection = os.environ.get("TEST", "")
 	count = 0
-	for test in (plain, assembly_error, scanner, scanner_lists, managed_types, generic, generic_allocation, generic_aliases,
+	for test in (benchmark_helpers, plain, assembly_error, scanner, scanner_lists, managed_types, generic, generic_allocation, generic_aliases,
 		generic_reserve, generic_locals, generic_receivers, generic_storage, erased_errors, generic_collections,
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,

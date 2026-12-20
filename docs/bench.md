@@ -1,0 +1,62 @@
+<!--
+Copyright (c) 2026 xllc contributors
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
+
+# Compiler benchmark
+
+Run from the repository root with the same LLVM, Clang and SDK settings used by Make.
+
+```sh
+make bench LLVM_BIN=/path/to/llvm/bin
+make bench BENCH_RUNS=5 BENCH_ROOT=/path/to/common/src/xllc.xlls
+```
+
+The default is three consecutive samples of the compiler root. Use at least two. To compare revisions, keep one common workload and its includes fixed outside the changing source tree. Choose a linkable program supported by both Python and native translators. Run each revision on the same host with the same flags and tools. Each revision first rebuilds its own compiler from source and verifies its own [A/B/C fixpoint](tooling.md#native-fixpoint). Run benchmarks separately from other builds using the same bootstrap directory.
+
+Each run prints a private directory under `build/bench/`. It holds individual tool logs, native reports, IR, bitcode, objects and executables. The final `record.json` includes the fixpoint record, revision when available, input hashes in visit order, target, tool versions, flags, commands, measurements and medians. Check the ordered source hashes and settings before comparing runs. Keep local paths and diagnostics private. A failed comparison leaves its artifacts for diagnosis. No speed threshold applies. Ordinary tests run only deterministic accounting checks via `make test TEST=benchmark_helpers`.
+
+## Reading the results
+
+- `wall_ns` measures each subprocess from launch through exit. Python build includes its internal assembly. Native inspect and check write JSON, expand writes IR, and build writes verified bitcode. Each native command runs final B with a separate report. Wall time includes report writing. The report's `phases_ns` measurements stop before that work. Medians are computed independently for every field.
+- `peak_rss_bytes` converts each wait4 result to bytes using the host convention. This OS high-water mark can reflect descendants and is not a sum of simultaneous process memory. The native structural records separately include arena use and peak worker storage.
+- `assemble` independently feeds expanded IR through the same llvm-as stream interface. Its bitcode must match native build exactly. Never add that duration to a native build that already includes assembly.
+- `optimize` uses target-aware Clang `-O2 -S -emit-llvm` on native bitcode. The optimized text is assembled again. Both raw and optimized bitcode go through the same Clang `-O0 -c` backend and separate link with `-Wl,-v`. This isolates the IR transformation from backend optimization. Python bitcode uses the same backend and link. For the default compiler workload, both resulting native executables must reproduce the verified IR. Custom workload programs are linked and left unexecuted.
+- The [runner](../tests/bench.py) counts static instructions in line-oriented LLVM IR. An SSA element count makes an alloca dynamic. Copies are direct memcpy and memmove calls including LLVM intrinsics. Scalarized operations contribute loads and stores instead. These counts do not measure executed instructions, bytes moved or runtime performance.
+
+## Pre-adoption baseline
+
+Three samples of `src/xllc.xlls` at [b44c702](https://github.com/jacogr/xllc/commit/b44c70210ee821000fd4bef28c1bc594ca9b05c1) on arm64 macOS 27.0.1. The 63 inputs totaled 541,715 bytes. A, B, C and both linked native variants reproduced 1,503,203 IR bytes with SHA-256 `1857e6fd131f4c1affc9fc03be5fba20176a371ce93fc9f00081409db255b66c`.
+
+Python 3.14.2, Homebrew LLVM and Clang 22.1.8, Apple ld 27106.1, target `arm64-apple-darwin27.0.0`. Make supplied `-L/opt/homebrew/opt/ruby/lib` and both `-isysroot` and `--sysroot` pointing to the Xcode MacOSX.sdk. The optimized module recorded `arm64-apple-macosx27.2.0`. The bootstrap used the default Clang optimization level. The comparison used the explicit flags above.
+
+| Operation | Median wall ms | Median peak RSS bytes |
+|---|---:|---:|
+| Python build including assembly | 698.05 | 41,566,208 |
+| Native inspect | 41.68 | 4,407,296 |
+| Native expand | 100.65 | 10,813,440 |
+| Native check | 177.58 | 34,078,720 |
+| Native build | 178.87 | 34,095,104 |
+| Independent assembly | 73.80 | 34,144,256 |
+| Raw code generation | 235.93 | 53,002,240 |
+| Raw link | 130.15 | 49,217,536 |
+| Clang IR optimization | 2,400.42 | 72,007,680 |
+| Optimized assembly | 132.60 | 50,757,632 |
+| Optimized code generation | 325.21 | 63,488,000 |
+| Optimized link | 136.12 | 49,119,232 |
+
+Native build spent a median 20.99 ms loading, 10.08 ms collecting, 0.12 ms resolving, 62.07 ms expanding, 75.68 ms assembling and 0.32 ms publishing. Its internal total was 169.47 ms. Permanent arena use was 557,936 of 598,016 reserved bytes. The largest observed worker used 12,736 arena bytes. Peak scratch capacity was 1,558 bytes.
+
+| Static measure | Raw | After Clang O2 |
+|---|---:|---:|
+| Fixed allocas | 591 | 419 |
+| Dynamic allocas | 0 | 0 |
+| Block copy calls | 8 | 138 |
+| Loads | 4,416 | 7,016 |
+| Stores | 1,758 | 4,535 |
+| IR bytes | 1,503,203 | 4,181,669 |
+| Bitcode bytes | 422,296 | 949,520 |
+| Object bytes | 358,552 | 485,504 |
+| Executable bytes | 274,576 | 451,128 |
+
+The compiler workload had no dynamic allocas. Use an isolated fixture before drawing conclusions about dynamic storage. These three samples capture one host and toolchain with normal filesystem caches. They provide no runtime comparison between the linked executables.
