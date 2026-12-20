@@ -236,6 +236,8 @@ define private i1 @sidecar.safe(&ref %Context ~ctx, %Str %path, ptr %resolved) {
 		; Device destinations cannot provide a persistent private report.
 		&if @str.equal(@str.slice(~target, 0, 5), &s"/dev/") { &ret false }
 	}
+	; Canonical link dependencies do not belong to the front-end snapshot table.
+	&try icmp eq i64 &(@index.find(&~ctx.report.plan.files.paths, ~target)), -1
 	&ret icmp eq i64 &(@index.find(&~ctx.inputs.paths, ~target)), -1
 }
 

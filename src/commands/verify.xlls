@@ -76,9 +76,10 @@ define internal i1 @build.destination(&ref %Context ~ctx, ptr %path) {
 	}
 	~canonical.len = @strlen(~canonical.data)
 	%id = @index.find(&~ctx.inputs.paths, ~canonical)
+	%linked = @index.find(&~ctx.report.plan.files.paths, ~canonical)
 	@free(~canonical.data)
-	; The input table contains every file used by this invocation.
-	&if icmp ne i64 %id, -1 {
+	; Protect front-end snapshots and path-only link inputs equally.
+	&if or i1 &(icmp ne i64 %id, -1), &(icmp ne i64 %linked, -1) {
 		&ret @stage.error(&~ctx.diagnostics, &s"output_is_source", &s"build destination is an input file", &s"choose a separate output path")
 	}
 	&ret true

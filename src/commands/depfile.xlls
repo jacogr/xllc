@@ -58,7 +58,7 @@ define private i1 @depfile.add(&ref %Buffer ~rule, &ref %Buffer ~fallback, %Str 
 }
 
 ; Merge canonical inputs with the original symlink spellings at their visit positions.
-define private i1 @depfile.render(&ref %Inputs ~inputs, %Str %output, &ref %Buffer ~rule, &ref %Buffer ~fallback) {
+define private i1 @depfile.render(&ref %Inputs ~inputs, &ref %LinkFiles ~files, %Str %output, &ref %Buffer ~rule, &ref %Buffer ~fallback) {
 	; Preserve the exact -o target spelling including relative directories.
 	&try @depfile.word(&~rule, %output, true)
 	; The first prerequisite supplies its own separating space.
@@ -76,10 +76,21 @@ define private i1 @depfile.render(&ref %Inputs ~inputs, %Str %output, &ref %Buff
 			~j = add i64 ~j, 1
 		}
 		; Include any late aliases before finishing the last descriptor.
-		&if icmp eq i64 ~i, ~inputs.len { &break }
-		%root = icmp eq i64 &(or i64 ~i, ~j), 0
-		; Each canonical path occurs once, independent of repeated source visits.
-		&try @depfile.add(&~rule, &~fallback, ~inputs.data[~i].path, %root)
+		&if icmp eq i64 ~i, &(add i64 ~inputs.len, ~files.len) { &break }
+		; Front-end inputs precede path-only dependencies on the link command.
+		&if icmp ult i64 ~i, ~inputs.len {
+			%root = icmp eq i64 &(or i64 ~i, ~j), 0
+			; Each canonical path occurs once, independent of repeated source visits.
+			&try @depfile.add(&~rule, &~fallback, ~inputs.data[~i].path, %root)
+		} &else {
+			; Translate the shared dependency position into a link path index.
+			%path = ~files.data[&(sub i64 ~i, ~inputs.len)]
+			; A linked file may already be an embedded asset.
+			&if icmp eq i64 &(@index.find(&~inputs.paths, %path)), -1 {
+				; Preserve one prerequisite and fallback per canonical path.
+				&try @depfile.add(&~rule, &~fallback, %path, false)
+			}
+		}
 		~i = add i64 ~i, 1
 	}
 	; Keep the primary rule first so the fallback targets cannot become the default.
@@ -198,7 +209,7 @@ define internal i1 @depfile.publish(&ref %Context ~ctx, ptr %name, ptr %output) 
 	~backup: %Buffer = zeroinitializer
 	~ok: i1 = false
 	; Never stage a partial rule or an ambiguous Make word.
-	&if @depfile.render(&~ctx.inputs, @machine.string(%output), &~rule, &~fallback) {
+	&if @depfile.render(&~ctx.inputs, &~ctx.report.plan.files, @machine.string(%output), &~rule, &~fallback) {
 		%dest = @machine.string(%path)
 		~ready: i1 = @build.template(&~temp, %dest)
 		; Prepare both sibling names before writing any dependency bytes.

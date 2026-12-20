@@ -4499,7 +4499,8 @@ define i32 @main() {
 			# Publication consumes only the linked artifact and keeps its executable mode.
 			sys.exit(f"native_link: wrong saved pipeline: {doc}")
 		rule = deps.read_text().splitlines()[0]
-		if ([Path(item["path"]) for item in doc["inputs"]] != [src, alias.resolve(), base / "middle.a"]
+		if ([Path(item["path"]) for item in doc["inputs"]] != [src]
+				or doc["link_inputs"] != [str(alias.resolve()), str(base / "middle.a")]
 				or "entry.o" not in rule or "entry\\ alias.o" not in rule or "middle.a" not in rule or "xllclast" in rule):
 			# Preserve explicit inputs and alias spellings without guessing library resolutions.
 			sys.exit(f"native_link: wrong dependencies: {rule} {doc}")
@@ -4541,6 +4542,10 @@ exit "$LINK_STATUS"
 		if doc["invocations"] or alias.read_bytes() != original or doc["diagnostics"][0]["code"] != "output_is_source":
 			# A canonical alias of an explicit link input is protected.
 			sys.exit(f"native_link: clobbered an input: {doc}")
+		doc = run(src, *options, "--depfile", "entry.o", status=1)
+		if doc["diagnostics"][0]["code"] != "invalid_depfile_path" or alias.read_bytes() != original:
+			# Sidecars must protect path-only inputs even when linking succeeded.
+			sys.exit(f"native_link: depfile overwrote link input: {doc}")
 		doc = run(src, *options, "--emit=exe", "-o", "custom.bc")
 		if (subprocess.run([base / "custom.bc"], timeout=10).returncode != 42 or set(base.glob(".xllc-*")) != before):
 			# An explicit executable kind wins over a misleading suffix.
