@@ -9,12 +9,14 @@
 &include "../source/source.xlls"
 &include "../source/span.xlls"
 &include "annotations.xlls"
+&include "constants.xlls"
 &include "edits.xlls"
 &include "functions.xlls"
 &include "literals.xlls"
 &include "module.xlls"
 &include "operands.xlls"
 &include "parameters.xlls"
+&include "path.xlls"
 &include "scalar.xlls"
 &include "storage.xlls"
 &include "type.xlls"
@@ -113,7 +115,7 @@ define internal i1 @emit.symbol(&ref %Emission ~ctx, %Span %site, &unpack %Str %
 
 ; Edit only syntax that needs rewriting. Leave ordinary opcodes, attributes,
 ; strings, quoted identifiers and native calls to LLVM.
-define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Scanner ~scan, ptr(%FunctionEmitter) %work) {
+define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Scanner ~scan, ptr(%FunctionEmitter) %work, ptr(%FunctionEmitter) %owner) {
 	%initial = ~scan.pos
 	~token: %Token
 	~policy: %Operand.Policy = zeroinitializer
@@ -246,18 +248,39 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 				&continue
 			}
 		}
-		; Symbolic operands can appear at any depth, including raw metadata.
-		&if icmp eq i8 %byte, '&' {
+		%bytes = or i1 &(icmp eq i32 ~token.kind, &Token.Character), &(icmp eq i32 ~token.kind, &Token.ByteString)
+		; Constant edits never require an instruction, even on a phi edge.
+		&if or i1 %bytes, &(icmp eq i8 %byte, '&') {
 			~literal: %Str
-			; Direct assignments and raw operands share the same literal lookup.
-			&try @emit.symbol(&~ctx, ~token.span, %word, &~literal)
+			~use: %Span = ~token.span
+			; Byte literals may require new backing storage in the current transaction.
+			&if %bytes {
+				; Raw module gaps have no initializer or function owner.
+				&if icmp eq ptr %owner, null { &ret @emit.unsupported(~scan.diagnostics, ~use) }
+				; Use the same decoded length in raw and managed operands.
+				&try @constant.bytes(%owner, ~use, %word, &~literal)
+			} &elif @str.equal(%word, &s"&sizeof") {
+				; Size queries consume exactly one balanced type group.
+				&if icmp eq ptr %owner, null { &ret @emit.unsupported(~scan.diagnostics, ~use) }
+				; Do not accidentally consume the following instruction as a type.
+				&if icmp ne i8 &(@path.follow(&~scan, true)), '(' {
+					&ret @diagnostics.error(~scan.diagnostics, ~use, &s"invalid_sizeof", &s"missing sizeof type", &s"write &sizeof(T) with a fixed-size type")
+				}
+				~group: %Span
+				; Preserve nesting and quoted type names inside the group.
+				&try @path.group(&~scan, &~group)
+				~use.end = ~group.end
+				; Constant expressions need no temporary names.
+				&try @constant.size(%owner, ~use, ~group, zeroinitializer, &~literal)
+			} &else {
+				; Symbolic substitutions remain available in metadata and attributes.
+				&try @emit.symbol(&~ctx, ~use, %word, &~literal)
+			}
 			; Replacement bytes are never fed back through the scanner.
-			&try @edits.replace(&~edits, ~token.span, ~literal)
+			&try @edits.replace(&~edits, ~use, ~literal)
 		}
-		; Other mutable names and character operands still require lowering.
-		&if icmp ne i64 &(@str.find_byte(&s"~\27", %byte)), -1 {
-			&ret @emit.unsupported(~scan.diagnostics, ~token.span)
-		}
+		; Mutable storage requires a function instruction.
+		&if icmp eq i8 %byte, '~' { &ret @emit.unsupported(~scan.diagnostics, ~token.span) }
 		; Only function bodies admit shorthand calls and local paths.
 		&if icmp eq ptr %work, null { &continue }
 		; Nested operands cannot introduce an SSA annotation.
@@ -324,7 +347,7 @@ define internal i1 @operand.rewrite(&ref %FunctionEmitter ~work, %Span %range, %
 	&unpack %dest
 	~edits.result = icmp ne i64 %dest.len, 0
 	~scan: %Scanner = @scanner.init(~work.inputs.sources, ~work.inputs.diagnostics, %range)
-	~ok: i1 = @emit.tokens(&~work.inputs, &~edits, &~scan, &~work)
+	~ok: i1 = @emit.tokens(&~work.inputs, &~edits, &~scan, &~work, &~work)
 	@scanner.destroy(&~scan)
 	; An operand failure must never replay a partial instruction.
 	&if ~ok { ~ok = @operand.replay(&~work, %range, %origin, %dest, %mark) }
@@ -367,7 +390,14 @@ define internal i1 @emit.span(&ref %Emission ~ctx, &ref %Section ~out, %Span ~sp
 		~ok = @emit.trivia(&~edits, &~scan)
 	} &else {
 		; Raw regions and interfaces share the same operand substitution.
-		~ok = @emit.tokens(&~ctx, &~edits, &~scan, %work)
+		~locals: ptr(%FunctionEmitter) = null
+		; Aggregate constants and globals borrow the literal transaction without locals.
+		&if icmp ne ptr %work, null {
+			&ref ~owner: %FunctionEmitter = %work
+			; Only a function body permits instructions.
+			&if icmp eq ptr &~out, &~owner.body { ~locals = %work }
+		}
+		~ok = @emit.tokens(&~ctx, &~edits, &~scan, ~locals, %work)
 	}
 	@scanner.destroy(&~scan)
 	&ret ~ok
@@ -471,19 +501,32 @@ define internal i1 @emit.definition(&ref %FunctionEmitter ~work, &ref %Decl ~ite
 
 ; This wrapper is the sole publication and cleanup point for a definition.
 define private i1 @emit.item(&ref %ModuleEmitter ~parent, &ref %Decl ~item) {
-	; Module declarations have no instruction state.
-	&if icmp ne i32 ~item.kind, &Decl.Function {
-		&ret @emit.span(&~parent.inputs, &~parent.output, ~item.full, null, &~item)
-	}
-	; External signatures need no entry section.
-	&if !~item.function[].definition {
-		&ret @emit.span(&~parent.inputs, &~parent.output, ~item.header, null, &~item)
+	%global = icmp eq i32 ~item.kind, &Decl.Global
+	~fn: ptr(%Function) = null
+	; Only function bodies and global initializers need transactional storage.
+	&if !%global {
+		; Type and symbolic declarations never own string backing.
+		&if icmp ne i32 ~item.kind, &Decl.Function {
+			&ret @emit.span(&~parent.inputs, &~parent.output, ~item.full, null, &~item)
+		}
+		~fn = ~item.function
+		; External signatures need no entry section.
+		&if !~fn[].definition {
+			&ret @emit.span(&~parent.inputs, &~parent.output, ~item.header, null, &~item)
+		}
 	}
 	~work: %FunctionEmitter
-	@emitter.begin(&~work, &~parent, ~item.function)
+	@emitter.begin(&~work, &~parent, ~fn)
 	%before = ~parent.inputs.diagnostics[].len
-	~ok: i1 = @emit.definition(&~work, &~item)
-	; Commit only complete functions, including their deferred globals.
+	~ok: i1
+	; A global only stages its original declaration with constant substitutions.
+	&if %global {
+		~ok = @emit.span(&~work.inputs, &~work.header, ~item.full, &~work, &~item)
+	} &else {
+		; A function owns the additional instruction and setup sections.
+		~ok = @emit.definition(&~work, &~item)
+	}
+	; Commit only complete definitions, including their deferred globals.
 	&if ~ok { ~ok = @emitter.commit(&~parent, &~work) }
 	@emitter.release(&~work)
 	; A recorded source error permits recovery at the next indexed item.

@@ -1,0 +1,184 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../diagnostics/diagnostic.xlls"
+&include "../lib/buffer.xlls"
+&include "../lib/libc.xlls"
+&include "../lib/str.xlls"
+&include "../source/span.xlls"
+&include "annotations.xlls"
+&include "emitter.xlls"
+&include "lexical.xlls"
+&include "literals.xlls"
+&include "operands.xlls"
+&include "section.xlls"
+&include "type.xlls"
+&include "typedef.xlls"
+
+; Validate the original LLVM escapes and count payload bytes before adding the
+; terminator. The source spelling itself can then be copied without recoding.
+define private i1 @constant.string(&ref %FunctionEmitter ~work, %Span %site, &unpack %Str %word, &ref %Str ~out) {
+	%slice = icmp eq i8 %word.data[1], 's'
+	%start = select i1 &(icmp eq i8 %word.data[1], '"'), i64 2, i64 3
+	%end = sub i64 %word.len, 1
+	%payload = @str.slice(%word, 0, %end)
+	~pos: i64 = %start
+	~len: i64 = 0
+	~byte: i8
+	; Each UTF-8 byte and each complete escape contribute exactly one byte.
+	&while icmp ult i64 ~pos, %end {
+		; Exclude the closing quote from a truncated hex escape.
+		&if !@lexical.byte(%payload, &~pos, &~byte) {
+			&ret @diagnostics.error(~work.inputs.diagnostics, %site, &s"invalid_string_escape", &s"invalid string escape", &s"use two hexadecimal digits or a doubled backslash")
+		}
+		~len = add i64 ~len, 1
+	}
+	~name: %Str
+	; Reserve a name only in the current transaction.
+	&try @name.literal(&~work, &~name)
+	~work.scratch.len = 0
+	; Keep the backing object private to this module.
+	&try @buffer.append(&~work.scratch, ~name)
+	; The initializer includes one extra byte even for empty strings.
+	&try @buffer.append(&~work.scratch, &s" = private unnamed_addr constant [")
+	; The source delimiters leave room for the extra byte.
+	&try @buffer.append_decimal(&~work.scratch, &(add i64 ~len, 1))
+	; Open an LLVM byte array initializer.
+	&try @buffer.append(&~work.scratch, &s" x i8] c\22")
+	; Preserve embedded zeros and escaped punctuation verbatim.
+	&try @buffer.append(&~work.scratch, @str.slice(%word, %start, %end))
+	; Terminate the backing array independently of the payload.
+	&try @buffer.append(&~work.scratch, &s"\5C00\22\0A")
+	; Publish backing storage only with a successful definition.
+	&try @section.generated(&~work.literals, @buffer.view(&~work.scratch), %site)
+	~out = ~name
+	; Both pointer spellings refer directly to the first backing byte.
+	&if !%slice { &ret true }
+	~work.scratch.len = 0
+	; The enclosing operand supplies the aggregate type.
+	&try @buffer.append(&~work.scratch, &s"{ ptr ")
+	; Point at the same backing array as a terminated pointer.
+	&try @buffer.append(&~work.scratch, ~name)
+	; The length is independent of the target pointer width.
+	&try @buffer.append(&~work.scratch, &s", i64 ")
+	; Exclude only the appended terminator.
+	&try @buffer.append_decimal(&~work.scratch, ~len)
+	; Close the slice value before freezing its storage.
+	&try @buffer.append(&~work.scratch, &s" }")
+	&ret @emitter.retain(&~work, &~out)
+}
+
+; Direct and embedded byte literals share the same decoding and diagnostics.
+define internal i1 @constant.bytes(&ref %FunctionEmitter ~work, %Span %site, &unpack %Str %word, &ref %Str ~out) {
+	; The scanner has already bounded both quotes of a character.
+	&if icmp eq i8 %word.data[0], '\27' {
+		; Compile-time character definitions use the same unsigned decimal form.
+		&if @literal.constant(&~work.arena, %word, &~out) { &ret true }
+		&ret @diagnostics.error(~work.inputs.diagnostics, %site, &s"invalid_character", &s"expected exactly one byte", &s"use a single byte or a two-digit hexadecimal escape")
+	}
+	&ret @constant.string(&~work, %site, %word, &~out)
+}
+
+; Stop at erased pointers. Only by-value components affect the queried layout.
+define private i1 @constant.fixed(&ref %FunctionEmitter ~work, &ref %Type ~typ) {
+	; A scalable vector has no constant stride.
+	&if ~typ.scalable { &ret false }
+	; Pointer size is independent of the referenced layout.
+	&if icmp eq i32 ~typ.kind, &Type.Pointer { &ret true }
+	; A view carries no element count.
+	&if icmp eq i32 ~typ.kind, &Type.View { &ret false }
+	; Native leaves must denote storage types, never instructions or values.
+	&if icmp eq i32 ~typ.kind, &Type.Native {
+		; A void result has no storage.
+		&if @str.equal(~typ.llvm, &s"void") { &ret false }
+		; Single-token native storage types need no further parsing.
+		&if or i1 &(@type.scalar(~typ.llvm)), &(@operand.member(~typ.llvm, &s"x86_mmx x86_amx")) { &ret true }
+		~parser: %Type.Parser = @type.init(~work.inputs.sources, ~work.inputs.diagnostics, &~work.arena)
+		&ret @type.qualified_pointer(&~parser, ~typ.span)
+	}
+	; Arrays, vectors and packed records carry their element separately.
+	&if icmp ne ptr ~typ.element, null { &ret @constant.fixed(&~work, ~typ.element) }
+	~i: i64 = 0
+	; Managed names expose their resolved fields. LLVM owns native definitions.
+	&if icmp eq i32 ~typ.kind, &Type.Named {
+		; Native records have no indexed field information.
+		&if ~typ.identity[].native { &ret true }
+		; Visit each named record once even when many fields share the same type.
+		&if icmp eq ptr ~work.layout_state, null {
+			~work.layout_state = @calloc(~work.inputs.module[].len, 1)
+			; The declaration index addresses one zero-initialized state byte.
+			&try icmp ne ptr ~work.layout_state, null
+		}
+		%id = ~typ.identity[].decl
+		; A completed record is reusable. An active record is a by-value cycle.
+		&if icmp ne i8 ~work.layout_state[%id], 0 {
+			&ret icmp eq i8 ~work.layout_state[%id], 2
+		}
+		~work.layout_state[%id] = 1
+		; All fields must have a fixed layout independent of runtime values.
+		&while icmp ult i64 ~i, ~typ.identity[].count {
+			; Reject an embedded scalable or unsized member.
+			&try @constant.fixed(&~work, &~typ.identity[].fields[~i].typ)
+			~i = add i64 ~i, 1
+		}
+		~work.layout_state[%id] = 2
+		&ret true
+	}
+	; Anonymous structures carry ordered members directly.
+	&while icmp ult i64 ~i, ~typ.len {
+		; The parent stride depends on every member.
+		&try @constant.fixed(&~work, &~typ.members[~i])
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
+; Ask LLVM for a one-element stride in the target layout. A named result uses
+; two instructions, while embedded and global operands stay constant expressions.
+define internal i1 @constant.size(&ref %FunctionEmitter ~work, %Span %site, %Span %group, &unpack %Str %dest, &ref %Str ~out) {
+	~typ: ptr(%Type)
+	; Resolve symbolic counts and erase managed pointee annotations.
+	&try @annotation.type(&~work, @type.interior(%group), false, &~typ)
+	; Reject known unsupported layouts before constructing an invalid GEP.
+	&if !@constant.fixed(&~work, ~typ) {
+		&ret @diagnostics.error(~work.inputs.diagnostics, %site, &s"unsized_type", &s"sizeof requires a fixed-size type", &s"provide a sized type or measure a pointer to it")
+	}
+	%named = icmp ne i64 %dest.len, 0
+	~ptr: %Str
+	~work.scratch.len = 0
+	; LLVM requires a separate pointer instruction for a named conversion.
+	&if %named {
+		; Keep implicit slots available for native SSA values.
+		&try @name.temp(&~work, &~ptr)
+		~work.scratch.len = 0
+		; Start the prerequisite with its retained name.
+		&try @buffer.append(&~work.scratch, ~ptr)
+		; Avoid making inbounds promises about a null pointer.
+		&try @buffer.append(&~work.scratch, &s" = getelementptr ")
+	} &else {
+		; Nest both operations in the constant expression.
+		&try @buffer.append(&~work.scratch, &s"ptrtoint (ptr getelementptr (")
+	}
+	; Use the lowered LLVM type without guessing host sizes.
+	&try @buffer.append(&~work.scratch, ~typ[].llvm)
+	; One array step includes any ABI tail padding.
+	&try @buffer.append(&~work.scratch, &s", ptr null, i32 1")
+	; Constant operands require no emitted instructions.
+	&if !%named {
+		; Finish the pointer and integer constant expressions.
+		&try @buffer.append(&~work.scratch, &s") to i64)")
+		&ret @emitter.retain(&~work, &~out)
+	}
+	; Separate the prerequisite from the named conversion.
+	&try @buffer.append(&~work.scratch, &s"\0A\09")
+	; Keep the original destination spelling.
+	&try @buffer.append(&~work.scratch, %dest)
+	; Convert the target address to the language size type.
+	&try @buffer.append(&~work.scratch, &s" = ptrtoint ptr ")
+	; Use the single computed address.
+	&try @buffer.append(&~work.scratch, ~ptr)
+	; The result width does not follow the host.
+	&try @buffer.append(&~work.scratch, &s" to i64")
+	~out = %dest
+	&ret @section.generated(&~work.body, @buffer.view(&~work.scratch), %site)
+}
