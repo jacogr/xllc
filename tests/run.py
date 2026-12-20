@@ -189,6 +189,42 @@ def check_append(ir):
 		sys.exit("generic_reserve: append publication order")
 
 
+def generic_receivers():
+	"""Check conventional dispatch without implicit spills or pointer conversions."""
+	ir = run_example("generic_receivers", 42)
+	if b"%native.result = call i32 @data.cell.read(%Data.Cell %cell.value)" not in ir:
+		# Native calls retain both their dotted symbols and explicit types.
+		sys.exit("generic_receivers: changed native call")
+	expand = runpy.run_path("bootstrap/xllc.py")["expand"]
+	header = b"""
+%Cell = &type { value: i32 }
+declare void @cell.write(&ref %Cell)
+declare void @cell.consume(%Cell)
+declare void @cell.pointer(ptr(%Cell))
+
+; An addressable receiver and a typed pointer permit different operations.
+define void @probe(%Cell %value, ptr(%Cell) %p, ptr %opaque, &ref %Cell ~slot) {
+"""
+	for call, reason in (
+		(b"%value.write()", "requires storage"),
+		(b"%p.consume()", "incompatible receiver"),
+		(b"~slot.pointer()", "incompatible receiver"),
+		(b"%opaque.write()", "unknown receiver owner"),
+		(b"~slot.other()", "missing receiver signature"),
+		(b"~slot.write().other()", "chained receiver"),
+	):
+		# No overload search or pointer coercion may repair these calls.
+		try:
+			expand(header + call + b"\nret void\n}")
+		except ValueError as error:
+			# Check the failure at receiver selection rather than assembly.
+			if reason in str(error):
+				# This case reached the expected guard.
+				continue
+			raise
+		sys.exit(f"generic_receivers: accepted {call!r}")
+
+
 def generic_storage():
 	"""Verify entry-only allocation and runtime byte addressing in the loop."""
 	ir = run_example("generic_storage", 42)
@@ -2123,7 +2159,7 @@ def main():
 	selection = os.environ.get("TEST", "")
 	count = 0
 	for test in (plain, assembly_error, scanner, scanner_lists, managed_types, generic, generic_allocation, generic_aliases,
-		generic_reserve, generic_storage, erased_errors, generic_collections,
+		generic_reserve, generic_receivers, generic_storage, erased_errors, generic_collections,
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
 			constants, constants_errors, native_cli, native_str, native_storage, native_source,

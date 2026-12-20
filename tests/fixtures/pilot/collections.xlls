@@ -46,9 +46,9 @@ define private i1 @pilot.concrete(&ref %Bindings ~bindings, &ref %Definitions ~d
 ; Use one generic operation for two independently owned aliased arrays.
 define private i1 @pilot.shared(&ref %Pilot.Bindings ~bindings, &ref %Pilot.Definitions ~defs) {
 	; Infer each layout from an empty typed header.
-	&try @array.grow(&~bindings, 1)
+	&try ~bindings.grow(1)
 	; No pointer or capacity argument can come from the other table.
-	&try @array.grow(&~defs, 1)
+	&try ~defs.grow<%Definition>(1)
 	~bindings.data[0] = zeroinitializer
 	~bindings.data[0].name = &s"binding"
 	~bindings.len = 1
@@ -58,9 +58,9 @@ define private i1 @pilot.shared(&ref %Pilot.Bindings ~bindings, &ref %Pilot.Defi
 	%b = ~bindings.cap
 	%d = ~defs.cap
 	; Force growth with the same requests as the concrete path.
-	&try @array.grow(&~bindings, %b)
+	&try ~bindings.grow(%b)
 	; The second application shares the body but supplies its own layout.
-	&try @array.grow(&~defs, %d)
+	&try ~defs.grow(%d)
 	; Reacquire addresses only after both capacities have increased.
 	&try icmp ugt i64 ~bindings.cap, %b
 	; The definition table must also cover the requested index.

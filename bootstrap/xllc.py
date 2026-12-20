@@ -692,18 +692,36 @@ def indexed(text):
 
 
 def bare_call(text):
-	"""Find the argument group after a global name, ignoring comments and newlines."""
-	if not text.startswith(b"@"):
-		# Native instructions and other operands cannot be bare calls.
+	"""Recognize a whole managed call without interpreting native instructions."""
+	if not text.startswith((b"@", b"~", b"%")) or not text.endswith(b")"):
+		# Raw calls include their LLVM opcode and explicit ABI.
 		return None
 	parts = pieces(text, 0, len(text))
-	if len(parts) == 3 and text[parts[1]].startswith(b"<") and text[parts[2]].startswith(b"("):
-		# Keep the explicit type group separate from the value arguments.
-		return text[parts[0]], text[parts[2]], text[parts[1]]
-	if len(parts) == 2 and text[parts[1]].startswith(b"("):
-		# Use the balanced group itself so punctuation in trivia cannot delimit arguments.
-		return text[parts[0]], text[parts[1]], None
-	# A lone global name is an address.
+	if len(parts) < 2 or not text[parts[-1]].startswith(b"("):
+		# A lone identifier or path supplies an operand, not a call.
+		return None
+	group = text[parts.pop()]
+	explicit = None
+	if len(parts) > 1 and text[parts[-1]].startswith(b"<"):
+		# Both direct and receiver calls accept the same explicit type list.
+		explicit = text[parts.pop()]
+	if text.startswith(b"@"):
+		# Only a single global identifier can precede a direct call.
+		if len(parts) == 1:
+			# Preserve quoted symbols and dotted namespaces verbatim.
+			return text[parts[0]], group, explicit
+		return None
+	for part in parts[1:]:
+		# Only storage steps can precede the final operation.
+		if text[part].startswith(b"("):
+			# A prior call has no addressable receiver path.
+			raise ValueError("chained receiver calls are unsupported")
+		if not text[part].startswith((b".", b"[")):
+			# Exclude whole assignments and native instruction operands.
+			return None
+	if re.search(rb"\.\w+$", text[parts[-1]]):
+		# A dotted SSA root can contain the final operation in the same token.
+		return text[:parts[-1].stop], group, explicit
 	return None
 
 
@@ -972,14 +990,57 @@ class Function:
 		# Unknown SSA results, raw instructions and untyped literals give no evidence.
 		return self.ssa.get(text)
 
+	def receiver(self, path):
+		"""Discover a canonical owner and adapt the first operand without effects."""
+		value, _, operation = path.rpartition(b".")
+		actual = self.evidence(value)
+		owner = actual
+		if actual and actual.kind == "pointer":
+			# One typed pointer may already denote the referenced object.
+			owner = actual.element
+		if not owner or not owner.llvm or not owner.llvm.startswith(b"%"):
+			# Opaque pointers and deeper indirection require an explicit interpretation.
+			raise ValueError(f"unknown receiver owner for {value!r}")
+		name = b"@" + owner.llvm[1:].lower() + b"." + operation
+		signature = self.calls.get(name)
+		if not signature or not signature["args"]:
+			# Look up exactly one conventional function with a receiver parameter.
+			raise ValueError(f"missing receiver signature for {name!r}")
+		first = signature["args"][0]
+		formal = first["type"]
+		if first["mode"] == b"&ref" and actual.kind != "pointer":
+			# Borrow only stable storage, never a temporary copy of an SSA aggregate.
+			if not (value.startswith(b"~") or indexed(value)):
+				# A writable reference must reach the original object.
+				raise ValueError(f"receiver requires storage for {name!r}")
+			value = b"&" + value
+			actual = self.types.address_type(actual)
+		if first["mode"] != b"&ref":
+			# Value parameters never take an implicit address or dereference a pointer.
+			if (formal.kind == "pointer") != (actual.kind == "pointer"):
+				# Pointer-to-value conversion needs an explicit storage step.
+				raise ValueError(f"incompatible receiver for {name!r}")
+			if formal.kind == "pointer":
+				# A typed pointer formal must identify the same immediate owner.
+				formal = formal.element
+		if not formal or formal.llvm != owner.llvm:
+			# A matching namespace alone does not establish receiver compatibility.
+			raise ValueError(f"incompatible receiver for {name!r}")
+		return name, value, actual
+
 	def call_info(self, site):
 		"""Resolve all call-local bindings before emitting the first argument."""
 		name, group, explicit = site
+		args = [group[arg] for arg in spans(group, 1, len(group) - 1, b",")]
+		receiver_type = None
+		if not name.startswith(b"@"):
+			# The receiver participates in ordinary inference and left-to-right emission.
+			name, receiver, receiver_type = self.receiver(name)
+			args.insert(0, receiver)
 		signature = self.calls.get(name)
 		if not signature or not signature["eligible"]:
 			# Native calls retain their own calling convention and ABI attributes.
 			raise ValueError(f"unavailable shorthand signature for {name!r}")
-		args = list(spans(group, 1, len(group) - 1, b","))
 		if len(args) != len(signature["abi"]):
 			# Never silently truncate extra arguments and their side effects.
 			raise ValueError(f"wrong argument count for {name!r}")
@@ -995,13 +1056,15 @@ class Function:
 				bindings[variable] = self.types.get(explicit[span])
 		elif bindings:
 			# Later arguments may supply evidence missing from an opaque earlier one.
-			for arg, param in zip(args, signature["args"]):
+			for i, (arg, param) in enumerate(zip(args, signature["args"])):
 				# Reference parameters match the address supplied by the caller.
 				formal = param["type"]
 				if param["mode"] == b"&ref":
 					# A pointer slot has one more layer than its stored pointer.
 					formal = self.types.address_type(formal)
-				match_type(formal, self.evidence(group[arg]), bindings)
+				# The receiver already supplied its normalized argument type during lookup.
+				actual = receiver_type if i == 0 and receiver_type else self.evidence(arg)
+				match_type(formal, actual, bindings)
 		for variable, actual in bindings.items():
 			# Layouts are mandatory even for variables unused in the callee body.
 			if actual is None:
@@ -1012,12 +1075,12 @@ class Function:
 
 	def call(self, site, dest=None, standalone=False):
 		"""Materialize ordinary arguments once in source order, then forward layouts."""
-		name, group, _ = site
 		signature, args, bindings, info = self.call_info(site)
+		name = signature["name"]
 		values = []
 		for arg, abi in zip(args, signature["abi"]):
 			# Finish each argument, including any nested calls, before its successor.
-			values.append(abi + b" " + self.materialize(group[arg]))
+			values.append(abi + b" " + self.materialize(arg))
 		for actual in bindings.values():
 			# Only bare caller variables forward runtime pairs. Pointers use LLVM layout.
 			values.append(b"i64 " + layout_value(actual, b"&sizeof", self.layouts))
