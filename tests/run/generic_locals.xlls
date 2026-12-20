@@ -1,0 +1,162 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Result = &type { out: ptr(i32), word: i32 }
+&generic T
+%Box = &type { data: ptr(T) }
+
+; Only the destination knows the result layout. Record that stride as a digit.
+&generic T
+define ptr(T) @obtain(ptr %raw, &ref i64 ~trace) {
+	~trace = add i64 &(mul i64 ~trace, 10), &sizeof(T)
+	&ret %raw
+}
+
+; The enclosing annotated return completes the nested result through identity.
+define ptr(i16) @small(ptr %raw, &ref i64 ~trace) {
+	&ret @identity(@obtain(%raw, &~trace))
+}
+
+; A pointer result and argument share one binding.
+&generic T
+define ptr(T) @identity(ptr(T) %p) {
+	&ret %p
+}
+
+; A later informative argument supplies the missing type of the earlier call.
+&generic T
+define ptr(T) @first(ptr(T) %p, ptr(T) %hint) {
+	&ret %p
+}
+
+; Append nine to the trace after the first argument has been captured.
+define ptr(i32) @later(ptr(i32) %p, &ref i64 ~trace) {
+	~trace = add i64 &(mul i64 ~trace, 10), 9
+	&ret %p
+}
+
+; Resolve the result through a generic receiver and forward the caller layout.
+&generic T
+define ptr(T) @box.front(&ref %Box(T) ~box) {
+	&ret @identity(~box.data)
+}
+
+; A pointer output field supplies evidence for the nested input producer.
+&generic T
+define void @publish(ptr(T) %p, &ref ptr(T) ~out) {
+	~out = %p
+	&ret
+}
+
+; Expose the chosen layout without reading the provisional literal address.
+&generic T
+define ptr(T) @hint(ptr(T) %literal, &ref i64 ~size) {
+	~size = &sizeof(T)
+	&ret null
+}
+
+; Mark the evaluation point of a storage index and select the only slot.
+define i64 @index(&ref i64 ~trace) {
+	~trace = add i64 &(mul i64 ~trace, 10), 8
+	&ret 0
+}
+
+; A nested result has independent evidence for each type argument.
+&generic A, B
+%Pair = &type { left: ptr(A), right: ptr(B) }
+
+; The first pointer can be known while the second waits for context.
+&generic A, B
+define %Pair(A, B) @pair(ptr(A) %a, ptr(B) %b) {
+	&ret zeroinitializer
+}
+
+; The first argument defaults to bytes unless the pair supplies a stronger type.
+&generic T, U
+define i64 @width(ptr(T) %hint, %Pair(T, U) %pair, ptr(U) %other) {
+	&ret &sizeof(T)
+}
+
+; Observe typed locals, immediate destinations and once-only argument evaluation.
+define i32 @main() {
+	~result: %Result = zeroinitializer
+	~result.word = 40
+	~trace: i64 = 0
+	~word = ~result.word
+	~address = &~word
+	&ref ~alias = ~address
+	; An assignment inside a nested scope must update the visible binding.
+	&if true {
+		~word = add i32 ~word, 1
+	}
+	~alias = add i32 ~alias, 1
+	; The inferred reference must alias the object while the field stays independent.
+	&if icmp ne i32 ~word, 42 { &ret 1 }
+	; The initial read was a by-value snapshot.
+	&if icmp ne i32 ~result.word, 40 { &ret 2 }
+	%ssa: i32 = add i32 ~word, 0
+	~copied = %ssa
+	~box: %Box(i32) = zeroinitializer
+	~box.data = &~copied
+	~front = ~box.front()
+	; The inferred pointer retains the substituted element annotation.
+	&if icmp ne i32 ~front[], 42 { &ret 3 }
+	~result.out = @obtain(~front, &~trace)
+	%typed: ptr(i32) = @obtain(~result.out, &~trace)
+	~slot: ptr(i32) = @obtain(%typed, &~trace)
+	; All three immediate destinations independently establish i32.
+	&if icmp ne i64 ~trace, 444 { &ret 4 }
+	~trace = 0
+	~selected = @first(@obtain(~slot, &~trace), @later(~slot, &~trace))
+	; Later evidence must not execute its producer early or twice.
+	&if icmp ne i64 ~trace, 49 { &ret 5 }
+	@publish(@obtain(~selected, &~trace), &~result.out)
+	; Inference from the output field completes the earlier result-only call.
+	&if icmp ne i64 ~trace, 494 { &ret 6 }
+	~short: i16 = 7
+	~small = @small(&~short, &~trace)
+	; The return annotation propagates through the enclosing generic call.
+	&if icmp ne i64 ~trace, 4942 { &ret 7 }
+	; A known call supplies enough evidence for the new pointer binding.
+	&if icmp ne i16 ~small[], 7 { &ret 8 }
+	~trace = 0
+	~slots: [1 x ptr(i32)]
+	~slots[@index(&~trace)] = @obtain(~selected, &~trace)
+	; The destination index runs once before the result-only call.
+	&if icmp ne i64 ~trace, 84 { &ret 16 }
+	&ref ~entry = &~slots[@index(&~trace)]
+	; Inference of the pointer slot must not run its index a second time.
+	&if icmp ne i64 ~trace, 848 { &ret 17 }
+	; A single-object reference retains the pointer stored in the indexed slot.
+	&if icmp ne i32 ~entry[], 42 { &ret 18 }
+	~size = &sizeof(i32)
+	~default = @identity(@hint(&z"x", &~size))
+	; An unconstrained byte string defaults to a byte pointer.
+	&if icmp ne i64 ~size, 1 { &ret 9 }
+	~result.out = @identity(@hint(&z"x", &~size))
+	; The known output field takes precedence over that provisional default.
+	&if icmp ne i64 ~size, 4 { &ret 10 }
+	~chosen = @first(@hint(&z"x", &~size), &~short)
+	; Strong evidence from a later argument overrides the nested byte default.
+	&if icmp ne i64 ~size, 2 { &ret 15 }
+	~mixed = @width(&z"x", @pair(&~word, &z"y"), &~short)
+	; A provisional sibling cannot demote the known i32 component.
+	&if icmp ne i64 ~mixed, 4 { &ret 19 }
+	~partial = @width(&z"x", @pair(&~word, null), &~short)
+	; An unresolved sibling must also retain the first component's evidence.
+	&if icmp ne i64 ~partial, 4 { &ret 20 }
+	~flag = true
+	~byte = '*'
+	~text = &"x"
+	~slice = &s"ok"
+	; Verify the scalar and string defaults on actual loads.
+	&if !~flag { &ret 11 }
+	; An inferred character uses one byte.
+	&if icmp ne i8 ~byte, 42 { &ret 12 }
+	; The zero-terminated literal supplies a typed byte pointer.
+	&if icmp ne i8 ~text[], 'x' { &ret 13 }
+	%len = extractvalue { ptr, i64 } ~slice, 1
+	; A slice defaults to an anonymous aggregate.
+	&if icmp ne i64 %len, 2 { &ret 14 }
+	&ret ~selected[]
+}

@@ -146,6 +146,7 @@ class Type(NamedTuple):
 	children: tuple = ()
 	count: Optional[int] = None
 	simple: bool = True
+	partial: bool = False
 
 	def variables(self, inline=False):
 		"""Find variable leaves, optionally following only layout-dependent edges."""
@@ -230,7 +231,7 @@ class Types:
 		bindings.update(zip(names, receiver.children))
 		return self.substitute(field, bindings)
 
-	def substitute(self, info, bindings):
+	def substitute(self, info, bindings, discover=False):
 		"""Apply one simultaneous substitution to the managed field or result."""
 		if info.source in bindings:
 			# Captured subtrees belong to the caller, even when variable names overlap.
@@ -238,13 +239,16 @@ class Types:
 		if not bindings or not info.children:
 			# Native leaves and opaque pointers keep their spelling.
 			return info
-		if info.kind == "application" and any(bindings.get(v, True) is None for v in info.variables()):
+		if not discover and info.kind == "application" and any(bindings.get(v, True) is None for v in info.variables()):
 			# A partially known application loses all arguments at an erased base.
 			return self.get(info.llvm)
 		children = []
 		for child in info.children:
 			# Visit every position that contributed evidence, including native wrappers.
-			children.append(self.substitute(child, bindings))
+			children.append(self.substitute(child, bindings, discover))
+		if discover and any(child is None or child.partial for child in children):
+			# Retain known siblings for matching only. Never cache or emit a partial type.
+			return info._replace(children=tuple(children), partial=True)
 		if tuple(children) == info.children:
 			# Reuse unchanged syntax and its original formatting.
 			return info
@@ -731,8 +735,10 @@ def match_type(formal, actual, bindings):
 		# Unknown operands leave all variables available for later evidence.
 		return
 	if formal.source in bindings:
-		# At a variable even an opaque pointer is a complete, sized subtree.
-		bindings[formal.source] = actual
+		# Capturing a whole subtree requires every component, even during discovery.
+		if not actual.partial:
+			# An opaque pointer is complete, unlike a still unknown pointee variable.
+			bindings[formal.source] = bindings[formal.source] or actual
 		return
 	if formal.kind == "application" and formal.llvm != actual.llvm:
 		# Different named headers cannot supply one another's arguments.
@@ -765,7 +771,7 @@ class Function:
 		self.fields = fields
 		self.calls = calls
 		self.literals = literals
-		self.result = item["result"].llvm
+		self.result = item["result"]
 		self.blocks = []
 		self.open = True
 		self.counter = 0
@@ -951,7 +957,7 @@ class Function:
 		info, address = slot
 		if info.source not in self.layouts:
 			# Fixed values still materialize the RHS before an ordinary store.
-			return self.store(slot, self.materialize(rhs))
+			return self.store(slot, self.materialize(rhs, expected=info))
 		if not (rhs.startswith(b"~") or indexed(rhs)):
 			# An erased initializer needs existing typed storage.
 			raise ValueError("expected an erased storage source")
@@ -969,31 +975,56 @@ class Function:
 		info, address = slot
 		return b"store " + info.llvm + b" " + value + b", ptr " + address
 
-	def evidence(self, text):
-		"""Discover annotated argument types without executing calls or indices."""
+	def literal_type(self, text):
+		"""Default only literals with a standalone representation."""
+		if text in (b"true", b"false"):
+			# Boolean literals have a one-bit representation.
+			return self.types.get(b"i1")
+		if text.startswith(b"'"):
+			# A character defaults to a single byte outside a typed context.
+			return self.types.get(b"i8")
+		if text.startswith((b'&"', b'&z"')):
+			# The trailing zero belongs to the byte backing storage.
+			return self.types.get(b"ptr(i8)")
+		if text.startswith(b'&s"'):
+			# Named string records still require an explicit annotation.
+			return self.types.get(b"{ ptr(i8), i64 }")
+		return None
+
+	def evidence(self, text, discover=False):
+		"""Return independent evidence and a fallback for any defaulted components."""
 		site = bare_call(text)
 		if site:
 			# Nested calls have independent bindings and a substituted return type.
-			return self.call_info(site)[-1]
+			return self.call_info(site, discover=discover)[-2:]
 		if text.startswith(b"&("):
 			# A wrapped call supplies evidence just like a direct call.
 			inner = pieces(text, 2, len(text) - 1)
-			return self.evidence(text[inner[0].start:inner[-1].stop])
+			return self.evidence(text[inner[0].start:inner[-1].stop], discover)
 		if text.startswith((b"&~", b"&%")):
 			# An address preserves the selected object's entire pointer depth.
 			info, _ = self.resolve(text[1:], inspect=True)
-			return self.types.address_type(info)
+			return self.types.address_type(info), None
 		if text.startswith(b"~") or indexed(text):
 			# A storage read has the selected type without emitting its load.
 			info, _ = self.resolve(text, inspect=True)
-			return info
-		# Unknown SSA results, raw instructions and untyped literals give no evidence.
-		return self.ssa.get(text)
+			return info, None
+		if text.startswith((b"&sizeof", b"&alignof")):
+			# Both forwarded and concrete layout queries produce i64.
+			return self.types.get(b"i64"), None
+		if text in self.ssa:
+			# Source annotations and earlier snapshots take precedence over defaults.
+			return self.ssa[text], None
+		default = self.literal_type(text)
+		if discover:
+			# Delay literal choices until the enclosing call has its strong evidence.
+			return None, default
+		return default, None
 
 	def receiver(self, path):
 		"""Discover a canonical owner and adapt the first operand without effects."""
 		value, _, operation = path.rpartition(b".")
-		actual = self.evidence(value)
+		actual, _ = self.evidence(value)
 		owner = actual
 		if actual and actual.kind == "pointer":
 			# One typed pointer may already denote the referenced object.
@@ -1028,7 +1059,14 @@ class Function:
 			raise ValueError(f"incompatible receiver for {name!r}")
 		return name, value, actual
 
-	def call_info(self, site):
+	def argument_type(self, param):
+		"""Normalize reference parameters to the address supplied by a caller."""
+		if param["mode"] == b"&ref":
+			# Views decay to element pointers while pointer slots add one level.
+			return self.types.address_type(param["type"])
+		return param["type"]
+
+	def call_info(self, site, expected=None, discover=False):
 		"""Resolve all call-local bindings before emitting the first argument."""
 		name, group, explicit = site
 		args = [group[arg] for arg in spans(group, 1, len(group) - 1, b",")]
@@ -1055,32 +1093,52 @@ class Function:
 				# Interpret the entire supplied type in the caller's context.
 				bindings[variable] = self.types.get(explicit[span])
 		elif bindings:
-			# Later arguments may supply evidence missing from an opaque earlier one.
+			# Discover independent evidence before completing nested calls.
+			defaults = []
 			for i, (arg, param) in enumerate(zip(args, signature["args"])):
-				# Reference parameters match the address supplied by the caller.
-				formal = param["type"]
-				if param["mode"] == b"&ref":
-					# A pointer slot has one more layer than its stored pointer.
-					formal = self.types.address_type(formal)
-				# The receiver already supplied its normalized argument type during lookup.
-				actual = receiver_type if i == 0 and receiver_type else self.evidence(arg)
+				# Receiver lookup has already discovered its normalized type.
+				formal = self.argument_type(param)
+				if i == 0 and receiver_type:
+					# A receiver always denotes an already typed object.
+					actual, fallback = receiver_type, None
+				else:
+					# Inspect nested calls without demanding unresolved layouts yet.
+					actual, fallback = self.evidence(arg, discover=True)
 				match_type(formal, actual, bindings)
+				if fallback is not None:
+					# A nested default must yield to later arguments and destinations.
+					defaults.append((formal, fallback))
+			match_type(signature["result"], expected, bindings)
+			if discover:
+				# Project independent evidence before defaults fill any remaining holes.
+				strong = self.types.substitute(signature["result"], bindings, discover=True)
+			for formal, default in defaults:
+				# Fill only the still-missing components of the caller's bindings.
+				match_type(formal, default, bindings)
+			if discover:
+				# Partial trees stop here. Emission requires a complete layout for each variable.
+				fallback = None
+				if defaults:
+					# A parent may need a default from just one component of the result.
+					fallback = self.types.substitute(signature["result"], bindings, discover=True)
+				return signature, args, bindings, strong, fallback
 		for variable, actual in bindings.items():
 			# Layouts are mandatory even for variables unused in the callee body.
 			if actual is None:
 				# Fail before caller state changes or an incomplete LLVM call is emitted.
 				raise ValueError(f"missing layout for {variable!r} in {name!r}")
 		result = self.types.substitute(signature["result"], bindings)
-		return signature, args, bindings, result
+		return signature, args, bindings, result, None
 
-	def call(self, site, dest=None, standalone=False):
+	def call(self, site, dest=None, standalone=False, expected=None):
 		"""Materialize ordinary arguments once in source order, then forward layouts."""
-		signature, args, bindings, info = self.call_info(site)
+		signature, args, bindings, info, _ = self.call_info(site, expected)
 		name = signature["name"]
 		values = []
-		for arg, abi in zip(args, signature["abi"]):
-			# Finish each argument, including any nested calls, before its successor.
-			values.append(abi + b" " + self.materialize(arg))
+		for arg, param in zip(args, signature["args"]):
+			# The immediate parameter is now known, including any later evidence.
+			target = self.types.substitute(self.argument_type(param), bindings)
+			values.append(param["abi"] + b" " + self.materialize(arg, expected=target))
 		for actual in bindings.values():
 			# Only bare caller variables forward runtime pairs. Pointers use LLVM layout.
 			values.append(b"i64 " + layout_value(actual, b"&sizeof", self.layouts))
@@ -1098,12 +1156,12 @@ class Function:
 			dest = self.fresh()
 		return self.emit(line, dest, info)
 
-	def materialize(self, text, dest=None):
+	def materialize(self, text, dest=None, expected=None):
 		"""Emit one value before its consumer, using a requested SSA name for snapshots."""
 		site = bare_call(text)
 		if site:
 			# Resolve shorthand before treating a global name as a constant address.
-			return self.call(site, dest)
+			return self.call(site, dest, expected=expected)
 		if dest and text.startswith((b"&sizeof", b"&alignof")):
 			# Named queries need an instruction even when the layout is already an SSA value.
 			query = _atom.match(text)[0]
@@ -1128,7 +1186,7 @@ class Function:
 		elif text.startswith(b"&("):
 			# Trim comments around the nested call or instruction before dispatch.
 			inner = pieces(text, 2, len(text) - 1)
-			return self.materialize(text[inner[0].start:inner[-1].stop], dest)
+			return self.materialize(text[inner[0].start:inner[-1].stop], dest, expected)
 		elif text[:1] in b"%@-+0123456789[{<" or text.startswith(b'c"') or text in (
 			b"true", b"false", b"null", b"undef", b"poison", b"zeroinitializer", b"none"
 		):
@@ -1220,17 +1278,32 @@ class Function:
 			# Skip continuation trivia after the assignment.
 			rhs = text[parts[equal + 1].start:]
 		info = None
+		reference = text.startswith(b"&ref")
 		if text[parts[1]] == b":":
 			# Both SSA annotations and storage declarations use the source type.
-			reference = text.startswith(b"&ref")
 			info = self.types.get(text[parts[2].start:parts[equal - 1].stop], reference)
 			if name.startswith(b"%") and info.source in self.layouts:
 				# Even an explicit SSA annotation cannot name an erased object.
 				raise ValueError("cannot bind an erased SSA value")
+		elif equal == 1 and name.startswith(b"~") and name not in self.storage:
+			# Only a new bare root may infer storage from its initializer.
+			info, _ = self.evidence(rhs)
 			if reference:
-				# No allocation or copy is needed for a reference.
-				self.storage[name] = info, self.materialize(rhs)
-				return b""
+				# An inferred reference selects one object from a typed address.
+				if not info or info.kind != "pointer" or not info.element:
+					# Opaque addresses require an explicit interpretation.
+					raise ValueError(f"missing reference type for {name!r}")
+				info = info.element
+			if not info or info.llvm == b"void" or info.kind == "view":
+				# Unknown instructions and ambiguous literals need annotations.
+				raise ValueError(f"missing initializer type for {name!r}")
+		if reference:
+			# Publish a single evaluated address only after completing the RHS.
+			if not info or name in self.storage:
+				# A reference declaration cannot replace an existing binding.
+				raise ValueError(f"invalid reference binding {name!r}")
+			self.storage[name] = info, self.materialize(rhs, expected=self.types.address_type(info))
+			return b""
 		if name.startswith(b"~") and info:
 			# Keep a new slot invisible until its initializer has been evaluated.
 			slot = self.allocate(info)
@@ -1249,7 +1322,7 @@ class Function:
 			return self.assign(slot, rhs)
 		if rhs.startswith((b"~", b"&(", b"&~", b"&%", b"&sizeof", b"&alignof")) or indexed(rhs) or bare_call(rhs):
 			# Use the requested name directly, retaining any inferred call annotation.
-			self.materialize(rhs, name)
+			self.materialize(rhs, name, info)
 			line = b""
 		elif info:
 			# Erase only the source annotation on an ordinary instruction.
@@ -1391,10 +1464,10 @@ class Function:
 				raise ValueError(f"{op!r} outside loop")
 		elif op == b"&ret":
 			# Use the declared return type, including erased pointer annotations.
-			line = b"ret " + self.result
+			line = b"ret " + self.result.llvm
 			if len(parts) > 1:
 				# A void return needs no operand or temporary.
-				line += b" " + self.materialize(text[parts[1].start:])
+				line += b" " + self.materialize(text[parts[1].start:], expected=self.result)
 			self.terminate(line)
 		elif op in (b"ret", b"unreachable", b"br"):
 			# Native terminators close their block after operand expansion.

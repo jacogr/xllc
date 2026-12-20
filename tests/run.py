@@ -189,6 +189,51 @@ def check_append(ir):
 		sys.exit("generic_reserve: append publication order")
 
 
+def generic_locals():
+	"""Check bounded result completion and require evidence at the declaration."""
+	ir = run_example("generic_locals", 42)
+	for call in (b"call %Pair @pair(", b"call i64 @width("):
+		# Both nested and enclosing calls must agree on both layouts for each sibling case.
+		lines = [line for line in ir.splitlines() if call in line]
+		if len(lines) != 2 or not all(re.search(rb"getelementptr \(i32,.*getelementptr \(i16,", line) for line in lines):
+			# Checking only the returned first stride could miss a wrong second binding.
+			sys.exit(f"generic_locals: inconsistent pair layouts for {call!r}")
+	expand = runpy.run_path("bootstrap/xllc.py")["expand"]
+	header = b"""
+&generic T
+declare ptr(T) @make()
+&generic T
+declare ptr(T) @identity(ptr(T))
+
+; Native arithmetic supplies no annotation for subsequent inference.
+define void @probe(ptr %opaque) {
+	%raw = add i32 1, 2
+"""
+	for statement, reason in (
+		(b"~x = @make()\n~y: ptr(i32) = ~x", "missing layout"),
+		(b"~x = @identity(@make())", "missing layout"),
+		(b"~x = 42", "missing initializer type"),
+		(b"~x = null", "missing initializer type"),
+		(b"~x = zeroinitializer", "missing initializer type"),
+		(b"~x = add i32 1, 2", "missing initializer type"),
+		(b"~x = %raw", "missing initializer type"),
+		(b"&ref ~x = %opaque", "missing reference type"),
+		(b"~x = ~x", "unknown storage"),
+		(b"~x.field = true", "unknown storage"),
+		(b"~x[0] = true", "unknown storage"),
+	):
+		# Later statements, raw operations and unknown path roots give no type.
+		try:
+			expand(header + statement + b"\nret void\n}")
+		except ValueError as error:
+			# Check the failure at discovery without relying on the assembler.
+			if reason in str(error):
+				# This case reached the expected guard.
+				continue
+			raise
+		sys.exit(f"generic_locals: accepted {statement!r}")
+
+
 def generic_receivers():
 	"""Check conventional dispatch without implicit spills or pointer conversions."""
 	ir = run_example("generic_receivers", 42)
@@ -2234,7 +2279,7 @@ def main():
 	selection = os.environ.get("TEST", "")
 	count = 0
 	for test in (plain, assembly_error, scanner, scanner_lists, managed_types, generic, generic_allocation, generic_aliases,
-		generic_reserve, generic_receivers, generic_storage, erased_errors, generic_collections,
+		generic_reserve, generic_locals, generic_receivers, generic_storage, erased_errors, generic_collections,
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
 			constants, constants_errors, native_cli, native_str, native_storage, native_source,
