@@ -4,6 +4,7 @@
 &include "../context.xlls"
 &include "../diagnostics/diagnostic.xlls"
 &include "../lib/str.xlls"
+&include "../source/scanner.xlls"
 &include "../source/source.xlls"
 &include "../source/span.xlls"
 &include "functions.xlls"
@@ -59,6 +60,38 @@ define private i1 @resolve.count(&ref %Type.Parser ~parser, &ref %Module ~module
 	&ret true
 }
 
+; Only a registered generic header gives a parenthesized suffix managed meaning.
+define private i1 @resolve.application(&ref %Type.Parser ~parser, &ref %Module ~module, &ref %Type ~typ) {
+	~parts: %Type.Parts
+	; Recover the original base and group spans without splitting quoted names.
+	&try @type.parts(&~parser, ~typ.span, &~parts)
+	~typ.llvm = @span.bytes(~parser.sources, ~parts.first[0])
+	~typ.identity = @module.find_type(&~module, ~typ.llvm)
+	~scope: ptr(%Generics) = null
+	; Native function type syntax can also start with a named return type.
+	&if icmp ne ptr ~typ.identity, null { ~scope = ~typ.identity[].generics }
+	; Leave unknown native groups entirely opaque, including their contents.
+	&if icmp eq ptr ~scope, null {
+		~typ.kind = &Type.Native
+		~typ.identity = null
+		~typ.llvm = @span.bytes(~parser.sources, ~typ.span)
+		&ret true
+	}
+	~scan: %Scanner = @scanner.init(~parser.sources, ~parser.diagnostics, @type.interior(~parts.last))
+	%outer = ~parser.managed
+	~parser.managed = true
+	%ok = @type.members(&~parser, &~typ, &~scan)
+	~parser.managed = %outer
+	@scanner.destroy(&~scan)
+	; The use site's binder scope is independent of the constructor's scope.
+	&try %ok
+	; Only a completely bare name can intentionally erase all arguments.
+	&if icmp ne i64 ~typ.len, ~scope[].len {
+		&ret @resolve.conflict(~parser.diagnostics, ~parts.last, ~scope[].site, &s"wrong_type_arity", &s"wrong number of header type arguments", &s"supply one type per declared variable or omit the parentheses for the bare header")
+	}
+	&ret true
+}
+
 ; Resolve a final occurrence bottom up. Named edges terminate at stable records,
 ; so mutually recursive definitions never recursively visit each other's fields.
 define internal i1 @resolve.type(&ref %Type.Parser ~parser, &ref %Module ~module, &ref %Type ~typ) {
@@ -66,12 +99,20 @@ define internal i1 @resolve.type(&ref %Type.Parser ~parser, &ref %Module ~module
 	&if @type.runtime_sized(&~typ) { &ret true }
 	; Both native and managed names have a definition identity.
 	&if icmp eq i32 ~typ.kind, &Type.Named {
-		~typ.identity = @module.find_type(&~module, ~typ.llvm)
+		; Only grouped names defer the choice between native syntax and a header.
+		&if icmp eq i64 ~typ.llvm.len, 0 {
+			; Parse arguments in their original declaration scope.
+			&try @resolve.application(&~parser, &~module, &~typ)
+		} &else {
+			; Bare named occurrences need only an identity.
+			~typ.identity = @module.find_type(&~module, ~typ.llvm)
+		}
+		; Unknown native groups have no managed children.
+		&if icmp eq i32 ~typ.kind, &Type.Native { &ret true }
 		; Missing names differ from opaque native definitions.
 		&if icmp eq ptr ~typ.identity, null {
 			&ret @diagnostics.error(~parser.diagnostics, ~typ.span, &s"unknown_named_type", &s"unknown named type", &s"declare this type in the module")
 		}
-		&ret true
 	}
 	; Resolve a symbolic extent before its children for source-order diagnostics.
 	&if icmp ne ptr ~typ.sequence, null {
@@ -86,6 +127,7 @@ define internal i1 @resolve.type(&ref %Type.Parser ~parser, &ref %Module ~module
 	&while icmp ult i64 ~i, ~typ.len {
 		; Resolve every annotation even when the member ABI is already known.
 		&try @resolve.type(&~parser, &~module, &~typ.children[~i])
+		~typ.has_variables = or i1 ~typ.has_variables, ~typ.children[~i].has_variables
 		~i = add i64 ~i, 1
 	}
 	; Reference views have no standalone value spelling.
@@ -95,10 +137,28 @@ define internal i1 @resolve.type(&ref %Type.Parser ~parser, &ref %Module ~module
 	&ret true
 }
 
+; Delay shorthand eligibility for named groups until constructor lookup.
+define private i1 @resolve.signature(&ref %Type.Parser ~parser, &ref %Module ~module, &ref %Function ~fn, &ref %Type ~typ) {
+	%named = icmp eq i32 ~typ.kind, &Type.Named
+	%pending = icmp eq i64 ~typ.llvm.len, 0
+	; Resolve parameter and result annotations before selecting the ABI.
+	&try @resolve.type(&~parser, &~module, &~typ)
+	; A grouped native type still requires its original LLVM calling convention.
+	&if and i1 %named, &(icmp eq i32 ~typ.kind, &Type.Native) {
+		~fn.ordinary_abi = false
+		~fn.eligible = false
+	} &elif %pending {
+		; Confirm a rewrite only after resolving grouped and symbolic children.
+		&if !@str.equal(@span.bytes(~parser.sources, ~typ.span), ~typ.llvm) { ~fn.header_rewrite = true }
+	}
+	&ret true
+}
+
 ; The expected pointers installed during collection already target final storage.
 define private i1 @resolve.function(&ref %Type.Parser ~parser, &ref %Module ~module, &ref %Function ~fn) {
+	~parser.generics = ~fn.generics
 	; Finalize the result even for a declaration without parameters.
-	&try @resolve.type(&~parser, &~module, &~fn.result)
+	&try @resolve.signature(&~parser, &~module, &~fn, &~fn.result)
 	~i: i64 = 0
 	; Freeze the declared ABI before any body is emitted.
 	&try @function.abi(&~parser, &~fn)
@@ -106,7 +166,9 @@ define private i1 @resolve.function(&ref %Type.Parser ~parser, &ref %Module ~mod
 	&while icmp ult i64 ~i, ~fn.count {
 		&ref ~arg: %Parameter = &~fn.args[~i]
 		; Object and view reference expectations share these same occurrences.
-		&try @resolve.type(&~parser, &~module, &~arg.typ)
+		&try @resolve.signature(&~parser, &~module, &~fn, &~arg.typ)
+		; Synthesized reference roots predate resolution of forward applications.
+		&if icmp eq i32 ~arg.passing, &Passing.Reference { ~arg.expected[].has_variables = ~arg.typ.has_variables }
 		; Only a direct operand inherits the resolved object spelling.
 		&if icmp eq i32 ~arg.passing, &Passing.Direct { ~arg.abi = ~arg.typ.llvm }
 		~i = add i64 ~i, 1
@@ -170,6 +232,7 @@ define private i1 @resolve.declaration(&ref %Type.Parser ~parser, &ref %Module ~
 	; Each field is a root, independent of uses of this definition elsewhere.
 	&if icmp eq i32 ~item.kind, &Decl.Type {
 		&ref ~def: %TypeDef = ~item.type_def
+		~parser.generics = ~def.generics
 		~i: i64 = 0
 		; Native definitions have no managed field entries.
 		&while icmp ult i64 ~i, ~def.count {
@@ -184,6 +247,10 @@ define private i1 @resolve.declaration(&ref %Type.Parser ~parser, &ref %Module ~
 	&ref ~fn: %Function = ~item.function
 	; Compare only completed interfaces with all dependent counts available.
 	&try @resolve.function(&~parser, &~module, &~fn)
+	; Managed signatures require the body opener on the final header line.
+	&if and i1 ~fn.split_body, ~fn.header_rewrite {
+		&ret @function.missing_body(~parser.diagnostics, ~item.name_span)
+	}
 	~first: ptr(%Function) = ~item.function
 	; Later declarations can refer to a definition or an earlier prototype.
 	&if icmp ne i64 %id, -1 {

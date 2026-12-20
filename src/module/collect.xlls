@@ -93,11 +93,6 @@ define private i1 @collect.add(&ref %Context ~ctx, &ref %Head ~head, i32 %kind, 
 	&ret @module.add(&~ctx.module, &~ctx.arena, %kind, %text, %name, ~head.full, ~header, ~body)
 }
 
-; Report both a missing definition body and a misplaced managed opener.
-define private i1 @collect.missing_body(&ref %Context ~ctx, %Span %name) {
-	&ret @diagnostics.error(&~ctx.diagnostics, %name, &s"missing_function_body", &s"missing function body", &s"open the body with '{' on the final header line")
-}
-
 ; Bound the signature before collecting its types independently of the body.
 define private i1 @collect.function(&ref %Context ~ctx, &ref %Head ~head, i1 %definition) {
 	; A return type must precede the global name and its parenthesized arguments.
@@ -122,7 +117,7 @@ define private i1 @collect.function(&ref %Context ~ctx, &ref %Head ~head, i1 %de
 		%before = icmp ult i64 ~head.body.start, ~head.parameters.end
 		%partial = icmp ne i64 ~head.body.end, ~head.full.end
 		&if or i1 %before, %partial {
-			&ret @collect.missing_body(&~ctx, ~head.name)
+			&ret @function.missing_body(&~ctx.diagnostics, ~head.name)
 		}
 		~body = ~head.body
 	}
@@ -144,10 +139,8 @@ define private i1 @collect.function(&ref %Context ~ctx, &ref %Head ~head, i1 %de
 	&try %ok
 	; Even unused generic parameters require the hidden layout suffix.
 	&if icmp ne ptr ~fn.generics, null { ~fn.header_rewrite = true }
-	; Managed headers must open their body on the final logical header line.
-	&if and i1 ~head.split_body, ~fn.header_rewrite {
-		&ret @collect.missing_body(&~ctx, ~head.name)
-	}
+	; A grouped name can require header edits only after forward resolution.
+	~fn.split_body = ~head.split_body
 	&ret true
 }
 

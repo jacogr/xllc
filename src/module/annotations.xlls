@@ -113,6 +113,15 @@ define internal i1 @annotation.unpack(&ref %FunctionEmitter ~work, &ref %Edits ~
 	; Only horizontal trivia can separate the two identifiers.
 	&while icmp ult i64 ~pos, ~scan.end {
 		%byte = ~scan.data[~pos]
+		; A grouped header annotation belongs to the explicit type before the SSA name.
+		&if icmp eq i8 %byte, '(' {
+			~group: %Span
+			; Balanced arguments may contain nested groups, comments and commas.
+			&try @path.group(&~scan, &~group)
+			~token.span.end = ~group.end
+			~pos = ~scan.pos
+			&continue
+		}
 		; A following local makes the first identifier an explicit named type.
 		&if icmp eq i8 %byte, '%' {
 			~explicit = ~token.span

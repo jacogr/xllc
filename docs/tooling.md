@@ -91,7 +91,7 @@ Generic functions and managed types add an ordered `generics` array. Each entry 
 
 ### Source types
 
-Each descriptor has a `kind` and `range`. The `spelling` preserves the occurrence's source text. A `named` reference uses its declaration's `name` and adds `spelling` only for a different use-site spelling. Traversal stops there, including for recursive types. A distinct lowered value type adds `llvm`. A reference view has no standalone lowered value.
+Each descriptor has a `kind` and `range`. The `spelling` preserves the occurrence's source text. A `named` reference uses its declaration's `name` and adds `spelling` only for a different use-site spelling. A named application adds an ordered `arguments` array of type descriptors with their own ranges. Traversal stops at the constructor identity and never follows recursive field definitions. A distinct lowered value type adds `llvm`. A reference view has no standalone lowered value.
 
 - `variable` identifies a use of a declaration-local parameter by its spelling and has no standalone LLVM type.
 - `native` retains a primitive or opaque inline spelling.

@@ -1,0 +1,67 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+target datalayout = "e-p:64:64-i64:64"
+
+; Resolve a forward constructor and keep nested applications in source order.
+&generic K, V
+%Map = &type { pair: %Pair(V, K), nested: %Pair(%Pair(K, V), i64), fixed: %Pair(i16, i32) }
+
+; The same record layout covers pointers, headers and recursive links.
+&generic T, U
+%Pair = &type { items: [2 x ptr(T)], other: ptr(U), next: ptr(%Pair(T, U)) }
+
+; A bare by-value consumer sees only the fixed header.
+define i64 @stride(%Pair %pair) {
+	&ret &sizeof(%Pair)
+}
+
+; Erase a dependent application as a whole but keep the fixed field typed.
+define i32 @read_fixed(&ref %Map ~map) {
+	; Even a nested dependent application can pass to the bare base.
+	&if icmp ne i64 &(@stride(~map.nested)), 32 { &ret 1 }
+	&ret ~map.fixed.other[]
+}
+
+; Return an applied header with the variables in the opposite order.
+&generic K, V
+define %Pair(V, K) @swap(&ref %Map(K, V) ~map) {
+	&ret ~map.pair
+}
+
+; Direct argument unpacking must restore the inner pointer annotation.
+define i32 @read(&unpack %Pair(i16, i32) %pair) {
+	&ret %pair.other[]
+}
+
+; Infer the full inner application and measure its header, never its contents.
+&generic T
+define i64 @measure(&ref %Pair(T, i64) ~pair) {
+	&ret &sizeof(T)
+}
+
+; Keep the typed caller intact across bare and instantiated operations.
+define i32 @main() {
+	~map: %Map(i16, ptr(i32)) = zeroinitializer
+	~answer: i32 = 42
+	~slot: ptr(i32) = &~answer
+	~key: i16 = 7
+	~map.pair.items[1] = &~slot
+	~map.pair.other = &~key
+	~map.pair.next = &~map.pair
+	~map.fixed.other = &~answer
+	; A concrete sibling survives direct reference erasure.
+	&if icmp ne i32 &(@read_fixed(&~map)), 42 { &ret 2 }
+	; A typed field can supply nested arguments without touching its contents.
+	&if icmp ne i64 &(@measure(&~map.nested)), 32 { &ret 3 }
+	; One application occupies exactly the same bytes as its base.
+	&if icmp ne i64 &sizeof(%Pair(i8, i16)), 32 { &ret 4 }
+	%copy = @swap(&~map)
+	; An explicit local application must agree with the substituted result.
+	&unpack %Pair(ptr(i32), i16) %copy
+	; Recursive lookup must instantiate the next link one step at a time.
+	&if icmp ne i16 %copy.next[].other[], 7 { &ret 5 }
+	; A counted pointer array preserves both element indirections.
+	&if icmp ne i32 ~map.pair.items[1][][], 42 { &ret 6 }
+	&ret @read(~map.fixed)
+}

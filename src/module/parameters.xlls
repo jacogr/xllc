@@ -9,6 +9,7 @@
 &include "functions.xlls"
 &include "module.xlls"
 &include "section.xlls"
+&include "substitution.xlls"
 &include "type.xlls"
 &include "typedef.xlls"
 
@@ -106,8 +107,11 @@ define internal i1 @ssa.unpack(&ref %FunctionEmitter ~work, &ref %Section ~out, 
 		~result: %Str
 		; The result spelling must remain stable through later scratch writes.
 		&try @ssa.field(&~work, %base, ~field.name, &~result)
+		~annotation: ptr(%Type)
+		; Unpacking retains exactly the same annotation as a storage selection.
+		&try @type.field(&~work, &~typ, &~field, %site, &~annotation)
 		; Check earlier definitions before staging this extraction.
-		&try @ssa.define(&~work, ~result, &~field.typ, %site, &Definition.Unpacked)
+		&try @ssa.define(&~work, ~result, ~annotation, %site, &Definition.Unpacked)
 		~work.scratch.len = 0
 		; Keep the aggregate itself available for later uses.
 		&try @buffer.append(&~work.scratch, ~result)

@@ -7,6 +7,7 @@
 &include "emitter.xlls"
 &include "functions.xlls"
 &include "type.xlls"
+&include "typedef.xlls"
 
 &const Substitution.MaxDepth = 64
 &const Substitution.MaxNodes = 65536
@@ -18,11 +19,37 @@ define private i1 @substitution.copy(&ref %FunctionEmitter ~work, &ref %Substitu
 		~out = ~source
 		&ret true
 	}
+	; A bare receiver has no argument list. Drop dependent applications as
+	; a whole, or erase just the pointer whose immediate pointee is missing.
+	&if icmp ne ptr ~env.header, null {
+		; An applied receiver supplies every ordinal, including caller variables.
+		&if icmp eq i64 ~env.header[].len, 0 {
+			~erase: i1 = icmp eq i32 ~source.kind, &Type.Named
+			; Only a dependent pointer can lose its immediate element.
+			&if icmp eq i32 ~source.kind, &Type.Pointer {
+				~erase = icmp eq i32 ~source.children[].kind, &Type.Variable
+			}
+			; The fixed outer structure and all concrete siblings remain intact.
+			&if ~erase {
+				~out = ~source
+				~out.has_variables = false
+				~out.len = 0
+				~out.children = null
+				&ret true
+			}
+		}
+	}
 	; Simultaneous substitution stops at the supplied root, even for nested calls.
 	&if icmp eq i32 ~source.kind, &Type.Variable {
 		; Ordinals identify slots only within the declaration that owns them.
 		&if @generic.owns(~env.scope, ~source.variable) {
-			~out = ~env.args[~source.variable[].ordinal].typ[]
+			; Field arguments already live in the resolved receiver's child array.
+			&if icmp ne ptr ~env.header, null {
+				~out = ~env.header[].children[~source.variable[].ordinal]
+			} &else {
+				; Direct calls retain their evidence in declaration order.
+				~out = ~env.args[~source.variable[].ordinal].typ[]
+			}
 			&ret true
 		}
 		~out = ~source
@@ -60,4 +87,14 @@ define internal i1 @type.substitute(&ref %FunctionEmitter ~work, &ref %Substitut
 	; The function arena owns the root and every rebuilt child array.
 	&try icmp ne ptr ~out, null
 	&ret @substitution.copy(&~work, &~env, &~source, ~out, 0)
+}
+
+; Select a field through the same simultaneous substitution as a call result.
+define internal i1 @type.field(&ref %FunctionEmitter ~work, &ref %Type ~header, &ref %Field ~field, %Span %site, &ref ptr(%Type) ~out) {
+	~env: %Substitution = zeroinitializer
+	~env.scope = ~header.identity[].generics
+	~env.header = &~header
+	~env.site = %site
+	~env.remaining = &Substitution.MaxNodes
+	&ret @type.substitute(&~work, &~env, &~field.typ, &~out)
 }

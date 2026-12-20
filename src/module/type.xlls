@@ -190,7 +190,11 @@ define internal i1 @type.lower(&ref %Type.Parser ~parser, &ref %Type ~out) {
 		~i = add i64 ~i, 1
 	}
 	; The original source slice already describes every unchanged child.
-	&if !~changed { &ret true }
+	&if !~changed {
+		; A deferred native group may have resolved without any managed edits.
+		~out.llvm = @span.bytes(~parser.sources, ~out.span)
+		&ret true
+	}
 	~parser.scratch.len = 0
 	~gap: %Span = ~out.span
 	; Substitute only the count token, preserving surrounding trivia.
@@ -255,8 +259,8 @@ define internal i1 @type.fixed_member(&ref %Type.Parser ~parser, &ref %Type ~typ
 	&ret true
 }
 
-; Count and fill a fixed array for inline struct members in declaration order.
-define private i1 @type.members(&ref %Type.Parser ~parser, &ref %Type ~out, &ref %Scanner ~scan) {
+; Inline members and constructor arguments share an ordered, balanced list.
+define internal i1 @type.members(&ref %Type.Parser ~parser, &ref %Type ~out, &ref %Scanner ~scan) {
 	; Nested aggregates remain single members on both traversals.
 	&try @type.count_list(&~scan, &~out.len)
 	; An empty struct borrows its original spelling and owns no member array.
@@ -272,11 +276,16 @@ define private i1 @type.members(&ref %Type.Parser ~parser, &ref %Type ~out, &ref
 		&try @scanner.element(&~scan, &~member)
 		; A struct member cannot be an unbounded reference view.
 		&try @type.parse(&~parser, ~member, false, &~out.children[~i])
-		; Inline fields must preserve the layout of the aggregate.
-		&try @type.fixed_member(&~parser, &~out.children[~i])
+		; Constructor arguments describe a layout without occupying inline storage.
+		&if icmp eq i32 ~out.kind, &Type.Aggregate {
+			; Inline fields must preserve the layout of the aggregate.
+			&try @type.fixed_member(&~parser, &~out.children[~i])
+		}
 		~out.has_variables = or i1 ~out.has_variables, ~out.children[~i].has_variables
 		~i = add i64 ~i, 1
 	}
+	; A named application already has its single base spelling.
+	&if icmp eq i32 ~out.kind, &Type.Named { &ret true }
 	&ret @type.lower(&~parser, &~out)
 }
 
@@ -439,6 +448,17 @@ define internal i1 @type.parse(&ref %Type.Parser ~parser, %Span %range, i1 %refe
 		&if icmp eq i64 ~parts.len, 1 { ~out.kind = &Type.Pointer }
 		&ret true
 	}
+	; Defer possible applications until forward constructors are registered.
+	&if and i1 &(icmp eq i8 %first.data[0], '%'), &(icmp eq i64 ~parts.len, 2) {
+		%suffix = @span.bytes(~parser.sources, ~parts.last)
+		&unpack %suffix
+		; Unrelated multi-token LLVM types retain their complete spelling.
+		&if icmp eq i8 %suffix.data[0], '(' {
+			~out.kind = &Type.Named
+			~out.llvm = zeroinitializer
+			&ret true
+		}
+	}
 	; Multi-unit native syntax is outside the managed wrappers.
 	&if icmp ne i64 ~parts.len, 1 { &ret true }
 	; Reserve uppercase identifiers only in managed positions.
@@ -552,9 +572,10 @@ define private i1 @type.walk(&ref %Type ~left, &ref %Type ~right, ptr(%Generics)
 		&try @generic.owns(~b, ~right.variable)
 		&ret icmp eq i64 ~left.variable[].ordinal, ~right.variable[].ordinal
 	}
-	; Named identities terminate recursive structures without visiting fields.
+	; Compare constructor identity and arguments without descending into fields.
 	&if icmp eq i32 ~left.kind, &Type.Named {
-		&ret icmp eq ptr ~left.identity, ~right.identity
+		; Distinct headers never agree even if their LLVM layouts coincide.
+		&try icmp eq ptr ~left.identity, ~right.identity
 	}
 	; Native leaves retain their exact LLVM spellings.
 	&if icmp eq i32 ~left.kind, &Type.Native { &ret @str.equal(~left.llvm, ~right.llvm) }
@@ -643,6 +664,17 @@ define internal i1 @type.scalar(&unpack %Str %word) {
 	&ret @str.equal(%word, &s"ppc_fp128")
 }
 
+; A bare named destination can forget an application of this exact constructor.
+define private i1 @type.base(&ref %Type ~left, &ref %Type ~right) {
+	; Never erase another pointer layer or an aggregate member.
+	&try icmp eq i32 ~left.kind, &Type.Named
+	; Only a bare destination can discard arguments.
+	&try icmp eq i64 ~left.len, 0
+	; The incoming value must be a header of the same declaration.
+	&try icmp eq i32 ~right.kind, &Type.Named
+	&ret icmp eq ptr ~left.identity, ~right.identity
+}
+
 ; Assignment and inference relax opaque pointers only at the operand boundary.
 define internal i1 @type.accept(&ref %Type ~left, &ref %Type ~right, ptr(%Generics) ~scope, ptr(%TypeArgument) ~args, %Span %origin) {
 	; Unknown SSA results defer checking until LLVM verification.
@@ -654,6 +686,11 @@ define internal i1 @type.accept(&ref %Type ~left, &ref %Type ~right, ptr(%Generi
 	&if %pointers {
 		; Either side may provide the missing outer annotation.
 		&if or i1 &(icmp eq i64 ~left.len, 0), &(icmp eq i64 ~right.len, 0) { &ret true }
+		; Exactly one direct pointer or reference may reach the bare base.
+		&if @type.base(~left.children, ~right.children) { &ret true }
+	} &elif @type.base(&~left, &~right) {
+		; By-value erasure leaves the original caller annotation intact.
+		&ret true
 	}
 	&ret @type.walk(&~left, &~right, ~scope, null, ~args, %origin)
 }
