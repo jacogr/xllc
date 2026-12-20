@@ -138,6 +138,49 @@ def generic_allocation():
 	run_example("allocation", 0, "tests/fixtures/pilot")
 
 
+def generic_aliases():
+	"""Check transparent signatures, native SSA names and definition cycles."""
+	ir = run_example("generic_aliases", 42)
+	if b"&alias" in ir or re.search(rb"%(Nodes|Record|Word|Pointers|Link|List|Identity) = type", ir):
+		# Alias declarations must never create named LLVM layouts.
+		sys.exit("generic_aliases: emitted an alias")
+	if b"%Nodes = add i32 %Word, 1" not in ir or b"ret i32 %Nodes" not in ir:
+		# A matching alias spelling in a native instruction still names a value.
+		sys.exit("generic_aliases: rewrote native SSA names")
+	expand = runpy.run_path("bootstrap/xllc.py")["expand"]
+	for source, reason in (
+		(b"%A = &alias ptr(%A)", "alias cycle"),
+		(b"%A = &alias %B\n%B = &alias %A", "alias cycle"),
+		(b"&generic T\n%A = &alias ptr(%A(T))", "alias cycle"),
+		(b"&generic T\n%A = &alias ptr(T)\n%B = &alias %A", "missing type arguments"),
+	):
+		# Resolve every template, including those with no use in a body.
+		try:
+			expand(source)
+		except ValueError as error:
+			# Check the definition error before any assembler invocation.
+			if reason in str(error):
+				# This case reached the intended diagnostic.
+				continue
+			raise
+		sys.exit(f"generic_aliases: accepted {source!r}")
+
+
+def generic_reserve():
+	"""Compare concrete and shared reserve paths on real compiler records."""
+	ir = run_example("collections", 0, "tests/fixtures/pilot")
+	if ir.count(b"define internal i1 @array.grow(") != 1 or ir.count(b"%Array = type { ptr, i64, i64 }") != 1:
+		# Both element types must share one reserve body and one header.
+		sys.exit("generic_reserve: unexpected specialization")
+	calls = [line for line in ir.splitlines() if b"call i1 @array.grow(" in line]
+	for record in (b"%Binding", b"%Definition"):
+		# Initial allocation and forced growth both require the actual record stride.
+		stride = b"getelementptr (" + record + b", ptr null, i32 1)"
+		if sum(stride in line for line in calls) != 2:
+			# Reading back a small field alone could miss a wrong stride.
+			sys.exit(f"generic_reserve: wrong stride for {record!r}")
+
+
 def generic_collections():
 	"""Check shared header layouts and a bare reference call without layout pairs."""
 	ir = run_example("generic_collections", 42)
@@ -1898,7 +1941,8 @@ def main():
 	build.mkdir(exist_ok=True)
 	selection = os.environ.get("TEST", "")
 	count = 0
-	for test in (plain, assembly_error, scanner, scanner_lists, managed_types, generic, generic_allocation, generic_collections,
+	for test in (plain, assembly_error, scanner, scanner_lists, managed_types, generic, generic_allocation, generic_aliases,
+		generic_reserve, generic_collections,
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
 			constants, constants_errors, native_cli, native_str, native_storage, native_source,

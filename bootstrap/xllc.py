@@ -96,9 +96,9 @@ def index_module(source):
 			named = False
 			for a, b in units(source, first.stop, last.start):
 				# Aggregate return types are opaque until the function name and parameters.
-				if kind.startswith(b"%") and source[a:b] == b"&type":
-					# Managed fields start after the type keyword.
-					kind = b"&type"
+				if kind.startswith(b"%") and source[a:b] in (b"&type", b"&alias"):
+					# The directive distinguishes managed declarations from LLVM types.
+					kind = source[a:b]
 					break
 				if kind == b"define" and source[a:a + 1] == b"@":
 					# Ignore parentheses in the return type before this name.
@@ -113,11 +113,13 @@ def index_module(source):
 					continue
 				# An incomplete definition cannot be expanded safely.
 				raise ValueError(f"missing parameters at byte {first.start}")
-			if source[last.start:last.start + 1] != b"{":
-				# A managed definition needs a complete brace group.
-				raise ValueError(f"missing body at byte {first.start}")
-			header = slice(first.start, last.start)
-			body = last
+			if kind != b"&alias":
+				# Alias targets belong to the header even when they end in braces.
+				if source[last.start:last.start + 1] != b"{":
+					# A managed definition needs a complete brace group.
+					raise ValueError(f"missing body at byte {first.start}")
+				header = slice(first.start, last.start)
+				body = last
 		elif kind not in (b"declare", b"&generic"):
 			# Metadata, attributes and directives pass through verbatim.
 			continue
@@ -174,6 +176,23 @@ class Types:
 		"""Keep the cache local to the module that owns these annotations."""
 		self.cache = {}
 		self.constructors = {}
+		self.aliases = {}
+
+	def template(self, name):
+		"""Resolve each alias definition once, stopping at named struct identity."""
+		item = self.aliases[name]
+		if "template" not in item:
+			# Mark only the definition path, never a caller's nested argument list.
+			item["template"] = None
+			target = self.get(item["target"], reference=True)
+			if set(target.variables()).difference(item["layouts"]):
+				# A template cannot capture undeclared variables from its caller.
+				raise ValueError(f"undeclared alias variable in {name!r}")
+			item["template"] = target
+		if item["template"] is None:
+			# A repeated definition remains a cycle even through pointers.
+			raise ValueError(f"alias cycle at {name!r}")
+		return item["template"]
 
 	def get(self, text, reference=False):
 		"""Check view eligibility at each use, including cache hits."""
@@ -261,13 +280,23 @@ class Types:
 			child = self.get(text[inner[0].start:inner[-1].stop])
 			return Type(text, b"ptr", "pointer", (child,))
 		base = text[parts[0]]
-		if base in self.constructors and len(parts) == 2 and text[parts[1]].startswith(b"("):
+		applied = len(parts) == 2 and text[parts[1]].startswith(b"(")
+		if base in self.aliases and len(parts) == 1:
+			# Only ordinary aliases may omit the argument list.
+			if self.constructors[base]:
+				# Unlike a named header, a template has no erased base.
+				raise ValueError(f"missing type arguments for {base!r}")
+			return self.template(base)
+		if base in self.constructors and applied:
 			# Only registered managed constructors consume an argument group.
 			group = parts[1]
 			args = tuple(self.get(text[a]) for a in spans(text, group.start + 1, group.stop - 1, b","))
-			if len(args) != len(self.constructors[base]):
+			if not args or len(args) != len(self.constructors[base]):
 				# A bare base omits the entire group, never individual arguments.
 				raise ValueError(f"wrong type argument count for {base!r}")
+			if base in self.aliases:
+				# Resolve caller arguments before entering the definition.
+				return self.substitute(self.template(base), dict(zip(self.constructors[base], args)))
 			return Type(text, base, "application", args)
 		if len(parts) != 1 or text == b"...":
 			# Native attributes and variadic tails remain unavailable for shorthand.
@@ -351,12 +380,13 @@ def parameter(source, span, ordinal, types):
 			if mode == b"ssa":
 				# Mutable by-value arguments will need a local copy.
 				mode = b"copy"
-	info = types.get(source[parts[0].start:parts[-1].stop], mode == b"&ref")
+	spelling = source[parts[0].start:parts[-1].stop]
+	info = types.get(spelling, mode == b"&ref")
 	abi = info.llvm
 	if mode == b"&ref":
 		# The caller supplies the address even for scalar references.
 		abi = b"ptr"
-	return dict(mode=mode, name=name, incoming=incoming, type=info, abi=abi, span=span)
+	return dict(mode=mode, name=name, incoming=incoming, type=info, abi=abi, spelling=spelling, span=span)
 
 
 def collect_signature(source, item, types):
@@ -398,7 +428,7 @@ def collect_signature(source, item, types):
 		args.append(arg)
 		abi.append(arg["abi"])
 		eligible = eligible and arg["type"].simple
-		if arg["mode"] != b"ssa" or arg["abi"] != arg["type"].source:
+		if arg["mode"] != b"ssa" or arg["abi"] != arg["spelling"]:
 			# Raw parameters keep their exact formatting and LLVM attributes.
 			output.extend((source[cursor:span.start], arg["abi"]))
 			if arg["incoming"]:
@@ -448,16 +478,25 @@ def collect(source, types):
 					# Type variables have a declaration-local uppercase namespace.
 					raise ValueError(f"invalid or duplicate generic variable {name!r}")
 				layouts[name] = (b"%xllc.size." + name, b"%xllc.align." + name)
-		elif item["kind"] in (b"&type", b"declare", b"define"):
+		elif item["kind"] in (b"&type", b"&alias", b"declare", b"define"):
 			# Register all constructors before parsing any forward applications.
 			item["layouts"] = layouts
-			if item["kind"] == b"&type" and layouts:
-				# Struct variables describe fields and never add runtime parameters.
+			if item["kind"] == b"&alias":
+				# Keep the original target bytes until every constructor is visible.
+				header = item["header"]
+				parts = pieces(source, header.start, header.stop)
+				item.update(target=source[parts[3].start:header.stop], lowered=b"")
+				types.aliases[item["name"]] = item
+			if item["kind"] == b"&alias" or (item["kind"] == b"&type" and layouts):
+				# Only named headers support an erased application.
 				types.constructors[item["name"]] = tuple(layouts)
 			layouts = {}
 	for item in items:
 		# Resolve interfaces against the complete constructor table.
-		if item["kind"] == b"&type":
+		if item["kind"] == b"&alias":
+			# Reject cycles even in declarations that no function uses.
+			types.template(item["name"])
+		elif item["kind"] == b"&type":
 			# Keep field lookup independent of the order of named type definitions.
 			collect_fields(source, item, types)
 			fields[item["name"]] = item["fields"]
