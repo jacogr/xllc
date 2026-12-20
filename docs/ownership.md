@@ -130,7 +130,7 @@ Assume `append` returns `!void` and accepts `&take T`. Creation failure runs nei
 
 ### Collection policy
 
-Keep the two-scalar layout ABI. An array of arena-owned record pointers releases its backing allocation only. Owning a descriptor does not imply ownership of referenced bytes. Require an explicit destruction-aware API for elements transferred into a collection. A plain array destructor can operate on the erased base. A generic `@array.destroy_owned` constrained by `T: %Destroy` walks live elements in reverse order, then frees storage. Schedule that operation explicitly with `&defer` when automatic composition is unavailable. Never also register a second backing-store cleanup.
+Keep the two-scalar layout ABI. An array of arena-owned record pointers releases its backing allocation only. Owning a descriptor does not imply ownership of referenced bytes. Require an explicit destruction-aware API for elements transferred into a collection. A plain array destructor can operate on the erased base. A generic `@array.destroy_owned` constrained by `T: %Destroy` walks live elements in descending current index order, then frees storage. Schedule that operation explicitly with `&defer` when automatic composition is unavailable. Never also register a second backing-store cleanup.
 
 A dedicated `%OwnedArray(T)` wrapping `%Array(T)` is an illustrative library option. Its append takes ownership on success, get borrows, pop returns an owned optional, and removal, truncation and clearing must account for each live element. Success bindings in loops get per-iteration cleanup. Keep element policy out of transparent aliases. Decide the public wrapper versus explicit operations from a real resource-bearing workload.
 
@@ -189,7 +189,7 @@ Ordinary values must tolerate bitwise relocation. Use indirection for stable-add
 | Ordered removal at i | Extract i. Move len − i − 1 elements from i + 1 to i. Reduce length. Never destroy the stale last slot. |
 | Ordered insertion at i | Reserve first. Move len − i elements right one slot. Initialize the hole and publish length. |
 | Swap removal | Extract i. Unless it was last, relocate the last element into the hole. Reduce length. |
-| Clear or destroy | Destroy only live elements in reverse initialization order. Release backing storage once when appropriate. |
+| Clear or destroy | Destroy live elements from the current last index down to zero, even after reordering. Release backing storage once when appropriate. |
 
 Skip empty tails. Use an ordinary library `@memory.relocate` with checked or proven count × allocation stride and LLVM memmove for overlap. Only source positions outside the new live range become dead. Leave stale bytes untouched. No callbacks, failure exits or cleanup observing the collection while a hole exists. No relocation primitive, implicit element walk, bitmap or %Copy requirement.
 
@@ -214,4 +214,4 @@ define internal &own !%OwnedArray(T) @ownedarray.clone(&in %OwnedArray(T) ~sourc
 }
 ```
 
-Assume a destructible zero state and the registered collection destructor. Clone is an ordinary explicit library trait. A successful result carries independent responsibility, possibly through reference counting. Preserve the source on either outcome. If element three fails, clean up the partial producer, destroy two then one and free the backing storage. Nested clones apply the same rule at each level. An alternative pilot uses a named pending clone and conditional append so a rejected append first destroys the pending owner. No implicit cloning, allocator requirement or trait inheritance. Request destruction explicitly where cleanup is needed. Keep arena-directed duplication a separate library operation.
+Assume a destructible zero state and the registered collection destructor. Clone is an ordinary explicit library trait. A successful result carries independent responsibility, possibly through reference counting. Preserve the source on either outcome. For a prefix built in increasing index order, rollback follows reverse initialization order. If element three fails, clean up the partial producer, destroy two then one and free the backing storage. Nested clones apply the same rule at each level. An alternative pilot uses a named pending clone and conditional append so a rejected append first destroys the pending owner. No implicit cloning, allocator requirement or trait inheritance. Request destruction explicitly where cleanup is needed. Keep arena-directed duplication a separate library operation.

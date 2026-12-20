@@ -38,12 +38,14 @@ The order below is the suggested work sequence. The prerequisites identify where
 | L7d | L7c | Forward fresh destinations and independent return slots. Preserve assignment snapshots and never alias live inputs. |
 | L8 | L6 | Receiver shorthand. Compare direct and receiver calls, dotted owners, reference selection and a side-effecting indexed receiver. |
 | L9a | L8, L3b | Typed operands, literal fallback, inferred locals and immediate expectations. Keep raw instruction results opaque. |
-| L9b | L9a | Complete bounded nested inference. Check inward context, outward evidence, conflicts, unresolved calls and the G9 comparison. |
+| L9b | L9a | Complete bounded nested inference. Check inward context, outward evidence, conflicts and unresolved calls. |
 | L10a | L7d, L9b | Fallible and optional ABI, hidden results and successful publication. Distinguish successful false, failure and absence. |
 | L10b | L10a | Whole-RHS propagation, condition bindings, loop retry and early exits. Check failure preserves existing destinations. |
 | L10c | L10b | Forward compatible result slots, then handle nested managed failure edges. Verify left-to-right preparation and stop before evaluating later arguments on failure. |
 | L11 | L9b | Shallow input references, pointer qualifiers and access-safe weakening. Test nested slots, erased collections, address extraction and literal backing bytes. |
 | L12 / O1 | E13 | One lexical cleanup implementation shared by both tracks. It can start early. Test reverse order and native region boundaries. Extend exit tests as L10 and ownership land. |
+
+Run the full G9 comparison once both L9b and L7b land. The append fixture needs a bare T snapshot, runtime indexing and overlapping copies. Keep this joint check separate from inference and require it before R4.
 
 ## Behaviour and ownership delivery
 
@@ -70,7 +72,7 @@ Start each row only after the clean S2 gate and the listed capabilities actually
 | R1 | G4 / L4 | Typed creation in function interfaces and reserve in bindings. Keep concrete headers, explicit initialization and raw byte helpers. |
 | R2 | G6 / L6 | Shared array headers and transparent aliases for repeated binding and definition tables. Keep different ownership or growth policies separate. |
 | R3 | G7 / L7b | Snapshot-before-growth append for compatible tables. Use the address-taking pilot until both translators support indirect by-value calls. |
-| R4 | G8–G9 / L8–L9b | Select readable receiver calls and inferred bindings. Check order, ambiguity and generated output. |
+| R4 | G8–G9 / L7b, L8–L9b | Select readable receiver calls and inferred bindings. Check order, ambiguity and generated output. |
 | R5 | G10 / L10b | Pilot fallible scanner results. Retain explicit EOF and failure distinctions. Use only supported status forms. |
 | R6 | G11 / L11 | Start with borrowed strings and input interfaces. Audit foreign writes and nested access. |
 | R7 | G11–G12 as needed / O1–O6 as needed | Start with dispensable lexical cleanup. Adopt ownership only after proving the intermediate resource bound and native exactly-once behaviour. |
