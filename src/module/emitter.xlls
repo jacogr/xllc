@@ -35,12 +35,12 @@
 
 ; A worker borrows only resolved inputs and the long-lived diagnostic sink.
 %Emission = &type { module: ptr(%Module), sources: ptr(%Sources), diagnostics: ptr(%Diagnostics) }
-%ModuleEmitter = &type { inputs: %Emission, output: %Section, literals: %Section, next_literal: i64 }
+%ModuleEmitter = &type { inputs: %Emission, output: %Section, literals: %Section, next_literal: i64, needs_memmove: i1 }
 %FunctionEmitter = &type {
 	inputs: %Emission, fn: ptr(%Function), arena: %Arena, scratch: %Buffer,
 	bindings: %Bindings, definitions: %Definitions, replacements: %Replacements, calls: ptr(%ResolvedCall), depth: i64,
 	header: %Section, allocations: %Section, prologue: %Section, body: %Section, literals: %Section,
-	layout_state: ptr(i8), flow: %Flow, next_temp: i64, next_label: i64, next_literal: i64
+	layout_state: ptr(i8), flow: %Flow, next_temp: i64, next_label: i64, next_literal: i64, needs_memmove: i1
 }
 
 ; Reject operations which would otherwise print a missing LLVM value type.
@@ -130,6 +130,7 @@ define internal i1 @emitter.commit(&ref %ModuleEmitter ~parent, &ref %FunctionEm
 		&if icmp ne i64 %runs, 0 { ~parent.output.data[&(sub i64 %runs, 1)].site.end = ~end }
 		&ret false
 	}
+	~parent.needs_memmove = or i1 ~parent.needs_memmove, ~work.needs_memmove
 	~parent.next_literal = ~work.next_literal
 	&ret true
 }

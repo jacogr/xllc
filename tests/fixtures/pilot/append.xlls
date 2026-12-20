@@ -1,0 +1,20 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "append_checks.xlls"
+
+; Preserve an aliased source across growth and publish only a completed copy.
+&generic T
+define internal i1 @array.append(&ref %Array(T) ~items, &ref T ~source) {
+	~snapshot: T = ~source
+	; Growth may invalidate the source and every prior element address.
+	&try @array.grow(&~items, 1)
+	~items.data[~items.len] = ~snapshot
+	~items.len = add i64 ~items.len, 1
+	&ret true
+}
+
+; Exercise the call syntax of this stage on the same live binding records.
+define private i1 @pilot.push(&ref %Pilot.Bindings ~items, &ref %Binding ~source) {
+	&ret @array.append(&~items, &~source)
+}

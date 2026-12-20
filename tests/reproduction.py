@@ -131,7 +131,8 @@ def compare_generations(out, *, native):
 	# Compare shared examples including generic calls without requiring identical
 	# instruction selection or generated names from the Python implementation.
 	fixtures = ("plain", "variables", "scalar", "storage", "control", "literals",
-		"calls", "skip", "buffer", "try", "include", "constants", "generic", "generic_inference", "generic_collections", "generic_aliases")
+		"calls", "skip", "buffer", "try", "include", "constants", "generic", "generic_inference", "generic_collections", "generic_aliases",
+		"generic_storage")
 	# The whitespace scanner reports the skipped byte count. Other examples return 42.
 	cases = [(Path(f"tests/run/{name}.xlls"), 2 if name == "skip" else 42) for name in fixtures]
 	cases.extend([(Path("tests/pass/headers.xlls"), None), (Path("tests/native/native_storage.xlls"), 0)])
@@ -143,6 +144,8 @@ def compare_generations(out, *, native):
 	cases.append((Path("tests/fixtures/pilot/allocation.xlls"), 0))
 	# Compare the G6 reserve path independently of later append and receiver syntax.
 	cases.append((Path("tests/fixtures/pilot/reserve.xlls"), 0))
+	# Compare the G7 reference snapshot through both rejected and successful growth.
+	cases.append((Path("tests/fixtures/pilot/append.xlls"), 0))
 	for path, expected in cases:
 		# Stage 1 defines the observable result, including both output streams.
 		bitcode = out / f"{path.stem}.bc"

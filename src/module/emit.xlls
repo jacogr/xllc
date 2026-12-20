@@ -653,6 +653,14 @@ define internal i1 @emit.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 	&try icmp eq i64 ~ctx.diagnostics.len, 0
 	; Every indexed declaration must belong to a consumed fragment.
 	&try icmp eq i64 ~i, ~ctx.module.len
+	; Only committed copies require an intrinsic declaration.
+	&if ~out.needs_memmove {
+		; The decoded module index also covers quoted and later native declarations.
+		&if icmp eq ptr &(@module.find_function(&~ctx.module, &s"@llvm.memmove.p0.p0.i64")), null {
+			; A leading newline keeps a trailing source comment from hiding the declaration.
+			&try @section.synthetic(&~out.output, &s"\0Adeclare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1 immarg)\0A")
+		}
+	}
 	; Separate deferred globals from a possible trailing source comment.
 	&if icmp ne i64 ~out.literals.bytes.len, 0 {
 		; There is no original selection for this separator.
