@@ -18,3 +18,15 @@ declare void @free(ptr)
 
 ; Copy a non-overlapping byte range into already reserved storage.
 declare ptr @memcpy(ptr, ptr, i64)
+
+; Open a NUL-terminated path with the requested stdio mode.
+declare ptr @fopen(ptr, ptr)
+
+; Read up to count elements, returning the number completed.
+declare i64 @fread(ptr, i64, i64, ptr)
+
+; Distinguish a read failure from ordinary end of file.
+declare i32 @ferror(ptr)
+
+; Release the stream and report any pending close error.
+declare i32 @fclose(ptr)

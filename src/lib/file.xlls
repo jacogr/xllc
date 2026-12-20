@@ -1,0 +1,41 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "buffer.xlls"
+&include "libc.xlls"
+&include "str.xlls"
+
+; The caller retains the attempted path for diagnostics on failure.
+&enum File { Ok, InvalidPath, OpenError, ReadError, CloseError, NoSpace }
+
+; Read without seeking or assuming a file size. Partial output belongs to the caller.
+define private i32 @file.read_stream(ptr %stream, &ref %Buffer ~out) {
+	~chunk: [4096 x i8]
+	~part: %Str
+	~part.data = &~chunk[0]
+	; A full chunk can be followed by more bytes or an exact-boundary EOF.
+	&while true {
+		~part.len = @fread(~part.data, 1, &sizeof([4096 x i8]), %stream)
+		; An I/O error can accompany a short read with nonzero progress.
+		&if icmp ne i32 &(@ferror(%stream)), 0 { &ret &File.ReadError }
+		; Copy only the initialized bytes before reusing the stack storage.
+		&if !@buffer.append(&~out, ~part) { &ret &File.NoSpace }
+		; With byte-sized elements a short successful read means EOF.
+		&if icmp ult i64 ~part.len, &sizeof([4096 x i8]) { &ret &File.Ok }
+	}
+	unreachable
+}
+
+; Append binary contents from a NUL-terminated path. Close on every opened path.
+define internal i32 @file.read(ptr %path, &ref %Buffer ~out) {
+	%stream = @fopen(%path, &"rb")
+	; A missing or inaccessible path has no stream to release.
+	&if icmp eq ptr %stream, null { &ret &File.OpenError }
+	%status = @file.read_stream(%stream, &~out)
+	%closed = @fclose(%stream)
+	; Preserve the original read error when closing also fails.
+	&if icmp ne i32 %status, &File.Ok { &ret %status }
+	; A close error prevents publication of a successful result.
+	&if icmp ne i32 %closed, 0 { &ret &File.CloseError }
+	&ret &File.Ok
+}
