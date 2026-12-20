@@ -412,6 +412,9 @@ def collect_signature(source, item, types):
 		# Include the constructor name in the annotated result.
 		start = parts[i - 2].start
 	result = types.get(source[start:parts[i - 1].stop])
+	if result.source in item["layouts"]:
+		# An erased result needs an indirect ABI outside this storage subset.
+		raise ValueError("cannot return an erased value")
 	# Preserve native conventions and attributes without guessing their call ABI.
 	first_type = 1
 	if source[parts[1]] in (b"internal", b"private"):
@@ -425,6 +428,9 @@ def collect_signature(source, item, types):
 	for span in spans(source, params.start + 1, params.stop - 1, b","):
 		# The list splitter has already excluded any managed trailing comma.
 		arg = parameter(source, span, len(args), types)
+		if arg["type"].source in item["layouts"] and arg["mode"] != b"&ref":
+			# Only references can carry a bare variable across this ABI.
+			raise ValueError("erased parameter requires &ref")
 		args.append(arg)
 		abi.append(arg["abi"])
 		eligible = eligible and arg["type"].simple
@@ -545,9 +551,14 @@ def decode_escape(match):
 	return bytes([int(match[1], 16)])
 
 
+def decode_bytes(raw):
+	"""Decode LLVM byte escapes without interpreting the result as Unicode."""
+	return re.sub(rb"\\(\\|[0-9a-fA-F]{2})", decode_escape, raw)
+
+
 def byte_value(token):
 	"""Decode a character to the same decimal operand in directives and instructions."""
-	data = re.sub(rb"\\(\\|[0-9a-fA-F]{2})", decode_escape, token[1:-1])
+	data = decode_bytes(token[1:-1])
 	if len(data) != 1:
 		# A multi-byte character cannot be represented by one byte constant.
 		raise ValueError(f"expected a single byte: {token!r}")
@@ -654,7 +665,7 @@ def constants(text, literals, types, layouts=None):
 		elif token.startswith((b'&"', b'&s"', b'&z"')):
 			# Count decoded bytes but reuse the original LLVM spelling in the backing array.
 			raw = token[token.index(b'"') + 1:-1]
-			data = re.sub(rb"\\(\\|[0-9a-fA-F]{2})", decode_escape, raw)
+			data = decode_bytes(raw)
 			# Allocate one private constant per occurrence, including empty slices.
 			value = b"@.xllc.str." + str(len(literals)).encode()
 			count = str(len(data) + 1).encode()
@@ -715,6 +726,17 @@ def match_type(formal, actual, bindings):
 			match_type(expected, supplied, bindings)
 
 
+_memmove = b"@llvm.memmove.p0.p0.i64"
+
+
+def is_memmove(name):
+	"""Compare intrinsic identity without rewriting the native symbol spelling."""
+	if name.startswith(b'@"'):
+		# LLVM quotes and hex escapes can spell the same global identifier.
+		return decode_bytes(name[2:-1]) == _memmove[1:]
+	return name == _memmove
+
+
 class Function:
 	"""Buffer one definition while tracking SSA annotations separately from storage."""
 
@@ -731,6 +753,7 @@ class Function:
 		self.counter = 0
 		self.ssa = {}
 		self.storage = {}
+		self.needs_memmove = False
 		self.allocations = []
 		self.initializers = []
 		self.body = []
@@ -760,7 +783,22 @@ class Function:
 	def allocate(self, info):
 		"""Hoist only the slot, leaving its binding and initializer to the caller."""
 		address = self.fresh()
-		self.allocations.append(address + b" = alloca " + info.llvm)
+		if info.source in self.layouts:
+			# The caller guarantees a power-of-two alignment and a stack-sized padded extent.
+			size, align = self.layouts[info.source]
+			total, raw, mask, bits, neg, pad = (self.fresh() for _ in range(6))
+			self.allocations.extend((
+				total + b" = add i64 " + size + b", " + align,
+				raw + b" = alloca i8, i64 " + total,
+				mask + b" = sub i64 " + align + b", 1",
+				bits + b" = ptrtoint ptr " + raw + b" to i64",
+				neg + b" = sub i64 0, " + bits,
+				pad + b" = and i64 " + neg + b", " + mask,
+				address + b" = getelementptr i8, ptr " + raw + b", i64 " + pad,
+			))
+		else:
+			# LLVM supplies the ABI alignment of every fixed representation.
+			self.allocations.append(address + b" = alloca " + info.llvm)
 		return info, address
 
 	def unpack(self, name, info):
@@ -789,9 +827,12 @@ class Function:
 	def load(self, slot, dest=None):
 		"""Read one object, retaining its annotation for further path operations."""
 		info, address = slot
+		if info.source in self.layouts:
+			# A bare variable has storage but no LLVM register representation.
+			raise ValueError("cannot load an erased value")
 		return self.emit(b"load " + info.llvm + b", ptr " + address, dest, info)
 
-	def index(self, group):
+	def index(self, group, stride=None):
 		"""Evaluate an index once, preferring explicit width over known integer type."""
 		parts = pieces(group, 1, len(group) - 1)
 		if not parts:
@@ -799,12 +840,19 @@ class Function:
 			return b"i64 0"
 		width = None
 		if re.fullmatch(rb"i[0-9]+", group[parts[0]]):
-			# An explicit index type requests no conversion.
+			# An explicit width overrides the inferred operand width.
 			width = group[parts.pop(0)]
 		value = self.materialize(group[parts[0].start:parts[-1].stop])
 		if not width:
 			# Untyped literals and unannotated LLVM results default to i64.
 			width = self.ssa.get(value, self.types.get(b"i64")).llvm
+		if stride is not None:
+			# Match signed GEP index semantics before computing the byte displacement.
+			if width != b"i64":
+				# Narrow indices sign-extend and wider indices retain the low 64 bits.
+				op = b"sext" if int(width[1:]) < 64 else b"trunc"
+				value = self.emit(op + b" " + width + b" " + value + b" to i64")
+			return b"i64 " + self.emit(b"mul i64 " + value + b", " + stride)
 		return width + b" " + value
 
 	def resolve(self, path, dest=None, inspect=False):
@@ -826,6 +874,9 @@ class Function:
 			base = info.llvm
 			if step.startswith(b"."):
 				# Field selection requires a struct address and a constant ordinal.
+				if info.source in self.layouts:
+					# Runtime layout pairs do not describe fields.
+					raise ValueError("cannot select a field of an erased value")
 				field = self.fields[info.llvm][step[1:]]
 				indices = b"i32 0, i32 " + str(field["index"]).encode()
 				info = self.types.field_type(info, field["type"])
@@ -842,8 +893,12 @@ class Function:
 				if info.kind == "pointer" and (i > 1 or root.startswith(b"~")):
 					# Read the current pointer before evaluating the index expression.
 					address = self.load((info, address))
-				indices = self.index(step)
-				if info.kind == "array":
+				layout = self.layouts.get(element.source)
+				indices = self.index(step, layout[0] if layout else None)
+				if layout:
+					# Erased pointers and views both start at the first byte.
+					base = b"i8"
+				elif info.kind == "array":
 					# Index into an owned array without decaying it to its first element.
 					indices = b"i32 0, " + indices
 				else:
@@ -869,8 +924,27 @@ class Function:
 			info = self.ssa[dest].element
 			if address != dest:
 				# LLVM has no bare SSA alias instruction.
-				address = self.emit(b"getelementptr " + info.llvm + b", ptr " + address + b", i64 0", dest)
+				base = b"i8" if info.source in self.layouts else info.llvm
+				address = self.emit(b"getelementptr " + base + b", ptr " + address + b", i64 0", dest)
 		return address
+
+	def assign(self, slot, rhs):
+		"""Copy erased storage only after the destination address has been captured."""
+		info, address = slot
+		if info.source not in self.layouts:
+			# Fixed values still materialize the RHS before an ordinary store.
+			return self.store(slot, self.materialize(rhs))
+		if not (rhs.startswith(b"~") or indexed(rhs)):
+			# An erased initializer needs existing typed storage.
+			raise ValueError("expected an erased storage source")
+		source, origin = self.resolve(rhs)
+		if source.source != info.source:
+			# Equal sizes alone do not make two unrelated variables compatible.
+			raise ValueError("incompatible erased copy")
+		self.needs_memmove = True
+		size, _ = self.layouts[info.source]
+		return (b"call void " + _memmove + b"(ptr " + address + b", ptr " + origin
+			+ b", i64 " + size + b", i1 false)")
 
 	def store(self, slot, value):
 		"""Use the destination type even when LLVM alone knows the RHS result type."""
@@ -1087,6 +1161,9 @@ class Function:
 			# Both SSA annotations and storage declarations use the source type.
 			reference = text.startswith(b"&ref")
 			info = self.types.get(text[parts[2].start:parts[equal - 1].stop], reference)
+			if name.startswith(b"%") and info.source in self.layouts:
+				# Even an explicit SSA annotation cannot name an erased object.
+				raise ValueError("cannot bind an erased SSA value")
 			if reference:
 				# No allocation or copy is needed for a reference.
 				self.storage[name] = info, self.materialize(rhs)
@@ -1097,16 +1174,16 @@ class Function:
 			line = b""
 			if rhs:
 				# Only the allocation moves to the entry block.
-				line = self.store(slot, self.materialize(rhs))
+				line = self.assign(slot, rhs)
 			self.storage[name] = slot
 			return line
 		if not rhs:
 			# Leave unrecognized native statements for the assembler.
 			return self.operands(text)
 		if name.startswith(b"~") or text[parts[1]].startswith(b"["):
-			# A store through an SSA pointer uses the same path as a mutable store.
+			# Resolve the complete destination before evaluating source indices.
 			slot = self.resolve(text[:parts[equal - 1].stop])
-			return self.store(slot, self.materialize(rhs))
+			return self.assign(slot, rhs)
 		if rhs.startswith((b"~", b"&(", b"&~", b"&%", b"&sizeof", b"&alignof")) or indexed(rhs) or bare_call(rhs):
 			# Use the requested name directly, retaining any inferred call annotation.
 			self.materialize(rhs, name)
@@ -1300,6 +1377,7 @@ def expand(source):
 	source = substitute_symbols(source)
 	types = Types()
 	items, fields, calls = collect(source, types)
+	needs_memmove = False
 	for item in items:
 		# Leave trivia and unrelated module text in the gap before each header.
 		output.append(source[cursor:item["full"].start])
@@ -1311,9 +1389,14 @@ def expand(source):
 			output.append(item["lowered"])
 		if item["kind"] == b"define":
 			# Function-local bindings and name counters reset for each body.
-			output.append(Function(item, fields, calls, literals, types).expand(source, item["body"]))
+			function = Function(item, fields, calls, literals, types)
+			output.append(function.expand(source, item["body"]))
+			needs_memmove |= function.needs_memmove
 		cursor = item["full"].stop
 	output.append(source[cursor:])
+	if needs_memmove and not any(map(is_memmove, calls)):
+		# Share one overlap-safe intrinsic declaration across all generic bodies.
+		output.append(b"\ndeclare void " + _memmove + b"(ptr, ptr, i64, i1 immarg)\n")
 	if literals:
 		# Separate appended globals even when a final source comment has no newline.
 		output.append(b"\n")
