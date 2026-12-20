@@ -440,6 +440,33 @@ def native_diagnostic():
 		).encode())
 
 
+def native_scanner():
+	"""Check nested lexical traversal and exact original spans on structural errors."""
+	prefix = (
+		b'{ "x\\2E]": (%"a,;" &(%nested.name)) ";\n'
+		b'}" &s"," \';\' ; }\n'
+		b'} %default[]\n'
+		b'%x = ; a\n\nadd i32 1,\n; b\n2 ; end\n'
+		b'( <{ i32, [2 x i8] }>,\n @"a,b", )\n'
+	)
+	for tail, column, message, help_text, opener in (
+		("([)", 3, "mismatched closing delimiter", "close this group with ']'", 2),
+		("([; ]", 6, "unclosed delimiter", "close this group with ']'", 2),
+		("]", 1, "unexpected closing delimiter", "remove the extra closer", None),
+		(",", 1, "missing list element", "remove the extra comma", None),
+		('"abc', 1, "unterminated quoted text", "add the matching closing quote", None),
+	):
+		# The final range ends at physical EOF, even after a comment.
+		(build / "scan.xlls").write_bytes(prefix + tail.encode())
+		report = (f"build/scan.xlls:11:{column}: error: {message}\n"
+			f"  | {tail}\n  | {' ' * (column - 1)}^\n")
+		if opener is not None:
+			# The related location must identify the innermost unmatched delimiter.
+			report += f"build/scan.xlls:11:{opener}: note: group opened here\n"
+		report += f"help: {help_text}\n"
+		run_example("native_scanner", 1, "tests/native", stderr=report.encode())
+
+
 def native_cli():
 	"""Check the native driver's exit status and keep both output streams distinct."""
 	driver = build / "xllc"
@@ -466,7 +493,7 @@ def main():
 	for test in (plain, assembly_error, scanner, scanner_lists, headers, variables, storage,
 			control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
 			constants, constants_errors, native_cli, native_str, native_storage, native_source,
-			native_fmt, native_diagnostic):
+			native_fmt, native_diagnostic, native_scanner):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
 			continue

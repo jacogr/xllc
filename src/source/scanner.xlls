@@ -1,0 +1,329 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../diagnostics/diagnostic.xlls"
+&include "../lib/array.xlls"
+&include "../lib/libc.xlls"
+&include "../lib/str.xlls"
+&include "source.xlls"
+&include "span.xlls"
+
+; Tokens borrow original spellings through absolute, half-open byte spans.
+&enum Token { Eof, Word, QuotedName, String, ByteString, Character, Comment, Newline, Open, Close, Punctuation }
+%Token = &type { kind: i32, span: %Span }
+%Scanner.Delimiter = &type { span: %Span, expected: i8 }
+%Scanner = &type {
+	data: ptr(i8), file: i32, pos: i64, end: i64,
+	diagnostics: ptr(%Diagnostics),
+	stack: ptr(%Scanner.Delimiter), depth: i64, cap: i64
+}
+
+; Start an independent cursor over a valid source range. Borrow the immutable
+; bytes and stable diagnostics owner, never a movable source descriptor.
+define internal %Scanner @scanner.init(&ref %Sources ~files, &ref %Diagnostics ~items, &unpack %Span %range) {
+	~scan: %Scanner = zeroinitializer
+	%id = zext i32 %range.file to i64
+	~scan.data = ~files.data[%id].bytes.data
+	~scan.file = %range.file
+	~scan.pos = %range.start
+	~scan.end = %range.end
+	~scan.diagnostics = &~items
+	&ret ~scan
+}
+
+; Release only the delimiter stack, on success or after a failed scan.
+define internal void @scanner.destroy(&ref %Scanner ~scan) {
+	@free(~scan.stack)
+	~scan = zeroinitializer
+	ret void
+}
+
+; An error ends this traversal. Preserve both spans before discarding the stack.
+define private i1 @scanner.fail(&ref %Scanner ~scan, %Span %where, %Str %message, %Str %help) {
+	~item: %Diagnostic = zeroinitializer
+	~item.primary = %where
+	~item.message = %message
+	~item.help = %help
+	; The innermost open group provides context for failures inside it.
+	&if icmp ne i64 ~scan.depth, 0 {
+		~item.related = ~scan.stack[&(sub i64 ~scan.depth, 1)].span
+		~item.note = &s"group opened here"
+	}
+	; Failure to retain the diagnostic must still stop the caller.
+	@diagnostics.add(~scan.diagnostics, ~item)
+	&ret false
+}
+
+; Match the four delimiter families outside comments and quoted tokens.
+define private i8 @scanner.closer(i8 %byte) {
+	; Calls and wrapped operands share parentheses.
+	&if icmp eq i8 %byte, '(' { &ret ')' }
+	; Indexing and switch lists both remain visible as brackets.
+	&if icmp eq i8 %byte, '[' { &ret ']' }
+	; Aggregate and structural braces have the same lexical pairing.
+	&if icmp eq i8 %byte, '{' { &ret '}' }
+	; LLVM vectors and packed structs can nest other groups.
+	&if icmp eq i8 %byte, '<' { &ret '>' }
+	; A zero sentinel means this byte does not open a group.
+	&ret 0
+}
+
+; Name the required closer without borrowing temporary formatting storage.
+define private %Str @scanner.close_help(i8 %expected) {
+	; Match the parenthesis at the related location.
+	&if icmp eq i8 %expected, ')' { &ret &s"close this group with ')'" }
+	; Close the innermost bracket before returning to an outer group.
+	&if icmp eq i8 %expected, ']' { &ret &s"close this group with ']'" }
+	; A brace can end either an aggregate or a body.
+	&if icmp eq i8 %expected, '}' { &ret &s"close this group with '}'" }
+	; Only a vector or packed aggregate opener remains.
+	&ret &s"close this group with '>'"
+}
+
+; Push opening spans and pop only the matching innermost delimiter.
+define private i1 @scanner.punctuation(&ref %Scanner ~scan, &ref %Token ~token, i8 %byte) {
+	%expected = @scanner.closer(%byte)
+	; Reserve stack storage before exposing the new nesting depth.
+	&if icmp ne i8 %expected, 0 {
+		; Retain the old stack on allocation failure.
+		&try @array.reserve(&~scan.stack, &~scan.cap, ~scan.depth, 1, &sizeof(%Scanner.Delimiter))
+		~scan.stack[~scan.depth].span = ~token.span
+		~scan.stack[~scan.depth].expected = %expected
+		~scan.depth = add i64 ~scan.depth, 1
+		~token.kind = &Token.Open
+		&ret true
+	}
+	%close = icmp ne i64 &(@str.find_byte(&s")]}>", %byte)), -1
+	; Only closing punctuation can end a group.
+	&if %close {
+		; A bounded scan cannot consume an opener from outside its range.
+		&if icmp eq i64 ~scan.depth, 0 {
+			&ret @scanner.fail(&~scan, ~token.span, &s"unexpected closing delimiter", &s"remove the extra closer")
+		}
+		%top = sub i64 ~scan.depth, 1
+		; Keep the opener on the stack until the diagnostic captures its span.
+		&if icmp ne i8 ~scan.stack[%top].expected, %byte {
+			&ret @scanner.fail(&~scan, ~token.span, &s"mismatched closing delimiter", @scanner.close_help(~scan.stack[%top].expected))
+		}
+		~scan.depth = %top
+		~token.kind = &Token.Close
+		&ret true
+	}
+	; Leave separators and operators to the caller's grammar.
+	~token.kind = &Token.Punctuation
+	&ret true
+}
+
+; Classify ASCII identifier bytes without interpreting LLVM or XLLC names.
+define private i1 @scanner.word(i8 %byte) {
+	%lower = or i8 %byte, 32
+	; ASCII letters fold to a contiguous lowercase range.
+	&if icmp ult i8 &(sub i8 %lower, 'a'), 26 { &ret true }
+	; Numeric names and decimal values use the same lexical boundary.
+	&if icmp ult i8 &(sub i8 %byte, '0'), 10 { &ret true }
+	; Dots in LLVM names must not split a single identifier.
+	&ret icmp ne i64 &(@str.find_byte(&s"_.$-", %byte)), -1
+}
+
+; Read through the matching quote. LLVM encodes quote bytes with hex escapes,
+; so only a literal matching quote ends the token.
+define private i1 @scanner.quote(&ref %Scanner ~scan, &ref %Token ~token, i8 %quote, i1 %single_line) {
+	; Include the quote itself when highlighting a prefixed opener on failure.
+	~token.span.end = ~scan.pos
+	; Never search beyond the caller's original byte range.
+	&while icmp ult i64 ~scan.pos, ~scan.end {
+		%byte = ~scan.data[~scan.pos]
+		; Extended literals cannot continue across physical lines.
+		&if and i1 %single_line, &(icmp eq i8 %byte, '\0A') { &break }
+		~scan.pos = add i64 ~scan.pos, 1
+		; Absorb punctuation and comments inside the quoted spelling.
+		&if icmp eq i8 %byte, %quote {
+			; A bare quoted label is an identifier when immediately followed by a colon.
+			&if icmp eq i32 ~token.kind, &Token.String {
+				; The colon belongs to the next token, possibly outside this range.
+				&if icmp ult i64 ~scan.pos, ~scan.end {
+					; Keep ordinary string literals distinct from label definitions.
+					&if icmp eq i8 ~scan.data[~scan.pos], ':' { ~token.kind = &Token.QuotedName }
+				}
+			}
+			&ret true
+		}
+	}
+	; Point at the opening spelling instead of interpreting its payload as syntax.
+	&ret @scanner.fail(&~scan, ~token.span, &s"unterminated quoted text", &s"add the matching closing quote")
+}
+
+; Consume a word or sigil-prefixed spelling after its first byte. Keep brackets
+; separate even when attached to a name, as in a switch's default label.
+define private i1 @scanner.name(&ref %Scanner ~scan, &ref %Token ~token, i8 %first) {
+	~token.kind = &Token.Word
+	%mutable = icmp eq i8 %first, '~'
+	; Ordinary LLVM names include punctuation that ends a mutable name.
+	&while icmp ult i64 ~scan.pos, ~scan.end {
+		%byte = ~scan.data[~scan.pos]
+		; Leave separators and quote openers for the next classification.
+		&if !@scanner.word(%byte) { &break }
+		; A field suffix after a mutable name is a separate lexical unit.
+		&if %mutable {
+			; The remaining word bytes are letters, digits and underscore.
+			&if icmp ne i64 &(@str.find_byte(&s".$-", %byte)), -1 { &break }
+		}
+		~scan.pos = add i64 ~scan.pos, 1
+	}
+	; Never look beyond the range to attach a quoted suffix.
+	&if icmp eq i64 ~scan.pos, ~scan.end { &ret true }
+	; Without an immediate quote this is a complete unquoted word.
+	&if icmp ne i8 ~scan.data[~scan.pos], '"' { &ret true }
+	%length = sub i64 ~scan.pos, ~token.span.start
+	; Only a standalone LLVM sigil can introduce a quoted name.
+	&if icmp eq i64 %length, 1 {
+		; Keep the sigil in the original spelling, including quoted globals.
+		&if icmp ne i64 &(@str.find_byte(&s"@%", %first)), -1 {
+			~token.kind = &Token.QuotedName
+			~scan.pos = add i64 ~scan.pos, 1
+			&ret @scanner.quote(&~scan, &~token, '"', false)
+		}
+	}
+	; An ordinary LLVM word such as c leaves the string for the next token.
+	&if icmp ne i8 %first, '&' { &ret true }
+	; Only &, &s and &z turn a quote into a single-line byte literal.
+	&if icmp eq i64 %length, 2 {
+		%prefix = ~scan.data[&(sub i64 ~scan.pos, 1)]
+		; Unknown extensions remain separate words.
+		&if icmp eq i64 &(@str.find_byte(&s"sz", %prefix)), -1 { &ret true }
+	} &elif icmp ne i64 %length, 1 {
+		; Longer names cannot be string prefixes.
+		&ret true
+	}
+	~token.kind = &Token.ByteString
+	~scan.pos = add i64 ~scan.pos, 1
+	&ret @scanner.quote(&~scan, &~token, '"', true)
+}
+
+; Dispatch on the first byte without assigning expression or expansion semantics.
+define private i1 @scanner.read(&ref %Scanner ~scan, &ref %Token ~token, i8 %first) {
+	; Leave physical line breaks visible for logical boundaries.
+	&if icmp eq i8 %first, '\0A' {
+		~token.kind = &Token.Newline
+		&ret true
+	}
+	; A comment ends before LF and can contain arbitrary punctuation.
+	&if icmp eq i8 %first, ';' {
+		~token.kind = &Token.Comment
+		; A final comment need not have a terminating newline.
+		&while icmp ult i64 ~scan.pos, ~scan.end {
+			; The next call must still observe this newline.
+			&if icmp eq i8 ~scan.data[~scan.pos], '\0A' { &break }
+			~scan.pos = add i64 ~scan.pos, 1
+		}
+		&ret true
+	}
+	; LLVM quoted text may span physical lines.
+	&if icmp eq i8 %first, '"' {
+		~token.kind = &Token.String
+		&ret @scanner.quote(&~scan, &~token, %first, false)
+	}
+	; A character literal shields its contents only within the current line.
+	&if icmp eq i8 %first, '\27' {
+		~token.kind = &Token.Character
+		&ret @scanner.quote(&~scan, &~token, %first, true)
+	}
+	%sigil = icmp ne i64 &(@str.find_byte(&s"@%~&", %first)), -1
+	; Scan the full spelling so nested names are available without rescanning.
+	&if or i1 %sigil, &(@scanner.word(%first)) {
+		&ret @scanner.name(&~scan, &~token, %first)
+	}
+	; Everything else is a single punctuation byte, possibly a delimiter.
+	&ret @scanner.punctuation(&~scan, &~token, %first)
+}
+
+; Yield one token at any depth, with depth updated after the token. Stop on
+; false or Token.Eof. A caller can observe a whole body up to its matching close.
+define internal i1 @scanner.next(&ref %Scanner ~scan, &ref %Token ~token) {
+	; Skip horizontal trivia but retain the original offsets and physical LF.
+	&while icmp ult i64 ~scan.pos, ~scan.end {
+		; Stop before the first significant byte or comment.
+		&if icmp eq i64 &(@str.find_byte(&s" \09\0D\0B\0C", ~scan.data[~scan.pos])), -1 { &break }
+		~scan.pos = add i64 ~scan.pos, 1
+	}
+	~token.span.file = ~scan.file
+	~token.span.start = ~scan.pos
+	~token.span.end = ~scan.pos
+	; An empty range is valid only when all groups have been closed.
+	&if icmp eq i64 ~scan.pos, ~scan.end {
+		; Report the innermost unmatched opener together with the bounded EOF.
+		&if icmp ne i64 ~scan.depth, 0 {
+			%top = sub i64 ~scan.depth, 1
+			&ret @scanner.fail(&~scan, ~token.span, &s"unclosed delimiter", @scanner.close_help(~scan.stack[%top].expected))
+		}
+		~token.kind = &Token.Eof
+		&ret true
+	}
+	%first = ~scan.data[~scan.pos]
+	~scan.pos = add i64 ~scan.pos, 1
+	~token.span.end = ~scan.pos
+	; A failed lexical unit must never be delivered as a partial token.
+	&try @scanner.read(&~scan, &~token, %first)
+	~token.span.end = ~scan.pos
+	&ret true
+}
+
+; Read one statement or managed list element from a bounded range at depth zero.
+; Trim outer trivia but retain all original bytes between significant tokens.
+; An empty output span means exhaustion, including after a single trailing comma.
+define private i1 @scanner.item(&ref %Scanner ~scan, i1 %list, &ref %Span ~out) {
+	~out.file = ~scan.file
+	~out.start = ~scan.end
+	~out.end = ~scan.end
+	~continued: i1 = false
+	~token: %Token
+	; Each successful step consumes a token or reaches the range end.
+	&while true {
+		; Propagate structural failures without appending another diagnostic.
+		&try @scanner.next(&~scan, &~token)
+		; The last item need not end in a physical newline or comma.
+		&if icmp eq i32 ~token.kind, &Token.Eof { &ret true }
+		; Comments cannot cancel a preceding comma or assignment.
+		&if icmp eq i32 ~token.kind, &Token.Comment { &continue }
+		%empty = icmp eq i64 ~out.start, ~scan.end
+		; Only a complete outer statement can end at a physical newline.
+		&if icmp eq i32 ~token.kind, &Token.Newline {
+			; Lists, nested groups, blank lines and continuations ignore LF.
+			&if or i1 %list, %empty { &continue }
+			; A group owns every newline until its closing delimiter.
+			&if icmp ne i64 ~scan.depth, 0 { &continue }
+			; Preserve the previous significant token across comment-only lines.
+			&if ~continued { &continue }
+			&ret true
+		}
+		%first = ~scan.data[~token.span.start]
+		%comma = icmp eq i8 %first, ','
+		; Only commas outside nested groups separate managed elements.
+		&if and i1 %list, %comma {
+			; A nested comma remains inside the current element.
+			&if icmp eq i64 ~scan.depth, 0 {
+				; Leading and doubled commas cannot represent a trailing comma.
+				&if %empty {
+					&ret @scanner.fail(&~scan, ~token.span, &s"missing list element", &s"remove the extra comma")
+				}
+				&ret true
+			}
+		}
+		; The first nontrivial token establishes the left edge.
+		&if %empty { ~out.start = ~token.span.start }
+		~out.end = ~token.span.end
+		~continued = or i1 %comma, &(icmp eq i8 %first, '=')
+	}
+	unreachable
+}
+
+; Consume a logical statement, including balanced aggregates or a complete body.
+; Use scanner.next to distinguish a structural opener in header context.
+define internal i1 @scanner.statement(&ref %Scanner ~scan, &ref %Span ~out) {
+	&ret @scanner.item(&~scan, false, &~out)
+}
+
+; Split a managed list bounded just inside its enclosing delimiters.
+define internal i1 @scanner.element(&ref %Scanner ~scan, &ref %Span ~out) {
+	&ret @scanner.item(&~scan, true, &~out)
+}
