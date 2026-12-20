@@ -1,0 +1,121 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Count the final false header visit as well as both successful visits.
+define i1 @visit(&ref i32 ~checks) {
+	~checks = add i32 ~checks, 1
+	&ret icmp ult i32 ~checks, 3
+}
+
+; The inner switch dispatches inside a single loop region. The following
+; continue must use the outer header once the inner loop has ended.
+define i32 @dispatch() {
+	~checks: i32 = 0
+	~total: i32 = 0
+	; Every outer visit initializes a fresh logical step.
+	&while @visit(&~checks) {
+		~step: i32 = 0
+		; Both switch arms terminate without a synthetic back edge.
+		&while true {
+			; The selector is read anew after each continue.
+			switch i32 ~step, label %done [
+				i32 0, label %first
+			]
+		first:
+			~step = 1
+			; Traverse a nested conditional to reach the inner header.
+			&if true { &continue } &else { &ret 1 }
+		done:
+			~total = add i32 ~total, 10
+			; The nearest exit returns to the outer body.
+			&break
+		}
+		; A wrong header here would repeat the inner handler.
+		&if icmp eq i32 ~checks, 1 { &continue }
+		~total = add i32 ~total, 1
+	}
+	; Missing the final header evaluation changes the observable result.
+	&if icmp ne i32 ~checks, 3 { &ret 2 }
+	&ret ~total
+}
+
+; A jump spanning the whole loop sees the restored parent region.
+define i32 @negated(i1 %skip) {
+	~stop: i1 = false
+	~total: i32 = 0
+	; Both targets are in the same region as the jump.
+	br i1 %skip, label %after, label %run
+run:
+	; Falling through the compact body must reload the negated condition.
+	&while !~stop {
+		&ref ~sum: i32 = &~total
+		~sum = add i32 ~sum, 21
+		~stop = true
+	}
+	; The reference binding ended before this jump.
+	br label %after
+after:
+	~sum: i32 = ~total
+	&ret ~sum
+}
+
+; A return in the body closes that block but leaves a syntactic loop exit.
+define void @closed() {
+	; The exit still needs a terminator even for an unconditional loop.
+	&while true { &ret }
+	unreachable
+}
+
+; Guard success must not change the surrounding native branch region.
+define i1 @guard(i1 %skip) {
+	; A direct edge and the guard success share the same target.
+	br i1 %skip, label %end, label %test
+test:
+	&try !%skip
+	; A successful guard can still reach the original label.
+	br label %end
+end:
+	&ret true
+}
+
+; Return a changing flag so a hoisted call cannot satisfy the loop test.
+define { i1, i32 } @pair(&ref i32 ~calls) {
+	~calls = add i32 ~calls, 1
+	%again = icmp ult i32 ~calls, 3
+	%pair = insertvalue { i1, i32 } zeroinitializer, i1 %again, 0
+	ret { i1, i32 } %pair
+}
+
+; An aggregate type followed by a wrapped operand is part of the condition.
+define i1 @aggregate() {
+	~calls: i32 = 0
+	~visits: i32 = 0
+	; Two successful calls and one failing call must all run in the header.
+	&while extractvalue { i1, i32 } &(@pair(&~calls)), 0 {
+		~visits = add i32 ~visits, 1
+		; Bound the test even if the first result is accidentally reused.
+		&if icmp ugt i32 ~visits, 2 { &ret false }
+	}
+	; A false result must reach the real alternate after the wrapped operand.
+	&if extractvalue { i1, i32 } &(@pair(&~calls)), 0 {
+		&ret false
+	} &elif icmp eq i32 ~calls, 4 {
+		; Only the expected number of body visits constitutes success.
+		&ret icmp eq i32 ~visits, 2
+	} &else {
+		; A missing or duplicated call changes the count.
+		&ret false
+	}
+}
+
+; Exercise both the native bypass and the structured paths.
+define i32 @main() {
+	@closed()
+	; Both control constructs must evaluate the complete aggregate expression.
+	&if !@aggregate() { &ret 5 }
+	; The bypass must leave the counter at zero.
+	&if icmp ne i32 &(@negated(true)), 0 { &ret 3 }
+	; The fallthrough must pass the negated guard.
+	&if !@guard(false) { &ret 4 }
+	&ret add i32 &(@dispatch()), &(@negated(false))
+}

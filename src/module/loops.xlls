@@ -1,0 +1,124 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../diagnostics/diagnostic.xlls"
+&include "../lib/str.xlls"
+&include "../source/scanner.xlls"
+&include "../source/span.xlls"
+&include "conditional.xlls"
+&include "emitter.xlls"
+&include "regions.xlls"
+&include "section.xlls"
+&include "type.xlls"
+
+; A loop owns its two transfer targets for the lifetime of the body walk.
+; Every visit, including continue, begins before the condition prerequisites.
+define private i1 @loop.expand(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %Span %site, %Span ~op) {
+	~scan.pos = ~op.end
+	~condition: %Span
+	~body: %Span = zeroinitializer
+	; Use the same balanced condition and body syntax as a conditional arm.
+	&try @control.arm(&~scan, &~condition, &~body)
+	; An empty body has a valid interior span even when it contains no bytes.
+	&if icmp eq i64 ~body.end, 0 {
+		&ret @diagnostics.error(~scan.diagnostics, ~op, &s"missing_loop_body", &s"missing loop body", &s"open the body with { on the same logical line")
+	}
+	; A loop cannot consume an alternate or a following statement.
+	&if icmp ne i8 &(@path.follow(&~scan, true)), 0 {
+		&ret @diagnostics.error(~scan.diagnostics, ~op, &s"unexpected_loop_suffix", &s"unexpected text after loop body", &s"start the next statement on a new line")
+	}
+	~targets: %Loop
+	~entry: %Str
+	; The preheader, continue and fallthrough edge share the same header.
+	&try @name.label(&~work, &~targets.header)
+	; A true test enters a fresh lexical body.
+	&try @name.label(&~work, &~entry)
+	; The false test and every break share one exit.
+	&try @name.label(&~work, &~targets.exit)
+	; Enter the header even on the first iteration.
+	&try @block.jump(&~work, ~targets.header, ~op)
+	; Place all condition work after the header label.
+	&try @block.label(&~work, ~targets.header, ~op)
+	; Resolve the condition in the enclosing scope on every visit.
+	&try @block.test(&~work, ~op, ~condition, ~entry, ~targets.exit)
+	; Only the successful test reaches the body.
+	&try @block.label(&~work, ~entry, ~op)
+	; Borrow the new targets until the body restores its bindings and region.
+	&try @control.scope(&~work, ~op, ~body, &~targets)
+	; An already terminated body needs no additional back edge.
+	&try @block.jump(&~work, ~targets.header, %site)
+	; Even a constant true test leaves an explicit block requiring termination.
+	&ret @block.label(&~work, ~targets.exit, %site)
+}
+
+; A structured transfer always targets the nearest loop, never an outer arm.
+define private i1 @loop.transfer(&ref %FunctionEmitter ~work, ptr(%Loop) ~loop, %Span ~site, %Span ~op, i1 %exit) {
+	; The directive takes no destination or condition operand.
+	&if icmp ne i64 ~site.end, ~op.end {
+		&ret @diagnostics.error(~work.inputs.diagnostics, ~site, &s"unexpected_loop_operand", &s"loop transfer takes no operands", &s"place the transfer inside an &if arm for a conditional exit")
+	}
+	; A nullable borrowed pointer distinguishes the function root from a loop.
+	&if icmp eq ptr ~loop, null {
+		&ret @diagnostics.error(~work.inputs.diagnostics, ~op, &s"outside_loop", &s"loop transfer outside a loop", &s"use &break or &continue inside an enclosing &while body")
+	}
+	; Only break bypasses the next condition evaluation.
+	&if %exit { &ret @block.jump(&~work, ~loop[].exit, ~site) }
+	&ret @block.jump(&~work, ~loop[].header, ~site)
+}
+
+; Boolean propagation creates two blocks without changing scope or loop targets.
+define private i1 @control.propagate(&ref %FunctionEmitter ~work, %Span %site, %Span ~op) {
+	; Failure is a function return, including inside nested loops.
+	&if !@str.equal(~work.fn[].result.llvm, &s"i1") {
+		&ret @flow.error(&~work, ~op, ~work.fn[].result.span, &s"function result declared here", &s"invalid_try_result", &s"&try requires a function returning i1", &s"use &if with an explicit failure return for this result type")
+	}
+	~range: %Span = %site
+	~range.start = ~op.end
+	~parser: %Type.Parser = @type.init(~work.inputs.sources, ~work.inputs.diagnostics, &~work.arena)
+	~parts: %Type.Parts
+	; Trim trivia while retaining the complete condition and its original offsets.
+	&try @type.parts(&~parser, ~range, &~parts)
+	~success: %Str
+	~failure: %Str
+	; Successful evaluation continues in the current lexical region.
+	&try @name.label(&~work, &~success)
+	; The failure path terminates immediately.
+	&try @name.label(&~work, &~failure)
+	; Materialize exactly once and use the shared negation rule.
+	&try @block.test(&~work, ~op, ~parts.span, ~success, ~failure)
+	; Keep the failure return separate from the successful continuation.
+	&try @block.label(&~work, ~failure, ~op)
+	; A failed condition always returns the same boolean value.
+	&try @section.generated(&~work.body, &s"ret i1 false", %site)
+	@block.close(&~work, %site)
+	&ret @block.label(&~work, ~success, ~op)
+}
+
+; Only constructs that recursively enter another scope consume nesting depth.
+define internal i1 @control.statement(&ref %FunctionEmitter ~work, %Span %site, %Span %op, ptr(%Loop) %loop) {
+	%word = @span.bytes(~work.inputs.sources, %op)
+	; A guard only splits the current block.
+	&if @str.equal(%word, &s"&try") { &ret @control.propagate(&~work, %site, %op) }
+	%exit = @str.equal(%word, &s"&break")
+	; Neither structured transfer enters a new body.
+	&if or i1 %exit, &(@str.equal(%word, &s"&continue")) {
+		&ret @loop.transfer(&~work, %loop, %site, %op, %exit)
+	}
+	; Bound the combined conditional and loop depth at the offending opener.
+	&if icmp uge i64 ~work.flow.depth, &Control.MaxDepth {
+		&ret @diagnostics.error(~work.inputs.diagnostics, %op, &s"control_depth", &s"structured nesting is too deep", &s"move inner arms or loops into a helper function")
+	}
+	~work.flow.depth = add i64 ~work.flow.depth, 1
+	~scan: %Scanner = @scanner.init(~work.inputs.sources, ~work.inputs.diagnostics, %site)
+	~ok: i1
+	; A loop owns new targets, while each conditional arm borrows its caller's.
+	&if @str.equal(%word, &s"&while") {
+		~ok = @loop.expand(&~work, &~scan, %site, %op)
+	} &else {
+		; Retain the outer loop through every alternate and nested test.
+		~ok = @control.chain(&~work, &~scan, %site, %loop)
+	}
+	@scanner.destroy(&~scan)
+	~work.flow.depth = sub i64 ~work.flow.depth, 1
+	&ret ~ok
+}

@@ -13,6 +13,7 @@
 &include "conditional.xlls"
 &include "emitter.xlls"
 &include "lexical.xlls"
+&include "loops.xlls"
 &include "module.xlls"
 &include "operands.xlls"
 &include "parameters.xlls"
@@ -23,7 +24,7 @@
 ; Keep only the boundaries needed to distinguish a destination from an operand.
 %Statement = &type {
 	span: %Span, first: %Span, second: %Span, equal: %Span, rhs: %Span,
-	extended: i1, mixed: %Span, tail: i1, returns: i1, unpack: i1, reference: i1, standalone: i1, conditional: i1, terminates: i1
+	extended: i1, mixed: %Span, tail: i1, returns: i1, unpack: i1, reference: i1, standalone: i1, structured: i1, terminates: i1
 }
 
 ; An annotated SSA operand carries its real type. A bare forward use supplies
@@ -435,8 +436,8 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 			}
 			&ret true
 		}
-		; Conditional arms own their statements, labels and native edges.
-		&if ~stmt.conditional { &continue }
+		; Structured directives own their operands and any nested native edges.
+		&if ~stmt.structured { &continue }
 		%byte = ~scan.data[~token.span.start]
 		; Replay an inline label on the next visit after closing the prior block.
 		&if @scalar.label(&~scan, ~token.span, %byte) {
@@ -512,11 +513,15 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 		; Preserve an adjacent label in the raw prefix before any loads.
 		&if icmp eq i64 ~stmt.first.end, 0 {
 			~stmt.first = ~token.span
-			; The outer scanner only bounds a complete chain of arms.
-			&if @str.equal(~previous, &s"&if") {
-				~stmt.conditional = true
-				~stmt.extended = true
-				&continue
+			; Match complete directive names without interpreting symbolic literals.
+			&if icmp eq i8 %byte, '&' {
+				%directive = @str.slice(~previous, 1, ~previous.len)
+				; The recursive worker owns the entire balanced statement.
+				&if @operand.member(%directive, &s"if while break continue try") {
+					~stmt.structured = true
+					~stmt.extended = true
+					&continue
+				}
 			}
 			; Alternates must follow the preceding closing brace on its line.
 			&if or i1 &(@str.equal(~previous, &s"&elif")), &(@str.equal(~previous, &s"&else")) {
@@ -597,7 +602,7 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 }
 
 ; Keep native runs intact across line breaks, including split native calls.
-define private i1 @scalar.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %Span ~gap) {
+define private i1 @scalar.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %Span ~gap, ptr(%Loop) %loop) {
 	%end = ~gap.end
 	~tail: i1 = false
 	~native: i1 = false
@@ -635,10 +640,10 @@ define private i1 @scalar.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 		~gap.end = ~stmt.span.start
 		; Earlier definitions must be visible to the next managed statement.
 		&try @emit.span(&~work.inputs, &~work.body, ~gap, &~work, null)
-		; Pending arms need the block state established by the preceding gap.
-		&if ~stmt.conditional {
-			; Recursively process each scoped body exactly once.
-			&try @control.conditional(&~work, ~stmt.span, ~stmt.first)
+		; Structured statements inherit the state established by the preceding gap.
+		&if ~stmt.structured {
+			; Forward the nearest targets without mutating the enclosing loop.
+			&try @control.statement(&~work, ~stmt.span, ~stmt.first, %loop)
 		} &else {
 			%mark = ~work.bindings.len
 			; Emit only after preserving the original leading trivia.
@@ -653,9 +658,9 @@ define private i1 @scalar.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 }
 
 ; Release the logical-line delimiter stack even after a failed declaration.
-define internal i1 @scalar.sequence(&ref %FunctionEmitter ~work, %Span %range) {
+define internal i1 @scalar.sequence(&ref %FunctionEmitter ~work, %Span %range, ptr(%Loop) %loop) {
 	~scan: %Scanner = @scanner.init(~work.inputs.sources, ~work.inputs.diagnostics, %range)
-	%ok = @scalar.walk(&~work, &~scan, %range)
+	%ok = @scalar.walk(&~work, &~scan, %range, %loop)
 	@scanner.destroy(&~scan)
 	&ret %ok
 }

@@ -14,6 +14,9 @@
 
 &const Control.MaxDepth = 64
 
+; Recursive statement walks borrow the innermost active loop or null.
+%Loop = &type { header: %Str, exit: %Str }
+
 ; Generated labels reopen a block without participating in native region checks.
 define internal i1 @block.label(&ref %FunctionEmitter ~work, %Str %name, %Span %site) {
 	; Separate even a compact arm from the following label.
@@ -44,7 +47,7 @@ define internal i1 @block.test(&ref %FunctionEmitter ~work, %Span %site, %Span ~
 	&unpack %text
 	; An empty condition must not read beyond its bounded selection.
 	&if icmp eq i64 %text.len, 0 {
-		&ret @diagnostics.error(~work.inputs.diagnostics, %site, &s"missing_condition", &s"missing condition", &s"provide an i1 value before the opening brace")
+		&ret @diagnostics.error(~work.inputs.diagnostics, %site, &s"missing_condition", &s"missing condition", &s"provide an i1 value after the directive")
 	}
 	%negate = icmp eq i8 %text.data[0], '!'
 	; Only a single leading exclamation mark is a condition operator.
@@ -101,27 +104,36 @@ define internal i1 @block.test(&ref %FunctionEmitter ~work, %Span %site, %Span ~
 	&ret true
 }
 
-; A lexical arm owns its bindings and region even on a failed recursive walk.
-define internal i1 @control.scope(&ref %FunctionEmitter ~work, %Span %site, %Span %body) {
+; A scoped arm or loop owns its bindings and region even on a failed recursive walk.
+define internal i1 @control.scope(&ref %FunctionEmitter ~work, %Span %site, %Span %body, ptr(%Loop) %loop) {
 	%mark = ~work.bindings.len
 	%parent = ~work.flow.region
 	@region.enter(&~work, %site)
-	%ok = @scalar.sequence(&~work, %body)
+	%ok = @scalar.sequence(&~work, %body, %loop)
 	@bindings.restore(&~work.bindings, %mark)
 	~work.flow.region = %parent
 	&ret %ok
 }
 
 ; Consume one complete arm, retaining a trimmed condition and the body interior.
-define private i1 @control.arm(&ref %Scanner ~scan, &ref %Span ~condition, &ref %Span ~body) {
+define internal i1 @control.arm(&ref %Scanner ~scan, &ref %Span ~condition, &ref %Span ~body) {
 	~token: %Token
 	~condition = zeroinitializer
+	~suffix: i64 = 0
+	~before: %Span
 	; Find the structural opener outside nested operand groups.
 	&while true {
 		; Quoted braces and delimiters in comments never change the depth.
 		&try @scanner.next(&~scan, &~token)
-		; A missing arm opener is diagnosed at the directive.
-		&if icmp eq i32 ~token.kind, &Token.Eof { &ret true }
+		; Without a later body, let the caller diagnose a misplaced directive.
+		&if icmp eq i32 ~token.kind, &Token.Eof {
+			; Replay the suffix after the last candidate instead of losing it at EOF.
+			&if icmp ne i64 ~suffix, 0 {
+				~scan.pos = ~suffix
+				~condition = ~before
+			}
+			&ret true
+		}
 		; Ignore comments between significant tokens of a multiline condition.
 		&if icmp eq i32 ~token.kind, &Token.Comment { &continue }
 		; The logical statement already owns any permitted continuation.
@@ -135,12 +147,29 @@ define private i1 @control.arm(&ref %Scanner ~scan, &ref %Span ~condition, &ref 
 				&try @scanner.next(&~scan, &~token)
 			}
 			%next = @path.follow(&~scan, true)
-			; A final body or a following arm ends this selection.
+			; Keep a candidate until a later body disambiguates a wrapped operand.
 			&if or i1 &(icmp eq i8 %next, 0), &(icmp eq i8 %next, '&') {
 				~body = ~token.span
 				~body.start = %start
 				~body.end = ~token.span.start
-				&ret true
+				; The last group in the statement is always the body.
+				&if icmp eq i8 %next, 0 { &ret true }
+				~suffix = ~scan.pos
+				~before = ~condition
+				~look: %Token
+				~name: %Span = zeroinitializer
+				; Read the full sigil token past trivia without entering the next group.
+				&try @scanner.step(&~scan, false, &~name, &~look)
+				~word: %Str
+				%first = add i64 ~name.start, 1
+				~word.data = &~scan.data[%first]
+				~word.len = sub i64 ~name.end, %first
+				; Leave alternates and misplaced statements for the caller. Their
+				; braces cannot be the body of the current condition.
+				&if @operand.member(~word, &s"elif else if while break continue try ret ref unpack") {
+					~scan.pos = ~suffix
+					&ret true
+				}
 			}
 		}
 		; An operand can begin immediately after the directive.
@@ -152,7 +181,7 @@ define private i1 @control.arm(&ref %Scanner ~scan, &ref %Span ~condition, &ref 
 
 ; Keep one pending false successor and allocate a shared merge only when
 ; an earlier arm can reach the continuation. Later tests run on false edges.
-define private i1 @control.chain(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %Span %site) {
+define internal i1 @control.chain(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %Span %site, ptr(%Loop) %loop) {
 	~pending: %Str = zeroinitializer
 	~merge: %Str = zeroinitializer
 	~final: i1 = false
@@ -217,7 +246,7 @@ define private i1 @control.chain(&ref %FunctionEmitter ~work, &ref %Scanner ~sca
 			&try @block.label(&~work, ~yes, %op)
 		}
 		; Each sibling gets a fresh scope and restores the same parent.
-		&try @control.scope(&~work, %op, ~body)
+		&try @control.scope(&~work, %op, ~body, %loop)
 	}
 	; Without an else the last false destination must always exist.
 	&if !~final {
@@ -238,18 +267,4 @@ define private i1 @control.chain(&ref %FunctionEmitter ~work, &ref %Scanner ~sca
 	; All arms returned, so cite the complete conditional on a later use.
 	&if ~work.flow.block.terminated { @block.close(&~work, %site) }
 	&ret true
-}
-
-; Bound recursive scopes independently from operand materialization depth.
-define internal i1 @control.conditional(&ref %FunctionEmitter ~work, %Span %site, %Span %op) {
-	; Reject excessive nesting at the opener before creating another child.
-	&if icmp uge i64 ~work.flow.depth, &Control.MaxDepth {
-		&ret @diagnostics.error(~work.inputs.diagnostics, %op, &s"control_depth", &s"conditional nesting is too deep", &s"move inner arms into a helper function")
-	}
-	~work.flow.depth = add i64 ~work.flow.depth, 1
-	~scan: %Scanner = @scanner.init(~work.inputs.sources, ~work.inputs.diagnostics, %site)
-	%ok = @control.chain(&~work, &~scan, %site)
-	@scanner.destroy(&~scan)
-	~work.flow.depth = sub i64 ~work.flow.depth, 1
-	&ret %ok
 }
