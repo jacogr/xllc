@@ -24,13 +24,13 @@ The native compiler keeps the same bitcode build contract. The following command
 | `xllc build input.xlls -o build/output.bc` | Expand and assemble verified bitcode |
 | `xllc check input.xlls` | Expand and verify through LLVM, silent on success, no persistent output |
 | `xllc expand input.xlls` | Write readable LLVM IR to stdout without requiring LLVM tools. Support `-o build/output.ll` |
-| `xllc inspect input.xlls` | List types, fields, functions and external declarations from the declaration scan |
+| `xllc inspect input.xlls` | List constants, enums, types, fields, functions and external declarations from the declaration scan |
 | `xllc check input.xlls --json` | Emit a machine-readable diagnostic report and retain the normal exit status |
 | `xllc inspect input.xlls --json` | Emit the declaration inventory with source locations |
 
 Provide `--help` and `--version` on the native driver. Keep stdout suitable for pipelines, send human diagnostics to stderr and return zero only on success. A JSON command writes one JSON document to stdout without progress messages. Preserve source order. The exact JSON schema and error codes are review items for Stage 2.
 
-Inspection reads the same interface table used by calls. Include original type annotations, field order, parameter names and modes, return types and declaration locations. Distinguish declarations from definitions. Report effective LLVM function linkage in text and JSON, including default `external` when omitted. Preserve source order and include `private` helpers. A well-delimited body containing an invalid expression should not prevent inspection. Report structural or header errors that prevent collecting interfaces. Inspection does not certify that the module builds.
+Inspection reads the same interface table used by calls. Include constant and enum member names, values and locations in both formats. Retain original type annotations, field order, parameter names and modes, return types and declaration locations. Distinguish declarations from definitions. Report effective LLVM function linkage in text and JSON, including default `external` when omitted. Preserve source order and include `private` helpers. A well-delimited body containing an invalid expression should not prevent inspection. Report structural or header errors that prevent collecting interfaces. Inspection does not certify that the module builds.
 
 ## Diagnostics
 

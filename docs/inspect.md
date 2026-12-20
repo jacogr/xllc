@@ -109,6 +109,12 @@ Start with linear lookup by spelling for managed names. `@module.find` returns a
 
 Inspection and emission walk the same array. Retain ordered source fragments separately so pass 2 can copy raw gaps across include boundaries. Exercise forward references, missing names, conflicting interfaces and typed lookup after array growth.
 
+### Constants and enums
+
+Index `&const` and `&enum` occurrences in source order. Extend `%Decl` with a nullable pointer to a stable literal declaration record for these kinds. Leave the function and type pointers null. Keep each enum's members in declaration order with their names, spans and computed values. Use the [constant rules](https://github.com/jacogr/xllc/blob/0b4cb4b6c924b74d46f921e78d7276097b581365/docs/language.md#compile-time-constants) for one module-wide lookup table, including forward references from earlier files.
+
+Resolve interface uses such as `[&Buffer.InitialCapacity x i8]` against the complete table. Preserve the original type spelling and use-site span alongside the resolved count. Leave uses in balanced bodies for expansion. Both inspection formats report constants and enum members with their values and original locations. Test an implicit member following an explicit value and a duplicate qualified key with both locations.
+
 ## Source type occurrences
 
 Keep each occurrence's original span for inspection and diagnostics. In `type.xlls` distinguish six cases. In `typedef.xlls` keep the named definitions and ordered field records. Store the root `%Type` inline in each field, parameter and function result. Allocate nested element records in the compilation arena. A parser taking `&ref %Type ~out` fills either location directly. Reserve kind zero for an unknown type. A known opaque pointer instead has pointer kind with no element.
@@ -130,7 +136,7 @@ Separate structural equality from [assignment compatibility](language.md#annotat
 
 ## Proposed increments
 
-Start I1 after [B9](https://github.com/jacogr/xllc/issues/19) and [B10](https://github.com/jacogr/xllc/issues/20). Each row builds on the previous one. Adjust PR boundaries as the code grows.
+Start I1 after [B11](https://github.com/jacogr/xllc/issues/25). Each row builds on the previous one. Adjust PR boundaries as the code grows.
 
 | ID | Deliverable | Focused evidence |
 |---|---|---|
@@ -141,12 +147,12 @@ Start I1 after [B9](https://github.com/jacogr/xllc/issues/19) and [B10](https://
 | I5 | Diagnostic records and text rendering | Locate and underline the offending text, explain the error and give a supported correction. |
 | I6 | Shared scanner | Handle quotes, comments, nested delimiters and multiline constructs. Locate unmatched openers. |
 | I7 | Source inclusion | Traverse shared and cyclic dependencies once in order. Preserve file locations and report missing dependencies with their include chain. |
-| I8 | Module index | Distinguish declarations from definitions and skip balanced bodies containing invalid expressions. |
+| I8 | Module index | Index definitions, declarations, constants and ordered enum members. Skip balanced bodies containing invalid expressions. |
 | I9 | Source types and named fields | Retain annotations and field order alongside lowered types. |
 | I10 | Function signatures | Record linkage, parameter modes, external declarations, return types and shorthand eligibility. |
-| I11 | Interface resolution | Resolve forward references and diagnose conflicting managed interfaces with both locations. |
-| I12 | Human-readable inspection | Inspect the compiler root and check linkage and representative interfaces from included files. |
-| I13 | JSON inspection | Document the schema. Parse one JSON document on success or failure and verify linkage, locations, order and exit status. |
+| I11 | Interface resolution | Resolve forward type and constant references. Diagnose conflicting managed interfaces and duplicate keys with both locations. |
+| I12 | Human-readable inspection | Inspect the compiler root and check constants, enum values, linkage and representative interfaces from included files. |
+| I13 | JSON inspection | Document the schema. Parse one JSON document on success or failure and verify constants, enum values, linkage, locations, order and exit status. |
 
 Keep errors actionable from I1. I5 centralizes rendering as soon as source locations are available. Follow the [comment requirements](architecture.md#code-comments) in the compiler and test helpers.
 
