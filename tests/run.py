@@ -84,6 +84,8 @@ def scanner():
 		):
 			# Matching text alone could conceal a misplaced boundary.
 			sys.exit(f"scanner: wrong offsets for {kind}: {item}")
+	# Use a raw body for byte preservation now that structured arms are lowered.
+	source = source.replace(body, b"{ ret { i32, i8 } %p }")
 	# Only the managed type and trailing parameter commas should change.
 	expected_ir = source.replace(typedef, b"%Pair = type { i32, [2 x i8] }")
 	expected_ir = expected_ir.replace(b"ptr,\n)", b"ptr\n)").replace(b"%p, ;", b"%p ;")
@@ -222,12 +224,36 @@ def storage():
 			sys.exit(f"storage: missing {fragment!r}")
 
 
+def control():
+	"""Run nested control flow and check the placement of loads and terminators."""
+	path = Path("tests/run/control.xlls")
+	output = build / "control.bc"
+	subprocess.run([compiler, "build", path, "-o", output], check=True)
+	status = subprocess.run([llvm / "lli", output], timeout=10).returncode
+	if status != 42:
+		# A stale boolean, misplaced initializer or wrong loop edge changes the score.
+		sys.exit(f"control: expected 42, got {status}")
+
+	driver = runpy.run_path("bootstrap/xllc.py")
+	ir = driver["expand"](path.read_bytes())
+	finish = ir.split(b"@finish(", 1)[1].split(b"}", 1)[0]
+	if not finish.rstrip().endswith(b"ret i32 1"):
+		# The final else terminates without an extra branch or empty merge block.
+		sys.exit("control: unexpected continuation after both returns")
+	main = ir.split(b"@main()", 1)[1]
+	header = main.split(b"br label %", 1)[1].splitlines()[0]
+	test = main.split(header + b":", 1)[1].split(b"br i1", 1)[0]
+	if b"load i1" not in test or b"store i32 1," in test:
+		# Reload the condition in the header and initialize the local only in the body.
+		sys.exit("control: wrong loop condition or initializer placement")
+
+
 def main():
 	"""Select tests by name substring and keep all generated files together."""
 	build.mkdir(exist_ok=True)
 	selection = os.environ.get("TEST", "")
 	count = 0
-	for test in (plain, assembly_error, scanner, scanner_lists, headers, variables, storage):
+	for test in (plain, assembly_error, scanner, scanner_lists, headers, variables, storage, control):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
 			continue

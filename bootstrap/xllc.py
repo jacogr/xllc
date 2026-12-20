@@ -294,6 +294,9 @@ class Function:
 	def __init__(self, item, fields):
 		"""Collect incoming bindings before expanding the first source statement."""
 		self.fields = fields
+		self.result = item["result"]["llvm"]
+		self.blocks = []
+		self.open = True
 		self.counter = 0
 		self.ssa = {}
 		self.storage = {}
@@ -499,9 +502,8 @@ class Function:
 		output.append(text[cursor:])
 		return b"".join(output)
 
-	def statement(self, text):
+	def statement(self, text, parts):
 		"""Resolve each destination before materializing its RHS exactly once."""
-		parts = pieces(text, 0, len(text))
 		name = text[parts[0]]
 		if name == b"&unpack":
 			# A local unpack may reuse an aggregate annotation from a snapshot.
@@ -568,6 +570,139 @@ class Function:
 			self.ssa[name] = info
 		return line
 
+	def label(self):
+		"""Reserve a deterministic branch target in the function's local namespace."""
+		return self.fresh()[1:]
+
+	def begin(self, label):
+		"""Only a label can reopen a block after its terminator."""
+		self.body.append(b"\n" + label + b":\n\t")
+		self.open = True
+
+	def terminate(self, instruction):
+		"""Close the current block exactly once, including for native terminators."""
+		if not self.open:
+			# A second terminator would start an unintended anonymous LLVM block.
+			raise ValueError("terminator after closed block")
+		self.body.append(instruction)
+		self.open = False
+
+	def branch(self, label):
+		"""Emit an unconditional edge to an already reserved target."""
+		self.terminate(b"br label %" + label)
+
+	def condition(self, text, yes, no):
+		"""Evaluate the complete condition in its block, swapping edges for negation."""
+		if text.startswith(b"!"):
+			# Negation changes control flow without computing an extra SSA value.
+			yes, no = no, yes
+			text = text[1:].lstrip()
+		value = self.materialize(text)
+		self.terminate(b"br i1 " + value + b", label %" + yes + b", label %" + no)
+
+	def scope(self, text, group, loop=None):
+		"""Expand one arm or loop body with its own mutable binding lifetime."""
+		mark = len(self.storage)
+		self.blocks.append(loop)
+		cursor = group.start + 1
+		for span in spans(text, cursor, group.stop - 1):
+			# Preserve comments between nested statements, even after a terminator.
+			self.body.append(text[cursor:span.start])
+			self.lower(text[span])
+			cursor = span.stop
+		self.body.append(text[cursor:group.stop - 1])
+		self.blocks.pop()
+		while len(self.storage) > mark:
+			# Active names are unique, so later insertions belong to this scope.
+			self.storage.popitem()
+
+	def conditional(self, text, parts):
+		"""Route falling arms to one end, keeping pending false edges separate."""
+		end = self.label()
+		needs_end = False
+		start = 0
+		for i, part in enumerate(parts):
+			# A structural brace group ends the statement or precedes the next arm.
+			last = i == len(parts) - 1
+			if text[part.start:part.start + 1] != b"{" or (
+					not last and text[parts[i + 1]] not in (b"&elif", b"&else")):
+				# Aggregate operands can also contain braces at condition depth.
+				continue
+			if text[parts[start]] != b"&else":
+				# Only a final test without an else can branch directly to the end.
+				yes = self.label()
+				if last:
+					# Even a terminating true arm leaves this false continuation.
+					no = end
+					needs_end = True
+				else:
+					# A failed test enters the next condition or final else.
+					no = self.label()
+				self.condition(text[parts[start + 1].start:parts[i - 1].stop], yes, no)
+				self.begin(yes)
+			self.scope(text, part)
+			if self.open:
+				# Only an arm with fallthrough contributes a merge edge.
+				self.branch(end)
+				needs_end = True
+			if not last:
+				# Reopen the prior test's false target before evaluating another arm.
+				self.begin(no)
+				start = i + 1
+		if needs_end:
+			# Omit the merge entirely when every arm terminates.
+			self.begin(end)
+
+	def lower(self, text):
+		"""Dispatch structural statements while leaving ordinary LLVM to the operand pass."""
+		parts = pieces(text, 0, len(text))
+		op = text[parts[0]]
+		if len(parts) > 1 and text[parts[1]] == b":" and not op.startswith((b"%", b"~")):
+			# Preserve explicit native labels and reopen their blocks.
+			self.open = True
+		if not self.open:
+			# No source statement may follow a closed region without a continuation.
+			raise ValueError(f"statement after terminator: {text!r}")
+		if op == b"&if":
+			# All elif and else arms share the same logical statement.
+			self.conditional(text, parts)
+		elif op == b"&while":
+			# The back edge must rerun every load and nested instruction of the test.
+			header, body, exit_label = self.label(), self.label(), self.label()
+			self.branch(header)
+			self.begin(header)
+			self.condition(text[parts[1].start:parts[-2].stop], body, exit_label)
+			self.begin(body)
+			self.scope(text, parts[-1], {b"&continue": header, b"&break": exit_label})
+			if self.open:
+				# A break, continue or return already closed this path.
+				self.branch(header)
+			self.begin(exit_label)
+		elif op in (b"&break", b"&continue"):
+			# Conditional arms do not hide the nearest enclosing loop.
+			for loop in reversed(self.blocks):
+				# Only loop frames own break and continue targets.
+				if loop:
+					# Stop at the innermost matching frame.
+					self.branch(loop[op])
+					break
+			else:
+				# A loop transfer must never disappear outside a loop.
+				raise ValueError(f"{op!r} outside loop")
+		elif op == b"&ret":
+			# Use the declared return type, including erased pointer annotations.
+			line = b"ret " + self.result
+			if len(parts) > 1:
+				# A void return needs no operand or temporary.
+				line += b" " + self.materialize(text[parts[1].start:])
+			self.terminate(line)
+		elif op in (b"ret", b"unreachable", b"br"):
+			# Native terminators close their block after operand expansion.
+			self.terminate(self.operands(text))
+		else:
+			# Ordinary statements can emit temporaries before the final line.
+			self.body.append(self.statement(text, parts))
+
 	def expand(self, source, body):
 		"""Insert entry code after leading trivia and an optional explicit label."""
 		start, end = body.start + 1, body.stop - 1
@@ -587,8 +722,7 @@ class Function:
 			else:
 				# Preserve comments and whitespace between source statements.
 				self.body.append(source[cursor:span.start])
-			line = self.statement(source[span])
-			self.body.append(line)
+			self.lower(source[span])
 			cursor = span.stop
 		if cursor is None:
 			# Preserve empty bodies for LLVM to diagnose.

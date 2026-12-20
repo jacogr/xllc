@@ -1,0 +1,81 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Both arms terminate, so there is no block after the conditional.
+define i32 @finish(i1 ~flag, i32 %score) {
+	; A false flag confirms the loop consumed its final iteration.
+	&if !~flag {
+		&ret add i32 %score, 32
+	} &else {
+		; Native returns also suppress the fallthrough edge.
+		ret i32 1
+	}
+}
+
+; Only the first arm reaches the return after this chain.
+define i32 @bonus(i32 %visit) {
+	; The second iteration earns the bonus and falls through.
+	&if icmp eq i32 %visit, 2 {
+		~bonus: i32 = 7
+		%points = ~bonus
+	} &elif icmp eq i32 %visit, 1 {
+		; Other visits return directly without contributing a merge edge.
+		&ret 0
+	} &else {
+		; A terminating final arm must retain the earlier continuation.
+		&ret 0
+	}
+	&ret %points
+}
+
+; An unconditional loop still has a syntactic false edge.
+define void @forever() {
+	; Only the explicit unreachable closes the unused exit.
+	&while true {
+		&continue
+	}
+	unreachable
+}
+
+; Each visit contributes one, with a seven-point bonus on the second visit.
+define i32 @main() {
+	~running: i1 = true
+	~count: i32 = 0
+	~score: i32 = 0
+	; Reload the mutable condition after both continue and normal fallthrough.
+	&while ~running {
+		~step: i32 = 1
+		~count = add i32 ~count, 1
+		; Bound the test even if the condition incorrectly reuses its first load.
+		&if icmp ugt i32 ~count, 3 {
+			&ret 2
+		}
+		~score = add i32 ~score, ~step
+		~step = 99
+		; The first visit bypasses the rest of the body.
+		&if icmp eq i32 ~count, 1 {
+			&continue
+		} &elif icmp eq i32 ~count, 2 {
+			; This earlier fallthrough must reach the common continuation.
+			~score = add i32 ~score, &(call i32 @bonus(i32 ~count))
+		} &else {
+			; The third visit stops the outer loop at its next test.
+			~running = false
+		}
+		~once: i1 = true
+		; Both paths close this inner body and target the nearest loop.
+		&while true {
+			; The first pass continues, then the second breaks.
+			&if ~once {
+				~once = false
+				&continue
+			} &else {
+				; The break must leave the outer loop active.
+				&break
+			}
+		}
+	}
+	; Reuse an expired local name to check scope restoration.
+	~step: i32 = call i32 @finish(i1 ~running, i32 ~score)
+	&ret ~step
+}
