@@ -9,10 +9,10 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 The [Python bootstrap](bootstrap.md) has **one command**.
 
-Make selects `src/xllc-linux.xlls` on Linux with glibc and `src/xllc-darwin.xlls` on macOS. Use the matching root for manual commands. The examples below use Linux.
+On macOS and Linux with glibc, use `src/xllc.xlls`. Its [guarded includes](inputs.md#host-guards) select the host platform before loading common code.
 
 ```sh
-python3 bootstrap/xllc.py build src/xllc-linux.xlls -o build/xllc.bc
+python3 bootstrap/xllc.py build src/xllc.xlls -o build/xllc.bc
 ```
 
 Expand one root and its included sources into a single module and assemble it with `llvm-as`. Success produces verified bitcode. Return a nonzero status on detected translation, tool or I/O failure and preserve the assembler's error output. Stage 1 exposes no text output mode, validation command, inspection API, test discovery, optimizer or linker. Make owns the native build.
@@ -161,7 +161,7 @@ Use one Makefile, the Python standard library, a matched LLVM toolchain and a na
 | `make bootstrap` | Rebuild intermediate A with Python and use A to build final B |
 | `make clean` | Remove generated artifacts under `build/` |
 
-On a clean checkout, `make` uses Python to build intermediate A at `build/intermediate/a`. A runs its native `build` on the same host root to produce `build/xllc.bc`. External Clang links both generations. Unchanged builds reuse both stages. Adding, editing or removing files under `src/` or changing `XLLC_ROOT`, `LLVM_BIN`, `CLANG` or `LDFLAGS` triggers a rebuild from A. Run `make clean` before replacing a tool in place.
+On a clean checkout, `make` uses Python to build intermediate A at `build/intermediate/a`. A runs its native `build` on the same host root to produce `build/xllc.bc`. External Clang links both generations. Unchanged builds reuse both stages. Adding, editing or removing files under `src/` or changing the host OS, `XLLC_ROOT`, `LLVM_BIN`, `CLANG` or `LDFLAGS` triggers a rebuild from A. Run `make clean` before replacing a tool in place.
 
 Python-specific tests, including the generic pilots and raw assembler forwarding, always use the bootstrap. Native CLI tests always use the local B. Run `make test TEST=native_development` to exercise clean builds, partial rebuilds and compiler selection. The planned `make check` target remains separate from the native `check` command.
 
@@ -177,7 +177,7 @@ Run `make test TEST=native_bootstrap` to exercise this path without an existing 
 
 Run `make test TEST=native_fixpoint LLVM_BIN=/path/to/llvm/bin` to rebuild A and B through `make bootstrap`, compare their expansions of the selected host root byte for byte, and have B build C. The same Clang and link flags produce C. Its expansion must match B’s. Both B and C build and execute control, include and storage fixtures and must reject invalid source and invalid LLVM IR at the expected locations while preserving existing output.
 
-Inspect `build/bootstrap/a.ll`, `b.ll` and `c.ll` at the reported first differing byte on failure. A successful comparison writes `build/bootstrap/record.json` with the selected root, revision when available, source hashes in include order, target, tool versions, link flags, comparison commands, IR hashes and fixture results. Every bootstrap invalidates the previous record before replacing artifacts. CI runs this check on a fresh checkout before the default build. The full suite also runs it.
+Inspect `build/bootstrap/a.ll`, `b.ll` and `c.ll` at the reported first differing byte on failure. A successful comparison writes `build/bootstrap/record.json` with the host OS, selected root, revision when available, source hashes in include order, target, tool versions, link flags, comparison commands, IR hashes and fixture results. Every bootstrap invalidates the previous record before replacing artifacts. CI runs this check on a fresh checkout before the default build. The full suite also runs it.
 
 ## Shared tests
 

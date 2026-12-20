@@ -271,14 +271,9 @@ The [input inventory](inputs.md) introduces shared source and binary ownership. 
 
 ### V1 host selection
 
-Starting in V1, Make selects one checked-in root for the host that will run the resulting compiler. Each root includes its platform implementation and the common `src/xllc.xlls` entry point in that order. Use the same selected root for compiler inspection, expansion, checking, building and bootstrap comparisons. Existing relative includes and pass 1 resolve the interfaces in one module. No generated sources or Python changes are required.
+All commands and bootstrap generations use `src/xllc.xlls`. Its [OS guards](inputs.md#host-guards) include `src/lib/platform/darwin.xlls` on macOS or `src/lib/platform/linux.xlls` on Linux with glibc before the common entry code. Python selects the platform with `sys.platform`. The chosen implementation defines `System.IsDarwin` for the native loader. Standalone loaders include the same guarded pair. Include-once handling preserves the original platform registration in the full compiler.
 
-| Host | Compiler root | Platform implementation |
-|---|---|---|
-| macOS | `src/xllc-darwin.xlls` | `src/lib/platform/darwin.xlls` |
-| Linux with glibc | `src/xllc-linux.xlls` | `src/lib/platform/linux.xlls` |
-
-Each implementation initially defines only `@system.errno()`, loading an `i32` via `@__error()` on Darwin or `@__errno_location()` on glibc. Capture the error immediately after failure. Keep shared declarations and the constants actually used in `lib/libc.xlls`. On the initial 64-bit hosts these include `ENOENT` (2), `EINTR` (4) and `EACCES` (13). Check ABI assumptions when adding hosts. Use opaque libc streams and keep stream helpers in `lib/file.xlls`.
+Each implementation defines `@system.errno()`, loading an `i32` via `@__error()` on Darwin or `@__errno_location()` on glibc. Capture the error immediately after failure. Keep shared declarations and the constants actually used in `lib/libc.xlls`. On the initial 64-bit hosts these include `ENOENT` (2), `EINTR` (4) and `EACCES` (13). Check ABI assumptions when adding hosts. Use opaque libc streams and keep stream helpers in `lib/file.xlls`.
 
 ### V1 process execution
 

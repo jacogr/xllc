@@ -12,3 +12,6 @@ define internal i32 @system.errno() {
 
 ; Host CLOCK_MONOTONIC identifier for clock_gettime.
 &const System.Monotonic = 1
+
+; Select guarded includes for the host running this compiler.
+&const System.IsDarwin = 0

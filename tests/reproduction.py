@@ -13,8 +13,8 @@ import subprocess
 import sys
 
 
-# Direct harness runs use the same host spelling as the Make-selected root.
-compiler_root = Path(os.environ.get("XLLC_ROOT", f"src/xllc-{sys.platform}.xlls"))
+# Direct harness runs default to the shared compiler root used by Make.
+compiler_root = Path(os.environ.get("XLLC_ROOT", "src/xllc.xlls"))
 
 
 def digest(path):
@@ -103,7 +103,7 @@ def compare_generations(out, *, native):
 		"sources": [{"path": os.path.relpath(path), "sha256": digest(Path(path))} for path in sources],
 		"python": sys.version, "target": run(*link, "-print-target-triple").stdout.decode().strip(),
 		"tools": {}, "commands": commands, "fixtures": {},
-		"root": str(root), "llvm_bin": os.environ.get("LLVM_BIN", ""), "link": link,
+		"host": sys.platform, "root": str(root), "llvm_bin": os.environ.get("LLVM_BIN", ""), "link": link,
 		"ir_bytes": first.stat().st_size, "a_sha256": digest(first), "b_sha256": digest(second),
 	}
 	for tool in ([assembler], clang, [lli]):

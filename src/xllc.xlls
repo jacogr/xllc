@@ -1,6 +1,8 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&cfg(os = "darwin") &include "lib/platform/darwin.xlls"
+&cfg(os = "linux") &include "lib/platform/linux.xlls"
 &include "assembler.xlls"
 &include "cli.xlls"
 &include "context.xlls"

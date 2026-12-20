@@ -9,7 +9,7 @@ Planned F track. Keep the existing source IDs, scanner and independently navigab
 
 ## Host guards
 
-Planned [F0](https://github.com/jacogr/xllc/issues/225) replaces the [V1 host wrappers](architecture.md#v1-host-selection) with a single `src/xllc.xlls` root. Put these lines before the common includes.
+[F0](https://github.com/jacogr/xllc/issues/225) replaces the [V1 host selection](architecture.md#v1-host-selection) with a single `src/xllc.xlls` root. Put these lines before the common includes.
 
 ```llvm
 &cfg(os = "darwin") &include "lib/platform/darwin.xlls"
@@ -18,7 +18,7 @@ Planned [F0](https://github.com/jacogr/xllc/issues/225) replaces the [V1 host wr
 
 Python and native source loading select the same host OS. Permit one guard on one top-level include on the same physical line. Validate the selector and directive even when inactive. Reject unknown names, keys and other guarded constructs. Skip an inactive path before resolution, file access, deduplication and registration. Preserve newline boundaries and ordinary include semantics. An inactive visit cannot suppress a later active include. Only active files enter inspection, reports and generated dependencies.
 
-Use the same root for all commands, tests and generations. Keep the platform implementations, SDK flags and unsupported-host checks. Record host identity in Make settings independently of the shared filename. Update manual examples when migrating. Verify Python and native parity, standalone include fixtures and clean and incremental self-reproduction on macOS and Linux/glibc. Wider conditional compilation and cross-target selection are deferred.
+Use the same root for all commands, tests and generations. Keep the platform implementations, SDK flags and unsupported-host checks. Record host identity in Make settings independently of the shared filename. Verify Python and native parity, standalone include fixtures and clean and incremental self-reproduction on macOS and Linux/glibc. Wider conditional compilation and cross-target selection are deferred.
 
 ## Ownership and discovery
 
@@ -63,7 +63,7 @@ An example input entry for a source also embedded as bytes follows. Source indic
 
 ```sh
 xllc build src/main.xlls -o build/main.o --depfile build/main.d
-python3 bootstrap/xllc.py build src/xllc-linux.xlls -o build/a.bc --depfile build/a.d
+python3 bootstrap/xllc.py build src/xllc.xlls -o build/a.bc --depfile build/a.d
 ```
 
 Generate a Make rule for the actual output with the root first, loaded dependencies in discovery order and explicit link inputs. Deduplicate and include empty rules for non-root dependencies so removing an obsolete include can recover. Escape Make-sensitive characters including spaces, dollar signs and hashes. Diagnose unrepresentable names. Retain relevant requested aliases alongside canonical files for symlink tracking. Timestamp checks alone cannot guarantee detection of every symlink retarget or timestamp-preserving edit.

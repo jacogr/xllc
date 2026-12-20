@@ -43,6 +43,7 @@ Use ordinary unquoted named LLVM identifiers for annotated SSA names and shortha
 ```
 
 - Place the directive on its own physical line at module scope between complete constructs. Allow surrounding whitespace and a trailing `;` comment. Text in comments and strings is inert. A file cannot supply part of a function or declaration.
+- Prefix one include with `&cfg(os = "darwin")` or `&cfg(os = "linux")` on the same line to select the [compiler host](inputs.md#host-guards). Both loaders validate the whole line even when inactive. An inactive include retains its line boundary and skips path resolution, registration and deduplication. No other selector or guarded construct is supported.
 - Write a nonempty relative UTF-8 path in double quotes. Spaces, `.` and `..` are allowed. Read the path literally without escapes or interpolation. Resolve it from the containing file's directory, independent of the working directory. Supply the exact filename, including any suffix. Plain `.ll` files work too. There are no search paths, globs or implicit extensions.
 - Visit files depth first at the directive in source order. The first visit to a canonical resolved path wins for this build. Mark the root and every included file before descending. Silently skip subsequent visits, including cycles. In the example, the buffer appears once at the directive in `inspect.xlls`. Preserve line boundaries even if a file ends in a comment without a newline.
 - Collect types and signatures across the entire module before expanding bodies. Forward calls and mutual recursion work across files. Ordinary inclusion introduces no namespaces or linkage changes. The planned [catalogue imports](bindings.md#names-and-exports) scope explicit namespace registrations to their physical source file. Authors must keep globals, metadata and module settings compatible. An unreadable dependency fails the build.
@@ -109,7 +110,8 @@ Preserve unextended LLVM even where its punctuation resembles an extension. For 
 The following grammar sketches the extension boundaries. `type` and `instruction` admit ordinary LLVM text. Square brackets in quotes are source punctuation. A definition or ordinary instruction can also contain expanded operands.
 
 ```ebnf
-include     = "&include" quotedRelativePath
+include     = [ hostGuard ] "&include" quotedRelativePath
+hostGuard   = "&cfg" "(" "os" "=" ( '"darwin"' | '"linux"' ) ")"
 constant    = "&const" symbol "=" (decimal | "true" | "false" | character)
 enumeration = "&enum" upperName "{" member { "," member } [ "," ] "}"
 member      = upperName [ "=" decimal ]
