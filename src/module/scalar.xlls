@@ -193,6 +193,13 @@ define private i1 @value.expand(&ref %FunctionEmitter ~work, %Span %expr, ptr(%T
 		}
 		; Single operands flow to the final store without an artificial alias.
 		&try @value.direct(&~work, %expr, %word, &~out)
+	} &elif and i1 &(icmp eq i64 ~parts.len, 2), &(@str.equal(%word, &s"c")) {
+		; The scanner separates LLVM's c prefix from its quoted array payload.
+		%payload = @span.bytes(~parser.sources, ~parts.first[1])
+		&unpack %payload
+		; Preserve the full constant directly instead of generating an SSA instruction.
+		&if icmp ne i8 %payload.data[0], '"' { &ret @emit.unsupported(~parser.diagnostics, %expr) }
+		~out.value = @span.bytes(~parser.sources, %expr)
 	} &elif icmp eq i8 %word.data[0], '@' {
 		; Only a grouped call can follow a global in value position.
 		&try @call.expand(&~work, &~parts, %expr, %dest, false, &~out)
