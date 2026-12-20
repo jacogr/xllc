@@ -7,6 +7,19 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 Planned F track. Keep the existing source IDs, scanner and independently navigable diagnostics. The input inventory covers files actually read by the front end. Track explicit link objects and archives separately by path without loading their bytes. System libraries, implicit SDK inputs and tool binaries are outside this inventory.
 
+## Host guards
+
+Planned [F0](https://github.com/jacogr/xllc/issues/225) replaces the [V1 host wrappers](architecture.md#v1-host-selection) with a single `src/xllc.xlls` root. Put these lines before the common includes.
+
+```llvm
+&cfg(os = "darwin") &include "lib/platform/darwin.xlls"
+&cfg(os = "linux") &include "lib/platform/linux.xlls"
+```
+
+Python and native source loading select the same host OS. Permit one guard on one top-level include on the same physical line. Validate the selector and directive even when inactive. Reject unknown names, keys and other guarded constructs. Skip an inactive path before resolution, file access, deduplication and registration. Preserve newline boundaries and ordinary include semantics. An inactive visit cannot suppress a later active include. Only active files enter inspection, reports and generated dependencies.
+
+Use the same root for all commands, tests and generations. Keep the platform implementations, SDK flags and unsupported-host checks. Record host identity in Make settings independently of the shared filename. Update manual examples when migrating. Verify Python and native parity, standalone include fixtures and clean and incremental self-reproduction on macOS and Linux/glibc. Wider conditional compilation and cross-target selection are deferred.
+
 ## Ownership and discovery
 
 ```llvm
