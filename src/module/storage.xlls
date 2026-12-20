@@ -1,0 +1,162 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../diagnostics/diagnostic.xlls"
+&include "../lib/arena.xlls"
+&include "../lib/buffer.xlls"
+&include "../lib/str.xlls"
+&include "../source/scanner.xlls"
+&include "../source/span.xlls"
+&include "bindings.xlls"
+&include "edits.xlls"
+&include "emitter.xlls"
+&include "parameters.xlls"
+&include "section.xlls"
+&include "type.xlls"
+
+; A direct operand can lack a source annotation. Storage always has one.
+%Value = &type { type: ptr(%Type), value: %Str }
+
+; Capture an address before evaluating any RHS that could change its source.
+define internal i1 @storage.resolve(&ref %FunctionEmitter ~work, %Span %site, &ref %Storage ~out) {
+	%name = @span.bytes(~work.inputs.sources, %site)
+	~binding: ptr(%Binding) = @bindings.find(&~work.bindings, %name)
+	; The binding under initialization is deliberately absent from lookup.
+	&if icmp eq ptr ~binding, null {
+		&ret @diagnostics.error(~work.inputs.diagnostics, %site, &s"unknown_binding", &s"mutable binding is not active", &s"declare the binding before using it, outside its own initializer")
+	}
+	~out = ~binding[].storage
+	&ret true
+}
+
+; Reject known mismatches without inferring the result type of a raw opcode.
+define internal i1 @value.check(&ref %FunctionEmitter ~work, %Span %site, ptr(%Type) %expected, ptr(%Type) %actual) {
+	; Without an expected type the operand keeps its actual annotation.
+	&if icmp eq ptr %expected, null { &ret true }
+	; Unknown SSA results remain under LLVM's type checking.
+	&if icmp eq ptr %actual, null { &ret true }
+	; Compare source types before erasing nested pointer annotations.
+	&if @type.compatible(%expected, %actual) { &ret true }
+	&ret @diagnostics.error(~work.inputs.diagnostics, %site, &s"storage_type_mismatch", &s"value does not match the destination type", &s"use a compatible value or an explicit LLVM conversion")
+}
+
+; A reference view already points at its first element. Other objects acquire
+; a single pointer layer when their address is used as a value.
+define private i1 @storage.pointer(&ref %FunctionEmitter ~work, &ref %Storage ~object, %Span %site, &ref %Value ~out) {
+	~out.type = @arena.alloc(&~work.arena, 1, &sizeof(%Type))
+	; The pointer occurrence may outlive this operand through an SSA snapshot.
+	&try icmp ne ptr ~out.type, null
+	~out.type[] = zeroinitializer
+	~out.type[].kind = &Type.Pointer
+	~out.type[].llvm = &s"ptr"
+	~out.type[].element = ~object.type
+	~out.type[].span = %site
+	; Views have no independently loadable aggregate representation.
+	&if icmp eq i32 ~object.type[].kind, &Type.View { ~out.type[].element = ~object.type[].element }
+	~out.value = ~object.address
+	&ret true
+}
+
+; Name a load or an identity address calculation directly into its destination.
+define internal i1 @storage.read(&ref %FunctionEmitter ~work, %Span ~site, i1 %address, &unpack %Str %dest, &ref %Value ~out) {
+	~name: %Span = ~site
+	; Lookup uses only the mutable name, while mappings include the ampersand.
+	&if %address { ~name.start = add i64 ~name.start, 1 }
+	~object: %Storage
+	; Resolve once even when the caller only wants the address.
+	&try @storage.resolve(&~work, ~name, &~object)
+	~element: ptr(%Type) = ~object.type
+	; A direct address operand needs neither a load nor a generated temporary.
+	&if %address {
+		; Retain the complete source annotation for later compatibility checks.
+		&try @storage.pointer(&~work, &~object, ~site, &~out)
+		; Only a requested SSA name needs an identity instruction.
+		&if icmp eq i64 %dest.len, 0 { &ret true }
+		~element = ~out.type[].element
+	} &else {
+		; A whole view cannot be read as a value.
+		&if icmp eq i32 ~object.type[].kind, &Type.View {
+			&ret @diagnostics.error(~work.inputs.diagnostics, ~site, &s"invalid_view_access", &s"cannot load an entire view", &s"select an element or use its address")
+		}
+		~out.type = ~object.type
+	}
+	~out.value = %dest
+	; Every operand occurrence gets a fresh result, even for the same object.
+	&if icmp eq i64 %dest.len, 0 {
+		; Keep implicit LLVM slots available to source instructions.
+		&try @name.temp(&~work, &~out.value)
+	}
+	~work.scratch.len = 0
+	; Name the instruction before emitting its typed operand.
+	&try @buffer.append(&~work.scratch, ~out.value)
+	; A zero-index GEP names the existing address without reading memory.
+	&if %address {
+		; Avoid introducing inbounds promises for a borrowed pointer.
+		&try @buffer.append(&~work.scratch, &s" = getelementptr ")
+	} &else {
+		; Ordinary storage reads never inherit consumer volatility.
+		&try @buffer.append(&~work.scratch, &s" = load ")
+	}
+	; Both instructions operate on the lowered object type.
+	&try @buffer.append(&~work.scratch, ~element[].llvm)
+	; The storage operand is always an opaque LLVM pointer.
+	&try @buffer.append(&~work.scratch, &s", ptr ")
+	; Use the captured address without resolving the binding again.
+	&try @buffer.append(&~work.scratch, ~object.address)
+	; Only an identity GEP has an index.
+	&if %address {
+		; Preserve the exact address of the original object.
+		&try @buffer.append(&~work.scratch, &s", i64 0")
+	}
+	; Prerequisites need a separator, snapshots keep their original suffix.
+	&if icmp eq i64 %dest.len, 0 {
+		; Leave the consuming instruction on the next line.
+		&try @buffer.append(&~work.scratch, &s"\0A\09")
+	}
+	&ret @section.generated(&~work.body, @buffer.view(&~work.scratch), ~site)
+}
+
+; Rewrite a scalar operand and queue its stable result until all reads finish.
+define internal i1 @storage.operand(&ref %FunctionEmitter ~work, &ref %Edits ~edits, &ref %Scanner ~scan, %Span ~site, i1 %address) {
+	; The scanner separates the ampersand from the immediately following name.
+	&if %address {
+		~token: %Token
+		; Consume the binding exactly once as part of the address.
+		&try @scanner.next(&~scan, &~token)
+		~site.end = ~token.span.end
+	}
+	~pos: i64 = ~site.end
+	; Refuse a partial scalar rewrite when a path continues after the name.
+	&while icmp ult i64 ~pos, ~scan.end {
+		%next = ~scan.data[~pos]
+		; Both fields and indices require a more specific address.
+		&if icmp ne i64 &(@str.find_byte(&s".[", %next)), -1 {
+			&ret @emit.unsupported(~scan.diagnostics, ~site)
+		}
+		; Horizontal trivia does not end an operand.
+		&if icmp eq i64 &(@str.find_byte(&s" \09\0D\0B\0C", %next)), -1 { &break }
+		~pos = add i64 ~pos, 1
+	}
+	~value: %Value
+	; A load goes to the body before any part of its containing instruction.
+	&try @storage.read(&~work, ~site, %address, zeroinitializer, &~value)
+	&ret @edits.replace(&~edits, ~site, ~value.value)
+}
+
+; Store the already materialized operand into the destination captured first.
+define internal i1 @storage.store(&ref %FunctionEmitter ~work, &ref %Storage ~target, %Str %value, %Span %site) {
+	~work.scratch.len = 0
+	; Assignments always produce a single final store.
+	&try @buffer.append(&~work.scratch, &s"store ")
+	; The destination supplies the erased LLVM type.
+	&try @buffer.append(&~work.scratch, ~target.type[].llvm)
+	; Separate the type from the materialized value.
+	&try @buffer.append(&~work.scratch, &s" ")
+	; The value may be a literal or a previously named result.
+	&try @buffer.append(&~work.scratch, %value)
+	; Use the same address spelling as ordinary loads.
+	&try @buffer.append(&~work.scratch, &s", ptr ")
+	; No RHS operation can redirect the captured store.
+	&try @buffer.append(&~work.scratch, ~target.address)
+	&ret @section.generated(&~work.body, @buffer.view(&~work.scratch), %site)
+}

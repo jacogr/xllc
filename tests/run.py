@@ -1092,9 +1092,9 @@ def native_expand():
 		(b'@text = constant ptr &"late"', "unsupported_extension"),
 		(b'!0 = !{i32 &Width}', "unknown_symbolic_literal"),
 		(b'define void @bad() { &ret }', "unsupported_extension"),
-		(b'define void @bad(i32 ~x) { ret i32 ~x }', "unsupported_extension"),
+		(b'define void @bad(i32 ~x) { &ret ~x }', "unsupported_extension"),
 		(b'define i8 @bad() { ret i8 \'x\' }', "unsupported_extension"),
-		(b'define void @bad() { ~x: i32 = 1 }', "unsupported_extension"),
+		(b'define void @bad() { ~x: i32 = @main() }', "unsupported_extension"),
 		(b'define void @bad() { %v: i32 = @main() }', "unsupported_extension"),
 		(b'define void @bad(ptr %p) { %v = %p[] }', "unsupported_extension"),
 		(b'define void @bad() { %v = @main() }', "unsupported_extension"),
@@ -1342,6 +1342,83 @@ def native_expand_bindings():
 			sys.exit(f"native_expand_bindings: missing dominance rejection: {verified}")
 
 
+def native_expand_scalar():
+	"""Execute scalar storage through both compilers and inspect placement and reads."""
+	run_example("scalar", 42, stderr=b"")
+	run_example("native_scalar", 0, "tests/native", stderr=b"")
+	driver = build / "xllc"
+	output = build / "scalar-native.bc"
+	result = subprocess.run([driver, "expand", "tests/run/scalar.xlls"], capture_output=True, timeout=15)
+	if result.returncode or result.stderr:
+		# The native compiler must accept the same reference update as the bootstrap.
+		sys.exit(f"native_expand_scalar: failed to expand: {result}")
+	subprocess.run([llvm / "llvm-as", "-o", output], input=result.stdout, check=True)
+	if subprocess.run([llvm / "lli", output], timeout=10).returncode != 42:
+		# The two reads double 20 and the reference assignment adds two.
+		sys.exit("native_expand_scalar: wrong scalar execution result")
+	before, label, body = result.stdout.partition(b"start:")
+	entry, marker, rest = body.partition(b"%marker = add")
+	if (not label or not marker or b"alloca " in before or entry.count(b"alloca ") != 3
+			or b"store " in entry or b"alloca " in rest or rest.count(b"store ") != 4):
+		# The uninitialized slot gets only its later assignment and references have no slot.
+		sys.exit(f"native_expand_scalar: wrong slot or store placement: {result.stdout!r}")
+	loads = re.findall(rb"(%[\w.]+) = load i32, ptr (%[\w.]+)", rest)
+	if len(loads) != 4 or loads[0][1] != loads[1][1] or loads[0][0] == loads[1][0]:
+		# Address arguments, named addresses and pointer initializers add no reads.
+		sys.exit(f"native_expand_scalar: unexpected independent loads: {loads}")
+	slot = loads[0][1]
+	if (b"add i32 " + loads[0][0] + b",\n\t\t" + loads[1][0] not in rest
+			or b"%address = getelementptr i32, ptr " + slot + b", i64 0" not in rest
+			or b"call void @bump(ptr " + slot + b")" not in rest or loads[-1][0] != b"%result"):
+		# Source order and the requested snapshot destination must survive materialization.
+		sys.exit(f"native_expand_scalar: wrong operands: {rest!r}")
+
+	source = build / "scalar-cases.xlls"
+	source.write_bytes(
+		b'&const One = 1\n'
+		b'define i32 @read(i32 ~x) {\n ~y: i32 =\n  add i32 ~x, &One\n ret i32 ~y\n}\n'
+		b'define i32 @main() {\n ~p: ptr(i32)\n ~n: i32 = &One\n ~p = &~n\n'
+		b' store i32 41, ptr &~n\n %r: i32 = call i32 @read(i32 ~n)\n ret i32 %r\n}\n')
+	result = subprocess.run([driver, "expand", source], capture_output=True, timeout=15)
+	slots, _, _ = result.stdout.partition(b"store i32")
+	if result.returncode or result.stderr or slots.count(b"alloca i32") != 2:
+		# Later locals still precede the parameter store in the implicit entry block.
+		sys.exit(f"native_expand_scalar: wrong parameter or operand setup: {result}")
+	subprocess.run([llvm / "llvm-as", "-o", output], input=result.stdout, check=True)
+	if subprocess.run([llvm / "lli", output], timeout=10).returncode != 42:
+		# A native store through the direct address must feed the subsequent call.
+		sys.exit("native_expand_scalar: wrong parameter result")
+
+	for body, code in (
+		(b"~x: i32 = ~x", b"unknown_binding"),
+		(b"~x: i32 = add i32 1, ~x", b"unknown_binding"),
+		(b"~x: ptr = &~x", b"unknown_binding"),
+		(b"~missing = ~rhs", b"unknown_binding"),
+		(b"~x: i32\n~x: i32 = ~missing", b"duplicate_binding"),
+		(b"~arg: i32", b"duplicate_binding"),
+		(b"~x: i64 = ~arg", b"storage_type_mismatch"),
+		(b"~x: ptr(i8) = &~arg", b"storage_type_mismatch"),
+		(b"%x = ~arg\n~y: i64 = %x", b"storage_type_mismatch"),
+		(b"%address = &~arg\n~p: ptr(i8) = %address", b"storage_type_mismatch"),
+		(b"%bad: i64 = ~arg", b"storage_type_mismatch"),
+		(b"~x: i32 =", b"missing_assignment_value"),
+		(b"~x: i32\nbr label %next\nnext:", b"unsupported_native_edge"),
+		(b"br label %next\n~x: i32\nnext:", b"unsupported_native_edge"),
+		(b"~x: i32\nswitch i32 0, label %next []\nnext:", b"unsupported_native_edge"),
+		(b"%v = add i32 1, ~arg.field", b"unsupported_extension"),
+		(b"ret i32 ~arg[0]", b"unsupported_extension"),
+		(b"%x = phi i32 [ ~arg, %start ]", b"unsupported_extension")):
+		# Check both declaration orders and every way to read an unpublished binding.
+		source.write_bytes(b"define void @bad(i32 ~arg) {\n" + body + b"\n}")
+		result = subprocess.run([driver, "expand", source], capture_output=True, timeout=15)
+		if result.returncode != 1 or result.stdout or b"error[" + code + b"]" not in result.stderr:
+			# The first error discards every staged load and slot for this definition.
+			sys.exit(f"native_expand_scalar: unexpected rejection for {body!r}: {result}")
+		if body.startswith(b"~missing") and b":2:1: error[" not in result.stderr:
+			# Target resolution must fail before lookup of the equally invalid RHS.
+			sys.exit(f"native_expand_scalar: RHS visited before destination: {result}")
+
+
 def native_cli():
 	"""Check the native driver's exit status and keep both output streams distinct."""
 	driver = build / "xllc"
@@ -1384,7 +1461,7 @@ def main():
 			constants, constants_errors, native_cli, native_str, native_storage, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module, native_expand_sections, native_expand_bindings):
+			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
 			continue

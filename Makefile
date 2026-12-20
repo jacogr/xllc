@@ -23,7 +23,7 @@ build/xllc.bc: bootstrap/xllc.py $(SOURCES)
 .PHONY: test clean
 
 # Bootstrap-only filters should not require a native linker.
-ifeq ($(findstring $(TEST),native_cli native_inspect native_inspect_json native_expand native_expand_module native_expand_sections native_expand_bindings),$(TEST))
+ifeq ($(findstring $(TEST),native_cli native_inspect native_inspect_json native_expand native_expand_module native_expand_sections native_expand_bindings native_expand_scalar),$(TEST))
 test: build/xllc
 endif
 
