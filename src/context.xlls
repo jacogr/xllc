@@ -11,11 +11,13 @@
 &include "source/source.xlls"
 
 ; Zero-initialize once in final storage. Workers borrow fields, never a copy.
-%Context = &type { arena: %Arena, sources: %Sources, fragments: %Fragments, diagnostics: %Diagnostics, module: %Module }
+%Context = &type { arena: %Arena, sources: %Sources, fragments: %Fragments, diagnostics: %Diagnostics, module: %Module, reported: i1 }
 
 ; Only the invocation owner writes diagnostics. Finish short writes without
 ; repeating a prefix or truncating embedded zero bytes.
 define private i1 @context.report(&ref %Context ~ctx, &ref %Buffer ~out) {
+	; A completed machine-readable report already includes every error.
+	&if ~ctx.reported { &ret true }
 	~i: i64 = 0
 	; Render in insertion order while all sources and message bytes are live.
 	&while icmp ult i64 ~i, ~ctx.diagnostics.len {

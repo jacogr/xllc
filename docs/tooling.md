@@ -28,9 +28,54 @@ The native compiler keeps the same bitcode build contract. The following command
 | `xllc check input.xlls --json` | Emit a machine-readable diagnostic report and retain the normal exit status |
 | `xllc inspect input.xlls --json` | Emit the declaration inventory with source locations |
 
-Provide `--help` and `--version` on the native driver. Keep stdout suitable for pipelines, send human diagnostics to stderr and return zero only on success. A JSON command writes one JSON document to stdout without progress messages. Preserve source order. I13 documents the inspection JSON schema. Use the same [diagnostic codes](#diagnostic-codes) in both formats.
+Provide `--help` and `--version` on the native driver. Keep stdout suitable for pipelines, send human diagnostics to stderr and return zero only on success. A JSON command writes one JSON document to stdout without progress messages. Preserve source order. See the [inspection JSON schema](#inspection-json). Use the same [diagnostic codes](#diagnostic-codes) in both formats.
 
 Inspection reads the same interface table used by calls. Include constant and enum member names, values and locations in both formats. Retain original type annotations, field order, parameter names and modes, return types and declaration locations. Distinguish declarations from definitions. Report effective LLVM function linkage in text and JSON, including default `external` when omitted. Preserve source order and include `private` helpers. For source globals, show the original name and location plus the storage kind, linkage and declaration status when known. Omit initializers and generated backing globals. A well-delimited body containing an invalid expression should not prevent inspection. Report structural or header errors that prevent collecting interfaces. Inspection does not certify that the module builds.
+
+## Inspection JSON
+
+Run `xllc inspect input.xlls --json` with the format flag last. The command writes one compact UTF-8 object followed by LF to stdout. A complete report leaves stderr empty. Exit status is 0 for success, 1 for source or output failure and 2 for usage errors. If the report itself cannot be buffered or written, the driver attempts a human diagnostic on stderr.
+
+The common fields are `success` (boolean) and `diagnostics` (ordered array, empty on success). Successful inspection adds `sources` and `declarations`. A failure omits both so consumers never receive a partial inventory. For example, a file containing `&const Width = 3` produces the following report, formatted here for readability.
+
+```json
+{
+  "success": true,
+  "diagnostics": [],
+  "sources": ["/work/input.xlls"],
+  "declarations": [
+    {"source": 0, "range": [0, 16], "name": "Width", "name_range": [7, 12], "kind": "constant", "value": "3"}
+  ]
+}
+```
+
+### Ranges and diagnostics
+
+Every range is a pair of zero-based byte offsets `[start, end]` in the original file. The start is inclusive and the end exclusive. Equal offsets select a cursor. Index the source bytes before decoding. The writer replaces malformed UTF-8 with U+FFFD in JSON strings without changing any offsets.
+
+Each diagnostic has a stable [code](#diagnostic-codes), a human-readable `message` and a [data object](#structured-diagnostic-data) with string or signed integer facts. Empty data is `{}`. Only incomplete data adds `data_truncated: true`. Optional `help` gives a correction. A located diagnostic includes a `location` object with `path`, `line`, `column` and `range`. Line and byte column are one-based at the range start. LF starts a new line and CR occupies a byte on the previous line. An optional `related` object carries its own `message` and `location`, possibly in a different file. These locations stand alone without a source inventory. An unreadable root or usage error omits `location`.
+
+### Declaration inventory
+
+`sources` lists canonical paths in first encounter order, including empty files, with the root at index zero. Each declaration in `declarations` has a numeric `source` index, `kind`, original `name`, `name_range` and collected statement `range`. Nested ranges inherit that source. Declarations follow include expansion order. A balanced function, managed type or enum body adds a brace-inclusive `body_range`. Its start marks the end of the header. The inventory excludes body expressions, global initializer text and generated backing storage. A global range covers the collected statement and does not attempt to delimit arbitrary multiline initializer continuations.
+
+| Kind | Additional fields |
+|---|---|
+| `constant` | `value` is the computed operand as a string, preserving integer precision. |
+| `enum` | Ordered `members`, each with unqualified `name`, `name_range`, `range` and computed string `value`, including implicit successors. |
+| `type` | Managed types have ordered `fields`, each with `name`, `name_range`, `range` and `type`. Native types have `native: true` and omit fields. When present, `rhs` and `rhs_range` select the layout after `type`, including internal trivia. |
+| `global` | Known assignments include `storage` (`global`, `constant`, `alias` or `ifunc`), effective `linkage` and boolean `definition`. Unknown prefixes omit these properties. |
+| `function` | Effective `linkage`, boolean `definition` and `variadic`, a `return` type and ordered fixed `parameters`. Each parameter has `range`, `mode` (`ordinary`, `mutable`, `&ref` or `&unpack`) and `type`. Named parameters add `name` and `name_range`. A distinct passing type adds `abi`, for example `ptr` for a reference view. |
+
+### Source types
+
+Each descriptor has a `kind` and `range`. The `spelling` preserves the occurrence's source text. A `named` reference uses its declaration's `name` and adds `spelling` only for a different use-site spelling. Traversal stops there, including for recursive types. A distinct lowered value type adds `llvm`. A reference view has no standalone lowered value.
+
+- `native` retains a primitive or opaque inline spelling.
+- `pointer` adds `element` only for an annotated pointee.
+- `array` has an `element`, resolved decimal string `count` and original `count_range`, which may select a symbolic count.
+- `view` describes an unbounded reference with an `element` and no count.
+- `aggregate` retains the inline spelling. Structures have ordered `members` of type descriptors. Packed structures wrap the inner structure as `element`. Vectors have an `element`, `count` and `count_range`.
 
 ## Diagnostics
 

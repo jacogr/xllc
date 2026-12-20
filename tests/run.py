@@ -4,6 +4,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import subprocess
 import sys
@@ -417,16 +418,17 @@ def native_source():
 	run_example("native_source", 0, "tests/native")
 
 
+def unique(pairs):
+	"""Reject duplicate keys at every nesting depth before building a dictionary."""
+	obj = dict(pairs)
+	if len(obj) != len(pairs):
+		# A last-value-wins parse could hide an extra field.
+		sys.exit(f"native_json: repeated key in {pairs!r}")
+	return obj
+
+
 def native_json():
 	"""Parse a compact native document with strict byte and key checks."""
-	def unique(pairs):
-		"""Reject duplicate keys at every nesting depth before building a dictionary."""
-		obj = dict(pairs)
-		if len(obj) != len(pairs):
-			# A last-value-wins parse could hide an extra field.
-			sys.exit(f"native_json: repeated key in {pairs!r}")
-		return obj
-
 	output = build / "native_json.bc"
 	subprocess.run([compiler, "build", "tests/native/native_json.xlls", "-o", output], check=True)
 	data = (bytes(range(32)) + b'"\\' + "café雪🪴".encode() + b"x" * 512
@@ -777,19 +779,22 @@ def native_inspect():
 	if result.returncode or result.stderr:
 		# Self-inspection should succeed without compiler or assembler diagnostics.
 		sys.exit(f"native_inspect: compiler root failed: {result.stderr!r}")
-	for source, entry in (
-		("lib/libc.xlls", "declare external @strcmp -> i32"),
-		("lib/buffer.xlls", "&type %Buffer"),
-		("lib/buffer.xlls", "define internal @buffer.append -> i1"),
-		("module/type.xlls", "Type.Pointer = 2"),
-		("cli.xlls", "&const Status.Usage = 2"),
-		("cli.xlls", "define private @cli.usage -> i32"),
-		("xllc.xlls", "define external @main -> i32"),
+	compiler_doc = inspect_json("src/xllc.xlls")
+	# Match each text anchor to its original declaration in the JSON index.
+	anchors = {(compiler_doc["sources"][item["source"]], item["name"]) for item in compiler_doc["declarations"]}
+	for source, name, entry in (
+		("lib/libc.xlls", "@strcmp", "declare external @strcmp -> i32"),
+		("lib/buffer.xlls", "%Buffer", "&type %Buffer"),
+		("lib/buffer.xlls", "@buffer.append", "define internal @buffer.append -> i1"),
+		("module/type.xlls", "Type", "Type.Pointer = 2"),
+		("cli.xlls", "Status.Usage", "&const Status.Usage = 2"),
+		("cli.xlls", "@cli.usage", "define private @cli.usage -> i32"),
+		("xllc.xlls", "@main", "define external @main -> i32"),
 	):
 		# Check the originating file without pinning compiler line numbers.
 		path = str((Path("src") / source).resolve()).encode() + b":"
 		rows = [row for row in result.stdout.splitlines() if row.lstrip().startswith(path) and row.endswith(entry.encode())]
-		if len(rows) != 1:
+		if len(rows) != 1 or (path[:-1].decode(), name) not in anchors:
 			# Shared includes must appear exactly once.
 			sys.exit(f"native_inspect: expected one {entry!r} in {source}, got {rows!r}")
 
@@ -871,6 +876,22 @@ def native_inspect():
 	if result.returncode or result.stderr or result.stdout != expected.encode():
 		# Exact rows check locations, interleaved includes and skipped body expressions.
 		sys.exit(f"native_inspect: unexpected inventory: {result}")
+	doc = inspect_json(root)
+	items = doc["declarations"]
+	# Every top-level name must occur in the corresponding text row in order.
+	rows = [line for line in expected.splitlines() if line.startswith((str(root), str(child)))]
+	if len(rows) != len(items) or any(item["name"] not in row for item, row in zip(items, rows)):
+		# Top-level rows exclude indented children and multiline layout continuations.
+		sys.exit(f"inventory differs between renderers: {items}")
+	members = items[1]["members"]
+	if ([(m["name"], m["value"]) for m in members] != [("Base", "8"), ("Next", "9")] or
+			selected(child.read_bytes(), members[0]) != "Base = 8" or selected(child.read_bytes(), members[1], "name_range") != "Next" or
+			items[2]["rhs"] != "opaque" or [item["linkage"] for item in items[4:7]] != ["external", "internal", "private"] or
+			[item["storage"] for item in items[10:13]] != ["global", "alias", "ifunc"] or
+			[arg["mode"] for arg in items[-1]["parameters"]] != ["ordinary", "mutable", "&ref", "&unpack"] or
+			not items[-1]["definition"] or items[-1]["linkage"] != "external"):
+		# Structured values must preserve the same modes, storage and member order.
+		sys.exit(f"unexpected JSON interfaces: {items}")
 	# A read-only stdout descriptor forces a write error without a broken pipe.
 	with open(os.devnull, "rb") as readonly:
 		result = subprocess.run([driver, "inspect", root], env=env, stdout=readonly, stderr=subprocess.PIPE, timeout=15)
@@ -893,6 +914,128 @@ def native_inspect():
 		if result.returncode != 1 or result.stdout or message not in result.stderr or b"help:" not in result.stderr:
 			# Require a source diagnostic on stderr and a failing exit status.
 			sys.exit(f"native_inspect: unexpected failure for {header!r}: {result}")
+
+
+def report(result, status):
+	"""Require exactly one document with unique keys and stable primary codes."""
+	if result.returncode != status or result.stderr or result.stdout.count(b"\n") != 1 or not result.stdout.endswith(b"\n"):
+		# Machine output must stay on stdout even for a failed command.
+		sys.exit(f"unexpected JSON command result: {result}")
+	doc = json.loads(result.stdout.decode(), object_pairs_hook=unique)
+	if doc["success"] is not (status == 0) or bool(doc["diagnostics"]) != bool(status):
+		# The process and document must agree on the outcome.
+		sys.exit(f"inconsistent report: {doc}")
+	for error in doc["diagnostics"]:
+		# Validate every primary independently of the expected example code.
+		if not re.fullmatch(r"[a-z][a-z0-9]*(?:_[a-z][a-z0-9]*)*", error["code"]) or not isinstance(error["data"], dict):
+			# Missing machine identifiers cannot be recovered from English text.
+			sys.exit(f"invalid diagnostic: {error}")
+	return doc
+
+
+def inspect_json(path, status=0):
+	"""Run without LLVM on PATH and check text parity for each primary error."""
+	args = [build / "xllc", "inspect"]
+	if path is not None:
+		# Omit the positional argument only for the usage case.
+		args.append(path)
+	env = {**os.environ, "PATH": str(build / "no-tools"), "LLVM_BIN": str(build / "no-tools")}
+	doc = report(subprocess.run([*args, "--json"], env=env, capture_output=True, timeout=15), status)
+	if status:
+		# Failed collection must never publish incomplete declarations.
+		text = subprocess.run(args, env=env, capture_output=True, timeout=15)
+		codes = re.findall(rb"error\[([a-z0-9_]+)\]", text.stderr)
+		if (text.returncode != status or text.stdout or set(doc) != {"success", "diagnostics"} or
+				codes != [item["code"].encode() for item in doc["diagnostics"]]):
+			# Unlocated errors use the same code in both renderers too.
+			sys.exit(f"diagnostic mismatch: {text}, {doc}")
+	return doc
+
+
+def selected(data, item, key="range"):
+	"""Read a half-open selection from the original bytes, before UTF-8 decoding."""
+	start, end = item[key]
+	if not 0 <= start <= end <= len(data):
+		# Python slicing alone would silently clamp out-of-bounds endpoints.
+		sys.exit(f"bad {key}: {item}")
+	return data[start:end].decode()
+
+
+def native_inspect_json():
+	"""Check source navigation, nested descriptors and independent diagnostics."""
+	base = (build / "inventory").resolve()
+	base.mkdir(exist_ok=True)
+	root = base / "root.xlls"
+	child = base / 'café.xlls'
+	empty = base / "empty.xlls"
+	empty.write_bytes(b"")
+	root.write_text('&const Width = 3\n&include "empty.xlls"\n&include "café.xlls"\n'
+		'&include "empty.xlls"\n@tail = external global i8\n')
+	child.write_bytes(('; 雪\r\n%Node = &type { next: ptr(%Node) }\r\n'
+		'declare ptr(%Node) @walk(&ref [ptr([&Width x %Node])] ~nodes, ptr, ...)\n'
+		'%Packed = type\n  <{ i32, i8 }>\n'
+		'@"quoted\\22" = private constant %Str &s"hidden initializer"\n'
+		'@future = extension "alias"\n').encode())
+	doc = inspect_json(root)
+	items = doc["declarations"]
+	if (doc["sources"] != list(map(str, (root, empty, child))) or
+			[item["source"] for item in items] != [0, 2, 2, 2, 2, 2, 0] or
+			[item["name"] for item in items] != ["Width", "%Node", "@walk", "%Packed", '@"quoted\\22"', "@future", "@tail"]):
+		# A repeated empty include must neither disappear nor shift later IDs.
+		sys.exit(f"unexpected inventory order: {doc}")
+	width, node, walk, packed, quoted, future, tail = items
+	data = child.read_bytes()
+	field, = node["fields"]
+	if (width["value"] != "3" or selected(data, node) != "%Node = &type { next: ptr(%Node) }" or
+			selected(data, node, "name_range") != "%Node" or selected(data, field) != "next: ptr(%Node)" or
+			selected(data, field, "name_range") != "next" or field["type"]["element"]["name"] != "%Node" or
+			selected(data, packed, "rhs_range") != packed["rhs"] or packed["rhs"] != "<{ i32, i8 }>" or "fields" in packed):
+		# Multibyte trivia and CRLF must not shift original byte selections.
+		sys.exit(f"incorrect layout ranges: {items}")
+	arg, bare = walk["parameters"]
+	view = arg["type"]
+	pointer = view["element"]
+	array = pointer["element"]
+	if (arg["mode"] != "&ref" or arg["abi"] != "ptr" or selected(data, arg, "name_range") != "~nodes" or
+			view["kind"] != "view" or pointer["kind"] != "pointer" or pointer["llvm"] != "ptr" or
+			array["kind"] != "array" or array["count"] != "3" or selected(data, array, "count_range") != "&Width" or
+			array["llvm"] != "[3 x %Node]" or array["element"]["name"] != "%Node" or
+			walk["return"]["element"]["name"] != "%Node" or not walk["variadic"] or walk["definition"] or
+			"name" in bare or "name_range" in bare or "element" in bare["type"] or "llvm" in bare["type"]):
+		# The source signature contains information erased from the call ABI.
+		sys.exit(f"unexpected signature: {walk}")
+	if (quoted["storage"] != "constant" or quoted["linkage"] != "private" or not quoted["definition"] or
+			tail["definition"] or tail["linkage"] != "external" or "hidden initializer" in str(doc) or
+			set(future) != {"kind", "name", "source", "range", "name_range"}):
+		# Uncertain assignments retain navigation without guessed properties.
+		sys.exit(f"unexpected global classification: {items}")
+
+	child.write_text("declare void @f()\n")
+	root.write_text('&include "café.xlls"\n@f = global i8 0\n')
+	error, = inspect_json(root, 1)["diagnostics"]
+	if (error["code"] != "conflicting_global_and_function" or error["data"] or "data_truncated" in error or
+			error["location"] != {"path": str(root), "line": 2, "column": 1, "range": [22, 24]} or
+			error["related"]["location"] != {"path": str(child), "line": 1, "column": 14, "range": [13, 15]}):
+		# Each site must remain navigable without the inspection source table.
+		sys.exit(f"unexpected conflict: {error}")
+	root.write_text("%Bad = &type { a: i8, b: i8, b: i32 }\n")
+	error, = inspect_json(root, 1)["diagnostics"]
+	if error["code"] != "duplicate_field" or error["data"] != {"field": "b", "first_ordinal": 1} or type(error["data"]["first_ordinal"]) is not int:
+		# An ordinal is a JSON integer even when its value is one.
+		sys.exit(f"incorrect field facts: {error}")
+	missing = base / 'absent"\\\n.xlls'
+	error, = inspect_json(missing, 1)["diagnostics"]
+	usage, = inspect_json(None, 2)["diagnostics"]
+	if (error["code"] != "unreadable_source" or error["data"] != {"path": str(missing)} or
+			usage["code"] != "invalid_input_count" or "location" in usage or "location" in error):
+		# Missing input and unreadable roots have no original byte locations.
+		sys.exit(f"unexpected unlocated errors: {error}, {usage}")
+	output = build / "native_report.bc"
+	subprocess.run([compiler, "build", "tests/native/native_report.xlls", "-o", output], check=True)
+	error, = report(subprocess.run([llvm / "lli", output], capture_output=True, timeout=10), 1)["diagnostics"]
+	if error["data"] != {"original": '"\\\0\n', "offset": -42} or error.get("data_truncated") is not True:
+		# The first value survives rejection of the duplicate integer key.
+		sys.exit(f"incorrect incomplete facts: {error}")
 
 
 def native_cli():
@@ -931,7 +1074,7 @@ def main():
 			control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
 			constants, constants_errors, native_cli, native_str, native_storage, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
-			native_types, native_functions, native_resolve, native_inspect):
+			native_types, native_functions, native_resolve, native_inspect, native_inspect_json):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
 			continue

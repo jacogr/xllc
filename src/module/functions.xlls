@@ -308,3 +308,14 @@ define internal i1 @function.collect(&ref %Type.Parser ~parser, &ref %Function ~
 	~fn.eligible = and i1 ~fn.ordinary_abi, %named
 	&ret %ok
 }
+
+; Name the source binding mode independently of its erased call operand.
+define internal %Str @parameter.mode(i32 %mode) {
+	; Mutable copies receive an incoming value.
+	&if icmp eq i32 %mode, &Parameter.Mutable { &ret &s"mutable" }
+	; Direct references retain their object or view annotation.
+	&if icmp eq i32 %mode, &Parameter.Reference { &ret &s"&ref" }
+	; Unpacking preserves the by-value aggregate.
+	&if icmp eq i32 %mode, &Parameter.Unpack { &ret &s"&unpack" }
+	&ret &s"ordinary"
+}

@@ -1,0 +1,44 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../src/diagnostics/diagnostic.xlls"
+&include "../../src/diagnostics/json.xlls"
+&include "../../src/lib/buffer.xlls"
+&include "../../src/lib/file.xlls"
+&include "../../src/lib/json.xlls"
+&include "../../src/source/source.xlls"
+
+; Force a duplicate across value kinds without relying on a particular command.
+define private i1 @test.report(&ref %Json ~out, &ref %Diagnostics ~items) {
+	~files: %Sources = zeroinitializer
+	~item: %Diagnostic = zeroinitializer
+	~item.code = &s"sample_error"
+	~item.unlocated = true
+	~item.message = &s"metadata"
+	@diagnostic.string(&~item, &s"original", &s"\22\5C\00\0A")
+	@diagnostic.integer(&~item, &s"offset", -42)
+	@diagnostic.integer(&~item, &s"original", 7)
+	; The rejected duplicate must leave the primary reportable.
+	&try @diagnostics.add(&~items, &~item)
+	; Exercise the shared fields without any inspection inventory.
+	&try @json.object(&~out)
+	; An unlocated error cannot require source descriptors.
+	&try @diagnostics.json(&~out, &~files, &~items, false)
+	; Close the caller-owned document before publishing it.
+	&try @json.end_object(&~out)
+	; Keep the same newline convention as the driver.
+	&try @json.finish(&~out)
+	&ret @file.write_all(1, @buffer.view(&~out.buffer))
+}
+
+; Release both owners even when construction or output fails.
+define i32 @main() {
+	~out: %Json = zeroinitializer
+	~items: %Diagnostics = zeroinitializer
+	%ok = @test.report(&~out, &~items)
+	@diagnostics.destroy(&~items)
+	@json.destroy(&~out)
+	; Match the driver's source failure status for a complete report.
+	&if %ok { &ret 1 }
+	&ret 2
+}
