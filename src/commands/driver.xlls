@@ -138,6 +138,13 @@ define private i32 @driver.options(&ref %Context ~ctx, i64 %limit, ptr(ptr) %arg
 		%word = @machine.string(~arg)
 		&unpack %word
 		~i = add i64 ~i, 1
+		; Retention is build-only and never takes a directory argument.
+		&if @str.equal(%word, &s"--save-temps") {
+			; Do not silently accept a second retention request.
+			&if ~run.workspace.save { &ret @cli.usage(&~ctx, &s"unexpected_arguments", &s"duplicate --save-temps") }
+			~run.workspace.save = true
+			&continue
+		}
 		; Destination paths remain opaque to further option parsing.
 		&if @str.equal(%word, &s"-o") {
 			; Missing or repeated destinations are ambiguous.
@@ -229,8 +236,29 @@ define internal i32 @driver.build(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv)
 			&ret &Status.Failure
 		}
 	}
-	; Validate every input before permitting a report or output to replace a file.
-	&if !@module.prepare(&~ctx, @machine.string(~run.source)) { &ret &Status.Failure }
+	%result = @driver.execute(&~ctx)
+	; A cleanup failure cannot mask an earlier failing phase.
+	&if !@workspace.finish(&~ctx) {
+		; A successful publication is not rolled back for a cleanup error.
+		&if icmp eq i32 %result, &Status.Success { ~run.stage = &s"cleanup" }
+		&ret &Status.Failure
+	}
+	&ret %result
+}
+
+; Validate inputs even when workspace creation could fail, protecting sidecars.
+define private i32 @driver.execute(&ref %Context ~ctx) {
+	&ref ~run: %RunReport = &~ctx.report
+	%ready = @module.prepare(&~ctx, @machine.string(~run.source))
+	; Retain a unique directory even when no expansion can be attempted.
+	&if ~run.workspace.save {
+		; Preserve a prior load or resolution failure in the report.
+		&if %ready { ~run.stage = &s"workspace" }
+		; A retention request cannot silently degrade to a temporary build.
+		&if !@workspace.create(&~ctx) { &ret &Status.Failure }
+	}
+	; Never expand a partially collected module.
+	&if !%ready { &ret &Status.Failure }
 	; Only O0 bitcode can be produced without a compiler driver stage.
 	&if and i1 &(@str.equal(~run.plan.emit, &s"bc")), &(@str.equal(~run.plan.optimization, &s"O0")) {
 		; Verification owns local staging, cleanup and atomic publication.

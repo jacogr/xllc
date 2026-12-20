@@ -362,6 +362,29 @@ define internal i1 @machine.render(&ref %Json ~out, &ref %Context ~ctx, i1 %succ
 		; Expansion can stream its output without an explicit path.
 		&try @json.field.string(&~out, &s"emit", &s"ll")
 	}
+	; Only retained directories have live paths when this report is rendered.
+	&ref ~space: %Workspace = &~run.workspace
+	&if ~space.created {
+		; Artifact paths use the same working directory as the output spelling.
+		&try @json.field.string(&~out, &s"workspace", @buffer.view(&~space.directory))
+		; Record only artifacts actually produced, even after early failure.
+		&try @json.field.object(&~out, &s"artifacts")
+		; Failed writes retain their explicit partial suffix.
+		&if icmp ne ptr ~space.expanded.owned, null {
+			; The saved expansion is independent of assembler input redirection.
+			&try @json.field.string(&~out, &s"expanded", @machine.string(~space.expanded.owned))
+		}
+		; Publication consumes the workspace bitcode name.
+		&if ~space.published {
+			; The final artifact now lives at the requested destination.
+			&try @json.field.string(&~out, &s"assembled", @machine.string(~run.output))
+		} &elif icmp ne ptr ~space.assembled.owned, null {
+			; Distinguish incomplete and complete artifacts by their retained names.
+			&try @json.field.string(&~out, &s"assembled", @machine.string(~space.assembled.owned))
+		}
+		; Close the artifact map independently of the command envelope.
+		&try @json.end_object(&~out)
+	}
 	; Attribute the operation failure before any report I/O.
 	&if !%success {
 		; A successful operation omits this field entirely.
