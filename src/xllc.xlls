@@ -1,0 +1,9 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "cli.xlls"
+
+; Borrow the process arguments for the duration of this invocation.
+define i32 @main(i32 %argc, ptr(ptr) %argv) {
+	&ret @cli.run(%argc, %argv)
+}

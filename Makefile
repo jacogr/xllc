@@ -4,7 +4,28 @@
 COMPILER ?= bootstrap/xllc.py
 export COMPILER LLVM_BIN TEST
 
+CLANG ?= $(if $(LLVM_BIN),$(LLVM_BIN)/)clang
+SOURCES := $(shell find src -type f)
+
+# Homebrew clang can point at a stale Command Line Tools SDK.
+ifeq ($(shell uname -s),Darwin)
+SDKROOT ?= $(shell xcrun --show-sdk-path)
+LDFLAGS += -isysroot "$(SDKROOT)" --sysroot="$(SDKROOT)"
+endif
+
+build/xllc: build/xllc.bc
+	$(CLANG) $(LDFLAGS) $< -o $@
+
+build/xllc.bc: bootstrap/xllc.py $(SOURCES)
+	mkdir -p build
+	python3 bootstrap/xllc.py build src/xllc.xlls -o $@
+
 .PHONY: test clean
+
+# Bootstrap-only filters should not require a native linker.
+ifeq ($(findstring $(TEST),native_cli),$(TEST))
+test: build/xllc
+endif
 
 test:
 	python3 tests/run.py

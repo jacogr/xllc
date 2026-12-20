@@ -1,0 +1,11 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Compare the driver's NUL-terminated arguments with literal option names.
+declare i32 @strcmp(ptr, ptr)
+
+; Print one informational message with a trailing newline on stdout.
+declare i32 @puts(ptr)
+
+; Address stderr by descriptor without depending on the host's FILE globals.
+declare i32 @dprintf(i32, ptr, ...)
