@@ -4558,6 +4558,138 @@ exit "$LINK_STATUS"
 			sys.exit(f"native_link: lost staged executable: {doc}")
 
 
+def native_forward():
+	"""Compare verbose stderr, reported argv and the arguments actually received by Clang."""
+	driver = (build / "xllc").resolve()
+	clang = shlex.split(os.environ.get("CLANG") or str(llvm / "clang"))[0]
+	with tempfile.TemporaryDirectory(dir=build, prefix="forward ") as folder:
+		base = Path(folder).resolve()
+		src = base / "main.xlls"
+		src.write_bytes(b"define i32 @main() { ret i32 42 }\n")
+		out = base / "my program"
+		report = base / "report.json"
+		trace = base / "trace.jsonl"
+		helper = base / "helper object.o"
+		subprocess.run([clang, "-x", "c", "-c", "-", "-o", helper], input=b"int helper;", check=True)
+		wrapper = base / 'record "clang"'
+		wrapper.write_text("""#!/usr/bin/env python3
+import json, os, sys
+# Record each received argument before handing it to Clang unchanged.
+with open(os.environ["TRACE"], "a") as log:
+	print(json.dumps(sys.argv), file=log)
+# Give tests a deterministic failure on the requested phase.
+if "-DFAIL_COMPILE" in sys.argv or "-Lfail link" in sys.argv:
+	print("forced failure", file=sys.stderr)
+	sys.exit(8)
+os.execvp(os.environ["REAL_CLANG"], [os.environ["REAL_CLANG"], *sys.argv[1:]])
+""")
+		wrapper.chmod(0o700)
+		env = dict(os.environ, CLANG=str(wrapper), REAL_CLANG=clang, TRACE=str(trace))
+		if sys.platform == "darwin":
+			# The real driver still resolves the host startup files.
+			env["SDKROOT"] = env.get("SDKROOT") or subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip()
+
+		def invoke(*args, status=0):
+			"""Demand one complete stderr record per attempted process before any diagnostics."""
+			trace.write_text("")
+			report.write_bytes(b"old")
+			result = subprocess.run([driver, "build", "--verbose", "--report", report, *args], cwd=base,
+				env=env, capture_output=True, timeout=30)
+			if result.returncode != status or result.stdout:
+				# Verbose output never occupies the command's stdout.
+				sys.exit(f"native_forward: unexpected result: {result}")
+			if status == 2:
+				# Invalid argument vectors must stop before tool launch or report publication.
+				if trace.read_bytes() or report.read_bytes() != b"old" or not result.stderr.startswith(b"xllc: error"):
+					# No invocation line belongs to an unexecuted plan.
+					sys.exit(f"native_forward: late rejection: {result}")
+				return
+			doc = json.loads(report.read_bytes())
+			tools = doc["invocations"]
+			lines = result.stderr.splitlines()
+			seen = [json.loads(line) for line in trace.read_bytes().splitlines()]
+			if ([json.loads(line) for line in lines[:len(tools)]] != [
+					{"stage": t["stage"], "argv": t["argv"]} for t in tools]
+					or seen != [t["argv"] for t in tools[1:]] or (not status and len(lines) != len(tools))):
+				# A quoted value must round-trip with the same spelling and argv position.
+				sys.exit(f"native_forward: argv mismatch: {seen!r} {tools!r} {lines!r}")
+			return tools
+
+		flags = ['-DNAME=one two', '-DQUOTE="a\\b"', '-DLINE=a\nb', '-DVALUE=$(touch injected)', '-DNAME=one two']
+		compile_args = ["--clang-arg=" + value for value in flags]
+		rpath = "-Wl,-rpath," + str(base / "runtime dir")
+		link_args = ["-Lfirst dir", helper.name, "-Lsecond dir", rpath, "-Lfirst dir"]
+		tools = invoke(compile_args[0], "--link-arg=" + link_args[0], "--link-input", helper.name, src, *compile_args[1:],
+			"-Lsecond dir", "--link-arg=" + rpath, "--link-arg=" + link_args[0], "-o", out)
+		if ([t["stage"] for t in tools] != ["assemble", "codegen", "link"] or tools[1]["argv"][-len(flags):] != flags
+				or tools[2]["argv"][2:2 + len(link_args)] != link_args or any(a in tools[2]["argv"] for a in flags)
+				or any(a in tools[1]["argv"] for a in link_args) or (base / "injected").exists()
+				or subprocess.run([out], timeout=10).returncode != 42):
+			# Interleaved options preserve phase-local order and never invoke a shell.
+			sys.exit(f"native_forward: incorrect routing: {tools}")
+		for suffix in ("ll", "bc"):
+			# Both LLVM emission routes support compilation arguments.
+			tools = invoke(src, "-O2", "-o", "optimized." + suffix, *compile_args)
+			if len(tools) != 2 or tools[1]["stage"] != "optimize" or tools[1]["argv"][-len(flags):] != flags:
+				# No link stage belongs to LLVM emission.
+				sys.exit(f"native_forward: wrong LLVM arguments: {tools}")
+		direct = invoke(src, "-o", "direct.bc")
+		if len(direct) != 1 or direct[0]["stage"] != "assemble":
+			# Verbosity alone cannot cause a Clang launch.
+			sys.exit(f"native_forward: indirect O0: {direct}")
+		original = out.read_bytes()
+		for value, phase in (("--clang-arg=-DFAIL_COMPILE", "codegen"), ("--link-arg=-Lfail link", "link")):
+			# The final invocation is precisely the one which failed.
+			tools = invoke(src, value, "-o", out, status=1)
+			if (tools[-1]["stage"] != phase or tools[-1]["exit_code"] != 8 or out.read_bytes() != original
+					or list(base.glob(".xllc-*"))):
+				# Preserve the old executable and remove incomplete output.
+				sys.exit(f"native_forward: failed tool published output: {tools}")
+		for prefix in ("--clang-arg=", "--link-arg="):
+			# Reject both joined and separate driver-owned forms before any filesystem changes.
+			for value in ("", "-", "--", "extra.o", "@opts", "-o", "-oescape", "--output=escape", "-c", "-S", "-E",
+					"-x", "-xc", "-emit-llvm", "-O3", "-fsyntax-only", "-save-temps", "-Xclang", "-Xlinker",
+					"-Wl,-o,escape", "-Wl,--output=escape", "-Wl,@opts", "-Wl,extra.o", "-Wl,-shared"):
+				# Neither phase may redirect output, change the product or add untracked inputs.
+				invoke(src, prefix + value, "-o", out, status=2)
+		for args in (["--verbose"], ["--clang-arg", "-g"], ["--link-arg", "-s"],
+				["--emit=bc", "--clang-arg=-g"], ["--emit=obj", "--link-arg=-s"]):
+			# Missing equals signs, duplicate verbosity and unused phases are usage errors.
+			invoke(src, *args, status=2)
+		if out.read_bytes() != original or (base / "escape").exists():
+			# Rejected output overrides cannot escape staging.
+			sys.exit("native_forward: rejected arguments altered output")
+		plain = subprocess.run([driver, "build", src, "--verbose", "-o", "plain.o"], cwd=base,
+			env=env, capture_output=True, timeout=20)
+		if (plain.returncode or plain.stdout
+				or [json.loads(line)["stage"] for line in plain.stderr.splitlines()] != ["assemble", "codegen"]):
+			# Rendering is independent of reports and timing.
+			sys.exit(f"native_forward: no standalone verbose output: {plain}")
+		with src.open("rb") as stream:
+			unwritable = subprocess.run([driver, "build", src, "--verbose", "--report", report, "-o", out],
+				cwd=base, env=env, stdout=subprocess.PIPE, stderr=stream, timeout=20)
+		doc = json.loads(report.read_bytes())
+		if (unwritable.returncode != 1 or unwritable.stdout or doc["invocations"] or out.read_bytes() != original
+				or doc["diagnostics"][0]["code"] != "verbose_write_failed"):
+			# A failed notice must stop before launch or publication.
+			sys.exit(f"native_forward: unsafe verbose write failure: {doc}")
+		quiet = subprocess.run([driver, "build", src, "--clang-arg=-g", "-o", "quiet.o"], cwd=base,
+			env=env, capture_output=True, timeout=20)
+		if quiet.returncode or quiet.stdout or quiet.stderr:
+			# Forwarding without verbose keeps normal streams silent.
+			sys.exit(f"native_forward: unexpected output: {quiet}")
+		obj = base / "quiet.o"
+		saved = obj.read_bytes()
+		for value in ("--help", "-help", "--help-hidden", "-help-hidden", "--autocomplete=-O",
+				"--version", "-dumpversion", "-print-target-triple", "-ccc-print-phases", "-module-file-info"):
+			# Check both active phases. A non-linking build alone would reject all link options.
+			invoke(src, "--clang-arg=" + value, "-o", obj, status=2)
+			invoke(src, "--link-arg=" + value, "-o", out, status=2)
+			if obj.read_bytes() != saved or out.read_bytes() != original:
+				# A successful help action must never publish its text as an artifact.
+				sys.exit(f"native_forward: informational action replaced output: {value}")
+
+
 def native_build():
 	"""Check same-directory publication, preservation on failure and executable bitcode."""
 	driver = (build / "xllc").resolve()
@@ -5346,7 +5478,7 @@ def main():
 		generic_reserve, generic_locals, generic_receivers, generic_storage, erased_errors, generic_collections,
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
-			constants, constants_errors, native_cli, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_build, native_str, native_storage, native_process, native_assembler, native_source,
+			constants, constants_errors, native_cli, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_forward, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
 			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_indirect, native_receivers, native_typed_operands, native_allocation,

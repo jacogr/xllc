@@ -160,6 +160,11 @@ define private i1 @link.invoke(&ref %Context ~ctx) {
 	&ref ~tool: %Invocation = &~ctx.report.link
 	~result: %Process.Result = zeroinitializer
 	%fd = @fileno(%stream)
+	; Rendering must succeed before the linker may replace the staged file.
+	&if !@clang.announce(&~ctx, &~tool) {
+		@fclose(%stream)
+		&ret false
+	}
 	%start = @system.monotonic_ns(~ctx.timing.clock)
 	@process.run(~tool.argv, %fd, %fd, &~result)
 	@timing.stop(~ctx.timing.clock, %start, &~ctx.timing.link)

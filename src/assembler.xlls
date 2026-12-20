@@ -2,10 +2,11 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "lib/process.xlls"
+&include "invocation.xlls"
 &include "lib/timing.xlls"
 
 ; Zero-initialize before first use. Both buffers survive until reuse or destruction.
-%Assembler.Result = &type { executable: %Buffer, selection: %Str, process: %Process.Result, elapsed: %Duration, invoked: i1 }
+%Assembler.Result = &type { executable: %Buffer, selection: %Str, process: %Process.Result, elapsed: %Duration, invoked: i1, verbose: i1, noticeFailed: i1 }
 
 ; Keep the exact attempted executable for later diagnostics, excluding its trailing NUL.
 define internal i1 @tool.resolve(&ref %Buffer ~path, %Str %name, &ref %Str ~selection) {
@@ -68,6 +69,12 @@ define private void @assembler.invoke(ptr %stream, &unpack %Str %ir, i32 %output
 	~argv[0] = ~result.executable.data
 	~argv[1] = &"-o"
 	~argv[2] = &"-"
+	; A failed verbose write must not launch an unreported process.
+	&if !@invocation.show(~result.verbose, &s"assemble", &~argv[0], 3) {
+		~result.noticeFailed = true
+		@process.fail(&~result.process, &ProcessOp.Write, @system.errno())
+		&ret
+	}
 	; Measure only the process boundary, including launch, wait and capture.
 	%start = @system.monotonic_ns(%clock)
 	~result.invoked = true
@@ -79,6 +86,7 @@ define private void @assembler.invoke(ptr %stream, &unpack %Str %ir, i32 %output
 ; Borrow the output fd for discard or a pending file. The caller owns publication.
 define internal i1 @assembler.run(%Str %ir, i32 %output, i32 %clock, &ref %Assembler.Result ~result) {
 	~result.invoked = false
+	~result.noticeFailed = false
 	@process.reset(&~result.process)
 	~result.elapsed = zeroinitializer
 	; Resolve before acquiring the input stream so failures retain the attempted path.

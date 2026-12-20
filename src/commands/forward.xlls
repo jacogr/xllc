@@ -1,0 +1,107 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../lib/str.xlls"
+
+; Compare a fixed option prefix without slicing a short command argument.
+define internal i1 @forward.starts(&unpack %Str %word, &unpack %Str %prefix) {
+	; Empty and truncated options cannot match a longer spelling.
+	&try icmp uge i64 %word.len, %prefix.len
+	&ret @str.equal(@str.slice(%word, 0, %prefix.len), %prefix)
+}
+
+; Match complete options or joined prefixes in a space-delimited table of static spellings.
+define private i1 @forward.matches(%Str %word, &unpack %Str %names, i1 %joined) {
+	~start: i64 = 0
+	; Only the static table is tokenized. The user's argument stays intact.
+	&while icmp ult i64 ~start, %names.len {
+		%rest = @str.slice(%names, ~start, %names.len)
+		%length = @str.find_byte(%rest, ' ')
+		~end: i64 = %names.len
+		; The last spelling has no trailing delimiter.
+		&if icmp ne i64 %length, -1 { ~end = add i64 ~start, %length }
+		%name = @str.slice(%names, ~start, ~end)
+		; Joined forms also cover the bare option awaiting another argument.
+		&if %joined {
+			; The suffix belongs to the matched option.
+			&if @forward.starts(%word, %name) { &ret true }
+		} &elif @str.equal(%word, %name) {
+			; Exact matching avoids rejecting unrelated longer switches.
+			&ret true
+		}
+		~start = add i64 ~end, 1
+	}
+	&ret false
+}
+
+; Reject operands, response files, output redirection and changes to the requested product.
+define private i1 @forward.option(&unpack %Str %word) {
+	; A dash alone would consume stdin as a second input.
+	&try icmp uge i64 %word.len, 2
+	; Positional input files must use --link-input so dependencies are tracked.
+	&try icmp eq i8 %word.data[0], '-'
+	; Output and input selectors also accept values joined directly to the option.
+	&if @forward.matches(%word, &s"-o --output -x --language --config --driver-mode -working-directory -filelist -force_load -dependency-file -serialize-diagnostics --serialize-diagnostics --dependency-file -fmodule-file= -include-pch", true) { &ret false }
+	; Informational actions can exit zero with help or completion text on the staged stdout.
+	&if @forward.matches(%word, &s"-help --help -autocomplete --autocomplete -version --version -print- --print- -dump --dump -ccc- --ccc- -module-file-info --module-file-info", true) { &ret false }
+	; Stop phase changes and stop-before-execution options in either driver.
+	&if @forward.matches(%word, &s"-- -c --compile -S --assemble -E --preprocess -r --relocatable -shared --shared -dynamiclib -bundle -dylib -staticlib -###", false) { &ret false }
+	&ret true
+}
+
+; Inspect linker suboptions for driver-owned paths and phases without rebuilding the argument.
+define private i1 @forward.linker(&unpack %Str %word) {
+	~start: i64 = 4
+	~value: i1 = false
+	; Clang expands commas in -Wl, even though exec receives one argument.
+	&while icmp ule i64 ~start, %word.len {
+		%rest = @str.slice(%word, ~start, %word.len)
+		%length = @str.find_byte(%rest, ',')
+		~end: i64 = %word.len
+		; Include the final field and reject any empty field.
+		&if icmp ne i64 %length, -1 { ~end = add i64 ~start, %length }
+		; An empty field cannot identify a valid switch or value.
+		&try icmp ne i64 ~start, ~end
+		%part = @str.slice(%word, ~start, ~end)
+		; A recognized option may carry a data value such as a runtime search path.
+		&if ~value {
+			; A value cannot introduce another option.
+			&try icmp ne i8 %word.data[~start], '-'
+			; Darwin runtime search paths can start with a dyld token.
+			&if icmp eq i8 %word.data[~start], '@' {
+				; Other hosts may treat the token as a response file.
+				&try icmp eq i32 &System.IsDarwin, 1
+				; Reserve other at-prefixed names for response files.
+				&try @forward.matches(%part, &s"@loader_path @executable_path @rpath", true)
+			}
+			~value = false
+		} &else {
+			; No untracked positional files may be smuggled through comma expansion.
+			&try @forward.option(%part)
+			; Reject alternate output and input spellings understood only by the linker.
+			&if @forward.matches(%part, &s"-Map --Map -map -T --script --out-implib --dependency-file -dependency_info -object_path_lto -save-temps", true) { &ret false }
+			~value = @forward.matches(%part, &s"-rpath --rpath -rpath-link --rpath-link -R -L -l -z -u -e --entry -framework -weak_framework -syslibroot --dynamic-linker", false)
+		}
+		~start = add i64 ~end, 1
+	}
+	&ret xor i1 ~value, true
+}
+
+; Forward trusted, self-contained switches, reserving phase, inputs and output for xllc.
+define internal i1 @forward.allowed(%Str %word, i1 %link) {
+	; Both phases own their input and output selection.
+	&try @forward.option(%word)
+	; Escape hatches can replace the tool action or expand further arguments.
+	&if @forward.matches(%word, &s"-X -cc1 -mllvm -Wp, -Wa, -save-temps --save-temps -emit- --emit- -fsyntax-only -fdriver-only -rewrite- --analyze -analyze -target --target -arch", true) { &ret false }
+	; These flags select a different output kind or create auxiliary files.
+	&if @forward.matches(%word, &s"-O -M -flto -fembed-bitcode -ftime-trace -foptimization-record -fsave-optimization-record -fdiagnostics-serialization-file -fmodule-output -gen-reproducer --precompile -extract-api -fopenmp-targets -fplugin= -fpass-plugin=", true) { &ret false }
+	; A dangling option must never consume the next driver-owned argument.
+	&if @forward.matches(%word, &s"-D -U -I -L -l -B -F -z -u -e -T -isysroot --sysroot -include -imacros -isystem -iframework -framework -weak_framework -resource-dir -stdlib -fuse-ld -Wl", false) { &ret false }
+	; A comma list has a second level of input and output selection.
+	&if @forward.starts(%word, &s"-Wl,") {
+		; Never silently discard linker controls during compilation.
+		&try %link
+		&ret @forward.linker(%word)
+	}
+	&ret true
+}

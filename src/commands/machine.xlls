@@ -2,6 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "../context.xlls"
+&include "../invocation.xlls"
 &include "../diagnostics/json.xlls"
 &include "../lib/process.xlls"
 &include "../lib/json.xlls"
@@ -101,23 +102,12 @@ define private i1 @machine.tool(&ref %Json ~out, &ref %Invocation ~run, &ref %Du
 	; Begin one actual process attempt.
 	&try @json.object(&~out)
 	; Use the attempted stage even on launch failure.
-	&try @json.field.string(&~out, &s"stage", ~run.stage)
+	&try @invocation.fields(&~out, ~run.stage, ~run.argv, ~run.count)
 	; A deleted working directory might no longer have a name.
 	&if icmp ne ptr %cwd, null {
 		; Borrow the resolved directory until serialization completes.
 		&try @json.field.string(&~out, &s"cwd", @machine.string(%cwd))
 	}
-	; Keep arguments separate even for paths containing spaces.
-	&try @json.field.array(&~out, &s"argv")
-	~i: i64 = 0
-	; The null terminator is not an argument.
-	&while icmp ult i64 ~i, ~run.count {
-		; Retain the original argv boundaries.
-		&try @json.string(&~out, @machine.string(~run.argv[~i]))
-		~i = add i64 ~i, 1
-	}
-	; Close argv before describing the streams.
-	&try @json.end_array(&~out)
 	; Describe the verified or expanded input stream.
 	&try @json.field.string(&~out, &s"stdin", ~run.input)
 	; The tool never writes directly to a public path.

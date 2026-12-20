@@ -1,0 +1,47 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "lib/file.xlls"
+&include "lib/json.xlls"
+
+; Share the stage and argument rendering between verbose stderr and command reports.
+define internal i1 @invocation.fields(&ref %Json ~out, %Str %stage, ptr(ptr) %argv, i64 %count) {
+	; Stage names distinguish the two Clang processes in executable builds.
+	&try @json.field.string(&~out, &s"stage", %stage)
+	; Each argv entry becomes one JSON string, including embedded whitespace.
+	&try @json.field.array(&~out, &s"argv")
+	~i: i64 = 0
+	; The null sentinel is never part of the argument list.
+	&while icmp ult i64 ~i, %count {
+		~arg: %Str
+		~arg.data = %argv[~i]
+		~arg.len = @strlen(~arg.data)
+		; JSON escaping applies only to the rendered copy.
+		&try @json.string(&~out, ~arg)
+		~i = add i64 ~i, 1
+	}
+	&ret @json.end_array(&~out)
+}
+
+; Construct a single complete line before writing anything to the diagnostic stream.
+define private i1 @invocation.line(&ref %Json ~out, %Str %stage, ptr(ptr) %argv, i64 %count) {
+	; One object per launch keeps control characters inside quoted arguments.
+	&try @json.object(&~out)
+	; Serialize the exact argument vector about to cross the process boundary.
+	&try @invocation.fields(&~out, %stage, %argv, %count)
+	; Complete the record before its newline.
+	&try @json.end_object(&~out)
+	; A following diagnostic must start on its own line.
+	&try @buffer.append_byte(&~out.buffer, '\0A')
+	&ret @file.write_all(2, @buffer.view(&~out.buffer))
+}
+
+; Keep rendering outside the measured process interval and release partial output on error.
+define internal i1 @invocation.show(i1 %verbose, %Str %stage, ptr(ptr) %argv, i64 %count) {
+	; Ordinary commands do no rendering or diagnostic I/O here.
+	&if !%verbose { &ret true }
+	~out: %Json = zeroinitializer
+	%ok = @invocation.line(&~out, %stage, %argv, %count)
+	@buffer.destroy(&~out.buffer)
+	&ret %ok
+}

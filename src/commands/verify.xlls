@@ -10,12 +10,18 @@
 ; Keep verification independent of publication. The caller owns the output descriptor.
 define internal i1 @verify.run(&ref %Context ~ctx, &ref %Section ~ir, i32 %fd) {
 	~result: %Assembler.Result = zeroinitializer
+	~result.verbose = ~ctx.report.plan.verbose
 	; Preserve the failing phase even when the clock is unavailable.
 	&if icmp ne ptr ~ctx.report.path, null { ~ctx.report.stage = &s"assemble" }
 	%ok = @assembler.run(@buffer.view(&~ir.bytes), %fd, ~ctx.timing.clock, &~result)
 	~ctx.timing.assemble = ~result.elapsed
-	; Successful assembly is silent even when the tool prints warnings.
-	&if !%ok { @asdiag.report(&~ctx.diagnostics, &~ir, &~result) }
+	; A failed verbose write belongs to the driver before the assembler starts.
+	&if ~result.noticeFailed {
+		@stage.error(&~ctx.diagnostics, &s"verbose_write_failed", &s"cannot write verbose invocation", &s"check standard error")
+	} &elif xor i1 %ok, true {
+		; Only assembler failures should be mapped to the emitted IR.
+		@asdiag.report(&~ctx.diagnostics, &~ir, &~result)
+	}
 	; Move only invocation metadata. The captured stderr still dies with the result.
 	&if and i1 ~result.invoked, &(icmp ne ptr ~ctx.report.path, null) {
 		&ref ~tool: %Invocation = &~ctx.report.assemble
