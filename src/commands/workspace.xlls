@@ -60,6 +60,56 @@ define private i1 @workspace.move(ptr %current, ptr %next) {
 	&ret false
 }
 
+; Write raw bytes once into an exclusive temporary file and claim only an absent final name.
+define private ptr @workspace.store(&ref %Context ~ctx, %Str %leaf, %Str %bytes) {
+	%path = @workspace.name(&~ctx, %leaf)
+	%temp = @workspace.name(&~ctx, &s"/.retain-XXXXXX")
+	; No filesystem operation can use an incomplete path.
+	&if or i1 &(icmp eq ptr %path, null), &(icmp eq ptr %temp, null) { &ret null }
+	%fd = @mkstemp(%temp)
+	; A failed reservation never grants ownership of the template.
+	&if icmp slt i32 %fd, 0 { &ret null }
+	~ok: i1 = @file.write_all(%fd, %bytes)
+	; Synchronize complete writes, including empty tool streams.
+	&if ~ok { ~ok = icmp eq i32 &(@fsync(%fd)), 0 }
+	%closed = icmp eq i32 &(@close(%fd)), 0
+	; Never publish incomplete bytes or replace a file left by a tool.
+	&if and i1 ~ok, %closed {
+		; Only a completed move transfers ownership to the retained workspace.
+		&if @workspace.move(%temp, %path) { &ret %path }
+	}
+	@unlink(%temp)
+	&ret null
+}
+
+; The caller passes captured bytes before releasing the process buffer, even on failure.
+define internal i1 @workspace.stderr(&ref %Context ~ctx, &ref %Invocation ~tool, %Str %bytes) {
+	; Ordinary commands keep their anonymous capture streams.
+	&if !~ctx.report.workspace.save { &ret true }
+	~leaf: %Str = &s"/assemble.stderr"
+	; Use fixed internal names independent of argv and the destination basename.
+	&if @str.equal(~tool.stage, &s"optimize") {
+		~leaf = &s"/optimize.stderr"
+	} &elif @str.equal(~tool.stage, &s"codegen") {
+		; Object and assembly emission share the code generation phase.
+		~leaf = &s"/codegen.stderr"
+	} &elif @str.equal(~tool.stage, &s"link") {
+		; The separate link driver owns a separate capture.
+		~leaf = &s"/link.stderr"
+	}
+	~tool.stderrPath = @workspace.store(&~ctx, ~leaf, %bytes)
+	; A requested stream must be durable before committing the stage output.
+	&if icmp eq ptr ~tool.stderrPath, null {
+		&ret @stage.error(&~ctx.diagnostics, &s"stderr_write_failed", &s"cannot retain tool stderr", &s"check workspace permissions and available space")
+	}
+	&ret true
+}
+
+; Report I/O occurs after the recorded operation and cannot change its outcome.
+define internal i1 @workspace.report(&ref %Context ~ctx, %Str %bytes) {
+	&ret icmp ne ptr &(@workspace.store(&~ctx, &s"/build.json", %bytes)), null
+}
+
 ; Reserve a mode-0600 file before exposing its predictable partial name.
 define internal i32 @workspace.open(&ref %Context ~ctx, &ref %Artifact ~file, %Str %partial, %Str %complete) {
 	%template = @workspace.name(&~ctx, &s"/.stage-XXXXXX")

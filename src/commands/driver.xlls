@@ -157,13 +157,6 @@ define private i32 @driver.options(&ref %Context ~ctx, i64 %limit, ptr(ptr) %arg
 			~run.plan.linkCount = add i64 ~run.plan.linkCount, 1
 			&continue
 		}
-		; Retention is build-only and never takes a directory argument.
-		&if @str.equal(%word, &s"--save-temps") {
-			; Do not silently accept a second retention request.
-			&if ~run.workspace.save { &ret @cli.usage(&~ctx, &s"unexpected_arguments", &s"duplicate --save-temps") }
-			~run.workspace.save = true
-			&continue
-		}
 		; Destination paths remain opaque to further option parsing.
 		&if @str.equal(%word, &s"-o") {
 			; Missing or repeated destinations are ambiguous.

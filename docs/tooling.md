@@ -19,7 +19,7 @@ Expand one root and its included sources into a single module and assemble it wi
 
 ## Stage 2
 
-The native build planner supports output selection and publishes verified O0 bitcode. See the [native driver](driver.md) for subsequent executable builds, optimization and `--save-temps`. The following commands are the initial user and agent interface.
+The [native driver](driver.md) builds verified bitcode, LLVM text, assembly, objects and executables. The following commands are the initial user and agent interface.
 
 | Invocation | Contract |
 |---|---|
@@ -59,7 +59,7 @@ Use `xllc build input.xlls --emit=asm` to write `input.s` or `xllc build input.x
 
 Use `xllc build input.xlls -O2 -o output.bc` for optimized bitcode or `xllc build input.xlls -o output.ll` for target-aware LLVM text. Both run Clang on verified bitcode. Use `expand` for raw LLVM without external tools.
 
-Run `xllc build input.xlls -o output.bc` to publish the same module verified by `check`. Alternatively, use `xllc build input.xlls --emit=bc` to write `input.bc` in the working directory. Without a format or destination the planner selects an executable. See [output and tool selection](driver.md#output-and-tool-selection) for suffixes, optimization levels and Clang configuration. Tools write to private staging files. The driver renames the final artifact after all stages succeed and the file is synchronized and closed. A failed build preserves any earlier output. Use [`--save-temps`](driver.md#saved-workspaces) to retain the workspace and print its path to stderr on success or failure. The driver rejects destinations that resolve to any source, embedded input or explicit link input.
+Run `xllc build input.xlls -o output.bc` to publish the same module verified by `check`. Alternatively, use `xllc build input.xlls --emit=bc` to write `input.bc` in the working directory. Without a format or destination the planner selects an executable. See [output and tool selection](driver.md#output-and-tool-selection) for suffixes, optimization levels and Clang configuration. Tools write to private staging files. The driver renames the final artifact after all stages succeed and the file is synchronized and closed. A failed build preserves any earlier output. Use [`--save-temps`](driver.md#saved-workspaces) to retain intermediates, raw per-stage stderr and a full `build.json` report on success or failure. The driver prints the workspace path to stderr. Adding `--report PATH` also writes the same report bytes to that destination. The driver rejects destinations that resolve to any source, embedded input or explicit link input.
 
 ## Native verification
 

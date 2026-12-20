@@ -172,8 +172,10 @@ define private i1 @link.invoke(&ref %Context ~ctx) {
 	~tool.code = ~result.code
 	~tool.operation = ~result.operation
 	%closed = @fclose(%stream)
-	%ok = @clang.outcome(&~ctx, &~result)
+	%accepted = @clang.outcome(&~ctx, &~result)
+	%retained = @workspace.stderr(&~ctx, &~tool, @buffer.view(&~result.stderr))
 	@buffer.destroy(&~result.stderr)
+	%ok = and i1 %accepted, %retained
 	; Keep the original child failure ahead of secondary close errors.
 	&try %ok
 	; A descriptor error still blocks successful publication.

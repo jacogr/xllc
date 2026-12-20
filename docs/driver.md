@@ -91,24 +91,26 @@ xllc build main.xlls -o main.bc --save-temps --report result.json
 
 Native builds stage in a [private workspace](../src/commands/workspace.xlls) named `.xllc-XXXXXX` beside the destination. With `--save-temps`, stderr identifies the directory as soon as it is created. If the notice fails, the driver stops before starting a tool or replacing either public file. Private staging uses same-directory hard links to claim unoccupied names without overwriting unexpected files. A complete expansion is saved as `expanded.ll`. The assembler writes to `assembled.bc.partial`. Successful verification, synchronization and close promote it to `assembled.bc`. When Clang runs, it leaves that module intact and writes `optimized.bc.partial`, `optimized.ll.partial`, `compiled.s.partial` or `compiled.o.partial`. The driver removes the partial suffix after successful emission, synchronization and close. An executable build keeps `compiled.o` and links to `linked.partial`. The driver reopens the linker result, checks for a nonempty executable, synchronizes it and promotes it to `linked`. Publication moves only the final artifact to the destination, preserving the linker’s permissions. A failed rename leaves the completed artifact in the saved workspace.
 
-With an explicit report, `workspace` identifies the retained directory and `artifacts.expanded`, `artifacts.assembled`, `artifacts.optimized`, `artifacts.assembly`, `artifacts.object` and `artifacts.executable` identify files actually created. Paths use the command working directory as their base, including relative output names. An incomplete file keeps the `.partial` suffix. A linker that deletes its failed output leaves no executable entry. Failures before expansion can leave an empty directory and an empty artifact map. Automatic `build.json` and tool stream retention are planned for D7.
+Every retained workspace includes `build.json` with the full version 1 command report, including statistics and the function records available after expansion. A source load failure can leave just this report, with an empty artifact map and no invocations. There is no separate `stats.json`. Add `--stats` to print the human summary too.
 
-Without retention, the driver moves completed bitcode to an exclusive sibling staging name and removes the workspace before publishing the Make rule or primary output. If an unexpected entry prevents directory removal, the driver reports its location and leaves the entry and both prior destinations intact.
+The absolute `artifact_base` is the command working directory. Resolve relative values in `workspace`, `artifacts` and each invocation's `stderr` against this base, even when the report lives elsewhere. `artifacts.expanded`, `artifacts.assembled`, `artifacts.optimized`, `artifacts.assembly`, `artifacts.object` and `artifacts.executable` identify files actually created. An incomplete file keeps the `.partial` suffix. A linker that deletes its failed output leaves no executable entry.
 
-Give each multi-step build a unique private sibling directory such as `.main.xllc-XXXXXX` via mkdtemp. Stage any single-file V4 output on the destination filesystem too. Never pass the final path to a tool. Use predictable names inside the workspace and a .partial suffix until a stage succeeds. Record only artifacts actually produced. An optimized object build need not emit optimized.bc. Use explicit release in compiler sources, even on failure. Check close, flush and tool status before promotion.
+Each attempted stage saves its captured stderr bytes before releasing the process buffer. Even an empty capture produces a zero-length file. A launch failure records its operation and errno separately. The raw file contains no driver diagnostics or verbose records. Failure to save a requested stream stops the build before publication and preserves the earlier output and dependency rule. The report retains the actual tool status and uses `captured` when no stream file could be saved.
+
+Without retention, the driver moves the completed artifact to an exclusive sibling staging name and removes the workspace before publishing the Make rule or primary output. If an unexpected entry prevents directory removal, the driver reports its location and leaves the entry and both prior destinations intact.
 
 | Resource | Rule |
 |---|---|
 | expanded.ll, assembled.bc | Exact complete expansion and verified module |
 | optimized.bc, optimized.ll, compiled.s, compiled.o, linked | Only when produced by the selected pipeline |
-| assemble.stderr, codegen.stderr, link.stderr and other stage streams | Raw captured tool bytes including failures. Keep launch metadata separate |
+| assemble.stderr, optimize.stderr, codegen.stderr, link.stderr | Raw captured tool bytes including failures. Keep launch metadata separate |
 | build.json | Complete [report](#reporting) including statistics and retained paths |
 
-Publish the final staged artifact by same-filesystem rename, retaining executable permissions. On success reference the published file at its destination. On failure retain the previous destination and distinguish incomplete files. With `--save-temps` keep the workspace on either outcome and print its location to stderr. D7 turns on reporting and stderr retention automatically. No custom parent or separate stats.json. Otherwise remove only known owned files and partial counterparts, then the directory. Report unexpected leftovers without recursive deletion. No extra tool phases for debugging. Keep anonymous process streams independent of workspace ownership.
+Keep the directory private. Arguments, source paths and raw tool output may contain sensitive information.
 
 ## Reporting
 
-`--stats` prints a human summary to stderr. `--report PATH` writes a machine report for inspect, expand, check or build. Preserve ordinary stdout and the existing inspect/check JSON contracts. With both report and saved workspaces serialize once, write the same bytes to both destinations and identify a common artifact base. Retain failures where possible even when no tool ran. Report writing follows the recorded operation. Surface report I/O failure separately from the already determined publication outcome. Avoid overwriting inputs or outputs through auxiliary paths.
+`--stats` prints a human summary to stderr. `--report PATH` writes a machine report for inspect, expand, check or build. Preserve ordinary stdout and the existing inspect/check JSON contracts. With both `--save-temps` and `--report PATH`, the driver serializes the operation once after the command timer stops. It attempts to publish the same bytes independently to `build.json` and the explicit destination. If either write fails, the command emits `report_write_failed` and exits with status 1. The other copy still describes the original operation, including any successful publication. An earlier build failure also keeps its original diagnostic and failed stage.
 
 An illustrative failed report, abbreviated to show the envelope, follows.
 
@@ -122,10 +124,11 @@ An illustrative failed report, abbreviated to show the envelope, follows.
   "optimization": "O2",
   "success": false,
   "failed_stage": "link",
-  "workspace": "/work/.main.xllc-a8F2kL",
-  "artifacts": {"object": "compiled.o"},
+  "artifact_base": "/work",
+  "workspace": ".xllc-a8F2kL",
+  "artifacts": {"object": ".xllc-a8F2kL/compiled.o"},
   "invocations": [
-    {"stage":"link","cwd":"/work/.main.xllc-a8F2kL","argv":["clang","compiled.o","-o","linked.partial"],"exit_code":1,"duration_ns":9000,"stderr":"link.stderr"}
+    {"stage":"link","cwd":"/work","argv":["clang",".xllc-a8F2kL/compiled.o","-o",".xllc-a8F2kL/linked.partial"],"exit_code":1,"duration_ns":9000,"stderr":".xllc-a8F2kL/link.stderr"}
   ],
   "stats": {"timing_ns":{"link":9000,"total":174000}}
 }
@@ -148,13 +151,13 @@ The report is one UTF-8 JSON object. The command keeps its normal stdout, stderr
 
 - `version` is 1. `command`, `source` and optional `output` preserve argument spellings. Build records the selected `emit`, `optimization` (for example `O0`) and explicit or derived `output`. Expand sets `emit` to `ll`. `success` and `diagnostics` use the [command JSON contract](tooling.md). Failures include `failed_stage`.
 - `sources_complete`, `hash_algorithm` and [ordered inputs](inputs.md#reports-and-make) describe the loaded prefix. Each optional `site` or `include_site` contains a source index and a half-open byte `range`. The root omits both.
-- `stats` contains `sources`, `declarations`, `memory`, the diagnostic count, `timing_ns` and, when available, `expansion`. The command timer stops before serialization. Only requested reports compute payload fingerprints and retain individual function records.
+- `stats` contains `sources`, `declarations`, `memory`, the diagnostic count, `timing_ns` and, when available, `expansion`. The command timer stops before serialization. Both `--report` and `--save-temps` enable payload fingerprints and individual function records.
 - When expansion ran, `functions` lists committed definitions in order, even after recovery. Each row has a name, name location, byte counts for header, allocations, prologue, body and deferred literals, and counts of temporaries and labels. Deferred bytes belong to the module literal total.
-- `invocations` is empty until a tool is attempted. The `assemble` stage precedes any `optimize` or `codegen` attempt. Each attempt records the working directory when available, argv, stage, duration when measured and exactly one process outcome. An outcome uses `exit_code`, `signal` or the same numeric `operation` and `errno` as the process diagnostics. The assembler reads `expanded_ir` and writes `staged_bitcode` or `/dev/null`. Clang reads `assembled_bitcode` and writes `staged_ir`, `staged_bitcode`, `staged_assembly` or `staged_object`. The separate `link` invocation uses named files in argv and redirects stdin and stdout to `/dev/null`. All stages use `captured` for stderr. These describe redirection. The current driver retains no stream files.
+- `invocations` is empty until a tool is attempted. The `assemble` stage precedes any `optimize` or `codegen` attempt. Each attempt records the working directory when available, argv, stage, duration when measured and exactly one process outcome. An outcome uses `exit_code`, `signal` or the same numeric `operation` and `errno` as the process diagnostics. The assembler reads `expanded_ir` and writes `staged_bitcode` or `/dev/null`. Clang reads `assembled_bitcode` and writes `staged_ir`, `staged_bitcode`, `staged_assembly` or `staged_object`. The separate `link` invocation uses named files in argv and redirects stdin and stdout to `/dev/null`. The `stderr` field contains the retained stream path when available and `captured` otherwise.
 
 ## Native phase timing
 
-Add `--stats` to `inspect`, `expand`, `check` or `build`. For example, `xllc check input.xlls --json --stats` leaves the JSON document on stdout and writes timings to stderr. The flag may follow the command or the input and may appear before or after `--json`. A filename immediately following `-o` remains a filename. Without either --stats or --report the compiler takes no clock samples.
+Add `--stats` to `inspect`, `expand`, `check` or `build`. For example, `xllc check input.xlls --json --stats` leaves the JSON document on stdout and writes timings to stderr. The flag may follow the command or the input and may appear before or after `--json`. A filename immediately following `-o` remains a filename. The compiler samples the clock only for `--stats`, `--report` or `--save-temps`.
 
 The summary follows ordinary diagnostics. Each measured phase shows nanoseconds, milliseconds and its percentage of command time. A measured zero has a row. Skipped phases have none. A failed operation retains its duration. The total stops before printing human diagnostics and statistics. The unaccounted row is the total minus all measured phases, including any gaps for staging and cleanup.
 
