@@ -34,7 +34,7 @@ Keep the source bytes alive throughout both passes. A span refers to a file ID, 
 | Lifetime | Records | Key invariant |
 |---|---|---|
 | Module | Sources, field lists, signatures, generated globals, output fragments | Stable source order drives emitted names and text |
-| Function | Current return type, SSA annotations, mutable bindings, labels, block frames, entry storage, prologue and body | Reset function state between definitions |
+| Function | Current return type, SSA annotations, mutable bindings, labels, current block state, entry storage, prologue and body | Reset function state between definitions |
 | Scope | Mutable binding mark, opener span, control targets where applicable | Restore the mark on every arm or loop-body exit |
 | Expression | Resolved values and addresses, generated instruction prefix | Emit once in source evaluation order at a legal insertion point |
 
@@ -98,7 +98,7 @@ Create a fresh `%FunctionEmitter` for each transformed definition. Pass direct r
 |---|---|
 | Arena | Store generated names, persistent operand spellings and generated type descriptors at stable addresses until commit or discard. |
 | Scratch buffer | Copy any needed bytes before reset or growth. |
-| Bindings, definitions, block frames and names | Start fresh for each definition. Retain indices across growth. Track the current block's termination separately. |
+| Bindings, definitions, current block state and names | Start fresh for each definition. Retain indices across growth. Track the current block's termination separately. |
 | Mapped output | Stage the header, allocations, prologue, body and literal globals privately. |
 
 The wrapper zero-initializes the emitter in its final location. All owned containers must be safe to destroy from their empty state. A worker can use `&try` during preparation, header and body expansion and final checks. The wrapper saves its result and always reaches cleanup.
@@ -128,7 +128,7 @@ Keep two collections per transformed function. The source sigil determines which
 
 Bind mutable parameters and reference parameters at function entry. For a local, reject an already active name and evaluate the initializer or reference address before registering the new binding. A storage descriptor works the same way for an allocation and an alias.
 
-Save the binding length on entry to each lexical body. Restore that length on both success and failure, including between conditional arms. Keep the mark in the recursive caller or the existing block frame. No separate `%Scopes` collection is needed. A scope exit neither releases entry allocations nor rewinds generated names.
+Save the binding length on entry to each lexical body. Restore that length on both success and failure, including between conditional arms. Keep the mark in the recursive caller. No separate `%Scopes` collection is needed. A scope exit neither releases entry allocations nor rewinds generated names.
 
 Keep SSA annotations available after leaving a lexical body. Record parameters, explicit annotations, managed results and unpacked fields where their source types are known. Missing annotation information alone cannot establish that an LLVM value is undefined. Preserve bare forward references and require structural type information only for operations that need it. Leave dominance to LLVM.
 
@@ -199,22 +199,24 @@ Emit the return spelling and interleave each parameter's retained ABI spelling w
 
 ### Construct control flow without backpatching
 
-Centralize label, branch, conditional branch and return emission. Use a stack of structured frames without building a control-flow graph. Track whether the current LLVM basic block is open. An emitted terminator closes it. A label opens another block. Comments and blank lines never change this state. Reject a new instruction after a terminator without a valid continuation. Never emit a second branch to close an already terminated block.
+Recursively expand statement sequences and lexical bodies. Bound structured nesting and diagnose excessive depth at the opener. Keep pending conditional destinations in the recursive caller. Pass a nullable borrowed `ptr(%Loop)` through statement expansion. Start with null, forward it through conditional arms and supply a new local header and exit pair for each loop body. Returning restores the enclosing loop naturally. No general block stack or control-flow graph is required.
+
+Centralize label, branch, conditional branch, return and unreachable emission. Keep one `%BlockState` with `terminated: i1` and `origin: %Span` per function. A terminator closes the block and records its origin. A valid label opens a block. Ignore comments and blank lines. Diagnose instructions after termination without a continuation and cite the closing construct. Emit a fallthrough branch only from an open block. Validate completion before committing the function.
 
 | Event | Action |
 |---|---|
 | Open `&if` | Materialize the condition, branch to a body and pending false label, open the body scope |
-| `&elif` | Close the previous arm, branch to a shared end if still open and record that edge. Open the false label and test the next condition with a fresh false target |
+| `&elif` | Close the previous arm, allocate a shared end on first fallthrough and branch there from each open prior arm. Open the false label and test the next condition with a fresh false target |
 | `&else` | Close the prior arm in the same way, consume the pending false label and open the final arm |
 | Close without else | Use the pending false label as continuation if no earlier arm needs a shared end. Otherwise route fallthrough to the shared end, with a branch from the pending false label as needed |
-| Close with else | If any arm falls through, complete its edge and emit the common continuation. Otherwise stay terminated and emit no merge block |
-| Open `&while` | Branch to a fresh header. Materialize the condition there, then branch to body or exit. Push continue and break targets |
-| `&continue` or `&break` | Find the nearest loop frame and terminate with a branch to its header or exit |
-| Close loop | Branch back only from an open body, pop the frame and open the loop exit even for `&while true`. Require a terminator there |
-| `&try` | Branch once using the existing condition emitter. Emit `ret i1 false` on failure and open the success label without changing scopes or loop frames |
+| Close with else | If an earlier arm needed a merge, route any open final arm there and open the merge. Otherwise continue in the open final arm itself. If all arms terminate, stay closed and record the conditional origin |
+| Open `&while` | Branch to a fresh header. Materialize the condition there, then branch to body or exit. Pass the header and exit to the recursive body |
+| `&continue` or `&break` | Diagnose a null loop pointer. Otherwise terminate with a branch to the borrowed header or exit respectively |
+| Close loop | Branch back only from an open body and open the loop exit even for `&while true`. Require a terminator there |
+| `&try` | Branch once using the existing condition emitter. Emit `ret i1 false` on failure and open the success label without changing scopes or loop targets |
 | `&ret` or native return | Emit one return and close the block |
 
-Swap the two destinations for a negated condition. Keep a pending false label distinct from the final end across an `&elif` chain. Explicitly track scope exits even though cleanup generation is deferred. Raw terminators and labels require structural recognition inside extended functions. Do not try to repair arbitrary malformed LLVM.
+Swap the two destinations for a negated condition. Keep a pending false label distinct from the final end across an `&elif` chain. Restore mutable bindings on every arm and loop-body exit. Defer cleanup generation. Raw terminators and labels require structural recognition inside extended functions. Do not try to repair arbitrary malformed LLVM.
 
 ## Stage 2 failure handling
 
