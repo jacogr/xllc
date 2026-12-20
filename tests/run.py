@@ -202,12 +202,32 @@ def variables():
 		position += len(fragment)
 
 
+def storage():
+	"""Execute the pointer table under both interpretations and check index widths."""
+	path = Path("tests/run/storage.xlls")
+	output = build / "storage.bc"
+	subprocess.run([compiler, "build", path, "-o", output], check=True)
+	status = subprocess.run([llvm / "lli", output]).returncode
+	if status != 42:
+		# The result depends on local rebinding, caller-visible writes and both aliases.
+		sys.exit(f"storage: expected 42, got {status}")
+
+	driver = runpy.run_path("bootstrap/xllc.py")
+	ir = driver["expand"](path.read_bytes())
+	for fragment in (b"%boxptr = getelementptr %Box,", b"getelementptr ptr, ptr %base, i32 1",
+			b"getelementptr i32, ptr %box.data, i32 %i"):
+		# Equal small indices produce the same result even with the wrong LLVM width.
+		if fragment not in ir:
+			# Identify the lost named address or index annotation.
+			sys.exit(f"storage: missing {fragment!r}")
+
+
 def main():
 	"""Select tests by name substring and keep all generated files together."""
 	build.mkdir(exist_ok=True)
 	selection = os.environ.get("TEST", "")
 	count = 0
-	for test in (plain, assembly_error, scanner, scanner_lists, headers, variables):
+	for test in (plain, assembly_error, scanner, scanner_lists, headers, variables, storage):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
 			continue

@@ -1,0 +1,48 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Box = &type {
+	data: ptr(i32),
+	values: [2 x i32],
+}
+
+; Rebinding the copy leaves the first table entry alone. The reference replaces the second.
+define void @change(ptr(i32) ~copy, &ref ptr(i32) ~slot, ptr(i32) %next) {
+	~copy = %next
+	~copy[] = 20
+	~slot = %next
+	ret void
+}
+
+; The extracted pointer keeps its element annotation across the parameter boundary.
+define i32 @read(&unpack %Box %box, i32 %i) {
+	ret i32 %box.data[%i]
+}
+
+; Observe the first pointer and the entire table through the same address.
+define i32 @main() {
+	~box: %Box = zeroinitializer
+	~box.values[0] = 2
+	%boxptr = &~box
+	%boxptr[].values[i32 1] = 10
+	~box.data = &~box.values[0]
+	%packed = ~box
+	&unpack %packed
+
+	~other: i32 = 0
+	~table: [2 x ptr(i32)]
+	~table[0] = %packed.data
+	~table[1] = %packed.data
+	%base = &~table[0]
+	&ref ~first: ptr(i32) = %base
+	&ref ~args: [ptr(i32)] = %base
+	call void @change(ptr ~first, ptr &~args[1], ptr &~other)
+
+	; The two views yield 10 and 20. The unchanged first entry yields 2.
+	%second = ~args[i32 1]
+	%total = add i32 ~first[1], %second[]
+	%sum = add i32 %total, ~args[0][0]
+	%last = call i32 @read(%Box %packed, i32 1)
+	%result = add i32 %sum, %last
+	ret i32 %result
+}
