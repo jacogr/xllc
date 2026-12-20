@@ -119,12 +119,21 @@ define internal i1 @control.scope(&ref %FunctionEmitter ~work, %Span %site, %Spa
 define internal i1 @control.arm(&ref %Scanner ~scan, &ref %Span ~condition, &ref %Span ~body) {
 	~token: %Token
 	~condition = zeroinitializer
+	~suffix: i64 = 0
+	~before: %Span
 	; Find the structural opener outside nested operand groups.
 	&while true {
 		; Quoted braces and delimiters in comments never change the depth.
 		&try @scanner.next(&~scan, &~token)
-		; A missing arm opener is diagnosed at the directive.
-		&if icmp eq i32 ~token.kind, &Token.Eof { &ret true }
+		; Without a later body, let the caller diagnose a misplaced directive.
+		&if icmp eq i32 ~token.kind, &Token.Eof {
+			; Replay the suffix after the last candidate instead of losing it at EOF.
+			&if icmp ne i64 ~suffix, 0 {
+				~scan.pos = ~suffix
+				~condition = ~before
+			}
+			&ret true
+		}
 		; Ignore comments between significant tokens of a multiline condition.
 		&if icmp eq i32 ~token.kind, &Token.Comment { &continue }
 		; The logical statement already owns any permitted continuation.
@@ -138,12 +147,29 @@ define internal i1 @control.arm(&ref %Scanner ~scan, &ref %Span ~condition, &ref
 				&try @scanner.next(&~scan, &~token)
 			}
 			%next = @path.follow(&~scan, true)
-			; A final body or a following arm ends this selection.
+			; Keep a candidate until a later body disambiguates a wrapped operand.
 			&if or i1 &(icmp eq i8 %next, 0), &(icmp eq i8 %next, '&') {
 				~body = ~token.span
 				~body.start = %start
 				~body.end = ~token.span.start
-				&ret true
+				; The last group in the statement is always the body.
+				&if icmp eq i8 %next, 0 { &ret true }
+				~suffix = ~scan.pos
+				~before = ~condition
+				~look: %Token
+				~name: %Span = zeroinitializer
+				; Read the full sigil token past trivia without entering the next group.
+				&try @scanner.step(&~scan, false, &~name, &~look)
+				~word: %Str
+				%first = add i64 ~name.start, 1
+				~word.data = &~scan.data[%first]
+				~word.len = sub i64 ~name.end, %first
+				; Leave alternates and misplaced statements for the caller. Their
+				; braces cannot be the body of the current condition.
+				&if @operand.member(~word, &s"elif else if while break continue try ret ref unpack") {
+					~scan.pos = ~suffix
+					&ret true
+				}
 			}
 		}
 		; An operand can begin immediately after the directive.

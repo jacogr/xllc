@@ -78,9 +78,41 @@ end:
 	&ret true
 }
 
+; Return a changing flag so a hoisted call cannot satisfy the loop test.
+define { i1, i32 } @pair(&ref i32 ~calls) {
+	~calls = add i32 ~calls, 1
+	%again = icmp ult i32 ~calls, 3
+	%pair = insertvalue { i1, i32 } zeroinitializer, i1 %again, 0
+	ret { i1, i32 } %pair
+}
+
+; An aggregate type followed by a wrapped operand is part of the condition.
+define i1 @aggregate() {
+	~calls: i32 = 0
+	~visits: i32 = 0
+	; Two successful calls and one failing call must all run in the header.
+	&while extractvalue { i1, i32 } &(@pair(&~calls)), 0 {
+		~visits = add i32 ~visits, 1
+		; Bound the test even if the first result is accidentally reused.
+		&if icmp ugt i32 ~visits, 2 { &ret false }
+	}
+	; A false result must reach the real alternate after the wrapped operand.
+	&if extractvalue { i1, i32 } &(@pair(&~calls)), 0 {
+		&ret false
+	} &elif icmp eq i32 ~calls, 4 {
+		; Only the expected number of body visits constitutes success.
+		&ret icmp eq i32 ~visits, 2
+	} &else {
+		; A missing or duplicated call changes the count.
+		&ret false
+	}
+}
+
 ; Exercise both the native bypass and the structured paths.
 define i32 @main() {
 	@closed()
+	; Both control constructs must evaluate the complete aggregate expression.
+	&if !@aggregate() { &ret 5 }
 	; The bypass must leave the counter at zero.
 	&if icmp ne i32 &(@negated(true)), 0 { &ret 3 }
 	; The fallthrough must pass the negated guard.
