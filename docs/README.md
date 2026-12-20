@@ -11,8 +11,9 @@ This is a design for review. The examples describe intended behaviour. There is 
 
 | Document | What to review |
 |---|---|
+| [Python bootstrap](bootstrap.md) | Minimal translation contract, controlled source conventions and completion criteria |
 | [Language specification](language.md) | Source syntax, meaning, diagnostics and the boundary with LLVM |
-| [Architecture](architecture.md) | Two source scans, binding and storage resolution, control flow and output |
+| [Architecture](architecture.md) | Declaration index and body expansion, binding and storage resolution, control flow and output |
 | [Tooling](tooling.md) | Build-only Python bootstrap, native commands, diagnostic quality and Make targets |
 | [Examples](examples.md) | Complete source modules with corresponding LLVM IR and expected behaviour |
 | [Implementation plan](implementation.md) | Dependencies, acceptance tests, self-hosting and deferred work |
@@ -29,10 +30,8 @@ same source    ── native B ─► LLVM IR ── compare with A's emitted IR
 
 Both implementations share the bootstrap subset. Stage 2 can eventually accept more than Stage 1 as long as its own sources remain bootstrappable. The earlier `llmacro.py` prototype is useful for regression cases. Its syntax and behaviour do not define XLLC.
 
-## Review boundaries
+## Scope
 
-The language document governs the shared source subset. The command contracts intentionally differ by stage. Use UTF-8 input, a single module and a 64-bit host for the initial libc workload. Slice lengths remain `i64` independently of the host.
+Use UTF-8 input, a single module and a 64-bit host for the initial libc workload. Slice lengths remain `i64` independently of the host. Python translates valid bootstrap inputs. Stage 2 owns language validation, general compatibility, inspection and actionable diagnostics. Compare behaviour across implementations and emitted text across successive native builds.
 
-Before splitting implementation issues, review the architecture, especially the boundary between native LLVM and extended operand scanning, the minimum LLVM baseline and handling of unsupported mixed control flow. Stage 2 diagnostic quality is an initial requirement. Machine-readable schema details can follow in the native driver milestone.
-
-The first delivery is documentation. Implementation work and issue assignment follow review.
+See [code comments](architecture.md#code-comments) for the documentation required on every function and branch in both languages.

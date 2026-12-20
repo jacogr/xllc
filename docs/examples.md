@@ -21,13 +21,17 @@ The byte sequence is space, tab, `x`, zero. The first non-space is at offset **2
 	len: i64
 }
 
+; Return the offset of the first non-space byte.
 define i32 @main() {
 	%n = @skip(&s" \09x", 0)
 	&ret trunc i64 %n to i32
 }
 
+; Advance from the supplied position without relying on a trailing zero.
 define i64 @skip(&unpack %Str %s, i64 ~pos) {
+	; Check the limit before each byte read, including the first.
 	&while icmp ult i64 ~pos, %s.len {
+		; Leave the first token byte for the caller.
 		&if !@space(%s.data[~pos]) {
 			&break
 		}
@@ -36,6 +40,7 @@ define i64 @skip(&unpack %Str %s, i64 ~pos) {
 	&ret ~pos
 }
 
+; Only spaces and tabs count as horizontal whitespace here.
 define i1 @space(i8 %ch) {
 	%blank = icmp eq i8 %ch, ' '
 	&ret or i1 %blank, &(icmp eq i8 %ch, '\09')
@@ -110,10 +115,12 @@ The caller uses `&sizeof([1 x i8])` to supply one byte of capacity. The managed 
 	cap: i64
 }
 
+; Append one byte and report whether it fit.
 define i1 @push(
 	&ref %Buffer ~out,
 	i8 %ch,
 ) {
+	; Preserve the buffer when there is no space left.
 	&if icmp uge i64 ~out.len, ~out.cap {
 		&ret false
 	}
@@ -122,6 +129,7 @@ define i1 @push(
 	&ret true
 }
 
+; Verify that the second write leaves the first byte intact.
 define i32 @main() {
 entry:
 	~bytes: [1 x i8]
@@ -133,12 +141,15 @@ entry:
 			&~buf,
 			42,
 		)
+	; The empty buffer must accept the first byte.
 	&if !~ok {
 		&ret 1
 	}
+	; A successful second write would exceed capacity.
 	&if @push(&~buf, 99) {
 		&ret 2
 	} &else {
+		; Return the original byte so the test can detect corruption.
 		&ret zext i8 ~bytes[0] to i32
 	}
 }

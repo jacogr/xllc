@@ -7,13 +7,13 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 ## Stage 1
 
-The Python bootstrap has **one command**.
+The [Python bootstrap](bootstrap.md) has **one command**.
 
 ```sh
 python3 bootstrap/xllc.py build src/xllc.xlls -o build/xllc.bc
 ```
 
-Expand one input internally and assemble it with `llvm-as`. Success produces verified bitcode. Return a nonzero status on source, tool or I/O failure and preserve the assembler's error output. Stage 1 exposes no text output mode, validation command, inspection API, test discovery, optimizer or linker. Make owns the native build.
+Expand one input internally and assemble it with `llvm-as`. Success produces verified bitcode. Return a nonzero status on detected translation, tool or I/O failure and preserve the assembler's error output. Stage 1 exposes no text output mode, validation command, inspection API, test discovery, optimizer or linker. Make owns the native build.
 
 ## Stage 2
 
@@ -34,7 +34,7 @@ Inspection reads the same interface table used by calls. Include original type a
 
 ## Diagnostics
 
-Stage 1 needs only a source location and short explanation, with fail-fast behaviour. Avoid implementing the native diagnostic renderer in Python.
+Stage 1 needs only a short explanation with a source location when available, with fail-fast behaviour. Avoid implementing the native diagnostic renderer in Python.
 
 Stage 2 must make the first reported error actionable **from the first native milestone**. Record source spans for declarations, fields, parameters, delimiter openers, arguments and individual path accesses. Keep diagnostic creation separate from text and JSON rendering.
 
@@ -62,7 +62,7 @@ Use one Makefile, the Python standard library, a matched LLVM toolchain and a na
 |---|---|
 | `make` | Build native A from the Stage 2 source through Python `build` and link the bitcode |
 | `make check` | Validate compiler source without native linking. With Python, build bitcode under `build/`. With an explicitly selected native compiler use its `check` command |
-| `make test` | Run the shared fixture suite. Use `TEST=buffer` for a subset and `COMPILER=build/xllc` to select the native compiler |
+| `make test` | Run the applicable fixtures for the selected compiler. Use `TEST=buffer` for a subset and `COMPILER=build/xllc` to select the native compiler |
 | `make bootstrap` | Rebuild with the native compiler and verify the [self-hosting comparison](implementation.md#stage-2--native-compiler) |
 | `make clean` | Remove generated artifacts under `build/` |
 
@@ -75,7 +75,9 @@ One dependency-free `tests/run.py` invokes the selected compiler's `build` comma
 | Directory | Expected result |
 |---|---|
 | `tests/pass/` | Successful assembly, with focused structural checks only where useful |
-| `tests/fail/` | Nonzero exit and the relevant source location and reason. Check detailed guidance separately on Stage 2 |
+| `tests/fail/` | Stage 2 only. Require a nonzero exit, relevant source location, clear reason and actionable guidance |
 | `tests/run/` | Execute bitcode with `lli` and check the expected exit status or output |
+
+Share valid bootstrap programs and execution checks. Test basic driver and assembler failure propagation separately. Do not require Python to validate arbitrary native LLVM mixtures or reject every invalid XLLC input. Stage 2 owns broader compatibility and negative cases. Follow the [comment requirements](architecture.md#code-comments) in the runner and fixtures.
 
 Routine tests cover the contract and observed regressions. Use selected disassembly, optimization and cross-version checks when they address a specific risk. Keep the self-hosting comparison separate. Avoid snapshots of unrelated formatting or incidental temporary names.

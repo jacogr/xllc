@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # XLLC language specification
 
-This document defines the Stage 1 subset shared with Stage 2. The [LLVM Language Reference](https://llvm.org/docs/LangRef.html) governs ordinary instructions, types, constants, linkage, attributes and validity of the expanded module.
+This document defines the user-facing Stage 2 language. The [Python bootstrap](bootstrap.md) translates the controlled subset needed by Stage 2 and can assume valid input. Validation and general native LLVM compatibility rules below apply to Stage 2. The [LLVM Language Reference](https://llvm.org/docs/LangRef.html) governs ordinary instructions, types, constants, linkage, attributes and validity of the expanded module.
 
 ## Source and compatibility
 
@@ -31,6 +31,7 @@ A physical newline ends an extended statement except inside balanced expression 
 Allow multiline definitions, declarations, argument lists, calls, conditions, assignments, nested instructions and aggregate constants under these rules. Permit a single trailing comma in an XLLC-managed parameter list, shorthand call or named field list. Reject missing elements between commas. Native LLVM lists retain their own grammar. Do not join lines solely because an opcode looks incomplete. Extended strings stay on one physical line.
 
 ```llvm
+; Forward the slice to the caller’s buffer.
 define void @write(
 	&ref %Buffer ~out,
 	%Str %text,
@@ -245,14 +246,18 @@ Limit shorthand to fixed-arity direct functions with ordinary calling convention
 ## Structured control flow
 
 ```llvm
+; Stay within the source bounds while scanning whitespace.
 &while icmp ult i64 ~pos, %length {
 	%ch = %data[~pos]
+	; Leave the first non-space byte unconsumed.
 	&if !@is_space(%ch) {
 		&break
 	} &elif icmp eq i8 %ch, ' ' {
+		; Plain spaces take the fast path back to the condition.
 		~pos = add i64 ~pos, 1
 		&continue
 	} &else {
+		; Other whitespace falls through to the loop back edge.
 		~pos = add i64 ~pos, 1
 	}
 }
@@ -266,4 +271,4 @@ Limit shorthand to fixed-arity direct functions with ordinary calling convention
 
 ## Diagnostics
 
-Use `file:line:column: error: message` at the offending source span. For an unfinished block report the opener. Include the original declaration site when reporting a duplicate. Reject malformed escapes, directives outside a function where inappropriate, unmatched or duplicate arms, invalid storage paths, unknown fields, wrong reference operands and unsupported shorthand signatures. Stage 1 fails fast with a location and basic reason. Stage 2 must show source context and how to fix the problem from its first milestone. See [diagnostic requirements](tooling.md#diagnostics).
+Use `file:line:column: error: message` at the offending source span. For an unfinished block report the opener. Include the original declaration site when reporting a duplicate. Reject malformed escapes, directives outside a function where inappropriate, unmatched or duplicate arms, invalid storage paths, unknown fields, wrong reference operands and unsupported shorthand signatures. Stage 1 need only fail fast on translation failures with a basic reason and location when available. Stage 2 must show source context and how to fix the problem from its first milestone. See [diagnostic requirements](tooling.md#diagnostics).
