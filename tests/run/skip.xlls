@@ -1,0 +1,31 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+%Str = &type {
+	data: ptr(i8),
+	len: i64
+}
+
+; Return the offset of the first non-space byte.
+define i32 @main() {
+	%n = @skip(&s" \09x", 0)
+	&ret trunc i64 %n to i32
+}
+
+; Advance from the supplied position without relying on a trailing zero.
+define i64 @skip(&unpack %Str %s, i64 ~pos) {
+	; Check the limit before each byte read, including the first.
+	&while icmp ult i64 ~pos, %s.len {
+		; Leave the first token byte for the caller.
+		&if !@space(%s.data[~pos]) {
+			&break
+		}
+		~pos = add i64 ~pos, 1
+	}
+	&ret ~pos
+}
+
+; Only spaces and tabs count as horizontal whitespace here.
+define i1 @space(i8 %ch) {
+	%blank = icmp eq i8 %ch, ' '
+	&ret or i1 %blank, &(icmp eq i8 %ch, '\09')
+}

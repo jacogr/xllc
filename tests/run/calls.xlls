@@ -1,0 +1,51 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Verify forward calls and argument order without consuming numeric SSA IDs.
+define i32 @main() {
+entry:
+	~count: i32 = 0
+	@next(&~count)
+	%0 = add i32 &(
+		; Only the call belongs to the wrapped operand.
+		@next(&~count)
+	), 0
+	@write(&~count, %0)
+	%ptr = @identity(&~count)
+	%delta = @subtract(
+		@next(%ptr),
+		@next(%ptr),
+	)
+	; The two increments return 4 and 5. A reversed order changes the sign.
+	&if icmp ne i32 %delta, -1 { &ret 1 }
+	; Indexing the call result requires its retained pointee annotation.
+	&if icmp ne i32 %ptr[], 5 { &ret 2 }
+	&ret @as_int('*')
+}
+
+; Increment the caller's counter exactly once per call.
+define i32 @next(&ref i32 ~count) {
+	~count = add i32 ~count, 1
+	&ret ~count
+}
+
+; Exercise a standalone void call with an explicit reference.
+define void @write(&ref i32 ~slot, i32 %value) {
+	~slot = add i32 %value, 1
+	&ret
+}
+
+; Carry a pointer annotation from a later signature to its caller.
+define ptr(i32) @identity(ptr(i32) %p) {
+	&ret %p
+}
+
+; Make the order of the two argument effects observable.
+define i32 @subtract(i32 %left, i32 %right) {
+	&ret sub i32 %left, %right
+}
+
+; The signature supplies the width of the untyped character argument.
+define i32 @as_int(i8 %byte) {
+	&ret zext i8 %byte to i32
+}
