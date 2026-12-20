@@ -133,7 +133,8 @@ access      = "." name | "[" "]" | "[" [integerType] operand "]"
 path        = mutable { access } | local "[" [ [integerType] operand ] "]" { access }
 address     = "&" path
 typeArgs    = "<" type { "," type } [ "," ] ">"
-call        = global [ typeArgs ] "(" [ argument { "," argument } [ "," ] ] ")"
+receiver    = (path | local) "." name
+call        = (global | receiver) [ typeArgs ] "(" [ argument { "," argument } [ "," ] ] ")"
 argument    = operand | call
 rhs         = operand | instruction | call
 condition   = [ "!" ] rhs
@@ -343,7 +344,11 @@ The compiler substitutes all parameters simultaneously. A caller variable forwar
 
 Bare calls are supported as standalone statements, initializers, assignments, conditions, returns and nested arguments. Lookup determines the return type and each argument's LLVM type, including integer width, character width and the named type for a slice. Evaluate arguments left to right. Calls may consume an ordinary SSA value with no local annotation. Bind a named SSA result to the callee's return annotation. A standalone call can discard a non-void result while preserving its true call type. Assign every discarded direct non-void result a fresh named temporary so it consumes no numeric SSA ID.
 
-Reference parameters take an explicit address such as `&~buf` or an existing pointer value. Passing `~buf` alone reads the value. Never silently take its address. No implicit integer conversions, ownership transfer, alias promises or nullability checks. Report wrong arity, void used as a value, unknown shorthand targets and known incompatible types. Unknown SSA types are not inferred. LLVM verification cannot prove that memory behind an opaque pointer matches an annotation.
+In direct calls, reference parameters take an explicit address such as `&~buf` or an existing pointer value. Passing `~buf` alone reads the value. Never silently take its address. No implicit integer conversions, ownership transfer, alias promises or nullability checks. Report wrong arity, void used as a value, unknown shorthand targets and known incompatible types. Unknown SSA types are not inferred. LLVM verification cannot prove that memory behind an opaque pointer matches an annotation.
+
+In a managed call, the final dot separates the operation from a typed path or known SSA value. For example, `%cell.value.read()` calls `@data.cell.read(%cell.value)` when the entire SSA name `%cell.value` has type `%Data.Cell`. Resolve transparent aliases, use the named type or its immediate named pointee, drop the percent sign, lowercase ASCII letters in the owner and preserve dots and operation case. Look up only that global. Native calls and dotted SSA operands retain their LLVM meaning.
+
+The receiver supplies the first parameter and participates in ordinary generic inference. Evaluate it once before the written arguments. For a writable reference, borrow existing storage as in `~items.append(&~source)` for `@array.append(&~items, &~source)`, or pass an existing typed pointer. Value parameters read the receiver normally. Use explicit `[]` for pointer-to-value conversion or extra pointer levels. Opaque pointers supply no owner. Bind an intermediate result before another operation. Use direct calls for other namespaces.
 
 Limit shorthand to fixed-arity direct functions with ordinary calling convention and no unsupported ABI attributes. Use raw LLVM for variadics, indirect calls, special conventions, tail calls and attribute-sensitive calls. Preserve unsupported native constructs and reject shorthand attempts that would lose ABI information. No `&call` keyword.
 

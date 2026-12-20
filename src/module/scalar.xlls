@@ -20,6 +20,7 @@
 &include "module.xlls"
 &include "operands.xlls"
 &include "parameters.xlls"
+&include "receivers.xlls"
 &include "resolve.xlls"
 &include "slots.xlls"
 &include "storage.xlls"
@@ -115,6 +116,12 @@ define private i1 @value.expand(&ref %FunctionEmitter ~work, %Span %expr, ptr(%T
 	}
 	%word = @span.bytes(~parser.sources, ~parts.first[0])
 	&unpack %word
+	; A final argument group selects an operation before field resolution.
+	&if @receiver.syntax(&~work, &~parts) {
+		; Retain the substituted result type for enclosing operands and SSA uses.
+		&try @call.expand(&~work, &~parts, %expr, %dest, false, &~out, null)
+		&ret @value.check(&~work, %expr, %expected, ~out.type)
+	}
 	%address = @str.equal(%word, &s"&")
 	%indexed = and i1 &(icmp eq i8 %word.data[0], '%'), &(icmp ugt i64 ~parts.len, 1)
 	; The final path step can take the requested destination directly.
@@ -137,7 +144,7 @@ define private i1 @value.expand(&ref %FunctionEmitter ~work, %Span %expr, ptr(%T
 				%opcode = @span.bytes(~parser.sources, ~inner.first[0])
 				&unpack %opcode
 				; A wrapped direct call participates in the same argument stack.
-				&if icmp eq i8 %opcode.data[0], '@' {
+				&if or i1 &(icmp eq i8 %opcode.data[0], '@'), &(@receiver.syntax(&~work, &~inner)) {
 					; Keep the enclosing wrapper as the generated instruction origin.
 					&try @call.expand(&~work, &~inner, %expr, %dest, false, &~out, null)
 					&ret @value.check(&~work, %expr, %expected, ~out.type)
@@ -233,14 +240,15 @@ define private i1 @value.expand(&ref %FunctionEmitter ~work, %Span %expr, ptr(%T
 define internal i1 @erased.source(&ref %FunctionEmitter ~work, %Span %rhs, &ref %Storage ~source) {
 	%bytes = @span.bytes(~work.inputs.sources, %rhs)
 	&unpack %bytes
-	; Capture storage once, including any index effects.
-	&if icmp ne i64 &(@str.find_byte(&s"~%", %bytes.data[0])), -1 {
-		&ret @storage.resolve(&~work, %rhs, zeroinitializer, &~source, true)
-	}
 	~parser: %Type.Parser = @type.init(~work.inputs.sources, ~work.inputs.diagnostics, &~work.arena)
 	~parts: %Type.Parts
 	; Bound the complete operand before looking through an instruction wrapper.
 	&try @type.parts(&~parser, %rhs, &~parts)
+	; An erased path can end in an operation returning independent storage.
+	&if icmp ne i64 &(@str.find_byte(&s"~%", %bytes.data[0])), -1 {
+		; Plain storage still supplies its original address.
+		&if !@receiver.syntax(&~work, &~parts) { &ret @storage.resolve(&~work, %rhs, zeroinitializer, &~source, true) }
+	}
 	; Only a standalone ampersand can open a wrapper. Named directives
 	; such as sizeof must never be stripped from a putative operand.
 	&if and i1 &(icmp eq i64 ~parts.len, 2), &(@str.equal(@span.bytes(~parser.sources, ~parts.first[0]), &s"&")) {
@@ -258,7 +266,7 @@ define internal i1 @erased.source(&ref %FunctionEmitter ~work, %Span %rhs, &ref 
 		%word = @span.bytes(~parser.sources, ~parts.first[0])
 		&unpack %word
 		; Nested calls share the depth limit used by ordinary operands.
-		&if icmp eq i8 %word.data[0], '@' {
+		&if or i1 &(icmp eq i8 %word.data[0], '@'), &(@receiver.syntax(&~work, &~parts)) {
 			~ignored: %Value
 			; Count this call until all its arguments finish.
 			&try @value.enter(&~work, %rhs)
@@ -387,14 +395,24 @@ define private i1 @scalar.statement(&ref %FunctionEmitter ~work, &ref %Statement
 	&unpack %name
 	; A void return may consist only of the directive.
 	&if @str.equal(%name, &s"&ret") { &ret @call.return(&~work, ~stmt.span, ~stmt.second) }
+	; Storage and indexed receivers can start statements without an assignment.
+	%local = icmp ne i64 &(@str.find_byte(&s"~%", %name.data[0])), -1
+	~candidate: i1 = and i1 %local, &(icmp eq i64 ~stmt.equal.end, 0)
+	; An uninitialized declaration can end in a parenthesized type.
+	&if and i1 ~candidate, &(icmp ne i64 ~stmt.second.end, 0) {
+		~candidate = icmp ne i8 ~scan.data[~stmt.second.start], ':'
+	}
 	; A standalone call may discard a result or have no result at all.
-	&if ~stmt.standalone {
+	&if or i1 ~stmt.standalone, ~candidate {
 		~parser: %Type.Parser = @type.init(~work.inputs.sources, ~scan.diagnostics, &~work.arena)
 		~parts: %Type.Parts
 		; Resolve a complete call before naming a discarded result.
 		&try @type.parts(&~parser, ~stmt.span, &~parts)
-		~ignored: %Value
-		&ret @call.expand(&~work, &~parts, ~stmt.span, zeroinitializer, true, &~ignored, null)
+		; Uninitialized declarations and raw instructions keep their own dispatch.
+		&if or i1 ~stmt.standalone, &(@receiver.syntax(&~work, &~parts)) {
+			~ignored: %Value
+			&ret @call.expand(&~work, &~parts, ~stmt.span, zeroinitializer, true, &~ignored, null)
+		}
 	}
 	; An isolated mutable name supplies neither a declaration nor an assignment.
 	&if icmp eq i64 ~stmt.second.end, 0 { &ret @emit.unsupported(~scan.diagnostics, ~stmt.span) }
@@ -585,6 +603,16 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 		; A pointer path may be the only extension in an otherwise raw body.
 		&if @emit.indexed(&~scan, %byte, ~previous, false) { ~stmt.extended = true }
 		~previous = %text
+		; An SSA receiver needs staging only in managed call position.
+		&if and i1 &(icmp eq i8 %byte, '%'), &(xor i1 ~native, true) {
+			%first = icmp eq i64 ~stmt.first.end, 0
+			%rhs = and i1 &(icmp ne i64 ~stmt.equal.end, 0), &(icmp eq i64 ~stmt.rhs.end, 0)
+			; Never reinterpret a dotted operand inside a native instruction.
+			&if or i1 %first, %rhs {
+				; Use the same suffix test that retained this body during collection.
+				&if @lexical.receiver(%text, @path.follow(&~scan, false)) { ~stmt.extended = true }
+			}
+		}
 		; A native callee can start a physical line after its return type.
 		&if and i1 &(icmp eq i8 %byte, '@'), &(xor i1 ~native, true) {
 			; Only a leading call or the first RHS token changes statement dispatch.

@@ -1,0 +1,67 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&generic T
+%Box = &type { data: ptr(T) }
+
+; Return the pointee through an independent hidden result.
+&generic T
+define T @box.get(&ref %Box(T) ~b) {
+	&ret ~b.data[]
+}
+
+; Keep the erased receiver result addressable through a generic return.
+&generic T
+define T @via(&ref %Box(T) ~b) {
+	&ret ~b.get()
+}
+
+; Infer the outer variable from the nested receiver result.
+&generic T
+define T @identity(T ~t) {
+	&ret ~t
+}
+
+%Cell = &type { value: i32 }
+
+; Return the field of a by-value SSA receiver.
+define i32 @cell.read(%Cell %cell) {
+	%v = extractvalue %Cell %cell, 0
+	ret i32 %v
+}
+
+; Separate suffixes must trigger lowering even in an otherwise native body.
+define i32 @probe(%Cell %v) {
+	%r = %v .read()
+	ret i32 %r
+}
+
+; A standalone call must trigger discovery independently of an assignment.
+define void @discard(%Cell %v) {
+	%v .read()
+	ret void
+}
+
+; Attached suffixes must also bypass the native body copy.
+define i32 @attached(%Cell %v) {
+	%r = %v.read()
+	ret i32 %r
+}
+
+; Native indirect calls retain their dotted SSA names.
+define i32 @raw(ptr %fn.dot, i32 %v.dot) {
+	%result.dot = call i32 %fn.dot(i32 %v.dot)
+	ret i32 %result.dot
+}
+
+; Load an existing pointer from storage and borrow the same box directly.
+define i32 @main() {
+	~v: i32 = 42
+	~b: %Box(i32) = zeroinitializer
+	~b.data = &~v
+	~p: ptr(%Box(i32)) = &~b
+	%r = @identity(~p.get())
+	; A pointer to the pointer slot would read the wrong object.
+	&if icmp ne i32 %r, 42 { &ret 1 }
+	&ret @via(&~b)
+}

@@ -18,9 +18,12 @@
 %Replacement = &type { site: %Span, value: %Str }
 %Replacements = &type { data: ptr(%Replacement), len: i64, cap: i64 }
 
+; Receiver discovery records only the path and its normalized first-argument type.
+%Receiver = &type { site: %Span, operation: %Span, actual: ptr(%Type), borrow: i1 }
+
 ; Publish only complete generic decisions. The list is local to one statement.
 %ResolvedCall = &type {
-	site: %Span, fn: ptr(%Function), env: %Substitution, result: ptr(%Type), next: ptr(%ResolvedCall)
+	site: %Span, name: %Str, receiver: %Receiver, fn: ptr(%Function), env: %Substitution, result: ptr(%Type), next: ptr(%ResolvedCall)
 }
 
 ; Lexical region identity is independent of basic blocks and SSA visibility.
