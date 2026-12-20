@@ -732,6 +732,21 @@ def native_storage():
 	run_example("native_storage", 0, "tests/native")
 
 
+def native_process():
+	"""Link a self-executing fixture so execvp runs a real host executable."""
+	source = Path("tests/native") / f"process-{sys.platform}.xlls"
+	bitcode = build / "native_process.bc"
+	program = build / "native_process"
+	subprocess.run([compiler, "build", source, "-o", bitcode], check=True)
+	flags = []
+	if sys.platform == "darwin":
+		# Use the active SDK even when Homebrew clang has a stale default.
+		sdk = subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip()
+		flags = ["-isysroot", sdk, "--sysroot=" + sdk]
+	subprocess.run([llvm / "clang", *flags, bitcode, "-o", program], check=True)
+	subprocess.run([program], check=True, timeout=15)
+
+
 def native_source():
 	"""Write binary fixtures without host newline translation and check byte locations."""
 	(build / "source-empty").write_bytes(b"")
@@ -2393,7 +2408,7 @@ def main():
 		generic_reserve, generic_locals, generic_receivers, generic_storage, erased_errors, generic_collections,
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
-			constants, constants_errors, native_cli, native_str, native_storage, native_source,
+			constants, constants_errors, native_cli, native_str, native_storage, native_process, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
 			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals):

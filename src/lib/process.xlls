@@ -1,0 +1,256 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "file.xlls"
+
+; The caller zero-initializes the result and owns stderr across repeated runs.
+&enum Process { Exited, Signaled, Failed }
+&enum Process.Op { None, Temporary, Descriptor, Duplicate, Flags, Fork, Wait, Seek, Read, Close, Input, Output, Error, Release, Exec }
+%Process.Result = &type { kind: i32, code: i32, operation: i32, stderr: %Buffer }
+
+; The private launch record uses three native i32 words without padding.
+%Process.Launch = &type { magic: i32, operation: i32, error: i32 }
+&const Process.Magic = 1481395267
+
+; Preserve the first failure if subsequent cleanup also fails.
+define private void @process.fail(&ref %Process.Result ~result, i32 %operation, i32 %error) {
+	; A previous operation already explains why the process failed.
+	&if icmp eq i32 ~result.kind, &Process.Failed { &ret }
+	~result.kind = &Process.Failed
+	~result.operation = %operation
+	~result.code = %error
+	&ret
+}
+
+; Report a child setup failure using only the original capture fd and stack storage.
+define private void @process.abort(i32 %fd, i32 %operation, i32 %error) {
+	~record: %Process.Launch
+	~record.magic = &Process.Magic
+	~record.operation = %operation
+	~record.error = %error
+	~sent: i64 = 0
+	; Resume at the first unsent byte after a partial write.
+	&while icmp ult i64 ~sent, &sizeof(%Process.Launch) {
+		%at = getelementptr i8, ptr &~record, i64 ~sent
+		%n = @write(%fd, %at, &(sub i64 &sizeof(%Process.Launch), ~sent))
+		; An interrupted write with no progress can retry the identical range.
+		&if icmp slt i64 %n, 0 {
+			; Other failures leave an incomplete record for the parent to preserve.
+			&if icmp eq i32 &(@system.errno()), &System.EINTR { &continue }
+			&break
+		}
+		; A zero write cannot make further progress.
+		&if icmp eq i64 %n, 0 { &break }
+		~sent = add i64 ~sent, %n
+	}
+	call void @_exit(i32 127)
+	unreachable
+}
+
+; All sources are above stderr, including when a borrowed descriptor was 0, 1 or 2.
+define private void @process.child(ptr(ptr) %argv, i32 %input, i32 %output, i32 %error) {
+	; Keep the original error descriptor available through every setup step.
+	&if icmp slt i32 &(@dup2(%input, 0)), 0 {
+		@process.abort(%error, &Process.Op.Input, @system.errno())
+	}
+	; Output may name the same source as input.
+	&if icmp slt i32 &(@dup2(%output, 1)), 0 {
+		@process.abort(%error, &Process.Op.Output, @system.errno())
+	}
+	; The new stderr survives exec while the original is close-on-exec.
+	&if icmp slt i32 &(@dup2(%error, 2)), 0 {
+		@process.abort(%error, &Process.Op.Error, @system.errno())
+	}
+	; Only the child releases its inherited copies of the caller's descriptors.
+	&if icmp slt i32 &(@close(%input)), 0 {
+		@process.abort(%error, &Process.Op.Release, @system.errno())
+	}
+	; A shared descriptor must be closed exactly once.
+	&if icmp ne i32 %input, %output {
+		; Refuse to execute with a redundant output descriptor.
+		&if icmp slt i32 &(@close(%output)), 0 {
+			@process.abort(%error, &Process.Op.Release, @system.errno())
+		}
+	}
+	@execvp(%argv[], %argv)
+	@process.abort(%error, &Process.Op.Exec, @system.errno())
+	unreachable
+}
+
+; Reap only this child and retain the distinction between exit and signal status.
+define private void @process.wait(i32 %pid, &ref %Process.Result ~result) {
+	~status: i32
+	; A signal or nonterminal status does not discharge the wait obligation.
+	&while true {
+		%got = @waitpid(%pid, &~status, 0)
+		; Only EINTR can be retried without losing the original failure.
+		&if icmp slt i32 %got, 0 {
+			%error = @system.errno()
+			; Resume waiting for the same child after an interrupted wait.
+			&if icmp eq i32 %error, &System.EINTR { &continue }
+			@process.fail(&~result, &Process.Op.Wait, %error)
+			&ret
+		}
+		%signal = and i32 ~status, 127
+		; Neither a stopped nor a continued child has a terminal result.
+		&if icmp eq i32 %signal, 127 { &continue }
+		; Normal exits carry the low eight bits of the exit code in the high byte.
+		&if icmp eq i32 %signal, 0 {
+			~result.code = and i32 &(lshr i32 ~status, 8), 255
+		} &else {
+			; The core-dump flag is outside the seven signal bits.
+			~result.kind = &Process.Signaled
+			~result.code = %signal
+		}
+		&ret
+	}
+	unreachable
+}
+
+; Consume only an exact launch failure. All other bytes belong to the tool.
+define private void @process.record(&ref %Process.Result ~result) {
+	; Neither a signal nor a parent error can carry a launch record.
+	&if icmp ne i32 ~result.kind, &Process.Exited { &ret }
+	; A tool can itself exit 127 with arbitrary stderr.
+	&if icmp ne i32 ~result.code, 127 { &ret }
+	; Reject short records and records followed by additional tool output.
+	&if icmp ne i64 ~result.stderr.len, &sizeof(%Process.Launch) { &ret }
+	&ref ~record: %Process.Launch = ~result.stderr.data
+	; The magic word distinguishes ordinary text of the same size.
+	&if icmp ne i32 ~record.magic, &Process.Magic { &ret }
+	; Only the contiguous child operations can appear in the private protocol.
+	&if icmp ult i32 ~record.operation, &Process.Op.Input { &ret }
+	; Reject unknown future operation codes.
+	&if icmp ugt i32 ~record.operation, &Process.Op.Exec { &ret }
+	; Both supported hosts use positive errno values below 4096.
+	&if icmp uge i32 &(sub i32 ~record.error, 1), 4095 { &ret }
+	@process.fail(&~result, ~record.operation, ~record.error)
+	~result.stderr.len = 0
+	&ret
+}
+
+; Keep all redirection sources above the three targets before creating a child.
+define private void @process.start(ptr(ptr) %argv, &ref [i32] ~fds, &ref %Process.Result ~result) {
+	~i: i32 = 0
+	; Duplicate only low descriptors. The owner tracks each replacement for cleanup.
+	&while icmp ult i32 ~i, 3 {
+		; F_DUPFD reserves an unused descriptor at or above the given minimum.
+		&if icmp slt i32 ~fds[~i], 3 {
+			%copy = call i32 (i32, i32, ...) @fcntl(i32 ~fds[~i], i32 0, i32 3)
+			; Do not publish a negative descriptor into the cleanup list.
+			&if icmp slt i32 %copy, 0 {
+				@process.fail(&~result, &Process.Op.Duplicate, @system.errno())
+				&ret
+			}
+			~fds[~i] = %copy
+		}
+		~i = add i32 ~i, 1
+	}
+	; F_SETFD with FD_CLOEXEC keeps the record channel open until successful exec.
+	%flags = call i32 (i32, i32, ...) @fcntl(i32 ~fds[2], i32 2, i32 1)
+	; Never launch with a leaking capture descriptor.
+	&if icmp slt i32 %flags, 0 {
+		@process.fail(&~result, &Process.Op.Flags, @system.errno())
+		&ret
+	}
+	%pid = @fork()
+	; Failed fork creates no child to reap.
+	&if icmp slt i32 %pid, 0 {
+		@process.fail(&~result, &Process.Op.Fork, @system.errno())
+		&ret
+	}
+	; Child setup never returns through the caller's cleanup path.
+	&if icmp eq i32 %pid, 0 {
+		@process.child(%argv, ~fds[0], ~fds[1], ~fds[2])
+		unreachable
+	}
+	@process.wait(%pid, &~result)
+	&ret
+}
+
+; The caller owns even a partially read buffer after a capture error.
+define private void @process.capture(ptr %stream, &ref %Process.Result ~result) {
+	; Rewind only after the child has finished writing through its descriptor.
+	&if icmp ne i32 &(@fseek(%stream, 0, 0)), 0 {
+		@process.fail(&~result, &Process.Op.Seek, @system.errno())
+		&ret
+	}
+	%read = @file.read_stream(%stream, &~result.stderr)
+	; Reading a stream can fail independently of the child status.
+	&if icmp eq i32 %read, &File.ReadError {
+		@process.fail(&~result, &Process.Op.Read, @system.errno())
+	} &elif icmp eq i32 %read, &File.NoSpace {
+		; A checked allocation failure has no portable errno from the buffer helper.
+		@process.fail(&~result, &Process.Op.Read, &System.ENOMEM)
+	} &else {
+		; Decode only a complete capture.
+		@process.record(&~result)
+	}
+	&ret
+}
+
+; Release only descriptors duplicated by preparation, including on partial failure.
+define private void @process.redirect(ptr(ptr) %argv, i32 %input, i32 %output, ptr %stream, &ref %Process.Result ~result) {
+	%error = @fileno(%stream)
+	; The outer owner still closes the temporary stream on failure.
+	&if icmp slt i32 %error, 0 {
+		@process.fail(&~result, &Process.Op.Descriptor, @system.errno())
+		&ret
+	}
+	~original: [3 x i32]
+	~original[0] = %input
+	~original[1] = %output
+	~original[2] = %error
+	~fds: [3 x i32] = ~original
+	@process.start(%argv, &~fds[0], &~result)
+	; Only a terminal child status makes the capture complete.
+	&if icmp ne i32 ~result.kind, &Process.Failed {
+		@process.capture(%stream, &~result)
+	}
+	~i: i32 = 0
+	; Compare against the borrowed descriptors even when preparation stopped early.
+	&while icmp ult i32 ~i, 3 {
+		; An unchanged descriptor remains owned by the caller or the stream.
+		&if icmp ne i32 ~fds[~i], ~original[~i] {
+			; Continue releasing the remaining duplicates after a close error.
+			&if icmp ne i32 &(@close(~fds[~i])), 0 {
+				@process.fail(&~result, &Process.Op.Close, @system.errno())
+			}
+		}
+		~i = add i32 ~i, 1
+	}
+	&ret
+}
+
+; Borrow a nonempty null-terminated argv and two open descriptors for one synchronous run.
+define internal void @process.run(ptr(ptr) %argv, i32 %input, i32 %output, &ref %Process.Result ~result) {
+	~result.kind = &Process.Exited
+	~result.code = 0
+	~result.operation = &Process.Op.None
+	~result.stderr.len = 0
+	; Validate both sources with F_GETFD before tmpfile can reuse an invalid fd number.
+	%in = call i32 (i32, i32, ...) @fcntl(i32 %input, i32 1)
+	; An invalid input must not be mistaken for the capture stream.
+	&if icmp slt i32 %in, 0 {
+		@process.fail(&~result, &Process.Op.Input, @system.errno())
+		&ret
+	}
+	%out = call i32 (i32, i32, ...) @fcntl(i32 %output, i32 1)
+	; Validate output before acquiring any resources.
+	&if icmp slt i32 %out, 0 {
+		@process.fail(&~result, &Process.Op.Output, @system.errno())
+		&ret
+	}
+	%stream = @tmpfile()
+	; A failed temporary stream has no descriptor or close obligation.
+	&if icmp eq ptr %stream, null {
+		@process.fail(&~result, &Process.Op.Temporary, @system.errno())
+		&ret
+	}
+	@process.redirect(%argv, %input, %output, %stream, &~result)
+	; Release the capture even when setup, waiting or reading failed.
+	&if icmp ne i32 &(@fclose(%stream)), 0 {
+		@process.fail(&~result, &Process.Op.Close, @system.errno())
+	}
+	&ret
+}
