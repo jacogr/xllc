@@ -603,14 +603,14 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 		; A pointer path may be the only extension in an otherwise raw body.
 		&if @emit.indexed(&~scan, %byte, ~previous, false) { ~stmt.extended = true }
 		~previous = %text
-		; A dotted SSA token needs staging only in managed call position.
+		; An SSA receiver needs staging only in managed call position.
 		&if and i1 &(icmp eq i8 %byte, '%'), &(xor i1 ~native, true) {
 			%first = icmp eq i64 ~stmt.first.end, 0
 			%rhs = and i1 &(icmp ne i64 ~stmt.equal.end, 0), &(icmp eq i64 ~stmt.rhs.end, 0)
 			; Never reinterpret a dotted operand inside a native instruction.
-			&if and i1 &(or i1 %first, %rhs), &(icmp ne i64 &(@str.find_byte(%text, '.')), -1) {
-				; The operation may carry a type list before its arguments.
-				&if icmp ne i64 &(@str.find_byte(&s"(<", @path.follow(&~scan, false))), -1 { ~stmt.extended = true }
+			&if or i1 %first, %rhs {
+				; Use the same suffix test that retained this body during collection.
+				&if @lexical.receiver(%text, @path.follow(&~scan, false)) { ~stmt.extended = true }
 			}
 		}
 		; A native callee can start a physical line after its return type.

@@ -2571,6 +2571,9 @@ def native_receivers():
 	run_example("receiver", 0, pilot)
 	path = Path("tests/native/receiver_results.xlls")
 	ir = subprocess.check_output([driver, "expand", path], timeout=15)
+	if ir.count(b"call i32 @cell.read(%Cell %v)") != 3:
+		# Both suffix spellings and the discarded result must survive body discovery.
+		sys.exit("native_receivers: missing SSA receiver call")
 	if b"%result.dot = call i32 %fn.dot(i32 %v.dot)" not in ir:
 		# An indirect native call is never a receiver operation.
 		sys.exit("native_receivers: changed native indirect call")

@@ -22,6 +22,32 @@ define T @identity(T ~t) {
 	&ret ~t
 }
 
+%Cell = &type { value: i32 }
+
+; Return the field of a by-value SSA receiver.
+define i32 @cell.read(%Cell %cell) {
+	%v = extractvalue %Cell %cell, 0
+	ret i32 %v
+}
+
+; Separate suffixes must trigger lowering even in an otherwise native body.
+define i32 @probe(%Cell %v) {
+	%r = %v .read()
+	ret i32 %r
+}
+
+; A standalone call must trigger discovery independently of an assignment.
+define void @discard(%Cell %v) {
+	%v .read()
+	ret void
+}
+
+; Attached suffixes must also bypass the native body copy.
+define i32 @attached(%Cell %v) {
+	%r = %v.read()
+	ret i32 %r
+}
+
 ; Native indirect calls retain their dotted SSA names.
 define i32 @raw(ptr %fn.dot, i32 %v.dot) {
 	%result.dot = call i32 %fn.dot(i32 %v.dot)

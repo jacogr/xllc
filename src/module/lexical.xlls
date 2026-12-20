@@ -142,6 +142,20 @@ define private void @lexical.prefix(%Str %name, i64 ~pos, &unpack %Str %prefix, 
 	ret void
 }
 
+; Recognize both a separate operation suffix and a dotted SSA token
+; followed by type or value arguments. Statement context decides dispatch.
+define internal i1 @lexical.receiver(&unpack %Str %previous, i8 %next) {
+	; The first token has no preceding spelling.
+	&if icmp eq i64 %previous.len, 0 { &ret false }
+	; Only SSA receivers can appear without another extension marker.
+	&if icmp ne i8 %previous.data[0], '%' { &ret false }
+	; Horizontal trivia can separate the suffix from the SSA name.
+	&if icmp eq i8 %next, '.' { &ret true }
+	; A dotted name alone is still an ordinary LLVM operand.
+	&if icmp eq i64 &(@str.find_byte(&s"(<", %next)), -1 { &ret false }
+	&ret icmp ne i64 &(@str.find_byte(%previous, '.')), -1
+}
+
 ; Observe all significant tokens, including nested groups and raw regions.
 ; False positives only prevent a direct body copy. Do not validate instructions.
 define internal void @lexical.observe(&ref %Lexical ~facts, &ref i64 ~global_depth, i32 %kind, &unpack %Str %text) {
@@ -180,6 +194,8 @@ define internal void @lexical.observe(&ref %Lexical ~facts, &ref i64 ~global_dep
 		; An annotated pointer may have trivia before its opening parenthesis.
 		~facts.candidate = true
 	}
+	; An SSA receiver may be the only extension in an otherwise native body.
+	&if @lexical.receiver(~facts.previous, %first) { ~facts.candidate = true }
 	; Retain only the most recent borrowed spelling, never a body token stream.
 	~facts.previous = %text
 	ret void
