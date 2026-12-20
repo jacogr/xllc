@@ -20,7 +20,7 @@
 	decl: i64, parameters: %Span, definition: i1,
 	body_candidate: i1, local_depth: i64, header_rewrite: i1, prologue: i1,
 	linkage: %Str, result: %Type, args: ptr(%Parameter), count: i64,
-	variadic: i1, eligible: i1
+	variadic: i1, ordinary_abi: i1, eligible: i1, implementation: ptr(%Function)
 }
 
 ; Only linkage keywords can override implicit external linkage.
@@ -311,8 +311,9 @@ define private i1 @function.arguments(&ref %Type.Parser ~parser, &ref %Function 
 define internal i1 @function.collect(&ref %Type.Parser ~parser, &ref %Function ~fn, %Span ~header, %Span %name) {
 	%text = @span.bytes(~parser.sources, %name)
 	&unpack %text
-	; Numeric and quoted global names require raw calls.
-	~fn.eligible = icmp eq i64 &(@str.find_byte(&s"0123456789\22", %text.data[1])), -1
+	; Name syntax affects shorthand separately from ABI compatibility.
+	~fn.eligible = true
+	%named = icmp eq i64 &(@str.find_byte(&s"0123456789\22", %text.data[1])), -1
 	; Linkage and result modifiers precede the name.
 	&try @function.result(&~parser, &~fn, ~header, %name)
 	~header.start = ~fn.parameters.end
@@ -324,5 +325,7 @@ define internal i1 @function.collect(&ref %Type.Parser ~parser, &ref %Function ~
 	~scan: %Scanner = @scanner.init(~parser.sources, ~parser.diagnostics, @type.interior(~fn.parameters))
 	%ok = @function.arguments(&~parser, &~fn, &~scan)
 	@scanner.destroy(&~scan)
+	~fn.ordinary_abi = ~fn.eligible
+	~fn.eligible = and i1 ~fn.ordinary_abi, %named
 	&ret %ok
 }

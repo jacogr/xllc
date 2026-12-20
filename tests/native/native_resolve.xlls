@@ -1,0 +1,170 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../src/context.xlls"
+&include "../../src/lib/libc.xlls"
+&include "../../src/lib/str.xlls"
+&include "../../src/module/collect.xlls"
+&include "../../src/module/functions.xlls"
+&include "../../src/module/module.xlls"
+&include "../../src/module/resolve.xlls"
+&include "../../src/module/type.xlls"
+&include "../../src/module/typedef.xlls"
+&include "../../src/source/include.xlls"
+&include "../../src/source/span.xlls"
+
+; Follow both sides of a recursive edge without expanding either field table.
+define private i1 @test.identities(&ref %Module ~module) {
+	~node: ptr(%TypeDef) = @module.find_type(&~module, &s"%Node")
+	~link: ptr(%TypeDef) = @module.find_type(&~module, &s"%Link")
+	~raw: ptr(%TypeDef) = @module.find_type(&~module, &s"%Raw")
+	; The two managed records were collected in separate files.
+	&try icmp ne ptr ~node, null
+	; A forward occurrence must resolve to the later identity.
+	&try icmp ne ptr ~link, null
+	; Opaque native types also have identities.
+	&try icmp ne ptr ~raw, null
+	; Absence of managed fields does not imply a missing definition.
+	&try ~raw[].native
+	; Resolve an erased pointer to a later definition.
+	&try icmp eq ptr ~node[].fields[0].typ.element[].identity, ~link
+	; Resolve the reverse edge back to the original arena record.
+	&try icmp eq ptr ~link[].fields[0].typ.element[].identity, ~node
+	; The array spelling changes without losing its symbolic count span.
+	&try @str.equal(~node[].fields[1].typ.llvm, &s"[4 x ptr]")
+	&ret icmp eq ptr ~node[].fields[1].typ.element[].element[].identity, ~raw
+}
+
+; Decoded lookup preserves spelling, namespaces and unnamed slot identity.
+define private i1 @test.names(&ref %Module ~module) {
+	~fn: ptr(%Function) = @module.find_function(&~module, &s"@Pair")
+	; A plain lookup returns the first, escaped function declaration.
+	&try icmp ne ptr ~fn, null
+	; Quoted and ordinary searches must return the same stable record.
+	&try icmp eq ptr ~fn, &(@module.find_function(&~module, &s"@\22Pair\22"))
+	; The declaration retains its original sigil, quotes and escape.
+	&try @str.equal(~module.data[~fn[].decl].name, &s"@\22P\5C61ir\22")
+	; Quoting affects direct call syntax without changing ABI identity.
+	&if ~fn[].eligible { &ret false }
+	; Check all fixed arguments before reading their identities.
+	&try icmp eq i64 ~fn[].count, 6
+	~args: ptr(%Parameter) = ~fn[].args
+	; The type namespace remains independent of the function namespace.
+	&try icmp eq ptr ~args[0].typ.identity, &(@module.find_type(&~module, &s"%Pair"))
+	; Hex escapes in uses decode identically to literal payload bytes.
+	&try @type.equal(~args[0].expected, ~args[1].expected)
+	; LLVM spelling and inspection retain the original use-site bytes.
+	&try @str.equal(~args[1].abi, &s"%\22P\5C61ir\22")
+	; A numeric slot is distinct from a quoted digit.
+	&if @type.equal(~args[2].expected, ~args[3].expected) { &ret false }
+	; An escaped digit remains a name even though its decoded byte is numeric.
+	&try @type.equal(~args[3].expected, ~args[4].expected)
+	; Escape decoding also applies to the definition side of type lookup.
+	&ret icmp eq ptr ~args[5].typ.identity, &(@module.find_type(&~module, &s"%\22Quoted\22"))
+}
+
+; Compare the same pointer pair at the outermost level and nested in another type.
+define private i1 @test.compare(&ref %Module ~module) {
+	~fn: ptr(%Function) = @module.find_function(&~module, &s"@compare")
+	; Every comparison uses a resolved parameter descriptor.
+	&try icmp ne ptr ~fn, null
+	; Check all ordinals before borrowing the array.
+	&try icmp eq i64 ~fn[].count, 14
+	~args: ptr(%Parameter) = ~fn[].args
+	; Opaque pointer refinement works in either direction.
+	&try @type.compatible(~args[0].expected, ~args[1].expected)
+	; Erasing the outer annotation also works.
+	&try @type.compatible(~args[1].expected, ~args[0].expected)
+	; Structural comparison remains strict even at the root.
+	&if @type.equal(~args[0].expected, ~args[1].expected) { &ret false }
+	; Pointer-to-opaque cannot refine a deeper pointer.
+	&if @type.compatible(~args[2].expected, ~args[3].expected) { &ret false }
+	; An integer never supplies a pointer.
+	&if @type.compatible(~args[0].expected, ~args[4].expected) { &ret false }
+	; Integer width remains part of native equality.
+	&if @type.compatible(~args[4].expected, ~args[5].expected) { &ret false }
+	; Equal layouts do not merge two named identities.
+	&if @type.equal(~args[6].expected, ~args[7].expected) { &ret false }
+	; An opaque nested member is not a wildcard.
+	&if @type.compatible(~args[8].expected, ~args[9].expected) { &ret false }
+	; Fixed and scalable vectors have different shapes.
+	&if @type.equal(~args[10].expected, ~args[11].expected) { &ret false }
+	; A raw unrecognized leaf defers assignment checking to LLVM.
+	&try @type.compatible(~args[12].expected, ~args[4].expected)
+	; A known floating type cannot refine a pointer.
+	&if @type.compatible(~args[13].expected, ~args[0].expected) { &ret false }
+	&ret @str.equal(~args[11].abi, &s"<vscale x 4 x i8>")
+}
+
+; Check source and ABI after scratch destruction and repeated module access.
+define private i1 @test.stable(&ref %Context ~ctx, &ref %Function ~fn) {
+	; Growth must preserve the indexed prototype and its matching definition.
+	&try icmp eq ptr &(@module.find_function(&~ctx.module, &s"@forward")), &~fn
+	; A later definition may use a mutable copy for a by-value parameter.
+	&try icmp ne ptr ~fn.implementation, null
+	; Literal and symbolic extents compare by value even with different trivia.
+	&try @type.equal(&~fn.result, &~fn.implementation[].result)
+	; Reconstruct compound results only after their children have resolved.
+	&try @str.equal(~fn.result.llvm, &s"{ [4 x ptr], ptr }")
+	; Ensure all three kinds of parameter expectations survived.
+	&try icmp eq i64 ~fn.count, 3
+	&ref ~value: %Parameter = &~fn.args[0]
+	; Inspection can recover the original annotation and length use site.
+	&try @str.equal(@span.bytes(&~ctx.sources, ~value.typ.span), &s"[&Size.Count x ptr(%Link)]")
+	; The replacement must not move or overwrite the count token.
+	&try @str.equal(@span.bytes(&~ctx.sources, ~value.typ.count), &s"&Size.Count")
+	; ABI and expected type both refer to the finalized value.
+	&try icmp eq ptr ~value.expected, &~value.typ
+	; The emitted argument reuses the lowered array spelling.
+	&try @str.equal(~value.abi, &s"[4 x ptr]")
+	; Object references point to the whole resolved array.
+	&try icmp eq ptr ~fn.args[1].expected[].element, &~fn.args[1].typ
+	; A direct reference retains ptr even after length resolution.
+	&try @str.equal(~fn.args[1].abi, &s"ptr")
+	; A reference view points directly at the finalized element.
+	&try icmp eq ptr ~fn.args[2].expected[].element, ~fn.args[2].typ.element
+	; The two distinct source forms expose equal address expectations here.
+	&try @type.equal(~fn.args[1].expected, ~fn.args[2].expected)
+	&ret @str.equal(~fn.args[2].expected[].element[].llvm, &s"[5 x i8]")
+}
+
+; A supplied path requests resolution alone for diagnostics and compiler smoke tests.
+define i32 @main(i32 %argc, ptr(ptr) %argv) {
+	~ctx: %Context = zeroinitializer
+	~path: %Str = &s"build/resolve.xlls"
+	; Keep the positive fixture available for standalone optimized checks.
+	&if icmp eq i32 %argc, 2 {
+		~path.data = %argv[1]
+		~path.len = @strlen(~path.data)
+	}
+	; Never collect a partial include graph.
+	&if !@include.load(&~ctx.sources, &~ctx.diagnostics, &~ctx.fragments, ~path) {
+		&ret @context.finish(&~ctx, 2)
+	}
+	; Resolve only after all declaration and symbol growth.
+	&if !@module.collect(&~ctx) { &ret @context.finish(&~ctx, 3) }
+	~fn: ptr(%Function) = @module.find_function(&~ctx.module, &s"@forward")
+	; Preserve production errors for the negative fixtures.
+	&if !@module.resolve(&~ctx) { &ret @context.finish(&~ctx, 1) }
+	; Arbitrary roots have no fixture-specific assumptions.
+	&if icmp eq i32 %argc, 2 { &ret @context.finish(&~ctx, 0) }
+	; Never inspect an absent prototype.
+	&if icmp eq ptr ~fn, null { &ret @context.finish(&~ctx, 4) }
+	; Validate cross-file identities after arena and index growth.
+	&if !@test.identities(&~ctx.module) { &ret @context.finish(&~ctx, 5) }
+	; Quoted identifiers must resolve without changing their source bytes.
+	&if !@test.names(&~ctx.module) { &ret @context.finish(&~ctx, 11) }
+	; Check strict comparison separately from assignment.
+	&if !@test.compare(&~ctx.module) { &ret @context.finish(&~ctx, 6) }
+	; Capture a borrowed spelling before requesting a second read.
+	%bytes = ~fn[].result.llvm.data
+	; The first reader sees fully resolved types.
+	&if !@test.stable(&~ctx, ~fn) { &ret @context.finish(&~ctx, 7) }
+	; Reopening a frozen module must not replay conflict detection.
+	&if !@module.resolve(&~ctx) { &ret @context.finish(&~ctx, 8) }
+	; No scratch reconstruction should replace a borrowed spelling.
+	&if icmp ne ptr %bytes, ~fn[].result.llvm.data { &ret @context.finish(&~ctx, 9) }
+	; Recheck the contents through the same borrowed pointer.
+	&if !@test.stable(&~ctx, ~fn) { &ret @context.finish(&~ctx, 10) }
+	&ret @context.finish(&~ctx, 0)
+}

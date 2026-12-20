@@ -650,6 +650,74 @@ def native_types():
 			sys.exit(f"native_types: unexpected result for {fields!r}: {result}")
 
 
+def native_resolve():
+	"""Resolve complete module interfaces while leaving body expressions opaque."""
+	(build / "resolve.xlls").write_text(
+		# LLVM preserves incomplete escapes in names, including a final backslash.
+		'%"a\\q" = type { i32 }\n%"b\\5C1z" = type { i32 }\n%"c\\5C" = type { i32 }\n'
+		'declare void @slashes(%"a\\5Cq", %"a\\\\q", %"b\\1z", %"c\\")\n'
+		"%Node = &type { next: ptr(%Link), bytes: [&Size.Count x ptr(%Raw)] }\n"
+		"declare { [&Size.Count x ptr(%Node)], ptr } @forward([&Size.Count x ptr(%Link)],\n"
+		"  &ref [&Length x i8], &ref [[&Length x i8]])\n"
+		"declare void @compare(ptr, ptr(i8), ptr(ptr), ptr(ptr(i8)), i8, i32, %A, %B,\n"
+		"  { ptr }, { ptr(i8) }, <4 x i8>, <vscale x &Size.Count x i8>, opaque_native, float)\n"
+		'declare void @"P\\61ir"(%"Pair", %"P\\61ir", %0, %"0", %"\\30", %Quoted)\n'
+		'declare void @Pair(%Pair, %Pair, %0, %"0", %"0", %Quoted)\n'
+		'&include "resolve-child.xlls"\n'
+		# Later dependent types repeatedly overwrite the shared spelling scratch.
+		+ "".join(f"declare [2 x [&Length x i8]] @later{i}()\n" for i in range(64))
+	)
+	(build / "resolve-child.xlls").write_text(
+		'%Pair = type { i32 }\n%"Qu\\6Fted" = &type {}\n'
+		'%0 = &type {}\n%"0" = &type {}\n'
+		"%Link = &type { back: ptr(%Node) }\n%Raw = type opaque\n"
+		"%A = &type { n: i8 }\n%B = &type { n: i8 }\n"
+		"&enum Size { Base = 3, Count }\n&const Length = 5\n"
+		"define {[4x ptr(%Node)],ptr} @forward([4 x ptr(%Link)] ~copy,\n"
+		"  &ref [5 x i8] ~array, &ref [[5 x i8]] ~view) { invalid &Missing }\n"
+	)
+	run_example("native_resolve", 0, "tests/native", stderr=b"")
+	command = [llvm / "lli", build / "native_resolve.bc"]
+	# Self-inspection exercises the compiler's complete real include graph.
+	subprocess.run([*command, "src/xllc.xlls"], check=True, timeout=20)
+	path = build / "resolve-invalid.xlls"
+	child = build / "resolve-first.xlls"
+	for source, diagnostic in (
+		("&const Bad = '\\q'", b":1:14: error: invalid constant value"),
+		("declare ptr(%Missing) @f()", b":1:13: error: unknown named type"),
+		("%A = &type { a: [&Absent x i8] }", b":1:18: error: unknown symbolic count"),
+		("&const Bad = -1\ndeclare void @f([&Bad x i8])", b":2:18: error: invalid symbolic count"),
+	):
+		# Check use-site locations even inside erased return annotations.
+		path.write_text(source + "\n")
+		result = subprocess.run([*command, path], capture_output=True, timeout=10)
+		if result.returncode != 1 or diagnostic not in result.stderr:
+			# Include the original fixture for a misplaced error.
+			sys.exit(f"native_resolve: unexpected diagnostic for {source!r}: {result}")
+	for first, second, message, original, later in (
+		("declare void @f(ptr(ptr))", "declare void @f(ptr(ptr(i8)))", "conflicting function signatures", 14, 14),
+		("declare ptr(i8) @f()", "declare ptr(i32) @f()", "conflicting function signatures", 17, 18),
+		("declare void @f(&ref i8)", "declare void @f(ptr(i8))", "conflicting function signatures", 14, 14),
+		('%Pair = &type { a: i32 }', '%"Pair" = &type { b: i8 }', "duplicate type definition", 1, 1),
+		('%"P\\61ir" = &type {}', '%Pair = &type {}', "duplicate type definition", 1, 1),
+		('declare ptr(i32) @f()', 'declare ptr(i8) @"f"()', "conflicting function signatures", 18, 17),
+		('declare ptr(i32) @"\\66"()', 'declare ptr(i8) @f()', "conflicting function signatures", 18, 17),
+		("%A = &type {}", "%A = &type {}", "duplicate type definition", 1, 1),
+		("&enum Size { Count }", "&const Size.Count = 2", "duplicate symbolic key", 14, 8),
+		("&const Size.Count = 2", "&enum Size { Count }", "duplicate symbolic key", 8, 14),
+		("define void @f(i8 ~x) {}", "define void @f(i8 ~y) {}", "duplicate function definition", 13, 13),
+	):
+		# Put the prior declaration in another file to catch stale file IDs.
+		child.write_text(first + "\n")
+		path.write_text('&include "resolve-first.xlls"\n' + second + "\n")
+		result = subprocess.run([*command, path], capture_output=True, timeout=10)
+		error = f"resolve-invalid.xlls:2:{later}: error: {message}".encode()
+		note = f"resolve-first.xlls:1:{original}: note: first declaration here".encode()
+		if result.returncode != 1 or error not in result.stderr or note not in result.stderr:
+			# Both source sites must survive inclusion and index growth.
+			sys.exit(f"native_resolve: unexpected conflict for {second!r}: {result}")
+
+
 def native_cli():
 	"""Check the native driver's exit status and keep both output streams distinct."""
 	driver = build / "xllc"
@@ -676,7 +744,8 @@ def main():
 	for test in (plain, assembly_error, scanner, scanner_lists, headers, variables, storage,
 			control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
 			constants, constants_errors, native_cli, native_str, native_storage, native_source,
-			native_fmt, native_diagnostic, native_scanner, native_index, native_include, native_module, native_types, native_functions):
+			native_fmt, native_diagnostic, native_scanner, native_index, native_include, native_module,
+			native_types, native_functions, native_resolve):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
 			continue

@@ -15,7 +15,8 @@
 &enum Type { Unknown, Native, Pointer, Array, View, Named, Aggregate }
 %Type = &type {
 	kind: i32, span: %Span, llvm: %Str,
-	count: %Span, element: ptr(%Type),
+	identity: ptr(%TypeDef), element: ptr(%Type),
+	count: %Span, extent: %Str, scalable: i1,
 	members: ptr(%Type), len: i64
 }
 
@@ -117,9 +118,12 @@ define internal i1 @type.count_list(&ref %Scanner ~scan, &ref i64 ~count) {
 
 ; Reuse source bytes when unchanged. Rebuild only after nested parsing has
 ; finished, so recursive calls can safely reuse the same scratch buffer.
-define private i1 @type.lower(&ref %Type.Parser ~parser, &ref %Type ~out, ptr(%Type) %children, i64 %count) {
+define internal i1 @type.lower(&ref %Type.Parser ~parser, &ref %Type ~out, ptr(%Type) %children, i64 %count) {
 	~i: i64 = 0
-	~changed: i1 = false
+	; A resolved symbolic count needs replacement even with a native element.
+	%pending = icmp eq i64 ~out.llvm.len, 0
+	%replace = and i1 %pending, &(icmp ne i64 ~out.extent.len, 0)
+	~changed: i1 = %replace
 	; Pending children defer the containing spelling until resolution.
 	&while icmp ult i64 ~i, %count {
 		; Do not publish a partially erased aggregate.
@@ -136,6 +140,15 @@ define private i1 @type.lower(&ref %Type.Parser ~parser, &ref %Type ~out, ptr(%T
 	&if !~changed { &ret true }
 	~parser.scratch.len = 0
 	~gap: %Span = ~out.span
+	; Substitute only the count token, preserving surrounding trivia.
+	&if %replace {
+		~gap.end = ~out.count.start
+		; Retain the opening delimiter and any scalable vector prefix.
+		&try @buffer.append(&~parser.scratch, @span.bytes(~parser.sources, ~gap))
+		; Resolved counts borrow stable symbol or source bytes.
+		&try @buffer.append(&~parser.scratch, ~out.extent)
+		~gap.start = ~out.count.end
+	}
 	~i = 0
 	; Copy punctuation and intervening comments exactly as written.
 	&while icmp ult i64 ~i, %count {
@@ -203,7 +216,7 @@ define private i64 @type.digits(&unpack %Str %word) {
 }
 
 ; Parse the shared count and element syntax for arrays and vector wrappers.
-; A symbolic count keeps its source span until I11 can supply the number.
+; A symbolic count keeps its source span alongside its resolved decimal extent.
 define private i1 @type.sequence(&ref %Type.Parser ~parser, &ref %Type ~out, i1 %vector, i1 %reference) {
 	~parts: %Type.Parts
 	; Ignore outer trivia when identifying the count and immediate element.
@@ -223,7 +236,11 @@ define private i1 @type.sequence(&ref %Type.Parser ~parser, &ref %Type ~out, i1 
 	; A scalable vector has an additional vscale x prefix.
 	&if and i1 %vector, &(@str.equal(~word, &s"vscale")) {
 		; Preserve unknown native extensions for LLVM.
-		&if icmp ult i64 ~parts.len, 3 { &ret true }
+		&if icmp ult i64 ~parts.len, 3 {
+			~out.kind = &Type.Native
+			&ret true
+		}
+		~out.scalable = true
 		~unit = 2
 		~word = @span.bytes(~parser.sources, ~parts.first[~unit])
 	}
@@ -234,7 +251,10 @@ define private i1 @type.sequence(&ref %Type.Parser ~parser, &ref %Type ~out, i1 
 	; Without an explicit count, only a direct reference can admit a view.
 	&if icmp eq i64 ~width, 0 {
 		; Native angle-bracket spellings outside supported wrappers stay opaque.
-		&if %vector { &ret true }
+		&if %vector {
+			~out.kind = &Type.Native
+			&ret true
+		}
 		; A view cannot be stored, returned or nested inside another type.
 		&if !%reference {
 			&ret @diagnostics.error(~parser.diagnostics, ~out.span, &s"unbounded array requires &ref", &s"use a fixed count or pass the view directly by reference")
@@ -268,6 +288,7 @@ define private i1 @type.sequence(&ref %Type.Parser ~parser, &ref %Type ~out, i1 
 		~out.llvm = zeroinitializer
 		&ret true
 	}
+	~out.extent = @span.bytes(~parser.sources, ~out.count)
 	&ret @type.lower(&~parser, &~out, ~out.element, 1)
 }
 
@@ -345,4 +366,102 @@ define internal %Type.Parser @type.init(&ref %Sources ~sources, &ref %Diagnostic
 define internal void @type.destroy(&ref %Type.Parser ~parser) {
 	@buffer.destroy(&~parser.scratch)
 	ret void
+}
+
+; Compare arbitrarily large decimal extents without converting to machine words.
+define private %Str @type.normal_count(&unpack %Str %digits) {
+	~i: i64 = 0
+	; Keep one zero for a zero-sized array and preserve an absent count.
+	&while icmp ult i64 &(add i64 ~i, 1), %digits.len {
+		; Only leading zeros are insignificant.
+		&if icmp ne i8 %digits.data[~i], '0' { &break }
+		~i = add i64 ~i, 1
+	}
+	&ret @str.slice(%digits, ~i, %digits.len)
+}
+
+; Compare resolved source structures strictly, even below an erased pointer.
+define internal i1 @type.equal(&ref %Type ~left, &ref %Type ~right) {
+	; Distinct constructors cannot represent the same annotation.
+	&try icmp eq i32 ~left.kind, ~right.kind
+	; Named identities terminate recursive structures without visiting fields.
+	&if icmp eq i32 ~left.kind, &Type.Named {
+		&ret icmp eq ptr ~left.identity, ~right.identity
+	}
+	; Native leaves retain their exact LLVM spellings.
+	&if icmp eq i32 ~left.kind, &Type.Native { &ret @str.equal(~left.llvm, ~right.llvm) }
+	; A scalable vector differs from a fixed vector with the same minimum count.
+	&try icmp eq i1 ~left.scalable, ~right.scalable
+	; Packed structs and plain pointers have no count on either side.
+	&if or i1 &(icmp ne i64 ~left.extent.len, 0), &(icmp ne i64 ~right.extent.len, 0) {
+		; Both counted wrappers must have a resolved extent.
+		&try icmp ne i64 ~left.extent.len, 0
+		; A missing count distinguishes packed from counted vector syntax.
+		&try icmp ne i64 ~right.extent.len, 0
+		; Compact and symbolic counts compare by resolved value.
+		&try @str.equal(@type.normal_count(~left.extent), @type.normal_count(~right.extent))
+	}
+	; An element distinguishes a packed wrapper from an ordinary struct.
+	&if icmp ne ptr ~left.element, null {
+		; Both annotated pointers must carry an element at this depth.
+		&try icmp ne ptr ~right.element, null
+		&ret @type.equal(~left.element, ~right.element)
+	}
+	; An opaque nested pointer cannot stand in for an annotated pointer.
+	&try icmp eq ptr ~right.element, null
+	; Inline structs agree only when every ordered member agrees.
+	&try icmp eq i64 ~left.len, ~right.len
+	~i: i64 = 0
+	; Member comparison never relaxes the opaque pointer rule.
+	&while icmp ult i64 ~i, ~left.len {
+		; Preserve hidden annotations even if LLVM prints the same aggregate.
+		&try @type.equal(&~left.members[~i], &~right.members[~i])
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
+; Limit assignment diagnostics to native leaves whose meaning is known.
+define private i1 @type.known(&ref %Type ~typ) {
+	; Missing SSA information supplies no constraint.
+	&if icmp eq i32 ~typ.kind, &Type.Unknown { &ret false }
+	; Structured source types are always comparable after resolution.
+	&if icmp ne i32 ~typ.kind, &Type.Native { &ret true }
+	%word = ~typ.llvm
+	&unpack %word
+	; Native leaves are nonempty. An integer width consists only of digits.
+	&if and i1 &(icmp ugt i64 %word.len, 1), &(icmp eq i8 %word.data[0], 'i') {
+		%width = sub i64 %word.len, 1
+		&ret icmp eq i64 &(@type.digits(@str.slice(%word, 1, %word.len))), %width
+	}
+	; A void result cannot be assigned as a value.
+	&if @str.equal(%word, &s"void") { &ret true }
+	; The two 16-bit formats are distinct.
+	&if @str.equal(%word, &s"half") { &ret true }
+	; Brain floating point does not implicitly convert to half.
+	&if @str.equal(%word, &s"bfloat") { &ret true }
+	; Single precision never widens implicitly.
+	&if @str.equal(%word, &s"float") { &ret true }
+	; Double precision likewise has a fixed identity.
+	&if @str.equal(%word, &s"double") { &ret true }
+	; Extended precision is distinct from standard floating types.
+	&if @str.equal(%word, &s"x86_fp80") { &ret true }
+	; IEEE quad and PowerPC double-double differ despite equal widths.
+	&if @str.equal(%word, &s"fp128") { &ret true }
+	&ret @str.equal(%word, &s"ppc_fp128")
+}
+
+; Assignment can refine or erase only the outermost opaque pointer.
+define internal i1 @type.compatible(&ref %Type ~left, &ref %Type ~right) {
+	; Unknown SSA results defer checking until LLVM verification.
+	&if !@type.known(&~left) { &ret true }
+	; An unknown destination likewise supplies no constraint.
+	&if !@type.known(&~right) { &ret true }
+	%pointers = and i1 &(icmp eq i32 ~left.kind, &Type.Pointer), &(icmp eq i32 ~right.kind, &Type.Pointer)
+	; Never permit an opaque pointer to match a known non-pointer.
+	&if %pointers {
+		; Either side may provide the missing outer annotation.
+		&if or i1 &(icmp eq ptr ~left.element, null), &(icmp eq ptr ~right.element, null) { &ret true }
+	}
+	&ret @type.equal(&~left, &~right)
 }
