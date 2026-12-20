@@ -5,6 +5,7 @@
 &include "stage.xlls"
 &include "depfile.xlls"
 &include "workspace.xlls"
+&include "clang.xlls"
 
 ; Keep verification independent of publication. The caller owns the output descriptor.
 define internal i1 @verify.run(&ref %Context ~ctx, &ref %Section ~ir, i32 %fd) {
@@ -17,12 +18,21 @@ define internal i1 @verify.run(&ref %Context ~ctx, &ref %Section ~ir, i32 %fd) {
 	&if !%ok { @asdiag.report(&~ctx.diagnostics, &~ir, &~result) }
 	; Move only invocation metadata. The captured stderr still dies with the result.
 	&if and i1 ~result.invoked, &(icmp ne ptr ~ctx.report.path, null) {
-		~ctx.report.invoked = true
+		&ref ~tool: %Invocation = &~ctx.report.assemble
 		~ctx.report.executable = ~result.executable
 		~result.executable = zeroinitializer
-		~ctx.report.kind = ~result.process.kind
-		~ctx.report.code = ~result.process.code
-		~ctx.report.operation = ~result.process.operation
+		~tool.stage = &s"assemble"
+		~tool.input = &s"expanded_ir"
+		~tool.output = &s"/dev/null"
+		; Only builds retain the assembled bytes.
+		&if icmp ne ptr ~ctx.report.output, null { ~tool.output = &s"staged_bitcode" }
+		~tool.argv[0] = ~ctx.report.executable.data
+		~tool.argv[1] = &"-o"
+		~tool.argv[2] = &"-"
+		~tool.count = 3
+		~tool.kind = ~result.process.kind
+		~tool.code = ~result.process.code
+		~tool.operation = ~result.process.operation
 	}
 	@assembler.destroy(&~result)
 	&ret %ok
@@ -82,13 +92,12 @@ define private i1 @build.publish(&ref %Context ~ctx, ptr %name, ptr %path) {
 	}
 	; Without a rule the primary rename alone commits the build.
 	&if icmp eq i32 &(@rename(%name, %path)), 0 { &ret true }
-	&ret @stage.error(&~ctx.diagnostics, &s"output_publish_failed", &s"cannot publish verified bitcode", &s"check the destination path and permissions")
+	&ret @stage.error(&~ctx.diagnostics, &s"output_publish_failed", &s"cannot publish build output", &s"check the destination path and permissions")
 }
 
 ; Move the completed file out of an ephemeral workspace before publication.
 ; Unexpected leftovers must fail the build while both public names are intact.
-define private i1 @build.pending(&ref %Context ~ctx, ptr %pending, ptr %path) {
-	&ref ~file: %Artifact = &~ctx.report.workspace.assembled
+define private i1 @build.pending(&ref %Context ~ctx, &ref %Artifact ~file, ptr %pending, ptr %path) {
 	%fd = @mkstemp(%pending)
 	; Never remove a name we did not create.
 	&if icmp slt i32 %fd, 0 {
@@ -109,7 +118,7 @@ define private i1 @build.pending(&ref %Context ~ctx, ptr %pending, ptr %path) {
 		}
 	} &else {
 		; The workspace still owns the original artifact on staging failure.
-		@stage.error(&~ctx.diagnostics, &s"output_publish_failed", &s"cannot prepare verified bitcode for publication", &s"check the destination filesystem")
+		@stage.error(&~ctx.diagnostics, &s"output_publish_failed", &s"cannot prepare build output for publication", &s"check the destination filesystem")
 	}
 	; A failed transaction leaves only our placeholder or staged file here.
 	&if icmp ne i32 &(@unlink(%pending)), 0 {
@@ -118,16 +127,16 @@ define private i1 @build.pending(&ref %Context ~ctx, ptr %pending, ptr %path) {
 	&ret false
 }
 
-; Retained workspaces can publish directly so failed renames keep assembled.bc.
-define private i1 @build.commit(&ref %Context ~ctx, ptr %path) {
+; Retained workspaces can publish directly so failed renames keep the completed artifact.
+define private i1 @build.commit(&ref %Context ~ctx, &ref %Artifact ~file, ptr %path) {
 	&ref ~space: %Workspace = &~ctx.report.workspace
 	; A saved workspace needs no cleanup before publication.
-	&if ~space.save { &ret @build.publish(&~ctx, ~space.assembled.owned, %path) }
+	&if ~space.save { &ret @build.publish(&~ctx, ~file.owned, %path) }
 	~name: %Buffer = zeroinitializer
 	~ok: i1 = false
 	; The pending file shares the destination filesystem with the workspace.
 	&if @build.template(&~name, @machine.string(%path)) {
-		~ok = @build.pending(&~ctx, ~name.data, %path)
+		~ok = @build.pending(&~ctx, &~file, ~name.data, %path)
 	} &else {
 		; The workspace cleanup still owns the complete artifact.
 		@stage.error(&~ctx.diagnostics, &s"output_render_failed", &s"cannot prepare publication path", &s"check available memory")
@@ -153,20 +162,24 @@ define private i1 @build.run(&ref %Context ~ctx, &ref %Section ~ir, ptr(i8) %pat
 	; A failed open must not launch a tool or acquire a close obligation.
 	&try icmp sge i32 %fd, 0
 	%verified = @verify.run(&~ctx, &~ir, %fd)
-	~start: i64 = -1
-	; Only a successful tool outcome starts the publication interval.
-	&if %verified {
-		~ctx.report.stage = &s"publish"
-		~start = @system.monotonic_ns(~ctx.timing.clock)
+	; A failed assembler leaves its partial file without starting Clang.
+	&if %verified { ~ctx.report.stage = &s"publish" }
+	; Close even failed output before deciding whether Clang can run.
+	&try @workspace.seal(&~ctx, &~space.assembled, %fd, %verified)
+	~final: ptr(%Artifact) = &~space.assembled
+	%text = @str.equal(~ctx.report.plan.emit, &s"ll")
+	; Only unoptimized bitcode bypasses the host driver entirely.
+	&if or i1 %text, &(xor i1 &(@str.equal(~ctx.report.plan.optimization, &s"O0")), true) {
+		; No publication is permitted until the second artifact has closed.
+		&try @clang.optimize(&~ctx, %text)
+		~final = &~space.optimized
 	}
-	%sealed = @workspace.seal(&~ctx, &~space.assembled, %fd, %verified)
-	; A failed promotion retains the partial name and any prior destination.
-	&if %sealed {
-		~space.published = @build.commit(&~ctx, %path)
-		; A successful rename transfers ownership to the public destination.
-		&if ~space.published { ~space.assembled.owned = null }
-	}
-	@timing.stop(~ctx.timing.clock, ~start, &~ctx.timing.publish)
+	~ctx.report.stage = &s"publish"
+	%start = @system.monotonic_ns(~ctx.timing.clock)
+	~space.published = @build.commit(&~ctx, ~final, %path)
+	; Publication consumes only the last stage, retaining earlier intermediates.
+	&if ~space.published { ~final[].owned = null }
+	@timing.stop(~ctx.timing.clock, %start, &~ctx.timing.publish)
 	&ret ~space.published
 }
 

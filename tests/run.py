@@ -3909,18 +3909,15 @@ def native_driver():
 				sys.exit(f"native_driver: unexpected plan: {doc}")
 
 		unavailable("exe", "answer.v1", source)
-		for kind, suffix in (("exe", ""), ("ll", ".ll"), ("asm", ".s"), ("obj", ".o")):
+		for kind, suffix in (("exe", ""), ("asm", ".s"), ("obj", ".o")):
 			# Explicit format controls default naming and inferred suffixes use only the basename.
 			unavailable(kind, "answer.v1" + suffix, "--emit=" + kind, source)
 			unavailable(kind, "source.dir/other" + suffix, source, "-o", "source.dir/other" + suffix)
 		unavailable("exe", "overridden.bc", source, "-o", "overridden.bc", "--emit=exe")
 		unavailable("obj", "object.bin", "--emit=obj", source, "-o", "object.bin", CLANG="",
 			LLVM_BIN="tools dir/", selection="LLVM_BIN", executable="tools dir/clang")
-		unavailable("ll", "text.ll", source, "-o", "text.ll", CLANG="", LLVM_BIN="", PATH="",
+		unavailable("asm", "text.s", source, "-o", "text.s", CLANG="", LLVM_BIN="", PATH="",
 			selection="PATH", executable="clang")
-		for level in ("O1", "O2", "O3", "Os", "Oz"):
-			# Optimized bitcode cannot silently fall back to O0 or truncate earlier output.
-			unavailable("bc", "optimized.bc", "-" + level, source, "-o", "optimized.bc", level=level)
 		for args, code in ((["-o", "bad.bin"], b"unknown_output_suffix"), (["--emit=so"], b"invalid_emit"),
 				(["--emit="], b"invalid_emit"), (["--emit", "bc", "--emit=ll"], b"invalid_emit"),
 				(["-O4"], b"invalid_optimization"), (["-Os", "-Oz"], b"invalid_optimization"),
@@ -4124,6 +4121,129 @@ exec "$REAL_AS" -o -
 			if subprocess.run(bad, capture_output=True).returncode != 2 or set(outdir.glob(".xllc-*")) != seen:
 				# Usage validation must precede all filesystem activity.
 				sys.exit(f"native_workspace: accepted invalid retention: {bad}")
+
+
+def native_optimized():
+	"""Verify target-aware LLVM emission and transactional failures at the Clang boundary."""
+	driver = (build / "xllc").resolve()
+	with tempfile.TemporaryDirectory(dir=build, prefix="optimized ") as folder:
+		base = Path(folder).resolve()
+		src = base / "layout.xlls"
+		src.write_text("""%Padded = &type { small: i8, big: i64 }
+define i64 @size() {
+	&ret &sizeof(%Padded)
+}
+define i32 @main() {
+	%n = @size()
+	&ret trunc i64 %n to i32
+}
+""")
+		report = base / "report.json"
+		missing = str(base / "missing clang")
+		clang = base / "host clang"
+		clang.symlink_to(Path(shutil.which(os.environ.get("CLANG") or str(llvm / "clang"))).absolute())
+		sdk = subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip() if sys.platform == "darwin" else ""
+		raw = subprocess.check_output([driver, "expand", src], cwd=base,
+			env={**os.environ, "CLANG": missing, "LLVM_BIN": missing})
+		if b"ptrtoint" not in raw or b"target datalayout" in raw:
+			# Expansion must leave the padded size symbolic without consulting tools.
+			sys.exit(f"native_optimized: target-specific expansion: {raw!r}")
+
+		def emit(*args, tool=str(clang), status=0):
+			"""Require a fresh, consistent report even for failed attempts."""
+			report.write_bytes(b"")
+			result = subprocess.run([driver, "build", src, "--report", report, *args], cwd=base,
+				env={**os.environ, "CLANG": tool, "SDKROOT": sdk}, capture_output=True, timeout=20)
+			if result.returncode != status or result.stdout or (status and not result.stderr):
+				# Expose subprocess diagnostics on unexpected failures.
+				sys.exit(f"native_optimized: unexpected result: {result}")
+			doc = json.loads(report.read_bytes())
+			if doc["success"] != (status == 0):
+				# Report success follows publication, including all tool outcomes.
+				sys.exit(f"native_optimized: incorrect status: {doc}")
+			return doc
+
+		direct = emit("-O0", "--emit=bc", tool=missing)
+		verified = (base / "layout.bc").read_bytes()
+		if [i["stage"] for i in direct["invocations"]] != ["assemble"]:
+			# O0 bitcode must remain available without any Clang installation.
+			sys.exit(f"native_optimized: indirect O0: {direct}")
+		for suffix in ("ll", "bc"):
+			# Reassemble text and disassemble binary to verify both output formats.
+			for level in ("O0", "O1", "O2", "O3", "Os", "Oz"):
+				# Direct bitcode was already tested with a missing host tool.
+				if suffix == "bc" and level == "O0":
+					# Only Clang-backed paths should have host layout.
+					continue
+				output = base / ("out." + suffix)
+				doc = emit("-" + level, "-o", output)
+				first, second = doc["invocations"]
+				mode = "-S" if suffix == "ll" else "-c"
+				argv = [str(clang), "-x", "ir", "-" + level, "-emit-llvm", mode, "-o", "-", "-"]
+				if sdk:
+					# Respect the Darwin SDK as one argument.
+					argv.extend(["-isysroot", sdk])
+				if (first["stage"] != "assemble" or second["stage"] != "optimize" or second["argv"] != argv
+						or second["exit_code"] or second["stdin"] != "assembled_bitcode"
+						or doc["optimization"] != level or doc["emit"] != suffix or list(base.glob(".xllc-*"))):
+					# The final destination must never reach the host tool.
+					sys.exit(f"native_optimized: wrong stages: {doc}")
+				if suffix == "ll":
+					# Execute the verified round trip through llvm-as.
+					bc = base / "checked.bc"
+					subprocess.run([llvm / "llvm-as", output, "-o", bc], check=True)
+				else:
+					# Clang emitted binary bitcode directly.
+					bc = output
+				ir = subprocess.check_output([llvm / "llvm-dis", bc, "-o", "-"])
+				if (b"target datalayout" not in ir or b"target triple" not in ir
+						or (level != "O0" and b"ret i64 16" not in ir)
+						or subprocess.run([llvm / "lli", bc], timeout=15).returncode != 16):
+					# Host padding puts the i64 at offset eight.
+					sys.exit(f"native_optimized: wrong host layout: {ir!r}")
+
+		doc = emit("--save-temps", "--emit=ll", "-o", "custom.bc", tool="")
+		paths = {k: base / v for k, v in doc["artifacts"].items()}
+		if (paths["expanded"].read_bytes() != raw or paths["assembled"].read_bytes() != verified
+				or paths["optimized"] != base / "custom.bc" or b"target triple" not in paths["optimized"].read_bytes()
+				or set((base / doc["workspace"]).iterdir()) != {paths["expanded"], paths["assembled"]}):
+			# Publication consumes only the final artifact even with a misleading suffix.
+			sys.exit(f"native_optimized: wrong intermediates: {doc}")
+
+		output, deps = base / "old.bc", base / "old.d"
+		output.write_bytes(b"original")
+		deps.write_bytes(b"deps")
+		args = ["-O2", "-o", output, "--depfile", deps]
+		fake = base / "fake clang"
+		for script, code in ((None, "clang_launch_failed"), ("kill -TERM $$", "clang_signaled"),
+				("exit 0", "empty_clang_output"), ("printf partial; echo rejected >&2; exit 7", "clang_failed")):
+			# Start with a missing executable, then exercise actual process failures.
+			if script:
+				# Consume the input before simulating an unsuccessful producer.
+				fake.write_text("#!/bin/sh\ncat >/dev/null\n" + script + "\n")
+				fake.chmod(0o700)
+			doc = emit(*args, "--save-temps", tool=str(fake), status=1)
+			paths = {k: base / v for k, v in doc["artifacts"].items()}
+			if (doc["failed_stage"] != "optimize" or doc["diagnostics"][0]["code"] != code
+					or [i["stage"] for i in doc["invocations"]] != ["assemble", "optimize"]
+					or output.read_bytes() != b"original" or deps.read_bytes() != b"deps"
+					or paths["assembled"].read_bytes() != verified or paths["optimized"].name != "optimized.bc.partial"):
+				# Never publish failed tool output or its dependency rule.
+				sys.exit(f"native_optimized: wrong failure state: {doc}")
+			if code == "clang_failed":
+				# Keep both partial bytes and the original tool message.
+				if (paths["optimized"].read_bytes() != b"partial" or doc["invocations"][1]["exit_code"] != 7
+						or "rejected" not in doc["diagnostics"][0]["message"]):
+					# An ordinary rejection has an exit status, distinct from a signal.
+					sys.exit(f"native_optimized: lost rejection: {doc}")
+		before = set(base.glob(".xllc-*"))
+		emit(*args, tool=str(fake), status=1)
+		src.write_text("invalid IR\n")
+		doc = emit(*args, tool=missing, status=1)
+		if (doc["failed_stage"] != "assemble" or len(doc["invocations"]) != 1
+				or set(base.glob(".xllc-*")) != before or output.read_bytes() != b"original" or deps.read_bytes() != b"deps"):
+			# Failed assembly skips Clang and ordinary failures clean all private files.
+			sys.exit(f"native_optimized: wrong short circuit or cleanup: {doc}")
 
 
 def native_build():
@@ -4914,7 +5034,7 @@ def main():
 		generic_reserve, generic_locals, generic_receivers, generic_storage, erased_errors, generic_collections,
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
-			constants, constants_errors, native_cli, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_driver, native_workspace, native_build, native_str, native_storage, native_process, native_assembler, native_source,
+			constants, constants_errors, native_cli, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_driver, native_workspace, native_optimized, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
 			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_indirect, native_receivers, native_allocation,

@@ -71,39 +71,12 @@ define private i1 @driver.default(&ref %Context ~ctx, &unpack %Str %suffix) {
 	&ret true
 }
 
-; Select the host driver without probing or executing an unavailable stage.
-define private i1 @driver.clang(&ref %BuildPlan ~plan) {
-	; Only the Darwin driver consumes a configured SDK root.
-	&if icmp eq i32 &System.IsDarwin, 1 {
-		%sdk = @getenv(&"SDKROOT")
-		; Absence leaves the tool's normal SDK selection intact.
-		&if icmp ne ptr %sdk, null { ~plan.sdk = @machine.string(%sdk) }
-	}
-	%override = @getenv(&"CLANG")
-	; A nonempty override names one executable, including any spaces.
-	&if icmp ne ptr %override, null {
-		; Empty overrides fall back to the LLVM tool directory.
-		&if icmp ne i8 %override[0], 0 {
-			~plan.selection = &s"CLANG"
-			; Never split environment values into flags or shell words.
-			&try @buffer.append(&~plan.clang, @machine.string(%override))
-			; Retain an exec-ready name without counting its terminator.
-			&try @buffer.append_byte(&~plan.clang, 0)
-			~plan.clang.len = sub i64 ~plan.clang.len, 1
-			&ret true
-		}
-	}
-	&ret @tool.resolve(&~plan.clang, &s"clang", &~plan.selection)
-}
-
 ; Capture tool selection as diagnostic context without inventing an invocation.
 define private i32 @driver.unavailable(&ref %Context ~ctx) {
 	&ref ~plan: %BuildPlan = &~ctx.report.plan
 	~ctx.report.stage = &s"codegen"
-	; Optimized bitcode needs the optimization step instead of direct publication.
-	&if @str.equal(~plan.emit, &s"bc") { ~ctx.report.stage = &s"optimize" }
 	; Allocation failure must never expose an incomplete executable.
-	&if !@driver.clang(&~plan) {
+	&if !@clang.select(&~plan) {
 		@stage.error(&~ctx.diagnostics, &s"tool_selection_failed", &s"cannot prepare Clang path", &s"check available memory")
 		&ret &Status.Failure
 	}
@@ -111,11 +84,7 @@ define private i32 @driver.unavailable(&ref %Context ~ctx) {
 	~item.unlocated = true
 	~item.code = &s"build_stage_unavailable"
 	~item.message = &s"Clang code generation is not available in this build"
-	; Optimized bitcode needs no target object or link operation.
-	&if @str.equal(~ctx.report.stage, &s"optimize") {
-		~item.message = &s"Clang bitcode optimization is not available in this build"
-	}
-	~item.help = &s"use --emit=bc -O0 for verified bitcode or expand for raw IR"
+	~item.help = &s"use --emit=bc or --emit=ll for LLVM output"
 	@diagnostic.string(&~item, &s"stage", ~ctx.report.stage)
 	@diagnostic.string(&~item, &s"emit", ~plan.emit)
 	@diagnostic.string(&~item, &s"optimization", ~plan.optimization)
@@ -189,6 +158,7 @@ define private i32 @driver.options(&ref %Context ~ctx, i64 %limit, ptr(ptr) %arg
 				&if icmp eq i64 &(@str.find_byte(&s"0123sz", %word.data[2])), -1 {
 					&ret @cli.usage(&~ctx, &s"invalid_optimization", &s"expected -O0, -O1, -O2, -O3, -Os or -Oz")
 				}
+				~run.plan.level = ~arg
 				~run.plan.optimization = @str.slice(%word, 1, 3)
 				&continue
 			}
@@ -202,7 +172,10 @@ define private i32 @driver.options(&ref %Context ~ctx, i64 %limit, ptr(ptr) %arg
 	; A missing input cannot establish a report or derived filename.
 	&if icmp eq ptr ~run.source, null { &ret @cli.usage(&~ctx, &s"invalid_input_count", &s"build expects one input file") }
 	; Unoptimized builds retain the original direct assembly route.
-	&if icmp eq i64 ~run.plan.optimization.len, 0 { ~run.plan.optimization = &s"O0" }
+	&if icmp eq i64 ~run.plan.optimization.len, 0 {
+		~run.plan.optimization = &s"O0"
+		~run.plan.level = &"-O0"
+	}
 	&ret &Status.Success
 }
 
@@ -259,8 +232,8 @@ define private i32 @driver.execute(&ref %Context ~ctx) {
 	}
 	; Never expand a partially collected module.
 	&if !%ready { &ret &Status.Failure }
-	; Only O0 bitcode can be produced without a compiler driver stage.
-	&if and i1 &(@str.equal(~run.plan.emit, &s"bc")), &(@str.equal(~run.plan.optimization, &s"O0")) {
+	; Both LLVM outputs start with the same mapped assembly and verification.
+	&if or i1 &(@str.equal(~run.plan.emit, &s"bc")), &(@str.equal(~run.plan.emit, &s"ll")) {
 		; Verification owns local staging, cleanup and atomic publication.
 		&if !@verify.module(&~ctx, ~run.output) { &ret &Status.Failure }
 		&ret &Status.Success

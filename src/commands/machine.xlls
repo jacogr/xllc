@@ -96,12 +96,12 @@ define private i1 @machine.duration(&ref %Json ~out, %Str %key, &ref %Duration ~
 	&ret @json.field.unsigned(&~out, %key, ~phase.ns)
 }
 
-; The assembler inherits the unchanged command directory and uses fixed stream arguments.
-define private i1 @machine.tool(&ref %Json ~out, &ref %RunReport ~run, &ref %Duration ~elapsed, ptr %cwd) {
+; Each attempted tool inherits the same command directory.
+define private i1 @machine.tool(&ref %Json ~out, &ref %Invocation ~run, &ref %Duration ~elapsed, ptr %cwd) {
 	; Begin one actual process attempt.
 	&try @json.object(&~out)
-	; This driver currently invokes only llvm-as.
-	&try @json.field.string(&~out, &s"stage", &s"assemble")
+	; Use the attempted stage even on launch failure.
+	&try @json.field.string(&~out, &s"stage", ~run.stage)
 	; A deleted working directory might no longer have a name.
 	&if icmp ne ptr %cwd, null {
 		; Borrow the resolved directory until serialization completes.
@@ -109,24 +109,22 @@ define private i1 @machine.tool(&ref %Json ~out, &ref %RunReport ~run, &ref %Dur
 	}
 	; Keep arguments separate even for paths containing spaces.
 	&try @json.field.array(&~out, &s"argv")
-	; Report the executable actually passed to execvp.
-	&try @json.string(&~out, @buffer.view(&~run.executable))
-	; The assembler always receives an explicit output option.
-	&try @json.string(&~out, &s"-o")
-	; Its output is the redirected descriptor.
-	&try @json.string(&~out, &s"-")
+	~i: i64 = 0
+	; The null terminator is not an argument.
+	&while icmp ult i64 ~i, ~run.count {
+		; Retain the original argv boundaries.
+		&try @json.string(&~out, @machine.string(~run.argv[~i]))
+		~i = add i64 ~i, 1
+	}
 	; Close argv before describing the streams.
 	&try @json.end_array(&~out)
-	; IR comes from an anonymous stream.
-	&try @json.field.string(&~out, &s"stdin", &s"expanded_ir")
-	~sink: %Str = &s"/dev/null"
-	; Build redirects to a pending file, never directly to the final name.
-	&if icmp ne ptr ~run.output, null { ~sink = &s"staged_bitcode" }
-	; Describe the stream without inventing a retained filename.
-	&try @json.field.string(&~out, &s"stdout", ~sink)
+	; Describe the verified or expanded input stream.
+	&try @json.field.string(&~out, &s"stdin", ~run.input)
+	; The tool never writes directly to a public path.
+	&try @json.field.string(&~out, &s"stdout", ~run.output)
 	; Captured stderr is translated into diagnostics and then released.
 	&try @json.field.string(&~out, &s"stderr", &s"captured")
-	; Use the same sample as the assemble timing.
+	; Use the same sample as the stage timing.
 	&try @machine.duration(&~out, &s"duration_ns", &~elapsed)
 	%code = zext i32 ~run.code to i64
 	; Interpret the result according to the process wrapper's discriminant.
@@ -300,6 +298,8 @@ define private i1 @machine.stats(&ref %Json ~out, &ref %Context ~ctx, &ref %Snap
 	&try @machine.duration(&~out, &s"expand", &~time.expand)
 	; Omit skipped assemble timing while retaining measured zero.
 	&try @machine.duration(&~out, &s"assemble", &~time.assemble)
+	; Direct bitcode builds never sample optimization.
+	&try @machine.duration(&~out, &s"optimize", &~time.optimize)
 	; Omit skipped publish timing while retaining measured zero.
 	&try @machine.duration(&~out, &s"publish", &~time.publish)
 	; Omit skipped total timing while retaining measured zero.
@@ -374,13 +374,21 @@ define internal i1 @machine.render(&ref %Json ~out, &ref %Context ~ctx, i1 %succ
 			; The saved expansion is independent of assembler input redirection.
 			&try @json.field.string(&~out, &s"expanded", @machine.string(~space.expanded.owned))
 		}
-		; Publication consumes the workspace bitcode name.
-		&if ~space.published {
-			; The final artifact now lives at the requested destination.
-			&try @json.field.string(&~out, &s"assembled", @machine.string(~run.output))
-		} &elif icmp ne ptr ~space.assembled.owned, null {
-			; Distinguish incomplete and complete artifacts by their retained names.
+		; Assembly stays private when Clang consumes it.
+		&if icmp ne ptr ~space.assembled.owned, null {
+			; The retained name distinguishes complete and partial assembly.
 			&try @json.field.string(&~out, &s"assembled", @machine.string(~space.assembled.owned))
+		} &elif ~space.published {
+			; Direct publication consumes the assembly name.
+			&try @json.field.string(&~out, &s"assembled", @machine.string(~run.output))
+		}
+		; A failed optimization or rename keeps its private path.
+		&if icmp ne ptr ~space.optimized.owned, null {
+			; Report the actual retained file even on failure.
+			&try @json.field.string(&~out, &s"optimized", @machine.string(~space.optimized.owned))
+		} &elif and i1 ~space.published, &(icmp ne i64 ~run.optimize.count, 0) {
+			; Successful publication moves the Clang result.
+			&try @json.field.string(&~out, &s"optimized", @machine.string(~run.output))
 		}
 		; Close the artifact map independently of the command envelope.
 		&try @json.end_object(&~out)
@@ -397,12 +405,16 @@ define internal i1 @machine.render(&ref %Json ~out, &ref %Context ~ctx, i1 %succ
 	; No attempted process is represented by an empty array.
 	&try @json.field.array(&~out, &s"invocations")
 	; Only the actual process boundary records an invocation.
-	&if ~run.invoked {
+	&if icmp ne i64 ~run.assemble.count, 0 {
 		%cwd = @realpath(&".", null)
-		%ok = @machine.tool(&~out, &~run, &~ctx.timing.assemble, %cwd)
+		~ok: i1 = @machine.tool(&~out, &~run.assemble, &~ctx.timing.assemble, %cwd)
+		; An assembler rejection precludes a second invocation.
+		&if and i1 ~ok, &(icmp ne i64 ~run.optimize.count, 0) {
+			~ok = @machine.tool(&~out, &~run.optimize, &~ctx.timing.optimize, %cwd)
+		}
 		@free(%cwd)
 		; Release the directory even if JSON construction failed.
-		&try %ok
+		&try ~ok
 	}
 	; End ordered tool metadata before command totals.
 	&try @json.end_array(&~out)
