@@ -12,14 +12,15 @@
 &include "typedef.xlls"
 
 ; Point at the later occurrence while keeping the first source site accessible.
-define private i1 @resolve.conflict(&ref %Diagnostics ~items, %Span %later, %Span %first, %Str %message, %Str %help) {
+define private i1 @resolve.conflict(&ref %Diagnostics ~items, %Span %later, %Span %first, %Str %code, %Str %message, %Str %help) {
 	~item: %Diagnostic = zeroinitializer
 	~item.primary = %later
+	~item.code = %code
 	~item.message = %message
 	~item.related = %first
 	~item.note = &s"first declaration here"
 	~item.help = %help
-	@diagnostics.add(&~items, ~item)
+	@diagnostics.add(&~items, &~item)
 	&ret false
 }
 
@@ -32,7 +33,7 @@ define private i1 @resolve.symbols(&ref %Diagnostics ~items, &ref %Symbols ~symb
 		; Only a collision carries a valid earlier symbol ID.
 		&if icmp ne i64 %first, -1 {
 			&ret @resolve.conflict(&~items, ~symbols.data[~i].name_span, ~symbols.data[%first].name_span,
-				&s"duplicate symbolic key", &s"rename the constant or enum member")
+				&s"duplicate_symbolic_key", &s"duplicate symbolic key", &s"rename the constant or enum member")
 		}
 		~i = add i64 ~i, 1
 	}
@@ -46,13 +47,13 @@ define private i1 @resolve.count(&ref %Type.Parser ~parser, &ref %Module ~module
 	%id = @module.find_symbol(&~module, @str.slice(%word, 1, %word.len))
 	; Diagnose the use, including a reference from an earlier file.
 	&if icmp eq i64 %id, -1 {
-		&ret @diagnostics.error(~parser.diagnostics, ~typ.count, &s"unknown symbolic count", &s"declare the constant or enum member")
+		&ret @diagnostics.error(~parser.diagnostics, ~typ.count, &s"unknown_symbolic_count", &s"unknown symbolic count", &s"declare the constant or enum member")
 	}
 	%value = ~module.symbols.data[%id].value
 	&unpack %value
 	; Validated literal values can also be negative or boolean.
 	&if icmp uge i8 &(sub i8 %value.data[0], '0'), 10 {
-		&ret @diagnostics.error(~parser.diagnostics, ~typ.count, &s"invalid symbolic count", &s"use a nonnegative integer")
+		&ret @diagnostics.error(~parser.diagnostics, ~typ.count, &s"invalid_symbolic_count", &s"invalid symbolic count", &s"use a nonnegative integer")
 	}
 	~typ.extent = %value
 	&ret true
@@ -66,7 +67,7 @@ define internal i1 @resolve.type(&ref %Type.Parser ~parser, &ref %Module ~module
 		~typ.identity = @module.find_type(&~module, ~typ.llvm)
 		; Missing names differ from opaque native definitions.
 		&if icmp eq ptr ~typ.identity, null {
-			&ret @diagnostics.error(~parser.diagnostics, ~typ.span, &s"unknown named type", &s"declare this type in the module")
+			&ret @diagnostics.error(~parser.diagnostics, ~typ.span, &s"unknown_named_type", &s"unknown named type", &s"declare this type in the module")
 		}
 		&ret true
 	}
@@ -152,7 +153,7 @@ define private i1 @resolve.declaration(&ref %Type.Parser ~parser, &ref %Module ~
 			; Only a global and a function share the callable namespace.
 			&if icmp ne i8 ~item.name.data[0], '@' { &ret true }
 			&ret @resolve.conflict(~parser.diagnostics, ~item.name_span, ~prior.name_span,
-				&s"conflicting global and function", &s"choose a distinct function name")
+				&s"conflicting_global_and_function", &s"conflicting global and function", &s"choose a distinct function name")
 		}
 		; LLVM validates purely native definitions, including opaque layouts.
 		&if icmp eq i32 ~item.kind, &Decl.Type {
@@ -160,7 +161,7 @@ define private i1 @resolve.declaration(&ref %Type.Parser ~parser, &ref %Module ~
 			&if and i1 ~item.type_def[].native, ~prior.type_def[].native { &ret true }
 			; A managed type has exactly one field table.
 			&ret @resolve.conflict(~parser.diagnostics, ~item.name_span, ~prior.name_span,
-				&s"duplicate type definition", &s"keep one definition of this type")
+				&s"duplicate_type_definition", &s"duplicate type definition", &s"keep one definition of this type")
 		}
 	}
 	; Each field is a root, independent of uses of this definition elsewhere.
@@ -191,7 +192,7 @@ define private i1 @resolve.declaration(&ref %Type.Parser ~parser, &ref %Module ~
 			; Do not let a conflicting prototype select an ambiguous call ABI.
 			&if !@resolve.same(~first, &~fn) {
 				&ret @resolve.conflict(~parser.diagnostics, ~item.name_span, ~module.data[%id].name_span,
-					&s"conflicting function signatures", &s"match the return and parameter annotations")
+					&s"conflicting_function_signatures", &s"conflicting function signatures", &s"match the return and parameter annotations")
 			}
 		}
 	}
@@ -205,7 +206,7 @@ define private i1 @resolve.declaration(&ref %Type.Parser ~parser, &ref %Module ~
 			; Fully native definition validity remains LLVM's responsibility.
 			&if or i1 %headers, %extensions {
 				&ret @resolve.conflict(~parser.diagnostics, ~item.name_span, ~module.data[~body[].decl].name_span,
-					&s"duplicate function definition", &s"keep one body for this function")
+					&s"duplicate_function_definition", &s"duplicate function definition", &s"keep one body for this function")
 			}
 			&ret true
 		}

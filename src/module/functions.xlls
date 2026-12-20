@@ -60,7 +60,7 @@ define private i1 @function.result(&ref %Type.Parser ~parser, &ref %Function ~fn
 	}
 	; A linkage alone cannot supply a result.
 	&if icmp uge i64 ~index, ~parts.len {
-		&ret @diagnostics.error(~parser.diagnostics, ~name, &s"missing return type", &s"add a type before the function name")
+		&ret @diagnostics.error(~parser.diagnostics, ~name, &s"missing_return_type", &s"missing return type", &s"add a type before the function name")
 	}
 	~range: %Span = ~parts.last
 	%last = @span.bytes(~parser.sources, ~range)
@@ -80,7 +80,7 @@ define private i1 @function.result(&ref %Type.Parser ~parser, &ref %Function ~fn
 	}
 	; A convention still needs an explicit result type.
 	&if icmp uge i64 ~index, ~parts.len {
-		&ret @diagnostics.error(~parser.diagnostics, ~name, &s"missing return type", &s"add a type before the function name")
+		&ret @diagnostics.error(~parser.diagnostics, ~name, &s"missing_return_type", &s"missing return type", &s"add a type before the function name")
 	}
 	; Other calling conventions and result attributes need raw calls.
 	&if icmp ne i64 ~range.start, ~parts.first[~index].start { ~fn.eligible = false }
@@ -127,7 +127,7 @@ define private i1 @function.attributes(&ref %Scanner ~scan) {
 		%first = ~scan.data[~token.span.start]
 		; No earlier binding or managed directive can be an attribute.
 		&if icmp ne i64 &(@str.find_byte(&s"%~&", %first)), -1 {
-			&ret @diagnostics.error(~scan.diagnostics, ~token.span, &s"misplaced parameter binding or directive", &s"put the binding last and separate parameters with commas")
+			&ret @diagnostics.error(~scan.diagnostics, ~token.span, &s"misplaced_parameter_binding", &s"misplaced parameter binding or directive", &s"put the binding last and separate parameters with commas")
 		}
 	}
 	unreachable
@@ -153,14 +153,14 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 	~index: i64 = zext i1 &(icmp ne i32 ~arg.mode, &Parameter.Ordinary) to i64
 	; A bare directive cannot determine an incoming type.
 	&if icmp eq i64 ~index, ~parts.len {
-		&ret @diagnostics.error(~parser.diagnostics, %span, &s"missing parameter type", &s"add a type after the directive")
+		&ret @diagnostics.error(~parser.diagnostics, %span, &s"missing_parameter_type", &s"missing parameter type", &s"add a type after the directive")
 	}
 	~range: %Span = ~parts.first[~index]
 	%base = @span.bytes(~parser.sources, ~range)
 	&unpack %base
 	; A repeated directive or a mutable binding cannot supply the type.
 	&if icmp ne i64 &(@str.find_byte(&s"~&", %base.data[0])), -1 {
-		&ret @diagnostics.error(~parser.diagnostics, ~range, &s"expected parameter type", &s"write one optional directive followed by the type")
+		&ret @diagnostics.error(~parser.diagnostics, ~range, &s"invalid_parameter_type", &s"expected parameter type", &s"write one optional directive followed by the type")
 	}
 	~index = add i64 ~index, 1
 	; Attach the parenthesized component of annotated and native types.
@@ -183,7 +183,7 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 				&unpack %space
 				; Never absorb a binding into a malformed address space.
 				&if icmp ne i8 %space.data[0], '(' {
-					&ret @diagnostics.error(~parser.diagnostics, ~parts.first[~index], &s"expected address space group", &s"use addrspace(number)")
+					&ret @diagnostics.error(~parser.diagnostics, ~parts.first[~index], &s"missing_address_space_group", &s"expected address space group", &s"use addrspace(number)")
 				}
 				~range.end = ~parts.first[~index].end
 				~index = add i64 ~index, 1
@@ -204,7 +204,7 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 			&if %mutable {
 				; Validate the spelling after the sigil, including the empty case.
 				&if !@lexical.storage_name(@str.slice(%last, 1, %last.len)) {
-					&ret @diagnostics.error(~parser.diagnostics, ~arg.name_span, &s"invalid mutable parameter name", &s"use ~ followed by a letter or underscore, then letters, digits or underscores")
+					&ret @diagnostics.error(~parser.diagnostics, ~arg.name_span, &s"invalid_mutable_parameter_name", &s"invalid mutable parameter name", &s"use ~ followed by a letter or underscore, then letters, digits or underscores")
 				}
 			}
 			; Only an ordinary mutable binding needs a by-value copy.
@@ -229,24 +229,24 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 	%unpack = icmp eq i32 ~arg.mode, &Parameter.Unpack
 	; Named fields cannot be extracted from a scalar or an anonymous aggregate.
 	&if and i1 %unpack, &(icmp ne i32 ~arg.typ.kind, &Type.Named) {
-		&ret @diagnostics.error(~parser.diagnostics, ~range, &s"expected named unpack type", &s"use &unpack %Type %name")
+		&ret @diagnostics.error(~parser.diagnostics, ~range, &s"invalid_unpack_type", &s"expected named unpack type", &s"use &unpack %Type %name")
 	}
 	; Declarations can describe an interface without naming its arguments.
 	&if icmp eq i64 ~arg.name.len, 0 {
 		; Managed definition bindings must have a usable local name.
 		&if and i1 ~fn.definition, &(or i1 %ref, %unpack) {
-			&ret @diagnostics.error(~parser.diagnostics, %span, &s"missing parameter binding", &s"name the reference or unpacked value")
+			&ret @diagnostics.error(~parser.diagnostics, %span, &s"missing_parameter_binding", &s"missing parameter binding", &s"name the reference or unpacked value")
 		}
 	} &else {
 		; A reference binds mutable storage and an unpack retains an SSA value.
 		%storage = icmp eq i8 ~arg.name.data[0], '~'
 		; Neither directive can silently change the namespace of its binding.
 		&if and i1 %storage, %unpack {
-			&ret @diagnostics.error(~parser.diagnostics, ~arg.name_span, &s"expected SSA unpack binding", &s"use %name")
+			&ret @diagnostics.error(~parser.diagnostics, ~arg.name_span, &s"invalid_unpack_binding", &s"expected SSA unpack binding", &s"use %name")
 		}
 		; Storage names use the mutable sigil even for direct bindings.
 		&if and i1 %ref, &(xor i1 %storage, true) {
-			&ret @diagnostics.error(~parser.diagnostics, ~arg.name_span, &s"expected mutable reference binding", &s"use ~name")
+			&ret @diagnostics.error(~parser.diagnostics, ~arg.name_span, &s"invalid_reference_binding", &s"expected mutable reference binding", &s"use ~name")
 		}
 	}
 	; Establish stable argument expectations before publishing the signature.
@@ -274,7 +274,7 @@ define private i1 @function.arguments(&ref %Type.Parser ~parser, &ref %Function 
 		~tail.start = ~span.end
 		; No fixed argument can follow an ellipsis.
 		&if ~fn.variadic {
-			&ret @diagnostics.error(~parser.diagnostics, ~span, &s"parameter after ellipsis", &s"put ... last")
+			&ret @diagnostics.error(~parser.diagnostics, ~span, &s"parameter_after_ellipsis", &s"parameter after ellipsis", &s"put ... last")
 		}
 		; A variadic tail has no argument descriptor or shorthand ABI.
 		&if @str.equal(@span.bytes(~parser.sources, ~span), &s"...") {

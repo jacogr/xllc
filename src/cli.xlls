@@ -3,6 +3,7 @@
 
 &include "commands/inspect.xlls"
 &include "context.xlls"
+&include "diagnostics/diagnostic.xlls"
 &include "lib/libc.xlls"
 &include "lib/str.xlls"
 
@@ -11,31 +12,36 @@
 &const Status.Usage = 2
 
 ; Explain invalid invocations without mixing diagnostics into piped output.
-define private i32 @cli.usage(ptr %reason) {
-	%written = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr &"xllc: %s\0AUsage: xllc inspect input.xlls | --help | --version\0A", ptr %reason)
+define private i32 @cli.usage(&ref %Context ~ctx, %Str %code, %Str %reason) {
+	~item: %Diagnostic = zeroinitializer
+	~item.unlocated = true
+	~item.code = %code
+	~item.message = %reason
+	~item.help = &s"Usage: xllc inspect input.xlls | --help | --version"
+	@diagnostics.add(&~ctx.diagnostics, &~item)
 	&ret &Status.Usage
 }
 
 ; Dispatch inspection separately from standalone informational options.
 define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) {
 	; Validate arity before reading argv[1].
-	&if icmp ult i32 %argc, 2 { &ret @cli.usage(&"expected a command or option") }
-	%option = %argv[1]
+	&if icmp ult i32 %argc, 2 { &ret @cli.usage(&~ctx, &s"missing_command", &s"expected a command or option") }
+	%option: ptr(i8) = %argv[1]
 	; Inspection accepts one source root and writes only the resolved inventory.
 	&if icmp eq i32 &(@strcmp(%option, &"inspect")), 0 {
 		; Require exactly one input before borrowing its path.
-		&if icmp ne i32 %argc, 3 { &ret @cli.usage(&"inspect expects one input file") }
+		&if icmp ne i32 %argc, 3 { &ret @cli.usage(&~ctx, &s"invalid_input_count", &s"inspect expects one input file") }
 		~path: %Str
 		~path.data = %argv[2]
 		~path.len = @strlen(~path.data)
 		; Options cannot silently become source names.
-		&if icmp eq i8 ~path.data[0], '-' { &ret @cli.usage(&"unknown inspect option") }
+		&if icmp eq i8 ~path.data[0], '-' { &ret @cli.usage(&~ctx, &s"unknown_option", &s"unknown inspect option") }
 		; The context owner reports source diagnostics after command cleanup.
 		&if !@inspect.run(&~ctx, ~path) { &ret &Status.Failure }
 		&ret &Status.Success
 	}
 	; Informational options accept no additional arguments.
-	&if icmp ne i32 %argc, 2 { &ret @cli.usage(&"unexpected arguments") }
+	&if icmp ne i32 %argc, 2 { &ret @cli.usage(&~ctx, &s"unexpected_arguments", &s"unexpected arguments") }
 	; Advertise only commands that this executable can already perform.
 	&if icmp eq i32 &(@strcmp(%option, &"--help")), 0 {
 		@puts(&"Usage: xllc inspect input.xlls | --help | --version\0A  inspect input.xlls  List source interfaces\0A  --help              Show this help\0A  --version           Show the compiler version")
@@ -46,6 +52,10 @@ define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) {
 		@puts(&"xllc 0.1.0-dev")
 		&ret &Status.Success
 	}
-	; Reject unrecognized arguments even when the argument count is valid.
-	&ret @cli.usage(&"unknown command or option")
+	; An unknown flag has the same correction before or after a command.
+	&if icmp eq i8 %option[0], '-' {
+		&ret @cli.usage(&~ctx, &s"unknown_option", &s"unknown command or option")
+	}
+	; An unrecognized bare argument occupies the command position.
+	&ret @cli.usage(&~ctx, &s"unknown_command", &s"unknown command or option")
 }

@@ -432,7 +432,7 @@ def native_diagnostic():
 		# The same [8, 12) byte range can have different marker offsets and widths.
 		(build / "use.xlls").write_bytes(f"{prefix}{token}\r\n".encode())
 		run_example("native_diagnostic", 1, "tests/native", stderr=(
-			f"build/use.xlls:{location}: error: expected 'i32', found '{token}'\n"
+			f"build/use.xlls:{location}: error[type_mismatch]: expected 'i32', found '{token}'\n"
 			f"  | {line}\n"
 			f"  | {marker}\n"
 			"build/decl.xlls:1:1: note: parameter declared here\n"
@@ -449,16 +449,16 @@ def native_scanner():
 		b'%x = ; a\n\nadd i32 1,\n; b\n2 ; end\n'
 		b'( <{ i32, [2 x i8] }>,\n @"a,b", )\n'
 	)
-	for tail, column, message, help_text, opener in (
-		("([)", 3, "mismatched closing delimiter", "close this group with ']'", 2),
-		("([; ]", 6, "unclosed delimiter", "close this group with ']'", 2),
-		("]", 1, "unexpected closing delimiter", "remove the extra closer", None),
-		(",", 1, "missing list element", "remove the extra comma", None),
-		('"abc', 1, "unterminated quoted text", "add the matching closing quote", None),
+	for tail, column, code, message, help_text, opener in (
+		("([)", 3, "mismatched_closing_delimiter", "mismatched closing delimiter", "close this group with ']'", 2),
+		("([; ]", 6, "unclosed_delimiter", "unclosed delimiter", "close this group with ']'", 2),
+		("]", 1, "unexpected_closing_delimiter", "unexpected closing delimiter", "remove the extra closer", None),
+		(",", 1, "missing_list_element", "missing list element", "remove the extra comma", None),
+		('"abc', 1, "unterminated_quoted_text", "unterminated quoted text", "add the matching closing quote", None),
 	):
 		# The final range ends at physical EOF, even after a comment.
 		(build / "scan.xlls").write_bytes(prefix + tail.encode())
-		report = (f"build/scan.xlls:11:{column}: error: {message}\n"
+		report = (f"build/scan.xlls:11:{column}: error[{code}]: {message}\n"
 			f"  | {tail}\n  | {' ' * (column - 1)}^\n")
 		if opener is not None:
 			# The related location must identify the innermost unmatched delimiter.
@@ -507,7 +507,7 @@ def native_include():
 		sys.exit(f"native_include: unexpected expansion: {result}")
 	leaf.write_text('&include "missing.ll"')
 	result = compose()
-	expected = (f"{leaf}:1:1: error: cannot read '{base / 'missing.ll'}'\n"
+	expected = (f"{leaf}:1:1: error[unreadable_source]: cannot read '{base / 'missing.ll'}'\n"
 		'  | &include "missing.ll"\n'
 		'  | ^^^^^^^^^^^^^^^^^^^^^\n'
 		f"{left}:2:1: note: included from here\n"
@@ -518,7 +518,7 @@ def native_include():
 		sys.exit(f"native_include: unexpected failure: {result}")
 
 	result = compose("../root.xlls/not-a-file")
-	if result.returncode != 1 or result.stdout or b"cannot read '../root.xlls/not-a-file'" not in result.stderr:
+	if result.returncode != 1 or result.stdout or b"xllc: error[unreadable_source]: cannot read '../root.xlls/not-a-file'" not in result.stderr:
 		# An inaccessible root has no source descriptor or parent location.
 		sys.exit(f"native_include: unexpected root failure: {result}")
 
@@ -526,7 +526,7 @@ def native_include():
 		# Reject invalid paths before libc can normalize or truncate the request.
 		root.write_bytes(b"&include " + invalid)
 		result = compose()
-		if result.returncode != 1 or result.stdout or b"invalid include path" not in result.stderr:
+		if result.returncode != 1 or result.stdout or b"error[invalid_include_path]: invalid include path" not in result.stderr:
 			# Only a directive error establishes that the path was never opened.
 			sys.exit(f"native_include: accepted invalid path {invalid!r}: {result}")
 
@@ -573,7 +573,7 @@ def native_module():
 	root = base / "broken.xlls"
 	root.write_text("define void @broken { ret void }\n")
 	result = subprocess.run([llvm / "lli", output, root], capture_output=True, timeout=10)
-	if result.returncode != 1 or b"broken.xlls:1:13: error: missing parameter list" not in result.stderr:
+	if result.returncode != 1 or b"broken.xlls:1:13: error[missing_parameter_list]: missing parameter list" not in result.stderr:
 		# A structural header error needs the original function name location.
 		sys.exit(f"native_module: unexpected header diagnostic: {result}")
 
@@ -635,10 +635,10 @@ def native_types():
 	)
 	run_example("native_types", 0, "tests/native", stderr=b"")
 	for fields, errors in (
-		("a: i32,\n  a: i64", (b":2:3: error: duplicate field name", b":1:16: note: first field declared here")),
-		("a: i32 a: i64", (b":1:24: error: unexpected ':'", b"insert a comma between fields")),
-		("a: ptr(i8) b: [i8]", (b":1:28: error: unexpected ':'", b"insert a comma between fields")),
-		("a: ptr addrspace(1) b: i64", (b":1:37: error: unexpected ':'", b"insert a comma between fields")),
+		("a: i32,\n  a: i64", (b":2:3: error[duplicate_field]: duplicate field name", b":1:16: note: first field declared here")),
+		("a: i32 a: i64", (b":1:24: error[missing_field_separator]: unexpected ':'", b"insert a comma between fields")),
+		("a: ptr(i8) b: [i8]", (b":1:28: error[missing_field_separator]: unexpected ':'", b"insert a comma between fields")),
+		("a: ptr addrspace(1) b: i64", (b":1:37: error[missing_field_separator]: unexpected ':'", b"insert a comma between fields")),
 		("a: [i8]", (b"unbounded array requires &ref",)),
 		("a: ptr([i8])", (b"unbounded array requires &ref",)),
 	):
@@ -683,10 +683,10 @@ def native_resolve():
 	path = build / "resolve-invalid.xlls"
 	child = build / "resolve-first.xlls"
 	for source, diagnostic in (
-		("&const Bad = '\\q'", b":1:14: error: invalid constant value"),
-		("declare ptr(%Missing) @f()", b":1:13: error: unknown named type"),
-		("%A = &type { a: [&Absent x i8] }", b":1:18: error: unknown symbolic count"),
-		("&const Bad = -1\ndeclare void @f([&Bad x i8])", b":2:18: error: invalid symbolic count"),
+		("&const Bad = '\\q'", b":1:14: error[invalid_constant_value]: invalid constant value"),
+		("declare ptr(%Missing) @f()", b":1:13: error[unknown_named_type]: unknown named type"),
+		("%A = &type { a: [&Absent x i8] }", b":1:18: error[unknown_symbolic_count]: unknown symbolic count"),
+		("&const Bad = -1\ndeclare void @f([&Bad x i8])", b":2:18: error[invalid_symbolic_count]: invalid symbolic count"),
 	):
 		# Check use-site locations even inside erased return annotations.
 		path.write_text(source + "\n")
@@ -694,24 +694,24 @@ def native_resolve():
 		if result.returncode != 1 or diagnostic not in result.stderr:
 			# Include the original fixture for a misplaced error.
 			sys.exit(f"native_resolve: unexpected diagnostic for {source!r}: {result}")
-	for first, second, message, original, later in (
-		("declare void @f(ptr(ptr))", "declare void @f(ptr(ptr(i8)))", "conflicting function signatures", 14, 14),
-		("declare ptr(i8) @f()", "declare ptr(i32) @f()", "conflicting function signatures", 17, 18),
-		("declare void @f(&ref i8)", "declare void @f(ptr(i8))", "conflicting function signatures", 14, 14),
-		('%Pair = &type { a: i32 }', '%"Pair" = &type { b: i8 }', "duplicate type definition", 1, 1),
-		('%"P\\61ir" = &type {}', '%Pair = &type {}', "duplicate type definition", 1, 1),
-		('declare ptr(i32) @f()', 'declare ptr(i8) @"f"()', "conflicting function signatures", 18, 17),
-		('declare ptr(i32) @"\\66"()', 'declare ptr(i8) @f()', "conflicting function signatures", 18, 17),
-		("%A = &type {}", "%A = &type {}", "duplicate type definition", 1, 1),
-		("&enum Size { Count }", "&const Size.Count = 2", "duplicate symbolic key", 14, 8),
-		("&const Size.Count = 2", "&enum Size { Count }", "duplicate symbolic key", 8, 14),
-		("define void @f(i8 ~x) {}", "define void @f(i8 ~y) {}", "duplicate function definition", 13, 13),
+	for first, second, code, message, original, later in (
+		("declare void @f(ptr(ptr))", "declare void @f(ptr(ptr(i8)))", "conflicting_function_signatures", "conflicting function signatures", 14, 14),
+		("declare ptr(i8) @f()", "declare ptr(i32) @f()", "conflicting_function_signatures", "conflicting function signatures", 17, 18),
+		("declare void @f(&ref i8)", "declare void @f(ptr(i8))", "conflicting_function_signatures", "conflicting function signatures", 14, 14),
+		('%Pair = &type { a: i32 }', '%"Pair" = &type { b: i8 }', "duplicate_type_definition", "duplicate type definition", 1, 1),
+		('%"P\\61ir" = &type {}', '%Pair = &type {}', "duplicate_type_definition", "duplicate type definition", 1, 1),
+		('declare ptr(i32) @f()', 'declare ptr(i8) @"f"()', "conflicting_function_signatures", "conflicting function signatures", 18, 17),
+		('declare ptr(i32) @"\\66"()', 'declare ptr(i8) @f()', "conflicting_function_signatures", "conflicting function signatures", 18, 17),
+		("%A = &type {}", "%A = &type {}", "duplicate_type_definition", "duplicate type definition", 1, 1),
+		("&enum Size { Count }", "&const Size.Count = 2", "duplicate_symbolic_key", "duplicate symbolic key", 14, 8),
+		("&const Size.Count = 2", "&enum Size { Count }", "duplicate_symbolic_key", "duplicate symbolic key", 8, 14),
+		("define void @f(i8 ~x) {}", "define void @f(i8 ~y) {}", "duplicate_function_definition", "duplicate function definition", 13, 13),
 	):
 		# Put the prior declaration in another file to catch stale file IDs.
 		child.write_text(first + "\n")
 		path.write_text('&include "resolve-first.xlls"\n' + second + "\n")
 		result = subprocess.run([*command, path], capture_output=True, timeout=10)
-		error = f"resolve-invalid.xlls:2:{later}: error: {message}".encode()
+		error = f"resolve-invalid.xlls:2:{later}: error[{code}]: {message}".encode()
 		note = f"resolve-first.xlls:1:{original}: note: first declaration here".encode()
 		if result.returncode != 1 or error not in result.stderr or note not in result.stderr:
 			# Both source sites must survive inclusion and index growth.
@@ -791,15 +791,17 @@ def native_inspect():
 	# A read-only stdout descriptor forces a write error without a broken pipe.
 	with open(os.devnull, "rb") as readonly:
 		result = subprocess.run([driver, "inspect", root], env=env, stdout=readonly, stderr=subprocess.PIPE, timeout=15)
-	if result.returncode != 1 or b"cannot write inspection output" not in result.stderr:
+	if result.returncode != 1 or b"xllc: error[output_write_failed]: cannot write inspection output" not in result.stderr:
 		# A complete inventory in memory cannot mask a stream failure.
 		sys.exit(f"native_inspect: unexpected write failure: {result}")
 	bad = build / "inspect-invalid.xlls"
 	for header, message in (
-		("%Bad &type { x: i32 }", b":2:6: error: expected '=' before &type"),
-		("%Bad &type", b":2:6: error: expected '=' before &type"),
-		("define void @bad(&ref i8 %x) {}", b":2:26: error: expected mutable reference binding"),
-		("declare ptr(%Absent) @bad()", b":2:13: error: unknown named type"),
+		("declare @bad()", b":2:1: error[missing_return_type]: missing function name or return type"),
+		("declare external @bad()", b":2:18: error[missing_return_type]: missing return type"),
+		("%Bad &type { x: i32 }", b":2:6: error[missing_equals]: expected '=' before &type"),
+		("%Bad &type", b":2:6: error[missing_equals]: expected '=' before &type"),
+		("define void @bad(&ref i8 %x) {}", b":2:26: error[invalid_reference_binding]: expected mutable reference binding"),
+		("declare ptr(%Absent) @bad()", b":2:13: error[unknown_named_type]: unknown named type"),
 	):
 		# Neither collection nor resolution errors may leak an inventory prefix.
 		bad.write_text("&const Before = 1\n" + header + "\n")
@@ -819,10 +821,19 @@ def native_cli():
 		if result.returncode or result.stderr or not all(part in result.stdout for part in expected):
 			# Include both streams so linker or runtime failures remain visible.
 			sys.exit(f"native_cli: unexpected {option} response: {result}")
-	for args in ([], ["--unknown"], ["--help", "--version"], ["inspect"], ["inspect", "a", "b"], ["inspect", "--unknown"]):
+	for args, code in (
+		([], "missing_command"),
+		(["--unknown"], "unknown_option"),
+		(["unknown"], "unknown_command"),
+		(["--help", "--version"], "unexpected_arguments"),
+		(["inspect"], "invalid_input_count"),
+		(["inspect", "a", "b"], "invalid_input_count"),
+		(["inspect", "--unknown"], "unknown_option"),
+	):
 		# Cover missing, unknown and excess arguments before any successful dispatch.
 		result = subprocess.run([driver, *args], capture_output=True)
-		if result.returncode <= 0 or result.stdout or b"Usage: xllc" not in result.stderr:
+		prefix = f"xllc: error[{code}]: ".encode()
+		if result.returncode != 2 or result.stdout or b"Usage: xllc" not in result.stderr or not result.stderr.startswith(prefix):
 			# A crash or silent failure cannot substitute for actionable guidance.
 			sys.exit(f"native_cli: unexpected usage response: {result}")
 

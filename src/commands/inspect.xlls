@@ -163,14 +163,16 @@ define internal i1 @inspect.run(&ref %Context ~ctx, %Str %path) {
 	&if !~ok {
 		~error: %Diagnostic = zeroinitializer
 		~error.unlocated = true
+		~error.code = &s"output_render_failed"
 		~error.message = &s"cannot render inspection output"
 		~error.help = &s"check available memory"
 		; Distinguish a failed stream from failure to construct the text.
 		&if %rendered {
+			~error.code = &s"output_write_failed"
 			~error.message = &s"cannot write inspection output"
 			~error.help = &s"check that stdout is writable"
 		}
-		@diagnostics.add(&~ctx.diagnostics, ~error)
+		@diagnostics.add(&~ctx.diagnostics, &~error)
 	}
 	&ret ~ok
 }

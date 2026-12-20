@@ -39,9 +39,10 @@ define internal void @scanner.destroy(&ref %Scanner ~scan) {
 }
 
 ; An error ends this traversal. Preserve both spans before discarding the stack.
-define private i1 @scanner.fail(&ref %Scanner ~scan, %Span %where, %Str %message, %Str %help) {
+define private i1 @scanner.fail(&ref %Scanner ~scan, %Span %where, %Str %code, %Str %message, %Str %help) {
 	~item: %Diagnostic = zeroinitializer
 	~item.primary = %where
+	~item.code = %code
 	~item.message = %message
 	~item.help = %help
 	; The innermost open group provides context for failures inside it.
@@ -50,7 +51,7 @@ define private i1 @scanner.fail(&ref %Scanner ~scan, %Span %where, %Str %message
 		~item.note = &s"group opened here"
 	}
 	; Failure to retain the diagnostic must still stop the caller.
-	@diagnostics.add(~scan.diagnostics, ~item)
+	@diagnostics.add(~scan.diagnostics, &~item)
 	&ret false
 }
 
@@ -98,12 +99,12 @@ define private i1 @scanner.punctuation(&ref %Scanner ~scan, &ref %Token ~token, 
 	&if %close {
 		; A bounded scan cannot consume an opener from outside its range.
 		&if icmp eq i64 ~scan.depth, 0 {
-			&ret @scanner.fail(&~scan, ~token.span, &s"unexpected closing delimiter", &s"remove the extra closer")
+			&ret @scanner.fail(&~scan, ~token.span, &s"unexpected_closing_delimiter", &s"unexpected closing delimiter", &s"remove the extra closer")
 		}
 		%top = sub i64 ~scan.depth, 1
 		; Keep the opener on the stack until the diagnostic captures its span.
 		&if icmp ne i8 ~scan.stack[%top].expected, %byte {
-			&ret @scanner.fail(&~scan, ~token.span, &s"mismatched closing delimiter", @scanner.close_help(~scan.stack[%top].expected))
+			&ret @scanner.fail(&~scan, ~token.span, &s"mismatched_closing_delimiter", &s"mismatched closing delimiter", @scanner.close_help(~scan.stack[%top].expected))
 		}
 		~scan.depth = %top
 		~token.kind = &Token.Close
@@ -150,7 +151,7 @@ define private i1 @scanner.quote(&ref %Scanner ~scan, &ref %Token ~token, i8 %qu
 		}
 	}
 	; Point at the opening spelling instead of interpreting its payload as syntax.
-	&ret @scanner.fail(&~scan, ~token.span, &s"unterminated quoted text", &s"add the matching closing quote")
+	&ret @scanner.fail(&~scan, ~token.span, &s"unterminated_quoted_text", &s"unterminated quoted text", &s"add the matching closing quote")
 }
 
 ; Consume a word or sigil-prefixed spelling after its first byte. Keep brackets
@@ -254,7 +255,7 @@ define internal i1 @scanner.next(&ref %Scanner ~scan, &ref %Token ~token) {
 		; Report the innermost unmatched opener together with the bounded EOF.
 		&if icmp ne i64 ~scan.depth, 0 {
 			%top = sub i64 ~scan.depth, 1
-			&ret @scanner.fail(&~scan, ~token.span, &s"unclosed delimiter", @scanner.close_help(~scan.stack[%top].expected))
+			&ret @scanner.fail(&~scan, ~token.span, &s"unclosed_delimiter", &s"unclosed delimiter", @scanner.close_help(~scan.stack[%top].expected))
 		}
 		~token.kind = &Token.Eof
 		&ret true
@@ -299,7 +300,7 @@ define internal i1 @scanner.step(&ref %Scanner ~scan, i1 %list, &ref %Span ~out,
 			&if icmp eq i64 ~scan.depth, 0 {
 				; Leading and doubled commas cannot represent a trailing comma.
 				&if %empty {
-					&ret @scanner.fail(&~scan, ~token.span, &s"missing list element", &s"remove the extra comma")
+					&ret @scanner.fail(&~scan, ~token.span, &s"missing_list_element", &s"missing list element", &s"remove the extra comma")
 				}
 				&break
 			}
