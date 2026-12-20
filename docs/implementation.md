@@ -101,7 +101,8 @@ Share module preparation and emission across `expand`, `check` and `build`. Keep
 
 ## Deferred decisions
 
-- After self-hosting, explore Rust-like `&cfg(os = "darwin")` on the line before an `&include`. Evaluate against the compilation target before opening a disabled file. Consider architecture and ABI selectors and later whole declarations, constants and definitions. Exclude disabled items before indexing, resolution, inspection and emission. Keep the spelling provisional. V1 uses explicit roots and needs no conditional compilation.
+- Before V1, weigh a limited OS-only guard on includes against the two explicit roots. A provisional single-line `&cfg(os = "darwin") &include "lib/platform/darwin.xlls"` lets the bootstrap reuse the existing include matcher. Restrict it to known OS names and skip disabled files before opening or registering them. Both compilers must agree on the selected OS when expanding themselves. Native builds can default to the host while host and compilation target coincide. Keep explicit roots unless both implementations stay small.
+- Defer wider `&cfg` support until after self-hosting. Consider architecture and ABI selectors and whole declarations, constants and definitions. Evaluate against the compilation target and exclude disabled items before indexing, resolution, inspection and emission.
 
 - Consider `&scope { ... }` for explicit case-local lifetimes and future cleanup. Native labels remain independent of lexical scope. When `&defer` lands, start a fresh region at registration and revisit native exits that could bypass cleanup.
 - Explore array argument shorthand such as `@fmt.write(&~out, %format, [%a, %b])` for an adjacent view and count. A possible lowering fills a temporary fixed array left to right and passes its base and length for the call. Settle empty arrays, inference and lifetime rules before adopting syntax. I5 uses explicit wrappers.
