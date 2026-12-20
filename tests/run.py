@@ -2493,6 +2493,12 @@ def native_check():
 		check(1, b"error[llvm_signaled]", b"partial", b"signal 15", LLVM_BIN=str(root))
 		source.write_bytes(b'&include "missing.xlls"\n')
 		check(1, b"missing.xlls", LLVM_BIN=str(root))
+		# LLVM reports column one twice on a bare-CR line. Never blame the global.
+		source.write_bytes(b"@abc = global i32 1\rinvalid\n")
+		check(1, b"xllc: error[llvm_generated_ir]", b"invalid")
+		# An ordinary CRLF still gives the next line its own exact source position.
+		source.write_bytes(b"@abc = global i32 1\r\ninvalid\r\n")
+		check(1, b"main.xlls:2:1: error[llvm_rejected_ir]", b"invalid")
 		source.write_bytes(b'&include "included.xlls"\n')
 		(root / "included.xlls").write_bytes(b"; first\n\tinvalid IR\n")
 		check(1, b"included.xlls:2:2:", b"error[llvm_rejected_ir]", b"included from here", b"<stdin>:")
