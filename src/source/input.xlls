@@ -75,8 +75,25 @@ define private void @requests.destroy(&ref %Requests ~paths) {
 
 ; Own immutable allocations independently of the movable descriptor array.
 %Input = &type { path: %Str, bytes: %Str, site: %Span, source: i64, embedded: i1 }
+; Uses survive descriptor growth and preserve the original expression for pass 2.
+%EmbedUse = &type { site: %Span, input: i64, terminated: i1 }
+%Embeds = &type { data: ptr(%EmbedUse), len: i64, cap: i64 }
 ; The path index borrows owned keys and records first-request order.
-%Inputs = &type { requests: %Requests, data: ptr(%Input), len: i64, cap: i64, paths: %Index }
+%Inputs = &type { requests: %Requests, embeds: %Embeds, data: ptr(%Input), len: i64, cap: i64, paths: %Index }
+
+; Record every use independently of the first request and first inclusion.
+define internal i1 @inputs.embed(&ref %Inputs ~inputs, i64 %input, %Span %site, i1 %terminated) {
+	&ref ~uses: %Embeds = &~inputs.embeds
+	&ref ~data: ptr = &~uses.data
+	; Publish the embedded flag only after the use has storage.
+	&try @array.reserve(&~data, &~uses.cap, ~uses.len, 1, &sizeof(%EmbedUse))
+	~uses.data[~uses.len].site = %site
+	~uses.data[~uses.len].input = %input
+	~uses.data[~uses.len].terminated = %terminated
+	~uses.len = add i64 ~uses.len, 1
+	~inputs.data[%input].embedded = true
+	&ret true
+}
 
 ; Build an unpublished descriptor. The caller releases partial storage on failure.
 define private i32 @input.read(&ref %Input ~src, %Str %path) {
@@ -144,6 +161,7 @@ define internal i32 @inputs.load(&ref %Inputs ~inputs, %Str %path, %Span %site, 
 
 ; Drop borrowed keys before their backing allocations, after all source users.
 define internal void @inputs.destroy(&ref %Inputs ~inputs) {
+	@free(~inputs.embeds.data)
 	@requests.destroy(&~inputs.requests)
 	@index.destroy(&~inputs.paths)
 	; Only the published prefix owns storage.

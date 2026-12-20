@@ -216,14 +216,24 @@ define private i1 @machine.stats(&ref %Json ~out, &ref %Context ~ctx, &ref %Snap
 	; Count ordered spans after removing include directives.
 	&try @json.field.unsigned(&~out, &s"fragments", ~stats.fragments)
 	~bytes: i64 = 0
+	~embedded: i64 = 0
 	~i: i64 = 0
 	; Each input contributes once regardless of how it was requested.
 	&while icmp ult i64 ~i, ~ctx.inputs.len {
 		~bytes = add i64 ~bytes, ~ctx.inputs.data[~i].bytes.len
+		; A shared snapshot contributes to both role totals.
+		&if ~ctx.inputs.data[~i].embedded {
+			~embedded = add i64 ~embedded, ~ctx.inputs.data[~i].bytes.len
+		}
 		~i = add i64 ~i, 1
 	}
 	; Input totals can include snapshots without a source ID.
 	&try @json.field.unsigned(&~out, &s"input_bytes", ~bytes)
+	; Preserve source-only reports while counting even a sole empty asset.
+	&if icmp ne i64 ~ctx.inputs.embeds.len, 0 {
+		; Count each embedded snapshot only once across representations.
+		&try @json.field.unsigned(&~out, &s"embedded_bytes", ~embedded)
+	}
 	; Close the source counters before describing declarations.
 	&try @json.end_object(&~out)
 	; Count the available declaration prefix even on failure.

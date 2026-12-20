@@ -7,10 +7,30 @@
 &include "../../src/source/include.xlls"
 &include "../../src/source/span.xlls"
 
+; Verify both representations retain distinct sites and one shared snapshot.
+define private i1 @test.embeds(&ref %Context ~ctx) {
+	&ref ~uses: %Embeds = &~ctx.inputs.embeds
+	; Only the repeated-use fixture has a data-only input.
+	&if icmp eq i64 ~ctx.inputs.len, ~ctx.sources.len { &ret icmp eq i64 ~uses.len, 0 }
+	; The repeated-use fixture has exactly two operands.
+	&try icmp eq i64 ~uses.len, 2
+	; A dot alias must reuse the initial input ID.
+	&try icmp eq i64 ~uses.data[0].input, ~uses.data[1].input
+	; The first use requests a slice.
+	&try xor i1 ~uses.data[0].terminated, true
+	; The second use requests a terminated pointer.
+	&try ~uses.data[1].terminated
+	; Source offsets must survive include expansion and deduplication.
+	&try @str.equal(@span.bytes(&~ctx.sources, ~uses.data[0].site), &s"&embed \22asset\22")
+	&ret @str.equal(@span.bytes(&~ctx.sources, ~uses.data[1].site), &s"&embed z\22./asset\22")
+}
+
 ; Replay original spans so the runner can verify first-visit order and every gap.
 define private i1 @test.compose(&ref %Context ~ctx, %Str %root) {
 	; A failed traversal must not emit the partially composed prefix.
 	&try @include.load(&~ctx.inputs, &~ctx.sources, &~ctx.diagnostics, &~ctx.fragments, %root)
+	; Verify the retained pass 2 operands before replaying their raw fragments.
+	&try @test.embeds(&~ctx)
 	~i: i64 = 0
 	; Canonical lookups must retain file IDs after descriptor and index growth.
 	&while icmp ult i64 ~i, ~ctx.sources.len {

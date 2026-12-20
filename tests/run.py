@@ -1028,6 +1028,13 @@ def native_include():
 	if result.returncode or result.stderr or result.stdout != expected.encode():
 		# A data-only snapshot still needs its first visit through the nested include.
 		sys.exit(f"native_include: preloaded leaf changed traversal: {result}")
+	(sub / "asset").write_bytes(b"\0\xff")
+	operands = b'call void @f(&embed "asset", &embed z"./asset")'
+	(sub / "uses.ll").write_bytes(operands)
+	result = compose("uses.ll")
+	if result.returncode or result.stderr or result.stdout != operands:
+		# The fixture checks retained sites and modes without lowering either use.
+		sys.exit(f"native_include: lost embedded operands: {result}")
 	leaf.write_text('&include "missing.ll"')
 	result = compose("../root.xlls", leaf)
 	expected = (f"{leaf}:1:1: error[unreadable_source]: cannot read '{base / 'missing.ll'}'\n"
@@ -3190,6 +3197,104 @@ def native_check():
 			sys.exit(f"native_check: wrong verifier report: {error}")
 
 
+def native_embed():
+	"""Discover unused assets in original statement order without evaluating bodies."""
+	driver = (build / "xllc").resolve()
+	with tempfile.TemporaryDirectory(dir=build, prefix="embed ") as folder:
+		base = Path(folder).resolve()
+		sub = base / "nested"
+		sub.mkdir()
+		root = base / "root.xlls"
+		child = sub / "child.ll"
+		before = sub / "before.ll"
+		after = sub / "after.ll"
+		asset = sub / "binary café"
+		empty = sub / "empty"
+		report = base / "report.json"
+		root.write_text('&include "nested/child.ll"\n')
+		before.write_text('; before\n')
+		after.write_text('declare void @last()\n')
+		asset.write_bytes(b"\xff\0")
+		empty.write_bytes(b"")
+		(sub / "alias").symlink_to(asset)
+		body = ('&include "before.ll"\n'
+			'define ptr @unused() {\n'
+			' ; &embed "missing"\n'
+			' @"&embed" "&embed" &s"&embed" &embedded &embed.more\n'
+			' &embed s"binary café"\n'
+			' &embed "empty"\n'
+			' &embed "after.ll"\n'
+			' &embed "./before.ll"\n'
+			+ ' &embed "alias"\n' * 12 + ' &ret &embed z"alias"\n}\n'
+			'&include "./after.ll"\n').encode()
+		child.write_bytes(body)
+
+		def inspect(status):
+			"""Run from outside both source directories and capture the independent report."""
+			result = subprocess.run([driver, "inspect", root, "--json", "--report", report],
+				capture_output=True, timeout=10)
+			if result.returncode != status or result.stderr:
+				# JSON mode must carry even load errors on stdout.
+				sys.exit(f"native_embed: unexpected inspection: {result}")
+			return json.loads(result.stdout), json.loads(report.read_bytes())
+
+		def site(request):
+			"""Calculate original byte positions independently of decoded character counts."""
+			start = body.index(request.encode())
+			return {"source": 1, "range": [start, start + len(request.encode())]}
+
+		view, doc = inspect(0)
+		files = doc["inputs"]
+		if (not doc["sources_complete"] or view["sources"] != list(map(str, (root, child, before, after)))
+				or [item["source"] for item in view["declarations"]] != [1, 3]
+				or [item["path"] for item in files] != list(map(str, (root, child, before, asset, empty, after)))
+				or [item.get("source") for item in files] != [0, 1, 2, None, None, 3]
+				or [item.get("embedded") for item in files] != [None, None, True, True, True, True]):
+			# Only inclusions assign source IDs, even when a prior asset becomes a source.
+			sys.exit(f"native_embed: wrong traversal: {view}, {files}")
+		if (files[2]["site"] != site('&include "before.ll"') or files[2]["include_site"] != files[2]["site"]
+				or files[3]["site"] != site('&embed s"binary café"') or files[3]["hash"] != "0a99a607b6f60bea"
+				or files[4]["bytes"] or "lines" in files[3] or "include_site" in files[4]
+				or files[5]["site"] != site('&embed "after.ll"') or files[5]["include_site"] != site('&include "./after.ll"')):
+			# Repeated aliases and later inclusions must preserve the earliest request.
+			sys.exit(f"native_embed: wrong snapshot: {files}")
+		stats = doc["stats"]["sources"]
+		if (stats["input_bytes"] != stats["bytes"] + 2
+				or stats["embedded_bytes"] != before.stat().st_size + after.stat().st_size + 2):
+			# Role totals overlap, while the combined total counts each snapshot once.
+			sys.exit(f"native_embed: wrong totals: {stats}")
+
+		prefix = body + b'&const Unused = '
+		request = b'&embed z"../absent"'
+		child.write_bytes(prefix + request)
+		view, doc = inspect(1)
+		error = view["diagnostics"][0]
+		if (doc["sources_complete"] or doc["failed_stage"] != "load" or doc["inputs"][-1] != files[-1]
+				or len(doc["inputs"]) != len(files) or error["code"] != "unreadable_source"
+				or error["location"]["path"] != str(child) or error["data"]["path"] != str(sub / "../absent")
+				or error["location"]["range"] != [len(prefix), len(prefix) + len(request)]):
+			# A missing unused asset stops the walk before named constant collection.
+			sys.exit(f"native_embed: wrong failure: {doc}")
+		output = base / "prior.bc"
+		deps = base / "prior.d"
+		missing = base / "absent"
+		output.write_bytes(b"prior")
+		deps.write_bytes(b"prior")
+		result = subprocess.run([driver, "build", root, "--report", missing, "--depfile", deps, "-o", output],
+			capture_output=True, timeout=10)
+		if (result.returncode != 1 or result.stdout or missing.exists() or b"included from here" not in result.stderr
+				or output.read_bytes() != b"prior" or deps.read_bytes() != b"prior"):
+			# Reporting must neither supply the missing dependency nor replace earlier build outputs.
+			sys.exit(f"native_embed: failed build changed dependency state: {result}")
+		for operand in (b'""', b'"/absolute"', b'&Name', b'b"empty"', b'z "empty"', b'"a\0b"', b'"\xff"', b'"a\nb"'):
+			# Invalid names must fail at the request without probing the filesystem.
+			child.write_bytes(b'define ptr @unused() { &ret &embed ' + operand + b' }')
+			view, doc = inspect(1)
+			if view["diagnostics"][0]["code"] != "invalid_embed_path" or len(doc["inputs"]) != 2:
+				# No failed spelling may enter the inventory.
+				sys.exit(f"native_embed: wrong path handling for {operand!r}: {doc}")
+
+
 def native_depfile():
 	"""Use the generated rules in GNU Make and exercise two-file publication failures."""
 	driver = (build / "xllc").resolve()
@@ -4156,7 +4261,7 @@ def main():
 		generic_reserve, generic_locals, generic_receivers, generic_storage, erased_errors, generic_collections,
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
-			constants, constants_errors, native_cli, native_stats, native_machine_report, native_check, native_depfile, native_build, native_str, native_storage, native_process, native_assembler, native_source,
+			constants, constants_errors, native_cli, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
 			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_allocation,

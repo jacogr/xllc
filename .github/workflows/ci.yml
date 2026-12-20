@@ -39,6 +39,7 @@ jobs:
       - run: make test TEST=native_stats
       - run: make test TEST=native_machine_report
       - run: make test TEST=native_depfile
+      - run: make test TEST=native_embed
 
   test:
     name: Test

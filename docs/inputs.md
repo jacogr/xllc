@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Inputs, dependencies and embedded assets
 
-OS guards, input ownership, command reports and both build depfile writers are implemented. Asset discovery is planned. Keep the existing source IDs, scanner and independently navigable diagnostics. The input inventory covers files actually read by the front end. Track explicit link objects and archives separately by path without loading their bytes. System libraries, implicit SDK inputs and tool binaries are outside this inventory.
+OS guards, input ownership, command reports and both build depfile writers are implemented. Native pass 1 discovers literal assets. Backing globals and named byte constants are planned. Keep the existing source IDs, scanner and independently navigable diagnostics. The input inventory covers files actually read by the front end. Track explicit link objects and archives separately by path without loading their bytes. System libraries, implicit SDK inputs and tool binaries are outside this inventory.
 
 ## Host guards
 
@@ -27,7 +27,7 @@ Use the same root for all commands, tests and generations. Keep the platform imp
     path: %Str, bytes: %Str, site: %Span, source: i64, embedded: i1
 }
 %Inputs = &type {
-    data: ptr(%Input), len: i64, cap: i64, paths: %Index
+    requests: %Requests, embeds: %Embeds, data: ptr(%Input), len: i64, cap: i64, paths: %Index
 }
 %Source = &type {
     input: i64, path: %Str, bytes: %Str, starts: ptr(i64), lines: i64, site: %Span
@@ -42,7 +42,7 @@ Recognize literal-path `&embed` during pass 1 even in bodies, skipping comments 
 
 ## Reports and Make
 
-A [version 1 report](driver.md#version-1-command-reports) exposes ordered `inputs` with canonical path, bytes, optional source index and indexed lines, embedded flag when applicable, first request and inclusion sites as source index plus byte range. Include `sources_complete` for load failures. Exclude unread bytes and retain the attempted spelling in the diagnostic. Count unique input bytes once, while source and embedded subtotals may overlap.
+A [version 1 report](driver.md#version-1-command-reports) exposes ordered `inputs` with canonical path, bytes, optional source index and indexed lines, embedded flag when applicable, first request and inclusion sites as source index plus byte range. Include `sources_complete` for load failures. Exclude unread bytes and retain the attempted spelling in the diagnostic. Under `stats.sources`, `input_bytes` counts unique input bytes once. The source `bytes` and optional `embedded_bytes` subtotals may overlap.
 
 Use existing `@str.hash` over exact original bytes on report request only. Emit `hash_algorithm` as `fnv1a64` and each hash as 16 lowercase hex digits. No decoding, reread or hash work for ordinary builds or depfiles. Fingerprints aid comparisons. Defer module hashes, checkout-independent path identity and caching. Build identity would also need toolchain, flags, target, external inputs and environment.
 
@@ -56,8 +56,8 @@ An example input entry for a source also embedded as bytes follows. Source indic
   "source": 2,
   "lines": 123,
   "embedded": true,
-  "requested_from": {"source": 0, "range": [31, 56]},
-  "included_from": {"source": 1, "range": [90, 110]}
+  "site": {"source": 0, "range": [31, 56]},
+  "include_site": {"source": 1, "range": [90, 110]}
 }
 ```
 
@@ -66,7 +66,7 @@ build/xllc build src/xllc.xlls -o build/main.bc --depfile build/main.d
 python3 bootstrap/xllc.py build src/xllc.xlls -o build/a.bc --depfile build/a.d
 ```
 
-Native and Python `build` each accept one `--depfile PATH` before or after its source and output arguments. The first Make rule uses the literal `-o` destination. Prerequisites follow the successful input walk. Canonical files appear once in discovery order. A symlinked root keeps its requested spelling first, followed by its canonical path. Other distinct symlink spellings follow the canonical inputs visited so far, in encounter order. Relative includes use the canonical containing directory. Preserve a directory symlink followed by `..` because collapsing that pair can change the referent. Pure dot aliases without links add no extra entry. Inactive guards contribute nothing. Future embedded inputs share this inventory. Add explicit link inputs when supported.
+Native and Python `build` each accept one `--depfile PATH` before or after its source and output arguments. The first Make rule uses the literal `-o` destination. Prerequisites follow the successful input walk. Canonical files appear once in discovery order. A symlinked root keeps its requested spelling first, followed by its canonical path. Other distinct symlink spellings follow the canonical inputs visited so far, in encounter order. Relative includes use the canonical containing directory. Preserve a directory symlink followed by `..` because collapsing that pair can change the referent. Pure dot aliases without links add no extra entry. Inactive guards contribute nothing. Native embedded inputs share this inventory. Add explicit link inputs when supported.
 
 All prerequisites except the first have empty fallback rules, including a former root link target. Make can then rerun the recipe when an obsolete include disappears. Timestamp checks alone cannot detect every symlink retarget or timestamp-preserving edit.
 
