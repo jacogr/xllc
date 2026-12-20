@@ -1,0 +1,61 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&const Answer = 42
+@items = global [4 x i32] zeroinitializer
+
+; The pointer constant expression belongs to this single store.
+define void @write(i32 ~value) {
+	store i32 ~value, ptr getelementptr ([4 x i32], ptr @items, i64 0, i64 1)
+	ret void
+}
+
+; Direct phi inputs need no predecessor loads.
+define ptr @address(&ref i32 ~p) {
+start:
+	; The incoming address is already available in this predecessor.
+	br label %join
+join:
+	%v = phi ptr [ &~p, %start ]
+	ret ptr %v
+}
+
+; Operand loads must execute before a terminator, never on a successor edge.
+define i32 @choose(i32 ~x) {
+	; Case constants stay inside the balanced list.
+	switch i32 ~x, label %no [
+		i32 &Answer, label %yes
+	]
+yes:
+	ret i32 &Answer
+no:
+	ret i32 1
+}
+
+; Call argument loads precede the musttail call and its adjacent return.
+define i32 @tail(i32 ~n) {
+	%r = musttail call i32 @choose(i32 ~n)
+	ret i32 %r
+}
+
+; The branch condition is a materializing position even without local slots.
+define i32 @branch(i1 ~flag) {
+	; Preserve both native destinations.
+	br i1 ~flag, label %yes, label %no
+yes:
+	ret i32 1
+no:
+	ret i32 0
+}
+
+; Quoted identifiers and comments do not introduce nested sites.
+define i32 @main() {
+	~n: i32 = 6
+	%"~n &(ignored)" = add nsw i32 ~n, &(mul i32 ~n, ~n) ; ~(ignored)
+	~ok: i1 = icmp eq i32 %"~n &(ignored)", &Answer
+	%v = select i1 ~ok, i32 &(add i32 40, 2), i32 &(sub i32 2, 1)
+	call void @write(i32 %v)
+	%loaded = load i32, ptr getelementptr inbounds ([4 x i32], ptr @items, i64 0, i64 1)
+	%named: i32 = &(add i32 %loaded, &(mul i32 0, 3))
+	ret i32 &(call i32 @tail(i32 %named))
+}

@@ -16,7 +16,7 @@
 %Edits = &type {
 	out: ptr(%Section), files: ptr(%Sources), pending: %Span,
 	layout: ptr(%TypeDef), signature: ptr(%Function), ordinal: i64,
-	list_end: i64, comma: %Span, staged: ptr(%Replacements)
+	list_end: i64, comma: %Span, staged: ptr(%Replacements), result: i1
 }
 
 ; Commit only the gap before the edit so intervening trivia survives verbatim.
