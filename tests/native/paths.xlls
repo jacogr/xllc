@@ -34,6 +34,14 @@ define i32 @indices(ptr(i32) %data) {
 	ret i32 %sum
 }
 
+; A nested instruction keeps both paths balanced across comments and newlines.
+define i32 @multiline(ptr(i32) %p, &ref [i32] ~v) {
+	%i = add i32 0, 1
+	ret i32 &(add i32 %p ; first index
+		[i32 %i], ~v ; second index
+		[0])
+}
+
 ; A changed base or a late store destination corrupts the expected sum.
 define i32 @main() {
 	~matrix: [2 x [2 x i32]] = zeroinitializer

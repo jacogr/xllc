@@ -138,14 +138,14 @@ define internal i1 @storage.operand(&ref %FunctionEmitter ~work, &ref %Edits ~ed
 		~site.end = ~token.span.end
 	}
 	~group: %Span
-	; Bound the entire path before recursively evaluating its indices.
-	&while icmp eq i8 &(@path.follow(&~scan, false)), '[' {
+	; The staged range owns continuations even when its outer group was stripped.
+	&while icmp eq i8 &(@path.follow(&~scan, true)), '[' {
 		; Consume balanced groups without splitting a nested instruction.
 		&try @path.group(&~scan, &~group)
 		~site.end = ~group.end
 	}
 	; Never emit a partial rewrite of a field selection.
-	&if icmp eq i8 &(@path.follow(&~scan, false)), '.' { &ret @emit.unsupported(~scan.diagnostics, ~site) }
+	&if icmp eq i8 &(@path.follow(&~scan, true)), '.' { &ret @emit.unsupported(~scan.diagnostics, ~site) }
 	~value: %Value
 	; A load goes to the body before any part of its containing instruction.
 	&try @value.materialize(&~work, ~site, null, zeroinitializer, &~value)

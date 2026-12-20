@@ -112,8 +112,11 @@ define private i1 @path.index(&ref %FunctionEmitter ~work, %Span %group, i1 %poi
 		&if !@path.integer(~value.type[].llvm) {
 			&ret @diagnostics.error(~parser.diagnostics, ~parts.span, &s"invalid_index_type", &s"expected an integer index", &s"use an integer value or an explicit LLVM conversion")
 		}
-		; Preserve an explicitly written width even when a type is known.
-		&if !%explicit { ~width = ~value.type[].llvm }
+		; An explicit width cannot change the type of an existing operand.
+		&if and i1 %explicit, &(xor i1 &(@str.equal(~width, ~value.type[].llvm)), true) {
+			&ret @diagnostics.error(~parser.diagnostics, ~parts.span, &s"invalid_index_type", &s"index type differs from explicit width", &s"match the index width or convert the value explicitly")
+		}
+		~width = ~value.type[].llvm
 	}
 	~index = ~value.value
 	&ret true

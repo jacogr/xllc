@@ -307,7 +307,7 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 		&if icmp eq i32 ~token.kind, &Token.Eof { &ret true }
 		%byte = ~scan.data[~token.span.start]
 		; A pointer path may be the only extension in an otherwise raw body.
-		&if @emit.indexed(&~scan, %byte, ~previous) { ~stmt.extended = true }
+		&if @emit.indexed(&~scan, %byte, ~previous, false) { ~stmt.extended = true }
 		~previous = @span.bytes(~work.inputs.sources, ~token.span)
 		; A mutable operand at any depth requires a staged instruction.
 		&if icmp eq i8 %byte, '~' { ~stmt.extended = true }

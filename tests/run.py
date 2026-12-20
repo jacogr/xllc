@@ -1626,6 +1626,7 @@ def native_expand_paths():
 		b"getelementptr i32, ptr %row, i16 %col",
 		b"getelementptr i32, ptr %data, i64 %i",
 		b"getelementptr i32, ptr %data, i32 1",
+		b"getelementptr i32, ptr %p, i32 %i",
 		b"%base = getelementptr [2 x ptr], ptr ",
 		b", i32 0, i16 1", b", i32 0, i16 %", b", i32 %"):
 		# Inspect widths and direct base selection even when zero indices alias.
@@ -1643,13 +1644,14 @@ def native_expand_paths():
 		(b"ret ptr &%p", b"invalid_ssa_address"),
 		(b"ret i32 ~view[]", b"invalid_dereference"),
 		(b"ret i32 %p[0][]", b"invalid_index_base"),
+		(b"ret i32 %p[i32 %i]", b"invalid_index_type"),
 		(b"ret i32 %p[%p]", b"invalid_index_type"),
 		(b"ret i32 %p[i32]", b"missing_index"),
 		(b"%p[0] = %p", b"storage_type_mismatch"),
 		(b"%v = phi ptr [ &%p[1], %start ]", b"direct_operand_required"),
 		(b"ret i32 " + b"%p[" * 80 + b"0" + b"]" * 80, b"expression_depth")):
 		# Each failure must discard all intermediate loads and address calculations.
-		source.write_bytes(b"define i32 @bad(ptr %opaque, ptr(i32) %p, &ref [i32] ~view) {\n " + body + b"\n}\n")
+		source.write_bytes(b"define i32 @bad(ptr %opaque, ptr(i32) %p, i16 %i, &ref [i32] ~view) {\n " + body + b"\n}\n")
 		result = subprocess.run([driver, "expand", source], capture_output=True, timeout=15)
 		if result.returncode != 1 or result.stdout or b"error[" + code + b"]" not in result.stderr:
 			# Distinguish the requested diagnostic from an unrelated scanner failure.
