@@ -43,7 +43,7 @@ All three finish with the same code. The destination address must come from the 
 &ret true
 ```
 
-G8's checked-in fixture used receivers for reserve in the shared table test and kept direct calls in append. For the full G8 receiver comparison, use the G9 fixture with just `~snapshot: T` restored. Expanding the G7 fixture at `6de9ce6`, the G8 fixture and this receiver variant with `d4e1738`, and the inferred fixture with G9 produced identical IR (402,540 bytes each) using the same included sources. The shorter forms add no runtime work in this example. The aligned stack slot, two shallow copies and checked grow call remain.
+G8's checked-in fixture used receivers for reserve in the shared table test and kept direct calls in append. The [G8 receiver comparison](../tests/fixtures/pilot/receiver.xlls) restores just `~snapshot: T` in the G9 fixture. Expanding the G7 fixture at `6de9ce6`, the G8 fixture and this receiver variant with `d4e1738`, and the inferred fixture with G9 produced identical IR (402,540 bytes each) using the same included sources. The shorter forms add no runtime work in this example. The aligned stack slot, two shallow copies and checked grow call remain.
 
 ## Where inference stops
 
@@ -80,3 +80,7 @@ Endpoint diffs for `bootstrap/xllc.py` include comments and blank lines. G7 adde
 The [direct-call fixture](../tests/fixtures/pilot/append.xlls) and the [receiver and inference fixture](../tests/fixtures/pilot/collections.xlls) use the same [append checks](../tests/fixtures/pilot/append_checks.xlls). The first runs in both compilers. The second keeps the later syntax in the Python pilot. Each supplies its own append helper and a small adapter for the binding records.
 
 Run `make test TEST=native_erased` to check the native copy order and execute the G7 fixture. The test follows the snapshot from the original source through growth, checks that the destination uses the reloaded data pointer, and requires the length store to follow the copy. A rejected alignment at full capacity must preserve the data pointer, capacity, length and live contents before a successful retry.
+
+## Native G8 comparison
+
+Run `make test TEST=native_receivers` to compare the native LLVM output for the direct and receiver forms byte for byte. Both use the same binding records and append checks. The receiver form borrows the array for both append and growth, with the element layout inferred from the collection. The G9 fixture keeps the inferred local in the Python pilot.

@@ -10,6 +10,7 @@
 &include "constants.xlls"
 &include "emitter.xlls"
 &include "functions.xlls"
+&include "receivers.xlls"
 &include "storage.xlls"
 &include "substitution.xlls"
 &include "type.xlls"
@@ -37,6 +38,8 @@ define private i1 @evidence.operand(&ref %FunctionEmitter ~work, %Span %site, &r
 	&try @type.parts(&~parser, %site, &~parts)
 	%word = @span.bytes(~work.inputs.sources, ~parts.first[0])
 	&unpack %word
+	; A receiver result participates in the same nested decision cache.
+	&if @receiver.syntax(&~work, &~parts) { &ret @evidence.call(&~work, &~parts, %site, &~value) }
 	%address = @str.equal(%word, &s"&")
 	; A wrapper may contain a direct call or a raw instruction with no evidence.
 	&if %address {
@@ -54,7 +57,7 @@ define private i1 @evidence.operand(&ref %FunctionEmitter ~work, %Span %site, &r
 			%opcode = @span.bytes(~parser.sources, ~inner.first[0])
 			&unpack %opcode
 			; Raw LLVM results remain unknown even if they contain calls.
-			&if icmp ne i8 %opcode.data[0], '@' { &ret true }
+			&if and i1 &(icmp ne i8 %opcode.data[0], '@'), &(xor i1 &(@receiver.syntax(&~work, &~inner)), true) { &ret true }
 			&ret @evidence.call(&~work, &~inner, %site, &~value)
 		}
 		; Only a named root can start an addressable path.
@@ -83,21 +86,32 @@ define private i1 @evidence.operand(&ref %FunctionEmitter ~work, %Span %site, &r
 }
 
 ; Match all independently known arguments before selecting layout operands.
-define internal i1 @evidence.collect(&ref %FunctionEmitter ~work, &ref %Function ~fn, &ref %Substitution ~env, &ref %Scanner ~scan) {
+define internal i1 @evidence.collect(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, &ref %Scanner ~scan) {
+	&ref ~fn: %Function = ~call.fn
+	&ref ~env: %Substitution = &~call.env
 	%start = ~scan.pos
 	~i: i64 = 0
 	; Arity has already been checked on this bounded list.
 	&while icmp ult i64 ~i, ~fn.count {
-		~site: %Span
-		; Use the argument expression itself as the origin of any evidence.
-		&try @scanner.element(&~scan, &~site)
+		~site: %Span = ~call.receiver.site
+		%receiver = and i1 &(icmp eq i64 ~i, 0), &(icmp ne ptr ~call.receiver.actual, null)
+		; Only explicit operands consume an element of the bounded list.
+		&if !%receiver {
+			; Use the argument expression itself as the origin of any evidence.
+			&try @scanner.element(&~scan, &~site)
+		}
 		&ref ~param: %Parameter = &~fn.args[~i]
 		~i = add i64 ~i, 1
 		; Fixed parameters still undergo normal validation during materialization.
 		&if !~param.expected[].has_variables { &continue }
 		~value: %Value
-		; A later argument can establish a binding missing from an opaque input.
-		&try @evidence.operand(&~work, ~site, &~value)
+		; Include a borrowed receiver's address shape in ordinary inference.
+		&if %receiver {
+			~value.type = ~call.receiver.actual
+		} &else {
+			; A later argument can establish a binding missing from an opaque input.
+			&try @evidence.operand(&~work, ~site, &~value)
+		}
 		; No evidence leaves the parameter available to a later argument.
 		&if icmp eq ptr ~value.type, null { &continue }
 		; Incompatible outer shapes cannot supply an alternative interpretation.

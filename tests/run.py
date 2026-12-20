@@ -286,7 +286,7 @@ define void @probe(ptr %opaque) {
 
 def generic_receivers():
 	"""Check conventional dispatch without implicit spills or pointer conversions."""
-	ir = run_example("generic_receivers", 42, builder=bootstrap)
+	ir = run_example("generic_receivers", 42)
 	if b"%native.result = call i32 @data.cell.read(%Data.Cell %cell.value)" not in ir:
 		# Native calls retain both their dotted symbols and explicit types.
 		sys.exit("generic_receivers: changed native call")
@@ -2559,6 +2559,60 @@ def native_generic_evidence():
 			sys.exit(f"native_generic_evidence: wrong diagnostic for {call}: {result}")
 
 
+def native_receivers():
+	"""Compare direct and borrowed collection calls and locate rejected receivers."""
+	driver = build / "xllc"
+	pilot = Path("tests/fixtures/pilot")
+	ir = subprocess.check_output([driver, "expand", pilot / "receiver.xlls"], timeout=15)
+	if ir != subprocess.check_output([driver, "expand", pilot / "append.xlls"], timeout=15):
+		# Receiver selection must preserve hidden layout operands and reference identity.
+		sys.exit("native_receivers: receiver and direct append IR differ")
+	check_append(ir)
+	run_example("receiver", 0, pilot)
+	path = Path("tests/native/receiver_results.xlls")
+	ir = subprocess.check_output([driver, "expand", path], timeout=15)
+	if b"%result.dot = call i32 %fn.dot(i32 %v.dot)" not in ir:
+		# An indirect native call is never a receiver operation.
+		sys.exit("native_receivers: changed native indirect call")
+	output = build / "receiver-results.bc"
+	subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
+	if subprocess.run([llvm / "lli", output], timeout=15).returncode != 42:
+		# Both nested inference and erased forwarding must preserve the pointee.
+		sys.exit("native_receivers: wrong nested result")
+
+	source = build / "receiver-cases.xlls"
+	header = """
+%Cell = &type { value: i32 }
+%Other = &type { value: i32 }
+declare void @cell.write(&ref %Cell)
+declare void @cell.consume(%Cell)
+declare void @cell.pointer(ptr(%Cell))
+declare void @cell.empty()
+declare void @cell.wrong(&ref %Other)
+
+; Exercise each first-parameter mode against the same receiver types.
+define void @probe(%Cell %value, ptr(%Cell) %p, ptr %opaque, ptr(ptr(%Cell)) %pp, &ref %Cell ~slot) {
+"""
+	for statement, code, site in (
+		("%value.write()", "receiver_requires_storage", "%value"),
+		("%p.consume()", "incompatible_receiver", "%p"),
+		("~slot.pointer()", "incompatible_receiver", "~slot"),
+		("~slot.wrong()", "incompatible_receiver", "~slot"),
+		("%opaque.write()", "unknown_receiver_owner", "%opaque"),
+		("%pp.write()", "unknown_receiver_owner", "%pp"),
+		("~slot.empty()", "missing_receiver_parameter", "empty"),
+		("~slot.other()", "unknown_receiver_operation", "other"),
+		("~slot.write().other()", "chained_receiver", "other"),
+	):
+		# Diagnose the original spelling even when the conventional name is synthesized.
+		source.write_text(header + statement + "\nret void\n}\n")
+		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+		error, = report(result, 1)["diagnostics"]
+		if error["code"] != code or selected(source.read_bytes(), error["location"]) != site or not error.get("help"):
+			# Each failure must identify the offending receiver or operation and a correction.
+			sys.exit(f"native_receivers: {statement}: {error}")
+
+
 def native_indirect():
 	"""Check independent snapshots and hidden outputs for fixed and erased callers."""
 	driver = build / "xllc"
@@ -4688,7 +4742,7 @@ def main():
 			constants, constants_errors, native_cli, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_driver, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_indirect, native_allocation,
+			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_indirect, native_receivers, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
