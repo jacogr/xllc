@@ -77,7 +77,7 @@ define internal i1 @is_pointer(i32 %kind) {
 - A constant holds one decimal integer with optional leading minus, `true`, `false` or a [byte character](#strings-and-characters). Use its byte value for a character. Exclude expressions, aliases to other constants, strings and size queries.
 - An enum registers each member as `Owner.Member` in the same table. Start at zero. An explicit decimal integer resets the current value. The next implicit member takes the preceding value plus one. Allow a trailing comma, multiline member lists and repeated numeric values. Reject duplicate symbolic keys, including collisions between a member and a qualified constant.
 - Resolve includes first. Collect definitions across the entire module before expanding references, including forward uses in other files. Include paths remain literal. An enum creates no LLVM type. `%Type` and `&Type.Pointer` can coexist. The surrounding LLVM construct supplies the literal's type.
-- Substitute a complete token wherever the resulting literal is valid, including `~kind = &Type.Pointer`, `@f(&Exit.Data)`, `[&Buffer.InitialCapacity x i8]`, globals and ordinary LLVM instructions. Preserve whitespace around the replacement. Leave quoted identifiers, strings, characters and comments untouched. No recursive substitution occurs.
+- Substitute a complete token wherever the resulting literal is valid, including `~kind = &Type.Pointer`, `@f(&Exit.Data)`, `[&Buffer.InitialCapacity x i8]`, globals and ordinary LLVM instructions. This includes unquoted numeric positions in metadata and attributes such as `!0 = !{i32 &Answer}` and `call void @consume(ptr align &Alignment %p)`. Preserve whitespace around the replacement. Leave quoted identifiers, strings, characters and comments untouched. No recursive substitution occurs.
 - Unknown names and duplicate definitions are errors. Stage 2 points at the reference or duplicate, cites the original definition for a collision and offers a correction when supported. Inspection resolves interface uses while continuing to skip function bodies.
 
 ### Logical statements
@@ -368,7 +368,8 @@ Stage 2 preserves ordinary LLVM functions byte for byte. In mixed functions pres
 | `musttail` | Preserve the native return sequence. Argument prerequisites may precede the call. Reject extension-generated instructions that would split the required sequence. |
 | `invoke`, `callbr`, `indirectbr`, exception pads and exceptional transfers | Preserve native structure. Limit substitution to known safe literal sites. Respect pad placement and recognize complete terminators. Reject unsupported combinations when boundaries or placement are uncertain. |
 | Global initializers | Constant expansion only |
-| Assembly strings, quoted names, metadata and attributes | Preserve opaque text. Eligible ordinary operands outside quoted strings can still be rewritten. |
+| Metadata and attributes | Apply [compile-time constants](#compile-time-constants) to unquoted tokens wherever the resulting literal is valid. Preserve the surrounding native syntax. Never insert prerequisites for metadata or attributes. |
+| Assembly strings, quoted names and other quoted contents | Copy verbatim, including apparent constant names. Eligible ordinary operands outside the quotes retain their own policy. |
 
 LLVM validates native operand types, constant requirements, dominance and ABI restrictions. `expand` alone does not certify valid LLVM. These policies bound what XLLC introduces. For example, `phi i32 [ &Status.Ok, %ok ], [ 1, %failed ]` can substitute an integer, while `~value` in the same position would require a load.
 
