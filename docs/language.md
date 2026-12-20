@@ -9,7 +9,7 @@ This document defines the user-facing Stage 2 language. The [Python bootstrap](b
 
 ## Source and compatibility
 
-The unit of expansion is one textual LLVM module using opaque pointers. Collect named types and function signatures before expanding bodies. Forward references and mutual recursion through direct calls work within the module. No include directive or module system is needed for this subset.
+The unit of expansion is one textual LLVM module using opaque pointers. Collect named types and function signatures before expanding bodies. Forward references and mutual recursion through direct calls work within the module.
 
 Preserve ordinary LLVM text outside extension sites. In particular, do not interpret extensions inside `;` comments, quoted identifiers, LLVM strings, inline assembly strings or metadata strings. Recognize character and XLLC string literals before treating their contents as comments or delimiters. Ignore trailing comments when identifying structural syntax. Split on delimiters only at the depth being parsed and outside quotes.
 
@@ -23,6 +23,26 @@ Preserve ordinary LLVM text outside extension sites. In particular, do not inter
 | `@f(...)` | Direct call in an extended expression or statement position |
 
 Use ordinary unquoted named LLVM identifiers for annotated SSA names and shorthand function names. Preserve numeric and quoted identifiers in native LLVM. Mutable names start with an ASCII letter or underscore, followed by letters, digits or underscores. Use the same restricted spelling for field names. Dots separate fields only on storage paths. `%a.b` remains a single LLVM name. `%a` and `~a` may coexist.
+
+### Source inclusion
+
+`&include` composes one module from a root file and its dependencies. By convention each file lists its own dependencies at the top.
+
+```llvm
+; src/xllc.xlls
+&include "commands/inspect.xlls"
+&include "lib/buffer.xlls"
+```
+
+```llvm
+; src/commands/inspect.xlls
+&include "../lib/buffer.xlls" ; shared with other commands
+```
+
+- Place the directive on its own physical line at module scope between complete constructs. Allow surrounding whitespace and a trailing `;` comment. Text in comments and strings is inert. A file cannot supply part of a function or declaration.
+- Write a nonempty relative UTF-8 path in double quotes. Spaces, `.` and `..` are allowed. Read the path literally without escapes or interpolation. Resolve it from the containing file's directory, independent of the working directory. Supply the exact filename, including any suffix. Plain `.ll` files work too. There are no search paths, globs or implicit extensions.
+- Visit files depth first at the directive in source order. The first visit to a canonical resolved path wins for this build. Mark the root and every included file before descending. Silently skip subsequent visits, including cycles. In the example, the buffer appears once at the directive in `inspect.xlls`. Preserve line boundaries even if a file ends in a comment without a newline.
+- Collect types and signatures across the entire module before expanding bodies. Forward calls and mutual recursion work across files. File boundaries introduce no namespaces or linkage changes. Authors must keep globals, metadata and module settings compatible. An unreadable dependency fails the build.
 
 ### Logical statements
 
@@ -51,6 +71,7 @@ Preserve unextended LLVM even where its punctuation resembles an extension. For 
 The following grammar sketches the extension boundaries. `type` and `instruction` admit ordinary LLVM text. Square brackets in quotes are source punctuation. A definition or ordinary instruction can also contain expanded operands.
 
 ```ebnf
+include     = "&include" quotedRelativePath
 typeDef     = namedType "=" "&type" "{" fields "}"
 fields      = [ field { "," field } [ "," ] ]
 field       = name ":" type
@@ -70,13 +91,14 @@ call        = global "(" [ argument { "," argument } [ "," ] ] ")"
 argument    = operand | call
 rhs         = operand | instruction | call
 condition   = [ "!" ] rhs
+propagate   = "&try" condition
 return      = "&ret" [ rhs ]
 conditional = "&if" condition block { "&elif" condition block } [ "&else" block ]
 loop        = "&while" condition block
 loopExit    = "&break" | "&continue"
 block       = "{" { statement } "}"
 statement   = declaration | reference | unpack | ssaDef | assignment | call
-            | return | conditional | loop | loopExit | nativeStatement
+            | return | propagate | conditional | loop | loopExit | nativeStatement
 ```
 
 `storage` is a path resolving to an addressable object. An operand includes a supported LLVM value, a readable path, an address, a literal, `size` or `nested`. The parameter production covers managed definitions. External declarations may omit names. A bare SSA name is an ordinary value. In raw LLVM operand positions use `&(@f(...))` or a preceding SSA definition for a shorthand call. A native `call ... @f(...)` always stays a native call.
@@ -268,6 +290,23 @@ Limit shorthand to fixed-arity direct functions with ordinary calling convention
 - `&while` evaluates the entire condition on every visit to the header. `&while true` expresses an unconditional loop. `&break` exits the nearest enclosing loop. `&continue` returns to its condition. Both require a loop and terminate the current block.
 - Emit a fallthrough branch only from an open block. If every arm including a final else terminates, leave the region terminated. Do not invent a dangling merge label or a dead continuation. A missing else always leaves a false continuation. Terminate every emitted block, even an unreachable loop exit. After a final `&while true` with no later return, write `unreachable`.
 - Within extended regions support ordinary single-line `ret`, `br` and `unreachable` and explicit basic-block labels. No branch into a structured scope from outside. Keep placement-sensitive terminators, multi-line switches and exception handling in raw regions unless the expander can track them correctly. Diagnose unsupported mixtures instead of guessing.
+
+### Boolean propagation
+
+Use `&try` in a function returning `i1`. Evaluate the same condition accepted by `&if` exactly once. True continues in the current scope. False immediately returns `i1 false` from the enclosing function, even inside a loop. A leading `!` swaps the destinations. For example, `&try !%failed` returns false when `%failed` is true.
+
+```llvm
+; Publish the count only after the reader succeeds.
+define i1 @read_count(ptr %reader, &ref i64 ~count) {
+	~value: i64 = 0
+	; Propagate the reader's failure before touching the caller's slot.
+	&try @read_u64(%reader, &~value)
+	~count = ~value
+	&ret true
+}
+```
+
+`&try` creates no binding or scope and performs no diagnostic reporting, cleanup or exception handling. Use explicit control flow when failure needs additional work.
 
 ## Diagnostics
 

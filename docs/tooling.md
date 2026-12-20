@@ -13,7 +13,7 @@ The [Python bootstrap](bootstrap.md) has **one command**.
 python3 bootstrap/xllc.py build src/xllc.xlls -o build/xllc.bc
 ```
 
-Expand one input internally and assemble it with `llvm-as`. Success produces verified bitcode. Return a nonzero status on detected translation, tool or I/O failure and preserve the assembler's error output. Stage 1 exposes no text output mode, validation command, inspection API, test discovery, optimizer or linker. Make owns the native build.
+Expand one root and its included sources into a single module and assemble it with `llvm-as`. Success produces verified bitcode. Return a nonzero status on detected translation, tool or I/O failure and preserve the assembler's error output. Stage 1 exposes no text output mode, validation command, inspection API, test discovery, optimizer or linker. Make owns the native build.
 
 ## Stage 2
 
@@ -42,7 +42,7 @@ Stage 2 must make the first reported error actionable **from the first native mi
 - Explain the failed rule and show expected and actual types, arity or tokens when known. Point back to the relevant declaration or opening delimiter.
 - Give a concrete correction when supported by the evidence. List available fields or missing parameters where helpful. Do not recommend an unchecked reinterpretation just to silence an error.
 - Recover at reliable statement or block boundaries where practical. Suppress errors caused by an earlier invalid construct.
-- Test diagnostic content and locations alongside functionality. Preserve origin spans so future include chains and downstream LLVM diagnostics can be mapped to source. Until accurate remapping exists, label LLVM locations as generated IR.
+- Test diagnostic content and locations alongside functionality. Preserve origin spans so include chains and downstream LLVM diagnostics can be mapped to source. Until accurate remapping exists, label LLVM locations as generated IR.
 
 For example, given `~node: ptr(%Node)` and a known field `slot`, the missing dereference should be apparent without opening the compiler source.
 
@@ -68,9 +68,11 @@ Use one Makefile, the Python standard library, a matched LLVM toolchain and a na
 
 These are planned targets. Bring up `make test` with the first Python build path. Native targets depend on the existence of the Stage 2 source. Keep `make check` and the compiler CLI distinct. No Python `check` subcommand is needed.
 
+Pass only the root to `build`. When native sources arrive, make the bitcode depend on the translator and all compiler source files, including included `.ll` files. A conservative rebuild is sufficient without dependency-file generation.
+
 ## Shared tests
 
-One dependency-free `tests/run.py` invokes the selected compiler's `build` command. Use a small set of ordinary `.xlls` modules. No language-level `&test` or `&assert` is required.
+One dependency-free `tests/run.py` invokes the selected compiler's `build` command. Use a small set of ordinary `.xlls` modules. Keep include-only helpers outside fixture discovery. No language-level `&test` or `&assert` is required.
 
 | Directory | Expected result |
 |---|---|

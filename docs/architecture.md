@@ -14,7 +14,7 @@ In both Python and XLLC, document **every function and every control-flow branch
 ## Module lifetime
 
 ```text
-source buffer + file identity
+root + included files in expansion order
    │
    ▼
 1. Scan top-level declarations ──► source-ordered index, fields and signatures
@@ -29,7 +29,7 @@ source buffer + file identity
                                              └─ llvm-as → .bc → Make handles linking
 ```
 
-Keep the source bytes alive throughout both passes. A span refers to a file ID, byte offset and byte length. Keep subspans for nested constructs. Stage 2 records line-start offsets for diagnostics. Python can compute locations on demand. A single input is enough now. Keep the module context independent of file identity so a future include resolver can provide an ordered collection of source spans before pass 1.
+Keep the source bytes alive throughout both passes. A span refers to a file ID, byte offset and byte length. Keep subspans for nested constructs. Stage 2 records line-start offsets for diagnostics. Python can compute locations on demand.
 
 | Lifetime | Records | Key invariant |
 |---|---|---|
@@ -39,6 +39,12 @@ Keep the source bytes alive throughout both passes. A span refers to a file ID, 
 | Expression | Resolved values and addresses, generated instruction prefix | Emit once in source evaluation order at a legal insertion point |
 
 Keep SSA and mutable keys separate. Give all generated blocks and result-producing instructions explicit names, including discarded non-void calls, to leave numeric SSA numbering intact. Python uses the reserved prefixes in the bootstrap contract. Stage 2 generated names must avoid collisions with globals, locals and labels, including names defined later. One implementation can reserve a module-specific prefix absent from decoded input identifiers. Account for quoted spellings. Explicit unpack names are user-visible and collisions are errors. Never depend on hash iteration, process addresses or absolute checkout paths in generated IR.
+
+### Source composition
+
+Resolve [includes](language.md#source-inclusion) before collecting interfaces. Reuse the scanner's top-level boundaries to recognize complete directives. Walk dependencies in place with a per-module set of resolved paths. Insert each path before reading its dependencies. This handles diamonds and cycles with the same check.
+
+Python can join the resulting byte ranges once and index that buffer. Preserve newline boundaries around replacements. Stage 2 keeps the original buffers and an ordered sequence of file spans, recording the including directive for each first visit. Use those spans for both `inspect` and emission. On a missing file show the directive, attempted path and include chain. Keep a single module index and literal counter.
 
 ## Shared scanner
 
@@ -115,9 +121,18 @@ Centralize label, branch, conditional branch and return emission. Use a stack of
 | Open `&while` | Branch to a fresh header. Materialize the condition there, then branch to body or exit. Push continue and break targets |
 | `&continue` or `&break` | Find the nearest loop frame and terminate with a branch to its header or exit |
 | Close loop | Branch back only from an open body, pop the frame and open the loop exit even for `&while true`. Require a terminator there |
+| `&try` | Branch once using the existing condition emitter. Emit `ret i1 false` on failure and open the success label without changing scopes or loop frames |
 | `&ret` or native return | Emit one return and close the block |
 
 Swap the two destinations for a negated condition. Keep a pending false label distinct from the final end across an `&elif` chain. Explicitly track scope exits even though cleanup generation is deferred. Raw terminators and labels require structural recognition inside extended functions. Do not try to repair arbitrary malformed LLVM.
+
+## Stage 2 failure handling
+
+Represent expected absence with a predicate, null or a suitable sentinel. For operations that can fail, return `i1` and write results through `&ref` parameters. Callers may consume those outputs only on success. Report an actionable error once where the cause is understood. A diagnostic helper can return false directly. Callers propagate quietly with [`&try`](language.md#boolean-propagation).
+
+Keep resource ownership in a wrapper that calls a fallible worker, releases resources on either outcome and returns its status. Stop the affected operation on I/O failure. Centralize fatal handling for allocation failure, capacity overflow and broken internal invariants.
+
+For recoverable source errors resume at a known declaration or indexed function boundary. Discard partial function output and reset local state. Withhold the final artifact if any errors occurred.
 
 ## Tool boundary
 

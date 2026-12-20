@@ -9,7 +9,7 @@ Stages identify the two compilers. Each milestone includes focused tests and fol
 
 ## Stage 1 — Python bootstrap
 
-The [bootstrap contract](bootstrap.md) defines the scope of these eight increments. Use a single standard-library Python translator and the [build-only interface](tooling.md#stage-1). Only B8 requires all earlier features. The two native builds are a later gate.
+The [bootstrap contract](bootstrap.md) defines the scope of these ten increments. Use a single standard-library Python translator and the [build-only interface](tooling.md#stage-1). B8 integrates the original subset. B9 and B10 extend it for the first native workload. The two native builds are a later gate.
 
 | ID | Depends on | Deliverable | Acceptance evidence |
 |---|---|---|---|
@@ -21,6 +21,8 @@ The [bootstrap contract](bootstrap.md) defines the scope of these eight incremen
 | [B6](https://github.com/jacogr/xllc/issues/7) | B4 | Structured control flow | Run loops and conditionals without double terminators or empty final merge blocks. |
 | [B7](https://github.com/jacogr/xllc/issues/8) | B4 | Literals and allocation size | Check byte lengths, slice backing and LLVM-computed allocation size. |
 | [B8](https://github.com/jacogr/xllc/issues/9) | B5, B6, B7 | Shorthand calls and integration | Build and execute the scanner and buffer examples with expected results 2 and 42. |
+| B9 | B8 | [Boolean propagation](language.md#boolean-propagation) | Exercise both outcomes, negation and a side effect proving single evaluation. |
+| B10 | B8 | [Source inclusion](language.md#source-inclusion) | Build a diamond with a cycle, relative aliases, cross-file forward references and a final comment without a newline. Check missing-file failure. |
 
 B3 records parameter modes. B4 emits mutable copies and B5 binds references and extracts named fields. B5, B6 and B7 share B4's operand machinery but can be tested independently. Keep the test runner small and use valid inputs throughout.
 
@@ -53,10 +55,6 @@ Use ordinary LLVM declarations and libc where appropriate. Source slices borrow 
 3. Build the complete Stage 2 source using Stage 1 and a fixed LLVM toolchain and linker. Call this executable **A**. Record source revision, target, tool versions, flags and input order under `build/`.
 4. Use A’s `build` to produce bitcode and link **B** with the same tools. Run A and B’s `expand` on that source without Python. Compare the expanded LLVM text emitted by A and B byte for byte. Investigate differences before claiming a stable bootstrap. Binary equality is a separate reproducible-build check because linkers may embed build-specific data.
 5. Run the native suite with B and confirm it can produce a working compiler again. The release compiler must run without the Python bootstrap. Retain the bootstrap and its fixtures for future rebuilds.
-
-## First extension after the initial subset
-
-Add `&include "relative/path.xlls"` when the Stage 2 source first warrants splitting. Resolve source composition before declaration collection so every file contributes to the same module. Preserve origin spans and deterministic ordering. Decide path roots, duplicate treatment, cycle errors and include-chain diagnostics then. Add support to Stage 1 before Stage 2 sources depend on it. Until then use one source module.
 
 ## Deferred decisions
 
