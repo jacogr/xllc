@@ -101,6 +101,11 @@ define internal i1 @literal.bytes(&ref %Context ~ctx, %Span %site, i1 %embedded,
 	&ret true
 }
 
+; Report unresolved names at the use site during discovery or emission.
+define internal i1 @literal.unknown(&ref %Diagnostics ~items, %Span %site) {
+	&ret @diagnostics.error(&~items, %site, &s"unknown_symbolic_literal", &s"unknown symbolic literal", &s"declare the constant or enum member")
+}
+
 ; Validate uppercase components. Only standalone constants admit dotted names.
 define internal i1 @literal.name(&unpack %Str %name, i1 %qualified) {
 	~initial: i1 = true

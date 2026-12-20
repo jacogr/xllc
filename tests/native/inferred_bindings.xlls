@@ -1,0 +1,129 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Record = &type { word: i32, out: ptr(i32) }
+&generic T
+%Box = &type { data: ptr(T) }
+
+&generic A, B
+%Pair = &type { left: ptr(A), right: ptr(B) }
+
+; Use one known pointer and obtain only B from the result.
+&generic A, B
+define %Pair(A, B) @pair(ptr(A) %left, &ref i64 ~trace) {
+	~trace = add i64 &(mul i64 &sizeof(A), 10), &sizeof(B)
+	&ret zeroinitializer
+}
+
+; Copy the caller-selected layout from an opaque address.
+&generic T
+define T @readValue(ptr %p) {
+	&ref ~item: T = %p
+	&ret ~item
+}
+
+; Forward an erased return destination to a result-only producer.
+&generic U
+define U @relay(ptr %p) {
+	&ret @readValue(%p)
+}
+
+; Only the immediate destination supplies T. Record its stride at execution.
+&generic T
+define ptr(T) @obtain(ptr %raw, &ref i64 ~trace) {
+	~trace = add i64 &(mul i64 ~trace, 10), &sizeof(T)
+	&ret %raw
+}
+
+; An enclosing return supplies the full named application.
+&generic T
+define %Box(T) @box(ptr %raw) {
+	~box = %Box(T) zeroinitializer
+	~box.data = %raw
+	&ret ~box
+}
+
+; Recover the layout from the return type before any caller sees this result.
+define %Box(i32) @wrap(ptr %raw) {
+	&ret @box(%raw)
+}
+
+; A bare result can acquire a concrete layout before the indirect call.
+&generic T
+define T @first(T ~a, T ~b) {
+	~copy = ~a
+	&ret ~copy
+}
+
+; Mark each actual index evaluation before selecting the only array element.
+define i64 @index(&ref i64 ~trace) {
+	~trace = add i64 &(mul i64 ~trace, 10), 8
+	&ret 0
+}
+
+; Exercise inferred slots, references, established destinations and defaults.
+define i32 @main() {
+	~record = %Record zeroinitializer
+	~record.word = 40
+	~word = ~record.word
+	~address = &~word
+	&ref ~alias = ~address
+	; An assignment in an arm must update the visible binding.
+	&if true {
+		~word = add i32 ~word, 1
+		~local = ~word
+	}
+	~alias = add i32 ~alias, 1
+	; A name whose first scope ended can be reused with a different type.
+	~local = true
+	; The new boolean must be visible after its initializer.
+	&if !~local { &ret 1 }
+	; The inferred reference points into the snapshot, separate from the field.
+	&if icmp ne i32 ~word, 42 { &ret 2 }
+	; Reading the field into a fresh binding copied its original value.
+	&if icmp ne i32 ~record.word, 40 { &ret 3 }
+	~trace = 0
+	~record.out = @obtain(~address, &~trace)
+	%typed: ptr(i32) = @obtain(~record.out, &~trace)
+	~slot: ptr(i32) = &(@obtain(%typed, &~trace))
+	; Field, annotated SSA and explicit local each supply four bytes.
+	&if icmp ne i64 ~trace, 444 { &ret 4 }
+	~box = @wrap(~slot)
+	~fromField = ~box.data
+	; A substituted field retains its pointee through both inferred bindings.
+	&if icmp ne i32 ~fromField[], 42 { &ret 5 }
+	~trace = 0
+	~slots: [1 x ptr(i32)]
+	~slots[@index(&~trace)] = @obtain(~slot, &~trace)
+	; Capture the index before invoking the producer.
+	&if icmp ne i64 ~trace, 84 { &ret 6 }
+	~selected = ~slots[@index(&~trace)]
+	&ref ~entry = &~slots[@index(&~trace)]
+	; Discovery must never run an index or register a name early.
+	&if icmp ne i64 ~trace, 8488 { &ret 7 }
+	; Inference of the reference preserves the pointer in the selected slot.
+	&if icmp ne i32 ~entry[], 42 { &ret 8 }
+	~pair: %Pair(i32, i16) = @pair(~slot, &~trace)
+	; The argument supplies i32 while the destination provides i16.
+	&if icmp ne i64 ~trace, 42 { &ret 14 }
+	~fromResult: i32 = @relay(~slot)
+	; Both indirect returns must preserve the caller-selected layout.
+	&if icmp ne i32 ~fromResult, 42 { &ret 15 }
+	~resolved: i32 = @first('*', 42)
+	; A destination settles competing byte and integer defaults.
+	&if icmp ne i32 ~resolved, 42 { &ret 9 }
+	~byte = '*'
+	~count = &sizeof(i32)
+	~text = &z"X"
+	~slice = &s"ok"
+	%len = extractvalue { ptr, i64 } ~slice, 1
+	; A structural slice keeps its two-field LLVM representation.
+	&if icmp ne i64 %len, 2 { &ret 10 }
+	; A layout query has a known width independent of the target type.
+	&if icmp ne i64 ~count, 4 { &ret 11 }
+	; A terminated string supplies a byte pointer without a named record.
+	&if icmp ne i8 ~text[], 'X' { &ret 12 }
+	; A character with no other context defaults to one byte.
+	&if icmp ne i8 ~byte, 42 { &ret 13 }
+	&ret ~selected[]
+}

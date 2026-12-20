@@ -196,7 +196,7 @@ define internal i1 @call.argument_error(&ref %FunctionEmitter ~work, &ref %Param
 }
 
 ; Check arity before accessing any parameter, then bind independent evidence.
-define private i1 @call.prepare(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, &ref %Scanner ~scan, %Span %site) {
+define private i1 @call.prepare(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, &ref %Scanner ~scan, %Span %site, ptr(%Type) %context) {
 	&ref ~fn: %Function = ~call.fn
 	&ref ~env: %Substitution = &~call.env
 	~count: i64
@@ -213,6 +213,8 @@ define private i1 @call.prepare(&ref %FunctionEmitter ~work, &ref %ResolvedCall 
 		&if !~env.explicit {
 			; Nested generic decisions become available before replay.
 			&try @evidence.collect(&~work, &~call, &~scan)
+			; A known destination can supply missing layouts before literal defaults settle.
+			&try @evidence.destination(&~work, &~call, %context)
 		}
 		; Select layout pairs only after resolving all conflicts.
 		&try @evidence.complete(&~work, &~env)
@@ -230,7 +232,7 @@ define private i1 @call.snapshot(&ref %FunctionEmitter ~work, &ref %Parameter ~p
 	&if @type.runtime_sized(%expected) {
 		~source: %Storage
 		; A nested result has its own output slot before this copy.
-		&try @erased.source(&~work, %site, &~source)
+		&try @erased.source(&~work, %site, %expected, &~source)
 		; A concrete caller may have supplied overlapping references.
 		&try @erased.copy(&~work, &~slot, &~source, %site, %site)
 	} &else {
@@ -399,7 +401,7 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %Function ~fn, &r
 }
 
 ; A nested call discovered by its parent must reuse the exact same bindings.
-define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, %Span %site, i1 %discard, &ref %ResolvedCall ~call) {
+define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, %Span %site, i1 %discard, ptr(%Type) %context, &ref %ResolvedCall ~call) {
 	~saved: ptr(%ResolvedCall) = ~work.calls
 	; Original spans distinguish repeated spellings and adjacent nested calls.
 	&while icmp ne ptr ~saved, null {
@@ -487,7 +489,7 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 	; Ordinary results are independent of their operands and need no record.
 	&if icmp eq ptr ~env.scope, null { &ret true }
 	~scan: %Scanner = @scanner.init(~work.inputs.sources, ~work.inputs.diagnostics, @type.interior(~parts.last))
-	%ok = @call.prepare(&~work, &~call, &~scan, %site)
+	%ok = @call.prepare(&~work, &~call, &~scan, %site, %context)
 	@scanner.destroy(&~scan)
 	; Never publish a partial binding or a failed substitution.
 	&try %ok
@@ -503,10 +505,10 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 }
 
 ; Materialize the chosen call once, unwinding the replacement stack on failure.
-define internal i1 @call.expand(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, %Span %site, %Str %dest, i1 %discard, &ref %Value ~out, ptr(%Storage) ~object) {
+define internal i1 @call.expand(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, %Span %site, ptr(%Type) %context, %Str %dest, i1 %discard, &ref %Value ~out, ptr(%Storage) ~object) {
 	~call: %ResolvedCall
 	; Reuse a nested decision or complete this call before operand emission.
-	&try @call.resolve(&~work, &~parts, %site, %discard, &~call)
+	&try @call.resolve(&~work, &~parts, %site, %discard, %context, &~call)
 	~out.type = ~call.result
 	; A direct instruction cannot supply storage for an erased consumer.
 	&if and i1 &(icmp ne ptr ~object, null), &(xor i1 ~call.fn[].indirect, true) {
@@ -517,7 +519,7 @@ define internal i1 @call.expand(&ref %FunctionEmitter ~work, &ref %Type.Parts ~p
 	~ok: i1 = true
 	; Generic arity was checked when the decision was made.
 	&if icmp eq ptr ~call.env.scope, null {
-		~ok = @call.prepare(&~work, &~call, &~scan, %site)
+		~ok = @call.prepare(&~work, &~call, &~scan, %site, %context)
 	}
 	; Never index the parameter array after a failed arity check.
 	&if ~ok { ~ok = @call.arguments(&~work, &~call, &~scan) }
@@ -548,7 +550,7 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 	&if ~work.fn[].indirect {
 		~source: %Storage
 		; Nested calls must complete into their own slots before the return copy.
-		&try @erased.source(&~work, ~rhs, &~source)
+		&try @erased.source(&~work, ~rhs, @type.canonical(&~result), &~source)
 		~target: %Storage
 		~target.type = @type.canonical(&~result)
 		~target.address = ~work.fn[].output

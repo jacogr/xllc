@@ -108,9 +108,7 @@ define internal i1 @emit.symbol(&ref %Emission ~ctx, ptr(%FunctionEmitter) %owne
 	&if !@literal.name(%key, true) { &ret @emit.unsupported(~ctx.diagnostics, %site) }
 	%id = @module.find_symbol(~ctx.module, %key)
 	; Forward lookup is complete before any declaration is emitted.
-	&if icmp eq i64 %id, -1 {
-		&ret @diagnostics.error(~ctx.diagnostics, %site, &s"unknown_symbolic_literal", &s"unknown symbolic literal", &s"declare the constant or enum member")
-	}
+	&if icmp eq i64 %id, -1 { &ret @literal.unknown(~ctx.diagnostics, %site) }
 	; Raw global types bypass the managed type resolver.
 	&if %extent { &ret @resolve.extent(~ctx.module, ~ctx.diagnostics, %id, %site, &~result) }
 	&ref ~symbol: %Symbol = &~ctx.module[].symbols.data[%id]

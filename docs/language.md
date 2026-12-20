@@ -123,8 +123,8 @@ field       = name ":" type
 parameters  = [ parameter { "," parameter } [ "," ] ]
 parameter   = type (local | mutable) | "&ref" type mutable | "&unpack" namedType local
 unpack      = "&unpack" [ namedType ] local
-declaration = mutable ":" type [ "=" rhs ]
-reference   = "&ref" mutable ":" type "=" operand
+declaration = mutable (":" type [ "=" rhs ] | "=" rhs)
+reference   = "&ref" mutable [ ":" type ] "=" operand
 ssaDef      = local [ ":" type ] "=" (instruction | [ type ] (call | path | address | size | nested))
 size        = ("&sizeof" | "&alignof") "(" type ")"
 nested      = "&(" (instruction | call) ")"
@@ -164,8 +164,9 @@ statement   = declaration | reference | unpack | ssaDef | assignment | call
 ```
 
 - `~x: T` allocates a slot of the lowered type in the function entry block. No initializer means no store. A declaration inside a loop reuses its slot and executes any initializer on each visit. Do not read uninitialized values.
-- `~x: T = rhs` and subsequent `~x = rhs` use the same assignment rules. Evaluate the RHS and store using the destination type. No implicit conversions or inferred mutable declarations.
-- `&ref ~x: T = addressValue` binds the existing address once, with no allocation or copy. Reassigning `~x` writes into that storage. The binding does not follow later changes to the pointer used to initialize it. The address must remain valid while used.
+- If no `~x` is visible, `~x = rhs` declares a slot with the type of the initializer. For example, `~word = ~record.word` copies the field with its declared type. Resolve and evaluate the initializer once before making the binding visible. If the initializer has no known type or literal default, use an annotation such as `~x: i32 = %raw`. Later uses cannot supply a missing type.
+- If `~x` is visible, `~x = rhs` updates that binding even inside a nested scope. Field and index assignments always require an existing root. As with `~x: T = rhs`, the destination determines the store type. There are no implicit conversions.
+- `&ref ~x: T = addressValue` binds the existing address once, with no allocation or copy. Reassigning `~x` writes into that storage. The binding does not follow later changes to the pointer used to initialize it. The address must remain valid while used. In `&ref ~x = addressValue`, a typed pointer supplies its pointee type. An opaque pointer requires an explicit annotation.
 - Mutable names are visible after declaration until the enclosing function, arm or loop body ends. Parameters are in the function scope. A binding is invisible in its own initializer. Reject duplicate active bindings and use outside scope. A hoisted slot does not extend source visibility. SSA definitions retain LLVM's function-wide naming and dominance rules.
 - `%p: T = instruction` records a source annotation and emits `%p = instruction`. An annotation is an author assertion for expansion. It need not be derivable from the opcode and does not guarantee validity. No general SSA aliases, constant assignments or implicit allocation for SSA names.
 - `%v = ~x` or `%v = %p[]` captures a load directly into `%v`. `%v = &~buf.data[~i]` can name the final GEP. If a named address result requires no computation, use a zero-index identity GEP, for example `%v = getelementptr i32, ptr %slot, i64 0`. Never emit `%v = %other`.
@@ -338,7 +339,7 @@ The declaration determines the calling convention even when a caller knows the c
 
 A function returning a bare type variable receives a separate output pointer before the ordinary arguments and returns LLVM `void`. Its `&ret` copies the value into that output. Each nested call has its own output slot, including calls whose result is discarded. A concrete caller can load the result as an SSA value. A caller that still sees a bare variable can use the result to initialize or assign storage, supply another by-value argument or return it with `&ret`.
 
-Omit the list when arguments determine every variable. The native compiler uses annotated SSA values, storage paths, their addresses and the results of nested direct calls. A plain `ptr`, `null` or unannotated SSA value cannot establish a pointee. Given `ptr(T)` and an argument of type `ptr(ptr)`, the binding is `T = ptr`. Repeated known evidence must agree exactly. Supply explicit types if a call would need its destination to determine a variable.
+Omit the list when arguments and the immediate destination determine every variable. The native compiler uses annotated SSA values, storage paths, their addresses and the results of nested direct calls. A plain `ptr`, `null` or unannotated SSA value cannot establish a pointee. Given `ptr(T)` and an argument of type `ptr(ptr)`, the binding is `T = ptr`. Repeated known evidence must agree exactly. A known destination such as an annotated local, a typed field, an annotated SSA result or a function return supplies missing types and takes precedence over provisional literal defaults. For example, if `@make()` returns `ptr(T)`, then `~p: ptr(i32) = @make()` supplies `T = i32`. A fresh `~p = @make()` has no destination type, so use `@make<i32>()` or annotate the slot. A destination cannot override known argument types or an explicit type list.
 
 For a managed argument without a known type, decimal integers and enum members default to `i64`, byte characters to `i8`, booleans to `i1` and decimal floating literals to `double`. Named constants retain their category. Terminated strings supply `ptr(i8)`. Counted byte slices default to `{ ptr(i8), i64 }` and can use a compatible named record. A known argument overrides provisional defaults in either order. If only incompatible defaults remain, supply an explicit type. A bare `null`, `zeroinitializer`, `undef`, `poison` or aggregate constant supplies no default.
 

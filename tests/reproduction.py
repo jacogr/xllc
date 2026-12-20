@@ -148,6 +148,8 @@ def compare_generations(out, *, native):
 	cases.append((Path("tests/fixtures/pilot/append.xlls"), 0))
 	# Compare the same append path with a borrowed receiver and inferred layout.
 	cases.append((Path("tests/fixtures/pilot/receiver.xlls"), 0))
+	# Inferring the snapshot must preserve the same growth and alias behavior.
+	cases.append((Path("tests/fixtures/pilot/collections.xlls"), 0))
 	for path, expected in cases:
 		# Stage 1 defines the observable result, including both output streams.
 		bitcode = out / f"{path.stem}.bc"
