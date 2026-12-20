@@ -24,6 +24,10 @@ define void @accept(
 	ret void
 }
 
+; Compact array counts must retain their extent both by value and by reference.
+declare void @fixed([2x i8])
+declare void @borrow(&ref [2x i8] ~buf)
+
 declare ptr(i8) @external(ptr(ptr(i8)), %Node,)
 
 ; The annotation on the result is independent of the incoming pointer depth.

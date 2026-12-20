@@ -148,9 +148,17 @@ def type_info(text, reference=False):
 	elif text.startswith(b"[") and len(parts) == 1:
 		# Only a count followed by x makes this an owned array.
 		inner = pieces(text, 1, len(text) - 1)
-		if len(inner) >= 3 and text[inner[1]] == b"x":
+		count = text[inner[0]]
+		prefix = 0
+		if re.fullmatch(rb"[0-9]+x", count):
+			# LLVM accepts the count and separator as one scanner unit.
+			prefix = 1
+		elif count.isdigit() and len(inner) >= 3 and text[inner[1]] == b"x":
+			# Whitespace or comments can separate the two units.
+			prefix = 2
+		if prefix:
 			# Preserve count and spacing while erasing annotations inside the array.
-			start, end = inner[2].start, inner[-1].stop
+			start, end = inner[prefix].start, inner[-1].stop
 			element = text[start:end]
 			info.update(element=element, llvm=text[:start] + type_info(element)["llvm"] + text[end:])
 		elif reference:

@@ -151,6 +151,10 @@ def headers():
 	if calls[b"@accept"]["abi"] != [b"%Node", b"i32", b"ptr", b"ptr", b"[2 x [3 x ptr]]"]:
 		# Calls need erased types even when the source includes nested annotations.
 		sys.exit("headers: wrong argument ABI")
+	fixed = calls[b"@borrow"]["args"][0]["type"]
+	if fixed["llvm"] != b"[2x i8]" or fixed["element"] != b"i8":
+		# A compact count still requires indexing through the fixed array.
+		sys.exit("headers: compact fixed array mistaken for a view")
 	raw = b"declare fastcc i32 @native(i32 signext)\ndeclare void @var(ptr, ...)\n"
 	_, _, native = driver["collect"](raw)
 	if native[b"@native"]["eligible"] or native[b"@var"]["eligible"] or driver["expand"](raw) != raw:
@@ -158,6 +162,7 @@ def headers():
 		sys.exit("headers: native interface changed or marked eligible")
 	ir = driver["expand"](source)
 	for fragment in (b"%Node = type { ptr, [2 x ptr], i8 }", b"declare ptr @external(ptr, %Node)",
+			b"declare void @fixed([2x i8])", b"declare void @borrow(ptr %xllc.arg.0)",
 			b"define ptr @first(ptr %links)", b"[2 x [3 x ptr]] %table ; preserve this comment"):
 		# Assembly alone would not reveal a reordered field or discarded comment.
 		if fragment not in ir:
