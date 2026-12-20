@@ -5,8 +5,10 @@
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
+import tempfile
 from typing import NamedTuple, Optional
 
 
@@ -1540,14 +1542,47 @@ def expand(source):
 	return b"".join(output)
 
 
-def read_module(root):
+if sys.platform == "darwin":
+	# pathlib retains the requested case here. Use the same allocating realpath
+	# as the native walker so case aliases collapse and hard links stay distinct.
+	import ctypes
+
+	_libc = ctypes.CDLL(None, use_errno=True)
+	_libc.realpath.argtypes = [ctypes.c_char_p, ctypes.c_void_p]
+	_libc.realpath.restype = ctypes.c_void_p
+	_libc.free.argtypes = [ctypes.c_void_p]
+	_libc.free.restype = None
+
+
+def canonical_path(requested):
+	"""Resolve each active spelling before include-once lookup and path publication."""
+	if sys.platform != "darwin":
+		# Linux uses ordinary case-sensitive realpath resolution.
+		return Path(requested).resolve(strict=True)
+	address = _libc.realpath(os.fsencode(requested), None)
+	if not address:
+		# Preserve the failed path and errno for the enclosing directive.
+		error = ctypes.get_errno()
+		raise OSError(error, os.strerror(error), requested)
+	try:
+		# Copy the spelling into Python storage before releasing libc's allocation.
+		return Path(os.fsdecode(ctypes.string_at(address)))
+	finally:
+		# Even decoding failures must release the result of realpath.
+		_libc.free(address)
+
+
+def read_module(root, dependencies=None):
 	"""Splice standalone includes into one byte buffer before declaration indexing."""
 	seen = set()
 	output = []
 
-	def visit(path):
+	def visit(requested):
 		"""Emit a file once at its first depth-first encounter, including the root."""
-		path = path.resolve()
+		path = canonical_path(requested)
+		if dependencies is not None:
+			# Collect alias requests before canonical include-once suppression.
+			remember(dependencies, requested, str(path), not seen)
 		if path in seen:
 			# Marking before descent makes cycles equivalent to duplicate imports.
 			return
@@ -1577,15 +1612,15 @@ def read_module(root):
 			if not match:
 				# The entire directive must fit on one physical line.
 				raise ValueError(f"{path}: invalid include at byte {first.start}")
-			child = Path(match[1].decode("utf-8"))
-			if child.is_absolute():
+			child = match[1].decode("utf-8")
+			if os.path.isabs(child):
 				# Dependencies are relative to the file containing this directive.
 				raise ValueError(f"{path}: expected relative include path: {child}")
 			output.append(source[cursor:first.start])
 			if active:
 				# Inactive paths never reach resolution or the visited set.
 				try:
-					visit(path.parent / child)
+					visit(os.path.join(path.parent, child))
 				except OSError as error:
 					# Attribute the first unreadable dependency to its parent directive.
 					raise ValueError(f"{path}: include at byte {first.start}: {error}") from error
@@ -1593,20 +1628,186 @@ def read_module(root):
 			cursor = last.stop
 		output.append(source[cursor:])
 
-	visit(root)
+	visit(os.fspath(root))
 	return b"".join(output)
+
+
+def remember(paths, requested, canonical, root):
+	"""Mirror native visit order, retaining distinct symlink spellings before deduplication."""
+	path = Path(requested)
+	# Inspect the actual path prefixes. Collapsing .. after a link can change its parent.
+	link = requested != canonical and any(part.is_symlink() for part in (path, *path.parents))
+	if root and link:
+		# The requested root stays mandatory even after its original referent disappears.
+		paths[requested] = None
+	paths[canonical] = None
+	if link and not root:
+		# Repeated imports may still contribute a new link spelling.
+		paths[requested] = None
+
+
+def make_word(word, target=False):
+	"""Encode the GNU Make 3.81 subset shared with the native depfile writer."""
+	if (not word or word.startswith("~") or word.endswith((" ", "&"))
+			or re.search(r"[\x00-\x1f\\:;|=*?\[\]()]", word)):
+		# Ambiguous syntax must not replace an earlier valid dependency graph.
+		raise ValueError(f"invalid_depfile_name: cannot encode Make filename {word!r}")
+	escaped = word.replace("$", "$$").replace(" ", "\\ ").replace("#", "\\#")
+	return escaped.replace("%", "\\%") if target else escaped
+
+
+def make_rule(output, paths):
+	"""Keep the first prerequisite mandatory and allow stale later dependencies to vanish."""
+	words = list(paths)
+	rule = make_word(output, True) + ": " + " ".join(map(make_word, words)) + "\n"
+	return os.fsencode(rule + "".join(make_word(path, True) + ":\n" for path in words[1:]))
+
+
+def entries(name):
+	"""Resolve actual parents but retain every link in a possibly dangling leaf chain."""
+	if os.path.basename(name) in ("", ".", ".."):
+		# Path construction would erase an empty basename or trailing slash.
+		raise ValueError(f"invalid destination: {name!r}")
+	current = Path(name)
+	seen = set()
+	while True:
+		# Resolve directory links before comparing entry names on the destination volume.
+		current = current.parent.resolve(strict=True) / current.name
+		if current in seen:
+			# Do not follow a loop or replace one of its members.
+			raise ValueError(f"cyclic destination: {name!r}")
+		seen.add(current)
+		if not current.is_symlink():
+			# Keep the missing final referent for comparisons with the other destination.
+			return seen
+		current = current.parent / os.readlink(current)
+
+
+def check_destinations(output, depfile, paths):
+	"""Protect input snapshots, redirected streams and both sides of dangling aliases."""
+	left, right = entries(output), entries(depfile)
+	for path in (Path(output), Path(depfile)):
+		# A final rename can replace a directory link used by the source tree.
+		if path.is_symlink() and path.is_dir():
+			raise ValueError(f"directory symlink destination: {path}")
+		if path.exists():
+			# Compare existing files by device and inode, including hard link aliases.
+			info = path.stat()
+			if (not stat.S_ISREG(info.st_mode) and not stat.S_ISDIR(info.st_mode)
+					or any(os.path.samestat(info, os.stat(source)) for source in paths)):
+				# Refuse to replace a device, stream or input even after successful assembly.
+				raise ValueError(f"protected destination: {path}")
+			for fd in (1, 2):
+				# A closed standard descriptor has no directory entry to protect.
+				try:
+					stream = os.fstat(fd)
+				except OSError:
+					continue
+				if os.path.samestat(info, stream):
+					# Keep redirected compiler output and diagnostics reachable.
+					raise ValueError(f"redirected stream destination: {path}")
+	for a in left:
+		# A rename over any link can redirect the other output.
+		for b in right:
+			# Only entries under the same directory can share a missing basename.
+			if not a.parent.samefile(b.parent):
+				continue
+			if a == b or (a.exists() and b.exists() and a.samefile(b)):
+				# Existing paths can be checked directly.
+				raise ValueError("bitcode and dependency destinations collide")
+			if not a.exists() and not b.exists():
+				# Delegate case and Unicode comparison to the filesystem without publishing.
+				with tempfile.TemporaryDirectory(dir=a.parent, prefix=".xllc-") as directory:
+					(Path(directory) / a.name).touch(exist_ok=False)
+					if (Path(directory) / b.name).exists():
+						# The two spellings name the same missing entry on this volume.
+						raise ValueError("bitcode and dependency destinations collide")
+
+
+def publish(assembler, source, output, depfile, paths):
+	"""Stage both artifacts beside their destinations and publish bitcode last."""
+	rule = make_rule(output, paths)
+	check_destinations(output, depfile, paths)
+	bitcode = Path(output)
+	deps = Path(depfile)
+	with tempfile.TemporaryDirectory(dir=bitcode.parent.resolve(strict=True), prefix=".xllc-") as primary, \
+			tempfile.TemporaryDirectory(dir=deps.parent.resolve(strict=True), prefix=".xllc-") as auxiliary:
+		pending = Path(primary) / "pending.bc"
+		status = subprocess.run([assembler, "-o", pending], input=source).returncode
+		if status:
+			# Tool rejection consumes no public destination.
+			return status
+		staged = Path(auxiliary) / "pending.d"
+		with staged.open("xb") as stream:
+			# Flush before moving either prior entry.
+			stream.write(rule)
+			stream.flush()
+			os.fsync(stream.fileno())
+		backup = Path(auxiliary) / "previous"
+		# A regular placeholder prevents accidentally moving an entire directory.
+		backup.touch(exist_ok=False)
+		try:
+			deps.replace(backup)
+		except FileNotFoundError:
+			# The first build has no prior rule to restore.
+			saved = False
+		else:
+			# Renaming preserves the previous rule's timestamp and contents.
+			saved = True
+		try:
+			staged.replace(deps)
+			pending.replace(bitcode)
+		except OSError:
+			# A failed primary rename must not leave newer dependencies beside stale output.
+			if saved:
+				# Invalidate the sidecar if restoration fails so Make cannot trust it.
+				try:
+					backup.replace(deps)
+				except OSError:
+					deps.unlink(missing_ok=True)
+					raise
+			else:
+				# No rule was present before this invocation.
+				deps.unlink(missing_ok=True)
+			raise
+	return 0
 
 
 def main(args):
 	"""Assemble one in-memory module, leaving verification and diagnostics to LLVM."""
+	usage = "usage: xllc.py build input.xlls -o output.bc [--depfile PATH]"
+	depfile = None
+	arguments = []
+	i = 0
+	while i < len(args):
+		# A literal output filename may itself be --depfile.
+		if args[i] == "-o":
+			arguments.extend(args[i:i + 2])
+			i += 2
+		elif args[i] == "--depfile" and i:
+			# Accept exactly one sidecar path anywhere after the command.
+			if depfile is not None or i + 1 == len(args):
+				# Reject ambiguous or incomplete options before any file access.
+				sys.exit(usage)
+			depfile = args[i + 1]
+			i += 2
+		else:
+			# Preserve the existing command and positional argument order.
+			arguments.append(args[i])
+			i += 1
+	args = arguments
 	if len(args) != 4 or args[0] != "build" or args[2] != "-o":
 		# Reject other interfaces before opening either file.
-		sys.exit("usage: xllc.py build input.xlls -o output.bc")
+		sys.exit(usage)
 
 	assembler = Path(os.environ.get("LLVM_BIN", "")) / "llvm-as"
 	try:
 		# Preserve raw bytes throughout both passes and inherit assembler stderr.
-		source = expand(read_module(Path(args[1])))
+		paths = {} if depfile is not None else None
+		source = expand(read_module(args[1], paths))
+		if depfile is not None:
+			# Only dependency-enabled builds stage a pair of files.
+			return publish(assembler, source, args[3], depfile, paths)
 		return subprocess.run([assembler, "-o", args[3]], input=source).returncode
 	except KeyError as error:
 		# A missing field or SSA annotation prevents storage expansion.

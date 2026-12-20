@@ -3171,12 +3171,26 @@ def native_depfile():
 			name = str(path).replace("$", "$$").replace("#", "\\#").replace(" ", "\\ ")
 			return name.replace("%", "\\%") if target else name
 
-		def build_rule():
+		def python_build(*args):
+			"""Exercise the same working directory and relative spellings in Stage 1."""
+			return subprocess.run([sys.executable, Path(bootstrap).resolve(), "build", *args],
+				cwd=root, capture_output=True, timeout=30)
+
+		def build_rule(requested=entry.name):
 			"""Regenerate both outputs and a distinct JSON report in one invocation."""
-			result = run("build", "--depfile", deps.name, entry.name, "-o", output.name, "--report", report)
+			python_deps = root / "python.d"
+			result = python_build("--depfile", python_deps.name, requested, "-o", output.name)
+			if result.returncode or result.stderr or result.stdout or not output.read_bytes().startswith(b"BC"):
+				# A native success cannot mask an invalid bootstrap invocation.
+				sys.exit(f"native_depfile: unexpected Python result: {result}")
+			result = run("build", "--depfile", deps.name, requested, "-o", output.name, "--report", report)
 			if result.returncode or result.stderr or result.stdout or not output.read_bytes().startswith(b"BC"):
 				# A successful pair must retain normal silent build behavior.
 				sys.exit(f"native_depfile: unexpected build result: {result}")
+
+			if python_deps.read_bytes() != deps.read_bytes():
+				# Compare the entire escaped rule, including requested aliases and fallbacks.
+				sys.exit(f"native_depfile: Python rule differs: {python_deps.read_bytes()!r}")
 
 		def query(expected):
 			"""Run the actual Make parser, distinguishing stale targets from syntax errors."""
@@ -3216,6 +3230,27 @@ def native_depfile():
 			# Regeneration replaces the entire inventory without carrying stale names.
 			sys.exit("native_depfile: stale dependency survived regeneration")
 
+		# Two hard links remain distinct prerequisites even though stat IDs match.
+		first = root / "Original.ll"
+		second = root / "Other.ll"
+		first.write_text("; distinct names")
+		os.link(first, second)
+		main.write_text('&include "Original.ll"\n&include "Other.ll"\n' + body)
+		build_rule()
+		if any(word(path) not in deps.read_text() for path in (first, second)):
+			# Deduplication is by resolved filename, never inode alone.
+			sys.exit("native_depfile: lost hard-link spelling")
+		if (root / "MAIN.XLLS").exists():
+			# An actual definition detects duplicate expansion as well as duplicate rules.
+			first.write_text(body)
+			main.write_text('&include "ORIGINAL.LL"\n&include "Original.ll"\n')
+			build_rule("MAIN.XLLS")
+			if deps.read_text().splitlines()[0] != f"{word(output.name, True)}: {word(main)} {word(first)}":
+				# Use the stored directory entries rather than the supplied case.
+				sys.exit("native_depfile: case aliases changed the canonical graph")
+		main.write_text(body)
+		build_rule()
+
 		def reject(code, target=output, dep=deps, *extra):
 			"""Compare bytes and timestamps to detect replacement as well as truncation."""
 			def snapshot():
@@ -3223,6 +3258,12 @@ def native_depfile():
 				return {p: (p.read_bytes(), p.stat().st_mtime_ns) if p.is_file() else None
 					for p in root.rglob("*")}
 			before = snapshot()
+			if not extra:
+				# The JSON report option belongs to the native command alone.
+				python = python_build(entry, "-o", target, "--depfile", dep)
+				if not python.returncode or not python.stderr or python.stdout or snapshot() != before:
+					# Python must preserve both public names and remove all temporary files.
+					sys.exit(f"native_depfile: Python failed preservation for {code!r}: {python}")
 			result = run("build", entry, "-o", target, "--depfile", dep, *extra)
 			if result.returncode != 1 or code not in result.stderr or snapshot() != before:
 				# Neither failure nor rollback can leave a newly published rule behind.
@@ -3381,7 +3422,7 @@ def native_development():
 			# No prebuilt compiler or fixture output is copied.
 			shutil.copyfile(path, root / path)
 		# Keep the nested default independent of the outer test filter and compiler.
-		for key in ("MAKEFLAGS", "MAKEOVERRIDES", "COMPILER", "TEST"):
+		for key in ("MAKEFLAGS", "MFLAGS", "GNUMAKEFLAGS", "MAKEOVERRIDES", "COMPILER", "TEST"):
 			# The fixture supplies command-line settings explicitly below.
 			env.pop(key, None)
 
@@ -3400,12 +3441,13 @@ def native_development():
 			sys.exit("native_development: bootstrap selection built the native driver")
 		make("clean")
 		# Both roots already exist before the first build, so only selection can invalidate it.
-		alternate = root / "src/alternate.xlls"
+		alternate = root / "src/alternate root #1.xlls"
 		shutil.copyfile(compiler_root, alternate)
 		trace = root / "python.args"
 		trace.write_text("")
 		make()
-		expected = ["bootstrap/xllc.py", "build", str(compiler_root), "-o", "build/intermediate/a.bc"]
+		expected = ["bootstrap/xllc.py", "build", str(compiler_root), "-o", "build/intermediate/a.bc",
+			"--depfile", "build/intermediate/a.d"]
 		if trace.read_text().splitlines() != expected:
 			# Only A may be built through Python.
 			sys.exit("native_development: unexpected bootstrap translation")
@@ -3430,7 +3472,70 @@ def native_development():
 		if probe.returncode != 1:
 			# A shared root path cannot establish that the saved platform still matches.
 			sys.exit("native_development: stale host settings reused")
+		# Preserve tool paths but simulate absolute graphs from a different checkout.
+		settings.write_text(current.replace(f"|{root}|", "|/moved/source|", 1))
+		probe = subprocess.run([*args, "-q"], cwd=root, env=env, timeout=15)
+		if probe.returncode != 1:
+			# Loading another checkout's graph could mask edits to local includes.
+			sys.exit("native_development: foreign checkout graph reused")
 		settings.write_text(current)
+		# Removing either graph must invalidate its generation without a source edit.
+		python_deps = intermediate.with_suffix(".d")
+		native_deps = driver.with_suffix(".d")
+		for missing in (native_deps, python_deps):
+			# The native sidecar alone can be recovered through the existing intermediate.
+			trace.write_text("")
+			missing.unlink()
+			probe = subprocess.run([*args, "-q"], cwd=root, env=env, timeout=15)
+			if probe.returncode != 1:
+				# Query mode must see a missing rule without regenerating it.
+				sys.exit(f"native_development: missing sidecar ignored: {missing}")
+			make()
+			if trace.read_text().splitlines() != (expected if missing == python_deps else []):
+				# A missing B rule must not force another bootstrap translation.
+				sys.exit(f"native_development: wrong generation regenerated: {missing}")
+			if python_deps.read_bytes().split(b": ", 1)[1] != native_deps.read_bytes().split(b": ", 1)[1]:
+				# Both generations consume the same compiler root and exactly the same files.
+				sys.exit("native_development: compiler dependency inventories differ")
+			make("-q")
+
+		# Adding and then removing unrelated files must leave both generations current.
+		unrelated = root / "src/unrelated.xlls"
+		unrelated.write_text("invalid IR\n")
+		make("-q", "-W", str(unrelated))
+		unrelated.unlink()
+		other = {"linux": "darwin", "darwin": "linux"}[sys.platform]
+		make("-q", "-W", str(root / f"src/lib/platform/{other}.xlls"))
+		# Adding a real include outside src invalidates both graphs through the root.
+		external = root / "external #$.ll"
+		external.write_text("; dependency\n")
+		selected = root / compiler_root
+		original = selected.read_bytes()
+		selected.write_bytes(original + b'\n&include "../external #$.ll"\n')
+		make("-W", str(compiler_root))
+		for graph in (python_deps, native_deps):
+			# A matching escaped byte sequence alone cannot prove Make tracked the file.
+			if b"external\\ \\#$$.ll" not in graph.read_bytes():
+				# A directory scan would never observe this external file.
+				sys.exit(f"native_development: missing external input in {graph}")
+		trace.write_text("")
+		external.write_text("; updated\n")
+		make("-W", str(external))
+		if trace.read_text().splitlines() != expected:
+			# The external dependency must invalidate the Python translation too.
+			sys.exit("native_development: ignored external edit")
+		selected.write_bytes(original)
+		external.unlink()
+		make()
+		make("-q")
+		if b"external\\ \\#$$.ll" in python_deps.read_bytes() + native_deps.read_bytes():
+			# Fallback rules permit rebuilding after a simultaneous include and file removal.
+			sys.exit("native_development: retained deleted external input")
+		# Replacing the actual translator must invalidate A without editing source files.
+		probe = subprocess.run([*args, "-q", "-W", str(root / "python3")], cwd=root, env=env, timeout=15)
+		if probe.returncode != 1:
+			# The fixture puts its instrumented Python executable first on PATH.
+			sys.exit("native_development: missing interpreter prerequisite")
 		# Observe a real partial rebuild through A, with no second Python translation.
 		intermediate.rename(intermediate.with_suffix(".real"))
 		intermediate.write_text("""#!/bin/sh
@@ -3441,17 +3546,18 @@ exec build/intermediate/a.real "$@"
 		intermediate.chmod(0o755)
 		driver.with_suffix(".bc").unlink()
 		make()
-		if (root / "native.args").read_text().splitlines() != ["build", str(compiler_root), "-o", "build/xllc.bc"]:
+		if (root / "native.args").read_text().splitlines() != ["build", str(compiler_root), "-o", "build/xllc.bc",
+				"--depfile", "build/xllc.d"]:
 			# B must use the same selected source root as A.
 			sys.exit("native_development: wrong native translation")
 		# A fresh source timestamp must invalidate both stages without relying on sleeps.
 		prior = driver.stat().st_mtime_ns
 		trace.write_text("")
-		make("-W", "src/lib/str.xlls")
+		make("-W", str(root / "src/lib/str.xlls"))
 		if trace.read_text().splitlines() != expected or driver.stat().st_mtime_ns == prior:
 			# Rebuilding only A would leave the routine compiler stale.
 			sys.exit("native_development: source change did not reach final B")
-		# A removed include disappears from Make's current prerequisites.
+		# An empty fallback lets the translator diagnose a still-required missing input.
 		dependency = root / "src/lib/str.xlls"
 		saved = root / "str.xlls"
 		dependency.rename(saved)
@@ -3464,16 +3570,17 @@ exec build/intermediate/a.real "$@"
 		trace.write_text("")
 		make()
 		if trace.read_text().splitlines() != expected:
-			# The restored source list must rebuild even with old timestamps.
+			# Invalidating settings before the failed translation guarantees a retry.
 			sys.exit("native_development: skipped recovery after restoring an include")
 		# Changing the selected root must also invalidate otherwise current artifacts.
 		trace.write_text("")
-		probe = subprocess.run([*args, "-q", "XLLC_ROOT=src/alternate.xlls"], cwd=root, env=env, timeout=15)
+		probe = subprocess.run([*args, "-q", "XLLC_ROOT=src/alternate root #1.xlls"], cwd=root, env=env, timeout=15)
 		if probe.returncode != 1:
 			# Configuration changes must be visible before any timestamp update.
 			sys.exit("native_development: changed root should require a rebuild")
-		make("XLLC_ROOT=src/alternate.xlls")
-		if trace.read_text().splitlines() != [*expected[:2], "src/alternate.xlls", *expected[3:]]:
+		make("XLLC_ROOT=src/alternate root #1.xlls")
+		make("-q", "XLLC_ROOT=src/alternate root #1.xlls")
+		if trace.read_text().splitlines() != [*expected[:2], "src/alternate root #1.xlls", *expected[3:]]:
 			# Source discovery alone cannot track a root selection change.
 			sys.exit("native_development: ignored the selected host root")
 
