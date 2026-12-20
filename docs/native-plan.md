@@ -98,7 +98,7 @@ Keep the existing Make entry points and test harness. Check the intended target 
 
 ## Statistics and performance
 
-[Measurement contract](driver.md#statistics-and-measurement). P1, P2 and P3 replace the proposed L7d, L7e and L10e optimizations. Keep the conservative baseline. P0d provides the common benchmark once available.
+[Measurement contract](driver.md#statistics-and-measurement). P1, P2 and P3 replace the proposed L7d, L7e and L10e optimizations. Keep the conservative baseline. P0d provides the [common benchmark and pre-adoption baseline](bench.md).
 
 | Issue | Needs | Scope and acceptance |
 |---|---|---|

@@ -50,7 +50,7 @@ ifneq ($(DEVELOPMENT_SETTINGS),$(shell cat build/intermediate/settings 2>/dev/nu
 build/intermediate/a.bc build/intermediate/a build/xllc.bc build/xllc: FORCE
 endif
 
-.PHONY: FORCE bootstrap test clean
+.PHONY: FORCE bootstrap bench test clean
 FORCE:
 
 # Rebuild both generations together so stale binaries or flags cannot seed a bootstrap.
@@ -62,6 +62,10 @@ bootstrap: Makefile bootstrap/xllc.py $(SOURCES)
 	$(CLANG) $(LDFLAGS) build/bootstrap/a.bc -o build/bootstrap/a
 	build/bootstrap/a build "$(XLLC_ROOT)" -o build/bootstrap/b.bc
 	$(CLANG) $(LDFLAGS) build/bootstrap/b.bc -o build/bootstrap/b
+
+# Benchmark only a fresh final compiler. The runner verifies A/B/C first.
+bench: bootstrap
+	python3 -B tests/bench.py
 
 # The fixpoint always consumes freshly linked A and B, including in the full suite.
 ifeq ($(findstring $(TEST),native_fixpoint),$(TEST))
