@@ -91,6 +91,25 @@ Use parentheses for type applications and angle brackets on direct or receiver c
 
 Substitute simultaneously. Returning a bound subtree ends substitution at that occurrence. The swapped call above forwards `size.V, align.V, size.K, align.K` in that order. Forwarding `T` passes its runtime pair. Forwarding `ptr(T)` or `%Array(T)` computes the layout of a pointer or a header.
 
+### Bounded inference
+
+Use the [shared matcher](native.md#matching-and-completion). Complete explicit lists fix the bindings. Otherwise choose each binding independently, in this order.
+
+1. Exact argument evidence from writable pointees and invariant positions, including arguments of a borrowed collection.
+2. Known values and read-only borrows. Capture a whole subtree with its qualifiers. Matching `ptr(&in T)` to `ptr(i64)` captures i64, while T against `ptr(&in i64)` captures the protected pointer.
+3. An immediate expected successful result fills missing bindings only. It cannot resolve conflicting established arguments.
+4. Literal defaults remain provisional until completion. Context can resolve conflicting defaults. Otherwise require an explicit choice.
+
+Require exact agreement at the strongest established level. Validate every weaker input against the chosen signature. No common-type synthesis. For an array of protected pointers, a writable pointer value may be safely weakened on append. The reverse fails. Evidence from a value cannot recover an erased collection.
+
+| Proposed expression | Result |
+|---|---|
+| `~x = @id(@id(42))` | Both calls default to i64 |
+| `~x: i32 = @id(@id(42))` | Both calls use i32 |
+| `~x: i32 = @id(@id(i16 42))` | Reject the established i16 result |
+| `@insert(@create(), &~items)` | Discover the collection first if needed, execute create first |
+| `@pair(@create(), @create())` | Require an annotation if neither call has evidence or a destination |
+
 ## Uniform calling convention
 
 | Position | Lowering |
@@ -98,7 +117,7 @@ Substitute simultaneously. Returning a bound subtree ends substitution at that o
 | First, when needed | Independent hidden result address in address space zero |
 | Next | Ordinary parameters in source order, including a receiver and any indirect values |
 | Next | Two `i64` arguments per declared variable, allocation size then ABI alignment, in declaration order |
-| Last | One implementation table pointer per explicit trait constraint in declaration order |
+| Last | One implementation pointer per constraint in variable order, then constraint order. Indirect trait methods additionally receive their own context last |
 
 Always pass both scalars, including across shared libraries and when unused. A body change must not change the external ABI. Keep layout-independent routines on erased bases when possible. LLVM can inline or eliminate unused internal arguments. External calls still incur argument preparation and may use stack slots. There is no implicit destructor scalar, type registry, collection-header layout descriptor or body-dependent ABI. Foreign functions need the exact interface or a wrapper.
 
@@ -161,7 +180,19 @@ The signature decides the ABI even if a caller knows T. Start with independent o
 
 Use `=` throughout. An existing visible mutable binding receives an assignment. A new bare `~name` with a known initializer type declares storage in the current scope. Never invent a root for an unknown field or indexed path. Keep an explicit `~name: T` for uninitialized storage, ambiguous values and intentional type assertions. Evaluate once before registering the new binding. A typo can create a new local, so a native unused-binding diagnostic is useful.
 
-Infer from known calls and successful results, typed storage, address extraction, annotated SSA, layout queries (`i64`), booleans (`i1`), characters (`i8`) and typed string literals. Require context for numbers, null and aggregate zero. A named string type needs an annotation or a named producer. Keep unknown native instructions and unannotated LLVM results opaque. `~n: i64 = add i64 %a, %b` supplies the type explicitly. Inferred local references select one annotated object. Spell views and reinterpretations explicitly.
+Infer from known calls and successful results, typed storage, address extraction, annotated SSA and layout queries (i64). Spell views and reinterpretations explicitly. A typed initializer such as `~count = i32 42` fixes the operand. In `~count: i32 = 42` the binding supplies context. Both yield the same storage. A materialized value never changes integer width implicitly.
+
+| Managed literal | Without context | With context |
+|---|---|---|
+| Decimal integer, including negative | i64 | Requested integer width |
+| Ordinary decimal floating literal | double | Supported floating type with valid LLVM spelling |
+| Byte character | i8 | Requested integer width |
+| Boolean | i1 | i1 |
+| Zero-terminated string | Read-only byte pointer once access support lands | Compatible byte pointer |
+| Slice | Structural pointer and i64 with protected backing bytes | Compatible named or structural slice |
+| `null`, `zeroinitializer`, `undef`, `poison`, aggregate constants | Require context | Valid destination type, including pointer annotation for null |
+
+Preserve literal categories through constants. Enum members use the integer fallback. Do not privilege %Str, switch numeric categories, automatically widen overflow or invent a zero representation for bare T. Explicit managed operands include `ptr(%Decl) null`, `%Buffer zeroinitializer`, `%Str &s"hello"`, `i32 %value`, `i32 ~item` and `i64 &(add i64 %a, 1)`. Check known types and access. A single-use annotation of an unknown SSA operand does not register a definition. Use `~n: i64 = add i64 %a, %b` for raw instructions. Preserve native typed text. These are native targets, with the bootstrap subset gated separately.
 
 ### Receiver shorthand
 
@@ -227,11 +258,43 @@ Keep behaviour separate from layout. The current index's borrowed immutable keys
 }
 ```
 
-Require explicit implementation membership. Match missing operations in declaration order by the receiver convention, including `@i64.equal` for the example. No fallback on invalid overrides. Require a single coherent implementation for a canonical type and trait in the compilation. Resolve after collecting interfaces, with both origins on conflicts. Reject missing methods, wrong arity, mismatched source types, return conventions and unsupported ABIs. Begin with ordinary concrete functions, address-based Self and one constraint per variable. Defer inheritance, associated types, defaults, blanket implementations, trait objects and overloads.
+Require explicit implementation membership for ordinary traits. See the [builtin exception](#builtin-callables). Match missing operations in declaration order by the receiver convention, including `@i64.equal` for the example. No fallback on invalid overrides. Require a single coherent implementation for a canonical type and trait in the compilation. Resolve after collecting interfaces, with both origins on conflicts. Reject missing methods, wrong arity, mismatched source types, return conventions and unsupported ABIs. Start with concrete functions and address-based Self. Allow ordered constraints such as `T: %Clone + %Destroy`. Reject duplicates and ambiguous method selection. Defer inheritance, associated types, blanket implementations, escaping trait objects and overloads.
 
 A constrained `&generic K: %Key, V` receives one pointer to an ordered immutable function table after both layout pairs. `~key.hash()` loads the matching slot and calls it with the key address. A caller with concrete K supplies the selected table. An erased caller forwards its own constraint or diagnoses the missing bound. Never infer constraints by scanning bodies. Generic reserve can omit the bound if it redistributes cached hashes without comparing keys.
 
-Use exact signatures directly. For read-only Self, generate an internal adapter only if required. Load each value argument once and pass it to the ordinary function. A mutable value copy and `&unpack` have the ordinary value ABI. The callee handles its prologue. A mixed signature may pass an exact input address directly and load the other argument. Never discard writes by adapting a writable reference to a copy, or grant mutable access to a read-only input. Reuse each generated adapter per implementation slot. No implicit casts or fallibility changes.
+Prefer direct calls where the implementation is statically known. For a table slot use the contextual ABI below. Load each value argument once and pass it to the ordinary function. A mutable value copy and `&unpack` have the ordinary value ABI. The callee handles its prologue. A mixed signature may pass an exact input address directly and load the other argument. Never discard writes by adapting a writable reference to a copy, or grant mutable access to a read-only input. Reuse each generated adapter per implementation slot. No implicit casts or fallibility changes.
+
+### Builtin callables
+
+Attach a closed compiler role to the callable. Ordinary receiver methods alone never establish membership. The initial role is `destroy`. Validate a void, writable Self reference with no extra source arguments. Reject unknown roles, invalid targets, duplicate registrations and overlapping receiver patterns with both origins where applicable.
+
+```llvm
+%Destroy = &trait {
+    &builtin destroy
+    void @destroy(&ref Self)
+}
+
+; This function can also stand alone without a trait import.
+&builtin destroy
+define internal void @buffer.destroy(&ref %Buffer ~buf) {
+    @free(~buf.data)
+    &ret
+}
+```
+
+A direct registration supplies concrete cleanup even without a prelude. If a single-method capability trait declares that role, derive the compatible implementation from the explicit registration. Alternatively use `&impl %Destroy for %Buffer` with convention lookup or an override. Reject registration through both routes. Never derive a whole multi-method trait from one operation. Keep `%Clone`, hashing, allocation and ordering ordinary library contracts.
+
+For later indexing, consider `&builtin index` and `&builtin index_mut` on ordinary receiver functions returning protected and writable annotated element pointers respectively. Require one operation per role and canonical receiver base with result discoverable from the receiver. Preserve native indexing and explicit `[]`. Evaluate receiver then index once, resume ordinary storage traversal, and leave bounds policy to the library. Defer access selection through nested pointer paths and implicit fallible indexing. Use explicit methods until those roles are introduced.
+
+### Contextual implementation tables
+
+A method table is an ordered, immutable prefix. Every indirect method receives the implementation pointer itself as the final opaque context after the usual ABI operands. Do not change the ordinary function ABI when adding an implementation. Pass 1 validates adaptation. Pass 2 emits internal tables and adapters only on demand. Reuse an adapter per method and capture layout. Only exact contextual signatures can occupy slots directly. A concrete adapter can ignore context. A generic adapter recovers the target’s hidden layout pairs and behaviour pointers from an unpacked record with the common prefix at offset zero, then calls the shared ordinary function. Preserve status, output, access, calling convention and transfer semantics. No registry or third layout scalar.
+
+For `%Destroy` the method ABI is `void(ptr self, ptr context)`. An implementation for `%OwnedArray(T)` can store that slot followed by size.T, align.T and destroy.T. For `%OwnedArray(%OwnedArray(%Buffer))` the outer destructor receives the inner header layout and the table for an array of buffers. Its adapter recovers the buffer layout and buffer table. No object header grows. Use receiver-inferable generic implementations, reject cycles without structural progress and defer overlapping specialization.
+
+Forward an enclosing variable’s table unchanged. Emit constant tables for fully concrete captures. For runtime-dependent captures initialize a dedicated entry slot once per invocation from incoming hidden arguments. Reuse by trait and canonical type within that lifetime. Contexts are borrowed through calls and cleanup. Never let a local table escape into returned objects, globals, callbacks or surviving heap storage. A caller acquiring a result supplies its own behaviour. Reject losing information required for destruction through erasure.
+
+Across shared libraries freeze slot order and contextual signatures. The provider owns its private payload layout. An importing module may adapt an ordinary external symbol locally. Verify direct and indirect calls with a separately built provider. Defer optional ABI inspection until useful.
 
 ## Inspection and diagnostics
 
