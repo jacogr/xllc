@@ -6,12 +6,13 @@
 &include "lib/arena.xlls"
 &include "lib/buffer.xlls"
 &include "lib/file.xlls"
+&include "lib/timing.xlls"
 &include "module/module.xlls"
 &include "source/include.xlls"
 &include "source/source.xlls"
 
 ; Zero-initialize once in final storage. Workers borrow fields, never a copy.
-%Context = &type { arena: %Arena, sources: %Sources, fragments: %Fragments, diagnostics: %Diagnostics, module: %Module, reported: i1 }
+%Context = &type { arena: %Arena, sources: %Sources, fragments: %Fragments, diagnostics: %Diagnostics, module: %Module, reported: i1, timing: %Timing }
 
 ; Only the invocation owner writes diagnostics. Finish short writes without
 ; repeating a prefix or truncating embedded zero bytes.

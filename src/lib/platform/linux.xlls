@@ -9,3 +9,6 @@ define internal i32 @system.errno() {
 	%slot = @__errno_location()
 	&ret %slot[]
 }
+
+; Host CLOCK_MONOTONIC identifier for clock_gettime.
+&const System.Monotonic = 1

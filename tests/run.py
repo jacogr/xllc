@@ -2975,6 +2975,87 @@ def native_bootstrap():
 			sys.exit(f"native_bootstrap: stale comparison after link failure: {failed}")
 
 
+def native_stats():
+	"""Check phase presence, accounting and stream parity without speed thresholds."""
+	driver = (build / "xllc").resolve()
+	prepared = ["load", "collect", "resolve"]
+	expanded = [*prepared, "expand"]
+	verified = [*expanded, "assemble"]
+
+	def rows(summary, phases):
+		"""Check the exact integer partition before any human unit rounding."""
+		lines = summary.splitlines()
+		if not lines or lines[0] != b"xllc stats:":
+			# The marker separates ordinary diagnostics from one timing block.
+			sys.exit(f"native_stats: missing summary: {summary!r}")
+		values = {}
+		for line in lines[1:]:
+			# A duration can be zero regardless of host clock precision.
+			match = re.fullmatch(rb"  ([a-z]+): (\d+) ns \(\d+\.\d{3} ms, \d+\.\d{2}%\)", line)
+			if not match or match[1].decode() in values:
+				# Reject duplicate phases and extra diagnostics after the summary.
+				sys.exit(f"native_stats: unexpected row: {line!r}")
+			values[match[1].decode()] = int(match[2])
+		if list(values) != [*phases, "unaccounted", "total"] or sum(values.values()) != 2 * values["total"]:
+			# Each measured interval belongs to one stage or to the remainder.
+			sys.exit(f"native_stats: expected {phases}, got {values}")
+		return values
+
+	# Synthesize an all-zero clock reading independently of real command timings.
+	fixture = build / "timing.bc"
+	subprocess.run([driver, "build", "tests/native/native_timing.xlls", "-o", fixture], check=True)
+	zero = subprocess.run([llvm / "lli", fixture], capture_output=True, check=True)
+	if zero.stdout or any(rows(zero.stderr, ["load"]).values()):
+		# A skipped collect and a measured zero load must remain distinct.
+		sys.exit(f"native_stats: wrong zero summary: {zero}")
+
+	with tempfile.TemporaryDirectory(dir=build, prefix="stats ") as directory:
+		root = Path(directory).resolve()
+		source = root / "input.xlls"
+		output = root / "out.bc"
+
+		def compare(args, phases, status=0, **env):
+			"""Changing only --stats must preserve status, stdout and original stderr."""
+			options = dict(cwd=root, env={**os.environ, **env}, capture_output=True, timeout=15)
+			plain = subprocess.run([driver, *args], **options)
+			timed = subprocess.run([driver, *args, "--stats"], **options)
+			if (plain.returncode != status or timed.returncode != status or plain.stdout != timed.stdout
+					or not timed.stderr.startswith(plain.stderr) or b"xllc stats:" in plain.stderr):
+				# Compare the entire original output, including any LLVM excerpts.
+				sys.exit(f"native_stats: changed command behavior: {plain}, {timed}")
+			rows(timed.stderr[len(plain.stderr):], phases)
+
+		compare(["inspect", source], ["load"], 1)
+		source.write_text("%Bad = &type { a: i32, a: i64 }\n")
+		compare(["inspect", source, "--json"], prepared[:2], 1)
+		source.write_text("%Bad = &type { a: %Missing }\n")
+		compare(["inspect", source], prepared, 1)
+		source.write_text("define i32 @bad() { &ret ~missing }\n")
+		compare(["check", source], expanded, 1)
+		source.write_text("invalid IR\n")
+		compare(["build", source, "-o", output], verified, 1)
+		source.write_text("define i32 @main() { ret i32 42 }\n")
+		compare(["inspect", source], [*prepared, "inspect"])
+		compare(["inspect", source, "--json"], [*prepared, "inspect"])
+		compare(["expand", source], [*expanded, "publish"])
+		compare(["expand", source, "-o", root], [*expanded, "publish"], 1)
+		compare(["check", source, "--json"], verified)
+		compare(["check", source, "--json"], verified, 1, LLVM_BIN=str(root))
+		compare(["build", source, "-o", output], [*verified, "publish"])
+		compare(["build", source, "-o", root], [*verified, "publish"], 1)
+		compare(["check"], [], 2)
+		# A literal output path remains a path even when another --stats enables timing.
+		compare(["expand", source, "-o", "--stats"], [*expanded, "publish"])
+		if (root / "--stats").read_bytes() != source.read_bytes():
+			# The flag parser must not steal a destination from -o.
+			sys.exit("native_stats: lost output argument")
+		result = subprocess.run([driver, "check", "--stats", source, "--json"], capture_output=True, check=True)
+		if json.loads(result.stdout) != {"success": True, "diagnostics": []}:
+			# A format flag after the timing flag still requests one ordinary document.
+			sys.exit(f"native_stats: invalid JSON: {result}")
+		rows(result.stderr, verified)
+
+
 def native_cli():
 	"""Check the native driver's exit status and keep both output streams distinct."""
 	driver = build / "xllc"
@@ -3025,7 +3106,7 @@ def main():
 		generic_reserve, generic_locals, generic_receivers, generic_storage, erased_errors, generic_collections,
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
-			constants, constants_errors, native_cli, native_check, native_build, native_str, native_storage, native_process, native_assembler, native_source,
+			constants, constants_errors, native_cli, native_stats, native_check, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
 			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls,

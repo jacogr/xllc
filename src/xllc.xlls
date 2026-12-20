@@ -4,12 +4,19 @@
 &include "assembler.xlls"
 &include "cli.xlls"
 &include "context.xlls"
+&include "stats.xlls"
 
 ; Borrow the process arguments for the duration of this invocation.
 define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	~ctx: %Context = zeroinitializer
 	%status = @cli.run(&~ctx, %argc, %argv)
+	; Stop before human reporting or invocation cleanup.
+	&if icmp ne i32 ~ctx.timing.clock, 0 {
+		@timing.stop(~ctx.timing.clock, ~ctx.timing.start, &~ctx.timing.total)
+	}
 	%result = @context.finish(&~ctx, %status)
+	; The timing fields own no pointers into the released compiler context.
+	&if icmp ne i32 ~ctx.timing.clock, 0 { @stats.print(&~ctx.timing) }
 	; CLI misuse retains its distinct exit status after shared reporting.
 	&if icmp eq i32 %status, &Status.Usage { &ret &Status.Usage }
 	&ret %result

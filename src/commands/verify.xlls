@@ -7,7 +7,8 @@
 ; Keep verification independent of publication. The caller owns the output descriptor.
 define internal i1 @verify.run(&ref %Context ~ctx, &ref %Section ~ir, i32 %fd) {
 	~result: %Assembler.Result = zeroinitializer
-	%ok = @assembler.run(@buffer.view(&~ir.bytes), %fd, &~result)
+	%ok = @assembler.run(@buffer.view(&~ir.bytes), %fd, ~ctx.timing.clock, &~result)
+	~ctx.timing.assemble = ~result.elapsed
 	; Successful assembly is silent even when the tool prints warnings.
 	&if !%ok { @asdiag.report(&~ctx.diagnostics, &~ir, &~result) }
 	@assembler.destroy(&~result)
@@ -65,6 +66,9 @@ define private i1 @build.publish(&ref %Context ~ctx, &ref %Section ~ir, ptr %nam
 		&ret @stage.error(&~ctx.diagnostics, &s"output_open_failed", &s"cannot stage bitcode beside the destination", &s"check the destination directory and permissions")
 	}
 	~ok: i1 = @verify.run(&~ctx, &~ir, %fd)
+	~start: i64 = -1
+	; Only a complete tool result can start publication.
+	&if ~ok { ~start = @system.monotonic_ns(~ctx.timing.clock) }
 	; The child writes directly to the descriptor. Check delayed I/O before promotion.
 	&if ~ok {
 		; Even a successful tool cannot authorize an incomplete filesystem write.
@@ -80,8 +84,14 @@ define private i1 @build.publish(&ref %Context ~ctx, &ref %Section ~ir, ptr %nam
 	; Rename is the sole operation allowed to replace a prior artifact.
 	&if ~ok {
 		; Successful publication consumes the pending name.
-		&if icmp eq i32 &(@rename(%name, %path)), 0 { &ret true }
+		%renamed = @rename(%name, %path)
+		@timing.stop(~ctx.timing.clock, ~start, &~ctx.timing.publish)
+		; Both rename outcomes have a measured publication interval.
+		&if icmp eq i32 %renamed, 0 { &ret true }
 		@stage.error(&~ctx.diagnostics, &s"output_publish_failed", &s"cannot publish verified bitcode", &s"check the destination path and permissions")
+	} &else {
+		; A failed flush or close still counts, while a failed tool has no start.
+		@timing.stop(~ctx.timing.clock, ~start, &~ctx.timing.publish)
 	}
 	; Cleanup is confined to the name created by mkstemp.
 	&if icmp ne i32 &(@unlink(%name)), 0 {

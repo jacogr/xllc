@@ -36,6 +36,8 @@ Native `expand` currently passes ordinary LLVM through byte for byte. It shares 
 
 Inspection reads the same interface table used by calls. Include constant and enum member names, values and locations in both formats. Retain original type annotations, field order, parameter names and modes, return types and declaration locations. Distinguish declarations from definitions. Report effective LLVM function linkage in text and JSON, including default `external` when omitted. Preserve source order and include `private` helpers. For source globals, show the original name and location plus the storage kind, linkage and declaration status when known. Omit initializers and generated backing globals. A well-delimited body containing an invalid expression should not prevent inspection. Report structural or header errors that prevent collecting interfaces. Inspection does not certify that the module builds.
 
+Use [`--stats`](driver.md#native-phase-timing) for phase timings on stderr with any native source command. The flag preserves stdout and the ordinary command status, including for JSON reports.
+
 ## Native bitcode builds
 
 Run `xllc build input.xlls -o output.bc` to publish the same module verified by `check`. The output path is required. The driver creates a private file beside the destination and passes its descriptor to `llvm-as`. Only after assembly, synchronization and close succeed does a single rename replace the destination. A failed build removes its pending file and preserves any earlier output. The driver rejects destinations that resolve to the root or an included source.
