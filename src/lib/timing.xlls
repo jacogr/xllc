@@ -9,7 +9,7 @@ declare i32 @clock_gettime(i32, ptr)
 %Timing = &type {
 	clock: i32, start: i64, total: %Duration,
 	load: %Duration, collect: %Duration, resolve: %Duration, expand: %Duration,
-	inspect: %Duration, assemble: %Duration, optimize: %Duration, codegen: %Duration, publish: %Duration
+	inspect: %Duration, assemble: %Duration, optimize: %Duration, codegen: %Duration, link: %Duration, publish: %Duration
 }
 
 ; Clock zero disables collection. Never substitute wall time for a failed read.

@@ -302,6 +302,8 @@ define private i1 @machine.stats(&ref %Json ~out, &ref %Context ~ctx, &ref %Snap
 	&try @machine.duration(&~out, &s"optimize", &~time.optimize)
 	; Host assembly and objects share a single code generation phase.
 	&try @machine.duration(&~out, &s"codegen", &~time.codegen)
+	; Only executable builds attempt a separate link.
+	&try @machine.duration(&~out, &s"link", &~time.link)
 	; Omit skipped publish timing while retaining measured zero.
 	&try @machine.duration(&~out, &s"publish", &~time.publish)
 	; Omit skipped total timing while retaining measured zero.
@@ -392,6 +394,14 @@ define internal i1 @machine.render(&ref %Json ~out, &ref %Context ~ctx, i1 %succ
 			; Successful publication moves the Clang result.
 			&try @json.field.string(&~out, ~space.product, @machine.string(~run.output))
 		}
+		; A linker may remove its output on rejection.
+		&if icmp ne ptr ~space.linked.owned, null {
+			; Preserve the partial or complete path on failure.
+			&try @json.field.string(&~out, &s"executable", @machine.string(~space.linked.owned))
+		} &elif and i1 ~space.published, &(icmp ne i64 ~run.link.count, 0) {
+			; Successful publication moves only the executable.
+			&try @json.field.string(&~out, &s"executable", @machine.string(~run.output))
+		}
 		; Close the artifact map independently of the command envelope.
 		&try @json.end_object(&~out)
 	}
@@ -404,6 +414,20 @@ define internal i1 @machine.render(&ref %Json ~out, &ref %Context ~ctx, i1 %succ
 	&try @diagnostics.json(&~out, &~ctx.sources, &~ctx.diagnostics, %success)
 	; Partial loads retain their published prefix.
 	&try @machine.inputs(&~out, &~ctx)
+	; Explicit objects and archives have paths only, separate from hashed inputs.
+	&if icmp ne i64 ~run.plan.files.len, 0 {
+		; Report distinct canonical paths in first argument order.
+		&try @json.field.array(&~out, &s"link_inputs")
+		~pathIndex: i64 = 0
+		; Repeated arguments are still visible in the actual link argv.
+		&while icmp ult i64 ~pathIndex, ~run.plan.files.len {
+			; The linker alone reads each payload.
+			&try @json.string(&~out, ~run.plan.files.data[~pathIndex])
+			~pathIndex = add i64 ~pathIndex, 1
+		}
+		; End path-only inputs before the invocation records.
+		&try @json.end_array(&~out)
+	}
 	; No attempted process is represented by an empty array.
 	&try @json.field.array(&~out, &s"invocations")
 	; Only the actual process boundary records an invocation.
@@ -419,6 +443,10 @@ define internal i1 @machine.render(&ref %Json ~out, &ref %Context ~ctx, i1 %succ
 				; LLVM emission has its own phase even for unoptimized text.
 				~ok = @machine.tool(&~out, &~run.compile, &~ctx.timing.optimize, %cwd)
 			}
+		}
+		; Emit the linker only when it was actually attempted.
+		&if and i1 ~ok, &(icmp ne i64 ~run.link.count, 0) {
+			~ok = @machine.tool(&~out, &~run.link, &~ctx.timing.link, %cwd)
 		}
 		@free(%cwd)
 		; Release the directory even if JSON construction failed.

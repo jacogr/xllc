@@ -75,6 +75,13 @@ define internal i32 @context.finish(&ref %Context ~ctx, i32 %status) {
 	@free(~ctx.report.data)
 	@buffer.destroy(&~ctx.report.workspace.directory)
 	@buffer.destroy(&~ctx.report.plan.clang)
+	&ref ~files: %LinkFiles = &~ctx.report.plan.files
+	@index.destroy(&~files.paths)
+	; Each unique link path owns a realpath allocation until report serialization.
+	&while icmp ne i64 ~files.len, 0 {
+		~files.len = sub i64 ~files.len, 1
+		@free(~files.data[~files.len].data)
+	}
 	@buffer.destroy(&~ctx.report.executable)
 	@diagnostics.destroy(&~ctx.diagnostics)
 	@module.destroy(&~ctx.module)

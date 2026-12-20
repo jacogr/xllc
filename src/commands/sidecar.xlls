@@ -196,6 +196,18 @@ define private i1 @sidecar.stream(ptr %resolved, i32 %fd) {
 
 ; Check the requested destination against published snapshots and command paths.
 define private i1 @sidecar.safe(&ref %Context ~ctx, %Str %path, ptr %resolved) {
+	; Explicit link inputs can still be pending when source loading fails.
+	~i: i64 = 0
+	; Protect every requested path even on partial input discovery.
+	&while icmp ult i64 ~i, ~ctx.report.plan.linkCount {
+		~arg: ptr(i8) = ~ctx.report.plan.links[~i]
+		; Search flags have no explicit file identity.
+		&if icmp ne i8 ~arg[0], '-' {
+			; Missing inputs must never be created by a report.
+			&try @sidecar.separate(%path, @machine.string(~arg))
+		}
+		~i = add i64 ~i, 1
+	}
 	; The requested root might itself be missing.
 	&try @sidecar.separate(%path, @machine.string(~ctx.report.source))
 	; A failed build can leave an absent output or an earlier artifact.
@@ -224,6 +236,8 @@ define private i1 @sidecar.safe(&ref %Context ~ctx, %Str %path, ptr %resolved) {
 		; Device destinations cannot provide a persistent private report.
 		&if @str.equal(@str.slice(~target, 0, 5), &s"/dev/") { &ret false }
 	}
+	; Canonical link dependencies do not belong to the front-end snapshot table.
+	&try icmp eq i64 &(@index.find(&~ctx.report.plan.files.paths, ~target)), -1
 	&ret icmp eq i64 &(@index.find(&~ctx.inputs.paths, ~target)), -1
 }
 

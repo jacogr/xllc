@@ -23,6 +23,7 @@ The native build planner supports output selection and publishes verified O0 bit
 
 | Invocation | Contract |
 |---|---|
+| `xllc build input.xlls` | Generate an object and link the host executable `input` |
 | `xllc build input.xlls -o build/output.bc` | Expand and assemble verified bitcode |
 | `xllc build input.xlls -O2 -o build/output.s` | Generate optimized host assembly |
 | `xllc build input.xlls -O2 -o build/output.o` | Generate a relocatable host object for external linking |
@@ -44,6 +45,10 @@ Use [`--report PATH`](driver.md#version-1-command-reports) on any native source 
 
 Use [`--stats`](driver.md#native-phase-timing) for phase timings and aggregate source, memory and emission counts on stderr with any native source command. The flag preserves stdout and the ordinary command status, including for JSON reports.
 
+## Native executables
+
+Run `xllc build main.xlls -O2 -o main` to produce a host executable. Add objects and libraries in dependency order, for example `--link-input helper.o -Llib -lmathhelper`. The driver runs Clang separately for code generation and linking. On Darwin, export `SDKROOT="$(xcrun --show-sdk-path)"` if Clang cannot locate the system libraries. See [output and tool selection](driver.md#output-and-tool-selection) for explicit formats and link arguments.
+
 ## Native assembly and objects
 
 Use `xllc build input.xlls --emit=asm` to write `input.s` or `xllc build input.xlls --emit=obj` to write `input.o`. Both run Clang once on the verified module. Link either file externally as shown in the [host output examples](driver.md#output-and-tool-selection).
@@ -52,7 +57,7 @@ Use `xllc build input.xlls --emit=asm` to write `input.s` or `xllc build input.x
 
 Use `xllc build input.xlls -O2 -o output.bc` for optimized bitcode or `xllc build input.xlls -o output.ll` for target-aware LLVM text. Both run Clang on verified bitcode. Use `expand` for raw LLVM without external tools.
 
-Run `xllc build input.xlls -o output.bc` to publish the same module verified by `check`. Alternatively, use `xllc build input.xlls --emit=bc` to write `input.bc` in the working directory. Without a format or destination the planner selects an executable, which requires a later stage. See [output and tool selection](driver.md#output-and-tool-selection) for suffixes, optimization levels and Clang configuration. Each tool writes to a private staging descriptor. The driver renames the final artifact after all stages succeed and the file is synchronized and closed. A failed build preserves any earlier output. Use [`--save-temps`](driver.md#saved-workspaces) to retain the workspace and print its path to stderr on success or failure. The driver rejects destinations that resolve to any source or embedded input.
+Run `xllc build input.xlls -o output.bc` to publish the same module verified by `check`. Alternatively, use `xllc build input.xlls --emit=bc` to write `input.bc` in the working directory. Without a format or destination the planner selects an executable. See [output and tool selection](driver.md#output-and-tool-selection) for suffixes, optimization levels and Clang configuration. Tools write to private staging files. The driver renames the final artifact after all stages succeed and the file is synchronized and closed. A failed build preserves any earlier output. Use [`--save-temps`](driver.md#saved-workspaces) to retain the workspace and print its path to stderr on success or failure. The driver rejects destinations that resolve to any source, embedded input or explicit link input.
 
 ## Native verification
 
