@@ -23,7 +23,7 @@ Create files as their responsibilities appear. Small related routines can share 
 src/
   xllc.xlls          entry point, invocation lifetime and dispatch
   cli.xlls           arguments, options, help and version
-  lib/               libc.xlls, str.xlls, arena.xlls, array.xlls, buffer.xlls, file.xlls
+  lib/               libc.xlls, str.xlls, arena.xlls, array.xlls, buffer.xlls, file.xlls, fmt.xlls
   source/            source.xlls, span.xlls, scanner.xlls, include.xlls
   diagnostics/       diagnostic.xlls, text.xlls, json.xlls
   module/            module.xlls, type.xlls, typedef.xlls, functions.xlls, collect.xlls, resolve.xlls
@@ -93,6 +93,14 @@ After any operation that can grow an array, reacquire element addresses from its
 
 For balanced parameter and field lists, count elements with the shared scanner, allocate the exact array and fill it on a second traversal. Treat an empty list as zero elements and ignore a permitted final comma. For unpredictable counts, a reusable scratch array can be copied into the arena once complete.
 
+## Slice formatting
+
+Introduce `src/lib/fmt.xlls` in I5 and use it in the human diagnostic renderer. Keep it independent of compiler state, source maps and LLVM. `@fmt.write` appends to a caller-owned `%Buffer` using a compiler-authored `%Str` template, a borrowed `&ref [%Str]` argument view and an explicit count. Provide `@fmt.write1` through `@fmt.write4` with fixed local argument arrays. No variadic ABI or bootstrap extensions are needed.
+
+Replace only exact `{}` pairs, in order. Copy all other bytes unchanged. Insert arguments by length without rescanning them, even when they contain braces or embedded zeroes. Pass a literal `{}` as an argument when needed. A placeholder count mismatch is an internal invariant failure. Convert numbers separately and keep JSON escaping in the JSON renderer.
+
+Exercise a diagnostic such as `expected '{}', found '{}'`, verbatim arguments, ordinary braces and both mismatch directions. Later emission helpers can format a generated line under one source origin. Mixed-origin instructions still need separate mapped writes.
+
 ## Ordered declaration index
 
 Use one append-only array of `%Decl` in expanded source order. The array index is the declaration ID. Keep the original name slice including its sigil, full source span, kind and two nullable typed pointers. Allocate function and named type records in the arena. Each carries its declaration ID for access to the name and location after array growth.
@@ -144,7 +152,7 @@ Start I1 after [B11](https://github.com/jacogr/xllc/issues/25). Each row builds 
 | [I2](https://github.com/jacogr/xllc/issues/27) | Slices and strings | Compare by content, slice and search length-delimited bytes including empty input. |
 | [I3](https://github.com/jacogr/xllc/issues/28) | Arena, shared array growth and growable buffer | Grow without losing content, guard size arithmetic and release owned storage. |
 | [I4](https://github.com/jacogr/xllc/issues/29) | File I/O, source storage and spans | Read a file and map offsets to lines and columns, including EOF. |
-| [I5](https://github.com/jacogr/xllc/issues/30) | Diagnostic records and text rendering | Locate and underline the offending text, explain the error and give a supported correction. |
+| [I5](https://github.com/jacogr/xllc/issues/30) | Diagnostic records, slice formatting and text rendering | Format messages from borrowed arguments. Locate and underline the offending text, explain the error and give a supported correction. |
 | [I6](https://github.com/jacogr/xllc/issues/31) | Shared scanner | Handle quotes, comments, nested delimiters and multiline constructs. Locate unmatched openers. |
 | [I7](https://github.com/jacogr/xllc/issues/32) | Source inclusion | Traverse shared and cyclic dependencies once in order. Preserve file locations and report missing dependencies with their include chain. |
 | [I8](https://github.com/jacogr/xllc/issues/33) | Module index | Index definitions, declarations, constants and ordered enum members. Skip balanced bodies containing invalid expressions. |

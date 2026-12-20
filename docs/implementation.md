@@ -99,6 +99,7 @@ Share module preparation and emission across `expand`, `check` and `build`. Keep
 
 ## Deferred decisions
 
+- Explore array argument shorthand such as `@fmt.write(&~out, %format, [%a, %b])` for an adjacent view and count. A possible lowering fills a temporary fixed array left to right and passes its base and length for the call. Settle empty arrays, inference and lifetime rules before adopting syntax. I5 uses explicit wrappers.
 - Defer `&alignof`, `&offsetof`, value-based size queries, language-level test discovery and native linking in the compiler driver.
 - Revisit `&defer` with explicit scope exits and cleanup ordering. Ownership transfer, borrowing and lifetime checks need their own semantics. `&ref` currently makes no such promises.
 - Revisit `&for`, `&switch` and short-circuit conditions against real scanner or dispatch code. Use `&while true` for unconditional loops. Leave implicit dereferencing, slice ranges and bounds checks out of the initial subset.
