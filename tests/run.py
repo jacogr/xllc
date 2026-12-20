@@ -12,7 +12,7 @@ import subprocess
 import sys
 import tempfile
 
-from reproduction import compiler_root, native_reproduction
+from reproduction import compiler_root, native_fixpoint, native_reproduction
 
 
 compiler = os.environ.get("COMPILER", "bootstrap/xllc.py")
@@ -2782,6 +2782,14 @@ exec "$INTERPRETER" "$@"
 				# Exercise the linked compiler without running the separate fixpoint comparison.
 				sys.exit(f"native_bootstrap: invalid compiler {name}: {result}")
 
+		# A failed first link never reaches the comparison harness.
+		record = root / "build/bootstrap/record.json"
+		record.write_text('{"previous": true}\n')
+		failed = subprocess.run([*args, "CLANG=false"], cwd=root, env=env, capture_output=True, timeout=120)
+		if not failed.returncode or record.exists():
+			# A prior success must not describe a partially rebuilt generation.
+			sys.exit(f"native_bootstrap: stale comparison after link failure: {failed}")
+
 
 def native_cli():
 	"""Check the native driver's exit status and keep both output streams distinct."""
@@ -2837,7 +2845,7 @@ def main():
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
 			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi,
-			native_bootstrap, native_reproduction):
+			native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
 			continue

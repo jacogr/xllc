@@ -26,6 +26,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y llvm-18 clang-18
+      # Exercise the native rebuild before any ordinary compiler exists.
+      - run: make test TEST=native_fixpoint
       - run: make
       - run: make test TEST=native_cli
 
