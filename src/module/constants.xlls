@@ -96,8 +96,6 @@ define private i1 @constant.fixed(&ref %FunctionEmitter ~work, &ref %Type ~typ) 
 		~parser: %Type.Parser = @type.init(~work.inputs.sources, ~work.inputs.diagnostics, &~work.arena)
 		&ret @type.qualified_pointer(&~parser, ~typ.span)
 	}
-	; Arrays, vectors and packed records carry their element separately.
-	&if icmp ne ptr ~typ.element, null { &ret @constant.fixed(&~work, ~typ.element) }
 	~i: i64 = 0
 	; Managed names expose their resolved fields. LLVM owns native definitions.
 	&if icmp eq i32 ~typ.kind, &Type.Named {
@@ -124,10 +122,10 @@ define private i1 @constant.fixed(&ref %FunctionEmitter ~work, &ref %Type ~typ) 
 		~work.layout_state[%id] = 2
 		&ret true
 	}
-	; Anonymous structures carry ordered members directly.
+	; Check every by-value child of an array, vector or aggregate.
 	&while icmp ult i64 ~i, ~typ.len {
 		; The parent stride depends on every member.
-		&try @constant.fixed(&~work, &~typ.members[~i])
+		&try @constant.fixed(&~work, &~typ.children[~i])
 		~i = add i64 ~i, 1
 	}
 	&ret true

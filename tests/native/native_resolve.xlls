@@ -27,12 +27,12 @@ define private i1 @test.identities(&ref %Module ~module) {
 	; Absence of managed fields does not imply a missing definition.
 	&try ~raw[].native
 	; Resolve an erased pointer to a later definition.
-	&try icmp eq ptr ~node[].fields[0].typ.element[].identity, ~link
+	&try icmp eq ptr ~node[].fields[0].typ.children[].identity, ~link
 	; Resolve the reverse edge back to the original arena record.
-	&try icmp eq ptr ~link[].fields[0].typ.element[].identity, ~node
+	&try icmp eq ptr ~link[].fields[0].typ.children[].identity, ~node
 	; The array spelling changes without losing its symbolic count span.
 	&try @str.equal(~node[].fields[1].typ.llvm, &s"[4 x ptr]")
-	&ret icmp eq ptr ~node[].fields[1].typ.element[].element[].identity, ~raw
+	&ret icmp eq ptr ~node[].fields[1].typ.children[].children[].identity, ~raw
 }
 
 ; Decoded lookup preserves spelling, namespaces and unnamed slot identity.
@@ -61,6 +61,39 @@ define private i1 @test.names(&ref %Module ~module) {
 	&try @type.equal(~args[3].expected, ~args[4].expected)
 	; Escape decoding also applies to the definition side of type lookup.
 	&ret icmp eq ptr ~args[5].typ.identity, &(@module.find_type(&~module, &s"%\22Quoted\22"))
+}
+
+; Compare wrapper identity after the declaration array and parser scratch grew.
+define private i1 @test.wrappers(&ref %Module ~module) {
+	~fn: ptr(%Function) = @module.find_function(&~module, &s"@wrappers")
+	; Borrow only a complete parameter array.
+	&try icmp ne ptr ~fn, null
+	; Every comparison below uses an ordered parameter pair.
+	&try icmp eq i64 ~fn[].count, 9
+	~args: ptr(%Parameter) = ~fn[].args
+	&ref ~packed: %Type = &~args[0].typ
+	; A packed record wraps one ordinary inline struct.
+	&try icmp eq i32 ~packed.kind, &Type.Packed
+	; Its child count is independent of the inner field count.
+	&try icmp eq i64 ~packed.len, 1
+	; The wrapper itself has no numeric extent.
+	&try icmp eq ptr ~packed.sequence, null
+	; Keep the inner braces as a separate occurrence.
+	&try icmp eq i32 ~packed.children[0].kind, &Type.Aggregate
+	; Resolve a forward symbolic count through both layers.
+	&try @str.equal(~packed.llvm, &s"<{ [4 x ptr] }>")
+	; Leading zeros and compact separators do not change the resolved extent.
+	&try @type.equal(&~packed, ~args[1].expected)
+	; The same child under ordinary outer braces is a different constructor.
+	&if @type.equal(&~packed, ~args[2].expected) { &ret false }
+	; Pointer annotations remain strict below a packed array.
+	&if @type.compatible(&~packed, ~args[3].expected) { &ret false }
+	; An unequal resolved array count must survive the outer wrappers.
+	&if @type.equal(&~packed, ~args[4].expected) { &ret false }
+	; A vector cannot substitute for an array of the same element and count.
+	&if @type.equal(~args[5].expected, ~args[6].expected) { &ret false }
+	; Reordering the same two member types changes the aggregate.
+	&ret xor i1 &(@type.equal(~args[7].expected, ~args[8].expected)), true
 }
 
 ; Compare the same pointer pair at the outermost level and nested in another type.
@@ -112,20 +145,20 @@ define private i1 @test.stable(&ref %Context ~ctx, &ref %Function ~fn) {
 	; Inspection can recover the original annotation and length use site.
 	&try @str.equal(@span.bytes(&~ctx.sources, ~value.typ.span), &s"[&Size.Count x ptr(%Link)]")
 	; The replacement must not move or overwrite the count token.
-	&try @str.equal(@span.bytes(&~ctx.sources, ~value.typ.count), &s"&Size.Count")
+	&try @str.equal(@span.bytes(&~ctx.sources, ~value.typ.sequence[].count), &s"&Size.Count")
 	; ABI and expected type both refer to the finalized value.
 	&try icmp eq ptr ~value.expected, &~value.typ
 	; The emitted argument reuses the lowered array spelling.
 	&try @str.equal(~value.abi, &s"[4 x ptr]")
 	; Object references point to the whole resolved array.
-	&try icmp eq ptr ~fn.args[1].expected[].element, &~fn.args[1].typ
+	&try icmp eq ptr ~fn.args[1].expected[].children, &~fn.args[1].typ
 	; A direct reference retains ptr even after length resolution.
 	&try @str.equal(~fn.args[1].abi, &s"ptr")
 	; A reference view points directly at the finalized element.
-	&try icmp eq ptr ~fn.args[2].expected[].element, ~fn.args[2].typ.element
+	&try icmp eq ptr ~fn.args[2].expected[].children, ~fn.args[2].typ.children
 	; The two distinct source forms expose equal address expectations here.
 	&try @type.equal(~fn.args[1].expected, ~fn.args[2].expected)
-	&ret @str.equal(~fn.args[2].expected[].element[].llvm, &s"[5 x i8]")
+	&ret @str.equal(~fn.args[2].expected[].children[].llvm, &s"[5 x i8]")
 }
 
 ; A supplied path requests resolution alone for diagnostics and compiler smoke tests.
@@ -156,6 +189,8 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	&if !@test.names(&~ctx.module) { &ret @context.finish(&~ctx, 11) }
 	; Check strict comparison separately from assignment.
 	&if !@test.compare(&~ctx.module) { &ret @context.finish(&~ctx, 6) }
+	; Nested wrappers must preserve both constructor and child identity.
+	&if !@test.wrappers(&~ctx.module) { &ret @context.finish(&~ctx, 12) }
 	; Capture a borrowed spelling before requesting a second read.
 	%bytes = ~fn[].result.llvm.data
 	; The first reader sees fully resolved types.

@@ -22,6 +22,7 @@ define private i1 @inspect.json.type(&ref %Json ~out, &ref %Sources ~files, &ref
 	; Use the exact original spelling boundaries before lowering.
 	&try @json.range(&~out, &s"range", ~typ.span)
 	~kind: %Str = &s"native"
+	%wrapper = or i1 &(icmp eq i32 ~typ.kind, &Type.Vector), &(icmp eq i32 ~typ.kind, &Type.Packed)
 	; A named reference stops at the defining name, including its sigil.
 	&if icmp eq i32 ~typ.kind, &Type.Named {
 		~kind = &s"named"
@@ -44,7 +45,7 @@ define private i1 @inspect.json.type(&ref %Json ~out, &ref %Sources ~files, &ref
 		} &elif icmp eq i32 ~typ.kind, &Type.View {
 			; Only a direct reference can introduce a count-free view.
 			~kind = &s"view"
-		} &elif icmp eq i32 ~typ.kind, &Type.Aggregate {
+		} &elif or i1 %wrapper, &(icmp eq i32 ~typ.kind, &Type.Aggregate) {
 			; Preserve native vector and packed structure syntax.
 			~kind = &s"aggregate"
 		}
@@ -62,18 +63,18 @@ define private i1 @inspect.json.type(&ref %Json ~out, &ref %Sources ~files, &ref
 		}
 	}
 	; Counts can exceed the precision of a JSON consumer's number type.
-	&if icmp ne i64 ~typ.extent.len, 0 {
+	&if icmp ne ptr ~typ.sequence, null {
 		; Use the resolved decimal digits even for symbolic counts.
-		&try @json.field.string(&~out, &s"count", ~typ.extent)
+		&try @json.field.string(&~out, &s"count", ~typ.sequence[].extent)
 		; Select the original count token without parsing the spelling.
-		&try @json.range(&~out, &s"count_range", ~typ.count)
+		&try @json.range(&~out, &s"count_range", ~typ.sequence[].count)
 	}
 	; Only wrappers with a known element expose a child descriptor.
-	&if icmp ne ptr ~typ.element, null {
+	&if and i1 &(icmp ne i64 ~typ.len, 0), &(icmp ne i32 ~typ.kind, &Type.Aggregate) {
 		; The child owns its own range inside the wrapper.
 		&try @json.key(&~out, &s"element")
 		; Preserve nested pointer and array annotations.
-		&try @inspect.json.type(&~out, &~files, &~module, ~typ.element)
+		&try @inspect.json.type(&~out, &~files, &~module, ~typ.children)
 	} &elif icmp eq i32 ~typ.kind, &Type.Aggregate {
 		; Inline structure elements have types without field names.
 		&try @json.field.array(&~out, &s"members")
@@ -81,7 +82,7 @@ define private i1 @inspect.json.type(&ref %Json ~out, &ref %Sources ~files, &ref
 		; Preserve the order of anonymous members, including an empty struct.
 		&while icmp ult i64 ~i, ~typ.len {
 			; Stop at any named reference inside the aggregate.
-			&try @inspect.json.type(&~out, &~files, &~module, &~typ.members[~i])
+			&try @inspect.json.type(&~out, &~files, &~module, &~typ.children[~i])
 			~i = add i64 ~i, 1
 		}
 		; Close the member sequence before the type object.

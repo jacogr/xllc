@@ -45,18 +45,9 @@ define internal i1 @value.check(&ref %FunctionEmitter ~work, %Span %site, ptr(%T
 ; A reference view already points at its first element. Other objects acquire
 ; a single pointer layer when their address is used as a value.
 define private i1 @storage.pointer(&ref %FunctionEmitter ~work, &ref %Storage ~object, %Span %site, &ref %Value ~out) {
-	~out.type = @arena.alloc(&~work.arena, 1, &sizeof(%Type))
-	; The pointer occurrence may outlive this operand through an SSA snapshot.
-	&try icmp ne ptr ~out.type, null
-	~out.type[] = zeroinitializer
-	~out.type[].kind = &Type.Pointer
-	~out.type[].llvm = &s"ptr"
-	~out.type[].element = ~object.type
-	~out.type[].span = %site
-	; Views have no independently loadable aggregate representation.
-	&if icmp eq i32 ~object.type[].kind, &Type.View { ~out.type[].element = ~object.type[].element }
+	~out.type = @type.address(&~work.arena, ~object.type, %site)
 	~out.value = ~object.address
-	&ret true
+	&ret icmp ne ptr ~out.type, null
 }
 
 ; Reserve the requested destination for the last GEP or the final load.
@@ -81,7 +72,7 @@ define internal i1 @storage.finish(&ref %FunctionEmitter ~work, &ref %Storage ~o
 		&if icmp eq i64 %dest.len, 0 { &ret true }
 		; An indexed address already has its requested name.
 		&if @str.equal(~object.address, %dest) { &ret true }
-		~element = ~out.type[].element
+		~element = ~out.type[].children
 	} &else {
 		; A whole view cannot be read as a value.
 		&if icmp eq i32 ~object.type[].kind, &Type.View {

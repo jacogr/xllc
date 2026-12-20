@@ -30,9 +30,13 @@ define private i1 @test.view(&ref %Context ~ctx) {
 	&try icmp eq i32 ~view.kind, &Type.View
 	; Empty llvm distinguishes a reference view from a fixed array.
 	&try icmp eq i64 ~view.llvm.len, 0
+	; Views retain one child without allocating count metadata.
+	&try icmp eq i64 ~view.len, 1
+	; An absent sequence distinguishes a view from a fixed array.
+	&try icmp eq ptr ~view.sequence, null
 	; Its element is an annotated pointer to a forward named occurrence.
-	&try icmp eq i32 ~view.element[].kind, &Type.Pointer
-	&ret @str.equal(~view.element[].element[].llvm, &s"%Later")
+	&try icmp eq i32 ~view.children[].kind, &Type.Pointer
+	&ret @str.equal(~view.children[].children[].llvm, &s"%Later")
 }
 
 ; Inspect roots only after collection has reused and destroyed its scratch buffer.
@@ -53,18 +57,26 @@ define private i1 @test.fields(&ref %Context ~ctx) {
 	&try @str.equal(~links.llvm, &s"[2x ptr]")
 	; The array retains two pointer layers before reaching the recursive name.
 	&try icmp eq i32 ~links.kind, &Type.Array
+	; An array stores one type occurrence regardless of its extent.
+	&try icmp eq i64 ~links.len, 1
+	; A counted wrapper owns its source count and resolved digits.
+	&try icmp ne ptr ~links.sequence, null
 	; Only the numeric token belongs to the compact count.
-	&try @str.equal(@span.bytes(&~ctx.sources, ~links.count), &s"2")
+	&try @str.equal(@span.bytes(&~ctx.sources, ~links.sequence[].count), &s"2")
 	; The immediate element remains annotated after erasure.
-	&try icmp eq i32 ~links.element[].kind, &Type.Pointer
+	&try icmp eq i32 ~links.children[].kind, &Type.Pointer
+	; An annotated pointer carries a child but no sequence metadata.
+	&try icmp eq ptr ~links.children[0].sequence, null
 	; A second dereference still has its own pointer descriptor.
-	&try icmp eq i32 ~links.element[].element[].kind, &Type.Pointer
+	&try icmp eq i32 ~links.children[].children[].kind, &Type.Pointer
 	; Stop at the name rather than recursively expanding the definition.
-	&try icmp eq i32 ~links.element[].element[].element[].kind, &Type.Named
+	&try icmp eq i32 ~links.children[].children[].children[].kind, &Type.Named
 	; Raw opaque pointers have a known kind with no element annotation.
 	&try icmp eq i32 ~node[].fields[0].typ.kind, &Type.Pointer
+	; The zero child count keeps pointer equality strict below other wrappers.
+	&try icmp eq i64 ~node[].fields[0].typ.len, 0
 	; A plain pointer cannot manufacture an implicit pointee.
-	&try icmp eq ptr ~node[].fields[0].typ.element, null
+	&try icmp eq ptr ~node[].fields[0].typ.children, null
 	; Preserve packed struct braces, separators and nested array spacing.
 	&try @str.equal(~node[].fields[2].typ.llvm, &s"<{ i32, [4 x ptr] }>")
 	; Fixed vector wrappers also erase nested pointer annotations.
@@ -72,9 +84,9 @@ define private i1 @test.fields(&ref %Context ~ctx) {
 	; A symbolic count stays pending even if the key exists later in this module.
 	&try icmp eq i64 ~node[].fields[4].typ.llvm.len, 0
 	; Preserve the full qualified key with its ampersand.
-	&try @str.equal(@span.bytes(&~ctx.sources, ~node[].fields[4].typ.count), &s"&Size.Count")
+	&try @str.equal(@span.bytes(&~ctx.sources, ~node[].fields[4].typ.sequence[].count), &s"&Size.Count")
 	; A forward name retains its own source spelling until I11.
-	&try @str.equal(~node[].fields[4].typ.element[].llvm, &s"%Later")
+	&try @str.equal(~node[].fields[4].typ.children[].llvm, &s"%Later")
 	; Preserve interior comments around a changed element.
 	&try @str.equal(~node[].fields[5].typ.llvm, &s"[3 x ; item\0A ptr]")
 	; Untouched native syntax should still point directly at its source.

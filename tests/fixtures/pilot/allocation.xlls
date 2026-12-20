@@ -11,7 +11,8 @@ define private i1 @pilot.create(&ref %Type.Parser ~parser, &ref %Parameter ~arg)
 	&try @arena.create(~parser.arena, &~arg.expected)
 	~arg.expected[] = zeroinitializer
 	~arg.expected[].kind = &Type.Pointer
-	~arg.expected[].element = &~arg.typ
+	~arg.expected[].len = 1
+	~arg.expected[].children = &~arg.typ
 	&ret true
 }
 
@@ -24,9 +25,11 @@ define private i1 @pilot.arena(&ref %Arena ~arena) {
 	&try @pilot.create(&~parser, &~arg)
 	%old = ~arg.expected
 	; The descriptor and its default fields must survive the following failures.
-	&try icmp eq ptr %old[].element, &~arg.typ
-	; A fresh descriptor must have no aggregate members.
-	&try icmp eq ptr %old[].members, null
+	&try icmp eq ptr %old[].children, &~arg.typ
+	; A pointer has one child and no counted sequence metadata.
+	&try icmp eq i64 %old[].len, 1
+	; Zero initialization must clear the optional record pointer.
+	&try icmp eq ptr %old[].sequence, null
 	%used = ~arena.head[].used
 	&ref ~empty: ptr([0 x i8]) = &~arg.expected
 	&ref ~wide: ptr(<4 x i32>) = &~arg.expected
