@@ -28,7 +28,7 @@
 %Symbols = &type { data: ptr(%Symbol), len: i64, cap: i64, keys: %Index }
 %Module = &type {
 	data: ptr(%Decl), len: i64, cap: i64, names: %Index,
-	symbols: %Symbols, global_depth: i64
+	symbols: %Symbols, global_depth: i64, resolved: i1
 }
 
 ; Resolve a managed spelling to the first occurrence, or -1 on absence.
@@ -61,6 +61,8 @@ define internal i64 @module.find_symbol(&ref %Module ~module, %Str %key) {
 ; The caller supplies syntax spans and fills the typed record before further growth.
 define internal i1 @module.add(&ref %Module ~module, &ref %Arena ~arena, i32 %kind,
 	%Str %name, %Span %name_span, %Span %full, %Span %header, %Span %body) {
+	; Published interfaces must never become stale through later insertion.
+	&if ~module.resolved { &ret false }
 	; Reserve before publishing either the ordered record or the lookup ID.
 	&try @array.reserve(&~module.data, &~module.cap, ~module.len, 1, &sizeof(%Decl))
 	~item: %Decl = zeroinitializer
