@@ -8,7 +8,7 @@
 &include "../source/span.xlls"
 
 ; Resolve the file ID afresh and print byte coordinates in editor order.
-define private i1 @text.position(&ref %Buffer ~out, &ref %Sources ~files, i32 %file, &unpack %Location %loc) {
+define internal i1 @text.position(&ref %Buffer ~out, &ref %Sources ~files, i32 %file, &unpack %Location %loc) {
 	%id = zext i32 %file to i64
 	; Treat braces in paths as data.
 	&try icmp eq i32 &(@fmt.write1(&~out, &s"{}:", ~files.data[%id].path)), &Fmt.Ok

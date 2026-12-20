@@ -718,17 +718,106 @@ def native_resolve():
 			sys.exit(f"native_resolve: unexpected conflict for {second!r}: {result}")
 
 
+def native_inspect():
+	"""Run only the native executable with no LLVM tools on the search path."""
+	driver = build / "xllc"
+	env = {**os.environ, "PATH": str(build / "no-tools"), "LLVM_BIN": str(build / "no-tools")}
+
+	def inspect(path):
+		"""Collect the inventory and diagnostics independently for each invocation."""
+		return subprocess.run([driver, "inspect", path], env=env, capture_output=True, timeout=15)
+
+	result = inspect("src/xllc.xlls")
+	if result.returncode or result.stderr:
+		# Self-inspection should succeed without compiler or assembler diagnostics.
+		sys.exit(f"native_inspect: compiler root failed: {result.stderr!r}")
+	for source, entry in (
+		("lib/libc.xlls", "declare external @strcmp -> i32"),
+		("lib/buffer.xlls", "&type %Buffer"),
+		("lib/buffer.xlls", "define internal @buffer.append -> i1"),
+		("module/type.xlls", "Type.Pointer = 2"),
+		("cli.xlls", "&const Status.Usage = 2"),
+		("cli.xlls", "define private @cli.usage -> i32"),
+		("xllc.xlls", "define external @main -> i32"),
+	):
+		# Check the originating file without pinning compiler line numbers.
+		path = str((Path("src") / source).resolve()).encode() + b":"
+		rows = [row for row in result.stdout.splitlines() if row.lstrip().startswith(path) and row.endswith(entry.encode())]
+		if len(rows) != 1:
+			# Shared includes must appear exactly once.
+			sys.exit(f"native_inspect: expected one {entry!r} in {source}, got {rows!r}")
+
+	root = (build / "inspect.xlls").resolve()
+	child = (build / "inspect-child.xlls").resolve()
+	root.write_text(
+		"&const Width = 4\n"
+		'&include "inspect-child.xlls"\n'
+		"@data = global i8 0\n"
+		"define ptr(%Pair) @main(i8 %a, i32 ~n, &ref [i8] ~data, &unpack %Pair %p) {\n"
+		"  invalid &Missing\n}\n"
+	)
+	child.write_text(
+		"&enum Code { Base = 8, Next }\n"
+		"%Raw = type opaque\n"
+		"%Pair = &type { left: ptr(%Raw), right: [&Width x i8] }\n"
+		"declare i32 @external(ptr, ...)\n"
+		"define internal void @helper() { ret void }\n"
+		"define private void @local() { ret void }\n"
+	)
+	expected = (
+		f"{root}:1:8  &const Width = 4\n"
+		f"{child}:1:7  &enum Code\n"
+		f"  {child}:1:14  Code.Base = 8\n"
+		f"  {child}:1:24  Code.Next = 9\n"
+		f"{child}:2:1  %Raw = type opaque\n"
+		f"{child}:3:1  &type %Pair\n"
+		f"  {child}:3:17  field left: ptr(%Raw)\n"
+		f"  {child}:3:34  field right: [&Width x i8]\n"
+		f"{child}:4:13  declare external @external -> i32\n"
+		f"  {child}:4:23  param ordinary ptr\n"
+		"  ...\n"
+		f"{child}:5:22  define internal @helper -> void\n"
+		f"{child}:6:21  define private @local -> void\n"
+		f"{root}:4:19  define external @main -> ptr(%Pair)\n"
+		f"  {root}:4:25  param ordinary i8 %a\n"
+		f"  {root}:4:32  param mutable i32 ~n\n"
+		f"  {root}:4:40  param &ref [i8] ~data\n"
+		f"  {root}:4:57  param &unpack %Pair %p\n"
+	)
+	result = inspect(root)
+	if result.returncode or result.stderr or result.stdout != expected.encode():
+		# Exact rows check locations, interleaved includes and skipped body expressions.
+		sys.exit(f"native_inspect: unexpected inventory: {result}")
+	# A read-only stdout descriptor forces a write error without a broken pipe.
+	with open(os.devnull, "rb") as readonly:
+		result = subprocess.run([driver, "inspect", root], env=env, stdout=readonly, stderr=subprocess.PIPE, timeout=15)
+	if result.returncode != 1 or b"cannot write inspection output" not in result.stderr:
+		# A complete inventory in memory cannot mask a stream failure.
+		sys.exit(f"native_inspect: unexpected write failure: {result}")
+	bad = build / "inspect-invalid.xlls"
+	for header, message in (
+		("define void @bad(&ref i8 %x) {}", b":2:26: error: expected mutable reference binding"),
+		("declare ptr(%Absent) @bad()", b":2:13: error: unknown named type"),
+	):
+		# Neither collection nor resolution errors may leak an inventory prefix.
+		bad.write_text("&const Before = 1\n" + header + "\n")
+		result = inspect(bad)
+		if result.returncode != 1 or result.stdout or message not in result.stderr or b"help:" not in result.stderr:
+			# Require a source diagnostic on stderr and a failing exit status.
+			sys.exit(f"native_inspect: unexpected failure for {header!r}: {result}")
+
+
 def native_cli():
 	"""Check the native driver's exit status and keep both output streams distinct."""
 	driver = build / "xllc"
-	for option, expected in (("--help", (b"Usage: xllc", b"--help", b"--version")),
+	for option, expected in (("--help", (b"Usage: xllc", b"inspect input.xlls", b"--help", b"--version")),
 			("--version", (b"xllc ", b"."))):
 		# Each standalone option must produce its own response on stdout alone.
 		result = subprocess.run([driver, option], capture_output=True)
 		if result.returncode or result.stderr or not all(part in result.stdout for part in expected):
 			# Include both streams so linker or runtime failures remain visible.
 			sys.exit(f"native_cli: unexpected {option} response: {result}")
-	for args in ([], ["--unknown"], ["--help", "--version"]):
+	for args in ([], ["--unknown"], ["--help", "--version"], ["inspect"], ["inspect", "a", "b"], ["inspect", "--unknown"]):
 		# Cover missing, unknown and excess arguments before any successful dispatch.
 		result = subprocess.run([driver, *args], capture_output=True)
 		if result.returncode <= 0 or result.stdout or b"Usage: xllc" not in result.stderr:
@@ -745,7 +834,7 @@ def main():
 			control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
 			constants, constants_errors, native_cli, native_str, native_storage, native_source,
 			native_fmt, native_diagnostic, native_scanner, native_index, native_include, native_module,
-			native_types, native_functions, native_resolve):
+			native_types, native_functions, native_resolve, native_inspect):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
 			continue

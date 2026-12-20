@@ -5,7 +5,7 @@
 &include "diagnostics/text.xlls"
 &include "lib/arena.xlls"
 &include "lib/buffer.xlls"
-&include "lib/libc.xlls"
+&include "lib/file.xlls"
 &include "module/module.xlls"
 &include "source/include.xlls"
 &include "source/source.xlls"
@@ -23,15 +23,7 @@ define private i1 @context.report(&ref %Context ~ctx, &ref %Buffer ~out) {
 		&try @text.render(&~out, &~ctx.sources, ~ctx.diagnostics.data[~i])
 		~i = add i64 ~i, 1
 	}
-	~sent: i64 = 0
-	; Empty invocations never touch stderr.
-	&while icmp ult i64 ~sent, ~out.len {
-		%n = @write(2, &~out.data[~sent], &(sub i64 ~out.len, ~sent))
-		; Stop on error or lack of progress instead of retrying forever.
-		&try icmp sgt i64 %n, 0
-		~sent = add i64 ~sent, %n
-	}
-	&ret true
+	&ret @file.write_all(2, @buffer.view(&~out))
 }
 
 ; Consume the invocation on both success and failure, preserving usage status.
