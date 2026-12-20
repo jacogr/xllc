@@ -101,6 +101,8 @@ Share module preparation and emission across `expand`, `check` and `build`. Keep
 
 ## Deferred decisions
 
+- After self-hosting, explore receiver shorthand for repeated first arguments such as `&~json` in `@json.field.string(&~json, &s"name", %name)`. Reuse known signatures and preserve explicit call semantics, including single evaluation. Leave syntax and name lookup open. I12b uses ordinary calls.
+
 - Before V1, weigh a limited OS-only guard on includes against the two explicit roots. A provisional single-line `&cfg(os = "darwin") &include "lib/platform/darwin.xlls"` lets the bootstrap reuse the existing include matcher. Restrict it to known OS names and skip disabled files before opening or registering them. Both compilers must agree on the selected OS when expanding themselves. Native builds can default to the host while host and compilation target coincide. Keep explicit roots unless both implementations stay small.
 - Defer wider `&cfg` support until after self-hosting. Consider architecture and ABI selectors and whole declarations, constants and definitions. Evaluate against the compilation target and exclude disabled items before indexing, resolution, inspection and emission.
 
