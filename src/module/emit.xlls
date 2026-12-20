@@ -10,6 +10,7 @@
 &include "../source/span.xlls"
 &include "functions.xlls"
 &include "module.xlls"
+&include "type.xlls"
 
 ; Stop at the first unimplemented construct instead of publishing extended IR.
 define private i1 @emit.unsupported(&ref %Diagnostics ~items, %Span %site) {
@@ -27,9 +28,23 @@ define private i1 @emit.native_list(%Str %before) {
 	&ret @str.equal(%before, &s"within")
 }
 
+; Identify the start of a call result at instruction depth. Nested attribute
+; arguments and explicit function type components cannot supply a callee.
+define private i1 @emit.result(%Str %word, i8 %byte) {
+	; Aggregate and named results are complete units at this depth.
+	&if icmp ne i64 &(@str.find_byte(&s"%[{<", %byte)), -1 { &ret true }
+	; Pointer results can be followed by an address space.
+	&if @str.equal(%word, &s"ptr") { &ret true }
+	; Special native results can occur on intrinsic and target-specific calls.
+	&if @str.equal(%word, &s"token") { &ret true }
+	; Target extension types carry their own parenthesized arguments.
+	&if @str.equal(%word, &s"target") { &ret true }
+	&ret @type.scalar(%word)
+}
+
 ; Check only syntax that needs rewriting. Leave ordinary opcodes, attributes,
 ; strings, quoted identifiers and native calls to LLVM.
-define private i1 @emit.check(&ref %Context ~ctx, &ref %Scanner ~scan, i1 %body) {
+define private i1 @emit.check(&ref %Sources ~files, &ref %Scanner ~scan, i1 %body) {
 	~token: %Token
 	~before: %Str = zeroinitializer
 	~previous: %Str = zeroinitializer
@@ -38,6 +53,7 @@ define private i1 @emit.check(&ref %Context ~ctx, &ref %Scanner ~scan, i1 %body)
 	~call: i1 = false
 	~line: i1 = true
 	~native: i1 = false
+	~result: i1 = false
 	; A balanced candidate can contain arbitrary nested operands.
 	&while true {
 		; The shared scanner keeps quoted punctuation and comments inert.
@@ -71,22 +87,29 @@ define private i1 @emit.check(&ref %Context ~ctx, &ref %Scanner ~scan, i1 %body)
 		&if and i1 ~call, &(icmp eq i8 %byte, '(') {
 			&ret @emit.unsupported(~scan.diagnostics, ~site)
 		}
-		%word = @span.bytes(&~ctx.sources, ~token.span)
+		%word = @span.bytes(&~files, ~token.span)
 		; A native call can split its return type and callee across lines.
 		&if or i1 &(@str.equal(%word, &s"call")), &(or i1 &(@str.equal(%word, &s"invoke")), &(@str.equal(%word, &s"callbr"))) {
 			~native = true
+			~result = false
 		}
 		%assignment = @str.equal(~previous, &s"=")
 		%start = or i1 &(@str.equal(~previous, &s"{")), &(@str.equal(~previous, &s":"))
 		%standalone = or i1 %start, &(and i1 ~line, &(xor i1 ~native, true))
 		~call = and i1 &(icmp eq i8 %byte, '@'), &(or i1 %assignment, %standalone)
-		; Neither a direct target nor inline assembly needs another callee.
-		&if or i1 &(icmp eq i8 %byte, '@'), &(@str.equal(%word, &s"asm")) {
-			~native = false
-		} &elif and i1 ~local, &(icmp eq i8 %byte, '(') {
-			; A named return type can precede an explicit function type group.
-			; An indirect local callee ends the pending call instead.
-			&if icmp eq ptr &(@module.find_type(&~ctx.module, ~previous)), null { ~native = false }
+		; Count an opener at its parent depth, ignoring nested type arguments.
+		%outer = add i64 1, &(zext i1 &(icmp eq i32 ~token.kind, &Token.Open) to i64)
+		&if and i1 ~native, &(icmp eq i64 ~scan.depth, %outer) {
+			; The next outer operand after the result is the callee, even if a
+			; local shares the result type's name or a constant expression calls it.
+			&if ~result {
+				%group = or i1 &(icmp eq i32 ~token.kind, &Token.Open), &(icmp eq i32 ~token.kind, &Token.Close)
+				; Explicit function types and pointer address spaces extend the result.
+				~native = or i1 %group, &(@str.equal(%word, &s"addrspace"))
+			} &else {
+				; Attributes before the result do not establish a callee position.
+				~result = @emit.result(%word, %byte)
+			}
 		}
 		~line = false
 		~local = icmp eq i8 %byte, '%'
@@ -102,7 +125,7 @@ define private i1 @emit.span(&ref %Context ~ctx, &ref %Buffer ~out, %Span ~span,
 	; Adjacent declarations have no intervening bytes.
 	&if icmp eq i64 ~span.start, ~span.end { &ret true }
 	~scan: %Scanner = @scanner.init(&~ctx.sources, &~ctx.diagnostics, ~span)
-	%ok = @emit.check(&~ctx, &~scan, %body)
+	%ok = @emit.check(&~ctx.sources, &~scan, %body)
 	@scanner.destroy(&~scan)
 	; The scanner stack must be released even on a rejected extension.
 	&try %ok

@@ -1064,7 +1064,12 @@ def native_expand():
 		b'done:\r\n  %p = phi %"~;{}" [ zeroinitializer, %0 ]\r\n'
 		b'  ret i32 %n\r\n}\r\n'
 		b'!0 = !{!"&Size ; ~ [ }"}\r\n; final comment without LF')
-	for source in (plain, module, b"", b"; only trivia\r\n", plain.rstrip(b"\n")):
+	# A type and an indirect callee can have exactly the same spelling.
+	collision = (b"%fp = type {i32}\ndeclare void @target()\n"
+		b"define void @f(ptr %fp) {\n  call void %fp()\n  @target()\n  ret void\n}")
+	native = collision.replace(b"  @target()", b"  call void @target()")
+	split = b"define void @split() ; ignored {\r\n\r\n  ; another line\r\n{\r\n  ret void\r\n}"
+	for source in (plain, module, native, split, b"", b"; only trivia\r\n", plain.rstrip(b"\n")):
 		# Cover both final newline states and zero-length file truncation.
 		root.write_bytes(source)
 		result = expand()
@@ -1095,6 +1100,12 @@ def native_expand():
 		(b'define void @bad(ptr %p) { %v = %p[] }', "unsupported_extension"),
 		(b'define void @bad() { %v = @main() }', "unsupported_extension"),
 		(b'define void @bad() { @main() }', "unsupported_extension"),
+		(collision, "unsupported_extension"),
+		(collision.replace(b"call void %fp()", b"call void inttoptr (i64 32 to ptr)()"), "unsupported_extension"),
+		(b'define void @bad()\n; no body\n', "missing_function_body"),
+		(b'define void @bad()\ndeclare void @next()', "missing_function_body"),
+		(b'define void @bad(i32 ~x)\n{ ret void }', "missing_function_body"),
+		(b'define void @bad(ptr(i8) %x)\n{ ret void }', "missing_function_body"),
 		(b'declare %Missing @bad()', "unknown_named_type"),
 		(b'define void @bad() {', "unclosed_delimiter"),
 	):
