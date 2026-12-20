@@ -35,6 +35,34 @@ define private i1 @test.identities(&ref %Module ~module) {
 	&ret icmp eq ptr ~node[].fields[1].typ.element[].element[].identity, ~raw
 }
 
+; Decoded lookup preserves spelling, namespaces and unnamed slot identity.
+define private i1 @test.names(&ref %Module ~module) {
+	~fn: ptr(%Function) = @module.find_function(&~module, &s"@Pair")
+	; A plain lookup returns the first, escaped function declaration.
+	&try icmp ne ptr ~fn, null
+	; Quoted and ordinary searches must return the same stable record.
+	&try icmp eq ptr ~fn, &(@module.find_function(&~module, &s"@\22Pair\22"))
+	; The declaration retains its original sigil, quotes and escape.
+	&try @str.equal(~module.data[~fn[].decl].name, &s"@\22P\5C61ir\22")
+	; Quoting affects direct call syntax without changing ABI identity.
+	&if ~fn[].eligible { &ret false }
+	; Check all fixed arguments before reading their identities.
+	&try icmp eq i64 ~fn[].count, 6
+	~args: ptr(%Parameter) = ~fn[].args
+	; The type namespace remains independent of the function namespace.
+	&try icmp eq ptr ~args[0].typ.identity, &(@module.find_type(&~module, &s"%Pair"))
+	; Hex escapes in uses decode identically to literal payload bytes.
+	&try @type.equal(~args[0].expected, ~args[1].expected)
+	; LLVM spelling and inspection retain the original use-site bytes.
+	&try @str.equal(~args[1].abi, &s"%\22P\5C61ir\22")
+	; A numeric slot is distinct from a quoted digit.
+	&if @type.equal(~args[2].expected, ~args[3].expected) { &ret false }
+	; An escaped digit remains a name even though its decoded byte is numeric.
+	&try @type.equal(~args[3].expected, ~args[4].expected)
+	; Escape decoding also applies to the definition side of type lookup.
+	&ret icmp eq ptr ~args[5].typ.identity, &(@module.find_type(&~module, &s"%\22Quoted\22"))
+}
+
 ; Compare the same pointer pair at the outermost level and nested in another type.
 define private i1 @test.compare(&ref %Module ~module) {
 	~fn: ptr(%Function) = @module.find_function(&~module, &s"@compare")
@@ -124,6 +152,8 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	&if icmp eq ptr ~fn, null { &ret @context.finish(&~ctx, 4) }
 	; Validate cross-file identities after arena and index growth.
 	&if !@test.identities(&~ctx.module) { &ret @context.finish(&~ctx, 5) }
+	; Quoted identifiers must resolve without changing their source bytes.
+	&if !@test.names(&~ctx.module) { &ret @context.finish(&~ctx, 11) }
 	; Check strict comparison separately from assignment.
 	&if !@test.compare(&~ctx.module) { &ret @context.finish(&~ctx, 6) }
 	; Capture a borrowed spelling before requesting a second read.

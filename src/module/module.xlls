@@ -8,6 +8,7 @@
 &include "../lib/str.xlls"
 &include "../source/source.xlls"
 &include "functions.xlls"
+&include "lexical.xlls"
 &include "typedef.xlls"
 
 ; IDs, not pointers into the growable declaration array, link stable records.
@@ -31,9 +32,63 @@
 	symbols: %Symbols, global_depth: i64, resolved: i1
 }
 
-; Resolve a managed spelling to the first occurrence, or -1 on absence.
+; Named LLVM keys retain the sigil and decoded payload. Prefix numeric slots
+; with a byte outside the source sigil alphabet so %"0" cannot alias %0.
+define private i1 @module.key(&ref %Arena ~arena, %Str ~name, &ref %Str ~key) {
+	~key = ~name
+	; Empty and single-byte lookups have no payload to decode.
+	&if icmp ult i64 ~name.len, 2 { &ret true }
+	%sigil = ~name.data[0]
+	; Literal owners and qualified keys retain their source alphabet.
+	&if icmp eq i64 &(@str.find_byte(&s"@%", %sigil)), -1 { &ret true }
+	%first = ~name.data[1]
+	; Quoted spellings can only shrink when removing quotes and escapes.
+	&if icmp eq i8 %first, '"' {
+		~key.data = @arena.alloc(&~arena, ~name.len, 1)
+		; Retain the namespace even for a zero-length payload.
+		&try icmp ne ptr ~key.data, null
+		~key.data[0] = %sigil
+		~key.len = 1
+		~pos: i64 = 2
+		~name.len = sub i64 ~name.len, 1
+		; Bound the existing LLVM escape decoder before the closing quote.
+		&while icmp ult i64 ~pos, ~name.len {
+			; Never index a partially decoded spelling.
+			&try @lexical.byte(~name, &~pos, &~key.data[~key.len])
+			~key.len = add i64 ~key.len, 1
+		}
+		&ret true
+	}
+	; Ordinary names already have canonical immutable bytes.
+	&if icmp uge i8 &(sub i8 %first, '0'), 10 { &ret true }
+	~start: i64 = 1
+	; Leading zeros do not change a numeric slot's identity.
+	&while icmp ult i64 &(add i64 ~start, 1), ~name.len {
+		; Keep at least one decimal digit, including for slot zero.
+		&if icmp ne i8 ~name.data[~start], '0' { &break }
+		~start = add i64 ~start, 1
+	}
+	%width = sub i64 ~name.len, ~start
+	; Account for the numeric marker and the original sigil.
+	&try @array.add(%width, 2, &~key.len)
+	~key.data = @arena.alloc(&~arena, ~key.len, 1)
+	; Allocate the full key before writing its prefix.
+	&try icmp ne ptr ~key.data, null
+	~key.data[0] = 1
+	~key.data[1] = %sigil
+	@memcpy(&~key.data[2], &~name.data[~start], %width)
+	&ret true
+}
+
+; Lookup owns temporary decoded bytes only until the index returns an ID.
 define internal i64 @module.find(&ref %Module ~module, %Str %name) {
-	&ret @index.find(&~module.names, %name)
+	~scratch: %Arena = zeroinitializer
+	~key: %Str
+	~id: i64 = -1
+	; An invalid spelling cannot select another declaration.
+	&if @module.key(&~scratch, %name, &~key) { ~id = @index.find(&~module.names, ~key) }
+	@arena.destroy(&~scratch)
+	&ret ~id
 }
 
 ; A global can share the same sigil but carries no function record.
@@ -95,8 +150,11 @@ define internal i1 @module.add(&ref %Module ~module, &ref %Arena ~arena, i32 %ki
 		~item.literal[].first = ~module.symbols.len
 		~item.literal[].count = 0
 	}
+	~key: %Str
+	; The index borrows stable decoded bytes while the record keeps the source.
+	&try @module.key(&~arena, %name, &~key)
 	; Keep conflicts for resolution without replacing the first occurrence.
-	&try @index.insert(&~module.names, %name, ~module.len, &~item.previous)
+	&try @index.insert(&~module.names, ~key, ~module.len, &~item.previous)
 	~module.data[~module.len] = ~item
 	~module.len = add i64 ~module.len, 1
 	&ret true

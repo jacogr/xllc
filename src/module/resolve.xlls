@@ -123,7 +123,7 @@ define private i1 @resolve.same(&ref %Function ~left, &ref %Function ~right) {
 	; A variadic declaration cannot stand in for a fixed signature.
 	&try icmp eq i1 ~left.variadic, ~right.variadic
 	; A raw-only header must not leave an earlier shorthand target callable.
-	&try icmp eq i1 ~left.eligible, ~right.eligible
+	&try icmp eq i1 ~left.ordinary_abi, ~right.ordinary_abi
 	; The two results must agree before pointer erasure.
 	&try @type.equal(&~left.result, &~right.result)
 	~i: i64 = 0
@@ -184,7 +184,7 @@ define private i1 @resolve.declaration(&ref %Type.Parser ~parser, &ref %Module ~
 	; Later declarations can refer to a definition or an earlier prototype.
 	&if icmp ne i64 %id, -1 {
 		~first = ~module.data[%id].function
-		%callable = or i1 ~first[].eligible, ~fn.eligible
+		%callable = or i1 ~first[].ordinary_abi, ~fn.ordinary_abi
 		%managed = or i1 ~first[].header_rewrite, ~fn.header_rewrite
 		; Leave unrelated raw-only interfaces to LLVM.
 		&if or i1 %callable, %managed {

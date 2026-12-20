@@ -658,11 +658,15 @@ def native_resolve():
 		"  &ref [&Length x i8], &ref [[&Length x i8]])\n"
 		"declare void @compare(ptr, ptr(i8), ptr(ptr), ptr(ptr(i8)), i8, i32, %A, %B,\n"
 		"  { ptr }, { ptr(i8) }, <4 x i8>, <vscale x &Size.Count x i8>, opaque_native, float)\n"
+		'declare void @"P\\61ir"(%"Pair", %"P\\61ir", %0, %"0", %"\\30", %Quoted)\n'
+		'declare void @Pair(%Pair, %Pair, %0, %"0", %"0", %Quoted)\n'
 		'&include "resolve-child.xlls"\n'
 		# Later dependent types repeatedly overwrite the shared spelling scratch.
 		+ "".join(f"declare [2 x [&Length x i8]] @later{i}()\n" for i in range(64))
 	)
 	(build / "resolve-child.xlls").write_text(
+		'%Pair = type { i32 }\n%"Qu\\6Fted" = &type {}\n'
+		'%0 = &type {}\n%"0" = &type {}\n'
 		"%Link = &type { back: ptr(%Node) }\n%Raw = type opaque\n"
 		"%A = &type { n: i8 }\n%B = &type { n: i8 }\n"
 		"&enum Size { Base = 3, Count }\n&const Length = 5\n"
@@ -690,6 +694,10 @@ def native_resolve():
 		("declare void @f(ptr(ptr))", "declare void @f(ptr(ptr(i8)))", "conflicting function signatures", 14, 14),
 		("declare ptr(i8) @f()", "declare ptr(i32) @f()", "conflicting function signatures", 17, 18),
 		("declare void @f(&ref i8)", "declare void @f(ptr(i8))", "conflicting function signatures", 14, 14),
+		('%Pair = &type { a: i32 }', '%"Pair" = &type { b: i8 }', "duplicate type definition", 1, 1),
+		('%"P\\61ir" = &type {}', '%Pair = &type {}', "duplicate type definition", 1, 1),
+		('declare ptr(i32) @f()', 'declare ptr(i8) @"f"()', "conflicting function signatures", 18, 17),
+		('declare ptr(i32) @"\\66"()', 'declare ptr(i8) @f()', "conflicting function signatures", 18, 17),
 		("%A = &type {}", "%A = &type {}", "duplicate type definition", 1, 1),
 		("&enum Size { Count }", "&const Size.Count = 2", "duplicate symbolic key", 14, 8),
 		("&const Size.Count = 2", "&enum Size { Count }", "duplicate symbolic key", 8, 14),
