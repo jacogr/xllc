@@ -303,12 +303,50 @@ define i64 @named() {
 			sys.exit(f"sizeof: expected two {stride}-byte strides for {bits}-bit pointers")
 
 
+def run_example(name, expected):
+	"""Check deterministic bootstrap output and run the selected compiler's bitcode."""
+	path = Path("tests/run") / (name + ".xlls")
+	output = build / (name + ".bc")
+	driver = runpy.run_path("bootstrap/xllc.py")
+	source = path.read_bytes()
+	ir = driver["expand"](source)
+	if ir != driver["expand"](source):
+		# Counters and literal collections must start fresh for each module.
+		sys.exit(f"{name}: unstable generated text")
+	subprocess.run([compiler, "build", path, "-o", output], check=True)
+	status = subprocess.run([llvm / "lli", output], timeout=10).returncode
+	if status != expected:
+		# Use the unoptimized program's observable result as the integration gate.
+		sys.exit(f"{name}: expected {expected}, got {status}")
+	return ir
+
+
+def calls():
+	"""Check argument effects and protect user numbering after a discarded result."""
+	ir = run_example("calls", 42)
+	before = ir.split(b"%0 =", 1)[0]
+	if before.count(b" = call i32 @next(") != 2 or b"call void @write(" not in ir:
+		# Both the discarded and nested results need names, while void has none.
+		sys.exit("calls: missing named results or standalone void call")
+
+
+def skip():
+	"""The documented slice scanner should skip exactly two whitespace bytes."""
+	run_example("skip", 2)
+
+
+def buffer():
+	"""The documented one-byte buffer should retain the first successful write."""
+	run_example("buffer", 42)
+
+
 def main():
 	"""Select tests by name substring and keep all generated files together."""
 	build.mkdir(exist_ok=True)
 	selection = os.environ.get("TEST", "")
 	count = 0
-	for test in (plain, assembly_error, scanner, scanner_lists, headers, variables, storage, control, literals, sizeof):
+	for test in (plain, assembly_error, scanner, scanner_lists, headers, variables, storage,
+			control, literals, sizeof, calls, skip, buffer):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
 			continue

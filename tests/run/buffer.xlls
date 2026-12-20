@@ -1,0 +1,46 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+%Buffer = &type {
+	data: ptr(i8),
+	len: i64,
+	cap: i64
+}
+
+; Append one byte and report whether it fit.
+define i1 @push(
+	&ref %Buffer ~out,
+	i8 %ch,
+) {
+	; Preserve the buffer when there is no space left.
+	&if icmp uge i64 ~out.len, ~out.cap {
+		&ret false
+	}
+	~out.data[~out.len] = %ch
+	~out.len = add i64 ~out.len, 1
+	&ret true
+}
+
+; Verify that the second write leaves the first byte intact.
+define i32 @main() {
+entry:
+	~bytes: [1 x i8]
+	~buf: %Buffer = zeroinitializer
+	~buf.data = &~bytes[0]
+	~buf.cap = &sizeof([1 x i8])
+	~ok: i1 =
+		@push(
+			&~buf,
+			42,
+		)
+	; The empty buffer must accept the first byte.
+	&if !~ok {
+		&ret 1
+	}
+	; A successful second write would exceed capacity.
+	&if @push(&~buf, 99) {
+		&ret 2
+	} &else {
+		; Return the original byte so the test can detect corruption.
+		&ret zext i8 ~bytes[0] to i32
+	}
+}

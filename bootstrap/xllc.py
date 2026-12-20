@@ -244,7 +244,11 @@ def collect_signature(source, item):
 		start = parts[i - 2].start
 	result = type_info(source[start:parts[i - 1].stop])
 	# Preserve native conventions and attributes without guessing their call ABI.
-	eligible = start == parts[1].start and i + 2 == len(parts)
+	first_type = 1
+	if source[parts[1]] in (b"internal", b"private"):
+		# Local linkage affects visibility without changing the calling convention.
+		first_type += 1
+	eligible = start == parts[first_type].start and i + 2 == len(parts)
 	output = [source[header.start:start], result["llvm"]]
 	cursor = parts[i - 1].stop
 	args = []
@@ -355,12 +359,26 @@ def indexed(text):
 	return text[_atom.match(text).end():].startswith(b"[")
 
 
+def bare_call(text):
+	"""Find the argument group after a global name, ignoring comments and newlines."""
+	if not text.startswith(b"@"):
+		# Native instructions and other operands cannot be bare calls.
+		return None
+	parts = pieces(text, 0, len(text))
+	if len(parts) == 2 and text[parts[1]].startswith(b"("):
+		# Use the balanced group itself so punctuation in trivia cannot delimit arguments.
+		return text[parts[0]], text[parts[1]]
+	# A lone global name is an address.
+	return None
+
+
 class Function:
 	"""Buffer one definition while tracking SSA annotations separately from storage."""
 
-	def __init__(self, item, fields, literals):
+	def __init__(self, item, fields, calls, literals):
 		"""Collect incoming bindings before expanding the first source statement."""
 		self.fields = fields
+		self.calls = calls
 		self.literals = literals
 		self.result = item["result"]["llvm"]
 		self.blocks = []
@@ -509,8 +527,41 @@ class Function:
 		info, address = slot
 		return b"store " + info["llvm"] + b" " + value + b", ptr " + address
 
+	def call(self, site, dest=None, standalone=False):
+		"""Lower a bare direct call using only its previously collected interface."""
+		name, group = site
+		signature = self.calls.get(name)
+		if not signature or not signature["eligible"]:
+			# Native calls retain their own calling convention and ABI attributes.
+			raise ValueError(f"unavailable shorthand signature for {name!r}")
+		args = list(spans(group, 1, len(group) - 1, b","))
+		if len(args) != len(signature["abi"]):
+			# Never silently truncate extra arguments and their side effects.
+			raise ValueError(f"wrong argument count for {name!r}")
+		values = []
+		for arg, abi in zip(args, signature["abi"]):
+			# Complete each argument, including any nested calls, before its successor.
+			values.append(abi + b" " + self.materialize(group[arg]))
+		info = signature["result"]
+		line = b"call " + info["llvm"] + b" " + name + b"(" + b", ".join(values) + b")"
+		if info["llvm"] == b"void":
+			# Only a standalone call can consume a void result.
+			if not standalone:
+				# LLVM cannot assign a name to a void instruction.
+				raise ValueError(f"void call used as a value: {name!r}")
+			self.body.append(line)
+			return
+		if standalone:
+			# Even a discarded result must leave the user's numeric SSA IDs untouched.
+			dest = self.fresh()
+		return self.emit(line, dest, info)
+
 	def materialize(self, text, dest=None):
 		"""Emit one value before its consumer, using a requested SSA name for snapshots."""
+		site = bare_call(text)
+		if site:
+			# Resolve shorthand before treating a global name as a constant address.
+			return self.call(site, dest)
 		if dest and text.startswith(b"&sizeof"):
 			# An SSA definition requires instructions instead of a bare constant expression.
 			base = size_type(text[len(b"&sizeof"):].strip())
@@ -526,8 +577,9 @@ class Function:
 			# Address operands stop before the final read.
 			return self.address(text[1:], dest)
 		elif text.startswith(b"&("):
-			# A nested operand owns exactly one instruction result.
-			instruction = self.operands(text[2:-1].strip())
+			# Trim comments around the nested call or instruction before dispatch.
+			inner = pieces(text, 2, len(text) - 1)
+			return self.materialize(text[inner[0].start:inner[-1].stop], dest)
 		elif text[:1] in b"%@-+0123456789[{<" or text.startswith(b'c"') or text in (
 			b"true", b"false", b"null", b"undef", b"poison", b"zeroinitializer", b"none"
 		):
@@ -588,6 +640,11 @@ class Function:
 	def statement(self, text, parts):
 		"""Resolve each destination before materializing its RHS exactly once."""
 		name = text[parts[0]]
+		site = bare_call(text)
+		if site:
+			# Standalone shorthand can discard either a void or a named value result.
+			self.call(site, standalone=True)
+			return b""
 		if name == b"&unpack":
 			# A local unpack may reuse an aggregate annotation from a snapshot.
 			value = text[parts[-1]]
@@ -638,8 +695,8 @@ class Function:
 			# A store through an SSA pointer uses the same path as a mutable store.
 			slot = self.resolve(text[:parts[equal - 1].stop])
 			return self.store(slot, self.materialize(rhs))
-		if rhs.startswith((b"~", b"&(", b"&~", b"&%", b"&sizeof")) or indexed(rhs):
-			# Use the requested name for a snapshot, address or nested instruction.
+		if rhs.startswith((b"~", b"&(", b"&~", b"&%", b"&sizeof")) or indexed(rhs) or bare_call(rhs):
+			# Use the requested name directly, retaining any inferred call annotation.
 			self.materialize(rhs, name)
 			line = b""
 		elif info:
@@ -833,7 +890,7 @@ def expand(source):
 			output.append(item["lowered"])
 		if item["kind"] == b"define":
 			# Function-local bindings and name counters reset for each body.
-			output.append(Function(item, fields, literals).expand(source, item["body"]))
+			output.append(Function(item, fields, calls, literals).expand(source, item["body"]))
 		cursor = item["full"].stop
 	output.append(source[cursor:])
 	if literals:
