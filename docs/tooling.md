@@ -36,7 +36,7 @@ Native `expand` currently passes ordinary LLVM through byte for byte. It shares 
 
 Inspection reads the same interface table used by calls. Include constant and enum member names, values and locations in both formats. Retain original type annotations, field order, parameter names and modes, return types and declaration locations. Distinguish declarations from definitions. Report effective LLVM function linkage in text and JSON, including default `external` when omitted. Preserve source order and include `private` helpers. For source globals, show the original name and location plus the storage kind, linkage and declaration status when known. Omit initializers and generated backing globals. A well-delimited body containing an invalid expression should not prevent inspection. Report structural or header errors that prevent collecting interfaces. Inspection does not certify that the module builds.
 
-On native `build`, use [`--depfile PATH`](inputs.md#reports-and-make) to publish GNU Make dependencies alongside the bitcode. For example, run `build/xllc build src/xllc.xlls -o build/main.bc --depfile build/main.d`.
+On native or Python `build`, use [`--depfile PATH`](inputs.md#reports-and-make) to publish GNU Make dependencies alongside the bitcode. For example, run `build/xllc build src/xllc.xlls -o build/main.bc --depfile build/main.d`.
 
 Use [`--report PATH`](driver.md#version-1-command-reports) on any native source command to write a separate JSON file with input fingerprints, diagnostics, statistics, committed functions and tool attempts. The command still writes its usual output, including independent `--json` documents on inspect and check.
 
@@ -167,11 +167,11 @@ Use one Makefile, the Python standard library, a matched LLVM toolchain and a na
 | `make bench` | Verify a fresh compiler and [measure repeated workloads](bench.md) |
 | `make clean` | Remove generated artifacts under `build/` |
 
-On a clean checkout, `make` uses Python to build intermediate A at `build/intermediate/a`. A runs its native `build` on the same host root to produce `build/xllc.bc`. External Clang links both generations. Unchanged builds reuse both stages. Adding, editing or removing files under `src/` or changing the host OS, `XLLC_ROOT`, `LLVM_BIN`, `CLANG` or `LDFLAGS` triggers a rebuild from A. Run `make clean` before replacing a tool in place.
+On a clean checkout, `make` uses Python to build intermediate A at `build/intermediate/a`. A runs its native `build` on the same host root to produce `build/xllc.bc`. External Clang links both generations. Unchanged builds reuse both stages. Make reads [generated dependency rules](inputs.md#reports-and-make) for the active inputs of each generation, including files outside `src/`. A change to an included file triggers a rebuild. Unrelated files and inactive platform inputs do not. Make also tracks the selected root, translator, resolved tool executables and the host, `LLVM_BIN`, `CLANG` and `LDFLAGS` settings. Run `make clean` after changes invisible to timestamps or tool paths.
 
 Python-specific tests, including the generic pilots and raw assembler forwarding, always use the bootstrap. Native CLI tests always use the local B. Run `make test TEST=native_development` to exercise clean builds, partial rebuilds and compiler selection. The planned `make check` target remains separate from the native `check` command.
 
-Pass only the selected host root to `build`. Keep conservative discovery until both translators support [Make depfiles](inputs.md#reports-and-make).
+When `build/intermediate/a.d` is missing, Make rebuilds the full chain. When only `build/xllc.d` is missing, the current intermediate regenerates final B. Use `make -q` to check whether a rebuild is due.
 
 ### Source bootstrap
 

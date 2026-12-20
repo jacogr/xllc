@@ -5,7 +5,6 @@ COMPILER ?= build/xllc
 export COMPILER LLVM_BIN TEST
 
 CLANG ?= $(if $(LLVM_BIN),$(LLVM_BIN)/)clang
-SOURCES := $(sort $(shell find src -type f))
 
 # Select the platform once for both the compiler and its reproduction tests.
 HOST_OS := $(shell uname -s)
@@ -24,43 +23,65 @@ endif
 # Both native generations use the same driver and SDK flags as Make.
 export CLANG LDFLAGS XLLC_ROOT
 
-# Include sorted source membership so a removed file still invalidates the build.
-DEVELOPMENT_SETTINGS := $(HOST_OS)|$(XLLC_ROOT)|$(LLVM_BIN)|$(CLANG)|$(LDFLAGS)|$(SOURCES)
+# Keep a root with spaces as one explicit prerequisite before either graph exists.
+empty :=
+space := $(empty) $(empty)
+prerequisite = $(subst $(space),\$(space),$(1))
+ROOT_PREREQUISITE := $(call prerequisite,$(XLLC_ROOT))
+
+# Track the actual executables when available, including tool replacements on PATH.
+# Resolve one file per call so paths containing spaces stay together.
+tool_path = $(shell path=$$(command -v "$(1)" 2>/dev/null) && test -f "$$path" && printf '%s' "$$path")
+PYTHON_TOOL := $(call tool_path,python3)
+ASSEMBLER_TOOL := $(call tool_path,$(if $(LLVM_BIN),$(LLVM_BIN)/)llvm-as)
+CLANG_TOOL := $(call tool_path,$(firstword $(CLANG)))
+
+# Source membership lives in the two generated rules. Track non-file settings here.
+DEVELOPMENT_SETTINGS := $(HOST_OS)|$(XLLC_ROOT)|$(LLVM_BIN)|$(CLANG)|$(LDFLAGS)|$(PYTHON_TOOL)|$(ASSEMBLER_TOOL)|$(CLANG_TOOL)
 
 # The default executable is final B. Record settings only after both links succeed.
-build/xllc: build/xllc.bc
+build/xllc: build/xllc.bc $(call prerequisite,$(CLANG_TOOL))
 	$(CLANG) $(LDFLAGS) $< -o $@
 	@printf '%s\n' "$$XLLC_SETTINGS" > build/intermediate/settings
 
 build/xllc: export XLLC_SETTINGS := $(DEVELOPMENT_SETTINGS)
 
-build/xllc.bc: build/intermediate/a
-	$< build "$(XLLC_ROOT)" -o $@
+build/xllc.bc: build/intermediate/a $(ROOT_PREREQUISITE) $(call prerequisite,$(ASSEMBLER_TOOL))
+	$< build "$$XLLC_ROOT" -o $@ --depfile build/xllc.d
 
-build/intermediate/a: build/intermediate/a.bc
+build/intermediate/a: build/intermediate/a.bc $(call prerequisite,$(CLANG_TOOL))
 	$(CLANG) $(LDFLAGS) $< -o $@
 
-build/intermediate/a.bc: Makefile bootstrap/xllc.py $(SOURCES)
+build/intermediate/a.bc: Makefile bootstrap/xllc.py $(ROOT_PREREQUISITE) $(call prerequisite,$(PYTHON_TOOL)) $(call prerequisite,$(ASSEMBLER_TOOL))
 	@mkdir -p build/intermediate
 	@$(RM) build/intermediate/settings
-	python3 bootstrap/xllc.py build "$(XLLC_ROOT)" -o $@
+	python3 bootstrap/xllc.py build "$$XLLC_ROOT" -o $@ --depfile build/intermediate/a.d
 
 # Force the entire chain on a settings change even with second-resolution Make.
 ifneq ($(DEVELOPMENT_SETTINGS),$(shell cat build/intermediate/settings 2>/dev/null))
 build/intermediate/a.bc build/intermediate/a build/xllc.bc build/xllc: FORCE
+else
+# Read rules only for the selected settings, after establishing the default goal and $<.
+-include build/intermediate/a.d build/xllc.d
+# An interrupted or manually removed sidecar invalidates its generation and successors.
+ifeq ($(wildcard build/intermediate/a.d),)
+build/intermediate/a.bc build/intermediate/a build/xllc.bc build/xllc: FORCE
+else ifeq ($(wildcard build/xllc.d),)
+build/xllc.bc build/xllc: FORCE
+endif
 endif
 
 .PHONY: FORCE bootstrap bench test clean
 FORCE:
 
 # Rebuild both generations together so stale binaries or flags cannot seed a bootstrap.
-bootstrap: Makefile bootstrap/xllc.py $(SOURCES)
+bootstrap: Makefile bootstrap/xllc.py $(ROOT_PREREQUISITE)
 	# Invalidate the previous comparison before any generation can change or fail.
 	$(RM) build/bootstrap/record.json
 	mkdir -p build/bootstrap
-	python3 bootstrap/xllc.py build "$(XLLC_ROOT)" -o build/bootstrap/a.bc
+	python3 bootstrap/xllc.py build "$$XLLC_ROOT" -o build/bootstrap/a.bc
 	$(CLANG) $(LDFLAGS) build/bootstrap/a.bc -o build/bootstrap/a
-	build/bootstrap/a build "$(XLLC_ROOT)" -o build/bootstrap/b.bc
+	build/bootstrap/a build "$$XLLC_ROOT" -o build/bootstrap/b.bc
 	$(CLANG) $(LDFLAGS) build/bootstrap/b.bc -o build/bootstrap/b
 
 # Benchmark only a fresh final compiler. The runner verifies A/B/C first.
