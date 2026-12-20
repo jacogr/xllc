@@ -101,19 +101,20 @@ Share module preparation and emission across `expand`, `check` and `build`. Keep
 
 ## Extension plan for review
 
-The [language and ABI design](extensions.md) and [ownership design](ownership.md) describe the destination. The split below is a proposed cut for review before opening issues. B1–B11 already build the current compiler. No new syntax is a prerequisite for the existing E, V or S milestones. Keep the existing source buildable until **both** implementations can expand each newly adopted construct. Change the translators before migrating compiler sources. Keep Python build-only, the Make workflow small and native diagnostics actionable.
+The G track extends the build-only Python bootstrap. [Language and ABI design](extensions.md) and [ownership](ownership.md) describe the full native destination. B1–B11 already build the current compiler. The E, V and S milestones keep their existing scope. Use isolated bootstrap fixtures until the native emitter can expand the same source. Only then migrate live compiler code. Keep the existing Make targets and focused test harness.
 
-### 1. Bootstrap essentials
+**Start G1–G4. Stop after G4 for the allocation and growth review.** G5–G12 are sequenced proposals. Retain, revise or drop them based on the pilot before resuming. Each increment depends on the preceding one for delivery. The tables identify which capabilities actually depend on earlier features so that optional work can be removed.
 
-The hard requirement is that intermediate A can build final B with full native semantics. Python can omit dispensable cleanup in A. For the proposed typed allocation and growth pilot, start with the following narrow dependency chain. If those two operations do not justify a Python extension, retain explicit layout parameters and the existing bootstrap.
+### 1. Translate the computational subset
 
-| Order | Smallest useful change | Focused evidence |
+| Increment | Change | Focused evidence |
 |---|---|---|
-| Type handling | Parse recursive managed shapes, retain native spellings and handle explicit layout queries. Preserve the existing ABI for ordinary code. | Expand the compiler unchanged. Round-trip nested pointers, views and a fixed array. Check stride and alignment with the target layout. |
-| Generic functions | One or more declared variables, erased pointer and reference parameters, annotated pointer results where needed and inference from informative arguments. Forward two scalars per variable. | Allocate one record by explicit type. Grow a pointer array. Check opaque first argument, missing evidence and reversed forwarding. |
-| Pilot and parity | Reuse current boolean status and explicit output slots where convenient. Keep ordinary LLVM for copies and operations that lack syntax. | Compare allocation and growth behaviour with existing helpers, including failure. Inspect the compiler root and compare native rebuild output when available. |
+| [G1](https://github.com/jacogr/xllc/issues/99) | Reuse immutable recursive managed types without changing syntax | Compare expansion of the same compiler root before and after. Preserve native wrappers, views, fixed arrays and pointer layers. |
+| [G2](https://github.com/jacogr/xllc/issues/100) | Declare generics, lower explicit calls and append uniform size/alignment pairs | Check a padded struct against the intended target layout, explicit arity and unused pairs. |
+| [G3](https://github.com/jacogr/xllc/issues/101) | Infer from typed arguments and forward layouts | Check opaque then informative arguments, swapped variables, pointer results and one evaluation of an indexed address. |
+| [G4](https://github.com/jacogr/xllc/issues/102) | Pilot typed arena creation and array growth with existing boolean status and output slots | Compare behaviour and implementation cost against both raw helpers. Record the review evidence below. |
 
-Use [function parameters](../src/module/functions.xlls) and [binding growth](../src/module/bindings.xlls) as the comparison. With the existing boolean convention both can infer T from an address, so even explicit generic arguments can wait if these are the only adopters.
+The two alternatives below use the existing boolean convention. Keep the pilot in fixtures and use distinct helper names when the raw functions share a module.
 
 ```llvm
 ; Current allocation and failure check, shown as a design fragment.
@@ -129,39 +130,45 @@ Use [function parameters](../src/module/functions.xlls) and [binding growth](../
 
 Keep a raw allocator behind the typed wrapper. The [current arena](../src/lib/arena.xlls) supports alignment up to eight bytes. It must honor the requested alignment or reject the request before publishing a result. Test zero stride and unsupported alignment for growth as well as allocation. The realloc-based growth helper cannot promise arbitrary alignment. Reject unsupported requests before changing the old pointer or capacity. Include no full expression checker, alias analysis or implementation-body ABI inference in this group.
 
-### 2. Bootstrap conveniences
+### G4 review point
 
-Select independently by repeated use in compiler sources and measured translator complexity. Each row has an existing fallback. The first two candidates address current resource cleanup and repeated collection wrappers directly.
+Compare [parameter allocation](../src/module/functions.xlls) and [binding growth](../src/module/bindings.xlls) with the pilot on the same revision. Measure the Python delta, show both call sites and helper bodies, and report test results, LLVM version, unsupported layouts and changes in compiler inspection. Verify growth preserves earlier data and failure preserves outputs. Use the existing native rebuild comparison when available. Keep explicit layout parameters if the pilot does not justify the translator cost.
 
-| Candidate and dependency | Why include it | Test and fallback |
+Both sites infer T from an existing typed address. Compare that path with G2's explicit call form before requiring angle brackets in compiler code. Decide whether generic headers and aliases are worth adopting, which later features have another concrete use, and what cleanup can safely be skipped inside intermediate A. Capture the outcome on G4. Merging the pilot alone does not authorize proceeding past this review.
+
+### Translation after review
+
+| Increment | Change | Focused evidence and fallback |
 |---|---|---|
-| Recognize resource-only defer and ownership syntax | Allow native cleanup in compiler sources without Python cleanup injection | Explicitly perform essential effects. Verify cleanup order on failure, continue and break through A and B. |
-| Fixed-layout generic collections on recursive types | Share array headers and infer from empty collections | Check field substitution, erased-base calls and a pointer element. Retain concrete headers and raw reserve otherwise. |
-| Transparent aliases, destination inference and convention-based receivers on known interfaces | Shorten repeated nested types and first arguments | Check alias cycles, one receiver evaluation and unknown destinations. Use explicit type arguments and direct calls otherwise. |
-| Erased indexing, address copies and aligned locals on layout pairs | Enable swap and generic element movement | Check overlap, zero size, signed indices, repeated initialization and an over-aligned slot. Use explicit byte operations otherwise. |
-| Shallow input references and persistent pointer access on typed paths | Protect borrowed bytes and input records | Check direct writes, nested weakening, view extraction and protected receiver calls. Retain documented read-only conventions otherwise. |
-| Limited local inference and indirect values on typed operands | Preserve value snapshots and reduce output boilerplate | Check aliasing, argument order and a concrete SSA destination. Keep typed locals and explicit output references otherwise. |
-| Fallible and optional returns on hidden outputs | Separate absence from failure and keep success bindings scoped | Check false payload, missing key, EOF and scanner failure. Retain boolean propagation with explicit outputs otherwise. |
-| Minimal traits and concrete adapters after access and signature support | Share hash and equality across key types if a second key type is needed | Exercise collisions and mixed value/reference implementations. Existing string index or ordinary callback tables suffice otherwise. |
+| [G5](https://github.com/jacogr/xllc/issues/103) | Fixed-layout generic collections and substituted field types | Infer from an empty collection, access pointer elements and call an erased helper. Concrete headers remain usable. |
+| [G6](https://github.com/jacogr/xllc/issues/104) | Transparent aliases, including parameterized aliases | Test nested substitution, forward references and cycles. Expanded type spellings still work. |
+| [G7](https://github.com/jacogr/xllc/issues/105) | Index, copy and allocate erased objects using G2 layouts | Exercise signed offsets, overlap, over-aligned locals and loop initialization. Native byte operations remain available. |
+| [G8](https://github.com/jacogr/xllc/issues/106) | Convention-based receivers on known signatures | Resolve an alias and a side-effecting path once. Retain direct calls for unrelated namespaces. |
+| [G9](https://github.com/jacogr/xllc/issues/107) | Infer new locals and match immediate destinations | Exercise field storage, annotated SSA and generic pointer returns. Require annotations for unknown instruction results. |
+| [G10](https://github.com/jacogr/xllc/issues/108) | Fallible results and value-producing `&try` | Check successful false, failure, loops and a preserved destination. Keep explicit boolean outputs available. |
 
-Keep conservative output temporaries first. Combine generic values, traits or conditional ownership only when callers actually need them. A successful isolated prototype alone does not require migrating the compiler.
+### 2. Accept syntax with simpler bootstrap semantics
 
-### 3. Stage 2 language extensions
+The [intermediate cleanup exception](bootstrap.md#bootstrap-intermediate-and-final) applies to compiler sources only. A must still generate correct native cleanup and ownership behaviour for B. Keep essential I/O, process handling and state restoration explicit. These increments can be adopted independently of most translation conveniences once the relevant parameter, value and status forms are available.
 
-Mirror the adopted bootstrap subset first. For every adopted feature implement full native validation, source-preserving inspection, mapped lowering and specific diagnostics. Keep native-only features out of the compiler sources while Python must still build them.
+| Increment | Python treatment | Check |
+|---|---|---|
+| [G11](https://github.com/jacogr/xllc/issues/109) | Lower `&in` as a reference, retain pointer shapes while erasing access qualifiers, skip eligible resource-only `&defer` calls | A skipped call evaluates no operands. Explicit essential operations still run. Test full cleanup separately through native expansion. |
+| [G12](https://github.com/jacogr/xllc/issues/110) | Accept `&own`, `&take`, `&move` and destruction-only registrations for supported signatures | Retain copies, snapshots, status and branch behaviour. Omit ownership bookkeeping and synthetic destructors. Preserve explicit calls. |
 
-| Work | Prerequisite and acceptance |
+### 3. Evaluate separately and complete native semantics
+
+No Python issue is scheduled for these features. Reconsider them only if compiler sources need them. Keep ordinary native language validation, source-preserving inspection, mapped lowering and actionable diagnostics in Stage 2.
+
+| Candidate | Existing alternative or native acceptance |
 |---|---|
-| Remaining generic, access and call features from group 2 | Use existing index and emitter. Check incompatible bindings with both origins, precise argument evaluation, no permission recovery through erasure and native ABI compatibility. |
-| Behaviour and library integration | Add outstanding trait validation, explicit receiver registration and selective visibility after interfaces stabilize. Test duplicate registrations and external signatures. Use ordinary library functions for slices and maps. |
-| Structured cleanup and ownership | Complete lexical exits and native edge checks before synthetic destructors. Introduce whole-local moves, owning results and unconditional parameters before provisional acceptance. Verify retry, multiple transfers, use after a branch and exactly-once destruction. |
-| Owning collections | Exercise the explicit destruction-aware API with owned buffers and borrowed arena pointers. Decide wrapper versus explicit operations before automating nested destruction. |
+| Optional results and condition bindings | Keep lookup sentinels, EOF tokens and explicit output slots. Separate absence, successful false and failure in native tests. |
+| Indirect generic by-value parameters and returns | Use address-based helpers and annotated pointer returns first. Test snapshot order and aliasing across growth before adoption. |
+| Computational traits, matching and adapters | Retain the current string index or explicit callbacks. Never erase behaviour required by a program. Exercise collisions and mixed signatures if a second key type justifies generalization. |
+| Native access, cleanup and transfer | Check permissions, cleanup regions, early exits and exactly-once destruction. Exercise branch joins, retries, argument preparation failure and multiple conditional transfers. |
+| Library integration | Evaluate explicit receiver registration with selective imports and an owning collection wrapper against real resource-bearing data. |
 
-Keep combined fallible optionals, arbitrary call chaining, specialized code generation, partial moves, full borrowing, implicit recursive destruction and broader trait machinery as separate future questions. They have no scheduled implementation group. The optional third layout argument is excluded from the agreed ABI.
-
-### Stage 1 review
-
-Before splitting work into issues, compare the cost of the allocator and growth pilot with the existing explicit helpers. Decide which cleanup statements can safely be skipped inside A, whether any source actually needs generic applications beyond pointer annotations, and which remaining conveniences have a second concrete use. Run focused tests through the existing harness and preserve the [native rebuild checks](#verification-and-self-hosting). Do not require a separate benchmark suite or a new Python command.
+Keep combined fallible optionals, arbitrary call chaining, specialized code generation, partial moves, full borrowing, implicit recursive destruction and broader trait machinery as future questions. The optional third layout argument remains excluded from the agreed ABI.
 
 ## Deferred decisions
 
