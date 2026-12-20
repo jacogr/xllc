@@ -1,0 +1,43 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../diagnostics/assembler.xlls"
+&include "stage.xlls"
+
+; Keep verification independent of publication. The caller owns the output descriptor.
+define internal i1 @verify.run(&ref %Context ~ctx, &ref %Section ~ir, i32 %fd) {
+	~result: %Assembler.Result = zeroinitializer
+	%ok = @assembler.run(@buffer.view(&~ir.bytes), %fd, &~result)
+	; Successful assembly is silent even when the tool prints warnings.
+	&if !%ok { @asdiag.report(&~ctx.diagnostics, &~ir, &~result) }
+	@assembler.destroy(&~result)
+	&ret %ok
+}
+
+; Discard verified bitcode without creating a named artifact.
+define private i1 @check.discard(&ref %Context ~ctx, &ref %Section ~ir) {
+	%stream = @fopen(&"/dev/null", &"wb")
+	; An unopened stream has no descriptor or close obligation.
+	&if icmp eq ptr %stream, null {
+		&ret @stage.error(&~ctx.diagnostics, &s"output_open_failed", &s"cannot open /dev/null", &s"check device permissions")
+	}
+	%ok = @verify.run(&~ctx, &~ir, @fileno(%stream))
+	; Always close the owned stream while retaining any earlier failure.
+	&if icmp ne i32 &(@fclose(%stream)), 0 {
+		; Only a successful tool outcome can be superseded by cleanup.
+		&if %ok { &ret @stage.error(&~ctx.diagnostics, &s"output_write_failed", &s"cannot close /dev/null", &s"check the discard device") }
+	}
+	&ret %ok
+}
+
+; Hold all mapped sections until verification and diagnostic translation finish.
+define internal i1 @check.run(&ref %Context ~ctx) {
+	~out: %ModuleEmitter = zeroinitializer
+	~ok: i1 = @stage.module(&~ctx, &~out)
+	; Never present partial expansion to the assembler.
+	&if ~ok {
+		~ok = @check.discard(&~ctx, &~out.output)
+	}
+	@emitter.destroy(&~out)
+	&ret ~ok
+}

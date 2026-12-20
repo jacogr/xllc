@@ -36,6 +36,12 @@ Native `expand` currently passes ordinary LLVM through byte for byte. It shares 
 
 Inspection reads the same interface table used by calls. Include constant and enum member names, values and locations in both formats. Retain original type annotations, field order, parameter names and modes, return types and declaration locations. Distinguish declarations from definitions. Report effective LLVM function linkage in text and JSON, including default `external` when omitted. Preserve source order and include `private` helpers. For source globals, show the original name and location plus the storage kind, linkage and declaration status when known. Omit initializers and generated backing globals. A well-delimited body containing an invalid expression should not prevent inspection. Report structural or header errors that prevent collecting interfaces. Inspection does not certify that the module builds.
 
+## Native verification
+
+Run `xllc check input.xlls` to verify the same IR that `expand` emits. Set `LLVM_BIN` to the directory containing `llvm-as` or leave it empty to search `PATH`. The driver discards bitcode and returns 0 silently on success, 1 on failure and 2 for invalid usage.
+
+An `llvm_rejected_ir` diagnostic retains tool stderr. A recognized stdin error points to the copied source byte or the source expression that generated the instruction. A position without an origin is labeled `llvm_generated_ir`. Verifier messages without a position stay unlocated. The driver distinguishes `llvm_launch_failed`, `llvm_system_failed` and `llvm_signaled` from an ordinary nonzero exit.
+
 ## Inspection JSON
 
 Run `xllc inspect input.xlls --json` with the format flag last. The command writes one compact UTF-8 object followed by LF to stdout. A complete report leaves stderr empty. Exit status is 0 for success, 1 for source or output failure and 2 for usage errors. If the report itself cannot be buffered or written, the driver attempts a human diagnostic on stderr.

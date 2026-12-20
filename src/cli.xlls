@@ -1,6 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&include "commands/check.xlls"
 &include "commands/expand.xlls"
 &include "commands/inspect.xlls"
 &include "context.xlls"
@@ -19,20 +20,20 @@ define private i32 @cli.usage(&ref %Context ~ctx, %Str %code, %Str %reason) {
 	~item.unlocated = true
 	~item.code = %code
 	~item.message = %reason
-	~item.help = &s"Usage: xllc inspect input.xlls [--json] | expand input.xlls [-o output.ll] | --help | --version"
+	~item.help = &s"Usage: xllc inspect input.xlls [--json] | expand input.xlls [-o output.ll] | check input.xlls | --help | --version"
 	@diagnostics.add(&~ctx.diagnostics, &~item)
 	&ret &Status.Usage
 }
 
 ; Validate the input independently of the selected report format.
-define private i32 @cli.inspect(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) {
+define private i32 @cli.prepare(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv, %Str %count_error, %Str %option_error) {
 	; Require exactly one input before borrowing its path.
-	&if icmp ne i32 %argc, 3 { &ret @cli.usage(&~ctx, &s"invalid_input_count", &s"inspect expects one input file") }
+	&if icmp ne i32 %argc, 3 { &ret @cli.usage(&~ctx, &s"invalid_input_count", %count_error) }
 	~path: %Str
 	~path.data = %argv[2]
 	~path.len = @strlen(~path.data)
 	; Options cannot silently become source names.
-	&if icmp eq i8 ~path.data[0], '-' { &ret @cli.usage(&~ctx, &s"unknown_option", &s"unknown inspect option") }
+	&if icmp eq i8 ~path.data[0], '-' { &ret @cli.usage(&~ctx, &s"unknown_option", %option_error) }
 	; No renderer may traverse a partially resolved module.
 	&if !@module.prepare(&~ctx, ~path) { &ret &Status.Failure }
 	&ret &Status.Success
@@ -70,6 +71,15 @@ define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) {
 	%option: ptr(i8) = %argv[1]
 	; Expansion owns its output destination independently of inspection.
 	&if icmp eq i32 &(@strcmp(%option, &"expand")), 0 { &ret @cli.expand(&~ctx, %argc, %argv) }
+	; Verification consumes one prepared root and has no output options.
+	&if icmp eq i32 &(@strcmp(%option, &"check")), 0 {
+		%prepared = @cli.prepare(&~ctx, %argc, %argv, &s"check expects one input file", &s"unknown check option")
+		; Preserve usage errors independently of source failures.
+		&if icmp ne i32 %prepared, &Status.Success { &ret %prepared }
+		; Both expansion and assembly must succeed.
+		&if !@check.run(&~ctx) { &ret &Status.Failure }
+		&ret &Status.Success
+	}
 	; Inspection accepts one source root and writes only the resolved inventory.
 	&if icmp eq i32 &(@strcmp(%option, &"inspect")), 0 {
 		~count: i32 = %argc
@@ -77,7 +87,7 @@ define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) {
 		%json = icmp eq i32 &(@strcmp(%argv[&(zext i32 %last to i64)], &"--json")), 0
 		; Remove only the final format flag before checking input arity.
 		&if %json { ~count = %last }
-		%status = @cli.inspect(&~ctx, ~count, %argv)
+		%status = @cli.prepare(&~ctx, ~count, %argv, &s"inspect expects one input file", &s"unknown inspect option")
 		%success = icmp eq i32 %status, &Status.Success
 		%written = @inspect.output(&~ctx, %json, %success)
 		; Preserve distinct usage and source exit codes after reporting.
@@ -90,7 +100,7 @@ define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) {
 	&if icmp ne i32 %argc, 2 { &ret @cli.usage(&~ctx, &s"unexpected_arguments", &s"unexpected arguments") }
 	; Advertise only commands that this executable can already perform.
 	&if icmp eq i32 &(@strcmp(%option, &"--help")), 0 {
-		@puts(&"Usage: xllc inspect input.xlls [--json] | expand input.xlls [-o output.ll] | --help | --version\0A  inspect input.xlls [--json]       List source interfaces\0A  expand input.xlls [-o output.ll]  Write LLVM IR to stdout or a file\0A  --help                            Show this help\0A  --version                         Show the compiler version")
+		@puts(&"Usage: xllc inspect input.xlls [--json] | expand input.xlls [-o output.ll] | check input.xlls | --help | --version\0A  inspect input.xlls [--json]       List source interfaces\0A  expand input.xlls [-o output.ll]  Write LLVM IR to stdout or a file\0A  check input.xlls                  Verify through LLVM\0A  --help                            Show this help\0A  --version                         Show the compiler version")
 		&ret &Status.Success
 	}
 	; Keep the version on one line for scripts that capture stdout.
