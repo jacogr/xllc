@@ -59,6 +59,44 @@ Start with the [native inspection plan](inspect.md). Deliver both text and JSON 
 4. Use A’s `build` to produce bitcode and link **B** with the same tools. Run A and B’s `expand` on that source without Python. Compare the expanded LLVM text emitted by A and B byte for byte. Investigate differences before claiming a stable bootstrap. Binary equality is a separate reproducible-build check because linkers may embed build-specific data.
 5. Run the native suite with B and confirm it can produce a working compiler again. The release compiler must run without the Python bootstrap. Retain the bootstrap and its fixtures for future rebuilds.
 
+## Expansion after inspect
+
+Use the resolved [inspection index](inspect.md) and shared scanner to implement `expand` first. These proposed PR boundaries can move as the emitter design settles. Until a feature lands, diagnose unsupported extensions rather than publishing incomplete LLVM.
+
+| ID | Deliverable | Focused evidence |
+|---|---|---|
+| E1 | Command and source traversal | Preserve ordinary LLVM byte for byte, including final newline state. Check stdout and `-o`. |
+| E2 | Module lowering | Compose includes, substitute symbolic literals and lower named types and external signatures. |
+| E3 | Function emission | Exercise entry labels, ordered output sections, generated name collisions and isolation after failure. |
+| E4 | Bindings and scopes | Track SSA annotations, mutable parameter copies, references and unpacking. |
+| E5 | Scalar storage | Hoist allocations while preserving initializer execution sites. Check loads, stores and addresses. |
+| E6 | Operand rewriting | Materialize nested instructions and evaluate side effects exactly once. |
+| E7 | Pointers and arrays | Exercise explicit dereferences, fixed arrays, views and index widths. |
+| E8 | Fields and local references | Resolve nested paths, field ordinals, snapshots and explicit reinterpretation. |
+| E9 | Calls and returns | Use collected signatures, check arguments and retain result annotations even when handling discarded calls. |
+| E10 | Conditionals | Exercise negated conditions, chained arms and terminated blocks. |
+| E11 | Loops and propagation | Exercise nested break and continue targets and early `&try` returns. |
+| E12 | Literals and allocation size | Check bytes, strings, slices, managed globals and LLVM-computed sizes. |
+| E13 | Integration | Expand the compiler, assemble and link externally, then compare expanded compiler IR across native generations. |
+
+Discard failed function output and any associated literal globals. Retain diagnostics and resume at the next indexed function when safe. Withhold output on failure. Preserve source origins through reordering. The output storage and mapping representation remain open.
+
+Reuse applicable bootstrap fixtures through the existing runner. Assemble native expansion externally and compare execution results. Check structural properties and actionable failures where execution alone is insufficient.
+
+## Verification and self-hosting
+
+Share module preparation and emission across `expand`, `check` and `build`. Keep LLVM integration at the external tool boundary.
+
+| ID | Deliverable |
+|---|---|
+| V1 | Discover LLVM tools and invoke them with explicit arguments. |
+| V2 | Verify with `check`. Map located assembler diagnostics where possible and label unmapped generated IR. |
+| V3 | Render `check --json` with the same errors and exit status. |
+| V4 | Produce verified bitcode with `build` and protect existing output on failure. |
+| S1 | Build native A with Python and native B with A through `make bootstrap`. |
+| S2 | Compare native expansions, test B and verify another rebuild. |
+| S3 | Use the native compiler for ordinary development and retain the Python bootstrap. |
+
 ## Deferred decisions
 
 - Defer `&alignof`, `&offsetof`, value-based size queries, language-level test discovery and native linking in the compiler driver.
