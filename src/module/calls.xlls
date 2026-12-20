@@ -234,7 +234,7 @@ define private i1 @call.snapshot(&ref %FunctionEmitter ~work, &ref %Parameter ~p
 	} &else {
 		~value: %Value
 		; Spill the actual value at this argument's evaluation point.
-		&try @value.materialize(&~work, %site, null, zeroinitializer, &~value)
+		&try @value.context(&~work, %site, %expected, zeroinitializer, &~value)
 		; An explicit type list must still agree with a known operand.
 		&if !@call.matches(%expected, &~value) {
 			&ret @call.argument_error(&~work, &~param, %site, %expected, &~value)
@@ -278,7 +278,7 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 				&try @storage.read(&~work, ~arg, true, zeroinitializer, &~value)
 			} &else {
 				; Value receivers and existing pointers use ordinary materialization.
-				&try @value.materialize(&~work, ~arg, null, zeroinitializer, &~value)
+				&try @value.context(&~work, ~arg, ~expected, zeroinitializer, &~value)
 			}
 			; Compare against the finalized pointer expectation for a reference.
 			&if !@call.matches(~expected, &~value) {
@@ -556,7 +556,7 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 	}
 	~value: %Value
 	; Complete all prerequisites before emitting the terminator.
-	&try @value.materialize(&~work, ~rhs, null, zeroinitializer, &~value)
+	&try @value.context(&~work, ~rhs, @type.canonical(&~result), zeroinitializer, &~value)
 	; Preserve pointer element annotations through the final compatibility check.
 	&if !@call.matches(@type.canonical(&~result), &~value) {
 		&ret @call.mismatch(&~work, ~rhs, ~result.span, @type.canonical(&~result), &~value, &s"return_type_mismatch", &s"use a compatible value or an explicit LLVM conversion")

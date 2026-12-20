@@ -14,6 +14,8 @@
 &include "storage.xlls"
 &include "substitution.xlls"
 &include "type.xlls"
+&include "typed.xlls"
+&include "defaults.xlls"
 
 ; Discover a direct result under the same depth limit as materialization.
 define private i1 @evidence.call(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, %Span %site, &ref %Value ~value) {
@@ -30,12 +32,17 @@ define private i1 @evidence.call(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 
 ; Inspect only independent annotations without allocating names, evaluating
 ; indices or touching the pending replacement stack.
-define private i1 @evidence.operand(&ref %FunctionEmitter ~work, %Span %site, &ref %Value ~value) {
+define private i1 @evidence.operand(&ref %FunctionEmitter ~work, %Span %site, &ref %Value ~value, &ref i1 ~fallback) {
 	~value = zeroinitializer
 	~parser: %Type.Parser = @type.init(~work.inputs.sources, ~work.inputs.diagnostics, &~work.arena)
 	~parts: %Type.Parts
 	; Distinguish a bare binding from a path or nested expression.
 	&try @type.parts(&~parser, %site, &~parts)
+	~operand: %Span
+	; An explicit type supplies evidence without evaluating the operand.
+	&try @typed.split(&~work, &~parts, &~value.type, &~operand)
+	; Materialization will validate the use against its source.
+	&if icmp ne ptr ~value.type, null { &ret true }
 	%word = @span.bytes(~work.inputs.sources, ~parts.first[0])
 	&unpack %word
 	; A receiver result participates in the same nested decision cache.
@@ -70,7 +77,19 @@ define private i1 @evidence.operand(&ref %FunctionEmitter ~work, %Span %site, &r
 		; An indexed SSA root already holds the first pointer.
 		&if icmp eq i64 ~parts.len, 1 { &ret @value.direct(&~work, %site, %word, &~value) }
 	} &elif icmp ne i8 %word.data[0], '~' {
-		; Literals, including null, supply no independent argument type.
+		; Layout queries retain a fixed i64 result even before emission.
+		&if @constant.query(%word) {
+			~value.type = @arena.alloc(&~work.arena, 1, &sizeof(%Type))
+			; The type must outlive the discovery frame.
+			&try icmp ne ptr ~value.type, null
+			@default.native(~value.type, &s"i64", %site)
+			&ret true
+		}
+		; Context-only values and raw opcodes have no fallback.
+		&if or i1 &(icmp eq i64 ~parts.len, 1), &(@str.equal(%word, &s"&embed")) {
+			~fallback = true
+			&ret @default.resolve(&~work, %site, %word, null, &~value.type)
+		}
 		&ret true
 	}
 	~object: %Storage
@@ -105,15 +124,31 @@ define internal i1 @evidence.collect(&ref %FunctionEmitter ~work, &ref %Resolved
 		; Fixed parameters still undergo normal validation during materialization.
 		&if !~param.expected[].has_variables { &continue }
 		~value: %Value
+		~fallback: i1 = false
 		; Include a borrowed receiver's address shape in ordinary inference.
 		&if %receiver {
 			~value.type = ~call.receiver.actual
 		} &else {
 			; A later argument can establish a binding missing from an opaque input.
-			&try @evidence.operand(&~work, ~site, &~value)
+			&try @evidence.operand(&~work, ~site, &~value, &~fallback)
 		}
 		; No evidence leaves the parameter available to a later argument.
 		&if icmp eq ptr ~value.type, null { &continue }
+		; A fallback never competes with a materialized value or writable pointee.
+		&if ~fallback {
+			~formal: ptr(%Type) = ~param.expected
+			~actual: ptr(%Type) = ~value.type
+			; A terminated string can supply the byte parameter of ptr(T).
+			&if and i1 &(icmp eq i32 ~formal[].kind, &Type.Pointer), &(icmp eq i32 ~actual[].kind, &Type.Pointer) {
+				~formal = ~formal[].children
+				~actual = ~actual[].children
+			}
+			; A literal never chooses the owner or parameters of a named record.
+			&if icmp eq i32 ~formal[].kind, &Type.Variable {
+				@type.capture(&~env.args[~formal[].variable[].ordinal], ~actual, ~site, true)
+			}
+			&continue
+		}
 		; Incompatible outer shapes cannot supply an alternative interpretation.
 		&if !@type.accept(~param.expected, ~value.type, ~env.scope, ~env.args, ~site) {
 			&ret @call.argument_error(&~work, &~param, ~site, ~param.expected, &~value)
@@ -166,7 +201,7 @@ define internal i1 @evidence.complete(&ref %FunctionEmitter ~work, &ref %Substit
 	; Preserve repeated layouts and unused explicit arguments.
 	&while icmp ult i64 ~i, ~env.scope[].len {
 		&ref ~arg: %TypeArgument = &~env.args[~i]
-		; Do not infer a type from a destination, raw opcode or default literal.
+		; A context-only value or raw opcode cannot complete a missing binding.
 		&if icmp eq ptr ~arg.typ, null {
 			&ref ~param: %Generic = &~env.scope[].data[~i]
 			~work.scratch.len = 0

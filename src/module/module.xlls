@@ -20,7 +20,7 @@
 ; Named bytes borrow an input snapshot or decoded arena storage for inline data.
 %ByteLiteral = &type { data: %Str, site: %Span, input: i64, slot: i64, terminated: i1 }
 ; A constant owns one symbol. Enum members occupy a contiguous ordered range.
-%Literal = &type { bytes: ptr(%ByteLiteral), decl: i64, first: i64, count: i64 }
+%Literal = &type { bytes: ptr(%ByteLiteral), character: i1, decl: i64, first: i64, count: i64 }
 %Decl = &type {
 	kind: i32, name: %Str, name_span: %Span, full: %Span, header: %Span, body: %Span,
 	function: ptr(%Function), type_def: ptr(%TypeDef), literal: ptr(%Literal), global: ptr(%Global),
@@ -174,10 +174,9 @@ define internal i1 @module.add(&ref %Module ~module, &ref %Arena ~arena, i32 %ki
 		~item.literal = @arena.alloc(&~arena, 1, &sizeof(%Literal))
 		; The range starts at the next ordered symbol, even for an empty enum.
 		&try icmp ne ptr ~item.literal, null
-		~item.literal[].bytes = null
+		~item.literal[] = zeroinitializer
 		~item.literal[].decl = ~module.len
 		~item.literal[].first = ~module.symbols.len
-		~item.literal[].count = 0
 	}
 	~key: %Str
 	; The index borrows stable decoded bytes while the record keeps the source.

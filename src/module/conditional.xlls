@@ -5,6 +5,7 @@
 &include "../lib/str.xlls"
 &include "../source/scanner.xlls"
 &include "../source/span.xlls"
+&include "defaults.xlls"
 &include "emitter.xlls"
 &include "operands.xlls"
 &include "regions.xlls"
@@ -65,22 +66,15 @@ define internal i1 @block.test(&ref %FunctionEmitter ~work, %Span %site, %Span ~
 	}
 	%word = @span.bytes(~work.inputs.sources, ~condition)
 	&unpack %word
-	; Reject a second negation, outer parentheses and typed literal prefixes.
-	%invalid = icmp ne i64 &(@str.find_byte(&s"!(", %word.data[0])), -1
-	; Inspect potential integer type prefixes separately from ordinary opcodes.
-	&if or i1 %invalid, &(icmp eq i8 %word.data[0], 'i') {
-		~check: %Type.Parser = @type.init(~work.inputs.sources, ~work.inputs.diagnostics, &~work.arena)
-		~units: %Type.Parts
-		; Compare the leading word independently from a valid icmp instruction.
-		&try @type.parts(&~check, ~condition, &~units)
-		; Type prefixes are not part of an untyped condition.
-		&if or i1 %invalid, &(@type.scalar(@span.bytes(~check.sources, ~units.first[0]))) {
-			&ret @diagnostics.error(~check.diagnostics, ~condition, &s"invalid_condition", &s"expected an untyped boolean condition", &s"use a value, instruction or call with at most one leading !")
-		}
+	; A second negation or bare parenthesized expression is ambiguous.
+	&if icmp ne i64 &(@str.find_byte(&s"!(", %word.data[0])), -1 {
+		&ret @diagnostics.error(~work.inputs.diagnostics, ~condition, &s"invalid_condition", &s"expected a boolean condition", &s"use a value, instruction or call with at most one leading !")
 	}
 	~value: %Value
+	~context: %Type
+	@default.native(&~context, &s"i1", ~condition)
 	; Finish each prerequisite before the conditional branch.
-	&try @value.materialize(&~work, ~condition, null, zeroinitializer, &~value)
+	&try @value.context(&~work, ~condition, &~context, zeroinitializer, &~value)
 	; Unknown native instruction results remain under LLVM verification.
 	&if icmp ne ptr ~value.type, null {
 		; Known conditions never gain an implicit comparison or conversion.

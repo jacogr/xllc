@@ -1,0 +1,82 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../diagnostics/diagnostic.xlls"
+&include "../lib/str.xlls"
+&include "../source/span.xlls"
+&include "annotations.xlls"
+&include "emitter.xlls"
+&include "functions.xlls"
+&include "literals.xlls"
+&include "type.xlls"
+
+; Split only a managed operand. Raw LLVM instructions keep every authored
+; type, including the result type on a call and each typed native argument.
+define internal i1 @typed.split(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, &ref ptr(%Type) ~annotation, &ref %Span ~value) {
+	~annotation = null
+	; An operand always follows a complete type.
+	&if icmp ult i64 ~parts.len, 2 { &ret true }
+	; A positive decimal exponent can span three lexical units.
+	&if icmp eq i64 ~parts.len, 3 {
+		; Keep the original contiguous spelling as one managed literal.
+		&if @literal.floating(@span.bytes(~work.inputs.sources, ~parts.span)) {
+			~parts.first[0] = ~parts.span
+			~parts.len = 1
+			&ret true
+		}
+	}
+	%word = @span.bytes(~work.inputs.sources, ~parts.first[0])
+	%next = @span.bytes(~work.inputs.sources, ~parts.first[1])
+	&unpack %word
+	&unpack %next
+	%named = icmp eq i8 %word.data[0], '%'
+	%pointer = @str.equal(%word, &s"ptr")
+	; A path, receiver or explicit receiver type list starts with an SSA name.
+	&if %named {
+		; A dot or type list identifies a receiver operation.
+		&if icmp ne i64 &(@str.find_byte(&s".<", %next.data[0])), -1 { &ret true }
+		; A bracket following an SSA value opens a storage path.
+		&if icmp eq i8 %next.data[0], '[' { &ret true }
+	} &elif !%pointer {
+		%group = icmp ne i64 &(@str.find_byte(&s"[{<", %word.data[0])), -1
+		; Never look through a native opcode to find its first type.
+		&if !%group {
+			; The only remaining type keywords are native scalars and local binders.
+			&if !@type.scalar(%word) {
+				; Untyped literals, paths, wrappers and calls keep ordinary dispatch.
+				&if icmp eq ptr &(@generic.find(~work.fn[].generics, %word)), null { &ret true }
+			}
+		}
+	}
+	~prefix: %Span = ~parts.first[0]
+	~index: i64 = 1
+	; A named application and a pointer annotation own their balanced group.
+	&if and i1 &(or i1 %pointer, %named), &(icmp eq i8 %next.data[0], '(') {
+		; A final group belongs to an SSA receiver call.
+		&if icmp eq i64 ~parts.len, 2 { &ret true }
+		%after = @span.bytes(~work.inputs.sources, ~parts.first[2])
+		&unpack %after
+		; Leave chained receiver diagnostics to the operation selector.
+		&if icmp eq i8 %after.data[0], '.' { &ret true }
+		~prefix.end = ~parts.first[1].end
+		~index = 2
+	}
+	~value = ~parts.span
+	~value.start = ~parts.first[~index].start
+	%operand = @span.bytes(~work.inputs.sources, ~parts.first[~index])
+	; An operand cannot acquire incompatible or redundant stacked prefixes.
+	&if or i1 &(@type.scalar(%operand)), &(@str.equal(%operand, &s"ptr")) {
+		&ret @diagnostics.error(~work.inputs.diagnostics, ~parts.first[~index], &s"duplicate_operand_type", &s"unexpected second operand type", &s"keep a single explicit type before the value")
+	}
+	; An explicit assertion belongs to a single value-producing expression.
+	&if @scalar.opcode(%operand) {
+		&ret @diagnostics.error(~work.inputs.diagnostics, ~value, &s"typed_instruction", &s"expected an operand after the type", &s"wrap the instruction in &(...) or annotate the destination instead")
+	}
+	; Resolve aliases and binder identities just as for a destination annotation.
+	&try @annotation.type(&~work, ~prefix, false, &~annotation)
+	; Erased variables have storage but no direct register representation.
+	&if !@type.direct(~annotation) {
+		&ret @diagnostics.error(~work.inputs.diagnostics, ~prefix, &s"invalid_operand_type", &s"expected a direct value type", &s"use a concrete type or pass an address")
+	}
+	&ret true
+}

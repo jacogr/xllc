@@ -1,0 +1,81 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Bytes = &type { data: ptr(i8), len: i64 }
+%Count = &alias i32
+&const Byte = '*'
+&const Real = 1.5
+&const Number = 42
+&const Flag = true
+&const Slice = &s"ab"
+&const Terminated = &z"ab"
+&enum Code { Answer = 42 }
+
+; A generic snapshot exposes the chosen operand type and layout in IR.
+&generic T
+define i64 @width(T ~value) {
+	&ret &sizeof(T)
+}
+
+; A known argument can settle earlier conflicting defaults.
+&generic T
+define i64 @choose(T ~a, T ~b, T ~c) {
+	&ret &sizeof(T)
+}
+
+; An explicit pointer annotation on null can establish a pointee layout.
+&generic T
+define i64 @pointee(ptr(T) %p) {
+	&ret &sizeof(T)
+}
+
+; Keep native typed text intact, including a multiline typed argument.
+define i32 @raw(i32 %n) {
+	%sum = add i32 %n, 1
+	ret i32 %sum
+}
+
+; Assert an opaque native value at one use without changing its definition.
+define i32 @main() {
+	%opaque = call i32 @raw(
+		i32 41)
+	~item: i32 = i32 %opaque
+	%copy = i32 ~item
+	%fixed = @width(%Count %copy)
+	; The alias selects the four-byte representation of the known value.
+	&if icmp ne i64 %fixed, 4 { &ret 1 }
+	%loaded = @width(i32 ~item)
+	%wrapped = @width(i64 &(add i64 40, 2))
+	; An explicit use can supply evidence for a wrapped instruction.
+	&if icmp ne i64 %wrapped, 8 { &ret 2 }
+	%integer = @width(-42)
+	%character = @width(&Byte)
+	%member = @width(&Code.Answer)
+	%decimal = @width(&Real)
+	%exponent = @width(1.0e+2)
+	%boolean = @width(&Flag)
+	%pointer = @pointee(&Terminated)
+	%null = @pointee(ptr(i16) null)
+	%anonymous = @width(&Slice)
+	%named = @width(%Bytes &Slice)
+	%zero = @width(%Bytes zeroinitializer)
+	; Terminated bytes establish a single-byte pointee.
+	&if icmp ne i64 %pointer, 1 { &ret 7 }
+	; A slice has no preferred named owner.
+	&if icmp ne i64 %anonymous, %named { &ret 3 }
+	; Pointer layout inference must use the pointee, even for null.
+	&if icmp ne i64 %null, 2 { &ret 4 }
+	; A later explicit width overrides both integer and byte defaults.
+	%late = @choose(&Byte, &Number, i32 %opaque)
+	; Earlier known evidence has identical authority.
+	%early = @choose(~item, 'A', -1)
+	; Context must be independent of argument order.
+	&if icmp ne i64 %early, %late { &ret 5 }
+	~small: i8 = 255
+	~small = -128
+	~fraction: float = &Real
+	~wide: i128 = 18446744073709551616
+	; An explicit condition must still supply an i1 value.
+	&if i1 true { &ret i32 ~item }
+	&ret 6
+}

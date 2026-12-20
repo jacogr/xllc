@@ -25,11 +25,13 @@
 &include "slots.xlls"
 &include "storage.xlls"
 &include "type.xlls"
+&include "typed.xlls"
+&include "defaults.xlls"
 
 ; Keep only the boundaries needed to distinguish a destination from an operand.
 %Statement = &type {
 	span: %Span, first: %Span, second: %Span, equal: %Span, rhs: %Span,
-	extended: i1, mixed: %Span, tail: i1, returns: i1, unpack: i1, reference: i1, standalone: i1, structured: i1, terminates: i1
+	extended: i1, typed_rhs: i1, mixed: %Span, tail: i1, returns: i1, unpack: i1, reference: i1, standalone: i1, structured: i1, terminates: i1
 }
 
 ; An annotated SSA operand carries its real type. A bare forward use supplies
@@ -77,6 +79,13 @@ define internal i1 @value.enter(&ref %FunctionEmitter ~work, %Span %expr) {
 
 ; Bound only recursive expression work. Raw token scanning is iterative.
 define internal i1 @value.materialize(&ref %FunctionEmitter ~work, %Span %expr, ptr(%Type) %expected, %Str %dest, &ref %Value ~out) {
+	; Storage owns its mismatch diagnostic after contextual materialization.
+	&try @value.context(&~work, %expr, %expected, %dest, &~out)
+	&ret @value.check(&~work, %expr, %expected, ~out.type)
+}
+
+; Calls and returns supply literal context but retain their own mismatch diagnostics.
+define internal i1 @value.context(&ref %FunctionEmitter ~work, %Span %expr, ptr(%Type) %expected, %Str %dest, &ref %Value ~out) {
 	; Account for this expression until its entire expansion finishes.
 	&try @value.enter(&~work, %expr)
 	%ok = @value.expand(&~work, %expr, %expected, %dest, &~out)
@@ -114,13 +123,55 @@ define private i1 @value.expand(&ref %FunctionEmitter ~work, %Span %expr, ptr(%T
 	&if icmp eq i64 ~parts.len, 0 {
 		&ret @diagnostics.error(~parser.diagnostics, %expr, &s"missing_assignment_value", &s"missing assignment value", &s"supply a value after the equals sign")
 	}
+	~annotation: ptr(%Type)
+	~operand: %Span
+	; An explicit operand annotation is local to this use, even for an unknown SSA name.
+	&try @typed.split(&~work, &~parts, &~annotation, &~operand)
+	; A bare operand needs no recursive constraint.
+	&if icmp ne ptr ~annotation, null {
+		; Compare against any known source type before asserting the result.
+		&try @value.materialize(&~work, ~operand, ~annotation, %dest, &~out)
+		&unpack %dest
+		; An operand annotation cannot synthesize an SSA alias for a constant.
+		&if icmp ne i64 %dest.len, 0 {
+			; A named result requires a real instruction defining that name.
+			&if !@str.equal(~out.value, %dest) {
+				&ret @diagnostics.error(~parser.diagnostics, ~operand, &s"invalid_ssa_operand", &s"operand does not define an SSA instruction", &s"use a storage binding or pass the typed operand directly")
+			}
+		}
+		~out.type = ~annotation
+		&ret true
+	}
+	; Keep native instructions opaque and never pass their result context inward.
+	&try @value.emit(&~work, &~parser, &~parts, %expr, %dest, &~out)
+	; Established types never change width to match a consumer.
+	&if icmp ne ptr ~out.type, null { &ret true }
+	%first = @span.bytes(~parser.sources, ~parts.first[0])
+	; Embedded assets alone can span multiple literal units.
+	&if and i1 &(icmp ne i64 ~parts.len, 1), &(xor i1 &(@str.equal(%first, &s"&embed")), true) { &ret true }
+	; Select a width before checking the lowered decimal, including named bytes.
+	&try @default.resolve(&~work, %expr, %first, %expected, &~out.type)
+	; Context-only values and native operands can still have no known type.
+	&if icmp eq ptr ~out.type, null { &ret true }
+	; Only decimal integers can silently lose high bits during assembly.
+	&if and i1 &(@type.integer(~out.type[].llvm)), &(@literal.decimal(~out.value)) {
+		; Keep signed negatives and unsigned positive bit patterns exact.
+		&if !@literal.fits(&~work.arena, ~out.value, ~out.type[].llvm) {
+			&ret @diagnostics.error(~parser.diagnostics, %expr, &s"integer_literal_overflow", &s"integer literal does not fit its type", &s"choose a wider integer type explicitly or use a value that fits")
+		}
+	}
+	&ret true
+}
+
+; Emit one unprefixed operand, keeping direct calls and storage reads single-use.
+define private i1 @value.emit(&ref %FunctionEmitter ~work, &ref %Type.Parser ~parser, &ref %Type.Parts ~parts, %Span %expr, %Str %dest, &ref %Value ~out) {
 	%word = @span.bytes(~parser.sources, ~parts.first[0])
 	&unpack %word
 	; A final argument group selects an operation before field resolution.
 	&if @receiver.syntax(&~work, &~parts) {
 		; Retain the substituted result type for enclosing operands and SSA uses.
 		&try @call.expand(&~work, &~parts, %expr, %dest, false, &~out, null)
-		&ret @value.check(&~work, %expr, %expected, ~out.type)
+		&ret true
 	}
 	%address = @str.equal(%word, &s"&")
 	%indexed = and i1 &(icmp eq i8 %word.data[0], '%'), &(icmp ugt i64 ~parts.len, 1)
@@ -147,7 +198,7 @@ define private i1 @value.expand(&ref %FunctionEmitter ~work, %Span %expr, ptr(%T
 				&if or i1 &(icmp eq i8 %opcode.data[0], '@'), &(@receiver.syntax(&~work, &~inner)) {
 					; Keep the enclosing wrapper as the generated instruction origin.
 					&try @call.expand(&~work, &~inner, %expr, %dest, false, &~out, null)
-					&ret @value.check(&~work, %expr, %expected, ~out.type)
+					&ret true
 				}
 				; Placement-sensitive opcodes cannot be nested.
 				&if !@scalar.opcode(%opcode) { &ret @emit.unsupported(~parser.diagnostics, %expr) }
@@ -232,7 +283,7 @@ define private i1 @value.expand(&ref %FunctionEmitter ~work, %Span %expr, ptr(%T
 		&if icmp ne i64 &(@str.find_byte(&s"%&", %word.data[0])), -1 { &ret @emit.unsupported(~parser.diagnostics, %expr) }
 		&ret @value.instruction(&~work, %expr, %expr, %dest, &~out)
 	}
-	&ret @value.check(&~work, %expr, %expected, ~out.type)
+	&ret true
 }
 
 ; A runtime-sized operand can borrow an existing path or receive the fresh
@@ -433,7 +484,7 @@ define private i1 @scalar.statement(&ref %FunctionEmitter ~work, &ref %Statement
 		}
 		%byte = ~scan.data[~stmt.rhs.start]
 		; An ordinary opcode still needs its own native operand walk.
-		&if icmp ne i64 &(@str.find_byte(&s"~&%@", %byte)), -1 {
+		&if or i1 ~stmt.typed_rhs, &(icmp ne i64 &(@str.find_byte(&s"~&%@", %byte)), -1) {
 			~expected: ptr(%Type) = null
 			; An explicit annotation constrains the actual storage type.
 			&if %colon {
@@ -631,9 +682,16 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 		&try @emit.native(&~scan, &~token, ~previous, %byte, false, &~native, &~result)
 		; A mutable operand at any depth requires a staged instruction.
 		&if icmp eq i8 %byte, '~' { ~stmt.extended = true }
+		%named_query = and i1 &(icmp ne i64 ~stmt.equal.end, 0), &(icmp eq i64 ~stmt.rhs.end, 0)
+		; Only a leading type can annotate an SSA-producing load, call or wrapper.
+		&if %named_query {
+			%group = icmp ne i64 &(@str.find_byte(&s"[{<", %byte)), -1
+			~stmt.typed_rhs = or i1 %group, &(or i1 &(@type.scalar(%text)), &(@str.equal(%text, &s"ptr")))
+			; Typed calls can be the sole extension of the statement.
+			&if ~stmt.typed_rhs { ~stmt.extended = true }
+		}
 		; Named layout queries produce instructions. Generic operands also need
 		; the instruction policy to protect constant-only positions.
-		%named_query = and i1 &(icmp ne i64 ~stmt.equal.end, 0), &(icmp eq i64 ~stmt.rhs.end, 0)
 		&if or i1 %named_query, &(icmp ne ptr ~work.fn[].generics, null) {
 			; Other words retain the native instruction path.
 			&if @constant.query(%text) { ~stmt.extended = true }

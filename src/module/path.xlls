@@ -8,6 +8,7 @@
 &include "../source/scanner.xlls"
 &include "../source/span.xlls"
 &include "bindings.xlls"
+&include "defaults.xlls"
 &include "emitter.xlls"
 &include "erased.xlls"
 &include "lexical.xlls"
@@ -78,15 +79,6 @@ define internal i1 @path.group(&ref %Scanner ~scan, &ref %Span ~group) {
 	&ret true
 }
 
-; An index width is an LLVM integer type, independent of signedness.
-define private i1 @path.integer(&unpack %Str %word) {
-	; Unknown and reference-only types can have no LLVM spelling.
-	&if icmp ult i64 %word.len, 2 { &ret false }
-	; Other scalar types are not integer indices.
-	&if icmp ne i8 %word.data[0], 'i' { &ret false }
-	&ret @type.scalar(%word)
-}
-
 ; Materialize one index after capturing the current base address.
 define private i1 @path.index(&ref %FunctionEmitter ~work, %Span %group, i1 %pointer, &ref %Type ~element, &ref %Str ~width, &ref %Str ~index) {
 	~parser: %Type.Parser = @type.init(~work.inputs.sources, ~work.inputs.diagnostics, &~work.arena)
@@ -104,7 +96,7 @@ define private i1 @path.index(&ref %FunctionEmitter ~work, %Span %group, i1 %poi
 		&ret true
 	}
 	%first = @span.bytes(~parser.sources, ~parts.first[0])
-	%explicit = @path.integer(%first)
+	%explicit = @type.integer(%first)
 	; The width selects the GEP operand type without generating a conversion.
 	&if %explicit {
 		; A width alone cannot identify an element.
@@ -115,12 +107,15 @@ define private i1 @path.index(&ref %FunctionEmitter ~work, %Span %group, i1 %poi
 		~parts.span.start = ~parts.first[1].start
 	}
 	~value: %Value
+	~context: %Type
+	; An explicit index width constrains literals before they can default.
+	@default.native(&~context, ~width, ~parts.span)
 	; Index expressions share the operand depth bound and evaluation order.
-	&try @value.materialize(&~work, ~parts.span, null, zeroinitializer, &~value)
+	&try @value.context(&~work, ~parts.span, &~context, zeroinitializer, &~value)
 	; Unannotated native SSA operands and literals keep the default width.
 	&if icmp ne ptr ~value.type, null {
 		; Never infer an integer conversion from a pointer or aggregate.
-		&if !@path.integer(~value.type[].llvm) {
+		&if !@type.integer(~value.type[].llvm) {
 			&ret @diagnostics.error(~parser.diagnostics, ~parts.span, &s"invalid_index_type", &s"expected an integer index", &s"use an integer value or an explicit LLVM conversion")
 		}
 		; An explicit width cannot change the type of an existing operand.

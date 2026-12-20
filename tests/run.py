@@ -2559,6 +2559,80 @@ def native_generic_evidence():
 			sys.exit(f"native_generic_evidence: wrong diagnostic for {call}: {result}")
 
 
+def native_typed_operands():
+	"""Check provisional literal layouts, single-use assertions and untouched native operands."""
+	driver = build / "xllc"
+	path = Path("tests/native/typed_operands.xlls")
+	ir = subprocess.check_output([driver, "expand", path], timeout=15)
+	for fragment in (
+		b"%opaque = call i32 @raw(\n\t\ti32 41)", b"%sum = add i32 %n, 1",
+		b"%copy = load i32,", b"store i64 -42,", b"store i8 42,", b"store i64 42,", b"store i1 true,",
+		b"store double 1.5,", b"store double 1.0e+2,", b"store float 1.5,",
+		b"store i32 65,", b"store i32 -1,", b"store i128 18446744073709551616,",
+		b"store { ptr, i64 } { ptr @", b"store %Bytes { ptr @", b"store %Bytes zeroinitializer,",
+	):
+		# Inspect the actual snapshot type before the shared ABI erases it.
+		if fragment not in ir:
+			# Identify the lost category or rewritten native token sequence.
+			sys.exit(f"native_typed_operands: missing {fragment!r}")
+	if ir.count(b"store i32 42,") != 2 or ir.count(b"add i64 40, 2") != 1:
+		# The later i32 settles both defaults without executing a wrapped instruction twice.
+		sys.exit("native_typed_operands: wrong contextual width or repeated instruction")
+	output = build / "typed-operands.bc"
+	subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
+	if subprocess.run([llvm / "lli", output], timeout=15).returncode != 42:
+		# Runtime checks exercise both direct values and generic snapshot layouts.
+		sys.exit("native_typed_operands: wrong result")
+
+	source = build / "typed-operand-cases.xlls"
+	header = """
+%Bad = &type { data: ptr, len: i32 }
+&const Byte = '*'
+&const Huge = 256
+&generic T
+declare i64 @width(T)
+&generic T
+declare i64 @pair(T, T)
+
+; The raw instruction has no registered source type.
+define i32 @probe(i16 %fixed) {
+ %raw = add i32 1, 2
+"""
+	for statement, code, site in (
+		("@width(null)", "missing_type_arguments", "@width"),
+		("@width(zeroinitializer)", "missing_type_arguments", "@width"),
+		("@width(undef)", "missing_type_arguments", "@width"),
+		("@width(poison)", "missing_type_arguments", "@width"),
+		("@width({ i32 1 })", "missing_type_arguments", "@width"),
+		("@width(&(add i32 1, 2))", "missing_type_arguments", "@width"),
+		("@width(i32 %raw)\n@width(%raw)", "missing_type_arguments", "@width"),
+		("@width(i32 %fixed)", "storage_type_mismatch", "%fixed"),
+		("@width(i32 null)", "storage_type_mismatch", "null"),
+		("@pair(&Byte, 42)", "conflicting_type_arguments", "42"),
+		("~a: i32 = i64 42", "storage_type_mismatch", "i64 42"),
+		("~a: i32 = i32 add i32 1, 2", "typed_instruction", "add i32 1, 2"),
+		("~a: i32 = true", "storage_type_mismatch", "true"),
+		("~a: i32 = 1.0", "storage_type_mismatch", "1.0"),
+		("~a: double = 5", "storage_type_mismatch", "5"),
+		('~a: ptr(i32) = &z"x"', "storage_type_mismatch", '&z"x"'),
+		('~a: %Bad = &s"x"', "storage_type_mismatch", '&s"x"'),
+		("~a: i8 = &Huge", "integer_literal_overflow", "&Huge"),
+		("~a: i8 = -129", "integer_literal_overflow", "-129"),
+		("@width(18446744073709551616)", "integer_literal_overflow", "18446744073709551616"),
+	):
+		# The second call must remain unresolved after an assertion on the first use.
+		source.write_text(header + statement + "\n&ret 0\n}\n")
+		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+		error, = report(result, 1)["diagnostics"]
+		location = error["location"]
+		if error["code"] != code or selected(source.read_bytes(), location) != site or not error.get("help"):
+			# Require a correction and the original source operand before LLVM assembly.
+			sys.exit(f"native_typed_operands: {statement}: {error}")
+		if location["line"] != header.count("\n") + statement.count("\n") + 1:
+			# Repeated names must point at the failing use.
+			sys.exit(f"native_typed_operands: wrong occurrence for {statement}")
+
+
 def native_receivers():
 	"""Compare direct and borrowed collection calls and locate rejected receivers."""
 	driver = build / "xllc"
@@ -5130,7 +5204,7 @@ def main():
 			constants, constants_errors, native_cli, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_driver, native_workspace, native_optimized, native_codegen, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_indirect, native_receivers, native_allocation,
+			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_indirect, native_receivers, native_typed_operands, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:

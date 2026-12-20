@@ -11,6 +11,7 @@
 &include "../source/span.xlls"
 &include "lexical.xlls"
 &include "module.xlls"
+&include "type.xlls"
 
 ; Identify a request without hashing source text or reading span padding.
 define private %Str @asset.key(&ref %AssetKey ~key, &unpack %Span %site) {
@@ -129,7 +130,7 @@ define internal i1 @literal.name(&unpack %Str %name, i1 %qualified) {
 }
 
 ; Retain decimal spellings without imposing a machine integer width on LLVM.
-define private i1 @literal.decimal(&unpack %Str %value) {
+define internal i1 @literal.decimal(&unpack %Str %value) {
 	; Reject the absence of a value before reading its first byte.
 	&try icmp ne i64 %value.len, 0
 	~i: i64 = zext i1 &(icmp eq i8 %value.data[0], '-') to i64
@@ -142,6 +143,36 @@ define private i1 @literal.decimal(&unpack %Str %value) {
 		~i = add i64 ~i, 1
 	}
 	&ret true
+}
+
+; Recognize decimal floating syntax only. LLVM validates target precision.
+define internal i1 @literal.floating(&unpack %Str %word) {
+	; A sign and the decimal point alone never supply a number.
+	&if icmp ult i64 %word.len, 2 { &ret false }
+	%start = zext i1 &(icmp eq i8 %word.data[0], '-') to i64
+	%whole = @type.digits(@str.slice(%word, %start, %word.len))
+	; A leading digit distinguishes decimal floats from dotted identifiers.
+	&try icmp ne i64 %whole, 0
+	%dot = add i64 %start, %whole
+	; A decimal point separates this category from integers.
+	&try icmp ult i64 %dot, %word.len
+	; Exponents alone are not LLVM decimal floating spellings.
+	&try icmp eq i8 %word.data[%dot], '.'
+	%fraction = add i64 %dot, 1
+	~pos: i64 = add i64 %fraction, &(@type.digits(@str.slice(%word, %fraction, %word.len)))
+	; The optional exponent must consume the complete suffix.
+	&if icmp eq i64 ~pos, %word.len { &ret true }
+	; Accept both uppercase and lowercase exponent markers.
+	&try icmp eq i8 &(or i8 %word.data[~pos], 32), 'e'
+	~pos = add i64 ~pos, 1
+	; A sign is optional before the exponent digits.
+	&if icmp ult i64 ~pos, %word.len {
+		; Both signed exponent directions are valid.
+		&if icmp ne i64 &(@str.find_byte(&s"+-", %word.data[~pos])), -1 { ~pos = add i64 ~pos, 1 }
+	}
+	; Require at least one exponent digit.
+	&try icmp ult i64 ~pos, %word.len
+	&ret icmp eq i64 &(@type.digits(@str.slice(%word, ~pos, %word.len))), &(sub i64 %word.len, ~pos)
 }
 
 ; Compute the successor of a validated decimal in stable arena bytes. Work
@@ -201,7 +232,9 @@ define internal i1 @literal.constant(&ref %Arena ~arena, &unpack %Str %value, &r
 	; False is the only other boolean constant.
 	&if @str.equal(%value, &s"false") { &ret true }
 	; A scanner token is nonempty and characters include both quotes.
-	&if icmp ne i8 %value.data[0], '\27' { &ret @literal.decimal(%value) }
+	&if icmp ne i8 %value.data[0], '\27' {
+		&ret or i1 &(@literal.decimal(%value)), &(@literal.floating(%value))
+	}
 	~pos: i64 = 1
 	~byte: i8
 	; Decode exactly one byte before the final quote.
@@ -314,4 +347,61 @@ define internal i1 @literal.enumeration(&ref %Context ~ctx, ptr(%Literal) %owner
 	%ok = @literal.members(&~ctx, %owner, %prefix, &~scan)
 	@scanner.destroy(&~scan)
 	&ret %ok
+}
+
+; Consume the full positive bit pattern or the signed negative range.
+; Dividing a private decimal copy avoids truncating wide LLVM constants.
+define internal i1 @literal.fits(&ref %Arena ~arena, &unpack %Str %word, &unpack %Str %type) {
+	%negative = icmp eq i8 %word.data[0], '-'
+	~start: i64 = zext i1 %negative to i64
+	; Leading zeroes do not contribute to the magnitude.
+	&while icmp ult i64 ~start, %word.len {
+		; Retain the first significant digit for the boundary calculation.
+		&if icmp ne i8 %word.data[~start], '0' { &break }
+		~start = add i64 ~start, 1
+	}
+	%len = sub i64 %word.len, ~start
+	~width: i64 = 0
+	~i: i64 = 1
+	; The caller has already checked the integer type spelling.
+	&while icmp ult i64 ~i, %type.len {
+		; Leave oversized type widths to the LLVM type verifier.
+		&if icmp ugt i64 ~width, 8388608 { &ret true }
+		~width = add i64 &(mul i64 ~width, 10), &(zext i8 &(sub i8 %type.data[~i], '0') to i64)
+		~i = add i64 ~i, 1
+	}
+	; A decimal digit uses fewer than four bits. Reserve a sign bit if needed.
+	&if icmp ugt i64 ~width, &(mul i64 %len, 4) { &ret true }
+	; Fewer than three bits per remaining decimal place cannot suffice.
+	&if icmp ugt i64 %len, &(add i64 &(udiv i64 ~width, 3), 1) { &ret false }
+	~digits: ptr(i8) = @arena.alloc(&~arena, %len, 1)
+	; Never modify a source token or a shared constant spelling.
+	&try icmp ne ptr ~digits, null
+	@memcpy(~digits, &%word.data[~start], %len)
+	~start = 0
+	~low: i8 = 0
+	; Only values close to the selected width need exact binary digits.
+	&while icmp ult i64 ~start, %len {
+		; A nonzero quotient after the final bit would truncate.
+		&if icmp eq i64 ~width, 0 { &ret false }
+		~width = sub i64 ~width, 1
+		~i = ~start
+		~carry: i8 = 0
+		; Divide the remaining decimal magnitude by two in place.
+		&while icmp ult i64 ~i, %len {
+			%digit = add i8 &(mul i8 ~carry, 10), &(sub i8 ~digits[~i], '0')
+			~digits[~i] = add i8 &(lshr i8 %digit, 1), '0'
+			~carry = and i8 %digit, 1
+			~i = add i64 ~i, 1
+		}
+		; Only the exact minimum signed value may use the top magnitude bit.
+		&if and i1 %negative, &(icmp eq i64 ~width, 0) {
+			; Any discarded one bit makes that magnitude strictly larger.
+			&if icmp ne i8 ~low, 0 { &ret false }
+		}
+		~low = or i8 ~low, ~carry
+		; A division by two removes at most one leading decimal digit.
+		&if icmp eq i8 ~digits[~start], '0' { ~start = add i64 ~start, 1 }
+	}
+	&ret true
 }
