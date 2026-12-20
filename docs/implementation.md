@@ -175,8 +175,7 @@ Keep combined fallible optionals, arbitrary call chaining, specialized code gene
 
 - Revisit unions after self-hosting using the four typed `%Decl` payload pointers as a concrete example. Explore overlapping pointer storage and checked tagged access separately. General members would require size and alignment rules. Keep I12c on ordinary typed fields.
 
-- V1 uses explicit roots. Revisit limited OS-only guards later. A provisional single-line `&cfg(os = "darwin") &include "lib/platform/darwin.xlls"` lets the bootstrap reuse the existing include matcher. Restrict it to known OS names and skip disabled files before opening or registering them. Both compilers must agree on the selected OS when expanding themselves. Native builds can default to the host while host and compilation target coincide. Keep explicit roots unless both implementations stay small.
-- Defer wider `&cfg` support until after self-hosting. Consider architecture and ABI selectors and whole declarations, constants and definitions. Evaluate against the compilation target and exclude disabled items before indexing, resolution, inspection and emission.
+- [F0](inputs.md#host-guards) schedules OS guards on includes. Defer architecture and ABI selectors, combinations and guards on declarations until a cross-target design exists.
 
 - Consider `&scope { ... }` for explicit case-local lifetimes and future cleanup. Native labels remain independent of lexical scope. When `&defer` lands, start a fresh region at registration and revisit native exits that could bypass cleanup.
 - Explore array argument shorthand such as `@fmt.write(&~out, %format, [%a, %b])` for an adjacent view and count. A possible lowering fills a temporary fixed array left to right and passes its base and length for the call. Settle empty arrays, inference and lifetime rules before adopting syntax. I5 uses explicit wrappers.
