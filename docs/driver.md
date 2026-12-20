@@ -1,0 +1,89 @@
+<!--
+Copyright (c) 2026 xllc contributors
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
+
+# Native build driver, reports and performance
+
+These are staged extensions to the [command contract](tooling.md). V4 delivers verified bitcode independently of D and P. S uses external Clang until the native executable path is available. Python retains one build command with optional [depfile output](inputs.md#reports-and-make).
+
+## Verification
+
+Make selects the [host root and process implementation](architecture.md#v1-host-selection). Reuse module preparation and mapped expansion. Feed llvm-as through the synchronous V1 wrapper. Preserve all stderr until translation and optional retention. Parse only recognized location prefixes and severity. Translate through the final output mapping, retain the original LLVM message and mark unmapped generated locations explicitly. Keep unlocated verifier text whole without inventing a source position. Distinguish launch and system failures, signals and ordinary rejected IR. Keep stable symbolic codes and structured facts. Recognize tool line and byte column positions, checking range before searching the output map. Test line boundaries, tabs, UTF-8, CRLF, EOF and generated instructions. Include attempted executable and configuration in tool failures. A successful check is silent. JSON uses the same diagnostic data and exit status. Publish verified bitcode only after complete tool success and successful stream finalization.
+
+## Output and tool selection
+
+```sh
+xllc build main.xlls -o main.bc
+xllc build main.xlls -O2 -o main.o
+xllc build main.xlls -O2 --link-input support.o -Llib -lfoo -o main
+xllc build main.xlls --emit=exe -o application.bin --verbose --save-temps
+```
+
+An explicit `--emit` wins. Otherwise infer from the destination. With no destination, derive the basename in the working directory and append the selected suffix, defaulting to executable. Reject unknown suffixes without an explicit format, unsupported targets and accidental input/output collisions. Keep existing `expand` for the authored raw expansion without external tools.
+
+| Emit | Suffix | After llvm-as |
+|---|---|---|
+| bc | .bc | Publish verified O0 bitcode directly. Otherwise use Clang with -emit-llvm -c |
+| ll | .ll | Clang -emit-llvm -S for verified, optionally optimized IR |
+| asm | .s | Clang -S |
+| obj | .o | Clang -c |
+| exe | none | Generate an object then invoke Clang separately to link |
+
+Default to `-O0`. Accept -O1, -O2, -O3, -Os and -Oz. Forward to the target-aware Clang compilation step. Check host layout before layout-dependent optimization, particularly on padded records. No separate opt or llc dependency. Use a named .bc input or explicitly select IR for temporary names. Keep host selection consistent with Make, respect a CLANG override, then LLVM_BIN and PATH and the configured SDK. Leave startup objects, system libraries and linker selection to Clang. Defer cross-compilation, shared and static library outputs, LTO, sanitizers, debug generation, profiles, custom passes and object caching.
+
+Accept one root. Retain the order of `--link-input PATH`, `-Lpath` and `-lname` after the generated object. Forward repeated `--clang-arg=ARG` during compilation and `--link-arg=ARG` to the Clang link driver. Each occurrence supplies one argument, with no shell or word splitting. Advanced flags are trusted configuration. Protect driver-owned output paths, phase selection and inputs. Print unambiguous invocations to stderr with `--verbose`. Rendering is separate from execution. Keep the driver layer responsible for argument vectors, process diagnostics and staging.
+
+## Saved workspaces
+
+Give each multi-step build a unique private sibling directory such as `.main.xllc-XXXXXX` via mkdtemp. Stage any single-file V4 output on the destination filesystem too. Never pass the final path to a tool. Use predictable names inside the workspace and a .partial suffix until a stage succeeds. Record only artifacts actually produced. An optimized object build need not emit optimized.bc. Use explicit release in compiler sources, even on failure. Check close, flush and tool status before promotion.
+
+| Resource | Rule |
+|---|---|
+| expanded.ll, assembled.bc | Exact complete expansion and verified module |
+| optimized.bc, optimized.ll, compiled.s, compiled.o, linked | Only when produced by the selected pipeline |
+| assemble.stderr, codegen.stderr, link.stderr and other stage streams | Raw captured tool bytes including failures. Keep launch metadata separate |
+| build.json | Complete [report](#reporting) including statistics and retained paths |
+
+Publish the final staged artifact by same-filesystem rename, retaining executable permissions. On success reference the published file at its destination. On failure retain the previous destination and distinguish incomplete files. With `--save-temps` keep the workspace on either outcome and print its location to stderr. D7 turns on reporting and stderr retention automatically. No custom parent or separate stats.json. Otherwise remove only known owned files and partial counterparts, then the directory. Report unexpected leftovers without recursive deletion. No extra tool phases for debugging. Keep anonymous process streams independent of workspace ownership.
+
+## Reporting
+
+`--stats` prints a human summary to stderr. `--report PATH` writes a machine report for inspect, expand, check or build. Preserve ordinary stdout and the existing inspect/check JSON contracts. With both report and saved workspaces serialize once, write the same bytes to both destinations and identify a common artifact base. Retain failures where possible even when no tool ran. Report writing follows the recorded operation. Surface report I/O failure separately from the already determined publication outcome. Avoid overwriting inputs or outputs through auxiliary paths.
+
+An illustrative failed report, abbreviated to show the envelope, follows.
+
+```json
+{
+  "version": 1,
+  "command": "build",
+  "source": "main.xlls",
+  "output": "main",
+  "emit": "exe",
+  "optimization": "O2",
+  "success": false,
+  "failed_stage": "link",
+  "workspace": "/work/.main.xllc-a8F2kL",
+  "artifacts": {"object": "compiled.o"},
+  "invocations": [
+    {"stage":"link","cwd":"/work/.main.xllc-a8F2kL","argv":["clang","compiled.o","-o","linked.partial"],"exit_code":1,"duration_ns":9000,"stderr":"link.stderr"}
+  ],
+  "stats": {"timing_ns":{"link":9000,"total":174000}}
+}
+```
+
+Include [inputs and completeness](inputs.md#reports-and-make), existing structured diagnostics and available stats. Omit inapplicable stages and fields. Record ordered argv and working directory, redirections, duration and the actual process outcome (exit code, signal or failed operation and errno). Record retained stderr paths instead of embedding raw byte streams. Treat reports as potentially sensitive because paths and arguments may include private data. Keep result metadata alive after releasing process buffers. Use the same stats object for hand-written and machine summaries. Group numeric fields under `sources`, `declarations`, `expansion`, `memory` and `timing_ns`. The report includes a `functions` array of structural records when expansion ran.
+
+## Statistics and measurement
+
+Use one optional invocation report with aggregate statistics and ordered invocation metadata. Borrow it through emission only where necessary. Reuse the JSON writer. No per-instruction instrumentation. Keep disabled paths cheap.
+
+- Traverse sources, fragments, declaration kinds, definitions, parameters, symbols, diagnostics and index occupancy before context destruction. Count indexed lines including an empty line after a trailing LF.
+- Walk arena block chains on request. Report block count, used (including headers and padding), reserved, slack and largest block. Keep permanent usage separate from peak function arena and scratch capacity, sampling before destruction even on failure. This does not measure process RSS.
+- At successful function commit snapshot header, allocation, prologue, body and literal bytes, temporary and label deltas and largest function. Include per-function structural records with names and locations in JSON. Human output is aggregate. Record final output length, capacity and source map entries before destroying the emitter. Never add literals twice.
+- Add feature counters with their implementations, including substitutions, inference, allocations, copy avoidance, slots requested and reused, cleanup and adapters. Avoid per-function clocks.
+- Use host `@system.monotonic_ns` with the host monotonic clock. Accumulate i64 nanoseconds before propagating errors. Track load, collect, resolve, expand, inspection rendering, assemble, optimize, codegen, link, publish and command total before reporting. Distinguish skipped stages from measured zero. Time external calls around the process wrapper including launch, wait and capture. Attribute combined optimization and code generation once to codegen. Report a combined clang phase for genuinely combined invocations. Derive stage totals from the same durations. Format human units and percentages with an unaccounted remainder.
+
+After S2, establish `make bench` before broad adoption. Use a small harness, repeated runs and medians on the same host, root, inputs, settings and tools. Measure inspect, expand, check and build, including external Python, assembler, Clang and linking steps as observable. Record peak RSS externally, IR, bitcode and executable sizes, fixed and dynamic allocas, copies, loads and stores. Compare raw and optimized results with timings in build/. No fixed CI speed gate.
+
+For each optimization compare clean before/after builds and measure their final B compilers on one common workload. Verify each revision's own fixpoint separately. Use isolated fixtures when live sources lack the relevant operation. Prefer P1 after R3, P2 after R4 and P3 after R5. Repeat measurements when adoption exercises the optimization. No adoption or language feature depends on a speedup.

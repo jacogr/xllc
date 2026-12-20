@@ -1,0 +1,79 @@
+<!--
+Copyright (c) 2026 xllc contributors
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
+
+# Native type queries and operands
+
+These are planned native extensions (L9d–g). Use isolated fixtures until the [adoption gates](native-plan.md) permit a feature in compiler source. Extend the [two traversal modes](native.md#matching-and-completion). Keep LLVM responsible for opcode selection and verification.
+
+## One discovery path
+
+| Form | Meaning | Evaluates the operand? |
+|---|---|---|
+| `&sizeof(X)` | Allocation stride in bytes from the target layout or incoming generic size | No |
+| `&alignof(X)` | ABI alignment in bytes from layout or incoming generic alignment | No |
+| `&len(X)` | Known logical element count | No |
+| `&typeof(value)` | Resolved source type, lowered to its LLVM spelling only in native text | No |
+| `&type(T)` | Explicit LLVM spelling of a managed type | No |
+| `&typed(value)` | LLVM type, a space and the materialized operand | Yes |
+
+Size, alignment and length produce i64. Parse an explicit type, discover a storage or annotated SSA path, or decode a known literal. Keep the resolved type and optional byte descriptor. Walk fields with generic substitution, allow simple indices, explicit `[]` and address extraction. Validate names and index types without loads, generated names, GEPs, calls or moves. Reject effectful indices, calls and nested instructions inside unevaluated value queries initially. No inference from native opcodes.
+
+For a bare `%Name` in a layout or length query, a named type takes precedence. Otherwise use a known SSA annotation. `&typeof(%Name)` always selects the value namespace. Report unknown values at the query with a suggestion to annotate the definition. Quoted and dotted identifiers retain LLVM naming rules. Capitalization has no semantic role.
+
+```llvm
+%Buffer = &type { data: ptr, len: i64, cap: i64 }
+
+; The type and parameter occupy independent namespaces.
+define i64 @example(i32 %Buffer) {
+    ~descriptor = &sizeof(%Buffer)
+    ~value = &sizeof(&typeof(%Buffer))
+    ~copy: &typeof(%Buffer)
+    &ret ~value
+}
+```
+
+`&typeof` in function-local type positions returns an ordinary canonicalizable type. Preserve the query span, generic parameter identity and nested access qualifiers. Independent storage inherits neither binding access nor ownership, initialization or cleanup. Taking an address preserves the source's access protection. Copying an owner still requires a valid transfer. Accept local declarations, SSA annotations, local references, nested type arguments and explicit generic calls. Defer signature and module-level value discovery and projections on types without an instance.
+
+```llvm
+; Derive local types without reading the first element.
+~slot: &typeof(~items.data[0])
+~address: ptr(&typeof(~slot))
+~fresh = @arena.create<&typeof(~slot)>(&~arena)
+```
+
+## Length
+
+Use the outer extent of a resolved fixed array, including through aliases and fields. For `~m: [8 x [16 x i32]]`, `&len(~m)` is 8 and `&len(~m[0])` is 16. A `ptr([64 x i32])` requires `&len(~p[])`. Reject pointers without explicit fixed-array dereference, unsized views, arbitrary records, materialized slices and bare generic T. Use `~text.len` for a record field. No hidden length argument.
+
+For [known bytes](inputs.md#named-bytes), count decoded bytes including embedded zeroes, excluding the added terminator. `&len(&z"a\00b")` is 3. Size and alignment query the pointer or slice representation. A length-only reference requires no backing global. Accept `&const Size = &len(&Asset)` for named bytes or direct byte literals, resolving after byte declarations so forward references work. Reuse integer extent resolution via `[&Size x i8]`. Defer arbitrary constant expressions, type-dependent constant initializers and nested queries directly in array count syntax.
+
+## Lexical aliases
+
+```llvm
+; Resolve aliases in order and preserve the original generic identity.
+&alias %Element = &typeof(~items.data[0])
+&alias %Address = ptr(%Element)
+~scratch: %Element
+~next = @arena.create<%Element>(&~arena)
+```
+
+Resolve the RHS against the current environment before publishing. Retain the name, resolved type and site in a separate function-local alias array, searched backwards. Save the length beside binding marks and restore it after cleanup at each lexical exit. Function arena storage survives for the whole function. Native labels never open scopes. Sibling arms are independent.
+
+Reject same-scope duplicates, module type or constructor collisions and unresolved forward references. Allow inner scopes to shadow an outer local alias. The outer alias remains visible in the inner RHS. Bare T and `%T` are distinct. Applications may use enclosing generic variables but local generic templates are deferred. Only managed type positions and explicit substitutions expand aliases. Never replace bare native identifiers by spelling.
+
+## Native substitutions
+
+```llvm
+; Explicit markers preserve the surrounding native instruction.
+&alias %Index = i64
+%next = add &type(%Index) %current, 1
+%wide = zext &typed(~small) to &type(%Index)
+store &typed(~items.data[@next_index()]), ptr %destination
+%ok = call i1 %callback(&typed(~ctx), &typed(&~entry))
+```
+
+Distinguish `&type {` declarations from `&type(...)`. Reuse balanced spans and replacement edits outside strings and comments. Resolve aliases, erase annotations and substitute the static LLVM spelling, including in global initializers and already parsed type positions. Pure substitutions can appear in phi operands without inserting instructions. An unevaluated `&typeof` may resolve to bare T in a managed annotation or layout query. Reject it when a native spelling is requested. `ptr(T)` lowers to ptr, `%Array(T)` to its fixed header and `[16 x ptr(T)]` to an array of ptr. Reject bare T, arrays containing it by value and standalone views. Recommend a pointer, byte offset or managed call as appropriate. Never substitute the indirect ABI pointer for T itself.
+
+Inside functions `&typed` requests an independently materializable managed value. Evaluate exactly once in ordinary left-to-right order, capture bases before indices, then format the resolved LLVM type and operand together. An address avoids the final load. Require explicit annotations for unknown SSA values and context-only literals. Use L9 defaults otherwise. Preserve existing restrictions on placement, ownership and managed failure. Reject erased by-value operands and suggest `&typed(&~item)` for an address or a managed by-value call. Leave attributes between type and value explicit, e.g. `ptr nonnull %p`. No C variadic promotions, implicit address extraction, call ABI inference or opcode changes. LLVM still validates the resulting instruction.

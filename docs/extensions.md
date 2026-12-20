@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Proposed language extensions
 
-This is the design for review. The [current language](language.md) and [bootstrap contract](bootstrap.md) still govern builds. The [three implementation groups](implementation.md#extension-plan-for-review) separate computational translation, simplified bootstrap semantics and features for later evaluation. Examples below use proposed syntax and illustrative library interfaces. They are design cases, not runnable fixtures.
+See the [delivery index](native-plan.md), [local queries and aliases](queries.md) and [named bytes](inputs.md#named-bytes) for the planned native extensions. The [current language](language.md) and [bootstrap contract](bootstrap.md) still govern builds. The [three implementation groups](implementation.md#extension-plan-for-review) separate computational translation, simplified bootstrap semantics and features for later evaluation. Examples below use proposed syntax and illustrative library interfaces. They are design cases, not runnable fixtures.
 
 ## One implementation for every layout
 
@@ -42,7 +42,7 @@ Use `&generic K, V` immediately before a managed function, named struct or alias
 
 ### Aliases and erased bases
 
-Resolve transparent aliases in managed type positions, including nested annotations, fields, signatures, layout queries and call arguments. Allow forward references and chains. Require all arguments of a generic alias. Resolve arguments before entering the alias template. Detect cycles among alias definitions, including through pointers, and stop at named struct identity. This accepts `%Identity(%Identity(%Str))` for an identity alias and ordinary recursive structs. Reject `%A = &alias ptr(%A)`. Never blindly replace a `%Name` in native text where it might name an SSA value. A native instruction such as `alloca %Array` uses the real LLVM name.
+Resolve transparent aliases in managed type positions, including nested annotations, fields, signatures, layout queries and call arguments. At module scope use `%Name = &alias T` and allow forward references and chains. Function-local [lexical aliases](queries.md#lexical-aliases) use `&alias %Name = T` and resolve immediately. Require all arguments of a generic alias. Resolve arguments before entering the alias template. Detect cycles among alias definitions, including through pointers, and stop at named struct identity. This accepts `%Identity(%Identity(%Str))` for an identity alias and ordinary recursive structs. Reject `%A = &alias ptr(%A)`. Never blindly replace a `%Name` in native text where it might name an SSA value. A native instruction such as `alloca %Array` uses the real LLVM name. Use [explicit substitutions](queries.md#native-substitutions) for a managed spelling.
 
 An applied type may pass to its bare base, including a direct reference or pointer parameter. The caller retains its annotation. Keep deeper levels invariant. Inside a bare `%Map`, fields `ptr(K)` and `ptr(V)` become `ptr`. A field `%Array(K)` becomes `%Array`, while `%Array(i64)` remains typed. Erase the entire application if any required argument is unavailable. An undeclared variable or failed inference is an error.
 

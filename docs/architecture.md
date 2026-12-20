@@ -259,9 +259,11 @@ Index line starts in the final output. Convert a located LLVM diagnostic to a by
 
 ## Tool boundary
 
-Use a shared internal path from source to LLVM text to `llvm-as`. The Python executable exposes **only `build`**. It returns bitcode through the requested output file. Native Stage 2 exposes the [command and diagnostic contracts](tooling.md). Its `inspect` stops after declaration collection, `expand` after emission and `check` after verification without a persistent artifact. Keep optimization and native linking in the build system.
+Use a shared internal path from source to LLVM text to `llvm-as`. The Python executable exposes **only `build`**. It returns bitcode through the requested output file. Native Stage 2 exposes the [command and diagnostic contracts](tooling.md). Its `inspect` stops after declaration collection, `expand` after emission and `check` after verification without a persistent artifact. Through V4, Make orchestrates optimization and linking. D adds native driver support without changing the source-only bootstrap.
 
 Stage 2 builds diagnostics from source spans and related declarations before choosing a terminal or JSON renderer. Keep an association between generated fragments and source spans through entry-block reordering. Stage 1 fails fast with the original assembler error or a basic translation error, located when available.
+
+The [input inventory](inputs.md) introduces shared source and binary ownership. The [driver](driver.md) owns timing, process reporting, staging and publication. See [native queries](queries.md) for discovery and materialization boundaries.
 
 ### V1 host selection
 
