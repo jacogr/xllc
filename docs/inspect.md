@@ -140,7 +140,21 @@ Resolve each occurrence in its final storage before sharing it. A shallow copy w
 
 Follow element links when resolving nested annotations. Stop at a named definition's identity. Resolve its own fields independently so recursive pointer types terminate. Preserve forward references and distinguish a missing managed name from a native definition without named fields.
 
-Separate structural equality from [assignment compatibility](language.md#annotation-propagation-and-compatibility). Apply the unchecked opaque pointer rule only at the outermost comparison. Compare nested annotations strictly and named types by resolved identity. Preserve unknown native spellings for LLVM. Write lowered types directly to the destination buffer. Leave layout to LLVM and defer interning.
+Separate structural equality from [assignment compatibility](language.md#annotation-propagation-and-compatibility). Apply the unchecked opaque pointer rule only at the outermost comparison. Compare nested annotations strictly and named types by resolved identity. Preserve unknown native spellings for LLVM. Leave layout to LLVM and defer interning.
+
+### Finalized call interfaces
+
+I9 retains the original span and a lowered `llvm: %Str` per representable type occurrence. Borrow unchanged source slices and static spellings such as `ptr`. Reconstruct changed compound types once into stable arena storage. Leave dependent spellings pending until resolution. A reference-only view has no standalone LLVM value spelling. Never cache scratch buffer addresses.
+
+I10 keeps `abi: %Str` and `expected: ptr(%Type)` alongside each inline parameter type in its final fixed array. The ABI spelling is what the call emits. The expected descriptor constrains the source argument before erasure. The return type carries its own lowered spelling.
+
+| Parameter mode | Expected argument | ABI spelling |
+|---|---|---|
+| Ordinary, mutable copy or unpacked `T` | Borrow the inline `T` | Reuse `T.llvm` |
+| `&ref T` | Arena pointer descriptor for `ptr(T)` referencing the inline type | `ptr` |
+| `&ref [T]` | Arena pointer descriptor for `ptr(T)` referencing the view element | `ptr` |
+
+I11 finishes dependent spellings after resolving symbolic counts and names, then freezes the descriptors before consumers borrow them. Finalization can occur as part of resolution. Avoid a separate whole-module traversal. Keep inspection spelling and locations intact. Check repeated access after scratch reuse and declaration array growth. Use function-lifetime storage for types synthesized during body emission.
 
 ## Proposed increments
 
@@ -156,9 +170,9 @@ Start I1 after [B11](https://github.com/jacogr/xllc/issues/25). Each row builds 
 | [I6](https://github.com/jacogr/xllc/issues/31) | Shared scanner | Handle quotes, comments, nested delimiters and multiline constructs. Locate unmatched openers. |
 | [I7](https://github.com/jacogr/xllc/issues/32) | Source inclusion | Traverse shared and cyclic dependencies once in order. Preserve file locations and report missing dependencies with their include chain. |
 | [I8](https://github.com/jacogr/xllc/issues/33) | Module index | Index definitions, declarations, constants and ordered enum members. Retain [lexical facts for expansion](architecture.md#lexical-facts-for-expansion). Skip balanced bodies containing invalid expressions. |
-| [I9](https://github.com/jacogr/xllc/issues/34) | Source types and named fields | Retain annotations and field order alongside lowered types. |
-| [I10](https://github.com/jacogr/xllc/issues/35) | Function signatures | Record linkage, parameter modes, external declarations, return types, shorthand eligibility and header/prologue flags. |
-| [I11](https://github.com/jacogr/xllc/issues/36) | Interface resolution | Resolve forward type and constant references. Diagnose conflicting managed interfaces and duplicate keys with both locations. |
+| [I9](https://github.com/jacogr/xllc/issues/34) | Source types and named fields | Retain source spans, field order and stable lowered spellings. |
+| [I10](https://github.com/jacogr/xllc/issues/35) | Function signatures | Record linkage, parameter modes, external declarations, return types, shorthand eligibility, argument expectations, ABI spellings and header/prologue flags. |
+| [I11](https://github.com/jacogr/xllc/issues/36) | Interface resolution | Resolve forward type and constant references and finalize call interfaces. Diagnose conflicting managed interfaces and duplicate keys with both locations. |
 | [I12](https://github.com/jacogr/xllc/issues/37) | Human-readable inspection | Inspect the compiler root and check constants, enum values, linkage and representative interfaces from included files. |
 | [I13](https://github.com/jacogr/xllc/issues/38) | JSON inspection | Document the schema. Parse one JSON document on success or failure and verify constants, enum values, linkage, locations, order and exit status. |
 
