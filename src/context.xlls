@@ -8,11 +8,48 @@
 &include "lib/file.xlls"
 &include "lib/timing.xlls"
 &include "module/module.xlls"
+&include "snapshot.xlls"
 &include "source/include.xlls"
 &include "source/source.xlls"
 
 ; Zero-initialize once in final storage. Workers borrow fields, never a copy.
-%Context = &type { arena: %Arena, sources: %Sources, fragments: %Fragments, diagnostics: %Diagnostics, module: %Module, reported: i1, timing: %Timing }
+%Context = &type { arena: %Arena, sources: %Sources, fragments: %Fragments, diagnostics: %Diagnostics, module: %Module, reported: i1, timing: %Timing, snapshot: ptr(%Snapshot) }
+
+; Snapshot the available prefix even when loading or declaration collection failed.
+define internal void @context.snapshot(&ref %Context ~ctx, &ref %Snapshot ~out) {
+	~out.files = ~ctx.sources.len
+	~out.fragments = ~ctx.fragments.len
+	~out.diagnostics = ~ctx.diagnostics.len
+	~i: i64 = 0
+	; Use indexed line counts, including the empty line after a trailing LF.
+	&while icmp ult i64 ~i, ~ctx.sources.len {
+		~out.bytes = add i64 ~out.bytes, ~ctx.sources.data[~i].bytes.len
+		~out.lines = add i64 ~out.lines, ~ctx.sources.data[~i].lines
+		~i = add i64 ~i, 1
+	}
+	~out.declarations = ~ctx.module.len
+	~out.symbols = ~ctx.module.symbols.len
+	~i = 0
+	; A redeclaration contributes its own parameter list even if names coincide.
+	&while icmp ult i64 ~i, ~ctx.module.len {
+		&ref ~item: %Decl = &~ctx.module.data[~i]
+		%kind = zext i32 ~item.kind to i64
+		~out.kinds[%kind] = add i64 ~out.kinds[%kind], 1
+		; Only function entries carry signature records.
+		&if icmp eq i32 ~item.kind, &Decl.Function {
+			~out.parameters = add i64 ~out.parameters, ~item.function[].count
+			; Do not confuse collected bodies with successfully emitted ones.
+			&if ~item.function[].definition { ~out.definitions = add i64 ~out.definitions, 1 }
+		}
+		~i = add i64 ~i, 1
+	}
+	; Count occupied slots and capacity across the three persistent lookup tables.
+	~out.entries = add i64 ~ctx.sources.paths.len, &(add i64 ~ctx.module.names.len, ~ctx.module.symbols.keys.len)
+	~out.slots = add i64 ~ctx.sources.paths.cap, &(add i64 ~ctx.module.names.cap, ~ctx.module.symbols.keys.cap)
+	@snapshot.arena(&~out.permanent, &~ctx.arena)
+	@snapshot.arena(&~out.messages, &~ctx.diagnostics.text)
+	&ret
+}
 
 ; Only the invocation owner writes diagnostics. Finish short writes without
 ; repeating a prefix or truncating embedded zero bytes.

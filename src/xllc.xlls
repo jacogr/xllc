@@ -9,14 +9,19 @@
 ; Borrow the process arguments for the duration of this invocation.
 define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	~ctx: %Context = zeroinitializer
-	%status = @cli.run(&~ctx, %argc, %argv)
+	~snapshot: %Snapshot
+	%status = @cli.run(&~ctx, %argc, %argv, &~snapshot)
 	; Stop before human reporting or invocation cleanup.
 	&if icmp ne i32 ~ctx.timing.clock, 0 {
 		@timing.stop(~ctx.timing.clock, ~ctx.timing.start, &~ctx.timing.total)
+		@context.snapshot(&~ctx, &~snapshot)
 	}
 	%result = @context.finish(&~ctx, %status)
-	; The timing fields own no pointers into the released compiler context.
-	&if icmp ne i32 ~ctx.timing.clock, 0 { @stats.print(&~ctx.timing) }
+	; Timing and snapshot numbers remain valid after context cleanup.
+	&if icmp ne i32 ~ctx.timing.clock, 0 {
+		@stats.print(&~ctx.timing)
+		@stats.counts(&~snapshot)
+	}
 	; CLI misuse retains its distinct exit status after shared reporting.
 	&if icmp eq i32 %status, &Status.Usage { &ret &Status.Usage }
 	&ret %result

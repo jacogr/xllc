@@ -92,6 +92,16 @@ The summary follows ordinary diagnostics. Each measured phase shows nanoseconds,
 | `assemble` | Run the llvm-as process, including launch, wait and stderr capture |
 | `publish` | Write expanded text or synchronize, close and rename verified bitcode |
 
+### Reading the aggregate counters
+
+After timing, `--stats` prints the available source and declaration totals. Files count once in first-visit order. Lines include the empty line after a trailing LF. Parameter counts include declarations and definitions. Index entries and slots combine the source path, declaration name and symbol key tables. On failure these figures describe the available prefix.
+
+`permanent` measures the compiler context arena and `messages` measures retained diagnostic storage. Used bytes include block headers and alignment padding. Reserved bytes equal used bytes plus slack. Process RSS is outside these allocator totals.
+
+When expansion runs, `function_peaks` gives independent maxima for arena use, reserved bytes and scratch capacity, including failed workers. `committed` and `function_bytes` count only successfully appended definitions. The largest function is its contiguous header, allocations, prologue and body. Function literal bytes are a subset of the module’s deferred literal bytes, which also include global initializers.
+
+`expansion` records output length, buffer capacity and source map entries before cleanup. On success the output length already includes the deferred literals and their separator. On failure the output buffer can be partial, with committed literals still deferred. No partial IR is published.
+
 ## Statistics and measurement
 
 Use one optional invocation report with aggregate statistics and ordered invocation metadata. Borrow it through emission only where necessary. Reuse the JSON writer. No per-instruction instrumentation. Keep disabled paths cheap.
