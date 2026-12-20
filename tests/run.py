@@ -2612,6 +2612,8 @@ define void @probe(ptr %opaque, i16 %small, i32 %wide, ptr(i16) %short) {
 		("~x = &~x", "unknown_binding", "~x"),
 		("~x.field = true", "unknown_binding", "~x"),
 		("~x[0] = 4", "unknown_binding", "~x"),
+		("~count = &Unknown.Count", "unknown_symbolic_literal", "&Unknown.Count"),
+		("~count: i64 = &Unknown.Count", "unknown_symbolic_literal", "&Unknown.Count"),
 		("~x = null", "missing_initializer_type", "null"),
 		("~x = undef", "missing_initializer_type", "undef"),
 		("~x = poison", "missing_initializer_type", "poison"),

@@ -14,7 +14,7 @@
 &include "typedef.xlls"
 
 ; A character and a decimal can have identical lowered bytes but distinct defaults.
-&enum Default { None, Integer, Character, Boolean, Float, String, Slice }
+&enum Default { None, Integer, Character, Boolean, Float, String, Slice, UnknownSymbol }
 
 ; Recover the category without decoding storage, allocating a name or emitting data.
 define private i32 @default.category(&ref %FunctionEmitter ~work, %Span ~site, &unpack %Str %word) {
@@ -34,9 +34,12 @@ define private i32 @default.category(&ref %FunctionEmitter ~work, %Span ~site, &
 		&if icmp eq i8 %word.data[&(sub i64 %word.len, 1)], '"' {
 			&ret select i1 &(icmp eq i8 %word.data[1], 's'), i32 &Default.Slice, i32 &Default.String
 		}
-		%id = @module.find_symbol(&~module, @str.slice(%word, 1, %word.len))
-		; An unknown symbol receives the usual diagnostic during emission.
-		&if icmp eq i64 %id, -1 { &ret &Default.None }
+		%key = @str.slice(%word, 1, %word.len)
+		%id = @module.find_symbol(&~module, %key)
+		; Only a well-formed symbolic name can be diagnosed before emission.
+		&if icmp eq i64 %id, -1 {
+			&ret select i1 &(@literal.name(%key, true)), i32 &Default.UnknownSymbol, i32 &Default.None
+		}
 		&ref ~symbol: %Symbol = &~module.symbols.data[%id]
 		&ref ~literal: %Literal = ~module.data[~symbol.decl].literal
 		; Backing storage and spelling are independent of the operand's type.
@@ -113,6 +116,8 @@ define private i1 @default.slice(&ref %FunctionEmitter ~work, &ref %Type ~expect
 ; or record only within the same literal category, before final compatibility.
 define internal i1 @default.resolve(&ref %FunctionEmitter ~work, %Span %site, %Str %word, ptr(%Type) ~expected, &ref ptr(%Type) ~actual) {
 	%kind = @default.category(&~work, %site, %word)
+	; A missing declaration cannot be repaired by annotating the destination.
+	&if icmp eq i32 %kind, &Default.UnknownSymbol { &ret @literal.unknown(~work.inputs.diagnostics, %site) }
 	; Null, aggregate literals, undef, poison and raw results supply no default.
 	&if icmp eq i32 %kind, &Default.None { &ret true }
 	%number = or i1 &(icmp eq i32 %kind, &Default.Integer), &(icmp eq i32 %kind, &Default.Character)
