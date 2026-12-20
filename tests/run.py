@@ -3253,6 +3253,229 @@ def native_bootstrap():
 			sys.exit(f"native_bootstrap: stale comparison after link failure: {failed}")
 
 
+def native_machine_report():
+	"""Check report structure independently of stdout, clocks and tool speed."""
+	driver = (build / "xllc").resolve()
+
+	def fingerprint(data):
+		"""Compute FNV-1a over the original binary contents, including zero bytes."""
+		value = 14695981039346656037
+		for byte in data:
+			# Wrap at the same width as the native unsigned multiply.
+			value = ((value ^ byte) * 1099511628211) & ((1 << 64) - 1)
+		return f"{value:016x}"
+
+	with tempfile.TemporaryDirectory(dir=build, prefix="report ") as folder:
+		root = Path(folder).resolve()
+		source = root / "main.xlls"
+		leaf = root / "leaf.ll"
+		report = root / "details.json"
+		output = root / "test.bc"
+		other = {"linux": "darwin", "darwin": "linux"}[sys.platform]
+		prefix = (f'&cfg(os="{other}") &include "ignored"\n&include "leaf.ll"\n'
+			'&include "./leaf.ll"\n').encode()
+		good = b'define i32 @main() {\n &ret 0\n}\n'
+		leaf.write_bytes(b'; binary \x00\xff\r\n')
+		source.write_bytes(prefix + good)
+
+		def run(*args, **env):
+			"""Execute from a directory containing spaces and retain both streams."""
+			return subprocess.run([driver, *args], cwd=root, env={**os.environ, **env},
+				capture_output=True, timeout=20)
+
+		def compare(command, *args, status=0, **env):
+			"""The sidecar alone must not change any ordinary command result."""
+			plain = run(command, source, *args, **env)
+			report.write_bytes(b"old report")
+			result = run(command, "--report", report, source, *args, **env)
+			if (plain.returncode != status or result.returncode != status or
+					plain.stdout != result.stdout or plain.stderr != result.stderr):
+				# Compare the entire streams even when LLVM or a source file failed.
+				sys.exit(f"native_machine_report: output changed: {plain}, {result}")
+			doc = json.loads(report.read_bytes(), object_pairs_hook=unique)
+			if (doc["version"] != 1 or doc["command"] != command or doc["source"] != str(source)
+					or doc["success"] != (status == 0) or ("failed_stage" in doc) != bool(status)
+					or doc["stats"]["diagnostics"] != len(doc["diagnostics"])):
+				# Envelope status belongs to the operation, before auxiliary publication.
+				sys.exit(f"native_machine_report: wrong envelope: {doc}")
+			if "--json" in args:
+				# The command document must remain independent of report-only fields.
+				stdout = json.loads(result.stdout, object_pairs_hook=unique)
+				if stdout["diagnostics"] != doc["diagnostics"] or "stats" in stdout:
+					# Both documents share diagnostics but have independent schemas.
+					sys.exit(f"native_machine_report: inconsistent stdout: {stdout}")
+			return doc
+
+		doc = compare("inspect", "--json")
+		files = doc["inputs"]
+		if (doc["hash_algorithm"] != "fnv1a64" or not doc["sources_complete"] or
+				[item["path"] for item in files] != [str(source), str(leaf)] or
+				"functions" in doc or doc["invocations"] or "expansion" in doc["stats"]):
+			# Inactive guards and repeated canonical paths cannot inflate the inventory.
+			sys.exit(f"native_machine_report: wrong inventory: {doc}")
+		for index, path in enumerate((source, leaf)):
+			# A CRLF, embedded zero and invalid UTF-8 byte must all participate.
+			raw = path.read_bytes()
+			item = files[index]
+			if (item["source"] != index or item["hash"] != fingerprint(raw) or
+					item["bytes"] != len(raw) or item["lines"] != raw.count(b"\n") + 1):
+				# Byte totals and source IDs refer to the unexpanded snapshot.
+				sys.exit(f"native_machine_report: wrong fingerprint: {item}")
+		site = files[1]["include_site"]
+		if (site != files[1]["site"] or site["source"] != 0 or
+				prefix[slice(*site["range"])] != b'&include "leaf.ll"' or
+				doc["stats"]["sources"]["input_bytes"] != len(prefix + good) + leaf.stat().st_size):
+			# The first inclusion owns the site even when an alias follows.
+			sys.exit(f"native_machine_report: wrong first site: {files}")
+
+		leaf.write_bytes(b"")
+		doc = compare("expand")
+		row, = doc["functions"]
+		totals = doc["stats"]["expansion"]
+		if (row["name"] != "@main" or row["location"]["path"] != str(source)
+				or row["location"]["line"] != 4 or totals["functions"] != 1
+				or doc["inputs"][1]["hash"] != fingerprint(b"") or doc["invocations"]):
+			# A committed definition must retain its own name location.
+			sys.exit(f"native_machine_report: wrong function: {row}")
+		for key in ("header", "allocations", "prologue", "body", "temporaries", "labels"):
+			# A single committed worker supplies the entire structural total.
+			if row[key] != totals[key]:
+				# Per-function clocks play no part in this comparison.
+				sys.exit(f"native_machine_report: inconsistent {key}: {totals}")
+		for command, args, sink in (("check", ["--json"], "/dev/null"), ("build", ["-o", output], "staged_bitcode")):
+			# Both commands use the same assembler with different output redirections.
+			doc = compare(command, *args)
+			tool, = doc["invocations"]
+			if (tool["stage"] != "assemble" or Path(tool["argv"][0]).name != "llvm-as"
+					or tool["argv"][1:] != ["-o", "-"] or tool["cwd"] != str(root)
+					or tool["stdout"] != sink or tool["exit_code"] != 0
+					or tool["duration_ns"] != doc["stats"]["timing_ns"]["assemble"]):
+				# Only compare a sample with itself, never a wall-clock threshold.
+				sys.exit(f"native_machine_report: wrong invocation: {tool}")
+
+		result = run("check", source, "--json", "--stats", "--report", report)
+		if result.returncode or b"xllc stats:" not in result.stderr or not json.loads(result.stdout)["success"]:
+			# Both views can be requested together in either option order.
+			sys.exit(f"native_machine_report: combined options failed: {result}")
+		doc = compare("check", "--json", status=1, LLVM_BIN=str(root / "absent tools"))
+		tool, = doc["invocations"]
+		if doc["failed_stage"] != "assemble" or not tool["errno"] or not tool["operation"] or "exit_code" in tool:
+			# A failed exec cannot be reported as a child exit.
+			sys.exit(f"native_machine_report: missing launch metadata: {doc}")
+		tool_path = root / "llvm-as"
+		for script, key, value in (("exit 7", "exit_code", 7), ("kill -TERM $$", "signal", 15)):
+			# Distinguish tool exit and termination from launch failure.
+			tool_path.write_text("#!/bin/sh\n" + script + "\n")
+			tool_path.chmod(0o755)
+			doc = compare("check", "--json", status=1, LLVM_BIN=str(root))
+			if doc["invocations"][0].get(key) != value:
+				# The original process result must outlive captured stderr.
+				sys.exit(f"native_machine_report: lost process outcome: {doc}")
+		source.write_bytes(prefix + good + b"define i32 @bad() {\n &ret ~missing\n}\n")
+		doc = compare("expand", status=1)
+		if doc["failed_stage"] != "expand" or [row["name"] for row in doc["functions"]] != ["@main"]:
+			# Rollback must not publish the failing worker's record.
+			sys.exit(f"native_machine_report: wrong rollback: {doc}")
+		leaf.write_bytes(b'&include "missing.ll"\n')
+		doc = compare("inspect", "--json", status=1)
+		if (doc["sources_complete"] or len(doc["inputs"]) != 2 or doc["failed_stage"] != "load"
+				or "collect" in doc["stats"]["timing_ns"] or doc["invocations"]
+				or not doc["diagnostics"][0]["data"]["path"].endswith("/missing.ll")):
+			# Keep the successful prefix and the attempted path in different places.
+			sys.exit(f"native_machine_report: wrong partial graph: {doc}")
+		result = run("inspect", source, "--report", "missing.ll")
+		if result.returncode != 1 or (root / "missing.ll").exists():
+			# Reporting a missing dependency must not supply it for a later invocation.
+			sys.exit(f"native_machine_report: created missing input: {result}")
+		# A missing target must stay missing through a chain of relative and absolute links.
+		sub = root / "links"
+		sub.mkdir()
+		(sub / "broken").symlink_to("../middle")
+		(root / "middle").symlink_to(root / "absent")
+		leaf.write_bytes(b'&include "links/broken"\n')
+		for args in (["inspect", source], ["build", "missing", "-o", "links/broken"], ["check", "links/broken"]):
+			# Exercise the failed dependency, requested output and root separately.
+			result = run(*args, "--report", "absent")
+			if result.returncode != 1 or b"report_write_failed" not in result.stderr or (root / "absent").exists():
+				# A successful report here would change the next command's input graph.
+				sys.exit(f"native_machine_report: supplied dangling target: {result}")
+		if (root / "MAIN.XLLS").exists():
+			# Only a case-insensitive directory makes these spellings the same entry.
+			leaf.write_bytes(b'&include "MISSING2"\n')
+			result = run("inspect", source, "--report", "missing2")
+			if b"report_write_failed" not in result.stderr or (root / "missing2").exists():
+				# realpath cannot canonicalize the case of a nonexistent leaf.
+				sys.exit(f"native_machine_report: supplied case alias: {result}")
+		for protected, destination in (("CAFÉ.bc", "café.bc"), ("café.bc", "cafe\u0301.bc")):
+			# Discover the actual filesystem rules without assuming a host-wide policy.
+			first = root / protected
+			second = root / destination
+			first.touch()
+			equivalent = second.exists()
+			first.unlink()
+			for command in ("build", "inspect"):
+				# The same unresolved filename can be an output or a missing include.
+				if command == "build":
+					# A missing root stops before creation of the output.
+					result = run("build", "missing", "-o", protected, "--report", destination)
+				else:
+					# Keep the requested dependency absent before the loader runs.
+					leaf.write_text(f'&include "{protected}"\n')
+					result = run("inspect", source, "--report", destination)
+				if (result.returncode != 1 or first.exists() or second.exists() == equivalent
+						or (b"report_write_failed" in result.stderr) != equivalent or list(root.glob(".xllc-*"))):
+					# Equivalent names must remain absent. Distinct names still get a report.
+					sys.exit(f"native_machine_report: wrong filesystem alias decision: {result}")
+				if not equivalent:
+					# Restore the missing destination before checking the other command.
+					second.unlink()
+		leaf.write_bytes(b"")
+		source.write_bytes(prefix + good)
+		with report.open("wb") as stream:
+			# The shell can bind stdout to the requested report before launch.
+			result = subprocess.run([driver, "inspect", source, "--json", "--report", report],
+				stdout=stream, stderr=subprocess.PIPE, timeout=20)
+		if (result.returncode != 1 or b"report_write_failed" not in result.stderr
+				or "declarations" not in json.loads(report.read_bytes())):
+			# Independent stdout remains visible under its original directory entry.
+			sys.exit(f"native_machine_report: replaced stdout: {result}")
+		with report.open("wb") as stream:
+			# A redirected stderr must still receive the report failure diagnostic.
+			result = subprocess.run([driver, "check", source, "--report", report],
+				stdout=subprocess.PIPE, stderr=stream, timeout=20)
+		if result.returncode != 1 or b"report_write_failed" not in report.read_bytes():
+			# Auxiliary publication cannot replace the diagnostic stream.
+			sys.exit(f"native_machine_report: replaced stderr: {result}")
+		with source.open("rb") as stream:
+			# Verification succeeds before the read-only stdout rejects JSON.
+			result = subprocess.run([driver, "check", source, "--json", "--report", report],
+				stdout=stream, stderr=subprocess.PIPE, timeout=20)
+		doc = json.loads(report.read_bytes(), object_pairs_hook=unique)
+		if (result.returncode != 1 or doc["failed_stage"] != "publish"
+				or doc["invocations"][0]["exit_code"] or doc["diagnostics"][0]["code"] != "output_write_failed"):
+			# Output failure must not invent an inspection phase after verification.
+			sys.exit(f"native_machine_report: wrong stdout failure: {doc}")
+		alias = root / "alias"
+		alias.symlink_to(leaf)
+		for path in (source, leaf, alias, root):
+			# A collision or publication failure must leave the primary JSON intact.
+			result = run("inspect", source, "--json", "--report", path)
+			if (result.returncode != 1 or b"report_write_failed" not in result.stderr
+					or not json.loads(result.stdout)["success"] or source.read_bytes() != prefix + good
+					or leaf.read_bytes() or not alias.is_symlink()):
+				# Refusing the report cannot corrupt a source or rewrite stdout.
+				sys.exit(f"native_machine_report: unsafe report path: {result}")
+		result = run("build", source, "-o", output, "--report", "./test.bc")
+		if result.returncode != 1 or b"report_write_failed" not in result.stderr or not output.read_bytes().startswith(b"BC"):
+			# A failed sidecar cannot undo or replace published bitcode.
+			sys.exit(f"native_machine_report: lost output: {result}")
+		for flags in (["--report"], ["--report", report, "--report", report]):
+			# Missing and duplicate options are usage failures before report I/O.
+			if run("inspect", source, *flags).returncode != 2:
+				# Invalid options cannot be treated as another source path.
+				sys.exit(f"native_machine_report: accepted {flags}")
+
+
 def native_stats():
 	"""Check phase presence, accounting and stream parity without speed thresholds."""
 	driver = (build / "xllc").resolve()
@@ -3473,7 +3696,7 @@ def main():
 		generic_reserve, generic_locals, generic_receivers, generic_storage, erased_errors, generic_collections,
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
-			constants, constants_errors, native_cli, native_stats, native_check, native_build, native_str, native_storage, native_process, native_assembler, native_source,
+			constants, constants_errors, native_cli, native_stats, native_machine_report, native_check, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
 			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_allocation,

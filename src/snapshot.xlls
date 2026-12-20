@@ -4,10 +4,21 @@
 &include "lib/arena.xlls"
 &include "module/module.xlls"
 
-; All fields are owned numbers. No source or worker pointers survive cleanup.
+; Only reports retain committed function data and assembler metadata.
+%FunctionStats = &type {
+	name: %Str, site: %Span, header: i64, allocations: i64, prologue: i64,
+	body: i64, literal_bytes: i64, temporaries: i64, labels: i64
+}
+%RunReport = &type {
+	path: ptr(i8), command: ptr(i8), source: ptr(i8), output: ptr(i8),
+	complete: i1, stage: %Str, data: ptr(%FunctionStats), len: i64, cap: i64, failed: i1,
+	invoked: i1, executable: %Buffer, kind: i32, code: i32, operation: i32
+}
+
+; Aggregate fields are owned numbers. No source or worker pointers survive cleanup.
 %ArenaStats = &type { blocks: i64, used: i64, reserved: i64, slack: i64, largest: i64 }
 %EmissionStats = &type {
-	present: i1, output: i64, capacity: i64, mappings: i64, literals: i64, literal_bytes: i64,
+	details: ptr(%RunReport), present: i1, output: i64, capacity: i64, mappings: i64, literals: i64, literal_bytes: i64,
 	functions: i64, header: i64, allocations: i64, prologue: i64, body: i64,
 	function_literals: i64, temporaries: i64, labels: i64, largest: i64,
 	peak_used: i64, peak_reserved: i64, peak_scratch: i64

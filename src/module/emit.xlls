@@ -508,8 +508,30 @@ define internal i1 @emit.definition(&ref %FunctionEmitter ~work, &ref %Decl ~ite
 	&ret @section.source(&~work.body, ~work.inputs.sources, ~rest)
 }
 
+; Copy scalar counts before worker release. Names borrow the live module.
+define private void @emit.record(&ref %RunReport ~report, &ref %Decl ~item, &ref %FunctionEmitter ~work) {
+	&ref ~data: ptr = &~report.data
+	; Auxiliary allocation failure must not roll back an already committed function.
+	&if !@array.reserve(&~data, &~report.cap, ~report.len, 1, &sizeof(%FunctionStats)) {
+		~report.failed = true
+		&ret
+	}
+	&ref ~row: %FunctionStats = &~report.data[~report.len]
+	~row.name = ~item.name
+	~row.site = ~item.name_span
+	~row.header = ~work.header.bytes.len
+	~row.allocations = ~work.allocations.bytes.len
+	~row.prologue = ~work.prologue.bytes.len
+	~row.body = ~work.body.bytes.len
+	~row.literal_bytes = ~work.literals.bytes.len
+	~row.temporaries = ~work.next_temp
+	~row.labels = ~work.next_label
+	~report.len = add i64 ~report.len, 1
+	&ret
+}
+
 ; Sample each definition once while all private storage is still live.
-define private void @emit.snapshot(&ref %EmissionStats ~stats, &ref %FunctionEmitter ~work, i1 %committed) {
+define private void @emit.snapshot(&ref %EmissionStats ~stats, &ref %Decl ~item, &ref %FunctionEmitter ~work, i1 %committed) {
 	~arena: %ArenaStats = zeroinitializer
 	@snapshot.arena(&~arena, &~work.arena)
 	@snapshot.maximum(&~stats.peak_used, ~arena.used)
@@ -517,6 +539,8 @@ define private void @emit.snapshot(&ref %EmissionStats ~stats, &ref %FunctionEmi
 	@snapshot.maximum(&~stats.peak_scratch, ~work.scratch.cap)
 	; Rollback discards all output contributions but cannot undo memory already used.
 	&if !%committed { &ret }
+	; Aggregate-only runs need no retained worker records.
+	&if icmp ne ptr ~stats.details, null { @emit.record(~stats.details, &~item, &~work) }
 	~stats.functions = add i64 ~stats.functions, 1
 	~stats.header = add i64 ~stats.header, ~work.header.bytes.len
 	~stats.allocations = add i64 ~stats.allocations, ~work.allocations.bytes.len
@@ -565,7 +589,7 @@ define private i1 @emit.item(&ref %ModuleEmitter ~parent, &ref %Decl ~item, ptr(
 	; Global initializers share staging machinery but are not function definitions.
 	&if icmp ne ptr %snapshot, null {
 		; The commit result precedes recovery, which can turn failure into continuation.
-		&if !%global { @emit.snapshot(&%snapshot[].emission, &~work, ~ok) }
+		&if !%global { @emit.snapshot(&%snapshot[].emission, &~item, &~work, ~ok) }
 	}
 	@emitter.release(&~work)
 	; A recorded source error permits recovery at the next indexed item.
