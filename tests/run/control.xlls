@@ -76,6 +76,11 @@ define i32 @main() {
 		}
 	}
 	; Reuse an expired local name to check scope restoration.
-	~step: i32 = call i32 @finish(i1 ~running, i32 ~score)
+	~step: i32 = 0
+	; A compact arm needs a separator before the generated merge branch.
+	&if !~running {~step = call i32 @finish(i1 ~running, i32 ~score)}
+	~flag: i1 = true
+	; A compact loop needs the same separator before its back edge.
+	&while ~flag {~flag = false}
 	&ret ~step
 }

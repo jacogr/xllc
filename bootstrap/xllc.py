@@ -589,7 +589,8 @@ class Function:
 
 	def branch(self, label):
 		"""Emit an unconditional edge to an already reserved target."""
-		self.terminate(b"br label %" + label)
+		# A compact body can end immediately after the final operand.
+		self.terminate(b"\n\tbr label %" + label)
 
 	def condition(self, text, yes, no):
 		"""Evaluate the complete condition in its block, swapping edges for negation."""
