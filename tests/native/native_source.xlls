@@ -1,0 +1,97 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../src/source/span.xlls"
+&include "../../src/source/source.xlls"
+&include "../../src/lib/file.xlls"
+&include "../../src/lib/str.xlls"
+
+; Compare both coordinates for a zero-width cursor, including EOF.
+define private i1 @test.at(&ref %Sources ~files, i32 %file, i64 %offset, i64 %line, i64 %column) {
+	~cursor: %Span
+	~cursor.file = %file
+	~cursor.start = %offset
+	~cursor.end = %offset
+	%loc = @span.location(&~files, ~cursor)
+	&unpack %loc
+	; A correct column alone cannot distinguish consecutive empty lines.
+	&try icmp eq i64 %loc.line, %line
+	&ret icmp eq i64 %loc.column, %column
+}
+
+; Keep an early span and a borrowed view live across descriptor growth.
+define private i1 @test.sources(&ref %Sources ~files) {
+	~id: i32 = -1
+	; Empty input still has line one and an EOF at column one.
+	&try icmp eq i32 &(@sources.load(&~files, &s"build/source-empty", &~id)), &File.Ok
+	; The first descriptor has zero-based ID zero.
+	&try icmp eq i32 ~id, 0
+	; The only cursor in the empty file is its EOF.
+	&try @test.at(&~files, ~id, 0, 1, 1)
+
+	; A CRLF, a blank line and a UTF-8 sequence precede the embedded zero.
+	&try icmp eq i32 &(@sources.load(&~files, &s"build/source-mixed", &~id)), &File.Ok
+	; CR occupies the second byte column.
+	&try @test.at(&~files, ~id, 1, 1, 2)
+	; LF still belongs to the first line.
+	&try @test.at(&~files, ~id, 2, 1, 3)
+	; The consecutive LF ends a blank line.
+	&try @test.at(&~files, ~id, 3, 2, 1)
+	; Count both UTF-8 bytes and the embedded zero before the last byte.
+	&try @test.at(&~files, ~id, 7, 3, 4)
+	; Without a final newline EOF follows the last byte on the same line.
+	&try @test.at(&~files, ~id, 8, 3, 5)
+	~saved: %Span
+	~saved.file = ~id
+	~saved.start = 4
+	~saved.end = 7
+	%before = @span.bytes(&~files, ~saved)
+	&unpack %before
+	%capacity = ~files.cap
+	; Force growth without relying on realloc to move a particular address.
+	&while icmp eq i64 ~files.cap, %capacity {
+		; Every successful insertion must contribute another descriptor.
+		&try icmp eq i32 &(@sources.load(&~files, &s"build/source-empty", &~id)), &File.Ok
+	}
+	%after = @span.bytes(&~files, ~saved)
+	&unpack %after
+	; A saved slice must retain its original storage address.
+	&try icmp eq ptr %before.data, %after.data
+	; The exclusive end must omit the final Z.
+	&try @str.equal(%before, &s"é\00")
+	; Descriptor growth must preserve the original path without its C terminator.
+	&try @str.equal(~files.data[1].path, &s"build/source-mixed")
+	; The retained ID must resolve the same line index after growth.
+	&try @test.at(&~files, ~saved.file, ~saved.start, 3, 1)
+
+	; Split CRLF across two reads and force the line index to resize.
+	&try icmp eq i32 &(@sources.load(&~files, &s"build/source-large", &~id)), &File.Ok
+	; The second chunk starts with the LF of the first line.
+	&try @test.at(&~files, ~id, 4096, 1, 4097)
+	; A final newline leaves EOF at the start of a new line.
+	&try @test.at(&~files, ~id, 4106, 11, 1)
+
+	%count = ~files.len
+	%last = ~id
+	; A regular file cannot be traversed as a directory, even as root.
+	&try icmp eq i32 &(@sources.load(&~files, &s"build/source-empty/input", &~id)), &File.OpenError
+	; A directory may fail at open or at the first read, never as an empty file.
+	%directory = @sources.load(&~files, &s"build", &~id)
+	%open_failed = icmp eq i32 %directory, &File.OpenError
+	&try or i1 %open_failed, &(icmp eq i32 %directory, &File.ReadError)
+	; Embedded zeros must not redirect an open to the valid prefix.
+	&try icmp eq i32 &(@sources.load(&~files, &s"build/source-empty\00x", &~id)), &File.InvalidPath
+	; Failed loads must leave the published prefix and output ID intact.
+	&try icmp eq i64 ~files.len, %count
+	&ret icmp eq i32 ~id, %last
+}
+
+; Destroy all source storage even when an intermediate check fails.
+define i32 @main() {
+	~files: %Sources = zeroinitializer
+	%ok = @test.sources(&~files)
+	@sources.destroy(&~files)
+	; Report failure only after releasing the published descriptors.
+	&if !%ok { &ret 1 }
+	&ret 0
+}

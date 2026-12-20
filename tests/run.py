@@ -405,6 +405,14 @@ def native_storage():
 	run_example("native_storage", 0, "tests/native")
 
 
+def native_source():
+	"""Write binary fixtures without host newline translation and check byte locations."""
+	(build / "source-empty").write_bytes(b"")
+	(build / "source-mixed").write_bytes("A\r\n\né\0Z".encode())
+	(build / "source-large").write_bytes(b"x" * 4095 + b"\r\n" + b"\n" * 9)
+	run_example("native_source", 0, "tests/native")
+
+
 def native_cli():
 	"""Check the native driver's exit status and keep both output streams distinct."""
 	driver = build / "xllc"
@@ -430,7 +438,7 @@ def main():
 	count = 0
 	for test in (plain, assembly_error, scanner, scanner_lists, headers, variables, storage,
 			control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
-			constants, constants_errors, native_cli, native_str, native_storage):
+			constants, constants_errors, native_cli, native_str, native_storage, native_source):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
 			continue
