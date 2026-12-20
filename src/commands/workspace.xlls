@@ -94,7 +94,7 @@ define internal i1 @workspace.seal(&ref %Context ~ctx, &ref %Artifact ~file, i32
 	%closed = @close(%fd)
 	; Only a complete write can be promoted to its stable workspace name.
 	&if !~ok {
-		; The assembler and expansion writer report their own failures.
+		; The tool and expansion writers report their own failures.
 		&if !%written { &ret false }
 		&ret @stage.error(&~ctx.diagnostics, &s"output_write_failed", &s"cannot flush staged artifact", &s"check available space")
 	}
@@ -152,7 +152,7 @@ define internal i1 @workspace.finish(&ref %Context ~ctx) {
 	~space.finished = true
 	; Retained artifacts survive success, failed tools and publication errors.
 	&if ~space.save { &ret true }
-	%optimized = @workspace.remove(&~space.optimized)
+	%compiled = @workspace.remove(&~space.compiled)
 	%assembled = @workspace.remove(&~space.assembled)
 	%expanded = @workspace.remove(&~space.expanded)
 	%removed = icmp eq i32 &(@rmdir(~space.directory.data)), 0
@@ -163,7 +163,7 @@ define internal i1 @workspace.finish(&ref %Context ~ctx) {
 	}
 	~space.created = false
 	; Report unlink errors even when the directory became empty independently.
-	&if xor i1 &(and i1 %optimized, &(and i1 %assembled, %expanded)), true {
+	&if xor i1 &(and i1 %compiled, &(and i1 %assembled, %expanded)), true {
 		&ret @stage.error(&~ctx.diagnostics, &s"output_cleanup_failed", &s"cannot remove staged artifact", &s"check the destination directory")
 	}
 	&ret true

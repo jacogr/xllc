@@ -45,6 +45,7 @@ jobs:
       - run: make test TEST=native_driver
       - run: make test TEST=native_workspace
       - run: make test TEST=native_optimized
+      - run: make test TEST=native_codegen
 
   test:
     name: Test

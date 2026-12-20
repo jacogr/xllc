@@ -3902,21 +3902,19 @@ def native_driver():
 			facts = error["data"]
 			if (doc["invocations"] or error["code"] != "build_stage_unavailable" or doc["emit"] != kind
 					or doc["output"] != output or doc["optimization"] != level or target.read_bytes() != b"untouched"
-					or doc["failed_stage"] != ("optimize" if kind == "bc" else "codegen")
+					or doc["failed_stage"] != "link"
 					or facts["executable"] != executable or facts["selection"] != selection
 					or facts.get("sdkroot") != (sdk if sys.platform == "darwin" else None)):
 				# Selection must be literal and independent of tool availability.
 				sys.exit(f"native_driver: unexpected plan: {doc}")
 
 		unavailable("exe", "answer.v1", source)
-		for kind, suffix in (("exe", ""), ("asm", ".s"), ("obj", ".o")):
-			# Explicit format controls default naming and inferred suffixes use only the basename.
-			unavailable(kind, "answer.v1" + suffix, "--emit=" + kind, source)
-			unavailable(kind, "source.dir/other" + suffix, source, "-o", "source.dir/other" + suffix)
+		unavailable("exe", "answer.v1", "--emit=exe", source)
+		unavailable("exe", "source.dir/other", source, "-o", "source.dir/other")
 		unavailable("exe", "overridden.bc", source, "-o", "overridden.bc", "--emit=exe")
-		unavailable("obj", "object.bin", "--emit=obj", source, "-o", "object.bin", CLANG="",
+		unavailable("exe", "object.bin", "--emit=exe", source, "-o", "object.bin", CLANG="",
 			LLVM_BIN="tools dir/", selection="LLVM_BIN", executable="tools dir/clang")
-		unavailable("asm", "text.s", source, "-o", "text.s", CLANG="", LLVM_BIN="", PATH="",
+		unavailable("exe", "text.s", "--emit=exe", source, "-o", "text.s", CLANG="", LLVM_BIN="", PATH="",
 			selection="PATH", executable="clang")
 		for args, code in ((["-o", "bad.bin"], b"unknown_output_suffix"), (["--emit=so"], b"invalid_emit"),
 				(["--emit="], b"invalid_emit"), (["--emit", "bc", "--emit=ll"], b"invalid_emit"),
@@ -4244,6 +4242,101 @@ define i32 @main() {
 				or set(base.glob(".xllc-*")) != before or output.read_bytes() != b"original" or deps.read_bytes() != b"deps"):
 			# Failed assembly skips Clang and ordinary failures clean all private files.
 			sys.exit(f"native_optimized: wrong short circuit or cleanup: {doc}")
+
+
+def native_codegen():
+	"""Link host assembly and objects externally and check the compiler's stage boundaries."""
+	driver = (build / "xllc").resolve()
+	clang = shlex.split(os.environ.get("CLANG") or str(llvm / "clang"))
+	flags = shlex.split(os.environ.get("LDFLAGS", ""))
+	with tempfile.TemporaryDirectory(dir=build, prefix="host code ") as folder:
+		base = Path(folder).resolve()
+		src = base / "layout.xlls"
+		src.write_text("""; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+%Padded = &type { small: i8, big: i64 }
+; An internal helper should disappear when optimization folds the padded size.
+define internal i64 @padded_size() {
+	&ret &sizeof(%Padded)
+}
+; Expose the layout through the externally linked program's exit status.
+define i32 @main() {
+	%n = @padded_size()
+	&ret trunc i64 %n to i32
+}
+""")
+		raw = subprocess.check_output([driver, "expand", src])
+		verified = base / "verified.bc"
+		subprocess.run([driver, "build", src, "-o", verified], check=True)
+		report = base / "report.json"
+		deps = base / "layout.d"
+		fake = base / "partial clang"
+		fake.write_text("#!/bin/sh\ncat >/dev/null\nprintf partial\necho failed >&2\nexit 9\n")
+		fake.chmod(0o700)
+
+		def generate(*args, tool=clang[0], status=0):
+			"""Compare measured codegen against the actual invocation on both outcomes."""
+			report.write_bytes(b"")
+			result = subprocess.run([driver, "build", src, "--stats", "--report", report, "--depfile", deps, *args],
+				cwd=base, env={**os.environ, "CLANG": tool}, capture_output=True, timeout=20)
+			if result.returncode != status or result.stdout:
+				# Keep the entire tool diagnostic available for unexpected failures.
+				sys.exit(f"native_codegen: unexpected result: {result}")
+			doc = json.loads(report.read_bytes())
+			times = doc["stats"]["timing_ns"]
+			first, second = doc["invocations"]
+			if (doc["success"] != (status == 0) or first["stage"] != "assemble" or first["exit_code"]
+					or second["stage"] != "codegen" or second["stdin"] != "assembled_bitcode"
+					or times["codegen"] != second["duration_ns"] or b"  codegen:" not in result.stderr
+					or "optimize" in times or "link" in times or ("publish" in times) != (status == 0)):
+				# Optimization belongs to the single compilation and linking is external.
+				sys.exit(f"native_codegen: wrong timing or stages: {doc}")
+			return doc, second
+
+		for kind, suffix, key, mode in (("asm", "s", "assembly", "-S"), ("obj", "o", "object", "-c")):
+			# Default names exercise explicit output selection at O0.
+			target = base / ("layout." + suffix)
+			existing = set(base.glob(".xllc-*"))
+			doc, tool = generate("--emit=" + kind)
+			if (base / doc["output"] != target or not target.stat().st_size or "-O0" not in tool["argv"]
+					or set(base.glob(".xllc-*")) != existing):
+				# Unsaved builds remove the verified intermediate before publication.
+				sys.exit(f"native_codegen: default output: {doc}")
+			if kind == "asm" and b"padded_size" not in target.read_bytes():
+				# Establish that the helper really was emitted without optimization.
+				sys.exit("native_codegen: missing unoptimized helper")
+			doc, tool = generate("-O2", "-o", target, "--save-temps")
+			paths = {k: base / v for k, v in doc["artifacts"].items()}
+			if (doc["emit"] != kind or tool["argv"][:8] != [clang[0], "-x", "ir", "-O2", mode, "-o", "-", "-"]
+					or tool["stdout"] != "staged_" + key or tool["exit_code"] or paths[key] != target
+					or paths["expanded"].read_bytes() != raw or paths["assembled"].read_bytes() != verified.read_bytes()
+					or set((base / doc["workspace"]).iterdir()) != {paths["expanded"], paths["assembled"]}):
+				# Codegen retains verified inputs and publishes only the host artifact.
+				sys.exit(f"native_codegen: wrong codegen route: {doc}")
+			if kind == "asm" and b"padded_size" in target.read_bytes():
+				# The internal constant helper should be folded away at O2.
+				sys.exit("native_codegen: unoptimized assembly")
+			app = base / ("program-" + suffix)
+			subprocess.run([*clang, *flags, target, "-o", app], check=True, timeout=30)
+			if subprocess.run([app], timeout=10).returncode != 16:
+				# Both native formats must respect the alignment of the i64 field.
+				sys.exit(f"native_codegen: wrong padded layout for {kind}")
+			original = target.read_bytes()
+			deps.write_bytes(b"old dependency")
+			before = set(base.glob(".xllc-*"))
+			doc, tool = generate("-Os", "-o", target, tool=str(base / "missing"), status=1)
+			if (doc["diagnostics"][0]["code"] != "clang_launch_failed" or set(base.glob(".xllc-*")) != before
+					or target.read_bytes() != original or deps.read_bytes() != b"old dependency"):
+				# Failed launch cannot affect either public file or leak the private directory.
+				sys.exit(f"native_codegen: unsafe launch failure: {doc}")
+			doc, tool = generate("-Oz", "-o", target, "--save-temps", tool=str(fake), status=1)
+			paths = {k: base / v for k, v in doc["artifacts"].items()}
+			if (doc["failed_stage"] != "codegen" or doc["diagnostics"][0]["data"]["stage"] != "codegen"
+					or tool["exit_code"] != 9 or paths[key].name != "compiled." + suffix + ".partial"
+					or paths[key].read_bytes() != b"partial" or paths["assembled"].read_bytes() != verified.read_bytes()
+					or target.read_bytes() != original or deps.read_bytes() != b"old dependency"):
+				# Retention must expose the failed producer's bytes without publishing them.
+				sys.exit(f"native_codegen: unsafe partial output: {doc}")
 
 
 def native_build():
@@ -5034,7 +5127,7 @@ def main():
 		generic_reserve, generic_locals, generic_receivers, generic_storage, erased_errors, generic_collections,
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
-			constants, constants_errors, native_cli, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_driver, native_workspace, native_optimized, native_build, native_str, native_storage, native_process, native_assembler, native_source,
+			constants, constants_errors, native_cli, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_driver, native_workspace, native_optimized, native_codegen, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
 			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_indirect, native_receivers, native_allocation,

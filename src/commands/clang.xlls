@@ -32,31 +32,36 @@ define internal i1 @clang.select(&ref %BuildPlan ~plan) {
 	&ret @tool.resolve(&~plan.clang, &s"clang", &~plan.selection)
 }
 
-; Use the same argument array for execution and reporting, leaving its last slot null.
+; Append one argument to the fixed compilation vector, reserving its zeroed terminator.
+define private void @clang.arg(&ref %Invocation ~tool, ptr %arg) {
+	~tool.argv[~tool.count] = %arg
+	~tool.count = add i64 ~tool.count, 1
+	&ret
+}
+
+; At most eleven arguments including the optional LLVM flag and SDK pair.
 define private void @clang.arguments(&ref %Invocation ~tool, &ref %BuildPlan ~plan, i1 %text) {
-	~tool.stage = &s"optimize"
 	~tool.input = &s"assembled_bitcode"
-	~tool.output = &s"staged_bitcode"
-	~tool.argv[0] = ~plan.clang.data
-	~tool.argv[1] = &"-x"
-	~tool.argv[2] = &"ir"
-	~tool.argv[3] = ~plan.level
-	~tool.argv[4] = &"-emit-llvm"
-	~tool.argv[5] = &"-c"
-	; Both formats use the host target, including textual LLVM at O0.
+	@clang.arg(&~tool, ~plan.clang.data)
+	@clang.arg(&~tool, &"-x")
+	@clang.arg(&~tool, &"ir")
+	@clang.arg(&~tool, ~plan.level)
+	; Native code generation consumes verified bitcode directly.
+	&if @str.equal(~tool.stage, &s"optimize") { @clang.arg(&~tool, &"-emit-llvm") }
+	; Assembly and LLVM text share the textual output switch.
 	&if %text {
-		~tool.argv[5] = &"-S"
-		~tool.output = &s"staged_ir"
+		@clang.arg(&~tool, &"-S")
+	} &else {
+		; Both binary formats stop before linking.
+		@clang.arg(&~tool, &"-c")
 	}
-	~tool.argv[6] = &"-o"
-	~tool.argv[7] = &"-"
-	~tool.argv[8] = &"-"
-	~tool.count = 9
+	@clang.arg(&~tool, &"-o")
+	@clang.arg(&~tool, &"-")
+	@clang.arg(&~tool, &"-")
 	; Darwin's configured SDK path is a single argument.
 	&if icmp ne i64 ~plan.sdk.len, 0 {
-		~tool.argv[9] = &"-isysroot"
-		~tool.argv[10] = ~plan.sdk.data
-		~tool.count = 11
+		@clang.arg(&~tool, &"-isysroot")
+		@clang.arg(&~tool, ~plan.sdk.data)
 	}
 	&ret
 }
@@ -73,7 +78,7 @@ define private i1 @clang.outcome(&ref %Context ~ctx, &ref %Process.Result ~resul
 	~item.help = &s"check CLANG, LLVM_BIN or PATH and LLVM version compatibility"
 	@diagnostic.string(&~item, &s"executable", @buffer.view(&~plan.clang))
 	@diagnostic.string(&~item, &s"selection", ~plan.selection)
-	@diagnostic.string(&~item, &s"stage", &s"optimize")
+	@diagnostic.string(&~item, &s"stage", ~ctx.report.stage)
 	@diagnostic.string(&~item, &s"optimization", ~plan.optimization)
 	@diagnostic.string(&~item, &s"emit", ~plan.emit)
 	%status = zext i32 ~result.code to i64
@@ -94,7 +99,7 @@ define private i1 @clang.outcome(&ref %Context ~ctx, &ref %Process.Result ~resul
 		&if icmp eq i32 ~result.operation, &ProcessOp.Exec { ~item.code = &s"clang_launch_failed" }
 	}
 	; A launch failure may have no child output at all.
-	&if icmp eq i64 ~item.message.len, 0 { ~item.message = &s"Clang failed to emit LLVM output" }
+	&if icmp eq i64 ~item.message.len, 0 { ~item.message = &s"Clang failed to emit output" }
 	@diagnostics.add(&~ctx.diagnostics, &~item)
 	&ret false
 }
@@ -108,12 +113,18 @@ define private i1 @clang.run(&ref %Context ~ctx, i32 %fd, i1 %text) {
 		&ret false
 	}
 	%input = @fileno(%stream)
-	&ref ~tool: %Invocation = &~ctx.report.optimize
+	&ref ~tool: %Invocation = &~ctx.report.compile
 	~result: %Process.Result = zeroinitializer
 	@clang.arguments(&~tool, &~ctx.report.plan, %text)
 	%start = @system.monotonic_ns(~ctx.timing.clock)
 	@process.run(&~tool.argv[0], %input, %fd, &~result)
-	@timing.stop(~ctx.timing.clock, %start, &~ctx.timing.optimize)
+	; Charge the single process to exactly one phase.
+	&if @str.equal(~tool.stage, &s"codegen") {
+		@timing.stop(~ctx.timing.clock, %start, &~ctx.timing.codegen)
+	} &else {
+		; LLVM emission retains the existing optimize timing.
+		@timing.stop(~ctx.timing.clock, %start, &~ctx.timing.optimize)
+	}
 	~tool.kind = ~result.kind
 	~tool.code = ~result.code
 	~tool.operation = ~result.operation
@@ -136,21 +147,49 @@ define private i1 @clang.run(&ref %Context ~ctx, i32 %fd, i1 %text) {
 }
 
 ; Seal only successful Clang output and leave failures marked partial for saved builds.
-define internal i1 @clang.optimize(&ref %Context ~ctx, i1 %text) {
-	~ctx.report.stage = &s"optimize"
+define internal i1 @clang.compile(&ref %Context ~ctx) {
+	&ref ~space: %Workspace = &~ctx.report.workspace
+	&ref ~tool: %Invocation = &~ctx.report.compile
+	%asm = @str.equal(~ctx.report.plan.emit, &s"asm")
+	%ir = @str.equal(~ctx.report.plan.emit, &s"ll")
+	%text = or i1 %asm, %ir
+	~partial: %Str
+	~complete: %Str
+	; Choose the format from the resolved plan even for a custom destination suffix.
+	&if %asm {
+		~tool.stage = &s"codegen"
+		~tool.output = &s"staged_assembly"
+		~space.product = &s"assembly"
+		~partial = &s"/compiled.s.partial"
+		~complete = &s"/compiled.s"
+	} &elif @str.equal(~ctx.report.plan.emit, &s"obj") {
+		; Object files are relocatable and require no link invocation.
+		~tool.stage = &s"codegen"
+		~tool.output = &s"staged_object"
+		~space.product = &s"object"
+		~partial = &s"/compiled.o.partial"
+		~complete = &s"/compiled.o"
+	} &else {
+		; Both LLVM formats retain the existing artifact key.
+		~tool.stage = &s"optimize"
+		~tool.output = &s"staged_bitcode"
+		~space.product = &s"optimized"
+		~partial = &s"/optimized.bc.partial"
+		~complete = &s"/optimized.bc"
+		; LLVM text always goes through Clang, including at O0.
+		&if %ir {
+			~tool.output = &s"staged_ir"
+			~partial = &s"/optimized.ll.partial"
+			~complete = &s"/optimized.ll"
+		}
+	}
+	~ctx.report.stage = ~tool.stage
 	; Resolve Clang lazily after assembly has succeeded.
 	&if !@clang.select(&~ctx.report.plan) {
 		@stage.error(&~ctx.diagnostics, &s"tool_selection_failed", &s"cannot select Clang", &s"check available memory")
 		&ret false
 	}
-	&ref ~file: %Artifact = &~ctx.report.workspace.optimized
-	~partial: %Str = &s"/optimized.bc.partial"
-	~complete: %Str = &s"/optimized.bc"
-	; Saved names reflect the selected emission even with a custom output suffix.
-	&if %text {
-		~partial = &s"/optimized.ll.partial"
-		~complete = &s"/optimized.ll"
-	}
+	&ref ~file: %Artifact = &~space.compiled
 	%fd = @workspace.open(&~ctx, &~file, ~partial, ~complete)
 	; Only an opened descriptor requires sealing.
 	&try icmp sge i32 %fd, 0

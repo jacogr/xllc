@@ -167,12 +167,14 @@ define private i1 @build.run(&ref %Context ~ctx, &ref %Section ~ir, ptr(i8) %pat
 	; Close even failed output before deciding whether Clang can run.
 	&try @workspace.seal(&~ctx, &~space.assembled, %fd, %verified)
 	~final: ptr(%Artifact) = &~space.assembled
-	%text = @str.equal(~ctx.report.plan.emit, &s"ll")
+	%bitcode = @str.equal(~ctx.report.plan.emit, &s"bc")
 	; Only unoptimized bitcode bypasses the host driver entirely.
-	&if or i1 %text, &(xor i1 &(@str.equal(~ctx.report.plan.optimization, &s"O0")), true) {
+	%direct = and i1 %bitcode, &(@str.equal(~ctx.report.plan.optimization, &s"O0"))
+	; All other formats need a target-aware compilation.
+	&if xor i1 %direct, true {
 		; No publication is permitted until the second artifact has closed.
-		&try @clang.optimize(&~ctx, %text)
-		~final = &~space.optimized
+		&try @clang.compile(&~ctx)
+		~final = &~space.compiled
 	}
 	~ctx.report.stage = &s"publish"
 	%start = @system.monotonic_ns(~ctx.timing.clock)
