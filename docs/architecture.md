@@ -80,6 +80,25 @@ Walk the ordered index. Copy the raw gap before each item and the final suffix e
 
 Append private literal globals in encounter order with a separating newline. Count decoded bytes and preserve stable escaping. A separate constant per occurrence is sufficient. Keep original spans for errors. Optional source comments or line mapping must not alter raw pass-through.
 
+### Emitter lifetime and cleanup
+
+Create a `%ModuleEmitter` for one expansion. Borrow the resolved module, source manager and diagnostics from the compilation context. Own the committed output section, deferred literal section and next literal number. Keep emission state out of `inspect`.
+
+Create a fresh `%FunctionEmitter` for each transformed definition. Pass direct references to the module, current function, sources and diagnostics. Give the worker a copy of the next literal number. Only the owning wrapper needs access to the parent emitter. A function proven to require no changes can be copied directly with an exact source mapping.
+
+| Function-local state | Lifetime rule |
+|---|---|
+| Arena | Store generated names, persistent operand spellings and generated type descriptors at stable addresses until commit or discard. |
+| Scratch buffer | Copy any needed bytes before reset or growth. |
+| Bindings, scope marks, block frames and names | Start fresh for each definition. Retain indices across growth. Track the current block's termination separately. |
+| Mapped output | Stage the header, allocations, prologue, body and literal globals privately. |
+
+The wrapper zero-initializes the emitter in its final location. All owned containers must be safe to destroy from their empty state. A worker can use `&try` during preparation, header and body expansion and final checks. The wrapper saves its result and always reaches cleanup.
+
+On success append completed sections in order, rebasing mappings into module-owned storage. Append staged globals to the deferred literal section and commit the updated counter. On failure publish none of these. Keep diagnostics by copying any generated messages or suggestions into diagnostic-lifetime storage. Source spans remain valid through rendering.
+
+Release output sections, growable collections and scratch storage before destroying the function arena. No pointers into that arena may survive. After a recoverable failure resume at the next indexed function and withhold the final artifact. Start with destruction per function and measure before introducing storage reuse.
+
 ### Resolve before reading
 
 A binding or intermediate path denotes either a typed SSA value or typed storage with an LLVM address. A bare unannotated LLVM operand can flow through without a source type. Require type information at the first access that needs it.
