@@ -133,6 +133,11 @@ def generic():
 		sys.exit("generic: wrong layout order")
 
 
+def generic_allocation():
+	"""Run the isolated typed pilot with production records and allocation helpers."""
+	run_example("allocation", 0, "tests/fixtures/pilot")
+
+
 def generic_inference():
 	"""Check call-local layout bindings, typed results and single evaluation."""
 	run_example("generic_inference", 42)
@@ -1774,7 +1779,7 @@ def main():
 	build.mkdir(exist_ok=True)
 	selection = os.environ.get("TEST", "")
 	count = 0
-	for test in (plain, assembly_error, scanner, scanner_lists, managed_types, generic, generic_inference, generic_wrappers, generic_errors,
+	for test in (plain, assembly_error, scanner, scanner_lists, managed_types, generic, generic_allocation, generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
 			constants, constants_errors, native_cli, native_str, native_storage, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
