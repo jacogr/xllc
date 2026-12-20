@@ -219,9 +219,9 @@ define internal i1 @type.lower(&ref %Type.Parser ~parser, &ref %Type ~out) {
 		~gap.end = ~out.children[~i].span.start
 		; Retain the original bytes preceding this child.
 		&try @buffer.append(&~parser.scratch, @span.bytes(~parser.sources, ~gap))
-		; A counted sequence always has a separator before the element.
-		&if and i1 &(icmp ne ptr ~out.sequence, null), &(icmp eq i32 ~out.children[~i].kind, &Type.Pointer) {
-			; Compact arrays and vectors must not fuse x with the erased ptr.
+		; Use the first lowered byte because an alias can hide any element type.
+		&if and i1 &(icmp ne ptr ~out.sequence, null), &(@scanner.word(~out.children[~i].llvm.data[0])) {
+			; Compact arrays and vectors must keep x separate from the next word.
 			&if icmp eq i8 ~parser.scratch.data[&(sub i64 ~parser.scratch.len, 1)], 'x' {
 				; Keep generated slots and stores consistent with signature edits.
 				&try @buffer.append_byte(&~parser.scratch, ' ')

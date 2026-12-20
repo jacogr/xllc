@@ -2562,6 +2562,24 @@ def native_aliases():
 		sys.exit(f"native_aliases: lost source identity: {nodes}")
 
 	source = build / "alias-cases.xlls"
+	# Assemble compact aliases in both signature replacements and generated slots.
+	source.write_text(
+		"%Word = &alias i32\n"
+		"%Real = &alias double\n"
+		"&generic T\n"
+		"%Link = &alias ptr(T)\n"
+		"%Row = &alias [2x%Word]\n"
+		"%Pair = &alias <2x%Real>\n"
+		"declare %Row @copy(%Row, %Pair, [2x%Word], <2x%Link(i32)>)\n"
+		"define i32 @main() {\n"
+		" ~x: [2x%Word] = zeroinitializer\n"
+		" ~y: <2x%Real> = zeroinitializer\n"
+		" ~z: [2x%Link(i32)] = zeroinitializer\n"
+		" &ret 0\n"
+		"}\n")
+	compact = subprocess.check_output([driver, "expand", source], timeout=15)
+	subprocess.run([llvm / "llvm-as", "-o", build / "alias-compact.bc"], input=compact, check=True, timeout=15)
+
 	for body, code, site in (
 		("%A = &alias", "invalid_alias", "%A = &alias"),
 		("%A = &alias %A", "alias_cycle", "%A"),
