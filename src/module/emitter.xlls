@@ -22,7 +22,7 @@
 %ModuleEmitter = &type { inputs: %Emission, output: %Section, literals: %Section, next_literal: i64 }
 %FunctionEmitter = &type {
 	inputs: %Emission, fn: ptr(%Function), arena: %Arena, scratch: %Buffer,
-	bindings: %Bindings, definitions: %Definitions, replacements: %Replacements,
+	bindings: %Bindings, definitions: %Definitions, replacements: %Replacements, depth: i64,
 	header: %Section, allocations: %Section, prologue: %Section, body: %Section, literals: %Section,
 	next_temp: i64, next_label: i64, next_literal: i64
 }

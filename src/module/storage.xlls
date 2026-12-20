@@ -139,7 +139,7 @@ define internal i1 @storage.operand(&ref %FunctionEmitter ~work, &ref %Edits ~ed
 	}
 	~value: %Value
 	; A load goes to the body before any part of its containing instruction.
-	&try @storage.read(&~work, ~site, %address, zeroinitializer, &~value)
+	&try @value.materialize(&~work, ~site, null, zeroinitializer, &~value)
 	&ret @edits.replace(&~edits, ~site, ~value.value)
 }
 

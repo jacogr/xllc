@@ -1434,7 +1434,7 @@ def native_expand_scalar():
 		(b"~x: i32\nswitch i32 0, label %next []\nnext:", b"unsupported_native_edge"),
 		(b"%v = add i32 1, ~arg.field", b"unsupported_extension"),
 		(b"ret i32 ~arg[0]", b"unsupported_extension"),
-		(b"%x = phi i32 [ ~arg, %start ]", b"unsupported_extension")):
+		(b"%x = phi i32 [ ~arg, %start ]", b"direct_operand_required")):
 		# Check both declaration orders and every way to read an unpublished binding.
 		source.write_bytes(b"define void @bad(i32 ~arg) {\n" + body + b"\n}")
 		result = subprocess.run([driver, "expand", source], capture_output=True, timeout=15)
@@ -1444,6 +1444,95 @@ def native_expand_scalar():
 		if body.startswith(b"~missing") and b":2:1: error[" not in result.stderr:
 			# Target resolution must fail before lookup of the equally invalid RHS.
 			sys.exit(f"native_expand_scalar: RHS visited before destination: {result}")
+
+
+def native_expand_operands():
+	"""Check nested evaluation, replacement lifetimes and LLVM placement policies."""
+	driver = build / "xllc"
+	program = build / "operands.bc"
+
+	def execute(path):
+		"""Ask LLVM to verify the expanded program and run its observable checks."""
+		result = subprocess.run([driver, "expand", path], capture_output=True, timeout=15)
+		if result.returncode or result.stderr:
+			# Native expansion must succeed independently of the verification command.
+			sys.exit(f"native_expand_operands: expansion failed: {result}")
+		subprocess.run([llvm / "llvm-as", "-o", program], input=result.stdout, check=True)
+		if subprocess.run([llvm / "lli", program], timeout=10).returncode != 42:
+			# The original variables example also detects duplicated or reversed native calls.
+			sys.exit(f"native_expand_operands: wrong execution result for {path}")
+		return result.stdout
+
+	execute("tests/run/variables.xlls")
+	ir = execute("tests/native/operands.xlls")
+	write = ir.split(b"define void @write(", 1)[1].split(b"}", 1)[0]
+	gep = b"ptr getelementptr ([4 x i32], ptr @items, i64 0, i64 1)"
+	if write.count(b"load i32, ptr") != 1 or write.count(gep) != 1 or b"store i32 %" not in write:
+		# A constant-expression GEP belongs to the store and needs no temporary.
+		sys.exit(f"native_expand_operands: wrong constant destination: {write!r}")
+	main = ir.split(b"define i32 @main()", 1)[1]
+	ordered = re.search(
+		rb"(%[\w.]+) = load i32, ptr [^\n]+\s+(%[\w.]+) = load i32, ptr [^\n]+\s+"
+		rb"(%[\w.]+) = load i32, ptr [^\n]+\s+(%[\w.]+) = mul i32 \2, \3\s+"
+		rb'%"~n &\(ignored\)" = add nsw i32 \1, \4 ; ~\(ignored\)', main)
+	if (not ordered or b"%named = add i32 %loaded," not in main
+			or not re.search(rb"add i32 40, 2\s+%[\w.]+ = sub i32 2, 1\s+%v = select", main)):
+		# The outer left operand loads first, followed by eager nested operands in order.
+		sys.exit(f"native_expand_operands: wrong evaluation order: {main!r}")
+	if (b"phi ptr [ %xllc.arg.0, %start ]" not in ir or b"i32 42, label %yes" not in ir
+			or not re.search(rb"musttail call i32 @choose\(i32 %[\w.]+\)\s+ret i32 %r", ir)):
+		# Direct inputs and case constants stay in place without splitting a musttail return.
+		sys.exit(f"native_expand_operands: unsafe native operand placement: {ir!r}")
+
+	args = b", ".join([b"i32 ~n"] * 12)
+	good = (b"define i32 @good(i32 ~n) {\n %sum = add nsw i32 ~n, &(call i32 (i32, ...) @first("
+		+ args + b"))\n ret i32 %sum\n}\n")
+	bad = good.replace(b"@good", b"@bad").replace(b"~n))", b"~missing))")
+	(build / "operand-stack.xlls").write_bytes(good + bad)
+	run_example("native_operands", 0, "tests/native", stderr=b"")
+	source = build / "operand-cases.xlls"
+	source.write_bytes(good + b"define i32 @first(i32 %x, ...) { ret i32 %x }\n"
+		b"define i32 @main() { ret i32 &(call i32 @good(i32 21)) }\n")
+	execute(source)
+
+	source.write_bytes(
+		b"@a = global i32 42\n"
+		b"define fastcc i32 @read(ptr %p) { %v = load i32, ptr %p ret i32 %v }\n"
+		b"define i32 @main() {\n ret i32 &(call fastcc i32 @read(ptr getelementptr ; ignored (\r\n"
+		b" inbounds ; ignored )\n (i32, ptr @a, i32 0)))\n}\n")
+	if b"call fastcc i32 @read(ptr getelementptr ; ignored (\r\n" not in execute(source):
+		# A nonvoid result and literal index keep the convention and surrounding trivia.
+		sys.exit("native_expand_operands: lost multiline constant expression")
+
+	for body, code in (
+		(b"%v = phi i32 [ &(add i32 1, 2), %start ]", b"direct_operand_required"),
+		(b"switch i32 1, label %no [ i32 ~x, label %yes ]", b"constant_operand_required"),
+		(b"store i32 ~x, ptr getelementptr (i32, ptr @a, i32 ~x)", b"constant_operand_required"),
+		(b"call void @use(ptr getelementptr\n (i32, ptr @a, i32 ~x))", b"constant_operand_required"),
+		(b"call void @use(ptr getelementptr ; )\r\n inbounds ; (\n (i32, ptr @a, i32 ~x))", b"constant_operand_required"),
+		(b"ret i32 &(load i32, ptr getelementptr ; ignored\n (i32, ptr @a, i32 ~x))", b"constant_operand_required"),
+		(b"call void @f(ptr align ~x null)", b"constant_operand_required"),
+		(b"call void @f(ptr dereferenceable(~x) null)", b"constant_operand_required"),
+		(b"call void @f(metadata i32 ~x)", b"constant_operand_required"),
+		(b"invoke void @f(i32 ~x) to label %ok unwind label %err", b"constant_operand_required"),
+		(b"%r = musttail call i32 @g(i32 ~x)\n ret i32 ~x", b"musttail_adjacency"),
+		(b"store i32 42, ptr &~x ret i32 ~x", b"mixed_storage_instructions"),
+		(b"ret i32 &(add i32 1, 2 ret i32 1)", b"mixed_storage_instructions"),
+		(b"ret i32 &(phi i32 [ 1, %start ])", b"unsupported_extension"),
+		(b"ret i32 &(call void @f())", b"unsupported_extension"),
+		(b"ret i32 &(call fastcc void @f())", b"unsupported_extension"),
+		(b"ret i32 &(call cc 8 void @f())", b"unsupported_extension"),
+		(b"~x = call fastcc void @f()", b"unsupported_extension"),
+		(b"ret i32 " + b"&(add i32 1, " * 90 + b"2" + b")" * 90, b"expression_depth")):
+		# Verify failures at the requester without publishing any prerequisites.
+		source.write_bytes(b"define i32 @bad(i32 ~x) {\n " + body + b"\n}\n")
+		result = subprocess.run([driver, "expand", source], capture_output=True, timeout=15)
+		if result.returncode != 1 or result.stdout or b"error[" + code + b"]" not in result.stderr:
+			# A parser error or stack overflow must not masquerade as an operand diagnostic.
+			sys.exit(f"native_expand_operands: expected {code!r} for {body!r}: {result}")
+		if code == b"direct_operand_required" and b"incoming path" not in result.stderr:
+			# Give the author a placement that does not alter the predecessor edges.
+			sys.exit(f"native_expand_operands: missing phi guidance: {result}")
 
 
 def native_cli():
@@ -1488,7 +1577,7 @@ def main():
 			constants, constants_errors, native_cli, native_str, native_storage, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar):
+			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
 			continue
