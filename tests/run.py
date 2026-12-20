@@ -2611,10 +2611,91 @@ def native_check():
 			sys.exit(f"native_check: wrong verifier report: {error}")
 
 
+def native_build():
+	"""Check same-directory publication, preservation on failure and executable bitcode."""
+	driver = (build / "xllc").resolve()
+	with tempfile.TemporaryDirectory(dir=build, prefix="native build ") as directory:
+		root = Path(directory).resolve()
+		source = root / "main.xlls"
+		outputs = root / "output directory"
+		outputs.mkdir()
+		output = outputs / "answer module.bc"
+		output.write_bytes(b"old output")
+		valid = b"define i32 @main() {\n\t~answer: i32 = 42\n\t&ret ~answer\n}\n"
+
+		def reject(code, *details, target=output, **env):
+			"""A rejected build may neither alter existing files nor leave a sibling behind."""
+			before = {p: p.read_bytes() if p.is_file() else None for p in root.rglob("*")}
+			result = subprocess.run([driver, "build", source, "-o", target], cwd=root,
+				env={**os.environ, **env}, capture_output=True, timeout=15)
+			if result.returncode != 1 or result.stdout or not all(
+					part in result.stderr for part in (b"error[" + code + b"]", *details)):
+				# Tool stderr and mapped positions must survive pending-file cleanup.
+				sys.exit(f"native_build: unexpected rejection: {result}")
+			after = {p: p.read_bytes() if p.is_file() else None for p in root.rglob("*")}
+			if before != after:
+				# Compare the entire tree so staging in the wrong directory also fails.
+				sys.exit(f"native_build: changed files after {code!r}: {before.keys()}, {after.keys()}")
+
+		source.write_bytes(b"define i32 @main() {\n &ret ~missing\n}\n")
+		reject(b"unknown_binding")
+		source.write_bytes(b"; first\ninvalid IR\n")
+		reject(b"llvm_rejected_ir", b"main.xlls:2:1:", b"invalid IR")
+		source.write_bytes(valid)
+		reject(b"output_open_failed", target=root / "missing" / "out.bc")
+		reject(b"output_is_source", target=source)
+		included = root / "included.xlls"
+		included.write_bytes(valid)
+		source.write_bytes(b'&include "included.xlls"\n')
+		reject(b"output_is_source", target=included)
+		source.write_bytes(valid)
+		reject(b"llvm_launch_failed", LLVM_BIN=str(root))
+		reject(b"llvm_launch_failed", target=outputs / "new.bc", LLVM_BIN=str(root))
+		tool = root / "llvm-as"
+		# Check the old entry while a partial write is visible only in its sibling.
+		tool.write_text("""#!/bin/sh
+set -eu
+cat >/dev/null
+printf partial
+set -- "$OUTDIR"/.xllc-*
+test "$#" = 1
+test "$(cat "$1")" = partial
+test "$(cat "$FINAL")" = 'old output'
+printf 'staged then failed\\n' >&2
+exit 1
+""")
+		tool.chmod(0o755)
+		reject(b"llvm_rejected_ir", b"staged then failed", LLVM_BIN=str(root), OUTDIR=str(outputs), FINAL=str(output))
+		# A directory containing the old artifact cannot be replaced by a file.
+		reject(b"output_publish_failed", target=outputs)
+
+		# The original open file must remain intact across a successful replacement.
+		with output.open("rb") as old:
+			result = subprocess.run([driver, "build", source, "-o", output], cwd=root, capture_output=True, timeout=15)
+			if result.returncode or result.stdout or result.stderr or old.read() != b"old output" or set(outputs.iterdir()) != {output}:
+				# Writing through the destination would also change the open descriptor.
+				sys.exit(f"native_build: failed atomic replacement: {result}")
+		ir = subprocess.run([llvm / "llvm-dis", output, "-o", "-"], capture_output=True, check=True).stdout
+		if b"define i32 @main()" not in ir or b"alloca i32" not in ir:
+			# Require verified expansion of the mutable declaration.
+			sys.exit(f"native_build: unexpected module: {ir!r}")
+		clang = shlex.split(os.environ.get("CLANG") or str(llvm / "clang"))
+		flags = shlex.split(os.environ.get("LDFLAGS", ""))
+		program = root / "answer"
+		subprocess.run([*clang, *flags, output, "-o", program], check=True)
+		if subprocess.run([program], timeout=15).returncode != 42:
+			# The linked executable must return the value stored by the initializer.
+			sys.exit("native_build: wrong linked result")
+		result = subprocess.run([driver, "build", source, "-o", "local.bc"], cwd=root, capture_output=True, timeout=15)
+		if result.returncode or result.stdout or result.stderr or (root / "local.bc").read_bytes() != output.read_bytes():
+			# A bare basename stages in the current directory and publishes identical bitcode.
+			sys.exit(f"native_build: failed relative destination: {result}")
+
+
 def native_cli():
 	"""Check the native driver's exit status and keep both output streams distinct."""
 	driver = build / "xllc"
-	for option, expected in (("--help", (b"Usage: xllc", b"inspect input.xlls", b"expand input.xlls", b"check input.xlls [--json]", b"--help", b"--version")),
+	for option, expected in (("--help", (b"Usage: xllc", b"inspect input.xlls", b"expand input.xlls", b"check input.xlls [--json]", b"build input.xlls -o output.bc", b"--help", b"--version")),
 			("--version", (b"xllc ", b"."))):
 		# Each standalone option must produce its own response on stdout alone.
 		result = subprocess.run([driver, option], capture_output=True)
@@ -2626,6 +2707,12 @@ def native_cli():
 		(["--unknown"], "unknown_option"),
 		(["unknown"], "unknown_command"),
 		(["--help", "--version"], "unexpected_arguments"),
+		(["build"], "invalid_input_count"),
+		(["build", "input"], "invalid_output_count"),
+		(["build", "input", "-o"], "invalid_output_count"),
+		(["build", "input", "--json"], "unexpected_arguments"),
+		(["build", "input", "-o", "out", "extra"], "invalid_output_count"),
+		(["build", "--unknown", "-o", "out"], "unknown_option"),
 		(["check"], "invalid_input_count"),
 		(["check", "--unknown"], "unknown_option"),
 		(["check", "a", "b"], "invalid_input_count"),
@@ -2655,7 +2742,7 @@ def main():
 		generic_reserve, generic_locals, generic_receivers, generic_storage, erased_errors, generic_collections,
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
-			constants, constants_errors, native_cli, native_check, native_str, native_storage, native_process, native_assembler, native_source,
+			constants, constants_errors, native_cli, native_check, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
 			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals,

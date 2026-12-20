@@ -37,18 +37,6 @@ define private i1 @fragments.append(&ref %Fragments ~parts, i32 %file, i64 %star
 	&ret true
 }
 
-; Borrow the directory prefix including the last slash of a canonical path.
-define private %Str @include.directory(&unpack %Str %path) {
-	~end: i64 = %path.len
-	; Search backwards so the root directory also retains its slash.
-	&while icmp ne i64 ~end, 0 {
-		; The next byte after this slash starts the filename.
-		&if icmp eq i8 %path.data[&(sub i64 ~end, 1)], '/' { &break }
-		~end = sub i64 ~end, 1
-	}
-	&ret @str.slice(%path, 0, ~end)
-}
-
 ; Distinguish the exact directive from longer names and inert quoted text.
 define private i1 @include.directive(&unpack %Str %line) {
 	; Short statements cannot contain the full keyword.
@@ -162,7 +150,7 @@ define private i1 @include.visit(&unpack %Inclusion %walk, %Span %site, %Str %di
 	~range: %Span = zeroinitializer
 	~range.file = ~id
 	~range.end = %walk.files[].data[%id].bytes.len
-	%base = @include.directory(%walk.files[].data[%id].path)
+	%base = @file.directory(%walk.files[].data[%id].path)
 	~scan: %Scanner = @scanner.init(%walk.files, %walk.items, ~range)
 	%ok = @include.expand(%walk, &~scan, %base)
 	@scanner.destroy(&~scan)

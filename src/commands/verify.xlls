@@ -1,0 +1,129 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../diagnostics/assembler.xlls"
+&include "stage.xlls"
+
+; Keep verification independent of publication. The caller owns the output descriptor.
+define internal i1 @verify.run(&ref %Context ~ctx, &ref %Section ~ir, i32 %fd) {
+	~result: %Assembler.Result = zeroinitializer
+	%ok = @assembler.run(@buffer.view(&~ir.bytes), %fd, &~result)
+	; Successful assembly is silent even when the tool prints warnings.
+	&if !%ok { @asdiag.report(&~ctx.diagnostics, &~ir, &~result) }
+	@assembler.destroy(&~result)
+	&ret %ok
+}
+
+; Discard verified bitcode without creating a named artifact.
+define private i1 @check.discard(&ref %Context ~ctx, &ref %Section ~ir) {
+	%stream = @fopen(&"/dev/null", &"wb")
+	; An unopened stream has no descriptor or close obligation.
+	&if icmp eq ptr %stream, null {
+		&ret @stage.error(&~ctx.diagnostics, &s"output_open_failed", &s"cannot open /dev/null", &s"check device permissions")
+	}
+	%ok = @verify.run(&~ctx, &~ir, @fileno(%stream))
+	; Always close the owned stream while retaining any earlier failure.
+	&if icmp ne i32 &(@fclose(%stream)), 0 {
+		; Only a successful tool outcome can be superseded by cleanup.
+		&if %ok { &ret @stage.error(&~ctx.diagnostics, &s"output_write_failed", &s"cannot close /dev/null", &s"check the discard device") }
+	}
+	&ret %ok
+}
+
+; Never replace an existing source, including an included file or a canonical alias.
+define private i1 @build.destination(&ref %Context ~ctx, ptr %path) {
+	~canonical: %Str
+	~canonical.data = @realpath(%path, null)
+	; A new file has no canonical path yet.
+	&if icmp eq ptr ~canonical.data, null {
+		; Other lookup failures cannot establish that the destination is safe.
+		&if icmp eq i32 &(@system.errno()), &System.ENOENT { &ret true }
+		&ret @stage.error(&~ctx.diagnostics, &s"output_open_failed", &s"cannot resolve bitcode destination", &s"check the destination directory and permissions")
+	}
+	~canonical.len = @strlen(~canonical.data)
+	%id = @index.find(&~ctx.sources.paths, ~canonical)
+	@free(~canonical.data)
+	; The source table contains every file used by this invocation.
+	&if icmp ne i64 %id, -1 {
+		&ret @stage.error(&~ctx.diagnostics, &s"output_is_source", &s"bitcode destination is a source file", &s"choose a separate output path")
+	}
+	&ret true
+}
+
+; A fixed-length sibling name also works for destinations near NAME_MAX.
+define private i1 @build.template(&ref %Buffer ~name, %Str %path) {
+	; A relative basename stages in the current directory.
+	&try @buffer.append(&~name, @file.directory(%path))
+	&ret @buffer.append(&~name, &s".xllc-XXXXXX\00")
+}
+
+; Consume one exclusive pending file. The child never sees the final path.
+define private i1 @build.publish(&ref %Context ~ctx, &ref %Section ~ir, ptr %name, ptr %path) {
+	%fd = @mkstemp(%name)
+	; Never unlink a template whose creation failed.
+	&if icmp slt i32 %fd, 0 {
+		&ret @stage.error(&~ctx.diagnostics, &s"output_open_failed", &s"cannot stage bitcode beside the destination", &s"check the destination directory and permissions")
+	}
+	~ok: i1 = @verify.run(&~ctx, &~ir, %fd)
+	; The child writes directly to the descriptor. Check delayed I/O before promotion.
+	&if ~ok {
+		; Even a successful tool cannot authorize an incomplete filesystem write.
+		&if icmp ne i32 &(@fsync(%fd)), 0 {
+			~ok = @stage.error(&~ctx.diagnostics, &s"output_write_failed", &s"cannot flush staged bitcode", &s"check available space")
+		}
+	}
+	; Close exactly once on every path and preserve earlier tool diagnostics.
+	&if icmp ne i32 &(@close(%fd)), 0 {
+		; A late close failure invalidates an otherwise complete file.
+		&if ~ok { ~ok = @stage.error(&~ctx.diagnostics, &s"output_write_failed", &s"cannot close staged bitcode", &s"check the destination filesystem") }
+	}
+	; Rename is the sole operation allowed to replace a prior artifact.
+	&if ~ok {
+		; Successful publication consumes the pending name.
+		&if icmp eq i32 &(@rename(%name, %path)), 0 { &ret true }
+		@stage.error(&~ctx.diagnostics, &s"output_publish_failed", &s"cannot publish verified bitcode", &s"check the destination path and permissions")
+	}
+	; Cleanup is confined to the name created by mkstemp.
+	&if icmp ne i32 &(@unlink(%name)), 0 {
+		@stage.error(&~ctx.diagnostics, &s"output_cleanup_failed", &s"cannot remove staged bitcode", &s"check the destination directory permissions")
+	}
+	&ret false
+}
+
+; Own the writable template through both publication and cleanup.
+define private i1 @build.run(&ref %Context ~ctx, &ref %Section ~ir, ptr(i8) %path) {
+	; Check source collisions before acquiring any output resource.
+	&try @build.destination(&~ctx, %path)
+	~dest: %Str
+	~dest.data = %path
+	~dest.len = @strlen(%path)
+	~name: %Buffer = zeroinitializer
+	~ok: i1 = @build.template(&~name, ~dest)
+	; Never pass partial storage to libc.
+	&if ~ok {
+		~ok = @build.publish(&~ctx, &~ir, ~name.data, %path)
+	} &else {
+		; A failed append can still own the directory prefix.
+		@stage.error(&~ctx.diagnostics, &s"output_render_failed", &s"cannot prepare staging path", &s"check available memory")
+	}
+	@buffer.destroy(&~name)
+	&ret ~ok
+}
+
+; Hold all mapped sections until verification and diagnostic translation finish.
+define internal i1 @verify.module(&ref %Context ~ctx, ptr(i8) %path) {
+	~out: %ModuleEmitter = zeroinitializer
+	~ok: i1 = @stage.module(&~ctx, &~out)
+	; Never present partial expansion to the assembler.
+	&if ~ok {
+		; Only check omits a destination.
+		&if icmp eq ptr %path, null {
+			~ok = @check.discard(&~ctx, &~out.output)
+		} &else {
+			; The final mapping stays live through the entire tool invocation.
+			~ok = @build.run(&~ctx, &~out.output, %path)
+		}
+	}
+	@emitter.destroy(&~out)
+	&ret ~ok
+}
