@@ -1961,7 +1961,7 @@ def native_expand_conditionals():
 
 	header = b"define void @bad(i1 %flag, i32 %n, ptr %ptr) {\nentry:\n"
 	for body, code in (
-		(b"br i1 %flag, label %end, label %init\ninit:\n ~x: i32 = 1\n &ret\nend:\n &ret", b"native_region_mismatch"),
+		(b"br i1 %flag, label %init\n , label %end\ninit:\n ~x: i32 = 1\n &ret\nend:\n &ret", b"native_region_mismatch"),
 		(b"br i1 %flag, label %end, label %init\ninit:\n &ref ~x: i32 = %ptr\n &ret\nend:\n &ret", b"native_region_mismatch"),
 		(b"~x: i32\n br label %entry", b"native_region_mismatch"),
 		(b'br label %"in\\6Eer"\n &if %flag { inner: &ret }', b"native_region_mismatch"),

@@ -384,6 +384,8 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 				&if ~target { &continue }
 				; A split native opcode still owns the first label operand.
 				&if and i1 ~direct, &(xor i1 ~default, true) { &continue }
+				; LLVM can put the separator before a second destination on the next line.
+				&if and i1 ~direct, &(icmp eq i8 &(@path.follow(&~scan, true)), ',') { &continue }
 				; Keep the case list in the selector's operand policy.
 				&if and i1 ~cases, &(icmp eq i8 &(@path.follow(&~scan, true)), '[') { &continue }
 			}

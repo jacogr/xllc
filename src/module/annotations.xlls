@@ -33,6 +33,7 @@ define internal i1 @annotation.type(&ref %FunctionEmitter ~work, %Span %range, i
 ; Consume through the assignment, erasing only the colon and type spelling.
 ; The original equals sign and native RHS remain in the pending source range.
 define internal i1 @annotation.read(&ref %FunctionEmitter ~work, &ref %Edits ~edits, &ref %Scanner ~scan, %Span %name, %Span ~colon) {
+	~work.flow.managed = true
 	~range: %Span = ~colon
 	~range.start = ~colon.end
 	~token: %Token
