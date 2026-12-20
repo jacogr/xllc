@@ -1,0 +1,66 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../src/diagnostics/json.xlls"
+&include "../../src/module/emit.xlls"
+&include "../../src/module/prepare.xlls"
+
+; Reuse both the slice array and its backing bytes before the renderer runs.
+define private i1 @scratch(&ref %Diagnostics ~items) {
+	~item: %Diagnostic = zeroinitializer
+	~item.code = &s"scratch_list"
+	~item.message = &s"temporary values"
+	~item.unlocated = true
+	~bytes: [10 x i8] = c"za\22bcdefgh"
+	~names: [10 x %Str]
+	~i: i64 = 0
+	; Each borrowed name points at a distinct byte of the same temporary.
+	&while icmp ult i64 ~i, 10 {
+		~names[~i].data = &~bytes[~i]
+		~names[~i].len = 1
+		~i = add i64 ~i, 1
+	}
+	@diagnostic.strings(&~item, &s"available", &~names[0], 10)
+	@diagnostic.strings(&~item, &s"empty", null, 0)
+	@diagnostic.integer(&~item, &s"available", 99)
+	; The duplicate must preserve the first value and mark the record incomplete.
+	&try @diagnostics.add(&~items, &~item)
+	~names = zeroinitializer
+	~bytes = zeroinitializer
+	&ret true
+}
+
+; Exercise the actual expansion producer and the shared renderer without a CLI flag.
+define private i1 @check(&ref %Context ~ctx, &ref %ModuleEmitter ~parent, &ref %Json ~doc) {
+	; The managed layout and invalid access originate at separate source spans.
+	&try @module.prepare(&~ctx, &s"build/fields-missing.xlls")
+	; A missing field must prevent publication of the staged module.
+	&if @emit.module(&~ctx, &~parent) { &ret false }
+	; Only the single field selection should have failed.
+	&try icmp eq i64 ~ctx.diagnostics.len, 1
+	; The complete available list occupies one slot alongside type and field.
+	&try icmp eq i32 ~ctx.diagnostics.data[0].factCount, 3
+	; A second producer overwrites its scratch before returning.
+	&try @scratch(&~ctx.diagnostics)
+	; Start an independent diagnostic report.
+	&try @json.object(&~doc)
+	; Render only after the function arena and temporary names are gone.
+	&try @diagnostics.json(&~doc, &~ctx.sources, &~ctx.diagnostics, false)
+	; Complete the report before writing any bytes.
+	&try @json.end_object(&~doc)
+	; Use the command writer's newline convention.
+	&try @json.finish(&~doc)
+	&ret @file.write_all(1, @buffer.view(&~doc.buffer))
+}
+
+; The expected diagnostics have already been reported through JSON.
+define i32 @main() {
+	~ctx: %Context = zeroinitializer
+	~parent: %ModuleEmitter = zeroinitializer
+	~doc: %Json = zeroinitializer
+	%ok = @check(&~ctx, &~parent, &~doc)
+	@json.destroy(&~doc)
+	@emitter.destroy(&~parent)
+	@diagnostics.destroy(&~ctx.diagnostics)
+	&ret @context.finish(&~ctx, &(select i1 %ok, i32 0, i32 1))
+}

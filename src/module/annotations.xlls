@@ -15,7 +15,7 @@
 &include "type.xlls"
 
 ; Parse a local occurrence into stable function storage using the resolved index.
-define internal i1 @annotation.type(&ref %FunctionEmitter ~work, %Span %range, &ref ptr(%Type) ~typ) {
+define internal i1 @annotation.type(&ref %FunctionEmitter ~work, %Span %range, i1 %reference, &ref ptr(%Type) ~typ) {
 	~typ = @arena.alloc(&~work.arena, 1, &sizeof(%Type))
 	; The root and all nested occurrences must outlive the transient parser.
 	&try icmp ne ptr ~typ, null
@@ -23,7 +23,7 @@ define internal i1 @annotation.type(&ref %FunctionEmitter ~work, %Span %range, &
 	~parser.sources = ~work.inputs.sources
 	~parser.diagnostics = ~work.inputs.diagnostics
 	~parser.arena = &~work.arena
-	~ok: i1 = @type.parse(&~parser, %range, false, ~typ)
+	~ok: i1 = @type.parse(&~parser, %range, %reference, ~typ)
 	; Resolve named types and symbolic counts before publishing the annotation.
 	&if ~ok { ~ok = @resolve.type(&~parser, ~work.inputs.module, ~typ) }
 	@type.destroy(&~parser)
@@ -53,7 +53,7 @@ define internal i1 @annotation.read(&ref %FunctionEmitter ~work, &ref %Edits ~ed
 	}
 	~typ: ptr(%Type)
 	; The annotation is an assertion, independent of the native opcode.
-	&try @annotation.type(&~work, ~range, &~typ)
+	&try @annotation.type(&~work, ~range, false, &~typ)
 	; Typed SSA definitions remain visible after lexical exits.
 	&try @ssa.define(&~work, @span.bytes(~edits.files, %name), ~typ, %name, &Definition.Typed)
 	~colon.end = ~range.end
@@ -80,7 +80,7 @@ define private i1 @annotation.aggregate(&ref %FunctionEmitter ~work, %Str %name,
 		&ret true
 	}
 	; Resolve the explicit type even when the operand is a forward use.
-	&try @annotation.type(&~work, ~explicit, &~typ)
+	&try @annotation.type(&~work, ~explicit, false, &~typ)
 	; An assertion cannot silently reinterpret a known aggregate.
 	&if icmp ne ptr ~known, null {
 		; Named structures compare by resolved identity.
