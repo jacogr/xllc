@@ -217,7 +217,7 @@ define private i1 @call.prepare(&ref %FunctionEmitter ~work, &ref %Function ~fn,
 define private i1 @call.snapshot(&ref %FunctionEmitter ~work, &ref %Parameter ~param, %Span %site, ptr(%Type) %expected, &ref %Str ~address) {
 	~slot: %Storage
 	; Allocate independently of every result, local and other argument.
-	&try @storage.allocate(&~work, %expected, %site, &~slot)
+	&try @storage.temporary(&~work, %expected, %site, &~slot)
 	; A forwarded variable has no LLVM register representation.
 	&if @type.runtime_sized(%expected) {
 		~source: %Storage
@@ -305,7 +305,7 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %Function ~fn, &r
 	; Allocate the hidden result even for a discarded call.
 	&if ~fn.indirect {
 		; No caller destination may alias the callee's output.
-		&try @storage.allocate(&~work, ~out.type, %site, &~result)
+		&try @storage.temporary(&~work, ~out.type, %site, &~result)
 	}
 	; Void calls have no destination, even when used as standalone statements.
 	&if !@str.equal(~fn.abi, &s"void") {

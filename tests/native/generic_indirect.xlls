@@ -48,8 +48,37 @@ define internal U @capture(&ref U ~source, &ref U ~other) {
 	&ret @first(~source, @overwrite(&~source, &~other))
 }
 
+; A named layout can be empty even when it contains a field.
+%Empty = &type { bytes: [0 x i64] }
+
+; Both private copies need distinct addresses with the declared alignment.
+&generic T
+define internal i1 @separate(T ~a, T ~b) {
+	%a = &~a
+	%b = &~b
+	; Two zero-size typed allocas can otherwise compare equal after optimization.
+	&try icmp ne ptr %a, %b
+	%left = ptrtoint ptr %a to i64
+	%right = ptrtoint ptr %b to i64
+	%bits = or i64 %left, %right
+	%mask = sub i64 &alignof(T), 1
+	&ret icmp eq i64 &(and i64 %bits, %mask), 0
+}
+
+; Empty snapshots and hidden outputs retain the original zero stride.
+define internal i1 @empty_slots() {
+	~zero: [0 x i8] = zeroinitializer
+	; The two snapshots of the same source must be independent.
+	&try @separate(~zero, ~zero)
+	~record: %Empty = zeroinitializer
+	; Exercise the hidden result as well as a nontrivial alignment.
+	&ret @separate(@identity(~record), ~record)
+}
+
 ; A concrete call must still use the declared indirect interface.
 define i32 @main() {
+	; Empty values must preserve address identity under optimization.
+	&if !@empty_slots() { &ret 8 }
 	~value: i32 = 42
 	%original = @first(~value, @change(&~value))
 	; A delayed copy would observe the new value instead.

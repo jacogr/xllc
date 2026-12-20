@@ -2570,6 +2570,18 @@ def native_indirect():
 		# Each failing mutation or raw ABI check returns a different small integer.
 		sys.exit("native_indirect: wrong snapshot or result")
 
+	optimized = build / "generic-indirect-opt.bc"
+	subprocess.run([llvm / "opt", "-passes=default<O2>", output, "-o", optimized], check=True, timeout=15)
+	if subprocess.run([llvm / "lli", optimized], timeout=15).returncode != 42:
+		# Optimization may fold distinct zero-byte allocas to identical addresses.
+		sys.exit("native_indirect: optimized snapshots lost their identity")
+	empty = ir.split(b"define internal i1 @empty_slots()", 1)[1].split(b"\n}", 1)[0]
+	backing = set(re.findall(rb"(%\S+) = alloca \{ %Empty, i8 \}", empty))
+	pair, = re.findall(rb"call void @identity\(ptr (%\S+), ptr (%\S+), i64 ptrtoint", empty)
+	if len(backing) != 4 or pair[0] == pair[1] or not set(pair) <= backing:
+		# The hidden result and all three snapshots need nonempty aligned storage.
+		sys.exit(f"native_indirect: missing empty-record backing: {empty!r}")
+
 	relay = ir.split(b"define internal void @relay(", 1)[1].split(b"\n}", 1)[0]
 	pairs = re.findall(rb"call void @identity\(ptr (%\S+), ptr (%\S+), i64 %xllc.size.0, i64 %xllc.align.0\)", relay)
 	addresses = {address for pair in pairs for address in pair}
