@@ -79,7 +79,7 @@ Use the resolved [inspection index](inspect.md) and shared scanner to implement 
 | E12 | Literals and allocation size | Check bytes, strings, slices, managed globals and LLVM-computed sizes. |
 | E13 | Integration | Expand the compiler, assemble and link externally, then compare expanded compiler IR across native generations. |
 
-Discard failed function output and any associated literal globals. Retain diagnostics and resume at the next indexed function when safe. Withhold output on failure. Preserve source origins through reordering. The output storage and mapping representation remain open.
+Discard failed function output and any associated literal globals. Retain diagnostics and resume at the next indexed function when safe. Withhold output on failure. Preserve source origins through reordering. Use [mapped output sections](architecture.md#mapped-output-sections) and check exact and generated origins after hoisting.
 
 Reuse applicable bootstrap fixtures through the existing runner. Assemble native expansion externally and compare execution results. Check structural properties and actionable failures where execution alone is insufficient.
 

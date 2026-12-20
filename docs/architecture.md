@@ -138,6 +138,23 @@ Keep resource ownership in a wrapper that calls a fallible worker, releases reso
 
 For recoverable source errors resume at a known declaration or indexed function boundary. Discard partial function output and reset local state. Withhold the final artifact if any errors occurred.
 
+## Mapped output sections
+
+Pair each growable byte buffer with an ordered source map. Use separate sections for the function header, entry allocations, parameter prologue and body. Stage generated literal globals until their originating function succeeds. Commit completed sections in emission order to module-owned storage before releasing function-local memory. Discard failed sections and retain diagnostics.
+
+Each mapping starts at a section-relative byte offset and extends to the next start or the section end. Cover all emitted bytes. Skip empty writes. Provide three write operations and one section append operation.
+
+| Operation | Mapping |
+|---|---|
+| `@section.source` | Copy unchanged bytes. Translate an offset by the same displacement into the original span. |
+| `@section.generated` | Associate replacement bytes or a prerequisite instruction with the entire originating span. |
+| `@section.synthetic` | Mark bytes without a meaningful source origin for generated-IR reporting. |
+| `@section.append` | Copy bytes and rebase incoming offsets by the previous destination length. |
+
+Coalesce contiguous exact ranges from the same file, adjacent generated ranges with identical origins and adjacent synthetic ranges. For a rewritten operand preserve the exact prefix and suffix. Map both its generated temporary use and its prerequisite load to the operand span. Hoisted allocations retain the declaration origin.
+
+Index line starts in the final output. Convert a located LLVM diagnostic to a byte offset using the tool's position conventions, binary-search the map, then use the source manager and existing diagnostic renderer. Keep generated locations explicit for unmappable errors and preserve verifier messages without locations. Exercise tabs, UTF-8, CRLF and EOF boundaries. Keep mapping internal and use the same emission path for `expand`, `check` and `build`.
+
 ## Tool boundary
 
 Use a shared internal path from source to LLVM text to `llvm-as`. The Python executable exposes **only `build`**. It returns bitcode through the requested output file. Native Stage 2 exposes the [command and diagnostic contracts](tooling.md). Its `inspect` stops after declaration collection, `expand` after emission and `check` after verification without a persistent artifact. Keep optimization and native linking in the build system.
