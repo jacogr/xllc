@@ -244,7 +244,11 @@ def collect_signature(source, item):
 		start = parts[i - 2].start
 	result = type_info(source[start:parts[i - 1].stop])
 	# Preserve native conventions and attributes without guessing their call ABI.
-	eligible = start == parts[1].start and i + 2 == len(parts)
+	first_type = 1
+	if source[parts[1]] in (b"internal", b"private"):
+		# Local linkage affects visibility without changing the calling convention.
+		first_type += 1
+	eligible = start == parts[first_type].start and i + 2 == len(parts)
 	output = [source[header.start:start], result["llvm"]]
 	cursor = parts[i - 1].stop
 	args = []
@@ -356,8 +360,16 @@ def indexed(text):
 
 
 def bare_call(text):
-	"""Distinguish a direct call in value position from a bare global address."""
-	return text.startswith(b"@") and text[_atom.match(text).end():].lstrip().startswith(b"(")
+	"""Find the argument group after a global name, ignoring comments and newlines."""
+	if not text.startswith(b"@"):
+		# Native instructions and other operands cannot be bare calls.
+		return None
+	parts = pieces(text, 0, len(text))
+	if len(parts) == 2 and text[parts[1]].startswith(b"("):
+		# Use the balanced group itself so punctuation in trivia cannot delimit arguments.
+		return text[parts[0]], text[parts[1]]
+	# A lone global name is an address.
+	return None
 
 
 class Function:
@@ -515,22 +527,21 @@ class Function:
 		info, address = slot
 		return b"store " + info["llvm"] + b" " + value + b", ptr " + address
 
-	def call(self, text, dest=None, standalone=False):
+	def call(self, site, dest=None, standalone=False):
 		"""Lower a bare direct call using only its previously collected interface."""
-		name = _atom.match(text)[0]
+		name, group = site
 		signature = self.calls.get(name)
 		if not signature or not signature["eligible"]:
 			# Native calls retain their own calling convention and ABI attributes.
 			raise ValueError(f"unavailable shorthand signature for {name!r}")
-		start = text.index(b"(", len(name))
-		args = list(spans(text, start + 1, len(text) - 1, b","))
+		args = list(spans(group, 1, len(group) - 1, b","))
 		if len(args) != len(signature["abi"]):
 			# Never silently truncate extra arguments and their side effects.
 			raise ValueError(f"wrong argument count for {name!r}")
 		values = []
 		for arg, abi in zip(args, signature["abi"]):
 			# Complete each argument, including any nested calls, before its successor.
-			values.append(abi + b" " + self.materialize(text[arg]))
+			values.append(abi + b" " + self.materialize(group[arg]))
 		info = signature["result"]
 		line = b"call " + info["llvm"] + b" " + name + b"(" + b", ".join(values) + b")"
 		if info["llvm"] == b"void":
@@ -547,9 +558,10 @@ class Function:
 
 	def materialize(self, text, dest=None):
 		"""Emit one value before its consumer, using a requested SSA name for snapshots."""
-		if bare_call(text):
+		site = bare_call(text)
+		if site:
 			# Resolve shorthand before treating a global name as a constant address.
-			return self.call(text, dest)
+			return self.call(site, dest)
 		if dest and text.startswith(b"&sizeof"):
 			# An SSA definition requires instructions instead of a bare constant expression.
 			base = size_type(text[len(b"&sizeof"):].strip())
@@ -628,9 +640,10 @@ class Function:
 	def statement(self, text, parts):
 		"""Resolve each destination before materializing its RHS exactly once."""
 		name = text[parts[0]]
-		if bare_call(text):
+		site = bare_call(text)
+		if site:
 			# Standalone shorthand can discard either a void or a named value result.
-			self.call(text, standalone=True)
+			self.call(site, standalone=True)
 			return b""
 		if name == b"&unpack":
 			# A local unpack may reuse an aggregate annotation from a snapshot.

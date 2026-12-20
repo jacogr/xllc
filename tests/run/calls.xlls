@@ -13,7 +13,8 @@ entry:
 	@write(&~count, %0)
 	%ptr = @identity(&~count)
 	%delta = @subtract(
-		@next(%ptr),
+		@next ; Ignore the misleading opening parenthesis (
+			(%ptr),
 		@next(%ptr),
 	)
 	; The two increments return 4 and 5. A reversed order changes the sign.
@@ -36,7 +37,7 @@ define void @write(&ref i32 ~slot, i32 %value) {
 }
 
 ; Carry a pointer annotation from a later signature to its caller.
-define ptr(i32) @identity(ptr(i32) %p) {
+define internal ptr(i32) @identity(ptr(i32) %p) {
 	&ret %p
 }
 
@@ -46,6 +47,6 @@ define i32 @subtract(i32 %left, i32 %right) {
 }
 
 ; The signature supplies the width of the untyped character argument.
-define i32 @as_int(i8 %byte) {
+define private i32 @as_int(i8 %byte) {
 	&ret zext i8 %byte to i32
 }
