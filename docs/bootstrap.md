@@ -13,11 +13,11 @@ python3 bootstrap/xllc.py build src/xllc.xlls -o build/xllc.bc
 
 `build` is the only command. Read one root and its dependencies as one module, expand it in memory and invoke `llvm-as` to produce bitcode. Propagate tool failures. A short error with a source location when available is sufficient for translation failures. Do not recover from malformed input. Reject unsupported computational constructs. The controlled cleanup exception below applies only to building the intermediate compiler.
 
-The [extension plan](implementation.md#extension-plan-for-review) proposes a separate review of typed allocation, growth and optional conveniences. B1–B11 remain the current contract. Python may keep its own scratch storage until exit.
+The [G track](implementation.md#extension-plan-for-review) starts with recursive types and generic layouts. Review typed allocation and growth at G4 before adopting later extensions. B1–B11 remain the current contract. Python may keep its own scratch storage until exit.
 
 ## Bootstrap, intermediate and final
 
-The build has three roles and two implementations. The Python bootstrap translates the controlled compiler source. Its output, linked as **intermediate A**, runs once per bootstrap to produce **final B** through the full native expansion, LLVM tools and linker. B is the compiler for users and routine rebuilds. The same native source implements A and B.
+The build has three roles and two implementations. The Python bootstrap translates the controlled compiler source. Its output, linked as **intermediate A**, is used to build **final B** and verify the rebuild through the full native expansion, LLVM tools and linker. B is the compiler for users and routine rebuilds. The same native source implements A and B.
 
 Python need not inject resource cleanup into A. Keep operations essential to successful compilation explicit, including flushing and closing output before another tool reads it, waiting for children, publishing files and restoring state. In bootstrap sources reserve deferred cleanup for effects safe to omit for the entire invocation. Check resource bounds even for repeated operations in loops. Descriptor exhaustion or a missing file close can still break the build.
 

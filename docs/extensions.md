@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Proposed language extensions
 
-This is the design for review. The [current language](language.md) and [bootstrap contract](bootstrap.md) still govern builds. The [three implementation groups](implementation.md#extension-plan-for-review) separate the minimum Python work from optional conveniences and native features. Examples below use proposed syntax and illustrative library interfaces. They are design cases, not runnable fixtures.
+This is the design for review. The [current language](language.md) and [bootstrap contract](bootstrap.md) still govern builds. The [three implementation groups](implementation.md#extension-plan-for-review) separate computational translation, simplified bootstrap semantics and features for later evaluation. Examples below use proposed syntax and illustrative library interfaces. They are design cases, not runnable fixtures.
 
 ## One implementation for every layout
 
