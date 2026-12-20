@@ -551,9 +551,14 @@ def decode_escape(match):
 	return bytes([int(match[1], 16)])
 
 
+def decode_bytes(raw):
+	"""Decode LLVM byte escapes without interpreting the result as Unicode."""
+	return re.sub(rb"\\(\\|[0-9a-fA-F]{2})", decode_escape, raw)
+
+
 def byte_value(token):
 	"""Decode a character to the same decimal operand in directives and instructions."""
-	data = re.sub(rb"\\(\\|[0-9a-fA-F]{2})", decode_escape, token[1:-1])
+	data = decode_bytes(token[1:-1])
 	if len(data) != 1:
 		# A multi-byte character cannot be represented by one byte constant.
 		raise ValueError(f"expected a single byte: {token!r}")
@@ -660,7 +665,7 @@ def constants(text, literals, types, layouts=None):
 		elif token.startswith((b'&"', b'&s"', b'&z"')):
 			# Count decoded bytes but reuse the original LLVM spelling in the backing array.
 			raw = token[token.index(b'"') + 1:-1]
-			data = re.sub(rb"\\(\\|[0-9a-fA-F]{2})", decode_escape, raw)
+			data = decode_bytes(raw)
 			# Allocate one private constant per occurrence, including empty slices.
 			value = b"@.xllc.str." + str(len(literals)).encode()
 			count = str(len(data) + 1).encode()
@@ -722,6 +727,14 @@ def match_type(formal, actual, bindings):
 
 
 _memmove = b"@llvm.memmove.p0.p0.i64"
+
+
+def is_memmove(name):
+	"""Compare intrinsic identity without rewriting the native symbol spelling."""
+	if name.startswith(b'@"'):
+		# LLVM quotes and hex escapes can spell the same global identifier.
+		return decode_bytes(name[2:-1]) == _memmove[1:]
+	return name == _memmove
 
 
 class Function:
@@ -1381,7 +1394,7 @@ def expand(source):
 			needs_memmove |= function.needs_memmove
 		cursor = item["full"].stop
 	output.append(source[cursor:])
-	if needs_memmove and _memmove not in calls:
+	if needs_memmove and not any(map(is_memmove, calls)):
 		# Share one overlap-safe intrinsic declaration across all generic bodies.
 		output.append(b"\ndeclare void " + _memmove + b"(ptr, ptr, i64, i1 immarg)\n")
 	if literals:

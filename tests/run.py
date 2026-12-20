@@ -159,13 +159,16 @@ def erased_errors():
 				continue
 			raise
 		sys.exit(f"erased_errors: accepted {statement!r}")
-	declaration = b"declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1 immarg)\n"
 	if expand(header + b"ret void\n}").count(b"@llvm.memmove"):
 		# Merely receiving references does not require the intrinsic.
 		sys.exit("erased_errors: unused intrinsic")
-	if expand(header + b"~a = ~a\nret void\n}\n" + declaration).count(declaration) != 1:
-		# The complete call table includes declarations after the generic definition.
-		sys.exit("erased_errors: duplicated native declaration")
+	for name in (b"llvm.memmove.p0.p0.i64", b'"llvm.memmove.p0.p0.i64"', rb'"\6Clvm\2ememmove.p0.p0.i64"'):
+		# A later native declaration owns the original spelling, including byte escapes.
+		declaration = b"declare void @" + name + b"(ptr, ptr, i64, i1 immarg)\n"
+		ir = expand(header + b"~a = ~a\nret void\n}\n" + declaration)
+		if ir.count(b"declare void @") != 1 or declaration not in ir:
+			# Counting only the original bytes would miss an added unquoted declaration.
+			sys.exit(f"erased_errors: changed or duplicated {name!r}")
 
 
 def check_append(ir):
