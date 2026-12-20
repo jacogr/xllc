@@ -113,13 +113,13 @@ I7a supplies `src/lib/index.xlls` for canonical source paths. I8 uses separate i
 
 ## Ordered declaration index
 
-Use one append-only array of `%Decl` in expanded source order. The array index is the declaration ID. Keep the original name slice including its sigil, full source span, kind and two nullable typed pointers. Allocate function and named type records in the arena. Each carries its declaration ID for access to the name and location after array growth.
+Use one append-only array of `%Decl` in expanded source order. The array index is the declaration ID. Keep the original name slice including its sigil, full source span, kind and the applicable typed payload. Allocate function and named type records in the arena. Each carries its declaration ID for access to the name and location after array growth.
 
 | Source occurrence | `function: ptr(%Function)` | `type_def: ptr(%TypeDef)` |
 |---|---|---|
 | Managed type definition | null | Field records in declaration order |
 | Function declaration or definition | Header, optional body span, signature, linkage and flags | null |
-| Global requiring expansion | null | null |
+| Source global | null | null |
 
 Only insertion routines establish the kind and payload. Retain every occurrence, including conflicting interfaces, so diagnostics can cite both locations. Resolve names after collection. Check managed conflicts before using a signature. Leave native LLVM validity to LLVM.
 
@@ -166,6 +166,12 @@ I10 keeps `abi: %Str` and `expected: ptr(%Type)` alongside each inline parameter
 
 I11 finishes dependent spellings after resolving symbolic counts and names, then freezes the descriptors before consumers borrow them. Finalization can occur as part of resolution. Avoid a separate whole-module traversal. Keep inspection spelling and locations intact. Check repeated access after scratch reuse and declaration array growth. Use function-lifetime storage for types synthesized during body emission.
 
+## Native declaration inventory
+
+I12c exposes source globals in declaration order. Preserve the name and source ranges even when classification is incomplete. Recognize `global`, `constant`, `alias` and `ifunc` in the top-level assignment prefix. Report effective linkage and definition status only when established. Distinguish an explicit external declaration from a definition with default external linkage. Ignore apparent modifiers in quoted names, comments, nested groups and initializer bytes. Leave unfamiliar native syntax to LLVM.
+
+Keep the existing text display for native named types. Preserve their original right-hand-side spelling and range for JSON, including opaque and packed forms. Omit managed field lists for native layouts. Both renderers cover the same source declarations. Omit global initializer contents and pass-2 backing globals. For example, `@message = private constant %Str &s"hello"` contributes one source global even when expansion later emits a separate byte array.
+
 ## Shared JSON writer
 
 I12b provides `src/lib/json.xlls` independently of command schemas. A zero-initialized `%Json` owns one growable buffer and a pending-comma boolean. Every successful value renderer emits one complete value into that writer. A key, scalar or opening delimiter first emits a pending comma. Keys include the colon. Keys and opening delimiters clear the flag. Scalars and closing delimiters set it. A closing delimiter never takes a prefix. Callers pair containers correctly without a writer stack.
@@ -195,6 +201,7 @@ Start I1 after [B11](https://github.com/jacogr/xllc/issues/25). Each row builds 
 | [I12](https://github.com/jacogr/xllc/issues/37) | Human-readable inspection | Inspect the compiler root and check constants, enum values, linkage and representative interfaces from included files. |
 | [I12a](https://github.com/jacogr/xllc/issues/78) | [Symbolic diagnostic codes](tooling.md#diagnostic-codes) | Cover located and unlocated errors, related spans, stable identifiers and [eight inline scalar facts](architecture.md#diagnostic-facts). |
 | [I12b](https://github.com/jacogr/xllc/issues/82) | [Shared JSON writer](#shared-json-writer) | Check compact nested output, separators, escaping and integer boundaries before command integration. |
+| [I12c](https://github.com/jacogr/xllc/issues/85) | [Native declaration inventory](#native-declaration-inventory) | Expose source globals and preserve native type spellings without interpreting initializers. |
 | [I13](https://github.com/jacogr/xllc/issues/38) | JSON inspection | Document the schema. Parse one JSON document on success or failure and verify constants, enum values, linkage, locations, order, diagnostic codes, [typed data](tooling.md#structured-diagnostic-data) and exit status. |
 
 Keep errors actionable from I1. I5 centralizes rendering as soon as source locations are available. Follow the [comment requirements](architecture.md#code-comments) in the compiler and test helpers.
