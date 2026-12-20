@@ -1,0 +1,274 @@
+<!--
+Copyright (c) 2026 xllc contributors
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
+
+# XLLC language specification
+
+This document defines the user-facing Stage 2 language. The [Python bootstrap](bootstrap.md) translates the controlled subset needed by Stage 2 and can assume valid input. Validation and general native LLVM compatibility rules below apply to Stage 2. The [LLVM Language Reference](https://llvm.org/docs/LangRef.html) governs ordinary instructions, types, constants, linkage, attributes and validity of the expanded module.
+
+## Source and compatibility
+
+The unit of expansion is one textual LLVM module using opaque pointers. Collect named types and function signatures before expanding bodies. Forward references and mutual recursion through direct calls work within the module. No include directive or module system is needed for this subset.
+
+Preserve ordinary LLVM text outside extension sites. In particular, do not interpret extensions inside `;` comments, quoted identifiers, LLVM strings, inline assembly strings or metadata strings. Recognize character and XLLC string literals before treating their contents as comments or delimiters. Ignore trailing comments when identifying structural syntax. Split on delimiters only at the depth being parsed and outside quotes.
+
+| Spelling | Meaning |
+|---|---|
+| `@f`, `%x`, `%T` | LLVM global, local SSA name or named type as appropriate to the context |
+| `~x` | Mutable storage binding |
+| `&keyword` | XLLC operation |
+| `&~x`, `&%p[i64 2]` | Address of the final storage selected by the path |
+| `&(instruction)` | Materialize an LLVM instruction as an operand |
+| `@f(...)` | Direct call in an extended expression or statement position |
+
+Use ordinary unquoted named LLVM identifiers for annotated SSA names and shorthand function names. Preserve numeric and quoted identifiers in native LLVM. Mutable names start with an ASCII letter or underscore, followed by letters, digits or underscores. Use the same restricted spelling for field names. Dots separate fields only on storage paths. `%a.b` remains a single LLVM name. `%a` and `~a` may coexist.
+
+### Logical statements
+
+A physical newline ends an extended statement except inside balanced expression delimiters `()`, `[]`, `<>` or aggregate `{}`, or after a significant `,` or `=`. Ignore intervening comments and blank lines. Indentation has no meaning. The structural `{` of a function or control header ends the header and opens a scope. Keep it on the final line of the logical header. Read a complete `&type` body as a field list.
+
+Allow multiline definitions, declarations, argument lists, calls, conditions, assignments, nested instructions and aggregate constants under these rules. Permit a single trailing comma in an XLLC-managed parameter list, shorthand call or named field list. Reject missing elements between commas. Native LLVM lists retain their own grammar. Do not join lines solely because an opcode looks incomplete. Extended strings stay on one physical line.
+
+```llvm
+; Forward the slice to the caller’s buffer.
+define void @write(
+	&ref %Buffer ~out,
+	%Str %text,
+) {
+	@append(
+		&~out,     ; caller's storage
+		%text,
+	)
+	ret void
+}
+```
+
+Preserve unextended LLVM even where its punctuation resembles an extension. For instance `switch i32 %x, label %fallback[]` has an empty case list. Do not parse the label as a dereference. Interpret brackets only in a supported path context.
+
+### Extension grammar
+
+The following grammar sketches the extension boundaries. `type` and `instruction` admit ordinary LLVM text. Square brackets in quotes are source punctuation. A definition or ordinary instruction can also contain expanded operands.
+
+```ebnf
+typeDef     = namedType "=" "&type" "{" fields "}"
+fields      = [ field { "," field } [ "," ] ]
+field       = name ":" type
+parameters  = [ parameter { "," parameter } [ "," ] ]
+parameter   = type (local | mutable) | "&ref" type mutable | "&unpack" namedType local
+unpack      = "&unpack" [ namedType ] local
+declaration = mutable ":" type [ "=" rhs ]
+reference   = "&ref" mutable ":" type "=" operand
+ssaDef      = local [ ":" type ] "=" (instruction | call | path | address | size)
+size        = "&sizeof" "(" type ")"
+nested      = "&(" (instruction | call) ")"
+assignment  = storage "=" rhs
+access      = "." name | "[" "]" | "[" [integerType] operand "]"
+path        = mutable { access } | local "[" [ [integerType] operand ] "]" { access }
+address     = "&" path
+call        = global "(" [ argument { "," argument } [ "," ] ] ")"
+argument    = operand | call
+rhs         = operand | instruction | call
+condition   = [ "!" ] rhs
+return      = "&ret" [ rhs ]
+conditional = "&if" condition block { "&elif" condition block } [ "&else" block ]
+loop        = "&while" condition block
+loopExit    = "&break" | "&continue"
+block       = "{" { statement } "}"
+statement   = declaration | reference | unpack | ssaDef | assignment | call
+            | return | conditional | loop | loopExit | nativeStatement
+```
+
+`storage` is a path resolving to an addressable object. An operand includes a supported LLVM value, a readable path, an address, a literal, `size` or `nested`. The parameter production covers managed definitions. External declarations may omit names. A bare SSA name is an ordinary value. In raw LLVM operand positions use `&(@f(...))` or a preceding SSA definition for a shorthand call. A native `call ... @f(...)` always stays a native call.
+
+## Declarations and values
+
+```llvm
+%a = add i32 %x, 1
+%p: ptr(i8) = call ptr @malloc(i64 64)
+~i: i32 = 0
+~scratch: [64 x i8]
+&ref ~bytes: [i8] = %p
+%before = ~i
+~i = add i32 ~i, 1
+~bytes[~i] = 'A'
+```
+
+- `~x: T` allocates a slot of the lowered type in the function entry block. No initializer means no store. A declaration inside a loop reuses its slot and executes any initializer on each visit. Do not read uninitialized values.
+- `~x: T = rhs` and subsequent `~x = rhs` use the same assignment rules. Evaluate the RHS and store using the destination type. No implicit conversions or inferred mutable declarations.
+- `&ref ~x: T = addressValue` binds the existing address once, with no allocation or copy. Reassigning `~x` writes into that storage. The binding does not follow later changes to the pointer used to initialize it. The address must remain valid while used.
+- Mutable names are visible after declaration until the enclosing function, arm or loop body ends. Parameters are in the function scope. A binding is invisible in its own initializer. Reject duplicate active bindings and use outside scope. A hoisted slot does not extend source visibility. SSA definitions retain LLVM's function-wide naming and dominance rules.
+- `%p: T = instruction` records a source annotation and emits `%p = instruction`. An annotation is an author assertion for expansion. It need not be derivable from the opcode and does not guarantee validity. No general SSA aliases, constant assignments or implicit allocation for SSA names.
+- `%v = ~x` or `%v = %p[]` captures a load directly into `%v`. `%v = &~buf.data[~i]` can name the final GEP. If a named address result requires no computation, use a zero-index identity GEP, for example `%v = getelementptr i32, ptr %slot, i64 0`. Never emit `%v = %other`.
+- Ordinary operands read storage at each use. Evaluate extended operands left to right, nested operands before their containing instruction. For an assignment, resolve the destination address before evaluating the RHS, then perform one store. Use explicit LLVM for volatile or atomic accesses.
+
+Classify direct values by syntax. Support numeric and byte constants, `true`, `false`, `null`, `undef`, `poison`, `zeroinitializer`, applicable `none`, globals, locals, paths, addresses and balanced aggregate constants. Recognize calls before bare globals. In an RHS position treat remaining instruction-shaped text as an LLVM instruction producing a result. LLVM constant expressions beginning with an opcode are outside this shorthand. Use native typed LLVM operands for those cases.
+
+```llvm
+~n = 42
+~n = %input
+~n = ~other
+~n = mul i64 ~n, 2
+%sum = add i64 ~n, &(mul i64 %x, %y)
+```
+
+`&(@strlen(%p))` materializes a shorthand call exactly once, including inside a native operand such as `%size = add i64 &(@strlen(%p)), 1`. Nested instructions must be ordinary value-producing instructions legal immediately before the containing instruction. Do not insert loads or temporaries ahead of a `phi`, in edge-specific operands or between instructions with mandatory adjacency. Placement-sensitive code should use explicit LLVM. The prototype's `&var`, `&set` and `&load` are superseded.
+
+## Types, fields and indexing
+
+```llvm
+%Str = &type {
+	data: ptr(i8),
+	len: i64
+}
+
+%Buffer = &type {
+	data: ptr(i8),
+	len: i64,
+	cap: i64
+}
+```
+
+An `&type` definition emits an ordinary unpacked named LLVM struct in field order. Record field names, zero-based indices and type spellings. Reject duplicate fields. Separate fields with commas on one or more lines. Plain LLVM types remain available without named access. LLVM determines offsets, alignment and allocation size.
+
+| Source type | LLVM representation | Indexing rule |
+|---|---|---|
+| `ptr` | `ptr` | Unknown element type, use an annotation or explicit LLVM |
+| `ptr(T)` | `ptr` | Use the pointer value as the base, advancing by elements of lowered `T` |
+| `[N x T]` | `[N x lowered(T)]` | GEP through the array object with leading zero and element index |
+| `[T]` | Reference-only view with a `ptr` base | Index directly by `T` without loading a pointer from the base |
+| `%T` | `%T` | Named fields if declared with `&type` |
+
+Annotations are legal in managed type positions. Erase them recursively, including arrays containing annotated pointers. `[T]` is legal only as the directly referenced type of `&ref`. It has no count, allocation, whole-value load or whole-value store. Its base address can be passed explicitly. Neither `ptr(T)` nor `[T]` carries a bounds or lifetime guarantee.
+
+```llvm
+&ref ~first: ptr(i8) = %argv
+&ref ~args: [ptr(i8)] = %argv
+~cursor: ptr(ptr(i8)) = %argv
+```
+
+| Expression | Result |
+|---|---|
+| `~first` | Load the first pointer in the caller's array |
+| `~first[1]` | Second byte of the first argument |
+| `~args[1]` | Second pointer in the caller's array |
+| `~args[1][0]` | First byte of the second argument |
+| `~cursor = %other` | Replace the local pointer |
+| `~first = %other` | Replace the caller's first pointer |
+
+Access paths evaluate from left to right. `[]` dereferences one annotated pointer and selects the same storage as `[0]`. It never implicitly traverses a second pointer. `.field` requires struct storage. Use `~p[].len` or `%p[].len` for a struct pointer. `~items[~i][].slot` indexes an array of pointers and dereferences the selected pointer. A single scalar reference is not an array.
+
+The final object determines the operation. Read it for a value, store into it for assignment or prefix the entire path with `&` for an address. `&%p` alone is invalid. An SSA pointer is immutable but `%p[0] = 42` can write to writable memory. Use plain GEP without inferred `inbounds`. Indexing performs no checks. Use a known integer index type when available, otherwise `i64` for literals and unknown SSA indices. An explicit width such as `[i32 %i]` overrides the default and performs no cast. LLVM's [index semantics](https://llvm.org/docs/LangRef.html#getelementptr-instruction) apply.
+
+`&unpack %Str %text` emits `%text.data` and `%text.len` using `extractvalue` and records field annotations. `&unpack %text` may use a known aggregate annotation. The original aggregate remains available. Diagnose collisions with generated field names. There is no automatic extraction from dotted SSA names.
+
+### Annotation propagation and compatibility
+
+Retain the source type of a parameter, annotated definition, shorthand call result, extracted field or XLLC-generated storage read. This includes snapshots of fields, indexed elements and dereferences. An address of `T` yields `ptr(T)`. For `[T]` it yields `ptr(T)`, while `&~scratch` for `[16 x i8]` yields `ptr([16 x i8])`. Use `&~scratch[0]` for a pointer to the first element. There is no implicit fixed-array decay.
+
+Apply the same checks to XLLC initializers, assignments, explicit annotations, shorthand arguments, conditions and extended returns. Preserve raw LLVM instructions without inferring their results. Convert no values implicitly.
+
+| Relationship | Rule |
+|---|---|
+| Known equal types | Accept after normalizing supported type syntax. Named structs match by identity |
+| Known incompatible types | Reject, including unequal integer widths and pointer versus non-pointer |
+| Top-level `ptr` and any pointer | Accept unchecked in either direction. A destination annotation can refine an opaque result |
+| Two annotated pointers | Require equal element annotations at every level. `ptr(ptr)` and `ptr(ptr(i8))` conflict |
+| Unknown SSA result or unrecognized raw spelling | Defer what cannot be established to LLVM. An unknown value cannot be indexed without a suitable annotation |
+| Literal | Use context for untyped numeric and character widths. `null` is a pointer constant. Leave ordinary numeric interpretation to LLVM |
+
+A **local** `&ref` explicitly reinterprets an existing address. Reject a known non-pointer, but allow a different element annotation. The author is responsible for alignment, object size, lifetime and permitted access. A **reference parameter** instead checks the supplied pointer against the expected address type under the table above. For example `&ref %Buffer ~out` expects `ptr(%Buffer)`, and `&ref [i8] ~data` expects `ptr(i8)`.
+
+```llvm
+declare ptr @malloc(i64)
+%bytes: ptr(i8) = @malloc(4096)
+&ref ~words: [i32] = %bytes
+```
+
+Here the allocator returns generic storage. The annotated call result refines `ptr`. Only the local reference explicitly reinterprets the bytes as words. A direct assignment of `%bytes` to `ptr(i32)` would fail. An opaque allocator result without the annotation cannot be indexed directly.
+
+### Allocation size
+
+`&sizeof(T)` is an `i64` LLVM constant expression giving the allocation stride in bytes, including ABI padding. Accept a fixed-size type, lower its annotations and leave layout to LLVM. `&sizeof(ptr(%Node))` measures a pointer. No value operands, unbounded arrays, unsized types or scalable types. Reject known unsupported forms and leave opaque native type validity to LLVM.
+
+```llvm
+@node_size = constant i64 &sizeof(%Node)
+%nodes: ptr(%Node) = @calloc(~count, &sizeof(%Node))
+```
+
+For `%Node` substitute `ptrtoint (ptr getelementptr (%Node, ptr null, i32 1) to i64)`, without `inbounds`. A named result uses the equivalent GEP and `ptrtoint` instructions. Initial support assumes ordinary integral address-space-zero pointers and sizes representable in the target index range and `i64`. Use the intended target layout before optimization. No allocation or overflow checks are implied.
+
+## Strings and characters
+
+| Source | Expansion |
+|---|---|
+| `'A'`, `'\0A'` | Untyped decimal byte constants `65`, `10` |
+| `&"hello"`, `&z"hello"` | Pointer to a private, zero-terminated byte constant |
+| `&s"hello"` | Aggregate value `{ ptr @.xllc.str.0, i64 5 }` with the enclosing LLVM type supplied by context |
+
+Decode bytes using [LLVM string escapes](https://llvm.org/docs/LangRef.html#string-constants). Two hex digits after a backslash denote one byte. `\\` denotes a backslash. Use `\22` for a double quote and `\27` for an apostrophe in a character literal. A character must decode to exactly one byte. Extended literals are single-line. Count encoded bytes, preserving embedded zeroes.
+
+Emit backing storage such as `@.xllc.str.0 = private unnamed_addr constant [6 x i8] c"hello\00"`. Append one trailing zero even for empty strings and slices. The slice count excludes only that added byte. `&s"a\00b"` has length three and four backing bytes. Do not rely on literal pointer identity. Other slices need not be terminated. No built-in named string type, interning requirement or implicit string runtime. Reserve `&b` for later.
+
+At module scope allow constant literal and size substitutions in ordinary LLVM global initializers, for example `@message = private constant %Str &s"hello"`. No `~` globals, dynamic initializers or shorthand global declarations.
+
+## Functions and direct calls
+
+Use type-first parameters in signatures and name-first declarations in bodies. The following table describes definition-time behaviour. At a call site only the lowered ABI and any reference requirement matter.
+
+| Parameter | LLVM argument | Inside the function |
+|---|---|---|
+| `i32 %n` | `i32` | Ordinary SSA parameter |
+| `ptr(i8) %p` | `ptr` | Annotated SSA pointer, so `%p[%n]` is storage |
+| `T ~x` | Lowered `T` | Mutable local initialized from the incoming value |
+| `ptr(T) ~p` | `ptr` | Mutable pointer copy. Rebinding it leaves the caller's pointer alone |
+| `&ref T ~x` | `ptr` | Direct binding to the caller's storage, including `[T]` views |
+| `&unpack %Str %s` | `%Str` | Retain the aggregate and explicitly extract its named fields at entry |
+
+`define ptr(%Node) @new_node()` and `declare ptr(i8) @get_filename(ptr)` both have LLVM return type `ptr`. Keep the source return type for caller annotations and `&ret`. Accept unnamed parameters in external declarations. Preserve unextended LLVM headers. Mark signatures the shorthand cannot reproduce faithfully as unavailable for shorthand calls.
+
+```llvm
+%p: ptr(i8) = @malloc(4096)
+%p[0] = 'A'
+@append(&~buf, &s"hello")
+%len = @strlen(@get_filename(&~ctx))
+&ret @find_variable(&~ctx, %name)
+```
+
+Bare calls are supported as standalone statements, initializers, assignments, conditions, returns and nested arguments. Lookup determines the return type and each argument's LLVM type, including integer width, character width and the named type for a slice. Evaluate arguments left to right. Calls may consume an ordinary SSA value with no local annotation. Bind a named SSA result to the callee's return annotation. A standalone call can discard a non-void result while preserving its true call type. Assign every discarded non-void result a fresh named temporary so it consumes no numeric SSA ID.
+
+Reference parameters take an explicit address such as `&~buf` or an existing pointer value. Passing `~buf` alone reads the value. Never silently take its address. No implicit integer conversions, ownership transfer, alias promises or nullability checks. Report wrong arity, void used as a value, unknown shorthand targets and known incompatible types. Unknown SSA types are not inferred. LLVM verification cannot prove that memory behind an opaque pointer matches an annotation.
+
+Limit shorthand to fixed-arity direct functions with ordinary calling convention and no unsupported ABI attributes. Use raw LLVM for variadics, indirect calls, special conventions, tail calls and attribute-sensitive calls. Preserve unsupported native constructs and reject shorthand attempts that would lose ABI information. No `&call` keyword.
+
+`&ret rhs` materializes a value and emits `ret` with the enclosing function's lowered return type. `&ret` alone emits `ret void` in a void function. Reject a missing or surplus return value. Native typed `ret` remains available with expanded operands. A void call is a statement, never a return value.
+
+## Structured control flow
+
+```llvm
+; Stay within the source bounds while scanning whitespace.
+&while icmp ult i64 ~pos, %length {
+	%ch = %data[~pos]
+	; Leave the first non-space byte unconsumed.
+	&if !@is_space(%ch) {
+		&break
+	} &elif icmp eq i8 %ch, ' ' {
+		; Plain spaces take the fast path back to the condition.
+		~pos = add i64 ~pos, 1
+		&continue
+	} &else {
+		; Other whitespace falls through to the loop back edge.
+		~pos = add i64 ~pos, 1
+	}
+}
+```
+
+- Use `&if`, zero or more `&elif` arms and an optional final `&else`. Put `} &elif ... {` and `} &else {` on one line. Each arm has its own scope. Only evaluate a later condition if preceding ones were false.
+- A condition takes a value, ordinary instruction or direct call and must produce `i1`. No outer parentheses or additional type prefix on a simple value. Load mutable booleans just as in other operand positions. A single leading `!` swaps destinations, including for `&elif` and `&while`. It is not a general negation operator. LLVM `and` and `or` are eager.
+- `&while` evaluates the entire condition on every visit to the header. `&while true` expresses an unconditional loop. `&break` exits the nearest enclosing loop. `&continue` returns to its condition. Both require a loop and terminate the current block.
+- Emit a fallthrough branch only from an open block. If every arm including a final else terminates, leave the region terminated. Do not invent a dangling merge label or a dead continuation. A missing else always leaves a false continuation. Terminate every emitted block, even an unreachable loop exit. After a final `&while true` with no later return, write `unreachable`.
+- Within extended regions support ordinary single-line `ret`, `br` and `unreachable` and explicit basic-block labels. No branch into a structured scope from outside. Keep placement-sensitive terminators, multi-line switches and exception handling in raw regions unless the expander can track them correctly. Diagnose unsupported mixtures instead of guessing.
+
+## Diagnostics
+
+Use `file:line:column: error: message` at the offending source span. For an unfinished block report the opener. Include the original declaration site when reporting a duplicate. Reject malformed escapes, directives outside a function where inappropriate, unmatched or duplicate arms, invalid storage paths, unknown fields, wrong reference operands and unsupported shorthand signatures. Stage 1 need only fail fast on translation failures with a basic reason and location when available. Stage 2 must show source context and how to fix the problem from its first milestone. See [diagnostic requirements](tooling.md#diagnostics).

@@ -1,0 +1,126 @@
+<!--
+Copyright (c) 2026 xllc contributors
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
+
+# Bootstrap architecture
+
+The [language specification](language.md) defines native behaviour. Apply the [bootstrap contract](bootstrap.md) to Python. These are implementation boundaries for the Python bootstrap and its eventual XLLC replacement. Keep LLVM as the parser and verifier of the emitted instructions. XLLC needs a scanner, explicit type information and local control-flow bookkeeping. It does not need an expression AST, target layout engine or general instruction result inference.
+
+## Code comments
+
+In both Python and XLLC, document **every function and every control-flow branch**, including test helpers. Give each function a comment or Python docstring explaining its purpose and important assumptions. Comment each conditional arm, fallback, loop path and early exit at the decision it explains. Include the reason for the path or the invariant it preserves. For example, explain that naming a discarded result preserves user SSA numbering. Keep comments current when the logic changes.
+
+## Module lifetime
+
+```text
+source buffer + file identity
+   │
+   ▼
+1. Scan top-level declarations ──► source-ordered index, fields and signatures
+   │
+   ▼
+2. Walk retained spans in order ──► rewritten headers, functions, raw text
+                                             │
+                                        literal globals
+                                             │
+                                        textual .ll
+                                             ├─ Stage 2 expand → .ll
+                                             └─ llvm-as → .bc → Make handles linking
+```
+
+Keep the source bytes alive throughout both passes. A span refers to a file ID, byte offset and byte length. Keep subspans for nested constructs. Stage 2 records line-start offsets for diagnostics. Python can compute locations on demand. A single input is enough now. Keep the module context independent of file identity so a future include resolver can provide an ordered collection of source spans before pass 1.
+
+| Lifetime | Records | Key invariant |
+|---|---|---|
+| Module | Sources, field lists, signatures, generated globals, output fragments | Stable source order drives emitted names and text |
+| Function | Current return type, SSA annotations, mutable bindings, labels, block frames, entry storage, prologue and body | Reset function state between definitions |
+| Scope | Mutable binding mark, opener span, control targets where applicable | Restore the mark on every arm or loop-body exit |
+| Expression | Resolved values and addresses, generated instruction prefix | Emit once in source evaluation order at a legal insertion point |
+
+Keep SSA and mutable keys separate. Give all generated blocks and result-producing instructions explicit names, including discarded non-void calls, to leave numeric SSA numbering intact. Python uses the reserved prefixes in the bootstrap contract. Stage 2 generated names must avoid collisions with globals, locals and labels, including names defined later. One implementation can reserve a module-specific prefix absent from decoded input identifiers. Account for quoted spellings. Explicit unpack names are user-visible and collisions are errors. Never depend on hash iteration, process addresses or absolute checkout paths in generated IR.
+
+## Shared scanner
+
+Scan an immutable byte buffer on demand. Use half-open spans `[start, end)` and a cursor bounded by its current span. Read a name, skip trivia, consume quoted or balanced text, find a separator or split a list at the current depth. Reuse these operations in both passes. Retain declaration spans and ephemeral operand slices without tokenizing the whole module.
+
+Track normal text, comments, quoted LLVM text including quoted names, extended byte strings and character literals. Carry lexical state across physical lines for LLVM quoted text. Preserve raw spans for output. Use balanced delimiters to split argument lists, aggregate constants and nested instructions only at the current depth. For instance `{ i32, i64 }` is one parameter type. Distinguish array indexing attached to a path from LLVM brackets elsewhere.
+
+Use a stack of delimiter kinds and opening spans. Finish a [logical statement](language.md#logical-statements) only at a permitted newline, carrying the last significant token over blank lines and comments. Keep physical offsets even across continuations. Split lists at their own depth and drop only an allowed final comma. Preserve the distinction between an aggregate and the structural opening of a body. For example, an empty switch case list follows a label even when the brackets touch the label name.
+
+Recognize module, function and structured block boundaries only in structural context. A closing brace in a string, aggregate or comment is never a block exit. Do not treat every `@f(` as a shorthand call. A native `call`, declaration or definition already owns that syntax. In Stage 2 a module with no extensions should round-trip unchanged, including its final newline state.
+
+## Pass 1 — collect interfaces
+
+1. Walk the top level once. Record declaration kind, full span, header and optional body span in source order alongside the parsed interface. Identify the function parameter list before its body opener so aggregate return types work. Skip bodies by balanced scanning without parsing statements. Index global initializers needing substitution as well. Leave intervening raw text in the source buffer.
+2. Collect `&type` names and ordered fields as source type, ordinal and span. Retain named references symbolically, including self-references through `ptr(T)`. No layout recursion is necessary.
+3. Collect definition and declaration signatures. Keep source return type, ordered parameter types, by-value versus reference mode, shorthand eligibility and source location. Preserve enough header context to refuse unsupported conventions. Parameter names, `~` copies and `&unpack` have no effect on the calling ABI. Stage 2 retains names, modes and spans for diagnostics and inspection.
+4. Resolve forward names after collection. Stage 2 diagnoses duplicate extended definitions and incompatible interfaces. Do not synthesize duplicate LLVM declarations to enable forward calls. Ordinary LLVM declaration validity remains LLVM's responsibility.
+
+Type handling recognizes raw LLVM spellings, named struct references, annotated pointers, fixed arrays and reference-only unbounded arrays. Retain the source type separately from its lowered spelling. For example `ptr(ptr(i8))` lowers to `ptr` but dereferencing once still yields a `ptr(i8)` object.
+
+## Pass 2 — emit the module
+
+Walk the ordered index. Copy the raw gap before each item and the final suffix exactly once. Reuse pass 1's parsed headers and fields. Lower managed declarations and global initializers, preserve unextended spans and expand function bodies independently. Buffer the module in memory with separate current-function sections so declarations discovered late can contribute allocas to the entry block. Assemble the function in this order.
+
+1. Header and existing leading comments and entry label, if present. Preserve an implicit entry block without inventing a numbered identifier.
+2. Named allocas in declaration order. Never insert an instruction before an explicit entry label.
+3. Parameter copies and requested field extractions. Direct references bind the incoming pointer without a store.
+4. Body in source order, including local initializers at their original execution points. Check scope balance and termination before closing.
+
+Append private literal globals in encounter order with a separating newline. Count decoded bytes and preserve stable escaping. A separate constant per occurrence is sufficient. Keep original spans for errors. Optional source comments or line mapping must not alter raw pass-through.
+
+### Resolve before reading
+
+A binding or intermediate path denotes either a typed SSA value or typed storage with an LLVM address. A bare unannotated LLVM operand can flow through without a source type. Require type information at the first access that needs it.
+
+| Operation | Expansion |
+|---|---|
+| Read SSA | Use the value directly |
+| Read storage | Emit a load of the lowered object type |
+| Bind `&ref` | Evaluate the pointer once and register it as the storage address |
+| Struct member | GEP through the struct with `i32 0, i32 ordinal` |
+| Fixed array index | GEP through the array with leading zero and supplied index |
+| Unbounded array index | GEP by element type from the bound base address |
+| Annotated pointer index | Read the pointer, then GEP by element type |
+| Dereference | Select the annotated pointer's current element |
+| Address | Return the selected address without a final load |
+| Assignment | Resolve storage, materialize RHS and store using the lowered target type |
+
+For `~ctx.variables[~i].name`, first locate the pointer field. Load that pointer, read the index, advance by `%Variable` elements and locate the name field. Only a value use loads the final `%Str`. Never fold a pointer load into a chain of struct indices. The [buffer example](examples.md#2-write-through-a-buffer-reference) shows the equivalent steps for a byte store.
+
+### Propagate explicit type information
+
+Distinguish unknown SSA results from known opaque pointers. Propagate source annotations from calls, snapshots, addresses and unpacked fields. Stage 2 compares known types before erasure using the [compatibility rules](language.md#annotation-propagation-and-compatibility). Only a top-level opaque pointer acts as a wildcard. Local `&ref` can explicitly reinterpret a pointer. Reference arguments follow ordinary address compatibility. Use a zero-index identity GEP if an address definition needs a new SSA name without another calculation.
+
+Lower `&sizeof(T)` to the [allocation-size expression](language.md#allocation-size) after erasing annotations on `T`. Leave layout to the target toolchain. A named result uses equivalent instructions so the emitter never tries to assign a bare constant to an SSA name.
+
+### Materialize values once
+
+Use one operation for initializers, assignments, conditions, nested operands, returns and arguments. Distinguish a direct value, a storage read, a nested instruction, a shorthand call and an ordinary RHS instruction. For an instruction, rewrite its operands and emit a named result. Use a requested SSA destination where possible. Treat `%p: ptr(i8) = call ptr ...` as an annotation on a native SSA instruction. Do not attempt to infer its result by scanning opcode text.
+
+A shorthand call looks up its signature before emitting arguments. Check arity and eligibility, materialize each argument with its known parameter type and emit the lowered function result and typed argument list. A nested call finishes before its parent. In a raw instruction `&(@f(...))` explicitly requests this operation. A named result inherits the callee's source annotation. Explicit address operands use the address resolver. Emit the real return type even if the result is discarded. Missing type information in ordinary LLVM remains opaque.
+
+### Construct control flow without backpatching
+
+Centralize label, branch, conditional branch and return emission. Use a stack of structured frames without building a control-flow graph. Track whether the current LLVM basic block is open. An emitted terminator closes it. A label opens another block. Comments and blank lines never change this state. Reject a new instruction after a terminator without a valid continuation. Never emit a second branch to close an already terminated block.
+
+| Event | Action |
+|---|---|
+| Open `&if` | Materialize the condition, branch to a body and pending false label, open the body scope |
+| `&elif` | Close the previous arm, branch to a shared end if still open and record that edge. Open the false label and test the next condition with a fresh false target |
+| `&else` | Close the prior arm in the same way, consume the pending false label and open the final arm |
+| Close without else | Use the pending false label as continuation if no earlier arm needs a shared end. Otherwise route fallthrough to the shared end, with a branch from the pending false label as needed |
+| Close with else | If any arm falls through, complete its edge and emit the common continuation. Otherwise stay terminated and emit no merge block |
+| Open `&while` | Branch to a fresh header. Materialize the condition there, then branch to body or exit. Push continue and break targets |
+| `&continue` or `&break` | Find the nearest loop frame and terminate with a branch to its header or exit |
+| Close loop | Branch back only from an open body, pop the frame and open the loop exit even for `&while true`. Require a terminator there |
+| `&ret` or native return | Emit one return and close the block |
+
+Swap the two destinations for a negated condition. Keep a pending false label distinct from the final end across an `&elif` chain. Explicitly track scope exits even though cleanup generation is deferred. Raw terminators and labels require structural recognition inside extended functions. Do not try to repair arbitrary malformed LLVM.
+
+## Tool boundary
+
+Use a shared internal path from source to LLVM text to `llvm-as`. The Python executable exposes **only `build`**. It returns bitcode through the requested output file. Native Stage 2 exposes the [command and diagnostic contracts](tooling.md). Its `inspect` stops after declaration collection, `expand` after emission and `check` after verification without a persistent artifact. Keep optimization and native linking in the build system.
+
+Stage 2 builds diagnostics from source spans and related declarations before choosing a terminal or JSON renderer. Keep an association between generated fragments and source spans through entry-block reordering. Stage 1 fails fast with the original assembler error or a basic translation error, located when available.

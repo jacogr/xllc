@@ -1,0 +1,67 @@
+<!--
+Copyright (c) 2026 xllc contributors
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
+
+# Staged implementation plan
+
+Stages identify the two compilers. Each milestone includes focused tests and follows the [function and branch comment requirements](architecture.md#code-comments). Record the LLVM tools used when reporting results.
+
+## Stage 1 — Python bootstrap
+
+The [bootstrap contract](bootstrap.md) defines the scope of these eight increments. Use a single standard-library Python translator and the [build-only interface](tooling.md#stage-1). Only B8 requires all earlier features. The two native builds are a later gate.
+
+| ID | Depends on | Deliverable | Acceptance evidence |
+|---|---|---|---|
+| [B1](https://github.com/jacogr/xllc/issues/2) | — | Bootstrap driver and build infrastructure | Build one native LLVM fixture and run it through the minimal test harness. |
+| [B2](https://github.com/jacogr/xllc/issues/3) | B1 | Source scanning and declaration indexing | Keep declaration, header and body spans. Exercise balanced multiline input and raw gaps. |
+| [B3](https://github.com/jacogr/xllc/issues/4) | B2 | Types and function headers | Lower annotated signatures and named fields, including forward references. |
+| [B4](https://github.com/jacogr/xllc/issues/5) | B3 | Variables and materialization | Buffer functions, hoist slots and evaluate initializers and nested instructions once. |
+| [B5](https://github.com/jacogr/xllc/issues/6) | B4 | Storage access and references | Exercise aliasing, indexing, unpacking and the difference between pointer and array views. |
+| [B6](https://github.com/jacogr/xllc/issues/7) | B4 | Structured control flow | Run loops and conditionals without double terminators or empty final merge blocks. |
+| [B7](https://github.com/jacogr/xllc/issues/8) | B4 | Literals and allocation size | Check byte lengths, slice backing and LLVM-computed allocation size. |
+| [B8](https://github.com/jacogr/xllc/issues/9) | B5, B6, B7 | Shorthand calls and integration | Build and execute the scanner and buffer examples with expected results 2 and 42. |
+
+B3 records parameter modes. B4 emits mutable copies and B5 binds references and extracts named fields. B5, B6 and B7 share B4's operand machinery but can be tested independently. Keep the test runner small and use valid inputs throughout.
+
+### Required regressions
+
+The original Python experiment exposed two failures. Carry these forward as focused tests even though the old syntax has changed.
+
+1. Initialize `~flag: i1 = true` and branch on `&if ~flag {`. The branch must consume a loaded `i1`. Exercise `!~flag` and reevaluation inside a loop too.
+2. Return from both arms of a final conditional. The function must assemble without a stray merge block. Add cases with an earlier fallthrough arm in an `&elif` chain, an absent else, and a loop body split between break and continue.
+
+Keep routine [shared tests](tooling.md#shared-tests) small. Test a discarded non-void shorthand result before `%0`. Reserve the raw `switch` with an adjacent empty case list, invalid-program rejection and detailed diagnostics for native coverage. Use selected round trips or optimized execution for structural regressions.
+
+## Bootstrap workload
+
+Before translating the compiler, exercise the subset with small XLLC programs that can become Stage 2 support routines.
+
+| Workload | What to establish |
+|---|---|
+| Slices and growable buffers | Compare length-delimited input, append bytes and numbers, handle an empty slice, growth, allocation failure and size overflow |
+| Source scanner | Track byte offsets and line starts, preserve quotes, distinguish comments and identify balanced arguments |
+| Symbol tables | Look up names by content, resolve a later declaration, restore lexical scope and avoid stale pointers after growth |
+| Driver and file I/O | Read input, report a located error, process `argv`, write expanded text and surface failures |
+
+Use ordinary LLVM declarations and libc where appropriate. Source slices borrow from a buffer kept alive through emission. A linear table is sufficient initially. No standard string type, mandatory allocator or runtime dependency for user programs follows from these choices.
+
+## Stage 2 — native compiler
+
+1. Establish source spans and [actionable diagnostics](tooling.md#diagnostics) with the first native routines. Translate declaration collection, source type lowering and signature lookup. Exercise `inspect` on readable interfaces with an incomplete implementation. Check Stage 2 rejection reasons and guidance against the language specification.
+2. Translate function expansion, storage resolution, calls, control flow and output. Expose `build`, `check` and `expand` plus JSON reports for `check` and `inspect`. Run shared valid inputs through both implementations and negative language cases through Stage 2. Compare behaviour across implementations. Python output need not match native IR text.
+3. Build the complete Stage 2 source using Stage 1 and a fixed LLVM toolchain and linker. Call this executable **A**. Record source revision, target, tool versions, flags and input order under `build/`.
+4. Use A’s `build` to produce bitcode and link **B** with the same tools. Run A and B’s `expand` on that source without Python. Compare the expanded LLVM text emitted by A and B byte for byte. Investigate differences before claiming a stable bootstrap. Binary equality is a separate reproducible-build check because linkers may embed build-specific data.
+5. Run the native suite with B and confirm it can produce a working compiler again. The release compiler must run without the Python bootstrap. Retain the bootstrap and its fixtures for future rebuilds.
+
+## First extension after the initial subset
+
+Add `&include "relative/path.xlls"` when the Stage 2 source first warrants splitting. Resolve source composition before declaration collection so every file contributes to the same module. Preserve origin spans and deterministic ordering. Decide path roots, duplicate treatment, cycle errors and include-chain diagnostics then. Add support to Stage 1 before Stage 2 sources depend on it. Until then use one source module.
+
+## Deferred decisions
+
+- Defer `&alignof`, `&offsetof`, value-based size queries, language-level test discovery and native linking in the compiler driver.
+- Revisit `&defer` with explicit scope exits and cleanup ordering. Ownership transfer, borrowing and lifetime checks need their own semantics. `&ref` currently makes no such promises.
+- Revisit `&for`, `&switch` and short-circuit conditions against real scanner or dispatch code. Use `&while true` for unconditional loops. Leave implicit dereferencing, slice ranges and bounds checks out of the initial subset.
+- Keep byte-prefix literals, interpolation, user macros, general infix expressions and inference out until workloads justify them. String manipulation belongs in XLLC libraries initially.
+- Keep indirect, variadic and special-ABI calls in LLVM. Modules, separate compilation, direct bitcode emission and LLVM parser modifications are outside the bootstrap.
