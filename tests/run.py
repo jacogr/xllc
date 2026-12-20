@@ -467,6 +467,11 @@ def native_scanner():
 		run_example("native_scanner", 1, "tests/native", stderr=report.encode())
 
 
+def native_index():
+	"""Check byte hashing, wrapped probes, duplicate IDs and checked table growth."""
+	run_example("native_index", 0, "tests/native", stderr=b"")
+
+
 def native_include():
 	"""Compose a cyclic diamond from another directory and verify failure ancestry."""
 	base = (build / "native-includes").resolve()
@@ -552,7 +557,7 @@ def main():
 	for test in (plain, assembly_error, scanner, scanner_lists, headers, variables, storage,
 			control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
 			constants, constants_errors, native_cli, native_str, native_storage, native_source,
-			native_fmt, native_diagnostic, native_scanner, native_include):
+			native_fmt, native_diagnostic, native_scanner, native_index, native_include):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
 			continue

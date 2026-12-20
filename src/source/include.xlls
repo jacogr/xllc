@@ -6,6 +6,7 @@
 &include "../lib/buffer.xlls"
 &include "../lib/file.xlls"
 &include "../lib/fmt.xlls"
+&include "../lib/index.xlls"
 &include "../lib/libc.xlls"
 &include "../lib/str.xlls"
 &include "scanner.xlls"
@@ -33,18 +34,6 @@ define private i1 @fragments.append(&ref %Fragments ~parts, i32 %file, i64 %star
 	~parts.data[~parts.len].end = %end
 	~parts.len = add i64 ~parts.len, 1
 	&ret true
-}
-
-; The loaded descriptors are the visited set. Compare canonical paths by value.
-define private i1 @include.seen(&ref %Sources ~files, %Str %path) {
-	~i: i64 = 0
-	; Search only published descriptors, including active ancestors.
-	&while icmp ult i64 ~i, ~files.len {
-		; Shared dependencies and cycles both reuse the first visit.
-		&if @str.equal(~files.data[~i].path, %path) { &ret true }
-		~i = add i64 ~i, 1
-	}
-	&ret false
 }
 
 ; Borrow the directory prefix including the last slash of a canonical path.
@@ -151,7 +140,7 @@ define private i1 @include.visit(&unpack %Inclusion %walk, %Span %site, %Str %di
 	@buffer.destroy(&~name)
 	~canonical.len = @strlen(~canonical.data)
 	; Never descend twice, even if an alias points to the active root.
-	&if @include.seen(%walk.files, ~canonical) {
+	&if icmp ne i64 &(@index.find(&%walk.files[].paths, ~canonical)), -1 {
 		@free(~canonical.data)
 		&ret true
 	}

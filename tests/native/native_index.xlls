@@ -1,0 +1,134 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../src/lib/index.xlls"
+&include "../../src/lib/str.xlls"
+
+; Check FNV-1a against fixed vectors, including zero and high-bit bytes.
+define private i1 @test.hash() {
+	; Empty input must not dereference its null base.
+	&try icmp eq i64 &(@str.hash(zeroinitializer)), 14695981039346656037
+	; Multiple steps distinguish multiply-after-XOR from FNV-1.
+	&try icmp eq i64 &(@str.hash(&s"hello")), 11831194018420276491
+	; Hash past embedded zeros without including the literal's terminator.
+	&try icmp eq i64 &(@str.hash(&s"a\00b")), 16560467112517592754
+	; A negative signed byte must be zero-extended.
+	&ret icmp eq i64 &(@str.hash(&s"\FF")), 12638352127299873646
+}
+
+; Each new key must report absence independently of the fallible status.
+define private i1 @test.fresh(&ref %Index ~table, %Str %key, i64 %id) {
+	~old: i64 = 99
+	; An allocation failure cannot masquerade as a fresh insertion.
+	&try @index.insert(&~table, %key, %id, &~old)
+	&ret icmp eq i64 ~old, -1
+}
+
+; The caller owns all key bytes until the table has been destroyed.
+define private i1 @test.index(&ref %Index ~table, &ref [i8] ~keys) {
+	; Lookup and zero reservation must leave the empty table unallocated.
+	&try icmp eq i64 &(@index.find(&~table, zeroinitializer)), -1
+	; Zero expected entries require no storage.
+	&try @index.reserve(&~table, 0)
+	; Lazy allocation keeps unused tables free of heap ownership.
+	&try icmp eq ptr ~table.data, null
+	; These three one-byte hashes all start at slot 15 in the initial table.
+	&try @test.fresh(&~table, &s"0", 0)
+	; The next insertion must wrap to slot zero.
+	&try @test.fresh(&~table, &s"@", 1)
+	; The third probe must walk past the wrapped entry.
+	&try @test.fresh(&~table, &s"P", 2)
+	; Absence must terminate even across the same wrapped cluster.
+	&try icmp eq i64 &(@index.find(&~table, &s"p")), -1
+	; Empty keys are distinct from vacant slots.
+	&try @test.fresh(&~table, zeroinitializer, 3)
+	; Include an embedded zero in a key retained through every resize.
+	&try @test.fresh(&~table, &s"a\00b", 4)
+
+	~key: %Str
+	~key.len = 2
+	~i: i64 = 0
+	; Each two-byte key gets a distinct stable slice in the caller's array.
+	&while icmp ult i64 ~i, 256 {
+		; Five initial entries plus seven generated keys fill exactly 75%.
+		&if icmp eq i64 ~i, 7 {
+			~duplicate: i8 = '0'
+			~other: %Str
+			~other.data = &~duplicate
+			~other.len = 1
+			~old: i64 = -1
+			; The same bytes at a different address must retain ID zero.
+			&try @index.insert(&~table, ~other, 88, &~old)
+			; A duplicate is a successful lookup, never a new entry.
+			&try icmp eq i64 ~old, 0
+			; Overwrite the temporary spelling to expose accidental key replacement.
+			~duplicate = 'x'
+			; A duplicate at the threshold must not force growth.
+			&try icmp eq i64 ~table.cap, 16
+		}
+		%offset = mul i64 ~i, 2
+		~keys[%offset] = trunc i64 ~i to i8
+		~key.data = &~keys[%offset]
+		; The second byte remains zero, so these are distinct from single-byte keys.
+		&try @test.fresh(&~table, ~key, &(add i64 ~i, 5))
+		; The thirteenth entry must cause exactly one doubling.
+		&if icmp eq i64 ~i, 7 { &try icmp eq i64 ~table.cap, 32 }
+		~i = add i64 ~i, 1
+	}
+
+	%base = ~table.data
+	; The requested capacity fits i64, but its storage size does not.
+	&try !@index.reserve(&~table, 576460752303423488)
+	; Doubling past the signed index limit must fail before allocation.
+	&try !@index.reserve(&~table, 9223372036854775807)
+	; No refused reservation may replace the live allocation.
+	&try icmp eq ptr ~table.data, %base
+	; A rejected ID must not publish the fresh-insertion sentinel.
+	~previous: i64 = 77
+	; Invalid IDs cannot be encoded as occupied slots.
+	&try !@index.insert(&~table, &s"bad", -1, &~previous)
+	; The separate status leaves the output untouched on failure.
+	&try icmp eq i64 ~previous, 77
+	; Duplicates and failures must not have advanced the element count.
+	&try icmp eq i64 ~table.len, 261
+	; A valid explicit reservation rehashes the already populated table.
+	&try @index.reserve(&~table, 600)
+	; A power-of-two table of 1024 is the smallest one that holds 600 entries.
+	&try icmp eq i64 ~table.cap, 1024
+	; The first ID and original spelling must survive the duplicate and growth.
+	&try icmp eq i64 &(@index.find(&~table, &s"0")), 0
+	; Check both keys that initially wrapped around the end of the array.
+	&try icmp eq i64 &(@index.find(&~table, &s"@")), 1
+	; The last collision must not have displaced the preceding one.
+	&try icmp eq i64 &(@index.find(&~table, &s"P")), 2
+	; Literal and null empty slices compare by length.
+	&try icmp eq i64 &(@index.find(&~table, &s"")), 3
+	; All three bytes remain significant after reinsertion.
+	&try icmp eq i64 &(@index.find(&~table, &s"a\00b")), 4
+	~i = 0
+	; Every generated ID must be independent of its final bucket.
+	&while icmp ult i64 ~i, 256 {
+		~key.data = &~keys[&(mul i64 ~i, 2)]
+		; Retrieve by the original owner storage after all growth.
+		&try icmp eq i64 &(@index.find(&~table, ~key)), &(add i64 ~i, 5)
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
+; Keep borrowed keys alive and release table storage on either outcome.
+define i32 @main() {
+	; Separate hash-vector failures from table failures.
+	&if !@test.hash() { &ret 1 }
+	~keys: [512 x i8] = zeroinitializer
+	~table: %Index = zeroinitializer
+	@index.destroy(&~table)
+	%ok = @test.index(&~table, &~keys[0])
+	@index.destroy(&~table)
+	; Do not bypass cleanup on a failed assertion.
+	&if !%ok { &ret 2 }
+	; A destroyed table must behave like a fresh one.
+	&if icmp ne i64 &(@index.find(&~table, &s"0")), -1 { &ret 3 }
+	@index.destroy(&~table)
+	&ret 0
+}
