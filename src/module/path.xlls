@@ -2,13 +2,16 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "../diagnostics/diagnostic.xlls"
+&include "../lib/arena.xlls"
 &include "../lib/buffer.xlls"
 &include "../lib/str.xlls"
 &include "../source/scanner.xlls"
 &include "../source/span.xlls"
 &include "bindings.xlls"
 &include "emitter.xlls"
+&include "lexical.xlls"
 &include "parameters.xlls"
+&include "typedef.xlls"
 &include "section.xlls"
 &include "type.xlls"
 
@@ -43,15 +46,21 @@ define internal i8 @path.follow(&ref %Scanner ~scan, i1 %bounded) {
 	&ret 0
 }
 
-; Consume exactly one bracket group, leaving nested indices for materialization.
+; Both the operand scanner and the resolver must consume the same suffixes.
+define internal i1 @path.more(&ref %Scanner ~scan) {
+	%byte = @path.follow(&~scan, true)
+	&ret or i1 &(icmp eq i8 %byte, '['), &(icmp eq i8 %byte, '.')
+}
+
+; Consume a field chain or one balanced index without touching its contents.
 define internal i1 @path.group(&ref %Scanner ~scan, &ref %Span ~group) {
 	%depth = ~scan.depth
 	~token: %Token
-	; The caller has already verified the next significant byte is an opener.
+	; The caller has already verified a suffix follows.
 	&while true {
 		; The scanner handles quoted delimiters and balances nested instructions.
 		&try @scanner.next(&~scan, &~token)
-		; Skip trivia preceding the opening bracket.
+		; Skip trivia preceding the selected suffix.
 		&if icmp eq i32 ~token.kind, &Token.Comment { &continue }
 		; Balanced callers can continue the path across physical lines.
 		&if icmp eq i32 ~token.kind, &Token.Newline { &continue }
@@ -122,9 +131,8 @@ define private i1 @path.index(&ref %FunctionEmitter ~work, %Span %group, i1 %poi
 	&ret true
 }
 
-; Select one element with a plain GEP. Only a fixed array base points at an
-; aggregate object that requires a leading zero before the element index.
-define private i1 @path.gep(&ref %FunctionEmitter ~work, &ref %Storage ~object, %Str %base, i1 %array, %Str %width, %Str %index, &unpack %Str %dest, %Span %site) {
+; Select one element with a plain GEP. Arrays and structs require a leading zero.
+define private i1 @path.gep(&ref %FunctionEmitter ~work, &ref %Storage ~object, %Str %base, i1 %aggregate, %Str %width, %Str %index, &unpack %Str %dest, %Span %site) {
 	%address = ~object.address
 	~object.address = %dest
 	; Intermediate results must survive scratch reuse by later indices.
@@ -143,8 +151,8 @@ define private i1 @path.gep(&ref %FunctionEmitter ~work, &ref %Storage ~object, 
 	&try @buffer.append(&~work.scratch, &s", ptr ")
 	; Use the address captured before index evaluation.
 	&try @buffer.append(&~work.scratch, %address)
-	; Fixed arrays select an element inside the current array object.
-	&if %array {
+	; An aggregate index stays inside the current object.
+	&if %aggregate {
 		; The leading zero keeps the current aggregate base.
 		&try @buffer.append(&~work.scratch, &s", i32 0")
 	}
@@ -200,11 +208,121 @@ define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object,
 	&ret @path.gep(&~work, &~object, ~base, %array, ~width, ~index, %dest, %site)
 }
 
+; Offer the ordered names in text even when the caller does not render JSON.
+define private i1 @path.guidance(&ref %Buffer ~out, &ref %TypeDef ~layout) {
+	~out.len = 0
+	; An empty layout has no alternatives to enumerate.
+	&if icmp eq i64 ~layout.count, 0 { &ret @buffer.append(&~out, &s"this type declares no fields") }
+	; Keep the spelling independent of the structured fact.
+	&try @buffer.append(&~out, &s"choose a declared field from ")
+	~i: i64 = 0
+	; Show the same declaration order used by LLVM.
+	&while icmp ult i64 ~i, ~layout.count {
+		; Only adjacent entries need a separator.
+		&if icmp ne i64 ~i, 0 {
+			; Never leave a trailing comma after the last choice.
+			&try @buffer.append(&~out, &s", ")
+		}
+		; Field names borrow the original type declaration.
+		&try @buffer.append(&~out, ~layout.fields[~i].name)
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
+; Point at the failed selection and retain the original type declaration.
+define private i1 @path.unknown(&ref %FunctionEmitter ~work, &ref %Type ~typ, %Span %site, %Str %name) {
+	&ref ~layout: %TypeDef = ~typ.identity
+	~item: %Diagnostic = zeroinitializer
+	~item.code = &s"unknown_field"
+	~item.primary = %site
+	~item.message = &s"unknown field"
+	~item.related = ~work.inputs.module[].data[~layout.decl].name_span
+	~item.note = &s"type declared here"
+	~item.help = &s"use a field declared on this type"
+	; Keep fallback guidance if formatting the ordered list fails.
+	&if @path.guidance(&~work.scratch, &~layout) { ~item.help = @buffer.view(&~work.scratch) }
+	@diagnostic.string(&~item, &s"type", ~typ.llvm)
+	@diagnostic.string(&~item, &s"field", %name)
+	~names: ptr(%Str) = @arena.alloc(&~work.arena, ~layout.count, &sizeof(%Str))
+	; An empty list is complete even without an allocation.
+	&if or i1 &(icmp eq i64 ~layout.count, 0), &(icmp ne ptr ~names, null) {
+		~i: i64 = 0
+		; Project names from the resolved field records without reordering.
+		&while icmp ult i64 ~i, ~layout.count {
+			~names[~i] = ~layout.fields[~i].name
+			~i = add i64 ~i, 1
+		}
+		@diagnostic.strings(&~item, &s"available", ~names, ~layout.count)
+	} &else {
+		; Failure to build an optional list cannot suppress the primary error.
+		~item.factsTruncated = true
+	}
+	@diagnostics.add(~work.inputs.diagnostics, &~item)
+	&ret false
+}
+
+; A dotted suffix token may contain several fields. Split it only after
+; storage selection so a dotted LLVM local retains its original identity.
+define private i1 @path.fields(&ref %FunctionEmitter ~work, &ref %Storage ~object, %Span ~group, %Str %dest, %Span ~site) {
+	%end = ~group.end
+	; Each step selects the next field without loading the enclosing aggregate.
+	&while icmp ult i64 ~group.start, %end {
+		~group.start = add i64 ~group.start, 1
+		~group.end = %end
+		%dot = @str.find_byte(@span.bytes(~work.inputs.sources, ~group), '.')
+		; A following dot belongs to the next selection.
+		&if icmp ne i64 %dot, -1 { ~group.end = add i64 ~group.start, %dot }
+		%name = @span.bytes(~work.inputs.sources, ~group)
+		~site.end = ~group.end
+		; Reject an empty component and other malformed field names.
+		&if !@lexical.storage_name(%name) {
+			&ret @diagnostics.error(~work.inputs.diagnostics, ~site, &s"invalid_field_name", &s"invalid field name", &s"write a field name immediately after the dot")
+		}
+		&ref ~typ: %Type = ~object.type
+		; A stored pointer requires an explicit dereference even for a struct.
+		&if icmp eq i32 ~typ.kind, &Type.Pointer {
+			&ret @diagnostics.error(~work.inputs.diagnostics, ~group, &s"missing_dereference", &s"field selection requires struct storage", &s"dereference the pointer with [] before selecting a field")
+		}
+		; Scalar and anonymous types have no managed field table.
+		&if icmp eq ptr ~typ.identity, null {
+			&ret @diagnostics.error(~work.inputs.diagnostics, ~group, &s"invalid_field_base", &s"expected named struct storage", &s"select a field on an &type object")
+		}
+		; A native type has an identity but no source field names.
+		&if ~typ.identity[].native {
+			&ret @diagnostics.error(~work.inputs.diagnostics, ~group, &s"invalid_field_base", &s"native type has no named fields", &s"use an explicit LLVM getelementptr")
+		}
+		~field: ptr(%Field) = @typedef.find(~typ.identity, %name)
+		; Keep the failed component distinct from earlier successful selections.
+		&if icmp eq ptr ~field, null { &ret @path.unknown(&~work, &~typ, ~group, %name) }
+		~work.scratch.len = 0
+		; LLVM struct indices are constant i32 ordinals.
+		&try @buffer.append_decimal(&~work.scratch, ~field[].ordinal)
+		~index: %Str
+		; Address naming reuses scratch before consuming the ordinal.
+		&try @emitter.retain(&~work, &~index)
+		~target: %Str = zeroinitializer
+		; Only the last field may claim the requested address name.
+		&if icmp eq i64 ~group.end, %end { ~target = %dest }
+		~object.type = &~field[].typ
+		; The selected field keeps its original source type and nested annotations.
+		&try @path.gep(&~work, &~object, ~typ.llvm, true, &s"i32", ~index, ~target, ~site)
+		~group.start = ~group.end
+	}
+	&ret true
+}
+
 ; Resolve a bounded path iteratively. Only nested index expressions recurse.
 define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %Str %dest, &ref %Storage ~object) {
 	~root: %Token
 	; The first significant token selects the source namespace.
 	&try @scanner.next(&~scan, &~root)
+	%start = ~root.span.start
+	; Include the address marker in source mappings while looking up only the root.
+	&if icmp eq i8 ~scan.data[%start], '&' {
+		; Address expressions have already been checked for a following name.
+		&try @scanner.next(&~scan, &~root)
+	}
 	~ssa: i1 = icmp eq i8 ~scan.data[~root.span.start], '%'
 	; A pointer value supplies its own address on the first step only.
 	&if ~ssa {
@@ -226,20 +344,27 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 		&try @storage.binding(&~work, ~root.span, &~object)
 	}
 	~site: %Span = ~root.span
+	~site.start = %start
 	; Iterative steps preserve the selected address across later evaluations.
-	&while icmp eq i8 &(@path.follow(&~scan, true)), '[' {
+	&while @path.more(&~scan) {
 		~group: %Span
-		; Consume the full index including nested array paths.
+		; Bound one dotted token or a complete nested index.
 		&try @path.group(&~scan, &~group)
 		~site.end = ~group.end
 		~target: %Str = zeroinitializer
 		; Only the last address calculation can use the requested destination.
 		&if icmp eq i8 &(@path.follow(&~scan, true)), 0 { ~target = %dest }
-		; Each bracket pair consumes exactly one source element level.
-		&try @path.step(&~work, &~object, ~ssa, ~group, ~target, ~site)
+		; Dotted tokens can select several nested aggregate objects.
+		&if icmp eq i8 ~scan.data[~group.start], '.' {
+			; Resolve each field against the preceding selected type.
+			&try @path.fields(&~work, &~object, ~group, ~target, ~site)
+		} &else {
+			; Each bracket pair consumes exactly one source element level.
+			&try @path.step(&~work, &~object, ~ssa, ~group, ~target, ~site)
+		}
 		~ssa = false
 	}
-	; Never publish a partial path with a trailing field or unconsumed operator.
+	; Never publish a partial path with an unconsumed operator.
 	&if icmp ne i8 &(@path.follow(&~scan, true)), 0 { &ret @emit.unsupported(~scan.diagnostics, ~site) }
 	&ret true
 }

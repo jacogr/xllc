@@ -48,6 +48,18 @@ define private i1 @diagnostic.json.data(&ref %Json ~out, &ref %Diagnostic ~item)
 		&if icmp eq i32 ~fact.kind, &Fact.String {
 			; Facts may contain embedded zeroes or malformed UTF-8.
 			&try @json.field.string(&~out, ~fact.key, ~fact.string)
+		} &elif icmp eq i32 ~fact.kind, &Fact.Strings {
+			; Even an empty list has an explicit array representation.
+			&try @json.field.array(&~out, ~fact.key)
+			~j: i64 = 0
+			; Preserve producer order and normal JSON escaping for every element.
+			&while icmp ult i64 ~j, ~fact.count {
+				; Never publish a partial array on a writer failure.
+				&try @json.string(&~out, ~fact.strings[~j])
+				~j = add i64 ~j, 1
+			}
+			; Resume writing the remaining facts in the enclosing object.
+			&try @json.end_array(&~out)
 		} &else {
 			; The remaining fact kind holds a signed integer.
 			&try @json.field.signed(&~out, ~fact.key, ~fact.integer)

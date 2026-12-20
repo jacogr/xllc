@@ -1510,7 +1510,7 @@ def native_expand_scalar():
 		(b"~x: i32\nbr label %next\nnext:", b"unsupported_native_edge"),
 		(b"br label %next\n~x: i32\nnext:", b"unsupported_native_edge"),
 		(b"~x: i32\nswitch i32 0, label %next []\nnext:", b"unsupported_native_edge"),
-		(b"%v = add i32 1, ~arg.field", b"unsupported_extension"),
+		(b"%v = add i32 1, ~arg.field", b"invalid_field_base"),
 		(b"ret i32 ~arg[0]", b"invalid_index_base"),
 		(b"%x = phi i32 [ ~arg, %start ]", b"direct_operand_required")):
 		# Check both declaration orders and every way to read an unpublished binding.
@@ -1668,6 +1668,75 @@ def native_expand_paths():
 			sys.exit(f"native_expand_paths: expected {code!r} for {body!r}: {result}")
 
 
+def native_expand_fields():
+	"""Execute nested field accesses and verify stable diagnostic facts."""
+	driver = build / "xllc"
+	program = build / "fields.bc"
+	result = subprocess.run([driver, "expand", "tests/native/fields.xlls"], capture_output=True, timeout=15)
+	if result.returncode or result.stderr:
+		# Do not let an assembly failure obscure a path resolution error.
+		sys.exit(f"native_expand_fields: expansion failed: {result}")
+	ir = result.stdout
+	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True)
+	if subprocess.run([llvm / "lli", program], timeout=10).returncode != 42:
+		# The saved reference must retain its first address across pointer reassignment.
+		sys.exit("native_expand_fields: wrong nested write or reference snapshot")
+	if ir.count(b" = alloca ") != 2 or b" = load %" in ir or b" = load [" in ir:
+		# Only the two original nodes require slots and all reads are scalar.
+		sys.exit(f"native_expand_fields: implicit storage or aggregate load: {ir!r}")
+	if not re.search(rb"%captured = getelementptr %Node, ptr %[^,]+, i64 0\n", ir):
+		# An already captured address needs an identity GEP to define a new name.
+		sys.exit(f"native_expand_fields: missing identity address: {ir!r}")
+	if not re.search(rb"%field = getelementptr %Leaf, ptr %[^,]+, i32 0, i32 1\n", ir):
+		# The final field calculation should own the requested SSA destination.
+		sys.exit(f"native_expand_fields: wrong field ordinal or address: {ir!r}")
+
+	source = build / "fields-missing.xlls"
+	names = ["z", "a", "m", "b", "c", "d", "e", "f", "g"]
+	layout = ", ".join(name + ": i32" for name in names)
+	text = "%Node = &type { " + layout + " }\ndefine i32 @bad(&ref %Node ~node) {\n ret i32 ~node.nope\n}\n"
+	source.write_text(text)
+	result = subprocess.run([driver, "expand", source], capture_output=True, timeout=10)
+	if result.returncode != 1 or result.stdout or ", ".join(names).encode() not in result.stderr:
+		# Human guidance remains usable without the structured renderer.
+		sys.exit(f"native_expand_fields: missing field choices: {result}")
+	helper = build / "native_fields.bc"
+	subprocess.run([compiler, "build", "tests/native/native_fields.xlls", "-o", helper], check=True)
+	report = subprocess.run([llvm / "lli", helper], capture_output=True, check=True, timeout=15)
+	error, scratch = json.loads(report.stdout, object_pairs_hook=unique)["diagnostics"]
+	if error["code"] != "unknown_field" or "data_truncated" in error or error["data"] != {
+			"type": "%Node", "field": "nope", "available": names}:
+		# More than eight alternatives must still fit in a single fact.
+		sys.exit(f"native_expand_fields: invalid field facts: {error}")
+	start = text.index("nope")
+	if error["location"]["range"] != [start, start + 4] or error["related"]["location"]["range"] != [0, 5]:
+		# The selected component and original layout name have independent spans.
+		sys.exit(f"native_expand_fields: wrong use or declaration span: {error}")
+	if scratch.get("data_truncated") is not True or scratch["data"] != {"available": list('za"bcdefgh'), "empty": []}:
+		# Both the slice descriptors and the escaped bytes must survive scratch reuse.
+		sys.exit(f"native_expand_fields: unstable string list: {scratch}")
+
+	source = build / "fields-negative.xlls"
+	for body, code in (
+		(b"ret i32 ~obj.next.value", b"missing_dereference"),
+		(b"ret i32 ~obj.next[].absent", b"unknown_field"),
+		(b"~obj.deep = %other", b"storage_type_mismatch"),
+		(b"%bad: ptr(ptr(i8)) = &~obj.next", b"storage_type_mismatch"),
+		(b"&ref ~bad: i32 = ~obj.value", b"invalid_reference_address"),
+		(b"&ref ~bad: i32 = 1", b"invalid_reference_address"),
+		(b"&ref ~bad: i32", b"missing_reference_address"),
+		(b"&ref ~bad: i32 = &~bad", b"unknown_binding"),
+		(b"&ref ~obj: i32 = &~obj.value", b"duplicate_binding"),
+		(b"&ref ~x: i32 = &~obj.value\n br label %exit", b"unsupported_native_edge")):
+		# A failing path must discard all intermediate pointer loads and GEPs.
+		source.write_bytes(b"%N = &type { value: i32, next: ptr(%N), deep: ptr(ptr(i32)) }\n"
+			b"define i32 @bad(&ref %N ~obj, ptr(ptr(i8)) %other) {\n " + body + b"\n}\n")
+		result = subprocess.run([driver, "expand", source], capture_output=True, timeout=10)
+		if result.returncode != 1 or result.stdout or b"error[" + code + b"]" not in result.stderr:
+			# Check the failed rule independently from its human wording.
+			sys.exit(f"native_expand_fields: expected {code!r} for {body!r}: {result}")
+
+
 def native_cli():
 	"""Check the native driver's exit status and keep both output streams distinct."""
 	driver = build / "xllc"
@@ -1710,7 +1779,7 @@ def main():
 			constants, constants_errors, native_cli, native_str, native_storage, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths):
+			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
 			continue

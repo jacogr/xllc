@@ -21,7 +21,7 @@
 ; Keep only the boundaries needed to distinguish a destination from an operand.
 %Statement = &type {
 	span: %Span, first: %Span, second: %Span, equal: %Span, rhs: %Span,
-	extended: i1, mixed: %Span, tail: i1, returns: i1, unpack: i1
+	extended: i1, mixed: %Span, tail: i1, returns: i1, unpack: i1, reference: i1
 }
 
 ; An annotated SSA operand carries its real type. A bare forward use supplies
@@ -171,7 +171,36 @@ define private i1 @scalar.type(&ref %FunctionEmitter ~work, &ref %Statement ~stm
 	~range.start = ~stmt.second.end
 	; A declaration without an initializer ends with its type.
 	&if icmp ne i64 ~stmt.equal.end, 0 { ~range.end = ~stmt.equal.start }
-	&ret @annotation.type(&~work, ~range, &~typ)
+	&ret @annotation.type(&~work, ~range, ~stmt.reference, &~typ)
+}
+
+; Capture a local reference once, allowing deliberate pointee reinterpretation.
+define private i1 @scalar.reference(&ref %FunctionEmitter ~work, &ref %Statement ~stmt, %Str %name, &ref %Storage ~target) {
+	; An address is required even when the object has no initial contents.
+	&if icmp eq i64 ~stmt.rhs.end, 0 {
+		&ret @diagnostics.error(~work.inputs.diagnostics, ~stmt.first, &s"missing_reference_address", &s"missing reference address", &s"bind the reference to an existing address with =")
+	}
+	~address: %Value
+	; No destination type constraint applies to the source pointer's element.
+	&try @value.materialize(&~work, ~stmt.rhs, null, zeroinitializer, &~address)
+	~invalid: i1 = false
+	; Known SSA types and selected storage values must be pointers.
+	&if icmp ne ptr ~address.type, null {
+		~invalid = icmp ne i32 ~address.type[].kind, &Type.Pointer
+	} &else {
+		%value = ~address.value
+		&unpack %value
+		; Raw SSA and global addresses remain subject to LLVM verification.
+		&if icmp eq i64 &(@str.find_byte(&s"%@", %value.data[0])), -1 {
+			~invalid = xor i1 &(@operand.member(%value, &s"undef poison zeroinitializer")), true
+		}
+	}
+	; Never create addressable storage from a known non-pointer.
+	&if ~invalid {
+		&ret @diagnostics.error(~work.inputs.diagnostics, ~stmt.rhs, &s"invalid_reference_address", &s"expected a pointer for a local reference", &s"use a pointer value or take the address of storage with &")
+	}
+	~target.address = ~address.value
+	&ret @bindings.add(&~work.bindings, ~work.inputs.diagnostics, %name, ~target, ~stmt.first)
 }
 
 ; Register a declaration only once its initializer has finished successfully.
@@ -190,6 +219,8 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 		}
 		; Every declaration requires an explicit resolved source type.
 		&try @scalar.type(&~work, &~stmt, &~target.type)
+		; References bind the captured address directly without a slot or copy.
+		&if ~stmt.reference { &ret @scalar.reference(&~work, &~stmt, %name, &~target) }
 		; Only the slot moves ahead of the parameter prologue.
 		&try @storage.allocate(&~work, ~target.type[].llvm, ~stmt.span, &~target.address)
 	} &else {
@@ -223,6 +254,21 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 
 ; Scalar snapshots supply annotations even without an explicit destination type.
 define private i1 @scalar.statement(&ref %FunctionEmitter ~work, &ref %Statement ~stmt, &ref %Scanner ~scan) {
+	; Normalize the local reference prefix while preserving the original statement.
+	&if ~stmt.reference {
+		~parser: %Type.Parser = @type.init(~work.inputs.sources, ~scan.diagnostics, &~work.arena)
+		~parts: %Type.Parts
+		; Extract the binding name and colon without splitting the type or RHS.
+		&try @type.parts(&~parser, ~stmt.span, &~parts)
+		; A malformed prefix must not become an assignment to an existing name.
+		&if icmp ult i64 ~parts.len, 3 { &ret @emit.unsupported(~scan.diagnostics, ~stmt.span) }
+		~stmt.first = ~parts.first[1]
+		~stmt.second = ~parts.first[2]
+		; Local references use the same mutable namespace as ordinary slots.
+		&if or i1 &(icmp ne i8 ~scan.data[~stmt.first.start], '~'), &(icmp ne i8 ~scan.data[~stmt.second.start], ':') {
+			&ret @diagnostics.error(~scan.diagnostics, ~stmt.first, &s"invalid_binding", &s"expected a local reference declaration", &s"write &ref ~name: T = address")
+		}
+	}
 	%name = @span.bytes(~work.inputs.sources, ~stmt.first)
 	&unpack %name
 	; An isolated mutable name supplies neither a declaration nor an assignment.
@@ -334,6 +380,11 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 				}
 			}
 			~stmt.first = ~token.span
+			; The directive starts a declaration even with a malformed binding.
+			&if @str.equal(~previous, &s"&ref") {
+				~stmt.reference = true
+				~stmt.extended = true
+			}
 		} &elif icmp eq i64 ~stmt.second.end, 0 {
 			; Only a leading name followed by a colon can declare storage.
 			~stmt.second = ~token.span
@@ -399,6 +450,8 @@ define private i1 @scalar.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 		&try @scalar.next(&~work, &~scan, &~stmt, &~edge)
 		; Keep the closing trivia in the final raw suffix.
 		&if icmp eq i64 ~stmt.span.end, 0 { &break }
+		; A jump could bypass a local reference capture just like a slot initializer.
+		&if ~stmt.reference { ~local = ~stmt.first }
 		; A declaration starts a lexical region even without an initializer.
 		&if and i1 ~stmt.extended, &(icmp ne i64 ~stmt.second.end, 0) {
 			; A typed SSA name does not change mutable visibility.
