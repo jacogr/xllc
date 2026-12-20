@@ -118,7 +118,7 @@ def index_module(source):
 				raise ValueError(f"missing body at byte {first.start}")
 			header = slice(first.start, last.start)
 			body = last
-		elif kind != b"declare":
+		elif kind not in (b"declare", b"&generic"):
 			# Metadata, attributes and directives pass through verbatim.
 			continue
 		items.append(dict(kind=kind, name=source[first], full=full, header=header, body=body))
@@ -329,6 +329,18 @@ def collect_signature(source, item, types):
 			# A nonempty tail after the last argument can only be a comma.
 			output.append(source[cursor:tail[0].start])
 			cursor = tail[0].stop
+	if item["layouts"]:
+		# Hidden parameters follow every ordinary argument, even when unused.
+		output.append(source[cursor:params.stop - 1])
+		cursor = params.stop - 1
+		separator = b""
+		if args:
+			# A zero-argument signature needs no leading comma.
+			separator = b", "
+		for size, align in item["layouts"].values():
+			# Keep declaration order and always emit both halves of each pair.
+			output.append(separator + b"i64 " + size + b", i64 " + align)
+			separator = b", "
 	output.append(source[cursor:header.stop])
 	item.update(name=source[parts[i]], result=result, args=args, abi=abi,
 		eligible=eligible, lowered=b"".join(output))
@@ -338,23 +350,61 @@ def collect(source, types):
 	"""Complete the module tables before any function can request a later interface."""
 	items = index_module(source)
 	fields, calls = {}, {}
+	layouts = {}
 	for item in items:
 		# Globals stay raw until literal substitution is available.
-		if item["kind"] == b"&type":
+		if item["kind"] == b"&generic":
+			# The directive supplies ordered variables for the following function only.
+			header = item["header"]
+			item["lowered"] = b""
+			for span in spans(source, header.start + len(b"&generic"), header.stop, b","):
+				# Reject collisions before they can change the number of hidden arguments.
+				name = source[span]
+				if not re.fullmatch(rb"[A-Z]\w*", name) or name in layouts:
+					# Type variables have a declaration-local uppercase namespace.
+					raise ValueError(f"invalid or duplicate generic variable {name!r}")
+				layouts[name] = (b"%xllc.size." + name, b"%xllc.align." + name)
+		elif item["kind"] == b"&type":
 			# Keep field lookup independent of the order of named type definitions.
 			collect_fields(source, item, types)
 			fields[item["name"]] = item["fields"]
 		elif item["kind"] in (b"declare", b"define"):
 			# Definitions and external declarations share the same call lookup.
+			item["layouts"] = layouts
+			layouts = {}
 			collect_signature(source, item, types)
 			calls[item["name"]] = item
 	return items, fields, calls
 
 
-def size_type(group, types):
-	"""Erase annotations inside sizeof while leaving target layout to LLVM."""
+def layout_type(group, types):
+	"""Parse the type inside a balanced layout query without resolving variables."""
 	parts = pieces(group, 1, len(group) - 1)
-	return types.get(group[parts[0].start:parts[-1].stop]).llvm
+	return types.get(group[parts[0].start:parts[-1].stop])
+
+
+def layout_gep(info, query):
+	"""Let LLVM compute allocation stride or the ABI offset after a single byte."""
+	if query == b"&alignof":
+		# The second field starts at the first offset satisfying its alignment.
+		return b"{ i8, " + info.llvm + b" }, ptr null, i32 0, i32 1"
+	# One element past null includes any trailing padding.
+	return info.llvm + b", ptr null, i32 1"
+
+
+def layout_value(info, query, layouts=None):
+	"""Only a bare declared variable uses incoming layout operands."""
+	if layouts and info.source in layouts:
+		# The ABI places allocation size first and alignment second.
+		size, alignment = layouts[info.source]
+		if query == b"&alignof":
+			# Select the second scalar without inspecting the erased pointee.
+			return alignment
+		return size
+	if re.fullmatch(rb"[A-Z]\w*", info.source):
+		# A missing binding cannot be passed to LLVM as a concrete type.
+		raise ValueError(f"missing layout for {info.source!r}")
+	return b"ptrtoint (ptr getelementptr (" + layout_gep(info, query) + b") to i64)"
 
 
 def decode_escape(match):
@@ -456,7 +506,7 @@ def substitute_symbols(source):
 	return _atom.sub(replace, b"".join(output))
 
 
-def constants(text, literals, types):
+def constants(text, literals, types, layouts=None):
 	"""Replace constant operands in source order without inspecting LLVM quotes or comments."""
 	output = []
 	cursor = 0
@@ -464,11 +514,10 @@ def constants(text, literals, types):
 		# Use the shared scanner so delimiters inside literals remain ordinary bytes.
 		token = match[0]
 		start, end = match.span()
-		if token == b"&sizeof":
+		if token in (b"&sizeof", b"&alignof"):
 			# The operand is one balanced type group, possibly with nested annotations.
 			a, end = next(units(text, end, len(text)))
-			base = size_type(text[a:end], types)
-			value = b"ptrtoint (ptr getelementptr (" + base + b", ptr null, i32 1) to i64)"
+			value = layout_value(layout_type(text[a:end], types), token, layouts)
 		elif token.startswith(b"'"):
 			# Character literals are untyped integers, never addresses.
 			value = byte_value(token)
@@ -507,9 +556,12 @@ def bare_call(text):
 		# Native instructions and other operands cannot be bare calls.
 		return None
 	parts = pieces(text, 0, len(text))
+	if len(parts) == 3 and text[parts[1]].startswith(b"<") and text[parts[2]].startswith(b"("):
+		# Keep the explicit type group separate from the value arguments.
+		return text[parts[0]], text[parts[2]], text[parts[1]]
 	if len(parts) == 2 and text[parts[1]].startswith(b"("):
 		# Use the balanced group itself so punctuation in trivia cannot delimit arguments.
-		return text[parts[0]], text[parts[1]]
+		return text[parts[0]], text[parts[1]], None
 	# A lone global name is an address.
 	return None
 
@@ -520,6 +572,7 @@ class Function:
 	def __init__(self, item, fields, calls, literals, types):
 		"""Collect incoming bindings before expanding the first source statement."""
 		self.types = types
+		self.layouts = item["layouts"]
 		self.fields = fields
 		self.calls = calls
 		self.literals = literals
@@ -672,11 +725,18 @@ class Function:
 
 	def call(self, site, dest=None, standalone=False):
 		"""Lower a bare direct call using only its previously collected interface."""
-		name, group = site
+		name, group, explicit = site
 		signature = self.calls.get(name)
 		if not signature or not signature["eligible"]:
 			# Native calls retain their own calling convention and ABI attributes.
 			raise ValueError(f"unavailable shorthand signature for {name!r}")
+		type_args = []
+		if explicit is not None:
+			# Split only the outer list so aggregate types remain intact.
+			type_args = list(spans(explicit, 1, len(explicit) - 1, b","))
+		if len(type_args) != len(signature["layouts"]):
+			# No partial bindings or inference are available in the explicit call path.
+			raise ValueError(f"wrong type argument count for {name!r}")
 		args = list(spans(group, 1, len(group) - 1, b","))
 		if len(args) != len(signature["abi"]):
 			# Never silently truncate extra arguments and their side effects.
@@ -685,6 +745,11 @@ class Function:
 		for arg, abi in zip(args, signature["abi"]):
 			# Complete each argument, including any nested calls, before its successor.
 			values.append(abi + b" " + self.materialize(group[arg]))
+		for span in type_args:
+			# Append target-dependent layout values in the declared variable order.
+			actual = self.types.get(explicit[span])
+			values.append(b"i64 " + layout_value(actual, b"&sizeof"))
+			values.append(b"i64 " + layout_value(actual, b"&alignof"))
 		info = signature["result"]
 		line = b"call " + info.llvm + b" " + name + b"(" + b", ".join(values) + b")"
 		if info.llvm == b"void":
@@ -705,14 +770,21 @@ class Function:
 		if site:
 			# Resolve shorthand before treating a global name as a constant address.
 			return self.call(site, dest)
-		if dest and text.startswith(b"&sizeof"):
-			# An SSA definition requires instructions instead of a bare constant expression.
-			base = size_type(text[len(b"&sizeof"):].strip(), self.types)
-			ptr = self.emit(b"getelementptr " + base + b", ptr null, i32 1")
-			return self.emit(b"ptrtoint ptr " + ptr + b" to i64", dest, self.types.get(b"i64"))
-		if text.startswith((b"'", b'&"', b'&s"', b'&z"', b"&sizeof")):
+		if dest and text.startswith((b"&sizeof", b"&alignof")):
+			# Named queries need an instruction even when the layout is already an SSA value.
+			query = _atom.match(text)[0]
+			info = layout_type(text[len(query):].strip(), self.types)
+			if info.source in self.layouts:
+				# An identity add names the incoming scalar without a second layout calculation.
+				line = b"add i64 " + layout_value(info, query, self.layouts) + b", 0"
+			else:
+				# Use the same target-dependent GEP as the constant expression.
+				ptr = self.emit(b"getelementptr " + layout_gep(info, query))
+				line = b"ptrtoint ptr " + ptr + b" to i64"
+			return self.emit(line, dest, self.types.get(b"i64"))
+		if text.startswith((b"'", b'&"', b'&s"', b'&z"', b"&sizeof", b"&alignof")):
 			# Initializers and returns can use constants directly.
-			return constants(text, self.literals, self.types)
+			return constants(text, self.literals, self.types, self.layouts)
 		if text.startswith(b"~") or indexed(text):
 			# Load only after resolving the complete path.
 			return self.load(self.resolve(text), dest)
@@ -727,7 +799,7 @@ class Function:
 			b"true", b"false", b"null", b"undef", b"poison", b"zeroinitializer", b"none"
 		):
 			# Direct aggregate operands may contain literal fields.
-			return constants(text, self.literals, self.types)
+			return constants(text, self.literals, self.types, self.layouts)
 		else:
 			# LLVM determines the opcode semantics and result type.
 			instruction = self.operands(text)
@@ -748,11 +820,11 @@ class Function:
 			following = text[end:end + 1]
 			if part.startswith((b"'", b'&"', b'&s"', b'&z"')):
 				# Decode only the current site so an index can materialize its own literals.
-				value = constants(part, self.literals, self.types)
-			elif part == b"&sizeof":
+				value = constants(part, self.literals, self.types, self.layouts)
+			elif part in (b"&sizeof", b"&alignof"):
 				# A size operand consumes the balanced type immediately after it.
 				end = parts[i + 1].stop
-				value = constants(text[span.start:end], self.literals, self.types)
+				value = constants(text[span.start:end], self.literals, self.types, self.layouts)
 			elif part == b"&" and following == b"(":
 				# Nested instructions materialize immediately before their consumer.
 				end = parts[i + 1].stop
@@ -838,7 +910,7 @@ class Function:
 			# A store through an SSA pointer uses the same path as a mutable store.
 			slot = self.resolve(text[:parts[equal - 1].stop])
 			return self.store(slot, self.materialize(rhs))
-		if rhs.startswith((b"~", b"&(", b"&~", b"&%", b"&sizeof")) or indexed(rhs) or bare_call(rhs):
+		if rhs.startswith((b"~", b"&(", b"&~", b"&%", b"&sizeof", b"&alignof")) or indexed(rhs) or bare_call(rhs):
 			# Use the requested name directly, retaining any inferred call annotation.
 			self.materialize(rhs, name)
 			line = b""
