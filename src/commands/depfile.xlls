@@ -1,0 +1,224 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "sidecar.xlls"
+&include "stage.xlls"
+
+; Encode a single GNU Make word. Reject spellings whose meaning changes
+; between rule, assignment, wildcard, archive and recipe parsing.
+define private i1 @depfile.word(&ref %Buffer ~out, &unpack %Str %word, i1 %target) {
+	; Empty words cannot identify a file.
+	&try icmp ne i64 %word.len, 0
+	; A leading tilde invokes Make's home directory expansion.
+	&try icmp ne i8 %word.data[0], '~'
+	; GNU Make trims final prerequisite whitespace even after an escape.
+	&try icmp ne i8 %word.data[&(sub i64 %word.len, 1)], ' '
+	~i: i64 = 0
+	; Consume bytes literally without involving shell quoting or UTF-8 conversion.
+	&while icmp ult i64 ~i, %word.len {
+		%byte = %word.data[~i]
+		; GNU Make 3.81 parses tabs differently in rules and prerequisites.
+		&try icmp uge i8 %byte, 32
+		; Colons in prerequisites cannot be quoted reliably on GNU Make 3.81.
+		&try icmp eq i64 &(@str.find_byte(&s"\5C:;|=*?[]()", %byte)), -1
+		; Dollar doubling survives Make variable expansion.
+		&if icmp eq i8 %byte, '$' {
+			; The common append below supplies the second dollar.
+			&try @buffer.append_byte(&~out, '$')
+		} &else {
+			; Percent introduces a pattern only on the target side.
+			%pattern = and i1 %target, &(icmp eq i8 %byte, '%')
+			%quote = icmp ne i64 &(@str.find_byte(&s" #", %byte)), -1
+			; Preserve spaces and literal comment markers within the word.
+			&if or i1 %pattern, %quote {
+				; The next byte is part of the filename, never a separator.
+				&try @buffer.append_byte(&~out, '\5C')
+			}
+		}
+		; Emit the original byte exactly once after its optional escape.
+		&try @buffer.append_byte(&~out, %byte)
+		~i = add i64 ~i, 1
+	}
+	; A final ampersand immediately before a colon denotes a grouped target.
+	&ret icmp ne i8 %word.data[&(sub i64 %word.len, 1)], '&'
+}
+
+; Keep the requested root mandatory. Empty rules let Make rebuild after
+; an obsolete dependency disappears, including an old root symlink target.
+define private i1 @depfile.add(&ref %Buffer ~rule, &ref %Buffer ~fallback, %Str %path, i1 %root) {
+	; Separate words before escaping their literal bytes.
+	&try @buffer.append_byte(&~rule, ' ')
+	; Add exactly one prerequisite for this inventory entry.
+	&try @depfile.word(&~rule, %path, false)
+	; A disappeared root must remain a missing prerequisite.
+	&if %root { &ret true }
+	; Repeat non-root names in target context, where percent needs escaping.
+	&try @depfile.word(&~fallback, %path, true)
+	&ret @buffer.append(&~fallback, &s":\0A")
+}
+
+; Merge canonical inputs with the original symlink spellings at their visit positions.
+define private i1 @depfile.render(&ref %Inputs ~inputs, %Str %output, &ref %Buffer ~rule, &ref %Buffer ~fallback) {
+	; Preserve the exact -o target spelling including relative directories.
+	&try @depfile.word(&~rule, %output, true)
+	; The first prerequisite supplies its own separating space.
+	&try @buffer.append_byte(&~rule, ':')
+	~i: i64 = 0
+	~j: i64 = 0
+	; Alias position zero is reserved for the requested root symlink.
+	&while true {
+		; Visits through additional links can follow an already loaded input.
+		&while icmp ult i64 ~j, ~inputs.requests.len {
+			; A later encounter must wait for the corresponding canonical prefix.
+			&if icmp ne i64 ~inputs.requests.data[~j].after, ~i { &break }
+			; Only a requested root can precede the first canonical descriptor.
+			&try @depfile.add(&~rule, &~fallback, ~inputs.requests.data[~j].path, &(icmp eq i64 ~i, 0))
+			~j = add i64 ~j, 1
+		}
+		; Include any late aliases before finishing the last descriptor.
+		&if icmp eq i64 ~i, ~inputs.len { &break }
+		%root = icmp eq i64 &(or i64 ~i, ~j), 0
+		; Each canonical path occurs once, independent of repeated source visits.
+		&try @depfile.add(&~rule, &~fallback, ~inputs.data[~i].path, %root)
+		~i = add i64 ~i, 1
+	}
+	; Keep the primary rule first so the fallback targets cannot become the default.
+	&try @buffer.append_byte(&~rule, '\0A')
+	&ret @buffer.append(&~rule, @buffer.view(&~fallback))
+}
+
+; Protect both directions of a dangling output alias and both auxiliary paths.
+define private i1 @depfile.allowed(&ref %Context ~ctx, ptr %path, ptr %output) {
+	; Reuse input, stream and destination checks even without a JSON report.
+	&try @sidecar.allowed(&~ctx, %path)
+	; A primary rename must not replace a directory used by a prerequisite.
+	&try @sidecar.file(%output)
+	; The depfile can itself be a link to a still absent output.
+	&try @sidecar.separate(@machine.string(%output), @machine.string(%path))
+	; A report must never consume the pending Make rule.
+	&if icmp ne ptr ~ctx.report.path, null {
+		; Check both directions before either sidecar has been created.
+		&try @sidecar.distinct(%path, ~ctx.report.path)
+	}
+	&ret true
+}
+
+; Commit a private, complete rule to disk before touching either public name.
+define private i1 @depfile.stage(ptr %name, %Str %bytes) {
+	%fd = @mkstemp(%name)
+	; A failed creation never owns a temporary entry.
+	&if icmp slt i32 %fd, 0 { &ret false }
+	~ok: i1 = @file.write_all(%fd, %bytes)
+	; Surface delayed write errors before the previous rule is moved.
+	&if ~ok { ~ok = icmp eq i32 &(@fsync(%fd)), 0 }
+	; Close once on either path before promoting the file.
+	&if icmp ne i32 &(@close(%fd)), 0 { ~ok = false }
+	; Only a complete staged rule transfers to the publication worker.
+	&if !~ok { @unlink(%name) }
+	&ret ~ok
+}
+
+; Back up the old rule by rename over a private placeholder. A directory can
+; never be moved over this regular file, even if supplied as the destination.
+define private i1 @depfile.save(ptr %path, ptr %backup, &ref i1 ~saved) {
+	%fd = @mkstemp(%backup)
+	; Leave both public paths untouched when reservation fails.
+	&if icmp slt i32 %fd, 0 { &ret false }
+	~ok: i1 = false
+	; Move the old entry only after successfully closing the placeholder.
+	&if icmp eq i32 &(@close(%fd)), 0 {
+		; The renamed original retains its exact bytes and modification time.
+		&if icmp eq i32 &(@rename(%path, %backup)), 0 {
+			~saved = true
+			&ret true
+		}
+		; First publication has no previous rule to restore.
+		~ok = icmp eq i32 &(@system.errno()), &System.ENOENT
+	}
+	; Remove only the placeholder, never an old rule.
+	&try icmp eq i32 &(@unlink(%backup)), 0
+	&ret ~ok
+}
+
+; The caller removes unpublished bitcode. This worker consumes the staged rule
+; and either restores the old pair or makes the new primary visible last.
+define private i1 @depfile.commit(&ref %Diagnostics ~items, ptr %name, ptr %output, ptr %temp, ptr %path, ptr %backup) {
+	~saved: i1 = false
+	; A failed backup leaves the original rule in place.
+	&if !@depfile.save(%path, %backup, &~saved) {
+		@unlink(%temp)
+		&ret @stage.error(&~items, &s"depfile_write_failed", &s"cannot preserve previous dependency file", &s"check the dependency path and permissions")
+	}
+	%published = icmp eq i32 &(@rename(%temp, %path)), 0
+	; Do not publish bitcode unless its new dependency rule is already visible.
+	&if %published {
+		; The final rename is the only change to the primary output.
+		&if icmp eq i32 &(@rename(%name, %output)), 0 {
+			; The old rule is no longer needed after both renames succeed.
+			&if ~saved {
+				; Never roll back successful bitcode publication on a cleanup error.
+				&if icmp ne i32 &(@unlink(%backup)), 0 {
+					@stage.error(&~items, &s"depfile_cleanup_failed", &s"cannot remove dependency backup", &s"check directory permissions")
+				}
+			}
+			&ret true
+		}
+		@stage.error(&~items, &s"output_publish_failed", &s"cannot publish verified bitcode", &s"check the destination path and permissions")
+	} &else {
+		; The pending entry still belongs to this invocation.
+		@unlink(%temp)
+		@stage.error(&~items, &s"depfile_write_failed", &s"cannot publish dependency file", &s"check the dependency path and permissions")
+	}
+	; Restore the previous rule before returning a failed operation.
+	&if ~saved {
+		; Restoration replaces any new rule that briefly became visible.
+		&if icmp eq i32 &(@rename(%backup, %path)), 0 { &ret false }
+		@stage.error(&~items, &s"depfile_restore_failed", &s"cannot restore dependency file", &s"regenerate dependencies before rebuilding")
+	}
+	; Missing sidecars force regeneration, unlike a stale but complete rule.
+	&if %published {
+		; Never silently leave an incompatible dependency file behind.
+		&if icmp ne i32 &(@unlink(%path)), 0 {
+			@stage.error(&~items, &s"depfile_cleanup_failed", &s"cannot invalidate dependency file", &s"remove the stale dependency file before rebuilding")
+		}
+	}
+	&ret false
+}
+
+; Render and stage only after verified bitcode was successfully closed.
+define internal i1 @depfile.publish(&ref %Context ~ctx, ptr %name, ptr %output) {
+	%path = ~ctx.inputs.requests.depfile
+	; Reject protected destinations before creating any sidecar file.
+	&if !@depfile.allowed(&~ctx, %path, %output) {
+		&ret @stage.error(&~ctx.diagnostics, &s"invalid_depfile_path", &s"unsafe dependency destination", &s"choose a writable path separate from inputs, output and report")
+	}
+	~rule: %Buffer = zeroinitializer
+	~fallback: %Buffer = zeroinitializer
+	~temp: %Buffer = zeroinitializer
+	~backup: %Buffer = zeroinitializer
+	~ok: i1 = false
+	; Never stage a partial rule or an ambiguous Make word.
+	&if @depfile.render(&~ctx.inputs, @machine.string(%output), &~rule, &~fallback) {
+		%dest = @machine.string(%path)
+		~ready: i1 = @build.template(&~temp, %dest)
+		; Prepare both sibling names before writing any dependency bytes.
+		&if ~ready { ~ready = @build.template(&~backup, %dest) }
+		; Only complete templates are safe for mkstemp.
+		&if ~ready { ~ready = @depfile.stage(~temp.data, @buffer.view(&~rule)) }
+		; The commit worker consumes a successfully staged file on every outcome.
+		&if ~ready {
+			~ok = @depfile.commit(&~ctx.diagnostics, %name, %output, ~temp.data, %path, ~backup.data)
+		} &else {
+			; Both public names remain untouched after staging failure.
+			@stage.error(&~ctx.diagnostics, &s"depfile_write_failed", &s"cannot stage dependency file", &s"check available space and directory permissions")
+		}
+	} &else {
+		; Unsupported names must fail visibly instead of changing Make syntax.
+		@stage.error(&~ctx.diagnostics, &s"invalid_depfile_name", &s"cannot encode Make dependency rule", &s"use representable filenames without newlines or Make operators")
+	}
+	@buffer.destroy(&~backup)
+	@buffer.destroy(&~temp)
+	@buffer.destroy(&~fallback)
+	@buffer.destroy(&~rule)
+	&ret ~ok
+}

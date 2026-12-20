@@ -38,6 +38,7 @@ jobs:
       # Check the Linux monotonic clock and phase accounting without speed gates.
       - run: make test TEST=native_stats
       - run: make test TEST=native_machine_report
+      - run: make test TEST=native_depfile
 
   test:
     name: Test

@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Inputs, dependencies and embedded assets
 
-OS guards, input ownership and command reports are implemented. Asset discovery and dependency generation are planned. Keep the existing source IDs, scanner and independently navigable diagnostics. The input inventory covers files actually read by the front end. Track explicit link objects and archives separately by path without loading their bytes. System libraries, implicit SDK inputs and tool binaries are outside this inventory.
+OS guards, input ownership, command reports and native build depfiles are implemented. Asset discovery and Python depfiles are planned. Keep the existing source IDs, scanner and independently navigable diagnostics. The input inventory covers files actually read by the front end. Track explicit link objects and archives separately by path without loading their bytes. System libraries, implicit SDK inputs and tool binaries are outside this inventory.
 
 ## Host guards
 
@@ -62,13 +62,18 @@ An example input entry for a source also embedded as bytes follows. Source indic
 ```
 
 ```sh
-xllc build src/main.xlls -o build/main.o --depfile build/main.d
+build/xllc build src/xllc.xlls -o build/main.bc --depfile build/main.d
+# Planned for F3
 python3 bootstrap/xllc.py build src/xllc.xlls -o build/a.bc --depfile build/a.d
 ```
 
-Generate a Make rule for the actual output with the root first, loaded dependencies in discovery order and explicit link inputs. Deduplicate and include empty rules for non-root dependencies so removing an obsolete include can recover. Escape Make-sensitive characters including spaces, dollar signs and hashes. Diagnose unrepresentable names. Retain relevant requested aliases alongside canonical files for symlink tracking. Timestamp checks alone cannot guarantee detection of every symlink retarget or timestamp-preserving edit.
+Native `build` accepts one `--depfile PATH` before or after its source and output arguments. The first Make rule uses the literal `-o` destination. Prerequisites follow the successful input walk. Canonical files appear once in discovery order. A symlinked root keeps its requested spelling first, followed by its canonical path. Other distinct symlink spellings follow the canonical inputs visited so far, in encounter order. Relative includes use the canonical containing directory. Preserve a directory symlink followed by `..` because collapsing that pair can change the referent. Pure dot aliases without links add no extra entry. Inactive guards contribute nothing. Future embedded inputs share this inventory. Add explicit link inputs when supported.
 
-Python reuses its own ordered traversal for the supported source subset. This optional build sidecar is the approved G9 integration exception. No second parser, native seed, new command or Python embedding support. Compare both dependency inventories on shared roots. Replace Make’s broad source scan with optional .d inclusion for each generation. Keep the translator, selected root and relevant build tools as explicit prerequisites. Force regeneration if an existing output lacks its sidecar. Verify clean checkout, unrelated files, edits outside src, changed host root, added and removed includes and failure recovery.
+All prerequisites except the first have empty fallback rules, including a former root link target. Make can then rerun the recipe when an obsolete include disappears. Timestamp checks alone cannot detect every symlink retarget or timestamp-preserving edit.
+
+GNU Make words escape spaces and hashes with a backslash and double dollar signs. Percent signs are quoted on the target side. GNU Make 3.81 does not reliably match tabbed targets or preserve final prerequisite spaces. The writer rejects trailing spaces, ASCII control bytes below 32 (including tabs and newlines), backslashes, leading tildes, trailing ampersands and operators that could change rule interpretation, including colons, semicolons, pipes, equals signs, wildcards, brackets and parentheses. The depfile destination itself never enters the rule. Use a separate path from the primary output, inputs and any JSON report.
+
+In F3 Python will reuse its own ordered traversal for the supported source subset. This optional build sidecar is the approved G9 integration exception. No second parser, native seed, new command or Python embedding support. Compare both dependency inventories on shared roots. Replace Make’s broad source scan with optional .d inclusion for each generation. Keep the translator, selected root and relevant build tools as explicit prerequisites. Force regeneration if an existing output lacks its sidecar. Verify clean checkout, unrelated files, edits outside src, changed host root, added and removed includes and failure recovery.
 
 Stage depfiles only for successful full builds. Protect existing output on failure. Two independent renames cannot commit atomically together. Stage both first, retain the previous dependency file for rollback and publish the primary output last. If rollback fails invalidate the sidecar and force regeneration. Reject colliding output and sidecar paths.
 

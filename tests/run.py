@@ -3097,6 +3097,143 @@ def native_check():
 			sys.exit(f"native_check: wrong verifier report: {error}")
 
 
+def native_depfile():
+	"""Use the generated rules in GNU Make and exercise two-file publication failures."""
+	driver = (build / "xllc").resolve()
+	with tempfile.TemporaryDirectory(dir=build, prefix="dep #$ ") as folder:
+		root = Path(folder).resolve()
+		main = root / "main.xlls"
+		entry = root / "entry.xlls"
+		entry.symlink_to(main.name)
+		output = root / "result #$.bc"
+		deps = root / "graph.d"
+		report = root / "report.json"
+		sub = root / "nested"
+		sub.mkdir()
+		left = sub / "left.xlls"
+		leaf = root / "leaf #$% file.ll"
+		leaf.write_text("; leaf")
+		alias = root / "alias"
+		alias.symlink_to(leaf.name)
+		# Walking through a directory symlink before .. must preserve its actual parent.
+		(sub / "child").mkdir()
+		(root / "jump").symlink_to("nested/child")
+		other = {"darwin": "linux", "linux": "darwin"}[sys.platform]
+		active = root / f"{sys.platform}.ll"
+		active.write_text("; platform")
+		inactive = root / f"{other}.ll"
+		inactive.write_text("; inactive")
+		body = 'define i32 @main() {\n &ret 42\n}\n'
+		left.write_text(f'&include "../{leaf.name}"\n&include "../entry.xlls"\n')
+		main.write_text(f'&cfg(os="{other}") &include "{inactive.name}"\n'
+			'&include "jump/../left.xlls"\n&include "nested/left.xlls"\n'
+			f'&include "./{leaf.name}"\n&include "alias"\n&include "alias"\n'
+			f'&cfg(os="{sys.platform}") &include "{active.name}"\n' + body)
+
+		def run(*args):
+			"""Resolve all relative outputs and aliases in the isolated working directory."""
+			return subprocess.run([driver, *args], cwd=root, capture_output=True, timeout=30)
+
+		def word(path, target=False):
+			"""Spell each tested GNU Make escape independently of the native writer."""
+			name = str(path).replace("$", "$$").replace("#", "\\#").replace(" ", "\\ ")
+			return name.replace("%", "\\%") if target else name
+
+		def build_rule():
+			"""Regenerate both outputs and a distinct JSON report in one invocation."""
+			result = run("build", "--depfile", deps.name, entry.name, "-o", output.name, "--report", report)
+			if result.returncode or result.stderr or result.stdout or not output.read_bytes().startswith(b"BC"):
+				# A successful pair must retain normal silent build behavior.
+				sys.exit(f"native_depfile: unexpected build result: {result}")
+
+		def query(expected):
+			"""Run the actual Make parser, distinguishing stale targets from syntax errors."""
+			# Parent options such as -B must not force a current fixture to rebuild.
+			env = dict(os.environ, MAKEFLAGS="", MFLAGS="", GNUMAKEFLAGS="", MAKEFILES="")
+			result = subprocess.run(["make", "-q", "-f", "rules", output.name], cwd=root,
+				env=env, capture_output=True, timeout=15)
+			if result.returncode != expected:
+				# Status two usually means a broken escape or missing fallback rule.
+				sys.exit(f"native_depfile: expected make status {expected}: {result}, {deps.read_text()!r}")
+
+		build_rule()
+		paths = [entry.name, main, left, root / "jump/../left.xlls", leaf,
+			sub / "../entry.xlls", alias, active]
+		expected = word(output.name, True) + ": " + " ".join(map(word, paths)) + "\n"
+		expected += "".join(word(path, True) + ":\n" for path in paths[1:])
+		if deps.read_text() != expected:
+			# Include the original requested root first and every distinct link at its visit.
+			sys.exit(f"native_depfile: wrong order or escaping: {deps.read_text()!r} vs {expected!r}")
+		if [item["path"] for item in json.loads(report.read_bytes())["inputs"]] != list(map(str, (main, left, leaf, active))):
+			# Aliases do not introduce new snapshots or source IDs.
+			sys.exit("native_depfile: changed canonical inventory")
+		(root / "rules").write_text(f"include graph.d\n{word(output.name, True)}:\n\t@echo rebuild\n")
+		query(0)
+		future = output.stat().st_mtime + 10
+		os.utime(inactive, (future, future))
+		query(0)
+		os.utime(leaf, (future, future))
+		query(1)
+		# A stale graph must allow Make to rebuild after removing an obsolete include.
+		main.write_text(body)
+		leaf.unlink()
+		query(1)
+		build_rule()
+		query(0)
+		if word(leaf) in deps.read_text() or word(active) in deps.read_text():
+			# Regeneration replaces the entire inventory without carrying stale names.
+			sys.exit("native_depfile: stale dependency survived regeneration")
+
+		def reject(code, target=output, dep=deps, *extra):
+			"""Compare bytes and timestamps to detect replacement as well as truncation."""
+			def snapshot():
+				"""Include any leaked staging files in the tree comparison."""
+				return {p: (p.read_bytes(), p.stat().st_mtime_ns) if p.is_file() else None
+					for p in root.rglob("*")}
+			before = snapshot()
+			result = run("build", entry, "-o", target, "--depfile", dep, *extra)
+			if result.returncode != 1 or code not in result.stderr or snapshot() != before:
+				# Neither failure nor rollback can leave a newly published rule behind.
+				sys.exit(f"native_depfile: expected preserved outputs for {code!r}: {result}")
+
+		main.write_text('&include "missing"\n')
+		reject(b"unreadable_source")
+		main.write_text("invalid IR\n")
+		reject(b"llvm_rejected_ir")
+		main.write_text(body)
+		# A final rename over a directory symlink would cut off the whole subtree.
+		main.write_text('&include "jump/../left.xlls"\n' + body)
+		left.write_text("; nested")
+		reject(b"invalid_depfile_path", output, root / "jump")
+		reject(b"invalid_depfile_path", root / "jump", deps)
+		main.write_text(body)
+		reject(b"invalid_depfile_path", output, entry)
+		reject(b"invalid_depfile_path", output, "./" + output.name)
+		reject(b"invalid_depfile_path", output, deps, "--report", deps)
+		reject(b"depfile_write_failed", output, root / "absent/graph.d")
+		reject(b"depfile_write_failed", output, sub)
+		for name in ("bad\nname", "tab\tname", "trailing "):
+			# Make cannot represent these names reliably in a target position.
+			reject(b"invalid_depfile_name", name)
+		for name in ("tab\tname", "trailing "):
+			# The final prerequisite and its empty rule must agree on every byte.
+			(root / name).write_text("; invalid Make name")
+			main.write_text(f'&include "{name}"\n' + body)
+			reject(b"invalid_depfile_name")
+		main.write_text(body)
+		# Renaming regular bitcode over a directory fails after publishing the rule.
+		reject(b"output_publish_failed", sub, deps)
+		reject(b"output_publish_failed", sub, root / "new.d")
+		(root / "dangling").symlink_to("new.bc")
+		reject(b"invalid_depfile_path", root / "new.bc", root / "dangling")
+		for args in (["check", main, "--depfile", deps], ["build", main, "-o", output, "--depfile"],
+				["build", main, "-o", output, "--depfile", deps, "--depfile", deps]):
+			# Option errors precede all input and output activity.
+			if run(*args).returncode != 2:
+				# Only build with a single complete destination pair is supported.
+				sys.exit(f"native_depfile: accepted invalid arguments: {args}")
+
+
 def native_build():
 	"""Check same-directory publication, preservation on failure and executable bitcode."""
 	driver = (build / "xllc").resolve()
@@ -3819,7 +3956,7 @@ def main():
 		generic_reserve, generic_locals, generic_receivers, generic_storage, erased_errors, generic_collections,
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
-			constants, constants_errors, native_cli, native_stats, native_machine_report, native_check, native_build, native_str, native_storage, native_process, native_assembler, native_source,
+			constants, constants_errors, native_cli, native_stats, native_machine_report, native_check, native_depfile, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
 			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_allocation,

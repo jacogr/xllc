@@ -184,11 +184,20 @@ define private i1 @include.visit(&unpack %Inclusion %walk, %Span %site, %Str %di
 		@buffer.destroy(&~name)
 		&ret false
 	}
-	@buffer.destroy(&~name)
 	~canonical.len = @strlen(~canonical.data)
 	%before = %walk.files[].len
 	~id: i32
 	%status = @sources.load(%walk.files, %walk.inputs, ~canonical, %site, &~id)
+	~kept: i1 = true
+	; Depfiles also need aliases of already registered files, including cycles.
+	&if icmp ne ptr %walk.inputs[].requests.depfile, null {
+		&unpack %site
+		~after: i64 = %walk.inputs[].len
+		; A symlinked root must precede its replaceable canonical referent.
+		&if icmp eq i64 %site.start, %site.end { ~after = 0 }
+		~kept = @requests.keep(&%walk.inputs[].requests, &~name, ~canonical, ~after)
+	}
+	@buffer.destroy(&~name)
 	; An existing path can still fail while opening or reading.
 	&if icmp ne i32 %status, &File.Ok {
 		@include.unreadable(%walk.items, %site, ~canonical)
@@ -196,6 +205,8 @@ define private i1 @include.visit(&unpack %Inclusion %walk, %Span %site, %Str %di
 		&ret false
 	}
 	@free(~canonical.data)
+	; Allocation failure must never publish an incomplete dependency set.
+	&try ~kept
 	; Only new source registrations descend, including a data-only input's first use.
 	&if icmp eq i64 %walk.files[].len, %before { &ret true }
 	%id = zext i32 ~id to i64
