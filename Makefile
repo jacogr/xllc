@@ -10,7 +10,7 @@ SOURCES := $(shell find src -type f)
 # Homebrew clang can point at a stale Command Line Tools SDK.
 ifeq ($(shell uname -s),Darwin)
 SDKROOT ?= $(shell xcrun --show-sdk-path)
-LDFLAGS += -isysroot "$(SDKROOT)"
+LDFLAGS += -isysroot "$(SDKROOT)" --sysroot="$(SDKROOT)"
 endif
 
 build/xllc: build/xllc.bc
