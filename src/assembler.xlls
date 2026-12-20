@@ -5,11 +5,12 @@
 &include "lib/timing.xlls"
 
 ; Zero-initialize before first use. Both buffers survive until reuse or destruction.
-%Assembler.Result = &type { executable: %Buffer, process: %Process.Result, elapsed: %Duration, invoked: i1 }
+%Assembler.Result = &type { executable: %Buffer, selection: %Str, process: %Process.Result, elapsed: %Duration, invoked: i1 }
 
 ; Keep the exact attempted executable for later diagnostics, excluding its trailing NUL.
-define private i1 @assembler.resolve(&ref %Buffer ~path) {
+define internal i1 @tool.resolve(&ref %Buffer ~path, %Str %name, &ref %Str ~selection) {
 	~path.len = 0
+	~selection = &s"PATH"
 	%bin = @getenv(&"LLVM_BIN")
 	; An unset or empty directory leaves execvp to search PATH.
 	&if icmp ne ptr %bin, null {
@@ -18,6 +19,7 @@ define private i1 @assembler.resolve(&ref %Buffer ~path) {
 		~dir.len = @strlen(%bin)
 		; Retain the configured directory as one argument even when it contains spaces.
 		&if icmp ne i64 ~dir.len, 0 {
+			~selection = &s"LLVM_BIN"
 			; The environment storage remains borrowed.
 			&try @buffer.append(&~path, ~dir)
 			; Avoid adding a second slash to an already terminated directory.
@@ -27,8 +29,10 @@ define private i1 @assembler.resolve(&ref %Buffer ~path) {
 			}
 		}
 	}
-	; Reserve the terminator together with the executable name.
-	&try @buffer.append(&~path, &s"llvm-as\00")
+	; Each tool name is a single executable argument.
+	&try @buffer.append(&~path, %name)
+	; The sentinel is excluded from subsequent report views.
+	&try @buffer.append_byte(&~path, 0)
 	~path.len = sub i64 ~path.len, 1
 	&ret true
 }
@@ -78,7 +82,7 @@ define internal i1 @assembler.run(%Str %ir, i32 %output, i32 %clock, &ref %Assem
 	@process.reset(&~result.process)
 	~result.elapsed = zeroinitializer
 	; Resolve before acquiring the input stream so failures retain the attempted path.
-	&if !@assembler.resolve(&~result.executable) {
+	&if !@tool.resolve(&~result.executable, &s"llvm-as", &~result.selection) {
 		@process.fail(&~result.process, &ProcessOp.Resolve, &System.ENOMEM)
 		&ret false
 	}

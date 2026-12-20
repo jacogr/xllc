@@ -46,21 +46,28 @@ define private i1 @check.discard(&ref %Context ~ctx, &ref %Section ~ir) {
 }
 
 ; Never replace an existing source, including an included file or a canonical alias.
-define private i1 @build.destination(&ref %Context ~ctx, ptr %path) {
+define internal i1 @build.destination(&ref %Context ~ctx, ptr %path) {
+	; Without a depfile there is no later sidecar check for directory links.
+	&if icmp eq ptr ~ctx.inputs.requests.depfile, null {
+		; A rename over a directory symlink could hide the entire input tree.
+		&if !@sidecar.file(%path) {
+			&ret @stage.error(&~ctx.diagnostics, &s"output_open_failed", &s"unsafe build destination", &s"choose a regular output file")
+		}
+	}
 	~canonical: %Str
 	~canonical.data = @realpath(%path, null)
 	; A new file has no canonical path yet.
 	&if icmp eq ptr ~canonical.data, null {
 		; Other lookup failures cannot establish that the destination is safe.
 		&if icmp eq i32 &(@system.errno()), &System.ENOENT { &ret true }
-		&ret @stage.error(&~ctx.diagnostics, &s"output_open_failed", &s"cannot resolve bitcode destination", &s"check the destination directory and permissions")
+		&ret @stage.error(&~ctx.diagnostics, &s"output_open_failed", &s"cannot resolve build destination", &s"check the destination directory and permissions")
 	}
 	~canonical.len = @strlen(~canonical.data)
 	%id = @index.find(&~ctx.inputs.paths, ~canonical)
 	@free(~canonical.data)
 	; The input table contains every file used by this invocation.
 	&if icmp ne i64 %id, -1 {
-		&ret @stage.error(&~ctx.diagnostics, &s"output_is_source", &s"bitcode destination is a source file", &s"choose a separate output path")
+		&ret @stage.error(&~ctx.diagnostics, &s"output_is_source", &s"build destination is an input file", &s"choose a separate output path")
 	}
 	&ret true
 }

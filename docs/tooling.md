@@ -19,7 +19,7 @@ Expand one root and its included sources into a single module and assemble it wi
 
 ## Stage 2
 
-V4 retains the initial bitcode build contract. See the [native driver](driver.md) for subsequent executable builds, optimization and `--save-temps`. The following commands are the initial user and agent interface.
+The native build planner supports output selection and publishes verified O0 bitcode. See the [native driver](driver.md) for subsequent executable builds, optimization and `--save-temps`. The following commands are the initial user and agent interface.
 
 | Invocation | Contract |
 |---|---|
@@ -44,7 +44,7 @@ Use [`--stats`](driver.md#native-phase-timing) for phase timings and aggregate s
 
 ## Native bitcode builds
 
-Run `xllc build input.xlls -o output.bc` to publish the same module verified by `check`. The output path is required. The driver creates a private file beside the destination and passes its descriptor to `llvm-as`. Only after assembly, synchronization and close succeed does a single rename replace the destination. A failed build removes its pending file and preserves any earlier output. The driver rejects destinations that resolve to the root or an included source.
+Run `xllc build input.xlls -o output.bc` to publish the same module verified by `check`. Alternatively, use `xllc build input.xlls --emit=bc` to write `input.bc` in the working directory. Without a format or destination the planner selects an executable, which requires a later stage. See [output and tool selection](driver.md#output-and-tool-selection) for suffixes, optimization levels and Clang configuration. The driver creates a private file beside the destination and passes its descriptor to `llvm-as`. Only after assembly, synchronization and close succeed does a single rename replace the destination. A failed build removes its pending file and preserves any earlier output. The driver rejects destinations that resolve to any source or embedded input.
 
 ## Native verification
 

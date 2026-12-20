@@ -13,6 +13,12 @@ The shared compiler root selects the [host implementation](architecture.md#v1-ho
 
 ## Output and tool selection
 
+The [native build planner](../src/commands/driver.xlls) selects the output kind, optimization level and host driver. Currently only `bc` at `-O0` runs through publication. Other valid plans report `build_stage_unavailable` after input preparation, before starting any tools or creating a staging file. The examples below include later stages.
+
+Use `--emit=KIND` or `--emit KIND` once. Build options may appear before or after the single source argument. A filename such as `src/answer.v1.xlls` gives `answer.v1.bc` in the working directory with `--emit=bc`, or `answer.v1` with no options. A leading dot alone does not introduce an extension. An explicit format preserves an explicit output name verbatim.
+
+For plans requiring Clang, a nonempty `CLANG` supplies one executable name without shell processing. Otherwise a nonempty `LLVM_BIN` supplies the directory, falling back to `clang` on `PATH`. Darwin also records a nonempty `SDKROOT`. These selections appear in the unavailable-stage diagnostic data. The driver defers checking executable availability until the stage can run. Verified O0 bitcode only selects `llvm-as`.
+
 ```sh
 xllc build main.xlls -o main.bc
 xllc build main.xlls -O2 -o main.o
@@ -89,7 +95,7 @@ build/xllc build src/xllc.xlls -o build/compiler.bc --report build/translation.j
 
 The report is one UTF-8 JSON object. The command keeps its normal stdout, stderr and status when the report succeeds. Usage errors exit with status 2 before writing a report. A report failure adds `report_write_failed` on stderr and exits with status 1. Publication uses a private temporary file beside the requested destination and a final rename. Choose a separate writable file for the report. The compiler checks loaded sources, missing dependencies, command output and redirected standard streams. It follows dangling link chains and compares missing names inside a temporary private sibling directory so the filesystem determines case and Unicode equivalence. Linux stream checks use /proc/self/fd. Report failure leaves the command's publication outcome intact.
 
-- `version` is 1. `command`, `source` and optional `output` preserve argument spellings. Build and expand set `emit` to `bc` and `ll` respectively. `success` and `diagnostics` use the [command JSON contract](tooling.md). Failures include `failed_stage`.
+- `version` is 1. `command`, `source` and optional `output` preserve argument spellings. Build records the selected `emit`, `optimization` (for example `O0`) and explicit or derived `output`. Expand sets `emit` to `ll`. `success` and `diagnostics` use the [command JSON contract](tooling.md). Failures include `failed_stage`.
 - `sources_complete`, `hash_algorithm` and [ordered inputs](inputs.md#reports-and-make) describe the loaded prefix. Each optional `site` or `include_site` contains a source index and a half-open byte `range`. The root omits both.
 - `stats` contains `sources`, `declarations`, `memory`, the diagnostic count, `timing_ns` and, when available, `expansion`. The command timer stops before serialization. Only requested reports compute payload fingerprints and retain individual function records.
 - When expansion ran, `functions` lists committed definitions in order, even after recovery. Each row has a name, name location, byte counts for header, allocations, prologue, body and deferred literals, and counts of temporaries and labels. Deferred bytes belong to the module literal total.

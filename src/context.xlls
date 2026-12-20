@@ -73,6 +73,7 @@ define internal i32 @context.finish(&ref %Context ~ctx, i32 %status) {
 	%errors = icmp ne i64 ~ctx.diagnostics.len, 0
 	@buffer.destroy(&~out)
 	@free(~ctx.report.data)
+	@buffer.destroy(&~ctx.report.plan.clang)
 	@buffer.destroy(&~ctx.report.executable)
 	@diagnostics.destroy(&~ctx.diagnostics)
 	@module.destroy(&~ctx.module)
