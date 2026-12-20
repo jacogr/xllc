@@ -400,6 +400,11 @@ def native_str():
 	run_example("str", 0, "tests/native")
 
 
+def native_storage():
+	"""Check non-moving blocks, checked growth and owned byte storage."""
+	run_example("native_storage", 0, "tests/native")
+
+
 def native_cli():
 	"""Check the native driver's exit status and keep both output streams distinct."""
 	driver = build / "xllc"
@@ -425,7 +430,7 @@ def main():
 	count = 0
 	for test in (plain, assembly_error, scanner, scanner_lists, headers, variables, storage,
 			control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
-			constants, constants_errors, native_cli, native_str):
+			constants, constants_errors, native_cli, native_str, native_storage):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
 			continue

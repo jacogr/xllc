@@ -1,0 +1,63 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "array.xlls"
+&include "libc.xlls"
+&include "str.xlls"
+
+; Own a resizable byte allocation. No trailing zero is implied.
+%Buffer = &type { data: ptr(i8), len: i64, cap: i64 }
+
+; Borrow the initialized prefix only until the next mutation or destruction.
+define internal %Str @buffer.view(&ref %Buffer ~buf) {
+	~view: %Str
+	~view.data = ~buf.data
+	~view.len = ~buf.len
+	&ret ~view
+}
+
+; Grow before indexing because realloc may change the base address.
+define internal i1 @buffer.append_byte(&ref %Buffer ~buf, i8 %byte) {
+	; A failed reservation leaves both the content and length intact.
+	&try @array.reserve(&~buf.data, &~buf.cap, ~buf.len, 1, &sizeof(i8))
+	~buf.data[~buf.len] = %byte
+	~buf.len = add i64 ~buf.len, 1
+	&ret true
+}
+
+; Copy borrowed bytes that do not alias the buffer's allocation.
+define internal i1 @buffer.append(&ref %Buffer ~buf, &unpack %Str %text) {
+	; Empty views can have null data pointers unsuitable for memcpy.
+	&if icmp eq i64 %text.len, 0 { &ret true }
+	; Reserve the whole slice so failure cannot append a partial prefix.
+	&try @array.reserve(&~buf.data, &~buf.cap, ~buf.len, %text.len, &sizeof(i8))
+	@memcpy(&~buf.data[~buf.len], %text.data, %text.len)
+	~buf.len = add i64 ~buf.len, %text.len
+	&ret true
+}
+
+; Emit an unsigned 64-bit value in one append, using at most 20 digits.
+define internal i1 @buffer.append_decimal(&ref %Buffer ~buf, i64 ~value) {
+	~digits: [20 x i8]
+	~start: i64 = 20
+	; Generate least significant digits first, including one digit for zero.
+	&while true {
+		~start = sub i64 ~start, 1
+		%digit = trunc i64 &(urem i64 ~value, 10) to i8
+		~digits[~start] = add i8 %digit, '0'
+		~value = udiv i64 ~value, 10
+		; Stop once the most significant digit has been stored.
+		&if icmp eq i64 ~value, 0 { &break }
+	}
+	~text: %Str
+	~text.data = &~digits[~start]
+	~text.len = sub i64 20, ~start
+	&ret @buffer.append(&~buf, ~text)
+}
+
+; Release owned bytes and restore the reusable zero state.
+define internal void @buffer.destroy(&ref %Buffer ~buf) {
+	@free(~buf.data)
+	~buf = zeroinitializer
+	ret void
+}
