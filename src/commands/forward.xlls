@@ -42,8 +42,10 @@ define private i1 @forward.option(&unpack %Str %word) {
 	&try icmp eq i8 %word.data[0], '-'
 	; Output and input selectors also accept values joined directly to the option.
 	&if @forward.matches(%word, &s"-o --output -x --language --config --driver-mode -working-directory -filelist -force_load -dependency-file -serialize-diagnostics --serialize-diagnostics --dependency-file -fmodule-file= -include-pch", true) { &ret false }
+	; Informational actions can exit zero with help or completion text on the staged stdout.
+	&if @forward.matches(%word, &s"-help --help -autocomplete --autocomplete -version --version -print- --print- -dump --dump -ccc- --ccc- -module-file-info --module-file-info", true) { &ret false }
 	; Stop phase changes and stop-before-execution options in either driver.
-	&if @forward.matches(%word, &s"-- -c --compile -S --assemble -E --preprocess -r --relocatable -shared --shared -dynamiclib -bundle -dylib -staticlib -### --version -version -help --help", false) { &ret false }
+	&if @forward.matches(%word, &s"-- -c --compile -S --assemble -E --preprocess -r --relocatable -shared --shared -dynamiclib -bundle -dylib -staticlib -###", false) { &ret false }
 	&ret true
 }
 
@@ -90,7 +92,7 @@ define internal i1 @forward.allowed(%Str %word, i1 %link) {
 	; Both phases own their input and output selection.
 	&try @forward.option(%word)
 	; Escape hatches can replace the tool action or expand further arguments.
-	&if @forward.matches(%word, &s"-X -cc1 -mllvm -Wp, -Wa, -save-temps --save-temps -emit- --emit- -fsyntax-only -fdriver-only -rewrite- --analyze -analyze -print- --print- -dump -target --target -arch", true) { &ret false }
+	&if @forward.matches(%word, &s"-X -cc1 -mllvm -Wp, -Wa, -save-temps --save-temps -emit- --emit- -fsyntax-only -fdriver-only -rewrite- --analyze -analyze -target --target -arch", true) { &ret false }
 	; These flags select a different output kind or create auxiliary files.
 	&if @forward.matches(%word, &s"-O -M -flto -fembed-bitcode -ftime-trace -foptimization-record -fsave-optimization-record -fdiagnostics-serialization-file -fmodule-output -gen-reproducer --precompile -extract-api -fopenmp-targets -fplugin= -fpass-plugin=", true) { &ret false }
 	; A dangling option must never consume the next driver-owned argument.

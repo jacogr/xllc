@@ -4678,6 +4678,16 @@ os.execvp(os.environ["REAL_CLANG"], [os.environ["REAL_CLANG"], *sys.argv[1:]])
 		if quiet.returncode or quiet.stdout or quiet.stderr:
 			# Forwarding without verbose keeps normal streams silent.
 			sys.exit(f"native_forward: unexpected output: {quiet}")
+		obj = base / "quiet.o"
+		saved = obj.read_bytes()
+		for value in ("--help", "-help", "--help-hidden", "-help-hidden", "--autocomplete=-O",
+				"--version", "-dumpversion", "-print-target-triple", "-ccc-print-phases", "-module-file-info"):
+			# Check both active phases. A non-linking build alone would reject all link options.
+			invoke(src, "--clang-arg=" + value, "-o", obj, status=2)
+			invoke(src, "--link-arg=" + value, "-o", out, status=2)
+			if obj.read_bytes() != saved or out.read_bytes() != original:
+				# A successful help action must never publish its text as an artifact.
+				sys.exit(f"native_forward: informational action replaced output: {value}")
 
 
 def native_build():

@@ -71,7 +71,7 @@ xllc build main.xlls '--link-arg=-Wl,-rpath,/opt/example libs' -Llib -lhelpers -
 
 Compilation options follow the driver options in occurrence order. Link options keep their position relative to `--link-input`, `-L` and `-l` after the generated object. A phase must run to receive its options. For example, `-O0` bitcode rejects `--clang-arg` and an object build rejects `--link-arg`.
 
-Use trusted toolchain configuration. The [option checks](../src/commands/forward.xlls) reserve the input files, output path, optimization level and phase for xllc. Positional files, response files, options such as `-o`, `-x` and `-c`, indirect switches such as `-Xclang`, and linker output overrides such as `-Wl,-o,other` are usage errors. Supply objects with `--link-input`. These checks do not sandbox Clang or its linker.
+Use trusted toolchain configuration. The [option checks](../src/commands/forward.xlls) reserve the input files, output path, optimization level and phase for xllc. Positional files, response files, help and completion actions such as `--help-hidden` and `--autocomplete=`, options such as `-o`, `-x` and `-c`, indirect switches such as `-Xclang`, and linker output overrides such as `-Wl,-o,other` are usage errors. Supply objects with `--link-input`. These checks do not sandbox Clang or its linker.
 
 Add `--verbose` once to a build. Immediately before each tool launch the driver writes one JSON object with `stage` and `argv` to stderr. For example, a direct bitcode build using PATH prints a single line.
 
