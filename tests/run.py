@@ -2692,6 +2692,45 @@ exit 1
 			sys.exit(f"native_build: failed relative destination: {result}")
 
 
+def native_bootstrap():
+	"""Run the Make bootstrap with only source inputs and no prior build directory."""
+	with tempfile.TemporaryDirectory(dir=build, prefix="bootstrap ") as directory:
+		root = Path(directory).resolve()
+		shutil.copyfile("Makefile", root / "Makefile")
+		shutil.copytree("src", root / "src")
+		(root / "bootstrap").mkdir()
+		shutil.copyfile("bootstrap/xllc.py", root / "bootstrap/xllc.py")
+		# Record Python's actual invocation independently of Make's recipe echo.
+		probe = root / "python3"
+		probe.write_text("""#!/bin/sh
+# Record the bootstrap translation and delegate to the harness interpreter.
+printf '%s\\n' "$@" >> python.args
+exec "$INTERPRETER" "$@"
+""")
+		probe.chmod(0o755)
+		env = {**os.environ, "PATH": str(root) + os.pathsep + os.environ["PATH"], "INTERPRETER": sys.executable}
+		# The outer Make has already applied host SDK flags. Pass them through once.
+		args = ["make", "bootstrap", "COMPILER=build/absent", f"XLLC_ROOT={compiler_root}"]
+		if "LDFLAGS" in env:
+			# Command-line assignment prevents appending the SDK options a second time.
+			args.append("LDFLAGS=" + env["LDFLAGS"])
+		subprocess.run(args, cwd=root, env=env, check=True, timeout=120)
+		if (root / "python.args").read_text().splitlines() != [
+				"bootstrap/xllc.py", "build", str(compiler_root), "-o", "build/bootstrap/a.bc"]:
+			# B must use A's native build command without a second Python translation.
+			sys.exit("native_bootstrap: expected one Python translation for A")
+		for name in ("a", "b"):
+			# Both stages must leave linkable bitcode and a working executable.
+			driver = root / "build/bootstrap" / name
+			if not driver.with_suffix(".bc").stat().st_size:
+				# A successful link must not mask an empty intermediate artifact.
+				sys.exit(f"native_bootstrap: missing bitcode for {name}")
+			result = subprocess.run([driver, "--version"], cwd=root, capture_output=True, timeout=15)
+			if result.returncode or result.stderr or not result.stdout.startswith(b"xllc "):
+				# Exercise the linked compiler without running the separate fixpoint comparison.
+				sys.exit(f"native_bootstrap: invalid compiler {name}: {result}")
+
+
 def native_cli():
 	"""Check the native driver's exit status and keep both output streams distinct."""
 	driver = build / "xllc"
@@ -2746,7 +2785,7 @@ def main():
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
 			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals,
-			native_reproduction):
+			native_bootstrap, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
 			continue

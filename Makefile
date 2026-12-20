@@ -32,7 +32,15 @@ build/xllc.bc: Makefile bootstrap/xllc.py $(SOURCES)
 	mkdir -p build
 	python3 bootstrap/xllc.py build $(XLLC_ROOT) -o $@
 
-.PHONY: test clean
+.PHONY: bootstrap test clean
+
+# Rebuild both generations together so stale binaries or flags cannot seed a bootstrap.
+bootstrap: Makefile bootstrap/xllc.py $(SOURCES)
+	mkdir -p build/bootstrap
+	python3 bootstrap/xllc.py build "$(XLLC_ROOT)" -o build/bootstrap/a.bc
+	$(CLANG) $(LDFLAGS) build/bootstrap/a.bc -o build/bootstrap/a
+	build/bootstrap/a build "$(XLLC_ROOT)" -o build/bootstrap/b.bc
+	$(CLANG) $(LDFLAGS) build/bootstrap/b.bc -o build/bootstrap/b
 
 # Bootstrap-only filters should not require a native linker.
 ifeq ($(findstring $(TEST),native_cli native_check native_build native_inspect native_inspect_json native_expand native_expand_module native_expand_sections native_expand_bindings native_expand_scalar native_expand_operands native_expand_paths native_expand_fields native_expand_calls native_expand_conditionals native_expand_loops native_expand_literals),$(TEST))

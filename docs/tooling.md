@@ -156,12 +156,18 @@ Use one Makefile, the Python standard library, a matched LLVM toolchain and a na
 | `make` | Build intermediate A from the Stage 2 source through Python `build` and link the bitcode |
 | `make check` | Validate compiler source without native linking. With Python, build bitcode under `build/`. With an explicitly selected native compiler use its `check` command |
 | `make test` | Run the applicable fixtures for the selected compiler. Use `TEST=buffer` for a subset and `COMPILER=build/xllc` to select the native compiler |
-| `make bootstrap` | Use intermediate A to build final B and verify the [self-hosting comparison](implementation.md#stage-2--native-compiler) |
+| `make bootstrap` | Rebuild intermediate A with Python and use A to build final B |
 | `make clean` | Remove generated artifacts under `build/` |
 
 These are planned targets. Bring up `make test` with the first Python build path. Native targets depend on the existence of the Stage 2 source. Keep `make check` and the compiler CLI distinct. No Python `check` subcommand is needed.
 
 Pass only the selected host root to `build`. Keep conservative discovery until both translators support [Make depfiles](inputs.md#reports-and-make). S3 makes B the routine compiler and P0d adds optional `make bench`.
+
+### Source bootstrap
+
+Run `make bootstrap LLVM_BIN=/path/to/llvm/bin` from the repository root. Each invocation starts from source, even if `build/xllc` or earlier bootstrap artifacts exist. Python translates the selected host root once to `build/bootstrap/a.bc`. External Clang links `build/bootstrap/a`, which runs its native `build` on the same root to produce `build/bootstrap/b.bc`. Clang links the final compiler at `build/bootstrap/b`. Both links use the same `CLANG` and `LDFLAGS`.
+
+Run `make test TEST=native_bootstrap` to exercise this path without an existing compiler. The [external reproduction test](#native-expansion-reproduction) remains independent. The [native fixpoint comparison](implementation.md#stage-2--native-compiler) is scheduled for S2.
 
 ## Shared tests
 
