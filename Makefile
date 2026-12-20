@@ -13,6 +13,9 @@ SDKROOT ?= $(shell xcrun --show-sdk-path)
 LDFLAGS += -isysroot "$(SDKROOT)" --sysroot="$(SDKROOT)"
 endif
 
+# Both native generations use the same driver and SDK flags as Make.
+export CLANG LDFLAGS
+
 build/xllc: build/xllc.bc
 	$(CLANG) $(LDFLAGS) $< -o $@
 
@@ -28,7 +31,7 @@ test: build/xllc
 endif
 
 test:
-	python3 tests/run.py
+	python3 -B tests/run.py
 
 clean:
 	rm -rf build

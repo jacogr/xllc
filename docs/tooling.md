@@ -157,3 +157,11 @@ One dependency-free `tests/run.py` invokes the selected compiler's `build` comma
 Share valid bootstrap programs and execution checks. Test basic driver and assembler failure propagation separately. Do not require Python to validate arbitrary native LLVM mixtures or reject every invalid XLLC input. Stage 2 owns broader compatibility and negative cases. Follow the [comment requirements](architecture.md#code-comments) in the runner and fixtures.
 
 Routine tests cover the contract and observed regressions. Use selected disassembly, optimization and cross-version checks when they address a specific risk. Keep the self-hosting comparison separate. Avoid snapshots of unrelated formatting or incidental temporary names.
+
+## Native expansion reproduction
+
+Run `make test TEST=native_reproduction LLVM_BIN=/path/to/llvm/bin` with a matched toolchain. The test also runs in the full suite. It builds intermediate A with the Python bootstrap and links it with `CLANG` and `LDFLAGS`. A expands `src/xllc.xlls`. External `llvm-as` and the same linker driver produce B. B expands the same root, and the test compares the two LLVM modules byte for byte. Neither native executable needs a build or check command.
+
+Inspect `build/reproduction/a.ll` and `b.ll` at the reported first differing byte if the comparison fails. A successful run writes `build/reproduction/record.json` with the revision when available, source hashes in include order, tool versions, target, commands and fixture results. The two `.link.log` files retain linker versions. Run each toolchain separately and save the directory before switching versions.
+
+The shared execution fixtures compare exit status, stdout and stderr with Stage 1. The headers fixture requires assembly only. The storage test exercises explicit pointer slot references, and a negative fixture checks that a nested pointer mismatch still fails. Generic bootstrap pilots remain outside this comparison.

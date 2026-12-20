@@ -28,6 +28,8 @@ define internal i1 @array.bytes(i64 %count, i64 %stride, &ref i64 ~bytes) {
 
 ; Reserve extra elements without publishing a new length. Reacquire addresses
 ; after success. On failure the caller still owns the original allocation.
+; Callers with a typed data field use a local &ref to view its slot as ptr.
+; The slot stays in the owner even when realloc moves the elements.
 define internal i1 @array.reserve(&ref ptr ~data, &ref i64 ~cap, i64 %len, i64 %extra, i64 %stride) {
 	; Reject inconsistent metadata before trusting the spare capacity.
 	&try icmp ule i64 %len, ~cap

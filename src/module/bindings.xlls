@@ -40,8 +40,9 @@ define internal i1 @bindings.add(&ref %Bindings ~bindings, &ref %Diagnostics ~it
 	&if icmp ne ptr ~old, null {
 		&ret @resolve.conflict(&~items, %site, ~old[].site, &s"duplicate_binding", &s"mutable binding already active", &s"choose a different mutable name")
 	}
+	&ref ~slot_ptr: ptr = &~bindings.data
 	; Append only after the address and its object annotation are stable.
-	&try @array.reserve(&~bindings.data, &~bindings.cap, ~bindings.len, 1, &sizeof(%Binding))
+	&try @array.reserve(&~slot_ptr, &~bindings.cap, ~bindings.len, 1, &sizeof(%Binding))
 	~bindings.data[~bindings.len].name = %name
 	~bindings.data[~bindings.len].storage = %storage
 	~bindings.data[~bindings.len].site = %site
@@ -85,8 +86,9 @@ define internal i1 @definitions.add(&ref %Definitions ~defs, &ref %Diagnostics ~
 		; Leave ordinary duplicate SSA definitions to the verifier.
 		&ret true
 	}
+	&ref ~slot_ptr: ptr = &~defs.data
 	; Growth invalidates table pointers but never the borrowed type or key.
-	&try @array.reserve(&~defs.data, &~defs.cap, ~defs.len, 1, &sizeof(%Definition))
+	&try @array.reserve(&~slot_ptr, &~defs.cap, ~defs.len, 1, &sizeof(%Definition))
 	~defs.data[~defs.len].key = %key
 	~defs.data[~defs.len].typ = %typ
 	~defs.data[~defs.len].site = %site

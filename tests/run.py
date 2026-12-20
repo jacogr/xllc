@@ -9,6 +9,8 @@ import runpy
 import subprocess
 import sys
 
+from reproduction import native_reproduction
+
 
 compiler = os.environ.get("COMPILER", "bootstrap/xllc.py")
 llvm = Path(os.environ.get("LLVM_BIN", ""))
@@ -2411,7 +2413,8 @@ def main():
 			constants, constants_errors, native_cli, native_str, native_storage, native_process, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals):
+			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals,
+			native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
 			continue

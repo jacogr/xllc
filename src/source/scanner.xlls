@@ -86,8 +86,9 @@ define private i1 @scanner.punctuation(&ref %Scanner ~scan, &ref %Token ~token, 
 	%expected = @scanner.closer(%byte)
 	; Reserve stack storage before exposing the new nesting depth.
 	&if icmp ne i8 %expected, 0 {
+		&ref ~slot_ptr: ptr = &~scan.stack
 		; Retain the old stack on allocation failure.
-		&try @array.reserve(&~scan.stack, &~scan.cap, ~scan.depth, 1, &sizeof(%Scanner.Delimiter))
+		&try @array.reserve(&~slot_ptr, &~scan.cap, ~scan.depth, 1, &sizeof(%Scanner.Delimiter))
 		~scan.stack[~scan.depth].span = ~token.span
 		~scan.stack[~scan.depth].expected = %expected
 		~scan.depth = add i64 ~scan.depth, 1
