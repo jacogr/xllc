@@ -46,6 +46,7 @@ jobs:
       - run: make test TEST=native_workspace
       - run: make test TEST=native_optimized
       - run: make test TEST=native_codegen
+      - run: make test TEST=native_link
 
   test:
     name: Test

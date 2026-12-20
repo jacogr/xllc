@@ -5,7 +5,7 @@
 &include "stage.xlls"
 &include "depfile.xlls"
 &include "workspace.xlls"
-&include "clang.xlls"
+&include "link.xlls"
 
 ; Keep verification independent of publication. The caller owns the output descriptor.
 define internal i1 @verify.run(&ref %Context ~ctx, &ref %Section ~ir, i32 %fd) {
@@ -26,6 +26,7 @@ define internal i1 @verify.run(&ref %Context ~ctx, &ref %Section ~ir, i32 %fd) {
 		~tool.output = &s"/dev/null"
 		; Only builds retain the assembled bytes.
 		&if icmp ne ptr ~ctx.report.output, null { ~tool.output = &s"staged_bitcode" }
+		~tool.argv = &~tool.local[0]
 		~tool.argv[0] = ~ctx.report.executable.data
 		~tool.argv[1] = &"-o"
 		~tool.argv[2] = &"-"
@@ -175,6 +176,12 @@ define private i1 @build.run(&ref %Context ~ctx, &ref %Section ~ir, ptr(i8) %pat
 		; No publication is permitted until the second artifact has closed.
 		&try @clang.compile(&~ctx)
 		~final = &~space.compiled
+		; Executables retain the compiled object for a separate Clang invocation.
+		&if @str.equal(~ctx.report.plan.emit, &s"exe") {
+			; Never commit an incomplete or non-executable link result.
+			&try @link.run(&~ctx)
+			~final = &~space.linked
+		}
 	}
 	~ctx.report.stage = &s"publish"
 	%start = @system.monotonic_ns(~ctx.timing.clock)

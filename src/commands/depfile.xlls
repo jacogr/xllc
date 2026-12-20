@@ -163,7 +163,7 @@ define private i1 @depfile.commit(&ref %Diagnostics ~items, ptr %name, ptr %outp
 			}
 			&ret true
 		}
-		@stage.error(&~items, &s"output_publish_failed", &s"cannot publish verified bitcode", &s"check the destination path and permissions")
+		@stage.error(&~items, &s"output_publish_failed", &s"cannot publish build output", &s"check the destination path and permissions")
 	} &else {
 		; The pending entry still belongs to this invocation.
 		@unlink(%temp)

@@ -10,13 +10,13 @@
 	body: i64, literal_bytes: i64, temporaries: i64, labels: i64
 }
 ; Build planning is separate from the record of actual tool invocations.
-%BuildPlan = &type { emit: %Str, optimization: %Str, level: ptr(i8), clang: %Buffer, selection: %Str, sdk: %Str }
+%BuildPlan = &type { emit: %Str, optimization: %Str, level: ptr(i8), clang: %Buffer, selection: %Str, sdk: %Str, links: ptr(ptr(i8)), linkCount: i64 }
 ; Only owned paths may be removed. The complete name may still be prospective.
 %Artifact = &type { owned: ptr(i8), complete: ptr(i8) }
-%Workspace = &type { save: i1, created: i1, finished: i1, directory: %Buffer, expanded: %Artifact, assembled: %Artifact, compiled: %Artifact, product: %Str, published: i1 }
+%Workspace = &type { save: i1, created: i1, finished: i1, directory: %Buffer, expanded: %Artifact, assembled: %Artifact, compiled: %Artifact, linked: %Artifact, product: %Str, published: i1 }
 ; Arguments borrow invocation-lifetime strings. Count excludes the null terminator.
 %Invocation = &type {
-	stage: %Str, input: %Str, output: %Str, argv: [12 x ptr], count: i64,
+	stage: %Str, input: %Str, output: %Str, local: [12 x ptr], argv: ptr(ptr), count: i64,
 	kind: i32, code: i32, operation: i32
 }
 %RunReport = &type {
@@ -24,7 +24,7 @@
 	plan: %BuildPlan,
 	path: ptr(i8), command: ptr(i8), source: ptr(i8), output: ptr(i8),
 	complete: i1, stage: %Str, data: ptr(%FunctionStats), len: i64, cap: i64, failed: i1,
-	executable: %Buffer, assemble: %Invocation, compile: %Invocation
+	executable: %Buffer, assemble: %Invocation, compile: %Invocation, link: %Invocation
 }
 
 ; Aggregate fields are owned numbers. No source or worker pointers survive cleanup.

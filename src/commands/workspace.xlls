@@ -102,6 +102,11 @@ define internal i1 @workspace.seal(&ref %Context ~ctx, &ref %Artifact ~file, i32
 	&if icmp ne i32 %closed, 0 {
 		&ret @stage.error(&~ctx.diagnostics, &s"output_write_failed", &s"cannot close staged artifact", &s"check the destination filesystem")
 	}
+	&ret @workspace.promote(&~ctx, &~file)
+}
+
+; Both descriptor writers and the path-based linker close before promotion.
+define internal i1 @workspace.promote(&ref %Context ~ctx, &ref %Artifact ~file) {
 	; Refuse an occupied final name even after a successful tool exit.
 	&if !@workspace.move(~file.owned, ~file.complete) {
 		&ret @stage.error(&~ctx.diagnostics, &s"output_publish_failed", &s"cannot complete staged artifact", &s"check the workspace directory")
@@ -152,6 +157,7 @@ define internal i1 @workspace.finish(&ref %Context ~ctx) {
 	~space.finished = true
 	; Retained artifacts survive success, failed tools and publication errors.
 	&if ~space.save { &ret true }
+	%linked = @workspace.remove(&~space.linked)
 	%compiled = @workspace.remove(&~space.compiled)
 	%assembled = @workspace.remove(&~space.assembled)
 	%expanded = @workspace.remove(&~space.expanded)
@@ -163,7 +169,7 @@ define internal i1 @workspace.finish(&ref %Context ~ctx) {
 	}
 	~space.created = false
 	; Report unlink errors even when the directory became empty independently.
-	&if xor i1 &(and i1 %compiled, &(and i1 %assembled, %expanded)), true {
+	&if xor i1 &(and i1 &(and i1 %linked, %compiled), &(and i1 %assembled, %expanded)), true {
 		&ret @stage.error(&~ctx.diagnostics, &s"output_cleanup_failed", &s"cannot remove staged artifact", &s"check the destination directory")
 	}
 	&ret true

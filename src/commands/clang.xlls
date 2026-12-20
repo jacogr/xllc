@@ -41,6 +41,7 @@ define private void @clang.arg(&ref %Invocation ~tool, ptr %arg) {
 
 ; At most eleven arguments including the optional LLVM flag and SDK pair.
 define private void @clang.arguments(&ref %Invocation ~tool, &ref %BuildPlan ~plan, i1 %text) {
+	~tool.argv = &~tool.local[0]
 	~tool.input = &s"assembled_bitcode"
 	@clang.arg(&~tool, ~plan.clang.data)
 	@clang.arg(&~tool, &"-x")
@@ -67,7 +68,7 @@ define private void @clang.arguments(&ref %Invocation ~tool, &ref %BuildPlan ~pl
 }
 
 ; Clang reads bitcode, so its stderr has no direct mapping to expanded source lines.
-define private i1 @clang.outcome(&ref %Context ~ctx, &ref %Process.Result ~result) {
+define internal i1 @clang.outcome(&ref %Context ~ctx, &ref %Process.Result ~result) {
 	%normal = icmp eq i32 ~result.kind, &Process.Exited
 	; Warnings alone do not reject a completed process.
 	&if and i1 %normal, &(icmp eq i32 ~result.code, 0) { &ret true }
@@ -76,6 +77,8 @@ define private i1 @clang.outcome(&ref %Context ~ctx, &ref %Process.Result ~resul
 	~item.unlocated = true
 	~item.message = @buffer.view(&~result.stderr)
 	~item.help = &s"check CLANG, LLVM_BIN or PATH and LLVM version compatibility"
+	; Link errors commonly identify a missing library or unresolved symbol.
+	&if @str.equal(~ctx.report.stage, &s"link") { ~item.help = &s"check Clang, SDKROOT and the ordered link inputs" }
 	@diagnostic.string(&~item, &s"executable", @buffer.view(&~plan.clang))
 	@diagnostic.string(&~item, &s"selection", ~plan.selection)
 	@diagnostic.string(&~item, &s"stage", ~ctx.report.stage)
@@ -162,8 +165,8 @@ define internal i1 @clang.compile(&ref %Context ~ctx) {
 		~space.product = &s"assembly"
 		~partial = &s"/compiled.s.partial"
 		~complete = &s"/compiled.s"
-	} &elif @str.equal(~ctx.report.plan.emit, &s"obj") {
-		; Object files are relocatable and require no link invocation.
+	} &elif or i1 &(@str.equal(~ctx.report.plan.emit, &s"obj")), &(@str.equal(~ctx.report.plan.emit, &s"exe")) {
+		; Executable builds pass this relocatable object to the linker.
 		~tool.stage = &s"codegen"
 		~tool.output = &s"staged_object"
 		~space.product = &s"object"

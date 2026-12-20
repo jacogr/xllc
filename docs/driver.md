@@ -13,11 +13,11 @@ The shared compiler root selects the [host implementation](architecture.md#v1-ho
 
 ## Output and tool selection
 
-The [native build planner](../src/commands/driver.xlls) selects the output kind, optimization level and host driver. The formats `bc`, `ll`, `asm` and `obj` support all six optimization levels. An executable plan reports `build_stage_unavailable` after input preparation, before starting any tools or creating a staging file. The examples below include later stages.
+The [native build planner](../src/commands/driver.xlls) selects the output kind, optimization level and host driver. All five formats support all six optimization levels. The default executable build runs the assembler, Clang code generation and a separate Clang link.
 
 Use `--emit=KIND` or `--emit KIND` once. Build options may appear before or after the single source argument. A filename such as `src/answer.v1.xlls` gives `answer.v1.bc` in the working directory with `--emit=bc`, or `answer.v1` with no options. A leading dot alone does not introduce an extension. An explicit format preserves an explicit output name verbatim.
 
-For plans requiring Clang, a nonempty `CLANG` supplies one executable name without shell processing. Otherwise a nonempty `LLVM_BIN` supplies the directory, falling back to `clang` on `PATH`. Darwin also records a nonempty `SDKROOT`. These selections appear in the unavailable-stage diagnostic data. The driver defers checking executable availability until the stage can run. Verified O0 bitcode only selects `llvm-as`.
+For plans requiring Clang, a nonempty `CLANG` supplies one executable name without shell processing. Otherwise a nonempty `LLVM_BIN` supplies the directory, falling back to `clang` on `PATH`. On Darwin, set `SDKROOT="$(xcrun --show-sdk-path)"` if Clang needs an explicit SDK. Compilation uses `-isysroot` and linking uses both `-isysroot` and `--sysroot=` to match Make. The driver defers checking executable availability until the stage can run. Verified O0 bitcode only selects `llvm-as`.
 
 ```sh
 xllc build main.xlls -o main.bc
@@ -25,7 +25,7 @@ xllc build main.xlls -O2 -o main.bc --report result.json
 xllc build main.xlls -Os -o main.ll --save-temps
 xllc build main.xlls -O2 -o main.o
 xllc build main.xlls -O2 --link-input support.o -Llib -lfoo -o main
-xllc build main.xlls --emit=exe -o application.bin --verbose --save-temps
+xllc build main.xlls --emit=exe -o application.bin --save-temps
 ```
 
 An explicit `--emit` wins. Otherwise infer from the destination. With no destination, derive the basename in the working directory and append the selected suffix, defaulting to executable. Reject unknown suffixes without an explicit format, unsupported targets and accidental input/output collisions. Keep existing `expand` for the authored raw expansion without external tools.
@@ -51,7 +51,16 @@ clang main.o -o main
 
 Default to `-O0`. Accept -O1, -O2, -O3, -Os and -Oz. Forward to the target-aware Clang compilation step. Check host layout before layout-dependent optimization, particularly on padded records. No separate opt or llc dependency. Use a named .bc input or explicitly select IR for temporary names. Keep host selection consistent with Make, respect a CLANG override, then LLVM_BIN and PATH and the configured SDK. Leave startup objects, system libraries and linker selection to Clang. Defer cross-compilation, shared and static library outputs, LTO, sanitizers, debug generation, profiles, custom passes and object caching.
 
-Accept one root. Retain the order of `--link-input PATH`, `-Lpath` and `-lname` after the generated object. Forward repeated `--clang-arg=ARG` during compilation and `--link-arg=ARG` to the Clang link driver. Each occurrence supplies one argument, with no shell or word splitting. Advanced flags are trusted configuration. Protect driver-owned output paths, phase selection and inputs. Print unambiguous invocations to stderr with `--verbose`. Rendering is separate from execution. Keep the driver layer responsible for argument vectors, process diagnostics and staging.
+The [link stage](../src/commands/link.xlls) passes the generated object first, then each `--link-input PATH`, `-Lpath` and `-lname` in command-line order, including repetitions. Use joined library names and search directories. Quote paths containing spaces. Prefix a filename starting with `-` or `@` with `./` so it cannot be interpreted as a driver option or response file. Relative paths resolve in the command working directory. Link arguments require executable output.
+
+An explicit object or archive joins the [input and depfile inventory](inputs.md#reports-and-make). Library search stays with the host linker. For example, when `support.o` calls a function in `libhelpers.a`, put the library after the object.
+
+```sh
+xllc build main.xlls --link-input support.o -Llib -lhelpers -o main
+xllc build main.xlls --link-input support.o --link-input lib/libhelpers.a -o main
+```
+
+D6 will forward repeated `--clang-arg=ARG` during compilation and `--link-arg=ARG` to the Clang link driver. Each occurrence supplies one argument, with no shell or word splitting. Advanced flags are trusted configuration. Protect driver-owned output paths, phase selection and inputs. Print unambiguous invocations to stderr with `--verbose`. Rendering is separate from execution. Keep the driver layer responsible for argument vectors, process diagnostics and staging.
 
 C4b adds [catalogue link requirements](bindings.md#linking-and-provenance) after D5. Keep them structured through reporting and consume them only at the final link.
 
@@ -61,9 +70,9 @@ C4b adds [catalogue link requirements](bindings.md#linking-and-provenance) after
 xllc build main.xlls -o main.bc --save-temps --report result.json
 ```
 
-Native builds stage in a [private workspace](../src/commands/workspace.xlls) named `.xllc-XXXXXX` beside the destination. With `--save-temps`, stderr identifies the directory as soon as it is created. If the notice fails, the driver stops before starting a tool or replacing either public file. Private staging uses same-directory hard links to claim unoccupied names without overwriting unexpected files. A complete expansion is saved as `expanded.ll`. The assembler writes to `assembled.bc.partial`. Successful verification, synchronization and close promote it to `assembled.bc`. When Clang runs, it leaves that module intact and writes `optimized.bc.partial`, `optimized.ll.partial`, `compiled.s.partial` or `compiled.o.partial`. The driver removes the partial suffix after successful emission, synchronization and close. Publication moves only the final artifact to the destination. A failed rename leaves the completed artifact in the saved workspace.
+Native builds stage in a [private workspace](../src/commands/workspace.xlls) named `.xllc-XXXXXX` beside the destination. With `--save-temps`, stderr identifies the directory as soon as it is created. If the notice fails, the driver stops before starting a tool or replacing either public file. Private staging uses same-directory hard links to claim unoccupied names without overwriting unexpected files. A complete expansion is saved as `expanded.ll`. The assembler writes to `assembled.bc.partial`. Successful verification, synchronization and close promote it to `assembled.bc`. When Clang runs, it leaves that module intact and writes `optimized.bc.partial`, `optimized.ll.partial`, `compiled.s.partial` or `compiled.o.partial`. The driver removes the partial suffix after successful emission, synchronization and close. An executable build keeps `compiled.o` and links to `linked.partial`. The driver reopens the linker result, checks for a nonempty executable, synchronizes it and promotes it to `linked`. Publication moves only the final artifact to the destination, preserving the linker’s permissions. A failed rename leaves the completed artifact in the saved workspace.
 
-With an explicit report, `workspace` identifies the retained directory and `artifacts.expanded`, `artifacts.assembled`, `artifacts.optimized`, `artifacts.assembly` and `artifacts.object` identify files actually created. Paths use the command working directory as their base, including relative output names. A failed stage keeps the `.partial` suffix. Failures before expansion can leave an empty directory and an empty artifact map. Automatic `build.json` and tool stream retention are planned for D7.
+With an explicit report, `workspace` identifies the retained directory and `artifacts.expanded`, `artifacts.assembled`, `artifacts.optimized`, `artifacts.assembly`, `artifacts.object` and `artifacts.executable` identify files actually created. Paths use the command working directory as their base, including relative output names. An incomplete file keeps the `.partial` suffix. A linker that deletes its failed output leaves no executable entry. Failures before expansion can leave an empty directory and an empty artifact map. Automatic `build.json` and tool stream retention are planned for D7.
 
 Without retention, the driver moves completed bitcode to an exclusive sibling staging name and removes the workspace before publishing the Make rule or primary output. If an unexpected entry prevents directory removal, the driver reports its location and leaves the entry and both prior destinations intact.
 
@@ -122,7 +131,7 @@ The report is one UTF-8 JSON object. The command keeps its normal stdout, stderr
 - `sources_complete`, `hash_algorithm` and [ordered inputs](inputs.md#reports-and-make) describe the loaded prefix. Each optional `site` or `include_site` contains a source index and a half-open byte `range`. The root omits both.
 - `stats` contains `sources`, `declarations`, `memory`, the diagnostic count, `timing_ns` and, when available, `expansion`. The command timer stops before serialization. Only requested reports compute payload fingerprints and retain individual function records.
 - When expansion ran, `functions` lists committed definitions in order, even after recovery. Each row has a name, name location, byte counts for header, allocations, prologue, body and deferred literals, and counts of temporaries and labels. Deferred bytes belong to the module literal total.
-- `invocations` is empty until a tool is attempted. The `assemble` stage precedes any `optimize` or `codegen` attempt. Each attempt records the working directory when available, argv, stage, duration when measured and exactly one process outcome. An outcome uses `exit_code`, `signal` or the same numeric `operation` and `errno` as the process diagnostics. The assembler reads `expanded_ir` and writes `staged_bitcode` or `/dev/null`. Clang reads `assembled_bitcode` and writes `staged_ir`, `staged_bitcode`, `staged_assembly` or `staged_object`. Both use `captured` for stderr. These describe redirection. The current driver retains no stream files.
+- `invocations` is empty until a tool is attempted. The `assemble` stage precedes any `optimize` or `codegen` attempt. Each attempt records the working directory when available, argv, stage, duration when measured and exactly one process outcome. An outcome uses `exit_code`, `signal` or the same numeric `operation` and `errno` as the process diagnostics. The assembler reads `expanded_ir` and writes `staged_bitcode` or `/dev/null`. Clang reads `assembled_bitcode` and writes `staged_ir`, `staged_bitcode`, `staged_assembly` or `staged_object`. The separate `link` invocation uses named files in argv and redirects stdin and stdout to `/dev/null`. All stages use `captured` for stderr. These describe redirection. The current driver retains no stream files.
 
 ## Native phase timing
 
@@ -140,6 +149,7 @@ The summary follows ordinary diagnostics. Each measured phase shows nanoseconds,
 | `assemble` | Run the llvm-as process, including launch, wait and stderr capture |
 | `optimize` | Run Clang to emit LLVM text or optimized bitcode, including launch, wait and stderr capture |
 | `codegen` | Run Clang to generate host assembly or a relocatable object, including optimization, launch, wait and stderr capture |
+| `link` | Run the Clang link driver on the generated object and ordered inputs, including launch, wait and stderr capture |
 | `publish` | Write expanded text or commit the completed build artifact and optional depfile |
 
 ### Reading the aggregate counters

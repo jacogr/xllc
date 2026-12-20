@@ -3987,30 +3987,17 @@ def native_driver():
 		verified("literal.bc", "-O0", source, "-o", "literal.bc")
 		verified("--stats", source, "-o", "--stats", "--emit=bc")
 
-		def unavailable(kind, output, *args, level="O0", selection="CLANG", executable=missing, **env):
-			"""A planned tool is diagnostic context and must never appear as an invocation."""
-			target = base / output
-			target.write_bytes(b"untouched")
-			doc = run(*args, status=1, **env)
-			error, = doc["diagnostics"]
-			facts = error["data"]
-			if (doc["invocations"] or error["code"] != "build_stage_unavailable" or doc["emit"] != kind
-					or doc["output"] != output or doc["optimization"] != level or target.read_bytes() != b"untouched"
-					or doc["failed_stage"] != "link"
-					or facts["executable"] != executable or facts["selection"] != selection
-					or facts.get("sdkroot") != (sdk if sys.platform == "darwin" else None)):
-				# Selection must be literal and independent of tool availability.
-				sys.exit(f"native_driver: unexpected plan: {doc}")
-
-		unavailable("exe", "answer.v1", source)
-		unavailable("exe", "answer.v1", "--emit=exe", source)
-		unavailable("exe", "source.dir/other", source, "-o", "source.dir/other")
-		unavailable("exe", "overridden.bc", source, "-o", "overridden.bc", "--emit=exe")
-		unavailable("exe", "object.bin", "--emit=exe", source, "-o", "object.bin", CLANG="",
-			LLVM_BIN="tools dir/", selection="LLVM_BIN", executable="tools dir/clang")
-		unavailable("exe", "text.s", "--emit=exe", source, "-o", "text.s", CLANG="", LLVM_BIN="", PATH="",
-			selection="PATH", executable="clang")
-		for args, code in ((["-o", "bad.bin"], b"unknown_output_suffix"), (["--emit=so"], b"invalid_emit"),
+		doc = run(source, status=1)
+		if (doc["output"] != "answer.v1" or doc["emit"] != "exe" or doc["failed_stage"] != "codegen"
+				or [t["stage"] for t in doc["invocations"]] != ["assemble", "codegen"]
+				or doc["diagnostics"][0]["data"]["executable"] != missing or (base / "answer.v1").exists()):
+			# Default executable planning must stop before linking if Clang cannot run.
+			sys.exit(f"native_driver: wrong default build: {doc}")
+		for args, code in ((["-o", "bad.bin"], b"unknown_output_suffix"),
+				(["--link-input"], b"invalid_link_input"), (["--link-input", ""], b"invalid_link_input"),
+				(["--link-input", "--report"], b"invalid_link_input"), (["--link-input", "@args"], b"invalid_link_input"),
+				(["-L"], b"invalid_link_option"), (["-l"], b"invalid_link_option"),
+				(["--emit=bc", "-lfoo"], b"unexpected_link_input"), (["--emit=so"], b"invalid_emit"),
 				(["--emit="], b"invalid_emit"), (["--emit", "bc", "--emit=ll"], b"invalid_emit"),
 				(["-O4"], b"invalid_optimization"), (["-Os", "-Oz"], b"invalid_optimization"),
 				(["--target=other"], b"unknown_option"), (["-o", ""], b"invalid_output_path"),
@@ -4431,6 +4418,139 @@ define i32 @main() {
 					or target.read_bytes() != original or deps.read_bytes() != b"old dependency"):
 				# Retention must expose the failed producer's bytes without publishing them.
 				sys.exit(f"native_codegen: unsafe partial output: {doc}")
+
+
+def native_link():
+	"""Exercise ordered linking, executable publication and the explicit dependency inventory."""
+	driver = (build / "xllc").resolve()
+	clang = shlex.split(os.environ.get("CLANG") or str(llvm / "clang"))
+	env = dict(os.environ, CLANG=clang[0])
+	if sys.platform == "darwin":
+		# Use the same host SDK as Make even when SDKROOT was not exported.
+		env["SDKROOT"] = env.get("SDKROOT") or subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip()
+	with tempfile.TemporaryDirectory(dir=build, prefix="link ") as folder:
+		base = Path(folder).resolve()
+		lib = base / "library dir"
+		lib.mkdir()
+		src = base / "example.v1.xlls"
+		src.write_text("""; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+declare i32 @external_value()
+; Call through an object, an explicit archive and a searched library in order.
+define i32 @main() {
+	&ret @external_value()
+}
+""")
+		for name, body in (("entry", "int middle(void); int external_value(void) { return middle() + 1; }"),
+				("middle", "int last(void); int middle(void) { return last() + 1; }"),
+				("last", "int last(void) { return 40; }")):
+			# Keep the C helpers independent of system headers.
+			subprocess.run([*clang, "-x", "c", "-c", "-", "-o", base / (name + ".o")],
+				input=body.encode(), env=env, check=True, timeout=20)
+		for name, archive in (("middle", base / "middle.a"), ("last", lib / "libxllclast.a")):
+			# A one-way symbol chain exercises both explicit and searched archives.
+			subprocess.run([llvm / "llvm-ar", "rcs", archive, base / (name + ".o")], check=True, timeout=15)
+		alias = base / "entry alias.o"
+		alias.symlink_to("entry.o")
+		report = base / "result.json"
+		deps = base / "main.d"
+		target = base / "example.v1"
+		search = ["-Llibrary dir"] * 10
+		options = ["--link-input", alias.name, "-L.", "--link-input", "middle.a", *search, "-lxllclast"]
+		ordered = [alias.name, "-L.", "middle.a", *search, "-lxllclast"]
+
+		def run(*args, status=0, **configuration):
+			"""Require the report and process status to describe the same build."""
+			report.write_bytes(b"")
+			result = subprocess.run([driver, "build", "--report", report, "--stats", *args], cwd=base,
+				env={**env, **configuration}, capture_output=True, timeout=30)
+			if result.returncode != status or result.stdout:
+				# Keep subprocess diagnostics for unexpected link failures.
+				sys.exit(f"native_link: unexpected result: {result}")
+			doc = json.loads(report.read_bytes())
+			if doc["success"] != (status == 0):
+				# Tool success alone does not establish publication.
+				sys.exit(f"native_link: wrong status: {doc}")
+			return doc
+
+		def linked(doc):
+			"""Check actual argv and disjoint timing for one complete tool pipeline."""
+			tools = doc["invocations"]
+			times = doc["stats"]["timing_ns"]
+			if ([t["stage"] for t in tools] != ["assemble", "codegen", "link"] or "optimize" in times
+					or any(times[t["stage"]] != t["duration_ns"] for t in tools)
+					or tools[1]["stdout"] != "staged_object" or "-c" not in tools[1]["argv"]
+					or any(a in tools[1]["argv"] for a in ordered)):
+				# User libraries must never reach code generation.
+				sys.exit(f"native_link: wrong process boundaries: {doc}")
+			return tools[2]
+
+		doc = run(*options[:2], src, "-O2", *options[2:], "--save-temps", "--depfile", deps)
+		tool = linked(doc)
+		paths = {k: base / v for k, v in doc["artifacts"].items()}
+		workspace = base / doc["workspace"]
+		argv = tool["argv"]
+		if (doc["emit"] != "exe" or doc["output"] != target.name or tool["exit_code"]
+				or base / argv[1] != paths["object"] or argv[2:2 + len(ordered)] != ordered
+				or argv[2 + len(ordered)] != "-o" or base / argv[3 + len(ordered)] != workspace / "linked.partial"
+				or paths["executable"] != target or not os.access(target, os.X_OK)
+				or set(workspace.iterdir()) != {workspace / n for n in ("expanded.ll", "assembled.bc", "compiled.o")}
+				or subprocess.run([target], timeout=10).returncode != 42):
+			# Publication consumes only the linked artifact and keeps its executable mode.
+			sys.exit(f"native_link: wrong saved pipeline: {doc}")
+		rule = deps.read_text().splitlines()[0]
+		if ([Path(item["path"]) for item in doc["inputs"]] != [src, alias.resolve(), base / "middle.a"]
+				or "entry.o" not in rule or "entry\\ alias.o" not in rule or "middle.a" not in rule or "xllclast" in rule):
+			# Preserve explicit inputs and alias spellings without guessing library resolutions.
+			sys.exit(f"native_link: wrong dependencies: {rule} {doc}")
+		baseline = target.read_bytes(), deps.read_bytes()
+		before = set(base.glob(".xllc-*"))
+		doc = run(src, *options, "-lxllc_missing_177", "--depfile", deps, status=1)
+		tool = linked(doc)
+		if (doc["failed_stage"] != "link" or not tool["exit_code"] or "publish" in doc["stats"]["timing_ns"]
+				or "xllc_missing_177" not in doc["diagnostics"][0]["message"] or set(base.glob(".xllc-*")) != before
+				or (target.read_bytes(), deps.read_bytes()) != baseline or subprocess.run([target], timeout=10).returncode != 42):
+			# A failed host link must leave the previous executable and dependency rule usable.
+			sys.exit(f"native_link: unsafe missing library: {doc}")
+		wrapper = base / "fake linker"
+		wrapper.write_text("""#!/bin/sh
+# Delegate code generation and simulate only the path-based link invocation.
+if [ "$1" = "-x" ]; then exec "$REAL_CLANG" "$@"; fi
+# With no user options the output path is the third linker argument.
+printf partial > "$3"
+exit "$LINK_STATUS"
+""")
+		wrapper.chmod(0o700)
+		for code, expected in ((7, "clang_failed"), (0, "invalid_link_output")):
+			# Even a successful process must leave a usable executable.
+			doc = run(src, "--save-temps", "--depfile", deps, status=1,
+				CLANG=str(wrapper), REAL_CLANG=clang[0], LINK_STATUS=str(code))
+			partial = base / doc["artifacts"]["executable"]
+			if (linked(doc)["exit_code"] != code or doc["diagnostics"][0]["code"] != expected
+					or partial.name != "linked.partial" or partial.read_bytes() != b"partial"
+					or not (base / doc["artifacts"]["object"]).is_file() or (target.read_bytes(), deps.read_bytes()) != baseline):
+				# Saved partial output cannot replace the old program or dependency rule.
+				sys.exit(f"native_link: unsafe incomplete executable: {doc}")
+		before = set(base.glob(".xllc-*"))
+		doc = run(src, "--link-input", "absent.o", status=1)
+		if doc["invocations"] or doc["diagnostics"][0]["code"] != "unreadable_link_input":
+			# Missing explicit inputs are detected before code generation.
+			sys.exit(f"native_link: missing dependency: {doc}")
+		original = alias.read_bytes()
+		doc = run(src, *options, "--emit=exe", "-o", "entry.o", status=1)
+		if doc["invocations"] or alias.read_bytes() != original or doc["diagnostics"][0]["code"] != "output_is_source":
+			# A canonical alias of an explicit link input is protected.
+			sys.exit(f"native_link: clobbered an input: {doc}")
+		doc = run(src, *options, "--emit=exe", "-o", "custom.bc")
+		if (subprocess.run([base / "custom.bc"], timeout=10).returncode != 42 or set(base.glob(".xllc-*")) != before):
+			# An explicit executable kind wins over a misleading suffix.
+			sys.exit(f"native_link: failed explicit output: {doc}")
+		doc = run(src, *options, "--save-temps", "-o", "blocked", "--depfile", "missing/dep", status=1)
+		saved = base / doc["artifacts"]["executable"]
+		if (linked(doc)["exit_code"] or saved.name != "linked" or not os.access(saved, os.X_OK)
+				or (base / "blocked").exists() or subprocess.run([saved], timeout=10).returncode != 42):
+			# A late dependency failure retains the completed executable privately.
+			sys.exit(f"native_link: lost staged executable: {doc}")
 
 
 def native_build():
@@ -5221,7 +5341,7 @@ def main():
 		generic_reserve, generic_locals, generic_receivers, generic_storage, erased_errors, generic_collections,
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
-			constants, constants_errors, native_cli, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_driver, native_workspace, native_optimized, native_codegen, native_build, native_str, native_storage, native_process, native_assembler, native_source,
+			constants, constants_errors, native_cli, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
 			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_indirect, native_receivers, native_typed_operands, native_allocation,

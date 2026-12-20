@@ -71,31 +71,6 @@ define private i1 @driver.default(&ref %Context ~ctx, &unpack %Str %suffix) {
 	&ret true
 }
 
-; Capture tool selection as diagnostic context without inventing an invocation.
-define private i32 @driver.unavailable(&ref %Context ~ctx) {
-	&ref ~plan: %BuildPlan = &~ctx.report.plan
-	~ctx.report.stage = &s"link"
-	; Allocation failure must never expose an incomplete executable.
-	&if !@clang.select(&~plan) {
-		@stage.error(&~ctx.diagnostics, &s"tool_selection_failed", &s"cannot prepare Clang path", &s"check available memory")
-		&ret &Status.Failure
-	}
-	~item: %Diagnostic = zeroinitializer
-	~item.unlocated = true
-	~item.code = &s"build_stage_unavailable"
-	~item.message = &s"executable linking is not available in this build"
-	~item.help = &s"use --emit=obj and link externally"
-	@diagnostic.string(&~item, &s"stage", ~ctx.report.stage)
-	@diagnostic.string(&~item, &s"emit", ~plan.emit)
-	@diagnostic.string(&~item, &s"optimization", ~plan.optimization)
-	@diagnostic.string(&~item, &s"executable", @buffer.view(&~plan.clang))
-	@diagnostic.string(&~item, &s"selection", ~plan.selection)
-	; Omit unconfigured and non-Darwin SDK information.
-	&if icmp ne i64 ~plan.sdk.len, 0 { @diagnostic.string(&~item, &s"sdkroot", ~plan.sdk) }
-	@diagnostics.add(&~ctx.diagnostics, &~item)
-	&ret &Status.Failure
-}
-
 ; Parse build-only arguments after common report and depfile flags are removed.
 define private i32 @driver.options(&ref %Context ~ctx, i64 %limit, ptr(ptr) %argv) {
 	&ref ~run: %RunReport = &~ctx.report
@@ -107,6 +82,43 @@ define private i32 @driver.options(&ref %Context ~ctx, i64 %limit, ptr(ptr) %arg
 		%word = @machine.string(~arg)
 		&unpack %word
 		~i = add i64 ~i, 1
+		; A link item contributes exactly one argument, without splitting or sorting.
+		%input = @str.equal(%word, &s"--link-input")
+		~flag: i1 = false
+		; Bound the prefix check before inspecting either joined flag.
+		&if icmp uge i64 %word.len, 2 {
+			%prefix = @str.slice(%word, 0, 2)
+			~flag = or i1 &(@str.equal(%prefix, &s"-L")), &(@str.equal(%prefix, &s"-l"))
+		}
+		; Store only validated values so flags remain distinguishable from file paths.
+		&if or i1 %input, ~flag {
+			; An explicit input consumes a single literal path.
+			&if %input {
+				; Missing arguments must be rejected before reading argv.
+				&if icmp eq i64 ~i, %limit { &ret @cli.usage(&~ctx, &s"invalid_link_input", &s"expected --link-input PATH") }
+				~arg = %argv[~i]
+				~i = add i64 ~i, 1
+				; Require ./ for names that Clang would parse as options or response files.
+				&if icmp ne i64 &(@str.find_byte(&s"-@\00", ~arg[0])), -1 {
+					&ret @cli.usage(&~ctx, &s"invalid_link_input", &s"expected a nonempty file path, prefix special names with ./")
+				}
+			} &elif icmp eq i64 %word.len, 2 {
+				; A bare flag could consume a driver-owned argument.
+				&ret @cli.usage(&~ctx, &s"invalid_link_option", &s"expected -Ldir or -lname")
+			}
+			; The argument count bounds all retained options, including repetitions.
+			&if icmp eq ptr ~run.plan.links, null {
+				~run.plan.links = @arena.alloc(&~ctx.arena, %limit, &sizeof(ptr))
+				; Abort before recording an incomplete order.
+				&if icmp eq ptr ~run.plan.links, null {
+					@stage.error(&~ctx.diagnostics, &s"link_plan_failed", &s"cannot store link arguments", &s"check available memory")
+					&ret &Status.Failure
+				}
+			}
+			~run.plan.links[~run.plan.linkCount] = ~arg
+			~run.plan.linkCount = add i64 ~run.plan.linkCount, 1
+			&continue
+		}
 		; Retention is build-only and never takes a directory argument.
 		&if @str.equal(%word, &s"--save-temps") {
 			; Do not silently accept a second retention request.
@@ -200,6 +212,13 @@ define internal i32 @driver.build(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv)
 		&if icmp ne i64 ~run.plan.emit.len, 0 { &ret @cli.usage(&~ctx, &s"invalid_emit", &s"expected bc, ll, asm, obj or exe") }
 		&ret @cli.usage(&~ctx, &s"unknown_output_suffix", &s"unknown output suffix, specify --emit")
 	}
+	; A non-linking build must never silently discard requested dependencies.
+	&if icmp ne i64 ~run.plan.linkCount, 0 {
+		; Format inference must finish before this combination is checked.
+		&if !@str.equal(~run.plan.emit, &s"exe") {
+			&ret @cli.usage(&~ctx, &s"unexpected_link_input", &s"link arguments require executable output")
+		}
+	}
 	~run.stage = &s"plan"
 	; Default destinations are independent of the source directory.
 	&if icmp eq ptr ~run.output, null {
@@ -232,14 +251,9 @@ define private i32 @driver.execute(&ref %Context ~ctx) {
 	}
 	; Never expand a partially collected module.
 	&if !%ready { &ret &Status.Failure }
-	; Only executables need a separate linking stage.
-	&if !@str.equal(~run.plan.emit, &s"exe") {
-		; Verification owns local staging, cleanup and atomic publication.
-		&if !@verify.module(&~ctx, ~run.output) { &ret &Status.Failure }
-		&ret &Status.Success
-	}
-	~run.stage = &s"plan"
-	; A planned later stage must still reject an input as its destination.
-	&if !@build.destination(&~ctx, ~run.output) { &ret &Status.Failure }
-	&ret @driver.unavailable(&~ctx)
+	; Explicit link inputs join the dependency inventory before destination checks.
+	&if !@link.inputs(&~ctx) { &ret &Status.Failure }
+	; Verification owns all staged outputs through final publication.
+	&if !@verify.module(&~ctx, ~run.output) { &ret &Status.Failure }
+	&ret &Status.Success
 }
