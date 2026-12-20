@@ -35,7 +35,7 @@
 
 ; Named LLVM keys retain the sigil and decoded payload. Prefix numeric slots
 ; with a byte outside the source sigil alphabet so %"0" cannot alias %0.
-define private i1 @module.key(&ref %Arena ~arena, %Str ~name, &ref %Str ~key) {
+define internal i1 @module.key(&ref %Arena ~arena, %Str ~name, &ref %Str ~key) {
 	~key = ~name
 	; Empty and single-byte lookups have no payload to decode.
 	&if icmp ult i64 ~name.len, 2 { &ret true }

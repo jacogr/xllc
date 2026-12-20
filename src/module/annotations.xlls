@@ -1,0 +1,136 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../diagnostics/diagnostic.xlls"
+&include "../lib/arena.xlls"
+&include "../lib/str.xlls"
+&include "../source/scanner.xlls"
+&include "../source/span.xlls"
+&include "bindings.xlls"
+&include "edits.xlls"
+&include "emitter.xlls"
+&include "module.xlls"
+&include "parameters.xlls"
+&include "resolve.xlls"
+&include "type.xlls"
+
+; Parse a local occurrence into stable function storage using the resolved index.
+define private i1 @annotation.type(&ref %FunctionEmitter ~work, %Span %range, &ref ptr(%Type) ~typ) {
+	~typ = @arena.alloc(&~work.arena, 1, &sizeof(%Type))
+	; The root and all nested occurrences must outlive the transient parser.
+	&try icmp ne ptr ~typ, null
+	~parser: %Type.Parser = zeroinitializer
+	~parser.sources = ~work.inputs.sources
+	~parser.diagnostics = ~work.inputs.diagnostics
+	~parser.arena = &~work.arena
+	~ok: i1 = @type.parse(&~parser, %range, false, ~typ)
+	; Resolve named types and symbolic counts before publishing the annotation.
+	&if ~ok { ~ok = @resolve.type(&~parser, ~work.inputs.module, ~typ) }
+	@type.destroy(&~parser)
+	&ret ~ok
+}
+
+; Consume through the assignment, erasing only the colon and type spelling.
+; The original equals sign and native RHS remain in the pending source range.
+define internal i1 @annotation.read(&ref %FunctionEmitter ~work, &ref %Edits ~edits, &ref %Scanner ~scan, %Span %name, %Span ~colon) {
+	~range: %Span = ~colon
+	~range.start = ~colon.end
+	~token: %Token
+	; An outer equals sign ends the type even after a nested aggregate.
+	&while true {
+		; Use the same delimiter stack for multiline structural annotations.
+		&try @scanner.next(&~scan, &~token)
+		%end = icmp eq i32 ~token.kind, &Token.Eof
+		; Never absorb an assignment from a subsequent statement.
+		&if and i1 &(icmp eq i64 ~scan.depth, 0), &(or i1 %end, &(icmp eq i32 ~token.kind, &Token.Newline)) {
+			&ret @diagnostics.error(~scan.diagnostics, ~colon, &s"missing_ssa_assignment", &s"expected assignment after SSA annotation", &s"write %name: type = instruction")
+		}
+		; Comments can contain punctuation but never a type boundary.
+		&if icmp eq i32 ~token.kind, &Token.Comment { &continue }
+		; Only a top-level assignment belongs to this definition.
+		&if and i1 &(icmp eq i64 ~scan.depth, 0), &(icmp eq i8 ~scan.data[~token.span.start], '=') { &break }
+		~range.end = ~token.span.end
+	}
+	~typ: ptr(%Type)
+	; The annotation is an assertion, independent of the native opcode.
+	&try @annotation.type(&~work, ~range, &~typ)
+	; Typed SSA definitions remain visible after lexical exits.
+	&try @ssa.define(&~work, @span.bytes(~edits.files, %name), ~typ, %name, &Definition.Typed)
+	~colon.end = ~range.end
+	&ret @edits.replace(&~edits, ~colon, zeroinitializer)
+}
+
+; Select the known aggregate or validate a supplied named type. An untyped
+; forward operand is legal when the directive itself supplies the layout.
+define private i1 @annotation.aggregate(&ref %FunctionEmitter ~work, %Str %name, %Span ~explicit, %Span %site, &ref ptr(%Type) ~typ) {
+	~key: %Str
+	; Use the same key for escaped references and ordinary definitions.
+	&try @module.key(&~work.arena, %name, &~key)
+	~prior: ptr(%Definition) = @definitions.find(&~work.definitions, ~key)
+	~known: ptr(%Type) = null
+	; A native dotted definition may exist solely for collision checking.
+	&if icmp ne ptr ~prior, null { ~known = ~prior[].typ }
+	; Without an explicit type, extraction requires a known source layout.
+	&if icmp eq i64 ~explicit.end, 0 {
+		; Bare LLVM uses elsewhere never require annotation lookup.
+		&if icmp eq ptr ~known, null {
+			&ret @diagnostics.error(~work.inputs.diagnostics, %site, &s"missing_unpack_type", &s"unknown aggregate type for unpack", &s"supply &unpack %Type %name or annotate the SSA definition")
+		}
+		~typ = ~known
+		&ret true
+	}
+	; Resolve the explicit type even when the operand is a forward use.
+	&try @annotation.type(&~work, ~explicit, &~typ)
+	; An assertion cannot silently reinterpret a known aggregate.
+	&if icmp ne ptr ~known, null {
+		; Named structures compare by resolved identity.
+		&if !@type.equal(~known, ~typ) {
+			&ret @resolve.conflict(~work.inputs.diagnostics, ~explicit, ~prior[].site, &s"unpack_type_mismatch", &s"unpack type differs from the value annotation", &s"use the declared aggregate type")
+		}
+	}
+	&ret true
+}
+
+; Consume one or two local identifiers, leaving trailing trivia in the source.
+define internal i1 @annotation.unpack(&ref %FunctionEmitter ~work, &ref %Edits ~edits, &ref %Scanner ~scan, %Span ~site) {
+	~explicit: %Span = zeroinitializer
+	~token: %Token
+	; The first name is either an aggregate type or the operand itself.
+	&try @scanner.next(&~scan, &~token)
+	; EOF has no byte to inspect.
+	&if icmp eq i32 ~token.kind, &Token.Eof {
+		&ret @diagnostics.error(~scan.diagnostics, ~site, &s"missing_unpack_value", &s"missing unpack operand", &s"write &unpack %name")
+	}
+	; Unpacking requires a direct aggregate value.
+	&if icmp ne i8 ~scan.data[~token.span.start], '%' {
+		&ret @diagnostics.error(~scan.diagnostics, ~site, &s"invalid_unpack_value", &s"expected SSA unpack operand", &s"write &unpack %name")
+	}
+	~pos: i64 = ~scan.pos
+	; Only horizontal trivia can separate the two identifiers.
+	&while icmp ult i64 ~pos, ~scan.end {
+		%byte = ~scan.data[~pos]
+		; A following local makes the first identifier an explicit named type.
+		&if icmp eq i8 %byte, '%' {
+			~explicit = ~token.span
+			; Consume the operand using the scanner's quoted identifier rules.
+			&try @scanner.next(&~scan, &~token)
+			&break
+		}
+		; A newline or comment ends this directive without consuming it.
+		&if icmp eq i64 &(@str.find_byte(&s" \09\0D\0B\0C", %byte)), -1 { &break }
+		~pos = add i64 ~pos, 1
+	}
+	~site.end = ~token.span.end
+	%name = @span.bytes(~edits.files, ~token.span)
+	&unpack %name
+	; A bare sigil cannot serve as the base of a generated field.
+	&if icmp ult i64 %name.len, 2 {
+		&ret @diagnostics.error(~scan.diagnostics, ~site, &s"missing_unpack_value", &s"missing unpack operand", &s"write &unpack %name")
+	}
+	~typ: ptr(%Type)
+	; Resolve the layout without treating the operand as a new definition.
+	&try @annotation.aggregate(&~work, %name, ~explicit, ~site, &~typ)
+	; Keep local extraction at the original statement's execution point.
+	&try @edits.replace(&~edits, ~site, zeroinitializer)
+	&ret @ssa.unpack(&~work, ~edits.out, %name, ~typ, ~site)
+}

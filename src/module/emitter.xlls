@@ -8,6 +8,7 @@
 &include "../lib/libc.xlls"
 &include "../lib/str.xlls"
 &include "../source/source.xlls"
+&include "bindings.xlls"
 &include "functions.xlls"
 &include "module.xlls"
 &include "section.xlls"
@@ -17,6 +18,7 @@
 %ModuleEmitter = &type { inputs: %Emission, output: %Section, literals: %Section, next_literal: i64 }
 %FunctionEmitter = &type {
 	inputs: %Emission, fn: ptr(%Function), arena: %Arena, scratch: %Buffer,
+	bindings: %Bindings, definitions: %Definitions,
 	header: %Section, allocations: %Section, prologue: %Section, body: %Section, literals: %Section,
 	next_temp: i64, next_label: i64, next_literal: i64
 }
@@ -37,6 +39,17 @@ define internal i1 @name.write(&ref %Buffer ~out, %Str %base, i64 %depth, %Str %
 	&ret @buffer.append_decimal(&~out, %number)
 }
 
+; Freeze a nonempty scratch spelling for the remaining function lifetime.
+define internal i1 @emitter.retain(&ref %FunctionEmitter ~work, &ref %Str ~name) {
+	%data = @arena.alloc(&~work.arena, ~work.scratch.len, 1)
+	; A failed allocation cannot publish a dangling slice.
+	&try icmp ne ptr %data, null
+	@memcpy(%data, ~work.scratch.data, ~work.scratch.len)
+	~name.data = %data
+	~name.len = ~work.scratch.len
+	&ret true
+}
+
 ; Retain the completed spelling across scratch growth and scope changes.
 define private i1 @name.fresh(&ref %FunctionEmitter ~work, %Str %base, i64 %depth, %Str %family, &ref i64 ~counter, &ref %Str ~name) {
 	~work.scratch.len = 0
@@ -45,12 +58,8 @@ define private i1 @name.fresh(&ref %FunctionEmitter ~work, %Str %base, i64 %dept
 	&try @array.add(~counter, 1, &~next)
 	; Only complete names may escape scratch storage.
 	&try @name.write(&~work.scratch, %base, %depth, %family, ~next)
-	%data = @arena.alloc(&~work.arena, ~work.scratch.len, 1)
-	; Do not advance the counter on allocation failure.
-	&try icmp ne ptr %data, null
-	@memcpy(%data, ~work.scratch.data, ~work.scratch.len)
-	~name.data = %data
-	~name.len = ~work.scratch.len
+	; Names must survive the next scratch write.
+	&try @emitter.retain(&~work, &~name)
 	~counter = ~next
 	&ret true
 }
@@ -119,6 +128,10 @@ define internal void @emitter.release(&ref %FunctionEmitter ~work) {
 	@section.destroy(&~work.prologue)
 	@section.destroy(&~work.body)
 	@section.destroy(&~work.literals)
+	@free(~work.bindings.data)
+	~work.bindings = zeroinitializer
+	@free(~work.definitions.data)
+	~work.definitions = zeroinitializer
 	@buffer.destroy(&~work.scratch)
 	@arena.destroy(&~work.arena)
 	ret void
