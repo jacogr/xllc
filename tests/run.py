@@ -467,6 +467,65 @@ def native_scanner():
 		run_example("native_scanner", 1, "tests/native", stderr=report.encode())
 
 
+def native_include():
+	"""Compose a cyclic diamond from another directory and verify failure ancestry."""
+	base = (build / "native-includes").resolve()
+	sub = base / "nested"
+	sub.mkdir(parents=True, exist_ok=True)
+	root = base / "root.xlls"
+	left = sub / "left.xlls"
+	leaf = base / "shared café.ll"
+	root.write_bytes(b'; &include "ignored"\n&include "nested/left.xlls"\n'
+		b'&include "./right.xlls"\nroot\n')
+	left.write_text('left\n&include "../shared café.ll"\nresume\n')
+	(base / "right.xlls").write_text('&include "nested/../shared café.ll"\nright\n')
+	# Force growth during the left descent before either parent resumes.
+	children = []
+	for i in range(10):
+		# Distinct content makes omissions and duplicate visits visible.
+		(base / f"{i}.ll").write_text(f"child{i}")
+		children.append(f'&include "{i}.ll"\n')
+	leaf.write_text('&include "./root.xlls"\n' + "".join(children) + "; eof")
+	output = (build / "native_include.bc").resolve()
+	subprocess.run([compiler, "build", "tests/native/native_include.xlls", "-o", output], check=True)
+
+	def compose(path="../root.xlls"):
+		"""Invoke the native fixture outside the root's directory."""
+		return subprocess.run([llvm / "lli", output, path], cwd=sub,
+			capture_output=True, timeout=10)
+
+	result = compose()
+	expected = ('; &include "ignored"\nleft\n\n' + "".join(f"child{i}\n" for i in range(10))
+		+ "; eof\nresume\n\n\nright\n\nroot\n")
+	if result.returncode or result.stderr or result.stdout != expected.encode():
+		# The parent's retained newline must terminate the shared leaf's final comment.
+		sys.exit(f"native_include: unexpected expansion: {result}")
+	leaf.write_text('&include "missing.ll"')
+	result = compose()
+	expected = (f"{leaf}:1:1: error: cannot read '{base / 'missing.ll'}'\n"
+		'  | &include "missing.ll"\n'
+		'  | ^^^^^^^^^^^^^^^^^^^^^\n'
+		f"{left}:2:1: note: included from here\n"
+		f"{root}:2:1: note: included from here\n"
+		"help: check the path and read permissions\n")
+	if result.returncode != 1 or result.stdout or result.stderr != expected.encode():
+		# A failed descendant needs one error and both original parent locations.
+		sys.exit(f"native_include: unexpected failure: {result}")
+
+	result = compose("../root.xlls/not-a-file")
+	if result.returncode != 1 or result.stdout or b"cannot read '../root.xlls/not-a-file'" not in result.stderr:
+		# An inaccessible root has no source descriptor or parent location.
+		sys.exit(f"native_include: unexpected root failure: {result}")
+
+	for invalid in (b'""', b'"/absolute"', b'"a" "b"', b'"bad\x00path"', b'"\xed\xa0\x80"', b'"\xf0\x90"'):
+		# Reject invalid paths before libc can normalize or truncate the request.
+		root.write_bytes(b"&include " + invalid)
+		result = compose()
+		if result.returncode != 1 or result.stdout or b"invalid include path" not in result.stderr:
+			# Only a directive error establishes that the path was never opened.
+			sys.exit(f"native_include: accepted invalid path {invalid!r}: {result}")
+
+
 def native_cli():
 	"""Check the native driver's exit status and keep both output streams distinct."""
 	driver = build / "xllc"
@@ -493,7 +552,7 @@ def main():
 	for test in (plain, assembly_error, scanner, scanner_lists, headers, variables, storage,
 			control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
 			constants, constants_errors, native_cli, native_str, native_storage, native_source,
-			native_fmt, native_diagnostic, native_scanner):
+			native_fmt, native_diagnostic, native_scanner, native_include):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
 			continue

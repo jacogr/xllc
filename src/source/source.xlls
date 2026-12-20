@@ -7,8 +7,13 @@
 &include "../lib/libc.xlls"
 &include "../lib/str.xlls"
 
+; A live file ID and zero-based half-open byte range [start, end).
+; Callers provide 0 <= start <= end <= file length, including empty EOF spans.
+%Span = &type { file: i32, start: i64, end: i64 }
+
+; A nonempty site points to the directive that first loaded this file.
 ; Each descriptor owns its immutable path, bytes and sorted line starts.
-%Source = &type { path: %Str, bytes: %Str, starts: ptr(i64), lines: i64 }
+%Source = &type { path: %Str, bytes: %Str, starts: ptr(i64), lines: i64, site: %Span }
 ; File IDs are zero-based unsigned i32 indices. Only descriptor addresses move.
 %Sources = &type { data: ptr(%Source), len: i64, cap: i64 }
 

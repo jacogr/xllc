@@ -1,0 +1,228 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../diagnostics/diagnostic.xlls"
+&include "../lib/array.xlls"
+&include "../lib/buffer.xlls"
+&include "../lib/file.xlls"
+&include "../lib/fmt.xlls"
+&include "../lib/libc.xlls"
+&include "../lib/str.xlls"
+&include "scanner.xlls"
+&include "source.xlls"
+&include "span.xlls"
+
+; Fragments borrow the original source bytes in depth-first expansion order.
+%Fragments = &type { data: ptr(%Span), len: i64, cap: i64 }
+
+; Release the ordered spans separately from the source buffers.
+define internal void @fragments.destroy(&ref %Fragments ~parts) {
+	@free(~parts.data)
+	~parts = zeroinitializer
+	ret void
+}
+
+; Retain the gap before an include or the final suffix, including raw trivia.
+define private i1 @fragments.append(&ref %Fragments ~parts, i32 %file, i64 %start, i64 %end) {
+	; Adjacent replacements need no empty fragments.
+	&if icmp eq i64 %start, %end { &ret true }
+	; Reserve before taking any address in the movable span array.
+	&try @array.reserve(&~parts.data, &~parts.cap, ~parts.len, 1, &sizeof(%Span))
+	~parts.data[~parts.len].file = %file
+	~parts.data[~parts.len].start = %start
+	~parts.data[~parts.len].end = %end
+	~parts.len = add i64 ~parts.len, 1
+	&ret true
+}
+
+; The loaded descriptors are the visited set. Compare canonical paths by value.
+define private i1 @include.seen(&ref %Sources ~files, %Str %path) {
+	~i: i64 = 0
+	; Search only published descriptors, including active ancestors.
+	&while icmp ult i64 ~i, ~files.len {
+		; Shared dependencies and cycles both reuse the first visit.
+		&if @str.equal(~files.data[~i].path, %path) { &ret true }
+		~i = add i64 ~i, 1
+	}
+	&ret false
+}
+
+; Borrow the directory prefix including the last slash of a canonical path.
+define private %Str @include.directory(&unpack %Str %path) {
+	~end: i64 = %path.len
+	; Search backwards so the root directory also retains its slash.
+	&while icmp ne i64 ~end, 0 {
+		; The next byte after this slash starts the filename.
+		&if icmp eq i8 %path.data[&(sub i64 ~end, 1)], '/' { &break }
+		~end = sub i64 ~end, 1
+	}
+	&ret @str.slice(%path, 0, ~end)
+}
+
+; Distinguish the exact directive from longer names and inert quoted text.
+define private i1 @include.directive(&unpack %Str %line) {
+	; Short statements cannot contain the full keyword.
+	&try icmp uge i64 %line.len, 8
+	; Ignore every ordinary top-level construct without inspecting its body.
+	&try @str.equal(@str.slice(%line, 0, 8), &s"&include")
+	; A bare directive must still reach the missing-path diagnostic.
+	&if icmp eq i64 %line.len, 8 { &ret true }
+	&ret icmp ne i64 &(@str.find_byte(&s" \09\22", %line.data[8])), -1
+}
+
+; The scanner already trimmed trailing trivia. Require exactly one quoted
+; relative path on this physical line, with no interpolation or escapes.
+define private i1 @include.parse(&unpack %Str %line, &ref %Str ~path) {
+	~i: i64 = 8
+	; Skip only horizontal whitespace between keyword and opening quote.
+	&while icmp ult i64 ~i, %line.len {
+		; Stop before the first byte of the argument.
+		&if icmp eq i64 &(@str.find_byte(&s" \09", %line.data[~i])), -1 { &break }
+		~i = add i64 ~i, 1
+	}
+	; Require space for two quotes and at least one path byte.
+	&try icmp uge i64 &(sub i64 %line.len, ~i), 3
+	; The opening quote must immediately follow the optional spaces.
+	&try icmp eq i8 %line.data[~i], '"'
+	%end = sub i64 %line.len, 1
+	; Extra tokens after the path are not part of a directive.
+	&try icmp eq i8 %line.data[%end], '"'
+	~path = @str.slice(%line, &(add i64 ~i, 1), %end)
+	; Dependencies must resolve relative to their containing file.
+	&try icmp ne i8 ~path.data[0], '/'
+	; An internal quote would introduce another token.
+	&try icmp eq i64 &(@str.find_byte(~path, '"')), -1
+	; A quoted LLVM token may span lines but an include path cannot.
+	&try icmp eq i64 &(@str.find_byte(~path, '\0A')), -1
+	; Reject the other physical line ending as well.
+	&try icmp eq i64 &(@str.find_byte(~path, '\0D')), -1
+	; Never let libc see a truncated spelling.
+	&try icmp eq i64 &(@str.find_byte(~path, 0)), -1
+	; POSIX filesystems may accept invalid UTF-8 even though include paths cannot.
+	&ret @str.utf8(~path)
+}
+
+; Borrow only the three stable owners shared across recursive visits.
+%Inclusion = &type { files: ptr(%Sources), items: ptr(%Diagnostics), parts: ptr(%Fragments) }
+
+; Record the attempted path even when canonicalization failed before opening.
+define private i1 @include.unreadable(ptr %items, %Span ~site, %Str %path) {
+	~item: %Diagnostic = zeroinitializer
+	~item.primary = ~site
+	~item.unlocated = icmp eq i64 ~site.start, ~site.end
+	~item.help = &s"check the path and read permissions"
+	~message: %Buffer = zeroinitializer
+	%status = @fmt.write1(&~message, &s"cannot read '{}'", %path)
+	; Only retain a complete message, never a partial path.
+	&if icmp eq i32 %status, &Fmt.Ok {
+		~item.message = @buffer.view(&~message)
+		@diagnostics.add(%items, ~item)
+	}
+	@buffer.destroy(&~message)
+	&ret false
+}
+
+; Build the literal attempted spelling in temporary NUL-terminated storage.
+define private i1 @include.join(&ref %Buffer ~name, %Str %directory, %Str %path) {
+	; Root visits use an empty directory and the caller's original spelling.
+	&try @buffer.append(&~name, %directory)
+	; A dependency is appended directly after its parent's final slash.
+	&try @buffer.append(&~name, %path)
+	&ret @buffer.append_byte(&~name, 0)
+}
+
+; Resolve a visit, then release both temporary path spellings before descending.
+define private i1 @include.visit(&unpack %Inclusion %walk, %Span %site, %Str %directory, %Str %path) {
+	~name: %Buffer = zeroinitializer
+	; Clean up even when construction stopped after a partial prefix.
+	&if !@include.join(&~name, %directory, %path) {
+		@buffer.destroy(&~name)
+		&ret false
+	}
+	~canonical: %Str
+	~canonical.data = @realpath(~name.data, null)
+	; Missing paths have no canonical spelling, so report the attempted path.
+	&if icmp eq ptr ~canonical.data, null {
+		~name.len = sub i64 ~name.len, 1
+		@include.unreadable(%walk.items, %site, @buffer.view(&~name))
+		@buffer.destroy(&~name)
+		&ret false
+	}
+	@buffer.destroy(&~name)
+	~canonical.len = @strlen(~canonical.data)
+	; Never descend twice, even if an alias points to the active root.
+	&if @include.seen(%walk.files, ~canonical) {
+		@free(~canonical.data)
+		&ret true
+	}
+	~id: i32
+	%status = @sources.load(%walk.files, ~canonical, &~id)
+	; An existing path can still fail while opening or reading.
+	&if icmp ne i32 %status, &File.Ok {
+		@include.unreadable(%walk.items, %site, ~canonical)
+		@free(~canonical.data)
+		&ret false
+	}
+	@free(~canonical.data)
+	%id = zext i32 ~id to i64
+	; Publication marks this file visited before any recursive calls.
+	%walk.files[].data[%id].site = %site
+	~range: %Span = zeroinitializer
+	~range.file = ~id
+	~range.end = %walk.files[].data[%id].bytes.len
+	%base = @include.directory(%walk.files[].data[%id].path)
+	~scan: %Scanner = @scanner.init(%walk.files, %walk.items, ~range)
+	%ok = @include.expand(%walk, &~scan, %base)
+	@scanner.destroy(&~scan)
+	&ret %ok
+}
+
+; Split at complete module statements only. The scanner and directory borrow
+; immutable bytes, so recursive growth cannot invalidate the parent cursor.
+define private i1 @include.expand(&unpack %Inclusion %walk, &ref %Scanner ~scan, %Str %base) {
+	~start: i64 = 0
+	~site: %Span
+	; Walk the original module in order without joining the source buffers.
+	&while true {
+		; Structural errors already carry the scanner's original source spans.
+		&try @scanner.statement(&~scan, &~site)
+		; At EOF retain the entire raw suffix, including a final comment.
+		&if icmp eq i64 ~site.start, ~site.end {
+			&ret @fragments.append(%walk.parts, ~scan.file, ~start, ~scan.end)
+		}
+		%line = @span.bytes(%walk.files, ~site)
+		; Leave ordinary declarations and balanced bodies in the pending gap.
+		&if !@include.directive(%line) { &continue }
+		~path: %Str
+		; Reject malformed directives at the original statement.
+		&if !@include.parse(%line, &~path) {
+			~item: %Diagnostic = zeroinitializer
+			~item.primary = ~site
+			~item.message = &s"invalid include path"
+			~item.help = &s"use &include \22relative/path\22 on its own line"
+			@diagnostics.add(%walk.items, ~item)
+			&ret false
+		}
+		; Flush the parent prefix before visiting the dependency in place.
+		&try @fragments.append(%walk.parts, ~scan.file, ~start, ~site.start)
+		; Propagate a failed dependency without duplicating its diagnostic.
+		&try @include.visit(%walk, ~site, %base, ~path)
+		; Preserve trailing trivia and the original newline after the child.
+		~start = ~site.end
+	}
+	unreachable
+}
+
+; Compose one root into fresh source and fragment owners. The caller destroys
+; both owners on either outcome and consumes fragments only after success.
+define internal i1 @include.load(&ref %Sources ~files, &ref %Diagnostics ~items, &ref %Fragments ~parts, %Str %root) {
+	~walk: %Inclusion
+	~walk.files = &~files
+	~walk.items = &~items
+	~walk.parts = &~parts
+	; A root has no enclosing directive and must not be truncated at a zero.
+	&if icmp ne i64 &(@str.find_byte(%root, 0)), -1 {
+		&ret @include.unreadable(&~items, zeroinitializer, %root)
+	}
+	&ret @include.visit(~walk, zeroinitializer, zeroinitializer, %root)
+}

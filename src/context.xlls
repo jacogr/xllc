@@ -6,10 +6,11 @@
 &include "lib/arena.xlls"
 &include "lib/buffer.xlls"
 &include "lib/libc.xlls"
+&include "source/include.xlls"
 &include "source/source.xlls"
 
 ; Zero-initialize once in final storage. Workers borrow fields, never a copy.
-%Context = &type { arena: %Arena, sources: %Sources, diagnostics: %Diagnostics }
+%Context = &type { arena: %Arena, sources: %Sources, fragments: %Fragments, diagnostics: %Diagnostics }
 
 ; Only the invocation owner writes diagnostics. Finish short writes without
 ; repeating a prefix or truncating embedded zero bytes.
@@ -39,6 +40,7 @@ define internal i32 @context.finish(&ref %Context ~ctx, i32 %status) {
 	%errors = icmp ne i64 ~ctx.diagnostics.len, 0
 	@buffer.destroy(&~out)
 	@diagnostics.destroy(&~ctx.diagnostics)
+	@fragments.destroy(&~ctx.fragments)
 	@sources.destroy(&~ctx.sources)
 	@arena.destroy(&~ctx.arena)
 	; A rendering or stream failure must never become a successful command.

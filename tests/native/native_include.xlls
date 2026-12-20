@@ -1,0 +1,36 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../src/context.xlls"
+&include "../../src/lib/libc.xlls"
+&include "../../src/source/include.xlls"
+&include "../../src/source/span.xlls"
+
+; Replay original spans so the runner can verify first-visit order and every gap.
+define private i1 @test.compose(&ref %Context ~ctx, %Str %root) {
+	; A failed traversal must not emit the partially composed prefix.
+	&try @include.load(&~ctx.sources, &~ctx.diagnostics, &~ctx.fragments, %root)
+	~i: i64 = 0
+	; Resolve every ID after all recursive descriptor growth has finished.
+	&while icmp ult i64 ~i, ~ctx.fragments.len {
+		%part = @span.bytes(&~ctx.sources, ~ctx.fragments.data[~i])
+		&unpack %part
+		; Each small fragment should fit in one write to the test pipe.
+		&try icmp eq i64 &(@write(1, %part.data, %part.len)), %part.len
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
+; Accept a root independent of the test process's working directory.
+define i32 @main(i32 %argc, ptr(ptr) %argv) {
+	; Require the runner to supply exactly one input path.
+	&if icmp ne i32 %argc, 2 { &ret 2 }
+	~ctx: %Context = zeroinitializer
+	~path: %Str
+	~path.data = %argv[1]
+	~path.len = @strlen(~path.data)
+	%ok = @test.compose(&~ctx, ~path)
+	%status = select i1 %ok, i32 0, i32 1
+	&ret @context.finish(&~ctx, %status)
+}
