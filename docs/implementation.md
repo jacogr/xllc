@@ -61,27 +61,29 @@ Start with the [native inspection plan](inspect.md). Deliver both text and JSON 
 
 ## Expansion after inspect
 
-Use the resolved [inspection index](inspect.md) and shared scanner to implement `expand` first. These proposed PR boundaries can move as the emitter design settles. Until a feature lands, diagnose unsupported extensions rather than publishing incomplete LLVM.
+Start E1 after [I13](https://github.com/jacogr/xllc/issues/38). Each subsequent issue depends on the preceding one. Use the resolved [inspection index](inspect.md) and shared scanner for `build/xllc expand input.xlls`. Until a feature lands, diagnose unsupported extensions and leave existing output files intact.
 
 | ID | Deliverable | Focused evidence |
 |---|---|---|
-| E1 | Command and source traversal | Preserve ordinary LLVM byte for byte, including final newline state. Check stdout and `-o`. |
-| E2 | Module lowering | Compose includes, substitute symbolic literals and lower named types and external signatures. |
-| E3 | Function emission | Exercise entry labels, ordered output sections, generated name collisions and isolation after failure. |
-| E4 | Bindings and scopes | Track SSA annotations, mutable parameter copies, references and unpacking. |
-| E5 | Scalar storage | Hoist allocations while preserving initializer execution sites. Check loads, stores and addresses. Diagnose mixed native branches when region safety cannot yet be established. |
-| E6 | Operand rewriting | Exercise [native operand policies](language.md#native-llvm-compatibility), nested instructions and single evaluation. |
-| E7 | Pointers and arrays | Exercise explicit dereferences, fixed arrays, views and index widths. |
-| E8 | Fields and local references | Resolve nested paths, field ordinals, snapshots and explicit reinterpretation. |
-| E9 | Calls and returns | Use collected signatures, check arguments and retain result annotations even when handling discarded calls. |
-| E10 | Conditionals | Exercise negated conditions, chained arms, native labels, multiline `switch` and [native region checks](architecture.md#native-branch-regions) in both directions. |
-| E11 | Loops and propagation | Exercise loop-local native switch dispatch, rejected jumps across loop boundaries, nested break and continue targets and early `&try` returns. |
-| E12 | Literals and allocation size | Check bytes, strings, slices, managed globals and LLVM-computed sizes. |
-| E13 | Integration | Expand the compiler, assemble and link externally, then compare expanded compiler IR across native generations. |
+| [E1](https://github.com/jacogr/xllc/issues/59) | Command and source traversal | Preserve ordinary LLVM byte for byte, including final newline state. Check stdout and `-o`. |
+| [E2](https://github.com/jacogr/xllc/issues/60) | Module lowering | Compose includes, substitute symbolic literals and lower named types and external signatures. |
+| [E3](https://github.com/jacogr/xllc/issues/61) | Function emission | Exercise entry labels, ordered output sections, generated name collisions and isolation after failure. |
+| [E4](https://github.com/jacogr/xllc/issues/62) | Bindings and scopes | Track SSA annotations, mutable parameter copies, references and unpacking. |
+| [E5](https://github.com/jacogr/xllc/issues/63) | Scalar storage | Hoist allocations while preserving initializer execution sites. Check loads, stores and addresses. Diagnose mixed native branches when region safety cannot yet be established. |
+| [E6](https://github.com/jacogr/xllc/issues/64) | Operand rewriting | Exercise [native operand policies](language.md#native-llvm-compatibility), nested instructions and single evaluation. |
+| [E7](https://github.com/jacogr/xllc/issues/65) | Pointers and arrays | Exercise explicit dereferences, fixed arrays, views and index widths. |
+| [E8](https://github.com/jacogr/xllc/issues/66) | Fields and local references | Resolve nested paths, field ordinals, snapshots and explicit reinterpretation. |
+| [E9](https://github.com/jacogr/xllc/issues/67) | Calls and returns | Use collected signatures, check argument evaluation order and retain result annotations. Exercise discarded calls. |
+| [E10](https://github.com/jacogr/xllc/issues/68) | Conditionals | Exercise negated conditions, chained arms, native labels, multiline `switch` and [native region checks](architecture.md#native-branch-regions) in both directions. |
+| [E11](https://github.com/jacogr/xllc/issues/69) | Loops and propagation | Exercise loop-local native switch dispatch, rejected jumps across loop boundaries, nested break and continue targets and early `&try` returns. |
+| [E12](https://github.com/jacogr/xllc/issues/70) | Literals and allocation size | Check bytes, strings, slices, managed globals and LLVM-computed sizes. |
+| [E13](https://github.com/jacogr/xllc/issues/71) | Integration | Expand the compiler, assemble and link externally, then compare expanded compiler IR across native generations. |
 
 Discard failed function output and any associated literal globals. Retain diagnostics and resume at the next indexed function when safe. Withhold output on failure. Preserve source origins through reordering. Use [mapped output sections](architecture.md#mapped-output-sections) and check exact and generated origins after hoisting.
 
 Reuse applicable bootstrap fixtures through the existing runner. Assemble native expansion externally and compare execution results. Check structural properties and actionable failures where execution alone is insufficient.
+
+E13 uses external `llvm-as` and `clang` to test the expanded compiler. Keep tool invocation in the test harness until the verification track.
 
 ## Verification and self-hosting
 
@@ -106,3 +108,11 @@ Share module preparation and emission across `expand`, `check` and `build`. Keep
 - Revisit `&for`, `&switch` and short-circuit conditions against real scanner or dispatch code. Use `&while true` for unconditional loops. Leave implicit dereferencing, slice ranges and bounds checks out of the initial subset.
 - Keep byte-prefix literals, interpolation, user macros, general infix expressions and inference out until workloads justify them. String manipulation belongs in XLLC libraries initially.
 - Keep indirect, variadic and special-ABI calls in LLVM. Modules, separate compilation, direct bitcode emission and LLVM parser modifications are outside the bootstrap.
+
+### Embedding files and importing C declarations
+
+Revisit `&embed` after E12 if a real binary asset needs to ship with a program. Resolve paths relative to the containing file as for `&include`, track the file as a build dependency and preserve every byte, including embedded zeroes. Reuse E12’s backing globals. A byte slice with an explicit length would work for text and binary data alike. Decide separately whether to offer zero termination. Keep the compiler’s own sources usable by the Python bootstrap.
+
+For known C interfaces, start with `&include` and curated declarations like [libc.xlls](../src/lib/libc.xlls). If maintaining these becomes costly, try a separate Clang-based generator that writes reviewable `.xlls` for a given target, header search path and set of defines. Flag unsupported macros, layouts and calling conventions for manual binding or a C wrapper.
+
+A future `&include-c` could select a pre-generated bundle by header and target. Embedding could package those bundles with the compiler. Importing arbitrary headers would still require a C frontend and the appropriate target headers. Both spellings are exploratory and outside the expansion track.
