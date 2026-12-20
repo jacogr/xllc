@@ -19,6 +19,12 @@ define private i1 @text.position(&ref %Buffer ~out, &ref %Sources ~files, i32 %f
 	&ret @buffer.append_decimal(&~out, %loc.column)
 }
 
+; Count one marker cell per UTF-8 code point. Continuation bytes (10xxxxxx)
+; contribute to byte columns but never add their own space or caret.
+define private i1 @text.starts_character(i8 %byte) {
+	&ret icmp ne i8 &(and i8 %byte, 192), 128
+}
+
 ; Show the first affected line without its LF or CRLF and clip the underline
 ; to that line. A zero-width span, including EOF, still gets one caret.
 define private i1 @text.excerpt(&ref %Buffer ~out, &ref %Sources ~files, &unpack %Span %span, i64 %line) {
@@ -41,13 +47,17 @@ define private i1 @text.excerpt(&ref %Buffer ~out, &ref %Sources ~files, &unpack
 	; Copy source bytes literally even if the line itself contains placeholders.
 	&try icmp eq i32 &(@fmt.write1(&~out, &s"  | {}\0A  | ", %source)), &Fmt.Ok
 	~i: i64 = %start
-	; Align a byte-based marker with the source, preserving tab stops.
+	; Preserve tab stops while counting characters before the span.
 	&while icmp ult i64 ~i, %span.start {
 		; Clamp positions inside CRLF to the end of visible content.
 		&if icmp uge i64 ~i, ~end { &break }
-		%tab = icmp eq i8 ~src.bytes.data[~i], '\09'
-		; Preserve tabs and replace all other prefix bytes with spaces.
-		&try @buffer.append_byte(&~out, &(select i1 %tab, i8 9, i8 32))
+		%byte = ~src.bytes.data[~i]
+		; Emit padding only at the start of each character.
+		&if @text.starts_character(%byte) {
+			%tab = icmp eq i8 %byte, '\09'
+			; A tab must advance to the same stop as in the excerpt.
+			&try @buffer.append_byte(&~out, &(select i1 %tab, i8 9, i8 32))
+		}
 		~i = add i64 ~i, 1
 	}
 	; Always mark the first position even when no byte is selected.
@@ -57,8 +67,11 @@ define private i1 @text.excerpt(&ref %Buffer ~out, &ref %Sources ~files, &unpack
 	&while icmp ult i64 ~i, %span.end {
 		; A multiline range continues beyond this excerpt.
 		&if icmp uge i64 ~i, ~end { &break }
-		; Mark each additional byte on the primary line.
-		&try @buffer.append_byte(&~out, '^')
+		; The first caret already covers the rest of its UTF-8 sequence.
+		&if @text.starts_character(~src.bytes.data[~i]) {
+			; Mark each additional character on the primary line once.
+			&try @buffer.append_byte(&~out, '^')
+		}
 		~i = add i64 ~i, 1
 	}
 	&ret @buffer.append_byte(&~out, '\0A')

@@ -9,6 +9,7 @@
 &include "../../src/lib/fmt.xlls"
 &include "../../src/lib/libc.xlls"
 &include "../../src/source/source.xlls"
+&include "../../src/source/span.xlls"
 
 ; Simulate a worker whose explanation and correction die before reporting.
 define private i1 @test.worker(&ref %Context ~ctx, &ref %Buffer ~scratch, &ref %Arena ~local) {
@@ -17,13 +18,15 @@ define private i1 @test.worker(&ref %Context ~ctx, &ref %Buffer ~scratch, &ref %
 	&try icmp eq i32 &(@sources.load(&~ctx.sources, &s"build/decl.xlls", &~item.related.file)), &File.Ok
 	~item.related.start = 0
 	~item.related.end = 3
-	; The second line starts after a CRLF and contains a leading tab.
+	; Both fixtures place a four-byte token at the same byte offset.
 	&try icmp eq i32 &(@sources.load(&~ctx.sources, &s"build/use.xlls", &~item.primary.file)), &File.Ok
 	~item.primary.start = 8
 	~item.primary.end = 12
 
 	; Build the explanation in resettable output storage.
-	&try icmp eq i32 &(@fmt.write2(&~scratch, &s"expected '{}', found '{}'", &s"i32", &s"i128")), &Fmt.Ok
+	%found = @span.bytes(&~ctx.sources, ~item.primary)
+	; Interpolate the actual token without interpreting UTF-8 bytes.
+	&try icmp eq i32 &(@fmt.write2(&~scratch, &s"expected '{}', found '{}'", &s"i32", %found)), &Fmt.Ok
 	~item.message = @buffer.view(&~scratch)
 	~item.note = &s"parameter declared here"
 	~item.help.data = @arena.alloc(&~local, 7, 1)

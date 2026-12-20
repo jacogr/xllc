@@ -424,14 +424,20 @@ def native_fmt():
 def native_diagnostic():
 	"""Require one actionable error after the worker's temporary storage is gone."""
 	(build / "decl.xlls").write_bytes(b"i32 %value\n")
-	(build / "use.xlls").write_bytes(b"first\r\n\ti128\r\n")
-	run_example("native_diagnostic", 1, "tests/native", stderr=(
-		b"build/use.xlls:2:2: error: expected 'i32', found 'i128'\n"
-		b"  | \ti128\n"
-		b"  | \t^^^^\n"
-		b"build/decl.xlls:1:1: note: parameter declared here\n"
-		b"help: use i32\n"
-	))
+	for prefix, token, location, line, marker in (
+		("first\r\n\t", "i128", "2:2", "\ti128", "\t^^^^"),
+		('&"éé" ', "i128", "1:9", '&"éé" i128', "      ^^^^"),
+		('&"éé" ', "éé", "1:9", '&"éé" éé', "      ^^"),
+	):
+		# The same [8, 12) byte range can have different marker offsets and widths.
+		(build / "use.xlls").write_bytes(f"{prefix}{token}\r\n".encode())
+		run_example("native_diagnostic", 1, "tests/native", stderr=(
+			f"build/use.xlls:{location}: error: expected 'i32', found '{token}'\n"
+			f"  | {line}\n"
+			f"  | {marker}\n"
+			"build/decl.xlls:1:1: note: parameter declared here\n"
+			"help: use i32\n"
+		).encode())
 
 
 def native_cli():
