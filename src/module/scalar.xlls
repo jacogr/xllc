@@ -1,6 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&include "access.xlls"
 &include "../diagnostics/diagnostic.xlls"
 &include "../lib/arena.xlls"
 &include "../lib/buffer.xlls"
@@ -57,6 +58,10 @@ define internal i1 @value.direct(&ref %FunctionEmitter ~work, %Span %site, %Str 
 	&if icmp ne i64 %candidate, -1 {
 		&ref ~target: %Decl = @module.output(~work/inputs/module, %candidate)
 		~out/value = ~target/name
+	} &elif icmp eq i8 %word/data[0], '@' {
+		~id: i64
+		; A managed address operand also names its physical declaration.
+		&try @access.ordinary(~work/inputs/module, ~work/inputs/diagnostics, %site, %word, &~id)
 	}
 	; Null is an opaque pointer compatible with any top-level pointer annotation.
 	&if @str.equal(%word, &s"null") {

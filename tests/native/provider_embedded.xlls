@@ -37,3 +37,8 @@ define private ptr(%Catalogue) @provider.load(&ref %Context ~ctx, %Str %director
 	~ctx/module = zeroinitializer
 	&ret %cat
 }
+
+; Run the shared probe with this file's private loader.
+define i32 @main(i32 %argc, ptr(ptr) %argv) {
+	&ret @probe.run(%argc, %argv, @provider.load)
+}

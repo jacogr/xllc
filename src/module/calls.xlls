@@ -1,6 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&include "access.xlls"
 &include "../diagnostics/diagnostic.xlls"
 &include "../lib/buffer.xlls"
 &include "../lib/str.xlls"
@@ -482,6 +483,8 @@ define private i1 @call.finish(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~
 		; Partial trees never reach materialization or SSA uses.
 		&try @type.substitute(&~work, &~call/env, &~call/fn[]/result, &~call/result)
 	}
+	; Tag the final generic result after substitution.
+	&try @type.provenance(&~work/arena, ~call/provider, &~call/result)
 	; Only calls that discovered nested decisions need to rescan their lists.
 	&if icmp ne i64 ~call/group/end, 0 {
 		~scan: %Scanner = @scanner.init(~work/inputs/sources, ~work/inputs/diagnostics, @type.interior(~call/group))
@@ -726,6 +729,7 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 		; Select the canonical owner without emitting loads or index effects.
 		&try @receiver.select(&~work, &~parts, %explicit, &~call)
 		~head = ~call/receiver/operation
+		~selected = ~call/selected
 		; An explicit role supplies an exact physical name, including quoted names.
 		&if or i1 ~call/fn[]/method, &(icmp ne i64 ~call/fn[]/destroy/end, 0) {
 			~selected = &~work/inputs/module[]/data[~call/fn[]/decl]
@@ -738,13 +742,24 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 		; Borrow the provider's source types but call the physical owner's symbol.
 		&if icmp ne i64 %candidate, -1 {
 			~selected = @candidate.origin(~work/inputs/module, %candidate)
+			%word = @span.bytes(~work/inputs/sources, ~head)
+			; Only a qualified producer conveys a namespace to its result.
+			&if icmp ne i8 %word/data[0], '@' { ~call/provider = ~head }
 			&ref ~output: %Decl = @module.output(~work/inputs/module, %candidate)
 			~call/name = ~output/name
 			~call/fn = ~selected[]/function
 		} &else {
 			; A selected import never grants unqualified shorthand access.
 			~call/name = @span.bytes(~work/inputs/sources, ~head)
-			~call/fn = @module.find_function(~work/inputs/module, ~call/name)
+			&ref ~module: %Module = ~work/inputs/module
+			~id: i64
+			; A provider-only prototype may exist without a local registration.
+			&try @access.ordinary(&~module, ~work/inputs/diagnostics, ~head, ~call/name, &~id)
+			; Preserve unknown-call diagnostics for absent names.
+			&if icmp ne i64 ~id, -1 {
+				&ref ~decl: %Decl = @candidate.origin(&~module, ~id)
+				~call/fn = ~decl/function
+			}
 		}
 		; Forward calls have already been indexed, including external declarations.
 		&if icmp eq ptr ~call/fn, null {
@@ -799,7 +814,7 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 	}
 	~call/result = @type.canonical(&~fn[]/result)
 	; Ordinary results are independent of their operands and need no record.
-	&if icmp eq ptr ~env/scope, null { &ret true }
+	&if icmp eq ptr ~env/scope, null { &ret @type.provenance(&~work/arena, ~call/provider, &~call/result) }
 	~scan: %Scanner = @scanner.init(~work/inputs/sources, ~work/inputs/diagnostics, @type.interior(~parts/last))
 	%before = ~work/calls
 	%ok = @call.prepare(&~work, &~call, &~scan, %site)

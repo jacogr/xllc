@@ -1,6 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&include "access.xlls"
 &include "../diagnostics/diagnostic.xlls"
 &include "../context.xlls"
 &include "../lib/arena.xlls"
@@ -315,6 +316,8 @@ define internal i1 @literal.length(&ref %Type.Parser ~parser, &ref %Module ~modu
 	%id = @module.find_literal(&~module, %key)
 	; Keep unknown names distinct from known scalar constants.
 	&if icmp eq i64 %id, -1 { &ret @literal.unknown(~parser/diagnostics, &~module, ~parts/span, %word, false) }
+	; Check the exact written member before consuming its value.
+	&try @access.literal(&~module, ~parser/diagnostics, ~parts/span, %id)
 	%decl = ~module/symbols/data[%id]/decl
 	&ref ~literal: %Literal = ~module/data[%decl]/literal
 	; No scalar or enum member has a byte descriptor.

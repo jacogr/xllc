@@ -1557,7 +1557,7 @@ def native_import_calls():
 				sys.exit(f"native_import_calls: conflict {conflict} gave {error}")
 		root.write_text(registration + "\n" + callback + "define i32 @use() {\n  &ret @test(1)\n}\n")
 		result = subprocess.run([driver, "expand", root], capture_output=True, timeout=15)
-		if result.returncode != 1 or b"error[unknown_function]" not in result.stderr:
+		if result.returncode != 1 or b"error[missing_import]" not in result.stderr:
 			# Activation cannot authorize an unqualified shorthand call.
 			sys.exit(f"native_import_calls: implicit lookup {result}")
 		second = work / "second.xlls"
@@ -2258,18 +2258,23 @@ define %Hidden @make() { ret %Hidden { i32 42 } }
 				[items[key]["linkage"] for key in ("@storage", "@helper", "@make")] != ["internal", "private", "external"]):
 			# Native declarations continue to use LLVM linkage rules.
 			sys.exit(f"unexpected native linkage: {items}")
-		root.write_text('&include "leaf.xlls"\ndeclare void @take(%Hidden, %Alias)\n'
-			'@a = global i32 &Secret::Two\n@b = global i32 &State::Ready\n')
+		for statement in ("declare void @take(%Hidden)", "@a = global i32 &Secret::Two"):
+			# Includes never expose private constructors or members.
+			root.write_text('&include "leaf.xlls"\n' + statement + "\n")
+			error = report(subprocess.run([driver, "inspect", root, "--usage", "--json"], capture_output=True), 1)["diagnostics"][0]
+			if error["code"] != "private_access" or "public operation" not in error["help"]:
+				# Private names cannot be repaired by selecting the name.
+				sys.exit(f"unexpected private diagnostic: {error}")
+		root.write_text('&include "leaf.xlls"\ndeclare void @take(%Alias)\n@b = global i32 &State::Ready\n')
 		usage = report(subprocess.run([driver, "inspect", root, "--usage", "--json"], capture_output=True), 0)["usage"]
-		if [(row["name"], row["kind"], row.get("reason")) for row in usage] != [
-				("%Hidden", "inaccessible", "private"), ("%Alias", "direct", None),
-				("&Secret::Two", "inaccessible", "private"), ("&State::Ready", "direct", None)]:
-			# Members inherit the declaration's projection through includes.
+		if [(row["name"], row["kind"]) for row in usage] != [("%Alias", "direct"), ("&State::Ready", "direct")]:
+			# Internal symbols are available throughout the include closure.
 			sys.exit(f"unexpected managed visibility: {usage}")
 		for name in ("%Hidden", "%Alias", "&Secret::Two", "&State::Ready"):
 			# Neither private nor internal names are public provider exports.
 			root.write_text(f'&import "leaf.xlls" {{ {name} }}\n')
-			if inspect_json(root, 1)["diagnostics"][0]["code"] != "missing_import_export":
+			expected = "private_access" if name in ("%Hidden", "&Secret::Two") else "internal_access"
+			if inspect_json(root, 1)["diagnostics"][0]["code"] != expected:
 				# Reject explicit hidden names at the import site.
 				sys.exit(f"wrong hidden selection diagnostic for {name}")
 		root.write_text('&import "leaf.xlls" { @make }\ndefine i32 @main() {\n %v = @make()\n &ret %v/value\n}\n')
@@ -2278,6 +2283,84 @@ define %Hidden @make() { ret %Hidden { i32 42 } }
 			# A returned value retains its layout without exposing the source name.
 			sys.exit(f"lost inferred layout: {expanded}")
 		subprocess.run([driver, "check", root], check=True)
+
+
+def native_managed_access():
+	"""Check authored names, inferred private layouts and receiver provenance."""
+	driver = build / "xllc"
+	with tempfile.TemporaryDirectory(dir=build) as folder:
+		base = Path(folder).resolve()
+		root, api, ext = [base / name for name in ("main.xlls", "api.xlls", "ext.xlls")]
+		api.write_text("""private %Hidden = &type { value: i32 }
+internal %Inside = &alias i32
+private %Key = &trait { i32 @hash(&in Self) }
+private &const Width = 2
+&enum Code { One, Two }
+define private i32 @secret() { ret i32 1 }
+define %Hidden @make() { ret %Hidden { i32 42 } }
+define i32 @hidden.get(%Hidden %x) { &ret %x/value }
+%Box = &type { field: i32 }
+%Alias = &alias %Box
+declare i32 @box.read(%Box)
+""")
+		ext.write_text('&import "api.xlls" { %Box }\ndefine i32 @box.extra(%Box %x) { &ret %x/field }\n')
+
+		def reject(source, spelling, target, code, repair, owner=api):
+			"""Compare both original byte ranges and the proposed remedy."""
+			root.write_text(source)
+			result = subprocess.run([driver, "inspect", root, "--usage", "--json"], capture_output=True)
+			error = report(result, 1)["diagnostics"][0]
+			related = error.get("related", {}).get("location", {})
+			if (error["code"] != code or repair not in error["help"] or error["location"]["path"] != str(root)
+					or selected(root.read_bytes(), error["location"]) != spelling or related.get("path") != str(owner)
+					or selected(owner.read_bytes(), related) != target):
+				# A lowered name or another registration would misdirect the repair.
+				sys.exit(f"wrong managed diagnostic for {source!r}: {error}")
+			expanded = subprocess.run([driver, "expand", root], capture_output=True)
+			if expanded.returncode != 1 or expanded.stdout or code.encode() not in expanded.stderr:
+				# Enforcement must also run when usage collection is disabled.
+				sys.exit(f"unexpected managed expansion: {expanded}")
+
+		include = '&include "api.xlls"\n'
+		for code, word, target in (
+				("%Bad = &alias %Hidden", "%Hidden", "%Hidden"),
+				("declare void @take(ptr(%Hidden))", "%Hidden", "%Hidden"),
+				("&generic T: %Key\ndefine void @use(ptr(T) %x) { ret void }", "%Key", "%Key"),
+				("%Bad = &type { bytes: [&Width x i8] }", "&Width", "Width"),
+				("define i32 @use() { &ret @secret() }", "@secret", "@secret"),
+				("define ptr @use() { &ret @secret }", "@secret", "@secret")):
+			# Includes cannot repair private access, even in unused contracts.
+			reject(include + code + "\n", word, target, "private_access", "public operation")
+		ns = '&import "api.xlls" as ns\n'
+		reject(ns + "%Bad = &alias %Inside\n", "%Inside", "%Inside", "internal_access", "&include")
+		reject('&import "api.xlls" { &Code::One }\n@bad = global i32 &Code::Two\n',
+			"&Code::Two", "Two", "missing_import", "&import")
+		body = "define i32 @run(%Box %box) { &ret %box.read() }\n"
+		reject('&import "api.xlls" { %Box }\n' + body, "read", "@box.read", "missing_import", "&import")
+		alias = "%Local = &alias ns::%Alias\n" + body.replace("%Box", "%Local")
+		extra = body.replace("%Box", "ns::%Box").replace("read()", "extra()")
+		reject(ns + '&import "ext.xlls" as other\n' + extra, "extra", "@box.extra", "missing_import", "&import", ext)
+		for source, operation, kind in (
+				(ns + alias, "@box.read", "namespace"),
+				('&import "api.xlls" { %Box, @box.read }\n' + body, "@box.read", "selective"),
+				(ns + '&import "ext.xlls" { @box.extra }\n' + extra, "@box.extra", "selective"),
+				(ns + "define i32 @run() {\n %v = ns::@make()\n &alias %Local = &typeof(%v)\n"
+					" ~copy: %Local = %v\n &ret ~copy.get()\n}\n", "@hidden.get", "namespace")):
+			# Verify actual prototype activation as well as the selected source identity.
+			root.write_text(source)
+			subprocess.run([driver, "check", root], check=True)
+			usage = json.loads(subprocess.check_output([driver, "inspect", root, "--usage", "--json"]))["usage"]
+			if [(row["name"], row["kind"]) for row in usage if row["name"] == operation] != [(operation, kind)]:
+				# Neither inference nor a transparent alias may change the provider.
+				sys.exit(f"wrong receiver origin: {usage}")
+
+		# Focused inspection must enforce access only in the selected body.
+		root.write_text(ns + alias + "define i32 @bad() { &ret @secret() }\n")
+		subprocess.run([driver, "inspect", root, "--symbol", "@run"], stdout=subprocess.PIPE, check=True)
+		error = report(subprocess.run([driver, "inspect", root, "--symbol", "@bad", "--json"], capture_output=True), 1)
+		if error["diagnostics"][0]["code"] != "private_access":
+			# Resolving the sibling's signature alone cannot authorize its body.
+			sys.exit(f"unexpected focused access result: {error}")
 
 
 def native_mixed():
@@ -2379,7 +2462,8 @@ define i32 @main() {
 			# Private, internal, transitive, renamed and absent targets are all unavailable.
 			root.write_text('&import "api.xlls" as ns\n@bad = global ptr ns::' + word + "\n")
 			error = inspect_json(root, 1)["diagnostics"][0]
-			if error["code"] != "missing_import_export" or selected(root.read_bytes(), error["location"]) != "ns::" + word:
+			expected = {"@secret": "private_access", "@hidden": "internal_access"}.get(word, "missing_import_export")
+			if error["code"] != expected or selected(root.read_bytes(), error["location"]) != "ns::" + word:
 				sys.exit(f"native_mixed: wrong inaccessible target {error}")
 		for source, code in (("&export @missing as @name", "unknown_export"),
 				("@counter = global i32 2", "duplicate_global_definition"),
@@ -3488,10 +3572,11 @@ def native_inspect_usage():
 			sys.exit("native_inspect_usage: unexpected local usage")
 
 		# Same-name declarations can precede their requester's own or included prototype.
-		peer.write_text('declare void @f()\ndeclare void @dup()\ndeclare void @chosen()\n'
+		(base / "cell.xlls").write_text("%Cell = &type { value: i32 }\n")
+		peer.write_text('&include "cell.xlls"\ndeclare void @f()\ndeclare void @dup()\ndeclare void @chosen()\n'
 			'declare i32 @cell.read(%Cell)\ndeclare i32 @cell.peek(%Cell)\ndeclare void @only()\n')
-		leaf.write_text('declare void @chosen()\ndeclare i32 @cell.peek(%Cell)\n')
-		mid.write_text('&include "leaf.xlls"\n%Cell = &type { value: i32 }\n'
+		leaf.write_text('&include "cell.xlls"\ndeclare void @chosen()\ndeclare i32 @cell.peek(%Cell)\n')
+		mid.write_text('&include "leaf.xlls"\n'
 			'define void @f() { ret void }\ndeclare void @dup()\ndeclare i32 @cell.read(%Cell)\n'
 			'@cb = global ptr @f\n@again = global ptr @dup\n@chosen_ptr = global ptr @chosen\n'
 			'@outside = global ptr @only\n@bare = global ptr @open\n&import "api.ll" as api\n'
@@ -3503,7 +3588,7 @@ def native_inspect_usage():
 			graph = report(subprocess.run([*args, "--json"], env=env, capture_output=True, timeout=15), 0)
 			files = list(map(Path, graph["sources"]))
 			found = sorted((selected(mid.read_bytes(), row), files[row["target_source"]], row["kind"])
-				for row in graph["usage"] if files[row["source"]] == mid)
+				for row in graph["usage"] if files[row["source"]] == mid and row["name"] != "%Cell")
 			if found != [("@chosen", leaf, "direct"), ("@only", peer, "inaccessible"), ("peek", leaf, "direct")]:
 				# Local definitions, repeated local prototypes and provider-only names stay out.
 				sys.exit(f"native_inspect_usage: wrong authored candidates for {order}: {found}")
@@ -3587,6 +3672,7 @@ def native_inspect():
 		"@after = global i8 2\n"
 		"%Layout\n  = type {i32}\n"
 		"declare void @h(%Layout)\n"
+		'&include "inspect.xlls"\n'
 	)
 	expected = (
 		f"{root}:1:8  &const Width = 4\n"
@@ -3628,6 +3714,7 @@ def native_inspect():
 		f"  {root}:4:57  param ordinary %Pair %p\n"
 	)
 	edges = f"{root}:2:1  edge include source 0 provider 1 range [17, 46)  {child}\n"
+	edges += f"{child}:32:1  edge include source 1 provider 0 range [915, 938)  {root}\n"
 	result = inspect(root)
 	if result.returncode or result.stderr or result.stdout != (edges + expected).encode():
 		# Exact rows check locations, interleaved includes and skipped body expressions.
@@ -3778,7 +3865,7 @@ def native_inspect_json():
 		'declare ptr(%Node) @walk(&ref [ptr([&Width x %Node])] ~nodes, ptr, ...)\n'
 		'%Packed = type\n  <{ i32, i8 }>\n'
 		'@"quoted\\22" = private constant %Str &s"hidden initializer"\n'
-		'@future = extension "alias"\n').encode())
+		'@future = extension "alias"\n&include "root.xlls"\n').encode())
 	doc = inspect_json(root)
 	items = doc["declarations"]
 	if (doc["sources"] != list(map(str, (root, empty, child))) or
@@ -4006,7 +4093,7 @@ def native_expand_module():
 	for use in (b"!1 = !{i32 &Code::NextExtra}", b"@missing = constant i32 &Code::NextExtra",
 			b"declare void @bad(ptr align &Code::NextExtra)", b"define i32 @bad() { ret i32 &Code::NextExtra }"):
 		# The longer key must never resolve by matching a declared prefix.
-		leaf.write_bytes(b"; use site\n" + use)
+		leaf.write_bytes(b'&include "root.xlls"\n' + use)
 		result = expand("-o", output)
 		where = f"leaf.xlls:2:{use.index(b'&') + 1}: error[unknown_symbolic_literal]".encode()
 		if (result.returncode != 1 or result.stdout or where not in result.stderr or b"&Code::NextExtra" not in result.stderr
@@ -7554,9 +7641,10 @@ def native_assets():
 		asset.write_bytes(bytes(range(256)))
 		empty.write_bytes(b"")
 		(nested / "alias").symlink_to(asset)
-		leaf.write_bytes(br'''@slice = private constant %Bytes &embed "binary"
-@pointer = private constant ptr &embed z"alias"
-@empty = private constant %Bytes &embed s"empty"
+		leaf.write_bytes(br'''%Bytes = &type { data: ptr(i8), len: i64 }
+@slice = internal constant %Bytes &embed "binary"
+@pointer = internal constant ptr &embed z"alias"
+@empty = internal constant %Bytes &embed s"empty"
 ; Raw instructions and direct returns use the same backing symbols.
 define ptr @raw() { ret ptr &embed z"./binary" }
 ; The named slice type comes from the signature.
@@ -7564,8 +7652,7 @@ define %Bytes @get() { &ret &embed s"alias" }
 ; A later escaped global forces all asset names into a fresh namespace.
 @".xllc\2Eembed.2" = private constant i8 1
 ''')
-		root.write_bytes(br'''%Bytes = &type { data: ptr(i8), len: i64 }
-&include "nested/leaf.xlls"
+		root.write_bytes(br'''&include "nested/leaf.xlls"
 ; A managed call argument must preserve the complete binary slice.
 define i64 @length(%Bytes %bytes) {
 	&ret %bytes/len
@@ -10005,7 +10092,7 @@ def main():
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
 			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_standalone, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_bitrows, native_index, native_edges, native_include, native_module,
-			native_types, native_functions, native_candidates, native_visibility, native_managed_visibility, native_selective, native_mixed, native_mixed_headers, native_external_views, native_physical, native_resolve, native_inspect, native_inspect_usage, native_inspect_symbol, native_inspect_refs, native_inspect_type_refs, native_inspect_literal_refs, native_inspect_json, native_expand,
+			native_types, native_functions, native_candidates, native_visibility, native_managed_visibility, native_managed_access, native_selective, native_mixed, native_mixed_headers, native_external_views, native_physical, native_resolve, native_inspect, native_inspect_usage, native_inspect_symbol, native_inspect_refs, native_inspect_type_refs, native_inspect_literal_refs, native_inspect_json, native_expand,
 			native_expand_module, native_record_order, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_defer, native_owned_bindings, native_owner_moves, native_owner_parameters, native_owner_slots, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.

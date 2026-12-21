@@ -1,6 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&include "access.xlls"
 &include "../diagnostics/diagnostic.xlls"
 &include "../lib/arena.xlls"
 &include "../lib/str.xlls"
@@ -119,6 +120,12 @@ define internal i1 @default.resolve(&ref %FunctionEmitter ~work, %Span %site, %S
 	&if icmp eq i32 %kind, &Default::UnknownSymbol { &ret @literal.unknown(~work/inputs/diagnostics, ~work/inputs/module, %site, %word, false) }
 	; Null, aggregate literals, undef, poison and raw results supply no default.
 	&if icmp eq i32 %kind, &Default::None { &ret true }
+	; Queries may consume the type of a literal without ever emitting its value.
+	&if icmp eq i8 %word/data[0], '&' {
+		%id = @module.find_literal(~work/inputs/module, @str.slice(%word, 1, %word/len))
+		; Inline literals and embed directives have no named declaration.
+		&if icmp ne i64 %id, -1 { &try @access.literal(~work/inputs/module, ~work/inputs/diagnostics, %site, %id) }
+	}
 	%number = or i1 &(icmp eq i32 %kind, &Default::Integer), &(icmp eq i32 %kind, &Default::Character)
 	; A known compatible scalar fixes the width without any conversion.
 	&if icmp ne ptr ~expected, null {
