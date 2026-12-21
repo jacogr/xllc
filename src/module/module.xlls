@@ -72,6 +72,13 @@ define internal ptr(%Decl) @module.target(&ref %Module ~module, %Span %site) {
 	&ret &~module.data[%id]
 }
 
+; Recover the global sigil for a resolved call or address after grouping tokens.
+define internal i8 @module.sigil(&ref %Module ~module, %Span %site, i8 %first) {
+	; The selection index uses the original start even for an entire RHS.
+	&if icmp ne ptr &(@module.target(&~module, %site)), null { &ret '@' }
+	&ret %first
+}
+
 ; Named LLVM keys retain the sigil and decoded payload. Prefix numeric slots
 ; with a byte outside the source sigil alphabet so %"0" cannot alias %0.
 define internal i1 @module.key(&ref %Arena ~arena, %Str ~name, &ref %Str ~key) {

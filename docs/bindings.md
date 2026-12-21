@@ -34,7 +34,7 @@ Run `make test TEST=native_catalogue` to build the [loader probe](../tests/nativ
 Native `inspect` validates imports and qualified names after collecting the entire module. For example, save this source as `example.xlls` and run the command below from the repository root.
 
 ```llvm
-@release = internal constant ptr @libc::free
+@release = internal constant ptr libc::@free
 &import <stdlib.h> as libc
 ```
 
@@ -84,13 +84,13 @@ declare i32 @foo_version()
 
 ; Return an error if the library cannot create a context.
 define i32 @main() {
-    ~ctx: ptr = @foo::create()
+    ~ctx: ptr = foo::@create()
     ; Avoid calling the processor with a null context.
     &if icmp eq ptr ~ctx, null {
         &ret 1
     }
-    ~result: i32 = @foo::process(~ctx, &"hello")
-    @foo::destroy(~ctx)
+    ~result: i32 = foo::@process(~ctx, &"hello")
+    foo::@destroy(~ctx)
     &ret ~result
 }
 ```
@@ -101,6 +101,8 @@ A catalogue can instead contain declarations inline and request a library by nam
 
 ## Names and exports
 
+Write the file-local namespace before the complete LLVM global, as in `libc::@malloc`. Keep both colons adjacent to the names. The namespace and the exposed name each start with an ASCII letter or underscore and continue with letters, digits or underscores. The loader selects the physical declaration without changing its external name. Qualified names are operands only. This syntax does not import types or constants.
+
 ```llvm
 ; All three imports contribute to one namespace in this file.
 &import <stdlib.h> as libc
@@ -108,19 +110,19 @@ A catalogue can instead contain declarations inline and request a library by nam
 &import <stdio.h> as libc
 
 ; The function address is a use even without a direct call.
-@release_callback = internal constant ptr @libc::free
+@release_callback = internal constant ptr libc::@free
 
 ; Only malloc and free are required by this example.
 define ptr @allocate(i64 %bytes) {
-    &ret @libc::malloc(%bytes)
+    &ret libc::@malloc(%bytes)
 }
 ```
 
 Use standalone module-scope directives. Angle brackets select a shipped target-aware binding by header key. Quoted paths select a user catalogue relative to the importing source. Apply the existing include path rules to file requests, including nested includes relative to their own containing file. No C header search, macro expansion or host header parsing. The initial binding format accepts ordinary external function declarations, relative includes of declaration fragments, export mappings and link requirements. Reject definitions, executable code, nested catalogue imports and unsupported declaration forms with located corrections. Use simple case-sensitive identifier components for the namespace and exposed name initially. An LLVM identifier that cannot be exposed directly needs an explicit representable alias.
 
-Every eligible declaration is exposed under its physical name by default. `&export @physical as @local` replaces only that entry. It refers to the declaration's original name regardless of order. Other declarations retain their default names. In the example `@foo::create` refers to `@foo_create`, `@foo::foo_version` remains available, and `@foo::foo_create` is unavailable. Diagnose unknown mapping targets, contradictory mappings and collisions with default names. Do not generate wrappers, LLVM aliases, renamed definitions or symbol mangling. No import lists or implicit unqualified lookup.
+Every eligible declaration is exposed under its physical name by default. `&export @physical as @local` replaces only that entry. It refers to the declaration's original name regardless of order. Other declarations retain their default names. In the example `foo::@create` refers to `@foo_create`, `foo::@foo_version` remains available, and `foo::@foo_create` is unavailable. Diagnose unknown mapping targets, contradictory mappings and collisions with default names. Do not generate wrappers, LLVM aliases, renamed definitions or symbol mangling. No import lists or implicit unqualified lookup.
 
-A namespace belongs to the physical source containing the directive and is visible throughout that file, including before the directive. It never leaks to the including file, included files or siblings. Repeating an identical registration is harmless. Several catalogues may contribute to a namespace. A second source can import stdlib.h as `mem`, use `@mem::free` and share the same declaration as `@libc::free`. A source may bind the same catalogue under several names. Preserve ordinary module-wide visibility for explicit LLVM declarations and definitions.
+A namespace belongs to the physical source containing the directive and is visible throughout that file, including before the directive. It never leaks to the including file, included files or siblings. Repeating an identical registration is harmless. Several catalogues may contribute to a namespace. A second source can import stdlib.h as `mem`, use `mem::@free` and share the same declaration as `libc::@free`. A source may bind the same catalogue under several names. Preserve ordinary module-wide visibility for explicit LLVM declarations and definitions.
 
 ## Discovery and lowering
 
@@ -132,10 +134,10 @@ A namespace belongs to the physical source containing the directive and is visib
 
 ```llvm
 ; Representative operands within a function that imports libc.
-~release: ptr = @libc::free
-call void @register_cleanup(ptr @libc::free)
-%same = icmp eq ptr %callback, @libc::free
-call i32 (ptr, ...) @libc::printf(ptr &"%d\0A", i32 42)
+~release: ptr = libc::@free
+call void @register_cleanup(ptr libc::@free)
+%same = icmp eq ptr %callback, libc::@free
+call i32 (ptr, ...) libc::@printf(ptr &"%d\0A", i32 42)
 ```
 
 ## Linking and provenance
@@ -144,7 +146,7 @@ Catalogue declarations can request a named library with `&link "foo"` or a relat
 
 Process qualified references in composed source order, including address-only uses. For each successful lookup, activate every matching provider in that file and namespace in import order, even when reusing an existing LLVM declaration. Append each catalogue’s requirements at its first activation only. Repeated imports, aliases and subsequent uses never move or duplicate its list. Preserve order and repetitions within each list. A mere import does not activate a catalogue.
 
-For example, A and B both expose `@foo::open` as `@foo_open`. A requests libraries a1 and a2, B requests b. With A imported first, one use contributes a1, a2, b and emits one declaration. Reversing the imports contributes b, a1, a2. If B was activated earlier through another alias, b retains its earlier position. Attribute the selected name to both matching registrations in inspection, retain both binding origins for the single physical declaration and associate each requirement with its originating directive in reports. A third provider contributing only an unrelated name stays inactive.
+For example, A and B both expose `foo::@open` as `@foo_open`. A requests libraries a1 and a2, B requests b. With A imported first, one use contributes a1, a2, b and emits one declaration. Reversing the imports contributes b, a1, a2. If B was activated earlier through another alias, b retains its earlier position. Attribute the selected name to both matching registrations in inspection, retain both binding origins for the single physical declaration and associate each requirement with its originating directive in reports. A third provider contributing only an unrelated name stays inactive.
 
 Start with the generated object, ordered explicit link arguments and then catalogue requirements. Use direct driver inputs for more complex archive ordering. Restrict names to library identities and files to resolved paths, never arbitrary option strings or shell commands. Treat third-party bindings and libraries as trusted build inputs.
 

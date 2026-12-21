@@ -3,7 +3,7 @@
 
 ; The same physical allocator is selected by another alias in the parent.
 define internal ptr @allocate() {
-	&ret @mem::malloc(8)
+	&ret mem::@malloc(8)
 }
 
 &import <stdlib.h> as mem

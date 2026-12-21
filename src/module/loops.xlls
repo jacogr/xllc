@@ -125,7 +125,7 @@ define private i1 @control.propagate(&ref %FunctionEmitter ~work, %Span %site, %
 		%first = @span.bytes(~parser.sources, ~parts.first[0])
 		&unpack %first
 		; Negations, typed operands and instruction wrappers remain boolean tests.
-		&if icmp ne i64 &(@str.find_byte(&s"@~%", %first.data[0])), -1 {
+		&if icmp ne i64 &(@str.find_byte(&s"@~%", @module.sigil(~work.inputs.module, ~parts.first[0], %first.data[0]))), -1 {
 			~work.propagation = ~parts.span
 			~work.guard = true
 		}

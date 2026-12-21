@@ -192,7 +192,8 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 			~line = true
 			&continue
 		}
-		%byte = ~scan.data[~token.span.start]
+		; Dispatch the resolved namespace operand like a physical global.
+		%byte = select i1 &(icmp ne i64 ~token.split, 0), i8 '@', i8 ~scan.data[~token.span.start]
 		; Only managed layouts and annotated declarations have structural edits.
 		&if icmp ne i64 ~edits.list_end, 0 {
 			%cursor = ~edits.pending.start

@@ -46,7 +46,7 @@ define internal i1 @cleanup.register(&ref %FunctionEmitter ~work, %Span ~site, %
 	&if icmp uge i64 ~parts.len, 2 {
 		%first = @span.bytes(~work.inputs.sources, ~parts.first[0])
 		&unpack %first
-		~valid = or i1 &(icmp eq i8 %first.data[0], '@'), &(@receiver.syntax(&~work, &~parts))
+		~valid = @call.head(&~work, &~parts, %first.data[0])
 	}
 	; Keep the directive as the primary location even for an empty operand.
 	&if !~valid {
