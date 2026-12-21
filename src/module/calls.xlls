@@ -13,6 +13,7 @@
 &include "erased.xlls"
 &include "evidence.xlls"
 &include "functions.xlls"
+&include "loops.xlls"
 &include "module.xlls"
 &include "receivers.xlls"
 &include "section.xlls"
@@ -336,11 +337,12 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %Function ~fn, &r
 		; No caller destination may alias the callee's output.
 		&try @storage.temporary(&~work, ~out.type, %site, &~result)
 	}
+	%fallible = icmp eq i32 ~fn.outcome, &Outcome.Fallible
 	; Void calls have no destination, even when used as standalone statements.
 	&if !@str.equal(~fn.abi, &s"void") {
 		~out.value = %dest
-		; Discarded results still need a private name to preserve LLVM slot numbers.
-		&if icmp eq i64 %dest.len, 0 {
+		; Keep status separate from any requested payload name and preserve LLVM slots.
+		&if or i1 %fallible, &(icmp eq i64 %dest.len, 0) {
 			; Borrow the temporary through any later replacement stack growth.
 			&try @name.temp(&~work, &~out.value)
 		}
@@ -391,10 +393,17 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %Function ~fn, &r
 	}
 	; Close the generated call before resuming the parent expression.
 	&try @section.generated(&~work.body, &s")", %site)
-	; A used indirect result becomes available only after the call completes.
+	; A guard consumes the status itself, with no load of a discarded payload.
+	&if %fallible {
+		; The condition emitter already owns both successors for a standalone guard.
+		&if ~work.guard { &ret @section.synthetic(&~work.body, &s"\0A\09") }
+		; Split before a load, an erased copy or a forwarded void success.
+		&try @control.status(&~work, %site, ~out.value)
+	}
+	; Only a used result needs a load or an address for the consuming copy.
 	&if and i1 ~fn.indirect, &(xor i1 %discard, true) {
-		; Separate the call from the load or the consuming storage operation.
-		&try @section.synthetic(&~work.body, &s"\0A\09")
+		; A status continuation already ended its label with indentation.
+		&if !%fallible { &try @section.synthetic(&~work.body, &s"\0A\09") }
 		; An erased consumer keeps the address out of the SSA value path.
 		&if icmp ne ptr ~object, null {
 			~object[] = ~result
@@ -516,6 +525,70 @@ define private i1 @call.finish(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~
 	&ret true
 }
 
+; Strip a whole RHS marker before discovery while keeping its call range exact.
+define internal i1 @call.unwrap(&ref %FunctionEmitter ~work, &ref %Span ~rhs) {
+	%bytes = @span.bytes(~work.inputs.sources, ~rhs)
+	&unpack %bytes
+	; Ordinary operands require no extra scan.
+	&if icmp ult i64 %bytes.len, 4 { &ret true }
+	; Skip ordinary instructions and address operands before tokenizing.
+	&if !@str.equal(@str.slice(%bytes, 0, 4), &s"&try") { &ret true }
+	~parser: %Type.Parser = @type.init(~work.inputs.sources, ~work.inputs.diagnostics, &~work.arena)
+	~parts: %Type.Parts
+	; Distinguish the directive from wrappers, addresses and named constants.
+	&try @type.parts(&~parser, ~rhs, &~parts)
+	%op = ~parts.first[0]
+	; All other directives retain their original operand boundaries.
+	&if !@str.equal(@span.bytes(~parser.sources, %op), &s"&try") { &ret true }
+	; No condition, wrapper or partial operand can stand in for a value call.
+	&if icmp uge i64 ~parts.len, 3 {
+		~rhs.start = ~parts.first[1].start
+		; Reuse normal receiver recognition after removing the prefix.
+		&try @type.parts(&~parser, ~rhs, &~parts)
+		%first = @span.bytes(~parser.sources, ~parts.first[0])
+		&unpack %first
+		; Child calls have different ranges and still require explicit handling.
+		&if or i1 &(icmp eq i8 %first.data[0], '@'), &(@receiver.syntax(&~work, &~parts)) {
+			~work.propagation = ~rhs
+			&ret true
+		}
+	}
+	&ret @diagnostics.error(~parser.diagnostics, %op, &s"invalid_try_operand", &s"expected a complete fallible call", &s"write &try @function(arguments) as the entire value")
+}
+
+; Check source conventions independently of the shared physical i1 result.
+define private i1 @call.outcome(&ref %FunctionEmitter ~work, &ref %Function ~fn, %Span %head, &unpack %Span %site, i1 %discard) {
+	%start = icmp eq i64 ~work.propagation.start, %site.start
+	%whole = and i1 %start, &(icmp eq i64 ~work.propagation.end, %site.end)
+	; Ordinary booleans remain valid conditions, but provide no status payload.
+	&if icmp eq i32 ~fn.outcome, &Outcome.Ordinary {
+		; A value marker must never silently become an ordinary assignment.
+		&if and i1 %whole, &(xor i1 ~work.guard, true) {
+			&ret @call.error(&~work, %head, ~fn.return_span, &s"invalid_try_operand", &s"ordinary call has no failure status", &s"remove &try or call a fallible function")
+		}
+		&ret true
+	}
+	; Never infer propagation for an argument, a wrapper or a plain call.
+	&if !%whole {
+		&ret @call.error(&~work, %head, ~fn.return_span, &s"unchecked_result", &s"status result requires explicit handling", &s"use &try for a whole fallible call or check the raw LLVM status before reading the output")
+	}
+	; Optional absence is never an implicit failure.
+	&if icmp eq i32 ~fn.outcome, &Outcome.Optional {
+		&ret @call.error(&~work, %head, ~fn.return_span, &s"try_optional", &s"cannot propagate absence as failure", &s"handle presence explicitly and choose what absence means")
+	}
+	; Ordinary i1 functions cannot advertise a fallible result to callers.
+	&if icmp ne i32 ~work.fn[].outcome, &Outcome.Fallible {
+		&ret @call.error(&~work, %head, ~work.fn[].return_span, &s"invalid_try_result", &s"fallible propagation requires a fallible function", &s"declare !void or !Type on the enclosing function")
+	}
+	; A guard observes status alone, whereas a forwarded void must match exactly.
+	&if ~work.guard { &ret true }
+	; Only void forwarding discards the physical result after checking status.
+	&if icmp eq i1 %discard, ~fn.indirect {
+		&ret @call.error(&~work, %head, ~fn.return_span, &s"try_payload_mismatch", &s"propagated call and destination must both have a value or both be void", &s"use a standalone &try for status alone or match the declared payload")
+	}
+	&ret true
+}
+
 ; A nested call discovered by its parent must reuse the exact same bindings.
 define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, %Span %site, i1 %discard, ptr(%Type) %context, ptr(ptr(%Type)) ~defaults, &ref %ResolvedCall ~call) {
 	~saved: ptr(%ResolvedCall) = @call.find(&~work, %site)
@@ -569,10 +642,8 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 	}
 	~fn: ptr(%Function) = ~call.fn
 	%decl = ~work.inputs.module[].data[~fn[].decl].name_span
-	; An ordinary call cannot observe status and conditionally read an output.
-	&if icmp ne i32 ~fn[].outcome, &Outcome.Ordinary {
-		&ret @call.error(&~work, ~head, ~fn[].return_span, &s"unchecked_result", &s"status result requires explicit handling", &s"use a raw LLVM call and check the returned i1 before reading any output")
-	}
+	; Validate propagation before inferring any layout from the destination.
+	&try @call.outcome(&~work, ~fn, ~head, %site, %discard)
 	; A validated alias can select a quoted physical name with an ordinary ABI.
 	~allowed: i1 = ~fn[].ordinary_abi
 	; Preserve the existing name restrictions for unqualified calls.
@@ -632,8 +703,9 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 		; Keep missing evidence local until the parent supplies its expectation.
 		&try @call.project(&~work, &~call, ~defaults)
 	} &else {
-		; A fresh local has no context and must resolve from arguments alone.
-		&try @call.finish(&~work, &~call, %context)
+		; A statement tests status, so its i1 expectation cannot bind a payload.
+		%guard = and i1 ~work.guard, &(icmp eq i32 ~fn[].outcome, &Outcome.Fallible)
+		&try @call.finish(&~work, &~call, &(select i1 %guard, ptr null, ptr %context))
 	}
 	~record: ptr(%ResolvedCall) = @arena.alloc(&~work.arena, 1, &sizeof(%ResolvedCall))
 	; Link after recursion so every nested decision remains reachable.
@@ -667,6 +739,8 @@ define internal i1 @call.expand(&ref %FunctionEmitter ~work, &ref %Type.Parts ~p
 	; Failed arguments never authorize a partial parent call.
 	&if ~ok { ~ok = @call.emit(&~work, ~call.fn, &~call.env, ~call.name, %site, %mark, %dest, %discard, &~out, ~object) }
 	~work.replacements.len = %mark
+	; Return the condition type to the guard after allocating the actual payload.
+	&if and i1 ~work.guard, &(icmp eq i32 ~call.fn[].outcome, &Outcome.Fallible) { ~out.type = %context }
 	&ret ~ok
 }
 
@@ -690,8 +764,25 @@ define internal i1 @call.negative(&ref %FunctionEmitter ~work, %Span %site, %Spa
 define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span ~rhs) {
 	&ref ~result: %Type = &~work.fn[].result
 	%status = icmp ne i32 ~work.fn[].outcome, &Outcome.Ordinary
+	; Select the exact call before choosing fixed, erased or void forwarding.
+	&if icmp ne i64 ~rhs.end, 0 {
+		~rhs.end = ~site.end
+		; Leave ordinary return operands untouched.
+		&try @call.unwrap(&~work, &~rhs)
+	}
 	; A void return may not silently discard a supplied value.
 	&if @str.equal(~result.llvm, &s"void") {
+		; A matching !void call propagates failure and then completes successfully.
+		&if icmp ne i64 ~work.propagation.end, 0 {
+			~parser: %Type.Parser = @type.init(~work.inputs.sources, ~work.inputs.diagnostics, &~work.arena)
+			~parts: %Type.Parts
+			~ignored: %Value
+			; Capture the call without materializing a nonexistent payload.
+			&try @type.parts(&~parser, ~rhs, &~parts)
+			; A forwarded value cannot be discarded by a void result.
+			&try @call.expand(&~work, &~parts, ~rhs, null, zeroinitializer, true, &~ignored, null)
+			&ret @section.generated(&~work.body, &s"ret i1 true", ~site)
+		}
 		; Diagnose surplus operands even if the operand is itself a void call.
 		&if icmp ne i64 ~rhs.end, 0 {
 			&ret @call.error(&~work, ~site, ~result.span, &s"unexpected_return_value", &s"void function cannot return a value", &s"use &ret alone")
@@ -704,7 +795,6 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 	&if icmp eq i64 ~rhs.end, 0 {
 		&ret @call.error(&~work, ~site, ~result.span, &s"missing_return_value", &s"missing return value", &s"supply a value matching the declared result")
 	}
-	~rhs.end = ~site.end
 	~target: %Storage
 	~target.type = @type.canonical(&~result)
 	~target.address = ~work.fn[].output

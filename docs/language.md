@@ -435,7 +435,7 @@ Limit shorthand to fixed-arity direct functions with ordinary calling convention
 
 Declare `!void` for status alone, `!R` for a fallible value or `?R` for an optional value. Both value forms require a storable payload. Use `&ret` for successful void completion and `&ret value` to publish a payload, including `false`. Use `&fail` for failure or `&none` for absence. A failed boolean `&try` guard also exits a fallible function without publishing. Native `ret` is invalid in these producers.
 
-The physical result is an LLVM `i1`. For value results, pass an independent output pointer first, then the source arguments and any generic layout pairs. A successful return stores the value or copies the erased bytes before returning true. A negative exit returns false and leaves the output untouched. Use a raw LLVM call and check status before consuming the output. Shorthand calls to these producers are currently rejected.
+The physical result is an LLVM `i1`. For value results, pass an independent output pointer first, then the source arguments and any generic layout pairs. A successful return stores the value or copies the erased bytes before returning true. A negative exit returns false and leaves the output untouched. Raw LLVM callers must check status before consuming the output. Unchecked shorthand calls are rejected.
 
 ## Native branches and lexical regions
 
@@ -489,7 +489,11 @@ All dispatch targets above belong to the same loop region. Inserting a local bin
 
 ### Boolean propagation
 
-Use `&try` in a function returning `i1`. Evaluate the same condition accepted by `&if` exactly once. True continues in the current scope. False immediately returns `i1 false` from the enclosing function, even inside a loop. A leading `!` swaps the destinations. For example, `&try !%failed` returns false when `%failed` is true.
+In a fallible function, use `&try @check()` to propagate failure and discard any successful payload. Use `~target = &try @read()`, `%value = &try @read()` or `&ret &try @read()` to consume a successful payload. Direct and receiver calls must occupy the entire operand. A `!void` function can forward a `!void` call. Optional absence and ordinary boolean results are distinct from failure.
+
+Capture the destination before evaluating arguments. Call once with independent result storage. On failure, return false immediately without reading or committing that storage. Earlier side effects remain visible. On success, use the payload even if it is false. Use mutable storage for erased values.
+
+Boolean guards remain available in functions returning `i1` or a fallible result. Evaluate the same condition accepted by `&if` exactly once. True continues in the current scope. False immediately returns `i1 false` from the enclosing function, even inside a loop. A leading `!` swaps the destinations. For example, `&try !%failed` returns false when `%failed` is true.
 
 ```llvm
 ; Publish the count only after the reader succeeds.

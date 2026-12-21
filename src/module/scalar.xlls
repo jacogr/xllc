@@ -573,6 +573,11 @@ define private i1 @scalar.statement(&ref %FunctionEmitter ~work, &ref %Statement
 	; An isolated mutable name supplies neither a declaration nor an assignment.
 	&if icmp eq i64 ~stmt.second.end, 0 { &ret @emit.unsupported(~scan.diagnostics, ~stmt.span) }
 	%colon = icmp eq i8 ~scan.data[~stmt.second.start], ':'
+	; Normalize only a complete assignment, never an embedded native operand.
+	&if icmp ne i64 ~stmt.rhs.end, 0 {
+		; The same call span drives inference, destination checks and emission.
+		&try @call.unwrap(&~work, &~stmt.rhs)
+	}
 	; A leading mutable name must declare or update storage.
 	&if icmp eq i8 %name.data[0], '~' {
 		&ret @scalar.assign(&~work, &~stmt, %name, %colon)
@@ -788,6 +793,8 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 		; Even a typed literal needs the enclosing instruction's placement policy.
 		&if or i1 &(icmp eq i8 %byte, '~'), &(@str.equal(%text, &s"&typed")) { ~stmt.extended = true }
 		%named_query = and i1 &(icmp ne i64 ~stmt.equal.end, 0), &(icmp eq i64 ~stmt.rhs.end, 0)
+		; A propagated SSA definition can contain no other extended operand.
+		&if and i1 %named_query, &(@str.equal(%text, &s"&try")) { ~stmt.extended = true }
 		; Only a leading type can annotate an SSA-producing load, call or wrapper.
 		&if %named_query {
 			~stmt.typed_rhs = @type.operand_start(%text)
@@ -953,10 +960,12 @@ define private i1 @scalar.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 		&if ~stmt.tail { ~tail = true }
 		; Native returns, including their raw syntax, are preserved.
 		&if ~stmt.returns { ~tail = false }
-		; The next statement observes the end of this complete logical line.
-		&if ~stmt.terminates { @block.close(&~work, ~stmt.span) }
 		; Statements without operand work still use the shared token walker.
-		&if !~stmt.extended { &continue }
+		&if !~stmt.extended {
+			; Native terminators are complete without a materialization step.
+			&if ~stmt.terminates { @block.close(&~work, ~stmt.span) }
+			&continue
+		}
 		; Staging across an instruction boundary could move a load before a store.
 		&if icmp ne i64 ~stmt.mixed.end, 0 {
 			&ret @diagnostics.error(~scan.diagnostics, ~stmt.mixed, &s"mixed_storage_instructions", &s"cannot stage multiple instructions with extended operands", &s"put each instruction on a separate line")
@@ -964,6 +973,9 @@ define private i1 @scalar.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 		~gap.end = ~stmt.span.start
 		; Earlier definitions must be visible to the next managed statement.
 		&try @emit.span(&~work.inputs, &~work.body, ~gap, &~work, null)
+		; Only the current whole expression may propagate a fallible call.
+		~work.propagation = zeroinitializer
+		~work.guard = false
 		; Structured statements inherit the state established by the preceding gap.
 		&if ~stmt.structured {
 			; Forward the nearest targets without mutating the enclosing loop.
@@ -972,6 +984,8 @@ define private i1 @scalar.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 			%mark = ~work.bindings.len
 			; Emit only after preserving the original leading trivia.
 			&try @scalar.statement(&~work, &~stmt, &~scan)
+			; A propagated return terminates the newly opened success block too.
+			&if ~stmt.terminates { @block.close(&~work, ~stmt.span) }
 			; A successful declaration changes the region after its initializer.
 			&if icmp ne i64 ~work.bindings.len, %mark { @region.enter(&~work, ~stmt.first) }
 		}
