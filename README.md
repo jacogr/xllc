@@ -3,10 +3,124 @@ Copyright (c) 2026 xllc contributors
 SPDX-License-Identifier: MIT OR Apache-2.0
 -->
 
-## xllc
+# xllc
 
-An extended llvm-as macro compiler. LLVM IR made pleasant.
+**LLVM IR made pleasant.**
 
-### license
+xllc extends textual LLVM IR with mutable locals, structured control flow, named fields and a few shortcuts for common instructions. Keep writing LLVM where you want precise control. Use `xllc expand` to see the ordinary LLVM IR behind every extension.
+
+## A loop in XLLC
+
+Save this as `sum.xlls`. It prints the sum of the integers from 1 through 10.
+
+```llvm
+declare i32 @printf(ptr, ...)
+
+; Add the integers from 1 through n.
+define i32 @sum(i32 %n) {
+    ~total: i32 = 0
+    ~i: i32 = 1
+
+    ; Include the upper bound.
+    &while icmp sle i32 ~i, %n {
+        ~total = add i32 ~total, ~i
+        ~i = add i32 ~i, 1
+    }
+    &ret ~total
+}
+
+; Print the sum of the first ten positive integers.
+define i32 @main() {
+    %result = @sum(10)
+    call i32 (ptr, ...) @printf(ptr &"%d\0A", i32 %result)
+    ret i32 0
+}
+```
+
+`%n` is an LLVM SSA value. The `~` marks a mutable local, and `&while` supplies the labels and branches. The comparison and addition are still LLVM instructions.
+
+<details>
+<summary>See what <code>~total = add i32 ~total, ~i</code> expands to</summary>
+
+The compiler allocates both locals in the entry block. Each iteration loads the two values and stores the sum back into `~total`.
+
+```llvm
+%xllc.6 = load i32, ptr %xllc.1
+%xllc.7 = load i32, ptr %xllc.2
+%xllc.5 = add i32 %xllc.6, %xllc.7
+store i32 %xllc.5, ptr %xllc.1
+```
+
+LLVM can promote these locals to SSA during optimization. Run `xllc expand sum.xlls` to see the full module before optimization.
+
+</details>
+
+## Build from source
+
+You need Git, GNU Make, Python 3 and a matching LLVM toolchain with `llvm-as` and `clang`. CI tests Linux on x86-64 and arm64 with glibc, and macOS on Apple silicon.
+
+Set `LLVM_BIN` to your LLVM tools directory. Choose the example that matches your system and adjust the version as needed.
+
+```sh
+# Linux with LLVM 21
+export LLVM_BIN=/usr/lib/llvm-21/bin
+```
+
+```sh
+# macOS with Homebrew LLVM and the active developer SDK
+export LLVM_BIN="$(brew --prefix llvm)/bin"
+export SDKROOT="$(xcrun --show-sdk-path)"
+```
+
+From the repository root, build the compiler and add it to your current shell.
+
+```sh
+make build
+export PATH="$PWD/build:$PATH"
+xllc --version
+```
+
+xllc is [self-hosting](docs/bootstrap.md). A small Python bootstrap builds an intermediate compiler, which then compiles the same XLLC sources into `build/xllc`. You can start from a clean Git checkout without a previous compiler binary.
+
+## Run the example
+
+In the directory containing `sum.xlls`, check the program, build an optimized executable and run it.
+
+```sh
+xllc check sum.xlls
+xllc build sum.xlls -O2
+./sum
+# 55
+```
+
+For an existing LLVM pipeline, choose an output by its extension.
+
+```sh
+xllc expand sum.xlls -o sum.ll
+xllc build sum.xlls -o sum.bc
+xllc build sum.xlls -O2 -o sum.o
+```
+
+## Explore a program
+
+`inspect` answers questions about source code. Add `--json` for structured output with source locations.
+
+| Question | Command |
+| --- | --- |
+| What does this module declare? | `xllc inspect sum.xlls` |
+| What are the locals and outgoing calls in this function? | `xllc inspect sum.xlls --symbol @sum` |
+| Where is this function used? | `xllc inspect sum.xlls --refs @sum` |
+| Which files does the compiler use? | `xllc inspect src/xllc.xlls --usage` |
+
+Try the last command from the repository root. Add `--stats` to a build for phase timings, or run `make test` to exercise the compiler and verify that it can rebuild itself.
+
+## Read further
+
+- [Worked examples](docs/examples.md) pair XLLC programs with their LLVM IR.
+- [Language reference](docs/language.md) covers syntax, types and control flow.
+- [Command reference](docs/tooling.md) covers diagnostics, inspection and build options.
+- [Compiler architecture](docs/architecture.md) explains how source becomes LLVM IR.
+
+## License
 
 Choose either [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE).
