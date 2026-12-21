@@ -10,6 +10,15 @@
 &include "module.xlls"
 &include "usage.xlls"
 
+; Use the same stable vocabulary for registration filters and exit outcomes.
+define private %Str @observation.when(i32 %when) {
+	; An ordinary defer is eligible on every path.
+	&if icmp eq i32 %when, &CleanupWhen::Always { &ret &s"always" }
+	; No branch is emitted for a dynamic result with only unfiltered actions.
+	&if icmp eq i32 %when, &CleanupWhen::Either { &ret &s"either" }
+	&ret select i1 &(icmp eq i32 %when, &CleanupWhen::Success), %Str &s"success", %Str &s"failure"
+}
+
 ; Observe a committed registration without retaining the worker's lexical chain.
 define internal i1 @observation.register(&ref %FunctionEmitter ~work, &ref %Cleanup ~entry) {
 	&ref ~log: %InspectCleanup = &~work/inspection[]/cleanup
@@ -26,6 +35,7 @@ define internal i1 @observation.register(&ref %FunctionEmitter ~work, &ref %Clea
 	; An ordinary call retains its one inline signature in the outgoing calls.
 	&if icmp eq ptr ~entry/owner, null {
 		~row[]/kind = &s"defer"
+		~row[]/filter = @observation.when(~entry/when)
 		~row[]/site/end = ~entry/parts/span/end
 		~row[]/target = ~entry/target
 		~row[]/slot = ~entry/slot
@@ -84,6 +94,7 @@ define internal i1 @observation.exit(&ref %FunctionEmitter ~work, ptr(%Cleanup) 
 	%row = @observation.event(&~work, %site, %kind, 0)
 	; The exit owns only ordered references, never duplicate signatures.
 	&try icmp ne ptr %row, null
+	%row[]/outcome = @observation.when(%outcome)
 	~last: ptr(%InspectStep) = null
 	; Match newest-first cleanup, excluding caller-owned provisional snapshots.
 	&while icmp ne ptr ~entry, %mark {

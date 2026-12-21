@@ -779,7 +779,7 @@ def bare_call(text):
 
 
 def try_site(text):
-	"""Recognize propagation only at a complete assignment or return operand."""
+	"""Recognize propagation on one complete call operand."""
 	if not text.startswith(b"&try"):
 		# Ordinary calls and LLVM operands retain their existing handling.
 		return None
@@ -1223,15 +1223,16 @@ class Function:
 		result = self.types.substitute(signature["result"], bindings)
 		return signature, args, bindings, result, None
 
-	def call(self, site, dest=None, standalone=False, expected=None, *, guard=False, propagate=False):
+	def call(self, site, dest=None, standalone=False, expected=None, *, guard=False, propagate=False, returning=False):
 		"""Materialize ordinary arguments once in source order, then forward layouts."""
 		signature, args, bindings, info, _ = self.call_info(site, expected)
 		name = signature["name"]
 		values = []
 		fallible = signature["fallible"]
 		if fallible:
-			# A physical i1 status is never an ordinary boolean result.
-			if not self.fallible or not (guard or propagate):
+			# A marked argument can reject a plain boolean return before the outer call.
+			boolean_argument = returning and propagate and self.result.llvm == b"i1"
+			if not (self.fallible or boolean_argument) or not (guard or propagate):
 				# Reject unchecked calls, including nested values and negated statuses.
 				raise ValueError(f"unhandled fallible call: {name!r}")
 			if propagate and (info.llvm == b"void") != standalone:
@@ -1248,7 +1249,14 @@ class Function:
 		for arg, param in zip(args, signature["args"]):
 			# The immediate parameter is now known, including any later evidence.
 			target = self.types.substitute(self.argument_type(param), bindings)
-			values.append(param["abi"] + b" " + self.materialize(arg, expected=target))
+			attempt = try_site(arg) if returning else None
+			if attempt:
+				# A rejected argument skips all remaining arguments and the parent.
+				value = self.call(attempt, expected=target, propagate=True, returning=True)
+			else:
+				# Keep ordinary operands and deferred calls on their existing path.
+				value = self.materialize(arg, expected=target)
+			values.append(param["abi"] + b" " + value)
 		for actual in bindings.values():
 			# Only bare caller variables forward runtime pairs. Pointers use LLVM layout.
 			values.append(b"i64 " + layout_value(actual, b"&sizeof", self.layouts))
@@ -1280,7 +1288,7 @@ class Function:
 			dest = self.fresh()
 		return self.emit(line, dest, info)
 
-	def materialize(self, text, dest=None, expected=None):
+	def materialize(self, text, dest=None, expected=None, *, returning=False):
 		"""Emit one value before its consumer, using a requested SSA name for snapshots."""
 		if text.startswith(b"&try") and try_site(text):
 			# Only a whole binding, assignment or fallible return owns propagation.
@@ -1288,7 +1296,7 @@ class Function:
 		site = bare_call(text)
 		if site:
 			# Resolve shorthand before treating a global name as a constant address.
-			return self.call(site, dest, expected=expected)
+			return self.call(site, dest, expected=expected, returning=returning)
 		if dest and text.startswith((b"&sizeof", b"&alignof")):
 			# Named queries need an instruction even when the layout is already an SSA value.
 			query = _atom.match(text)[0]
@@ -1493,13 +1501,17 @@ class Function:
 		# A compact body can end immediately after the final operand.
 		self.terminate(b"\n\tbr label %" + label)
 
-	def cleanup(self, mark=0):
+	def cleanup(self, mark=0, outcome=b"success"):
 		"""Replay a suffix without consuming registrations needed by sibling paths."""
 		if len(self.deferred) == mark:
 			# Most exits have no cleanup work.
 			return
 		storage, ssa = self.storage, self.ssa
-		for site, bindings, types in reversed(self.deferred[mark:]):
+		for when, site, bindings, types in reversed(self.deferred[mark:]):
+			# Skip the entire call, including any receiver and argument effects.
+			if when and when != outcome:
+				# Sibling exits can still select this registration.
+				continue
 			# Restore addresses and annotations, leaving loads and index effects until now.
 			self.storage, self.ssa = bindings, types.copy()
 			self.body.append(b"\n\t")
@@ -1507,10 +1519,23 @@ class Function:
 			self.body.append(b"\n\t")
 		self.storage, self.ssa = storage, ssa
 
+	def boolean_return(self, value):
+		"""Select cleanup on the saved bit, before a deferred call can mutate its source."""
+		if value in (b"true", b"1", b"-1", b"false", b"0", b"zeroinitializer"):
+			# Known outcomes need no control-flow split.
+			self.cleanup(outcome=b"success" if value in (b"true", b"1", b"-1") else b"failure")
+			self.terminate(b"ret i1 " + value)
+			return
+		yes, no = self.label(), self.label()
+		self.terminate(b"br i1 " + value + b", label %" + yes + b", label %" + no)
+		self.continue_try(yes, no)
+		self.cleanup()
+		self.terminate(b"ret i1 true")
+
 	def continue_try(self, resume, failure):
 		"""Terminate the failure edge before resuming the original lexical scope."""
 		self.begin(failure)
-		self.cleanup()
+		self.cleanup(outcome=b"failure")
 		self.terminate(b"ret i1 false")
 		self.begin(resume)
 
@@ -1606,14 +1631,26 @@ class Function:
 			raise ValueError("native transfer with pending &defer")
 		if op == b"&defer":
 			# Retain the call syntax without materializing any operand.
-			site = bare_call(text[parts[0].stop:].strip())
+			when = None
+			start = parts[0].stop
+			if len(parts) > 1 and text[parts[1]].startswith(b"("):
+				# Keep the selector separate from the direct or receiver call.
+				when = text[parts[1]][1:-1].strip()
+				if when not in (b"success", b"failure"):
+					# A typo must never become an unconditional action.
+					raise ValueError("invalid &defer filter")
+				if not self.fallible and self.result.llvm != b"i1":
+					# The controlled subset has no optional results.
+					raise ValueError("conditional &defer requires i1 or a fallible result")
+				start = parts[1].stop
+			site = bare_call(text[start:].strip())
 			if not site:
 				# Blocks and control transfers cannot be replayed as ordinary calls.
 				raise ValueError("expected a direct or receiver call after &defer")
 			if self.native_edge:
 				# A preceding branch could skip the registration.
 				raise ValueError("native branch across &defer")
-			self.deferred.append((site, self.storage.copy(), self.ssa.copy()))
+			self.deferred.append((when, site, self.storage.copy(), self.ssa.copy()))
 		elif op == b"&if":
 			# All elif and else arms share the same logical statement.
 			self.conditional(text, parts)
@@ -1654,7 +1691,7 @@ class Function:
 			if not self.fallible or len(parts) != 1:
 				# Ordinary functions and payload operands cannot use this exit.
 				raise ValueError("invalid &fail")
-			self.cleanup()
+			self.cleanup(outcome=b"failure")
 			self.terminate(b"ret i1 false")
 		elif op == b"&ret" and self.fallible:
 			# Return propagation always stages its own payload before committing.
@@ -1662,13 +1699,13 @@ class Function:
 			attempt = try_site(rhs)
 			if attempt:
 				# Both void and value producers check status before this return.
-				value = self.call(attempt, expected=self.result, standalone=self.result.llvm == b"void", propagate=True)
+				value = self.call(attempt, expected=self.result, standalone=self.result.llvm == b"void", propagate=True, returning=True)
 			elif bool(rhs) != (self.result.llvm != b"void"):
 				# A successful value must be initialized and void has no payload.
 				raise ValueError("invalid fallible return operand")
 			elif rhs:
 				# Ordinary payloads have no additional status to unwrap.
-				value = self.materialize(rhs, expected=self.result)
+				value = self.materialize(rhs, expected=self.result, returning=True)
 			self.cleanup()
 			if self.result.llvm != b"void":
 				# Successful false is stored as data before returning true status.
@@ -1679,7 +1716,12 @@ class Function:
 			line = b"ret " + self.result.llvm
 			if len(parts) > 1:
 				# A void return needs no operand or temporary.
-				line += b" " + self.materialize(text[parts[1].start:], expected=self.result)
+				boolean = self.result.llvm == b"i1"
+				value = self.materialize(text[parts[1].start:], expected=self.result, returning=boolean)
+				if boolean and any(entry[0] for entry in self.deferred):
+					# Split only while a conditional registration is active.
+					return self.boolean_return(value)
+				line += b" " + value
 			self.cleanup()
 			self.terminate(line)
 		elif op in (b"ret", b"unreachable", b"br"):

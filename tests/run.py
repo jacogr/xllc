@@ -928,6 +928,9 @@ def bootstrap_defer():
 	header = (b"declare void @drop()\ndeclare void @use(i32)\ndeclare !i32 @read()\n"
 		b"define void @test() {\nentry:\n")
 	for body, reason in (
+		(b"&defer()", "invalid &defer filter"),
+		(b"&defer(other) @drop()", "invalid &defer filter"),
+		(b"&defer(success) @drop()", "conditional &defer requires"),
 		(b"&defer", "expected a direct or receiver call"),
 		(b"&defer { @drop() }", "expected a direct or receiver call"),
 		(b"&defer @use(&try @read())", "unexpected &try"),
@@ -1002,7 +1005,7 @@ def bootstrap_fallible():
 		b"define !void @bad() { &ret &try @read() }",
 		b"define !i1 @bad() { &ret &try @plain() }",
 		b"define i1 @bad() { &try @read() }",
-		b"define !i32 @bad() { &ret @use(&try @read()) }",
+		b"define !i32 @bad() { ~n: i32 = @use(&try @read())\n&ret ~n }",
 		b"define !i32 @bad() { &try !@read() }",
 		b"define !i32 @bad() { %v = &try @check() }",
 		b"define !i32 @bad() { ~v: i8 = &try @check() }",
@@ -3563,7 +3566,7 @@ def inspect_symbol_cleanup(driver, env, root):
 	item = definition(pilot, "@edits.incoming")
 	log = item["cleanup"]
 	action, = log["actions"]
-	if (action["id"] != 1 or action["kind"] != "defer" or action["target"] != "@buffer.destroy" or
+	if (action["id"] != 1 or action["kind"] != "defer" or action["filter"] != "always" or action["target"] != "@buffer.destroy" or
 			selected(pilot.read_bytes(), action) != "&defer @buffer.destroy(&~name)" or action["scope_range"] != item["locals"][0]["scope_range"] or
 			exits(log) != [("try_failure", [1]), ("return", [1])] or sum(call["deferred"] for call in item["calls"]) != 1):
 		# Two static paths share one registration and one outgoing signature.
@@ -3573,9 +3576,45 @@ def inspect_symbol_cleanup(driver, env, root):
 		# Replaying the saved call never duplicates its action.
 		sys.exit(f"unexpected R7 cleanup text: {text}")
 
+	# A nested rejection and two return outcomes share the same four registrations.
+	boolean = Path("tests/native/boolean_defer.xlls")
+	item = definition(boolean, "@dynamic")
+	log = item["cleanup"]
+	events = log["events"]
+	if ([a.get("filter") for a in log["actions"]] != ["always", "success", None, "failure"] or
+			sum(call["deferred"] for call in item["calls"]) != 3 or
+			selected(boolean.read_bytes(), log["actions"][1]) != "&defer(success) @record(2)" or
+			exits(log) != [("try_failure", [4, 3, 1]), ("return", [3, 2, 1]), ("return", [4, 3, 1])] or
+			[e["outcome"] for e in events] != ["failure", "success", "failure"] or
+			events[0]["range"] == events[1]["range"] or events[1]["range"] != events[2]["range"]):
+		# Distinguish alternatives by outcome while retaining the authored return range.
+		sys.exit(f"unexpected boolean cleanup: {log}")
+	text = subprocess.check_output([driver, "inspect", boolean, "--symbol", "@dynamic"], env=env, timeout=15)
+	if (text.count(b"cleanup #") != 4 or b"defer @record filter failure" not in text or
+			b"static return outcome success -> #3 available" not in text or
+			b"static return outcome failure -> #4 direct" not in text):
+		# Text and JSON expose the same alternatives and registration identities.
+		sys.exit(f"unexpected boolean cleanup text: {text}")
+	log = definition(Path("tests/fixtures/bootstrap/conditional_defer.xlls"), "@literal")["cleanup"]
+	if exits(log) != [("return", []), ("return", [1])] or [e["outcome"] for e in log["events"]] != ["success", "failure"]:
+		# Keep the empty success path visible even when only failure has a call.
+		sys.exit(f"unexpected skipped cleanup: {log}")
+	for path, name, outcomes in (
+		(boolean, "@ordinary", ["either"]),
+		(boolean, "@literal", ["failure", "success", "failure"]),
+		(Path("tests/native/conditional_defer.xlls"), "@mixed", ["failure", "success"]),
+		(Path("tests/native/conditional_defer.xlls"), "@maybe", ["failure", "success"]),
+	):
+		# Literal returns are direct and successful false payloads still select success.
+		log = definition(path, name)["cleanup"]
+		if [e["outcome"] for e in log["events"] if "steps" in e] != outcomes:
+			# A shared dynamic exit must never imply guaranteed success.
+			sys.exit(f"unexpected outcomes for {name}: {log}")
+
 	defer = Path("tests/native/defer.xlls")
 	log = definition(defer, "@iterations")["cleanup"]
-	if (exits(log) != [("continue", [3, 2]), ("break", [4, 2]), ("fallthrough", [2]), ("return", [1])] or
+	if (any(e["outcome"] != "success" for e in log["events"]) or
+			exits(log) != [("continue", [3, 2]), ("break", [4, 2]), ("fallthrough", [2]), ("return", [1])] or
 			selected(defer.read_bytes(), log["events"][2]) != "}" or len({tuple(row["scope_range"]) for row in log["actions"]}) != 4):
 		# Inner transfers replay only the suffix above the loop mark.
 		sys.exit(f"wrong iteration suffix: {log}")
@@ -3588,7 +3627,7 @@ def inspect_symbol_cleanup(driver, env, root):
 	log = definition(owners, "@prepare")["cleanup"]
 	first, second = log["actions"]
 	events = log["events"]
-	if (not first["live_flag"].startswith("%") or "live_flag" in second or
+	if ("outcome" in events[0] or not first["live_flag"].startswith("%") or "live_flag" in second or
 			[row["kind"] for row in events] != ["reserve_own", "try_failure", "transfer_entry", "try_failure", "return"] or
 			events[1]["range"] == events[3]["range"] or events[1]["steps"][-1]["state"] != "available" or
 			events[3]["steps"][-1]["state"] != "moved" or exits(log)[0][1] != [2, 1]):
@@ -6993,12 +7032,28 @@ def check_boolean_defer():
 		sys.exit(f"native_conditional_defer: split ordinary return: {ordinary!r}")
 
 
+def check_defer_parity():
+	"""Run identical controlled input through Python, intermediate A and final B."""
+	path = Path("tests/fixtures/bootstrap/conditional_defer.xlls")
+	# Snapshots, nested rejection and both operation results, then failed and successful loops.
+	expected = b"3821" + b"8431" + b"52" + b"671" + b"672" + b"142537" + b"14253676" + b"0"
+	for name, driver in (("python", bootstrap), ("a", build / "intermediate/a"), ("b", build / "xllc")):
+		# Compare actual effects with an independent trace so shared mistakes also fail.
+		program = build / f"conditional-defer-{name}.bc"
+		subprocess.run([driver, "build", path, "-o", program], check=True, timeout=15)
+		result = subprocess.run([llvm / "lli", program], capture_output=True, timeout=15)
+		if result.returncode or result.stdout != expected or result.stderr:
+			# The exit code identifies the incorrect status or saved payload.
+			sys.exit(f"native_conditional_defer: {name} expected {expected!r}, got {result}")
+
+
 def native_conditional_defer():
 	"""Verify selected exit calls, ownership obligations and selector diagnostics."""
 	driver = build / "xllc"
 	path = Path("tests/native/conditional_defer.xlls")
 	run_defer_trace(path)
 	check_boolean_defer()
+	check_defer_parity()
 
 	doc = json.loads(subprocess.check_output([driver, "inspect", path, "--symbol", "@mixed", "--json"], timeout=15))
 	cleanup = doc["symbol"]["cleanup"]

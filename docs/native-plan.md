@@ -201,7 +201,7 @@ These pilots need no general borrow checker. Keep lifetime analysis separate. A 
 
 ### Planned conditional cleanup and inspection
 
-Native [lexical cleanup](language.md#lexical-cleanup) supports [fallible and optional outcomes](https://github.com/jacogr/xllc/issues/399) and [boolean returns](https://github.com/jacogr/xllc/issues/400). Next come [bootstrap parity and inspection](https://github.com/jacogr/xllc/issues/401). Keep the [adoption gates](#internal-review-sequence-for-ownership-adoption) in place.
+Native [lexical cleanup](language.md#lexical-cleanup) supports [fallible and optional outcomes](https://github.com/jacogr/xllc/issues/399) and [boolean returns](https://github.com/jacogr/xllc/issues/400). [Bootstrap parity and inspection](https://github.com/jacogr/xllc/issues/401) cover the [controlled subset](bootstrap.md#conditional-cleanup) and [static outcomes](tooling.md#cleanup-in-selected-definitions). Keep the [adoption gates](#internal-review-sequence-for-ownership-adoption) in place.
 
 **Exit semantics.** Add `&defer(success)` and `&defer(failure)` alongside `&defer` in functions returning `i1`, `!T` or `?T`. Reject conditional registrations on other return contracts initially. Keep one lexical stack. Filter reached entries in reverse order, interleaving ordinary and conditional calls. Preserve registration-time bindings and evaluate only selected calls at exit. Scope exit consumes only the suffix being left. A later function failure cannot revisit a completed scope.
 
@@ -215,7 +215,7 @@ Native [lexical cleanup](language.md#lexical-cleanup) supports [fallible and opt
 
 Preserve ordinary boolean functions without active conditional cleanup. For a dynamic boolean return with conditional cleanup, evaluate the expression once, branch on the saved result and emit the two filtered sequences with constant returns. A nested propagation failure exits before that branch. Keep literal outcomes direct and preserve the existing cleanup-free P4 path. Check Python-built A and native-built B with the same observable traces, including interleaved calls, negated guards, inner scopes, loops and a return operand changed by cleanup. An outcome filter alone must never validate a transfer or suppress a required destructor.
 
-**Inspect before optimizing.** Use the native [symbol report](modules.md#symbol-inspection) via `inspect ROOT --symbol @function [--json]`. Only definitions have cleanup observations. M18g covers existing behavior. Add outcome filters when conditional defers land. Keep original source ranges and function-local action IDs so distinct nested sites on one line remain navigable.
+**Inspect before optimizing.** Use the native [symbol report](modules.md#symbol-inspection) via `inspect ROOT --symbol @function [--json]`. Only definitions have cleanup observations. M18g covers existing behavior. Compare each action filter with the possible exit outcomes. Keep original source ranges and function-local action IDs so distinct nested sites on one line remain navigable.
 
 Deliver and review in small steps.
 

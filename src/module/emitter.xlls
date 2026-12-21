@@ -77,7 +77,8 @@
 %Transfer = &type { owner: ptr(%Owner), site: %Span, take: i1, next: ptr(%Transfer) }
 
 ; Zero-initialized owner entries and ordinary defers always participate.
-&enum CleanupWhen { Always, Success, Failure }
+; Either describes a shared dynamic return with no filter to distinguish its paths.
+&enum CleanupWhen { Always, Success, Failure, Either }
 
 ; A lexical mark is a pointer into this stable, newest-first arena chain.
 %Cleanup = &type {

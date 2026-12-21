@@ -53,6 +53,14 @@ The [Python bootstrap](https://github.com/jacogr/xllc/issues/109) emits ordinary
 
 Compare observable call order and argument values for Python-built and native-built fixtures. Exercise normal, early and failed exits and repeated iterations. Verify clean reproduction as well, since matching A and B output alone cannot prove that cleanup ran inside A. Keep essential I/O, process handling and state restoration explicit during the pilot.
 
+## Conditional cleanup
+
+The controlled Python subset accepts `&defer(success)` and `&defer(failure)` in `i1`, `!void` and concrete `!R` functions. Filter the same stack as ordinary defers. Fallthrough, break and continue select success in the scopes they leave. A failed guard, propagated rejection or `&fail` selects failure. A plain boolean return selects by its saved bit. A successful `!i1` return always selects success.
+
+For a managed call in a boolean or fallible return, a complete argument such as `&try @read()` can reject before the enclosing call. Keep these calls concrete and use the marker on the whole argument. General nested propagation in assignments or arbitrary LLVM expressions, optional results, conditional bindings and automatic ownership remain outside this subset. Use native checking for full diagnostics, including calls skipped on every exit.
+
+Run `make test TEST=native_conditional_defer` to compare the observable output of [the controlled fixture](../tests/fixtures/bootstrap/conditional_defer.xlls) built by Python, intermediate A and final B. This checks execution independently of compiler reproduction. Compiler adoption remains a separate review.
+
 ## Keep the implementation small
 
 - Start with one `bootstrap/xllc.py` using only the Python standard library. Use ordinary dictionaries, string or byte slices and integer offsets. No framework, package hierarchy, full token stream or instruction AST.

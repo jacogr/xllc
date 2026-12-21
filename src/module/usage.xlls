@@ -30,12 +30,12 @@
 %InspectOperation = &type { candidate: i64, suffix: %Str, eligible: i1, reason: %Str, types: ptr(ptr(%Type)), next: ptr(%InspectOperation) }
 ; One declaration survives the worker. Per-exit rows refer only to its ID.
 %InspectAction = &type {
-	id: i64, site: %Span, scope: %Span, kind: %Str, target: %Str, slot: i64, flag: %Str, next: ptr(%InspectAction)
+	id: i64, site: %Span, scope: %Span, kind: %Str, filter: %Str, target: %Str, slot: i64, flag: %Str, next: ptr(%InspectAction)
 }
 ; State is a static fact at one exit, independent of the emitted live test.
 %InspectStep = &type { id: i64, state: %Str, next: ptr(%InspectStep) }
 ; Transitions identify one owner. Exits carry the ordered suffix instead.
-%InspectEvent = &type { site: %Span, kind: %Str, id: i64, steps: ptr(%InspectStep), next: ptr(%InspectEvent) }
+%InspectEvent = &type { site: %Span, kind: %Str, outcome: %Str, id: i64, steps: ptr(%InspectStep), next: ptr(%InspectEvent) }
 %InspectCleanup = &type {
 	count: i64, first: ptr(%InspectAction), last: ptr(%InspectAction), events: ptr(%InspectEvent), tail: ptr(%InspectEvent)
 }
