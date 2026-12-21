@@ -2897,10 +2897,44 @@ def check_ssa_fields(driver):
 			sys.exit(f"native_expand_fields: expected {code!r} for {body!r}: {result}")
 
 
+def check_removed_syntax(driver):
+	"""Both front ends reject retired spellings before invoking LLVM."""
+	expand = runpy.run_path(bootstrap)["expand"]
+	source = build / "removed-syntax.xlls"
+	prefix = b"%S = &type { x: i32 }\n&enum E { X }\n"
+	for body, code, hint, reason in (
+		(b"define i32 @f(&unpack %S %s) { &ret 0 }", b"removed_unpack", b"%name/field", "removed &unpack parameter"),
+		(b"define i32 @f(%S %s) {\n &unpack %s\n &ret %s.x\n}", b"removed_unpack", b"%name/field", "removed &unpack statement"),
+		(b"define i32 @f(%S ~s) { ret i32 ~s.x }", b"invalid_field_name", b"use /", "use /"),
+		(b"define void @f(%S ~s) {\n ~s.x = 2\n &ret\n}", b"invalid_field_name", b"use /", "use /"),
+		(b"define i32 @f(ptr(%S) %p) { &ret %p[].x }", b"invalid_field_name", b"use /", "use /"),
+		(b"@x = global i32 &E.X", b"invalid_enum_reference", b"&Owner::Member", "&E::X"),
+		(b"%A = &type { a: [&E.X x i8] }", b"invalid_enum_reference", b"&Owner::Member", "&E::X"),
+	):
+		# Isolate each use so an earlier failure cannot mask acceptance.
+		data = prefix + body + b"\n"
+		source.write_bytes(data)
+		result = subprocess.run([driver, "expand", source], capture_output=True, timeout=10)
+		if result.returncode != 1 or result.stdout or b"error[" + code + b"]" not in result.stderr or hint not in result.stderr:
+			# Migration errors must explain the replacement without emitting partial IR.
+			sys.exit(f"native_expand_fields: missing migration diagnostic for {body!r}: {result}")
+		try:
+			expand(data)
+		except ValueError as error:
+			# Check the bootstrap's replacement separately from the native wording.
+			if reason not in str(error):
+				# Surface unexpected parser failures at their original location.
+				raise
+		else:
+			# LLVM cannot identify which dotted names used to come from unpack.
+			sys.exit(f"native_expand_fields: bootstrap accepted {body!r}")
+
+
 def native_expand_fields():
 	"""Execute nested field accesses and verify stable diagnostic facts."""
 	driver = build / "xllc"
 	check_ssa_fields(driver)
+	check_removed_syntax(driver)
 	program = build / "fields.bc"
 	result = subprocess.run([driver, "expand", "tests/native/fields.xlls"], capture_output=True, timeout=15)
 	if result.returncode or result.stderr:
