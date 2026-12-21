@@ -3,6 +3,8 @@
 
 &include "../context.xlls"
 &include "../module/lexical.xlls"
+&include "../module/literals.xlls"
+&include "../source/scanner.xlls"
 
 ; Observe only unquoted words during the existing shallow declaration walk.
 define internal i1 @imports.observe(&ref %Context ~ctx, &ref %Scanner ~scan, %Span ~site, i64 %split, i64 %start) {
@@ -35,6 +37,13 @@ define internal i1 @imports.observe(&ref %Context ~ctx, &ref %Scanner ~scan, %Sp
 	~component/start = add i64 %split, &(@scanner.separator(&~scan, %split))
 	~component/end = ~site/end
 	%key = @span.bytes(&~ctx/sources, ~component)
+	; Keep unsupported non-function diagnostics on the complete local spelling.
+	&if icmp ne i64 %key/len, 0 {
+		; Binding qualified types and constants requires public provider interfaces.
+		&if icmp ne i64 &(@str.find_byte(&s"%&", %key/data[0])), -1 {
+			&ret @diagnostics.error(&~ctx/diagnostics, ~component, &s"invalid_qualified_name", &s"unsupported qualified name", &s"use namespace::@name for a catalogue function")
+		}
+	}
 	~valid: i1 = false
 	; A complete local name includes the global sigil and at least one letter or underscore.
 	&if icmp uge i64 %key/len, 2 {
@@ -84,16 +93,23 @@ define private i1 @imports.parse(&ref %Registration ~row, %Str %line) {
 	; Both header keys and relative paths must be nonempty.
 	&try icmp ne i64 %offset, 0
 	~pos = add i64 %end, 1
-	; Require a standalone alias keyword.
+	; Require a separate namespace or selection clause.
 	&try @imports.space(%line, &~pos)
+	~row/clause = ~row/site
+	~row/clause/start = add i64 ~row/site/start, ~pos
+	; The outer scanner has already balanced every brace.
+	&if icmp eq i8 %line/data[~pos], '{' {
+		&ret icmp eq i8 %line/data[&(sub i64 %line/len, 1)], '}'
+	}
 	; Check the keyword width before slicing.
 	&try icmp uge i64 &(sub i64 %line/len, ~pos), 2
 	%after = add i64 ~pos, 2
-	; No other registration mode is supported.
+	; Named imports require the exact alias keyword.
 	&try @str.equal(@str.slice(%line, ~pos, %after), &s"as")
 	~pos = %after
 	; A namespace must follow the keyword.
 	&try @imports.space(%line, &~pos)
+	~row/clause/start = add i64 ~row/site/start, ~pos
 	~row/namespace = @str.slice(%line, ~pos, %line/len)
 	&ret @lexical.storage_name(~row/namespace)
 }
@@ -110,6 +126,64 @@ define private i1 @imports.space(%Str %line, &ref i64 ~pos) {
 	&ret and i1 &(icmp ne i64 %before, ~pos), &(icmp ult i64 ~pos, %line/len)
 }
 
+; A list element is one complete local spelling, never another namespace.
+define private i1 @imports.entry(%Token %token, %Str %name) {
+	; A quoted LLVM identifier already includes both quotes and its sigil.
+	&if icmp eq i32 %token/kind, &Token::QuotedName {
+		&ret icmp ne i64 &(@str.find_byte(&s"@%", %name/data[0])), -1
+	}
+	; Reject literals, groups, punctuation and bare sigils.
+	&try icmp eq i32 %token/kind, &Token::Word
+	; A selection cannot be prefixed by an alias.
+	&try icmp eq i64 %token/split, 0
+	; Each sigil must introduce a name.
+	&try icmp ugt i64 %name/len, 1
+	; Constants and individual enum members share the ordinary literal grammar.
+	&if icmp eq i8 %name/data[0], '&' {
+		&ret @literal.reference(@str.slice(%name, 1, %name/len))
+	}
+	; Keep native punctuation in global and type names intact.
+	&ret icmp ne i64 &(@str.find_byte(&s"@%", %name/data[0])), -1
+}
+
+; Parse the bounded brace interior using the scanner's ordinary list separators.
+define private i1 @imports.entries(&ref %Context ~ctx, &ref %Registration ~row, &ref %Scanner ~scan) {
+	~last: ptr(%ImportEntry) = null
+	; A trailing comma and an empty list both end at the bounded EOF.
+	&while true {
+		~site: %Span = zeroinitializer
+		~token: %Token
+		; Retain the first significant token, skipping comments and line breaks.
+		&try @scanner.step(&~scan, true, &~site, &~token)
+		; No entry means the complete list has been consumed.
+		&if icmp eq i32 ~token/kind, &Token::Eof { &ret true }
+		; Diagnose invalid spellings at their original token.
+		&if !@imports.entry(~token, @span.bytes(&~ctx/sources, ~site)) {
+			&ret @diagnostics.error(&~ctx/diagnostics, ~site, &s"invalid_import", &s"invalid import selection", &s"select a single @name, %Type, &Constant or &Owner::Member")
+		}
+		; Another significant token before the separator means a missing comma or rename.
+		&try @scanner.step(&~scan, true, &~site, &~token)
+		; Keep the diagnostic on the unexpected token.
+		&if icmp ne i32 ~token/kind, &Token::Eof {
+			&ret @diagnostics.error(&~ctx/diagnostics, ~token/span, &s"invalid_import", &s"unexpected token after selection", &s"separate selections with commas and omit renames")
+		}
+		~entry: ptr(%ImportEntry) = @arena.alloc(&~ctx/arena, 1, &sizeof(%ImportEntry))
+		; Never link a partial entry.
+		&try icmp ne ptr ~entry, null
+		~entry[]/site = ~site
+		~entry[]/next = null
+		; Preserve repeated spellings in authored order.
+		&if icmp eq ptr ~last, null {
+			~row/entries = ~entry
+		} &else {
+			; The arena preserves the previous entry across allocation.
+			~last[]/next = ~entry
+		}
+		~last = ~entry
+	}
+	&ret true
+}
+
 ; Record registrations without changing the source table during collection.
 define internal i1 @imports.register(&ref %Context ~ctx, %Span %site) {
 	~row: ptr(%Registration) = @arena.alloc(&~ctx/arena, 1, &sizeof(%Registration))
@@ -119,7 +193,18 @@ define internal i1 @imports.register(&ref %Context ~ctx, %Span %site) {
 	~row[]/site = %site
 	; Locate malformed syntax at the full physical directive.
 	&if !@imports.parse(~row, @span.bytes(&~ctx/sources, %site)) {
-		&ret @diagnostics.error(&~ctx/diagnostics, %site, &s"invalid_import", &s"invalid import", &s"use &import <stdlib.h> as libc or &import \22file.xlls\22 as local")
+		&ret @diagnostics.error(&~ctx/diagnostics, %site, &s"invalid_import", &s"invalid import", &s"use &import <stdlib.h> as libc or &import \22file.xlls\22 { @name }")
+	}
+	; A missing alias distinguishes braces, including the empty form.
+	&if icmp eq i64 ~row[]/namespace/len, 0 {
+		~inner: %Span = ~row[]/clause
+		~inner/start = add i64 ~inner/start, 1
+		~inner/end = sub i64 ~inner/end, 1
+		~scan: %Scanner = @scanner.init(&~ctx/sources, &~ctx/diagnostics, ~inner)
+		%valid = @imports.entries(&~ctx, ~row, &~scan)
+		@scanner.destroy(&~scan)
+		; Release scanner storage before propagating any failure.
+		&try %valid
 	}
 	; Discovery remains incomplete until resolution loads all registered catalogues.
 	~ctx/report/complete = false

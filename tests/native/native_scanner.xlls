@@ -20,6 +20,16 @@ define private i1 @test.token(&ref %Context ~ctx, &ref %Scanner ~scan, i32 %kind
 	&ret @str.equal(@span.bytes(&~ctx/sources, ~token/span), %text)
 }
 
+; One namespace split precedes the complete local name, including enum separators.
+define private i1 @test.qualified(&ref %Context ~ctx, &ref %Scanner ~scan, %Str %text) {
+	~token: %Token
+	; Capture the split directly before discovery applies catalogue policy.
+	&try @scanner.next(&~scan, &~token)
+	; All fixtures use the same five-byte prefix.
+	&try icmp eq i64 ~token/split, &(add i64 ~token/span/start, 5)
+	&ret @str.equal(@span.bytes(&~ctx/sources, ~token/span), %text)
+}
+
 ; Inspect names and punctuation inside a body without parsing expressions.
 define private i1 @test.tokens(&ref %Context ~ctx, &ref %Scanner ~scan) {
 	; Observe a structural brace independently of the following label.
@@ -54,6 +64,12 @@ define private i1 @test.tokens(&ref %Context ~ctx, &ref %Scanner ~scan) {
 	&try @test.token(&~ctx, &~scan, &Token::Newline, 1, &s"\0A")
 	; Only this closing brace terminates the balanced traversal.
 	&try @test.token(&~ctx, &~scan, &Token::Close, 0, &s"}")
+	; Enum qualification stays inside the local operand.
+	&try @test.qualified(&~ctx, &~scan, &s"lexer::&Token::Identifier")
+	; Dotted identifiers retain the whole suffix.
+	&try @test.qualified(&~ctx, &~scan, &s"lexer::@token.read")
+	; A quoted type can contain separators without introducing a prefix.
+	&try @test.qualified(&~ctx, &~scan, &s"lexer::%\22a::b\22")
 	; Adjacent switch brackets must not be absorbed into the label.
 	&try @test.token(&~ctx, &~scan, &Token::Word, 0, &s"%default")
 	; An empty list still has two observable delimiters.

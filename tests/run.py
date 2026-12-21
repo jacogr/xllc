@@ -1187,7 +1187,7 @@ def native_scanner():
 	prefix = (
 		b'{ "x\\2E]": (%"a,;" &(%nested.name)) ";\n'
 		b'}" &s"," \';\' ; }\n'
-		b'} %default[]\n'
+		b'} lexer::&Token::Identifier lexer::@token.read lexer::%"a::b" %default[]\n'
 		b'%x = ; a\n\nadd i32 1,\n; b\n2 ; end\n'
 		b'( <{ i32, [2 x i8] }>,\n @"a,b", )\n'
 	)
@@ -1317,6 +1317,41 @@ def native_inspect_imports():
 		if "as unused  available 2  unused" not in text or text.count("used api::@open") != 3 or f"export {api}:1:22" not in text or f"target {root}:8:14" not in text:
 			# Duplicate directives remain separate while repeated uses are collapsed.
 			sys.exit(f"native_inspect_imports: text {text}")
+		# Preserve each authored entry independently of catalogue activation.
+		names = ["%Token", "&Token::Identifier", "@token.read", '@"a,;::b"', '%"a.b"', "&Width", "@token.read"]
+		clause = "{\r\n  " + ", ; 雪\r\n  ".join(names) + ",\r\n}"
+		directives = [f'&import "api.xlls" {clause}', '&import <stdlib.h> {}',
+			'&import "api.xlls" as local', '&import "api.xlls" as local']
+		root.write_bytes(("; π\r\n" + " ; tail\r\n".join(directives) + "\r\n").encode())
+		text, doc = inspect_once(root, 0)
+		data = root.read_bytes()
+		rows = doc["imports"]
+		edges = [edge for edge in doc["edges"] if edge["kind"] == "import"]
+		if ([selected(data, row) for row in rows] != directives or
+				[(r["source"], r["provider_source"], r["range"]) for r in rows] !=
+				[(e["source"], e["provider_source"], e["range"]) for e in edges] or
+				any(text.count(d) != directives.count(d) for d in directives)):
+			# Include edges from the provider must not displace registrations.
+			sys.exit(f"native_inspect_imports: directive inventory {doc} {text}")
+		entries = rows[0]["selections"]
+		if ([entry["name"] for entry in entries] != names or [selected(data, entry) for entry in entries] != names or
+				entries[-1]["range"][0] <= entries[2]["range"][0] or
+				[selected(data, r, "selection_range") for r in rows[:2]] != [clause, "{}"] or
+				rows[1]["selections"] or any("namespace" in r for r in rows[:2]) or
+				any(selected(data, r, "namespace_range") != "local" or "selections" in r for r in rows[2:]) or
+				any(r["symbols"] or r["bindings"] for r in rows)):
+			# Syntax alone cannot establish qualified use, even for an existing provider.
+			sys.exit(f"native_inspect_imports: authored selections {rows}")
+		for entry, token in (("bare", "bare"), ("*", "*"), ("@", "@"), ("@open as @other", "as"),
+				("%Type @open", "@open"), ("&Token::", "&Token::"), ("&Token::Id::More", "&Token::Id::More"),
+				("nested::@open", "nested::@open"), ("nested::%Type", "nested::%Type"),
+				("nested::&Enum::Member", "nested::&Enum::Member"), ("&Token::*", "&Token::")):
+			# Point to the invalid element or the first unexpected token after it.
+			root.write_text('&import "api.xlls" {\n  @close, ' + entry + '\n}\n')
+			error = inspect_once(root, 1)[1]["diagnostics"][0]
+			if error["code"] != "invalid_import" or selected(root.read_bytes(), error["location"]) != token:
+				# Do not defer malformed selections to catalogue lookup.
+				sys.exit(f"native_inspect_imports: malformed entry {entry} {error}")
 		for name, code in (("api::@absent", "missing_import_export"), ("unknown::@open", "unknown_import_namespace")):
 			# Failed lookup must suppress all registrations and declarations.
 			root.write_text(f'&import "api.xlls" as api\n@bad = global ptr {name}\n')
@@ -1547,6 +1582,10 @@ def native_imports():
 		for text, code, token in (
 			('&import <stdlib.h> libc', "invalid_import", "&import <stdlib.h> libc"),
 			('&import <stdlib.h> as bad.name', "invalid_import", "&import <stdlib.h> as bad.name"),
+			('&import <stdlib.h> { , @free }', "missing_list_element", ","),
+			('&import <stdlib.h> { @free,, @malloc }', "missing_list_element", ","),
+			('&import <stdlib.h> {} as libc', "invalid_import", "&import <stdlib.h> {} as libc"),
+			('&import <stdlib.h> {}\n@p = constant ptr libc::@free', "unknown_import_namespace", "libc::@free"),
 			('define void @f() {\n&import <stdlib.h> as libc\n}', "invalid_import", "&import"),
 			('@p = constant ptr @libc::free', "invalid_qualified_name", "@libc::free"),
 			('@p = constant ptr libc::free', "invalid_qualified_name", "libc::free"),

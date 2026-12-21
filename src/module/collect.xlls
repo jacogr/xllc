@@ -480,6 +480,7 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan) {
 	&while true {
 		~head: %Head = zeroinitializer
 		~head/full/file = ~scan/file
+		~registration: i1 = false
 		; Continue through nested operands, skipping comments and line trivia.
 		&while true {
 			; The scanner owns delimiter diagnostics and continuation rules.
@@ -523,8 +524,14 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan) {
 					~head/full = ~next
 				}
 			}
+			; The directive parser owns its entries, including malformed qualifications.
+			&if ~registration { &continue }
 			; Quoted identifiers, literals and punctuation remain opaque to discovery.
 			&if icmp eq i32 ~token/kind, &Token::Word {
+				; Only a leading keyword can introduce a registration.
+				&if icmp eq i64 ~head/count, 0 {
+					~registration = @str.equal(@span.bytes(&~ctx/sources, ~token/span), &s"&import")
+				}
 				; Capture references at every depth without parsing body expressions.
 				&try @imports.observe(&~ctx, &~scan, ~token/span, ~token/split, ~head/full/start)
 			}

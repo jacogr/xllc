@@ -273,8 +273,8 @@ define internal i1 @inspect.imports(&ref %Buffer ~out, &ref %Context ~ctx) {
 		~item: ptr(%Selection)
 		; Only first uses contribute rows.
 		&try @inspect.selections(&~ctx, ~row, &~item)
-		; Show unused registrations explicitly without an empty child row.
-		&if icmp eq ptr ~item, null {
+		; Explicit lists already show the requested names, including an empty list.
+		&if and i1 &(icmp eq ptr ~item, null), &(icmp ne i64 ~row[]/namespace/len, 0) {
 			; Keep the unused marker on its owning directive.
 			&try @buffer.append(&~out, &s"  unused")
 		}

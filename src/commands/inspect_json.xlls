@@ -427,6 +427,34 @@ define private i1 @inspect.json.binding(&ref %Json ~out, &ref %Selection ~item) 
 	&ret @json.end_object(&~out)
 }
 
+; Preserve authored selections independently of resolved first-use bindings.
+define private i1 @inspect.json.clause(&ref %Json ~out, &ref %Sources ~files, &ref %Registration ~row) {
+	; A namespace has a single alias range and no explicit selection list.
+	&if icmp ne i64 ~row/namespace/len, 0 {
+		; Keep the case-sensitive alias even for unused registrations.
+		&try @json.field.string(&~out, &s"namespace", ~row/namespace)
+		&ret @json.range(&~out, &s"namespace_range", ~row/clause)
+	}
+	; Include both braces even for an empty selection.
+	&try @json.range(&~out, &s"selection_range", ~row/clause)
+	; An empty array records a dependency without names.
+	&try @json.field.array(&~out, &s"selections")
+	~entry: ptr(%ImportEntry) = ~row/entries
+	; Repeat names exactly as written, including their sigils.
+	&while icmp ne ptr ~entry, null {
+		; Each occurrence has its own location.
+		&try @json.object(&~out)
+		; Retain quotes and enum separators in the original spelling.
+		&try @json.field.string(&~out, &s"name", @span.bytes(&~files, ~entry[]/site))
+		; Offsets belong to the importing source.
+		&try @json.range(&~out, &s"range", ~entry[]/site)
+		; Finish this occurrence before advancing.
+		&try @json.end_object(&~out)
+		~entry = ~entry[]/next
+	}
+	&ret @json.end_array(&~out)
+}
+
 ; Retain every physical registration in include-expanded order.
 define private i1 @inspect.json.imports(&ref %Json ~out, &ref %Context ~ctx) {
 	~row: ptr(%Registration) = ~ctx/imports/first
@@ -445,8 +473,8 @@ define private i1 @inspect.json.imports(&ref %Json ~out, &ref %Context ~ctx) {
 		&try @json.field.unsigned(&~out, &s"source", &(zext i32 ~row[]/site/file to i64))
 		; The original directive excludes trailing comments and whitespace.
 		&try @json.range(&~out, &s"range", ~row[]/site)
-		; Keep the case-sensitive alias even for unused registrations.
-		&try @json.field.string(&~out, &s"namespace", ~row[]/namespace)
+		; Report the authored clause separately from catalogue usage.
+		&try @inspect.json.clause(&~out, &~ctx/sources, ~row)
 		; Distinguish a shipped key from a relative catalogue path.
 		&if ~row[]/shipped {
 			; The key remains independent of the development installation path.
