@@ -34,7 +34,7 @@ The [native driver](driver.md) builds verified bitcode, LLVM text, assembly, obj
 | `xllc check input.xlls --json` | Emit a machine-readable diagnostic report and retain the normal exit status |
 | `xllc inspect input.xlls --json` | Emit the declaration inventory with source locations |
 | `xllc inspect input.xlls --usage [--json]` | Resolve bodies and report explicit cross-file uses without running LLVM |
-| `xllc inspect input.xlls --symbol NAME [--json]` | Show one authored interface without resolving bodies |
+| `xllc inspect input.xlls --symbol NAME [--json]` | Show one authored interface and expand only its own definition |
 | `xllc inspect input.xlls --refs NAME [--json]` | Find function, named type and symbolic literal references and enclosing declarations |
 
 Provide `--help` and `--version` on the native driver. Keep stdout suitable for pipelines, send human diagnostics to stderr and return zero only on success. A JSON command writes one JSON document to stdout without progress messages. Preserve source order. See the [inspection JSON schema](#inspection-json). Use the same [diagnostic codes](#diagnostic-codes) in both formats.
@@ -113,7 +113,9 @@ Coverage includes explicit resolved named types, ordinary receiver operations, g
 
 ### Symbol inspection
 
-Use `xllc inspect src/xllc.xlls --symbol @cli.usage` for one signature or `--symbol %Buffer` for a layout. Choose one of `--symbol NAME`, `--refs NAME` and `--usage`. Put `--json` last. Symbol inspection stops at interfaces, so it can describe a definition whose body does not compile. It does not activate an unused external.
+Use `xllc inspect src/xllc.xlls --symbol @cli.usage` for one signature or `--symbol %Buffer` for a layout. Choose one of `--symbol NAME`, `--refs NAME` and `--usage`. Put `--json` last. The entire source graph must load and resolve its interfaces. A selected function definition runs through ordinary expansion in temporary storage. Invalid bindings in that body fail inspection. Broken sibling and callee bodies do not, provided their interfaces are valid. External declarations and non-functions remain interface-only. Selection never activates an unused external.
+
+Use `--stats` or `--report PATH` to measure the selected worker. A successful definition commits one function. Expansion bytes describe that staged definition, with deferred literal bytes counted separately. Literal numbering starts at one for this definition, so generated names and byte counts can be shorter than in a full expansion. No final module is written, no reference replay runs and no LLVM tool is invoked. Plain `inspect` remains available to read interfaces without expanding any body.
 
 A root selection or namespace such as `api::@go` identifies the authored provider declaration. A unique physical name, including a private helper, is also valid. Quote names containing shell metacharacters. Use `'&Status.Success'` for a dotted constant, `'&Token'` for an enum with all members and `'&Token::Word'` for one member.
 

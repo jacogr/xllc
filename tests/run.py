@@ -2959,8 +2959,81 @@ def native_inspect_type_refs():
 				sys.exit(f"native_inspect_type_refs: misplaced prototype annotations {active} {inactive}")
 
 
+def inspect_selected_definition(driver, env, root):
+	"""Compare one worker with ordinary expansion, then isolate broken bodies."""
+	sidecar = root.with_suffix(".json")
+	(root.parent / "data").write_bytes(b"xyz")
+	source = """%Cell = &type { n: i32 }
+&const Blob = &embed z"data"
+&generic T
+define internal ptr(&in T) @pass(ptr(&in T) %p) { &ret %p }
+define i32 @cell.read(%Cell %c) { &ret %c/n }
+define i32 @pick(%Cell %c) {
+ %a = @pass<i8>(&Blob)
+ %b = @pass<i8>(&"abc")
+ &ret %c.read()
+}
+"""
+	root.write_text(source)
+	ir = subprocess.check_output([driver, "expand", root, "--report", sidecar], env=env, timeout=15)
+	full = json.loads(sidecar.read_bytes())
+	expected, = [row for row in full["functions"] if row["name"] == "@pick"]
+	if not all(token in ir for token in (b"call ptr @pass", b"call i32 @cell.read", b"@.xllc.embed.", b"@.xllc.str.")):
+		# The comparison needs both kinds of calls and both kinds of backing bytes.
+		sys.exit(f"missing selected definition coverage: {ir}")
+
+	def query(name, error=None):
+		"""Collect the sidecar separately from the compact symbol document."""
+		args = [driver, "inspect", root, "--symbol", name, "--json", "--report", sidecar]
+		result = subprocess.run(args, env=env, capture_output=True, timeout=15)
+		doc = report(result, 1 if error else 0)
+		details = json.loads(sidecar.read_bytes())
+		if error:
+			# Preparation and body failures must keep their source diagnostic.
+			if (doc["diagnostics"][0]["code"] != error or "symbol" in doc or details.get("functions") or
+					details["diagnostics"][0]["code"] != error):
+				# A failed worker cannot contribute a committed function.
+				sys.exit(f"unexpected focused failure for {name}: {doc}, {details}")
+		elif details["invocations"] or "usage" in doc or "references" in doc:
+			# Focused inspection neither invokes LLVM nor publishes replay results.
+			sys.exit(f"unexpected inspection work: {doc}, {details}")
+		return details
+
+	# Keep the callee edit the same width so the worker's location remains comparable.
+	broken = source.replace("&ret %c/n", "&ret ~bad") + "define void @sibling() { ~x = ~x }\n"
+	for text in (source, broken):
+		# A call requires the callee signature even when its implementation is invalid.
+		root.write_text(text)
+		details = query("@pick")
+		stats = details["stats"]["expansion"]
+		if (details["functions"] != [expected] or stats["functions"] != 1 or stats["literals"] != 1 or
+				stats["output"] != stats["largest"] or not stats["literal_bytes"]):
+			# Discard the temporary definition before final module publication.
+			sys.exit(f"wrong focused emission: {details}")
+	focused = subprocess.run([driver, "inspect", root, "--symbol", "@pick", "--stats"],
+		env=env, capture_output=True, timeout=15, check=True)
+	if b"committed: functions=1 " not in focused.stderr or b"define external @pick" not in focused.stdout:
+		# The text counters describe the same worker even without a sidecar.
+		sys.exit(f"missing focused statistics: {focused}")
+	query("@sibling", "unknown_binding")
+	query("@cell.read", "unknown_binding")
+	for suffix, code in (('&import "absent.xlls" as missing\n', "unreadable_source"),
+			("define void @other() {\n", "unclosed_delimiter")):
+		# The entire source graph must still prepare successfully before selection.
+		root.write_text(source + suffix)
+		query("@pick", code)
+	(root.parent / "unused.ll").write_text("declare void @external()\n")
+	root.write_text(broken + '&import "unused.ll" as dormant\n')
+	for name in ("dormant::@external", "%Cell", "&Blob"):
+		# Declarations without bodies never start an expansion phase.
+		details = query(name)
+		if "expansion" in details["stats"] or "functions" in details:
+			# Even an empty worker would incorrectly publish expansion counters.
+			sys.exit(f"unexpected worker for {name}: {details}")
+
+
 def native_inspect_symbol():
-	"""Select one authored interface without LLVM, body resolution or activation."""
+	"""Select one authored symbol without LLVM or external activation."""
 	driver = build / "xllc"
 	env = {**os.environ, "PATH": str(build / "no-tools"), "LLVM_BIN": str(build / "no-tools")}
 	with tempfile.TemporaryDirectory(dir=build) as directory:
@@ -2981,7 +3054,7 @@ def native_inspect_symbol():
 &enum Status { Zero, One }
 private &enum Secret { Hidden }
 @store = internal global i32 1
-define private void @"hello.world"() { &ret @unknown() }
+define private void @"hello.world"() { &ret }
 """)
 		root.write_text('&import "api.ll" as api\n&import "api.ll" { @go }\n&import "leaf.xlls" as ns\n')
 
@@ -3008,7 +3081,7 @@ define private void @"hello.world"() { &ret @unknown() }
 			sys.exit(f"wrong external identity: {external}")
 		helper = symbol("@hello.world", "function", b'define private @"hello.world"')
 		if not helper["definition"] or "body_range" not in helper or symbol('@"hello.world"', "function", b"private") != helper:
-			# A broken body is irrelevant to interface-only inspection.
+			# Both spellings must select the same authored definition.
 			sys.exit(f"wrong quoted helper: {helper}")
 		symbol("@store", "global", b"internal global @store")
 		symbol("%Native", "type", b"%Native = type opaque")
@@ -3037,6 +3110,7 @@ define private void @"hello.world"() { &ret @unknown() }
 				# Text and JSON must agree even when the target has no source site.
 				sys.exit(f"wrong symbol error for {name}: {doc}, {text}")
 
+		inspect_selected_definition(driver, env, root)
 
 def native_inspect_refs():
 	"""Find individual authored sites with no LLVM tools or linker available."""

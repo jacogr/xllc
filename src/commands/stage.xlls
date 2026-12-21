@@ -4,7 +4,10 @@
 &include "../context.xlls"
 &include "../diagnostics/diagnostic.xlls"
 &include "../lib/str.xlls"
+&include "../module/candidates.xlls"
 &include "../module/emit.xlls"
+&include "../module/emitter.xlls"
+&include "../module/module.xlls"
 
 ; A stream failure has no source selection, even after successful translation.
 define internal i1 @stage.error(&ref %Diagnostics ~items, %Str %code, %Str %message, %Str %help) {
@@ -17,12 +20,19 @@ define internal i1 @stage.error(&ref %Diagnostics ~items, %Str %code, %Str %mess
 	&ret false
 }
 
-; All output commands consume the same completed IR and its final source map.
-define internal i1 @stage.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
+; Capture timing, counters and diagnostics before discarding temporary sections.
+define private i1 @stage.emit(&ref %Context ~ctx, &ref %ModuleEmitter ~out, ptr(%Decl) %selected) {
 	; Preserve the failing phase even when the clock is unavailable.
 	&if ~ctx/report/enabled { ~ctx/report/stage = &s"expand" }
 	%start = @system.monotonic_ns(~ctx/timing/clock)
-	%ok = @emit.module(&~ctx, &~out)
+	~ok: i1
+	; Ordinary output and usage need every fragment in source order.
+	&if icmp eq ptr %selected, null {
+		~ok = @emit.module(&~ctx, &~out)
+	} &else {
+		; A symbol query ends immediately after its own worker.
+		~ok = @emit.selected(&~ctx, &~out, %selected)
+	}
 	@timing.stop(~ctx/timing/clock, %start, &~ctx/timing/expand)
 	; Capture the actual output and committed deferred section before destruction.
 	&if icmp ne ptr ~ctx/snapshot, null {
@@ -35,9 +45,27 @@ define internal i1 @stage.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 		~stats/literals = ~out/next_literal
 		~stats/literal_bytes = ~out/literals/bytes/len
 	}
-	; Success transfers a complete mapping to the caller.
-	&if %ok { &ret true }
+	; Success transfers only the requested sections to the caller.
+	&if ~ok { &ret true }
 	; Keep specific source diagnostics instead of appending a generic failure.
 	&if icmp ne i64 ~ctx/diagnostics/len, 0 { &ret false }
 	&ret @stage.error(&~ctx/diagnostics, &s"output_render_failed", &s"cannot stage expanded module", &s"check available memory")
+}
+
+; All output commands consume the same completed IR and its final source map.
+define internal i1 @stage.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
+	&ret @stage.emit(&~ctx, &~out, null)
+}
+
+; Inspect the authored candidate without activating an external or replaying uses.
+define internal i1 @stage.symbol(&ref %Context ~ctx) {
+	&ref ~item: %Decl = @candidate.origin(&~ctx/module, ~ctx/module/focus/candidate)
+	; Layouts, literals and global initializers are interface-only.
+	&if icmp eq ptr ~item/function, null { &ret true }
+	; A prototype stays signature-only even if another occurrence has a body.
+	&if !~item/function[]/definition { &ret true }
+	~out: %ModuleEmitter = zeroinitializer
+	%ok = @stage.emit(&~ctx, &~out, &~item)
+	@emitter.destroy(&~out)
+	&ret %ok
 }
