@@ -1,0 +1,112 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Each digit identifies one cleanup in execution order.
+define internal void @record(&ref i32 ~trace, i32 %digit) {
+	~trace = add i32 &(mul i32 ~trace, 10), %digit
+	&ret
+}
+
+; An effectful nested argument must run once at the exit.
+define internal i32 @late(&ref i32 ~trace, i32 %digit) {
+	@record(&~trace, 4)
+	&ret %digit
+}
+
+; The outer stack is used before and after the nested registrations.
+define internal !i32 @outer(&ref i32 ~trace, i32 %stop) {
+	; Failure here has no active registration.
+	&try icmp ne i32 %stop, 0
+	~digit: i32 = 1
+	&defer @record(&~trace, @late(&~trace, ~digit))
+	&try icmp ne i32 %stop, 1
+	~digit = 2
+	&try icmp ne i32 %stop, 2
+	; Two newer calls must run together before the existing outer tail.
+	&if true {
+		~local: i32 = 3
+		&defer @record(&~trace, ~local)
+		&defer @record(&~trace, 5)
+		&try icmp ne i32 %stop, 3
+		~local = 6
+		~digit = 7
+		&try icmp ne i32 %stop, 4
+	}
+	~digit = 8
+	&try icmp ne i32 %stop, 5
+	&ret 42
+}
+
+; The first inner failure must emit the entire suffix without splitting it.
+define internal i1 @inner(&ref i32 ~trace, i32 %stop) {
+	&defer @record(&~trace, 1)
+	; The saved value dominates both failures in this arm only.
+	&if true {
+		%saved = add i32 %stop, 2
+		&defer @record(&~trace, %saved)
+		&try icmp ne i32 %stop, 0
+		&try icmp ne i32 %stop, 1
+	}
+	; This exit may never jump into the arm and use its SSA value.
+	&try icmp ne i32 %stop, 2
+	&ret true
+}
+
+; A lone failure must still emit a single straight-line block.
+define internal i1 @single(&ref i32 ~trace, i1 %ok) {
+	&defer @record(&~trace, 1)
+	&defer @record(&~trace, 2)
+	&defer @record(&~trace, 3)
+	&try %ok
+	&ret true
+}
+
+; Observe the physical status and output independently of the trace.
+define internal i1 @check(i32 %stop, i32 %expected) {
+	~trace: i32 = 0
+	~out: i32 = 17
+	%status = call i1 @outer(ptr &~out, ptr &~trace, i32 %stop)
+	%success = icmp eq i32 %stop, 6
+	%want = select i1 %success, i32 42, i32 17
+	&try icmp eq i1 %status, %success
+	&try icmp eq i32 ~out, %want
+	&ret icmp eq i32 ~trace, %expected
+}
+
+; Exercise each static failure and both kinds of successful fallthrough.
+define i32 @main() {
+	; No deferred operand is evaluated before registration.
+	&if !@check(0, 0) { &ret 1 }
+	; The first outer failure reads the initial digit.
+	&if !@check(1, 41) { &ret 2 }
+	; Reusing that block observes a later write.
+	&if !@check(2, 42) { &ret 3 }
+	; The inner prefix runs in reverse order.
+	&if !@check(3, 5342) { &ret 4 }
+	; Both the prefix and tail must see the latest values.
+	&if !@check(4, 5647) { &ret 5 }
+	; Normal arm cleanup leaves only the outer registration active.
+	&if !@check(5, 5648) { &ret 6 }
+	; Success alone publishes a new result.
+	&if !@check(6, 5648) { &ret 7 }
+	~i: i32 = 0
+	; Check all inner-first failures and successful return.
+	&while icmp ult i32 ~i, 4 {
+		~trace: i32 = 0
+		%status = @inner(&~trace, ~i)
+		%expected = icmp eq i32 ~i, 3
+		; Only the last iteration succeeds.
+		&if icmp ne i1 %status, %expected { &ret 8 }
+		; A sibling failure cannot replay an arm's saved argument.
+		&if icmp ne i32 ~trace, &(add i32 21, &(mul i32 ~i, 10)) { &ret 9 }
+		~i = add i32 ~i, 1
+	}
+	~digits: i32 = 0
+	; Exercise the single failure block and its independent success path.
+	&if @single(&~digits, false) { &ret 10 }
+	; Success also unwinds all three actions.
+	&if !@single(&~digits, true) { &ret 11 }
+	; Both exits traverse exactly the same order.
+	&if icmp ne i32 ~digits, 321321 { &ret 12 }
+	&ret 42
+}
