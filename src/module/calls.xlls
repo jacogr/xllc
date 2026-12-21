@@ -621,6 +621,10 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 		; Select the canonical owner without emitting loads or index effects.
 		&try @receiver.select(&~work, &~parts, %explicit, &~call)
 		~head = ~call.receiver.operation
+		; An explicit role supplies an exact physical name, including quoted names.
+		&if icmp ne i64 ~call.fn[].destroy.end, 0 {
+			~selected = &~work.inputs.module[].data[~call.fn[].decl]
+		}
 	} &else {
 		%extra = zext i1 %explicit to i64
 		; Direct calls have a single global name before their groups.

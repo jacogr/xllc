@@ -35,7 +35,7 @@
 %Symbols = &type { data: ptr(%Symbol), len: i64, cap: i64, keys: %Index }
 %Module = &type {
 	data: ptr(%Decl), len: i64, cap: i64, names: %Index,
-	qualified: %Index, imported: i64, requests: %Index, inline_count: i64, symbols: %Symbols, global_depth: i64, resolved: i1
+	destroyers: ptr(%Function), qualified: %Index, imported: i64, requests: %Index, inline_count: i64, symbols: %Symbols, global_depth: i64, resolved: i1
 }
 
 ; Identify a request without hashing source text or reading span padding.

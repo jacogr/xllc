@@ -145,6 +145,13 @@ define private i1 @inspect.json.generics(&ref %Json ~out, ptr(%Generics) ~scope)
 define private i1 @inspect.json.function(&ref %Json ~out, &ref %Sources ~files, &ref %Module ~module, &ref %Function ~fn) {
 	; Include the declaration-local scope for nested type occurrences.
 	&try @inspect.json.generics(&~out, ~fn.generics)
+	; The directive precedes the signature and has a separate byte range.
+	&if icmp ne i64 ~fn.destroy.end, 0 {
+		; Keep ordinary functions free of inferred role metadata.
+		&try @json.field.string(&~out, &s"builtin", &s"destroy")
+		; Record the original declaration-local marker.
+		&try @json.range(&~out, &s"builtin_range", ~fn.destroy)
+	}
 	; Functions and global assignments occupy distinct inventory kinds.
 	&try @json.field.string(&~out, &s"kind", &s"function")
 	; External linkage alone cannot indicate a declaration.

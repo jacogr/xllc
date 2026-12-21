@@ -9,6 +9,7 @@
 &include "../source/span.xlls"
 &include "aliases.xlls"
 &include "functions.xlls"
+&include "builtins.xlls"
 &include "module.xlls"
 &include "literals.xlls"
 &include "type.xlls"
@@ -478,7 +479,7 @@ define private i1 @resolve.interfaces(&ref %Type.Parser ~parser, &ref %Module ~m
 		~i = add i64 ~i, 1
 	}
 	@resolve.access(&~module)
-	&ret true
+	&ret @builtin.resolve(~parser.diagnostics, &~module)
 }
 
 ; Freeze once after collection. All surviving spellings belong to sources,

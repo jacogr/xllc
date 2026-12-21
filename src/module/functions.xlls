@@ -23,7 +23,7 @@
 ; Only ordinary results can use a direct LLVM return for the payload.
 &enum Outcome { Ordinary, Fallible, Optional }
 %Function = &type {
-	decl: i64, generics: ptr(%Generics), parameters: %Span, definition: i1,
+	decl: i64, destroy: %Span, next_destroy: ptr(%Function), generics: ptr(%Generics), parameters: %Span, definition: i1,
 	body_candidate: i1, local_depth: i64, header_rewrite: i1, prologue: i1, split_body: i1,
 	layout_start: i64, layouts: ptr(%Layout), output: %Str, indirect: i1, abi: %Str,
 	linkage: %Str, outcome: i32, return_span: %Span, result: %Type, args: ptr(%Parameter), count: i64,

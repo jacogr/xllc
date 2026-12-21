@@ -423,7 +423,26 @@ Bare calls are supported as standalone statements, initializers, assignments, co
 
 In direct calls, reference parameters take an explicit address such as `&~buf` or an existing pointer value. Passing `~buf` alone reads the value. Never silently take its address. No implicit integer conversions, ownership transfer, alias promises or nullability checks. Report wrong arity, void used as a value, unknown shorthand targets and known incompatible types. Unknown SSA types are not inferred. LLVM verification cannot prove that memory behind an opaque pointer matches an annotation.
 
-In a managed call, the final dot separates the operation from a typed path or known SSA value. For example, `%cell.value.read()` calls `@data.cell.read(%cell.value)` when the entire SSA name `%cell.value` has type `%Data.Cell`. Resolve transparent aliases, use the named type or its immediate named pointee, drop the percent sign, lowercase ASCII letters in the owner and preserve dots and operation case. Look up only that global. Native calls and dotted SSA operands retain their LLVM meaning.
+In a managed call, the final dot separates the operation from a typed path or known SSA value. For example, `%cell.value.read()` calls `@data.cell.read(%cell.value)` when the entire SSA name `%cell.value` has type `%Data.Cell`. Resolve transparent aliases, use the named type or its immediate named pointee, drop the percent sign, lowercase ASCII letters in the owner and preserve dots and operation case. Look up only that global unless the operation has an explicit builtin registration. Native calls and dotted SSA operands retain their LLVM meaning.
+
+The native compiler accepts `&builtin destroy` immediately before a function declaration or definition. An optional `&generic` line can go on either side of the marker. Use an ordinary `void` function with one writable `&ref` parameter of a named object type. Each generic parameter must occur in the canonical receiver type. For example, a library can register an operation without a trait import.
+
+```llvm
+&generic T
+%Box = &type { data: ptr(T) }
+
+&builtin destroy
+&generic T
+declare void @release(&ref %Box(T))
+
+; Infer the hidden layout for i32 from the receiver.
+define void @close(&ref %Box(i32) ~box) {
+    ~box.destroy()
+    &ret
+}
+```
+
+A matching registration takes precedence over `@box.destroy`. Check writable access after selection. A failed borrow is an error. When no registration matches, use the conventional name. A conventional method alone grants no builtin role. Direct calls such as `@box.destroy(&~box)` keep their literal targets. Registrations may not overlap, including through aliases or different generic patterns that match the same application. Destruction requires an explicit call on each desired path.
 
 The receiver supplies the first parameter and participates in ordinary generic inference. Evaluate it once before the written arguments. For a writable reference, borrow existing storage as in `~items.append(&~source)` for `@array.append(&~items, &~source)`, or pass an existing typed pointer. Value parameters read the receiver normally. Use explicit `[]` for pointer-to-value conversion or extra pointer levels. Opaque pointers supply no owner. Bind an intermediate result before another operation. Use direct calls for other namespaces.
 

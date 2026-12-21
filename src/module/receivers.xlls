@@ -7,6 +7,7 @@
 &include "../source/span.xlls"
 &include "emitter.xlls"
 &include "functions.xlls"
+&include "builtins.xlls"
 &include "lexical.xlls"
 &include "module.xlls"
 &include "resolve.xlls"
@@ -129,9 +130,21 @@ define internal i1 @receiver.select(&ref %FunctionEmitter ~work, &ref %Type.Part
 	&if icmp eq ptr ~owner, null {
 		&ret @diagnostics.error(~work.inputs.diagnostics, ~receiver.site, &s"unknown_receiver_owner", &s"receiver has no named owner", &s"use a named type or a pointer to one, or dereference another pointer level explicitly")
 	}
-	; Retain the selected name across nested argument discovery.
-	&try @receiver.name(&~work, ~owner, ~receiver.operation, &~call.name)
-	~call.fn = @module.local_function(~work.inputs.module, ~call.name)
+	; Role selection depends only on the canonical receiver, before permission
+	; checks. A failed writable borrow cannot retry conventional lookup.
+	&if @str.equal(@span.bytes(~work.inputs.sources, ~receiver.operation), &s"destroy") {
+		; Retain the original function name even when it is unconventional.
+		&try @builtin.find(~work.inputs.module, ~owner, &~call.fn)
+	}
+	; Every unregistered operation retains ordinary receiver dispatch.
+	&if icmp eq ptr ~call.fn, null {
+		; Retain the conventional name across nested argument discovery.
+		&try @receiver.name(&~work, ~owner, ~receiver.operation, &~call.name)
+		~call.fn = @module.local_function(~work.inputs.module, ~call.name)
+	} &else {
+		; The selected declaration carries the physical LLVM symbol.
+		~call.name = ~work.inputs.module[].data[~call.fn[].decl].name
+	}
 	; A missing target never triggers a search through other namespaces.
 	&if icmp eq ptr ~call.fn, null {
 		&ret @diagnostics.error(~work.inputs.diagnostics, ~receiver.operation, &s"unknown_receiver_operation", &s"unknown receiver operation", &s"declare the operation under the lowercase type name or use a direct call")

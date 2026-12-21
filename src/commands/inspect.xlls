@@ -106,6 +106,13 @@ define private i1 @inspect.function(&ref %Buffer ~out, &ref %Sources ~files, &re
 	%result = @span.bytes(&~files, ~fn.return_span)
 	; Report the source result even when a call would emit only ptr.
 	&try icmp eq i32 &(@fmt.write4(&~out, &s"{} {} {} -> {}\0A", ~status, ~fn.linkage, ~item.name, %result)), &Fmt.Ok
+	; Report role membership only for explicitly marked callables.
+	&if icmp ne i64 ~fn.destroy.end, 0 {
+		; Preserve the marker's own physical source location.
+		&try @inspect.position(&~out, &~files, ~fn.destroy, true)
+		; A conventional method name alone does not grant this role.
+		&try @buffer.append(&~out, &s"builtin destroy\0A")
+	}
 	; List any type variables before their uses.
 	&try @inspect.generics(&~out, &~files, ~fn.generics)
 	~i: i64 = 0
