@@ -30,6 +30,7 @@ define private ptr(%Catalogue) @provider.load(&ref %Context ~ctx, %Str %director
 	~ctx/imports/cache/first = %cat
 	&ref ~provider: %Catalogue = %cat
 	~provider = zeroinitializer
+	~provider/root = ~range/file
 	; The empty probe context is the private module for this one catalogue.
 	&if !@catalogue.collect(&~ctx, &~provider, &~parts) { &ret null }
 	~provider/module = ~ctx/module
