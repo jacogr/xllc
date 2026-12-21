@@ -2,6 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "../lib/fmt.xlls"
+&include "../lib/bitrows.xlls"
 &include "emitter.xlls"
 &include "resolve.xlls"
 &include "captures.xlls"
@@ -98,6 +99,14 @@ define internal i1 @dispatch.table(&ref %FunctionEmitter ~work, &ref %Bound ~bou
 		&try @impl.find(&~module, &~trait, &~owner, null, false, &~entry)
 		; Only a referenced implementation needs a physical table.
 		&if icmp ne ptr ~entry, null {
+			; Use the requesting function's file even when inference borrowed a
+			; type from another declaration. Nested captures share this worker.
+			%requester = zext i32 ~module/data[~work/fn[]/decl]/full/file to i64
+			%provider = zext i32 ~entry[]/site/file to i64
+			; Check before any used flag, worker cache or shared constant lookup.
+			&if !@bitrows.test(&~module/access/view[]/reachable, %requester, %provider) {
+				&ret @resolve.conflict(~work/inputs/diagnostics, %site, ~entry[]/site, &s"unreachable_implementation", &s"trait implementation is not reachable from this file", &s"add an empty import of the implementation provider with &import \22provider.xlls\22 {}")
+			}
 			; Structural overlap includes every application of a bare header.
 			; At use sites the ordinary access rule also applies to nested requests.
 			&if icmp eq ptr ~entry[]/scope, null {

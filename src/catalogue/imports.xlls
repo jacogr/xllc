@@ -2,6 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "../module/access.xlls"
+&include "../module/implementations.xlls"
 &include "providers.xlls"
 &include "../module/candidates.xlls"
 
@@ -517,6 +518,13 @@ define internal i1 @imports.resolve(&ref %Context ~ctx) {
 	&ref ~data: ptr = &~ctx/module/data
 	; Reserve the remaining dormant suffix before handing out any borrows.
 	&try @array.reserve(&~data, &~ctx/module/cap, ~ctx/module/len, &(sub i64 ~ctx/module/candidates/len, ~ctx/module/len), &sizeof(%Decl))
+	; Bind implementation methods after their source's complete import scope
+	; is available and any late prototype activation can no longer move slots.
+	~parser: %Type.Parser = @type.init(&~ctx/sources, &~ctx/diagnostics, &~ctx/arena)
+	%registered = @impl.resolve(&~parser, &~ctx)
+	@type.destroy(&~parser)
+	; Do not expose a partially validated implementation registry.
+	&try %registered
 	~ctx/module/resolved = true
 	&ret true
 }
