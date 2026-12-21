@@ -3,9 +3,13 @@ Copyright (c) 2026 xllc contributors
 SPDX-License-Identifier: MIT OR Apache-2.0
 -->
 
-# Proposed access, cleanup and ownership
+# Access, cleanup and ownership
 
-Read with the [extension design](extensions.md) and [implementation groups](implementation.md#extension-plan-for-review). These examples describe future syntax. Access governs operations through a path. Ownership assigns responsibility for release. Lifetime determines whether the underlying object is still valid. Stage 1 can translate controlled source without proving global alias or lifetime safety.
+This is a compiler design reference. [Ordinary lexical cleanup](#ordinary-lexical-cleanup) is available in both the Python bootstrap and native XLLC. The [R7 review](r7-pilot.md) retained one explicit cleanup in `@edits.incoming`.
+
+**Experimental native support.** The native compiler implements protected views, ownership transfers and automatic destruction. These remain outside the Python bootstrap and the compiler's own source conventions. The [adoption plan](native-plan.md#compiler-adoption-r) keeps wider use deferred. The collection sketches below illustrate library policies.
+
+Access controls operations through a path. Ownership assigns responsibility for release. Neither guarantees the lifetime of every alias. The compiler checks managed transfers during expansion, before LLVM assembly. A registration identifies the destructor independently of its function name. The library remains responsible for releasing the right resources and preserving any views it promises to keep alive.
 
 ## Access through a binding
 
@@ -54,7 +58,7 @@ Array views copy the pointer and length without transferring ownership or exposi
 
 ## Ordinary lexical cleanup
 
-The [native compiler](language.md#lexical-cleanup) supports `&defer @free(%data)` or a direct receiver call such as `&defer ~buf.destroy()`. Register only when control reaches the statement. Save the call span with registration-time bindings. Evaluate arguments at cleanup in reverse registration order. A captured SSA value freezes an earlier read. Mutable operands observe their current values. Deferred blocks, nested control transfers and fallible propagation during cleanup are unsupported.
+Both the [native compiler](language.md#lexical-cleanup) and [Python bootstrap](bootstrap.md#g11-ordinary-lexical-cleanup) support `&defer @free(%data)` or a direct receiver call such as `&defer ~buf.destroy()`. Register only when control reaches the statement. Save the call span with registration-time bindings. Evaluate arguments at cleanup in reverse registration order. A captured SSA value freezes an earlier read. Mutable operands observe their current values. Deferred blocks, nested control transfers and fallible propagation during cleanup are unsupported.
 
 Use one ordered function-local collection. Entering a lexical scope records its current head. Replay the required suffix before dropping bindings. An early exit emits cleanup for that path without removing entries needed when emitting another path. A terminated block gets no second cleanup. No runtime registration stack is needed for structured lexical control flow.
 
@@ -65,13 +69,13 @@ Use one ordered function-local collection. Entering a lexical scope records its 
 | `&ret` | Evaluate and preserve the result first, complete any transfer, clean up, then return |
 | `&fail`, `&none`, failed `&try` | Preserve caller ownership of rejected transfers, run active function cleanups, return the correct status |
 
-Use the same exit helper for all structured exits. A return must not publish a dangling address. Keep direct emission at each exit initially. The [P4 and P5 plan](native-plan.md#shared-failure-returns) limits sharing to compatible native propagation failures and leaves ownership-sensitive cleanup inline. These emission rules apply to both native compilers. [G11](bootstrap.md#g11-ordinary-lexical-cleanup) extends this ordinary deferred-call behaviour to the intermediate executable. Bootstrap ownership machinery stays frozen.
+Preserve the result before cleanup and ensure any returned address remains valid afterward. [P4](p4-failure-returns.md) shares native propagation failures only when no cleanup is active. Cleanup-bearing exits remain inline after the [P5 review](p5-cleanup-tails.md). Python emits ordinary deferred calls into the intermediate executable. Automatic owner cleanup is native only.
 
 Require structured returns where cleanup is pending. Native labels create no lexical scope. Assign a fresh region ID after each registration, including synthetic cleanups. Native edges can stay inside the same structured region and cleanup state. Reject forward jumps skipping registration, backward jumps repeating it, and unprovable indirect or exceptional exits in protected code. Python may assume controlled native edges and reject obvious bypasses. Stage 2 validates the edges with source locations. No exception unwinding is implied.
 
 ## Owning a binding
 
-The native compiler currently supports [explicit `destroy` calls](language.md#functions-and-direct-calls) without a trait import. Registering the operation does not insert cleanup at scope exits. A concrete or generic registration can supply [single-method trait membership](language.md#traits-and-constrained-calls). The native compiler supports [owned bindings and automatic cleanup](language.md#owned-bindings). Whole-binding moves, owning returns and reinitialization are available in the native compiler. The native compiler also supports [parameter transfers](language.md#transferring-arguments).
+A registered destructor tells XLLC how to release a value. An [owned binding](language.md#owned-bindings) tells it when to do so. A concrete or generic registration can supply [single-method trait membership](language.md#traits-and-constrained-calls). See [parameter transfers](language.md#transferring-arguments) for the call boundary.
 
 ```llvm
 %Destroy = &trait {
@@ -135,7 +139,7 @@ Keep the two-scalar layout ABI. An array of arena-owned record pointers releases
 
 A dedicated `%OwnedArray(T)` wrapping `%Array(T)` is an illustrative library option. Its append takes ownership on success, get borrows, pop returns an owned optional, and removal, truncation and clearing must account for each live element. Success bindings in loops get per-iteration cleanup. Keep element policy out of transparent aliases. Decide the public wrapper versus explicit operations from a real resource-bearing workload.
 
-Use [contextual implementation tables](extensions.md#contextual-implementation-tables) for nested generic destruction. An explicitly registered generic destructor can be called directly with its inferred layout and constraints. A slot adapter is needed when passing that operation as behaviour. See the [working generic example](language.md#generic-implementations). Calls remain explicit until automatic cleanup is introduced.
+Use [contextual implementation tables](extensions.md#contextual-implementation-tables) for nested generic destruction. An explicitly registered generic destructor can be called directly with its inferred layout and constraints. A slot adapter is needed when passing that operation as behaviour. See the [working generic example](language.md#generic-implementations). Ordinary bindings need explicit cleanup. An owned binding uses its registered destructor automatically. See the [nested collection implementation](../tests/native/owned_array_library.xlls).
 
 ## Binding responsibility and storage lifetime
 
