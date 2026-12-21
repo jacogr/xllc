@@ -76,6 +76,44 @@ define internal i1 @dispatch.access(&ref %FunctionEmitter ~work, &ref %Type ~for
 	&ret @resolve.conflict(~work/inputs/diagnostics, %site, %declaration, &s"invalid_reference_argument", &s"implementation would erase protected access", &s"preserve the applied receiver type in the implementation")
 }
 
+; A deferred declaration has no ordinary output slot. Its authored signature
+; still supplies the requester for every nested lookup, including inferred types.
+define internal i1 @dispatch.reachable(&ref %FunctionEmitter ~work, %Span %site, %Span %provider) {
+	%requester = zext i32 ~work/fn[]/return_span/file to i64
+	%file = zext i32 %provider/file to i64
+	; An import can supply behaviour without exposing a single spelling.
+	&if @bitrows.test(&~work/inputs/module[]/access/view[]/reachable, %requester, %file) { &ret true }
+	&ret @resolve.conflict(~work/inputs/diagnostics, %site, %provider, &s"unreachable_implementation", &s"trait implementation is not reachable from this file", &s"add an empty import of the implementation provider with &import \22provider.xlls\22 {}")
+}
+
+; Check only the requirements of this application. A proof never materializes
+; a table or lets a pending recursive request masquerade as an incoming bound.
+define private i1 @dispatch.prove(&ref %FunctionEmitter ~work, &ref %Impl ~impl, &ref %Type ~owner, %Span %site) {
+	~active: ptr(%Witness) = ~work/witnesses
+	; A nested application of the same constructor can still make progress.
+	&while icmp ne ptr ~active, null {
+		; Compare canonical owners only for the same unfinished registration.
+		&if and i1 &(icmp eq ptr ~active[]/impl, &~impl), &(icmp eq i64 ~active[]/name/len, 0) {
+			; Re-entering the same obligation cannot establish its own proof.
+			&if @type.equal(~active[]/owner, &~owner) {
+				&ret @resolve.conflict(~work/inputs/diagnostics, %site, ~impl/site, &s"implementation_cycle", &s"recursive implementation request", &s"require behaviour on a smaller receiver argument")
+			}
+		}
+		~active = ~active[]/next
+	}
+	~args: ptr(%TypeArgument)
+	; Recover the pattern's binders rather than requiring every child to own.
+	&try @capture.arguments(&~work, &~impl, &~owner, %site, &~args)
+	~frame: %Witness = zeroinitializer
+	~frame/impl = &~impl
+	~frame/owner = &~owner
+	~frame/next = ~work/witnesses
+	~work/witnesses = &~frame
+	%valid = @dispatch.bounds(&~work, ~impl/scope, ~args, false)
+	~work/witnesses = ~frame/next
+	&ret %valid
+}
+
 ; Validate the bound and materialize its witness only for a physical operand.
 define internal i1 @dispatch.table(&ref %FunctionEmitter ~work, &ref %Bound ~bound, &ref %Type ~owner, %Span %site, i1 %emit, &ref %Str ~name) {
 	&ref ~module: %Module = ~work/inputs/module
@@ -99,14 +137,8 @@ define internal i1 @dispatch.table(&ref %FunctionEmitter ~work, &ref %Bound ~bou
 		&try @impl.find(&~module, &~trait, &~owner, null, false, &~entry)
 		; Only a referenced implementation needs a physical table.
 		&if icmp ne ptr ~entry, null {
-			; Use the requesting function's file even when inference borrowed a
-			; type from another declaration. Nested captures share this worker.
-			%requester = zext i32 ~module/data[~work/fn[]/decl]/full/file to i64
-			%provider = zext i32 ~entry[]/site/file to i64
-			; Check before any used flag, worker cache or shared constant lookup.
-			&if !@bitrows.test(&~module/access/view[]/reachable, %requester, %provider) {
-				&ret @resolve.conflict(~work/inputs/diagnostics, %site, ~entry[]/site, &s"unreachable_implementation", &s"trait implementation is not reachable from this file", &s"add an empty import of the implementation provider with &import \22provider.xlls\22 {}")
-			}
+			; Validate before any used flag, worker cache or shared constant lookup.
+			&try @dispatch.reachable(&~work, %site, ~entry[]/site)
 			; Structural overlap includes every application of a bare header.
 			; At use sites the ordinary access rule also applies to nested requests.
 			&if icmp eq ptr ~entry[]/scope, null {
@@ -117,10 +149,7 @@ define internal i1 @dispatch.table(&ref %FunctionEmitter ~work, &ref %Bound ~bou
 			&if !%emit {
 				; The concrete receiver already passed its access check.
 				&if icmp eq ptr ~entry[]/scope, null { &ret true }
-				~args: ptr(%TypeArgument)
-				; Every nested request is on a proper receiver subtree.
-				&try @capture.arguments(&~work, ~entry, &~owner, %site, &~args)
-				&ret @dispatch.bounds(&~work, ~entry[]/scope, ~args, false)
+				&ret @dispatch.prove(&~work, ~entry, &~owner, %site)
 			}
 			~entry[]/used = true
 			; A generic implementation borrows a record with its hidden operands.

@@ -6834,6 +6834,83 @@ def native_defer():
 			sys.exit(f"native_defer: {body}: {error}")
 
 
+def native_owner_contracts():
+	"""Check ownership at the authored API before any call or local adoption."""
+	driver = build / "xllc"
+	with tempfile.TemporaryDirectory(dir=build) as folder:
+		root = Path(folder).resolve() / "root.xlls"
+		api = root.with_name("api.xlls")
+		root.write_text('&import "api.xlls" {}\n')
+
+		def reject(source, code, spelling):
+			"""Even dormant declarations must report the original ownership span."""
+			api.write_text(source)
+			error, = inspect_json(root, 1)["diagnostics"]
+			location = error["location"]
+			if (error["code"] != code or Path(location["path"]) != api or
+					selected(api.read_bytes(), location) != spelling):
+				# Inference must preserve the requester and the complete annotation.
+				sys.exit(f"native_owner_contracts: {source}: {error}")
+
+		handle = "%H = &type { n: i32 }\n"
+		for signature, spelling in (
+			("declare &own %H @make()", "&own %H"),
+			("declare &own !%H @acquire()", "&own !%H"),
+			("; No present result is needed to require cleanup.\ndefine &own ?%H @next() { &none }", "&own ?%H"),
+			("declare void @consume(&own %H)", "&own %H"),
+			("declare !void @accept(&take %H)", "&take %H"),
+			("; A definition must also prove the incoming transfer.\ndefine void @use(&own %H ~h) { &ret }", "&own %H ~h"),
+		):
+			# Check the unused API with no possible cleanup provider.
+			reject(handle + signature + "\n", "missing_destroy", spelling)
+
+		role = "%Destroy = &trait { &builtin destroy\n void @destroy(&ref Self) }\n"
+		bare = "&generic V\ndeclare &own V @make()\n"
+		reject(role + bare, "missing_constraint", "&own V")
+		api.write_text(role + bare.replace("generic V", "generic V: %Destroy"))
+		inspect_json(root)
+		pair = role + "&generic T, U\n%Pair = &type { p: ptr(T), q: ptr(U) }\n"
+		result = "&own %Pair(%Pair(V,i8),i32)"
+		for registration in (
+			"&generic T: %Destroy, U\n&impl %Destroy for %Pair(T,U) { destroy = @drop }\n"
+			"&generic A, B\ndeclare void @drop(&ref %Pair(A,B))\n",
+			"&generic A: %Destroy, B\n&builtin destroy\ndeclare void @drop(&ref %Pair(A,B))\n",
+		):
+			# Only the first argument requires membership at either nesting level.
+			base = pair + registration
+			signature = "declare " + result + " @make()\n"
+			reject(base + "&generic V\n" + signature, "missing_implementation", result)
+			reject(base + handle + signature.replace("V", "%H"), "missing_implementation", result.replace("V", "%H"))
+			api.write_text(base + "&generic V: %Destroy\n" + signature + handle +
+				signature.replace("V", "%H").replace("@make", "@create") +
+				"&builtin destroy\ndeclare void @leaf(&ref %H)\n")
+			inspect_json(api)
+			ir = subprocess.check_output([driver, "expand", api], timeout=15)
+			if b"@.xllc.table." in ir or b"@.xllc.adapter." in ir:
+				# A declaration proof never requests a physical witness.
+				sys.exit(f"native_owner_contracts: unexpected witness: {ir!r}")
+
+		# Root reachability alone cannot grant a sibling's registration to the API.
+		root.with_name("types.xlls").write_text(handle)
+		types = '&import "types.xlls" { %H }\n'
+		root.with_name("provider.xlls").write_text(types + "&builtin destroy\ndeclare void @release(&ref %H)\n")
+		provider = '&import "provider.xlls" {}\n'
+		root.write_text(root.read_text() + provider)
+		declaration = types + "declare &own %H @create()\n"
+		reject(declaration, "unreachable_implementation", "&own %H")
+		api.write_text(provider + declaration)
+		inspect_json(root)
+
+	# Import only the constructors and counter, leaving the type and cleanup private.
+	ir = subprocess.check_output([driver, "expand", "tests/native/contracts/root.xlls"], timeout=15)
+	if b"define i1 @acquire(ptr %xllc.out.0, i1 %ok)" not in ir or b"define i1 @next(ptr %xllc.out.0)" not in ir:
+		# The return ABI must carry only status and payload.
+		sys.exit(f"native_owner_contracts: changed result ABI: {ir!r}")
+	program = build / "owner-contracts.bc"
+	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True, timeout=15)
+	subprocess.run([llvm / "lli", program], check=True, timeout=15)
+
+
 def native_owned_bindings():
 	"""Verify acquisition, lexical ordering and physical destructor calls."""
 	driver = build / "xllc"
@@ -10537,7 +10614,7 @@ def main():
 			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_standalone, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_bitrows, native_index, native_edges, native_include, native_module,
 			native_types, native_functions, native_candidates, native_visibility, native_managed_visibility, native_managed_access, native_operand_access, native_selective, native_mixed, native_mixed_headers, native_external_views, native_physical, native_resolve, native_inspect, native_inspect_usage, native_inspect_symbol, native_inspect_refs, native_inspect_type_refs, native_inspect_literal_refs, native_inspect_json, native_expand,
-			native_expand_module, native_record_order, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_defer, native_owned_bindings, native_owner_moves, native_owner_parameters, native_owner_slots, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_witness_access, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
+			native_expand_module, native_record_order, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_defer, native_owned_bindings, native_owner_contracts, native_owner_moves, native_owner_parameters, native_owner_slots, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_witness_access, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
