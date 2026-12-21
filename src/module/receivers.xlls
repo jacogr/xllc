@@ -147,6 +147,16 @@ define internal i1 @receiver.select(&ref %FunctionEmitter ~work, &ref %Type.Part
 		; Retain the conventional name across nested argument discovery.
 		&try @receiver.name(&~work, ~owner, ~receiver/operation, &~call/name)
 		~call/fn = @module.find_function(~work/inputs/module, ~call/name)
+		&ref ~module: %Module = ~work/inputs/module
+		; Only ordinary dispatch spells an operation with a concrete named target.
+		&if and i1 &(icmp ne ptr ~module/usage/arena, null), &(icmp ne ptr ~call/fn, null) {
+			%id = ~call/fn[]/decl
+			; Exclude operations declared in this physical source.
+			&if icmp ne i32 ~module/data[%id]/full/file, ~receiver/operation/file {
+				; Retain the operation alone, without the receiver expression.
+				&try @usage.record(&~module/usage, ~receiver/operation, %id, -1, false)
+			}
+		}
 	} &elif !~call/fn[]/method {
 		; The selected declaration carries the physical LLVM symbol.
 		~call/name = ~work/inputs/module[]/data[~call/fn[]/decl]/name

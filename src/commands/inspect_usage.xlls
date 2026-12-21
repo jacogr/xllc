@@ -1,0 +1,251 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../context.xlls"
+&include "../module/candidates.xlls"
+&include "../module/usage.xlls"
+&include "../source/scanner.xlls"
+&include "stage.xlls"
+&include "inspect.xlls"
+&include "../diagnostics/json.xlls"
+
+; Replay only unambiguous explicit references across the original declaration.
+; This covers untouched native instructions as well as rewritten operands.
+define private i1 @usage.scan(&ref %Sources ~files, &ref %Module ~module, &ref %Decl ~item, &ref %Scanner ~scan) {
+	~token: %Token
+	; The scanner shields comments, strings and quoted LLVM identifiers.
+	&while true {
+		; Retain the original half-open token range at every nesting depth.
+		&try @scanner.next(&~scan, &~token)
+		; The bounded span contains exactly one authored declaration.
+		&if icmp eq i32 ~token/kind, &Token::Eof { &ret true }
+		; Quoted globals are names but quoted strings are opaque.
+		&if and i1 &(icmp ne i32 ~token/kind, &Token::Word), &(icmp ne i32 ~token/kind, &Token::QuotedName) { &continue }
+		; A redeclaration is not a use of the first prototype.
+		&if icmp eq i64 ~token/span/start, ~item/name_span/start { &continue }
+		%word = @span.bytes(&~files, ~token/span)
+		~id: i64 = -1
+		~symbol: i64 = -1
+		%qualified = icmp ne i64 ~token/split, 0
+		; Preserve the selected source contract even when another occurrence emits.
+		&if %qualified {
+			~id = @module.selection(&~module, ~token/span)
+		} &elif icmp eq i8 %word/data[0], '@' {
+			; A trait slot declares a method and never refers to a same-named global.
+			&if icmp ne ptr ~item/trait, null { &continue }
+			; The ordinary name index decodes quoted and dotted LLVM globals.
+			~id = @module.find(&~module, %word)
+		} &elif icmp eq i8 %word/data[0], '&' {
+			; Use the literal operand table, including individual enum members.
+			~symbol = @module.find_literal(&~module, @str.slice(%word, 1, %word/len))
+			; Other directives and address markers have no literal identity.
+			&if icmp ne i64 ~symbol, -1 { ~id = ~module/symbols/data[~symbol]/decl }
+		}
+		; Never infer a named type from a percent-prefixed SSA token.
+		&if icmp eq i64 ~id, -1 { &continue }
+		&ref ~target: %Decl = @candidate.origin(&~module, ~id)
+		; Only cross-file references contribute to this audit.
+		&if icmp eq i32 ~target/full/file, ~token/span/file { &continue }
+		; Deduplicate replay against semantic observations by authored identity.
+		&try @usage.record(&~module/usage, ~token/span, ~id, ~symbol, %qualified)
+	}
+	&ret true
+}
+
+; Match the compact declaration inventory while preserving candidate identity.
+define private i1 @usage.collect(&ref %Context ~ctx) {
+	&ref ~module: %Module = &~ctx/module
+	&ref ~uses: %Usage = &~module/usage
+	%count = ~module/candidates/len
+	; A completely empty module has no declaration or usage rows.
+	&if icmp eq i64 %count, 0 { &ret true }
+	~uses/inventory = @arena.alloc(&~ctx/arena, %count, &sizeof(i64))
+	; Map candidates to public inventory positions without exposing raw gaps.
+	&try icmp ne ptr ~uses/inventory, null
+	~i: i64 = 0
+	; A provider reused by an ordinary definition may have no inventory slot.
+	&while icmp ult i64 ~i, %count {
+		~uses/inventory[~i] = -1
+		~i = add i64 ~i, 1
+	}
+	~i = 0
+	~position: i64 = 0
+	%ordinary = sub i64 ~module/len, ~module/imported
+	; Imported output copies must never replay a provider under a new requester.
+	&while icmp ult i64 ~i, ~module/len {
+		&ref ~item: %Decl = &~module/data[~i]
+		; Only raw fragments without a trait are omitted by the inventory renderer.
+		&if or i1 &(icmp ne i32 ~item/kind, &Decl::Raw), &(icmp ne ptr ~item/trait, null) {
+			~uses/inventory[~item/candidate] = ~position
+			~position = add i64 ~position, 1
+		}
+		; Scan authored globals and literals even when emission copied a body intact.
+		&if icmp ult i64 ~i, %ordinary {
+			~scan: %Scanner = @scanner.init(&~ctx/sources, &~ctx/diagnostics, ~item/full)
+			%ok = @usage.scan(&~ctx/sources, &~module, &~item, &~scan)
+			@scanner.destroy(&~scan)
+			; Release the delimiter stack before propagating a failed scan.
+			&try %ok
+		}
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
+; Run the ordinary second pass, discard its sections and never invoke a tool.
+define internal i1 @inspect.usage(&ref %Context ~ctx) {
+	~out: %ModuleEmitter = zeroinitializer
+	%ok = @stage.module(&~ctx, &~out)
+	@emitter.destroy(&~out)
+	; No partial audit survives an invalid body.
+	&try %ok
+	; Preserve any located diagnostic before falling back to an allocation error.
+	&if @usage.collect(&~ctx) { &ret true }
+	; A failed scanner already owns its diagnostic.
+	&if icmp ne i64 ~ctx/diagnostics/len, 0 { &ret false }
+	&ret @stage.error(&~ctx/diagnostics, &s"output_render_failed", &s"cannot collect explicit uses", &s"check available memory")
+}
+
+; Both projections distinguish a source spelling from its eventual LLVM owner.
+%UsageDetail = &type { name: %Str, kind: %Str, reason: %Str, target: %Span, member: i64, declaration: i64 }
+
+; Direct edges identify the shortest provenance without serializing closures.
+define private %Str @usage.kind(&ref %Context ~ctx, &ref %UsageKey ~key, &ref %Decl ~item, &ref %Str ~reason) {
+	; The selected qualified interface can differ from its physical owner.
+	&if icmp ne i64 ~key/qualified, 0 { &ret &s"namespace" }
+	%source = trunc i64 ~key/source to i32
+	~visible: i1
+	; Literal IDs and declaration IDs belong to distinct frozen domains.
+	&if icmp eq i64 ~key/symbol, -1 {
+		~visible = @visibility.candidate(&~ctx/visibility, %source, ~key/candidate)
+	} &else {
+		; Member visibility is independent of its siblings.
+		~visible = @visibility.symbol(&~ctx/visibility, %source, ~key/symbol)
+	}
+	; Observe missing access without rejecting the existing source.
+	&if !~visible {
+		~reason = &s"missing_dependency"
+		; A private name cannot be made accessible through another include.
+		&if @str.equal(@visibility.linkage(&~item), &s"private") { ~reason = &s"private" }
+		&ret &s"inaccessible"
+	}
+	~i: i64 = 0
+	; A direct edge wins even if a longer include path also exists.
+	&while icmp ult i64 ~i, ~ctx/sources/edges/len {
+		&ref ~edge: %SourceEdge = &~ctx/sources/edges/data[~i]
+		~i = add i64 ~i, 1
+		; Ignore imports and directives in other files.
+		&if icmp ne i32 ~edge/kind, &SourceEdge::Include { &continue }
+		; The physical declaration supplies the target source.
+		&if and i1 &(icmp eq i32 ~edge/site/file, %source), &(icmp eq i32 ~edge/target, ~item/full/file) { &ret &s"direct" }
+	}
+	&ret &s"transitive"
+}
+
+; Resolve display data only after every emission slot has been finalized.
+define private void @usage.describe(&ref %Context ~ctx, &ref %UsageRow ~row, &ref %UsageDetail ~detail) {
+	&ref ~key: %UsageKey = ~row/key
+	&ref ~item: %Decl = @candidate.origin(&~ctx/module, ~key/candidate)
+	~detail = zeroinitializer
+	~detail/member = -1
+	~detail/declaration = ~ctx/module/usage/inventory[~key/candidate]
+	~detail/name = ~item/name
+	~detail/target = ~item/name_span
+	~detail/kind = @usage.kind(&~ctx, &~key, &~item, &~detail/reason)
+	; A literal use includes its leading ampersand and optional owner.
+	&if icmp ne i64 ~key/symbol, -1 {
+		~detail/name = @span.bytes(&~ctx/sources, ~row/site)
+		~detail/target = ~ctx/module/symbols/data[~key/symbol]/name_span
+		; Expose the member ordinal rather than a flattened symbol bit.
+		&if icmp eq i32 ~item/kind, &Decl::Enum {
+			~detail/member = sub i64 ~key/symbol, ~item/literal[]/first
+		}
+	}
+	ret void
+}
+
+; Empty results describe observed spellings only, never removable dependencies.
+define internal i1 @usage.text(&ref %Buffer ~out, &ref %Context ~ctx) {
+	&ref ~uses: %Usage = &~ctx/module/usage
+	; Default inspection stays byte-compatible and shallow.
+	&if icmp eq ptr ~uses/arena, null { &ret true }
+	; State the scope even when no cross-file name was observed.
+	&try @buffer.append(&~out, &s"Explicit cross-file uses (excludes inferred and ambiguous names):\0A")
+	; An empty report is not evidence that an edge is redundant.
+	&if icmp eq i64 ~uses/len, 0 { &ret @buffer.append(&~out, &s"  none observed\0A") }
+	~i: i64 = 0
+	; The insertion order is independent of hash layout.
+	&while icmp ult i64 ~i, ~uses/len {
+		&ref ~row: %UsageRow = &~uses/data[~i]
+		~detail: %UsageDetail
+		@usage.describe(&~ctx, &~row, &~detail)
+		; Navigate from the first original use to the authored target.
+		&try @inspect.position(&~out, &~ctx/sources, ~row/site, false)
+		; Keep provenance separate from the target spelling.
+		&try icmp eq i32 &(@fmt.write2(&~out, &s"use {} {}", ~detail/kind, ~detail/name)), &Fmt::Ok
+		; Distinguish missing dependencies from private targets.
+		&if icmp ne i64 ~detail/reason/len, 0 {
+			; Include the reason alongside inaccessible names.
+			&try icmp eq i32 &(@fmt.write1(&~out, &s" ({})", ~detail/reason)), &Fmt::Ok
+		}
+		; The second location identifies the original declaration or member.
+		&try @buffer.append(&~out, &s" -> ")
+		; Use the same byte coordinates as source diagnostics.
+		&try @text.position(&~out, &~ctx/sources, ~detail/target/file, @span.location(&~ctx/sources, ~detail/target))
+		; Complete the row before advancing.
+		&try @buffer.append_byte(&~out, '\0A')
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
+; Publish original IDs and half-open byte ranges, independent of visibility layout.
+define internal i1 @usage.json(&ref %Json ~out, &ref %Context ~ctx) {
+	&ref ~uses: %Usage = &~ctx/module/usage
+	; Only successful usage inspection extends the inventory.
+	&if icmp eq ptr ~uses/arena, null { &ret true }
+	; Keep an empty array when no explicit outside uses were observed.
+	&try @json.field.array(&~out, &s"usage")
+	~i: i64 = 0
+	; Each unique consumer, authored target and provenance contributes one row.
+	&while icmp ult i64 ~i, ~uses/len {
+		&ref ~row: %UsageRow = &~uses/data[~i]
+		~detail: %UsageDetail
+		@usage.describe(&~ctx, &~row, &~detail)
+		; Start with the requesting physical source.
+		&try @json.object(&~out)
+		; Reference the existing source inventory.
+		&try @json.field.unsigned(&~out, &s"source", ~row/key[]/source)
+		; Keep the authored target even for a reused provider prototype.
+		&try @json.field.unsigned(&~out, &s"candidate", ~row/key[]/candidate)
+		; Some provider contracts have no separate declaration in the output.
+		&if icmp ne i64 ~detail/declaration, -1 {
+			; This is a position in the rendered declarations array.
+			&try @json.field.unsigned(&~out, &s"declaration", ~detail/declaration)
+		}
+		; Enum members index the declaration's member array.
+		&if icmp ne i64 ~detail/member, -1 {
+			; The ordinal is relative to the owning declaration.
+			&try @json.field.unsigned(&~out, &s"member", ~detail/member)
+		}
+		; Preserve the exact target spelling.
+		&try @json.field.string(&~out, &s"name", ~detail/name)
+		; Explicit uses remain observable before visibility enforcement.
+		&try @json.field.string(&~out, &s"kind", ~detail/kind)
+		; Only inaccessible rows have an exclusion reason.
+		&if icmp ne i64 ~detail/reason/len, 0 {
+			; A private target has no legal import spelling.
+			&try @json.field.string(&~out, &s"reason", ~detail/reason)
+		}
+		; The earliest use belongs to the requester.
+		&try @json.range(&~out, &s"range", ~row/site)
+		; The target may be a nested declaration in a provider.
+		&try @json.field.unsigned(&~out, &s"target_source", &(zext i32 ~detail/target/file to i64))
+		; Member references navigate to the member itself.
+		&try @json.range(&~out, &s"target_range", ~detail/target)
+		; Finish the group before the next observation.
+		&try @json.end_object(&~out)
+		~i = add i64 ~i, 1
+	}
+	&ret @json.end_array(&~out)
+}

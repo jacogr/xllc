@@ -33,7 +33,7 @@ define private i1 @visibility.graph(&ref %Visibility ~view, &ref %Sources ~files
 }
 
 ; Managed declarations default to public until explicit modifiers are collected.
-define private %Str @visibility.linkage(&ref %Decl ~item) {
+define internal %Str @visibility.linkage(&ref %Decl ~item) {
 	; Consult the authored signature even when another occurrence owns emission.
 	&if icmp ne ptr ~item/function, null { &ret ~item/function[]/linkage }
 	; Storage has its own native linkage classifier.

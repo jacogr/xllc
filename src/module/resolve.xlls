@@ -199,6 +199,22 @@ define internal i1 @resolve.type(&ref %Type.Parser ~parser, &ref %Module ~module
 			}
 			&ret @diagnostics.error(~parser/diagnostics, ~typ/span, &s"unknown_named_type", &s"unknown named type", &s"declare this type in the module")
 		}
+		; Record the written constructor before erasure or transparent alias expansion.
+		&if icmp ne ptr ~module/usage/arena, null {
+			%id = ~typ/identity[]/decl
+			%outside = icmp ne i32 ~module/data[%id]/full/file, ~typ/span/file
+			%width = sub i64 ~typ/span/end, ~typ/span/start
+			; Ignore inferred identities without a complete written constructor.
+			&if and i1 %outside, &(icmp ule i64 ~typ/llvm/len, %width) {
+				~written: %Span = ~typ/span
+				~written/end = add i64 ~written/start, ~typ/llvm/len
+				; The original base spelling excludes any type argument group.
+				&if @str.equal(@span.bytes(~parser/sources, ~written), ~typ/llvm) {
+					; Store only source coordinates and the stable authored ID.
+					&try @usage.record(&~module/usage, ~written, %id, -1, false)
+				}
+			}
+		}
 	}
 	; Resolve a symbolic extent before its children for source-order diagnostics.
 	&if icmp ne ptr ~typ/sequence, null {
