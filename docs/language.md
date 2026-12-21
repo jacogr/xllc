@@ -564,7 +564,7 @@ After a conditional, only arms reaching the continuation contribute to availabil
 
 ### Transferring arguments
 
-A native call prepares arguments from left to right. Pass a whole owner with `&move ~name`. Later arguments cannot use that source, and earlier arguments cannot keep a borrow of it. If preparation fails before entry, the caller retains all named owners and cleans up any fresh arguments it has already acquired.
+A native call prepares arguments from left to right. Pass a whole owner with `&move ~name`. Later arguments cannot use that source, and earlier arguments cannot keep a borrow of it. An assignment also borrows its destination owner until the store completes, including while evaluating indices and nested calls. If preparation fails before entry, the caller retains all named owners and cleans up any fresh arguments it has already acquired.
 
 | Parameter | At entry | On failure | On success |
 |---|---|---|---|

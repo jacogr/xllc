@@ -40,7 +40,7 @@ define internal i1 @move.use(&ref %FunctionEmitter ~work, ptr(%Owner) ~owner, &u
 	&if icmp ne ptr ~work.registering, null {
 		&ret @move.remember(&~work, ~owner, %site, &~work.registering[].uses)
 	}
-	; A staged address must survive the remaining arguments of its call.
+	; A staged argument or assignment address must survive until its final use.
 	&if and i1 ~work.preparing, &(icmp eq i64 ~work.borrow_site.start, %site.start) {
 		&ret @move.remember(&~work, ~owner, %site, &~work.borrowed)
 	}
@@ -112,11 +112,11 @@ define internal i1 @move.source(&ref %FunctionEmitter ~work, &ref %Type.Parts ~p
 	; Reject a second transfer before inspecting its destination.
 	&try @move.available(&~work, ~owner, ~parts.last)
 	~borrow: ptr(%DeferredUse) = ~work.borrowed
-	; An earlier reference argument must remain valid throughout the call.
+	; A captured address must remain valid until its enclosing call or store.
 	&while icmp ne ptr ~borrow, null {
 		; Compare original roots even for references to fields.
 		&if icmp eq ptr ~borrow[].owner, ~owner {
-			&ret @flow.error(&~work, ~rhs, ~borrow[].site, &s"borrowed here", &s"borrowed_move", &s"earlier argument borrows this owner", &s"finish the borrowing call before transferring ownership")
+			&ret @flow.error(&~work, ~rhs, ~borrow[].site, &s"borrowed here", &s"borrowed_move", &s"a pending operation borrows this owner", &s"finish the borrowing call or store before transferring ownership")
 		}
 		~borrow = ~borrow[].next
 	}

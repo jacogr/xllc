@@ -134,6 +134,28 @@ define internal !void @propagate(i1 %ok) {
 	&ret
 }
 
+; Read the independent argument before destroying its private copy.
+define internal i32 @eat(&own %Resource ~r) {
+	&ret ~r.digit
+}
+
+; A second destination evaluation would append an extra digit.
+define internal i32 @index() {
+	@record(6)
+	&ret 0
+}
+
+; The destination borrow ends at the store and does not block unrelated moves.
+define internal void @assignment() {
+	~a = @create(1)
+	~slots: [2 x i32] = zeroinitializer
+	~slots[@index()] = @eat(@create(5))
+	~a.digit = @eat(@create(8))
+	~b = &move ~a
+	&defer @record(7)
+	&ret
+}
+
 ; Each digit trace distinguishes caller cleanup from callee cleanup.
 define i32 @main() {
 	%early = call i1 @prepare(i1 false, i1 true)
@@ -207,5 +229,8 @@ define i32 @main() {
 	&if !%positive { &ret 27 }
 	; The generic consumer destroys before returning to the caller.
 	&if !@expect(643) { &ret 28 }
+	@assignment()
+	; The index runs once before either temporary and the destination dies last.
+	&if !@expect(65878) { &ret 29 }
 	&ret 42
 }

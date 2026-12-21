@@ -4718,9 +4718,10 @@ def native_owner_parameters():
 			sys.exit(f"native_owner_parameters: {binary} returned {result.returncode}")
 
 	source = build / "transfer-cases.xlls"
-	header = ("%R = &type { n: i32 }\n&builtin destroy\ndeclare void @drop(&ref %R)\n"
+	header = ("%R = &type { n: i32, slots: [2 x i32] }\n&builtin destroy\ndeclare void @drop(&ref %R)\n"
 		"declare &own %R @make()\ndeclare void @use(&own %R)\ndeclare !void @accept(&take %R)\n"
 		"declare !void @enter(&own %R)\ndeclare void @pair(&own %R, &own %R)\n"
+		"declare i32 @eat(&own %R)\ndeclare !i32 @grab(&take %R)\ndeclare i32 @id(i32)\n"
 		"declare void @borrow(&in i32, &own %R)\ndeclare void @observe(&own %R, i32)\n"
 		"declare void @write(&ref %R)\ndeclare void @read(i32)\n")
 	local = "define !void @test(i1 %ok) {\n~a = @make()\n"
@@ -4739,6 +4740,12 @@ def native_owner_parameters():
 		(local + "@pair(&move ~a, &move ~a)\n&ret\n}", "reserved_owner", "~a", "&move ~a"),
 		(local + "@observe(&move ~a, ~a.n)\n&ret\n}", "reserved_owner", "~a", "&move ~a"),
 		(local + "@borrow(&~a.n, &move ~a)\n&ret\n}", "borrowed_move", "&move ~a", "~a"),
+		(local + "~a.slots[@eat(&move ~a)] = 1\n&ret\n}", "borrowed_move", "&move ~a", "~a"),
+		(local + "~a.n = @eat(&move ~a)\n&ret\n}", "borrowed_move", "&move ~a", "~a"),
+		(local + "~a.n = &try @grab(&move ~a)\n&ret\n}", "borrowed_move", "&move ~a", "~a"),
+		(local + "&ref ~f = &~a.n\n~f = @eat(&move ~a)\n&ret\n}", "borrowed_move", "&move ~a", "~f"),
+		(local + "&ref ~f: i32 = ptr(i32) &~a.n\n~f = @id(&try @grab(&move ~a))\n&ret\n}", "borrowed_move", "&move ~a", "~f"),
+		(local + "~a.n = @id(@eat(&move ~a))\n&ret\n}", "borrowed_move", "&move ~a", "~a"),
 		(local + "&defer @use(&move ~a)\n&ret\n}", "deferred_transfer", "&move ~a", None),
 		(local + "&try @accept(&move ~a)\n@read(~a.n)\n&ret\n}", "use_after_move", "~a", "&move ~a"),
 		(local + "&if @accept(&move ~a) { } &else { }\n@read(~a.n)\n&ret\n}", "possibly_moved", "~a", "&move ~a"),

@@ -461,6 +461,7 @@ define private i1 @scalar.infer(&ref %FunctionEmitter ~work, %Span %rhs, &ref pt
 ; Register a declaration only once its initializer has finished successfully.
 define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~stmt, &unpack %Str %name, i1 %annotated) {
 	~target: %Storage = zeroinitializer
+	%borrows = ~work.borrowed
 	~restore: ptr(%Owner) = null
 	~declare: i1 = %annotated
 	; Only a bare mutable name immediately followed by '=' can introduce a slot.
@@ -521,8 +522,15 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 			~target = ~restore[].object
 			~work.acquisition = ~stmt.rhs
 		} &else {
-			; All other paths require a usable base before source evaluation.
+			; Keep the destination root borrowed through index evaluation and the store.
+			%preparing = ~work.preparing
+			%previous = ~work.borrow_site
+			~work.preparing = true
+			~work.borrow_site = ~stmt.first
+			; Resolve once, retaining the original owner even for a field alias.
 			&try @storage.resolve(&~work, ~lhs, zeroinitializer, &~target, true)
+			~work.borrow_site = %previous
+			~work.preparing = %preparing
 		}
 		~owner: ptr(%Owner) = @owner.find(&~work, ~target.address)
 		; Whole stores through aliases cannot replace the original owner.
@@ -564,6 +572,8 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 			&try @storage.store(&~work, &~target, ~value.value, ~stmt.span)
 		}
 	}
+	; Nested calls preserve this borrow until the captured address is no longer needed.
+	~work.borrowed = %borrows
 	; Publish the transfer only once the destination has received its bytes.
 	&try @move.commit(&~work)
 	; Reuse the original cleanup order even inside nested scopes.
