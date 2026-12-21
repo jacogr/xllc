@@ -1,0 +1,169 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../lib/fmt.xlls"
+&include "constants.xlls"
+&include "contexts.xlls"
+&include "emitter.xlls"
+
+; Intern concrete records by their complete physical initializer, including
+; every adapter and nested table symbol. No function-local pointer survives.
+define private i1 @capture.constant(&ref %FunctionEmitter ~work, &ref %Impl ~impl, ptr(%Str) ~fields, &ref %Str ~out) {
+	~work.scratch.len = 0
+	~i: i64 = 0
+	; Each field has the exact type used by the adapter load.
+	&while icmp ult i64 ~i, ~impl.count {
+		; Separate all but the first method.
+		&if icmp ne i64 ~i, 0 {
+			; Never emit a trailing comma in an LLVM struct.
+			&try @buffer.append(&~work.scratch, &s", ")
+		}
+		; Fixed layout operands are LLVM constant expressions.
+		&try icmp eq i32 &(@fmt.write2(&~work.scratch, &s"{} {}", @context.type(&~impl, ~i), ~fields[~i])), &Fmt.Ok
+		~i = add i64 ~i, 1
+	}
+	~table: ptr(%ConstantTable) = ~impl.constants
+	~number: i64 = 0
+	; Two functions may require the same immutable table.
+	&while icmp ne ptr ~table, null {
+		; Identical payloads share the same private symbol.
+		&if @str.equal(~table[].fields, @buffer.view(&~work.scratch)) {
+			~out = ~table[].name
+			&ret true
+		}
+		~table = ~table[].next
+		~number = add i64 ~number, 1
+	}
+	~table = @arena.alloc(~work.inputs.permanent, 1, &sizeof(%ConstantTable))
+	; Retain the record beyond this function worker.
+	&try icmp ne ptr ~table, null
+	; Copy the initializer before constructing its symbol.
+	&try @context.keep(~work.inputs.permanent, &~work.scratch, &~table[].fields)
+	~work.scratch.len = 0
+	; Extend the already collision-free implementation symbol.
+	&try @name.write(&~work.scratch, ~impl.table, 0, &s".", ~number)
+	; Publishing a table requires both stable strings.
+	&try @context.keep(~work.inputs.permanent, &~work.scratch, &~table[].name)
+	~table[].next = ~impl.constants
+	~impl.constants = ~table
+	~out = ~table[].name
+	&ret true
+}
+
+; Build one borrowed record at entry. Incoming operands and earlier contexts
+; dominate these stores, even when the first use occurs inside a nested loop.
+define private i1 @capture.local(&ref %FunctionEmitter ~work, &ref %Impl ~impl, ptr(%Str) ~fields, %Span %site, &ref %Str ~out) {
+	; The table is private to this function invocation.
+	&try @name.temp(&~work, &~out)
+	~work.scratch.len = 0
+	; Allocate the full unpacked record with target-defined alignment.
+	&try icmp eq i32 &(@fmt.write2(&~work.scratch, &s"\09{} = alloca {}\0A", ~out, ~impl.shape)), &Fmt.Ok
+	; All allocations precede parameter setup and the body.
+	&try @section.generated(&~work.allocations, @buffer.view(&~work.scratch), %site)
+	~i: i64 = 0
+	; Write each field exactly once in the entry prologue.
+	&while icmp ult i64 ~i, ~impl.count {
+		~address: %Str
+		; Avoid hard-coded offsets between pointers and layout pairs.
+		&try @name.temp(&~work, &~address)
+		~work.scratch.len = 0
+		; The address uses exactly the record type seen by the adapter.
+		&try icmp eq i32 &(@fmt.write3(&~work.scratch, &s"\09{} = getelementptr {}, ptr {}, i32 0, i32 ", ~address, ~impl.shape, ~out)), &Fmt.Ok
+		; Select the current field in the private payload.
+		&try @buffer.append_decimal(&~work.scratch, ~i)
+		; Forward incoming pointers directly, preserving provider-owned context.
+		&try icmp eq i32 &(@fmt.write3(&~work.scratch, &s"\0A\09store {} {}, ptr {}\0A", @context.type(&~impl, ~i), ~fields[~i], ~address)), &Fmt.Ok
+		; Branch or loop placement of the first call must not repeat these stores.
+		&try @section.generated(&~work.prologue, @buffer.view(&~work.scratch), %site)
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
+; Gather operands in implementation order. Only actual runtime operands force
+; local storage, since a fixed header can contain a symbolic element type.
+define private i1 @capture.fill(&ref %FunctionEmitter ~work, &ref %Impl ~impl, &ref %Type ~owner, %Span %site, &ref %Str ~out) {
+	~args: ptr(%TypeArgument) = @arena.alloc(&~work.arena, ~impl.scope[].len, &sizeof(%TypeArgument))
+	; No operand may be inferred from uninitialized evidence.
+	&try icmp ne ptr ~args, null
+	~i: i64 = 0
+	; Fresh captures are independent of any enclosing call's substitutions.
+	&while icmp ult i64 ~i, ~impl.scope[].len {
+		~args[~i] = zeroinitializer
+		~i = add i64 ~i, 1
+	}
+	; Structural matching has already checked all repeated variable occurrences.
+	&try @type.accept(~impl.owner, &~owner, ~impl.scope, ~args, %site, false)
+	~fields: ptr(%Str) = @arena.alloc(&~work.arena, ~impl.count, &sizeof(%Str))
+	; Prefix and payload are initialized before choosing a storage lifetime.
+	&try icmp ne ptr ~fields, null
+	~i = 0
+	; Every instance shares the implementation's contextual entry points.
+	&while icmp ult i64 ~i, ~impl.trait[].len {
+		~fields[~i] = ~impl.slots[~i].adapter
+		~i = add i64 ~i, 1
+	}
+	~next: i64 = ~impl.tables
+	~local: i1 = false
+	~j: i64 = 0
+	; A dependency is always a receiver subtree, never a nominal field.
+	&while icmp ult i64 ~j, ~impl.scope[].len {
+		~actual: ptr(%Type) = ~args[~j].typ
+		; Every validated binder must have complete evidence.
+		&if icmp eq ptr ~actual, null {
+			&ret @diagnostics.error(~work.inputs.diagnostics, %site, &s"uninferred_implementation", &s"missing receiver type argument", &s"provide a complete applied receiver")
+		}
+		; Bare variables borrow the incoming layout pair for this invocation.
+		&if @type.runtime_sized(~actual) { ~local = true }
+		; Fixed applications use the erased header's target layout.
+		&try @type.layout(&~work, ~actual, %site, &~fields[~i], &~fields[&(add i64 ~i, 1)], zeroinitializer)
+		~i = add i64 ~i, 2
+		~bound: ptr(%Bound) = ~impl.scope[].data[~j].bounds
+		; Recursively finish nested contexts before the parent can use their addresses.
+		&while icmp ne ptr ~bound, null {
+			; Forward enclosing variables without looking through their tables.
+			&try @dispatch.table(&~work, ~bound, ~actual, %site, &~fields[~next])
+			; An incoming SSA operand cannot appear in a global initializer.
+			&if icmp eq i8 ~fields[~next].data[0], '%' { ~local = true }
+			~next = add i64 ~next, 1
+			~bound = ~bound[].next
+		}
+		~j = add i64 ~j, 1
+	}
+	; Only invocation-dependent values require an entry record.
+	&if ~local { &ret @capture.local(&~work, &~impl, ~fields, %site, &~out) }
+	&ret @capture.constant(&~work, &~impl, ~fields, &~out)
+}
+
+; Cache canonical requests in this worker, marking an entry before descending.
+define internal i1 @capture.resolve(&ref %FunctionEmitter ~work, &ref %Impl ~impl, &ref %Type ~owner, %Span %site, &ref %Str ~out) {
+	~entry: ptr(%Witness) = ~work.witnesses
+	; Different applications of one generic implementation can coexist.
+	&while icmp ne ptr ~entry, null {
+		; A matching declaration alone does not establish a cycle.
+		&if icmp eq ptr ~entry[].impl, &~impl {
+			; Only a repeated canonical application lacks structural progress.
+			&if @type.equal(~entry[].owner, &~owner) {
+				; An unfinished entry cannot be forwarded as a valid pointer.
+				&if icmp eq i64 ~entry[].name.len, 0 {
+					&ret @resolve.conflict(~work.inputs.diagnostics, %site, ~impl.site, &s"implementation_cycle", &s"recursive implementation request", &s"require behaviour on a smaller receiver argument")
+				}
+				~out = ~entry[].name
+				&ret true
+			}
+		}
+		~entry = ~entry[].next
+	}
+	~entry = @arena.alloc(&~work.arena, 1, &sizeof(%Witness))
+	; Keep the record stable across recursive allocations.
+	&try icmp ne ptr ~entry, null
+	~entry[].owner = &~owner
+	~entry[].impl = &~impl
+	~entry[].name = zeroinitializer
+	~entry[].next = ~work.witnesses
+	~work.witnesses = ~entry
+	; The name is published only after constructing the complete payload.
+	&try @capture.fill(&~work, &~impl, &~owner, %site, &~entry[].name)
+	~out = ~entry[].name
+	&ret true
+}

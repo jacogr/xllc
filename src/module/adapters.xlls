@@ -3,6 +3,7 @@
 
 &include "../lib/fmt.xlls"
 &include "module.xlls"
+&include "contexts.xlls"
 &include "section.xlls"
 
 ; Convert only input addresses whose validated target expects a value.
@@ -11,7 +12,7 @@ define private i1 @adapter.load(&ref %Parameter ~from, &ref %Parameter ~to) {
 }
 
 ; Generate a contextual entry point without changing the physical target.
-define private i1 @adapter.write(&ref %Buffer ~out, &ref %Function ~method, &ref %Slot ~slot, %Str %target) {
+define private i1 @adapter.write(&ref %Buffer ~out, &ref %Impl ~impl, &ref %Function ~method, &ref %Slot ~slot, %Str %target) {
 	&ref ~fn: %Function = ~slot.target
 	; Method ABI includes status and independent output when required.
 	&try icmp eq i32 &(@fmt.write2(&~out, &s"\0Adefine internal {} {}(", ~method.abi, ~slot.adapter)), &Fmt.Ok
@@ -31,8 +32,32 @@ define private i1 @adapter.write(&ref %Buffer ~out, &ref %Function ~method, &ref
 		&try @buffer.append(&~out, &s", ")
 		~i = add i64 ~i, 1
 	}
-	; Concrete targets use no payload beyond the method prefix.
+	; Each wrapper receives its own table base as the final context.
 	&try @buffer.append(&~out, &s"ptr %context) {\0A")
+	~i = 0
+	; Read the private payload using target layout rather than byte offsets.
+	&while icmp ult i64 ~i, ~slot.count {
+		%field = ~slot.fields[~i]
+		; Ordinals are unique within this wrapper.
+		&try @buffer.append(&~out, &s"\09%field")
+		; Name the address separately from the captured operand.
+		&try @buffer.append_decimal(&~out, ~i)
+		; The entire record, including the prefix, determines field offsets.
+		&try icmp eq i32 &(@fmt.write1(&~out, &s" = getelementptr {}, ptr %context, i32 0, i32 ", ~impl.shape)), &Fmt.Ok
+		; Use the implementation's field index rather than the target ordinal.
+		&try @buffer.append_decimal(&~out, %field)
+		; The call consumes the loaded value in target argument order.
+		&try @buffer.append(&~out, &s"\0A\09%capture")
+		; Keep loads independent of ordinary parameter names.
+		&try @buffer.append_decimal(&~out, ~i)
+		; Load a layout scalar or an opaque implementation pointer.
+		&try icmp eq i32 &(@fmt.write1(&~out, &s" = load {}, ptr %field", @context.type(&~impl, %field))), &Fmt.Ok
+		; Use the address just computed for this hidden operand.
+		&try @buffer.append_decimal(&~out, ~i)
+		; Finish the load before generating more instructions.
+		&try @buffer.append_byte(&~out, 10)
+		~i = add i64 ~i, 1
+	}
 	~i = 0
 	; Load each by-value operand exactly once, in parameter order.
 	&while icmp ult i64 ~i, ~method.count {
@@ -83,13 +108,33 @@ define private i1 @adapter.write(&ref %Buffer ~out, &ref %Function ~method, &ref
 		&try @buffer.append_decimal(&~out, ~i)
 		~i = add i64 ~i, 1
 	}
+	~i = 0
+	; Append exactly the target's hidden ABI after its ordinary arguments.
+	&while icmp ult i64 ~i, ~slot.count {
+		; Every method already has at least one source argument.
+		&try icmp eq i32 &(@fmt.write1(&~out, &s", {} %capture", @context.type(&~impl, ~slot.fields[~i]))), &Fmt.Ok
+		; Pass the original nested table unchanged as its own future context.
+		&try @buffer.append_decimal(&~out, ~i)
+		~i = add i64 ~i, 1
+	}
 	; A void call has no SSA result.
 	&if %void { &ret @buffer.append(&~out, &s")\0A\09ret void\0A}\0A") }
 	&ret icmp eq i32 &(@fmt.write1(&~out, &s")\0A\09ret {} %result\0A}\0A", ~fn.abi)), &Fmt.Ok
 }
 
-; Emit an immutable prefix followed by its private adapters once per association.
-define private i1 @adapter.table(&ref %Buffer ~out, &ref %Module ~module, &ref %Impl ~impl) {
+; Emit either a prefix-only table or all concrete records sharing one adapter set.
+define private i1 @adapter.constants(&ref %Buffer ~out, &ref %Impl ~impl) {
+	; Dynamic instances live only in their caller's entry block.
+	&if icmp ne ptr ~impl.scope, null {
+		~table: ptr(%ConstantTable) = ~impl.constants
+		; Each distinct serialized initializer owns one immutable global.
+		&while icmp ne ptr ~table, null {
+			; The private payload is emitted only in the module that owns the adapters.
+			&try icmp eq i32 &(@fmt.write3(&~out, &s"\0A{} = internal constant {} { {} }\0A", ~table[].name, ~impl.shape, ~table[].fields)), &Fmt.Ok
+			~table = ~table[].next
+		}
+		&ret true
+	}
 	; The array address is also the address of slot zero.
 	&try icmp eq i32 &(@fmt.write1(&~out, &s"\0A{} = internal constant [", ~impl.table)), &Fmt.Ok
 	; Use the trait's declared slot count.
@@ -110,12 +155,19 @@ define private i1 @adapter.table(&ref %Buffer ~out, &ref %Module ~module, &ref %
 	}
 	; Close the array before starting any function definitions.
 	&try @buffer.append(&~out, &s"]\0A")
-	~i = 0
+	&ret true
+}
+
+; Emit one adapter set regardless of the number or lifetime of its contexts.
+define private i1 @adapter.table(&ref %Buffer ~out, &ref %Module ~module, &ref %Impl ~impl) {
+	; Separate record materialization from the shared function definitions.
+	&try @adapter.constants(&~out, &~impl)
+	~i: i64 = 0
 	; A single wrapper serves every call to its slot.
 	&while icmp ult i64 ~i, ~impl.trait[].len {
 		&ref ~slot: %Slot = &~impl.slots[~i]
 		; Pair each public contract with its validated target.
-		&try @adapter.write(&~out, &~impl.trait[].methods[~i].signature, &~slot, ~module.data[~slot.target[].decl].name)
+		&try @adapter.write(&~out, &~impl, &~impl.trait[].methods[~i].signature, &~slot, ~module.data[~slot.target[].decl].name)
 		~i = add i64 ~i, 1
 	}
 	&ret true

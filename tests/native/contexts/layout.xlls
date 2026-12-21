@@ -1,0 +1,41 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Destroy = &trait {
+	&builtin destroy
+	void @destroy(&ref Self)
+}
+&generic U
+%List = &type { p: ptr(U), n: i64 }
+
+; A layout-only registration has no nested behaviour fields.
+&generic U
+&builtin destroy
+define void @release(&ref %List(U) ~list) {
+	~list.n = add i64 ~list.n, &sizeof(U)
+	&ret
+}
+
+; Reach the shared adapter through the contextual slot.
+&generic T: %Destroy
+define void @use(&ref T ~t) {
+	~t.destroy()
+	&ret
+}
+
+; A separate caller needs the same immutable record as main.
+define void @other(&ref %List(i32) ~l) {
+	@use(&~l)
+	&ret
+}
+
+; Compare two indirect calls with direct generic role dispatch.
+define i32 @main() {
+	~l: %List(i32) = zeroinitializer
+	@other(&~l)
+	@use(&~l)
+	~l.destroy()
+	; Each call must use the four-byte element layout.
+	&if icmp ne i64 ~l.n, 12 { &ret 1 }
+	&ret 0
+}

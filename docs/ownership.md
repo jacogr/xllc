@@ -72,7 +72,7 @@ Require structured returns where cleanup is pending. Native labels create no lex
 
 ## Owning a binding
 
-The native compiler currently supports [explicit `destroy` calls](language.md#functions-and-direct-calls) without a trait import. Registering the operation does not insert cleanup at scope exits. A concrete registration can supply [single-method trait membership](language.md#traits-and-constrained-calls). Owning bindings and automatic cleanup remain future work.
+The native compiler currently supports [explicit `destroy` calls](language.md#functions-and-direct-calls) without a trait import. Registering the operation does not insert cleanup at scope exits. A concrete or generic registration can supply [single-method trait membership](language.md#traits-and-constrained-calls). Owning bindings and automatic cleanup remain future work.
 
 ```llvm
 %Destroy = &trait {
@@ -136,7 +136,7 @@ Keep the two-scalar layout ABI. An array of arena-owned record pointers releases
 
 A dedicated `%OwnedArray(T)` wrapping `%Array(T)` is an illustrative library option. Its append takes ownership on success, get borrows, pop returns an owned optional, and removal, truncation and clearing must account for each live element. Success bindings in loops get per-iteration cleanup. Keep element policy out of transparent aliases. Decide the public wrapper versus explicit operations from a real resource-bearing workload.
 
-Use [contextual implementation tables](extensions.md#contextual-implementation-tables) for nested generic destruction. An explicitly registered generic destructor can be called directly with its inferred layout and constraints. A slot adapter is needed when passing that operation as behaviour. Use explicit library cleanup until this capability exists.
+Use [contextual implementation tables](extensions.md#contextual-implementation-tables) for nested generic destruction. An explicitly registered generic destructor can be called directly with its inferred layout and constraints. A slot adapter is needed when passing that operation as behaviour. See the [working generic example](language.md#generic-implementations). Calls remain explicit until automatic cleanup is introduced.
 
 ## Binding responsibility and storage lifetime
 

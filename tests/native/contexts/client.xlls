@@ -1,0 +1,106 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "contracts.xlls"
+
+; Call the provider directly with ordered hidden tables.
+&generic T: %Destroy + %Read
+declare !i64 @provider(&ref T, i1)
+
+; This generic registration derives the destroy capability for each application.
+&builtin destroy
+&generic T: %Destroy
+declare void @drop_box(&ref %Box(T))
+
+; A separately declared implementation supplies a nonconventional target.
+&generic T: %Read
+&impl %Read for %Box(T) { read = @read_box }
+
+; Rename the binder and propagate a nested failure through the slot.
+&generic V: %Read
+define internal !i64 @read_box(&in %Box(V) ~box, i1 %ready) {
+	&ret &try ~box.child.read(%ready)
+}
+
+&impl %Read for %Buffer
+
+; Terminate the read chain without publishing a value on failure.
+define internal !i64 @buffer.read(&in %Buffer ~buffer, i1 %ready) {
+	; The entire nested operation fails before any write.
+	&if !%ready { &fail }
+	&ret ~buffer.n
+}
+
+; One leaf mutation records each successful provider call.
+&builtin destroy
+define internal void @finish(&ref %Buffer ~buffer) {
+	~buffer.n = add i64 ~buffer.n, 1
+	&ret
+}
+
+; The provider receives two fully constant nested contexts.
+define internal !i64 @fixed(&ref %Box(%Box(%Buffer)) ~outer, i1 %ok) {
+	&ret &try @provider(&~outer, %ok)
+}
+
+; Both branches require the same invocation-local contexts for the two layers.
+&generic U: %Read + %Destroy
+define internal !i64 @dynamic(&ref %Box(%Box(U)) ~outer, i1 %ok) {
+	; Early failure must still use the correct entry record.
+	&if !%ok { &ret &try @provider(&~outer, false) }
+	&ret &try @provider(&~outer, true)
+}
+
+; Keep failed assignments observable through the original output.
+define internal !void @run(&ref %Box(%Box(%Buffer)) ~outer, &ref i64 ~out, i1 %fixed, i1 %ready) {
+	; Both routes must publish the same payload and status.
+	&if %fixed {
+		~out = &try @fixed(&~outer, %ready)
+	} &else {
+		; Instantiate the dynamic path with leaf layout and both tables.
+		~out = &try @dynamic(&~outer, %ready)
+	}
+	&ret
+}
+
+; Exercise success and failure with the library loaded separately.
+define i32 @main() {
+	~leaf: %Buffer = zeroinitializer
+	~inner: %Box(%Buffer) = zeroinitializer
+	~outer: %Box(%Box(%Buffer)) = zeroinitializer
+	~leaf.n = 41
+	~inner.child = &~leaf
+	~outer.child = &~inner
+	~out: i64 = 99
+	%a = call i1 @run(ptr &~outer, ptr &~out, i1 true, i1 false)
+	%b = call i1 @run(ptr &~outer, ptr &~out, i1 false, i1 false)
+	; Neither path can publish an unsuccessful result.
+	&if or i1 %a, %b { &ret 1 }
+	; A failed nested read must leave the output untouched.
+	&if icmp ne i64 ~out, 99 { &ret 2 }
+	; Failure exits before any destruction.
+	&if icmp ne i64 ~leaf.n, 41 { &ret 3 }
+	%c = call i1 @run(ptr &~outer, ptr &~out, i1 true, i1 true)
+	; A concrete context traverses both boxes.
+	&if !%c { &ret 4 }
+	; The saved result precedes the leaf write.
+	&if icmp ne i64 ~out, 41 { &ret 5 }
+	; The inner adapter recovers the leaf layout.
+	&if icmp ne i64 ~inner.stride, &sizeof(%Buffer) { &ret 6 }
+	; The outer adapter recovers the header layout.
+	&if icmp ne i64 ~outer.stride, &sizeof(%Box(%Buffer)) { &ret 7 }
+	~inner.stride = 0
+	~outer.alignment = 0
+	%d = call i1 @run(ptr &~outer, ptr &~out, i1 false, i1 true)
+	; Invocation-local contexts must work after prior failed invocations.
+	&if !%d { &ret 8 }
+	; The second read observes exactly one earlier destruction.
+	&if icmp ne i64 ~out, 42 { &ret 9 }
+	; Both successful operations reach the same mutable leaf.
+	&if icmp ne i64 ~leaf.n, 43 { &ret 10 }
+	; Dynamic size and alignment travel independently through both layers.
+	&if icmp ne i64 ~inner.stride, &sizeof(%Buffer) { &ret 11 }
+	; The wrapper must use the target's header alignment.
+	&if icmp ne i64 ~outer.alignment, &alignof(%Box(%Buffer)) { &ret 12 }
+	&ret 0
+}

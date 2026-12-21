@@ -52,6 +52,7 @@ jobs:
       - run: make test TEST=native_input_access
       - run: make test TEST=native_builtin_destroy
       - run: make test TEST=native_traits
+      - run: make test TEST=native_contexts
       - run: make test TEST=native_driver
       - run: make test TEST=native_workspace
       - run: make test TEST=native_optimized

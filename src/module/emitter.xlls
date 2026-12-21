@@ -47,7 +47,7 @@
 %PendingAsset = &type { slot: i64, backing: %Backing, next: ptr(%PendingAsset) }
 
 ; A worker borrows only resolved inputs and the long-lived diagnostic sink.
-%Emission = &type { files: ptr(%Inputs), module: ptr(%Module), sources: ptr(%Sources), diagnostics: ptr(%Diagnostics) }
+%Emission = &type { permanent: ptr(%Arena), files: ptr(%Inputs), module: ptr(%Module), sources: ptr(%Sources), diagnostics: ptr(%Diagnostics) }
 %ModuleEmitter = &type {
 	asset_count: i64, assets: ptr(%Backing), inputs: %Emission,
 	output: %Section, literals: %Section, next_literal: i64, needs_memmove: i1
@@ -58,7 +58,11 @@
 ; A condition borrows one call output until its success edge opens.
 %Condition = &type { call: %Span, name: %Span, slot: %Storage, fallible: i1, loop: i1 }
 
+; In-progress entries detect recursive evidence requests. Completed entries
+; share a single invocation-local slot across statements and branches.
+%Witness = &type { impl: ptr(%Impl), owner: ptr(%Type), name: %Str, next: ptr(%Witness) }
 %FunctionEmitter = &type {
+	witnesses: ptr(%Witness),
 	inputs: %Emission, fn: ptr(%Function), arena: %Arena, scratch: %Buffer,
 	bindings: %Bindings, aliases: %LocalAliases, definitions: %Definitions, replacements: %Replacements, calls: ptr(%ResolvedCall), depth: i64,
 	; Only this complete operand may consume a status in the current statement.

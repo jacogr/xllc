@@ -24,13 +24,16 @@
 ; A trait owns ordered signatures. Implementations retain exact physical targets.
 %Method = &type { full: %Span, name: %Str, site: %Span, signature: %Function }
 %Trait = &type { decl: i64, methods: ptr(%Method), len: i64, self: %Generics, destroy: i1 }
-%Slot = &type { target: ptr(%Function), site: %Span, adapter: %Str }
+%Slot = &type { fields: ptr(i64), count: i64, target: ptr(%Function), site: %Span, adapter: %Str }
+; Only the serialized constant and its symbol survive a function worker.
+%ConstantTable = &type { fields: %Str, name: %Str, next: ptr(%ConstantTable) }
 %Impl = &type {
+	scope: ptr(%Generics), shape: %Str, tables: i64, count: i64, constants: ptr(%ConstantTable),
 	trait: ptr(%Trait), owner: ptr(%Type), slots: ptr(%Slot), site: %Span,
 	table: %Str, used: i1, next: ptr(%Impl)
 }
 %Decl = &type {
-	trait: ptr(%Trait), implementation: i1,
+	trait: ptr(%Trait), implementation: i1, scope: ptr(%Generics),
 	kind: i32, name: %Str, name_span: %Span, full: %Span, header: %Span, body: %Span,
 	function: ptr(%Function), type_def: ptr(%TypeDef), literal: ptr(%Literal), global: ptr(%Global),
 	previous: i64

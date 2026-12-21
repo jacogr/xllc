@@ -3697,6 +3697,108 @@ define i32 @probe(i16 %fixed) {
 			sys.exit(f"native_typed_operands: wrong occurrence for {statement}")
 
 
+def native_contexts():
+	"""Verify nested capture lifetimes and an independently linked provider."""
+	driver = build / "xllc"
+	root = Path("tests/native/contexts")
+	link = shlex.split(os.environ.get("CLANG") or str(llvm / "clang")) + shlex.split(os.environ.get("LDFLAGS", ""))
+	with tempfile.TemporaryDirectory(dir=build, prefix="trait contexts ") as folder:
+		work = Path(folder).resolve()
+
+		def assemble(name):
+			"""Compile one side without giving it the other side's definitions."""
+			ir = subprocess.check_output([driver, "expand", root / (name + ".xlls")], timeout=15)
+			subprocess.run([llvm / "llvm-as", "-o", work / (name + ".bc")], input=ir, check=True, timeout=15)
+			return ir
+
+		# A layout-only registration preserves direct calls and shares constants across functions.
+		layout = assemble("layout")
+		# Both callers must refer to a single immutable capture.
+		if layout.count(b"internal constant { ptr, i64, i64 }") != 1 or layout.count(b"call void @release(") != 2:
+			sys.exit(f"native_contexts: unexpected layout-only adapter {layout!r}")
+		subprocess.run([llvm / "lli", work / "layout.bc"], check=True, timeout=15)
+		# Two method slots consume reordered and subset bounds across two binders.
+		assemble("ordered")
+		subprocess.run([llvm / "lli", work / "ordered.bc"], check=True, timeout=15)
+		client = assemble("client")
+		provider = assemble("provider")
+		record = b"{ ptr, i64, i64, ptr }"
+		# Two traits on two nested levels require four records per lifetime and two shared generic wrappers.
+		if (client.count(b"internal constant " + record) != 4 or client.count(b"alloca " + record) != 4
+				or client.count(b"call void @drop_box(") != 1 or client.count(b"call i1 @read_box(") != 1
+				or client.count(b"store ptr %xllc.impl.0,") != 1 or client.count(b"store ptr %xllc.impl.1,") != 1):
+			sys.exit(f"native_contexts: unexpected capture layout {client!r}")
+		dynamic = client.split(b"@dynamic(", 1)[1].split(b"\n}", 1)[0]
+		# Repeated branches must share all entry allocations and initializers.
+		if (dynamic.count(b"call i1 @provider(") != 2 or dynamic.split(b"br i1", 1)[0].count(b"alloca " + record) != 4
+				or b"store ptr @.xllc.adapter." in dynamic.split(b"br i1", 1)[1]):
+			sys.exit(f"native_contexts: repeated setup {dynamic!r}")
+		# The provider knows only the shared prefix. It passes the same table as final context.
+		if (b"ptr %xllc.impl.1)" not in provider or b"getelementptr ptr, ptr %xllc.impl.1" not in provider
+				or b"@.xllc.adapter." in provider or record in provider):
+			sys.exit(f"native_contexts: provider depends on private payload {provider!r}")
+		# Link separate binaries so cross-module inlining cannot conceal ABI mistakes.
+		if sys.platform == "darwin":
+			library = work / "libcontexts.dylib"
+			flags = ["-dynamiclib", "-Wl,-install_name," + str(library)]
+		else:
+			# The absolute path in the consumer locates this isolated provider.
+			library = work / "libcontexts.so"
+			flags = ["-shared"]
+		subprocess.run([*link, "-fPIC", *flags, work / "provider.bc", "-o", library], check=True, timeout=60)
+		app = work / "client"
+		subprocess.run([*link, work / "client.bc", library, "-o", app], check=True, timeout=60)
+		subprocess.run([app], cwd=work, check=True, timeout=15)
+
+		source = work / "probe.xlls"
+		report = work / "report.json"
+		base = (root / "contracts.xlls").read_text()
+		read = "&generic T: %Read\n&impl %Read for %Box(T)\n"
+		target = "&generic U: %Read\ndeclare !i64 @box.read(&in %Box(U), i1)\n"
+		use = "&generic T: %Read\ndeclare void @use(&in T)\n"
+
+		def reject(body, code):
+			"""Distinguish a missing leaf, missing evidence and a non-progressing obligation."""
+			source.write_text(base + body)
+			result = subprocess.run([driver, "expand", source, "--report", report], capture_output=True, timeout=15)
+			# No malformed table should reach LLVM.
+			if result.returncode != 1 or result.stdout:
+				sys.exit(f"native_contexts: unexpected result {body} {result}")
+			error = json.loads(report.read_bytes(), object_pairs_hook=unique)["diagnostics"][0]
+			# Every conflict should identify both the request and its origin.
+			if (error["code"] != code or not error.get("help")
+					or error["location"]["range"] == error["related"]["location"]["range"]):
+				sys.exit(f"native_contexts: expected {code} for {body}, got {error}")
+
+		reject("&generic T: %Read\n&impl %Read for T\n", "implementation_cycle")
+		reject("&generic V\n%Identity = &alias V\n&generic T: %Read\n&impl %Read for %Identity(T)\n", "implementation_cycle")
+		reject("&generic T, V\n&impl %Read for %Box(T)\n" + target, "uninferred_implementation")
+		reject("&generic T\n&impl %Read for %Box(T)\n" + target, "missing_constraint")
+		reject(read + target + "&impl %Read for %Box(i32)\n", "duplicate_implementation")
+		reject(read + target + use + "define void @test(&in %Box(%Buffer) ~b) {\n @use(&~b)\n &ret\n}\n", "missing_implementation")
+		reject(read + target + use + "&generic U\ndefine void @test(&in %Box(U) ~b) {\n @use(&~b)\n &ret\n}\n", "missing_implementation")
+		reject("&generic U\n&builtin destroy\ndeclare void @release(&ref %Box(U))\n"
+			+ "&generic T\n&impl %Destroy for %Box(T) { destroy = @release }\n", "duplicate_implementation")
+
+		# A bare implementation accepts an ordinary application but cannot erase a protected subtree.
+		touch = ("%Touch = &trait { void @touch(&ref Self) }\n&impl %Touch for %Box\n"
+			+ "declare void @box.touch(&ref %Box)\n&generic V: %Touch\n"
+			+ "; Forward the original writable address.\ndefine void @apply(&ref V ~v) {\n ~v.touch()\n &ret\n}\n")
+		destroy = ("&builtin destroy\ndeclare void @release(&ref %Box)\n"
+			+ "&generic V: %Destroy\ndeclare void @apply(&ref V)\n")
+		nested = (destroy + "&generic W\n%Outer = &type { p: ptr(W) }\n"
+			+ "&generic W: %Destroy\n&builtin destroy\ndeclare void @outer.drop(&ref %Outer(W))\n")
+		# Resolve explicit, derived and recursively captured implementations through the same access check.
+		for declarations, owner in ((touch, "%Box(E)"), (destroy, "%Box(E)"), (nested, "%Outer(%Box(E))")):
+			probe = declarations + f"; Request the receiver's implementation.\ndefine void @test(&ref {owner} ~b) {{\n @apply(&~b)\n &ret\n}}\n"
+			reject(probe.replace("(E)", "(ptr(&in i8))"), "invalid_reference_argument")
+			source.write_text(base + probe.replace("(E)", "(i32)"))
+			control = subprocess.check_output([driver, "expand", source], timeout=15)
+			subprocess.run([llvm / "llvm-as", "-o", work / "control.bc"], input=control, check=True, timeout=15)
+		# Access is checked after selection and never makes overlapping registrations disjoint.
+		reject(touch + "&impl %Touch for %Box(ptr(&in i8))\n", "duplicate_implementation")
+
+
 def native_traits():
 	"""Check ordered context arguments, adaptation, failures and explicit membership."""
 	driver = build / "xllc"
@@ -3767,10 +3869,6 @@ def native_traits():
 		for signature in ("i64 @box.hash(&ref %Box)", "i32 @box.hash(&in %Box)", "i64 @box.hash(&in %Box, i32)",
 				"i64 @box.hash(i64)", "!i64 @box.hash(&in %Box)", "i64 @box.hash(&in %Box, ...)"):
 			reject(key + impl + "declare " + signature + "\n", "incompatible_trait_method", True)
-		reject(role + "&generic U\n%List = &type { p: ptr(U) }\n&generic U\n&builtin destroy\ndeclare void @release(&ref %List(U))\n"
-			+ "&generic T: %Destroy\ndeclare void @use(&ref T)\ndefine void @f(&ref %List(i32) ~l) {\n @use(&~l)\n &ret\n}\n",
-			"unsupported_trait_capture", True)
-
 		# Native scalar owners keep their full conventional prefix and share a single table.
 		source.write_text(key + "&impl %Key for i64\n"
 			+ "define i64 @i64.hash(i64 %n) {\n ret i64 %n\n}\n"
@@ -7643,7 +7741,7 @@ def main():
 			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
+			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:

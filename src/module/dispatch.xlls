@@ -4,6 +4,7 @@
 &include "../lib/fmt.xlls"
 &include "emitter.xlls"
 &include "resolve.xlls"
+&include "captures.xlls"
 
 ; Specialize only the source expectations. The slot ABI remains address-based.
 define internal i1 @dispatch.select(&ref %FunctionEmitter ~work, &ref %Type ~owner, &ref %ResolvedCall ~call) {
@@ -75,22 +76,26 @@ define private i1 @dispatch.table(&ref %FunctionEmitter ~work, &ref %Bound ~boun
 		}
 	} &else {
 		&ref ~trait: %Trait = ~module.data[~bound.trait].trait
-		~entry: ptr(%Impl) = @impl.find(&~module, &~trait, &~owner)
+		~entry: ptr(%Impl)
+		; Match canonical applications with rigid caller variables.
+		&try @impl.find(&~module, &~trait, &~owner, null, false, &~entry)
 		; Only a referenced implementation needs a physical table.
 		&if icmp ne ptr ~entry, null {
+			; Structural overlap includes every application of a bare header.
+			; At use sites the ordinary access rule also applies to nested requests.
+			&if icmp eq ptr ~entry[].scope, null {
+				; A concrete adapter cannot discard protected type arguments.
+				&if !@type.compatible(~entry[].owner, &~owner) {
+					&ret @resolve.conflict(~work.inputs.diagnostics, %site, ~entry[].site, &s"invalid_reference_argument", &s"implementation would erase protected access", &s"preserve the applied receiver type in the implementation")
+				}
+			}
 			~entry[].used = true
+			; A generic implementation borrows a record with its hidden operands.
+			&if icmp ne ptr ~entry[].scope, null {
+				&ret @capture.resolve(&~work, ~entry, &~owner, %site, &~name)
+			}
 			~name = ~entry[].table
 			&ret true
-		}
-		; A direct generic role is callable but cannot supply a captured table yet.
-		&if ~trait.destroy {
-			~role: ptr(%Function)
-			; Reuse the validated role matching rules.
-			&try @builtin.find(&~module, &~owner, &~role)
-			; Reject a missing payload before emitting a constant table.
-			&if icmp ne ptr ~role, null {
-				&ret @resolve.conflict(~work.inputs.diagnostics, %site, ~role[].destroy, &s"unsupported_trait_capture", &s"implementation requires captured layout", &s"use a direct receiver call or a concrete implementation")
-			}
 		}
 	}
 	&ret @resolve.conflict(~work.inputs.diagnostics, %site, ~bound.site, &s"missing_implementation", &s"missing trait implementation", &s"provide an implementation or declare the bound on the caller")
