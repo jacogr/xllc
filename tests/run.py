@@ -916,10 +916,11 @@ def try_condition():
 
 
 def include():
-	"""Execute the cyclic diamond and check first-visit order and module numbering."""
+	"""Check layout placement, depth-first value order and module-wide numbering."""
 	ir = run_example("include", 42)
-	if not (ir.index(b"define i32 @base()") < ir.index(b"%Box =") < ir.index(b"define i32 @right")):
-		# The shared leaf belongs at the first nested directive, before its caller.
+	if not (ir.index(b"%Box =") < ir.index(b"define i32 @base()")
+			< ir.index(b"define i32 @left()") < ir.index(b"define i32 @right")):
+		# The record moves ahead of the shared leaf. The leaf still precedes both arms.
 		sys.exit("include: wrong depth-first order")
 	if (b"@left_msg = private constant ptr @.xllc.str.0" not in ir or
 			b"@right_msg = private constant ptr @.xllc.str.1" not in ir):
