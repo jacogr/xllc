@@ -696,7 +696,10 @@ define private i1 @emit.item(&ref %ModuleEmitter ~parent, &ref %Decl ~item, ptr(
 	&if !%global {
 		; Type and symbolic declarations never own string backing.
 		&if icmp ne i32 ~item/kind, &Decl::Function {
-			&ret @emit.span(&~parent/inputs, &~parent/output, ~item/full, null, &~item)
+			~site: %Span = ~item/full
+			; Only a managed layout emits a name after its optional modifier.
+			&if icmp eq i32 ~item/kind, &Decl::Type { ~site/start = ~item/name_span/start }
+			&ret @emit.span(&~parent/inputs, &~parent/output, ~site, null, &~item)
 		}
 		~fn = ~item/function
 		; External signatures need no entry section.

@@ -32,8 +32,10 @@ define private i1 @visibility.graph(&ref %Visibility ~view, &ref %Sources ~files
 	&ret @bitrows.closure(&~view/reachable)
 }
 
-; Managed declarations default to public until explicit modifiers are collected.
+; Project source visibility without rewriting native linkage.
 define internal %Str @visibility.linkage(&ref %Decl ~item) {
+	; A managed declaration and its members share one source contract.
+	&if icmp ne i64 ~item/managed_linkage/len, 0 { &ret ~item/managed_linkage }
 	; Consult the authored signature even when another occurrence owns emission.
 	&if icmp ne ptr ~item/function, null { &ret ~item/function[]/linkage }
 	; Storage has its own native linkage classifier.
