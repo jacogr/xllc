@@ -2541,6 +2541,25 @@ def native_record_order():
 	if subprocess.run([llvm / "lli", output], timeout=10).returncode != 42:
 		sys.exit("native_record_order: incorrect field value")
 
+	# An early managed record still needs a later native field layout by value.
+	with tempfile.TemporaryDirectory(dir=build) as temp:
+		entry = Path(temp) / "root.xlls"
+		peer = Path(temp) / "peer.xlls"
+		entry.write_text('%Box = &type { embedded: %Native, value: i32 }\n'
+			'&include "peer.xlls"\n%Native = type { i32 }\n')
+		peer.write_text('&include "root.xlls"\n'
+			'; Select a field after the embedded native record.\n'
+			'define i32 @read(&ref %Box ~box) { &ret ~box/value }\n')
+		subprocess.run([driver, "check", entry], check=True, timeout=15)
+
+		# The same include cycle without managed records must preserve native order.
+		entry.write_text('&include "peer.xlls"\n%Native = type { i32 }\n')
+		peer.write_text('&include "root.xlls"\n; No layout required.\ndefine void @early() { ret void }\n')
+		raw = subprocess.check_output([driver, "expand", entry], timeout=15)
+		# Only include directives should disappear from these files.
+		if raw != b"\n; No layout required.\ndefine void @early() { ret void }\n\n%Native = type { i32 }\n":
+			sys.exit(f"native_record_order: reordered native composition {raw!r}")
+
 	# A constant GEP can precede every function. Check the relocated field's
 	# diagnostic against its own source even after the output lines shift.
 	with tempfile.TemporaryDirectory(dir=build) as temp:

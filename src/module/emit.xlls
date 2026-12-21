@@ -709,31 +709,37 @@ define private i1 @emit.gap(&ref %ModuleEmitter ~out, %Span ~gap, &ref ptr(%Regi
 	&ret @emit.span(&~out/inputs, &~out/output, ~gap, null, null)
 }
 
-; Find the first potential layout use only when composition left a record later.
+; Find the first potential use followed by a layout in a managed composition.
 define private i64 @emit.layout_start(&ref %Context ~ctx, i64 %ordinary) {
 	; Standalone sources retain their authored LLVM ordering.
 	&if icmp ult i64 ~ctx/sources/len, 2 { &ret %ordinary }
 	~first: i64 = %ordinary
+	~managed: i1 = false
 	~i: i64 = 0
 	; Use the ordered inventory without moving declarations or inspection IDs.
 	&while icmp ult i64 ~i, %ordinary {
 		&ref ~item: %Decl = &~ctx/module/data[~i]
-		; Only a late managed definition warrants regrouping the type spans.
-		&if icmp ne i64 ~first, %ordinary {
-			; Native types alone and erased aliases leave the module untouched.
-			&if icmp eq i32 ~item/kind, &Decl::Type {
-				&ref ~def: %TypeDef = ~item/type_def
-				; A record can require native aliases and nested by-value layouts.
-				&if and i1 &(xor i1 ~def/native, true), &(icmp eq ptr ~def/target, null) { &ret ~first }
+		; An early managed record can embed a late native struct by value.
+		&if icmp eq i32 ~item/kind, &Decl::Type {
+			&ref ~def: %TypeDef = ~item/type_def
+			; Erased aliases never supply a physical layout.
+			&if icmp eq ptr ~def/target, null {
+				; Native-only compositions keep their authored order.
+				&if !~def/native { ~managed = true }
+				; Either kind of definition can complete the required layout.
+				&if and i1 ~managed, &(icmp ne i64 ~first, %ordinary) { &ret ~first }
 			}
-		} &elif icmp eq i32 ~item/kind, &Decl::Function {
-			; External signatures need no sized GEP base.
-			&if ~item/function[]/definition { ~first = ~i }
-		} &elif icmp eq i32 ~item/kind, &Decl::Global {
-			; Constant expressions can also index a named type in an initializer.
-			%text = @span.bytes(&~ctx/sources, ~item/full)
-			; A global without a percent sigil cannot mention a named layout.
-			&if icmp ne i64 &(@str.find_byte(%text, 37)), -1 { ~first = ~i }
+		} &elif icmp eq i64 ~first, %ordinary {
+			; Later uses cannot change the insertion point.
+			&if icmp eq i32 ~item/kind, &Decl::Function {
+				; External signatures need no sized GEP base.
+				&if ~item/function[]/definition { ~first = ~i }
+			} &elif icmp eq i32 ~item/kind, &Decl::Global {
+				; Constant expressions can also index a named type in an initializer.
+				%text = @span.bytes(&~ctx/sources, ~item/full)
+				; A global without a percent sigil cannot mention a named layout.
+				&if icmp ne i64 &(@str.find_byte(%text, 37)), -1 { ~first = ~i }
+			}
 		}
 		~i = add i64 ~i, 1
 	}
