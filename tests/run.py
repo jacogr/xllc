@@ -812,6 +812,72 @@ def buffer():
 	run_example("buffer", 42)
 
 
+def bootstrap_fallible():
+	"""Check status separation, private results, successful publication and loop exits."""
+	ir = run_example("fallible", 42, builder=bootstrap)
+	forward = ir.split(b"define internal i1 @forward(", 1)[1].split(b"\n}", 1)[0]
+	slot, = re.findall(rb"call i1 @read_token\(ptr (%[^,]+),", forward)
+	if slot + b" = alloca " not in forward or slot == b"%xllc.out.0":
+		# The forwarding callee may overwrite its output before reporting failure.
+		sys.exit("bootstrap_fallible: missing independent result")
+	failure = forward.index(b"ret i1 false")
+	load = forward.index(b"load %Token, ptr " + slot)
+	if not failure < load < forward.index(b"store %Token") < forward.index(b"ret i1 true"):
+		# Never read or commit the payload on the negative edge.
+		sys.exit("bootstrap_fallible: publication outside success")
+	run = ir.split(b"define internal i1 @run(", 1)[1].split(b"\n}", 1)[0]
+	flags = re.findall(rb"call i1 @flag\(ptr (%[^)]+)\)", run)
+	if len(set(flags)) != 3 or b"load i1, ptr " + flags[-1] + b"\n" in run:
+		# A guard branches on status alone, even for a successful false payload.
+		sys.exit("bootstrap_fallible: shared or loaded discarded result")
+	start = ir.index(b"define internal i1 @read_token(")
+	fail = ir.index(b"ret i1 false", start, ir.index(b"\n}", start))
+	dirty = ir[:fail] + b"store i32 -1, ptr %xllc.out.0\n\t" + ir[fail:]
+	output = build / "fallible-dirty.bc"
+	subprocess.run([llvm / "llvm-as", "-o", output], input=dirty, check=True)
+	if subprocess.run([llvm / "lli", output], timeout=10).returncode != 42:
+		# The old field and the caller's result must both survive a partial write.
+		sys.exit("bootstrap_fallible: failed producer published partial bytes")
+
+	expand = runpy.run_path("bootstrap/xllc.py")["expand"]
+	for producer, consumer in (
+		(b"[2 x i32]", b"[2 x  i32]"),
+		(b"{ i32, i1 }", b"{i32,i1}"),
+		(b"ptr(i32)", b"ptr( i32 )"),
+	):
+		# Equivalent payloads need no spelling comparison at the status boundary.
+		source = (b"declare !" + producer + b" @read()\n"
+			+ b"define !" + consumer + b" @forward() { &ret &try @read() }\n")
+		subprocess.run([llvm / "llvm-as", "-o", output], input=expand(source), check=True)
+
+	header = b"declare !i32 @read()\ndeclare !void @check()\ndeclare i1 @plain()\ndeclare i32 @use(i32)\n"
+	for case in (
+		b"define i1 @bad() { &fail }",
+		b"define !void @bad() { &fail 1 }",
+		b"define !void @bad() { &ret 1 }",
+		b"define !i32 @bad() { &ret }",
+		b"define !i32 @bad() { ret i1 true }",
+		b"define !i32 @bad() { &ret @read() }",
+		b"define !i32 @bad() { &ret &try @check() }",
+		b"define !void @bad() { &ret &try @read() }",
+		b"define !i1 @bad() { &ret &try @plain() }",
+		b"define i1 @bad() { &try @read() }",
+		b"define !i32 @bad() { &ret @use(&try @read()) }",
+		b"define !i32 @bad() { &try !@read() }",
+		b"define !i32 @bad() { %v = &try @check() }",
+		b"define !i32 @bad() { ~v: i8 = &try @check() }",
+		b"declare ?i32 @bad()",
+		b"&generic T\ndeclare !T @bad()",
+	):
+		# Rejection must occur in the translator, independently of LLVM syntax checks.
+		try:
+			expand(header + case + b"\n")
+		except ValueError:
+			# An unsupported status use cannot reach the assembler.
+			continue
+		sys.exit(f"bootstrap_fallible: accepted {case!r}")
+
+
 def try_condition():
 	"""Check single evaluation and early boolean returns inside a loop."""
 	run_example("try", 42)
@@ -8151,7 +8217,7 @@ def main():
 	selection = os.environ.get("TEST", "")
 	count = 0
 	for test in (benchmark_helpers, plain, assembly_error, scanner, scanner_lists, managed_types, generic, generic_allocation, generic_aliases,
-		generic_reserve, generic_locals, generic_receivers, generic_storage, erased_errors, generic_collections,
+		generic_reserve, bootstrap_fallible, generic_locals, generic_receivers, generic_storage, erased_errors, generic_collections,
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
 			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
