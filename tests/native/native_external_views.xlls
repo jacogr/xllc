@@ -1,0 +1,53 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../src/module/emit.xlls"
+&include "../../src/module/prepare.xlls"
+
+; Compare independently resolved signatures before exercising qualified calls.
+define private i1 @test.views(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
+	; Real imports establish the candidate chains and a single opaque owner.
+	&try @module.prepare(&~ctx, &s"build/external-views/root.xlls")
+	&ref ~module: %Module = &~ctx/module
+	&ref ~a: %Decl = @candidate.origin(&~module, @module.selection(&~module, ~ctx/imports/uses[]/site))
+	&ref ~b: %Decl = @candidate.origin(&~module, @module.selection(&~module, ~ctx/imports/tail[]/site))
+	; Supply parsed signatures without admitting typed catalogues before lowering.
+	&try @resolve.external_views(~a/function, @module.find_function(&~module, &s"@bytes"))
+	~a/function = @module.find_function(&~module, &s"@bytes")
+	~b/function = @module.find_function(&~module, &s"@words")
+	; The two namespaces can share a symbol, including nested annotations.
+	&try @resolve.external_views(~a/function, ~b/function)
+	; Neither an unqualified redeclaration nor a shared namespace can do so.
+	&try xor i1 &(@resolve.same(~a/function, ~b/function)), true
+	~i: i64 = @module.find(&~module, &s"@protected")
+	; Each remaining signature differs from the plain declaration in one contract.
+	&while icmp ult i64 ~i, &(sub i64 ~module/len, ~module/imported) {
+		%bad = ~module/data[~i]/function
+		; Both registration orders must reject an unproven ABI.
+		&try xor i1 &(@resolve.external_views(~a/function, %bad)), true
+		; A managed first occurrence cannot be hidden by a plain second one.
+		&try xor i1 &(@resolve.external_views(%bad, ~a/function)), true
+		~i = add i64 ~i, 1
+	}
+	; Both correctly typed calls must succeed before the crossed argument fails.
+	&if @emit.module(&~ctx, &~out) { &ret false }
+	; Require the argument error at the final use and its own parameter site.
+	&try icmp eq i64 ~ctx/diagnostics/len, 1
+	&ref ~error: %Diagnostic = &~ctx/diagnostics/data[0]
+	; Do not accept an unrelated expansion failure.
+	&try @str.equal(~error/code, &s"argument_type_mismatch")
+	; The earlier arguments have distinct names.
+	&try @str.equal(@span.bytes(&~ctx/sources, ~error/primary), &s"%byteResult")
+	&ret @str.equal(@span.bytes(&~ctx/sources, ~error/related), &s"ptr(ptr(i32))")
+}
+
+; Consume only the expected diagnostic and release all borrowed provider data.
+define i32 @main() {
+	~ctx: %Context = zeroinitializer
+	~out: %ModuleEmitter = zeroinitializer
+	%ok = @test.views(&~ctx, &~out)
+	@emitter.destroy(&~out)
+	; Keep unexpected failures visible to the driver.
+	&if %ok { @diagnostics.destroy(&~ctx/diagnostics) }
+	&ret @context.finish(&~ctx, &(select i1 %ok, i32 0, i32 1))
+}

@@ -67,18 +67,27 @@ define internal %Str @module.site_key(&ref %SiteKey ~key, %Span %site) {
 	&ret ~bytes
 }
 
-; A qualified site selects a semantic candidate, even when another occurrence
-; supplies its physical symbol. Resolve the output slot only for physical uses.
-define internal ptr(%Decl) @module.target(&ref %Module ~module, %Span %site) {
+; Preserve the selected source interface even when another occurrence emits.
+define internal i64 @module.selection(&ref %Module ~module, %Span %site) {
 	; Most modules have no qualified references.
-	&if icmp eq i64 ~module/qualified/len, 0 { &ret null }
+	&if icmp eq i64 ~module/qualified/len, 0 { &ret -1 }
 	~key: %SiteKey
-	%id = @index.find(&~module/qualified, @module.site_key(&~key, %site))
-	; An ordinary identifier never inherits a namespace through its spelling.
-	&if icmp eq i64 %id, -1 { &ret null }
+	&ret @index.find(&~module/qualified, @module.site_key(&~key, %site))
+}
+
+; Resolve a participating candidate to its module-local output slot.
+define internal ptr(%Decl) @module.output(&ref %Module ~module, i64 %id) {
 	%owner = ~module/candidates/data[%id]/owner
 	%slot = ~module/candidates/data[%owner]/emission
 	&ret &~module/data[%slot]
+}
+
+; Address operands need only the physical spelling of a qualified name.
+define internal ptr(%Decl) @module.target(&ref %Module ~module, %Span %site) {
+	%id = @module.selection(&~module, %site)
+	; An ordinary identifier never inherits a namespace through its spelling.
+	&if icmp eq i64 %id, -1 { &ret null }
+	&ret @module.output(&~module, %id)
 }
 
 ; Recover the global sigil for a resolved call or address after grouping tokens.

@@ -7,6 +7,7 @@
 &include "../source/scanner.xlls"
 &include "../source/span.xlls"
 &include "annotations.xlls"
+&include "candidates.xlls"
 &include "constants.xlls"
 &include "edits.xlls"
 &include "emitter.xlls"
@@ -774,10 +775,12 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 		%extra = zext i1 %explicit to i64
 		; Direct calls have a single global name before their groups.
 		&if icmp ne i64 ~parts/len, &(add i64 %extra, 2) { &ret @emit.unsupported(~work/inputs/diagnostics, %site) }
-		~selected = @module.target(~work/inputs/module, ~head)
-		; Qualified aliases carry an exact physical name and signature.
-		&if icmp ne ptr ~selected, null {
-			~call/name = ~selected[]/name
+		%candidate = @module.selection(~work/inputs/module, ~head)
+		; Borrow the provider's source types but call the physical owner's symbol.
+		&if icmp ne i64 %candidate, -1 {
+			~selected = @candidate.origin(~work/inputs/module, %candidate)
+			&ref ~output: %Decl = @module.output(~work/inputs/module, %candidate)
+			~call/name = ~output/name
 			~call/fn = ~selected[]/function
 		} &else {
 			; A selected import never grants unqualified shorthand access.
@@ -790,7 +793,10 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 		}
 	}
 	~fn: ptr(%Function) = ~call/fn
-	%decl = ~work/inputs/module[]/data[~fn[]/decl]/name_span
+	~origin: ptr(%Decl) = ~selected
+	; Only local functions have declaration IDs in the caller's table.
+	&if icmp eq ptr ~origin, null { ~origin = &~work/inputs/module[]/data[~fn[]/decl] }
+	%decl = ~origin[]/name_span
 	; Validate propagation before inferring any layout from the destination.
 	&try @call.outcome(&~work, ~fn, ~head, %site, %discard, %marked, &~call/use)
 	; A validated alias can select a quoted physical name with an ordinary ABI.

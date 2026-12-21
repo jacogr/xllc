@@ -2226,6 +2226,47 @@ def native_candidates():
 	run_example("native_candidates", 0, "tests/native", stderr=b"")
 
 
+def native_external_views():
+	"""Check independent external views while catalogue headers remain native."""
+	base = build / "external-views"
+	base.mkdir(exist_ok=True)
+	# Distinct providers share a single opaque physical prototype.
+	for name in ("bytes", "words"):
+		(base / f"{name}.ll").write_text("declare ptr @convert(ptr, i32)\n")
+	(base / "root.xlls").write_text("""&import "bytes.ll" as bytes
+&import "words.ll" as words
+%R = &type { n: i32 }
+&builtin destroy
+declare void @drop(&ref %R)
+declare ptr(ptr(i8)) @bytes(ptr(ptr(i8)), i32)
+declare ptr(ptr(i32)) @words(ptr(ptr(i32)), i32)
+define void @use(ptr(ptr(i8)) %a, ptr(ptr(i32)) %b) {
+  %byteResult = bytes::@convert(%a, 1)
+  %wordResult = words::@convert(%b, 2)
+  ~byte: i8 = %byteResult[][]
+  ~word: i32 = %wordResult[][]
+  words::@convert(%byteResult, 3)
+  ret void
+}
+declare ptr @protected(ptr(ptr(&in i8)), i32)
+declare ptr(&in i8) @readonly(ptr, i32)
+declare ptr @reference(&ref i8, i32)
+declare ptr @input(&in i8, i32)
+declare ptr @view(&ref [i8], i32)
+declare ptr @transfer(&own %R, i32)
+declare !ptr @status(ptr, i32)
+declare ?ptr @optional(ptr, i32)
+declare ptr @variadic(ptr, i32, ...)
+declare ptr @space(ptr addrspace(1), i32)
+declare ptr @attribute(ptr nonnull, i32)
+declare fastcc ptr @convention(ptr, i32)
+declare ptr @width(ptr, i64)
+declare ptr @aggregate({ ptr }, i32)
+define ptr @body(ptr %x, i32 %n) { ret ptr %x }
+""")
+	run_example("native_external_views", 0, "tests/native", stderr=b"")
+
+
 def native_resolve():
 	"""Resolve complete module interfaces while leaving body expressions opaque."""
 	(build / "resolve.xlls").write_text(
@@ -2281,6 +2322,7 @@ def native_resolve():
 		("declare void @f()", "@f = external global i8", "conflicting_global_and_function", "conflicting global and function", 14, 1),
 		("declare void @f(ptr(ptr))", "declare void @f(ptr(ptr(i8)))", "conflicting_function_signatures", "conflicting function signatures", 14, 14),
 		("declare ptr(i8) @f()", "declare ptr(i32) @f()", "conflicting_function_signatures", "conflicting function signatures", 17, 18),
+		("declare ptr(i8) @f()", "define ptr(i32) @f() { &ret null }", "conflicting_function_signatures", "conflicting function signatures", 17, 17),
 		("declare void @f(&ref i8)", "declare void @f(ptr(i8))", "conflicting_function_signatures", "conflicting function signatures", 14, 14),
 		('%Pair = &type { a: i32 }', '%"Pair" = &type { b: i8 }', "duplicate_type_definition", "duplicate type definition", 1, 1),
 		('%"P\\61ir" = &type {}', '%Pair = &type {}', "duplicate_type_definition", "duplicate type definition", 1, 1),
@@ -8751,7 +8793,7 @@ def main():
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
 			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_bitrows, native_index, native_edges, native_include, native_module,
-			native_types, native_functions, native_candidates, native_resolve, native_inspect, native_inspect_json, native_expand,
+			native_types, native_functions, native_candidates, native_external_views, native_resolve, native_inspect, native_inspect_json, native_expand,
 			native_expand_module, native_record_order, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_defer, native_owned_bindings, native_owner_moves, native_owner_parameters, native_owner_slots, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
