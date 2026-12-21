@@ -198,3 +198,36 @@ Trace resource identities and order. A leak and a duplicate release can cancel i
 Observe the relevant paths in Python-built A and native-built B separately. Bitcode reproduction alone cannot establish that cleanup ran inside A. The frozen G12 proposal omits synthetic destruction in A. Before relying on it, show that omission is harmless for the bounded bootstrap workload or extend bootstrap cleanup first. Keep explicit cleanup where required and never register a second release for an automatic owner.
 
 These pilots need no general borrow checker. Keep lifetime analysis separate. A destructor registration identifies an operation but cannot establish whether a library retained an escaping view.
+
+### Planned conditional cleanup and inspection
+
+These are internal design decisions for later work. The current [lexical cleanup](language.md#lexical-cleanup) remains unconditional. Keep the [adoption gates](#internal-review-sequence-for-ownership-adoption) in place.
+
+**Exit semantics.** Add `&defer(success)` and `&defer(failure)` alongside `&defer` in functions returning `i1`, `!T` or `?T`. Reject conditional registrations on other return contracts initially. Keep one lexical stack. Filter reached entries in reverse order, interleaving ordinary and conditional calls. Preserve registration-time bindings and evaluate only selected calls at exit. Scope exit consumes only the suffix being left. A later function failure cannot revisit a completed scope.
+
+| Exit | Selected outcome |
+|---|---|
+| Scope fallthrough, break or continue | Success for each scope left |
+| Propagated failed guard or call, explicit failure or absence | Failure for all scopes unwound |
+| Handled rejection | No function exit. Apply ordinary scope rules as execution continues. |
+| Successful fallible or optional return | Success even for a false boolean payload |
+| Plain boolean return | True selects success and false selects failure |
+
+Preserve ordinary boolean functions without active conditional cleanup. For a dynamic boolean return with conditional cleanup, evaluate the expression once, branch on the saved result and emit the two filtered sequences with constant returns. A nested propagation failure exits before that branch. Keep literal outcomes direct and preserve the existing cleanup-free P4 path. Check Python-built A and native-built B with the same observable traces, including interleaved calls, negated guards, inner scopes, loops and a return operand changed by cleanup. An outcome filter alone must never validate a transfer or suppress a required destructor.
+
+**Inspect before optimizing.** Plan native `inspect ROOT --cleanup @function [--json]` using the authored function lookup from `--refs`. Require a definition. Run normal body resolution without the assembler or linker. Collect only the selected function. Keep plain inspection shallow, ordinary builds free of event storage and the existing diagnostics on invalid bodies. Focus text on that function. Reuse source and declaration inventories in JSON. Give registrations function-local IDs and report original half-open byte ranges, including distinct nested sites on one line. Keep stable IDs or copied facts past function teardown.
+
+Deliver and review in small steps.
+
+1. Record ordinary registrations, resolved operations, scope exits and replay order. Reproduce the [R7 helper](r7-pilot.md) first.
+2. Add outcome filters and both paths of a dynamic boolean return when conditional syntax lands.
+3. Identify synthetic owners, selected destructors or generic dispatch slots, acquisition and reinitialization.
+4. Record moves and meaningful ownership joins. Keep available, moved and possibly moved states distinct.
+5. Explain argument reservation, unconditional transfer at entry, conditional acceptance on success and rejection with caller ownership intact. Include failure while preparing a later argument.
+6. Compare logical actions and reasons with direct, guarded or omitted emission. Count static sites separately from runtime executions. Check actual cleanup with resource identities, release order and injected allocation failures.
+
+Observe existing compiler decisions at registration, transfer, merge and exit. Exclude speculative validation and duplicate replay observations. Static inspection cannot establish what an external destructor frees or whether an alias escapes.
+
+**Level 1 pilot.** Keep flag allocation and updates. Where the compiler proves the owner live, emit direct destruction. Omit it for a definitely moved source. Preserve the guard at ambiguous joins and skip provisional snapshots. Preserve all transfer diagnostics. Two failures can require different cleanup if a successful `&take` intervenes. Compare a rejected append, a later failure after acceptance, a handled retry and a common exit after a conditional transfer.
+
+An exploratory LLVM 22 run on the fixtures at `831480e` found 271 static destructor guard sites across `owned_bindings`, `owner_moves`, `owner_parameters` and `owner_slots`. After `mem2reg`, 149 branch conditions were true, 121 false and one remained dynamic. The remaining case in `owner_slots` joins acceptance and rejection before a common exit. Repeat on matched sources and compare emitted guards, object sizes and observable cleanup. LLVM's results do not prove that the emitter knows each state. Defer lazy flag allocation and explicit ownership SSA.
