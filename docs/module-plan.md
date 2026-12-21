@@ -23,6 +23,9 @@ Start after [Y8 #296](https://github.com/jacogr/xllc/issues/296). Each row lists
 | [M7 #314](https://github.com/jacogr/xllc/issues/314) | M3, M5 | Build include, reachability and effective visibility matrices |
 | [M15 #315](https://github.com/jacogr/xllc/issues/315) | M4a | Expose ordered dependency edges in shallow inspect |
 | [M16a #316](https://github.com/jacogr/xllc/issues/316) | M7, M15 | Bring explicit dependency usage forward for the migration audit |
+| [M17a #369](https://github.com/jacogr/xllc/issues/369) | M16a, M8b | Find function references including repeated and same-file callers |
+| [M17b #370](https://github.com/jacogr/xllc/issues/370) | M17a | Find explicit named type and alias references |
+| [M17c #371](https://github.com/jacogr/xllc/issues/371) | M17b | Find standalone constants and individual enum members |
 | [MA1 #317](https://github.com/jacogr/xllc/issues/317) | M16a, M2a, M2b | Refresh the post-Y compiler dependency audit |
 | [MA2 #318](https://github.com/jacogr/xllc/issues/318) | MA1 | Make platform and CLI dependencies explicit |
 | [MA3 #319](https://github.com/jacogr/xllc/issues/319) | MA1 | Correct cross-file private helper access |
@@ -47,6 +50,7 @@ After [M2a](https://github.com/jacogr/xllc/issues/306), [G11](https://github.com
 
 - Start M2a and M2b independently. M1, M3 and M4a are also ready after Y8. Keep Python and native fixtures separate where possible.
 - From the source graph, M15 can proceed alongside provider unification. After M5, M7 and M6a can proceed independently. M16a uses the visibility data without waiting for enforcement or selective import adoption.
+- Start [reference queries](modules.md#reference-queries) as soon as M16a and M8b land. Coordinate shared resolution hooks with M9. Review the function results against real signature changes before extending to types and literals. M17 does not gate migration or enforcement.
 - Use the early report for MA1. MA2 and MA3 can proceed together with distinct source ownership. M8a and M11 allow the bootstrap to catch up while native resolution evolves. Keep shared discovery, signature, emitter and inspection edits coordinated.
 - Complete M12 before parallel work on M13 and M14a. Use M16b to review the resulting module before selective adoption. MA7 is a series of small changes, conditional on the pilot.
 

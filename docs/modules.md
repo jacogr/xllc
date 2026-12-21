@@ -177,6 +177,30 @@ Illustrative usage rows, with declaration and member positions referring to the 
 }
 ```
 
+### Reference queries
+
+M17 adds a targeted, native-only mode for planning edits across the active module. The examples below are planned in delivery order. Use the root that selects the relevant files and OS guards.
+
+```sh
+build/xllc inspect src/xllc.xlls --refs @cli.usage
+build/xllc inspect src/xllc.xlls --refs @usage.describe --json
+build/xllc inspect src/xllc.xlls --refs %Buffer
+build/xllc inspect src/xllc.xlls --refs '&Status.Success'
+build/xllc inspect src/xllc.xlls --refs '&Token::Word'
+```
+
+Keep ordinary inspection shallow and `--usage` grouped by dependency. Choose either `--refs NAME` or `--usage`, with optional `--json` last. Resolve the sigil-bearing target once using authored identity. Use the root's registrations for exposed and qualified spellings. Allow a unique authored name elsewhere in the graph for private helper searches. Diagnose unknown or ambiguous targets with actionable locations where available. A known target with no observed sites succeeds with an empty list.
+
+Reuse the second pass and scanner replay without invoking LLVM or a linker. Observe uses before the cross-file filter and earliest-use grouping, including receiver resolution. Filter by target before storing sites. Keep the enclosing declaration and original half-open byte range. Deduplicate observations of the same target at the same physical span. Order by source inventory position and byte offset. Exclude declarations of the target, import registrations, comments, strings and generated uses.
+
+- **M17a functions.** Include recursion, repeated calls, same-file uses, qualified and selective calls, receiver and deferred calls, explicit native calls and address uses such as callback initializers. A reference to a function pointer does not establish who calls it indirectly.
+- **M17b types.** Include explicitly written resolved names in signatures, fields, nested annotations and generic arguments. Preserve the written alias identity. Skip inferred types and ambiguous native SSA spellings.
+- **M17c literals.** Match a standalone constant or one enum member by resolved identity. Keep a dotted constant distinct from a double-colon member and preserve its member ordinal where applicable.
+
+Text shows the target location, each file, line, column and enclosing name, then totals for sites, distinct calling functions and files. Only confirmed calls contribute to the caller count. JSON retains the source and declaration inventories. Add a `target` object using the authored identity fields from `--usage` and a `references` array. Each row has `source`, `range`, `kind` and, when available, `enclosing` indexing the declaration inventory. Use `call` or `address` when established and `reference` otherwise. A global initializer can enclose a reference without being a caller.
+
+Check the result against the original signature-change question. At revision `1789398`, `@usage.describe` had two same-file calls hidden by the dependency audit. The 34 calls to `@cli.usage` in six functions collapsed to two usage groups. Use small stable fixtures for regression assertions and cross-check the current compiler separately.
+
 ## Bootstrap and boundaries
 
 Python remains a build-only translator for controlled sources. Process selective and empty file imports as include-once composition. Consume managed linkage modifiers and order required record layouts before their uses. No general namespace support, visibility checking, physical ABI coalescing or automatic ownership cleanup is needed in Python for M. [G11](bootstrap.md#g11-ordinary-lexical-cleanup) separately covers explicit deferred calls. Compiler sources must stay within the intersection until both implementations support a change.
