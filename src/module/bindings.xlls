@@ -12,7 +12,7 @@
 &include "type.xlls"
 
 ; A slot and a borrowed address have the same object-level interface.
-%Storage = &type { type: ptr(%Type), address: %Str }
+%Storage = &type { type: ptr(%Type), address: %Str, readonly: i1 }
 %Binding = &type { name: %Str, storage: %Storage, site: %Span }
 %Bindings = &type { data: ptr(%Binding), len: i64, cap: i64 }
 

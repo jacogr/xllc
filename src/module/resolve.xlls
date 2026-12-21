@@ -309,6 +309,8 @@ define internal i1 @resolve.same(&ref %Function ~left, &ref %Function ~right) {
 	&while icmp ult i64 ~i, ~left.count {
 		; A borrowed address must never substitute for an independent snapshot.
 		&try icmp eq i32 ~left.args[~i].passing, ~right.args[~i].passing
+		; Borrow permissions must agree even though both modes lower to ptr.
+		&try icmp eq i1 &(icmp eq i32 ~left.args[~i].mode, &Parameter.Input), &(icmp eq i32 ~right.args[~i].mode, &Parameter.Input)
 		; Assignment compatibility would incorrectly relax nested annotations.
 		&try @type.match(&~left.args[~i].typ, &~right.args[~i].typ, ~left.generics, ~right.generics)
 		~i = add i64 ~i, 1
@@ -429,6 +431,39 @@ define private i1 @resolve.lengths(&ref %Type.Parser ~parser, &ref %Module ~modu
 	&ret true
 }
 
+; Propagate field restrictions through forward and mutually recursive records.
+; Each definition can change once, so a cycle without protected fields stays
+; writable and one with a protected field eventually marks every predecessor.
+define private void @resolve.access(&ref %Module ~module) {
+	~changed: i1 = true
+	; A pass with no new marks closes all named dependencies.
+	&while ~changed {
+		~changed = false
+		~i: i64 = 0
+		; All field types and alias targets have already been resolved.
+		&while icmp ult i64 ~i, ~module.len {
+			~def: ptr(%TypeDef) = ~module.data[~i].type_def
+			~i = add i64 ~i, 1
+			; Other declaration kinds have no field table.
+			&if icmp eq ptr ~def, null { &continue }
+			; A recorded restriction can never be removed.
+			&if ~def[].protected_fields { &continue }
+			~j: i64 = 0
+			; Consult the canonical type so aliases cannot conceal a protected field.
+			&while icmp ult i64 ~j, ~def[].count {
+				; One protected field suffices to prevent loss of the record's shape.
+				&if @type.protected(@type.canonical(&~def[].fields[~j].typ)) {
+					~def[].protected_fields = true
+					~changed = true
+					&break
+				}
+				~j = add i64 ~j, 1
+			}
+		}
+	}
+	ret void
+}
+
 ; All indexes are complete before visiting any occurrence. Never enter bodies.
 define private i1 @resolve.interfaces(&ref %Type.Parser ~parser, &ref %Module ~module, &ref %Inputs ~files) {
 	; Check even unused collisions between qualified constants and enum members.
@@ -442,6 +477,7 @@ define private i1 @resolve.interfaces(&ref %Type.Parser ~parser, &ref %Module ~m
 		&try @resolve.declaration(&~parser, &~module, &~module.data[~i])
 		~i = add i64 ~i, 1
 	}
+	@resolve.access(&~module)
 	&ret true
 }
 

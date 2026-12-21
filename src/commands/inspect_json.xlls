@@ -56,6 +56,11 @@ define private i1 @inspect.json.type(&ref %Json ~out, &ref %Sources ~files, &ref
 		; Retain inline syntax and source annotations before erasure.
 		&try @json.field.string(&~out, &s"spelling", %raw)
 	}
+	; Only qualified pointer layers carry an access flag.
+	&if ~typ.readonly {
+		; Preserve the full authored spelling and the nested element range.
+		&try @json.field.boolean(&~out, &s"readonly", true)
+	}
 	; Expose a stable schema word independently of compiler enum values.
 	&try @json.field.string(&~out, &s"kind", ~kind)
 	; Reference views have no standalone value representation.

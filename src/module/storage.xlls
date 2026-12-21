@@ -45,7 +45,7 @@ define internal i1 @value.check(&ref %FunctionEmitter ~work, %Span %site, ptr(%T
 ; A reference view already points at its first element. Other objects acquire
 ; a single pointer layer when their address is used as a value.
 define private i1 @storage.pointer(&ref %FunctionEmitter ~work, &ref %Storage ~object, %Span %site, &ref %Value ~out) {
-	~out.type = @type.address(&~work.arena, ~object.type, %site)
+	~out.type = @type.address(&~work.arena, ~object.type, %site, ~object.readonly)
 	~out.value = ~object.address
 	&ret icmp ne ptr ~out.type, null
 }

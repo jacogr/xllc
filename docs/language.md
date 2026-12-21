@@ -121,10 +121,10 @@ typeDef     = namedType "=" "&type" "{" fields "}"
 fields      = [ field { "," field } [ "," ] ]
 field       = name ":" type
 parameters  = [ parameter { "," parameter } [ "," ] ]
-parameter   = type (local | mutable) | "&ref" type mutable | "&unpack" namedType local
+parameter   = type (local | mutable) | ("&ref" | "&in") type mutable | "&unpack" namedType local
 unpack      = "&unpack" [ namedType ] local
 declaration = mutable (":" type [ "=" rhs ] | "=" rhs)
-reference   = "&ref" mutable [ ":" type ] "=" operand
+reference   = ("&ref" | "&in") mutable [ ":" type ] "=" operand
 ssaDef      = local [ ":" type ] "=" (instruction | [ type ] (call | path | address | size | nested))
 size        = ("&sizeof" | "&alignof" | "&len") "(" (type | queryValue) ")"
 nativePair  = "&typed" "(" operand ")"
@@ -172,6 +172,7 @@ statement   = localAlias | declaration | reference | unpack | ssaDef | assignmen
 - If no `~x` is visible, `~x = rhs` declares a slot with the type of the initializer. For example, `~word = ~record.word` copies the field with its declared type. Resolve and evaluate the initializer once before making the binding visible. If the initializer has no known type or literal default, use an annotation such as `~x: i32 = %raw`. Later uses cannot supply a missing type.
 - If `~x` is visible, `~x = rhs` updates that binding even inside a nested scope. Field and index assignments always require an existing root. As with `~x: T = rhs`, the destination determines the store type. There are no implicit conversions.
 - `&ref ~x: T = addressValue` binds the existing address once, with no allocation or copy. Reassigning `~x` writes into that storage. The binding does not follow later changes to the pointer used to initialize it. The address must remain valid while used. In `&ref ~x = addressValue`, a typed pointer supplies its pointee type. An opaque pointer requires an explicit annotation.
+- `&in ~x = addressValue` and `&in ~x: T = addressValue` borrow read-only storage. A parameter such as `&in %Box ~item` uses the caller's address. Fields, array elements and view elements inherit this restriction. Loading a pointer starts a new path with that pointer's own access. See [shallow input access](ownership.md#access-through-a-binding).
 - Mutable names are visible after declaration until the enclosing function, arm or loop body ends. Parameters are in the function scope. A binding is invisible in its own initializer. Reject duplicate active bindings and use outside scope. A hoisted slot does not extend source visibility. SSA definitions retain LLVM's function-wide naming and dominance rules.
 - `%p: T = instruction` records a source annotation and emits `%p = instruction`. An annotation is an author assertion for expansion. It need not be derivable from the opcode and does not guarantee validity. No general SSA aliases, constant assignments or implicit allocation for SSA names.
 - `%v = ~x` or `%v = %p[]` captures a load directly into `%v`. `%v = &~buf.data[~i]` can name the final GEP. If a named address result requires no computation, use a zero-index identity GEP, for example `%v = getelementptr i32, ptr %slot, i64 0`. Never emit `%v = %other`.
@@ -237,13 +238,15 @@ Field access and `&unpack` substitute arguments in declaration order. On a bare 
 | Source type | LLVM representation | Indexing rule |
 |---|---|---|
 | `ptr` | `ptr` | Unknown element type, use an annotation or explicit LLVM |
+| `ptr(&in)` | `ptr` | Opaque read-only address |
+| `ptr(&in T)` | `ptr` | Read a `T` through this pointer, including by indexing |
 | `ptr(T)` | `ptr` | Use the pointer value as the base, advancing by elements of lowered `T` |
 | `[N x T]` | `[N x lowered(T)]` | GEP through the array object with leading zero and element index |
 | `[T]` | Reference-only view with a `ptr` base | Index directly by `T` without loading a pointer from the base |
 | `%T` | `%T` | Named fields if declared with `&type` |
 | `%Box(T)` | `%Box` | Select fields with the supplied argument substituted |
 
-Annotations are legal in managed type positions. Erase them recursively, including arrays containing annotated pointers. `[T]` is legal only as the directly referenced type of `&ref`. It has no count, allocation, whole-value load or whole-value store. Its base address can be passed explicitly. Neither `ptr(T)` nor `[T]` carries a bounds or lifetime guarantee.
+Annotations are legal in managed type positions. Erase them recursively, including arrays containing annotated pointers. `[T]` is legal only as the directly referenced type of `&ref` or `&in`. It has no count, allocation, whole-value load or whole-value store. Its base address can be passed explicitly. Neither `ptr(T)` nor `[T]` carries a bounds or lifetime guarantee.
 
 ```llvm
 &ref ~first: ptr(i8) = %argv
@@ -268,21 +271,21 @@ The final object determines the operation. Read it for a value, store into it fo
 
 ### Annotation propagation and compatibility
 
-Retain the source type of a parameter, annotated definition, shorthand call result, extracted field or XLLC-generated storage read. This includes snapshots of fields, indexed elements and dereferences. An address of `T` yields `ptr(T)`. For `[T]` it yields `ptr(T)`, while `&~scratch` for `[16 x i8]` yields `ptr([16 x i8])`. Use `&~scratch[0]` for a pointer to the first element. There is no implicit fixed-array decay.
+Retain the source type of a parameter, annotated definition, shorthand call result, extracted field or XLLC-generated storage read. This includes snapshots of fields, indexed elements and dereferences. A protected object or view element has address type `ptr(&in T)`. A writable object has address type `ptr(T)`. For a writable `[T]` view the address is `ptr(T)`, while `&~scratch` for `[16 x i8]` yields `ptr([16 x i8])`. Use `&~scratch[0]` for a pointer to the first element. There is no implicit fixed-array decay.
 
 Apply the same checks to XLLC initializers, assignments, explicit annotations, shorthand arguments, conditions and extended returns. Preserve raw LLVM instructions without inferring their results. Convert no values implicitly.
 
 | Relationship | Rule |
 |---|---|
 | Known equal types | Accept after normalizing supported type syntax. Named structs match by identity and ordered arguments |
-| Applied header to its bare base | Accept by value or through one direct pointer or reference. Never infer arguments from the bare base or erase inside a deeper pointer, array or application |
+| Applied header to its bare base | Accept by value or through one direct pointer or reference only when no protected argument would be lost. Never infer arguments from the bare base or erase inside a deeper pointer, array or application |
 | Known incompatible types | Reject, including unequal integer widths and pointer versus non-pointer |
-| Top-level `ptr` and any pointer | Accept unchecked in either direction. A destination annotation can refine an opaque result |
-| Two annotated pointers | Except for direct base erasure, require equal element annotations at every level. `ptr(ptr)` and `ptr(ptr(i8))` conflict |
+| Top-level `ptr` and any pointer | Refine only when permissions permit. Opaque conversions cannot discard protected access or conceal protected children |
+| Two annotated pointers | A writable pointer requires equal children. A read-only pointer permits recursive weakening through read-only layers. `ptr(ptr)` and `ptr(ptr(i8))` conflict |
 | Unknown SSA result or unrecognized raw spelling | Defer what cannot be established to LLVM. An unknown value cannot be indexed without a suitable annotation |
 | Literal | Use compatible context for numeric and character widths. Require pointer context for `null` and leave native LLVM operands to the assembler |
 
-A **local** `&ref` explicitly reinterprets an existing address. Reject a known non-pointer, but allow a different element annotation. The author is responsible for alignment, object size, lifetime and permitted access. A **reference parameter** instead checks the supplied pointer against the expected address type under the table above. For example `&ref %Buffer ~out` expects `ptr(%Buffer)`, and `&ref [i8] ~data` expects `ptr(i8)`.
+A **local** `&ref` explicitly reinterprets an existing address. Reject a known non-pointer and any attempt to regain protected access. Allow a different element annotation when it preserves access. The author is responsible for alignment, object size, lifetime and permitted access. A **reference parameter** instead checks the supplied pointer against the expected address type under the table above. For example `&ref %Buffer ~out` expects `ptr(%Buffer)`, and `&ref [i8] ~data` expects `ptr(i8)`.
 
 ```llvm
 declare ptr @malloc(i64)

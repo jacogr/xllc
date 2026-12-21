@@ -88,7 +88,7 @@ define internal i1 @evidence.operand(&ref %FunctionEmitter ~work, %Span %site, &
 		; Context-only values and raw opcodes have no fallback.
 		&if or i1 &(icmp eq i64 ~parts.len, 1), &(@str.equal(%word, &s"&embed")) {
 			~fallback = true
-			&ret @default.resolve(&~work, %site, %word, null, &~value.type)
+			&ret @default.resolve(&~work, %site, %word, null, false, &~value.type)
 		}
 		&ret true
 	}
@@ -98,7 +98,7 @@ define internal i1 @evidence.operand(&ref %FunctionEmitter ~work, %Span %site, &
 	~value.type = ~object.type
 	; References and views have the same normalized shape as during emission.
 	&if %address {
-		~value.type = @type.address(&~work.arena, ~object.type, %site)
+		~value.type = @type.address(&~work.arena, ~object.type, %site, ~object.readonly)
 		&ret icmp ne ptr ~value.type, null
 	}
 	&ret true

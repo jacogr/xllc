@@ -34,6 +34,7 @@ define private i1 @slot.emit(&ref %FunctionEmitter ~work, %Span %site, &ref %Str
 ; Allocate one writable object per declaration and invocation. The caller
 ; supplies a nonzero power-of-two alignment and a stack-sized padded extent.
 define internal i1 @storage.allocate(&ref %FunctionEmitter ~work, ptr(%Type) ~typ, %Span %site, &ref %Storage ~out) {
+	~out.readonly = false
 	~out.type = @type.canonical(~typ)
 	; LLVM supplies the ABI alignment for every fixed representation.
 	&if !@type.runtime_sized(~out.type) {
@@ -73,6 +74,7 @@ define internal i1 @storage.temporary(&ref %FunctionEmitter ~work, ptr(%Type) ~t
 	%sequence = or i1 &(icmp eq i32 ~actual.kind, &Type.Array), &(icmp eq i32 ~actual.kind, &Type.Packed)
 	; Even a nonempty array or record can contain only zero-sized elements.
 	&if or i1 %record, %sequence {
+		~out.readonly = false
 		~out.type = &~actual
 		&ret @slot.emit(&~work, %site, &~out.address, &s" = alloca { ", ~actual.llvm, &s", i8 }", zeroinitializer)
 	}

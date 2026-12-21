@@ -172,6 +172,7 @@ define private i1 @parameter.bind(&ref %FunctionEmitter ~work, &ref %Parameter ~
 	~storage: %Storage
 	~storage.type = @type.canonical(&~arg.typ)
 	~storage.address = ~incoming
+	~storage.readonly = icmp eq i32 ~arg.mode, &Parameter.Input
 	; References and caller snapshots already carry the object address.
 	&if icmp eq i32 ~arg.passing, &Passing.Direct {
 		; Reserve private storage ahead of all parameter stores.

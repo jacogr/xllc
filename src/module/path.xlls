@@ -198,6 +198,9 @@ define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object,
 			&ret @diagnostics.error(~work.inputs.diagnostics, %group, &s"invalid_index_base", &s"cannot index this value", &s"use an annotated pointer, fixed array storage or a reference view")
 		}
 	}
+	; Following a pointer starts a new access path. Arrays and views retain
+	; their enclosing storage permission, including in discovery-only walks.
+	&if %pointer { ~object.readonly = ~typ.readonly }
 	; Opaque pointers cannot determine the stride or the final load type.
 	&if icmp eq ptr ~typ.children, null {
 		&ret @diagnostics.error(~work.inputs.diagnostics, %group, &s"missing_element_annotation", &s"opaque pointer has no element annotation", &s"annotate the pointer as ptr(T) or use explicit LLVM")

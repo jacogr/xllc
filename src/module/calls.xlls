@@ -38,12 +38,19 @@ define private i1 @call.error(&ref %FunctionEmitter ~work, %Span %site, %Span %d
 define private i1 @call.describe(&ref %FunctionEmitter ~work, &ref %Type ~typ) {
 	; An unresolved sibling has no source spelling to slice.
 	&if icmp eq i32 ~typ.kind, &Type.Unknown { &ret @buffer.append(&~work.scratch, &s"?") }
+	; An opaque input has no child from which to reconstruct its qualifier.
+	&if and i1 ~typ.readonly, &(icmp eq i64 ~typ.len, 0) { &ret @buffer.append(&~work.scratch, &s"ptr(&in)") }
 	; Synthesized address types may have only a use span of their own.
 	&if icmp ne ptr ~typ.children, null {
 		; Reference expectations and captured addresses share this representation.
 		&if icmp eq i32 ~typ.kind, &Type.Pointer {
 			; The element occurrence retains its original source type.
 			&try @buffer.append(&~work.scratch, &s"ptr(")
+			; Show each protected level, even for an extracted address.
+			&if ~typ.readonly {
+				; Keep the qualifier next to its immediate pointee.
+				&try @buffer.append(&~work.scratch, &s"&in ")
+			}
 			; Render the substituted child even when its template spelled ptr(T).
 			&try @call.describe(&~work, ~typ.children)
 			&ret @buffer.append(&~work.scratch, &s")")
@@ -191,7 +198,7 @@ define private i1 @call.explicit(&ref %FunctionEmitter ~work, &ref %Substitution
 ; Both discovery and final validation cite the original parameter declaration.
 define internal i1 @call.argument_error(&ref %FunctionEmitter ~work, &ref %Parameter ~param, %Span %site, ptr(%Type) %expected, &ref %Value ~value) {
 	; A borrowed address must preserve the declared object annotation.
-	&if icmp eq i32 ~param.mode, &Parameter.Reference {
+	&if icmp eq i32 ~param.passing, &Passing.Reference {
 		&ret @call.mismatch(&~work, %site, ~param.span, %expected, &~value, &s"invalid_reference_argument", &s"pass a matching pointer or take the address of storage with &")
 	}
 	&ret @call.mismatch(&~work, %site, ~param.span, %expected, &~value, &s"argument_type_mismatch", &s"use a compatible value or an explicit LLVM conversion")
@@ -214,6 +221,14 @@ define private i1 @call.prepare(&ref %FunctionEmitter ~work, &ref %ResolvedCall 
 	&ret @evidence.collect(&~work, &~call, &~scan)
 }
 
+; A substituted parameter is not an explicit legacy byte destination. Keep
+; literal permissions intact even if the caller supplied a writable result type.
+define private i1 @call.value(&ref %FunctionEmitter ~work, &ref %Parameter ~param, %Span %site, ptr(%Type) ~expected, &ref %Value ~value) {
+	%reference = icmp eq i32 ~param.passing, &Passing.Reference
+	%legacy = xor i1 &(or i1 %reference, ~param.expected[].has_variables), true
+	&ret @value.constrained(&~work, %site, ~expected, zeroinitializer, %legacy, &~value)
+}
+
 ; The declared ABI requires a private copy even when the caller can load T.
 ; Finish that copy before evaluating the next argument, which may mutate it.
 define private i1 @call.snapshot(&ref %FunctionEmitter ~work, &ref %Parameter ~param, %Span %site, ptr(%Type) %expected, &ref %Str ~address) {
@@ -230,7 +245,7 @@ define private i1 @call.snapshot(&ref %FunctionEmitter ~work, &ref %Parameter ~p
 	} &else {
 		~value: %Value
 		; Spill the actual value at this argument's evaluation point.
-		&try @value.context(&~work, %site, %expected, zeroinitializer, &~value)
+		&try @call.value(&~work, &~param, %site, %expected, &~value)
 		; An explicit type list must still agree with a known operand.
 		&if !@call.matches(%expected, &~value) {
 			&ret @call.argument_error(&~work, &~param, %site, %expected, &~value)
@@ -274,7 +289,7 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 				&try @storage.read(&~work, ~arg, true, zeroinitializer, &~value)
 			} &else {
 				; Value receivers and existing pointers use ordinary materialization.
-				&try @value.context(&~work, ~arg, ~expected, zeroinitializer, &~value)
+				&try @call.value(&~work, &~param, ~arg, ~expected, &~value)
 			}
 			; Compare against the finalized pointer expectation for a reference.
 			&if !@call.matches(~expected, &~value) {
