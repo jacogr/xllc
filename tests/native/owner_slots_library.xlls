@@ -1,24 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&include "owner_library.xlls"
-
-declare { i64, i1 } @llvm.umul.with.overflow.i64(i64, i64)
-declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1 immarg)
-
-; Check the byte count before moving an overlapping live range.
-&generic T
-define internal i1 @memory.relocate(ptr(T) %dst, ptr(T) %src, i64 %count) {
-	; Empty tails never touch either address.
-	&if icmp eq i64 %count, 0 { &ret true }
-	%pair = call { i64, i1 } @llvm.umul.with.overflow.i64(i64 %count, i64 &sizeof(T))
-	%overflow = extractvalue { i64, i1 } %pair, 1
-	; Refuse overflow before the first byte can change.
-	&if %overflow { &ret false }
-	%bytes = extractvalue { i64, i1 } %pair, 0
-	call void @llvm.memmove.p0.p0.i64(ptr %dst, ptr %src, i64 %bytes, i1 false)
-	&ret true
-}
+&include "owner_relocation.xlls"
 
 ; Mark address evaluation in the same trace as destruction.
 define internal i64 @index(i32 %digit, i64 %index) {
