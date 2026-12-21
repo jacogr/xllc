@@ -26,43 +26,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y llvm-18 clang-18
-      # Exercise the native rebuild before any ordinary compiler exists.
-      - run: make test TEST=native_fixpoint
-      - run: make
-      # Compare both loaders and both generations on the Linux host.
-      - run: make test TEST=native_include
-      # Link the selected glibc declarations with the host runtime.
-      - run: make test TEST=native_c_bindings
-      - run: make test TEST=native_catalogue
-      - run: make test TEST=native_imports
-      - run: make test TEST=native_import_calls
-      - run: make test TEST=native_inspect_imports
-      - run: make test TEST=native_inspect
-      - run: make test TEST=native_development
-      - run: make test TEST=native_reproduction
-      - run: make test TEST=native_cli
-      # Check the Linux monotonic clock and phase accounting without speed gates.
-      - run: make test TEST=native_stats
-      - run: make test TEST=native_machine_report
-      - run: make test TEST=native_depfile
-      - run: make test TEST=native_embed
-      - run: make test TEST=native_assets
-      - run: make test TEST=native_named_bytes
-      - run: make test TEST=native_byte_lengths
-      - run: make test TEST=native_input_access
-      - run: make test TEST=native_builtin_destroy
-      - run: make test TEST=native_traits
-      - run: make test TEST=native_contexts
-      - run: make test TEST=native_driver
-      - run: make test TEST=native_workspace
-      - run: make test TEST=native_optimized
-      - run: make test TEST=native_codegen
-      - run: make test TEST=native_link
-      - run: make test TEST=native_catalogue_link
-      - run: make test TEST=native_catalogue_report
-      - run: make test TEST=native_provider
-      - run: make test TEST=native_forward
-      - run: make test TEST=native_saved_reports
+      - name: Build intermediate and final compilers from source
+        run: make build STATS=1 2>&1
+      - name: Compare compiler bitcode from the intermediate and final compilers
+        run: |
+          build/xllc build src/xllc.xlls -o build/verify.bc --stats
+          cmp build/xllc.bc build/verify.bc
 
   test:
     name: Test
