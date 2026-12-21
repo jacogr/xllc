@@ -4140,6 +4140,31 @@ def native_result_bindings():
 			# Every rejection should point at the original reference, binding or call.
 			sys.exit(f"native_result_bindings: {body}: {error}")
 
+	# Module types and local aliases may share the condition's spelling.
+	named = "%v = &type { n: i32 }\ndeclare void @sink(%v)\n"
+	for types, body in (
+		(named, "&if %v = @opt() {}\n%p = alloca %v\n%x = load %v, ptr %p\ncall void @sink(%v %x)"),
+		("", "&alias %v = i32\n&if %v = @opt() {}\n~n: %v = 2"),
+		("", "&if %v = @opt() {}\n&alias %v = i32\n%p = alloca &type(%v)"),
+	):
+		# Type declarations and type operands must not reserve or consume a value.
+		source.write_text(types + header + "define i32 @test() {\n" + body + "\n&ret 0\n}\n")
+		expanded = subprocess.check_output([driver, "expand", source], timeout=15)
+		subprocess.run([llvm / "llvm-as", "-o", program], input=expanded, check=True, timeout=15)
+	for types, body in (
+		(named, "&if %v = @opt() {}\n%n = add i32 %v, 1"),
+		(named, "&if %v = @opt() {}\n%n = add i32 1, %v"),
+		(named, "&if %v = @opt() {} &else {\n%n = add i32 1, %v\n&ret 1\n}"),
+		("", "&alias %v = i32\n&if %v = @opt() {}\n%n = add i32 %v, 1"),
+	):
+		# A like-named type never authorizes a raw use outside the success block.
+		source.write_text(types + header + "define i32 @test() {\n" + body + "\n&ret 0\n}\n")
+		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+		error, = report(result, 1)["diagnostics"]
+		if error["code"] != "condition_scope" or error["location"]["range"][0] != source.read_bytes().rindex(b"%v"):
+			# Blame the escaped use, never the alias, module type or binding.
+			sys.exit(f"native_result_bindings: wrong namespace: {error}")
+
 
 def native_indirect():
 	"""Check independent snapshots and hidden outputs for fixed and erased callers."""

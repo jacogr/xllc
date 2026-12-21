@@ -17,6 +17,19 @@
 &include "resolve.xlls"
 &include "type.xlls"
 
+; Preserve managed type occurrences for the late condition-name check.
+define private i1 @annotation.record(&ref %FunctionEmitter ~work, %Span %site) {
+	; Only a percent-prefixed name can coincide with an SSA binding.
+	&if icmp eq i64 &(@str.find_byte(@span.bytes(~work.inputs.sources, %site), '%')), -1 { &ret true }
+	~entry: ptr(%TypeSite) = @arena.alloc(&~work.arena, 1, &sizeof(%TypeSite))
+	; Type ranges must outlive lexical alias restoration and table growth.
+	&try icmp ne ptr ~entry, null
+	~entry[].span = %site
+	~entry[].next = ~work.type_sites
+	~work.type_sites = ~entry
+	&ret true
+}
+
 ; Parse a local occurrence into stable function storage using the resolved index.
 define private i1 @annotation.parse(&ref %FunctionEmitter ~work, %Span %range, i1 %reference, i1 %alias, &ref ptr(%Type) ~typ) {
 	~typ = @arena.alloc(&~work.arena, 1, &sizeof(%Type))
@@ -36,9 +49,10 @@ define private i1 @annotation.parse(&ref %FunctionEmitter ~work, %Span %range, i
 	; Resolve named types and symbolic counts before publishing the annotation.
 	&if ~ok { ~ok = @resolve.type(&~parser, ~work.inputs.module, ~typ) }
 	@type.destroy(&~parser)
-	; Locals need only the resolved meaning after the original use is validated.
-	&if ~ok { ~typ = @type.canonical(~typ) }
-	&ret ~ok
+	; A failed type lookup cannot establish a valid type occurrence.
+	&try ~ok
+	~typ = @type.canonical(~typ)
+	&ret @annotation.record(&~work, %range)
 }
 
 ; Ordinary annotations can retain native type spellings for LLVM verification.
@@ -85,6 +99,8 @@ define internal i1 @annotation.alias(&ref %FunctionEmitter ~work, %Span %stateme
 	~rhs: %Span = ~parts.span
 	~rhs.start = ~parts.first[3].start
 	~target: ptr(%Type)
+	; An alias name preceding equals is a type declaration, never an SSA definition.
+	&try @annotation.record(&~work, %site)
 	; The outer alias, if any, remains visible throughout the right-hand side.
 	&try @annotation.parse(&~work, ~rhs, false, true, &~target)
 	&ref ~slot: ptr = &~aliases.data

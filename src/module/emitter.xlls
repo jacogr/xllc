@@ -48,6 +48,9 @@
 	asset_count: i64, assets: ptr(%Backing), inputs: %Emission,
 	output: %Section, literals: %Section, next_literal: i64, needs_memmove: i1
 }
+; Retain the original type position even after a lexical alias leaves scope.
+%TypeSite = &type { span: %Span, next: ptr(%TypeSite) }
+
 ; A condition borrows one call output until its success edge opens.
 %Condition = &type { call: %Span, name: %Span, slot: %Storage, fallible: i1, loop: i1 }
 
@@ -55,7 +58,7 @@
 	inputs: %Emission, fn: ptr(%Function), arena: %Arena, scratch: %Buffer,
 	bindings: %Bindings, aliases: %LocalAliases, definitions: %Definitions, replacements: %Replacements, calls: ptr(%ResolvedCall), depth: i64,
 	; Only this complete operand may consume a status in the current statement.
-	propagation: %Span, guard: i1, condition: ptr(%Condition),
+	propagation: %Span, guard: i1, condition: ptr(%Condition), type_sites: ptr(%TypeSite),
 	header: %Section, allocations: %Section, prologue: %Section, body: %Section, literals: %Section,
 	pending: ptr(%PendingAsset), layout_state: ptr(i8), flow: %Flow, next_temp: i64, next_label: i64, next_literal: i64, needs_memmove: i1
 }
