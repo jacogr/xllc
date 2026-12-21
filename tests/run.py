@@ -2541,6 +2541,22 @@ def native_record_order():
 	if subprocess.run([llvm / "lli", output], timeout=10).returncode != 42:
 		sys.exit("native_record_order: incorrect field value")
 
+	# A constant GEP can precede every function. Check the relocated field's
+	# diagnostic against its own source even after the output lines shift.
+	with tempfile.TemporaryDirectory(dir=build) as temp:
+		entry = Path(temp) / "global.xlls"
+		record = Path(temp) / "layout.xlls"
+		entry.write_text('@field = global ptr getelementptr (%Row, ptr null, i32 0, i32 0)\n&include "layout.xlls"\n')
+		record.write_text("%Row = &type { value: i32 }\n")
+		subprocess.run([driver, "check", entry], check=True, timeout=15)
+		record.write_text("%Row = &type { value: i0 }\n")
+		result = subprocess.run([driver, "check", entry, "--json"], capture_output=True, timeout=15)
+		error, = report(result, 1)["diagnostics"]
+		# LLVM reports the invalid width in the reordered output.
+		if (error["code"] != "llvm_rejected_ir" or error["location"]["path"] != str(record.resolve())
+				or error["location"]["range"][0] != record.read_bytes().index(b"i0")):
+			sys.exit(f"native_record_order: incorrect layout origin {error}")
+
 
 def native_expand_sections():
 	"""Check implicit slots, explicit entries and recovery through the native emitter."""
