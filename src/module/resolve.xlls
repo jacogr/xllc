@@ -10,6 +10,7 @@
 &include "aliases.xlls"
 &include "functions.xlls"
 &include "module.xlls"
+&include "literals.xlls"
 &include "type.xlls"
 &include "typedef.xlls"
 
@@ -396,10 +397,42 @@ define private i1 @resolve.declaration(&ref %Type.Parser ~parser, &ref %Module ~
 	&ret true
 }
 
+; Resolve only scalar byte lengths before any declaration consumes an extent.
+define private i1 @resolve.lengths(&ref %Type.Parser ~parser, &ref %Module ~module, &ref %Inputs ~files) {
+	~i: i64 = 0
+	; Every constant has exactly one symbol, including forward references.
+	&while icmp ult i64 ~i, ~module.symbols.len {
+		&ref ~symbol: %Symbol = &~module.symbols.data[~i]
+		~i = add i64 ~i, 1
+		~site: %Span = ~module.data[~symbol.decl].literal[].length
+		; Non-query constants and enums were already evaluated during collection.
+		&if icmp eq i64 ~site.end, 0 { &continue }
+		~parts: %Type.Parts
+		; Require a single parenthesized group after the directive.
+		&try @type.parts(&~parser, ~site, &~parts)
+		; A balanced group is one top-level unit regardless of its interior.
+		&if icmp eq i64 ~parts.len, 2 {
+			%group = @span.bytes(~parser.sources, ~parts.last)
+			&unpack %group
+			; Do not strip arbitrary brackets as if they were parentheses.
+			&if icmp eq i8 %group.data[0], '(' {
+				; Resolve against the complete symbolic index without evaluating expressions.
+				&try @literal.length(&~parser, &~module, &~files, @type.interior(~parts.last), &~symbol.value)
+				; A valid empty payload has the nonempty decimal spelling zero.
+				&if icmp ne i64 ~symbol.value.len, 0 { &continue }
+			}
+		}
+		&ret @diagnostics.error(~parser.diagnostics, ~site, &s"invalid_constant_length", &s"constant length requires known bytes", &s"use &len with one byte literal, embedded file or named byte constant")
+	}
+	&ret true
+}
+
 ; All indexes are complete before visiting any occurrence. Never enter bodies.
-define private i1 @resolve.interfaces(&ref %Type.Parser ~parser, &ref %Module ~module) {
+define private i1 @resolve.interfaces(&ref %Type.Parser ~parser, &ref %Module ~module, &ref %Inputs ~files) {
 	; Check even unused collisions between qualified constants and enum members.
 	&try @resolve.symbols(~parser.diagnostics, &~module.symbols)
+	; Resolve forward byte references before named array counts.
+	&try @resolve.lengths(&~parser, &~module, &~files)
 	~i: i64 = 0
 	; Declaration order makes the earlier interface available for comparison.
 	&while icmp ult i64 ~i, ~module.len {
@@ -423,7 +456,7 @@ define internal i1 @module.resolve(&ref %Context ~ctx) {
 ; Resolve authored interfaces before appending already-resolved imports.
 define internal i1 @module.interfaces(&ref %Context ~ctx) {
 	~parser: %Type.Parser = @type.init(&~ctx.sources, &~ctx.diagnostics, &~ctx.arena)
-	%ok = @resolve.interfaces(&~parser, &~ctx.module)
+	%ok = @resolve.interfaces(&~parser, &~ctx.module, &~ctx.inputs)
 	@type.destroy(&~parser)
 	&ret %ok
 }

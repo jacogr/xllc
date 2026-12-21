@@ -4659,6 +4659,115 @@ define i32 @main() {
 			sys.exit(f"native_assets: unexpected rollback: {result}")
 
 
+def native_byte_lengths():
+	"""Check decoded byte counts through discovery, extent resolution and storage-free lowering."""
+	driver = (build / "xllc").resolve()
+	with tempfile.TemporaryDirectory(dir=build, prefix="byte lengths ") as folder:
+		work = Path(folder).resolve()
+		nested = work / "nested"
+		nested.mkdir()
+		main = work / "main.xlls"
+		part = nested / "part.xlls"
+		leaf = nested / "leaf.xlls"
+		asset = nested / "data.bin"
+		asset.write_bytes(b"A\0B\xff\0")
+		empty = work / "empty.bin"
+		empty.write_bytes(b"")
+		report = work / "report.json"
+		output = work / "app.bc"
+		deps = work / "app.d"
+		main.write_bytes(br'''%Packet = &type { data: [&Size x i8], tag: [&Tag.Size x i8] }
+&const Empty = &len(&embed "empty.bin")
+&const Size = &len(&File.Data)
+&include "nested/part.xlls"
+@counts = constant [8 x i64] [i64 &Size, i64 &Tag.Size, i64 &Empty, i64 &len(&Inline), i64 &len(&z""), i64 &len(&"\FF\00"), i64 &len(&s"a\\b"), i64 &len(&File.Data)]
+define i32 @main() {
+  %n = &len(&File.Data)
+  ; Check a named SSA result against the extent consumed by the type parser.
+  ~packet: %Packet
+  &if icmp ne i64 %n, &len(~packet.data) { &ret 1 }
+  ; The inline UTF-8 bytes and the authored trailing zero count independently.
+  &if icmp ne i64 &len(&Inline), 3 { &ret 2 }
+  &ret 0
+}
+''')
+		part.write_bytes(br'''&const Tag.Size = &len(&s"\00\22\\\FF")
+&const File.Size = &len(&embed z"data.bin")
+&include "leaf.xlls"
+@file = constant i64 &len(&embed s"./data.bin")
+''')
+		valid = '&const Inline = &z"é\\00"\n&const File.Data = &embed "data.bin"\n'.encode()
+		leaf.write_bytes(valid)
+
+		def run(command, *args, status=0):
+			"""Require a fresh report without losing the source diagnostic on failure."""
+			report.write_bytes(b"")
+			result = subprocess.run([driver, command, "--report", report, main, *args], capture_output=True, timeout=20)
+			if result.returncode != status:
+				# Keep unexpected compiler diagnostics visible in CI.
+				sys.exit(f"native_byte_lengths: unexpected result {result}")
+			return result.stdout, json.loads(report.read_bytes(), object_pairs_hook=unique)
+
+		raw, doc = run("inspect", "--json")
+		view = json.loads(raw, object_pairs_hook=unique)
+		items = {item["name"]: item for item in view["declarations"] if item["kind"] == "constant"}
+		if (view["sources"] != list(map(str, [main, part, leaf])) or items["File.Data"]["source"] != 2
+				or [entry["path"] for entry in doc["inputs"]] != list(map(str, [main, empty, part, asset, leaf]))):
+			# Embedded inputs precede both included files without consuming source IDs.
+			sys.exit(f"native_byte_lengths: unstable sources {view} {doc}")
+		for name, value in (("Empty", "0"), ("Size", "5"), ("Tag.Size", "4"), ("File.Size", "5")):
+			# Length constants must retain ordinary scalar inspection and extent semantics.
+			if items[name]["value"] != value or "bytes" in items[name]:
+				# A scalar spelling cannot expose the underlying payload.
+				sys.exit(f"native_byte_lengths: bad scalar {items[name]}")
+		ir, _ = run("expand")
+		if (b"%Packet = type { [5 x i8], [4 x i8] }" not in ir or b"%n = add i64 0, 5" not in ir
+				or b"[i64 5, i64 4, i64 0, i64 3, i64 0, i64 2, i64 3, i64 5]" not in ir
+				or b"@file = constant i64 5" not in ir or b"private unnamed_addr" in ir or b"&len" in ir):
+			# Neither direct nor named length-only references need backing arrays.
+			sys.exit(f"native_byte_lengths: unexpected expansion {ir!r}")
+		args = ("-o", output, "--depfile", deps)
+		run("build", *args)
+		subprocess.run([llvm / "lli", output], check=True, timeout=15)
+		before = output.read_bytes(), deps.read_bytes()
+		for expr, code, location in (
+				(b"&len(&Unknown)", "unknown_symbolic_literal", "&Unknown"),
+				(br'&len(&s"\q")', "invalid_string_escape", r'&s"\q"'),
+				(b"&len(&Size)", "invalid_constant_length", None),
+				(b"&len(&Bad)", "invalid_constant_length", None),
+				(b"&len([3 x i8])", "invalid_constant_length", None),
+				(b"&len(&Inline, &File.Data)", "invalid_constant_length", None),
+				(b"&len(&Inline) extra", "invalid_constant_length", None)):
+			# Even unused initializers must be validated before any output is published.
+			leaf.write_bytes(valid + b"&const Bad = " + expr + b"\n")
+			raw, failure = run("build", *args, status=1)
+			error = failure["diagnostics"][0]
+			if (raw or error["code"] != code or error["location"]["path"] != str(leaf)
+					or selected(leaf.read_bytes(), error["location"]) != (location or expr.decode())
+					or before != (output.read_bytes(), deps.read_bytes())):
+				# Recovery preserves original offsets and the last successful output pair.
+				sys.exit(f"native_byte_lengths: incorrect failure {expr} {error}")
+		leaf.write_bytes(valid + br'''@backing = constant ptr &embed z"data.bin"
+; Trigger a late error after an earlier operand requested backing storage.
+define i64 @late() {
+  &ret &len(&s"\q")
+}
+''')
+		raw, failed = run("expand", status=1)
+		error = failed["diagnostics"][0]
+		if (raw or error["code"] != "invalid_string_escape" or error["location"]["path"] != str(leaf)
+				or selected(leaf.read_bytes(), error["location"]) != r'&s"\q"'):
+			# Failed emission must discard the requested global and all earlier functions.
+			sys.exit(f"native_byte_lengths: leaked output or wrong location {raw} {error}")
+		leaf.write_bytes(valid)
+		asset.unlink()
+		_, missing = run("build", *args, status=1)
+		if (missing["sources_complete"] or missing["diagnostics"][0]["code"] != "unreadable_source"
+				or before != (output.read_bytes(), deps.read_bytes()) or list(work.glob(".xllc-*"))):
+			# Length-only requests still depend on readable files and clean failed workspaces.
+			sys.exit(f"native_byte_lengths: missing input {missing}")
+
+
 def native_named_bytes():
 	"""Check named byte operands across files, declaration order and backing lifetimes."""
 	driver = (build / "xllc").resolve()
@@ -6908,7 +7017,7 @@ def main():
 		generic_reserve, generic_locals, generic_receivers, generic_storage, erased_errors, generic_collections,
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
-			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
+			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
 			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_indirect, native_receivers, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,

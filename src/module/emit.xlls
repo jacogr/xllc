@@ -330,9 +330,9 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 				&if icmp eq ptr %owner, null { &ret @emit.unsupported(~scan.diagnostics, ~use) }
 				; Do not accidentally consume the following instruction as a type.
 				&if icmp ne i8 &(@path.follow(&~scan, true)), '(' {
-					; Length accepts only fixed arrays.
+					; Length accepts fixed arrays and known bytes.
 					&if @str.equal(%word, &s"&len") {
-						&ret @diagnostics.error(~scan.diagnostics, ~use, &s"invalid_len", &s"expected one length operand", &s"write &len(array) with a fixed array type or value")
+						&ret @diagnostics.error(~scan.diagnostics, ~use, &s"invalid_len", &s"expected one length operand", &s"write &len with a fixed array or known bytes")
 					}
 					; Identify the requested component in the correction.
 					&if @str.equal(%word, &s"&alignof") {

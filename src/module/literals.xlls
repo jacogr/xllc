@@ -217,6 +217,89 @@ define private i1 @literal.next(&ref %Arena ~arena, &unpack %Str %old, &ref %Str
 	&ret true
 }
 
+; Validate escapes before either type discovery or backing allocation.
+define internal i1 @literal.payload(&ref %Diagnostics ~items, %Span %site, &unpack %Str %word, &ref i64 ~len) {
+	%start = select i1 &(icmp eq i8 %word.data[1], '"'), i64 2, i64 3
+	%end = sub i64 %word.len, 1
+	%payload = @str.slice(%word, 0, %end)
+	~pos: i64 = %start
+	~len = 0
+	~byte: i8
+	; Each UTF-8 byte and each complete escape contribute exactly one byte.
+	&while icmp ult i64 ~pos, %end {
+		; Exclude the closing quote from a truncated hex escape.
+		&if !@lexical.byte(%payload, &~pos, &~byte) {
+			&ret @diagnostics.error(&~items, %site, &s"invalid_string_escape", &s"invalid string escape", &s"use two hexadecimal digits or a doubled backslash")
+		}
+		~len = add i64 ~len, 1
+	}
+	&ret true
+}
+
+; Format a count in arena storage so it survives subsequent parser scratch use.
+define private i1 @literal.unsigned(&ref %Arena ~arena, i64 ~number, &ref %Str ~out) {
+	~digits: ptr(i8) = @arena.alloc(&~arena, 20, 1)
+	; Twenty decimal digits cover the entire unsigned i64 range.
+	&try icmp ne ptr ~digits, null
+	~pos: i64 = 20
+	; Emit at least one digit, including for an empty payload.
+	&while true {
+		~pos = sub i64 ~pos, 1
+		~digits[~pos] = add i8 &(trunc i64 &(urem i64 ~number, 10) to i8), '0'
+		~number = udiv i64 ~number, 10
+		; The most significant digit completes the operand.
+		&if icmp eq i64 ~number, 0 { &break }
+	}
+	~out.data = &~digits[~pos]
+	~out.len = sub i64 20, ~pos
+	&ret true
+}
+
+; An empty result delegates non-byte operands to the ordinary array query.
+; An empty byte payload instead produces the single decimal digit zero.
+define internal i1 @literal.length(&ref %Type.Parser ~parser, &ref %Module ~module, &ref %Inputs ~files, %Span %range, &ref %Str ~out) {
+	~out = zeroinitializer
+	~parts: %Type.Parts
+	; Scan the bounded operand so extra tokens cannot become a valid prefix.
+	&try @type.parts(&~parser, %range, &~parts)
+	; Empty operands have no token to classify.
+	&if icmp eq i64 ~parts.len, 0 { &ret true }
+	%word = @span.bytes(~parser.sources, ~parts.first[0])
+	&unpack %word
+	; Only literal directives and symbolic names have an ampersand prefix.
+	&if icmp ne i8 %word.data[0], '&' { &ret true }
+	; A recorded request refers to the original snapshot, including trailing zeros.
+	&if @str.equal(%word, &s"&embed") {
+		%request = @literal.request(&~module, ~parts.first[0])
+		; A malformed expression cannot supply a known length.
+		&if icmp eq i64 %request, -1 { &ret true }
+		&ref ~use: %EmbedUse = &~files.embeds.data[%request]
+		; Reject trailing operands after the path.
+		&if icmp ne i64 ~use.site.end, ~parts.span.end { &ret true }
+		&ret @literal.unsigned(~parser.arena, ~files.data[~use.input].bytes.len, &~out)
+	}
+	; Both an inline string and a symbolic name are single scanner tokens.
+	&if icmp ne i64 ~parts.len, 1 { &ret true }
+	; Only byte literals combine the ampersand with a closing double quote.
+	&if icmp eq i8 %word.data[&(sub i64 %word.len, 1)], '"' {
+		~count: i64
+		; Decode escapes without assigning an asset slot or emitting storage.
+		&try @literal.payload(~parser.diagnostics, ~parts.span, %word, &~count)
+		&ret @literal.unsigned(~parser.arena, ~count, &~out)
+	}
+	%key = @str.slice(%word, 1, %word.len)
+	; Other directives remain available to the type parser.
+	&if !@literal.name(%key, true) { &ret true }
+	%id = @module.find_symbol(&~module, %key)
+	; Keep unknown names distinct from known scalar constants.
+	&if icmp eq i64 %id, -1 { &ret @literal.unknown(~parser.diagnostics, ~parts.span) }
+	%decl = ~module.symbols.data[%id].decl
+	&ref ~literal: %Literal = ~module.data[%decl].literal
+	; No scalar or enum member has a byte descriptor.
+	&if icmp eq ptr ~literal.bytes, null { &ret true }
+	&ret @literal.unsigned(~parser.arena, ~literal.bytes[].data.len, &~out)
+}
+
 ; Convert one decoded character to a decimal operand. Other literal spelling
 ; is already suitable for LLVM and can borrow the original source bytes.
 define internal i1 @literal.constant(&ref %Arena ~arena, &unpack %Str %value, &ref %Str ~out) {
@@ -235,21 +318,7 @@ define internal i1 @literal.constant(&ref %Arena ~arena, &unpack %Str %value, &r
 	&try @lexical.byte(%value, &~pos, &~byte)
 	; A second payload byte would not fit a character literal.
 	&try icmp eq i64 ~pos, &(sub i64 %value.len, 1)
-	~digits: ptr(i8) = @arena.alloc(&~arena, 3, 1)
-	; Three decimal digits suffice for an unsigned byte.
-	&try icmp ne ptr ~digits, null
-	~pos = 3
-	; Emit at least one digit, including for a zero character.
-	&while true {
-		~pos = sub i64 ~pos, 1
-		~digits[~pos] = add i8 &(urem i8 ~byte, 10), '0'
-		~byte = udiv i8 ~byte, 10
-		; The most significant digit completes the operand.
-		&if icmp eq i8 ~byte, 0 { &break }
-	}
-	~out.data = &~digits[~pos]
-	~out.len = sub i64 3, ~pos
-	&ret true
+	&ret @literal.unsigned(&~arena, &(zext i8 ~byte to i64), &~out)
 }
 
 ; Concatenate a qualified key once in storage that survives scanner cleanup.

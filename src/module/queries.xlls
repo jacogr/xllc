@@ -115,7 +115,7 @@ define private i1 @query.read(&ref %FunctionEmitter ~work, %Span %range, i1 %typ
 		&if and i1 &(icmp eq i8 %token.data[0], '&'), &(icmp eq i8 %token.data[&(sub i64 %token.len, 1)], '"') {
 			~length: i64
 			; Validate escapes without committing a literal global.
-			&try @constant.payload(&~work, ~parts.span, %token, &~length)
+			&try @literal.payload(~work.inputs.diagnostics, ~parts.span, %token, &~length)
 		}
 		~out = null
 		; Reuse literal widths, named constants and pointer annotations.
@@ -173,13 +173,22 @@ define internal i1 @query.layout(&ref %FunctionEmitter ~work, %Span %range, &ref
 	&ret @query.read(&~work, %range, true, null, &~out)
 }
 
-; A known array count is already resolved, including through aliases and fields.
-define internal i1 @query.length(&ref %FunctionEmitter ~work, &ref %Type ~typ, %Span %site, &unpack %Str %dest, &ref %Str ~out) {
-	; A pointer to an array must be explicitly dereferenced by its caller.
-	&if icmp ne i32 ~typ.kind, &Type.Array {
-		&ret @diagnostics.error(~work.inputs.diagnostics, %site, &s"invalid_length_type", &s"length requires a fixed array", &s"query an array, dereference a pointer to an array with [] or use an explicit length field")
+; Byte lengths and array extents share decimal lowering and SSA destinations.
+define internal i1 @query.length(&ref %FunctionEmitter ~work, %Span %range, %Span %site, &unpack %Str %dest, &ref %Str ~out) {
+	~parser: %Type.Parser = @type.init(~work.inputs.sources, ~work.inputs.diagnostics, &~work.arena)
+	; Known byte values need no type materialization or backing object.
+	&try @literal.length(&~parser, ~work.inputs.module, ~work.inputs.files, %range, &~out)
+	; Other operands must resolve to fixed arrays, including aliases and fields.
+	&if icmp eq i64 ~out.len, 0 {
+		~typ: ptr(%Type)
+		; Preserve path, type and index validation for array operands.
+		&try @query.layout(&~work, %range, &~typ)
+		; A pointer to an array must be explicitly dereferenced by its caller.
+		&if icmp ne i32 ~typ[].kind, &Type.Array {
+			&ret @diagnostics.error(~work.inputs.diagnostics, %site, &s"invalid_length_type", &s"length requires a fixed array or known bytes", &s"query an array, a byte literal or a named byte constant")
+		}
+		~out = ~typ[].sequence[].extent
 	}
-	~out = ~typ.sequence[].extent
 	; An inline count must not silently wrap when lowered to i64.
 	&if !@literal.fits(&~work.arena, ~out, &s"i64") {
 		&ret @diagnostics.error(~work.inputs.diagnostics, %site, &s"length_overflow", &s"array length does not fit i64", &s"use a fixed count representable in 64 bits")
