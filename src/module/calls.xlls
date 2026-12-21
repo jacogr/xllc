@@ -527,6 +527,7 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 	~call = zeroinitializer
 	~call.site = %site
 	~head: %Span = ~parts.first[0]
+	~selected: ptr(%Decl) = null
 	; Resolve only a final operation in managed operand position.
 	&if @receiver.syntax(&~work, &~parts) {
 		; Select the canonical owner without emitting loads or index effects.
@@ -536,8 +537,16 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 		%extra = zext i1 %explicit to i64
 		; Direct calls have a single global name before their groups.
 		&if icmp ne i64 ~parts.len, &(add i64 %extra, 2) { &ret @emit.unsupported(~work.inputs.diagnostics, %site) }
-		~call.name = @span.bytes(~work.inputs.sources, ~head)
-		~call.fn = @module.find_function(~work.inputs.module, ~call.name)
+		~selected = @module.target(~work.inputs.module, ~head)
+		; Qualified aliases carry an exact physical name and signature.
+		&if icmp ne ptr ~selected, null {
+			~call.name = ~selected[].name
+			~call.fn = ~selected[].function
+		} &else {
+			; A selected import never grants unqualified shorthand access.
+			~call.name = @span.bytes(~work.inputs.sources, ~head)
+			~call.fn = @module.local_function(~work.inputs.module, ~call.name)
+		}
 		; Forward calls have already been indexed, including external declarations.
 		&if icmp eq ptr ~call.fn, null {
 			&ret @diagnostics.error(~work.inputs.diagnostics, ~head, &s"unknown_function", &s"unknown shorthand call target", &s"declare or define the function, or use an explicit LLVM call")
@@ -545,8 +554,14 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 	}
 	~fn: ptr(%Function) = ~call.fn
 	%decl = ~work.inputs.module[].data[~fn[].decl].name_span
-	; Reject quoted aliases of an eligible unquoted declaration too.
-	&if or i1 &(xor i1 ~fn[].eligible, true), &(icmp eq i8 ~call.name.data[1], '"') {
+	; A validated alias can select a quoted physical name with an ordinary ABI.
+	~allowed: i1 = ~fn[].ordinary_abi
+	; Preserve the existing name restrictions for unqualified calls.
+	&if icmp eq ptr ~selected, null {
+		~allowed = and i1 ~fn[].eligible, &(icmp ne i8 ~call.name.data[1], '"')
+	}
+	; Raw ABI calls still require explicit LLVM argument and result types.
+	&if !~allowed {
 		&ret @call.error(&~work, ~head, %decl, &s"ineligible_call", &s"cannot reproduce this call interface in shorthand", &s"use a native LLVM call with its full ABI")
 	}
 	&ref ~env: %Substitution = &~call.env

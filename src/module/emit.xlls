@@ -315,6 +315,14 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 			; Replacement bytes are never fed back through the scanner.
 			&try @edits.replace(&~edits, ~use, ~literal)
 		}
+		; Replace only a qualified identifier, preserving native arguments and attributes.
+		&if icmp ne i64 ~token.split, 0 {
+			~target: ptr(%Decl) = @module.target(~ctx.module, ~token.span)
+			; Every qualified site must have survived resolution before staging.
+			&try icmp ne ptr ~target, null
+			; Stage in the same order as other mapped instruction edits.
+			&try @edits.replace(&~edits, ~token.span, ~target[].name)
+		}
 		; Mutable storage requires a function instruction.
 		&if icmp eq i8 %byte, '~' { &ret @emit.unsupported(~scan.diagnostics, ~token.span) }
 		; Track the vscale x prefix even outside function instructions.
@@ -633,12 +641,29 @@ define private i1 @emit.item(&ref %ModuleEmitter ~parent, &ref %Decl ~item, ptr(
 	&ret or i1 ~ok, &(icmp ugt i64 ~parent.inputs.diagnostics[].len, %before)
 }
 
+; Erase only collected registration spans, keeping surrounding trivia mapped.
+define private i1 @emit.gap(&ref %ModuleEmitter ~out, %Span ~gap, &ref ptr(%Registration) ~next) {
+	%end = ~gap.end
+	; Fragment order bounds each registration to this gap or a later one.
+	&while icmp ne ptr ~next, null {
+		; Offsets are comparable only within one physical file.
+		&if icmp ne i32 ~next[].site.file, ~gap.file { &break }
+		; A later import can follow another declaration in this source.
+		&if icmp uge i64 ~next[].site.start, %end { &break }
+		~gap.end = ~next[].site.start
+		; Preserve every ordinary byte before the directive.
+		&try @emit.span(&~out.inputs, &~out.output, ~gap, null, null)
+		~gap.start = ~next[].site.end
+		~next = ~next[].next
+	}
+	~gap.end = %end
+	&ret @emit.span(&~out.inputs, &~out.output, ~gap, null, null)
+}
+
 ; Advance both cursors in include order, preserving gaps after failed items.
 define internal i1 @emit.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
-	; Until physical activation is available, never emit unresolved import syntax.
-	&if icmp ne ptr ~ctx.imports.first, null {
-		&ret @diagnostics.error(&~ctx.diagnostics, ~ctx.imports.first[].site, &s"import_expansion_unavailable", &s"import expansion is not yet supported", &s"use inspect to validate imports or write explicit LLVM declarations")
-	}
+	%ordinary = sub i64 ~ctx.module.len, ~ctx.module.imported
+	~next: ptr(%Registration) = ~ctx.imports.first
 	~out.inputs.module = &~ctx.module
 	; Reserve backing slots before workers can stage operands.
 	&try @asset.prepare(&~out, &~ctx.inputs)
@@ -651,7 +676,7 @@ define internal i1 @emit.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 		~gap: %Span = ~ctx.fragments.data[~part]
 		%end = ~gap.end
 		; Each declaration belongs wholly to one fragment.
-		&while icmp ult i64 ~i, ~ctx.module.len {
+		&while icmp ult i64 ~i, %ordinary {
 			&ref ~item: %Decl = &~ctx.module.data[~i]
 			; Source offsets from different files cannot be compared.
 			&if icmp ne i32 ~item.full.file, ~gap.file { &break }
@@ -670,12 +695,12 @@ define internal i1 @emit.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 			&if icmp ne ptr ~scope, null {
 				~gap.end = ~scope[].site.start
 				; Leave unrelated native operands in the ordinary token stream.
-				&try @emit.span(&~out.inputs, &~out.output, ~gap, null, null)
+				&try @emit.gap(&~out, ~gap, &~next)
 				~gap.start = ~scope[].site.end
 				~gap.end = ~item.full.start
 			}
 			; Preserve raw LLVM and trivia before this declaration.
-			&try @emit.span(&~out.inputs, &~out.output, ~gap, null, null)
+			&try @emit.gap(&~out, ~gap, &~next)
 			; A fatal failure leaves the staged module unpublished.
 			&try @emit.item(&~out, &~item, ~ctx.snapshot)
 			~gap.start = ~item.full.end
@@ -683,13 +708,28 @@ define internal i1 @emit.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 		}
 		~gap.end = %end
 		; Copy even fragments that consist entirely of comments or metadata.
-		&try @emit.span(&~out.inputs, &~out.output, ~gap, null, null)
+		&try @emit.gap(&~out, ~gap, &~next)
 		~part = add i64 ~part, 1
 	}
 	; Recovery collects errors but never authorizes publication.
 	&try icmp eq i64 ~ctx.diagnostics.len, 0
-	; Every indexed declaration must belong to a consumed fragment.
-	&try icmp eq i64 ~i, ~ctx.module.len
+	; Every ordinary declaration must belong to a consumed fragment.
+	&try icmp eq i64 ~i, %ordinary
+	; No registration may escape its original gap.
+	&try icmp eq ptr ~next, null
+	; Imported headers already contain native LLVM with exact catalogue locations.
+	&while icmp ult i64 ~i, ~ctx.module.len {
+		; Separate even a trailing unterminated source comment from the declaration.
+		&try @section.synthetic(&~out.output, &s"\0A")
+		; Emit each selected physical interface once in first-use order.
+		&try @section.source(&~out.output, &~ctx.sources, ~ctx.module.data[~i].header)
+		~i = add i64 ~i, 1
+	}
+	; Keep the final declaration terminated without changing import-free output.
+	&if icmp ne i64 ~ctx.module.imported, 0 {
+		; This newline has no authored source location.
+		&try @section.synthetic(&~out.output, &s"\0A")
+	}
 	; Only committed copies require an intrinsic declaration.
 	&if ~out.needs_memmove {
 		; The decoded module index also covers quoted and later native declarations.

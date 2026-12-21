@@ -104,10 +104,66 @@ define private i1 @imports.lookup(&ref %Context ~ctx, &ref %Qualified ~use) {
 	&ret true
 }
 
+; Match the entire ordinary contract, including linkage and raw ABI restrictions.
+define private i1 @imports.accepts(&ref %Decl ~item, &ref %Function ~expected) {
+	; Storage, aliases and indirect functions cannot satisfy a prototype.
+	&try icmp eq i32 ~item.kind, &Decl.Function
+	&ref ~fn: %Function = ~item.function
+	; A local implementation is unrelated to the requested external symbol.
+	&try @str.equal(~fn.linkage, &s"external")
+	; Unsupported calling conventions and attributes cannot be reproduced safely.
+	&try ~fn.plain_signature
+	; Never erase managed annotation or binding differences at a foreign boundary.
+	&try xor i1 ~fn.header_rewrite, true
+	&ret @resolve.same(&~fn, &~expected)
+}
+
+; Select one physical declaration per symbol, in qualified first-use order.
+define private i1 @imports.activate(&ref %Context ~ctx, &ref %Qualified ~use) {
+	&ref ~match: %Match = ~use.matches
+	&ref ~source: %Decl = &~match.registration[].provider[].module.data[~match.decl]
+	~id: i64 = @module.find(&~ctx.module, ~source.name)
+	; Append only symbols missing from the completed ordinary declaration table.
+	&if icmp eq i64 ~id, -1 {
+		~id = ~ctx.module.len
+		; Preserve catalogue header bytes and origin, with a module-local function ID.
+		&try @module.add(&~ctx.module, &~ctx.arena, &Decl.Function, ~source.name, ~source.name_span, ~source.full, ~source.header, zeroinitializer)
+		~ctx.module.data[~id].function[] = ~source.function[]
+		~ctx.module.data[~id].function[].decl = ~id
+		~ctx.module.imported = add i64 ~ctx.module.imported, 1
+		; Generated globals must avoid selected physical names too.
+		@lexical.prefix(~source.name, 1, &s".xllc", false, &~ctx.module.global_depth)
+	} &else {
+		~i: i64 = ~id
+		%ordinary = sub i64 ~ctx.module.len, ~ctx.module.imported
+		%limit = select i1 &(icmp ult i64 ~id, %ordinary), i64 %ordinary, i64 &(add i64 ~id, 1)
+		; Check later prototypes and definitions sharing the same decoded identity.
+		&while icmp ult i64 ~i, %limit {
+			&ref ~item: %Decl = &~ctx.module.data[~i]
+			%first = icmp eq i64 ~i, ~id
+			~i = add i64 ~i, 1
+			; A later occurrence refers back to the first indexed declaration.
+			&if or i1 %first, &(icmp eq i64 ~item.previous, ~id) {
+				; The conflicting module declaration and catalogue may be in different files.
+				&if !@imports.accepts(&~item, ~source.function) {
+					&ret @resolve.conflict(&~ctx.diagnostics, ~source.name_span, ~item.name_span, &s"conflicting_import", &s"incompatible imported symbol", &s"match the external function signature and linkage or choose a different physical symbol")
+				}
+			}
+		}
+	}
+	~previous: i64
+	; Index the exact occurrence so a sibling can bind the same spelling differently.
+	&ret @index.insert(&~ctx.module.qualified, @module.site_key(&~use.location, ~use.site), ~id, &~previous)
+}
+
 ; Resolve after ordinary collection and before consumers enter pass two.
 define internal i1 @imports.resolve(&ref %Context ~ctx) {
-	; The ordinary interface remains independent of all catalogue members.
-	&try @module.resolve(&~ctx)
+	; Reject qualified declarations before lookup, activation or substitution.
+	&if icmp ne i64 ~ctx.imports.invalid.end, 0 {
+		&ret @diagnostics.error(&~ctx.diagnostics, ~ctx.imports.invalid, &s"qualified_declaration", &s"qualified name in declaration", &s"declare or define a physical LLVM name and use qualified names only as operands")
+	}
+	; Resolve existing prototypes independently of private catalogue records.
+	&try @module.interfaces(&~ctx)
 	~row: ptr(%Registration) = ~ctx.imports.first
 	; Load even unused providers so a broken registration cannot escape inspection.
 	&while icmp ne ptr ~row, null {
@@ -128,5 +184,13 @@ define internal i1 @imports.resolve(&ref %Context ~ctx) {
 		&try @imports.lookup(&~ctx, ~use)
 		~use = ~use[].next
 	}
+	~use = ~ctx.imports.uses
+	; No selected symbol reaches the ordinary index until all uses resolve.
+	&while icmp ne ptr ~use, null {
+		; An incompatible physical name aborts before any emission.
+		&try @imports.activate(&~ctx, ~use)
+		~use = ~use[].next
+	}
+	~ctx.module.resolved = true
 	&ret true
 }

@@ -991,6 +991,107 @@ def native_index():
 	run_example("native_index", 0, "tests/native", stderr=b"")
 
 
+def native_import_calls():
+	"""Verify selected declarations, mapped operands and execution through the host ABI."""
+	driver = build / "xllc"
+	probe = Path("tests/native/import_calls.xlls")
+	env = dict(os.environ, XLLC_BINDINGS_DIR=str(Path("tests/fixtures/bindings").resolve()))
+	clang = shlex.split(os.environ.get("CLANG") or str(llvm / "clang"))
+	link = clang + shlex.split(os.environ.get("LDFLAGS", ""))
+	with tempfile.TemporaryDirectory(dir=build, prefix="import calls ") as folder:
+		work = Path(folder).resolve()
+
+		def expand(path):
+			"""Return exact expanded bytes so every untouched source gap is testable."""
+			return subprocess.run([driver, "expand", path], env=env, capture_output=True, check=True, timeout=15).stdout
+
+		ir = expand(probe)
+		expected = [b"declare ptr @malloc(i64)", b"declare i64 @strlen(ptr)", b"declare void @free(ptr)", b"declare i32 @printf(ptr, ...)"]
+		if [line for line in ir.splitlines() if line.startswith(b"declare ")] != expected or b"::" in ir or b"&import" in ir:
+			# One declaration per used physical name, in use order including the child.
+			sys.exit(f"native_import_calls: unexpected activation {ir!r}")
+		for operand in (b"@length = global ptr @strlen", b"@callback = global ptr @malloc", b"call ptr %fn(i64 8)",
+				b"call i32 (ptr, ...) @printf(ptr @format, i32 42)"):
+			# A generated wrapper or rewritten call argument would change the native operand.
+			if operand not in ir:
+				# Report the precise identity that failed to survive lowering.
+				sys.exit(f"native_import_calls: missing {operand!r}")
+		bc = work / "host.bc"
+		app = work / "host"
+		subprocess.run([driver, "build", probe, "-o", bc], env=env, check=True, timeout=30)
+		subprocess.run([*link, bc, "-o", app], check=True, timeout=30)
+		run = subprocess.run([app], capture_output=True, timeout=10)
+		if run.returncode or run.stdout != b"42\n" or run.stderr:
+			# Both direct and indirect allocations must succeed before printf runs.
+			sys.exit(f"native_import_calls: host execution {run}")
+
+		api = work / "api.xlls"
+		api.write_text("declare i32 @test(i32)\ndeclare void @unused()\n")
+		root = work / "main.xlls"
+		registration = '&import "api.xlls" as api'
+		callback = "@cb = global ptr @api::test\n"
+		raw = '; @api::test\n@"api::test" = global i32 1\n@api.test = global i32 2\n'
+		for existing in ("declare i32 @test(i32)", 'declare ccc i32 @"test"(i32)', "define i32 @test(i32 %a) { ret i32 %a }"):
+			# A compatible explicit symbol can appear after its qualified reference.
+			root.write_text(registration + " ; keep\n" + raw + callback + existing + "\n")
+			name = '@"test"' if '"' in existing else "@test"
+			expected_ir = " ; keep\n" + raw + callback.replace("@api::test", name) + existing + "\n"
+			if expand(root) != expected_ir.encode():
+				# Only the registered directive and the qualified operand may change.
+				sys.exit(f"native_import_calls: changed native bytes for {existing}")
+			subprocess.run([driver, "check", root], check=True, timeout=15)
+		root.write_text(registration + "\n@test = global i32 1\n")
+		if expand(root) != b"\n@test = global i32 1\n":
+			# An unused provider cannot reserve a physical name or emit declarations.
+			sys.exit("native_import_calls: unused provider activated")
+		for invalid in ("@api::test = global i32 1", "declare i32 @api::test(i32)", "define i32 @api::test(i32 %x) { ret i32 %x }"):
+			# A qualified declaration must fail even when the requested export exists.
+			root.write_text(registration + "\n" + invalid + "\n" + callback)
+			error = inspect_json(root, 1)["diagnostics"][0]
+			if error["code"] != "qualified_declaration" or selected(root.read_bytes(), error["location"]) != "@api::test" or error["location"]["line"] != 2:
+				# The valid callback is a separate occurrence on the next line.
+				sys.exit(f"native_import_calls: declaration position {error}")
+		for conflict in ("@test = global i32 1", "declare void @test(i32)", "declare i32 @test(i64)",
+				"declare i32 @test(i32, ...)", "declare fastcc i32 @test(i32)", "declare i32 @test(i32 signext)",
+				"declare i32 @test(i32) nounwind", "define internal i32 @test(i32 %x) { ret i32 %x }"):
+			# Occupied symbols and uncertain ABI compatibility need both physical origins.
+			root.write_text(registration + "\n" + conflict + "\n" + callback)
+			error = inspect_json(root, 1)["diagnostics"][0]
+			if error["code"] != "conflicting_import" or error["location"]["path"] != str(api) or error["related"]["location"]["path"] != str(root):
+				# A later LLVM error would lose one of the declarations.
+				sys.exit(f"native_import_calls: conflict {conflict} gave {error}")
+		root.write_text(registration + "\n" + callback + "define i32 @use() {\n  &ret @test(1)\n}\n")
+		result = subprocess.run([driver, "expand", root], capture_output=True, timeout=15)
+		if result.returncode != 1 or b"error[unknown_function]" not in result.stderr:
+			# Activation cannot authorize an unqualified shorthand call.
+			sys.exit(f"native_import_calls: implicit lookup {result}")
+		second = work / "second.xlls"
+		child = work / "child.xlls"
+		second.write_text("declare i32 @other(i32)\n&export @other as @test\n")
+		child.write_text('&import "second.xlls" as api\n@child = global ptr @api::test\n')
+		root.write_text(registration + '\n&include "child.xlls"\n' + callback)
+		independent = expand(root)
+		if b"@child = global ptr @other" not in independent or b"@cb = global ptr @test" not in independent:
+			# A spelling alone cannot select a physical function across source files.
+			sys.exit(f"native_import_calls: wrong source binding {independent}")
+		second.write_text("declare i32 @test(i64)\n")
+		error = inspect_json(root, 1)["diagnostics"][0]
+		if error["code"] != "conflicting_import" or error["related"]["location"]["path"] != str(second):
+			# Separate namespaces still share one physical LLVM module.
+			sys.exit(f"native_import_calls: cross-provider mismatch {error}")
+		root.write_text(registration + "\n@cb = global i32 @api::test\n")
+		error = report(subprocess.run([driver, "check", root, "--json"], capture_output=True, timeout=20), 1)["diagnostics"][0]
+		if error["code"] != "llvm_rejected_ir" or selected(root.read_bytes(), error["location"]) != "@api::test":
+			# LLVM sees the shorter physical identifier, while the user sees the full use.
+			sys.exit(f"native_import_calls: mapped LLVM diagnostic {error}")
+		api.write_text('declare i32 @"name.with.dot"(i32)\n&export @name.with.dot as @test\n')
+		root.write_text(registration + "\ndefine i32 @use() {\n  &ret @api::test(3)\n}\n")
+		if b'call i32 @"name.with.dot"(i32 3)' not in expand(root):
+			# An exposed alias can select a quoted physical callee without mangling.
+			sys.exit("native_import_calls: quoted physical name lost")
+		subprocess.run([driver, "check", root], check=True, timeout=15)
+
+
 def native_imports():
 	"""Check file-local imports and pass-one discovery outside the repository cwd."""
 	driver = (build / "xllc").resolve()
@@ -1028,8 +1129,8 @@ def native_imports():
 				capture_output=True, timeout=15), status)
 
 		doc = inspect_file(0)
-		if [item["name"] for item in doc["declarations"]] != ["@release", "@header", "@allocate", "@text", "@libc.free", '@"ignored::quoted"']:
-			# Imported names must not enter the ordinary inspection table.
+		if [item["name"] for item in doc["declarations"]] != ["@release", "@header", "@allocate", "@text", "@libc.free", '@"ignored::quoted"', "@free", "@strlen", "@malloc"]:
+			# Only selected physical names follow the ordinary declarations.
 			sys.exit(f"native_imports: unexpected declarations {doc}")
 		for label, compiler in (("bootstrap", [sys.executable, bootstrap]), ("native", [driver])):
 			# Check resolved matches through internal records rather than extending inspect.
@@ -1038,12 +1139,10 @@ def native_imports():
 			subprocess.run([*compiler, "build", "tests/native/imports.xlls", "-o", bc], check=True, timeout=30)
 			subprocess.run([*link, bc, "-o", app], check=True, timeout=30)
 			subprocess.run([app, root, str(headers) + "/"], check=True, cwd=work, env=env, timeout=15)
-		output = work / "keep.ll"
-		output.write_text("unchanged")
-		result = subprocess.run([driver, "expand", root, "-o", output], cwd=work, env=configured, capture_output=True, timeout=15)
-		if result.returncode != 1 or b"error[import_expansion_unavailable]" not in result.stderr or output.read_text() != "unchanged":
-			# Until C3 the emitter cannot safely copy an unresolved import into LLVM.
-			sys.exit(f"native_imports: premature expansion {result}")
+		result = subprocess.run([driver, "expand", root], cwd=work, env=configured, capture_output=True, check=True, timeout=15)
+		if b"prefix ptr @strlen" not in result.stdout or ordinary.encode() not in result.stdout:
+			# Header references change while quoted and dotted native spellings survive.
+			sys.exit(f"native_imports: unexpected expansion {result}")
 		for environment in (env, dict(env, XLLC_BINDINGS_DIR="relative")):
 			# Missing and cwd-relative provider roots both need a located correction.
 			error = inspect_file(1, environment)["diagnostics"][0]
@@ -6150,7 +6249,7 @@ def main():
 		generic_reserve, generic_locals, generic_receivers, generic_storage, erased_errors, generic_collections,
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
-			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
+			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
 			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_indirect, native_receivers, native_typed_operands, native_inferred_bindings, native_nested_inference, native_local_queries, native_local_aliases, native_allocation,

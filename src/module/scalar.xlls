@@ -39,6 +39,12 @@
 ; no evidence and must remain legal even without a definition table entry.
 define internal i1 @value.direct(&ref %FunctionEmitter ~work, %Span %site, &unpack %Str %word, &ref %Value ~out) {
 	~out.value = %word
+	; A qualified address is a value even without an argument group.
+	&if icmp eq i8 %word.data[0], '@' {
+		~target: ptr(%Decl) = @module.target(~work.inputs.module, %site)
+		; Ordinary LLVM addresses keep their authored spelling.
+		&if icmp ne ptr ~target, null { ~out.value = ~target[].name }
+	}
 	; Null is an opaque pointer compatible with any top-level pointer annotation.
 	&if @str.equal(%word, &s"null") {
 		~out.type = @arena.alloc(&~work.arena, 1, &sizeof(%Type))

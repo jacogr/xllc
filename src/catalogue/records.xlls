@@ -16,9 +16,9 @@
 }
 ; Every compatible provider remains reachable in local registration order.
 %Match = &type { registration: ptr(%Registration), decl: i64, next: ptr(%Match) }
-%Qualified = &type { site: %Span, namespace: %Str, key: %Str, matches: ptr(%Match), next: ptr(%Qualified) }
+%Qualified = &type { location: %SiteKey, site: %Span, namespace: %Str, key: %Str, matches: ptr(%Match), next: ptr(%Qualified) }
 %Imports = &type {
-	cache: %Catalogues, directory: %Str, first: ptr(%Registration), last: ptr(%Registration),
+	cache: %Catalogues, invalid: %Span, directory: %Str, first: ptr(%Registration), last: ptr(%Registration),
 	uses: ptr(%Qualified), tail: ptr(%Qualified)
 }
 

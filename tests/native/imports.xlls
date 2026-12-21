@@ -45,8 +45,9 @@ define private i1 @probe.imports(&ref %Context ~ctx, %Str %path) {
 	&try icmp eq ptr ~use[].matches[].registration[].provider, ~first[].registration[].provider
 	; Exactly three uses were present.
 	&try icmp eq ptr ~use[].next, null
-	; Resolution cannot activate even a referenced symbol in C2b.
-	&ret icmp eq i64 &(@module.find(&~ctx.module, &s"@free")), -1
+	; Only the three selected functions entered the module.
+	&try icmp eq i64 ~ctx.module.imported, 3
+	&ret icmp eq i64 &(@module.find(&~ctx.module, &s"@strcmp")), -1
 }
 
 ; Borrow the fixture path and explicit provider directory until context teardown.

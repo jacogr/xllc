@@ -105,7 +105,7 @@ define internal i1 @lexical.name_byte(%Str %text, &ref i64 ~pos, &ref i8 ~byte) 
 
 ; Compare only the decoded prefix. Malformed or unrelated names do not
 ; require expression validation or a materialized copy of the identifier.
-define private void @lexical.prefix(%Str %name, i64 ~pos, &unpack %Str %prefix, i1 %derived, &ref i64 ~depth) {
+define internal void @lexical.prefix(%Str %name, i64 ~pos, &unpack %Str %prefix, i1 %derived, &ref i64 ~depth) {
 	&unpack %Str %name
 	; Skip a quoted spelling's opening quote after the optional sigil.
 	&if icmp ult i64 ~pos, %name.len {

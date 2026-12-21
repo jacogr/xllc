@@ -130,7 +130,7 @@ define internal i1 @receiver.select(&ref %FunctionEmitter ~work, &ref %Type.Part
 	}
 	; Retain the selected name across nested argument discovery.
 	&try @receiver.name(&~work, ~owner, ~receiver.operation, &~call.name)
-	~call.fn = @module.find_function(~work.inputs.module, ~call.name)
+	~call.fn = @module.local_function(~work.inputs.module, ~call.name)
 	; A missing target never triggers a search through other namespaces.
 	&if icmp eq ptr ~call.fn, null {
 		&ret @diagnostics.error(~work.inputs.diagnostics, ~receiver.operation, &s"unknown_receiver_operation", &s"unknown receiver operation", &s"declare the operation under the lowercase type name or use a direct call")

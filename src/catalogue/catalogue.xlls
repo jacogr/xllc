@@ -52,6 +52,10 @@ define private i1 @catalogue.fragment(&ref %Context ~ctx, &ref %Scanner ~scan, &
 			&try @scanner.step(&~scan, false, &~head.full, &~token)
 			; Complete the current item before reading another statement.
 			&if icmp eq i32 ~token.kind, &Token.Eof { &break }
+			; Catalogue declarations and mappings require physical LLVM names.
+			&if icmp ne i64 ~token.split, 0 {
+				&ret @diagnostics.error(&~ctx.diagnostics, ~token.span, &s"invalid_catalogue_item", &s"qualified name in catalogue", &s"use a physical LLVM symbol")
+			}
 			@collect.observe(&~ctx, &~head, &~scan, ~token)
 		}
 		; Empty trailing trivia contributes no declarations.

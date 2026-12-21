@@ -10,7 +10,7 @@
 
 ; Tokens borrow original spellings through absolute, half-open byte spans.
 &enum Token { Eof, Word, QuotedName, String, ByteString, Character, Comment, Newline, Open, Close, Punctuation }
-%Token = &type { kind: i32, span: %Span }
+%Token = &type { kind: i32, span: %Span, split: i64 }
 %Scanner.Delimiter = &type { span: %Span, expected: i8 }
 %Scanner = &type {
 	data: ptr(i8), file: i32, pos: i64, end: i64,
@@ -155,6 +155,17 @@ define private i1 @scanner.quote(&ref %Scanner ~scan, &ref %Token ~token, i8 %qu
 	&ret @scanner.fail(&~scan, ~token.span, &s"unterminated_quoted_text", &s"unterminated quoted text", &s"add the matching closing quote")
 }
 
+; Keep qualification punctuation local to the scanner.
+define internal i64 @scanner.separator(&ref %Scanner ~scan, i64 %pos) {
+	; Both bytes must be adjacent and inside this fragment.
+	&if icmp ult i64 &(sub i64 ~scan.end, %pos), 2 { &ret 0 }
+	; A single colon has other uses in native source.
+	&if icmp ne i8 ~scan.data[%pos], ':' { &ret 0 }
+	; Require the complete separator before interpreting a global as qualified.
+	&if icmp ne i8 ~scan.data[&(add i64 %pos, 1)], ':' { &ret 0 }
+	&ret 2
+}
+
 ; Consume a word or sigil-prefixed spelling after its first byte. Keep brackets
 ; separate even when attached to a name, as in a switch's default label.
 define private i1 @scanner.name(&ref %Scanner ~scan, &ref %Token ~token, i8 %first) {
@@ -171,6 +182,22 @@ define private i1 @scanner.name(&ref %Scanner ~scan, &ref %Token ~token, i8 %fir
 			&if icmp ne i64 &(@str.find_byte(&s".$-", %byte)), -1 { &break }
 		}
 		~scan.pos = add i64 ~scan.pos, 1
+	}
+	; A qualified global is one operand in argument lists and native instructions.
+	&if icmp eq i8 %first, '@' {
+		%width = @scanner.separator(&~scan, ~scan.pos)
+		; Retain the component boundary for pass-one validation.
+		&if icmp ne i64 %width, 0 {
+			~token.split = ~scan.pos
+			~scan.pos = add i64 ~scan.pos, %width
+			; Bound invalid punctuation like dots as part of the attempted identifier.
+			&while icmp ult i64 ~scan.pos, ~scan.end {
+				; The next delimiter belongs to the enclosing expression.
+				&if !@scanner.word(~scan.data[~scan.pos]) { &break }
+				~scan.pos = add i64 ~scan.pos, 1
+			}
+			&ret true
+		}
 	}
 	; Never look beyond the range to attach a quoted suffix.
 	&if icmp eq i64 ~scan.pos, ~scan.end { &ret true }
@@ -248,6 +275,7 @@ define internal i1 @scanner.next(&ref %Scanner ~scan, &ref %Token ~token) {
 		&if icmp eq i64 &(@str.find_byte(&s" \09\0D\0B\0C", ~scan.data[~scan.pos])), -1 { &break }
 		~scan.pos = add i64 ~scan.pos, 1
 	}
+	~token.split = 0
 	~token.span.file = ~scan.file
 	~token.span.start = ~scan.pos
 	~token.span.end = ~scan.pos
