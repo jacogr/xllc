@@ -112,7 +112,7 @@ Keep the existing Make entry points and test harness. Check the intended target 
 | [P2](https://github.com/jacogr/xllc/issues/194) | [L7c](https://github.com/jacogr/xllc/issues/149) | Construct directly into independent destinations. Retain conservative copies for existing or exposed storage. Check source mutation, nested calls and aliasing. Prefer measurement after R4. |
 | [P3](https://github.com/jacogr/xllc/issues/195) | [L10b](https://github.com/jacogr/xllc/issues/160), [P2](https://github.com/jacogr/xllc/issues/194) | Forward compatible fallible return slots. Test rejection, cleanup order, output independence and successful publication. Prefer measurement after R5 or use an equivalent scanner fixture. |
 | [P4](https://github.com/jacogr/xllc/issues/338) | [Y8](https://github.com/jacogr/xllc/issues/296) | Share cleanup-free native `&try` failure returns per function. Can proceed alongside M. |
-| [P5](https://github.com/jacogr/xllc/issues/339) | P4 and the [R7 review](https://github.com/jacogr/xllc/issues/203) | Pilot reuse of already emitted ordinary cleanup tails (Level 1.5). Record the R7 decision before starting. |
+| [P5](https://github.com/jacogr/xllc/issues/339) | P4 and the [R7 review](https://github.com/jacogr/xllc/issues/203) | Deferred after the [Level 1.5 pilot](p5-cleanup-tails.md). Retain P4 until real code has repeated failure exits with active cleanup. |
 
 ### Shared failure returns
 
@@ -122,11 +122,11 @@ Keep the Python translator and the bounded [R7 pilot](#compiler-adoption-r) unch
 
 A pre-Y6 native scratch comparison on the same 98-source input removed 1,267 labels across 294 functions (9,665 → 8,398) and 2,534 source mappings. Text IR fell from 2,968,718 to 2,934,732 bytes. On Apple Silicon the unoptimized object’s `__TEXT` fell 5.37% with LLVM 16 and 5.57% with LLVM 22. At `-O2` the difference was zero and eight bytes respectively. Timings showed no clear speedup. Repeat on current sources using the [measurement contract](driver.md#statistics-and-measurement), including bitcode size and clean reproduction. These figures are observations, not thresholds. The [matched P4 measurements](p4-failure-returns.md) record the post-R7 comparison.
 
-**P5.** Cache a failure label on the top ordinary registration only when an exit needs that stack. Reuse an existing block for an identical stack. On a miss emit newer calls inline, newest first, until a compatible previously emitted tail can be reached by a branch. If none exists, finish the failure inline. Preserve captured bindings, evaluation at exit and SSA dominance. Keep ownership-sensitive chains and uncertain cases inline.
+**P5 (deferred).** The [pilot report](p5-cleanup-tails.md) records the measurements and revisit trigger. The proposed algorithm would cache a failure label on the top ordinary registration only when an exit needs that stack. Reuse an existing block for an identical stack. On a miss emit newer calls inline, newest first, until a compatible previously emitted tail can be reached by a branch. If none exists, finish the failure inline. Preserve captured bindings, evaluation at exit and SSA dominance. Keep ownership-sensitive chains and uncertain cases inline.
 
 For example, after a failure path for A exists, registering B then C and propagating again emits C and B together before jumping to A. If the first failure occurs with all three active, emit C, B and A together. Neither case needs a separate B block. Verify both orders, repeated exits, exactly-once cleanup and a failure before any registration. Compare against P4 alone using a cleanup-heavy fixture and compiler workloads. Record static calls, labels, branches, mappings, output sizes and timings. Keep the simpler version if the evidence is weak.
 
-Full Level 2 would generate a separate reusable block for every registration, even on a single exit. Leave it unscheduled pending evidence from P5.
+Full Level 2 would generate a separate reusable block for every registration, even on a single exit. It remains unscheduled after the P5 review.
 
 ## Native driver
 
