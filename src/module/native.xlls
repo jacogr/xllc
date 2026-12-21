@@ -1,0 +1,166 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "access.xlls"
+&include "emitter.xlls"
+&include "path.xlls"
+
+; Keep only collisions with inaccessible types. A local marker is permanent
+; for this function, even when a phi operand precedes its definition.
+%NativeName = &type { id: i64, site: %Span, local: i1, next: ptr(%NativeName) }
+
+; Qualified and selected operands have already passed provider lookup.
+define internal i1 @native.global(&ref %Emission ~ctx, %Span %site, %Str %word) {
+	; Provider-local prototype activations also retain an exact site binding.
+	&if icmp ne i64 &(@module.reference(~ctx/module, %site, %word)), -1 { &ret true }
+	~id: i64
+	&ret @access.ordinary(~ctx/module, ~ctx/diagnostics, %site, %word, &~id)
+}
+
+; Numeric slots cannot collide with named types, including quoted digits.
+define private i64 @native.hidden(&ref %Module ~module, i32 %file, %Str %word) {
+	; Ignore a standalone sigil or an unnamed slot without allocating a key.
+	&if icmp ult i64 %word/len, 2 { &ret -1 }
+	; Quoted digits start with the quote and remain eligible.
+	&if icmp ult i8 &(sub i8 %word/data[1], '0'), 10 { &ret -1 }
+	~def: ptr(%TypeDef) = @module.find_type(&~module, %word)
+	; Unknown native syntax belongs to LLVM.
+	&if icmp eq ptr ~def, null { &ret -1 }
+	%id = ~def[]/decl
+	; Visible types need no per-function storage.
+	&if @visibility.candidate(~module/access/view, %file, %id) { &ret -1 }
+	&ret %id
+}
+
+; Outside bodies only parameter names can shadow a type in an interface.
+define internal i1 @native.interface(&ref %Emission ~ctx, ptr(%Function) ~fn, %Span %site, %Str %word) {
+	%id = @native.hidden(~ctx/module, %site/file, %word)
+	; Avoid walking parameter lists for unrelated spellings.
+	&if icmp eq i64 %id, -1 { &ret true }
+	; A byval type and its parameter can have identical text.
+	&if icmp ne ptr ~fn, null {
+		~i: i64 = 0
+		; Compare original offsets, never just the decoded spelling.
+		&while icmp ult i64 ~i, ~fn[]/count {
+			; The binding slot itself does not name a type.
+			&if icmp eq i64 ~fn[]/args[~i]/name_span/start, %site/start { &ret true }
+			~i = add i64 ~i, 1
+		}
+	}
+	&ret @access.require(~ctx/module, ~ctx/diagnostics, %site, %id, -1)
+}
+
+; Fold repeated references by decoded declaration ID, retaining the first use.
+define private i1 @native.observe(&ref %FunctionEmitter ~work, &ref ptr(%NativeName) ~names, %Span %site, %Str %word, i1 %local) {
+	%id = @native.hidden(~work/inputs/module, %site/file, %word)
+	; Ordinary SSA values do not require a symbol table.
+	&if icmp eq i64 %id, -1 { &ret true }
+	~row: ptr(%NativeName) = ~names
+	; Only a local definition can change an existing entry.
+	&while icmp ne ptr ~row, null {
+		; An earlier local wins over every subsequent possible type use.
+		&if icmp eq i64 ~row[]/id, %id {
+			~row[]/local = or i1 ~row[]/local, %local
+			&ret true
+		}
+		~row = ~row[]/next
+	}
+	~row = @arena.alloc(&~work/arena, 1, &sizeof(%NativeName))
+	; No reference survives worker release.
+	&try icmp ne ptr ~row, null
+	~row[]/id = %id
+	~row[]/site = %site
+	~row[]/local = %local
+	~row[]/next = ~names
+	~names = ~row
+	&ret true
+}
+
+; A blockaddress label belongs to its named function, even in an initializer.
+; uselistorder_bb likewise spells a label after a function and comma.
+define internal void @native.context(&ref %Scanner ~scan, %Str %word, i8 %byte, &ref i1 ~foreign) {
+	; The next label operand ends the special context.
+	&if or i1 &(icmp eq i8 %byte, '%'), &(icmp eq i8 %byte, ')') { ~foreign = false }
+	; Check the opener so a same-spelled label cannot hide a type use.
+	&if @str.equal(%word, &s"blockaddress") {
+		~foreign = icmp eq i8 &(@path.follow(&~scan, true)), '('
+	} &elif @str.equal(%word, &s"uselistorder_bb") {
+		; This directive takes its function directly without parentheses.
+		~foreign = icmp eq i8 &(@path.follow(&~scan, true)), '@'
+	}
+	ret void
+}
+
+; Scan original tokens independently of output staging, including direct copies.
+define private i1 @native.scan(&ref %FunctionEmitter ~work, &ref %Scanner ~scan) {
+	~names: ptr(%NativeName) = null
+	~i: i64 = 0
+	; Seed ordinary named arguments before any body reference.
+	&while icmp ult i64 ~i, ~work/fn[]/count {
+		&ref ~arg: %Parameter = &~work/fn[]/args[~i]
+		~i = add i64 ~i, 1
+		; Omitted and mutable bindings never define an LLVM percent spelling.
+		&if icmp eq i64 ~arg/name/len, 0 { &continue }
+		; Only ordinary parameters participate in the SSA namespace.
+		&if icmp ne i8 ~arg/name/data[0], '%' { &continue }
+		; Match escaped parameters by their decoded name.
+		&try @native.observe(&~work, &~names, ~arg/name_span, ~arg/name, true)
+	}
+	~token: %Token
+	~foreign: i1 = false
+	; The scanner keeps comments, inline assembly and quoted strings opaque.
+	&while true {
+		; Balance nested operands without interpreting the instruction set.
+		&try @scanner.next(&~scan, &~token)
+		; Resolve ambiguous names only after every block has been visited.
+		&if icmp eq i32 ~token/kind, &Token::Eof { &break }
+		; Qualified spellings already refer to their matched public declaration.
+		&if icmp ne i64 ~token/split, 0 { &continue }
+		%word = @span.bytes(~work/inputs/sources, ~token/span)
+		%byte = %word/data[0]
+		%label = ~foreign
+		@native.context(&~scan, %word, %byte, &~foreign)
+		; Address operands and native calls share the physical index.
+		&if icmp eq i8 %byte, '@' {
+			; Unknown symbols stay untouched for LLVM.
+			&try @native.global(&~work/inputs, ~token/span, %word)
+		} &elif icmp eq i8 %byte, '%' {
+			; A blockaddress cannot introduce a local binding here.
+			&if %label { &continue }
+			%next = @path.follow(&~scan, true)
+			%local = or i1 &(icmp eq i8 %next, '='), &(icmp eq i8 %next, ':')
+			; Both ordinary assignments and annotated destinations establish locals.
+			&try @native.observe(&~work, &~names, ~token/span, %word, %local)
+		} &elif icmp ult i64 ~token/span/end, ~scan/end {
+			; Native label definitions omit the percent prefix.
+			&if icmp ne i8 ~scan/data[~token/span/end], ':' { &continue }
+			; Only bare and quoted labels share LLVM's local namespace.
+			&if and i1 &(icmp ne i32 ~token/kind, &Token::Word), &(icmp ne i32 ~token/kind, &Token::QuotedName) { &continue }
+			~work/scratch/len = 0
+			; Normalize to an operand spelling without retaining a label inventory.
+			&try @buffer.append(&~work/scratch, &s"%")
+			; Preserve quoting and escapes for the canonical decoder.
+			&try @buffer.append(&~work/scratch, %word)
+			; Only the resulting candidate ID is stored.
+			&try @native.observe(&~work, &~names, ~token/span, @buffer.view(&~work/scratch), true)
+		}
+	}
+	~first: ptr(%NativeName) = null
+	; The list is in reverse source order, so the final miss is earliest.
+	&while icmp ne ptr ~names, null {
+		; A definition in either direction suppresses every ambiguous use.
+		&if !~names[]/local { ~first = ~names }
+		~names = ~names[]/next
+	}
+	; Most functions have no collisions at all.
+	&if icmp eq ptr ~first, null { &ret true }
+	&ret @access.require(~work/inputs/module, ~work/inputs/diagnostics, ~first[]/site, ~first[]/id, -1)
+}
+
+; Release the delimiter stack on either a diagnostic or successful validation.
+define internal i1 @native.body(&ref %FunctionEmitter ~work, %Span %body) {
+	~scan: %Scanner = @scanner.init(~work/inputs/sources, ~work/inputs/diagnostics, %body)
+	%ok = @native.scan(&~work, &~scan)
+	@scanner.destroy(&~scan)
+	&ret %ok
+}

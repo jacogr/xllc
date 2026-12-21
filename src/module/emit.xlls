@@ -17,6 +17,7 @@
 &include "functions.xlls"
 &include "literals.xlls"
 &include "module.xlls"
+&include "native.xlls"
 &include "operands.xlls"
 &include "parameters.xlls"
 &include "path.xlls"
@@ -163,7 +164,8 @@ define private i1 @emit.marker(&ref %Emission ~ctx, &ref %Edits ~edits, ptr(%Fun
 
 ; Edit only syntax that needs rewriting. Leave ordinary opcodes, attributes,
 ; strings, quoted identifiers and native calls to LLVM.
-define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Scanner ~scan, ptr(%FunctionEmitter) %work, ptr(%FunctionEmitter) %owner) {
+define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Scanner ~scan, ptr(%FunctionEmitter) %work, ptr(%FunctionEmitter) %owner, ptr(%Function) %header) {
+	~foreign: i1 = false
 	%initial = ~scan/pos
 	~token: %Token
 	~policy: %Operand.Policy = zeroinitializer
@@ -197,6 +199,22 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 		; Dispatch a qualified operand using its own sigil and complete source span.
 		%tokenStart = select i1 &(icmp ne i64 ~token/split, 0), i64 &(add i64 ~token/split, 2), i64 ~token/span/start
 		%byte = ~scan/data[%tokenStart]
+		; Bodies resolve percent names together after their final local definition.
+		&if icmp eq ptr %work, null {
+			%original = @span.bytes(~edits/files, ~token/span)
+			; Check raw operands before structural edits consume their ranges.
+			&if icmp eq i64 ~token/split, 0 {
+				; Native addresses can appear in arbitrary attributes and metadata.
+				&if icmp eq i8 %byte, '@' {
+					; Resolve even when the operand requires no textual edit.
+					&try @native.global(&~ctx, ~token/span, %original)
+				} &elif and i1 &(icmp eq i8 %byte, '%'), &(xor i1 ~foreign, true) {
+					; Only actual parameter bindings can shadow an interface type.
+					&try @native.interface(&~ctx, %header, ~token/span, %original)
+				}
+			}
+			@native.context(&~scan, %original, %byte, &~foreign)
+		}
 		; Only managed layouts and annotated declarations have structural edits.
 		&if icmp ne i64 ~edits/list_end, 0 {
 			%cursor = ~edits/pending/start
@@ -457,7 +475,7 @@ define internal i1 @operand.rewrite(&ref %FunctionEmitter ~work, %Span %range, %
 	~edits/staged = &~work/replacements
 	~edits/result = icmp ne i64 %dest/len, 0
 	~scan: %Scanner = @scanner.init(~work/inputs/sources, ~work/inputs/diagnostics, %range)
-	~ok: i1 = @emit.tokens(&~work/inputs, &~edits, &~scan, &~work, &~work)
+	~ok: i1 = @emit.tokens(&~work/inputs, &~edits, &~scan, &~work, &~work, null)
 	@scanner.destroy(&~scan)
 	; An operand failure must never replay a partial instruction.
 	&if ~ok { ~ok = @operand.replay(&~work, %range, %origin, %dest, %mark) }
@@ -508,7 +526,10 @@ define internal i1 @emit.span(&ref %Emission ~ctx, &ref %Section ~out, %Span ~sp
 			; Only a function body permits instructions.
 			&if icmp eq ptr &~out, &~owner/body { ~locals = %work }
 		}
-		~ok = @emit.tokens(&~ctx, &~edits, &~scan, ~locals, %work)
+		~header: ptr(%Function) = null
+		; Parameter names remain local even in a verbatim header.
+		&if icmp ne ptr ~interface, null { ~header = ~interface[]/function }
+		~ok = @emit.tokens(&~ctx, &~edits, &~scan, ~locals, %work, ~header)
 	}
 	@scanner.destroy(&~scan)
 	&ret ~ok
@@ -607,6 +628,8 @@ define internal i1 @emit.definition(&ref %FunctionEmitter ~work, &ref %Decl ~ite
 		&try @outcome.verify(&~work, @type.interior(~item/body))
 		~rest/start = ~rest/end
 	}
+	; Verify original native operands before publishing even a direct body copy.
+	&try @native.body(&~work, @type.interior(~item/body))
 	~rest/end = ~item/body/end
 	&ret @section.source(&~work/body, ~work/inputs/sources, ~rest)
 }
