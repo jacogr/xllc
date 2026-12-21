@@ -611,24 +611,31 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 	~work.borrowed = %borrows
 	; Publish the transfer only once the destination has received its bytes.
 	&try @move.commit(&~work)
-	; Reuse the original cleanup order even inside nested scopes.
-	&if icmp ne ptr ~restore, null {
+	~binding: ptr(%Binding)
+	; Both a new owner and a restored owner publish into the live binding table.
+	&if ~declare {
+		%index = ~work.bindings.len
+		; Only initialized storage may enter the cleanup chain.
+		&try @bindings.add(&~work.bindings, ~work.inputs.diagnostics, %name, ~target, ~stmt.first)
+		~binding = &~work.bindings.data[%index]
+	} &elif icmp ne ptr ~restore, null {
 		; Ordinary values do not carry a fresh obligation.
 		&if !~work.acquired {
 			&ret @diagnostics.error(~work.inputs.diagnostics, ~stmt.rhs, &s"missing_acquisition", &s"reinitialization requires an owned value", &s"acquire a fresh owned result or move another owner")
 		}
+		; Reacquire the declaring binding after all initializer effects.
+		~binding = @bindings.find(&~work.bindings, %name)
+	} &else {
+		; A store through an alias updates the same cell as a direct store.
+		&ret @origin.store(&~work, &~target.origin, ~origin, &(icmp eq i32 ~target.type[].kind, &Type.Pointer))
+	}
+	; Retain the incoming descriptor's pointer origins before activating cleanup.
+	&try @origin.store(&~work, &~binding[].origin, ~origin, &(icmp eq i32 ~target.type[].kind, &Type.Pointer))
+	; A restored owner keeps its original registration and cleanup order.
+	&if icmp ne ptr ~restore, null {
 		@region.enter(&~work, ~stmt.first)
 		&ret @owner.reactivate(&~work, ~restore, ~stmt.first)
 	}
-	; A store through an alias updates the same cell as a direct store.
-	&if !~declare {
-		&ret @origin.store(&~work, &~target.origin, ~origin, &(icmp eq i32 ~target.type[].kind, &Type.Pointer))
-	}
-	%index = ~work.bindings.len
-	; Only initialized storage may enter the cleanup chain.
-	&try @bindings.add(&~work.bindings, ~work.inputs.diagnostics, %name, ~target, ~stmt.first)
-	; Retain the pointer or descriptor contents for subsequent paths.
-	&try @origin.store(&~work, &~work.bindings.data[%index].origin, ~origin, &(icmp eq i32 ~target.type[].kind, &Type.Pointer))
 	; Explicit adoption and owned results create one obligation together.
 	&if or i1 ~stmt.owned, ~work.acquired { &ret @owner.activate(&~work, ~stmt.first, ~target) }
 	&ret true

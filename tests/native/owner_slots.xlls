@@ -101,6 +101,25 @@ define internal void @aliases(ptr(%Resource) %base) {
 	&ret
 }
 
+; The descriptor owns no elements and records only its own cleanup.
+&builtin destroy
+define internal void @release_pointers(&ref %Pointers ~p) {
+	@record(7)
+	&ret
+}
+
+; Restoring a descriptor with an external pointer must keep the slot usable.
+define internal void @restore(ptr(%Resource) %base) {
+	&own ~src: %Pointers = zeroinitializer
+	~src.external = %base
+	&own ~dest: %Pointers = zeroinitializer
+	~prev = &move ~dest
+	~dest = &move ~src
+	&init ~dest.external[] = @create(4)
+	~x = &extract ~dest.external[]
+	&ret
+}
+
 ; Reuse raw backing storage only after each scenario has discharged its owners.
 define i32 @main() {
 	%base: ptr(%Resource) = alloca %Resource, i64 3
@@ -137,5 +156,8 @@ define i32 @main() {
 	@aliases(%base)
 	; The two loop visits, last element and original owner each clean up once.
 	&if !@expect(1123) { &ret 12 }
+	@restore(%base)
+	; Release the extracted owner once before both live descriptors.
+	&if !@expect(477) { &ret 13 }
 	&ret 42
 }

@@ -4806,6 +4806,8 @@ def native_owner_slots():
 	params = "ptr(%R) %p, ptr(&in %R) %ro, &ref %R ~ref, &in %R ~in, &ref [%R] ~view, ptr(%Other) %q"
 	owner = "~r = @make()\n"
 	holder = "&own ~h: %Holder = zeroinitializer\n"
+	restore = (owner + "&own ~src: %Holder = zeroinitializer\n~src.data = &~r\n"
+		"&own ~dest: %Holder = zeroinitializer\n~prev = &move ~dest\n~dest = &move ~src\n")
 	for body, code, site in (
 		("&init %p = @make()", "invalid_lifetime_path", "&init %p"),
 		("&init %p[]", "missing_slot_initializer", "&init"),
@@ -4840,6 +4842,8 @@ def native_owner_slots():
 		(owner + "~a = %p\n~b = &~a\n&while true {\n~x = &extract ~b[][]\n~a = &~r\n}", "managed_lifetime", "~b[][]"),
 		(owner + "~h: %Holder = zeroinitializer\n~h.data = %p\n&while true {\n~x = &extract ~h.data[]\n~h.data = &~r\n}", "managed_lifetime", "~h.data[]"),
 		(owner + "~a = %p\n&while true {\n~b = &~a[]\n~x = &extract ~b[]\n~a = &~r\n}", "managed_lifetime", "~b[]"),
+		(restore + "~x = &extract ~dest.data[]", "managed_lifetime", "~dest.data[]"),
+		(restore + "&init ~dest.data[] = @make()", "managed_lifetime", "~dest.data[]"),
 		("&init %q[] = &extract %p[]", "extraction_type_mismatch", "%p[]"),
 		("~a: %Other = &extract %p[]", "extraction_type_mismatch", "%p[]"),
 		("~a: %R = zeroinitializer\n~a = &extract %p[]", "invalid_extraction", "%p[]"),
