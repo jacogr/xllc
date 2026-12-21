@@ -34,7 +34,7 @@ define private i1 @usage.scan(&ref %Sources ~files, &ref %Module ~module, &ref %
 			; A trait slot declares a method and never refers to a same-named global.
 			&if icmp ne ptr ~item/trait, null { &continue }
 			; The ordinary name index decodes quoted and dotted LLVM globals.
-			~id = @module.find(&~module, %word)
+			~id = @candidate.usage(&~module, ~token/span/file, @module.find(&~module, %word))
 		} &elif icmp eq i8 %word/data[0], '&' {
 			; Use the literal operand table, including individual enum members.
 			~symbol = @module.find_literal(&~module, @str.slice(%word, 1, %word/len))
@@ -94,6 +94,8 @@ define private i1 @usage.collect(&ref %Context ~ctx) {
 
 ; Run the ordinary second pass, discard its sections and never invoke a tool.
 define internal i1 @inspect.usage(&ref %Context ~ctx) {
+	; Receiver observations and token replay share the same requester visibility.
+	~ctx/module/usage/visible = &~ctx/visibility/visible
 	~out: %ModuleEmitter = zeroinitializer
 	%ok = @stage.module(&~ctx, &~out)
 	@emitter.destroy(&~out)

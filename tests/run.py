@@ -2529,6 +2529,27 @@ def native_inspect_usage():
 			# An empty observation set is still a complete usage report.
 			sys.exit("native_inspect_usage: unexpected local usage")
 
+		# Same-name declarations can precede their requester's own or included prototype.
+		peer.write_text('declare void @f()\ndeclare void @dup()\ndeclare void @chosen()\n'
+			'declare i32 @cell.read(%Cell)\ndeclare i32 @cell.peek(%Cell)\ndeclare void @only()\n')
+		leaf.write_text('declare void @chosen()\ndeclare i32 @cell.peek(%Cell)\n')
+		mid.write_text('&include "leaf.xlls"\n%Cell = &type { value: i32 }\n'
+			'define void @f() { ret void }\ndeclare void @dup()\ndeclare i32 @cell.read(%Cell)\n'
+			'@cb = global ptr @f\n@again = global ptr @dup\n@chosen_ptr = global ptr @chosen\n'
+			'@outside = global ptr @only\n@bare = global ptr @open\n&import "api.ll" as api\n'
+			'define i32 @get(%Cell %v) {\n  &ret %v.read()\n}\n'
+			'define i32 @peek(%Cell %v) {\n  &ret %v.peek()\n}\n')
+		for order in ((peer, mid), (mid, peer)):
+			# Keep both the selected site and the inaccessible fallback independent of traversal.
+			root.write_text("".join(f'&include "{path.name}"\n' for path in order))
+			graph = report(subprocess.run([*args, "--json"], env=env, capture_output=True, timeout=15), 0)
+			files = list(map(Path, graph["sources"]))
+			found = sorted((selected(mid.read_bytes(), row), files[row["target_source"]], row["kind"])
+				for row in graph["usage"] if files[row["source"]] == mid)
+			if found != [("@chosen", leaf, "direct"), ("@only", peer, "inaccessible"), ("peek", leaf, "direct")]:
+				# Local definitions, repeated local prototypes and provider-only names stay out.
+				sys.exit(f"native_inspect_usage: wrong authored candidates for {order}: {found}")
+
 
 def native_inspect():
 	"""Run only the native executable with no LLVM tools on the search path."""

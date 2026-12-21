@@ -3,6 +3,7 @@
 
 &include "../lib/arena.xlls"
 &include "../lib/array.xlls"
+&include "../lib/bitrows.xlls"
 &include "../lib/index.xlls"
 &include "../source/span.xlls"
 
@@ -11,7 +12,7 @@
 %UsageKey = &type { source: i64, candidate: i64, symbol: i64, qualified: i64 }
 %UsageRow = &type { key: ptr(%UsageKey), site: %Span }
 %Usage = &type {
-	arena: ptr(%Arena), keys: %Index, data: ptr(%UsageRow), len: i64, cap: i64, inventory: ptr(i64)
+	arena: ptr(%Arena), visible: ptr(%BitRows), keys: %Index, data: ptr(%UsageRow), len: i64, cap: i64, inventory: ptr(i64)
 }
 
 ; Combine resolution and replay in stable observation order, keeping the earliest site.
