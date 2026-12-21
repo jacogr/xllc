@@ -1,7 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-%Box = &type { n: i32, p: ptr(i32) }
+%Box = &type { n: i32, p: ptr(i32), text: %Text }
 %Text = &type { data: ptr(&in i8), len: i64 }
 
 ; Infer T from a writable or protected pointer without changing the caller.
@@ -65,9 +65,10 @@ define i32 @main() {
 	~b: %Box
 	~b.p = &~v
 	~b.n = 42
+	~b.text = &s"abc"
 	~a: [2 x i32]
 	~a[0] = 3
-	~text: %Text = &s"abc"
+	&in ~text = &~b.text
 	; Borrowing a receiver leaves its field intact.
 	&if icmp ne i32 &(@inspect(&~b)), 42 { &ret 1 }
 	; The writable pointee is shared through both access paths.

@@ -49,6 +49,12 @@ define internal i1 @generic.owns(ptr(%Generics) ~scope, &ref %Generic ~variable)
 	children: ptr(%Type), len: i64, sequence: ptr(%TypeSequence)
 }
 
+; Native definitions have identity and source syntax but no managed fields.
+%TypeDef = &type {
+	decl: i64, generics: ptr(%Generics), native: i1, state: i32, target: ptr(%Type), rhs: %Span,
+	fields: ptr(%Field), count: i64, protected_fields: i1
+}
+
 ; Authored occurrences keep their own identity. Replacements are alias-free.
 define internal ptr(%Type) @type.canonical(&ref %Type ~typ) {
 	; A canonical root never needs another lookup.
@@ -768,16 +774,27 @@ define internal i1 @type.scalar(&unpack %Str %word) {
 	&ret @str.equal(%word, &s"ppc_fp128")
 }
 
-; Erasure must not hide a protected pointer in any slot or type argument.
+; Consult the resolved field summary rather than recursively expanding a
+; nominal type. Its own application arguments may add further restrictions.
+define internal i1 @type.protected(&ref %Type ~typ) {
+	; A qualified pointer protects its immediate pointee.
+	&if ~typ.readonly { &ret true }
+	; Only a resolved named type can own a managed field table.
+	&if icmp ne ptr ~typ.identity, null {
+		; Recursive records reach a fixed point during interface resolution.
+		&if ~typ.identity[].protected_fields { &ret true }
+	}
+	&ret @type.protected_children(&~typ)
+}
+
+; Inspect only the subtrees that erasure would discard. A bare header retains
+; its own declared fields, whereas an opaque pointer loses its entire pointee.
 define internal i1 @type.protected_children(&ref %Type ~typ) {
 	~i: i64 = 0
-	; The finite annotation tree excludes recursive named field definitions.
+	; Children are finite syntax trees even for a recursive named declaration.
 	&while icmp ult i64 ~i, ~typ.len {
-		&ref ~child: %Type = &~typ.children[~i]
-		; This layer alone suffices to make erasure unsafe.
-		&if ~child.readonly { &ret true }
-		; Preserve qualifications under nested applications and aggregates too.
-		&if @type.protected_children(&~child) { &ret true }
+		; A single protected field or argument prevents erasure.
+		&if @type.protected(@type.canonical(&~typ.children[~i])) { &ret true }
 		~i = add i64 ~i, 1
 	}
 	&ret false

@@ -15,12 +15,6 @@
 ; Only aliases own a target. A pending template can be reached by a forward use.
 &enum Alias { Pending, Resolving, Resolved }
 
-; Native definitions have identity and source syntax but no managed fields.
-%TypeDef = &type {
-	decl: i64, generics: ptr(%Generics), native: i1, state: i32, target: ptr(%Type), rhs: %Span,
-	fields: ptr(%Field), count: i64
-}
-
 ; Search only the initialized prefix, including during duplicate detection.
 define internal ptr(%Field) @typedef.find(&ref %TypeDef ~def, %Str %name) {
 	~i: i64 = 0

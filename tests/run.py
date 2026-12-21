@@ -3726,7 +3726,11 @@ def native_input_access():
 		report = work / "report.json"
 		(work / "data").write_bytes(b"abc")
 		head = '''%Box = &type { n: i32, p: ptr(i32), cells: [3 x i32] }
+%Wrapper = &type { node: %Node }
+%Node = &type { parent: ptr(%Wrapper), texts: [2 x %Alias] }
+%Alias = &alias %Text
 %Text = &type { data: ptr(&in i8), len: i64 }
+%Legacy = &type { data: ptr(i8), len: i64 }
 &generic T
 %Array = &type { data: ptr(T) }
 ; Forward the captured subtree through the erased value ABI.
@@ -3786,6 +3790,13 @@ define void @test(&in %Box ~b, &in [i32] ~a, ptr(&in i32) %p, ptr(ptr(i32)) %pp,
 				("~q = @identity(%p)\n  ~q[] = 1", "readonly_store", "~q[]"),
 				('~q = &z"x"\n  ~q[] = 2', "readonly_store", "~q[]"),
 				('~q = &embed z"data"\n  @legacy(~q)', "argument_type_mismatch", "~q"),
+				('~s: %Text = &s"x"\n  &ref ~t: %Legacy = &~s\n  ~t.data[] = 1', "storage_type_mismatch", "&~s"),
+				('~s: %Text = &s"x"\n  &in ~t: %Legacy = &~s\n  ~t.data[] = 1', "storage_type_mismatch", "&~s"),
+				('~s: %Text = &s"x"\n  @legacy(&~s)', "argument_type_mismatch", "&~s"),
+				("~w: %Wrapper\n  @legacy(&~w)", "argument_type_mismatch", "&~w"),
+				("~w: %Wrapper\n  &ref ~t: %Legacy = &~w", "storage_type_mismatch", "&~w"),
+				("~w: %Wrapper\n  &in ~t: %Legacy = &~w", "storage_type_mismatch", "&~w"),
+				("~xs: %Array(%Text)\n  @base(~xs)", "argument_type_mismatch", "~xs"),
 				('~s: %Text = &s"x"\n  ~s.data[] = 2', "readonly_store", "~s.data[]"),
 				('@byte(&z"x")', "invalid_reference_argument", '&z"x"'),
 				('&ref ~x: i8 = &z"x"', "readonly_reference", '&z"x"'),
