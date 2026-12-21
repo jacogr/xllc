@@ -398,6 +398,18 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 		%start = or i1 &(@str.equal(~previous, &s"{")), &(@str.equal(~previous, &s":"))
 		%standalone = or i1 %start, &(and i1 ~line, &(xor i1 ~native, true))
 		~call = and i1 &(icmp eq i8 %byte, '@'), &(or i1 %assignment, %standalone)
+		; A native type must not consume a like-named condition value.
+		&if icmp eq i8 %byte, '%' {
+			%pending = and i1 ~native, &(xor i1 ~result, true)
+			; The instruction owns the native grouping and calling convention.
+			&if @outcome.native_type(&~scan, ~previous, %pending) {
+				; Preserve only declared type names, including quoted spellings.
+				&if icmp ne ptr &(@module.find_type(~ctx.module, %word)), null {
+					; Use the same exact source positions as managed annotations.
+					&try @annotation.record(%work, ~token.span)
+				}
+			}
+		}
 		; Preserve a native callee across a split result spelling.
 		&try @emit.native(&~scan, &~token, %word, %byte, ~edits.result, &~native, &~result)
 		~line = false

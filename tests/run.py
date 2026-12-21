@@ -4141,8 +4141,11 @@ def native_result_bindings():
 			sys.exit(f"native_result_bindings: {body}: {error}")
 
 	# Module types and local aliases may share the condition's spelling.
-	named = "%v = &type { n: i32 }\ndeclare void @sink(%v)\n"
+	named = "%v = &type { n: i32 }\ndeclare void @sink(%v)\ndeclare fastcc %v @val()\n"
 	for types, body in (
+		(named, "&if %v = @opt() {}\n%p = alloca { i32, %v }"),
+		(named, "&if %v = @opt() {}\n%p = call fastcc %v @val()"),
+		(named, "&if %v = @opt() {}\ncall void @sink(%v\n zeroinitializer)"),
 		(named, "&if %v = @opt() {}\n%p = alloca %v\n%x = load %v, ptr %p\ncall void @sink(%v %x)"),
 		("", "&alias %v = i32\n&if %v = @opt() {}\n~n: %v = 2"),
 		("", "&if %v = @opt() {}\n&alias %v = i32\n%p = alloca &type(%v)"),

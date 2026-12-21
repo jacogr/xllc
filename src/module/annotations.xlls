@@ -18,7 +18,7 @@
 &include "type.xlls"
 
 ; Preserve managed type occurrences for the late condition-name check.
-define private i1 @annotation.record(&ref %FunctionEmitter ~work, %Span %site) {
+define internal i1 @annotation.record(&ref %FunctionEmitter ~work, %Span %site) {
 	; Only a percent-prefixed name can coincide with an SSA binding.
 	&if icmp eq i64 &(@str.find_byte(@span.bytes(~work.inputs.sources, %site), '%')), -1 { &ret true }
 	~entry: ptr(%TypeSite) = @arena.alloc(&~work.arena, 1, &sizeof(%TypeSite))

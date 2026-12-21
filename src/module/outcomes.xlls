@@ -104,8 +104,33 @@ define internal i1 @outcome.visible(&ref %FunctionEmitter ~work, &ref %Definitio
 	&ret @flow.error(&~work, ~use, ~def.site, &s"condition binding declared here", &s"condition_scope", &s"condition value is outside its success body", &s"use the value inside the successful arm or copy it to outer storage there")
 }
 
-; A type and an SSA definition may have identical decoded names in one function.
-define private i1 @outcome.type_site(&ref %FunctionEmitter ~work, %Span ~site, %Str %before, &unpack %Str %previous, i8 %next) {
+; Classify native type positions while the instruction scanner still owns its
+; call boundary and delimiter stack. Structured body braces are absent here.
+define internal i1 @outcome.native_type(&ref %Scanner ~scan, %Str %previous, i1 %awaiting_result) {
+	; Call conventions and attributes may intervene between call and its result.
+	&if and i1 %awaiting_result, &(icmp eq i64 ~scan.depth, 0) { &ret true }
+	; Named elements in arrays and the leading type of memory operations can
+	; stand alone without a following operand of that type.
+	&if @operand.member(%previous, &s"alloca load store atomic volatile getelementptr inbounds nusw nuw phi freeze extractvalue insertvalue ret resume landingpad va_arg to x") { &ret true }
+	%comma = @str.equal(%previous, &s",")
+	; Native type lists and grouped typed operands own all internal line breaks.
+	&if icmp ne i64 ~scan.depth, 0 {
+		%close = ~scan.stack[&(sub i64 ~scan.depth, 1)].expected
+		; Struct members start immediately after the opener or a field separator.
+		&if icmp eq i8 %close, '}' { &ret or i1 %comma, &(@str.equal(%previous, &s"{")) }
+		; Function types, call arguments and attributes start with a type.
+		&if icmp eq i8 %close, ')' { &ret or i1 %comma, &(@str.equal(%previous, &s"(")) }
+	}
+	; A top-level comma can precede either a second bare operand or a typed pair.
+	&if !%comma { &ret false }
+	%next = @path.follow(&~scan, false)
+	; A bare operand ends at the statement boundary or another delimiter.
+	&if icmp eq i8 %next, 0 { &ret false }
+	&ret icmp eq i64 &(@str.find_byte(&s",;)]}\0A\0D", %next)), -1
+}
+
+; Match only actual type occurrences, never every use of a module type's name.
+define private i1 @outcome.type_site(&ref %FunctionEmitter ~work, %Span ~site) {
 	~entry: ptr(%TypeSite) = ~work.type_sites
 	; Managed annotations and alias declarations already have exact parser boundaries.
 	&while icmp ne ptr ~entry, null {
@@ -117,50 +142,23 @@ define private i1 @outcome.type_site(&ref %FunctionEmitter ~work, %Span ~site, %
 		}
 		~entry = ~entry[].next
 	}
-	; A native assignment always defines a value, even beside a like-named type.
-	&if icmp eq i8 %next, '=' { &ret false }
-	%name = @span.bytes(~work.inputs.sources, ~site)
-	; Unknown SSA names cannot acquire type status from an instruction prefix.
-	&if icmp eq ptr &(@module.find_type(~work.inputs.module, %name)), null { &ret false }
-	; These LLVM positions require a type, including a GEP source element and array element.
-	&if @operand.member(%previous, &s"alloca load store atomic volatile getelementptr inbounds nusw nuw phi freeze extractvalue insertvalue ret call invoke callbr resume landingpad va_arg to x") { &ret true }
-	; Typed operands inside aggregate literals and argument lists precede a value.
-	&if icmp eq i64 %previous.len, 1 {
-		; Only a delimiter can introduce a type/value pair at this position.
-		&if icmp eq i64 &(@str.find_byte(&s"({,", %previous.data[0])), -1 { &ret false }
-		; Native attributes such as byval enclose a standalone type.
-		&if and i1 &(icmp eq i8 %previous.data[0], '('), &(@operand.member(%before, &s"byval byref sret inalloca preallocated elementtype")) { &ret true }
-		; An untyped second operand of add ends at a delimiter or a line break.
-		&if icmp eq i8 %next, 0 { &ret false }
-		&ret icmp eq i64 &(@str.find_byte(&s",;)]}\0A\0D", %next)), -1
-	}
 	&ret false
 }
 
 ; Include native definitions and forward uses that never request an annotation.
 define private i1 @outcome.scan(&ref %FunctionEmitter ~work, &ref %Scanner ~scan) {
 	~token: %Token
-	~last: %Str = zeroinitializer
-	~prior: %Str = zeroinitializer
 	; Inspect each source token once, leaving comments and quoted data opaque.
 	&while true {
 		; Use the same delimiter and escape handling as ordinary emission.
 		&try @scanner.next(&~scan, &~token)
 		; Every use has been checked at the end of the function.
 		&if icmp eq i32 ~token.kind, &Token.Eof { &ret true }
-		; Preserve the preceding significant token across comments and line breaks.
-		&if icmp eq i32 ~token.kind, &Token.Comment { &continue }
-		; Native type operands may continue on another physical line.
-		&if icmp eq i32 ~token.kind, &Token.Newline { &continue }
-		%before = ~prior
-		%previous = ~last
-		~prior = ~last
-		~last = @span.bytes(~work.inputs.sources, ~token.span)
 		; Only a local SSA operand can refer to an outcome definition.
 		&if icmp ne i8 ~scan.data[~token.span.start], '%' { &continue }
 		~key: %Str
 		; Quoted aliases and plain identifiers share the same local namespace.
-		&try @module.key(&~work.arena, ~last, &~key)
+		&try @module.key(&~work.arena, @span.bytes(~work.inputs.sources, ~token.span), &~key)
 		~def: ptr(%Definition) = @definitions.find(&~work.definitions, ~key)
 		; Ignore unknown native operands and nonbinding locals.
 		&if icmp eq ptr ~def, null { &continue }
@@ -168,14 +166,10 @@ define private i1 @outcome.scan(&ref %FunctionEmitter ~work, &ref %Scanner ~scan
 		&if icmp ne i32 ~def[].kind, &Definition.Outcome { &continue }
 		; The binding token is deliberately just outside its own body.
 		&if icmp eq i64 ~token.span.start, ~def[].site.start { &continue }
-		; A surrounding control body must not join an operand to the next instruction.
-		~line: %Scanner = ~scan
-		~line.depth = 0
-		%next = @path.follow(&~line, false)
-		; Classify this occurrence before interpreting an equals sign or checking scope.
-		&if @outcome.type_site(&~work, ~token.span, %before, %previous, %next) { &continue }
+		; Both the native instruction scanner and managed parser recorded type positions.
+		&if @outcome.type_site(&~work, ~token.span) { &continue }
 		; A second native definition can precede or follow the managed binding.
-		&if icmp eq i8 %next, '=' {
+		&if icmp eq i8 &(@path.follow(&~scan, false)), '=' {
 			&ret @flow.error(&~work, ~token.span, ~def[].site, &s"condition binding declared here", &s"duplicate_condition_ssa", &s"condition name conflicts with another SSA definition", &s"choose a unique SSA name or use a mutable binding")
 		}
 		; A raw operand must not leak into a sibling, continuation or earlier block.
