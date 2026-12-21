@@ -50,7 +50,7 @@
 }
 %FunctionEmitter = &type {
 	inputs: %Emission, fn: ptr(%Function), arena: %Arena, scratch: %Buffer,
-	bindings: %Bindings, definitions: %Definitions, replacements: %Replacements, calls: ptr(%ResolvedCall), depth: i64,
+	bindings: %Bindings, aliases: %LocalAliases, definitions: %Definitions, replacements: %Replacements, calls: ptr(%ResolvedCall), depth: i64,
 	header: %Section, allocations: %Section, prologue: %Section, body: %Section, literals: %Section,
 	pending: ptr(%PendingAsset), layout_state: ptr(i8), flow: %Flow, next_temp: i64, next_label: i64, next_literal: i64, needs_memmove: i1
 }
@@ -169,6 +169,8 @@ define internal void @emitter.release(&ref %FunctionEmitter ~work) {
 	~work.replacements = zeroinitializer
 	@free(~work.bindings.data)
 	~work.bindings = zeroinitializer
+	@free(~work.aliases.data)
+	~work.aliases = zeroinitializer
 	@free(~work.definitions.data)
 	~work.definitions = zeroinitializer
 	@buffer.destroy(&~work.scratch)

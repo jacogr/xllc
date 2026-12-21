@@ -74,6 +74,11 @@ define private i1 @resolve.application(&ref %Type.Parser ~parser, &ref %Module ~
 	; Recover the original base and group spans without splitting quoted names.
 	&try @type.parts(&~parser, ~typ.span, &~parts)
 	~typ.llvm = @span.bytes(~parser.sources, ~parts.first[0])
+	~local: ptr(%LocalAlias) = @alias.local(~parser.aliases, ~parser.arena, ~typ.llvm)
+	; Local aliases already name fully resolved instances, never templates.
+	&if icmp ne ptr ~local, null {
+		&ret @resolve.conflict(~parser.diagnostics, ~parts.last, ~local[].site, &s"unexpected_type_arguments", &s"local alias has no type parameters", &s"remove the parenthesized type list")
+	}
 	~typ.identity = @module.find_type(&~module, ~typ.llvm)
 	~scope: ptr(%Generics) = null
 	; Native function type syntax can also start with a named return type.
@@ -83,6 +88,15 @@ define private i1 @resolve.application(&ref %Type.Parser ~parser, &ref %Module ~
 		&if and i1 &(icmp eq ptr ~scope, null), &(icmp ne ptr ~typ.identity[].target, null) {
 			&ret @resolve.conflict(~parser.diagnostics, ~parts.last, ~module.data[~typ.identity[].decl].name_span, &s"unexpected_type_arguments", &s"alias has no type parameters", &s"remove the parenthesized type list")
 		}
+	}
+	; A lexical alias disappears before LLVM verification. Resolve every
+	; constructor immediately, including those under erased pointers.
+	&if and i1 ~parser.alias_target, &(icmp eq ptr ~scope, null) {
+		; An unknown constructor cannot be satisfied by a later local alias.
+		&if icmp eq ptr ~typ.identity, null {
+			&ret @diagnostics.error(~parser.diagnostics, ~parts.first[0], &s"unknown_named_type", &s"unknown type constructor", &s"declare a generic header or alias at module scope")
+		}
+		&ret @resolve.conflict(~parser.diagnostics, ~parts.last, ~module.data[~typ.identity[].decl].name_span, &s"unexpected_type_arguments", &s"type has no type parameters", &s"remove the parenthesized type list")
 	}
 	; Leave unknown native groups entirely opaque, including their contents.
 	&if icmp eq ptr ~scope, null {
@@ -118,6 +132,12 @@ define internal i1 @resolve.type(&ref %Type.Parser ~parser, &ref %Module ~module
 	&if icmp ne ptr ~typ.canonical, null { &ret true }
 	; A bound variable has no independent LLVM spelling.
 	&if @type.runtime_sized(&~typ) { &ret true }
+	; An unused local declaration must not hide an arbitrary native fragment.
+	&if and i1 ~parser.alias_target, &(icmp eq i32 ~typ.kind, &Type.Native) {
+		; A qualified pointer is a complete layout even outside the scalar set.
+		&if or i1 &(@type.storable(&~typ)), &(@type.qualified_pointer(&~parser, ~typ.span)) { &ret true }
+		&ret @diagnostics.error(~parser.diagnostics, ~typ.span, &s"invalid_local_alias", &s"expected a resolved local type", &s"use a known type, an enclosing type variable or &typeof(value)")
+	}
 	; Both native and managed names have a definition identity.
 	&if icmp eq i32 ~typ.kind, &Type.Named {
 		; Only grouped names defer the choice between native syntax and a header.
@@ -125,6 +145,14 @@ define internal i1 @resolve.type(&ref %Type.Parser ~parser, &ref %Module ~module
 			; Parse arguments in their original declaration scope.
 			&try @resolve.application(&~parser, &~module, &~typ)
 		} &else {
+			~local: ptr(%LocalAlias) = @alias.local(~parser.aliases, ~parser.arena, ~typ.llvm)
+			; Preserve the written occurrence and share the resolved target directly.
+			&if icmp ne ptr ~local, null {
+				~typ.canonical = ~local[].typ
+				~typ.llvm = ~typ.canonical[].llvm
+				~typ.has_variables = ~typ.canonical[].has_variables
+				&ret true
+			}
 			; Bare named occurrences need only an identity.
 			~typ.identity = @module.find_type(&~module, ~typ.llvm)
 		}
@@ -132,6 +160,10 @@ define internal i1 @resolve.type(&ref %Type.Parser ~parser, &ref %Module ~module
 		&if icmp eq i32 ~typ.kind, &Type.Native { &ret true }
 		; Missing names differ from opaque native definitions.
 		&if icmp eq ptr ~typ.identity, null {
+			; A local alias must already be visible when its name is used.
+			&if icmp ne ptr ~parser.aliases, null {
+				&ret @diagnostics.error(~parser.diagnostics, ~typ.span, &s"unknown_named_type", &s"unknown named type", &s"declare the type in the module or define a local alias before this use")
+			}
 			&ret @diagnostics.error(~parser.diagnostics, ~typ.span, &s"unknown_named_type", &s"unknown named type", &s"declare this type in the module")
 		}
 	}

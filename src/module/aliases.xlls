@@ -3,6 +3,7 @@
 
 &include "../diagnostics/diagnostic.xlls"
 &include "../lib/arena.xlls"
+&include "../lib/str.xlls"
 &include "../source/span.xlls"
 &include "module.xlls"
 &include "substitution.xlls"
@@ -76,4 +77,28 @@ define internal i1 @alias.wrapper(&ref %Type.Parser ~parser, &ref %Type ~typ) {
 	}
 	~typ.canonical = ~root
 	&ret true
+}
+
+; Search backwards to distinguish current-scope duplicates from outer names.
+define internal ptr(%LocalAlias) @alias.find(&ref %LocalAliases ~aliases, %Str %key, i64 %start) {
+	~i: i64 = ~aliases.len
+	; An arm or loop hides only entries appended after its saved mark.
+	&while icmp ugt i64 ~i, %start {
+		~i = sub i64 ~i, 1
+		; Compare decoded names so escaped spellings cannot evade a duplicate.
+		&if @str.equal(~aliases.data[~i].key, %key) { &ret &~aliases.data[~i] }
+	}
+	&ret null
+}
+
+; Resolve a managed type occurrence without changing the module or SSA index.
+define internal ptr(%LocalAlias) @alias.local(ptr(%LocalAliases) ~aliases, ptr(%Arena) %arena, %Str %name) {
+	; Module signatures and definitions cannot see a function-local spelling.
+	&if icmp eq ptr ~aliases, null { &ret null }
+	; Skip key decoding in functions without active aliases.
+	&if icmp eq i64 ~aliases[].len, 0 { &ret null }
+	~key: %Str
+	; Use the same namespace and escape rules as module type lookup.
+	&if !@module.key(%arena, %name, &~key) { &ret null }
+	&ret @alias.find(~aliases, ~key, 0)
 }

@@ -1,0 +1,96 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Word = &alias i32
+&generic A
+%Link = &alias ptr(A)
+&generic E
+%Box = &type { item: ptr(E) }
+
+; A generic alias argument forwards its incoming layout by binder identity.
+&generic U
+define i64 @width() {
+	&ret &sizeof(U)
+}
+
+; The local %T differs from T, the second binder in the enclosing function.
+&generic First, T
+define i64 @measure(&ref %Box(T) ~box) {
+	&alias %T = i8
+	&alias %Element = &typeof(~box.item[])
+	&alias %Address = %Link(%Element)
+	&alias %Header = %Box(T)
+	&ref ~same: %Header = &~box
+	~address: %Address = ~same.item
+	%a = @width<%Element>()
+	%b = add i64 &sizeof(~address[]), &sizeof(%T)
+	&ret add i64 %a, %b
+}
+
+; Each sibling shadows the same outer name using its previous definition.
+define i64 @branch(i1 %flag) {
+	&alias %Cell = i16
+	~size: i64 = 0
+	&if %flag {
+		&alias %Cell = [3 x %Cell]
+		&alias %Inner = %Cell
+		~size = &sizeof(%Inner)
+		; A nested declaration cannot change the active parent binding.
+		&if true {
+			&alias %Cell = [2 x %Cell]
+			~size = add i64 ~size, &sizeof(%Cell)
+		}
+		~size = add i64 ~size, &len(%Cell)
+	} &else {
+		&alias %Cell = [4 x %Cell]
+		&alias %Inner = &typeof(~size)
+		~size = add i64 &len(%Cell), &sizeof(%Inner)
+	}
+	&ret add i64 ~size, &sizeof(%Cell)
+}
+
+; Labels do not start a scope. A native SSA name keeps its own spelling.
+define i64 @labels(i16 %Shared) {
+	&alias %Shared = i64
+	%increment: i16 = add i16 %Shared, 1
+	&alias %"Dotted.Name" = &typeof(%increment)
+	br label %next
+next:
+	%a = add i64 &sizeof(%Shared), &sizeof(&typeof(%Shared))
+	&ret add i64 %a, &sizeof(%Dotted.Name)
+}
+
+; Exercise alias use in storage, operands, SSA types and explicit calls.
+define i32 @main() {
+	&alias %Element = %Word
+	&alias %Address = ptr(%Element)
+	&alias %Header = %Box(%Element)
+	~word = %Element 40
+	~ptr: %Address = &~word
+	~box: %Header = zeroinitializer
+	~box.item = ~ptr
+	%width = @measure<i8, %Element>(&~box)
+	; The two incoming strides are four, while the independent %T is one.
+	&if icmp ne i64 %width, 9 { &ret 1 }
+	%left = @branch(true)
+	; The nested arrays occupy six and twelve bytes before the outer count.
+	&if icmp ne i64 %left, 23 { &ret 2 }
+	%right = @branch(false)
+	; The sibling sees the outer element rather than the previous array.
+	&if icmp ne i64 %right, 14 { &ret 3 }
+	%labels = @labels(0)
+	; The type namespace wins in a layout query unless typeof is explicit.
+	&if icmp ne i64 %labels, 12 { &ret 4 }
+	; A loop may hide an outer alias and introduce independent temporary names.
+	&while true {
+		&alias %Element = [2 x %Element]
+		&alias %Step = i8
+		~one: %Step = 1
+		%inc = zext i8 ~one to i32
+		~word = add i32 ~word, %inc
+		&break
+	}
+	&alias %Step = %Element
+	%answer: %Step = add i32 ~word, 1
+	&ret %answer
+}

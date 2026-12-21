@@ -3007,6 +3007,85 @@ define void @f(i32 %i, ptr([4 x i32]) %ptr, ptr %opaque, &ref [i8] ~view, &ref T
 			sys.exit(f"native_local_queries: {statement}: {error}")
 
 
+def native_local_aliases():
+	"""Check alias lifetime, canonical type identity and native name isolation."""
+	driver = build / "xllc"
+	path = Path("tests/native/local_aliases.xlls")
+	ir = subprocess.check_output([driver, "expand", path], timeout=15)
+	if (b"&alias" in ir or b"%increment = add i16 %Shared, 1" not in ir or
+			b"call i64 @width(i64 %xllc.size.1, i64 %xllc.align.1)" not in ir):
+		# Local types are transparent and never rename a same-spelled SSA use.
+		sys.exit("native_local_aliases: lost native spelling or binder identity")
+	aliases = [item["name"] for item in inspect_json(path)["declarations"] if item["kind"] == "alias"]
+	if aliases != ["%Word", "%Link"]:
+		# Inspection owns the written module interface only.
+		sys.exit(f"native_local_aliases: unexpected module aliases: {aliases}")
+	output = build / "local-aliases.bc"
+	subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
+	if subprocess.run([llvm / "lli", output], timeout=15).returncode != 42:
+		# Both sibling arms, a nested scope and the post-loop use must agree.
+		sys.exit("native_local_aliases: incorrect result")
+
+	source = build / "local-alias-cases.xlls"
+	# Force growth after capturing an outer type, then reuse the inner table slots.
+	chain = "".join(f" &alias %A{i} = %A{i - 1}\n" for i in range(1, 96))
+	source.write_text("define i64 @large() {\n &alias %A0 = i32\n &if true {\n" + chain +
+		" %saved: %A95 = add i32 1, 2\n }\n &alias %A1 = i8\n &ret &sizeof(&typeof(%saved))\n}\n")
+	grown = subprocess.check_output([driver, "expand", source], timeout=15)
+	if b"getelementptr (i32, ptr null, i32 1)" not in grown:
+		# The function-wide annotation outlives the arm that provided its alias.
+		sys.exit("native_local_aliases: alias array growth changed a saved type")
+
+	header = """
+%Native = type { i32 }
+%Word = &alias i32
+&generic T
+%Box = &type { item: ptr(T) }
+&generic T
+%Link = &alias ptr(T)
+
+; A local alias can use T, but it cannot declare another generic template.
+&generic T
+define void @probe(&ref T ~item) {
+ %raw = add i32 1, 2
+"""
+	for statement, code, site, first in (
+		("&alias %A = i32\n&if true {\n &alias %A = ptr(%A)\n &alias %A = i8\n}", "duplicate_local_alias", "%A", "%A"),
+		("&alias %A = i32\n&alias %A = i8", "duplicate_local_alias", "%A", "%A"),
+		('&alias %"A" = i32\n&alias %A = i8', "duplicate_local_alias", "%A", '%"A"'),
+		("&alias %A = i32\nbr label %next\nnext:\n&alias %A = i8", "duplicate_local_alias", "%A", "%A"),
+		("&alias %Native = i32", "local_alias_conflict", "%Native", "%Native"),
+		("&alias %Word = i32", "local_alias_conflict", "%Word", "%Word"),
+		("&alias %Box = i32", "local_alias_conflict", "%Box", "%Box"),
+		("&alias %Link = i32", "local_alias_conflict", "%Link", "%Link"),
+		("&alias %A = %A", "unknown_named_type", "%A", None),
+		("&alias %A = ptr(%B)\n&alias %B = i32", "unknown_named_type", "%B", None),
+		("&alias %A = ptr(%Missing(i32))", "unknown_named_type", "%Missing", None),
+		("&alias %A = &typeof(%raw)", "unknown_query_value", "%raw", None),
+		("&alias %A = ptr(i32 garbage)", "invalid_local_alias", "i32 garbage", None),
+		("&alias %A(T) = ptr(T)", "invalid_local_alias", "(T)", None),
+		("&generic U\n&alias %A = ptr(U)", "misplaced_generic", "&generic", None),
+		("&alias %A = i32\n~x: %A(i16)", "unexpected_type_arguments", "(i16)", "%A"),
+		("&alias %A = T\n~x: [2 x %A]", "dynamic_member", "%A", None),
+		("&if true { &alias %A = i8 } &else { ~x: %A }", "unknown_named_type", "%A", None),
+		("&while false { &alias %A = i8 }\n~x: %A", "unknown_named_type", "%A", None),
+	):
+		# Reject unresolved targets at the declaration even if nobody uses them.
+		source.write_text(header + statement + "\nret void\n}\n")
+		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+		error, = report(result, 1)["diagnostics"]
+		data = source.read_bytes()
+		if error["code"] != code or selected(data, error["location"]) != site or not error.get("help"):
+			# Identify the original name or type fragment and a usable correction.
+			sys.exit(f"native_local_aliases: {statement}: {error}")
+		if first:
+			# A duplicate or template application must identify the earlier declaration.
+			related = error["related"]["location"]
+			if selected(data, related) != first or related["range"][0] >= error["location"]["range"][0]:
+				# Matching spellings alone cannot distinguish the two declaration sites.
+				sys.exit(f"native_local_aliases: missing original declaration: {error}")
+
+
 def native_typed_operands():
 	"""Check provisional literal layouts, single-use assertions and untouched native operands."""
 	driver = build / "xllc"
@@ -6074,7 +6153,7 @@ def main():
 			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_indirect, native_receivers, native_typed_operands, native_inferred_bindings, native_nested_inference, native_local_queries, native_allocation,
+			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_indirect, native_receivers, native_typed_operands, native_inferred_bindings, native_nested_inference, native_local_queries, native_local_aliases, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
