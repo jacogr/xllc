@@ -92,9 +92,10 @@ define private i1 @catalogue.fragment(&ref %Context ~ctx, &ref %Scanner ~scan, &
 		&try @collect.function(&~ctx, &~head, false)
 		&ref ~decl: %Decl = &~ctx.module.data[%id]
 		&ref ~fn: %Function = ~decl.function
-		; Unquoted numeric slots have no external name, even with an override.
-		&if icmp ult i8 &(sub i8 ~decl.name.data[1], '0'), 10 {
-			&ret @diagnostics.error(&~ctx.diagnostics, ~decl.name_span, &s"unnamed_catalogue_function", &s"unnamed catalogue function", &s"use a named external symbol instead of a numeric slot")
+		%slot = icmp ult i8 &(sub i8 ~decl.name.data[1], '0'), 10
+		; LLVM also assigns an unnamed slot to the empty quoted name.
+		&if or i1 %slot, &(@str.equal(~decl.name, &s"@\22\22")) {
+			&ret @diagnostics.error(&~ctx.diagnostics, ~decl.name_span, &s"unnamed_catalogue_function", &s"unnamed catalogue function", &s"use a nonempty named external symbol")
 		}
 		%external = @str.equal(~fn.linkage, &s"external")
 		; Only native external signatures, including C variadics, are supported.
