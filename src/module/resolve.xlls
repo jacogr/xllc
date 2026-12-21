@@ -127,11 +127,11 @@ define internal i1 @resolve.spelling(&ref %Type.Parser ~parser, &ref %Type ~typ,
 ; Preserve written type names independently of their lowered spelling.
 define private i1 @resolve.observe_type(&ref %Type.Parser ~parser, &ref %Module ~module, &ref %Type ~typ) {
 	%id = ~typ/identity[]/decl
-	%focused = icmp ne ptr ~module/usage/query/data, null
+	%focused = icmp ne ptr ~module/usage/filter, null
 	; Focused queries include local sites but only for the selected type.
 	&if %focused {
 		; Avoid inspecting unrelated spans during interface and body resolution.
-		&if icmp ne i64 %id, ~module/usage/target { &ret true }
+		&if icmp ne i64 %id, ~module/focus/candidate { &ret true }
 	} &elif icmp eq i32 ~module/data[%id]/full/file, ~typ/span/file {
 		; The grouped audit only records cross-file uses.
 		&ret true
@@ -766,16 +766,16 @@ define internal i1 @module.interfaces(&ref %Context ~ctx) {
 	; Type occurrences must be observed before interface resolution erases aliases.
 	&ref ~uses: %Usage = &~ctx/module/usage
 	; Functions can wait for the frozen candidate and import inventories.
-	&if icmp ne i64 ~uses/query/len, 0 {
+	&if and i1 &(icmp ne i64 ~ctx/module/focus/query/len, 0), &(xor i1 ~ctx/module/focus/symbol_only, true) {
 		; Qualified types share the collected identity. Validate the root's
 		; namespace after provider exports freeze, before publishing any result.
-		%name = @lexical.local(~uses/query)
+		%name = @lexical.local(~ctx/module/focus/query)
 		; Collected type declarations already have stable ordinary candidate IDs.
 		&if icmp eq i8 %name/data[0], '%' {
 			%target = @module.find_type(&~ctx/module, %name)
 			; Leave unknown targets for the shared post-resolution diagnostic.
 			&if icmp ne ptr %target, null {
-				~uses/target = %target[]/decl
+				~ctx/module/focus/candidate = %target[]/decl
 				~uses/arena = &~ctx/arena
 			}
 		}

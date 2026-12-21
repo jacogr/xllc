@@ -53,7 +53,7 @@
 %Candidate = &type { origin: ptr(%Decl), next: i64, tail: i64, owner: i64, emission: i64 }
 %Candidates = &type { data: ptr(%Candidate), len: i64, cap: i64 }
 %Module = &type {
-	usage: %Usage, candidates: %Candidates, physical: %Index,
+	focus: %InspectTarget, usage: %Usage, candidates: %Candidates, physical: %Index,
 	data: ptr(%Decl), len: i64, cap: i64, names: %Index,
 	implementations: ptr(%Impl), destroyers: ptr(%Function), qualified: %Index, selections: ptr(%Index), selection_count: i64, imported: i64, requests: %Index, inline_count: i64, symbols: %Symbols, global_depth: i64, resolved: i1
 }

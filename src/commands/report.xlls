@@ -2,6 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "../context.xlls"
+&include "../module/candidates.xlls"
 &include "../diagnostics/json.xlls"
 &include "../lib/file.xlls"
 &include "../lib/json.xlls"
@@ -57,8 +58,11 @@ define internal i1 @report.output(&ref %Context ~ctx, i1 %json, i1 %success, i1 
 		%start = @system.monotonic_ns(~ctx/timing/clock)
 		; A focused text query prints its target and sites without the full inventory.
 		~rendered = true
-		; Shallow and grouped reports still lead with the inventory.
-		&if icmp eq ptr ~ctx/module/usage/query/data, null {
+		; Provider-only candidates may have no ordinary emission slot.
+		&if ~ctx/module/focus/symbol_only {
+			~rendered = @inspect.row(&~out, &~ctx/sources, &~ctx/module, @candidate.origin(&~ctx/module, ~ctx/module/focus/candidate))
+		} &elif icmp eq ptr ~ctx/module/focus/query/data, null {
+			; Shallow and grouped reports still lead with the inventory.
 			~rendered = @inspect.text(&~out, &~ctx/sources, &~ctx/module)
 			; Append import listings only to the full text inventory.
 			&if ~rendered { ~rendered = @inspect.imports(&~out, &~ctx) }

@@ -2959,6 +2959,85 @@ def native_inspect_type_refs():
 				sys.exit(f"native_inspect_type_refs: misplaced prototype annotations {active} {inactive}")
 
 
+def native_inspect_symbol():
+	"""Select one authored interface without LLVM, body resolution or activation."""
+	driver = build / "xllc"
+	env = {**os.environ, "PATH": str(build / "no-tools"), "LLVM_BIN": str(build / "no-tools")}
+	with tempfile.TemporaryDirectory(dir=build) as directory:
+		base = Path(directory).resolve()
+		root = base / "root.xlls"
+		api = base / "api.ll"
+		api.write_text('declare i32 @physical(i32)\n&export @physical as @go\n')
+		leaf = base / "leaf.xlls"
+		leaf.write_text("""%Node = &type { n: i32 }
+%Alias = &alias %Node
+%Native = type opaque
+&generic T
+%Box = &type { item: ptr(T) }
+&generic T
+%Wrap = &alias ptr(%Box(T))
+%Outer = &alias %Wrap(%Alias)
+&const Status.Success = 7
+&enum Status { Zero, One }
+private &enum Secret { Hidden }
+@store = internal global i32 1
+define private void @"hello.world"() { &ret @unknown() }
+""")
+		root.write_text('&import "api.ll" as api\n&import "api.ll" { @go }\n&import "leaf.xlls" as ns\n')
+
+		def symbol(name, expected, fragment):
+			"""Check both renderings and navigate the original name even through aliases."""
+			args = [driver, "inspect", root, "--symbol", name]
+			doc = report(subprocess.run([*args, "--json"], env=env, capture_output=True, timeout=15), 0)
+			text = subprocess.check_output(args, env=env, timeout=15)
+			if set(doc) != {"success", "diagnostics", "sources", "symbol"} or fragment not in text or b"edge " in text:
+				# Focused output should never include the graph or unrelated declarations.
+				sys.exit(f"unexpected symbol report for {name}: {doc}, {text}")
+			item = doc["symbol"]
+			path = Path(doc["sources"][item["source"]])
+			if (item["kind"] != expected or selected(path.read_bytes(), item, "name_range") != item["name"] or
+					not text.startswith(os.fsencode(path) + b":")):
+				# Navigation must name the authored interface, even in a provider.
+				sys.exit(f"wrong symbol location for {name}: {item}, {text}")
+			return item
+
+		external = symbol("api::@go", "function", b"declare external @physical -> i32")
+		if (external["definition"] or "body_range" in external or external["parameters"][0]["type"]["spelling"] != "i32" or
+				any(symbol(name, "function", b"@physical") != external for name in ("@go", "@physical", 'api::@"go"'))):
+			# Querying a dormant external never needs an active LLVM owner.
+			sys.exit(f"wrong external identity: {external}")
+		helper = symbol("@hello.world", "function", b'define private @"hello.world"')
+		if not helper["definition"] or "body_range" not in helper or symbol('@"hello.world"', "function", b"private") != helper:
+			# A broken body is irrelevant to interface-only inspection.
+			sys.exit(f"wrong quoted helper: {helper}")
+		symbol("@store", "global", b"internal global @store")
+		symbol("%Native", "type", b"%Native = type opaque")
+		symbol('ns::%"Node"', "type", b"field n: i32")
+		alias = symbol("ns::%Outer", "alias", b"&alias %Outer = %Wrap(%Alias)\n  canonical ptr(%Box(%Node))")
+		if alias["canonical"] != "ptr(%Box(%Node))" or alias["target"]["arguments"][0]["name"] != "%Alias":
+			# The written argument retains its own identity alongside the expanded type.
+			sys.exit(f"wrong nested alias: {alias}")
+		symbol("&Status.Success", "constant", b"&const Status.Success = 7")
+		owner = symbol("ns::&Status", "enum", b"&enum Status")
+		member = symbol("&Status::One", "enum_member", b"&Status::One = 1")
+		if (member != symbol("ns::&Status::One", "enum_member", b"&Status::One = 1") or
+				member["owner_range"] != owner["name_range"] or member["range"] != owner["members"][1]["range"] or
+				member["value"] != "1" or "members" in member):
+			# Siblings belong to an owner query only.
+			sys.exit(f"wrong member report: {member}")
+		root.write_text(root.read_text() + 'declare void @many()\ndeclare void @many()\n')
+		for name in ("@many", "@absent", "ns::&Secret", "&Status.One", "other::%Node", ""):
+			# Error envelopes never include partial source inventories or symbols.
+			args = [driver, "inspect", root, "--symbol", name]
+			doc = report(subprocess.run([*args, "--json"], env=env, capture_output=True, timeout=15), 1)
+			text = subprocess.run(args, env=env, capture_output=True, timeout=15)
+			code = "ambiguous_reference_target" if name == "@many" else "unknown_reference_target"
+			if (set(doc) != {"success", "diagnostics"} or doc["diagnostics"][0]["code"] != code or
+					text.returncode != 1 or text.stdout or code.encode() not in text.stderr):
+				# Text and JSON must agree even when the target has no source site.
+				sys.exit(f"wrong symbol error for {name}: {doc}, {text}")
+
+
 def native_inspect_refs():
 	"""Find individual authored sites with no LLVM tools or linker available."""
 	driver = build / "xllc"
@@ -9683,7 +9762,7 @@ def main():
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
 			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_standalone, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_bitrows, native_index, native_edges, native_include, native_module,
-			native_types, native_functions, native_candidates, native_visibility, native_managed_visibility, native_selective, native_mixed, native_mixed_headers, native_external_views, native_physical, native_resolve, native_inspect, native_inspect_usage, native_inspect_refs, native_inspect_type_refs, native_inspect_literal_refs, native_inspect_json, native_expand,
+			native_types, native_functions, native_candidates, native_visibility, native_managed_visibility, native_selective, native_mixed, native_mixed_headers, native_external_views, native_physical, native_resolve, native_inspect, native_inspect_usage, native_inspect_symbol, native_inspect_refs, native_inspect_type_refs, native_inspect_literal_refs, native_inspect_json, native_expand,
 			native_expand_module, native_record_order, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_defer, native_owned_bindings, native_owner_moves, native_owner_parameters, native_owner_slots, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
