@@ -71,6 +71,10 @@ Recognize module, function and structured block boundaries only in structural co
 
 The native [candidate inventory](../src/module/candidates.xlls) starts with ordinary declaration IDs and extends in provider registration order. Each decoded name heads an ordered chain. A shared physical site has one candidate ID, even when several private export tables refer to it. Literal symbol IDs stay in their own table. Ordinary lookup only sees the ordinary prefix.
 
+After provider indexing, the context builds [visibility rows](../src/module/visibility.xlls) before qualified activation. Include closure controls ordinary availability. Reachability also follows imports. Each source gets candidate bits followed by literal symbol bits at the frozen candidate count. Private names stay local and internal names follow includes. Managed declarations currently default to public.
+
+Selection hooks take a requester, a matched provider and one authored ID. They check public eligibility in the provider’s include closure and set just the requester’s bit. Selecting one enum member leaves its siblings unchanged. The hooks do not perform registration matching or enforce access during lookup.
+
 A separate physical index registers function and global definitions before ordinary external declarations. An unused provider prototype has owner −1. An active candidate points to itself or another candidate as owner. Only the owner records the output slot. Qualified references keep the selected candidate ID, so a later lookup can recover both the source interface and the physical target. The emitter still preserves authored native declarations.
 
 Type handling recognizes raw LLVM spellings, named struct references, annotated pointers, fixed arrays and reference-only unbounded arrays. Retain the source type separately from its lowered spelling. For example `ptr(ptr(i8))` lowers to `ptr` but dereferencing once still yields a `ptr(i8)` object.

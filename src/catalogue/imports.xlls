@@ -222,6 +222,8 @@ define internal i1 @imports.resolve(&ref %Context ~ctx) {
 	}
 	; A later lookup or link failure cannot invalidate the completed source walk.
 	&if ~ctx/report/enabled { ~ctx/report/complete = true }
+	; Freeze authored IDs before qualified uses can add physical output slots.
+	&try @visibility.init(&~ctx/visibility, &~ctx/arena, &~ctx/sources, &~ctx/module)
 	~use: ptr(%Qualified) = ~ctx/imports/uses
 	; All local registrations, including forward imports, are now available.
 	&while icmp ne ptr ~use, null {

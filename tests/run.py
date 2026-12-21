@@ -2206,6 +2206,23 @@ def native_types():
 			sys.exit(f"native_types: unexpected result for {fields!r}: {result}")
 
 
+def native_visibility():
+	"""Compare sibling isolation and selection hooks across opposite discovery orders."""
+	base = build / "visibility"
+	base.mkdir(exist_ok=True)
+	for order in ("ab", "ba"):
+		# Change both source and candidate IDs while retaining the same graph.
+		(base / f"{order}.xlls").write_text("".join(f'&include "{key}.xlls"\n' for key in order))
+	(base / "a.xlls").write_text('&include "leaf.xlls"\ndeclare void @left()\n')
+	(base / "leaf.xlls").write_text('&include "a.xlls"\n&enum Code { One, Two }\n&const Code.Other = 3\n'
+		'define private void @secret() { ret void }\ndefine internal void @inside() { ret void }\n'
+		'@local = private global i8 1\n@shared = internal global i8 2\n')
+	(base / "b.xlls").write_text('@right = global ptr api::@on\n&import "api.xlls" as api\n')
+	(base / "api.xlls").write_text('&include "prototypes.ll"\n')
+	(base / "prototypes.ll").write_text('declare void @on()\ndeclare void @off()\n')
+	run_example("native_visibility", 0, "tests/native", stderr=b"")
+
+
 def native_candidates():
 	"""Keep ordinary, inactive and emitting occurrence IDs separate across growth."""
 	base = build / "candidates"
@@ -8793,7 +8810,7 @@ def main():
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
 			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_bitrows, native_index, native_edges, native_include, native_module,
-			native_types, native_functions, native_candidates, native_external_views, native_resolve, native_inspect, native_inspect_json, native_expand,
+			native_types, native_functions, native_candidates, native_visibility, native_external_views, native_resolve, native_inspect, native_inspect_json, native_expand,
 			native_expand_module, native_record_order, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_defer, native_owned_bindings, native_owner_moves, native_owner_parameters, native_owner_slots, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
