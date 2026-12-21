@@ -16,7 +16,7 @@
 %Edits = &type {
 	out: ptr(%Section), files: ptr(%Sources), pending: %Span,
 	layout: ptr(%TypeDef), signature: ptr(%Function), ordinal: i64,
-	list_end: i64, comma: %Span, staged: ptr(%Replacements), result: i1
+	list_start: i64, list_end: i64, comma: %Span, staged: ptr(%Replacements), result: i1
 }
 
 ; Commit only the gap before the edit so intervening trivia survives verbatim.
@@ -43,26 +43,28 @@ define internal i1 @edits.replace(&ref %Edits ~edits, %Span ~site, %Str %replace
 
 ; Replacing a delimited type with a bare pointer can join adjacent words.
 ; Insert separators only where the original bytes supply no token boundary.
-define private i1 @edits.pointer(&ref %Edits ~edits, %Span ~site, %Str %abi) {
+define internal i1 @edits.pointer(&ref %Edits ~edits, %Span ~site, %Str %abi) {
 	%file = zext i32 ~site.file to i64
 	%bytes = ~edits.files[].data[%file].bytes
 	&unpack %bytes
-	; Commit the original gap before inserting any required separator.
-	&try @edits.replace(&~edits, ~site, zeroinitializer)
+	~gap: %Span = ~site
+	~gap.end = ~site.start
 	; A compact array can put the count separator directly before ptr.
 	&if icmp ne i64 ~site.start, 0 {
 		; Retain the separator as a distinct LLVM token.
 		&if @scanner.word(%bytes.data[&(sub i64 ~site.start, 1)]) {
 			; The gap already includes the original array count and x.
-			&try @section.generated(~edits.out, &s" ", ~site)
+			&try @edits.replace(&~edits, ~gap, &s" ")
 		}
 	}
-	; Both an annotated pointer and a reference pass an opaque pointer.
-	&try @section.generated(~edits.out, %abi, ~site)
+	; Stage the replacement and separators together when loads are pending.
+	&try @edits.replace(&~edits, ~site, %abi)
+	~gap = ~site
+	~gap.start = ~site.end
 	; A trailing attribute can start just after the erased closing delimiter.
 	&if icmp ult i64 ~site.end, ~edits.pending.end {
 		; Whitespace, punctuation and binding sigils already separate tokens.
-		&if @scanner.word(%bytes.data[~site.end]) { &ret @section.generated(~edits.out, &s" ", ~site) }
+		&if @scanner.word(%bytes.data[~site.end]) { &ret @edits.replace(&~edits, ~gap, &s" ") }
 	}
 	&ret true
 }
@@ -81,6 +83,13 @@ define private i1 @edits.incoming(&ref %Edits ~edits, %Span %site, i64 %depth) {
 ; Locate only annotations recorded by the type parser. The ordinary
 ; token walk must still see literal uses inside native siblings of this type.
 define private i1 @edits.type(&ref %Edits ~edits, &ref %Type ~typ, i64 %start) {
+	; An explicit marker owns the complete collected span, including its group.
+	&if and i1 &(icmp eq i64 %start, ~typ.span.start), &(icmp ne ptr ~typ.canonical, null) {
+		%raw = @span.bytes(~edits.files, ~typ.span)
+		&unpack %raw
+		; Retain the identity of a marked alias for inspection only.
+		&if icmp eq i8 %raw.data[0], '&' { &ret @edits.pointer(&~edits, ~typ.span, ~typ.llvm) }
+	}
 	; An alias can be a single name or a complete application. Only its
 	; collected occurrence can be edited, never a same-spelled SSA operand.
 	&if and i1 &(icmp eq i64 %start, ~typ.span.start), &(icmp eq i32 ~typ.kind, &Type.Named) {
@@ -166,7 +175,7 @@ define private i1 @edits.signature(&ref %Edits ~edits, &ref %Function ~fn, %Span
 	; Return annotations precede the function name and fixed arguments.
 	&if icmp ult i64 ~site.start, ~fn.result.span.end {
 		; A local sigil can start an alias within the return type.
-		&if or i1 &(icmp eq i8 %byte, '('), &(icmp eq i8 %byte, '%') { &ret @edits.type(&~edits, &~fn.result, ~site.start) }
+		&if icmp ne i64 &(@str.find_byte(&s"(%&", %byte)), -1 { &ret @edits.type(&~edits, &~fn.result, ~site.start) }
 		&ret true
 	}
 	; Advance only after passing the binding and attributes of this parameter.
@@ -188,7 +197,7 @@ define private i1 @edits.signature(&ref %Edits ~edits, &ref %Function ~fn, %Span
 				&ret @edits.replace(&~edits, ~prefix, zeroinitializer)
 			}
 		}
-		%type_token = or i1 &(icmp eq i8 %byte, '('), &(icmp eq i8 %byte, '%')
+		%type_token = icmp ne i64 &(@str.find_byte(&s"(%&", %byte)), -1
 		; Inspect potential aliases and annotations only within the parameter type.
 		&if and i1 %type_token, &(icmp ult i64 ~site.start, ~arg.typ.span.end) {
 			&ret @edits.type(&~edits, &~arg.typ, ~site.start)
@@ -207,7 +216,7 @@ define private i1 @edits.signature(&ref %Edits ~edits, &ref %Function ~fn, %Span
 ; Lower each managed field in declaration order without rebuilding the braces.
 define private i1 @edits.layout(&ref %Edits ~edits, &ref %TypeDef ~def, %Span ~site, i8 %byte) {
 	; Only the directive changes in the original named type header.
-	&if icmp eq i8 %byte, '&' {
+	&if and i1 &(icmp eq i8 %byte, '&'), &(icmp ult i64 ~site.start, ~edits.list_start) {
 		; Symbolic references elsewhere use the ordinary operand walk.
 		&if @str.equal(@span.bytes(~edits.files, ~site), &s"&type") {
 			&ret @edits.replace(&~edits, ~site, &s"type")
@@ -231,7 +240,7 @@ define private i1 @edits.layout(&ref %Edits ~edits, &ref %TypeDef ~def, %Span ~s
 		; Leave ordinary type syntax and symbolic counts in the shared scan.
 		&if icmp ult i64 ~site.start, ~field.span.end {
 			; Aliases and pointer annotations can nest inside inline aggregates.
-			&if or i1 &(icmp eq i8 %byte, '('), &(icmp eq i8 %byte, '%') { &ret @edits.type(&~edits, &~field.typ, ~site.start) }
+			&if icmp ne i64 &(@str.find_byte(&s"(%&", %byte)), -1 { &ret @edits.type(&~edits, &~field.typ, ~site.start) }
 			&ret true
 		}
 		~edits.ordinal = add i64 ~edits.ordinal, 1

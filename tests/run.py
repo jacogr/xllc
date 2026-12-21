@@ -1344,6 +1344,10 @@ def native_catalogue():
 				("declare void @a.b()", "missing_export_alias", "1:14", None),
 				("define void @x() { ret void }", "invalid_catalogue_item", "1:1", None),
 				("declare void @x() { ret void }", "unsupported_catalogue_declaration", "1:1", None),
+				("declare &type(i32) @x(i32)", "unsupported_catalogue_declaration", "1:9", None),
+				("declare i32 @x(&type(i32))", "unsupported_catalogue_declaration", "1:16", None),
+				("declare i32 @x([2 x &type(i32)])", "unsupported_catalogue_declaration", "1:21", None),
+				("declare { &typeof(%x) } @x()", "unsupported_catalogue_declaration", "1:11", None),
 				("declare internal void @x()", "unsupported_catalogue_declaration", "1:1", None),
 				("declare void @x(...) nounwind", "unsupported_catalogue_declaration", "1:1", None),
 				("@g = global i32 0", "invalid_catalogue_item", "1:1", None),
@@ -3291,6 +3295,79 @@ define void @probe(&ref T ~item) {
 			if selected(data, related) != first or related["range"][0] >= error["location"]["range"][0]:
 				# Matching spellings alone cannot distinguish the two declaration sites.
 				sys.exit(f"native_local_aliases: missing original declaration: {error}")
+
+
+def native_type_substitution():
+	"""Verify pure native edits, inspected source ranges and erased layout errors."""
+	driver = build / "xllc"
+	path = Path("tests/native/type_substitution.xlls")
+	ir = subprocess.check_output([driver, "expand", path], timeout=15)
+	for fragment in (
+		b"%Data = type { i32, [2 x ptr] }", b"%Native = type { i32, ptr }",
+		b"@list = constant [2 x i32] [ i32 41, i32 42 ]",
+		b'@"&type(%Missing)" = constant [11 x i8] c"&typeof(%x)"',
+		b"comment keep &type(%Missing) and &typeof(%missing).",
+		b"%box = alloca %Box", b"%links = alloca [2 x ptr]", b"%a = alloca [16 x ptr]",
+		b"done:\n\t%r = phi i32 [ %v, %a ], [ 41, %b ]",
+		b'%"&typeof(~missing)" = add i32 0, %r',
+		b'%y = call i32 @get(i32 %"&typeof(~missing)")',
+	):
+		# Each form has a single exact expansion, including opaque quoted text.
+		if fragment not in ir:
+			sys.exit(f"native_type_substitution: missing {fragment!r}")
+	if ir.count(b"load ") != 1 or b"getelementptr" in ir:
+		# Neither path discovery nor a phi type can materialize prerequisites.
+		sys.exit("native_type_substitution: evaluated a type query")
+	fn = next(d for d in inspect_json(path)["declarations"] if d["name"] == "@get")
+	for typ in (fn["return"], fn["parameters"][0]["type"]):
+		# The range belongs to the entire marker even after alias resolution.
+		if selected(path.read_bytes(), typ) != "&type(%Word)" or typ["llvm"] != "i32":
+			sys.exit(f"native_type_substitution: lost signature range: {typ}")
+	output = build / "type-substitution.bc"
+	subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
+	if subprocess.run([llvm / "lli", output], timeout=15).returncode != 42:
+		# The global, phi and explicitly typed native call must agree.
+		sys.exit("native_type_substitution: incorrect result")
+
+	source = build / "type-substitution-cases.xlls"
+	# Import resolution selects the qualified name while each adjacent type has its own edit.
+	source.write_text("""&import <string.h> as libc
+%Size = &alias i64
+@address = global &type(ptr) @libc::strlen
+
+; The argument type is discovered without evaluating the mutable operand twice.
+define i64 @length(ptr ~value) {
+ %n = call &type(%Size) @libc::strlen(&typeof(~value) ~value)
+ ret &type(%Size) %n
+}
+""")
+	env = dict(os.environ, XLLC_BINDINGS_DIR=str(Path("tests/fixtures/bindings").resolve()))
+	calls = subprocess.check_output([driver, "expand", source], env=env, timeout=15)
+	if b"@address = global ptr @strlen" not in calls or b"call i64 @strlen(ptr %" not in calls or calls.count(b"load ptr") != 1:
+		# The call requires one load and the global needs only a constant address.
+		sys.exit(f"native_type_substitution: qualified operand edits: {calls!r}")
+	subprocess.run([llvm / "llvm-as", "-o", output], input=calls, check=True, timeout=15)
+
+	header = "&generic T\ndefine void @probe(&ref T ~item) {\n&alias %Cell = T\n%slot = alloca "
+	for expr, code, site in (
+		("&type(T)", "invalid_native_type", "&type(T)"),
+		("&type(%Cell)", "invalid_native_type", "&type(%Cell)"),
+		("&typeof(~item)", "invalid_native_type", "&typeof(~item)"),
+		("&type([2 x %Cell])", "dynamic_member", "%Cell"),
+		("&type([i32])", "unbounded_array", "[i32]"),
+		("&type(ptr(%Missing(i32)))", "unknown_named_type", "%Missing"),
+		("&typeof(%unknown)", "unknown_query_value", "%unknown"),
+		("&typeof(@next())", "invalid_query_operand", "@next()"),
+		("&type(i32, i16)", "invalid_native_type", "i32, i16"),
+		("&type", "invalid_type_marker", "&type"),
+	):
+		# Require a source correction before any invalid type reaches LLVM.
+		source.write_text(header + expr + "\nret void\n}\n")
+		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+		error, = report(result, 1)["diagnostics"]
+		if error["code"] != code or selected(source.read_bytes(), error["location"]) != site or not error.get("help"):
+			# Select the original occurrence even for a transparent alias.
+			sys.exit(f"native_type_substitution: {expr}: {error}")
 
 
 def native_typed_operands():
@@ -6360,7 +6437,7 @@ def main():
 			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_indirect, native_receivers, native_typed_operands, native_inferred_bindings, native_nested_inference, native_local_queries, native_local_aliases, native_allocation,
+			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_indirect, native_receivers, native_typed_operands, native_inferred_bindings, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:

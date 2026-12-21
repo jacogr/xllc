@@ -44,7 +44,7 @@ define private i1 @query.read(&ref %FunctionEmitter ~work, %Span %range, i1 %typ
 		}
 	}
 	; Explicit type queries in a type position re-enter the local annotation parser.
-	&if and i1 %types, &(@str.equal(%word, &s"&typeof")) {
+	&if and i1 %types, &(@type.marker(%word)) {
 		&ret @annotation.type(&~work, ~parts.span, false, &~out)
 	}
 	; Bare SSA operands use only previously registered annotations.

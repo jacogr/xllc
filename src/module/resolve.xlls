@@ -89,9 +89,9 @@ define private i1 @resolve.application(&ref %Type.Parser ~parser, &ref %Module ~
 			&ret @resolve.conflict(~parser.diagnostics, ~parts.last, ~module.data[~typ.identity[].decl].name_span, &s"unexpected_type_arguments", &s"alias has no type parameters", &s"remove the parenthesized type list")
 		}
 	}
-	; A lexical alias disappears before LLVM verification. Resolve every
+	; Aliases and explicit types disappear before LLVM verification. Resolve every
 	; constructor immediately, including those under erased pointers.
-	&if and i1 ~parser.alias_target, &(icmp eq ptr ~scope, null) {
+	&if and i1 &(or i1 ~parser.alias_target, ~parser.substitution), &(icmp eq ptr ~scope, null) {
 		; An unknown constructor cannot be satisfied by a later local alias.
 		&if icmp eq ptr ~typ.identity, null {
 			&ret @diagnostics.error(~parser.diagnostics, ~parts.first[0], &s"unknown_named_type", &s"unknown type constructor", &s"declare a generic header or alias at module scope")
@@ -124,14 +124,44 @@ define private i1 @resolve.application(&ref %Type.Parser ~parser, &ref %Module ~
 	&ret true
 }
 
+; A native spelling must describe the value itself, independently of its ABI.
+define internal i1 @resolve.spelling(&ref %Type.Parser ~parser, &ref %Type ~typ, %Span %site) {
+	; Fixed headers and pointers retain a spelling even with erased arguments.
+	&if @type.direct(&~typ) { &ret true }
+	; Native address spaces retain their exact qualified spelling.
+	&if @type.qualified_pointer(&~parser, ~typ.span) { &ret true }
+	&ret @diagnostics.error(~parser.diagnostics, %site, &s"invalid_native_type", &s"type has no fixed LLVM value representation", &s"use a pointer such as ptr(T), a byte offset or a managed call")
+}
+
 ; Resolve a final occurrence bottom up. Named edges terminate at stable records,
 ; so mutually recursive definitions never recursively visit each other's fields.
 define internal i1 @resolve.type(&ref %Type.Parser ~parser, &ref %Module ~module, &ref %Type ~typ) {
 	; Local queries already point to resolved types. Never resolve a borrowed
 	; subtree again in the scope of its new use.
 	&if icmp ne ptr ~typ.canonical, null { &ret true }
+	; Resolve explicit markers before selecting a calling convention or layout.
+	&if icmp eq i32 ~typ.kind, &Type.Substitution {
+		%site = ~typ.span
+		%outer = ~parser.substitution
+		~parser.substitution = true
+		%resolved = @resolve.type(&~parser, &~module, ~typ.children)
+		~parser.substitution = %outer
+		; The inner span owns grouped applications and all diagnostics within them.
+		&try %resolved
+		%actual = @type.canonical(~typ.children)
+		; Reject an erased type even if its enclosing position accepts indirection.
+		&try @resolve.spelling(&~parser, %actual, %site)
+		~typ = ~typ.children[]
+		~typ.canonical = %actual
+		~typ.span = %site
+		&ret true
+	}
 	; A bound variable has no independent LLVM spelling.
 	&if @type.runtime_sized(&~typ) { &ret true }
+	; Opaque fragments in erased annotations cannot be checked later by LLVM.
+	&if and i1 ~parser.substitution, &(icmp eq i32 ~typ.kind, &Type.Native) {
+		&ret @resolve.spelling(&~parser, &~typ, ~typ.span)
+	}
 	; An unused local declaration must not hide an arbitrary native fragment.
 	&if and i1 ~parser.alias_target, &(icmp eq i32 ~typ.kind, &Type.Native) {
 		; A qualified pointer is a complete layout even outside the scalar set.
