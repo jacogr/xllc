@@ -991,6 +991,114 @@ def native_index():
 	run_example("native_index", 0, "tests/native", stderr=b"")
 
 
+def native_inspect_imports():
+	"""Check import navigation, selection order and failure envelopes in both renderers."""
+	driver = build / "xllc"
+	headers = Path("tests/fixtures/bindings").resolve()
+	env = dict(os.environ, XLLC_BINDINGS_DIR=str(headers))
+	with tempfile.TemporaryDirectory(dir=build, prefix="inspect imports ") as folder:
+		work = Path(folder).resolve()
+		root = work / "root.xlls"
+		child = work / "child.xlls"
+		api = work / "api.xlls"
+		other = work / "other.xlls"
+		fragment = work / "functions.ll"
+		fragment.write_text('declare void @"api.open"()\ndeclare void @close()\ndeclare void @hidden()\n')
+		api.write_text('&export @api.open as @open\n&include "functions.ll"\n')
+		other.write_text('declare void @api.open()\n&export @api.open as @open\n')
+		child.write_text('&import "./api.xlls" as local\n@callback = constant ptr @local::open\n')
+		root.write_text(
+			'; π\n@address = global ptr @api::open\n&include "child.xlls"\n'
+			'&import "api.xlls" as api ; keep\n&import "other.xlls" as api\n'
+			'&import <stdlib.h> as unused\n&import "api.xlls" as api\n'
+			'declare void @close()\ndefine void @run() {\n  call void @api::close()\n'
+			'  call void @api::open()\n  ret void\n}\n'
+		)
+
+		def inspect_once(path, status):
+			"""Require stable text, JSON and exit status across fresh compiler processes."""
+			args = [driver, "inspect", path]
+			outputs = []
+			for flags in ([], ["--json"]):
+				# Separate executions detect hash order and accidental pointer identities.
+				first = subprocess.run([*args, *flags], env=env, capture_output=True, timeout=15)
+				again = subprocess.run([*args, *flags], env=env, capture_output=True, timeout=15)
+				if first.returncode != status or again.returncode != status or (first.stdout, first.stderr) != (again.stdout, again.stderr):
+					# Both streams are part of the command contract.
+					sys.exit(f"native_inspect_imports: unstable output {first} {again}")
+				outputs.append(first)
+			human, machine = outputs
+			if (human.stdout and status) or (human.stderr and not status):
+				# Human failures must not leak a partially rendered inventory.
+				sys.exit(f"native_inspect_imports: wrong stream {human}")
+			return (human.stderr if status else human.stdout).decode(), report(machine, status)
+
+		text, doc = inspect_once(root, 0)
+		sources = list(map(Path, doc["sources"]))
+		rows = doc["imports"]
+		expected = [
+			(child, "local", "./api.xlls", api, 3, ["open"]),
+			(root, "api", "api.xlls", api, 3, ["open", "close"]),
+			(root, "api", "other.xlls", other, 1, ["open"]),
+			(root, "unused", "stdlib.h", headers / "stdlib.ll", 2, []),
+			(root, "api", "api.xlls", api, 3, ["open", "close"]),
+		]
+		actual = [(sources[r["source"]], r["namespace"], r.get("path", r.get("header")),
+			sources[r["provider_source"]], r["available_count"], r["symbols"]) for r in rows]
+		if actual != expected or "@hidden" in text or "@hidden" in json.dumps(doc):
+			# Unused names contribute to availability without exposing the private table.
+			sys.exit(f"native_inspect_imports: registrations {actual}")
+		names = [item["name"] for item in doc["declarations"]]
+		if names.count('@"api.open"') != 1 or names.count("@close") != 1 or "@api.open" in names or "@malloc" in names:
+			# Aliases and compatible providers share a single selected physical target.
+			sys.exit(f"native_inspect_imports: physical targets {names}")
+		targets = {(item["source"], tuple(item["name_range"])): item["name"] for item in doc["declarations"]}
+		for row in rows:
+			# Every range is measured in the original file's bytes, including UTF-8 trivia.
+			requester = sources[row["source"]]
+			data = requester.read_bytes()
+			directive = selected(data, row)
+			if not directive.startswith("&import ") or f'{directive}  available {row["available_count"]}' not in text:
+				# Trailing comments must remain outside the selected directive.
+				sys.exit(f"native_inspect_imports: directive {row}")
+			if [item["name"] for item in row["bindings"]] != row["symbols"]:
+				# Parallel lists must agree even for unused providers.
+				sys.exit(f"native_inspect_imports: selection order {row}")
+			for item in row["bindings"]:
+				# The first reference may be an address preceding the registration.
+				use = f'@{row["namespace"]}::{item["name"]}'
+				start = data.index(use.encode())
+				if item["first_use_range"] != [start, start + len(use)]:
+					# A later direct call cannot displace the address.
+					sys.exit(f"native_inspect_imports: first use {item}")
+				origin = sources[item["source"]]
+				physical = selected(origin.read_bytes(), item, "name_range")
+				target = targets[item["target_source"], tuple(item["target_range"])]
+				if physical != item["physical"] or f"used {use} -> {physical}  {origin}:" not in text:
+					# The declaration may live below the registration's provider root.
+					sys.exit(f"native_inspect_imports: origin {item}")
+				if item["name"] == "open":
+					# The second provider uses an equivalent unquoted LLVM spelling.
+					mapping = sources[item["export_source"]]
+					if mapping != sources[row["provider_source"]] or selected(mapping.read_bytes(), item, "export_range") != "@open" or target != '@"api.open"':
+						# Every compatible contributor needs its own mapping and the common target.
+						sys.exit(f"native_inspect_imports: override {item}")
+				elif origin != fragment or sources[item["target_source"]] != root or target != "@close" or "export_source" in item or "export_range" in item:
+					# Untouched defaults retain their catalogue origin even with explicit reuse.
+					sys.exit(f"native_inspect_imports: default {item}")
+		if "as unused  available 2  unused" not in text or text.count("used @api::open") != 3 or f"export {api}:1:22" not in text or f"target {root}:8:14" not in text:
+			# Duplicate directives remain separate while repeated uses are collapsed.
+			sys.exit(f"native_inspect_imports: text {text}")
+		for name, code in (("@api::absent", "missing_import_export"), ("@unknown::open", "unknown_import_namespace")):
+			# Failed lookup must suppress all registrations and declarations.
+			root.write_text(f'&import "api.xlls" as api\n@bad = global ptr {name}\n')
+			message, failed = inspect_once(root, 1)
+			error = failed["diagnostics"][0]
+			if set(failed) != {"success", "diagnostics"} or error["code"] != code or selected(root.read_bytes(), error["location"]) != name or f"error[{code}]" not in message:
+				# Preserve the existing failure envelope and physical identifier range.
+				sys.exit(f"native_inspect_imports: failure {failed}")
+
+
 def native_import_calls():
 	"""Verify selected declarations, mapped operands and execution through the host ABI."""
 	driver = build / "xllc"
@@ -6249,7 +6357,7 @@ def main():
 		generic_reserve, generic_locals, generic_receivers, generic_storage, erased_errors, generic_collections,
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
-			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
+			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
 			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_indirect, native_receivers, native_typed_operands, native_inferred_bindings, native_nested_inference, native_local_queries, native_local_aliases, native_allocation,

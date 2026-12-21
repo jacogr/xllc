@@ -75,7 +75,7 @@ For LLVM rejections, `message` retains tool stderr when present. The `data` obje
 
 Run `xllc inspect input.xlls --json` with the format flag last. The command writes one compact UTF-8 object followed by LF to stdout. A complete report leaves stderr empty. Exit status is 0 for success, 1 for source or output failure and 2 for usage errors. If the report itself cannot be buffered or written, the driver attempts a human diagnostic on stderr.
 
-The common fields are `success` (boolean) and `diagnostics` (ordered array, empty on success). Successful inspection adds `sources` and `declarations`. A failure omits both so consumers never receive a partial inventory. For example, a file containing `&const Width = 3` produces the following report, formatted here for readability.
+The common fields are `success` (boolean) and `diagnostics` (ordered array, empty on success). Successful inspection adds `sources` and `declarations`, plus `imports` when the module registers a catalogue. A failure omits the entire inventory. For example, a file containing `&const Width = 3` produces the following report, formatted here for readability.
 
 ```json
 {
@@ -94,9 +94,26 @@ Every range is a pair of zero-based byte offsets `[start, end]` in the original 
 
 Each diagnostic has a stable [code](#diagnostic-codes), a human-readable `message` and a [data object](#structured-diagnostic-data) with string or signed integer facts. Empty data is `{}`. Only incomplete data adds `data_truncated: true`. Optional `help` gives a correction. A located diagnostic includes a `location` object with `path`, `line`, `column` and `range`. Line and byte column are one-based at the range start. LF starts a new line and CR occupies a byte on the previous line. An optional `related` object carries its own `message` and `location`, possibly in a different file. These locations stand alone without a source inventory. An unreadable root or usage error omits `location`.
 
+### Import inventory
+
+When imports are present, `imports` lists registrations in include-expanded order. Repeated directives keep their own rows. Each row has a `source` index, a directive `range`, a case-sensitive `namespace`, and either a `header` key or an authored relative `path`. The `provider_source` index identifies the canonical catalogue root in `sources`. A nested declaration can belong to a different file.
+
+`available_count` counts all exports in that provider. `symbols` lists only selected exposed names, without sigils, once each in first-use order. An address counts as a use. A registration with no uses has empty `symbols` and `bindings` arrays. Every compatible contributor to a merged namespace gets credit for its own selections.
+
+The parallel `bindings` array provides navigation for each selected name. All source indices refer to `sources` and all ranges use the original file's bytes.
+
+| Fields | Meaning |
+|---|---|
+| `name`, `first_use_range` | Exposed component and complete qualified reference within the registration's source |
+| `physical`, `source`, `name_range` | Original LLVM spelling and name location in this provider's declaration fragment |
+| `export_source`, `export_range` | Explicit mapping's exposed operand, omitted for a default export |
+| `target_source`, `target_range` | Source and name range of the selected entry in `declarations`, including a compatible explicit declaration or definition |
+
+Text inspection appends the same registrations after the declaration list. Each used name shows its first use and physical origin, with an export location for an explicit mapping and a target location when the module reuses a different declaration.
+
 ### Declaration inventory
 
-`sources` lists canonical paths in first encounter order, including empty files, with the root at index zero. Each declaration in `declarations` has a numeric `source` index, `kind`, original `name`, `name_range` and collected statement `range`. Nested ranges inherit that source. Declarations follow include expansion order. A balanced function, managed type or enum body adds a brace-inclusive `body_range`. Its start marks the end of the header. The inventory excludes body expressions, global initializer text and generated backing storage. A global range covers the collected statement and does not attempt to delimit arbitrary multiline initializer continuations.
+`sources` lists canonical paths in first encounter order, including empty files, with the root at index zero. Each declaration in `declarations` has a numeric `source` index, `kind`, original `name`, `name_range` and collected statement `range`. Nested ranges inherit that source. Authored declarations follow include expansion order. Selected external declarations that lack a compatible explicit entry follow in first-use order. A balanced function, managed type or enum body adds a brace-inclusive `body_range`. Its start marks the end of the header. The inventory excludes body expressions, global initializer text and generated backing storage. A global range covers the collected statement and does not attempt to delimit arbitrary multiline initializer continuations.
 
 | Kind | Additional fields |
 |---|---|

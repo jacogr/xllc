@@ -146,10 +146,12 @@ Start with the generated object, ordered explicit link arguments and then catalo
 
 Only executable linking consumes requirements. Check, inspection, bitcode and object generation need no installed implementation library. Surface requirements for external build systems. Preserve existing output on linker failure and identify the contributing directive. Use [driver reporting](driver.md#reporting) for tool results.
 
-Extend successful inspection with ordered registrations, including source index, namespace, provider key/path, site and selected exposed names. Report physical declarations once with binding origin and export mapping. Keep source indices navigable. A sample registration in the second example follows.
+Successful inspection includes an [ordered import inventory](tooling.md#import-inventory). Each registration shows how many exports are available and which names the source actually uses. Follow the binding locations to the first qualified reference, original LLVM declaration, explicit mapping and selected module declaration. A provider with no selected names still has a registration. Run `make test TEST=native_inspect_imports` to check text and JSON navigation.
+
+For example, the following fields summarize the allocator registration when a callback takes the address of `free` before a call to `malloc`. The full row also includes source ranges, the provider source and individual bindings.
 
 ```json
-{"source":0,"namespace":"libc","header":"stdlib.h","symbols":["free","malloc"]}
+{"source":0,"namespace":"libc","header":"stdlib.h","available_count":2,"symbols":["free","malloc"]}
 ```
 
 Record every on-disk catalogue and included fragment read in [reports and depfiles](inputs.md#reports-and-make), even when unused. Report active library requirements on non-linking outputs too. Only add an explicit archive as a link dependency when consumed. Preserve driver input order and avoid reading archives into the source inventory. Bundled bytes, if adopted, belong to the compiler build. Record provider version and target in consumer reports.
