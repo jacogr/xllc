@@ -149,10 +149,12 @@ define internal i1 @operations.collect(&ref %Context ~ctx, &ref %Decl ~item) {
 	~header: %Type = zeroinitializer
 	~header/kind = &Type::Named
 	~header/identity = ~item/type_def
+	~actual: ptr(%Type) = &~header
 	~owner: ptr(%Type) = &~header
 	; Keep the authored alias intact while looking up its canonical namespace.
 	&if icmp ne ptr ~item/type_def[]/target, null {
-		~owner = @receiver.owner(@type.canonical(~item/type_def[]/target))
+		~actual = @type.canonical(~item/type_def[]/target)
+		~owner = @receiver.owner(~actual)
 		; Some aliases have no named receiver.
 		&if icmp eq ptr ~owner, null { &ret true }
 		; A free variable supplies no concrete declaration.
@@ -161,8 +163,9 @@ define internal i1 @operations.collect(&ref %Context ~ctx, &ref %Decl ~item) {
 	~matches: ptr(%Match) = ~ctx/imports/query
 	; A qualified alias target can carry its own source namespace.
 	&if icmp eq ptr ~matches, null {
+		%provider = @receiver.provider(~actual, ~owner)
 		; An unqualified root has no implicit provider.
-		&if icmp ne i64 ~owner[]/provider/end, 0 { ~matches = @imports.contributors(&~ctx, ~owner[]/provider) }
+		&if icmp ne i64 %provider/end, 0 { ~matches = @imports.contributors(&~ctx, %provider) }
 	}
 	~name: %Buffer = zeroinitializer
 	&defer @buffer.destroy(&~name)

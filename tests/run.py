@@ -3405,6 +3405,17 @@ define internal void @pkg.box.test(%Alias %b) { &ret @bad() }
 			# Checking an alias must not erase the actual operation's provider.
 			sys.exit(f"unexpected alias eligibility: {op}, {call}")
 
+	(root.parent / "pointer.xlls").write_text(include + "%P = &alias ptr(%Box)\ndeclare i32 @box.get(ptr(%Box))\n")
+	# The namespace can attach to the pointer alias or its pointee.
+	for target in ("ns::%P", "ptr(ns::%Box)"):
+		root.write_text(f'&import "pointer.xlls" as ns\n%Local = &alias {target}\ndefine i32 @run(%Local %p) {{ &ret %p.get() }}\n')
+		op, = inventory(root, "%Local")["operations"]
+		call, = inventory(root, "@run")["calls"]
+		if (not op["eligible"] or op["reason"] != "namespace" or op["source"] != call["target"]["source"] or
+				op["range"] != call["target"]["range"]):
+			# Resolving the owner must preserve the original pointer provenance.
+			sys.exit(f"lost pointer alias provider for {target}: {op}, {call}")
+
 	root.write_text(header + generic + conventional.format("i32") + """&generic T, U
 declare T @box.map(&in %Box(T), ptr(T), U)
 declare void @"box.quoted"(%Int)

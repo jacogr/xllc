@@ -130,13 +130,18 @@ define internal ptr(%Type) @receiver.owner(ptr(%Type) ~typ) {
 	&ret ~typ
 }
 
+; A qualified pointer alias owns the namespace before its named pointee.
+define internal %Span @receiver.provider(&ref %Type ~actual, &ref %Type ~owner) {
+	; A pointer annotation may qualify only its pointee.
+	&if icmp eq i64 ~actual/provider/end, 0 { &ret ~owner/provider }
+	&ret ~actual/provider
+}
+
 ; Prefer a namespace producer, then an explicitly selected or included extension.
 define private i1 @receiver.operation(&ref %FunctionEmitter ~work, &ref %Type ~owner, &ref %ResolvedCall ~call) {
 	&ref ~module: %Module = ~work/inputs/module
 	%site = ~call/receiver/operation
-	~provider: %Span = ~call/receiver/actual[]/provider
-	; A pointer annotation may qualify only its pointee.
-	&if icmp eq i64 ~provider/end, 0 { ~provider = ~owner/provider }
+	~provider: %Span = @receiver.provider(~call/receiver/actual, &~owner)
 	~id: i64 = -1
 	~source: i32 = &UsageSource::Namespace
 	; An inferred value retains the producer's exact registration set.
