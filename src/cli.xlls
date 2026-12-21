@@ -109,7 +109,7 @@ define private i32 @cli.dispatch(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) 
 	}
 	; Keep the version on one line for scripts that capture stdout.
 	&if icmp eq i32 &(@strcmp(%option, &"--version")), 0 {
-		@puts(&"xllc 0.1.0-dev")
+		%version = call i32 (i32, ptr, ...) @dprintf(i32 1, ptr &"xllc 0.0.%s", ptr &embed z"../build/version.txt")
 		&ret &Status.Success
 	}
 	; An unknown flag has the same correction before or after a command.

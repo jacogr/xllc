@@ -10,10 +10,13 @@ The Python translator has one customer, the controlled source of the native Stag
 On macOS and Linux with glibc, use `src/xllc.xlls`. Its [guarded includes](inputs.md#host-guards) select the host platform before loading common code.
 
 ```sh
+make build/version.txt
 python3 bootstrap/xllc.py build src/xllc.xlls -o build/a.bc --depfile build/a.d
 ```
 
 `build` is the only command. Read one root and its dependencies as one module, expand it in memory and invoke `llvm-as` to produce bitcode. Propagate tool failures. A short error with a source location when available is sufficient for translation failures. Do not recover from malformed input. Reject unsupported computational constructs. The controlled cleanup exception below applies only to building the intermediate compiler.
+
+For [build metadata](tooling.md#compiler-version), Python supports the literal `&embed z"relative/path"` operand. Resolve it in the containing file during the include walk, record its dependency and lower its bytes to an escaped pointer literal. Slice embeds and byte queries remain native features.
 
 The [G track](implementation.md#extension-plan-for-review) starts with recursive types and generic layouts. G4 and G6 reviews retained the pilots. The [G9 decision](https://github.com/jacogr/xllc/issues/107#issuecomment-7891971349) retains G1–G9. [F0](inputs.md#host-guards) adds only OS-guarded includes for the shared compiler root. G10–G12 are paused. The [optional Make depfile](inputs.md#reports-and-make) reuses the Python include walk and adds no language features. Keep B1–B11 as the baseline for live sources until each [adoption gate](native-plan.md#compiler-adoption-r) passes. Python may keep its own scratch storage until exit.
 

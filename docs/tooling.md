@@ -12,6 +12,7 @@ The [Python bootstrap](bootstrap.md) has **one command**.
 On macOS and Linux with glibc, use `src/xllc.xlls`. Its [guarded includes](inputs.md#host-guards) select the host platform before loading common code.
 
 ```sh
+make build/version.txt
 python3 bootstrap/xllc.py build src/xllc.xlls -o build/xllc.bc
 ```
 
@@ -194,7 +195,7 @@ Use one Makefile, the Python standard library, a matched LLVM toolchain and a na
 
 | Target | Responsibility |
 |---|---|
-| `make` | Build final B at `build/xllc` from the selected host root |
+| `make` or `make build` | Build final B at `build/xllc` from the selected host root |
 | `make check` | Validate compiler source without native linking. With Python, build bitcode under `build/`. With an explicitly selected native compiler use its `check` command |
 | `make test` | Run shared fixtures through B by default. Use `TEST=buffer` for a subset or `COMPILER=bootstrap/xllc.py` to run shared builds through Python |
 | `make bootstrap` | Rebuild intermediate A with Python and use A to build final B |
@@ -206,6 +207,12 @@ On a clean checkout, `make` uses Python to build intermediate A at `build/interm
 Python-specific tests, including the generic pilots and raw assembler forwarding, always use the bootstrap. Native CLI tests always use the local B. Run `make test TEST=native_development` to exercise clean builds, partial rebuilds and compiler selection. The planned `make check` target remains separate from the native `check` command.
 
 When `build/intermediate/a.d` is missing, Make rebuilds the full chain. When only `build/xllc.d` is missing, the current intermediate regenerates final B. Use `make -q` to check whether a rebuild is due.
+
+### Compiler version
+
+`make build` writes `build/version.txt` using the latest commit’s UTC author date and time and the first seven hexadecimal digits of its revision. Both compiler generations embed this one-line file with `&embed z"../build/version.txt"`. The CLI supplies the major and minor components. For example, `build/xllc --version` prints `xllc 0.0.261219.1114-2e5445d`. Running the binary requires no Git checkout or version file.
+
+Make checks the metadata on each build and preserves the file timestamp when its contents match. For an archive without Git metadata, supply the build component explicitly with `make build XLLC_BUILD_VERSION=261219.1114-2e5445d`. Invalid overrides fail before replacing the file.
 
 ### Source bootstrap
 
