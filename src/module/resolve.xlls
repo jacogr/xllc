@@ -287,6 +287,8 @@ define private i1 @resolve.function(&ref %Type.Parser ~parser, &ref %Module ~mod
 ; Copies and field extraction affect only entry code. References require an
 ; address and retain their original object or view annotation.
 define internal i1 @resolve.same(&ref %Function ~left, &ref %Function ~right) {
+	; Equal status bits cannot make failure and absence interchangeable.
+	&try icmp eq i32 ~left.outcome, ~right.outcome
 	; A changed fixed prefix or variadic tail changes the call contract.
 	&try icmp eq i64 ~left.count, ~right.count
 	; A variadic declaration cannot stand in for a fixed signature.

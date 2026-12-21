@@ -68,9 +68,12 @@ define private i1 @loop.transfer(&ref %FunctionEmitter ~work, ptr(%Loop) ~loop, 
 
 ; Boolean propagation creates two blocks without changing scope or loop targets.
 define private i1 @control.propagate(&ref %FunctionEmitter ~work, %Span %site, %Span ~op) {
-	; Failure is a function return, including inside nested loops.
-	&if !@str.equal(~work.fn[].result.llvm, &s"i1") {
-		&ret @flow.error(&~work, ~op, ~work.fn[].result.span, &s"function result declared here", &s"invalid_try_result", &s"&try requires a function returning i1", &s"use &if with an explicit failure return for this result type")
+	; A failed boolean guard may signal failure, never optional absence.
+	%ordinary = icmp eq i32 ~work.fn[].outcome, &Outcome.Ordinary
+	%boolean = and i1 %ordinary, &(@str.equal(~work.fn[].result.llvm, &s"i1"))
+	; Fallible producers leave the output untouched on this early exit.
+	&if and i1 &(xor i1 %boolean, true), &(icmp ne i32 ~work.fn[].outcome, &Outcome.Fallible) {
+		&ret @flow.error(&~work, ~op, ~work.fn[].return_span, &s"function result declared here", &s"invalid_try_result", &s"&try requires an i1 or fallible function", &s"use &if with an explicit failure return for this result type")
 	}
 	~range: %Span = %site
 	~range.start = ~op.end
