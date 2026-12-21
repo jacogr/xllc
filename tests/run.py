@@ -7014,7 +7014,7 @@ define i32 @main() {
 
 
 def native_catalogue_report():
-	"""Compare catalogue snapshots, activation provenance and Make prerequisites across products."""
+	"""Compare catalogue snapshots, explicit link inputs and Make prerequisites across products."""
 	driver = (build / "xllc").resolve()
 	clang = shlex.split(os.environ.get("CLANG") or str(llvm / "clang"))
 	env = dict(os.environ, CLANG=clang[0])
@@ -7028,7 +7028,7 @@ def native_catalogue_report():
 		main = root / "main.xlls"
 		idle = root / "idle.xlls"
 		api = root / "api.xlls"
-		links = parts / "links.xlls"
+		part = parts / "api-part.xlls"
 		leaf = parts / "function.ll"
 		archive = parts / "lib example.a"
 		report = root / "report.json"
@@ -7037,11 +7037,11 @@ def native_catalogue_report():
 		main.write_text('&include "parts/function.ll"\n&import "idle.xlls" as idle\n'
 			'&import "api.xlls" as other\n&import "./api.xlls" as lib\n'
 			'@cb = global ptr lib::@run\ndefine i32 @main() {\n  &ret lib::@run()\n}\n')
-		idle.write_text('declare void @idle()\n&link file "unused.a"\n')
-		api.write_text('&include "parts/links.xlls"\n&export @external_value as @run\n')
-		links.write_text('&include "function.ll"\n&link file "lib example.a"\n&link "m"\n&link file "./lib example.a"\n')
+		idle.write_text('declare void @idle()\n')
+		api.write_text('&include "parts/api-part.xlls"\n&export @external_value as @run\n')
+		part.write_text('&include "function.ll"\n')
 		leaf.write_text('declare i32 @external_value()\n')
-		paths = [main, leaf, idle, api, links]
+		paths = [main, leaf, idle, api, part]
 
 		def invoke(command, *args, status=0):
 			"""Require a fresh machine report even when an input disappears."""
@@ -7062,26 +7062,12 @@ def native_catalogue_report():
 				or selected(main.read_bytes(), items[1]["include_site"]) != '&include "parts/function.ll"'):
 			# Shared ordinary sources retain their original inclusion and acquire the catalogue role.
 			sys.exit(f"native_catalogue_report: wrong inventory {items}")
-		row = view["imports"][-1]
-		active = doc["link_requirements"]
-		if [(r["kind"], r["value"]) for r in active] != [("file", archive.name), ("library", "m"), ("file", "./" + archive.name)]:
-			# Activation retains repeated arguments and excludes the idle provider.
-			sys.exit(f"native_catalogue_report: wrong requirements {active}")
-		for req in active:
-			# Link directives may originate outside both the provider root and the activating source.
-			directive = '&link ' + ('file ' if req["kind"] == "file" else '') + '"' + req["value"] + '"'
-			if (req["provider_source"] != row["provider_source"] or req["site"]["source"] != paths.index(links)
-					or selected(links.read_bytes(), req["site"]) != directive
-					or req["import_site"] != {"source": row["source"], "range": row["range"]}
-					or req["first_use"] != {"source": row["source"], "range": row["bindings"][0]["first_use_range"]}):
-				# The used alias and callback address must agree with the inspection binding.
-				sys.exit(f"native_catalogue_report: inconsistent provenance {req} {row}")
 
 		def inventory(data, linked=False):
 			"""Distinguish canonical source snapshots from consumed link files."""
-			if (not data["sources_complete"] or data["inputs"] != items or data["link_requirements"] != active
+			if (not data["sources_complete"] or data["inputs"] != items or data["version"] != 2 or "link_requirements" in data
 					or data.get("link_inputs") != ([str(archive)] if linked else None)):
-				# All products carry the same requirements regardless of archive availability.
+				# The source inventory is independent of the executable link plan.
 				sys.exit(f"native_catalogue_report: inconsistent product {data}")
 
 		inventory(doc)
@@ -7089,15 +7075,17 @@ def native_catalogue_report():
 			# A front-end operation must work before the archive exists.
 			inventory(invoke(command)[0])
 		args = ("--depfile", deps, "-o", output.name, "--emit")
+		explicit = ("--link-input", archive, "-lm", "--link-input", archive)
 		for kind in ("bc", "obj", "exe"):
 			# Only the executable needs a real implementation.
 			if kind == "exe":
-				# Build the archive beside the nested directive, away from the provider root.
+				# Create the explicit archive only when the executable needs it.
 				obj = root / "value.o"
 				subprocess.run([*clang, "-x", "c", "-c", "-", "-o", obj], input=b"int external_value(void) { return 42; }",
 					env=env, check=True, timeout=20)
 				subprocess.run([llvm / "llvm-ar", "rcs", archive, obj], check=True, timeout=15)
-			inventory(invoke("build", *args, kind)[0], kind == "exe")
+			options = explicit if kind == "exe" else ()
+			inventory(invoke("build", *args, kind, *options)[0], kind == "exe")
 			expected = [str(path).replace(" ", "\\ ") for path in paths + ([archive] if kind == "exe" else [])]
 			if deps.read_text().splitlines()[0] != output.name + ": " + " ".join(expected):
 				# Each canonical prerequisite appears once despite repeated arguments and aliases.
@@ -7117,16 +7105,16 @@ def native_catalogue_report():
 		if changed["hash"] == items[1]["hash"] or changed["bytes"] != leaf.stat().st_size:
 			# A shared fragment edit invalidates its single snapshot.
 			sys.exit(f"native_catalogue_report: stale fragment {changed}")
-		for missing in (idle, links, archive):
+		for missing in (idle, part, archive):
 			# Failure at each phase must preserve both published files.
 			saved = missing.read_bytes()
 			missing.unlink()
-			failed = invoke("build", *args, "exe", status=1)[0]
+			failed = invoke("build", *args, "exe", *explicit, status=1)[0]
 			if missing == archive:
 				# A diagnostic report must never create the missing implementation.
-				result = subprocess.run([driver, "build", "--report", archive, main, *args, "exe"], cwd=root,
+				result = subprocess.run([driver, "build", "--report", archive, main, *args, "exe", *explicit], cwd=root,
 					env=env, capture_output=True, timeout=30)
-				if result.returncode == 0 or archive.exists() or failed["link_requirements"] != active:
+				if result.returncode == 0 or archive.exists() or failed["diagnostics"][0]["code"] != "unreadable_link_input":
 					# Resolution succeeded even though the archive was unavailable.
 					sys.exit(f"native_catalogue_report: missing archive {result} {failed}")
 			if (failed["sources_complete"] != (missing == archive) or (output.read_bytes(), deps.read_bytes()) != before
@@ -7137,7 +7125,7 @@ def native_catalogue_report():
 
 
 def native_catalogue_link():
-	"""Exercise ordered activation and real archives through the executable driver."""
+	"""Exercise explicit arguments and real archives through the executable driver."""
 	driver = (build / "xllc").resolve()
 	clang = shlex.split(os.environ.get("CLANG") or str(llvm / "clang"))
 	env = dict(os.environ, CLANG=clang[0])
@@ -7156,17 +7144,20 @@ def native_catalogue_link():
 		report_path = base / "build.json"
 		a = api / "a.xlls"
 		b = api / "b.xlls"
-		fragment = nested / "links.xlls"
+		fragment = nested / "callback.xlls"
 		archive = nested / "support code.a"
 		shared = 'declare i32 @foo_open()\n&export @foo_open as @open\n'
-		a.write_text(shared + '&link "a1"\n&link "a2"\n')
-		b.write_text(shared + '&link "b"\n')
-		(api / "idle.xlls").write_text('declare void @idle()\n&link "never_needed"\n&link file "absent.a"\n')
+		a.write_text(shared)
+		b.write_text(shared)
+		(api / "idle.xlls").write_text('declare void @idle()\n')
 		for name, body in (("a1", "int foo_open(void) { return 42; }"), ("a2", "int tail(void) { return 41; }"),
 				("b", "int extra(void) { return 0; }"), ("support", "int tail(void); int callback(void) { return tail() + 1; }")):
 			# The support archive needs the named library to follow it in argv.
 			obj = base / (name + ".o")
 			subprocess.run([*clang, "-x", "c", "-c", "-", "-o", obj], input=body.encode(), env=env, check=True, timeout=20)
+			# The explicit object is consumed directly by the link driver.
+			if name == "b":
+				continue
 			dest = archive if name == "support" else lib / f"lib{name}.a"
 			subprocess.run([llvm / "llvm-ar", "rcs", dest, obj], check=True, timeout=15)
 
@@ -7184,15 +7175,15 @@ def native_catalogue_link():
 				sys.exit(f"native_catalogue_link: incorrect status {doc}")
 			return doc
 
-		explicit = ["b.o", "-Llibrary dir"]
-
-		def executable(expected):
-			"""Observe actual process arguments and execute the published callback."""
-			doc = invoke("--emit", "exe", "--link-input", explicit[0], explicit[1], "-o", output)
+		def executable(*options):
+			"""Compare literal driver arguments with the real link invocation."""
+			doc = invoke("--emit", "exe", *options, "-o", output)
 			compile_step, link_step = doc["invocations"][-2:]
 			argv = link_step["argv"]
-			if link_step["stage"] != "link" or argv[2:argv.index("-o")] != explicit + expected or any(arg in compile_step["argv"] for arg in expected):
-				# Only the final driver consumes the catalogue suffix after explicit inputs.
+			expected = [arg for arg in options if arg != "--link-input"]
+			# Provider order must never append or reorder explicit arguments.
+			if (link_step["stage"] != "link" or argv[2:argv.index("-o")] != expected
+					or any(arg in compile_step["argv"] for arg in expected)):
 				sys.exit(f"native_catalogue_link: expected {expected} in {doc}")
 			result = subprocess.run([output], capture_output=True, timeout=10)
 			if result.returncode != 42 or result.stdout or result.stderr:
@@ -7204,26 +7195,30 @@ def native_catalogue_link():
 			'@cb = global ptr foo::@open\n@again = global ptr foo::@open\n'
 			'define i32 @main() {\n  %fn = load ptr, ptr @cb\n  %n = call i32 %fn()\n  ret i32 %n\n}\n'
 		)
-		for order, early, expected in (("aba", False, ["-la1", "-la2", "-lb"]), ("ba", False, ["-lb", "-la1", "-la2"]),
-				("ab", True, ["-lb", "-la1", "-la2"])):
-			# Repeated imports and later uses must not move previously activated lists.
+		for order in ("aba", "ba"):
+			# Repeated imports select one declaration regardless of registration order.
 			registrations = "".join(f'&import "bindings/{key}.xlls" as foo\n' for key in order)
-			prefix = "@first = global ptr prior::@open\n" if early else ""
-			main.write_text(prefix + callback + registrations + '&import "bindings/b.xlls" as prior\n&import "bindings/idle.xlls" as foo\n')
+			main.write_text(callback + registrations + '&import "bindings/idle.xlls" as foo\n')
 			ir = subprocess.run([driver, "expand", main], capture_output=True, check=True, timeout=15).stdout
+			# Only the used physical declaration should appear.
 			if ir.count(b"declare i32 @foo_open()") != 1 or b"@idle" in ir:
-				# Compatible contributors share a physical declaration without losing requirements.
 				sys.exit(f"native_catalogue_link: wrong activation {ir!r}")
-			executable(expected)
-		a.write_text('declare i32 @callback()\n&export @callback as @open\n&include "parts/links.xlls"\n&link "a2"\n')
-		fragment.write_text('&link file "support code.a"\n&link "a2"\n')
-		main.write_text('declare i32 @callback()\n&import "bindings/a.xlls" as foo\n' + callback)
-		doc = executable([str(archive), "-la2", "-la2"])
-		if doc["link_inputs"] != [str(base / "b.o"), str(archive)]:
-			# Nested directive paths belong to their own fragment, even with spaces.
-			sys.exit(f"native_catalogue_link: wrong dependency inventory {doc}")
+			executable("-Llibrary dir", "-la1", "--link-input", "b.o", "-la1")
+
+		a.write_text('&include "parts/callback.xlls"\n&export @callback as @open\n')
+		fragment.write_text('declare i32 @callback()\n')
+		main.write_text('&import "bindings/a.xlls" as foo\n' + callback)
+		# Move the implementation without editing the catalogue or importing source.
+		for path in (archive, lib / archive.name):
+			# The second build consumes a working-directory-relative path with spaces.
+			if path != archive:
+				archive.rename(path)
+			doc = executable("--link-input", str(path.relative_to(base)), "-Llibrary dir", "-la2", "-la2")
+			# Only the explicit archive is a tracked file dependency.
+			if doc["link_inputs"] != [str(path)]:
+				sys.exit(f"native_catalogue_link: wrong dependency inventory {doc}")
 		old = output.read_bytes()
-		archive.rename(nested / "hidden.a")
+		path.unlink()
 		for command in ("inspect", "expand", "check"):
 			# Non-linking commands never resolve implementation paths.
 			subprocess.run([driver, command, main], cwd=base, env=env, capture_output=True, check=True, timeout=20)
@@ -7233,25 +7228,20 @@ def native_catalogue_link():
 			if "link_inputs" in doc or any(tool["stage"] == "link" for tool in doc["invocations"]):
 				# Assembly and code generation stay independent of host linkage.
 				sys.exit(f"native_catalogue_link: unexpected link {doc}")
-		for directive, code in (('&link file "support code.a"', "unreadable_link_input"),
-				('&link "xllc_missing_catalogue_library"', "clang_failed")):
-			# Fail before or during the linker without replacing a working executable.
-			# A duplicate-library warning mentioning -lm can precede the missing library.
-			fragment.write_text('&link "m"\n&link "m"\n' + directive + "\n")
-			doc = invoke("--emit", "exe", explicit[1], "-o", output, status=1)
-			error = doc["diagnostics"][0]
-			if (error["code"] != code or output.read_bytes() != old or error.get("location", {}).get("path") != str(fragment)
-					or error["location"]["line"] != 3 or selected(fragment.read_bytes(), error["location"]) != directive):
-				# A missing implementation must retain its physical requirement site.
-				sys.exit(f"native_catalogue_link: failed publication or location {doc}")
-		for bad in ('"-lfoo"', '"-Wl,flag"', '"azy_library"', '"to_library"', '"oad_hidden"', '"@response"', '"a/b"', '"a b"', '"foo;cmd"', 'file "-o"', 'file "@args"',
-				'file "/absolute.a"', 'file "bad\\x00name"', 'flag "foo"', '"foo" "bar"', '""'):
-			# Reject arbitrary flags, extra tokens and invalid file spellings during collection.
-			fragment.write_text("&link " + bad.replace("\\x00", "\0") + "\n")
-			error = inspect_json(main, 1)["diagnostics"][0]
-			if error["code"] != "invalid_link_requirement" or error["location"]["path"] != str(fragment):
-				# Invalid directives must never be handed to the driver.
-				sys.exit(f"native_catalogue_link: accepted {bad!r} or wrong location {error}")
+		for directive in ('&link file "support code.a"', '&link "a2"'):
+			# Both ordinary source and nested provider directives need migration help.
+			for source in (fragment, main):
+				original = source.read_text()
+				source.write_text("; legacy build input\n" + directive + "\n" + original)
+				doc = invoke("--emit", "exe", "-o", output, status=1)
+				error, = doc["diagnostics"]
+				# Reject before launching tools or overwriting the last executable.
+				if (error["code"] != "retired_link" or error["location"]["path"] != str(source)
+						or error["location"]["line"] != 2 or selected(source.read_bytes(), error["location"]) != directive
+						or not all(flag in error["help"] for flag in ("-L", "-l", "--link-input"))
+						or doc.get("invocations") or "link_requirements" in doc or output.read_bytes() != old):
+					sys.exit(f"native_catalogue_link: incorrect migration diagnostic {doc}")
+				source.write_text(original)
 
 
 def native_link():
@@ -8016,7 +8006,7 @@ tail call void @llvm.memmove.p0.p0.i64(ptr %b, ptr %a, i64 4, i1 false)
 		# Zero is measured, and the even median averages both central observations.
 		sys.exit("benchmark_helpers: wrong median")
 	for action, args in ((medians, [{"load": 0}, {}]),
-			(inventory, {"version": 1, "success": True, "sources_complete": False, "inputs": []})):
+			(inventory, {"version": 2, "success": True, "sources_complete": False, "inputs": []})):
 		# Missing phases and incomplete inputs both invalidate a comparison.
 		try:
 			action(args)
@@ -8066,7 +8056,7 @@ def native_machine_report():
 				# Compare the entire streams even when LLVM or a source file failed.
 				sys.exit(f"native_machine_report: output changed: {plain}, {result}")
 			doc = json.loads(report.read_bytes(), object_pairs_hook=unique)
-			if (doc["version"] != 1 or doc["command"] != command or doc["source"] != str(source)
+			if (doc["version"] != 2 or doc["command"] != command or doc["source"] != str(source)
 					or doc["success"] != (status == 0) or ("failed_stage" in doc) != bool(status)
 					or doc["stats"]["diagnostics"] != len(doc["diagnostics"])):
 				# Envelope status belongs to the operation, before auxiliary publication.

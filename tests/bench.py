@@ -64,7 +64,7 @@ def measure(directory, name, args, *, stdin=None, stdout=None):
 
 def inventory(report):
 	"""Require a complete successful report and retain ordered content identities."""
-	if report["version"] != 1 or not report["success"] or not report["sources_complete"]:
+	if report["version"] != 2 or not report["success"] or not report["sources_complete"]:
 		# Never mix partial traversals or incompatible report schemas into medians.
 		raise ValueError("bench: incomplete or incompatible command report")
 	return [(item["path"], item["bytes"], item["hash"]) for item in report["inputs"]]

@@ -69,7 +69,6 @@ declare i32 @foo_version()
 ```llvm
 ; vendor/foo/foo.xlls — XLLC interface over the unchanged declarations
 &include "generated/foo.ll"
-&link file "lib/libfoo.a"
 
 &export @foo_create as @create
 &export @foo_destroy as @destroy
@@ -93,9 +92,14 @@ define i32 @main() {
 }
 ```
 
-`xllc build src/main.xlls -o main` uses the archive relative to `foo.xlls`. The archive must supply the actual ABI-compatible definitions. A header or declaration alone cannot satisfy the linker.
+From the project directory, select the archive directly or ask the host linker to search for the library. Either command requires an ABI-compatible implementation.
 
-A catalogue can instead contain declarations inline and request a library by name with `&link "foo"`. Supply a search directory with `-Lvendor/foo/lib`. Keep the same .xlls extension for implementation and interface files. Loading through `&import` selects catalogue mode. `&include` composes ordinary source, and `&embed` incorporates bytes.
+```sh
+xllc build src/main.xlls --link-input vendor/foo/lib/libfoo.a -o main
+xllc build src/main.xlls -Lvendor/foo/lib -lfoo -o main
+```
+
+A catalogue can also contain declarations inline. Loading through `&import` selects catalogue mode. `&include` composes ordinary source, and `&embed` incorporates bytes.
 
 ## Names and exports
 
@@ -116,7 +120,7 @@ define ptr @allocate(i64 %bytes) {
 }
 ```
 
-Use standalone module-scope directives. Angle brackets select a shipped target-aware binding by header key. Quoted paths select a user catalogue relative to the importing source. Apply the existing include path rules to file requests, including nested includes relative to their own containing file. No C header search, macro expansion or host header parsing. The initial binding format accepts ordinary external function declarations, relative includes of declaration fragments, export mappings and link requirements. Reject definitions, executable code, nested catalogue imports and unsupported declaration forms with located corrections. Use simple case-sensitive identifier components for the namespace and exposed name initially. An LLVM identifier that cannot be exposed directly needs an explicit representable alias.
+Use standalone module-scope directives. Angle brackets select a shipped target-aware binding by header key. Quoted paths select a user catalogue relative to the importing source. Apply the existing include path rules to file requests, including nested includes relative to their own containing file. No C header search, macro expansion or host header parsing. The initial binding format accepts ordinary external function declarations, relative includes of declaration fragments and export mappings. Reject definitions, executable code, nested catalogue imports and unsupported declaration forms with located corrections. Use simple case-sensitive identifier components for the namespace and exposed name initially. An LLVM identifier that cannot be exposed directly needs an explicit representable alias.
 
 Every eligible declaration is exposed under its physical name by default. `&export @physical as @local` replaces only that entry. It refers to the declaration's original name regardless of order. Other declarations retain their default names. In the example `foo::@create` refers to `@foo_create`, `foo::@foo_version` remains available, and `foo::@foo_create` is unavailable. Diagnose unknown mapping targets, contradictory mappings and collisions with default names. Do not generate wrappers, LLVM aliases, renamed definitions or symbol mangling. No import lists or implicit unqualified lookup.
 
@@ -140,15 +144,9 @@ call i32 (ptr, ...) libc::@printf(ptr &"%d\0A", i32 42)
 
 ## Linking and provenance
 
-Catalogue declarations can request a named library with `&link "foo"` or a relative file with `&link file "lib/libfoo.a"`. Names start with an ASCII letter, digit or underscore and can also contain `.`, `+` and `-` after the first character. Names that form the host options `-lazy_library`, `-lto_library` or `-load_hidden` are reserved. File operands follow the include path rules. Prefix a basename beginning with `-` or `@` with `./`. A file request is relative to the physical fragment containing the directive, including when that fragment is nested. Paths with spaces remain one argument.
+The build supplies the implementation. Remove legacy `&link` and `&link file` directives, including those in nested fragments. Pass [link arguments](driver.md#output-and-tool-selection) explicitly when building an executable. Moving an archive requires changing only the build command. Relative link paths start at the command working directory.
 
-Process qualified references in composed source order, including address-only uses. For each successful lookup, activate every matching provider in that file and namespace in import order, even when reusing an existing LLVM declaration. Append each catalogue’s requirements at its first activation only. Repeated imports, aliases and subsequent uses never move or duplicate its list. Preserve order and repetitions within each list. A mere import does not activate a catalogue.
-
-For example, A and B both expose `foo::@open` as `@foo_open`. A requests libraries a1 and a2, B requests b. With A imported first, one use contributes a1, a2, b and emits one declaration. Reversing the imports contributes b, a1, a2. If B was activated earlier through another alias, b retains its earlier position. Attribute the selected name to both matching registrations in inspection, retain both binding origins for the single physical declaration and associate each requirement with its originating directive in reports. A third provider contributing only an unrelated name stays inactive.
-
-Start with the generated object, ordered explicit link arguments and then catalogue requirements. Use direct driver inputs for more complex archive ordering. Restrict names to library identities and files to resolved paths, never arbitrary option strings or shell commands. Treat third-party bindings and libraries as trusted build inputs.
-
-Only executable linking consumes requirements. Check, inspection, bitcode and object generation need no installed implementation library. Surface requirements for external build systems. Preserve existing output on linker failure and identify the contributing directive. Use [driver reporting](driver.md#reporting) for tool results.
+Repeated imports, shared declarations and callback addresses have no effect on the link command. Put each archive after the objects that reference it. Repeat libraries where the host linker requires another search. Inspection, checking and non-executable builds need no implementation archive.
 
 Successful inspection includes an [ordered import inventory](tooling.md#import-inventory). Each registration shows how many exports are available and which names the source actually uses. Follow the binding locations to the first qualified reference, original LLVM declaration, explicit mapping and selected module declaration. A provider with no selected names still has a registration. Run `make test TEST=native_inspect_imports` to check text and JSON navigation.
 
@@ -158,7 +156,7 @@ For example, the following fields summarize the allocator registration when a ca
 {"source":0,"namespace":"libc","header":"stdlib.h","available_count":2,"symbols":["free","malloc"]}
 ```
 
-[Reports and depfiles](inputs.md#reports-and-make) record every on-disk catalogue and included fragment read, even when unused. [Command reports](driver.md#version-1-command-reports) expose active `link_requirements` on non-linking outputs too. Executable builds track consumed archives separately in `link_inputs` without reading them as source. Run `make test TEST=native_catalogue_report` to compare activation sites with inspection and check Make dependencies.
+[Reports and depfiles](inputs.md#reports-and-make) record every on-disk catalogue and included fragment read, even when unused. [Command reports](driver.md#version-2-command-reports) list explicit object and archive dependencies in `link_inputs` and retain the actual link invocation. Run `make test TEST=native_catalogue_report` to compare source inventories and Make dependencies.
 
 ## Packaging comparison
 

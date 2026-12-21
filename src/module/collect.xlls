@@ -466,6 +466,11 @@ define private i1 @collect.missing_builtin(&ref %Context ~ctx, %Span %site) {
 	&ret @diagnostics.error(&~ctx/diagnostics, %site, &s"misplaced_builtin", &s"builtin requires a function", &s"put &builtin destroy immediately before a declaration or definition")
 }
 
+; Give both former link directives the same migration path in every source.
+define internal i1 @collect.retired_link(&ref %Context ~ctx, %Span %site) {
+	&ret @diagnostics.error(&~ctx/diagnostics, %site, &s"retired_link", &s"&link is no longer supported", &s"remove the directive and pass -Ldir -lname or --link-input path to xllc build --emit exe")
+}
+
 ; Observe each significant token during the same walk that finds item boundaries.
 define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan) {
 	~token: %Token
@@ -587,6 +592,9 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan) {
 			}
 			~head/generics = ~pending
 			~pending = null
+		} &elif @str.equal(%first, &s"&link") {
+			; Locate obsolete build instructions before native passthrough.
+			&ret @collect.retired_link(&~ctx, ~head/full)
 		} &elif @str.equal(%first, &s"&import") {
 			; Imports are registrations and never ordinary declarations.
 			&try @imports.register(&~ctx, ~head/full)

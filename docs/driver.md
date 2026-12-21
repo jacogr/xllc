@@ -53,7 +53,7 @@ Default to `-O0`. Accept -O1, -O2, -O3, -Os and -Oz. Forward to the target-aware
 
 The [link stage](../src/commands/link.xlls) passes the generated object first, then each `--link-input PATH`, `-Lpath` and `-lname` in command-line order, including repetitions. Use joined library names and search directories. Quote paths containing spaces. Prefix a filename starting with `-` or `@` with `./` so it cannot be interpreted as a driver option or response file. Relative paths resolve in the command working directory. Link arguments require executable output.
 
-Executable builds append [catalogue link requirements](bindings.md#linking-and-provenance) after the explicit arguments. A qualified reference activates each matching provider once, in local import order. An address or callback counts as a reference. A named requirement becomes one `-lname` argument. A file requirement uses the directory of its physical directive. Inspection, checking and non-executable builds need no implementation archive.
+Remove `&link "foo"` and `&link file "libfoo.a"` from source files and [catalogues](bindings.md#linking-and-provenance). The `retired_link` diagnostic points to the directive. Pass `-Llib -lfoo` for library search or `--link-input lib/libfoo.a` for a specific archive. Resolve the archive path from the build working directory. Imports and callbacks add no link arguments.
 
 Reports list distinct canonical object and archive paths in `link_inputs` in first argument order. The front end never loads or hashes the linked files. [Make dependencies](inputs.md#reports-and-make) include explicit paths and their symlink spellings. Library search stays with the host linker. For example, when `support.o` calls a function in `libhelpers.a`, put the library after the object.
 
@@ -83,8 +83,6 @@ Add `--verbose` once to a build. Immediately before each tool launch the driver 
 
 The same JSON escaping preserves argument boundaries in command reports. Diagnostic messages, saved workspace notices and requested statistics also use stderr. Verbose output leaves stdout unchanged. If a verbose write fails, the driver skips that invocation and preserves the prior output. A failed launch still has a verbose record. Use `--report` for process outcomes and durations.
 
-C4b adds [catalogue link requirements](bindings.md#linking-and-provenance) after D5. Keep them structured through reporting and consume them only at the final link.
-
 ## Saved workspaces
 
 ```sh
@@ -93,7 +91,7 @@ xllc build main.xlls -o main.bc --save-temps --report result.json
 
 Native builds stage in a [private workspace](../src/commands/workspace.xlls) named `.xllc-XXXXXX` beside the destination. With `--save-temps`, stderr identifies the directory as soon as it is created. If the notice fails, the driver stops before starting a tool or replacing either public file. Private staging uses same-directory hard links to claim unoccupied names without overwriting unexpected files. A complete expansion is saved as `expanded.ll`. The assembler writes to `assembled.bc.partial`. Successful verification, synchronization and close promote it to `assembled.bc`. When Clang runs, it leaves that module intact and writes `optimized.bc.partial`, `optimized.ll.partial`, `compiled.s.partial` or `compiled.o.partial`. The driver removes the partial suffix after successful emission, synchronization and close. An executable build keeps `compiled.o` and links to `linked.partial`. The driver reopens the linker result, checks for a nonempty executable, synchronizes it and promotes it to `linked`. Publication moves only the final artifact to the destination, preserving the linker’s permissions. A failed rename leaves the completed artifact in the saved workspace.
 
-Every retained workspace includes `build.json` with the full version 1 command report, including statistics and the function records available after expansion. A source load failure can leave just this report, with an empty artifact map and no invocations. There is no separate `stats.json`. Add `--stats` to print the human summary too.
+Every retained workspace includes `build.json` with the full version 2 command report, including statistics and the function records available after expansion. A source load failure can leave just this report, with an empty artifact map and no invocations. There is no separate `stats.json`. Add `--stats` to print the human summary too.
 
 The absolute `artifact_base` is the command working directory. Resolve relative values in `workspace`, `artifacts` and each invocation's `stderr` against this base, even when the report lives elsewhere. `artifacts.expanded`, `artifacts.assembled`, `artifacts.optimized`, `artifacts.assembly`, `artifacts.object` and `artifacts.executable` identify files actually created. An incomplete file keeps the `.partial` suffix. A linker that deletes its failed output leaves no executable entry.
 
@@ -118,7 +116,7 @@ An illustrative failed report, abbreviated to show the envelope, follows.
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "command": "build",
   "source": "main.xlls",
   "output": "main",
@@ -138,7 +136,7 @@ An illustrative failed report, abbreviated to show the envelope, follows.
 
 Include [inputs and completeness](inputs.md#reports-and-make), existing structured diagnostics and available stats. Omit inapplicable stages and fields. Record ordered argv and working directory, redirections, duration and the actual process outcome (exit code, signal or failed operation and errno). Record retained stderr paths instead of embedding raw byte streams. Treat reports as potentially sensitive because paths and arguments may include private data. Keep result metadata alive after releasing process buffers. Use the same stats object for hand-written and machine summaries. Group numeric fields under `sources`, `declarations`, `expansion`, `memory` and `timing_ns`. The report includes a `functions` array of structural records when expansion ran.
 
-### Version 1 command reports
+### Version 2 command reports
 
 Use one `--report PATH` on any native source command, before or after the root, alongside `--json` where supported or `--stats` on any command. The argument after `--report` or `-o` is a literal filename. Keep the report private because paths, diagnostics and tool arguments can expose local information.
 
@@ -151,9 +149,9 @@ build/xllc build src/xllc.xlls -o build/compiler.bc --report build/translation.j
 
 The report is one UTF-8 JSON object. The command keeps its normal stdout, stderr and status when the report succeeds. Usage errors exit with status 2 before writing a report. A report failure adds `report_write_failed` on stderr and exits with status 1. Publication uses a private temporary file beside the requested destination and a final rename. Choose a separate writable file for the report. The compiler checks loaded sources, missing dependencies, command output and redirected standard streams. It follows dangling link chains and compares missing names inside a temporary private sibling directory so the filesystem determines case and Unicode equivalence. Linux stream checks use /proc/self/fd. Report failure leaves the command's publication outcome intact.
 
-- `version` is 1. `command`, `source` and optional `output` preserve argument spellings. Build records the selected `emit`, `optimization` (for example `O0`) and explicit or derived `output`. Expand sets `emit` to `ll`. `success` and `diagnostics` use the [command JSON contract](tooling.md). Failures include `failed_stage`.
+- `version` is 2. `command`, `source` and optional `output` preserve argument spellings. Build records the selected `emit`, `optimization` (for example `O0`) and explicit or derived `output`. Expand sets `emit` to `ll`. `success` and `diagnostics` use the [command JSON contract](tooling.md). Failures include `failed_stage`.
 - `sources_complete`, `hash_algorithm` and [ordered inputs](inputs.md#reports-and-make) describe the loaded prefix. Each optional `site` or `include_site` contains a source index and a half-open byte `range`. The root omits both. An input with `catalogue: true` participated in a catalogue walk, possibly also as ordinary source. A missing catalogue or fragment leaves `sources_complete` false. A missing implementation archive leaves it true.
-- After successful import resolution, commands with imports include `link_requirements` in activation order. An empty array means no active requirements. Each entry has a `kind` of `library` or `file` and the original unquoted `value`. Resolve a file relative to the source of its directive (`site`). The canonical root index `provider_source`, activating `import_site` and `first_use` identify the matching [inspection binding](tooling.md#import-inventory). All three sites use source indices and half-open byte ranges. Repeated directives keep their positions. Non-linking commands report these requirements without checking archive availability.
+- Version 2 removes the optional version 1 `link_requirements` field from every command report, including saved `build.json`. Consumers should branch on `version` and take library choices from the build configuration. For an attempted link, read the link invocation’s `argv` for the actual order and repetitions. The optional `link_inputs` array still lists distinct canonical paths of resolved explicit files in first-use order. It excludes library searches.
 - `stats` contains `sources`, `declarations`, `memory`, the diagnostic count, `timing_ns` and, when available, `expansion`. The command timer stops before serialization. Both `--report` and `--save-temps` enable payload fingerprints and individual function records.
 - When expansion ran, `functions` lists committed definitions in order, even after recovery. Each row has a name, name location, byte counts for header, allocations, prologue, body and deferred literals, and counts of temporaries and labels. Deferred bytes belong to the module literal total.
 - `invocations` is empty until a tool is attempted. The `assemble` stage precedes any `optimize` or `codegen` attempt. Each attempt records the working directory when available, argv, stage, duration when measured and exactly one process outcome. An outcome uses `exit_code`, `signal` or the same numeric `operation` and `errno` as the process diagnostics. The assembler reads `expanded_ir` and writes `staged_bitcode` or `/dev/null`. Clang reads `assembled_bitcode` and writes `staged_ir`, `staged_bitcode`, `staged_assembly` or `staged_object`. The separate `link` invocation uses named files in argv and redirects stdin and stdout to `/dev/null`. The `stderr` field contains the retained stream path when available and `captured` otherwise.

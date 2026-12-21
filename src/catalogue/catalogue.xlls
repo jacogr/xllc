@@ -7,7 +7,6 @@
 &include "../source/include.xlls"
 
 &include "records.xlls"
-&include "requirements.xlls"
 
 %ExportMapping = &type { physical: %Span, local: %Span, next: ptr(%ExportMapping) }
 %ExportMappings = &type { first: ptr(%ExportMapping), last: ptr(%ExportMapping) }
@@ -41,7 +40,7 @@ define private i1 @catalogue.mapping(&ref %Sources ~files, &ref %Head ~head) {
 }
 
 ; Walk only complete declaration statements. Raw module passthrough is forbidden.
-define private i1 @catalogue.fragment(&ref %Context ~ctx, &ref %Scanner ~scan, &ref %ExportMappings ~maps, &ref %Requirements ~links) {
+define private i1 @catalogue.fragment(&ref %Context ~ctx, &ref %Scanner ~scan, &ref %ExportMappings ~maps) {
 	~token: %Token
 	; Each item has its own structural landmarks.
 	&while true {
@@ -67,12 +66,8 @@ define private i1 @catalogue.fragment(&ref %Context ~ctx, &ref %Scanner ~scan, &
 		; Empty trailing trivia contributes no declarations.
 		&if icmp eq i64 ~head/count, 0 { &ret true }
 		%first = @span.bytes(&~ctx/sources, ~head/first[0])
-		; Record structured link inputs in fragment order without opening archives.
-		&if @str.equal(%first, &s"&link") {
-			; The parser rejects arbitrary driver flags at the original directive.
-			&try @requirements.collect(&~ctx, &~links, &~head)
-			&continue
-		}
+		; Reject legacy directives even in an unused provider or nested fragment.
+		&if @str.equal(%first, &s"&link") { &ret @collect.retired_link(&~ctx, ~head/full) }
 		; Defer target lookup until every nested fragment is collected.
 		&if @str.equal(%first, &s"&export") {
 			; Reject malformed operands before allocating a mapping.
@@ -97,7 +92,7 @@ define private i1 @catalogue.fragment(&ref %Context ~ctx, &ref %Scanner ~scan, &
 		}
 		; Exclude definitions, nested imports and raw instructions before publication.
 		&if !@str.equal(%first, &s"declare") {
-			&ret @diagnostics.error(&~ctx/diagnostics, ~head/first[0], &s"invalid_catalogue_item", &s"invalid catalogue item", &s"use external declarations, includes, export mappings or link requirements")
+			&ret @diagnostics.error(&~ctx/diagnostics, ~head/first[0], &s"invalid_catalogue_item", &s"invalid catalogue item", &s"use external declarations, includes or export mappings")
 		}
 		%id = ~ctx/module/len
 		; Collect into this catalogue's private physical index.
@@ -194,7 +189,7 @@ define private i1 @catalogue.collect(&ref %Context ~ctx, &ref %Catalogue ~cat, &
 	; Fragment order is the depth-first order from this traversal alone.
 	&while icmp ult i64 ~i, ~parts/len {
 		~scan: %Scanner = @scanner.init(&~ctx/sources, &~ctx/diagnostics, ~parts/data[~i])
-		%ok = @catalogue.fragment(&~ctx, &~scan, &~maps, &~cat/links)
+		%ok = @catalogue.fragment(&~ctx, &~scan, &~maps)
 		@scanner.destroy(&~scan)
 		; Free delimiter storage even when the fragment fails.
 		&try %ok

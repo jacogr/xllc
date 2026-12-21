@@ -85,7 +85,6 @@ define internal i32 @context.finish(&ref %Context ~ctx, i32 %status) {
 	}
 	@buffer.destroy(&~ctx/report/executable)
 	@diagnostics.destroy(&~ctx/diagnostics)
-	@free(~ctx/imports/links/data)
 	@catalogues.destroy(&~ctx/imports/cache)
 	@module.destroy(&~ctx/module)
 	@fragments.destroy(&~ctx/fragments)

@@ -74,7 +74,7 @@ A namespace precedes the complete sigil-bearing symbol. Recognize this boundary 
 @release = internal constant ptr libc::@free
 ```
 
-Change `@libc::free` to `libc::@free` for direct calls, addresses and native operands. Resolve it to the same physical `@free`. Keep file-local registration, link activation, inspection and original source locations. Ordinary `@libc.free`, `@"libc::free"` and strings stay intact.
+Change `@libc::free` to `libc::@free` for direct calls, addresses and native operands. Resolve it to the same physical `@free`. Keep file-local registration, declaration selection, inspection and original source locations. Ordinary `@libc.free`, `@"libc::free"` and strings stay intact.
 
 M will use the same boundary for `lexer::%Token` and `lexer::&Token::Identifier`. The latter selects namespace `lexer`, then member `Identifier` of enum `Token`. Compiler sources will favour selective imports such as `&import "lexer.xlls" { %Token, &Token::Identifier, @token.read }` when M lands. Y adds no source-module imports, visibility matrices or symbol mangling.
 

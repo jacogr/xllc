@@ -42,7 +42,7 @@ Recognize literal-path `&embed` during pass 1 even in bodies, skipping comments 
 
 ## Reports and Make
 
-A [version 1 report](driver.md#version-1-command-reports) exposes ordered `inputs` with canonical path, bytes, optional source index and indexed lines, embedded flag when applicable, first request and inclusion sites as source index plus byte range. Include `sources_complete` for load failures. Exclude unread bytes and retain the attempted spelling in the diagnostic. Under `stats.sources`, `input_bytes` counts unique input bytes once. The source `bytes` and optional `embedded_bytes` subtotals may overlap.
+A [version 2 report](driver.md#version-2-command-reports) exposes ordered `inputs` with canonical path, bytes, optional source index and indexed lines, embedded flag when applicable, first request and inclusion sites as source index plus byte range. Include `sources_complete` for load failures. Exclude unread bytes and retain the attempted spelling in the diagnostic. Under `stats.sources`, `input_bytes` counts unique input bytes once. The source `bytes` and optional `embedded_bytes` subtotals may overlap.
 
 Use existing `@str.hash` over exact original bytes on report request only. Emit `hash_algorithm` as `fnv1a64` and each hash as 16 lowercase hex digits. No decoding, reread or hash work for ordinary builds or depfiles. Fingerprints aid comparisons. Defer module hashes, checkout-independent path identity and caching. Build identity would also need toolchain, flags, target, external inputs and environment.
 
@@ -78,8 +78,6 @@ Python reuses its existing ordered include walk. The optional sidecar adds no la
 Stage depfiles only for successful full builds. Protect existing output on failure. Two independent renames cannot commit atomically together. Stage both first, retain the previous dependency file for rollback and publish the primary output last. If rollback fails invalidate the sidecar and force regeneration. Reject colliding output and sidecar paths.
 
 Native [imports](bindings.md#discovery-and-lowering) add every on-disk catalogue and transitive declaration fragment to the hashed inputs and Make prerequisites, even if the module uses none of its exports. A file shared with an ordinary include keeps its first inclusion site and source index. The report marks the shared snapshot with `catalogue: true`. Each catalogue still has its own traversal state and declaration index.
-
-Only executable builds add active `&link file` paths to `link_inputs` and Make prerequisites. These paths follow explicit driver inputs and share their deduplication rules. An unused provider contributes no archive dependency. Named libraries remain the linker's responsibility.
 
 ## Literal assets
 
