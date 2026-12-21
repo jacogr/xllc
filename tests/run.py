@@ -2363,6 +2363,109 @@ declare i32 @box.read(%Box)
 			sys.exit(f"unexpected focused access result: {error}")
 
 
+def native_operand_access():
+	"""Verify original LLVM spans without turning validation into an IR rewrite."""
+	driver = build / "xllc"
+	with tempfile.TemporaryDirectory(dir=build) as folder:
+		base = Path(folder).resolve()
+		root, leaf = base / "root.xlls", base / "leaf.xlls"
+		leaf.write_text("""private %Hidden = &type { n: i32 }
+%Remote = type { i32 }
+@count = internal global i32 1
+define private void @secret() { ret void }
+define void @visible() { ret void }
+declare void @idle()
+""")
+		include = '&include "leaf.xlls"\n'
+		namespace = '&import "leaf.xlls" as api\n'
+
+		def reject(source, code, name, declaration, fix):
+			"""Require source and related ranges, a usable remedy and atomic failure."""
+			root.write_text(source)
+			doc = report(subprocess.run([driver, "inspect", root, "--usage", "--json"], capture_output=True), 1)
+			error = doc["diagnostics"][0]
+			related = error.get("related", {}).get("location", {})
+			if ("usage" in doc or error["code"] != code or fix not in error["help"]
+					or error["location"]["path"] != str(root) or selected(root.read_bytes(), error["location"]) != name
+					or related.get("path") != str(leaf) or selected(leaf.read_bytes(), related) != declaration):
+				# Never blame a lowered token or a declaration with similar text.
+				sys.exit(f"wrong native diagnostic for {source!r}: {error}")
+			result = subprocess.run([driver, "expand", root], capture_output=True)
+			if result.returncode != 1 or result.stdout or code.encode() not in result.stderr:
+				# Validation is independent of inspection and LLVM assembly.
+				sys.exit(f"unexpected native expansion: {result}")
+
+		for source, name in (
+				('define void @run() {\n call void @"se\\63ret"()\n ret void\n}', '@"se\\63ret"'),
+				("declare void @use(ptr)\ndefine void @run() {\n call void @use(ptr @secret)\n ret void\n}", "@secret"),
+				("@table = constant [1 x ptr] [ptr @secret]", "@secret"),
+				("!0 = !{ptr @secret}", "@secret"),
+				("declare void @run() prefix ptr @secret", "@secret")):
+			# Native calls, callbacks, initializers, metadata and attributes use one rule.
+			reject(include + source + "\n", "private_access", name, "@secret", "public operation")
+		for source, name in (
+				("define void @run() {\n %v = freeze %Hidden zeroinitializer\n ret void\n}", "%Hidden"),
+				('define void @run() {\n %v = freeze %"Hid\\64en" zeroinitializer\n ret void\n}', '%"Hid\\64en"'),
+				("define void @run() {\nblockaddress:\n %v = freeze %Hidden zeroinitializer\n ret void\n}", "%Hidden"),
+				("%Outer = type { %Hidden }", "%Hidden"),
+				("@value = global %Hidden zeroinitializer", "%Hidden"),
+				("declare void @run(ptr byval(%Hidden) %Hidden)", "%Hidden"),
+				("define void @run(i32 %Hidden) {\n ~x: %Hidden = zeroinitializer\n ret void\n}", "%Hidden")):
+			# A direct-copy body must be checked, and managed annotations remain strict.
+			reject(include + source + "\n", "private_access", name, "%Hidden", "public operation")
+		reject(namespace + "@p = global ptr @count\n", "internal_access", "@count", "@count", "&include")
+		reject(namespace + "@p = global ptr @visible\n", "missing_import", "@visible", "@visible", "&import")
+		reject(namespace + "@p = global ptr @idle\n", "missing_import", "@idle", "@idle", "&import")
+		reject(namespace + "@x = global %Remote zeroinitializer\n", "missing_import", "%Remote", "%Remote", "&import")
+
+		native = r"""define i32 @param(i32 %"Hid\64en") {
+  %sum = add i32 %Hidden, %Hidden
+  ret i32 %sum
+}
+define i32 @forward() {
+entry:
+  br label %loop
+loop:
+  %i = phi i32 [ 0, %entry ], [ %Hidden, %loop ]
+  %Hidden = add i32 %i, 1
+  %again = icmp ult i32 %Hidden, 2
+  br i1 %again, label %loop, label %exit
+exit:
+  ret i32 %Hidden
+}
+define void @jump() {
+  br label %Hidden
+"Hid\64en":
+  ret void
+}
+@address = global ptr blockaddress(@jump, %Hidden)
+define ptr @other() {
+  ret ptr blockaddress(@jump, %Hidden)
+}
+define void @opaque() {
+  call void asm sideeffect "; @secret %Hidden", ""()
+  ret void
+}
+@text = constant [7 x i8] c"@secret" ; %Hidden and @secret
+"""
+		root.write_text(include + native)
+		ir = subprocess.check_output([driver, "expand", root])
+		if native.encode() not in ir:
+			# A visibility scan must preserve every byte of already native functions.
+			sys.exit(f"native bytes changed: {ir}")
+		subprocess.run([driver, "check", root], check=True)
+		root.write_text(include + "define i32 @annotated() {\n %Hidden: i32 = add i32 1, 2\n &ret %Hidden\n}\n")
+		subprocess.run([driver, "check", root], check=True)
+		root.write_text(namespace + '&import "leaf.xlls" { @visible, %Remote }\n'
+			'@p = global ptr @visible\n@x = global %Remote zeroinitializer\n@qualified = global ptr api::@idle\n')
+		subprocess.run([driver, "check", root], check=True)
+		unknown = "@p = global ptr @not_collected\ndefine void @raw() {\n %v = freeze %Unknown poison\n ret void\n}\n"
+		root.write_text(include + unknown)
+		if unknown.encode() not in subprocess.check_output([driver, "expand", root]):
+			# Unknown operands and types still belong to LLVM.
+			sys.exit("native_operand_access: unknown operands changed")
+
+
 def native_mixed():
 	"""Compose cyclic providers and check public spellings through assembly and inspection."""
 	driver = build / "xllc"
@@ -2620,7 +2723,7 @@ define ptr(i8) @run(ptr(i8) %p) {
 		child.write_text(choice + "@local = global ptr @use\n")
 		root.write_text(include + "@outside = global ptr @use\n")
 		unmapped = subprocess.check_output([driver, "expand", root], timeout=15)
-		# Raw access checks belong to M13. Only the child can rewrite this alias.
+		# The alias is unknown outside the child. Leave unknown native names to LLVM.
 		if b"@local = global ptr @physical" not in unmapped or b"@outside = global ptr @use" not in unmapped:
 			sys.exit(f"native_selective: inherited alias {unmapped!r}")
 		for parent, nested in ((include + body, choice), (choice + include, body),
@@ -3672,6 +3775,13 @@ def native_inspect_usage():
 		peer.write_text('declare void @sibling()\ndeclare void @touch()\n@hidden = private global i8 0\n')
 		api.write_text('declare void @open()\n')
 		args = [driver, "inspect", root, "--usage"]
+		# Raw references now fail before an incomplete usage inventory can escape.
+		error = report(subprocess.run([*args, "--json"], env=env, capture_output=True, timeout=15), 1)
+		if [row["code"] for row in error["diagnostics"]] != ["missing_import", "private_access"] or "usage" in error:
+			# Report both independent global initializers in declaration order.
+			sys.exit(f"native_inspect_usage: wrong raw diagnostics {error}")
+		mid.write_text('&include "peer.xlls"\n' + mid.read_text())
+		peer.write_text(peer.read_text().replace("private global", "internal global"))
 		text = subprocess.check_output(args, env=env, timeout=15)
 		machine = subprocess.run([*args, "--json"], env=env, capture_output=True, timeout=15)
 		doc = report(machine, 0)
@@ -3711,12 +3821,12 @@ def native_inspect_usage():
 		expected = [
 			(root, "%Cell", leaf, "%Cell", "transitive"), (root, "@cell.read", leaf, "@cell.read", "transitive"),
 			(mid, "%Cell", leaf, "%Cell", "direct"), (mid, "read", leaf, "@cell.read", "direct"),
-			(mid, "@sibling", peer, "@sibling", "missing_dependency"), (mid, "@hidden", peer, "@hidden", "private"),
+			(mid, "@sibling", peer, "@sibling", "direct"), (mid, "@hidden", peer, "@hidden", "direct"),
 			(root, "&Code::Next", leaf, "Next", "transitive"), (root, "&Code::First", leaf, "First", "transitive"),
 			(root, '@"remote"', leaf, "@remote", "transitive"), (root, "@direct", mid, "@direct", "direct"),
 			(root, "api::@open", api, "@open", "namespace"),
 		]
-		if sorted(actual) != sorted(expected) or text.count(b"  use ") != len(expected) or b"use inaccessible @hidden (private)" not in text:
+		if sorted(actual) != sorted(expected) or text.count(b"  use ") != len(expected) or b"use direct @hidden" not in text:
 			# Exclude dotted SSA names, genuine locals, comment text and quoted bytes.
 			sys.exit(f"native_inspect_usage: unexpected rows {actual} {text}")
 		root.write_text('define void @main() { invalid &Missing }\n')
@@ -3738,17 +3848,24 @@ def native_inspect_usage():
 		mid.write_text('&include "leaf.xlls"\n'
 			'define void @f() { ret void }\ndeclare void @dup()\ndeclare i32 @cell.read(%Cell)\n'
 			'@cb = global ptr @f\n@again = global ptr @dup\n@chosen_ptr = global ptr @chosen\n'
-			'@outside = global ptr @only\n@bare = global ptr @open\n&import "api.ll" as api\n'
+			'@outside = global ptr @only\n@bare = global ptr @unknown\n&import "api.ll" as api\n'
 			'define i32 @get(%Cell %v) {\n  &ret %v.read()\n}\n'
 			'define i32 @peek(%Cell %v) {\n  &ret %v.peek()\n}\n')
 		for order in ((peer, mid), (mid, peer)):
 			# Keep both the selected site and the inaccessible fallback independent of traversal.
 			root.write_text("".join(f'&include "{path.name}"\n' for path in order))
+			before = mid.read_text()
+			failure = report(subprocess.run([*args, "--json"], env=env, capture_output=True, timeout=15), 1)
+			if failure["diagnostics"][0]["code"] != "missing_import":
+				# Sibling order cannot grant a missing declaration.
+				sys.exit(f"native_inspect_usage: sibling leaked {failure}")
+			mid.write_text(before.replace("@outside = global ptr @only", ""))
 			graph = report(subprocess.run([*args, "--json"], env=env, capture_output=True, timeout=15), 0)
+			mid.write_text(before)
 			files = list(map(Path, graph["sources"]))
 			found = sorted((selected(mid.read_bytes(), row), files[row["target_source"]], row["kind"])
 				for row in graph["usage"] if files[row["source"]] == mid and row["name"] != "%Cell")
-			if found != [("@chosen", leaf, "direct"), ("@only", peer, "inaccessible"), ("peek", leaf, "direct")]:
+			if found != [("@chosen", leaf, "direct"), ("peek", leaf, "direct")]:
 				# Local definitions, repeated local prototypes and provider-only names stay out.
 				sys.exit(f"native_inspect_usage: wrong authored candidates for {order}: {found}")
 
@@ -10251,7 +10368,7 @@ def main():
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
 			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_standalone, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_bitrows, native_index, native_edges, native_include, native_module,
-			native_types, native_functions, native_candidates, native_visibility, native_managed_visibility, native_managed_access, native_selective, native_mixed, native_mixed_headers, native_external_views, native_physical, native_resolve, native_inspect, native_inspect_usage, native_inspect_symbol, native_inspect_refs, native_inspect_type_refs, native_inspect_literal_refs, native_inspect_json, native_expand,
+			native_types, native_functions, native_candidates, native_visibility, native_managed_visibility, native_managed_access, native_operand_access, native_selective, native_mixed, native_mixed_headers, native_external_views, native_physical, native_resolve, native_inspect, native_inspect_usage, native_inspect_symbol, native_inspect_refs, native_inspect_type_refs, native_inspect_literal_refs, native_inspect_json, native_expand,
 			native_expand_module, native_record_order, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_defer, native_owned_bindings, native_owner_moves, native_owner_parameters, native_owner_slots, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
