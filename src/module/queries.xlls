@@ -15,6 +15,8 @@
 &include "section.xlls"
 &include "storage.xlls"
 &include "type.xlls"
+&include "diagnostics.xlls"
+&include "scalar.xlls"
 
 ; Discover only source annotations and literal defaults. A type is also
 ; permitted for layout and length, but never for typeof or a path index.

@@ -18,6 +18,8 @@
 &include "substitution.xlls"
 &include "type.xlls"
 &include "origins.xlls"
+&include "diagnostics.xlls"
+&include "scalar.xlls"
 
 ; Inspect the next byte without consuming the surrounding instruction.
 define internal i8 @path.follow(&ref %Scanner ~scan, i1 %bounded) {

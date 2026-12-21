@@ -2,6 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "module.xlls"
+&include "diagnostics.xlls"
 
 ; The common prefix is a sequence of function pointers. The private payload
 ; follows the ordinary ABI, with layout pairs before any table pointers.

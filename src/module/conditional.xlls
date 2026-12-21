@@ -15,6 +15,8 @@
 &include "type.xlls"
 &include "moves.xlls"
 &include "transfers.xlls"
+&include "cleanup.xlls"
+&include "scalar.xlls"
 
 &const Control.MaxDepth = 64
 

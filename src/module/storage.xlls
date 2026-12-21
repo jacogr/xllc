@@ -13,6 +13,7 @@
 &include "parameters.xlls"
 &include "section.xlls"
 &include "type.xlls"
+&include "scalar.xlls"
 
 ; A direct operand can lack a source annotation. Storage always has one.
 %Value = &type { type: ptr(%Type), value: %Str, origin: ptr(%Origin) }

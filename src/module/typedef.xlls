@@ -10,8 +10,6 @@
 &include "lexical.xlls"
 &include "type.xlls"
 
-; Every field owns its root occurrence in the final, ordered arena array.
-%Field = &type { name: %Str, name_span: %Span, span: %Span, ordinal: i64, typ: %Type }
 ; Only aliases own a target. A pending template can be reached by a forward use.
 &enum Alias { Pending, Resolving, Resolved }
 

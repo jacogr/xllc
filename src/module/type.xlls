@@ -50,6 +50,9 @@ define internal i1 @generic.owns(ptr(%Generics) ~scope, &ref %Generic ~variable)
 	children: ptr(%Type), len: i64, sequence: ptr(%TypeSequence)
 }
 
+; Every field owns its root occurrence in the final, ordered arena array.
+%Field = &type { name: %Str, name_span: %Span, span: %Span, ordinal: i64, typ: %Type }
+
 ; Native definitions have identity and source syntax but no managed fields.
 %TypeDef = &type {
 	decl: i64, generics: ptr(%Generics), native: i1, state: i32, target: ptr(%Type), rhs: %Span,

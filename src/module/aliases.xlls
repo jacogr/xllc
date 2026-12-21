@@ -9,6 +9,8 @@
 &include "substitution.xlls"
 &include "type.xlls"
 &include "typedef.xlls"
+&include "resolve.xlls"
+&include "diagnostics.xlls"
 
 ; Resolve a template once in its declaration scope, including unused aliases.
 ; A named struct stops traversal because its own fields resolve independently.

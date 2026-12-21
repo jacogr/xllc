@@ -13,6 +13,7 @@
 &include "storage.xlls"
 &include "type.xlls"
 &include "typed.xlls"
+&include "scalar.xlls"
 
 ; The policy belongs to one instruction. Delimiter depths keep restrictions
 ; local to an attribute, constant expression or metadata argument.
