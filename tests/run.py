@@ -1727,10 +1727,15 @@ def native_provider():
 			items = json.loads(report.read_bytes(), object_pairs_hook=unique)["inputs"]
 			assets = [item["path"] for item in items if item.get("embedded")]
 			expected = [str(leaf)] if kind == "embedded" else []
-			if (assets != expected or (str(leaf).replace(" ", "\\ ") in deps.read_text()) != bool(expected)
-					or any(item.get("catalogue") for item in items)):
+			payloads = [item["path"] for item in items if item["path"] == str(leaf)]
+			# Imported compiler sources also have a catalogue role. The runtime
+			# binding must remain an opaque asset, never a compiled catalogue.
+			catalogues = [item["path"] for item in items if item.get("catalogue")
+				and ("source" not in item or item.get("embedded") or not item["path"].endswith(".xlls"))]
+			if (assets != expected or payloads != expected or catalogues
+					or (str(leaf).replace(" ", "\\ ") in deps.read_text()) != bool(expected)):
 				# The bundle is an opaque asset during compilation, parsed only at lookup.
-				sys.exit(f"native_provider: unexpected build inventory {assets} {deps.read_text()}")
+				sys.exit(f"native_provider: unexpected build inventory {assets} {payloads} {catalogues} {deps.read_text()}")
 			subprocess.run([*link, "-O2", bc, "-o", app], check=True, timeout=60)
 			return app
 

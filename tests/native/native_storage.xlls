@@ -3,6 +3,7 @@
 
 &include "../../src/lib/arena.xlls"
 &include "../../src/lib/buffer.xlls"
+&include "../../src/lib/str.xlls"
 
 ; Keep two typed pointers live across multiple block additions.
 define private i1 @test.arena(&ref %Arena ~arena) {
