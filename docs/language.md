@@ -553,7 +553,7 @@ Capture the destination before evaluating arguments. Call once with independent 
 
 Nested calls require their own markers. In `&ret &try @combine(~first, &try @read(), @last())`, capture the first argument before calling `@read`. If it fails, return false without executing `@last` or `@combine`. An outer guard or local failure arm handles only its own call. A nested failure propagates from the enclosing fallible function.
 
-In a native instruction, use `&(&try @read())` for a value or `&typed(&try @read())` for the type and value together. The [native operand policy](#native-llvm-compatibility) must allow prerequisite instructions. For a phi input, bind the result on its incoming path first.
+In a native instruction, use `&(&try @read())` for a value or `&typed(&try @read())` for the type and value together. The [native operand policy](#native-llvm-compatibility) must allow prerequisite instructions. For a phi input, bind the result on its incoming path. Propagation splits the block. After the last propagation, branch through a fresh explicit label such as `%incoming` before jumping to the phi block. Use `%incoming` as the predecessor in the phi pair.
 
 ### Boolean propagation
 

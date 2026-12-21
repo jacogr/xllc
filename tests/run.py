@@ -4291,6 +4291,34 @@ def native_nested_propagation():
 	source = build / "nested-propagation-cases.xlls"
 	header = ("declare !i32 @f()\ndeclare !void @g()\ndeclare ?i32 @opt()\ndeclare i32 @regular()\n"
 		"declare !i32 @outer(i32)\ndeclare i32 @consume(i32)\ndeclare i1 @cond(i32)\ndeclare void @sink(i32)\n")
+	split = "%m = add i32 &(&try @f()), 1\n"
+	join = "br label %done\ndone:\n%n = phi i32 [ %m, %entry ]\n&ret %n"
+	fixed = "entry:\n" + split + "br label %incoming\nincoming:\n" + join.replace("%entry", "%incoming")
+	for body in (fixed, "entry:\n%m = add i32 41, 1\n" + join):
+		# An explicit bridge and an unsplit source block both retain their native edges.
+		source.write_text(header + "define !i32 @test() {\n" + body + "\n}\n")
+		output = subprocess.check_output([driver, "expand", source], timeout=15)
+		if body.split("done:\n")[1].split("\n")[0].encode() not in output:
+			# No generated continuation may replace the user's incoming label.
+			sys.exit("native_nested_propagation: rewrote a native phi")
+		subprocess.run([llvm / "llvm-as", "-o", program], input=output, check=True, timeout=15)
+	backedge = ("entry:\nbr label %loop\nloop:\n%n = phi i32 [ 0, %entry ], [ %m, %later ]\n"
+		"br label %later\nlater:\n" + split + "br label %loop")
+	for body, label in (
+		("entry:\n" + split + join, "%entry"),
+		(split + join.replace("%entry", "%0"), "%0"),
+		('"entry":\n' + split + join.replace("i32 [", "i32\n["), "%entry"),
+		(backedge, "%later"),
+	):
+		# The incoming edge can precede its split and use a different label spelling.
+		source.write_text(header + "define !i32 @test() {\n" + body + "\n}\n")
+		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+		error, = report(result, 1)["diagnostics"]
+		if (error["code"] != "split_phi_predecessor" or selected(source.read_bytes(), error["location"]) != label
+			or selected(source.read_bytes(), error["related"]["location"]) != "&(&try @f())" or "fresh explicit label" not in error["help"]):
+			# Point to both the stale predecessor and the propagation requiring a bridge.
+			sys.exit(f"native_nested_propagation: stale predecessor: {error}")
+
 	for result_type, body, code, site in (
 		("!i32", "&ret &try @outer(@f())", "unchecked_result", "@f"),
 		("!i32", "&ret &try @outer(&try @opt())", "try_optional", "@opt"),

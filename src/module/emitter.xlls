@@ -32,10 +32,12 @@
 
 ; Lexical region identity is independent of basic blocks and SSA visibility.
 %Region = &type { id: i64, site: %Span }
-%Target = &type { key: %Str, region: %Region, site: %Span, defined: i1 }
+%Target = &type { key: %Str, region: %Region, site: %Span, defined: i1, split: %Span }
+%PhiEdge = &type { site: %Span, next: ptr(%PhiEdge) }
 %BlockState = &type { terminated: i1, origin: %Span }
 %Flow = &type {
 	block: %BlockState, managed: i1, depth: i64, region: %Region, fresh: i64,
+	current: i64, implicit_split: %Span, edges: ptr(%PhiEdge), split: i1,
 	targets: ptr(%Target), len: i64, cap: i64, boundary: %Span,
 	unsupported: %Span, dynamic: %Span, after: %Span, closed: %Span, open: %Span
 }

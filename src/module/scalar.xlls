@@ -685,6 +685,7 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 	~opcode: i1 = false
 	~atomic: i1 = false
 	~returning: i32 = &ReturnPart.Complete
+	~phi: i1 = false
 	~direct: i1 = false
 	~target: i1 = false
 	~cases: i1 = false
@@ -706,6 +707,14 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 				&if and i1 ~stmt.returns, &(icmp eq i8 &(@path.follow(&~scan, true)), ',') { &continue }
 				; The pending target may also follow a split label keyword.
 				&if ~target { &continue }
+				; Keep incoming pairs with their opcode across physical line breaks.
+				&if ~phi {
+					%next = @path.follow(&~scan, true)
+					; A split type, first pair or subsequent separator can start a line.
+					&if @str.equal(~previous, &s"phi") { &continue }
+					; Array types and multiple incoming pairs both use brackets.
+					&if or i1 &(icmp eq i8 %next, '['), &(icmp eq i8 %next, ',') { &continue }
+				}
 				; A split native opcode still owns the first label operand.
 				&if and i1 ~direct, &(xor i1 ~default, true) { &continue }
 				; LLVM can put the separator before a second destination on the next line.
@@ -759,6 +768,17 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 			; Metadata following the case list has a separate operand policy.
 			&if icmp eq i64 ~scan.depth, 0 { ~inside = false }
 			~target = @str.equal(%text, &s"label")
+		}
+		; Only the second field of an outer phi pair names a predecessor.
+		&if and i1 ~phi, &(icmp eq i64 ~scan.depth, 1) {
+			; Nested constants and direct SSA inputs cannot supply this label.
+			&if and i1 &(icmp eq i8 %byte, '%'), &(@str.equal(~previous, &s",")) {
+				; Skip named fields in aggregate types and metadata.
+				&if icmp eq i8 &(@path.follow(&~scan, true)), ']' {
+					; The incoming block may be defined later in this function.
+					&try @flow.incoming(&~work, ~token.span)
+				}
+			}
 		}
 		; A pointer path may be the only extension in an otherwise raw body.
 		&if @emit.indexed(&~scan, %byte, ~previous, false) { ~stmt.extended = true }
@@ -877,6 +897,8 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 			; A return has no enclosing opcode or result assignment.
 			&if @str.equal(%word, &s"ret") { ~stmt.mixed = ~token.span }
 		}
+		; Track native incoming pairs independently of the direct branch targets.
+		&if @str.equal(%word, &s"phi") { ~phi = true }
 		; A second top-level instruction may read a value written by the first.
 		&if @scalar.opcode(%word) {
 			; Atomic RMW operations such as add are part of the same instruction.
