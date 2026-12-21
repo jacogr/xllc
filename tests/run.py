@@ -3032,6 +3032,83 @@ define i32 @pick(%Cell %c) {
 			sys.exit(f"unexpected worker for {name}: {details}")
 
 
+def inspect_symbol_locals(driver, env, root):
+	"""Preserve local type facts, lexical scopes and distinct same-name declarations."""
+	source = b"""%Node = &type { n: i32 }
+%Alias = &alias %Node
+define i32 @read(i32 %arg) { &ret %arg }
+define i32 @sample(&ref i32 ~arg, i1 %flag) {
+ &alias %Local = i32
+ ~x: %Local = 1
+ ~z = @read(~x)
+ ~z = 12
+ &ref ~borrow: i32 = &~x
+ %native = add i32 1, 2
+ %typed: i32 = add i32 2, 3
+ %known = @read(%typed)
+ &if %flag {
+  ~tmp: %Local = %known
+ } &else {
+  &alias %Local = ptr(%Alias)
+  ~tmp: %Local = null
+ }
+ &ret ~z
+}
+"""
+	root.write_bytes(source)
+	args = [driver, "inspect", root, "--symbol", "@sample"]
+	doc = report(subprocess.run([*args, "--json"], env=env, capture_output=True, timeout=15), 0)
+	text = subprocess.check_output(args, env=env, timeout=15)
+	item = doc["symbol"]
+	body = [item["body_range"][0] + 1, item["body_range"][1] - 1]
+	params = item["parameters"]
+	if ([(p["name"], p["mode"]) for p in params] != [("~arg", "&ref"), ("%flag", "ordinary")] or
+			any(p["scope_range"] != body for p in params)):
+		# Named parameters remain visible throughout the whole body.
+		sys.exit(f"wrong parameter scope: {params}")
+	rows = item["locals"]
+	if [(r["name"], r["mode"], r["type"], r["inferred"]) for r in rows] != [
+			("~x", "mutable", "i32", False), ("~z", "mutable", "i32", True),
+			("~borrow", "&ref", "i32", False), ("%typed", "ssa", "i32", False),
+			("%known", "ssa", "i32", True), ("~tmp", "mutable", "i32", False),
+			("~tmp", "mutable", "ptr(%Node)", False)]:
+		# Reassignment adds no binding and a raw native opcode supplies no type.
+		sys.exit(f"wrong local facts: {rows}")
+	for row in params + rows:
+		# Every record navigates to its own declaration and half-open body interior.
+		start, end = row["scope_range"]
+		if (selected(source, row, "name_range") != row["name"] or row["name"] not in selected(source, row) or
+				source[start - 1:start] != b"{" or source[end:end + 1] != b"}" or
+				f"scope [{start}, {end})".encode() not in text):
+			# Text and JSON share source byte coordinates.
+			sys.exit(f"wrong local location: {row}, {text}")
+	left, right = rows[-2:]
+	if (any(row["scope_range"] != body for row in rows[:-2]) or
+			left["scope_range"][1] >= right["scope_range"][0] or
+			"~tmp: %Local = %known" not in selected(source, left, "scope_range") or
+			"~tmp: %Local = null" not in selected(source, right, "scope_range") or
+			text.count(b"local mutable ~tmp:") != 2 or b"%native" in text):
+		# A shadowed alias changes only its own arm's resolved object type.
+		sys.exit(f"lost sibling scope or inferred raw SSA: {text}")
+	shallow = inspect_json(root)["declarations"][-1]
+	if "locals" in shallow or any("scope_range" in p for p in shallow["parameters"]):
+		# Definition-only fields must not change the ordinary interface schema.
+		sys.exit(f"unexpected shallow observations: {shallow}")
+
+	root.write_bytes(source.replace(b"~tmp: %Local = %known", b"~x: %Local = %known"))
+	failed = report(subprocess.run([*args, "--json"], env=env, capture_output=True, timeout=15), 1)
+	if "symbol" in failed or failed["diagnostics"][0]["code"] != "duplicate_binding":
+		# A live outer mutable binding cannot be redeclared or publish partial facts.
+		sys.exit(f"lost active binding diagnostic: {failed}")
+
+	args = [driver, "inspect", "tests/native/result_bindings.xlls", "--symbol", "@choose", "--json"]
+	choice = report(subprocess.run(args, env=env, capture_output=True, timeout=15), 0)["symbol"]
+	if ([(r["name"], r["type"], r["inferred"]) for r in choice["locals"]] != [("~item", "T", True)] * 2 or
+			any(r["name_range"][1] >= r["scope_range"][0] for r in choice["locals"])):
+		# A conditional payload exists only on the success edge.
+		sys.exit(f"wrong condition scope: {choice}")
+
+
 def native_inspect_symbol():
 	"""Select one authored symbol without LLVM or external activation."""
 	driver = build / "xllc"
@@ -3075,7 +3152,8 @@ define private void @"hello.world"() { &ret }
 			return item
 
 		external = symbol("api::@go", "function", b"declare external @physical -> i32")
-		if (external["definition"] or "body_range" in external or external["parameters"][0]["type"]["spelling"] != "i32" or
+		if (external["definition"] or "body_range" in external or "locals" in external or
+				"scope_range" in external["parameters"][0] or external["parameters"][0]["type"]["spelling"] != "i32" or
 				any(symbol(name, "function", b"@physical") != external for name in ("@go", "@physical", 'api::@"go"'))):
 			# Querying a dormant external never needs an active LLVM owner.
 			sys.exit(f"wrong external identity: {external}")
@@ -3111,6 +3189,7 @@ define private void @"hello.world"() { &ret }
 				sys.exit(f"wrong symbol error for {name}: {doc}, {text}")
 
 		inspect_selected_definition(driver, env, root)
+		inspect_symbol_locals(driver, env, root)
 
 def native_inspect_refs():
 	"""Find individual authored sites with no LLVM tools or linker available."""

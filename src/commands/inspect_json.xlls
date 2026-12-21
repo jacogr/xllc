@@ -13,6 +13,7 @@
 &include "../module/module.xlls"
 &include "../module/type.xlls"
 &include "../module/typedef.xlls"
+&include "../module/usage.xlls"
 &include "../source/source.xlls"
 &include "../source/span.xlls"
 
@@ -205,6 +206,14 @@ define private i1 @inspect.json.function(&ref %Json ~out, &ref %Sources ~files, 
 		&try @json.object(&~out)
 		; The full parameter includes attributes and optional binding.
 		&try @inspect.json.site(&~out, ~arg/span, ~arg/name, ~arg/name_span)
+		; Named parameters of the inspected definition cover its body interior.
+		&if and i1 ~module/focus/symbol_only, ~fn/definition {
+			; An unnamed argument introduces no lexical binding.
+			&if icmp ne i64 ~arg/name/len, 0 {
+				; The declaration site itself belongs to the signature.
+				&try @json.range(&~out, &s"scope_range", ~module/focus/body)
+			}
+		}
 		; Use the same mode labels as text inspection.
 		&try @json.field.string(&~out, &s"mode", @parameter.mode(~arg/mode))
 		; Keep the annotated object separate from the passing mode.
@@ -347,6 +356,31 @@ define private i1 @inspect.json.literal(&ref %Json ~out, &ref %Symbols ~symbols,
 	&ret @json.end_array(&~out)
 }
 
+; Retained rows borrow source bytes and permanent spellings only.
+define private i1 @inspect.json.locals(&ref %Json ~out, &ref %Sources ~files, ptr(%InspectLocal) ~row) {
+	; Empty definitions still have an explicit list of known locals.
+	&try @json.field.array(&~out, &s"locals")
+	; Declaration order distinguishes equal names from separate sibling arms.
+	&while icmp ne ptr ~row, null {
+		; Name and scope ranges inherit the selected definition's source.
+		&try @json.object(&~out)
+		; Retain the sigil and any quoted spelling.
+		&try @inspect.json.site(&~out, ~row[]/declaration, @span.bytes(&~files, ~row[]/site), ~row[]/site)
+		; A condition name is declared before the scope that can use it.
+		&try @json.range(&~out, &s"scope_range", ~row[]/scope)
+		; Storage modes and SSA values are distinct.
+		&try @json.field.string(&~out, &s"mode", ~row[]/mode)
+		; Canonical spellings retain nested pointer annotations.
+		&try @json.field.string(&~out, &s"type", ~row[]/typ)
+		; A written annotation is independent of the initializer's own spelling.
+		&try @json.field.boolean(&~out, &s"inferred", ~row[]/inferred)
+		; Finish the record before moving to the next binding.
+		&try @json.end_object(&~out)
+		~row = ~row[]/next
+	}
+	&ret @json.end_array(&~out)
+}
+
 ; Render one authored interface, including provider-only declarations.
 define private i1 @inspect.json.row(&ref %Json ~out, &ref %Sources ~files, &ref %Module ~module, &ref %Decl ~item) {
 	; Common navigation precedes the kind-specific payload.
@@ -410,6 +444,11 @@ define private i1 @inspect.json.row(&ref %Json ~out, &ref %Sources ~files, &ref 
 	} &elif icmp eq i32 ~item/kind, &Decl::Function {
 		; Include source signatures for declarations and definitions.
 		&try @inspect.json.function(&~out, &~files, &~module, ~item/function)
+		; Prototypes and whole-module inventories have no observation rows.
+		&if and i1 ~module/focus/symbol_only, ~item/function[]/definition {
+			; Only a successfully committed definition reaches this renderer.
+			&try @inspect.json.locals(&~out, &~files, ~module/focus/first)
+		}
 	} &elif icmp eq i32 ~item/kind, &Decl::Type {
 		; The layout owns either fields or a native RHS.
 		&try @inspect.json.layout(&~out, &~files, &~module, ~item/type_def)

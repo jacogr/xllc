@@ -711,6 +711,11 @@ define private i1 @emit.item(&ref %ModuleEmitter ~parent, &ref %Decl ~item, ptr(
 	}
 	~work: %FunctionEmitter
 	@emitter.begin(&~work, &~parent, ~fn)
+	; Only a focused definition retains lexical facts beyond worker release.
+	&if ~parent/inputs/module[]/focus/symbol_only {
+		~work/inspection = &~parent/inputs/module[]/focus
+		~work/inspection[]/body = @type.interior(~item/body)
+	}
 	%before = ~parent/inputs/diagnostics[]/len
 	~ok: i1
 	; A global only stages its original declaration with constant substitutions.

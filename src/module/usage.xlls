@@ -13,8 +13,14 @@
 ; All key bytes are initialized. A symbol ID distinguishes individual members.
 %UsageKey = &type { source: i64, candidate: i64, symbol: i64, provenance: i64, start: i64, end: i64 }
 %UsageRow = &type { key: ptr(%UsageKey), site: %Span, enclosing: i64, call: i1 }
+; Only stable source offsets and permanent type spellings outlive a worker.
+%InspectLocal = &type {
+	site: %Span, declaration: %Span, scope: %Span, mode: %Str, typ: %Str, inferred: i1, next: ptr(%InspectLocal)
+}
 ; The module owns one authored identity independent of optional site collection.
-%InspectTarget = &type { query: %Str, symbol_only: i1, candidate: i64, member: i64 }
+%InspectTarget = &type { query: %Str, symbol_only: i1, candidate: i64, member: i64,
+	body: %Span, first: ptr(%InspectLocal), last: ptr(%InspectLocal)
+}
 %Usage = &type {
 	filter: ptr(%InspectTarget),
 	arena: ptr(%Arena), visible: ptr(%BitRows), keys: %Index, data: ptr(%UsageRow), len: i64, cap: i64, inventory: ptr(i64)
