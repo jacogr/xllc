@@ -93,14 +93,21 @@ define internal i1 @clang.announce(&ref %Context ~ctx, &ref %Invocation ~tool) {
 	&ret true
 }
 
+; Check the complete diagnostic phrase immediately before an operand.
+define private i1 @clang.before(%Str %message, i64 %start, &unpack %Str %prefix) {
+	; Bound the backwards slice even for a short first line.
+	&try icmp uge i64 %start, %prefix.len
+	&ret @str.equal(@str.slice(%message, &(sub i64 %start, %prefix.len), %start), %prefix)
+}
+
 ; Recognize an exact library operand in Darwin ld, GNU ld or lld diagnostics.
 ; A short name must never take credit for the prefix of a longer library.
 define private i1 @clang.library(&unpack %Str %message, &unpack %Str %name) {
 	; Bound the search before subtracting unsigned lengths.
 	&try icmp uge i64 %message.len, %name.len
 	%limit = sub i64 %message.len, %name.len
-	~pos: i64 = 2
-	; The shortest recognized prefix is the joined -l flag.
+	~pos: i64 = 0
+	; Search all lines, including errors after unrelated library warnings.
 	&while icmp ule i64 ~pos, %limit {
 		%start = ~pos
 		~pos = add i64 ~pos, 1
@@ -109,21 +116,27 @@ define private i1 @clang.library(&unpack %Str %message, &unpack %Str %name) {
 		%end = add i64 %start, %name.len
 		; Ignore other library spellings and incidental punctuation.
 		&if !@str.equal(@str.slice(%message, %start, %end), %name) { &continue }
-		; GNU ld and lld normally report the original joined option.
-		&if @str.equal(@str.slice(%message, &(sub i64 %start, 2), %start), &s"-l") {
-			; The option may end the diagnostic without a newline.
-			&if icmp eq i64 %end, %message.len { &ret true }
-			; A colon often introduces the host's missing-file message.
-			&if icmp ne i64 &(@str.find_byte(&s" :\09\0A\0D\27\22", %message.data[%end])), -1 { &ret true }
-		}
-		; Darwin ld also prints library 'name' not found.
-		&if and i1 &(icmp uge i64 %start, 9), &(icmp ult i64 %end, %message.len) {
-			; Require the closing quote after the entire identity.
-			&if icmp eq i8 %message.data[%end], '\27' {
-				; Ignore unrelated quoted symbols from undefined-reference messages.
-				&if @str.equal(@str.slice(%message, &(sub i64 %start, 9), %start), &s"library '") { &ret true }
+		; Darwin ld quotes the missing name. Require the complete failure suffix.
+		&if @clang.before(%message, %start, &s"library '") {
+			~suffix: %Str = &s"' not found"
+			; Never let a quoted name in a warning select a requirement.
+			&if icmp uge i64 &(sub i64 %message.len, %end), ~suffix.len {
+				; The closing quote must follow the exact library identity.
+				&if @str.equal(@str.slice(%message, %end, &(add i64 %end, ~suffix.len)), ~suffix) { &ret true }
 			}
+			&continue
 		}
+		; Joined options need a boundary before a reason string or line ending.
+		&if icmp ult i64 %end, %message.len {
+			; Do not let a prefix match a longer missing library.
+			&if icmp eq i64 &(@str.find_byte(&s" :\09\0A\0D", %message.data[%end])), -1 { &continue }
+		}
+		; GNU ld identifies the missing flag after "cannot find".
+		&if @clang.before(%message, %start, &s"cannot find -l") { &ret true }
+		; ELF lld names the library explicitly.
+		&if @clang.before(%message, %start, &s"unable to find library -l") { &ret true }
+		; Older Darwin linkers and Mach-O lld preserve the joined flag.
+		&if @clang.before(%message, %start, &s"library not found for -l") { &ret true }
 	}
 	&ret false
 }

@@ -5340,11 +5340,12 @@ def native_catalogue_link():
 		for directive, code in (('&link file "support code.a"', "unreadable_link_input"),
 				('&link "xllc_missing_catalogue_library"', "clang_failed")):
 			# Fail before or during the linker without replacing a working executable.
-			fragment.write_text(directive + "\n")
+			# A duplicate-library warning mentioning -lm can precede the missing library.
+			fragment.write_text('&link "m"\n&link "m"\n' + directive + "\n")
 			doc = invoke("--emit", "exe", explicit[1], "-o", output, status=1)
 			error = doc["diagnostics"][0]
 			if (error["code"] != code or output.read_bytes() != old or error.get("location", {}).get("path") != str(fragment)
-					or selected(fragment.read_bytes(), error["location"]) != directive):
+					or error["location"]["line"] != 3 or selected(fragment.read_bytes(), error["location"]) != directive):
 				# A missing implementation must retain its physical requirement site.
 				sys.exit(f"native_catalogue_link: failed publication or location {doc}")
 		for bad in ('"-lfoo"', '"-Wl,flag"', '"azy_library"', '"to_library"', '"oad_hidden"', '"@response"', '"a/b"', '"a b"', '"foo;cmd"', 'file "-o"', 'file "@args"',
