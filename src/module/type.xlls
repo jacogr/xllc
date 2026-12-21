@@ -95,7 +95,7 @@ define internal ptr(%Type) @type.address(&ref %Arena ~arena, &ref %Type ~object,
 ; Retain the leading top-level units for a type or field, plus the full extent.
 ; The last three cover ptr addrspace(1) even after a long attribute list.
 %Type.Parts = &type {
-	first: [5 x %Span], len: i64, span: %Span, extra_colon: %Span,
+	first: [6 x %Span], len: i64, span: %Span, extra_colon: %Span,
 	earlier: %Span, previous: %Span, last: %Span
 }
 
@@ -118,7 +118,7 @@ define private i1 @type.units(&ref %Scanner ~scan, &ref %Type.Parts ~parts) {
 			&if icmp ne i64 ~scan.depth, 0 { &continue }
 			~parts.last.end = ~token.span.end
 			; Only the fixed prefix has separately recorded spans.
-			&if icmp ule i64 ~parts.len, 5 {
+			&if icmp ule i64 ~parts.len, 6 {
 				~parts.first[&(sub i64 ~parts.len, 1)].end = ~token.span.end
 			}
 		} &else {
@@ -138,7 +138,7 @@ define private i1 @type.units(&ref %Scanner ~scan, &ref %Type.Parts ~parts) {
 			~parts.previous = ~parts.last
 			~parts.last = ~token.span
 			; Keep the leading units without tokenizing a whole aggregate.
-			&if icmp ult i64 ~parts.len, 5 { ~parts.first[~parts.len] = ~token.span }
+			&if icmp ult i64 ~parts.len, 6 { ~parts.first[~parts.len] = ~token.span }
 			~parts.len = add i64 ~parts.len, 1
 		}
 		~parts.span.start = ~parts.first[0].start
@@ -447,6 +447,10 @@ define internal i1 @type.parse(&ref %Type.Parser ~parser, %Span %range, i1 %refe
 	~out.kind = &Type.Native
 	%first = @span.bytes(~parser.sources, ~parts.first[0])
 	&unpack %first
+	; Erasing a pointer annotation must never silently discard a value request.
+	&if @str.equal(%first, &s"&typed") {
+		&ret @diagnostics.error(~parser.diagnostics, ~parts.first[0], &s"invalid_typed_placement", &s"typed operand in a type position", &s"use &typeof(value) for its type inside a function or write the type explicitly")
+	}
 	; Retain the outer range until forward names in the inner type resolve.
 	&if @str.equal(%first, &s"&type") {
 		%last = @span.bytes(~parser.sources, ~parts.last)

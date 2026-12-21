@@ -10,8 +10,19 @@
 &include "literals.xlls"
 &include "type.xlls"
 
-; Count the units in a type prefix only when another operand follows.
-; Two prefixes need at most the five leading spans retained by Type.Parts.
+; Qualified native pointers are direct operands while retaining their exact
+; address space. Keep the general managed storage and inference rules unchanged.
+define internal i1 @typed.direct(&ref %FunctionEmitter ~work, &ref %Type ~typ) {
+	; Known managed and scalar types need no additional parsing.
+	&if @type.direct(&~typ) { &ret true }
+	; A view or erased variable cannot become a native pointer through its ABI.
+	&if icmp ne i32 ~typ.kind, &Type.Native { &ret false }
+	~parser: %Type.Parser = @type.init(~work.inputs.sources, ~work.inputs.diagnostics, &~work.arena)
+	&ret @type.qualified_pointer(&~parser, ~typ.span)
+}
+
+; Count a possible type prefix. After three qualified pointer units the
+; duplicate check can inspect the next name, group and suffix in slots 3..5.
 define private i64 @typed.prefix(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, i64 %start) {
 	%next = add i64 %start, 1
 	; A final SSA name or aggregate is a value in its own right.
@@ -31,7 +42,10 @@ define private i64 @typed.prefix(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 		; These suffixes belong to an SSA operand.
 		&if icmp ne i64 &(@str.find_byte(&s".[<", %suffix.data[0])), -1 { &ret 0 }
 	}
-	%wrapper = or i1 &(@str.equal(%word, &s"ptr")), &(@type.marker(%word))
+	%pointer = @str.equal(%word, &s"ptr")
+	; Keep the address space with ptr so its group cannot become an instruction.
+	&if and i1 %pointer, &(@str.equal(%suffix, &s"addrspace")) { &ret 3 }
+	%wrapper = or i1 %pointer, &(@type.marker(%word))
 	%applied = or i1 %named, %wrapper
 	; A named application and a pointer annotation own their balanced group.
 	&if and i1 %applied, &(icmp eq i8 %suffix.data[0], '(') {
@@ -65,6 +79,10 @@ define internal i1 @typed.split(&ref %FunctionEmitter ~work, &ref %Type.Parts ~p
 	%index = @typed.prefix(&~work, &~parts, 0)
 	; A value without an annotation keeps normal operand dispatch.
 	&if icmp eq i64 %index, 0 { &ret true }
+	; An incomplete address space must not index beyond the retained prefix.
+	&if icmp uge i64 %index, ~parts.len {
+		&ret @diagnostics.error(~work.inputs.diagnostics, ~parts.span, &s"invalid_operand_type", &s"missing qualified pointer operand", &s"write ptr addrspace(1) followed by a value")
+	}
 	~prefix: %Span = ~parts.first[0]
 	~prefix.end = ~parts.first[&(sub i64 %index, 1)].end
 	~value = ~parts.span
@@ -81,7 +99,7 @@ define internal i1 @typed.split(&ref %FunctionEmitter ~work, &ref %Type.Parts ~p
 	; Resolve aliases and binder identities just as for a destination annotation.
 	&try @annotation.type(&~work, ~prefix, false, &~annotation)
 	; Erased variables have storage but no direct register representation.
-	&if !@type.direct(~annotation) {
+	&if !@typed.direct(&~work, ~annotation) {
 		&ret @diagnostics.error(~work.inputs.diagnostics, ~prefix, &s"invalid_operand_type", &s"expected a direct value type", &s"use a concrete type or pass an address")
 	}
 	&ret true
