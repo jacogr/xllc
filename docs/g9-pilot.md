@@ -87,4 +87,6 @@ Run `make test TEST=native_receivers` to compare the native LLVM output for the 
 
 ## Native G9 comparison
 
-Run `make test TEST=native_inferred_bindings` to compare the inferred snapshot in `collections.xlls` with the explicitly typed snapshot in `receiver.xlls`. Both produce identical native LLVM output and preserve the value across growth. The separate `generic_locals.xlls` fixture still uses the Python pilot for nested generic calls.
+Run `make test TEST=native_inferred_bindings` to compare the inferred snapshot in `collections.xlls` with the explicitly typed snapshot in `receiver.xlls`. Both produce identical native LLVM output and preserve the value across growth.
+
+Run `make test TEST=native_nested_inference` to compare nested calls with explicit type arguments. The [native fixture](../tests/native/nested_inference.xlls) uses numeric defaults to exercise width selection. The Python pilot in `generic_locals.xlls` assumes consistent annotations and passes byte strings to wider pointer parameters. Native validation rejects that pointer mismatch.

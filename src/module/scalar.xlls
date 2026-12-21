@@ -396,7 +396,7 @@ define private i1 @scalar.infer(&ref %FunctionEmitter ~work, %Span %rhs, &ref pt
 	~value: %Value
 	~fallback: i1 = false
 	; A fresh local has no consumer to override a literal default.
-	&try @evidence.operand(&~work, %rhs, &~value, &~fallback)
+	&try @evidence.operand(&~work, %rhs, &~value, &~fallback, null)
 	~typ = ~value.type
 	; Only a known fixed object or a forwarded erased variable has storage.
 	&if icmp ne ptr ~typ, null {

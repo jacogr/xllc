@@ -2699,6 +2699,81 @@ define void @probe(ptr %opaque, i16 %small, i32 %wide, ptr(i16) %short) {
 			sys.exit(f"native_inferred_bindings: {statement}: {error}")
 
 
+def native_nested_inference():
+	"""Compare nested decisions with explicit layouts and preserve original diagnostic spans."""
+	driver = build / "xllc"
+	path = Path("tests/native/nested_inference.xlls")
+	ir = subprocess.check_output([driver, "expand", path], timeout=15)
+	source = build / "nested-cases.xlls"
+	text = path.read_text().replace("&ret @pass(@make(", "&ret @pass<i16>(@make<i16>(")
+	text = text.replace("= @first(@make(", "= @first<i32>(@make<i32>(")
+	text = text.replace("= @first(&(@make(", "= @first<i32>(&(@make<i32>(").replace(", @pass(&~word)", ", @pass<i32>(&~word)")
+	text = text.replace("~default = @id(@id(", "~default = @id<i64>(@id<i64>(")
+	text = text.replace("= @id(@id(", "= @id<i32>(@id<i32>(")
+	text = text.replace("= @id(@choose(", "= @id<i32>(@choose<i32>(")
+	text = text.replace("= @width('*', @forward(@pair(", "= @width<i32, i16>('*', @forward<i32, i16>(@pair<i32, i16>(")
+	source.write_text(text)
+	if subprocess.check_output([driver, "expand", source], timeout=15) != ir:
+		# Discovery cannot consume names, add instructions or change hidden layouts.
+		sys.exit("native_nested_inference: explicit and inferred calls differ")
+	output = build / "nested-inference.bc"
+	subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
+	if subprocess.run([llvm / "lli", output], timeout=15).returncode != 42:
+		# The runtime trace covers evaluation order, widths and sibling completion.
+		sys.exit("native_nested_inference: wrong layout or repeated effect")
+
+	header = """
+&generic T
+declare T @id(T)
+&generic T
+declare T @choose(T, T)
+&generic T
+declare ptr(T) @make()
+&generic T
+declare ptr(T) @pass(ptr(T))
+&generic T
+declare ptr(T) @first(ptr(T), ptr(T))
+&generic T
+declare i64 @only(T)
+&generic T
+declare i32 @hidden()
+
+; Provide established evidence independently of any literal defaults.
+define void @probe(i16 %small, i32 %wide, ptr(i16) %short, ptr(i32) %word) {
+"""
+	# A long chain must finish within one discovery and one completion per call.
+	source.write_text(header + "~x: i32 = " + "@id(" * 63 + "42" + ")" * 63 + "\nret void\n}\n")
+	chain = subprocess.check_output([driver, "expand", source], timeout=15)
+	if chain.count(b"call void @id(") != 63:
+		# Each nested result needs one independent output slot and invocation.
+		sys.exit("native_nested_inference: incomplete or repeated call chain")
+	for statement, code, site, first in (
+		("~x: i32 = " + "@id(" * 65 + "42" + ")" * 65, "expression_depth", "@id(42)", None),
+		("~x: ptr(i32) = &(select i1 true, ptr &(@pass(@make())), ptr null)", "missing_type_arguments", "@pass", None),
+		("~x = @first(@make(), @make())", "missing_type_arguments", "@first", None),
+		("~x = @pass(@make())\n~y: ptr(i16) = ~x", "missing_type_arguments", "@pass", None),
+		("~x = @only(@hidden())", "missing_type_arguments", "@hidden", None),
+		("~x: i32 = @id(@id(i16 42))", "storage_type_mismatch", "@id(@id(i16 42))", None),
+		("~x: i32 = @id(@id<i16>(42))", "storage_type_mismatch", "@id(@id<i16>(42))", None),
+		("~x = @id(@choose(%small, %wide))", "conflicting_type_arguments", "%wide", "%small"),
+		("~x: i32 = @choose(@id(%small), %wide)", "conflicting_type_arguments", "%wide", "@id(%small)"),
+		("~x = @choose(@id('*'), @id(42))", "conflicting_type_arguments", "@id(42)", "@id('*')"),
+		("~x = @first(@pass(%short), %word)", "conflicting_type_arguments", "%word", "@pass(%short)"),
+		('~x = @first(@pass(&z"x"), %word)', "argument_type_mismatch", '&z"x"', None),
+	):
+		# A weaker context cannot repair conflicting hard evidence or reinterpret a byte pointer.
+		source.write_text(header + statement + "\nret void\n}\n")
+		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+		error, = report(result, 1)["diagnostics"]
+		data = source.read_bytes()
+		if error["code"] != code or selected(data, error["location"]) != site or not error.get("help"):
+			# Missing evidence and mismatches must cite the original operand or callee.
+			sys.exit(f"native_nested_inference: {statement}: {error}")
+		if first and selected(data, error["related"]["location"]) != first:
+			# A second argument must never replace the first constraint's origin.
+			sys.exit(f"native_nested_inference: lost first origin: {error}")
+
+
 def native_typed_operands():
 	"""Check provisional literal layouts, single-use assertions and untouched native operands."""
 	driver = build / "xllc"
@@ -5766,7 +5841,7 @@ def main():
 			constants, constants_errors, native_cli, native_c_bindings, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_indirect, native_receivers, native_typed_operands, native_inferred_bindings, native_allocation,
+			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_indirect, native_receivers, native_typed_operands, native_inferred_bindings, native_nested_inference, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:

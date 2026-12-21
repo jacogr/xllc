@@ -18,11 +18,11 @@
 &include "defaults.xlls"
 
 ; Discover a direct result under the same depth limit as materialization.
-define private i1 @evidence.call(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, %Span %site, &ref %Value ~value) {
+define private i1 @evidence.call(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, %Span %site, &ref %Value ~value, ptr(ptr(%Type)) %defaults) {
 	~call: %ResolvedCall
 	; Bound recursion even when the entire expression precedes emission.
 	&try @value.enter(&~work, %site)
-	%ok = @call.resolve(&~work, &~parts, %site, false, null, &~call)
+	%ok = @call.resolve(&~work, &~parts, %site, false, null, %defaults, &~call)
 	~work.depth = sub i64 ~work.depth, 1
 	; A failed resolution has no result annotation to propagate.
 	&try %ok
@@ -32,7 +32,7 @@ define private i1 @evidence.call(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 
 ; Inspect only independent annotations without allocating names, evaluating
 ; indices or touching the pending replacement stack.
-define internal i1 @evidence.operand(&ref %FunctionEmitter ~work, %Span %site, &ref %Value ~value, &ref i1 ~fallback) {
+define internal i1 @evidence.operand(&ref %FunctionEmitter ~work, %Span %site, &ref %Value ~value, &ref i1 ~fallback, ptr(ptr(%Type)) %defaults) {
 	~value = zeroinitializer
 	~parser: %Type.Parser = @type.init(~work.inputs.sources, ~work.inputs.diagnostics, &~work.arena)
 	~parts: %Type.Parts
@@ -46,7 +46,7 @@ define internal i1 @evidence.operand(&ref %FunctionEmitter ~work, %Span %site, &
 	%word = @span.bytes(~work.inputs.sources, ~parts.first[0])
 	&unpack %word
 	; A receiver result participates in the same nested decision cache.
-	&if @receiver.syntax(&~work, &~parts) { &ret @evidence.call(&~work, &~parts, %site, &~value) }
+	&if @receiver.syntax(&~work, &~parts) { &ret @evidence.call(&~work, &~parts, %site, &~value, %defaults) }
 	%address = @str.equal(%word, &s"&")
 	; A wrapper may contain a direct call or a raw instruction with no evidence.
 	&if %address {
@@ -65,14 +65,14 @@ define internal i1 @evidence.operand(&ref %FunctionEmitter ~work, %Span %site, &
 			&unpack %opcode
 			; Raw LLVM results remain unknown even if they contain calls.
 			&if and i1 &(icmp ne i8 %opcode.data[0], '@'), &(xor i1 &(@receiver.syntax(&~work, &~inner)), true) { &ret true }
-			&ret @evidence.call(&~work, &~inner, %site, &~value)
+			&ret @evidence.call(&~work, &~inner, %site, &~value, %defaults)
 		}
 		; Only a named root can start an addressable path.
 		&if icmp eq i64 &(@str.find_byte(&s"~%", %next.data[0])), -1 { &ret true }
 	} &elif icmp eq i8 %word.data[0], '@' {
 		; A standalone function address supplies no result type.
 		&if icmp eq i64 ~parts.len, 1 { &ret true }
-		&ret @evidence.call(&~work, &~parts, %site, &~value)
+		&ret @evidence.call(&~work, &~parts, %site, &~value, %defaults)
 	} &elif icmp eq i8 %word.data[0], '%' {
 		; An indexed SSA root already holds the first pointer.
 		&if icmp eq i64 ~parts.len, 1 { &ret @value.direct(&~work, %site, %word, &~value) }
@@ -125,12 +125,13 @@ define internal i1 @evidence.collect(&ref %FunctionEmitter ~work, &ref %Resolved
 		&if !~param.expected[].has_variables { &continue }
 		~value: %Value
 		~fallback: i1 = false
+		~defaults: ptr(%Type) = null
 		; Include a borrowed receiver's address shape in ordinary inference.
 		&if %receiver {
 			~value.type = ~call.receiver.actual
 		} &else {
 			; A later argument can establish a binding missing from an opaque input.
-			&try @evidence.operand(&~work, ~site, &~value, &~fallback)
+			&try @evidence.operand(&~work, ~site, &~value, &~fallback, &~defaults)
 		}
 		; No evidence leaves the parameter available to a later argument.
 		&if icmp eq ptr ~value.type, null { &continue }
@@ -149,9 +150,15 @@ define internal i1 @evidence.collect(&ref %FunctionEmitter ~work, &ref %Resolved
 			}
 			&continue
 		}
+		; Match known siblings first. The second projection may fill holes
+		; but cannot demote any established evidence, even under a named type.
 		; Incompatible outer shapes cannot supply an alternative interpretation.
-		&if !@type.accept(~param.expected, ~value.type, ~env.scope, ~env.args, ~site) {
+		&if !@type.accept(~param.expected, ~value.type, ~env.scope, ~env.args, ~site, false) {
 			&ret @call.argument_error(&~work, &~param, ~site, ~param.expected, &~value)
+		}
+		; Leave incompatible defaults to validation against the chosen signature.
+		&if icmp ne ptr ~defaults, null {
+			@type.accept(~param.expected, ~defaults, ~env.scope, ~env.args, ~site, true)
 		}
 	}
 	~scan.pos = %start
@@ -186,7 +193,7 @@ define internal i1 @evidence.destination(&ref %FunctionEmitter ~work, &ref %Reso
 		~i = add i64 ~i, 1
 	}
 	; Unrelated constructors cannot establish a partial result layout.
-	&if !@type.accept(~call.result, ~expected, ~env.scope, ~candidates, ~expected[].span) { &ret true }
+	&if !@type.accept(~call.result, ~expected, ~env.scope, ~candidates, ~expected[].span, false) { &ret true }
 	~i = 0
 	; Replace competing literal defaults only where the result provides evidence.
 	&while icmp ult i64 ~i, %count {
@@ -231,20 +238,29 @@ define private i1 @evidence.conflict(&ref %FunctionEmitter ~work, &ref %TypeArgu
 	&ret false
 }
 
-; Finalize both explicit and inferred calls in declaration order. No slot
-; can borrow another slot's layout merely because their names coincide.
-define internal i1 @evidence.complete(&ref %FunctionEmitter ~work, &ref %Substitution ~env) {
+; Established conflicts cannot be repaired by an outer call. Defaults
+; can disagree until the immediate consumer has supplied its expectation.
+define internal i1 @evidence.consistent(&ref %FunctionEmitter ~work, &ref %Substitution ~env, i1 %final) {
 	~i: i64 = 0
 	; Diagnose established conflicts before reporting an unrelated missing type.
 	&while icmp ult i64 ~i, ~env.scope[].len {
 		&ref ~entry: %TypeArgument = &~env.args[~i]
-		; An explicit type list bypasses evidence collection entirely.
-		&if icmp ne ptr ~entry.conflict, null {
+		%ready = or i1 %final, &(xor i1 ~entry.provisional, true)
+		; Keep both original argument spans in the diagnostic.
+		&if and i1 %ready, &(icmp ne ptr ~entry.conflict, null) {
 			&ret @evidence.conflict(&~work, &~entry, ~env.scope[].data[~i].name)
 		}
 		~i = add i64 ~i, 1
 	}
-	~i = 0
+	&ret true
+}
+
+; Finalize both explicit and inferred calls in declaration order. No slot
+; can borrow another slot's layout merely because their names coincide.
+define internal i1 @evidence.complete(&ref %FunctionEmitter ~work, &ref %Substitution ~env) {
+	; Report conflicts even when another layout is missing.
+	&try @evidence.consistent(&~work, &~env, true)
+	~i: i64 = 0
 	; Preserve repeated layouts and unused explicit arguments.
 	&while icmp ult i64 ~i, ~env.scope[].len {
 		&ref ~arg: %TypeArgument = &~env.args[~i]
