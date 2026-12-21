@@ -30,7 +30,7 @@ define internal i1 @outcome.header(&ref %FunctionEmitter ~work, %Span ~condition
 	%text = @span.bytes(~work.inputs.sources, ~condition)
 	&unpack %text
 	; Native instructions, negation and literals remain boolean tests.
-	&if icmp eq i64 &(@str.find_byte(&s"@%~", %text.data[0])), -1 { &ret true }
+	&if icmp eq i64 &(@str.find_byte(&s"@%~&", %text.data[0])), -1 { &ret true }
 	~test.call = ~condition
 	; An unbound direct call can test !void without introducing a name.
 	&if icmp eq i8 %text.data[0], '@' { &ret true }
@@ -38,6 +38,19 @@ define internal i1 @outcome.header(&ref %FunctionEmitter ~work, %Span ~condition
 	~parts: %Type.Parts
 	; Ignore equals signs in comments and grouped receiver arguments.
 	&try @type.parts(&~parser, ~condition, &~parts)
+	; Explicit adoption uses the same successful binding as an owning producer.
+	&if icmp eq i8 %text.data[0], '&' {
+		; Other directives and wrapped calls retain ordinary boolean semantics.
+		&if !@str.equal(@span.bytes(~parser.sources, ~parts.first[0]), &s"&own") { &ret true }
+		; Ownership requires the complete mutable name, equals sign and call.
+		&if or i1 &(icmp ult i64 ~parts.len, 4), &(xor i1 &(@str.equal(@span.bytes(~parser.sources, ~parts.first[2]), &s"=")), true) {
+			&ret @diagnostics.error(~parser.diagnostics, ~condition, &s"invalid_owner", &s"expected a success binding", &s"write &own ~name = @produce()")
+		}
+		~test.owned = true
+		~test.name = ~parts.first[1]
+		~test.call.start = ~parts.first[3].start
+		&ret true
+	}
 	; A single name is still an ordinary condition.
 	&if icmp ult i64 ~parts.len, 2 { &ret true }
 	; A path or operation suffix belongs to an unbound boolean test.
@@ -78,7 +91,15 @@ define internal i1 @outcome.bind(&ref %FunctionEmitter ~work, &ref %Condition ~t
 		&if !@lexical.storage_name(@str.slice(%name, 1, %name.len)) {
 			&ret @diagnostics.error(~work.inputs.diagnostics, ~test.name, &s"invalid_binding", &s"invalid mutable binding", &s"use a fresh name beginning with a letter or underscore")
 		}
-		&ret @bindings.add(&~work.bindings, ~work.inputs.diagnostics, %name, ~test.slot, ~test.name)
+		; The failure or exhaustion edge never enters this scope.
+		&try @bindings.add(&~work.bindings, ~work.inputs.diagnostics, %name, ~test.slot, ~test.name)
+		; Reactivate the owner on every successful loop iteration.
+		&if ~test.owned { &ret @owner.activate(&~work, ~test.name, ~test.slot) }
+		&ret true
+	}
+	; A successful owner requires a stable writable slot.
+	&if ~test.owned {
+		&ret @diagnostics.error(~work.inputs.diagnostics, ~test.name, &s"invalid_owner", &s"owned result requires mutable storage", &s"bind the result to ~name instead of an SSA value")
 	}
 	; Erased values cannot be loaded into a single SSA register.
 	&if @type.runtime_sized(~test.slot.type) {

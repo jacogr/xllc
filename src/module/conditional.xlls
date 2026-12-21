@@ -202,7 +202,7 @@ define internal i1 @control.arm(&ref %Scanner ~scan, &ref %Span ~condition, &ref
 				~word.len = sub i64 ~name.end, %first
 				; Leave alternates and misplaced statements for the caller. Their
 				; braces cannot be the body of the current condition.
-				&if @operand.member(~word, &s"elif else if while break continue try defer ret ref unpack") {
+				&if @operand.member(~word, &s"elif else if while break continue try defer own ret ref unpack") {
 					~scan.pos = ~suffix
 					&ret true
 				}

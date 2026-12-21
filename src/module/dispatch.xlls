@@ -8,14 +8,23 @@
 
 ; Specialize only the source expectations. The slot ABI remains address-based.
 define internal i1 @dispatch.select(&ref %FunctionEmitter ~work, &ref %Type ~owner, &ref %ResolvedCall ~call) {
+	&ret @dispatch.method(&~work, &~owner, &~call, @span.bytes(~work.inputs.sources, ~call.receiver.operation), false)
+}
+
+; Synthetic destruction requires the compiler role even when other traits share its name.
+define internal i1 @dispatch.method(&ref %FunctionEmitter ~work, &ref %Type ~owner, &ref %ResolvedCall ~call, %Str %name, i1 %destroy) {
 	%site = ~call.receiver.operation
-	%name = @span.bytes(~work.inputs.sources, %site)
 	~bound: ptr(%Bound) = ~owner.variable[].bounds
 	~selected: ptr(%Method) = null
 	~context: %Str
 	; Search only constraints written on this variable.
 	&while icmp ne ptr ~bound, null {
 		&ref ~trait: %Trait = ~work.inputs.module[].data[~bound[].trait].trait
+		; An unrelated method named destroy cannot discharge ownership.
+		&if and i1 %destroy, &(xor i1 ~trait.destroy, true) {
+			~bound = ~bound[].next
+			&continue
+		}
 		%slot = @trait.slot(&~trait, %name)
 		; Two traits declaring an operation require disambiguation.
 		&if icmp ne i64 %slot, -1 {

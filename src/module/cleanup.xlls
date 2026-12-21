@@ -55,6 +55,7 @@ define internal i1 @cleanup.register(&ref %FunctionEmitter ~work, %Span ~site, %
 	~entry: ptr(%Cleanup) = @arena.alloc(&~work.arena, 1, &sizeof(%Cleanup))
 	; The chain must outlive recursive arms and binding table growth.
 	&try icmp ne ptr ~entry, null
+	~entry[].owner = null
 	~entry[].parts = ~parts
 	~entry[].op = ~op
 	~entry[].bindings = ~work.bindings.len
@@ -80,8 +81,12 @@ define internal i1 @cleanup.exit(&ref %FunctionEmitter ~work, ptr(%Cleanup) %mar
 	&while icmp ne ptr ~entry, %mark {
 		; Separate a compact scope or a completed return copy from its cleanup.
 		&try @section.synthetic(&~work.body, &s"\0A\09")
-		; Consume the validated expansion at most once to keep SSA names unique.
-		&if icmp ne i64 ~entry[].first.len, 0 {
+		; Only synthetic entries have an activation flag.
+		&if icmp ne ptr ~entry[].owner, null {
+			; Do not consume the registration while emitting a sibling exit.
+			&try @owner.destroy(&~work, ~entry[].owner)
+		} &elif icmp ne i64 ~entry[].first.len, 0 {
+			; Consume the validated expansion once to keep SSA names unique.
 			; Rebase the saved mappings onto this exit.
 			&try @section.append(&~work.body, &~entry[].first)
 			@section.destroy(&~entry[].first)

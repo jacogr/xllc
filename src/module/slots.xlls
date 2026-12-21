@@ -31,6 +31,11 @@ define private i1 @slot.emit(&ref %FunctionEmitter ~work, %Span %site, &ref %Str
 	&ret @section.generated(&~work.allocations, @buffer.view(&~work.scratch), %site)
 }
 
+; One entry slot tracks the active acquisition across visits to a lexical owner.
+define internal i1 @slot.active(&ref %FunctionEmitter ~work, %Span %site, &ref %Str ~result) {
+	&ret @slot.emit(&~work, %site, &~result, &s" = alloca i1", zeroinitializer, zeroinitializer, zeroinitializer)
+}
+
 ; Allocate one writable object per declaration and invocation. The caller
 ; supplies a nonzero power-of-two alignment and a stack-sized padded extent.
 define internal i1 @storage.allocate(&ref %FunctionEmitter ~work, ptr(%Type) ~typ, %Span %site, &ref %Storage ~out) {
