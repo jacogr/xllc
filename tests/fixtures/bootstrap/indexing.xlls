@@ -1,0 +1,32 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Span = &type { start: i32 }
+&generic T
+%View = &type { data: ptr(T) }
+%Buffer = &type { items: [2 x %Span] }
+
+; Instantiate the pointee before indexing and resume ordinary field addressing.
+define internal i32 @view.read(%View(%Span) %text, i32 ~i) {
+	%text/data[~i]/start = 42
+	%address = &%text/data[~i]/start
+	%value = load i32, ptr %address
+	; A named address and a direct read must reach the same object.
+	&if icmp ne i32 %text/data[~i]/start, %value { &ret 1 }
+	&ret %value
+}
+
+; Take the address of an array element through a mutable aggregate.
+define i32 @main() {
+	~buffer: %Buffer = zeroinitializer
+	~view: %View(%Span)
+	~view/data = &~buffer/items[0]
+	%result = @view.read(~view, 1)
+	; The extracted pointer must reach the second element.
+	&if icmp ne i32 %result, 42 { &ret 1 }
+	; The original first element stays untouched.
+	&if icmp ne i32 ~buffer/items[0]/start, 0 { &ret 2 }
+	; The write through the SSA pointer must remain visible to the caller.
+	&if icmp ne i32 ~buffer/items[1]/start, 42 { &ret 3 }
+	&ret 0
+}
