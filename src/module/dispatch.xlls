@@ -68,6 +68,13 @@ define internal i1 @dispatch.method(&ref %FunctionEmitter ~work, &ref %Type ~own
 	&ret true
 }
 
+; Bare receivers can accept ordinary applications but cannot erase protected children.
+define internal i1 @dispatch.access(&ref %FunctionEmitter ~work, &ref %Type ~formal, &ref %Type ~actual, %Span %site, %Span %declaration) {
+	; Structural matching selected the receiver before this directional check.
+	&if @type.compatible(&~formal, &~actual) { &ret true }
+	&ret @resolve.conflict(~work.inputs.diagnostics, %site, %declaration, &s"invalid_reference_argument", &s"implementation would erase protected access", &s"preserve the applied receiver type in the implementation")
+}
+
 ; Resolve a concrete witness or reuse the matching incoming argument.
 define private i1 @dispatch.table(&ref %FunctionEmitter ~work, &ref %Bound ~bound, &ref %Type ~owner, %Span %site, &ref %Str ~name) {
 	&ref ~module: %Module = ~work.inputs.module
@@ -94,9 +101,7 @@ define private i1 @dispatch.table(&ref %FunctionEmitter ~work, &ref %Bound ~boun
 			; At use sites the ordinary access rule also applies to nested requests.
 			&if icmp eq ptr ~entry[].scope, null {
 				; A concrete adapter cannot discard protected type arguments.
-				&if !@type.compatible(~entry[].owner, &~owner) {
-					&ret @resolve.conflict(~work.inputs.diagnostics, %site, ~entry[].site, &s"invalid_reference_argument", &s"implementation would erase protected access", &s"preserve the applied receiver type in the implementation")
-				}
+				&try @dispatch.access(&~work, ~entry[].owner, &~owner, %site, ~entry[].site)
 			}
 			~entry[].used = true
 			; A generic implementation borrows a record with its hidden operands.
@@ -112,20 +117,28 @@ define private i1 @dispatch.table(&ref %FunctionEmitter ~work, &ref %Bound ~boun
 
 ; Insert ordered behaviour pointers only after the complete layout prefix.
 define internal i1 @dispatch.arguments(&ref %FunctionEmitter ~work, &ref %Substitution ~env) {
+	&ret @dispatch.bounds(&~work, ~env.scope, ~env.args, true)
+}
+
+; Association binders correspond by position even when a target uses fewer bounds.
+define internal i1 @dispatch.bounds(&ref %FunctionEmitter ~work, &ref %Generics ~scope, ptr(%TypeArgument) ~args, i1 %emit) {
 	~i: i64 = 0
 	; Each incoming type argument owns its declared sequence of bounds.
-	&while icmp ult i64 ~i, ~env.scope[].len {
-		~bound: ptr(%Bound) = ~env.scope[].data[~i].bounds
-		&ref ~arg: %TypeArgument = &~env.args[~i]
+	&while icmp ult i64 ~i, ~scope.len {
+		~bound: ptr(%Bound) = ~scope.data[~i].bounds
+		&ref ~arg: %TypeArgument = &~args[~i]
 		; No table is required for an unconstrained argument.
 		&while icmp ne ptr ~bound, null {
 			~name: %Str
 			; Validate membership even when the callee never calls a slot.
 			&try @dispatch.table(&~work, ~bound, @type.canonical(~arg.typ), ~arg.origin, &~name)
-			; The layout prefix is always nonempty here.
-			&try @section.generated(&~work.body, &s", ptr ", ~arg.origin)
-			; Keep the witness tied to the type argument that selected it.
-			&try @section.generated(&~work.body, ~name, ~arg.origin)
+			; Direct destruction checks the association without extending its method ABI.
+			&if %emit {
+				; The layout prefix is always nonempty here.
+				&try @section.generated(&~work.body, &s", ptr ", ~arg.origin)
+				; Keep the witness tied to the type argument that selected it.
+				&try @section.generated(&~work.body, ~name, ~arg.origin)
+			}
 			~bound = ~bound[].next
 		}
 		~i = add i64 ~i, 1

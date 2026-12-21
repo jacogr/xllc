@@ -41,42 +41,9 @@ define internal i1 @owner.copy(&ref %FunctionEmitter ~work, %Str %address, %Span
 	&ret @flow.error(&~work, %site, ~owner[].call.site, &s"owner established here", &s"owned_copy", &s"cannot copy a live owner", &s"borrow its address with &in or &ref or construct an independent value")
 }
 
-; Resolve a concrete role without treating an unrelated method name as ownership.
-define private i1 @owner.concrete(&ref %FunctionEmitter ~work, &ref %Type ~typ, &ref %ResolvedCall ~call) {
-	&ref ~module: %Module = ~work.inputs.module
-	; Pointer annotations never grant responsibility for the pointee.
-	&if icmp eq i32 ~typ.kind, &Type.Named {
-		; Direct builtin registrations work even without a trait declaration.
-		&try @builtin.find(&~module, &~typ, &~call.fn)
-		; An explicit implementation can supply the same role without a builtin on its target.
-		&if icmp eq ptr ~call.fn, null {
-			~impl: ptr(%Impl) = ~module.implementations
-			; Only a compiler-recognized destroy trait can supply the operation.
-			&while icmp ne ptr ~impl, null {
-				; Skip implementations lacking the designated role.
-				&if ~impl[].trait[].destroy {
-					~match: i1
-					; Keep caller variables rigid while matching the implementation pattern.
-					&try @pattern.compare(~impl[].owner, ~impl[].scope, &~typ, null, false, &~match)
-					; Nominally different traits must not choose conflicting destructors.
-					&if ~match {
-						%target = ~impl[].slots[].target
-						; Two routes to the same target are harmless.
-						&if and i1 &(icmp ne ptr ~call.fn, null), &(icmp ne ptr ~call.fn, %target) {
-							&ret @diagnostics.error(~work.inputs.diagnostics, ~call.site, &s"ambiguous_destroy", &s"multiple destroy implementations", &s"provide one destroy operation for this type")
-						}
-						~call.fn = %target
-					}
-				}
-				~impl = ~impl[].next
-			}
-		}
-	}
-	; Never infer ownership from a conventional symbol alone.
-	&if icmp eq ptr ~call.fn, null {
-		&ret @diagnostics.error(~work.inputs.diagnostics, ~call.site, &s"missing_destroy", &s"owned binding requires a destroy operation", &s"register &builtin destroy for the object type or use an ordinary binding")
-	}
-	~call.name = ~module.data[~call.fn[].decl].name
+; Check the actual receiver and infer the physical destructor's layout operands.
+define private i1 @owner.prepare(&ref %FunctionEmitter ~work, &ref %Type ~typ, &ref %ResolvedCall ~call) {
+	~call.name = ~work.inputs.module[].data[~call.fn[].decl].name
 	~call.env.scope = ~call.fn[].generics
 	; Only a generic implementation needs hidden layout and constraint operands.
 	&if icmp ne ptr ~call.env.scope, null {
@@ -85,9 +52,57 @@ define private i1 @owner.concrete(&ref %FunctionEmitter ~work, &ref %Type ~typ, 
 		%actual = @type.address(&~work.arena, &~typ, ~call.site, false)
 		; Match the synthetic writable borrow against the sole parameter.
 		&try icmp ne ptr %actual, null
-		; The registered pattern fixes every generic argument.
-		&try @type.accept(~call.fn[].args[].expected, %actual, ~call.env.scope, ~call.env.args, ~call.site, false)
+		; A matched generic pattern must also permit this writable borrow.
+		&if !@type.accept(~call.fn[].args[].expected, %actual, ~call.env.scope, ~call.env.args, ~call.site, false) {
+			&ret @resolve.conflict(~work.inputs.diagnostics, ~call.site, ~call.fn[].args[].span, &s"invalid_reference_argument", &s"incompatible destroy receiver", &s"preserve the applied receiver type in the implementation")
+		}
 		&ret @evidence.complete(&~work, &~call.env)
+	}
+	; An unparameterized target must preserve nested access like its adapter.
+	&ret @dispatch.access(&~work, @type.canonical(&~call.fn[].args[].typ), &~typ, ~call.site, ~call.fn[].args[].span)
+}
+
+; Resolve a concrete role without treating an unrelated method name as ownership.
+define private i1 @owner.concrete(&ref %FunctionEmitter ~work, &ref %Type ~typ, &ref %ResolvedCall ~call) {
+	&ref ~module: %Module = ~work.inputs.module
+	; Pointer annotations never grant responsibility for the pointee.
+	&if icmp eq i32 ~typ.kind, &Type.Named {
+		; Direct builtin registrations work even without a trait declaration.
+		&try @builtin.find(&~module, &~typ, &~call.fn)
+		; A builtin declares its constraints directly on the target.
+		&if icmp ne ptr ~call.fn, null { &ret @owner.prepare(&~work, &~typ, &~call) }
+		~pending: ptr(%Impl) = ~module.implementations
+		; An explicit association can supply the role without a builtin on its target.
+		&while icmp ne ptr ~pending, null {
+			&ref ~impl: %Impl = ~pending
+			~pending = ~impl.next
+			; Skip implementations lacking the designated role.
+			&if !~impl.trait[].destroy { &continue }
+			~match: i1
+			; Keep caller variables rigid while matching the implementation pattern.
+			&try @pattern.compare(~impl.owner, ~impl.scope, &~typ, null, false, &~match)
+			; Other receiver patterns impose no constraints on this owner.
+			&if !~match { &continue }
+			%target = ~impl.slots[].target
+			; Resolve layouts once using the target's positional binder order.
+			&if icmp eq ptr ~call.fn, null {
+				~call.fn = %target
+				; Prepare the direct call independently of association-only bounds.
+				&try @owner.prepare(&~work, &~typ, &~call)
+			} &elif icmp ne ptr ~call.fn, %target {
+				; Nominally different traits must not choose conflicting destructors.
+				&ret @diagnostics.error(~work.inputs.diagnostics, ~call.site, &s"ambiguous_destroy", &s"multiple destroy implementations", &s"provide one destroy operation for this type")
+			}
+			; Every association constraint must hold even for an unused method bound.
+			&if icmp ne ptr ~impl.scope, null {
+				; Implementation validation guarantees positional binder correspondence.
+				&try @dispatch.bounds(&~work, ~impl.scope, ~call.env.args, false)
+			}
+		}
+	}
+	; Never infer ownership from a conventional symbol alone.
+	&if icmp eq ptr ~call.fn, null {
+		&ret @diagnostics.error(~work.inputs.diagnostics, ~call.site, &s"missing_destroy", &s"owned binding requires a destroy operation", &s"register &builtin destroy for the object type or use an ordinary binding")
 	}
 	&ret true
 }

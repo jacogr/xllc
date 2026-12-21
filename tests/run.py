@@ -4549,6 +4549,35 @@ def native_owned_bindings():
 			sys.exit(f"native_owned_bindings: {binary} returned {result.returncode}")
 
 	source = build / "owner-cases.xlls"
+	base = ("%Destroy = &trait { &builtin destroy\n void @destroy(&ref Self) }\n"
+		"&generic T\n%Box = &type { p: ptr(T) }\n&generic V: %Destroy\ndeclare void @use(&ref V)\n")
+	bare = "declare void @drop(&ref %Box)\n"
+	subset = ("&generic T: %Destroy\n&impl %Destroy for %Box(T) { destroy = @drop }\n"
+		"&generic U\ndeclare void @drop(&ref %Box(U))\n")
+	leaf = "%Leaf = &type { n: i32 }\n&builtin destroy\ndeclare void @leaf(&ref %Leaf)\n"
+	for declarations, invalid, valid, code in (
+		("&builtin destroy\n" + bare, "ptr(&in i8)", "i32", "invalid_reference_argument"),
+		("&impl %Destroy for %Box { destroy = @drop }\n" + bare, "ptr(&in i8)", "i32", "invalid_reference_argument"),
+		(leaf + subset, "i32", "%Leaf", "missing_implementation"),
+	):
+		# Compare the same application through an owning declaration and an ordinary constraint.
+		for prefix, use, site in (("&own ", "", "~b"), ("", " @use(&~b)\n", "&~b")):
+			# Only the element type changes between the rejected and accepted receiver.
+			probe = (base + declarations + "; Select destruction for this application.\ndefine void @test() {\n "
+				+ prefix + "~b: %Box(E) = zeroinitializer\n" + use + " &ret\n}\n")
+			source.write_text(probe.replace("(E)", "(" + invalid + ")"))
+			result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+			error, = report(result, 1)["diagnostics"]
+			if error["code"] != code or selected(source.read_bytes(), error["location"]) != site or not error.get("help"):
+				# Synthetic destruction must preserve the same access and membership requirements.
+				sys.exit(f"native_owned_bindings: invalid destroy application: {error}")
+			source.write_text(probe.replace("(E)", "(" + valid + ")"))
+			control = subprocess.check_output([driver, "expand", source], timeout=15)
+			subprocess.run([llvm / "llvm-as", "-o", program], input=control, check=True, timeout=15)
+			if prefix and b"call void @drop(ptr " not in control.split(b"define void @test()", 1)[1].split(b"\n}", 1)[0]:
+				# Checking an association must preserve the direct destructor ABI.
+				sys.exit(f"native_owned_bindings: missing direct destructor: {control!r}")
+
 	header = ("%R = &type { n: i32 }\n%Plain = &type { n: i32 }\n"
 		"&builtin destroy\ndeclare void @drop(&ref %R)\ndeclare &own %R @make()\n"
 		"declare &own ?%R @next()\ndeclare void @use(%R)\n")
