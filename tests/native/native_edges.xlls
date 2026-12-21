@@ -1,0 +1,43 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../src/lib/libc.xlls"
+&include "../../src/module/prepare.xlls"
+&include "../../src/source/source.xlls"
+
+; Print the internal inventory without extending the public inspection schema.
+define private i1 @test.edges(&ref %Context ~ctx, %Str %path) {
+	; Complete ordinary traversal and resolve even unused providers.
+	&try @module.prepare(&~ctx, %path)
+	; A repeated peer and a back edge contribute only one function and one global.
+	&try icmp eq i64 ~ctx/module/len, 2
+	; Two ordinary sources and four provider sources share one ID space.
+	&try icmp eq i64 ~ctx/sources/len, 6
+	; The binary input precedes all non-root sources and stays data-only.
+	&try icmp eq i64 ~ctx/inputs/data[1]/source, -1
+	; The asset adds exactly one input beyond the physical sources.
+	&try icmp eq i64 ~ctx/inputs/len, &(add i64 ~ctx/sources/len, 1)
+	&ref ~edges: %SourceEdges = &~ctx/sources/edges
+	~i: i64 = 0
+	; Read the rows after all source and edge reallocations have finished.
+	&while icmp ult i64 ~i, ~edges/len {
+		&ref ~edge: %SourceEdge = &~edges/data[~i]
+		%written = call i32 (i32, ptr, ...) @dprintf(i32 1, ptr &"%u %u %u %llu %llu\0A", i32 ~edge/site/file, i32 ~edge/target, i32 ~edge/kind, i64 ~edge/site/start, i64 ~edge/site/end)
+		; Avoid accepting a partial trace.
+		&try icmp sgt i32 %written, 0
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
+; Discard both successful and partial inventories with the normal context owner.
+define i32 @main(i32 %argc, ptr(ptr) %argv) {
+	; The harness supplies a single root path.
+	&if icmp ne i32 %argc, 2 { &ret 2 }
+	~ctx: %Context = zeroinitializer
+	~root: %Str
+	~root/data = %argv[1]
+	~root/len = @strlen(~root/data)
+	%ok = @test.edges(&~ctx, ~root)
+	&ret @context.finish(&~ctx, &(select i1 %ok, i32 0, i32 1))
+}

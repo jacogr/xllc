@@ -8,9 +8,34 @@
 
 ; Borrow stable input views and own only line starts. The site records the
 ; first source inclusion, which can differ from the first input request.
-%Source = &type { input: i64, path: %Str, bytes: %Str, starts: ptr(i64), lines: i64, site: %Span }
+%Source = &type { input: i64, path: %Str, bytes: %Str, starts: ptr(i64), lines: i64, site: %Span, scanned: i1 }
+; Each active directive owns a half-open site. Its file is the source ID.
+&enum SourceEdge { Include, Import }
+%SourceEdge = &type { site: %Span, target: i32, kind: i32 }
+%SourceEdges = &type { data: ptr(%SourceEdge), len: i64, cap: i64 }
 ; File IDs are zero-based unsigned i32 indices independent of input order.
-%Sources = &type { data: ptr(%Source), len: i64, cap: i64 }
+%Sources = &type { data: ptr(%Source), len: i64, cap: i64, edges: %SourceEdges }
+
+; Append in discovery order, independently of first inclusion and target visits.
+define internal i1 @sources.edge(&ref %Sources ~files, %Span %site, i32 %target, i32 %kind) {
+	; Direct loader roots have no requesting statement.
+	&if icmp eq i64 %site/end, 0 { &ret true }
+	; A private catalogue walk can replay the same physical include statements.
+	&if icmp eq i32 %kind, &SourceEdge::Include {
+		%parent = zext i32 %site/file to i64
+		; Only a repeat scan of the requester suppresses an occurrence.
+		&if ~files/data[%parent]/scanned { &ret true }
+	}
+	&ref ~edges: %SourceEdges = &~files/edges
+	&ref ~data: ptr = &~edges/data
+	; Reserve before taking any address in the growing inventory.
+	&try @array.reserve(&~data, &~edges/cap, ~edges/len, 1, &sizeof(%SourceEdge))
+	~edges/data[~edges/len]/site = %site
+	~edges/data[~edges/len]/target = %target
+	~edges/data[~edges/len]/kind = %kind
+	~edges/len = add i64 ~edges/len, 1
+	&ret true
+}
 
 ; Index byte zero even for empty input. Each LF starts a line after it,
 ; including the empty line at EOF. CR in CRLF remains on the preceding line.
@@ -85,6 +110,7 @@ define internal void @sources.destroy(&ref %Sources ~files) {
 		~files/len = sub i64 ~files/len, 1
 		@free(~files/data[~files/len]/starts)
 	}
+	@free(~files/edges/data)
 	@free(~files/data)
 	~files = zeroinitializer
 	ret void

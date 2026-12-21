@@ -1745,6 +1745,52 @@ def native_c_bindings():
 				sys.exit(f"native_c_bindings: {label} host calls failed: {result}")
 
 
+def native_edges():
+	"""Check physical directive ranges separately from include-once expansion."""
+	helper = build / "native_edges.bc"
+	subprocess.run([compiler, "build", "tests/native/native_edges.xlls", "-o", helper], check=True)
+	with tempfile.TemporaryDirectory(dir=build) as directory:
+		base = Path(directory)
+		(base / "sub").mkdir()
+		(base / "asset").write_bytes(b'\0\xff&include "missing"')
+		files = [base / name for name in ("root.xlls", "sub/peer.xlls", "a.xlls", "sub/common.ll", "leaf.ll", "stdlib.ll")]
+		other = {"darwin": "linux", "linux": "darwin"}[sys.platform]
+		active = f'&cfg(os="{sys.platform}") &include "sub/peer.xlls"'
+		repeat = '&include "./sub/peer.xlls"'
+		first = '&import "a.xlls" as a'
+		alias = '&import "./a.xlls" as alias'
+		second = '&import <stdlib.h> as b'
+		files[0].write_bytes(('@data = constant ptr &embed z"asset"\n' + first + '\n'
+			+ f'&cfg(os="{other}") &include "missing"\n  {active} ; active\r\n'
+			+ f'{repeat}\n{repeat}\n{alias}\n{second}\n').encode())
+		files[1].write_text('&include "../root.xlls"\n; One physical body.\ndefine void @peer() { ret void }\n')
+		files[2].write_text('&include "sub/common.ll"\n')
+		files[3].write_text('&include "../leaf.ll"\n')
+		files[4].write_text('declare void @leaf()\n')
+		files[5].write_text('&include "./sub/common.ll"\n')
+
+		def edge(source, target, directive, last=False):
+			"""Locate the complete directive independently in the original bytes."""
+			data = files[source].read_bytes()
+			token = directive.encode()
+			start = data.rindex(token) if last else data.index(token)
+			return source, target, int(directive.startswith("&import")), start, start + len(token)
+
+		# Ordinary discovery precedes provider loading, including forward registrations.
+		expected = [
+			edge(0, 1, active), edge(1, 0, '&include "../root.xlls"'),
+			edge(0, 1, repeat), edge(0, 1, repeat, last=True),
+			edge(0, 2, first), edge(2, 3, '&include "sub/common.ll"'), edge(3, 4, '&include "../leaf.ll"'),
+			edge(0, 2, alias), edge(0, 5, second), edge(5, 3, '&include "./sub/common.ll"'),
+		]
+		env = dict(os.environ, XLLC_BINDINGS_DIR=str(base.resolve()))
+		trace = subprocess.check_output([llvm / "lli", helper, files[0]], env=env, timeout=15)
+		actual = [tuple(map(int, row.split())) for row in trace.splitlines()]
+		# A second provider may replay common.ll without duplicating its nested edge.
+		if actual != expected:
+			sys.exit(f"native_edges: expected {expected}, got {actual}")
+
+
 def native_include():
 	"""Compose a cyclic diamond from another directory and verify failure ancestry."""
 	base = (build / "native-includes").resolve()
@@ -8497,7 +8543,7 @@ def main():
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
 			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
-			native_fmt, native_json, native_diagnostic, native_scanner, native_bitrows, native_index, native_include, native_module,
+			native_fmt, native_json, native_diagnostic, native_scanner, native_bitrows, native_index, native_edges, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
 			native_expand_module, native_record_order, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_defer, native_owned_bindings, native_owner_moves, native_owner_parameters, native_owner_slots, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
