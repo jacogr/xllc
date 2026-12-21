@@ -145,25 +145,13 @@ define internal i1 @refs.order(&ref %Usage ~uses) {
 	&ret true
 }
 
-; Only a direct argument list or resolved receiver establishes a call.
-define private %Str @refs.kind(&ref %Context ~ctx, &ref %UsageRow ~row, &ref %Decl ~owner) {
-	; A function pointer in an initializer does not identify an indirect caller.
+; Only resolved receiver operations and syntactic calls establish a caller.
+define private %Str @refs.kind(&ref %UsageRow ~row, &ref %Decl ~owner) {
+	; A global initializer can store an address but cannot make a call.
 	&if icmp eq i32 ~owner/kind, &Decl::Global { &ret &s"address" }
 	; Other declaration fragments may have no known operand role.
 	&if icmp ne i32 ~owner/kind, &Decl::Function { &ret &s"reference" }
-	%file = zext i32 ~row/site/file to i64
-	%bytes = ~ctx/sources/data[%file]/bytes
-	~pos: i64 = ~row/site/end
-	; Look only within this declaration and skip horizontal trivia.
-	&while icmp ult i64 ~pos, ~owner/full/end {
-		%next = %bytes/data[~pos]
-		; Both shorthand and native direct calls have an argument list.
-		&if icmp eq i8 %next, '(' { &ret &s"call" }
-		; Other operands refer to the address without invoking it.
-		&if icmp eq i64 &(@str.find_byte(&s" \09\0D\0B\0C", %next)), -1 { &break }
-		~pos = add i64 ~pos, 1
-	}
-	&ret &s"address"
+	&ret select i1 ~row/call, %Str &s"call", %Str &s"address"
 }
 
 ; Sorted rows make each physical file and each enclosing function contiguous.
@@ -183,7 +171,7 @@ define internal i1 @refs.text(&ref %Buffer ~out, &ref %Context ~ctx) {
 	&while icmp ult i64 ~i, ~uses/len {
 		&ref ~row: %UsageRow = &~uses/data[~i]
 		&ref ~owner: %Decl = @candidate.origin(&~ctx/module, ~row/enclosing)
-		%kind = @refs.kind(&~ctx, &~row, &~owner)
+		%kind = @refs.kind(&~row, &~owner)
 		; Only a call contributes to the caller count.
 		&if and i1 &(icmp ne i64 ~last, ~row/enclosing), &(@str.equal(%kind, &s"call")) {
 			~last = ~row/enclosing
@@ -249,7 +237,7 @@ define internal i1 @refs.json(&ref %Json ~out, &ref %Context ~ctx) {
 		; Point at the written operand, including any namespace.
 		&try @json.range(&~out, &s"range", ~row/site)
 		; Preserve non-call uses without implying an indirect target.
-		&try @json.field.string(&~out, &s"kind", @refs.kind(&~ctx, &~row, &~owner))
+		&try @json.field.string(&~out, &s"kind", @refs.kind(&~row, &~owner))
 		; Raw fragments can lack an inventory position.
 		&if icmp ne i64 ~uses/inventory[~row/enclosing], -1 {
 			; The enclosing declaration can be a function or a global.

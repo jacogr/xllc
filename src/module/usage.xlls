@@ -12,14 +12,14 @@
 
 ; All key bytes are initialized. A symbol ID distinguishes individual members.
 %UsageKey = &type { source: i64, candidate: i64, symbol: i64, provenance: i64, start: i64, end: i64 }
-%UsageRow = &type { key: ptr(%UsageKey), site: %Span, enclosing: i64 }
+%UsageRow = &type { key: ptr(%UsageKey), site: %Span, enclosing: i64, call: i1 }
 %Usage = &type {
 	query: %Str, target: i64,
 	arena: ptr(%Arena), visible: ptr(%BitRows), keys: %Index, data: ptr(%UsageRow), len: i64, cap: i64, inventory: ptr(i64)
 }
 
 ; Combine resolution and replay in stable observation order, keeping the earliest site.
-define internal i1 @usage.record(&ref %Usage ~uses, %Span %site, i64 %candidate, i64 %symbol, i32 %provenance, i64 %enclosing) {
+define internal i1 @usage.record(&ref %Usage ~uses, %Span %site, i64 %candidate, i64 %symbol, i32 %provenance, i64 %enclosing, i1 %call) {
 	~key: %UsageKey = zeroinitializer
 	; Reference queries retain only the selected declaration and deduplicate by site.
 	&if icmp ne ptr ~uses/query/data, null {
@@ -60,6 +60,7 @@ define internal i1 @usage.record(&ref %Usage ~uses, %Span %site, i64 %candidate,
 	~uses/data[~uses/len]/key = ~saved
 	~uses/data[~uses/len]/site = %site
 	~uses/data[~uses/len]/enclosing = %enclosing
+	~uses/data[~uses/len]/call = %call
 	~uses/len = add i64 ~uses/len, 1
 	&ret true
 }

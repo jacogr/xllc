@@ -2640,6 +2640,31 @@ def native_inspect_refs():
 			# Resolving the query alone must not activate a provider or invent a use.
 			sys.exit("native_inspect_refs: unused provider generated a site")
 
+		source = (b'declare void @visit()\ndeclare void @save(ptr)\n'
+			b'define void @run() {\n  call void @visit ; trivia\n  ()\n  call void @visit\n  ()\n  ret void\n}\n'
+			b'define void @register() {\n  call void @save(ptr @visit)\n  ret void\n}\n')
+		root.write_bytes(source)
+		first, second, callback = [m.start() for m in re.finditer(b"@visit", source)][1:]
+		actual = refs("@visit")
+		if actual != [("@register", "address", callback, callback + 6),
+				("@run", "call", first, first + 6), ("@run", "call", second, second + 6)]:
+			# Native argument groups can follow trivia, while passing a callback is an address use.
+			sys.exit(f"native_inspect_refs: wrong native roles {actual}")
+
+		for fixture, target, spelling, count in (
+			("native/generic_calls", "@pass", b"@pass", 2),
+			("native/generic_calls", "@increment", b"@increment", 1),
+			("run/generic_receivers", "@data.cell.stride", b"stride", 2),
+		):
+			# Exercise nested type groups and receiver dispatch with explicit arguments.
+			root = Path(f"tests/{fixture}.xlls").resolve()
+			source = root.read_bytes()
+			actual = refs(target)
+			if len(actual) != count or any(owner != "@main" or kind != "call" or source[start:end] != spelling
+					for owner, kind, start, end in actual):
+				# The range excludes the type list and the call's argument group.
+				sys.exit(f"native_inspect_refs: wrong generic call sites for {target} {actual}")
+
 
 def native_inspect_usage():
 	"""Audit explicit cross-file uses with the real emitter and no external tools."""

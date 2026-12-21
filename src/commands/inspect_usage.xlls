@@ -14,12 +14,28 @@
 ; This covers untouched native instructions as well as rewritten operands.
 define private i1 @usage.scan(&ref %Sources ~files, &ref %Module ~module, &ref %Decl ~item, &ref %Scanner ~scan) {
 	~token: %Token
+	~pending: i64 = -1
+	~depth: i64 = 0
 	; The scanner shields comments, strings and quoted LLVM identifiers.
 	&while true {
+		%before = ~scan/depth
 		; Retain the original half-open token range at every nesting depth.
 		&try @scanner.next(&~scan, &~token)
 		; The bounded span contains exactly one authored declaration.
 		&if icmp eq i32 ~token/kind, &Token::Eof { &ret true }
+		; Test the next significant token at the name's depth, skipping an entire
+		; balanced type argument list even when it contains nested LLVM vectors.
+		&if and i1 &(icmp ne i64 ~pending, -1), &(icmp eq i64 %before, ~depth) {
+			; Native call operands can span comments and physical lines.
+			&if icmp eq i32 ~token/kind, &Token::Comment { &continue }
+			; A newline alone does not end a native call instruction.
+			&if icmp eq i32 ~token/kind, &Token::Newline { &continue }
+			%next = ~scan/data[~token/span/start]
+			; Resume at the original depth after explicit type arguments.
+			&if icmp eq i8 %next, '<' { &continue }
+			~module/usage/data[~pending]/call = icmp eq i8 %next, '('
+			~pending = -1
+		}
 		; Quoted globals are names but quoted strings are opaque.
 		&if and i1 &(icmp ne i32 ~token/kind, &Token::Word), &(icmp ne i32 ~token/kind, &Token::QuotedName) { &continue }
 		; A redeclaration is not a use of the first prototype.
@@ -54,8 +70,14 @@ define private i1 @usage.scan(&ref %Sources ~files, &ref %Module ~module, &ref %
 		&ref ~target: %Decl = @candidate.origin(&~module, ~id)
 		; Only the grouped audit excludes local and recursive references.
 		&if and i1 &(icmp eq ptr ~module/usage/query/data, null), &(icmp eq i32 ~target/full/file, ~token/span/file) { &continue }
+		%slot = ~module/usage/len
 		; Deduplicate replay against semantic observations by authored identity.
-		&try @usage.record(&~module/usage, ~token/span, ~id, ~symbol, ~provenance, ~item/candidate)
+		&try @usage.record(&~module/usage, ~token/span, ~id, ~symbol, ~provenance, ~item/candidate, false)
+		; Only a new function site needs its operand role refined by replay.
+		&if and i1 &(icmp ne ptr ~module/usage/query/data, null), &(icmp ne i64 %slot, ~module/usage/len) {
+			~pending = %slot
+			~depth = ~scan/depth
+		}
 	}
 	&ret true
 }

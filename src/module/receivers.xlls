@@ -158,7 +158,7 @@ define internal i1 @receiver.select(&ref %FunctionEmitter ~work, &ref %Type.Part
 				; Reference queries also need operations defined in this file.
 				&if or i1 &(icmp ne ptr ~module/usage/query/data, null), &(icmp ne i32 ~module/data[%id]/full/file, ~receiver/operation/file) {
 					; Retain the operation alone, without the receiver expression.
-					&try @usage.record(&~module/usage, ~receiver/operation, %id, -1, &UsageSource::Ordinary, ~work/fn[]/decl)
+					&try @usage.record(&~module/usage, ~receiver/operation, %id, -1, &UsageSource::Ordinary, ~work/fn[]/decl, true)
 				}
 			}
 		}
