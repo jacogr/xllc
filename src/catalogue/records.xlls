@@ -10,9 +10,12 @@
 }
 %Catalogues = &type { first: ptr(%Catalogue) }
 
+; Authored selections keep their sigils, duplicates and exact source ranges.
+%ImportEntry = &type { site: %Span, next: ptr(%ImportEntry) }
+
 ; A registration retains its containing file and original directive even on a cache hit.
 %Registration = &type {
-	site: %Span, namespace: %Str, name: %Str, shipped: i1, provider: ptr(%Catalogue), next: ptr(%Registration)
+	site: %Span, clause: %Span, entries: ptr(%ImportEntry), namespace: %Str, name: %Str, shipped: i1, provider: ptr(%Catalogue), next: ptr(%Registration)
 }
 ; Every compatible provider remains reachable in local registration order.
 %Match = &type { registration: ptr(%Registration), decl: i64, next: ptr(%Match) }

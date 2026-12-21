@@ -106,7 +106,9 @@ Text inspection lists these rows before declarations. For example, `/work/main.x
 
 ### Import inventory
 
-When imports are present, `imports` lists registrations in include-expanded order. Repeated directives keep their own rows. Each row has a `source` index, a directive `range`, a case-sensitive `namespace`, and either a `header` key or an authored relative `path`. The `provider_source` index identifies the canonical catalogue root in `sources`. A nested declaration can belong to a different file.
+When imports are present, `imports` lists registrations in include-expanded order. Repeated directives keep their own rows. Each row has a `source` index, a directive `range` and either a `header` key or an authored relative `path`. The `provider_source` index identifies the canonical catalogue root in `sources`. A nested declaration can belong to a different file.
+
+Namespace registrations have a case-sensitive `namespace` and a `namespace_range` covering just the alias. Explicit lists have a `selection_range` covering both braces and their contents. Their `selections` array keeps each authored `name` with its sigil and its own byte `range` in source order, including duplicates. An empty list has `selections: []` and retains its import edge. Text inspection prints the original directive, including multiline lists.
 
 `available_count` counts all exports in that provider. `symbols` lists only selected exposed names, without sigils, once each in first-use order. An address counts as a use. A registration with no uses has empty `symbols` and `bindings` arrays. Every compatible contributor to a merged namespace gets credit for its own selections.
 

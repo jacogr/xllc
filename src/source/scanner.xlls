@@ -183,7 +183,8 @@ define private i1 @scanner.name(&ref %Scanner ~scan, &ref %Token ~token, i8 %fir
 		}
 		~scan/pos = add i64 ~scan/pos, 1
 	}
-	; Keep enum references and namespace-qualified globals whole at every depth.
+	~symbolic: i1 = icmp eq i8 %first, '&'
+	; A namespace prefixes a complete local name, including an enum member.
 	&while icmp ult i64 ~scan/pos, ~scan/end {
 		; Avoid looking past a single colon on a label or annotation.
 		&if icmp ne i8 ~scan/data[~scan/pos], ':' { &break }
@@ -192,20 +193,26 @@ define private i1 @scanner.name(&ref %Scanner ~scan, &ref %Token ~token, i8 %fir
 		&if icmp eq i64 %width, 0 { &break }
 		%split = ~scan/pos
 		~scan/pos = add i64 %split, %width
-		; Only namespace-qualified operands publish a catalogue split.
-		&if icmp ne i8 %first, '&' {
-			; The sigil belongs to the local name and remains in the source span.
+		; An enum separator belongs to the local spelling, never a second prefix.
+		&if !~symbolic {
+			~token/split = %split
+			; Preserve a missing sigil for the qualified-name diagnostic.
 			&if icmp ult i64 ~scan/pos, ~scan/end {
 				%local = ~scan/data[~scan/pos]
-				; Leave reserved module sigils separate for the discovery diagnostic.
-				&if icmp ne i64 &(@str.find_byte(&s"%&", %local)), -1 {
-					~scan/pos = %split
-					&ret true
+				~symbolic = icmp eq i8 %local, '&'
+				; The sigil belongs to the suffix even for quoted LLVM names.
+				&if icmp ne i64 &(@str.find_byte(&s"@%&", %local)), -1 {
+					~scan/pos = add i64 ~scan/pos, 1
+					; Only globals and named types can have a quoted suffix.
+					&if and i1 &(xor i1 ~symbolic, true), &(icmp ult i64 ~scan/pos, ~scan/end) {
+						; Retain the namespace split and hide punctuation inside quotes.
+						&if icmp eq i8 ~scan/data[~scan/pos], '"' {
+							~scan/pos = add i64 ~scan/pos, 1
+							&ret @scanner.quote(&~scan, &~token, '"', false)
+						}
+					}
 				}
-				; Consume a global sigil but retain a missing one as a malformed use.
-				&if icmp eq i8 %local, '@' { ~scan/pos = add i64 ~scan/pos, 1 }
 			}
-			~token/split = %split
 		}
 		; Keep invalid dots inside the spelling for pass-one diagnostics.
 		&while icmp ult i64 ~scan/pos, ~scan/end {
@@ -214,7 +221,7 @@ define private i1 @scanner.name(&ref %Scanner ~scan, &ref %Token ~token, i8 %fir
 			~scan/pos = add i64 ~scan/pos, 1
 		}
 		; Repeated enum separators stay in the same malformed reference.
-		&if icmp ne i64 ~token/split, 0 { &ret true }
+		&if !~symbolic { &ret true }
 	}
 	; Never look beyond the range to attach a quoted suffix.
 	&if icmp eq i64 ~scan/pos, ~scan/end { &ret true }
