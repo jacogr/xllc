@@ -350,6 +350,71 @@ define internal i1 @resolve.same(&ref %Function ~left, &ref %Function ~right) {
 	&ret true
 }
 
+; Only an ordinary declaration can supply an independent external view.
+define private i1 @resolve.plain_external(&ref %Function ~fn) {
+	; Definitions must satisfy the exact managed contract.
+	&try xor i1 ~fn/definition, true
+	; Exclude variadics, calling conventions and unsupported attributes.
+	&try ~fn/ordinary_abi
+	; Internal symbols never share an external contract.
+	&try @str.equal(~fn/linkage, &s"external")
+	; Generic signatures may require layout or trait arguments.
+	&try icmp eq ptr ~fn/generics, null
+	; Ownership and status are part of the source contract.
+	&try xor i1 ~fn/owned, true
+	&ret icmp eq i32 ~fn/outcome, &Outcome::Ordinary
+}
+
+; Compare only known scalars and ordinary default-address-space pointers.
+define private i1 @resolve.external_value(&ref %Type ~left, &ref %Type ~right) {
+	; An opaque native spelling cannot stand in for a parsed pointer.
+	&try icmp eq i32 ~left/kind, ~right/kind
+	; Require identical lowered spellings even for pointer annotations.
+	&try @str.equal(~left/llvm, ~right/llvm)
+	; Never erase protection at any depth of either annotation.
+	&if icmp eq i32 ~left/kind, &Type::Pointer {
+		; Only the ordinary pointer ABI is modeled.
+		&try @str.equal(~left/llvm, &s"ptr")
+		; Check both directions because the providers are independent.
+		&try xor i1 &(@type.protected(&~left)), true
+		&ret xor i1 &(@type.protected(&~right)), true
+	}
+	; Exclude aggregate layouts, views and opaque native fragments.
+	&try icmp eq i32 ~left/kind, &Type::Native
+	&ret @type.scalar(~left/llvm)
+}
+
+; This proof is only for distinct external interfaces sharing a physical name.
+; Ordinary lookup and repeated exports continue to require resolve.same.
+define internal i1 @resolve.external_views(&ref %Function ~left, &ref %Function ~right) {
+	; Neither side may impose a managed calling convention.
+	&try @resolve.plain_external(&~left)
+	; The proof must be independent of registration order.
+	&try @resolve.plain_external(&~right)
+	; Compare every fixed operand and the direct result.
+	&try icmp eq i64 ~left/count, ~right/count
+	; A matching parameter list cannot compensate for a different return ABI.
+	&try @resolve.external_value(&~left/result, &~right/result)
+	~i: i64 = 0
+	; Even equal lowered pointers can represent references or transfers.
+	&while icmp ult i64 ~i, ~left/count {
+		&ref ~a: %Parameter = &~left/args[~i]
+		&ref ~b: %Parameter = &~right/args[~i]
+		; Admit only plain by-value parameter declarations on both sides.
+		&try icmp eq i32 ~a/mode, &Parameter::Ordinary
+		; A managed mode cannot enter through the second provider.
+		&try icmp eq i32 ~b/mode, &Parameter::Ordinary
+		; Neither operand may require an implicit address.
+		&try icmp eq i32 ~a/passing, &Passing::Direct
+		; Check the second passing shape independently.
+		&try icmp eq i32 ~b/passing, &Passing::Direct
+		; Preserve exact scalar widths and pointer permissions.
+		&try @resolve.external_value(&~a/typ, &~b/typ)
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
 ; Check every occurrence against the first indexed interface, retaining a
 ; definition separately when the first occurrence was a declaration.
 define private i1 @resolve.declaration(&ref %Type.Parser ~parser, &ref %Module ~module, &ref %Decl ~item) {
