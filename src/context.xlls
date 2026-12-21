@@ -44,9 +44,9 @@ define internal void @context.snapshot(&ref %Context ~ctx, &ref %Snapshot ~out) 
 		}
 		~i = add i64 ~i, 1
 	}
-	; Count occupied slots and capacity across the three persistent lookup tables.
-	~out/entries = add i64 ~ctx/inputs/paths/len, &(add i64 ~ctx/module/names/len, ~ctx/module/symbols/keys/len)
-	~out/slots = add i64 ~ctx/inputs/paths/cap, &(add i64 ~ctx/module/names/cap, ~ctx/module/symbols/keys/cap)
+	; Count occupied slots and capacity including physical LLVM owners.
+	~out/entries = add i64 &(add i64 ~ctx/inputs/paths/len, ~ctx/module/physical/len), &(add i64 ~ctx/module/names/len, ~ctx/module/symbols/keys/len)
+	~out/slots = add i64 &(add i64 ~ctx/inputs/paths/cap, ~ctx/module/physical/cap), &(add i64 ~ctx/module/names/cap, ~ctx/module/symbols/keys/cap)
 	@snapshot.arena(&~out/permanent, &~ctx/arena)
 	@snapshot.arena(&~out/messages, &~ctx/diagnostics/text)
 	&ret

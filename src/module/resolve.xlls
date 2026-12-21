@@ -11,6 +11,7 @@
 &include "functions.xlls"
 &include "builtins.xlls"
 &include "module.xlls"
+&include "candidates.xlls"
 &include "literals.xlls"
 &include "type.xlls"
 &include "typedef.xlls"
@@ -534,8 +535,15 @@ define internal i1 @module.resolve(&ref %Context ~ctx) {
 	&ret %ok
 }
 
-; Resolve authored interfaces before appending already-resolved imports.
+; Only ordinary declarations participate unconditionally in the physical index.
 define internal i1 @module.interfaces(&ref %Context ~ctx) {
+	; Preserve source-order diagnostics before giving definitions precedence.
+	&try @module.contracts(&~ctx)
+	&ret @candidate.ordinary(&~ctx/module)
+}
+
+; Private catalogues validate their contracts without reserving any LLVM names.
+define internal i1 @module.contracts(&ref %Context ~ctx) {
 	~parser: %Type.Parser = @type.init(&~ctx/sources, &~ctx/diagnostics, &~ctx/arena)
 	%ok = @resolve.interfaces(&~parser, &~ctx/module, &~ctx/inputs)
 	@type.destroy(&~parser)

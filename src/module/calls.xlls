@@ -782,7 +782,7 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 		} &else {
 			; A selected import never grants unqualified shorthand access.
 			~call/name = @span.bytes(~work/inputs/sources, ~head)
-			~call/fn = @module.local_function(~work/inputs/module, ~call/name)
+			~call/fn = @module.find_function(~work/inputs/module, ~call/name)
 		}
 		; Forward calls have already been indexed, including external declarations.
 		&if icmp eq ptr ~call/fn, null {

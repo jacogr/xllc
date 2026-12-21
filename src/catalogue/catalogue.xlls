@@ -196,7 +196,8 @@ define private i1 @catalogue.collect(&ref %Context ~ctx, &ref %Catalogue ~cat, &
 		~i = add i64 ~i, 1
 	}
 	; Forward type resolution must use the private declaration table too.
-	&try @module.resolve(&~ctx)
+	&try @module.contracts(&~ctx)
+	~ctx/module/resolved = true
 	&ret @catalogue.exports(&~ctx, &~cat, ~maps/first)
 }
 

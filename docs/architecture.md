@@ -69,6 +69,10 @@ Recognize module, function and structured block boundaries only in structural co
 3. Collect definition and declaration signatures. Keep source return type, ordered parameter types, by-value versus reference mode, shorthand eligibility and source location. Preserve enough header context to refuse unsupported conventions. Parameter names and `~` copies have no effect on the calling ABI. Stage 2 retains names, modes, function linkage and spans for diagnostics and inspection. Linkage does not create per-file scopes.
 4. Resolve forward names after collection. Stage 2 diagnoses duplicate extended definitions and incompatible interfaces. Do not synthesize duplicate LLVM declarations to enable forward calls. Ordinary LLVM declaration validity remains LLVM's responsibility.
 
+The native [candidate inventory](../src/module/candidates.xlls) starts with ordinary declaration IDs and extends in provider registration order. Each decoded name heads an ordered chain. A shared physical site has one candidate ID, even when several private export tables refer to it. Literal symbol IDs stay in their own table. Ordinary lookup only sees the ordinary prefix.
+
+A separate physical index registers function and global definitions before ordinary external declarations. An unused provider prototype has owner −1. An active candidate points to itself or another candidate as owner. Only the owner records the output slot. Qualified references keep the selected candidate ID, so a later lookup can recover both the source interface and the physical target. The emitter still preserves authored native declarations.
+
 Type handling recognizes raw LLVM spellings, named struct references, annotated pointers, fixed arrays and reference-only unbounded arrays. Retain the source type separately from its lowered spelling. For example `ptr(ptr(i8))` lowers to `ptr` but dereferencing once still yields a `ptr(i8)` object.
 
 ### Lexical facts for expansion
