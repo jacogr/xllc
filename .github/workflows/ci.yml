@@ -12,20 +12,16 @@ permissions:
   contents: read
 
 env:
-  LLVM_BIN: /usr/lib/llvm-18/bin
+  LLVM_BIN: /usr/lib/llvm-21/bin
 
 jobs:
   build:
     name: Build
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v6.1.0
         with:
           persist-credentials: false
-      - name: Install LLVM
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y llvm-18 clang-18
       - name: Build intermediate and final compilers from source
         run: make build STATS=1 2>&1
       - name: Compare compiler bitcode from the intermediate and final compilers
@@ -37,13 +33,9 @@ jobs:
     name: Test
     needs: build
     if: github.event_name == 'push'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v6.1.0
         with:
           persist-credentials: false
-      - name: Install LLVM
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y llvm-18 clang-18
       - run: make test
