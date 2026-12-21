@@ -39,12 +39,14 @@ define private i1 @loop.expand(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 	&try @block.jump(&~work, ~targets.header, ~op)
 	; Place all condition work after the header label.
 	&try @block.label(&~work, ~targets.header, ~op)
+	~test: %Condition = zeroinitializer
+	~test.loop = true
 	; Resolve the condition in the enclosing scope on every visit.
-	&try @block.test(&~work, ~op, ~condition, ~entry, ~targets.exit)
+	&try @control.test(&~work, ~op, ~condition, ~entry, ~targets.exit, &~test)
 	; Only the successful test reaches the body.
 	&try @block.label(&~work, ~entry, ~op)
 	; Borrow the new targets until the body restores its bindings and region.
-	&try @control.scope(&~work, ~op, ~body, &~targets)
+	&try @control.scope(&~work, ~op, ~body, &~targets, &~test)
 	; An already terminated body needs no additional back edge.
 	&try @block.jump(&~work, ~targets.header, %site)
 	; Even a constant true test leaves an explicit block requiring termination.

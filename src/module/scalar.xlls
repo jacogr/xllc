@@ -63,7 +63,11 @@ define internal i1 @value.direct(&ref %FunctionEmitter ~work, %Span %site, &unpa
 		&try @module.key(&~work.arena, %word, &~key)
 		~def: ptr(%Definition) = @definitions.find(&~work.definitions, ~key)
 		; Missing type information is distinct from an opaque pointer.
-		&if icmp ne ptr ~def, null { ~out.type = ~def[].typ }
+		&if icmp ne ptr ~def, null {
+			; Attached receiver names are split only at value lookup.
+			&try @outcome.visible(&~work, ~def, %site)
+			~out.type = ~def[].typ
+		}
 	}
 	; A compile-time operand has no prerequisite instructions.
 	&if icmp eq i8 %word.data[0], '&' {

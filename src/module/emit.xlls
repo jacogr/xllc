@@ -592,6 +592,8 @@ define internal i1 @emit.definition(&ref %FunctionEmitter ~work, &ref %Decl ~ite
 		&try @scalar.sequence(&~work, ~rest, null)
 		; Validate all native target constraints before committing the function.
 		&try @flow.finish(&~work)
+		; Resolve native uses after later condition names and labels are known.
+		&try @outcome.verify(&~work, @type.interior(~item.body))
 		~rest.start = ~rest.end
 	}
 	~rest.end = ~item.body.end
