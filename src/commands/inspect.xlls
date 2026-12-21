@@ -236,6 +236,69 @@ define private i1 @inspect.operations(&ref %Buffer ~out, &ref %Sources ~files, &
 	&ret true
 }
 
+; Show static boundaries and guarded sites without predicting runtime paths.
+define private i1 @inspect.cleanup(&ref %Buffer ~out, &ref %Sources ~files, &ref %InspectCleanup ~log) {
+	~action: ptr(%InspectAction) = ~log/first
+	; Each lexical registration has exactly one local ID.
+	&while icmp ne ptr ~action, null {
+		; Link to the directive, parameter or acquisition.
+		&try @inspect.position(&~out, &~files, ~action[]/site, true)
+		; Exits refer to this ID instead of repeating signatures.
+		&try @buffer.append(&~out, &s"cleanup #")
+		; IDs are one-based within the function.
+		&try @buffer.append_decimal(&~out, ~action[]/id)
+		; Label ordinary defers separately from automatic owners.
+		&try icmp eq i32 &(@fmt.write2(&~out, &s" {} {}", ~action[]/kind, ~action[]/target)), &Fmt::Ok
+		; Generic destruction goes through an existing method slot.
+		&if icmp ne i64 ~action[]/slot, -1 {
+			; The target identifies the trait itself.
+			&try @buffer.append(&~out, &s" slot ")
+			; Slots follow declaration order.
+			&try @buffer.append_decimal(&~out, ~action[]/slot)
+		}
+		; Owner sites test the same flag across all exits.
+		&if icmp ne i64 ~action[]/flag/len, 0 {
+			; The guard remains even after a known transfer.
+			&try icmp eq i32 &(@fmt.write1(&~out, &s" if live {}", ~action[]/flag)), &Fmt::Ok
+		}
+		; Show the lexical body independently of the exit site.
+		&try @inspect.scope(&~out, ~action[]/scope)
+		; Finish the action before any replay rows.
+		&try @buffer.append_byte(&~out, '\0A')
+		~action = ~action[]/next
+	}
+	~event: ptr(%InspectEvent) = ~log/events
+	; These static events need not occur on the same path.
+	&while icmp ne ptr ~event, null {
+		; Preserve original byte locations even for nested failures.
+		&try @inspect.position(&~out, &~files, ~event[]/site, true)
+		; The event kind distinguishes conditional acceptance from reservation.
+		&try icmp eq i32 &(@fmt.write1(&~out, &s"static {}", ~event[]/kind)), &Fmt::Ok
+		; Owner transitions reference a single registration.
+		&if icmp ne i64 ~event[]/id, 0 {
+			; Reuse the same action notation on transitions and exits.
+			&try @buffer.append(&~out, &s" #")
+			; A transfer does not remove the guarded site.
+			&try @buffer.append_decimal(&~out, ~event[]/id)
+		}
+		~step: ptr(%InspectStep) = ~event[]/steps
+		; Show the exact emitted suffix and its static state.
+		&while icmp ne ptr ~step, null {
+			; A guarded site can skip destruction at runtime.
+			&try @buffer.append(&~out, &s" -> #")
+			; Direct defers share their original call record.
+			&try @buffer.append_decimal(&~out, ~step[]/id)
+			; A mixed ownership join retains both possibilities.
+			&try icmp eq i32 &(@fmt.write1(&~out, &s" {}", ~step[]/state)), &Fmt::Ok
+			~step = ~step[]/next
+		}
+		; Keep each source event on a separate line.
+		&try @buffer.append_byte(&~out, '\0A')
+		~event = ~event[]/next
+	}
+	&ret true
+}
+
 ; Each call shows its source operand and at most one signature.
 define private i1 @inspect.calls(&ref %Buffer ~out, &ref %Sources ~files, &ref %Module ~module) {
 	~row: ptr(%InspectCall) = ~module/focus/calls
@@ -385,6 +448,8 @@ define internal i1 @inspect.row(&ref %Buffer ~out, &ref %Sources ~files, &ref %M
 			&try @inspect.locals(&~out, &~files, ~module/focus/first)
 			; Inline only the selected definition's outgoing interfaces.
 			&try @inspect.calls(&~out, &~files, &~module)
+			; Only the selected worker owns these static cleanup facts.
+			&try @inspect.cleanup(&~out, &~files, &~module/focus/cleanup)
 		}
 	} &elif icmp eq i32 ~item/kind, &Decl::Type {
 		; Managed and native types have different field availability.

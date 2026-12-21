@@ -7,6 +7,7 @@
 &include "../source/span.xlls"
 &include "calls.xlls"
 &include "emitter.xlls"
+&include "cleanup_inspection.xlls"
 &include "regions.xlls"
 &include "section.xlls"
 &include "type.xlls"
@@ -55,6 +56,7 @@ define internal i1 @cleanup.register(&ref %FunctionEmitter ~work, %Span ~site, %
 	; The chain must outlive recursive arms and binding table growth.
 	&try icmp ne ptr ~entry, null
 	~entry[] = zeroinitializer
+	~entry[]/slot = -1
 	~entry[]/parts = ~parts
 	~entry[]/op = ~op
 	~entry[]/bindings = ~work/bindings/len
@@ -71,12 +73,22 @@ define internal i1 @cleanup.register(&ref %FunctionEmitter ~work, %Span ~site, %
 	~work/cleanup = ~entry
 	; The worker owns even a partially generated section after failure.
 	&try %ok
+	; Capture once after validation, never when replaying the saved call.
+	&if icmp ne ptr ~work/inspection, null {
+		; Retain the original declaration independently of the emitted section.
+		&try @observation.register(&~work, ~entry)
+	}
 	@region.enter(&~work, ~op)
 	&ret true
 }
 
 ; Emit only the suffix being exited. Sibling paths still need the same stack.
-define internal i1 @cleanup.exit(&ref %FunctionEmitter ~work, ptr(%Cleanup) %mark) {
+define internal i1 @cleanup.exit(&ref %FunctionEmitter ~work, ptr(%Cleanup) %mark, %Span %site, %Str %kind) {
+	; Observe only the selected definition at a real cleanup boundary.
+	&if icmp ne ptr ~work/inspection, null {
+		; Snapshot before replay can change temporary compiler state.
+		&try @observation.exit(&~work, %mark, %site, %kind)
+	}
 	~entry: ptr(%Cleanup) = ~work/cleanup
 	; The newest registration always runs before the preceding one.
 	&while icmp ne ptr ~entry, %mark {

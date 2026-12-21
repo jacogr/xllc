@@ -135,6 +135,16 @@ A selected definition also has a `calls` array of outgoing sites in source order
 
 Native recognition looks for a named global or SSA operand followed by an argument list at the nesting level of `call`, `invoke` or `callbr`, within 64 significant tokens. Address arguments do not add calls. Indirect SSA operands and unresolved global names omit `target`. This bounded scan does not resolve inline assembly or arbitrary constant-expression callees.
 
+#### Cleanup in selected definitions
+
+Run `xllc inspect src/module/edits.xlls --symbol @edits.incoming` to see one deferred call referenced by two static exits. The failed `&try` and the final return each replay action #1. Only one path runs per invocation.
+
+The JSON `cleanup.actions` array assigns one-based IDs in registration order. Each action includes its source `range`, lexical `scope_range`, `kind` and resolved `target`. A trait target also gives its method `slot`. A `defer` uses the signature already shown in `calls`. An `owner` has the generated `live_flag` tested at cleanup. A `provisional` parameter keeps its identity for transfers and adds no local destruction step.
+
+`cleanup.events` records static decisions in compiler traversal order. An exit has ordered `steps` for the registrations leaving scope, newest first. Each step references its `action`. A `direct` defer runs if that exit is reached. For owners, `available`, `moved` and `possibly_moved` describe the compiler's state at that site. The emitted guard still tests the live flag. A fallthrough points at the closing brace. Return, failure, absence, failed propagation, break and continue retain their own source ranges. Scopes with no registrations to exit add no steps.
+
+Transitions refer to one `action`. A reservation (`reserve_own` or `reserve_take`) leaves cleanup active if a later argument fails. An unconditional transfer commits at `transfer_entry`. A conditional transfer commits at `accept_success` and leaves the caller responsible on rejection. Moves, reactivation and changed join states also reference the original ID. Events can describe mutually exclusive paths or repeated loop bodies. They do not predict runtime counts.
+
 ### Function, type and literal references
 
 Run `xllc inspect src/xllc.xlls --refs @cli.usage` to see each use of a function, including repeated calls, recursion and uses in its own file. Choose either `--refs NAME` or `--usage`. Add `--json` last for machine output. Both modes resolve bodies without invoking LLVM or a linker.

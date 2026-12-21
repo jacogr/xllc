@@ -741,6 +741,7 @@ define private i1 @emit.item(&ref %ModuleEmitter ~parent, &ref %Decl ~item, ptr(
 	&if ~parent/inputs/module[]/focus/symbol_only {
 		~work/inspection = &~parent/inputs/module[]/focus
 		~work/inspection[]/body = @type.interior(~item/body)
+		~work/inspection_scope = ~work/inspection[]/body
 	}
 	%before = ~parent/inputs/diagnostics[]/len
 	~ok: i1

@@ -442,6 +442,86 @@ define private i1 @inspect.json.operations(&ref %Json ~out, &ref %Sources ~files
 	&ret @json.end_array(&~out)
 }
 
+; Actions own registration data. Events reuse their IDs across static paths.
+define private i1 @inspect.json.cleanup(&ref %Json ~out, &ref %InspectCleanup ~log) {
+	; Empty definitions still expose a complete inventory.
+	&try @json.field.object(&~out, &s"cleanup")
+	; Registration order is independent of reverse replay order.
+	&try @json.field.array(&~out, &s"actions")
+	~action: ptr(%InspectAction) = ~log/first
+	; Publish one row per lexical registration.
+	&while icmp ne ptr ~action, null {
+		; Action IDs are local to the selected definition.
+		&try @json.object(&~out)
+		; Exit references use these one-based numbers.
+		&try @json.field.unsigned(&~out, &s"id", ~action[]/id)
+		; A provisional snapshot has no local destructor call.
+		&try @json.field.string(&~out, &s"kind", ~action[]/kind)
+		; Keep the exact directive or owner acquisition site.
+		&try @json.range(&~out, &s"range", ~action[]/site)
+		; The scope excludes both braces.
+		&try @json.range(&~out, &s"scope_range", ~action[]/scope)
+		; Ordinary deferred signatures already live in the calls array.
+		&try @json.field.string(&~out, &s"target", ~action[]/target)
+		; A generic destructor identifies its trait slot.
+		&if icmp ne i64 ~action[]/slot, -1 {
+			; The target is the declaring trait for a dispatched operation.
+			&try @json.field.unsigned(&~out, &s"slot", ~action[]/slot)
+		}
+		; Only real owner cleanups have generated runtime guards.
+		&if icmp ne i64 ~action[]/flag/len, 0 {
+			; Preserve the actual SSA spelling including the sigil.
+			&try @json.field.string(&~out, &s"live_flag", ~action[]/flag)
+		}
+		; Finish the registration before collecting its sibling.
+		&try @json.end_object(&~out)
+		~action = ~action[]/next
+	}
+	; Keep transitions out of the action table.
+	&try @json.end_array(&~out)
+	; Lowering order is static and can include mutually exclusive paths.
+	&try @json.field.array(&~out, &s"events")
+	~event: ptr(%InspectEvent) = ~log/events
+	; Each transition has a single action. Exits have ordered steps.
+	&while icmp ne ptr ~event, null {
+		; Keep even nested failure sites on the same line distinct.
+		&try @json.object(&~out)
+		; Distinguish reservations from committed ownership changes.
+		&try @json.field.string(&~out, &s"kind", ~event[]/kind)
+		; Event ranges belong to the selected function's source.
+		&try @json.range(&~out, &s"range", ~event[]/site)
+		; Zero is reserved for an exit rather than a single transition.
+		&if icmp ne i64 ~event[]/id, 0 {
+			; A transition updates the original obligation.
+			&try @json.field.unsigned(&~out, &s"action", ~event[]/id)
+		} &else {
+			; An exit may skip all provisional snapshots.
+			&try @json.field.array(&~out, &s"steps")
+			~step: ptr(%InspectStep) = ~event[]/steps
+			; Include guarded sites even when the owner has moved.
+			&while icmp ne ptr ~step, null {
+				; One step describes one possible replay site.
+				&try @json.object(&~out)
+				; No signature is repeated on another exit.
+				&try @json.field.unsigned(&~out, &s"action", ~step[]/id)
+				; Static availability and the live flag are distinct facts.
+				&try @json.field.string(&~out, &s"state", ~step[]/state)
+				; Advance in emitted order.
+				&try @json.end_object(&~out)
+				~step = ~step[]/next
+			}
+			; Close the suffix before the enclosing event.
+			&try @json.end_array(&~out)
+		}
+		; Complete the event even for a provisional-only exit.
+		&try @json.end_object(&~out)
+		~event = ~event[]/next
+	}
+	; Complete the event list before returning to the function.
+	&try @json.end_array(&~out)
+	&ret @json.end_object(&~out)
+}
+
 ; Inline one signature without recursively publishing callee observations.
 define private i1 @inspect.json.calls(&ref %Json ~out, &ref %Sources ~files, &ref %Module ~module) {
 	; Empty definitions still expose a complete, empty call inventory.
@@ -559,6 +639,8 @@ define private i1 @inspect.json.row(&ref %Json ~out, &ref %Sources ~files, &ref 
 			&try @inspect.json.locals(&~out, &~files, ~module/focus/first)
 			; Inline only the selected definition's outgoing interfaces.
 			&try @inspect.json.calls(&~out, &~files, &~module)
+			; Only the selected worker owns these static cleanup facts.
+			&try @inspect.json.cleanup(&~out, &~module/focus/cleanup)
 		}
 	} &elif icmp eq i32 ~item/kind, &Decl::Type {
 		; The layout owns either fields or a native RHS.

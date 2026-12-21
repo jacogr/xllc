@@ -71,19 +71,20 @@
 %OwnerJoin = &type { owner: ptr(%Owner), before: %MoveState, after: %MoveState, seen: i1, next: ptr(%OwnerJoin) }
 %DeferredUse = &type { owner: ptr(%Owner), site: %Span, next: ptr(%DeferredUse) }
 ; An owner borrows one initialized slot and a preselected destructor.
-%Owner = &type { provisional: i1, reserved: %Span, state: %MoveState, object: %Storage, active: %Str, call: %ResolvedCall }
+%Owner = &type { action: i64, provisional: i1, reserved: %Span, state: %MoveState, object: %Storage, active: %Str, call: %ResolvedCall }
 
 ; Prepared moves are private to the pending call, including nested calls.
 %Transfer = &type { owner: ptr(%Owner), site: %Span, take: i1, next: ptr(%Transfer) }
 
 ; A lexical mark is a pointer into this stable, newest-first arena chain.
 %Cleanup = &type {
+	action: i64, target: %Str, slot: i64,
 	op: %Span, parts: %Type.Parts, bindings: i64, aliases: i64, definitions: i64,
 	owner: ptr(%Owner), uses: ptr(%DeferredUse), first: %Section, next: ptr(%Cleanup)
 }
 
 %FunctionEmitter = &type {
-	inspection: ptr(%InspectTarget),
+	inspection: ptr(%InspectTarget), inspection_scope: %Span,
 	witnesses: ptr(%Witness), cleanup: ptr(%Cleanup),
 	; A nested argument can reach the reserved failure label before its outer guard.
 	failure: %Str, failure_defined: i1,

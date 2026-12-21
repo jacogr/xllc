@@ -8,6 +8,7 @@
 &include "../source/span.xlls"
 &include "bindings.xlls"
 &include "emitter.xlls"
+&include "cleanup_inspection.xlls"
 &include "lexical.xlls"
 &include "owners.xlls"
 &include "regions.xlls"
@@ -157,14 +158,19 @@ define internal i1 @move.commit(&ref %FunctionEmitter ~work) {
 	; Fresh results do not release an existing source.
 	&if icmp eq ptr ~owner, null { &ret true }
 	; A local move publishes a new owner after releasing its source.
-	&try @move.release(&~work, ~owner, ~work/move_site)
+	&try @move.release(&~work, ~owner, ~work/move_site, &s"move")
 	~work/acquired = true
 	~work/moving = null
 	&ret true
 }
 
 ; Argument and local moves share the same source transition.
-define internal i1 @move.release(&ref %FunctionEmitter ~work, ptr(%Owner) ~owner, %Span %site) {
+define internal i1 @move.release(&ref %FunctionEmitter ~work, ptr(%Owner) ~owner, %Span %site, %Str %kind) {
+	; A release may be conditional on successful argument acceptance.
+	&if icmp ne ptr ~work/inspection, null {
+		; Distinguish committed transfers from earlier reservations.
+		&try @observation.change(&~work, ~owner, %site, %kind)
+	}
 	~owner[]/state/site = %site
 	; A provisional snapshot has only a compile-time obligation.
 	&if ~owner[]/provisional { &ret true }
@@ -239,7 +245,7 @@ define internal void @move.merge(ptr(%OwnerJoin) ~node, i1 %reachable, i1 %rewin
 }
 
 ; Prevent raw control flow from bypassing a change of availability.
-define internal void @move.finish(&ref %FunctionEmitter ~work, ptr(%OwnerJoin) ~node, %Span %site) {
+define internal i1 @move.finish(&ref %FunctionEmitter ~work, ptr(%OwnerJoin) ~node, %Span %site) {
 	~changed: i1 = false
 	; Install only facts with a reachable predecessor.
 	&while icmp ne ptr ~node, null {
@@ -247,13 +253,22 @@ define internal void @move.finish(&ref %FunctionEmitter ~work, ptr(%OwnerJoin) ~
 		&if ~node[]/seen {
 			~node[]/owner[]/state = ~node[]/after
 			; One new region suffices even for multiple changed owners.
-			&if !@move.same(&~node[]/before, &~node[]/after) { ~changed = true }
+			&if !@move.same(&~node[]/before, &~node[]/after) {
+				~changed = true
+				; Preserve only changes at reachable joins.
+				&if icmp ne ptr ~work/inspection, null {
+					%state = select i1 &(icmp eq i64 ~node[]/after/site/end, 0), %Str &s"join_available", %Str &s"join_moved"
+					%kind = select i1 ~node[]/after/maybe, %Str &s"join_possibly_moved", %Str %state
+					; A mixed join retains the runtime guard.
+					&try @observation.change(&~work, ~node[]/owner, %site, %kind)
+				}
+			}
 		}
 		~node = ~node[]/next
 	}
 	; Keep unchanged native branches in their original region.
 	&if ~changed { @region.enter(&~work, %site) }
-	ret void
+	&ret true
 }
 
 ; A repeated header may rely on the same facts as its first evaluation.
