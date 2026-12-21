@@ -5,6 +5,8 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # XLLC language specification
 
+The [Y migration](syntax.md) specifies slash field selection, automatic SSA extraction, enum members and namespace prefixes. Examples below retain the baseline spellings until migration.
+
 This document defines the user-facing Stage 2 language. The [Python bootstrap](bootstrap.md) translates the controlled subset needed by Stage 2 and can assume valid input. Validation and general native LLVM compatibility rules below apply to Stage 2. The [LLVM Language Reference](https://llvm.org/docs/LangRef.html) governs ordinary instructions, types, constants, linkage, attributes and validity of the expanded module.
 
 See [native queries and substitutions](queries.md), [named embedded assets](inputs.md#named-bytes), [proposed extensions](extensions.md) and [access and ownership](ownership.md) for the next design. Their examples are outside this baseline until adopted in the [implementation plan](implementation.md#extension-plan-for-review).

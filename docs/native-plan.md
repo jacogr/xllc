@@ -5,6 +5,8 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Native delivery and compiler adoption
 
+The [Y syntax migration and issue index](syntax.md#delivery-and-gates) precede module visibility (M). Python and native syntax support can begin independently.
+
 This is the implementation issue index. The [existing delivery history](implementation.md) records E and G. Dependencies below are prerequisites. Row order is a suggested sequence.
 
 ## Order and gates
