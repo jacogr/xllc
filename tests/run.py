@@ -845,10 +845,8 @@ def buffer():
 
 
 def bootstrap_defer():
-	"""Compare observable cleanup effects before self-hosting can mask omissions."""
-	for builder in (bootstrap, build / "xllc"):
-		# Each executable independently checks order, late reads and both status edges.
-		run_example("defer", 42, "tests/fixtures/bootstrap", builder=builder)
+	"""Check observable cleanup effects using only Python and LLVM."""
+	run_example("defer", 42, "tests/fixtures/bootstrap", builder=bootstrap)
 
 	expand = runpy.run_path(bootstrap)["expand"]
 	header = (b"declare void @drop()\ndeclare void @use(i32)\ndeclare !i32 @read()\n"
@@ -4744,8 +4742,10 @@ def native_nested_propagation():
 
 
 def native_defer():
-	"""Check lexical cleanup on normal, local and function exits."""
+	"""Check the shared bootstrap fixture and native lexical cleanup on all exits."""
 	driver = build / "xllc"
+	# Use the local driver built by the native_defer Make dependency.
+	run_example("defer", 42, "tests/fixtures/bootstrap", builder=driver)
 	path = Path("tests/native/defer.xlls")
 	ir = subprocess.check_output([driver, "expand", path], timeout=15)
 	observer = path.read_bytes().split(b"define internal i1 @statuses()", 1)[1].split(b"\n}", 1)[0]
