@@ -3543,6 +3543,77 @@ define void @run(&ref %Int ~x) {
 		# Human-readable reports retain the same partially bound signature.
 		sys.exit(f"missing specialization: {text}")
 
+def inspect_symbol_cleanup(driver, env, root):
+	"""Check existing cleanup sites without executing a single path."""
+	def definition(path, name):
+		"""Retain original offsets for the selected function."""
+		args = [driver, "inspect", path, "--symbol", name, "--json"]
+		return report(subprocess.run(args, env=env, capture_output=True, timeout=15), 0)["symbol"]
+
+	def exits(log):
+		"""Read ordered action references independently of transition events."""
+		return [(event["kind"], [step["action"] for step in event["steps"]]) for event in log["events"] if "steps" in event]
+
+	pilot = Path("src/module/edits.xlls")
+	item = definition(pilot, "@edits.incoming")
+	log = item["cleanup"]
+	action, = log["actions"]
+	if (action["id"] != 1 or action["kind"] != "defer" or action["target"] != "@buffer.destroy" or
+			selected(pilot.read_bytes(), action) != "&defer @buffer.destroy(&~name)" or action["scope_range"] != item["locals"][0]["scope_range"] or
+			exits(log) != [("try_failure", [1]), ("return", [1])] or sum(call["deferred"] for call in item["calls"]) != 1):
+		# Two static paths share one registration and one outgoing signature.
+		sys.exit(f"unexpected R7 cleanup: {log}")
+	text = subprocess.check_output([driver, "inspect", pilot, "--symbol", "@edits.incoming"], env=env, timeout=15)
+	if text.count(b"cleanup #1 defer @buffer.destroy") != 1 or text.count(b"-> #1 direct") != 2:
+		# Replaying the saved call never duplicates its action.
+		sys.exit(f"unexpected R7 cleanup text: {text}")
+
+	defer = Path("tests/native/defer.xlls")
+	log = definition(defer, "@iterations")["cleanup"]
+	if (exits(log) != [("continue", [3, 2]), ("break", [4, 2]), ("fallthrough", [2]), ("return", [1])] or
+			selected(defer.read_bytes(), log["events"][2]) != "}" or len({tuple(row["scope_range"]) for row in log["actions"]}) != 4):
+		# Inner transfers replay only the suffix above the loop mark.
+		sys.exit(f"wrong iteration suffix: {log}")
+	log = definition(defer, "@capture")["cleanup"]
+	if [row["target"] for row in log["actions"]] != ["@record", "@record", '@"finish cell"']:
+		# Neither a nested argument nor a receiver spelling replaces the actual target.
+		sys.exit(f"wrong deferred targets: {log}")
+
+	owners = Path("tests/native/owner_parameters.xlls")
+	log = definition(owners, "@prepare")["cleanup"]
+	first, second = log["actions"]
+	events = log["events"]
+	if (not first["live_flag"].startswith("%") or "live_flag" in second or
+			[row["kind"] for row in events] != ["reserve_own", "try_failure", "transfer_entry", "try_failure", "return"] or
+			events[1]["range"] == events[3]["range"] or events[1]["steps"][-1]["state"] != "available" or
+			events[3]["steps"][-1]["state"] != "moved" or exits(log)[0][1] != [2, 1]):
+		# A later argument can fail before the caller releases the resource.
+		sys.exit(f"wrong argument cleanup: {log}")
+	log = definition(owners, "@pair")["cleanup"]
+	if (any(row["kind"] != "provisional" or "live_flag" in row for row in log["actions"][:2]) or
+			exits(log) != [("try_failure", []), ("return", [4, 3])]):
+		# The callee cannot destroy a provisional snapshot on rejection.
+		sys.exit(f"wrong provisional cleanup: {log}")
+	first = definition(owners, "@generic")["cleanup"]["actions"][0]
+	if first["target"] != "%Destroy" or first["slot"] != 0:
+		# Generic dispatch retains the declaring contract and method index.
+		sys.exit(f"missing cleanup witness: {first}")
+
+	root.write_text("""%R = &type { n: i32 }
+&builtin destroy
+declare void @drop(&ref %R)
+declare !void @adopt(&take %R)
+define void @test(&own %R ~r) {
+	&if @adopt(&move ~r) { } &else { }
+	&ret
+}
+""")
+	log = definition(root, "@test")["cleanup"]
+	if ([row["kind"] for row in log["events"]] != ["reserve_take", "accept_success", "join_possibly_moved", "return"] or
+			log["events"][-1]["steps"] != [{"action": 1, "state": "possibly_moved"}] or "live_flag" not in log["actions"][0]):
+		# Static cleanup preserves the runtime test on a mixed ownership join.
+		sys.exit(f"lost conditional transfer: {log}")
+
 def native_inspect_symbol():
 	"""Select one authored symbol without LLVM or external activation."""
 	driver = build / "xllc"
@@ -3626,6 +3697,7 @@ define private void @"hello.world"() { &ret }
 		inspect_symbol_locals(driver, env, root)
 		inspect_symbol_calls(driver, env, root)
 		inspect_symbol_operations(driver, env, root)
+		inspect_symbol_cleanup(driver, env, root)
 
 def native_inspect_refs():
 	"""Find individual authored sites with no LLVM tools or linker available."""

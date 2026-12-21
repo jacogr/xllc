@@ -131,6 +131,8 @@ define internal i1 @control.test(&ref %FunctionEmitter ~work, %Span %op, %Span %
 ; A scoped arm or loop owns its bindings and region even on a failed recursive walk.
 define internal i1 @control.scope(&ref %FunctionEmitter ~work, %Span %site, %Span %body, ptr(%Loop) %loop, &ref %Condition ~test) {
 	%cleanup = ~work/cleanup
+	%outer_scope = ~work/inspection_scope
+	~work/inspection_scope = %body
 	%mark = ~work/bindings/len
 	%outer = ~work/aliases/start
 	~work/aliases/start = ~work/aliases/len
@@ -142,8 +144,12 @@ define internal i1 @control.scope(&ref %FunctionEmitter ~work, %Span %site, %Spa
 	&if ~ok { ~ok = @scalar.sequence(&~work, %body, %loop) }
 	; Terminated paths already emitted exactly the suffix they exited.
 	&if and i1 ~ok, &(xor i1 ~work/flow/block/terminated, true) {
-		~ok = @cleanup.exit(&~work, %cleanup)
+		~close: %Span = %body
+		~close/start = %body/end
+		~close/end = add i64 %body/end, 1
+		~ok = @cleanup.exit(&~work, %cleanup, ~close, &s"fallthrough")
 	}
+	~work/inspection_scope = %outer_scope
 	@cleanup.drop(&~work, %cleanup)
 	@bindings.restore(&~work/bindings, %mark)
 	; Forget lexical names after the body while retaining types for SSA uses.
@@ -307,7 +313,8 @@ define internal i1 @control.chain(&ref %FunctionEmitter ~work, &ref %Scanner ~sc
 	&if icmp ne i64 ~failure/end, 0 { &ret @outcome.missing(&~work, ~failure) }
 	; Only an omitted else leaves the original state reachable directly.
 	@move.merge(~join, &(xor i1 ~final, true), false)
-	@move.finish(&~work, ~join, %site)
+	; A selected report also records changed ownership at the join.
+	&try @move.finish(&~work, ~join, %site)
 	; Without an else the last false destination must always exist.
 	&if !~final {
 		~end: %Str = ~merge

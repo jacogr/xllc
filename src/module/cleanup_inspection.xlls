@@ -1,0 +1,115 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../lib/arena.xlls"
+&include "../lib/libc.xlls"
+&include "../lib/str.xlls"
+&include "../source/span.xlls"
+&include "emitter.xlls"
+&include "functions.xlls"
+&include "module.xlls"
+&include "usage.xlls"
+
+; Observe a committed registration without retaining the worker's lexical chain.
+define internal i1 @observation.register(&ref %FunctionEmitter ~work, &ref %Cleanup ~entry) {
+	&ref ~log: %InspectCleanup = &~work/inspection[]/cleanup
+	~row: ptr(%InspectAction) = @arena.alloc(~work/inputs/permanent, 1, &sizeof(%InspectAction))
+	; A failed report must never publish an incomplete registration.
+	&try icmp ne ptr ~row, null
+	~row[] = zeroinitializer
+	~row[]/site = ~entry/op
+	~row[]/scope = ~work/inspection_scope
+	~row[]/slot = -1
+	~row[]/id = add i64 ~log/count, 1
+	~log/count = ~row[]/id
+	~entry/action = ~row[]/id
+	; An ordinary call retains its one inline signature in the outgoing calls.
+	&if icmp eq ptr ~entry/owner, null {
+		~row[]/kind = &s"defer"
+		~row[]/site/end = ~entry/parts/span/end
+		~row[]/target = ~entry/target
+		~row[]/slot = ~entry/slot
+	} &else {
+		&ref ~owner: %Owner = ~entry/owner
+		~owner/action = ~row[]/id
+		~row[]/kind = select i1 ~owner/provisional, %Str &s"provisional", %Str &s"owner"
+		&ref ~fn: %Function = ~owner/call/fn
+		~row[]/target = ~work/inputs/module[]/data[~fn/decl]/name
+		; A generic destructor uses a slot on its declaring trait.
+		&if ~fn/method { ~row[]/slot = ~fn/slot }
+		; Provisional snapshots have no local runtime destruction.
+		&if !~owner/provisional {
+			%bytes = @arena.alloc(~work/inputs/permanent, ~owner/active/len, 1)
+			; The generated flag name lives only in the worker arena.
+			&try icmp ne ptr %bytes, null
+			@memcpy(%bytes, ~owner/active/data, ~owner/active/len)
+			~row[]/flag/data = %bytes
+			~row[]/flag/len = ~owner/active/len
+		}
+	}
+	; Stable one-based IDs follow lexical registration order.
+	&if icmp eq ptr ~log/last, null { ~log/first = ~row } &else { ~log/last[]/next = ~row }
+	~log/last = ~row
+	&ret true
+}
+
+; Append static events in lowering order without treating siblings as a trace.
+define private ptr(%InspectEvent) @observation.event(&ref %FunctionEmitter ~work, %Span %site, %Str %kind, i64 %id) {
+	&ref ~log: %InspectCleanup = &~work/inspection[]/cleanup
+	~row: ptr(%InspectEvent) = @arena.alloc(~work/inputs/permanent, 1, &sizeof(%InspectEvent))
+	; The caller propagates allocation failure through the existing worker result.
+	&if icmp eq ptr ~row, null { &ret null }
+	~row[] = zeroinitializer
+	~row[]/site = %site
+	~row[]/kind = %kind
+	~row[]/id = %id
+	; Preserve distinct sites even on the same physical line.
+	&if icmp eq ptr ~log/tail, null { ~log/events = ~row } &else { ~log/tail[]/next = ~row }
+	~log/tail = ~row
+	&ret ~row
+}
+
+; An owner retains its registration through conditional transfers and reuse.
+define internal i1 @observation.change(&ref %FunctionEmitter ~work, &ref %Owner ~owner, %Span %site, %Str %kind) {
+	; The initial activation precedes publication of the owner itself.
+	&if icmp eq i64 ~owner/action, 0 { &ret true }
+	&ret icmp ne ptr &(@observation.event(&~work, %site, %kind, ~owner/action)), null
+}
+
+; Snapshot the suffix at the same lexical mark as actual cleanup emission.
+define internal i1 @observation.exit(&ref %FunctionEmitter ~work, ptr(%Cleanup) %mark, %Span %site, %Str %kind) {
+	~entry: ptr(%Cleanup) = ~work/cleanup
+	; Empty suffixes do not represent cleanup sites.
+	&if icmp eq ptr ~entry, %mark { &ret true }
+	%row = @observation.event(&~work, %site, %kind, 0)
+	; The exit owns only ordered references, never duplicate signatures.
+	&try icmp ne ptr %row, null
+	~last: ptr(%InspectStep) = null
+	; Match newest-first cleanup, excluding caller-owned provisional snapshots.
+	&while icmp ne ptr ~entry, %mark {
+		~state: %Str = &s"direct"
+		; Runtime flag tests remain present even for a known moved source.
+		&if icmp ne ptr ~entry[]/owner, null {
+			&ref ~owner: %Owner = ~entry[]/owner
+			; A rejected transfer leaves the obligation with the caller.
+			&if ~owner/provisional {
+				~entry = ~entry[]/next
+				&continue
+			}
+			~state = select i1 &(icmp eq i64 ~owner/state/site/end, 0), %Str &s"available", %Str &s"moved"
+			; A join can retain both live and released predecessors.
+			&if ~owner/state/maybe { ~state = &s"possibly_moved" }
+		}
+		~step: ptr(%InspectStep) = @arena.alloc(~work/inputs/permanent, 1, &sizeof(%InspectStep))
+		; Never silently omit a reference after an allocation failure.
+		&try icmp ne ptr ~step, null
+		~step[]/id = ~entry[]/action
+		~step[]/state = ~state
+		~step[]/next = null
+		; Append rather than reversing the replay order.
+		&if icmp eq ptr ~last, null { %row[]/steps = ~step } &else { ~last[]/next = ~step }
+		~last = ~step
+		~entry = ~entry[]/next
+	}
+	&ret true
+}

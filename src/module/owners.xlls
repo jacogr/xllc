@@ -11,6 +11,7 @@
 &include "conditional.xlls"
 &include "dispatch.xlls"
 &include "emitter.xlls"
+&include "cleanup_inspection.xlls"
 &include "evidence.xlls"
 &include "implementations.xlls"
 &include "regions.xlls"
@@ -148,12 +149,22 @@ define internal i1 @owner.register(&ref %FunctionEmitter ~work, %Span %site, %St
 		; Publish the new entry only after the activating store.
 		&try @owner.reactivate(&~work, ~owner, %site)
 	}
+	; Register the existing live guard only after acquisition succeeds.
+	&if icmp ne ptr ~work/inspection, null {
+		; Provisional parameters retain an identity without a runtime guard.
+		&try @observation.register(&~work, ~entry)
+	}
 	~work/cleanup = ~entry
 	&ret true
 }
 
 ; Reactivation leaves the original lexical registration in place.
 define internal i1 @owner.reactivate(&ref %FunctionEmitter ~work, ptr(%Owner) ~owner, %Span %site) {
+	; Reactivation reuses the first lexical action and its live flag.
+	&if icmp ne ptr ~work/inspection, null {
+		; The initial activation has no action ID yet.
+		&try @observation.change(&~work, ~owner, %site, &s"reactivate")
+	}
 	~owner[]/state = zeroinitializer
 	~work/scratch/len = 0
 	; Each successful iteration activates its own newly initialized payload.

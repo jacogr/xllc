@@ -24,8 +24,19 @@
 }
 ; Operation suffixes borrow decoded candidate keys or a static builtin name.
 %InspectOperation = &type { candidate: i64, suffix: %Str, eligible: i1, reason: %Str, types: ptr(ptr(%Type)), next: ptr(%InspectOperation) }
+; One declaration survives the worker. Per-exit rows refer only to its ID.
+%InspectAction = &type {
+	id: i64, site: %Span, scope: %Span, kind: %Str, target: %Str, slot: i64, flag: %Str, next: ptr(%InspectAction)
+}
+; State is a static fact at one exit, independent of the emitted live test.
+%InspectStep = &type { id: i64, state: %Str, next: ptr(%InspectStep) }
+; Transitions identify one owner. Exits carry the ordered suffix instead.
+%InspectEvent = &type { site: %Span, kind: %Str, id: i64, steps: ptr(%InspectStep), next: ptr(%InspectEvent) }
+%InspectCleanup = &type {
+	count: i64, first: ptr(%InspectAction), last: ptr(%InspectAction), events: ptr(%InspectEvent), tail: ptr(%InspectEvent)
+}
 ; The module owns one authored identity independent of optional site collection.
-%InspectTarget = &type { query: %Str, symbol_only: i1, candidate: i64, member: i64,
+%InspectTarget = &type { cleanup: %InspectCleanup, query: %Str, symbol_only: i1, candidate: i64, member: i64,
 	operations: ptr(%InspectOperation), helpers: ptr(%InspectOperation),
 	body: %Span, first: ptr(%InspectLocal), last: ptr(%InspectLocal), calls: ptr(%InspectCall), count: i64
 }

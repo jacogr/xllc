@@ -74,7 +74,8 @@ define private i1 @loop.expand(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 		&try @move.backedge(&~work, ~targets/join, %site)
 	}
 	@move.merge(~targets/join, false, true)
-	@move.finish(&~work, ~targets/join, %site)
+	; A selected report also records changed ownership at the join.
+	&try @move.finish(&~work, ~targets/join, %site)
 	; An already terminated body needs no additional back edge.
 	&try @block.jump(&~work, ~targets/header, %site)
 	; Even a constant true test leaves an explicit block requiring termination.
@@ -100,7 +101,7 @@ define private i1 @loop.transfer(&ref %FunctionEmitter ~work, ptr(%Loop) ~loop, 
 		&try @move.backedge(&~work, ~loop[]/join, ~site)
 	}
 	; Both transfers leave this iteration but retain the outer registrations.
-	&try @cleanup.exit(&~work, ~loop[]/cleanup)
+	&try @cleanup.exit(&~work, ~loop[]/cleanup, ~site, &(select i1 %exit, %Str &s"break", %Str &s"continue"))
 	; Only break bypasses the next condition evaluation.
 	&if %exit { &ret @block.jump(&~work, ~loop[]/exit, ~site) }
 	&ret @block.jump(&~work, ~loop[]/header, ~site)
@@ -187,7 +188,7 @@ define private i1 @control.resume(&ref %FunctionEmitter ~work, %Span %site, %Spa
 	; Keep the failure return separate from the successful continuation.
 	&try @block.label(&~work, ~failure, ~op)
 	; Failure leaves the function even inside a nested argument or a loop.
-	&try @cleanup.exit(&~work, null)
+	&try @cleanup.exit(&~work, null, %site, &s"try_failure")
 	; A failed condition always returns the same boolean value.
 	&try @section.generated(&~work/body, &s"ret i1 false", %site)
 	@block.close(&~work, %site)
