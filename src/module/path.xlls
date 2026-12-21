@@ -55,13 +55,13 @@ define internal i1 @path.ssa_suffix(i8 %byte) {
 	&ret or i1 &(icmp eq i8 %byte, '['), &(icmp eq i8 %byte, '/')
 }
 
-; Both the operand scanner and the resolver must consume the same suffixes.
+; Include a stray dot in the diagnostic range after a storage root or index.
 define internal i1 @path.more(&ref %Scanner ~scan) {
 	%byte = @path.follow(&~scan, true)
 	&ret or i1 &(@path.ssa_suffix(%byte)), &(icmp eq i8 %byte, '.')
 }
 
-; Extend a consumed slash through its adjacent field word, including legacy dots.
+; Extend a consumed slash through its adjacent field word, retaining invalid dots for diagnostics.
 define internal i1 @path.field_word(&ref %Scanner ~scan, &ref %Span ~group) {
 	; Leave a bare slash for the field-name diagnostic at the range boundary.
 	&if icmp eq i64 ~scan/pos, ~scan/end { &ret true }
@@ -354,67 +354,57 @@ define private i1 @path.extract(&ref %FunctionEmitter ~work, %Str %aggregate, &r
 	&ret @section.generated(&~work/body, @buffer.view(&~work/scratch), %site)
 }
 
-; A slash or legacy dot can start a word with further dotted fields. Split after
-; storage selection so a dotted LLVM local retains its original identity.
-define private i1 @path.fields(&ref %FunctionEmitter ~work, &ref %Storage ~object, %Span ~group, %Str %dest, %Span ~site, i1 %emit, ptr(%Buffer) %indices) {
-	%end = ~group/end
-	; Each step selects the next field without loading the enclosing aggregate.
-	&while icmp ult i64 ~group/start, %end {
-		~group/start = add i64 ~group/start, 1
-		~group/end = %end
-		%dot = @str.find_byte(@span.bytes(~work/inputs/sources, ~group), '.')
-		; A following dot belongs to the next selection.
-		&if icmp ne i64 %dot, -1 { ~group/end = add i64 ~group/start, %dot }
-		%name = @span.bytes(~work/inputs/sources, ~group)
-		~site/end = ~group/end
-		; Reject an empty component and other malformed field names.
-		&if !@lexical.storage_name(%name) {
-			&ret @diagnostics.error(~work/inputs/diagnostics, ~site, &s"invalid_field_name", &s"invalid field name", &s"write a field name immediately after the field separator")
-		}
-		&ref ~typ: %Type = ~object/type
-		; A stored pointer requires an explicit dereference even for a struct.
-		&if icmp eq i32 ~typ/kind, &Type::Pointer {
-			&ret @diagnostics.error(~work/inputs/diagnostics, ~group, &s"missing_dereference", &s"field selection requires struct storage", &s"dereference the pointer with [] before selecting a field")
-		}
-		; Scalar and anonymous types have no managed field table.
-		&if icmp eq ptr ~typ/identity, null {
-			&ret @diagnostics.error(~work/inputs/diagnostics, ~group, &s"invalid_field_base", &s"expected named struct storage", &s"select a field on an &type object")
-		}
-		; A native type has an identity but no source field names.
-		&if ~typ/identity[]/native {
-			&ret @diagnostics.error(~work/inputs/diagnostics, ~group, &s"invalid_field_base", &s"native type has no named fields", &s"use an explicit LLVM getelementptr")
-		}
-		~field: ptr(%Field) = @typedef.find(~typ/identity, %name)
-		; Keep the failed component distinct from earlier successful selections.
-		&if icmp eq ptr ~field, null { &ret @path.unknown(&~work, &~typ, ~group, %name) }
-		; A stored pointer belongs to this field, independently of neighboring fields.
-		&if ~work/tracking {
-			; The field ordinal is stable even when the GEP gets a fresh name.
-			&try @origin.step(&~work, ~object/origin, ~field[]/ordinal, &~object/origin)
-		}
-		; Discovery and emission use the same instantiated field annotation.
-		&try @type.field(&~work, &~typ, ~field, ~group, &~object/type)
-		; Only emitting SSA runs collect ordinals. Discovery needs just the type.
-		&if icmp ne ptr %indices, null {
-			; Each index follows the root or the previous ordinal.
-			&try @buffer.append(%indices, &s", ")
-			; Use the same field table as storage addressing.
-			&try @buffer.append_decimal(%indices, ~field[]/ordinal)
-		} &elif %emit {
-			; Storage needs one GEP per selected field.
-			~work/scratch/len = 0
-			; LLVM struct indices are constant i32 ordinals.
-			&try @buffer.append_decimal(&~work/scratch, ~field[]/ordinal)
-			~index: %Str
-			; Address naming reuses scratch before consuming the ordinal.
-			&try @emitter.retain(&~work, &~index)
-			~target: %Str = zeroinitializer
-			; Only the last field may claim the requested address name.
-			&if icmp eq i64 ~group/end, %end { ~target = %dest }
-			; The selected field keeps its original source type and nested annotations.
-			&try @path.gep(&~work, &~object, ~typ/llvm, true, &s"i32", ~index, ~target, ~site)
-		}
-		~group/start = ~group/end
+; Resolve exactly one slash field. Receiver selection already removed the operation.
+define private i1 @path.field(&ref %FunctionEmitter ~work, &ref %Storage ~object, %Span ~group, %Str %dest, %Span ~site, i1 %emit, ptr(%Buffer) %indices) {
+	; A dot after storage or inside a field is never part of the LLVM root.
+	&if icmp ne i64 &(@str.find_byte(@span.bytes(~work/inputs/sources, ~group), '.')), -1 {
+		&ret @diagnostics.error(~work/inputs/diagnostics, ~group, &s"invalid_field_name", &s"dot in field selection", &s"use / before each field, as in ~value/outer/inner")
+	}
+	~group/start = add i64 ~group/start, 1
+	%name = @span.bytes(~work/inputs/sources, ~group)
+	; Reject an empty component and other malformed field names.
+	&if !@lexical.storage_name(%name) {
+		&ret @diagnostics.error(~work/inputs/diagnostics, ~site, &s"invalid_field_name", &s"invalid field name", &s"write a field name immediately after the field separator")
+	}
+	&ref ~typ: %Type = ~object/type
+	; A stored pointer requires an explicit dereference even for a struct.
+	&if icmp eq i32 ~typ/kind, &Type::Pointer {
+		&ret @diagnostics.error(~work/inputs/diagnostics, ~group, &s"missing_dereference", &s"field selection requires struct storage", &s"dereference the pointer with [] before selecting a field")
+	}
+	; Scalar and anonymous types have no managed field table.
+	&if icmp eq ptr ~typ/identity, null {
+		&ret @diagnostics.error(~work/inputs/diagnostics, ~group, &s"invalid_field_base", &s"expected named struct storage", &s"select a field on an &type object")
+	}
+	; A native type has an identity but no source field names.
+	&if ~typ/identity[]/native {
+		&ret @diagnostics.error(~work/inputs/diagnostics, ~group, &s"invalid_field_base", &s"native type has no named fields", &s"use an explicit LLVM getelementptr")
+	}
+	~field: ptr(%Field) = @typedef.find(~typ/identity, %name)
+	; Keep the failed component distinct from earlier successful selections.
+	&if icmp eq ptr ~field, null { &ret @path.unknown(&~work, &~typ, ~group, %name) }
+	; A stored pointer belongs to this field, independently of neighboring fields.
+	&if ~work/tracking {
+		; The field ordinal is stable even when the GEP gets a fresh name.
+		&try @origin.step(&~work, ~object/origin, ~field[]/ordinal, &~object/origin)
+	}
+	; Discovery and emission use the same instantiated field annotation.
+	&try @type.field(&~work, &~typ, ~field, ~group, &~object/type)
+	; Only emitting SSA runs collect ordinals. Discovery needs just the type.
+	&if icmp ne ptr %indices, null {
+		; Each index follows the root or the previous ordinal.
+		&try @buffer.append(%indices, &s", ")
+		; Use the same field table as storage addressing.
+		&try @buffer.append_decimal(%indices, ~field[]/ordinal)
+	} &elif %emit {
+		; Storage needs one GEP per selected field.
+		~work/scratch/len = 0
+		; LLVM struct indices are constant i32 ordinals.
+		&try @buffer.append_decimal(&~work/scratch, ~field[]/ordinal)
+		~index: %Str
+		; Address naming reuses scratch before consuming the ordinal.
+		&try @emitter.retain(&~work, &~index)
+		; The selected field keeps its original source type and nested annotations.
+		&try @path.gep(&~work, &~object, ~typ/llvm, true, &s"i32", ~index, %dest, ~site)
 	}
 	&ret true
 }
@@ -488,18 +478,10 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 			~ordinals = null
 			&continue
 		}
-		; Receiver splitting already removed the operation. Only storage can
-		; interpret a remaining dot as a legacy field separator.
-		&if ~ssa {
-			; Check the whole group, including a separate leading dot after trivia.
-			&if icmp ne i64 &(@str.find_byte(@span.bytes(~work/inputs/sources, ~group), '.')), -1 {
-				&ret @diagnostics.error(~scan/diagnostics, ~group, &s"invalid_field_name", &s"dot in SSA field selection", &s"use / before each SSA field, as in %value/outer/inner")
-			}
-		}
 		; Embedded fields never become independent lifetime destinations.
 		~object/external = false
 		; Both storage and SSA fields share layout lookup and substitution.
-		&try @path.fields(&~work, &~object, ~group, ~target, ~site, %emit, ~ordinals)
+		&try @path.field(&~work, &~object, ~group, ~target, ~site, %emit, ~ordinals)
 		; Storage selections already have an address.
 		&if !~ssa { &continue }
 		; Extend a contiguous field run without emitting partial extractions.

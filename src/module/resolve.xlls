@@ -48,10 +48,10 @@ define private i1 @resolve.symbols(&ref %Diagnostics ~items, &ref %Symbols ~symb
 ; Borrow the computed decimal while retaining the original use-site count span.
 define private i1 @resolve.count(&ref %Type.Parser ~parser, &ref %Module ~module, &ref %Type ~typ) {
 	%word = @span.bytes(~parser/sources, ~typ/sequence[]/count)
-	%id = @module.find_symbol(&~module, @str.slice(%word, 1, %word/len))
+	%id = @module.find_literal(&~module, @str.slice(%word, 1, %word/len))
 	; Diagnose the use, including a reference from an earlier file.
 	&if icmp eq i64 %id, -1 {
-		&ret @diagnostics.error(~parser/diagnostics, ~typ/sequence[]/count, &s"unknown_symbolic_count", &s"unknown symbolic count", &s"declare the constant or enum member")
+		&ret @literal.unknown(~parser/diagnostics, &~module, ~typ/sequence[]/count, %word, true)
 	}
 	&ret @resolve.extent(&~module, ~parser/diagnostics, %id, ~typ/sequence[]/count, &~typ/sequence[]/extent)
 }
@@ -306,7 +306,7 @@ define private i1 @resolve.function(&ref %Type.Parser ~parser, &ref %Module ~mod
 	&ret true
 }
 
-; Copies and field extraction affect only entry code. References require an
+; By-value copies affect only entry code. References require an
 ; address and retain their original object or view annotation.
 define internal i1 @resolve.same(&ref %Function ~left, &ref %Function ~right) {
 	; Repeated headers must agree on who cleans the successful result.

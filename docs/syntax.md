@@ -5,9 +5,9 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Y · Field selection, enum members and namespaces
 
-This is the migration contract ahead of module visibility (M). The [language reference](language.md) describes the current spellings. Earlier forms below document the migration only. During the transition both compilers must still build the checked-in compiler from source. There is no permanent compatibility mode.
+This is the migration contract ahead of module visibility (M). The [language reference](language.md) describes the current spellings. Earlier forms below document the migration only. Both compilers use the same field and enum spellings. There is no compatibility mode.
 
-## Reading the target syntax
+## Reading the syntax
 
 | Spelling | Meaning |
 |---|---|
@@ -61,13 +61,13 @@ Use a fresh named temporary for each implicit read. Repeated accesses may repeat
 
 Change `&unpack %Str %text` in a signature to `%Str %text`. Remove standalone unpack statements and migrate references to the fields they actually introduced. For example, `%text.len` becomes `%text/len` only if the former came from unpack. Preserve other dotted SSA definitions verbatim. Where an explicit unpack supplied the only type information, move the annotation to the producing definition. Check for uses on phi edges before deleting an eager extraction.
 
-Once all consumers have migrated, remove the unpack passing mode, statement, eager parameter extractions and unpack-specific collision machinery. Ordinary SSA annotations, generated-name hygiene and explicit LLVM `extractvalue` remain.
+Both compilers reject `&unpack` in signatures and statements. Passing an aggregate creates no field definitions and reserves no dotted names. Ordinary SSA annotations, generated-name hygiene and explicit LLVM `extractvalue` remain.
 
 ## Enum and namespace resolution
 
 Keep `&enum Token { Identifier, Eof }` and its compile-time integer semantics. Resolve `&Token::Identifier` to the existing member record. Preserve the existing uniqueness rules for member keys and standalone constants. Use declaration ownership to tell them apart. A dotted constant such as `&const Status.Success = 0` still uses `&Status.Success`. A constant cannot acquire enum syntax merely because it contains a dot. No enum type, wildcard or whole-enum import is introduced.
 
-A namespace precedes the complete sigil-bearing symbol. Recognize this boundary syntactically before lookup so an unknown provider gets a useful diagnostic. In Y, migrate the [C catalogue](bindings.md) consumers together with their parser.
+A namespace precedes the complete sigil-bearing symbol. Recognize this boundary syntactically before lookup so an unknown provider gets a useful diagnostic. The [C catalogue](bindings.md) uses this boundary for imported functions.
 
 ```llvm
 &import <stdlib.h> as libc
@@ -91,6 +91,4 @@ M will use the same boundary for `lexer::%Token` and `lexer::&Token::Identifier`
 | [Y7 #295](https://github.com/jacogr/xllc/issues/295) | Y6 | Convert remaining fixtures, generators and active reference material. |
 | [Y8 #296](https://github.com/jacogr/xllc/issues/296) | Y7 | Remove transitional support and unpack-only machinery. Verify before M. |
 
-Start with disjoint Python and native fixtures. Keep existing compiler inputs valid through Y5. Python remains build-only and needs no catalogue implementation. Coordinate any common scanner changes between Y2 and Y4. Y3 and Y5 can overlap if their emitter edits stay separate.
-
-At adoption and removal, build from clean source with Python and LLVM, compare A and B expanding the same migrated inputs, reproduce C from B and run the existing tests. Check both host roots through CI. No prior binary is required. The previous revision's eager extractions do not define the new IR baseline.
+Python remains build-only and needs no catalogue implementation. The compiler builds from clean source with Python and LLVM. Compare A and B expanding the same migrated inputs, reproduce C from B and run the existing tests. Check both host roots through CI. No prior binary is required.

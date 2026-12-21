@@ -13,7 +13,7 @@
 &include "type.xlls"
 
 ; Expected can point into this very record. Never move a populated parameter.
-&enum Parameter { Ordinary, Mutable, Reference, Unpack, Input, Own, Take }
+&enum Parameter { Ordinary, Mutable, Reference, Input, Own, Take }
 ; Passing follows the declared template even for a concrete instantiation.
 &enum Passing { Direct, Reference, Indirect }
 %Parameter = &type {
@@ -247,10 +247,6 @@ define internal i1 @function.interface(&ref %Type.Parser ~parser, &ref %Paramete
 			&ret @diagnostics.error(~parser/diagnostics, ~arg/span, &s"erased_ssa_parameter", &s"bare type variable requires an addressable parameter", &s"use T ~value for a private copy or &ref T ~value to borrow storage")
 		}
 	}
-	; Named fields cannot be extracted from a scalar or an anonymous aggregate.
-	&if and i1 &(icmp eq i32 ~arg/mode, &Parameter::Unpack), &(icmp ne i32 ~actual/kind, &Type::Named) {
-		&ret @diagnostics.error(~parser/diagnostics, ~arg/typ/span, &s"invalid_unpack_type", &s"expected named unpack type", &s"use &unpack %Type %name")
-	}
 	; A shallow input protects the borrowed object, leaving its type unchanged.
 	%input = icmp eq i32 ~arg/mode, &Parameter::Input
 	; Both borrow modes use the original address.
@@ -316,8 +312,8 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 	&if %ref {
 		~arg/mode = select i1 %input, i32 &Parameter::Input, i32 &Parameter::Reference
 	} &elif @str.equal(%first, &s"&unpack") {
-		; Unpacking retains the incoming aggregate.
-		~arg/mode = &Parameter::Unpack
+		; Point at the obsolete marker without changing the aggregate ABI.
+		&ret @diagnostics.error(~parser/diagnostics, ~parts/first[0], &s"removed_unpack", &s"removed &unpack parameter", &s"pass %Type %name and read %name/field")
 	} &elif @str.equal(%first, &s"&own") {
 		; Responsibility starts at entry even if the callee later fails.
 		~arg/mode = &Parameter::Own
@@ -401,7 +397,6 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 	~parser/managed = icmp ne i32 ~arg/mode, &Parameter::Ordinary
 	; Keep views restricted to the outermost reference occurrence.
 	&try @type.parse(&~parser, ~range, %ref, &~arg/typ)
-	%unpack = icmp eq i32 ~arg/mode, &Parameter::Unpack
 	%transfer = @parameter.transfers(~arg/mode)
 	; Definitions need a cleanup slot and named prototypes must agree.
 	&if %transfer {
@@ -420,16 +415,11 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 	; Declarations can describe an interface without naming its arguments.
 	&if icmp eq i64 ~arg/name/len, 0 {
 		; Managed definition bindings must have a usable local name.
-		&if and i1 ~fn/definition, &(or i1 %ref, %unpack) {
-			&ret @diagnostics.error(~parser/diagnostics, %span, &s"missing_parameter_binding", &s"missing parameter binding", &s"name the reference or unpacked value")
+		&if and i1 ~fn/definition, %ref {
+			&ret @diagnostics.error(~parser/diagnostics, %span, &s"missing_parameter_binding", &s"missing parameter binding", &s"name the reference with ~name")
 		}
 	} &else {
-		; References bind storage and an unpack retains an SSA value.
 		%storage = icmp eq i8 ~arg/name/data[0], '~'
-		; Neither directive can silently change the namespace of its binding.
-		&if and i1 %storage, %unpack {
-			&ret @diagnostics.error(~parser/diagnostics, ~arg/name_span, &s"invalid_unpack_binding", &s"expected SSA unpack binding", &s"use %name")
-		}
 		; Storage names use the mutable sigil even for direct bindings.
 		&if and i1 %ref, &(xor i1 %storage, true) {
 			; The storage sigil identifies an address even when writes are forbidden.
@@ -446,8 +436,8 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 	; A lowered annotation can require rewriting even on an ordinary parameter.
 	&if or i1 &(icmp ne i32 ~arg/mode, &Parameter::Ordinary), &(xor i1 %same, true) { ~fn/header_rewrite = true }
 	%copy = or i1 %transfer, &(icmp eq i32 ~arg/mode, &Parameter::Mutable)
-	; Only definitions can emit entry copies or extracts.
-	&if or i1 %copy, %unpack { ~fn/prologue = ~fn/definition }
+	; Only definitions can initialize private parameter copies.
+	&if %copy { ~fn/prologue = ~fn/definition }
 	&ret true
 }
 
@@ -535,7 +525,5 @@ define internal %Str @parameter.mode(i32 %mode) {
 	&if icmp eq i32 %mode, &Parameter::Input { &ret &s"&in" }
 	; Direct references retain their object or view annotation.
 	&if icmp eq i32 %mode, &Parameter::Reference { &ret &s"&ref" }
-	; Unpacking preserves the by-value aggregate.
-	&if icmp eq i32 %mode, &Parameter::Unpack { &ret &s"&unpack" }
 	&ret &s"ordinary"
 }

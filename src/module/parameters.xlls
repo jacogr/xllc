@@ -10,133 +10,20 @@
 &include "module.xlls"
 &include "section.xlls"
 &include "slots.xlls"
-&include "substitution.xlls"
 &include "type.xlls"
-&include "typedef.xlls"
 
 ; Decode only definitions. Ordinary uses, including forward uses, add no key.
 define internal i1 @ssa.define(&ref %FunctionEmitter ~work, %Str %name, ptr(%Type) %typ, %Span %site, i32 %kind) {
-	~annotation: ptr(%Type) = %typ
-	; Native definitions can lack types, but typed SSA values must be direct.
-	&if icmp ne ptr ~annotation, null {
-		; An assertion cannot give erased storage an SSA representation.
-		&try @emitter.direct(&~work, ~annotation, %site)
-	}
+	; An assertion cannot give erased storage an SSA representation.
+	&try @emitter.direct(&~work, %typ, %site)
 	; A malformed lone sigil has no payload to decode or extend.
 	&if icmp ult i64 %name/len, 2 {
 		&ret @diagnostics.error(~work/inputs/diagnostics, %site, &s"missing_local_name", &s"missing local name", &s"provide a name after the local sigil")
-	}
-	; Avoid arena copies for untyped numeric results and undotted names.
-	&if and i1 &(icmp eq ptr %typ, null), &(icmp ne i8 %name/data[1], '"') {
-		; Only a quoted spelling could encode a dot without a literal one.
-		&if icmp eq i64 &(@str.find_byte(%name, '.')), -1 { &ret true }
 	}
 	~key: %Str
 	; Use the same numeric and quoted identity rules as module symbols.
 	&try @module.key(&~work/arena, %name, &~key)
 	&ret @definitions.add(&~work/definitions, ~work/inputs/diagnostics, ~key, %typ, %site, %kind)
-}
-
-; Bare labels share the local namespace but lack the operand sigil.
-define internal i1 @ssa.label(&ref %FunctionEmitter ~work, %Span %site) {
-	%name = @span.bytes(~work/inputs/sources, %site)
-	; Only a quoted label can hide a dot behind an escape.
-	&if icmp ne i8 %name/data[0], '"' {
-		; Avoid allocating for ordinary undotted native labels.
-		&if icmp eq i64 &(@str.find_byte(%name, '.')), -1 { &ret true }
-	}
-	~work/scratch/len = 0
-	; Normalize to the same spelling as an SSA value.
-	&try @buffer.append(&~work/scratch, &s"%")
-	; Leave quoted escapes intact for the shared decoder.
-	&try @buffer.append(&~work/scratch, %name)
-	~local: %Str
-	; Unquoted canonical keys can borrow the input directly.
-	&try @emitter.retain(&~work, &~local)
-	&ret @ssa.define(&~work, ~local, null, %site, &Definition::Label)
-}
-
-; Insert the field suffix inside existing quotes. Numeric bases need quotes
-; around the derived name so it cannot consume a numeric SSA slot.
-define private i1 @ssa.field(&ref %FunctionEmitter ~work, %Str %base, %Str %field, &ref %Str ~result) {
-	~work/scratch/len = 0
-	%quoted = icmp eq i8 %base/data[1], '"'
-	%numeric = icmp ult i8 &(sub i8 %base/data[1], '0'), 10
-	; A quoted name already provides its own opening delimiter.
-	&if %quoted {
-		; Remove only the final quote before extending the spelling.
-		&try @buffer.append(&~work/scratch, @str.slice(%base, 0, &(sub i64 %base/len, 1)))
-	} &elif %numeric {
-		; Start a named result independently of the numeric parameter.
-		&try @buffer.append(&~work/scratch, &s"%\22")
-		; Keep the digits as part of the readable field name.
-		&try @buffer.append(&~work/scratch, @str.slice(%base, 1, %base/len))
-	} &else {
-		; Ordinary names can be extended directly.
-		&try @buffer.append(&~work/scratch, %base)
-	}
-	; The separator distinguishes fields from their aggregate.
-	&try @buffer.append(&~work/scratch, &s".")
-	; Field identifiers need no escaping.
-	&try @buffer.append(&~work/scratch, %field)
-	; Close only a quoted result.
-	&if or i1 %quoted, %numeric {
-		; The suffix is part of the quoted identifier.
-		&try @buffer.append(&~work/scratch, &s"\22")
-	}
-	&ret @emitter.retain(&~work, &~result)
-}
-
-; Emit an extraction where requested, retaining the field's source annotation.
-define internal i1 @ssa.unpack(&ref %FunctionEmitter ~work, &ref %Section ~out, %Str %base, &ref %Type ~typ, %Span %site) {
-	; Only a managed named struct supplies source-visible field names.
-	&if icmp ne ptr ~typ/identity, null {
-		; Native named types deliberately have no field metadata.
-		&if ~typ/identity[]/native {
-			&ret @diagnostics.error(~work/inputs/diagnostics, %site, &s"invalid_unpack_type", &s"cannot unpack a native type", &s"use a named &type with fields")
-		}
-	} &else {
-		; Non-struct annotations cannot supply an extraction layout.
-		&ret @diagnostics.error(~work/inputs/diagnostics, %site, &s"invalid_unpack_type", &s"expected a named aggregate", &s"use a named &type with fields")
-	}
-	~i: i64 = 0
-	; Stop on the first conflict so one repeated directive reports once.
-	&while icmp ult i64 ~i, ~typ/identity[]/count {
-		&ref ~field: %Field = &~typ/identity[]/fields[~i]
-		~result: %Str
-		; The result spelling must remain stable through later scratch writes.
-		&try @ssa.field(&~work, %base, ~field/name, &~result)
-		~annotation: ptr(%Type)
-		; Unpacking retains exactly the same annotation as a storage selection.
-		&try @type.field(&~work, &~typ, &~field, %site, &~annotation)
-		; Check earlier definitions before staging this extraction.
-		&try @ssa.define(&~work, ~result, ~annotation, %site, &Definition::Unpacked)
-		~work/scratch/len = 0
-		; Keep the aggregate itself available for later uses.
-		&try @buffer.append(&~work/scratch, ~result)
-		; Each extraction is an independent named instruction.
-		&try @buffer.append(&~work/scratch, &s" = extractvalue ")
-		; The aggregate type comes from the resolved source occurrence.
-		&try @buffer.append(&~work/scratch, ~typ/llvm)
-		; Separate the type from its operand.
-		&try @buffer.append(&~work/scratch, &s" ")
-		; All fields read the same original value.
-		&try @buffer.append(&~work/scratch, %base)
-		; LLVM aggregate indices are untyped decimal operands.
-		&try @buffer.append(&~work/scratch, &s", ")
-		; Field order determines the zero-based layout ordinal.
-		&try @buffer.append_decimal(&~work/scratch, ~field/ordinal)
-		%more = icmp ult i64 &(add i64 ~i, 1), ~typ/identity[]/count
-		; A local directive already has source trivia after its final field.
-		&if or i1 %more, &(icmp eq ptr &~out, &~work/prologue) {
-			; Entry setup and intermediate fields require their own separator.
-			&try @buffer.append(&~work/scratch, &s"\0A\09")
-		}
-		; Associate the complete extraction with the requesting directive.
-		&try @section.generated(&~out, @buffer.view(&~work/scratch), %site)
-		~i = add i64 ~i, 1
-	}
-	&ret true
 }
 
 ; By-value copies initialize their private slots once before the body.
@@ -207,13 +94,9 @@ define internal i1 @parameters.emit(&ref %FunctionEmitter ~work) {
 			&try @parameter.bind(&~work, &~arg, %ordinal)
 			&continue
 		}
-		; An unpacked parameter also remains an ordinary aggregate value.
+		; Preserve the incoming annotation for on-demand field selection.
 		&try @ssa.define(&~work, ~arg/name, @type.canonical(&~arg/typ), ~arg/name_span, &Definition::Typed)
-		; Only explicit unpack parameters produce field instructions at entry.
-		&if icmp eq i32 ~arg/mode, &Parameter::Unpack {
-			; Keep extractions in parameter order among entry stores.
-			&try @ssa.unpack(&~work, &~work/prologue, ~arg/name, @type.canonical(&~arg/typ), ~arg/span)
-		}
+
 	}
 	&ret true
 }

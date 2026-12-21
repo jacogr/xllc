@@ -208,8 +208,8 @@ define private i1 @edits.signature(&ref %Edits ~edits, &ref %Function ~fn, %Span
 				~prefix/end = ~arg/typ/span/end
 				&ret @edits.pointer(&~edits, ~prefix, ~arg/abi)
 			}
-			; Direct transfers and unpacking leave the aggregate type in place.
-			&if or i1 &(@parameter.transfers(~arg/mode)), &(icmp eq i32 ~arg/mode, &Parameter::Unpack) {
+			; Direct transfers leave the aggregate type in place.
+			&if @parameter.transfers(~arg/mode) {
 				~prefix/end = ~arg/typ/span/start
 				&ret @edits.replace(&~edits, ~prefix, zeroinitializer)
 			}

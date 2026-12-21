@@ -63,10 +63,10 @@ define private i1 @check(&ref %Context ~ctx, &ref %ModuleEmitter ~parent, &ref %
 	&try icmp ne ptr ~typed[]/typ[]/children, null
 	; A plain untyped instruction should not occupy a definition slot.
 	&try icmp eq ptr &(@definitions.find(&~work/definitions, &s"%sum")), null
-	; Dotted native results retain their decoded SSA keys.
-	&try icmp ne ptr &(@definitions.find(&~work/definitions, &s"%raw.name")), null
-	; Decode escaped label bytes before retaining a dotted name.
-	&try icmp ne ptr &(@definitions.find(&~work/definitions, &s"%entry.name")), null
+	; A dot does not give a native instruction a source type.
+	&try icmp eq ptr &(@definitions.find(&~work/definitions, &s"%raw.name")), null
+	; Escaped dotted labels also stay outside the typed SSA table.
+	&try icmp eq ptr &(@definitions.find(&~work/definitions, &s"%entry.name")), null
 	~origin: %Span
 	~layout: %Layout
 	; Pair queries must keep both spellings alive through scratch reuse.
