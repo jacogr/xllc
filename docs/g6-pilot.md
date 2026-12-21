@@ -5,6 +5,8 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # G6 review — shared collection headers
 
+This historical report preserves the syntax and measurements from the pilot. See the [language reference](language.md) for current spellings.
+
 **Recommendation.** Keep fixed headers and transparent aliases for repeated operations on collections. The shared reserve call takes one owner and a count. It removes the opportunity to pair one table's data with another table's capacity or length. Keep G4 for independent pointer slots. Leave production unchanged until native expansion supports these forms. Neither reserve nor the concrete field writes in this pilot require G7 erased copies. Decide that scope separately on [#104](https://github.com/jacogr/xllc/issues/104).
 
 ## Two tables and three interfaces

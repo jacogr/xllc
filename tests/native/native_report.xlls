@@ -12,9 +12,9 @@
 define private i1 @test.report(&ref %Json ~out, &ref %Diagnostics ~items) {
 	~files: %Sources = zeroinitializer
 	~item: %Diagnostic = zeroinitializer
-	~item.code = &s"sample_error"
-	~item.unlocated = true
-	~item.message = &s"metadata"
+	~item/code = &s"sample_error"
+	~item/unlocated = true
+	~item/message = &s"metadata"
 	@diagnostic.string(&~item, &s"original", &s"\22\5C\00\0A")
 	@diagnostic.integer(&~item, &s"offset", -42)
 	@diagnostic.integer(&~item, &s"original", 7)
@@ -28,7 +28,7 @@ define private i1 @test.report(&ref %Json ~out, &ref %Diagnostics ~items) {
 	&try @json.end_object(&~out)
 	; Keep the same newline convention as the driver.
 	&try @json.finish(&~out)
-	&ret @file.write_all(1, @buffer.view(&~out.buffer))
+	&ret @file.write_all(1, @buffer.view(&~out/buffer))
 }
 
 ; Release both owners even when construction or output fails.

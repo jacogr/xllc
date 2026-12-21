@@ -5,8 +5,6 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # XLLC language specification
 
-The [Y migration](syntax.md) specifies slash field selection, automatic SSA extraction, enum members and namespace prefixes. Examples below retain the baseline spellings until migration.
-
 This document defines the user-facing Stage 2 language. The [Python bootstrap](bootstrap.md) translates the controlled subset needed by Stage 2 and can assume valid input. Validation and general native LLVM compatibility rules below apply to Stage 2. The [LLVM Language Reference](https://llvm.org/docs/LangRef.html) governs ordinary instructions, types, constants, linkage, attributes and validity of the expanded module.
 
 See [native queries and substitutions](queries.md), [named embedded assets](inputs.md#named-bytes), [proposed extensions](extensions.md) and [access and ownership](ownership.md) for the next design. Their examples are outside this baseline until adopted in the [implementation plan](implementation.md#extension-plan-for-review).
@@ -22,12 +20,12 @@ Preserve ordinary LLVM text outside extension sites. In particular, do not inter
 | `@f`, `%x`, `%T` | LLVM global, local SSA name or named type as appropriate to the context |
 | `~x` | Mutable storage binding |
 | `&keyword` | XLLC operation |
-| `&Name`, `&Type.Pointer` | Compile-time literal substitution |
+| `&Name`, `&Type::Pointer` | Compile-time literal substitution |
 | `&~x`, `&%p[i64 2]` | Address of the final storage selected by the path |
 | `&(instruction)` | Materialize an LLVM instruction as an operand |
 | `@f(...)` | Direct call in an extended expression or statement position |
 
-Use ordinary unquoted named LLVM identifiers for annotated SSA names and shorthand function names. Preserve numeric and quoted identifiers in native LLVM. Mutable names start with an ASCII letter or underscore, followed by letters, digits or underscores. Use the same restricted spelling for field names. Dots separate fields only on storage paths. `%a.b` remains a single LLVM name. `%a` and `~a` may coexist.
+Use ordinary unquoted named LLVM identifiers for annotated SSA names and shorthand function names. Preserve numeric and quoted identifiers in native LLVM. Mutable names start with an ASCII letter or underscore, followed by letters, digits or underscores. Use the same restricted spelling for field names. Use a slash before each selected field on storage or a typed SSA aggregate. A final dot before a receiver operation separates the method name. `%a.b` remains a single LLVM name. `%a` and `~a` may coexist.
 
 ### Source inclusion
 
@@ -73,16 +71,16 @@ Declare `&const` and `&enum` at module scope between complete constructs. Includ
 
 ; Check the source type discriminator.
 define internal i1 @is_pointer(i32 %kind) {
-	&ret icmp eq i32 %kind, &Type.Pointer
+	&ret icmp eq i32 %kind, &Type::Pointer
 }
 ```
 
-`&Type.Pointer` expands to `2`. `&Exit.Usage` and `&Exit.Data` expand to `64` and `65`. The emitted comparison is `icmp eq i32 %kind, 2`. The directives themselves emit no LLVM declarations, storage or instructions.
+`&Type::Pointer` expands to `2`. `&Exit::Usage` and `&Exit::Data` expand to `64` and `65`. The emitted comparison is `icmp eq i32 %kind, 2`. The directives themselves emit no LLVM declarations, storage or instructions.
 
 - A constant holds one decimal integer with optional leading minus, `true`, `false` or a [byte character](#strings-and-characters). Use its byte value for a character. Native compilation also accepts decimal floating literals and [named inline strings and embedded files](inputs.md#named-bytes). Exclude expressions, aliases to other constants and size queries.
-- An enum registers each member as `Owner.Member` in the same table. Start at zero. An explicit decimal integer resets the current value. The next implicit member takes the preceding value plus one. Allow a trailing comma, multiline member lists and repeated numeric values. Reject duplicate symbolic keys, including collisions between a member and a qualified constant.
-- Resolve includes first. Collect definitions across the entire module before expanding references, including forward uses in other files. Include paths remain literal. An enum creates no LLVM type. `%Type` and `&Type.Pointer` can coexist. The surrounding LLVM construct supplies the literal's type.
-- Substitute a complete token wherever the resulting literal is valid, including `~kind = &Type.Pointer`, `@f(&Exit.Data)`, `[&Buffer.InitialCapacity x i8]`, globals and ordinary LLVM instructions. This includes unquoted numeric positions in metadata and attributes such as `!0 = !{i32 &Answer}` and `call void @consume(ptr align &Alignment %p)`. Preserve whitespace around the replacement. Leave quoted identifiers, strings, characters and comments untouched. No recursive substitution occurs.
+- Use `&Owner::Member` for an enum member. Its internal key `Owner.Member` shares the constant table. Standalone constants such as `&Buffer.InitialCapacity` keep their dots. Start at zero. An explicit decimal integer resets the current value. The next implicit member takes the preceding value plus one. Allow a trailing comma, multiline member lists and repeated numeric values. Reject duplicate symbolic keys, including collisions between a member and a qualified constant.
+- Resolve includes first. Collect definitions across the entire module before expanding references, including forward uses in other files. Include paths remain literal. An enum creates no LLVM type. `%Type` and `&Type::Pointer` can coexist. The surrounding LLVM construct supplies the literal's type.
+- Substitute a complete token wherever the resulting literal is valid, including `~kind = &Type::Pointer`, `@f(&Exit::Data)`, `[&Buffer.InitialCapacity x i8]`, globals and ordinary LLVM instructions. This includes unquoted numeric positions in metadata and attributes such as `!0 = !{i32 &Answer}` and `call void @consume(ptr align &Alignment %p)`. Preserve whitespace around the replacement. Leave quoted identifiers, strings, characters and comments untouched. No recursive substitution occurs.
 - Unknown names and duplicate definitions are errors. Stage 2 points at the reference or duplicate, cites the original definition for a collision and offers a correction when supported. Inspection resolves interface uses while continuing to skip function bodies.
 
 ### Logical statements
@@ -118,13 +116,13 @@ constant    = "&const" symbol "=" (decimal | decimalFloat | "true" | "false" | c
 enumeration = "&enum" upperName "{" member { "," member } [ "," ] "}"
 member      = upperName [ "=" decimal ]
 symbol      = upperName { "." upperName }
-constantUse = "&" symbol
+constantUse = "&" (symbol | upperName "::" upperName)
+qualified   = name "::" global
 typeDef     = namedType "=" "&type" "{" fields "}"
 fields      = [ field { "," field } [ "," ] ]
 field       = name ":" type
 parameters  = [ parameter { "," parameter } [ "," ] ]
-parameter   = type (local | mutable) | ("&ref" | "&in" | "&own" | "&take") type mutable | "&unpack" namedType local
-unpack      = "&unpack" [ namedType ] local
+parameter   = type (local | mutable) | ("&ref" | "&in" | "&own" | "&take") type mutable
 declaration = mutable (":" type [ "=" rhs ] | "=" rhs) | "&own" mutable [ ":" type ] "=" rhs
 reference   = ("&ref" | "&in") mutable [ ":" type ] "=" operand
 ssaDef      = local [ ":" type ] "=" (instruction | [ type ] ([ "&try" ] call | path | address | size | nested))
@@ -136,12 +134,12 @@ localAlias  = "&alias" namedType "=" type
 queryValue  = local | path | address | literal | constantUse
 nested      = "&(" (instruction | [ "&try" ] call) ")"
 assignment  = storage "=" rhs | "&init" path "=" rhs
-access      = "." name | "[" "]" | "[" [integerType] operand "]"
-path        = mutable { access } | local "[" [ [integerType] operand ] "]" { access }
-address     = "&" path
+access      = "/" name | "[" [ [integerType] operand ] "]"
+path        = mutable { access } | local access { access }
+address     = "&" storage
 typeArgs    = "<" type { "," type } [ "," ] ">"
 receiver    = (path | local) "." name
-call        = (global | receiver) [ typeArgs ] "(" [ argument { "," argument } [ "," ] ] ")"
+call        = (global | qualified | receiver) [ typeArgs ] "(" [ argument { "," argument } [ "," ] ] ")"
 argument    = [ type ] (operand | [ "&try" ] call) | "&move" mutable
 rhs         = argument | instruction | "&extract" path
 condition   = [ "!" ] rhs | (local | [ "&own" ] mutable) "=" call
@@ -152,11 +150,11 @@ loop        = "&while" condition block
 defer       = "&defer" call
 loopExit    = "&break" | "&continue"
 block       = "{" { statement } "}"
-statement   = localAlias | declaration | reference | unpack | ssaDef | assignment | call
+statement   = localAlias | declaration | reference | ssaDef | assignment | call
             | return | propagate | defer | conditional | loop | loopExit | nativeStatement
 ```
 
-`storage` is a path resolving to an addressable object. An operand includes a supported LLVM value, a readable path, an address, a literal, `size` or `nested`. The parameter production covers managed definitions. External declarations may omit names. A bare SSA name is an ordinary value. In raw LLVM operand positions use `&(@f(...))` or a preceding SSA definition for a shorthand call. A native `call ... @f(...)` always stays a native call.
+`storage` is a path resolving to an addressable object. An operand includes a supported LLVM value, a readable path, an address, a literal, `size` or `nested`. The parameter production covers managed definitions. External declarations may omit names. A bare SSA name is an ordinary value. A [catalogue](bindings.md) namespace precedes the global sigil, as in `libc::@malloc`. In raw LLVM operand positions use `&(@f(...))` or a preceding SSA definition for a shorthand call. A native `call ... @f(...)` always stays a native call.
 
 ## Declarations and values
 
@@ -172,13 +170,13 @@ statement   = localAlias | declaration | reference | unpack | ssaDef | assignmen
 ```
 
 - `~x: T` allocates a slot of the lowered type in the function entry block. No initializer means no store. A declaration inside a loop reuses its slot and executes any initializer on each visit. Do not read uninitialized values.
-- If no `~x` is visible, `~x = rhs` declares a slot with the type of the initializer. For example, `~word = ~record.word` copies the field with its declared type. Resolve and evaluate the initializer once before making the binding visible. If the initializer has no known type or literal default, use an annotation such as `~x: i32 = %raw`. Later uses cannot supply a missing type.
+- If no `~x` is visible, `~x = rhs` declares a slot with the type of the initializer. For example, `~word = ~record/word` copies the field with its declared type. Resolve and evaluate the initializer once before making the binding visible. If the initializer has no known type or literal default, use an annotation such as `~x: i32 = %raw`. Later uses cannot supply a missing type.
 - If `~x` is visible, `~x = rhs` updates that binding even inside a nested scope. Field and index assignments always require an existing root. As with `~x: T = rhs`, the destination determines the store type. There are no implicit conversions.
 - `&ref ~x: T = addressValue` binds the existing address once, with no allocation or copy. Reassigning `~x` writes into that storage. The binding does not follow later changes to the pointer used to initialize it. The address must remain valid while used. In `&ref ~x = addressValue`, a typed pointer supplies its pointee type. An opaque pointer requires an explicit annotation.
 - `&in ~x = addressValue` and `&in ~x: T = addressValue` borrow read-only storage. A parameter such as `&in %Box ~item` uses the caller's address. Fields, array elements and view elements inherit this restriction. Loading a pointer starts a new path with that pointer's own access. See [shallow input access](ownership.md#access-through-a-binding).
 - Mutable names are visible after declaration until the enclosing function, arm or loop body ends. Parameters are in the function scope. A binding is invisible in its own initializer. Reject duplicate active bindings and use outside scope. A hoisted slot does not extend source visibility. SSA definitions retain LLVM's function-wide naming and dominance rules.
 - `%p: T = instruction` records a source annotation and emits `%p = instruction`. An annotation is an author assertion for expansion. It need not be derivable from the opcode and does not guarantee validity. No general SSA aliases, constant assignments or implicit allocation for SSA names.
-- `%v = ~x` or `%v = %p[]` captures a load directly into `%v`. `%v = &~buf.data[~i]` can name the final GEP. If a named address result requires no computation, use a zero-index identity GEP, for example `%v = getelementptr i32, ptr %slot, i64 0`. Never emit `%v = %other`.
+- `%v = ~x` or `%v = %p[]` captures a load directly into `%v`. `%v = &~buf/data[~i]` can name the final GEP. If a named address result requires no computation, use a zero-index identity GEP, for example `%v = getelementptr i32, ptr %slot, i64 0`. Never emit `%v = %other`.
 - Ordinary operands read storage at each use. Evaluate extended operands left to right, nested operands before their containing instruction. For an assignment, resolve the destination address before evaluating the RHS, then perform one store. Use explicit LLVM for volatile or atomic accesses.
 
 An explicit type on a managed operand applies to that use alone. Examples include `ptr(%Decl) null`, `%Buffer zeroinitializer`, `%Bytes &s"abc"`, `i32 %value`, `i32 ~item` and `i64 &(add i64 %a, 1)`. Check known types before accepting the assertion. An unannotated native SSA result stays unknown at subsequent uses. To assert the type of an unwrapped instruction, annotate its destination. Native LLVM instructions retain their own typed operands.
@@ -228,7 +226,7 @@ Module aliases may refer to later declarations. They introduce no LLVM layout or
 Inside a function, `&alias %Name = Type` resolves the target immediately using the types and values visible at that statement. A local alias can use an enclosing generic parameter or an applied module template. It cannot declare type parameters, refer to a later local alias or reuse a module type name. Bare `T` and the local name `%T` are distinct.
 
 ```llvm
-&alias %Element = &typeof(~items.data[0])
+&alias %Element = &typeof(~items/data[0])
 &alias %Address = ptr(%Element)
 ~slot: %Element
 ~address: %Address = &~slot
@@ -236,7 +234,7 @@ Inside a function, `&alias %Name = Type` resolves the target immediately using t
 
 A function, conditional arm or loop body can declare a name once. An inner scope can shadow an outer alias. In `&alias %Element = ptr(%Element)`, the right-hand side uses the outer meaning. Leaving the scope restores that meaning. Sibling arms are independent and native labels keep the current scope. Local aliases expand in managed type positions and layout queries. A bare SSA operand or native LLVM identifier retains its original spelling.
 
-Field access and `&unpack` substitute arguments in declaration order. On a bare receiver, `ptr(T)` becomes `ptr` and `%Map(i32, T)` loses its entire argument list. A concrete field such as `%Array(i64)` keeps its arguments.
+Field selections substitute arguments in declaration order. On a bare receiver, `ptr(T)` becomes `ptr` and `%Map(i32, T)` loses its entire argument list. A concrete field such as `%Array(i64)` keeps its arguments.
 
 | Source type | LLVM representation | Indexing rule |
 |---|---|---|
@@ -266,11 +264,13 @@ Annotations are legal in managed type positions. Erase them recursively, includi
 | `~cursor = %other` | Replace the local pointer |
 | `~first = %other` | Replace the caller's first pointer |
 
-Access paths evaluate from left to right. `[]` dereferences one annotated pointer and selects the same storage as `[0]`. It never implicitly traverses a second pointer. `.field` requires struct storage. Use `~p[].len` or `%p[].len` for a struct pointer. `~items[~i][].slot` indexes an array of pointers and dereferences the selected pointer. A single scalar reference is not an array.
+Access paths evaluate from left to right. `[]` dereferences one annotated pointer and selects the same storage as `[0]`. It never implicitly traverses a second pointer. Use `/field` for a declared field of a managed record. Use `~p[]/len` or `%p[]/len` for a struct pointer. `~items[~i][]/slot` indexes an array of pointers and dereferences the selected pointer. A single scalar reference is not an array.
 
 The final object determines the operation. Read it for a value, store into it for assignment or prefix the entire path with `&` for an address. `&%p` alone is invalid. An SSA pointer is immutable but `%p[0] = 42` can write to writable memory. Use plain GEP without inferred `inbounds`. Indexing performs no checks. Use a known integer index type when available, otherwise `i64` for literals and unknown SSA indices. An explicit width such as `[i32 %i]` overrides the default and performs no cast. LLVM's [index semantics](https://llvm.org/docs/LangRef.html#getelementptr-instruction) apply.
 
-`&unpack %Str %text` emits `%text.data` and `%text.len` using `extractvalue` and records field annotations. `&unpack %text` may use a known aggregate annotation. The original aggregate remains available. Diagnose collisions with generated field names. There is no automatic extraction from dotted SSA names.
+A typed aggregate SSA value supports field reads. Given `%Token = &type { span: %Span }` and `%Span = &type { file: i32, start: i32 }`, the definition `%n = %token/span/start` emits `%n = extractvalue %Token %token, 0, 1`. Each use extracts its own value. Bind the result on its incoming path before using it in a phi node. A native instruction with an unknown result type needs an annotation on the definition.
+
+A field of an SSA aggregate has no storage address. Reject `&%token/span` and assignment to `%token/span/start`. An extracted pointer can select storage with `[]` or an index, preserving its access permissions. For instance, `%view/data[~i]/start` extracts the pointer, evaluates the index once and then selects a field in the pointed-to record. Indexing a fixed array held directly in SSA is outside this path syntax.
 
 ### Annotation propagation and compatibility
 
@@ -392,7 +392,6 @@ Use type-first parameters in signatures and name-first declarations in bodies. T
 | Bare generic `T ~x` | `ptr` | Independent caller snapshot, writable by the callee |
 | `ptr(T) ~p` | `ptr` | Mutable pointer copy. Rebinding it leaves the caller's pointer alone |
 | `&ref T ~x` | `ptr` | Direct binding to the caller's storage, including `[T]` views |
-| `&unpack %Str %s` | `%Str` | Retain the aggregate and explicitly extract its named fields at entry |
 
 `define ptr(%Node) @new_node()` and `declare ptr(i8) @get_filename(ptr)` both have LLVM return type `ptr`. Keep the source return type for caller annotations and `&ret`. Accept unnamed parameters in external declarations. Preserve unextended LLVM headers. Mark signatures the shorthand cannot reproduce faithfully as unavailable for shorthand calls.
 
@@ -426,7 +425,7 @@ Bare calls are supported as standalone statements, initializers, assignments, co
 
 In direct calls, reference parameters take an explicit address such as `&~buf` or an existing pointer value. Passing `~buf` alone reads the value. Never silently take its address. No implicit integer conversions, ownership transfer, alias promises or nullability checks. Report wrong arity, void used as a value, unknown shorthand targets and known incompatible types. Unknown SSA types are not inferred. LLVM verification cannot prove that memory behind an opaque pointer matches an annotation.
 
-In a managed call, the final dot separates the operation from a typed path or known SSA value. For example, `%cell.value.read()` calls `@data.cell.read(%cell.value)` when the entire SSA name `%cell.value` has type `%Data.Cell`. Resolve transparent aliases, use the named type or its immediate named pointee, drop the percent sign, lowercase ASCII letters in the owner and preserve dots and operation case. Look up only that global unless the operation has an explicit builtin registration. Native calls and dotted SSA operands retain their LLVM meaning.
+In a managed call, the final dot separates the operation from a typed path or known SSA value. In `~parser/output.append(%text)` the receiver is the selected output field. For example, `%cell.value.read()` calls `@data.cell.read(%cell.value)` when the entire SSA name `%cell.value` has type `%Data.Cell`. Resolve transparent aliases, use the named type or its immediate named pointee, drop the percent sign, lowercase ASCII letters in the owner and preserve dots and operation case. Look up only that global unless the operation has an explicit builtin registration. Native calls and dotted SSA operands retain their LLVM meaning.
 
 The native compiler accepts `&builtin destroy` immediately before a function declaration or definition. An optional `&generic` line can go on either side of the marker. Use an ordinary `void` function with one writable `&ref` parameter of a named object type. Each generic parameter must occur in the canonical receiver type. For example, a library can register an operation without a trait import.
 
@@ -478,7 +477,7 @@ define i1 @same(&in K ~a, &in K ~b) {
 }
 ```
 
-Look up omitted slots under the lowercase owner name. Reject invalid overrides, duplicate associations, mismatched signatures and ambiguous operations. An adapter may load a read-only argument once for a value parameter, including a mutable copy or an unpacked aggregate. A writable reference must reach the original object. Calls to physical functions keep their ordinary ABI.
+Look up omitted slots under the lowercase owner name. Reject invalid overrides, duplicate associations, mismatched signatures and ambiguous operations. An adapter may load a read-only argument once for a value parameter, including a mutable copy or a by-value aggregate. A writable reference must reach the original object. Calls to physical functions keep their ordinary ABI.
 
 A single-method trait may place `&builtin destroy` before `void @destroy(&ref Self)`. The matching explicit callable registration then supplies membership. A second explicit implementation conflicts. A conventional name alone still requires `&impl`.
 
@@ -495,7 +494,7 @@ Place the binder list immediately before the implementation. For example, the [s
 ; The target can rename the implementation binder.
 &generic V: %Read
 define internal !i64 @read_box(&in %Box(V) ~box, i1 %ready) {
-    &ret &try ~box.child.read(%ready)
+    &ret &try ~box/child.read(%ready)
 }
 
 ; This independent registration supplies the destroy capability.
@@ -589,7 +588,7 @@ A provisional parameter permits inspection and conditional forwarding. It cannot
 
 ### External slot lifetimes
 
-Use `&init` to start the lifetime of a writable backing slot and `&extract` to remove its live owner. Both require a final pointer dereference or pointer index. A bare pointer, a borrowed object, a tracked local, an embedded field or an inline array element cannot serve as the slot. A pointer field such as `~items.data` can select an independent slot with `~items.data[0]`.
+Use `&init` to start the lifetime of a writable backing slot and `&extract` to remove its live owner. Both require a final pointer dereference or pointer index. A bare pointer, a borrowed object, a tracked local, an embedded field or an inline array element cannot serve as the slot. A pointer field such as `~items/data` can select an independent slot with `~items/data[0]`.
 
 ```llvm
 ; The two pointers designate distinct uninitialized slots.
@@ -614,7 +613,7 @@ A native label starts a basic block and leaves lexical visibility unchanged. In 
 ; Dispatch within one loop body. The read handler advances the operation.
 &while %running {
 	switch i32 ~kind, label %done [
-		i32 &Kind.Read, label %read
+		i32 &Kind::Read, label %read
 	]
 read:
 	@read_next(&~kind)

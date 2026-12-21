@@ -5,6 +5,8 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # G4 review — typed creation and growth
 
+This historical report preserves the syntax and measurements from the pilot. See the [language reference](language.md) for current spellings.
+
 ## Native review for [L4](https://github.com/jacogr/xllc/issues/144)
 
 **Keep the wrappers isolated pending [R1 review](https://github.com/jacogr/xllc/issues/197).** Native expansion now handles both calls. The [reserve wrapper](../tests/fixtures/pilot/typed.xlls) needs one explicit local `&ref ~raw: ptr = &~data` at the raw allocator boundary. Passing the typed slot directly there would erase a nested pointee annotation. This view preserves the address of the original slot, so successful growth still updates its owner.

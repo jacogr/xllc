@@ -41,15 +41,14 @@ define i64 @stride() {
 ; Follow two pointer levels, then traverse the recursive named field.
 define i32 @main() {
 	~last: %Identity(%Identity(%Record)) = zeroinitializer
-	~last.value = 41
+	~last/value = 41
 	~first: %Record = zeroinitializer
-	~first.next = &~last
+	~first/next = &~last
 	~slot: %Link(%Record) = &~first
 	~nodes: %Nodes
-	~nodes.data = &~slot
+	~nodes/data = &~slot
 	; An explicit generic alias and its ordinary alias must agree on layout.
 	&if icmp ne i64 &(@stride<%Pointers(%Record)>()), &sizeof(%Nodes) { &ret 1 }
 	%copy = @copy(~nodes)
-	&unpack %copy
-	&ret @increment(%copy.data[0][].next[].value)
+	&ret @increment(%copy/data[0][]/next[]/value)
 }

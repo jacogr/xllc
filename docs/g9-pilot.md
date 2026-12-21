@@ -5,6 +5,8 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # G9 review — append and local inference
 
+This historical report preserves the syntax and measurements from the pilot. See the [language reference](language.md) for current spellings.
+
 **Recommendation.** Keep G7 for the independent snapshot that makes same-array append safe across growth. Keep G8 for operations on a known owner and G9 for locals whose type is clear from their source. Keep direct calls for other namespaces and explicit types at ambiguous boundaries. This pilot still propagates failure with an ordinary boolean. It provides no evidence that append needs G10. The [G9 decision](https://github.com/jacogr/xllc/issues/107) retained these features. See the [native comparison](#native-g9-comparison) for the evidence before production adoption.
 
 ## What changed at the call site

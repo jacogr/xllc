@@ -19,14 +19,14 @@ define i64 @sizes(&ref %Map(K, V) ~map) {
 
 ; Leave element storage intact while resetting the visible length.
 define void @clear(&ref %Array ~items) {
-	~items.len = 0
+	~items/len = 0
 	&ret
 }
 
 ; An erased map retains concrete fields and exposes dependent arrays as bases.
 define void @reset(ptr(%Map) %map) {
-	@clear(&%map[].values)
-	%map[].hashes.data[] = 9
+	@clear(&%map[]/values)
+	%map[]/hashes/data[] = 9
 	&ret
 }
 
@@ -36,26 +36,25 @@ define %Array(T) @identity(%Array(T) %items) {
 	&ret %items
 }
 
-; Exercise both storage traversal and unpacking after direct base calls.
+; Exercise both storage traversal and SSA selection after direct base calls.
 define i32 @main() {
 	~map: %Map(i16, ptr(i32)) = zeroinitializer
 	; The empty header supplies a two-byte key and an eight-byte pointer.
 	&if icmp ne i64 &(@sizes(&~map)), 28 { &ret 1 }
 	~hash: i64 = 0
-	~map.hashes.data = &~hash
+	~map/hashes/data = &~hash
 	~value: i32 = 42
 	~slot: ptr(i32) = &~value
-	~map.values.data = &~slot
-	~map.values.len = 1
+	~map/values/data = &~slot
+	~map/values/len = 1
 	@reset(&~map)
 	; The erased pointer still identifies the original header.
 	&if icmp ne i64 ~hash, 9 { &ret 2 }
 	; Direct reference erasure must update the nested array in place.
-	&if icmp ne i64 ~map.values.len, 0 { &ret 3 }
-	~map.values.len = 1
+	&if icmp ne i64 ~map/values/len, 0 { &ret 3 }
+	~map/values/len = 1
 	; Selecting a pointer element consumes exactly one annotation per index.
-	&if icmp ne i32 ~map.values.data[0][], 42 { &ret 4 }
-	%copy = @identity(~map.values)
-	&unpack %copy
-	&ret %copy.data[0][]
+	&if icmp ne i32 ~map/values/data[0][], 42 { &ret 4 }
+	%copy = @identity(~map/values)
+	&ret %copy/data[0][]
 }

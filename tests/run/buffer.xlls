@@ -12,11 +12,11 @@ define i1 @push(
 	i8 %ch,
 ) {
 	; Preserve the buffer when there is no space left.
-	&if icmp uge i64 ~out.len, ~out.cap {
+	&if icmp uge i64 ~out/len, ~out/cap {
 		&ret false
 	}
-	~out.data[~out.len] = %ch
-	~out.len = add i64 ~out.len, 1
+	~out/data[~out/len] = %ch
+	~out/len = add i64 ~out/len, 1
 	&ret true
 }
 
@@ -25,8 +25,8 @@ define i32 @main() {
 entry:
 	~bytes: [1 x i8]
 	~buf: %Buffer = zeroinitializer
-	~buf.data = &~bytes[0]
-	~buf.cap = &sizeof([1 x i8])
+	~buf/data = &~bytes[0]
+	~buf/cap = &sizeof([1 x i8])
 	~ok: i1 =
 		@push(
 			&~buf,

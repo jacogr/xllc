@@ -7,5 +7,5 @@
 
 ; Resolve the field declared by the earlier arm of the diamond.
 define i32 @right(&ref %Box ~box) {
-	&ret add i32 ~box.value, 2
+	&ret add i32 ~box/value, 2
 }

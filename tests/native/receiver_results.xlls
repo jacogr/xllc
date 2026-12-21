@@ -7,7 +7,7 @@
 ; Return the pointee through an independent hidden result.
 &generic T
 define T @box.get(&ref %Box(T) ~b) {
-	&ret ~b.data[]
+	&ret ~b/data[]
 }
 
 ; Keep the erased receiver result addressable through a generic return.
@@ -58,7 +58,7 @@ define i32 @raw(ptr %fn.dot, i32 %v.dot) {
 define i32 @main() {
 	~v: i32 = 42
 	~b: %Box(i32) = zeroinitializer
-	~b.data = &~v
+	~b/data = &~v
 	~p: ptr(%Box(i32)) = &~b
 	%r = @identity(~p.get())
 	; A pointer to the pointer slot would read the wrong object.

@@ -5,11 +5,11 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Worked examples
 
-Each pair is a complete proposed XLLC module and a hand-written reference expansion. The LLVM blocks can be checked independently today. Names and formatting illustrate one deterministic choice. The comments in the source identify the module. Compare behaviour and generated operations before freezing exact expansion snapshots.
+Each pair is a complete XLLC module and a hand-written reference expansion. The LLVM blocks can be checked independently today. Names and formatting illustrate one deterministic choice. The comments in the source identify the module. Compare behaviour and generated operations before freezing exact expansion snapshots.
 
 ## 1. Scan a slice
 
-The byte sequence is space, tab, `x`, zero. The first non-space is at offset **2**. The first call precedes its definition. This exercises the declaration pass, named aggregate literals, unpacked pointer annotations, a mutable argument, a nested instruction, a negated call and a loop exit.
+The byte sequence is space, tab, `x`, zero. The first non-space is at offset **2**. The first call precedes its definition. This exercises the declaration pass, named aggregate literals, SSA pointer field selection, a mutable argument, a nested instruction, a negated call and a loop exit.
 
 ### XLLC
 
@@ -28,11 +28,11 @@ define i32 @main() {
 }
 
 ; Advance from the supplied position without relying on a trailing zero.
-define i64 @skip(&unpack %Str %s, i64 ~pos) {
+define i64 @skip(%Str %s, i64 ~pos) {
 	; Check the limit before each byte read, including the first.
-	&while icmp ult i64 ~pos, %s.len {
+	&while icmp ult i64 ~pos, %s/len {
 		; Leave the first token byte for the caller.
-		&if !@space(%s.data[~pos]) {
+		&if !@space(%s/data[~pos]) {
 			&break
 		}
 		~pos = add i64 ~pos, 1
@@ -62,15 +62,15 @@ define i32 @main() {
 
 define i64 @skip(%Str %s, i64 %initial) {
 	%pos = alloca i64
-	%s.data = extractvalue %Str %s, 0
-	%s.len = extractvalue %Str %s, 1
 	store i64 %initial, ptr %pos
 	br label %test
 test:
 	%i = load i64, ptr %pos
+	%s.len = extractvalue %Str %s, 1
 	%inside = icmp ult i64 %i, %s.len
 	br i1 %inside, label %body, label %done
 body:
+	%s.data = extractvalue %Str %s, 0
 	%index = load i64, ptr %pos
 	%addr = getelementptr i8, ptr %s.data, i64 %index
 	%ch = load i8, ptr %addr
@@ -121,11 +121,11 @@ define i1 @push(
 	i8 %ch,
 ) {
 	; Preserve the buffer when there is no space left.
-	&if icmp uge i64 ~out.len, ~out.cap {
+	&if icmp uge i64 ~out/len, ~out/cap {
 		&ret false
 	}
-	~out.data[~out.len] = %ch
-	~out.len = add i64 ~out.len, 1
+	~out/data[~out/len] = %ch
+	~out/len = add i64 ~out/len, 1
 	&ret true
 }
 
@@ -134,8 +134,8 @@ define i32 @main() {
 entry:
 	~bytes: [1 x i8]
 	~buf: %Buffer = zeroinitializer
-	~buf.data = &~bytes[0]
-	~buf.cap = &sizeof([1 x i8])
+	~buf/data = &~bytes[0]
+	~buf/cap = &sizeof([1 x i8])
 	~ok: i1 =
 		@push(
 			&~buf,
@@ -229,4 +229,4 @@ lli build/promoted.ll
 echo "$?"
 ```
 
-Expect 2 for the scanner and 42 for the buffer. Inspect the scanner's promoted loop for a phi in place of the position slot. Buffers whose addresses escape need not be promoted. These checks cover the proposed LLVM output. The [plan](implementation.md) adds end-to-end expansion tests when the compiler exists.
+Expect 2 for the scanner and 42 for the buffer. Inspect the scanner's promoted loop for a phi in place of the position slot. Buffers whose addresses escape need not be promoted. To check the XLLC source blocks, save each in turn as `build/example.xlls` and run `build/xllc expand build/example.xlls -o build/example.ll` before the same LLVM checks.

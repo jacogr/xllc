@@ -32,8 +32,8 @@ define internal i1 @expect(i32 %expected) {
 ; The physical role can have a quoted name unrelated to the type.
 &builtin destroy
 define internal void @"release resource"(&ref %Alias ~object) {
-	@record(~object.digit)
-	~object.digit = 0
+	@record(~object/digit)
+	~object/digit = 0
 	&ret
 }
 
@@ -48,7 +48,7 @@ define internal void @release_box(&ref %Box(T) ~box) {
 ; The caller acquires responsibility for the fresh ordinary result.
 define internal &own %Resource @create(i32 %digit) {
 	~value: %Resource = zeroinitializer
-	~value.digit = %digit
+	~value/digit = %digit
 	&ret ~value
 }
 
@@ -72,7 +72,7 @@ define internal ?%Resource @plain(i1 %present) {
 	; Absence must not activate cleanup.
 	&if !%present { &none }
 	~r: %Resource = zeroinitializer
-	~r.digit = 6
+	~r/digit = 6
 	&ret ~r
 }
 

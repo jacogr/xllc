@@ -13,7 +13,6 @@ Read with the [extension design](extensions.md) and [implementation groups](impl
 |---|---|---|
 | `T %v` | SSA value of known LLVM type | Immutable SSA name |
 | `T ~v` | Independent shallow copy | Writable local |
-| `&unpack T %v` | Value with extracted fields | Ordinary value ABI |
 | `&in T ~v` | Borrowed address | Read-only object |
 | `&ref T ~v` | Borrowed address | Writable object |
 | `&own T ~v` | Transferred value | Callee owns from entry |
@@ -152,7 +151,7 @@ The native compiler supports [external slot lifetimes](language.md#external-slot
 ; Install an owner, recover it, or relocate between distinct slots.
 &init %destination[] = &move ~value
 ~removed = &extract %source[]
-&init ~items.data[~hole] = &extract ~items.data[~last]
+&init ~items/data[~hole] = &extract ~items/data[~last]
 ```
 
 These are independent examples. Resolve the destination before the source and each address once. The author guarantees available uninitialized destination storage, a live owned source for extraction, compatible layouts, valid lifetimes and independent slots. The compiler checks known access, types and transfer eligibility. Initialization invokes no old destructor. Ordinary values can initialize storage without acquiring ownership. Extraction leaves the old bytes logically dead and delivers an owner to a fresh binding, owning return or direct relocation. Defer arbitrary nested extractions. Preserve an independent temporary for a fallible producer targeting an arbitrary slot. On failure publish nothing. Keep the target valid during evaluation.
@@ -163,8 +162,8 @@ These are independent examples. Resolve the destination before the source and ea
 define internal !void @ownedarray.append(&ref %OwnedArray(T) ~items, &take T ~value) {
     ; Complete all fallible work before accepting the provisional resource.
     &try ~items.reserve(1)
-    &init ~items.data[~items.len] = &move ~value
-    ~items.len = add i64 ~items.len, 1
+    &init ~items/data[~items/len] = &move ~value
+    ~items/len = add i64 ~items/len, 1
     &ret
 }
 
@@ -172,11 +171,11 @@ define internal !void @ownedarray.append(&ref %OwnedArray(T) ~items, &take T ~va
 &generic T: %Destroy
 define internal &own ?T @ownedarray.pop(&ref %OwnedArray(T) ~items) {
     ; An empty collection transfers nothing.
-    &if icmp eq i64 ~items.len, 0 {
+    &if icmp eq i64 ~items/len, 0 {
         &none
     }
-    ~items.len = sub i64 ~items.len, 1
-    &ret &extract ~items.data[~items.len]
+    ~items/len = sub i64 ~items/len, 1
+    &ret &extract ~items/data[~items/len]
 }
 ```
 
@@ -206,11 +205,11 @@ Skip empty tails. Use an ordinary library `@memory.relocate` with checked or pro
 &generic T: %Clone + %Destroy
 define internal &own !%OwnedArray(T) @ownedarray.clone(&in %OwnedArray(T) ~source) {
     &own ~result: %OwnedArray(T) = zeroinitializer
-    &try ~result.reserve(~source.len)
+    &try ~result.reserve(~source/len)
     ; The ordinary destructor rolls back exactly this initialized prefix.
-    &while icmp ult i64 ~result.len, ~source.len {
-        &init ~result.data[~result.len] = &try ~source.data[~result.len].clone()
-        ~result.len = add i64 ~result.len, 1
+    &while icmp ult i64 ~result/len, ~source/len {
+        &init ~result/data[~result/len] = &try ~source/data[~result/len].clone()
+        ~result/len = add i64 ~result/len, 1
     }
     &ret &move ~result
 }

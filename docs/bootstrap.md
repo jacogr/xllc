@@ -5,8 +5,6 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Stage 1 bootstrap contract
 
-[Y1](syntax.md#delivery-and-gates) adds only the controlled paths, aggregate reads and enum references needed for the compiler source migration. Retain the current forms until cutover.
-
 The Python translator has one customer, the controlled source of the native Stage 2 compiler. Translate valid bootstrap programs correctly. The [language specification](language.md) describes the user-facing compiler. Python need not diagnose every violation of that specification or generalize beyond this subset.
 
 On macOS and Linux with glibc, use `src/xllc.xlls`. Its [guarded includes](inputs.md#host-guards) select the host platform before loading common code.
@@ -65,14 +63,14 @@ Compare observable call order and argument values for Python-built and native-bu
 | Area | Bootstrap source can rely on |
 |---|---|
 | Structure | One UTF-8 `.xlls` root with module-level includes, balanced logical statements and predictable headers. Use managed multiline lists and trailing commas according to the spec |
-| Types and signatures | Named `&type` fields, annotated pointers, fixed arrays, unbounded reference views, SSA and mutable parameters, `&ref` and `&unpack` |
-| Storage | Explicit declarations, assignments, snapshots, addresses, indexing, dereferencing and member access. Supply the annotations required to expand them |
+| Types and signatures | Named `&type` fields, annotated pointers, fixed arrays, unbounded reference views, SSA and mutable parameters, and `&ref` |
+| Storage | Explicit declarations, assignments, snapshots, addresses, indexing, dereferencing and member access. Use `~obj/field` for storage and `%obj/field` for typed SSA values. Give native instruction results an explicit annotation when needed. Use `[]` before selecting a pointee field |
 | Computation | Ordinary value-producing LLVM instructions, extended operands and nested materialization. No need for arithmetic opcode tables |
 | Control flow | Structured arms and loops, negation, break, continue, [`&try`](language.md#boolean-propagation) in `i1` functions, `&ret`, native `ret` and `unreachable`. Avoid hand-written branches, phi nodes, switches or exceptional control flow mixed with generated blocks |
-| Literals | Compile-time constants and enum members, byte characters, zero-terminated strings, slices and `&sizeof` on supported fixed-size types |
+| Literals | Compile-time constants (`&Array.Max`) and enum members (`&Type::Pointer`), byte characters, zero-terminated strings, slices and `&sizeof` on supported fixed-size types |
 | Calls | Known fixed-arity direct signatures with ordinary calling convention. Supply reference addresses explicitly. Use ordinary LLVM for other calls outside shorthand |
 
-Reserve `%xllc.` for generated locals, `xllc.` for generated labels and `@.xllc.` for generated globals in bootstrap input, including equivalent quoted names. Avoid clashes with explicit unpack names. Use deterministic per-function counters for locals and labels and a module counter for literals. Name every generated result, even a discarded non-void call. Python need not search arbitrary user IR for name collisions.
+Reserve `%xllc.` for generated locals, `xllc.` for generated labels and `@.xllc.` for generated globals in bootstrap input, including equivalent quoted names. Use deterministic per-function counters for locals and labels and a module counter for literals. Name every generated result, even a discarded non-void call. Python need not search arbitrary user IR for name collisions.
 
 ## Where the obligations differ
 

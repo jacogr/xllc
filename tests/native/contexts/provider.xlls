@@ -14,8 +14,8 @@ define !i64 @provider(&ref T ~item, i1 %ready) {
 ; An ordinary external target consumes the hidden pair and nested table.
 &generic T: %Destroy
 define void @drop_box(&ref %Box(T) ~box) {
-	~box.stride = &sizeof(T)
-	~box.alignment = &alignof(T)
-	~box.child.destroy()
+	~box/stride = &sizeof(T)
+	~box/alignment = &alignof(T)
+	~box/child.destroy()
 	&ret
 }

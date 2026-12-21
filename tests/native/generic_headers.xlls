@@ -19,19 +19,19 @@ define i64 @stride(%Pair %pair) {
 ; Erase a dependent application as a whole but keep the fixed field typed.
 define i32 @read_fixed(&ref %Map ~map) {
 	; Even a nested dependent application can pass to the bare base.
-	&if icmp ne i64 &(@stride(~map.nested)), 32 { &ret 1 }
-	&ret ~map.fixed.other[]
+	&if icmp ne i64 &(@stride(~map/nested)), 32 { &ret 1 }
+	&ret ~map/fixed/other[]
 }
 
 ; Return an applied header with the variables in the opposite order.
 &generic K, V
 define %Pair(V, K) @swap(&ref %Map(K, V) ~map) {
-	&ret ~map.pair
+	&ret ~map/pair
 }
 
-; Direct argument unpacking must restore the inner pointer annotation.
-define i32 @read(&unpack %Pair(i16, i32) %pair) {
-	&ret %pair.other[]
+; Direct field selection must restore the inner pointer annotation.
+define i32 @read(%Pair(i16, i32) %pair) {
+	&ret %pair/other[]
 }
 
 ; Infer the full inner application and measure its header, never its contents.
@@ -46,22 +46,21 @@ define i32 @main() {
 	~answer: i32 = 42
 	~slot: ptr(i32) = &~answer
 	~key: i16 = 7
-	~map.pair.items[1] = &~slot
-	~map.pair.other = &~key
-	~map.pair.next = &~map.pair
-	~map.fixed.other = &~answer
+	~map/pair/items[1] = &~slot
+	~map/pair/other = &~key
+	~map/pair/next = &~map/pair
+	~map/fixed/other = &~answer
 	; A concrete sibling survives direct reference erasure.
 	&if icmp ne i32 &(@read_fixed(&~map)), 42 { &ret 2 }
 	; A typed field can supply nested arguments without touching its contents.
-	&if icmp ne i64 &(@measure(&~map.nested)), 32 { &ret 3 }
+	&if icmp ne i64 &(@measure(&~map/nested)), 32 { &ret 3 }
 	; One application occupies exactly the same bytes as its base.
 	&if icmp ne i64 &sizeof(%Pair(i8, i16)), 32 { &ret 4 }
-	%copy = @swap(&~map)
 	; An explicit local application must agree with the substituted result.
-	&unpack %Pair(ptr(i32), i16) %copy
+	%copy: %Pair(ptr(i32), i16) = @swap(&~map)
 	; Recursive lookup must instantiate the next link one step at a time.
-	&if icmp ne i16 %copy.next[].other[], 7 { &ret 5 }
+	&if icmp ne i16 %copy/next[]/other[], 7 { &ret 5 }
 	; A counted pointer array preserves both element indirections.
-	&if icmp ne i32 ~map.pair.items[1][][], 42 { &ret 6 }
-	&ret @read(~map.fixed)
+	&if icmp ne i32 ~map/pair/items[1][][], 42 { &ret 6 }
+	&ret @read(~map/fixed)
 }

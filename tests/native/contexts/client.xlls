@@ -19,7 +19,7 @@ declare void @drop_box(&ref %Box(T))
 ; Rename the binder and propagate a nested failure through the slot.
 &generic V: %Read
 define internal !i64 @read_box(&in %Box(V) ~box, i1 %ready) {
-	&ret &try ~box.child.read(%ready)
+	&ret &try ~box/child.read(%ready)
 }
 
 &impl %Read for %Buffer
@@ -28,13 +28,13 @@ define internal !i64 @read_box(&in %Box(V) ~box, i1 %ready) {
 define internal !i64 @buffer.read(&in %Buffer ~buffer, i1 %ready) {
 	; The entire nested operation fails before any write.
 	&if !%ready { &fail }
-	&ret ~buffer.n
+	&ret ~buffer/n
 }
 
 ; One leaf mutation records each successful provider call.
 &builtin destroy
 define internal void @finish(&ref %Buffer ~buffer) {
-	~buffer.n = add i64 ~buffer.n, 1
+	~buffer/n = add i64 ~buffer/n, 1
 	&ret
 }
 
@@ -68,9 +68,9 @@ define i32 @main() {
 	~leaf: %Buffer = zeroinitializer
 	~inner: %Box(%Buffer) = zeroinitializer
 	~outer: %Box(%Box(%Buffer)) = zeroinitializer
-	~leaf.n = 41
-	~inner.child = &~leaf
-	~outer.child = &~inner
+	~leaf/n = 41
+	~inner/child = &~leaf
+	~outer/child = &~inner
 	~out: i64 = 99
 	%a = call i1 @run(ptr &~outer, ptr &~out, i1 true, i1 false)
 	%b = call i1 @run(ptr &~outer, ptr &~out, i1 false, i1 false)
@@ -79,28 +79,28 @@ define i32 @main() {
 	; A failed nested read must leave the output untouched.
 	&if icmp ne i64 ~out, 99 { &ret 2 }
 	; Failure exits before any destruction.
-	&if icmp ne i64 ~leaf.n, 41 { &ret 3 }
+	&if icmp ne i64 ~leaf/n, 41 { &ret 3 }
 	%c = call i1 @run(ptr &~outer, ptr &~out, i1 true, i1 true)
 	; A concrete context traverses both boxes.
 	&if !%c { &ret 4 }
 	; The saved result precedes the leaf write.
 	&if icmp ne i64 ~out, 41 { &ret 5 }
 	; The inner adapter recovers the leaf layout.
-	&if icmp ne i64 ~inner.stride, &sizeof(%Buffer) { &ret 6 }
+	&if icmp ne i64 ~inner/stride, &sizeof(%Buffer) { &ret 6 }
 	; The outer adapter recovers the header layout.
-	&if icmp ne i64 ~outer.stride, &sizeof(%Box(%Buffer)) { &ret 7 }
-	~inner.stride = 0
-	~outer.alignment = 0
+	&if icmp ne i64 ~outer/stride, &sizeof(%Box(%Buffer)) { &ret 7 }
+	~inner/stride = 0
+	~outer/alignment = 0
 	%d = call i1 @run(ptr &~outer, ptr &~out, i1 false, i1 true)
 	; Invocation-local contexts must work after prior failed invocations.
 	&if !%d { &ret 8 }
 	; The second read observes exactly one earlier destruction.
 	&if icmp ne i64 ~out, 42 { &ret 9 }
 	; Both successful operations reach the same mutable leaf.
-	&if icmp ne i64 ~leaf.n, 43 { &ret 10 }
+	&if icmp ne i64 ~leaf/n, 43 { &ret 10 }
 	; Dynamic size and alignment travel independently through both layers.
-	&if icmp ne i64 ~inner.stride, &sizeof(%Buffer) { &ret 11 }
+	&if icmp ne i64 ~inner/stride, &sizeof(%Buffer) { &ret 11 }
 	; The wrapper must use the target's header alignment.
-	&if icmp ne i64 ~outer.alignment, &alignof(%Box(%Buffer)) { &ret 12 }
+	&if icmp ne i64 ~outer/alignment, &alignof(%Box(%Buffer)) { &ret 12 }
 	&ret 0
 }

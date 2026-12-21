@@ -63,7 +63,7 @@ define private i1 @test.failure(&ref %Json ~json) {
 	; Allocate storage that must be released even on failure.
 	&try @json.object(&~json)
 	; An impossible size fails reservation before indexing the allocation.
-	~json.buffer.len = -1
+	~json/buffer/len = -1
 	&ret xor i1 &(@json.field.string(&~json, &s"key", &s"value")), true
 }
 
@@ -75,19 +75,19 @@ define i32 @main() {
 	; A partial document must never reach stdout.
 	&if !%failed { &ret 1 }
 	; Discard must leave the writer reusable.
-	&if icmp ne ptr ~json.buffer.data, null { &ret 2 }
+	&if icmp ne ptr ~json/buffer/data, null { &ret 2 }
 	~input: %Buffer = zeroinitializer
 	%read = @file.read(&"build/json-input.bin", &~input)
 	~ok: i1 = false
 	; Render only after the complete arbitrary byte sequence is available.
-	&if icmp eq i32 %read, &File.Ok {
+	&if icmp eq i32 %read, &File::Ok {
 		~ok = @test.document(&~json, @buffer.view(&~input), false)
 	}
 	@buffer.destroy(&~input)
 	; A second finish must not append a second newline.
 	&if ~ok { ~ok = xor i1 &(@json.finish(&~json)), true }
 	; Keep partial results private on every writer failure.
-	&if ~ok { ~ok = @file.write_all(1, @buffer.view(&~json.buffer)) }
+	&if ~ok { ~ok = @file.write_all(1, @buffer.view(&~json/buffer)) }
 	@json.destroy(&~json)
 	; Distinguish a failed render or write from a successful round trip.
 	&if !~ok { &ret 3 }

@@ -19,16 +19,16 @@ define i32 @main() {
 	; An unready receiver remains untouched.
 	&if @attempt(&~box, false) { &ret 1 }
 	; No automatic cleanup runs on the early exit.
-	&if icmp ne i64 ~box.count, 0 { &ret 2 }
+	&if icmp ne i64 ~box/count, 0 { &ret 2 }
 	; Infer the hidden layout through a generic caller.
 	&if !@attempt(&~box, true) { &ret 3 }
 	; A matching role takes precedence over the conventional method.
-	&if icmp ne i64 ~box.count, 4 { &ret 4 }
+	&if icmp ne i64 ~box/count, 4 { &ret 4 }
 	@box.destroy(&~box)
 	; The literal name bypasses role selection.
-	&if icmp ne i64 ~box.count, 104 { &ret 5 }
+	&if icmp ne i64 ~box/count, 104 { &ret 5 }
 	~cell.destroy()
 	; Resolve a concrete alias without importing a trait.
-	&if icmp ne i32 ~cell.n, 1 { &ret 6 }
+	&if icmp ne i32 ~cell/n, 1 { &ret 6 }
 	&ret 0
 }

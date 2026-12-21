@@ -10,7 +10,7 @@ define private i1 @check(&ref %Context ~ctx, &ref %ModuleEmitter ~parent) {
 	&try @module.prepare(&~ctx, &s"tests/run/scalar.xlls")
 	; Use the command's actual module assembly path.
 	&try @emit.module(&~ctx, &~parent)
-	&ref ~out: %Section = &~parent.output
+	&ref ~out: %Section = &~parent/output
 	~slot: i1 = false
 	~marker: i1 = false
 	~store: i1 = false
@@ -18,17 +18,17 @@ define private i1 @check(&ref %Context ~ctx, &ref %ModuleEmitter ~parent) {
 	~origins: [2 x i64]
 	~i: i64 = 0
 	; Look up each run by emitted offset so coalescing cannot hide a bad join.
-	&while icmp ult i64 ~i, ~out.len {
-		%offset = ~out.data[~i].offset
+	&while icmp ult i64 ~i, ~out/len {
+		%offset = ~out/data[~i]/offset
 		~i = add i64 ~i, 1
-		~end: i64 = ~out.bytes.len
+		~end: i64 = ~out/bytes/len
 		; Only the last run lacks a following start.
-		&if icmp ult i64 ~i, ~out.len { ~end = ~out.data[~i].offset }
-		%text = @str.slice(@buffer.view(&~out.bytes), %offset, ~end)
+		&if icmp ult i64 ~i, ~out/len { ~end = ~out/data[~i]/offset }
+		%text = @str.slice(@buffer.view(&~out/bytes), %offset, ~end)
 		~site: %Span
 		%kind = @section.lookup(&~out, %offset, &~site)
 		; Exact gaps retain the original instruction and indentation.
-		&if icmp eq i32 %kind, &Mapping.Exact {
+		&if icmp eq i32 %kind, &Mapping::Exact {
 			; The source marker must still follow the last hoisted slot.
 			&if @str.equal(%text, &s"%marker = add i32 19, 1\0A\09") {
 				; The last declaration was discovered much later than the marker.
@@ -38,8 +38,8 @@ define private i1 @check(&ref %Context ~ctx, &ref %ModuleEmitter ~parent) {
 			&continue
 		}
 		; Synthetic separators deliberately have no source span.
-		&if icmp ne i32 %kind, &Mapping.Generated { &continue }
-		%source = @span.bytes(&~ctx.sources, ~site)
+		&if icmp ne i32 %kind, &Mapping::Generated { &continue }
+		%source = @span.bytes(&~ctx/sources, ~site)
 		; An uninitialized declaration contributes only the hoisted instruction.
 		&if @str.equal(%source, &s"~copy: i32") { ~slot = true }
 		; The initialized declaration contributes separate allocation and store runs.
@@ -53,10 +53,10 @@ define private i1 @check(&ref %Context ~ctx, &ref %ModuleEmitter ~parent) {
 			&if !@str.equal(%source, &s"~n") { &continue }
 			; Generated names have the same origins as their individual loads.
 			&if icmp ult i64 ~uses, 2 {
-				~origins[~uses] = ~site.start
+				~origins[~uses] = ~site/start
 			} &else {
 				; The two replacements must replay in left-to-right order.
-				&try icmp eq i64 ~origins[&(sub i64 ~uses, 2)], ~site.start
+				&try icmp eq i64 ~origins[&(sub i64 ~uses, 2)], ~site/start
 			}
 			~uses = add i64 ~uses, 1
 		}

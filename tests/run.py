@@ -193,7 +193,7 @@ def erased_errors():
 		(b"%bad: T = add i32 1, 2", "cannot bind"),
 		(b"~a = ~b", "incompatible erased copy"),
 		(b"~tmp: T = zeroinitializer", "expected an erased storage source"),
-		(b"%bad = &~a.field", "cannot select a field"),
+		(b"%bad = &~a/field", "cannot select a field"),
 	):
 		# Each unsupported operation must fail in the translator.
 		try:
@@ -343,7 +343,7 @@ define void @probe(ptr %opaque) {
 		(b"~x = %raw", "missing initializer type"),
 		(b"&ref ~x = %opaque", "missing reference type"),
 		(b"~x = ~x", "unknown storage"),
-		(b"~x.field = true", "unknown storage"),
+		(b"~x/field = true", "unknown storage"),
 		(b"~x[0] = true", "unknown storage"),
 	):
 		# Later statements, raw operations and unknown path roots give no type.
@@ -499,7 +499,7 @@ def generic_collections():
 
 ; An erased data pointer has no element stride for indexing.
 define void @probe(&ref %Box ~box) {
-	~box.value[] = 0
+	~box/value[] = 0
 	&ret
 }
 """
@@ -613,7 +613,7 @@ def headers():
 	for arg in args:
 		# Equal pointer ABIs must not collapse distinct entry bindings.
 		modes.append(arg["mode"])
-	if modes != [b"&unpack", b"copy", b"&ref", b"&ref", b"ssa"]:
+	if modes != [b"ssa", b"copy", b"&ref", b"&ref", b"ssa"]:
 		# Later prologue generation depends on these source modes.
 		sys.exit(f"headers: wrong modes {modes}")
 	if args[2]["type"].element.source != b"ptr(%Node)" or args[2]["type"].llvm is not None:
@@ -686,7 +686,7 @@ def storage():
 	driver = runpy.run_path("bootstrap/xllc.py")
 	ir = driver["expand"](path.read_bytes())
 	for fragment in (b"%boxptr = getelementptr %Box,", b"getelementptr ptr, ptr %base, i32 1",
-			b"getelementptr i32, ptr %box.data, i32 %i"):
+			b"%xllc.1 = extractvalue %Box %box, 0", b"getelementptr i32, ptr %xllc.1, i32 %i"):
 		# Equal small indices produce the same result even with the wrong LLVM width.
 		if fragment not in ir:
 			# Identify the lost named address or index annotation.
@@ -1788,8 +1788,8 @@ def native_module():
 		'!0 = !{ptr @".xllc___\\2Eraw"}\n'
 	)
 	root.write_text(
-		"@forward = constant i32 &Code.Answer\n"
-		"%Pair = &type { bytes: [&Code.Answer x i8] }\n"
+		"@forward = constant i32 &Code::Answer\n"
+		"%Pair = &type { bytes: [&Code::Answer x i8] }\n"
 		'&include "child.xlls"\n'
 		"&const Code.Alias = 99\n"
 		"&enum Wide { Base = 99999999999999999999, Next }\n"
@@ -1831,8 +1831,8 @@ def native_functions():
 		"define void @plain(i8 %xllc_.1) { ret void }\n"
 		"define void @annotated(ptr(i8) %p) { ret void }\n"
 		"define internal void @copy(i32 ~n) { ret void }\n"
-		"define private void @fields(&unpack %Pair %xllc__) { ret void }\n"
-		"define void @body() { &unpack %xllc___\n bogus &(invalid) }\n"
+		"define private void @fields(%Pair %xllc__.pair) { ret void }\n"
+		"define void @body() { %xllc___.left = %xllc___/left\n bogus &(invalid) }\n"
 		"declare i32 @var(ptr, ...)\n"
 		"declare fastcc void @fast(i32)\n"
 		"declare void @attr(i8 signext %x)\n"
@@ -1845,15 +1845,14 @@ def native_functions():
 	for parameter, error in (
 		("i32 ~", b"invalid mutable parameter name"),
 		("&ref i8 ~9bad", b"invalid mutable parameter name"),
-		("i32 ~bad.field", b"misplaced parameter binding or directive"),
+		("i32 ~bad/field", b"misplaced parameter binding or directive"),
 		("i32 ~a i32 ~b", b"misplaced parameter binding or directive"),
 		("i32 %a &ref i8 ~b", b"misplaced parameter binding or directive"),
 		("ptr noundef byval(%Pair) align 8 %a i32 %b", b"misplaced parameter binding or directive"),
 		("i32 &ref i8 ~b", b"misplaced parameter binding or directive"),
-		("&ref &unpack %Pair ~x", b"expected parameter type"),
+		("&ref &ref %Pair ~x", b"expected parameter type"),
 		("&ref i8 %x", b"expected mutable reference binding"),
-		("&unpack i8 %x", b"expected named unpack type"),
-		("&unpack %Pair ~x", b"expected SSA unpack binding"),
+		("&in %Pair %x", b"expected input reference binding"),
 		("&ref [i8]", b"missing parameter binding"),
 		("..., i32", b"parameter after ellipsis"),
 	):
@@ -1901,15 +1900,15 @@ def native_resolve():
 		# LLVM preserves incomplete escapes in names, including a final backslash.
 		'%"a\\q" = type { i32 }\n%"b\\5C1z" = type { i32 }\n%"c\\5C" = type { i32 }\n'
 		'declare void @slashes(%"a\\5Cq", %"a\\\\q", %"b\\1z", %"c\\")\n'
-		"%Node = &type { next: ptr(%Link), bytes: [&Size.Count x ptr(%Raw)] }\n"
-		"declare { [&Size.Count x ptr(%Node)], ptr } @forward([&Size.Count x ptr(%Link)],\n"
+		"%Node = &type { next: ptr(%Link), bytes: [&Size::Count x ptr(%Raw)] }\n"
+		"declare { [&Size::Count x ptr(%Node)], ptr } @forward([&Size::Count x ptr(%Link)],\n"
 		"  &ref [&Length x i8], &ref [[&Length x i8]])\n"
 		# Compare the same nested children under packed, inline and counted wrappers.
-		"declare void @wrappers(<{ [&Size.Count x ptr(i8)] }>, <{ [004x ptr(i8)] }>,\n"
+		"declare void @wrappers(<{ [&Size::Count x ptr(i8)] }>, <{ [004x ptr(i8)] }>,\n"
 		"  { { [4 x ptr(i8)] } }, <{ [4 x ptr] }>, <{ [5 x ptr(i8)] }>,\n"
 		"  <4 x ptr(i8)>, [4 x ptr(i8)], { i8, i32 }, { i32, i8 })\n"
 		"declare void @compare(ptr, ptr(i8), ptr(ptr), ptr(ptr(i8)), i8, i32, %A, %B,\n"
-		"  { ptr }, { ptr(i8) }, <4 x i8>, <vscale x &Size.Count x i8>, opaque_native, float)\n"
+		"  { ptr }, { ptr(i8) }, <4 x i8>, <vscale x &Size::Count x i8>, opaque_native, float)\n"
 		'declare void @"P\\61ir"(%"Pair", %"P\\61ir", %0, %"0", %"\\30", %Quoted)\n'
 		'declare void @Pair(%Pair, %Pair, %0, %"0", %"0", %Quoted)\n'
 		'&include "resolve-child.xlls"\n'
@@ -2015,7 +2014,7 @@ def native_inspect():
 		"&const Width = 4\n"
 		'&include "inspect-child.xlls"\n'
 		'@data = global i8 0 ; %Ignored &type {}\n'
-		"define ptr(%Pair) @main(i8 %a, i32 ~n, &ref [i8] ~data, &unpack %Pair %p) {\n"
+		"define ptr(%Pair) @main(i8 %a, i32 ~n, &ref [i8] ~data, %Pair %p) {\n"
 		"  invalid &Missing\n}\n"
 	)
 	child.write_text(
@@ -2081,7 +2080,7 @@ def native_inspect():
 		f"  {root}:4:25  param ordinary i8 %a\n"
 		f"  {root}:4:32  param mutable i32 ~n\n"
 		f"  {root}:4:40  param &ref [i8] ~data\n"
-		f"  {root}:4:57  param &unpack %Pair %p\n"
+		f"  {root}:4:57  param ordinary %Pair %p\n"
 	)
 	result = inspect(root)
 	if result.returncode or result.stderr or result.stdout != expected.encode():
@@ -2099,7 +2098,7 @@ def native_inspect():
 			selected(child.read_bytes(), members[0]) != "Base = 8" or selected(child.read_bytes(), members[1], "name_range") != "Next" or
 			items[2]["rhs"] != "opaque" or [item["linkage"] for item in items[4:7]] != ["external", "internal", "private"] or
 			[item["storage"] for item in items[10:13]] != ["global", "alias", "ifunc"] or
-			[arg["mode"] for arg in items[-1]["parameters"]] != ["ordinary", "mutable", "&ref", "&unpack"] or
+			[arg["mode"] for arg in items[-1]["parameters"]] != ["ordinary", "mutable", "&ref", "ordinary"] or
 			not items[-1]["definition"] or items[-1]["linkage"] != "external"):
 		# Structured values must preserve the same modes, storage and member order.
 		sys.exit(f"unexpected JSON interfaces: {items}")
@@ -2408,12 +2407,12 @@ def native_expand_module():
 		return subprocess.run([build / "xllc", "expand", root, *args], env=env, capture_output=True, timeout=15)
 
 	# Revisit the parent and a metadata-only leaf without duplicating either one.
-	leaf.write_bytes(b'&include "root.xlls"\r\n!0 = !{i32 &Code.Next, i8 &Char.Semi, i1 &On, !"&Unknown"}\r\n; leaf')
+	leaf.write_bytes(b'&include "root.xlls"\r\n!0 = !{i32 &Code::Next, i8 &Char.Semi, i1 &On, !"&Unknown"}\r\n; leaf')
 	child.write_bytes(
 		b'%Node = &type { next: ptr(%Node), links: [&Width x ptr(i8)], ; &Unknown\r\n}\r\n'
 		b'&include "leaf.xlls"\r\n'
 		b'declare fastcc ptr(%Node) @external(ptr(i8) align &Align %xllc.arg.1, &ref [i8] ~data, ; keep\r\n)\r\n'
-		b'declare void @other(&unpack %Node %node, i8 ~b, &ref i32, ...)\r\n'
+		b'declare void @other(%Node %node, i8 ~b, &ref i32, ...)\r\n'
 		b'declare void @consume(ptr align &Align)\r\n'
 		b'declare void @adjacent(ptr(i8)nonnull %p, &ref [i8]nonnull ~q, ptr(i8)align &Align %r)\r\n'
 		b'declare void @compact([2xptr(i8)] %xs)\r\n'
@@ -2421,14 +2420,14 @@ def native_expand_module():
 		b'&enum Code { Base = 41, ; &Code.Next\r\nNext, }\r\n'
 		b'@last = constant i32 &Negative')
 	root.write_bytes(
-		b'@"&Code.Next" = constant i32 &Code.Next ; &Unknown\r\n'
+		b'@"&Code.Next" = constant i32 &Code::Next ; &Unknown\r\n'
 		b'&include "child.xlls"\r\n&include "leaf.xlls"\r\n'
 		b'&const Width = 2\r\n&const Align = 8\r\n&const On = true\r\n'
 		b"&const Char.Semi = ';'\r\n&const Negative = -1\r\n"
 		b'@text = constant [6 x i8] c"&Width"\r\n'
 		b'define void @count([&Width x i8] %v) { ret void }\r\n'
 		b'define void @caller(ptr %p) { call void @consume(ptr align &Align %p) ret void }\r\n'
-		b'define i32 @main() { ret i32 &Code.Next }\r\n; tail')
+		b'define i32 @main() { ret i32 &Code::Next }\r\n; tail')
 	expected = (
 		b'@"&Code.Next" = constant i32 42 ; &Unknown\r\n'
 		b'%Node = type { ptr, [2 x ptr] ; &Unknown\r\n}\r\n'
@@ -2455,13 +2454,13 @@ def native_expand_module():
 		sys.exit(f"native_expand_module: unexpected file output: {result}")
 	subprocess.run([llvm / "llvm-as", output, "-o", base / "module.bc"], check=True)
 
-	for use in (b"!1 = !{i32 &Code.NextExtra}", b"@missing = constant i32 &Code.NextExtra",
-			b"declare void @bad(ptr align &Code.NextExtra)", b"define i32 @bad() { ret i32 &Code.NextExtra }"):
+	for use in (b"!1 = !{i32 &Code::NextExtra}", b"@missing = constant i32 &Code::NextExtra",
+			b"declare void @bad(ptr align &Code::NextExtra)", b"define i32 @bad() { ret i32 &Code::NextExtra }"):
 		# The longer key must never resolve by matching a declared prefix.
 		leaf.write_bytes(b"; use site\n" + use)
 		result = expand("-o", output)
 		where = f"leaf.xlls:2:{use.index(b'&') + 1}: error[unknown_symbolic_literal]".encode()
-		if (result.returncode != 1 or result.stdout or where not in result.stderr or b"&Code.NextExtra" not in result.stderr
+		if (result.returncode != 1 or result.stdout or where not in result.stderr or b"&Code::NextExtra" not in result.stderr
 				or b"help:" not in result.stderr or output.read_bytes() != expected):
 			# Original file coordinates must survive substitution and nested inclusion.
 			sys.exit(f"native_expand_module: bad symbolic diagnostic: {result}")
@@ -2518,27 +2517,27 @@ def native_expand_bindings():
 		return subprocess.run([build / "xllc", "expand", source], capture_output=True, timeout=15)
 
 	result = expand(
-		b'define i32 @consume(i32 ~x, i32 %x, &ref [i8] ~data, &unpack %Pair %p) {\n'
+		b'define i32 @consume(i32 ~x, i32 %x, &ref [i8] ~data, %Pair %p) {\n'
 		b'"entry\\2Ename":\n'
-		b'  %q: ptr(i8) = freeze ptr %p.right\n'
-		b'  %raw.name = add i32 %x, %p.left\n'
+		b'  %p.right = %p/right\n  %q: ptr(i8) = freeze ptr %p.right\n'
+		b'  %raw.name = add i32 %x, %p/left\n'
 		b'  %sum = add i32 %raw.name, 1\n  ret i32 %sum\n}\n'
 		b'define i32 @main() {\n'
 		b'  %pair: %Pair = insertvalue %Pair zeroinitializer, i32 40, 0\n'
-		b'  &unpack %pair ; keep this comment\n'
+		b'  %right = %pair/right ; keep this comment\n'
 		b'  %r = call i32 @consume(i32 9, i32 1, ptr null, %Pair %pair)\n'
 		b'  ret i32 %r\n}\n'
-		b'define i32 @local(%Pair %p) {\n  %copy = freeze %Pair %p\n'
-		b'  &unpack %Pair %copy\n  ret i32 %copy.left\n}\n'
-		b'define i32 @quoted(&unpack %Pair %"a\\2Eb") { ret i32 %a.b.left }\n'
+		b'define i32 @local(%Pair %p) {\n  %copy: %Pair = freeze %Pair %p\n'
+		b'  ret i32 %copy/left\n}\n'
+		b'define i32 @quoted(%Pair %"a\\2Eb") { ret i32 %a.b/left }\n'
 		b'define i32 @forward(i1 %flag) {\n  br label %loop\nloop:\n'
 		b'  %a = phi i32 [ 0, %0 ], [ %later, %loop ]\n'
 		b'  %later: i32 = add i32 %a, 1\n  br i1 %flag, label %loop, label %exit\nexit:\n  ret i32 %later\n}\n')
 	entry = (b'"entry\\2Ename":\n  %xllc.1 = alloca i32\n\tstore i32 %xllc.arg.0, ptr %xllc.1\n'
-		b'\t%p.left = extractvalue %Pair %p, 0\n\t%p.right = extractvalue %Pair %p, 1\n\t%q = freeze ptr %p.right')
+		b'\t%p.right = extractvalue %Pair %p, 1\n  %q = freeze ptr %p.right')
 	if (result.returncode or result.stderr or entry not in result.stdout or result.stdout.count(b"alloca ") != 1
-			or result.stdout.count(b"store ") != 1 or b"%pair.right = extractvalue %Pair %pair, 1 ; keep" not in result.stdout
-			or b"%copy.left = extractvalue %Pair %copy, 0" not in result.stdout):
+			or result.stdout.count(b"store ") != 1 or b"%right = extractvalue %Pair %pair, 1 ; keep" not in result.stdout
+			or b"extractvalue %Pair %copy, 0" not in result.stdout):
 		# Direct references must not introduce slots or stores alongside the copied parameter.
 		sys.exit(f"native_expand_bindings: wrong entry or local extraction: {result}")
 	subprocess.run([llvm / "llvm-as", "-o", output], input=result.stdout, check=True)
@@ -2556,28 +2555,22 @@ def native_expand_bindings():
 			sys.exit(f"native_expand_bindings: wrong compact type {spelling!r}: {result}")
 	subprocess.run([llvm / "llvm-as", "-o", output], input=result.stdout, check=True)
 
-	for earlier, later in (
-		(b'%p.left = add i32 1, 2', b'&unpack %p'),
-		(b'&unpack %p', b'%"p\\2Eleft" = add i32 1, 2'),
-		(b'%p.left: i32 = add i32 1, 2', b'&unpack %p'),
-		(b'&unpack %p', b'%p.left: i32 = add i32 1, 2'),
-		(b'"p\\2Eright":', b'&unpack %p'),
-		(b'&unpack %p', b'"p\\2Eright":'),
-		(b'&unpack %p', b'&unpack %p')):
-		# Both definition orders share one diagnostic, even for multiple extracted fields.
-		result = expand(b'define void @bad(%Pair %p) {\n  ' + earlier + b'\n  ' + later + b'\n  ret void\n}')
-		if (result.returncode != 1 or result.stdout or result.stderr.count(b"error[") != 1
-				or b":4:3: error[unpack_conflict]" not in result.stderr or b":3:3: note:" not in result.stderr):
-			# Retain the first site even after the failed function has been discarded.
-			sys.exit(f"native_expand_bindings: wrong collision locations: {result}")
+	for first, second in (
+		(b'%p.left = add i32 1, 2', b'%x = %p/left'),
+		(b'%x = %p/left', b'%"p\\2Eleft" = add i32 1, 2'),
+		(b'%p.left: i32 = add i32 1, 2', b'%x = %p/left'),
+		(b'%x = %p/left', b'%p.left: i32 = add i32 1, 2')):
+		# Field selection must never reserve an LLVM spelling in either definition order.
+		result = expand(b'define i32 @coexist(%Pair %p) {\n  ' + first + b'\n  ' + second + b'\n  ret i32 %x\n}')
+		if result.returncode or result.stderr or result.stdout.count(b"%x = extractvalue %Pair %p, 0") != 1:
+			# Plain, annotated and escaped dotted names all remain independent.
+			sys.exit(f"native_expand_bindings: SSA name collision: {result}")
+		subprocess.run([llvm / "llvm-as", "-o", output], input=result.stdout, check=True)
 
 	for signature, body, code in (
-		(b'&unpack %Pair %p, i32 %p.left', b'', b'unpack_conflict'),
-		(b'i32 %p.left, &unpack %Pair %p', b'', b'unpack_conflict'),
-		(b'&unpack %Pair %p', b'"p\\2Eleft":', b'unpack_conflict'),
 		(b'i32 ~x, &ref i32 ~x', b'', b'duplicate_binding'),
-		(b'i32 %p', b'&unpack %Pair %p', b'unpack_type_mismatch'),
-		(b'', b'&unpack %unknown', b'missing_unpack_type'),
+		(b'i32 %p', b'%x = %p/left', b'invalid_field_base'),
+		(b'', b'%x = %unknown/left', b'unknown_ssa_type'),
 		(b'', b'%x: %Missing = freeze i32 0', b'unknown_named_type')):
 		# Distinguish invalid binding modes and unavailable structural information.
 		result = expand(b'define void @bad(' + signature + b') {\n' + body + b'\nret void\n}')
@@ -2674,7 +2667,7 @@ def native_expand_scalar():
 		(b"~x: i32 = ~x", b"unknown_binding"),
 		(b"~x: i32 = add i32 1, ~x", b"unknown_binding"),
 		(b"~x: ptr = &~x", b"unknown_binding"),
-		(b"~missing.field = ~rhs", b"unknown_binding"),
+		(b"~missing/field = ~rhs", b"unknown_binding"),
 		(b"~x: i32\n~x: i32 = ~missing", b"duplicate_binding"),
 		(b"~arg: i32", b"duplicate_binding"),
 		(b"~x: i32 = null", b"storage_type_mismatch"),
@@ -2691,7 +2684,7 @@ def native_expand_scalar():
 		(b"~x: i32\nbr label %next\nnext:", b"missing_terminator"),
 		(b"br label %next\n~x: i32\nnext:", b"native_region_mismatch"),
 		(b"~x: i32\nswitch i32 0, label %next []\nnext:", b"missing_terminator"),
-		(b"%v = add i32 1, ~arg.field", b"invalid_field_base"),
+		(b"%v = add i32 1, ~arg/field", b"invalid_field_base"),
 		(b"ret i32 ~arg[0]", b"invalid_index_base"),
 		(b"%x = phi i32 [ ~arg, %start ]", b"direct_operand_required")):
 		# Check both declaration orders and every way to read an unpublished binding.
@@ -2931,7 +2924,7 @@ def native_expand_fields():
 	source = build / "fields-missing.xlls"
 	names = ["z", "a", "m", "b", "c", "d", "e", "f", "g"]
 	layout = ", ".join(name + ": i32" for name in names)
-	text = "%Node = &type { " + layout + " }\ndefine i32 @bad(&ref %Node ~node) {\n ret i32 ~node.nope\n}\n"
+	text = "%Node = &type { " + layout + " }\ndefine i32 @bad(&ref %Node ~node) {\n ret i32 ~node/nope\n}\n"
 	source.write_text(text)
 	result = subprocess.run([driver, "expand", source], capture_output=True, timeout=10)
 	if result.returncode != 1 or result.stdout or ", ".join(names).encode() not in result.stderr:
@@ -2955,16 +2948,16 @@ def native_expand_fields():
 
 	source = build / "fields-negative.xlls"
 	for body, code in (
-		(b"ret i32 ~obj.next.value", b"missing_dereference"),
-		(b"ret i32 ~obj.next[].absent", b"unknown_field"),
-		(b"~obj.deep = %other", b"storage_type_mismatch"),
-		(b"%bad: ptr(ptr(i8)) = &~obj.next", b"storage_type_mismatch"),
-		(b"&ref ~bad: i32 = ~obj.value", b"invalid_reference_address"),
+		(b"ret i32 ~obj/next/value", b"missing_dereference"),
+		(b"ret i32 ~obj/next[]/absent", b"unknown_field"),
+		(b"~obj/deep = %other", b"storage_type_mismatch"),
+		(b"%bad: ptr(ptr(i8)) = &~obj/next", b"storage_type_mismatch"),
+		(b"&ref ~bad: i32 = ~obj/value", b"invalid_reference_address"),
 		(b"&ref ~bad: i32 = 1", b"invalid_reference_address"),
 		(b"&ref ~bad: i32", b"missing_reference_address"),
 		(b"&ref ~bad: i32 = &~bad", b"unknown_binding"),
-		(b"&ref ~obj: i32 = &~obj.value", b"duplicate_binding"),
-		(b"&ref ~x: i32 = &~obj.value\n br label %exit", b"unknown_branch_target")):
+		(b"&ref ~obj: i32 = &~obj/value", b"duplicate_binding"),
+		(b"&ref ~x: i32 = &~obj/value\n br label %exit", b"unknown_branch_target")):
 		# A failing path must discard all intermediate pointer loads and GEPs.
 		source.write_bytes(b"%N = &type { value: i32, next: ptr(%N), deep: ptr(ptr(i32)) }\n"
 			b"define i32 @bad(&ref %N ~obj, ptr(ptr(i8)) %other) {\n " + body + b"\n}\n")
@@ -3327,7 +3320,7 @@ define void @probe(ptr %opaque, i16 %small, i32 %wide, ptr(i16) %short) {
 	for statement, code, site in (
 		("~x = ~x", "unknown_binding", "~x"),
 		("~x = &~x", "unknown_binding", "~x"),
-		("~x.field = true", "unknown_binding", "~x"),
+		("~x/field = true", "unknown_binding", "~x"),
 		("~x[0] = 4", "unknown_binding", "~x"),
 		("~count = &Unknown.Count", "unknown_symbolic_literal", "&Unknown.Count"),
 		("~count: i64 = &Unknown.Count", "unknown_symbolic_literal", "&Unknown.Count"),
@@ -3472,19 +3465,19 @@ define void @f(i32 %i, ptr([4 x i32]) %ptr, ptr %opaque, &ref [i8] ~view, &ref T
 		("~x = &len(~slice)", "invalid_length_type", "&len(~slice)"),
 		("~x = &len(%ptr)", "invalid_length_type", "&len(%ptr)"),
 		("~x = &len(%opaque[])", "missing_element_annotation", "[]"),
-		("~x = &len(~n.rows[])", "invalid_dereference", "[]"),
-		("~x = &len(~n.rows[~missing])", "unknown_binding", "~missing"),
-		("~x = &len(~n.rows[%opaque])", "invalid_index_type", "%opaque"),
-		("~x = &len(~n.rows[i8 300])", "integer_literal_overflow", "300"),
-		("~x = &len(~n.rows[i64 %i])", "invalid_index_type", "%i"),
-		("~x = &sizeof(~n.rows[%raw])", "unknown_query_value", "%raw"),
-		("~x: &typeof(~n.rows[@effect()])", "invalid_query_operand", "@effect()"),
+		("~x = &len(~n/rows[])", "invalid_dereference", "[]"),
+		("~x = &len(~n/rows[~missing])", "unknown_binding", "~missing"),
+		("~x = &len(~n/rows[%opaque])", "invalid_index_type", "%opaque"),
+		("~x = &len(~n/rows[i8 300])", "integer_literal_overflow", "300"),
+		("~x = &len(~n/rows[i64 %i])", "invalid_index_type", "%i"),
+		("~x = &sizeof(~n/rows[%raw])", "unknown_query_value", "%raw"),
+		("~x: &typeof(~n/rows[@effect()])", "invalid_query_operand", "@effect()"),
 		("~x = &sizeof(@effect())", "invalid_query_operand", "@effect()"),
 		("~x = &alignof(~n.run())", "invalid_query_operand", "~n.run()"),
 		("~x: &typeof(&(add i32 1, 2))", "invalid_query_operand", "&(add i32 1, 2)"),
 		("~x: &typeof(~view)", "unbounded_array", "&typeof(~view)"),
 		("~x: [2 x &typeof(~item)]", "dynamic_member", "&typeof(~item)"),
-		("~x: &typeof(&~n.rows[0][0]) = &~n.rows", "storage_type_mismatch", "&~n.rows"),
+		("~x: &typeof(&~n/rows[0][0]) = &~n/rows", "storage_type_mismatch", "&~n/rows"),
 		("~x: &typeof(~n).rows", "invalid_typeof", "&typeof(~n).rows"),
 		("~x = &len", "invalid_len", "&len"),
 		("~x = &len([18446744073709551616 x i8])", "length_overflow", "&len([18446744073709551616 x i8])"),
@@ -4158,10 +4151,10 @@ define void @test(&in %Box ~b, &in [i32] ~a, ptr(&in i32) %p, ptr(ptr(i32)) %pp,
 			return error
 
 		for statement, code, location in (
-				("~b.n = 2", "readonly_store", "~b.n"),
+				("~b/n = 2", "readonly_store", "~b/n"),
 				("&alias %Input = ptr(&in i32)\n  ~alias: %Input = %p\n  ~alias[] = 1", "readonly_store", "~alias[]"),
-				("~b.p = null", "readonly_store", "~b.p"),
-				("~b.cells[1] = 3", "readonly_store", "~b.cells[1]"),
+				("~b/p = null", "readonly_store", "~b/p"),
+				("~b/cells[1] = 3", "readonly_store", "~b/cells[1]"),
 				("~a[0] = 3", "readonly_store", "~a[0]"),
 				("%pi[] = null", "readonly_store", "%pi[]"),
 				("%ip[][] = 4", "readonly_store", "%ip[][]"),
@@ -4171,25 +4164,25 @@ define void @test(&in %Box ~b, &in [i32] ~a, ptr(&in i32) %p, ptr(ptr(i32)) %pp,
 				("@take(~plain)", "argument_type_mismatch", "~plain"),
 				("@base(~items)", "argument_type_mismatch", "~items"),
 				("@erase(&~items)", "invalid_reference_argument", "&~items"),
-				("~items.data[][] = 3", "readonly_store", "~items.data[][]"),
+				("~items/data[][] = 3", "readonly_store", "~items/data[][]"),
 				("@legacy(%ip)", "argument_type_mismatch", "%ip"),
 				("@legacy(%p)", "argument_type_mismatch", "%p"),
 				("&ref ~alias: ptr = %ip", "storage_type_mismatch", "%ip"),
 				("&ref ~alias: i32 = %opaque", "readonly_reference", "%opaque"),
 				("&in ~alias = %p\n  ~alias = 2", "readonly_store", "~alias"),
-				("%q = &~b.n\n  @change(%q)", "invalid_reference_argument", "%q"),
-				("~q: &typeof(&~b.n) = %p\n  ~q[] = 1", "readonly_store", "~q[]"),
+				("%q = &~b/n\n  @change(%q)", "invalid_reference_argument", "%q"),
+				("~q: &typeof(&~b/n) = %p\n  ~q[] = 1", "readonly_store", "~q[]"),
 				("~q = @identity(%p)\n  ~q[] = 1", "readonly_store", "~q[]"),
 				('~q = &z"x"\n  ~q[] = 2', "readonly_store", "~q[]"),
 				('~q = &embed z"data"\n  @legacy(~q)', "argument_type_mismatch", "~q"),
-				('~s: %Text = &s"x"\n  &ref ~t: %Legacy = &~s\n  ~t.data[] = 1', "storage_type_mismatch", "&~s"),
-				('~s: %Text = &s"x"\n  &in ~t: %Legacy = &~s\n  ~t.data[] = 1', "storage_type_mismatch", "&~s"),
+				('~s: %Text = &s"x"\n  &ref ~t: %Legacy = &~s\n  ~t/data[] = 1', "storage_type_mismatch", "&~s"),
+				('~s: %Text = &s"x"\n  &in ~t: %Legacy = &~s\n  ~t/data[] = 1', "storage_type_mismatch", "&~s"),
 				('~s: %Text = &s"x"\n  @legacy(&~s)', "argument_type_mismatch", "&~s"),
 				("~w: %Wrapper\n  @legacy(&~w)", "argument_type_mismatch", "&~w"),
 				("~w: %Wrapper\n  &ref ~t: %Legacy = &~w", "storage_type_mismatch", "&~w"),
 				("~w: %Wrapper\n  &in ~t: %Legacy = &~w", "storage_type_mismatch", "&~w"),
 				("~xs: %Array(%Text)\n  @base(~xs)", "argument_type_mismatch", "~xs"),
-				('~s: %Text = &s"x"\n  ~s.data[] = 2', "readonly_store", "~s.data[]"),
+				('~s: %Text = &s"x"\n  ~s/data[] = 2', "readonly_store", "~s/data[]"),
 				('@byte(&z"x")', "invalid_reference_argument", '&z"x"'),
 				('&ref ~x: i8 = &z"x"', "readonly_reference", '&z"x"'),
 				('@bytes(@identity(&z"x"))', "argument_type_mismatch", '&z"x"')):
@@ -4778,12 +4771,12 @@ def native_owner_moves():
 	move = "~b = &move ~a\n"
 	for body, code, site, prior in (
 		(move + "~c = &move ~a", "use_after_move", "~a", "&move ~a"),
-		(move + "@read(~a.n)", "use_after_move", "~a", "&move ~a"),
-		(move + "~a.n = 1", "use_after_move", "~a", "&move ~a"),
+		(move + "@read(~a/n)", "use_after_move", "~a", "&move ~a"),
+		(move + "~a/n = 1", "use_after_move", "~a", "&move ~a"),
 		(move + "@see(&~a)", "use_after_move", "~a", "&move ~a"),
 		(move + "~a = zeroinitializer", "missing_acquisition", "zeroinitializer", None),
 		("~a = &move ~a", "live_owner_assignment", "~a", "~a"),
-		("~b = &move ~a.n", "invalid_move", "&move ~a.n", None),
+		("~b = &move ~a/n", "invalid_move", "&move ~a/n", None),
 		("~b = &move ~a[0]", "invalid_move", "&move ~a[0]", None),
 		("~b = &move ~p[]", "invalid_move", "&move ~p[]", None),
 		("~b = &move ~borrow", "not_owner", "~borrow", None),
@@ -4792,15 +4785,15 @@ def native_owner_moves():
 		("%b = &move ~a", "invalid_move_target", "&move ~a", None),
 		("&ret &move ~a", "invalid_move_target", "&move ~a", None),
 		("@use(&move ~a)", "invalid_move", "&move ~a", None),
-		("&ref ~field = &~a.n\n&defer @read(~field)\n" + move, "deferred_move", "&move ~a", "~field"),
-		("&ref ~field = &~a.n\n" + move + "@read(~field)", "use_after_move", "~field", "&move ~a"),
-		("&ref ~f: i32 = ptr(i32) &~a.n\n&defer @read(~f)\n" + move, "deferred_move", "&move ~a", "~f"),
-		("&ref ~f: i32 = ptr(i32) &~a.n\n" + move + "@read(~f)", "use_after_move", "~f", "&move ~a"),
-		("&ref ~f: i32 = ptr &~a.n\n&defer @read(~f)\n" + move, "deferred_move", "&move ~a", "~f"),
-		("&ref ~f: i32 = ptr &~a.n\n" + move + "@read(~f)", "use_after_move", "~f", "&move ~a"),
-		("&defer @read(~a.n)\n" + move, "deferred_move", "&move ~a", "~a"),
+		("&ref ~field = &~a/n\n&defer @read(~field)\n" + move, "deferred_move", "&move ~a", "~field"),
+		("&ref ~field = &~a/n\n" + move + "@read(~field)", "use_after_move", "~field", "&move ~a"),
+		("&ref ~f: i32 = ptr(i32) &~a/n\n&defer @read(~f)\n" + move, "deferred_move", "&move ~a", "~f"),
+		("&ref ~f: i32 = ptr(i32) &~a/n\n" + move + "@read(~f)", "use_after_move", "~f", "&move ~a"),
+		("&ref ~f: i32 = ptr &~a/n\n&defer @read(~f)\n" + move, "deferred_move", "&move ~a", "~f"),
+		("&ref ~f: i32 = ptr &~a/n\n" + move + "@read(~f)", "use_after_move", "~f", "&move ~a"),
+		("&defer @read(~a/n)\n" + move, "deferred_move", "&move ~a", "~a"),
 		("&defer @see(&~a)\n" + move, "deferred_move", "&move ~a", "~a"),
-		("&if %c { ~b = &move ~a }\n@read(~a.n)", "possibly_moved", "~a", "&move ~a"),
+		("&if %c { ~b = &move ~a }\n@read(~a/n)", "possibly_moved", "~a", "&move ~a"),
 		("&if %c { ~b = &move ~a }\n~a = @make()", "possibly_moved", "~a", "&move ~a"),
 		("&if %c { &ret } &else { ~b = &move ~a }\n@see(&~a)", "use_after_move", "~a", "&move ~a"),
 		("&while %c { ~b = &move ~a\n&break }\n@see(&~a)", "possibly_moved", "~a", "&move ~a"),
@@ -4860,20 +4853,20 @@ def native_owner_parameters():
 		(local + "&try @accept(@make())\n&ret\n}", "take_requires_move", "@make()", None),
 		(local + "@accept(&move ~a)\n&ret\n}", "unchecked_result", "@accept", None),
 		(local + "@pair(&move ~a, &move ~a)\n&ret\n}", "reserved_owner", "~a", "&move ~a"),
-		(local + "@observe(&move ~a, ~a.n)\n&ret\n}", "reserved_owner", "~a", "&move ~a"),
-		(local + "@borrow(&~a.n, &move ~a)\n&ret\n}", "borrowed_move", "&move ~a", "~a"),
-		(local + "~a.slots[@eat(&move ~a)] = 1\n&ret\n}", "borrowed_move", "&move ~a", "~a"),
-		(local + "~a.n = @eat(&move ~a)\n&ret\n}", "borrowed_move", "&move ~a", "~a"),
-		(local + "~a.n = &try @grab(&move ~a)\n&ret\n}", "borrowed_move", "&move ~a", "~a"),
-		(local + "&ref ~f = &~a.n\n~f = @eat(&move ~a)\n&ret\n}", "borrowed_move", "&move ~a", "~f"),
-		(local + "&ref ~f: i32 = ptr(i32) &~a.n\n~f = @id(&try @grab(&move ~a))\n&ret\n}", "borrowed_move", "&move ~a", "~f"),
-		(local + "~a.n = @id(@eat(&move ~a))\n&ret\n}", "borrowed_move", "&move ~a", "~a"),
+		(local + "@observe(&move ~a, ~a/n)\n&ret\n}", "reserved_owner", "~a", "&move ~a"),
+		(local + "@borrow(&~a/n, &move ~a)\n&ret\n}", "borrowed_move", "&move ~a", "~a"),
+		(local + "~a/slots[@eat(&move ~a)] = 1\n&ret\n}", "borrowed_move", "&move ~a", "~a"),
+		(local + "~a/n = @eat(&move ~a)\n&ret\n}", "borrowed_move", "&move ~a", "~a"),
+		(local + "~a/n = &try @grab(&move ~a)\n&ret\n}", "borrowed_move", "&move ~a", "~a"),
+		(local + "&ref ~f = &~a/n\n~f = @eat(&move ~a)\n&ret\n}", "borrowed_move", "&move ~a", "~f"),
+		(local + "&ref ~f: i32 = ptr(i32) &~a/n\n~f = @id(&try @grab(&move ~a))\n&ret\n}", "borrowed_move", "&move ~a", "~f"),
+		(local + "~a/n = @id(@eat(&move ~a))\n&ret\n}", "borrowed_move", "&move ~a", "~a"),
 		(local + "&defer @use(&move ~a)\n&ret\n}", "deferred_transfer", "&move ~a", None),
-		(local + "&try @accept(&move ~a)\n@read(~a.n)\n&ret\n}", "use_after_move", "~a", "&move ~a"),
-		(local + "&if @accept(&move ~a) { } &else { }\n@read(~a.n)\n&ret\n}", "possibly_moved", "~a", "&move ~a"),
-		(local + "&if @enter(&move ~a) { &ret } &else { @read(~a.n) }\n&ret\n}", "use_after_move", "~a", "&move ~a"),
+		(local + "&try @accept(&move ~a)\n@read(~a/n)\n&ret\n}", "use_after_move", "~a", "&move ~a"),
+		(local + "&if @accept(&move ~a) { } &else { }\n@read(~a/n)\n&ret\n}", "possibly_moved", "~a", "&move ~a"),
+		(local + "&if @enter(&move ~a) { &ret } &else { @read(~a/n) }\n&ret\n}", "use_after_move", "~a", "&move ~a"),
 		(take + "&ret\n}", "unconsumed_take", "&ret", "~r"),
-		(take + "~r.n = 1\n&fail\n}", "readonly_store", "~r.n", None),
+		(take + "~r/n = 1\n&fail\n}", "readonly_store", "~r/n", None),
 		(take + "@write(&~r)\n&fail\n}", "invalid_reference_argument", "&~r", None),
 		(take + "~a = &move ~r\n&fail\n}", "failure_after_take", "&fail", "&move ~r"),
 		(take + "@use(&move ~r)\n&try %ok\n&ret\n}", "failure_after_take", "&try", "&move ~r"),
@@ -4928,7 +4921,7 @@ def native_owner_slots():
 	params = "ptr(%R) %p, ptr(&in %R) %ro, &ref %R ~ref, &in %R ~in, &ref [%R] ~view, ptr(%Other) %q"
 	owner = "~r = @make()\n"
 	holder = "&own ~h: %Holder = zeroinitializer\n"
-	restore = (owner + "&own ~src: %Holder = zeroinitializer\n~src.data = &~r\n"
+	restore = (owner + "&own ~src: %Holder = zeroinitializer\n~src/data = &~r\n"
 		"&own ~dest: %Holder = zeroinitializer\n~prev = &move ~dest\n~dest = &move ~src\n")
 	for body, code, site in (
 		("&init %p = @make()", "invalid_lifetime_path", "&init %p"),
@@ -4944,10 +4937,10 @@ def native_owner_slots():
 		("~a = &extract ~view[0]", "managed_lifetime", "~view[0]"),
 		(owner + "&init ~r = @make()", "invalid_lifetime_path", "&init ~r"),
 		(owner + "~a = &extract ~r", "invalid_lifetime_path", "&extract ~r"),
-		(holder + "&init ~h.field = @make()", "invalid_lifetime_path", "&init ~h.field"),
-		(holder + "~a = &extract ~h.field", "invalid_lifetime_path", "&extract ~h.field"),
-		(holder + "&init ~h.inline[0] = @make()", "managed_lifetime", "~h.inline[0]"),
-		(holder + "%alias = &~h.field\n~a = &extract %alias[]", "managed_lifetime", "%alias[]"),
+		(holder + "&init ~h/field = @make()", "invalid_lifetime_path", "&init ~h/field"),
+		(holder + "~a = &extract ~h/field", "invalid_lifetime_path", "&extract ~h/field"),
+		(holder + "&init ~h/inline[0] = @make()", "managed_lifetime", "~h/inline[0]"),
+		(holder + "%alias = &~h/field\n~a = &extract %alias[]", "managed_lifetime", "%alias[]"),
 		(owner + "~alias = &~r\n&init ~alias[] = @make()", "managed_lifetime", "~alias[]"),
 		("%alias = &~ref\n&init %alias[] = @make()", "managed_lifetime", "%alias[]"),
 		("~alias = &~ref\n~a = &extract ~alias[]", "managed_lifetime", "~alias[]"),
@@ -4956,16 +4949,16 @@ def native_owner_slots():
 		(owner + "~a = &~r\n~b = &~a\n~x = &extract ~b[][]", "managed_lifetime", "~b[][]"),
 		("~a = &~ref\n%b = &~a\n&init %b[][] = @make()", "managed_lifetime", "%b[][]"),
 		(owner + "~a = %p\n~b = &~a\n~a = &~r\n~x = &extract ~b[][]", "managed_lifetime", "~b[][]"),
-		(owner + "~h: %Holder = zeroinitializer\n~h.data = &~r\n~x = &extract ~h.data[]", "managed_lifetime", "~h.data[]"),
-		("~h: %Holder = zeroinitializer\n&ref ~f = &~h.data\n~f = &~ref\n&init ~h.data[] = @make()", "managed_lifetime", "~h.data[]"),
+		(owner + "~h: %Holder = zeroinitializer\n~h/data = &~r\n~x = &extract ~h/data[]", "managed_lifetime", "~h/data[]"),
+		("~h: %Holder = zeroinitializer\n&ref ~f = &~h/data\n~f = &~ref\n&init ~h/data[] = @make()", "managed_lifetime", "~h/data[]"),
 		(owner + "~a = %p\n~i: i32 = 0\n&while icmp ult i32 ~i, 2 {\n~x = &extract ~a[]\n~a = &~r\n~i = add i32 ~i, 1\n}", "managed_lifetime", "~a[]"),
 		(owner + "~a = %p\n&while true {\n~x = &extract ~a[]\n~a = &~r\n&continue\n}", "managed_lifetime", "~a[]"),
 		("~a = %p\n&while true {\n&init ~a[] = @make()\n~a = &~ref\n&continue\n}", "managed_lifetime", "~a[]"),
 		(owner + "~a = %p\n~b = &~a\n&while true {\n~x = &extract ~b[][]\n~a = &~r\n}", "managed_lifetime", "~b[][]"),
-		(owner + "~h: %Holder = zeroinitializer\n~h.data = %p\n&while true {\n~x = &extract ~h.data[]\n~h.data = &~r\n}", "managed_lifetime", "~h.data[]"),
+		(owner + "~h: %Holder = zeroinitializer\n~h/data = %p\n&while true {\n~x = &extract ~h/data[]\n~h/data = &~r\n}", "managed_lifetime", "~h/data[]"),
 		(owner + "~a = %p\n&while true {\n~b = &~a[]\n~x = &extract ~b[]\n~a = &~r\n}", "managed_lifetime", "~b[]"),
-		(restore + "~x = &extract ~dest.data[]", "managed_lifetime", "~dest.data[]"),
-		(restore + "&init ~dest.data[] = @make()", "managed_lifetime", "~dest.data[]"),
+		(restore + "~x = &extract ~dest/data[]", "managed_lifetime", "~dest/data[]"),
+		(restore + "&init ~dest/data[] = @make()", "managed_lifetime", "~dest/data[]"),
 		("&init %q[] = &extract %p[]", "extraction_type_mismatch", "%p[]"),
 		("~a: %Other = &extract %p[]", "extraction_type_mismatch", "%p[]"),
 		("~a: %R = zeroinitializer\n~a = &extract %p[]", "invalid_extraction", "%p[]"),
@@ -4973,8 +4966,8 @@ def native_owner_slots():
 		("@use(&extract %p[])", "invalid_extraction", "&extract %p[]"),
 		("&ret &extract %p[]", "invalid_extraction", "%p[]"),
 		(owner + "&init %p[@eat(&move ~r)] = &move ~r", "use_after_move", "~r"),
-		(holder + "~a = &extract ~h.data[@consume(&move ~h)]", "borrowed_move", "&move ~h"),
-		(holder + "&init ~h.data[@consume(&move ~h)] = @make()", "borrowed_move", "&move ~h"),
+		(holder + "~a = &extract ~h/data[@consume(&move ~h)]", "borrowed_move", "&move ~h"),
+		(holder + "&init ~h/data[@consume(&move ~h)] = @make()", "borrowed_move", "&move ~h"),
 		(owner + "&init %p[] = ~r", "owned_copy", "~r"),
 		(owner + "&init %p[] = &move ~r\n@use(~r)", "use_after_move", "~r"),
 	):
@@ -5225,7 +5218,7 @@ def native_generic_headers():
 			sys.exit(f"native_generic_headers: unexpected layout for {header!r}")
 	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True)
 	if subprocess.run([llvm / "lli", program], timeout=15).returncode != 42:
-		# The fixture exercises bare calls, recursive links and both unpack forms.
+		# The fixture exercises bare calls, recursive links and by-value field selection.
 		sys.exit("native_generic_headers: wrong instantiated field or stride")
 
 	inventory = report(subprocess.run([driver, "inspect", path, "--json"], capture_output=True, timeout=15), 0)
@@ -5247,7 +5240,7 @@ def native_generic_headers():
 		("declare void @bad(%Box(%Missing))", "unknown_named_type", "%Missing"),
 		("&generic U\n%Bad = &type { value: U }", "dynamic_member", "U"),
 		("&generic U\n%Bad = &type { value: [2 x U] }", "dynamic_member", "U"),
-		("define i32 @bad(&ref %Box ~b) { &ret ~b.data[] }", "missing_element_annotation", "[]"),
+		("define i32 @bad(&ref %Box ~b) { &ret ~b/data[] }", "missing_element_annotation", "[]"),
 		("declare void @sink(%Box(i8))\ndefine void @bad(%Box %x) {\n @sink(%x)\n ret void\n}",
 			"argument_type_mismatch", "%x"),
 		("declare void @sink(ptr(ptr(%Box)))\ndefine void @bad(ptr(ptr(%Box(i8))) %x) {\n @sink(%x)\n ret void\n}",
@@ -5657,7 +5650,7 @@ def native_check():
 			sys.exit(f"native_check: expected both function errors: {doc}")
 		check(2, b"invalid_input_count", inputs=())
 		check(2, b"unknown_option", inputs=("--unknown",))
-		source.write_bytes(b"%Node = &type { x: i32, y: i32 }\ndefine i32 @f(&ref %Node ~node) {\n ret i32 ~node.nope\n}\n")
+		source.write_bytes(b"%Node = &type { x: i32, y: i32 }\ndefine i32 @f(&ref %Node ~node) {\n ret i32 ~node/nope\n}\n")
 		error = check(1, b"unknown_field", b"x, y")
 		if (error["data"] != {"type": "%Node", "field": "nope", "available": ["x", "y"]} or
 				selected(source.read_bytes(), error["location"]) != "nope" or
@@ -5857,8 +5850,7 @@ define %Bytes @get() { &ret &embed s"alias" }
 &include "nested/leaf.xlls"
 ; A managed call argument must preserve the complete binary slice.
 define i64 @length(%Bytes %bytes) {
-	&unpack %Bytes %bytes
-	&ret %bytes.len
+	&ret %bytes/len
 }
 ; Compare addresses across functions, global initializers and local values.
 define i32 @main() {
@@ -5866,28 +5858,25 @@ define i32 @main() {
 	~ptr: ptr(i8) = &embed z"nested/alias"
 	~empty: ptr(i8) = &embed z"nested/empty"
 	%p = load ptr, ptr @pointer
-	%a = load %Bytes, ptr @slice
-	%b = call %Bytes @get()
-	%e = load %Bytes, ptr @empty
-	&unpack %Bytes %a
-	&unpack %Bytes %b
-	&unpack %Bytes %e
+	%a: %Bytes = load %Bytes, ptr @slice
+	%b: %Bytes = call %Bytes @get()
+	%e: %Bytes = load %Bytes, ptr @empty
 	; A slice includes every payload byte, including the initial zero.
-	&if icmp ne i64 ~data.len, 256 { &ret 1 }
+	&if icmp ne i64 ~data/len, 256 { &ret 1 }
 	; Pointer and slice forms must share the same first byte.
-	&if icmp ne ptr ~data.data, ~ptr { &ret 2 }
+	&if icmp ne ptr ~data/data, ~ptr { &ret 2 }
 	; Both globals use the same snapshot.
-	&if icmp ne ptr %a.data, %p { &ret 3 }
+	&if icmp ne ptr %a/data, %p { &ret 3 }
 	; Check direct and raw returns across the include boundary.
-	&if icmp ne ptr %b.data, &(call ptr @raw()) { &ret 4 }
+	&if icmp ne ptr %b/data, &(call ptr @raw()) { &ret 4 }
 	; The root and included function must agree.
-	&if icmp ne ptr ~ptr, %b.data { &ret 5 }
+	&if icmp ne ptr ~ptr, %b/data { &ret 5 }
 	; The last non-ASCII byte must survive LLVM escaping.
 	&if icmp ne i8 ~ptr[255], -1 { &ret 6 }
 	; Termination occurs immediately after the physical payload.
 	&if icmp ne i8 ~ptr[256], 0 { &ret 7 }
 	; Empty assets have no logical payload.
-	&if icmp ne i64 %e.len, 0 { &ret 8 }
+	&if icmp ne i64 %e/len, 0 { &ret 8 }
 	; The empty backing still has a readable terminator.
 	&if icmp ne i8 ~empty[], 0 { &ret 9 }
 	; Use the default slice as a contextual call argument.
@@ -5952,7 +5941,7 @@ define i32 @main() {
   %n = &len(&File.Data)
   ; Check a named SSA result against the extent consumed by the type parser.
   ~packet: %Packet
-  &if icmp ne i64 %n, &len(~packet.data) { &ret 1 }
+  &if icmp ne i64 %n, &len(~packet/data) { &ret 1 }
   ; The inline UTF-8 bytes and the authored trailing zero count independently.
   &if icmp ne i64 &len(&Inline), 3 { &ret 2 }
   &ret 0
@@ -6066,7 +6055,7 @@ def native_named_bytes():
 @inline = private constant %Bytes &Inline
 @pointer = private constant ptr &Pointer
 @empty = private constant ptr &Empty
-@counts = private constant [&Size x i8] [i8 &Char, i8 &Code.First, i8 &Code.Second]
+@counts = private constant [&Size x i8] [i8 &Char, i8 &Code::First, i8 &Code::Second]
 ; The global, this function and the direct embed must agree.
 define ptr @address() { &ret &File.Z }
 ; The slice is supplied in the named return type context.
@@ -6079,26 +6068,22 @@ define %Bytes @text() { &ret &Inline }
 define i32 @main() {
 	~direct: ptr(i8) = &embed z"nested/data"
 	~named: %Bytes = &File.Data
-	%a = load %Bytes, ptr @global
-	%b = call %Bytes @bytes()
-	%i = load %Bytes, ptr @inline
-	%j = call %Bytes @text()
-	&unpack %Bytes %a
-	&unpack %Bytes %b
-	&unpack %Bytes %i
-	&unpack %Bytes %j
+	%a: %Bytes = load %Bytes, ptr @global
+	%b: %Bytes = call %Bytes @bytes()
+	%i: %Bytes = load %Bytes, ptr @inline
+	%j: %Bytes = call %Bytes @text()
 	; Named and direct representations of the same input share one object.
 	&if icmp ne ptr ~direct, &(call ptr @address()) { &ret 1 }
 	; The file-backed global also uses the shared object.
-	&if icmp ne ptr %a.data, ~direct { &ret 2 }
+	&if icmp ne ptr %a/data, ~direct { &ret 2 }
 	; Dot aliases have no independent storage.
-	&if icmp ne ptr %b.data, ~named.data { &ret 3 }
+	&if icmp ne ptr %b/data, ~named/data { &ret 3 }
 	; The internal zero counts toward the logical length.
-	&if icmp ne i64 ~named.len, 3 { &ret 4 }
+	&if icmp ne i64 ~named/len, 3 { &ret 4 }
 	; A named inline constant owns one backing across workers.
-	&if icmp ne ptr %i.data, %j.data { &ret 5 }
+	&if icmp ne ptr %i/data, %j/data { &ret 5 }
 	; Escaped quote, backslash and high byte each count once.
-	&if icmp ne i64 %i.len, 5 { &ret 6 }
+	&if icmp ne i64 %i/len, 5 { &ret 6 }
 	&ret 0
 }
 ''')

@@ -58,9 +58,9 @@ define private i32 @test.child(ptr(ptr) %argv) {
 		&ret 127
 	}
 	~record: %Process.Launch
-	~record.magic = &Process.Magic
-	~record.operation = &ProcessOp.Exec
-	~record.error = &System.ENOENT
+	~record/magic = &Process.Magic
+	~record/operation = &ProcessOp::Exec
+	~record/error = &System.ENOENT
 	; An incomplete launch record is ordinary stderr.
 	&if icmp eq i32 &(@strcmp(%argv[1], &"short")), 0 {
 		@write(2, &~record, 7)
@@ -68,10 +68,10 @@ define private i32 @test.child(ptr(ptr) %argv) {
 	}
 	; A parent-only operation cannot describe a child launch failure.
 	&if icmp eq i32 &(@strcmp(%argv[1], &"operation")), 0 {
-		~record.operation = &ProcessOp.Wait
+		~record/operation = &ProcessOp::Wait
 	} &else {
 		; Zero is never a system error.
-		~record.error = 0
+		~record/error = 0
 	}
 	@write(2, &~record, &sizeof(%Process.Launch))
 	&ret 127
@@ -80,13 +80,13 @@ define private i32 @test.child(ptr(ptr) %argv) {
 ; Verify the entire captured binary sequence, including both interior zero runs.
 define private i1 @test.capture(&ref %Process.Result ~result) {
 	; A successful tool has no failing operation.
-	&try icmp eq i32 ~result.kind, &Process.Exited
+	&try icmp eq i32 ~result/kind, &Process::Exited
 	; Detect any child-side argument or redirection failure.
-	&try icmp eq i32 ~result.code, 0
+	&try icmp eq i32 ~result/code, 0
 	; Reusing a prior failure result must clear its operation.
-	&try icmp eq i32 ~result.operation, &ProcessOp.None
+	&try icmp eq i32 ~result/operation, &ProcessOp::None
 	; Bound the following reads and reject truncation or padding.
-	&try icmp eq i64 ~result.stderr.len, 8193
+	&try icmp eq i64 ~result/stderr/len, 8193
 	~i: i64 = 0
 	; Each full chunk contains distinct boundary markers.
 	&while icmp ult i64 ~i, 8192 {
@@ -94,10 +94,10 @@ define private i1 @test.capture(&ref %Process.Result ~result) {
 		%tail = select i1 &(icmp eq i64 %offset, 4095), i8 'z', i8 0
 		%want = select i1 &(icmp eq i64 %offset, 0), i8 'a', i8 %tail
 		; Check every captured byte independently of string conventions.
-		&try icmp eq i8 ~result.stderr.data[~i], %want
+		&try icmp eq i8 ~result/stderr/data[~i], %want
 		~i = add i64 ~i, 1
 	}
-	&ret icmp eq i8 ~result.stderr.data[8192], '!'
+	&ret icmp eq i8 ~result/stderr/data[8192], '!'
 }
 
 ; Check that malformed records retain both the ordinary exit code and their bytes.
@@ -107,40 +107,40 @@ define private i1 @test.ordinary(ptr %program, ptr %mode, i64 %length, i32 %fd, 
 	~args[1] = %mode
 	@process.run(&~args[0], %fd, %fd, &~result)
 	; One borrowed descriptor may back both input and output.
-	&try icmp eq i32 ~result.kind, &Process.Exited
+	&try icmp eq i32 ~result/kind, &Process::Exited
 	; An exit code alone is insufficient to identify a launch failure.
-	&try icmp eq i32 ~result.code, 127
-	&ret icmp eq i64 ~result.stderr.len, %length
+	&try icmp eq i32 ~result/code, 127
+	&ret icmp eq i64 ~result/stderr/len, %length
 }
 
 ; Inject a cleanup error without depending on a filesystem that fails close.
 define private i1 @test.cleanup(&ref %Process.Result ~result) {
 	@process.reset(&~result)
-	@process.fail(&~result, &ProcessOp.Close, 5)
+	@process.fail(&~result, &ProcessOp::Close, 5)
 	; A successful exit cannot hide a failed close.
-	&try icmp eq i32 ~result.kind, &Process.Failed
+	&try icmp eq i32 ~result/kind, &Process::Failed
 	; Retain the failed operation for the caller.
-	&try icmp eq i32 ~result.operation, &ProcessOp.Close
-	@process.fail(&~result, &ProcessOp.Close, 9)
+	&try icmp eq i32 ~result/operation, &ProcessOp::Close
+	@process.fail(&~result, &ProcessOp::Close, 9)
 	; Preserve the original errno across a second cleanup failure.
-	&try icmp eq i32 ~result.code, 5
+	&try icmp eq i32 ~result/code, 5
 	@process.reset(&~result)
-	~result.code = 1
-	@process.fail(&~result, &ProcessOp.Close, 5)
+	~result/code = 1
+	@process.fail(&~result, &ProcessOp::Close, 5)
 	; A rejection already has its own exit code and diagnostics.
-	&try icmp eq i32 ~result.kind, &Process.Exited
+	&try icmp eq i32 ~result/kind, &Process::Exited
 	; The code survives cleanup independently of the result kind.
-	&try icmp eq i32 ~result.code, 1
-	~result.kind = &Process.Signaled
-	~result.code = 15
-	@process.fail(&~result, &ProcessOp.Close, 5)
+	&try icmp eq i32 ~result/code, 1
+	~result/kind = &Process::Signaled
+	~result/code = 15
+	@process.fail(&~result, &ProcessOp::Close, 5)
 	; Keep the terminating signal when descriptor cleanup fails too.
-	&try icmp eq i32 ~result.kind, &Process.Signaled
+	&try icmp eq i32 ~result/kind, &Process::Signaled
 	; The close errno must not replace the signal number.
-	&try icmp eq i32 ~result.code, 15
+	&try icmp eq i32 ~result/code, 15
 	; Cleanup precedence must not suppress a genuine capture failure.
-	@process.fail(&~result, &ProcessOp.Read, 5)
-	&ret icmp eq i32 ~result.operation, &ProcessOp.Read
+	@process.fail(&~result, &ProcessOp::Read, 5)
+	&ret icmp eq i32 ~result/operation, &ProcessOp::Read
 }
 
 ; Exercise failures, reuse, redirection and complete binary capture on borrowed files.
@@ -155,13 +155,13 @@ define private i1 @test.run(ptr %program, ptr %in, ptr %out, &ref %Process.Resul
 	~args[2] = &"two words *"
 	@process.run(&~args[0], -1, %output, &~result)
 	; The parent rejects an invalid descriptor before acquiring a stream.
-	&try icmp eq i32 ~result.kind, &Process.Failed
+	&try icmp eq i32 ~result/kind, &Process::Failed
 	; The failing operation must identify the bad input.
-	&try icmp eq i32 ~result.operation, &ProcessOp.Input
+	&try icmp eq i32 ~result/operation, &ProcessOp::Input
 	; Preserve tool stderr even at the reserved child failure code.
 	&try @test.ordinary(%program, &"ordinary", 12, %input, &~result)
 	; Compare the actual bytes of the record-sized diagnostic.
-	&try @str.equal(@buffer.view(&~result.stderr), &s"not a record")
+	&try @str.equal(@buffer.view(&~result/stderr), &s"not a record")
 	; A truncated message cannot carry a system error.
 	&try @test.ordinary(%program, &"short", 7, %input, &~result)
 	; Reject a matching magic word with an invalid operation.
@@ -171,19 +171,19 @@ define private i1 @test.run(ptr %program, ptr %in, ptr %out, &ref %Process.Resul
 	~args[1] = &"signal"
 	@process.run(&~args[0], %input, %output, &~result)
 	; A signaled process has no exit code.
-	&try icmp eq i32 ~result.kind, &Process.Signaled
+	&try icmp eq i32 ~result/kind, &Process::Signaled
 	; Both hosts assign SIGTERM the value fifteen.
-	&try icmp eq i32 ~result.code, 15
+	&try icmp eq i32 ~result/code, 15
 	~args[0] = &"/nonexistent/xllc-v1a-missing"
 	@process.run(&~args[0], %input, %output, &~result)
 	; Only a complete validated record can turn 127 into a launch failure.
-	&try icmp eq i32 ~result.kind, &Process.Failed
+	&try icmp eq i32 ~result/kind, &Process::Failed
 	; The failed operation must be execvp rather than descriptor setup.
-	&try icmp eq i32 ~result.operation, &ProcessOp.Exec
+	&try icmp eq i32 ~result/operation, &ProcessOp::Exec
 	; The child's errno survives the parent wait and stream operations.
-	&try icmp eq i32 ~result.code, &System.ENOENT
+	&try icmp eq i32 ~result/code, &System.ENOENT
 	; The private protocol never escapes as tool stderr.
-	&try icmp eq i64 ~result.stderr.len, 0
+	&try icmp eq i64 ~result/stderr/len, 0
 	~args[0] = %program
 	~args[1] = &"copy"
 	; Both original descriptors remain valid after successful and failed launches.
@@ -268,7 +268,7 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	~low: i1 = false
 	; Exercise the swapped targets only after the original streams have closed.
 	&if %swapped { ~low = @test.low(%argv[0], &~result) }
-	@buffer.destroy(&~result.stderr)
+	@buffer.destroy(&~result/stderr)
 	; Separate a failed case from descriptor cleanup errors.
 	&if !%ok { &ret 3 }
 	; The first high slot must remain available after all captures.

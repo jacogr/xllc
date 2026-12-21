@@ -15,24 +15,23 @@ define void @change(ptr(i32) ~copy, &ref ptr(i32) ~slot, ptr(i32) %next) {
 }
 
 ; The extracted pointer keeps its element annotation across the parameter boundary.
-define i32 @read(&unpack %Box %box, i32 %i) {
-	ret i32 %box.data[%i]
+define i32 @read(%Box %box, i32 %i) {
+	ret i32 %box/data[%i]
 }
 
 ; Observe the first pointer and the entire table through the same address.
 define i32 @main() {
 	~box: %Box = zeroinitializer
-	~box.values[0] = 2
+	~box/values[0] = 2
 	%boxptr = &~box
-	%boxptr[].values[i32 1] = 10
-	~box.data = &~box.values[0]
+	%boxptr[]/values[i32 1] = 10
+	~box/data = &~box/values[0]
 	%packed = ~box
-	&unpack %packed
 
 	~other: i32 = 0
 	~table: [2 x ptr(i32)]
-	~table[0] = %packed.data
-	~table[1] = %packed.data
+	~table[0] = %packed/data
+	~table[1] = %packed/data
 	%base = &~table[0]
 	&ref ~first: ptr(i32) = %base
 	&ref ~args: [ptr(i32)] = %base

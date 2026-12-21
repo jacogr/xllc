@@ -14,51 +14,51 @@ define private i1 @test.token(&ref %Context ~ctx, &ref %Scanner ~scan, i32 %kind
 	; Observe each nested token instead of skipping an entire group.
 	&try @scanner.next(&~scan, &~token)
 	; Quoted identifiers and strings have distinct interpretation downstream.
-	&try icmp eq i32 ~token.kind, %kind
+	&try icmp eq i32 ~token/kind, %kind
 	; Opening and closing tokens expose the depth after the transition.
-	&try icmp eq i64 ~scan.depth, %depth
-	&ret @str.equal(@span.bytes(&~ctx.sources, ~token.span), %text)
+	&try icmp eq i64 ~scan/depth, %depth
+	&ret @str.equal(@span.bytes(&~ctx/sources, ~token/span), %text)
 }
 
 ; Inspect names and punctuation inside a body without parsing expressions.
 define private i1 @test.tokens(&ref %Context ~ctx, &ref %Scanner ~scan) {
 	; Observe a structural brace independently of the following label.
-	&try @test.token(&~ctx, &~scan, &Token.Open, 1, &s"{")
+	&try @test.token(&~ctx, &~scan, &Token::Open, 1, &s"{")
 	; A quoted label can contain a delimiter and a hex escape.
-	&try @test.token(&~ctx, &~scan, &Token.QuotedName, 1, &s"\22x\5C2E]\22")
+	&try @test.token(&~ctx, &~scan, &Token::QuotedName, 1, &s"\22x\5C2E]\22")
 	; The label terminator is separate from the quoted name.
-	&try @test.token(&~ctx, &~scan, &Token.Punctuation, 1, &s":")
+	&try @test.token(&~ctx, &~scan, &Token::Punctuation, 1, &s":")
 	; Opening a nested operand must not hide a local reference.
-	&try @test.token(&~ctx, &~scan, &Token.Open, 2, &s"(")
+	&try @test.token(&~ctx, &~scan, &Token::Open, 2, &s"(")
 	; A quoted local keeps its sigil and embedded punctuation.
-	&try @test.token(&~ctx, &~scan, &Token.QuotedName, 2, &s"%\22a,;\22")
+	&try @test.token(&~ctx, &~scan, &Token::QuotedName, 2, &s"%\22a,;\22")
 	; Preserve the wrapped operand sigil as a lexical fact.
-	&try @test.token(&~ctx, &~scan, &Token.Word, 2, &s"&")
+	&try @test.token(&~ctx, &~scan, &Token::Word, 2, &s"&")
 	; The operand's group raises depth a second time.
-	&try @test.token(&~ctx, &~scan, &Token.Open, 3, &s"(")
+	&try @test.token(&~ctx, &~scan, &Token::Open, 3, &s"(")
 	; A dotted operand remains one LLVM identifier.
-	&try @test.token(&~ctx, &~scan, &Token.Word, 3, &s"%nested.name")
+	&try @test.token(&~ctx, &~scan, &Token::Word, 3, &s"%nested.name")
 	; The inner close restores the enclosing operand depth.
-	&try @test.token(&~ctx, &~scan, &Token.Close, 2, &s")")
+	&try @test.token(&~ctx, &~scan, &Token::Close, 2, &s")")
 	; The outer close restores body depth.
-	&try @test.token(&~ctx, &~scan, &Token.Close, 1, &s")")
+	&try @test.token(&~ctx, &~scan, &Token::Close, 1, &s")")
 	; Multiline LLVM text hides apparent comments and closers.
-	&try @test.token(&~ctx, &~scan, &Token.String, 1, &s"\22;\0A}\22")
+	&try @test.token(&~ctx, &~scan, &Token::String, 1, &s"\22;\0A}\22")
 	; A byte slice and character can both contain lexical punctuation.
-	&try @test.token(&~ctx, &~scan, &Token.ByteString, 1, &s"&s\22,\22")
+	&try @test.token(&~ctx, &~scan, &Token::ByteString, 1, &s"&s\22,\22")
 	; A quoted semicolon cannot start a comment.
-	&try @test.token(&~ctx, &~scan, &Token.Character, 1, &s"';'")
+	&try @test.token(&~ctx, &~scan, &Token::Character, 1, &s"';'")
 	; A real comment owns the rest of the physical line.
-	&try @test.token(&~ctx, &~scan, &Token.Comment, 1, &s"; }")
+	&try @test.token(&~ctx, &~scan, &Token::Comment, 1, &s"; }")
 	; The newline is still visible inside the body.
-	&try @test.token(&~ctx, &~scan, &Token.Newline, 1, &s"\0A")
+	&try @test.token(&~ctx, &~scan, &Token::Newline, 1, &s"\0A")
 	; Only this closing brace terminates the balanced traversal.
-	&try @test.token(&~ctx, &~scan, &Token.Close, 0, &s"}")
+	&try @test.token(&~ctx, &~scan, &Token::Close, 0, &s"}")
 	; Adjacent switch brackets must not be absorbed into the label.
-	&try @test.token(&~ctx, &~scan, &Token.Word, 0, &s"%default")
+	&try @test.token(&~ctx, &~scan, &Token::Word, 0, &s"%default")
 	; An empty list still has two observable delimiters.
-	&try @test.token(&~ctx, &~scan, &Token.Open, 1, &s"[")
-	&ret @test.token(&~ctx, &~scan, &Token.Close, 0, &s"]")
+	&try @test.token(&~ctx, &~scan, &Token::Open, 1, &s"[")
+	&ret @test.token(&~ctx, &~scan, &Token::Close, 0, &s"]")
 }
 
 ; Split an independent subrange and preserve offsets into the original file.
@@ -67,14 +67,14 @@ define private i1 @test.elements(&ref %Context ~ctx, &ref %Scanner ~scan) {
 	; Ignore commas inside both the packed aggregate and nested array.
 	&try @scanner.element(&~scan, &~part)
 	; Internal whitespace stays verbatim.
-	&try @str.equal(@span.bytes(&~ctx.sources, ~part), &s"<{ i32, [2 x i8] }>")
+	&try @str.equal(@span.bytes(&~ctx/sources, ~part), &s"<{ i32, [2 x i8] }>")
 	; A quoted comma does not split a global name.
 	&try @scanner.element(&~scan, &~part)
 	; The leading sigil and both quotes belong to the element.
-	&try @str.equal(@span.bytes(&~ctx.sources, ~part), &s"@\22a,b\22")
+	&try @str.equal(@span.bytes(&~ctx/sources, ~part), &s"@\22a,b\22")
 	; A final comma followed by trivia does not add another element.
 	&try @scanner.element(&~scan, &~part)
-	&ret icmp eq i64 ~part.start, ~part.end
+	&ret icmp eq i64 ~part/start, ~part/end
 }
 
 ; Alternate raw traversal and logical statements using the same bounded cursor.
@@ -85,12 +85,12 @@ define private i1 @test.scan(&ref %Context ~ctx, &ref %Scanner ~scan) {
 	; Both assignment and comma continuations survive comment-only lines.
 	&try @scanner.statement(&~scan, &~part)
 	; Only outer trivia is trimmed from the logical statement.
-	&try @str.equal(@span.bytes(&~ctx.sources, ~part), &s"%x = ; a\0A\0Aadd i32 1,\0A; b\0A2")
+	&try @str.equal(@span.bytes(&~ctx/sources, ~part), &s"%x = ; a\0A\0Aadd i32 1,\0A; b\0A2")
 	; The next statement is a single balanced list.
 	&try @scanner.statement(&~scan, &~part)
-	~part.start = add i64 ~part.start, 1
-	~part.end = sub i64 ~part.end, 1
-	~list: %Scanner = @scanner.init(&~ctx.sources, &~ctx.diagnostics, ~part)
+	~part/start = add i64 ~part/start, 1
+	~part/end = sub i64 ~part/end, 1
+	~list: %Scanner = @scanner.init(&~ctx/sources, &~ctx/diagnostics, ~part)
 	%ok = @test.elements(&~ctx, &~list)
 	@scanner.destroy(&~list)
 	; Resume the parent only after releasing the independent subscan.
@@ -103,11 +103,11 @@ define private i1 @test.scan(&ref %Context ~ctx, &ref %Scanner ~scan) {
 define i32 @main() {
 	~ctx: %Context = zeroinitializer
 	~range: %Span = zeroinitializer
-	%status = @sources.load(&~ctx.sources, &~ctx.inputs, &s"build/scan.xlls", zeroinitializer, &~range.file)
+	%status = @sources.load(&~ctx/sources, &~ctx/inputs, &s"build/scan.xlls", zeroinitializer, &~range/file)
 	; Infrastructure failures must not look like the expected syntax error.
-	&if icmp ne i32 %status, &File.Ok { &ret @context.finish(&~ctx, 2) }
-	~range.end = ~ctx.sources.data[0].bytes.len
-	~scan: %Scanner = @scanner.init(&~ctx.sources, &~ctx.diagnostics, ~range)
+	&if icmp ne i32 %status, &File::Ok { &ret @context.finish(&~ctx, 2) }
+	~range/end = ~ctx/sources/data[0]/bytes/len
+	~scan: %Scanner = @scanner.init(&~ctx/sources, &~ctx/diagnostics, ~range)
 	%ok = @test.scan(&~ctx, &~scan)
 	@scanner.destroy(&~scan)
 	%result = @context.finish(&~ctx, 0)

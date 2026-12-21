@@ -14,7 +14,7 @@ define internal !%Token @read_token(&ref i32 ~calls, i32 %limit) {
 	; Count the failing call and leave publication to the caller.
 	&if icmp ugt i32 ~calls, %limit { &fail }
 	~token: %Token = zeroinitializer
-	~token.value = 42
+	~token/value = 42
 	&ret ~token
 }
 
@@ -53,10 +53,9 @@ define internal !i32 @run(&ref i32 ~calls, &ref %Token ~target, i32 %limit, i1 %
 	}
 	~local: %Token = &try @forward(&~calls, %limit)
 	%result = &try @forward(&~calls, %limit)
-	&unpack %result
 	; Both the annotated local and inferred SSA retain their field types.
-	&if icmp ne i32 ~local.value, %result.value { &fail }
-	&ret %result.value
+	&if icmp ne i32 ~local/value, %result/value { &fail }
+	&ret %result/value
 }
 
 ; Call the physical interfaces so the test observes status and output separately.
@@ -64,7 +63,7 @@ define i32 @main() {
 	~calls: i32 = 0
 	~out: i32 = 91
 	~target: %Token = zeroinitializer
-	~target.value = 73
+	~target/value = 73
 	%blocked = call i1 @run(ptr &~out, ptr &~calls, ptr &~target, i32 4, i1 true)
 	; Void propagation returns before evaluating any subsequent calls.
 	&if %blocked { &ret 1 }
@@ -76,14 +75,14 @@ define i32 @main() {
 	; Neither the inferred locals nor the failed call re-evaluate arguments.
 	&if icmp ne i32 ~calls, 1 { &ret 4 }
 	; Failure cannot publish the result into existing storage.
-	&if icmp ne i32 ~target.value, 73 { &ret 5 }
+	&if icmp ne i32 ~target/value, 73 { &ret 5 }
 	; The enclosing output is also independent.
 	&if icmp ne i32 ~out, 91 { &ret 6 }
 	%partial = call i1 @forward(ptr &~target, ptr &~calls, i32 0)
 	; Direct return propagation must preserve the caller's sentinel.
 	&if %partial { &ret 7 }
 	; Even a callee that dirties its output may not change the target.
-	&if icmp ne i32 ~target.value, 73 { &ret 8 }
+	&if icmp ne i32 ~target/value, 73 { &ret 8 }
 	~calls = 0
 	%success = call i1 @run(ptr &~out, ptr &~calls, ptr &~target, i32 4, i1 false)
 	; A successful retry visits both iterations and both result bindings.
@@ -91,6 +90,6 @@ define i32 @main() {
 	; Inference and load placement cannot duplicate producer calls.
 	&if icmp ne i32 ~calls, 4 { &ret 10 }
 	; The successful loop assignment updates the existing target.
-	&if icmp ne i32 ~target.value, 42 { &ret 11 }
+	&if icmp ne i32 ~target/value, 42 { &ret 11 }
 	&ret ~out
 }

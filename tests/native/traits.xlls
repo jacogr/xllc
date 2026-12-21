@@ -34,15 +34,15 @@ define i32 @main() {
 	~a: %Box = zeroinitializer
 	~b: %Alias = zeroinitializer
 	~out: i64 = 99
-	~a.n = 42
+	~a/n = 42
 	; A direct physical call stays literal even with an override.
 	&if icmp ne i64 &(@box.hash(&~a)), 5 { &ret 1 }
 	%bad = call i1 @run(ptr &~a, ptr &~b, ptr &~out, i1 true)
 	; Mixed address and value operands must compare the original fields.
 	&if %bad { &ret 2 }
 	; An early failure must leave the receiver untouched.
-	&if icmp ne i64 ~a.n, 42 { &ret 3 }
-	~b.n = 42
+	&if icmp ne i64 ~a/n, 42 { &ret 3 }
+	~b/n = 42
 	%failed = call i1 @run(ptr &~a, ptr &~b, ptr &~out, i1 false)
 	; A failing slot must propagate its status without destruction.
 	&if %failed { &ret 4 }
@@ -54,6 +54,6 @@ define i32 @main() {
 	; The payload must survive the subsequent mutation.
 	&if icmp ne i64 ~out, 42 { &ret 7 }
 	; The derived slot must write back through the original address.
-	&if icmp ne i64 ~a.n, 43 { &ret 8 }
+	&if icmp ne i64 ~a/n, 43 { &ret 8 }
 	&ret 0
 }

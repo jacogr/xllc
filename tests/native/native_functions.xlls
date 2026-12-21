@@ -12,73 +12,73 @@
 
 ; Verify bindings after later declarations have grown the module and reused scratch.
 define private i1 @test.interfaces(&ref %Context ~ctx) {
-	~ext: ptr(%Function) = @module.find_function(&~ctx.module, &s"@ext")
+	~ext: ptr(%Function) = @module.find_function(&~ctx/module, &s"@ext")
 	; An unnamed named type, a pointer and a nested aggregate are three arguments.
 	&try icmp ne ptr ~ext, null
 	; No declaration should acquire an entry block.
-	&if or i1 ~ext[].definition, ~ext[].prologue { &ret false }
+	&if or i1 ~ext[]/definition, ~ext[]/prologue { &ret false }
 	; Missing linkage defaults to external even on a declaration.
-	&try @str.equal(~ext[].linkage, &s"external")
+	&try @str.equal(~ext[]/linkage, &s"external")
 	; Nested commas and the trailing separator add no slots.
-	&try icmp eq i64 ~ext[].count, 3
+	&try icmp eq i64 ~ext[]/count, 3
 	; An anonymous named type has no binding.
-	&try icmp eq i64 ~ext[].args[0].name.len, 0
+	&try icmp eq i64 ~ext[]/args[0]/name/len, 0
 	; Keep the type sigil on the ABI spelling.
-	&try @str.equal(~ext[].args[0].abi, &s"%Pair")
+	&try @str.equal(~ext[]/args[0]/abi, &s"%Pair")
 	; The ordinary argument borrows its inline descriptor.
-	&try icmp eq ptr ~ext[].args[1].expected, &~ext[].args[1].typ
+	&try icmp eq ptr ~ext[]/args[1]/expected, &~ext[]/args[1]/typ
 	; Compound ABI spellings survive subsequent result lowering.
-	&try @str.equal(~ext[].args[2].abi, &s"{ i8, ptr }")
+	&try @str.equal(~ext[]/args[2]/abi, &s"{ i8, ptr }")
 	; The return keeps the original annotation for inspection.
-	&try @str.equal(@span.bytes(&~ctx.sources, ~ext[].result.span), &s"{ ptr(i8), i32 }")
+	&try @str.equal(@span.bytes(&~ctx/sources, ~ext[]/result/span), &s"{ ptr(i8), i32 }")
 	; Calls use the independently lowered aggregate.
-	&try @str.equal(~ext[].result.llvm, &s"{ ptr, i32 }")
-	~refs: ptr(%Function) = @module.find_function(&~ctx.module, &s"@refs")
+	&try @str.equal(~ext[]/result/llvm, &s"{ ptr, i32 }")
+	~refs: ptr(%Function) = @module.find_function(&~ctx/module, &s"@refs")
 	; Both bindings need stable, distinct expectations.
 	&try icmp ne ptr ~refs, null
 	; Check bounds before taking aliases into the fixed array.
-	&try icmp eq i64 ~refs[].count, 2
-	&ref ~obj: %Parameter = &~refs[].args[0]
-	&ref ~view: %Parameter = &~refs[].args[1]
+	&try icmp eq i64 ~refs[]/count, 2
+	&ref ~obj: %Parameter = &~refs[]/args[0]
+	&ref ~view: %Parameter = &~refs[]/args[1]
 	; A mutable-looking reference name must not select copy semantics.
-	&try icmp eq i32 ~obj.mode, &Parameter.Reference
+	&try icmp eq i32 ~obj/mode, &Parameter::Reference
 	; Inspection retains the source binding.
-	&try @str.equal(~obj.name, &s"~p")
+	&try @str.equal(~obj/name, &s"~p")
 	; Object and view arguments emit identical LLVM operands.
-	&try @str.equal(~obj.abi, &s"ptr")
+	&try @str.equal(~obj/abi, &s"ptr")
 	; A view has no standalone value spelling to borrow.
-	&try @str.equal(~view.abi, &s"ptr")
+	&try @str.equal(~view/abi, &s"ptr")
 	; The object expectation is a pointer to the entire pointer slot.
-	&try icmp eq i32 ~obj.expected[].kind, &Type.Pointer
+	&try icmp eq i32 ~obj/expected[]/kind, &Type::Pointer
 	; The inner pointer retains its own annotation.
-	&try icmp eq ptr ~obj.expected[].children, &~obj.typ
+	&try icmp eq ptr ~obj/expected[]/children, &~obj/typ
 	; Check that this level really is a pointer.
-	&try icmp eq i32 ~obj.typ.kind, &Type.Pointer
+	&try icmp eq i32 ~obj/typ/kind, &Type::Pointer
 	; The view expectation instead points directly to its element.
-	&try icmp eq i32 ~view.expected[].kind, &Type.Pointer
+	&try icmp eq i32 ~view/expected[]/kind, &Type::Pointer
 	; Reference permission must preserve the view in the source record.
-	&try icmp eq i32 ~view.typ.kind, &Type.View
+	&try icmp eq i32 ~view/typ/kind, &Type::View
 	; A view never introduces another pointer level.
-	&try icmp eq ptr ~view.expected[].children, ~view.typ.children
-	&ret @str.equal(~view.expected[].children[].llvm, &s"i8")
+	&try icmp eq ptr ~view/expected[]/children, ~view/typ/children
+	&ret @str.equal(~view/expected[]/children[]/llvm, &s"i8")
 }
 
 ; Compare the three independent expansion decisions for each definition.
 define private i1 @test.flags(&ref %Context ~ctx, %Str %name, i1 %header, i1 %entry, i1 %body, i64 %depth) {
-	~fn: ptr(%Function) = @module.find_function(&~ctx.module, %name)
+	~fn: ptr(%Function) = @module.find_function(&~ctx/module, %name)
 	; Every fixture here is a fixed-arity definition.
 	&try icmp ne ptr ~fn, null
 	; Local linkage and managed modes never hide a callable function.
-	&try ~fn[].eligible
+	&try ~fn[]/eligible
 	; Definitions retain their original status.
-	&try ~fn[].definition
+	&try ~fn[]/definition
 	; A rewritten header need not force entry instructions.
-	&try icmp eq i1 ~fn[].header_rewrite, %header
+	&try icmp eq i1 ~fn[]/header_rewrite, %header
 	; A plain body can still require generated copies or extracts.
-	&try icmp eq i1 ~fn[].prologue, %entry
+	&try icmp eq i1 ~fn[]/prologue, %entry
 	; Header processing must leave body candidacy unchanged.
-	&try icmp eq i1 ~fn[].body_candidate, %body
-	&ret icmp eq i64 ~fn[].local_depth, %depth
+	&try icmp eq i1 ~fn[]/body_candidate, %body
+	&ret icmp eq i64 ~fn[]/local_depth, %depth
 }
 
 ; Check lexical facts together with the modes and linkage that produced them.
@@ -91,40 +91,40 @@ define private i1 @test.definitions(&ref %Context ~ctx) {
 	&try @test.flags(&~ctx, &s"@refs", true, false, false, 0)
 	; A mutable parameter still needs its slot with a plain body.
 	&try @test.flags(&~ctx, &s"@copy", true, true, false, 0)
-	; An unused extracted field still creates a conflicting dotted name.
-	&try @test.flags(&~ctx, &s"@fields", true, true, false, 3)
-	; An invalid expression stays opaque while local unpack reserves its prefix.
+	; A dotted parameter reserves the generated prefix without an entry copy.
+	&try @test.flags(&~ctx, &s"@fields", false, false, false, 3)
+	; An opaque expression can still contain a conflicting dotted SSA name.
 	&try @test.flags(&~ctx, &s"@body", false, false, true, 4)
-	~plain: ptr(%Function) = @module.find_function(&~ctx.module, &s"@plain")
-	~copy: ptr(%Function) = @module.find_function(&~ctx.module, &s"@copy")
-	~fields: ptr(%Function) = @module.find_function(&~ctx.module, &s"@fields")
+	~plain: ptr(%Function) = @module.find_function(&~ctx/module, &s"@plain")
+	~copy: ptr(%Function) = @module.find_function(&~ctx/module, &s"@copy")
+	~fields: ptr(%Function) = @module.find_function(&~ctx/module, &s"@fields")
 	; Definition status is independent of linkage.
-	&try @str.equal(~plain[].linkage, &s"external")
+	&try @str.equal(~plain[]/linkage, &s"external")
 	; The mutable copy belongs to an internal function.
-	&try @str.equal(~copy[].linkage, &s"internal")
+	&try @str.equal(~copy[]/linkage, &s"internal")
 	; A private helper remains in the same index.
-	&try @str.equal(~fields[].linkage, &s"private")
-	; Mutable copies and unpack both pass their original values.
-	&try icmp eq i32 ~copy[].args[0].mode, &Parameter.Mutable
+	&try @str.equal(~fields[]/linkage, &s"private")
+	; Mutable copies and ordinary parameters both pass their original values.
+	&try icmp eq i32 ~copy[]/args[0]/mode, &Parameter::Mutable
 	; The copy never takes a caller address.
-	&try icmp eq ptr ~copy[].args[0].expected, &~copy[].args[0].typ
-	; Extraction is explicit even when fields are unused.
-	&try icmp eq i32 ~fields[].args[0].mode, &Parameter.Unpack
-	&ret icmp eq ptr ~fields[].args[0].expected, &~fields[].args[0].typ
+	&try icmp eq ptr ~copy[]/args[0]/expected, &~copy[]/args[0]/typ
+	; A named aggregate parameter passes directly.
+	&try icmp eq i32 ~fields[]/args[0]/mode, &Parameter::Ordinary
+	&ret icmp eq ptr ~fields[]/args[0]/expected, &~fields[]/args[0]/typ
 }
 
 ; Unsupported native interfaces remain inspectable and unchanged.
 define private i1 @test.raw(&ref %Context ~ctx, %Str %name, i1 %variadic) {
-	~fn: ptr(%Function) = @module.find_function(&~ctx.module, %name)
+	~fn: ptr(%Function) = @module.find_function(&~ctx/module, %name)
 	; Lookup still includes the raw declaration.
 	&try icmp ne ptr ~fn, null
 	; Every case has one fixed argument regardless of attributes.
-	&try icmp eq i64 ~fn[].count, 1
+	&try icmp eq i64 ~fn[]/count, 1
 	; Variadic fallback specifically records the ellipsis.
-	&try icmp eq i1 ~fn[].variadic, %variadic
+	&try icmp eq i1 ~fn[]/variadic, %variadic
 	; None of these native headers should be rewritten.
-	&if ~fn[].header_rewrite { &ret false }
-	&ret xor i1 ~fn[].eligible, true
+	&if ~fn[]/header_rewrite { &ret false }
+	&ret xor i1 ~fn[]/eligible, true
 }
 
 ; Distinct statuses identify the failing group even in optimized native runs.
@@ -134,7 +134,7 @@ define i32 @main(i32 %argc, ptr %argv) {
 	; Separate malformed headers from the fixture used by optimized runs.
 	&if icmp eq i32 %argc, 2 { ~path = &s"build/functions-invalid.xlls" }
 	; Collect only a complete source graph.
-	&if !@include.load(&~ctx.inputs, &~ctx.sources, &~ctx.diagnostics, &~ctx.fragments, ~path) {
+	&if !@include.load(&~ctx/inputs, &~ctx/sources, &~ctx/diagnostics, &~ctx/fragments, ~path) {
 		&ret @context.finish(&~ctx, 2)
 	}
 	; Header errors retain their production diagnostics.

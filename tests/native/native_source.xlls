@@ -9,14 +9,13 @@
 ; Compare both coordinates for a zero-width cursor, including EOF.
 define private i1 @test.at(&ref %Sources ~files, i32 %file, i64 %offset, i64 %line, i64 %column) {
 	~cursor: %Span
-	~cursor.file = %file
-	~cursor.start = %offset
-	~cursor.end = %offset
+	~cursor/file = %file
+	~cursor/start = %offset
+	~cursor/end = %offset
 	%loc = @span.location(&~files, ~cursor)
-	&unpack %loc
 	; A correct column alone cannot distinguish consecutive empty lines.
-	&try icmp eq i64 %loc.line, %line
-	&ret icmp eq i64 %loc.column, %column
+	&try icmp eq i64 %loc/line, %line
+	&ret icmp eq i64 %loc/column, %column
 }
 
 ; Load a unique path from temporary storage that the caller immediately frees.
@@ -26,7 +25,7 @@ define private i1 @test.next(&ref %Sources ~files, &ref %Inputs ~inputs, &ref %B
 	; A one-byte suffix distinguishes the sixteen snapshots.
 	&try @buffer.append_byte(&~name, %letter)
 	~id: i32
-	&ret icmp eq i32 &(@sources.load(&~files, &~inputs, @buffer.view(&~name), zeroinitializer, &~id)), &File.Ok
+	&ret icmp eq i32 &(@sources.load(&~files, &~inputs, @buffer.view(&~name), zeroinitializer, &~id)), &File::Ok
 }
 
 ; Keep an early span and a borrowed view live across descriptor growth.
@@ -34,47 +33,47 @@ define private i1 @test.sources(&ref %Sources ~files, &ref %Inputs ~inputs) {
 	~id: i32 = -1
 	~binary: i64 = -1
 	; An opaque read must preserve arbitrary bytes without consuming a file ID.
-	&try icmp eq i32 &(@inputs.load(&~inputs, &s"build/source-binary", zeroinitializer, &~binary)), &File.Ok
+	&try icmp eq i32 &(@inputs.load(&~inputs, &s"build/source-binary", zeroinitializer, &~binary)), &File::Ok
 	; The first input is not the first source.
-	&try icmp eq i64 ~inputs.data[~binary].source, -1
+	&try icmp eq i64 ~inputs/data[~binary]/source, -1
 	; Neither decoding nor sentinel termination may change payload bytes.
-	&try @str.equal(~inputs.data[~binary].bytes, &s"\FF\00\FE\0A")
+	&try @str.equal(~inputs/data[~binary]/bytes, &s"\FF\00\FE\0A")
 	; No source metadata exists before the first registration.
-	&try icmp eq i64 ~files.len, 0
+	&try icmp eq i64 ~files/len, 0
 	; Empty input still has line one and an EOF at column one.
-	&try icmp eq i32 &(@sources.load(&~files, &~inputs, &s"build/source-empty", zeroinitializer, &~id)), &File.Ok
+	&try icmp eq i32 &(@sources.load(&~files, &~inputs, &s"build/source-empty", zeroinitializer, &~id)), &File::Ok
 	; The first descriptor has zero-based ID zero.
 	&try icmp eq i32 ~id, 0
 	; The only cursor in the empty file is its EOF.
 	&try @test.at(&~files, ~id, 0, 1, 1)
 
 	~request: %Span = zeroinitializer
-	~request.end = 1
+	~request/end = 1
 	~mixed: i64
 	; Read ahead without scanning or assigning a source ID.
-	&try icmp eq i32 &(@inputs.load(&~inputs, &s"build/source-mixed", ~request, &~mixed)), &File.Ok
-	%original = ~inputs.data[~mixed].bytes.data
-	~request.end = 2
+	&try icmp eq i32 &(@inputs.load(&~inputs, &s"build/source-mixed", ~request, &~mixed)), &File::Ok
+	%original = ~inputs/data[~mixed]/bytes/data
+	~request/end = 2
 	; The first inclusion promotes the same snapshot at a distinct site.
-	&try icmp eq i32 &(@sources.load(&~files, &~inputs, &s"build/source-mixed", ~request, &~id)), &File.Ok
+	&try icmp eq i32 &(@sources.load(&~files, &~inputs, &s"build/source-mixed", ~request, &~id)), &File::Ok
 	; Source numbering stays dense even when the input table has extra entries.
 	&try icmp eq i32 ~id, 1
 	; A duplicate cannot replace either first site.
-	&try icmp eq i32 &(@sources.load(&~files, &~inputs, &s"build/source-mixed", zeroinitializer, &~id)), &File.Ok
+	&try icmp eq i32 &(@sources.load(&~files, &~inputs, &s"build/source-mixed", zeroinitializer, &~id)), &File::Ok
 	; The repeated load cannot publish another source.
-	&try icmp eq i64 ~files.len, 2
+	&try icmp eq i64 ~files/len, 2
 	; The repeated load cannot publish another input.
-	&try icmp eq i64 ~inputs.len, 3
+	&try icmp eq i64 ~inputs/len, 3
 	; Both directions must relate the original independently numbered records.
-	&try icmp eq i64 ~files.data[1].input, ~mixed
+	&try icmp eq i64 ~files/data[1]/input, ~mixed
 	; The input now refers to a live source.
-	&try icmp eq i64 ~inputs.data[~mixed].source, 1
+	&try icmp eq i64 ~inputs/data[~mixed]/source, 1
 	; Retain the data request separately from its eventual inclusion.
-	&try icmp eq i64 ~inputs.data[~mixed].site.end, 1
+	&try icmp eq i64 ~inputs/data[~mixed]/site/end, 1
 	; The source must retain its own first inclusion site.
-	&try icmp eq i64 ~files.data[1].site.end, 2
+	&try icmp eq i64 ~files/data[1]/site/end, 2
 	; Promotion must not allocate a second payload.
-	&try icmp eq ptr ~files.data[1].bytes.data, %original
+	&try icmp eq ptr ~files/data[1]/bytes/data, %original
 	; CR occupies the second byte column.
 	&try @test.at(&~files, ~id, 1, 1, 2)
 	; LF still belongs to the first line.
@@ -86,13 +85,12 @@ define private i1 @test.sources(&ref %Sources ~files, &ref %Inputs ~inputs) {
 	; Without a final newline EOF follows the last byte on the same line.
 	&try @test.at(&~files, ~id, 8, 3, 5)
 	~saved: %Span
-	~saved.file = ~id
-	~saved.start = 4
-	~saved.end = 7
+	~saved/file = ~id
+	~saved/start = 4
+	~saved/end = 7
 	%before = @span.bytes(&~files, ~saved)
-	&unpack %before
-	%capacity = ~files.cap
-	%slots = ~inputs.paths.cap
+	%capacity = ~files/cap
+	%slots = ~inputs/paths/cap
 	~letter: i8 = 'a'
 	; Each distinct fixture forces publication instead of hitting the shared cache.
 	&while icmp ult i8 ~letter, 'q' {
@@ -104,48 +102,47 @@ define private i1 @test.sources(&ref %Sources ~files, &ref %Inputs ~inputs) {
 		~letter = add i8 ~letter, 1
 	}
 	; Confirm the saved views survived both descriptor growth and rehashing.
-	&try icmp ugt i64 ~files.cap, %capacity
+	&try icmp ugt i64 ~files/cap, %capacity
 	; The input table also grew beyond its first allocation.
-	&try icmp ugt i64 ~inputs.paths.cap, %slots
+	&try icmp ugt i64 ~inputs/paths/cap, %slots
 	; The original path key must still lead to its original input.
-	&try icmp eq i64 &(@index.find(&~inputs.paths, &s"build/source-mixed")), ~mixed
+	&try icmp eq i64 &(@index.find(&~inputs/paths, &s"build/source-mixed")), ~mixed
 	; Both views continue to borrow their respective immutable allocations.
-	&try icmp eq ptr ~files.data[1].path.data, ~inputs.data[~mixed].path.data
+	&try icmp eq ptr ~files/data[1]/path/data, ~inputs/data[~mixed]/path/data
 	%after = @span.bytes(&~files, ~saved)
-	&unpack %after
 	; A saved slice must retain its original storage address.
-	&try icmp eq ptr %before.data, %after.data
+	&try icmp eq ptr %before/data, %after/data
 	; The exclusive end must omit the final Z.
 	&try @str.equal(%before, &s"é\00")
 	; Descriptor growth must preserve the original path without its C terminator.
-	&try @str.equal(~files.data[1].path, &s"build/source-mixed")
+	&try @str.equal(~files/data[1]/path, &s"build/source-mixed")
 	; The retained ID must resolve the same line index after growth.
-	&try @test.at(&~files, ~saved.file, ~saved.start, 3, 1)
+	&try @test.at(&~files, ~saved/file, ~saved/start, 3, 1)
 
 	; Split CRLF across two reads and force the line index to resize.
-	&try icmp eq i32 &(@sources.load(&~files, &~inputs, &s"build/source-large", zeroinitializer, &~id)), &File.Ok
+	&try icmp eq i32 &(@sources.load(&~files, &~inputs, &s"build/source-large", zeroinitializer, &~id)), &File::Ok
 	; The second chunk starts with the LF of the first line.
 	&try @test.at(&~files, ~id, 4096, 1, 4097)
 	; A final newline leaves EOF at the start of a new line.
 	&try @test.at(&~files, ~id, 4106, 11, 1)
 
-	%published = ~inputs.len
-	%count = ~files.len
+	%published = ~inputs/len
+	%count = ~files/len
 	%last = ~id
 	; A regular file cannot be traversed as a directory, even as root.
-	&try icmp eq i32 &(@sources.load(&~files, &~inputs, &s"build/source-empty/input", zeroinitializer, &~id)), &File.OpenError
+	&try icmp eq i32 &(@sources.load(&~files, &~inputs, &s"build/source-empty/input", zeroinitializer, &~id)), &File::OpenError
 	; A directory may fail at open or at the first read, never as an empty file.
 	%directory = @sources.load(&~files, &~inputs, &s"build", zeroinitializer, &~id)
-	%open_failed = icmp eq i32 %directory, &File.OpenError
-	&try or i1 %open_failed, &(icmp eq i32 %directory, &File.ReadError)
+	%open_failed = icmp eq i32 %directory, &File::OpenError
+	&try or i1 %open_failed, &(icmp eq i32 %directory, &File::ReadError)
 	; Embedded zeros must not redirect an open to the valid prefix.
-	&try icmp eq i32 &(@sources.load(&~files, &~inputs, &s"build/source-empty\00x", zeroinitializer, &~id)), &File.InvalidPath
+	&try icmp eq i32 &(@sources.load(&~files, &~inputs, &s"build/source-empty\00x", zeroinitializer, &~id)), &File::InvalidPath
 	; Failed loads must leave the published prefix and output ID intact.
-	&try icmp eq i64 ~files.len, %count
+	&try icmp eq i64 ~files/len, %count
 	; Failed reads cannot leave a descriptor or a borrowed key behind.
-	&try icmp eq i64 ~inputs.len, %published
+	&try icmp eq i64 ~inputs/len, %published
 	; A partial publication would also poison future path lookups.
-	&try icmp eq i64 ~inputs.paths.len, %published
+	&try icmp eq i64 ~inputs/paths/len, %published
 	&ret icmp eq i32 ~id, %last
 }
 

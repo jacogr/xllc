@@ -49,7 +49,7 @@ An applied type may pass to its bare base, including a direct reference or point
 ```llvm
 ; An erased operation needs no layouts.
 define internal void @array.clear(&ref %Array ~items) {
-	~items.len = 0
+	~items/len = 0
 	ret void
 }
 ```
@@ -63,7 +63,7 @@ This clear operation assumes trivial or separately managed elements. Erased oper
 3. Stage 2 keeps its [inline type roots and arena-backed children](inspect.md#source-type-occurrences), explicit kinds, declaration identities and original spans. Add ordered application arguments. Separate source occurrence, resolved meaning and LLVM spelling. Keep caller and callee variables distinct even when identically spelled. No requirement to allocate three strings per occurrence.
 4. Pass 2 resolves storage paths before loading. A field uses its original ordinal and the declared field type with the receiver's arguments substituted. Calls use the same substitution on the successful result type. Protect outer call bindings during recursion using stack marks and stable references. Preserve expression origins in mapped output.
 
-For `~decls: %Declarations`, the path `~decls.data[~i][].kind` selects `ptr(ptr(%Declaration))`, then `ptr(%Declaration)`, then the record and finally its field. A pointer load consumes one annotation. There is no implicit traversal through a second pointer.
+For `~decls: %Declarations`, the path `~decls/data[~i][]/kind` selects `ptr(ptr(%Declaration))`, then `ptr(%Declaration)`, then the record and finally its field. A pointer load consumes one annotation. There is no implicit traversal through a second pointer.
 
 ## Inference and forwarding
 
@@ -74,7 +74,7 @@ Use parentheses for type applications and angle brackets on direct or receiver c
 ~a = &try @arena.create<%Declaration>(&~arena)
 ~b: ptr(%Declaration) = &try ~arena.create()
 %p: ptr(%Declaration) = &try ~arena.create()
-~ctx.module = &try ~arena.create()
+~ctx/module = &try ~arena.create()
 ```
 
 - Collect evidence from explicit types, the receiver, any ordinary argument and an immediate known destination. Match the successful result against typed locals, annotated SSA definitions, existing storage including fields and indices, typed condition bindings or the enclosing return type. A concrete or already resolved outer parameter may supply an expected type to a nested call.
@@ -201,9 +201,9 @@ Resolve a final operation on a typed storage path or known SSA value in managed 
 | Proposed call | Ordinary call | Rule |
 |---|---|---|
 | `~buf.append(%text)` | `@buffer.append(&~buf, %text)` | Take storage address for a reference formal |
-| `%name.hash()` | `@str.hash(%name)` | Pass a value for value, mutable copy or unpack |
+| `%name.hash()` | `@str.hash(%name)` | Pass an SSA value or initialize a mutable copy |
 | `%decl.resolve()` | `@declaration.resolve(%decl)` | An exact typed pointer can supply an object reference |
-| `~ctx.items[~i].clear()` | `@buffer.clear(&~ctx.items[~i])` | Select a buffer once before ordinary arguments |
+| `~ctx/items[~i].clear()` | `@buffer.clear(&~ctx/items[~i])` | Select a buffer once before ordinary arguments |
 
 Do not silently take an address for an arbitrary pointer formal. Require explicit dereference for a pointer-to-value conversion or further pointer levels. A writable reference requires writable storage. A read-only input may spill a concrete SSA aggregate for the call. A raw opaque pointer has no owner. No overload search, automatic call chaining or new method declarations. Direct calls remain available for other namespaces.
 
@@ -218,8 +218,8 @@ Later, standalone `&receiver %Buffer.append_hex = @hex.encode` may register a co
 &generic T
 define internal ?T @array.get(&in %Array(T) ~items, i64 %index) {
 	; Never read beyond the sequence.
-	&if icmp uge i64 %index, ~items.len { &none }
-	&ret ~items.data[%index]
+	&if icmp uge i64 %index, ~items/len { &none }
+	&ret ~items/data[%index]
 }
 
 ; Use a successful result only in its branch.
@@ -262,7 +262,7 @@ Require explicit implementation membership for ordinary traits. See the [builtin
 
 A constrained `&generic K: %Key, V` receives one pointer to an ordered immutable function table after both layout pairs. `~key.hash()` loads the matching slot and calls it with the key address. A caller with concrete K supplies the selected table. An erased caller forwards its own constraint or diagnoses the missing bound. Never infer constraints by scanning bodies. Generic reserve can omit the bound if it redistributes cached hashes without comparing keys.
 
-Prefer direct calls where the implementation is statically known. For a table slot use the contextual ABI below. Load each value argument once and pass it to the ordinary function. A mutable value copy and `&unpack` have the ordinary value ABI. The callee handles its prologue. A mixed signature may pass an exact input address directly and load the other argument. Never discard writes by adapting a writable reference to a copy, or grant mutable access to a read-only input. Reuse each generated adapter per implementation slot. No implicit casts or fallibility changes.
+Prefer direct calls where the implementation is statically known. For a table slot use the contextual ABI below. Load each value argument once and pass it to the ordinary function. Mutable copies and SSA parameters have the ordinary value ABI. The callee handles its prologue. A mixed signature may pass an exact input address directly and load the other argument. Never discard writes by adapting a writable reference to a copy, or grant mutable access to a read-only input. Reuse each generated adapter per implementation slot. No implicit casts or fallibility changes.
 
 ### Builtin callables
 
@@ -279,7 +279,7 @@ Attach a closed compiler role to the callable. Ordinary receiver methods alone n
 ; This function can also stand alone without a trait import.
 &builtin destroy
 define internal void @buffer.destroy(&ref %Buffer ~buf) {
-    @free(~buf.data)
+    @free(~buf/data)
     &ret
 }
 ```

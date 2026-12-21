@@ -40,7 +40,7 @@ Keep the source bytes alive throughout both passes. A span refers to a file ID, 
 | Scope | Mutable binding mark, opener span, control targets where applicable | Restore the mark on every arm or loop-body exit |
 | Expression | Resolved values and addresses, generated instruction prefix | Emit once in source evaluation order at a legal insertion point |
 
-Keep SSA and mutable keys separate. Give all generated blocks and result-producing instructions explicit names, including discarded non-void calls, to leave numeric SSA numbering intact. Python uses the reserved prefixes in the bootstrap contract. Stage 2 generated names must avoid collisions with globals, locals and labels, including names defined later. One implementation can reserve a module-specific prefix absent from decoded input identifiers. Account for quoted spellings. Explicit unpack names are user-visible and collisions are errors. Never depend on hash iteration, process addresses or absolute checkout paths in generated IR.
+Keep SSA and mutable keys separate. Give all generated blocks and result-producing instructions explicit names, including discarded non-void calls, to leave numeric SSA numbering intact. Python uses the reserved prefixes in the bootstrap contract. Stage 2 generated names must avoid collisions with globals, locals and labels, including names defined later. One implementation can reserve a module-specific prefix absent from decoded input identifiers. Account for quoted spellings. An extraction uses the requested destination or a fresh temporary and never reserves a dotted field name. Never depend on hash iteration, process addresses or absolute checkout paths in generated IR.
 
 ### Source composition
 
@@ -66,7 +66,7 @@ Recognize module, function and structured block boundaries only in structural co
 
 1. Walk the top level once. Record declaration kind, full span, header and optional body span in source order alongside the parsed interface. Identify the function parameter list before its body opener so aggregate return types work. Skip bodies by balanced scanning without parsing statements. Index global initializers needing substitution as well. Leave intervening raw text in the source buffer.
 2. Collect `&type` names and ordered fields as source type, ordinal and span. Retain named references symbolically, including self-references through `ptr(T)`. No layout recursion is necessary.
-3. Collect definition and declaration signatures. Keep source return type, ordered parameter types, by-value versus reference mode, shorthand eligibility and source location. Preserve enough header context to refuse unsupported conventions. Parameter names, `~` copies and `&unpack` have no effect on the calling ABI. Stage 2 retains names, modes, function linkage and spans for diagnostics and inspection. Linkage does not create per-file scopes.
+3. Collect definition and declaration signatures. Keep source return type, ordered parameter types, by-value versus reference mode, shorthand eligibility and source location. Preserve enough header context to refuse unsupported conventions. Parameter names and `~` copies have no effect on the calling ABI. Stage 2 retains names, modes, function linkage and spans for diagnostics and inspection. Linkage does not create per-file scopes.
 4. Resolve forward names after collection. Stage 2 diagnoses duplicate extended definitions and incompatible interfaces. Do not synthesize duplicate LLVM declarations to enable forward calls. Ordinary LLVM declaration validity remains LLVM's responsibility.
 
 Type handling recognizes raw LLVM spellings, named struct references, annotated pointers, fixed arrays and reference-only unbounded arrays. Retain the source type separately from its lowered spelling. For example `ptr(ptr(i8))` lowers to `ptr` but dereferencing once still yields a `ptr(i8)` object.
@@ -75,7 +75,7 @@ Type handling recognizes raw LLVM spellings, named struct references, annotated 
 
 [I8](https://github.com/jacogr/xllc/issues/33) owns the pass 1 summary. During the existing balanced body walk, retain a conservative body expansion flag and a collision-free local prefix depth. Observe tokens even in nested groups. Ignore comments and ordinary string contents. A possible extension is enough to disable direct copying. Leave statement interpretation, binding validation and instruction errors to pass 2. Inspection still accepts a balanced body with an invalid expression.
 
-Use `xllc.` by default. For names starting with `xllc` followed by zero or more underscores and a dot, choose a depth greater than every observed underscore count. Include parameters, decoded quoted identifiers, labels and potential names derived by unpacking. Apply the same rule to the separate `.xllc.` global family across all files, including raw regions. Retain the depth and construct the prefix only when needed.
+Use `xllc.` by default. For names starting with `xllc` followed by zero or more underscores and a dot, choose a depth greater than every observed underscore count. Include parameters, decoded quoted identifiers and labels. Apply the same rule to the separate `.xllc.` global family across all files, including raw regions. Retain the depth and construct the prefix only when needed.
 
 Signature collection adds independent header rewrite and entry prologue flags. Copy an unchanged definition in full. If only the header changes, preserve the original body. Use the function emitter when entry work or a body candidate requires it. A false positive must still preserve ordinary LLVM exactly. Reuse these facts at E1 and E3 without a second naming scan.
 
@@ -85,7 +85,7 @@ Walk the ordered index. Copy the raw gap before each item and the final suffix e
 
 1. Header and existing leading comments and entry label, if present. Preserve an implicit entry block without inventing a numbered identifier.
 2. Named allocas in declaration order. Never insert an instruction before an explicit entry label.
-3. Parameter copies and requested field extractions. Direct references bind the incoming pointer without a store.
+3. Mutable parameter copies. Direct references bind the incoming pointer without a store.
 4. Body in source order, including local initializers at their original execution points. Check scope balance and termination before closing.
 
 Append private literal globals in encounter order with a separating newline. Count decoded bytes and preserve stable escaping. A separate constant per occurrence is sufficient. Keep original spans for errors. Optional source comments or line mapping must not alter raw pass-through.
@@ -115,9 +115,9 @@ Keep the bootstrap's reserved spellings confined to Stage 1. For each transforme
 
 Use a default prefix such as `xllc.` and a fresh variant on collision. Generate explicitly named results such as `%xllc.1` and block names such as `xllc.if.1` from distinct families with function-lifetime counters. Keep label names bare until printing the definition or branch operand. Never reset counters on scope exit. Select a separate collision-free prefix for literal globals across the entire composed module.
 
-Preserve user identifiers, implicit entry blocks and raw instructions. Never number generated values or blocks with LLVM numeric slots. Name even discarded non-void shorthand call results. Leave numeric slot validation to LLVM. Source-visible `&unpack` bindings have fixed spellings. Diagnose conflicts with definitions and labels while permitting references to the extracted values.
+Preserve user identifiers, implicit entry blocks and raw instructions. Never number generated values or blocks with LLVM numeric slots. Name even discarded non-void shorthand call results. Leave numeric slot validation to LLVM. Dotted SSA names remain independent of slash selections on an aggregate with the same base name.
 
-Test occupied prefixes including escaped names, a numbered parameter and implicit entry block, numeric labels, discarded calls and a conflicting unpacked field. Exercise existing global names in included files.
+Test occupied prefixes including escaped names, a numbered parameter and implicit entry block, numeric labels, discarded calls and a dotted name alongside an explicit SSA field read. Exercise existing global names in included files.
 
 ### Mutable bindings and SSA definitions
 
@@ -132,7 +132,7 @@ Bind mutable parameters and reference parameters at function entry. For a local,
 
 Save the binding length on entry to each lexical body. Restore that length on both success and failure, including between conditional arms. Keep the mark in the recursive caller. No separate `%Scopes` collection is needed. A scope exit neither releases entry allocations nor rewinds generated names.
 
-Keep SSA annotations available after leaving a lexical body. Record parameters, explicit annotations, managed results and unpacked fields where their source types are known. Missing annotation information alone cannot establish that an LLVM value is undefined. Preserve bare forward references and require structural type information only for operations that need it. Leave dominance to LLVM.
+Keep SSA annotations available after leaving a lexical body. Record parameters, explicit annotations, managed results and selected fields where their source types are known. Missing annotation information alone cannot establish that an LLVM value is undefined. Preserve bare forward references and require structural type information only for operations that need it. Leave dominance to LLVM.
 
 Exercise independent arm-local bindings, duplicate active names, use after scope exit and same-spelling mutable and SSA names. Verify a branch-local SSA result used after the other arm returns. When a path bypasses that definition, LLVM verification must reject the use.
 
@@ -140,7 +140,9 @@ Exercise independent arm-local bindings, duplicate active names, use after scope
 
 Keep two distinct descriptors. `%Storage` pairs `type: ptr(%Type)` for the stored object with `address: %Str` for its LLVM address. `%Value` pairs the value's type with `value: %Str` for the materialized operand. Borrow stable type descriptors and spellings for the required lifetime. A bare unannotated LLVM operand can flow through without a source type. Require type information at the first access that needs it.
 
-Walk a path left to right with one current storage descriptor. A mutable binding supplies storage directly. For an annotated SSA pointer consume its first index or dereference using the pointer value itself. The result is storage. Each subsequent step updates the object type and address. A stored pointer must be loaded to traverse it. Struct fields, fixed arrays and reference views require no intermediate aggregate load.
+Walk a path left to right. For an SSA aggregate, resolve each field against the preceding canonical layout and substitute generic arguments. Discovery only needs the selected type. During emission collect ordinals until the final field or a pointer step, then emit one `extractvalue` from the original root. A value receiver consumes that result directly. A borrowing receiver requires storage or a compatible pointer. Never move an extraction across a branch or insert one into a phi group.
+
+Once the path reaches storage, keep one current storage descriptor. A mutable binding supplies storage directly. For an annotated SSA pointer consume its first index or dereference using the pointer value itself. The result is storage. Each subsequent step updates the object type and address. A stored pointer must be loaded to traverse it. Struct fields, fixed arrays and reference views require no intermediate aggregate load.
 
 Resolve the address at the required evaluation point and defer only the final read. In `~items[~i] = @next(&~i)` capture the destination before invoking the call. A store or address request consumes the resolved address directly. Load each mutable value use independently, even within one instruction. Local `&ref` captures an address once. Never retain a lazy path that could recompute indices or follow a replaced pointer.
 
@@ -149,7 +151,8 @@ Resolve the address at the required evaluation point and defer only the final re
 | Read SSA | Use the value directly |
 | Read storage | Emit a load of the lowered object type |
 | Bind `&ref` | Evaluate the pointer once and register it as the storage address |
-| Struct member | GEP through the struct with `i32 0, i32 ordinal` |
+| SSA aggregate fields | One `extractvalue` with the contiguous list of field ordinals |
+| Stored struct member | GEP through the struct with `i32 0, i32 ordinal` |
 | Fixed array index | GEP through the array with leading zero and supplied index |
 | Unbounded array index | GEP by element type from the bound base address |
 | Annotated pointer index | Read the pointer, then GEP by element type |
@@ -157,19 +160,17 @@ Resolve the address at the required evaluation point and defer only the final re
 | Address | Return the selected address without a final load |
 | Assignment | Resolve storage, materialize RHS and store using the lowered target type |
 
-For `~ctx.variables[~i].name`, first locate the pointer field. Load that pointer, read the index, advance by `%Variable` elements and locate the name field. Only a value use loads the final `%Str`. Never fold a pointer load into a chain of struct indices. The [buffer example](examples.md#2-write-through-a-buffer-reference) shows the equivalent steps for a byte store.
+For `~ctx/variables[~i]/name`, first locate the pointer field. Load that pointer, read the index, advance by `%Variable` elements and locate the name field. Only a value use loads the final `%Str`. Never fold a pointer load into a chain of struct indices. The [buffer example](examples.md#2-write-through-a-buffer-reference) shows the equivalent steps for a byte store.
 
 ### Propagate explicit type information
 
-Distinguish unknown SSA results from known opaque pointers. Propagate source annotations from calls, snapshots, addresses and unpacked fields. Stage 2 compares known types before erasure using the [compatibility rules](language.md#annotation-propagation-and-compatibility). Only a top-level opaque pointer acts as a wildcard. Local `&ref` can explicitly reinterpret a pointer. Reference arguments follow ordinary address compatibility. Give the final load or GEP the requested SSA destination where possible. Use a zero-index identity GEP if an address definition needs a new SSA name without another calculation.
+Distinguish unknown SSA results from known opaque pointers. Propagate source annotations from calls, snapshots, addresses and selected fields. Stage 2 compares known types before erasure using the [compatibility rules](language.md#annotation-propagation-and-compatibility). Only a top-level opaque pointer acts as a wildcard. Local `&ref` can explicitly reinterpret a pointer. Reference arguments follow ordinary address compatibility. Give the final extraction, load or GEP the requested SSA destination where possible. Use a zero-index identity GEP if an address definition needs a new SSA name without another calculation.
 
 Lower `&sizeof(T)` to the [allocation-size expression](language.md#allocation-size) after erasing annotations on `T`. Leave layout to the target toolchain. A named result uses equivalent instructions so the emitter never tries to assign a bare constant to an SSA name.
 
 ### Sparse SSA definitions
 
-In transformed functions keep `%Definitions` sparse. Retain known source annotations and user-visible unpacked fields for the whole function. For untyped native definitions retain only dotted local names and dotted labels. Every extracted name contains a dot, so these are the only untyped candidates needed to catch earlier conflicts with a later local `&unpack`. Do this during statement processing without another pass 1 flag or per-name registration of private temporaries.
-
-Keep a decoded name key, optional type, origin span and kind (typed, unpacked, native or label). Compare quoted and hex-escaped spellings by decoded bytes. Distinguish definitions from uses. Check collisions in either order and report both source sites. For repeated unpacking report the conflicting directive once. References to an extracted value remain legal.
+Keep known source annotations for the whole function. Use decoded name keys so quoted and hex-escaped spellings resolve to the same entry. Preserve the origin span of each definition. A named extraction records the selected type. An implicit read needs no user-visible field binding. A definition such as `%p.left` can precede or follow a read of `%p/left`.
 
 An absent entry means no retained type information. Pass ordinary LLVM references through, including forward uses. Require an annotation when a managed operation needs it. Leave ordinary native duplicates and dominance to LLVM. Consider locating an unrecorded definition on demand only when it would improve a diagnostic.
 

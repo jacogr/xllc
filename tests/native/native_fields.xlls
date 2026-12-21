@@ -8,16 +8,16 @@
 ; Reuse both the slice array and its backing bytes before the renderer runs.
 define private i1 @scratch(&ref %Diagnostics ~items) {
 	~item: %Diagnostic = zeroinitializer
-	~item.code = &s"scratch_list"
-	~item.message = &s"temporary values"
-	~item.unlocated = true
+	~item/code = &s"scratch_list"
+	~item/message = &s"temporary values"
+	~item/unlocated = true
 	~bytes: [10 x i8] = c"za\22bcdefgh"
 	~names: [10 x %Str]
 	~i: i64 = 0
 	; Each borrowed name points at a distinct byte of the same temporary.
 	&while icmp ult i64 ~i, 10 {
-		~names[~i].data = &~bytes[~i]
-		~names[~i].len = 1
+		~names[~i]/data = &~bytes[~i]
+		~names[~i]/len = 1
 		~i = add i64 ~i, 1
 	}
 	@diagnostic.strings(&~item, &s"available", &~names[0], 10)
@@ -37,20 +37,20 @@ define private i1 @check(&ref %Context ~ctx, &ref %ModuleEmitter ~parent, &ref %
 	; A missing field must prevent publication of the staged module.
 	&if @emit.module(&~ctx, &~parent) { &ret false }
 	; Only the single field selection should have failed.
-	&try icmp eq i64 ~ctx.diagnostics.len, 1
+	&try icmp eq i64 ~ctx/diagnostics/len, 1
 	; The complete available list occupies one slot alongside type and field.
-	&try icmp eq i32 ~ctx.diagnostics.data[0].factCount, 3
+	&try icmp eq i32 ~ctx/diagnostics/data[0]/factCount, 3
 	; A second producer overwrites its scratch before returning.
-	&try @scratch(&~ctx.diagnostics)
+	&try @scratch(&~ctx/diagnostics)
 	; Start an independent diagnostic report.
 	&try @json.object(&~doc)
 	; Render only after the function arena and temporary names are gone.
-	&try @diagnostics.json(&~doc, &~ctx.sources, &~ctx.diagnostics, false)
+	&try @diagnostics.json(&~doc, &~ctx/sources, &~ctx/diagnostics, false)
 	; Complete the report before writing any bytes.
 	&try @json.end_object(&~doc)
 	; Use the command writer's newline convention.
 	&try @json.finish(&~doc)
-	&ret @file.write_all(1, @buffer.view(&~doc.buffer))
+	&ret @file.write_all(1, @buffer.view(&~doc/buffer))
 }
 
 ; The expected diagnostics have already been reported through JSON.
@@ -61,6 +61,6 @@ define i32 @main() {
 	%ok = @check(&~ctx, &~parent, &~doc)
 	@json.destroy(&~doc)
 	@emitter.destroy(&~parent)
-	@diagnostics.destroy(&~ctx.diagnostics)
+	@diagnostics.destroy(&~ctx/diagnostics)
 	&ret @context.finish(&~ctx, &(select i1 %ok, i32 0, i32 1))
 }

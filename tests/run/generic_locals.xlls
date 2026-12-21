@@ -38,7 +38,7 @@ define ptr(i32) @later(ptr(i32) %p, &ref i64 ~trace) {
 ; Resolve the result through a generic receiver and forward the caller layout.
 &generic T
 define ptr(T) @box.front(&ref %Box(T) ~box) {
-	&ret @identity(~box.data)
+	&ret @identity(~box/data)
 }
 
 ; A pointer output field supplies evidence for the nested input producer.
@@ -80,9 +80,9 @@ define i64 @width(ptr(T) %hint, %Pair(T, U) %pair, ptr(U) %other) {
 ; Observe typed locals, immediate destinations and once-only argument evaluation.
 define i32 @main() {
 	~result: %Result = zeroinitializer
-	~result.word = 40
+	~result/word = 40
 	~trace: i64 = 0
-	~word = ~result.word
+	~word = ~result/word
 	~address = &~word
 	&ref ~alias = ~address
 	; An assignment inside a nested scope must update the visible binding.
@@ -93,16 +93,16 @@ define i32 @main() {
 	; The inferred reference must alias the object while the field stays independent.
 	&if icmp ne i32 ~word, 42 { &ret 1 }
 	; The initial read was a by-value snapshot.
-	&if icmp ne i32 ~result.word, 40 { &ret 2 }
+	&if icmp ne i32 ~result/word, 40 { &ret 2 }
 	%ssa: i32 = add i32 ~word, 0
 	~copied = %ssa
 	~box: %Box(i32) = zeroinitializer
-	~box.data = &~copied
+	~box/data = &~copied
 	~front = ~box.front()
 	; The inferred pointer retains the substituted element annotation.
 	&if icmp ne i32 ~front[], 42 { &ret 3 }
-	~result.out = @obtain(~front, &~trace)
-	%typed: ptr(i32) = @obtain(~result.out, &~trace)
+	~result/out = @obtain(~front, &~trace)
+	%typed: ptr(i32) = @obtain(~result/out, &~trace)
 	~slot: ptr(i32) = @obtain(%typed, &~trace)
 	; All three immediate destinations independently establish i32.
 	&if icmp ne i64 ~trace, 444 { &ret 4 }
@@ -110,7 +110,7 @@ define i32 @main() {
 	~selected = @first(@obtain(~slot, &~trace), @later(~slot, &~trace))
 	; Later evidence must not execute its producer early or twice.
 	&if icmp ne i64 ~trace, 49 { &ret 5 }
-	@publish(@obtain(~selected, &~trace), &~result.out)
+	@publish(@obtain(~selected, &~trace), &~result/out)
 	; Inference from the output field completes the earlier result-only call.
 	&if icmp ne i64 ~trace, 494 { &ret 6 }
 	~short: i16 = 7
@@ -133,7 +133,7 @@ define i32 @main() {
 	~default = @identity(@hint(&z"x", &~size))
 	; An unconstrained byte string defaults to a byte pointer.
 	&if icmp ne i64 ~size, 1 { &ret 9 }
-	~result.out = @identity(@hint(&z"x", &~size))
+	~result/out = @identity(@hint(&z"x", &~size))
 	; The known output field takes precedence over that provisional default.
 	&if icmp ne i64 ~size, 4 { &ret 10 }
 	~chosen = @first(@hint(&z"x", &~size), &~short)

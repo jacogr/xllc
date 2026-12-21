@@ -12,12 +12,12 @@
 
 ; Identify the first implementation by its unchanged result.
 define i64 @leaf.first(&in %Leaf ~leaf) {
-	&ret ~leaf.n
+	&ret ~leaf/n
 }
 
 ; A distinct result exposes accidental table reversal.
 define i64 @leaf.second(&in %Leaf ~leaf) {
-	&ret add i64 ~leaf.n, 1
+	&ret add i64 ~leaf/n, 1
 }
 
 ; Declare each leaf requirement in private record order.
@@ -27,15 +27,15 @@ define i64 @leaf.second(&in %Leaf ~leaf) {
 ; Reverse two requirements and read a second binder through its own table.
 &generic K: %Second + %First, V: %First
 define i64 @pair.total(&in %Pair(K, V) ~p) {
-	%a = ~p.a.second()
-	%b = ~p.b.first()
+	%a = ~p/a.second()
+	%b = ~p/b.first()
 	&ret add i64 %a, %b
 }
 
 ; The other slot uses just one of the three captured bounds.
 &generic K: %First, V
 define i64 @pair.partial(&in %Pair(K, V) ~p) {
-	&ret ~p.a.first()
+	&ret ~p/a.first()
 }
 
 ; Call both slots through the same borrowed context.
@@ -51,10 +51,10 @@ define i32 @main() {
 	~l: %Leaf = zeroinitializer
 	~r: %Leaf = zeroinitializer
 	~p: %Pair(%Leaf, %Leaf) = zeroinitializer
-	~l.n = 20
-	~r.n = 1
-	~p.a = &~l
-	~p.b = &~r
+	~l/n = 20
+	~r/n = 1
+	~p/a = &~l
+	~p/b = &~r
 	%n = @sum(&~p)
 	; Both operations together must produce 21 + 1 + 20.
 	&if icmp ne i64 %n, 42 { &ret 1 }

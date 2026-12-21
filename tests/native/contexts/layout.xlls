@@ -12,7 +12,7 @@
 &generic U
 &builtin destroy
 define void @release(&ref %List(U) ~list) {
-	~list.n = add i64 ~list.n, &sizeof(U)
+	~list/n = add i64 ~list/n, &sizeof(U)
 	&ret
 }
 
@@ -36,6 +36,6 @@ define i32 @main() {
 	@use(&~l)
 	~l.destroy()
 	; Each call must use the four-byte element layout.
-	&if icmp ne i64 ~l.n, 12 { &ret 1 }
+	&if icmp ne i64 ~l/n, 12 { &ret 1 }
 	&ret 0
 }

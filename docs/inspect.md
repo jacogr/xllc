@@ -45,7 +45,7 @@ These conventions apply to the compiler's own sources. They add no language synt
 | Files and directories | Use snake_case. Keep a type with the routines that own it. | `lib/buffer.xlls`, `source/scanner.xlls` |
 | Named types | Use PascalCase. Qualify subordinate types where it clarifies ownership. | `%Buffer`, `%Scanner.Delimiter` |
 | Functions | Use a lowercase owner and snake_case operation separated by a dot. Add a qualifier for a group of related operations. | `@buffer.append_byte`, `@inspect.json.field` |
-| Locals | Use snake_case. Avoid dots in hand-written SSA names so field accesses stand out. | `~source_id`, `%next`, `~buf.len` |
+| Locals | Use snake_case. Use slashes for selected fields. Dots remain part of LLVM identifiers. | `~source_id`, `%next`, `~buf/len` |
 | Generated names | Preserve the [bootstrap reservations](bootstrap.md#source-conventions). | `%xllc.1`, `xllc.end.1` |
 
 Name functions for their logical owner even when the implementation spans files. For object operations pass the object first. Pass small immutable values such as `%Str` by value and mutable storage through `&ref`. For example, `@buffer.append(&~buf, %text)` takes the buffer address and a slice value.
@@ -136,9 +136,9 @@ Inspection and emission walk the same array. Retain ordered source fragments sep
 
 ### Constants and enums
 
-Index `&const` and `&enum` occurrences in source order. Extend `%Decl` with a nullable pointer to a stable literal declaration record for these kinds. Leave the function and type pointers null. Keep each enum's members in declaration order with their names, spans and computed values. Use the [constant rules](https://github.com/jacogr/xllc/blob/0b4cb4b6c924b74d46f921e78d7276097b581365/docs/language.md#compile-time-constants) for one module-wide lookup table, including forward references from earlier files.
+Index `&const` and `&enum` occurrences in source order. Extend `%Decl` with a nullable pointer to a stable literal declaration record for these kinds. Leave the function and type pointers null. Keep each enum's members in declaration order with their names, spans and computed values. Use the [constant rules](language.md#compile-time-constants) for one module-wide lookup table, including forward references from earlier files.
 
-Resolve interface uses such as `[&Buffer.InitialCapacity x i8]` against the complete table. Preserve the original type spelling and use-site span alongside the resolved count. Leave uses in balanced bodies for expansion. Both inspection formats report constants and enum members with their values and original locations. Test an implicit member following an explicit value and a duplicate qualified key with both locations.
+Resolve interface uses such as `[&Buffer.InitialCapacity x i8]` and `[&Token::Width x i8]` against the complete table. Check declaration ownership when distinguishing an enum member from a standalone dotted constant. Preserve the original type spelling and use-site span alongside the resolved count. Leave uses in balanced bodies for expansion. Both inspection formats report constants and enum members with their values and original locations. Test an implicit member following an explicit value and a duplicate qualified key with both locations.
 
 ## Source type occurrences
 
@@ -171,7 +171,7 @@ I10 keeps `abi: %Str` and `expected: ptr(%Type)` alongside each inline parameter
 
 | Parameter mode | Expected argument | ABI spelling |
 |---|---|---|
-| Ordinary, mutable copy or unpacked `T` | Borrow the inline `T` | Reuse `T.llvm` |
+| Ordinary or mutable copy `T` | Borrow the inline `T` | Reuse `T.llvm` |
 | `&ref T` | Arena pointer descriptor for `ptr(T)` referencing the inline type | `ptr` |
 | `&in T` | Protected address `ptr(&in T)` of the original object | `ptr` |
 | `&in [T]` | Protected address `ptr(&in T)` of the first element | `ptr` |

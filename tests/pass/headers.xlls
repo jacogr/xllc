@@ -15,7 +15,7 @@ define ptr(%Node) @first(ptr(ptr(%Node)) %links) {
 
 ; Each binding mode contributes one argument without requiring a prologue yet.
 define void @accept(
-	&unpack %Node %node,
+	%Node %node,
 	i32 ~count,
 	&ref [ptr(%Node)] ~nodes,
 	&ref i64 ~size,
