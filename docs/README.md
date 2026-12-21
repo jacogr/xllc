@@ -22,7 +22,7 @@ The [implementation plan](implementation.md) tracks the Python bootstrap and nat
 | [G6 collection pilot](g6-pilot.md) | Aliased collection growth, parity and Python cost |
 | [G4 allocation and growth pilot](g4-pilot.md) | Typed wrapper comparisons, failure checks, translator cost and scope recommendation |
 | [Proposed language extensions](extensions.md) | Generic ABI, inference, calls, receivers, traits and examples |
-| [Proposed access and ownership](ownership.md) | Read-only views, lexical cleanup, ownership transfer and collections |
+| [Cleanup and ownership design](ownership.md) | Ordinary lexical cleanup and experimental native features |
 | [Python bootstrap](bootstrap.md) | Minimal translation contract, controlled source conventions and completion criteria |
 | [Language specification](language.md) | Source syntax, meaning, diagnostics and the boundary with LLVM |
 | [Architecture](architecture.md) | Declaration index and body expansion, binding and storage resolution, control flow and output |

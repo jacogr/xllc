@@ -106,7 +106,7 @@ The G track extends the build-only Python bootstrap. [Language and ABI design](e
 
 Use the [native delivery and adoption index](native-plan.md) for issues, dependencies and measurement points. The [driver](driver.md), [inputs](inputs.md) and [query rules](queries.md) extend the baseline in stages.
 
-**R5 retained the scanner. Schedule [G11](https://github.com/jacogr/xllc/issues/109) after [M2a](https://github.com/jacogr/xllc/issues/306), then review [R7](https://github.com/jacogr/xllc/issues/203) before wider adoption. G12 remains frozen.** The [G4 decision](https://github.com/jacogr/xllc/issues/102#issuecomment-7890883188) retained typed output inference. The [G6 decision](https://github.com/jacogr/xllc/issues/104#issuecomment-7891285385) retained shared headers and aliases for compatible policies. The [G9 pilot](g9-pilot.md) demonstrated identical IR across append spellings and same-source compiler parity. The [review](https://github.com/jacogr/xllc/issues/107#issuecomment-7891971349) retained G1–G9. The optional Python depfile in F3 is build integration.
+**R5 retained the scanner. [G11](bootstrap.md#g11-ordinary-lexical-cleanup) shipped. [R7](r7-pilot.md) retained one explicit cleanup. G12 remains frozen.** The [G4 decision](https://github.com/jacogr/xllc/issues/102#issuecomment-7890883188) retained typed output inference. The [G6 decision](https://github.com/jacogr/xllc/issues/104#issuecomment-7891285385) retained shared headers and aliases for compatible policies. The [G9 pilot](g9-pilot.md) demonstrated identical IR across append spellings and same-source compiler parity. The [review](https://github.com/jacogr/xllc/issues/107#issuecomment-7891971349) retained G1–G9. The optional Python depfile in F3 is build integration.
 
 ### 1. Translate the computational subset
 
@@ -150,11 +150,11 @@ The [allocation pilot](g4-pilot.md) found identical typed explicit and inferred 
 
 ### 2. Ordinary lexical cleanup and deferred work
 
-Follow the [G11 bootstrap contract](bootstrap.md#g11-ordinary-lexical-cleanup). This work can proceed alongside M. No M issue depends on it.
+Follow the [G11 bootstrap contract](bootstrap.md#g11-ordinary-lexical-cleanup). No M issue depends on wider cleanup adoption.
 
 | Increment | Python treatment | Check |
 |---|---|---|
-| [G11](https://github.com/jacogr/xllc/issues/109) after [M2a](https://github.com/jacogr/xllc/issues/306) | Emit ordinary direct and receiver `&defer` calls at structured exits | Verify observable parity inside A, then run [R7](https://github.com/jacogr/xllc/issues/203) and pause for review. |
+| [G11](https://github.com/jacogr/xllc/issues/109) after [M2a](https://github.com/jacogr/xllc/issues/306) | Emit ordinary direct and receiver `&defer` calls at structured exits | [R7](r7-pilot.md) verified observable cleanup inside A and B. |
 | Deferred [read-only bootstrap support](https://github.com/jacogr/xllc/issues/335) | Preserve reference passing and pointer shapes | Resume R6 only by separate decision. |
 | Frozen [G12](https://github.com/jacogr/xllc/issues/110) | Accept `&own`, `&take`, `&move` and destruction-only registrations for supported signatures | Retain copies, snapshots, status and branch behaviour. Omit ownership bookkeeping and synthetic destructors. Preserve explicit calls. |
 

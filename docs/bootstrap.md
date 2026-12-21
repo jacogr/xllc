@@ -44,7 +44,7 @@ The bootstrap must preserve the code that generates full native semantics in A a
 
 ## G11 ordinary lexical cleanup
 
-After [M2a](https://github.com/jacogr/xllc/issues/306), [G11](https://github.com/jacogr/xllc/issues/109) adds ordinary [lexical cleanup](language.md#lexical-cleanup) to Python. Compile direct and receiver calls into A, including multiline calls. Never silently discard a deferred call or evaluate its arguments at registration. Use fixtures until [R7](https://github.com/jacogr/xllc/issues/203).
+The [Python bootstrap](https://github.com/jacogr/xllc/issues/109) emits ordinary [deferred calls](language.md#lexical-cleanup) into A, including multiline direct and receiver calls. Arguments are evaluated on exit. The [R7 pilot](r7-pilot.md) retained this form in `@edits.incoming` only.
 
 - Save the call and its binding identities when execution reaches the directive. Evaluate the receiver and arguments on exit. A saved SSA value retains its earlier value while a mutable read observes the latest value.
 - Use cleanup marks alongside existing lexical scopes. Emit reached calls once, in reverse order, before releasing the corresponding storage. Normal fallthrough leaves only that scope. Each iteration starts fresh. Break and continue unwind through the nearest loop body.

@@ -7,7 +7,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 This document defines the user-facing Stage 2 language. The [Python bootstrap](bootstrap.md) translates the controlled subset needed by Stage 2 and can assume valid input. Validation and general native LLVM compatibility rules below apply to Stage 2. The [LLVM Language Reference](https://llvm.org/docs/LangRef.html) governs ordinary instructions, types, constants, linkage, attributes and validity of the expanded module.
 
-See [native queries and substitutions](queries.md), [named embedded assets](inputs.md#named-bytes), [proposed extensions](extensions.md) and [access and ownership](ownership.md) for the next design. Their examples are outside this baseline until adopted in the [implementation plan](implementation.md#extension-plan-for-review).
+See [native queries and substitutions](queries.md), [named embedded assets](inputs.md#named-bytes) and [extension design](extensions.md). The grammar includes experimental native [access and ownership](ownership.md) facilities. The [bootstrap contract](bootstrap.md) defines the smaller subset available to compiler sources.
 
 ## Source and compatibility
 
@@ -446,7 +446,7 @@ define void @close(&ref %Box(i32) ~box) {
 }
 ```
 
-A matching registration takes precedence over `@box.destroy`. Check writable access after selection. A failed borrow is an error. When no registration matches, use the conventional name. A conventional method alone grants no builtin role. Direct calls such as `@box.destroy(&~box)` keep their literal targets. Registrations may not overlap, including through aliases or different generic patterns that match the same application. Destruction requires an explicit call on each desired path.
+A matching registration takes precedence over `@box.destroy`. Check writable access after selection. A failed borrow is an error. When no registration matches, use the conventional name. A conventional method alone grants no builtin role. Direct calls such as `@box.destroy(&~box)` keep their literal targets. Registrations may not overlap, including through aliases or different generic patterns that match the same application. Ordinary bindings need explicit cleanup. [Owned bindings](#owned-bindings) schedule destruction automatically.
 
 The receiver supplies the first parameter and participates in ordinary generic inference. Evaluate it once before the written arguments. For a writable reference, borrow existing storage as in `~items.append(&~source)` for `@array.append(&~items, &~source)`, or pass an existing typed pointer. Value parameters read the receiver normally. Use explicit `[]` for pointer-to-value conversion or extra pointer levels. Opaque pointers supply no owner. Bind an intermediate result before another operation. Use direct calls for other namespaces.
 
