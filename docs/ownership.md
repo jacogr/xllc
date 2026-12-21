@@ -146,7 +146,7 @@ Defer `&ref &own`, owning pointer annotations, general borrowing, partial moves 
 
 ### Initialization and extraction
 
-Use explicit dereference even for annotated SSA pointers. Restrict lifetime assertions to writable, externally managed storage such as pointer-addressed backing slots. Reject read-only paths, direct tracked bindings and embedded fields of tracked owners. Use ordinary reinitialization of moved bindings. A borrowed pointer alone gives no proof of ownership.
+The native compiler supports [external slot lifetimes](language.md#external-slot-lifetimes). Use explicit dereference even for annotated SSA pointers. Restrict lifetime assertions to writable, externally managed storage such as pointer-addressed backing slots. Reject read-only paths, direct tracked bindings and embedded fields of tracked owners. Use ordinary reinitialization of moved bindings. A borrowed pointer alone gives no proof of ownership.
 
 ```llvm
 ; Install an owner, recover it, or relocate between distinct slots.

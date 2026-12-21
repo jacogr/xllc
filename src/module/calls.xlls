@@ -23,6 +23,7 @@
 &include "type.xlls"
 &include "moves.xlls"
 &include "transfers.xlls"
+&include "lifetime.xlls"
 
 ; Report a use together with the original interface that constrains it.
 define private i1 @call.error(&ref %FunctionEmitter ~work, %Span %site, %Span %decl, %Str %code, %Str %message, %Str %help) {
@@ -574,7 +575,7 @@ define internal i1 @call.syntax(&ref %FunctionEmitter ~work, &ref %Type.Parts ~p
 }
 
 ; Strip a whole RHS marker before discovery while keeping its call range exact.
-define internal i1 @call.unwrap(&ref %FunctionEmitter ~work, &ref %Span ~rhs) {
+define internal i1 @call.unwrap(&ref %FunctionEmitter ~work, &ref %Span ~rhs, &ref i1 ~extract) {
 	%bytes = @span.bytes(~work.inputs.sources, ~rhs)
 	&unpack %bytes
 	; Ordinary operands require no extra scan.
@@ -583,13 +584,21 @@ define internal i1 @call.unwrap(&ref %FunctionEmitter ~work, &ref %Span ~rhs) {
 	%prefix = @str.slice(%bytes, 0, 4)
 	&if !@str.equal(%prefix, &s"&try") {
 		; Move directives share the complete operand boundary.
-		&if !@str.equal(%prefix, &s"&mov") { &ret true }
+		&if !@str.equal(%prefix, &s"&mov") {
+			; Other directives and ordinary operands need no normalization.
+			&if !@str.equal(%prefix, &s"&ext") { &ret true }
+		}
 	}
 	~parser: %Type.Parser = @type.init(~work.inputs.sources, ~work.inputs.diagnostics, &~work.arena)
 	~parts: %Type.Parts
 	; Distinguish the directive from wrappers, addresses and named constants.
 	&try @type.parts(&~parser, ~rhs, &~parts)
 	%op = ~parts.first[0]
+	; Only whole initializers and returns can extract a lifetime.
+	&if @str.equal(@span.bytes(~parser.sources, %op), &s"&extract") {
+		~extract = true
+		&ret @lifetime.path(&~work, &~parts, &~rhs)
+	}
 	; A move consumes a binding directly without propagation.
 	&if @str.equal(@span.bytes(~parser.sources, %op), &s"&move") { &ret @move.source(&~work, &~parts, &~rhs) }
 	; All other directives retain their original operand boundaries.
@@ -944,11 +953,14 @@ define internal i1 @call.negative(&ref %FunctionEmitter ~work, %Span %site, %Spa
 define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span ~rhs) {
 	&ref ~result: %Type = &~work.fn[].result
 	%status = icmp ne i32 ~work.fn[].outcome, &Outcome.Ordinary
+	~extract: i1 = false
 	; Select the exact call before choosing fixed, erased or void forwarding.
 	&if icmp ne i64 ~rhs.end, 0 {
 		~rhs.end = ~site.end
 		; Leave ordinary return operands untouched.
-		&try @call.unwrap(&~work, &~rhs)
+		&try @call.unwrap(&~work, &~rhs, &~extract)
+		; A regular return cannot discharge an extracted obligation.
+		&if and i1 ~extract, &(xor i1 ~work.fn[].owned, true) { &ret @lifetime.invalid(&~work, ~rhs) }
 		; A moved return must preserve ownership in its signature.
 		&try @move.target(&~work, &~result, ~work.fn[].owned)
 		; An owning return may forward a fresh result without creating a local owner.
@@ -993,8 +1005,14 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 	; Only a runtime-sized payload requires an erased copy.
 	&if @type.runtime_sized(&~result) {
 		~source: %Storage
-		; Nested calls must complete into their own slots before the return copy.
-		&try @erased.source(&~work, ~rhs, @type.canonical(&~result), &~source)
+		; A bare variable travels directly between independent storage slots.
+		&if ~extract {
+			; Resolve before cleanup can invalidate the backing storage.
+			&try @lifetime.extract(&~work, ~rhs, ~target.type, &~source)
+		} &else {
+			; Nested calls must complete into their own slots before the return copy.
+			&try @erased.source(&~work, ~rhs, ~target.type, &~source)
+		}
 		; The caller supplied the output, so no additional local is needed.
 		&try @erased.copy(&~work, &~target, &~source, ~rhs, ~site)
 		; Release the source before exit cleanup.
@@ -1008,8 +1026,14 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 		&ret @section.generated(&~work.body, &s"\0A\09ret void", ~site)
 	}
 	~value: %Value
-	; Complete all prerequisites before emitting the terminator.
-	&try @value.context(&~work, ~rhs, @type.canonical(&~result), zeroinitializer, &~value)
+	; Preserve the selected value before emitting any cleanup.
+	&if ~extract {
+		; Extracted fixed values use a single validated load.
+		&try @lifetime.value(&~work, ~rhs, ~target.type, &~value)
+	} &else {
+		; Ordinary returns retain their existing context and diagnostics.
+		&try @value.context(&~work, ~rhs, ~target.type, zeroinitializer, &~value)
+	}
 	; Preserve pointer element annotations through the final compatibility check.
 	&if !@call.matches(@type.canonical(&~result), &~value) {
 		&ret @call.mismatch(&~work, ~rhs, ~result.span, @type.canonical(&~result), &~value, &s"return_type_mismatch", &s"use a compatible value or an explicit LLVM conversion")
