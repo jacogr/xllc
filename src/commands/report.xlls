@@ -60,9 +60,9 @@ define internal i1 @report.output(&ref %Context ~ctx, i1 %json, i1 %success, i1 
 		; Shallow and grouped reports still lead with the inventory.
 		&if icmp eq ptr ~ctx/module/usage/query/data, null {
 			~rendered = @inspect.text(&~out, &~ctx/sources, &~ctx/module)
+			; Append import listings only to the full text inventory.
+			&if ~rendered { ~rendered = @inspect.imports(&~out, &~ctx) }
 		}
-		; Append import provenance only after a complete declaration inventory.
-		&if ~rendered { ~rendered = @inspect.imports(&~out, &~ctx) }
 		; Usage is omitted on shallow inspection.
 		&if ~rendered { ~rendered = @usage.text(&~out, &~ctx) }
 		@timing.stop(~ctx/timing/clock, %start, &~ctx/timing/inspect)

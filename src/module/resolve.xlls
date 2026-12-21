@@ -761,9 +761,12 @@ define internal i1 @module.interfaces(&ref %Context ~ctx) {
 	&ref ~uses: %Usage = &~ctx/module/usage
 	; Functions can wait for the frozen candidate and import inventories.
 	&if icmp ne i64 ~uses/query/len, 0 {
+		; Qualified types share the collected identity. Validate the root's
+		; namespace after provider exports freeze, before publishing any result.
+		%name = @lexical.local(~uses/query)
 		; Collected type declarations already have stable ordinary candidate IDs.
-		&if icmp eq i8 ~uses/query/data[0], '%' {
-			%target = @module.find_type(&~ctx/module, ~uses/query)
+		&if icmp eq i8 %name/data[0], '%' {
+			%target = @module.find_type(&~ctx/module, %name)
 			; Leave unknown targets for the shared post-resolution diagnostic.
 			&if icmp ne ptr %target, null {
 				~uses/target = %target[]/decl

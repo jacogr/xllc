@@ -2762,6 +2762,19 @@ def native_inspect_type_refs():
 			(leaf, "%Holder", 5, 62, b"%Alias")])
 		check("%Box", [(leaf, "%Holder", 5, 42, b"%Box")])
 		check("%Unused", [])
+		leaf.write_bytes(b"%Node = &type { value: i32 }\n")
+		root.write_bytes(b'&import "leaf.xlls" as ns\n&import "leaf.xlls" { %Node }\n'
+			b'@zero = global ns::%Node zeroinitializer\n'
+			b'define void @visit(ptr(%Node) %arg, ptr(ns::%Node) %next) { &ret }\n')
+		expected = [(root, "@zero", 3, 16, b"ns::%Node"), (root, "@visit", 4, 24, b"%Node"),
+			(root, "@visit", 4, 41, b"ns::%Node")]
+		check("%Node", expected)
+		check("ns::%Node", expected)
+		error = report(subprocess.run([driver, "inspect", root, "--refs", "wrong::%Node", "--json"],
+			env=env, capture_output=True, timeout=15), 1)
+		if error["diagnostics"][0]["code"] != "unknown_reference_target" or "references" in error:
+			# The shared physical type cannot grant an unregistered namespace.
+			sys.exit(f"native_inspect_type_refs: unexpected qualified target {error}")
 
 
 def native_inspect_refs():

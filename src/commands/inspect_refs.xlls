@@ -8,18 +8,18 @@
 &include "inspect.xlls"
 &include "stage.xlls"
 
-; Keep each authored function distinct even when LLVM shares a physical symbol.
+; Keep each authored target distinct even when LLVM shares a physical symbol.
 define private i1 @refs.accept(&ref %Context ~ctx, i64 %id) {
 	&ref ~uses: %Usage = &~ctx/module/usage
 	; A registration may not expose the requested name.
 	&if icmp eq i64 %id, -1 { &ret true }
 	&ref ~item: %Decl = @candidate.origin(&~ctx/module, %id)
 	; Globals share the function sigil but cannot satisfy this query.
-	&if icmp ne i32 ~item/kind, &Decl::Function { &ret true }
+	&if and i1 &(icmp ne i32 ~item/kind, &Decl::Function), &(icmp ne i32 ~item/kind, &Decl::Type) { &ret true }
 	; Repeated registrations of the same declaration do not introduce ambiguity.
 	&if and i1 &(icmp ne i64 ~uses/target, -1), &(icmp ne i64 ~uses/target, %id) {
 		&ref ~first: %Decl = @candidate.origin(&~ctx/module, ~uses/target)
-		&ret @resolve.conflict(&~ctx/diagnostics, ~item/name_span, ~first/name_span, &s"ambiguous_reference_target", &s"multiple function declarations match the reference target", &s"qualify the function or inspect a root with one declaration")
+		&ret @resolve.conflict(&~ctx/diagnostics, ~item/name_span, ~first/name_span, &s"ambiguous_reference_target", &s"multiple declarations match the reference target", &s"qualify the name or inspect a root with one declaration")
 	}
 	~uses/target = %id
 	&ret true
@@ -33,10 +33,10 @@ define private i1 @refs.qualified(&ref %Context ~ctx, %Str %word) {
 	%start = add i64 %split, 2
 	; Never look beyond the argument on malformed input.
 	&if icmp uge i64 %start, %word/len { &ret true }
-	; A qualified function still requires the global sigil.
+	; The separator must be complete before inspecting the local sigil.
 	&if icmp ne i8 %word/data[&(add i64 %split, 1)], ':' { &ret true }
 	; Other name domains require their own lookup rules.
-	&if icmp ne i8 %word/data[%start], '@' { &ret true }
+	&if icmp eq i64 &(@str.find_byte(&s"@%", %word/data[%start])), -1 { &ret true }
 	%space = @str.slice(%word, 0, %split)
 	%key = @str.slice(%word, %start, %word/len)
 	~row: ptr(%Registration) = ~ctx/imports/first
@@ -60,7 +60,10 @@ define private i1 @refs.qualified(&ref %Context ~ctx, %Str %word) {
 define internal i1 @inspect.target(&ref %Context ~ctx) {
 	&ref ~uses: %Usage = &~ctx/module/usage
 	; A named type already collected its interface sites before alias expansion.
-	&if icmp ne ptr ~uses/arena, null { &ret true }
+	&if icmp ne ptr ~uses/arena, null {
+		; A qualified query still needs validation against the root registration.
+		&if icmp eq i8 ~uses/query/data[0], '%' { &ret true }
+	}
 	~uses/target = -1
 	; An empty query has no sigil and falls through to the missing target diagnostic.
 	&if icmp ne i64 ~uses/query/len, 0 {
@@ -189,7 +192,16 @@ define internal i1 @refs.order(&ref %Module ~module) {
 	}
 	&ref ~target: %Decl = @candidate.origin(&~module, ~uses/target)
 	; Semantic annotations precede the enclosing declaration inventory.
-	&if icmp eq i32 ~target/kind, &Decl::Type { @refs.enclose(&~module) }
+	&if icmp eq i32 ~target/kind, &Decl::Type {
+		@refs.enclose(&~module)
+		~i: i64 = 0
+		; Do not expose an unresolved owner to either renderer.
+		&while icmp ult i64 ~i, ~uses/len {
+			; The declaration inventory can omit a row but the candidate must exist.
+			&try icmp ult i64 ~uses/data[~i]/enclosing, ~module/candidates/len
+			~i = add i64 ~i, 1
+		}
+	}
 	&ret true
 }
 
