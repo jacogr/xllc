@@ -2286,9 +2286,16 @@ define i32 @main() {
 		if (choice["symbols"] or choice["bindings"] or [row["name"] for row in choice["selections"]] != names
 				or ns["symbols"] != ["&Code::Two", "%Token", "value", "&Size", "go"]):
 			sys.exit(f"native_mixed: wrong inventory {doc['imports']}")
-		member, _, _, _, call = ns["bindings"]
+		member, typ, _, _, call = ns["bindings"]
+		text = subprocess.check_output([driver, "inspect", root, "--usage"], text=True, timeout=15)
+		# Text uses the complete qualified spelling and the member's own location.
+		if (f"{root}:5:17  used ns::&Code::Two -> &Code::Two  {leaf}:4:19" not in text
+				or f"{root}:6:13  used ns::%Token -> %Token  {leaf}:2:1" not in text):
+			sys.exit(f"native_mixed: wrong qualified navigation {text}")
 		# Both endpoints must navigate to original source bytes across an included leaf.
-		if (selected(leaf.read_bytes(), member, "target_range") != "Two"
+		if (selected(leaf.read_bytes(), typ, "target_range") != "%Token"
+				or selected(root.read_bytes(), typ, "first_use_range") != "ns::%Token"
+				or selected(leaf.read_bytes(), member, "target_range") != "Two"
 				or selected(root.read_bytes(), member, "first_use_range") != "ns::&Code::Two"
 				or selected(api.read_bytes(), call, "export_range") != "@go"
 				or selected(leaf.read_bytes(), call, "name_range") != "@memory.allocate"):
@@ -2320,6 +2327,14 @@ define i32 @main() {
 		# Competing providers cannot silently redirect an explicit qualified use.
 		if inspect_json(root, 1)["diagnostics"][0]["code"] != "ambiguous_import":
 			sys.exit("native_mixed: conflicting namespace accepted")
+		(work / "data").write_bytes(b"payload")
+		api.write_text('&const File = &embed z"data"\n@b = private constant ptr &File\n')
+		root.write_text('&const First = &z"1"\n&const Second = &z"2"\n'
+			'@a = private constant ptr &Second\n&import "api.xlls" {}\n')
+		backing = subprocess.check_output([driver, "expand", root], timeout=15)
+		# A later input ID must never reuse an earlier inline literal's backing.
+		if b'c"2\\00"' not in backing or b'c"payload\\00"' not in backing:
+			sys.exit(f"native_mixed: collided backing slots {backing!r}")
 
 
 def native_selective():

@@ -103,7 +103,7 @@ A catalogue can also contain declarations inline. An imported source can mix pro
 
 ## Names and exports
 
-Write the file-local namespace before the complete LLVM global, as in `libc::@malloc`. Keep both colons adjacent to the names. The namespace and the exposed name each start with an ASCII letter or underscore and continue with letters, digits or underscores. The loader selects the physical declaration without changing its external name. Qualified names are operands only. This syntax does not import types or constants.
+Write the file-local namespace before the complete LLVM global, as in `libc::@malloc`. Keep both colons adjacent to the names. The namespace starts with an ASCII letter or underscore and continues with letters, digits or underscores. The suffix retains its sigil and can also name a type, constant or enum member. Qualified references resolve to the original physical declaration or literal value. Declare new names without a namespace.
 
 ```llvm
 ; All three imports contribute to one namespace in this file.

@@ -127,7 +127,10 @@ define internal i1 @emit.symbol(&ref %Emission ~ctx, ptr(%FunctionEmitter) %owne
 	&if icmp ne ptr ~bytes, null {
 		; Metadata and raw gaps have no transaction for backing storage.
 		&if icmp eq ptr %owner, null { &ret @emit.unsupported(~ctx/diagnostics, %site) }
-		&ret @asset.reference(%owner, %site, ~bytes[]/slot, ~bytes[]/data, ~bytes[]/terminated, &~result)
+		~slot: i64 = ~bytes[]/slot
+		; Asset preparation checked the combined size after the last import.
+		&if icmp eq i64 ~bytes[]/input, -1 { ~slot = add i64 ~ctx/files[]/len, ~slot }
+		&ret @asset.reference(%owner, %site, ~slot, ~bytes[]/data, ~bytes[]/terminated, &~result)
 	}
 	~result = ~symbol/value
 	&ret true

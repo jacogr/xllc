@@ -146,7 +146,7 @@ All source indices refer to `sources` and all ranges use the original file's byt
 | Fields | Meaning |
 |---|---|
 | `name`, `first_use_range` | Exposed component and complete qualified reference within the registration's source |
-| `physical`, `source`, `name_range` | Original LLVM spelling and name location in this provider's declaration fragment |
+| `physical`, `source`, `name_range` | Physical spelling and name location in the provider, including a member’s own location |
 | `export_source`, `export_range` | Explicit mapping's exposed operand, omitted for a default export |
 | `target_source`, `target_range` | Source and name range of the selected entry in `declarations`, including a compatible explicit declaration or definition |
 
