@@ -3345,9 +3345,18 @@ def native_expand_loops():
 
 	execute("tests/run/control.xlls")
 	guard = execute("tests/run/try.xlls")
-	if guard.count(b"call i1 @advance(") != 1 or guard.count(b"ret i1 false") != 3:
-		# Each guard owns one failure return and the effectful operand has one call site.
+	if guard.count(b"call i1 @advance(") != 1 or guard.count(b"ret i1 false") != 1:
+		# All three guards share one failure return without duplicating the operand.
 		sys.exit(f"native_expand_loops: duplicated guard or failure path: {guard!r}")
+	shared = execute("tests/native/shared_failure.xlls")
+	run = shared.split(b"define internal i1 @run(", 1)[1].split(b"\n}", 1)[0]
+	check = shared.split(b"define internal i1 @check(", 1)[1].split(b"\n}", 1)[0]
+	if run.count(b"ret i1 false") != 3 or run.count(b"call void @count(") != 3:
+		# One shared return, two inline failures and the normal arm cleanup.
+		sys.exit(f"native_expand_loops: incorrect failure or cleanup sharing: {run!r}")
+	if check.count(b"ret i1 false") != 1:
+		# Repeated guards in a second function need their own definition.
+		sys.exit(f"native_expand_loops: missing function-local return: {check!r}")
 	ir = execute("tests/native/loops.xlls")
 	closed = ir.split(b"define void @closed()", 1)[1].split(b"}", 1)[0]
 	if closed.count(b"br label %") != 1 or b"ret void" not in closed or b"unreachable" not in closed:
