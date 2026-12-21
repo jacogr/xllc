@@ -9,6 +9,9 @@
 &include "../lib/str.xlls"
 &include "../source/source.xlls"
 &include "bindings.xlls"
+&include "contexts.xlls"
+&include "type.xlls"
+&include "usage.xlls"
 &include "functions.xlls"
 &include "module.xlls"
 &include "section.xlls"
@@ -78,6 +81,7 @@
 }
 
 %FunctionEmitter = &type {
+	inspection: ptr(%InspectTarget),
 	witnesses: ptr(%Witness), cleanup: ptr(%Cleanup),
 	; A nested argument can reach the reserved failure label before its outer guard.
 	failure: %Str, failure_defined: i1,
@@ -98,6 +102,37 @@ define internal i1 @emitter.direct(&ref %FunctionEmitter ~work, &ref %Type ~typ,
 	&if @type.runtime_sized(&~typ) {
 		&ret @diagnostics.error(~work/inputs/diagnostics, %site, &s"erased_value", &s"bare type variable has no direct LLVM value", &s"use a pointer or a reference to the object and operate on its address")
 	}
+	&ret true
+}
+
+; Retain the resolved object type before a lexical scope or worker disappears.
+; The report is published only after the selected definition commits.
+define internal i1 @emitter.local(&ref %FunctionEmitter ~work, %Span %site, %Span %declaration, %Span %scope, %Str %mode, &ref %Type ~typ, i1 %inferred) {
+	&ref ~target: %InspectTarget = ~work/inspection
+	~row: ptr(%InspectLocal) = @arena.alloc(~work/inputs/permanent, 1, &sizeof(%InspectLocal))
+	; A partial record is never linked into the query.
+	&try icmp ne ptr ~row, null
+	~row[]/site = %site
+	~row[]/declaration = %declaration
+	~row[]/scope = %scope
+	~row[]/mode = %mode
+	~row[]/inferred = %inferred
+	~row[]/next = null
+	~text: %Buffer = zeroinitializer
+	~ok: i1 = @type.describe(&~text, ~work/inputs/sources, &~typ, true)
+	; The descriptor and its nested types can belong to the function arena.
+	&if ~ok { ~ok = @context.keep(~work/inputs/permanent, &~text, &~row[]/typ) }
+	@buffer.destroy(&~text)
+	; A missing type spelling would be indistinguishable from an unknown type.
+	&try ~ok
+	; Append in lexical encounter order, preserving repeated names.
+	&if icmp eq ptr ~target/last, null {
+		~target/first = ~row
+	} &else {
+		; Previously visited arms retain independent local identities.
+		~target/last[]/next = ~row
+	}
+	~target/last = ~row
 	&ret true
 }
 

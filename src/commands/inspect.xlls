@@ -13,6 +13,7 @@
 &include "../module/module.xlls"
 &include "../module/type.xlls"
 &include "../module/typedef.xlls"
+&include "../module/usage.xlls"
 &include "../source/source.xlls"
 &include "../source/span.xlls"
 
@@ -107,8 +108,43 @@ define private i1 @inspect.type(&ref %Buffer ~out, &ref %Sources ~files, &ref %D
 	&ret true
 }
 
+; Show half-open scope offsets alongside the declaration's source location.
+define private i1 @inspect.scope(&ref %Buffer ~out, %Span %scope) {
+	; Scope offsets use the same byte coordinates as the JSON report.
+	&try @buffer.append(&~out, &s"  scope [")
+	; Include the first byte inside the body.
+	&try @buffer.append_decimal(&~out, %scope/start)
+	; Separate both endpoints explicitly.
+	&try @buffer.append(&~out, &s", ")
+	; Exclude the closing delimiter.
+	&try @buffer.append_decimal(&~out, %scope/end)
+	&ret @buffer.append_byte(&~out, ')')
+}
+
+; Show only bindings whose source types were available during expansion.
+define private i1 @inspect.locals(&ref %Buffer ~out, &ref %Sources ~files, ptr(%InspectLocal) ~row) {
+	; Never look a name up again after its lexical scope closed.
+	&while icmp ne ptr ~row, null {
+		; Each repeated name has an independent navigation site.
+		&try @inspect.position(&~out, &~files, ~row[]/site, true)
+		; Include the object type before the optional inference marker.
+		&try icmp eq i32 &(@fmt.write3(&~out, &s"local {} {}: {}", ~row[]/mode, @span.bytes(&~files, ~row[]/site), ~row[]/typ)), &Fmt::Ok
+		; Only implicit declarations receive the marker.
+		&if ~row[]/inferred {
+			; Preserve the distinction from a written assertion.
+			&try @buffer.append(&~out, &s" (inferred)")
+		}
+		; The enclosing body can start after a condition binding.
+		&try @inspect.scope(&~out, ~row[]/scope)
+		; Each binding occupies a separate line.
+		&try @buffer.append_byte(&~out, '\0A')
+		~row = ~row[]/next
+	}
+	&ret true
+}
+
 ; Render a signature without ever reading its optional body.
-define private i1 @inspect.function(&ref %Buffer ~out, &ref %Sources ~files, &ref %Decl ~item) {
+define private i1 @inspect.function(&ref %Buffer ~out, &ref %Sources ~files, &ref %Decl ~item, &ref %InspectTarget ~focus) {
 	&ref ~fn: %Function = ~item/function
 	~status: %Str = &s"declare"
 	; Definition status is independent of the effective linkage.
@@ -138,6 +174,14 @@ define private i1 @inspect.function(&ref %Buffer ~out, &ref %Sources ~files, &re
 		&if icmp ne i64 ~arg/name/len, 0 {
 			; The original name already includes its binding sigil.
 			&try icmp eq i32 &(@fmt.write1(&~out, &s" {}", ~arg/name)), &Fmt::Ok
+		}
+		; Only a selected definition supplies a scope for named parameters.
+		&if and i1 ~focus/symbol_only, ~fn/definition {
+			; Unnamed arguments have no binding.
+			&if icmp ne i64 ~arg/name/len, 0 {
+				; Match the JSON scope for this parameter.
+				&try @inspect.scope(&~out, ~focus/body)
+			}
 		}
 		; End the row before starting another source location.
 		&try @buffer.append_byte(&~out, '\0A')
@@ -252,7 +296,12 @@ define internal i1 @inspect.row(&ref %Buffer ~out, &ref %Sources ~files, &ref %M
 		}
 	} &elif icmp eq i32 ~item/kind, &Decl::Function {
 		; Finish all parameter rows before continuing to another declaration.
-		&try @inspect.function(&~out, &~files, &~item)
+		&try @inspect.function(&~out, &~files, &~item, &~module/focus)
+		; A definition report lists captured locals after the signature.
+		&if and i1 ~module/focus/symbol_only, ~item/function[]/definition {
+			; A raw body can leave this list empty.
+			&try @inspect.locals(&~out, &~files, ~module/focus/first)
+		}
 	} &elif icmp eq i32 ~item/kind, &Decl::Type {
 		; Managed and native types have different field availability.
 		&try @inspect.type(&~out, &~files, &~item)

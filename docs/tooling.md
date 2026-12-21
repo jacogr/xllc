@@ -121,6 +121,10 @@ A root selection or namespace such as `api::@go` identifies the authored provide
 
 JSON retains `success`, `diagnostics` and the full `sources` array. The single `symbol` object reuses the [declaration fields](#inspection-json) and original byte ranges. Functions, globals, managed layouts, native types and constants use their ordinary interface rows. Aliases add a `canonical` string with expanded nested arguments alongside the written `target`. An `enum_member` has its own name, ranges, value and inherited linkage, plus `owner` and `owner_range` for the enum name. Failed queries return only the diagnostic envelope.
 
+A selected definition adds `scope_range` to named parameters and a source-ordered `locals` array. Each local has `name`, `name_range`, `range`, `scope_range`, `mode`, a resolved type string in `type` and an `inferred` flag. The declaration range covers the binding statement, the assertion for an annotated native result, or the successful binding expression for a condition. Local modes are `mutable`, `&ref`, `&in`, `&own` and `ssa`. Type aliases affect the resolved spelling at the declaration site.
+
+Scope ranges are half-open byte offsets inside the enclosing braces. Named parameters and ordinary SSA definitions use the whole function body. Mutable bindings use their lexical body and condition results use the successful arm. Use `name_range` to distinguish repeated names in separate arms. Reassignments add no row. SSA coverage is sparse. Inspection retains existing annotations and inferred types and omits native results with no type fact. It does not infer a type from an LLVM opcode.
+
 ### Function, type and literal references
 
 Run `xllc inspect src/xllc.xlls --refs @cli.usage` to see each use of a function, including repeated calls, recursion and uses in its own file. Choose either `--refs NAME` or `--usage`. Add `--json` last for machine output. Both modes resolve bodies without invoking LLVM or a linker.

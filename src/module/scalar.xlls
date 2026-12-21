@@ -758,6 +758,11 @@ define private i1 @scalar.statement(&ref %FunctionEmitter ~work, &ref %Statement
 			%index = ~work/definitions/len
 			; Retain the origin alongside a named pointer snapshot.
 			&try @ssa.define(&~work, %name, ~expected, ~stmt/first, &Definition::Typed)
+			; A managed result can supply a type without an explicit assertion.
+			&if icmp ne ptr ~work/inspection, null {
+				; Preserve the authored destination independently of generated temporaries.
+				&try @emitter.local(&~work, ~stmt/first, ~stmt/span, ~work/inspection[]/body, &s"ssa", ~expected, &(xor i1 %colon, true))
+			}
 			; The verifier handles duplicate native names without a new row.
 			&if icmp ne i64 ~work/definitions/len, %index { ~work/definitions/data[%index]/origin = ~value/origin }
 			&ret true
@@ -1132,6 +1137,12 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 
 ; Keep native runs intact across line breaks, including split native calls.
 define private i1 @scalar.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %Span ~gap, ptr(%Loop) %loop) {
+	~scope: %Span = ~gap
+	; Entry-label discovery can trim the first statement's leading trivia.
+	&if icmp ne ptr ~work/inspection, null {
+		; Only the outer sequence shares its end with the function body.
+		&if icmp eq i64 ~scope/end, ~work/inspection[]/body/end { ~scope = ~work/inspection[]/body }
+	}
 	%end = ~gap/end
 	~tail: i1 = false
 	~native: i1 = false
@@ -1197,7 +1208,24 @@ define private i1 @scalar.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 			; A propagated return terminates the newly opened success block too.
 			&if ~stmt/terminates { @block.close(&~work, ~stmt/span) }
 			; A successful declaration changes the region after its initializer.
-			&if icmp ne i64 ~work/bindings/len, %mark { @region.enter(&~work, ~stmt/first) }
+			&if icmp ne i64 ~work/bindings/len, %mark {
+				@region.enter(&~work, ~stmt/first)
+				; Reassignments and restored owners do not introduce new names.
+				&if icmp ne ptr ~work/inspection, null {
+					&ref ~binding: %Binding = &~work/bindings/data[%mark]
+					~mode: %Str = &s"mutable"
+					; A borrow keeps its written access mode after address capture.
+					&if ~stmt/reference {
+						~mode = select i1 ~stmt/readonly, %Str &s"&in", %Str &s"&ref"
+					} &elif ~stmt/owned {
+						; Ownership stays distinct from ordinary mutable storage.
+						~mode = &s"&own"
+					}
+					%inferred = icmp eq i64 ~stmt/second/start, ~stmt/equal/start
+					; Copy the object type before a nested arm restores the binding table.
+					&try @emitter.local(&~work, ~binding/site, ~stmt/span, ~scope, ~mode, ~binding/storage/type, %inferred)
+				}
+			}
 		}
 		; Only inferred binding types survive the statement that selected them.
 		~work/calls = null

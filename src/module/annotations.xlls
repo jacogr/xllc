@@ -139,6 +139,13 @@ define internal i1 @annotation.read(&ref %FunctionEmitter ~work, &ref %Edits ~ed
 	&try @annotation.type(&~work, ~range, false, &~typ)
 	; Typed SSA definitions remain visible after lexical exits.
 	&try @ssa.define(&~work, @span.bytes(~edits/files, %name), ~typ, %name, &Definition::Typed)
+	; A native instruction contributes a type only through its written assertion.
+	&if icmp ne ptr ~work/inspection, null {
+		~declaration: %Span = %name
+		~declaration/end = ~range/end
+		; Ordinary SSA definitions retain function-wide identity.
+		&try @emitter.local(&~work, %name, ~declaration, ~work/inspection[]/body, &s"ssa", ~typ, false)
+	}
 	~colon/end = ~range/end
 	&ret @edits.replace(&~edits, ~colon, zeroinitializer)
 }

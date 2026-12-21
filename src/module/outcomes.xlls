@@ -83,6 +83,16 @@ define internal i1 @outcome.bind(&ref %FunctionEmitter ~work, &ref %Condition ~t
 	; Ordinary tests and !void do not expose any new name.
 	&if icmp eq i64 ~test/name/end, 0 { &ret true }
 	%name = @span.bytes(~work/inputs/sources, ~test/name)
+	; A condition introduces its result only in the successful body.
+	&if icmp ne ptr ~work/inspection, null {
+		~declaration: %Span = ~test/name
+		~declaration/end = ~test/call/end
+		~mode: %Str = select i1 &(icmp eq i8 %name/data[0], '~'), %Str &s"mutable", %Str &s"ssa"
+		; A successful owner binds writable storage with a cleanup obligation.
+		&if ~test/owned { ~mode = &s"&own" }
+		; The result slot retains its resolved payload type.
+		&try @emitter.local(&~work, ~test/name, ~declaration, %body, ~mode, ~test/slot/type, true)
+	}
 	; Fresh mutable bindings can own the independent result directly, even for erased T.
 	&if icmp eq i8 %name/data[0], '~' {
 		; Mutable storage names use the same alphabet as a declaration in the body.
