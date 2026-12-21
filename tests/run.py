@@ -2789,6 +2789,23 @@ def native_inspect_type_refs():
 		if error["diagnostics"][0]["code"] != "unknown_reference_target" or "references" in error:
 			# The shared physical type cannot grant an unregistered namespace.
 			sys.exit(f"native_inspect_type_refs: unexpected qualified target {error}")
+		api = base / "api.xlls"
+		root.write_bytes(b'&import "api.xlls" { @active }\n')
+		for registration, spelling in ((b'&include "leaf.xlls"', b"%Node"),
+				(b'&import "leaf.xlls" as ty', b"ty::%Node")):
+			# Prototype annotations resolve even when no operand activates the external.
+			api.write_bytes(registration + b"\ndeclare void @active(" + spelling +
+				b")\ndeclare void @inactive(" + spelling + b")\n")
+			args = [driver, "inspect", root, "--refs", "%Node"]
+			doc = report(subprocess.run([*args, "--json"], env=env, capture_output=True, timeout=15), 0)
+			active, inactive = doc["references"]
+			text = subprocess.check_output(args, env=env, timeout=15)
+			if (doc["declarations"][active["enclosing"]]["name"] != "@active" or "enclosing" in inactive or
+					b"reference in @inactive" not in text or
+					any(Path(doc["sources"][row["source"]]) != api or selected(api.read_bytes(), row) != spelling.decode()
+						for row in (active, inactive))):
+				# Omit an unavailable inventory position while retaining the authored site.
+				sys.exit(f"native_inspect_type_refs: misplaced prototype annotations {active} {inactive}")
 
 
 def native_inspect_refs():
