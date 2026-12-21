@@ -240,8 +240,8 @@ def check_append(ir):
 		sys.exit("generic_reserve: append publication order")
 
 
-def append_shape(ir, name):
-	"""Compare one pilot helper modulo generated SSA, label and layout names."""
+def append_shape(ir, name, *, native):
+	"""Compare generated names and equivalent failure edges in one pilot helper."""
 	body = re.search(rb"^define [^\n]*@" + re.escape(name) + rb"\(.*?^\}", ir, re.M | re.S)
 	if not body:
 		# Require a definition even if both compilers dropped the same helper.
@@ -254,6 +254,22 @@ def append_shape(ir, name):
 
 	# Layout names use the binder in Python and its ordinal in native output.
 	text = body[0].replace(b"%xllc.size.T", b"%xllc.size.0").replace(b"%xllc.align.T", b"%xllc.align.0")
+	if name == b"array.reserve_typed":
+		# Only this helper has two cleanup-free guards. Python emits both returns.
+		exits = list(re.finditer(rb"^(xllc\.(?:if\.)?\d+):\n\tret i1 false\n", text, re.M))
+		if len(exits) != (1 if native else 2):
+			# Check the actual return blocks before comparing their predecessors.
+			sys.exit("native_append_parity: unexpected reserve failure blocks")
+		for block in exits:
+			# Each guard must still send its negative edge to a false return.
+			if text.count(b", label %" + block[1] + b"\n") != (2 if native else 1):
+				# An unused return cannot stand in for a missing failure edge.
+				sys.exit("native_append_parity: incorrect reserve failure target")
+		if not native:
+			# Redirect only the second negative edge and remove its identical return.
+			first, second = exits
+			text = text[:second.start()] + text[second.end():]
+			text = text.replace(b", label %" + second[1] + b"\n", b", label %" + first[1] + b"\n")
 	return re.sub(rb"xllc\.(?:if\.)?\d+\b", rename, text)
 
 
@@ -310,7 +326,9 @@ def native_append_parity():
 
 	for name in (b"array.append", b"pilot.push", b"array.grow", b"array.reserve_typed"):
 		# Preserve control flow, call arguments, layout forwarding and copy order.
-		if append_shape(baseline["bootstrap"], name) != append_shape(baseline["native"], name):
+		expected = append_shape(baseline["bootstrap"], name, native=False)
+		if expected != append_shape(baseline["native"], name, native=True):
+			# Only equivalent false returns can differ between these implementations.
 			sys.exit(f"native_append_parity: bootstrap/native mismatch in {name!r}")
 
 
