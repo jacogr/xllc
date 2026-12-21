@@ -92,6 +92,10 @@ define private i1 @catalogue.fragment(&ref %Context ~ctx, &ref %Scanner ~scan, &
 		&try @collect.function(&~ctx, &~head, false)
 		&ref ~decl: %Decl = &~ctx.module.data[%id]
 		&ref ~fn: %Function = ~decl.function
+		; Unquoted numeric slots have no external name, even with an override.
+		&if icmp ult i8 &(sub i8 ~decl.name.data[1], '0'), 10 {
+			&ret @diagnostics.error(&~ctx.diagnostics, ~decl.name_span, &s"unnamed_catalogue_function", &s"unnamed catalogue function", &s"use a named external symbol instead of a numeric slot")
+		}
 		%external = @str.equal(~fn.linkage, &s"external")
 		; Only native external signatures, including C variadics, are supported.
 		&if or i1 ~fn.header_rewrite, &(xor i1 &(and i1 %external, ~fn.plain_signature), true) {
@@ -144,17 +148,23 @@ define private i1 @catalogue.exports(&ref %Context ~ctx, &ref %Catalogue ~cat, p
 	~i: i64 = 0
 	; Publish only final names in declaration order.
 	&while icmp ult i64 ~i, %count {
-		; Unmapped functions retain their exact representable names.
+		~key: %Str
+		; Unmapped functions expose decoded LLVM names while retaining source spans.
 		&if icmp eq i64 ~cat.names[~i].end, 0 {
 			~cat.names[~i] = ~ctx.module.data[~i].name_span
-			; An unrepresentable physical spelling requires an explicit alias.
-			&if !@catalogue.simple(~ctx.module.data[~i].name) {
+			; Use the same quoted-name and escape rules as the physical index.
+			&try @module.key(&~ctx.arena, ~ctx.module.data[~i].name, &~key)
+			; Only unrepresentable decoded names require an explicit alias.
+			&if !@catalogue.simple(~key) {
 				&ret @diagnostics.error(&~ctx.diagnostics, ~cat.names[~i], &s"missing_export_alias", &s"function needs an export alias", &s"use &export @physical as @local")
 			}
+		} &else {
+			; Explicit local names were already checked for simple identifier syntax.
+			~key = @span.bytes(&~ctx.sources, ~cat.names[~i])
 		}
 		~previous: i64
 		; Borrow immutable spelling bytes for the lifetime of this index.
-		&try @index.insert(&~cat.exports, @span.bytes(&~ctx.sources, ~cat.names[~i]), ~i, &~previous)
+		&try @index.insert(&~cat.exports, ~key, ~i, &~previous)
 		; Both explicit aliases and unchanged defaults occupy the same space.
 		&if icmp ne i64 ~previous, -1 {
 			&ret @resolve.conflict(&~ctx.diagnostics, ~cat.names[~i], ~cat.names[~previous], &s"duplicate_export", &s"duplicate export name", &s"choose a distinct name for each function")

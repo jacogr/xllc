@@ -1010,6 +1010,8 @@ def native_catalogue():
 			'&export @factory as @create\n&export @factory as @create\n'
 			'&include "b.xlls"\n&include "../shared.ll"\n&include "./a.xlls"\n'
 			'declare void @"a.b"()\n&export @a.b as @safe\n'
+			'declare void @"simple"()\ndeclare void @"\\65scaped"()\n'
+			'declare void @"0"()\n&export @"0" as @zero\n'
 			'declare void @left()\ndeclare void @right()\n'
 			'&export @left as @right\n&export @right as @left\n'
 		)
@@ -1027,6 +1029,8 @@ def native_catalogue():
 				("declare void @x()\n&export @x as @y\n&export @x as @z", "conflicting_export", "3:15", "2:15"),
 				('declare void @x()\n&export @x as @shared\n&include "../shared.ll"', "duplicate_export", None, "2:15"),
 				("declare void @x()\ndeclare void @x()", "duplicate_catalogue_declaration", "2:14", "1:14"),
+				("declare void @0()\n&export @0 as @zero", "unnamed_catalogue_function", "1:14", None),
+				('declare void @"\\73imple"()\ndeclare void @x()\n&export @x as @simple', "duplicate_export", "3:15", "1:14"),
 				("declare void @a.b()", "missing_export_alias", "1:14", None),
 				("define void @x() { ret void }", "invalid_catalogue_item", "1:1", None),
 				("declare void @x() { ret void }", "unsupported_catalogue_declaration", "1:1", None),
