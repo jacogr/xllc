@@ -111,6 +111,22 @@ Keep the existing Make entry points and test harness. Check the intended target 
 | [P1](https://github.com/jacogr/xllc/issues/193) | [L7c](https://github.com/jacogr/xllc/issues/149) | Reuse temporary slots under evaluation marks. Compare sequential and overlapping counts, K/V separation, cleanup lifetimes and surviving results. Prefer measurement after R3. |
 | [P2](https://github.com/jacogr/xllc/issues/194) | [L7c](https://github.com/jacogr/xllc/issues/149) | Construct directly into independent destinations. Retain conservative copies for existing or exposed storage. Check source mutation, nested calls and aliasing. Prefer measurement after R4. |
 | [P3](https://github.com/jacogr/xllc/issues/195) | [L10b](https://github.com/jacogr/xllc/issues/160), [P2](https://github.com/jacogr/xllc/issues/194) | Forward compatible fallible return slots. Test rejection, cleanup order, output independence and successful publication. Prefer measurement after R5 or use an equivalent scanner fixture. |
+| [P4](https://github.com/jacogr/xllc/issues/338) | [Y8](https://github.com/jacogr/xllc/issues/296) | Share cleanup-free native `&try` failure returns per function. Can proceed alongside M. |
+| [P5](https://github.com/jacogr/xllc/issues/339) | P4 and the [R7 review](https://github.com/jacogr/xllc/issues/203) | Pilot reuse of already emitted ordinary cleanup tails (Level 1.5). Record the R7 decision before starting. |
+
+### Shared failure returns
+
+Keep the Python translator and the bounded [R7 pilot](#compiler-adoption-r) unchanged. Neither optimization gates M or MA. The native emitter must still validate each propagation site, including provisional transfers, preserve flow splitting, evaluate each operand once and publish payloads only on success. Map each incoming branch to its own use and each cleanup call to its registration. Leave successful returns, loop exits and other exit kinds unchanged.
+
+**P4.** For boolean and fallible `&try` with an empty cleanup stack, reuse a function-local destination ending in `ret i1 false`. Emit a label once, including when a nested argument propagates during evaluation of an outer test. Preserve negation and fresh success continuations. Test repeated guards, nested propagation, entry to and exit from a cleanup scope and isolation between functions. Use existing inline cleanup for nonempty stacks.
+
+A pre-Y6 native scratch comparison on the same 98-source input removed 1,267 labels across 294 functions (9,665 → 8,398) and 2,534 source mappings. Text IR fell from 2,968,718 to 2,934,732 bytes. On Apple Silicon the unoptimized object’s `__TEXT` fell 5.37% with LLVM 16 and 5.57% with LLVM 22. At `-O2` the difference was zero and eight bytes respectively. Timings showed no clear speedup. Repeat on current sources using the [measurement contract](driver.md#statistics-and-measurement), including bitcode size and clean reproduction. These figures are observations, not thresholds.
+
+**P5.** Cache a failure label on the top ordinary registration only when an exit needs that stack. Reuse an existing block for an identical stack. On a miss emit newer calls inline, newest first, until a compatible previously emitted tail can be reached by a branch. If none exists, finish the failure inline. Preserve captured bindings, evaluation at exit and SSA dominance. Keep ownership-sensitive chains and uncertain cases inline.
+
+For example, after a failure path for A exists, registering B then C and propagating again emits C and B together before jumping to A. If the first failure occurs with all three active, emit C, B and A together. Neither case needs a separate B block. Verify both orders, repeated exits, exactly-once cleanup and a failure before any registration. Compare against P4 alone using a cleanup-heavy fixture and compiler workloads. Record static calls, labels, branches, mappings, output sizes and timings. Keep the simpler version if the evidence is weak.
+
+Full Level 2 would generate a separate reusable block for every registration, even on a single exit. Leave it unscheduled pending evidence from P5.
 
 ## Native driver
 
