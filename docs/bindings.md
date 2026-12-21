@@ -42,7 +42,9 @@ XLLC_BINDINGS_DIR="$PWD/tests/fixtures/bindings" build/xllc inspect example.xlls
 
 Angle imports currently require an absolute `XLLC_BINDINGS_DIR` pointing to the development fixtures. Quoted paths resolve relative to the file containing the import and need no environment setting. Each physical file supplies its own registrations. Several imports can contribute to one namespace when overlapping exports agree on the physical function and signature.
 
-Inspection lists ordinary declarations only. Expansion, verification and builds diagnose imports until physical symbol activation is implemented. Link directives and the full library example below describe planned behavior. Run `make test TEST=native_imports` to check lookup, visibility and diagnostics.
+Inspection lists each selected physical function alongside ordinary declarations. A compatible explicit declaration or external definition supplies the function directly. Expansion appends missing declarations in first-use order and preserves the original LLVM spelling. Unused exports reserve no module names. Use qualified names only as operands. A global callback such as `@release` above selects its target just like a call.
+
+Use `make test TEST=native_imports` to check lookup and visibility. Run `make test TEST=native_import_calls` to execute the [host example](../tests/native/import_calls.xlls) and check ABI conflicts and diagnostic locations. Use explicit native LLVM calls for variadic functions. Catalogue link directives in the library example below remain planned.
 
 ## Using a library
 

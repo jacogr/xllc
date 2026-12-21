@@ -16,7 +16,7 @@
 ; Count bounds the statistics table and is never stored as a declaration kind.
 &enum Decl { Raw, Function, Type, Global, Constant, Enum, Count }
 ; Equal-width fields form a fully initialized binary key for each original token.
-%AssetKey = &type { file: i64, start: i64 }
+%SiteKey = &type { file: i64, start: i64 }
 ; Named bytes borrow an input snapshot or decoded arena storage for inline data.
 %ByteLiteral = &type { data: %Str, site: %Span, input: i64, slot: i64, terminated: i1 }
 ; A constant owns one symbol. Enum members occupy a contiguous ordered range.
@@ -35,7 +35,29 @@
 %Symbols = &type { data: ptr(%Symbol), len: i64, cap: i64, keys: %Index }
 %Module = &type {
 	data: ptr(%Decl), len: i64, cap: i64, names: %Index,
-	requests: %Index, inline_count: i64, symbols: %Symbols, global_depth: i64, resolved: i1
+	qualified: %Index, imported: i64, requests: %Index, inline_count: i64, symbols: %Symbols, global_depth: i64, resolved: i1
+}
+
+; Identify a request without hashing source text or reading span padding.
+define internal %Str @module.site_key(&ref %SiteKey ~key, &unpack %Span %site) {
+	~key.file = zext i32 %site.file to i64
+	~key.start = %site.start
+	~bytes: %Str
+	&ref ~first: i8 = &~key
+	~bytes.data = &~first
+	~bytes.len = &sizeof(%SiteKey)
+	&ret ~bytes
+}
+
+; A qualified operand selects its physical declaration by original source location.
+define internal ptr(%Decl) @module.target(&ref %Module ~module, %Span %site) {
+	; Most modules have no qualified references.
+	&if icmp eq i64 ~module.qualified.len, 0 { &ret null }
+	~key: %SiteKey
+	%id = @index.find(&~module.qualified, @module.site_key(&~key, %site))
+	; An ordinary identifier never inherits a namespace through its spelling.
+	&if icmp eq i64 %id, -1 { &ret null }
+	&ret &~module.data[%id]
 }
 
 ; Named LLVM keys retain the sigil and decoded payload. Prefix numeric slots
@@ -105,6 +127,16 @@ define internal ptr(%Function) @module.find_function(&ref %Module ~module, %Str 
 	; A global can occupy the same indexed namespace.
 	&if icmp ne i32 ~module.data[%id].kind, &Decl.Function { &ret null }
 	&ret ~module.data[%id].function
+}
+
+; Direct and receiver shorthand cannot discover a private import by physical name.
+define internal ptr(%Function) @module.local_function(&ref %Module ~module, %Str %name) {
+	~fn: ptr(%Function) = @module.find_function(&~module, %name)
+	; An ordinary name may be missing or may designate storage.
+	&if icmp eq ptr ~fn, null { &ret null }
+	; The appended suffix belongs exclusively to qualified sites.
+	&if icmp uge i64 ~fn[].decl, &(sub i64 ~module.len, ~module.imported) { &ret null }
+	&ret ~fn
 }
 
 ; Return a stable named definition only for a matching type occurrence.
@@ -190,6 +222,7 @@ define internal i1 @module.add(&ref %Module ~module, &ref %Arena ~arena, i32 %ki
 
 ; Release indexes before their borrowed source and arena keys expire.
 define internal void @module.destroy(&ref %Module ~module) {
+	@index.destroy(&~module.qualified)
 	@index.destroy(&~module.requests)
 	@index.destroy(&~module.names)
 	@index.destroy(&~module.symbols.keys)

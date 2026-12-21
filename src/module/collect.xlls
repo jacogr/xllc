@@ -20,7 +20,7 @@
 ; A balanced top-level group counts as one unit, regardless of its contents.
 %Head = &type {
 	generics: ptr(%Generics), full: %Span, first: [4 x %Span], byte_string: i1, count: i64,
-	name: %Span, name_unit: i64, parameters: %Span, body: %Span, split_body: i1, facts: %Lexical, global: %Global.Prefix
+	name: %Span, qualified: i1, name_unit: i64, parameters: %Span, body: %Span, split_body: i1, facts: %Lexical, global: %Global.Prefix
 }
 
 ; Observe lexical facts at every depth but identify header groups only at
@@ -71,6 +71,7 @@ define internal void @collect.observe(&ref %Context ~ctx, &ref %Head ~head, &ref
 	&if icmp eq i8 %byte, '@' {
 		; Ignore subsequent global references in header attributes.
 		&if icmp eq i64 ~head.name.end, 0 {
+			~head.qualified = icmp ne i64 %token.split, 0
 			~head.name = %token.span
 			~head.name_unit = ~head.count
 		}
@@ -97,6 +98,14 @@ define private i1 @collect.add(&ref %Context ~ctx, &ref %Head ~head, i32 %kind, 
 	~header: %Span = ~head.full
 	; Preserve the original whitespace leading up to a structural opener.
 	&if icmp ne i64 ~body.end, 0 { ~header.end = ~body.start }
+	; Remember the first illegal definition site for resolution. A callback in an
+	; initializer never occupies the declaration name slot.
+	&if and i1 ~head.qualified, &(icmp eq i64 ~ctx.imports.invalid.end, 0) {
+		; Raw directives and type names have separate declaration positions.
+		&if or i1 &(icmp eq i32 %kind, &Decl.Global), &(icmp eq i32 %kind, &Decl.Function) {
+			~ctx.imports.invalid = %name
+		}
+	}
 	%text = @span.bytes(&~ctx.sources, %name)
 	&ret @module.add(&~ctx.module, &~ctx.arena, %kind, %text, %name, ~head.full, ~header, ~body)
 }
@@ -421,7 +430,7 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan) {
 			; Quoted identifiers, literals and punctuation remain opaque to discovery.
 			&if icmp eq i32 ~token.kind, &Token.Word {
 				; Capture references at every depth without parsing body expressions.
-				&try @imports.observe(&~ctx, &~scan, ~token.span, ~head.full.start)
+				&try @imports.observe(&~ctx, &~scan, ~token.span, ~token.split, ~head.full.start)
 			}
 			@collect.observe(&~ctx, &~head, &~scan, ~token)
 		}

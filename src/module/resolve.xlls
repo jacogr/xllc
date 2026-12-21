@@ -385,9 +385,15 @@ define private i1 @resolve.interfaces(&ref %Type.Parser ~parser, &ref %Module ~m
 define internal i1 @module.resolve(&ref %Context ~ctx) {
 	; Multiple consumers may request the same completed interfaces.
 	&if ~ctx.module.resolved { &ret true }
+	%ok = @module.interfaces(&~ctx)
+	~ctx.module.resolved = %ok
+	&ret %ok
+}
+
+; Resolve authored interfaces before appending already-resolved imports.
+define internal i1 @module.interfaces(&ref %Context ~ctx) {
 	~parser: %Type.Parser = @type.init(&~ctx.sources, &~ctx.diagnostics, &~ctx.arena)
 	%ok = @resolve.interfaces(&~parser, &~ctx.module)
 	@type.destroy(&~parser)
-	~ctx.module.resolved = %ok
 	&ret %ok
 }
