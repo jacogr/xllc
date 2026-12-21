@@ -179,6 +179,6 @@ Illustrative usage rows, with declaration and member positions referring to the 
 
 ## Bootstrap and boundaries
 
-Python remains a build-only translator for controlled sources. Process selective and empty file imports as include-once composition. Consume managed linkage modifiers and order required record layouts before their uses. No general namespace support, visibility checking, physical ABI coalescing or cleanup injection is needed in Python. Compiler sources must stay within the intersection until both implementations support a change.
+Python remains a build-only translator for controlled sources. Process selective and empty file imports as include-once composition. Consume managed linkage modifiers and order required record layouts before their uses. No general namespace support, visibility checking, physical ABI coalescing or automatic ownership cleanup is needed in Python for M. [G11](bootstrap.md#g11-ordinary-lexical-cleanup) separately covers explicit deferred calls. Compiler sources must stay within the intersection until both implementations support a change.
 
 Defer declaration-only includes, explicit re-export, individual import aliases, wildcard selection, explicit implementation selection, orphan restrictions, private fields, project manifests, independent module linking, mangling and automatic removal of dependencies. Preserve the [gradual adoption follow-up](https://github.com/jacogr/xllc/issues/288) separately.

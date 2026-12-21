@@ -11,7 +11,7 @@ The [implementation plan](implementation.md) tracks the Python bootstrap and nat
 
 | Document | What to review |
 |---|---|
-| [Extension plan for review](implementation.md#extension-plan-for-review) | Python scope, completed G4 and G6 reviews and the G10 scope and R5 review |
+| [Extension plan for review](implementation.md#extension-plan-for-review) | Python scope, completed G4 and G6 reviews and the R5 decision and G11 pilot |
 | [Native delivery and adoption](native-plan.md) | Linked V, S, L, O, F, P, D, C and R work with prerequisites |
 | [Native extension architecture](native.md) | Pass boundaries, types, inference, calls, slots and reuse |
 | [External declaration catalogues](bindings.md) | File-local imports, export aliases, shared symbols and library requirements |
@@ -40,7 +40,7 @@ same source    ── intermediate A ──────► LLVM tools and linker
 same source    ── final B ─────────────► verify against A’s emitted IR
 ```
 
-The [intermediate cleanup exception](bootstrap.md#bootstrap-intermediate-and-final) permits Python to omit dispensable cleanup inside A. Both native builds must emit full cleanup for their input programs. Stage 2 can eventually accept more than Stage 1 as long as its own sources remain bootstrappable. The earlier `llmacro.py` prototype is useful for regression cases. Its syntax and behaviour do not define XLLC.
+The [G11 plan](bootstrap.md#g11-ordinary-lexical-cleanup) requires ordinary deferred calls to execute inside A. Both native builds must emit full cleanup for their input programs. Stage 2 can eventually accept more than Stage 1 as long as its own sources remain bootstrappable. The earlier `llmacro.py` prototype is useful for regression cases. Its syntax and behaviour do not define XLLC.
 
 ## Scope
 

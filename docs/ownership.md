@@ -66,7 +66,7 @@ Use one ordered function-local collection. Entering a lexical scope records its 
 | `&ret` | Evaluate and preserve the result first, complete any transfer, clean up, then return |
 | `&fail`, `&none`, failed `&try` | Preserve caller ownership of rejected transfers, run active function cleanups, return the correct status |
 
-Use the same exit helper for all structured exits. A return must not publish a dangling address. Keep direct emission at each exit initially. Shared cleanup blocks are optional later. These emission rules apply to both native compilers. Python may skip cleanup inside the intermediate executable under the [controlled bootstrap convention](bootstrap.md#bootstrap-intermediate-and-final).
+Use the same exit helper for all structured exits. A return must not publish a dangling address. Keep direct emission at each exit initially. Shared cleanup blocks are optional later. These emission rules apply to both native compilers. [G11](bootstrap.md#g11-ordinary-lexical-cleanup) extends this ordinary deferred-call behaviour to the intermediate executable. Bootstrap ownership machinery stays frozen.
 
 Require structured returns where cleanup is pending. Native labels create no lexical scope. Assign a fresh region ID after each registration, including synthetic cleanups. Native edges can stay inside the same structured region and cleanup state. Reject forward jumps skipping registration, backward jumps repeating it, and unprovable indirect or exceptional exits in protected code. Python may assume controlled native edges and reject obvious bypasses. Stage 2 validates the edges with source locations. No exception unwinding is implied.
 

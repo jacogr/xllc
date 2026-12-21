@@ -43,6 +43,8 @@ Start after [Y8 #296](https://github.com/jacogr/xllc/issues/296). Each row lists
 
 ## Parallel work
 
+After [M2a](https://github.com/jacogr/xllc/issues/306), [G11](https://github.com/jacogr/xllc/issues/109) can proceed alongside M. Follow it with the bounded [R7](https://github.com/jacogr/xllc/issues/203) lexical cleanup pilot and [review its evidence](native-plan.md#compiler-adoption-r) before any broader conversion. These issues do not block M or MA. Coordinate edits to Python with M11.
+
 - Start M2a and M2b independently. M1, M3 and M4a are also ready after Y8. Keep Python and native fixtures separate where possible.
 - From the source graph, M15 can proceed alongside provider unification. After M5, M7 and M6a can proceed independently. M16a uses the visibility data without waiting for enforcement or selective import adoption.
 - Use the early report for MA1. MA2 and MA3 can proceed together with distinct source ownership. M8a and M11 allow the bootstrap to catch up while native resolution evolves. Keep shared discovery, signature, emitter and inspection edits coordinated.
