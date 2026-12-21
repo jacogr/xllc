@@ -50,10 +50,15 @@ define internal i8 @path.follow(&ref %Scanner ~scan, i1 %bounded) {
 	&ret 0
 }
 
+; A dot can belong to an LLVM name. Only these suffixes start an SSA path.
+define internal i1 @path.ssa_suffix(i8 %byte) {
+	&ret or i1 &(icmp eq i8 %byte, '['), &(icmp eq i8 %byte, '/')
+}
+
 ; Both the operand scanner and the resolver must consume the same suffixes.
 define internal i1 @path.more(&ref %Scanner ~scan) {
 	%byte = @path.follow(&~scan, true)
-	&ret or i1 &(icmp eq i8 %byte, '['), &(icmp eq i8 %byte, '.')
+	&ret or i1 &(@path.ssa_suffix(%byte)), &(icmp eq i8 %byte, '.')
 }
 
 ; Consume a field chain or one balanced index without touching its contents.
@@ -70,6 +75,17 @@ define internal i1 @path.group(&ref %Scanner ~scan, &ref %Span ~group) {
 		&if icmp eq i32 ~token.kind, &Token.Newline { &continue }
 		~group = ~token.span
 		&break
+	}
+	; Slash is punctuation. Join the adjacent field word for queries and replay.
+	&if icmp eq i8 ~scan.data[~group.start], '/' {
+		; Leave a bare slash for the field-name diagnostic at the range boundary.
+		&if icmp eq i64 ~scan.pos, ~scan.end { &ret true }
+		; Never consume the next operator, comment or quoted spelling.
+		&if !@scanner.word(~scan.data[~scan.pos]) { &ret true }
+		; The word may contain further legacy dotted fields.
+		&try @scanner.next(&~scan, &~token)
+		~group.end = ~token.span.end
+		&ret true
 	}
 	; A matching close returns to the original operand depth.
 	&while icmp ugt i64 ~scan.depth, %depth {
@@ -304,7 +320,7 @@ define private i1 @path.unknown(&ref %FunctionEmitter ~work, &ref %Type ~typ, %S
 	&ret false
 }
 
-; A dotted suffix token may contain several fields. Split it only after
+; A slash or legacy dot can start a word with further dotted fields. Split after
 ; storage selection so a dotted LLVM local retains its original identity.
 define private i1 @path.fields(&ref %FunctionEmitter ~work, &ref %Storage ~object, %Span ~group, %Str %dest, %Span ~site, i1 %emit) {
 	%end = ~group.end
@@ -319,7 +335,7 @@ define private i1 @path.fields(&ref %FunctionEmitter ~work, &ref %Storage ~objec
 		~site.end = ~group.end
 		; Reject an empty component and other malformed field names.
 		&if !@lexical.storage_name(%name) {
-			&ret @diagnostics.error(~work.inputs.diagnostics, ~site, &s"invalid_field_name", &s"invalid field name", &s"write a field name immediately after the dot")
+			&ret @diagnostics.error(~work.inputs.diagnostics, ~site, &s"invalid_field_name", &s"invalid field name", &s"write a field name immediately after the field separator")
 		}
 		&ref ~typ: %Type = ~object.type
 		; A stored pointer requires an explicit dereference even for a struct.
@@ -377,8 +393,9 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 	~ssa: i1 = icmp eq i8 ~scan.data[~root.span.start], '%'
 	; A pointer value supplies its own address on the first step only.
 	&if ~ssa {
+		%suffix = @path.follow(&~scan, true)
 		; A bare SSA value cannot serve as an addressable object.
-		&if icmp ne i8 &(@path.follow(&~scan, true)), '[' {
+		&if !@path.ssa_suffix(%suffix) {
 			&ret @diagnostics.error(~scan.diagnostics, ~root.span, &s"invalid_ssa_address", &s"SSA value is not storage", &s"select an element or dereference an annotated pointer")
 		}
 		~value: %Value = zeroinitializer
@@ -387,6 +404,11 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 		; An unannotated native instruction has no known pointer information.
 		&if icmp eq ptr ~value.type, null {
 			&ret @diagnostics.error(~scan.diagnostics, ~root.span, &s"unknown_pointer_type", &s"unknown SSA pointer type", &s"annotate the SSA definition with ptr(T)")
+		}
+		; Pointer roots share the field walker's missing-dereference diagnostic.
+		; Aggregate SSA values have no address for a field GEP.
+		&if and i1 &(icmp eq i8 %suffix, '/'), &(icmp ne i32 ~value.type[].kind, &Type.Pointer) {
+			&ret @diagnostics.error(~scan.diagnostics, ~root.span, &s"invalid_ssa_address", &s"SSA value is not storage", &s"select a field on mutable storage")
 		}
 		~object.address = ~value.value
 		~object.type = ~value.type
@@ -405,14 +427,14 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 	; Iterative steps preserve the selected address across later evaluations.
 	&while @path.more(&~scan) {
 		~group: %Span
-		; Bound one dotted token or a complete nested index.
+		; Bound one field group or a complete nested index.
 		&try @path.group(&~scan, &~group)
 		~site.end = ~group.end
 		~target: %Str = zeroinitializer
 		; Only the last address calculation can use the requested destination.
 		&if icmp eq i8 &(@path.follow(&~scan, true)), 0 { ~target = %dest }
-		; Dotted tokens can select several nested aggregate objects.
-		&if icmp eq i8 ~scan.data[~group.start], '.' {
+		; Both field separators select storage through the same field table.
+		&if icmp ne i8 ~scan.data[~group.start], '[' {
 			; Embedded fields never become independent lifetime destinations.
 			~object.external = false
 			; Resolve each field against the preceding selected type.
