@@ -45,8 +45,8 @@ define internal i1 @evidence.operand(&ref %FunctionEmitter ~work, %Span %site, &
 	&if icmp ne ptr ~value.type, null { &ret true }
 	%word = @span.bytes(~work.inputs.sources, ~parts.first[0])
 	&unpack %word
-	; A receiver result participates in the same nested decision cache.
-	&if @receiver.syntax(&~work, &~parts) { &ret @evidence.call(&~work, &~parts, %site, &~value, %defaults) }
+	; A marked operand contributes its payload type without taking either edge.
+	&if @call.syntax(&~work, &~parts, %word) { &ret @evidence.call(&~work, &~parts, %site, &~value, %defaults) }
 	%address = @str.equal(%word, &s"&")
 	; A wrapper may contain a direct call or a raw instruction with no evidence.
 	&if %address {
@@ -62,17 +62,15 @@ define internal i1 @evidence.operand(&ref %FunctionEmitter ~work, %Span %site, &
 			; A bare global is not a call.
 			&if icmp ult i64 ~inner.len, 2 { &ret true }
 			%opcode = @span.bytes(~parser.sources, ~inner.first[0])
-			&unpack %opcode
 			; Raw LLVM results remain unknown even if they contain calls.
-			&if and i1 &(icmp ne i8 %opcode.data[0], '@'), &(xor i1 &(@receiver.syntax(&~work, &~inner)), true) { &ret true }
+			&if !@call.syntax(&~work, &~inner, %opcode) { &ret true }
 			&ret @evidence.call(&~work, &~inner, %site, &~value, %defaults)
 		}
 		; Only a named root can start an addressable path.
 		&if icmp eq i64 &(@str.find_byte(&s"~%", %next.data[0])), -1 { &ret true }
 	} &elif icmp eq i8 %word.data[0], '@' {
 		; A standalone function address supplies no result type.
-		&if icmp eq i64 ~parts.len, 1 { &ret true }
-		&ret @evidence.call(&~work, &~parts, %site, &~value, %defaults)
+		&ret true
 	} &elif icmp eq i8 %word.data[0], '%' {
 		; An indexed SSA root already holds the first pointer.
 		&if icmp eq i64 ~parts.len, 1 { &ret @value.direct(&~work, %site, %word, &~value) }

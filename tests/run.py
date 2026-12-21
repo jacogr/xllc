@@ -4264,6 +4264,65 @@ def native_result_bindings():
 			sys.exit(f"native_result_bindings: wrong namespace: {error}")
 
 
+def native_nested_propagation():
+	"""Check nested call continuations, snapshots and placement restrictions."""
+	driver = build / "xllc"
+	path = Path("tests/native/nested_propagation.xlls")
+	ir = subprocess.check_output([driver, "expand", path], timeout=15)
+	if path.read_bytes().split(b"define i32 @main()", 1)[1] not in ir:
+		# The raw ABI observer must stay independent of managed argument lowering.
+		sys.exit("native_nested_propagation: raw observer changed")
+	for name in (b"early", b"change", b"pick"):
+		# Each marked producer needs exactly one call followed by its own status test.
+		pattern = rb"(%\S+) = call i1 @" + name + rb"\([^\n]*\)\n\s*br i1 \1, label %"
+		if len(re.findall(pattern, ir)) != 1:
+			# A payload or surrounding condition must never drive this branch.
+			sys.exit(f"native_nested_propagation: missing status edge for {name!r}")
+	program = build / "nested-propagation.bc"
+	optimized = build / "nested-propagation-opt.bc"
+	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True, timeout=15)
+	subprocess.run([llvm / "opt", "-passes=default<O2>", program, "-o", optimized], check=True, timeout=15)
+	for binary in (program, optimized):
+		# Failure produces trace 12, success produces 1234 and returns the earlier snapshot.
+		if subprocess.run([llvm / "lli", binary], timeout=15).returncode != 42:
+			# The fixture also tests inference, local handling and staged native operands.
+			sys.exit(f"native_nested_propagation: wrong evaluation order or publication in {binary}")
+
+	source = build / "nested-propagation-cases.xlls"
+	header = ("declare !i32 @f()\ndeclare !void @g()\ndeclare ?i32 @opt()\ndeclare i32 @regular()\n"
+		"declare !i32 @outer(i32)\ndeclare i32 @consume(i32)\ndeclare i1 @cond(i32)\ndeclare void @sink(i32)\n")
+	for result_type, body, code, site in (
+		("!i32", "&ret &try @outer(@f())", "unchecked_result", "@f"),
+		("!i32", "&ret &try @outer(&try @opt())", "try_optional", "@opt"),
+		("!i32", "&ret @consume(&try @g())", "try_payload_mismatch", "@g"),
+		("!i32", "&ret @consume(&try @regular())", "invalid_try_operand", "@regular"),
+		("!i32", "&ret @consume(&try true)", "invalid_try_operand", "&try"),
+		("!i32", "&ret @consume(&try)", "invalid_try_operand", "&try"),
+		("!i32", "&ret &try @outer(&try @outer(@f()))", "unchecked_result", "@f"),
+		("!void", "&try @cond(&try @g())\n&ret", "try_payload_mismatch", "@g"),
+		("i1", "&try @cond(&try @f())\n&ret true", "invalid_try_result", "@f"),
+		("i32", "&ret @consume(&try @f())", "invalid_try_result", "@f"),
+		("?i32", "&ret @consume(&try @f())", "invalid_try_result", "@f"),
+		("!void", "%n = phi i32 [ &(&try @f()), %start ]\n&ret", "direct_operand_required", "&"),
+		("!void", "%n = phi i32 [ &typed(&try @f()), %start ]\n&ret", "direct_operand_required", "&typed"),
+		("!void", "call void @sink(metadata &typed(&try @f()))\n&ret", "constant_operand_required", "&typed"),
+		("!void", "call void @sink(i32 immarg &(&try @f()))\n&ret", "constant_operand_required", "&"),
+		("!void", "call void @sink(i32 add (i32 &(&try @f()), i32 1))\n&ret", "constant_operand_required", "&"),
+		("!void", "switch i32 0, label %done [ &typed(&try @f()), label %done ]\ndone:\n&ret", "constant_operand_required", "&typed"),
+		("!void", "invoke void @sink(&typed(&try @f())) to label %ok unwind label %bad", "constant_operand_required", "&typed"),
+		("!void", "%n = musttail call i32 @regular()\n%v = &try @outer(&try @f())\n&ret", "musttail_adjacency", "%v = &try @outer(&try @f())"),
+		("!void", "%n = add i32 &try @f(), 1\n&ret", "unsupported_extension", "&try"),
+		("!void", "&if %x = @outer(@f()) {} &else {}\n&ret", "unchecked_result", "@f"),
+	):
+		# Reject missing handlers and protected placements before LLVM verification.
+		source.write_text(header + "define " + result_type + " @test() {\n" + body + "\n}\n")
+		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+		error, = report(result, 1)["diagnostics"]
+		if error["code"] != code or selected(source.read_bytes(), error["location"]) != site or not error.get("help"):
+			# Diagnostics identify the original child or the protected operand boundary.
+			sys.exit(f"native_nested_propagation: {body}: {error}")
+
+
 def native_indirect():
 	"""Check independent snapshots and hidden outputs for fixed and erased callers."""
 	driver = build / "xllc"
@@ -7556,7 +7615,7 @@ def main():
 			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
+			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:

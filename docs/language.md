@@ -125,14 +125,14 @@ parameter   = type (local | mutable) | ("&ref" | "&in") type mutable | "&unpack"
 unpack      = "&unpack" [ namedType ] local
 declaration = mutable (":" type [ "=" rhs ] | "=" rhs)
 reference   = ("&ref" | "&in") mutable [ ":" type ] "=" operand
-ssaDef      = local [ ":" type ] "=" (instruction | [ type ] (call | path | address | size | nested))
+ssaDef      = local [ ":" type ] "=" (instruction | [ type ] ([ "&try" ] call | path | address | size | nested))
 size        = ("&sizeof" | "&alignof" | "&len") "(" (type | queryValue) ")"
 nativePair  = "&typed" "(" operand ")"
 nativeType  = "&type" "(" type ")" | localType
 localType   = "&typeof" "(" queryValue ")"
 localAlias  = "&alias" namedType "=" type
 queryValue  = local | path | address | literal | constantUse
-nested      = "&(" (instruction | call) ")"
+nested      = "&(" (instruction | [ "&try" ] call) ")"
 assignment  = storage "=" rhs
 access      = "." name | "[" "]" | "[" [integerType] operand "]"
 path        = mutable { access } | local "[" [ [integerType] operand ] "]" { access }
@@ -140,7 +140,7 @@ address     = "&" path
 typeArgs    = "<" type { "," type } [ "," ] ">"
 receiver    = (path | local) "." name
 call        = (global | receiver) [ typeArgs ] "(" [ argument { "," argument } [ "," ] ] ")"
-argument    = [ type ] (operand | call)
+argument    = [ type ] (operand | [ "&try" ] call)
 rhs         = argument | instruction
 condition   = [ "!" ] rhs | (local | mutable) "=" call
 propagate   = "&try" [ "!" ] rhs
@@ -547,9 +547,13 @@ A fallible call requires an immediate, explicit `&else` arm. For example, `&if %
 
 ### Propagating a fallible call
 
-In a fallible function, use `&try @check()` to propagate failure and discard any successful payload. Use `~target = &try @read()`, `%value = &try @read()` or `&ret &try @read()` to consume a successful payload. Direct and receiver calls must occupy the entire operand. A `!void` function can forward a `!void` call. Optional absence and ordinary boolean results are distinct from failure.
+In a fallible function, use `&try @check()` to propagate failure and discard any successful payload. Use `~target = &try @read()`, `%value = &try @read()` or `&ret &try @read()` to consume a successful payload. Each marker applies to one complete direct or receiver call. A `!void` function can forward a `!void` call. Optional absence and ordinary boolean results are distinct from failure.
 
 Capture the destination before evaluating arguments. Call once with independent result storage. On failure, return false immediately without reading or committing that storage. Earlier side effects remain visible. On success, use the payload even if it is false. Use mutable storage for erased values.
+
+Nested calls require their own markers. In `&ret &try @combine(~first, &try @read(), @last())`, capture the first argument before calling `@read`. If it fails, return false without executing `@last` or `@combine`. An outer guard or local failure arm handles only its own call. A nested failure propagates from the enclosing fallible function.
+
+In a native instruction, use `&(&try @read())` for a value or `&typed(&try @read())` for the type and value together. The [native operand policy](#native-llvm-compatibility) must allow prerequisite instructions. For a phi input, bind the result on its incoming path first.
 
 ### Boolean propagation
 

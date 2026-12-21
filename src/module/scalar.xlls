@@ -182,8 +182,8 @@ define private i1 @value.emit(&ref %FunctionEmitter ~work, &ref %Type.Parser ~pa
 	&unpack %word
 	; A managed operand already has a consumer for its source type.
 	&if @str.equal(%word, &s"&typed") { &ret @operand.misplaced(~parser.diagnostics, ~parts.first[0]) }
-	; A final argument group selects an operation before field resolution.
-	&if @receiver.syntax(&~work, &~parts) {
+	; A marked call or receiver selects an operation before field resolution.
+	&if @call.syntax(&~work, &~parts, %word) {
 		; Retain the substituted result type for enclosing operands and SSA uses.
 		&try @call.expand(&~work, &~parts, %expr, %expected, %dest, false, &~out, null)
 		&ret true
@@ -208,9 +208,8 @@ define private i1 @value.emit(&ref %FunctionEmitter ~work, &ref %Type.Parser ~pa
 				; A wrapper must contain a value-producing instruction.
 				&if icmp ult i64 ~inner.len, 2 { &ret @emit.unsupported(~parser.diagnostics, %expr) }
 				%opcode = @span.bytes(~parser.sources, ~inner.first[0])
-				&unpack %opcode
 				; A wrapped direct call participates in the same argument stack.
-				&if or i1 &(icmp eq i8 %opcode.data[0], '@'), &(@receiver.syntax(&~work, &~inner)) {
+				&if @call.syntax(&~work, &~inner, %opcode) {
 					; Keep the enclosing wrapper as the generated instruction origin.
 					&try @call.expand(&~work, &~inner, %expr, %expected, %dest, false, &~out, null)
 					&ret true
@@ -302,9 +301,6 @@ define private i1 @value.emit(&ref %FunctionEmitter ~work, &ref %Type.Parser ~pa
 		; Preserve the full constant directly instead of generating an SSA instruction.
 		&if icmp ne i8 %payload.data[0], '"' { &ret @emit.unsupported(~parser.diagnostics, %expr) }
 		~out.value = @span.bytes(~parser.sources, %expr)
-	} &elif icmp eq i8 %word.data[0], '@' {
-		; Only a grouped call can follow a global in value position.
-		&try @call.expand(&~work, &~parts, %expr, %expected, %dest, false, &~out, null)
 	} &else {
 		; Edge-sensitive instructions cannot supply an ordinary store prerequisite.
 		&if or i1 &(@scalar.edge(%word)), &(@operand.member(%word, &s"phi musttail catchpad cleanuppad landingpad store fence ret resume unreachable")) {
@@ -346,9 +342,8 @@ define internal i1 @erased.source(&ref %FunctionEmitter ~work, %Span %rhs, ptr(%
 	; A bare global, address or literal has no erased object representation.
 	&if icmp uge i64 ~parts.len, 2 {
 		%word = @span.bytes(~parser.sources, ~parts.first[0])
-		&unpack %word
 		; Nested calls share the depth limit used by ordinary operands.
-		&if or i1 &(icmp eq i8 %word.data[0], '@'), &(@receiver.syntax(&~work, &~parts)) {
+		&if @call.syntax(&~work, &~parts, %word) {
 			~ignored: %Value
 			; Count this call until all its arguments finish.
 			&try @value.enter(&~work, %rhs)
