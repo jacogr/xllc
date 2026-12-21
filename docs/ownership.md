@@ -72,6 +72,8 @@ Require structured returns where cleanup is pending. Native labels create no lex
 
 ## Owning a binding
 
+The native compiler currently supports [explicit `destroy` calls](language.md#functions-and-direct-calls) without a trait import. Registering the operation does not insert cleanup at scope exits. The trait and binding rules below describe later work.
+
 ```llvm
 %Destroy = &trait {
 	&builtin destroy

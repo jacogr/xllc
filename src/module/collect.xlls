@@ -9,6 +9,7 @@
 &include "../source/scanner.xlls"
 &include "../source/span.xlls"
 &include "functions.xlls"
+&include "builtins.xlls"
 &include "globals.xlls"
 &include "lexical.xlls"
 &include "literals.xlls"
@@ -19,7 +20,7 @@
 ; Retain only the fixed directive prefix and structural landmarks of one item.
 ; A balanced top-level group counts as one unit, regardless of its contents.
 %Head = &type {
-	generics: ptr(%Generics), full: %Span, first: [4 x %Span], byte_string: i1, count: i64,
+	generics: ptr(%Generics), destroy: %Span, full: %Span, first: [4 x %Span], byte_string: i1, count: i64,
 	name: %Span, qualified: i1, name_unit: i64, parameters: %Span, body: %Span, split_body: i1, facts: %Lexical, global: %Global.Prefix
 }
 
@@ -149,6 +150,7 @@ define internal i1 @collect.function(&ref %Context ~ctx, &ref %Head ~head, i1 %d
 	~fn.local_depth = ~head.facts.local_depth
 	~parser: %Type.Parser = @type.init(&~ctx.sources, &~ctx.diagnostics, &~ctx.arena)
 	~fn.generics = ~head.generics
+	~fn.destroy = ~head.destroy
 	~parser.generics = ~head.generics
 	%ok = @function.collect(&~parser, %fn, ~ctx.module.data[%id].header, ~head.name)
 	@type.destroy(&~parser)
@@ -382,10 +384,16 @@ define private i1 @collect.misplaced(&ref %Context ~ctx, &ref %Generics ~scope) 
 	&ret @diagnostics.error(&~ctx.diagnostics, ~scope.site, &s"misplaced_generic", &s"missing generic declaration", &s"put &generic immediately before a function, &type or &alias")
 }
 
+; A role and its callable must belong to the same uninterrupted fragment.
+define private i1 @collect.missing_builtin(&ref %Context ~ctx, %Span %site) {
+	&ret @diagnostics.error(&~ctx.diagnostics, %site, &s"misplaced_builtin", &s"builtin requires a function", &s"put &builtin destroy immediately before a declaration or definition")
+}
+
 ; Observe each significant token during the same walk that finds item boundaries.
 define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan) {
 	~token: %Token
 	~pending: ptr(%Generics) = null
+	~destroy: %Span = zeroinitializer
 	; Every item starts with fresh header state and local prefix depth.
 	&while true {
 		~head: %Head = zeroinitializer
@@ -442,11 +450,40 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan) {
 		}
 		; An empty item marks the end of this original source fragment.
 		&if icmp eq i64 ~head.count, 0 {
+			; Neither EOF nor an include can complete a pending role.
+			&if icmp ne i64 ~destroy.end, 0 { &ret @collect.missing_builtin(&~ctx, ~destroy) }
 			; Never transfer a pending directive to another source fragment.
 			&if icmp ne ptr ~pending, null { &ret @collect.misplaced(&~ctx, ~pending) }
 			&ret true
 		}
 		%first = @span.bytes(&~ctx.sources, ~head.first[0])
+		; A builtin can precede or follow the optional generic binder list.
+		&if @str.equal(%first, &s"&builtin") {
+			; Preserve the full directive when its arity is invalid.
+			&if icmp ne i64 ~head.count, 2 {
+				&ret @diagnostics.error(&~ctx.diagnostics, ~head.full, &s"invalid_builtin", &s"expected one builtin role", &s"write &builtin destroy")
+			}
+			; No other callable roles are defined yet.
+			&if !@str.equal(@span.bytes(&~ctx.sources, ~head.first[1]), &s"destroy") {
+				&ret @diagnostics.error(&~ctx.diagnostics, ~head.first[1], &s"unknown_builtin", &s"unknown builtin role", &s"use destroy or remove the directive")
+			}
+			; Stacked registrations must point to both occurrences.
+			&if icmp ne i64 ~destroy.end, 0 {
+				&ret @builtin.duplicate(&~ctx.diagnostics, ~head.full, ~destroy)
+			}
+			~destroy = ~head.full
+			&continue
+		}
+		; Only a binder list may intervene before the registered function.
+		&if and i1 &(icmp ne i64 ~destroy.end, 0), &(xor i1 &(@str.equal(%first, &s"&generic")), true) {
+			; Reject globals, types and unrelated directives at the role itself.
+			&if !@str.equal(%first, &s"declare") {
+				; Definitions also supply a callable signature.
+				&if !@str.equal(%first, &s"define") { &ret @collect.missing_builtin(&~ctx, ~destroy) }
+			}
+			~head.destroy = ~destroy
+			~destroy = zeroinitializer
+		}
 		; A pending scope belongs to exactly one supported declaration.
 		&if icmp ne ptr ~pending, null {
 			%function = or i1 &(@str.equal(%first, &s"define")), &(@str.equal(%first, &s"declare"))

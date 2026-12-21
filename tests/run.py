@@ -3697,6 +3697,83 @@ define i32 @probe(i16 %fixed) {
 			sys.exit(f"native_typed_operands: wrong occurrence for {statement}")
 
 
+def native_builtin_destroy():
+	"""Verify explicit role selection, generic evidence and diagnostics without a prelude."""
+	driver = build / "xllc"
+	path = Path("tests/native/builtin_destroy.xlls")
+	lib = path.with_name("destroy_library.xlls").read_bytes()
+	ir = subprocess.check_output([driver, "expand", path], timeout=15)
+	# Prefix erasure must leave intervening comments and the physical call ABI.
+	if b"&builtin" in ir or b"Preserve comments" not in ir or b"call void @release(ptr " not in ir:
+		sys.exit(f"native_builtin_destroy: unexpected expansion {ir!r}")
+	raw = subprocess.check_output([driver, "inspect", path, "--json"], timeout=15)
+	rows = {row["name"]: row for row in json.loads(raw, object_pairs_hook=unique)["declarations"]}
+	# Convention alone cannot grant membership.
+	if "builtin" in rows["@box.destroy"] or rows["@release"]["builtin"] != "destroy" or selected(lib, rows["@release"], "builtin_range") != "&builtin destroy":
+		sys.exit(f"native_builtin_destroy: incorrect role metadata {rows}")
+	with tempfile.TemporaryDirectory(dir=build, prefix="builtin ") as folder:
+		work = Path(folder).resolve()
+		output = work / "app.bc"
+		subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
+		subprocess.run([llvm / "lli", output], check=True, timeout=15)
+		source = work / "probe.xlls"
+		report = work / "report.json"
+		head = "%Box = &type { n: i32 }\n%Alias = &alias %Box\n"
+		role = "&builtin destroy\n"
+		drop = "declare void @drop(&ref %Box)\n"
+		pair = "&generic A, B\n%Pair = &type { a: ptr(A), b: ptr(B) }\n"
+
+		def reject(body, code="invalid_destroy_signature"):
+			"""Require a located rejection before any partial output escapes."""
+			source.write_text(head + body)
+			result = subprocess.run([driver, "expand", source, "--report", report], capture_output=True, timeout=15)
+			# Distinguish ordinary errors from crashes and silent acceptance.
+			if result.returncode != 1 or result.stdout:
+				sys.exit(f"native_builtin_destroy: unexpected result {body} {result}")
+			error = json.loads(report.read_bytes(), object_pairs_hook=unique)["diagnostics"][0]
+			# The role or operand must be actionable in its own file.
+			if error["code"] != code or error["location"]["path"] != str(source) or not error.get("help"):
+				sys.exit(f"native_builtin_destroy: expected {code} for {body}, got {error}")
+			# Both registrations must be identifiable even through aliases.
+			if code == "duplicate_builtin":
+				sites = [error["location"], error["related"]["location"]]
+				# Distinguish the primary marker from its earlier counterpart.
+				if sites[0]["range"][0] <= sites[1]["range"][0] or any(selected(source.read_bytes(), site) != role.strip() for site in sites):
+					sys.exit(f"native_builtin_destroy: incorrect markers {error}")
+
+		# Reject invalid ABI, arity, owner, mode and missing layout evidence even if unused.
+		for signature in ("i32 @f(&ref %Box)", "!void @f(&ref %Box)", "void @f()", "void @f(%Box)",
+				"void @f(&in %Box)", "void @f(&ref i32)", "void @f(&ref ptr(%Box))",
+				"void @f(&ref %Box, i32)", "void @f(&ref %Box, ...)"):
+			reject(role + "declare " + signature + "\n")
+		reject("&generic T\n" + role + drop)
+		reject(role + "&generic T\ndeclare void @drop(&ref T)\n")
+		reject("&builtin other\n" + drop, "unknown_builtin")
+		reject("&builtin destroy extra\n" + drop, "invalid_builtin")
+		reject(role, "misplaced_builtin")
+		reject(role + "%Other = &type { n: i32 }\n", "misplaced_builtin")
+		reject(role + role + drop, "duplicate_builtin")
+		reject(role + drop + role + "declare void @other(&ref %Alias)\n", "duplicate_builtin")
+		reject(pair + "&generic T\n" + role + "declare void @first(&ref %Pair(T, i32))\n"
+			+ role + "&generic U\ndeclare void @second(&ref %Pair(i64, U))\n", "duplicate_builtin")
+		reject(role + drop + "declare void @box.destroy(&in %Box)\n"
+			+ "define void @test(&in %Box ~b) {\n ~b.destroy()\n &ret\n}\n", "invalid_reference_argument")
+
+		# Repeated variables constrain siblings. Disjoint applications can still use convention.
+		source.write_text(pair + "&generic A\n%Twice = &alias %Pair(A, A)\n"
+			+ "&generic T\n" + role + "declare void @same(&ref %Twice(T))\n"
+			# Overlap with Twice would require the impossible finite type U = ptr(U).
+			+ role + "&generic U\ndeclare void @linked(&ref %Pair(U, ptr(U)))\n"
+			+ role + "declare void @mixed(&ref %Pair(i32, i64))\n"
+			+ "declare void @pair.destroy(&ref %Pair(i64, i32))\n"
+			+ "define void @test(&ref %Pair(i32, i32) ~a, &ref %Pair(i32, i64) ~b, &ref %Pair(i64, i32) ~c, &ref %Pair(i32, ptr(i32)) ~d) {\n"
+			+ " ~a.destroy()\n ~b.destroy()\n ~c.destroy()\n ~d.destroy()\n &ret\n}\n")
+		ir = subprocess.check_output([driver, "expand", source], timeout=15)
+		# Each receiver selects exactly one target.
+		if any(ir.count(b"call void @" + name + b"(") != 1 for name in (b"same", b"mixed", b"linked", b"pair.destroy")):
+			sys.exit(f"native_builtin_destroy: wrong receiver selection {ir!r}")
+
+
 def native_input_access():
 	"""Check shallow input aliases, exact source permissions and opaque LLVM lowering."""
 	driver = build / "xllc"
@@ -7264,7 +7341,7 @@ def main():
 			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_indirect, native_receivers, native_input_access, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
+			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
