@@ -43,7 +43,7 @@ Derive function and global visibility from LLVM linkage, retaining the actual li
 
 ```llvm
 private %ParserState = &type { position: i64 }
-internal &alias %Offset = i64
+internal %Offset = &alias i64
 private &const MaxDepth = 32
 internal &enum State { Initial, Complete }
 private %Key = &trait {
