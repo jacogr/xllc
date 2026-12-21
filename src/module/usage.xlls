@@ -7,21 +7,23 @@
 &include "../lib/index.xlls"
 &include "../source/span.xlls"
 
+; Keep distinct access paths to the same candidate in separate audit rows.
+&enum UsageSource { Ordinary, Namespace, Selective }
+
 ; All key bytes are initialized. A symbol ID distinguishes individual members.
-; Namespace and ordinary uses of the same target have separate provenance.
-%UsageKey = &type { source: i64, candidate: i64, symbol: i64, qualified: i64 }
+%UsageKey = &type { source: i64, candidate: i64, symbol: i64, provenance: i64 }
 %UsageRow = &type { key: ptr(%UsageKey), site: %Span }
 %Usage = &type {
 	arena: ptr(%Arena), visible: ptr(%BitRows), keys: %Index, data: ptr(%UsageRow), len: i64, cap: i64, inventory: ptr(i64)
 }
 
 ; Combine resolution and replay in stable observation order, keeping the earliest site.
-define internal i1 @usage.record(&ref %Usage ~uses, %Span %site, i64 %candidate, i64 %symbol, i1 %qualified) {
+define internal i1 @usage.record(&ref %Usage ~uses, %Span %site, i64 %candidate, i64 %symbol, i32 %provenance) {
 	~key: %UsageKey
 	~key/source = zext i32 %site/file to i64
 	~key/candidate = %candidate
 	~key/symbol = %symbol
-	~key/qualified = zext i1 %qualified to i64
+	~key/provenance = zext i32 %provenance to i64
 	~bytes: %Str
 	&ref ~first: i8 = &~key
 	~bytes/data = &~first

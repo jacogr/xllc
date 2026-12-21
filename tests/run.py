@@ -2272,6 +2272,12 @@ define ptr(i8) @run(ptr(i8) %p) {
 		# No candidate is active merely because the provider is reachable.
 		if subprocess.check_output([driver, "expand", root], timeout=15).strip():
 			sys.exit("native_selective: empty registration activated a prototype")
+		root.write_text(choice + '&import "api.xlls" as ns\n@a = global ptr ns::@use\n@b = global ptr @use\n')
+		usage = report(subprocess.run([driver, "inspect", root, "--usage", "--json"], capture_output=True, timeout=15), 0)["usage"]
+		# Registration entries and the unused @idle selection supply no operand sites.
+		if ([(row["kind"], selected(root.read_bytes(), row)) for row in usage] != [("namespace", "ns::@use"), ("selective", "@use")]
+				or usage[0]["candidate"] != usage[1]["candidate"] or usage[1]["range"][0] != root.read_bytes().rindex(b"@use")):
+			sys.exit(f"native_selective: wrong selection provenance {usage}")
 		root.write_text('&import "api.xlls" { @physical }\n')
 		# An override must hide the original physical spelling.
 		if inspect_json(root, 1)["diagnostics"][0]["code"] != "missing_import_export":

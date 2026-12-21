@@ -211,7 +211,7 @@ define internal i1 @resolve.type(&ref %Type.Parser ~parser, &ref %Module ~module
 				; The original base spelling excludes any type argument group.
 				&if @str.equal(@span.bytes(~parser/sources, ~written), ~typ/llvm) {
 					; Store only source coordinates and the stable authored ID.
-					&try @usage.record(&~module/usage, ~written, %id, -1, false)
+					&try @usage.record(&~module/usage, ~written, %id, -1, &UsageSource::Ordinary)
 				}
 			}
 		}

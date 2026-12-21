@@ -105,7 +105,7 @@ On success the additional `usage` array groups observations by requesting `sourc
 
 For ordinary globals and receiver operations with several declarations, the audit prefers a declaration in the requesting file, then the first visible included occurrence. If neither exists, it retains the first ordinary occurrence to report an inaccessible use. Provider-only declarations require an explicit registration.
 
-Kinds are `direct` for an immediate include, `transitive` for a longer include path, `namespace` for a qualified use and `inaccessible` for a currently resolved spelling outside the visibility row. Inaccessible rows give a `reason` of `private` or `missing_dependency`. This is an observation only. Explicit selection lists await binding support.
+Kinds are `direct` for an immediate include, `transitive` for a longer include path, `namespace` for a qualified use, `selective` for an explicitly imported operand and `inaccessible` for a currently resolved spelling outside the visibility row. Inaccessible rows give a `reason` of `private` or `missing_dependency`. This is an observation only. Registration entries are not uses. A selective and a namespace reference to the same authored candidate get separate rows.
 
 Coverage includes explicit resolved named types, ordinary receiver operations, globals and symbolic literals in collected declarations. Ambiguous native percent names, opaque raw gaps, inferred types, generated adapters and implicit behaviour dependencies are outside this audit. An empty array records no observed explicit uses. Includes may still expose names to other files, and imports can supply behaviour.
 
