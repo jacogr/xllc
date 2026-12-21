@@ -53,6 +53,8 @@ Default to `-O0`. Accept -O1, -O2, -O3, -Os and -Oz. Forward to the target-aware
 
 The [link stage](../src/commands/link.xlls) passes the generated object first, then each `--link-input PATH`, `-Lpath` and `-lname` in command-line order, including repetitions. Use joined library names and search directories. Quote paths containing spaces. Prefix a filename starting with `-` or `@` with `./` so it cannot be interpreted as a driver option or response file. Relative paths resolve in the command working directory. Link arguments require executable output.
 
+Executable builds append [catalogue link requirements](bindings.md#linking-and-provenance) after the explicit arguments. A qualified reference activates each matching provider once, in local import order. An address or callback counts as a reference. A named requirement becomes one `-lname` argument. A file requirement uses the directory of its physical directive. Inspection, checking and non-executable builds need no implementation archive.
+
 Reports list distinct canonical object and archive paths in `link_inputs` in first argument order. The front end never loads or hashes the linked files. [Make dependencies](inputs.md#reports-and-make) include explicit paths and their symlink spellings. Library search stays with the host linker. For example, when `support.o` calls a function in `libhelpers.a`, put the library after the object.
 
 ```sh

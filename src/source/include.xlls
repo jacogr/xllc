@@ -118,7 +118,7 @@ define private i1 @include.parse(&unpack %Str %line, &ref %Str ~path) {
 }
 
 ; Apply the same literal path rules to includes and embedded data.
-define private i1 @include.path(&unpack %Str %line, &ref %Str ~path) {
+define internal i1 @include.path(&unpack %Str %line, &ref %Str ~path) {
 	; Require space for two quotes and at least one path byte.
 	&try icmp uge i64 %line.len, 3
 	; The opening quote must immediately follow the optional spaces.

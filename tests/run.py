@@ -5240,6 +5240,124 @@ define i32 @main() {
 				sys.exit(f"native_codegen: unsafe partial output: {doc}")
 
 
+def native_catalogue_link():
+	"""Exercise ordered activation and real archives through the executable driver."""
+	driver = (build / "xllc").resolve()
+	clang = shlex.split(os.environ.get("CLANG") or str(llvm / "clang"))
+	env = dict(os.environ, CLANG=clang[0])
+	if sys.platform == "darwin":
+		# Use the host SDK selected by Make for both helper objects and executables.
+		env["SDKROOT"] = env.get("SDKROOT") or subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip()
+	with tempfile.TemporaryDirectory(dir=build, prefix="catalogue link ") as folder:
+		base = Path(folder).resolve()
+		lib = base / "library dir"
+		api = base / "bindings"
+		nested = api / "parts"
+		lib.mkdir()
+		nested.mkdir(parents=True)
+		main = base / "main.xlls"
+		output = base / "app"
+		report_path = base / "build.json"
+		a = api / "a.xlls"
+		b = api / "b.xlls"
+		fragment = nested / "links.xlls"
+		archive = nested / "support code.a"
+		shared = 'declare i32 @foo_open()\n&export @foo_open as @open\n'
+		a.write_text(shared + '&link "a1"\n&link "a2"\n')
+		b.write_text(shared + '&link "b"\n')
+		(api / "idle.xlls").write_text('declare void @idle()\n&link "never_needed"\n&link file "absent.a"\n')
+		for name, body in (("a1", "int foo_open(void) { return 42; }"), ("a2", "int tail(void) { return 41; }"),
+				("b", "int extra(void) { return 0; }"), ("support", "int tail(void); int callback(void) { return tail() + 1; }")):
+			# The support archive needs the named library to follow it in argv.
+			obj = base / (name + ".o")
+			subprocess.run([*clang, "-x", "c", "-c", "-", "-o", obj], input=body.encode(), env=env, check=True, timeout=20)
+			dest = archive if name == "support" else lib / f"lib{name}.a"
+			subprocess.run([llvm / "llvm-ar", "rcs", dest, obj], check=True, timeout=15)
+
+		def invoke(*args, status=0):
+			"""Parse a fresh report and verify publication agrees with process status."""
+			report_path.write_bytes(b"")
+			result = subprocess.run([driver, "build", "--report", report_path, main, *args], cwd=base,
+				env=env, capture_output=True, timeout=30)
+			if result.returncode != status or result.stdout:
+				# Preserve host diagnostics when an executable cannot be produced.
+				sys.exit(f"native_catalogue_link: unexpected build {result}")
+			doc = json.loads(report_path.read_bytes())
+			if doc["success"] != (status == 0):
+				# The report must reflect the complete operation.
+				sys.exit(f"native_catalogue_link: incorrect status {doc}")
+			return doc
+
+		explicit = ["b.o", "-Llibrary dir"]
+
+		def executable(expected):
+			"""Observe actual process arguments and execute the published callback."""
+			doc = invoke("--emit", "exe", "--link-input", explicit[0], explicit[1], "-o", output)
+			compile_step, link_step = doc["invocations"][-2:]
+			argv = link_step["argv"]
+			if link_step["stage"] != "link" or argv[2:argv.index("-o")] != explicit + expected or any(arg in compile_step["argv"] for arg in expected):
+				# Only the final driver consumes the catalogue suffix after explicit inputs.
+				sys.exit(f"native_catalogue_link: expected {expected} in {doc}")
+			result = subprocess.run([output], capture_output=True, timeout=10)
+			if result.returncode != 42 or result.stdout or result.stderr:
+				# Verify the linked implementation through the indirect function pointer.
+				sys.exit(f"native_catalogue_link: unexpected execution {result}")
+			return doc
+
+		callback = (
+			'@cb = global ptr @foo::open\n@again = global ptr @foo::open\n'
+			'define i32 @main() {\n  %fn = load ptr, ptr @cb\n  %n = call i32 %fn()\n  ret i32 %n\n}\n'
+		)
+		for order, early, expected in (("aba", False, ["-la1", "-la2", "-lb"]), ("ba", False, ["-lb", "-la1", "-la2"]),
+				("ab", True, ["-lb", "-la1", "-la2"])):
+			# Repeated imports and later uses must not move previously activated lists.
+			registrations = "".join(f'&import "bindings/{key}.xlls" as foo\n' for key in order)
+			prefix = "@first = global ptr @prior::open\n" if early else ""
+			main.write_text(prefix + callback + registrations + '&import "bindings/b.xlls" as prior\n&import "bindings/idle.xlls" as foo\n')
+			ir = subprocess.run([driver, "expand", main], capture_output=True, check=True, timeout=15).stdout
+			if ir.count(b"declare i32 @foo_open()") != 1 or b"@idle" in ir:
+				# Compatible contributors share a physical declaration without losing requirements.
+				sys.exit(f"native_catalogue_link: wrong activation {ir!r}")
+			executable(expected)
+		a.write_text('declare i32 @callback()\n&export @callback as @open\n&include "parts/links.xlls"\n&link "a2"\n')
+		fragment.write_text('&link file "support code.a"\n&link "a2"\n')
+		main.write_text('declare i32 @callback()\n&import "bindings/a.xlls" as foo\n' + callback)
+		doc = executable([str(archive), "-la2", "-la2"])
+		if doc["link_inputs"] != [str(base / "b.o"), str(archive)]:
+			# Nested directive paths belong to their own fragment, even with spaces.
+			sys.exit(f"native_catalogue_link: wrong dependency inventory {doc}")
+		old = output.read_bytes()
+		archive.rename(nested / "hidden.a")
+		for command in ("inspect", "expand", "check"):
+			# Non-linking commands never resolve implementation paths.
+			subprocess.run([driver, command, main], cwd=base, env=env, capture_output=True, check=True, timeout=20)
+		for product in ("bc", "obj"):
+			# Neither an absent archive nor an unavailable library prevents compilation.
+			doc = invoke("--emit", product, "-o", base / product)
+			if "link_inputs" in doc or any(tool["stage"] == "link" for tool in doc["invocations"]):
+				# Assembly and code generation stay independent of host linkage.
+				sys.exit(f"native_catalogue_link: unexpected link {doc}")
+		for directive, code in (('&link file "support code.a"', "unreadable_link_input"),
+				('&link "xllc_missing_catalogue_library"', "clang_failed")):
+			# Fail before or during the linker without replacing a working executable.
+			# A duplicate-library warning mentioning -lm can precede the missing library.
+			fragment.write_text('&link "m"\n&link "m"\n' + directive + "\n")
+			doc = invoke("--emit", "exe", explicit[1], "-o", output, status=1)
+			error = doc["diagnostics"][0]
+			if (error["code"] != code or output.read_bytes() != old or error.get("location", {}).get("path") != str(fragment)
+					or error["location"]["line"] != 3 or selected(fragment.read_bytes(), error["location"]) != directive):
+				# A missing implementation must retain its physical requirement site.
+				sys.exit(f"native_catalogue_link: failed publication or location {doc}")
+		for bad in ('"-lfoo"', '"-Wl,flag"', '"azy_library"', '"to_library"', '"oad_hidden"', '"@response"', '"a/b"', '"a b"', '"foo;cmd"', 'file "-o"', 'file "@args"',
+				'file "/absolute.a"', 'file "bad\\x00name"', 'flag "foo"', '"foo" "bar"', '""'):
+			# Reject arbitrary flags, extra tokens and invalid file spellings during collection.
+			fragment.write_text("&link " + bad.replace("\\x00", "\0") + "\n")
+			error = inspect_json(main, 1)["diagnostics"][0]
+			if error["code"] != "invalid_link_requirement" or error["location"]["path"] != str(fragment):
+				# Invalid directives must never be handed to the driver.
+				sys.exit(f"native_catalogue_link: accepted {bad!r} or wrong location {error}")
+
+
 def native_link():
 	"""Exercise ordered linking, executable publication and the explicit dependency inventory."""
 	driver = (build / "xllc").resolve()
@@ -6434,7 +6552,7 @@ def main():
 		generic_reserve, generic_locals, generic_receivers, generic_storage, erased_errors, generic_collections,
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
-			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
+			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
 			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_indirect, native_receivers, native_typed_operands, native_inferred_bindings, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_allocation,

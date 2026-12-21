@@ -1,0 +1,90 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../module/collect.xlls"
+&include "records.xlls"
+
+; A library identity becomes one joined -l argument, never a driver option.
+define private i1 @requirements.library(&unpack %Str %name) {
+	; Joined -l spellings must never consume the next driver or linker argument.
+	&if @str.equal(%name, &s"azy_library") { &ret false }
+	; Darwin's LTO library selector takes a path rather than a library name.
+	&if @str.equal(%name, &s"to_library") { &ret false }
+	; A hidden archive selector also expects its own file argument.
+	&if @str.equal(%name, &s"oad_hidden") { &ret false }
+	~i: i64 = 0
+	; Restrict punctuation to the interior of a nonempty library name.
+	&while icmp ult i64 ~i, %name.len {
+		%byte = %name.data[~i]
+		%alpha = icmp ult i8 &(sub i8 &(or i8 %byte, 32), 'a'), 26
+		%digit = icmp ult i8 &(sub i8 %byte, '0'), 10
+		%ordinary = or i1 %alpha, &(or i1 %digit, &(icmp eq i8 %byte, '_'))
+		; Allow versioned names and C++ libraries after an ordinary first byte.
+		&if !%ordinary {
+			; A leading sign or dot is not a library identity.
+			&try icmp ne i64 ~i, 0
+			; Exclude whitespace, response files, options and path separators.
+			&try icmp ne i64 &(@str.find_byte(&s".+-", %byte)), -1
+		}
+		~i = add i64 ~i, 1
+	}
+	&ret icmp ne i64 ~i, 0
+}
+
+; Parse exactly one quoted value, deferring filesystem resolution until linking.
+define private i1 @requirements.parse(&ref %Sources ~files, &ref %Head ~head, &ref %Requirement ~entry) {
+	~entry.site = ~head.full
+	~entry.file = icmp eq i64 ~head.count, 3
+	~index: i64 = 1
+	; Only the explicit file form can contain an extra token.
+	&if ~entry.file {
+		; Unknown modes must never reach the host compiler.
+		&try @str.equal(@span.bytes(&~files, ~head.first[1]), &s"file")
+		~index = 2
+	} &else {
+		; Reject missing or trailing operands before indexing the header.
+		&try icmp eq i64 ~head.count, 2
+	}
+	; Both forms require a quoted nonempty spelling with no embedded NUL or newline.
+	&try @include.path(@span.bytes(&~files, ~head.first[~index]), &~entry.value)
+	; Named libraries have a smaller alphabet than relative file paths.
+	&if !~entry.file { &ret @requirements.library(~entry.value) }
+	; Require ./ before an option-like basename, matching explicit link inputs.
+	&ret icmp eq i64 &(@str.find_byte(&s"-@", ~entry.value.data[0])), -1
+}
+
+; Retain the directive's physical site and spelling, including repeated entries.
+define internal i1 @requirements.collect(&ref %Context ~ctx, &ref %Requirements ~list, &ref %Head ~head) {
+	~entry: %Requirement = zeroinitializer
+	; Validate even inactive catalogues without touching any implementation file.
+	&if !@requirements.parse(&~ctx.sources, &~head, &~entry) {
+		&ret @diagnostics.error(&~ctx.diagnostics, ~head.full, &s"invalid_link_requirement", &s"invalid catalogue link requirement", &s"use &link \22foo\22 or &link file \22lib/libfoo.a\22 without driver options")
+	}
+	&ref ~data: ptr = &~list.data
+	; Grow before publishing the next ordered row.
+	&try @array.reserve(&~data, &~list.cap, ~list.len, 1, &sizeof(%Requirement))
+	~list.data[~list.len] = ~entry
+	~list.len = add i64 ~list.len, 1
+	&ret true
+}
+
+; Activate the complete compatible match set after physical validation. Each
+; catalogue contributes once across repeated registrations, aliases and files.
+define internal i1 @requirements.activate(&ref %Requirements ~active, ptr(%Match) ~match) {
+	; Match order is the import order in the physical file containing this use.
+	&while icmp ne ptr ~match, null {
+		&ref ~cat: %Catalogue = ~match[].registration[].provider
+		~match = ~match[].next
+		; Never change the position established by an earlier activation.
+		&if ~cat.active { &continue }
+		~cat.active = true
+		; Header-only catalogues contribute no link inputs.
+		&if icmp eq i64 ~cat.links.len, 0 { &continue }
+		&ref ~data: ptr = &~active.data
+		; Reserve the whole list before copying its immutable borrowed views.
+		&try @array.reserve(&~data, &~active.cap, ~active.len, ~cat.links.len, &sizeof(%Requirement))
+		@memcpy(&~active.data[~active.len], ~cat.links.data, &(mul i64 ~cat.links.len, &sizeof(%Requirement)))
+		~active.len = add i64 ~active.len, ~cat.links.len
+	}
+	&ret true
+}

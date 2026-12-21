@@ -44,7 +44,7 @@ Angle imports currently require an absolute `XLLC_BINDINGS_DIR` pointing to the 
 
 Inspection lists each selected physical function alongside ordinary declarations. A compatible explicit declaration or external definition supplies the function directly. Expansion appends missing declarations in first-use order and preserves the original LLVM spelling. Unused exports reserve no module names. Use qualified names only as operands. A global callback such as `@release` above selects its target just like a call.
 
-Use `make test TEST=native_imports` to check lookup and visibility. Run `make test TEST=native_import_calls` to execute the [host example](../tests/native/import_calls.xlls) and check ABI conflicts and diagnostic locations. Use explicit native LLVM calls for variadic functions. Catalogue link directives in the library example below remain planned.
+Use `make test TEST=native_imports` to check lookup and visibility. Run `make test TEST=native_import_calls` to execute the [host example](../tests/native/import_calls.xlls) and check ABI conflicts and diagnostic locations. Use explicit native LLVM calls for variadic functions. Run `make test TEST=native_catalogue_link` to exercise archive ordering and executable publication.
 
 ## Using a library
 
@@ -93,7 +93,7 @@ define i32 @main() {
 }
 ```
 
-With C4b and D5, `xllc build src/main.xlls -o main` uses the archive relative to foo.xlls. Before driver integration, link the emitted module externally with the same archive. The archive must supply the actual ABI-compatible definitions. A header or declaration alone cannot satisfy the linker.
+`xllc build src/main.xlls -o main` uses the archive relative to `foo.xlls`. The archive must supply the actual ABI-compatible definitions. A header or declaration alone cannot satisfy the linker.
 
 A catalogue can instead contain declarations inline and request a library by name with `&link "foo"`. Supply a search directory with `-Lvendor/foo/lib`. Keep the same .xlls extension for implementation and interface files. Loading through `&import` selects catalogue mode. `&include` composes ordinary source, and `&embed` incorporates bytes.
 
@@ -138,7 +138,9 @@ call i32 (ptr, ...) @libc::printf(ptr &"%d\0A", i32 42)
 
 ## Linking and provenance
 
-Collect `&link "foo"` and `&link file "lib/libfoo.a"` as structured requirements. Process qualified references in composed source order, including address-only uses. For each successful lookup, activate every matching provider in that file and namespace in import order, even when reusing an existing LLVM declaration. Append each catalogue’s requirements at its first activation only. Repeated imports, aliases and subsequent uses never move or duplicate its list. Preserve order and repetitions within each list. A mere import does not activate a catalogue.
+Catalogue declarations can request a named library with `&link "foo"` or a relative file with `&link file "lib/libfoo.a"`. Names start with an ASCII letter, digit or underscore and can also contain `.`, `+` and `-` after the first character. Names that form the host options `-lazy_library`, `-lto_library` or `-load_hidden` are reserved. File operands follow the include path rules. Prefix a basename beginning with `-` or `@` with `./`. A file request is relative to the physical fragment containing the directive, including when that fragment is nested. Paths with spaces remain one argument.
+
+Process qualified references in composed source order, including address-only uses. For each successful lookup, activate every matching provider in that file and namespace in import order, even when reusing an existing LLVM declaration. Append each catalogue’s requirements at its first activation only. Repeated imports, aliases and subsequent uses never move or duplicate its list. Preserve order and repetitions within each list. A mere import does not activate a catalogue.
 
 For example, A and B both expose `@foo::open` as `@foo_open`. A requests libraries a1 and a2, B requests b. With A imported first, one use contributes a1, a2, b and emits one declaration. Reversing the imports contributes b, a1, a2. If B was activated earlier through another alias, b retains its earlier position. Attribute the selected name to both matching registrations in inspection, retain both binding origins for the single physical declaration and associate each requirement with its originating directive in reports. A third provider contributing only an unrelated name stays inactive.
 
