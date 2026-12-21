@@ -68,15 +68,14 @@ define internal i1 @edits.pointer(&ref %Edits ~edits, %Span ~site, %Str %abi) {
 	&ret true
 }
 
-; External mutable bindings need a legal incoming name without consuming a
-; numeric slot or colliding with an existing SSA parameter of the same name.
+; Give a mutable parameter a collision-free incoming name without consuming a numeric slot.
 define private i1 @edits.incoming(&ref %Edits ~edits, %Span %site, i64 %depth) {
 	~name: %Buffer = zeroinitializer
-	~ok: i1 = @name.write(&~name, &s"%xllc", %depth, &s".arg.", ~edits/ordinal)
-	; The mapped replacement owns a copy before scratch is released.
-	&if ~ok { ~ok = @edits.replace(&~edits, %site, @buffer.view(&~name)) }
-	@buffer.destroy(&~name)
-	&ret ~ok
+	&defer @buffer.destroy(&~name)
+	; Release even a partially written name on failure.
+	&try @name.write(&~name, &s"%xllc", %depth, &s".arg.", ~edits/ordinal)
+	; Signature edits copy the spelling into the section before cleanup.
+	&ret @edits.replace(&~edits, %site, @buffer.view(&~name))
 }
 
 ; Locate only annotations recorded by the type parser. The ordinary
