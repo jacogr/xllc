@@ -156,7 +156,9 @@ For example, the following fields summarize the allocator registration when a ca
 {"source":0,"namespace":"libc","header":"stdlib.h","available_count":2,"symbols":["free","malloc"]}
 ```
 
-Record every on-disk catalogue and included fragment read in [reports and depfiles](inputs.md#reports-and-make), even when unused. Report active library requirements on non-linking outputs too. Only add an explicit archive as a link dependency when consumed. Preserve driver input order and avoid reading archives into the source inventory. Bundled bytes, if adopted, belong to the compiler build. Record provider version and target in consumer reports.
+[Reports and depfiles](inputs.md#reports-and-make) record every on-disk catalogue and included fragment read, even when unused. [Command reports](driver.md#version-1-command-reports) expose active `link_requirements` on non-linking outputs too. Executable builds track consumed archives separately in `link_inputs` without reading them as source. Run `make test TEST=native_catalogue_report` to compare activation sites with inspection and check Make dependencies.
+
+Bundled bytes, if adopted, belong to the compiler build. Record provider version and target in consumer reports.
 
 ## Boundaries
 

@@ -5240,6 +5240,129 @@ define i32 @main() {
 				sys.exit(f"native_codegen: unsafe partial output: {doc}")
 
 
+def native_catalogue_report():
+	"""Compare catalogue snapshots, activation provenance and Make prerequisites across products."""
+	driver = (build / "xllc").resolve()
+	clang = shlex.split(os.environ.get("CLANG") or str(llvm / "clang"))
+	env = dict(os.environ, CLANG=clang[0])
+	if sys.platform == "darwin":
+		# Use the same host SDK for the C helper and executable.
+		env["SDKROOT"] = env.get("SDKROOT") or subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip()
+	with tempfile.TemporaryDirectory(dir=build, prefix="catalogue report ") as folder:
+		root = Path(folder).resolve()
+		parts = root / "parts"
+		parts.mkdir()
+		main = root / "main.xlls"
+		idle = root / "idle.xlls"
+		api = root / "api.xlls"
+		links = parts / "links.xlls"
+		leaf = parts / "function.ll"
+		archive = parts / "lib example.a"
+		report = root / "report.json"
+		deps = root / "graph.d"
+		output = root / "product"
+		main.write_text('&include "parts/function.ll"\n&import "idle.xlls" as idle\n'
+			'&import "api.xlls" as other\n&import "./api.xlls" as lib\n'
+			'@cb = global ptr @lib::run\ndefine i32 @main() {\n  &ret @lib::run()\n}\n')
+		idle.write_text('declare void @idle()\n&link file "unused.a"\n')
+		api.write_text('&include "parts/links.xlls"\n&export @external_value as @run\n')
+		links.write_text('&include "function.ll"\n&link file "lib example.a"\n&link "m"\n&link file "./lib example.a"\n')
+		leaf.write_text('declare i32 @external_value()\n')
+		paths = [main, leaf, idle, api, links]
+
+		def invoke(command, *args, status=0):
+			"""Require a fresh machine report even when an input disappears."""
+			report.write_bytes(b"")
+			result = subprocess.run([driver, command, "--report", report, main, *args], cwd=root,
+				env=env, capture_output=True, timeout=30)
+			if result.returncode != status:
+				# Surface the host tool diagnostic on unexpected build failures.
+				sys.exit(f"native_catalogue_report: {result}")
+			return json.loads(report.read_bytes(), object_pairs_hook=unique), result.stdout
+
+		doc, raw = invoke("inspect", "--json")
+		view = json.loads(raw, object_pairs_hook=unique)
+		items = doc["inputs"]
+		if (view["sources"] != list(map(str, paths)) or [item["path"] for item in items] != view["sources"]
+				or [item["source"] for item in items] != list(range(len(paths)))
+				or [item.get("catalogue", False) for item in items] != [False, True, True, True, True]
+				or selected(main.read_bytes(), items[1]["include_site"]) != '&include "parts/function.ll"'):
+			# Shared ordinary sources retain their original inclusion and acquire the catalogue role.
+			sys.exit(f"native_catalogue_report: wrong inventory {items}")
+		row = view["imports"][-1]
+		active = doc["link_requirements"]
+		if [(r["kind"], r["value"]) for r in active] != [("file", archive.name), ("library", "m"), ("file", "./" + archive.name)]:
+			# Activation retains repeated arguments and excludes the idle provider.
+			sys.exit(f"native_catalogue_report: wrong requirements {active}")
+		for req in active:
+			# Link directives may originate outside both the provider root and the activating source.
+			directive = '&link ' + ('file ' if req["kind"] == "file" else '') + '"' + req["value"] + '"'
+			if (req["provider_source"] != row["provider_source"] or req["site"]["source"] != paths.index(links)
+					or selected(links.read_bytes(), req["site"]) != directive
+					or req["import_site"] != {"source": row["source"], "range": row["range"]}
+					or req["first_use"] != {"source": row["source"], "range": row["bindings"][0]["first_use_range"]}):
+				# The used alias and callback address must agree with the inspection binding.
+				sys.exit(f"native_catalogue_report: inconsistent provenance {req} {row}")
+
+		def inventory(data, linked=False):
+			"""Distinguish canonical source snapshots from consumed link files."""
+			if (not data["sources_complete"] or data["inputs"] != items or data["link_requirements"] != active
+					or data.get("link_inputs") != ([str(archive)] if linked else None)):
+				# All products carry the same requirements regardless of archive availability.
+				sys.exit(f"native_catalogue_report: inconsistent product {data}")
+
+		inventory(doc)
+		for command in ("check", "expand"):
+			# A front-end operation must work before the archive exists.
+			inventory(invoke(command)[0])
+		args = ("--depfile", deps, "-o", output.name, "--emit")
+		for kind in ("bc", "obj", "exe"):
+			# Only the executable needs a real implementation.
+			if kind == "exe":
+				# Build the archive beside the nested directive, away from the provider root.
+				obj = root / "value.o"
+				subprocess.run([*clang, "-x", "c", "-c", "-", "-o", obj], input=b"int external_value(void) { return 42; }",
+					env=env, check=True, timeout=20)
+				subprocess.run([llvm / "llvm-ar", "rcs", archive, obj], check=True, timeout=15)
+			inventory(invoke("build", *args, kind)[0], kind == "exe")
+			expected = [str(path).replace(" ", "\\ ") for path in paths + ([archive] if kind == "exe" else [])]
+			if deps.read_text().splitlines()[0] != output.name + ": " + " ".join(expected):
+				# Each canonical prerequisite appears once despite repeated arguments and aliases.
+				sys.exit(f"native_catalogue_report: wrong {kind} rule {deps.read_text()}")
+		before = output.read_bytes(), deps.read_bytes()
+		leaf.write_text(leaf.read_text() + "; changed\n")
+		# Force a distinct timestamp even on hosts with coarse filesystem clocks.
+		future = output.stat().st_mtime + 10
+		os.utime(leaf, (future, future))
+		(root / "rules").write_text("include graph.d\nproduct:\n\t@echo rebuild\n")
+		query = subprocess.run(["make", "-q", "-f", "rules", output.name], cwd=root,
+			env=dict(env, MAKEFLAGS="", MFLAGS="", GNUMAKEFLAGS="", MAKEFILES=""), capture_output=True, timeout=15)
+		if query.returncode != 1:
+			# A fragment edit must invalidate the executable through the published rule.
+			sys.exit(f"native_catalogue_report: expected stale product {query}")
+		changed = invoke("check")[0]["inputs"][1]
+		if changed["hash"] == items[1]["hash"] or changed["bytes"] != leaf.stat().st_size:
+			# A shared fragment edit invalidates its single snapshot.
+			sys.exit(f"native_catalogue_report: stale fragment {changed}")
+		for missing in (idle, links, archive):
+			# Failure at each phase must preserve both published files.
+			saved = missing.read_bytes()
+			missing.unlink()
+			failed = invoke("build", *args, "exe", status=1)[0]
+			if missing == archive:
+				# A diagnostic report must never create the missing implementation.
+				result = subprocess.run([driver, "build", "--report", archive, main, *args, "exe"], cwd=root,
+					env=env, capture_output=True, timeout=30)
+				if result.returncode == 0 or archive.exists() or failed["link_requirements"] != active:
+					# Resolution succeeded even though the archive was unavailable.
+					sys.exit(f"native_catalogue_report: missing archive {result} {failed}")
+			if (failed["sources_complete"] != (missing == archive) or (output.read_bytes(), deps.read_bytes()) != before
+					or str(missing) in [item["path"] for item in failed["inputs"]]):
+				# No unread path can appear as a successful snapshot.
+				sys.exit(f"native_catalogue_report: failed publication {failed}")
+			missing.write_bytes(saved)
+
+
 def native_catalogue_link():
 	"""Exercise ordered activation and real archives through the executable driver."""
 	driver = (build / "xllc").resolve()
@@ -6552,7 +6675,7 @@ def main():
 		generic_reserve, generic_locals, generic_receivers, generic_storage, erased_errors, generic_collections,
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
-			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
+			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
 			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_indirect, native_receivers, native_typed_operands, native_inferred_bindings, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_allocation,

@@ -4,7 +4,7 @@
 &include "../module/module.xlls"
 
 ; Requirement values borrow original bytes, so file paths retain the containing source.
-%Requirement = &type { site: %Span, value: %Str, file: i1 }
+%Requirement = &type { site: %Span, value: %Str, file: i1, registration: ptr(%Registration), use: ptr(%Qualified) }
 %Requirements = &type { data: ptr(%Requirement), len: i64, cap: i64 }
 
 ; Physical declarations and exposed @names have independent lookup tables.

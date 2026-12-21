@@ -229,6 +229,8 @@ define private i1 @include.visit(&unpack %Inclusion %walk, %Span %site, %Str %di
 
 ; Registration shares locations globally. A separate walk can revisit a file once.
 define internal i1 @include.descend(&unpack %Inclusion %walk, %Span %site, i64 ~input) {
+	; A shared snapshot can serve both ordinary source and catalogue traversals.
+	&if %walk.catalogue { %walk.inputs[].data[~input].catalogue = true }
 	%before = %walk.files[].len
 	~id: i32
 	%status = @sources.register(%walk.files, %walk.inputs, ~input, %site, &~id)

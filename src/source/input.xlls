@@ -74,7 +74,7 @@ define private void @requests.destroy(&ref %Requests ~paths) {
 }
 
 ; Own immutable allocations independently of the movable descriptor array.
-%Input = &type { path: %Str, bytes: %Str, site: %Span, source: i64, embedded: i1 }
+%Input = &type { path: %Str, bytes: %Str, site: %Span, source: i64, embedded: i1, catalogue: i1 }
 ; Uses survive descriptor growth and preserve the original expression for pass 2.
 %EmbedUse = &type { site: %Span, input: i64, terminated: i1 }
 %Embeds = &type { data: ptr(%EmbedUse), len: i64, cap: i64 }

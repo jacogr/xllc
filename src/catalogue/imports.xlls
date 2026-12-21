@@ -177,6 +177,8 @@ define internal i1 @imports.resolve(&ref %Context ~ctx) {
 		&try icmp ne ptr ~row[].provider, null
 		~row = ~row[].next
 	}
+	; A later lookup or link failure cannot invalidate the completed source walk.
+	&if ~ctx.report.enabled { ~ctx.report.complete = true }
 	~use: ptr(%Qualified) = ~ctx.imports.uses
 	; All local registrations, including forward imports, are now available.
 	&while icmp ne ptr ~use, null {
@@ -190,7 +192,7 @@ define internal i1 @imports.resolve(&ref %Context ~ctx) {
 		; An incompatible physical name aborts before any emission.
 		&try @imports.activate(&~ctx, ~use)
 		; Even an existing physical declaration activates all matching providers.
-		&try @requirements.activate(&~ctx.imports.links, ~use[].matches)
+		&try @requirements.activate(&~ctx.imports.links, ~use)
 		~use = ~use[].next
 	}
 	~ctx.module.resolved = true
