@@ -2854,9 +2854,56 @@ def native_expand_paths():
 			sys.exit(f"native_expand_paths: expected {code!r} for {body!r}: {result}")
 
 
+def check_ssa_fields(driver):
+	"""Check branch-local SSA projections and the transition to pointer storage."""
+	ir = subprocess.check_output([driver, "expand", "tests/native/ssa_fields.xlls"], timeout=15)
+	branch = ir.split(b"define internal i32 @branch(", 1)[1].split(b"\n}", 1)[0]
+	if branch.count(b"extractvalue ") != 2 or b"alloca " in branch or b"load " in branch:
+		# Each incoming block must extract directly from the original aggregate.
+		sys.exit(f"native_expand_fields: indirect or repeated extraction: {branch!r}")
+	for label, dest in ((b"first", b"one"), (b"second", b"two")):
+		# A sibling's result cannot dominate the selected incoming edge.
+		block = branch.split(label + b":", 1)[1].split(b"br label", 1)[0]
+		if b"%" + dest + b" = extractvalue %Token %a.b, 0, 1\n" not in block:
+			# The final instruction must take the requested name and both ordinals.
+			sys.exit(f"native_expand_fields: misplaced extraction: {block!r}")
+	probe = ir.split(b"define internal i32 @probe(", 1)[1].split(b"\n}", 1)[0]
+	if probe.count(b"extractvalue %Parser %parser, 1, 0") != 4 or probe.count(b"call i64 @once(") != 1:
+		# A layout query and generic discovery add no instructions or index effects.
+		sys.exit(f"native_expand_fields: unexpected pointer traversal: {probe!r}")
+	program = build / "ssa-fields.bc"
+	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True, timeout=15)
+	if subprocess.run([llvm / "lli", program], timeout=15).returncode != 42:
+		# Check both incoming edges, receiver dispatch and writes via extracted pointers.
+		sys.exit("native_expand_fields: unexpected SSA field result")
+
+	source = build / "ssa-fields-negative.xlls"
+	for body, code in (
+		(b"%t/value = 1", b"invalid_ssa_address"),
+		(b"%x = &%t/value", b"invalid_ssa_address"),
+		(b"%x = &sizeof(&%t/value)", b"invalid_ssa_address"),
+		(b"%x = %t/absent", b"unknown_field"),
+		(b"%raw = freeze %N %t\n %x = %raw/value", b"unknown_ssa_type"),
+		(b"br label %join\njoin:\n %x = phi i32 [ %t/value, %before ]", b"direct_operand_required"),
+		(b"%t/p[] = 1", b"readonly_store"),
+		(b"%t/inner.mutate()", b"receiver_requires_storage"),
+		(b"%x = %t/p/value", b"missing_dereference"),
+		(b"%x = %t/values[0]", b"invalid_index_base")):
+		# Keep every rejected operation independent of earlier diagnostics.
+		source.write_bytes(b"%Inner = &type { value: i32 }\n"
+			b"%N = &type { value: i32, p: ptr(&in i32), inner: %Inner, values: [2 x i32] }\n"
+			b"define void @inner.mutate(&ref %Inner ~i) { ret void }\n"
+			b"define void @bad(%N %t) {\nbefore:\n " + body + b"\n ret void\n}\n")
+		result = subprocess.run([driver, "expand", source], capture_output=True, timeout=10)
+		if result.returncode != 1 or result.stdout or b"error[" + code + b"]" not in result.stderr:
+			# No partial extraction can escape on a failed path.
+			sys.exit(f"native_expand_fields: expected {code!r} for {body!r}: {result}")
+
+
 def native_expand_fields():
 	"""Execute nested field accesses and verify stable diagnostic facts."""
 	driver = build / "xllc"
+	check_ssa_fields(driver)
 	program = build / "fields.bc"
 	result = subprocess.run([driver, "expand", "tests/native/fields.xlls"], capture_output=True, timeout=15)
 	if result.returncode or result.stderr:

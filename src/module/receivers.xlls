@@ -94,8 +94,10 @@ define private i1 @receiver.split(&ref %FunctionEmitter ~work, &ref %Type.Parts 
 	; Path discovery walks annotations without running index expressions.
 	&if ~storage {
 		~object: %Storage
-		; No address is captured until argument emission.
-		&try @storage.resolve(&~work, ~path.span, zeroinitializer, &~object, false)
+		~selected: %Value
+		; Discover selected fields without producing any instructions.
+		&try @path.resolve(&~work, ~path.span, zeroinitializer, &~object, false, false, &~selected)
+		~storage = icmp eq ptr ~selected.type, null
 		~receiver.actual = ~object.type
 		~receiver.readonly = ~object.readonly
 	} &else {

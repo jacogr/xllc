@@ -78,16 +78,7 @@ define private i1 @query.read(&ref %FunctionEmitter ~work, %Span %range, i1 %typ
 	}
 	; Paths validate every index and substitute fields without producing addresses.
 	&if or i1 %path, %address {
-		~object: %Storage
-		; A query borrows only the selected object type.
-		&try @path.resolve(&~work, ~parts.span, zeroinitializer, &~object, false, true)
-		~out = ~object.type
-		; An explicit address adds one level with the selected pointee annotation.
-		&if %address {
-			~out = @type.address(&~work.arena, ~out, ~parts.span, ~object.readonly)
-			&ret icmp ne ptr ~out, null
-		}
-		&ret true
+		&ret @path.inspect(&~work, ~parts.span, %address, true, &~out)
 	}
 	; An embedded asset has a recorded representation and needs no backing
 	; allocation when used only for discovery.
