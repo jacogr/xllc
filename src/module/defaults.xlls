@@ -176,3 +176,15 @@ define internal i1 @default.resolve(&ref %FunctionEmitter ~work, %Span %site, %S
 	}
 	&ret true
 }
+
+; Apply identical integer-width rules to materialized and unevaluated operands.
+define internal i1 @default.check(&ref %FunctionEmitter ~work, %Span %expr, &ref %Type ~typ, %Str %value) {
+	; Only decimal integers can silently lose high bits during assembly.
+	&if and i1 &(@type.integer(~typ.llvm)), &(@literal.decimal(%value)) {
+		; Keep signed negatives and unsigned positive bit patterns exact.
+		&if !@literal.fits(&~work.arena, %value, ~typ.llvm) {
+			&ret @diagnostics.error(~work.inputs.diagnostics, %expr, &s"integer_literal_overflow", &s"integer literal does not fit its type", &s"choose a wider integer type explicitly or use a value that fits")
+		}
+	}
+	&ret true
+}

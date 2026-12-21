@@ -2838,6 +2838,73 @@ define void @probe(i16 %small, i32 %wide, ptr(i16) %short, ptr(i32) %word) {
 			sys.exit(f"native_nested_inference: lost first origin: {error}")
 
 
+def native_local_queries():
+	"""Check unevaluated local types, array counts and source-qualified layouts."""
+	driver = build / "xllc"
+	path = Path("tests/native/local_queries.xlls")
+	ir = subprocess.check_output([driver, "expand", path], timeout=15)
+	pure = ir.split(b"define i32 @main()", 1)[0]
+	if (b" = load " in pure or b" = getelementptr " in pure or b"store " in pure or
+			b"alloca " in pure or b"private unnamed_addr" in ir or pure.count(b"call ") != 1):
+		# Null bases, dynamic indices and byte literals must not generate prerequisites.
+		sys.exit("native_local_queries: materialized an unevaluated value")
+	if (b"call i64 @width(i64 %xllc.size.0, i64 %xllc.align.0)" not in pure or
+			b"[2 x ptr addrspace(1)]" not in pure or b"%inner = add i64 0, 4" not in pure):
+		# Preserve the original binder, address space and resolved symbolic count.
+		sys.exit("native_local_queries: lost layout evidence")
+	output = build / "local-queries.bc"
+	subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
+	if subprocess.run([llvm / "lli", output], timeout=15).returncode != 42:
+		# A misplaced load through a null pointer also fails the runtime check.
+		sys.exit("native_local_queries: incorrect query result")
+
+	source = build / "local-query-cases.xlls"
+	header = """
+%Name = &type { rows: [2 x [4 x i16]] }
+declare i32 @effect()
+&generic T
+define void @f(i32 %i, ptr([4 x i32]) %ptr, ptr %opaque, &ref [i8] ~view, &ref T ~item, &ref %Name ~n) {
+ %raw = add i32 1, 2
+ ~slice = &s"abc"
+"""
+	for statement, code, site in (
+		("~x: &typeof(%Name)", "unknown_query_value", "%Name"),
+		("~x = &sizeof(%raw)", "unknown_query_value", "%raw"),
+		("~x = &alignof(%missing)", "unknown_query_value", "%missing"),
+		("~x = &len(~view)", "invalid_length_type", "&len(~view)"),
+		("~x = &len(~item)", "invalid_length_type", "&len(~item)"),
+		("~x = &len(~n)", "invalid_length_type", "&len(~n)"),
+		("~x = &len(~slice)", "invalid_length_type", "&len(~slice)"),
+		("~x = &len(%ptr)", "invalid_length_type", "&len(%ptr)"),
+		("~x = &len(%opaque[])", "missing_element_annotation", "[]"),
+		("~x = &len(~n.rows[])", "invalid_dereference", "[]"),
+		("~x = &len(~n.rows[~missing])", "unknown_binding", "~missing"),
+		("~x = &len(~n.rows[%opaque])", "invalid_index_type", "%opaque"),
+		("~x = &len(~n.rows[i8 300])", "integer_literal_overflow", "300"),
+		("~x = &len(~n.rows[i64 %i])", "invalid_index_type", "%i"),
+		("~x = &sizeof(~n.rows[%raw])", "unknown_query_value", "%raw"),
+		("~x: &typeof(~n.rows[@effect()])", "invalid_query_operand", "@effect()"),
+		("~x = &sizeof(@effect())", "invalid_query_operand", "@effect()"),
+		("~x = &alignof(~n.run())", "invalid_query_operand", "~n.run()"),
+		("~x: &typeof(&(add i32 1, 2))", "invalid_query_operand", "&(add i32 1, 2)"),
+		("~x: &typeof(~view)", "unbounded_array", "&typeof(~view)"),
+		("~x: [2 x &typeof(~item)]", "dynamic_member", "&typeof(~item)"),
+		("~x: &typeof(&~n.rows[0][0]) = &~n.rows", "storage_type_mismatch", "&~n.rows"),
+		("~x: &typeof(~n).rows", "invalid_typeof", "&typeof(~n).rows"),
+		("~x = &len", "invalid_len", "&len"),
+		("~x = &len([18446744073709551616 x i8])", "length_overflow", "&len([18446744073709551616 x i8])"),
+		("~x = &alignof(&Unknown)", "unknown_symbolic_literal", "&Unknown"),
+		('~x = &sizeof(&z"\\GG")', "invalid_string_escape", '&z"\\GG"'),
+	):
+		# Invalid uses must fail before an operand can reach LLVM verification.
+		source.write_text(header + statement + "\nret void\n}\n")
+		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+		error, = report(result, 1)["diagnostics"]
+		if error["code"] != code or selected(source.read_bytes(), error["location"]) != site or not error.get("help"):
+			# Report the original index, type query or unresolved name with a correction.
+			sys.exit(f"native_local_queries: {statement}: {error}")
+
+
 def native_typed_operands():
 	"""Check provisional literal layouts, single-use assertions and untouched native operands."""
 	driver = build / "xllc"
@@ -5905,7 +5972,7 @@ def main():
 			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_indirect, native_receivers, native_typed_operands, native_inferred_bindings, native_nested_inference, native_allocation,
+			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_indirect, native_receivers, native_typed_operands, native_inferred_bindings, native_nested_inference, native_local_queries, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:

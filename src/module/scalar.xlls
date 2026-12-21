@@ -155,14 +155,7 @@ define private i1 @value.expand(&ref %FunctionEmitter ~work, %Span %expr, ptr(%T
 	&try @default.resolve(&~work, %expr, %first, %expected, &~out.type)
 	; Context-only values and native operands can still have no known type.
 	&if icmp eq ptr ~out.type, null { &ret true }
-	; Only decimal integers can silently lose high bits during assembly.
-	&if and i1 &(@type.integer(~out.type[].llvm)), &(@literal.decimal(~out.value)) {
-		; Keep signed negatives and unsigned positive bit patterns exact.
-		&if !@literal.fits(&~work.arena, ~out.value, ~out.type[].llvm) {
-			&ret @diagnostics.error(~parser.diagnostics, %expr, &s"integer_literal_overflow", &s"integer literal does not fit its type", &s"choose a wider integer type explicitly or use a value that fits")
-		}
-	}
-	&ret true
+	&ret @default.check(&~work, %expr, ~out.type, ~out.value)
 }
 
 ; Emit one unprefixed operand, keeping direct calls and storage reads single-use.
@@ -230,6 +223,10 @@ define private i1 @value.emit(&ref %FunctionEmitter ~work, &ref %Type.Parser ~pa
 		}
 		; Reject extra operands instead of silently consuming them.
 		&if !~valid {
+			; Length accepts only fixed arrays.
+			&if @str.equal(%word, &s"&len") {
+				&ret @diagnostics.error(~parser.diagnostics, %expr, &s"invalid_len", &s"expected one length operand", &s"write &len(array) with a fixed array type or value")
+			}
 			; Identify the requested component in the correction.
 			&if @str.equal(%word, &s"&alignof") {
 				&ret @diagnostics.error(~parser.diagnostics, %expr, &s"invalid_alignof", &s"expected one alignof type", &s"write &alignof(T) with a sized type")
@@ -237,7 +234,7 @@ define private i1 @value.emit(&ref %FunctionEmitter ~work, &ref %Type.Parser ~pa
 			&ret @diagnostics.error(~parser.diagnostics, %expr, &s"invalid_sizeof", &s"expected one sizeof type", &s"write &sizeof(T) with a fixed-size type")
 		}
 		; A destination selects instructions instead of a constant expression.
-		&try @constant.layout(&~work, %expr, ~parts.first[1], @str.equal(%word, &s"&alignof"), %dest, &~out.value)
+		&try @constant.layout(&~work, %expr, ~parts.first[1], %word, %dest, &~out.value)
 		~out.type = @arena.alloc(&~work.arena, 1, &sizeof(%Type))
 		; Keep the i64 result type available to later uses of a named query.
 		&try icmp ne ptr ~out.type, null

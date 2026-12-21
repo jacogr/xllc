@@ -1,0 +1,95 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&const Columns = 4
+&const Byte = '*'
+&const Text = &z"no backing"
+%Row = &alias [&Columns x i16]
+%Matrix = &alias [3 x %Row]
+%lower = &type { rows: %Matrix }
+&generic T
+%Box = &type { data: ptr(T) }
+
+; Use distinct namespaces for %lower and decode quoted and dotted SSA keys.
+define i64 @names(i32 %lower, i16 %Upper.Name, i8 %"quoted value") {
+	%a = add i64 &sizeof(%lower), &sizeof(&typeof(%lower))
+	%b = add i64 &sizeof(%Upper.Name), &sizeof(%"quoted value")
+	&ret add i64 %a, %b
+}
+
+; All bases may be null. Neither a pointer nor a dynamic index may be read.
+define i64 @bounds(ptr(%lower) %p, &ref ptr(%Matrix) ~base, &ref i32 ~index) {
+	%outer = &len(~base[])
+	%inner = &len(%p[].rows[i32 ~index])
+	%a = add i64 %outer, %inner
+	%b = add i64 &len(%Row), &len([0 x i32])
+	%c = add i64 &len(&typeof(~base[][~index])), &len(%Matrix)
+	%d = add i64 %a, %b
+	&ret add i64 %c, %d
+}
+
+; The queried field and nested array element retain their source annotations.
+define i64 @layout(&ref %Box(%Row) ~box, ptr(i32) %index) {
+	%a = add i64 &sizeof(~box.data[][%index[]]), &alignof(~box.data[][0])
+	%b = sub i64 &sizeof(&~box.data[][0]), &sizeof(ptr(i16))
+	&ret add i64 %a, %b
+}
+
+; The native address space survives inside a reconstructed array element.
+define i64 @qualified(ptr addrspace(1) %remote) {
+	&ret &sizeof([2 x &typeof(%remote)])
+}
+
+; Strings and characters only contribute representation types.
+define i64 @literals() {
+	%a = sub i64 &sizeof(&Text), &sizeof(&z"x")
+	%b = sub i64 &sizeof(&s"abc"), &sizeof({ ptr, i64 })
+	%c = add i64 &sizeof(&Byte), &sizeof(42)
+	%d = add i64 %a, %b
+	&ret add i64 %c, %d
+}
+
+; The explicit type argument must forward the original caller's layout.
+&generic U
+define i64 @width() {
+	&ret &sizeof(U)
+}
+
+; Select T from a substituted field and use its incoming layout without a load.
+&generic T
+define i64 @generic(&ref %Box(T) ~box) {
+	%a = add i64 &sizeof(~box.data[]), &alignof(&typeof(~box.data[]))
+	%w = @width<&typeof(~box.data[])>()
+	&ret add i64 %a, %w
+}
+
+; Use a null source to expose accidental dereferences in unevaluated queries.
+define i32 @main() {
+	%names = @names(0, 0, 0)
+	; The record occupies 24 bytes while the like-named SSA parameter occupies four.
+	&if icmp ne i64 %names, 31 { &ret 1 }
+	%counts = @bounds(null, null, null)
+	; Count elements after each explicit selection, independent of stride.
+	&if icmp ne i64 %counts, 18 { &ret 2 }
+	%layout = @layout(null, null)
+	; Both the size and ABI alignment of an i16 are two.
+	&if icmp ne i64 %layout, 4 { &ret 3 }
+	%generic = @generic<i32>(null)
+	; The value, its queried type and the explicit call share one binder.
+	&if icmp ne i64 %generic, 12 { &ret 4 }
+	%literals = @literals()
+	; A named byte and a decimal integer have different default widths.
+	&if icmp ne i64 %literals, 9 { &ret 5 }
+	~matrix: %Matrix
+	~row: &typeof(~matrix[0])
+	~word: &typeof(~row[0]) = 40
+	~pointer: &typeof(&~word) = &~word
+	~slot: ptr(&typeof(~pointer)) = &~pointer
+	~box: %Box(&typeof(~word)) = zeroinitializer
+	~box.data = ~slot[]
+	&ref ~alias: &typeof(~box.data[]) = ~pointer
+	%next: &typeof(~alias) = add i16 ~alias, 1
+	~alias = add i16 %next, 1
+	%answer = zext i16 ~box.data[] to i32
+	&ret %answer
+}

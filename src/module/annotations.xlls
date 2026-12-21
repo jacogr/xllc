@@ -11,6 +11,7 @@
 &include "emitter.xlls"
 &include "module.xlls"
 &include "parameters.xlls"
+&include "queries.xlls"
 &include "resolve.xlls"
 &include "type.xlls"
 
@@ -25,7 +26,11 @@ define internal i1 @annotation.type(&ref %FunctionEmitter ~work, %Span %range, i
 	~parser.arena = &~work.arena
 	~parser.managed = true
 	; Global layout queries have no function-local variables.
-	&if icmp ne ptr ~work.fn, null { ~parser.generics = ~work.fn[].generics }
+	&if icmp ne ptr ~work.fn, null {
+		~parser.generics = ~work.fn[].generics
+		~parser.local = &~work
+		~parser.lookup = @query.typeof
+	}
 	~ok: i1 = @type.parse(&~parser, %range, %reference, ~typ)
 	; Resolve named types and symbolic counts before publishing the annotation.
 	&if ~ok { ~ok = @resolve.type(&~parser, ~work.inputs.module, ~typ) }
