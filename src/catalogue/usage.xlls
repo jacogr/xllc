@@ -1,0 +1,86 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../context.xlls"
+&include "../module/lexical.xlls"
+&include "../module/module.xlls"
+&include "../module/usage.xlls"
+&include "../source/span.xlls"
+&include "../lib/str.xlls"
+&include "catalogue.xlls"
+&include "imports.xlls"
+&include "records.xlls"
+
+; Keep one registration's exposed spelling independent of its physical owner.
+define internal i1 @imports.binding(&ref %Context ~ctx, %Span %use, %Span %producer, %Str %operation, i64 %candidate, i64 %symbol, i32 %source, &ref %UsageBinding ~binding) {
+	~binding/provider = -1
+	; Focused queries identify original sites without grouping registrations.
+	&if icmp ne ptr ~ctx/module/usage/filter, null { &ret true }
+	; Unqualified type selections are bound after interface collection.
+	&if icmp eq i32 %source, &UsageSource::Ordinary { &ret true }
+	~site: %Span = %use
+	%receiver = icmp ne i64 %operation/len, 0
+	; Receiver operations borrow the namespace of the producer.
+	&if %receiver {
+		~binding/exposed = %operation
+		~site = %producer
+	} &else {
+		; Retain the source spelling of a direct reference.
+		~binding/exposed = @lexical.local(@span.bytes(&~ctx/sources, %use))
+	}
+	; Namespace imports never grant an unqualified selection.
+	&if icmp eq i32 %source, &UsageSource::Namespace {
+		~match: ptr(%Match) = @imports.contributors(&~ctx, ~site)
+		; Only a contributor exporting this operation can explain the receiver.
+		&while icmp ne ptr ~match, null {
+			&ref ~reg: %Registration = ~match[]/registration
+			~match = ~match[]/next
+			; Direct references already carry the selected local declaration.
+			&if %receiver {
+				%local = @catalogue.find(~reg/provider, %operation)
+				; The operation may be supplied by another namespace contributor.
+				&if icmp eq i64 %local, -1 { &continue }
+				; Distinguish providers sharing an LLVM output slot.
+				&if icmp ne i64 ~reg/provider[]/module/data[%local]/candidate, %candidate { &continue }
+			}
+			~binding/site = ~reg/site
+			~binding/provider = ~reg/provider[]/root
+			~binding/space = ~reg/namespace
+			&ret true
+		}
+		&ret true
+	}
+	~requested: %Str = zeroinitializer
+	; Quoted and bare uses can select the same exposed name.
+	&try @module.key(&~ctx/arena, ~binding/exposed, &~requested)
+	~reg: ptr(%Registration) = ~ctx/imports/first
+	; Only explicit entries from the requesting file supply selective access.
+	&while icmp ne ptr ~reg, null {
+		&ref ~current: %Registration = ~reg
+		~reg = ~current/next
+		; Included files keep their own selection tables.
+		&if icmp ne i32 ~current/site/file, %use/file { &continue }
+		~entry: ptr(%ImportEntry) = ~current/entries
+		; A renamed provider may expose several views of the same symbol.
+		&while icmp ne ptr ~entry, null {
+			%name = @span.bytes(&~ctx/sources, ~entry[]/site)
+			%entry = ~entry[]/site
+			%id = ~entry[]/id
+			~entry = ~entry[]/next
+			; Literal entries identify a symbol rather than a declaration.
+			%expected = select i1 &(icmp eq i64 %symbol, -1), i64 %candidate, i64 %symbol
+			; Decode only entries for the selected declaration.
+			&if icmp ne i64 %id, %expected { &continue }
+			~key: %Str = zeroinitializer
+			; Compare logical names across equivalent source spellings.
+			&try @module.key(&~ctx/arena, %name, &~key)
+			; Distinguish aliases of a shared declaration.
+			&if @str.equal(~key, ~requested) {
+				~binding/site = %entry
+				~binding/provider = ~current/provider[]/root
+				&ret true
+			}
+		}
+	}
+	&ret true
+}

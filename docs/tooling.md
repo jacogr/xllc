@@ -33,7 +33,7 @@ The [native driver](driver.md) builds verified bitcode, LLVM text, assembly, obj
 | `xllc inspect input.xlls` | List constants, enums, types, fields, source globals, functions and external declarations from the declaration scan |
 | `xllc check input.xlls --json` | Emit a machine-readable diagnostic report and retain the normal exit status |
 | `xllc inspect input.xlls --json` | Emit the declaration inventory with source locations |
-| `xllc inspect input.xlls --usage [--json]` | Resolve bodies and report explicit cross-file uses without running LLVM |
+| `xllc inspect input.xlls --usage [--json]` | Resolve bodies and report cross-file uses, behaviour dependencies and import suggestions without running LLVM |
 | `xllc inspect input.xlls --symbol NAME [--json]` | Show one authored interface and expand only its own definition |
 | `xllc inspect input.xlls --refs NAME [--json]` | Find function, named type and symbolic literal references and enclosing declarations |
 
@@ -99,17 +99,23 @@ Every range is a pair of zero-based byte offsets `[start, end]` in the original 
 
 Each diagnostic has a stable [code](#diagnostic-codes), a human-readable `message` and a [data object](#structured-diagnostic-data) with string or signed integer facts. Empty data is `{}`. Only incomplete data adds `data_truncated: true`. Optional `help` gives a correction. A located diagnostic includes a `location` object with `path`, `line`, `column` and `range`. Line and byte column are one-based at the range start. LF starts a new line and CR occupies a byte on the previous line. An optional `related` object carries its own `message` and `location`, possibly in a different file. These locations stand alone without a source inventory. An unreadable root or usage error omits `location`.
 
-### Explicit cross-file uses
+### Cross-file usage and import suggestions
 
 Run `xllc inspect src/xllc.xlls --usage --json` on a whole module. Omit `--json` for text. This mode runs the compiler’s second pass, discards generated sections and invokes no assembler or linker. A malformed body can therefore fail usage inspection while ordinary inspection still lists its interface.
 
-On success the additional `usage` array groups observations by requesting `source`, authored `candidate`, optional enum member and provenance `kind`. Each group retains the earliest half-open byte `range` in the requester. The target’s `name`, `target_source` and `target_range` identify its original declaration or member. When present, `declaration` indexes `declarations` and `member` indexes that declaration’s members. A namespace provider can share another occurrence’s LLVM definition and have no separate declaration row. Its candidate ID still identifies the selected contract within this compilation.
+On success the additional `usage` array groups observations by requesting `source`, authored `candidate`, optional enum member, provenance `kind` and import binding. Each group retains the earliest half-open byte `range` in the requester. The target’s `name`, `target_source` and `target_range` identify its original declaration or member. When present, `declaration` indexes `declarations` and `member` indexes that declaration’s members. A namespace provider can share another occurrence’s LLVM definition and have no separate declaration row. Its candidate ID still identifies the selected contract within this compilation.
 
 For ordinary globals and receiver operations with several declarations, the audit prefers a declaration in the requesting file, then the first visible included occurrence. If neither exists, the diagnostic points back to the original declaration. Provider-only declarations require an explicit registration.
 
 Kinds are `direct` for an immediate include, `transitive` for a longer include path, `namespace` for a qualified use, `selective` for an explicitly imported operand and `inaccessible` for a currently resolved spelling outside the visibility row. Inaccessible rows give a `reason` of `private` or `missing_dependency`. Known native operands and managed uses outside their source visibility fail with `private_access`, `internal_access` or `missing_import` and locations for both the use and declaration. Registration entries are not uses. A selective and a namespace reference to the same authored candidate get separate rows.
 
-Coverage includes explicit resolved named types, ordinary receiver operations, globals and symbolic literals in collected declarations. Ambiguous native percent names, opaque raw gaps, inferred types, generated adapters and implicit behaviour dependencies are outside this audit. An empty array records no observed explicit uses. Includes may still expose names to other files, and imports can supply behaviour.
+For an existing import, `provider_source` identifies the provider root, which may include the file named by `target_source`. The row preserves the `exposed` spelling and any `namespace`. A resolved receiver adds the operation name in `receiver` and the first suffix in `receiver_range`, even when an earlier address of the same function supplies the group’s `range`.
+
+The separate `behavior` array records a concrete need per requester, kind and registration. Kinds include `implementation` for a trait witness, `destruction` for a destructor and `builtin_receiver` for a registered operation. Use `source` for the requester, `site_source` and `range` for the evidence, and `provider_source` and `provider_range` for the registration. An empty import such as `&import "traits.xlls" {}` can supply behaviour without any ordinary usage row.
+
+Review `suggestions` in first-observed order. Each group links a requesting `source` to a `provider_source` by a `path` relative to the requesting file. For `selective`, the public `names` form a candidate import such as `&import "str.xlls" { %Str }`. For `include`, the names explain which internal dependencies require inclusion. Check `guidance` on individual rows for a `renamed_export` or incompatible views needing `separate_namespaces`.
+
+The audit skips uncertain edits, including private names, ambiguous native percent names and inferred types. It cannot account for every raw operand or generated adapter. Review re-exports and behaviour before changing dependencies. No suggestion or empty array establishes that an edge is safe to delete.
 
 ### Symbol inspection
 

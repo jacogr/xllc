@@ -3825,6 +3825,95 @@ def native_inspect_refs():
 				sys.exit(f"native_inspect_refs: wrong generic call sites for {target} {actual}")
 
 
+def inspect_usage_guidance(driver, env, base):
+	"""Check advice against actual provider contracts in the requester's directory."""
+	consumer = base / "application"
+	consumer.mkdir()
+	root = consumer / "main.xlls"
+	api = base / "provider.xlls"
+	leaf = base / "values.xlls"
+
+	def audit(source):
+		"""Collect only this requester's suggestions without any LLVM tools."""
+		root.write_text(source)
+		result = subprocess.run([driver, "inspect", root, "--usage", "--json"], env=env, capture_output=True, timeout=15)
+		doc = report(result, 0)
+		return doc, [group for group in doc["suggestions"] if group["source"] == 0]
+
+	leaf.write_text("%Cell = &type { n: i32 }\ndeclare i32 @cell.read(ptr(%Cell))\n"
+		"declare void @public()\ndefine internal void @local() { &ret }\ndefine private void @secret() { &ret }\n")
+	api.write_text('&include "values.xlls"\ndeclare void @physical()\n&export @physical as @go\n')
+	source = ('&include "../provider.xlls"\n@p = global ptr @public\n@q = global ptr @local\n'
+		'@r = global ptr @physical\ndefine i32 @run(ptr(%Cell) %p) { &ret %p.read() }\n')
+	doc, groups = audit(source)
+	forms = {(row["kind"], row["path"]): row["names"] for row in groups}
+	if (set(forms) != {("selective", "../values.xlls"), ("include", "../values.xlls")} or
+			set(forms["selective", "../values.xlls"]) != {"%Cell", "@cell.read", "@public"} or
+			forms["include", "../values.xlls"] != ["@local"]):
+		# A private function and a hidden physical spelling must not enter the list.
+		sys.exit(f"invalid guidance: {groups}")
+	mapped, = [row for row in doc["usage"] if row["name"] == "@physical"]
+	if mapped["exposed"] != "@go" or mapped["guidance"] != "renamed_export":
+		# Editing only the import would leave the wrong physical operand.
+		sys.exit(f"wrong hidden name: {mapped}")
+	names = ", ".join(forms["selective", "../values.xlls"])
+	audit(f'&import "../values.xlls" {{ {names} }}\n' + source)
+
+	# Select the same exported alias with and without a namespace.
+	for directive, prefix, kind in (("as api", "api::", "namespace"), ('{ @"go", %Cell, @cell.read }', "", "selective")):
+		source = (f'&import "../provider.xlls" {directive}\n@p = global ptr {prefix}@go\n'
+			f'define i32 @run(ptr({prefix}%Cell) %p) {{\n ~v: ptr({prefix}%Cell) = %p\n &ret %p.read()\n}}\n')
+		doc, groups = audit(source)
+		rows = [row for row in doc["usage"] if row["source"] == 0]
+		if (groups or len(rows) != 3 or {row["exposed"] for row in rows} != {"@go", "%Cell", "@cell.read"} or
+				any(row["kind"] != kind or Path(doc["sources"][row["provider_source"]]) != api for row in rows) or
+				any(row.get("namespace", "") != prefix.rstrip(":") for row in rows)):
+			# One type occurs both before and after the selection table freezes.
+			sys.exit(f"lost public registration: {rows}, {groups}")
+
+	# Two providers can expose a shared operation through independent namespaces.
+	other = base / "other.xlls"
+	other.write_text('&include "values.xlls"\n')
+	doc, groups = audit('&import "../provider.xlls" as a\n&import "../other.xlls" as b\n'
+		'@p = global ptr a::@cell.read\n@q = global ptr a::@cell.read\n'
+		'define i32 @get(ptr(b::%Cell) %p) { &ret %p.read() }\n')
+	reads = [(row["namespace"], Path(doc["sources"][row["provider_source"]]), "receiver_range" in row)
+		for row in doc["usage"] if row["name"] == "@cell.read"]
+	if groups or sorted(reads) != [("a", api, False), ("b", other, True)]:
+		# An earlier address through a must never absorb the call through b.
+		sys.exit(f"merged receiver bindings: {reads}, {groups}")
+
+	# Keep both public names when two wrappers project one physical function.
+	api.write_text('&include "values.xlls"\n&export @public as @first\n')
+	other.write_text('&include "values.xlls"\n&export @public as @second\n')
+	for left, right, a, b in (("as a", "as b", "a::", "b::"), ("{ @first }", "{ @second }", "", "")):
+		doc, groups = audit(f'&import "../provider.xlls" {left}\n&import "../other.xlls" {right}\n'
+			f'@p = global ptr {a}@first\n@q = global ptr {b}@second\n@r = global ptr {b}@second\n')
+		names = [(row["exposed"], Path(doc["sources"][row["provider_source"]]))
+			for row in doc["usage"] if row["name"] == "@public"]
+		if groups or names != [("@first", api), ("@second", other)]:
+			# Deduplicate repeated uses only within the original binding.
+			sys.exit(f"merged export bindings: {names}, {groups}")
+
+	# Incompatible views can coexist behind independent namespaces.
+	leaf.write_text("declare i32 @read(ptr(i32))\n")
+	api.write_text("declare i32 @read(ptr(i8))\n")
+	doc, groups = audit('&include "../values.xlls"\n&import "../provider.xlls" as alt\n'
+		'@p = global ptr @read\n@q = global ptr alt::@read\n')
+	if groups or not any(row.get("guidance") == "separate_namespaces" for row in doc["usage"]):
+		# Sharing a lowered pointer ABI does not make the contracts interchangeable.
+		sys.exit(f"ambiguous suggestion: {doc['usage']}, {groups}")
+
+	# An inferred private payload can carry a private destructor across files.
+	doc = report(subprocess.run([driver, "inspect", "tests/native/contracts/root.xlls", "--usage", "--json"],
+		env=env, capture_output=True, timeout=15), 0)
+	dep, = doc["behavior"]
+	if (dep["kind"] != "destruction" or dep["name"] != "@drop" or dep["source"] != 0 or
+			selected(Path(doc["sources"][dep["provider_source"]]).read_bytes(), dep, "provider_range") != "&builtin destroy" or
+			any(row["name"] in ("@drop", "%H") for row in doc["usage"]) or doc["suggestions"]):
+		# The concrete role must remain separate from selectable names.
+		sys.exit(f"wrong inferred dependency: {doc}")
+
 def native_inspect_usage():
 	"""Audit explicit cross-file uses with the real emitter and no external tools."""
 	driver = build / "xllc"
@@ -3862,6 +3951,13 @@ def native_inspect_usage():
 			# Hash storage and replay order must not affect either projection.
 			sys.exit("native_inspect_usage: unstable report")
 		rows = doc.pop("usage")
+		doc.pop("suggestions")
+		doc.pop("behavior")
+		read, = [row for row in rows if row["source"] == 0 and row["name"] == "@cell.read"]
+		if (selected(root.read_bytes(), read) != "@cell.read" or read["receiver"] != "@cell.read" or
+				selected(root.read_bytes(), read, "receiver_range") != "read" or read["receiver_range"][0] <= read["range"][1]):
+			# The earlier address still owns the grouped range, independently of receiver evidence.
+			sys.exit(f"native_inspect_usage: hidden receiver {read}")
 		if doc != inspect_json(root):
 			# Running pass two must preserve the shallow inventory.
 			sys.exit("native_inspect_usage: changed shallow inventory")
@@ -3941,6 +4037,8 @@ def native_inspect_usage():
 				# Local definitions, repeated local prototypes and provider-only names stay out.
 				sys.exit(f"native_inspect_usage: wrong authored candidates for {order}: {found}")
 
+
+		inspect_usage_guidance(driver, env, base)
 
 def native_inspect():
 	"""Run only the native executable with no LLVM tools on the search path."""
@@ -6074,6 +6172,17 @@ define private i64 @box.hash(&in %Box(T) ~b) { &ret ~b/value[].hash() }
 			reject("unreachable_implementation", client, missing, "&~b", "&import")
 			client.write_text(client.read_text() + f'&import "{missing.name}" {{}}\n')
 			subprocess.run([driver, "check", root], check=True)
+			doc = json.loads(subprocess.check_output([driver, "inspect", root, "--usage", "--json"]))
+			files = list(map(Path, doc["sources"]))
+			expected = {cell, box} if typ.startswith("%Box") else {cell}
+			# A warmed cache cannot erase a second requester's empty-import dependency.
+			for requester in (warm, client):
+				rows = [row for row in doc["behavior"] if files[row["source"]] == requester]
+				if (len(rows) != len(expected) or {files[row["provider_source"]] for row in rows} != expected or
+						any(row["kind"] != "implementation" or row["name"] != "%Key" for row in rows) or
+						any(files[g["source"]] == requester and files[g["provider_source"]] in expected for g in doc["suggestions"])):
+					# Neither private hash operation is an explicit selection.
+					sys.exit(f"lost implicit witness dependency for {requester}: {rows}")
 			ir = subprocess.check_output([driver, "expand", root])
 			if (ir.count(b"call void @use(") != 4 or ir.count(b"call i64 @cell.hash(") != 1
 					or ir.count(b"internal constant { ptr, i64, i64, ptr }") != int(typ.startswith("%Box"))):

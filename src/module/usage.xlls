@@ -5,6 +5,7 @@
 &include "../lib/array.xlls"
 &include "../lib/bitrows.xlls"
 &include "../lib/index.xlls"
+&include "../lib/str.xlls"
 &include "../source/span.xlls"
 &include "type.xlls"
 
@@ -12,8 +13,11 @@
 &enum UsageSource { Ordinary, Namespace, Selective }
 
 ; All key bytes are initialized. A symbol ID distinguishes individual members.
-%UsageKey = &type { source: i64, candidate: i64, symbol: i64, provenance: i64, start: i64, end: i64 }
-%UsageRow = &type { key: ptr(%UsageKey), site: %Span, enclosing: i64, call: i1 }
+%UsageKey = &type { registration_file: i64, registration: i64, source: i64, candidate: i64, symbol: i64, provenance: i64, start: i64, end: i64 }
+; A namespace directive or selection entry distinguishes shared declarations.
+%UsageBinding = &type { site: %Span, provider: i32, exposed: %Str, space: %Str }
+; Earliest ordinary use and earliest receiver selection are independent facts.
+%UsageRow = &type { binding: %UsageBinding, guidance: %Str, receiver: %Span, operation: %Str, key: ptr(%UsageKey), site: %Span, enclosing: i64, call: i1 }
 ; Only stable source offsets and permanent type spellings outlive a worker.
 %InspectLocal = &type {
 	site: %Span, declaration: %Span, scope: %Span, mode: %Str, typ: %Str, inferred: i1, next: ptr(%InspectLocal)
@@ -40,7 +44,17 @@
 	operations: ptr(%InspectOperation), helpers: ptr(%InspectOperation),
 	body: %Span, first: ptr(%InspectLocal), last: ptr(%InspectLocal), calls: ptr(%InspectCall), count: i64
 }
+; A resolved registration supplies behaviour independently of named visibility.
+%UsageBehavior = &type {
+	source: i32, site: %Span, provider: %Span, kind: %Str, name: %Str, next: ptr(%UsageBehavior)
+}
+; Group suggested names by requester and legal provider in encounter order.
+%UsageName = &type { name: %Str, next: ptr(%UsageName) }
+%UsageAdvice = &type {
+	source: i32, provider: i32, path: %Str, kind: %Str, names: ptr(%UsageName), last: ptr(%UsageName), next: ptr(%UsageAdvice)
+}
 %Usage = &type {
+	recent: i64, behavior: ptr(%UsageBehavior), tail: ptr(%UsageBehavior), advice: ptr(%UsageAdvice), last: ptr(%UsageAdvice),
 	filter: ptr(%InspectTarget),
 	arena: ptr(%Arena), visible: ptr(%BitRows), keys: %Index, data: ptr(%UsageRow), len: i64, cap: i64, inventory: ptr(i64)
 }
@@ -58,7 +72,7 @@ define internal i1 @outgoing.add(&ref %InspectTarget ~focus, &ref %Arena ~arena,
 }
 
 ; Combine resolution and replay in stable observation order, keeping the earliest site.
-define internal i1 @usage.record(&ref %Usage ~uses, %Span %site, i64 %candidate, i64 %symbol, i32 %provenance, i64 %enclosing, i1 %call) {
+define internal i1 @usage.record(&ref %Usage ~uses, %Span %site, i64 %candidate, i64 %symbol, i32 %provenance, i64 %enclosing, i1 %call, %UsageBinding %binding) {
 	~key: %UsageKey = zeroinitializer
 	; Reference queries retain only the selected declaration and deduplicate by site.
 	&if icmp ne ptr ~uses/filter, null {
@@ -70,6 +84,8 @@ define internal i1 @usage.record(&ref %Usage ~uses, %Span %site, i64 %candidate,
 		~key/end = %site/end
 	} &else {
 		; Only the grouped audit separates provenance and member identities.
+		~key/registration_file = zext i32 %binding/site/file to i64
+		~key/registration = %binding/site/end
 		~key/symbol = %symbol
 		~key/provenance = zext i32 %provenance to i64
 	}
@@ -82,8 +98,12 @@ define internal i1 @usage.record(&ref %Usage ~uses, %Span %site, i64 %candidate,
 	%id = @index.find(&~uses/keys, ~bytes)
 	; Semantic analysis may visit a later use before replaying an earlier one.
 	&if icmp ne i64 %id, -1 {
+		~uses/recent = %id
 		; Compare original offsets only within one physical requester.
-		&if icmp ult i64 %site/start, ~uses/data[%id]/site/start { ~uses/data[%id]/site = %site }
+		&if icmp ult i64 %site/start, ~uses/data[%id]/site/start {
+			~uses/data[%id]/site = %site
+			~uses/data[%id]/binding = %binding
+		}
 		&ret true
 	}
 	&ref ~data: ptr = &~uses/data
@@ -98,10 +118,48 @@ define internal i1 @usage.record(&ref %Usage ~uses, %Span %site, i64 %candidate,
 	~previous: i64
 	; Only a new group consumes an inventory slot.
 	&try @index.insert(&~uses/keys, ~bytes, ~uses/len, &~previous)
+	~uses/recent = ~uses/len
+	~uses/data[~uses/len] = zeroinitializer
+	~uses/data[~uses/len]/binding = %binding
 	~uses/data[~uses/len]/key = ~saved
 	~uses/data[~uses/len]/site = %site
 	~uses/data[~uses/len]/enclosing = %enclosing
 	~uses/data[~uses/len]/call = %call
 	~uses/len = add i64 ~uses/len, 1
+	&ret true
+}
+
+; Retain the first actual request, including nested proofs and cached witnesses.
+define internal i1 @usage.behavior(&ref %Usage ~uses, i32 %source, %Span %site, %Span %provider, %Str %kind, %Str %name) {
+	; Neither normal emission nor a focused query needs a dependency inventory.
+	&if or i1 &(icmp eq ptr ~uses/arena, null), &(icmp ne ptr ~uses/filter, null) { &ret true }
+	; A registration in the requesting file requires no outside edge.
+	&if icmp eq i32 %source, %provider/file { &ret true }
+	~row: ptr(%UsageBehavior) = ~uses/behavior
+	; An interface proof and repeated calls may reach the same registration.
+	&while icmp ne ptr ~row, null {
+		; Group by requester, registration and role, independently of spelling.
+		&if and i1 &(icmp eq i32 ~row[]/source, %source), &(icmp eq i32 ~row[]/provider/file, %provider/file) {
+			; The declaration site distinguishes implementations in the same file.
+			&if and i1 &(icmp eq i64 ~row[]/provider/start, %provider/start), &(@str.equal(~row[]/kind, %kind)) {
+				; Contract resolution can precede an earlier lexical use.
+				&if and i1 &(icmp eq i32 %site/file, %source), &(icmp ult i64 %site/start, ~row[]/site/start) { ~row[]/site = %site }
+				&ret true
+			}
+		}
+		~row = ~row[]/next
+	}
+	~row = @arena.alloc(~uses/arena, 1, &sizeof(%UsageBehavior))
+	; Retain only permanent names and original coordinates.
+	&try icmp ne ptr ~row, null
+	~row[]/source = %source
+	~row[]/site = %site
+	~row[]/provider = %provider
+	~row[]/kind = %kind
+	~row[]/name = %name
+	~row[]/next = null
+	; Preserve traversal order without exposing hash-table order.
+	&if icmp eq ptr ~uses/tail, null { ~uses/behavior = ~row } &else { ~uses/tail[]/next = ~row }
+	~uses/tail = ~row
 	&ret true
 }
