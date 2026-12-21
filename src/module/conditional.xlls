@@ -101,10 +101,15 @@ define internal i1 @block.test(&ref %FunctionEmitter ~work, %Span %site, %Span ~
 ; A scoped arm or loop owns its bindings and region even on a failed recursive walk.
 define internal i1 @control.scope(&ref %FunctionEmitter ~work, %Span %site, %Span %body, ptr(%Loop) %loop) {
 	%mark = ~work.bindings.len
+	%outer = ~work.aliases.start
+	~work.aliases.start = ~work.aliases.len
 	%parent = ~work.flow.region
 	@region.enter(&~work, %site)
 	%ok = @scalar.sequence(&~work, %body, %loop)
 	@bindings.restore(&~work.bindings, %mark)
+	; Forget lexical names after the body while retaining types for SSA uses.
+	~work.aliases.len = ~work.aliases.start
+	~work.aliases.start = %outer
 	~work.flow.region = %parent
 	&ret %ok
 }

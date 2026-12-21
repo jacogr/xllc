@@ -3,9 +3,11 @@
 
 &include "../diagnostics/diagnostic.xlls"
 &include "../lib/arena.xlls"
+&include "../lib/array.xlls"
 &include "../lib/str.xlls"
 &include "../source/scanner.xlls"
 &include "../source/span.xlls"
+&include "aliases.xlls"
 &include "bindings.xlls"
 &include "edits.xlls"
 &include "emitter.xlls"
@@ -16,18 +18,17 @@
 &include "type.xlls"
 
 ; Parse a local occurrence into stable function storage using the resolved index.
-define internal i1 @annotation.type(&ref %FunctionEmitter ~work, %Span %range, i1 %reference, &ref ptr(%Type) ~typ) {
+define private i1 @annotation.parse(&ref %FunctionEmitter ~work, %Span %range, i1 %reference, i1 %alias, &ref ptr(%Type) ~typ) {
 	~typ = @arena.alloc(&~work.arena, 1, &sizeof(%Type))
 	; The root and all nested occurrences must outlive the transient parser.
 	&try icmp ne ptr ~typ, null
-	~parser: %Type.Parser = zeroinitializer
-	~parser.sources = ~work.inputs.sources
-	~parser.diagnostics = ~work.inputs.diagnostics
-	~parser.arena = &~work.arena
+	~parser: %Type.Parser = @type.init(~work.inputs.sources, ~work.inputs.diagnostics, &~work.arena)
+	~parser.alias_target = %alias
 	~parser.managed = true
 	; Global layout queries have no function-local variables.
 	&if icmp ne ptr ~work.fn, null {
 		~parser.generics = ~work.fn[].generics
+		~parser.aliases = &~work.aliases
 		~parser.local = &~work
 		~parser.lookup = @query.typeof
 	}
@@ -38,6 +39,62 @@ define internal i1 @annotation.type(&ref %FunctionEmitter ~work, %Span %range, i
 	; Locals need only the resolved meaning after the original use is validated.
 	&if ~ok { ~typ = @type.canonical(~typ) }
 	&ret ~ok
+}
+
+; Ordinary annotations can retain native type spellings for LLVM verification.
+define internal i1 @annotation.type(&ref %FunctionEmitter ~work, %Span %range, i1 %reference, &ref ptr(%Type) ~typ) {
+	&ret @annotation.parse(&~work, %range, %reference, false, &~typ)
+}
+
+; Resolve a lexical alias against the environment before its declaration.
+; Only the canonical type survives a later table growth or scope exit.
+define internal i1 @annotation.alias(&ref %FunctionEmitter ~work, %Span %statement) {
+	~parser: %Type.Parser = @type.init(~work.inputs.sources, ~work.inputs.diagnostics, &~work.arena)
+	~parts: %Type.Parts
+	; Bound the directive, name and equals without splitting the target type.
+	&try @type.parts(&~parser, %statement, &~parts)
+	; Never look beyond an incomplete declaration.
+	&if icmp ult i64 ~parts.len, 4 {
+		&ret @diagnostics.error(~parser.diagnostics, %statement, &s"invalid_local_alias", &s"incomplete local alias", &s"write &alias %Name = Type")
+	}
+	%site = ~parts.first[1]
+	%name = @span.bytes(~parser.sources, %site)
+	&unpack %name
+	; The sigil distinguishes a type name from an enclosing generic parameter.
+	&if or i1 &(icmp ne i8 %name.data[0], '%'), &(icmp ult i64 %name.len, 2) {
+		&ret @diagnostics.error(~parser.diagnostics, %site, &s"invalid_local_alias", &s"expected a local type name", &s"use a percent-prefixed name such as %Element")
+	}
+	; Local templates and additional parameters have no lexical application.
+	&if !@str.equal(@span.bytes(~parser.sources, ~parts.first[2]), &s"=") {
+		&ret @diagnostics.error(~parser.diagnostics, ~parts.first[2], &s"invalid_local_alias", &s"expected '=' after the local alias name", &s"write &alias %Name = Type or declare a generic alias at module scope")
+	}
+	~module: ptr(%TypeDef) = @module.find_type(~work.inputs.module, %name)
+	; Include native types, managed constructors and transparent module aliases.
+	&if icmp ne ptr ~module, null {
+		&ret @resolve.conflict(~parser.diagnostics, %site, ~work.inputs.module[].data[~module[].decl].name_span, &s"local_alias_conflict", &s"local alias conflicts with a module type", &s"choose a name distinct from every module type")
+	}
+	~key: %Str
+	; The key remains stable even when the alias array relocates.
+	&try @module.key(&~work.arena, %name, &~key)
+	&ref ~aliases: %LocalAliases = &~work.aliases
+	~prior: ptr(%LocalAlias) = @alias.find(&~aliases, ~key, ~aliases.start)
+	; Only a distinct lexical scope may shadow the same name.
+	&if icmp ne ptr ~prior, null {
+		&ret @resolve.conflict(~parser.diagnostics, %site, ~prior[].site, &s"duplicate_local_alias", &s"local alias already declared in this scope", &s"choose another name or reuse the existing alias")
+	}
+	~rhs: %Span = ~parts.span
+	~rhs.start = ~parts.first[3].start
+	~target: ptr(%Type)
+	; The outer alias, if any, remains visible throughout the right-hand side.
+	&try @annotation.parse(&~work, ~rhs, false, true, &~target)
+	&ref ~slot: ptr = &~aliases.data
+	; Publish only after all fallible resolution and allocation has succeeded.
+	&try @array.reserve(&~slot, &~aliases.cap, ~aliases.len, 1, &sizeof(%LocalAlias))
+	~aliases.data[~aliases.len].key = ~key
+	~aliases.data[~aliases.len].typ = ~target
+	~aliases.data[~aliases.len].site = %site
+	~aliases.len = add i64 ~aliases.len, 1
+	&ret true
 }
 
 ; Consume through the assignment, erasing only the colon and type spelling.

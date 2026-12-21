@@ -128,6 +128,7 @@ reference   = "&ref" mutable [ ":" type ] "=" operand
 ssaDef      = local [ ":" type ] "=" (instruction | [ type ] (call | path | address | size | nested))
 size        = ("&sizeof" | "&alignof" | "&len") "(" (type | queryValue) ")"
 localType   = "&typeof" "(" queryValue ")"
+localAlias  = "&alias" namedType "=" type
 queryValue  = local | path | address | literal | constantUse
 nested      = "&(" (instruction | call) ")"
 assignment  = storage "=" rhs
@@ -146,7 +147,7 @@ conditional = "&if" condition block { "&elif" condition block } [ "&else" block 
 loop        = "&while" condition block
 loopExit    = "&break" | "&continue"
 block       = "{" { statement } "}"
-statement   = declaration | reference | unpack | ssaDef | assignment | call
+statement   = localAlias | declaration | reference | unpack | ssaDef | assignment | call
             | return | propagate | conditional | loop | loopExit | nativeStatement
 ```
 
@@ -216,7 +217,18 @@ A module-level `%Word = &alias i32` gives a type another spelling. Place `&gener
 %Node = &type { next: %Link(%Node), value: i32 }
 ```
 
-Aliases may refer to later declarations. They introduce no LLVM layout or symbol. Type checking, field access and layout queries use the resolved target. A recursive field can point to its named struct as above. An alias chain that returns to itself, even through a pointer, is invalid. Function-local aliases are outside this syntax.
+Module aliases may refer to later declarations. They introduce no LLVM layout or symbol. Type checking, field access and layout queries use the resolved target. A recursive field can point to its named struct as above. An alias chain that returns to itself, even through a pointer, is invalid.
+
+Inside a function, `&alias %Name = Type` resolves the target immediately using the types and values visible at that statement. A local alias can use an enclosing generic parameter or an applied module template. It cannot declare type parameters, refer to a later local alias or reuse a module type name. Bare `T` and the local name `%T` are distinct.
+
+```llvm
+&alias %Element = &typeof(~items.data[0])
+&alias %Address = ptr(%Element)
+~slot: %Element
+~address: %Address = &~slot
+```
+
+A function, conditional arm or loop body can declare a name once. An inner scope can shadow an outer alias. In `&alias %Element = ptr(%Element)`, the right-hand side uses the outer meaning. Leaving the scope restores that meaning. Sibling arms are independent and native labels keep the current scope. Local aliases expand in managed type positions and layout queries. A bare SSA operand or native LLVM identifier retains its original spelling.
 
 Field access and `&unpack` substitute arguments in declaration order. On a bare receiver, `ptr(T)` becomes `ptr` and `%Map(i32, T)` loses its entire argument list. A concrete field such as `%Array(i64)` keeps its arguments.
 

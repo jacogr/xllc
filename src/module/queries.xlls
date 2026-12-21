@@ -5,6 +5,7 @@
 &include "../lib/buffer.xlls"
 &include "../lib/str.xlls"
 &include "../source/span.xlls"
+&include "aliases.xlls"
 &include "defaults.xlls"
 &include "emitter.xlls"
 &include "literals.xlls"
@@ -33,8 +34,9 @@ define private i1 @query.read(&ref %FunctionEmitter ~work, %Span %range, i1 %typ
 	; Named types win only for a bare name or a type application. A
 	; following index always selects a value in the SSA namespace.
 	&if and i1 %types, %ssa {
-		; Decode quoted and dotted names through the same module index as aliases.
-		&if icmp ne ptr &(@module.find_type(~work.inputs.module, %word)), null {
+		%local = @alias.local(&~work.aliases, &~work.arena, %word)
+		; Both type namespaces take precedence over a like-named SSA value.
+		&if or i1 &(icmp ne ptr %local, null), &(icmp ne ptr &(@module.find_type(~work.inputs.module, %word)), null) {
 			; Never look through a named type as if it were an instance.
 			&if or i1 %single, &(@receiver.syntax(&~work, &~parts)) {
 				&ret @annotation.type(&~work, ~parts.span, false, &~out)

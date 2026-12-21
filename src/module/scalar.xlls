@@ -32,7 +32,7 @@
 ; Keep only the boundaries needed to distinguish a destination from an operand.
 %Statement = &type {
 	span: %Span, first: %Span, second: %Span, equal: %Span, rhs: %Span,
-	extended: i1, typed_rhs: i1, mixed: %Span, tail: i1, returns: i1, unpack: i1, reference: i1, standalone: i1, structured: i1, terminates: i1
+	extended: i1, typed_rhs: i1, mixed: %Span, tail: i1, returns: i1, unpack: i1, reference: i1, standalone: i1, structured: i1, alias: i1, terminates: i1
 }
 
 ; An annotated SSA operand carries its real type. A bare forward use supplies
@@ -654,8 +654,8 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 			}
 			&ret true
 		}
-		; Structured directives own their operands and any nested native edges.
-		&if ~stmt.structured { &continue }
+		; Structured directives and aliases own their complete balanced operands.
+		&if or i1 ~stmt.structured, ~stmt.alias { &continue }
 		%byte = ~scan.data[~token.span.start]
 		; Replay an inline label on the next visit after closing the prior block.
 		&if @scalar.label(&~scan, ~token.span, %byte) {
@@ -757,6 +757,15 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 			; Match complete directive names without interpreting symbolic literals.
 			&if icmp eq i8 %byte, '&' {
 				%directive = @str.slice(~previous, 1, ~previous.len)
+				; Lexical aliases emit no instruction and never introduce an edge.
+				&if @str.equal(%directive, &s"alias") {
+					~stmt.alias = true
+					&continue
+				}
+				; A local alias may use the enclosing binders but cannot add its own.
+				&if @str.equal(%directive, &s"generic") {
+					&ret @diagnostics.error(~scan.diagnostics, ~stmt.first, &s"misplaced_generic", &s"generic declarations require module scope", &s"move the generic template outside the function")
+				}
 				; The recursive worker owns the entire balanced statement.
 				&if @operand.member(%directive, &s"if while break continue try") {
 					~stmt.structured = true
@@ -855,6 +864,16 @@ define private i1 @scalar.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 		&try @scalar.next(&~work, &~scan, &~stmt, &~native, &~result)
 		; Keep the closing trivia in the final raw suffix.
 		&if icmp eq i64 ~stmt.span.end, 0 { &break }
+		; A lexical alias changes the meaning of subsequent annotations only.
+		&if ~stmt.alias {
+			~gap.end = ~stmt.span.start
+			; Finish prior SSA annotations before a typeof in the new target.
+			&try @emit.span(&~work.inputs, &~work.body, ~gap, &~work, null)
+			; Consume the declaration without changing the block or binding region.
+			&try @annotation.alias(&~work, ~stmt.span)
+			~gap.start = ~stmt.span.end
+			&continue
+		}
 		; A native label has already reopened the block during discovery.
 		&if and i1 ~work.flow.block.terminated, &(icmp eq i64 ~work.flow.after.end, 0) {
 			~work.flow.after = ~stmt.first
