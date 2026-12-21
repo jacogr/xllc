@@ -479,7 +479,33 @@ Look up omitted slots under the lowercase owner name. Reject invalid overrides, 
 
 A single-method trait may place `&builtin destroy` before `void @destroy(&ref Self)`. The matching explicit callable registration then supplies membership. A second explicit implementation conflicts. A conventional name alone still requires `&impl`.
 
-Write bounds in source order, for example `&generic T: %Destroy + %Key, V`. After the source operands and both layout pairs, pass one implementation pointer for each bound, first for `%Destroy` and then for `%Key`. A constrained caller can pass its own matching table. A concrete caller supplies an immutable table shared by calls for that trait and type. Each indirect call loads its slot in declaration order and passes that same table as the final `ptr` context. Output and status use the ordinary calling convention. Only concrete implementations without captured layouts are supported. Direct generic destroy calls remain available independently of trait dispatch.
+Write bounds in source order, for example `&generic T: %Destroy + %Key, V`. After the source operands and both layout pairs, pass one implementation pointer for each bound, first for `%Destroy` and then for `%Key`. A constrained caller can pass its own matching table. A concrete caller supplies an immutable table shared by calls for that trait and type. Each indirect call loads its slot in declaration order and passes that same table as the final `ptr` context. Output and status use the ordinary calling convention. Direct generic destroy calls remain available independently of trait dispatch.
+
+#### Generic implementations
+
+Place the binder list immediately before the implementation. For example, the [shared-library client](../tests/native/contexts/client.xlls) uses these declarations with its [contracts](../tests/native/contexts/contracts.xlls).
+
+```llvm
+&generic T: %Read
+&impl %Read for %Box(T) { read = @read_box }
+
+; The target can rename the implementation binder.
+&generic V: %Read
+define internal !i64 @read_box(&in %Box(V) ~box, i1 %ready) {
+    &ret &try ~box.child.read(%ready)
+}
+
+; This independent registration supplies the destroy capability.
+&builtin destroy
+&generic T: %Destroy
+declare void @drop_box(&ref %Box(T))
+```
+
+Every binder must occur in the canonical receiver. Declare bounds explicitly. A method's binders correspond by position and its bounds may be a reordered subset of the implementation's bounds. Reject overlapping receiver patterns, including aliases. A request for the same trait on the same variable through a blanket implementation cannot make progress. In contrast, the obligations for `%Box(%Box(%Buffer))` shrink to `%Box(%Buffer)` and then `%Buffer`. The last step requires a leaf implementation.
+
+The method pointers form the common prefix of an unpacked record. The private payload contains layout pairs followed by bound tables. Each adapter loads the hidden operands for its target from the final context pointer. An incoming bound is forwarded unchanged. Constant captures share immutable globals. If an operand depends on the invocation, initialize one entry-block record per trait and canonical receiver and borrow it only during calls. The receiver layout is unchanged.
+
+Run `make test TEST=native_contexts` to build the [provider](../tests/native/contexts/provider.xlls) as a separate shared library and exercise both lifetimes from the client.
 
 ### Fallible and optional producers
 

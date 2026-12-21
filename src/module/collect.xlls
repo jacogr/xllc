@@ -251,6 +251,7 @@ define private i1 @collect.publish(&ref %Context ~ctx, &ref %Head ~head) {
 		; The directive itself cannot shadow a physical symbol.
 		&try @collect.add(&~ctx, &~head, &Decl.Raw, ~head.first[0], ~head.body)
 		~ctx.module.data[%impl].implementation = true
+		~ctx.module.data[%impl].scope = ~head.generics
 		&ret true
 	}
 	; Definitions need a complete body after their signature.
@@ -459,7 +460,7 @@ define private i1 @collect.binders(&ref %Context ~ctx, &ref %Scanner ~scan, &ref
 
 ; A directive cannot cross a fragment boundary or skip another item.
 define private i1 @collect.misplaced(&ref %Context ~ctx, &ref %Generics ~scope) {
-	&ret @diagnostics.error(&~ctx.diagnostics, ~scope.site, &s"misplaced_generic", &s"missing generic declaration", &s"put &generic immediately before a function, &type or &alias")
+	&ret @diagnostics.error(&~ctx.diagnostics, ~scope.site, &s"misplaced_generic", &s"missing generic declaration", &s"put &generic immediately before a function, &impl, &type or &alias")
 }
 
 ; A role and its callable must belong to the same uninterrupted fragment.
@@ -566,13 +567,13 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan) {
 		&if icmp ne ptr ~pending, null {
 			%function = or i1 &(@str.equal(%first, &s"define")), &(@str.equal(%first, &s"declare"))
 			; A managed type has a local name and a directive in slot three.
-			&if !%function {
+			&if and i1 &(xor i1 %function, true), &(xor i1 &(@str.equal(%first, &s"&impl")), true) {
 				~index: i64 = 0
-				; Only functions have an ABI for passing implementation tables.
+				; Only functions and implementations have an ABI for tables.
 				&while icmp ult i64 ~index, ~pending[].len {
 					; A type or alias cannot silently discard its bounds.
 					&if icmp ne ptr ~pending[].data[~index].bounds, null {
-						&ret @diagnostics.error(&~ctx.diagnostics, ~pending[].site, &s"invalid_constraint", &s"constraints require a function", &s"place bounds on the consuming function")
+						&ret @diagnostics.error(&~ctx.diagnostics, ~pending[].site, &s"invalid_constraint", &s"constraints require a function or implementation", &s"place bounds on the consuming function")
 					}
 					~index = add i64 ~index, 1
 				}

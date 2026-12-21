@@ -2,15 +2,21 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "traits.xlls"
+&include "contexts.xlls"
 
 ; Compare declared source types before considering any address-to-value adapter.
-define private i1 @impl.compatible(&ref %Type ~owner, &ref %Function ~required, &ref %Function ~target) {
+define private i1 @impl.compatible(&ref %Impl ~impl, &ref %Function ~required, &ref %Function ~target) {
 	; Neither an extra parameter nor a status convention can be adapted.
 	&try icmp eq i64 ~required.count, ~target.count
 	; Only ordinary fixed call instructions are generated.
 	&try ~target.ordinary_abi
-	; Captured generic layouts require a different table payload.
-	&try icmp eq ptr ~target.generics, null
+	; Receiver binders correspond by position across independent declarations.
+	&try icmp eq i1 &(icmp eq ptr ~impl.scope, null), &(icmp eq ptr ~target.generics, null)
+	; Every target layout must have a matching capture in the record.
+	&if icmp ne ptr ~impl.scope, null {
+		; Unused target parameters cannot acquire arbitrary layouts.
+		&try icmp eq i64 ~impl.scope[].len, ~target.generics[].len
+	}
 	; Fallibility survives adaptation unchanged.
 	&try icmp eq i32 ~required.outcome, ~target.outcome
 	; Compare payloads even when both applications physically return i1.
@@ -22,9 +28,9 @@ define private i1 @impl.compatible(&ref %Type ~owner, &ref %Function ~required, 
 		&ref ~to: %Parameter = &~target.args[~i]
 		~expected: ptr(%Type) = &~from.typ
 		; Only Self varies with the association.
-		&if icmp eq i32 ~from.typ.kind, &Type.Variable { ~expected = &~owner }
+		&if icmp eq i32 ~from.typ.kind, &Type.Variable { ~expected = ~impl.owner }
 		; Opaque pointers cannot erase a source type mismatch.
-		&try @type.equal(~expected, &~to.typ)
+		&try @type.match(~expected, &~to.typ, ~impl.scope, ~target.generics)
 		; An input may be read once to satisfy an ordinary value parameter.
 		&if icmp eq i32 ~from.mode, &Parameter.Input {
 			; Never grant write access to an input.
@@ -101,35 +107,35 @@ define private i1 @impl.symbol(&ref %Type.Parser ~parser, i64 %depth, %Str %fami
 	; Adapter and table families share a monotone counter.
 	&try @name.write(&~parser.scratch, &s"@.xllc", %depth, %family, ~number)
 	~number = add i64 ~number, 1
-	~result.len = ~parser.scratch.len
-	~result.data = @arena.alloc(~parser.arena, ~result.len, 1)
-	; Never retain reusable scratch bytes in an implementation.
-	&try icmp ne ptr ~result.data, null
-	@memcpy(~result.data, ~parser.scratch.data, ~result.len)
-	&ret true
+	&ret @context.keep(~parser.arena, &~parser.scratch, &~result)
 }
 
 ; One canonical type and one trait identify a single implementation.
-define internal ptr(%Impl) @impl.find(&ref %Module ~module, &ref %Trait ~trait, &ref %Type ~owner) {
-	~entry: ptr(%Impl) = ~module.implementations
+define internal i1 @impl.find(&ref %Module ~module, &ref %Trait ~trait, &ref %Type ~owner, ptr(%Generics) ~scope, i1 %overlap, &ref ptr(%Impl) ~entry) {
+	~entry = ~module.implementations
 	; Search registered associations only, never infer from a function name.
 	&while icmp ne ptr ~entry, null {
 		; Nominal traits remain distinct even with identical signatures.
 		&if icmp eq ptr ~entry[].trait, &~trait {
-			; Transparent aliases share membership.
-			&if @type.equal(~entry[].owner, &~owner) { &ret ~entry }
+			~match: i1
+			; Overlap binds both patterns. Lookup treats caller variables as rigid.
+			&try @pattern.compare(~entry[].owner, ~entry[].scope, &~owner, ~scope, %overlap, &~match)
+			; Registration guarantees at most one applicable implementation.
+			&if ~match { &ret true }
 		}
 		~entry = ~entry[].next
 	}
-	&ret null
+	&ret true
 }
 
 ; Validate the whole table before making any slot available for lookup.
-define private i1 @impl.register(&ref %Type.Parser ~parser, &ref %Module ~module, &ref %Trait ~trait, &ref %Type ~owner, %Span %site, %Span ~body, ptr(%Function) %derived, &ref i64 ~number) {
-	%prior = @impl.find(&~module, &~trait, &~owner)
+define private i1 @impl.register(&ref %Type.Parser ~parser, &ref %Module ~module, &ref %Trait ~trait, &ref %Type ~owner, %Span %site, %Span ~body, ptr(%Generics) ~scope, ptr(%Function) %derived, &ref i64 ~number) {
+	~prior: ptr(%Impl)
+	; Reject intersecting patterns before selecting any target.
+	&try @impl.find(&~module, &~trait, &~owner, ~scope, true, &~prior)
 	; Report both routes to a duplicate association.
-	&if icmp ne ptr %prior, null {
-		&ret @resolve.conflict(~parser.diagnostics, %site, %prior[].site, &s"duplicate_implementation", &s"duplicate trait implementation", &s"keep one implementation per canonical type and trait")
+	&if icmp ne ptr ~prior, null {
+		&ret @resolve.conflict(~parser.diagnostics, %site, ~prior[].site, &s"duplicate_implementation", &s"duplicate trait implementation", &s"keep one implementation per canonical type and trait")
 	}
 	%record = @arena.alloc(~parser.arena, 1, &sizeof(%Impl))
 	; Retain the table in module storage across all function workers.
@@ -138,6 +144,7 @@ define private i1 @impl.register(&ref %Type.Parser ~parser, &ref %Module ~module
 	~impl = zeroinitializer
 	~impl.site = %site
 	~impl.owner = &~owner
+	~impl.scope = ~scope
 	~impl.trait = &~trait
 	~impl.slots = @arena.alloc(~parser.arena, ~trait.len, &sizeof(%Slot))
 	; Targets remain private until every signature passes.
@@ -157,6 +164,8 @@ define private i1 @impl.register(&ref %Type.Parser ~parser, &ref %Module ~module
 		; Failure cannot fall through to convention.
 		&try %ok
 	}
+	; The private payload is common to all method slots.
+	&try @context.shape(&~parser, &~impl)
 	; Keep symbol allocation separate from demand-driven LLVM emission.
 	&try @impl.symbol(&~parser, ~module.global_depth, &s".table.", &~number, &~impl.table)
 	~i = 0
@@ -173,9 +182,11 @@ define private i1 @impl.register(&ref %Type.Parser ~parser, &ref %Module ~module
 			&ret @resolve.conflict(~parser.diagnostics, %site, ~method.site, &s"missing_trait_method", &s"missing trait method", &s"provide an override or declare the conventional receiver function")
 		}
 		; Compare the physical target against the original trait signature.
-		&if !@impl.compatible(&~owner, &~method.signature, ~slot.target) {
-			&ret @resolve.conflict(~parser.diagnostics, ~module.data[~slot.target[].decl].name_span, ~method.site, &s"incompatible_trait_method", &s"incompatible trait method", &s"match access modes, types and return convention without generic captures")
+		&if !@impl.compatible(&~impl, &~method.signature, ~slot.target) {
+			&ret @resolve.conflict(~parser.diagnostics, ~module.data[~slot.target[].decl].name_span, ~method.site, &s"incompatible_trait_method", &s"incompatible trait method", &s"match access modes, receiver binders, types and return convention")
 		}
+		; Map each target's required arguments onto the shared record.
+		&try @context.map(&~parser, &~impl, &~slot)
 		; Contextual wrappers have independent private symbols.
 		&try @impl.symbol(&~parser, ~module.global_depth, &s".adapter.", &~number, &~slot.adapter)
 		~i = add i64 ~i, 1
@@ -211,12 +222,42 @@ define private i1 @impl.explicit(&ref %Type.Parser ~parser, &ref %Module ~module
 	~owner: ptr(%Type) = @arena.alloc(~parser.arena, 1, &sizeof(%Type))
 	; A table borrows its owner for the lifetime of the module.
 	&try icmp ne ptr ~owner, null
-	~parser.generics = null
-	; No free variable may escape into a concrete table.
+	~parser.generics = ~item.scope
+	; Every captured behaviour must be named explicitly on the implementation.
+	&if icmp ne ptr ~item.scope, null {
+		; Reject duplicate and unknown bounds even on unused implementations.
+		&try @trait.bounds(&~parser, &~module, ~item.scope)
+	}
+	; Parse the applied receiver in its own binder scope.
 	&try @type.parse(&~parser, ~head, false, ~owner)
 	; Alias expansion precedes duplicate checking.
 	&try @resolve.type(&~parser, &~module, ~owner)
 	~owner = @type.canonical(~owner)
+	; A blanket receiver cannot make structural progress on a repeated bound.
+	&if icmp eq i32 ~owner[].kind, &Type.Variable {
+		~bound: ptr(%Bound) = ~owner[].variable[].bounds
+		; Alias normalization may reveal a hidden self-dependency.
+		&while icmp ne ptr ~bound, null {
+			; Requesting this very trait again cannot reach a leaf.
+			&if icmp eq i64 ~bound[].trait, ~id {
+				&ret @resolve.conflict(~parser.diagnostics, ~head, ~bound[].site, &s"implementation_cycle", &s"implementation requires itself", &s"bind the trait on a proper receiver argument")
+			}
+			~bound = ~bound[].next
+		}
+	}
+	; A declared capture must be recoverable from the canonical receiver.
+	&if icmp ne ptr ~item.scope, null {
+		~i: i64 = 0
+		; Aliases can discard a syntactic argument.
+		&while icmp ult i64 ~i, ~item.scope[].len {
+			&ref ~binder: %Generic = &~item.scope[].data[~i]
+			; An unbound layout has no value at the table construction site.
+			&if !@builtin.mentions(~owner, &~binder) {
+				&ret @resolve.conflict(~parser.diagnostics, ~binder.span, ~head, &s"uninferred_implementation", &s"receiver does not determine the binder", &s"use every parameter in the canonical receiver")
+			}
+			~i = add i64 ~i, 1
+		}
+	}
 	; Restrict associations to named objects and native scalars.
 	%named = and i1 &(icmp eq i32 ~owner[].kind, &Type.Named), &(icmp ne ptr ~owner[].identity, null)
 	%scalar = and i1 &(icmp eq i32 ~owner[].kind, &Type.Native), &(@type.direct(~owner))
@@ -225,17 +266,7 @@ define private i1 @impl.explicit(&ref %Type.Parser ~parser, &ref %Module ~module
 		&ret @diagnostics.error(~parser.diagnostics, ~head, &s"invalid_implementation", &s"invalid implementation type", &s"use a concrete named object or scalar")
 	}
 	&ref ~trait: %Trait = ~module.data[~id].trait
-	; An explicitly registered destroy role already owns this capability.
-	&if ~trait.destroy {
-		~role: ptr(%Function)
-		; Include generic patterns that cover this concrete application.
-		&try @builtin.find(&~module, ~owner, &~role)
-		; Neither registration route may override the other.
-		&if icmp ne ptr ~role, null {
-			&ret @resolve.conflict(~parser.diagnostics, ~item.full, ~role[].destroy, &s"duplicate_implementation", &s"duplicate destroy implementation", &s"choose either a registered role or an explicit implementation")
-		}
-	}
-	&ret @impl.register(&~parser, &~module, &~trait, ~owner, ~item.full, ~item.body, null, &~number)
+	&ret @impl.register(&~parser, &~module, &~trait, ~owner, ~item.full, ~item.body, ~item.scope, null, &~number)
 }
 
 ; Explicit membership and builtin-derived membership use the same registry.
@@ -258,11 +289,8 @@ define private i1 @impl.resolve(&ref %Type.Parser ~parser, &ref %Module ~module)
 		~fn: ptr(%Function) = ~module.destroyers
 		; Generic destroyers remain available to direct calls without captures.
 		&while icmp ne ptr ~fn, null {
-			; This table format carries only a method prefix.
-			&if icmp eq ptr ~fn[].generics, null {
-				; One validated role supplies exactly one method.
-				&try @impl.register(&~parser, &~module, ~item.trait, @type.canonical(&~fn[].args[].typ), ~fn[].destroy, zeroinitializer, ~fn, &~number)
-			}
+			; The adapter captures the same layout and bound order as a direct call.
+			&try @impl.register(&~parser, &~module, ~item.trait, @type.canonical(&~fn[].args[].typ), ~fn[].destroy, zeroinitializer, ~fn[].generics, ~fn, &~number)
 			~fn = ~fn[].next_destroy
 		}
 	}

@@ -1,0 +1,115 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "module.xlls"
+
+; The common prefix is a sequence of function pointers. The private payload
+; follows the ordinary ABI, with layout pairs before any table pointers.
+define internal %Str @context.type(&ref %Impl ~impl, i64 %field) {
+	; Slots and captured implementations are both opaque pointers.
+	&if icmp ult i64 %field, ~impl.trait[].len { &ret &s"ptr" }
+	; Only layout fields occupy i64 slots, even on narrow targets.
+	&if icmp ult i64 %field, ~impl.tables { &ret &s"i64" }
+	&ret &s"ptr"
+}
+
+; Copy a serialized initializer or symbol before the worker reuses scratch.
+define internal i1 @context.keep(&ref %Arena ~arena, &ref %Buffer ~scratch, &ref %Str ~result) {
+	~result.len = ~scratch.len
+	~result.data = @arena.alloc(&~arena, ~result.len, 1)
+	; Never retain pointers into a worker's transient buffer.
+	&try icmp ne ptr ~result.data, null
+	@memcpy(~result.data, ~scratch.data, ~result.len)
+	&ret true
+}
+
+; Build one unpacked record type per implementation, including its method prefix.
+define internal i1 @context.shape(&ref %Type.Parser ~parser, &ref %Impl ~impl) {
+	; Ordinary concrete implementations retain the prefix-only array ABI.
+	&if icmp eq ptr ~impl.scope, null { &ret true }
+	~impl.tables = add i64 ~impl.trait[].len, &(mul i64 ~impl.scope[].len, 2)
+	~impl.count = ~impl.tables
+	~i: i64 = 0
+	; Assign stable offsets to each explicitly declared behaviour.
+	&while icmp ult i64 ~i, ~impl.scope[].len {
+		~bound: ptr(%Bound) = ~impl.scope[].data[~i].bounds
+		; One bound requires exactly one captured pointer.
+		&while icmp ne ptr ~bound, null {
+			~impl.count = add i64 ~impl.count, 1
+			~bound = ~bound[].next
+		}
+		~i = add i64 ~i, 1
+	}
+	~parser.scratch.len = 0
+	; LLVM computes the padding between pointers and scalar layouts.
+	&try @buffer.append(&~parser.scratch, &s"{ ")
+	~i = 0
+	; Use the exact same field types for globals, locals and adapter loads.
+	&while icmp ult i64 ~i, ~impl.count {
+		; Separate all but the first field.
+		&if icmp ne i64 ~i, 0 {
+			; The record has no trailing comma.
+			&try @buffer.append(&~parser.scratch, &s", ")
+		}
+		; The payload starts only after the entire method prefix.
+		&try @buffer.append(&~parser.scratch, @context.type(&~impl, ~i))
+		~i = add i64 ~i, 1
+	}
+	; Keep the record unpacked for target-correct alignment.
+	&try @buffer.append(&~parser.scratch, &s" }")
+	&ret @context.keep(~parser.arena, &~parser.scratch, &~impl.shape)
+}
+
+; Match by binder position and trait identity, allowing a method to request
+; a subset of the implementation's bounds in its own declaration order.
+define private i64 @context.index(&ref %Impl ~impl, i64 %ordinal, i64 %trait) {
+	~index: i64 = ~impl.tables
+	~i: i64 = 0
+	; Earlier variables contribute their complete bound lists.
+	&while icmp ule i64 ~i, %ordinal {
+		~bound: ptr(%Bound) = ~impl.scope[].data[~i].bounds
+		; Identical traits on different variables have independent evidence.
+		&while icmp ne ptr ~bound, null {
+			; Both the binder and the trait must match.
+			&if and i1 &(icmp eq i64 ~i, %ordinal), &(icmp eq i64 ~bound[].trait, %trait) { &ret ~index }
+			~index = add i64 ~index, 1
+			~bound = ~bound[].next
+		}
+		~i = add i64 ~i, 1
+	}
+	&ret -1
+}
+
+; Precompute the target's hidden argument order before any wrapper is emitted.
+define internal i1 @context.map(&ref %Type.Parser ~parser, &ref %Impl ~impl, &ref %Slot ~slot) {
+	; A concrete method never consumes hidden arguments.
+	&if icmp eq ptr ~impl.scope, null { &ret true }
+	~slot.fields = @arena.alloc(~parser.arena, ~impl.count, &sizeof(i64))
+	; Distinct validated bounds fit within the complete capture record.
+	&try icmp ne ptr ~slot.fields, null
+	~i: i64 = ~impl.trait[].len
+	; Layout pairs always precede the target's required implementations.
+	&while icmp ult i64 ~i, ~impl.tables {
+		~slot.fields[~slot.count] = ~i
+		~slot.count = add i64 ~slot.count, 1
+		~i = add i64 ~i, 1
+	}
+	~i = 0
+	; Binder correspondence was validated against the canonical receiver.
+	&while icmp ult i64 ~i, ~impl.scope[].len {
+		~bound: ptr(%Bound) = ~slot.target[].generics[].data[~i].bounds
+		; Reorder behaviour operands without changing the table layout.
+		&while icmp ne ptr ~bound, null {
+			%index = @context.index(&~impl, ~i, ~bound[].trait)
+			; An implementation cannot infer extra obligations from its targets.
+			&if icmp eq i64 %index, -1 {
+				&ret @resolve.conflict(~parser.diagnostics, ~bound[].site, ~impl.site, &s"missing_constraint", &s"method requires an undeclared bound", &s"add the bound to the corresponding implementation variable")
+			}
+			~slot.fields[~slot.count] = %index
+			~slot.count = add i64 ~slot.count, 1
+			~bound = ~bound[].next
+		}
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}

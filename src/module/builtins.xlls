@@ -20,7 +20,7 @@ define internal i1 @builtin.duplicate(&ref %Diagnostics ~items, %Span %later, %S
 }
 
 ; Binder identity is local to one signature, even across equal spellings.
-define private i1 @builtin.mentions(&ref %Type ~typ, ptr(%Generic) %variable) {
+define internal i1 @builtin.mentions(&ref %Type ~typ, ptr(%Generic) %variable) {
 	; A variable is evidence only for its own declaration.
 	&if icmp eq i32 ~typ.kind, &Type.Variable { &ret icmp eq ptr ~typ.variable, %variable }
 	~i: i64 = 0
@@ -165,37 +165,41 @@ define private i1 @builtin.match(&ref %RoleMatch ~match, ptr(%Type) ~left, ptr(%
 
 ; Allocate one transient binding per flexible variable. Allocation failure
 ; must abort lookup rather than falling back to an unrelated conventional method.
-define private i1 @builtin.compare(&ref %Function ~fn, &ref %Type ~other, ptr(%Function) ~prior, &ref i1 ~found) {
-	%self = @type.canonical(&~fn.args[].typ)
+define internal i1 @pattern.compare(&ref %Type ~self, ptr(%Generics) ~scope, &ref %Type ~other, ptr(%Generics) ~prior, i1 %overlap, &ref i1 ~found) {
 	~found = false
+	; Native scalar implementations have no nominal identity.
+	&if icmp ne i32 ~self.kind, &Type.Named {
+		~found = @type.equal(&~self, &~other)
+		&ret true
+	}
 	; The nominal owner is never a variable.
-	&if icmp ne ptr %self[].identity, ~other.identity { &ret true }
+	&if icmp ne ptr ~self.identity, ~other.identity { &ret true }
 	~match: %RoleMatch = zeroinitializer
-	~match.overlap = icmp ne ptr ~prior, null
+	~match.overlap = %overlap
 	; A bare receiver also accepts applications of its own header.
-	&if or i1 &(icmp eq i64 %self[].len, 0), &(and i1 ~match.overlap, &(icmp eq i64 ~other.len, 0)) {
+	&if or i1 &(icmp eq i64 ~self.len, 0), &(and i1 ~match.overlap, &(icmp eq i64 ~other.len, 0)) {
 		~found = true
 		&ret true
 	}
 	~count: i64 = 0
 	; Every variable in the pattern belongs to the validated signature.
-	&if icmp ne ptr ~fn.generics, null { ~count = ~fn.generics[].len }
+	&if icmp ne ptr ~scope, null { ~count = ~scope[].len }
 	; A caller contributes no flexible variables.
 	&if ~match.overlap {
 		; Concrete prior registrations have no binder list.
-		&if icmp ne ptr ~prior[].generics, null {
-			&try @array.add(~count, ~prior[].generics[].len, &~count)
+		&if icmp ne ptr ~prior, null {
+			&try @array.add(~count, ~prior[].len, &~count)
 		}
 	}
 	; Two concrete types need no scratch storage.
 	&if icmp eq i64 ~count, 0 {
-		~found = @type.equal(%self, &~other)
+		~found = @type.equal(&~self, &~other)
 		&ret true
 	}
 	~match.data = @calloc(~count, &sizeof(%RoleBinding))
 	; Never match against an incomplete equation table.
 	&try icmp ne ptr ~match.data, null
-	~found = @builtin.match(&~match, %self, &~other)
+	~found = @builtin.match(&~match, &~self, &~other)
 	@free(~match.data)
 	&ret true
 }
@@ -222,7 +226,7 @@ define internal i1 @builtin.resolve(&ref %Diagnostics ~items, &ref %Module ~modu
 		&while icmp ne ptr ~prior, null {
 			~overlap: i1
 			; Compare canonical receivers rather than their authored alias names.
-			&try @builtin.compare(~fn, @type.canonical(&~prior[].args[].typ), ~prior, &~overlap)
+			&try @pattern.compare(@type.canonical(&~fn[].args[].typ), ~fn[].generics, @type.canonical(&~prior[].args[].typ), ~prior[].generics, true, &~overlap)
 			; Report both markers before linking the new entry.
 			&if ~overlap { &ret @builtin.duplicate(&~items, ~fn[].destroy, ~prior[].destroy) }
 			~prior = ~prior[].next_destroy
@@ -240,7 +244,7 @@ define internal i1 @builtin.find(&ref %Module ~module, &ref %Type ~owner, &ref p
 	&while icmp ne ptr ~out, null {
 		~found: i1
 		; A failed comparison must not authorize conventional lookup.
-		&try @builtin.compare(~out, &~owner, null, &~found)
+		&try @pattern.compare(@type.canonical(&~out[].args[].typ), ~out[].generics, &~owner, null, false, &~found)
 		; The caller performs access checks only after selection.
 		&if ~found { &ret true }
 		~out = ~out[].next_destroy

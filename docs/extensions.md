@@ -266,7 +266,7 @@ Prefer direct calls where the implementation is statically known. For a table sl
 
 ### Builtin callables
 
-[Direct registration and receiver calls](language.md#functions-and-direct-calls) are available in the native compiler. The [single-method trait mapping](language.md#traits-and-constrained-calls) is available for concrete implementations.
+[Direct registration and receiver calls](language.md#functions-and-direct-calls) are available in the native compiler. The [single-method trait mapping](language.md#traits-and-constrained-calls) is available for concrete and generic implementations.
 
 Attach a closed compiler role to the callable. Ordinary receiver methods alone never establish membership. The initial role is `destroy`. Validate a void, writable Self reference with no extra source arguments. Reject unknown roles, invalid targets, duplicate registrations and overlapping receiver patterns with both origins where applicable.
 
@@ -290,7 +290,7 @@ For later indexing, consider `&builtin index` and `&builtin index_mut` on ordina
 
 ### Contextual implementation tables
 
-The native compiler implements [concrete tables and constrained calls](language.md#traits-and-constrained-calls). Captured implementation payloads and shared-library support below describe later work.
+The native compiler supports [generic implementations](language.md#generic-implementations) with constant and invocation-local contexts. The [shared-library fixture](../tests/native/contexts/client.xlls) exercises both forms against a separately compiled provider.
 
 A method table is an ordered, immutable prefix. Every indirect method receives the implementation pointer itself as the final opaque context after the usual ABI operands. Do not change the ordinary function ABI when adding an implementation. Pass 1 validates adaptation. Pass 2 emits internal tables and adapters only on demand. Reuse an adapter per method and capture layout. Only exact contextual signatures can occupy slots directly. A concrete adapter can ignore context. A generic adapter recovers the target’s hidden layout pairs and behaviour pointers from an unpacked record with the common prefix at offset zero, then calls the shared ordinary function. Preserve status, output, access, calling convention and transfer semantics. No registry or third layout scalar.
 

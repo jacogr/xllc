@@ -733,6 +733,7 @@ define internal i1 @emit.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 	%ordinary = sub i64 ~ctx.module.len, ~ctx.module.imported
 	~next: ptr(%Registration) = ~ctx.imports.first
 	~out.inputs.module = &~ctx.module
+	~out.inputs.permanent = &~ctx.arena
 	; Reserve backing slots before workers can stage operands.
 	&try @asset.prepare(&~out, &~ctx.inputs)
 	~out.inputs.sources = &~ctx.sources
@@ -751,7 +752,7 @@ define internal i1 @emit.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 			; A later fragment of this file has its own gap cursor.
 			&if icmp uge i64 ~item.full.start, %end { &break }
 			~gap.end = ~item.full.start
-			~scope: ptr(%Generics) = null
+			~scope: ptr(%Generics) = ~item.scope
 			~role: %Span = zeroinitializer
 			; Only a collected directive can be erased from the source gap.
 			&if icmp eq i32 ~item.kind, &Decl.Function {
