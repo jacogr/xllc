@@ -2,6 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "../context.xlls"
+&include "inspect_imports.xlls"
 &include "../diagnostics/json.xlls"
 &include "../lib/json.xlls"
 &include "../lib/str.xlls"
@@ -335,6 +336,96 @@ define private i1 @inspect.json.declarations(&ref %Json ~out, &ref %Sources ~fil
 	&ret @json.end_array(&~out)
 }
 
+; Preserve the provider declaration even when the ordinary module reuses a
+; different compatible declaration. The first use inherits the requester's file.
+define private i1 @inspect.json.binding(&ref %Json ~out, &ref %Selection ~item) {
+	; Selection details follow the same order as the compact symbols list.
+	&try @json.object(&~out)
+	; The exposed component excludes the namespace and sigil.
+	&try @json.field.string(&~out, &s"name", ~item.name)
+	; Select the full authored qualified reference.
+	&try @json.range(&~out, &s"first_use_range", ~item.site)
+	; Preserve the original sigil, quotes and escapes from the catalogue.
+	&try @json.field.string(&~out, &s"physical", ~item.physical)
+	; The physical declaration can be in a nested fragment.
+	&try @json.field.unsigned(&~out, &s"source", &(zext i32 ~item.origin.file to i64))
+	; Name ranges are half-open offsets in the original input.
+	&try @json.range(&~out, &s"name_range", ~item.origin)
+	; An explicit export has a separate navigation site.
+	&if ~item.renamed {
+		; Retain the file that authored the override.
+		&try @json.field.unsigned(&~out, &s"export_source", &(zext i32 ~item.exposed.file to i64))
+		; Select only the exposed operand of the export directive.
+		&try @json.range(&~out, &s"export_range", ~item.exposed)
+	}
+	; Link to the exact declaration in the successful module inventory.
+	&try @json.field.unsigned(&~out, &s"target_source", &(zext i32 ~item.target.file to i64))
+	; The target may have a different equivalent LLVM spelling.
+	&try @json.range(&~out, &s"target_range", ~item.target)
+	&ret @json.end_object(&~out)
+}
+
+; Retain every physical registration in include-expanded order.
+define private i1 @inspect.json.imports(&ref %Json ~out, &ref %Context ~ctx) {
+	~row: ptr(%Registration) = ~ctx.imports.first
+	; Preserve the established document for modules with no imports.
+	&if icmp eq ptr ~row, null { &ret true }
+	; Keep registration order independent of the order of first use.
+	&try @json.field.array(&~out, &s"imports")
+	; Repeated directives retain separate source sites.
+	&while icmp ne ptr ~row, null {
+		~first: ptr(%Selection)
+		; Only report names selected through this particular registration.
+		&try @inspect.selections(&~ctx, ~row, &~first)
+		; The owning source defines the namespace scope.
+		&try @json.object(&~out)
+		; Index into the same canonical source table as declarations.
+		&try @json.field.unsigned(&~out, &s"source", &(zext i32 ~row[].site.file to i64))
+		; The original directive excludes trailing comments and whitespace.
+		&try @json.range(&~out, &s"range", ~row[].site)
+		; Keep the case-sensitive alias even for unused registrations.
+		&try @json.field.string(&~out, &s"namespace", ~row[].namespace)
+		; Distinguish a shipped key from a relative catalogue path.
+		&if ~row[].shipped {
+			; The key remains independent of the development installation path.
+			&try @json.field.string(&~out, &s"header", ~row[].name)
+		} &else {
+			; Keep the authored relative spelling alongside the canonical root.
+			&try @json.field.string(&~out, &s"path", ~row[].name)
+		}
+		; A provider may contribute many physical declaration files.
+		&try @json.field.unsigned(&~out, &s"provider_source", ~ctx.inputs.data[~row[].provider[].input].source)
+		; Report availability without serializing an entire private catalogue.
+		&try @json.field.unsigned(&~out, &s"available_count", ~row[].provider[].module.len)
+		; The compact list lets clients enumerate used names directly.
+		&try @json.field.array(&~out, &s"symbols")
+		~item: ptr(%Selection) = ~first
+		; Each spelling appears once in qualified first-use order.
+		&while icmp ne ptr ~item, null {
+			; The local name alone distinguishes exports of one catalogue.
+			&try @json.string(&~out, ~item[].name)
+			~item = ~item[].next
+		}
+		; Finish the compact list before the parallel origin records.
+		&try @json.end_array(&~out)
+		; Unused registrations carry two empty lists.
+		&try @json.field.array(&~out, &s"bindings")
+		~item = ~first
+		; Walk the same list without repeating resolution.
+		&while icmp ne ptr ~item, null {
+			; Keep navigation fields together in one record per selection.
+			&try @inspect.json.binding(&~out, ~item)
+			~item = ~item[].next
+		}
+		; Finish the selection details before closing this registration.
+		&try @json.end_array(&~out)
+		; Close even an unused import before the next directive.
+		&try @json.end_object(&~out)
+		~row = ~row[].next
+	}
+	&ret @json.end_array(&~out)
+}
+
 ; Append the resolved inventory only to successful inspection reports.
 define internal i1 @inspect.json(&ref %Json ~out, &ref %Context ~ctx) {
 	; The source table includes files with no declarations.
@@ -349,5 +440,6 @@ define internal i1 @inspect.json(&ref %Json ~out, &ref %Context ~ctx) {
 	; Finish the inventory before referring to its entries.
 	&try @json.end_array(&~out)
 	; Render the same resolved declarations as the text command.
-	&ret @inspect.json.declarations(&~out, &~ctx.sources, &~ctx.module)
+	&try @inspect.json.declarations(&~out, &~ctx.sources, &~ctx.module)
+	&ret @inspect.json.imports(&~out, &~ctx)
 }

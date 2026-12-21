@@ -1,0 +1,74 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../context.xlls"
+&include "../lib/index.xlls"
+
+; An inspection row borrows the first use, the catalogue origin and the actual
+; declaration selected for the module. All three can belong to distinct files.
+%Selection = &type {
+	name: %Str, site: %Span, origin: %Span, physical: %Str, exposed: %Span,
+	target: %Span, renamed: i1, next: ptr(%Selection)
+}
+
+; Project the resolved match lists onto one registration in first-use order.
+define private i1 @inspect.select(&ref %Context ~ctx, &ref %Registration ~row, &ref %Index ~seen, &ref ptr(%Selection) ~first) {
+	~last: ptr(%Selection) = null
+	~use: ptr(%Qualified) = ~ctx.imports.uses
+	; No catalogue traversal or fresh lookup by namespace is needed here.
+	&while icmp ne ptr ~use, null {
+		&ref ~ref: %Qualified = ~use
+		~use = ~ref.next
+		; Exclude identical spellings from other physical files.
+		&if icmp ne i32 ~ref.site.file, ~row.site.file { &continue }
+		~match: ptr(%Match) = ~ref.matches
+		; Each compatible contributor appears once per use, including repeated imports.
+		&while icmp ne ptr ~match, null {
+			; The registration identity distinguishes aliases of the same provider.
+			&if icmp eq ptr ~match[].registration, &~row { &break }
+			~match = ~match[].next
+		}
+		; This provider may supply other functions in a merged namespace.
+		&if icmp eq ptr ~match, null { &continue }
+		%id = ~match[].decl
+		~previous: i64
+		; Each exported key selects one declaration within this registration.
+		&try @index.insert(&~seen, ~ref.key, %id, &~previous)
+		; Keep the original use even if the next occurrence is a direct call.
+		&if icmp ne i64 ~previous, -1 { &continue }
+		~target: ptr(%Decl) = @module.target(&~ctx.module, ~ref.site)
+		; An incomplete resolution must never yield a partial inventory.
+		&try icmp ne ptr ~target, null
+		~item: ptr(%Selection) = @arena.alloc(&~ctx.arena, 1, &sizeof(%Selection))
+		; Each node remains stable until inspection has finished rendering.
+		&try icmp ne ptr ~item, null
+		&ref ~decl: %Decl = &~row.provider[].module.data[%id]
+		~item[].name = @str.slice(~ref.key, 1, ~ref.key.len)
+		~item[].site = ~ref.site
+		~item[].origin = ~decl.name_span
+		~item[].physical = ~decl.name
+		~item[].exposed = ~row.provider[].names[%id]
+		~item[].target = ~target[].name_span
+		%different = icmp ne i32 ~item[].exposed.file, ~decl.name_span.file
+		~item[].renamed = or i1 %different, &(icmp ne i64 ~item[].exposed.start, ~decl.name_span.start)
+		~item[].next = null
+		; Link only complete selections in encounter order.
+		&if icmp eq ptr ~last, null {
+			~first = ~item
+		} &else {
+			; Subsequent names extend the same registration's list.
+			~last[].next = ~item
+		}
+		~last = ~item
+	}
+	&ret true
+}
+
+; Share one projection policy between text and JSON, releasing temporary keys.
+define internal i1 @inspect.selections(&ref %Context ~ctx, &ref %Registration ~row, &ref ptr(%Selection) ~first) {
+	~seen: %Index = zeroinitializer
+	~first = null
+	%ok = @inspect.select(&~ctx, &~row, &~seen, &~first)
+	@index.destroy(&~seen)
+	&ret %ok
+}

@@ -36,6 +36,7 @@ jobs:
       - run: make test TEST=native_catalogue
       - run: make test TEST=native_imports
       - run: make test TEST=native_import_calls
+      - run: make test TEST=native_inspect_imports
       - run: make test TEST=native_inspect
       - run: make test TEST=native_development
       - run: make test TEST=native_reproduction

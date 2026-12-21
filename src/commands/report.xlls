@@ -53,6 +53,8 @@ define internal i1 @report.output(&ref %Context ~ctx, i1 %json, i1 %success, i1 
 		~out: %Buffer = zeroinitializer
 		%start = @system.monotonic_ns(~ctx.timing.clock)
 		~rendered = @inspect.text(&~out, &~ctx.sources, &~ctx.module)
+		; Append import provenance only after a complete declaration inventory.
+		&if ~rendered { ~rendered = @inspect.imports(&~out, &~ctx) }
 		@timing.stop(~ctx.timing.clock, %start, &~ctx.timing.inspect)
 		; Never write a partially formatted inventory.
 		&if ~rendered { ~ok = @file.write_all(1, @buffer.view(&~out)) }
