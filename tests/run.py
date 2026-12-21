@@ -1300,6 +1300,92 @@ def native_imports():
 				sys.exit(f"native_imports: namespace leaked {error}")
 
 
+def native_provider():
+	"""Compare one leaf through the production disk loader and a fixture-only byte provider."""
+	clang = shlex.split(os.environ.get("CLANG") or str(llvm / "clang"))
+	link = clang + shlex.split(os.environ.get("LDFLAGS", ""))
+	with tempfile.TemporaryDirectory(dir=build, prefix="provider ") as folder:
+		work = Path(folder).resolve()
+		native = work / "tests/native"
+		headers = work / "tests/fixtures/bindings"
+		native.mkdir(parents=True)
+		headers.mkdir(parents=True)
+		# Keep relative paths intact while mutating only the private payload.
+		(work / "src").symlink_to(Path("src").resolve())
+		for name in ("provider_disk", "provider_embedded", "provider_probe"):
+			# Both builds must use the same selection and rendering code.
+			shutil.copy(Path("tests/native") / (name + ".xlls"), native)
+		leaf = headers / "stdlib.ll"
+		shutil.copy("tests/fixtures/bindings/stdlib.ll", leaf)
+		directory = str(headers) + "/"
+		target = f"stdlib.h v1 {sys.platform}64".encode()
+
+		def compile_probe(kind):
+			"""Check compiler-build inputs before linking each optimized test binary."""
+			bc = work / (kind + ".bc")
+			app = work / kind
+			report = work / "build.json"
+			deps = work / "build.d"
+			subprocess.run([build / "xllc", "build", native / f"provider_{kind}.xlls", "-o", bc,
+				"--report", report, "--depfile", deps], check=True, timeout=30)
+			items = json.loads(report.read_bytes(), object_pairs_hook=unique)["inputs"]
+			assets = [item["path"] for item in items if item.get("embedded")]
+			expected = [str(leaf)] if kind == "embedded" else []
+			if (assets != expected or (str(leaf).replace(" ", "\\ ") in deps.read_text()) != bool(expected)
+					or any(item.get("catalogue") for item in items)):
+				# The bundle is an opaque asset during compilation, parsed only at lookup.
+				sys.exit(f"native_provider: unexpected build inventory {assets} {deps.read_text()}")
+			subprocess.run([*link, "-O2", bc, "-o", app], check=True, timeout=60)
+			return app
+
+		def lookup(app, path, key, *args, status=0):
+			"""Run from an unrelated directory so missing assets cannot resolve by accident."""
+			result = subprocess.run([app, path, key, *args], cwd=work, capture_output=True, timeout=20)
+			if result.returncode != status:
+				# Include parser diagnostics when a provider fails unexpectedly.
+				sys.exit(f"native_provider: unexpected lookup {result}")
+			return result
+
+		disk = compile_probe("disk")
+		bundle = compile_probe("embedded")
+		for key, decl in (("@malloc", b"declare ptr @malloc(i64)"), ("@free", b"declare void @free(ptr)")):
+			# Exercise the disk override too, keeping the disk loader live in both executables.
+			for app, path in ((disk, directory), (bundle, ""), (bundle, directory)):
+				# Only runtime disk loads should report a consumer file.
+				meta = target + (b" " + os.fsencode(leaf) if path else b"")
+				result = lookup(app, path, key)
+				if result.stdout != meta + b"\n" + decl or result.stderr:
+					# Compare the entire selected span, excluding every unrequested declaration.
+					sys.exit(f"native_provider: wrong selection {result}")
+		if os.environ.get("XLLC_PROVIDER_BENCH"):
+			# Keep machine-dependent timings informational and outside ordinary CI.
+			from statistics import median
+			from time import perf_counter_ns
+			for app, path in ((disk, directory), (bundle, "")):
+				# Warm up the binary and filesystem before measuring fresh contexts.
+				lookup(app, path, "@malloc", "batch")
+				samples = []
+				for _ in range(11):
+					# One process per thousand parses amortizes launch and output costs.
+					start = perf_counter_ns()
+					lookup(app, path, "@malloc", "batch")
+					samples.append((perf_counter_ns() - start) / 1000)
+				print(f"{app.name}: {app.stat().st_size} bytes, median {median(samples):.0f} ns/load")
+		leaf.unlink()
+		lookup(disk, directory, "@malloc", status=1)
+		if lookup(bundle, "", "@malloc").stdout != target + b"\ndeclare ptr @malloc(i64)":
+			# The embedded build must remain deployable without its original payload.
+			sys.exit("native_provider: lost bundled bytes")
+		leaf.write_bytes(b"; broken mapping\n&export @missing as @local\n")
+		broken = compile_probe("embedded")
+		for app, path, source in ((disk, directory, str(leaf)), (broken, "", "builtin/v1/stdlib.ll")):
+			# Rebuilding the bundle must expose the same location and parser error as disk.
+			result = lookup(app, path, "@malloc", status=1)
+			if result.stdout or os.fsencode(source + ":2:9") not in result.stderr or b"unknown_export" not in result.stderr:
+				# Virtual source identities retain ordinary byte and line coordinates.
+				sys.exit(f"native_provider: wrong diagnostic {result}")
+
+
 def native_catalogue():
 	"""Verify isolated disk catalogues with both bootstrap and native collection."""
 	headers = str(Path("tests/fixtures/bindings").resolve()) + "/"
@@ -6748,7 +6834,7 @@ def main():
 		generic_reserve, generic_locals, generic_receivers, generic_storage, erased_errors, generic_collections,
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
-			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
+			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
 			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_indirect, native_receivers, native_typed_operands, native_inferred_bindings, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,

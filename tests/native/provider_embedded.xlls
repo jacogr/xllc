@@ -1,0 +1,39 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "provider_probe.xlls"
+
+; The fixture is a single, self-contained leaf. Supply a borrowed source for
+; diagnostics without publishing compiler-owned memory as a consumer input.
+define private ptr(%Catalogue) @provider.load(&ref %Context ~ctx, %Str %directory) {
+	&unpack %directory
+	; An explicit directory still selects disk so both optimized binaries retain the loader.
+	&if icmp ne i64 %directory.len, 0 {
+		&ret @catalogues.load(&~ctx, &~ctx.imports.cache, zeroinitializer, true, &s"stdlib.h", %directory)
+	}
+	~item: %Input = zeroinitializer
+	~item.source = -1
+	~item.path = &s"builtin/v1/stdlib.ll"
+	~item.bytes = &embed "../fixtures/bindings/stdlib.ll"
+	~borrowed: %Inputs = zeroinitializer
+	~borrowed.data = &~item
+	~borrowed.len = 1
+	~range: %Span = zeroinitializer
+	; Source registration borrows only the static path and bytes.
+	&if icmp ne i32 &(@sources.register(&~ctx.sources, &~borrowed, 0, zeroinitializer, &~range.file)), &File.Ok { &ret null }
+	~range.end = ~item.bytes.len
+	~parts: %Fragments = zeroinitializer
+	~parts.data = &~range
+	~parts.len = 1
+	%cat = @arena.alloc(&~ctx.arena, 1, &sizeof(%Catalogue))
+	; The context owns all dynamic storage, including partially parsed exports.
+	&if icmp eq ptr %cat, null { &ret null }
+	~ctx.imports.cache.first = %cat
+	&ref ~provider: %Catalogue = %cat
+	~provider = zeroinitializer
+	; The empty probe context is the private module for this one catalogue.
+	&if !@catalogue.collect(&~ctx, &~provider, &~parts) { &ret null }
+	~provider.module = ~ctx.module
+	~ctx.module = zeroinitializer
+	&ret %cat
+}
