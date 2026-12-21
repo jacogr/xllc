@@ -6,6 +6,7 @@
 &include "../lib/bitrows.xlls"
 &include "../lib/index.xlls"
 &include "../source/span.xlls"
+&include "type.xlls"
 
 ; Keep distinct access paths to the same candidate in separate audit rows.
 &enum UsageSource { Ordinary, Namespace, Selective }
@@ -22,7 +23,7 @@
 	site: %Span, kind: %Str, use: %Str, deferred: i1, candidate: i64, slot: i64, next: ptr(%InspectCall)
 }
 ; Operation suffixes borrow decoded candidate keys or a static builtin name.
-%InspectOperation = &type { candidate: i64, suffix: %Str, next: ptr(%InspectOperation) }
+%InspectOperation = &type { candidate: i64, suffix: %Str, eligible: i1, reason: %Str, types: ptr(ptr(%Type)), next: ptr(%InspectOperation) }
 ; The module owns one authored identity independent of optional site collection.
 %InspectTarget = &type { query: %Str, symbol_only: i1, candidate: i64, member: i64,
 	operations: ptr(%InspectOperation), helpers: ptr(%InspectOperation),

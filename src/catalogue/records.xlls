@@ -27,7 +27,7 @@
 %Imports = &type {
 	deferred: %Module, mappings: %ExportMappings, omitted: ptr(%Omission), end: ptr(%Omission), adding: i1, keep: i1, root_parts: i64,
 	cache: %Catalogues, invalid: %Span, directory: %Str, first: ptr(%Registration), last: ptr(%Registration),
-	uses: ptr(%Qualified), tail: ptr(%Qualified)
+	uses: ptr(%Qualified), tail: ptr(%Qualified), query: ptr(%Match)
 }
 
 ; Destroy growable tables separately from the invocation-owned records.

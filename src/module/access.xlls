@@ -4,6 +4,17 @@
 &include "visibility.xlls"
 &include "diagnostics.xlls"
 
+; An ordinary physical spelling requires both a visible candidate and inclusion.
+define internal i1 @access.visible(&ref %Module ~module, i32 %source, i64 %id) {
+	&ref ~view: %Visibility = ~module/access/view
+	; Selections do not implicitly expose the original spelling.
+	&try @visibility.candidate(&~view, %source, %id)
+	&ref ~decl: %Decl = @candidate.origin(&~module, %id)
+	; Types and literals have their own selection rules.
+	&if icmp ne i8 ~decl/name/data[0], '@' { &ret true }
+	&ret @bitrows.test(&~view/includes, &(zext i32 %source to i64), &(zext i32 ~decl/full/file to i64))
+}
+
 ; Check the authored spelling independently of physical ownership and usage filters.
 define private i1 @access.check(&ref %Module ~module, &ref %Diagnostics ~items, %Span %site, i64 %id, i64 %symbol) {
 	&ref ~view: %Visibility = ~module/access/view
@@ -16,12 +27,9 @@ define private i1 @access.check(&ref %Module ~module, &ref %Diagnostics ~items, 
 		; Compare against the literal range of the requesting file.
 		&if @visibility.symbol(&~view, %site/file, %symbol) { &ret true }
 		~related = ~module/symbols/data[%symbol]/name_span
-	} &elif @visibility.candidate(&~view, %site/file, %id) {
-		; Physical names can be mapped to another spelling. Explicit calls
-		; already resolved by their selected key bypass ordinary lookup.
-		&if icmp ne i8 ~decl/name/data[0], '@' { &ret true }
-		; Ordinary physical spellings require the declaration in the include closure.
-		&if @bitrows.test(&~view/includes, &(zext i32 %site/file to i64), &(zext i32 ~decl/full/file to i64)) { &ret true }
+	} &elif @access.visible(&~module, %site/file, %id) {
+		; Unqualified access uses the same visibility as a root inspection.
+		&ret true
 	}
 	&ret @access.denied(&~items, %site, ~related, &~decl)
 }
@@ -84,23 +92,31 @@ define internal i1 @access.freeze(&ref %Module ~module, &ref %Diagnostics ~items
 	&ret true
 }
 
-; Resolve an unqualified physical name, retaining the best declaration for errors.
-define internal i1 @access.ordinary(&ref %Module ~module, &ref %Diagnostics ~items, %Span %site, %Str %word, &ref i64 ~id) {
+; Find the ordinary candidate without activating it or emitting diagnostics.
+define internal i64 @access.lookup(&ref %Module ~module, i32 %source, %Str %word) {
 	%head = @module.lookup(&~module/names, %word)
-	~id = @candidate.usage(&~module, %site/file, %head)
+	~id: i64 = @candidate.usage(&~module, %source, %head)
 	; Unknown native names remain available to LLVM and shorthand diagnoses misses.
-	&if icmp eq i64 %head, -1 { &ret true }
+	&if icmp eq i64 %head, -1 { &ret -1 }
 	; A provider-local extension can itself be a deferred prototype.
 	&if icmp eq i64 ~id, -1 {
 		~id = %head
 		; Prefer an included interface over unrelated deferred declarations.
 		&while icmp ne i64 ~id, -1 {
 			; The requester determines eligibility even in a shared provider.
-			&if @visibility.candidate(~module/access/view, %site/file, ~id) { &break }
+			&if @visibility.candidate(~module/access/view, %source, ~id) { &break }
 			~id = ~module/candidates/data[~id]/next
 		}
 		; Retain the first declaration for a missing import diagnostic.
 		&if icmp eq i64 ~id, -1 { ~id = %head }
 	}
+	&ret ~id
+}
+
+; Resolve an unqualified physical name, retaining the best declaration for errors.
+define internal i1 @access.ordinary(&ref %Module ~module, &ref %Diagnostics ~items, %Span %site, %Str %word, &ref i64 ~id) {
+	~id = @access.lookup(&~module, %site/file, %word)
+	; Unknown native names remain available for the caller to handle.
+	&if icmp eq i64 ~id, -1 { &ret true }
 	&ret @access.require(&~module, &~items, %site, ~id, -1)
 }

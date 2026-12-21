@@ -2,6 +2,10 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "../context.xlls"
+&include "../catalogue/imports.xlls"
+&include "../catalogue/records.xlls"
+&include "../module/access.xlls"
+&include "../module/substitution.xlls"
 &include "../lib/arena.xlls"
 &include "../lib/buffer.xlls"
 &include "../lib/str.xlls"
@@ -30,6 +34,115 @@ define private i1 @operations.match(&ref %Function ~fn, &ref %Type ~owner, ptr(%
 	&ret @pattern.compare(%required, ~fn/generics, &~owner, %scope, true, &~found)
 }
 
+; Determine whether a root receiver would select this exact authored contract.
+define private void @operations.lookup(&ref %Context ~ctx, ptr(%Match) ~matches, &ref %Decl ~target, &ref %InspectOperation ~row) {
+	&ref ~module: %Module = &~ctx/module
+	&ref ~fn: %Function = ~target/function
+	~row/eligible = false
+	~row/reason = &s"ineligible_call"
+	; Raw calling conventions cannot be used in a managed receiver call.
+	&if !~fn/ordinary_abi { ret void }
+	; A matching registration is selected before any spelling lookup.
+	&if icmp ne i64 ~fn/destroy/end, 0 {
+		~row/eligible = true
+		~row/reason = &s"builtin"
+		ret void
+	}
+	~id: i64 = -1
+	~row/reason = &s"namespace"
+	; Only a namespace that supplied this receiver can contribute an operation.
+	&if !@imports.probe(&~module, ~matches, ~target/key, &~id) {
+		~row/reason = &s"ambiguous_import"
+		ret void
+	}
+	; Explicit selections precede all unqualified extensions.
+	&if icmp eq i64 ~id, -1 {
+		~row/reason = &s"selective"
+		~id = @module.selected(&~module, 0, ~target/name)
+	}
+	; A provider's physical presence alone grants no ordinary access.
+	&if icmp eq i64 ~id, -1 {
+		~row/reason = &s"ordinary"
+		~id = @access.lookup(&~module, 0, ~target/name)
+		; No use site is manufactured for a missing import.
+		&if !@access.visible(&~module, 0, ~id) {
+			~row/reason = &s"inaccessible"
+			ret void
+		}
+		; Unmapped local calls require a shorthand-compatible function name.
+		&if icmp eq ptr ~module/candidates/data[~id]/origin, null {
+			; The conventional receiver spelling starts with the decoded prefix.
+			&if !~fn/eligible {
+				~row/reason = &s"ineligible_call"
+				ret void
+			}
+		}
+	}
+	~row/eligible = icmp eq i64 ~id, ~row/candidate
+	; Two providers can share a physical spelling with different contracts.
+	&if !~row/eligible { ~row/reason = &s"other_candidate" }
+	ret void
+}
+
+; Collect only receiver evidence. Other arguments and results remain free.
+define private i1 @operations.specialize(&ref %Context ~ctx, &ref %Type ~owner, &ref %Function ~fn, &ref %InspectOperation ~row) {
+	; Fixed contracts and open headers have no application to project.
+	&if or i1 &(icmp eq ptr ~fn/generics, null), &(icmp eq i64 ~owner/len, 0) { &ret true }
+	~env: %Substitution = zeroinitializer
+	~env/scope = ~fn/generics
+	~env/remaining = &Substitution.MaxNodes
+	~env/site = ~fn/args[]/span
+	%count = ~fn/generics[]/len
+	~env/args = @arena.alloc(&~ctx/arena, %count, &sizeof(%TypeArgument))
+	; Evidence is private to this operation and cannot affect another candidate.
+	&try icmp ne ptr ~env/args, null
+	~i: i64 = 0
+	; Start each slot without evidence from the other operands.
+	&while icmp ult i64 ~i, %count {
+		~env/args[~i] = zeroinitializer
+		~i = add i64 ~i, 1
+	}
+	%formal = @receiver.owner(@type.canonical(&~fn/args[]/typ))
+	; Partial overlaps can describe a specialization without fixing its types.
+	&if !@type.accept(%formal, &~owner, ~env/scope, ~env/args, ~env/site, false) { &ret true }
+	~i = 0
+	~known: i1 = false
+	; Unbound variables substitute themselves, preserving their original spans.
+	&while icmp ult i64 ~i, %count {
+		&ref ~arg: %TypeArgument = &~env/args[~i]
+		; Contradictory evidence must never produce a concrete projection.
+		&if icmp ne ptr ~arg/conflict, null { &ret true }
+		; Keep each free binder distinct even across identically named scopes.
+		&if icmp eq ptr ~arg/typ, null {
+			~arg/typ = @arena.alloc(&~ctx/arena, 1, &sizeof(%Type))
+			; Synthesize only the free occurrence, never an inferred argument.
+			&try icmp ne ptr ~arg/typ, null
+			~arg/typ[] = zeroinitializer
+			~arg/typ[]/kind = &Type::Variable
+			~arg/typ[]/variable = &~env/scope[]/data[~i]
+			~arg/typ[]/span = ~env/scope[]/data[~i]/span
+			~arg/typ[]/has_variables = true
+		} &else { ~known = true }
+		~i = add i64 ~i, 1
+	}
+	; The authored contract already describes a fully free signature.
+	&if !~known { &ret true }
+	~row/types = @arena.alloc(&~ctx/arena, &(add i64 ~fn/count, 1), &sizeof(ptr))
+	; Store the result first, then each parameter in declaration order.
+	&try icmp ne ptr ~row/types, null
+	; Apply the same node budget and alias normalization as call lowering.
+	&try @substitution.apply(&~ctx/arena, &~ctx/diagnostics, &~env, &~fn/result, &~row/types[0])
+	~i = 0
+	; Keep parameter modes and source descriptors on the original function.
+	&while icmp ult i64 ~i, ~fn/count {
+		%slot = add i64 ~i, 1
+		; Specialize all occurrences of the receiver's known arguments.
+		&try @substitution.apply(&~ctx/arena, &~ctx/diagnostics, &~env, &~fn/args[~i]/typ, &~row/types[%slot])
+		~i = %slot
+	}
+	&ret true
+}
+
 ; Prepend in reverse candidate order so each list retains declaration order.
 define internal i1 @operations.collect(&ref %Context ~ctx, &ref %Decl ~item) {
 	&ref ~module: %Module = &~ctx/module
@@ -44,6 +157,12 @@ define internal i1 @operations.collect(&ref %Context ~ctx, &ref %Decl ~item) {
 		&if icmp eq ptr ~owner, null { &ret true }
 		; A free variable supplies no concrete declaration.
 		&if icmp eq ptr ~owner[]/identity, null { &ret true }
+	}
+	~matches: ptr(%Match) = ~ctx/imports/query
+	; A qualified alias target can carry its own source namespace.
+	&if icmp eq ptr ~matches, null {
+		; An unqualified root has no implicit provider.
+		&if icmp ne i64 ~owner[]/provider/end, 0 { ~matches = @imports.contributors(&~ctx, ~owner[]/provider) }
 	}
 	~name: %Buffer = zeroinitializer
 	&defer @buffer.destroy(&~name)
@@ -94,10 +213,15 @@ define internal i1 @operations.collect(&ref %Context ~ctx, &ref %Decl ~item) {
 		~row: ptr(%InspectOperation) = @arena.alloc(&~ctx/arena, 1, &sizeof(%InspectOperation))
 		; Never publish a partial signature.
 		&try icmp ne ptr ~row, null
+		~row[] = zeroinitializer
+		~row[]/reason = &s"helper"
 		~row[]/candidate = ~id
 		~row[]/suffix = ~suffix
 		; Keep prefix-only helpers separate from receiver-shaped operations.
 		&if ~receiver {
+			@operations.lookup(&~ctx, ~matches, &~target, ~row)
+			; Project the interface even when the root cannot call it.
+			&try @operations.specialize(&~ctx, ~owner, ~target/function, ~row)
 			~row[]/next = ~module/focus/operations
 			~module/focus/operations = ~row
 		} &else {
