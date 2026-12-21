@@ -6,3 +6,6 @@ declare ptr @malloc(i64)
 
 ; Release storage obtained from the same C allocator.
 declare void @free(ptr)
+
+; Terminate normally with the supplied C int status.
+declare void @exit(i32)

@@ -15,3 +15,10 @@ define internal i32 @system.errno() {
 
 ; Select guarded includes for the host running this compiler.
 &const System.IsDarwin = 0
+
+&import "../libc.xlls" { @realpath }
+
+; Follow the kernel's executable link without searching PATH or the working directory.
+define internal ptr(i8) @system.executable() {
+	&ret @realpath(&"/proc/self/exe", null)
+}

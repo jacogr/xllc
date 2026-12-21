@@ -2,9 +2,9 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 ; Exercise the disk fragments through ordinary includes in both compiler generations.
-&include "../fixtures/bindings/stdlib.ll"
-&include "../fixtures/bindings/string.ll"
-&include "../fixtures/bindings/stdio.xlls"
+&include "../../bindings/stdlib.ll"
+&include "../../bindings/string.ll"
+&include "../../bindings/stdio.xlls"
 &cfg(os = "darwin") &include "c_bindings/darwin.xlls"
 &cfg(os = "linux") &include "c_bindings/linux.xlls"
 

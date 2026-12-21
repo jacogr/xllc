@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
 COMPILER ?= build/xllc
+PREFIX ?= /usr/local
+BINDINGS_DIR = $(DESTDIR)$(PREFIX)/share/xllc/bindings
 export COMPILER LLVM_BIN TEST
 
 CLANG ?= $(if $(LLVM_BIN),$(LLVM_BIN)/)clang
@@ -71,8 +73,16 @@ build/xllc.bc build/xllc: FORCE
 endif
 endif
 
-.PHONY: FORCE build bootstrap bench test clean
+.PHONY: FORCE build bootstrap bench test clean install
 build: build/xllc
+
+# Package both host fragments so a staged tree has the same layout on either host.
+install: build/xllc
+	install -d "$(DESTDIR)$(PREFIX)/bin" "$(BINDINGS_DIR)/darwin" "$(BINDINGS_DIR)/linux"
+	install -m 755 build/xllc "$(DESTDIR)$(PREFIX)/bin/xllc"
+	install -m 644 bindings/stdlib.ll bindings/string.ll bindings/stdio.ll bindings/stdio.xlls "$(BINDINGS_DIR)/"
+	install -m 644 bindings/darwin/stdio.ll "$(BINDINGS_DIR)/darwin/"
+	install -m 644 bindings/linux/stdio.ll "$(BINDINGS_DIR)/linux/"
 
 # Make 3.81 does not export command-line variables to $(shell ...).
 ifneq ($(origin XLLC_BUILD_VERSION),undefined)
@@ -117,7 +127,7 @@ test: build/version.txt
 endif
 
 # CLI tests always exercise the local native executable. Shared builds respect COMPILER.
-DRIVER_TESTS := native_cli native_c_bindings native_catalogue native_imports native_import_calls native_inspect_imports native_edges native_stats native_machine_report native_standalone native_check native_depfile native_embed native_assets native_named_bytes native_byte_lengths native_driver native_workspace native_optimized native_codegen native_link native_catalogue_link native_catalogue_report native_provider native_forward native_saved_reports native_build native_inspect native_inspect_usage native_inspect_symbol native_inspect_refs native_inspect_type_refs native_inspect_literal_refs native_inspect_json native_expand native_expand_module native_record_order native_expand_sections native_expand_bindings native_expand_scalar native_expand_operands native_expand_paths native_expand_fields native_expand_calls native_expand_conditionals native_expand_loops native_expand_literals native_generic_abi native_generic_calls native_generic_evidence native_generic_paths native_generic_headers native_aliases native_slots native_erased native_result_producers native_result_propagation native_result_bindings native_nested_propagation native_defer native_conditional_defer native_owned_bindings native_owner_contracts native_owner_moves native_owner_parameters native_owner_slots native_indirect native_receivers native_input_access native_builtin_destroy native_traits native_witness_access native_contexts native_typed_operands native_inferred_bindings native_append_parity native_nested_inference native_local_queries native_local_aliases native_type_substitution native_materialized_operands native_allocation
+DRIVER_TESTS := native_cli native_c_bindings native_installed_bindings native_catalogue native_imports native_import_calls native_inspect_imports native_edges native_stats native_machine_report native_standalone native_check native_depfile native_embed native_assets native_named_bytes native_byte_lengths native_driver native_workspace native_optimized native_codegen native_link native_catalogue_link native_catalogue_report native_provider native_forward native_saved_reports native_build native_inspect native_inspect_usage native_inspect_symbol native_inspect_refs native_inspect_type_refs native_inspect_literal_refs native_inspect_json native_expand native_expand_module native_record_order native_expand_sections native_expand_bindings native_expand_scalar native_expand_operands native_expand_paths native_expand_fields native_expand_calls native_expand_conditionals native_expand_loops native_expand_literals native_generic_abi native_generic_calls native_generic_evidence native_generic_paths native_generic_headers native_aliases native_slots native_erased native_result_producers native_result_propagation native_result_bindings native_nested_propagation native_defer native_conditional_defer native_owned_bindings native_owner_contracts native_owner_moves native_owner_parameters native_owner_slots native_indirect native_receivers native_input_access native_builtin_destroy native_traits native_witness_access native_contexts native_typed_operands native_inferred_bindings native_append_parity native_nested_inference native_local_queries native_local_aliases native_type_substitution native_materialized_operands native_allocation
 ifeq ($(COMPILER),build/xllc)
 DRIVER_TESTS += generic_allocation generic_aliases generic_reserve generic_storage generic_receivers generic_collections generic_inference plain headers variables storage control literals sizeof calls skip buffer try_condition include include_missing constants constants_errors
 DRIVER_TESTS += native_str native_storage native_process native_assembler native_source native_fmt native_json native_diagnostic native_scanner native_bitrows native_index native_include native_module native_types native_functions native_candidates native_visibility native_managed_visibility native_managed_access native_operand_access native_selective native_mixed native_mixed_headers native_external_views native_physical native_resolve

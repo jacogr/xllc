@@ -5,14 +5,50 @@
 &include "../module/implementations.xlls"
 &include "providers.xlls"
 &include "../module/candidates.xlls"
+&include "../lib/platform.xlls"
+&include "../lib/file.xlls"
+&include "../lib/buffer.xlls"
 
-; Resolve the development provider lazily. Quoted paths need no configuration.
+; Look beside the physical bin directory, even when invoked through a symlink.
+define private ptr(i8) @imports.installed() {
+	~path: ptr(i8) = @system.executable()
+	; Failed host discovery must never turn into a relative lookup.
+	&if icmp eq ptr ~path, null { &ret null }
+	&defer @free(~path)
+	~name: %Str
+	~name/data = ~path
+	~name/len = @strlen(~path)
+	%dir = @file.directory(~name)
+	; Only the installed bin layout supplies implicit bindings.
+	&if icmp ult i64 %dir/len, 5 { &ret null }
+	%start = sub i64 %dir/len, 5
+	; A development binary must not discover an unrelated share directory.
+	&if !@str.equal(@str.slice(%dir, %start, %dir/len), &s"/bin/") { &ret null }
+	~root: %Buffer = zeroinitializer
+	&defer @buffer.destroy(&~root)
+	; The prefix is absolute and excludes the final bin component.
+	&if !@buffer.append(&~root, @str.slice(%dir, 0, %start)) { &ret null }
+	; Require the directory to exist before accepting the installed layout.
+	&if !@buffer.append(&~root, &s"/share/xllc/bindings/") { &ret null }
+	; realpath consumes a terminated string and returns caller-owned storage.
+	&if !@buffer.append_byte(&~root, 0) { &ret null }
+	&ret @realpath(~root/data, null)
+}
+
+; Resolve angle imports lazily. Explicit settings always override installation.
 define private i1 @imports.directory(&ref %Context ~ctx, %Span %site) {
 	; Embedders may supply a slash-terminated directory directly.
 	&if icmp ne i64 ~ctx/imports/directory/len, 0 { &ret true }
 	~path: ptr(i8) = @getenv(&"XLLC_BINDINGS_DIR")
+	~installed: ptr(i8) = null
+	; An empty or relative override must fail without trying another location.
+	&if icmp eq ptr ~path, null {
+		~installed = @imports.installed()
+		~path = ~installed
+	}
+	&defer @free(~installed)
 	~absolute: i1 = false
-	; An unset environment variable cannot supply a path.
+	; Host discovery can fail on an uninstalled binary.
 	&if icmp ne ptr ~path, null { ~absolute = icmp eq i8 ~path[0], '/' }
 	; Never look up shipped bindings in the caller's working directory.
 	&if !~absolute {
