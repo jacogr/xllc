@@ -48,12 +48,19 @@ define private i1 @inspect.select(&ref %Context ~ctx, &ref %Registration ~row, &
 		; Each node remains stable until inspection has finished rendering.
 		&try icmp ne ptr ~item, null
 		&ref ~decl: %Decl = &~row/provider[]/module/data[%id]
-		~item[]/name = @str.slice(~ref/key, 1, ~ref/key/len)
+		~item[]/name = ~ref/key
+		; Keep the historical compact spelling for function and storage imports.
+		&if icmp eq i8 ~ref/key/data[0], '@' { ~item[]/name = @str.slice(~ref/key, 1, ~ref/key/len) }
 		~item[]/site = ~ref/site
 		~item[]/origin = ~decl/name_span
 		~item[]/physical = ~decl/name
 		~item[]/exposed = ~row/provider[]/names[%id]
 		~item[]/target = ~target[]/name_span
+		; A member's own span is the destination of a literal reference.
+		&if icmp ne ptr ~decl/literal, null {
+			~item[]/physical = ~ref/key
+			~item[]/target = ~decl/name_span
+		}
 		%different = icmp ne i32 ~item[]/exposed/file, ~decl/name_span/file
 		~item[]/renamed = or i1 %different, &(icmp ne i64 ~item[]/exposed/start, ~decl/name_span/start)
 		~item[]/next = null

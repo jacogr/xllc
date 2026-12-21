@@ -192,8 +192,9 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 			~line = true
 			&continue
 		}
-		; Dispatch the resolved namespace operand like a physical global.
-		%byte = select i1 &(icmp ne i64 ~token/split, 0), i8 '@', i8 ~scan/data[~token/span/start]
+		; Dispatch a qualified operand using its own sigil and complete source span.
+		%tokenStart = select i1 &(icmp ne i64 ~token/split, 0), i64 &(add i64 ~token/split, 2), i64 ~token/span/start
+		%byte = ~scan/data[%tokenStart]
 		; Only managed layouts and annotated declarations have structural edits.
 		&if icmp ne i64 ~edits/list_end, 0 {
 			%cursor = ~edits/pending/start
@@ -202,7 +203,13 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 			; An interface edit already consumed the current token.
 			&if icmp ne i64 %cursor, ~edits/pending/start { &continue }
 		}
-		%word = @span.bytes(~edits/files, ~token/span)
+		%raw = @span.bytes(~edits/files, ~token/span)
+		%word = @str.slice(%raw, &(sub i64 %tokenStart, ~token/span/start), %raw/len)
+		; A native type operand can be qualified outside a managed signature.
+		&if and i1 &(icmp ne i64 ~token/split, 0), &(icmp eq i8 %byte, '%') {
+			; The mapped replacement covers the entire original spelling.
+			&try @edits.replace(&~edits, ~token/span, %word)
+		}
 		; Nested instruction groups were opaque to the outer logical-line scan.
 		&if and i1 ~edits/result, &(icmp eq i64 ~scan/depth, 0) {
 			; Never permit another assignment inside a materialized expression.
@@ -351,12 +358,15 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 		}
 		; Explicit aliases can also occur in native calls and initializers.
 		&if icmp eq i8 %byte, '@' {
-			%candidate = @module.reference(~ctx/module, ~token/span, %word)
+			%candidate = @module.reference(~ctx/module, ~token/span, %raw)
 			; Unselected globals retain their original spelling.
 			&if icmp ne i64 %candidate, -1 {
 				&ref ~target: %Decl = @module.output(~ctx/module, %candidate)
-				; Preserve every native argument and attribute outside the name.
-				&try @edits.replace(&~edits, ~token/span, ~target/name)
+				; Local prototype activation must preserve native spelling and escapes.
+				&if or i1 &(icmp ne i64 ~token/split, 0), &(icmp ne i64 &(@module.selected(~ctx/module, ~token/span/file, %raw)), -1) {
+					; Preserve every native argument and attribute outside the name.
+					&try @edits.replace(&~edits, ~token/span, ~target/name)
+				}
 			} &elif icmp ne i64 ~token/split, 0 {
 				; A qualified site must have resolved before staging.
 				&ret false
@@ -722,7 +732,7 @@ define private i1 @emit.item(&ref %ModuleEmitter ~parent, &ref %Decl ~item, ptr(
 }
 
 ; Erase only collected registration spans, keeping surrounding trivia mapped.
-define private i1 @emit.gap(&ref %ModuleEmitter ~out, %Span ~gap, &ref ptr(%Registration) ~next) {
+define private i1 @emit.gap(&ref %ModuleEmitter ~out, %Span ~gap, &ref ptr(%Omission) ~next) {
 	%end = ~gap/end
 	; Fragment order bounds each registration to this gap or a later one.
 	&while icmp ne ptr ~next, null {
@@ -800,7 +810,7 @@ define private i1 @emit.layouts(&ref %Context ~ctx, &ref %ModuleEmitter ~out, i6
 define internal i1 @emit.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 	%ordinary = sub i64 ~ctx/module/len, ~ctx/module/imported
 	%layouts = @emit.layout_start(&~ctx, %ordinary)
-	~next: ptr(%Registration) = ~ctx/imports/first
+	~next: ptr(%Omission) = ~ctx/imports/omitted
 	~out/inputs/module = &~ctx/module
 	~out/inputs/permanent = &~ctx/arena
 	; Reserve backing slots before workers can stage operands.
@@ -813,6 +823,11 @@ define internal i1 @emit.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 	&while icmp ult i64 ~part, ~ctx/fragments/len {
 		~gap: %Span = ~ctx/fragments/data[~part]
 		%end = ~gap/end
+		; Separate appended provider text from an unterminated root comment.
+		&if and i1 &(icmp uge i64 ~part, ~ctx/imports/root_parts), &(icmp ne i64 ~gap/start, %end) {
+			; A synthetic separator owns no input bytes.
+			&try @section.synthetic(&~out/output, &s"\0A")
+		}
 		; Each declaration belongs wholly to one fragment.
 		&while icmp ult i64 ~i, %ordinary {
 			&ref ~item: %Decl = &~ctx/module/data[~i]
@@ -883,7 +898,10 @@ define internal i1 @emit.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 		&try @section.synthetic(&~out/output, &s"\0A")
 		&ref ~imported: %Decl = &~ctx/module/data[~i]
 		; Lower typed pointers through the ordinary mapped signature edits.
-		&if ~imported/function[]/header_rewrite {
+		&if icmp eq ptr ~imported/function, null {
+			; External storage retains the exact authored header.
+			&try @section.source(&~out/output, &~ctx/sources, ~imported/header)
+		} &elif ~imported/function[]/header_rewrite {
 			; Each replacement retains the provider's source span.
 			&try @emit.span(&~out/inputs, &~out/output, ~imported/header, null, &~imported)
 		} &else {

@@ -21,7 +21,7 @@ define internal i1 @literal.requests(&ref %Context ~ctx) {
 	~keys: ptr(%SiteKey) = @arena.alloc(&~ctx/arena, ~uses/len, &sizeof(%SiteKey))
 	; The module index borrows keys until the context releases its arena.
 	&try icmp ne ptr ~keys, null
-	~i: i64 = 0
+	~i: i64 = ~ctx/module/requests/len
 	; Index every request once regardless of declaration or evaluation order.
 	&while icmp ult i64 ~i, ~uses/len {
 		%key = @module.site_key(&~keys[~i], ~uses/data[~i]/site)
@@ -343,7 +343,7 @@ define internal i1 @literal.constant(&ref %Arena ~arena, %Str %value, &ref %Str 
 }
 
 ; Concatenate each accepted spelling in storage that survives scanner cleanup.
-define private i1 @literal.qualify(&ref %Arena ~arena, %Str %owner, %Str %separator, %Str %name, &ref %Str ~key) {
+define internal i1 @literal.qualify(&ref %Arena ~arena, %Str %owner, %Str %separator, %Str %name, &ref %Str ~key) {
 	~len: i64
 	; Include the separator in checked size arithmetic.
 	&try @array.add(%owner/len, %separator/len, &~len)

@@ -37,20 +37,18 @@ define internal i1 @imports.observe(&ref %Context ~ctx, &ref %Scanner ~scan, %Sp
 	~component/start = add i64 %split, &(@scanner.separator(&~scan, %split))
 	~component/end = ~site/end
 	%key = @span.bytes(&~ctx/sources, ~component)
-	; Keep unsupported non-function diagnostics on the complete local spelling.
-	&if icmp ne i64 %key/len, 0 {
-		; Binding qualified types and constants requires public provider interfaces.
-		&if icmp ne i64 &(@str.find_byte(&s"%&", %key/data[0])), -1 {
-			&ret @diagnostics.error(&~ctx/diagnostics, ~component, &s"invalid_qualified_name", &s"unsupported qualified name", &s"use namespace::@name for a catalogue function")
-		}
-	}
 	~valid: i1 = false
-	; A complete local name includes the global sigil and at least one letter or underscore.
+	; A complete suffix carries its own global, type or literal sigil.
 	&if icmp uge i64 %key/len, 2 {
-		; Check both components before resolving any provider.
-		&if icmp eq i8 %key/data[0], '@' {
-			~valid = and i1 &(@lexical.storage_name(%namespace)), &(@lexical.storage_name(@str.slice(%key, 1, %key/len)))
+		%tail = @str.slice(%key, 1, %key/len)
+		; Literal owners and members use the ordinary separator grammar.
+		&if icmp eq i8 %key/data[0], '&' {
+			~valid = @literal.reference(%tail)
+		} &elif icmp ne i64 &(@str.find_byte(&s"@%", %key/data[0])), -1 {
+			; Preserve quoted names, dotted operations and canonical LLVM escapes.
+			~valid = icmp uge i8 &(sub i8 %key/data[1], '0'), 10
 		}
+		~valid = and i1 ~valid, &(@lexical.storage_name(%namespace))
 	}
 	; Reject the former sigil placement and chained qualifications at the written name.
 	&if or i1 &(xor i1 ~valid, true), &(icmp ne i64 &(@scanner.separator(&~scan, ~site/end)), 0) {
@@ -63,7 +61,8 @@ define internal i1 @imports.observe(&ref %Context ~ctx, &ref %Scanner ~scan, %Sp
 	~use[]/site = ~site
 	~use[]/namespace = %namespace
 	; The exact catalogue key now borrows the complete local spelling.
-	~use[]/key = %key
+	; Decode only the suffix, leaving the full use span available to diagnostics.
+	&try @module.key(&~ctx/arena, %key, &~use[]/key)
 	; Preserve first use order for subsequent activation.
 	&if icmp eq ptr ~ctx/imports/uses, null {
 		~ctx/imports/uses = ~use

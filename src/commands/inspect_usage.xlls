@@ -48,6 +48,11 @@ define private i1 @usage.scan(&ref %Sources ~files, &ref %Module ~module, &ref %
 		&if icmp ne i64 ~token/split, 0 {
 			~provenance = &UsageSource::Namespace
 			~id = @module.selection(&~module, ~token/span)
+			%local = @lexical.local(%word)
+			; Qualified enum uses retain the member as well as the owner.
+			&if icmp eq i8 %local/data[0], '&' {
+				~symbol = @module.find_literal(&~module, @str.slice(%local, 1, %local/len))
+			}
 		} &elif icmp eq i8 %word/data[0], '@' {
 			; A trait slot declares a method and never refers to a same-named global.
 			&if icmp ne ptr ~item/trait, null { &continue }
@@ -57,13 +62,23 @@ define private i1 @usage.scan(&ref %Sources ~files, &ref %Module ~module, &ref %
 				~provenance = &UsageSource::Selective
 			} &else {
 				; Ordinary globals still use the decoded declaration index.
-				~id = @candidate.usage(&~module, ~token/span/file, @module.find(&~module, %word))
+				~id = @module.selection(&~module, ~token/span)
+				; Provider-local prototype sites already carry an authored ID.
+				&if icmp eq i64 ~id, -1 {
+					~id = @candidate.usage(&~module, ~token/span/file, @module.find(&~module, %word))
+				}
 			}
 		} &elif icmp eq i8 %word/data[0], '&' {
 			; Use the literal operand table, including individual enum members.
 			~symbol = @module.find_literal(&~module, @str.slice(%word, 1, %word/len))
 			; Other directives and address markers have no literal identity.
-			&if icmp ne i64 ~symbol, -1 { ~id = ~module/symbols/data[~symbol]/decl }
+			&if icmp ne i64 ~symbol, -1 {
+				~id = ~module/symbols/data[~symbol]/decl
+				; A member selection cannot classify an adjacent sibling.
+				&if icmp eq i64 &(@module.selected(&~module, ~token/span/file, %word)), ~symbol {
+					~provenance = &UsageSource::Selective
+				}
+			}
 		}
 		; Never infer a named type from a percent-prefixed SSA token.
 		&if icmp eq i64 ~id, -1 { &continue }
@@ -153,6 +168,11 @@ define private %Str @usage.kind(&ref %Context ~ctx, &ref %UsageKey ~key, &ref %D
 	; A selection is observed only when the file actually uses its spelling.
 	&if icmp eq i32 %provenance, &UsageSource::Selective { &ret &s"selective" }
 	%source = trunc i64 ~key/source to i32
+	; Type contracts are resolved before registration indexes are populated.
+	&if icmp eq i32 ~item/kind, &Decl::Type {
+		; Classify the original written constructor after selection freezes.
+		&if icmp eq i64 &(@module.selected(&~ctx/module, %source, ~item/key)), ~key/candidate { &ret &s"selective" }
+	}
 	~visible: i1
 	; Literal IDs and declaration IDs belong to distinct frozen domains.
 	&if icmp eq i64 ~key/symbol, -1 {

@@ -90,13 +90,19 @@ define internal i64 @module.selected(&ref %Module ~module, i32 %source, %Str %wo
 ; Qualified uses have site identities. Bare globals use the local spelling.
 define internal i64 @module.reference(&ref %Module ~module, %Span %site, %Str %word) {
 	; Only a global can name a selectively imported function.
-	&if icmp eq i8 %word/data[0], '@' { &ret @module.selected(&~module, %site/file, %word) }
+	&if icmp eq i8 %word/data[0], '@' {
+		%id = @module.selected(&~module, %site/file, %word)
+		; Provider-local prototype uses fall through to the site index.
+		&if icmp ne i64 %id, -1 { &ret %id }
+	}
 	&ret @module.selection(&~module, %site)
 }
 
 ; Resolve a participating candidate to its module-local output slot.
 define internal ptr(%Decl) @module.output(&ref %Module ~module, i64 %id) {
 	%owner = ~module/candidates/data[%id]/owner
+	; Named types and constants have no LLVM global slot.
+	&if icmp eq i64 %owner, -1 { &ret &~module/data[%id] }
 	%slot = ~module/candidates/data[%owner]/emission
 	&ret &~module/data[%slot]
 }
@@ -112,7 +118,11 @@ define internal ptr(%Decl) @module.target(&ref %Module ~module, %Span %site) {
 ; Recover the global sigil for a resolved call or address after grouping tokens.
 define internal i8 @module.sigil(&ref %Module ~module, %Span %site, i8 %first) {
 	; The selection index uses the original start even for an entire RHS.
-	&if icmp ne ptr &(@module.target(&~module, %site)), null { &ret '@' }
+	~target: ptr(%Decl) = @module.target(&~module, %site)
+	; Types and literals also have qualified sites but never denote calls.
+	&if icmp ne ptr ~target, null {
+		&ret ~target[]/key/data[0]
+	}
 	&ret %first
 }
 

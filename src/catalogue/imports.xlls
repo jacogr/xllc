@@ -1,7 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&include "catalogue.xlls"
+&include "providers.xlls"
 &include "../module/candidates.xlls"
 
 ; Resolve the development provider lazily. Quoted paths need no configuration.
@@ -54,6 +54,10 @@ define internal i64 @imports.exposed(&ref %Context ~ctx, i32 %root, ptr(%Catalog
 		; Never fall back to the physical index after an export miss.
 		&if icmp eq i64 ~local, -1 { &ret -1 }
 		%candidate = ~catalogue[]/module/data[~local]/candidate
+		; Literal selections grant a symbol bit, not the owning declaration.
+		&if icmp eq i8 %key/data[0], '&' {
+			&ret @module.find_literal(&~module, @str.slice(%key, 1, %key/len))
+		}
 		; An imported selection in the provider cannot be re-exported.
 		&if @visibility.public(&~ctx/visibility, @candidate.origin(&~module, %candidate), %root) { &ret %candidate }
 		&ret -1
@@ -160,9 +164,7 @@ define internal i1 @imports.select(&ref %Context ~ctx, i32 %root, ptr(%Catalogue
 ; Compare decoded physical names and resolved interfaces across private tables.
 define private i1 @imports.compatible(&ref %Match ~first, &ref %Decl ~other) {
 	&ref ~module: %Module = &~first/registration[]/provider[]/module
-	; A matching exposed key alone does not establish a shared identity.
-	&try icmp eq i64 &(@module.find(&~module, ~other/name)), ~first/decl
-	&ret @resolve.same(~module/data[~first/decl]/function, ~other/function)
+	&ret @imports.same(&~module/data[~first/decl], &~other)
 }
 
 ; Retain all compatible contributors in local order without activating symbols.
@@ -189,8 +191,8 @@ define private i1 @imports.lookup(&ref %Context ~ctx, &ref %Qualified ~use) {
 		&if icmp ne ptr ~use/matches, null {
 			; A diagnostic has one related span, so show both registrations separately.
 			&if !@imports.compatible(~use/matches, &~entry/provider[]/module/data[~id]) {
-				@imports.error(&~ctx/diagnostics, ~use/site, ~use/matches[]/registration[]/site, &s"ambiguous_import", &s"ambiguous imported function", &s"first matching import", &s"use separate namespaces or rename the conflicting export")
-				&ret @imports.error(&~ctx/diagnostics, ~use/site, ~entry/site, &s"ambiguous_import", &s"ambiguous imported function", &s"conflicting import", &s"use separate namespaces or rename the conflicting export")
+				@imports.error(&~ctx/diagnostics, ~use/site, ~use/matches[]/registration[]/site, &s"ambiguous_import", &s"ambiguous imported name", &s"first matching import", &s"use separate namespaces or rename the conflicting export")
+				&ret @imports.error(&~ctx/diagnostics, ~use/site, ~entry/site, &s"ambiguous_import", &s"ambiguous imported name", &s"conflicting import", &s"use separate namespaces or rename the conflicting export")
 			}
 		}
 		~match: ptr(%Match) = @arena.alloc(&~ctx/arena, 1, &sizeof(%Match))
@@ -214,7 +216,7 @@ define private i1 @imports.lookup(&ref %Context ~ctx, &ref %Qualified ~use) {
 	}
 	; A known namespace can still lack the requested export.
 	&if icmp eq ptr ~use/matches, null {
-		&ret @imports.error(&~ctx/diagnostics, ~use/site, ~seen[]/site, &s"missing_import_export", &s"unknown exported function", &s"namespace imported here", &s"check the exposed name or import another catalogue into this namespace")
+		&ret @imports.error(&~ctx/diagnostics, ~use/site, ~seen[]/site, &s"missing_import_export", &s"unknown exported name", &s"namespace imported here", &s"check the exposed name or import another catalogue into this namespace")
 	}
 	&ret true
 }
@@ -234,21 +236,6 @@ define private i1 @imports.accepts(&ref %Decl ~item, &ref %Function ~expected) {
 	&ret @resolve.external_views(&~fn, &~expected)
 }
 
-; Join each frozen provider in registration order, including unused exports.
-define private i1 @imports.index(&ref %Module ~module, &ref %Catalogue ~provider) {
-	; Repeated aliases share both the table and its local-to-candidate mapping.
-	&if ~provider/indexed { &ret true }
-	~i: i64 = 0
-	; Private declaration IDs continue to drive export and match lookup.
-	&while icmp ult i64 ~i, ~provider/module/len {
-		; Share physical occurrences across distinct provider roots.
-		&try @candidate.provider(&~module, &~provider/module/data[~i])
-		~i = add i64 ~i, 1
-	}
-	~provider/indexed = true
-	&ret true
-}
-
 ; Materialize an active provider header without adding another authored candidate.
 define private i1 @imports.append(&ref %Context ~ctx, &ref %Decl ~source) {
 	&ref ~module: %Module = &~ctx/module
@@ -256,13 +243,16 @@ define private i1 @imports.append(&ref %Context ~ctx, &ref %Decl ~source) {
 	&ref ~data: ptr = &~module/data
 	; Only the ordinary table can move. The provider is already frozen.
 	&try @array.reserve(&~data, &~module/cap, %id, 1, &sizeof(%Decl))
-	~fn: ptr(%Function) = @arena.alloc(&~ctx/arena, 1, &sizeof(%Function))
-	; The output slot needs its own module-local function ID.
-	&try icmp ne ptr ~fn, null
-	~fn[] = ~source/function[]
-	~fn[]/decl = %id
 	~module/data[%id] = ~source
-	~module/data[%id]/function = ~fn
+	; External storage is a native header without a callable signature.
+	&if icmp ne ptr ~source/function, null {
+		~fn: ptr(%Function) = @arena.alloc(&~ctx/arena, 1, &sizeof(%Function))
+		; The output slot needs its own module-local function ID.
+		&try icmp ne ptr ~fn, null
+		~fn[] = ~source/function[]
+		~fn[]/decl = %id
+		~module/data[%id]/function = ~fn
+	}
 	~module/len = add i64 %id, 1
 	~module/imported = add i64 ~module/imported, 1
 	@lexical.prefix(~source/name, 1, &s".xllc", &~module/global_depth)
@@ -290,6 +280,8 @@ define private i1 @imports.conflict(&ref %Context ~ctx, %Span %later, %Span %fir
 ; selective import can request the same operation without a later operand.
 define internal i1 @imports.activate(&ref %Context ~ctx, i64 %selected, %Span %site) {
 	&ref ~module: %Module = &~ctx/module
+	; Ordinary definitions and nonphysical type or literal IDs need no slot.
+	&if icmp ult i64 %selected, &(sub i64 ~module/len, ~module/imported) { &ret true }
 	; Root declarations and repeated uses already have a physical owner.
 	&if icmp ne i64 ~module/candidates/data[%selected]/owner, -1 { &ret true }
 	&ref ~source: %Decl = @candidate.origin(&~module, %selected)
@@ -310,6 +302,10 @@ define internal i1 @imports.activate(&ref %Context ~ctx, i64 %selected, %Span %s
 			; Other providers can expose unrelated inactive interfaces.
 			&if icmp eq i64 ~module/candidates/data[%id]/owner, -1 { &continue }
 			&ref ~item: %Decl = @candidate.origin(&~module, %id)
+			; Only a matching callable can share a prototype with another owner.
+			&if icmp eq ptr ~source/function, null {
+				&ret @imports.conflict(&~ctx, ~source/name_span, ~item/name_span, %site)
+			}
 			; The conflicting declaration and catalogue can be in different files.
 			&if !@imports.accepts(&~item, ~source/function) {
 				&ret @imports.conflict(&~ctx, ~source/name_span, ~item/name_span, %site)
@@ -335,14 +331,83 @@ define private i1 @imports.bind(&ref %Context ~ctx, &ref %Qualified ~use) {
 	&ret @index.insert(&~ctx/module/qualified, @module.site_key(&~use/location, ~use/site), %first, &~previous)
 }
 
+; A retained provider can use a prototype in its own include closure without
+; exporting or selecting it. Scan native operands as well as shorthand calls.
+define private i1 @imports.operands(&ref %Context ~ctx, &ref %Scanner ~scan, &ref ptr(%Omission) ~skip) {
+	&ref ~module: %Module = &~ctx/module
+	~token: %Token
+	; Ignore comments, strings and complete spans removed during collection.
+	&while true {
+		; Scanner spans remain in the original provider even after index growth.
+		&try @scanner.next(&~scan, &~token)
+		; A bounded scan never crosses an included file.
+		&if icmp eq i32 ~token/kind, &Token::Eof { &ret true }
+		; Skip directives and inactive prototypes without interpreting their names.
+		&if icmp ne ptr ~skip, null {
+			; The next omitted span may belong to a different fragment.
+			&if and i1 &(icmp eq i32 ~skip[]/site/file, ~scan/file), &(icmp eq i64 ~skip[]/site/start, ~token/span/start) {
+				~scan/pos = ~skip[]/site/end
+				~skip = ~skip[]/next
+				&continue
+			}
+		}
+		; Only a standalone physical global can require another prototype.
+		&if icmp ne i8 ~scan/data[~token/span/start], '@' { &continue }
+		%word = @span.bytes(&~ctx/sources, ~token/span)
+		; An explicit alias was already resolved independently.
+		&if icmp ne i64 &(@module.selected(&~module, ~scan/file, %word)), -1 { &continue }
+		~id: i64 = @module.lookup(&~module/names, %word)
+		; A definition's own name is never an operand requiring a prototype.
+		&if icmp ult i64 ~id, &(sub i64 ~module/len, ~module/imported) {
+			%name = ~module/data[~id]/name_span
+			; Compare offsets only within the declaring source.
+			&if and i1 &(icmp eq i32 %name/file, ~scan/file), &(icmp eq i64 %name/start, ~token/span/start) { &continue }
+		}
+		; Select only visible prototypes, never an unrelated provider's external.
+		&while icmp ne i64 ~id, -1 {
+			%candidate = ~id
+			~id = ~module/candidates/data[%candidate]/next
+			; Ordinary definitions and root declarations already participate.
+			&if icmp eq ptr ~module/candidates/data[%candidate]/origin, null { &continue }
+			; The requesting source must actually include this declaration.
+			&if !@visibility.candidate(&~ctx/visibility, ~scan/file, %candidate) { &continue }
+			; Claim the physical slot before retaining a binding for the operand.
+			&try @imports.activate(&~ctx, %candidate, ~token/span)
+			~key: ptr(%SiteKey) = @arena.alloc(&~ctx/arena, 1, &sizeof(%SiteKey))
+			; The index borrows key bytes until module teardown.
+			&try icmp ne ptr ~key, null
+			~previous: i64
+			; Preserve the source contract for later shorthand and usage lookup.
+			&try @index.insert(&~module/qualified, @module.site_key(~key, ~token/span), %candidate, &~previous)
+		}
+	}
+	unreachable
+}
+
+; All declarations in the root closure were already active before imports.
+define private i1 @imports.required(&ref %Context ~ctx) {
+	~i: i64 = ~ctx/imports/root_parts
+	~skip: ptr(%Omission) = ~ctx/imports/omitted
+	; Advance over directives belonging to the original root closure.
+	&while icmp ne ptr ~skip, null {
+		; Provider-only fragments follow every root fragment.
+		&if !@bitrows.test(&~ctx/visibility/includes, 0, &(zext i32 ~skip[]/site/file to i64)) { &break }
+		~skip = ~skip[]/next
+	}
+	; Every retained fragment contributes references, including native gaps.
+	&while icmp ult i64 ~i, ~ctx/fragments/len {
+		~scan: %Scanner = @scanner.init(&~ctx/sources, &~ctx/diagnostics, ~ctx/fragments/data[~i])
+		%ok = @imports.operands(&~ctx, &~scan, &~skip)
+		@scanner.destroy(&~scan)
+		; Release scanner scratch on diagnostic paths as well.
+		&try %ok
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
 ; Resolve after ordinary collection and before consumers enter pass two.
 define internal i1 @imports.resolve(&ref %Context ~ctx) {
-	; Reject qualified declarations before lookup, activation or substitution.
-	&if icmp ne i64 ~ctx/imports/invalid/end, 0 {
-		&ret @diagnostics.error(&~ctx/diagnostics, ~ctx/imports/invalid, &s"qualified_declaration", &s"qualified name in declaration", &s"declare or define a physical LLVM name and use qualified names only as operands")
-	}
-	; Resolve existing prototypes independently of private catalogue records.
-	&try @module.interfaces(&~ctx)
 	~row: ptr(%Registration) = ~ctx/imports/first
 	; Load even unused providers so a broken registration cannot escape inspection.
 	&while icmp ne ptr ~row, null {
@@ -351,17 +416,37 @@ define internal i1 @imports.resolve(&ref %Context ~ctx) {
 			; Keep missing configuration located at the requesting directive.
 			&try @imports.directory(&~ctx, ~row[]/site)
 		}
-		~row[]/provider = @catalogues.load(&~ctx, &~ctx/imports/cache, ~row[]/site, ~row[]/shipped, ~row[]/name, ~ctx/imports/directory)
+		~row[]/provider = @catalogues.discover(&~ctx, ~row)
 		; Provider failures already carry the physical diagnostic.
 		&try icmp ne ptr ~row[]/provider, null
-		; Record all authored candidates before resolving any qualified use.
-		&try @imports.index(&~ctx/module, ~row[]/provider)
 		~row = ~row[]/next
 	}
 	; A later lookup or link failure cannot invalidate the completed source walk.
 	&if ~ctx/report/enabled { ~ctx/report/complete = true }
-	; Freeze authored IDs before qualified uses can add physical output slots.
-	&try @visibility.init(&~ctx/visibility, &~ctx/arena, &~ctx/sources, &~ctx/module)
+	; Reject qualified declarations before lookup, activation or substitution.
+	&if icmp ne i64 ~ctx/imports/invalid/end, 0 {
+		&ret @diagnostics.error(&~ctx/diagnostics, ~ctx/imports/invalid, &s"qualified_declaration", &s"qualified name in declaration", &s"declare or define a physical LLVM name and use qualified names only as operands")
+	}
+	; A missing type or count would otherwise fail inside contract resolution
+	; before the namespace diagnostic can identify the registering source.
+	~early: ptr(%Qualified) = ~ctx/imports/uses
+	; Only globally absent names are certain misses before publication.
+	&while icmp ne ptr ~early, null {
+		%key = ~early[]/key
+		; Named types are indexed during collection.
+		&if icmp eq i8 %key/data[0], '%' {
+			; An empty public table is conclusive only for absent names.
+			&if icmp eq ptr &(@module.find_type(&~ctx/module, %key)), null { &ret @imports.lookup(&~ctx, ~early) }
+		} &elif icmp eq i8 %key/data[0], '&' {
+			; Member keys are distinct from their containing enum.
+			&if icmp eq i64 &(@module.find_literal(&~ctx/module, @str.slice(%key, 1, %key/len))), -1 { &ret @imports.lookup(&~ctx, ~early) }
+		}
+		~early = ~early[]/next
+	}
+	; All retained definitions participate before provider prototypes.
+	&try @module.interfaces(&~ctx)
+	; Export tables must be complete before matching any use.
+	&try @providers.freeze(&~ctx)
 	~row = ~ctx/imports/first
 	; Match every explicit name before activating any physical prototype.
 	&while icmp ne ptr ~row, null {
@@ -387,7 +472,12 @@ define internal i1 @imports.resolve(&ref %Context ~ctx) {
 		~selected: ptr(%ImportEntry) = ~row[]/entries
 		; Source order determines which compatible prototype supplies the header.
 		&while icmp ne ptr ~selected, null {
-			; Every current catalogue entry denotes an external function.
+			%word = @span.bytes(&~ctx/sources, ~selected[]/site)
+			; Only LLVM globals and functions need physical activation.
+			&if icmp ne i8 %word/data[0], '@' {
+				~selected = ~selected[]/next
+				&continue
+			}
 			&try @imports.activate(&~ctx, ~selected[]/id, ~selected[]/site)
 			~selected = ~selected[]/next
 		}
@@ -400,6 +490,8 @@ define internal i1 @imports.resolve(&ref %Context ~ctx) {
 		&try @imports.bind(&~ctx, ~use)
 		~use = ~use[]/next
 	}
+	; Retained provider code may depend on otherwise unselected externals.
+	&try @imports.required(&~ctx)
 	~ctx/module/resolved = true
 	&ret true
 }

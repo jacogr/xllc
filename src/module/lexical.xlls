@@ -188,3 +188,19 @@ define internal void @lexical.observe(&ref %Lexical ~facts, &ref i64 ~global_dep
 	~facts/previous = %text
 	ret void
 }
+
+; Retain the source span separately when parsing a qualified type or literal.
+; A quoted name, ordinary enum member or string has no namespace prefix.
+define internal %Str @lexical.local(%Str %word) {
+	%split = @str.find_byte(%word, ':')
+	; Most tokens contain no namespace separator.
+	&if icmp eq i64 %split, -1 { &ret %word }
+	%start = add i64 %split, 2
+	; A complete suffix needs its own sigil and name.
+	&if icmp uge i64 %start, %word/len { &ret %word }
+	; A label or annotation uses a single colon.
+	&if icmp ne i8 %word/data[&(add i64 %split, 1)], ':' { &ret %word }
+	; Never strip an owner from an enum member or bytes from a quoted name.
+	&if !@lexical.storage_name(@str.slice(%word, 0, %split)) { &ret %word }
+	&ret @str.slice(%word, %start, %word/len)
+}

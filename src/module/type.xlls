@@ -376,7 +376,8 @@ define private i1 @type.sequence(&ref %Type.Parser ~parser, &ref %Type ~out, i1 
 		~unit = 2
 		~word = @span.bytes(~parser/sources, ~parts/first[~unit])
 	}
-	%symbolic = icmp eq i8 ~word/data[0], '&'
+	%localCount = @lexical.local(~word)
+	%symbolic = icmp eq i8 %localCount/data[0], '&'
 	~width: i64 = @type.digits(~word)
 	; An uncounted view may start with a local element query.
 	%marker = @type.marker(~word)
@@ -451,7 +452,7 @@ define internal i1 @type.parse(&ref %Type.Parser ~parser, %Span %range, i1 %refe
 	~out/span = ~parts/span
 	~out/llvm = @span.bytes(~parser/sources, ~out/span)
 	~out/kind = &Type::Native
-	%first = @span.bytes(~parser/sources, ~parts/first[0])
+	%first = @lexical.local(@span.bytes(~parser/sources, ~parts/first[0]))
 	; A status bit belongs to a function result, never to a stored type.
 	&if or i1 &(@str.equal(%first, &s"!")), &(@str.equal(%first, &s"?")) {
 		&ret @diagnostics.error(~parser/diagnostics, ~parts/first[0], &s"invalid_result_marker", &s"status marker outside a function result", &s"remove the marker or place it before the function result")
@@ -565,6 +566,7 @@ define internal i1 @type.parse(&ref %Type.Parser ~parser, %Span %range, i1 %refe
 	; Named occurrences retain their sigil and resolve after collection.
 	&if icmp eq i8 %first/data[0], '%' {
 		~out/kind = &Type::Named
+		~out/llvm = %first
 		&ret true
 	}
 	; Arrays and reference-only views share the same opening bracket.
