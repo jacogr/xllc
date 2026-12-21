@@ -4,6 +4,7 @@
 &include "../lib/fmt.xlls"
 &include "../lib/bitrows.xlls"
 &include "emitter.xlls"
+&include "usage.xlls"
 &include "resolve.xlls"
 &include "captures.xlls"
 
@@ -78,11 +79,14 @@ define internal i1 @dispatch.access(&ref %FunctionEmitter ~work, &ref %Type ~for
 
 ; A deferred declaration has no ordinary output slot. Its authored signature
 ; still supplies the requester for every nested lookup, including inferred types.
-define internal i1 @dispatch.reachable(&ref %FunctionEmitter ~work, %Span %site, %Span %provider) {
+define internal i1 @dispatch.reachable(&ref %FunctionEmitter ~work, %Span %site, %Span %provider, %Str %kind, %Str %name) {
 	%requester = zext i32 ~work/fn[]/return_span/file to i64
 	%file = zext i32 %provider/file to i64
 	; An import can supply behaviour without exposing a single spelling.
-	&if @bitrows.test(&~work/inputs/module[]/access/view[]/reachable, %requester, %file) { &ret true }
+	&if @bitrows.test(&~work/inputs/module[]/access/view[]/reachable, %requester, %file) {
+		; The owning signature identifies the requester even for nested evidence.
+		&ret @usage.behavior(&~work/inputs/module[]/usage, ~work/fn[]/return_span/file, %site, %provider, %kind, %name)
+	}
 	&ret @resolve.conflict(~work/inputs/diagnostics, %site, %provider, &s"unreachable_implementation", &s"trait implementation is not reachable from this file", &s"add an empty import of the implementation provider with &import \22provider.xlls\22 {}")
 }
 
@@ -138,7 +142,7 @@ define internal i1 @dispatch.table(&ref %FunctionEmitter ~work, &ref %Bound ~bou
 		; Only a referenced implementation needs a physical table.
 		&if icmp ne ptr ~entry, null {
 			; Validate before any used flag, worker cache or shared constant lookup.
-			&try @dispatch.reachable(&~work, %site, ~entry[]/site)
+			&try @dispatch.reachable(&~work, %site, ~entry[]/site, &s"implementation", ~module/data[~bound/trait]/name)
 			; Structural overlap includes every application of a bare header.
 			; At use sites the ordinary access rule also applies to nested requests.
 			&if icmp eq ptr ~entry[]/scope, null {

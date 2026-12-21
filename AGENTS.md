@@ -17,7 +17,7 @@ Start with the [local compiler](docs/tooling.md) for questions about XLLC source
 - Use `build/xllc inspect src/xllc.xlls --json` for declarations, signatures, types, source locations and direct dependency `edges`.
 - Use `build/xllc inspect src/xllc.xlls --symbol @edits.incoming --json` to investigate one function. Check scoped locals, outgoing calls and cleanup order. A registration can appear at several static exits. Verify actual execution with a focused test when changing cleanup.
 - Use `build/xllc inspect src/xllc.xlls --symbol %Buffer --json` for fields, associated operations and helpers. Check `eligible` and `reason` in the relevant root before relying on receiver syntax. Inspect specialized signatures for generic aliases.
-- Use `build/xllc inspect src/xllc.xlls --usage --json` for resolved cross-file uses and their origins. Omit `--json` for text. An absent use alone does not establish that a dependency can be removed.
+- Use `build/xllc inspect src/xllc.xlls --usage --json` for resolved cross-file uses and their origins. Check `behavior` for dependencies supplied by empty imports. Review `suggestions` relative to the requesting file and preserve intentional re-exports. Omit `--json` for text. An absent use alone does not establish that a dependency can be removed.
 - Use `build/xllc inspect src/xllc.xlls --refs @cli.usage --json` for references including repeated and same-file calls. Substitute the target function, type, alias, constant or enum member. Quote names containing `&`.
 - Use `rg` for text searches, implementation details and cross-checks.
 

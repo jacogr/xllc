@@ -154,9 +154,9 @@ define private i1 @resolve.observe_type(&ref %Type.Parser ~parser, &ref %Module 
 	~written: %Span = ~typ/span
 	%prefix = sub i64 %original/len, ~local/len
 	~written/end = add i64 ~written/start, &(add i64 %prefix, ~typ/llvm/len)
-	%selected = @module.selected(&~module, ~written/file, ~typ/llvm)
-	%source = select i1 &(icmp eq i64 %selected, %id), i32 &UsageSource::Selective, i32 &UsageSource::Ordinary
-	&ret @usage.record(&~module/usage, ~written, %id, -1, %source, -1, false)
+	; Type interfaces can precede selection binding. Group all unqualified
+	; occurrences together and classify them after the requester index freezes.
+	&ret @usage.record(&~module/usage, ~written, %id, -1, &UsageSource::Ordinary, -1, false)
 }
 
 ; Resolve a final occurrence bottom up. Named edges terminate at stable records,

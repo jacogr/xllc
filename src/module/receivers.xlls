@@ -5,6 +5,8 @@
 &include "access.xlls"
 &include "../diagnostics/diagnostic.xlls"
 &include "../lib/buffer.xlls"
+&include "../lib/arena.xlls"
+&include "../lib/libc.xlls"
 &include "../lib/str.xlls"
 &include "../source/span.xlls"
 &include "emitter.xlls"
@@ -169,6 +171,7 @@ define private i1 @receiver.operation(&ref %FunctionEmitter ~work, &ref %Type ~o
 	~call/fn = ~decl/function
 	; A global sharing the conventional name is not a method.
 	&if icmp eq ptr ~call/fn, null { &ret true }
+	%operation = ~call/name
 	; Mapped names and provider prototypes use their own authored contracts.
 	&if or i1 &(icmp ne i32 ~source, &UsageSource::Ordinary), &(icmp ne ptr ~module/candidates/data[~id]/origin, null) {
 		; An otherwise dormant external participates only on a real receiver use.
@@ -181,7 +184,22 @@ define private i1 @receiver.operation(&ref %FunctionEmitter ~work, &ref %Type ~o
 	&if icmp eq ptr ~module/usage/arena, null { &ret true }
 	; Omit same-file uses only from the grouped audit.
 	&if and i1 &(icmp eq ptr ~module/usage/filter, null), &(icmp eq i32 ~decl/full/file, %site/file) { &ret true }
-	&ret @usage.record(&~module/usage, %site, ~id, -1, ~source, ~work/fn[]/decl, true)
+	; A grouped address use can precede this resolved call.
+	&try @usage.record(&~module/usage, %site, ~id, -1, ~source, ~work/fn[]/decl, true)
+	; Reference filters may have rejected the site altogether.
+	&if icmp ne ptr ~module/usage/filter, null { &ret true }
+	&ref ~row: %UsageRow = &~module/usage/data[~module/usage/recent]
+	; Keep the earliest receiver independently of ordinary replay.
+	&if and i1 &(icmp ne i64 ~row/receiver/end, 0), &(icmp ule i64 ~row/receiver/start, %site/start) { &ret true }
+	%bytes = @arena.alloc(~module/usage/arena, %operation/len, 1)
+	; The conventional lookup key belongs to a transient worker.
+	&try icmp ne ptr %bytes, null
+	@memcpy(%bytes, %operation/data, %operation/len)
+	~row/operation/data = %bytes
+	~row/operation/len = %operation/len
+	~row/receiver = %site
+	~row/producer = ~provider
+	&ret true
 }
 
 ; Select exactly one function and normalize the first operand for inference.
@@ -215,6 +233,8 @@ define internal i1 @receiver.select(&ref %FunctionEmitter ~work, &ref %Type.Part
 	} &elif !~call/fn[]/method {
 		; The selected declaration carries the physical LLVM symbol.
 		~call/name = ~work/inputs/module[]/data[~call/fn[]/decl]/name
+		; Registered receiver dispatch depends on the role, not a named import.
+		&try @usage.behavior(&~work/inputs/module[]/usage, ~receiver/operation/file, ~receiver/operation, ~call/fn[]/destroy, &s"builtin_receiver", ~call/name)
 	}
 	; A missing target never triggers a search through other namespaces.
 	&if icmp eq ptr ~call/fn, null {
