@@ -7,7 +7,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 The [language specification](language.md) defines native behaviour. Apply the [bootstrap contract](bootstrap.md) to Python. These are implementation boundaries for the permanent Python bootstrap and the self-hosted native compiler. Keep LLVM as the parser and verifier of the emitted instructions. XLLC needs a scanner, explicit type information and local control-flow bookkeeping. It does not need an expression AST, target layout engine or general instruction result inference.
 
-The [proposed type and ABI design](extensions.md#type-representation-and-passes) and [cleanup design](ownership.md#ordinary-lexical-cleanup) extend these passes in later work. The current expansion milestones retain their existing scope. See the [native extension architecture](native.md) and [delivery and adoption plan](native-plan.md) for the later changes.
+The [proposed type and ABI design](extensions.md#type-representation-and-passes) extends these passes in later work. The current expansion milestones retain their existing scope. See the [native extension architecture](native.md) and [delivery and adoption plan](native-plan.md) for the later changes.
 
 ## Code comments
 
@@ -218,7 +218,7 @@ Centralize label, branch, conditional branch, return and unreachable emission. K
 | `&try` | Branch once using the existing condition emitter. Emit `ret i1 false` on failure and open the success label without changing scopes or loop targets |
 | `&ret` or native return | Emit one return and close the block |
 
-Swap the two destinations for a negated condition. Keep a pending false label distinct from the final end across an `&elif` chain. Restore mutable bindings on every arm and loop-body exit. Defer cleanup generation. Raw terminators and labels require structural recognition inside extended functions. Do not try to repair arbitrary malformed LLVM.
+Swap the two destinations for a negated condition. Keep a pending false label distinct from the final end across an `&elif` chain. Restore mutable bindings on every arm and loop-body exit. Record the current [cleanup](ownership.md#ordinary-lexical-cleanup) chain on entry. Replay its new entries before restoring bindings on fallthrough. A structured exit replays through its destination mark without removing registrations needed by sibling paths. Raw terminators and labels require structural recognition inside extended functions. Do not try to repair arbitrary malformed LLVM.
 
 ### Native branch regions
 

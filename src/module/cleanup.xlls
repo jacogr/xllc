@@ -1,0 +1,97 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../diagnostics/diagnostic.xlls"
+&include "../lib/arena.xlls"
+&include "../lib/str.xlls"
+&include "../source/span.xlls"
+&include "calls.xlls"
+&include "emitter.xlls"
+&include "regions.xlls"
+&include "section.xlls"
+&include "type.xlls"
+
+; Each static exit needs its own SSA names but the same lexical lookup bounds.
+define private i1 @cleanup.emit(&ref %FunctionEmitter ~work, &ref %Cleanup ~entry) {
+	%bindings = ~work.bindings.len
+	%aliases = ~work.aliases.len
+	%definitions = ~work.definitions.len
+	%calls = ~work.calls
+	%depth = ~work.depth
+	~work.bindings.len = ~entry.bindings
+	~work.aliases.len = ~entry.aliases
+	~work.definitions.len = ~entry.definitions
+	~work.calls = null
+	~work.depth = 0
+	~ignored: %Value
+	%ok = @call.expand(&~work, &~entry.parts, ~entry.parts.span, null, zeroinitializer, true, &~ignored, null)
+	~work.depth = %depth
+	~work.calls = %calls
+	~work.definitions.len = %definitions
+	~work.aliases.len = %aliases
+	~work.bindings.len = %bindings
+	&ret %ok
+}
+
+; Validate at registration even on a path with no ordinary exit. Hold the
+; first expansion separately so no argument instruction executes here.
+define internal i1 @cleanup.register(&ref %FunctionEmitter ~work, %Span ~site, %Span ~op) {
+	~site.start = ~op.end
+	~parser: %Type.Parser = @type.init(~work.inputs.sources, ~work.inputs.diagnostics, &~work.arena)
+	~parts: %Type.Parts
+	; Trim trivia without losing the callee and argument spans.
+	&try @type.parts(&~parser, ~site, &~parts)
+	~valid: i1 = false
+	; Blocks, bare names and indirect instructions are not cleanup calls.
+	&if icmp uge i64 ~parts.len, 2 {
+		%first = @span.bytes(~work.inputs.sources, ~parts.first[0])
+		&unpack %first
+		~valid = or i1 &(icmp eq i8 %first.data[0], '@'), &(@receiver.syntax(&~work, &~parts))
+	}
+	; Keep the directive as the primary location even for an empty operand.
+	&if !~valid {
+		&ret @diagnostics.error(~work.inputs.diagnostics, ~op, &s"invalid_defer", &s"&defer requires a direct or receiver call", &s"use &defer @cleanup() or &defer ~object.destroy()")
+	}
+	~entry: ptr(%Cleanup) = @arena.alloc(&~work.arena, 1, &sizeof(%Cleanup))
+	; The chain must outlive recursive arms and binding table growth.
+	&try icmp ne ptr ~entry, null
+	~entry[].parts = ~parts
+	~entry[].op = ~op
+	~entry[].bindings = ~work.bindings.len
+	~entry[].aliases = ~work.aliases.len
+	~entry[].definitions = ~work.definitions.len
+	~entry[].next = ~work.cleanup
+	%body = ~work.body
+	~work.body = zeroinitializer
+	%ok = @cleanup.emit(&~work, ~entry)
+	~entry[].first = ~work.body
+	~work.body = %body
+	~work.cleanup = ~entry
+	; The worker owns even a partially generated section after failure.
+	&try %ok
+	@region.enter(&~work, ~op)
+	&ret true
+}
+
+; Emit only the suffix being exited. Sibling paths still need the same stack.
+define internal i1 @cleanup.exit(&ref %FunctionEmitter ~work, ptr(%Cleanup) %mark) {
+	~entry: ptr(%Cleanup) = ~work.cleanup
+	; The newest registration always runs before the preceding one.
+	&while icmp ne ptr ~entry, %mark {
+		; Separate a compact scope or a completed return copy from its cleanup.
+		&try @section.synthetic(&~work.body, &s"\0A\09")
+		; Consume the validated expansion at most once to keep SSA names unique.
+		&if icmp ne i64 ~entry[].first.len, 0 {
+			; Rebase the saved mappings onto this exit.
+			&try @section.append(&~work.body, &~entry[].first)
+			@section.destroy(&~entry[].first)
+		} &else {
+			; Other exits need a fresh expansion under the captured bindings.
+			&try @cleanup.emit(&~work, ~entry)
+		}
+		~entry = ~entry[].next
+	}
+	; Only a nonempty suffix needs to separate the following terminator.
+	&if icmp ne ptr ~work.cleanup, %mark { &ret @section.synthetic(&~work.body, &s"\0A\09") }
+	&ret true
+}

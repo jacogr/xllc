@@ -147,10 +147,11 @@ propagate   = "&try" [ "!" ] rhs
 return      = "&ret" [ rhs ]
 conditional = "&if" condition block { "&elif" condition block } [ "&else" block ]
 loop        = "&while" condition block
+defer       = "&defer" call
 loopExit    = "&break" | "&continue"
 block       = "{" { statement } "}"
 statement   = localAlias | declaration | reference | unpack | ssaDef | assignment | call
-            | return | propagate | conditional | loop | loopExit | nativeStatement
+            | return | propagate | defer | conditional | loop | loopExit | nativeStatement
 ```
 
 `storage` is a path resolving to an addressable object. An operand includes a supported LLVM value, a readable path, an address, a literal, `size` or `nested`. The parameter production covers managed definitions. External declarations may omit names. A bare SSA name is an ordinary value. In raw LLVM operand positions use `&(@f(...))` or a preceding SSA definition for a shorthand call. A native `call ... @f(...)` always stays a native call.
@@ -513,13 +514,31 @@ Declare `!void` for status alone, `!R` for a fallible value or `?R` for an optio
 
 The physical result is an LLVM `i1`. For value results, pass an independent output pointer first, then the source arguments and any generic layout pairs. A successful return stores the value or copies the erased bytes before returning true. A negative exit returns false and leaves the output untouched. Raw LLVM callers must check status before consuming the output. Unchecked shorthand calls are rejected.
 
+## Lexical cleanup
+
+Use `&defer` with one ordinary direct or receiver call. Reaching the statement registers the call in the current function, conditional arm or loop body. The compiler resolves names there. It evaluates the receiver and arguments when leaving that scope, in reverse order of registration.
+
+```llvm
+~n: i32 = 1
+%saved = ~n
+&defer @record(%saved)
+&defer @record(~n)
+~n = 2
+; Capture 2 for the return, then record 2 followed by 1.
+&ret ~n
+```
+
+A normal scope end runs its own calls. Each loop iteration starts fresh. `&break` and `&continue` run cleanup through the nearest loop body, leaving outer registrations active. `&ret` preserves its value before running all active cleanup. Keep any referenced storage alive for the caller. `&fail`, `&none` and failed `&try` operands, including nested arguments, run all active cleanup without publishing a result.
+
+Use `&defer ~object.destroy()` to schedule a receiver operation explicitly. Deferred blocks, control transfers and propagation inside a cleanup call are unsupported. Handle errors inside an ordinary helper if needed. See [ordinary lexical cleanup](ownership.md#ordinary-lexical-cleanup).
+
 ## Native branches and lexical regions
 
 A native label starts a basic block and leaves lexical visibility unchanged. In a function with managed scope boundaries, a native branch and each of its destinations must occupy the same lexical region. This applies to every `br` target and every `switch` case and default, including forward and backward references.
 
 - Each conditional arm and loop body begins a distinct region. Leaving the body restores the enclosing region. A branch may skip an entire structured construct if both endpoints remain in the same enclosing region.
 - A local mutable declaration or `&ref` binding starts a new region in that scope, including a declaration without an initializer. A native jump cannot bypass the declaration or jump back across it. Ordinary instructions, SSA definitions and labels leave the region unchanged.
-- Use `&break`, `&continue`, `&ret` and `&try` for structured exits. Native returns retain their existing semantics. Reject mixed indirect or exceptional transfers when their scope safety cannot be established. Preserve entirely native functions unchanged.
+- Use `&break`, `&continue`, `&ret` and `&try` for structured exits. Each `&defer` starts a new region. A native jump cannot skip or repeat registration. Native `ret` requires an empty cleanup stack. Reject mixed indirect or exceptional transfers when their scope safety cannot be established. Preserve entirely native functions unchanged.
 
 ```llvm
 ; Dispatch within one loop body. The read handler advances the operation.
@@ -596,7 +615,7 @@ define i1 @read_count(ptr %reader, &ref i64 ~count) {
 }
 ```
 
-`&try` creates no binding or scope and performs no diagnostic reporting, cleanup or exception handling. Use explicit control flow when failure needs additional work.
+`&try` creates no binding or scope. Failure runs active deferred calls before returning false. It performs no diagnostic reporting or exception handling. Use explicit control flow when failure needs additional work.
 
 ## Native LLVM compatibility
 

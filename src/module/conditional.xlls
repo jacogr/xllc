@@ -17,7 +17,7 @@
 &const Control.MaxDepth = 64
 
 ; Recursive statement walks borrow the innermost active loop or null.
-%Loop = &type { header: %Str, exit: %Str }
+%Loop = &type { cleanup: ptr(%Cleanup), header: %Str, exit: %Str }
 
 ; Generated labels reopen a block without participating in native region checks.
 define internal i1 @block.label(&ref %FunctionEmitter ~work, %Str %name, %Span %site) {
@@ -128,6 +128,7 @@ define internal i1 @control.test(&ref %FunctionEmitter ~work, %Span %op, %Span %
 
 ; A scoped arm or loop owns its bindings and region even on a failed recursive walk.
 define internal i1 @control.scope(&ref %FunctionEmitter ~work, %Span %site, %Span %body, ptr(%Loop) %loop, &ref %Condition ~test) {
+	%cleanup = ~work.cleanup
 	%mark = ~work.bindings.len
 	%outer = ~work.aliases.start
 	~work.aliases.start = ~work.aliases.len
@@ -137,6 +138,11 @@ define internal i1 @control.scope(&ref %FunctionEmitter ~work, %Span %site, %Spa
 	~ok: i1 = @outcome.bind(&~work, &~test, %body)
 	; Restore lexical state even when a declaration collides.
 	&if ~ok { ~ok = @scalar.sequence(&~work, %body, %loop) }
+	; Terminated paths already emitted exactly the suffix they exited.
+	&if and i1 ~ok, &(xor i1 ~work.flow.block.terminated, true) {
+		~ok = @cleanup.exit(&~work, %cleanup)
+	}
+	@cleanup.drop(&~work, %cleanup)
 	@bindings.restore(&~work.bindings, %mark)
 	; Forget lexical names after the body while retaining types for SSA uses.
 	~work.aliases.len = ~work.aliases.start
@@ -196,7 +202,7 @@ define internal i1 @control.arm(&ref %Scanner ~scan, &ref %Span ~condition, &ref
 				~word.len = sub i64 ~name.end, %first
 				; Leave alternates and misplaced statements for the caller. Their
 				; braces cannot be the body of the current condition.
-				&if @operand.member(~word, &s"elif else if while break continue try ret ref unpack") {
+				&if @operand.member(~word, &s"elif else if while break continue try defer ret ref unpack") {
 					~scan.pos = ~suffix
 					&ret true
 				}

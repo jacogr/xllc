@@ -55,13 +55,13 @@ Array views copy the pointer and length without transferring ownership or exposi
 
 ## Ordinary lexical cleanup
 
-Start with `&defer @free(%data)` or a direct receiver call such as `&defer ~buf.destroy()`. Register only when control reaches the statement. Save the call span with registration-time bindings. Evaluate arguments at cleanup in reverse registration order. A captured SSA value freezes an earlier read. Mutable operands observe their current values. Initially exclude deferred blocks, nested control transfers and fallible propagation during cleanup.
+The [native compiler](language.md#lexical-cleanup) supports `&defer @free(%data)` or a direct receiver call such as `&defer ~buf.destroy()`. Register only when control reaches the statement. Save the call span with registration-time bindings. Evaluate arguments at cleanup in reverse registration order. A captured SSA value freezes an earlier read. Mutable operands observe their current values. Deferred blocks, nested control transfers and fallible propagation during cleanup are unsupported.
 
-Use one ordered function-local collection. Entering a lexical scope records its length. Replay the required suffix before dropping bindings. An early exit emits cleanup for that path without removing entries needed when emitting another path. A terminated block gets no second cleanup. No runtime registration stack is needed for structured lexical control flow.
+Use one ordered function-local collection. Entering a lexical scope records its current head. Replay the required suffix before dropping bindings. An early exit emits cleanup for that path without removing entries needed when emitting another path. A terminated block gets no second cleanup. No runtime registration stack is needed for structured lexical control flow.
 
 | Exit | Actions |
 |---|---|
-| Normal scope end | Replay entries since that scope's mark, then truncate |
+| Normal scope end | Replay entries since that scope's mark, then restore the mark |
 | `&break`, `&continue` | Replay through the appropriate loop body mark, retaining outer entries |
 | `&ret` | Evaluate and preserve the result first, complete any transfer, clean up, then return |
 | `&fail`, `&none`, failed `&try` | Preserve caller ownership of rejected transfers, run active function cleanups, return the correct status |

@@ -4449,6 +4449,56 @@ def native_nested_propagation():
 			sys.exit(f"native_nested_propagation: {body}: {error}")
 
 
+def native_defer():
+	"""Check lexical cleanup on normal, local and function exits."""
+	driver = build / "xllc"
+	path = Path("tests/native/defer.xlls")
+	ir = subprocess.check_output([driver, "expand", path], timeout=15)
+	observer = path.read_bytes().split(b"define internal i1 @statuses()", 1)[1].split(b"\n}", 1)[0]
+	if observer not in ir or b"&defer" in ir:
+		# The raw ABI observer remains byte-exact while the managed registrations disappear.
+		sys.exit("native_defer: changed native observer or unexpanded registration")
+	capture = ir.split(b"define internal i32 @capture(", 1)[1].split(b"\n}", 1)[0]
+	if not re.search(rb"(%\S+) = load i32, [^\n]+\s+call void @\"finish cell\".*call i32 @read\(.*ret i32 \1\b", capture, re.S):
+		# Preserve the return read before the receiver mutation and late argument evaluation.
+		sys.exit(f"native_defer: misplaced return read or cleanup: {capture!r}")
+	program = build / "defer.bc"
+	optimized = build / "defer-opt.bc"
+	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True, timeout=15)
+	subprocess.run([llvm / "opt", "-passes=default<O2>", program, "-o", optimized], check=True, timeout=15)
+	for binary in (program, optimized):
+		# Verify dynamic path counts, captured bindings, snapshots and failure publication.
+		result = subprocess.run([llvm / "lli", binary], timeout=15)
+		if result.returncode != 42:
+			# The fixture returns a distinct code for each violated invariant.
+			sys.exit(f"native_defer: {binary} returned {result.returncode}")
+
+	source = build / "defer-cases.xlls"
+	header = ("declare void @drop()\ndeclare void @use(i32)\ndeclare !i32 @f()\n"
+		"define void @test(i1 %flag, ptr %p) {\nentry:\n")
+	for body, code, site in (
+		("&defer", "invalid_defer", "&defer"),
+		("&defer { @drop() }", "invalid_defer", "&defer"),
+		("&defer &ret", "invalid_defer", "&defer"),
+		("&defer @use(&try @f())", "defer_propagation", "&try"),
+		("&defer @f()", "unchecked_result", "@f"),
+		("&defer @use(~later)\n~later: i32 = 1", "unknown_binding", "~later"),
+		("&defer @drop()\nret void", "pending_cleanup", "ret"),
+		("&defer @drop()\nbr label %entry", "native_region_mismatch", "%entry"),
+		("br i1 %flag, label %init, label %end\ninit:\n&defer @drop()\nbr label %end\nend:", "native_region_mismatch", "%end"),
+		("&defer @drop()\nindirectbr ptr %p, [ label %end ]\nend:", "unsupported_native_edge", "indirectbr"),
+		("&defer @drop()\ninvoke void @drop() to label %ok unwind label %bad\nok:", "unsupported_native_edge", "invoke"),
+	):
+		# Inspect collects declarations without evaluating or validating the body.
+		source.write_text(header + body + "\n&ret\n}\n")
+		subprocess.run([driver, "inspect", source], stdout=subprocess.DEVNULL, check=True, timeout=15)
+		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+		error, = report(result, 1)["diagnostics"]
+		if error["code"] != code or selected(source.read_bytes(), error["location"]) != site or not error.get("help"):
+			# Diagnose the actual registration, operand or transfer before LLVM runs.
+			sys.exit(f"native_defer: {body}: {error}")
+
+
 def native_indirect():
 	"""Check independent snapshots and hidden outputs for fixed and erased callers."""
 	driver = build / "xllc"
@@ -7741,7 +7791,7 @@ def main():
 			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
+			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_defer, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:

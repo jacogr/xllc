@@ -61,8 +61,14 @@
 ; In-progress entries detect recursive evidence requests. Completed entries
 ; share a single invocation-local slot across statements and branches.
 %Witness = &type { impl: ptr(%Impl), owner: ptr(%Type), name: %Str, next: ptr(%Witness) }
+; A lexical mark is a pointer into this stable, newest-first arena chain.
+%Cleanup = &type {
+	op: %Span, parts: %Type.Parts, bindings: i64, aliases: i64, definitions: i64,
+	first: %Section, next: ptr(%Cleanup)
+}
+
 %FunctionEmitter = &type {
-	witnesses: ptr(%Witness),
+	witnesses: ptr(%Witness), cleanup: ptr(%Cleanup),
 	inputs: %Emission, fn: ptr(%Function), arena: %Arena, scratch: %Buffer,
 	bindings: %Bindings, aliases: %LocalAliases, definitions: %Definitions, replacements: %Replacements, calls: ptr(%ResolvedCall), depth: i64,
 	; Only this complete operand may consume a status in the current statement.
@@ -170,8 +176,19 @@ define internal i1 @emitter.commit(&ref %ModuleEmitter ~parent, &ref %FunctionEm
 	&ret true
 }
 
+; Release unconsumed sections before the arena forgets the chain.
+define internal void @cleanup.drop(&ref %FunctionEmitter ~work, ptr(%Cleanup) %mark) {
+	; Normal lexical exits and failed expansions both release their suffix.
+	&while icmp ne ptr ~work.cleanup, %mark {
+		@section.destroy(&~work.cleanup[].first)
+		~work.cleanup = ~work.cleanup[].next
+	}
+	ret void
+}
+
 ; All success and failure paths release borrowed views before name storage.
 define internal void @emitter.release(&ref %FunctionEmitter ~work) {
+	@cleanup.drop(&~work, null)
 	@section.destroy(&~work.header)
 	@section.destroy(&~work.allocations)
 	@section.destroy(&~work.prologue)
