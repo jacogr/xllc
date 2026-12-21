@@ -87,6 +87,7 @@ define private i32 @cli.dispatch(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) 
 			&if icmp eq i32 ~count, 5 {
 				; The optional JSON flag was already removed from the logical count.
 				&if icmp eq i32 &(@strcmp(%argv[3], &"--refs")), 0 {
+					~ctx/module/usage/target_symbol = -1
 					~ctx/module/usage/query/data = %argv[4]
 					~ctx/module/usage/query/len = @strlen(%argv[4])
 					~count = 3

@@ -89,6 +89,8 @@ define private i1 @usage.scan(&ref %Sources ~files, &ref %Module ~module, &ref %
 		; Deduplicate replay against semantic observations by authored identity.
 		&try @usage.record(&~module/usage, ~token/span, ~id, ~symbol, ~provenance, ~item/candidate, false)
 		; Only a new function site needs its operand role refined by replay.
+		&if icmp ne i32 ~target/kind, &Decl::Function { &continue }
+		; The grouped audit does not distinguish calls from addresses.
 		&if and i1 &(icmp ne ptr ~module/usage/query/data, null), &(icmp ne i64 %slot, ~module/usage/len) {
 			~pending = %slot
 			~depth = ~scan/depth
@@ -123,7 +125,19 @@ define private i1 @usage.collect(&ref %Context ~ctx) {
 			~uses/inventory[~item/candidate] = ~position
 			~position = add i64 ~position, 1
 		}
-		&ref ~origin: %Decl = @candidate.origin(&~module, ~item/candidate)
+		~i = add i64 ~i, 1
+	}
+	; Written array extents in provider signatures resolve before activation.
+	; Literal queries therefore replay each authored candidate exactly once.
+	%literal = and i1 &(icmp ne ptr ~uses/query/data, null), &(icmp ne i64 ~uses/target_symbol, -1)
+	%limit = select i1 %literal, i64 %count, i64 ~module/len
+	~i = 0
+	; Preserve output-slot order for grouped usage and other queries.
+	&while icmp ult i64 ~i, %limit {
+		~id: i64 = ~i
+		; Active output rows can refer to a different physical candidate.
+		&if !%literal { ~id = ~module/data[~i]/candidate }
+		&ref ~origin: %Decl = @candidate.origin(&~module, ~id)
 		~scan: %Scanner = @scanner.init(&~ctx/sources, &~ctx/diagnostics, ~origin/full)
 		%ok = @usage.scan(&~ctx/sources, &~module, &~origin, &~scan)
 		@scanner.destroy(&~scan)

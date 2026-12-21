@@ -3,6 +3,7 @@
 
 &include "../catalogue/imports.xlls"
 &include "../module/candidates.xlls"
+&include "../module/lexical.xlls"
 &include "../module/resolve.xlls"
 &include "../diagnostics/json.xlls"
 &include "inspect.xlls"
@@ -25,6 +26,15 @@ define private i1 @refs.accept(&ref %Context ~ctx, i64 %id) {
 	&ret true
 }
 
+; Only the resolved symbol determines which occurrence within an enum to keep.
+define private void @refs.literal(&ref %Module ~module, i64 %symbol) {
+	; An absent operand falls through to the shared unknown target diagnostic.
+	&if icmp eq i64 %symbol, -1 { ret void }
+	~module/usage/target = ~module/symbols/data[%symbol]/decl
+	~module/usage/target_symbol = %symbol
+	ret void
+}
+
 ; Match qualified exports against registrations in the root file only.
 define private i1 @refs.qualified(&ref %Context ~ctx, %Str %word) {
 	%split = @str.find_byte(%word, ':')
@@ -36,7 +46,7 @@ define private i1 @refs.qualified(&ref %Context ~ctx, %Str %word) {
 	; The separator must be complete before inspecting the local sigil.
 	&if icmp ne i8 %word/data[&(add i64 %split, 1)], ':' { &ret true }
 	; Other name domains require their own lookup rules.
-	&if icmp eq i64 &(@str.find_byte(&s"@%", %word/data[%start])), -1 { &ret true }
+	&if icmp eq i64 &(@str.find_byte(&s"@%&", %word/data[%start])), -1 { &ret true }
 	%space = @str.slice(%word, 0, %split)
 	%key = @str.slice(%word, %start, %word/len)
 	~row: ptr(%Registration) = ~ctx/imports/first
@@ -50,6 +60,11 @@ define private i1 @refs.qualified(&ref %Context ~ctx, %Str %word) {
 		&if !@str.equal(~entry/namespace, %space) { &continue }
 		~local: i64
 		%id = @imports.exposed(&~ctx, ~entry/provider[]/root, ~entry/provider, %key, &~local)
+		; Literal exports identify a symbol rather than a declaration candidate.
+		&if icmp eq i8 %key/data[0], '&' {
+			@refs.literal(&~ctx/module, %id)
+			&continue
+		}
 		; Distinct matching providers require disambiguation.
 		&try @refs.accept(&~ctx, %id)
 	}
@@ -84,6 +99,14 @@ define internal i1 @inspect.target(&ref %Context ~ctx) {
 					~id = ~ctx/module/candidates/data[~id]/next
 				}
 			}
+		} &elif icmp eq i8 ~uses/query/data[0], '&' {
+			; Explicit selections use the same symbol domain as ordinary operands.
+			~symbol: i64 = @module.selected(&~ctx/module, 0, ~uses/query)
+			; Use the operand index to exclude dotted enum collision keys.
+			&if icmp eq i64 ~symbol, -1 {
+				~symbol = @module.find_literal(&~ctx/module, @str.slice(~uses/query, 1, ~uses/query/len))
+			}
+			@refs.literal(&~ctx/module, ~symbol)
 		} &else {
 			; Resolve the root namespace without manufacturing a use site.
 			&try @refs.qualified(&~ctx, ~uses/query)
@@ -91,7 +114,7 @@ define internal i1 @inspect.target(&ref %Context ~ctx) {
 	}
 	; A valid target with no uses still gets a successful empty report.
 	&if icmp eq i64 ~uses/target, -1 {
-		&ret @stage.error(&~ctx/diagnostics, &s"unknown_reference_target", &s"no function or type matches the reference target", &s"use a unique @function or %Type name or an import registered in the root")
+		&ret @stage.error(&~ctx/diagnostics, &s"unknown_reference_target", &s"no declaration matches the reference target", &s"use @function, %Type, &Constant or &Enum::Member, optionally qualified in the root")
 	}
 	~uses/arena = &~ctx/arena
 	&ret true
@@ -207,8 +230,8 @@ define internal i1 @refs.order(&ref %Module ~module) {
 
 ; Only resolved receiver operations and syntactic calls establish a caller.
 define private %Str @refs.kind(&ref %UsageRow ~row, &ref %Decl ~owner, i32 %target) {
-	; An annotation in a function is a type reference, never a call or address.
-	&if icmp eq i32 %target, &Decl::Type { &ret &s"reference" }
+	; Type and literal sites have no calling role.
+	&if icmp ne i32 %target, &Decl::Function { &ret &s"reference" }
 	; A global initializer can store an address but cannot make a call.
 	&if icmp eq i32 ~owner/kind, &Decl::Global { &ret &s"address" }
 	; Other declaration fragments may have no known operand role.
@@ -216,14 +239,28 @@ define private %Str @refs.kind(&ref %UsageRow ~row, &ref %Decl ~owner, i32 %targ
 	&ret select i1 ~row/call, %Str &s"call", %Str &s"address"
 }
 
+; Both renderers navigate to an individual member while displaying its owner.
+define private %Str @refs.spelling(&ref %Module ~module, &ref %Decl ~target, &ref %Span ~site) {
+	%symbol = ~module/usage/target_symbol
+	; Functions and types keep the spelling in the declaration inventory.
+	&if icmp eq i64 %symbol, -1 {
+		~site = ~target/name_span
+		&ret ~target/name
+	}
+	~site = ~module/symbols/data[%symbol]/name_span
+	&ret @lexical.local(~module/usage/query)
+}
+
 ; Sorted rows make each physical file and each enclosing function contiguous.
 define internal i1 @refs.text(&ref %Buffer ~out, &ref %Context ~ctx) {
 	&ref ~uses: %Usage = &~ctx/module/usage
 	&ref ~target: %Decl = @candidate.origin(&~ctx/module, ~uses/target)
+	~site: %Span
+	%name = @refs.spelling(&~ctx/module, &~target, &~site)
 	; Locate the declaration even if the answer is empty.
-	&try @inspect.position(&~out, &~ctx/sources, ~target/name_span, false)
+	&try @inspect.position(&~out, &~ctx/sources, ~site, false)
 	; Display the original name even for an alias query.
-	&try icmp eq i32 &(@fmt.write1(&~out, &s"References to {}\0A", ~target/name)), &Fmt::Ok
+	&try icmp eq i32 &(@fmt.write1(&~out, &s"References to {}\0A", %name)), &Fmt::Ok
 	~files: i64 = 0
 	~callers: i64 = 0
 	~last: i64 = -1
@@ -246,9 +283,9 @@ define internal i1 @refs.text(&ref %Buffer ~out, &ref %Context ~ctx) {
 		}
 		; Keep the column at the original operation or qualified spelling.
 		&try @inspect.position(&~out, &~ctx/sources, ~row/site, false)
-		%name = select i1 &(icmp eq i64 ~owner/name/len, 0), %Str &s"<raw>", %Str ~owner/name
+		%ownerName = select i1 &(icmp eq i64 ~owner/name/len, 0), %Str &s"<raw>", %Str ~owner/name
 		; A global initializer is a named enclosure too.
-		&try icmp eq i32 &(@fmt.write2(&~out, &s"{} in {}\0A", %kind, %name)), &Fmt::Ok
+		&try icmp eq i32 &(@fmt.write2(&~out, &s"{} in {}\0A", %kind, %ownerName)), &Fmt::Ok
 		~i = add i64 ~i, 1
 	}
 	; Keep the summary unambiguous for zero and repeated sites.
@@ -268,6 +305,8 @@ define internal i1 @refs.text(&ref %Buffer ~out, &ref %Context ~ctx) {
 define internal i1 @refs.json(&ref %Json ~out, &ref %Context ~ctx) {
 	&ref ~uses: %Usage = &~ctx/module/usage
 	&ref ~target: %Decl = @candidate.origin(&~ctx/module, ~uses/target)
+	~site: %Span
+	%name = @refs.spelling(&~ctx/module, &~target, &~site)
 	; Preserve the authored identity independently of the selected LLVM owner.
 	&try @json.field.object(&~out, &s"target")
 	; Use the same candidate domain as the usage inventory.
@@ -277,12 +316,17 @@ define internal i1 @refs.json(&ref %Json ~out, &ref %Context ~ctx) {
 		; Index the existing declarations array.
 		&try @json.field.unsigned(&~out, &s"declaration", ~uses/inventory[~uses/target])
 	}
+	; A member ordinal indexes the enum's own ordered inventory.
+	&if icmp eq i32 ~target/kind, &Decl::Enum {
+		; Never expose the module-wide symbol offset as a member position.
+		&try @json.field.unsigned(&~out, &s"member", &(sub i64 ~uses/target_symbol, ~target/literal[]/first))
+	}
 	; Retain the exact source spelling.
-	&try @json.field.string(&~out, &s"name", ~target/name)
+	&try @json.field.string(&~out, &s"name", %name)
 	; Identify the file even when there is no declaration row.
 	&try @json.field.unsigned(&~out, &s"target_source", &(zext i32 ~target/full/file to i64))
 	; Select only the name in the declaration.
-	&try @json.range(&~out, &s"target_range", ~target/name_span)
+	&try @json.range(&~out, &s"target_range", ~site)
 	; Finish the target before publishing sites.
 	&try @json.end_object(&~out)
 	; Unused functions have a successful empty array.

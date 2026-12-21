@@ -2705,6 +2705,91 @@ def native_resolve():
 			sys.exit(f"native_resolve: unexpected conflict for {second!r}: {result}")
 
 
+def native_inspect_literal_refs():
+	"""Check exact constant and member identities without invoking LLVM."""
+	driver = build / "xllc"
+	env = {**os.environ, "PATH": str(build / "no-tools"), "LLVM_BIN": str(build / "no-tools")}
+	with tempfile.TemporaryDirectory(dir=build) as directory:
+		base = Path(directory).resolve()
+		root, leaf = base / "root.xlls", base / "leaf.xlls"
+		leaf.write_bytes(b'&const Status.Success = 7\n&enum Status { Idle, Ready, Unused }\n'
+			b'&enum Peer { Ready }\n@local = global i32 &Status::Ready\n@dotted = global i32 &Status.Success\n'
+			b'@noise = constant [14 x i8] c"&Status::Ready" ; &Status::Ready\n')
+		root.write_bytes(b'&import "leaf.xlls" { &Status::Ready, &Status.Success, &Peer::Ready }\n'
+			b'&import "leaf.xlls" as ns\n@first = global i32 ns::&Status::Ready\n'
+			b'@second = global i32 ns::&Status.Success\n@third = global i32 &Peer::Ready\n'
+			b'define i32 @read() {\n  ~value: i32 = &Status.Success\n  %p = &~value\n'
+			b'  %sum = add i32 &Status::Ready, &Status::Ready\n  &ret %sum\n}\n')
+
+		def query(name, status=0):
+			"""Compare each selected operand and declaration with its text location."""
+			args = [driver, "inspect", root, "--refs", name]
+			doc = report(subprocess.run([*args, "--json"], env=env, capture_output=True, timeout=15), status)
+			if status:
+				# A missing member or invalid operand must not yield a successful empty array.
+				if doc["diagnostics"][0]["code"] != "unknown_reference_target" or "references" in doc:
+					# Reject a coincidental match on the enum or the declaration-only key.
+					sys.exit(f"native_inspect_literal_refs: wrong diagnostic {doc}")
+				return
+			target = doc["target"]
+			decl = doc["declarations"][target["declaration"]]
+			site = decl
+			if "member" in target:
+				# Member positions are relative to the owning declaration.
+				site = decl["members"][target["member"]]
+			if (target["target_source"] != decl["source"] or target["target_range"] != site["name_range"] or
+					target["name"] != name.removeprefix("ns::")):
+				# Both qualified and ordinary queries must navigate to the authored name.
+				sys.exit(f"native_inspect_literal_refs: wrong target {target}")
+			lines = subprocess.check_output(args, env=env, timeout=15).splitlines()
+			found = []
+			for row, line in zip(doc["references"], lines[1:-1], strict=True):
+				path = Path(doc["sources"][row["source"]])
+				data = path.read_bytes()
+				start, end = row["range"]
+				owner = doc["declarations"][row["enclosing"]]
+				number = data.count(b"\n", 0, start) + 1
+				column = start - data.rfind(b"\n", 0, start)
+				if (line != f'{path}:{number}:{column}  reference in {owner["name"]}'.encode() or
+						row["kind"] != "reference" or owner["source"] != row["source"] or
+						not owner["range"][0] <= start < end <= owner["range"][1]):
+					# Preserve physical sites for both repeated and same-file references.
+					sys.exit(f"native_inspect_literal_refs: wrong location {line} {row}")
+				found.append((owner["name"], column, selected(data, row)))
+			return target.get("member"), found
+
+		ready = (1, [("@first", 21, "ns::&Status::Ready"), ("@read", 18, "&Status::Ready"),
+			("@read", 34, "&Status::Ready"), ("@local", 21, "&Status::Ready")])
+		dotted = (None, [("@second", 22, "ns::&Status.Success"), ("@read", 17, "&Status.Success"),
+			("@dotted", 22, "&Status.Success")])
+		for prefix in ("", "ns::"):
+			# Selective and namespace imports expose the same physical symbols.
+			for name, expected in (("&Status::Ready", ready), ("&Status.Success", dotted),
+					("&Peer::Ready", (0, [("@third", 21, "&Peer::Ready")])), ("&Status::Unused", (2, []))):
+				actual = query(prefix + name)
+				if actual != expected:
+					# Siblings, strings, registrations and address markers cannot create extra sites.
+					sys.exit(f"native_inspect_literal_refs: {name} produced {actual}")
+		for invalid in ("&Status.Ready", "&Status::Success", "&Status::Missing", "&Status", "&~value",
+				"&enum", "ns::&Status.Ready", "missing::&Status::Ready"):
+			# Keep declaration keys and directives outside the operand namespace.
+			query(invalid, 1)
+
+		api = base / "api.xlls"
+		root.write_bytes(b'&import "api.xlls" { @active }\n')
+		api.write_bytes(b'&import "leaf.xlls" as ty\ndeclare void @active([ty::&Status.Success x i8])\n'
+			b'declare void @inactive([ty::&Status.Success x i8])\n')
+		args = [driver, "inspect", root, "--refs", "&Status.Success", "--json"]
+		doc = report(subprocess.run(args, env=env, capture_output=True, timeout=15), 0)
+		active, inactive, local = doc["references"]
+		if (doc["declarations"][active["enclosing"]]["name"] != "@active" or "enclosing" in inactive or
+				doc["declarations"][local["enclosing"]]["name"] != "@dotted" or
+				any(Path(doc["sources"][row["source"]]) != api or selected(api.read_bytes(), row) != "ty::&Status.Success"
+					for row in (active, inactive))):
+			# Resolved array extents remain authored references before physical activation.
+			sys.exit(f"native_inspect_literal_refs: wrong provider sites {doc['references']}")
+
+
 def native_inspect_type_refs():
 	"""Check resolved annotation spans independently of native SSA names."""
 	driver = build / "xllc"
@@ -9490,7 +9575,7 @@ def main():
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
 			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_bitrows, native_index, native_edges, native_include, native_module,
-			native_types, native_functions, native_candidates, native_visibility, native_selective, native_mixed, native_mixed_headers, native_external_views, native_physical, native_resolve, native_inspect, native_inspect_usage, native_inspect_refs, native_inspect_type_refs, native_inspect_json, native_expand,
+			native_types, native_functions, native_candidates, native_visibility, native_selective, native_mixed, native_mixed_headers, native_external_views, native_physical, native_resolve, native_inspect, native_inspect_usage, native_inspect_refs, native_inspect_type_refs, native_inspect_literal_refs, native_inspect_json, native_expand,
 			native_expand_module, native_record_order, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_defer, native_owned_bindings, native_owner_moves, native_owner_parameters, native_owner_slots, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
