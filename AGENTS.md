@@ -15,9 +15,13 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 Start with the [local compiler](docs/tooling.md) for questions about XLLC source. Run `make build` if it is missing or stale. Use the relevant module root so the compiler sees the same dependencies as the build.
 
 - Use `build/xllc inspect src/xllc.xlls --json` for declarations, signatures, types, source locations and direct dependency `edges`.
+- Use `build/xllc inspect src/xllc.xlls --symbol @edits.incoming --json` to investigate one function. Check scoped locals, outgoing calls and cleanup order. A registration can appear at several static exits. Verify actual execution with a focused test when changing cleanup.
+- Use `build/xllc inspect src/xllc.xlls --symbol %Buffer --json` for fields, associated operations and helpers. Check `eligible` and `reason` in the relevant root before relying on receiver syntax. Inspect specialized signatures for generic aliases.
 - Use `build/xllc inspect src/xllc.xlls --usage --json` for resolved cross-file uses and their origins. Omit `--json` for text. An absent use alone does not establish that a dependency can be removed.
 - Use `build/xllc inspect src/xllc.xlls --refs @cli.usage --json` for references including repeated and same-file calls. Substitute the target function, type, alias, constant or enum member. Quote names containing `&`.
 - Use `rg` for text searches, implementation details and cross-checks.
+
+When a change affects how agents use the compiler, update these instructions and [tooling documentation](docs/tooling.md) in the same pull request. Run changed examples against the rebuilt compiler.
 
 When inspection cannot answer a relevant question or gives a misleading answer, continue with a fallback. Agents have standing permission to log reproducible `inspect` gaps directly in this repository without asking the user first. Search existing GitHub issues before filing. Add new evidence to a matching issue or open a focused issue with the question, exact command, expected and observed results, fallback and a verification case. When fixing the gap, repeat the original query and check the answer against the source.
 
