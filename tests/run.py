@@ -2770,6 +2770,20 @@ def native_inspect_type_refs():
 			(root, "@visit", 4, 41, b"ns::%Node")]
 		check("%Node", expected)
 		check("ns::%Node", expected)
+		args = [driver, "inspect", root]
+		plain = subprocess.check_output(args, env=env, timeout=15)
+		focused = subprocess.check_output([*args, "--refs", "ns::%Node"], env=env, timeout=15)
+		if (b'&import "leaf.xlls" as ns' not in plain or
+				not focused.startswith(f"{leaf}:1:1  References to %Node\n".encode())):
+			# Keep the registration list in ordinary text and lead focused text with its target.
+			sys.exit(f"native_inspect_type_refs: unexpected import listing {plain} {focused}")
+		inventory = report(subprocess.run([*args, "--json"], env=env, capture_output=True, timeout=15), 0)
+		detailed = report(subprocess.run([*args, "--refs", "ns::%Node", "--json"],
+			env=env, capture_output=True, timeout=15), 0)
+		if not inventory.get("imports") or any(detailed[key] != inventory[key] for key in
+				("sources", "edges", "declarations", "imports")):
+			# Both JSON modes retain the same source, declaration and import ordinals.
+			sys.exit("native_inspect_type_refs: changed inspection inventory")
 		error = report(subprocess.run([driver, "inspect", root, "--refs", "wrong::%Node", "--json"],
 			env=env, capture_output=True, timeout=15), 1)
 		if error["diagnostics"][0]["code"] != "unknown_reference_target" or "references" in error:
