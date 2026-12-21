@@ -1,0 +1,109 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "arena.xlls"
+&include "array.xlls"
+
+; Fixed rows share one arena allocation. Width counts bits, stride counts words.
+%BitRows = &type { data: ptr(i64), rows: i64, width: i64, stride: i64 }
+
+; Publish a zero-filled table only after both dimensions and allocation succeed.
+define internal i1 @bitrows.init(&ref %BitRows ~out, &ref %Arena ~arena, i64 %rows, i64 %width) {
+	; Even a zero-width table must have representable row indices.
+	&try icmp ule i64 %rows, &Array.Max
+	; The signed index limit leaves room for unsigned rounding by 63.
+	&try icmp ule i64 %width, &Array.Max
+	~table: %BitRows = zeroinitializer
+	~table/rows = %rows
+	~table/width = %width
+	~table/stride = lshr i64 &(add i64 %width, 63), 6
+	; Empty dimensions never require storage or a nonzero stride.
+	&if and i1 &(icmp ne i64 %rows, 0), &(icmp ne i64 %width, 0) {
+		~words: i64
+		; Bound every row offset before converting the total to bytes.
+		&try @array.bytes(%rows, ~table/stride, &~words)
+		~table/data = @arena.alloc(&~arena, ~words, &sizeof(i64))
+		; The arena checks byte multiplication, alignment and allocation.
+		&try icmp ne ptr ~table/data, null
+		~i: i64 = 0
+		; Clear all words, including padding in the last word of each row.
+		&while icmp ult i64 ~i, ~words {
+			~table/data[~i] = 0
+			~i = add i64 ~i, 1
+		}
+	}
+	~out = ~table
+	&ret true
+}
+
+; Return the containing word or null for a missing row or padding bit.
+define private ptr(i64) @bitrows.word(&ref %BitRows ~table, i64 %row, i64 %bit) {
+	; Check both coordinates before doing any pointer arithmetic.
+	&if or i1 &(icmp uge i64 %row, ~table/rows), &(icmp uge i64 %bit, ~table/width) { &ret null }
+	%index = add i64 &(mul i64 %row, ~table/stride), &(lshr i64 %bit, 6)
+	&ret &~table/data[%index]
+}
+
+; Set a valid bit idempotently and leave invalid coordinates untouched.
+define internal i1 @bitrows.set(&ref %BitRows ~table, i64 %row, i64 %bit) {
+	~word: ptr(i64) = @bitrows.word(&~table, %row, %bit)
+	; Only in-range positions have a word to update.
+	&try icmp ne ptr ~word, null
+	%mask = shl i64 1, &(and i64 %bit, 63)
+	~word[] = or i64 ~word[], %mask
+	&ret true
+}
+
+; Out-of-range positions are never members of a row.
+define internal i1 @bitrows.test(&ref %BitRows ~table, i64 %row, i64 %bit) {
+	~word: ptr(i64) = @bitrows.word(&~table, %row, %bit)
+	; An empty table or padding bit has no readable word.
+	&try icmp ne ptr ~word, null
+	%mask = shl i64 1, &(and i64 %bit, 63)
+	&ret icmp ne i64 &(and i64 ~word[], %mask), 0
+}
+
+; Merge a source row into a destination of the same table, including self-union.
+define internal i1 @bitrows.union(&ref %BitRows ~table, i64 %dst, i64 %src) {
+	; Reject a missing destination before writing any word.
+	&try icmp ult i64 %dst, ~table/rows
+	; The source must also exist for an empty row.
+	&try icmp ult i64 %src, ~table/rows
+	%to = mul i64 %dst, ~table/stride
+	%from = mul i64 %src, ~table/stride
+	~i: i64 = 0
+	; Valid inputs have zero padding, which OR preserves.
+	&while icmp ult i64 ~i, ~table/stride {
+		%slot = add i64 %to, ~i
+		~table/data[%slot] = or i64 ~table/data[%slot], ~table/data[&(add i64 %from, ~i)]
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
+; Compute reflexive transitive closure in place on a square relation.
+define internal i1 @bitrows.closure(&ref %BitRows ~table) {
+	; A rectangular table has no common vertex domain.
+	&try icmp eq i64 ~table/rows, ~table/width
+	~k: i64 = 0
+	; Finish every path through k before considering the next intermediate.
+	&while icmp ult i64 ~k, ~table/rows {
+		; Include the zero-length path even for an isolated vertex.
+		&try @bitrows.set(&~table, ~k, ~k)
+		~i: i64 = 0
+		; Only rows reaching k can gain destinations through it.
+		&while icmp ult i64 ~i, ~table/rows {
+			; The pivot row already contains all its own destinations.
+			&if icmp ne i64 ~i, ~k {
+				; Earlier intermediates may have established this path.
+				&if @bitrows.test(&~table, ~i, ~k) {
+					; Extend the row by all destinations reachable from k.
+					&try @bitrows.union(&~table, ~i, ~k)
+				}
+			}
+			~i = add i64 ~i, 1
+		}
+		~k = add i64 ~k, 1
+	}
+	&ret true
+}
