@@ -17,7 +17,7 @@ The [execution fixture](../tests/native/shared_failure.xlls) distinguishes neste
 
 ## Matched measurement
 
-Compared `d0b5abe` with `6943405` using [make bench](bench.md) on macOS arm64 with Python 3.14.2 and Homebrew LLVM/Clang 16.0.6 and 22.1.8. Each clean source archive built its own A and B and passed its own fixpoint. Each final B processed one common copy of the baseline compiler with the same embedded version. All four records agreed on the ordered 98 source paths and hashes. The table uses the common input, separate from the compilers' own fixpoint sizes.
+Compared `d0b5abe` with the same revision plus the P4 emitter change, before rebasing onto #350. Used [make bench](bench.md) on macOS arm64 with Python 3.14.2 and Homebrew LLVM/Clang 16.0.6 and 22.1.8. Each clean source archive built its own A and B and passed its own fixpoint. Each final B processed one common copy of the baseline compiler with the same embedded version. All four records agreed on the ordered 98 source paths and hashes. The table uses the common input, separate from the compilers' own fixpoint sizes.
 
 The earlier [pre-Y6 comparison](native-plan.md#statistics-and-performance) removed 1,267 labels and 2,534 mappings. On this input generated labels went from 9,428 to 8,204 and source mappings from 119,161 to 116,713. The 2,448 fewer mappings correspond to two per removed block. The number of temporaries stayed at 29,624. Comparing all 755 raw function definitions on each toolchain found exactly one fewer `ret i1 false` per removed label in each changed function. The R7 helper `@edits.incoming` stayed byte-identical.
 
