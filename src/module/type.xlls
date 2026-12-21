@@ -47,6 +47,7 @@ define internal i1 @generic.owns(ptr(%Generics) ~scope, &ref %Generic ~variable)
 ; A zero-length llvm slice means pending or not a standalone value type.
 &enum Type { Unknown, Native, Pointer, Array, View, Named, Aggregate, Packed, Vector, Variable, Substitution }
 %Type = &type {
+	provider: %Span,
 	kind: i32, readonly: i1, has_variables: i1, partial: i1, variable: ptr(%Generic), scalable: i1, span: %Span, llvm: %Str, identity: ptr(%TypeDef), canonical: ptr(%Type),
 	children: ptr(%Type), len: i64, sequence: ptr(%TypeSequence)
 }
@@ -953,4 +954,20 @@ define internal i1 @type.describe(&ref %Buffer ~out, &ref %Sources ~files, &ref 
 	; A null literal carries an opaque pointer with a literal use span.
 	&if icmp eq i32 ~typ/kind, &Type::Pointer { &ret @buffer.append(&~out, &s"ptr") }
 	&ret @buffer.append(&~out, @span.bytes(&~files, ~typ/span))
+}
+
+; Attach a namespace to an occurrence without changing the shared canonical type.
+define internal i1 @type.provenance(&ref %Arena ~arena, %Span %provider, &ref ptr(%Type) ~result) {
+	; Unqualified results keep any provenance inherited through substitution.
+	&if icmp eq i64 %provider/end, 0 { &ret true }
+	%kind = ~result[]/kind
+	; Only a named value or its immediate pointer can supply a receiver.
+	&if and i1 &(icmp ne i32 %kind, &Type::Named), &(icmp ne i32 %kind, &Type::Pointer) { &ret true }
+	~copy: ptr(%Type) = @arena.alloc(&~arena, 1, &sizeof(%Type))
+	; Retain the occurrence for the caller's full inference lifetime.
+	&try icmp ne ptr ~copy, null
+	~copy[] = ~result[]
+	~copy[]/provider = %provider
+	~result = ~copy
+	&ret true
 }

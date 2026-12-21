@@ -1,6 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&include "access.xlls"
 &include "adapters.xlls"
 &include "../context.xlls"
 &include "../diagnostics/diagnostic.xlls"
@@ -117,6 +118,8 @@ define internal i1 @emit.symbol(&ref %Emission ~ctx, ptr(%FunctionEmitter) %owne
 	&if icmp eq i64 %id, -1 { &ret @literal.unknown(~ctx/diagnostics, ~ctx/module, %site, %word, false) }
 	; Raw global types bypass the managed type resolver.
 	&if %extent { &ret @resolve.extent(~ctx/module, ~ctx/diagnostics, %id, %site, &~result) }
+	; Check the exact written member before consuming its value.
+	&try @access.literal(~ctx/module, ~ctx/diagnostics, %site, %id)
 	&ref ~symbol: %Symbol = &~ctx/module[]/symbols/data[%id]
 	~bytes: ptr(%ByteLiteral) = ~ctx/module[]/data[~symbol/decl]/literal[]/bytes
 	; An operand requiring storage must participate in the owner's commit.
@@ -815,6 +818,7 @@ define private i1 @emit.layouts(&ref %Context ~ctx, &ref %ModuleEmitter ~out, i6
 
 ; Share source identity and backing slots before any definition starts.
 define private i1 @emit.prepare(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
+	~out/inputs/context = &~ctx
 	~out/inputs/module = &~ctx/module
 	~out/inputs/permanent = &~ctx/arena
 	; Reserve backing slots before workers can stage operands.

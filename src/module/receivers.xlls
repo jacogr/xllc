@@ -1,6 +1,8 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&include "../catalogue/imports.xlls"
+&include "access.xlls"
 &include "../diagnostics/diagnostic.xlls"
 &include "../lib/buffer.xlls"
 &include "../lib/str.xlls"
@@ -122,6 +124,55 @@ define private ptr(%Type) @receiver.owner(ptr(%Type) ~typ) {
 	&ret ~typ
 }
 
+; Prefer a namespace producer, then an explicitly selected or included extension.
+define private i1 @receiver.operation(&ref %FunctionEmitter ~work, &ref %Type ~owner, &ref %ResolvedCall ~call) {
+	&ref ~module: %Module = ~work/inputs/module
+	%site = ~call/receiver/operation
+	~provider: %Span = ~call/receiver/actual[]/provider
+	; A pointer annotation may qualify only its pointee.
+	&if icmp eq i64 ~provider/end, 0 { ~provider = ~owner/provider }
+	~id: i64 = -1
+	~source: i32 = &UsageSource::Namespace
+	; An inferred value retains the producer's exact registration set.
+	&if icmp ne i64 ~provider/end, 0 {
+		; Never probe unrelated namespaces for a matching suffix.
+		&try @imports.operation(~work/inputs/context, ~provider, %site, ~call/name, &~id)
+	}
+	; A namespace miss permits the caller's explicitly visible operations.
+	&if icmp eq i64 ~id, -1 {
+		~source = &UsageSource::Selective
+		~id = @module.selected(&~module, %site/file, ~call/name)
+	} &else {
+		; Preserve the provider on chained results.
+		~call/provider = ~provider
+	}
+	; Ordinary extensions must satisfy the same visibility as a direct call.
+	&if icmp eq i64 ~id, -1 {
+		~source = &UsageSource::Ordinary
+		; Check the authored extension even when its prototype is dormant.
+		&try @access.ordinary(&~module, ~work/inputs/diagnostics, %site, ~call/name, &~id)
+		; Leave absent methods to the receiver-specific diagnostic.
+		&if icmp eq i64 ~id, -1 { &ret true }
+	}
+	&ref ~decl: %Decl = @candidate.origin(&~module, ~id)
+	~call/fn = ~decl/function
+	; A global sharing the conventional name is not a method.
+	&if icmp eq ptr ~call/fn, null { &ret true }
+	; Mapped names and provider prototypes use their own authored contracts.
+	&if or i1 &(icmp ne i32 ~source, &UsageSource::Ordinary), &(icmp ne ptr ~module/candidates/data[~id]/origin, null) {
+		; An otherwise dormant external participates only on a real receiver use.
+		&try @imports.activate(~work/inputs/context, ~id, %site)
+		~call/selected = &~decl
+		&ref ~output: %Decl = @module.output(&~module, ~id)
+		~call/name = ~output/name
+	}
+	; Grouped reports omit same-file sites while reference queries include them.
+	&if icmp eq ptr ~module/usage/arena, null { &ret true }
+	; Omit same-file uses only from the grouped audit.
+	&if and i1 &(icmp eq ptr ~module/usage/filter, null), &(icmp eq i32 ~decl/full/file, %site/file) { &ret true }
+	&ret @usage.record(&~module/usage, %site, ~id, -1, ~source, ~work/fn[]/decl, true)
+}
+
 ; Select exactly one function and normalize the first operand for inference.
 ; Generic applications are compared by the ordinary call checker after binding.
 define internal i1 @receiver.select(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, i1 %explicit, &ref %ResolvedCall ~call) {
@@ -148,21 +199,8 @@ define internal i1 @receiver.select(&ref %FunctionEmitter ~work, &ref %Type.Part
 	&if icmp eq ptr ~call/fn, null {
 		; Retain the conventional name across nested argument discovery.
 		&try @receiver.name(&~work, ~owner, ~receiver/operation, &~call/name)
-		~call/fn = @module.find_function(~work/inputs/module, ~call/name)
-		&ref ~module: %Module = ~work/inputs/module
-		; Only ordinary dispatch spells an operation with a concrete named target.
-		&if and i1 &(icmp ne ptr ~module/usage/arena, null), &(icmp ne ptr ~call/fn, null) {
-			; Use the same authored occurrence as an explicit global reference.
-			%id = @candidate.usage(&~module, ~receiver/operation/file, ~call/fn[]/decl)
-			; An imported output slot cannot supply ordinary provenance.
-			&if icmp ne i64 %id, -1 {
-				; Reference queries also need operations defined in this file.
-				&if or i1 &(icmp ne ptr ~module/usage/filter, null), &(icmp ne i32 ~module/data[%id]/full/file, ~receiver/operation/file) {
-					; Retain the operation alone, without the receiver expression.
-					&try @usage.record(&~module/usage, ~receiver/operation, %id, -1, &UsageSource::Ordinary, ~work/fn[]/decl, true)
-				}
-			}
-		}
+		; Resolve a conventional operation in the caller's source scope.
+		&try @receiver.operation(&~work, ~owner, &~call)
 	} &elif !~call/fn[]/method {
 		; The selected declaration carries the physical LLVM symbol.
 		~call/name = ~work/inputs/module[]/data[~call/fn[]/decl]/name

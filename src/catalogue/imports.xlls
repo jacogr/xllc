@@ -1,6 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&include "../module/access.xlls"
 &include "providers.xlls"
 &include "../module/candidates.xlls"
 
@@ -92,6 +93,36 @@ define private i1 @imports.rows(&ref %Context ~ctx) {
 	&ret true
 }
 
+; Report hidden declarations only inside the requested provider's include graph.
+define private i1 @imports.absent(&ref %Context ~ctx, i32 %root, %Span %site, %Str %key) {
+	&ref ~module: %Module = &~ctx/module
+	; An early namespace miss can precede visibility projection.
+	&if icmp eq i64 ~ctx/visibility/includes/rows, 0 { &ret true }
+	~id: i64 = @index.find(&~module/names, %key)
+	~symbol: i64 = -1
+	; An enum member inherits linkage but retains its own diagnostic site.
+	&if icmp eq i8 %key/data[0], '&' {
+		~symbol = @module.find_literal(&~module, @str.slice(%key, 1, %key/len))
+		; Unknown members keep the ordinary missing-export diagnostic.
+		&if icmp eq i64 ~symbol, -1 { &ret true }
+		~id = ~module/symbols/data[~symbol]/decl
+	}
+	; Never attribute a missing export to an unrelated sibling.
+	&while icmp ne i64 ~id, -1 {
+		&ref ~decl: %Decl = @candidate.origin(&~module, ~id)
+		~id = ~module/candidates/data[~id]/next
+		; Only declarations of this provider can explain its export miss.
+		&if !@bitrows.test(&~ctx/visibility/includes, &(zext i32 %root to i64), &(zext i32 ~decl/full/file to i64)) { &continue }
+		; A mapped public name still receives a missing-export diagnostic.
+		&if @visibility.public(&~ctx/visibility, &~decl, %root) { &ret true }
+		~related: %Span = ~decl/name_span
+		; Preserve the exact member rather than its containing declaration.
+		&if icmp ne i64 ~symbol, -1 { ~related = ~module/symbols/data[~symbol]/name_span }
+		&ret @access.denied(&~ctx/diagnostics, %site, ~related, &~decl)
+	}
+	&ret true
+}
+
 ; Bind one entry in the requesting file without leaking through its include edges.
 define internal i1 @imports.select(&ref %Context ~ctx, i32 %root, ptr(%Catalogue) %catalogue, &ref %ImportEntry ~entry) {
 	&ref ~module: %Module = &~ctx/module
@@ -104,6 +135,8 @@ define internal i1 @imports.select(&ref %Context ~ctx, i32 %root, ptr(%Catalogue
 	~entry/id = @imports.exposed(&~ctx, %root, %catalogue, ~key, &~local)
 	; Missing, private and internal names cannot grant a bit or activate a slot.
 	&if icmp eq i64 ~entry/id, -1 {
+		; Distinguish a known hidden name from an unknown public spelling.
+		&try @imports.absent(&~ctx, %root, ~entry/site, ~key)
 		&ret @diagnostics.error(&~ctx/diagnostics, ~entry/site, &s"missing_import_export", &s"selection is not a public export", &s"select an exposed name from the provider or its includes")
 	}
 	; A source index records only its own explicit spellings.
@@ -197,6 +230,8 @@ define private i1 @imports.lookup(&ref %Context ~ctx, &ref %Qualified ~use) {
 	}
 	; A known namespace can still lack the requested export.
 	&if icmp eq ptr ~use/matches, null {
+		; Look for a hidden declaration only after all contributors missed.
+		&try @imports.absent(&~ctx, ~seen[]/provider[]/root, ~use/site, ~use/key)
 		&ret @imports.error(&~ctx/diagnostics, ~use/site, ~seen[]/site, &s"missing_import_export", &s"unknown exported name", &s"namespace imported here", &s"check the exposed name or import another catalogue into this namespace")
 	}
 	&ret true
@@ -426,6 +461,7 @@ define internal i1 @imports.resolve(&ref %Context ~ctx) {
 		}
 		~early = ~early[]/next
 	}
+	~ctx/module/access/arena = &~ctx/arena
 	; All retained definitions participate before provider prototypes.
 	&try @module.interfaces(&~ctx)
 	; Export tables must be complete before matching any use.
@@ -475,6 +511,45 @@ define internal i1 @imports.resolve(&ref %Context ~ctx) {
 	}
 	; Retained provider code may depend on otherwise unselected externals.
 	&try @imports.required(&~ctx)
+	; Selections are now final, including forward references from signatures.
+	&try @access.freeze(&~ctx/module, &~ctx/diagnostics, &~ctx/visibility)
+	; A receiver may activate a prototype while workers borrow declaration slots.
+	&ref ~data: ptr = &~ctx/module/data
+	; Reserve the remaining dormant suffix before handing out any borrows.
+	&try @array.reserve(&~data, &~ctx/module/cap, ~ctx/module/len, &(sub i64 ~ctx/module/candidates/len, ~ctx/module/len), &sizeof(%Decl))
 	~ctx/module/resolved = true
+	&ret true
+}
+
+; Probe only registrations that supplied this exact namespace occurrence.
+define internal i1 @imports.operation(&ref %Context ~ctx, %Span %provider, %Span %site, %Str %name, &ref i64 ~id) {
+	~use: ptr(%Qualified) = ~ctx/imports/uses
+	; A namespace can be reused by unrelated files or several providers.
+	&while icmp ne ptr ~use, null {
+		%origin = ~use[]/site
+		; Retain only providers that matched the original type or producer.
+		&if and i1 &(icmp eq i32 %origin/file, %provider/file), &(icmp eq i64 %origin/start, %provider/start) {
+			~key: %Str
+			; Compare against public export keys, including mapped operations.
+			&try @module.key(&~ctx/arena, %name, &~key)
+			~match: ptr(%Match) = ~use[]/matches
+			; Compatible duplicate registrations must also agree on the operation.
+			&while icmp ne ptr ~match, null {
+				~cat: ptr(%Catalogue) = ~match[]/registration[]/provider
+				~match = ~match[]/next
+				%local = @catalogue.find(~cat, ~key)
+				; Missing exports leave room for a visible extension.
+				&if icmp eq i64 %local, -1 { &continue }
+				%candidate = ~cat[]/module/data[%local]/candidate
+				; Keep the first authored interface for compatible contributors.
+				&if icmp eq i64 ~id, -1 { ~id = %candidate } &elif !@providers.same(@candidate.origin(&~ctx/module, ~id), @candidate.origin(&~ctx/module, %candidate)) {
+					; A second physical target cannot be selected by result context.
+					&ret @resolve.conflict(&~ctx/diagnostics, %site, %provider, &s"ambiguous_import", &s"ambiguous receiver operation", &s"use a direct call through a distinct namespace")
+				}
+			}
+			&break
+		}
+		~use = ~use[]/next
+	}
 	&ret true
 }

@@ -5,8 +5,7 @@
 
 ; Select one physical declaration per fresh invocation. Emit its original bytes
 ; after a version, host ABI and consumer input inventory on the final iteration.
-define private i1 @probe.select(&ref %Context ~ctx, %Str %directory, %Str %key, i1 %emit) {
-	%cat = @provider.load(&~ctx, %directory)
+define private i1 @probe.select(&ref %Context ~ctx, ptr %cat, %Str %key, i1 %emit) {
 	; A malformed provider must retain its parser diagnostic.
 	&try icmp ne ptr %cat, null
 	&ref ~provider: %Catalogue = %cat
@@ -38,7 +37,7 @@ define private i1 @probe.select(&ref %Context ~ctx, %Str %directory, %Str %key, 
 }
 
 ; A third argument requests a batch of independent loads for measurement.
-define i32 @main(i32 %argc, ptr(ptr) %argv) {
+define internal i32 @probe.run(i32 %argc, ptr(ptr) %argv, ptr %load) {
 	; Pass a slash-terminated directory or an empty string for bundled lookup, then an LLVM name.
 	&if icmp ult i32 %argc, 3 { &ret 2 }
 	~directory: %Str
@@ -54,7 +53,8 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	&while icmp ne i64 ~count, 0 {
 		~count = sub i64 ~count, 1
 		~ctx: %Context = zeroinitializer
-		%ok = @probe.select(&~ctx, ~directory, ~key, &(icmp eq i64 ~count, 0))
+		%cat = call ptr %load(ptr &~ctx, %Str ~directory)
+		%ok = @probe.select(&~ctx, %cat, ~key, &(icmp eq i64 ~count, 0))
 		%status = @context.finish(&~ctx, &(zext i1 &(xor i1 %ok, true) to i32))
 		; Stop on the first diagnostic even during a benchmark.
 		&if icmp ne i32 %status, 0 { &ret %status }

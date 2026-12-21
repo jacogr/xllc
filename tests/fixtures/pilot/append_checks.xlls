@@ -18,17 +18,17 @@ define private i1 @pilot.contents(&ref %Pilot.Bindings ~items) {
 }
 
 ; Force failure and success at the same boundary using real binding records.
-define private i1 @pilot.append(&ref %Pilot.Bindings ~items) {
+define private i1 @pilot.append(&ref %Pilot.Bindings ~items, ptr %push, ptr %append) {
 	~seed: %Binding = zeroinitializer
 	~seed/name = &s"original"
 	; Establish an owned array with spare capacity.
-	&try @pilot.push(&~items, &~seed)
+	&try call i1 %push(ptr &~items, ptr &~seed)
 	%cap = ~items/cap
 	; The next append must reuse storage.
 	&try icmp ugt i64 %cap, 1
 	%data = ~items/data
 	; Take the source from inside the destination array.
-	&try @pilot.push(&~items, &~items/data[0])
+	&try call i1 %push(ptr &~items, ptr &~items/data[0])
 	; Check that no reallocation was needed.
 	&try icmp eq ptr ~items/data, %data
 	; Two successful calls must have published exactly two records.
@@ -39,10 +39,10 @@ define private i1 @pilot.append(&ref %Pilot.Bindings ~items) {
 	; Fill every remaining slot from the same live prefix.
 	&while icmp ult i64 ~items/len, %cap {
 		; Each successful append advances the checked length by one.
-		&try @pilot.push(&~items, &~items/data[1])
+		&try call i1 %push(ptr &~items, ptr &~items/data[1])
 	}
 	; Inject an unsupported alignment through the raw ABI with the real stride.
-	&try !call i1 @array.append(ptr &~items, ptr &~items/data[1], i64 &sizeof(%Binding), i64 16)
+	&try !call i1 %append(ptr &~items, ptr &~items/data[1], i64 &sizeof(%Binding), i64 16)
 	; Failure must preserve ownership and every published element.
 	&try icmp eq ptr ~items/data, %data
 	; Capacity must not be committed on rejection.
@@ -52,7 +52,7 @@ define private i1 @pilot.append(&ref %Pilot.Bindings ~items) {
 	; Verify the old prefix before retrying with the true alignment.
 	&try @pilot.contents(&~items)
 	; Force growth with the source still inside the old buffer.
-	&try @pilot.push(&~items, &~items/data[1])
+	&try call i1 %push(ptr &~items, ptr &~items/data[1])
 	; The old allocation might have moved, so read only through the updated header.
 	&try icmp ugt i64 ~items/cap, %cap
 	; Publish precisely one new record after the boundary.
@@ -61,9 +61,9 @@ define private i1 @pilot.append(&ref %Pilot.Bindings ~items) {
 }
 
 ; Exercise reference append alongside the shared G6 comparison.
-define i32 @main() {
+define internal i32 @pilot.run(ptr %push, ptr %append) {
 	~appended: %Pilot.Bindings = zeroinitializer
-	%appended = @pilot.append(&~appended)
+	%appended = @pilot.append(&~appended, %push, %append)
 	%reserve = @pilot.reserve()
 	@free(~appended/data)
 	; Isolate append and failure preservation from reserve-only checks.

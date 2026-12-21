@@ -1,6 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&include "../context.xlls"
 &include "../diagnostics/diagnostic.xlls"
 &include "../lib/arena.xlls"
 &include "../lib/array.xlls"
@@ -30,6 +31,7 @@
 ; Each decision owns its status consumer, independently of enclosing calls.
 &enum CallUse { Ordinary, Propagate, Guard, Local }
 %ResolvedCall = &type {
+	provider: %Span, selected: ptr(%Decl),
 	transfers: ptr(%Transfer), site: %Span, group: %Span, state: i32, use: i32, name: %Str, receiver: %Receiver, fn: ptr(%Function), env: %Substitution, result: ptr(%Type), next: ptr(%ResolvedCall)
 }
 
@@ -50,7 +52,7 @@
 %PendingAsset = &type { slot: i64, backing: %Backing, next: ptr(%PendingAsset) }
 
 ; A worker borrows only resolved inputs and the long-lived diagnostic sink.
-%Emission = &type { permanent: ptr(%Arena), files: ptr(%Inputs), module: ptr(%Module), sources: ptr(%Sources), diagnostics: ptr(%Diagnostics) }
+%Emission = &type { context: ptr(%Context), permanent: ptr(%Arena), files: ptr(%Inputs), module: ptr(%Module), sources: ptr(%Sources), diagnostics: ptr(%Diagnostics) }
 %ModuleEmitter = &type {
 	asset_count: i64, assets: ptr(%Backing), inputs: %Emission,
 	output: %Section, literals: %Section, next_literal: i64, needs_memmove: i1

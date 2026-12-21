@@ -86,7 +86,7 @@ define private i1 @pilot.shared(&ref %Pilot.Bindings ~bindings, &ref %Pilot.Defi
 }
 
 ; Release all four allocations even on an early failure in either path.
-define private i32 @pilot.reserve() {
+define internal i32 @pilot.reserve() {
 	~bindings: %Bindings = zeroinitializer
 	~defs: %Definitions = zeroinitializer
 	~sharedBindings: %Pilot.Bindings = zeroinitializer

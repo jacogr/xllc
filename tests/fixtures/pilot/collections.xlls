@@ -18,3 +18,8 @@ define internal i1 @array.append(&ref %Array(T) ~items, &ref T ~source) {
 define private i1 @pilot.push(&ref %Pilot.Bindings ~items, &ref %Binding ~source) {
 	&ret ~items.append(&~source)
 }
+
+; Supply this variant's operations to the shared checks.
+define i32 @main() {
+	&ret @pilot.run(@pilot.push, @array.append)
+}

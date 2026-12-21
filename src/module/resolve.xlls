@@ -1,6 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&include "access.xlls"
 &include "../context.xlls"
 &include "../diagnostics/diagnostic.xlls"
 &include "../lib/str.xlls"
@@ -47,6 +48,8 @@ define private i1 @resolve.count(&ref %Type.Parser ~parser, &ref %Module ~module
 
 ; Managed types and raw LLVM arrays require the same nonnegative scalar.
 define internal i1 @resolve.extent(&ref %Module ~module, &ref %Diagnostics ~items, i64 %id, %Span %site, &ref %Str ~out) {
+	; An extent names exactly one constant or member.
+	&try @access.literal(&~module, &~items, %site, %id)
 	&ref ~symbol: %Symbol = &~module/symbols/data[%id]
 	; Never interpret the authored byte expression as a decimal operand.
 	&if icmp eq ptr ~module/data[~symbol/decl]/literal[]/bytes, null {
@@ -218,6 +221,21 @@ define internal i1 @resolve.type(&ref %Type.Parser ~parser, &ref %Module ~module
 				&ret @diagnostics.error(~parser/diagnostics, ~typ/span, &s"unknown_named_type", &s"unknown named type", &s"declare the type in the module or define a local alias before this use")
 			}
 			&ret @diagnostics.error(~parser/diagnostics, ~typ/span, &s"unknown_named_type", &s"unknown named type", &s"declare this type in the module")
+		}
+		; Check only authored constructors, before erasing transparent aliases.
+		%spelling = @span.bytes(~parser/sources, ~typ/span)
+		%base = @lexical.local(%spelling)
+		; Generated identities may borrow unrelated or shorter spans.
+		&if icmp uge i64 %base/len, ~typ/llvm/len {
+			; The type arguments have their own individual spans.
+			&if @str.equal(@str.slice(%base, 0, ~typ/llvm/len), ~typ/llvm) {
+				~site: %Span = ~typ/span
+				~site/end = sub i64 ~site/end, &(sub i64 %base/len, ~typ/llvm/len)
+				; Preserve provider provenance independently of canonical equality.
+				&if icmp ne i64 %base/len, %spelling/len { ~typ/provider = ~site }
+				; Test the alias itself independently of its target.
+				&try @access.require(&~module, ~parser/diagnostics, ~site, ~typ/identity[]/decl, -1)
+			}
 		}
 		; Record the written constructor before erasure or transparent alias expansion.
 		&if icmp ne ptr ~module/usage/arena, null {

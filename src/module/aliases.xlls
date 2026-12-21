@@ -55,6 +55,8 @@ define internal i1 @alias.apply(&ref %Type.Parser ~parser, &ref %Module ~module,
 	~env/remaining = &Substitution.MaxNodes
 	; Rebuild dependent wrappers in the same arena as the written occurrence.
 	&try @substitution.apply(~parser/arena, ~parser/diagnostics, &~env, ~def/target, &~typ/canonical)
+	; A qualified alias supplies its own provider without mutating its target.
+	&try @type.provenance(~parser/arena, ~typ/provider, &~typ/canonical)
 	~typ/llvm = ~typ/canonical[]/llvm
 	~typ/has_variables = ~typ/canonical[]/has_variables
 	&ret true

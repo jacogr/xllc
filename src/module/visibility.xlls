@@ -4,12 +4,6 @@
 &include "../lib/bitrows.xlls"
 &include "candidates.xlls"
 
-; The authored candidate count is the fixed base of the literal symbol bits.
-; Neither emitted slots nor physical owners participate in this numbering.
-%Visibility = &type {
-	includes: %BitRows, reachable: %BitRows, visible: %BitRows, literal_offset: i64
-}
-
 ; Populate both graphs from active physical directives before closing either.
 define private i1 @visibility.graph(&ref %Visibility ~view, &ref %Sources ~files) {
 	~i: i64 = 0

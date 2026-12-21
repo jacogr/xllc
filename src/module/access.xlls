@@ -1,0 +1,106 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "visibility.xlls"
+&include "diagnostics.xlls"
+
+; Check the authored spelling independently of physical ownership and usage filters.
+define private i1 @access.check(&ref %Module ~module, &ref %Diagnostics ~items, %Span %site, i64 %id, i64 %symbol) {
+	&ref ~view: %Visibility = ~module/access/view
+	&ref ~decl: %Decl = @candidate.origin(&~module, %id)
+	; A namespace grants only the occurrence matched at this exact source location.
+	&if icmp eq i64 &(@module.selection(&~module, %site)), %id { &ret true }
+	~related: %Span = ~decl/name_span
+	; An enum selection grants one member, never its siblings.
+	&if icmp ne i64 %symbol, -1 {
+		; Compare against the literal range of the requesting file.
+		&if @visibility.symbol(&~view, %site/file, %symbol) { &ret true }
+		~related = ~module/symbols/data[%symbol]/name_span
+	} &elif @visibility.candidate(&~view, %site/file, %id) {
+		; Physical names can be mapped to another spelling. Explicit calls
+		; already resolved by their selected key bypass ordinary lookup.
+		&if icmp ne i8 ~decl/name/data[0], '@' { &ret true }
+		; Ordinary physical spellings require the declaration in the include closure.
+		&if @bitrows.test(&~view/includes, &(zext i32 %site/file to i64), &(zext i32 ~decl/full/file to i64)) { &ret true }
+	}
+	&ret @access.denied(&~items, %site, ~related, &~decl)
+}
+
+; Give a legal repair for the declaration's linkage at the original use.
+define internal i1 @access.denied(&ref %Diagnostics ~items, %Span %site, %Span %related, &ref %Decl ~decl) {
+	%linkage = @visibility.linkage(&~decl)
+	; A private name cannot cross even a direct include.
+	&if @str.equal(%linkage, &s"private") {
+		&ret @resolve.conflict(&~items, %site, %related, &s"private_access", &s"private name belongs to another file", &s"use a public operation or change the declaration linkage deliberately")
+	}
+	; Internal names require participation in the same include closure.
+	&if @str.equal(%linkage, &s"internal") {
+		&ret @resolve.conflict(&~items, %site, %related, &s"internal_access", &s"internal name outside the include closure", &s"include the declaring file with &include")
+	}
+	&ret @resolve.conflict(&~items, %site, %related, &s"missing_import", &s"name is unavailable in this file", &s"select the public export with &import or qualify it through its namespace")
+}
+
+; Save early contract uses in source traversal order. Body uses check immediately.
+define internal i1 @access.require(&ref %Module ~module, &ref %Diagnostics ~items, %Span %site, i64 %id, i64 %symbol) {
+	&ref ~access: %Access = &~module/access
+	; Isolated declaration tables have no cross-file composition.
+	&if icmp eq ptr ~access/arena, null { &ret true }
+	; Body resolution can also see dormant provider candidates.
+	&if icmp ne ptr ~access/view, null { &ret @access.check(&~module, &~items, %site, %id, %symbol) }
+	; During collection only ordinary names can be referenced by ID.
+	&if icmp eq i32 ~module/data[%id]/full/file, %site/file { &ret true }
+	~use: ptr(%AccessSite) = @arena.alloc(~access/arena, 1, &sizeof(%AccessSite))
+	; No incomplete entry may reach replay.
+	&try icmp ne ptr ~use, null
+	~use[]/site = %site
+	~use[]/id = %id
+	~use[]/symbol = %symbol
+	~use[]/next = null
+	; Start the queue with its first written name.
+	&if icmp eq ptr ~access/first, null { ~access/first = ~use } &else {
+		; Subsequent names follow the previous occurrence.
+		~access/last[]/next = ~use
+	}
+	~access/last = ~use
+	&ret true
+}
+
+; Resolve the member owner for linkage while retaining its exact symbol bit.
+define internal i1 @access.literal(&ref %Module ~module, &ref %Diagnostics ~items, %Span %site, i64 %symbol) {
+	&ret @access.require(&~module, &~items, %site, ~module/symbols/data[%symbol]/decl, %symbol)
+}
+
+; Publish requester rows only after selective and qualified imports are bound.
+define internal i1 @access.freeze(&ref %Module ~module, &ref %Diagnostics ~items, &ref %Visibility ~view) {
+	~module/access/view = &~view
+	~module/usage/visible = &~view/visible
+	~use: ptr(%AccessSite) = ~module/access/first
+	; Check each written header occurrence before any body is emitted.
+	&while icmp ne ptr ~use, null {
+		; Report the first failing use with its declaration.
+		&try @access.check(&~module, &~items, ~use[]/site, ~use[]/id, ~use[]/symbol)
+		~use = ~use[]/next
+	}
+	&ret true
+}
+
+; Resolve an unqualified physical name, retaining the best declaration for errors.
+define internal i1 @access.ordinary(&ref %Module ~module, &ref %Diagnostics ~items, %Span %site, %Str %word, &ref i64 ~id) {
+	%head = @module.lookup(&~module/names, %word)
+	~id = @candidate.usage(&~module, %site/file, %head)
+	; Unknown native names remain available to LLVM and shorthand diagnoses misses.
+	&if icmp eq i64 %head, -1 { &ret true }
+	; A provider-local extension can itself be a deferred prototype.
+	&if icmp eq i64 ~id, -1 {
+		~id = %head
+		; Prefer an included interface over unrelated deferred declarations.
+		&while icmp ne i64 ~id, -1 {
+			; The requester determines eligibility even in a shared provider.
+			&if @visibility.candidate(~module/access/view, %site/file, ~id) { &break }
+			~id = ~module/candidates/data[~id]/next
+		}
+		; Retain the first declaration for a missing import diagnostic.
+		&if icmp eq i64 ~id, -1 { ~id = %head }
+	}
+	&ret @access.require(&~module, &~items, %site, ~id, -1)
+}
