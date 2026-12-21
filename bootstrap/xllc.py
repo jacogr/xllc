@@ -824,6 +824,8 @@ class Function:
 		self.result = item["result"]
 		self.fallible = item["fallible"]
 		self.blocks = []
+		self.deferred = []
+		self.native_edge = False
 		self.open = True
 		self.counter = 0
 		self.ssa = {}
@@ -1476,9 +1478,24 @@ class Function:
 		# A compact body can end immediately after the final operand.
 		self.terminate(b"\n\tbr label %" + label)
 
+	def cleanup(self, mark=0):
+		"""Replay a suffix without consuming registrations needed by sibling paths."""
+		if len(self.deferred) == mark:
+			# Most exits have no cleanup work.
+			return
+		storage, ssa = self.storage, self.ssa
+		for site, bindings, types in reversed(self.deferred[mark:]):
+			# Restore addresses and annotations, leaving loads and index effects until now.
+			self.storage, self.ssa = bindings, types.copy()
+			self.body.append(b"\n\t")
+			self.call(site, standalone=True)
+			self.body.append(b"\n\t")
+		self.storage, self.ssa = storage, ssa
+
 	def continue_try(self, resume, failure):
 		"""Terminate the failure edge before resuming the original lexical scope."""
 		self.begin(failure)
+		self.cleanup()
 		self.terminate(b"ret i1 false")
 		self.begin(resume)
 
@@ -1496,7 +1513,8 @@ class Function:
 	def scope(self, text, group, loop=None):
 		"""Expand one arm or loop body with its own mutable binding lifetime."""
 		mark = len(self.storage)
-		self.blocks.append(loop)
+		pending = len(self.deferred)
+		self.blocks.append((loop, pending))
 		cursor = group.start + 1
 		for span in spans(text, cursor, group.stop - 1):
 			# Preserve comments between nested statements, even after a terminator.
@@ -1505,6 +1523,10 @@ class Function:
 			cursor = span.stop
 		self.body.append(text[cursor:group.stop - 1])
 		self.blocks.pop()
+		if self.open:
+			# Explicit exits have already unwound through their destination.
+			self.cleanup(pending)
+		del self.deferred[pending:]
 		while len(self.storage) > mark:
 			# Active names are unique, so later insertions belong to this scope.
 			self.storage.popitem()
@@ -1551,12 +1573,33 @@ class Function:
 		parts = pieces(text, 0, len(text))
 		op = text[parts[0]]
 		if len(parts) > 1 and text[parts[1]] == b":" and not op.startswith((b"%", b"~")):
-			# Preserve explicit native labels and reopen their blocks.
+			# A native label may introduce an incoming edge from outside this scope.
+			if self.deferred:
+				# Structured continuations use begin() and keep their cleanup marks.
+				raise ValueError("native label with pending &defer")
 			self.open = True
 		if not self.open:
 			# No source statement may follow a closed region without a continuation.
 			raise ValueError(f"statement after terminator: {text!r}")
-		if op == b"&if":
+		# An invoke or callbr may have a named result before the opcode.
+		edge = text[parts[2]] if len(parts) > 2 and text[parts[1]] == b"=" else op
+		if edge in (b"br", b"switch", b"indirectbr", b"invoke", b"callbr", b"catchswitch", b"catchret", b"cleanupret"):
+			# Leave cross-region validation to the native compiler.
+			self.native_edge = True
+		if self.deferred and (self.native_edge or op in (b"ret", b"resume", b"unreachable")):
+			# Native exits cannot silently bypass a reached cleanup.
+			raise ValueError("native transfer with pending &defer")
+		if op == b"&defer":
+			# Retain the call syntax without materializing any operand.
+			site = bare_call(text[parts[0].stop:].strip())
+			if not site:
+				# Blocks and control transfers cannot be replayed as ordinary calls.
+				raise ValueError("expected a direct or receiver call after &defer")
+			if self.native_edge:
+				# A preceding branch could skip the registration.
+				raise ValueError("native branch across &defer")
+			self.deferred.append((site, self.storage.copy(), self.ssa.copy()))
+		elif op == b"&if":
 			# All elif and else arms share the same logical statement.
 			self.conditional(text, parts)
 		elif op == b"&try":
@@ -1581,10 +1624,11 @@ class Function:
 			self.begin(exit_label)
 		elif op in (b"&break", b"&continue"):
 			# Conditional arms do not hide the nearest enclosing loop.
-			for loop in reversed(self.blocks):
+			for loop, pending in reversed(self.blocks):
 				# Only loop frames own break and continue targets.
 				if loop:
 					# Stop at the innermost matching frame.
+					self.cleanup(pending)
 					self.branch(loop[op])
 					break
 			else:
@@ -1595,6 +1639,7 @@ class Function:
 			if not self.fallible or len(parts) != 1:
 				# Ordinary functions and payload operands cannot use this exit.
 				raise ValueError("invalid &fail")
+			self.cleanup()
 			self.terminate(b"ret i1 false")
 		elif op == b"&ret" and self.fallible:
 			# Return propagation always stages its own payload before committing.
@@ -1609,6 +1654,7 @@ class Function:
 			elif rhs:
 				# Ordinary payloads have no additional status to unwrap.
 				value = self.materialize(rhs, expected=self.result)
+			self.cleanup()
 			if self.result.llvm != b"void":
 				# Successful false is stored as data before returning true status.
 				self.body.append(self.store((self.result, b"%xllc.out.0"), value) + b"\n\t")
@@ -1619,6 +1665,7 @@ class Function:
 			if len(parts) > 1:
 				# A void return needs no operand or temporary.
 				line += b" " + self.materialize(text[parts[1].start:], expected=self.result)
+			self.cleanup()
 			self.terminate(line)
 		elif op in (b"ret", b"unreachable", b"br"):
 			# Native terminators close their block after operand expansion.
@@ -1654,6 +1701,9 @@ class Function:
 		if cursor is None:
 			# Preserve empty bodies for LLVM to diagnose.
 			return source[body]
+		if self.open and self.deferred:
+			# The function body needs an explicit structured exit.
+			raise ValueError("missing &ret with pending &defer")
 		entry = self.allocations + self.initializers
 		entry.append(b"".join(self.body))
 		return header + b"\n\t".join(entry) + source[cursor:body.stop]
