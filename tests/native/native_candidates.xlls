@@ -1,0 +1,86 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../src/module/prepare.xlls"
+&include "../../src/module/candidates.xlls"
+
+; Verify the authored chains after a selected import has grown the output table.
+define private i1 @test.candidates(&ref %Context ~ctx) {
+	; The fixture includes one shared leaf and two providers under three aliases.
+	&try @module.prepare(&~ctx, &s"build/candidates/root.xlls")
+	&ref ~module: %Module = &~ctx/module
+	&ref ~rows: %Candidates = &~module/candidates
+	; Sixteen ordinary records precede one materialized import.
+	&try icmp eq i64 ~module/len, 17
+	; Seven distinct provider occurrences exclude shared and repeated visits.
+	&try icmp eq i64 ~rows/len, 23
+	; The literal retains its own symbol table and authored ID.
+	&try icmp eq i64 ~module/symbols/data[0]/decl, 0
+	; The first prototype still supplies ordinary semantic lookup.
+	&try icmp eq i64 &(@module.find(&~module, &s"@f")), 1
+	; A later definition owns the decoded LLVM name.
+	&try icmp eq i64 &(@module.lookup(&~module/physical, &s"@\22f\22")), 4
+	; A quoted prototype precedes the body in the chain.
+	&try icmp eq i64 ~rows/data[1]/next, 3
+	; The next link survives declaration reallocation.
+	&try icmp eq i64 ~rows/data[3]/next, 4
+	; The selected provider prototype follows the definition.
+	&try icmp eq i64 ~rows/data[4]/next, 19
+	; The declaration and definition retain separate semantic IDs.
+	&try icmp eq i64 ~module/data[3]/function[]/decl, 3
+	; Both declarations reuse the later body.
+	&try icmp eq i64 ~rows/data[1]/owner, 4
+	; The second prototype has the same owner.
+	&try icmp eq i64 ~rows/data[3]/owner, 4
+	; The qualified reference reuses the ordinary implementation.
+	&try icmp eq i64 ~rows/data[19]/owner, 4
+	; Storage definitions also precede external declarations in the owner index.
+	&try icmp eq i64 ~rows/data[2]/owner, 5
+	; An inactive provider must not displace a local definition.
+	&try icmp eq i64 ~rows/data[6]/owner, 6
+	; Both unused provider contracts remain in source order.
+	&try icmp eq i64 ~rows/data[6]/next, 16
+	; A second file owns a distinct occurrence of the same name.
+	&try icmp eq i64 ~rows/data[16]/next, 20
+	; The first incompatible unused prototype stays inactive.
+	&try icmp eq i64 ~rows/data[16]/owner, -1
+	; The other incompatible prototype also remains inactive.
+	&try icmp eq i64 ~rows/data[20]/owner, -1
+	; Private names never enter ordinary lookup.
+	&try icmp eq i64 &(@module.find(&~module, &s"@idle")), -1
+	; An unused external reserves no LLVM name.
+	&try icmp eq i64 &(@module.lookup(&~module/physical, &s"@idle")), -1
+	; The activated import is also invisible to unqualified calls.
+	&try icmp eq i64 &(@module.find(&~module, &s"@on")), -1
+	; The output slot and semantic ID are deliberately different.
+	&try icmp eq i64 ~module/data[16]/candidate, 18
+	; First use selects one header across compatible providers.
+	&try icmp eq i64 ~rows/data[22]/owner, 18
+	; The selected header is emitted after ordinary declarations.
+	&try icmp eq i64 ~rows/data[18]/emission, 16
+	%use = ~ctx/imports/tail[]/site
+	~key: %SiteKey
+	; The qualified @f site selects the provider contract.
+	&try icmp eq i64 &(@index.find(&~module/qualified, @module.site_key(&~key, %use))), 19
+	; The physical target of that site is the ordinary definition.
+	&try icmp eq ptr &(@module.target(&~module, %use)), &~module/data[4]
+	; The shared leaf appears once in the canonical chain.
+	&try icmp eq i64 ~rows/data[7]/next, -1
+	~row: ptr(%Registration) = ~ctx/imports/first
+	; Every registration still reaches its provider's own shared declaration.
+	&while icmp ne ptr ~row, null {
+		; The private table points back to the shared authored occurrence.
+		&try icmp eq i64 ~row[]/provider[]/module/data[0]/candidate, 7
+		~row = ~row[]/next
+	}
+	&ref ~inactive: %Decl = @candidate.origin(&~module, 16)
+	; The inactive candidate retains its own authored spelling after growth.
+	&ret @str.equal(@span.bytes(&~ctx/sources, ~inactive/name_span), &s"@\22taken\22")
+}
+
+; Release partial inventories on failure as well as a completely frozen graph.
+define i32 @main() {
+	~ctx: %Context = zeroinitializer
+	%ok = @test.candidates(&~ctx)
+	&ret @context.finish(&~ctx, &(select i1 %ok, i32 0, i32 1))
+}

@@ -2,6 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "catalogue.xlls"
+&include "../module/candidates.xlls"
 
 ; Resolve the development provider lazily. Quoted paths need no configuration.
 define private i1 @imports.directory(&ref %Context ~ctx, %Span %site) {
@@ -118,42 +119,82 @@ define private i1 @imports.accepts(&ref %Decl ~item, &ref %Function ~expected) {
 	&ret @resolve.same(&~fn, &~expected)
 }
 
+; Join each frozen provider in registration order, including unused exports.
+define private i1 @imports.index(&ref %Module ~module, &ref %Catalogue ~provider) {
+	; Repeated aliases share both the table and its local-to-candidate mapping.
+	&if ~provider/indexed { &ret true }
+	~i: i64 = 0
+	; Private declaration IDs continue to drive export and match lookup.
+	&while icmp ult i64 ~i, ~provider/module/len {
+		; Share physical occurrences across distinct provider roots.
+		&try @candidate.provider(&~module, &~provider/module/data[~i])
+		~i = add i64 ~i, 1
+	}
+	~provider/indexed = true
+	&ret true
+}
+
+; Materialize an active provider header without adding another authored candidate.
+define private i1 @imports.append(&ref %Context ~ctx, &ref %Decl ~source) {
+	&ref ~module: %Module = &~ctx/module
+	%id = ~module/len
+	&ref ~data: ptr = &~module/data
+	; Only the ordinary table can move. The provider is already frozen.
+	&try @array.reserve(&~data, &~module/cap, %id, 1, &sizeof(%Decl))
+	~fn: ptr(%Function) = @arena.alloc(&~ctx/arena, 1, &sizeof(%Function))
+	; The output slot needs its own module-local function ID.
+	&try icmp ne ptr ~fn, null
+	~fn[] = ~source/function[]
+	~fn[]/decl = %id
+	~module/data[%id] = ~source
+	~module/data[%id]/function = ~fn
+	~module/len = add i64 %id, 1
+	~module/imported = add i64 ~module/imported, 1
+	@lexical.prefix(~source/name, 1, &s".xllc", &~module/global_depth)
+	&ret true
+}
+
 ; Select one physical declaration per symbol, in qualified first-use order.
 define private i1 @imports.activate(&ref %Context ~ctx, &ref %Qualified ~use) {
-	&ref ~match: %Match = ~use/matches
-	&ref ~source: %Decl = &~match/registration[]/provider[]/module/data[~match/decl]
-	~id: i64 = @module.find(&~ctx/module, ~source/name)
-	; Append only symbols missing from the completed ordinary declaration table.
-	&if icmp eq i64 ~id, -1 {
-		~id = ~ctx/module/len
-		; Preserve catalogue header bytes and origin, with a module-local function ID.
-		&try @module.add(&~ctx/module, &~ctx/arena, &Decl::Function, ~source/name, ~source/name_span, ~source/full, ~source/header, zeroinitializer)
-		~ctx/module/data[~id]/function[] = ~source/function[]
-		~ctx/module/data[~id]/function[]/decl = ~id
-		~ctx/module/imported = add i64 ~ctx/module/imported, 1
-		; Generated globals must avoid selected physical names too.
-		@lexical.prefix(~source/name, 1, &s".xllc", &~ctx/module/global_depth)
+	&ref ~module: %Module = &~ctx/module
+	~match: ptr(%Match) = ~use/matches
+	&ref ~source: %Decl = &~match[]/registration[]/provider[]/module/data[~match[]/decl]
+	%owner = @index.find(&~module/physical, ~source/key)
+	~slot: i64
+	; Only a participating declaration can satisfy the selected interface.
+	&if icmp eq i64 %owner, -1 {
+		~slot = ~module/len
+		; Append in use order, independent of the order of inactive candidates.
+		&try @imports.append(&~ctx, &~source)
 	} &else {
-		~i: i64 = ~id
-		%ordinary = sub i64 ~ctx/module/len, ~ctx/module/imported
-		%limit = select i1 &(icmp ult i64 ~id, %ordinary), i64 %ordinary, i64 &(add i64 ~id, 1)
-		; Check later prototypes and definitions sharing the same decoded identity.
-		&while icmp ult i64 ~i, %limit {
-			&ref ~item: %Decl = &~ctx/module/data[~i]
-			%first = icmp eq i64 ~i, ~id
-			~i = add i64 ~i, 1
-			; A later occurrence refers back to the first indexed declaration.
-			&if or i1 %first, &(icmp eq i64 ~item/previous, ~id) {
-				; The conflicting module declaration and catalogue may be in different files.
-				&if !@imports.accepts(&~item, ~source/function) {
-					&ret @resolve.conflict(&~ctx/diagnostics, ~source/name_span, ~item/name_span, &s"conflicting_import", &s"incompatible imported symbol", &s"match the external function signature and linkage or choose a different physical symbol")
-				}
+		~slot = ~module/candidates/data[%owner]/emission
+		~i: i64 = @index.find(&~module/names, ~source/key)
+		; Retain the first incompatible active site in authored order.
+		&while icmp ne i64 ~i, -1 {
+			%id = ~i
+			~i = ~module/candidates/data[%id]/next
+			; Other providers can expose unrelated inactive interfaces.
+			&if icmp eq i64 ~module/candidates/data[%id]/owner, -1 { &continue }
+			&ref ~item: %Decl = @candidate.origin(&~module, %id)
+			; The conflicting declaration and catalogue can be in different files.
+			&if !@imports.accepts(&~item, ~source/function) {
+				&ret @resolve.conflict(&~ctx/diagnostics, ~source/name_span, ~item/name_span, &s"conflicting_import", &s"incompatible imported symbol", &s"match the external function signature and linkage or choose a different physical symbol")
 			}
 		}
 	}
+	; Every compatible contributor retains its own candidate and provider origin.
+	&while icmp ne ptr ~match, null {
+		%selected = ~match[]/registration[]/provider[]/module/data[~match[]/decl]/candidate
+		; Shared fragments and repeated requests may already be active.
+		&if icmp eq i64 ~module/candidates/data[%selected]/owner, -1 {
+			; Reuse the selected symbol without changing the source signature.
+			&try @candidate.claim(&~module, %selected, ~slot)
+		}
+		~match = ~match[]/next
+	}
 	~previous: i64
-	; Index the exact occurrence so a sibling can bind the same spelling differently.
-	&ret @index.insert(&~ctx/module/qualified, @module.site_key(&~use/location, ~use/site), ~id, &~previous)
+	; Preserve the selected semantic occurrence independently of its output slot.
+	&ret @index.insert(&~module/qualified, @module.site_key(&~use/location, ~use/site), ~source/candidate, &~previous)
 }
 
 ; Resolve after ordinary collection and before consumers enter pass two.
@@ -175,6 +216,8 @@ define internal i1 @imports.resolve(&ref %Context ~ctx) {
 		~row[]/provider = @catalogues.load(&~ctx, &~ctx/imports/cache, ~row[]/site, ~row[]/shipped, ~row[]/name, ~ctx/imports/directory)
 		; Provider failures already carry the physical diagnostic.
 		&try icmp ne ptr ~row[]/provider, null
+		; Record all authored candidates before resolving any qualified use.
+		&try @imports.index(&~ctx/module, ~row[]/provider)
 		~row = ~row[]/next
 	}
 	; A later lookup or link failure cannot invalidate the completed source walk.

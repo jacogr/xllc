@@ -146,7 +146,7 @@ define internal i1 @receiver.select(&ref %FunctionEmitter ~work, &ref %Type.Part
 	&if icmp eq ptr ~call/fn, null {
 		; Retain the conventional name across nested argument discovery.
 		&try @receiver.name(&~work, ~owner, ~receiver/operation, &~call/name)
-		~call/fn = @module.local_function(~work/inputs/module, ~call/name)
+		~call/fn = @module.find_function(~work/inputs/module, ~call/name)
 	} &elif !~call/fn[]/method {
 		; The selected declaration carries the physical LLVM symbol.
 		~call/name = ~work/inputs/module[]/data[~call/fn[]/decl]/name

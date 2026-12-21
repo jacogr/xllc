@@ -1,0 +1,113 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "module.xlls"
+&include "../lib/array.xlls"
+&include "../lib/index.xlls"
+
+; Recover the authored occurrence independently of any selected LLVM owner.
+define internal ptr(%Decl) @candidate.origin(&ref %Module ~module, i64 %id) {
+	%origin = ~module/candidates/data[%id]/origin
+	; Ordinary declarations can move as selected imports extend the output.
+	&if icmp eq ptr %origin, null { &ret &~module/data[%id] }
+	&ret %origin
+}
+
+; Each head tracks its tail so arbitrarily many prototypes append in order.
+define private i1 @candidate.append(&ref %Candidates ~rows, i64 %head, ptr(%Decl) %origin) {
+	%id = ~rows/len
+	&ref ~data: ptr = &~rows/data
+	; Do not retain a row pointer across growth.
+	&try @array.reserve(&~data, &~rows/cap, %id, 1, &sizeof(%Candidate))
+	~rows/data[%id]/origin = %origin
+	~rows/data[%id]/next = -1
+	~rows/data[%id]/tail = %id
+	~rows/data[%id]/owner = -1
+	~rows/data[%id]/emission = -1
+	; The name index already points at the first occurrence.
+	&if icmp ne i64 %head, -1 {
+		%last = ~rows/data[%head]/tail
+		~rows/data[%last]/next = %id
+		~rows/data[%head]/tail = %id
+	}
+	~rows/len = add i64 %id, 1
+	&ret true
+}
+
+; Preserve provider membership on each private record while sharing a single
+; candidate for a declaration included by several roots or the ordinary module.
+define internal i1 @candidate.provider(&ref %Module ~module, &ref %Decl ~item) {
+	%id = ~module/candidates/len
+	~head: i64
+	; A fresh name may be inactive and must reserve no LLVM symbol.
+	&try @index.insert(&~module/names, ~item/key, %id, &~head)
+	~i: i64 = ~head
+	; Compare source locations only among occurrences of the same decoded name.
+	&while icmp ne i64 ~i, -1 {
+		&ref ~other: %Decl = @candidate.origin(&~module, ~i)
+		; Canonical file ID and start identify the same authored declaration.
+		&if and i1 &(icmp eq i32 ~other/full/file, ~item/full/file), &(icmp eq i64 ~other/full/start, ~item/full/start) {
+			~item/candidate = ~i
+			&ret true
+		}
+		~i = ~module/candidates/data[~i]/next
+	}
+	; Only frozen private tables supply stable declaration addresses.
+	&try @candidate.append(&~module/candidates, ~head, &~item)
+	~item/candidate = %id
+	&ret true
+}
+
+; Select the first claimant for a physical name without changing semantic IDs.
+define internal i1 @candidate.claim(&ref %Module ~module, i64 %id, i64 %emission) {
+	&ref ~item: %Decl = @candidate.origin(&~module, %id)
+	~prior: i64
+	; The owner index contains only participating LLVM names.
+	&try @index.insert(&~module/physical, ~item/key, %id, &~prior)
+	&ref ~row: %Candidate = &~module/candidates/data[%id]
+	~row/owner = select i1 &(icmp eq i64 ~prior, -1), i64 %id, i64 ~prior
+	; A reused occurrence reaches the output through its canonical owner.
+	&if icmp eq i64 ~row/owner, %id { ~row/emission = %emission }
+	&ret true
+}
+
+; Preserve the authored prefix and register definitions before any external
+; prototype. Non-symbol declarations stay in the inventory for semantic lookup.
+define internal i1 @candidate.ordinary(&ref %Module ~module) {
+	~i: i64 = 0
+	; Resolution already checked collisions in source order for diagnostics.
+	&while icmp ult i64 ~i, ~module/len {
+		&ref ~item: %Decl = &~module/data[~i]
+		%id = ~i
+		~i = add i64 ~i, 1
+		; Ordinary IDs remain stable across growth of either array.
+		&try @candidate.append(&~module/candidates, ~item/previous, null)
+		; A function prototype must yield to a later definition.
+		&if icmp eq i32 ~item/kind, &Decl::Function {
+			; The external pass handles bodyless signatures.
+			&if !~item/function[]/definition { &continue }
+		} &elif icmp eq i32 ~item/kind, &Decl::Global {
+			; Reserve known storage definitions, aliases and indirect functions.
+			&if icmp ne i32 ~item/global[]/status, &GlobalStatus::Definition { &continue }
+		} &else {
+			; Other namespaces cannot own an LLVM global symbol.
+			&continue
+		}
+		; A definition owns its original output slot.
+		&try @candidate.claim(&~module, %id, %id)
+	}
+	~i = 0
+	; Every remaining ordinary external participates in original order.
+	&while icmp ult i64 ~i, ~module/len {
+		%external = ~i
+		~i = add i64 ~i, 1
+		%kind = ~module/data[%external]/kind
+		; Only functions and storage share this namespace.
+		&if and i1 &(icmp ne i32 %kind, &Decl::Function), &(icmp ne i32 %kind, &Decl::Global) { &continue }
+		; Definitions already reserved their symbols.
+		&if icmp ne i64 ~module/candidates/data[%external]/owner, -1 { &continue }
+		; Only the first unclaimed external supplies a physical slot.
+		&try @candidate.claim(&~module, %external, %external)
+	}
+	&ret true
+}

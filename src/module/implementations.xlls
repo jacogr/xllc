@@ -75,7 +75,7 @@ define private ptr(%Function) @impl.convention(&ref %Type.Parser ~parser, &ref %
 	&if !@buffer.append_byte(&~parser/scratch, '.') { &ret null }
 	; A partial name cannot select a target.
 	&if !@buffer.append(&~parser/scratch, %operation) { &ret null }
-	&ret @module.local_function(&~module, @buffer.view(&~parser/scratch))
+	&ret @module.find_function(&~module, @buffer.view(&~parser/scratch))
 }
 
 ; Resolve overrides independently of source order. Never retry a bad override.
@@ -101,7 +101,7 @@ define private i1 @impl.overrides(&ref %Type.Parser ~parser, &ref %Module ~modul
 			&ret @resolve.conflict(~parser/diagnostics, ~site, ~entry/site, &s"duplicate_override", &s"duplicate override", &s"keep one override per operation")
 		}
 		~entry/site = ~site
-		~entry/target = @module.local_function(&~module, @span.bytes(~parser/sources, ~parts/last))
+		~entry/target = @module.find_function(&~module, @span.bytes(~parser/sources, ~parts/last))
 		; A missing override is never permission to use a conventional method.
 		&if icmp eq ptr ~entry/target, null { &break }
 	}

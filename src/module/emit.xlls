@@ -861,8 +861,8 @@ define internal i1 @emit.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 	}
 	; Only committed copies require an intrinsic declaration.
 	&if ~out/needs_memmove {
-		; The decoded module index also covers quoted and later native declarations.
-		&if icmp eq ptr &(@module.find_function(&~ctx/module, &s"@llvm.memmove.p0.p0.i64")), null {
+		; Selected imports and ordinary declarations both reserve the physical name.
+		&if icmp eq i64 &(@module.lookup(&~ctx/module/physical, &s"@llvm.memmove.p0.p0.i64")), -1 {
 			; A leading newline keeps a trailing source comment from hiding the declaration.
 			&try @section.synthetic(&~out/output, &s"\0Adeclare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1 immarg)\0A")
 		}

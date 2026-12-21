@@ -36,7 +36,7 @@
 	trait: ptr(%Trait), implementation: i1, scope: ptr(%Generics),
 	kind: i32, name: %Str, name_span: %Span, full: %Span, header: %Span, body: %Span,
 	function: ptr(%Function), type_def: ptr(%TypeDef), literal: ptr(%Literal), global: ptr(%Global),
-	previous: i64
+	key: %Str, previous: i64, candidate: i64
 }
 
 ; Preserve the source occurrence separately from the computed operand spelling.
@@ -45,7 +45,13 @@
 	span: %Span, name_span: %Span, previous: i64
 }
 %Symbols = &type { data: ptr(%Symbol), len: i64, cap: i64, keys: %Index }
+; Ordinary candidate IDs equal their authored declaration IDs. Only provider
+; rows borrow a frozen declaration. No pointer into the growing module survives.
+; Owner is a candidate ID, emission is a slot in the ordinary output inventory.
+%Candidate = &type { origin: ptr(%Decl), next: i64, tail: i64, owner: i64, emission: i64 }
+%Candidates = &type { data: ptr(%Candidate), len: i64, cap: i64 }
 %Module = &type {
+	candidates: %Candidates, physical: %Index,
 	data: ptr(%Decl), len: i64, cap: i64, names: %Index,
 	implementations: ptr(%Impl), destroyers: ptr(%Function), qualified: %Index, imported: i64, requests: %Index, inline_count: i64, symbols: %Symbols, global_depth: i64, resolved: i1
 }
@@ -61,7 +67,8 @@ define internal %Str @module.site_key(&ref %SiteKey ~key, %Span %site) {
 	&ret ~bytes
 }
 
-; A qualified operand selects its physical declaration by original source location.
+; A qualified site selects a semantic candidate, even when another occurrence
+; supplies its physical symbol. Resolve the output slot only for physical uses.
 define internal ptr(%Decl) @module.target(&ref %Module ~module, %Span %site) {
 	; Most modules have no qualified references.
 	&if icmp eq i64 ~module/qualified/len, 0 { &ret null }
@@ -69,7 +76,9 @@ define internal ptr(%Decl) @module.target(&ref %Module ~module, %Span %site) {
 	%id = @index.find(&~module/qualified, @module.site_key(&~key, %site))
 	; An ordinary identifier never inherits a namespace through its spelling.
 	&if icmp eq i64 %id, -1 { &ret null }
-	&ret &~module/data[%id]
+	%owner = ~module/candidates/data[%id]/owner
+	%slot = ~module/candidates/data[%owner]/emission
+	&ret &~module/data[%slot]
 }
 
 ; Recover the global sigil for a resolved call or address after grouping tokens.
@@ -128,14 +137,23 @@ define internal i1 @module.key(&ref %Arena ~arena, %Str ~name, &ref %Str ~key) {
 }
 
 ; Lookup owns temporary decoded bytes only until the index returns an ID.
-define internal i64 @module.find(&ref %Module ~module, %Str %name) {
+define internal i64 @module.lookup(&ref %Index ~index, %Str %name) {
 	~scratch: %Arena = zeroinitializer
 	~key: %Str
 	~id: i64 = -1
 	; An invalid spelling cannot select another declaration.
-	&if @module.key(&~scratch, %name, &~key) { ~id = @index.find(&~module/names, ~key) }
+	&if @module.key(&~scratch, %name, &~key) { ~id = @index.find(&~index, ~key) }
 	@arena.destroy(&~scratch)
 	&ret ~id
+}
+
+; Ordinary lookup stops at the authored prefix. Provider-only heads are never
+; local declarations, even when their numeric ID matches an imported output slot.
+define internal i64 @module.find(&ref %Module ~module, %Str %name) {
+	%id = @module.lookup(&~module/names, %name)
+	; The ordinary prefix precedes every provider in the candidate inventory.
+	&if icmp uge i64 %id, &(sub i64 ~module/len, ~module/imported) { &ret -1 }
+	&ret %id
 }
 
 ; A global can share the same sigil but carries no function record.
@@ -146,16 +164,6 @@ define internal ptr(%Function) @module.find_function(&ref %Module ~module, %Str 
 	; A global can occupy the same indexed namespace.
 	&if icmp ne i32 ~module/data[%id]/kind, &Decl::Function { &ret null }
 	&ret ~module/data[%id]/function
-}
-
-; Direct and receiver shorthand cannot discover a private import by physical name.
-define internal ptr(%Function) @module.local_function(&ref %Module ~module, %Str %name) {
-	~fn: ptr(%Function) = @module.find_function(&~module, %name)
-	; An ordinary name may be missing or may designate storage.
-	&if icmp eq ptr ~fn, null { &ret null }
-	; The appended suffix belongs exclusively to qualified sites.
-	&if icmp uge i64 ~fn[]/decl, &(sub i64 ~module/len, ~module/imported) { &ret null }
-	&ret ~fn
 }
 
 ; Return a stable named definition only for a matching type occurrence.
@@ -244,11 +252,11 @@ define internal i1 @module.add(&ref %Module ~module, &ref %Arena ~arena, i32 %ki
 		~item/literal[]/decl = ~module/len
 		~item/literal[]/first = ~module/symbols/len
 	}
-	~key: %Str
+	~item/candidate = ~module/len
 	; The index borrows stable decoded bytes while the record keeps the source.
-	&try @module.key(&~arena, %name, &~key)
+	&try @module.key(&~arena, %name, &~item/key)
 	; Keep conflicts for resolution without replacing the first occurrence.
-	&try @index.insert(&~module/names, ~key, ~module/len, &~item/previous)
+	&try @index.insert(&~module/names, ~item/key, ~module/len, &~item/previous)
 	~module/data[~module/len] = ~item
 	~module/len = add i64 ~module/len, 1
 	&ret true
@@ -258,6 +266,8 @@ define internal i1 @module.add(&ref %Module ~module, &ref %Arena ~arena, i32 %ki
 define internal void @module.destroy(&ref %Module ~module) {
 	@index.destroy(&~module/qualified)
 	@index.destroy(&~module/requests)
+	@index.destroy(&~module/physical)
+	@free(~module/candidates/data)
 	@index.destroy(&~module/names)
 	@index.destroy(&~module/symbols/keys)
 	@free(~module/data)

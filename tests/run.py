@@ -2148,6 +2148,26 @@ def native_types():
 			sys.exit(f"native_types: unexpected result for {fields!r}: {result}")
 
 
+def native_candidates():
+	"""Keep ordinary, inactive and emitting occurrence IDs separate across growth."""
+	base = build / "candidates"
+	base.mkdir(exist_ok=True)
+	root = base / "root.xlls"
+	(base / "shared.ll").write_text("declare void @common()\n")
+	(base / "a.xlls").write_text('&include "shared.ll"\ndeclare void @"taken"()\n'
+		'declare void @idle()\ndeclare void @on()\ndeclare void @f()\n')
+	(base / "b.xlls").write_text('&include "./shared.ll"\ndeclare i64 @taken()\n'
+		'declare i64 @idle()\ndeclare void @"on"()\n')
+	# Fill sixteen ordinary slots so the imported header forces a reallocation.
+	root.write_text('&const Value = 1\ndeclare void @f()\n@g = external global i8\n'
+		'declare void @"\\66"()\ndefine void @f() { ret void }\n@g = global i8 1\n'
+		'define i32 @taken() { ret i32 0 }\n&include "shared.ll"\n'
+		'@hook = global ptr ns::@on\n@ref = global ptr ns::@f\n'
+		+ "".join(f"declare void @extra{i}()\n" for i in range(6))
+		+ '&import "a.xlls" as ns\n&import "./a.xlls" as again\n&import "b.xlls" as ns\n')
+	run_example("native_candidates", 0, "tests/native", stderr=b"")
+
+
 def native_resolve():
 	"""Resolve complete module interfaces while leaving body expressions opaque."""
 	(build / "resolve.xlls").write_text(
@@ -2211,6 +2231,11 @@ def native_resolve():
 		("%A = &type {}", "%A = &type {}", "duplicate_type_definition", "duplicate type definition", 1, 1),
 		("&enum Size { Count }", "&const Size.Count = 2", "duplicate_symbolic_key", "duplicate symbolic key", 14, 8),
 		("&const Size.Count = 2", "&enum Size { Count }", "duplicate_symbolic_key", "duplicate symbolic key", 8, 14),
+		# Intervening aliases must not replace the first body or cross-kind diagnostic site.
+		('define void @f(i8 ~x) {}\ndeclare void @"\\66"(i8)', 'define void @"f"(i8 ~y) {}',
+			"duplicate_function_definition", "duplicate function definition", 13, 13),
+		('declare void @"f"()\ndeclare void @f()', '@"\\66" = global i8 1',
+			"conflicting_global_and_function", "conflicting global and function", 14, 1),
 		("define void @f(i8 ~x) {}", "define void @f(i8 ~y) {}", "duplicate_function_definition", "duplicate function definition", 13, 13),
 	):
 		# Put the prior declaration in another file to catch stale file IDs.
@@ -8668,7 +8693,7 @@ def main():
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
 			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_bitrows, native_index, native_edges, native_include, native_module,
-			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
+			native_types, native_functions, native_candidates, native_resolve, native_inspect, native_inspect_json, native_expand,
 			native_expand_module, native_record_order, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_defer, native_owned_bindings, native_owner_moves, native_owner_parameters, native_owner_slots, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
