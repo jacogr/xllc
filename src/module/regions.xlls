@@ -60,7 +60,7 @@ define private i1 @region.conflict(&ref %FunctionEmitter ~work, &ref %Target ~fi
 	&unpack %location
 	~work.scratch.len = 0
 	; Keep the jump and destination excerpts available alongside the boundary.
-	&try @buffer.append(&~work.scratch, &s"keep both ends in the same scope and on the same side of the binding or arm at line ")
+	&try @buffer.append(&~work.scratch, &s"keep both ends in the same scope and on the same side of the binding, cleanup or arm at line ")
 	; Report the original boundary even after restoring the parent.
 	&try @buffer.append_decimal(&~work.scratch, %location.line)
 	&ret @flow.error(&~work, ~site, ~other, ~note, &s"native_region_mismatch", &s"native jump crosses a lexical boundary", @buffer.view(&~work.scratch))

@@ -28,6 +28,7 @@ define private i1 @loop.expand(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 		&ret @diagnostics.error(~scan.diagnostics, ~op, &s"unexpected_loop_suffix", &s"unexpected text after loop body", &s"start the next statement on a new line")
 	}
 	~targets: %Loop
+	~targets.cleanup = ~work.cleanup
 	~entry: %Str
 	; The preheader, continue and fallthrough edge share the same header.
 	&try @name.label(&~work, &~targets.header)
@@ -63,6 +64,8 @@ define private i1 @loop.transfer(&ref %FunctionEmitter ~work, ptr(%Loop) ~loop, 
 	&if icmp eq ptr ~loop, null {
 		&ret @diagnostics.error(~work.inputs.diagnostics, ~op, &s"outside_loop", &s"loop transfer outside a loop", &s"use &break or &continue inside an enclosing &while body")
 	}
+	; Both transfers leave this iteration but retain the outer registrations.
+	&try @cleanup.exit(&~work, ~loop[].cleanup)
 	; Only break bypasses the next condition evaluation.
 	&if %exit { &ret @block.jump(&~work, ~loop[].exit, ~site) }
 	&ret @block.jump(&~work, ~loop[].header, ~site)
@@ -124,6 +127,8 @@ define private i1 @control.resume(&ref %FunctionEmitter ~work, %Span %site, %Spa
 	@flow.split(&~work.flow, ~op)
 	; Keep the failure return separate from the successful continuation.
 	&try @block.label(&~work, ~failure, ~op)
+	; Failure leaves the function even inside a nested argument or a loop.
+	&try @cleanup.exit(&~work, null)
 	; A failed condition always returns the same boolean value.
 	&try @section.generated(&~work.body, &s"ret i1 false", %site)
 	@block.close(&~work, %site)
@@ -133,6 +138,8 @@ define private i1 @control.resume(&ref %FunctionEmitter ~work, %Span %site, %Spa
 ; Only constructs that recursively enter another scope consume nesting depth.
 define internal i1 @control.statement(&ref %FunctionEmitter ~work, %Span %site, %Span %op, ptr(%Loop) %loop) {
 	%word = @span.bytes(~work.inputs.sources, %op)
+	; Registration changes lexical state without running the saved operand.
+	&if @str.equal(%word, &s"&defer") { &ret @cleanup.register(&~work, %site, %op) }
 	; A guard only splits the current block.
 	&if @str.equal(%word, &s"&try") { &ret @control.propagate(&~work, %site, %op) }
 	%exit = @str.equal(%word, &s"&break")

@@ -850,6 +850,8 @@ define internal i1 @call.negative(&ref %FunctionEmitter ~work, %Span %site, %Spa
 	&if icmp ne i64 ~extra.end, 0 {
 		&ret @call.error(&~work, ~extra, ~work.fn[].return_span, &s"unexpected_return_value", &s"negative exit takes no value", &s"remove the operand or use &ret value to publish success")
 	}
+	; A negative exit runs cleanup without publishing a value.
+	&try @cleanup.exit(&~work, null)
 	&ret @section.generated(&~work.body, &s"ret i1 false", %site)
 }
 
@@ -874,12 +876,16 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 			&try @type.parts(&~parser, ~rhs, &~parts)
 			; A forwarded value cannot be discarded by a void result.
 			&try @call.expand(&~work, &~parts, ~rhs, null, zeroinitializer, true, &~ignored, null)
+			; Forwarded failure already cleaned up on its own edge.
+			&try @cleanup.exit(&~work, null)
 			&ret @section.generated(&~work.body, &s"ret i1 true", ~site)
 		}
 		; Diagnose surplus operands even if the operand is itself a void call.
 		&if icmp ne i64 ~rhs.end, 0 {
 			&ret @call.error(&~work, ~site, ~result.span, &s"unexpected_return_value", &s"void function cannot return a value", &s"use &ret alone")
 		}
+		; Both void conventions finish cleanup before returning.
+		&try @cleanup.exit(&~work, null)
 		; Fallible void has a status bit but no hidden output.
 		&if %status { &ret @section.generated(&~work.body, &s"ret i1 true", ~site) }
 		&ret @section.generated(&~work.body, &s"ret void", ~site)
@@ -898,6 +904,8 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 		&try @erased.source(&~work, ~rhs, @type.canonical(&~result), &~source)
 		; The caller supplied the output, so no additional local is needed.
 		&try @erased.copy(&~work, &~target, &~source, ~rhs, ~site)
+		; Preserve the erased bytes before cleanup can mutate their source.
+		&try @cleanup.exit(&~work, null)
 		; The output is now complete for either return convention.
 		&if %status { &ret @section.generated(&~work.body, &s"\0A\09ret i1 true", ~site) }
 		&ret @section.generated(&~work.body, &s"\0A\09ret void", ~site)
@@ -913,8 +921,12 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 	&if %status {
 		; A false boolean payload is distinct from the following success bit.
 		&try @storage.store(&~work, &~target, ~value.value, ~rhs)
+		; The hidden output now owns the captured payload.
+		&try @cleanup.exit(&~work, null)
 		&ret @section.generated(&~work.body, &s"\0A\09ret i1 true", ~site)
 	}
+	; The direct SSA value survives mutations by cleanup.
+	&try @cleanup.exit(&~work, null)
 	; Keep the generated opcode associated with the whole return.
 	&try @section.generated(&~work.body, &s"ret ", ~site)
 	; The function signature alone determines the LLVM return type.
