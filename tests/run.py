@@ -1827,6 +1827,10 @@ def native_catalogue():
 				("declare i32 @x([2 x &type(i32)])", "unsupported_catalogue_declaration", "1:21", None),
 				("declare { &typeof(%x) } @x()", "unsupported_catalogue_declaration", "1:11", None),
 				("declare internal void @x()", "unsupported_catalogue_declaration", "1:1", None),
+				("declare ptr(&in i8) @x()", "unsupported_catalogue_declaration", "1:1", None),
+				("declare ptr(i8) @x(&ref i8)", "unsupported_catalogue_declaration", "1:1", None),
+				("declare ptr(i8) @x(ptr, ...)", "unsupported_catalogue_declaration", "1:1", None),
+				("declare ptr(i8) @x(ptr nonnull)", "unsupported_catalogue_declaration", "1:1", None),
 				("declare void @x(...) nounwind", "unsupported_catalogue_declaration", "1:1", None),
 				("@g = global i32 0", "invalid_catalogue_item", "1:1", None),
 				("ret void", "invalid_catalogue_item", "1:1", None),
@@ -2244,19 +2248,17 @@ def native_candidates():
 
 
 def native_external_views():
-	"""Check independent external views while catalogue headers remain native."""
+	"""Check independent external views through the native activation hook."""
 	base = build / "external-views"
 	base.mkdir(exist_ok=True)
-	# Distinct providers share a single opaque physical prototype.
-	for name in ("bytes", "words"):
-		(base / f"{name}.ll").write_text("declare ptr @convert(ptr, i32)\n")
+	(base / "bytes.ll").write_text("declare ptr(ptr(i8)) @convert(ptr(ptr(i8)), i32)\ndeclare void @idle()\n")
+	(base / "words.ll").write_text("declare ptr(ptr(i32)) @convert(ptr(ptr(i32)), i32)\n")
 	(base / "root.xlls").write_text("""&import "bytes.ll" as bytes
 &import "words.ll" as words
 %R = &type { n: i32 }
 &builtin destroy
 declare void @drop(&ref %R)
-declare ptr(ptr(i8)) @bytes(ptr(ptr(i8)), i32)
-declare ptr(ptr(i32)) @words(ptr(ptr(i32)), i32)
+declare ptr @opaque(ptr, i32)
 define void @use(ptr(ptr(i8)) %a, ptr(ptr(i32)) %b) {
   %byteResult = bytes::@convert(%a, 1)
   %wordResult = words::@convert(%b, 2)
@@ -2282,6 +2284,87 @@ declare ptr @aggregate({ ptr }, i32)
 define ptr @body(ptr %x, i32 %n) { ret ptr %x }
 """)
 	run_example("native_external_views", 0, "tests/native", stderr=b"")
+
+
+def native_physical():
+	"""Assemble independent views, reused definitions and address-only imports."""
+	driver = build / "xllc"
+	with tempfile.TemporaryDirectory(dir=build, prefix="physical ") as folder:
+		work = Path(folder).resolve()
+		root = work / "root.xlls"
+		first = work / "first.ll"
+		second = work / "second.ll"
+		idle = work / "idle.ll"
+		first.write_text("declare ptr(ptr(i8)) @convert(ptr(ptr(i8)))\n")
+		second.write_text('declare ptr(ptr(i32)) @"convert"(ptr(ptr(i32)))\n')
+		idle.write_text("declare i64 @convert(i64)\n")
+		imports = '&import "first.ll" as a\n&import "second.ll" as b\n&import "idle.ll" as idle\n'
+
+		def assemble(source):
+			"""Check the exact expansion that LLVM receives before inspecting its bytes."""
+			root.write_text(source)
+			ir = subprocess.check_output([driver, "expand", root], timeout=15)
+			subprocess.run([llvm / "llvm-as", "-o", work / "out.bc"], input=ir, check=True, timeout=15)
+			return ir
+
+		body = """define void @use(ptr(ptr(i8)) %p, ptr(ptr(i32)) %q) {
+  %a = a::@convert(%p)
+  %b = b::@convert(%q)
+  ~byte: i8 = %a[][]
+  ~word: i32 = %b[][]
+  ret void
+}
+"""
+		# The first active address chooses the physical spelling in either order.
+		for alias, symbol in (("a", "@convert"), ("b", '@"convert"')):
+			callback = f"@cb = global ptr {alias}::@convert\n"
+			ir = assemble(imports + callback + body)
+			# The third provider has an incompatible but unused prototype.
+			if (ir.count(b"declare ") != 1 or f"declare ptr {symbol}(ptr)".encode() not in ir
+					or f"@cb = global ptr {symbol}".encode() not in ir or ir.count(f"call ptr {symbol}(".encode()) != 2
+					or b"load i8," not in ir or b"load i32," not in ir):
+				sys.exit(f"native_physical: lost owner or selected type {ir!r}")
+		# Activating the competitor from an initializer must identify all three sites.
+		root.write_text(imports + "@cb = global ptr a::@convert\n@bad = constant ptr idle::@convert\n")
+		doc = inspect_json(root, 1)
+		error, = doc["diagnostics"]
+		facts = error["data"]
+		# Source ranges belong to the invoking file even with private provider tables.
+		if (error["code"] != "conflicting_import" or error["location"]["path"] != str(idle)
+				or error["related"]["location"]["path"] != str(first)
+				or facts["activation_path"] != str(root)
+				or root.read_bytes()[facts["activation_start"]:facts["activation_end"]] != b"idle::@convert"):
+			sys.exit(f"native_physical: conflict provenance {error}")
+		# Identical exposed spellings in one namespace still require exact types.
+		root.write_text(imports.replace("as b", "as a") + "@cb = global ptr a::@convert\n")
+		if inspect_json(root, 1)["diagnostics"][0]["code"] != "ambiguous_import":
+			# Physical compatibility cannot resolve a source ambiguity.
+			sys.exit("native_physical: ambiguous typed namespace accepted")
+		# Root-included declarations participate even without qualified operands.
+		raw_decl = "declare ptr @convert(ptr)\n"
+		ir = assemble(imports + raw_decl + raw_decl + body)
+		# Both typed calls must reuse the one opaque prototype in source order.
+		if ir.count(b"declare ") != 1 or raw_decl.encode() not in ir:
+			sys.exit(f"native_physical: duplicate ordinary prototype {ir!r}")
+		# Both included prototypes must yield to the exact definition, preserving trivia.
+		prototype = 'declare ptr(ptr(i8)) @"convert"(ptr(ptr(i8))) ; keep\n'
+		(work / "included.ll").write_text(prototype)
+		definition = "define ptr(ptr(i8)) @convert(ptr(ptr(i8)) %x) { ret ptr %x }\n"
+		source = imports + '&include "included.ll"\n' + prototype + "@cb = global ptr a::@convert\n" + definition
+		ir = assemble(source)
+		# One body supplies every callback and neither prototype survives.
+		if b"declare " in ir or ir.count(b"; keep") != 2 or ir.count(b"define ptr @convert(") != 1:
+			sys.exit(f"native_physical: definition reuse {ir!r}")
+		# Even an ABI-compatible definition must agree before erasing annotations.
+		root.write_text(source.replace("a::@convert", "b::@convert"))
+		if inspect_json(root, 1)["diagnostics"][0]["code"] != "conflicting_import":
+			# A matching declaration cannot mask a conflicting definition.
+			sys.exit("native_physical: accepted mismatched implementation")
+		# Opaque attributes and native operands must survive unchanged.
+		raw = "declare fastcc i32 @native(i32 signext)\n@hook = constant ptr @native\n"
+		if assemble(raw) != raw.encode():
+			# A native-only module needs no generated suffix.
+			sys.exit("native_physical: changed raw LLVM")
 
 
 def native_resolve():
@@ -8810,7 +8893,7 @@ def main():
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
 			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_bitrows, native_index, native_edges, native_include, native_module,
-			native_types, native_functions, native_candidates, native_visibility, native_external_views, native_resolve, native_inspect, native_inspect_json, native_expand,
+			native_types, native_functions, native_candidates, native_visibility, native_external_views, native_physical, native_resolve, native_inspect, native_inspect_json, native_expand,
 			native_expand_module, native_record_order, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_defer, native_owned_bindings, native_owner_moves, native_owner_parameters, native_owner_slots, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.

@@ -52,7 +52,7 @@ define private i1 @catalogue.fragment(&ref %Context ~ctx, &ref %Scanner ~scan, &
 			&try @scanner.step(&~scan, false, &~head/full, &~token)
 			; Complete the current item before reading another statement.
 			&if icmp eq i32 ~token/kind, &Token::Eof { &break }
-			; Imported headers are copied verbatim. Check every nesting level
+			; Only pointer annotations may be lowered. Check every nesting level
 			; before pending type substitutions can escape the catalogue.
 			&if @type.marker(@span.bytes(&~ctx/sources, ~token/span)) {
 				&ret @diagnostics.error(&~ctx/diagnostics, ~token/span, &s"unsupported_catalogue_declaration", &s"type marker in catalogue declaration", &s"write the native LLVM type directly in the external declaration")
@@ -105,8 +105,12 @@ define private i1 @catalogue.fragment(&ref %Context ~ctx, &ref %Scanner ~scan, &
 			&ret @diagnostics.error(&~ctx/diagnostics, ~decl/name_span, &s"unnamed_catalogue_function", &s"unnamed catalogue function", &s"use a nonempty named external symbol")
 		}
 		%external = @str.equal(~fn/linkage, &s"external")
-		; Only native external signatures, including C variadics, are supported.
-		&if or i1 ~fn/header_rewrite, &(xor i1 &(and i1 %external, ~fn/plain_signature), true) {
+		~supported: i1 = and i1 %external, ~fn/plain_signature
+		; Native variadics remain verbatim. Rewrites require the restricted
+		; external value model even before a second provider participates.
+		&if ~fn/header_rewrite { ~supported = @resolve.plain_external(&~fn) }
+		; Never publish a header whose ABI depends on unsupported extensions.
+		&if !~supported {
 			&ret @diagnostics.error(&~ctx/diagnostics, ~head/full, &s"unsupported_catalogue_declaration", &s"unsupported catalogue declaration", &s"use a plain external LLVM function declaration without a body")
 		}
 		; One physical identity must designate exactly one catalogue record.

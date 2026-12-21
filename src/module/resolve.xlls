@@ -350,8 +350,22 @@ define internal i1 @resolve.same(&ref %Function ~left, &ref %Function ~right) {
 	&ret true
 }
 
-; Only an ordinary declaration can supply an independent external view.
-define private i1 @resolve.plain_external(&ref %Function ~fn) {
+; Admit only known scalars and ordinary default-address-space pointers.
+define private i1 @resolve.external_value(&ref %Type ~typ) {
+	; Never erase protection at any depth of an annotation.
+	&if icmp eq i32 ~typ/kind, &Type::Pointer {
+		; Only the ordinary pointer ABI is modeled.
+		&try @str.equal(~typ/llvm, &s"ptr")
+		&ret xor i1 &(@type.protected(&~typ)), true
+	}
+	; Exclude aggregate layouts, views and opaque native fragments.
+	&try icmp eq i32 ~typ/kind, &Type::Native
+	&ret @type.scalar(~typ/llvm)
+}
+
+; Validate a single declaration before allowing its pointer annotations to
+; be lowered in a catalogue or compared with an independent provider.
+define internal i1 @resolve.plain_external(&ref %Function ~fn) {
 	; Definitions must satisfy the exact managed contract.
 	&try xor i1 ~fn/definition, true
 	; Exclude variadics, calling conventions and unsupported attributes.
@@ -362,26 +376,23 @@ define private i1 @resolve.plain_external(&ref %Function ~fn) {
 	&try icmp eq ptr ~fn/generics, null
 	; Ownership and status are part of the source contract.
 	&try xor i1 ~fn/owned, true
-	&ret icmp eq i32 ~fn/outcome, &Outcome::Ordinary
-}
-
-; Compare only known scalars and ordinary default-address-space pointers.
-define private i1 @resolve.external_value(&ref %Type ~left, &ref %Type ~right) {
-	; An opaque native spelling cannot stand in for a parsed pointer.
-	&try icmp eq i32 ~left/kind, ~right/kind
-	; Require identical lowered spellings even for pointer annotations.
-	&try @str.equal(~left/llvm, ~right/llvm)
-	; Never erase protection at any depth of either annotation.
-	&if icmp eq i32 ~left/kind, &Type::Pointer {
-		; Only the ordinary pointer ABI is modeled.
-		&try @str.equal(~left/llvm, &s"ptr")
-		; Check both directions because the providers are independent.
-		&try xor i1 &(@type.protected(&~left)), true
-		&ret xor i1 &(@type.protected(&~right)), true
+	; A status result may introduce another output argument.
+	&try icmp eq i32 ~fn/outcome, &Outcome::Ordinary
+	; The result must also have a supported representation.
+	&try @resolve.external_value(&~fn/result)
+	~i: i64 = 0
+	; Even equal lowered pointers can represent references or transfers.
+	&while icmp ult i64 ~i, ~fn/count {
+		&ref ~arg: %Parameter = &~fn/args[~i]
+		; Admit only plain by-value parameter declarations.
+		&try icmp eq i32 ~arg/mode, &Parameter::Ordinary
+		; No operand may require an implicit address.
+		&try icmp eq i32 ~arg/passing, &Passing::Direct
+		; Check all permissions before comparing lowered spellings.
+		&try @resolve.external_value(&~arg/typ)
+		~i = add i64 ~i, 1
 	}
-	; Exclude aggregate layouts, views and opaque native fragments.
-	&try icmp eq i32 ~left/kind, &Type::Native
-	&ret @type.scalar(~left/llvm)
+	&ret true
 }
 
 ; This proof is only for distinct external interfaces sharing a physical name.
@@ -394,22 +405,12 @@ define internal i1 @resolve.external_views(&ref %Function ~left, &ref %Function 
 	; Compare every fixed operand and the direct result.
 	&try icmp eq i64 ~left/count, ~right/count
 	; A matching parameter list cannot compensate for a different return ABI.
-	&try @resolve.external_value(&~left/result, &~right/result)
+	&try @str.equal(~left/abi, ~right/abi)
 	~i: i64 = 0
-	; Even equal lowered pointers can represent references or transfers.
+	; Only pointer annotations may differ after validation.
 	&while icmp ult i64 ~i, ~left/count {
-		&ref ~a: %Parameter = &~left/args[~i]
-		&ref ~b: %Parameter = &~right/args[~i]
-		; Admit only plain by-value parameter declarations on both sides.
-		&try icmp eq i32 ~a/mode, &Parameter::Ordinary
-		; A managed mode cannot enter through the second provider.
-		&try icmp eq i32 ~b/mode, &Parameter::Ordinary
-		; Neither operand may require an implicit address.
-		&try icmp eq i32 ~a/passing, &Passing::Direct
-		; Check the second passing shape independently.
-		&try icmp eq i32 ~b/passing, &Passing::Direct
-		; Preserve exact scalar widths and pointer permissions.
-		&try @resolve.external_value(&~a/typ, &~b/typ)
+		; Preserve exact scalar widths and pointer address spaces.
+		&try @str.equal(~left/args[~i]/abi, ~right/args[~i]/abi)
 		~i = add i64 ~i, 1
 	}
 	&ret true
