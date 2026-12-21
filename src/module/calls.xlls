@@ -957,18 +957,27 @@ define private i1 @call.boolean_exit(&ref %FunctionEmitter ~work, %Span %site, i
 	&ret @section.generated(&~work/body, &(select i1 %success, %Str &s"ret i1 true", %Str &s"ret i1 false"), %site)
 }
 
-; Dispatch only after the entire operand, including any nested propagation,
-; has produced its value. Literal outcomes require no extra basic blocks.
-define private i1 @call.boolean_return(&ref %FunctionEmitter ~work, %Span %site, %Span %rhs, %Str %value) {
+; Preserve the possibility of either outcome for a shared dynamic return.
+define private i32 @call.boolean_outcome(%Str %value) {
 	; A signed one-bit integer spells the set bit as -1.
 	%one = or i1 &(@str.equal(%value, &s"true")), &(@str.equal(%value, &s"1"))
 	&if or i1 %one, &(@str.equal(%value, &s"-1")) {
-		&ret @call.boolean_exit(&~work, %site, true)
+		&ret &CleanupWhen::Success
 	}
 	; Zero initialization of an i1 also denotes a clear bit.
 	%zero = or i1 &(@str.equal(%value, &s"false")), &(@str.equal(%value, &s"0"))
 	&if or i1 %zero, &(@str.equal(%value, &s"zeroinitializer")) {
-		&ret @call.boolean_exit(&~work, %site, false)
+		&ret &CleanupWhen::Failure
+	}
+	&ret &CleanupWhen::Either
+}
+
+; Dispatch only after the entire operand, including any nested propagation,
+; has produced its value. Literal outcomes require no extra basic blocks.
+define private i1 @call.boolean_return(&ref %FunctionEmitter ~work, %Span %site, %Span %rhs, i32 %outcome, %Str %value) {
+	; Known literals have exactly one selected path.
+	&if icmp ne i32 %outcome, &CleanupWhen::Either {
+		&ret @call.boolean_exit(&~work, %site, &(icmp eq i32 %outcome, &CleanupWhen::Success))
 	}
 	~yes: %Str
 	~no: %Str
@@ -1096,13 +1105,15 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 	&try @move.commit(&~work)
 	; Successful return commits the complete provisional group.
 	&try @transfer.exit(&~work, ~site, true)
-	; Only ordinary i1 uses the payload to select conditional cleanup.
-	&if %boolean {
+	~outcome: i32 = &CleanupWhen::Success
+	; Only plain boolean returns with pending actions need an outcome.
+	&if and i1 %boolean, &(icmp ne ptr ~work/cleanup, null) {
+		~outcome = @call.boolean_outcome(~value/value)
 		; Preserve direct returns and shared guard failures without active filters.
-		&if @cleanup.conditional(&~work) { &ret @call.boolean_return(&~work, ~site, ~rhs, ~value/value) }
+		&if @cleanup.conditional(&~work) { &ret @call.boolean_return(&~work, ~site, ~rhs, ~outcome, ~value/value) }
 	}
-	; The direct SSA value survives mutations by cleanup.
-	&try @cleanup.exit(&~work, null, ~site, &s"return", &CleanupWhen::Success)
+	; A shared cleanup reports both possibilities without branching on the value.
+	&try @cleanup.exit(&~work, null, ~site, &s"return", ~outcome)
 	; Keep the generated opcode associated with the whole return.
 	&try @section.generated(&~work/body, &s"ret ", ~site)
 	; The function signature alone determines the LLVM return type.

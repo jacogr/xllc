@@ -249,6 +249,11 @@ define private i1 @inspect.cleanup(&ref %Buffer ~out, &ref %Sources ~files, &ref
 		&try @buffer.append_decimal(&~out, ~action[]/id)
 		; Label ordinary defers separately from automatic owners.
 		&try icmp eq i32 &(@fmt.write2(&~out, &s" {} {}", ~action[]/kind, ~action[]/target)), &Fmt::Ok
+		; Label the authored filter once on the registration.
+		&if icmp ne i64 ~action[]/filter/len, 0 {
+			; Owner lifetime guards remain separate from outcome selection.
+			&try icmp eq i32 &(@fmt.write1(&~out, &s" filter {}", ~action[]/filter)), &Fmt::Ok
+		}
 		; Generic destruction goes through an existing method slot.
 		&if icmp ne i64 ~action[]/slot, -1 {
 			; The target identifies the trait itself.
@@ -274,6 +279,11 @@ define private i1 @inspect.cleanup(&ref %Buffer ~out, &ref %Sources ~files, &ref
 		&try @inspect.position(&~out, &~files, ~event[]/site, true)
 		; The event kind distinguishes conditional acceptance from reservation.
 		&try icmp eq i32 &(@fmt.write1(&~out, &s"static {}", ~event[]/kind)), &Fmt::Ok
+		; A shared source range can have mutually exclusive exit sequences.
+		&if icmp ne i64 ~event[]/outcome/len, 0 {
+			; Print even a selected path that has no matching actions.
+			&try icmp eq i32 &(@fmt.write1(&~out, &s" outcome {}", ~event[]/outcome)), &Fmt::Ok
+		}
 		; Owner transitions reference a single registration.
 		&if icmp ne i64 ~event[]/id, 0 {
 			; Reuse the same action notation on transitions and exits.

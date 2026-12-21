@@ -457,6 +457,11 @@ define private i1 @inspect.json.cleanup(&ref %Json ~out, &ref %InspectCleanup ~l
 		&try @json.field.unsigned(&~out, &s"id", ~action[]/id)
 		; A provisional snapshot has no local destructor call.
 		&try @json.field.string(&~out, &s"kind", ~action[]/kind)
+		; Owner guards and provisional parameters have no authored defer filter.
+		&if icmp ne i64 ~action[]/filter/len, 0 {
+			; Record the selector once for all exits using this ID.
+			&try @json.field.string(&~out, &s"filter", ~action[]/filter)
+		}
 		; Keep the exact directive or owner acquisition site.
 		&try @json.range(&~out, &s"range", ~action[]/site)
 		; The scope excludes both braces.
@@ -495,6 +500,8 @@ define private i1 @inspect.json.cleanup(&ref %Json ~out, &ref %InspectCleanup ~l
 			; A transition updates the original obligation.
 			&try @json.field.unsigned(&~out, &s"action", ~event[]/id)
 		} &else {
+			; Distinguish dynamic alternatives even at identical source ranges.
+			&try @json.field.string(&~out, &s"outcome", ~event[]/outcome)
 			; An exit may skip all provisional snapshots.
 			&try @json.field.array(&~out, &s"steps")
 			~step: ptr(%InspectStep) = ~event[]/steps
