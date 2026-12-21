@@ -1,0 +1,40 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../module/module.xlls"
+
+; Physical declarations and exposed @names have independent lookup tables.
+%Catalogue = &type {
+	module: %Module, exports: %Index, names: ptr(%Span),
+	input: i64, shipped: i1, next: ptr(%Catalogue)
+}
+%Catalogues = &type { first: ptr(%Catalogue) }
+
+; A registration retains its containing file and original directive even on a cache hit.
+%Registration = &type {
+	site: %Span, namespace: %Str, name: %Str, shipped: i1, provider: ptr(%Catalogue), next: ptr(%Registration)
+}
+; Every compatible provider remains reachable in local registration order.
+%Match = &type { registration: ptr(%Registration), decl: i64, next: ptr(%Match) }
+%Qualified = &type { site: %Span, namespace: %Str, key: %Str, matches: ptr(%Match), next: ptr(%Qualified) }
+%Imports = &type {
+	cache: %Catalogues, directory: %Str, first: ptr(%Registration), last: ptr(%Registration),
+	uses: ptr(%Qualified), tail: ptr(%Qualified)
+}
+
+; Destroy growable tables separately from the invocation-owned records.
+define private void @catalogue.destroy(&ref %Catalogue ~cat) {
+	@index.destroy(&~cat.exports)
+	@module.destroy(&~cat.module)
+	ret void
+}
+
+; Release all successful providers before the context releases source bytes.
+define internal void @catalogues.destroy(&ref %Catalogues ~cache) {
+	; Failed loads never join the cache.
+	&while icmp ne ptr ~cache.first, null {
+		@catalogue.destroy(~cache.first)
+		~cache.first = ~cache.first[].next
+	}
+	ret void
+}

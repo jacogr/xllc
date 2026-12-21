@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # External declaration catalogues
 
-The planned [C track](native-plan.md#external-bindings) lets a source file name external functions through a local namespace. Each declaration keeps the actual LLVM symbol. An import makes the interface available, a qualified use selects a declaration, and the final link supplies its implementation.
+The [C track](native-plan.md#external-bindings) lets a source file name external functions through a local namespace. Each declaration keeps the actual LLVM symbol. An import makes the interface available, a qualified use selects a declaration, and the final link supplies its implementation.
 
 ## C header fixtures
 
@@ -25,7 +25,24 @@ Run `make test TEST=native_c_bindings` with a matched LLVM toolchain. The test a
 
 The [internal loader](../src/catalogue/catalogue.xlls) accepts the header keys above with a caller-supplied fixture directory, or a user path relative to the requesting source. Each catalogue walks its own includes and owns its declaration and export indexes. All walks share immutable input bytes and source locations. Loading a catalogue leaves the ordinary module unchanged.
 
-Run `make test TEST=native_catalogue` to build the [loader probe](../tests/native/catalogue.xlls) with both compilers. It exercises plain external LLVM declarations, including variadic functions, and applies `&export` mappings after collection. The probe calls the loader directly. The import syntax, qualified references and link requirements below remain planned.
+Run `make test TEST=native_catalogue` to build the [loader probe](../tests/native/catalogue.xlls) with both compilers. It exercises plain external LLVM declarations, including variadic functions, and applies `&export` mappings after collection. The probe calls the loader directly.
+
+## Inspecting imports
+
+Native `inspect` validates imports and qualified names after collecting the entire module. For example, save this source as `example.xlls` and run the command below from the repository root.
+
+```llvm
+@release = internal constant ptr @libc::free
+&import <stdlib.h> as libc
+```
+
+```sh
+XLLC_BINDINGS_DIR="$PWD/tests/fixtures/bindings" build/xllc inspect example.xlls
+```
+
+Angle imports currently require an absolute `XLLC_BINDINGS_DIR` pointing to the development fixtures. Quoted paths resolve relative to the file containing the import and need no environment setting. Each physical file supplies its own registrations. Several imports can contribute to one namespace when overlapping exports agree on the physical function and signature.
+
+Inspection lists ordinary declarations only. Expansion, verification and builds diagnose imports until physical symbol activation is implemented. Link directives and the full library example below describe planned behavior. Run `make test TEST=native_imports` to check lookup, visibility and diagnostics.
 
 ## Using a library
 

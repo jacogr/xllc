@@ -635,6 +635,10 @@ define private i1 @emit.item(&ref %ModuleEmitter ~parent, &ref %Decl ~item, ptr(
 
 ; Advance both cursors in include order, preserving gaps after failed items.
 define internal i1 @emit.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
+	; Until physical activation is available, never emit unresolved import syntax.
+	&if icmp ne ptr ~ctx.imports.first, null {
+		&ret @diagnostics.error(&~ctx.diagnostics, ~ctx.imports.first[].site, &s"import_expansion_unavailable", &s"import expansion is not yet supported", &s"use inspect to validate imports or write explicit LLVM declarations")
+	}
 	~out.inputs.module = &~ctx.module
 	; Reserve backing slots before workers can stage operands.
 	&try @asset.prepare(&~out, &~ctx.inputs)

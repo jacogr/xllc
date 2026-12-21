@@ -1,0 +1,142 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../context.xlls"
+&include "../module/lexical.xlls"
+
+; Keep qualification punctuation local to the pass-one recognizer.
+define private i64 @imports.separator(&ref %Scanner ~scan, i64 %pos) {
+	; Both bytes must be adjacent and inside this fragment.
+	&if icmp ult i64 &(sub i64 ~scan.end, %pos), 2 { &ret 0 }
+	; A single colon has other uses in native source.
+	&if icmp ne i8 ~scan.data[%pos], ':' { &ret 0 }
+	; Require the complete separator before interpreting a global as qualified.
+	&if icmp ne i8 ~scan.data[&(add i64 %pos, 1)], ':' { &ret 0 }
+	&ret 2
+}
+
+; Observe only unquoted words during the existing shallow declaration walk.
+define internal i1 @imports.observe(&ref %Context ~ctx, &ref %Scanner ~scan, %Span ~site, i64 %start) {
+	%first = ~scan.data[~site.start]
+	; Import directives must occupy a whole module statement.
+	&if icmp eq i8 %first, '&' {
+		; The completed statement parser handles leading directives.
+		&if icmp eq i64 ~site.start, %start { &ret true }
+		; Reject a nested directive without inspecting the surrounding body.
+		&if @str.equal(@span.bytes(&~ctx.sources, ~site), &s"&import") {
+			&ret @diagnostics.error(&~ctx.diagnostics, ~site, &s"invalid_import", &s"misplaced import", &s"put &import on its own line at module scope")
+		}
+		&ret true
+	}
+	; Local names and ordinary words cannot start a qualified use.
+	&if icmp ne i8 %first, '@' { &ret true }
+	%width = @imports.separator(&~scan, ~site.end)
+	; Native global names, including dotted names, remain untouched.
+	&if icmp eq i64 %width, 0 { &ret true }
+	~component: %Span = ~site
+	~component.start = add i64 ~component.start, 1
+	%namespace = @span.bytes(&~ctx.sources, ~component)
+	~component.start = add i64 ~site.end, %width
+	~site.end = ~component.start
+	; Bound the suffix without consuming any token from the declaration scanner.
+	&while icmp ult i64 ~site.end, ~scan.end {
+		; Include native word punctuation so invalid components fail as a unit.
+		&if !@scanner.word(~scan.data[~site.end]) { &break }
+		~site.end = add i64 ~site.end, 1
+	}
+	~component.end = ~site.end
+	%local = @span.bytes(&~ctx.sources, ~component)
+	&unpack %local
+	%valid = and i1 &(@lexical.storage_name(%namespace)), &(@lexical.storage_name(%local))
+	; Empty components and chained qualifications cannot select a provider.
+	&if or i1 &(xor i1 %valid, true), &(icmp ne i64 &(@imports.separator(&~scan, ~site.end)), 0) {
+		&ret @diagnostics.error(&~ctx.diagnostics, ~site, &s"invalid_qualified_name", &s"invalid qualified name", &s"use @namespace::name with simple identifiers")
+	}
+	~use: ptr(%Qualified) = @arena.alloc(&~ctx.arena, 1, &sizeof(%Qualified))
+	; Preserve every occurrence, even repeat uses of the same symbol.
+	&try icmp ne ptr ~use, null
+	~use[] = zeroinitializer
+	~use[].site = ~site
+	~use[].namespace = %namespace
+	~use[].key.len = add i64 %local.len, 1
+	~use[].key.data = @arena.alloc(&~ctx.arena, ~use[].key.len, 1)
+	; Catalogue lookup uses a sigil followed by the exposed name.
+	&try icmp ne ptr ~use[].key.data, null
+	~use[].key.data[0] = '@'
+	@memcpy(&~use[].key.data[1], %local.data, %local.len)
+	; Preserve first use order for subsequent activation.
+	&if icmp eq ptr ~ctx.imports.uses, null {
+		~ctx.imports.uses = ~use
+	} &else {
+		; Arena-backed links survive growth in the ordinary module.
+		~ctx.imports.tail[].next = ~use
+	}
+	~ctx.imports.tail = ~use
+	&ret true
+}
+
+; Parse the bounded directive after its keyword, excluding any trailing comment.
+define private i1 @imports.parse(&ref %Registration ~row, &unpack %Str %line) {
+	~pos: i64 = 7
+	; Separate the directive from the header key or quoted path.
+	&try @imports.space(%line, &~pos)
+	~row.shipped = icmp eq i8 %line.data[~pos], '<'
+	%close = select i1 ~row.shipped, i8 '>', i8 '"'
+	; A user path must begin with a quote.
+	&try or i1 ~row.shipped, &(icmp eq i8 %line.data[~pos], '"')
+	%start = add i64 ~pos, 1
+	%offset = @str.find_byte(@str.slice(%line, %start, %line.len), %close)
+	; Reject missing delimiters before computing an absolute end.
+	&try icmp ne i64 %offset, -1
+	%end = add i64 %start, %offset
+	~row.name = @str.slice(%line, %start, %end)
+	; Both header keys and relative paths must be nonempty.
+	&try icmp ne i64 %offset, 0
+	~pos = add i64 %end, 1
+	; Require a standalone alias keyword.
+	&try @imports.space(%line, &~pos)
+	; Check the keyword width before slicing.
+	&try icmp uge i64 &(sub i64 %line.len, ~pos), 2
+	%after = add i64 ~pos, 2
+	; No other registration mode is supported.
+	&try @str.equal(@str.slice(%line, ~pos, %after), &s"as")
+	~pos = %after
+	; A namespace must follow the keyword.
+	&try @imports.space(%line, &~pos)
+	~row.namespace = @str.slice(%line, ~pos, %line.len)
+	&ret @lexical.storage_name(~row.namespace)
+}
+
+; Require horizontal whitespace and leave the cursor on a real operand.
+define private i1 @imports.space(&unpack %Str %line, &ref i64 ~pos) {
+	%before = ~pos
+	; A directive cannot consume the next physical line.
+	&while icmp ult i64 ~pos, %line.len {
+		; Stop at the first non-space byte.
+		&if icmp eq i64 &(@str.find_byte(&s" \09", %line.data[~pos])), -1 { &break }
+		~pos = add i64 ~pos, 1
+	}
+	&ret and i1 &(icmp ne i64 %before, ~pos), &(icmp ult i64 ~pos, %line.len)
+}
+
+; Record registrations without changing the source table during collection.
+define internal i1 @imports.register(&ref %Context ~ctx, %Span %site) {
+	~row: ptr(%Registration) = @arena.alloc(&~ctx.arena, 1, &sizeof(%Registration))
+	; Only fully validated rows enter the ordered list.
+	&try icmp ne ptr ~row, null
+	~row[] = zeroinitializer
+	~row[].site = %site
+	; Locate malformed syntax at the full physical directive.
+	&if !@imports.parse(~row, @span.bytes(&~ctx.sources, %site)) {
+		&ret @diagnostics.error(&~ctx.diagnostics, %site, &s"invalid_import", &s"invalid import", &s"use &import <stdlib.h> as libc or &import \22file.xlls\22 as local")
+	}
+	; Repeated registrations retain distinct locations and share a provider later.
+	&if icmp eq ptr ~ctx.imports.first, null {
+		~ctx.imports.first = ~row
+	} &else {
+		; Keep the order in which the source contributed providers.
+		~ctx.imports.last[].next = ~row
+	}
+	~ctx.imports.last = ~row
+	&ret true
+}

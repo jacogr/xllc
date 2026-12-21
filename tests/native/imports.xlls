@@ -1,0 +1,64 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../src/module/prepare.xlls"
+
+; Verify pass-one provenance without exposing an inspection schema before C4a.
+define private i1 @probe.imports(&ref %Context ~ctx, %Str %path) {
+	; Caller-supplied header directories are independent of CLI configuration.
+	&try @module.prepare(&~ctx, %path)
+	~use: ptr(%Qualified) = ~ctx.imports.uses
+	; A global initializer references the first namespace before any import.
+	&try icmp ne ptr ~use, null
+	; The range must cover both components and the separator.
+	&try @str.equal(@span.bytes(&~ctx.sources, ~use[].site), &s"@libc::free")
+	~first: ptr(%Match) = ~use[].matches
+	; The first two registrations are identical requests.
+	&try icmp ne ptr ~first, null
+	~repeat: ptr(%Match) = ~first[].next
+	; Each import retains its own original location.
+	&try icmp ne ptr ~repeat, null
+	; Repeated requests share the same catalogue.
+	&try icmp eq ptr ~first[].registration[].provider, ~repeat[].registration[].provider
+	; Location order must follow registration order.
+	&try icmp ult i64 ~first[].registration[].site.start, ~repeat[].registration[].site.start
+	~third: ptr(%Match) = ~repeat[].next
+	; A separate compatible user provider remains a contributor.
+	&try icmp ne ptr ~third, null
+	; A distinct provider must keep its own identity.
+	&try icmp ne ptr ~first[].registration[].provider, ~third[].registration[].provider
+	; No unrelated aliases or namespace contributors belong to this use.
+	&try icmp eq ptr ~third[].next, null
+	; Selection points to the exact quoted physical declaration.
+	&try @str.equal(~third[].registration[].provider[].module.data[~third[].decl].name, &s"@\22free\22")
+	~use = ~use[].next
+	; A header reference selects a different contributor.
+	&try icmp ne ptr ~use, null
+	; Its qualified name is still in the header's original file.
+	&try @str.equal(@span.bytes(&~ctx.sources, ~use[].site), &s"@libc::strlen")
+	~use = ~use[].next
+	; A body operand exercises the second alias.
+	&try icmp ne ptr ~use, null
+	; Comments and quoted strings cannot contribute intervening references.
+	&try @str.equal(@span.bytes(&~ctx.sources, ~use[].site), &s"@mem::malloc")
+	; The alias must select the original shipped provider.
+	&try icmp eq ptr ~use[].matches[].registration[].provider, ~first[].registration[].provider
+	; Exactly three uses were present.
+	&try icmp eq ptr ~use[].next, null
+	; Resolution cannot activate even a referenced symbol in C2b.
+	&ret icmp eq i64 &(@module.find(&~ctx.module, &s"@free")), -1
+}
+
+; Borrow the fixture path and explicit provider directory until context teardown.
+define i32 @main(i32 %argc, ptr(ptr) %argv) {
+	; Both paths are supplied by the isolated harness.
+	&if icmp ne i32 %argc, 3 { &ret 2 }
+	~ctx: %Context = zeroinitializer
+	~path: %Str
+	~path.data = %argv[1]
+	~path.len = @strlen(~path.data)
+	~ctx.imports.directory.data = %argv[2]
+	~ctx.imports.directory.len = @strlen(~ctx.imports.directory.data)
+	%ok = @probe.imports(&~ctx, ~path)
+	&ret @context.finish(&~ctx, &(zext i1 &(xor i1 %ok, true) to i32))
+}

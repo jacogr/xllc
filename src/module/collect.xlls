@@ -2,6 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "../context.xlls"
+&include "../catalogue/discover.xlls"
 &include "../diagnostics/diagnostic.xlls"
 &include "../lib/arena.xlls"
 &include "../lib/str.xlls"
@@ -417,6 +418,11 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan) {
 					~head.full = ~next
 				}
 			}
+			; Quoted identifiers, literals and punctuation remain opaque to discovery.
+			&if icmp eq i32 ~token.kind, &Token.Word {
+				; Capture references at every depth without parsing body expressions.
+				&try @imports.observe(&~ctx, &~scan, ~token.span, ~head.full.start)
+			}
 			@collect.observe(&~ctx, &~head, &~scan, ~token)
 		}
 		; An empty item marks the end of this original source fragment.
@@ -443,6 +449,10 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan) {
 			}
 			~head.generics = ~pending
 			~pending = null
+		} &elif @str.equal(%first, &s"&import") {
+			; Imports are registrations and never ordinary declarations.
+			&try @imports.register(&~ctx, ~head.full)
+			&continue
 		} &elif @str.equal(%first, &s"&generic") {
 			; Bound the parameter list without changing the following header span.
 			~pending = @arena.alloc(&~ctx.arena, 1, &sizeof(%Generics))

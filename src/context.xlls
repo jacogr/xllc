@@ -1,6 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&include "catalogue/records.xlls"
 &include "diagnostics/diagnostic.xlls"
 &include "diagnostics/text.xlls"
 &include "lib/arena.xlls"
@@ -13,7 +14,7 @@
 &include "source/source.xlls"
 
 ; Zero-initialize once in final storage. Workers borrow fields, never a copy.
-%Context = &type { arena: %Arena, inputs: %Inputs, sources: %Sources, fragments: %Fragments, diagnostics: %Diagnostics, module: %Module, reported: i1, human: i1, report: %RunReport, timing: %Timing, snapshot: ptr(%Snapshot) }
+%Context = &type { arena: %Arena, inputs: %Inputs, sources: %Sources, fragments: %Fragments, diagnostics: %Diagnostics, module: %Module, imports: %Imports, reported: i1, human: i1, report: %RunReport, timing: %Timing, snapshot: ptr(%Snapshot) }
 
 ; Snapshot the available prefix even when loading or declaration collection failed.
 define internal void @context.snapshot(&ref %Context ~ctx, &ref %Snapshot ~out) {
@@ -84,6 +85,7 @@ define internal i32 @context.finish(&ref %Context ~ctx, i32 %status) {
 	}
 	@buffer.destroy(&~ctx.report.executable)
 	@diagnostics.destroy(&~ctx.diagnostics)
+	@catalogues.destroy(&~ctx.imports.cache)
 	@module.destroy(&~ctx.module)
 	@fragments.destroy(&~ctx.fragments)
 	@sources.destroy(&~ctx.sources)
