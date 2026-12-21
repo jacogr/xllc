@@ -2,6 +2,8 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "../context.xlls"
+&include "../module/candidates.xlls"
+&include "../lib/buffer.xlls"
 &include "inspect_imports.xlls"
 &include "../diagnostics/json.xlls"
 &include "../lib/json.xlls"
@@ -229,6 +231,16 @@ define private i1 @inspect.json.layout(&ref %Json ~out, &ref %Sources ~files, &r
 	&if icmp ne ptr ~def/target, null {
 		; Keep this declaration distinct from the aliased struct.
 		&try @json.field.string(&~out, &s"kind", &s"alias")
+		; Preserve the full semantic type alongside the written target.
+		&if ~module/focus/symbol_only {
+			~scratch: %Buffer = zeroinitializer
+			~ok: i1 = @type.describe(&~scratch, &~files, ~def/target, true)
+			; Release the temporary spelling even when publication fails.
+			&if ~ok { ~ok = @json.field.string(&~out, &s"canonical", @buffer.view(&~scratch)) }
+			@buffer.destroy(&~scratch)
+			; An incomplete canonical shape cannot be published.
+			&try ~ok
+		}
 		; Inspect original occurrences without recursively expanding definitions.
 		&try @json.key(&~out, &s"target")
 		&ret @inspect.json.type(&~out, &~files, &~module, ~def/target)
@@ -335,6 +347,84 @@ define private i1 @inspect.json.literal(&ref %Json ~out, &ref %Symbols ~symbols,
 	&ret @json.end_array(&~out)
 }
 
+; Render one authored interface, including provider-only declarations.
+define private i1 @inspect.json.row(&ref %Json ~out, &ref %Sources ~files, &ref %Module ~module, &ref %Decl ~item) {
+	; Common navigation precedes the kind-specific payload.
+	&try @json.object(&~out)
+	; Nested ranges inherit this source index.
+	&try @json.field.unsigned(&~out, &s"source", &(zext i32 ~item/full/file to i64))
+	; Member queries keep the owner and only the selected source ranges.
+	&if and i1 ~module/focus/symbol_only, &(icmp eq i32 ~item/kind, &Decl::Enum) {
+		; An owner query still uses the normal enum renderer.
+		&if icmp ne i64 ~module/focus/member, -1 {
+			&ref ~member: %Symbol = &~module/symbols/data[~module/focus/member]
+			; The member's unqualified name matches its own source slice.
+			&try @inspect.json.site(&~out, ~member/span, ~member/name, ~member/name_span)
+			; Keep the enclosing enum navigable without emitting sibling rows.
+			&try @json.field.string(&~out, &s"kind", &s"enum_member")
+			; The owner supplies the qualification.
+			&try @json.field.string(&~out, &s"owner", ~item/name)
+			; The owner shares this source.
+			&try @json.range(&~out, &s"owner_range", ~item/name_span)
+			; Visibility is inherited from the enum declaration.
+			&try @json.field.string(&~out, &s"linkage", ~item/managed_linkage)
+			; The computed value includes implicit successors.
+			&try @json.field.string(&~out, &s"value", ~member/value)
+			&ret @json.end_object(&~out)
+		}
+	}
+	; Keep original spelling even when lookup normalizes a name.
+	&try @inspect.json.site(&~out, ~item/full, ~item/name, ~item/name_span)
+	; Managed linkage belongs to the whole declaration, including enum members.
+	&if icmp ne i64 ~item/managed_linkage/len, 0 {
+		; Leave raw native layouts and function or global linkage unchanged.
+		&try @json.field.string(&~out, &s"linkage", ~item/managed_linkage)
+	}
+	; A body span partitions the full range into header and body.
+	&if icmp ne i64 ~item/body/end, 0 {
+		; Select the balanced group without serializing its bytes.
+		&try @json.range(&~out, &s"body_range", ~item/body)
+	}
+	; A trait exposes its method order independently of implementations.
+	&if icmp ne ptr ~item/trait, null {
+		; Record the source contract as a declaration.
+		&try @json.field.string(&~out, &s"kind", &s"trait")
+		; The array index is the contextual slot number.
+		&try @json.field.array(&~out, &s"methods")
+		~slot: i64 = 0
+		; Reuse ordinary signature inspection for address-based slots.
+		&while icmp ult i64 ~slot, ~item/trait[]/len {
+			&ref ~method: %Method = &~item/trait[]/methods[~slot]
+			; Method names belong to this trait alone.
+			&try @json.object(&~out)
+			; Include the original operation sigil.
+			&try @inspect.json.site(&~out, ~method/full, @span.bytes(&~files, ~method/site), ~method/site)
+			; Preserve access modes and status without generated operands.
+			&try @inspect.json.function(&~out, &~files, &~module, &~method/signature)
+			; Keep each source signature independent.
+			&try @json.end_object(&~out)
+			~slot = add i64 ~slot, 1
+		}
+		; Complete the contract before the next declaration.
+		&try @json.end_array(&~out)
+	} &elif icmp eq i32 ~item/kind, &Decl::Function {
+		; Include source signatures for declarations and definitions.
+		&try @inspect.json.function(&~out, &~files, &~module, ~item/function)
+	} &elif icmp eq i32 ~item/kind, &Decl::Type {
+		; The layout owns either fields or a native RHS.
+		&try @inspect.json.layout(&~out, &~files, &~module, ~item/type_def)
+	} &elif icmp eq i32 ~item/kind, &Decl::Global {
+		; Never visit global initializer operands.
+		&try @inspect.json.global(&~out, ~item/global)
+	} &elif or i1 &(icmp eq i32 ~item/kind, &Decl::Constant), &(icmp eq i32 ~item/kind, &Decl::Enum) {
+		; Both literal kinds own a contiguous symbol range.
+		&try @inspect.json.literal(&~out, &~module/symbols, &~item)
+	}
+	; Close each declaration before advancing to the next source site.
+	&try @json.end_object(&~out)
+	&ret true
+}
+
 ; Visit each resolved occurrence in include-expanded order without exposing IDs.
 define private i1 @inspect.json.declarations(&ref %Json ~out, &ref %Sources ~files, &ref %Module ~module) {
 	; An empty module has a valid empty inventory.
@@ -346,59 +436,8 @@ define private i1 @inspect.json.declarations(&ref %Json ~out, &ref %Sources ~fil
 		~i = add i64 ~i, 1
 		; Raw fragments carry no source interface.
 		&if and i1 &(icmp eq i32 ~item/kind, &Decl::Raw), &(icmp eq ptr ~item/trait, null) { &continue }
-		; Common navigation precedes the kind-specific payload.
-		&try @json.object(&~out)
-		; Nested ranges inherit this source index.
-		&try @json.field.unsigned(&~out, &s"source", &(zext i32 ~item/full/file to i64))
-		; Keep original spelling even when lookup normalizes a name.
-		&try @inspect.json.site(&~out, ~item/full, ~item/name, ~item/name_span)
-		; Managed linkage belongs to the whole declaration, including enum members.
-		&if icmp ne i64 ~item/managed_linkage/len, 0 {
-			; Leave raw native layouts and function or global linkage unchanged.
-			&try @json.field.string(&~out, &s"linkage", ~item/managed_linkage)
-		}
-		; A body span partitions the full range into header and body.
-		&if icmp ne i64 ~item/body/end, 0 {
-			; Select the balanced group without serializing its bytes.
-			&try @json.range(&~out, &s"body_range", ~item/body)
-		}
-		; A trait exposes its method order independently of implementations.
-		&if icmp ne ptr ~item/trait, null {
-			; Record the source contract as a declaration.
-			&try @json.field.string(&~out, &s"kind", &s"trait")
-			; The array index is the contextual slot number.
-			&try @json.field.array(&~out, &s"methods")
-			~slot: i64 = 0
-			; Reuse ordinary signature inspection for address-based slots.
-			&while icmp ult i64 ~slot, ~item/trait[]/len {
-				&ref ~method: %Method = &~item/trait[]/methods[~slot]
-				; Method names belong to this trait alone.
-				&try @json.object(&~out)
-				; Include the original operation sigil.
-				&try @inspect.json.site(&~out, ~method/full, @span.bytes(&~files, ~method/site), ~method/site)
-				; Preserve access modes and status without generated operands.
-				&try @inspect.json.function(&~out, &~files, &~module, &~method/signature)
-				; Keep each source signature independent.
-				&try @json.end_object(&~out)
-				~slot = add i64 ~slot, 1
-			}
-			; Complete the contract before the next declaration.
-			&try @json.end_array(&~out)
-		} &elif icmp eq i32 ~item/kind, &Decl::Function {
-			; Include source signatures for declarations and definitions.
-			&try @inspect.json.function(&~out, &~files, &~module, ~item/function)
-		} &elif icmp eq i32 ~item/kind, &Decl::Type {
-			; The layout owns either fields or a native RHS.
-			&try @inspect.json.layout(&~out, &~files, &~module, ~item/type_def)
-		} &elif icmp eq i32 ~item/kind, &Decl::Global {
-			; Never visit global initializer operands.
-			&try @inspect.json.global(&~out, ~item/global)
-		} &elif or i1 &(icmp eq i32 ~item/kind, &Decl::Constant), &(icmp eq i32 ~item/kind, &Decl::Enum) {
-			; Both literal kinds own a contiguous symbol range.
-			&try @inspect.json.literal(&~out, &~module/symbols, &~item)
-		}
-		; Close each declaration before advancing to the next source site.
-		&try @json.end_object(&~out)
+		; Keep the same fields as a single symbol.
+		&try @inspect.json.row(&~out, &~files, &~module, &~item)
 	}
 	&ret @json.end_array(&~out)
 }
@@ -559,6 +598,12 @@ define internal i1 @inspect.json(&ref %Json ~out, &ref %Context ~ctx) {
 	}
 	; Finish the inventory before referring to its entries.
 	&try @json.end_array(&~out)
+	; A symbol report omits edges, imports and unrelated interfaces.
+	&if ~ctx/module/focus/symbol_only {
+		; The authored candidate may not have an active declaration slot.
+		&try @json.key(&~out, &s"symbol")
+		&ret @inspect.json.row(&~out, &~ctx/sources, &~ctx/module, @candidate.origin(&~ctx/module, ~ctx/module/focus/candidate))
+	}
 	; Report direct dependencies even when no declarations were selected.
 	&try @inspect.json.edges(&~out, &~ctx/sources)
 	; Render the same resolved declarations as the text command.

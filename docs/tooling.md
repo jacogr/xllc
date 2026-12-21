@@ -34,6 +34,7 @@ The [native driver](driver.md) builds verified bitcode, LLVM text, assembly, obj
 | `xllc check input.xlls --json` | Emit a machine-readable diagnostic report and retain the normal exit status |
 | `xllc inspect input.xlls --json` | Emit the declaration inventory with source locations |
 | `xllc inspect input.xlls --usage [--json]` | Resolve bodies and report explicit cross-file uses without running LLVM |
+| `xllc inspect input.xlls --symbol NAME [--json]` | Show one authored interface without resolving bodies |
 | `xllc inspect input.xlls --refs NAME [--json]` | Find function, named type and symbolic literal references and enclosing declarations |
 
 Provide `--help` and `--version` on the native driver. Keep stdout suitable for pipelines, send human diagnostics to stderr and return zero only on success. A JSON command writes one JSON document to stdout without progress messages. Preserve source order. See the [inspection JSON schema](#inspection-json). Use the same [diagnostic codes](#diagnostic-codes) in both formats.
@@ -109,6 +110,14 @@ For ordinary globals and receiver operations with several declarations, the audi
 Kinds are `direct` for an immediate include, `transitive` for a longer include path, `namespace` for a qualified use, `selective` for an explicitly imported operand and `inaccessible` for a currently resolved spelling outside the visibility row. Inaccessible rows give a `reason` of `private` or `missing_dependency`. This is an observation only. Registration entries are not uses. A selective and a namespace reference to the same authored candidate get separate rows.
 
 Coverage includes explicit resolved named types, ordinary receiver operations, globals and symbolic literals in collected declarations. Ambiguous native percent names, opaque raw gaps, inferred types, generated adapters and implicit behaviour dependencies are outside this audit. An empty array records no observed explicit uses. Includes may still expose names to other files, and imports can supply behaviour.
+
+### Symbol inspection
+
+Use `xllc inspect src/xllc.xlls --symbol @cli.usage` for one signature or `--symbol %Buffer` for a layout. Choose one of `--symbol NAME`, `--refs NAME` and `--usage`. Put `--json` last. Symbol inspection stops at interfaces, so it can describe a definition whose body does not compile. It does not activate an unused external.
+
+A root selection or namespace such as `api::@go` identifies the authored provider declaration. A unique physical name, including a private helper, is also valid. Quote names containing shell metacharacters. Use `'&Status.Success'` for a dotted constant, `'&Token'` for an enum with all members and `'&Token::Word'` for one member.
+
+JSON retains `success`, `diagnostics` and the full `sources` array. The single `symbol` object reuses the [declaration fields](#inspection-json) and original byte ranges. Functions, globals, managed layouts, native types and constants use their ordinary interface rows. Aliases add a `canonical` string with expanded nested arguments alongside the written `target`. An `enum_member` has its own name, ranges, value and inherited linkage, plus `owner` and `owner_range` for the enum name. Failed queries return only the diagnostic envelope.
 
 ### Function, type and literal references
 
@@ -225,8 +234,8 @@ The following examples identify existing conditions. The source location, attach
 | `duplicate_field` | A managed type repeats a field name | `field` (string), `first_ordinal` (zero-based integer) |
 | `missing_return_type` | A function header omits its result type | |
 | `unreadable_source` | The root or an included file cannot be read | `path` (attempted path string) |
-| `ambiguous_reference_target` | Several authored functions match the query | First declaration |
-| `unknown_reference_target` | No function, type or symbolic literal matches the query | |
+| `ambiguous_reference_target` | Several authored declarations match the query | First declaration |
+| `unknown_reference_target` | No supported declaration matches the query | |
 | `unknown_named_type` | A source annotation refers to an undeclared type | |
 
 An unreadable root has no source span. Its message starts with `xllc: error[unreadable_source]:`. Usage errors exit with status 2. Source errors exit with status 1.

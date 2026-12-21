@@ -13,8 +13,10 @@
 ; All key bytes are initialized. A symbol ID distinguishes individual members.
 %UsageKey = &type { source: i64, candidate: i64, symbol: i64, provenance: i64, start: i64, end: i64 }
 %UsageRow = &type { key: ptr(%UsageKey), site: %Span, enclosing: i64, call: i1 }
+; The module owns one authored identity independent of optional site collection.
+%InspectTarget = &type { query: %Str, symbol_only: i1, candidate: i64, member: i64 }
 %Usage = &type {
-	query: %Str, target: i64, target_symbol: i64,
+	filter: ptr(%InspectTarget),
 	arena: ptr(%Arena), visible: ptr(%BitRows), keys: %Index, data: ptr(%UsageRow), len: i64, cap: i64, inventory: ptr(i64)
 }
 
@@ -22,11 +24,11 @@
 define internal i1 @usage.record(&ref %Usage ~uses, %Span %site, i64 %candidate, i64 %symbol, i32 %provenance, i64 %enclosing, i1 %call) {
 	~key: %UsageKey = zeroinitializer
 	; Reference queries retain only the selected declaration and deduplicate by site.
-	&if icmp ne ptr ~uses/query/data, null {
+	&if icmp ne ptr ~uses/filter, null {
 		; Avoid allocating keys or growing the report for unrelated operands.
-		&if icmp ne i64 %candidate, ~uses/target { &ret true }
+		&if icmp ne i64 %candidate, ~uses/filter[]/candidate { &ret true }
 		; Sibling enum members share one candidate but have distinct symbol IDs.
-		&if icmp ne i64 %symbol, ~uses/target_symbol { &ret true }
+		&if icmp ne i64 %symbol, ~uses/filter[]/member { &ret true }
 		~key/start = %site/start
 		~key/end = %site/end
 	} &else {

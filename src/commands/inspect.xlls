@@ -11,6 +11,7 @@
 &include "../module/functions.xlls"
 &include "../module/globals.xlls"
 &include "../module/module.xlls"
+&include "../module/type.xlls"
 &include "../module/typedef.xlls"
 &include "../source/source.xlls"
 &include "../source/span.xlls"
@@ -213,6 +214,69 @@ define private i1 @inspect.edges(&ref %Buffer ~out, &ref %Sources ~files) {
 	&ret true
 }
 
+; Share the exact interface row between the inventory and a single symbol.
+define internal i1 @inspect.row(&ref %Buffer ~out, &ref %Sources ~files, &ref %Module ~module, &ref %Decl ~item) {
+	; An individual member navigates to its own token and omits siblings.
+	&if and i1 ~module/focus/symbol_only, &(icmp eq i32 ~item/kind, &Decl::Enum) {
+		; An owner query still requests the full member list.
+		&if icmp ne i64 ~module/focus/member, -1 {
+			&ref ~member: %Symbol = &~module/symbols/data[~module/focus/member]
+			; The selected row has no enclosing enum heading.
+			&try @inspect.position(&~out, &~files, ~member/name_span, false)
+			&ret icmp eq i32 &(@fmt.write3(&~out, &s"&{}::{} = {}\0A", ~item/name, ~member/name, ~member/value)), &Fmt::Ok
+		}
+	}
+	; Use the declaration name as the navigation target.
+	&try @inspect.position(&~out, &~files, ~item/name_span, false)
+	; Reproduce explicit visibility while keeping default public rows concise.
+	&if icmp ne i64 ~item/managed_linkage/len, 0 {
+		; Public visibility has no source keyword.
+		&if !@str.equal(~item/managed_linkage, &s"public") {
+			; Keep the modifier adjacent to the managed declaration.
+			&try icmp eq i32 &(@fmt.write1(&~out, &s"{} ", ~item/managed_linkage)), &Fmt::Ok
+		}
+	}
+	; Display each trait separately from the concrete function inventory.
+	&if icmp ne ptr ~item/trait, null {
+		; Include the name before listing its ordered slots.
+		&try icmp eq i32 &(@fmt.write1(&~out, &s"&trait {}\0A", ~item/name)), &Fmt::Ok
+		~slot: i64 = 0
+		; Preserve source signatures including any role marker.
+		&while icmp ult i64 ~slot, ~item/trait[]/len {
+			&ref ~method: %Method = &~item/trait[]/methods[~slot]
+			; Use the method name for navigation.
+			&try @inspect.position(&~out, &~files, ~method/site, true)
+			; Render the authored method without an ABI context.
+			&try icmp eq i32 &(@fmt.write1(&~out, &s"{}\0A", @span.bytes(&~files, ~method/full))), &Fmt::Ok
+			~slot = add i64 ~slot, 1
+		}
+	} &elif icmp eq i32 ~item/kind, &Decl::Function {
+		; Finish all parameter rows before continuing to another declaration.
+		&try @inspect.function(&~out, &~files, &~item)
+	} &elif icmp eq i32 ~item/kind, &Decl::Type {
+		; Managed and native types have different field availability.
+		&try @inspect.type(&~out, &~files, &~item)
+	} &elif icmp eq i32 ~item/kind, &Decl::Global {
+		; Source globals have no generated backing records.
+		&try @inspect.global(&~out, &~item)
+	} &elif or i1 &(icmp eq i32 ~item/kind, &Decl::Constant), &(icmp eq i32 ~item/kind, &Decl::Enum) {
+		; Both literal kinds own contiguous symbol ranges.
+		&try @inspect.literal(&~out, &~files, &~module/symbols, &~item)
+	}
+	; Only a focused alias report adds the expanded source identity.
+	&if and i1 ~module/focus/symbol_only, &(icmp ne ptr ~item/type_def, null) {
+		; Layouts have no written alias target.
+		&if icmp ne ptr ~item/type_def[]/target, null {
+			; Keep canonical arguments even when the ABI uses opaque pointers.
+			&try @buffer.append(&~out, &s"  canonical ")
+			; Render the same resolved shape as JSON.
+			&try @type.describe(&~out, &~files, ~item/type_def[]/target, true)
+			&ret @buffer.append_byte(&~out, '\0A')
+		}
+	}
+	&ret true
+}
+
 ; Traverse the authoritative declaration order once, skipping raw entries.
 define internal i1 @inspect.text(&ref %Buffer ~out, &ref %Sources ~files, &ref %Module ~module) {
 	; Keep physical edges separate from interleaved declarations.
@@ -224,43 +288,8 @@ define internal i1 @inspect.text(&ref %Buffer ~out, &ref %Sources ~files, &ref %
 		~i = add i64 ~i, 1
 		; Only declarations with an interface have an inventory row.
 		&if and i1 &(icmp eq i32 ~item/kind, &Decl::Raw), &(icmp eq ptr ~item/trait, null) { &continue }
-		; Use the declaration name as the navigation target.
-		&try @inspect.position(&~out, &~files, ~item/name_span, false)
-		; Reproduce explicit visibility while keeping default public rows concise.
-		&if icmp ne i64 ~item/managed_linkage/len, 0 {
-			; Public visibility has no source keyword.
-			&if !@str.equal(~item/managed_linkage, &s"public") {
-				; Keep the modifier adjacent to the managed declaration.
-				&try icmp eq i32 &(@fmt.write1(&~out, &s"{} ", ~item/managed_linkage)), &Fmt::Ok
-			}
-		}
-		; Display each trait separately from the concrete function inventory.
-		&if icmp ne ptr ~item/trait, null {
-			; Include the name before listing its ordered slots.
-			&try icmp eq i32 &(@fmt.write1(&~out, &s"&trait {}\0A", ~item/name)), &Fmt::Ok
-			~slot: i64 = 0
-			; Preserve source signatures including any role marker.
-			&while icmp ult i64 ~slot, ~item/trait[]/len {
-				&ref ~method: %Method = &~item/trait[]/methods[~slot]
-				; Use the method name for navigation.
-				&try @inspect.position(&~out, &~files, ~method/site, true)
-				; Render the authored method without an ABI context.
-				&try icmp eq i32 &(@fmt.write1(&~out, &s"{}\0A", @span.bytes(&~files, ~method/full))), &Fmt::Ok
-				~slot = add i64 ~slot, 1
-			}
-		} &elif icmp eq i32 ~item/kind, &Decl::Function {
-			; Finish all parameter rows before continuing to another declaration.
-			&try @inspect.function(&~out, &~files, &~item)
-		} &elif icmp eq i32 ~item/kind, &Decl::Type {
-			; Managed and native types have different field availability.
-			&try @inspect.type(&~out, &~files, &~item)
-		} &elif icmp eq i32 ~item/kind, &Decl::Global {
-			; Source globals have no generated backing records.
-			&try @inspect.global(&~out, &~item)
-		} &elif or i1 &(icmp eq i32 ~item/kind, &Decl::Constant), &(icmp eq i32 ~item/kind, &Decl::Enum) {
-			; Both literal kinds own contiguous symbol ranges.
-			&try @inspect.literal(&~out, &~files, &~module/symbols, &~item)
-		}
+		; Each declaration owns its nested interface rows.
+		&try @inspect.row(&~out, &~files, &~module, &~item)
 	}
 	&ret true
 }
