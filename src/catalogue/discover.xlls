@@ -142,6 +142,10 @@ define private i1 @imports.entry(%Token %token, %Str %name) {
 	&if icmp eq i8 %name/data[0], '&' {
 		&ret @literal.reference(@str.slice(%name, 1, %name/len))
 	}
+	; A digit starts a numeric LLVM ID, so every remaining byte must be decimal.
+	&if icmp ult i8 &(sub i8 %name/data[1], '0'), 10 {
+		&try @literal.decimal(@str.slice(%name, 1, %name/len))
+	}
 	; Keep native punctuation in global and type names intact.
 	&ret icmp ne i64 &(@str.find_byte(&s"@%", %name/data[0])), -1
 }

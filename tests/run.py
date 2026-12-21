@@ -1318,7 +1318,8 @@ def native_inspect_imports():
 			# Duplicate directives remain separate while repeated uses are collapsed.
 			sys.exit(f"native_inspect_imports: text {text}")
 		# Preserve each authored entry independently of catalogue activation.
-		names = ["%Token", "&Token::Identifier", "@token.read", '@"a,;::b"', '%"a.b"', "&Width", "@token.read"]
+		names = ["%Token", "&Token::Identifier", "@token.read", '@"a,;::b"', '%"a.b"', "&Width",
+			"@12", "%12", '@"12abc"', '%"12Foo"', "@token.read"]
 		clause = "{\r\n  " + ", ; 雪\r\n  ".join(names) + ",\r\n}"
 		directives = [f'&import "api.xlls" {clause}', '&import <stdlib.h> {}',
 			'&import "api.xlls" as local', '&import "api.xlls" as local']
@@ -1343,6 +1344,7 @@ def native_inspect_imports():
 			# Syntax alone cannot establish qualified use, even for an existing provider.
 			sys.exit(f"native_inspect_imports: authored selections {rows}")
 		for entry, token in (("bare", "bare"), ("*", "*"), ("@", "@"), ("@open as @other", "as"),
+				("@12abc", "@12abc"), ("%12Foo", "%12Foo"), ("@1.2", "@1.2"),
 				("%Type @open", "@open"), ("&Token::", "&Token::"), ("&Token::Id::More", "&Token::Id::More"),
 				("nested::@open", "nested::@open"), ("nested::%Type", "nested::%Type"),
 				("nested::&Enum::Member", "nested::&Enum::Member"), ("&Token::*", "&Token::")):
