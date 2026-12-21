@@ -176,3 +176,25 @@ The [R5 evidence](https://github.com/jacogr/xllc/issues/201#issuecomment-7907078
 **R7 review completed.** [Retain the pilot](r7-pilot.md) in `@edits.incoming` for clarity. Its scratch buffer was released exactly once on both failure paths and success. The replacement copied the bytes before release. Keep essential I/O, process handling and state restoration explicit. Further conversion requires a separate review.
 
 R6 and [read-only bootstrap support](https://github.com/jacogr/xllc/issues/335) require a separate decision. Keep small by-value records unless measurement supports changing their ABI. [G12](https://github.com/jacogr/xllc/issues/110) stays frozen. Revisit after M14b. Track [ownership adoption](https://github.com/jacogr/xllc/issues/336) separately after the MA6 review, retaining the native transfer and nested ownership prerequisites. No pilot automatically authorizes these changes.
+
+### Internal review sequence for ownership adoption
+
+Finish M and MA and publish the initial compiler before widening live adoption. Keep the [experimental native facilities](ownership.md) in contributor references. Introduce them in user guidance only after reviewing the corresponding use in the compiler. This sequence describes proposed experiments and leaves the gates above in place.
+
+Start from the [R7 scratch buffer](r7-pilot.md). Keep a working explicit version as a baseline for each experiment. Change one responsibility at a time and decide whether to retain, revise or revert before continuing.
+
+| Pilot | What to verify |
+|---|---|
+| Ordinary `&defer` (R7 complete) | One release on partial write failure, replacement failure and success. The published copy outlives scratch. |
+| Explicit registered destructor | Compare one concrete resource with its existing release operation. Check the actual resource freed, including partial initialization and any promised empty state. |
+| Automatic local destruction | Replace the explicit cleanup. Failed acquisition leaves no live owner. Verify early returns, loop exits and reverse order alongside ordinary defers. |
+| Whole-binding move | Move on one branch, reinitialize and force reacquisition failure. Only the current owner releases each resource. Reject use of a moved value. |
+| Unconditional transfer | Fail a later argument before entry, then fail inside the callee. Responsibility changes at entry. |
+| Conditional transfer | Reject, retry and accept. The caller retains the original on rejection. Acceptance leaves exactly one new owner. |
+| Nested ownership | Exercise growth, extraction and partial clone failure. Check live elements and backing allocations separately, preserve the original and retry. |
+
+Trace resource identities and order. A leak and a duplicate release can cancel in a total count. For example, the [nested clone fixture](../tests/native/owned_clone.xlls) expects `54321` when element five fails. The partial producer releases first, then elements four through one. Run `make test TEST=native_owner_slots` to exercise this case.
+
+Observe the relevant paths in Python-built A and native-built B separately. Bitcode reproduction alone cannot establish that cleanup ran inside A. The frozen G12 proposal omits synthetic destruction in A. Before relying on it, show that omission is harmless for the bounded bootstrap workload or extend bootstrap cleanup first. Keep explicit cleanup where required and never register a second release for an automatic owner.
+
+These pilots need no general borrow checker. Keep lifetime analysis separate. A destructor registration identifies an operation but cannot establish whether a library retained an escaping view.
