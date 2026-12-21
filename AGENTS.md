@@ -10,6 +10,16 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 - After the initial commit, make all changes on a separate branch and submit them through a pull request. Never push directly to `master`.
 - Work only in your assigned folders. Use the assigned checkout as your working repository; do not substitute a temporary checkout or an unassigned worktree. Keep build output, scratch files, logs, and current delivery records in that checkout's `build/` directory.
 
+## Use inspect first
+
+Start with the [local compiler](docs/tooling.md) for questions about XLLC source. Run `make build` if it is missing or stale. Use the relevant module root so the compiler sees the same dependencies as the build.
+
+- Use `build/xllc inspect src/xllc.xlls --json` for declarations, signatures, types, source locations and direct dependency `edges`.
+- Use `build/xllc inspect src/xllc.xlls --usage --json` for resolved cross-file uses and their origins. Omit `--json` for text. An absent use alone does not establish that a dependency can be removed.
+- Use `rg` for text searches, same-file callers, implementation details and cross-checks.
+
+When inspection cannot answer a relevant question or gives a misleading answer, continue with a fallback. Record the question, exact command, expected and observed results, and fallback in an existing issue or your handoff. Flag new gaps for issue tracking. Verify fixes by repeating the original query and checking the answer against the source.
+
 ## Copyright headers
 
 - Start xllc source and fixtures with a copyright header
