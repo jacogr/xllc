@@ -76,7 +76,9 @@ Python reuses its existing ordered include walk. The optional sidecar adds no la
 
 Stage depfiles only for successful full builds. Protect existing output on failure. Two independent renames cannot commit atomically together. Stage both first, retain the previous dependency file for rollback and publish the primary output last. If rollback fails invalidate the sidecar and force regeneration. Reject colliding output and sidecar paths.
 
-The [C track](bindings.md#discovery-and-lowering) shares disk inputs across declaration catalogues while keeping traversal state and declaration indices separate. Track explicit archives as link inputs only.
+Native [imports](bindings.md#discovery-and-lowering) add every on-disk catalogue and transitive declaration fragment to the hashed inputs and Make prerequisites, even if the module uses none of its exports. A file shared with an ordinary include keeps its first inclusion site and source index. The report marks the shared snapshot with `catalogue: true`. Each catalogue still has its own traversal state and declaration index.
+
+Only executable builds add active `&link file` paths to `link_inputs` and Make prerequisites. These paths follow explicit driver inputs and share their deduplication rules. An unused provider contributes no archive dependency. Named libraries remain the linker's responsibility.
 
 ## Literal assets
 

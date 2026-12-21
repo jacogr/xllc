@@ -112,6 +112,8 @@ define internal i1 @imports.register(&ref %Context ~ctx, %Span %site) {
 	&if !@imports.parse(~row, @span.bytes(&~ctx.sources, %site)) {
 		&ret @diagnostics.error(&~ctx.diagnostics, %site, &s"invalid_import", &s"invalid import", &s"use &import <stdlib.h> as libc or &import \22file.xlls\22 as local")
 	}
+	; Discovery remains incomplete until resolution loads all registered catalogues.
+	~ctx.report.complete = false
 	; Repeated registrations retain distinct locations and share a provider later.
 	&if icmp eq ptr ~ctx.imports.first, null {
 		~ctx.imports.first = ~row

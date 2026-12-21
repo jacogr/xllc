@@ -218,8 +218,8 @@ define private i1 @sidecar.safe(&ref %Context ~ctx, %Str %path, ptr %resolved) {
 	; Never create the missing dependency responsible for a load failure.
 	&if icmp ne i64 ~ctx.diagnostics.len, 0 {
 		&ref ~first: %Diagnostic = &~ctx.diagnostics.data[0]
-		; The loader stores the attempted path as its first string fact.
-		&if @str.equal(~first.code, &s"unreadable_source") {
+		; Both source and link loaders retain the attempted path as their first fact.
+		&if or i1 &(@str.equal(~first.code, &s"unreadable_source")), &(@str.equal(~first.code, &s"unreadable_link_input")) {
 			; Check relative spellings independently of realpath success.
 			&try @sidecar.separate(%path, ~first.facts[0].string)
 		}

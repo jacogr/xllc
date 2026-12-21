@@ -70,10 +70,12 @@ define internal i1 @requirements.collect(&ref %Context ~ctx, &ref %Requirements 
 
 ; Activate the complete compatible match set after physical validation. Each
 ; catalogue contributes once across repeated registrations, aliases and files.
-define internal i1 @requirements.activate(&ref %Requirements ~active, ptr(%Match) ~match) {
+define internal i1 @requirements.activate(&ref %Requirements ~active, ptr(%Qualified) %use) {
+	~match: ptr(%Match) = %use[].matches
 	; Match order is the import order in the physical file containing this use.
 	&while icmp ne ptr ~match, null {
-		&ref ~cat: %Catalogue = ~match[].registration[].provider
+		%row = ~match[].registration
+		&ref ~cat: %Catalogue = %row[].provider
 		~match = ~match[].next
 		; Never change the position established by an earlier activation.
 		&if ~cat.active { &continue }
@@ -83,8 +85,16 @@ define internal i1 @requirements.activate(&ref %Requirements ~active, ptr(%Match
 		&ref ~data: ptr = &~active.data
 		; Reserve the whole list before copying its immutable borrowed views.
 		&try @array.reserve(&~data, &~active.cap, ~active.len, ~cat.links.len, &sizeof(%Requirement))
-		@memcpy(&~active.data[~active.len], ~cat.links.data, &(mul i64 ~cat.links.len, &sizeof(%Requirement)))
-		~active.len = add i64 ~active.len, ~cat.links.len
+		~i: i64 = 0
+		; Record the activating registration and use only on active copies.
+		&while icmp ult i64 ~i, ~cat.links.len {
+			&ref ~entry: %Requirement = &~active.data[~active.len]
+			~entry = ~cat.links.data[~i]
+			~entry.registration = %row
+			~entry.use = %use
+			~active.len = add i64 ~active.len, 1
+			~i = add i64 ~i, 1
+		}
 	}
 	&ret true
 }

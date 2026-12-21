@@ -46,6 +46,44 @@ define private i1 @machine.site(&ref %Json ~out, %Str %key, %Span ~site) {
 	&ret @json.end_object(&~out)
 }
 
+; Report the validated requirement list independently of executable planning.
+; File values remain relative to their directive, so no archive is probed here.
+define private i1 @machine.requirements(&ref %Json ~out, &ref %Context ~ctx) {
+	; A failed resolution may have activated only a prefix of the providers.
+	&if !~ctx.module.resolved { &ret true }
+	; Preserve the ordinary command envelope for modules without registrations.
+	&if icmp eq ptr ~ctx.imports.first, null { &ret true }
+	; An empty list distinguishes an unused catalogue from a missing inventory.
+	&try @json.field.array(&~out, &s"link_requirements")
+	~i: i64 = 0
+	; Activation order preserves both provider order and repeated directives.
+	&while icmp ult i64 ~i, ~ctx.imports.links.len {
+		&ref ~link: %Requirement = &~ctx.imports.links.data[~i]
+		&ref ~row: %Registration = ~link.registration
+		~kind: %Str = &s"library"
+		; Only a file requirement has a source-relative path.
+		&if ~link.file { ~kind = &s"file" }
+		; Keep the structured value independent of the host driver argv.
+		&try @json.object(&~out)
+		; The kind determines how a downstream builder interprets the value.
+		&try @json.field.string(&~out, &s"kind", ~kind)
+		; Preserve the literal spelling without its quotes.
+		&try @json.field.string(&~out, &s"value", ~link.value)
+		; Nested fragments have their own physical link sites.
+		&try @machine.site(&~out, &s"site", ~link.site)
+		; Match the canonical provider root in the inspection inventory.
+		&try @json.field.unsigned(&~out, &s"provider_source", ~ctx.inputs.data[~row.provider[].input].source)
+		; Select the activating registration even when an earlier alias was unused.
+		&try @machine.site(&~out, &s"import_site", ~row.site)
+		; A callback address can establish ordering before any direct call.
+		&try @machine.site(&~out, &s"first_use", ~link.use[].site)
+		; Emit only complete records before advancing.
+		&try @json.end_object(&~out)
+		~i = add i64 ~i, 1
+	}
+	&ret @json.end_array(&~out)
+}
+
 ; Hash each published snapshot exactly once, without reopening its path.
 define private i1 @machine.inputs(&ref %Json ~out, &ref %Context ~ctx) {
 	; A partial traversal can still expose all successfully read files.
@@ -77,6 +115,11 @@ define private i1 @machine.inputs(&ref %Json ~out, &ref %Context ~ctx) {
 			&try @json.field.unsigned(&~out, &s"lines", ~src.lines)
 			; The first inclusion determines the diagnostic ancestry.
 			&try @machine.site(&~out, &s"include_site", ~src.site)
+		}
+		; Mark roots and nested fragments even when first loaded as ordinary sources.
+		&if ~item.catalogue {
+			; The role belongs to the shared input, not a second snapshot.
+			&try @json.field.boolean(&~out, &s"catalogue", true)
 		}
 		; Only actual embedded uses need the additional flag.
 		&if ~item.embedded {
@@ -415,6 +458,8 @@ define internal i1 @machine.render(&ref %Json ~out, &ref %Context ~ctx, i1 %succ
 	&try @diagnostics.json(&~out, &~ctx.sources, &~ctx.diagnostics, %success)
 	; Partial loads retain their published prefix.
 	&try @machine.inputs(&~out, &~ctx)
+	; Non-linking products need the same ordered requirements for downstream use.
+	&try @machine.requirements(&~out, &~ctx)
 	; Explicit objects and archives have paths only, separate from hashed inputs.
 	&if icmp ne i64 ~run.plan.files.len, 0 {
 		; Report distinct canonical paths in first argument order.

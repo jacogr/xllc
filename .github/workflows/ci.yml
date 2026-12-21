@@ -54,6 +54,7 @@ jobs:
       - run: make test TEST=native_codegen
       - run: make test TEST=native_link
       - run: make test TEST=native_catalogue_link
+      - run: make test TEST=native_catalogue_report
       - run: make test TEST=native_forward
       - run: make test TEST=native_saved_reports
 
