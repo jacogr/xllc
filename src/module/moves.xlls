@@ -13,6 +13,7 @@
 &include "regions.xlls"
 &include "section.xlls"
 &include "type.xlls"
+&include "typed.xlls"
 
 ; A missing move site means available. A mixed join retains one offending site.
 define private i1 @move.available(&ref %FunctionEmitter ~work, ptr(%Owner) ~owner, %Span %site) {
@@ -51,11 +52,14 @@ define internal i1 @move.borrow(&ref %FunctionEmitter ~work, %Span %rhs, &ref %B
 	~parts: %Type.Parts
 	; Inspect the address root without re-evaluating indices.
 	&try @type.parts(&~parser, %rhs, &~parts)
-	; Raw pointers have no inferred lifetime.
-	&if icmp ult i64 ~parts.len, 2 { &ret true }
+	; Skip the same optional type prefix accepted during operand expansion.
+	%operand = @typed.prefix(&~work, &~parts, 0)
+	%root = add i64 %operand, 1
+	; A bare pointer value has no following storage root.
+	&if icmp uge i64 %root, ~parts.len { &ret true }
 	; Direct address expressions preserve the original root through aliases.
-	&if @str.equal(@span.bytes(~parser.sources, ~parts.first[0]), &s"&") {
-		~base: ptr(%Binding) = @bindings.find(&~work.bindings, @span.bytes(~parser.sources, ~parts.first[1]))
+	&if @str.equal(@span.bytes(~parser.sources, ~parts.first[%operand]), &s"&") {
+		~base: ptr(%Binding) = @bindings.find(&~work.bindings, @span.bytes(~parser.sources, ~parts.first[%root]))
 		; SSA pointer paths and nested instructions have no mutable base.
 		&if icmp ne ptr ~base, null { ~alias.root = ~base[].root }
 	}
