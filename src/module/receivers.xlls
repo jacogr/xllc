@@ -31,6 +31,24 @@ define internal i1 @receiver.syntax(&ref %FunctionEmitter ~work, &ref %Type.Part
 	&ret icmp eq i8 %last/data[0], '('
 }
 
+; Share the exact decoded namespace between dispatch and signature inspection.
+define internal i1 @receiver.prefix(&ref %Buffer ~out, %Str %key) {
+	; The conventional target is a global function.
+	&try @buffer.append_byte(&~out, '@')
+	~i: i64 = 1
+	; Skip the local type sigil and retain all internal separators.
+	&while icmp ult i64 ~i, %key/len {
+		~byte: i8 = %key/data[~i]
+		; Fold uppercase letters without changing other name bytes.
+		&if icmp ult i8 &(sub i8 ~byte, 'A'), 26 { ~byte = add i8 ~byte, 32 }
+		; Copy the owner without borrowing scratch from a later lookup.
+		&try @buffer.append_byte(&~out, ~byte)
+		~i = add i64 ~i, 1
+	}
+	; Keep exactly one separator before the selected operation.
+	&ret @buffer.append_byte(&~out, '.')
+}
+
 ; Build one conventional global spelling from the decoded canonical type.
 ; Only ASCII capitals in the owner fold. Dots and the operation are literal.
 define private i1 @receiver.name(&ref %FunctionEmitter ~work, &ref %Type ~owner, %Span %operation, &ref %Str ~name) {
@@ -38,20 +56,8 @@ define private i1 @receiver.name(&ref %FunctionEmitter ~work, &ref %Type ~owner,
 	; Quoting an owner at one use cannot change its namespace.
 	&try @module.key(&~work/arena, ~owner/llvm, &~key)
 	~work/scratch/len = 0
-	; The conventional target is a global function.
-	&try @buffer.append_byte(&~work/scratch, '@')
-	~i: i64 = 1
-	; Skip the local type sigil and retain all internal separators.
-	&while icmp ult i64 ~i, ~key/len {
-		~byte: i8 = ~key/data[~i]
-		; Fold uppercase letters without changing other name bytes.
-		&if icmp ult i8 &(sub i8 ~byte, 'A'), 26 { ~byte = add i8 ~byte, 32 }
-		; Copy the owner without borrowing scratch from a later lookup.
-		&try @buffer.append_byte(&~work/scratch, ~byte)
-		~i = add i64 ~i, 1
-	}
-	; Keep exactly one separator before the selected operation.
-	&try @buffer.append_byte(&~work/scratch, '.')
+	; Build the canonical namespace before adding the authored operation.
+	&try @receiver.prefix(&~work/scratch, ~key)
 	; Preserve the operation's source case.
 	&try @buffer.append(&~work/scratch, @span.bytes(~work/inputs/sources, %operation))
 	&ret @emitter.retain(&~work, &~name)
@@ -110,7 +116,7 @@ define private i1 @receiver.split(&ref %FunctionEmitter ~work, &ref %Type.Parts 
 }
 
 ; Only an immediate named pointee or a named value supplies an owner.
-define private ptr(%Type) @receiver.owner(ptr(%Type) ~typ) {
+define internal ptr(%Type) @receiver.owner(ptr(%Type) ~typ) {
 	; Unknown SSA results carry no namespace.
 	&if icmp eq ptr ~typ, null { &ret null }
 	; A second pointer level needs an explicit dereference.

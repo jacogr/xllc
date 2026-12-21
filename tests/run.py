@@ -3282,6 +3282,100 @@ define void @sample(ptr %fp) {
 		sys.exit(f"wrong nested propagation: {rows}")
 
 
+def inspect_symbol_operations(driver, env, root):
+	"""Check canonical receiver association independently of body expansion."""
+	def inventory(path, name):
+		"""Read inline signatures without invoking LLVM."""
+		args = [driver, "inspect", path, "--symbol", name, "--json"]
+		return report(subprocess.run(args, env=env, capture_output=True, timeout=15), 0)["symbol"]
+
+	buffer = inventory("src/lib/buffer.xlls", "%Buffer")
+	if [op["operation"] for op in buffer["operations"]] != ["view", "append_byte", "append", "append_decimal", "destroy"] or buffer["helpers"]:
+		# A conventional destructor needs no registration.
+		sys.exit(f"unexpected buffer operations: {buffer}")
+
+	root.write_text("""%"Pkg.Box" = &type { n: i32 }
+%Alias = &alias %"Pkg.Box"
+declare void @"pkg.box.Read"(&in %Alias)
+declare void @pkg.box.set(ptr(%Alias))
+declare void @pkg.box.destroy(&ref %Alias)
+&builtin destroy
+declare void @release(&ref %Alias)
+declare void @unrelated(&ref %Alias)
+declare void @pkg.box.make()
+declare void @pkg.box.other(i32)
+declare void @pkg.box.borrow(&in ptr(%Alias))
+&generic T
+declare T @pkg.box.get(%Alias, T)
+define internal void @pkg.box.test(%Alias %b) { &ret @bad() }
+""")
+	alias = inventory(root, "%Alias")
+	owner = inventory(root, '%"Pkg.Box"')
+	ops = alias["operations"]
+	helpers = alias["helpers"]
+	if alias["canonical"] != owner["name"] or alias["name"] != "%Alias" or ops != owner["operations"] or helpers != owner["helpers"]:
+		# Only the authored identity changes across an alias.
+		sys.exit(f"lost alias association: {alias}")
+	if [op["name"] for op in ops] != ['@"pkg.box.Read"', "@pkg.box.set", "@release", "@pkg.box.get", "@pkg.box.test"]:
+		# Exclude unrelated functions even when their first parameter matches.
+		sys.exit(f"unexpected receiver order: {ops}")
+	if [op["operation"] for op in helpers] != ["destroy", "make", "other", "borrow"] or ops[2]["operation"] != ops[2]["builtin"] or ops[2]["builtin"] != "destroy":
+		# Registered destruction wins over the conventional operation.
+		sys.exit(f"incorrect operation precedence: {alias}")
+	if ops[0]["parameters"][0]["mode"] != "&in" or ops[0]["linkage"] != "external" or ops[3]["generics"][0]["name"] != ops[3]["return"]["spelling"]:
+		# Reuse authored parameter and return descriptors.
+		sys.exit(f"incomplete inline signature: {ops}")
+	data = root.read_bytes()
+	# Navigate each signature and reject recursive expansion of the broken body.
+	for row in ops + helpers:
+		if row["source"] != 0 or selected(data, row, "name_range") != row["name"] or {"calls", "locals"} & row.keys():
+			# Nested signatures have no caller or worker scope.
+			sys.exit(f"unexpected associated signature: {row}")
+	text = subprocess.check_output([driver, "inspect", root, "--symbol", "%Alias"], env=env, timeout=15)
+	if b"operation destroy -> " not in text or b"helper make -> " not in text or text.count(b"@release") != 1 or b"@unrelated" in text:
+		# Both renderers use the same inventory.
+		sys.exit(f"unexpected associated text: {text}")
+
+	header = """&generic T
+%Box = &type { value: ptr(T) }
+&generic T
+%View = &alias %Box(T)
+%Int = &alias %Box(i32)
+"""
+	generic = "&generic T\n&builtin destroy\ndeclare void @drop(&ref %Box(T))\n"
+	special = "&builtin destroy\ndeclare void @drop(&ref %Box(i32))\n"
+	conventional = "declare void @box.destroy(&ref %Box({}))\n"
+	# Check coverage in both directions. Partial overlap leaves a fallback.
+	for role, fallback, covered in (
+			(generic, "&generic T\n" + conventional.format("T"), True),
+			(special, conventional.format("i32"), True),
+			(special, conventional.format("i64"), False),
+			(special, "&generic T\n" + conventional.format("T"), False)):
+		root.write_text(header + role + fallback + "declare void @box.read(%Box(i32))\n")
+		# Open headers and aliases retain signatures for applicable specializations.
+		for name in ("%Box", "%View", "%Int"):
+			symbol = inventory(root, name)
+			shadowed = covered or name == "%Int"
+			expected = ["@drop", "@box.read"] if shadowed else ["@drop", "@box.destroy", "@box.read"]
+			if ([row["name"] for row in symbol["operations"]] != expected or
+					[row["name"] for row in symbol["helpers"]] != (["@box.destroy"] if shadowed else [])):
+				# A registration must cover the entire queried receiver or fallback.
+				sys.exit(f"wrong generic destruction precedence for {name}: {symbol}")
+
+	(root.parent / "type.xlls").write_text("%Box = &type { n: i32 }\n")
+	include = '&include "type.xlls"\n'
+	(root.parent / "raw.xlls").write_text(include + "declare i32 @box.read(ptr)\n")
+	(root.parent / "typed.xlls").write_text(include + "declare i32 @box.read(ptr(%Box))\n")
+	imports = '&import "raw.xlls" as a\n&import "typed.xlls" as b\n'
+	# Activation may coalesce the LLVM declaration but never its source views.
+	for body in ("", "define i32 @run(ptr(%Box) %p) {\n %v = a::@box.read(%p)\n &ret b::@box.read(%p)\n}\n"):
+		root.write_text(include + imports + body)
+		symbol = inventory(root, "%Box")
+		if ([row["source"] for row in symbol["operations"]] != [3] or
+				[row["source"] for row in symbol["helpers"]] != [2]):
+			# Preserve the typed operation even when the opaque view emits first.
+			sys.exit(f"lost provider contracts: {symbol}")
+
 def native_inspect_symbol():
 	"""Select one authored symbol without LLVM or external activation."""
 	driver = build / "xllc"
@@ -3364,6 +3458,7 @@ define private void @"hello.world"() { &ret }
 		inspect_selected_definition(driver, env, root)
 		inspect_symbol_locals(driver, env, root)
 		inspect_symbol_calls(driver, env, root)
+		inspect_symbol_operations(driver, env, root)
 
 def native_inspect_refs():
 	"""Find individual authored sites with no LLVM tools or linker available."""

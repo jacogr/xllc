@@ -1,0 +1,109 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../context.xlls"
+&include "../lib/arena.xlls"
+&include "../lib/buffer.xlls"
+&include "../lib/str.xlls"
+&include "../module/builtins.xlls"
+&include "../module/candidates.xlls"
+&include "../module/functions.xlls"
+&include "../module/lexical.xlls"
+&include "../module/module.xlls"
+&include "../module/receivers.xlls"
+&include "../module/type.xlls"
+&include "../module/usage.xlls"
+
+; Check the first operand structurally without attempting a call or importing it.
+define private i1 @operations.match(&ref %Function ~fn, &ref %Type ~owner, ptr(%Generics) %scope, &ref i1 ~found) {
+	~found = false
+	; Factories and parameterless utilities have no receiver.
+	&if icmp eq i64 ~fn/count, 0 { &ret true }
+	&ref ~param: %Parameter = ~fn/args
+	%formal = @type.canonical(&~param/typ)
+	; A borrowed pointer would require a second level of indirection.
+	&if and i1 &(icmp eq i32 %formal[]/kind, &Type::Pointer), &(icmp eq i32 ~param/passing, &Passing::Reference) { &ret true }
+	%required = @receiver.owner(%formal)
+	; Opaque pointers and native scalars cannot establish a namespace.
+	&if icmp eq ptr %required, null { &ret true }
+	; A bare header includes specialized signatures of that same nominal type.
+	&ret @pattern.compare(%required, ~fn/generics, &~owner, %scope, true, &~found)
+}
+
+; Prepend in reverse candidate order so each list retains declaration order.
+define internal i1 @operations.collect(&ref %Context ~ctx, &ref %Decl ~item) {
+	&ref ~module: %Module = &~ctx/module
+	~header: %Type = zeroinitializer
+	~header/kind = &Type::Named
+	~header/identity = ~item/type_def
+	~owner: ptr(%Type) = &~header
+	; Keep the authored alias intact while looking up its canonical namespace.
+	&if icmp ne ptr ~item/type_def[]/target, null {
+		~owner = @receiver.owner(@type.canonical(~item/type_def[]/target))
+		; Some aliases have no named receiver.
+		&if icmp eq ptr ~owner, null { &ret true }
+		; A free variable supplies no concrete declaration.
+		&if icmp eq ptr ~owner[]/identity, null { &ret true }
+	}
+	~name: %Buffer = zeroinitializer
+	&defer @buffer.destroy(&~name)
+	; Use decoded bytes even for escaped or dotted owners.
+	&try @receiver.prefix(&~name, ~module/data[~owner[]/identity[]/decl]/key)
+	%prefix = @buffer.view(&~name)
+	~destroy: ptr(%Function)
+	; A registered destructor takes precedence over a conventional spelling.
+	&try @builtin.find(&~module, ~owner, &~destroy)
+	~id: i64 = ~module/candidates/len
+	; Candidate identity survives provider activation and output relocation.
+	&while icmp ne i64 ~id, 0 {
+		~id = sub i64 ~id, 1
+		&ref ~target: %Decl = @candidate.origin(&~module, ~id)
+		; Distinct authored pointer contracts can share a physical LLVM owner.
+		&if icmp eq ptr ~target/function, null { &continue }
+		~suffix: %Str = &s"destroy"
+		~receiver: i1 = icmp eq ptr ~target/function, ~destroy
+		; A bare generic header has no single application for builtin lookup.
+		&if and i1 &(icmp eq ptr ~destroy, null), &(icmp ne i64 ~target/function[]/destroy/end, 0) {
+			; Include registrations for matching specializations of an open owner.
+			&try @operations.match(~target/function, ~owner, ~item/type_def[]/generics, &~receiver)
+		}
+		; A registered function appears once under its role regardless of spelling.
+		&if !~receiver {
+			; The separator must be followed by a nonempty suffix.
+			&if icmp ule i64 ~target/key/len, %prefix/len { &continue }
+			; A matching first parameter alone establishes no association.
+			&if !@str.equal(@str.slice(~target/key, 0, %prefix/len), %prefix) { &continue }
+			~suffix = @str.slice(~target/key, %prefix/len, ~target/key/len)
+			; Only a single valid operation word can follow the last dot.
+			&if @lexical.storage_name(~suffix) {
+				; Preserve generic constraints when the alias fixes arguments.
+				&try @operations.match(~target/function, ~owner, ~item/type_def[]/generics, &~receiver)
+			}
+			; The selected owner or the fallback's entire domain may be covered.
+			&if and i1 ~receiver, &(@str.equal(~suffix, &s"destroy")) {
+				~role: ptr(%Function) = ~destroy
+				; Open owners can have several disjoint registered specializations.
+				&if icmp eq ptr ~role, null {
+					%formal = @type.canonical(&~target/function[]/args[]/typ)
+					; Treat fallback variables as rigid to retain partially covered cases.
+					&try @builtin.find(&~module, @receiver.owner(%formal), &~role)
+				}
+				~receiver = icmp eq ptr ~role, null
+			}
+		}
+		~row: ptr(%InspectOperation) = @arena.alloc(&~ctx/arena, 1, &sizeof(%InspectOperation))
+		; Never publish a partial signature.
+		&try icmp ne ptr ~row, null
+		~row[]/candidate = ~id
+		~row[]/suffix = ~suffix
+		; Keep prefix-only helpers separate from receiver-shaped operations.
+		&if ~receiver {
+			~row[]/next = ~module/focus/operations
+			~module/focus/operations = ~row
+		} &else {
+			~row[]/next = ~module/focus/helpers
+			~module/focus/helpers = ~row
+		}
+	}
+	&ret true
+}

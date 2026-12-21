@@ -382,6 +382,30 @@ define private i1 @inspect.json.locals(&ref %Json ~out, &ref %Sources ~files, pt
 	&ret @json.end_array(&~out)
 }
 
+; Reuse the ordinary function contract with the original provider coordinates.
+define private i1 @inspect.json.operations(&ref %Json ~out, &ref %Sources ~files, &ref %Module ~module, %Str %key, ptr(%InspectOperation) ~row) {
+	; Empty lists explicitly distinguish a type with no associated functions.
+	&try @json.field.array(&~out, %key)
+	; Each declaration appears at most once without its body or callees.
+	&while icmp ne ptr ~row, null {
+		&ref ~target: %Decl = @candidate.origin(&~module, ~row[]/candidate)
+		; Keep the decoded suffix separate from the authored name.
+		&try @json.object(&~out)
+		; Registration may supply a completely different operation.
+		&try @json.field.string(&~out, &s"operation", ~row[]/suffix)
+		; Ranges refer to the declaring file.
+		&try @json.field.unsigned(&~out, &s"source", &(zext i32 ~target/full/file to i64))
+		; Preserve quoting and escapes in the source spelling.
+		&try @inspect.json.site(&~out, ~target/full, ~target/name, ~target/name_span)
+		; No parameter scope is introduced by listing an interface.
+		&try @inspect.json.function(&~out, &~files, &~module, ~target/function, false)
+		; End this signature before advancing.
+		&try @json.end_object(&~out)
+		~row = ~row[]/next
+	}
+	&ret @json.end_array(&~out)
+}
+
 ; Inline one signature without recursively publishing callee observations.
 define private i1 @inspect.json.calls(&ref %Json ~out, &ref %Sources ~files, &ref %Module ~module) {
 	; Empty definitions still expose a complete, empty call inventory.
@@ -503,6 +527,13 @@ define private i1 @inspect.json.row(&ref %Json ~out, &ref %Sources ~files, &ref 
 	} &elif icmp eq i32 ~item/kind, &Decl::Type {
 		; The layout owns either fields or a native RHS.
 		&try @inspect.json.layout(&~out, &~files, &~module, ~item/type_def)
+		; Leave ordinary declaration and usage reports unchanged.
+		&if ~module/focus/symbol_only {
+			; Receiver-shaped declarations follow candidate order.
+			&try @inspect.json.operations(&~out, &~files, &~module, &s"operations", ~module/focus/operations)
+			; Helpers share only the namespace prefix.
+			&try @inspect.json.operations(&~out, &~files, &~module, &s"helpers", ~module/focus/helpers)
+		}
 	} &elif icmp eq i32 ~item/kind, &Decl::Global {
 		; Never visit global initializer operands.
 		&try @inspect.json.global(&~out, ~item/global)

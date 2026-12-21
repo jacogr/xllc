@@ -3,6 +3,7 @@
 
 &include "../context.xlls"
 &include "inspect_calls.xlls"
+&include "inspect_operations.xlls"
 &include "../diagnostics/diagnostic.xlls"
 &include "../lib/str.xlls"
 &include "../module/candidates.xlls"
@@ -61,7 +62,9 @@ define internal i1 @stage.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 ; Inspect the authored candidate without activating an external or replaying uses.
 define internal i1 @stage.symbol(&ref %Context ~ctx) {
 	&ref ~item: %Decl = @candidate.origin(&~ctx/module, ~ctx/module/focus/candidate)
-	; Layouts, literals and global initializers are interface-only.
+	; Types collect signatures without running any function worker.
+	&if icmp ne ptr ~item/type_def, null { &ret @operations.collect(&~ctx, &~item) }
+	; Literals and global initializers are interface-only.
 	&if icmp eq ptr ~item/function, null { &ret true }
 	; A prototype stays signature-only even if another occurrence has a body.
 	&if !~item/function[]/definition { &ret true }
