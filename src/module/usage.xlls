@@ -21,8 +21,11 @@
 %InspectCall = &type {
 	site: %Span, kind: %Str, use: %Str, deferred: i1, candidate: i64, slot: i64, next: ptr(%InspectCall)
 }
+; Operation suffixes borrow decoded candidate keys or a static builtin name.
+%InspectOperation = &type { candidate: i64, suffix: %Str, next: ptr(%InspectOperation) }
 ; The module owns one authored identity independent of optional site collection.
 %InspectTarget = &type { query: %Str, symbol_only: i1, candidate: i64, member: i64,
+	operations: ptr(%InspectOperation), helpers: ptr(%InspectOperation),
 	body: %Span, first: ptr(%InspectLocal), last: ptr(%InspectLocal), calls: ptr(%InspectCall), count: i64
 }
 %Usage = &type {

@@ -9,6 +9,7 @@
 &include "../lib/buffer.xlls"
 &include "../lib/fmt.xlls"
 &include "../lib/str.xlls"
+&include "../module/candidates.xlls"
 &include "../module/functions.xlls"
 &include "../module/globals.xlls"
 &include "../module/module.xlls"
@@ -193,6 +194,22 @@ define private i1 @inspect.function(&ref %Buffer ~out, &ref %Sources ~files, &re
 	&ret true
 }
 
+; Show the physical declaration even for an operation with a registered name.
+define private i1 @inspect.operations(&ref %Buffer ~out, &ref %Sources ~files, &ref %Module ~module, %Str %kind, ptr(%InspectOperation) ~row) {
+	; Each signature belongs to one list and never opens a nested body.
+	&while icmp ne ptr ~row, null {
+		&ref ~target: %Decl = @candidate.origin(&~module, ~row[]/candidate)
+		; Retain the operation suffix independently of the physical name.
+		&try icmp eq i32 &(@fmt.write2(&~out, &s"  {} {} -> ", %kind, ~row[]/suffix)), &Fmt::Ok
+		; Point at the provider's original spelling.
+		&try @inspect.position(&~out, &~files, ~target/name_span, false)
+		; Parameters have no enclosing body in a type report.
+		&try @inspect.function(&~out, &~files, &~target, zeroinitializer)
+		~row = ~row[]/next
+	}
+	&ret true
+}
+
 ; Each call shows its source operand and at most one signature.
 define private i1 @inspect.calls(&ref %Buffer ~out, &ref %Sources ~files, &ref %Module ~module) {
 	~row: ptr(%InspectCall) = ~module/focus/calls
@@ -353,7 +370,7 @@ define internal i1 @inspect.row(&ref %Buffer ~out, &ref %Sources ~files, &ref %M
 		; Both literal kinds own contiguous symbol ranges.
 		&try @inspect.literal(&~out, &~files, &~module/symbols, &~item)
 	}
-	; Only a focused alias report adds the expanded source identity.
+	; Focused type reports share their canonical namespace with aliases.
 	&if and i1 ~module/focus/symbol_only, &(icmp ne ptr ~item/type_def, null) {
 		; Layouts have no written alias target.
 		&if icmp ne ptr ~item/type_def[]/target, null {
@@ -361,8 +378,12 @@ define internal i1 @inspect.row(&ref %Buffer ~out, &ref %Sources ~files, &ref %M
 			&try @buffer.append(&~out, &s"  canonical ")
 			; Render the same resolved shape as JSON.
 			&try @type.describe(&~out, &~files, ~item/type_def[]/target, true)
-			&ret @buffer.append_byte(&~out, '\0A')
+			; Finish the alias before the associated declarations.
+			&try @buffer.append_byte(&~out, '\0A')
 		}
+		; Receiver operations precede prefix-only functions.
+		&try @inspect.operations(&~out, &~files, &~module, &s"operation", ~module/focus/operations)
+		&ret @inspect.operations(&~out, &~files, &~module, &s"helper", ~module/focus/helpers)
 	}
 	&ret true
 }
