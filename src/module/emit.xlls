@@ -643,6 +643,30 @@ define private void @emit.snapshot(&ref %EmissionStats ~stats, &ref %Decl ~item,
 	&ret
 }
 
+; Only an exact, supported external prototype may yield its source slot.
+; Keep raw-only attributes, unnamed slots and every body for LLVM validation.
+define private i1 @emit.reused(&ref %Module ~module, &ref %Decl ~item) {
+	&ref ~fn: %Function = ~item/function
+	%owner = ~module/candidates/data[~item/candidate]/owner
+	; Owners retain their authored position.
+	&try icmp ne i64 %owner, ~item/candidate
+	; Unsupported calling conventions and attributes remain native text.
+	&try ~fn/plain_signature
+	; A numbered slot cannot disappear without changing subsequent numbering.
+	&try icmp uge i8 &(sub i8 ~item/name/data[1], '0'), 10
+	; An empty quoted name also consumes an unnamed slot.
+	&try xor i1 &(@str.equal(~item/name, &s"@\22\22")), true
+	; Unrelated local symbols cannot implement an external declaration.
+	&try @str.equal(~fn/linkage, &s"external")
+	&ref ~target: %Decl = &~module/data[%owner]
+	&ref ~other: %Function = ~target/function
+	; Both headers must have a known calling convention.
+	&try ~other/plain_signature
+	; Keep differing linkage visible to LLVM.
+	&try @str.equal(~other/linkage, &s"external")
+	&ret @resolve.same(&~fn, &~other)
+}
+
 ; This wrapper is the sole publication and cleanup point for a definition.
 define private i1 @emit.item(&ref %ModuleEmitter ~parent, &ref %Decl ~item, ptr(%Snapshot) %snapshot) {
 	; Trait contracts and associations contribute no ordinary LLVM declaration.
@@ -663,6 +687,8 @@ define private i1 @emit.item(&ref %ModuleEmitter ~parent, &ref %Decl ~item, ptr(
 		~fn = ~item/function
 		; External signatures need no entry section.
 		&if !~fn[]/definition {
+			; The owner may be a later definition or an earlier prototype.
+			&if @emit.reused(~parent/inputs/module, &~item) { &ret true }
 			&ret @emit.span(&~parent/inputs, &~parent/output, ~item/header, null, &~item)
 		}
 	}
@@ -846,12 +872,19 @@ define internal i1 @emit.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 	&try icmp eq i64 ~i, %ordinary
 	; No registration may escape its original gap.
 	&try icmp eq ptr ~next, null
-	; Imported headers already contain native LLVM with exact catalogue locations.
+	; Imported owners retain their catalogue locations and first-use order.
 	&while icmp ult i64 ~i, ~ctx/module/len {
 		; Separate even a trailing unterminated source comment from the declaration.
 		&try @section.synthetic(&~out/output, &s"\0A")
-		; Emit each selected physical interface once in first-use order.
-		&try @section.source(&~out/output, &~ctx/sources, ~ctx/module/data[~i]/header)
+		&ref ~imported: %Decl = &~ctx/module/data[~i]
+		; Lower typed pointers through the ordinary mapped signature edits.
+		&if ~imported/function[]/header_rewrite {
+			; Each replacement retains the provider's source span.
+			&try @emit.span(&~out/inputs, &~out/output, ~imported/header, null, &~imported)
+		} &else {
+			; Native declarations preserve every original byte.
+			&try @section.source(&~out/output, &~ctx/sources, ~imported/header)
+		}
 		~i = add i64 ~i, 1
 	}
 	; Keep the final declaration terminated without changing import-free output.

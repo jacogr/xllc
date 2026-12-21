@@ -6,15 +6,15 @@
 
 ; Compare independently resolved signatures before exercising qualified calls.
 define private i1 @test.views(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
-	; Real imports establish the candidate chains and a single opaque owner.
+	; Real imports establish the candidate chains and a single typed owner.
 	&try @module.prepare(&~ctx, &s"build/external-views/root.xlls")
 	&ref ~module: %Module = &~ctx/module
 	&ref ~a: %Decl = @candidate.origin(&~module, @module.selection(&~module, ~ctx/imports/uses[]/site))
 	&ref ~b: %Decl = @candidate.origin(&~module, @module.selection(&~module, ~ctx/imports/tail[]/site))
-	; Supply parsed signatures without admitting typed catalogues before lowering.
-	&try @resolve.external_views(~a/function, @module.find_function(&~module, &s"@bytes"))
-	~a/function = @module.find_function(&~module, &s"@bytes")
-	~b/function = @module.find_function(&~module, &s"@words")
+	; Both provider rows must lead to the same output declaration.
+	&try icmp eq i64 ~module/imported, 1
+	; An opaque declaration can share either provider's lowered ABI.
+	&try @resolve.external_views(~a/function, @module.find_function(&~module, &s"@opaque"))
 	; The two namespaces can share a symbol, including nested annotations.
 	&try @resolve.external_views(~a/function, ~b/function)
 	; Neither an unqualified redeclaration nor a shared namespace can do so.
@@ -29,6 +29,15 @@ define private i1 @test.views(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 		&try xor i1 &(@resolve.external_views(%bad, ~a/function)), true
 		~i = add i64 ~i, 1
 	}
+	%idle = @module.lookup(&~module/names, &s"@idle")
+	; Registration alone leaves this additional export inactive.
+	&try icmp eq i64 ~module/candidates/data[%idle]/owner, -1
+	; Simulate a resolved explicit selection without any namespace operand.
+	&try @imports.activate(&~ctx, %idle, ~ctx/imports/first[]/site)
+	; Repeated selections cannot append another physical declaration.
+	&try @imports.activate(&~ctx, %idle, ~ctx/imports/first[]/site)
+	; Only the first selection extended the output.
+	&try icmp eq i64 ~module/imported, 2
 	; Both correctly typed calls must succeed before the crossed argument fails.
 	&if @emit.module(&~ctx, &~out) { &ret false }
 	; Require the argument error at the final use and its own parameter site.

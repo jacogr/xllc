@@ -105,7 +105,8 @@ define private i1 @imports.lookup(&ref %Context ~ctx, &ref %Qualified ~use) {
 	&ret true
 }
 
-; Match the entire ordinary contract, including linkage and raw ABI restrictions.
+; Exact source contracts can reuse definitions. Only two plain external
+; declarations may disagree about pointer annotations.
 define private i1 @imports.accepts(&ref %Decl ~item, &ref %Function ~expected) {
 	; Storage, aliases and indirect functions cannot satisfy a prototype.
 	&try icmp eq i32 ~item/kind, &Decl::Function
@@ -114,9 +115,9 @@ define private i1 @imports.accepts(&ref %Decl ~item, &ref %Function ~expected) {
 	&try @str.equal(~fn/linkage, &s"external")
 	; Unsupported calling conventions and attributes cannot be reproduced safely.
 	&try ~fn/plain_signature
-	; Never erase managed annotation or binding differences at a foreign boundary.
-	&try xor i1 ~fn/header_rewrite, true
-	&ret @resolve.same(&~fn, &~expected)
+	; The catalogue has already validated the requested signature.
+	&if @resolve.same(&~fn, &~expected) { &ret true }
+	&ret @resolve.external_views(&~fn, &~expected)
 }
 
 ; Join each frozen provider in registration order, including unused exports.
@@ -154,11 +155,30 @@ define private i1 @imports.append(&ref %Context ~ctx, &ref %Decl ~source) {
 	&ret true
 }
 
-; Select one physical declaration per symbol, in qualified first-use order.
-define private i1 @imports.activate(&ref %Context ~ctx, &ref %Qualified ~use) {
+; Preserve both authored declarations and the operand or selection that
+; activated the later candidate, even when all three lie in different files.
+define private i1 @imports.conflict(&ref %Context ~ctx, %Span %later, %Span %first, %Span %site) {
+	~error: %Diagnostic = zeroinitializer
+	~error/code = &s"conflicting_import"
+	~error/message = &s"incompatible imported symbol"
+	~error/primary = %later
+	~error/related = %first
+	~error/note = &s"first declaration here"
+	~error/help = &s"match the external function signature and linkage or choose a different physical symbol"
+	@diagnostic.string(&~error, &s"activation_path", ~ctx/sources/data[&(zext i32 %site/file to i64)]/path)
+	@diagnostic.integer(&~error, &s"activation_start", %site/start)
+	@diagnostic.integer(&~error, &s"activation_end", %site/end)
+	@diagnostics.add(&~ctx/diagnostics, &~error)
+	&ret false
+}
+
+; Activate one matched authored ID independently of namespace lookup so a
+; selective import can request the same operation without a later operand.
+define internal i1 @imports.activate(&ref %Context ~ctx, i64 %selected, %Span %site) {
 	&ref ~module: %Module = &~ctx/module
-	~match: ptr(%Match) = ~use/matches
-	&ref ~source: %Decl = &~match[]/registration[]/provider[]/module/data[~match[]/decl]
+	; Root declarations and repeated uses already have a physical owner.
+	&if icmp ne i64 ~module/candidates/data[%selected]/owner, -1 { &ret true }
+	&ref ~source: %Decl = @candidate.origin(&~module, %selected)
 	%owner = @index.find(&~module/physical, ~source/key)
 	~slot: i64
 	; Only a participating declaration can satisfy the selected interface.
@@ -178,23 +198,27 @@ define private i1 @imports.activate(&ref %Context ~ctx, &ref %Qualified ~use) {
 			&ref ~item: %Decl = @candidate.origin(&~module, %id)
 			; The conflicting declaration and catalogue can be in different files.
 			&if !@imports.accepts(&~item, ~source/function) {
-				&ret @resolve.conflict(&~ctx/diagnostics, ~source/name_span, ~item/name_span, &s"conflicting_import", &s"incompatible imported symbol", &s"match the external function signature and linkage or choose a different physical symbol")
+				&ret @imports.conflict(&~ctx, ~source/name_span, ~item/name_span, %site)
 			}
 		}
 	}
-	; Every compatible contributor retains its own candidate and provider origin.
+	&ret @candidate.claim(&~module, %selected, ~slot)
+}
+
+; Every contributor to one namespace has the same exact source contract.
+define private i1 @imports.bind(&ref %Context ~ctx, &ref %Qualified ~use) {
+	~match: ptr(%Match) = ~use/matches
+	%first = ~match[]/registration[]/provider[]/module/data[~match[]/decl]/candidate
+	; Retain the identity of each contributing occurrence in registration order.
 	&while icmp ne ptr ~match, null {
 		%selected = ~match[]/registration[]/provider[]/module/data[~match[]/decl]/candidate
-		; Shared fragments and repeated requests may already be active.
-		&if icmp eq i64 ~module/candidates/data[%selected]/owner, -1 {
-			; Reuse the selected symbol without changing the source signature.
-			&try @candidate.claim(&~module, %selected, ~slot)
-		}
+		; An incompatible active symbol must prevent publication of this use.
+		&try @imports.activate(&~ctx, %selected, ~use/site)
 		~match = ~match[]/next
 	}
 	~previous: i64
 	; Preserve the selected semantic occurrence independently of its output slot.
-	&ret @index.insert(&~module/qualified, @module.site_key(&~use/location, ~use/site), ~source/candidate, &~previous)
+	&ret @index.insert(&~ctx/module/qualified, @module.site_key(&~use/location, ~use/site), %first, &~previous)
 }
 
 ; Resolve after ordinary collection and before consumers enter pass two.
@@ -235,7 +259,7 @@ define internal i1 @imports.resolve(&ref %Context ~ctx) {
 	; No selected symbol reaches the ordinary index until all uses resolve.
 	&while icmp ne ptr ~use, null {
 		; An incompatible physical name aborts before any emission.
-		&try @imports.activate(&~ctx, ~use)
+		&try @imports.bind(&~ctx, ~use)
 		~use = ~use[]/next
 	}
 	~ctx/module/resolved = true
