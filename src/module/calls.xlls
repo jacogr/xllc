@@ -27,7 +27,7 @@
 &include "lifetime.xlls"
 
 ; Report a use together with the original interface that constrains it.
-define private i1 @call.error(&ref %FunctionEmitter ~work, %Span %site, %Span %decl, %Str %code, %Str %message, %Str %help) {
+define internal i1 @call.error(&ref %FunctionEmitter ~work, %Span %site, %Span %decl, %Str %code, %Str %message, %Str %help) {
 	~item: %Diagnostic = zeroinitializer
 	~item/code = %code
 	~item/primary = %site
@@ -40,7 +40,7 @@ define private i1 @call.error(&ref %FunctionEmitter ~work, %Span %site, %Span %d
 }
 
 ; Show source pointer annotations even when both LLVM spellings are ptr.
-define private i1 @call.describe(&ref %FunctionEmitter ~work, &ref %Type ~typ) {
+define internal i1 @call.describe(&ref %FunctionEmitter ~work, &ref %Type ~typ) {
 	; An unresolved sibling has no source spelling to slice.
 	&if icmp eq i32 ~typ/kind, &Type::Unknown { &ret @buffer.append(&~work/scratch, &s"?") }
 	; An opaque input has no child from which to reconstruct its qualifier.

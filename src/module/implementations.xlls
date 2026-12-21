@@ -277,7 +277,7 @@ define private i1 @impl.explicit(&ref %Type.Parser ~parser, &ref %Module ~module
 }
 
 ; Explicit membership and builtin-derived membership use the same registry.
-define private i1 @impl.resolve(&ref %Type.Parser ~parser, &ref %Module ~module) {
+define internal i1 @impl.resolve(&ref %Type.Parser ~parser, &ref %Module ~module) {
 	~number: i64 = 0
 	~i: i64 = 0
 	; All trait and target declarations may be forward references.

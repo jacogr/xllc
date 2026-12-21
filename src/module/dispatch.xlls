@@ -76,7 +76,7 @@ define internal i1 @dispatch.access(&ref %FunctionEmitter ~work, &ref %Type ~for
 }
 
 ; Validate the bound and materialize its witness only for a physical operand.
-define private i1 @dispatch.table(&ref %FunctionEmitter ~work, &ref %Bound ~bound, &ref %Type ~owner, %Span %site, i1 %emit, &ref %Str ~name) {
+define internal i1 @dispatch.table(&ref %FunctionEmitter ~work, &ref %Bound ~bound, &ref %Type ~owner, %Span %site, i1 %emit, &ref %Str ~name) {
 	&ref ~module: %Module = ~work/inputs/module
 	; Caller variables supply exactly the tables declared in their own ABI.
 	&if icmp eq i32 ~owner/kind, &Type::Variable {
