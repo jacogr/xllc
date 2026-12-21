@@ -168,6 +168,8 @@ define private i1 @value.expand(&ref %FunctionEmitter ~work, %Span %expr, ptr(%T
 define private i1 @value.emit(&ref %FunctionEmitter ~work, &ref %Type.Parser ~parser, &ref %Type.Parts ~parts, %Span %expr, ptr(%Type) %expected, %Str %dest, &ref %Value ~out) {
 	%word = @span.bytes(~parser.sources, ~parts.first[0])
 	&unpack %word
+	; A managed operand already has a consumer for its source type.
+	&if @str.equal(%word, &s"&typed") { &ret @operand.misplaced(~parser.diagnostics, ~parts.first[0]) }
 	; A final argument group selects an operation before field resolution.
 	&if @receiver.syntax(&~work, &~parts) {
 		; Retain the substituted result type for enclosing operands and SSA uses.
@@ -498,6 +500,8 @@ define private i1 @scalar.statement(&ref %FunctionEmitter ~work, &ref %Statement
 	}
 	%name = @span.bytes(~work.inputs.sources, ~stmt.first)
 	&unpack %name
+	; A type and value alone cannot define a native instruction.
+	&if @str.equal(%name, &s"&typed") { &ret @operand.misplaced(~scan.diagnostics, ~stmt.first) }
 	; A void return may consist only of the directive.
 	&if @str.equal(%name, &s"&ret") { &ret @call.return(&~work, ~stmt.span, ~stmt.second) }
 	; Storage and indexed receivers can start statements without an assignment.
@@ -734,8 +738,8 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 		}
 		; Retain the native call state across logical lines without rewriting bytes.
 		&try @emit.native(&~scan, &~token, ~previous, %byte, false, &~native, &~result)
-		; A mutable operand at any depth requires a staged instruction.
-		&if icmp eq i8 %byte, '~' { ~stmt.extended = true }
+		; Even a typed literal needs the enclosing instruction's placement policy.
+		&if or i1 &(icmp eq i8 %byte, '~'), &(@str.equal(%text, &s"&typed")) { ~stmt.extended = true }
 		%named_query = and i1 &(icmp ne i64 ~stmt.equal.end, 0), &(icmp eq i64 ~stmt.rhs.end, 0)
 		; Only a leading type can annotate an SSA-producing load, call or wrapper.
 		&if %named_query {

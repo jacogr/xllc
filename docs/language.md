@@ -127,6 +127,7 @@ declaration = mutable (":" type [ "=" rhs ] | "=" rhs)
 reference   = "&ref" mutable [ ":" type ] "=" operand
 ssaDef      = local [ ":" type ] "=" (instruction | [ type ] (call | path | address | size | nested))
 size        = ("&sizeof" | "&alignof" | "&len") "(" (type | queryValue) ")"
+nativePair  = "&typed" "(" operand ")"
 nativeType  = "&type" "(" type ")" | localType
 localType   = "&typeof" "(" queryValue ")"
 localAlias  = "&alias" namedType "=" type
@@ -307,6 +308,19 @@ define &type(%Index) @read() {
 ```
 
 A bare generic variable has no fixed LLVM representation. Use `&type(ptr(T))` for a pointer or a managed call for a by-value transfer. Fixed headers and arrays of pointers retain their static representation. Arrays of bare variables and standalone views cannot supply a native type.
+
+### Typed native operands
+
+Inside a function, `&typed(value)` inserts the resolved LLVM type, a space and the materialized value. It evaluates once in left-to-right operand order. A path captures its base before evaluating the index. Taking the address skips the final load.
+
+```llvm
+store &typed(~items[@next()]), ptr %destination
+%result = call i32 %callback(&typed(~count), &typed(&~entry), ptr nonnull %context)
+```
+
+Literal defaults apply independently of the surrounding opcode or callee. Supply an explicit type for an unknown SSA result or a context-only literal, as in `&typed(i32 %raw)` or `&typed(ptr null)`. For an erased object, use `&typed(&~item)` or a managed by-value call. Variadic arguments retain their chosen widths. Write attributes between the type and value explicitly.
+
+Use this form where a native instruction accepts a complete type and operand. Initializers, phi edges, constant expressions, metadata and other positions that cannot stage instructions reject it. Use `&type` or `&typeof` when only the type is needed.
 
 ### Local type and length queries
 

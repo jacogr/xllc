@@ -3370,6 +3370,73 @@ define i64 @length(ptr ~value) {
 			sys.exit(f"native_type_substitution: {expr}: {error}")
 
 
+def native_materialized_operands():
+	"""Check native type/value pairs, evaluation order and placement diagnostics."""
+	driver = build / "xllc"
+	path = Path("tests/native/materialized_operands.xlls")
+	ir = subprocess.check_output([driver, "expand", path], timeout=15)
+	dispatch = ir.split(b"define i32 @dispatch(", 1)[1].split(b"\n}", 1)[0]
+	steps = re.findall(rb" = (load ptr|load i32|call i64 @advance|getelementptr i32|call i32 %callback)", dispatch)
+	index = [b"load ptr", b"call i64 @advance", b"getelementptr i32"]
+	if steps != index + [b"load i32"] + index + [b"load i32", b"call i32 %callback"]:
+		# Only the first index reads its element. The last load reads the counter.
+		sys.exit(f"native_materialized_operands: incorrect evaluation order: {steps}")
+	for fragment in (
+		b"ptr nonnull %next)", b"ret i32 %answer", b"ret ptr %xllc.arg.0",
+		b"call void (...) %sink(i64 42, i1 true, i8 65, double 1.5,",
+		b"ptr null, i32 %raw, i16 %", b'%"&typed(~unknown)" = call i32 @dispatch(',
+		b"comments keep &typed(~unknown) verbatim.",
+	):
+		# Preserve explicit attributes, defaults, quoted names and comments.
+		if fragment not in ir:
+			sys.exit(f"native_materialized_operands: missing {fragment!r}")
+	output = build / "materialized-operands.bc"
+	subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
+	if subprocess.run([llvm / "lli", output], timeout=15).returncode != 42:
+		# The indirect call checks pointer identity and the final side-effect count.
+		sys.exit("native_materialized_operands: incorrect result")
+
+	source = build / "materialized-operand-cases.xlls"
+	header = """&generic T
+define void @probe(&ref T ~item, ptr %fn, i32 %n) {
+ %raw = add i32 1, 2
+"""
+	for statement, code, site in (
+		("@g = global &typed(42)", "invalid_typed_placement", "&typed"),
+		("declare &typed(42) @bad()", "invalid_typed_placement", "&typed"),
+		("&typed(42)", "invalid_typed_placement", "&typed"),
+		("%v = &typed(42)", "invalid_typed_placement", "&typed"),
+		("%v = alloca &type(ptr(&typed(42)))", "invalid_typed_placement", "&typed"),
+		("call void %fn(&typed(~item))", "erased_value", "~item"),
+		("call void %fn(&typed(i32 %raw), &typed(%raw))", "missing_typed_operand_type", "%raw"),
+		("call void %fn(&typed(null))", "missing_typed_operand_type", "null"),
+		("call void %fn(&typed(undef))", "missing_typed_operand_type", "undef"),
+		("call void %fn(&typed(&(add i32 1, 2)))", "missing_typed_operand_type", "&(add i32 1, 2)"),
+		("call void %fn(&typed(i16 %n))", "storage_type_mismatch", "%n"),
+		("call void %fn(&typed())", "invalid_typed_operand", "&typed()"),
+		("call void %fn(&typed(1, 2))", "invalid_typed_operand", "&typed(1, 2)"),
+		("call void %fn(&typed)", "invalid_typed_operand", "&typed"),
+		("%v = phi i32 [ &typed(1), %pred ]", "direct_operand_required", "&typed"),
+		("call void %fn(ptr align &typed(1) %fn)", "constant_operand_required", "&typed"),
+		("call void %fn(metadata &typed(%n))", "constant_operand_required", "&typed"),
+		("call void %fn(ptr inttoptr (&typed(1) to ptr))", "constant_operand_required", "&typed"),
+		("switch i32 %n, label %out [ &typed(1), label %out ]", "constant_operand_required", "&typed"),
+		("invoke void %fn(&typed(1)) to label %ok unwind label %bad", "constant_operand_required", "&typed"),
+		("%v = musttail call i32 %fn()\nret &typed(i32 %v)", "musttail_adjacency", "ret &typed(i32 %v)"),
+	):
+		# Exercise module and body diagnostics before any LLVM verification.
+		module = statement.startswith(("@", "declare"))
+		source.write_text(statement + "\n" if module else header + statement + "\nret void\n}\n")
+		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+		error, = report(result, 1)["diagnostics"]
+		if error["code"] != code or selected(source.read_bytes(), error["location"]) != site or not error.get("help"):
+			# The correction must identify the original marker or operand.
+			sys.exit(f"native_materialized_operands: {statement}: {error}")
+		if code == "erased_value" and "&typed(&~item)" not in error["help"]:
+			# Address extraction is the direct alternative for an erased value.
+			sys.exit(f"native_materialized_operands: missing address correction: {error}")
+
+
 def native_typed_operands():
 	"""Check provisional literal layouts, single-use assertions and untouched native operands."""
 	driver = build / "xllc"
@@ -6678,7 +6745,7 @@ def main():
 			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_indirect, native_receivers, native_typed_operands, native_inferred_bindings, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_allocation,
+			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_indirect, native_receivers, native_typed_operands, native_inferred_bindings, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:

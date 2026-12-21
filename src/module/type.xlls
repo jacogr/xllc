@@ -447,6 +447,10 @@ define internal i1 @type.parse(&ref %Type.Parser ~parser, %Span %range, i1 %refe
 	~out.kind = &Type.Native
 	%first = @span.bytes(~parser.sources, ~parts.first[0])
 	&unpack %first
+	; Erasing a pointer annotation must never silently discard a value request.
+	&if @str.equal(%first, &s"&typed") {
+		&ret @diagnostics.error(~parser.diagnostics, ~parts.first[0], &s"invalid_typed_placement", &s"typed operand in a type position", &s"use &typeof(value) for its type inside a function or write the type explicitly")
+	}
 	; Retain the outer range until forward names in the inner type resolve.
 	&if @str.equal(%first, &s"&type") {
 		%last = @span.bytes(~parser.sources, ~parts.last)

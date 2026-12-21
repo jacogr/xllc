@@ -2,11 +2,14 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "../diagnostics/diagnostic.xlls"
+&include "../lib/buffer.xlls"
 &include "../lib/str.xlls"
 &include "../source/scanner.xlls"
 &include "../source/span.xlls"
 &include "edits.xlls"
 &include "emitter.xlls"
+&include "evidence.xlls"
+&include "path.xlls"
 &include "storage.xlls"
 &include "type.xlls"
 
@@ -171,4 +174,64 @@ define internal i1 @operand.nested(&ref %FunctionEmitter ~work, &ref %Edits ~edi
 	; Do not propagate the result constraint of the enclosing instruction.
 	&try @value.materialize(&~work, ~site, null, zeroinitializer, &~value)
 	&ret @edits.replace(&~edits, ~site, ~value.value)
+}
+
+; A type/value pair cannot replace a managed expression or stand alone.
+define internal i1 @operand.misplaced(&ref %Diagnostics ~items, %Span %site) {
+	&ret @diagnostics.error(&~items, %site, &s"invalid_typed_placement", &s"typed operand requires a native instruction in a function", &s"use &typed(value) in a native instruction or supply the operand directly in a managed expression")
+}
+
+; A typed operand supplies both halves of a native type/value pair. Discover
+; its own type without evaluating indices or borrowing an opcode's context.
+define internal i1 @operand.typed(&ref %FunctionEmitter ~work, &ref %Edits ~edits, &ref %Scanner ~scan, %Span ~site) {
+	; Bound the request before inspecting any nested operand.
+	&if icmp ne i8 &(@path.follow(&~scan, true)), '(' {
+		&ret @diagnostics.error(~scan.diagnostics, ~site, &s"invalid_typed_operand", &s"missing typed operand", &s"write &typed(value)")
+	}
+	~group: %Span
+	; The outer scanner must never revisit the operand during replay.
+	&try @path.group(&~scan, &~group)
+	~site.end = ~group.end
+	~inner: %Scanner = @scanner.init(~work.inputs.sources, ~scan.diagnostics, @type.interior(~group))
+	~expr: %Span
+	%ok = @scanner.element(&~inner, &~expr)
+	; A top-level separator ends the first element, even at the last byte.
+	%extra = or i1 &(icmp ne i64 ~inner.pos, ~inner.end), &(icmp eq i8 ~scan.data[&(sub i64 ~inner.pos, 1)], ',')
+	@scanner.destroy(&~inner)
+	; Preserve lexical errors before diagnosing an empty group.
+	&try %ok
+	; Keep commas inside nested calls and aggregates opaque.
+	&if or i1 %extra, &(icmp eq i64 ~expr.start, ~expr.end) {
+		&ret @diagnostics.error(~scan.diagnostics, ~site, &s"invalid_typed_operand", &s"expected one typed operand", &s"write &typed(value) for each argument")
+	}
+	~value: %Value
+	~fallback: i1 = false
+	; A literal may choose its default, while a generic call retains its decision.
+	&try @evidence.operand(&~work, ~expr, &~value, &~fallback, null)
+	; Native SSA results and context-only literals require explicit evidence.
+	&if icmp eq ptr ~value.type, null {
+		&ret @diagnostics.error(~scan.diagnostics, ~expr, &s"missing_typed_operand_type", &s"cannot determine operand type", &s"annotate the definition or write &typed(i32 %value) or &typed(ptr null)")
+	}
+	; Never present an indirect ABI address as the value of an erased type.
+	&if @type.runtime_sized(~value.type) {
+		&ret @diagnostics.error(~scan.diagnostics, ~expr, &s"erased_value", &s"bare type variable has no direct LLVM value", &s"use &typed(&~item) for its address or pass it to a managed by-value call")
+	}
+	; Views and void results have no independently materializable value.
+	&if !@type.direct(~value.type) {
+		&ret @diagnostics.error(~scan.diagnostics, ~expr, &s"invalid_typed_operand", &s"expected a direct LLVM value", &s"select an element or pass an explicitly typed value")
+	}
+	~typ: ptr(%Type) = ~value.type
+	; This is the only emitting traversal, including base capture and all indices.
+	&try @value.materialize(&~work, ~expr, ~typ, zeroinitializer, &~value)
+	~work.scratch.len = 0
+	; Use the resolved LLVM type without changing widths or adding attributes.
+	&try @buffer.append(&~work.scratch, ~typ[].llvm)
+	; Retain the native token boundary between the type and the operand.
+	&try @buffer.append(&~work.scratch, &s" ")
+	; The operand is stable across scratch growth and nested calls.
+	&try @buffer.append(&~work.scratch, ~value.value)
+	~pair: %Str
+	; Later siblings may reuse the scratch buffer before this instruction replays.
+	&try @emitter.retain(&~work, &~pair)
+	&ret @edits.replace(&~edits, ~site, ~pair)
 }
