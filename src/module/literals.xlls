@@ -123,6 +123,20 @@ define internal i1 @literal.name(&unpack %Str %name, i1 %qualified) {
 	&ret xor i1 ~initial, true
 }
 
+; A use can name a dotted key or exactly one owner and member pair.
+define internal i1 @literal.reference(&unpack %Str %key) {
+	%colon = @str.find_byte(%key, ':')
+	; Unqualified and legacy dotted uses keep the declaration spelling rules.
+	&if icmp eq i64 %colon, -1 { &ret @literal.name(%key, true) }
+	; Require both bytes of the separator inside the original token.
+	&try icmp uge i64 &(sub i64 %key.len, %colon), 2
+	; A lone colon cannot qualify a member.
+	&try icmp eq i8 %key.data[&(add i64 %colon, 1)], ':'
+	; Owners cannot include a dotted constant prefix.
+	&try @literal.name(@str.slice(%key, 0, %colon), false)
+	&ret @literal.name(@str.slice(%key, &(add i64 %colon, 2), %key.len), false)
+}
+
 ; Retain decimal spellings without imposing a machine integer width on LLVM.
 define internal i1 @literal.decimal(&unpack %Str %value) {
 	; Reject the absence of a value before reading its first byte.
@@ -289,7 +303,7 @@ define internal i1 @literal.length(&ref %Type.Parser ~parser, &ref %Module ~modu
 	}
 	%key = @str.slice(%word, 1, %word.len)
 	; Other directives remain available to the type parser.
-	&if !@literal.name(%key, true) { &ret true }
+	&if !@literal.reference(%key) { &ret true }
 	%id = @module.find_symbol(&~module, %key)
 	; Keep unknown names distinct from known scalar constants.
 	&if icmp eq i64 %id, -1 { &ret @literal.unknown(~parser.diagnostics, ~parts.span) }
@@ -321,11 +335,11 @@ define internal i1 @literal.constant(&ref %Arena ~arena, &unpack %Str %value, &r
 	&ret @literal.unsigned(&~arena, &(zext i8 ~byte to i64), &~out)
 }
 
-; Concatenate a qualified key once in storage that survives scanner cleanup.
-define private i1 @literal.qualify(&ref %Arena ~arena, &unpack %Str %owner, &unpack %Str %name, &ref %Str ~key) {
+; Concatenate each accepted spelling in storage that survives scanner cleanup.
+define private i1 @literal.qualify(&ref %Arena ~arena, &unpack %Str %owner, &unpack %Str %separator, &unpack %Str %name, &ref %Str ~key) {
 	~len: i64
 	; Include the separator in checked size arithmetic.
-	&try @array.add(%owner.len, 1, &~len)
+	&try @array.add(%owner.len, %separator.len, &~len)
 	%offset = ~len
 	; Validate the final allocation size before copying either name.
 	&try @array.add(~len, %name.len, &~len)
@@ -334,7 +348,7 @@ define private i1 @literal.qualify(&ref %Arena ~arena, &unpack %Str %owner, &unp
 	&try icmp ne ptr ~key.data, null
 	~key.len = ~len
 	@memcpy(~key.data, %owner.data, %owner.len)
-	~key.data[%owner.len] = '.'
+	@memcpy(&~key.data[%owner.len], %separator.data, %separator.len)
 	@memcpy(&~key.data[%offset], %name.data, %name.len)
 	&ret true
 }
@@ -394,10 +408,17 @@ define private i1 @literal.members(&ref %Context ~ctx, ptr(%Literal) %owner, %St
 			}
 		}
 		~previous = ~entry.value
-		; The lookup table must never borrow a temporary concatenation.
-		&try @literal.qualify(&~ctx.arena, %prefix, ~entry.name, &~entry.key)
-		; Retain aliases and conflicts in member order.
+		; Keep the dotted key for inspection and collisions with standalone constants.
+		&try @literal.qualify(&~ctx.arena, %prefix, &s".", ~entry.name, &~entry.key)
+		~alias: %Str
+		; Only enum declarations grant the second spelling.
+		&try @literal.qualify(&~ctx.arena, %prefix, &s"::", ~entry.name, &~alias)
+		%id = ~ctx.module.symbols.len
+		; Publish one ordered occurrence with its original declaration and spans.
 		&try @module.add_symbol(&~ctx.module.symbols, %owner, ~entry)
+		~prior: i64
+		; The first member wins for both keys. The dotted insertion records conflicts.
+		&try @index.insert(&~ctx.module.symbols.keys, ~alias, %id, &~prior)
 	}
 	unreachable
 }

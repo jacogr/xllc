@@ -108,8 +108,14 @@ define internal i1 @emit.native(&ref %Scanner ~scan, &ref %Token ~token, %Str %w
 ; Resolve a complete literal token once and point failures at the original use.
 define internal i1 @emit.symbol(&ref %Emission ~ctx, ptr(%FunctionEmitter) %owner, i1 %extent, %Span %site, &unpack %Str %word, &ref %Str ~result) {
 	%key = @str.slice(%word, 1, %word.len)
-	; Lowercase directives and extended strings belong to later milestones.
-	&if !@literal.name(%key, true) { &ret @emit.unsupported(~ctx.diagnostics, %site) }
+	; Distinguish malformed members from other unrecognized extensions.
+	&if !@literal.reference(%key) {
+		; Retain the complete attempted spelling for both the owner and member.
+		&if icmp ne i64 &(@str.find_byte(%key, ':')), -1 {
+			&ret @diagnostics.error(~ctx.diagnostics, %site, &s"invalid_enum_reference", &s"invalid enum reference", &s"use &Owner::Member with two uppercase initials")
+		}
+		&ret @emit.unsupported(~ctx.diagnostics, %site)
+	}
 	%id = @module.find_symbol(~ctx.module, %key)
 	; Forward lookup is complete before any declaration is emitted.
 	&if icmp eq i64 %id, -1 { &ret @literal.unknown(~ctx.diagnostics, %site) }
