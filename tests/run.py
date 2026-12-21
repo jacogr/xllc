@@ -840,6 +840,16 @@ def bootstrap_fallible():
 		sys.exit("bootstrap_fallible: failed producer published partial bytes")
 
 	expand = runpy.run_path("bootstrap/xllc.py")["expand"]
+	for producer, consumer in (
+		(b"[2 x i32]", b"[2 x  i32]"),
+		(b"{ i32, i1 }", b"{i32,i1}"),
+		(b"ptr(i32)", b"ptr( i32 )"),
+	):
+		# Equivalent payloads need no spelling comparison at the status boundary.
+		source = (b"declare !" + producer + b" @read()\n"
+			+ b"define !" + consumer + b" @forward() { &ret &try @read() }\n")
+		subprocess.run([llvm / "llvm-as", "-o", output], input=expand(source), check=True)
+
 	header = b"declare !i32 @read()\ndeclare !void @check()\ndeclare i1 @plain()\ndeclare i32 @use(i32)\n"
 	for case in (
 		b"define i1 @bad() { &fail }",
@@ -855,7 +865,7 @@ def bootstrap_fallible():
 		b"define !i32 @bad() { &ret @use(&try @read()) }",
 		b"define !i32 @bad() { &try !@read() }",
 		b"define !i32 @bad() { %v = &try @check() }",
-		b"define !i32 @bad() { ~v: i8 = &try @read() }",
+		b"define !i32 @bad() { ~v: i8 = &try @check() }",
 		b"declare ?i32 @bad()",
 		b"&generic T\ndeclare !T @bad()",
 	):

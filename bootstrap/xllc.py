@@ -1183,12 +1183,9 @@ class Function:
 			if not self.fallible or not (guard or propagate):
 				# Reject unchecked calls, including nested values and negated statuses.
 				raise ValueError(f"unhandled fallible call: {name!r}")
-			if propagate and expected and expected != info:
-				# The status convention cannot erase a payload type mismatch.
+			if propagate and (info.llvm == b"void") != standalone:
+				# Only void forwarding omits the payload. LLVM checks concrete value types.
 				raise ValueError(f"incompatible &try payload: {name!r}")
-			if propagate and info.llvm == b"void" and not standalone:
-				# A void producer may only forward to a matching void return.
-				raise ValueError(f"missing &try payload: {name!r}")
 			if info.llvm != b"void":
 				# Reserve private backing even for discarded or zero-sized payloads.
 				address = self.fresh()
