@@ -147,7 +147,7 @@ propagate   = "&try" [ "!" ] rhs
 return      = "&ret" [ rhs ]
 conditional = "&if" condition block { "&elif" condition block } [ "&else" block ]
 loop        = "&while" condition block
-defer       = "&defer" call
+defer       = "&defer" [ "(" ( "success" | "failure" ) ")" ] call
 loopExit    = "&break" | "&continue"
 block       = "{" { statement } "}"
 statement   = localAlias | declaration | reference | ssaDef | assignment | call
@@ -531,7 +531,9 @@ Use `&defer` with one ordinary direct or receiver call. Reaching the statement r
 &ret ~n
 ```
 
-A normal scope end runs its own calls. Each loop iteration starts fresh. `&break` and `&continue` run cleanup through the nearest loop body, leaving outer registrations active. `&ret` preserves its value before running all active cleanup. Keep any referenced storage alive for the caller. `&fail`, `&none` and failed `&try` operands, including nested arguments, run all active cleanup without publishing a result.
+In native `!T`, `!void` and `?T` functions, use `&defer(success)` or `&defer(failure)` to select calls by exit status. Ordinary defers and owner destruction keep their positions in the same reverse order. Only selected calls evaluate their arguments. All registrations still require valid bindings and prevent moves of values they borrow.
+
+A normal scope end selects success for that scope. Each loop iteration starts fresh. `&break` and `&continue` select success through the nearest loop body, leaving outer registrations active. `&ret` preserves its value before success cleanup, even for a `false` payload. Keep any referenced storage alive for the caller. `&fail`, `&none` and failed `&try` operands, including nested arguments, select failure for all scopes being left without publishing a result. Handling a rejection locally leaves the outer scope active. A later failure cannot replay cleanup from a completed scope.
 
 Use `&defer ~object.destroy()` to schedule a receiver operation explicitly. Deferred blocks, control transfers and propagation inside a cleanup call are unsupported. Handle errors inside an ordinary helper if needed. See [ordinary lexical cleanup](ownership.md#ordinary-lexical-cleanup).
 

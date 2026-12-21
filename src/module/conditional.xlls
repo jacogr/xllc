@@ -147,7 +147,7 @@ define internal i1 @control.scope(&ref %FunctionEmitter ~work, %Span %site, %Spa
 		~close: %Span = %body
 		~close/start = %body/end
 		~close/end = add i64 %body/end, 1
-		~ok = @cleanup.exit(&~work, %cleanup, ~close, &s"fallthrough")
+		~ok = @cleanup.exit(&~work, %cleanup, ~close, &s"fallthrough", &CleanupWhen::Success)
 	}
 	~work/inspection_scope = %outer_scope
 	@cleanup.drop(&~work, %cleanup)

@@ -1,0 +1,137 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "owner_library.xlls"
+
+; An argument effect identifies eager evaluation and execution on a skipped path.
+define internal i32 @read(i32 %digit) {
+	@record(8)
+	&ret %digit
+}
+
+; Interleave selected calls with an owner and preserve the false payload.
+define internal !i1 @mixed(i1 %ok) {
+	~n: i32 = 1
+	&defer @record(2)
+	&defer(success) @record(@read(~n))
+	&own ~resource: %Resource = zeroinitializer
+	~resource/digit = 4
+	&defer(failure) @record(@read(5))
+	&defer @record(6)
+	~n = 3
+	; Rejection must run the same owner between different selected calls.
+	&try %ok
+	&ret false
+}
+
+; Explicit absence and a present false value have different outcomes.
+define internal ?i1 @maybe(i1 %present) {
+	&defer(failure) @record(1)
+	&defer(success) @record(2)
+	; An absent result publishes no payload.
+	&if !%present { &none }
+	&ret false
+}
+
+; Each completed iteration consumes its own suffix before the final failure.
+define internal !void @iterations() {
+	&defer(failure) @record(9)
+	&defer(success) @record(8)
+	~i: i32 = 0
+	; Exercise fallthrough, continue and break with a late read of the counter.
+	&while icmp ult i32 ~i, 4 {
+		&defer(success) @record(~i)
+		&defer(failure) @record(7)
+		~i = add i32 ~i, 1
+		; Continue through both scopes, leaving the function entry pending.
+		&if icmp eq i32 ~i, 2 {
+			&defer(success) @record(4)
+			&continue
+		}
+		; Break must also run the arm before its enclosing iteration.
+		&if icmp eq i32 ~i, 3 {
+			&defer(success) @record(5)
+			&break
+		}
+	}
+	&fail
+}
+
+; Handled rejection closes its arm normally. Only propagation unwinds the root.
+define internal !i32 @nested(i1 %ok) {
+	&defer(failure) @record(1)
+	&defer(success) @record(2)
+	; Reject the call locally before evaluating the nested return operand.
+	&if ~digit = @digit(false) {
+		&fail
+	} &else {
+		; A handled rejection is a successful exit from this arm.
+		&defer(failure) @record(3)
+		&defer(success) @record(4)
+	}
+	; Both the arm and root remain active during argument propagation.
+	&if true {
+		&defer(failure) @record(5)
+		&defer(success) @record(6)
+		&ret @read(&try @digit(%ok))
+	}
+	&fail
+}
+
+; Replaying a second selected exit must use the registration-time alias.
+define internal !void @shadow(i1 %early) {
+	&alias %Width = i16
+	&defer(success) @record(&(trunc i64 &sizeof(%Width) to i32))
+	; Consume the first saved expansion on the earlier return.
+	&if %early { &ret }
+	; The later expansion must ignore the shadowing alias.
+	&if true {
+		&alias %Width = i64
+		&ret
+	}
+	&fail
+}
+
+; Distinguish returned status, false payloads and exact cleanup histories.
+define i32 @main() {
+	; Success runs the ordinary calls around the owner and late argument.
+	&if ~a = @mixed(true) {
+		; A successful false payload must remain false.
+		&if ~a { &ret 1 }
+	} &else { &ret 2 }
+	; The success-only argument observes the updated digit.
+	&if !@expect(64832) { &ret 3 }
+	; A failed guard rejects the payload but still destroys the owner.
+	&if ~b = @mixed(false) { &ret 4 } &else { }
+	; Only the failure argument may execute.
+	&if !@expect(68542) { &ret 5 }
+	; Optional presence succeeds independently of the payload.
+	&if ~c = @maybe(true) {
+		; Check the physical output as well as the status bit.
+		&if ~c { &ret 6 }
+	} &else { &ret 7 }
+	; Absence selects only its failure action.
+	&if ~d = @maybe(false) { &ret 8 }
+	; Both optional paths contribute exactly one digit.
+	&if !@expect(21) { &ret 9 }
+	; Explicit failure cannot replay completed iterations.
+	&if @iterations() { &ret 10 } &else { }
+	; The root rejection follows all three successful iteration exits.
+	&if !@expect(142539) { &ret 11 }
+	; A propagated argument failure skips the parent call.
+	&if ~e = @nested(false) { &ret 12 } &else { }
+	; The completed handler stays consumed.
+	&if !@expect(451) { &ret 13 }
+	; Successful nested evaluation calls the parent before cleanup.
+	&if ~f = @nested(true) {
+		; Validate that cleanup preserved the result.
+		&if icmp ne i32 ~f, 5 { &ret 14 }
+	} &else { &ret 15 }
+	; The parent argument effect precedes both success actions.
+	&if !@expect(4862) { &ret 16 }
+	; Exercise the replay path with the inner alias in scope.
+	&if @shadow(false) { } &else { &ret 17 }
+	; The saved i16 layout is two bytes.
+	&if !@expect(2) { &ret 18 }
+	&ret 42
+}

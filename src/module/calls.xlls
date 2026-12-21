@@ -941,7 +941,7 @@ define internal i1 @call.negative(&ref %FunctionEmitter ~work, %Span %site, %Spa
 	; A rejection must return every provisional resource intact.
 	&try @transfer.exit(&~work, %site, false)
 	; A negative exit runs cleanup without publishing a value.
-	&try @cleanup.exit(&~work, null, %site, &(select i1 %failure, %Str &s"fail", %Str &s"none"))
+	&try @cleanup.exit(&~work, null, %site, &(select i1 %failure, %Str &s"fail", %Str &s"none"), &CleanupWhen::Failure)
 	&ret @section.generated(&~work/body, &s"ret i1 false", %site)
 }
 
@@ -976,7 +976,7 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 			; Successful return commits the complete provisional group.
 			&try @transfer.exit(&~work, ~site, true)
 			; Forwarded failure already cleaned up on its own edge.
-			&try @cleanup.exit(&~work, null, ~site, &s"return")
+			&try @cleanup.exit(&~work, null, ~site, &s"return", &CleanupWhen::Success)
 			&ret @section.generated(&~work/body, &s"ret i1 true", ~site)
 		}
 		; Diagnose surplus operands even if the operand is itself a void call.
@@ -986,7 +986,7 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 		; Successful return commits the complete provisional group.
 		&try @transfer.exit(&~work, ~site, true)
 		; Both void conventions finish cleanup before returning.
-		&try @cleanup.exit(&~work, null, ~site, &s"return")
+		&try @cleanup.exit(&~work, null, ~site, &s"return", &CleanupWhen::Success)
 		; Fallible void has a status bit but no hidden output.
 		&if %status { &ret @section.generated(&~work/body, &s"ret i1 true", ~site) }
 		&ret @section.generated(&~work/body, &s"ret void", ~site)
@@ -1016,7 +1016,7 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 		; Successful return commits the complete provisional group.
 		&try @transfer.exit(&~work, ~site, true)
 		; Preserve the erased bytes before cleanup can mutate their source.
-		&try @cleanup.exit(&~work, null, ~site, &s"return")
+		&try @cleanup.exit(&~work, null, ~site, &s"return", &CleanupWhen::Success)
 		; The output is now complete for either return convention.
 		&if %status { &ret @section.generated(&~work/body, &s"\0A\09ret i1 true", ~site) }
 		&ret @section.generated(&~work/body, &s"\0A\09ret void", ~site)
@@ -1043,7 +1043,7 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 		; Successful return commits the complete provisional group.
 		&try @transfer.exit(&~work, ~site, true)
 		; The hidden output now owns the captured payload.
-		&try @cleanup.exit(&~work, null, ~site, &s"return")
+		&try @cleanup.exit(&~work, null, ~site, &s"return", &CleanupWhen::Success)
 		&ret @section.generated(&~work/body, &s"\0A\09ret i1 true", ~site)
 	}
 	; Release the source before exit cleanup.
@@ -1051,7 +1051,7 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 	; Successful return commits the complete provisional group.
 	&try @transfer.exit(&~work, ~site, true)
 	; The direct SSA value survives mutations by cleanup.
-	&try @cleanup.exit(&~work, null, ~site, &s"return")
+	&try @cleanup.exit(&~work, null, ~site, &s"return", &CleanupWhen::Success)
 	; Keep the generated opcode associated with the whole return.
 	&try @section.generated(&~work/body, &s"ret ", ~site)
 	; The function signature alone determines the LLVM return type.

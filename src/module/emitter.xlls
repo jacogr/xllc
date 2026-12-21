@@ -76,9 +76,12 @@
 ; Prepared moves are private to the pending call, including nested calls.
 %Transfer = &type { owner: ptr(%Owner), site: %Span, take: i1, next: ptr(%Transfer) }
 
+; Zero-initialized owner entries and ordinary defers always participate.
+&enum CleanupWhen { Always, Success, Failure }
+
 ; A lexical mark is a pointer into this stable, newest-first arena chain.
 %Cleanup = &type {
-	action: i64, target: %Str, slot: i64,
+	when: i32, action: i64, target: %Str, slot: i64,
 	op: %Span, parts: %Type.Parts, bindings: i64, aliases: i64, definitions: i64,
 	owner: ptr(%Owner), uses: ptr(%DeferredUse), first: %Section, next: ptr(%Cleanup)
 }
@@ -227,6 +230,11 @@ define internal i1 @emitter.commit(&ref %ModuleEmitter ~parent, &ref %FunctionEm
 	~parent/needs_memmove = or i1 ~parent/needs_memmove, ~work/needs_memmove
 	~parent/next_literal = ~work/next_literal
 	&ret true
+}
+
+; Inspection and emission must select the same subsequence of a lexical stack.
+define internal i1 @cleanup.selected(&ref %Cleanup ~entry, i32 %outcome) {
+	&ret or i1 &(icmp eq i32 ~entry/when, &CleanupWhen::Always), &(icmp eq i32 ~entry/when, %outcome)
 }
 
 ; Release unconsumed sections before the arena forgets the chain.
