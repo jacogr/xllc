@@ -29,12 +29,12 @@
 
 ; Borrow a descriptor only until the next binding mutation.
 define internal ptr(%Binding) @bindings.find(&ref %Bindings ~bindings, %Str %name) {
-	~i: i64 = ~bindings.len
+	~i: i64 = ~bindings/len
 	; Search only the active prefix, newest first.
 	&while icmp ne i64 ~i, 0 {
 		~i = sub i64 ~i, 1
 		; Compare the full mutable name, including its sigil.
-		&if @str.equal(~bindings.data[~i].name, %name) { &ret &~bindings.data[~i] }
+		&if @str.equal(~bindings/data[~i]/name, %name) { &ret &~bindings/data[~i] }
 	}
 	&ret null
 }
@@ -44,25 +44,25 @@ define internal i1 @bindings.add(&ref %Bindings ~bindings, &ref %Diagnostics ~it
 	~old: ptr(%Binding) = @bindings.find(&~bindings, %name)
 	; Report both active declarations even across nested scopes.
 	&if icmp ne ptr ~old, null {
-		&ret @resolve.conflict(&~items, %site, ~old[].site, &s"duplicate_binding", &s"mutable binding already active", &s"choose a different mutable name")
+		&ret @resolve.conflict(&~items, %site, ~old[]/site, &s"duplicate_binding", &s"mutable binding already active", &s"choose a different mutable name")
 	}
-	&ref ~slot_ptr: ptr = &~bindings.data
+	&ref ~slot_ptr: ptr = &~bindings/data
 	; Append only after the address and its object annotation are stable.
-	&try @array.reserve(&~slot_ptr, &~bindings.cap, ~bindings.len, 1, &sizeof(%Binding))
-	~bindings.data[~bindings.len].name = %name
-	~bindings.data[~bindings.len].storage = %storage
+	&try @array.reserve(&~slot_ptr, &~bindings/cap, ~bindings/len, 1, &sizeof(%Binding))
+	~bindings/data[~bindings/len]/name = %name
+	~bindings/data[~bindings/len]/storage = %storage
 	; A direct reference may later substitute its enclosing owner's slot.
-	~bindings.data[~bindings.len].root = ~bindings.data[~bindings.len].storage.address
-	~bindings.data[~bindings.len].site = %site
-	~bindings.data[~bindings.len].reference = false
-	~bindings.data[~bindings.len].origin = null
-	~bindings.len = add i64 ~bindings.len, 1
+	~bindings/data[~bindings/len]/root = ~bindings/data[~bindings/len]/storage/address
+	~bindings/data[~bindings/len]/site = %site
+	~bindings/data[~bindings/len]/reference = false
+	~bindings/data[~bindings/len]/origin = null
+	~bindings/len = add i64 ~bindings/len, 1
 	&ret true
 }
 
 ; A recursive caller saves the length and restores it on either exit path.
 define internal void @bindings.restore(&ref %Bindings ~bindings, i64 %mark) {
-	~bindings.len = %mark
+	~bindings/len = %mark
 	ret void
 }
 
@@ -70,9 +70,9 @@ define internal void @bindings.restore(&ref %Bindings ~bindings, i64 %mark) {
 define internal ptr(%Definition) @definitions.find(&ref %Definitions ~defs, %Str %key) {
 	~i: i64 = 0
 	; Keep the first source occurrence available for a later collision.
-	&while icmp ult i64 ~i, ~defs.len {
+	&while icmp ult i64 ~i, ~defs/len {
 		; A match may have no type if this was a native definition.
-		&if @str.equal(~defs.data[~i].key, %key) { &ret &~defs.data[~i] }
+		&if @str.equal(~defs/data[~i]/key, %key) { &ret &~defs/data[~i] }
 		~i = add i64 ~i, 1
 	}
 	&ret null
@@ -88,26 +88,26 @@ define internal i1 @definitions.add(&ref %Definitions ~defs, &ref %Diagnostics ~
 	~old: ptr(%Definition) = @definitions.find(&~defs, %key)
 	; A source-visible generated field must never capture another definition.
 	&if icmp ne ptr ~old, null {
-		%field = icmp eq i32 %kind, &Definition.Unpacked
+		%field = icmp eq i32 %kind, &Definition::Unpacked
 		; Check either order, stopping at the first field of a repeated unpack.
-		&if or i1 %field, &(icmp eq i32 ~old[].kind, &Definition.Unpacked) {
-			&ret @resolve.conflict(&~items, %site, ~old[].site, &s"unpack_conflict", &s"unpacked field conflicts with another definition", &s"rename the conflicting value or label, or remove the repeated unpack")
+		&if or i1 %field, &(icmp eq i32 ~old[]/kind, &Definition::Unpacked) {
+			&ret @resolve.conflict(&~items, %site, ~old[]/site, &s"unpack_conflict", &s"unpacked field conflicts with another definition", &s"rename the conflicting value or label, or remove the repeated unpack")
 		}
 		; Condition names belong to the whole LLVM function, even across siblings.
-		&if or i1 &(icmp eq i32 %kind, &Definition.Outcome), &(icmp eq i32 ~old[].kind, &Definition.Outcome) {
-			&ret @resolve.conflict(&~items, %site, ~old[].site, &s"duplicate_condition_ssa", &s"condition name conflicts with another SSA definition", &s"choose a unique SSA name or use a mutable binding")
+		&if or i1 &(icmp eq i32 %kind, &Definition::Outcome), &(icmp eq i32 ~old[]/kind, &Definition::Outcome) {
+			&ret @resolve.conflict(&~items, %site, ~old[]/site, &s"duplicate_condition_ssa", &s"condition name conflicts with another SSA definition", &s"choose a unique SSA name or use a mutable binding")
 		}
 		; Leave ordinary duplicate SSA definitions to the verifier.
 		&ret true
 	}
-	&ref ~slot_ptr: ptr = &~defs.data
+	&ref ~slot_ptr: ptr = &~defs/data
 	; Growth invalidates table pointers but never the borrowed type or key.
-	&try @array.reserve(&~slot_ptr, &~defs.cap, ~defs.len, 1, &sizeof(%Definition))
-	~defs.data[~defs.len].key = %key
-	~defs.data[~defs.len].typ = %typ
-	~defs.data[~defs.len].site = %site
-	~defs.data[~defs.len].kind = %kind
-	~defs.data[~defs.len].origin = null
-	~defs.len = add i64 ~defs.len, 1
+	&try @array.reserve(&~slot_ptr, &~defs/cap, ~defs/len, 1, &sizeof(%Definition))
+	~defs/data[~defs/len]/key = %key
+	~defs/data[~defs/len]/typ = %typ
+	~defs/data[~defs/len]/site = %site
+	~defs/data[~defs/len]/kind = %kind
+	~defs/data[~defs/len]/origin = null
+	~defs/len = add i64 ~defs/len, 1
 	&ret true
 }

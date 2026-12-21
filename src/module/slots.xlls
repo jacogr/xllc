@@ -15,20 +15,20 @@
 define private i1 @slot.emit(&ref %FunctionEmitter ~work, %Span %site, &ref %Str ~result, %Str %op, %Str %left, %Str %join, %Str %right) {
 	; The result must survive all subsequent scratch writes.
 	&try @name.temp(&~work, &~result)
-	~work.scratch.len = 0
+	~work/scratch/len = 0
 	; Keep the implicit LLVM numbering unchanged.
-	&try @buffer.append(&~work.scratch, ~result)
+	&try @buffer.append(&~work/scratch, ~result)
 	; The opcode includes its result separator and first operand type.
-	&try @buffer.append(&~work.scratch, %op)
+	&try @buffer.append(&~work/scratch, %op)
 	; Operands borrow stable layout or generated names.
-	&try @buffer.append(&~work.scratch, %left)
+	&try @buffer.append(&~work/scratch, %left)
 	; Separate operands or append the cast destination.
-	&try @buffer.append(&~work.scratch, %join)
+	&try @buffer.append(&~work/scratch, %join)
 	; Unary instructions supply an empty second operand.
-	&try @buffer.append(&~work.scratch, %right)
+	&try @buffer.append(&~work/scratch, %right)
 	; Leave the next entry instruction on a new line.
-	&try @buffer.append(&~work.scratch, &s"\0A\09")
-	&ret @section.generated(&~work.allocations, @buffer.view(&~work.scratch), %site)
+	&try @buffer.append(&~work/scratch, &s"\0A\09")
+	&ret @section.generated(&~work/allocations, @buffer.view(&~work/scratch), %site)
 }
 
 ; One entry slot tracks the active acquisition across visits to a lexical owner.
@@ -39,15 +39,15 @@ define internal i1 @slot.active(&ref %FunctionEmitter ~work, %Span %site, &ref %
 ; Allocate one writable object per declaration and invocation. The caller
 ; supplies a nonzero power-of-two alignment and a stack-sized padded extent.
 define internal i1 @storage.allocate(&ref %FunctionEmitter ~work, ptr(%Type) ~typ, %Span %site, &ref %Storage ~out) {
-	~out.readonly = false
-	~out.type = @type.canonical(~typ)
+	~out/readonly = false
+	~out/type = @type.canonical(~typ)
 	; LLVM supplies the ABI alignment for every fixed representation.
-	&if !@type.runtime_sized(~out.type) {
-		&ret @slot.emit(&~work, %site, &~out.address, &s" = alloca ", ~out.type[].llvm, zeroinitializer, zeroinitializer)
+	&if !@type.runtime_sized(~out/type) {
+		&ret @slot.emit(&~work, %site, &~out/address, &s" = alloca ", ~out/type[]/llvm, zeroinitializer, zeroinitializer)
 	}
 	~layout: %Layout
 	; Borrow the same hidden operands as sizeof and alignof.
-	&try @type.layout(&~work, ~out.type, %site, &~layout.size, &~layout.alignment, zeroinitializer)
+	&try @type.layout(&~work, ~out/type, %site, &~layout/size, &~layout/alignment, zeroinitializer)
 	~total: %Str
 	~raw: %Str
 	~mask: %Str
@@ -55,11 +55,11 @@ define internal i1 @storage.allocate(&ref %FunctionEmitter ~work, ptr(%Type) ~ty
 	~neg: %Str
 	~pad: %Str
 	; Reserve at least one byte after padding even for an empty object.
-	&try @slot.emit(&~work, %site, &~total, &s" = add i64 ", ~layout.size, &s", ", ~layout.alignment)
+	&try @slot.emit(&~work, %site, &~total, &s" = add i64 ", ~layout/size, &s", ", ~layout/alignment)
 	; Only the byte allocation depends on the padded extent.
 	&try @slot.emit(&~work, %site, &~raw, &s" = alloca i8, i64 ", ~total, zeroinitializer, zeroinitializer)
 	; Low bits encode the offset modulo a power-of-two alignment.
-	&try @slot.emit(&~work, %site, &~mask, &s" = sub i64 ", ~layout.alignment, &s", ", &s"1")
+	&try @slot.emit(&~work, %site, &~mask, &s" = sub i64 ", ~layout/alignment, &s", ", &s"1")
 	; Use the integer address only to compute the adjustment.
 	&try @slot.emit(&~work, %site, &~bits, &s" = ptrtoint ptr ", ~raw, &s" to i64", zeroinitializer)
 	; Wrapping negation measures the distance to the next boundary.
@@ -67,7 +67,7 @@ define internal i1 @storage.allocate(&ref %FunctionEmitter ~work, ptr(%Type) ~ty
 	; Already aligned addresses require zero adjustment.
 	&try @slot.emit(&~work, %site, &~pad, &s" = and i64 ", ~neg, &s", ", ~mask)
 	; Derive the aligned pointer from the allocation itself.
-	&ret @slot.emit(&~work, %site, &~out.address, &s" = getelementptr i8, ptr ", ~raw, &s", i64 ", ~pad)
+	&ret @slot.emit(&~work, %site, &~out/address, &s" = getelementptr i8, ptr ", ~raw, &s", i64 ", ~pad)
 }
 
 ; Generic snapshots and hidden outputs require distinct addresses even when
@@ -75,13 +75,13 @@ define internal i1 @storage.allocate(&ref %FunctionEmitter ~work, ptr(%Type) ~ty
 ; in an unpacked wrapper so LLVM preserves its alignment and reserves a byte.
 define internal i1 @storage.temporary(&ref %FunctionEmitter ~work, ptr(%Type) ~typ, %Span %site, &ref %Storage ~out) {
 	&ref ~actual: %Type = @type.canonical(~typ)
-	%record = or i1 &(icmp eq i32 ~actual.kind, &Type.Named), &(icmp eq i32 ~actual.kind, &Type.Aggregate)
-	%sequence = or i1 &(icmp eq i32 ~actual.kind, &Type.Array), &(icmp eq i32 ~actual.kind, &Type.Packed)
+	%record = or i1 &(icmp eq i32 ~actual/kind, &Type::Named), &(icmp eq i32 ~actual/kind, &Type::Aggregate)
+	%sequence = or i1 &(icmp eq i32 ~actual/kind, &Type::Array), &(icmp eq i32 ~actual/kind, &Type::Packed)
 	; Even a nonempty array or record can contain only zero-sized elements.
 	&if or i1 %record, %sequence {
-		~out.readonly = false
-		~out.type = &~actual
-		&ret @slot.emit(&~work, %site, &~out.address, &s" = alloca { ", ~actual.llvm, &s", i8 }", zeroinitializer)
+		~out/readonly = false
+		~out/type = &~actual
+		&ret @slot.emit(&~work, %site, &~out/address, &s" = alloca { ", ~actual/llvm, &s", i8 }", zeroinitializer)
 	}
 	; Scalars have positive size and runtime slots already include padding.
 	&ret @storage.allocate(&~work, &~actual, %site, &~out)

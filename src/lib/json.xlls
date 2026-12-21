@@ -12,35 +12,35 @@
 ; delimiters leave their first child ready to begin without a comma.
 define private i1 @json.prefix(&ref %Json ~json) {
 	; A fresh writer or a just-opened container has no preceding sibling.
-	&if !~json.pending { &ret true }
-	~json.pending = false
-	&ret @buffer.append_byte(&~json.buffer, ',')
+	&if !~json/pending { &ret true }
+	~json/pending = false
+	&ret @buffer.append_byte(&~json/buffer, ',')
 }
 
 ; Start an object in a document, field or array element position.
 define internal i1 @json.object(&ref %Json ~json) {
 	; Only a previous sibling requires separation.
 	&try @json.prefix(&~json)
-	&ret @buffer.append_byte(&~json.buffer, '{')
+	&ret @buffer.append_byte(&~json/buffer, '{')
 }
 
 ; Complete an object without a comma after the last field.
 define internal i1 @json.end_object(&ref %Json ~json) {
-	~json.pending = true
-	&ret @buffer.append_byte(&~json.buffer, '}')
+	~json/pending = true
+	&ret @buffer.append_byte(&~json/buffer, '}')
 }
 
 ; Start an array with no pending separator before its first element.
 define internal i1 @json.array(&ref %Json ~json) {
 	; A nested array can itself follow another element.
 	&try @json.prefix(&~json)
-	&ret @buffer.append_byte(&~json.buffer, '[')
+	&ret @buffer.append_byte(&~json/buffer, '[')
 }
 
 ; Even an empty array counts as one complete value in its parent.
 define internal i1 @json.end_array(&ref %Json ~json) {
-	~json.pending = true
-	&ret @buffer.append_byte(&~json.buffer, ']')
+	~json/pending = true
+	&ret @buffer.append_byte(&~json/buffer, ']')
 }
 
 ; Encode a quote, backslash or ASCII control byte inside a JSON string.
@@ -57,21 +57,20 @@ define private i1 @json.escape(&ref %Buffer ~out, i8 %byte) {
 	; All control bytes, including NUL, fit the same four-digit escape.
 	&try @buffer.append(&~out, &s"\5Cu00")
 	; Emit both nibbles even when the high one is zero.
-	&try @buffer.append_byte(&~out, ~hex.data[%high])
-	&ret @buffer.append_byte(&~out, ~hex.data[%low])
+	&try @buffer.append_byte(&~out, ~hex/data[%high])
+	&ret @buffer.append_byte(&~out, ~hex/data[%low])
 }
 
 ; Quote keys and values identically. Copy each unchanged run in a single append.
 define private i1 @json.quoted(&ref %Buffer ~out, %Str %text) {
-	&unpack %text
 	; Empty strings still need the opening and closing quotes.
 	&try @buffer.append_byte(&~out, '"')
 	~start: i64 = 0
 	~pos: i64 = 0
 	; The run ends immediately before a special byte or malformed subsequence.
-	&while icmp ult i64 ~pos, %text.len {
+	&while icmp ult i64 ~pos, %text/len {
 		%at = ~pos
-		%byte = %text.data[%at]
+		%byte = %text/data[%at]
 		; Preserve valid multi-byte scalars in the unchanged run.
 		&if icmp uge i8 %byte, 128 {
 			; The cursor also advances on an invalid sequence.
@@ -95,7 +94,7 @@ define private i1 @json.quoted(&ref %Buffer ~out, %Str %text) {
 		~start = ~pos
 	}
 	; Retain the final run even when the input required no escaping.
-	&try @buffer.append(&~out, @str.slice(%text, ~start, %text.len))
+	&try @buffer.append(&~out, @str.slice(%text, ~start, %text/len))
 	&ret @buffer.append_byte(&~out, '"')
 }
 
@@ -104,24 +103,24 @@ define internal i1 @json.key(&ref %Json ~json, %Str %key) {
 	; A previous field ends with a complete value.
 	&try @json.prefix(&~json)
 	; Key bytes obey the same Unicode rules as strings.
-	&try @json.quoted(&~json.buffer, %key)
-	&ret @buffer.append_byte(&~json.buffer, ':')
+	&try @json.quoted(&~json/buffer, %key)
+	&ret @buffer.append_byte(&~json/buffer, ':')
 }
 
 ; Append one string value without interpreting the source as a C string.
 define internal i1 @json.string(&ref %Json ~json, %Str %value) {
 	; Separate this value from any previous sibling.
 	&try @json.prefix(&~json)
-	~json.pending = true
-	&ret @json.quoted(&~json.buffer, %value)
+	~json/pending = true
+	&ret @json.quoted(&~json/buffer, %value)
 }
 
 ; Write the entire unsigned range with the shared decimal formatter.
 define internal i1 @json.unsigned(&ref %Json ~json, i64 %value) {
 	; Numeric values follow the same sibling rule as other scalars.
 	&try @json.prefix(&~json)
-	~json.pending = true
-	&ret @buffer.append_decimal(&~json.buffer, %value)
+	~json/pending = true
+	&ret @buffer.append_decimal(&~json/buffer, %value)
 }
 
 ; Plain wrapping subtraction gives the unsigned magnitude even for INT64_MIN.
@@ -131,17 +130,17 @@ define internal i1 @json.signed(&ref %Json ~json, i64 %value) {
 	; Place the separator before the sign.
 	&try @json.prefix(&~json)
 	; No separator belongs between the sign and the decimal digits.
-	&try @buffer.append_byte(&~json.buffer, '-')
-	~json.pending = true
-	&ret @buffer.append_decimal(&~json.buffer, &(sub i64 0, %value))
+	&try @buffer.append_byte(&~json/buffer, '-')
+	~json/pending = true
+	&ret @buffer.append_decimal(&~json/buffer, &(sub i64 0, %value))
 }
 
 ; Only compiler-owned JSON keywords may bypass string escaping.
 define private i1 @json.literal(&ref %Json ~json, %Str %word) {
 	; A keyword contributes exactly one value.
 	&try @json.prefix(&~json)
-	~json.pending = true
-	&ret @buffer.append(&~json.buffer, %word)
+	~json/pending = true
+	&ret @buffer.append(&~json/buffer, %word)
 }
 
 ; Emit an unquoted JSON boolean.
@@ -208,14 +207,14 @@ define internal i1 @json.field.null(&ref %Json ~json, %Str %key) {
 ; Terminate a completed root once. Callers guarantee balanced containers.
 define internal i1 @json.finish(&ref %Json ~json) {
 	; Reject an empty document, dangling key or repeated finish.
-	&try ~json.pending
-	~json.pending = false
-	&ret @buffer.append_byte(&~json.buffer, '\0A')
+	&try ~json/pending
+	~json/pending = false
+	&ret @buffer.append_byte(&~json/buffer, '\0A')
 }
 
 ; Discard both partial and published documents and restore the initial state.
 define internal void @json.destroy(&ref %Json ~json) {
-	@buffer.destroy(&~json.buffer)
-	~json.pending = false
+	@buffer.destroy(&~json/buffer)
+	~json/pending = false
 	ret void
 }

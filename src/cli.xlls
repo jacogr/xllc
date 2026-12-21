@@ -17,11 +17,11 @@
 ; Explain invalid invocations without mixing diagnostics into piped output.
 define private i32 @cli.usage(&ref %Context ~ctx, %Str %code, %Str %reason) {
 	~item: %Diagnostic = zeroinitializer
-	~item.unlocated = true
-	~item.code = %code
-	~item.message = %reason
-	~item.help = &s"Usage: xllc inspect input.xlls [--json] | expand input.xlls [-o output.ll] | build input.xlls [-o PATH] [--emit=KIND] [-OLEVEL] [--verbose] [--save-temps] [--depfile PATH] | check input.xlls [--json] | --help | --version (source commands accept --stats and --report PATH)"
-	@diagnostics.add(&~ctx.diagnostics, &~item)
+	~item/unlocated = true
+	~item/code = %code
+	~item/message = %reason
+	~item/help = &s"Usage: xllc inspect input.xlls [--json] | expand input.xlls [-o output.ll] | build input.xlls [-o PATH] [--emit=KIND] [-OLEVEL] [--verbose] [--save-temps] [--depfile PATH] | check input.xlls [--json] | --help | --version (source commands accept --stats and --report PATH)"
+	@diagnostics.add(&~ctx/diagnostics, &~item)
 	&ret &Status.Usage
 }
 
@@ -30,10 +30,10 @@ define private i32 @cli.prepare(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv, %
 	; Require exactly one input before borrowing its path.
 	&if icmp ne i32 %argc, 3 { &ret @cli.usage(&~ctx, &s"invalid_input_count", %count_error) }
 	~path: %Str
-	~path.data = %argv[2]
-	~path.len = @strlen(~path.data)
+	~path/data = %argv[2]
+	~path/len = @strlen(~path/data)
 	; Options cannot silently become source names.
-	&if icmp eq i8 ~path.data[0], '-' { &ret @cli.usage(&~ctx, &s"unknown_option", %option_error) }
+	&if icmp eq i8 ~path/data[0], '-' { &ret @cli.usage(&~ctx, &s"unknown_option", %option_error) }
 	; No renderer may traverse a partially resolved module.
 	&if !@module.prepare(&~ctx, ~path) { &ret &Status.Failure }
 	&ret &Status.Success
@@ -50,7 +50,7 @@ define private i32 @cli.expand(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) {
 		; Check arity before reading the destination.
 		&if icmp ne i32 %argc, 5 { &ret @cli.usage(&~ctx, &s"invalid_output_count", &s"-o expects one output file") }
 		~output = %argv[4]
-		~ctx.report.output = ~output
+		~ctx/report/output = ~output
 		~count = 3
 	}
 	%expanded = @cli.prepare(&~ctx, ~count, %argv, &s"expand expects one input file", &s"unknown expand option")
@@ -137,8 +137,8 @@ define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) ~argv, &ref
 		; Human and machine reports share one measurement interval.
 		&if icmp eq i32 &(@strcmp(%arg, &"--stats")), 0 {
 			; Do not silently accept duplicate switches.
-			&if ~ctx.human { &ret @cli.usage(&~ctx, &s"unexpected_arguments", &s"duplicate --stats") }
-			~ctx.human = true
+			&if ~ctx/human { &ret @cli.usage(&~ctx, &s"unexpected_arguments", &s"duplicate --stats") }
+			~ctx/human = true
 			&continue
 		}
 		; Retention requests a full report even without an explicit sidecar.
@@ -148,8 +148,8 @@ define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) ~argv, &ref
 				&ret @cli.usage(&~ctx, &s"unknown_option", &s"--save-temps requires build")
 			}
 			; One invocation owns exactly one retained workspace.
-			&if ~ctx.report.workspace.save { &ret @cli.usage(&~ctx, &s"unexpected_arguments", &s"duplicate --save-temps") }
-			~ctx.report.workspace.save = true
+			&if ~ctx/report/workspace/save { &ret @cli.usage(&~ctx, &s"unexpected_arguments", &s"duplicate --save-temps") }
+			~ctx/report/workspace/save = true
 			&continue
 		}
 		; Only build publishes a file with a Make target.
@@ -159,20 +159,20 @@ define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) ~argv, &ref
 				&ret @cli.usage(&~ctx, &s"unknown_option", &s"--depfile requires build")
 			}
 			; A second destination cannot supersede the first one.
-			&if or i1 &(icmp eq i64 ~i, %limit), &(icmp ne ptr ~ctx.inputs.requests.depfile, null) {
+			&if or i1 &(icmp eq i64 ~i, %limit), &(icmp ne ptr ~ctx/inputs/requests/depfile, null) {
 				&ret @cli.usage(&~ctx, &s"invalid_depfile_path", &s"expected one --depfile PATH")
 			}
-			~ctx.inputs.requests.depfile = ~argv[~i]
+			~ctx/inputs/requests/depfile = ~argv[~i]
 			~i = add i64 ~i, 1
 			&continue
 		}
 		; A report consumes exactly one filename regardless of flag-like spelling.
 		&if icmp eq i32 &(@strcmp(%arg, &"--report")), 0 {
 			; Reject ambiguity before opening any output.
-			&if or i1 &(icmp eq i64 ~i, %limit), &(icmp ne ptr ~ctx.report.path, null) {
+			&if or i1 &(icmp eq i64 ~i, %limit), &(icmp ne ptr ~ctx/report/path, null) {
 				&ret @cli.usage(&~ctx, &s"invalid_report_path", &s"expected one --report PATH")
 			}
-			~ctx.report.path = ~argv[~i]
+			~ctx/report/path = ~argv[~i]
 			~i = add i64 ~i, 1
 			&continue
 		}
@@ -190,19 +190,19 @@ define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) ~argv, &ref
 		}
 	}
 	~argv[~count] = null
-	~ctx.report.enabled = or i1 ~ctx.report.workspace.save, &(icmp ne ptr ~ctx.report.path, null)
+	~ctx/report/enabled = or i1 ~ctx/report/workspace/save, &(icmp ne ptr ~ctx/report/path, null)
 	; Uninstrumented commands retain their clock-free path.
-	&if or i1 ~ctx.human, ~ctx.report.enabled {
+	&if or i1 ~ctx/human, ~ctx/report/enabled {
 		~snapshot = zeroinitializer
-		~ctx.snapshot = &~snapshot
+		~ctx/snapshot = &~snapshot
 		; Keep argv views alive until the report has been written.
-		&if ~ctx.report.enabled {
-			~snapshot.emission.details = &~ctx.report
-			~ctx.report.command = ~command
-			~ctx.report.source = ~argv[2]
+		&if ~ctx/report/enabled {
+			~snapshot/emission/details = &~ctx/report
+			~ctx/report/command = ~command
+			~ctx/report/source = ~argv[2]
 		}
-		~ctx.timing.clock = &System.Monotonic
-		~ctx.timing.start = @system.monotonic_ns(~ctx.timing.clock)
+		~ctx/timing/clock = &System.Monotonic
+		~ctx/timing/start = @system.monotonic_ns(~ctx/timing/clock)
 	}
 	&ret @cli.dispatch(&~ctx, &(trunc i64 ~count to i32), ~argv)
 }

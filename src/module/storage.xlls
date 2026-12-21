@@ -23,23 +23,23 @@
 
 ; Start a storage path at an active mutable binding.
 define internal i1 @storage.binding(&ref %FunctionEmitter ~work, %Span %site, &ref %Storage ~out) {
-	%name = @span.bytes(~work.inputs.sources, %site)
-	~binding: ptr(%Binding) = @bindings.find(&~work.bindings, %name)
+	%name = @span.bytes(~work/inputs/sources, %site)
+	~binding: ptr(%Binding) = @bindings.find(&~work/bindings, %name)
 	; The binding under initialization is deliberately absent from lookup.
 	&if icmp eq ptr ~binding, null {
-		&ret @diagnostics.error(~work.inputs.diagnostics, %site, &s"unknown_binding", &s"mutable binding is not active", &s"declare the binding before using it, outside its own initializer")
+		&ret @diagnostics.error(~work/inputs/diagnostics, %site, &s"unknown_binding", &s"mutable binding is not active", &s"declare the binding before using it, outside its own initializer")
 	}
-	~out = ~binding[].storage
-	~owner: ptr(%Owner) = @owner.find(&~work, ~binding[].root)
-	~out.external = false
-	~out.managed = or i1 ~binding[].reference, &(icmp ne ptr ~owner, null)
-	~out.base = null
+	~out = ~binding[]/storage
+	~owner: ptr(%Owner) = @owner.find(&~work, ~binding[]/root)
+	~out/external = false
+	~out/managed = or i1 ~binding[]/reference, &(icmp ne ptr ~owner, null)
+	~out/base = null
 	; Mutable storage needs a stable cell before a path can select a child.
-	&if ~work.tracking {
+	&if ~work/tracking {
 		; Reference bindings already share the original cell.
-		&try @origin.ensure(&~work, &~binding[].origin)
+		&try @origin.ensure(&~work, &~binding[]/origin)
 	}
-	~out.origin = ~binding[].origin
+	~out/origin = ~binding[]/origin
 	&ret @move.use(&~work, ~owner, %site)
 }
 
@@ -51,104 +51,104 @@ define internal i1 @value.check(&ref %FunctionEmitter ~work, %Span %site, ptr(%T
 	&if icmp eq ptr %actual, null { &ret true }
 	; Compare source types before erasing nested pointer annotations.
 	&if @type.compatible(%expected, %actual) { &ret true }
-	&ret @diagnostics.error(~work.inputs.diagnostics, %site, &s"storage_type_mismatch", &s"value does not match the destination type", &s"use a compatible value or an explicit LLVM conversion")
+	&ret @diagnostics.error(~work/inputs/diagnostics, %site, &s"storage_type_mismatch", &s"value does not match the destination type", &s"use a compatible value or an explicit LLVM conversion")
 }
 
 ; A reference view already points at its first element. Other objects acquire
 ; a single pointer layer when their address is used as a value.
 define private i1 @storage.pointer(&ref %FunctionEmitter ~work, &ref %Storage ~object, %Span %site, &ref %Value ~out) {
-	~out.type = @type.address(&~work.arena, ~object.type, %site, ~object.readonly)
-	~out.value = ~object.address
-	&ret icmp ne ptr ~out.type, null
+	~out/type = @type.address(&~work/arena, ~object/type, %site, ~object/readonly)
+	~out/value = ~object/address
+	&ret icmp ne ptr ~out/type, null
 }
 
 ; Reserve the requested destination for the last GEP or the final load.
-define internal i1 @storage.read(&ref %FunctionEmitter ~work, %Span ~site, i1 %address, &unpack %Str %dest, &ref %Value ~out) {
+define internal i1 @storage.read(&ref %FunctionEmitter ~work, %Span ~site, i1 %address, %Str %dest, &ref %Value ~out) {
 	~object: %Storage
 	~direct: ptr(%Value) = null
 	; Only value reads may finish directly at an SSA field.
 	&if !%address { ~direct = &~out }
-	%previous = ~work.borrow_site
+	%previous = ~work/borrow_site
 	; An implicit receiver borrow starts directly at the mutable root.
-	&if and i1 %address, ~work.preparing { ~work.borrow_site = ~site }
+	&if and i1 %address, ~work/preparing { ~work/borrow_site = ~site }
 	; Resolve once even when the caller only wants the address.
 	&try @path.resolve(&~work, ~site, %dest, &~object, true, false, ~direct)
-	~work.borrow_site = %previous
+	~work/borrow_site = %previous
 	; An extraction already defined the requested result.
 	&if !%address {
 		; Storage paths still need their final load.
-		&if icmp ne ptr ~out.type, null { &ret true }
+		&if icmp ne ptr ~out/type, null { &ret true }
 	}
 	; Taking an address cannot turn a tracked or borrowed object into a backing slot.
-	~out.origin = ~object.origin
+	~out/origin = ~object/origin
 	; A pointer to a cell and the contents of that cell are distinct values.
-	&if and i1 %address, ~work.tracking {
+	&if and i1 %address, ~work/tracking {
 		; Preserve indirect aliases even when the pointer itself is untracked.
-		&try @origin.address(&~work, &~object, &~out.origin)
+		&try @origin.address(&~work, &~object, &~out/origin)
 	}
 	&ret @storage.finish(&~work, &~object, ~site, %address, %dest, &~out)
 }
 
 ; Materialize a captured object without repeating its path or indices.
-define internal i1 @storage.finish(&ref %FunctionEmitter ~work, &ref %Storage ~object, %Span ~site, i1 %address, &unpack %Str %dest, &ref %Value ~out) {
-	~element: ptr(%Type) = ~object.type
+define internal i1 @storage.finish(&ref %FunctionEmitter ~work, &ref %Storage ~object, %Span ~site, i1 %address, %Str %dest, &ref %Value ~out) {
+	~element: ptr(%Type) = ~object/type
 	; A direct address operand needs neither a load nor a generated temporary.
 	&if %address {
 		; Retain the complete source annotation for later compatibility checks.
 		&try @storage.pointer(&~work, &~object, ~site, &~out)
 		; Only a requested SSA name needs an identity instruction.
-		&if icmp eq i64 %dest.len, 0 { &ret true }
+		&if icmp eq i64 %dest/len, 0 { &ret true }
 		; An indexed address already has its requested name.
-		&if @str.equal(~object.address, %dest) { &ret true }
-		~element = ~out.type[].children
+		&if @str.equal(~object/address, %dest) { &ret true }
+		~element = ~out/type[]/children
 	} &else {
 		; Reading an entire tracked value would silently duplicate its resource.
-		&try @owner.copy(&~work, ~object.address, ~site)
+		&try @owner.copy(&~work, ~object/address, ~site)
 		; A whole view cannot be read as a value.
-		&if icmp eq i32 ~object.type[].kind, &Type.View {
-			&ret @diagnostics.error(~work.inputs.diagnostics, ~site, &s"invalid_view_access", &s"cannot load an entire view", &s"select an element or use its address")
+		&if icmp eq i32 ~object/type[]/kind, &Type::View {
+			&ret @diagnostics.error(~work/inputs/diagnostics, ~site, &s"invalid_view_access", &s"cannot load an entire view", &s"select an element or use its address")
 		}
 		; An erased object is addressable but cannot supply an SSA load.
-		&try @emitter.direct(&~work, ~object.type, ~site)
-		~out.type = ~object.type
+		&try @emitter.direct(&~work, ~object/type, ~site)
+		~out/type = ~object/type
 	}
-	~out.value = %dest
+	~out/value = %dest
 	; Every operand occurrence gets a fresh result, even for the same object.
-	&if icmp eq i64 %dest.len, 0 {
+	&if icmp eq i64 %dest/len, 0 {
 		; Keep implicit LLVM slots available to source instructions.
-		&try @name.temp(&~work, &~out.value)
+		&try @name.temp(&~work, &~out/value)
 	}
-	~work.scratch.len = 0
+	~work/scratch/len = 0
 	; Name the instruction before emitting its typed operand.
-	&try @buffer.append(&~work.scratch, ~out.value)
+	&try @buffer.append(&~work/scratch, ~out/value)
 	; A zero-index GEP names the existing address without reading memory.
 	&if %address {
 		; Avoid introducing inbounds promises for a borrowed pointer.
-		&try @buffer.append(&~work.scratch, &s" = getelementptr ")
+		&try @buffer.append(&~work/scratch, &s" = getelementptr ")
 	} &else {
 		; Ordinary storage reads never inherit consumer volatility.
-		&try @buffer.append(&~work.scratch, &s" = load ")
+		&try @buffer.append(&~work/scratch, &s" = load ")
 	}
-	~base: %Str = ~element[].llvm
+	~base: %Str = ~element[]/llvm
 	; Address identity needs only a zero byte offset for an erased object.
 	&if @type.runtime_sized(~element) { ~base = &s"i8" }
 	; Direct loads use their resolved value spelling.
-	&try @buffer.append(&~work.scratch, ~base)
+	&try @buffer.append(&~work/scratch, ~base)
 	; The storage operand is always an opaque LLVM pointer.
-	&try @buffer.append(&~work.scratch, &s", ptr ")
+	&try @buffer.append(&~work/scratch, &s", ptr ")
 	; Use the captured address without resolving the binding again.
-	&try @buffer.append(&~work.scratch, ~object.address)
+	&try @buffer.append(&~work/scratch, ~object/address)
 	; Only an identity GEP has an index.
 	&if %address {
 		; Preserve the exact address of the original object.
-		&try @buffer.append(&~work.scratch, &s", i64 0")
+		&try @buffer.append(&~work/scratch, &s", i64 0")
 	}
 	; Prerequisites need a separator, snapshots keep their original suffix.
-	&if icmp eq i64 %dest.len, 0 {
+	&if icmp eq i64 %dest/len, 0 {
 		; Leave the consuming instruction on the next line.
-		&try @buffer.append(&~work.scratch, &s"\0A\09")
+		&try @buffer.append(&~work/scratch, &s"\0A\09")
 	}
-	&ret @section.generated(&~work.body, @buffer.view(&~work.scratch), ~site)
+	&ret @section.generated(&~work/body, @buffer.view(&~work/scratch), ~site)
 }
 
 ; Rewrite a scalar operand and queue its stable result until all reads finish.
@@ -158,35 +158,35 @@ define internal i1 @storage.operand(&ref %FunctionEmitter ~work, &ref %Edits ~ed
 		~token: %Token
 		; Consume the binding exactly once as part of the address.
 		&try @scanner.next(&~scan, &~token)
-		~site.end = ~token.span.end
+		~site/end = ~token/span/end
 	}
 	~group: %Span
 	; The staged range owns continuations even when its outer group was stripped.
 	&while @path.more(&~scan) {
 		; Consume field chains and indices without splitting a nested instruction.
 		&try @path.group(&~scan, &~group)
-		~site.end = ~group.end
+		~site/end = ~group/end
 	}
 	~value: %Value
 	; A load goes to the body before any part of its containing instruction.
 	&try @value.materialize(&~work, ~site, null, zeroinitializer, &~value)
-	&ret @edits.replace(&~edits, ~site, ~value.value)
+	&ret @edits.replace(&~edits, ~site, ~value/value)
 }
 
 ; Store the already materialized operand into the destination captured first.
 define internal i1 @storage.store(&ref %FunctionEmitter ~work, &ref %Storage ~target, %Str %value, %Span %site) {
-	~work.scratch.len = 0
+	~work/scratch/len = 0
 	; Assignments always produce a single final store.
-	&try @buffer.append(&~work.scratch, &s"store ")
+	&try @buffer.append(&~work/scratch, &s"store ")
 	; The destination supplies the erased LLVM type.
-	&try @buffer.append(&~work.scratch, ~target.type[].llvm)
+	&try @buffer.append(&~work/scratch, ~target/type[]/llvm)
 	; Separate the type from the materialized value.
-	&try @buffer.append(&~work.scratch, &s" ")
+	&try @buffer.append(&~work/scratch, &s" ")
 	; The value may be a literal or a previously named result.
-	&try @buffer.append(&~work.scratch, %value)
+	&try @buffer.append(&~work/scratch, %value)
 	; Use the same address spelling as ordinary loads.
-	&try @buffer.append(&~work.scratch, &s", ptr ")
+	&try @buffer.append(&~work/scratch, &s", ptr ")
 	; No RHS operation can redirect the captured store.
-	&try @buffer.append(&~work.scratch, ~target.address)
-	&ret @section.generated(&~work.body, @buffer.view(&~work.scratch), %site)
+	&try @buffer.append(&~work/scratch, ~target/address)
+	&ret @section.generated(&~work/body, @buffer.view(&~work/scratch), %site)
 }

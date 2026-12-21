@@ -19,18 +19,18 @@
 ; Prepare a private snapshot using the ordinary ABI, without committing the move.
 define internal i1 @transfer.argument(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, &ref %Parameter ~param, %Span %site, ptr(%Type) ~expected, &ref %Value ~value) {
 	; Registration-time expansion must not consume an argument ahead of cleanup.
-	&if icmp ne ptr ~work.registering, null {
-		&ret @diagnostics.error(~work.inputs.diagnostics, %site, &s"deferred_transfer", &s"deferred calls cannot transfer ownership", &s"move the resource in an explicit call before leaving scope")
+	&if icmp ne ptr ~work/registering, null {
+		&ret @diagnostics.error(~work/inputs/diagnostics, %site, &s"deferred_transfer", &s"deferred calls cannot transfer ownership", &s"move the resource in an explicit call before leaving scope")
 	}
-	~parser: %Type.Parser = @type.init(~work.inputs.sources, ~work.inputs.diagnostics, &~work.arena)
+	~parser: %Type.Parser = @type.init(~work/inputs/sources, ~work/inputs/diagnostics, &~work/arena)
 	~parts: %Type.Parts
 	; Recognize the complete explicit move before loading the source.
 	&try @type.parts(&~parser, %site, &~parts)
-	%take = icmp eq i32 ~param.mode, &Parameter.Take
-	%move = @str.equal(@span.bytes(~parser.sources, ~parts.first[0]), &s"&move")
+	%take = icmp eq i32 ~param/mode, &Parameter::Take
+	%move = @str.equal(@span.bytes(~parser/sources, ~parts/first[0]), &s"&move")
 	~rhs: %Span = %site
-	%outer = ~work.acquisition
-	%acquired = ~work.acquired
+	%outer = ~work/acquisition
+	%acquired = ~work/acquired
 	; Named owners can be recovered by the caller on rejection.
 	&if %move {
 		; Use the same whole-binding and pending-defer checks as local moves.
@@ -40,16 +40,16 @@ define internal i1 @transfer.argument(&ref %FunctionEmitter ~work, &ref %Resolve
 	} &else {
 		; A fresh result has no caller binding available for a retry.
 		&if %take {
-			&ret @diagnostics.error(~work.inputs.diagnostics, %site, &s"take_requires_move", &s"conditional transfer needs a named owner", &s"bind the result first and pass &move ~name")
+			&ret @diagnostics.error(~work/inputs/diagnostics, %site, &s"take_requires_move", &s"conditional transfer needs a named owner", &s"bind the result first and pass &move ~name")
 		}
-		~work.acquisition = %site
-		~work.acquired = false
+		~work/acquisition = %site
+		~work/acquired = false
 	}
-	%indirect = icmp eq i32 ~param.passing, &Passing.Indirect
+	%indirect = icmp eq i32 ~param/passing, &Passing::Indirect
 	; A generic template always receives its own snapshot address.
 	&if %indirect {
 		; Retain the complete bytes even across later nested calls.
-		&try @call.snapshot(&~work, &~param, ~rhs, ~expected, &~value.value)
+		&try @call.snapshot(&~work, &~param, ~rhs, ~expected, &~value/value)
 	} &else {
 		; Capture direct arguments exactly once in source order.
 		&try @call.value(&~work, &~param, ~rhs, ~expected, &~value)
@@ -58,55 +58,55 @@ define internal i1 @transfer.argument(&ref %FunctionEmitter ~work, &ref %Resolve
 			&ret @call.argument_error(&~work, &~param, %site, ~expected, &~value)
 		}
 	}
-	~source: ptr(%Owner) = ~work.moving
+	~source: ptr(%Owner) = ~work/moving
 	; A fresh result needs cleanup if a later argument propagates failure.
 	&if !%move {
 		; An ordinary shallow value cannot create an implicit owner.
-		&if !~work.acquired {
-			&ret @diagnostics.error(~work.inputs.diagnostics, %site, &s"missing_transfer", &s"expected an owning argument", &s"pass &move ~name or an owned result to &own")
+		&if !~work/acquired {
+			&ret @diagnostics.error(~work/inputs/diagnostics, %site, &s"missing_transfer", &s"expected an owning argument", &s"pass &move ~name or an owned result to &own")
 		}
 		~slot: %Storage = zeroinitializer
-		~slot.type = ~expected
-		~slot.address = ~value.value
+		~slot/type = ~expected
+		~slot/address = ~value/value
 		; Indirect snapshots already provide stable storage for destruction.
 		&if !%indirect {
 			; Spill the direct value only for the pending cleanup.
 			&try @storage.allocate(&~work, ~expected, %site, &~slot)
 			; The child has succeeded, so its slot now contains a live object.
-			&try @storage.store(&~work, &~slot, ~value.value, %site)
+			&try @storage.store(&~work, &~slot, ~value/value, %site)
 		}
 		; Keep this temporary on the ordinary cleanup chain until entry.
 		&try @owner.activate(&~work, %site, ~slot)
-		~source = ~work.cleanup[].owner
+		~source = ~work/cleanup[]/owner
 	}
-	~work.acquisition = %outer
-	~work.acquired = %acquired
-	~work.moving = null
-	~source[].reserved = %site
-	~pending: ptr(%Transfer) = @arena.alloc(&~work.arena, 1, &sizeof(%Transfer))
+	~work/acquisition = %outer
+	~work/acquired = %acquired
+	~work/moving = null
+	~source[]/reserved = %site
+	~pending: ptr(%Transfer) = @arena.alloc(&~work/arena, 1, &sizeof(%Transfer))
 	; The record must survive nested argument and branch emission.
 	&try icmp ne ptr ~pending, null
-	~pending[].owner = ~source
-	~pending[].site = %site
-	~pending[].take = %take
-	~pending[].next = ~call.transfers
-	~call.transfers = ~pending
+	~pending[]/owner = ~source
+	~pending[]/site = %site
+	~pending[]/take = %take
+	~pending[]/next = ~call/transfers
+	~call/transfers = ~pending
 	&ret true
 }
 
 ; All arguments have succeeded. Only unconditional transfers commit at entry.
 define internal i1 @transfer.enter(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call) {
-	~item: ptr(%Transfer) = ~call.transfers
+	~item: ptr(%Transfer) = ~call/transfers
 	; No fallible instruction may separate releases in a group.
 	&while icmp ne ptr ~item, null {
-		~item[].owner[].reserved = zeroinitializer
+		~item[]/owner[]/reserved = zeroinitializer
 		; The caller stays active for provisional arguments until success.
-		&if !~item[].take {
+		&if !~item[]/take {
 			; Release before the callee can run, including on its failure path.
-			&try @move.release(&~work, ~item[].owner, ~item[].site)
-			@region.enter(&~work, ~item[].site)
+			&try @move.release(&~work, ~item[]/owner, ~item[]/site)
+			@region.enter(&~work, ~item[]/site)
 		}
-		~item = ~item[].next
+		~item = ~item[]/next
 	}
 	&ret true
 }
@@ -116,35 +116,35 @@ define internal i1 @transfer.accept(&ref %FunctionEmitter ~work, ptr(%Transfer) 
 	; A single success edge accepts all provisional arguments.
 	&while icmp ne ptr ~item, null {
 		; Unconditional arguments were released at entry.
-		&if ~item[].take {
+		&if ~item[]/take {
 			; Disable caller cleanup before exposing the accepted continuation.
-			&try @move.release(&~work, ~item[].owner, ~item[].site)
-			@region.enter(&~work, ~item[].site)
+			&try @move.release(&~work, ~item[]/owner, ~item[]/site)
+			@region.enter(&~work, ~item[]/site)
 		}
-		~item = ~item[].next
+		~item = ~item[]/next
 	}
 	&ret true
 }
 
 ; A fallible callee must commit every provisional parameter or reject all.
 define internal i1 @transfer.exit(&ref %FunctionEmitter ~work, %Span %site, i1 %success) {
-	~entry: ptr(%Cleanup) = ~work.cleanup
+	~entry: ptr(%Cleanup) = ~work/cleanup
 	; Ordinary owners and defers impose no constraints on the status.
 	&while icmp ne ptr ~entry, null {
-		~owner: ptr(%Owner) = ~entry[].owner
-		~entry = ~entry[].next
+		~owner: ptr(%Owner) = ~entry[]/owner
+		~entry = ~entry[]/next
 		; An explicit defer carries no parameter.
 		&if icmp eq ptr ~owner, null { &continue }
 		; Only a provisional parameter leaves cleanup with the caller.
-		&if !~owner[].provisional { &continue }
-		%moved = icmp ne i64 ~owner[].state.site.end, 0
+		&if !~owner[]/provisional { &continue }
+		%moved = icmp ne i64 ~owner[]/state/site/end, 0
 		; Rejection after any irreversible consumption would duplicate ownership.
 		&if and i1 %moved, &(xor i1 %success, true) {
-			&ret @flow.error(&~work, %site, ~owner[].state.site, &s"committed here", &s"failure_after_take", &s"failure after provisional transfer", &s"finish all fallible work before committing any provisional resource")
+			&ret @flow.error(&~work, %site, ~owner[]/state/site, &s"committed here", &s"failure_after_take", &s"failure after provisional transfer", &s"finish all fallible work before committing any provisional resource")
 		}
 		; Even a single unconsumed predecessor would leak the accepted value.
-		&if and i1 %success, &(or i1 ~owner[].state.maybe, &(xor i1 %moved, true)) {
-			&ret @flow.error(&~work, %site, ~owner[].call.site, &s"provisional parameter here", &s"unconsumed_take", &s"success requires every provisional resource to be consumed", &s"move each parameter into an owner or forward it to a successful consumer")
+		&if and i1 %success, &(or i1 ~owner[]/state/maybe, &(xor i1 %moved, true)) {
+			&ret @flow.error(&~work, %site, ~owner[]/call/site, &s"provisional parameter here", &s"unconsumed_take", &s"success requires every provisional resource to be consumed", &s"move each parameter into an owner or forward it to a successful consumer")
 		}
 	}
 	&ret true

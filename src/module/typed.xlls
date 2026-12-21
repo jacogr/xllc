@@ -16,9 +16,9 @@ define internal i1 @typed.direct(&ref %FunctionEmitter ~work, &ref %Type ~typ) {
 	; Known managed and scalar types need no additional parsing.
 	&if @type.direct(&~typ) { &ret true }
 	; A view or erased variable cannot become a native pointer through its ABI.
-	&if icmp ne i32 ~typ.kind, &Type.Native { &ret false }
-	~parser: %Type.Parser = @type.init(~work.inputs.sources, ~work.inputs.diagnostics, &~work.arena)
-	&ret @type.qualified_pointer(&~parser, ~typ.span)
+	&if icmp ne i32 ~typ/kind, &Type::Native { &ret false }
+	~parser: %Type.Parser = @type.init(~work/inputs/sources, ~work/inputs/diagnostics, &~work/arena)
+	&ret @type.qualified_pointer(&~parser, ~typ/span)
 }
 
 ; Count a possible type prefix. After three qualified pointer units the
@@ -26,21 +26,19 @@ define internal i1 @typed.direct(&ref %FunctionEmitter ~work, &ref %Type ~typ) {
 define internal i64 @typed.prefix(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, i64 %start) {
 	%next = add i64 %start, 1
 	; A final SSA name or aggregate is a value in its own right.
-	&if icmp uge i64 %next, ~parts.len { &ret 0 }
-	%word = @span.bytes(~work.inputs.sources, ~parts.first[%start])
-	&unpack %word
+	&if icmp uge i64 %next, ~parts/len { &ret 0 }
+	%word = @span.bytes(~work/inputs/sources, ~parts/first[%start])
 	; Generic binders are visible only in this function's scope.
 	&if !@type.operand_start(%word) {
 		; Native opcodes, calls and untyped operands have no prefix.
-		&if icmp eq ptr &(@generic.find(~work.fn[].generics, %word)), null { &ret 0 }
+		&if icmp eq ptr &(@generic.find(~work/fn[]/generics, %word)), null { &ret 0 }
 	}
-	%named = icmp eq i8 %word.data[0], '%'
-	%suffix = @span.bytes(~work.inputs.sources, ~parts.first[%next])
-	&unpack %suffix
+	%named = icmp eq i8 %word/data[0], '%'
+	%suffix = @span.bytes(~work/inputs/sources, ~parts/first[%next])
 	; Leave paths, receiver operations and their explicit type lists intact.
 	&if %named {
 		; These suffixes belong to an SSA operand.
-		&if icmp ne i64 &(@str.find_byte(&s"./[<", %suffix.data[0])), -1 { &ret 0 }
+		&if icmp ne i64 &(@str.find_byte(&s"./[<", %suffix/data[0])), -1 { &ret 0 }
 	}
 	%pointer = @str.equal(%word, &s"ptr")
 	; Keep the address space with ptr so its group cannot become an instruction.
@@ -48,14 +46,13 @@ define internal i64 @typed.prefix(&ref %FunctionEmitter ~work, &ref %Type.Parts 
 	%wrapper = or i1 %pointer, &(@type.marker(%word))
 	%applied = or i1 %named, %wrapper
 	; A named application and a pointer annotation own their balanced group.
-	&if and i1 %applied, &(icmp eq i8 %suffix.data[0], '(') {
+	&if and i1 %applied, &(icmp eq i8 %suffix/data[0], '(') {
 		%last = add i64 %next, 1
 		; A final group belongs to an SSA receiver call.
-		&if icmp eq i64 %last, ~parts.len { &ret 0 }
-		%after = @span.bytes(~work.inputs.sources, ~parts.first[%last])
-		&unpack %after
+		&if icmp eq i64 %last, ~parts/len { &ret 0 }
+		%after = @span.bytes(~work/inputs/sources, ~parts/first[%last])
 		; Leave chained receiver diagnostics to the operation selector.
-		&if icmp eq i8 %after.data[0], '.' { &ret 0 }
+		&if icmp eq i8 %after/data[0], '.' { &ret 0 }
 		&ret 2
 	}
 	&ret 1
@@ -66,13 +63,13 @@ define internal i64 @typed.prefix(&ref %FunctionEmitter ~work, &ref %Type.Parts 
 define internal i1 @typed.split(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, &ref ptr(%Type) ~annotation, &ref %Span ~value) {
 	~annotation = null
 	; An operand always follows a complete type.
-	&if icmp ult i64 ~parts.len, 2 { &ret true }
+	&if icmp ult i64 ~parts/len, 2 { &ret true }
 	; A positive decimal exponent can span three lexical units.
-	&if icmp eq i64 ~parts.len, 3 {
+	&if icmp eq i64 ~parts/len, 3 {
 		; Keep the original contiguous spelling as one managed literal.
-		&if @literal.floating(@span.bytes(~work.inputs.sources, ~parts.span)) {
-			~parts.first[0] = ~parts.span
-			~parts.len = 1
+		&if @literal.floating(@span.bytes(~work/inputs/sources, ~parts/span)) {
+			~parts/first[0] = ~parts/span
+			~parts/len = 1
 			&ret true
 		}
 	}
@@ -80,27 +77,27 @@ define internal i1 @typed.split(&ref %FunctionEmitter ~work, &ref %Type.Parts ~p
 	; A value without an annotation keeps normal operand dispatch.
 	&if icmp eq i64 %index, 0 { &ret true }
 	; An incomplete address space must not index beyond the retained prefix.
-	&if icmp uge i64 %index, ~parts.len {
-		&ret @diagnostics.error(~work.inputs.diagnostics, ~parts.span, &s"invalid_operand_type", &s"missing qualified pointer operand", &s"write ptr addrspace(1) followed by a value")
+	&if icmp uge i64 %index, ~parts/len {
+		&ret @diagnostics.error(~work/inputs/diagnostics, ~parts/span, &s"invalid_operand_type", &s"missing qualified pointer operand", &s"write ptr addrspace(1) followed by a value")
 	}
-	~prefix: %Span = ~parts.first[0]
-	~prefix.end = ~parts.first[&(sub i64 %index, 1)].end
-	~value = ~parts.span
-	~value.start = ~parts.first[%index].start
-	%operand = @span.bytes(~work.inputs.sources, ~parts.first[%index])
+	~prefix: %Span = ~parts/first[0]
+	~prefix/end = ~parts/first[&(sub i64 %index, 1)]/end
+	~value = ~parts/span
+	~value/start = ~parts/first[%index]/start
+	%operand = @span.bytes(~work/inputs/sources, ~parts/first[%index])
 	; Apply the same shape check to a possible second type, including aliases.
 	&if icmp ne i64 &(@typed.prefix(&~work, &~parts, %index)), 0 {
-		&ret @diagnostics.error(~work.inputs.diagnostics, ~parts.first[%index], &s"duplicate_operand_type", &s"unexpected second operand type", &s"keep a single explicit type before the value")
+		&ret @diagnostics.error(~work/inputs/diagnostics, ~parts/first[%index], &s"duplicate_operand_type", &s"unexpected second operand type", &s"keep a single explicit type before the value")
 	}
 	; An explicit assertion belongs to a single value-producing expression.
 	&if @scalar.opcode(%operand) {
-		&ret @diagnostics.error(~work.inputs.diagnostics, ~value, &s"typed_instruction", &s"expected an operand after the type", &s"wrap the instruction in &(...) or annotate the destination instead")
+		&ret @diagnostics.error(~work/inputs/diagnostics, ~value, &s"typed_instruction", &s"expected an operand after the type", &s"wrap the instruction in &(...) or annotate the destination instead")
 	}
 	; Resolve aliases and binder identities just as for a destination annotation.
 	&try @annotation.type(&~work, ~prefix, false, &~annotation)
 	; Erased variables have storage but no direct register representation.
 	&if !@typed.direct(&~work, ~annotation) {
-		&ret @diagnostics.error(~work.inputs.diagnostics, ~prefix, &s"invalid_operand_type", &s"expected a direct value type", &s"use a concrete type or pass an address")
+		&ret @diagnostics.error(~work/inputs/diagnostics, ~prefix, &s"invalid_operand_type", &s"expected a direct value type", &s"use a concrete type or pass an address")
 	}
 	&ret true
 }

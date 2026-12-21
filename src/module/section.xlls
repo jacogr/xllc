@@ -15,48 +15,48 @@
 ; A run lasts until the next start. Only exact runs grow their source span.
 define private i1 @section.merge(&ref %Mapping ~last, i32 %kind, %Span ~site) {
 	; Different translation rules require separate runs.
-	&if icmp ne i32 ~last.kind, %kind { &ret false }
+	&if icmp ne i32 ~last/kind, %kind { &ret false }
 	; Synthetic bytes have no origin to compare.
-	&if icmp eq i32 %kind, &Mapping.Synthetic { &ret true }
+	&if icmp eq i32 %kind, &Mapping::Synthetic { &ret true }
 	; Offsets are meaningful only within one source.
-	&if icmp ne i32 ~last.site.file, ~site.file { &ret false }
+	&if icmp ne i32 ~last/site/file, ~site/file { &ret false }
 	; A replacement keeps its entire selection regardless of its output length.
-	&if icmp eq i32 %kind, &Mapping.Generated {
-		&ret and i1 &(icmp eq i64 ~last.site.start, ~site.start), &(icmp eq i64 ~last.site.end, ~site.end)
+	&if icmp eq i32 %kind, &Mapping::Generated {
+		&ret and i1 &(icmp eq i64 ~last/site/start, ~site/start), &(icmp eq i64 ~last/site/end, ~site/end)
 	}
 	; Exact displacement must remain continuous across the boundary.
-	&if icmp ne i64 ~last.site.end, ~site.start { &ret false }
-	~last.site.end = ~site.end
+	&if icmp ne i64 ~last/site/end, ~site/start { &ret false }
+	~last/site/end = ~site/end
 	&ret true
 }
 
 ; The caller reserved space for the worst case of no coalescing.
 define private void @section.record(&ref %Section ~out, i64 %offset, i32 %kind, %Span %site) {
 	; Only the previous run can touch this one.
-	&if icmp ne i64 ~out.len, 0 {
+	&if icmp ne i64 ~out/len, 0 {
 		; Retain the earlier start when both origins agree.
-		&if @section.merge(&~out.data[&(sub i64 ~out.len, 1)], %kind, %site) { ret void }
+		&if @section.merge(&~out/data[&(sub i64 ~out/len, 1)], %kind, %site) { ret void }
 	}
-	~out.data[~out.len].offset = %offset
-	~out.data[~out.len].kind = %kind
-	~out.data[~out.len].site = %site
-	~out.len = add i64 ~out.len, 1
+	~out/data[~out/len]/offset = %offset
+	~out/data[~out/len]/kind = %kind
+	~out/data[~out/len]/site = %site
+	~out/len = add i64 ~out/len, 1
 	ret void
 }
 
 ; Reserve map storage before changing bytes so failures preserve both lengths.
 define private i1 @section.copy(&ref %Section ~out, %Str %text, i64 %runs) {
-	&ref ~slot_ptr: ptr = &~out.data
+	&ref ~slot_ptr: ptr = &~out/data
 	; No allocation can fail after the byte append succeeds.
-	&try @array.reserve(&~slot_ptr, &~out.cap, ~out.len, %runs, &sizeof(%Mapping))
-	&ret @buffer.append(&~out.bytes, %text)
+	&try @array.reserve(&~slot_ptr, &~out/cap, ~out/len, %runs, &sizeof(%Mapping))
+	&ret @buffer.append(&~out/bytes, %text)
 }
 
 ; Append a non-aliasing slice and its origin together.
-define private i1 @section.write(&ref %Section ~out, &unpack %Str %text, i32 %kind, %Span %site) {
+define private i1 @section.write(&ref %Section ~out, %Str %text, i32 %kind, %Span %site) {
 	; Empty edits cannot own offsets.
-	&if icmp eq i64 %text.len, 0 { &ret true }
-	%offset = ~out.bytes.len
+	&if icmp eq i64 %text/len, 0 { &ret true }
+	%offset = ~out/bytes/len
 	; Record the origin only once the entire slice is present.
 	&try @section.copy(&~out, %text, 1)
 	@section.record(&~out, %offset, %kind, %site)
@@ -65,29 +65,29 @@ define private i1 @section.write(&ref %Section ~out, &unpack %Str %text, i32 %ki
 
 ; Original bytes preserve their displacement within the selection.
 define internal i1 @section.source(&ref %Section ~out, &ref %Sources ~files, %Span %site) {
-	&ret @section.write(&~out, @span.bytes(&~files, %site), &Mapping.Exact, %site)
+	&ret @section.write(&~out, @span.bytes(&~files, %site), &Mapping::Exact, %site)
 }
 
 ; Every byte of a replacement points back to the same selection.
 define internal i1 @section.generated(&ref %Section ~out, %Str %text, %Span %site) {
-	&ret @section.write(&~out, %text, &Mapping.Generated, %site)
+	&ret @section.write(&~out, %text, &Mapping::Generated, %site)
 }
 
 ; Separators without a source location stay explicitly unmapped.
 define internal i1 @section.synthetic(&ref %Section ~out, %Str %text) {
-	&ret @section.write(&~out, %text, &Mapping.Synthetic, zeroinitializer)
+	&ret @section.write(&~out, %text, &Mapping::Synthetic, zeroinitializer)
 }
 
 ; Copy a distinct section into independent storage and rebase all run starts.
 define internal i1 @section.append(&ref %Section ~out, &ref %Section ~src) {
-	%base = ~out.bytes.len
+	%base = ~out/bytes/len
 	; The checked byte length bounds every rebased offset.
-	&try @section.copy(&~out, @buffer.view(&~src.bytes), ~src.len)
+	&try @section.copy(&~out, @buffer.view(&~src/bytes), ~src/len)
 	~i: i64 = 0
 	; Apply the same coalescing rule at the join as for individual edits.
-	&while icmp ult i64 ~i, ~src.len {
-		&ref ~run: %Mapping = &~src.data[~i]
-		@section.record(&~out, &(add i64 %base, ~run.offset), ~run.kind, ~run.site)
+	&while icmp ult i64 ~i, ~src/len {
+		&ref ~run: %Mapping = &~src/data[~i]
+		@section.record(&~out, &(add i64 %base, ~run/offset), ~run/kind, ~run/site)
 		~i = add i64 ~i, 1
 	}
 	&ret true
@@ -97,34 +97,34 @@ define internal i1 @section.append(&ref %Section ~out, &ref %Section ~src) {
 define internal i32 @section.lookup(&ref %Section ~out, i64 %offset, &ref %Span ~site) {
 	~site = zeroinitializer
 	; This also handles a completely empty section.
-	&if icmp uge i64 %offset, ~out.bytes.len { &ret &Mapping.Synthetic }
+	&if icmp uge i64 %offset, ~out/bytes/len { &ret &Mapping::Synthetic }
 	~lo: i64 = 0
-	~hi: i64 = ~out.len
+	~hi: i64 = ~out/len
 	; The first run always starts at zero and hi is exclusive.
 	&while icmp ugt i64 &(sub i64 ~hi, ~lo), 1 {
 		%mid = add i64 ~lo, &(lshr i64 &(sub i64 ~hi, ~lo), 1)
 		; A boundary belongs to the new run.
-		&if icmp ule i64 ~out.data[%mid].offset, %offset {
+		&if icmp ule i64 ~out/data[%mid]/offset, %offset {
 			~lo = %mid
 		} &else {
 			; Later starts cannot contain this byte.
 			~hi = %mid
 		}
 	}
-	&ref ~run: %Mapping = &~out.data[~lo]
-	~site = ~run.site
+	&ref ~run: %Mapping = &~out/data[~lo]
+	~site = ~run/site
 	; Exact bytes select one source byte even in a coalesced run.
-	&if icmp eq i32 ~run.kind, &Mapping.Exact {
-		~site.start = add i64 ~site.start, &(sub i64 %offset, ~run.offset)
-		~site.end = add i64 ~site.start, 1
+	&if icmp eq i32 ~run/kind, &Mapping::Exact {
+		~site/start = add i64 ~site/start, &(sub i64 %offset, ~run/offset)
+		~site/end = add i64 ~site/start, 1
 	}
-	&ret ~run.kind
+	&ret ~run/kind
 }
 
 ; Both allocations are independent and may still be empty after failure.
 define internal void @section.destroy(&ref %Section ~out) {
-	@buffer.destroy(&~out.bytes)
-	@free(~out.data)
+	@buffer.destroy(&~out/bytes)
+	@free(~out/data)
 	~out = zeroinitializer
 	ret void
 }

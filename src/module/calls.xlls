@@ -28,36 +28,36 @@
 ; Report a use together with the original interface that constrains it.
 define private i1 @call.error(&ref %FunctionEmitter ~work, %Span %site, %Span %decl, %Str %code, %Str %message, %Str %help) {
 	~item: %Diagnostic = zeroinitializer
-	~item.code = %code
-	~item.primary = %site
-	~item.related = %decl
-	~item.note = &s"declared here"
-	~item.message = %message
-	~item.help = %help
-	@diagnostics.add(~work.inputs.diagnostics, &~item)
+	~item/code = %code
+	~item/primary = %site
+	~item/related = %decl
+	~item/note = &s"declared here"
+	~item/message = %message
+	~item/help = %help
+	@diagnostics.add(~work/inputs/diagnostics, &~item)
 	&ret false
 }
 
 ; Show source pointer annotations even when both LLVM spellings are ptr.
 define private i1 @call.describe(&ref %FunctionEmitter ~work, &ref %Type ~typ) {
 	; An unresolved sibling has no source spelling to slice.
-	&if icmp eq i32 ~typ.kind, &Type.Unknown { &ret @buffer.append(&~work.scratch, &s"?") }
+	&if icmp eq i32 ~typ/kind, &Type::Unknown { &ret @buffer.append(&~work/scratch, &s"?") }
 	; An opaque input has no child from which to reconstruct its qualifier.
-	&if and i1 ~typ.readonly, &(icmp eq i64 ~typ.len, 0) { &ret @buffer.append(&~work.scratch, &s"ptr(&in)") }
+	&if and i1 ~typ/readonly, &(icmp eq i64 ~typ/len, 0) { &ret @buffer.append(&~work/scratch, &s"ptr(&in)") }
 	; Synthesized address types may have only a use span of their own.
-	&if icmp ne ptr ~typ.children, null {
+	&if icmp ne ptr ~typ/children, null {
 		; Reference expectations and captured addresses share this representation.
-		&if icmp eq i32 ~typ.kind, &Type.Pointer {
+		&if icmp eq i32 ~typ/kind, &Type::Pointer {
 			; The element occurrence retains its original source type.
-			&try @buffer.append(&~work.scratch, &s"ptr(")
+			&try @buffer.append(&~work/scratch, &s"ptr(")
 			; Show each protected level, even for an extracted address.
-			&if ~typ.readonly {
+			&if ~typ/readonly {
 				; Keep the qualifier next to its immediate pointee.
-				&try @buffer.append(&~work.scratch, &s"&in ")
+				&try @buffer.append(&~work/scratch, &s"&in ")
 			}
 			; Render the substituted child even when its template spelled ptr(T).
-			&try @call.describe(&~work, ~typ.children)
-			&ret @buffer.append(&~work.scratch, &s")")
+			&try @call.describe(&~work, ~typ/children)
+			&ret @buffer.append(&~work/scratch, &s")")
 		}
 	}
 	; A canonical child can originate in another file. Render delimiters from
@@ -65,113 +65,112 @@ define private i1 @call.describe(&ref %FunctionEmitter ~work, &ref %Type ~typ) {
 	~open: %Str = &s"<"
 	~close: %Str = &s">"
 	; Named arguments stop at the constructor, never its recursive fields.
-	&if icmp eq i32 ~typ.kind, &Type.Named {
+	&if icmp eq i32 ~typ/kind, &Type::Named {
 		; Retain the constructor's own spelling after substitution.
-		&try @buffer.append(&~work.scratch, ~typ.llvm)
+		&try @buffer.append(&~work/scratch, ~typ/llvm)
 		; Bare names have no argument suffix.
-		&if icmp eq i64 ~typ.len, 0 { &ret true }
+		&if icmp eq i64 ~typ/len, 0 { &ret true }
 		~open = &s"("
 		~close = &s")"
-	} &elif icmp eq i32 ~typ.kind, &Type.Aggregate {
+	} &elif icmp eq i32 ~typ/kind, &Type::Aggregate {
 		; A packed record wraps this complete struct in angle brackets.
 		~open = &s"{"
 		~close = &s"}"
-	} &elif or i1 &(icmp eq i32 ~typ.kind, &Type.Array), &(icmp eq i32 ~typ.kind, &Type.View) {
+	} &elif or i1 &(icmp eq i32 ~typ/kind, &Type::Array), &(icmp eq i32 ~typ/kind, &Type::View) {
 		; Only a fixed array also prints an extent.
 		~open = &s"["
 		~close = &s"]"
 	}
 	; Both unary wrappers and ordered argument lists use resolved children.
-	&if icmp ne i64 ~typ.len, 0 {
+	&if icmp ne i64 ~typ/len, 0 {
 		; Write the constructor delimiter before the optional count.
-		&try @buffer.append(&~work.scratch, ~open)
+		&try @buffer.append(&~work/scratch, ~open)
 		; Scalable vectors distinguish their minimum count.
-		&if ~typ.scalable {
+		&if ~typ/scalable {
 			; The multiplier precedes the element count.
-			&try @buffer.append(&~work.scratch, &s"vscale x ")
+			&try @buffer.append(&~work/scratch, &s"vscale x ")
 		}
 		; Arrays and vectors have a normalized count independent of their source.
-		&if icmp ne ptr ~typ.sequence, null {
+		&if icmp ne ptr ~typ/sequence, null {
 			; Preserve the full decimal extent without integer conversion.
-			&try @buffer.append(&~work.scratch, ~typ.sequence[].extent)
+			&try @buffer.append(&~work/scratch, ~typ/sequence[]/extent)
 			; Separate the count from the child type.
-			&try @buffer.append(&~work.scratch, &s" x ")
+			&try @buffer.append(&~work/scratch, &s" x ")
 		}
 		~i: i64 = 0
 		; Only siblings share a separator.
-		&while icmp ult i64 ~i, ~typ.len {
+		&while icmp ult i64 ~i, ~typ/len {
 			; No comma precedes the first type.
 			&if icmp ne i64 ~i, 0 {
 				; Separate adjacent member or application arguments.
-				&try @buffer.append(&~work.scratch, &s", ")
+				&try @buffer.append(&~work/scratch, &s", ")
 			}
 			; Each canonical child retains its own source origin.
-			&try @call.describe(&~work, &~typ.children[~i])
+			&try @call.describe(&~work, &~typ/children[~i])
 			~i = add i64 ~i, 1
 		}
-		&ret @buffer.append(&~work.scratch, ~close)
+		&ret @buffer.append(&~work/scratch, ~close)
 	}
 	; A synthesized scalar's origin can spell a literal instead of its chosen width.
-	&if icmp eq i32 ~typ.kind, &Type.Native { &ret @buffer.append(&~work.scratch, ~typ.llvm) }
+	&if icmp eq i32 ~typ/kind, &Type::Native { &ret @buffer.append(&~work/scratch, ~typ/llvm) }
 	; A null literal carries an opaque pointer with a literal use span.
-	&if icmp eq i32 ~typ.kind, &Type.Pointer { &ret @buffer.append(&~work.scratch, &s"ptr") }
-	&ret @buffer.append(&~work.scratch, @span.bytes(~work.inputs.sources, ~typ.span))
+	&if icmp eq i32 ~typ/kind, &Type::Pointer { &ret @buffer.append(&~work/scratch, &s"ptr") }
+	&ret @buffer.append(&~work/scratch, @span.bytes(~work/inputs/sources, ~typ/span))
 }
 
 ; Keep argument and return mismatch diagnostics consistent across call contexts.
 define private i1 @call.mismatch(&ref %FunctionEmitter ~work, %Span %site, %Span %decl, &ref %Type ~expected, &ref %Value ~actual, %Str %code, %Str %help) {
-	~work.scratch.len = 0
+	~work/scratch/len = 0
 	; Describe the constraint before the operand that failed it.
-	&try @buffer.append(&~work.scratch, &s"expected ")
+	&try @buffer.append(&~work/scratch, &s"expected ")
 	; Use the finalized source descriptor before erasure.
 	&try @call.describe(&~work, &~expected)
 	; Identify the actual type or untyped literal independently.
-	&try @buffer.append(&~work.scratch, &s", got ")
+	&try @buffer.append(&~work/scratch, &s", got ")
 	; Literals have no independent type spelling in the source.
-	&if icmp eq ptr ~actual.type, null {
+	&if icmp eq ptr ~actual/type, null {
 		; Preserve the offending literal in the message.
-		&try @buffer.append(&~work.scratch, ~actual.value)
+		&try @buffer.append(&~work/scratch, ~actual/value)
 	} &else {
 		; Show the element annotation for a known pointer.
-		&try @call.describe(&~work, ~actual.type)
+		&try @call.describe(&~work, ~actual/type)
 	}
-	&ret @call.error(&~work, %site, %decl, %code, @buffer.view(&~work.scratch), %help)
+	&ret @call.error(&~work, %site, %decl, %code, @buffer.view(&~work/scratch), %help)
 }
 
 ; Report the two counts before emitting any argument prerequisites.
 define private i1 @call.arity(&ref %FunctionEmitter ~work, %Span %decl, %Span %site, i64 %expected, i64 %count, i1 %types) {
-	~work.scratch.len = 0
+	~work/scratch/len = 0
 	; Show the fixed count even for a parameterless function.
-	&try @buffer.append(&~work.scratch, &s"expected ")
+	&try @buffer.append(&~work/scratch, &s"expected ")
 	; The two lists have independent arities and corrections.
-	&try @buffer.append_decimal(&~work.scratch, %expected)
+	&try @buffer.append_decimal(&~work/scratch, %expected)
 	; Distinguish the type list from the ordinary argument list.
 	&if %types {
 		; Keep the actual count and expected count in the same diagnostic.
-		&try @buffer.append(&~work.scratch, &s" type")
+		&try @buffer.append(&~work/scratch, &s" type")
 	}
 	; Separate the expected count from the caller's count.
-	&try @buffer.append(&~work.scratch, &s" arguments, got ")
+	&try @buffer.append(&~work/scratch, &s" arguments, got ")
 	; Ignore a permitted trailing comma when reporting the actual count.
-	&try @buffer.append_decimal(&~work.scratch, %count)
+	&try @buffer.append_decimal(&~work/scratch, %count)
 	; Point at the generic directive for type list errors.
 	&if %types {
-		&ret @call.error(&~work, %site, %decl, &s"wrong_type_arity", @buffer.view(&~work.scratch), &s"supply one type per generic parameter in declaration order")
+		&ret @call.error(&~work, %site, %decl, &s"wrong_type_arity", @buffer.view(&~work/scratch), &s"supply one type per generic parameter in declaration order")
 	}
-	&ret @call.error(&~work, %site, %decl, &s"wrong_arity", @buffer.view(&~work.scratch), &s"match the declared parameter list")
+	&ret @call.error(&~work, %site, %decl, &s"wrong_arity", @buffer.view(&~work/scratch), &s"match the declared parameter list")
 }
 
 ; Compare known annotations before erasure. An untyped literal cannot supply
 ; a pointer by implicit conversion, while a native SSA result can be opaque.
 define internal i1 @call.matches(&ref %Type ~expected, &ref %Value ~actual) {
 	; Managed operands retain their complete source type.
-	&if icmp ne ptr ~actual.type, null { &ret @type.compatible(&~expected, ~actual.type) }
+	&if icmp ne ptr ~actual/type, null { &ret @type.compatible(&~expected, ~actual/type) }
 	; Numeric constants borrow the width of their value context.
-	&if icmp ne i32 ~expected.kind, &Type.Pointer { &ret true }
-	%word = ~actual.value
-	&unpack %word
+	&if icmp ne i32 ~expected/kind, &Type::Pointer { &ret true }
+	%word = ~actual/value
 	; Native names can be forward references without a known type.
-	&if icmp ne i64 &(@str.find_byte(&s"%@", %word.data[0])), -1 { &ret true }
+	&if icmp ne i64 &(@str.find_byte(&s"%@", %word/data[0])), -1 { &ret true }
 	&ret @operand.member(%word, &s"undef poison zeroinitializer")
 }
 
@@ -181,8 +180,8 @@ define private i1 @call.explicit(&ref %FunctionEmitter ~work, &ref %Substitution
 	; Nested wrappers and aggregate members remain single type arguments.
 	&try @type.count_list(&~scan, &~count)
 	; A partial list cannot ask inference to complete the remaining positions.
-	&if icmp ne i64 ~count, ~env.scope[].len {
-		&ret @call.arity(&~work, ~env.scope[].site, ~env.site, ~env.scope[].len, ~count, true)
+	&if icmp ne i64 ~count, ~env/scope[]/len {
+		&ret @call.arity(&~work, ~env/scope[]/site, ~env/site, ~env/scope[]/len, ~count, true)
 	}
 	~i: i64 = 0
 	; Bind against the caller's context before entering the callee template.
@@ -190,10 +189,10 @@ define private i1 @call.explicit(&ref %FunctionEmitter ~work, &ref %Substitution
 		~span: %Span
 		; Retain the supplied type as the origin of both layout scalars.
 		&try @scanner.element(&~scan, &~span)
-		&ref ~arg: %TypeArgument = &~env.args[~i]
+		&ref ~arg: %TypeArgument = &~env/args[~i]
 		; Resolve counts, named identities and nested pointer annotations.
-		&try @annotation.type(&~work, ~span, false, &~arg.typ)
-		~arg.origin = ~span
+		&try @annotation.type(&~work, ~span, false, &~arg/typ)
+		~arg/origin = ~span
 		~i = add i64 ~i, 1
 	}
 	&ret true
@@ -202,34 +201,34 @@ define private i1 @call.explicit(&ref %FunctionEmitter ~work, &ref %Substitution
 ; Both discovery and final validation cite the original parameter declaration.
 define internal i1 @call.argument_error(&ref %FunctionEmitter ~work, &ref %Parameter ~param, %Span %site, ptr(%Type) %expected, &ref %Value ~value) {
 	; A borrowed address must preserve the declared object annotation.
-	&if icmp eq i32 ~param.passing, &Passing.Reference {
-		&ret @call.mismatch(&~work, %site, ~param.span, %expected, &~value, &s"invalid_reference_argument", &s"pass a matching pointer or take the address of storage with &")
+	&if icmp eq i32 ~param/passing, &Passing::Reference {
+		&ret @call.mismatch(&~work, %site, ~param/span, %expected, &~value, &s"invalid_reference_argument", &s"pass a matching pointer or take the address of storage with &")
 	}
-	&ret @call.mismatch(&~work, %site, ~param.span, %expected, &~value, &s"argument_type_mismatch", &s"use a compatible value or an explicit LLVM conversion")
+	&ret @call.mismatch(&~work, %site, ~param/span, %expected, &~value, &s"argument_type_mismatch", &s"use a compatible value or an explicit LLVM conversion")
 }
 
 ; Check arity before accessing any parameter, then bind independent evidence.
 define private i1 @call.prepare(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, &ref %Scanner ~scan, %Span %site) {
-	&ref ~fn: %Function = ~call.fn
-	&ref ~env: %Substitution = &~call.env
+	&ref ~fn: %Function = ~call/fn
+	&ref ~env: %Substitution = &~call/env
 	~count: i64
 	; Validate list syntax and rewind before any side effects.
 	&try @type.count_list(&~scan, &~count)
 	; A receiver has already supplied the first argument outside the list.
-	%implicit = zext i1 &(icmp ne ptr ~call.receiver.actual, null) to i64
-	%expected = sub i64 ~fn.count, %implicit
+	%implicit = zext i1 &(icmp ne ptr ~call/receiver/actual, null) to i64
+	%expected = sub i64 ~fn/count, %implicit
 	; Report the number of arguments expected inside the parentheses.
-	&if icmp ne i64 ~count, %expected { &ret @call.arity(&~work, ~fn.parameters, %site, %expected, ~count, false) }
+	&if icmp ne i64 ~count, %expected { &ret @call.arity(&~work, ~fn/parameters, %site, %expected, ~count, false) }
 	; Ordinary and explicit calls have no choices to discover.
-	&if or i1 ~env.explicit, &(icmp eq ptr ~env.scope, null) { &ret true }
+	&if or i1 ~env/explicit, &(icmp eq ptr ~env/scope, null) { &ret true }
 	&ret @evidence.collect(&~work, &~call, &~scan)
 }
 
 ; A substituted parameter is not an explicit legacy byte destination. Keep
 ; literal permissions intact even if the caller supplied a writable result type.
 define internal i1 @call.value(&ref %FunctionEmitter ~work, &ref %Parameter ~param, %Span %site, ptr(%Type) ~expected, &ref %Value ~value) {
-	%reference = icmp eq i32 ~param.passing, &Passing.Reference
-	%legacy = xor i1 &(or i1 %reference, ~param.expected[].has_variables), true
+	%reference = icmp eq i32 ~param/passing, &Passing::Reference
+	%legacy = xor i1 &(or i1 %reference, ~param/expected[]/has_variables), true
 	&ret @value.constrained(&~work, %site, ~expected, zeroinitializer, %legacy, &~value)
 }
 
@@ -255,46 +254,46 @@ define internal i1 @call.snapshot(&ref %FunctionEmitter ~work, &ref %Parameter ~
 			&ret @call.argument_error(&~work, &~param, %site, %expected, &~value)
 		}
 		; Use the substituted type for literals and known SSA values alike.
-		&try @storage.store(&~work, &~slot, ~value.value, %site)
+		&try @storage.store(&~work, &~slot, ~value/value, %site)
 	}
-	~address = ~slot.address
-	&ret @section.synthetic(&~work.body, &s"\0A\09")
+	~address = ~slot/address
+	&ret @section.synthetic(&~work/body, &s"\0A\09")
 }
 
 ; Materialize a complete argument before appending its stable replacement.
 define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, &ref %Scanner ~scan) {
-	&ref ~fn: %Function = ~call.fn
-	&ref ~env: %Substitution = &~call.env
+	&ref ~fn: %Function = ~call/fn
+	&ref ~env: %Substitution = &~call/env
 	~edits: %Edits = zeroinitializer
-	~edits.staged = &~work.replacements
+	~edits/staged = &~work/replacements
 	~i: i64 = 0
 	; Nested materialization may relocate the pending stack at each step.
-	&while icmp ult i64 ~i, ~fn.count {
-		~arg: %Span = ~call.receiver.site
-		%receiver = and i1 &(icmp eq i64 ~i, 0), &(icmp ne ptr ~call.receiver.actual, null)
+	&while icmp ult i64 ~i, ~fn/count {
+		~arg: %Span = ~call/receiver/site
+		%receiver = and i1 &(icmp eq i64 ~i, 0), &(icmp ne ptr ~call/receiver/actual, null)
 		; The receiver precedes the bounded list without consuming its first element.
 		&if !%receiver {
 			; The bounded scanner preserves the original argument location.
 			&try @scanner.element(&~scan, &~arg)
 		}
-		&ref ~param: %Parameter = &~fn.args[~i]
-		~expected: ptr(%Type) = ~param.expected
+		&ref ~param: %Parameter = &~fn/args[~i]
+		~expected: ptr(%Type) = ~param/expected
 		; Bound methods already carry the caller's rigid variable.
-		&if !~fn.method {
+		&if !~fn/method {
 			; Substitute the normalized address shape for references and views.
-			&try @type.substitute(&~work, &~env, ~param.expected, &~expected)
+			&try @type.substitute(&~work, &~env, ~param/expected, &~expected)
 		}
 		~value: %Value
 		; Transfer preparation retains caller ownership through later arguments.
-		&if @parameter.transfers(~param.mode) {
+		&if @parameter.transfers(~param/mode) {
 			; Capture a named source or protect a fresh result until entry.
 			&try @transfer.argument(&~work, &~call, &~param, ~arg, ~expected, &~value)
-		} &elif icmp eq i32 ~param.passing, &Passing.Indirect {
+		} &elif icmp eq i32 ~param/passing, &Passing::Indirect {
 			; Retain the completed copy's address across later argument evaluation.
-			&try @call.snapshot(&~work, &~param, ~arg, ~expected, &~value.value)
+			&try @call.snapshot(&~work, &~param, ~arg, ~expected, &~value/value)
 		} &else {
 			; Borrow only a storage receiver selected for a reference formal.
-			&if and i1 %receiver, ~call.receiver.borrow {
+			&if and i1 %receiver, ~call/receiver/borrow {
 				; Resolve and evaluate each index once, before the next argument.
 				&try @storage.read(&~work, ~arg, true, zeroinitializer, &~value)
 			} &else {
@@ -307,7 +306,7 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 			}
 		}
 		; Nested calls have already restored their own marks.
-		&try @edits.replace(&~edits, ~arg, ~value.value)
+		&try @edits.replace(&~edits, ~arg, ~value/value)
 		~i = add i64 ~i, 1
 	}
 	&ret true
@@ -317,133 +316,133 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 define private i1 @call.layouts(&ref %FunctionEmitter ~work, &ref %Substitution ~env, i64 %count) {
 	~i: i64 = 0
 	; Preserve declaration order independently of variable usage in the body.
-	&while icmp ult i64 ~i, ~env.scope[].len {
-		&ref ~arg: %TypeArgument = &~env.args[~i]
-		%site = ~arg.origin
+	&while icmp ult i64 ~i, ~env/scope[]/len {
+		&ref ~arg: %TypeArgument = &~env/args[~i]
+		%site = ~arg/origin
 		; A first pair without preceding value operands needs no comma.
 		&if or i1 &(icmp ne i64 %count, 0), &(icmp ne i64 ~i, 0) {
 			; The separator belongs to the following type argument.
-			&try @section.generated(&~work.body, &s", ", %site)
+			&try @section.generated(&~work/body, &s", ", %site)
 		}
 		; The first scalar is the target allocation stride.
-		&try @section.generated(&~work.body, &s"i64 ", %site)
+		&try @section.generated(&~work/body, &s"i64 ", %site)
 		; Reuse the incoming runtime scalar or the resolved constant expression.
-		&try @section.generated(&~work.body, ~arg.layout.size, %site)
+		&try @section.generated(&~work/body, ~arg/layout/size, %site)
 		; The next scalar always uses the same width.
-		&try @section.generated(&~work.body, &s", i64 ", %site)
+		&try @section.generated(&~work/body, &s", i64 ", %site)
 		; Keep the alignment associated with the same source type.
-		&try @section.generated(&~work.body, ~arg.layout.alignment, %site)
+		&try @section.generated(&~work/body, ~arg/layout/alignment, %site)
 		~i = add i64 ~i, 1
 	}
 	&ret true
 }
 
 ; Emit the callee and its retained ABI spellings only after all children finish.
-define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, i64 %mark, &unpack %Str %dest, i1 %discard, &ref %Value ~out, ptr(%Storage) ~object) {
-	&ref ~fn: %Function = ~call.fn
-	%name = ~call.name
-	%site = ~call.site
-	%use = ~call.use
+define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, i64 %mark, %Str %dest, i1 %discard, &ref %Value ~out, ptr(%Storage) ~object) {
+	&ref ~fn: %Function = ~call/fn
+	%name = ~call/name
+	%site = ~call/site
+	%use = ~call/use
 	~result: %Storage
 	~callee: %Str = %name
 	; An indirect slot is loaded only during final materialization.
-	&if ~fn.method {
+	&if ~fn/method {
 		; Finish both SSA instructions before naming a call result.
 		&try @dispatch.load(&~work, &~fn, %site, &~callee)
 	}
 	; Allocate the hidden result even for a discarded call.
-	&if ~fn.indirect {
+	&if ~fn/indirect {
 		; No caller destination may alias the callee's output.
-		&try @storage.temporary(&~work, ~out.type, %site, &~result)
+		&try @storage.temporary(&~work, ~out/type, %site, &~result)
 	}
-	%propagate = icmp eq i32 %use, &CallUse.Propagate
+	%propagate = icmp eq i32 %use, &CallUse::Propagate
 	; Void calls have no destination, even when used as standalone statements.
-	&if !@str.equal(~fn.abi, &s"void") {
-		~out.value = %dest
+	&if !@str.equal(~fn/abi, &s"void") {
+		~out/value = %dest
 		; Keep status separate from any requested payload name and preserve LLVM slots.
-		&if or i1 %propagate, &(icmp eq i64 %dest.len, 0) {
+		&if or i1 %propagate, &(icmp eq i64 %dest/len, 0) {
 			; Borrow the temporary through any later replacement stack growth.
-			&try @name.temp(&~work, &~out.value)
+			&try @name.temp(&~work, &~out/value)
 		}
 		; Name the result at the original call expression.
-		&try @section.generated(&~work.body, ~out.value, %site)
+		&try @section.generated(&~work/body, ~out/value, %site)
 		; Separate the result name from the opcode.
-		&try @section.generated(&~work.body, &s" = ", %site)
+		&try @section.generated(&~work/body, &s" = ", %site)
 	}
 	; A hidden result changes the argument list, never the callee name.
-	&try @section.generated(&~work.body, &s"call ", %site)
+	&try @section.generated(&~work/body, &s"call ", %site)
 	; Use the actual result even when the caller ignores it.
-	&try @section.generated(&~work.body, ~fn.abi, %site)
+	&try @section.generated(&~work/body, ~fn/abi, %site)
 	; Keep the callee distinct from its result type.
-	&try @section.generated(&~work.body, &s" ", %site)
+	&try @section.generated(&~work/body, &s" ", %site)
 	; Emit either the physical symbol or the loaded slot.
-	&try @section.generated(&~work.body, ~callee, %site)
+	&try @section.generated(&~work/body, ~callee, %site)
 	; Open the lowered argument list.
-	&try @section.generated(&~work.body, &s"(", %site)
+	&try @section.generated(&~work/body, &s"(", %site)
 	~i: i64 = 0
 	; Output storage precedes all source operands and layout pairs.
-	&if ~fn.indirect {
+	&if ~fn/indirect {
 		; The hidden argument always uses the opaque pointer ABI.
-		&try @section.generated(&~work.body, &s"ptr ", %site)
+		&try @section.generated(&~work/body, &s"ptr ", %site)
 		; Keep the independently allocated address live through the call.
-		&try @section.generated(&~work.body, ~result.address, %site)
+		&try @section.generated(&~work/body, ~result/address, %site)
 	}
 	; Stack offsets remain valid after recursive calls have grown the allocation.
-	&while icmp ult i64 ~i, ~fn.count {
+	&while icmp ult i64 ~i, ~fn/count {
 		; A hidden result also precedes the first ordinary operand.
-		&if or i1 ~fn.indirect, &(icmp ne i64 ~i, 0) {
+		&if or i1 ~fn/indirect, &(icmp ne i64 ~i, 0) {
 			; Never reproduce a trailing source comma.
-			&try @section.generated(&~work.body, &s", ", %site)
+			&try @section.generated(&~work/body, &s", ", %site)
 		}
-		&ref ~entry: %Replacement = &~work.replacements.data[&(add i64 %mark, ~i)]
+		&ref ~entry: %Replacement = &~work/replacements/data[&(add i64 %mark, ~i)]
 		; Map the ABI spelling to its argument instead of the callee.
-		&try @section.generated(&~work.body, ~fn.args[~i].abi, ~entry.site)
+		&try @section.generated(&~work/body, ~fn/args[~i]/abi, ~entry/site)
 		; Keep the ABI type and spelling distinct.
-		&try @section.generated(&~work.body, &s" ", ~entry.site)
+		&try @section.generated(&~work/body, &s" ", ~entry/site)
 		; Reuse exactly the operand captured at this evaluation point.
-		&try @section.generated(&~work.body, ~entry.value, ~entry.site)
+		&try @section.generated(&~work/body, ~entry/value, ~entry/site)
 		~i = add i64 ~i, 1
 	}
 	; Ordinary calls retain exactly their existing argument list.
-	&if icmp ne ptr ~call.env.scope, null {
-		%hidden = zext i1 ~fn.indirect to i64
+	&if icmp ne ptr ~call/env/scope, null {
+		%hidden = zext i1 ~fn/indirect to i64
 		; Layouts follow every pointer even for a nullary source function.
-		&try @call.layouts(&~work, &~call.env, &(add i64 ~fn.count, %hidden))
+		&try @call.layouts(&~work, &~call/env, &(add i64 ~fn/count, %hidden))
 		; Constraint order is independent of source argument order.
-		&try @dispatch.arguments(&~work, &~call.env)
+		&try @dispatch.arguments(&~work, &~call/env)
 	}
 	; A method receives its own table after all ordinary operands.
-	&if ~fn.method {
+	&if ~fn/method {
 		; Every slot already has a receiver.
-		&try @section.generated(&~work.body, &s", ptr ", %site)
+		&try @section.generated(&~work/body, &s", ptr ", %site)
 		; Pass exactly the table from which the slot was loaded.
-		&try @section.generated(&~work.body, ~fn.context, %site)
+		&try @section.generated(&~work/body, ~fn/context, %site)
 	}
 	; Close the generated call before resuming the parent expression.
-	&try @section.generated(&~work.body, &s")", %site)
+	&try @section.generated(&~work/body, &s")", %site)
 	; A local test branches on status before binding the independent output.
-	&if icmp eq i32 %use, &CallUse.Local {
-		~work.condition[].accepts = ~call.transfers
+	&if icmp eq i32 %use, &CallUse::Local {
+		~work/condition[]/accepts = ~call/transfers
 		; Void tests own only a status bit.
-		&if ~fn.indirect { ~work.condition[].slot = ~result }
-		&ret @section.synthetic(&~work.body, &s"\0A\09")
+		&if ~fn/indirect { ~work/condition[]/slot = ~result }
+		&ret @section.synthetic(&~work/body, &s"\0A\09")
 	}
 	; A guard consumes the status itself, with no load of a discarded payload.
-	&if icmp eq i32 %use, &CallUse.Guard {
-		~work.accepts = ~call.transfers
-		&ret @section.synthetic(&~work.body, &s"\0A\09")
+	&if icmp eq i32 %use, &CallUse::Guard {
+		~work/accepts = ~call/transfers
+		&ret @section.synthetic(&~work/body, &s"\0A\09")
 	}
 	; A nested failure terminates immediately, skipping all remaining siblings.
 	&if %propagate {
 		; Split before a load, an erased copy or a forwarded void success.
-		&try @control.status(&~work, %site, ~out.value)
+		&try @control.status(&~work, %site, ~out/value)
 		; Nested propagation resumes only on successful acceptance.
-		&try @transfer.accept(&~work, ~call.transfers)
+		&try @transfer.accept(&~work, ~call/transfers)
 	}
 	; Only a used result needs a load or an address for the consuming copy.
-	&if and i1 ~fn.indirect, &(xor i1 %discard, true) {
+	&if and i1 ~fn/indirect, &(xor i1 %discard, true) {
 		; A status continuation already ended its label with indentation.
-		&if !%propagate { &try @section.synthetic(&~work.body, &s"\0A\09") }
+		&if !%propagate { &try @section.synthetic(&~work/body, &s"\0A\09") }
 		; An erased consumer keeps the address out of the SSA value path.
 		&if icmp ne ptr ~object, null {
 			~object[] = ~result
@@ -452,20 +451,20 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~ca
 		&ret @storage.finish(&~work, &~result, %site, false, %dest, &~out)
 	}
 	; Statements and named definitions already own their source suffix.
-	&if or i1 %discard, &(icmp ne i64 %dest.len, 0) { &ret true }
-	&ret @section.synthetic(&~work.body, &s"\0A\09")
+	&if or i1 %discard, &(icmp ne i64 %dest/len, 0) { &ret true }
+	&ret @section.synthetic(&~work/body, &s"\0A\09")
 }
 
 ; Look up an argument by its complete use span, including any wrapper.
-define private ptr(%ResolvedCall) @call.find(&ref %FunctionEmitter ~work, &unpack %Span %site) {
-	~saved: ptr(%ResolvedCall) = ~work.calls
+define private ptr(%ResolvedCall) @call.find(&ref %FunctionEmitter ~work, %Span %site) {
+	~saved: ptr(%ResolvedCall) = ~work/calls
 	; Original spans distinguish repeated spellings and adjacent nested calls.
 	&while icmp ne ptr ~saved, null {
-		%file = icmp eq i32 ~saved[].site.file, %site.file
-		%start = icmp eq i64 ~saved[].site.start, %site.start
+		%file = icmp eq i32 ~saved[]/site/file, %site/file
+		%start = icmp eq i64 ~saved[]/site/start, %site/start
 		; Compare both boundaries, including the complete argument group.
-		&if and i1 &(and i1 %file, %start), &(icmp eq i64 ~saved[].site.end, %site.end) { &ret ~saved }
-		~saved = ~saved[].next
+		&if and i1 &(and i1 %file, %start), &(icmp eq i64 ~saved[]/site/end, %site/end) { &ret ~saved }
+		~saved = ~saved[]/next
 	}
 	&ret null
 }
@@ -474,30 +473,30 @@ define private ptr(%ResolvedCall) @call.find(&ref %FunctionEmitter ~work, &unpac
 ; projection chooses layouts or mutates the argument evidence.
 define private i1 @call.project(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, ptr(ptr(%Type)) ~defaults) {
 	; A parent missing its own evidence must not hide a nested conflict.
-	&try @evidence.consistent(&~work, &~call.env, false)
-	~preview: %Substitution = ~call.env
-	~preview.preview = true
+	&try @evidence.consistent(&~work, &~call/env, false)
+	~preview: %Substitution = ~call/env
+	~preview/preview = true
 	; The strong projection retains known components beside unresolved ones.
-	&try @type.substitute(&~work, &~preview, &~call.fn[].result, &~call.result)
+	&try @type.substitute(&~work, &~preview, &~call/fn[]/result, &~call/result)
 	; A complete result needs no weaker evidence.
-	&if !~call.result[].partial {
-		~call.env.remaining = ~preview.remaining
-		~call.state = &CallState.Known
+	&if !~call/result[]/partial {
+		~call/env/remaining = ~preview/remaining
+		~call/state = &CallState::Known
 		&ret true
 	}
 	~i: i64 = 0
 	; Only an unambiguous default can inform an enclosing parameter.
-	&while icmp ult i64 ~i, ~preview.scope[].len {
-		&ref ~arg: %TypeArgument = &~preview.args[~i]
+	&while icmp ult i64 ~i, ~preview/scope[]/len {
+		&ref ~arg: %TypeArgument = &~preview/args[~i]
 		; Conflicting defaults wait for a concrete consumer.
-		&if and i1 ~arg.provisional, &(icmp eq ptr ~arg.conflict, null) {
-			~preview.defaults = true
+		&if and i1 ~arg/provisional, &(icmp eq ptr ~arg/conflict, null) {
+			~preview/defaults = true
 			; The fallback has the same depth and work bounds as the strong tree.
-			~preview.remaining = ~call.env.remaining
+			~preview/remaining = ~call/env/remaining
 			; Substitute without consuming the final signature budget.
-			&try @type.substitute(&~work, &~preview, &~call.fn[].result, ~defaults)
+			&try @type.substitute(&~work, &~preview, &~call/fn[]/result, ~defaults)
 			; An incomplete default can still supply an independent sibling.
-			&if !~defaults[][].partial { ~call.state = &CallState.Provisional }
+			&if !~defaults[][]/partial { ~call/state = &CallState::Provisional }
 			&break
 		}
 		~i = add i64 ~i, 1
@@ -508,25 +507,25 @@ define private i1 @call.project(&ref %FunctionEmitter ~work, &ref %ResolvedCall 
 ; Complete discovered children against final parameter types before any
 ; argument runs. Receiver paths contribute evidence without consuming a span.
 define private i1 @call.children(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, &ref %Scanner ~scan) {
-	~i: i64 = zext i1 &(icmp ne ptr ~call.receiver.actual, null) to i64
-	~env: %Substitution = ~call.env
+	~i: i64 = zext i1 &(icmp ne ptr ~call/receiver/actual, null) to i64
+	~env: %Substitution = ~call/env
 	; Rescan only the immediate arguments, never their evidence.
-	&while icmp ult i64 ~i, ~call.fn[].count {
+	&while icmp ult i64 ~i, ~call/fn[]/count {
 		~site: %Span
 		; The original balanced span is the statement-local decision key.
 		&try @scanner.element(&~scan, &~site)
 		~child: ptr(%ResolvedCall) = @call.find(&~work, ~site)
-		&ref ~param: %Parameter = &~call.fn[].args[~i]
+		&ref ~param: %Parameter = &~call/fn[]/args[~i]
 		~i = add i64 ~i, 1
 		; Fixed and ordinary operands need no saved generic decision.
 		&if icmp eq ptr ~child, null { &continue }
 		~expected: ptr(%Type)
 		; Use the same normalized shape as materialization, including borrows.
-		&try @type.substitute(&~work, &~env, ~param.expected, &~expected)
+		&try @type.substitute(&~work, &~env, ~param/expected, &~expected)
 		; Recursion follows only the already depth-checked discovery chain.
 		&try @call.finish(&~work, ~child, ~expected)
 		~value: %Value = zeroinitializer
-		~value.type = ~child[].result
+		~value/type = ~child[]/result
 		; Established child results cannot be reinterpreted by the parent.
 		&if !@call.matches(~expected, &~value) {
 			&ret @call.argument_error(&~work, &~param, ~site, ~expected, &~value)
@@ -538,54 +537,53 @@ define private i1 @call.children(&ref %FunctionEmitter ~work, &ref %ResolvedCall
 ; Commit each decision once, from the outer consumer towards its arguments.
 define private i1 @call.finish(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, ptr(%Type) %context) {
 	; Replaying a completed site cannot select a new layout.
-	&if icmp eq i32 ~call.state, &CallState.Complete { &ret true }
-	%known = icmp eq i32 ~call.state, &CallState.Known
+	&if icmp eq i32 ~call/state, &CallState::Complete { &ret true }
+	%known = icmp eq i32 ~call/state, &CallState::Known
 	; An established result or explicit type list cannot use more evidence.
-	&if and i1 &(xor i1 %known, true), &(xor i1 ~call.env.explicit, true) {
-		~call.result = @type.canonical(&~call.fn[].result)
+	&if and i1 &(xor i1 %known, true), &(xor i1 ~call/env/explicit, true) {
+		~call/result = @type.canonical(&~call/fn[]/result)
 		; Always match the template, never a partial discovery result.
 		&try @evidence.destination(&~work, &~call, %context)
 	}
 	; Select layout pairs only after resolving all conflicts.
-	&try @evidence.complete(&~work, &~call.env)
+	&try @evidence.complete(&~work, &~call/env)
 	; A fully known projection already owns its final substituted result.
 	&if !%known {
 		; Partial trees never reach materialization or SSA uses.
-		&try @type.substitute(&~work, &~call.env, &~call.fn[].result, &~call.result)
+		&try @type.substitute(&~work, &~call/env, &~call/fn[]/result, &~call/result)
 	}
 	; Only calls that discovered nested decisions need to rescan their lists.
-	&if icmp ne i64 ~call.group.end, 0 {
-		~scan: %Scanner = @scanner.init(~work.inputs.sources, ~work.inputs.diagnostics, @type.interior(~call.group))
+	&if icmp ne i64 ~call/group/end, 0 {
+		~scan: %Scanner = @scanner.init(~work/inputs/sources, ~work/inputs/diagnostics, @type.interior(~call/group))
 		%ok = @call.children(&~work, &~call, &~scan)
 		@scanner.destroy(&~scan)
 		; Preserve the innermost failure without emitting the parent.
 		&try %ok
 	}
-	~call.state = &CallState.Complete
+	~call/state = &CallState::Complete
 	&ret true
 }
 
 ; Recognize physical globals, selected catalogue functions and receiver operations alike.
 define internal i1 @call.head(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, i8 %first) {
-	%sigil = @module.sigil(~work.inputs.module, ~parts.first[0], %first)
+	%sigil = @module.sigil(~work/inputs/module, ~parts/first[0], %first)
 	&ret or i1 &(icmp eq i8 %sigil, '@'), &(@receiver.syntax(&~work, &~parts))
 }
 
 ; Discovery, erased copies and direct emission must recognize the same nested calls.
-define internal i1 @call.syntax(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, &unpack %Str %word) {
+define internal i1 @call.syntax(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, %Str %word) {
 	; A malformed marker still needs the diagnostic from the shared call parser.
 	&if @str.equal(%word, &s"&try") { &ret true }
 	; A lone global can be passed as a function pointer.
-	&if icmp ult i64 ~parts.len, 2 { &ret false }
-	&ret @call.head(&~work, &~parts, %word.data[0])
+	&if icmp ult i64 ~parts/len, 2 { &ret false }
+	&ret @call.head(&~work, &~parts, %word/data[0])
 }
 
 ; Strip a whole RHS marker before discovery while keeping its call range exact.
 define internal i1 @call.unwrap(&ref %FunctionEmitter ~work, &ref %Span ~rhs, &ref i1 ~extract) {
-	%bytes = @span.bytes(~work.inputs.sources, ~rhs)
-	&unpack %bytes
+	%bytes = @span.bytes(~work/inputs/sources, ~rhs)
 	; Ordinary operands require no extra scan.
-	&if icmp ult i64 %bytes.len, 4 { &ret true }
+	&if icmp ult i64 %bytes/len, 4 { &ret true }
 	; Skip ordinary instructions and address operands before tokenizing.
 	%prefix = @str.slice(%bytes, 0, 4)
 	&if !@str.equal(%prefix, &s"&try") {
@@ -595,125 +593,124 @@ define internal i1 @call.unwrap(&ref %FunctionEmitter ~work, &ref %Span ~rhs, &r
 			&if !@str.equal(%prefix, &s"&ext") { &ret true }
 		}
 	}
-	~parser: %Type.Parser = @type.init(~work.inputs.sources, ~work.inputs.diagnostics, &~work.arena)
+	~parser: %Type.Parser = @type.init(~work/inputs/sources, ~work/inputs/diagnostics, &~work/arena)
 	~parts: %Type.Parts
 	; Distinguish the directive from wrappers, addresses and named constants.
 	&try @type.parts(&~parser, ~rhs, &~parts)
-	%op = ~parts.first[0]
+	%op = ~parts/first[0]
 	; Only whole initializers and returns can extract a lifetime.
-	&if @str.equal(@span.bytes(~parser.sources, %op), &s"&extract") {
+	&if @str.equal(@span.bytes(~parser/sources, %op), &s"&extract") {
 		~extract = true
 		&ret @lifetime.path(&~work, &~parts, &~rhs)
 	}
 	; A move consumes a binding directly without propagation.
-	&if @str.equal(@span.bytes(~parser.sources, %op), &s"&move") { &ret @move.source(&~work, &~parts, &~rhs) }
+	&if @str.equal(@span.bytes(~parser/sources, %op), &s"&move") { &ret @move.source(&~work, &~parts, &~rhs) }
 	; All other directives retain their original operand boundaries.
-	&if !@str.equal(@span.bytes(~parser.sources, %op), &s"&try") { &ret true }
+	&if !@str.equal(@span.bytes(~parser/sources, %op), &s"&try") { &ret true }
 	; Top-level assignments and returns already supply a dedicated operand range.
 	&try @call.strip(&~work, &~parts)
-	~rhs = ~parts.span
-	~work.propagation = ~rhs
+	~rhs = ~parts/span
+	~work/propagation = ~rhs
 	&ret true
 }
 
 ; Parse the call beneath one explicit propagation marker without changing
 ; the parent's decision, its evidence key or its pending replacements.
 define private i1 @call.strip(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts) {
-	%op = ~parts.first[0]
+	%op = ~parts/first[0]
 	; A callee and its argument group are both required.
-	&if icmp uge i64 ~parts.len, 3 {
-		~parser: %Type.Parser = @type.init(~work.inputs.sources, ~work.inputs.diagnostics, &~work.arena)
-		~inner: %Span = ~parts.span
-		~inner.start = ~parts.first[1].start
+	&if icmp uge i64 ~parts/len, 3 {
+		~parser: %Type.Parser = @type.init(~work/inputs/sources, ~work/inputs/diagnostics, &~work/arena)
+		~inner: %Span = ~parts/span
+		~inner/start = ~parts/first[1]/start
 		; Rebuild the grouped units for normal receiver and type-list selection.
 		&try @type.parts(&~parser, ~inner, &~parts)
-		%first = @span.bytes(~parser.sources, ~parts.first[0])
-		&unpack %first
+		%first = @span.bytes(~parser/sources, ~parts/first[0])
 		; Only a single managed call can transfer control at this operand.
-		&if @call.head(&~work, &~parts, %first.data[0]) { &ret true }
+		&if @call.head(&~work, &~parts, %first/data[0]) { &ret true }
 	}
-	&ret @diagnostics.error(~work.inputs.diagnostics, %op, &s"invalid_try_operand", &s"expected a complete fallible call", &s"write &try @function(arguments) as the entire operand")
+	&ret @diagnostics.error(~work/inputs/diagnostics, %op, &s"invalid_try_operand", &s"expected a complete fallible call", &s"write &try @function(arguments) as the entire operand")
 }
 
 ; A local test consumes one complete outcome and never authorizes its children.
 define private i1 @call.condition(&ref %FunctionEmitter ~work, &ref %Function ~fn, %Span %head, &ref %Condition ~test) {
-	%bound = icmp ne i64 ~test.name.end, 0
+	%bound = icmp ne i64 ~test/name/end, 0
 	; An ordinary boolean remains a test, but carries no bindable payload.
-	&if icmp eq i32 ~fn.outcome, &Outcome.Ordinary {
+	&if icmp eq i32 ~fn/outcome, &Outcome::Ordinary {
 		; Keep ordinary calls without a binding under the usual boolean checks.
 		&if !%bound { &ret true }
-		&ret @call.error(&~work, %head, ~fn.return_span, &s"expected_outcome", &s"condition binding requires a status result", &s"call a ?Type or !Type function or move the assignment before the condition")
+		&ret @call.error(&~work, %head, ~fn/return_span, &s"expected_outcome", &s"condition binding requires a status result", &s"call a ?Type or !Type function or move the assignment before the condition")
 	}
-	~test.fallible = icmp eq i32 ~fn.outcome, &Outcome.Fallible
+	~test/fallible = icmp eq i32 ~fn/outcome, &Outcome::Fallible
 	; Failure cannot be interpreted as normal iterator exhaustion.
-	&if and i1 ~test.loop, ~test.fallible {
-		&ret @call.error(&~work, %head, ~fn.return_span, &s"fallible_loop", &s"loop cannot silently terminate on failure", &s"use &while true with an explicit &if and &else for failure")
+	&if and i1 ~test/loop, ~test/fallible {
+		&ret @call.error(&~work, %head, ~fn/return_span, &s"fallible_loop", &s"loop cannot silently terminate on failure", &s"use &while true with an explicit &if and &else for failure")
 	}
 	; Every value result needs a name, while !void branches directly.
-	&if icmp ne i1 %bound, ~fn.indirect {
-		&ret @call.error(&~work, %head, ~fn.return_span, &s"condition_payload_mismatch", &s"condition binding does not match the payload", &s"bind a value with %name = or ~name = and omit the binding for !void")
+	&if icmp ne i1 %bound, ~fn/indirect {
+		&ret @call.error(&~work, %head, ~fn/return_span, &s"condition_payload_mismatch", &s"condition binding does not match the payload", &s"bind a value with %name = or ~name = and omit the binding for !void")
 	}
 	&ret true
 }
 
 ; Check source conventions independently of the shared physical i1 result.
-define private i1 @call.outcome(&ref %FunctionEmitter ~work, &ref %Function ~fn, %Span %head, &unpack %Span %site, i1 %discard, i1 %marked, &ref i32 ~use) {
+define private i1 @call.outcome(&ref %FunctionEmitter ~work, &ref %Function ~fn, %Span %head, %Span %site, i1 %discard, i1 %marked, &ref i32 ~use) {
 	; Compare both ends so an argument cannot borrow its parent's local handler.
-	&if and i1 &(icmp ne ptr ~work.condition, null), &(xor i1 %marked, true) {
-		&ref ~test: %Condition = ~work.condition
+	&if and i1 &(icmp ne ptr ~work/condition, null), &(xor i1 %marked, true) {
+		&ref ~test: %Condition = ~work/condition
 		; Local handling does not depend on the enclosing function result.
-		&if and i1 &(icmp eq i64 ~test.call.start, %site.start), &(icmp eq i64 ~test.call.end, %site.end) {
+		&if and i1 &(icmp eq i64 ~test/call/start, %site/start), &(icmp eq i64 ~test/call/end, %site/end) {
 			; Ordinary predicates still supply their own boolean payload.
-			&if icmp ne i32 ~fn.outcome, &Outcome.Ordinary { ~use = &CallUse.Local }
+			&if icmp ne i32 ~fn/outcome, &Outcome::Ordinary { ~use = &CallUse::Local }
 			&ret @call.condition(&~work, &~fn, %head, &~test)
 		}
 	}
-	%start = icmp eq i64 ~work.propagation.start, %site.start
-	%whole = and i1 %start, &(icmp eq i64 ~work.propagation.end, %site.end)
+	%start = icmp eq i64 ~work/propagation/start, %site/start
+	%whole = and i1 %start, &(icmp eq i64 ~work/propagation/end, %site/end)
 	%propagate = or i1 %marked, %whole
-	%guard = and i1 %whole, ~work.guard
+	%guard = and i1 %whole, ~work/guard
 	; Ordinary booleans remain valid conditions, but provide no status payload.
-	&if icmp eq i32 ~fn.outcome, &Outcome.Ordinary {
+	&if icmp eq i32 ~fn/outcome, &Outcome::Ordinary {
 		; A value marker must never silently become an ordinary assignment.
 		&if and i1 %propagate, &(xor i1 %guard, true) {
-			&ret @call.error(&~work, %head, ~fn.return_span, &s"invalid_try_operand", &s"ordinary call has no failure status", &s"remove &try or call a fallible function")
+			&ret @call.error(&~work, %head, ~fn/return_span, &s"invalid_try_operand", &s"ordinary call has no failure status", &s"remove &try or call a fallible function")
 		}
 		&ret true
 	}
 	; Never infer propagation for an argument, a wrapper or a plain call.
 	&if !%propagate {
-		&ret @call.error(&~work, %head, ~fn.return_span, &s"unchecked_result", &s"status result requires explicit handling", &s"bind the result in &if or use &try for a whole fallible call")
+		&ret @call.error(&~work, %head, ~fn/return_span, &s"unchecked_result", &s"status result requires explicit handling", &s"bind the result in &if or use &try for a whole fallible call")
 	}
 	; Optional absence is never an implicit failure.
-	&if icmp eq i32 ~fn.outcome, &Outcome.Optional {
-		&ret @call.error(&~work, %head, ~fn.return_span, &s"try_optional", &s"cannot propagate absence as failure", &s"handle presence explicitly and choose what absence means")
+	&if icmp eq i32 ~fn/outcome, &Outcome::Optional {
+		&ret @call.error(&~work, %head, ~fn/return_span, &s"try_optional", &s"cannot propagate absence as failure", &s"handle presence explicitly and choose what absence means")
 	}
 	; Ordinary i1 functions cannot advertise a fallible result to callers.
-	&if icmp ne i32 ~work.fn[].outcome, &Outcome.Fallible {
-		&ret @call.error(&~work, %head, ~work.fn[].return_span, &s"invalid_try_result", &s"fallible propagation requires a fallible function", &s"declare !void or !Type on the enclosing function")
+	&if icmp ne i32 ~work/fn[]/outcome, &Outcome::Fallible {
+		&ret @call.error(&~work, %head, ~work/fn[]/return_span, &s"invalid_try_result", &s"fallible propagation requires a fallible function", &s"declare !void or !Type on the enclosing function")
 	}
 	; A guard observes status alone, whereas a forwarded void must match exactly.
-	~use = select i1 %guard, i32 &CallUse.Guard, i32 &CallUse.Propagate
+	~use = select i1 %guard, i32 &CallUse::Guard, i32 &CallUse::Propagate
 	; Nested calls must supply a payload even inside a status-only guard.
 	&if %guard { &ret true }
 	; Only void forwarding discards the physical result after checking status.
-	&if icmp eq i1 %discard, ~fn.indirect {
-		&ret @call.error(&~work, %head, ~fn.return_span, &s"try_payload_mismatch", &s"propagated call and destination must both have a value or both be void", &s"use a standalone &try for status alone or match the declared payload")
+	&if icmp eq i1 %discard, ~fn/indirect {
+		&ret @call.error(&~work, %head, ~fn/return_span, &s"try_payload_mismatch", &s"propagated call and destination must both have a value or both be void", &s"use a standalone &try for status alone or match the declared payload")
 	}
 	&ret true
 }
 
 ; Both source and synthetic calls require stable type arguments through emission.
 define internal i1 @call.environment(&ref %FunctionEmitter ~work, &ref %Substitution ~env, %Span %site) {
-	~env.site = %site
-	~env.remaining = &Substitution.MaxNodes
-	~env.args = @arena.alloc(&~work.arena, ~env.scope[].len, &sizeof(%TypeArgument))
+	~env/site = %site
+	~env/remaining = &Substitution.MaxNodes
+	~env/args = @arena.alloc(&~work/arena, ~env/scope[]/len, &sizeof(%TypeArgument))
 	; Every binding and captured subtree must outlive nested calls.
-	&try icmp ne ptr ~env.args, null
+	&try icmp ne ptr ~env/args, null
 	~i: i64 = 0
 	; Begin with no evidence, even when reusing an arena block.
-	&while icmp ult i64 ~i, ~env.scope[].len {
-		~env.args[~i] = zeroinitializer
+	&while icmp ult i64 ~i, ~env/scope[]/len {
+		~env/args[~i] = zeroinitializer
 		~i = add i64 ~i, 1
 	}
 	&ret true
@@ -721,14 +718,14 @@ define internal i1 @call.environment(&ref %FunctionEmitter ~work, &ref %Substitu
 
 ; Emit an already validated destroy call using the captured slot as its only argument.
 define internal i1 @call.destructor(&ref %FunctionEmitter ~work, &ref %Owner ~owner) {
-	%mark = ~work.replacements.len
+	%mark = ~work/replacements/len
 	~edits: %Edits = zeroinitializer
-	~edits.staged = &~work.replacements
+	~edits/staged = &~work/replacements
 	; An enclosing call can have earlier arguments pending on its failure edge.
-	&try @edits.replace(&~edits, ~owner.call.site, ~owner.object.address)
+	&try @edits.replace(&~edits, ~owner/call/site, ~owner/object/address)
 	~ignored: %Value
-	%ok = @call.emit(&~work, &~owner.call, %mark, zeroinitializer, true, &~ignored, null)
-	~work.replacements.len = %mark
+	%ok = @call.emit(&~work, &~owner/call, %mark, zeroinitializer, true, &~ignored, null)
+	~work/replacements/len = %mark
 	&ret %ok
 }
 
@@ -743,82 +740,80 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 		&ret true
 	}
 	; Retain the whole marked argument as the cache key while selecting its callee.
-	%marked = @str.equal(@span.bytes(~work.inputs.sources, ~parts.first[0]), &s"&try")
+	%marked = @str.equal(@span.bytes(~work/inputs/sources, ~parts/first[0]), &s"&try")
 	; Discovery and emission must inspect the same direct or receiver call.
 	&if %marked {
 		; Strip only this operand's marker, never one in a child argument.
 		&try @call.strip(&~work, &~parts)
 	}
 	; Both call forms end with the same optional type list and argument group.
-	&if icmp ult i64 ~parts.len, 2 { &ret @emit.unsupported(~work.inputs.diagnostics, %site) }
-	%types = @span.bytes(~work.inputs.sources, ~parts.previous)
-	&unpack %types
-	%explicit = icmp eq i8 %types.data[0], '<'
-	%group = @span.bytes(~work.inputs.sources, ~parts.last)
-	&unpack %group
+	&if icmp ult i64 ~parts/len, 2 { &ret @emit.unsupported(~work/inputs/diagnostics, %site) }
+	%types = @span.bytes(~work/inputs/sources, ~parts/previous)
+	%explicit = icmp eq i8 %types/data[0], '<'
+	%group = @span.bytes(~work/inputs/sources, ~parts/last)
 	; A type list must be followed by a value group even on a nullary call.
-	&if icmp eq i8 %group.data[0], '<' {
-		&ret @diagnostics.error(~work.inputs.diagnostics, ~parts.last, &s"missing_call_arguments", &s"missing call argument list", &s"add parentheses after the type arguments")
+	&if icmp eq i8 %group/data[0], '<' {
+		&ret @diagnostics.error(~work/inputs/diagnostics, ~parts/last, &s"missing_call_arguments", &s"missing call argument list", &s"add parentheses after the type arguments")
 	}
 	; A global reference alone is not an argument list.
-	&if icmp ne i8 %group.data[0], '(' { &ret @emit.unsupported(~work.inputs.diagnostics, %site) }
+	&if icmp ne i8 %group/data[0], '(' { &ret @emit.unsupported(~work/inputs/diagnostics, %site) }
 	~call = zeroinitializer
-	~call.site = %site
-	~head: %Span = ~parts.first[0]
+	~call/site = %site
+	~head: %Span = ~parts/first[0]
 	~selected: ptr(%Decl) = null
 	; Resolve only a final operation in managed operand position.
 	&if @receiver.syntax(&~work, &~parts) {
 		; Select the canonical owner without emitting loads or index effects.
 		&try @receiver.select(&~work, &~parts, %explicit, &~call)
-		~head = ~call.receiver.operation
+		~head = ~call/receiver/operation
 		; An explicit role supplies an exact physical name, including quoted names.
-		&if or i1 ~call.fn[].method, &(icmp ne i64 ~call.fn[].destroy.end, 0) {
-			~selected = &~work.inputs.module[].data[~call.fn[].decl]
+		&if or i1 ~call/fn[]/method, &(icmp ne i64 ~call/fn[]/destroy/end, 0) {
+			~selected = &~work/inputs/module[]/data[~call/fn[]/decl]
 		}
 	} &else {
 		%extra = zext i1 %explicit to i64
 		; Direct calls have a single global name before their groups.
-		&if icmp ne i64 ~parts.len, &(add i64 %extra, 2) { &ret @emit.unsupported(~work.inputs.diagnostics, %site) }
-		~selected = @module.target(~work.inputs.module, ~head)
+		&if icmp ne i64 ~parts/len, &(add i64 %extra, 2) { &ret @emit.unsupported(~work/inputs/diagnostics, %site) }
+		~selected = @module.target(~work/inputs/module, ~head)
 		; Qualified aliases carry an exact physical name and signature.
 		&if icmp ne ptr ~selected, null {
-			~call.name = ~selected[].name
-			~call.fn = ~selected[].function
+			~call/name = ~selected[]/name
+			~call/fn = ~selected[]/function
 		} &else {
 			; A selected import never grants unqualified shorthand access.
-			~call.name = @span.bytes(~work.inputs.sources, ~head)
-			~call.fn = @module.local_function(~work.inputs.module, ~call.name)
+			~call/name = @span.bytes(~work/inputs/sources, ~head)
+			~call/fn = @module.local_function(~work/inputs/module, ~call/name)
 		}
 		; Forward calls have already been indexed, including external declarations.
-		&if icmp eq ptr ~call.fn, null {
-			&ret @diagnostics.error(~work.inputs.diagnostics, ~head, &s"unknown_function", &s"unknown shorthand call target", &s"declare or define the function, or use an explicit LLVM call")
+		&if icmp eq ptr ~call/fn, null {
+			&ret @diagnostics.error(~work/inputs/diagnostics, ~head, &s"unknown_function", &s"unknown shorthand call target", &s"declare or define the function, or use an explicit LLVM call")
 		}
 	}
-	~fn: ptr(%Function) = ~call.fn
-	%decl = ~work.inputs.module[].data[~fn[].decl].name_span
+	~fn: ptr(%Function) = ~call/fn
+	%decl = ~work/inputs/module[]/data[~fn[]/decl]/name_span
 	; Validate propagation before inferring any layout from the destination.
-	&try @call.outcome(&~work, ~fn, ~head, %site, %discard, %marked, &~call.use)
+	&try @call.outcome(&~work, ~fn, ~head, %site, %discard, %marked, &~call/use)
 	; A validated alias can select a quoted physical name with an ordinary ABI.
-	~allowed: i1 = ~fn[].ordinary_abi
+	~allowed: i1 = ~fn[]/ordinary_abi
 	; Preserve the existing name restrictions for unqualified calls.
 	&if icmp eq ptr ~selected, null {
-		~allowed = and i1 ~fn[].eligible, &(icmp ne i8 ~call.name.data[1], '"')
+		~allowed = and i1 ~fn[]/eligible, &(icmp ne i8 ~call/name/data[1], '"')
 	}
 	; Raw ABI calls still require explicit LLVM argument and result types.
 	&if !~allowed {
 		&ret @call.error(&~work, ~head, %decl, &s"ineligible_call", &s"cannot reproduce this call interface in shorthand", &s"use a native LLVM call with its full ABI")
 	}
-	&ref ~env: %Substitution = &~call.env
-	~env.scope = ~fn[].generics
+	&ref ~env: %Substitution = &~call/env
+	~env/scope = ~fn[]/generics
 	; Only a generic signature can consume an explicit type group.
-	&if icmp ne ptr ~env.scope, null {
+	&if icmp ne ptr ~env/scope, null {
 		; Create empty evidence before parsing or inferring the arguments.
 		&try @call.environment(&~work, &~env, ~head)
-		~env.explicit = %explicit
+		~env/explicit = %explicit
 		; Resolve every supplied type in the current caller's scope.
 		&if %explicit {
-			~env.site = ~parts.previous
-			~types: %Scanner = @scanner.init(~work.inputs.sources, ~work.inputs.diagnostics, @type.interior(~env.site))
+			~env/site = ~parts/previous
+			~types: %Scanner = @scanner.init(~work/inputs/sources, ~work/inputs/diagnostics, @type.interior(~env/site))
 			%bound = @call.explicit(&~work, &~env, &~types)
 			@scanner.destroy(&~types)
 			; Release the delimiter stack even after a failed type lookup.
@@ -826,66 +821,66 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 		}
 	} &elif %explicit {
 		; Even an empty type list is unexpected on an ordinary function.
-		&ret @call.error(&~work, ~parts.previous, %decl, &s"unexpected_type_arguments", &s"function has no generic parameters", &s"remove the angle-bracketed type list")
+		&ret @call.error(&~work, ~parts/previous, %decl, &s"unexpected_type_arguments", &s"function has no generic parameters", &s"remove the angle-bracketed type list")
 	}
 	; A void instruction cannot supply a replacement operand.
-	&if and i1 &(xor i1 &(or i1 %discard, ~fn[].indirect), true), &(@str.equal(~fn[].abi, &s"void")) {
-		&ret @call.error(&~work, %site, ~fn[].result.span, &s"void_value", &s"void call used as a value", &s"call the function as a standalone statement")
+	&if and i1 &(xor i1 &(or i1 %discard, ~fn[]/indirect), true), &(@str.equal(~fn[]/abi, &s"void")) {
+		&ret @call.error(&~work, %site, ~fn[]/result/span, &s"void_value", &s"void call used as a value", &s"call the function as a standalone statement")
 	}
-	~call.result = @type.canonical(&~fn[].result)
+	~call/result = @type.canonical(&~fn[]/result)
 	; Ordinary results are independent of their operands and need no record.
-	&if icmp eq ptr ~env.scope, null { &ret true }
-	~scan: %Scanner = @scanner.init(~work.inputs.sources, ~work.inputs.diagnostics, @type.interior(~parts.last))
-	%before = ~work.calls
+	&if icmp eq ptr ~env/scope, null { &ret true }
+	~scan: %Scanner = @scanner.init(~work/inputs/sources, ~work/inputs/diagnostics, @type.interior(~parts/last))
+	%before = ~work/calls
 	%ok = @call.prepare(&~work, &~call, &~scan, %site)
 	@scanner.destroy(&~scan)
 	; Never publish a failed discovery.
 	&try %ok
 	; A changed list head means at least one child needs completion.
-	&if icmp ne ptr %before, ~work.calls { ~call.group = ~parts.last }
+	&if icmp ne ptr %before, ~work/calls { ~call/group = ~parts/last }
 	; A parent requests projections. Root expressions can commit immediately.
 	&if icmp ne ptr ~defaults, null {
 		; Keep missing evidence local until the parent supplies its expectation.
 		&try @call.project(&~work, &~call, ~defaults)
 	} &else {
 		; A statement tests status, so its i1 expectation cannot bind a payload.
-		%guard = icmp eq i32 ~call.use, &CallUse.Guard
+		%guard = icmp eq i32 ~call/use, &CallUse::Guard
 		&try @call.finish(&~work, &~call, &(select i1 %guard, ptr null, ptr %context))
 	}
-	~record: ptr(%ResolvedCall) = @arena.alloc(&~work.arena, 1, &sizeof(%ResolvedCall))
+	~record: ptr(%ResolvedCall) = @arena.alloc(&~work/arena, 1, &sizeof(%ResolvedCall))
 	; Link after recursion so every nested decision remains reachable.
 	&try icmp ne ptr ~record, null
-	~call.next = ~work.calls
+	~call/next = ~work/calls
 	~record[] = ~call
-	~work.calls = ~record
+	~work/calls = ~record
 	&ret true
 }
 
 ; An owned result needs one complete destination, never an intermediate SSA copy.
 define private i1 @call.acquire(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call) {
 	; A locally handled status publishes only inside its successful body.
-	&if icmp eq i32 ~call.use, &CallUse.Local {
-		~work.condition[].owned = true
+	&if icmp eq i32 ~call/use, &CallUse::Local {
+		~work/condition[]/owned = true
 		&ret true
 	}
 	; A nested argument cannot borrow its parent's ownership destination.
-	&if and i1 &(icmp eq i64 ~call.site.start, ~work.acquisition.start), &(icmp eq i64 ~call.site.end, ~work.acquisition.end) {
-		~work.acquired = true
+	&if and i1 &(icmp eq i64 ~call/site/start, ~work/acquisition/start), &(icmp eq i64 ~call/site/end, ~work/acquisition/end) {
+		~work/acquired = true
 		&ret true
 	}
-	&ret @call.error(&~work, ~call.site, ~call.fn[].return_span, &s"unbound_owner", &s"owned result requires a fresh mutable binding", &s"initialize a new ~name or forward the result from an &own function")
+	&ret @call.error(&~work, ~call/site, ~call/fn[]/return_span, &s"unbound_owner", &s"owned result requires a fresh mutable binding", &s"initialize a new ~name or forward the result from an &own function")
 }
 
 ; Reject an explicit second destruction of a still tracked object.
 define private i1 @call.live(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, i64 %mark) {
 	; Only a single writable borrow can match a destructor signature.
-	&if icmp ne i64 ~call.fn[].count, 1 { &ret true }
-	~owner: ptr(%Owner) = @owner.find(&~work, ~work.replacements.data[%mark].value)
+	&if icmp ne i64 ~call/fn[]/count, 1 { &ret true }
+	~owner: ptr(%Owner) = @owner.find(&~work, ~work/replacements/data[%mark]/value)
 	; Untracked storage still accepts explicit destroy calls.
 	&if icmp eq ptr ~owner, null { &ret true }
 	; Physical aliases and bound destroy slots both consume the live object.
-	&if or i1 &(icmp eq ptr ~owner[].call.fn, ~call.fn), &(icmp ne i64 ~call.fn[].destroy.end, 0) {
-		&ret @flow.error(&~work, ~call.site, ~owner[].call.site, &s"owner established here", &s"duplicate_destroy", &s"owned binding already has automatic cleanup", &s"remove the explicit destroy call")
+	&if or i1 &(icmp eq ptr ~owner[]/call/fn, ~call/fn), &(icmp ne i64 ~call/fn[]/destroy/end, 0) {
+		&ret @flow.error(&~work, ~call/site, ~owner[]/call/site, &s"owner established here", &s"duplicate_destroy", &s"owned binding already has automatic cleanup", &s"remove the explicit destroy call")
 	}
 	&ret true
 }
@@ -895,88 +890,88 @@ define internal i1 @call.expand(&ref %FunctionEmitter ~work, &ref %Type.Parts ~p
 	~call: %ResolvedCall
 	; Reuse a nested decision or complete this call before operand emission.
 	&try @call.resolve(&~work, &~parts, %site, %discard, %context, null, &~call)
-	~out.type = ~call.result
+	~out/type = ~call/result
 	; Ownership is a property of the producer, independent of its lowered ABI.
-	&if ~call.fn[].owned {
+	&if ~call/fn[]/owned {
 		; Only a complete supported consumer may acquire this result.
 		&try @call.acquire(&~work, &~call)
 	}
 	; A direct instruction cannot supply storage for an erased consumer.
-	&if and i1 &(icmp ne ptr ~object, null), &(xor i1 ~call.fn[].indirect, true) {
-		&ret @call.error(&~work, %site, ~call.fn[].result.span, &s"incompatible_erased_copy", &s"call does not return an erased object", &s"use a call returning the same type variable as the destination")
+	&if and i1 &(icmp ne ptr ~object, null), &(xor i1 ~call/fn[]/indirect, true) {
+		&ret @call.error(&~work, %site, ~call/fn[]/result/span, &s"incompatible_erased_copy", &s"call does not return an erased object", &s"use a call returning the same type variable as the destination")
 	}
-	%mark = ~work.replacements.len
-	~scan: %Scanner = @scanner.init(~work.inputs.sources, ~work.inputs.diagnostics, @type.interior(~parts.last))
+	%mark = ~work/replacements/len
+	~scan: %Scanner = @scanner.init(~work/inputs/sources, ~work/inputs/diagnostics, @type.interior(~parts/last))
 	~ok: i1 = true
 	; Generic arity was checked when the decision was made.
-	&if icmp eq ptr ~call.env.scope, null {
+	&if icmp eq ptr ~call/env/scope, null {
 		~ok = @call.prepare(&~work, &~call, &~scan, %site)
 	}
-	%cleanup = ~work.cleanup
-	%preparing = ~work.preparing
-	%borrowed = ~work.borrowed
-	~work.preparing = true
+	%cleanup = ~work/cleanup
+	%preparing = ~work/preparing
+	%borrowed = ~work/borrowed
+	~work/preparing = true
 	; Never index the parameter array after a failed arity check.
 	&if ~ok { ~ok = @call.arguments(&~work, &~call, &~scan) }
-	~work.preparing = %preparing
-	~work.borrowed = %borrowed
+	~work/preparing = %preparing
+	~work/borrowed = %borrowed
 	@scanner.destroy(&~scan)
 	; Compare completed operand addresses before committing an explicit call.
-	&if and i1 ~ok, &(icmp ne ptr ~work.cleanup, null) { ~ok = @call.live(&~work, &~call, %mark) }
+	&if and i1 ~ok, &(icmp ne ptr ~work/cleanup, null) { ~ok = @call.live(&~work, &~call, %mark) }
 	; Commit only after every argument and the call itself have been validated.
 	&if ~ok { ~ok = @transfer.enter(&~work, &~call) }
 	; Earlier temporary owners are now consumed or the expansion failed.
 	@cleanup.drop(&~work, %cleanup)
 	; Failed arguments never authorize a partial parent call.
 	&if ~ok { ~ok = @call.emit(&~work, &~call, %mark, %dest, %discard, &~out, ~object) }
-	~work.replacements.len = %mark
+	~work/replacements/len = %mark
 	; Only the call owning the enclosing branch supplies the physical status.
-	&if or i1 &(icmp eq i32 ~call.use, &CallUse.Local), &(icmp eq i32 ~call.use, &CallUse.Guard) { ~out.type = %context }
+	&if or i1 &(icmp eq i32 ~call/use, &CallUse::Local), &(icmp eq i32 ~call/use, &CallUse::Guard) { ~out/type = %context }
 	&ret ~ok
 }
 
 ; A negative exit publishes only status. Neither failure nor absence owns
 ; a payload expression or writes to the caller's independent output.
 define internal i1 @call.negative(&ref %FunctionEmitter ~work, %Span %site, %Span %op, %Span ~extra, i1 %failure) {
-	%expected = select i1 %failure, i32 &Outcome.Fallible, i32 &Outcome.Optional
+	%expected = select i1 %failure, i32 &Outcome::Fallible, i32 &Outcome::Optional
 	; A shared LLVM representation never permits exchanging source conventions.
-	&if icmp ne i32 ~work.fn[].outcome, %expected {
+	&if icmp ne i32 ~work/fn[]/outcome, %expected {
 		%help = select i1 %failure, %Str &s"use &fail only in a !Type or !void function", %Str &s"use &none only in a ?Type function"
-		&ret @call.error(&~work, %op, ~work.fn[].return_span, &s"invalid_result_exit", &s"exit does not match the declared result", %help)
+		&ret @call.error(&~work, %op, ~work/fn[]/return_span, &s"invalid_result_exit", &s"exit does not match the declared result", %help)
 	}
 	; An ignored expression could hide an effect on an unsuccessful return.
-	&if icmp ne i64 ~extra.end, 0 {
-		&ret @call.error(&~work, ~extra, ~work.fn[].return_span, &s"unexpected_return_value", &s"negative exit takes no value", &s"remove the operand or use &ret value to publish success")
+	&if icmp ne i64 ~extra/end, 0 {
+		&ret @call.error(&~work, ~extra, ~work/fn[]/return_span, &s"unexpected_return_value", &s"negative exit takes no value", &s"remove the operand or use &ret value to publish success")
 	}
 	; A rejection must return every provisional resource intact.
 	&try @transfer.exit(&~work, %site, false)
 	; A negative exit runs cleanup without publishing a value.
 	&try @cleanup.exit(&~work, null)
-	&ret @section.generated(&~work.body, &s"ret i1 false", %site)
+	&ret @section.generated(&~work/body, &s"ret i1 false", %site)
 }
 
 ; An extended return uses the enclosing function's resolved result spelling.
 define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span ~rhs) {
-	&ref ~result: %Type = &~work.fn[].result
-	%status = icmp ne i32 ~work.fn[].outcome, &Outcome.Ordinary
+	&ref ~result: %Type = &~work/fn[]/result
+	%status = icmp ne i32 ~work/fn[]/outcome, &Outcome::Ordinary
 	~extract: i1 = false
 	; Select the exact call before choosing fixed, erased or void forwarding.
-	&if icmp ne i64 ~rhs.end, 0 {
-		~rhs.end = ~site.end
+	&if icmp ne i64 ~rhs/end, 0 {
+		~rhs/end = ~site/end
 		; Leave ordinary return operands untouched.
 		&try @call.unwrap(&~work, &~rhs, &~extract)
 		; A regular return cannot discharge an extracted obligation.
-		&if and i1 ~extract, &(xor i1 ~work.fn[].owned, true) { &ret @lifetime.invalid(&~work, ~rhs) }
+		&if and i1 ~extract, &(xor i1 ~work/fn[]/owned, true) { &ret @lifetime.invalid(&~work, ~rhs) }
 		; A moved return must preserve ownership in its signature.
-		&try @move.target(&~work, &~result, ~work.fn[].owned)
+		&try @move.target(&~work, &~result, ~work/fn[]/owned)
 		; An owning return may forward a fresh result without creating a local owner.
-		&if ~work.fn[].owned { ~work.acquisition = ~rhs }
+		&if ~work/fn[]/owned { ~work/acquisition = ~rhs }
 	}
 	; A void return may not silently discard a supplied value.
-	&if @str.equal(~result.llvm, &s"void") {
+	&if @str.equal(~result/llvm, &s"void") {
 		; A matching !void call propagates failure and then completes successfully.
-		&if icmp ne i64 ~work.propagation.end, 0 {
-			~parser: %Type.Parser = @type.init(~work.inputs.sources, ~work.inputs.diagnostics, &~work.arena)
+		&if icmp ne i64 ~work/propagation/end, 0 {
+			~parser: %Type.Parser = @type.init(~work/inputs/sources, ~work/inputs/diagnostics, &~work/arena)
 			~parts: %Type.Parts
 			~ignored: %Value
 			; Capture the call without materializing a nonexistent payload.
@@ -987,37 +982,37 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 			&try @transfer.exit(&~work, ~site, true)
 			; Forwarded failure already cleaned up on its own edge.
 			&try @cleanup.exit(&~work, null)
-			&ret @section.generated(&~work.body, &s"ret i1 true", ~site)
+			&ret @section.generated(&~work/body, &s"ret i1 true", ~site)
 		}
 		; Diagnose surplus operands even if the operand is itself a void call.
-		&if icmp ne i64 ~rhs.end, 0 {
-			&ret @call.error(&~work, ~site, ~result.span, &s"unexpected_return_value", &s"void function cannot return a value", &s"use &ret alone")
+		&if icmp ne i64 ~rhs/end, 0 {
+			&ret @call.error(&~work, ~site, ~result/span, &s"unexpected_return_value", &s"void function cannot return a value", &s"use &ret alone")
 		}
 		; Successful return commits the complete provisional group.
 		&try @transfer.exit(&~work, ~site, true)
 		; Both void conventions finish cleanup before returning.
 		&try @cleanup.exit(&~work, null)
 		; Fallible void has a status bit but no hidden output.
-		&if %status { &ret @section.generated(&~work.body, &s"ret i1 true", ~site) }
-		&ret @section.generated(&~work.body, &s"ret void", ~site)
+		&if %status { &ret @section.generated(&~work/body, &s"ret i1 true", ~site) }
+		&ret @section.generated(&~work/body, &s"ret void", ~site)
 	}
 	; Every non-void result requires an operand.
-	&if icmp eq i64 ~rhs.end, 0 {
-		&ret @call.error(&~work, ~site, ~result.span, &s"missing_return_value", &s"missing return value", &s"supply a value matching the declared result")
+	&if icmp eq i64 ~rhs/end, 0 {
+		&ret @call.error(&~work, ~site, ~result/span, &s"missing_return_value", &s"missing return value", &s"supply a value matching the declared result")
 	}
 	~target: %Storage
-	~target.type = @type.canonical(&~result)
-	~target.address = ~work.fn[].output
+	~target/type = @type.canonical(&~result)
+	~target/address = ~work/fn[]/output
 	; Only a runtime-sized payload requires an erased copy.
 	&if @type.runtime_sized(&~result) {
 		~source: %Storage
 		; A bare variable travels directly between independent storage slots.
 		&if ~extract {
 			; Resolve before cleanup can invalidate the backing storage.
-			&try @lifetime.extract(&~work, ~rhs, ~target.type, &~source)
+			&try @lifetime.extract(&~work, ~rhs, ~target/type, &~source)
 		} &else {
 			; Nested calls must complete into their own slots before the return copy.
-			&try @erased.source(&~work, ~rhs, ~target.type, &~source)
+			&try @erased.source(&~work, ~rhs, ~target/type, &~source)
 		}
 		; The caller supplied the output, so no additional local is needed.
 		&try @erased.copy(&~work, &~target, &~source, ~rhs, ~site)
@@ -1028,33 +1023,33 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 		; Preserve the erased bytes before cleanup can mutate their source.
 		&try @cleanup.exit(&~work, null)
 		; The output is now complete for either return convention.
-		&if %status { &ret @section.generated(&~work.body, &s"\0A\09ret i1 true", ~site) }
-		&ret @section.generated(&~work.body, &s"\0A\09ret void", ~site)
+		&if %status { &ret @section.generated(&~work/body, &s"\0A\09ret i1 true", ~site) }
+		&ret @section.generated(&~work/body, &s"\0A\09ret void", ~site)
 	}
 	~value: %Value
 	; Preserve the selected value before emitting any cleanup.
 	&if ~extract {
 		; Extracted fixed values use a single validated load.
-		&try @lifetime.value(&~work, ~rhs, ~target.type, &~value)
+		&try @lifetime.value(&~work, ~rhs, ~target/type, &~value)
 	} &else {
 		; Ordinary returns retain their existing context and diagnostics.
-		&try @value.context(&~work, ~rhs, ~target.type, zeroinitializer, &~value)
+		&try @value.context(&~work, ~rhs, ~target/type, zeroinitializer, &~value)
 	}
 	; Preserve pointer element annotations through the final compatibility check.
 	&if !@call.matches(@type.canonical(&~result), &~value) {
-		&ret @call.mismatch(&~work, ~rhs, ~result.span, @type.canonical(&~result), &~value, &s"return_type_mismatch", &s"use a compatible value or an explicit LLVM conversion")
+		&ret @call.mismatch(&~work, ~rhs, ~result/span, @type.canonical(&~result), &~value, &s"return_type_mismatch", &s"use a compatible value or an explicit LLVM conversion")
 	}
 	; Publish only after evaluating and validating the entire successful RHS.
 	&if %status {
 		; A false boolean payload is distinct from the following success bit.
-		&try @storage.store(&~work, &~target, ~value.value, ~rhs)
+		&try @storage.store(&~work, &~target, ~value/value, ~rhs)
 		; Release the source before exit cleanup.
 		&try @move.commit(&~work)
 		; Successful return commits the complete provisional group.
 		&try @transfer.exit(&~work, ~site, true)
 		; The hidden output now owns the captured payload.
 		&try @cleanup.exit(&~work, null)
-		&ret @section.generated(&~work.body, &s"\0A\09ret i1 true", ~site)
+		&ret @section.generated(&~work/body, &s"\0A\09ret i1 true", ~site)
 	}
 	; Release the source before exit cleanup.
 	&try @move.commit(&~work)
@@ -1063,10 +1058,10 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 	; The direct SSA value survives mutations by cleanup.
 	&try @cleanup.exit(&~work, null)
 	; Keep the generated opcode associated with the whole return.
-	&try @section.generated(&~work.body, &s"ret ", ~site)
+	&try @section.generated(&~work/body, &s"ret ", ~site)
 	; The function signature alone determines the LLVM return type.
-	&try @section.generated(&~work.body, ~result.llvm, ~site)
+	&try @section.generated(&~work/body, ~result/llvm, ~site)
 	; Separate the return type and its value.
-	&try @section.generated(&~work.body, &s" ", ~site)
-	&ret @section.generated(&~work.body, ~value.value, ~rhs)
+	&try @section.generated(&~work/body, &s" ", ~site)
+	&ret @section.generated(&~work/body, ~value/value, ~rhs)
 }

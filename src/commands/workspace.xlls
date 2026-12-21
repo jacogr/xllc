@@ -11,39 +11,39 @@ declare i32 @link(ptr, ptr)
 ; A fixed-size private sibling keeps publication on the output filesystem even
 ; for long basenames. Only a successful mkdtemp establishes directory ownership.
 define internal i1 @workspace.create(&ref %Context ~ctx) {
-	&ref ~space: %Workspace = &~ctx.report.workspace
+	&ref ~space: %Workspace = &~ctx/report/workspace
 	; A saved build may already own its directory from before expansion.
-	&if ~space.created { &ret true }
+	&if ~space/created { &ret true }
 	; A partially allocated template is never a directory to clean up.
-	&if @build.template(&~space.directory, @machine.string(~ctx.report.output)) {
+	&if @build.template(&~space/directory, @machine.string(~ctx/report/output)) {
 		; Retain the mutable generated path through report serialization.
-		&if icmp ne ptr &(@mkdtemp(~space.directory.data)), null {
-			~space.directory.len = sub i64 ~space.directory.len, 1
-			~space.created = true
+		&if icmp ne ptr &(@mkdtemp(~space/directory/data)), null {
+			~space/directory/len = sub i64 ~space/directory/len, 1
+			~space/created = true
 			; The required notice must succeed before any tool or public rename.
-			&if ~space.save {
+			&if ~space/save {
 				; Preserve a structured reason even when stderr itself is unwritable.
 				&if !@workspace.notice(&~space) {
-					&ret @stage.error(&~ctx.diagnostics, &s"workspace_notice_failed", &s"cannot announce saved workspace", &s"check standard error permissions")
+					&ret @stage.error(&~ctx/diagnostics, &s"workspace_notice_failed", &s"cannot announce saved workspace", &s"check standard error permissions")
 				}
 			}
 			&ret true
 		}
 	}
-	&ret @stage.error(&~ctx.diagnostics, &s"output_open_failed", &s"cannot create private build workspace", &s"check the destination directory and permissions")
+	&ret @stage.error(&~ctx/diagnostics, &s"output_open_failed", &s"cannot create private build workspace", &s"check the destination directory and permissions")
 }
 
 ; Join an internal slash-prefixed leaf to the retained workspace path.
-define private ptr(i8) @workspace.name(&ref %Context ~ctx, &unpack %Str %leaf) {
-	&ref ~dir: %Buffer = &~ctx.report.workspace.directory
+define private ptr(i8) @workspace.name(&ref %Context ~ctx, %Str %leaf) {
+	&ref ~dir: %Buffer = &~ctx/report/workspace/directory
 	~length: i64
 	; Include the sentinel in the checked allocation.
-	&if !@array.add(~dir.len, &(add i64 %leaf.len, 1), &~length) { &ret null }
-	~path: ptr(i8) = @arena.alloc(&~ctx.arena, ~length, 1)
+	&if !@array.add(~dir/len, &(add i64 %leaf/len, 1), &~length) { &ret null }
+	~path: ptr(i8) = @arena.alloc(&~ctx/arena, ~length, 1)
 	; The path must outlive the stream for later diagnostics and cleanup.
 	&if icmp eq ptr ~path, null { &ret null }
-	@memcpy(~path, ~dir.data, ~dir.len)
-	@memcpy(&~path[~dir.len], %leaf.data, %leaf.len)
+	@memcpy(~path, ~dir/data, ~dir/len)
+	@memcpy(&~path[~dir/len], %leaf/data, %leaf/len)
 	~path[&(sub i64 ~length, 1)] = 0
 	&ret ~path
 }
@@ -85,22 +85,22 @@ define private ptr @workspace.store(&ref %Context ~ctx, %Str %leaf, %Str %bytes)
 ; The caller passes captured bytes before releasing the process buffer, even on failure.
 define internal i1 @workspace.stderr(&ref %Context ~ctx, &ref %Invocation ~tool, %Str %bytes) {
 	; Ordinary commands keep their anonymous capture streams.
-	&if !~ctx.report.workspace.save { &ret true }
+	&if !~ctx/report/workspace/save { &ret true }
 	~leaf: %Str = &s"/assemble.stderr"
 	; Use fixed internal names independent of argv and the destination basename.
-	&if @str.equal(~tool.stage, &s"optimize") {
+	&if @str.equal(~tool/stage, &s"optimize") {
 		~leaf = &s"/optimize.stderr"
-	} &elif @str.equal(~tool.stage, &s"codegen") {
+	} &elif @str.equal(~tool/stage, &s"codegen") {
 		; Object and assembly emission share the code generation phase.
 		~leaf = &s"/codegen.stderr"
-	} &elif @str.equal(~tool.stage, &s"link") {
+	} &elif @str.equal(~tool/stage, &s"link") {
 		; The separate link driver owns a separate capture.
 		~leaf = &s"/link.stderr"
 	}
-	~tool.stderrPath = @workspace.store(&~ctx, ~leaf, %bytes)
+	~tool/stderrPath = @workspace.store(&~ctx, ~leaf, %bytes)
 	; A requested stream must be durable before committing the stage output.
-	&if icmp eq ptr ~tool.stderrPath, null {
-		&ret @stage.error(&~ctx.diagnostics, &s"stderr_write_failed", &s"cannot retain tool stderr", &s"check workspace permissions and available space")
+	&if icmp eq ptr ~tool/stderrPath, null {
+		&ret @stage.error(&~ctx/diagnostics, &s"stderr_write_failed", &s"cannot retain tool stderr", &s"check workspace permissions and available space")
 	}
 	&ret true
 }
@@ -114,24 +114,24 @@ define internal i1 @workspace.report(&ref %Context ~ctx, %Str %bytes) {
 define internal i32 @workspace.open(&ref %Context ~ctx, &ref %Artifact ~file, %Str %partial, %Str %complete) {
 	%template = @workspace.name(&~ctx, &s"/.stage-XXXXXX")
 	%path = @workspace.name(&~ctx, %partial)
-	~file.complete = @workspace.name(&~ctx, %complete)
-	%named = and i1 &(icmp ne ptr %path, null), &(icmp ne ptr ~file.complete, null)
+	~file/complete = @workspace.name(&~ctx, %complete)
+	%named = and i1 &(icmp ne ptr %path, null), &(icmp ne ptr ~file/complete, null)
 	; Prepare all spellings before acquiring a descriptor.
 	&if and i1 %named, &(icmp ne ptr %template, null) {
 		%fd = @mkstemp(%template)
 		; Only a successful creation transfers ownership to this invocation.
 		&if icmp sge i32 %fd, 0 {
-			~file.owned = %template
+			~file/owned = %template
 			; The descriptor remains open through the private move.
 			&if @workspace.move(%template, %path) {
-				~file.owned = %path
+				~file/owned = %path
 				&ret %fd
 			}
 			; No writer can consume a file whose staging name was unavailable.
 			@close(%fd)
 		}
 	}
-	@stage.error(&~ctx.diagnostics, &s"output_open_failed", &s"cannot stage build artifact", &s"check the workspace and available space")
+	@stage.error(&~ctx/diagnostics, &s"output_open_failed", &s"cannot stage build artifact", &s"check the workspace and available space")
 	&ret -1
 }
 
@@ -146,11 +146,11 @@ define internal i1 @workspace.seal(&ref %Context ~ctx, &ref %Artifact ~file, i32
 	&if !~ok {
 		; The tool and expansion writers report their own failures.
 		&if !%written { &ret false }
-		&ret @stage.error(&~ctx.diagnostics, &s"output_write_failed", &s"cannot flush staged artifact", &s"check available space")
+		&ret @stage.error(&~ctx/diagnostics, &s"output_write_failed", &s"cannot flush staged artifact", &s"check available space")
 	}
 	; A delayed close error invalidates an otherwise complete file.
 	&if icmp ne i32 %closed, 0 {
-		&ret @stage.error(&~ctx.diagnostics, &s"output_write_failed", &s"cannot close staged artifact", &s"check the destination filesystem")
+		&ret @stage.error(&~ctx/diagnostics, &s"output_write_failed", &s"cannot close staged artifact", &s"check the destination filesystem")
 	}
 	&ret @workspace.promote(&~ctx, &~file)
 }
@@ -158,39 +158,39 @@ define internal i1 @workspace.seal(&ref %Context ~ctx, &ref %Artifact ~file, i32
 ; Both descriptor writers and the path-based linker close before promotion.
 define internal i1 @workspace.promote(&ref %Context ~ctx, &ref %Artifact ~file) {
 	; Refuse an occupied final name even after a successful tool exit.
-	&if !@workspace.move(~file.owned, ~file.complete) {
-		&ret @stage.error(&~ctx.diagnostics, &s"output_publish_failed", &s"cannot complete staged artifact", &s"check the workspace directory")
+	&if !@workspace.move(~file/owned, ~file/complete) {
+		&ret @stage.error(&~ctx/diagnostics, &s"output_publish_failed", &s"cannot complete staged artifact", &s"check the workspace directory")
 	}
-	~file.owned = ~file.complete
+	~file/owned = ~file/complete
 	&ret true
 }
 
 ; Save the exact completed expansion without changing the assembler's stdin.
 define internal i1 @workspace.expansion(&ref %Context ~ctx, %Str %ir) {
-	&ref ~file: %Artifact = &~ctx.report.workspace.expanded
+	&ref ~file: %Artifact = &~ctx/report/workspace/expanded
 	%fd = @workspace.open(&~ctx, &~file, &s"/expanded.ll.partial", &s"/expanded.ll")
 	; Only a valid descriptor carries a close obligation.
 	&try icmp sge i32 %fd, 0
 	%ok = @file.write_all(%fd, %ir)
 	; Keep a failed expansion distinct from a flush or close failure.
-	&if !%ok { @stage.error(&~ctx.diagnostics, &s"output_write_failed", &s"cannot save expanded IR", &s"check available space") }
+	&if !%ok { @stage.error(&~ctx/diagnostics, &s"output_write_failed", &s"cannot save expanded IR", &s"check available space") }
 	&ret @workspace.seal(&~ctx, &~file, %fd, %ok)
 }
 
 ; Remove exactly the current name of a successfully created artifact.
 define private i1 @workspace.remove(&ref %Artifact ~file) {
 	; Publication transfers ownership to the user and clears the staged name.
-	&if icmp eq ptr ~file.owned, null { &ret true }
+	&if icmp eq ptr ~file/owned, null { &ret true }
 	; Never infer ownership of other names from directory contents.
-	&try icmp eq i32 &(@unlink(~file.owned)), 0
-	~file.owned = null
+	&try icmp eq i32 &(@unlink(~file/owned)), 0
+	~file/owned = null
 	&ret true
 }
 
 ; Report retained paths with one complete line, including on early failures.
 define private i1 @workspace.notice(&ref %Workspace ~space) {
 	~line: %Buffer = zeroinitializer
-	~ok: i1 = icmp eq i32 &(@fmt.write1(&~line, &s"xllc: saved temporaries in {}\0A", @buffer.view(&~space.directory))), &Fmt.Ok
+	~ok: i1 = icmp eq i32 &(@fmt.write1(&~line, &s"xllc: saved temporaries in {}\0A", @buffer.view(&~space/directory))), &Fmt::Ok
 	; Never print only a prefix of a workspace name after allocation failure.
 	&if ~ok { ~ok = @file.write_all(2, @buffer.view(&~line)) }
 	@buffer.destroy(&~line)
@@ -199,28 +199,28 @@ define private i1 @workspace.notice(&ref %Workspace ~space) {
 
 ; Visit only tracked names before rmdir. Unexpected entries remain untouched.
 define internal i1 @workspace.finish(&ref %Context ~ctx) {
-	&ref ~space: %Workspace = &~ctx.report.workspace
+	&ref ~space: %Workspace = &~ctx/report/workspace
 	; Errors before directory creation leave no filesystem obligations.
-	&if !~space.created { &ret true }
+	&if !~space/created { &ret true }
 	; A pre-publication cleanup failure must not trigger a second removal attempt.
-	&if ~space.finished { &ret true }
-	~space.finished = true
+	&if ~space/finished { &ret true }
+	~space/finished = true
 	; Retained artifacts survive success, failed tools and publication errors.
-	&if ~space.save { &ret true }
-	%linked = @workspace.remove(&~space.linked)
-	%compiled = @workspace.remove(&~space.compiled)
-	%assembled = @workspace.remove(&~space.assembled)
-	%expanded = @workspace.remove(&~space.expanded)
-	%removed = icmp eq i32 &(@rmdir(~space.directory.data)), 0
+	&if ~space/save { &ret true }
+	%linked = @workspace.remove(&~space/linked)
+	%compiled = @workspace.remove(&~space/compiled)
+	%assembled = @workspace.remove(&~space/assembled)
+	%expanded = @workspace.remove(&~space/expanded)
+	%removed = icmp eq i32 &(@rmdir(~space/directory/data)), 0
 	; A failed cleanup must expose the workspace without recursive deletion.
 	&if !%removed {
 		@workspace.notice(&~space)
-		&ret @stage.error(&~ctx.diagnostics, &s"output_cleanup_failed", &s"cannot remove build workspace", &s"inspect remaining entries in the reported directory")
+		&ret @stage.error(&~ctx/diagnostics, &s"output_cleanup_failed", &s"cannot remove build workspace", &s"inspect remaining entries in the reported directory")
 	}
-	~space.created = false
+	~space/created = false
 	; Report unlink errors even when the directory became empty independently.
 	&if xor i1 &(and i1 &(and i1 %linked, %compiled), &(and i1 %assembled, %expanded)), true {
-		&ret @stage.error(&~ctx.diagnostics, &s"output_cleanup_failed", &s"cannot remove staged artifact", &s"check the destination directory")
+		&ret @stage.error(&~ctx/diagnostics, &s"output_cleanup_failed", &s"cannot remove staged artifact", &s"check the destination directory")
 	}
 	&ret true
 }

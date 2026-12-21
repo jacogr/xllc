@@ -5,16 +5,16 @@
 %Str = &type { data: ptr(i8), len: i64 }
 
 ; Compare the full payload, including any embedded zero bytes.
-define internal i1 @str.equal(&unpack %Str %left, &unpack %Str %right) {
+define internal i1 @str.equal(%Str %left, %Str %right) {
 	; A common prefix cannot make unequal lengths equal.
-	&if icmp ne i64 %left.len, %right.len {
+	&if icmp ne i64 %left/len, %right/len {
 		&ret false
 	}
 	~i: i64 = 0
 	; The equal lengths bound both reads, even for null empty views.
-	&while icmp ult i64 ~i, %left.len {
+	&while icmp ult i64 ~i, %left/len {
 		; One differing byte disproves equality regardless of the suffix.
-		&if icmp ne i8 %left.data[~i], %right.data[~i] {
+		&if icmp ne i8 %left/data[~i], %right/data[~i] {
 			&ret false
 		}
 		; All bytes before the next index now match.
@@ -24,20 +24,20 @@ define internal i1 @str.equal(&unpack %Str %left, &unpack %Str %right) {
 }
 
 ; Borrow [start, end). The caller must ensure 0 <= start <= end <= text.len.
-define internal %Str @str.slice(&unpack %Str %text, i64 %start, i64 %end) {
+define internal %Str @str.slice(%Str %text, i64 %start, i64 %end) {
 	~view: %Str
-	~view.data = getelementptr i8, ptr %text.data, i64 %start
-	~view.len = sub i64 %end, %start
+	~view/data = getelementptr i8, ptr %text/data, i64 %start
+	~view/len = sub i64 %end, %start
 	&ret ~view
 }
 
 ; Return the first slice-relative byte index or -1 when the byte is absent.
-define internal i64 @str.find_byte(&unpack %Str %text, i8 %byte) {
+define internal i64 @str.find_byte(%Str %text, i8 %byte) {
 	~i: i64 = 0
 	; Stop at the view boundary even when the backing buffer continues.
-	&while icmp ult i64 ~i, %text.len {
+	&while icmp ult i64 ~i, %text/len {
 		; Forward traversal makes the first match the lowest valid index.
-		&if icmp eq i8 %text.data[~i], %byte {
+		&if icmp eq i8 %text/data[~i], %byte {
 			&ret ~i
 		}
 		; Advance past every nonmatch, including zero.
@@ -48,10 +48,10 @@ define internal i64 @str.find_byte(&unpack %Str %text, i8 %byte) {
 
 ; Consume one UTF-8 scalar from a nonempty suffix. On failure advance past
 ; the maximal invalid prefix, leaving the next possible lead byte untouched.
-define internal i1 @str.utf8_next(&unpack %Str %text, &ref i64 ~i) {
+define internal i1 @str.utf8_next(%Str %text, &ref i64 ~i) {
 	; Never fetch a lead byte at the end of the slice.
-	&try icmp ult i64 ~i, %text.len
-	%first = %text.data[~i]
+	&try icmp ult i64 ~i, %text/len
+	%first = %text/data[~i]
 	~i = add i64 ~i, 1
 	; Single-byte ASCII has no continuation bytes.
 	&if icmp ult i8 %first, 128 { &ret true }
@@ -80,11 +80,11 @@ define internal i1 @str.utf8_next(&unpack %Str %text, &ref i64 ~i) {
 	; Only the first continuation needs the tighter scalar bounds.
 	&while icmp ne i64 ~remaining, 0 {
 		; A truncated prefix forms one replacement at the end of the input.
-		&try icmp ult i64 ~i, %text.len
+		&try icmp ult i64 ~i, %text/len
 		; Reject a byte below the required continuation range.
-		&try icmp uge i8 %text.data[~i], ~low
+		&try icmp uge i8 %text/data[~i], ~low
 		; Reject another lead byte or an out-of-range scalar.
-		&try icmp ule i8 %text.data[~i], ~high
+		&try icmp ule i8 %text/data[~i], ~high
 		~low = 128
 		~high = 191
 		~i = add i64 ~i, 1
@@ -96,10 +96,9 @@ define internal i1 @str.utf8_next(&unpack %Str %text, &ref i64 ~i) {
 ; Validate the entire borrowed slice without accepting replacement characters
 ; for malformed input in contexts such as include paths.
 define internal i1 @str.utf8(%Str %text) {
-	&unpack %text
 	~i: i64 = 0
 	; Empty strings contain no invalid scalar.
-	&while icmp ult i64 ~i, %text.len {
+	&while icmp ult i64 ~i, %text/len {
 		; A single malformed sequence invalidates the whole slice.
 		&try @str.utf8_next(%text, &~i)
 	}
@@ -108,12 +107,12 @@ define internal i1 @str.utf8(%Str %text) {
 
 ; Hash exactly the borrowed bytes with 64-bit FNV-1a. Plain LLVM multiplication
 ; wraps modulo 2^64, including for the high-bit-set offset basis.
-define internal i64 @str.hash(&unpack %Str %text) {
+define internal i64 @str.hash(%Str %text) {
 	~hash: i64 = 14695981039346656037
 	~i: i64 = 0
 	; Empty keys retain the basis and embedded zeros participate normally.
-	&while icmp ult i64 ~i, %text.len {
-		%byte = zext i8 %text.data[~i] to i64
+	&while icmp ult i64 ~i, %text/len {
+		%byte = zext i8 %text/data[~i] to i64
 		~hash = mul i64 &(xor i64 ~hash, %byte), 1099511628211
 		~i = add i64 ~i, 1
 	}

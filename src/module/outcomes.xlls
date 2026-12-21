@@ -20,124 +20,121 @@
 
 ; A missing failure arm must point back to the call even at the end of a chain.
 define internal i1 @outcome.missing(&ref %FunctionEmitter ~work, %Span %call) {
-	&ret @diagnostics.error(~work.inputs.diagnostics, %call, &s"missing_failure_arm", &s"fallible condition requires an explicit failure arm", &s"add &else { ... } immediately after the successful arm")
+	&ret @diagnostics.error(~work/inputs/diagnostics, %call, &s"missing_failure_arm", &s"fallible condition requires an explicit failure arm", &s"add &else { ... } immediately after the successful arm")
 }
 
 ; Split only a leading name and equals sign. All nested operands belong to the call.
 define internal i1 @outcome.header(&ref %FunctionEmitter ~work, %Span ~condition, &ref %Condition ~test) {
 	; Empty conditions retain the ordinary missing-condition diagnostic.
-	&if icmp eq i64 ~condition.end, 0 { &ret true }
-	%text = @span.bytes(~work.inputs.sources, ~condition)
-	&unpack %text
-	%sigil = @module.sigil(~work.inputs.module, ~condition, %text.data[0])
+	&if icmp eq i64 ~condition/end, 0 { &ret true }
+	%text = @span.bytes(~work/inputs/sources, ~condition)
+	%sigil = @module.sigil(~work/inputs/module, ~condition, %text/data[0])
 	; Native instructions, negation and literals remain boolean tests.
 	&if icmp eq i64 &(@str.find_byte(&s"@%~&", %sigil)), -1 { &ret true }
-	~test.call = ~condition
+	~test/call = ~condition
 	; An unbound direct call can test !void without introducing a name.
 	&if icmp eq i8 %sigil, '@' { &ret true }
-	~parser: %Type.Parser = @type.init(~work.inputs.sources, ~work.inputs.diagnostics, &~work.arena)
+	~parser: %Type.Parser = @type.init(~work/inputs/sources, ~work/inputs/diagnostics, &~work/arena)
 	~parts: %Type.Parts
 	; Ignore equals signs in comments and grouped receiver arguments.
 	&try @type.parts(&~parser, ~condition, &~parts)
 	; Explicit adoption uses the same successful binding as an owning producer.
-	&if icmp eq i8 %text.data[0], '&' {
+	&if icmp eq i8 %text/data[0], '&' {
 		; Other directives and wrapped calls retain ordinary boolean semantics.
-		&if !@str.equal(@span.bytes(~parser.sources, ~parts.first[0]), &s"&own") { &ret true }
+		&if !@str.equal(@span.bytes(~parser/sources, ~parts/first[0]), &s"&own") { &ret true }
 		; Ownership requires the complete mutable name, equals sign and call.
-		&if or i1 &(icmp ult i64 ~parts.len, 4), &(xor i1 &(@str.equal(@span.bytes(~parser.sources, ~parts.first[2]), &s"=")), true) {
-			&ret @diagnostics.error(~parser.diagnostics, ~condition, &s"invalid_owner", &s"expected a success binding", &s"write &own ~name = @produce()")
+		&if or i1 &(icmp ult i64 ~parts/len, 4), &(xor i1 &(@str.equal(@span.bytes(~parser/sources, ~parts/first[2]), &s"=")), true) {
+			&ret @diagnostics.error(~parser/diagnostics, ~condition, &s"invalid_owner", &s"expected a success binding", &s"write &own ~name = @produce()")
 		}
-		~test.owned = true
-		~test.name = ~parts.first[1]
-		~test.call.start = ~parts.first[3].start
+		~test/owned = true
+		~test/name = ~parts/first[1]
+		~test/call/start = ~parts/first[3]/start
 		&ret true
 	}
 	; A single name is still an ordinary condition.
-	&if icmp ult i64 ~parts.len, 2 { &ret true }
+	&if icmp ult i64 ~parts/len, 2 { &ret true }
 	; A path or operation suffix belongs to an unbound boolean test.
-	&if !@str.equal(@span.bytes(~parser.sources, ~parts.first[1]), &s"=") { &ret true }
-	~test.name = ~parts.first[0]
+	&if !@str.equal(@span.bytes(~parser/sources, ~parts/first[1]), &s"=") { &ret true }
+	~test/name = ~parts/first[0]
 	; Never read a missing RHS or reinterpret an incomplete binding as a test.
-	&if icmp ult i64 ~parts.len, 3 {
-		&ret @diagnostics.error(~parser.diagnostics, ~parts.first[1], &s"missing_condition_call", &s"missing call after binding", &s"write a complete call after the equals sign")
+	&if icmp ult i64 ~parts/len, 3 {
+		&ret @diagnostics.error(~parser/diagnostics, ~parts/first[1], &s"missing_condition_call", &s"missing call after binding", &s"write a complete call after the equals sign")
 	}
-	~test.call.start = ~parts.first[2].start
+	~test/call/start = ~parts/first[2]/start
 	&ret true
 }
 
 ; Resolve a value-producing direct or receiver call without an expected boolean payload.
 define internal i1 @outcome.call(&ref %FunctionEmitter ~work, &ref %Condition ~test, &ref %Value ~status) {
-	~parser: %Type.Parser = @type.init(~work.inputs.sources, ~work.inputs.diagnostics, &~work.arena)
+	~parser: %Type.Parser = @type.init(~work/inputs/sources, ~work/inputs/diagnostics, &~work/arena)
 	~parts: %Type.Parts
 	; Preserve the exact operand span for nested evidence and diagnostics.
-	&try @type.parts(&~parser, ~test.call, &~parts)
-	%head = @span.bytes(~parser.sources, ~parts.first[0])
-	&unpack %head
+	&try @type.parts(&~parser, ~test/call, &~parts)
+	%head = @span.bytes(~parser/sources, ~parts/first[0])
 	; A plain value or nested propagation cannot supply a locally handled outcome.
-	&if !@call.head(&~work, &~parts, %head.data[0]) {
-		&ret @diagnostics.error(~parser.diagnostics, ~test.call, &s"expected_condition_call", &s"expected a complete status call", &s"bind the result of a direct or receiver call")
+	&if !@call.head(&~work, &~parts, %head/data[0]) {
+		&ret @diagnostics.error(~parser/diagnostics, ~test/call, &s"expected_condition_call", &s"expected a complete status call", &s"bind the result of a direct or receiver call")
 	}
-	&ret @call.expand(&~work, &~parts, ~test.call, null, zeroinitializer, false, &~status, null)
+	&ret @call.expand(&~work, &~parts, ~test/call, null, zeroinitializer, false, &~status, null)
 }
 
 ; The caller opens the successful block and saves the previous scope first.
 define internal i1 @outcome.bind(&ref %FunctionEmitter ~work, &ref %Condition ~test, %Span %body) {
 	; Ordinary tests and !void do not expose any new name.
-	&if icmp eq i64 ~test.name.end, 0 { &ret true }
-	%name = @span.bytes(~work.inputs.sources, ~test.name)
-	&unpack %name
+	&if icmp eq i64 ~test/name/end, 0 { &ret true }
+	%name = @span.bytes(~work/inputs/sources, ~test/name)
 	; Fresh mutable bindings can own the independent result directly, even for erased T.
-	&if icmp eq i8 %name.data[0], '~' {
+	&if icmp eq i8 %name/data[0], '~' {
 		; Mutable storage names use the same alphabet as a declaration in the body.
-		&if !@lexical.storage_name(@str.slice(%name, 1, %name.len)) {
-			&ret @diagnostics.error(~work.inputs.diagnostics, ~test.name, &s"invalid_binding", &s"invalid mutable binding", &s"use a fresh name beginning with a letter or underscore")
+		&if !@lexical.storage_name(@str.slice(%name, 1, %name/len)) {
+			&ret @diagnostics.error(~work/inputs/diagnostics, ~test/name, &s"invalid_binding", &s"invalid mutable binding", &s"use a fresh name beginning with a letter or underscore")
 		}
 		; The failure or exhaustion edge never enters this scope.
-		&try @bindings.add(&~work.bindings, ~work.inputs.diagnostics, %name, ~test.slot, ~test.name)
+		&try @bindings.add(&~work/bindings, ~work/inputs/diagnostics, %name, ~test/slot, ~test/name)
 		; Reactivate the owner on every successful loop iteration.
-		&if ~test.owned { &ret @owner.activate(&~work, ~test.name, ~test.slot) }
+		&if ~test/owned { &ret @owner.activate(&~work, ~test/name, ~test/slot) }
 		&ret true
 	}
 	; A successful owner requires a stable writable slot.
-	&if ~test.owned {
-		&ret @diagnostics.error(~work.inputs.diagnostics, ~test.name, &s"invalid_owner", &s"owned result requires mutable storage", &s"bind the result to ~name instead of an SSA value")
+	&if ~test/owned {
+		&ret @diagnostics.error(~work/inputs/diagnostics, ~test/name, &s"invalid_owner", &s"owned result requires mutable storage", &s"bind the result to ~name instead of an SSA value")
 	}
 	; Erased values cannot be loaded into a single SSA register.
-	&if @type.runtime_sized(~test.slot.type) {
-		&ret @diagnostics.error(~work.inputs.diagnostics, ~test.name, &s"erased_value", &s"erased result requires mutable storage", &s"use ~name instead of %name for this binding")
+	&if @type.runtime_sized(~test/slot/type) {
+		&ret @diagnostics.error(~work/inputs/diagnostics, ~test/name, &s"erased_value", &s"erased result requires mutable storage", &s"use ~name instead of %name for this binding")
 	}
 	; Keep the definition reserved even after its visibility ends.
-	&try @ssa.define(&~work, %name, ~test.slot.type, ~test.name, &Definition.Outcome)
-	%index = sub i64 ~work.definitions.len, 1
-	~work.definitions.data[%index].scope = %body
-	~work.definitions.scoped = true
+	&try @ssa.define(&~work, %name, ~test/slot/type, ~test/name, &Definition::Outcome)
+	%index = sub i64 ~work/definitions/len, 1
+	~work/definitions/data[%index]/scope = %body
+	~work/definitions/scoped = true
 	~value: %Value
 	; Only success permits loading the independent result into the requested name.
-	&try @storage.finish(&~work, &~test.slot, ~test.name, false, %name, &~value)
-	&ret @section.synthetic(&~work.body, &s"\0A\09")
+	&try @storage.finish(&~work, &~test/slot, ~test/name, false, %name, &~value)
+	&ret @section.synthetic(&~work/body, &s"\0A\09")
 }
 
 ; A name introduced by a status test exists only inside its successful body.
 define internal i1 @outcome.visible(&ref %FunctionEmitter ~work, &ref %Definition ~def, %Span ~use) {
 	; Ordinary SSA annotations continue to have function-wide visibility.
-	&if icmp ne i32 ~def.kind, &Definition.Outcome { &ret true }
+	&if icmp ne i32 ~def/kind, &Definition::Outcome { &ret true }
 	; Nested successful bodies are contained in this same source interval.
-	&if and i1 &(icmp uge i64 ~use.start, ~def.scope.start), &(icmp ule i64 ~use.end, ~def.scope.end) { &ret true }
-	&ret @flow.error(&~work, ~use, ~def.site, &s"condition binding declared here", &s"condition_scope", &s"condition value is outside its success body", &s"use the value inside the successful arm or copy it to outer storage there")
+	&if and i1 &(icmp uge i64 ~use/start, ~def/scope/start), &(icmp ule i64 ~use/end, ~def/scope/end) { &ret true }
+	&ret @flow.error(&~work, ~use, ~def/site, &s"condition binding declared here", &s"condition_scope", &s"condition value is outside its success body", &s"use the value inside the successful arm or copy it to outer storage there")
 }
 
 ; Classify native type positions while the instruction scanner still owns its
 ; call boundary and delimiter stack. Structured body braces are absent here.
 define internal i1 @outcome.native_type(&ref %Scanner ~scan, %Str %previous, i1 %awaiting_result) {
 	; Call conventions and attributes may intervene between call and its result.
-	&if and i1 %awaiting_result, &(icmp eq i64 ~scan.depth, 0) { &ret true }
+	&if and i1 %awaiting_result, &(icmp eq i64 ~scan/depth, 0) { &ret true }
 	; Named elements in arrays and the leading type of memory operations can
 	; stand alone without a following operand of that type.
 	&if @operand.member(%previous, &s"alloca load store atomic volatile getelementptr inbounds nusw nuw phi freeze extractvalue insertvalue ret resume landingpad va_arg to x") { &ret true }
 	%comma = @str.equal(%previous, &s",")
 	; Native type lists and grouped typed operands own all internal line breaks.
-	&if icmp ne i64 ~scan.depth, 0 {
-		%close = ~scan.stack[&(sub i64 ~scan.depth, 1)].expected
+	&if icmp ne i64 ~scan/depth, 0 {
+		%close = ~scan/stack[&(sub i64 ~scan/depth, 1)]/expected
 		; Struct members start immediately after the opener or a field separator.
 		&if icmp eq i8 %close, '}' { &ret or i1 %comma, &(@str.equal(%previous, &s"{")) }
 		; Function types, call arguments and attributes start with a type.
@@ -153,16 +150,16 @@ define internal i1 @outcome.native_type(&ref %Scanner ~scan, %Str %previous, i1 
 
 ; Match only actual type occurrences, never every use of a module type's name.
 define private i1 @outcome.type_site(&ref %FunctionEmitter ~work, %Span ~site) {
-	~entry: ptr(%TypeSite) = ~work.type_sites
+	~entry: ptr(%TypeSite) = ~work/type_sites
 	; Managed annotations and alias declarations already have exact parser boundaries.
 	&while icmp ne ptr ~entry, null {
-		&ref ~range: %Span = &~entry[].span
+		&ref ~range: %Span = &~entry[]/span
 		; Compare original offsets, including nested type arguments.
-		&if icmp eq i32 ~site.file, ~range.file {
+		&if icmp eq i32 ~site/file, ~range/file {
 			; The outer annotation can contain multiple named types.
-			&if and i1 &(icmp uge i64 ~site.start, ~range.start), &(icmp ule i64 ~site.end, ~range.end) { &ret true }
+			&if and i1 &(icmp uge i64 ~site/start, ~range/start), &(icmp ule i64 ~site/end, ~range/end) { &ret true }
 		}
-		~entry = ~entry[].next
+		~entry = ~entry[]/next
 	}
 	&ret false
 }
@@ -175,27 +172,27 @@ define private i1 @outcome.scan(&ref %FunctionEmitter ~work, &ref %Scanner ~scan
 		; Use the same delimiter and escape handling as ordinary emission.
 		&try @scanner.next(&~scan, &~token)
 		; Every use has been checked at the end of the function.
-		&if icmp eq i32 ~token.kind, &Token.Eof { &ret true }
+		&if icmp eq i32 ~token/kind, &Token::Eof { &ret true }
 		; Only a local SSA operand can refer to an outcome definition.
-		&if icmp ne i8 ~scan.data[~token.span.start], '%' { &continue }
+		&if icmp ne i8 ~scan/data[~token/span/start], '%' { &continue }
 		~key: %Str
 		; Quoted aliases and plain identifiers share the same local namespace.
-		&try @module.key(&~work.arena, @span.bytes(~work.inputs.sources, ~token.span), &~key)
-		~def: ptr(%Definition) = @definitions.find(&~work.definitions, ~key)
+		&try @module.key(&~work/arena, @span.bytes(~work/inputs/sources, ~token/span), &~key)
+		~def: ptr(%Definition) = @definitions.find(&~work/definitions, ~key)
 		; Ignore unknown native operands and nonbinding locals.
 		&if icmp eq ptr ~def, null { &continue }
 		; Ordinary SSA definitions retain their existing verifier rules.
-		&if icmp ne i32 ~def[].kind, &Definition.Outcome { &continue }
+		&if icmp ne i32 ~def[]/kind, &Definition::Outcome { &continue }
 		; The binding token is deliberately just outside its own body.
-		&if icmp eq i64 ~token.span.start, ~def[].site.start { &continue }
+		&if icmp eq i64 ~token/span/start, ~def[]/site/start { &continue }
 		; Both the native instruction scanner and managed parser recorded type positions.
-		&if @outcome.type_site(&~work, ~token.span) { &continue }
+		&if @outcome.type_site(&~work, ~token/span) { &continue }
 		; A second native definition can precede or follow the managed binding.
 		&if icmp eq i8 &(@path.follow(&~scan, false)), '=' {
-			&ret @flow.error(&~work, ~token.span, ~def[].site, &s"condition binding declared here", &s"duplicate_condition_ssa", &s"condition name conflicts with another SSA definition", &s"choose a unique SSA name or use a mutable binding")
+			&ret @flow.error(&~work, ~token/span, ~def[]/site, &s"condition binding declared here", &s"duplicate_condition_ssa", &s"condition name conflicts with another SSA definition", &s"choose a unique SSA name or use a mutable binding")
 		}
 		; A raw operand must not leak into a sibling, continuation or earlier block.
-		&try @outcome.visible(&~work, ~def, ~token.span)
+		&try @outcome.visible(&~work, ~def, ~token/span)
 	}
 	unreachable
 }
@@ -203,22 +200,22 @@ define private i1 @outcome.scan(&ref %FunctionEmitter ~work, &ref %Scanner ~scan
 ; Pay for a final pass only when a condition introduced an SSA name.
 define internal i1 @outcome.verify(&ref %FunctionEmitter ~work, %Span %body) {
 	; Mutable bindings already have lexical lifetime through the binding stack.
-	&if !~work.definitions.scoped { &ret true }
+	&if !~work/definitions/scoped { &ret true }
 	~i: i64 = 0
 	; Native labels share the function's SSA namespace, including the entry label.
-	&while icmp ult i64 ~i, ~work.flow.len {
-		&ref ~target: %Target = &~work.flow.targets[~i]
-		~def: ptr(%Definition) = @definitions.find(&~work.definitions, ~target.key)
+	&while icmp ult i64 ~i, ~work/flow/len {
+		&ref ~target: %Target = &~work/flow/targets[~i]
+		~def: ptr(%Definition) = @definitions.find(&~work/definitions, ~target/key)
 		; Only labels also claimed by condition bindings need an additional check.
 		&if icmp ne ptr ~def, null {
 			; Other label collisions remain under the existing LLVM rules.
-			&if icmp eq i32 ~def[].kind, &Definition.Outcome {
-				&ret @flow.error(&~work, ~def[].site, ~target.site, &s"label declared here", &s"duplicate_condition_ssa", &s"condition name conflicts with a label", &s"rename the binding or the label")
+			&if icmp eq i32 ~def[]/kind, &Definition::Outcome {
+				&ret @flow.error(&~work, ~def[]/site, ~target/site, &s"label declared here", &s"duplicate_condition_ssa", &s"condition name conflicts with a label", &s"rename the binding or the label")
 			}
 		}
 		~i = add i64 ~i, 1
 	}
-	~scan: %Scanner = @scanner.init(~work.inputs.sources, ~work.inputs.diagnostics, %body)
+	~scan: %Scanner = @scanner.init(~work/inputs/sources, ~work/inputs/diagnostics, %body)
 	%ok = @outcome.scan(&~work, &~scan)
 	@scanner.destroy(&~scan)
 	&ret %ok

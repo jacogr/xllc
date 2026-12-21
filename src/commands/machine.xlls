@@ -10,8 +10,8 @@
 ; Borrow a terminated command argument without including its sentinel.
 define internal %Str @machine.string(ptr %arg) {
 	~value: %Str
-	~value.data = %arg
-	~value.len = @strlen(%arg)
+	~value/data = %arg
+	~value/len = @strlen(%arg)
 	&ret ~value
 }
 
@@ -24,23 +24,23 @@ define private i1 @machine.hash(&ref %Json ~out, %Str %bytes) {
 	; Fill from the low nibble backwards without host byte-order assumptions.
 	&while icmp ne i64 ~i, 0 {
 		~i = sub i64 ~i, 1
-		~digits[~i] = ~hex.data[&(and i64 ~hash, 15)]
+		~digits[~i] = ~hex/data[&(and i64 ~hash, 15)]
 		~hash = lshr i64 ~hash, 4
 	}
 	~text: %Str
-	~text.data = &~digits[0]
-	~text.len = 16
+	~text/data = &~digits[0]
+	~text/len = 16
 	&ret @json.field.string(&~out, &s"hash", ~text)
 }
 
 ; Root requests have no enclosing directive and therefore no site.
 define private i1 @machine.site(&ref %Json ~out, %Str %key, %Span ~site) {
 	; Empty spans are the root sentinel, including for empty source files.
-	&if icmp eq i64 ~site.start, ~site.end { &ret true }
+	&if icmp eq i64 ~site/start, ~site/end { &ret true }
 	; Associate the range with its containing source, never its input ID.
 	&try @json.field.object(&~out, %key)
 	; The file field is an unsigned source index.
-	&try @json.field.unsigned(&~out, &s"source", &(zext i32 ~site.file to i64))
+	&try @json.field.unsigned(&~out, &s"source", &(zext i32 ~site/file to i64))
 	; Reuse the half-open diagnostic coordinate convention.
 	&try @json.range(&~out, &s"range", ~site)
 	&ret @json.end_object(&~out)
@@ -50,33 +50,33 @@ define private i1 @machine.site(&ref %Json ~out, %Str %key, %Span ~site) {
 ; File values remain relative to their directive, so no archive is probed here.
 define private i1 @machine.requirements(&ref %Json ~out, &ref %Context ~ctx) {
 	; A failed resolution may have activated only a prefix of the providers.
-	&if !~ctx.module.resolved { &ret true }
+	&if !~ctx/module/resolved { &ret true }
 	; Preserve the ordinary command envelope for modules without registrations.
-	&if icmp eq ptr ~ctx.imports.first, null { &ret true }
+	&if icmp eq ptr ~ctx/imports/first, null { &ret true }
 	; An empty list distinguishes an unused catalogue from a missing inventory.
 	&try @json.field.array(&~out, &s"link_requirements")
 	~i: i64 = 0
 	; Activation order preserves both provider order and repeated directives.
-	&while icmp ult i64 ~i, ~ctx.imports.links.len {
-		&ref ~link: %Requirement = &~ctx.imports.links.data[~i]
-		&ref ~row: %Registration = ~link.registration
+	&while icmp ult i64 ~i, ~ctx/imports/links/len {
+		&ref ~link: %Requirement = &~ctx/imports/links/data[~i]
+		&ref ~row: %Registration = ~link/registration
 		~kind: %Str = &s"library"
 		; Only a file requirement has a source-relative path.
-		&if ~link.file { ~kind = &s"file" }
+		&if ~link/file { ~kind = &s"file" }
 		; Keep the structured value independent of the host driver argv.
 		&try @json.object(&~out)
 		; The kind determines how a downstream builder interprets the value.
 		&try @json.field.string(&~out, &s"kind", ~kind)
 		; Preserve the literal spelling without its quotes.
-		&try @json.field.string(&~out, &s"value", ~link.value)
+		&try @json.field.string(&~out, &s"value", ~link/value)
 		; Nested fragments have their own physical link sites.
-		&try @machine.site(&~out, &s"site", ~link.site)
+		&try @machine.site(&~out, &s"site", ~link/site)
 		; Match the canonical provider root in the inspection inventory.
-		&try @json.field.unsigned(&~out, &s"provider_source", ~ctx.inputs.data[~row.provider[].input].source)
+		&try @json.field.unsigned(&~out, &s"provider_source", ~ctx/inputs/data[~row/provider[]/input]/source)
 		; Select the activating registration even when an earlier alias was unused.
-		&try @machine.site(&~out, &s"import_site", ~row.site)
+		&try @machine.site(&~out, &s"import_site", ~row/site)
 		; A callback address can establish ordering before any direct call.
-		&try @machine.site(&~out, &s"first_use", ~link.use[].site)
+		&try @machine.site(&~out, &s"first_use", ~link/use[]/site)
 		; Emit only complete records before advancing.
 		&try @json.end_object(&~out)
 		~i = add i64 ~i, 1
@@ -87,42 +87,42 @@ define private i1 @machine.requirements(&ref %Json ~out, &ref %Context ~ctx) {
 ; Hash each published snapshot exactly once, without reopening its path.
 define private i1 @machine.inputs(&ref %Json ~out, &ref %Context ~ctx) {
 	; A partial traversal can still expose all successfully read files.
-	&try @json.field.boolean(&~out, &s"sources_complete", ~ctx.report.complete)
+	&try @json.field.boolean(&~out, &s"sources_complete", ~ctx/report/complete)
 	; Identify the fingerprint independently of the schema revision.
 	&try @json.field.string(&~out, &s"hash_algorithm", &s"fnv1a64")
 	; Array order is first request order.
 	&try @json.field.array(&~out, &s"inputs")
 	~i: i64 = 0
 	; Only published inputs have complete byte views.
-	&while icmp ult i64 ~i, ~ctx.inputs.len {
-		&ref ~item: %Input = &~ctx.inputs.data[~i]
+	&while icmp ult i64 ~i, ~ctx/inputs/len {
+		&ref ~item: %Input = &~ctx/inputs/data[~i]
 		; One descriptor owns both the path and the hashed bytes.
 		&try @json.object(&~out)
 		; Canonical names disambiguate relative aliases.
-		&try @json.field.string(&~out, &s"path", ~item.path)
+		&try @json.field.string(&~out, &s"path", ~item/path)
 		; Count bytes before any decoding or expansion.
-		&try @json.field.unsigned(&~out, &s"bytes", ~item.bytes.len)
+		&try @json.field.unsigned(&~out, &s"bytes", ~item/bytes/len)
 		; No other path invokes the payload hash.
-		&try @machine.hash(&~out, ~item.bytes)
+		&try @machine.hash(&~out, ~item/bytes)
 		; A data request can precede the first source visit.
-		&try @machine.site(&~out, &s"site", ~item.site)
+		&try @machine.site(&~out, &s"site", ~item/site)
 		; Data-only inputs carry no line index.
-		&if icmp ne i64 ~item.source, -1 {
-			&ref ~src: %Source = &~ctx.sources.data[~item.source]
+		&if icmp ne i64 ~item/source, -1 {
+			&ref ~src: %Source = &~ctx/sources/data[~item/source]
 			; Preserve source-only numbering for navigation.
-			&try @json.field.unsigned(&~out, &s"source", ~item.source)
+			&try @json.field.unsigned(&~out, &s"source", ~item/source)
 			; Include the final empty line after a trailing newline.
-			&try @json.field.unsigned(&~out, &s"lines", ~src.lines)
+			&try @json.field.unsigned(&~out, &s"lines", ~src/lines)
 			; The first inclusion determines the diagnostic ancestry.
-			&try @machine.site(&~out, &s"include_site", ~src.site)
+			&try @machine.site(&~out, &s"include_site", ~src/site)
 		}
 		; Mark roots and nested fragments even when first loaded as ordinary sources.
-		&if ~item.catalogue {
+		&if ~item/catalogue {
 			; The role belongs to the shared input, not a second snapshot.
 			&try @json.field.boolean(&~out, &s"catalogue", true)
 		}
 		; Only actual embedded uses need the additional flag.
-		&if ~item.embedded {
+		&if ~item/embedded {
 			; An embedded input may also be a source.
 			&try @json.field.boolean(&~out, &s"embedded", true)
 		}
@@ -136,8 +136,8 @@ define private i1 @machine.inputs(&ref %Json ~out, &ref %Context ~ctx) {
 ; Retain the difference between a skipped phase and a measured zero.
 define private i1 @machine.duration(&ref %Json ~out, %Str %key, &ref %Duration ~phase) {
 	; Unavailable clocks contribute no invented duration.
-	&if !~phase.measured { &ret true }
-	&ret @json.field.unsigned(&~out, %key, ~phase.ns)
+	&if !~phase/measured { &ret true }
+	&ret @json.field.unsigned(&~out, %key, ~phase/ns)
 }
 
 ; Each attempted tool inherits the same command directory.
@@ -145,34 +145,34 @@ define private i1 @machine.tool(&ref %Json ~out, &ref %Invocation ~run, &ref %Du
 	; Begin one actual process attempt.
 	&try @json.object(&~out)
 	; Use the attempted stage even on launch failure.
-	&try @invocation.fields(&~out, ~run.stage, ~run.argv, ~run.count)
+	&try @invocation.fields(&~out, ~run/stage, ~run/argv, ~run/count)
 	; A deleted working directory might no longer have a name.
 	&if icmp ne ptr %cwd, null {
 		; Borrow the resolved directory until serialization completes.
 		&try @json.field.string(&~out, &s"cwd", @machine.string(%cwd))
 	}
 	; Describe the verified or expanded input stream.
-	&try @json.field.string(&~out, &s"stdin", ~run.input)
+	&try @json.field.string(&~out, &s"stdin", ~run/input)
 	; The tool never writes directly to a public path.
-	&try @json.field.string(&~out, &s"stdout", ~run.output)
+	&try @json.field.string(&~out, &s"stdout", ~run/output)
 	~stderr: %Str = &s"captured"
 	; A retained path exists only after a complete raw write and close.
-	&if icmp ne ptr ~run.stderrPath, null { ~stderr = @machine.string(~run.stderrPath) }
+	&if icmp ne ptr ~run/stderrPath, null { ~stderr = @machine.string(~run/stderrPath) }
 	; Keep process metadata independent of diagnostic decoding.
 	&try @json.field.string(&~out, &s"stderr", ~stderr)
 	; Use the same sample as the stage timing.
 	&try @machine.duration(&~out, &s"duration_ns", &~elapsed)
-	%code = zext i32 ~run.code to i64
+	%code = zext i32 ~run/code to i64
 	; Interpret the result according to the process wrapper's discriminant.
-	&if icmp eq i32 ~run.kind, &Process.Exited {
+	&if icmp eq i32 ~run/kind, &Process::Exited {
 		; Both ordinary success and tool rejection have exit codes.
 		&try @json.field.unsigned(&~out, &s"exit_code", %code)
-	} &elif icmp eq i32 ~run.kind, &Process.Signaled {
+	} &elif icmp eq i32 ~run/kind, &Process::Signaled {
 		; A signal is not a shell-encoded exit code.
 		&try @json.field.unsigned(&~out, &s"signal", %code)
 	} &else {
 		; System failures retain the operation used in diagnostic facts.
-		&try @json.field.unsigned(&~out, &s"operation", &(zext i32 ~run.operation to i64))
+		&try @json.field.unsigned(&~out, &s"operation", &(zext i32 ~run/operation to i64))
 		; Keep the captured errno independent of later cleanup.
 		&try @json.field.unsigned(&~out, &s"errno", %code)
 	}
@@ -184,15 +184,15 @@ define private i1 @machine.arena(&ref %Json ~out, %Str %key, &ref %ArenaStats ~a
 	; Keep the two lifetime domains separate.
 	&try @json.field.object(&~out, %key)
 	; Count backing blocks across the arena chain.
-	&try @json.field.unsigned(&~out, &s"blocks", ~arena.blocks)
+	&try @json.field.unsigned(&~out, &s"blocks", ~arena/blocks)
 	; Used bytes include block headers and alignment padding.
-	&try @json.field.unsigned(&~out, &s"used", ~arena.used)
+	&try @json.field.unsigned(&~out, &s"used", ~arena/used)
 	; Reserved bytes include the unused tail of each block.
-	&try @json.field.unsigned(&~out, &s"reserved", ~arena.reserved)
+	&try @json.field.unsigned(&~out, &s"reserved", ~arena/reserved)
 	; Slack is the difference between reserved and used bytes.
-	&try @json.field.unsigned(&~out, &s"slack", ~arena.slack)
+	&try @json.field.unsigned(&~out, &s"slack", ~arena/slack)
 	; Keep the largest individual block distinct from total capacity.
-	&try @json.field.unsigned(&~out, &s"largest", ~arena.largest)
+	&try @json.field.unsigned(&~out, &s"largest", ~arena/largest)
 	&ret @json.end_object(&~out)
 }
 
@@ -201,70 +201,70 @@ define private i1 @machine.expansion(&ref %Json ~out, &ref %EmissionStats ~e) {
 	; Emit only when expansion was attempted.
 	&try @json.field.object(&~out, &s"expansion")
 	; Output may be a partial buffer after failed expansion.
-	&try @json.field.unsigned(&~out, &s"output", ~e.output)
+	&try @json.field.unsigned(&~out, &s"output", ~e/output)
 	; Capacity describes the allocation before emitter cleanup.
-	&try @json.field.unsigned(&~out, &s"capacity", ~e.capacity)
+	&try @json.field.unsigned(&~out, &s"capacity", ~e/capacity)
 	; Count source mappings independently of output length.
-	&try @json.field.unsigned(&~out, &s"mappings", ~e.mappings)
+	&try @json.field.unsigned(&~out, &s"mappings", ~e/mappings)
 	; Count literals from both functions and global initializers.
-	&try @json.field.unsigned(&~out, &s"literals", ~e.literals)
+	&try @json.field.unsigned(&~out, &s"literals", ~e/literals)
 	; The deferred section is already included in successful output.
-	&try @json.field.unsigned(&~out, &s"literal_bytes", ~e.literal_bytes)
+	&try @json.field.unsigned(&~out, &s"literal_bytes", ~e/literal_bytes)
 	; Only committed definitions contribute to this count.
-	&try @json.field.unsigned(&~out, &s"functions", ~e.functions)
+	&try @json.field.unsigned(&~out, &s"functions", ~e/functions)
 	; Sum emitted function signatures.
-	&try @json.field.unsigned(&~out, &s"header", ~e.header)
+	&try @json.field.unsigned(&~out, &s"header", ~e/header)
 	; Keep entry allocations separate from setup instructions.
-	&try @json.field.unsigned(&~out, &s"allocations", ~e.allocations)
+	&try @json.field.unsigned(&~out, &s"allocations", ~e/allocations)
 	; Count parameter setup before the main body.
-	&try @json.field.unsigned(&~out, &s"prologue", ~e.prologue)
+	&try @json.field.unsigned(&~out, &s"prologue", ~e/prologue)
 	; Include only committed instruction sections.
-	&try @json.field.unsigned(&~out, &s"body", ~e.body)
+	&try @json.field.unsigned(&~out, &s"body", ~e/body)
 	; This subset of literal bytes must never be added to output again.
-	&try @json.field.unsigned(&~out, &s"function_literals", ~e.function_literals)
+	&try @json.field.unsigned(&~out, &s"function_literals", ~e/function_literals)
 	; Each worker contributes its local temporary sequence length.
-	&try @json.field.unsigned(&~out, &s"temporaries", ~e.temporaries)
+	&try @json.field.unsigned(&~out, &s"temporaries", ~e/temporaries)
 	; Label numbering restarts at each definition.
-	&try @json.field.unsigned(&~out, &s"labels", ~e.labels)
+	&try @json.field.unsigned(&~out, &s"labels", ~e/labels)
 	; Compare contiguous definition sizes without deferred globals.
-	&try @json.field.unsigned(&~out, &s"largest", ~e.largest)
+	&try @json.field.unsigned(&~out, &s"largest", ~e/largest)
 	&ret @json.end_object(&~out)
 }
 
 ; Serialize the command snapshot before releasing its source owners.
 define private i1 @machine.stats(&ref %Json ~out, &ref %Context ~ctx, &ref %Snapshot ~stats) {
-	&ref ~e: %EmissionStats = &~stats.emission
-	&ref ~time: %Timing = &~ctx.timing
+	&ref ~e: %EmissionStats = &~stats/emission
+	&ref ~time: %Timing = &~ctx/timing
 	; Group counts separately from the input inventory.
 	&try @json.field.object(&~out, &s"stats")
 	; Include diagnostic count even when no file was readable.
-	&try @json.field.unsigned(&~out, &s"diagnostics", ~stats.diagnostics)
+	&try @json.field.unsigned(&~out, &s"diagnostics", ~stats/diagnostics)
 	; The file and line counts refer to registered sources.
 	&try @json.field.object(&~out, &s"sources")
 	; Count each registered source once.
-	&try @json.field.unsigned(&~out, &s"files", ~stats.files)
+	&try @json.field.unsigned(&~out, &s"files", ~stats/files)
 	; Source bytes exclude data-only inputs.
-	&try @json.field.unsigned(&~out, &s"bytes", ~stats.bytes)
+	&try @json.field.unsigned(&~out, &s"bytes", ~stats/bytes)
 	; Line totals include a final empty line after LF.
-	&try @json.field.unsigned(&~out, &s"lines", ~stats.lines)
+	&try @json.field.unsigned(&~out, &s"lines", ~stats/lines)
 	; Count ordered spans after removing include directives.
-	&try @json.field.unsigned(&~out, &s"fragments", ~stats.fragments)
+	&try @json.field.unsigned(&~out, &s"fragments", ~stats/fragments)
 	~bytes: i64 = 0
 	~embedded: i64 = 0
 	~i: i64 = 0
 	; Each input contributes once regardless of how it was requested.
-	&while icmp ult i64 ~i, ~ctx.inputs.len {
-		~bytes = add i64 ~bytes, ~ctx.inputs.data[~i].bytes.len
+	&while icmp ult i64 ~i, ~ctx/inputs/len {
+		~bytes = add i64 ~bytes, ~ctx/inputs/data[~i]/bytes/len
 		; A shared snapshot contributes to both role totals.
-		&if ~ctx.inputs.data[~i].embedded {
-			~embedded = add i64 ~embedded, ~ctx.inputs.data[~i].bytes.len
+		&if ~ctx/inputs/data[~i]/embedded {
+			~embedded = add i64 ~embedded, ~ctx/inputs/data[~i]/bytes/len
 		}
 		~i = add i64 ~i, 1
 	}
 	; Input totals can include snapshots without a source ID.
 	&try @json.field.unsigned(&~out, &s"input_bytes", ~bytes)
 	; Preserve source-only reports while counting even a sole empty asset.
-	&if icmp ne i64 ~ctx.inputs.embeds.len, 0 {
+	&if icmp ne i64 ~ctx/inputs/embeds/len, 0 {
 		; Count each embedded snapshot only once across representations.
 		&try @json.field.unsigned(&~out, &s"embedded_bytes", ~embedded)
 	}
@@ -273,77 +273,77 @@ define private i1 @machine.stats(&ref %Json ~out, &ref %Context ~ctx, &ref %Snap
 	; Count the available declaration prefix even on failure.
 	&try @json.field.object(&~out, &s"declarations")
 	; The total includes declarations collected before an error.
-	&try @json.field.unsigned(&~out, &s"total", ~stats.declarations)
+	&try @json.field.unsigned(&~out, &s"total", ~stats/declarations)
 	; Raw LLVM items pass through without interface lowering.
-	&try @json.field.unsigned(&~out, &s"raw", ~stats.kinds[&Decl.Raw])
+	&try @json.field.unsigned(&~out, &s"raw", ~stats/kinds[&Decl::Raw])
 	; Count both declarations and definitions of functions.
-	&try @json.field.unsigned(&~out, &s"functions", ~stats.kinds[&Decl.Function])
+	&try @json.field.unsigned(&~out, &s"functions", ~stats/kinds[&Decl::Function])
 	; Type records have their own declaration kind.
-	&try @json.field.unsigned(&~out, &s"types", ~stats.kinds[&Decl.Type])
+	&try @json.field.unsigned(&~out, &s"types", ~stats/kinds[&Decl::Type])
 	; Global initializers are distinct from function bodies.
-	&try @json.field.unsigned(&~out, &s"globals", ~stats.kinds[&Decl.Global])
+	&try @json.field.unsigned(&~out, &s"globals", ~stats/kinds[&Decl::Global])
 	; Count standalone constants separately from enum members.
-	&try @json.field.unsigned(&~out, &s"constants", ~stats.kinds[&Decl.Constant])
+	&try @json.field.unsigned(&~out, &s"constants", ~stats/kinds[&Decl::Constant])
 	; Count enum declarations as groups.
-	&try @json.field.unsigned(&~out, &s"enums", ~stats.kinds[&Decl.Enum])
+	&try @json.field.unsigned(&~out, &s"enums", ~stats/kinds[&Decl::Enum])
 	; Only definitions can contribute committed function records.
-	&try @json.field.unsigned(&~out, &s"definitions", ~stats.definitions)
+	&try @json.field.unsigned(&~out, &s"definitions", ~stats/definitions)
 	; Include parameter lists from external declarations too.
-	&try @json.field.unsigned(&~out, &s"parameters", ~stats.parameters)
+	&try @json.field.unsigned(&~out, &s"parameters", ~stats/parameters)
 	; An enum can publish several individual symbols.
-	&try @json.field.unsigned(&~out, &s"symbols", ~stats.symbols)
+	&try @json.field.unsigned(&~out, &s"symbols", ~stats/symbols)
 	; End the module inventory.
 	&try @json.end_object(&~out)
 	; Inspection never creates an emitter.
-	&if ~e.present {
+	&if ~e/present {
 		; Aggregate emission and committed records use the same counters.
 		&try @machine.expansion(&~out, &~e)
 	}
 	; Keep capacity distinct from used bytes.
 	&try @json.field.object(&~out, &s"memory")
 	; Index entries count occupied slots.
-	&try @json.field.unsigned(&~out, &s"entries", ~stats.entries)
+	&try @json.field.unsigned(&~out, &s"entries", ~stats/entries)
 	; Capacity includes vacant slots.
-	&try @json.field.unsigned(&~out, &s"slots", ~stats.slots)
+	&try @json.field.unsigned(&~out, &s"slots", ~stats/slots)
 	; Permanent allocations include source-backed interfaces.
-	&try @machine.arena(&~out, &s"permanent", &~stats.permanent)
+	&try @machine.arena(&~out, &s"permanent", &~stats/permanent)
 	; Diagnostic storage is tracked separately.
-	&try @machine.arena(&~out, &s"messages", &~stats.messages)
+	&try @machine.arena(&~out, &s"messages", &~stats/messages)
 	; Peak worker storage is meaningful even on rollback.
-	&if ~e.present {
+	&if ~e/present {
 		; Include the high-water mark of failed workers.
-		&try @json.field.unsigned(&~out, &s"peak_used", ~e.peak_used)
+		&try @json.field.unsigned(&~out, &s"peak_used", ~e/peak_used)
 		; Reserved and used maxima can belong to different workers.
-		&try @json.field.unsigned(&~out, &s"peak_reserved", ~e.peak_reserved)
+		&try @json.field.unsigned(&~out, &s"peak_reserved", ~e/peak_reserved)
 		; Scratch storage is separate from arena reservation.
-		&try @json.field.unsigned(&~out, &s"peak_scratch", ~e.peak_scratch)
+		&try @json.field.unsigned(&~out, &s"peak_scratch", ~e/peak_scratch)
 	}
 	; Finish memory before the phase list.
 	&try @json.end_object(&~out)
 	; Each measured interval uses integral nanoseconds.
 	&try @json.field.object(&~out, &s"timing_ns")
 	; Omit skipped load timing while retaining measured zero.
-	&try @machine.duration(&~out, &s"load", &~time.load)
+	&try @machine.duration(&~out, &s"load", &~time/load)
 	; Omit skipped collect timing while retaining measured zero.
-	&try @machine.duration(&~out, &s"collect", &~time.collect)
+	&try @machine.duration(&~out, &s"collect", &~time/collect)
 	; Omit skipped resolve timing while retaining measured zero.
-	&try @machine.duration(&~out, &s"resolve", &~time.resolve)
+	&try @machine.duration(&~out, &s"resolve", &~time/resolve)
 	; Omit skipped inspect timing while retaining measured zero.
-	&try @machine.duration(&~out, &s"inspect", &~time.inspect)
+	&try @machine.duration(&~out, &s"inspect", &~time/inspect)
 	; Omit skipped expand timing while retaining measured zero.
-	&try @machine.duration(&~out, &s"expand", &~time.expand)
+	&try @machine.duration(&~out, &s"expand", &~time/expand)
 	; Omit skipped assemble timing while retaining measured zero.
-	&try @machine.duration(&~out, &s"assemble", &~time.assemble)
+	&try @machine.duration(&~out, &s"assemble", &~time/assemble)
 	; Direct bitcode builds never sample optimization.
-	&try @machine.duration(&~out, &s"optimize", &~time.optimize)
+	&try @machine.duration(&~out, &s"optimize", &~time/optimize)
 	; Host assembly and objects share a single code generation phase.
-	&try @machine.duration(&~out, &s"codegen", &~time.codegen)
+	&try @machine.duration(&~out, &s"codegen", &~time/codegen)
 	; Only executable builds attempt a separate link.
-	&try @machine.duration(&~out, &s"link", &~time.link)
+	&try @machine.duration(&~out, &s"link", &~time/link)
 	; Omit skipped publish timing while retaining measured zero.
-	&try @machine.duration(&~out, &s"publish", &~time.publish)
+	&try @machine.duration(&~out, &s"publish", &~time/publish)
 	; Omit skipped total timing while retaining measured zero.
-	&try @machine.duration(&~out, &s"total", &~time.total)
+	&try @machine.duration(&~out, &s"total", &~time/total)
 	; End phase timings before closing aggregate statistics.
 	&try @json.end_object(&~out)
 	&ret @json.end_object(&~out)
@@ -354,58 +354,58 @@ define private i1 @machine.function(&ref %Json ~out, &ref %Sources ~files, &ref 
 	; Structural fields never depend on worker timing.
 	&try @json.object(&~out)
 	; Use the declared spelling, including the LLVM sigil.
-	&try @json.field.string(&~out, &s"name", ~row.name)
+	&try @json.field.string(&~out, &s"name", ~row/name)
 	; Resolve the function name span while the line index remains live.
-	&try @diagnostic.json.location(&~out, &~files, ~row.site)
+	&try @diagnostic.json.location(&~out, &~files, ~row/site)
 	; Measure the signature as written into the entry section.
-	&try @json.field.unsigned(&~out, &s"header", ~row.header)
+	&try @json.field.unsigned(&~out, &s"header", ~row/header)
 	; Retain allocation bytes even when no setup code was needed.
-	&try @json.field.unsigned(&~out, &s"allocations", ~row.allocations)
+	&try @json.field.unsigned(&~out, &s"allocations", ~row/allocations)
 	; Keep parameter setup distinct from generated allocations.
-	&try @json.field.unsigned(&~out, &s"prologue", ~row.prologue)
+	&try @json.field.unsigned(&~out, &s"prologue", ~row/prologue)
 	; Body bytes exclude the other three contiguous sections.
-	&try @json.field.unsigned(&~out, &s"body", ~row.body)
+	&try @json.field.unsigned(&~out, &s"body", ~row/body)
 	; Deferred literal storage lives outside this definition.
-	&try @json.field.unsigned(&~out, &s"literal_bytes", ~row.literal_bytes)
+	&try @json.field.unsigned(&~out, &s"literal_bytes", ~row/literal_bytes)
 	; Expose the worker's final temporary cursor.
-	&try @json.field.unsigned(&~out, &s"temporaries", ~row.temporaries)
+	&try @json.field.unsigned(&~out, &s"temporaries", ~row/temporaries)
 	; Expose the worker's final label cursor.
-	&try @json.field.unsigned(&~out, &s"labels", ~row.labels)
+	&try @json.field.unsigned(&~out, &s"labels", ~row/labels)
 	&ret @json.end_object(&~out)
 }
 
 ; Complete a separate versioned document without touching stdout or its diagnostic flag.
 define internal i1 @machine.render(&ref %Json ~out, &ref %Context ~ctx, i1 %success) {
-	&ref ~run: %RunReport = &~ctx.report
+	&ref ~run: %RunReport = &~ctx/report
 	; Refuse a partial record list if collection ran out of storage.
-	&if ~run.failed { &ret false }
+	&if ~run/failed { &ret false }
 	; Begin the versioned envelope.
 	&try @json.object(&~out)
 	; Version one covers the four native source commands.
 	&try @json.field.unsigned(&~out, &s"version", 1)
 	; Preserve the command and source spellings supplied by the caller.
-	&try @json.field.string(&~out, &s"command", @machine.string(~run.command))
+	&try @json.field.string(&~out, &s"command", @machine.string(~run/command))
 	; Input inventory paths are canonical, unlike this requested root.
-	&try @json.field.string(&~out, &s"source", @machine.string(~run.source))
+	&try @json.field.string(&~out, &s"source", @machine.string(~run/source))
 	; Build records the derived destination even without an explicit path.
-	&if icmp ne ptr ~run.output, null {
+	&if icmp ne ptr ~run/output, null {
 		; Retain the requested destination even when publication fails.
-		&try @json.field.string(&~out, &s"output", @machine.string(~run.output))
+		&try @json.field.string(&~out, &s"output", @machine.string(~run/output))
 	}
 	; Distinguish the existing bitcode and textual emitters.
-	&if icmp eq i32 &(@strcmp(~run.command, &"build")), 0 {
+	&if icmp eq i32 &(@strcmp(~run/command, &"build")), 0 {
 		; The plan can be valid even when a later stage is unavailable.
-		&try @json.field.string(&~out, &s"emit", ~run.plan.emit)
+		&try @json.field.string(&~out, &s"emit", ~run/plan/emit)
 		; Use the optimization spelling without its command-line dash.
-		&try @json.field.string(&~out, &s"optimization", ~run.plan.optimization)
-	} &elif icmp eq i32 &(@strcmp(~run.command, &"expand")), 0 {
+		&try @json.field.string(&~out, &s"optimization", ~run/plan/optimization)
+	} &elif icmp eq i32 &(@strcmp(~run/command, &"expand")), 0 {
 		; Expansion can stream its output without an explicit path.
 		&try @json.field.string(&~out, &s"emit", &s"ll")
 	}
 	; Only retained directories have live paths when this report is rendered.
-	&ref ~space: %Workspace = &~run.workspace
+	&ref ~space: %Workspace = &~run/workspace
 	; The same report can live in two directories, including after an early failure.
-	&if ~space.created {
+	&if ~space/created {
 		%base = @realpath(&".", null)
 		; Never guess how to resolve relative paths if the working directory disappeared.
 		&try icmp ne ptr %base, null
@@ -414,37 +414,37 @@ define internal i1 @machine.render(&ref %Json ~out, &ref %Context ~ctx, i1 %succ
 		; Release the resolved path before propagating a rendering failure.
 		&try %recorded
 		; Artifact paths use the same working directory as the output spelling.
-		&try @json.field.string(&~out, &s"workspace", @buffer.view(&~space.directory))
+		&try @json.field.string(&~out, &s"workspace", @buffer.view(&~space/directory))
 		; Record only artifacts actually produced, even after early failure.
 		&try @json.field.object(&~out, &s"artifacts")
 		; Failed writes retain their explicit partial suffix.
-		&if icmp ne ptr ~space.expanded.owned, null {
+		&if icmp ne ptr ~space/expanded/owned, null {
 			; The saved expansion is independent of assembler input redirection.
-			&try @json.field.string(&~out, &s"expanded", @machine.string(~space.expanded.owned))
+			&try @json.field.string(&~out, &s"expanded", @machine.string(~space/expanded/owned))
 		}
 		; Assembly stays private when Clang consumes it.
-		&if icmp ne ptr ~space.assembled.owned, null {
+		&if icmp ne ptr ~space/assembled/owned, null {
 			; The retained name distinguishes complete and partial assembly.
-			&try @json.field.string(&~out, &s"assembled", @machine.string(~space.assembled.owned))
-		} &elif ~space.published {
+			&try @json.field.string(&~out, &s"assembled", @machine.string(~space/assembled/owned))
+		} &elif ~space/published {
 			; Direct publication consumes the assembly name.
-			&try @json.field.string(&~out, &s"assembled", @machine.string(~run.output))
+			&try @json.field.string(&~out, &s"assembled", @machine.string(~run/output))
 		}
 		; A failed compilation or rename keeps its private path.
-		&if icmp ne ptr ~space.compiled.owned, null {
+		&if icmp ne ptr ~space/compiled/owned, null {
 			; Report the actual retained file even on failure.
-			&try @json.field.string(&~out, ~space.product, @machine.string(~space.compiled.owned))
-		} &elif and i1 ~space.published, &(icmp ne i64 ~run.compile.count, 0) {
+			&try @json.field.string(&~out, ~space/product, @machine.string(~space/compiled/owned))
+		} &elif and i1 ~space/published, &(icmp ne i64 ~run/compile/count, 0) {
 			; Successful publication moves the Clang result.
-			&try @json.field.string(&~out, ~space.product, @machine.string(~run.output))
+			&try @json.field.string(&~out, ~space/product, @machine.string(~run/output))
 		}
 		; A linker may remove its output on rejection.
-		&if icmp ne ptr ~space.linked.owned, null {
+		&if icmp ne ptr ~space/linked/owned, null {
 			; Preserve the partial or complete path on failure.
-			&try @json.field.string(&~out, &s"executable", @machine.string(~space.linked.owned))
-		} &elif and i1 ~space.published, &(icmp ne i64 ~run.link.count, 0) {
+			&try @json.field.string(&~out, &s"executable", @machine.string(~space/linked/owned))
+		} &elif and i1 ~space/published, &(icmp ne i64 ~run/link/count, 0) {
 			; Successful publication moves only the executable.
-			&try @json.field.string(&~out, &s"executable", @machine.string(~run.output))
+			&try @json.field.string(&~out, &s"executable", @machine.string(~run/output))
 		}
 		; Close the artifact map independently of the command envelope.
 		&try @json.end_object(&~out)
@@ -452,23 +452,23 @@ define internal i1 @machine.render(&ref %Json ~out, &ref %Context ~ctx, i1 %succ
 	; Attribute the operation failure before any report I/O.
 	&if !%success {
 		; A successful operation omits this field entirely.
-		&try @json.field.string(&~out, &s"failed_stage", ~run.stage)
+		&try @json.field.string(&~out, &s"failed_stage", ~run/stage)
 	}
 	; Reuse success and diagnostics without duplicating the inspection inventory.
-	&try @diagnostics.json(&~out, &~ctx.sources, &~ctx.diagnostics, %success)
+	&try @diagnostics.json(&~out, &~ctx/sources, &~ctx/diagnostics, %success)
 	; Partial loads retain their published prefix.
 	&try @machine.inputs(&~out, &~ctx)
 	; Non-linking products need the same ordered requirements for downstream use.
 	&try @machine.requirements(&~out, &~ctx)
 	; Explicit objects and archives have paths only, separate from hashed inputs.
-	&if icmp ne i64 ~run.plan.files.len, 0 {
+	&if icmp ne i64 ~run/plan/files/len, 0 {
 		; Report distinct canonical paths in first argument order.
 		&try @json.field.array(&~out, &s"link_inputs")
 		~pathIndex: i64 = 0
 		; Repeated arguments are still visible in the actual link argv.
-		&while icmp ult i64 ~pathIndex, ~run.plan.files.len {
+		&while icmp ult i64 ~pathIndex, ~run/plan/files/len {
 			; The linker alone reads each payload.
-			&try @json.string(&~out, ~run.plan.files.data[~pathIndex])
+			&try @json.string(&~out, ~run/plan/files/data[~pathIndex])
 			~pathIndex = add i64 ~pathIndex, 1
 		}
 		; End path-only inputs before the invocation records.
@@ -477,22 +477,22 @@ define internal i1 @machine.render(&ref %Json ~out, &ref %Context ~ctx, i1 %succ
 	; No attempted process is represented by an empty array.
 	&try @json.field.array(&~out, &s"invocations")
 	; Only the actual process boundary records an invocation.
-	&if icmp ne i64 ~run.assemble.count, 0 {
+	&if icmp ne i64 ~run/assemble/count, 0 {
 		%cwd = @realpath(&".", null)
-		~ok: i1 = @machine.tool(&~out, &~run.assemble, &~ctx.timing.assemble, %cwd)
+		~ok: i1 = @machine.tool(&~out, &~run/assemble, &~ctx/timing/assemble, %cwd)
 		; An assembler rejection precludes a second invocation.
-		&if and i1 ~ok, &(icmp ne i64 ~run.compile.count, 0) {
+		&if and i1 ~ok, &(icmp ne i64 ~run/compile/count, 0) {
 			; Use the same sample as the selected compilation stage.
-			&if @str.equal(~run.compile.stage, &s"codegen") {
-				~ok = @machine.tool(&~out, &~run.compile, &~ctx.timing.codegen, %cwd)
+			&if @str.equal(~run/compile/stage, &s"codegen") {
+				~ok = @machine.tool(&~out, &~run/compile, &~ctx/timing/codegen, %cwd)
 			} &else {
 				; LLVM emission has its own phase even for unoptimized text.
-				~ok = @machine.tool(&~out, &~run.compile, &~ctx.timing.optimize, %cwd)
+				~ok = @machine.tool(&~out, &~run/compile, &~ctx/timing/optimize, %cwd)
 			}
 		}
 		; Emit the linker only when it was actually attempted.
-		&if and i1 ~ok, &(icmp ne i64 ~run.link.count, 0) {
-			~ok = @machine.tool(&~out, &~run.link, &~ctx.timing.link, %cwd)
+		&if and i1 ~ok, &(icmp ne i64 ~run/link/count, 0) {
+			~ok = @machine.tool(&~out, &~run/link, &~ctx/timing/link, %cwd)
 		}
 		@free(%cwd)
 		; Release the directory even if JSON construction failed.
@@ -501,16 +501,16 @@ define internal i1 @machine.render(&ref %Json ~out, &ref %Context ~ctx, i1 %succ
 	; End ordered tool metadata before command totals.
 	&try @json.end_array(&~out)
 	; The human and JSON views share one frozen snapshot.
-	&try @machine.stats(&~out, &~ctx, ~ctx.snapshot)
+	&try @machine.stats(&~out, &~ctx, ~ctx/snapshot)
 	; A failed expansion can still have committed workers.
-	&if ~ctx.snapshot[].emission.present {
+	&if ~ctx/snapshot[]/emission/present {
 		; Preserve commit order and omit rolled-back definitions.
 		&try @json.field.array(&~out, &s"functions")
 		~i: i64 = 0
 		; All name and location views remain valid until context cleanup.
-		&while icmp ult i64 ~i, ~run.len {
+		&while icmp ult i64 ~i, ~run/len {
 			; Never emit a truncated record.
-			&try @machine.function(&~out, &~ctx.sources, &~run.data[~i])
+			&try @machine.function(&~out, &~ctx/sources, &~run/data[~i])
 			~i = add i64 ~i, 1
 		}
 		; Empty expansions still carry an empty array.

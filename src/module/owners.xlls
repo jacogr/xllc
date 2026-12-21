@@ -20,15 +20,15 @@
 
 ; Match whole owner slots only. Field addresses and borrowed operands remain usable.
 define internal ptr(%Owner) @owner.find(&ref %FunctionEmitter ~work, %Str %address) {
-	~entry: ptr(%Cleanup) = ~work.cleanup
+	~entry: ptr(%Cleanup) = ~work/cleanup
 	; Descriptors live in the arena even when the binding table moves.
 	&while icmp ne ptr ~entry, null {
 		; An explicit defer carries no ownership obligation.
-		&if icmp ne ptr ~entry[].owner, null {
+		&if icmp ne ptr ~entry[]/owner, null {
 			; Entry allocas have distinct generated names.
-			&if @str.equal(~entry[].owner[].object.address, %address) { &ret ~entry[].owner }
+			&if @str.equal(~entry[]/owner[]/object/address, %address) { &ret ~entry[]/owner }
 		}
-		~entry = ~entry[].next
+		~entry = ~entry[]/next
 	}
 	&ret null
 }
@@ -39,72 +39,72 @@ define internal i1 @owner.copy(&ref %FunctionEmitter ~work, %Str %address, %Span
 	; Untracked storage preserves ordinary shallow-copy semantics.
 	&if icmp eq ptr ~owner, null { &ret true }
 	; Move normalization admitted exactly this binding.
-	&if icmp eq ptr ~owner, ~work.moving { &ret true }
-	&ret @flow.error(&~work, %site, ~owner[].call.site, &s"owner established here", &s"owned_copy", &s"cannot copy a live owner", &s"borrow its address with &in or &ref or construct an independent value")
+	&if icmp eq ptr ~owner, ~work/moving { &ret true }
+	&ret @flow.error(&~work, %site, ~owner[]/call/site, &s"owner established here", &s"owned_copy", &s"cannot copy a live owner", &s"borrow its address with &in or &ref or construct an independent value")
 }
 
 ; Check the actual receiver and infer the physical destructor's layout operands.
 define private i1 @owner.prepare(&ref %FunctionEmitter ~work, &ref %Type ~typ, &ref %ResolvedCall ~call) {
-	~call.name = ~work.inputs.module[].data[~call.fn[].decl].name
-	~call.env.scope = ~call.fn[].generics
+	~call/name = ~work/inputs/module[]/data[~call/fn[]/decl]/name
+	~call/env/scope = ~call/fn[]/generics
 	; Only a generic implementation needs hidden layout and constraint operands.
-	&if icmp ne ptr ~call.env.scope, null {
+	&if icmp ne ptr ~call/env/scope, null {
 		; Allocate the same substitution slots as an ordinary inferred call.
-		&try @call.environment(&~work, &~call.env, ~call.site)
-		%actual = @type.address(&~work.arena, &~typ, ~call.site, false)
+		&try @call.environment(&~work, &~call/env, ~call/site)
+		%actual = @type.address(&~work/arena, &~typ, ~call/site, false)
 		; Match the synthetic writable borrow against the sole parameter.
 		&try icmp ne ptr %actual, null
 		; A matched generic pattern must also permit this writable borrow.
-		&if !@type.accept(~call.fn[].args[].expected, %actual, ~call.env.scope, ~call.env.args, ~call.site, false) {
-			&ret @resolve.conflict(~work.inputs.diagnostics, ~call.site, ~call.fn[].args[].span, &s"invalid_reference_argument", &s"incompatible destroy receiver", &s"preserve the applied receiver type in the implementation")
+		&if !@type.accept(~call/fn[]/args[]/expected, %actual, ~call/env/scope, ~call/env/args, ~call/site, false) {
+			&ret @resolve.conflict(~work/inputs/diagnostics, ~call/site, ~call/fn[]/args[]/span, &s"invalid_reference_argument", &s"incompatible destroy receiver", &s"preserve the applied receiver type in the implementation")
 		}
-		&ret @evidence.complete(&~work, &~call.env)
+		&ret @evidence.complete(&~work, &~call/env)
 	}
 	; An unparameterized target must preserve nested access like its adapter.
-	&ret @dispatch.access(&~work, @type.canonical(&~call.fn[].args[].typ), &~typ, ~call.site, ~call.fn[].args[].span)
+	&ret @dispatch.access(&~work, @type.canonical(&~call/fn[]/args[]/typ), &~typ, ~call/site, ~call/fn[]/args[]/span)
 }
 
 ; Resolve a concrete role without treating an unrelated method name as ownership.
 define private i1 @owner.concrete(&ref %FunctionEmitter ~work, &ref %Type ~typ, &ref %ResolvedCall ~call) {
-	&ref ~module: %Module = ~work.inputs.module
+	&ref ~module: %Module = ~work/inputs/module
 	; Pointer annotations never grant responsibility for the pointee.
-	&if icmp eq i32 ~typ.kind, &Type.Named {
+	&if icmp eq i32 ~typ/kind, &Type::Named {
 		; Direct builtin registrations work even without a trait declaration.
-		&try @builtin.find(&~module, &~typ, &~call.fn)
+		&try @builtin.find(&~module, &~typ, &~call/fn)
 		; A builtin declares its constraints directly on the target.
-		&if icmp ne ptr ~call.fn, null { &ret @owner.prepare(&~work, &~typ, &~call) }
-		~pending: ptr(%Impl) = ~module.implementations
+		&if icmp ne ptr ~call/fn, null { &ret @owner.prepare(&~work, &~typ, &~call) }
+		~pending: ptr(%Impl) = ~module/implementations
 		; An explicit association can supply the role without a builtin on its target.
 		&while icmp ne ptr ~pending, null {
 			&ref ~impl: %Impl = ~pending
-			~pending = ~impl.next
+			~pending = ~impl/next
 			; Skip implementations lacking the designated role.
-			&if !~impl.trait[].destroy { &continue }
+			&if !~impl/trait[]/destroy { &continue }
 			~match: i1
 			; Keep caller variables rigid while matching the implementation pattern.
-			&try @pattern.compare(~impl.owner, ~impl.scope, &~typ, null, false, &~match)
+			&try @pattern.compare(~impl/owner, ~impl/scope, &~typ, null, false, &~match)
 			; Other receiver patterns impose no constraints on this owner.
 			&if !~match { &continue }
-			%target = ~impl.slots[].target
+			%target = ~impl/slots[]/target
 			; Resolve layouts once using the target's positional binder order.
-			&if icmp eq ptr ~call.fn, null {
-				~call.fn = %target
+			&if icmp eq ptr ~call/fn, null {
+				~call/fn = %target
 				; Prepare the direct call independently of association-only bounds.
 				&try @owner.prepare(&~work, &~typ, &~call)
-			} &elif icmp ne ptr ~call.fn, %target {
+			} &elif icmp ne ptr ~call/fn, %target {
 				; Nominally different traits must not choose conflicting destructors.
-				&ret @diagnostics.error(~work.inputs.diagnostics, ~call.site, &s"ambiguous_destroy", &s"multiple destroy implementations", &s"provide one destroy operation for this type")
+				&ret @diagnostics.error(~work/inputs/diagnostics, ~call/site, &s"ambiguous_destroy", &s"multiple destroy implementations", &s"provide one destroy operation for this type")
 			}
 			; Every association constraint must hold even for an unused method bound.
-			&if icmp ne ptr ~impl.scope, null {
+			&if icmp ne ptr ~impl/scope, null {
 				; Implementation validation guarantees positional binder correspondence.
-				&try @dispatch.bounds(&~work, ~impl.scope, ~call.env.args, false)
+				&try @dispatch.bounds(&~work, ~impl/scope, ~call/env/args, false)
 			}
 		}
 	}
 	; Never infer ownership from a conventional symbol alone.
-	&if icmp eq ptr ~call.fn, null {
-		&ret @diagnostics.error(~work.inputs.diagnostics, ~call.site, &s"missing_destroy", &s"owned binding requires a destroy operation", &s"register &builtin destroy for the object type or use an ordinary binding")
+	&if icmp eq ptr ~call/fn, null {
+		&ret @diagnostics.error(~work/inputs/diagnostics, ~call/site, &s"missing_destroy", &s"owned binding requires a destroy operation", &s"register &builtin destroy for the object type or use an ordinary binding")
 	}
 	&ret true
 }
@@ -116,58 +116,58 @@ define internal i1 @owner.activate(&ref %FunctionEmitter ~work, %Span %site, %St
 
 ; Provisional parameters participate in validation while the caller owns cleanup.
 define internal i1 @owner.register(&ref %FunctionEmitter ~work, %Span %site, %Storage ~object, i1 %provisional) {
-	~owner: ptr(%Owner) = @arena.alloc(&~work.arena, 1, &sizeof(%Owner))
+	~owner: ptr(%Owner) = @arena.alloc(&~work/arena, 1, &sizeof(%Owner))
 	; Keep the address independent of the resizable mutable binding table.
 	&try icmp ne ptr ~owner, null
 	~owner[] = zeroinitializer
-	~owner[].object = ~object
-	~owner[].provisional = %provisional
-	&ref ~call: %ResolvedCall = &~owner[].call
-	~call.site = %site
-	&ref ~typ: %Type = @type.canonical(~object.type)
+	~owner[]/object = ~object
+	~owner[]/provisional = %provisional
+	&ref ~call: %ResolvedCall = &~owner[]/call
+	~call/site = %site
+	&ref ~typ: %Type = @type.canonical(~object/type)
 	; A rigid variable needs its own declared destroy capability.
-	&if icmp eq i32 ~typ.kind, &Type.Variable {
-		~call.receiver.operation = %site
+	&if icmp eq i32 ~typ/kind, &Type::Variable {
+		~call/receiver/operation = %site
 		; Use the bound slot with its original implementation table.
 		&try @dispatch.method(&~work, &~typ, &~call, &s"destroy", true)
 	} &else {
 		; Concrete types select a direct physical symbol.
 		&try @owner.concrete(&~work, &~typ, &~call)
 	}
-	~entry: ptr(%Cleanup) = @arena.alloc(&~work.arena, 1, &sizeof(%Cleanup))
+	~entry: ptr(%Cleanup) = @arena.alloc(&~work/arena, 1, &sizeof(%Cleanup))
 	; Use the ordinary defer chain and its existing lexical marks.
 	&try icmp ne ptr ~entry, null
 	~entry[] = zeroinitializer
-	~entry[].owner = ~owner
-	~entry[].op = %site
-	~entry[].next = ~work.cleanup
+	~entry[]/owner = ~owner
+	~entry[]/op = %site
+	~entry[]/next = ~work/cleanup
 	; Provisional snapshots have no competing runtime cleanup flag.
 	&if !%provisional {
 		; Hoist the flag, leaving activation on the actual acquisition edge.
-		&try @slot.active(&~work, %site, &~owner[].active)
+		&try @slot.active(&~work, %site, &~owner[]/active)
 		; Publish the new entry only after the activating store.
 		&try @owner.reactivate(&~work, ~owner, %site)
 	}
-	~work.cleanup = ~entry
+	~work/cleanup = ~entry
 	&ret true
 }
 
 ; Reactivation leaves the original lexical registration in place.
 define internal i1 @owner.reactivate(&ref %FunctionEmitter ~work, ptr(%Owner) ~owner, %Span %site) {
-	~owner[].state = zeroinitializer
-	~work.scratch.len = 0
+	~owner[]/state = zeroinitializer
+	~work/scratch/len = 0
 	; Each successful iteration activates its own newly initialized payload.
-	&try icmp eq i32 &(@fmt.write1(&~work.scratch, &s"\0A\09store i1 true, ptr {}\0A\09", ~owner[].active)), &Fmt.Ok
+	&try icmp eq i32 &(@fmt.write1(&~work/scratch, &s"\0A\09store i1 true, ptr {}\0A\09", ~owner[]/active)), &Fmt::Ok
 	; No failure path before this store sees the new entry.
-	&try @section.generated(&~work.body, @buffer.view(&~work.scratch), %site)
+	&try @section.generated(&~work/body, @buffer.view(&~work/scratch), %site)
 	&ret true
 }
 
 ; Each static exit tests its own path's bit and rejoins before older actions.
 define internal i1 @owner.destroy(&ref %FunctionEmitter ~work, &ref %Owner ~owner) {
 	; Rejection leaves the original resource in the caller.
-	&if ~owner.provisional { &ret true }
-	%site = ~owner.call.site
+	&if ~owner/provisional { &ret true }
+	%site = ~owner/call/site
 	~active: %Str
 	~drop: %Str
 	~next: %Str
@@ -177,20 +177,20 @@ define internal i1 @owner.destroy(&ref %FunctionEmitter ~work, &ref %Owner ~owne
 	&try @name.label(&~work, &~drop)
 	; Both edges continue through the remaining suffix.
 	&try @name.label(&~work, &~next)
-	~work.scratch.len = 0
+	~work/scratch/len = 0
 	; Read the flag at the actual exit, including break and continue.
-	&try icmp eq i32 &(@fmt.write2(&~work.scratch, &s"{} = load i1, ptr {}\0A\09", ~active, ~owner.active)), &Fmt.Ok
+	&try icmp eq i32 &(@fmt.write2(&~work/scratch, &s"{} = load i1, ptr {}\0A\09", ~active, ~owner/active)), &Fmt::Ok
 	; Map the test to the owner rather than the enclosing exit.
-	&try @section.generated(&~work.body, @buffer.view(&~work.scratch), %site)
+	&try @section.generated(&~work/body, @buffer.view(&~work/scratch), %site)
 	; Skip inactive owners independently of surrounding ordinary defers.
 	&try @block.branch(&~work, %site, %site, ~active, ~drop, ~next)
 	; The active block exclusively consumes this acquisition.
 	&try @block.label(&~work, ~drop, %site)
-	~work.scratch.len = 0
+	~work/scratch/len = 0
 	; Reset the entry before reuse on the next iteration.
-	&try icmp eq i32 &(@fmt.write1(&~work.scratch, &s"store i1 false, ptr {}\0A\09", ~owner.active)), &Fmt.Ok
+	&try icmp eq i32 &(@fmt.write1(&~work/scratch, &s"store i1 false, ptr {}\0A\09", ~owner/active)), &Fmt::Ok
 	; No caller-visible flag is passed to the destructor.
-	&try @section.generated(&~work.body, @buffer.view(&~work.scratch), %site)
+	&try @section.generated(&~work/body, @buffer.view(&~work/scratch), %site)
 	; Share layout, method-slot and context emission with explicit calls.
 	&try @call.destructor(&~work, &~owner)
 	; A destructor returns void and cannot propagate failure.

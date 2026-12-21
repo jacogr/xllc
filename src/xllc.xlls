@@ -11,15 +11,15 @@
 
 ; Render once after the command timer stops and attempt both destinations independently.
 define private i1 @reports.write(&ref %Context ~ctx, i1 %success) {
-	%explicit = icmp ne ptr ~ctx.report.path, null
-	%saved = and i1 ~ctx.report.workspace.save, ~ctx.report.workspace.created
+	%explicit = icmp ne ptr ~ctx/report/path, null
+	%saved = and i1 ~ctx/report/workspace/save, ~ctx/report/workspace/created
 	; An unavailable workspace without a sidecar has no report destination.
 	&if xor i1 &(or i1 %explicit, %saved), true { &ret true }
 	~out: %Json = zeroinitializer
 	~ok: i1 = @machine.render(&~out, &~ctx, %success)
 	; Neither destination may receive an incomplete document.
 	&if ~ok {
-		%bytes = @buffer.view(&~out.buffer)
+		%bytes = @buffer.view(&~out/buffer)
 		; Save the operation outcome even when the explicit report path is unsafe.
 		&if %saved { ~ok = @workspace.report(&~ctx, %bytes) }
 		; A private write failure must not suppress a valid external report.
@@ -38,19 +38,19 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	~snapshot: %Snapshot
 	%status = @cli.run(&~ctx, %argc, %argv, &~snapshot)
 	; Stop before human reporting or invocation cleanup.
-	&if icmp ne i32 ~ctx.timing.clock, 0 {
-		@timing.stop(~ctx.timing.clock, ~ctx.timing.start, &~ctx.timing.total)
+	&if icmp ne i32 ~ctx/timing/clock, 0 {
+		@timing.stop(~ctx/timing/clock, ~ctx/timing/start, &~ctx/timing/total)
 		@context.snapshot(&~ctx, &~snapshot)
 	}
 	~written: i1 = true
 	; Usage errors do not establish a validated report destination.
-	&if and i1 ~ctx.report.enabled, &(icmp ne i32 %status, &Status.Usage) {
+	&if and i1 ~ctx/report/enabled, &(icmp ne i32 %status, &Status.Usage) {
 		~written = @reports.write(&~ctx, &(icmp eq i32 %status, &Status.Success))
 	}
 	%result = @context.finish(&~ctx, %status)
 	; Timing and snapshot numbers remain valid after context cleanup.
-	&if and i1 ~ctx.human, &(icmp ne i32 ~ctx.timing.clock, 0) {
-		@stats.print(&~ctx.timing)
+	&if and i1 ~ctx/human, &(icmp ne i32 ~ctx/timing/clock, 0) {
+		@stats.print(&~ctx/timing)
 		@stats.counts(&~snapshot)
 	}
 	; CLI misuse retains its distinct exit status after shared reporting.

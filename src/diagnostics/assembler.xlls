@@ -6,10 +6,10 @@
 &include "diagnostic.xlls"
 
 ; Consume only complete prefixes. A failed alternative leaves the cursor unchanged.
-define private i1 @asdiag.take(&unpack %Str %text, &ref i64 ~pos, &unpack %Str %prefix) {
+define private i1 @asdiag.take(%Str %text, &ref i64 ~pos, %Str %prefix) {
 	; Bound the addition before forming a slice of untrusted stderr.
-	&try icmp ule i64 %prefix.len, &(sub i64 %text.len, ~pos)
-	%end = add i64 ~pos, %prefix.len
+	&try icmp ule i64 %prefix/len, &(sub i64 %text/len, ~pos)
+	%end = add i64 ~pos, %prefix/len
 	; Do not accept substrings embedded in unrelated verifier text.
 	&try @str.equal(@str.slice(%text, ~pos, %end), %prefix)
 	~pos = %end
@@ -17,11 +17,11 @@ define private i1 @asdiag.take(&unpack %Str %text, &ref i64 ~pos, &unpack %Str %
 }
 
 ; Parse one positive decimal coordinate terminated by a colon.
-define private i1 @asdiag.number(&unpack %Str %text, &ref i64 ~pos, &ref i64 ~value) {
+define private i1 @asdiag.number(%Str %text, &ref i64 ~pos, &ref i64 ~value) {
 	~value = 0
 	; Stop at the first non-digit, even if a later substring looks valid.
-	&while icmp ult i64 ~pos, %text.len {
-		~byte: i8 = %text.data[~pos]
+	&while icmp ult i64 ~pos, %text/len {
+		~byte: i8 = %text/data[~pos]
 		~pos = add i64 ~pos, 1
 		; Zero is outside LLVM's one-based coordinate system.
 		&if icmp eq i8 ~byte, ':' { &ret icmp ne i64 ~value, 0 }
@@ -59,23 +59,23 @@ define private i1 @asdiag.position(%Str %text, %Str %tool, &ref i64 ~line, &ref 
 ; Bound columns to one physical line. LF is its final byte and EOF has no run.
 define private i32 @asdiag.lookup(&ref %Section ~ir, &ref %Source ~index, i64 %line, i64 %column, &ref %Span ~site) {
 	; The temporary descriptor borrows the final IR, including deferred globals.
-	&if !@source.index(&~index) { &ret &Mapping.Synthetic }
+	&if !@source.index(&~index) { &ret &Mapping::Synthetic }
 	; A line beyond EOF must never index the starts array.
-	&if icmp ugt i64 %line, ~index.lines { &ret &Mapping.Synthetic }
-	~start: i64 = ~index.starts[&(sub i64 %line, 1)]
-	~end: i64 = ~index.bytes.len
+	&if icmp ugt i64 %line, ~index/lines { &ret &Mapping::Synthetic }
+	~start: i64 = ~index/starts[&(sub i64 %line, 1)]
+	~end: i64 = ~index/bytes/len
 	; Nonfinal lines end just before the next start.
-	&if icmp ult i64 %line, ~index.lines { ~end = ~index.starts[%line] }
+	&if icmp ult i64 %line, ~index/lines { ~end = ~index/starts[%line] }
 	; Check before adding to prevent crossing into another run or wrapping.
-	&if icmp ugt i64 %column, &(sub i64 ~end, ~start) { &ret &Mapping.Synthetic }
+	&if icmp ugt i64 %column, &(sub i64 ~end, ~start) { &ret &Mapping::Synthetic }
 	; LLVM resets its column at a bare CR without advancing the LF-based line.
-	%cr = @str.find_byte(@str.slice(~index.bytes, ~start, ~end), '\0D')
+	%cr = @str.find_byte(@str.slice(~index/bytes, ~start, ~end), '\0D')
 	; Only a single trailing CR in CRLF leaves every column unambiguous.
 	&if icmp ne i64 %cr, -1 {
 		; The last indexed line has no terminating LF.
-		&if icmp eq i64 %line, ~index.lines { &ret &Mapping.Synthetic }
+		&if icmp eq i64 %line, ~index/lines { &ret &Mapping::Synthetic }
 		; An earlier CR makes positions on either side indistinguishable.
-		&if icmp ne i64 &(add i64 %cr, 2), &(sub i64 ~end, ~start) { &ret &Mapping.Synthetic }
+		&if icmp ne i64 &(add i64 %cr, 2), &(sub i64 ~end, ~start) { &ret &Mapping::Synthetic }
 	}
 	&ret @section.lookup(&~ir, &(add i64 ~start, &(sub i64 %column, 1)), &~site)
 }
@@ -85,24 +85,24 @@ define private void @asdiag.translate(&ref %Diagnostic ~item, &ref %Section ~ir,
 	~line: i64
 	~column: i64
 	; Never guess a source position from a verifier's instruction dump.
-	&if !@asdiag.position(~item.message, %tool, &~line, &~column) { &ret }
+	&if !@asdiag.position(~item/message, %tool, &~line, &~column) { &ret }
 	@diagnostic.integer(&~item, &s"ir_line", ~line)
 	@diagnostic.integer(&~item, &s"ir_column", ~column)
 	~index: %Source = zeroinitializer
-	~index.bytes = @buffer.view(&~ir.bytes)
-	%kind = @asdiag.lookup(&~ir, &~index, ~line, ~column, &~item.primary)
-	@free(~index.starts)
+	~index/bytes = @buffer.view(&~ir/bytes)
+	%kind = @asdiag.lookup(&~ir, &~index, ~line, ~column, &~item/primary)
+	@free(~index/starts)
 	; No exact source selection exists for padding or out-of-range positions.
-	&if icmp eq i32 %kind, &Mapping.Synthetic {
-		~item.code = &s"llvm_generated_ir"
-		~item.help = &s"location refers to generated IR without a source origin"
+	&if icmp eq i32 %kind, &Mapping::Synthetic {
+		~item/code = &s"llvm_generated_ir"
+		~item/help = &s"location refers to generated IR without a source origin"
 		@diagnostic.string(&~item, &s"origin", &s"synthetic")
 		&ret
 	}
-	~item.unlocated = false
+	~item/unlocated = false
 	; Generated instructions select the entire originating expression.
-	&if icmp eq i32 %kind, &Mapping.Generated {
-		~item.help = &s"inspect the generated IR for this source expression"
+	&if icmp eq i32 %kind, &Mapping::Generated {
+		~item/help = &s"inspect the generated IR for this source expression"
 		@diagnostic.string(&~item, &s"origin", &s"generated")
 	} &else {
 		; A copied byte identifies its own source offset.
@@ -129,50 +129,50 @@ define private i1 @asdiag.detail(&ref %Buffer ~detail, %Str %tool, %Str %reason,
 ; Copy the captured bytes and facts into diagnostic storage before releasing the process.
 define internal void @asdiag.report(&ref %Diagnostics ~items, &ref %Section ~ir, &ref %Assembler.Result ~result) {
 	~item: %Diagnostic = zeroinitializer
-	~item.unlocated = true
-	%tool = @buffer.view(&~result.executable)
+	~item/unlocated = true
+	%tool = @buffer.view(&~result/executable)
 	@diagnostic.string(&~item, &s"executable", %tool)
-	@diagnostic.string(&~item, &s"selection", ~result.selection)
-	~item.message = @buffer.view(&~result.process.stderr)
-	%status = zext i32 ~result.process.code to i64
+	@diagnostic.string(&~item, &s"selection", ~result/selection)
+	~item/message = @buffer.view(&~result/process/stderr)
+	%status = zext i32 ~result/process/code to i64
 	~reason: %Str
 	; Only a normal rejection can supply a trustworthy IR error location.
-	&if icmp eq i32 ~result.process.kind, &Process.Exited {
-		~item.code = &s"llvm_rejected_ir"
+	&if icmp eq i32 ~result/process/kind, &Process::Exited {
+		~item/code = &s"llvm_rejected_ir"
 		@diagnostic.integer(&~item, &s"exit_code", %status)
 		; An empty rejection still needs a useful explanation.
-		&if icmp eq i64 ~item.message.len, 0 {
-			~item.message = &s"llvm-as rejected the module without diagnostics"
+		&if icmp eq i64 ~item/message/len, 0 {
+			~item/message = &s"llvm-as rejected the module without diagnostics"
 			~reason = &s" exited with status "
 		} &else {
 			; Do not rewrite the original message or discard following lines.
-			~item.help = &s"inspect the expanded module with xllc expand"
+			~item/help = &s"inspect the expanded module with xllc expand"
 			@asdiag.translate(&~item, &~ir, %tool)
 			@diagnostics.add(&~items, &~item)
 			&ret
 		}
-	} &elif icmp eq i32 ~result.process.kind, &Process.Signaled {
+	} &elif icmp eq i32 ~result/process/kind, &Process::Signaled {
 		; Preserve any partial output from a terminated tool.
-		~item.code = &s"llvm_signaled"
+		~item/code = &s"llvm_signaled"
 		~reason = &s" terminated by signal "
 		@diagnostic.integer(&~item, &s"signal", %status)
 		; A signal may arrive before the first stderr write.
-		&if icmp eq i64 ~item.message.len, 0 { ~item.message = &s"llvm-as terminated by signal" }
+		&if icmp eq i64 ~item/message/len, 0 { ~item/message = &s"llvm-as terminated by signal" }
 	} &else {
 		; Setup and capture errors carry errno independently of a child exit.
-		~item.code = &s"llvm_system_failed"
+		~item/code = &s"llvm_system_failed"
 		~reason = &s" failed with errno "
 		@diagnostic.integer(&~item, &s"errno", %status)
-		@diagnostic.integer(&~item, &s"operation", &(zext i32 ~result.process.operation to i64))
+		@diagnostic.integer(&~item, &s"operation", &(zext i32 ~result/process/operation to i64))
 		; Distinguish an unavailable executable from other system failures.
-		&if icmp eq i32 ~result.process.operation, &ProcessOp.Exec { ~item.code = &s"llvm_launch_failed" }
+		&if icmp eq i32 ~result/process/operation, &ProcessOp::Exec { ~item/code = &s"llvm_launch_failed" }
 		; Child setup failures usually have no tool stderr.
-		&if icmp eq i64 ~item.message.len, 0 { ~item.message = &s"cannot run llvm-as" }
+		&if icmp eq i64 ~item/message/len, 0 { ~item/message = &s"cannot run llvm-as" }
 	}
 	~detail: %Buffer = zeroinitializer
-	~item.help = &s"check LLVM_BIN or PATH"
+	~item/help = &s"check LLVM_BIN or PATH"
 	; Retain the static fallback on allocation failure.
-	&if @asdiag.detail(&~detail, %tool, ~reason, ~result.process.code, ~result.selection) { ~item.help = @buffer.view(&~detail) }
+	&if @asdiag.detail(&~detail, %tool, ~reason, ~result/process/code, ~result/selection) { ~item/help = @buffer.view(&~detail) }
 	@diagnostics.add(&~items, &~item)
 	@buffer.destroy(&~detail)
 	&ret
