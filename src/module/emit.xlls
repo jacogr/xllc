@@ -709,9 +709,66 @@ define private i1 @emit.gap(&ref %ModuleEmitter ~out, %Span ~gap, &ref ptr(%Regi
 	&ret @emit.span(&~out/inputs, &~out/output, ~gap, null, null)
 }
 
+; Find the first potential use followed by a layout in a managed composition.
+define private i64 @emit.layout_start(&ref %Context ~ctx, i64 %ordinary) {
+	; Standalone sources retain their authored LLVM ordering.
+	&if icmp ult i64 ~ctx/sources/len, 2 { &ret %ordinary }
+	~first: i64 = %ordinary
+	~managed: i1 = false
+	~i: i64 = 0
+	; Use the ordered inventory without moving declarations or inspection IDs.
+	&while icmp ult i64 ~i, %ordinary {
+		&ref ~item: %Decl = &~ctx/module/data[~i]
+		; An early managed record can embed a late native struct by value.
+		&if icmp eq i32 ~item/kind, &Decl::Type {
+			&ref ~def: %TypeDef = ~item/type_def
+			; Erased aliases never supply a physical layout.
+			&if icmp eq ptr ~def/target, null {
+				; Native-only compositions keep their authored order.
+				&if !~def/native { ~managed = true }
+				; Either kind of definition can complete the required layout.
+				&if and i1 ~managed, &(icmp ne i64 ~first, %ordinary) { &ret ~first }
+			}
+		} &elif icmp eq i64 ~first, %ordinary {
+			; Later uses cannot change the insertion point.
+			&if icmp eq i32 ~item/kind, &Decl::Function {
+				; External signatures need no sized GEP base.
+				&if ~item/function[]/definition { ~first = ~i }
+			} &elif icmp eq i32 ~item/kind, &Decl::Global {
+				; Constant expressions can also index a named type in an initializer.
+				%text = @span.bytes(&~ctx/sources, ~item/full)
+				; A global without a percent sigil cannot mention a named layout.
+				&if icmp ne i64 &(@str.find_byte(%text, 37)), -1 { ~first = ~i }
+			}
+		}
+		~i = add i64 ~i, 1
+	}
+	&ret %ordinary
+}
+
+; Keep native aliases in order with the records that embed them. Forward
+; struct references may also require a later native definition to be sized.
+define private i1 @emit.layouts(&ref %Context ~ctx, &ref %ModuleEmitter ~out, i64 ~i, i64 %ordinary) {
+	; Earlier definitions and the preamble have already been emitted in place.
+	&while icmp ult i64 ~i, %ordinary {
+		&ref ~item: %Decl = &~ctx/module/data[~i]
+		~i = add i64 ~i, 1
+		; Leave all non-layout declarations on the ordinary fragment cursor.
+		&if icmp ne i32 ~item/kind, &Decl::Type { &continue }
+		; Erased aliases own no output or separator.
+		&if icmp ne ptr ~item/type_def[]/target, null { &continue }
+		; Use the original declaration and mapped token edits at the new offset.
+		&try @emit.item(&~out, &~item, ~ctx/snapshot)
+		; The authored trailing gap remains in its physical fragment.
+		&try @section.synthetic(&~out/output, &s"\0A")
+	}
+	&ret true
+}
+
 ; Advance both cursors in include order, preserving gaps after failed items.
 define internal i1 @emit.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 	%ordinary = sub i64 ~ctx/module/len, ~ctx/module/imported
+	%layouts = @emit.layout_start(&~ctx, %ordinary)
 	~next: ptr(%Registration) = ~ctx/imports/first
 	~out/inputs/module = &~ctx/module
 	~out/inputs/permanent = &~ctx/arena
@@ -765,8 +822,16 @@ define internal i1 @emit.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 			}
 			; Preserve raw LLVM and trivia before this declaration.
 			&try @emit.gap(&~out, ~gap, &~next)
-			; A fatal failure leaves the staged module unpublished.
-			&try @emit.item(&~out, &~item, ~ctx/snapshot)
+			; Insert layouts once after the complete preamble and preceding gaps.
+			&if icmp eq i64 ~i, %layouts {
+				; Any failed layout leaves the staged module unpublished.
+				&try @emit.layouts(&~ctx, &~out, ~i, %ordinary)
+			}
+			; Advance over relocated types while still consuming their prefix edits.
+			&if or i1 &(icmp ult i64 ~i, %layouts), &(icmp ne i32 ~item/kind, &Decl::Type) {
+				; Bodies and all other declarations retain their relative order.
+				&try @emit.item(&~out, &~item, ~ctx/snapshot)
+			}
 			~gap/start = ~item/full/end
 			~i = add i64 ~i, 1
 		}

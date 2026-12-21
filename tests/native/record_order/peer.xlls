@@ -1,0 +1,11 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "root.xlls"
+
+%Peer = &type { node: ptr(%Node) }
+
+; The include cycle places this GEP before the definition of its base type.
+define internal i32 @read(&ref %Node ~node) {
+	&ret ~node/value
+}
