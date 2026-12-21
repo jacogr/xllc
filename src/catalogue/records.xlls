@@ -3,14 +3,10 @@
 
 &include "../module/module.xlls"
 
-; Requirement values borrow original bytes, so file paths retain the containing source.
-%Requirement = &type { site: %Span, value: %Str, file: i1, registration: ptr(%Registration), use: ptr(%Qualified) }
-%Requirements = &type { data: ptr(%Requirement), len: i64, cap: i64 }
-
 ; Physical declarations and exposed @names have independent lookup tables.
 %Catalogue = &type {
 	module: %Module, exports: %Index, names: ptr(%Span),
-	input: i64, shipped: i1, active: i1, links: %Requirements, next: ptr(%Catalogue)
+	input: i64, shipped: i1, next: ptr(%Catalogue)
 }
 %Catalogues = &type { first: ptr(%Catalogue) }
 
@@ -23,12 +19,11 @@
 %Qualified = &type { location: %SiteKey, site: %Span, namespace: %Str, key: %Str, matches: ptr(%Match), next: ptr(%Qualified) }
 %Imports = &type {
 	cache: %Catalogues, invalid: %Span, directory: %Str, first: ptr(%Registration), last: ptr(%Registration),
-	uses: ptr(%Qualified), tail: ptr(%Qualified), links: %Requirements
+	uses: ptr(%Qualified), tail: ptr(%Qualified)
 }
 
 ; Destroy growable tables separately from the invocation-owned records.
 define private void @catalogue.destroy(&ref %Catalogue ~cat) {
-	@free(~cat/links/data)
 	@index.destroy(&~cat/exports)
 	@module.destroy(&~cat/module)
 	ret void

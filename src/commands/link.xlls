@@ -41,54 +41,9 @@ define private i1 @link.input(&ref %Context ~ctx, ptr %path) {
 	&ret ~ok
 }
 
-; Append active requirements after explicit driver inputs. Each requirement
-; produces one argument and remains paired with its directive by suffix index.
-define private i1 @link.catalogues(&ref %Context ~ctx) {
-	&ref ~plan: %BuildPlan = &~ctx/report/plan
-	&ref ~active: %Requirements = &~ctx/imports/links
-	~total: i64
-	; Catalogue rows are independent of argc and can exceed the parser's capacity.
-	&try @array.add(~plan/linkCount, ~active/len, &~total)
-	~ordered: ptr(ptr(i8)) = @arena.alloc(&~ctx/arena, ~total, &sizeof(ptr))
-	; Retain the old plan until every argument has been constructed.
-	&try icmp ne ptr ~ordered, null
-	; An empty explicit prefix has no storage to copy.
-	&if icmp ne i64 ~plan/linkCount, 0 {
-		@memcpy(~ordered, ~plan/links, &(mul i64 ~plan/linkCount, &sizeof(ptr)))
-	}
-	~i: i64 = 0
-	; The ordered rows already include every activated provider exactly once.
-	&while icmp ult i64 ~i, ~active/len {
-		&ref ~entry: %Requirement = &~active/data[~i]
-		~prefix: %Str = &s"-l"
-		; Resolve a relative file from its own physical catalogue fragment.
-		&if ~entry/file {
-			%id = zext i32 ~entry/site/file to i64
-			~prefix = @file.directory(~ctx/sources/data[%id]/path)
-		}
-		%slot = add i64 ~plan/linkCount, ~i
-		~ordered[%slot] = @link.join(&~ctx, ~prefix, ~entry/value)
-		; Every argument is a terminated literal, even when it contains spaces.
-		&try icmp ne ptr ~ordered[%slot], null
-		~i = add i64 ~i, 1
-	}
-	~plan/links = ~ordered
-	~plan/linkCount = ~total
-	&ret true
-}
-
 ; Search flags remain opaque to the compiler and are resolved by the host linker.
 define internal i1 @link.inputs(&ref %Context ~ctx) {
 	&ref ~plan: %BuildPlan = &~ctx/report/plan
-	%explicit = ~plan/linkCount
-	; Non-linking products never require installed archives or named libraries.
-	&if and i1 &(icmp ne i64 ~ctx/imports/links/len, 0), &(@str.equal(~plan/emit, &s"exe")) {
-		~ctx/report/stage = &s"link"
-		; Construct the entire suffix before recording any dependencies.
-		&if !@link.catalogues(&~ctx) {
-			&ret @stage.error(&~ctx/diagnostics, &s"link_plan_failed", &s"cannot prepare catalogue link inputs", &s"check available memory")
-		}
-	}
 	~i: i64 = 0
 	; Repeated paths stay in argv even when the canonical path is already tracked.
 	&while icmp ult i64 ~i, ~plan/linkCount {
@@ -110,12 +65,6 @@ define internal i1 @link.inputs(&ref %Context ~ctx) {
 				~item/unlocated = true
 				~item/code = &s"unreadable_link_input"
 				~item/message = &s"cannot resolve explicit link input"
-				; The suffix has a one-to-one mapping back to physical link directives.
-				&if icmp uge i64 ~i, %explicit {
-					~item/unlocated = false
-					~item/primary = ~ctx/imports/links/data[&(sub i64 ~i, %explicit)]/site
-					~item/message = &s"cannot resolve catalogue link input"
-				}
 				~item/help = @machine.string(~path)
 				@diagnostic.string(&~item, &s"path", ~item/help)
 				@diagnostics.add(&~ctx/diagnostics, &~item)
@@ -155,7 +104,7 @@ define private i1 @link.arguments(&ref %Context ~ctx) {
 	&ref ~plan: %BuildPlan = &~ctx/report/plan
 	&ref ~space: %Workspace = &~ctx/report/workspace
 	&ref ~tool: %Invocation = &~ctx/report/link
-	; The ordered plan includes catalogue inputs. Eight slots cover clang, object, -o pair, SDK triple and null.
+	; Beyond the explicit arguments, eight slots cover clang, object, -o pair, SDK triple and null.
 	~tool/argv = @arena.alloc(&~ctx/arena, &(add i64 ~plan/linkCount, 8), &sizeof(ptr))
 	; An allocation failure is not a process attempt.
 	&try icmp ne ptr ~tool/argv, null
