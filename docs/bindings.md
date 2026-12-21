@@ -158,7 +158,33 @@ For example, the following fields summarize the allocator registration when a ca
 
 [Reports and depfiles](inputs.md#reports-and-make) record every on-disk catalogue and included fragment read, even when unused. [Command reports](driver.md#version-1-command-reports) expose active `link_requirements` on non-linking outputs too. Executable builds track consumed archives separately in `link_inputs` without reading them as source. Run `make test TEST=native_catalogue_report` to compare activation sites with inspection and check Make dependencies.
 
-Bundled bytes, if adopted, belong to the compiler build. Record provider version and target in consumer reports.
+## Packaging comparison
+
+**Keep the disk provider for now.** It already handles guarded includes and preserves paths for tools. The embedded prototype removes one deployment file and saves about 52–64 microseconds per fresh lookup in this experiment. A catalogue is already cached within a compilation. These measurements do not establish an end-to-end compiler speedup. Revisit bundling if shipping a separate bindings directory proves costly, after defining versioning, virtual include resolution and diagnostic source access for each supported target.
+
+### What the probes compare
+
+The [disk fixture](../tests/native/provider_disk.xlls) calls `@catalogues.load` for `stdlib.h`. The [embedded fixture](../tests/native/provider_embedded.xlls) borrows the same 246-byte [leaf](../tests/fixtures/bindings/stdlib.ll) as a single indexed source. An explicit directory still selects disk in the bundled executable. Both paths use `@catalogue.collect` and `@catalogue.find`. The [shared probe](../tests/native/provider_probe.xlls) reports fixture version `v1`, host ABI (`darwin64` or `linux64`) and any consumer file path, then prints the chosen source span. The test compares each selection byte for byte against `declare ptr @malloc(i64)` and `declare void @free(ptr)`.
+
+| Property | Disk | Embedded prototype |
+|---|---|---|
+| Targets | 64-bit Darwin and Linux, including the guarded scanner fixtures | Same two allocator ABIs only. No nested includes, target selection inside the payload or cross-compilation |
+| Build and bootstrap | Ordinary source includes suffice for the loader. The leaf is absent from the probe build dependencies | The native compiler reads the leaf through `&embed`. Its build report lists the asset and its depfile tracks edits |
+| Deployment and consumer inputs | Install the bindings directory. Consumers read and track the canonical leaf, so an edit takes effect on the next invocation | The probe works after deletion of the leaf and adds no consumer file. Updating it requires rebuilding and redistributing the binary |
+| Diagnostics | A missing file fails lookup. The parser names the physical file | The parser names `builtin/v1/stdlib.ll`. A malformed export produces the same `unknown_export` at line 2, column 9 after rebuilding |
+
+The source-only bootstrap continues to build the compiler with Python before the native test builds either probe. The prototype adds no Python syntax, previous binary requirement or live compiler option. A future bundled provider should carry its version and target in consumer reports and keep the original asset dependencies on the compiler build.
+
+### Measurements
+
+Run `XLLC_PROVIDER_BENCH=1 make test TEST=native_provider` with a matched LLVM toolchain. The ordinary test omits timings. These samples used macOS arm64, Python 3.14.2 and Clang `-O2` on native bitcode. Each number is the median of 11 timed batches after one warm-up batch, divided by 1,000 fresh contexts per batch. Each context loads, indexes, parses, selects `@malloc` and frees its state. Each batch includes one process launch and one output. Disk reads use a warm filesystem cache.
+
+| LLVM | Disk executable | With bundle | Disk per load | Bundle per load |
+|---|---:|---:|---:|---:|
+| 16.0.6 | 101,256 B | 101,288 B | 58.95 µs | 6.66 µs |
+| 22.1.8 | 101,224 B | 101,288 B | 69.72 µs | 6.03 µs |
+
+Both executables retain the disk loader. The 32 B and 64 B increases reflect final linked file sizes, including alignment and optimizer effects. They do not predict growth for a full catalogue set. The test places the disk leaf in a temporary directory with spaces and uses an absolute path. Filesystem layout, cache state and process startup affect the timings.
 
 ## Boundaries
 

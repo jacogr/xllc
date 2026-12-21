@@ -1,0 +1,63 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../src/module/prepare.xlls"
+
+; Select one physical declaration per fresh invocation. Emit its original bytes
+; after a version, host ABI and consumer input inventory on the final iteration.
+define private i1 @probe.select(&ref %Context ~ctx, %Str %directory, %Str %key, i1 %emit) {
+	%cat = @provider.load(&~ctx, %directory)
+	; A malformed provider must retain its parser diagnostic.
+	&try icmp ne ptr %cat, null
+	&ref ~provider: %Catalogue = %cat
+	%id = @catalogue.find(&~provider, %key)
+	; Exclude unknown names before indexing the declaration table.
+	&try icmp ne i64 %id, -1
+	; Amortize process startup without timing repeated writes.
+	&if !%emit { &ret true }
+	~target: %Str = &s"linux64"
+	; These two host ABIs share the allocator signature.
+	&if icmp eq i32 &System.IsDarwin, 1 { ~target = &s"darwin64" }
+	; Keep the fixture version independent of the installed compiler.
+	&try @file.write_all(1, &s"stdlib.h v1 ")
+	; Report the host selected at build time.
+	&try @file.write_all(1, ~target)
+	; The disk leaf is the only possible consumer file.
+	&if icmp eq i64 ~ctx.inputs.len, 1 {
+		; Preserve its canonical path for the consumer inventory.
+		&try @file.write_all(1, &s" ")
+		; Use the actual snapshot instead of the requested directory.
+		&try @file.write_all(1, ~ctx.inputs.data[0].path)
+	} &else {
+		; Embedded bytes must add no file dependency at runtime.
+		&try icmp eq i64 ~ctx.inputs.len, 0
+	}
+	; Separate metadata from the unmodified declaration.
+	&try @file.write_all(1, &s"\0A")
+	&ret @file.write_all(1, @span.bytes(&~ctx.sources, ~provider.module.data[%id].full))
+}
+
+; A third argument requests a batch of independent loads for measurement.
+define i32 @main(i32 %argc, ptr(ptr) %argv) {
+	; Pass a slash-terminated directory or an empty string for bundled lookup, then an LLVM name.
+	&if icmp ult i32 %argc, 3 { &ret 2 }
+	~directory: %Str
+	~directory.data = %argv[1]
+	~directory.len = @strlen(~directory.data)
+	~key: %Str
+	~key.data = %argv[2]
+	~key.len = @strlen(~key.data)
+	~count: i64 = 1
+	; Keep the normal diagnostic probe to a single lookup.
+	&if icmp eq i32 %argc, 4 { ~count = 1000 }
+	; Every iteration includes source indexing, collection, lookup and cleanup.
+	&while icmp ne i64 ~count, 0 {
+		~count = sub i64 ~count, 1
+		~ctx: %Context = zeroinitializer
+		%ok = @probe.select(&~ctx, ~directory, ~key, &(icmp eq i64 ~count, 0))
+		%status = @context.finish(&~ctx, &(zext i1 &(xor i1 %ok, true) to i32))
+		; Stop on the first diagnostic even during a benchmark.
+		&if icmp ne i32 %status, 0 { &ret %status }
+	}
+	&ret 0
+}
