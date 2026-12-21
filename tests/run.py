@@ -71,12 +71,13 @@ def scanner():
 	items = driver["index_module"](source)
 	expected = [
 		(b"&type", typedef, fields),
+		(b"type", b"%Raw = type { i32 }", None),
 		(b"global", global_var, None),
 		(b"declare", prototype, None),
 		(b"define", header + body, body),
 	]
 	if len(items) != len(expected):
-		# Raw text and nested declarations must never enter the index.
+		# Only top-level interfaces and named type definitions enter the index.
 		sys.exit(f"scanner: unexpected index {items}")
 	for item, (kind, text, block) in zip(items, expected):
 		# Unique fixture fragments give independent absolute byte positions.
@@ -587,6 +588,37 @@ def managed_types():
 	if wrapper.llvm != b"<{ i8, <2 x ptr> }>" or wrapper.element is not None:
 		# Packed aggregates and vectors retain LLVM syntax without array indexing.
 		sys.exit("managed_types: incorrect native wrapper lowering")
+
+
+def bootstrap_record_order():
+	"""Assemble an early field address across a cycle without disturbing native IR."""
+	driver = runpy.run_path(bootstrap)
+	root = Path("tests/fixtures/bootstrap/record_order/root.xlls")
+	ir = driver["expand"](driver["read_module"](root))
+	parts = (b'source_filename = "record_order.xlls"', b"%Peer = type", b"%Word = type i32",
+		b"%Node = type", b"define internal i32 @read", b"define i32 @main")
+	cursor = 0
+	for part in parts:
+		# Each declaration must appear once despite the back edge to the root.
+		if ir.count(part) != 1 or part not in ir[cursor:]:
+			# Check the order independently of LLVM's forward-reference rules.
+			sys.exit(f"bootstrap_record_order: misplaced or repeated {part!r}: {ir!r}")
+		cursor = ir.index(part, cursor) + len(part)
+	output = build / "bootstrap-record-order.bc"
+	subprocess.run([bootstrap, "build", root, "-o", output], check=True, timeout=15)
+	if subprocess.run([llvm / "lli", output], timeout=15).returncode != 42:
+		# The reader and writer must agree on the second field's address.
+		sys.exit("bootstrap_record_order: incorrect value through the cyclic include")
+
+	preamble = b'source_filename = "raw"\ntarget datalayout = "e-p:64:64"\n'
+	native = preamble + b'@g = global ptr null\n%"late.type" = type opaque\n'
+	if driver["expand"](native) != native:
+		# A native-only module must keep its late opaque declaration verbatim.
+		sys.exit("bootstrap_record_order: reordered native types")
+	mixed = driver["expand"](native + b"%Box = &type { value: i32 }\n")
+	if not mixed.startswith(preamble + b'%"late.type" = type opaque\n%Box = type { i32 }\n@g ='):
+		# A global can be the first layout user even without a function body.
+		sys.exit(f"bootstrap_record_order: lost preamble or global order: {mixed!r}")
 
 
 def headers():
@@ -8325,7 +8357,7 @@ def main():
 	build.mkdir(exist_ok=True)
 	selection = os.environ.get("TEST", "")
 	count = 0
-	for test in (benchmark_helpers, plain, assembly_error, scanner, scanner_lists, managed_types, generic, generic_allocation, generic_aliases,
+	for test in (benchmark_helpers, plain, assembly_error, scanner, scanner_lists, managed_types, bootstrap_record_order, generic, generic_allocation, generic_aliases,
 		generic_reserve, bootstrap_fallible, generic_locals, generic_receivers, generic_storage, erased_errors, generic_collections,
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,

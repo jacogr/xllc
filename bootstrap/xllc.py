@@ -98,7 +98,7 @@ def index_module(source):
 			named = False
 			for a, b in units(source, first.stop, last.start):
 				# Aggregate return types are opaque until the function name and parameters.
-				if kind.startswith(b"%") and source[a:b] in (b"&type", b"&alias"):
+				if kind.startswith(b"%") and source[a:b] in (b"&type", b"&alias", b"type"):
 					# The directive distinguishes managed declarations from LLVM types.
 					kind = source[a:b]
 					break
@@ -111,12 +111,12 @@ def index_module(source):
 			else:
 				# No managed keyword or function parameter list was found.
 				if kind.startswith(b"%"):
-					# Ordinary LLVM types require no field index.
+					# Leave unrecognized native statements in the raw gap.
 					continue
 				# An incomplete definition cannot be expanded safely.
 				raise ValueError(f"missing parameters at byte {first.start}")
-			if kind != b"&alias":
-				# Alias targets belong to the header even when they end in braces.
+			if kind not in (b"&alias", b"type"):
+				# Native layouts and alias targets stay whole even when they end in braces.
 				if source[last.start:last.start + 1] != b"{":
 					# A managed definition needs a complete brace group.
 					raise ValueError(f"missing body at byte {first.start}")
@@ -1660,7 +1660,7 @@ class Function:
 
 
 def expand(source):
-	"""Emit collected interfaces in source order, preserving raw gaps between declarations."""
+	"""Emit layouts before use while preserving raw gaps and value order."""
 	output = []
 	cursor = 0
 	literals = []
@@ -1668,22 +1668,37 @@ def expand(source):
 	types = Types()
 	items, fields, calls = collect(source, types)
 	needs_memmove = False
+	layouts = []
+	anchor = None
 	for item in items:
 		# Leave trivia and unrelated module text in the gap before each header.
 		output.append(source[cursor:item["full"].start])
-		if item["kind"] == b"global":
+		kind = item["kind"]
+		if fields and anchor is None and kind in (b"global", b"define", b"declare"):
+			# Leave the LLVM preamble and any earlier layouts in place.
+			anchor = len(output)
+		if kind == b"global":
 			# Global initializers allow only constant substitutions.
 			output.append(constants(source[item["full"]], literals, types))
 		else:
-			# Use the field layout or function header prepared in pass one.
-			output.append(item["lowered"])
-		if item["kind"] == b"define":
+			# Native type definitions keep their exact spelling.
+			text = source[item["full"]] if kind == b"type" else item["lowered"]
+			if anchor is not None and kind in (b"type", b"&type"):
+				# Keep native aliases ahead of the managed records that use them.
+				layouts.append(text)
+			else:
+				# All other declarations retain their original order.
+				output.append(text)
+		if kind == b"define":
 			# Function-local bindings and name counters reset for each body.
 			function = Function(item, fields, calls, literals, types)
 			output.append(function.expand(source, item["body"]))
 			needs_memmove |= function.needs_memmove
 		cursor = item["full"].stop
 	output.append(source[cursor:])
+	if layouts:
+		# Insert once before the first potential layout use, preserving type order.
+		output.insert(anchor, b"\n".join(layouts) + b"\n")
 	if needs_memmove and not any(map(is_memmove, calls)):
 		# Share one overlap-safe intrinsic declaration across all generic bodies.
 		output.append(b"\ndeclare void " + _memmove + b"(ptr, ptr, i64, i1 immarg)\n")
