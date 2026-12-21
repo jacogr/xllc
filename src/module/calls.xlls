@@ -565,13 +565,19 @@ define private i1 @call.finish(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~
 	&ret true
 }
 
+; Recognize physical globals, selected catalogue functions and receiver operations alike.
+define internal i1 @call.head(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, i8 %first) {
+	%sigil = @module.sigil(~work.inputs.module, ~parts.first[0], %first)
+	&ret or i1 &(icmp eq i8 %sigil, '@'), &(@receiver.syntax(&~work, &~parts))
+}
+
 ; Discovery, erased copies and direct emission must recognize the same nested calls.
 define internal i1 @call.syntax(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, &unpack %Str %word) {
 	; A malformed marker still needs the diagnostic from the shared call parser.
 	&if @str.equal(%word, &s"&try") { &ret true }
 	; A lone global can be passed as a function pointer.
 	&if icmp ult i64 ~parts.len, 2 { &ret false }
-	&ret or i1 &(icmp eq i8 %word.data[0], '@'), &(@receiver.syntax(&~work, &~parts))
+	&ret @call.head(&~work, &~parts, %word.data[0])
 }
 
 ; Strip a whole RHS marker before discovery while keeping its call range exact.
@@ -624,7 +630,7 @@ define private i1 @call.strip(&ref %FunctionEmitter ~work, &ref %Type.Parts ~par
 		%first = @span.bytes(~parser.sources, ~parts.first[0])
 		&unpack %first
 		; Only a single managed call can transfer control at this operand.
-		&if or i1 &(icmp eq i8 %first.data[0], '@'), &(@receiver.syntax(&~work, &~parts)) { &ret true }
+		&if @call.head(&~work, &~parts, %first.data[0]) { &ret true }
 	}
 	&ret @diagnostics.error(~work.inputs.diagnostics, %op, &s"invalid_try_operand", &s"expected a complete fallible call", &s"write &try @function(arguments) as the entire operand")
 }

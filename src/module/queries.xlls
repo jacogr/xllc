@@ -61,7 +61,7 @@ define private i1 @query.read(&ref %FunctionEmitter ~work, %Span %range, i1 %typ
 	}
 	%address = @str.equal(%word, &s"&")
 	%path = or i1 %ssa, &(icmp eq i8 %word.data[0], '~')
-	~invalid: i1 = or i1 &(icmp eq i8 %word.data[0], '@'), &(@receiver.syntax(&~work, &~parts))
+	~invalid: i1 = @call.head(&~work, &~parts, %word.data[0])
 	; Distinguish an address marker from a nested instruction wrapper.
 	&if %address {
 		~invalid = true

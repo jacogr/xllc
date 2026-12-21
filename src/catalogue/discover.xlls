@@ -7,39 +7,46 @@
 ; Observe only unquoted words during the existing shallow declaration walk.
 define internal i1 @imports.observe(&ref %Context ~ctx, &ref %Scanner ~scan, %Span ~site, i64 %split, i64 %start) {
 	%first = ~scan.data[~site.start]
+	; Reserved module qualifiers must never resolve to a local name.
+	&if icmp ne i64 &(@str.find_byte(&s"%&@", %first)), -1 {
+		; Look behind the sigil only within the current statement.
+		&if icmp uge i64 &(sub i64 ~site.start, %start), 2 {
+			; Valid catalogue uses already include their namespace in the token.
+			&if icmp ne i64 &(@scanner.separator(&~scan, &(sub i64 ~site.start, 2))), 0 {
+				&ret @diagnostics.error(&~ctx.diagnostics, ~site, &s"invalid_qualified_name", &s"unsupported qualified name", &s"use namespace::@name for a catalogue function")
+			}
+		}
+	}
 	; Import directives must occupy a whole module statement.
 	&if icmp eq i8 %first, '&' {
 		; The completed statement parser handles leading directives.
 		&if icmp eq i64 ~site.start, %start { &ret true }
-		; A namespace before the sigil cannot select a local enum or constant.
-		&if icmp uge i64 &(sub i64 ~site.start, %start), 2 {
-			; Keep both separator bytes inside this statement.
-			&if icmp ne i64 &(@scanner.separator(&~scan, &(sub i64 ~site.start, 2))), 0 {
-				&ret @diagnostics.error(&~ctx.diagnostics, ~site, &s"invalid_qualified_name", &s"unsupported qualified literal", &s"use a local constant or enum member")
-			}
-		}
 		; Reject a nested directive without inspecting the surrounding body.
 		&if @str.equal(@span.bytes(&~ctx.sources, ~site), &s"&import") {
 			&ret @diagnostics.error(&~ctx.diagnostics, ~site, &s"invalid_import", &s"misplaced import", &s"put &import on its own line at module scope")
 		}
 		&ret true
 	}
-	; Local names and ordinary words cannot start a qualified use.
-	&if icmp ne i8 %first, '@' { &ret true }
-	; A zero split marks an ordinary LLVM identifier.
+	; Ordinary names and unqualified LLVM globals need no lookup.
 	&if icmp eq i64 %split, 0 { &ret true }
 	~component: %Span = ~site
-	~component.start = add i64 ~component.start, 1
 	~component.end = %split
 	%namespace = @span.bytes(&~ctx.sources, ~component)
 	~component.start = add i64 %split, &(@scanner.separator(&~scan, %split))
 	~component.end = ~site.end
-	%local = @span.bytes(&~ctx.sources, ~component)
-	&unpack %local
-	%valid = and i1 &(@lexical.storage_name(%namespace)), &(@lexical.storage_name(%local))
-	; Empty components and chained qualifications cannot select a provider.
-	&if or i1 &(xor i1 %valid, true), &(icmp ne i64 &(@scanner.separator(&~scan, ~site.end)), 0) {
-		&ret @diagnostics.error(&~ctx.diagnostics, ~site, &s"invalid_qualified_name", &s"invalid qualified name", &s"use @namespace::name with simple identifiers")
+	%key = @span.bytes(&~ctx.sources, ~component)
+	&unpack %key
+	~valid: i1 = false
+	; A complete local name includes the global sigil and at least one letter or underscore.
+	&if icmp uge i64 %key.len, 2 {
+		; Check both components before resolving any provider.
+		&if icmp eq i8 %key.data[0], '@' {
+			~valid = and i1 &(@lexical.storage_name(%namespace)), &(@lexical.storage_name(@str.slice(%key, 1, %key.len)))
+		}
+	}
+	; Reject the former sigil placement and chained qualifications at the written name.
+	&if or i1 &(xor i1 ~valid, true), &(icmp ne i64 &(@scanner.separator(&~scan, ~site.end)), 0) {
+		&ret @diagnostics.error(&~ctx.diagnostics, ~site, &s"invalid_qualified_name", &s"invalid qualified name", &s"use namespace::@name with simple identifiers")
 	}
 	~use: ptr(%Qualified) = @arena.alloc(&~ctx.arena, 1, &sizeof(%Qualified))
 	; Preserve every occurrence, even repeat uses of the same symbol.
@@ -47,12 +54,8 @@ define internal i1 @imports.observe(&ref %Context ~ctx, &ref %Scanner ~scan, %Sp
 	~use[] = zeroinitializer
 	~use[].site = ~site
 	~use[].namespace = %namespace
-	~use[].key.len = add i64 %local.len, 1
-	~use[].key.data = @arena.alloc(&~ctx.arena, ~use[].key.len, 1)
-	; Catalogue lookup uses a sigil followed by the exposed name.
-	&try icmp ne ptr ~use[].key.data, null
-	~use[].key.data[0] = '@'
-	@memcpy(&~use[].key.data[1], %local.data, %local.len)
+	; The exact catalogue key now borrows the complete local spelling.
+	~use[].key = %key
 	; Preserve first use order for subsequent activation.
 	&if icmp eq ptr ~ctx.imports.uses, null {
 		~ctx.imports.uses = ~use

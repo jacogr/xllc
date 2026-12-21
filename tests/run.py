@@ -1146,13 +1146,13 @@ def native_inspect_imports():
 		fragment.write_text('declare void @"api.open"()\ndeclare void @close()\ndeclare void @hidden()\n')
 		api.write_text('&export @api.open as @open\n&include "functions.ll"\n')
 		other.write_text('declare void @api.open()\n&export @api.open as @open\n')
-		child.write_text('&import "./api.xlls" as local\n@callback = constant ptr @local::open\n')
+		child.write_text('&import "./api.xlls" as local\n@callback = constant ptr local::@open\n')
 		root.write_text(
-			'; π\n@address = global ptr @api::open\n&include "child.xlls"\n'
+			'; π\n@address = global ptr api::@open\n&include "child.xlls"\n'
 			'&import "api.xlls" as api ; keep\n&import "other.xlls" as api\n'
 			'&import <stdlib.h> as unused\n&import "api.xlls" as api\n'
-			'declare void @close()\ndefine void @run() {\n  call void @api::close()\n'
-			'  call void @api::open()\n  ret void\n}\n'
+			'declare void @close()\ndefine void @run() {\n  call void api::@close()\n'
+			'  call void api::@open()\n  ret void\n}\n'
 		)
 
 		def inspect_once(path, status):
@@ -1206,7 +1206,7 @@ def native_inspect_imports():
 				sys.exit(f"native_inspect_imports: selection order {row}")
 			for item in row["bindings"]:
 				# The first reference may be an address preceding the registration.
-				use = f'@{row["namespace"]}::{item["name"]}'
+				use = f'{row["namespace"]}::@{item["name"]}'
 				start = data.index(use.encode())
 				if item["first_use_range"] != [start, start + len(use)]:
 					# A later direct call cannot displace the address.
@@ -1226,10 +1226,10 @@ def native_inspect_imports():
 				elif origin != fragment or sources[item["target_source"]] != root or target != "@close" or "export_source" in item or "export_range" in item:
 					# Untouched defaults retain their catalogue origin even with explicit reuse.
 					sys.exit(f"native_inspect_imports: default {item}")
-		if "as unused  available 2  unused" not in text or text.count("used @api::open") != 3 or f"export {api}:1:22" not in text or f"target {root}:8:14" not in text:
+		if "as unused  available 2  unused" not in text or text.count("used api::@open") != 3 or f"export {api}:1:22" not in text or f"target {root}:8:14" not in text:
 			# Duplicate directives remain separate while repeated uses are collapsed.
 			sys.exit(f"native_inspect_imports: text {text}")
-		for name, code in (("@api::absent", "missing_import_export"), ("@unknown::open", "unknown_import_namespace")):
+		for name, code in (("api::@absent", "missing_import_export"), ("unknown::@open", "unknown_import_namespace")):
 			# Failed lookup must suppress all registrations and declarations.
 			root.write_text(f'&import "api.xlls" as api\n@bad = global ptr {name}\n')
 			message, failed = inspect_once(root, 1)
@@ -1277,13 +1277,13 @@ def native_import_calls():
 		api.write_text("declare i32 @test(i32)\ndeclare void @unused()\n")
 		root = work / "main.xlls"
 		registration = '&import "api.xlls" as api'
-		callback = "@cb = global ptr @api::test\n"
-		raw = '; @api::test\n@"api::test" = global i32 1\n@api.test = global i32 2\n'
+		callback = "@cb = global ptr api::@test\n"
+		raw = '; api::@test\n@"api::test" = global i32 1\n@api.test = global i32 2\n@"api::@test" = global i32 3\n'
 		for existing in ("declare i32 @test(i32)", 'declare ccc i32 @"test"(i32)', "define i32 @test(i32 %a) { ret i32 %a }"):
 			# A compatible explicit symbol can appear after its qualified reference.
 			root.write_text(registration + " ; keep\n" + raw + callback + existing + "\n")
 			name = '@"test"' if '"' in existing else "@test"
-			expected_ir = " ; keep\n" + raw + callback.replace("@api::test", name) + existing + "\n"
+			expected_ir = " ; keep\n" + raw + callback.replace("api::@test", name) + existing + "\n"
 			if expand(root) != expected_ir.encode():
 				# Only the registered directive and the qualified operand may change.
 				sys.exit(f"native_import_calls: changed native bytes for {existing}")
@@ -1292,11 +1292,11 @@ def native_import_calls():
 		if expand(root) != b"\n@test = global i32 1\n":
 			# An unused provider cannot reserve a physical name or emit declarations.
 			sys.exit("native_import_calls: unused provider activated")
-		for invalid in ("@api::test = global i32 1", "declare i32 @api::test(i32)", "define i32 @api::test(i32 %x) { ret i32 %x }"):
+		for invalid in ("api::@test = global i32 1", "declare i32 api::@test(i32)", "define i32 api::@test(i32 %x) { ret i32 %x }"):
 			# A qualified declaration must fail even when the requested export exists.
 			root.write_text(registration + "\n" + invalid + "\n" + callback)
 			error = inspect_json(root, 1)["diagnostics"][0]
-			if error["code"] != "qualified_declaration" or selected(root.read_bytes(), error["location"]) != "@api::test" or error["location"]["line"] != 2:
+			if error["code"] != "qualified_declaration" or selected(root.read_bytes(), error["location"]) != "api::@test" or error["location"]["line"] != 2:
 				# The valid callback is a separate occurrence on the next line.
 				sys.exit(f"native_import_calls: declaration position {error}")
 		for conflict in ("@test = global i32 1", "declare void @test(i32)", "declare i32 @test(i64)",
@@ -1316,7 +1316,7 @@ def native_import_calls():
 		second = work / "second.xlls"
 		child = work / "child.xlls"
 		second.write_text("declare i32 @other(i32)\n&export @other as @test\n")
-		child.write_text('&import "second.xlls" as api\n@child = global ptr @api::test\n')
+		child.write_text('&import "second.xlls" as api\n@child = global ptr api::@test\n')
 		root.write_text(registration + '\n&include "child.xlls"\n' + callback)
 		independent = expand(root)
 		if b"@child = global ptr @other" not in independent or b"@cb = global ptr @test" not in independent:
@@ -1327,13 +1327,13 @@ def native_import_calls():
 		if error["code"] != "conflicting_import" or error["related"]["location"]["path"] != str(second):
 			# Separate namespaces still share one physical LLVM module.
 			sys.exit(f"native_import_calls: cross-provider mismatch {error}")
-		root.write_text(registration + "\n@cb = global i32 @api::test\n")
+		root.write_text(registration + "\n@cb = global i32 api::@test\n")
 		error = report(subprocess.run([driver, "check", root, "--json"], capture_output=True, timeout=20), 1)["diagnostics"][0]
-		if error["code"] != "llvm_rejected_ir" or selected(root.read_bytes(), error["location"]) != "@api::test":
+		if error["code"] != "llvm_rejected_ir" or selected(root.read_bytes(), error["location"]) != "api::@test":
 			# LLVM sees the shorter physical identifier, while the user sees the full use.
 			sys.exit(f"native_import_calls: mapped LLVM diagnostic {error}")
 		api.write_text('declare i32 @"name.with.dot"(i32)\n&export @name.with.dot as @test\n')
-		root.write_text(registration + "\ndefine i32 @use() {\n  &ret @api::test(3)\n}\n")
+		root.write_text(registration + "\ndefine i32 @use() {\n  &ret api::@test(3)\n}\n")
 		if b'call i32 @"name.with.dot"(i32 3)' not in expand(root):
 			# An exposed alias can select a quoted physical callee without mangling.
 			sys.exit("native_import_calls: quoted physical name lost")
@@ -1359,13 +1359,13 @@ def native_imports():
 		user.write_text('declare void @"free"(ptr)\n')
 		root.write_text('&include "child/request.xlls"\n')
 		ordinary = (
-			'; @ignored::comment\n@text = constant [11 x i8] c"@ignored::x"\n'
+			'; ignored::@comment\n@text = constant [11 x i8] c"ignored::@x"\n'
 			'declare void @libc.free()\ndeclare void @"ignored::quoted"()\n'
 		)
 		source = (
-			'@release = internal constant ptr @libc::free\n'
-			'declare void @header() prefix ptr @libc::strlen\n'
-			'define ptr @allocate() {\n  %p = call ptr @mem::malloc(i64 1)\n  ret ptr %p\n}\n'
+			'@release = internal constant ptr libc::@free\n'
+			'declare void @header() prefix ptr libc::@strlen\n'
+			'define ptr @allocate() {\n  %p = call ptr mem::@malloc(i64 1)\n  ret ptr %p\n}\n'
 			+ ordinary + '&import <stdlib.h> as libc\n&import <stdlib.h> as libc\n'
 			'&import "user api.xlls" as libc\n&import <string.h> as libc\n&import <stdlib.h> as mem\n'
 		)
@@ -1397,16 +1397,21 @@ def native_imports():
 			if error["code"] != "missing_bindings_directory" or "XLLC_BINDINGS_DIR" not in error["help"]:
 				# The remedy must identify the development configuration.
 				sys.exit(f"native_imports: provider configuration {error}")
-		child.write_text(ordinary + '&import "user api.xlls" as local\n@p = constant ptr @local::free\n')
+		child.write_text(ordinary + '&import "user api.xlls" as local\n@p = constant ptr local::@free\n')
 		inspect_file(0, env)
 		for text, code, token in (
 			('&import <stdlib.h> libc', "invalid_import", "&import <stdlib.h> libc"),
 			('&import <stdlib.h> as bad.name', "invalid_import", "&import <stdlib.h> as bad.name"),
 			('define void @f() {\n&import <stdlib.h> as libc\n}', "invalid_import", "&import"),
-			('@p = constant ptr @libc::', "invalid_qualified_name", "@libc::"),
-			('@p = constant ptr @libc::bad.name', "invalid_qualified_name", "@libc::bad.name"),
-			('define void @f() {\ncall void @other::free()\n}', "unknown_import_namespace", "@other::free"),
-			('&import <stdlib.h> as libc\n@p = constant ptr @libc::Free', "missing_import_export", "@libc::Free"),
+			('@p = constant ptr @libc::free', "invalid_qualified_name", "@libc::free"),
+			('@p = constant ptr libc::free', "invalid_qualified_name", "libc::free"),
+			('@p = constant ptr bad.name::@free', "invalid_qualified_name", "bad.name::@free"),
+			('declare void @f(lexer::%Token)', "invalid_qualified_name", "%Token"),
+			('@p = constant ptr lexer::&Token::Id', "invalid_qualified_name", "&Token::Id"),
+			('@p = constant ptr libc::@', "invalid_qualified_name", "libc::@"),
+			('@p = constant ptr libc::@bad.name', "invalid_qualified_name", "libc::@bad.name"),
+			('define void @f() {\ncall void other::@free()\n}', "unknown_import_namespace", "other::@free"),
+			('&import <stdlib.h> as libc\n@p = constant ptr libc::@Free', "missing_import_export", "libc::@Free"),
 		):
 			# Only the offending directive or qualified spelling belongs to the primary range.
 			child.write_text(text + "\n")
@@ -1418,14 +1423,14 @@ def native_imports():
 		for declaration in ('declare void @other(ptr)\n&export @other as @free', 'declare i32 @free(ptr)'):
 			# A different symbol or an incompatible prototype makes the use ambiguous.
 			user.write_text(declaration + "\n")
-			child.write_text('@p = constant ptr @api::free\n&import <stdlib.h> as api\n&import "user api.xlls" as api\n')
+			child.write_text('@p = constant ptr api::@free\n&import <stdlib.h> as api\n&import "user api.xlls" as api\n')
 			errors = inspect_file(1)["diagnostics"]
 			if ([item["related"]["location"]["line"] for item in errors] != [2, 3] or
-					any(item["code"] != "ambiguous_import" or selected(child.read_bytes(), item["location"]) != "@api::free" for item in errors)):
+					any(item["code"] != "ambiguous_import" or selected(child.read_bytes(), item["location"]) != "api::@free" for item in errors)):
 				# Both registrations must be locatable from the conflicting use.
 				sys.exit(f"native_imports: ambiguity {errors}")
 		sibling = sub / "sibling.xlls"
-		use = "@callback = constant ptr @api::free\n"
+		use = "@callback = constant ptr api::@free\n"
 		registration = "&import <stdlib.h> as api\n"
 		for owner, consumer in ((child, sibling), (root, child), (child, root)):
 			# A namespace never crosses a sibling, child or parent boundary.
@@ -3559,11 +3564,11 @@ def native_type_substitution():
 	# Import resolution selects the qualified name while each adjacent type has its own edit.
 	source.write_text("""&import <string.h> as libc
 %Size = &alias i64
-@address = global &type(ptr) @libc::strlen
+@address = global &type(ptr) libc::@strlen
 
 ; The argument type is discovered without evaluating the mutable operand twice.
 define i64 @length(ptr ~value) {
- %n = call &type(%Size) @libc::strlen(&typeof(~value) ~value)
+ %n = call &type(%Size) libc::@strlen(&typeof(~value) ~value)
  ret &type(%Size) %n
 }
 """)
@@ -6816,7 +6821,7 @@ def native_catalogue_report():
 		output = root / "product"
 		main.write_text('&include "parts/function.ll"\n&import "idle.xlls" as idle\n'
 			'&import "api.xlls" as other\n&import "./api.xlls" as lib\n'
-			'@cb = global ptr @lib::run\ndefine i32 @main() {\n  &ret @lib::run()\n}\n')
+			'@cb = global ptr lib::@run\ndefine i32 @main() {\n  &ret lib::@run()\n}\n')
 		idle.write_text('declare void @idle()\n&link file "unused.a"\n')
 		api.write_text('&include "parts/links.xlls"\n&export @external_value as @run\n')
 		links.write_text('&include "function.ll"\n&link file "lib example.a"\n&link "m"\n&link file "./lib example.a"\n')
@@ -6981,14 +6986,14 @@ def native_catalogue_link():
 			return doc
 
 		callback = (
-			'@cb = global ptr @foo::open\n@again = global ptr @foo::open\n'
+			'@cb = global ptr foo::@open\n@again = global ptr foo::@open\n'
 			'define i32 @main() {\n  %fn = load ptr, ptr @cb\n  %n = call i32 %fn()\n  ret i32 %n\n}\n'
 		)
 		for order, early, expected in (("aba", False, ["-la1", "-la2", "-lb"]), ("ba", False, ["-lb", "-la1", "-la2"]),
 				("ab", True, ["-lb", "-la1", "-la2"])):
 			# Repeated imports and later uses must not move previously activated lists.
 			registrations = "".join(f'&import "bindings/{key}.xlls" as foo\n' for key in order)
-			prefix = "@first = global ptr @prior::open\n" if early else ""
+			prefix = "@first = global ptr prior::@open\n" if early else ""
 			main.write_text(prefix + callback + registrations + '&import "bindings/b.xlls" as prior\n&import "bindings/idle.xlls" as foo\n')
 			ir = subprocess.run([driver, "expand", main], capture_output=True, check=True, timeout=15).stdout
 			if ir.count(b"declare i32 @foo_open()") != 1 or b"@idle" in ir:

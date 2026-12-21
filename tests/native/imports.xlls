@@ -11,7 +11,7 @@ define private i1 @probe.imports(&ref %Context ~ctx, %Str %path) {
 	; A global initializer references the first namespace before any import.
 	&try icmp ne ptr ~use, null
 	; The range must cover both components and the separator.
-	&try @str.equal(@span.bytes(&~ctx.sources, ~use[].site), &s"@libc::free")
+	&try @str.equal(@span.bytes(&~ctx.sources, ~use[].site), &s"libc::@free")
 	~first: ptr(%Match) = ~use[].matches
 	; The first two registrations are identical requests.
 	&try icmp ne ptr ~first, null
@@ -35,12 +35,12 @@ define private i1 @probe.imports(&ref %Context ~ctx, %Str %path) {
 	; A header reference selects a different contributor.
 	&try icmp ne ptr ~use, null
 	; Its qualified name is still in the header's original file.
-	&try @str.equal(@span.bytes(&~ctx.sources, ~use[].site), &s"@libc::strlen")
+	&try @str.equal(@span.bytes(&~ctx.sources, ~use[].site), &s"libc::@strlen")
 	~use = ~use[].next
 	; A body operand exercises the second alias.
 	&try icmp ne ptr ~use, null
 	; Comments and quoted strings cannot contribute intervening references.
-	&try @str.equal(@span.bytes(&~ctx.sources, ~use[].site), &s"@mem::malloc")
+	&try @str.equal(@span.bytes(&~ctx.sources, ~use[].site), &s"mem::@malloc")
 	; The alias must select the original shipped provider.
 	&try icmp eq ptr ~use[].matches[].registration[].provider, ~first[].registration[].provider
 	; Exactly three uses were present.

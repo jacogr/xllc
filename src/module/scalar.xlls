@@ -45,11 +45,9 @@
 define internal i1 @value.direct(&ref %FunctionEmitter ~work, %Span %site, &unpack %Str %word, &ref %Value ~out) {
 	~out.value = %word
 	; A qualified address is a value even without an argument group.
-	&if icmp eq i8 %word.data[0], '@' {
-		~target: ptr(%Decl) = @module.target(~work.inputs.module, %site)
-		; Ordinary LLVM addresses keep their authored spelling.
-		&if icmp ne ptr ~target, null { ~out.value = ~target[].name }
-	}
+	~target: ptr(%Decl) = @module.target(~work.inputs.module, %site)
+	; Ordinary LLVM addresses keep their authored spelling.
+	&if icmp ne ptr ~target, null { ~out.value = ~target[].name }
 	; Null is an opaque pointer compatible with any top-level pointer annotation.
 	&if @str.equal(%word, &s"null") {
 		~out.type = @arena.alloc(&~work.arena, 1, &sizeof(%Type))
@@ -744,7 +742,7 @@ define private i1 @scalar.statement(&ref %FunctionEmitter ~work, &ref %Statement
 		&if and i1 &(xor i1 %colon, true), &(icmp ne i8 ~scan.data[~stmt.second.start], '=') {
 			&ret @emit.unsupported(~scan.diagnostics, ~stmt.first)
 		}
-		%byte = ~scan.data[~stmt.rhs.start]
+		%byte = @module.sigil(~work.inputs.module, ~stmt.rhs, ~scan.data[~stmt.rhs.start])
 		; An ordinary opcode still needs its own native operand walk.
 		&if or i1 ~stmt.typed_rhs, &(icmp ne i64 &(@str.find_byte(&s"~&%@", %byte)), -1) {
 			~expected: ptr(%Type) = null
@@ -893,7 +891,8 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 		}
 		; Structured directives and aliases own their complete balanced operands.
 		&if or i1 ~stmt.structured, ~stmt.alias { &continue }
-		%byte = ~scan.data[~token.span.start]
+		; Dispatch the resolved namespace operand like a physical global.
+		%byte = select i1 &(icmp ne i64 ~token.split, 0), i8 '@', i8 ~scan.data[~token.span.start]
 		; Replay an inline label on the next visit after closing the prior block.
 		&if @scalar.label(&~scan, ~token.span, %byte) {
 			; The next logical statement owns the label and its region check.

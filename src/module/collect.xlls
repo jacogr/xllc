@@ -30,7 +30,10 @@ define internal void @collect.observe(&ref %Context ~ctx, &ref %Head ~head, &ref
 	%text = @span.bytes(&~ctx.sources, %token.span)
 	&unpack %text
 	&unpack %Span %token.span
-	%byte = %text.data[0]
+	; A namespace is part of the site but its operand still behaves as a global.
+	%byte = select i1 &(icmp ne i64 %token.split, 0), i8 '@', i8 %text.data[0]
+	; Even a body containing only a qualified address needs operand rewriting.
+	&if icmp ne i64 %token.split, 0 { ~head.facts.candidate = true }
 	; A type-prefixed RHS can be the sole extension of an otherwise native body.
 	&if @str.equal(~head.facts.previous, &s"=") {
 		; Retain the body even when the value is just another SSA name.
@@ -263,7 +266,7 @@ define private i1 @collect.publish(&ref %Context ~ctx, &ref %Head ~head) {
 	; Enumerations also introduce their ordered member ranges.
 	&if @str.equal(%first, &s"&enum") { &ret @collect.literal(&~ctx, &~head, false) }
 	; Source globals retain their position even without a known storage kind.
-	&if icmp eq i8 %first.data[0], '@' {
+	&if or i1 &(icmp eq i8 %first.data[0], '@'), &(and i1 ~head.qualified, &(icmp eq i64 ~head.name_unit, 1)) {
 		; A line-leading initializer reference has no assignment of its own.
 		&if !~head.global.assignment { &ret true }
 		%global_id = ~ctx.module.len
@@ -497,7 +500,7 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan) {
 				} &else {
 					; Only a lone name could still be waiting for its assignment.
 					&if icmp ne i64 ~head.count, 1 { &break }
-					%sigil = ~scan.data[~head.full.start]
+					%sigil = select i1 ~head.qualified, i8 '@', i8 ~scan.data[~head.full.start]
 					; Both source globals and named types allow trivia before '='.
 					&if icmp eq i64 &(@str.find_byte(&s"@%", %sigil)), -1 { &break }
 				}

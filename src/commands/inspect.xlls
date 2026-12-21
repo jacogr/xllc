@@ -251,7 +251,7 @@ define internal i1 @inspect.imports(&ref %Buffer ~out, &ref %Context ~ctx) {
 			; The first use may precede the import or be an address operand.
 			&try @inspect.position(&~out, &~ctx.sources, ~item[].site, true)
 			; Show the authored physical spelling even when an explicit prototype wins.
-			&try icmp eq i32 &(@fmt.write3(&~out, &s"used @{}::{} -> {}  ", ~row[].namespace, ~item[].name, ~item[].physical)), &Fmt.Ok
+			&try icmp eq i32 &(@fmt.write3(&~out, &s"used {}::@{} -> {}  ", ~row[].namespace, ~item[].name, ~item[].physical)), &Fmt.Ok
 			; Navigate to the nested declaration rather than the catalogue root.
 			&try @text.position(&~out, &~ctx.sources, ~item[].origin.file, @span.location(&~ctx.sources, ~item[].origin))
 			; Unchanged defaults have no separate directive to navigate to.
