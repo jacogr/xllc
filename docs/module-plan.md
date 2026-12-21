@@ -91,3 +91,9 @@ The build report now marks both imported sources as catalogues. The provider tes
 In a scratch copy, omitting `%Str` from the selection produced `missing_import` at the use, pointed to its declaration and suggested import or qualification. Misspelling `@memcpy` produced `missing_import_export` at the directive. Dropping `@free` still compiled because the array include exposes libc. The list documents intent but cannot enforce an exclusive interface while this path exists.
 
 Prefer short selections for public types and external calls where removing an include narrows visibility. Keep includes for internal sharing and deliberate re-exports. Audit test roots as well as compiler roots before each change. Review the benefit per subsystem before MA7.
+
+## MA7 array allocation
+
+Selecting only `@realloc` in `lib/array.xlls` closes the libc path observed in MA6. Of 108 downstream compiler files at `eca259d`, only buffer, fmt and json lost broad libc visibility. Removing either `@memcpy` or `@free` from the buffer selection now produces `missing_import` at the call. Keep the array include for internal helpers.
+
+Five test roots shared one affected consumer, `owned_array_library.xlls`. Selecting its allocator and release functions directly preserved all five. Both host graphs retained 3,108 usage groups. Only the array’s `@realloc` use changed from direct to selective.
