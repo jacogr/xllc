@@ -16,7 +16,7 @@ make build/version.txt
 python3 bootstrap/xllc.py build src/xllc.xlls -o build/a.bc --depfile build/a.d
 ```
 
-`build` is the only command. Read one root and its dependencies as one module, expand it in memory and invoke `llvm-as` to produce bitcode. Propagate tool failures. A short error with a source location when available is sufficient for translation failures. Do not recover from malformed input. Reject unsupported computational constructs. The controlled cleanup exception below applies only to building the intermediate compiler.
+`build` is the only command. Read one root and its dependencies as one module, expand it in memory and invoke `llvm-as` to produce bitcode. Propagate tool failures. A short error with a source location when available is sufficient for translation failures. Do not recover from malformed input. Reject unsupported computational constructs. The G11 contract below applies to ordinary deferred calls in controlled compiler sources.
 
 For [build metadata](tooling.md#compiler-version), Python supports the literal `&embed z"relative/path"` operand. Resolve it in the containing file during the include walk, record its dependency and lower its bytes to an escaped pointer literal. Slice embeds and byte queries remain native features.
 
@@ -24,7 +24,7 @@ The [G track](implementation.md#extension-plan-for-review) starts with recursive
 
 ## G10 fallible results
 
-The [post-G9 decision](https://github.com/jacogr/xllc/issues/108#issuecomment-7906393608) authorizes [G10](https://github.com/jacogr/xllc/issues/108) and the [R5 scanner comparison](https://github.com/jacogr/xllc/issues/201). Keep G10 tests in fixtures. Review R5 before changing live scanner code or starting G11. G12 requires a separate decision.
+Retain [G10](https://github.com/jacogr/xllc/issues/108). The [R5 comparison](https://github.com/jacogr/xllc/issues/201#issuecomment-7907078962) retained both existing scanner paths. Preserve successful EOF, ordinary false and failure as distinct cases.
 
 For concrete `!R`, including aggregates, return an `i1` status and pass a hidden output pointer first. For `!void`, return only the status. Lower `&ret` as success and `&fail` as failure. A false payload of `!i1` still reports success.
 
@@ -36,15 +36,18 @@ Leave optional results, conditional bindings, nested value propagation, erased g
 
 Every clean build starts from checked-in source, Python and the LLVM and host toolchain. Never require a previous XLLC binary, including after self-hosting. The build has three roles and two implementations. The Python bootstrap translates the controlled compiler source. Its output, linked as **intermediate A**, is used to build **final B** and verify the rebuild through the full native expansion, LLVM tools and linker. B is the compiler for users and routine rebuilds. The same native source implements A and B.
 
-Python need not inject resource cleanup into A. Keep operations essential to successful compilation explicit, including flushing and closing output before another tool reads it, waiting for children, publishing files and restoring state. In bootstrap sources reserve deferred cleanup for effects safe to omit for the entire invocation. Check resource bounds even for repeated operations in loops. Descriptor exhaustion or a missing file close can still break the build.
+The bootstrap must preserve the code that generates full native semantics in A and B. Keep compiler sources within the supported subset. Read-only qualifiers and ownership transfers remain separate, deferred decisions.
 
-| Proposed source feature | Minimum Python translation for A |
-|---|---|
-| Resource-only deferred call | Consume the complete statement without evaluating it. The compiler source author ensures omission is safe. |
-| Ownership, moves and access | Erase checks, destructor scheduling and active flags where unused. Preserve reference passing, snapshots, value copies, successful results and required side effects. |
-| Layout, storage, calls and control flow | Preserve computations, ABI agreement, evaluation order, status branches and failure propagation. |
+## G11 ordinary lexical cleanup
 
-This exception concerns cleanup **inside A**. A must emit the full native semantics when compiling B, including cleanup and transfer logic. Python must preserve the code that generates those instructions. Never strip cleanup from the program A emits. Test this distinction with a small native input whose cleanup changes an observable counter and is emitted identically by A and B. Keep that input out of the Python behaviour-parity suite.
+After [M2a](https://github.com/jacogr/xllc/issues/306), [G11](https://github.com/jacogr/xllc/issues/109) adds ordinary [lexical cleanup](language.md#lexical-cleanup) to Python. Compile direct and receiver calls into A, including multiline calls. Never silently discard a deferred call or evaluate its arguments at registration. Use fixtures until [R7](https://github.com/jacogr/xllc/issues/203).
+
+- Save the call and its binding identities when execution reaches the directive. Evaluate the receiver and arguments on exit. A saved SSA value retains its earlier value while a mutable read observes the latest value.
+- Use cleanup marks alongside existing lexical scopes. Emit reached calls once, in reverse order, before releasing the corresponding storage. Normal fallthrough leaves only that scope. Each iteration starts fresh. Break and continue unwind through the nearest loop body.
+- Materialize the return value before cleanup. Successful results retain the captured value. On `&fail` or failed `&try`, unwind all active scopes without publishing a payload. Emitting a failure edge must leave the continuing path's registrations intact.
+- Use structured exits in controlled sources and reject obvious bypasses. Leave comprehensive native edge validation to Stage 2. Keep G10's supported status forms. Do not introduce deferred blocks, propagation inside cleanup, permission analysis, ownership flags or synthetic destruction.
+
+Compare observable call order and argument values for Python-built and native-built fixtures. Exercise normal, early and failed exits and repeated iterations. Verify clean reproduction as well, since matching A and B output alone cannot prove that cleanup ran inside A. Keep essential I/O, process handling and state restoration explicit during the pilot.
 
 ## Keep the implementation small
 

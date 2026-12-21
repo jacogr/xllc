@@ -55,7 +55,7 @@ Start with the [native inspection plan](inspect.md). Deliver both text and JSON 
 
 1. Establish source spans and [actionable diagnostics](tooling.md#diagnostics) with the first native routines. Translate declaration collection, source type lowering and signature lookup. Exercise `inspect` on readable interfaces with an incomplete implementation. Check Stage 2 rejection reasons and guidance against the language specification.
 2. Translate function expansion, storage resolution, calls, control flow and output. Expose `build`, `check` and `expand` plus JSON reports for `check`. Run shared valid inputs through both implementations and negative language cases through Stage 2. Compare behaviour across implementations. Python output need not match native IR text.
-3. Build the complete Stage 2 source using Stage 1 and a fixed LLVM toolchain and linker. Call this executable **intermediate A**. Apply the [controlled cleanup exception](bootstrap.md#bootstrap-intermediate-and-final). Record source revision, target, tool versions, flags and input order under `build/`.
+3. Build the complete Stage 2 source using Stage 1 and a fixed LLVM toolchain and linker. Call this executable **intermediate A**. Apply the [bootstrap contract](bootstrap.md#bootstrap-intermediate-and-final). Record source revision, target, tool versions, flags and input order under `build/`.
 4. Use A’s `build` to produce bitcode and link **final B** with the same tools. Run A and B’s `expand` on that source without Python. Compare the expanded LLVM text emitted by A and B byte for byte. Investigate differences before claiming a stable bootstrap. Binary equality is a separate reproducible-build check because linkers may embed build-specific data.
 5. Run the native suite with B and confirm it can produce a working compiler again. The release compiler must run without the Python bootstrap. Retain the bootstrap and its fixtures for future rebuilds.
 
@@ -106,7 +106,7 @@ The G track extends the build-only Python bootstrap. [Language and ABI design](e
 
 Use the [native delivery and adoption index](native-plan.md) for issues, dependencies and measurement points. The [driver](driver.md), [inputs](inputs.md) and [query rules](queries.md) extend the baseline in stages.
 
-**Resume [G10](bootstrap.md#g10-fallible-results) for the R5 scanner comparison. Review R5 before starting G11. G12 stays frozen.** The [G4 decision](https://github.com/jacogr/xllc/issues/102#issuecomment-7890883188) retained typed output inference. The [G6 decision](https://github.com/jacogr/xllc/issues/104#issuecomment-7891285385) retained shared headers and aliases for compatible policies. The [G9 pilot](g9-pilot.md) demonstrated identical IR across append spellings and same-source compiler parity. The [review](https://github.com/jacogr/xllc/issues/107#issuecomment-7891971349) retained G1–G9. The optional Python depfile in F3 is build integration.
+**R5 retained the scanner. Schedule [G11](https://github.com/jacogr/xllc/issues/109) after [M2a](https://github.com/jacogr/xllc/issues/306), then review [R7](https://github.com/jacogr/xllc/issues/203) before wider adoption. G12 remains frozen.** The [G4 decision](https://github.com/jacogr/xllc/issues/102#issuecomment-7890883188) retained typed output inference. The [G6 decision](https://github.com/jacogr/xllc/issues/104#issuecomment-7891285385) retained shared headers and aliases for compatible policies. The [G9 pilot](g9-pilot.md) demonstrated identical IR across append spellings and same-source compiler parity. The [review](https://github.com/jacogr/xllc/issues/107#issuecomment-7891971349) retained G1–G9. The optional Python depfile in F3 is build integration.
 
 ### 1. Translate the computational subset
 
@@ -148,14 +148,15 @@ The [allocation pilot](g4-pilot.md) found identical typed explicit and inferred 
 | [G9](https://github.com/jacogr/xllc/issues/107) | Infer new locals and match immediate destinations | Exercise field storage, annotated SSA and generic pointer returns. Require annotations for unknown instruction results. |
 | [G10](https://github.com/jacogr/xllc/issues/108) | Fallible results and value-producing `&try` | Check successful false, failure, loops and a preserved destination. Keep explicit boolean outputs available. |
 
-### 2. Accept syntax with simpler bootstrap semantics
+### 2. Ordinary lexical cleanup and deferred work
 
-The [intermediate cleanup exception](bootstrap.md#bootstrap-intermediate-and-final) applies to compiler sources only. A must still generate correct native cleanup and ownership behaviour for B. Keep essential I/O, process handling and state restoration explicit. These increments can be adopted independently of most translation conveniences once the relevant parameter, value and status forms are available.
+Follow the [G11 bootstrap contract](bootstrap.md#g11-ordinary-lexical-cleanup). This work can proceed alongside M. No M issue depends on it.
 
 | Increment | Python treatment | Check |
 |---|---|---|
-| [G11](https://github.com/jacogr/xllc/issues/109) | Lower `&in` as a reference, retain pointer shapes while erasing access qualifiers, skip eligible resource-only `&defer` calls | A skipped call evaluates no operands. Explicit essential operations still run. Test full cleanup separately through native expansion. |
-| [G12](https://github.com/jacogr/xllc/issues/110) | Accept `&own`, `&take`, `&move` and destruction-only registrations for supported signatures | Retain copies, snapshots, status and branch behaviour. Omit ownership bookkeeping and synthetic destructors. Preserve explicit calls. |
+| [G11](https://github.com/jacogr/xllc/issues/109) after [M2a](https://github.com/jacogr/xllc/issues/306) | Emit ordinary direct and receiver `&defer` calls at structured exits | Verify observable parity inside A, then run [R7](https://github.com/jacogr/xllc/issues/203) and pause for review. |
+| Deferred [read-only bootstrap support](https://github.com/jacogr/xllc/issues/335) | Preserve reference passing and pointer shapes | Resume R6 only by separate decision. |
+| Frozen [G12](https://github.com/jacogr/xllc/issues/110) | Accept `&own`, `&take`, `&move` and destruction-only registrations for supported signatures | Retain copies, snapshots, status and branch behaviour. Omit ownership bookkeeping and synthetic destructors. Preserve explicit calls. |
 
 ### 3. Evaluate separately and complete native semantics
 
