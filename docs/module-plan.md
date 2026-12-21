@@ -79,3 +79,13 @@ Refresh from the discovered inventory. Review platform selection, the common CLI
 When A includes B and B includes C, find consumers using C transitively. Give those consumers direct access first. Only then narrow B's dependency on C, and finally narrow A's dependency on B where appropriate. Preserve wrappers that intentionally expose public declarations or supply behaviour. A clean usage report alone cannot certify safe removal.
 
 Use the existing test harness and Make entry points. Run focused fixtures at each step. For migration gates check clean Python → A → B, compare A and B expanding identical inputs, rebuild C with B and run native reproduction. Check both host selections and identify actual runtime coverage. Keep the exhaustive standalone inventory check separate from fast incremental builds if necessary. No seed binary. Comment each function and control-flow branch.
+
+## MA6 buffer pilot
+
+At `7ea9368`, 104 other compiler files included `lib/buffer.xlls` directly or transitively. All retained paths to the same providers after narrowing its string and libc includes. The storage test had a separate root. It needed its own include for the internal helpers `@str.slice` and `@str.equal`. The pilot adds that line and replaces two buffer directives, keeping the array include for internal `@array.reserve`.
+
+Both host graphs retained 115 sources and 893 edges. Two includes became imports. Of 3,103 usage groups, only `%Str`, `@memcpy` and `@free` changed from direct to selective. The 907 transitive groups stayed unchanged. All compiler roots and 25 native fixtures passed usage inspection on both graphs. Linux selection was simulated on Darwin. Clean Darwin builds with LLVM 16 and 22 passed native reproduction, with identical A/B expansions and B/C bitcode within each build. Relative to the baseline on LLVM 22, declaration order changed but all 909 function definitions matched byte for byte.
+
+In a scratch copy, omitting `%Str` from the selection produced `missing_import` at the use, pointed to its declaration and suggested import or qualification. Misspelling `@memcpy` produced `missing_import_export` at the directive. Dropping `@free` still compiled because the array include exposes libc. The list documents intent but cannot enforce an exclusive interface while this path exists.
+
+Prefer short selections for public types and external calls where removing an include narrows visibility. Keep includes for internal sharing and deliberate re-exports. Audit test roots as well as compiler roots before each change. Review the benefit per subsystem before MA7.
