@@ -14,7 +14,7 @@
 %UsageKey = &type { source: i64, candidate: i64, symbol: i64, provenance: i64, start: i64, end: i64 }
 %UsageRow = &type { key: ptr(%UsageKey), site: %Span, enclosing: i64, call: i1 }
 %Usage = &type {
-	query: %Str, target: i64,
+	query: %Str, target: i64, target_symbol: i64,
 	arena: ptr(%Arena), visible: ptr(%BitRows), keys: %Index, data: ptr(%UsageRow), len: i64, cap: i64, inventory: ptr(i64)
 }
 
@@ -25,6 +25,8 @@ define internal i1 @usage.record(&ref %Usage ~uses, %Span %site, i64 %candidate,
 	&if icmp ne ptr ~uses/query/data, null {
 		; Avoid allocating keys or growing the report for unrelated operands.
 		&if icmp ne i64 %candidate, ~uses/target { &ret true }
+		; Sibling enum members share one candidate but have distinct symbol IDs.
+		&if icmp ne i64 %symbol, ~uses/target_symbol { &ret true }
 		~key/start = %site/start
 		~key/end = %site/end
 	} &else {

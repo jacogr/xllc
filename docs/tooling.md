@@ -34,7 +34,7 @@ The [native driver](driver.md) builds verified bitcode, LLVM text, assembly, obj
 | `xllc check input.xlls --json` | Emit a machine-readable diagnostic report and retain the normal exit status |
 | `xllc inspect input.xlls --json` | Emit the declaration inventory with source locations |
 | `xllc inspect input.xlls --usage [--json]` | Resolve bodies and report explicit cross-file uses without running LLVM |
-| `xllc inspect input.xlls --refs NAME [--json]` | Find individual function and named type references and enclosing declarations |
+| `xllc inspect input.xlls --refs NAME [--json]` | Find function, named type and symbolic literal references and enclosing declarations |
 
 Provide `--help` and `--version` on the native driver. Keep stdout suitable for pipelines, send human diagnostics to stderr and return zero only on success. A JSON command writes one JSON document to stdout without progress messages. Preserve source order. See the [inspection JSON schema](#inspection-json). Use the same [diagnostic codes](#diagnostic-codes) in both formats.
 
@@ -110,11 +110,13 @@ Kinds are `direct` for an immediate include, `transitive` for a longer include p
 
 Coverage includes explicit resolved named types, ordinary receiver operations, globals and symbolic literals in collected declarations. Ambiguous native percent names, opaque raw gaps, inferred types, generated adapters and implicit behaviour dependencies are outside this audit. An empty array records no observed explicit uses. Includes may still expose names to other files, and imports can supply behaviour.
 
-### Function and type references
+### Function, type and literal references
 
 Run `xllc inspect src/xllc.xlls --refs @cli.usage` to see each use of a function, including repeated calls, recursion and uses in its own file. Choose either `--refs NAME` or `--usage`. Add `--json` last for machine output. Both modes resolve bodies without invoking LLVM or a linker.
 
 Run `xllc inspect src/xllc.xlls --refs %Buffer` for explicitly written type names in signatures, fields, nested pointers, generic arguments and local annotations. A root namespace such as `--refs api::%Buffer` selects the same authored type and preserves each use’s full written spelling. An alias query follows the written alias identity. Querying the underlying type includes its spelling in the alias declaration. Inferred types, generated lowering and ambiguous native percent tokens are excluded. Resolved provider signatures are included even when an external prototype remains inactive. Those sites can lack an enclosing inventory row. Each type site has kind `reference` and contributes no callers.
+
+Use `xllc inspect src/xllc.xlls --refs '&Status.Success'` for a standalone dotted constant or `xllc inspect src/xllc.xlls --refs '&Token::Word'` for one enum member. Quote the entire operand so the shell passes the ampersand literally. A dotted key cannot select an enum member. For a namespace registered in the root, use a spelling such as `'ns::&Code::Ready'`. The result includes references through other spellings of that symbol. Import registrations and declarations do not count as sites.
 
 Use a unique authored function name anywhere in the active graph, including private helpers. A selective alias registered in the root takes precedence over an ordinary spelling. A root namespace also works, for example `--refs api::@open`. Distinct authored prototypes can be ambiguous even when they share one LLVM symbol. An unused function succeeds with zero sites.
 
@@ -122,7 +124,7 @@ Text starts with the declaration location, lists sites in source inventory and b
 
 JSON retains the ordinary inspection inventories and adds two fields.
 
-- `target` has the authored `name`, `candidate`, `target_source` and `target_range` used by the usage report. Its optional `declaration` indexes `declarations` when the target has a separate row.
+- `target` has the authored `name`, `candidate`, `target_source` and `target_range` used by the usage report. For enum members, `member` is the zero-based position in the owning enum and `target_range` selects just the member name. Its optional `declaration` indexes `declarations` when the target has a separate row.
 - Each entry in `references` has a `source`, half-open byte `range` and `kind` of `call`, `address` or `reference` for an unclassified site. The optional `enclosing` indexes the declaration containing the site, including a global initializer. A qualified reference spans the full spelling. A receiver site spans the operation name alone.
 
 ### Direct edges
@@ -222,7 +224,7 @@ The following examples identify existing conditions. The source location, attach
 | `missing_return_type` | A function header omits its result type | |
 | `unreadable_source` | The root or an included file cannot be read | `path` (attempted path string) |
 | `ambiguous_reference_target` | Several authored functions match the query | First declaration |
-| `unknown_reference_target` | No function or type matches the query | |
+| `unknown_reference_target` | No function, type or symbolic literal matches the query | |
 | `unknown_named_type` | A source annotation refers to an undeclared type | |
 
 An unreadable root has no source span. Its message starts with `xllc: error[unreadable_source]:`. Usage errors exit with status 2. Source errors exit with status 1.
