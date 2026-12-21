@@ -147,7 +147,7 @@ define private i1 @value.expand(&ref %FunctionEmitter ~work, %Span %expr, ptr(%T
 	~operand: %Span
 	; Whole initializers and returns have already consumed valid moves.
 	&if @str.equal(@span.bytes(~parser.sources, ~parts.first[0]), &s"&move") {
-		&ret @diagnostics.error(~parser.diagnostics, %expr, &s"invalid_move", &s"cannot move into an ordinary operand", &s"move into an owning local or return an &own result")
+		&ret @diagnostics.error(~parser.diagnostics, %expr, &s"invalid_move", &s"cannot move into an ordinary operand", &s"move into an owning local, a transfer parameter or an &own result")
 	}
 	; An explicit operand annotation is local to this use, even for an unknown SSA name.
 	&try @typed.split(&~work, &~parts, &~annotation, &~operand)
@@ -461,6 +461,7 @@ define private i1 @scalar.infer(&ref %FunctionEmitter ~work, %Span %rhs, &ref pt
 ; Register a declaration only once its initializer has finished successfully.
 define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~stmt, &unpack %Str %name, i1 %annotated) {
 	~target: %Storage = zeroinitializer
+	%borrows = ~work.borrowed
 	~restore: ptr(%Owner) = null
 	~declare: i1 = %annotated
 	; Only a bare mutable name immediately followed by '=' can introduce a slot.
@@ -512,13 +513,24 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 		}
 		; A definitely moved destination needs no read of its old contents.
 		&if icmp ne ptr ~restore, null {
+			; A provisional parameter has no local cleanup registration to restore.
+			&if ~restore[].provisional {
+				&ret @diagnostics.error(~work.inputs.diagnostics, ~stmt.first, &s"provisional_store", &s"cannot overwrite a provisional resource", &s"move it into an owning local after all fallible preparation")
+			}
 			; A mixed join could still overwrite a live acquisition.
 			&if ~restore[].state.maybe { &ret @move.use(&~work, ~restore, ~stmt.first) }
 			~target = ~restore[].object
 			~work.acquisition = ~stmt.rhs
 		} &else {
-			; All other paths require a usable base before source evaluation.
+			; Keep the destination root borrowed through index evaluation and the store.
+			%preparing = ~work.preparing
+			%previous = ~work.borrow_site
+			~work.preparing = true
+			~work.borrow_site = ~stmt.first
+			; Resolve once, retaining the original owner even for a field alias.
 			&try @storage.resolve(&~work, ~lhs, zeroinitializer, &~target, true)
+			~work.borrow_site = %previous
+			~work.preparing = %preparing
 		}
 		~owner: ptr(%Owner) = @owner.find(&~work, ~target.address)
 		; Whole stores through aliases cannot replace the original owner.
@@ -560,6 +572,8 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 			&try @storage.store(&~work, &~target, ~value.value, ~stmt.span)
 		}
 	}
+	; Nested calls preserve this borrow until the captured address is no longer needed.
+	~work.borrowed = %borrows
 	; Publish the transfer only once the destination has received its bytes.
 	&try @move.commit(&~work)
 	; Reuse the original cleanup order even inside nested scopes.

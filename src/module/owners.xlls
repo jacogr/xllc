@@ -111,11 +111,17 @@ define private i1 @owner.concrete(&ref %FunctionEmitter ~work, &ref %Type ~typ, 
 
 ; Only successful initialization publishes a registration or sets the active bit.
 define internal i1 @owner.activate(&ref %FunctionEmitter ~work, %Span %site, %Storage ~object) {
+	&ret @owner.register(&~work, %site, ~object, false)
+}
+
+; Provisional parameters participate in validation while the caller owns cleanup.
+define internal i1 @owner.register(&ref %FunctionEmitter ~work, %Span %site, %Storage ~object, i1 %provisional) {
 	~owner: ptr(%Owner) = @arena.alloc(&~work.arena, 1, &sizeof(%Owner))
 	; Keep the address independent of the resizable mutable binding table.
 	&try icmp ne ptr ~owner, null
 	~owner[] = zeroinitializer
 	~owner[].object = ~object
+	~owner[].provisional = %provisional
 	&ref ~call: %ResolvedCall = &~owner[].call
 	~call.site = %site
 	&ref ~typ: %Type = @type.canonical(~object.type)
@@ -135,10 +141,13 @@ define internal i1 @owner.activate(&ref %FunctionEmitter ~work, %Span %site, %St
 	~entry[].owner = ~owner
 	~entry[].op = %site
 	~entry[].next = ~work.cleanup
-	; Hoist the flag, leaving activation on the actual acquisition edge.
-	&try @slot.active(&~work, %site, &~owner[].active)
-	; Publish the new entry only after the activating store.
-	&try @owner.reactivate(&~work, ~owner, %site)
+	; Provisional snapshots have no competing runtime cleanup flag.
+	&if !%provisional {
+		; Hoist the flag, leaving activation on the actual acquisition edge.
+		&try @slot.active(&~work, %site, &~owner[].active)
+		; Publish the new entry only after the activating store.
+		&try @owner.reactivate(&~work, ~owner, %site)
+	}
 	~work.cleanup = ~entry
 	&ret true
 }
@@ -156,6 +165,8 @@ define internal i1 @owner.reactivate(&ref %FunctionEmitter ~work, ptr(%Owner) ~o
 
 ; Each static exit tests its own path's bit and rejoins before older actions.
 define internal i1 @owner.destroy(&ref %FunctionEmitter ~work, &ref %Owner ~owner) {
+	; Rejection leaves the original resource in the caller.
+	&if ~owner.provisional { &ret true }
 	%site = ~owner.call.site
 	~active: %Str
 	~drop: %Str

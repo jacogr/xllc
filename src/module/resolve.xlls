@@ -285,6 +285,14 @@ define private i1 @resolve.function(&ref %Type.Parser ~parser, &ref %Module ~mod
 		&ref ~arg: %Parameter = &~fn.args[~i]
 		; Object and view reference expectations share these same occurrences.
 		&try @resolve.signature(&~parser, &~module, &~fn, &~arg.typ)
+		; Transfer contracts apply only to destructible object shapes.
+		&if @parameter.transfers(~arg.mode) {
+			&ref ~object: %Type = @type.canonical(&~arg.typ)
+			; A pointer has no implicit ownership of its pointee.
+			&if and i1 &(icmp ne i32 ~object.kind, &Type.Named), &(icmp ne i32 ~object.kind, &Type.Variable) {
+				&ret @diagnostics.error(~parser.diagnostics, ~arg.span, &s"invalid_transfer_type", &s"expected an object parameter", &s"transfer a named resource or a generic object with a destroy operation")
+			}
+		}
 		; Recompute the passing shape if an alias hid the actual argument type.
 		&if icmp ne ptr ~arg.typ.canonical, null {
 			; Validation and the ABI must agree on direct versus indirect values.
@@ -330,6 +338,11 @@ define internal i1 @resolve.same(&ref %Function ~left, &ref %Function ~right) {
 		&try icmp eq i32 ~left.args[~i].passing, ~right.args[~i].passing
 		; Borrow permissions must agree even though both modes lower to ptr.
 		&try icmp eq i1 &(icmp eq i32 ~left.args[~i].mode, &Parameter.Input), &(icmp eq i32 ~right.args[~i].mode, &Parameter.Input)
+		; Matching ABI operands must also transfer at the same point.
+		&if or i1 &(@parameter.transfers(~left.args[~i].mode)), &(@parameter.transfers(~right.args[~i].mode)) {
+			; Ordinary copies cannot substitute for either transfer contract.
+			&try icmp eq i32 ~left.args[~i].mode, ~right.args[~i].mode
+		}
 		; Assignment compatibility would incorrectly relax nested annotations.
 		&try @type.match(&~left.args[~i].typ, &~right.args[~i].typ, ~left.generics, ~right.generics)
 		~i = add i64 ~i, 1
