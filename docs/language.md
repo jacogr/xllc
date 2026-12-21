@@ -450,6 +450,37 @@ Limit shorthand to fixed-arity direct functions with ordinary calling convention
 
 `&ret rhs` materializes a value and emits `ret` with the enclosing function's lowered return type. `&ret` alone emits `ret void` in a void function. Reject a missing or surplus return value. Native typed `ret` remains available with expanded operands. A void call is a statement, never a return value.
 
+### Traits and constrained calls
+
+The native compiler accepts ordered method signatures in a named `&trait`. Use `&in Self` or `&ref Self` for the first parameter. Additional parameters can be borrowed whole `Self` objects or fixed types. Results are independent of `Self`. Ordinary traits require explicit membership for each canonical type. Transparent aliases share membership.
+
+```llvm
+%Key = &trait {
+    i64 @hash(&in Self),
+    i1 @equal(&in Self, &in Self)
+}
+
+&impl %Key for i64 { hash = @custom }
+
+; The override receives a scalar value.
+declare i64 @custom(i64)
+
+; Convention supplies the second slot, with one address and one value.
+declare i1 @i64.equal(&in i64, i64)
+
+; The receiver is implicit. Other borrowed operands need addresses.
+&generic K: %Key
+define i1 @same(&in K ~a, &in K ~b) {
+    &ret ~a.equal(&~b)
+}
+```
+
+Look up omitted slots under the lowercase owner name. Reject invalid overrides, duplicate associations, mismatched signatures and ambiguous operations. An adapter may load a read-only argument once for a value parameter, including a mutable copy or an unpacked aggregate. A writable reference must reach the original object. Calls to physical functions keep their ordinary ABI.
+
+A single-method trait may place `&builtin destroy` before `void @destroy(&ref Self)`. The matching explicit callable registration then supplies membership. A second explicit implementation conflicts. A conventional name alone still requires `&impl`.
+
+Write bounds in source order, for example `&generic T: %Destroy + %Key, V`. After the source operands and both layout pairs, pass one implementation pointer for each bound, first for `%Destroy` and then for `%Key`. A constrained caller can pass its own matching table. A concrete caller supplies an immutable table shared by calls for that trait and type. Each indirect call loads its slot in declaration order and passes that same table as the final `ptr` context. Output and status use the ordinary calling convention. Only concrete implementations without captured layouts are supported. Direct generic destroy calls remain available independently of trait dispatch.
+
 ### Fallible and optional producers
 
 Declare `!void` for status alone, `!R` for a fallible value or `?R` for an optional value. Both value forms require a storable payload. Use `&ret` for successful void completion and `&ret value` to publish a payload, including `false`. Use `&fail` for failure or `&none` for absence. A failed boolean `&try` guard also exits a fallible function without publishing. Native `ret` is invalid in these producers.

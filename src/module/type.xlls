@@ -12,7 +12,8 @@
 &include "lexical.xlls"
 
 ; Each binder lives at a stable address in its declaration's ordered array.
-%Generic = &type { name: %Str, span: %Span, ordinal: i64 }
+%Bound = &type { name: %Str, site: %Span, argument: %Str, trait: i64, next: ptr(%Bound) }
+%Generic = &type { bounds: ptr(%Bound), name: %Str, span: %Span, ordinal: i64 }
 %Generics = &type { data: ptr(%Generic), len: i64, site: %Span }
 
 ; Only the initialized prefix participates in duplicate checks and lookup.

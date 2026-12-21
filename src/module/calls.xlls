@@ -275,9 +275,12 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 			&try @scanner.element(&~scan, &~arg)
 		}
 		&ref ~param: %Parameter = &~fn.args[~i]
-		~expected: ptr(%Type)
-		; Substitute the normalized address shape for references and views.
-		&try @type.substitute(&~work, &~env, ~param.expected, &~expected)
+		~expected: ptr(%Type) = ~param.expected
+		; Bound methods already carry the caller's rigid variable.
+		&if !~fn.method {
+			; Substitute the normalized address shape for references and views.
+			&try @type.substitute(&~work, &~env, ~param.expected, &~expected)
+		}
 		~value: %Value
 		; The signature chooses the ABI before any concrete substitution.
 		&if icmp eq i32 ~param.passing, &Passing.Indirect {
@@ -332,6 +335,12 @@ define private i1 @call.layouts(&ref %FunctionEmitter ~work, &ref %Substitution 
 ; Emit the callee and its retained ABI spellings only after all children finish.
 define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %Function ~fn, &ref %Substitution ~env, %Str %name, %Span %site, i64 %mark, &unpack %Str %dest, i1 %discard, &ref %Value ~out, ptr(%Storage) ~object) {
 	~result: %Storage
+	~callee: %Str = %name
+	; An indirect slot is loaded only during final materialization.
+	&if ~fn.method {
+		; Finish both SSA instructions before naming a call result.
+		&try @dispatch.load(&~work, &~fn, %site, &~callee)
+	}
 	; Allocate the hidden result even for a discarded call.
 	&if ~fn.indirect {
 		; No caller destination may alias the callee's output.
@@ -357,8 +366,8 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %Function ~fn, &r
 	&try @section.generated(&~work.body, ~fn.abi, %site)
 	; Keep the callee distinct from its result type.
 	&try @section.generated(&~work.body, &s" ", %site)
-	; Use the source global spelling.
-	&try @section.generated(&~work.body, %name, %site)
+	; Emit either the physical symbol or the loaded slot.
+	&try @section.generated(&~work.body, ~callee, %site)
 	; Open the lowered argument list.
 	&try @section.generated(&~work.body, &s"(", %site)
 	~i: i64 = 0
@@ -390,6 +399,15 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %Function ~fn, &r
 		%hidden = zext i1 ~fn.indirect to i64
 		; Layouts follow every pointer even for a nullary source function.
 		&try @call.layouts(&~work, &~env, &(add i64 ~fn.count, %hidden))
+		; Constraint order is independent of source argument order.
+		&try @dispatch.arguments(&~work, &~env)
+	}
+	; A method receives its own table after all ordinary operands.
+	&if ~fn.method {
+		; Every slot already has a receiver.
+		&try @section.generated(&~work.body, &s", ptr ", %site)
+		; Pass exactly the table from which the slot was loaded.
+		&try @section.generated(&~work.body, ~fn.context, %site)
 	}
 	; Close the generated call before resuming the parent expression.
 	&try @section.generated(&~work.body, &s")", %site)
@@ -657,7 +675,7 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 		&try @receiver.select(&~work, &~parts, %explicit, &~call)
 		~head = ~call.receiver.operation
 		; An explicit role supplies an exact physical name, including quoted names.
-		&if icmp ne i64 ~call.fn[].destroy.end, 0 {
+		&if or i1 ~call.fn[].method, &(icmp ne i64 ~call.fn[].destroy.end, 0) {
 			~selected = &~work.inputs.module[].data[~call.fn[].decl]
 		}
 	} &else {

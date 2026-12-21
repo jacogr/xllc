@@ -6,6 +6,7 @@
 &include "../lib/str.xlls"
 &include "../source/span.xlls"
 &include "emitter.xlls"
+&include "dispatch.xlls"
 &include "functions.xlls"
 &include "builtins.xlls"
 &include "lexical.xlls"
@@ -113,6 +114,8 @@ define private ptr(%Type) @receiver.owner(ptr(%Type) ~typ) {
 	&if icmp eq i32 ~typ[].kind, &Type.Pointer { ~typ = ~typ[].children }
 	; Opaque pointers carry no owner evidence.
 	&if icmp eq ptr ~typ, null { &ret null }
+	; A rigid variable can have an explicit trait namespace.
+	&if icmp eq i32 ~typ[].kind, &Type.Variable { &ret ~typ }
 	; Scalars and inline aggregates cannot define operations.
 	&if icmp ne i32 ~typ[].kind, &Type.Named { &ret null }
 	&ret ~typ
@@ -132,7 +135,11 @@ define internal i1 @receiver.select(&ref %FunctionEmitter ~work, &ref %Type.Part
 	}
 	; Role selection depends only on the canonical receiver, before permission
 	; checks. A failed writable borrow cannot retry conventional lookup.
-	&if @str.equal(@span.bytes(~work.inputs.sources, ~receiver.operation), &s"destroy") {
+	&if icmp eq i32 ~owner[].kind, &Type.Variable {
+		; Bound methods are resolved before any concrete symbol lookup.
+		&try @dispatch.select(&~work, ~owner, &~call)
+	} &elif @str.equal(@span.bytes(~work.inputs.sources, ~receiver.operation), &s"destroy") {
+		; Only named objects can have a direct role.
 		; Retain the original function name even when it is unconventional.
 		&try @builtin.find(~work.inputs.module, ~owner, &~call.fn)
 	}
@@ -141,7 +148,7 @@ define internal i1 @receiver.select(&ref %FunctionEmitter ~work, &ref %Type.Part
 		; Retain the conventional name across nested argument discovery.
 		&try @receiver.name(&~work, ~owner, ~receiver.operation, &~call.name)
 		~call.fn = @module.local_function(~work.inputs.module, ~call.name)
-	} &else {
+	} &elif !~call.fn[].method {
 		; The selected declaration carries the physical LLVM symbol.
 		~call.name = ~work.inputs.module[].data[~call.fn[].decl].name
 	}

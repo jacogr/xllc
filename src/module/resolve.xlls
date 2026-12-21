@@ -14,6 +14,7 @@
 &include "literals.xlls"
 &include "type.xlls"
 &include "typedef.xlls"
+&include "implementations.xlls"
 
 ; Point at the later occurrence while keeping the first source site accessible.
 define internal i1 @resolve.conflict(&ref %Diagnostics ~items, %Span %later, %Span %first, %Str %code, %Str %message, %Str %help) {
@@ -261,6 +262,11 @@ define private i1 @resolve.signature(&ref %Type.Parser ~parser, &ref %Module ~mo
 ; The expected pointers installed during collection already target final storage.
 define private i1 @resolve.function(&ref %Type.Parser ~parser, &ref %Module ~module, &ref %Function ~fn) {
 	~parser.generics = ~fn.generics
+	; Resolve table identities before comparing repeated prototypes.
+	&if icmp ne ptr ~fn.generics, null {
+		; Unused constraints still contribute to the ABI.
+		&try @trait.bounds(&~parser, &~module, ~fn.generics)
+	}
 	; Finalize the result even for a declaration without parameters.
 	&try @resolve.signature(&~parser, &~module, &~fn, &~fn.result)
 	~i: i64 = 0
@@ -302,6 +308,8 @@ define internal i1 @resolve.same(&ref %Function ~left, &ref %Function ~right) {
 	&if icmp ne ptr ~left.generics, null {
 		; Correspondence is positional and total.
 		&try icmp eq i64 ~left.generics[].len, ~right.generics[].len
+		; Matching layouts alone do not ensure matching table arguments.
+		&try @trait.same(~left.generics, ~right.generics)
 	}
 	; The two results must agree before pointer erasure.
 	&try @type.match(&~left.result, &~right.result, ~left.generics, ~right.generics)
@@ -326,6 +334,10 @@ define private i1 @resolve.declaration(&ref %Type.Parser ~parser, &ref %Module ~
 	; Distinguish a function from a global sharing its LLVM name.
 	&if icmp ne i64 %id, -1 {
 		&ref ~prior: %Decl = &~module.data[%id]
+		; A trait cannot shadow another local type or trait.
+		&if or i1 &(icmp ne ptr ~item.trait, null), &(icmp ne ptr ~prior.trait, null) {
+			&ret @resolve.conflict(~parser.diagnostics, ~item.name_span, ~prior.name_span, &s"duplicate_trait", &s"conflicting trait name", &s"use a distinct name for each trait and type")
+		}
 		; Raw global duplicates and qualified literal keys have separate owners.
 		&if icmp ne i32 ~item.kind, ~prior.kind {
 			; Only a global and a function share the callable namespace.
@@ -341,6 +353,13 @@ define private i1 @resolve.declaration(&ref %Type.Parser ~parser, &ref %Module ~
 			&ret @resolve.conflict(~parser.diagnostics, ~item.name_span, ~prior.name_span,
 				&s"duplicate_type_definition", &s"duplicate type definition", &s"keep one definition of this type")
 		}
+	}
+	; Parse slots only after collecting every type and function name.
+	&if icmp ne ptr ~item.trait, null {
+		~scan: %Scanner = @scanner.init(~parser.sources, ~parser.diagnostics, @type.interior(~item.body))
+		%valid = @trait.methods(&~parser, &~module, ~item.trait, &~scan)
+		@scanner.destroy(&~scan)
+		&ret %valid
 	}
 	; Each field is a root, independent of uses of this definition elsewhere.
 	&if icmp eq i32 ~item.kind, &Decl.Type {
@@ -479,7 +498,9 @@ define private i1 @resolve.interfaces(&ref %Type.Parser ~parser, &ref %Module ~m
 		~i = add i64 ~i, 1
 	}
 	@resolve.access(&~module)
-	&ret @builtin.resolve(~parser.diagnostics, &~module)
+	; Explicit destroy roles must be available before deriving membership.
+	&try @builtin.resolve(~parser.diagnostics, &~module)
+	&ret @impl.resolve(&~parser, &~module)
 }
 
 ; Freeze once after collection. All surviving spellings belong to sources,

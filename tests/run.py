@@ -3697,6 +3697,101 @@ define i32 @probe(i16 %fixed) {
 			sys.exit(f"native_typed_operands: wrong occurrence for {statement}")
 
 
+def native_traits():
+	"""Check ordered context arguments, adaptation, failures and explicit membership."""
+	driver = build / "xllc"
+	path = Path("tests/native/traits.xlls")
+	ir = subprocess.check_output([driver, "expand", path], timeout=15)
+	inventory = subprocess.check_output([driver, "inspect", path, "--json"], timeout=15)
+	rows = {row["name"]: row for row in json.loads(inventory, object_pairs_hook=unique)["declarations"]}
+	# Expose the authored slot order, role and bounds without generated operands.
+	if ([slot["name"] for slot in rows["%Key"]["methods"]] != ["@hash", "@equal", "@read"]
+			or rows["%Destroy"]["methods"][0]["builtin"] != "destroy"
+			or [bound["name"] for bound in rows["@probe"]["generics"][0]["constraints"]] != ["%Destroy", "%Key"]):
+		sys.exit(f"native_traits: unexpected inspection {rows}")
+	# Two layouts precede both tables. Each method receives its own table again as context.
+	if (b"i64 %xllc.align.1, ptr %xllc.impl.0, ptr %xllc.impl.1)" not in ir
+			or b"getelementptr ptr, ptr %xllc.impl.1, i64 2" not in ir
+			or b"i1 %ready, ptr %xllc.impl.1)" not in ir or b"ptr %arg0, %Box %value1" not in ir
+			or ir.count(b"internal constant [") != 2 or ir.count(b"ptr %context) {") != 4
+			or b"call i64 @box.hash(ptr " not in ir or b"&trait" in ir or b"&impl" in ir):
+		sys.exit(f"native_traits: unexpected table ABI {ir!r}")
+	with tempfile.TemporaryDirectory(dir=build, prefix="traits ") as folder:
+		work = Path(folder).resolve()
+		output = work / "app.bc"
+		subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
+		subprocess.run([llvm / "lli", output], check=True, timeout=15)
+		source = work / "probe.xlls"
+		report = work / "report.json"
+		key = "%Key = &trait { i64 @hash(&in Self) }\n"
+		role = "%Destroy = &trait { &builtin destroy\n void @destroy(&ref Self) }\n"
+		head = "%Box = &type { n: i64 }\n%Alias = &alias %Box\n"
+		method = "declare i64 @box.hash(&in %Box)\n"
+		impl = "&impl %Key for %Box\n"
+		use = "&generic T: %Key\ndeclare void @use(&in T)\n"
+		call = "define void @caller(&in %Box ~b) {\n @use(&~b)\n &ret\n}\n"
+
+		def reject(body, code, related=False):
+			"""Require an actionable diagnostic without partial LLVM output."""
+			source.write_text(head + body)
+			result = subprocess.run([driver, "expand", source, "--report", report], capture_output=True, timeout=15)
+			# Distinguish normal rejection from silent acceptance or a crash.
+			if result.returncode != 1 or result.stdout:
+				sys.exit(f"native_traits: unexpected result {body} {result}")
+			error = json.loads(report.read_bytes(), object_pairs_hook=unique)["diagnostics"][0]
+			# Conflicts identify the other declaration as well as the current site.
+			if (error["code"] != code or error["location"]["path"] != str(source) or not error.get("help")
+					or related and error["related"]["location"]["range"] == error["location"]["range"]):
+				sys.exit(f"native_traits: expected {code} for {body}, got {error}")
+
+		reject(key + impl, "missing_trait_method", True)
+		reject(key + method + impl + "&impl %Key for %Alias\n", "duplicate_implementation", True)
+		reject(key + method + "&impl %Key for %Box { hash = @absent }\n", "invalid_override")
+		reject(key + method + "&impl %Key for %Box { hash = @box.hash, hash = @box.hash }\n", "duplicate_override", True)
+		reject(role + "&builtin destroy\ndeclare void @box.destroy(&ref %Box)\n&impl %Destroy for %Box\n", "duplicate_implementation", True)
+		reject(key + method + use + call, "missing_implementation", True)
+		reject(key + key.replace("%Key", "%Other") + "&generic T: %Key + %Other\ndefine i64 @f(&in T ~t) {\n &ret ~t.hash()\n}\n", "ambiguous_trait_method", True)
+		reject(key + "&generic T: %Key + %Key\ndeclare void @f(&in T)\n", "duplicate_constraint", True)
+		reject(use, "unknown_trait")
+		reject(key + "&generic T: %Key\n%Holder = &type { value: ptr(T) }\n", "invalid_constraint")
+		reject(key + "&impl %Key for void\n", "invalid_implementation")
+		reject(key + "&impl %Key for %Box {} extra\n", "invalid_implementation")
+		reject(key + use + "&generic U\ndefine void @f(&in U ~v) {\n @use(&~v)\n &ret\n}\n", "missing_implementation", True)
+		reject(role + "&generic T: %Destroy\ndefine void @f(&in T ~t) {\n ~t.destroy()\n &ret\n}\n", "invalid_reference_argument")
+		reject(key + use + "&generic T\ndeclare void @use(&in T)\n", "conflicting_function_signatures", True)
+		reject("%Bad = &trait { i64 @hash(Self) }\n", "invalid_trait_method")
+		reject("%Bad = &trait { void @a(&ref Self), i1 @a(&in Self) }\n", "duplicate_trait_method", True)
+		reject(role + "&impl %Destroy for %Box\ndeclare void @box.destroy(%Box)\n", "incompatible_trait_method", True)
+		reject("&generic T\ndefine void @f(&ref T ~t) {\n ~t.destroy()\n &ret\n}\n", "missing_constraint")
+		# Access, result, arity, owner and status remain independent contract checks.
+		for signature in ("i64 @box.hash(&ref %Box)", "i32 @box.hash(&in %Box)", "i64 @box.hash(&in %Box, i32)",
+				"i64 @box.hash(i64)", "!i64 @box.hash(&in %Box)", "i64 @box.hash(&in %Box, ...)"):
+			reject(key + impl + "declare " + signature + "\n", "incompatible_trait_method", True)
+		reject(role + "&generic U\n%List = &type { p: ptr(U) }\n&generic U\n&builtin destroy\ndeclare void @release(&ref %List(U))\n"
+			+ "&generic T: %Destroy\ndeclare void @use(&ref T)\ndefine void @f(&ref %List(i32) ~l) {\n @use(&~l)\n &ret\n}\n",
+			"unsupported_trait_capture", True)
+
+		# Native scalar owners keep their full conventional prefix and share a single table.
+		source.write_text(key + "&impl %Key for i64\n"
+			+ "define i64 @i64.hash(i64 %n) {\n ret i64 %n\n}\n"
+			+ "&generic T: %Key\ndefine i64 @hash(&in T ~t) {\n &ret ~t.hash()\n}\n"
+			+ "define i32 @main() {\n ~n: i64 = 7\n %a = @hash(&~n)\n %b = @hash(&~n)\n"
+			+ " %sum = add i64 %a, %b\n ; Both calls must use the scalar adapter.\n &if icmp ne i64 %sum, 14 { &ret 1 }\n &ret 0\n}\n")
+		scalar = subprocess.check_output([driver, "expand", source], timeout=15)
+		# Demand-driven emission should generate a single definition for both calls.
+		if scalar.count(b"ptr %context) {") != 1 or scalar.count(b"internal constant [") != 1:
+			sys.exit(f"native_traits: duplicated scalar table {scalar!r}")
+		subprocess.run([llvm / "llvm-as", "-o", output], input=scalar, check=True, timeout=15)
+		subprocess.run([llvm / "lli", output], check=True, timeout=15)
+
+		# A forward association alone must not emit references to unused library symbols.
+		source.write_text(head + impl + key + method)
+		unused = subprocess.check_output([driver, "expand", source], timeout=15)
+		# Only a constrained call requires an actual table.
+		if b".table." in unused or b".adapter." in unused:
+			sys.exit(f"native_traits: unused table {unused!r}")
+
+
 def native_builtin_destroy():
 	"""Verify explicit role selection, generic evidence and diagnostics without a prelude."""
 	driver = build / "xllc"
@@ -7461,7 +7556,7 @@ def main():
 			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
+			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:

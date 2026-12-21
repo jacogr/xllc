@@ -1,6 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&include "adapters.xlls"
 &include "../context.xlls"
 &include "../diagnostics/diagnostic.xlls"
 &include "../lib/buffer.xlls"
@@ -663,6 +664,8 @@ define private void @emit.snapshot(&ref %EmissionStats ~stats, &ref %Decl ~item,
 
 ; This wrapper is the sole publication and cleanup point for a definition.
 define private i1 @emit.item(&ref %ModuleEmitter ~parent, &ref %Decl ~item, ptr(%Snapshot) %snapshot) {
+	; Trait contracts and associations contribute no ordinary LLVM declaration.
+	&if or i1 ~item.implementation, &(icmp ne ptr ~item.trait, null) { &ret true }
 	; Alias declarations have inspection identity but emit no LLVM symbol.
 	&if icmp eq i32 ~item.kind, &Decl.Type {
 		; Raw and managed named structs still retain their definitions.
@@ -817,6 +820,8 @@ define internal i1 @emit.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 			&try @section.synthetic(&~out.output, &s"\0Adeclare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1 immarg)\0A")
 		}
 	}
+	; All function bodies have now selected their required implementation tables.
+	&try @adapter.emit(&~out.output, &~ctx.module)
 	; Materialize committed snapshots once, after all definitions succeeded.
 	&try @asset.finish(&~out)
 	; Separate deferred globals from a possible trailing source comment.

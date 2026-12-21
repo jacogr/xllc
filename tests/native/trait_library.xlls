@@ -1,0 +1,44 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Key = &trait {
+	i64 @hash(&in Self),
+	i1 @equal(&in Self, &in Self),
+	!i64 @read(&in Self, i1)
+}
+%Destroy = &trait {
+	&builtin destroy
+	void @destroy(&ref Self)
+}
+%Box = &type { n: i64 }
+%Alias = &alias %Box
+&impl %Key for %Alias { hash = @custom }
+
+; Preserve the physical function when the trait overrides this spelling.
+define internal i64 @box.hash(&in %Box ~box) {
+	&ret 5
+}
+
+; An unpacked parameter consumes the ordinary aggregate value.
+define internal i64 @custom(&unpack %Box %box) {
+	&ret %box.n
+}
+
+; The left address stays borrowed while the right operand is copied.
+define internal i1 @box.equal(&in %Box ~left, %Box ~right) {
+	&ret icmp eq i64 ~left.n, ~right.n
+}
+
+; Forward status and output separately through a contextual method.
+define internal !i64 @box.read(&in %Box ~box, i1 %ready) {
+	; Failure must not publish the payload or reach destruction.
+	&if !%ready { &fail }
+	&ret ~box.n
+}
+
+; Derive only the single-method role from this unconventional spelling.
+&builtin destroy
+define internal void @release(&ref %Box ~box) {
+	~box.n = add i64 ~box.n, 1
+	&ret
+}
