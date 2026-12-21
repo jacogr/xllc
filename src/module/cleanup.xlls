@@ -7,6 +7,7 @@
 &include "../source/span.xlls"
 &include "calls.xlls"
 &include "emitter.xlls"
+&include "functions.xlls"
 &include "cleanup_inspection.xlls"
 &include "regions.xlls"
 &include "section.xlls"
@@ -34,6 +35,29 @@ define private i1 @cleanup.emit(&ref %FunctionEmitter ~work, &ref %Cleanup ~entr
 	&ret %ok
 }
 
+; Parse a single outcome keyword inside the balanced prefix of a deferred call.
+define private i1 @cleanup.filter(&ref %FunctionEmitter ~work, &ref %Type.Parser ~parser, %Span %group, &ref i32 ~when) {
+	~word: %Type.Parts
+	; Keep argument groups separate from the selector and its diagnostics.
+	&try @type.parts(&~parser, @type.interior(%group), &~word)
+	%name = @span.bytes(~work/inputs/sources, ~word/span)
+	; The outcome describes the exit status even when the payload is false.
+	&if @str.equal(%name, &s"success") {
+		~when = &CleanupWhen::Success
+	} &elif @str.equal(%name, &s"failure") {
+		; Failure also includes an absent optional payload.
+		~when = &CleanupWhen::Failure
+	} &else {
+		; Never silently widen a misspelled condition to unconditional cleanup.
+		&ret @diagnostics.error(~work/inputs/diagnostics, %group, &s"invalid_defer_filter", &s"unknown cleanup condition", &s"use &defer(success) or &defer(failure)")
+	}
+	; Ordinary returns have no supported status convention here.
+	&if icmp eq i32 ~work/fn[]/outcome, &Outcome::Ordinary {
+		&ret @diagnostics.error(~work/inputs/diagnostics, %group, &s"invalid_defer_outcome", &s"conditional cleanup requires a fallible or optional result", &s"use unconditional &defer in this function")
+	}
+	&ret true
+}
+
 ; Validate at registration even on a path with no ordinary exit. Hold the
 ; first expansion separately so no argument instruction executes here.
 define internal i1 @cleanup.register(&ref %FunctionEmitter ~work, %Span ~site, %Span ~op) {
@@ -42,6 +66,19 @@ define internal i1 @cleanup.register(&ref %FunctionEmitter ~work, %Span ~site, %
 	~parts: %Type.Parts
 	; Trim trivia without losing the callee and argument spans.
 	&try @type.parts(&~parser, ~site, &~parts)
+	~when: i32 = &CleanupWhen::Always
+	; A parenthesized selector can occur only before the call head.
+	&if icmp ne i64 ~parts/len, 0 {
+		%head = @span.bytes(~work/inputs/sources, ~parts/first[0])
+		; Strip exactly one selector and validate the remaining call normally.
+		&if icmp eq i8 %head/data[0], '(' {
+			; The enclosing function decides which outcomes are meaningful.
+			&try @cleanup.filter(&~work, &~parser, ~parts/first[0], &~when)
+			~site/start = ~parts/first[0]/end
+			; Retain the original call span for registration and replay.
+			&try @type.parts(&~parser, ~site, &~parts)
+		}
+	}
 	~valid: i1 = false
 	; Blocks, bare names and indirect instructions are not cleanup calls.
 	&if icmp uge i64 ~parts/len, 2 {
@@ -56,6 +93,7 @@ define internal i1 @cleanup.register(&ref %FunctionEmitter ~work, %Span ~site, %
 	; The chain must outlive recursive arms and binding table growth.
 	&try icmp ne ptr ~entry, null
 	~entry[] = zeroinitializer
+	~entry[]/when = ~when
 	~entry[]/slot = -1
 	~entry[]/parts = ~parts
 	~entry[]/op = ~op
@@ -83,15 +121,20 @@ define internal i1 @cleanup.register(&ref %FunctionEmitter ~work, %Span ~site, %
 }
 
 ; Emit only the suffix being exited. Sibling paths still need the same stack.
-define internal i1 @cleanup.exit(&ref %FunctionEmitter ~work, ptr(%Cleanup) %mark, %Span %site, %Str %kind) {
+define internal i1 @cleanup.exit(&ref %FunctionEmitter ~work, ptr(%Cleanup) %mark, %Span %site, %Str %kind, i32 %outcome) {
 	; Observe only the selected definition at a real cleanup boundary.
 	&if icmp ne ptr ~work/inspection, null {
 		; Snapshot before replay can change temporary compiler state.
-		&try @observation.exit(&~work, %mark, %site, %kind)
+		&try @observation.exit(&~work, %mark, %site, %kind, %outcome)
 	}
 	~entry: ptr(%Cleanup) = ~work/cleanup
 	; The newest registration always runs before the preceding one.
 	&while icmp ne ptr ~entry, %mark {
+		; Leave skipped entries intact for sibling exits with another outcome.
+		&if !@cleanup.selected(~entry, %outcome) {
+			~entry = ~entry[]/next
+			&continue
+		}
 		; Separate a compact scope or a completed return copy from its cleanup.
 		&try @section.synthetic(&~work/body, &s"\0A\09")
 		; Only synthetic entries have an activation flag.

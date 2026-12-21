@@ -77,7 +77,7 @@ define internal i1 @observation.change(&ref %FunctionEmitter ~work, &ref %Owner 
 }
 
 ; Snapshot the suffix at the same lexical mark as actual cleanup emission.
-define internal i1 @observation.exit(&ref %FunctionEmitter ~work, ptr(%Cleanup) %mark, %Span %site, %Str %kind) {
+define internal i1 @observation.exit(&ref %FunctionEmitter ~work, ptr(%Cleanup) %mark, %Span %site, %Str %kind, i32 %outcome) {
 	~entry: ptr(%Cleanup) = ~work/cleanup
 	; Empty suffixes do not represent cleanup sites.
 	&if icmp eq ptr ~entry, %mark { &ret true }
@@ -87,6 +87,11 @@ define internal i1 @observation.exit(&ref %FunctionEmitter ~work, ptr(%Cleanup) 
 	~last: ptr(%InspectStep) = null
 	; Match newest-first cleanup, excluding caller-owned provisional snapshots.
 	&while icmp ne ptr ~entry, %mark {
+		; Leave skipped entries intact for sibling exits with another outcome.
+		&if !@cleanup.selected(~entry, %outcome) {
+			~entry = ~entry[]/next
+			&continue
+		}
 		~state: %Str = &s"direct"
 		; Runtime flag tests remain present even for a known moved source.
 		&if icmp ne ptr ~entry[]/owner, null {

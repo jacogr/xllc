@@ -6834,6 +6834,53 @@ def native_defer():
 			sys.exit(f"native_defer: {body}: {error}")
 
 
+def native_conditional_defer():
+	"""Verify selected exit calls, ownership obligations and selector diagnostics."""
+	driver = build / "xllc"
+	path = Path("tests/native/conditional_defer.xlls")
+	program = build / "conditional-defer.bc"
+	optimized = build / "conditional-defer-opt.bc"
+	ir = subprocess.check_output([driver, "expand", path], timeout=15)
+	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True, timeout=15)
+	subprocess.run([llvm / "opt", "-passes=default<O2>", program, "-o", optimized], check=True, timeout=15)
+	for binary in (program, optimized):
+		# Compare the observable argument effects and cleanup order before and after optimization.
+		result = subprocess.run([llvm / "lli", binary], timeout=15)
+		if result.returncode != 42:
+			# The fixture identifies the first incorrect path by its exit code.
+			sys.exit(f"native_conditional_defer: {binary} returned {result.returncode}")
+
+	doc = json.loads(subprocess.check_output([driver, "inspect", path, "--symbol", "@mixed", "--json"], timeout=15))
+	cleanup = doc["symbol"]["cleanup"]
+	steps = [(e["kind"], [s["action"] for s in e["steps"]]) for e in cleanup["events"]]
+	if len(cleanup["actions"]) != 5 or steps != [("try_failure", [5, 4, 3, 1]), ("return", [5, 3, 2, 1])]:
+		# Both exits share the same owner but select distinct pending calls.
+		sys.exit(f"native_conditional_defer: {cleanup}")
+
+	source = build / "conditional-defer-cases.xlls"
+	header = ("%H = &type { n: i32 }\n&builtin destroy\ndeclare void @drop(&ref %H)\n"
+		"declare void @read(i32)\ndeclare !i32 @f()\n")
+	for result_type, body, code, site in (
+		("void", "&defer(success) @read(1)", "invalid_defer_outcome", "(success)"),
+		("i1", "&defer(failure) @read(1)", "invalid_defer_outcome", "(failure)"),
+		("!void", "&defer() @read(1)", "invalid_defer_filter", "()"),
+		("!void", "&defer(always) @read(1)", "invalid_defer_filter", "(always)"),
+		("!void", "&defer(success)", "invalid_defer", "&defer"),
+		("!void", "&defer(failure) @read(&try @f())", "defer_propagation", "&try"),
+		("!void", "&defer(failure) @read(~later)\n ~later: i32 = 1", "unknown_binding", "~later"),
+		("!void", "&own ~a: %H = zeroinitializer\n &defer(failure) @read(~a/n)\n ~b = &move ~a",
+			"deferred_move", "&move ~a"),
+	):
+		# Validate even a failure-only action in a function that always succeeds.
+		source.write_text(header + "; Exercise an invalid registration or move.\ndefine " + result_type +
+			" @test() {\n " + body + "\n &ret\n}\n")
+		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+		error, = report(result, 1)["diagnostics"]
+		if error["code"] != code or selected(source.read_bytes(), error["location"]) != site or not error.get("help"):
+			# Keep selector, operand and ownership errors independently actionable.
+			sys.exit(f"native_conditional_defer: {body}: {error}")
+
+
 def native_owner_contracts():
 	"""Check ownership at the authored API before any call or local adoption."""
 	driver = build / "xllc"
@@ -10614,7 +10661,7 @@ def main():
 			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_standalone, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_bitrows, native_index, native_edges, native_include, native_module,
 			native_types, native_functions, native_candidates, native_visibility, native_managed_visibility, native_managed_access, native_operand_access, native_selective, native_mixed, native_mixed_headers, native_external_views, native_physical, native_resolve, native_inspect, native_inspect_usage, native_inspect_symbol, native_inspect_refs, native_inspect_type_refs, native_inspect_literal_refs, native_inspect_json, native_expand,
-			native_expand_module, native_record_order, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_defer, native_owned_bindings, native_owner_contracts, native_owner_moves, native_owner_parameters, native_owner_slots, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_witness_access, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
+			native_expand_module, native_record_order, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_defer, native_conditional_defer, native_owned_bindings, native_owner_contracts, native_owner_moves, native_owner_parameters, native_owner_slots, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_witness_access, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
