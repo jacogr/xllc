@@ -554,6 +554,10 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 	}
 	~fn: ptr(%Function) = ~call.fn
 	%decl = ~work.inputs.module[].data[~fn[].decl].name_span
+	; An ordinary call cannot observe status and conditionally read an output.
+	&if icmp ne i32 ~fn[].outcome, &Outcome.Ordinary {
+		&ret @call.error(&~work, ~head, ~fn[].return_span, &s"unchecked_result", &s"status result requires explicit handling", &s"use a raw LLVM call and check the returned i1 before reading any output")
+	}
 	; A validated alias can select a quoted physical name with an ordinary ABI.
 	~allowed: i1 = ~fn[].ordinary_abi
 	; Preserve the existing name restrictions for unqualified calls.
@@ -651,15 +655,34 @@ define internal i1 @call.expand(&ref %FunctionEmitter ~work, &ref %Type.Parts ~p
 	&ret ~ok
 }
 
+; A negative exit publishes only status. Neither failure nor absence owns
+; a payload expression or writes to the caller's independent output.
+define internal i1 @call.negative(&ref %FunctionEmitter ~work, %Span %site, %Span %op, %Span ~extra, i1 %failure) {
+	%expected = select i1 %failure, i32 &Outcome.Fallible, i32 &Outcome.Optional
+	; A shared LLVM representation never permits exchanging source conventions.
+	&if icmp ne i32 ~work.fn[].outcome, %expected {
+		%help = select i1 %failure, %Str &s"use &fail only in a !Type or !void function", %Str &s"use &none only in a ?Type function"
+		&ret @call.error(&~work, %op, ~work.fn[].return_span, &s"invalid_result_exit", &s"exit does not match the declared result", %help)
+	}
+	; An ignored expression could hide an effect on an unsuccessful return.
+	&if icmp ne i64 ~extra.end, 0 {
+		&ret @call.error(&~work, ~extra, ~work.fn[].return_span, &s"unexpected_return_value", &s"negative exit takes no value", &s"remove the operand or use &ret value to publish success")
+	}
+	&ret @section.generated(&~work.body, &s"ret i1 false", %site)
+}
+
 ; An extended return uses the enclosing function's resolved result spelling.
 define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span ~rhs) {
 	&ref ~result: %Type = &~work.fn[].result
+	%status = icmp ne i32 ~work.fn[].outcome, &Outcome.Ordinary
 	; A void return may not silently discard a supplied value.
 	&if @str.equal(~result.llvm, &s"void") {
 		; Diagnose surplus operands even if the operand is itself a void call.
 		&if icmp ne i64 ~rhs.end, 0 {
 			&ret @call.error(&~work, ~site, ~result.span, &s"unexpected_return_value", &s"void function cannot return a value", &s"use &ret alone")
 		}
+		; Fallible void has a status bit but no hidden output.
+		&if %status { &ret @section.generated(&~work.body, &s"ret i1 true", ~site) }
 		&ret @section.generated(&~work.body, &s"ret void", ~site)
 	}
 	; Every non-void result requires an operand.
@@ -667,16 +690,18 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 		&ret @call.error(&~work, ~site, ~result.span, &s"missing_return_value", &s"missing return value", &s"supply a value matching the declared result")
 	}
 	~rhs.end = ~site.end
-	; A generic result is copied into the incoming output after the RHS finishes.
-	&if ~work.fn[].indirect {
+	~target: %Storage
+	~target.type = @type.canonical(&~result)
+	~target.address = ~work.fn[].output
+	; Only a runtime-sized payload requires an erased copy.
+	&if @type.runtime_sized(&~result) {
 		~source: %Storage
 		; Nested calls must complete into their own slots before the return copy.
 		&try @erased.source(&~work, ~rhs, @type.canonical(&~result), &~source)
-		~target: %Storage
-		~target.type = @type.canonical(&~result)
-		~target.address = ~work.fn[].output
 		; The caller supplied the output, so no additional local is needed.
 		&try @erased.copy(&~work, &~target, &~source, ~rhs, ~site)
+		; The output is now complete for either return convention.
+		&if %status { &ret @section.generated(&~work.body, &s"\0A\09ret i1 true", ~site) }
 		&ret @section.generated(&~work.body, &s"\0A\09ret void", ~site)
 	}
 	~value: %Value
@@ -685,6 +710,12 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 	; Preserve pointer element annotations through the final compatibility check.
 	&if !@call.matches(@type.canonical(&~result), &~value) {
 		&ret @call.mismatch(&~work, ~rhs, ~result.span, @type.canonical(&~result), &~value, &s"return_type_mismatch", &s"use a compatible value or an explicit LLVM conversion")
+	}
+	; Publish only after evaluating and validating the entire successful RHS.
+	&if %status {
+		; A false boolean payload is distinct from the following success bit.
+		&try @storage.store(&~work, &~target, ~value.value, ~rhs)
+		&ret @section.generated(&~work.body, &s"\0A\09ret i1 true", ~site)
 	}
 	; Keep the generated opcode associated with the whole return.
 	&try @section.generated(&~work.body, &s"ret ", ~site)

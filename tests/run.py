@@ -3754,6 +3754,73 @@ define void @probe(%Cell %value, ptr(%Cell) %p, ptr %opaque, ptr(ptr(%Cell)) %pp
 			sys.exit(f"native_receivers: {statement}: {error}")
 
 
+def native_result_producers():
+	"""Verify the physical result ABI with an independent raw LLVM caller."""
+	driver = build / "xllc"
+	path = Path("tests/native/result_producers.xlls")
+	data = path.read_bytes()
+	ir = subprocess.check_output([driver, "expand", path], timeout=15)
+	for fragment in (
+		b"define internal i1 @check(i1 %ok)",
+		b"define internal i1 @flag(ptr %xllc_.out.0, i1 %xllc.out.0)",
+		b"store i1 false, ptr %xllc_.out.0\n\tret i1 true",
+		b"@llvm.memmove.p0.p0.i64(ptr %xllc.out.0, ptr %xllc.arg.0, i64 %xllc.size.1, i1 false)",
+		b"declare i1 @external(ptr %xllc.out.0, ...)",
+		data[data.index(b"define i32 @main"):],
+	):
+		# Keep the raw caller verbatim and use the exact source layout for the copy.
+		if fragment not in ir:
+			# Surface the first ABI change before executing the fixture.
+			sys.exit(f"native_result_producers: missing {fragment!r}")
+	output = build / "result-producers.bc"
+	subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
+	if subprocess.run([llvm / "lli", output], timeout=15).returncode != 42:
+		# The caller checks status independently of sentinels and successful payloads.
+		sys.exit("native_result_producers: wrong status or publication")
+
+	inspection = subprocess.check_output([driver, "inspect", path], text=True, timeout=15)
+	index = json.loads(subprocess.check_output([driver, "inspect", path, "--json"], timeout=15))
+	decls = {item["name"]: item for item in index["declarations"]}
+	for name, spelling, count in (("@check", "!void", 1), ("@flag", "!i1", 1), ("@copy", "?T", 2), ("@external", "?ptr(i8)", 0)):
+		# Inspection exposes the source payload separately from its status marker.
+		fn = decls[name]
+		expected = "fallible" if spelling.startswith("!") else "optional"
+		if (f"{name} -> {spelling}" not in inspection or fn["outcome"] != expected or
+				selected(data, fn, "return_range") != spelling or selected(data, fn["return"]) != spelling[1:] or
+				len(fn["parameters"]) != count):
+			# Hidden outputs and layout pairs must never enter source parameter lists.
+			sys.exit(f"native_result_producers: wrong source signature: {fn}")
+
+	source = build / "result-producer-cases.xlls"
+	for body, code, site in (
+		("define i1 @f() { &fail }", "invalid_result_exit", "&fail"),
+		("define ?i1 @f() { &fail }", "invalid_result_exit", "&fail"),
+		("define !i1 @f() { &none }", "invalid_result_exit", "&none"),
+		("define ?i32 @f() { &none 1 }", "unexpected_return_value", "1"),
+		("define !void @f() { &ret false }", "unexpected_return_value", "&ret false"),
+		("define ?void @f() { &none }", "invalid_optional_void", "?void"),
+		("define !i32 @f() { &ret }", "missing_return_value", "&ret"),
+		("define !i32 @f() { &ret true }", "return_type_mismatch", "true"),
+		("define !i32 @f() { ret i1 true }", "raw_status_return", "ret"),
+		("define ?i1 @f() { &try true\n&ret false }", "invalid_try_result", "&try"),
+		("define !?i1 @f() { &fail }", "combined_outcome", "?"),
+		("define ! @f() { &fail }", "missing_return_type", "!"),
+		("declare ?i32 @f()\ndeclare !i32 @f()", "conflicting_function_signatures", "@f"),
+		("declare !void @g()\ndefine void @f() { @g()\n&ret }", "unchecked_result", "@g"),
+		("declare ?i1 @g()\ndefine i1 @f() { &ret @g() }", "unchecked_result", "@g"),
+		("declare void @f(!i32)", "invalid_result_marker", "!"),
+		("declare !ptr(?i32) @f()", "invalid_result_marker", "?"),
+		("&generic T, U\ndefine !T @f(&ref U ~v) { &ret ~v }", "incompatible_erased_copy", "~v"),
+	):
+		# Check the original location before any transformed LLVM is assembled.
+		source.write_text(body + "\n")
+		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+		error, = report(result, 1)["diagnostics"]
+		if error["code"] != code or selected(source.read_bytes(), error["location"]) != site or not error.get("help"):
+			# Each invalid producer or unchecked call needs an actionable correction.
+			sys.exit(f"native_result_producers: {body}: {error}")
+
+
 def native_indirect():
 	"""Check independent snapshots and hidden outputs for fixed and erased callers."""
 	driver = build / "xllc"
@@ -7020,7 +7087,7 @@ def main():
 			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_indirect, native_receivers, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
+			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_indirect, native_receivers, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:

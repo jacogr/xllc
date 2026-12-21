@@ -502,6 +502,11 @@ define private i1 @scalar.statement(&ref %FunctionEmitter ~work, &ref %Statement
 	&unpack %name
 	; A type and value alone cannot define a native instruction.
 	&if @str.equal(%name, &s"&typed") { &ret @operand.misplaced(~scan.diagnostics, ~stmt.first) }
+	%failure = @str.equal(%name, &s"&fail")
+	; A failed or absent result is a terminator without a value.
+	&if or i1 %failure, &(@str.equal(%name, &s"&none")) {
+		&ret @call.negative(&~work, ~stmt.span, ~stmt.first, ~stmt.second, %failure)
+	}
 	; A void return may consist only of the directive.
 	&if @str.equal(%name, &s"&ret") { &ret @call.return(&~work, ~stmt.span, ~stmt.second) }
 	; Storage and indexed receivers can start statements without an assignment.
@@ -787,8 +792,9 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 			&if or i1 &(@str.equal(~previous, &s"&elif")), &(@str.equal(~previous, &s"&else")) {
 				&ret @diagnostics.error(~scan.diagnostics, ~token.span, &s"unexpected_arm", &s"conditional arm has no matching if", &s"put &elif or &else on the same line as the preceding closing brace")
 			}
-			; An extended return always uses the current function signature.
-			&if @str.equal(~previous, &s"&ret") {
+			; All managed exits close this block, including early exits in arms.
+			%negative = or i1 &(@str.equal(~previous, &s"&fail")), &(@str.equal(~previous, &s"&none"))
+			&if or i1 %negative, &(@str.equal(~previous, &s"&ret")) {
 				~stmt.extended = true
 				~stmt.terminates = true
 			}
@@ -842,6 +848,10 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 			~direct = or i1 ~cases, &(@str.equal(%word, &s"br"))
 			; Postpone rejection until a managed region actually exists.
 			&if !~direct { ~work.flow.unsupported = ~token.span }
+		}
+		; A raw return could claim success without publishing the payload.
+		&if and i1 &(@str.equal(%word, &s"ret")), &(icmp ne i32 ~work.fn[].outcome, &Outcome.Ordinary) {
+			&ret @flow.error(&~work, ~token.span, ~work.fn[].return_span, &s"result declared here", &s"raw_status_return", &s"native return bypasses result publication", &s"use &ret for success, &fail for failure or &none for absence")
 		}
 		; Native returns and unreachable close a block without named edges.
 		&if @operand.member(%word, &s"ret resume unreachable") { ~stmt.terminates = true }

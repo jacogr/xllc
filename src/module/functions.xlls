@@ -20,11 +20,13 @@
 	span: %Span, name_span: %Span, name: %Str, mode: i32, passing: i32,
 	typ: %Type, abi: %Str, expected: ptr(%Type)
 }
+; Only ordinary results can use a direct LLVM return for the payload.
+&enum Outcome { Ordinary, Fallible, Optional }
 %Function = &type {
 	decl: i64, generics: ptr(%Generics), parameters: %Span, definition: i1,
 	body_candidate: i1, local_depth: i64, header_rewrite: i1, prologue: i1, split_body: i1,
 	layout_start: i64, layouts: ptr(%Layout), output: %Str, indirect: i1, abi: %Str,
-	linkage: %Str, result: %Type, args: ptr(%Parameter), count: i64,
+	linkage: %Str, outcome: i32, return_span: %Span, result: %Type, args: ptr(%Parameter), count: i64,
 	variadic: i1, plain_signature: i1, ordinary_abi: i1, eligible: i1, implementation: ptr(%Function)
 }
 
@@ -65,15 +67,39 @@ define private i1 @function.hidden(&ref %Type.Parser ~parser, i64 %depth, %Str %
 ; Resolve the result and all hidden operands without consulting body uses.
 define internal i1 @function.abi(&ref %Type.Parser ~parser, &ref %Function ~fn) {
 	~fn.abi = ~fn.result.llvm
-	; Ordinary functions need no layout environment.
-	&if icmp eq ptr ~fn.generics, null { &ret true }
-	~fn.indirect = @type.runtime_sized(&~fn.result)
-	; A bare result has an independent output address before all inputs.
+	%status = icmp ne i32 ~fn.outcome, &Outcome.Ordinary
+	; Every non-void status payload uses caller-owned storage, even a scalar.
+	&if %status {
+		~fn.abi = &s"i1"
+		~fn.indirect = xor i1 &(@str.equal(~fn.result.llvm, &s"void")), true
+		; Only a fallible operation may succeed without supplying a payload.
+		&if and i1 &(xor i1 ~fn.indirect, true), &(icmp eq i32 ~fn.outcome, &Outcome.Optional) {
+			&ret @diagnostics.error(~parser.diagnostics, ~fn.return_span, &s"invalid_optional_void", &s"optional result requires a value", &s"use i1 for a predicate or !void for fallible work")
+		}
+		; The success path must be able to store a complete object.
+		&if ~fn.indirect {
+			&ref ~payload: %Type = @type.canonical(&~fn.result)
+			; Preserve native address spaces as well as managed storage types.
+			&if !@type.storable(&~payload) {
+				; A malformed native fragment must not disappear during status lowering.
+				&if !@type.qualified_pointer(&~parser, ~payload.span) {
+					&ret @diagnostics.error(~parser.diagnostics, ~fn.result.span, &s"invalid_result_payload", &s"expected a storable result type", &s"use a concrete payload or a declared generic variable")
+				}
+			}
+		}
+	} &else {
+		; Ordinary erased results still use void and a single output address.
+		~fn.indirect = @type.runtime_sized(&~fn.result)
+		; Concrete ordinary returns retain their native spelling.
+		&if ~fn.indirect { ~fn.abi = &s"void" }
+	}
+	; Allocate exactly one collision-free result name ahead of all inputs.
 	&if ~fn.indirect {
-		~fn.abi = &s"void"
-		; Keep the output name available to future materialization.
+		; Declarations and definitions share the same hidden parameter order.
 		&try @function.hidden(&~parser, ~fn.local_depth, &s".out.", 0, &~fn.output)
 	}
+	; Only generic functions carry layout pairs after the source parameters.
+	&if icmp eq ptr ~fn.generics, null { &ret true }
 	~fn.layouts = @arena.alloc(~parser.arena, ~fn.generics[].len, &sizeof(%Layout))
 	; Every binder has a pair, including unused variables.
 	&try icmp ne ptr ~fn.layouts, null
@@ -134,13 +160,44 @@ define private i1 @function.result(&ref %Type.Parser ~parser, &ref %Function ~fn
 	&if icmp uge i64 ~index, ~parts.len {
 		&ret @diagnostics.error(~parser.diagnostics, ~name, &s"missing_return_type", &s"missing return type", &s"add a type before the function name")
 	}
-	; Other calling conventions and result attributes need raw calls.
-	&if icmp ne i64 ~range.start, ~parts.first[~index].start { ~fn.eligible = false }
+	; A status marker belongs to the source result, outside its payload type.
+	~fn.return_span = ~range
+	%start = ~parts.first[~index]
+	&unpack %start
+	; A trailing marker without a payload would otherwise parse as a native type.
+	%base = @span.bytes(~parser.sources, ~range)
+	&if or i1 &(@str.equal(%base, &s"!")), &(@str.equal(%base, &s"?")) {
+		&ret @diagnostics.error(~parser.diagnostics, ~range, &s"missing_return_type", &s"missing result after status marker", &s"write !void, !Type or ?Type")
+	}
+	; Inspect the prefix from the right so native conventions and attributes survive.
+	&if icmp ult i64 %start.start, ~range.start {
+		~header.start = %start.start
+		~header.end = ~range.start
+		; Isolate the last prefix token even after a grouped attribute.
+		&try @type.parts(&~parser, ~header, &~parts)
+		%marker = @span.bytes(~parser.sources, ~parts.last)
+		%fallible = @str.equal(%marker, &s"!")
+		; Only a result prefix introduces status. Body negation and metadata stay native.
+		&if or i1 %fallible, &(@str.equal(%marker, &s"?")) {
+			~fn.outcome = select i1 %fallible, i32 &Outcome.Fallible, i32 &Outcome.Optional
+			~fn.return_span.start = ~parts.last.start
+			; Other calling conventions and result attributes need raw calls.
+			&if icmp ugt i64 ~parts.len, 1 {
+				%prior = @span.bytes(~parser.sources, ~parts.previous)
+				; A single bit cannot represent combined absence and failure.
+				&if or i1 &(@str.equal(%prior, &s"!")), &(@str.equal(%prior, &s"?")) {
+					&ret @diagnostics.error(~parser.diagnostics, ~parts.last, &s"combined_outcome", &s"multiple result markers", &s"choose either !Type or ?Type")
+				}
+			}
+		}
+		; Keep attributes outside the replacement and out of shorthand calls.
+		&if icmp ne i64 ~fn.return_span.start, %start.start { ~fn.eligible = false }
+	}
 	; The result retains both its source annotation and its lowered spelling.
 	&try @type.parse(&~parser, ~range, false, &~fn.result)
 	; A pending application may still resolve to untouched native syntax.
 	&if icmp ne i64 ~fn.result.llvm.len, 0 {
-		~fn.header_rewrite = xor i1 &(@str.equal(@span.bytes(~parser.sources, ~range), ~fn.result.llvm)), true
+		~fn.header_rewrite = xor i1 &(@str.equal(@span.bytes(~parser.sources, ~fn.return_span), ~fn.result.llvm)), true
 	}
 	&ret true
 }

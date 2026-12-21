@@ -447,6 +447,10 @@ define internal i1 @type.parse(&ref %Type.Parser ~parser, %Span %range, i1 %refe
 	~out.kind = &Type.Native
 	%first = @span.bytes(~parser.sources, ~parts.first[0])
 	&unpack %first
+	; A status bit belongs to a function result, never to a stored type.
+	&if or i1 &(@str.equal(%first, &s"!")), &(@str.equal(%first, &s"?")) {
+		&ret @diagnostics.error(~parser.diagnostics, ~parts.first[0], &s"invalid_result_marker", &s"status marker outside a function result", &s"remove the marker or place it before the function result")
+	}
 	; Erasing a pointer annotation must never silently discard a value request.
 	&if @str.equal(%first, &s"&typed") {
 		&ret @diagnostics.error(~parser.diagnostics, ~parts.first[0], &s"invalid_typed_placement", &s"typed operand in a type position", &s"use &typeof(value) for its type inside a function or write the type explicitly")

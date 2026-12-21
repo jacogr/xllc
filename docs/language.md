@@ -428,6 +428,12 @@ Limit shorthand to fixed-arity direct functions with ordinary calling convention
 
 `&ret rhs` materializes a value and emits `ret` with the enclosing function's lowered return type. `&ret` alone emits `ret void` in a void function. Reject a missing or surplus return value. Native typed `ret` remains available with expanded operands. A void call is a statement, never a return value.
 
+### Fallible and optional producers
+
+Declare `!void` for status alone, `!R` for a fallible value or `?R` for an optional value. Both value forms require a storable payload. Use `&ret` for successful void completion and `&ret value` to publish a payload, including `false`. Use `&fail` for failure or `&none` for absence. A failed boolean `&try` guard also exits a fallible function without publishing. Native `ret` is invalid in these producers.
+
+The physical result is an LLVM `i1`. For value results, pass an independent output pointer first, then the source arguments and any generic layout pairs. A successful return stores the value or copies the erased bytes before returning true. A negative exit returns false and leaves the output untouched. Use a raw LLVM call and check status before consuming the output. Shorthand calls to these producers are currently rejected.
+
 ## Native branches and lexical regions
 
 A native label starts a basic block and leaves lexical visibility unchanged. In a function with managed scope boundaries, a native branch and each of its destinations must occupy the same lexical region. This applies to every `br` target and every `switch` case and default, including forward and backward references.

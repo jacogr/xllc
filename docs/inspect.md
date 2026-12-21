@@ -15,6 +15,8 @@ build/xllc inspect src/xllc.xlls
 build/xllc inspect src/xllc.xlls --json
 ```
 
+For fallible and optional functions, text inspection includes the result marker. JSON adds `outcome` (`fallible` or `optional`) and `return_range` covering the complete marked result. The nested `return` describes the payload alone. Hidden output and layout parameters stay outside the source parameter list.
+
 Both renderers consume the [pass 1 index](architecture.md#pass-1--collect-interfaces) that later drives expansion. Keep declarations in source order with original file spans, source types, ordered fields, parameter names and modes, return types and declaration or definition status. Retain the header and optional body span. Skip balanced bodies even if their expressions are invalid. Report structural errors and invalid managed interfaces. See the [command contract](tooling.md#stage-2).
 
 ## Source layout

@@ -148,6 +148,15 @@ define private i1 @inspect.json.function(&ref %Json ~out, &ref %Sources ~files, 
 	&try @json.field.string(&~out, &s"linkage", ~fn.linkage)
 	; The variadic tail has no corresponding fixed argument.
 	&try @json.field.boolean(&~out, &s"variadic", ~fn.variadic)
+	; Keep ordinary inventories unchanged and distinguish the authored
+	; convention from the successful payload and its own narrower range.
+	&if icmp ne i32 ~fn.outcome, &Outcome.Ordinary {
+		%outcome = select i1 &(icmp eq i32 ~fn.outcome, &Outcome.Fallible), %Str &s"fallible", %Str &s"optional"
+		; Source consumers must distinguish absence from failure.
+		&try @json.field.string(&~out, &s"outcome", %outcome)
+		; Include the marker without exposing the hidden output parameter.
+		&try @json.range(&~out, &s"return_range", ~fn.return_span)
+	}
 	; The result descriptor preserves source annotations.
 	&try @json.key(&~out, &s"return")
 	; Render the same occurrence used for interface resolution.
