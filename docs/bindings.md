@@ -9,6 +9,8 @@ The [C track](native-plan.md#external-bindings) lets a source file name external
 
 ## C header fixtures
 
+The [initial distribution plan](https://github.com/jacogr/xllc/issues/402) prioritizes a small maintained subset of these three headers, installed discovery and an external consumer test.
+
 The [C1 fixtures](../tests/fixtures/bindings) use ordinary includes and independently assemblable LLVM declarations. They live outside the compiler root. The [bootstrap declarations](../src/lib/libc.xlls) remain available without installing any catalogue or reading system headers.
 
 | Header | Entry | Physical functions |
