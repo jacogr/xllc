@@ -61,6 +61,15 @@ define private i1 @inspect.generics(&ref %Buffer ~out, &ref %Sources ~files, ptr
 		&try @inspect.position(&~out, &~files, ~param.span, true)
 		; Keep the original spelling even on a renamed definition.
 		&try icmp eq i32 &(@fmt.write1(&~out, &s"generic {}\0A", ~param.name)), &Fmt.Ok
+		~bound: ptr(%Bound) = ~param.bounds
+		; Print each ordered constraint at its own source site.
+		&while icmp ne ptr ~bound, null {
+			; A renamed parameter need not share its bounds' location.
+			&try @inspect.position(&~out, &~files, ~bound[].site, true)
+			; Distinguish a table argument from a layout parameter.
+			&try icmp eq i32 &(@fmt.write1(&~out, &s"constraint {}\0A", ~bound[].name)), &Fmt.Ok
+			~bound = ~bound[].next
+		}
 		~i = add i64 ~i, 1
 	}
 	&ret true
@@ -180,11 +189,24 @@ define internal i1 @inspect.text(&ref %Buffer ~out, &ref %Sources ~files, &ref %
 		&ref ~item: %Decl = &~module.data[~i]
 		~i = add i64 ~i, 1
 		; Only declarations with an interface have an inventory row.
-		&if icmp eq i32 ~item.kind, &Decl.Raw { &continue }
+		&if and i1 &(icmp eq i32 ~item.kind, &Decl.Raw), &(icmp eq ptr ~item.trait, null) { &continue }
 		; Use the declaration name as the navigation target.
 		&try @inspect.position(&~out, &~files, ~item.name_span, false)
-		; A function record carries both declaration and definition interfaces.
-		&if icmp eq i32 ~item.kind, &Decl.Function {
+		; Display each trait separately from the concrete function inventory.
+		&if icmp ne ptr ~item.trait, null {
+			; Include the name before listing its ordered slots.
+			&try icmp eq i32 &(@fmt.write1(&~out, &s"&trait {}\0A", ~item.name)), &Fmt.Ok
+			~slot: i64 = 0
+			; Preserve source signatures including any role marker.
+			&while icmp ult i64 ~slot, ~item.trait[].len {
+				&ref ~method: %Method = &~item.trait[].methods[~slot]
+				; Use the method name for navigation.
+				&try @inspect.position(&~out, &~files, ~method.site, true)
+				; Render the authored method without an ABI context.
+				&try icmp eq i32 &(@fmt.write1(&~out, &s"{}\0A", @span.bytes(&~files, ~method.full))), &Fmt.Ok
+				~slot = add i64 ~slot, 1
+			}
+		} &elif icmp eq i32 ~item.kind, &Decl.Function {
 			; Finish all parameter rows before continuing to another declaration.
 			&try @inspect.function(&~out, &~files, &~item)
 		} &elif icmp eq i32 ~item.kind, &Decl.Type {

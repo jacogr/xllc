@@ -145,6 +145,20 @@ define private i1 @edits.layouts(&ref %Edits ~edits, &ref %Function ~fn, %Span %
 		~separator = true
 		~i = add i64 ~i, 1
 	}
+	~i = 0
+	; All implementation pointers follow all layout pairs in binder order.
+	&while icmp ult i64 ~i, ~fn.generics[].len {
+		~bound: ptr(%Bound) = ~fn.generics[].data[~i].bounds
+		; Within a binder preserve the authored constraint order.
+		&while icmp ne ptr ~bound, null {
+			; Every bounded variable already contributed two scalars.
+			&try @section.generated(~edits.out, &s", ptr ", ~bound[].site)
+			; Use the incoming table name unchanged.
+			&try @section.generated(~edits.out, ~bound[].argument, ~bound[].site)
+			~bound = ~bound[].next
+		}
+		~i = add i64 ~i, 1
+	}
 	; Keep variadic operands after the complete fixed ABI.
 	&if ~fn.variadic { &ret @section.generated(~edits.out, &s", ...", %site) }
 	&ret @section.generated(~edits.out, &s")", %site)

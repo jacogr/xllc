@@ -1,0 +1,142 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../lib/fmt.xlls"
+&include "module.xlls"
+&include "section.xlls"
+
+; Convert only input addresses whose validated target expects a value.
+define private i1 @adapter.load(&ref %Parameter ~from, &ref %Parameter ~to) {
+	&ret and i1 &(icmp eq i32 ~from.mode, &Parameter.Input), &(icmp eq i32 ~to.passing, &Passing.Direct)
+}
+
+; Generate a contextual entry point without changing the physical target.
+define private i1 @adapter.write(&ref %Buffer ~out, &ref %Function ~method, &ref %Slot ~slot, %Str %target) {
+	&ref ~fn: %Function = ~slot.target
+	; Method ABI includes status and independent output when required.
+	&try icmp eq i32 &(@fmt.write2(&~out, &s"\0Adefine internal {} {}(", ~method.abi, ~slot.adapter)), &Fmt.Ok
+	; Forward the original payload address before the receiver.
+	&if ~method.indirect {
+		; Every method has at least one source operand.
+		&try @buffer.append(&~out, &s"ptr %out, ")
+	}
+	~i: i64 = 0
+	; All callers use the trait signature regardless of target passing modes.
+	&while icmp ult i64 ~i, ~method.count {
+		; Parameter names are local to this compiler-generated function.
+		&try icmp eq i32 &(@fmt.write1(&~out, &s"{} %arg", ~method.args[~i].abi)), &Fmt.Ok
+		; Source ordinals also identify optional loaded values below.
+		&try @buffer.append_decimal(&~out, ~i)
+		; A context follows even the final source argument.
+		&try @buffer.append(&~out, &s", ")
+		~i = add i64 ~i, 1
+	}
+	; Concrete targets use no payload beyond the method prefix.
+	&try @buffer.append(&~out, &s"ptr %context) {\0A")
+	~i = 0
+	; Load each by-value operand exactly once, in parameter order.
+	&while icmp ult i64 ~i, ~method.count {
+		; Preserve borrowed addresses without a round trip through storage.
+		&if @adapter.load(&~method.args[~i], &~fn.args[~i]) {
+			; The loaded value and incoming argument have distinct namespaces.
+			&try @buffer.append(&~out, &s"\09%value")
+			; Select the target operand by its original position.
+			&try @buffer.append_decimal(&~out, ~i)
+			; The concrete ABI supplies the load type.
+			&try icmp eq i32 &(@fmt.write1(&~out, &s" = load {}, ptr %arg", ~fn.args[~i].abi)), &Fmt.Ok
+			; Read from the actual caller-provided address.
+			&try @buffer.append_decimal(&~out, ~i)
+			; Finish the load before generating the next instruction.
+			&try @buffer.append_byte(&~out, 10)
+		}
+		~i = add i64 ~i, 1
+	}
+	%void = @str.equal(~fn.abi, &s"void")
+	; Indent the call instruction for every result convention.
+	&try @buffer.append_byte(&~out, 9)
+	; Only a status or a direct value occupies a result register.
+	&if !%void {
+		; Return this value unchanged below.
+		&try @buffer.append(&~out, &s"%result = ")
+	}
+	; Preserve the exact physical spelling including quoted names.
+	&try icmp eq i32 &(@fmt.write2(&~out, &s"call {} {}(", ~fn.abi, %target)), &Fmt.Ok
+	; No payload load is permitted on failure.
+	&if ~method.indirect {
+		; The physical function writes directly to the caller's slot.
+		&try @buffer.append(&~out, &s"ptr %out, ")
+	}
+	~i = 0
+	; The ordinary function never receives the table context.
+	&while icmp ult i64 ~i, ~method.count {
+		; Separate operands without emitting a trailing comma.
+		&if icmp ne i64 ~i, 0 {
+			; Hidden output already supplied its separator.
+			&try @buffer.append(&~out, &s", ")
+		}
+		~prefix: %Str = &s"%arg"
+		; Reuse the loaded value for an adapted parameter.
+		&if @adapter.load(&~method.args[~i], &~fn.args[~i]) { ~prefix = &s"%value" }
+		; The destination ABI decides the actual operand type.
+		&try icmp eq i32 &(@fmt.write2(&~out, &s"{} {}", ~fn.args[~i].abi, ~prefix)), &Fmt.Ok
+		; Keep each operand tied to its source position.
+		&try @buffer.append_decimal(&~out, ~i)
+		~i = add i64 ~i, 1
+	}
+	; A void call has no SSA result.
+	&if %void { &ret @buffer.append(&~out, &s")\0A\09ret void\0A}\0A") }
+	&ret icmp eq i32 &(@fmt.write1(&~out, &s")\0A\09ret {} %result\0A}\0A", ~fn.abi)), &Fmt.Ok
+}
+
+; Emit an immutable prefix followed by its private adapters once per association.
+define private i1 @adapter.table(&ref %Buffer ~out, &ref %Module ~module, &ref %Impl ~impl) {
+	; The array address is also the address of slot zero.
+	&try icmp eq i32 &(@fmt.write1(&~out, &s"\0A{} = internal constant [", ~impl.table)), &Fmt.Ok
+	; Use the trait's declared slot count.
+	&try @buffer.append_decimal(&~out, ~impl.trait[].len)
+	; All method pointers share the opaque representation.
+	&try @buffer.append(&~out, &s" x ptr] [")
+	~i: i64 = 0
+	; Override declaration order never changes slot order.
+	&while icmp ult i64 ~i, ~impl.trait[].len {
+		; Only later slots require a separator.
+		&if icmp ne i64 ~i, 0 {
+			; Never emit a trailing comma.
+			&try @buffer.append(&~out, &s", ")
+		}
+		; Every entry must accept the extra final context.
+		&try icmp eq i32 &(@fmt.write1(&~out, &s"ptr {}", ~impl.slots[~i].adapter)), &Fmt.Ok
+		~i = add i64 ~i, 1
+	}
+	; Close the array before starting any function definitions.
+	&try @buffer.append(&~out, &s"]\0A")
+	~i = 0
+	; A single wrapper serves every call to its slot.
+	&while icmp ult i64 ~i, ~impl.trait[].len {
+		&ref ~slot: %Slot = &~impl.slots[~i]
+		; Pair each public contract with its validated target.
+		&try @adapter.write(&~out, &~impl.trait[].methods[~i].signature, &~slot, ~module.data[~slot.target[].decl].name)
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
+; Emit only tables referenced by successful function lowering.
+define internal i1 @adapter.emit(&ref %Section ~out, &ref %Module ~module) {
+	~entry: ptr(%Impl) = ~module.implementations
+	; Never introduce references to unused library implementations.
+	&while icmp ne ptr ~entry, null {
+		; Unused implementations have already passed interface checks.
+		&if ~entry[].used {
+			~text: %Buffer = zeroinitializer
+			~ok: i1 = @adapter.table(&~text, &~module, ~entry)
+			; Keep the table and all its wrappers at the association site.
+			&if ~ok { ~ok = @section.generated(&~out, @buffer.view(&~text), ~entry[].site) }
+			@buffer.destroy(&~text)
+			; Release the temporary even on failure.
+			&try ~ok
+		}
+		~entry = ~entry[].next
+	}
+	&ret true
+}

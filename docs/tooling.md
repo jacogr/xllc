@@ -125,6 +125,8 @@ Text inspection appends the same registrations after the declaration list. Each 
 | `global` | Known assignments include `storage` (`global`, `constant`, `alias` or `ifunc`), effective `linkage` and boolean `definition`. Unknown prefixes omit these properties. |
 | `function` | Effective `linkage`, boolean `definition` and `variadic`, a `return` type and ordered fixed `parameters`. Each parameter has `range`, `mode` (`ordinary`, `mutable`, `&ref`, `&in` or `&unpack`) and `type`. Named parameters add `name` and `name_range`. A distinct passing type adds `abi`, for example `ptr` for a reference view. |
 
+A `trait` row contains a `methods` array of source function signatures in slot order. Constrained generic parameters include a `constraints` array of trait names and source ranges in table argument order. Inspection omits generated adapters and hidden context parameters.
+
 Explicitly registered functions add `builtin` (currently `destroy`) and `builtin_range` selecting the complete directive. Conventional method names alone produce neither field.
 
 Generic functions, managed types and aliases add an ordered `generics` array. Each entry has a `name` and a `range` selecting the binder in the preceding `&generic` directive. The declaration range still starts at the declaration itself. Inspection compares corresponding binders by position. The inventory keeps the declared result and source parameters. Expansion adds the [hidden ABI operands](extensions.md#uniform-calling-convention). Native [direct calls](language.md#functions-and-direct-calls) supply these operands from explicit type lists or known argument annotations.

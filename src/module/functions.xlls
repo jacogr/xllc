@@ -23,7 +23,7 @@
 ; Only ordinary results can use a direct LLVM return for the payload.
 &enum Outcome { Ordinary, Fallible, Optional }
 %Function = &type {
-	decl: i64, destroy: %Span, next_destroy: ptr(%Function), generics: ptr(%Generics), parameters: %Span, definition: i1,
+	context: %Str, slot: i64, method: i1, decl: i64, destroy: %Span, next_destroy: ptr(%Function), generics: ptr(%Generics), parameters: %Span, definition: i1,
 	body_candidate: i1, local_depth: i64, header_rewrite: i1, prologue: i1, split_body: i1,
 	layout_start: i64, layouts: ptr(%Layout), output: %Str, indirect: i1, abi: %Str,
 	linkage: %Str, outcome: i32, return_span: %Span, result: %Type, args: ptr(%Parameter), count: i64,
@@ -100,6 +100,7 @@ define internal i1 @function.abi(&ref %Type.Parser ~parser, &ref %Function ~fn) 
 	}
 	; Only generic functions carry layout pairs after the source parameters.
 	&if icmp eq ptr ~fn.generics, null { &ret true }
+	~ordinal: i64 = 0
 	~fn.layouts = @arena.alloc(~parser.arena, ~fn.generics[].len, &sizeof(%Layout))
 	; Every binder has a pair, including unused variables.
 	&try icmp ne ptr ~fn.layouts, null
@@ -110,6 +111,14 @@ define internal i1 @function.abi(&ref %Type.Parser ~parser, &ref %Function ~fn) 
 		&try @function.hidden(&~parser, ~fn.local_depth, &s".size.", ~i, &~fn.layouts[~i].size)
 		; Keep the two incoming scalar names distinct.
 		&try @function.hidden(&~parser, ~fn.local_depth, &s".align.", ~i, &~fn.layouts[~i].alignment)
+		~bound: ptr(%Bound) = ~fn.generics[].data[~i].bounds
+		; Number implementation pointers independently of the layout pairs.
+		&while icmp ne ptr ~bound, null {
+			; The same name is used by the header and indirect calls.
+			&try @function.hidden(&~parser, ~fn.local_depth, &s".impl.", ~ordinal, &~bound[].argument)
+			~ordinal = add i64 ~ordinal, 1
+			~bound = ~bound[].next
+		}
 		~i = add i64 ~i, 1
 	}
 	&ret true
@@ -130,11 +139,16 @@ define private i1 @function.result(&ref %Type.Parser ~parser, &ref %Function ~fn
 	&try @type.parts(&~parser, ~header, &~parts)
 	~fn.linkage = &s"external"
 	~index: i64 = 1
-	%word = @span.bytes(~parser.sources, ~parts.first[1])
-	; A linkage keyword is independent of the call interface.
-	&if @lexical.linkage(%word) {
-		~fn.linkage = %word
-		~index = 2
+	; Trait signatures omit the declare keyword.
+	&if ~fn.method { ~index = 0 }
+	; Only an ordinary header can supply a linkage before the result.
+	&if !~fn.method {
+		%word = @span.bytes(~parser.sources, ~parts.first[1])
+		; A linkage keyword is independent of the call interface.
+		&if @lexical.linkage(%word) {
+			~fn.linkage = %word
+			~index = 2
+		}
 	}
 	; A linkage alone cannot supply a result.
 	&if icmp uge i64 ~index, ~parts.len {

@@ -1,0 +1,137 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../lib/fmt.xlls"
+&include "emitter.xlls"
+&include "resolve.xlls"
+
+; Specialize only the source expectations. The slot ABI remains address-based.
+define internal i1 @dispatch.select(&ref %FunctionEmitter ~work, &ref %Type ~owner, &ref %ResolvedCall ~call) {
+	%site = ~call.receiver.operation
+	%name = @span.bytes(~work.inputs.sources, %site)
+	~bound: ptr(%Bound) = ~owner.variable[].bounds
+	~selected: ptr(%Method) = null
+	~context: %Str
+	; Search only constraints written on this variable.
+	&while icmp ne ptr ~bound, null {
+		&ref ~trait: %Trait = ~work.inputs.module[].data[~bound[].trait].trait
+		%slot = @trait.slot(&~trait, %name)
+		; Two traits declaring an operation require disambiguation.
+		&if icmp ne i64 %slot, -1 {
+			; Never select by bound order alone.
+			&if icmp ne ptr ~selected, null {
+				&ret @resolve.conflict(~work.inputs.diagnostics, %site, ~selected[].site, &s"ambiguous_trait_method", &s"ambiguous method", &s"use a helper constrained by one trait")
+			}
+			~selected = &~trait.methods[%slot]
+			~context = ~bound[].argument
+		}
+		~bound = ~bound[].next
+	}
+	; Never infer a new constraint from a use.
+	&if icmp eq ptr ~selected, null {
+		&ret @diagnostics.error(~work.inputs.diagnostics, %site, &s"missing_constraint", &s"no bound provides this method", &s"add the required trait to the generic parameter")
+	}
+	~call.fn = @arena.alloc(&~work.arena, 1, &sizeof(%Function))
+	; A worker cannot modify the shared trait signature.
+	&try icmp ne ptr ~call.fn, null
+	&ref ~fn: %Function = ~call.fn
+	~fn = ~selected[].signature
+	~fn.context = ~context
+	~fn.args = @arena.alloc(&~work.arena, ~fn.count, &sizeof(%Parameter))
+	; Parameter addresses must survive nested calls.
+	&try icmp ne ptr ~fn.args, null
+	~i: i64 = 0
+	; Replace every Self with the caller's rigid type variable.
+	&while icmp ult i64 ~i, ~fn.count {
+		&ref ~arg: %Parameter = &~fn.args[~i]
+		~arg = ~selected[].signature.args[~i]
+		; Concrete parameters can retain their immutable expectations.
+		&if icmp eq i32 ~arg.typ.kind, &Type.Variable {
+			~arg.typ = ~owner
+			~arg.expected = @type.address(&~work.arena, &~arg.typ, ~arg.span, &(icmp eq i32 ~arg.mode, &Parameter.Input))
+			; Preserve the full access annotation for ordinary argument checks.
+			&try icmp ne ptr ~arg.expected, null
+		}
+		~i = add i64 ~i, 1
+	}
+	~call.name = %name
+	&ret true
+}
+
+; Resolve a concrete witness or reuse the matching incoming argument.
+define private i1 @dispatch.table(&ref %FunctionEmitter ~work, &ref %Bound ~bound, &ref %Type ~owner, %Span %site, &ref %Str ~name) {
+	&ref ~module: %Module = ~work.inputs.module
+	; Caller variables supply exactly the tables declared in their own ABI.
+	&if icmp eq i32 ~owner.kind, &Type.Variable {
+		~incoming: ptr(%Bound) = ~owner.variable[].bounds
+		; A callee can request a subset in a different order.
+		&while icmp ne ptr ~incoming, null {
+			; Forward the original table with its context intact.
+			&if icmp eq i64 ~incoming[].trait, ~bound.trait {
+				~name = ~incoming[].argument
+				&ret true
+			}
+			~incoming = ~incoming[].next
+		}
+	} &else {
+		&ref ~trait: %Trait = ~module.data[~bound.trait].trait
+		~entry: ptr(%Impl) = @impl.find(&~module, &~trait, &~owner)
+		; Only a referenced implementation needs a physical table.
+		&if icmp ne ptr ~entry, null {
+			~entry[].used = true
+			~name = ~entry[].table
+			&ret true
+		}
+		; A direct generic role is callable but cannot supply a captured table yet.
+		&if ~trait.destroy {
+			~role: ptr(%Function)
+			; Reuse the validated role matching rules.
+			&try @builtin.find(&~module, &~owner, &~role)
+			; Reject a missing payload before emitting a constant table.
+			&if icmp ne ptr ~role, null {
+				&ret @resolve.conflict(~work.inputs.diagnostics, %site, ~role[].destroy, &s"unsupported_trait_capture", &s"implementation requires captured layout", &s"use a direct receiver call or a concrete implementation")
+			}
+		}
+	}
+	&ret @resolve.conflict(~work.inputs.diagnostics, %site, ~bound.site, &s"missing_implementation", &s"missing trait implementation", &s"provide an implementation or declare the bound on the caller")
+}
+
+; Insert ordered behaviour pointers only after the complete layout prefix.
+define internal i1 @dispatch.arguments(&ref %FunctionEmitter ~work, &ref %Substitution ~env) {
+	~i: i64 = 0
+	; Each incoming type argument owns its declared sequence of bounds.
+	&while icmp ult i64 ~i, ~env.scope[].len {
+		~bound: ptr(%Bound) = ~env.scope[].data[~i].bounds
+		&ref ~arg: %TypeArgument = &~env.args[~i]
+		; No table is required for an unconstrained argument.
+		&while icmp ne ptr ~bound, null {
+			~name: %Str
+			; Validate membership even when the callee never calls a slot.
+			&try @dispatch.table(&~work, ~bound, @type.canonical(~arg.typ), ~arg.origin, &~name)
+			; The layout prefix is always nonempty here.
+			&try @section.generated(&~work.body, &s", ptr ", ~arg.origin)
+			; Keep the witness tied to the type argument that selected it.
+			&try @section.generated(&~work.body, ~name, ~arg.origin)
+			~bound = ~bound[].next
+		}
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
+; Load the slot after evaluating arguments and before beginning the call.
+define internal i1 @dispatch.load(&ref %FunctionEmitter ~work, &ref %Function ~fn, %Span %site, &ref %Str ~callee) {
+	~address: %Str
+	; The entry address and function pointer are distinct SSA values.
+	&try @name.temp(&~work, &~address)
+	; Reserve the callee through any subsequent result allocation.
+	&try @name.temp(&~work, &~callee)
+	~work.scratch.len = 0
+	; Every table starts with a contiguous prefix of opaque pointers.
+	&try icmp eq i32 &(@fmt.write2(&~work.scratch, &s"{} = getelementptr ptr, ptr {}, i64 ", ~address, ~fn.context)), &Fmt.Ok
+	; Slot order comes from the trait declaration.
+	&try @buffer.append_decimal(&~work.scratch, ~fn.slot)
+	; The original table remains available as the final context.
+	&try icmp eq i32 &(@fmt.write2(&~work.scratch, &s"\0A\09{} = load ptr, ptr {}\0A\09", ~callee, ~address)), &Fmt.Ok
+	&ret @section.generated(&~work.body, @buffer.view(&~work.scratch), %site)
+}

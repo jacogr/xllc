@@ -21,7 +21,16 @@
 %ByteLiteral = &type { data: %Str, site: %Span, input: i64, slot: i64, terminated: i1 }
 ; A constant owns one symbol. Enum members occupy a contiguous ordered range.
 %Literal = &type { length: %Span, bytes: ptr(%ByteLiteral), character: i1, decl: i64, first: i64, count: i64 }
+; A trait owns ordered signatures. Implementations retain exact physical targets.
+%Method = &type { full: %Span, name: %Str, site: %Span, signature: %Function }
+%Trait = &type { decl: i64, methods: ptr(%Method), len: i64, self: %Generics, destroy: i1 }
+%Slot = &type { target: ptr(%Function), site: %Span, adapter: %Str }
+%Impl = &type {
+	trait: ptr(%Trait), owner: ptr(%Type), slots: ptr(%Slot), site: %Span,
+	table: %Str, used: i1, next: ptr(%Impl)
+}
 %Decl = &type {
+	trait: ptr(%Trait), implementation: i1,
 	kind: i32, name: %Str, name_span: %Span, full: %Span, header: %Span, body: %Span,
 	function: ptr(%Function), type_def: ptr(%TypeDef), literal: ptr(%Literal), global: ptr(%Global),
 	previous: i64
@@ -35,7 +44,7 @@
 %Symbols = &type { data: ptr(%Symbol), len: i64, cap: i64, keys: %Index }
 %Module = &type {
 	data: ptr(%Decl), len: i64, cap: i64, names: %Index,
-	destroyers: ptr(%Function), qualified: %Index, imported: i64, requests: %Index, inline_count: i64, symbols: %Symbols, global_depth: i64, resolved: i1
+	implementations: ptr(%Impl), destroyers: ptr(%Function), qualified: %Index, imported: i64, requests: %Index, inline_count: i64, symbols: %Symbols, global_depth: i64, resolved: i1
 }
 
 ; Identify a request without hashing source text or reading span padding.

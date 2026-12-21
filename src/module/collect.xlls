@@ -245,6 +245,14 @@ define private i1 @collect.literal(&ref %Context ~ctx, &ref %Head ~head, i1 %con
 define private i1 @collect.publish(&ref %Context ~ctx, &ref %Head ~head) {
 	%first = @span.bytes(&~ctx.sources, ~head.first[0])
 	&unpack %first
+	; Registrations carry source spans but introduce no LLVM symbol.
+	&if @str.equal(%first, &s"&impl") {
+		%impl = ~ctx.module.len
+		; The directive itself cannot shadow a physical symbol.
+		&try @collect.add(&~ctx, &~head, &Decl.Raw, ~head.first[0], ~head.body)
+		~ctx.module.data[%impl].implementation = true
+		&ret true
+	}
 	; Definitions need a complete body after their signature.
 	&if @str.equal(%first, &s"define") { &ret @collect.function(&~ctx, &~head, true) }
 	; External declarations have only a header.
@@ -268,6 +276,26 @@ define private i1 @collect.publish(&ref %Context ~ctx, &ref %Head ~head) {
 	; A lone local name has no following directive.
 	&if icmp ult i64 ~head.count, 2 { &ret true }
 	%second = @span.bytes(&~ctx.sources, ~head.first[1])
+	; Keep trait signatures separate from managed field layouts.
+	&if icmp uge i64 ~head.count, 3 {
+		; Trait names share the local namespace with type declarations.
+		&if @str.equal(@span.bytes(&~ctx.sources, ~head.first[2]), &s"&trait") {
+			; Require one balanced method group.
+			&if or i1 &(icmp ne i64 ~head.count, 4), &(or i1 &(icmp eq i64 ~head.body.end, 0), &(xor i1 &(@str.equal(%second, &s"=")), true)) {
+				&ret @diagnostics.error(&~ctx.diagnostics, ~head.full, &s"invalid_trait", &s"invalid trait definition", &s"write %Name = &trait { methods }")
+			}
+			%trait = ~ctx.module.len
+			; Names are available to earlier functions after collection.
+			&try @collect.add(&~ctx, &~head, &Decl.Raw, ~head.first[0], ~head.body)
+			~contract: ptr(%Trait) = @arena.alloc(&~ctx.arena, 1, &sizeof(%Trait))
+			; Stable identity must survive subsequent module growth.
+			&try icmp ne ptr ~contract, null
+			~contract[] = zeroinitializer
+			~contract[].decl = %trait
+			~ctx.module.data[%trait].trait = ~contract
+			&ret true
+		}
+	}
 	; An omitted separator moves the managed keyword ahead of its usual slot.
 	&if @str.equal(%second, &s"&alias") {
 		&ret @diagnostics.error(&~ctx.diagnostics, ~head.first[1], &s"missing_equals", &s"expected '=' before &alias", &s"insert '=' between the type name and &alias")
@@ -347,6 +375,53 @@ define private i1 @collect.pending(&ref %Context ~ctx, &ref %Head ~head, &ref %S
 	&ret @str.equal(@span.bytes(&~ctx.sources, ~head.first[2]), &s"type")
 }
 
+; Peel constraints from the right, prepending each to retain declaration order.
+define private i1 @collect.bounds(&ref %Context ~ctx, &ref %Generic ~param) {
+	~parts: %Type.Parts
+	~rest: %Span = ~param.span
+	; Each iteration consumes a separator and a trait name.
+	&while true {
+		~parser: %Type.Parser = @type.init(&~ctx.sources, &~ctx.diagnostics, &~ctx.arena)
+		%ok = @type.parts(&~parser, ~rest, &~parts)
+		@type.destroy(&~parser)
+		; Do not reinterpret a scanner error as an absent constraint.
+		&try %ok
+		; A single ordinary name has no bound list.
+		&if icmp ult i64 ~parts.len, 3 {
+			; A trailing plus chain requires an initial colon.
+			&if icmp eq ptr ~param.bounds, null { &ret true }
+			&break
+		}
+		%colon = @str.equal(@span.bytes(&~ctx.sources, ~parts.previous), &s":")
+		; Earlier entries are introduced by a colon or another plus.
+		&if !%colon {
+			; A different separator is not a bound.
+			&if !@str.equal(@span.bytes(&~ctx.sources, ~parts.previous), &s"+") { &break }
+		}
+		%name = @span.bytes(&~ctx.sources, ~parts.last)
+		&unpack %name
+		; Each trait must use its local sigil.
+		&if icmp ne i8 %name.data[0], '%' { &break }
+		~node: ptr(%Bound) = @arena.alloc(&~ctx.arena, 1, &sizeof(%Bound))
+		; Keep the bound stable until emission.
+		&try icmp ne ptr ~node, null
+		~node[] = zeroinitializer
+		~node[].site = ~parts.last
+		~node[].name = %name
+		~node[].next = ~param.bounds
+		~param.bounds = ~node
+		; The colon must follow a single binder name.
+		&if %colon {
+			; Reject extra tokens before the colon.
+			&if icmp ne i64 ~parts.len, 3 { &break }
+			~param.span = ~parts.first[0]
+			&ret true
+		}
+		~rest.end = ~parts.previous.start
+	}
+	&ret @diagnostics.error(&~ctx.diagnostics, ~param.span, &s"invalid_constraint", &s"malformed constraint", &s"write T: %First + %Second")
+}
+
 ; Reserve one stable slot per name before any occurrence can refer to it.
 define private i1 @collect.binders(&ref %Context ~ctx, &ref %Scanner ~scan, &ref %Generics ~scope) {
 	~count: i64
@@ -364,6 +439,9 @@ define private i1 @collect.binders(&ref %Context ~ctx, &ref %Scanner ~scan, &ref
 		&ref ~param: %Generic = &~scope.data[~scope.len]
 		; Preserve each trimmed name for diagnostics and inspection.
 		&try @scanner.element(&~scan, &~param.span)
+		~param.bounds = null
+		; A suffix introduces ordered constraints on this variable alone.
+		&try @collect.bounds(&~ctx, &~param)
 		~param.name = @span.bytes(&~ctx.sources, ~param.span)
 		~param.ordinal = ~scope.len
 		; A binder is one uppercase component without qualification.
@@ -489,6 +567,15 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan) {
 			%function = or i1 &(@str.equal(%first, &s"define")), &(@str.equal(%first, &s"declare"))
 			; A managed type has a local name and a directive in slot three.
 			&if !%function {
+				~index: i64 = 0
+				; Only functions have an ABI for passing implementation tables.
+				&while icmp ult i64 ~index, ~pending[].len {
+					; A type or alias cannot silently discard its bounds.
+					&if icmp ne ptr ~pending[].data[~index].bounds, null {
+						&ret @diagnostics.error(&~ctx.diagnostics, ~pending[].site, &s"invalid_constraint", &s"constraints require a function", &s"place bounds on the consuming function")
+					}
+					~index = add i64 ~index, 1
+				}
 				; Reject raw text before examining the fixed keyword slot.
 				&if or i1 &(icmp ult i64 ~head.count, 3), &(icmp ne i8 ~scan.data[~head.full.start], '%') { &ret @collect.misplaced(&~ctx, ~pending) }
 				; Native type definitions cannot introduce type variables.

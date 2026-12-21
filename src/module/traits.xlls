@@ -1,0 +1,177 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "module.xlls"
+&include "functions.xlls"
+
+; Keep malformed trait syntax separate from implementation errors.
+define private i1 @trait.invalid(&ref %Type.Parser ~parser, %Span %site) {
+	&ret @diagnostics.error(~parser.diagnostics, %site, &s"invalid_trait_method", &s"invalid trait method", &s"use a fixed signature with an &in Self or &ref Self receiver")
+}
+
+; Slot numbers follow declaration order, independent of override order.
+define internal i64 @trait.slot(&ref %Trait ~trait, %Str %name) {
+	~i: i64 = 0
+	; Search only initialized entries during collection.
+	&while icmp ult i64 ~i, ~trait.len {
+		; Methods have exact, case-sensitive operation names.
+		&if @str.equal(~trait.methods[~i].name, %name) { &ret ~i }
+		~i = add i64 ~i, 1
+	}
+	&ret -1
+}
+
+; Parse each slot as an ordinary prototype with one private Self binder.
+define private i1 @trait.methods(&ref %Type.Parser ~parser, &ref %Module ~module, &ref %Trait ~trait, &ref %Scanner ~scan) {
+	~count: i64
+	; Allocate signatures in their final homes before creating pointer expectations.
+	&try @type.count_list(&~scan, &~count)
+	; Empty traits cannot witness a method.
+	&if icmp eq i64 ~count, 0 { &ret @trait.invalid(&~parser, ~module.data[~trait.decl].body) }
+	~trait.methods = @arena.alloc(~parser.arena, ~count, &sizeof(%Method))
+	; A partial table must never be published.
+	&try icmp ne ptr ~trait.methods, null
+	~trait.self.len = 1
+	~trait.self.data = @arena.alloc(~parser.arena, 1, &sizeof(%Generic))
+	; Self is local to this trait even if another trait uses the same spelling.
+	&try icmp ne ptr ~trait.self.data, null
+	~trait.self.data[] = zeroinitializer
+	~trait.self.data[].name = &s"Self"
+	~trait.self.data[].span = ~module.data[~trait.decl].name_span
+	; Each element owns its complete result and parameter group.
+	&while icmp ult i64 ~trait.len, ~count {
+		&ref ~method: %Method = &~trait.methods[~trait.len]
+		~method = zeroinitializer
+		~site: %Span
+		; Nested argument commas stay inside the current signature.
+		&try @scanner.element(&~scan, &~site)
+		~method.full = ~site
+		~parts: %Type.Parts
+		; Locate the operation immediately before its parameters.
+		&try @type.parts(&~parser, ~site, &~parts)
+		; A result, method name and argument list are mandatory.
+		&if icmp ult i64 ~parts.len, 3 { &ret @trait.invalid(&~parser, ~site) }
+		; Automatic membership is restricted to the single destroy capability.
+		&if @str.equal(@span.bytes(~parser.sources, ~parts.first[0]), &s"&builtin") {
+			; Never infer unrelated methods from one registration.
+			&if or i1 &(icmp ne i64 ~count, 1), &(icmp ne i64 ~parts.len, 5) { &ret @trait.invalid(&~parser, ~site) }
+			; Only destroy has a compiler role.
+			&if !@str.equal(@span.bytes(~parser.sources, ~parts.first[1]), &s"destroy") { &ret @trait.invalid(&~parser, ~site) }
+			~method.signature.destroy = ~parts.first[0]
+			~method.signature.destroy.end = ~parts.first[1].end
+			~site.start = ~parts.first[2].start
+			~trait.destroy = true
+		}
+		~method.site = ~parts.previous
+		%name = @span.bytes(~parser.sources, ~method.site)
+		%group = @span.bytes(~parser.sources, ~parts.last)
+		&unpack %name
+		&unpack %group
+		; Reject a missing operation before slicing away its sigil.
+		&if or i1 &(icmp ult i64 %name.len, 2), &(icmp ne i8 %name.data[0], '@') { &ret @trait.invalid(&~parser, ~site) }
+		; Only a balanced argument group can supply the prototype.
+		&if icmp ne i8 %group.data[0], '(' { &ret @trait.invalid(&~parser, ~site) }
+		~method.name = @str.slice(%name, 1, %name.len)
+		%old = @trait.slot(&~trait, ~method.name)
+		; Overloading a name within a trait would obscure its slot.
+		&if icmp ne i64 %old, -1 {
+			&ret @resolve.conflict(~parser.diagnostics, ~method.site, ~trait.methods[%old].site, &s"duplicate_trait_method", &s"duplicate method", &s"keep one signature per operation")
+		}
+		&ref ~fn: %Function = &~method.signature
+		~fn.decl = ~trait.decl
+		~fn.parameters = ~parts.last
+		~fn.method = true
+		~fn.slot = ~trait.len
+		~parser.generics = &~trait.self
+		; Share result syntax, access modes and status lowering with ordinary functions.
+		&try @function.collect(&~parser, &~fn, ~site, ~method.site)
+		~fn.generics = &~trait.self
+		; Finish aliases and ABI spellings before comparing implementations.
+		&try @resolve.function(&~parser, &~module, &~fn)
+		~fn.generics = null
+		; This increment has no type-dependent returns or variadic slots.
+		&if or i1 ~fn.result.has_variables, &(or i1 &(icmp eq i64 ~fn.count, 0), &(xor i1 ~fn.ordinary_abi, true)) { &ret @trait.invalid(&~parser, ~site) }
+		~j: i64 = 0
+		; Only whole borrowed Self positions are substituted at dispatch.
+		&while icmp ult i64 ~j, ~fn.count {
+			&ref ~arg: %Parameter = &~fn.args[~j]
+			; The receiver always names Self, even if later parameters are concrete.
+			&if or i1 &(icmp eq i64 ~j, 0), ~arg.typ.has_variables {
+				; Nested or copied Self would need additional layout evidence.
+				&if or i1 &(icmp ne i32 ~arg.typ.kind, &Type.Variable), &(icmp ne i32 ~arg.passing, &Passing.Reference) { &ret @trait.invalid(&~parser, ~arg.span) }
+			}
+			~j = add i64 ~j, 1
+		}
+		; Match the registered callable's complete source contract.
+		&if ~trait.destroy {
+			; The context cannot hide extra arguments or a status bit.
+			&if or i1 &(icmp ne i64 ~fn.count, 1), &(icmp ne i32 ~fn.args[].mode, &Parameter.Reference) { &ret @trait.invalid(&~parser, ~site) }
+			; A destroy slot has neither payload nor status.
+			&if !@str.equal(~fn.abi, &s"void") { &ret @trait.invalid(&~parser, ~site) }
+			; The receiver operation must agree with the role.
+			&if !@str.equal(~method.name, &s"destroy") { &ret @trait.invalid(&~parser, ~site) }
+		}
+		~trait.len = add i64 ~trait.len, 1
+	}
+	&ret true
+}
+
+; A name alone cannot introduce a trait or an implicit implementation.
+define private i1 @trait.lookup(&ref %Type.Parser ~parser, &ref %Module ~module, %Span %site, &ref i64 ~id) {
+	~id = @module.find(&~module, @span.bytes(~parser.sources, %site))
+	; Only a dedicated trait declaration can occupy a constraint.
+	&if icmp ne i64 ~id, -1 {
+		; A named object is not a behaviour contract.
+		&if icmp ne ptr ~module.data[~id].trait, null { &ret true }
+	}
+	&ret @diagnostics.error(~parser.diagnostics, %site, &s"unknown_trait", &s"unknown trait", &s"declare the named trait in this module")
+}
+
+; Resolve constraints independently of body use, including forward references.
+define private i1 @trait.bounds(&ref %Type.Parser ~parser, &ref %Module ~module, &ref %Generics ~scope) {
+	~i: i64 = 0
+	; Each binder owns an independent ordered set.
+	&while icmp ult i64 ~i, ~scope.len {
+		~bound: ptr(%Bound) = ~scope.data[~i].bounds
+		; Resolve each table identity once before ABI comparison.
+		&while icmp ne ptr ~bound, null {
+			; The lookup also rejects ordinary named types.
+			&try @trait.lookup(&~parser, &~module, ~bound[].site, &~bound[].trait)
+			~prior: ptr(%Bound) = ~scope.data[~i].bounds
+			; Check only earlier bounds on the same variable.
+			&while icmp ne ptr ~prior, ~bound {
+				; Duplicate bounds would silently change the ABI.
+				&if icmp eq i64 ~prior[].trait, ~bound[].trait {
+					&ret @resolve.conflict(~parser.diagnostics, ~bound[].site, ~prior[].site, &s"duplicate_constraint", &s"duplicate constraint", &s"keep one occurrence per variable")
+				}
+				~prior = ~prior[].next
+			}
+			~bound = ~bound[].next
+		}
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
+; Repeated prototypes must agree on every hidden argument in order.
+define private i1 @trait.same(&ref %Generics ~a, &ref %Generics ~b) {
+	~i: i64 = 0
+	; The caller already compared generic arities.
+	&while icmp ult i64 ~i, ~a.len {
+		~left: ptr(%Bound) = ~a.data[~i].bounds
+		~right: ptr(%Bound) = ~b.data[~i].bounds
+		; Compare ordered table identities within the corresponding binder.
+		&while icmp ne ptr ~left, null {
+			; A shorter list cannot provide this table.
+			&try icmp ne ptr ~right, null
+			; Equal arity cannot compensate for a reordered list.
+			&try icmp eq i64 ~left[].trait, ~right[].trait
+			~left = ~left[].next
+			~right = ~right[].next
+		}
+		; Reject any extra trailing bound.
+		&try icmp eq ptr ~right, null
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}

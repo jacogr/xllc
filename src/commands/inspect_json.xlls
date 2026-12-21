@@ -134,6 +134,26 @@ define private i1 @inspect.json.generics(&ref %Json ~out, ptr(%Generics) ~scope)
 		&try @json.field.string(&~out, &s"name", ~param.name)
 		; The name alone is the editable range.
 		&try @json.range(&~out, &s"range", ~param.span)
+		~bound: ptr(%Bound) = ~param.bounds
+		; Preserve legacy output for unconstrained generic parameters.
+		&if icmp ne ptr ~bound, null {
+			; The array order is also the hidden table argument order.
+			&try @json.field.array(&~out, &s"constraints")
+			; Each occurrence has its own source location.
+			&while icmp ne ptr ~bound, null {
+				; Keep names and locations together for source tools.
+				&try @json.object(&~out)
+				; Record the original trait spelling.
+				&try @json.field.string(&~out, &s"name", ~bound[].name)
+				; Select only the constraint name.
+				&try @json.range(&~out, &s"range", ~bound[].site)
+				; Close this constraint before following the list.
+				&try @json.end_object(&~out)
+				~bound = ~bound[].next
+			}
+			; End the ordered sequence on this binder.
+			&try @json.end_array(&~out)
+		}
 		; Finish the binder before advancing its ordinal.
 		&try @json.end_object(&~out)
 		~i = add i64 ~i, 1
@@ -325,7 +345,7 @@ define private i1 @inspect.json.declarations(&ref %Json ~out, &ref %Sources ~fil
 		&ref ~item: %Decl = &~module.data[~i]
 		~i = add i64 ~i, 1
 		; Raw fragments carry no source interface.
-		&if icmp eq i32 ~item.kind, &Decl.Raw { &continue }
+		&if and i1 &(icmp eq i32 ~item.kind, &Decl.Raw), &(icmp eq ptr ~item.trait, null) { &continue }
 		; Common navigation precedes the kind-specific payload.
 		&try @json.object(&~out)
 		; Nested ranges inherit this source index.
@@ -337,8 +357,29 @@ define private i1 @inspect.json.declarations(&ref %Json ~out, &ref %Sources ~fil
 			; Select the balanced group without serializing its bytes.
 			&try @json.range(&~out, &s"body_range", ~item.body)
 		}
-		; Only the matching payload is populated by the index.
-		&if icmp eq i32 ~item.kind, &Decl.Function {
+		; A trait exposes its method order independently of implementations.
+		&if icmp ne ptr ~item.trait, null {
+			; Record the source contract as a declaration.
+			&try @json.field.string(&~out, &s"kind", &s"trait")
+			; The array index is the contextual slot number.
+			&try @json.field.array(&~out, &s"methods")
+			~slot: i64 = 0
+			; Reuse ordinary signature inspection for address-based slots.
+			&while icmp ult i64 ~slot, ~item.trait[].len {
+				&ref ~method: %Method = &~item.trait[].methods[~slot]
+				; Method names belong to this trait alone.
+				&try @json.object(&~out)
+				; Include the original operation sigil.
+				&try @inspect.json.site(&~out, ~method.full, @span.bytes(&~files, ~method.site), ~method.site)
+				; Preserve access modes and status without generated operands.
+				&try @inspect.json.function(&~out, &~files, &~module, &~method.signature)
+				; Keep each source signature independent.
+				&try @json.end_object(&~out)
+				~slot = add i64 ~slot, 1
+			}
+			; Complete the contract before the next declaration.
+			&try @json.end_array(&~out)
+		} &elif icmp eq i32 ~item.kind, &Decl.Function {
 			; Include source signatures for declarations and definitions.
 			&try @inspect.json.function(&~out, &~files, &~module, ~item.function)
 		} &elif icmp eq i32 ~item.kind, &Decl.Type {

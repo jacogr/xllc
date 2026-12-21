@@ -266,7 +266,7 @@ Prefer direct calls where the implementation is statically known. For a table sl
 
 ### Builtin callables
 
-[Direct registration and receiver calls](language.md#functions-and-direct-calls) are available in the native compiler. The trait mapping below is proposed.
+[Direct registration and receiver calls](language.md#functions-and-direct-calls) are available in the native compiler. The [single-method trait mapping](language.md#traits-and-constrained-calls) is available for concrete implementations.
 
 Attach a closed compiler role to the callable. Ordinary receiver methods alone never establish membership. The initial role is `destroy`. Validate a void, writable Self reference with no extra source arguments. Reject unknown roles, invalid targets, duplicate registrations and overlapping receiver patterns with both origins where applicable.
 
@@ -289,6 +289,8 @@ A direct registration supplies concrete cleanup even without a prelude. If a sin
 For later indexing, consider `&builtin index` and `&builtin index_mut` on ordinary receiver functions returning protected and writable annotated element pointers respectively. Require one operation per role and canonical receiver base with result discoverable from the receiver. Preserve native indexing and explicit `[]`. Evaluate receiver then index once, resume ordinary storage traversal, and leave bounds policy to the library. Defer access selection through nested pointer paths and implicit fallible indexing. Use explicit methods until those roles are introduced.
 
 ### Contextual implementation tables
+
+The native compiler implements [concrete tables and constrained calls](language.md#traits-and-constrained-calls). Captured implementation payloads and shared-library support below describe later work.
 
 A method table is an ordered, immutable prefix. Every indirect method receives the implementation pointer itself as the final opaque context after the usual ABI operands. Do not change the ordinary function ABI when adding an implementation. Pass 1 validates adaptation. Pass 2 emits internal tables and adapters only on demand. Reuse an adapter per method and capture layout. Only exact contextual signatures can occupy slots directly. A concrete adapter can ignore context. A generic adapter recovers the target’s hidden layout pairs and behaviour pointers from an unpacked record with the common prefix at offset zero, then calls the shared ordinary function. Preserve status, output, access, calling convention and transfer semantics. No registry or third layout scalar.
 
