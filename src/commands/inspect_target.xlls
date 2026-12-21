@@ -4,6 +4,7 @@
 &include "../catalogue/imports.xlls"
 &include "../catalogue/records.xlls"
 &include "../context.xlls"
+&include "../lib/arena.xlls"
 &include "../lib/str.xlls"
 &include "../module/candidates.xlls"
 &include "../module/module.xlls"
@@ -82,6 +83,7 @@ define private i1 @target.qualified(&ref %Context ~ctx, %Str %word) {
 		&if !@module.key(&~ctx/arena, %operand, &~key) { &ret true }
 	}
 	~row: ptr(%Registration) = ~ctx/imports/first
+	~last: ptr(%Match) = null
 	; Resolve unused exports too, without activating their LLVM prototypes.
 	&while icmp ne ptr ~row, null {
 		&ref ~entry: %Registration = ~row
@@ -101,6 +103,18 @@ define private i1 @target.qualified(&ref %Context ~ctx, %Str %word) {
 				&try @target.enum(&~ctx, ~key, ~entry/provider[]/root)
 			}
 			&continue
+		}
+		; Retain only the providers of a qualified type query, in source order.
+		&if and i1 &(icmp eq i8 ~key/data[0], '%'), &(icmp ne i64 %id, -1) {
+			~match: ptr(%Match) = @arena.alloc(&~ctx/arena, 1, &sizeof(%Match))
+			; Keep this chain separate from all real source occurrences.
+			&try icmp ne ptr ~match, null
+			~match[]/registration = &~entry
+			~match[]/decl = ~local
+			~match[]/next = null
+			; Append compatible contributors without changing lookup order.
+			&if icmp eq ptr ~last, null { ~ctx/imports/query = ~match } &else { ~last[]/next = ~match }
+			~last = ~match
 		}
 		; Distinct matching providers require disambiguation.
 		&try @target.accept(&~ctx, %id)

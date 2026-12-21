@@ -521,35 +521,49 @@ define internal i1 @imports.resolve(&ref %Context ~ctx) {
 	&ret true
 }
 
-; Probe only registrations that supplied this exact namespace occurrence.
-define internal i1 @imports.operation(&ref %Context ~ctx, %Span %provider, %Span %site, %Str %name, &ref i64 ~id) {
+; Find the exact namespace contributors without resolving an operation yet.
+define internal ptr(%Match) @imports.contributors(&ref %Context ~ctx, %Span %provider) {
 	~use: ptr(%Qualified) = ~ctx/imports/uses
 	; A namespace can be reused by unrelated files or several providers.
 	&while icmp ne ptr ~use, null {
 		%origin = ~use[]/site
 		; Retain only providers that matched the original type or producer.
-		&if and i1 &(icmp eq i32 %origin/file, %provider/file), &(icmp eq i64 %origin/start, %provider/start) {
-			~key: %Str
-			; Compare against public export keys, including mapped operations.
-			&try @module.key(&~ctx/arena, %name, &~key)
-			~match: ptr(%Match) = ~use[]/matches
-			; Compatible duplicate registrations must also agree on the operation.
-			&while icmp ne ptr ~match, null {
-				~cat: ptr(%Catalogue) = ~match[]/registration[]/provider
-				~match = ~match[]/next
-				%local = @catalogue.find(~cat, ~key)
-				; Missing exports leave room for a visible extension.
-				&if icmp eq i64 %local, -1 { &continue }
-				%candidate = ~cat[]/module/data[%local]/candidate
-				; Keep the first authored interface for compatible contributors.
-				&if icmp eq i64 ~id, -1 { ~id = %candidate } &elif !@providers.same(@candidate.origin(&~ctx/module, ~id), @candidate.origin(&~ctx/module, %candidate)) {
-					; A second physical target cannot be selected by result context.
-					&ret @resolve.conflict(&~ctx/diagnostics, %site, %provider, &s"ambiguous_import", &s"ambiguous receiver operation", &s"use a direct call through a distinct namespace")
-				}
-			}
-			&break
-		}
+		&if and i1 &(icmp eq i32 %origin/file, %provider/file), &(icmp eq i64 %origin/start, %provider/start) { &ret ~use[]/matches }
 		~use = ~use[]/next
+	}
+	&ret null
+}
+
+; Compare exports without activating a provider. A conflict has no unique target.
+define internal i1 @imports.probe(&ref %Module ~module, ptr(%Match) ~match, %Str %key, &ref i64 ~id) {
+	; Compatible duplicate registrations must also agree on the operation.
+	&while icmp ne ptr ~match, null {
+		~cat: ptr(%Catalogue) = ~match[]/registration[]/provider
+		~match = ~match[]/next
+		%local = @catalogue.find(~cat, %key)
+		; Missing exports leave room for a visible extension.
+		&if icmp eq i64 %local, -1 { &continue }
+		%candidate = ~cat[]/module/data[%local]/candidate
+		; Keep the first authored interface for compatible contributors.
+		&if icmp eq i64 ~id, -1 { ~id = %candidate } &else {
+			; Never select a second physical target by result context.
+			&try @providers.same(@candidate.origin(&~module, ~id), @candidate.origin(&~module, %candidate))
+		}
+	}
+	&ret true
+}
+
+; Probe only registrations that supplied this exact namespace occurrence.
+define internal i1 @imports.operation(&ref %Context ~ctx, %Span %provider, %Span %site, %Str %name, &ref i64 ~id) {
+	%matches = @imports.contributors(&~ctx, %provider)
+	; An unregistered occurrence has no namespace preference.
+	&if icmp eq ptr %matches, null { &ret true }
+	~key: %Str
+	; Compare against public export keys, including mapped operations.
+	&try @module.key(&~ctx/arena, %name, &~key)
+	; Actual calls diagnose ambiguity at the operation site.
+	&if !@imports.probe(&~ctx/module, %matches, ~key, &~id) {
+		&ret @resolve.conflict(&~ctx/diagnostics, %site, %provider, &s"ambiguous_import", &s"ambiguous receiver operation", &s"use a direct call through a distinct namespace")
 	}
 	&ret true
 }

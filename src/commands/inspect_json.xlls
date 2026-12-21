@@ -382,6 +382,33 @@ define private i1 @inspect.json.locals(&ref %Json ~out, &ref %Sources ~files, pt
 	&ret @json.end_array(&~out)
 }
 
+; Preserve authored descriptors alongside the canonical receiver projection.
+define private i1 @inspect.json.specialized(&ref %Json ~out, &ref %Sources ~files, &ref %InspectOperation ~row, i64 %count) {
+	~scratch: %Buffer = zeroinitializer
+	&defer @buffer.destroy(&~scratch)
+	; The return contract keeps its original outcome and ownership flags.
+	&try @json.field.object(&~out, &s"specialized")
+	; A projected type may combine spans from several files.
+	&try @type.describe(&~scratch, &~files, ~row/types[0], true)
+	; Avoid assigning a synthetic source range to the rendered result.
+	&try @json.field.string(&~out, &s"return", @buffer.view(&~scratch))
+	; Parameter positions align with the ordinary inline descriptors.
+	&try @json.field.array(&~out, &s"parameters")
+	~i: i64 = 1
+	; Index zero holds the return type.
+	&while icmp ule i64 ~i, %count {
+		~scratch/len = 0
+		; Retain free variables in their authored spelling.
+		&try @type.describe(&~scratch, &~files, ~row/types[~i], true)
+		; Each element is one canonical type string.
+		&try @json.string(&~out, @buffer.view(&~scratch))
+		~i = add i64 ~i, 1
+	}
+	; Close the array before completing the projection.
+	&try @json.end_array(&~out)
+	&ret @json.end_object(&~out)
+}
+
 ; Reuse the ordinary function contract with the original provider coordinates.
 define private i1 @inspect.json.operations(&ref %Json ~out, &ref %Sources ~files, &ref %Module ~module, %Str %key, ptr(%InspectOperation) ~row) {
 	; Empty lists explicitly distinguish a type with no associated functions.
@@ -393,6 +420,15 @@ define private i1 @inspect.json.operations(&ref %Json ~out, &ref %Sources ~files
 		&try @json.object(&~out)
 		; Registration may supply a completely different operation.
 		&try @json.field.string(&~out, &s"operation", ~row[]/suffix)
+		; Eligibility concerns lookup in the query root, before argument checking.
+		&try @json.field.boolean(&~out, &s"eligible", ~row[]/eligible)
+		; Report either the access path or the reason lookup failed.
+		&try @json.field.string(&~out, &s"reason", ~row[]/reason)
+		; Known receiver arguments never replace original source descriptors.
+		&if icmp ne ptr ~row[]/types, null {
+			; The projected parameter order follows the original signature.
+			&try @inspect.json.specialized(&~out, &~files, ~row, ~target/function[]/count)
+		}
 		; Ranges refer to the declaring file.
 		&try @json.field.unsigned(&~out, &s"source", &(zext i32 ~target/full/file to i64))
 		; Preserve quoting and escapes in the source spelling.

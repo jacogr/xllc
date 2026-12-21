@@ -3376,6 +3376,70 @@ define internal void @pkg.box.test(%Alias %b) { &ret @bad() }
 			# Preserve the typed operation even when the opaque view emits first.
 			sys.exit(f"lost provider contracts: {symbol}")
 
+	# Compare the inspected candidate to an actual receiver in the same root.
+	for name, reason in (("%Box", "inaccessible"), ("a::%Box", "other_candidate"), ("b::%Box", "namespace")):
+		root.write_text(include + imports + f"define i32 @run(ptr({name}) %p) {{ &ret %p.read() }}\n")
+		op, = inventory(root, name)["operations"]
+		if op["reason"] != reason or op["eligible"] != (reason == "namespace"):
+			# A physical symbol visible through one provider grants no other view.
+			sys.exit(f"wrong root eligibility for {name}: {op}")
+		if op["eligible"]:
+			# The selected provider must supply the actual call contract.
+			call, = inventory(root, "@run")["calls"]
+			if call["target"]["source"] != op["source"] or call["target"]["range"] != op["range"]:
+				# Provider IDs are stable across focused inspections.
+				sys.exit(f"wrong provider: {op}, {call}")
+		else:
+			# Failed lookup must not silently activate the typed alternative.
+			failed = subprocess.run([driver, "inspect", root, "--symbol", "@run", "--json"], env=env, capture_output=True, timeout=15)
+			if not failed.returncode or not json.loads(failed.stdout)["diagnostics"]:
+				# The real call should diagnose a missing import or invalid receiver.
+				sys.exit(f"unexpected receiver success for {name}: {failed}")
+
+	# A source alias can inherit a producer or use a root selection.
+	for directives, target, reason in ((imports, "b::%Box", "namespace"), ('&import "typed.xlls" { @box.read }\n', "%Box", "selective")):
+		root.write_text(include + directives + f"%Alias = &alias {target}\ndefine i32 @run(ptr(%Alias) %p) {{ &ret %p.read() }}\n")
+		op, = inventory(root, "%Alias")["operations"]
+		call, = inventory(root, "@run")["calls"]
+		if not op["eligible"] or op["reason"] != reason or op["source"] != call["target"]["source"]:
+			# Checking an alias must not erase the actual operation's provider.
+			sys.exit(f"unexpected alias eligibility: {op}, {call}")
+
+	(root.parent / "pointer.xlls").write_text(include + "%P = &alias ptr(%Box)\ndeclare i32 @box.get(ptr(%Box))\n")
+	# The namespace can attach to the pointer alias or its pointee.
+	for target in ("ns::%P", "ptr(ns::%Box)"):
+		root.write_text(f'&import "pointer.xlls" as ns\n%Local = &alias {target}\ndefine i32 @run(%Local %p) {{ &ret %p.get() }}\n')
+		op, = inventory(root, "%Local")["operations"]
+		call, = inventory(root, "@run")["calls"]
+		if (not op["eligible"] or op["reason"] != "namespace" or op["source"] != call["target"]["source"] or
+				op["range"] != call["target"]["range"]):
+			# Resolving the owner must preserve the original pointer provenance.
+			sys.exit(f"lost pointer alias provider for {target}: {op}, {call}")
+
+	root.write_text(header + generic + conventional.format("i32") + """&generic T, U
+declare T @box.map(&in %Box(T), ptr(T), U)
+declare void @"box.quoted"(%Int)
+define void @run(&ref %Int ~x) {
+	~x.destroy()
+	&ret
+}
+""")
+	symbol = inventory(root, "%Int")
+	drop, mapping, quoted = symbol["operations"]
+	call, = inventory(root, "@run")["calls"]
+	if (drop["reason"] != "builtin" or not drop["eligible"] or drop["name"] != call["target"]["name"] or
+			symbol["helpers"][0]["eligible"] or quoted["eligible"] or quoted["reason"] != "ineligible_call"):
+		# A role wins before name lookup. Quoted local functions require native syntax.
+		sys.exit(f"wrong builtin or shorthand eligibility: {symbol}")
+	if (mapping["reason"] != "ordinary" or not mapping["eligible"] or mapping["return"]["spelling"] != "T" or
+			mapping["specialized"] != {"return": "i32", "parameters": ["%Box(i32)", "ptr(i32)", "U"]}):
+		# Project known receiver arguments without inventing evidence for U.
+		sys.exit(f"wrong generic projection: {mapping}")
+	text = subprocess.check_output([driver, "inspect", root, "--symbol", "%Int"], env=env, timeout=15)
+	if b"eligible builtin" not in text or b"specialized (%Box(i32), ptr(i32), U) -> i32" not in text:
+		# Human-readable reports retain the same partially bound signature.
+		sys.exit(f"missing specialization: {text}")
+
 def native_inspect_symbol():
 	"""Select one authored symbol without LLVM or external activation."""
 	driver = build / "xllc"
