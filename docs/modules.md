@@ -1,0 +1,184 @@
+<!--
+Copyright (c) 2026 xllc contributors
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
+
+# M · Module composition and visibility
+
+This is the agreed first round after [Y8](syntax.md#delivery-and-gates). See the [M and MA issue index](module-plan.md) for staging and review points. The existing [language](language.md), [catalogue](bindings.md) and [driver](driver.md) references describe shipped behaviour until their corresponding issues land.
+
+## One compilation, explicit dependencies
+
+Compose one textual LLVM module. Resolve paths relative to their containing physical source. Use canonical paths and dense source IDs for identity within this compilation, irrespective of suffix. A shipped header key selects a target-aware binding source. After that selection the same rules apply to both kinds of source. Keep every active dependency edge, including repeated directives, back edges and different aliases of one physical source. Process that source once. Keep source inventory distinct from binary assets. Apply OS guards before discovery.
+
+```llvm
+&include "parser/state.xlls"
+&import "lexer.xlls" {
+    %Token,
+    &Token::Identifier,
+    @token.read
+}
+&import "str-key.xlls" {}
+&import <stdlib.h> as libc
+&import "other.xlls" as other
+```
+
+- An include gives directional access to eligible declarations in the included source and its transitive includes. A child gains no access to its parent or siblings merely by being included. Cycles are allowed.
+- An import consumes a provider's public interface, including public declarations in its include closure. It never implicitly re-exports what that provider imported. Registrations belong to the importing physical file, including before the directive.
+- Selective entries retain sigils. Select enum members individually. Empty braces bring the source and its registered behaviour into the dependency graph without introducing names. No individual rename, grouped methods or wildcard selection.
+- A namespace precedes a complete spelling, as in `libc::@malloc`, `other::%Token` and `other::&Token::Identifier`. No implicit unqualified lookup. Several providers can contribute to one namespace. Repeating an identical registration is harmless. Reject a use with incompatible or different physical targets and cite the competing providers.
+- The compiler's own sources use explicit selections for public dependencies. Retain includes for intentional internal sharing. Namespace imports remain available to users.
+
+Keep LLVM physical names unchanged. No mangling, reserved module prefixes, new numbering scheme or extension-specific naming policy. Distinct definitions with the same physical name conflict even through different namespaces and even when private. Suggest distinct LLVM names. Preserve ordinary native text outside extension sites. Composition requires mutually compatible native LLVM fragments, including metadata and attribute numbering. This front end does not replace the LLVM linker.
+
+## Visibility of spellings
+
+| Visibility | Same file | Include closure | Public interface |
+|---|---|---|---|
+| private | yes | no | no |
+| internal | yes | yes | no |
+| public (default) | yes | yes | yes |
+
+Derive function and global visibility from LLVM linkage, retaining the actual linkage for emission and inspection. Add one optional leading modifier to managed declarations. Consume it during expansion.
+
+```llvm
+private %ParserState = &type { position: i64 }
+internal %Offset = &alias i64
+private &const MaxDepth = 32
+internal &enum State { Initial, Complete }
+private %Key = &trait {
+    i64 @hash(&in Self)
+}
+```
+
+No new modifier on plain native types. Enum members inherit the owner's visibility. Trait slots form one contract. Fields and slots have no independent import bits. Each alias has its own visibility. Validate its target at the declaration site.
+
+Check names the author spells. A caller importing only `@buffer.create` can infer its return type, select its fields, use `&typeof` or name that inferred type through a local alias. Explicitly writing `%Buffer` requires access to that spelling. This policy allows private return types and carries no promise of field encapsulation.
+
+Importing a type alone never imports ordinary receiver operations. For `%Buffer` selected explicitly, also select `@buffer.append` to call it by receiver. For namespace-derived receivers try that provider's public operation first, then eligible explicitly visible extensions. Preserve receiver provenance through inference and transparent aliases, independently of canonical type equality. Keep existing generic bound and builtin dispatch rules. Never search arbitrary namespaces. No overload selection based on result context.
+
+## Discovery and resolution
+
+Keep the existing two passes. Separate authored lookup, legal source access and physical emission.
+
+1. Collect the graph, declarations and literal symbols in deterministic order. Resolve all forward registrations after discovery. Preserve occurrence spans and the include/import sites separately.
+2. Build one candidate index by canonical name. Retain every authored occurrence in the ordered declaration collection with a chain for repeated keys. Keep the existing separate literal key index. Physical lookup must never grant visibility.
+3. Compute the two source closures, eligible names and source-local mappings. Resolve explicit imports against each provider's include closure. Register all physical definitions before external candidates. Resolve interfaces and check duplicates and activation against those definitions.
+4. Resolve builtins, then implementations, then validate owning interfaces before freezing the module. Discovery must cover references in retained definitions, headers, initializers and raw spans. Retain existing mapped edits for qualified uses. Verify any late generated dependencies before final output.
+5. During emission validate body references and lower extensions. For composed managed layouts emit the module preamble first, then the required named struct definitions ahead of layout-dependent uses. Preserve native type ordering constraints, authored inspection order and original spans. Avoid wholesale reordering of native fragments or independent sorting of bodies.
+
+### Bitsets
+
+Allocate three fixed, zero-initialized arena-backed rows per source after collection. Check dimensions for overflow. Use direct ordered edges for provenance, never hash iteration order.
+
+| Row | Width | Initial contents and closure |
+|---|---|---|
+| includes | source count | Self and active include edges, transitively closed |
+| reachable | source count | Self and all active include/import edges, transitively closed |
+| visible | declaration count + literal symbol count | Own names, eligible included names, then explicit local selections |
+
+For each intermediate source k, union row k into every row containing k. Repeat separately for each source matrix. Cycles require no special traversal. Freeze the declaration count before computing offsets. Use the declaration ID for ordinary names and that count plus symbol ID for constants and enum members. Unused declaration bits are harmless. Keep individual enum names distinct from standalone dotted constants. Use original IDs in diagnostics and inspection.
+
+Ordinary candidate visibility costs a bit test. Namespace lookup checks the provider's include row and public eligibility. Imports and the consumer's own aliases never leak via inclusion. Retain small explicit export or alias mappings only where exposed and physical spellings differ.
+
+## Mixed sources and external declarations
+
+Sources can contain declarations, definitions, types and behaviours together. Definitions always participate. There is no call graph pruning. `&export @foo_create as @create` changes the public spelling only. Preserve the local physical name, signature and ABI. Reject unknown, inaccessible, contradictory or colliding exports. Unmapped public names remain exposed. Only explicit mapped uses and namespace references need substitution. Preserve source origins for native callbacks, address uses and calls.
+
+Activate an external declaration when any of these applies.
+
+- It belongs to the root's include closure, preserving explicit native composition.
+- A selective import requests it, even without a later use.
+- A namespace reference resolves to it, including an address-only use.
+- A retained definition, initializer or other emitted source needs it.
+
+An empty import selects no external directly. A definition in that source can still require one. An unused external candidate from an imported provider reserves no physical name. Keep the authored inventory complete. Represent inactive, canonical and reused occurrences with a physical owner ID (negative, self or other). Emit one compatible physical target deterministically. Keep source identity for type inference, provenance and diagnostics even when physical emission is shared.
+
+```llvm
+; memory.xlls
+declare ptr @malloc(i64)
+declare void @free(ptr)
+declare void @exit(i32)
+
+; Allocate bytes through the host allocator.
+define ptr @memory.allocate(i64 %size) {
+    %p = call ptr @malloc(i64 %size)
+    ret ptr %p
+}
+```
+
+Importing only `@memory.allocate` emits the definition and activates `@malloc`. Neither `@free` nor `@exit` activates through this import alone.
+
+### Compatibility
+
+Keep exact managed interface comparison for one exposed spelling in the same scope or namespace and for managed definitions. Ignore parameter names and harmless local binding differences. Respect canonical aliases, generic constraints, passing modes, ownership transfers and outcomes. Reject ambiguous imports instead of choosing by order. Suggest a single selection or distinct namespaces.
+
+Separate providers may offer plain external declarations returning `ptr`, `ptr(i8)` and `ptr(%Buffer)` for the same LLVM function. Preserve each interface, including nested pointer annotations. Relax comparison only for ordinary pointer values with identical lowered address space and provably identical physical ABI. Keep ordinary operand checks unchanged. Reject uncertain compatibility, different scalar widths, unrelated by-value aggregates, reference or view differences, different calling conventions, variadic tails, ABI attributes, outcomes, ownership or generic contracts. Reject unrelated private/internal definitions and function/global conflicts. Keep opaque native cases under LLVM verification where XLLC lacks a supported declaration model.
+
+### Build inputs
+
+Retire `&link` and `&link file` including provider-driven argument injection and implicit link requirements. Diagnose obsolete directives with concrete driver alternatives. Document the report schema transition. Preserve explicit invocation and link input reporting and file dependencies. Library layout belongs to the build. Keep ordered, repeatable options on executable builds.
+
+```sh
+xllc build main.xlls -Lvendor/lib -lfoo -o app
+xllc build main.xlls --link-input build/foo.o -o app
+```
+
+Retain `--link-arg=ARG` and the existing driver checks. No new build system or project manifest.
+
+## Body validation
+
+Check all known global references through their originating source, including quoted names, callbacks, native operands, initializers and spans otherwise copied directly. Never interpret strings, inline assembly contents or comments. Apply strict resolution to managed syntax and known type positions. Preserve unknown native constructs for LLVM.
+
+For ambiguous native `%` references, keep a temporary function-local collection only for spellings matching inaccessible named types. Skip numbered slots. Record the first possible use or a persistent local marker, whichever arrives first. A local definition clears any possible use and keeps the marker until function completion. Seed parameters and recognize SSA destinations, labels and annotated results. Account for forward references, including phi operands, and avoid treating another function's blockaddress label as a type. Diagnose only outstanding uses. Local wins in opaque contexts, so a same-spelled SSA name can mask an inaccessible native type. Explicit managed type uses stay strict. No general LLVM instruction parser or permanent SSA inventory.
+
+Distinguish unknown managed symbols, missing imports, private access, internal access and physical conflicts. Report symbolic codes, use and declaration locations, and a legal remedy. For internal access suggest an include. For private access suggest a public operation or a deliberate linkage change. Never suggest importing an inaccessible name.
+
+## Behaviour and owning APIs
+
+Keep a single registration per canonical trait/type association across the compilation, including third-party implementations. Reject duplicate or overlapping patterns globally. Validate trait, type and method names (including convention-selected targets) in the implementation's declaring source. Retain the physical targets. A private target can participate through a validated registration without becoming directly callable.
+
+```llvm
+&import "str.xlls" { %Str }
+&import "map.xlls" { %Map, @map.insert }
+&import "str-key.xlls" {}
+```
+
+The empty import makes a separately declared implementation reachable. An unrelated sibling cannot satisfy the requirement. Check the requesting source's reachable row whenever choosing a concrete registration, even for cached tables. Recurse from that same requester for concrete nested requirements. A supplied generic bound forwards its existing table. A generic function never has to discover all concrete callers' element types. Diagnose an unreachable provider separately from a missing registration and suggest an empty import where appropriate.
+
+After builtin and implementation registration, prove cleanup at the declaration of every managed owning API, including unused declarations, definitions, `&own` results (ordinary, fallible or optional), `&own` and `&take` parameters. Resolve concrete registrations transitively from that source. A bare generic owner needs a bound carrying the destruction role. For composite types such as `%Array(T)`, match the reachable implementation, substitute actual arguments and prove exactly its requirements from concrete registrations or supplied bounds. Guard recursive resolution. Do not infer a requirement for every type argument.
+
+Importing the constructor therefore brings its concrete cleanup dependency. At the caller, check concrete arguments where bound tables are constructed. Validate local adoption when ownership begins. Register cleanup only for successful or present values. Preserve existing transfer, forwarding and deferred cleanup rules. Keep the existing ABI, with no destructor pointer on returned values. No implicit trivial destruction in M. Track that separately in [#303](https://github.com/jacogr/xllc/issues/303).
+
+## Inspection and migration assistance
+
+Keep ordinary `inspect` shallow. Report ordered direct edges against the source inventory with directive ranges, including duplicate edges and empty selections. Retain exposed and physical identity, declaration origin, activation and qualified first-use provenance. Distinguish an authored declaration from its emitted owner. Keep reported source and member IDs independent of internal bit offsets.
+
+Run `xllc inspect src/xllc.xlls --usage --json` for the whole discovered graph. Reuse body resolution and discard generated sections. Do not invoke LLVM or the linker. The extra mode may diagnose incomplete bodies. M16a must work before visibility enforcement, recording resolvable sibling uses even when the new policy would reject them. Never rely on successfully checking a file in isolation to find its missing dependencies.
+
+- Group by referencing source, authored target and usage kind. Retain the first original half-open byte range and optional enum member ordinal. Counts can wait. Avoid double counting discovery and replay.
+- Identify direct includes, transitive includes, selective and namespace uses and inaccessible candidates. Preserve the target's originating declaration even when the physical owner differs. Direct edges suffice for reconstructing paths. Do not serialize closure matrices.
+- Record explicit references, including resolved ordinary receiver operations. Keep inferred types, layout lookups, generated adapters and forwarded tables out of named import suggestions. M16b reports actual implementation and automatic destruction dependencies separately.
+- Group suggested public selections deterministically by legal provider with relative paths and exposed names. Retain namespace intent. For incompatible views suggest separate namespaces. Offer include guidance for internal access and no illegal selection for private access. Avoid fabricating a fix when provenance is uncertain.
+- Report absent explicit uses as such. Imports can supply behaviour and includes may intentionally re-export names. Never promise that an edge can be deleted. Ambiguous native identifiers and opaque strings limit coverage.
+
+Illustrative usage rows, with declaration and member positions referring to the ordered inventory, could look like this.
+
+```json
+{
+  "dependencies": [
+    {"source": 0, "target": 1, "kind": "include", "range": [0, 23]},
+    {"source": 1, "target": 2, "kind": "include", "range": [0, 21]}
+  ],
+  "usage": [
+    {"source": 0, "declaration": 17, "kind": "transitive", "range": [312, 318]},
+    {"source": 0, "declaration": 22, "member": 3, "kind": "transitive", "range": [426, 444]}
+  ]
+}
+```
+
+## Bootstrap and boundaries
+
+Python remains a build-only translator for controlled sources. Process selective and empty file imports as include-once composition. Consume managed linkage modifiers and order required record layouts before their uses. No general namespace support, visibility checking, physical ABI coalescing or cleanup injection is needed in Python. Compiler sources must stay within the intersection until both implementations support a change.
+
+Defer declaration-only includes, explicit re-export, individual import aliases, wildcard selection, explicit implementation selection, orphan restrictions, private fields, project manifests, independent module linking, mangling and automatic removal of dependencies. Preserve the [gradual adoption follow-up](https://github.com/jacogr/xllc/issues/288) separately.

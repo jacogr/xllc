@@ -1,0 +1,67 @@
+<!--
+Copyright (c) 2026 xllc contributors
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
+
+# Module delivery (M) and compiler adoption (MA)
+
+[Design contract](modules.md) · [Y cutover](syntax.md#delivery-and-gates) · [Native plan](native-plan.md)
+
+Start after [Y8 #296](https://github.com/jacogr/xllc/issues/296). Each row lists direct prerequisites. GitHub tracks the same blocking relationships. M delivers the language and tooling. MA1–MA5 repair existing source dependencies before enforcement. Broad adoption is a separate decision. Keep unrelated ownership experiments independent.
+
+| Issue | Needs | Deliverable |
+|---|---|---|
+| [M1 #305](https://github.com/jacogr/xllc/issues/305) | Y8 | Move all native link inputs to the build command |
+| [M2a #306](https://github.com/jacogr/xllc/issues/306) | Y8 | Hoist managed record layouts in the Python bootstrap |
+| [M2b #307](https://github.com/jacogr/xllc/issues/307) | Y8 | Order native record layouts before dependent bodies |
+| [M3 #308](https://github.com/jacogr/xllc/issues/308) | Y8 | Add fixed bitsets and transitive closure |
+| [M4a #309](https://github.com/jacogr/xllc/issues/309) | Y8 | Record ordered source edges independently of include-once processing |
+| [M4b #310](https://github.com/jacogr/xllc/issues/310) | M1, M4a | Unify header and file discovery in the source graph |
+| [M5 #311](https://github.com/jacogr/xllc/issues/311) | M4b | Separate authored candidates from physical LLVM owners |
+| [M6a #312](https://github.com/jacogr/xllc/issues/312) | M5 | Separate exact callable contracts from plain external pointer views |
+| [M6b #313](https://github.com/jacogr/xllc/issues/313) | M6a | Activate external declarations and coalesce physical emission |
+| [M7 #314](https://github.com/jacogr/xllc/issues/314) | M3, M5 | Build include, reachability and effective visibility matrices |
+| [M15 #315](https://github.com/jacogr/xllc/issues/315) | M4a | Expose ordered dependency edges in shallow inspect |
+| [M16a #316](https://github.com/jacogr/xllc/issues/316) | M7, M15 | Bring explicit dependency usage forward for the migration audit |
+| [MA1 #317](https://github.com/jacogr/xllc/issues/317) | M16a, M2a, M2b | Refresh the post-Y compiler dependency audit |
+| [MA2 #318](https://github.com/jacogr/xllc/issues/318) | MA1 | Make platform and CLI dependencies explicit |
+| [MA3 #319](https://github.com/jacogr/xllc/issues/319) | MA1 | Correct cross-file private helper access |
+| [MA4 #320](https://github.com/jacogr/xllc/issues/320) | MA2, MA3 | Repair module dependencies and layout cycles incrementally |
+| [MA5 #321](https://github.com/jacogr/xllc/issues/321) | MA4 | Gate enforcement on standalone compiler source checks |
+| [M8a #322](https://github.com/jacogr/xllc/issues/322) | M4b | Parse selective, empty and namespace source imports |
+| [M8b #323](https://github.com/jacogr/xllc/issues/323) | M8a, M7, M6b, M15 | Resolve local selections and namespace provider interfaces |
+| [M9 #324](https://github.com/jacogr/xllc/issues/324) | M8b | Support mixed providers and naming-only exports |
+| [M10 #325](https://github.com/jacogr/xllc/issues/325) | M7 | Collect visibility on managed declarations |
+| [M11 #326](https://github.com/jacogr/xllc/issues/326) | M2a, M8a | Support the controlled import subset in Python |
+| [M12 #327](https://github.com/jacogr/xllc/issues/327) | MA5, M9, M10, M11 | Enforce managed spelling visibility and receiver lookup |
+| [M13 #328](https://github.com/jacogr/xllc/issues/328) | M12 | Check native global uses and conservative type references |
+| [M14a #329](https://github.com/jacogr/xllc/issues/329) | M12 | Require reachable implementations when supplying concrete behaviour |
+| [M14b #330](https://github.com/jacogr/xllc/issues/330) | M14a | Validate ownership contracts at their declaring sources |
+| [M16b #331](https://github.com/jacogr/xllc/issues/331) | M16a, M13, M14b | Report implicit dependencies and suggest legal explicit imports |
+| [MA6 #332](https://github.com/jacogr/xllc/issues/332) | M16b | Pilot selective imports in a small library subsystem |
+| [MA7 #333](https://github.com/jacogr/xllc/issues/333) | MA6 | Adopt selective imports in reviewed subsystem batches |
+
+## Parallel work
+
+- Start M2a and M2b independently. M1, M3 and M4a are also ready after Y8. Keep Python and native fixtures separate where possible.
+- From the source graph, M15 can proceed alongside provider unification. After M5, M7 and M6a can proceed independently. M16a uses the visibility data without waiting for enforcement or selective import adoption.
+- Use the early report for MA1. MA2 and MA3 can proceed together with distinct source ownership. M8a and M11 allow the bootstrap to catch up while native resolution evolves. Keep shared discovery, signature, emitter and inspection edits coordinated.
+- Complete M12 before parallel work on M13 and M14a. Use M16b to review the resulting module before selective adoption. MA7 is a series of small changes, conditional on the pilot.
+
+## Review points
+
+1. **Physical emission (M6b, M9).** Compare mixed providers, unused conflicting externals, compatible physical reuse, deliberate conflicts and callbacks. Confirm stable native output and removal of implicit link inputs. Recheck after generalizing catalogues.
+2. **Audit quality (M16a and MA1).** Check the usage report against a manual sample and affected standalone roots. Record missed ambiguous native names and validate proposed corrections before changing the compiler graph.
+3. **Enforcement readiness (MA5).** Review cross-file private access, sibling dependencies, remaining cycles, active standalone results and any intentional fragments. Require clean reproduction. Turn checks on in layers, without permanent migration flags.
+4. **Language complete (M16b).** Confirm explicit references, implementation reachability, ownership diagnostics and legal suggestions. Check usage and whole-compiler reproduction. Completion of M does not require wholesale replacement of includes.
+5. **Adoption decision (MA6).** Stop after one library pilot. Compare the dependency graph, readability, diagnostic quality, diff size and build results. Record the decision on which subsystems benefit before proceeding to MA7.
+
+## Migration method
+
+The pre-Y scratch audit at `8a46657` found 98 active sources, 694 include edges, 27 missing consumer/provider pairs and 34 outside uses of 12 private helpers. Only 60 standalone roots passed. Adding all missing edges mechanically caused layout ordering failures in 70 roots. A trial relocating shared CLI declarations and records passed 99 standalone checks and native reproduction with two cyclic groups remaining. The Linux selection was simulated on macOS. These figures are historical evidence, not post-Y targets.
+
+Refresh from the discovered inventory. Review platform selection, the common CLI status and usage declarations, private helper placement and shared layouts such as `%Field` before editing. Move misplaced helpers or grant internal linkage where needed. Keep genuine cycles. No requirement to make the source graph acyclic.
+
+When A includes B and B includes C, find consumers using C transitively. Give those consumers direct access first. Only then narrow B's dependency on C, and finally narrow A's dependency on B where appropriate. Preserve wrappers that intentionally expose public declarations or supply behaviour. A clean usage report alone cannot certify safe removal.
+
+Use the existing test harness and Make entry points. Run focused fixtures at each step. For migration gates check clean Python → A → B, compare A and B expanding identical inputs, rebuild C with B and run native reproduction. Check both host selections and identify actual runtime coverage. Keep the exhaustive standalone inventory check separate from fast incremental builds if necessary. No seed binary. Comment each function and control-flow branch.
