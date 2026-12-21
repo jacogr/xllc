@@ -775,7 +775,7 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 		%extra = zext i1 %explicit to i64
 		; Direct calls have a single global name before their groups.
 		&if icmp ne i64 ~parts/len, &(add i64 %extra, 2) { &ret @emit.unsupported(~work/inputs/diagnostics, %site) }
-		%candidate = @module.selection(~work/inputs/module, ~head)
+		%candidate = @module.reference(~work/inputs/module, ~head, @span.bytes(~work/inputs/sources, ~head))
 		; Borrow the provider's source types but call the physical owner's symbol.
 		&if icmp ne i64 %candidate, -1 {
 			~selected = @candidate.origin(~work/inputs/module, %candidate)

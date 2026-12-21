@@ -113,15 +113,21 @@ define internal i1 @visibility.symbol(&ref %Visibility ~view, i32 %source, i64 %
 	&ret @bitrows.test(&~view/visible, &(zext i32 %source to i64), &(add i64 ~view/literal_offset, %id))
 }
 
-; A matched registration grants one public spelling from the provider's includes.
-define private i1 @visibility.grant(&ref %Visibility ~view, &ref %Decl ~item, i32 %requester, i32 %provider, i64 %bit) {
+; Both qualified and explicit lookup consult the same public include closure.
+define internal i1 @visibility.public(&ref %Visibility ~view, &ref %Decl ~item, i32 %provider) {
 	; Never re-export another selection through the provider's visible row.
 	&try @bitrows.test(&~view/includes, &(zext i32 %provider to i64), &(zext i32 ~item/full/file to i64))
 	%linkage = @visibility.linkage(&~item)
 	; File-local declarations cannot cross an import.
 	&if @str.equal(%linkage, &s"private") { &ret false }
 	; Internal declarations may cross includes only.
-	&if @str.equal(%linkage, &s"internal") { &ret false }
+	&ret xor i1 &(@str.equal(%linkage, &s"internal")), true
+}
+
+; A matched registration grants one public spelling from the provider's includes.
+define private i1 @visibility.grant(&ref %Visibility ~view, &ref %Decl ~item, i32 %requester, i32 %provider, i64 %bit) {
+	; A namespace lookup alone must never grant an unqualified bit.
+	&try @visibility.public(&~view, &~item, %provider)
 	&ret @bitrows.set(&~view/visible, &(zext i32 %requester to i64), %bit)
 }
 

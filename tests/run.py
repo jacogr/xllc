@@ -1376,8 +1376,7 @@ def native_inspect_imports():
 			# Duplicate directives remain separate while repeated uses are collapsed.
 			sys.exit(f"native_inspect_imports: text {text}")
 		# Preserve each authored entry independently of catalogue activation.
-		names = ["%Token", "&Token::Identifier", "@token.read", '@"a,;::b"', '%"a.b"', "&Width",
-			"@12", "%12", '@"12abc"', '%"12Foo"', "@token.read"]
+		names = ["@open", "@close", '@"hidden"', '@"\\6fpen"', "@open"]
 		clause = "{\r\n  " + ", ; 雪\r\n  ".join(names) + ",\r\n}"
 		directives = [f'&import "api.xlls" {clause}', '&import <stdlib.h> {}',
 			'&import "api.xlls" as local', '&import "api.xlls" as local']
@@ -1401,6 +1400,14 @@ def native_inspect_imports():
 				any(r["symbols"] or r["bindings"] for r in rows)):
 			# Syntax alone cannot establish qualified use, even for an existing provider.
 			sys.exit(f"native_inspect_imports: authored selections {rows}")
+		# Valid syntax still reaches binding for unsupported or absent public names.
+		for name in ("%Token", "&Token::Identifier", "@token.read", '@"a,;::b"', '%"a.b"', "&Width",
+				"@12", "%12", '@"12abc"', '%"12Foo"'):
+			root.write_text('&import "api.xlls" { ' + name + ' }\n')
+			error = inspect_once(root, 1)[1]["diagnostics"][0]
+			# The complete selection token is the diagnostic site.
+			if error["code"] != "missing_import_export" or selected(root.read_bytes(), error["location"]) != name:
+				sys.exit(f"native_inspect_imports: missing selection {error}")
 		for entry, token in (("bare", "bare"), ("*", "*"), ("@", "@"), ("@open as @other", "as"),
 				("@12abc", "@12abc"), ("%12Foo", "%12Foo"), ("@1.2", "@1.2"),
 				("%Type @open", "@open"), ("&Token::", "&Token::"), ("&Token::Id::More", "&Token::Id::More"),
@@ -2218,13 +2225,97 @@ def native_visibility():
 		# Change both source and candidate IDs while retaining the same graph.
 		(base / f"{order}.xlls").write_text("".join(f'&include "{key}.xlls"\n' for key in order))
 	(base / "a.xlls").write_text('&include "leaf.xlls"\ndeclare void @left()\n')
-	(base / "leaf.xlls").write_text('&include "a.xlls"\n&enum Code { One, Two }\n&const Code.Other = 3\n'
+	(base / "leaf.xlls").write_text('&include "a.xlls"\n%Token = &type { n: i32 }\n&enum Code { One, Two }\n&const Code.Other = 3\n'
 		'define private void @secret() { ret void }\ndefine internal void @inside() { ret void }\n'
 		'@local = private global i8 1\n@shared = internal global i8 2\n')
-	(base / "b.xlls").write_text('@right = global ptr api::@on\n&import "api.xlls" as api\n')
+	(base / "b.xlls").write_text('; %Token &Code::One\n@right = global ptr api::@on\n&import "api.xlls" as api\n')
 	(base / "api.xlls").write_text('&include "prototypes.ll"\n')
 	(base / "prototypes.ll").write_text('declare void @on()\ndeclare void @off()\n')
 	run_example("native_visibility", 0, "tests/native", stderr=b"")
+
+
+def native_selective():
+	"""Resolve public selections after discovery and keep each requester isolated."""
+	driver = build / "xllc"
+	with tempfile.TemporaryDirectory(dir=build, prefix="selections ") as folder:
+		work = Path(folder).resolve()
+		root = work / "root.xlls"
+		api = work / "api.xlls"
+		other = work / "other.ll"
+		child = work / "child.xlls"
+		leaf = work / "leaf.ll"
+		leaf.write_text('declare ptr(i8) @physical(ptr(i8))\ndeclare void @idle()\ndeclare void @hidden()\n')
+		(work / "middle.ll").write_text('&include "leaf.ll"\n')
+		api.write_text('&include "middle.ll"\n&export @physical as @use\n')
+		other.write_text('declare ptr(i8) @"physical"(ptr(i8))\n&export @physical as @use\n')
+		choice = '&import "api.xlls" { @use, @idle, @use }\n'
+		duplicate = '&import "other.ll" { @use }\n'
+		body = """@callback = constant ptr @use
+define ptr(i8) @run(ptr(i8) %p) {
+  %v = call ptr @use(ptr %p)
+  &ret @use(%p)
+}
+"""
+		root.write_text(body + choice + duplicate + '&import "api.xlls" {}\n')
+		ir = subprocess.check_output([driver, "expand", root], timeout=15)
+		subprocess.run([llvm / "llvm-as", "-o", work / "out.bc"], input=ir, check=True, timeout=15)
+		# Repeated imports select once and an unused explicit selection still emits.
+		if (ir.count(b"call ptr @physical(") != 2 or b"constant ptr @physical" not in ir
+				or ir.count(b"declare ptr @physical(ptr)") != 1 or ir.count(b"declare void @idle()") != 1
+				or b"@use" in ir or b"@hidden" in ir):
+			sys.exit(f"native_selective: unexpected expansion {ir!r}")
+		empty = inspect_json(root)["imports"][-1]
+		# The last registration remains an independent empty row.
+		if empty["selections"] or empty["bindings"] or empty["symbols"]:
+			sys.exit(f"native_selective: nonempty dependency {empty}")
+		root.write_text('&import "api.xlls" {}\n')
+		# No candidate is active merely because the provider is reachable.
+		if subprocess.check_output([driver, "expand", root], timeout=15).strip():
+			sys.exit("native_selective: empty registration activated a prototype")
+		root.write_text(choice + '&import "api.xlls" as ns\n@a = global ptr ns::@use\n@b = global ptr @use\n')
+		usage = report(subprocess.run([driver, "inspect", root, "--usage", "--json"], capture_output=True, timeout=15), 0)["usage"]
+		# Registration entries and the unused @idle selection supply no operand sites.
+		if ([(row["kind"], selected(root.read_bytes(), row)) for row in usage] != [("namespace", "ns::@use"), ("selective", "@use")]
+				or usage[0]["candidate"] != usage[1]["candidate"] or usage[1]["range"][0] != root.read_bytes().rindex(b"@use")):
+			sys.exit(f"native_selective: wrong selection provenance {usage}")
+		root.write_text('&import "api.xlls" { @physical }\n')
+		# An override must hide the original physical spelling.
+		if inspect_json(root, 1)["diagnostics"][0]["code"] != "missing_import_export":
+			sys.exit("native_selective: selected hidden export")
+		other.write_text("declare ptr(i32) @physical(ptr(i32))\n&export @physical as @use\n")
+		# A common lowered prototype does not resolve an unqualified ambiguity.
+		for source in (choice + duplicate, duplicate + choice, choice + "declare ptr(i8) @use(ptr(i8))\n"):
+			root.write_text(source)
+			error = inspect_json(root, 1)["diagnostics"][0]
+			# Include the original declaration and a remedy for the selection.
+			if error["code"] != "ambiguous_import" or not error["related"] or "namespaces" not in error["help"]:
+				sys.exit(f"native_selective: ambiguous selection {error}")
+		root.write_text(choice + '&import "other.ll" as words\n@word = constant ptr words::@use\n' + body)
+		subprocess.run([driver, "check", root], check=True, timeout=15)
+		# Selecting one alias must not make its physical name compete with another.
+		other.write_text("declare void @x()\ndeclare void @y()\n&export @x as @y\n&export @y as @x\n")
+		root.write_text('&import "other.ll" { @x, @y }\n@a = global ptr @x\n@b = global ptr @y\n')
+		swapped = subprocess.check_output([driver, "expand", root], timeout=15)
+		# Both references must be substituted once using the final exposed keys.
+		if b"@a = global ptr @y\n@b = global ptr @x" not in swapped:
+			sys.exit(f"native_selective: swapped aliases {swapped!r}")
+		# Neither an including parent, an included child nor a sibling inherits @use.
+		include = '&include "child.xlls"\n'
+		(work / "sibling.xlls").write_text(body)
+		child.write_text(choice + "@local = global ptr @use\n")
+		root.write_text(include + "@outside = global ptr @use\n")
+		unmapped = subprocess.check_output([driver, "expand", root], timeout=15)
+		# Raw access checks belong to M13. Only the child can rewrite this alias.
+		if b"@local = global ptr @physical" not in unmapped or b"@outside = global ptr @use" not in unmapped:
+			sys.exit(f"native_selective: inherited alias {unmapped!r}")
+		for parent, nested in ((include + body, choice), (choice + include, body),
+				(include + '&include "sibling.xlls"\n', choice)):
+			root.write_text(parent)
+			child.write_text(nested)
+			result = subprocess.run([driver, "expand", root], capture_output=True, timeout=15)
+			# Native operands cannot implicitly grant shorthand access.
+			if result.returncode != 1 or b"error[unknown_function]" not in result.stderr or result.stdout:
+				sys.exit(f"native_selective: leaked registration {result}")
 
 
 def native_candidates():
@@ -8995,7 +9086,7 @@ def main():
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
 			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_bitrows, native_index, native_edges, native_include, native_module,
-			native_types, native_functions, native_candidates, native_visibility, native_external_views, native_physical, native_resolve, native_inspect, native_inspect_usage, native_inspect_json, native_expand,
+			native_types, native_functions, native_candidates, native_visibility, native_selective, native_external_views, native_physical, native_resolve, native_inspect, native_inspect_usage, native_inspect_json, native_expand,
 			native_expand_module, native_record_order, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_defer, native_owned_bindings, native_owner_moves, native_owner_parameters, native_owner_slots, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.

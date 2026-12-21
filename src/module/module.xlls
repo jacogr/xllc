@@ -54,7 +54,7 @@
 %Module = &type {
 	usage: %Usage, candidates: %Candidates, physical: %Index,
 	data: ptr(%Decl), len: i64, cap: i64, names: %Index,
-	implementations: ptr(%Impl), destroyers: ptr(%Function), qualified: %Index, imported: i64, requests: %Index, inline_count: i64, symbols: %Symbols, global_depth: i64, resolved: i1
+	implementations: ptr(%Impl), destroyers: ptr(%Function), qualified: %Index, selections: ptr(%Index), selection_count: i64, imported: i64, requests: %Index, inline_count: i64, symbols: %Symbols, global_depth: i64, resolved: i1
 }
 
 ; Identify a request without hashing source text or reading span padding.
@@ -74,6 +74,24 @@ define internal i64 @module.selection(&ref %Module ~module, %Span %site) {
 	&if icmp eq i64 ~module/qualified/len, 0 { &ret -1 }
 	~key: %SiteKey
 	&ret @index.find(&~module/qualified, @module.site_key(&~key, %site))
+}
+
+; An explicit spelling belongs only to its registering physical source.
+define internal i64 @module.selected(&ref %Module ~module, i32 %source, %Str %word) {
+	%file = zext i32 %source to i64
+	; Modules without explicit names need no per-source indexes.
+	&if icmp uge i64 %file, ~module/selection_count { &ret -1 }
+	&ref ~names: %Index = &~module/selections[%file]
+	; Avoid decoding quoted names for files without selections.
+	&if icmp eq i64 ~names/len, 0 { &ret -1 }
+	&ret @module.lookup(&~names, %word)
+}
+
+; Qualified uses have site identities. Bare globals use the local spelling.
+define internal i64 @module.reference(&ref %Module ~module, %Span %site, %Str %word) {
+	; Only a global can name a selectively imported function.
+	&if icmp eq i8 %word/data[0], '@' { &ret @module.selected(&~module, %site/file, %word) }
+	&ret @module.selection(&~module, %site)
 }
 
 ; Resolve a participating candidate to its module-local output slot.
@@ -276,6 +294,11 @@ define internal i1 @module.add(&ref %Module ~module, &ref %Arena ~arena, i32 %ki
 define internal void @module.destroy(&ref %Module ~module) {
 	@index.destroy(&~module/usage/keys)
 	@free(~module/usage/data)
+	; Each source owns independent hash slots, with arena-backed keys.
+	&while icmp ne i64 ~module/selection_count, 0 {
+		~module/selection_count = sub i64 ~module/selection_count, 1
+		@index.destroy(&~module/selections[~module/selection_count])
+	}
 	@index.destroy(&~module/qualified)
 	@index.destroy(&~module/requests)
 	@index.destroy(&~module/physical)

@@ -26,15 +26,22 @@ define private i1 @usage.scan(&ref %Sources ~files, &ref %Module ~module, &ref %
 		%word = @span.bytes(&~files, ~token/span)
 		~id: i64 = -1
 		~symbol: i64 = -1
-		%qualified = icmp ne i64 ~token/split, 0
+		~provenance: i32 = &UsageSource::Ordinary
 		; Preserve the selected source contract even when another occurrence emits.
-		&if %qualified {
+		&if icmp ne i64 ~token/split, 0 {
+			~provenance = &UsageSource::Namespace
 			~id = @module.selection(&~module, ~token/span)
 		} &elif icmp eq i8 %word/data[0], '@' {
 			; A trait slot declares a method and never refers to a same-named global.
 			&if icmp ne ptr ~item/trait, null { &continue }
-			; The ordinary name index decodes quoted and dotted LLVM globals.
-			~id = @candidate.usage(&~module, ~token/span/file, @module.find(&~module, %word))
+			~id = @module.selected(&~module, ~token/span/file, %word)
+			; The selected interface can expose a different physical name.
+			&if icmp ne i64 ~id, -1 {
+				~provenance = &UsageSource::Selective
+			} &else {
+				; Ordinary globals still use the decoded declaration index.
+				~id = @candidate.usage(&~module, ~token/span/file, @module.find(&~module, %word))
+			}
 		} &elif icmp eq i8 %word/data[0], '&' {
 			; Use the literal operand table, including individual enum members.
 			~symbol = @module.find_literal(&~module, @str.slice(%word, 1, %word/len))
@@ -47,7 +54,7 @@ define private i1 @usage.scan(&ref %Sources ~files, &ref %Module ~module, &ref %
 		; Only cross-file references contribute to this audit.
 		&if icmp eq i32 ~target/full/file, ~token/span/file { &continue }
 		; Deduplicate replay against semantic observations by authored identity.
-		&try @usage.record(&~module/usage, ~token/span, ~id, ~symbol, %qualified)
+		&try @usage.record(&~module/usage, ~token/span, ~id, ~symbol, ~provenance)
 	}
 	&ret true
 }
@@ -114,7 +121,11 @@ define internal i1 @inspect.usage(&ref %Context ~ctx) {
 ; Direct edges identify the shortest provenance without serializing closures.
 define private %Str @usage.kind(&ref %Context ~ctx, &ref %UsageKey ~key, &ref %Decl ~item, &ref %Str ~reason) {
 	; The selected qualified interface can differ from its physical owner.
-	&if icmp ne i64 ~key/qualified, 0 { &ret &s"namespace" }
+	%provenance = trunc i64 ~key/provenance to i32
+	; Do not classify a namespace reference through a coincident selection.
+	&if icmp eq i32 %provenance, &UsageSource::Namespace { &ret &s"namespace" }
+	; A selection is observed only when the file actually uses its spelling.
+	&if icmp eq i32 %provenance, &UsageSource::Selective { &ret &s"selective" }
 	%source = trunc i64 ~key/source to i32
 	~visible: i1
 	; Literal IDs and declaration IDs belong to distinct frozen domains.
