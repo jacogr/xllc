@@ -58,11 +58,8 @@ define internal i1 @operations.collect(&ref %Context ~ctx, &ref %Decl ~item) {
 	&while icmp ne i64 ~id, 0 {
 		~id = sub i64 ~id, 1
 		&ref ~target: %Decl = @candidate.origin(&~module, ~id)
-		; Ignore non-callable declarations and repeated physical prototypes.
+		; Distinct authored pointer contracts can share a physical LLVM owner.
 		&if icmp eq ptr ~target/function, null { &continue }
-		%physical = ~module/candidates/data[~id]/owner
-		; An unclaimed provider can still supply an external signature.
-		&if and i1 &(icmp ne i64 %physical, -1), &(icmp ne i64 %physical, ~id) { &continue }
 		~suffix: %Str = &s"destroy"
 		~receiver: i1 = icmp eq ptr ~target/function, ~destroy
 		; A bare generic header has no single application for builtin lookup.
@@ -77,11 +74,21 @@ define internal i1 @operations.collect(&ref %Context ~ctx, &ref %Decl ~item) {
 			; A matching first parameter alone establishes no association.
 			&if !@str.equal(@str.slice(~target/key, 0, %prefix/len), %prefix) { &continue }
 			~suffix = @str.slice(~target/key, %prefix/len, ~target/key/len)
-			%shadowed = and i1 &(icmp ne ptr ~destroy, null), &(@str.equal(~suffix, &s"destroy"))
 			; Only a single valid operation word can follow the last dot.
-			&if and i1 &(xor i1 %shadowed, true), &(@lexical.storage_name(~suffix)) {
+			&if @lexical.storage_name(~suffix) {
 				; Preserve generic constraints when the alias fixes arguments.
 				&try @operations.match(~target/function, ~owner, ~item/type_def[]/generics, &~receiver)
+			}
+			; The selected owner or the fallback's entire domain may be covered.
+			&if and i1 ~receiver, &(@str.equal(~suffix, &s"destroy")) {
+				~role: ptr(%Function) = ~destroy
+				; Open owners can have several disjoint registered specializations.
+				&if icmp eq ptr ~role, null {
+					%formal = @type.canonical(&~target/function[]/args[]/typ)
+					; Treat fallback variables as rigid to retain partially covered cases.
+					&try @builtin.find(&~module, @receiver.owner(%formal), &~role)
+				}
+				~receiver = icmp eq ptr ~role, null
 			}
 		}
 		~row: ptr(%InspectOperation) = @arena.alloc(&~ctx/arena, 1, &sizeof(%InspectOperation))

@@ -3336,20 +3336,45 @@ define internal void @pkg.box.test(%Alias %b) { &ret @bad() }
 		# Both renderers use the same inventory.
 		sys.exit(f"unexpected associated text: {text}")
 
-	root.write_text("""&generic T
+	header = """&generic T
 %Box = &type { value: ptr(T) }
 &generic T
 %View = &alias %Box(T)
-&generic T
-&builtin destroy
-declare void @drop(&ref %Box(T))
-declare void @box.read(%Box(i32))
-""")
-	# Open headers and aliases retain signatures for applicable specializations.
-	for name in ("%Box", "%View"):
-		if [row["operation"] for row in inventory(root, name)["operations"]] != ["destroy", "read"]:
-			# The registered name does not share the owner's prefix.
-			sys.exit(f"incomplete generic associations for {name}")
+%Int = &alias %Box(i32)
+"""
+	generic = "&generic T\n&builtin destroy\ndeclare void @drop(&ref %Box(T))\n"
+	special = "&builtin destroy\ndeclare void @drop(&ref %Box(i32))\n"
+	conventional = "declare void @box.destroy(&ref %Box({}))\n"
+	# Check coverage in both directions. Partial overlap leaves a fallback.
+	for role, fallback, covered in (
+			(generic, "&generic T\n" + conventional.format("T"), True),
+			(special, conventional.format("i32"), True),
+			(special, conventional.format("i64"), False),
+			(special, "&generic T\n" + conventional.format("T"), False)):
+		root.write_text(header + role + fallback + "declare void @box.read(%Box(i32))\n")
+		# Open headers and aliases retain signatures for applicable specializations.
+		for name in ("%Box", "%View", "%Int"):
+			symbol = inventory(root, name)
+			shadowed = covered or name == "%Int"
+			expected = ["@drop", "@box.read"] if shadowed else ["@drop", "@box.destroy", "@box.read"]
+			if ([row["name"] for row in symbol["operations"]] != expected or
+					[row["name"] for row in symbol["helpers"]] != (["@box.destroy"] if shadowed else [])):
+				# A registration must cover the entire queried receiver or fallback.
+				sys.exit(f"wrong generic destruction precedence for {name}: {symbol}")
+
+	(root.parent / "type.xlls").write_text("%Box = &type { n: i32 }\n")
+	include = '&include "type.xlls"\n'
+	(root.parent / "raw.xlls").write_text(include + "declare i32 @box.read(ptr)\n")
+	(root.parent / "typed.xlls").write_text(include + "declare i32 @box.read(ptr(%Box))\n")
+	imports = '&import "raw.xlls" as a\n&import "typed.xlls" as b\n'
+	# Activation may coalesce the LLVM declaration but never its source views.
+	for body in ("", "define i32 @run(ptr(%Box) %p) {\n %v = a::@box.read(%p)\n &ret b::@box.read(%p)\n}\n"):
+		root.write_text(include + imports + body)
+		symbol = inventory(root, "%Box")
+		if ([row["source"] for row in symbol["operations"]] != [3] or
+				[row["source"] for row in symbol["helpers"]] != [2]):
+			# Preserve the typed operation even when the opaque view emits first.
+			sys.exit(f"lost provider contracts: {symbol}")
 
 def native_inspect_symbol():
 	"""Select one authored symbol without LLVM or external activation."""
