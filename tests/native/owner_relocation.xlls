@@ -1,0 +1,30 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "owner_library.xlls"
+
+; Check the allocation stride product for untrusted counts.
+declare { i64, i1 } @llvm.umul.with.overflow.i64(i64, i64)
+; Allow overlapping relocation of validated ranges.
+declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1 immarg)
+
+; Call only for nonempty ranges whose byte count already fits the allocation.
+&generic T
+define internal void @memory.slide(ptr(T) %dst, ptr(T) %src, i64 %count) {
+	%bytes = mul i64 %count, &sizeof(T)
+	call void @llvm.memmove.p0.p0.i64(ptr %dst, ptr %src, i64 %bytes, i1 false)
+	&ret
+}
+
+; Check the byte count before moving an overlapping live range.
+&generic T
+define internal i1 @memory.relocate(ptr(T) %dst, ptr(T) %src, i64 %count) {
+	; Empty tails never touch either address.
+	&if icmp eq i64 %count, 0 { &ret true }
+	%pair = call { i64, i1 } @llvm.umul.with.overflow.i64(i64 %count, i64 &sizeof(T))
+	%overflow = extractvalue { i64, i1 } %pair, 1
+	; Refuse overflow before the first byte can change.
+	&if %overflow { &ret false }
+	@memory.slide(%dst, %src, %count)
+	&ret true
+}

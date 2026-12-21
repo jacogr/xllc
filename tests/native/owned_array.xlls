@@ -1,0 +1,127 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "owned_array_library.xlls"
+
+; Verify destruction order and backing storage balance at each scope boundary.
+define internal i1 @balanced(i32 %digits) {
+	%n = load i32, ptr @allocations
+	; Every successful allocation must have a matching release.
+	&try icmp eq i32 %n, 0
+	&ret @expect(%digits)
+}
+
+; Distinguish a caller cleanup from collection cleanup by a deferred marker.
+define internal !void @early(i1 %reject) {
+	&own ~items: %OwnedArray(%Resource) = zeroinitializer
+	&defer @record(9)
+	~a = @create(1)
+	store i1 %reject, ptr @reject_growth
+	; Rejection unwinds the still-live caller before the marker.
+	&try ~items.append(&move ~a)
+	~b = @create(2)
+	; Both accepted elements belong to the collection after this call.
+	&try ~items.append(&move ~b)
+	&fail
+}
+
+; Reject growth with a full prefix, retry the same owner, then shift an overlapping tail.
+define internal !void @exercise() {
+	&own ~items: %OwnedArray(%Resource) = zeroinitializer
+	; An empty pop must leave the null descriptor untouched.
+	&if ~empty = ~items.pop() { &fail }
+	~a = @create(1)
+	; The first append acquires the initial block.
+	&try ~items.append(&move ~a)
+	~b = @create(2)
+	; Fill the final spare slot before injecting failure.
+	&try ~items.append(&move ~b)
+	%old = ptrtoint ptr ~items.data to i64
+	~c = @create(3)
+	store i1 true, ptr @reject_growth
+	; A successful transfer would make retry invalid.
+	&if ~items.append(&move ~c) {
+		&fail
+	} &else {
+		; The original block must still be installed.
+		&try icmp eq i64 &(ptrtoint ptr ~items.data to i64), %old
+		; Failure publishes no new capacity.
+		&try icmp eq i64 ~items.cap, 2
+		; Failure publishes no new element.
+		&try icmp eq i64 ~items.len, 2
+		; Both live slots must retain their values.
+		&try icmp eq i32 ~items.data[0].digit, 1
+		; The second slot is still the last live element.
+		&try icmp eq i32 ~items.data[1].digit, 2
+		; The rejected owner remains readable.
+		&try icmp eq i32 ~c.digit, 3
+		; Neither rejection nor the first two appends destroy anything.
+		&try @expect(0)
+		; Retry without recreating the rejected resource.
+		&try ~items.append(&move ~c)
+	}
+	; The successful allocation must relocate the live prefix.
+	&try icmp ne i64 &(ptrtoint ptr ~items.data to i64), %old
+	; Growth doubles the capacity.
+	&try icmp eq i64 ~items.cap, 4
+	~d = @create(4)
+	; Create a two-element tail for overlapping removal.
+	&try ~items.append(&move ~d)
+	; The first out-of-range index cannot yield an owner.
+	&if ~invalid = ~items.remove(~items.len) { &fail }
+	; No element may have been destroyed by growth or invalid removal.
+	&try @expect(0)
+	; The removed owner must survive the overlapping shift.
+	&if ~middle = ~items.remove(1) {
+		; The returned value is the former second element.
+		&try icmp eq i32 ~middle.digit, 2
+	} &else {
+		; An in-range removal must succeed.
+		&fail
+	}
+	; The result dies at the arm boundary before the remaining owners.
+	&try @expect(2)
+	; Only the extracted slot left the prefix.
+	&try icmp eq i64 ~items.len, 3
+	; The first shifted element precedes the second.
+	&try icmp eq i32 ~items.data[1].digit, 3
+	; Pop must transfer the shifted final owner.
+	&if ~last = ~items.pop() {
+		; The former fourth element is still last.
+		&try icmp eq i32 ~last.digit, 4
+	} &else {
+		; A nonempty pop cannot be absent.
+		&fail
+	}
+	~e = @create(5)
+	; Reuse the dead slot without destroying its stale representation.
+	&try ~items.append(&move ~e)
+	; Removing the last slot skips the empty tail.
+	&if ~end = ~items.remove(2) {
+		; Confirm the newly installed owner survived reuse.
+		&try icmp eq i32 ~end.digit, 5
+		&ret
+	}
+	&fail
+}
+
+; Compare successful transfers with both early exits in separate owner scopes.
+define internal i1 @check_array() {
+	; Run the full growth and removal path.
+	%ok = call i1 @exercise()
+	; Check the status before inspecting the final trace.
+	&try %ok
+	; Pop and last removal precede reverse cleanup of the surviving prefix.
+	&try @balanced(4531)
+	; Initial rejection must propagate failure.
+	%rejected = call i1 @early(i1 true)
+	; A positive status would bypass the intended failure path.
+	&if %rejected { &ret false }
+	; The rejected caller dies before the defer and no block exists.
+	&try @balanced(19)
+	; Force a later failure after both successful transfers.
+	%accepted = call i1 @early(i1 false)
+	; A positive status would bypass the intended failure path.
+	&if %accepted { &ret false }
+	&ret @balanced(921)
+}
