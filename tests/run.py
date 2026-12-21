@@ -2337,6 +2337,58 @@ define i32 @main() {
 			sys.exit(f"native_mixed: collided backing slots {backing!r}")
 
 
+def native_mixed_headers():
+	"""Check exact provider contracts, export scope and references in active headers."""
+	driver = build / "xllc"
+	with tempfile.TemporaryDirectory(dir=build, prefix="provider headers ") as folder:
+		work = Path(folder).resolve()
+		root = work / "root.xlls"
+		api = work / "api"
+		left = work / "a"
+		right = work / "b"
+		root.write_text('&import "api" as ns\n@cb = global ptr ns::@f\n')
+		for first, second in (("fastcc", "coldcc"), ("coldcc", "fastcc")):
+			# Unmodelled conventions cannot share a header even with identical operands.
+			api.write_text(f"declare {first} void @f()\ndeclare {second} void @f()\n")
+			error = inspect_json(root, 1)["diagnostics"][0]
+			if error["code"] != "conflicting_import" or selected(api.read_bytes(), error["location"]) != "@f":
+				sys.exit(f"native_mixed_headers: conflicting ABI accepted {error}")
+		root.write_text('&import "api" as ns\n@cb = global ptr ns::@go\n')
+		left.write_text("declare void @f()\n")
+		for first, second in (("a", "b"), ("b", "a")):
+			# Only b can supply the declaration for its own mapping in this graph.
+			api.write_text(f'&include "{first}"\n&include "{second}"\n')
+			right.write_text("declare void @f()\n&export @f as @go\n")
+			doc = inspect_json(root)
+			binding = doc["imports"][0]["bindings"][0]
+			ir = subprocess.check_output([driver, "expand", root], timeout=15)
+			if (doc["sources"][binding["source"]] != str(right) or ir.count(b"declare void @f()") != 1
+					or b"@cb = global ptr @f" not in ir):
+				sys.exit(f"native_mixed_headers: order-dependent override {binding} {ir!r}")
+			right.write_text("&export @f as @go\n")
+			# A sibling's declaration alone cannot authorize an override.
+			if inspect_json(root, 1)["diagnostics"][0]["code"] != "unknown_export":
+				sys.exit("native_mixed_headers: sibling export accepted")
+		left.write_text("%T = &type { n: i32 }\n&enum Len { Two = 2 }\n")
+		for name, header, lowered, sites in (
+			("@g", "@g = external global [&Count x i8]", "@g = external global [2 x i8]", []),
+			("@g", "@g = external global [ty::&Len::Two x ty::%T]", "@g = external global [2 x %T]",
+				[("ty::&Len::Two", "Two"), ("ty::%T", "%T")]),
+			("@func", "declare void @func(ty::%T)", "declare void @func(%T)", [("ty::%T", "%T")]),
+		):
+			# Use separate requesters so earliest-site grouping cannot hide a missing header.
+			root.write_text(f'&import "api" {{ {name} }}\n')
+			api.write_text('&import "a" as ty\n&const Count = 2\n' + header + "\n")
+			ir = subprocess.check_output([driver, "expand", root], timeout=15)
+			subprocess.run([llvm / "llvm-as", "-o", work / "out.bc"], input=ir, check=True, timeout=15)
+			doc = report(subprocess.run([driver, "inspect", root, "--usage", "--json"], capture_output=True, timeout=15), 0)
+			actual = [(selected(api.read_bytes(), row), selected(left.read_bytes(), row, "target_range"))
+				for row in doc["usage"] if row["kind"] == "namespace" and doc["sources"][row["source"]] == str(api)
+				and doc["sources"][row["target_source"]] == str(left)]
+			if lowered.encode() not in ir or actual != sites or len(doc["usage"]) != len(sites):
+				sys.exit(f"native_mixed_headers: incorrect header or provenance {ir!r} {doc['usage']}")
+
+
 def native_selective():
 	"""Resolve public selections after discovery and keep each requester isolated."""
 	driver = build / "xllc"
@@ -9325,7 +9377,7 @@ def main():
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
 			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_bitrows, native_index, native_edges, native_include, native_module,
-			native_types, native_functions, native_candidates, native_visibility, native_selective, native_mixed, native_external_views, native_physical, native_resolve, native_inspect, native_inspect_usage, native_inspect_refs, native_inspect_json, native_expand,
+			native_types, native_functions, native_candidates, native_visibility, native_selective, native_mixed, native_mixed_headers, native_external_views, native_physical, native_resolve, native_inspect, native_inspect_usage, native_inspect_refs, native_inspect_json, native_expand,
 			native_expand_module, native_record_order, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_defer, native_owned_bindings, native_owner_moves, native_owner_parameters, native_owner_slots, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.

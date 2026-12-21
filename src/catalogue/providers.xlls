@@ -22,6 +22,23 @@ define private i1 @providers.index(&ref %Context ~ctx, &ref %Type.Parser ~parser
 	&ret true
 }
 
+; Duplicate explicit spellings require one physical identity and exact types.
+define internal i1 @providers.same(&ref %Decl ~left, &ref %Decl ~right) {
+	; Repeated registrations of a single occurrence are idempotent.
+	&if icmp eq i64 ~left/candidate, ~right/candidate { &ret true }
+	; Distinct aliases cannot redirect the same spelling to different symbols.
+	&try @str.equal(~left/key, ~right/key)
+	; Only function prototypes can supply multiple independent contracts here.
+	&try icmp eq i32 ~left/kind, &Decl::Function
+	; Never read a global or type record as a signature.
+	&try icmp eq i32 ~right/kind, &Decl::Function
+	; Unmodelled conventions and attributes cannot establish an exact ABI.
+	&try and i1 ~left/function[]/plain_signature, ~right/function[]/plain_signature
+	; Do not discard linkage differences when merging separate declarations.
+	&try @str.equal(~left/function[]/linkage, ~right/function[]/linkage)
+	&ret @resolve.same(~left/function, ~right/function)
+}
+
 ; Build a provider-local navigation row borrowing the original candidate.
 define private i1 @providers.add(&ref %Context ~ctx, &ref %Module ~items, &ref %Decl ~source, %Str %key, %Span %site) {
 	%id = ~items/len
@@ -30,11 +47,8 @@ define private i1 @providers.add(&ref %Context ~ctx, &ref %Module ~items, &ref %
 	&try @index.insert(&~items/names, %key, %id, &~prior)
 	&if icmp ne i64 ~prior, -1 {
 		&ref ~first: %Decl = &~items/data[~prior]
-		; Only matching function declarations can repeat a physical name.
-		&if and i1 &(icmp ne ptr ~first/function, null), &(icmp ne ptr ~source/function, null) {
-			; Preserve the first authored interface independently of emission.
-			&if @resolve.same(~first/function, ~source/function) { &ret true }
-		}
+		; Retain the first interface only after proving exact compatibility.
+		&if @providers.same(&~first, &~source) { &ret true }
 		&ret @resolve.conflict(&~ctx/diagnostics, %site, ~first/name_span, &s"conflicting_import", &s"conflicting public interfaces", &s"use a single exact interface or distinct physical names")
 	}
 	&ref ~data: ptr = &~items/data

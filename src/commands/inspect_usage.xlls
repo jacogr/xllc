@@ -115,8 +115,7 @@ define private i1 @usage.collect(&ref %Context ~ctx) {
 	}
 	~i = 0
 	~position: i64 = 0
-	%ordinary = sub i64 ~module/len, ~module/imported
-	; Imported output copies must never replay a provider under a new requester.
+	; Active provider headers participate with their original file and candidate.
 	&while icmp ult i64 ~i, ~module/len {
 		&ref ~item: %Decl = &~module/data[~i]
 		; Only raw fragments without a trait are omitted by the inventory renderer.
@@ -124,14 +123,12 @@ define private i1 @usage.collect(&ref %Context ~ctx) {
 			~uses/inventory[~item/candidate] = ~position
 			~position = add i64 ~position, 1
 		}
-		; Scan authored globals and literals even when emission copied a body intact.
-		&if icmp ult i64 ~i, %ordinary {
-			~scan: %Scanner = @scanner.init(&~ctx/sources, &~ctx/diagnostics, ~item/full)
-			%ok = @usage.scan(&~ctx/sources, &~module, &~item, &~scan)
-			@scanner.destroy(&~scan)
-			; Release the delimiter stack before propagating a failed scan.
-			&try %ok
-		}
+		&ref ~origin: %Decl = @candidate.origin(&~module, ~item/candidate)
+		~scan: %Scanner = @scanner.init(&~ctx/sources, &~ctx/diagnostics, ~origin/full)
+		%ok = @usage.scan(&~ctx/sources, &~module, &~origin, &~scan)
+		@scanner.destroy(&~scan)
+		; Release the delimiter stack before propagating a failed scan.
+		&try %ok
 		~i = add i64 ~i, 1
 	}
 	&ret true

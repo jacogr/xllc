@@ -72,27 +72,8 @@ define internal i64 @imports.exposed(&ref %Context ~ctx, i32 %root, ptr(%Catalog
 		&if @visibility.public(&~ctx/visibility, @candidate.origin(&~module, %owner), %root) { &ret ~local }
 		&ret -1
 	}
-	~local = @index.find(&~module/names, %key)
-	; Search all occurrences because an unrelated sibling can precede this root.
-	&while icmp ne i64 ~local, -1 {
-		; Include cycles are already closed and cannot recurse here.
-		&if @visibility.public(&~ctx/visibility, @candidate.origin(&~module, ~local), %root) { &ret ~local }
-		~local = ~module/candidates/data[~local]/next
-	}
-	&ret -1
-}
-
-; Duplicate explicit spellings require one physical identity and exact types.
-define private i1 @imports.same(&ref %Decl ~left, &ref %Decl ~right) {
-	; Repeated registrations of a single occurrence are idempotent.
-	&if icmp eq i64 ~left/candidate, ~right/candidate { &ret true }
-	; Distinct aliases cannot redirect the same spelling to different symbols.
-	&try @str.equal(~left/key, ~right/key)
-	; Only function prototypes can supply multiple independent contracts here.
-	&try icmp eq i32 ~left/kind, &Decl::Function
-	; Never read a global or type record as a signature.
-	&try icmp eq i32 ~right/kind, &Decl::Function
-	&ret @resolve.same(~left/function, ~right/function)
+	~local = @catalogue.public(&~ctx, %root, %key)
+	&ret ~local
 }
 
 ; Allocate lookup rows lazily after every physical source has been discovered.
@@ -154,7 +135,7 @@ define internal i1 @imports.select(&ref %Context ~ctx, i32 %root, ptr(%Catalogue
 	&if icmp ne i64 ~prior, -1 {
 		&ref ~first: %Decl = @candidate.origin(&~module, ~prior)
 		; Retain both the requested spelling and the competing declaration.
-		&if !@imports.same(&~first, &~decl) {
+		&if !@providers.same(&~first, &~decl) {
 			&ret @imports.error(&~ctx/diagnostics, ~entry/site, ~first/name_span, &s"ambiguous_import", &s"ambiguous unqualified selection", &s"first declaration here", &s"select one declaration or use separate namespaces")
 		}
 	}
@@ -164,7 +145,7 @@ define internal i1 @imports.select(&ref %Context ~ctx, i32 %root, ptr(%Catalogue
 ; Compare decoded physical names and resolved interfaces across private tables.
 define private i1 @imports.compatible(&ref %Match ~first, &ref %Decl ~other) {
 	&ref ~module: %Module = &~first/registration[]/provider[]/module
-	&ret @imports.same(&~module/data[~first/decl], &~other)
+	&ret @providers.same(&~module/data[~first/decl], &~other)
 }
 
 ; Retain all compatible contributors in local order without activating symbols.
@@ -230,8 +211,8 @@ define private i1 @imports.accepts(&ref %Decl ~item, &ref %Function ~expected) {
 	; A local implementation is unrelated to the requested external symbol.
 	&try @str.equal(~fn/linkage, &s"external")
 	; Unsupported calling conventions and attributes cannot be reproduced safely.
-	&try ~fn/plain_signature
-	; The catalogue has already validated the requested signature.
+	&try and i1 ~fn/plain_signature, ~expected/plain_signature
+	; Both headers are now within the supported ABI model.
 	&if @resolve.same(&~fn, &~expected) { &ret true }
 	&ret @resolve.external_views(&~fn, &~expected)
 }

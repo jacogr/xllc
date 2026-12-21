@@ -1,6 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&include "../module/candidates.xlls"
 &include "../module/collect.xlls"
 &include "../module/resolve.xlls"
 &include "../module/type.xlls"
@@ -11,6 +12,20 @@
 ; Lookup returns the original declaration ID without rewriting the LLVM name.
 define internal i64 @catalogue.find(&ref %Catalogue ~cat, %Str %name) {
 	&ret @index.find(&~cat/exports, %name)
+}
+
+; Resolve a physical name from the author's include closure before projection.
+define internal i64 @catalogue.public(&ref %Context ~ctx, i32 %root, %Str %key) {
+	&ref ~module: %Module = &~ctx/module
+	~local: i64
+	~local = @index.find(&~module/names, %key)
+	; Search all occurrences because an unrelated sibling can precede this root.
+	&while icmp ne i64 ~local, -1 {
+		; Include cycles are already closed and cannot recurse here.
+		&if @visibility.public(&~ctx/visibility, @candidate.origin(&~module, ~local), %root) { &ret ~local }
+		~local = ~module/candidates/data[~local]/next
+	}
+	&ret -1
 }
 
 ; Resolve overrides first so swaps never collide with transient defaults.
@@ -45,9 +60,15 @@ define internal i1 @catalogue.exports(&ref %Context ~ctx, &ref %Catalogue ~cat, 
 		}
 		; A parent cannot lend a declaration to its child's export directive.
 		&if %shared {
-			; Check eligibility from the source that authored the mapping.
-			&if !@visibility.public(&~ctx/visibility, &~items/data[%id], ~map[]/physical/file) {
+			%target = @catalogue.public(&~ctx, ~map[]/physical/file, ~items/data[%id]/key)
+			; A sibling may have supplied the first compatible declaration.
+			&if icmp eq i64 %target, -1 {
 				&ret @diagnostics.error(&~ctx/diagnostics, ~map[]/physical, &s"unknown_export", &s"inaccessible export target", &s"export a public name from this source or its includes")
+			}
+			; Navigate the first override to the occurrence its author can see.
+			&if icmp eq i64 ~cat/names[%id]/end, 0 {
+				&ref ~origin: %Decl = @candidate.origin(&~ctx/module, %target)
+				~items/data[%id] = ~origin
 			}
 		}
 		%local = @span.bytes(&~ctx/sources, ~map[]/local)

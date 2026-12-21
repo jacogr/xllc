@@ -900,17 +900,8 @@ define internal i1 @emit.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 		; Separate even a trailing unterminated source comment from the declaration.
 		&try @section.synthetic(&~out/output, &s"\0A")
 		&ref ~imported: %Decl = &~ctx/module/data[~i]
-		; Lower typed pointers through the ordinary mapped signature edits.
-		&if icmp eq ptr ~imported/function, null {
-			; External storage retains the exact authored header.
-			&try @section.source(&~out/output, &~ctx/sources, ~imported/header)
-		} &elif ~imported/function[]/header_rewrite {
-			; Each replacement retains the provider's source span.
-			&try @emit.span(&~out/inputs, &~out/output, ~imported/header, null, &~imported)
-		} &else {
-			; Native declarations preserve every original byte.
-			&try @section.source(&~out/output, &~ctx/sources, ~imported/header)
-		}
+		; Lower qualified types and symbolic counts in every active header.
+		&try @emit.span(&~out/inputs, &~out/output, ~imported/header, null, &~imported)
 		~i = add i64 ~i, 1
 	}
 	; Keep the final declaration terminated without changing import-free output.
