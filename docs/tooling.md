@@ -76,13 +76,14 @@ For LLVM rejections, `message` retains tool stderr when present. The `data` obje
 
 Run `xllc inspect input.xlls --json` with the format flag last. The command writes one compact UTF-8 object followed by LF to stdout. A complete report leaves stderr empty. Exit status is 0 for success, 1 for source or output failure and 2 for usage errors. If the report itself cannot be buffered or written, the driver attempts a human diagnostic on stderr.
 
-The common fields are `success` (boolean) and `diagnostics` (ordered array, empty on success). Successful inspection adds `sources` and `declarations`, plus `imports` when the module registers a catalogue. A failure omits the entire inventory. For example, a file containing `&const Width = 3` produces the following report, formatted here for readability.
+The common fields are `success` (boolean) and `diagnostics` (ordered array, empty on success). Successful inspection adds `sources`, `edges` and `declarations`, plus `imports` when the module registers a catalogue. A failure omits the entire inventory. For example, a file containing `&const Width = 3` produces the following report, formatted here for readability.
 
 ```json
 {
   "success": true,
   "diagnostics": [],
   "sources": ["/work/input.xlls"],
+  "edges": [],
   "declarations": [
     {"source": 0, "range": [0, 16], "name": "Width", "name_range": [7, 12], "kind": "constant", "value": "3"}
   ]
@@ -94,6 +95,14 @@ The common fields are `success` (boolean) and `diagnostics` (ordered array, empt
 Every range is a pair of zero-based byte offsets `[start, end]` in the original file. The start is inclusive and the end exclusive. Equal offsets select a cursor. Index the source bytes before decoding. The writer replaces malformed UTF-8 with U+FFFD in JSON strings without changing any offsets.
 
 Each diagnostic has a stable [code](#diagnostic-codes), a human-readable `message` and a [data object](#structured-diagnostic-data) with string or signed integer facts. Empty data is `{}`. Only incomplete data adds `data_truncated: true`. Optional `help` gives a correction. A located diagnostic includes a `location` object with `path`, `line`, `column` and `range`. Line and byte column are one-based at the range start. LF starts a new line and CR occupies a byte on the previous line. An optional `related` object carries its own `message` and `location`, possibly in a different file. These locations stand alone without a source inventory. An unreadable root or usage error omits `location`.
+
+### Direct edges
+
+Each active directive contributes one row to `edges`, including repeats and requests for an already loaded source. Ordinary includes appear in depth-first discovery order, followed by imports in registration order with each newly discovered provider’s includes. A standalone file has an empty array.
+
+Each row has a `kind` of `include` or `import`. The zero-based `source` and `provider_source` indices identify the requester and direct target in `sources`. The half-open byte `range` belongs to the requester and includes an active guard but excludes indentation and trailing comments.
+
+Text inspection lists these rows before declarations. For example, `/work/main.xlls:2:1  edge include source 0 provider 1 range [17, 46)  /work/inspect-child.xlls` points to the directive and names its canonical target.
 
 ### Import inventory
 

@@ -488,6 +488,31 @@ define private i1 @inspect.json.imports(&ref %Json ~out, &ref %Context ~ctx) {
 	&ret @json.end_array(&~out)
 }
 
+; Reference the canonical source table at both ends of each direct edge.
+define private i1 @inspect.json.edges(&ref %Json ~out, &ref %Sources ~files) {
+	; A standalone source still has an empty edge list.
+	&try @json.field.array(&~out, &s"edges")
+	~i: i64 = 0
+	; Use discovery order even for repeated and cyclic requests.
+	&while icmp ult i64 ~i, ~files/edges/len {
+		&ref ~edge: %SourceEdge = &~files/edges/data[~i]
+		; Each active directive owns one row.
+		&try @json.object(&~out)
+		; The physical requester supplies the byte offsets.
+		&try @json.field.unsigned(&~out, &s"source", &(zext i32 ~edge/site/file to i64))
+		; The provider is the direct target before any nested includes.
+		&try @json.field.unsigned(&~out, &s"provider_source", &(zext i32 ~edge/target to i64))
+		; Keep internal enum values out of the report.
+		&try @json.field.string(&~out, &s"kind", @inspect.edge_kind(~edge/kind))
+		; Preserve any active guard in the original directive.
+		&try @json.range(&~out, &s"range", ~edge/site)
+		; Close this occurrence before advancing to the next site.
+		&try @json.end_object(&~out)
+		~i = add i64 ~i, 1
+	}
+	&ret @json.end_array(&~out)
+}
+
 ; Append the resolved inventory only to successful inspection reports.
 define internal i1 @inspect.json(&ref %Json ~out, &ref %Context ~ctx) {
 	; The source table includes files with no declarations.
@@ -501,6 +526,8 @@ define internal i1 @inspect.json(&ref %Json ~out, &ref %Context ~ctx) {
 	}
 	; Finish the inventory before referring to its entries.
 	&try @json.end_array(&~out)
+	; Report direct dependencies even when no declarations were selected.
+	&try @inspect.json.edges(&~out, &~ctx/sources)
 	; Render the same resolved declarations as the text command.
 	&try @inspect.json.declarations(&~out, &~ctx/sources, &~ctx/module)
 	&ret @inspect.json.imports(&~out, &~ctx)
