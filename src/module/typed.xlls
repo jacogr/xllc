@@ -31,7 +31,7 @@ define private i64 @typed.prefix(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 		; These suffixes belong to an SSA operand.
 		&if icmp ne i64 &(@str.find_byte(&s".[<", %suffix.data[0])), -1 { &ret 0 }
 	}
-	%wrapper = or i1 &(@str.equal(%word, &s"ptr")), &(@str.equal(%word, &s"&typeof"))
+	%wrapper = or i1 &(@str.equal(%word, &s"ptr")), &(@type.marker(%word))
 	%applied = or i1 %named, %wrapper
 	; A named application and a pointer annotation own their balanced group.
 	&if and i1 %applied, &(icmp eq i8 %suffix.data[0], '(') {

@@ -127,6 +127,7 @@ declaration = mutable (":" type [ "=" rhs ] | "=" rhs)
 reference   = "&ref" mutable [ ":" type ] "=" operand
 ssaDef      = local [ ":" type ] "=" (instruction | [ type ] (call | path | address | size | nested))
 size        = ("&sizeof" | "&alignof" | "&len") "(" (type | queryValue) ")"
+nativeType  = "&type" "(" type ")" | localType
 localType   = "&typeof" "(" queryValue ")"
 localAlias  = "&alias" namedType "=" type
 queryValue  = local | path | address | literal | constantUse
@@ -289,6 +290,23 @@ declare ptr @malloc(i64)
 ```
 
 Here the allocator returns generic storage. The annotated call result refines `ptr`. Only the local reference explicitly reinterprets the bytes as words. A direct assignment of `%bytes` to `ptr(i32)` would fail. An opaque allocator result without the annotation cannot be indexed directly.
+
+### Explicit native types
+
+Use `&type(Type)` to insert a resolved LLVM spelling into an instruction, global initializer or parsed type position. Inside a function, `&typeof(value)` can supply that spelling from a value without evaluating it. Neither form inserts instructions, even on a phi edge. Bare LLVM names, comments and quoted text retain their original spelling.
+
+```llvm
+%Index = &alias i32
+@limit = constant &type(%Index) 42
+
+; The SSA annotation supplies the return instruction's type.
+define &type(%Index) @read() {
+    %n: %Index = load &type(%Index), ptr @limit
+    ret &typeof(%n) %n
+}
+```
+
+A bare generic variable has no fixed LLVM representation. Use `&type(ptr(T))` for a pointer or a managed call for a by-value transfer. Fixed headers and arrays of pointers retain their static representation. Arrays of bare variables and standalone views cannot supply a native type.
 
 ### Local type and length queries
 

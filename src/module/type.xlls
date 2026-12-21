@@ -43,7 +43,7 @@ define internal i1 @generic.owns(ptr(%Generics) ~scope, &ref %Generic ~variable)
 
 ; Roots stay inline. Children occupy their final arena slots in source order.
 ; A zero-length llvm slice means pending or not a standalone value type.
-&enum Type { Unknown, Native, Pointer, Array, View, Named, Aggregate, Packed, Vector, Variable }
+&enum Type { Unknown, Native, Pointer, Array, View, Named, Aggregate, Packed, Vector, Variable, Substitution }
 %Type = &type {
 	kind: i32, has_variables: i1, partial: i1, variable: ptr(%Generic), scalable: i1, span: %Span, llvm: %Str, identity: ptr(%TypeDef), canonical: ptr(%Type),
 	children: ptr(%Type), len: i64, sequence: ptr(%TypeSequence)
@@ -89,7 +89,7 @@ define internal ptr(%Type) @type.address(&ref %Arena ~arena, &ref %Type ~object,
 %Type.Parser = &type {
 	sources: ptr(%Sources), diagnostics: ptr(%Diagnostics), arena: ptr(%Arena),
 	generics: ptr(%Generics), managed: i1, alias_depth: i64, scratch: %Buffer,
-	local: ptr, lookup: ptr, aliases: ptr(%LocalAliases), alias_target: i1
+	local: ptr, lookup: ptr, aliases: ptr(%LocalAliases), alias_target: i1, substitution: i1
 }
 
 ; Retain the leading top-level units for a type or field, plus the full extent.
@@ -373,9 +373,9 @@ define private i1 @type.sequence(&ref %Type.Parser ~parser, &ref %Type ~out, i1 
 	%symbolic = icmp eq i8 ~word.data[0], '&'
 	~width: i64 = @type.digits(~word)
 	; An uncounted view may start with a local element query.
-	%typeof = @str.equal(~word, &s"&typeof")
+	%marker = @type.marker(~word)
 	; A symbolic token occupies its entire scanner unit.
-	&if and i1 %symbolic, &(xor i1 %typeof, true) { ~width = ~word.len }
+	&if and i1 %symbolic, &(xor i1 %marker, true) { ~width = ~word.len }
 	; Without an explicit count, only a direct reference can admit a view.
 	&if icmp eq i64 ~width, 0 {
 		; Native angle-bracket spellings outside supported wrappers stay opaque.
@@ -426,6 +426,11 @@ define private i1 @type.sequence(&ref %Type.Parser ~parser, &ref %Type ~out, i1 
 	&ret @type.lower(&~parser, &~out)
 }
 
+; Both explicit spellings own a balanced group in any type position.
+define internal i1 @type.marker(%Str %word) {
+	&ret or i1 &(@str.equal(%word, &s"&type")), &(@str.equal(%word, &s"&typeof"))
+}
+
 ; Parse a root in its final storage. Reference permission applies only to
 ; this occurrence. Unrecognized native spellings remain available to LLVM.
 define internal i1 @type.parse(&ref %Type.Parser ~parser, %Span %range, i1 %reference, &ref %Type ~out) {
@@ -442,6 +447,22 @@ define internal i1 @type.parse(&ref %Type.Parser ~parser, %Span %range, i1 %refe
 	~out.kind = &Type.Native
 	%first = @span.bytes(~parser.sources, ~parts.first[0])
 	&unpack %first
+	; Retain the outer range until forward names in the inner type resolve.
+	&if @str.equal(%first, &s"&type") {
+		%last = @span.bytes(~parser.sources, ~parts.last)
+		&unpack %last
+		; Only a single complete group can supply the requested type.
+		&if or i1 &(icmp ne i64 ~parts.len, 2), &(icmp ne i8 %last.data[0], '(') {
+			&ret @diagnostics.error(~parser.diagnostics, ~parts.span, &s"invalid_type_marker", &s"expected one type", &s"write &type(Type) with a fixed LLVM representation")
+		}
+		~out.kind = &Type.Substitution
+		~out.llvm = zeroinitializer
+		%prior = ~parser.managed
+		~parser.managed = true
+		%inner_ok = @type.child(&~parser, &~out, @type.interior(~parts.last))
+		~parser.managed = %prior
+		&ret %inner_ok
+	}
 	; Only a local annotation parser supplies the value namespace. Keep the
 	; type layer independent of the emitter used to answer the query.
 	&if @str.equal(%first, &s"&typeof") {
@@ -753,8 +774,8 @@ define internal i1 @type.integer(&unpack %Str %word) {
 ; Collection and statement dispatch must agree on every possible leading type.
 ; An SSA name may also start a path or receiver, which operand parsing resolves.
 define internal i1 @type.operand_start(&unpack %Str %word) {
-	; A local type query owns its following parenthesized value.
-	&if @str.equal(%word, &s"&typeof") { &ret true }
+	; An explicit type marker owns its following parenthesized value.
+	&if @type.marker(%word) { &ret true }
 	; Named types, aliases and balanced type constructors have distinct openers.
 	&if icmp ne i64 &(@str.find_byte(&s"%[{<", %word.data[0])), -1 { &ret true }
 	&ret or i1 &(@type.scalar(%word)), &(@str.equal(%word, &s"ptr"))

@@ -3,6 +3,7 @@
 
 &include "../module/collect.xlls"
 &include "../module/resolve.xlls"
+&include "../module/type.xlls"
 &include "../source/include.xlls"
 
 &include "records.xlls"
@@ -52,6 +53,11 @@ define private i1 @catalogue.fragment(&ref %Context ~ctx, &ref %Scanner ~scan, &
 			&try @scanner.step(&~scan, false, &~head.full, &~token)
 			; Complete the current item before reading another statement.
 			&if icmp eq i32 ~token.kind, &Token.Eof { &break }
+			; Imported headers are copied verbatim. Check every nesting level
+			; before pending type substitutions can escape the catalogue.
+			&if @type.marker(@span.bytes(&~ctx.sources, ~token.span)) {
+				&ret @diagnostics.error(&~ctx.diagnostics, ~token.span, &s"unsupported_catalogue_declaration", &s"type marker in catalogue declaration", &s"write the native LLVM type directly in the external declaration")
+			}
 			; Catalogue declarations and mappings require physical LLVM names.
 			&if icmp ne i64 ~token.split, 0 {
 				&ret @diagnostics.error(&~ctx.diagnostics, ~token.span, &s"invalid_catalogue_item", &s"qualified name in catalogue", &s"use a physical LLVM symbol")

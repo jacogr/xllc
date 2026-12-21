@@ -54,6 +54,8 @@ define internal i1 @emit.indexed(&ref %Scanner ~scan, i8 %byte, %Str %previous, 
 define private i1 @emit.result(%Str %word, i8 %byte) {
 	; Aggregate and named results are complete units at this depth.
 	&if icmp ne i64 &(@str.find_byte(&s"%[{<", %byte)), -1 { &ret true }
+	; Both markers stand in for the complete native result type.
+	&if @type.marker(%word) { &ret true }
 	; Pointer results can be followed by an address space.
 	&if @str.equal(%word, &s"ptr") { &ret true }
 	; Special native results can occur on intrinsic and target-specific calls.
@@ -121,6 +123,32 @@ define internal i1 @emit.symbol(&ref %Emission ~ctx, ptr(%FunctionEmitter) %owne
 	}
 	~result = ~symbol.value
 	&ret true
+}
+
+; Raw module fragments have no owner. Keep their temporary type storage
+; alive through the edit, while staged instructions borrow the function arena.
+define private i1 @emit.marker(&ref %Emission ~ctx, &ref %Edits ~edits, ptr(%FunctionEmitter) %owner, %Span %site) {
+	~module: %FunctionEmitter
+	~work: ptr(%FunctionEmitter) = %owner
+	; Native layouts and module gaps can request explicit type substitutions.
+	&if icmp eq ptr %owner, null {
+		~module = zeroinitializer
+		~module.inputs = ~ctx
+		~work = &~module
+	}
+	~typ: ptr(%Type)
+	~ok: i1 = @annotation.type(~work, %site, false, &~typ)
+	; A typeof result may be a bare variable in a managed annotation only.
+	&if ~ok {
+		~parser: %Type.Parser = @type.init(~ctx.sources, ~ctx.diagnostics, &~work[].arena)
+		~ok = @resolve.spelling(&~parser, ~typ, %site)
+		@type.destroy(&~parser)
+	}
+	; A pure replacement never generates a prerequisite on a phi edge.
+	&if ~ok { ~ok = @edits.pointer(&~edits, %site, ~typ[].llvm) }
+	; A module edit copies its output immediately.
+	&if icmp eq ptr %owner, null { @emitter.release(&~module) }
+	&ret ~ok
 }
 
 ; Edit only syntax that needs rewriting. Leave ordinary opcodes, attributes,
@@ -259,8 +287,21 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 			}
 		}
 		%bytes = or i1 &(icmp eq i32 ~token.kind, &Token.Character), &(icmp eq i32 ~token.kind, &Token.ByteString)
-		; Constant edits never require an instruction, even on a phi edge.
-		&if or i1 %bytes, &(icmp eq i8 %byte, '&') {
+		; Resolve an entire explicit type before the operand walk sees its value.
+		&if @type.marker(%word) {
+			; Do not consume the next instruction as a missing marker argument.
+			&if icmp ne i8 &(@path.follow(&~scan, true)), '(' {
+				&ret @diagnostics.error(~scan.diagnostics, ~token.span, &s"invalid_type_marker", &s"missing type group", &s"write &type(Type) or &typeof(value)")
+			}
+			~argument: %Span
+			; Group scanning keeps nested paths, comments and quoted names inert.
+			&try @path.group(&~scan, &~argument)
+			~marker: %Span = ~token.span
+			~marker.end = ~argument.end
+			; Use the original marker as the source of the complete spelling.
+			&try @emit.marker(&~ctx, &~edits, %owner, ~marker)
+		} &elif or i1 %bytes, &(icmp eq i8 %byte, '&') {
+			; Constant edits never require an instruction, even on a phi edge.
 			~literal: %Str
 			~use: %Span = ~token.span
 			; Byte literals may require new backing storage in the current transaction.
@@ -422,6 +463,7 @@ define internal i1 @emit.span(&ref %Emission ~ctx, &ref %Section ~out, %Span ~sp
 			; Native layouts retain their own grammar and punctuation.
 			&if !~interface[].type_def[].native {
 				~edits.layout = ~interface[].type_def
+				~edits.list_start = ~interface[].body.start
 				~edits.list_end = ~interface[].body.end
 			}
 		} &elif icmp eq i32 %kind, &Decl.Function {
