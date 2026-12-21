@@ -16,7 +16,8 @@ Start with the [local compiler](docs/tooling.md) for questions about XLLC source
 
 - Use `build/xllc inspect src/xllc.xlls --json` for declarations, signatures, types, source locations and direct dependency `edges`.
 - Use `build/xllc inspect src/xllc.xlls --usage --json` for resolved cross-file uses and their origins. Omit `--json` for text. An absent use alone does not establish that a dependency can be removed.
-- Use `rg` for text searches, same-file callers, implementation details and cross-checks.
+- Use `build/xllc inspect src/xllc.xlls --refs @cli.usage --json` for references including repeated and same-file calls. Substitute the target function, type, alias, constant or enum member. Quote names containing `&`.
+- Use `rg` for text searches, implementation details and cross-checks.
 
 When inspection cannot answer a relevant question or gives a misleading answer, continue with a fallback. Agents have standing permission to log reproducible `inspect` gaps directly in this repository without asking the user first. Search existing GitHub issues before filing. Add new evidence to a matching issue or open a focused issue with the question, exact command, expected and observed results, fallback and a verification case. When fixing the gap, repeat the original query and check the answer against the source.
 

@@ -201,6 +201,28 @@ Text shows the target location, each file, line, column and enclosing name, then
 
 Check the result against the original signature-change question. At revision `1789398`, `@usage.describe` had two same-file calls hidden by the dependency audit. The 34 calls to `@cli.usage` in six functions collapsed to two usage groups. Use small stable fixtures for regression assertions and cross-check the current compiler separately.
 
+### Symbol inspection
+
+M18 plans one native query for an agent exploring a declaration. Use ordinary inspection for the module inventory, `--usage` for dependencies and `--refs` for inbound references. Select one mode per invocation.
+
+```sh
+build/xllc inspect src/xllc.xlls --symbol @edits.incoming --json
+build/xllc inspect src/xllc.xlls --symbol %Buffer
+build/xllc inspect src/xllc.xlls --symbol '&Token::Word'
+```
+
+**Selection and output.** Share authored target selection with `--refs`. Keep the query spelling, candidate identity and optional member separate from usage collection. Leave reference-specific observations with that mode. Respect root registrations, qualified names, unique private helpers and ambiguity diagnostics. Looking up a declaration never activates it or substitutes a physical name.
+
+Return `success`, `diagnostics`, `sources` and, on successful selection, one `symbol` with its kind and existing declaration fields. Keep original source indices and half-open byte ranges. Omit graph edges and the module-wide declaration inventory. Make text and JSON self-contained. Include inline signatures with parameter names, modes and types, generic parameters, return contract, linkage and declaration location where available. Do not follow signatures into bodies recursively.
+
+- **Declarations.** Show globals, constants, enum owners and individual members with their owner. Keep dotted constants distinct from members. External functions have a signature only.
+- **Definitions.** Add scoped parameters and locals, outgoing calls and cleanup to the same report. Preserve inferred bindings, shadowing and sparse SSA annotations. Report direct, receiver, trait, deferred and propagated calls at their original sites. Use bounded recognition for native calls. Keep indirect targets unknown when unresolved. Taking an address alone is never a call. Explain [cleanup](native-plan.md) with ordered action IDs, exit sites and live guards. Distinguish possible cleanup from guaranteed execution.
+- **Types and aliases.** Preserve the immediate alias target and canonical type. Show canonical fields with indices where known. Stop recursion at named references and leave target byte offsets to LLVM. Scan ordered candidates once for associated operations. Separate prefix-only helpers from compatible receivers using the canonical naming convention, first parameter and registered operations with normal builtin precedence. Include each signature inline once. A matching first parameter alone does not establish association. Substitute known generic arguments, retain free parameters and explain eligibility in the root context once M12 lands. Selecting a type never imports its operations.
+
+**One body.** Start with interface-only results. For a selected definition reuse `@module.prepare`, normal module emitter and asset setup, then invoke `@emit.item` only for the selected authored origin. Check diagnostics after recovery. Keep preparation errors such as broken delimiters or missing imports and errors in the selected body. An invalid local in a sibling or callee with a valid signature should have no effect. Skip whole-module replay, publication and LLVM tools. Serialize before function teardown or retain stable identities and copied facts. Ordinary builds need no observation buffers.
+
+Review on `@edits.incoming` and `%Buffer`. Check one committed function, compare observed calls with source and measure response size. Keep separate projection flags and any changes to the existing `--refs` envelope out of this round.
+
 ## Bootstrap and boundaries
 
 Python remains a build-only translator for controlled sources. Process selective and empty file imports as include-once composition. Consume managed linkage modifiers and order required record layouts before their uses. No general namespace support, visibility checking, physical ABI coalescing or automatic ownership cleanup is needed in Python for M. [G11](bootstrap.md#g11-ordinary-lexical-cleanup) separately covers explicit deferred calls. Compiler sources must stay within the intersection until both implementations support a change.
