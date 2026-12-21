@@ -51,9 +51,10 @@ define private i1 @cleanup.filter(&ref %FunctionEmitter ~work, &ref %Type.Parser
 		; Never silently widen a misspelled condition to unconditional cleanup.
 		&ret @diagnostics.error(~work/inputs/diagnostics, %group, &s"invalid_defer_filter", &s"unknown cleanup condition", &s"use &defer(success) or &defer(failure)")
 	}
-	; Ordinary returns have no supported status convention here.
-	&if icmp eq i32 ~work/fn[]/outcome, &Outcome::Ordinary {
-		&ret @diagnostics.error(~work/inputs/diagnostics, %group, &s"invalid_defer_outcome", &s"conditional cleanup requires a fallible or optional result", &s"use unconditional &defer in this function")
+	; Plain booleans select by value. Other ordinary results have no status.
+	%ordinary = icmp eq i32 ~work/fn[]/outcome, &Outcome::Ordinary
+	&if and i1 %ordinary, &(xor i1 &(@str.equal(~work/fn[]/result/llvm, &s"i1")), true) {
+		&ret @diagnostics.error(~work/inputs/diagnostics, %group, &s"invalid_defer_outcome", &s"conditional cleanup requires i1 or a fallible or optional result", &s"use unconditional &defer in this function")
 	}
 	&ret true
 }
@@ -118,6 +119,18 @@ define internal i1 @cleanup.register(&ref %FunctionEmitter ~work, %Span ~site, %
 	}
 	@region.enter(&~work, ~op)
 	&ret true
+}
+
+; A completed inner scope must leave no reason to split a later boolean return.
+define internal i1 @cleanup.conditional(&ref %FunctionEmitter ~work) {
+	~entry: ptr(%Cleanup) = ~work/cleanup
+	; Search only the active lexical chain, including enclosing scopes.
+	&while icmp ne ptr ~entry, null {
+		; Owners and ordinary defers use the direct return path on their own.
+		&if icmp ne i32 ~entry[]/when, &CleanupWhen::Always { &ret true }
+		~entry = ~entry[]/next
+	}
+	&ret false
 }
 
 ; Emit only the suffix being exited. Sibling paths still need the same stack.

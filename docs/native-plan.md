@@ -201,7 +201,7 @@ These pilots need no general borrow checker. Keep lifetime analysis separate. A 
 
 ### Planned conditional cleanup and inspection
 
-Native [lexical cleanup](language.md#lexical-cleanup) supports [fallible and optional outcomes](https://github.com/jacogr/xllc/issues/399). Next come [boolean returns](https://github.com/jacogr/xllc/issues/400) and [bootstrap parity and inspection](https://github.com/jacogr/xllc/issues/401). Keep the [adoption gates](#internal-review-sequence-for-ownership-adoption) in place.
+Native [lexical cleanup](language.md#lexical-cleanup) supports [fallible and optional outcomes](https://github.com/jacogr/xllc/issues/399) and [boolean returns](https://github.com/jacogr/xllc/issues/400). Next come [bootstrap parity and inspection](https://github.com/jacogr/xllc/issues/401). Keep the [adoption gates](#internal-review-sequence-for-ownership-adoption) in place.
 
 **Exit semantics.** Add `&defer(success)` and `&defer(failure)` alongside `&defer` in functions returning `i1`, `!T` or `?T`. Reject conditional registrations on other return contracts initially. Keep one lexical stack. Filter reached entries in reverse order, interleaving ordinary and conditional calls. Preserve registration-time bindings and evaluate only selected calls at exit. Scope exit consumes only the suffix being left. A later function failure cannot revisit a completed scope.
 

@@ -6948,12 +6948,11 @@ def native_defer():
 			sys.exit(f"native_defer: {body}: {error}")
 
 
-def native_conditional_defer():
-	"""Verify selected exit calls, ownership obligations and selector diagnostics."""
+def run_defer_trace(path):
+	"""Assemble each cleanup trace and run it before and after optimization."""
 	driver = build / "xllc"
-	path = Path("tests/native/conditional_defer.xlls")
-	program = build / "conditional-defer.bc"
-	optimized = build / "conditional-defer-opt.bc"
+	program = build / (path.stem + ".bc")
+	optimized = build / (path.stem + "-opt.bc")
 	ir = subprocess.check_output([driver, "expand", path], timeout=15)
 	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True, timeout=15)
 	subprocess.run([llvm / "opt", "-passes=default<O2>", program, "-o", optimized], check=True, timeout=15)
@@ -6963,6 +6962,43 @@ def native_conditional_defer():
 		if result.returncode != 42:
 			# The fixture identifies the first incorrect path by its exit code.
 			sys.exit(f"native_conditional_defer: {binary} returned {result.returncode}")
+	return ir
+
+
+def check_boolean_defer():
+	"""Check the shape of boolean exits as well as their observable traces."""
+	ir = run_defer_trace(Path("tests/native/boolean_defer.xlls"))
+
+	def body(name):
+		"""Isolate one fixture function without depending on generated names."""
+		return ir.split(b"define internal i1 @" + name + b"(", 1)[1].split(b"\n}", 1)[0]
+
+	dynamic = body(b"dynamic")
+	if (dynamic.count(b"call i1 @operation(") != 1 or
+			not re.search(rb"(%\S+) = call i1 @operation\([^\n]+\s+br i1 \1,", dynamic)):
+		# Branch on the one saved result before the first cleanup effect.
+		sys.exit(f"native_conditional_defer: repeated or delayed operation: {dynamic!r}")
+	literal = body(b"literal")
+	if literal.count(b"br i1 ") != 2 or literal.count(b"ret i1 false") != 2 or literal.count(b"ret i1 true") != 1:
+		# Only the authored guard and conditional arm require branches.
+		sys.exit(f"native_conditional_defer: split literal return: {literal!r}")
+	shared = body(b"shared")
+	if (shared.count(b"ret i1 false") != 1 or b"ret i1 %a" not in shared or
+			shared.count(b"br i1 ") != 3):
+		# The completed arm cannot disable P4 or split a later direct return.
+		sys.exit(f"native_conditional_defer: unshared failure: {shared!r}")
+	ordinary = body(b"ordinary")
+	if b"br i1 " in ordinary or b"ret i1 %result" not in ordinary:
+		# An ordinary defer needs no outcome dispatch.
+		sys.exit(f"native_conditional_defer: split ordinary return: {ordinary!r}")
+
+
+def native_conditional_defer():
+	"""Verify selected exit calls, ownership obligations and selector diagnostics."""
+	driver = build / "xllc"
+	path = Path("tests/native/conditional_defer.xlls")
+	run_defer_trace(path)
+	check_boolean_defer()
 
 	doc = json.loads(subprocess.check_output([driver, "inspect", path, "--symbol", "@mixed", "--json"], timeout=15))
 	cleanup = doc["symbol"]["cleanup"]
@@ -6976,7 +7012,7 @@ def native_conditional_defer():
 		"declare void @read(i32)\ndeclare !i32 @f()\n")
 	for result_type, body, code, site in (
 		("void", "&defer(success) @read(1)", "invalid_defer_outcome", "(success)"),
-		("i1", "&defer(failure) @read(1)", "invalid_defer_outcome", "(failure)"),
+		("i32", "&defer(failure) @read(1)", "invalid_defer_outcome", "(failure)"),
 		("!void", "&defer() @read(1)", "invalid_defer_filter", "()"),
 		("!void", "&defer(always) @read(1)", "invalid_defer_filter", "(always)"),
 		("!void", "&defer(success)", "invalid_defer", "&defer"),
