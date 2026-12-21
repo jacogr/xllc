@@ -3780,6 +3780,24 @@ def native_contexts():
 		reject("&generic U\n&builtin destroy\ndeclare void @release(&ref %Box(U))\n"
 			+ "&generic T\n&impl %Destroy for %Box(T) { destroy = @release }\n", "duplicate_implementation")
 
+		# A bare implementation accepts an ordinary application but cannot erase a protected subtree.
+		touch = ("%Touch = &trait { void @touch(&ref Self) }\n&impl %Touch for %Box\n"
+			+ "declare void @box.touch(&ref %Box)\n&generic V: %Touch\n"
+			+ "; Forward the original writable address.\ndefine void @apply(&ref V ~v) {\n ~v.touch()\n &ret\n}\n")
+		destroy = ("&builtin destroy\ndeclare void @release(&ref %Box)\n"
+			+ "&generic V: %Destroy\ndeclare void @apply(&ref V)\n")
+		nested = (destroy + "&generic W\n%Outer = &type { p: ptr(W) }\n"
+			+ "&generic W: %Destroy\n&builtin destroy\ndeclare void @outer.drop(&ref %Outer(W))\n")
+		# Resolve explicit, derived and recursively captured implementations through the same access check.
+		for declarations, owner in ((touch, "%Box(E)"), (destroy, "%Box(E)"), (nested, "%Outer(%Box(E))")):
+			probe = declarations + f"; Request the receiver's implementation.\ndefine void @test(&ref {owner} ~b) {{\n @apply(&~b)\n &ret\n}}\n"
+			reject(probe.replace("(E)", "(ptr(&in i8))"), "invalid_reference_argument")
+			source.write_text(base + probe.replace("(E)", "(i32)"))
+			control = subprocess.check_output([driver, "expand", source], timeout=15)
+			subprocess.run([llvm / "llvm-as", "-o", work / "control.bc"], input=control, check=True, timeout=15)
+		# Access is checked after selection and never makes overlapping registrations disjoint.
+		reject(touch + "&impl %Touch for %Box(ptr(&in i8))\n", "duplicate_implementation")
+
 
 def native_traits():
 	"""Check ordered context arguments, adaptation, failures and explicit membership."""
