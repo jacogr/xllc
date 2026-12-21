@@ -55,7 +55,7 @@ define internal i1 @cleanup.register(&ref %FunctionEmitter ~work, %Span ~site, %
 	~entry: ptr(%Cleanup) = @arena.alloc(&~work.arena, 1, &sizeof(%Cleanup))
 	; The chain must outlive recursive arms and binding table growth.
 	&try icmp ne ptr ~entry, null
-	~entry[].owner = null
+	~entry[] = zeroinitializer
 	~entry[].parts = ~parts
 	~entry[].op = ~op
 	~entry[].bindings = ~work.bindings.len
@@ -64,7 +64,9 @@ define internal i1 @cleanup.register(&ref %FunctionEmitter ~work, %Span ~site, %
 	~entry[].next = ~work.cleanup
 	%body = ~work.body
 	~work.body = zeroinitializer
+	~work.registering = ~entry
 	%ok = @cleanup.emit(&~work, ~entry)
+	~work.registering = null
 	~entry[].first = ~work.body
 	~work.body = %body
 	~work.cleanup = ~entry

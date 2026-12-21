@@ -10,6 +10,7 @@
 &include "regions.xlls"
 &include "section.xlls"
 &include "type.xlls"
+&include "moves.xlls"
 
 ; A loop owns its two transfer targets for the lifetime of the body walk.
 ; Every visit, including continue, begins before the condition prerequisites.
@@ -29,6 +30,10 @@ define private i1 @loop.expand(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 	}
 	~targets: %Loop
 	~targets.cleanup = ~work.cleanup
+	; Breaks join the exit independently of ordinary body fallthrough.
+	&try @move.snapshot(&~work, &~targets.join)
+	; A literal true loop can reach its exit only through break.
+	@move.merge(~targets.join, &(xor i1 &(@str.equal(@span.bytes(~work.inputs.sources, ~condition), &s"true")), true), false)
 	~entry: %Str
 	; The preheader, continue and fallthrough edge share the same header.
 	&try @name.label(&~work, &~targets.header)
@@ -48,6 +53,13 @@ define private i1 @loop.expand(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 	&try @block.label(&~work, ~entry, ~op)
 	; Borrow the new targets until the body restores its bindings and region.
 	&try @control.scope(&~work, ~op, ~body, &~targets, &~test)
+	; Validate the implicit backedge only when the body falls through.
+	&if !~work.flow.block.terminated {
+		; An outer owner must be ready for the next header.
+		&try @move.backedge(&~work, ~targets.join, %site)
+	}
+	@move.merge(~targets.join, false, true)
+	@move.finish(&~work, ~targets.join, %site)
 	; An already terminated body needs no additional back edge.
 	&try @block.jump(&~work, ~targets.header, %site)
 	; Even a constant true test leaves an explicit block requiring termination.
@@ -63,6 +75,13 @@ define private i1 @loop.transfer(&ref %FunctionEmitter ~work, ptr(%Loop) ~loop, 
 	; A nullable borrowed pointer distinguishes the function root from a loop.
 	&if icmp eq ptr ~loop, null {
 		&ret @diagnostics.error(~work.inputs.diagnostics, ~op, &s"outside_loop", &s"loop transfer outside a loop", &s"use &break or &continue inside an enclosing &while body")
+	}
+	; Break contributes to the exit while continue repeats the header.
+	&if %exit {
+		@move.merge(~loop[].join, true, false)
+	} &else {
+		; Validate before the enclosing arm restores its snapshot.
+		&try @move.backedge(&~work, ~loop[].join, ~site)
 	}
 	; Both transfers leave this iteration but retain the outer registrations.
 	&try @cleanup.exit(&~work, ~loop[].cleanup)

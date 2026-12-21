@@ -141,7 +141,7 @@ typeArgs    = "<" type { "," type } [ "," ] ">"
 receiver    = (path | local) "." name
 call        = (global | receiver) [ typeArgs ] "(" [ argument { "," argument } [ "," ] ] ")"
 argument    = [ type ] (operand | [ "&try" ] call)
-rhs         = argument | instruction
+rhs         = argument | instruction | "&move" mutable
 condition   = [ "!" ] rhs | (local | [ "&own" ] mutable) "=" call
 propagate   = "&try" [ "!" ] rhs
 return      = "&ret" [ rhs ]
@@ -547,7 +547,20 @@ Use `&own ~resource: %Resource = zeroinitializer` to adopt a fresh mutable value
 
 A successful `&if ~r = @acquire()` or `&while ~r = @next()` binds the owner in the body. For an ordinary unowned result, use `&if &own ~r = @lookup()` to adopt it explicitly. Every successful iteration acquires and destroys one object. Failure and absence never activate cleanup. All structured exits follow the same reverse order as explicit defers.
 
-A concrete owner needs a registered `&builtin destroy` operation or an implementation of a trait carrying that role. A bare generic owner needs a corresponding bound such as `T: %Destroy`. Ordinary bindings of the same type retain their existing copy semantics. Borrow an owner with `&in` or `&ref` and update fields in place. Do not copy, replace or explicitly destroy a live owner. Owned SSA bindings, discarded owned results, moves and reinitialization are unsupported. Native LLVM calls remain responsible for their own resource contracts.
+A concrete owner needs a registered `&builtin destroy` operation or an implementation of a trait carrying that role. A bare generic owner needs a corresponding bound such as `T: %Destroy`. Ordinary bindings of the same type retain their existing copy semantics. Borrow an owner with `&in` or `&ref` and update fields in place. Do not copy, replace or explicitly destroy a live owner. Owned SSA bindings and discarded owned results are unsupported. Native LLVM calls remain responsible for their own resource contracts.
+
+Use `&move ~name` as a complete initializer or owning return value to transfer a whole local owner. The source becomes unavailable, including for field access and borrowing. A pending defer that needs the source prevents the move. Borrowed bindings, individual fields, indexed slots, dereferences and ordinary call arguments cannot transfer ownership.
+
+```llvm
+~first = @create(1)
+~second = &move ~first
+~first = &try @acquire(%ok, 2)
+&ret &move ~second
+```
+
+A moved binding can receive another owned result or move. Successful reinitialization restores the original cleanup position. On failure the source remains inactive and the destination still owns the transferred value. In this example failure destroys only `~second`, while success returns it and destroys the new `~first`.
+
+After a conditional, only arms reaching the continuation contribute to availability. A missing else contributes the unchanged state. If only some paths moved a binding, restore it on those paths before the join. A loop must preserve the availability of outer owners on every continue and fallthrough edge. Breaks contribute to the exit along with possible condition failure.
 
 ## Native branches and lexical regions
 

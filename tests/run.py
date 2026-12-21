@@ -4630,6 +4630,73 @@ def native_owned_bindings():
 			sys.exit(f"native_owned_bindings: {body}: {error}")
 
 
+def native_owner_moves():
+	"""Verify whole transfers, reachable joins and registration reuse."""
+	driver = build / "xllc"
+	path = Path("tests/native/owner_moves.xlls")
+	ir = subprocess.check_output([driver, "expand", path], timeout=15)
+	restore = ir.split(b"define internal i1 @restore(", 1)[1].split(b"\n}", 1)[0]
+	if restore.count(b"alloca i1") != 2 or restore.count(b"store i1 true") != 3:
+		# Three acquisitions share two registrations and two active flags.
+		sys.exit(f"native_owner_moves: unexpected flags: {restore!r}")
+	program = build / "owner-moves.bc"
+	optimized = build / "owner-moves-opt.bc"
+	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True, timeout=15)
+	subprocess.run([llvm / "opt", "-passes=default<O2>", program, "-o", optimized], check=True, timeout=15)
+	for binary in (program, optimized):
+		# Observe successful and failed acquisitions both before and after optimization.
+		result = subprocess.run([llvm / "lli", binary], timeout=15)
+		if result.returncode != 42:
+			# The fixture assigns each violated cleanup invariant its own exit code.
+			sys.exit(f"native_owner_moves: {binary} returned {result.returncode}")
+
+	source = build / "move-cases.xlls"
+	header = ("%R = &type { n: i32 }\n&builtin destroy\ndeclare void @drop(&ref %R)\n"
+		"declare &own %R @make()\ndeclare void @use(%R)\ndeclare void @read(i32)\ndeclare void @see(&in %R)\n")
+	move = "~b = &move ~a\n"
+	for body, code, site, prior in (
+		(move + "~c = &move ~a", "use_after_move", "~a", "&move ~a"),
+		(move + "@read(~a.n)", "use_after_move", "~a", "&move ~a"),
+		(move + "~a.n = 1", "use_after_move", "~a", "&move ~a"),
+		(move + "@see(&~a)", "use_after_move", "~a", "&move ~a"),
+		(move + "~a = zeroinitializer", "missing_acquisition", "zeroinitializer", None),
+		("~a = &move ~a", "live_owner_assignment", "~a", "~a"),
+		("~b = &move ~a.n", "invalid_move", "&move ~a.n", None),
+		("~b = &move ~a[0]", "invalid_move", "&move ~a[0]", None),
+		("~b = &move ~p[]", "invalid_move", "&move ~p[]", None),
+		("~b = &move ~borrow", "not_owner", "~borrow", None),
+		("&ref ~alias = &~a\n~b = &move ~alias", "not_owner", "~alias", None),
+		("~v: %R = zeroinitializer\n~v = &move ~a", "invalid_move_target", "&move ~a", None),
+		("%b = &move ~a", "invalid_move_target", "&move ~a", None),
+		("&ret &move ~a", "invalid_move_target", "&move ~a", None),
+		("@use(&move ~a)", "invalid_move", "&move ~a", None),
+		("&ref ~field = &~a.n\n&defer @read(~field)\n" + move, "deferred_move", "&move ~a", "~field"),
+		("&ref ~field = &~a.n\n" + move + "@read(~field)", "use_after_move", "~field", "&move ~a"),
+		("&ref ~f: i32 = ptr(i32) &~a.n\n&defer @read(~f)\n" + move, "deferred_move", "&move ~a", "~f"),
+		("&ref ~f: i32 = ptr(i32) &~a.n\n" + move + "@read(~f)", "use_after_move", "~f", "&move ~a"),
+		("&ref ~f: i32 = ptr &~a.n\n&defer @read(~f)\n" + move, "deferred_move", "&move ~a", "~f"),
+		("&ref ~f: i32 = ptr &~a.n\n" + move + "@read(~f)", "use_after_move", "~f", "&move ~a"),
+		("&defer @read(~a.n)\n" + move, "deferred_move", "&move ~a", "~a"),
+		("&defer @see(&~a)\n" + move, "deferred_move", "&move ~a", "~a"),
+		("&if %c { ~b = &move ~a }\n@read(~a.n)", "possibly_moved", "~a", "&move ~a"),
+		("&if %c { ~b = &move ~a }\n~a = @make()", "possibly_moved", "~a", "&move ~a"),
+		("&if %c { &ret } &else { ~b = &move ~a }\n@see(&~a)", "use_after_move", "~a", "&move ~a"),
+		("&while %c { ~b = &move ~a\n&break }\n@see(&~a)", "possibly_moved", "~a", "&move ~a"),
+		("&while %c { ~b = &move ~a\n&continue }", "loop_owner_state", "&continue", "~a"),
+	):
+		# Isolate each error so secondary diagnostics cannot satisfy the case.
+		source.write_text(header + "define void @test(i1 %c, &ref %R ~borrow) {\n~a = @make()\n" + body + "\n&ret\n}\n")
+		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+		error, = report(result, 1)["diagnostics"]
+		data = source.read_bytes()
+		if error["code"] != code or selected(data, error["location"]) != site or not error.get("help"):
+			# Report the offending body together with its actual source location.
+			sys.exit(f"native_owner_moves: {body}: {error}")
+		if prior and selected(data, error["related"]["location"]) != prior:
+			# A move or pending borrow must be actionable at both sites.
+			sys.exit(f"native_owner_moves: missing related location: {error}")
+
+
 def native_indirect():
 	"""Check independent snapshots and hidden outputs for fixed and erased callers."""
 	driver = build / "xllc"
@@ -7922,7 +7989,7 @@ def main():
 			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_defer, native_owned_bindings, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
+			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_defer, native_owned_bindings, native_owner_moves, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:

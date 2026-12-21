@@ -18,6 +18,7 @@
 %Value = &type { type: ptr(%Type), value: %Str }
 
 &include "path.xlls"
+&include "moves.xlls"
 
 ; Start a storage path at an active mutable binding.
 define internal i1 @storage.binding(&ref %FunctionEmitter ~work, %Span %site, &ref %Storage ~out) {
@@ -28,7 +29,7 @@ define internal i1 @storage.binding(&ref %FunctionEmitter ~work, %Span %site, &r
 		&ret @diagnostics.error(~work.inputs.diagnostics, %site, &s"unknown_binding", &s"mutable binding is not active", &s"declare the binding before using it, outside its own initializer")
 	}
 	~out = ~binding[].storage
-	&ret true
+	&ret @move.use(&~work, @owner.find(&~work, ~binding[].root), %site)
 }
 
 ; Reject known mismatches without inferring the result type of a raw opcode.

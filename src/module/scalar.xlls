@@ -30,6 +30,7 @@
 &include "type.xlls"
 &include "typed.xlls"
 &include "defaults.xlls"
+&include "moves.xlls"
 
 ; Keep only the boundaries needed to distinguish a destination from an operand.
 %Statement = &type {
@@ -144,6 +145,10 @@ define private i1 @value.expand(&ref %FunctionEmitter ~work, %Span %expr, ptr(%T
 	}
 	~annotation: ptr(%Type)
 	~operand: %Span
+	; Whole initializers and returns have already consumed valid moves.
+	&if @str.equal(@span.bytes(~parser.sources, ~parts.first[0]), &s"&move") {
+		&ret @diagnostics.error(~parser.diagnostics, %expr, &s"invalid_move", &s"cannot move into an ordinary operand", &s"move into an owning local or return an &own result")
+	}
 	; An explicit operand annotation is local to this use, even for an unknown SSA name.
 	&try @typed.split(&~work, &~parts, &~annotation, &~operand)
 	; A bare operand needs no recursive constraint.
@@ -431,7 +436,10 @@ define private i1 @scalar.reference(&ref %FunctionEmitter ~work, &ref %Statement
 		}
 	}
 	~target.address = ~address.value
-	&ret @bindings.add(&~work.bindings, ~work.inputs.diagnostics, %name, ~target, ~stmt.first)
+	%index = ~work.bindings.len
+	; Bind before retaining a reference to the potentially relocated table.
+	&try @bindings.add(&~work.bindings, ~work.inputs.diagnostics, %name, ~target, ~stmt.first)
+	&ret @move.borrow(&~work, ~stmt.rhs, &~work.bindings.data[%index])
 }
 
 ; Discover a fresh slot's type before allocating it. The ordinary initializer
@@ -453,6 +461,7 @@ define private i1 @scalar.infer(&ref %FunctionEmitter ~work, %Span %rhs, &ref pt
 ; Register a declaration only once its initializer has finished successfully.
 define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~stmt, &unpack %Str %name, i1 %annotated) {
 	~target: %Storage = zeroinitializer
+	~restore: ptr(%Owner) = null
 	~declare: i1 = %annotated
 	; Only a bare mutable name immediately followed by '=' can introduce a slot.
 	&if and i1 &(icmp eq i8 %name.data[0], '~'), &(icmp eq i64 ~stmt.second.start, ~stmt.equal.start) {
@@ -497,13 +506,27 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 		&if icmp eq i64 ~stmt.equal.end, 0 { &ret @emit.unsupported(~work.inputs.diagnostics, ~stmt.span) }
 		~lhs: %Span = ~stmt.first
 		~lhs.end = ~stmt.equal.start
-		; Capture an existing destination before touching any RHS operand.
-		&try @storage.resolve(&~work, ~lhs, zeroinitializer, &~target, true)
-		; A live owner cannot be replaced by an ordinary assignment.
+		; Only a direct write to the declaring name may restore a moved slot.
+		&if icmp eq i64 ~stmt.second.start, ~stmt.equal.start {
+			~restore = @move.binding(&~work, %name)
+		}
+		; A definitely moved destination needs no read of its old contents.
+		&if icmp ne ptr ~restore, null {
+			; A mixed join could still overwrite a live acquisition.
+			&if ~restore[].state.maybe { &ret @move.use(&~work, ~restore, ~stmt.first) }
+			~target = ~restore[].object
+			~work.acquisition = ~stmt.rhs
+		} &else {
+			; All other paths require a usable base before source evaluation.
+			&try @storage.resolve(&~work, ~lhs, zeroinitializer, &~target, true)
+		}
 		~owner: ptr(%Owner) = @owner.find(&~work, ~target.address)
-		; Field updates still have their own distinct addresses.
+		; Whole stores through aliases cannot replace the original owner.
 		&if icmp ne ptr ~owner, null {
-			&ret @flow.error(&~work, ~stmt.first, ~owner[].call.site, &s"owner established here", &s"live_owner_assignment", &s"cannot overwrite a live owner", &s"initialize a fresh binding or update individual fields")
+			; Only inactive registrations admit replacement.
+			&if icmp eq i64 ~owner[].state.site.end, 0 {
+				&ret @flow.error(&~work, ~stmt.first, ~owner[].call.site, &s"owner established here", &s"live_owner_assignment", &s"cannot overwrite a live owner", &s"initialize a fresh binding or update individual fields")
+			}
 		}
 		; Reject protected stores before either concrete or erased assignment.
 		&if ~target.readonly {
@@ -518,6 +541,8 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 			&ret @diagnostics.error(~work.inputs.diagnostics, ~stmt.first, &s"invalid_view_access", &s"cannot store an entire view", &s"select an element")
 		}
 	}
+	; An existing ordinary destination cannot adopt an implicit transfer.
+	&try @move.target(&~work, ~target.type, &(or i1 ~declare, &(icmp ne ptr ~restore, null)))
 	; Uninitialized declarations must not generate a store.
 	&if icmp ne i64 ~stmt.equal.end, 0 {
 		; Both paths evaluate the source before publishing a new binding.
@@ -534,6 +559,17 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 			; The final write remains at the original execution point.
 			&try @storage.store(&~work, &~target, ~value.value, ~stmt.span)
 		}
+	}
+	; Publish the transfer only once the destination has received its bytes.
+	&try @move.commit(&~work)
+	; Reuse the original cleanup order even inside nested scopes.
+	&if icmp ne ptr ~restore, null {
+		; Ordinary values do not carry a fresh obligation.
+		&if !~work.acquired {
+			&ret @diagnostics.error(~work.inputs.diagnostics, ~stmt.rhs, &s"missing_acquisition", &s"reinitialization requires an owned value", &s"acquire a fresh owned result or move another owner")
+		}
+		@region.enter(&~work, ~stmt.first)
+		&ret @owner.reactivate(&~work, ~restore, ~stmt.first)
 	}
 	; Assignment changes the object without replacing its binding.
 	&if !~declare { &ret true }
@@ -606,6 +642,11 @@ define private i1 @scalar.statement(&ref %FunctionEmitter ~work, &ref %Statement
 	&if icmp ne i64 ~stmt.rhs.end, 0 {
 		; The same call span drives inference, destination checks and emission.
 		&try @call.unwrap(&~work, &~stmt.rhs)
+		; References and SSA definitions cannot own a transferred value.
+		&if or i1 ~stmt.reference, &(icmp ne i8 %name.data[0], '~') {
+			; No type lookup is needed for an invalid destination.
+			&try @move.target(&~work, null, false)
+		}
 	}
 	; A leading mutable name must declare or update storage.
 	&if icmp eq i8 %name.data[0], '~' {
