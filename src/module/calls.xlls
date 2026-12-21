@@ -25,6 +25,9 @@
 &include "moves.xlls"
 &include "transfers.xlls"
 &include "lifetime.xlls"
+&include "diagnostics.xlls"
+&include "cleanup.xlls"
+&include "scalar.xlls"
 
 ; Report a use together with the original interface that constrains it.
 define internal i1 @call.error(&ref %FunctionEmitter ~work, %Span %site, %Span %decl, %Str %code, %Str %message, %Str %help) {

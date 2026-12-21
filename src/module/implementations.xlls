@@ -3,6 +3,9 @@
 
 &include "traits.xlls"
 &include "contexts.xlls"
+&include "builtins.xlls"
+&include "resolve.xlls"
+&include "diagnostics.xlls"
 
 ; Compare declared source types before considering any address-to-value adapter.
 define private i1 @impl.compatible(&ref %Impl ~impl, &ref %Function ~required, &ref %Function ~target) {

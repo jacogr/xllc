@@ -12,6 +12,7 @@
 &include "type.xlls"
 &include "moves.xlls"
 &include "transfers.xlls"
+&include "cleanup.xlls"
 
 ; A loop owns its two transfer targets for the lifetime of the body walk.
 ; Every visit, including continue, begins before the condition prerequisites.

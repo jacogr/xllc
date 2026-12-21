@@ -33,6 +33,8 @@
 &include "moves.xlls"
 &include "lifetime.xlls"
 &include "origins.xlls"
+&include "diagnostics.xlls"
+&include "emit.xlls"
 
 ; Keep only the boundaries needed to distinguish a destination from an operand.
 %Statement = &type {

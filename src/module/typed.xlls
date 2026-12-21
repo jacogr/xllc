@@ -9,6 +9,7 @@
 &include "functions.xlls"
 &include "literals.xlls"
 &include "type.xlls"
+&include "scalar.xlls"
 
 ; Qualified native pointers are direct operands while retaining their exact
 ; address space. Keep the general managed storage and inference rules unchanged.

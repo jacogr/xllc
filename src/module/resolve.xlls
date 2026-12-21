@@ -16,19 +16,7 @@
 &include "type.xlls"
 &include "typedef.xlls"
 &include "implementations.xlls"
-
-; Point at the later occurrence while keeping the first source site accessible.
-define internal i1 @resolve.conflict(&ref %Diagnostics ~items, %Span %later, %Span %first, %Str %code, %Str %message, %Str %help) {
-	~item: %Diagnostic = zeroinitializer
-	~item/primary = %later
-	~item/code = %code
-	~item/message = %message
-	~item/related = %first
-	~item/note = &s"first declaration here"
-	~item/help = %help
-	@diagnostics.add(&~items, &~item)
-	&ret false
-}
+&include "diagnostics.xlls"
 
 ; Reject ambiguous keys before any forward use can select a conflicting value.
 define private i1 @resolve.symbols(&ref %Diagnostics ~items, &ref %Symbols ~symbols) {

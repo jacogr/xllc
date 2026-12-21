@@ -16,6 +16,7 @@
 &include "type.xlls"
 &include "typed.xlls"
 &include "defaults.xlls"
+&include "scalar.xlls"
 
 ; Discover a direct result under the same depth limit as materialization.
 define private i1 @evidence.call(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, %Span %site, &ref %Value ~value, ptr(ptr(%Type)) %defaults) {

@@ -3,6 +3,7 @@
 
 &include "module.xlls"
 &include "functions.xlls"
+&include "diagnostics.xlls"
 
 ; Slot numbers follow declaration order, independent of override order.
 define internal i64 @trait.slot(&ref %Trait ~trait, %Str %name) {

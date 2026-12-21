@@ -6929,6 +6929,10 @@ def native_check():
 		for unit in ("lib/process", "assembler", "commands/forward", "commands/driver", "commands/usage"):
 			check(0, inputs=(Path(f"src/{unit}.xlls").resolve(),))
 
+		# Exercise field layouts, shared diagnostics and both recursive module families.
+		for unit in ("type", "contexts", "implementations", "aliases", "cleanup", "scalar", "path"):
+			check(0, inputs=(Path(f"src/module/{unit}.xlls").resolve(),))
+
 		# Recovery across functions must still produce one ordered document.
 		source.write_bytes(b"define i32 @one() {\n &ret ~unknown\n}\ndefine i32 @two() {\n &ret ~missing\n}\n")
 		doc = report(subprocess.run([driver, "check", source, "--json"], capture_output=True), 1)

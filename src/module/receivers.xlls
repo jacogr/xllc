@@ -15,6 +15,7 @@
 &include "resolve.xlls"
 &include "storage.xlls"
 &include "type.xlls"
+&include "scalar.xlls"
 
 ; Only a complete managed operand can introduce receiver syntax. A dotted
 ; native name without an argument group still denotes the entire SSA value.

@@ -25,11 +25,7 @@
 &include "type.xlls"
 &include "typedef.xlls"
 &include "origins.xlls"
-
-; Stop at the first unimplemented construct instead of publishing extended IR.
-define internal i1 @emit.unsupported(&ref %Diagnostics ~items, %Span %site) {
-	&ret @diagnostics.error(&~items, %site, &s"unsupported_extension", &s"native expansion does not yet support this extension", &s"use ordinary LLVM here or the bootstrap compiler for extended input")
-}
+&include "diagnostics.xlls"
 
 ; A local followed by brackets can be an LLVM label, a phi result type or
 ; an exception pad token. These lists belong to the instruction, not a path.
