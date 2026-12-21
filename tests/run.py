@@ -2718,7 +2718,7 @@ def native_inspect_type_refs():
 		root.write_bytes(b'&include "leaf.xlls"\n%Unused = &type { value: i32 }\n'
 			b'&generic T\ndefine internal void @take(ptr(T) %p) { &ret }\n'
 			b'define ptr(%Node) @sample(ptr(%Node) %arg, ptr(%Alias) %other, i32 %Node) {\n'
-			b'  ~x: ptr(%Node) = %arg\n  ~y: ptr(%Alias) = %other\n  @take<%Node>(%arg)\n'
+			b'  ~x: ptr(%Node) = %arg\n  ~y: ptr(%Alias) = %other\n  @take<%Node>(%arg)\n  @take(%arg)\n'
 			b'  %n = add i32 %Node, 1\n  &ret %arg\n}\n')
 
 		def check(name, expected):
