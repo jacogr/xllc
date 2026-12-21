@@ -25,7 +25,7 @@
 	body_candidate: i1, local_depth: i64, header_rewrite: i1, prologue: i1, split_body: i1,
 	layout_start: i64, layouts: ptr(%Layout), output: %Str, indirect: i1, abi: %Str,
 	linkage: %Str, result: %Type, args: ptr(%Parameter), count: i64,
-	variadic: i1, ordinary_abi: i1, eligible: i1, implementation: ptr(%Function)
+	variadic: i1, plain_signature: i1, ordinary_abi: i1, eligible: i1, implementation: ptr(%Function)
 }
 
 ; Report both a missing definition body and a misplaced managed opener.
@@ -347,7 +347,6 @@ define private i1 @function.arguments(&ref %Type.Parser ~parser, &ref %Function 
 		&if @str.equal(@span.bytes(~parser.sources, ~span), &s"...") {
 			~fn.layout_start = ~span.start
 			~fn.variadic = true
-			~fn.eligible = false
 			&continue
 		}
 		~fn.count = add i64 ~fn.count, 1
@@ -393,7 +392,9 @@ define internal i1 @function.collect(&ref %Type.Parser ~parser, &ref %Function ~
 	~scan: %Scanner = @scanner.init(~parser.sources, ~parser.diagnostics, @type.interior(~fn.parameters))
 	%ok = @function.arguments(&~parser, &~fn, &~scan)
 	@scanner.destroy(&~scan)
-	~fn.ordinary_abi = ~fn.eligible
+	; Native catalogues accept plain variadic declarations even without shorthand.
+	~fn.plain_signature = ~fn.eligible
+	~fn.ordinary_abi = and i1 ~fn.eligible, &(xor i1 ~fn.variadic, true)
 	~fn.eligible = and i1 ~fn.ordinary_abi, %named
 	&ret %ok
 }

@@ -991,6 +991,65 @@ def native_index():
 	run_example("native_index", 0, "tests/native", stderr=b"")
 
 
+def native_catalogue():
+	"""Verify isolated disk catalogues with both bootstrap and native collection."""
+	headers = str(Path("tests/fixtures/bindings").resolve()) + "/"
+	clang = shlex.split(os.environ.get("CLANG") or str(llvm / "clang"))
+	link = clang + shlex.split(os.environ.get("LDFLAGS", ""))
+	with tempfile.TemporaryDirectory(dir=build, prefix="catalogue ") as folder:
+		work = Path(folder).resolve()
+		src = work / "sub"
+		src.mkdir()
+		root = work / "root.xlls"
+		root.write_text('&include "sub/request.xlls"\n')
+		(src / "request.xlls").write_text('declare void @request()\n&include "../shared.ll"\n')
+		(work / "shared.ll").write_text("declare void @shared()\n")
+		(src / "b.xlls").write_text('&include "../shared.ll"\ndeclare i32 @factory()\n')
+		catalogue = src / "a.xlls"
+		valid = (
+			'&export @factory as @create\n&export @factory as @create\n'
+			'&include "b.xlls"\n&include "../shared.ll"\n&include "./a.xlls"\n'
+			'declare void @"a.b"()\n&export @a.b as @safe\n'
+			'declare void @left()\ndeclare void @right()\n'
+			'&export @left as @right\n&export @right as @left\n'
+		)
+		for label, compiler in (("bootstrap", [sys.executable, bootstrap]), ("native", [build / "xllc"])):
+			# Both front ends must preserve the catalogue implementation's source subset.
+			bc = work / (label + ".bc")
+			app = work / label
+			subprocess.run([*compiler, "build", "tests/native/catalogue.xlls", "-o", bc], check=True, timeout=30)
+			subprocess.run([*link, bc, "-o", app], check=True, timeout=30)
+			catalogue.write_text(valid)
+			subprocess.run([app, root, headers], check=True, timeout=10)
+			for source, code, location, related in (
+				("&export @missing as @local", "unknown_export", "1:9", None),
+				("&export @x as @bad.name", "invalid_export", "1:1", None),
+				("declare void @x()\n&export @x as @y\n&export @x as @z", "conflicting_export", "3:15", "2:15"),
+				('declare void @x()\n&export @x as @shared\n&include "../shared.ll"', "duplicate_export", None, "2:15"),
+				("declare void @x()\ndeclare void @x()", "duplicate_catalogue_declaration", "2:14", "1:14"),
+				("declare void @a.b()", "missing_export_alias", "1:14", None),
+				("define void @x() { ret void }", "invalid_catalogue_item", "1:1", None),
+				("declare void @x() { ret void }", "unsupported_catalogue_declaration", "1:1", None),
+				("declare internal void @x()", "unsupported_catalogue_declaration", "1:1", None),
+				("declare void @x(...) nounwind", "unsupported_catalogue_declaration", "1:1", None),
+				("@g = global i32 0", "invalid_catalogue_item", "1:1", None),
+				("ret void", "invalid_catalogue_item", "1:1", None),
+				("&import <stdio.h> as io", "invalid_catalogue_item", "1:1", None),
+				('&embed "missing"', "invalid_catalogue_item", "1:1", None),
+			):
+				# Use fresh processes so each failure sees a new immutable snapshot.
+				catalogue.write_text(source + "\n")
+				result = subprocess.run([app, root, headers], capture_output=True, text=True, timeout=10)
+				primary = f"{catalogue}:{location}" if location else f"{work / 'shared.ll'}:1:14"
+				expected = [primary, f"error[{code}]"]
+				if related:
+					# Both competing spellings must remain locatable across files.
+					expected.append(f"{catalogue}:{related}")
+				if result.returncode != 1 or any(part not in result.stderr for part in expected):
+					# A crash or incidental lookup failure must never satisfy a rejection.
+					sys.exit(f"native_catalogue: {label} expected {expected} for {source!r}, got {result}")
+
+
 def native_c_bindings():
 	"""Check disk-backed C declarations independently and through each host compiler."""
 	root = Path("tests/fixtures/bindings").resolve()
@@ -5838,7 +5897,7 @@ def main():
 		generic_reserve, generic_locals, generic_receivers, generic_storage, erased_errors, generic_collections,
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
-			constants, constants_errors, native_cli, native_c_bindings, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
+			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
 			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_indirect, native_receivers, native_typed_operands, native_inferred_bindings, native_nested_inference, native_allocation,
