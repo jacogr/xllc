@@ -33,6 +33,7 @@ The [native driver](driver.md) builds verified bitcode, LLVM text, assembly, obj
 | `xllc inspect input.xlls` | List constants, enums, types, fields, source globals, functions and external declarations from the declaration scan |
 | `xllc check input.xlls --json` | Emit a machine-readable diagnostic report and retain the normal exit status |
 | `xllc inspect input.xlls --json` | Emit the declaration inventory with source locations |
+| `xllc inspect input.xlls --usage [--json]` | Resolve bodies and report explicit cross-file uses without running LLVM |
 
 Provide `--help` and `--version` on the native driver. Keep stdout suitable for pipelines, send human diagnostics to stderr and return zero only on success. A JSON command writes one JSON document to stdout without progress messages. Preserve source order. See the [inspection JSON schema](#inspection-json). Use the same [diagnostic codes](#diagnostic-codes) in both formats.
 
@@ -95,6 +96,18 @@ The common fields are `success` (boolean) and `diagnostics` (ordered array, empt
 Every range is a pair of zero-based byte offsets `[start, end]` in the original file. The start is inclusive and the end exclusive. Equal offsets select a cursor. Index the source bytes before decoding. The writer replaces malformed UTF-8 with U+FFFD in JSON strings without changing any offsets.
 
 Each diagnostic has a stable [code](#diagnostic-codes), a human-readable `message` and a [data object](#structured-diagnostic-data) with string or signed integer facts. Empty data is `{}`. Only incomplete data adds `data_truncated: true`. Optional `help` gives a correction. A located diagnostic includes a `location` object with `path`, `line`, `column` and `range`. Line and byte column are one-based at the range start. LF starts a new line and CR occupies a byte on the previous line. An optional `related` object carries its own `message` and `location`, possibly in a different file. These locations stand alone without a source inventory. An unreadable root or usage error omits `location`.
+
+### Explicit cross-file uses
+
+Run `xllc inspect src/xllc.xlls --usage --json` on a whole module. Omit `--json` for text. This mode runs the compiler’s second pass, discards generated sections and invokes no assembler or linker. A malformed body can therefore fail usage inspection while ordinary inspection still lists its interface.
+
+On success the additional `usage` array groups observations by requesting `source`, authored `candidate`, optional enum member and provenance `kind`. Each group retains the earliest half-open byte `range` in the requester. The target’s `name`, `target_source` and `target_range` identify its original declaration or member. When present, `declaration` indexes `declarations` and `member` indexes that declaration’s members. A namespace provider can share another occurrence’s LLVM definition and have no separate declaration row. Its candidate ID still identifies the selected contract within this compilation.
+
+For ordinary globals and receiver operations with several declarations, the audit prefers a declaration in the requesting file, then the first visible included occurrence. If neither exists, it retains the first ordinary occurrence to report an inaccessible use. Provider-only declarations require an explicit registration.
+
+Kinds are `direct` for an immediate include, `transitive` for a longer include path, `namespace` for a qualified use and `inaccessible` for a currently resolved spelling outside the visibility row. Inaccessible rows give a `reason` of `private` or `missing_dependency`. This is an observation only. Explicit selection lists await binding support.
+
+Coverage includes explicit resolved named types, ordinary receiver operations, globals and symbolic literals in collected declarations. Ambiguous native percent names, opaque raw gaps, inferred types, generated adapters and implicit behaviour dependencies are outside this audit. An empty array records no observed explicit uses. Includes may still expose names to other files, and imports can supply behaviour.
 
 ### Direct edges
 

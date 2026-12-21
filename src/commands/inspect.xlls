@@ -16,7 +16,7 @@
 &include "../source/span.xlls"
 
 ; Every row starts at its own original source site, including included members.
-define private i1 @inspect.position(&ref %Buffer ~out, &ref %Sources ~files, %Span ~site, i1 %nested) {
+define internal i1 @inspect.position(&ref %Buffer ~out, &ref %Sources ~files, %Span ~site, i1 %nested) {
 	; Indent children independently of their physical source indentation.
 	&if %nested {
 		; Keep the path and both coordinates together for editor navigation.

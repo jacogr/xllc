@@ -2449,6 +2449,108 @@ def native_resolve():
 			sys.exit(f"native_resolve: unexpected conflict for {second!r}: {result}")
 
 
+def native_inspect_usage():
+	"""Audit explicit cross-file uses with the real emitter and no external tools."""
+	driver = build / "xllc"
+	env = {**os.environ, "PATH": str(build / "no-tools"), "LLVM_BIN": str(build / "no-tools")}
+	with tempfile.TemporaryDirectory(dir=build) as directory:
+		base = Path(directory).resolve()
+		root, mid, leaf, peer, api = [base / name for name in ("root.xlls", "mid.xlls", "leaf.xlls", "peer.xlls", "api.ll")]
+		root.write_bytes(('; 雪\r\nsource_filename = "usage"\n&include "mid.xlls"\n&include "peer.xlls"\n'
+			'@x = global i32 &Code::Next\n@more = global i32 &Code::First\n'
+			'@z = global ptr @"remote"\n@local = global ptr @z\n@indirect = global ptr @direct\n'
+			'declare void @open()\n@callback = global ptr api::@open\n&import "api.ll" as api\n'
+			'@early = global ptr @cell.read\n%Touch = &trait { void @touch(&ref Self) }\n'
+			'define i32 @read(%Cell %v) {\n  &ret %v.read()\n}\n'
+			'define i32 @raw(i32 %cell.read) {\n  %sum = add i32 %cell.read, &Code::Next\n  ret i32 %sum\n}\n'
+			'@text = constant [8 x i8] c"@sibling" ; @hidden\n').encode())
+		mid.write_text('&include "leaf.xlls"\ndeclare void @direct()\n@link = global ptr @sibling\n'
+			'@also = global ptr @hidden\ndefine i32 @via(%Cell %v) {\n  &ret %v.read()\n}\n')
+		leaf.write_text('&enum Code { First, Next }\n%Cell = &type { value: i32 }\n%cell.read = type opaque\n'
+			'declare void @remote()\ndefine i32 @cell.read(%Cell %cell) {\n  %v = extractvalue %Cell %cell, 0\n  ret i32 %v\n}\n')
+		peer.write_text('declare void @sibling()\ndeclare void @touch()\n@hidden = private global i8 0\n')
+		api.write_text('declare void @open()\n')
+		args = [driver, "inspect", root, "--usage"]
+		text = subprocess.check_output(args, env=env, timeout=15)
+		machine = subprocess.run([*args, "--json"], env=env, capture_output=True, timeout=15)
+		doc = report(machine, 0)
+		if (text != subprocess.check_output(args, env=env, timeout=15) or
+				machine.stdout != subprocess.check_output([*args, "--json"], env=env, timeout=15)):
+			# Hash storage and replay order must not affect either projection.
+			sys.exit("native_inspect_usage: unstable report")
+		rows = doc.pop("usage")
+		if doc != inspect_json(root):
+			# Running pass two must preserve the shallow inventory.
+			sys.exit("native_inspect_usage: changed shallow inventory")
+		files = list(map(Path, doc["sources"]))
+		actual = []
+		for row in rows:
+			# Navigate using only original bytes and public declaration positions.
+			source, target = files[row["source"]], files[row["target_source"]]
+			site = selected(source.read_bytes(), row)
+			name = selected(target.read_bytes(), row, "target_range")
+			actual.append((source, site, target, name, row.get("reason", row["kind"])))
+			if row["kind"] == "namespace":
+				# The provider shares an ordinary LLVM owner, but keeps its own candidate.
+				if "declaration" in row or row["candidate"] < len(doc["declarations"]):
+					# A reused prototype cannot masquerade as an ordinary output row.
+					sys.exit(f"native_inspect_usage: lost authored prototype {row}")
+			else:
+				# Resolve an individual enum member through its owner.
+				item = doc["declarations"][row["declaration"]]
+				if "member" in row:
+					# Members inherit the declaration's source.
+					item = item["members"][row["member"]]
+				if item["name_range"] != row["target_range"]:
+					# Raw gaps in the module cannot count as public declarations.
+					sys.exit(f"native_inspect_usage: target mismatch {row}")
+			if row["range"][0] != source.read_bytes().index(site.encode()):
+				# The earlier address beats a later receiver observation for the same target.
+				sys.exit(f"native_inspect_usage: wrong first site {row}")
+		expected = [
+			(root, "%Cell", leaf, "%Cell", "transitive"), (root, "@cell.read", leaf, "@cell.read", "transitive"),
+			(mid, "%Cell", leaf, "%Cell", "direct"), (mid, "read", leaf, "@cell.read", "direct"),
+			(mid, "@sibling", peer, "@sibling", "missing_dependency"), (mid, "@hidden", peer, "@hidden", "private"),
+			(root, "&Code::Next", leaf, "Next", "transitive"), (root, "&Code::First", leaf, "First", "transitive"),
+			(root, '@"remote"', leaf, "@remote", "transitive"), (root, "@direct", mid, "@direct", "direct"),
+			(root, "api::@open", api, "@open", "namespace"),
+		]
+		if sorted(actual) != sorted(expected) or text.count(b"  use ") != len(expected) or b"use inaccessible @hidden (private)" not in text:
+			# Exclude dotted SSA names, genuine locals, comment text and quoted bytes.
+			sys.exit(f"native_inspect_usage: unexpected rows {actual} {text}")
+		root.write_text('define void @main() { invalid &Missing }\n')
+		inspect_json(root)
+		error = report(subprocess.run([*args, "--json"], env=env, capture_output=True, timeout=15), 1)
+		if set(error) != {"success", "diagnostics"} or error["diagnostics"][0]["code"] != "unknown_symbolic_literal":
+			# Shallow inspection succeeds while body resolution suppresses every inventory.
+			sys.exit(f"native_inspect_usage: incomplete body {error}")
+		root.write_text('declare void @local()\n')
+		if json.loads(subprocess.check_output([*args, "--json"], env=env, timeout=15))["usage"]:
+			# An empty observation set is still a complete usage report.
+			sys.exit("native_inspect_usage: unexpected local usage")
+
+		# Same-name declarations can precede their requester's own or included prototype.
+		peer.write_text('declare void @f()\ndeclare void @dup()\ndeclare void @chosen()\n'
+			'declare i32 @cell.read(%Cell)\ndeclare i32 @cell.peek(%Cell)\ndeclare void @only()\n')
+		leaf.write_text('declare void @chosen()\ndeclare i32 @cell.peek(%Cell)\n')
+		mid.write_text('&include "leaf.xlls"\n%Cell = &type { value: i32 }\n'
+			'define void @f() { ret void }\ndeclare void @dup()\ndeclare i32 @cell.read(%Cell)\n'
+			'@cb = global ptr @f\n@again = global ptr @dup\n@chosen_ptr = global ptr @chosen\n'
+			'@outside = global ptr @only\n@bare = global ptr @open\n&import "api.ll" as api\n'
+			'define i32 @get(%Cell %v) {\n  &ret %v.read()\n}\n'
+			'define i32 @peek(%Cell %v) {\n  &ret %v.peek()\n}\n')
+		for order in ((peer, mid), (mid, peer)):
+			# Keep both the selected site and the inaccessible fallback independent of traversal.
+			root.write_text("".join(f'&include "{path.name}"\n' for path in order))
+			graph = report(subprocess.run([*args, "--json"], env=env, capture_output=True, timeout=15), 0)
+			files = list(map(Path, graph["sources"]))
+			found = sorted((selected(mid.read_bytes(), row), files[row["target_source"]], row["kind"])
+				for row in graph["usage"] if files[row["source"]] == mid)
+			if found != [("@chosen", leaf, "direct"), ("@only", peer, "inaccessible"), ("peek", leaf, "direct")]:
+				# Local definitions, repeated local prototypes and provider-only names stay out.
+				sys.exit(f"native_inspect_usage: wrong authored candidates for {order}: {found}")
+
+
 def native_inspect():
 	"""Run only the native executable with no LLVM tools on the search path."""
 	driver = build / "xllc"
@@ -8893,7 +8995,7 @@ def main():
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
 			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_bitrows, native_index, native_edges, native_include, native_module,
-			native_types, native_functions, native_candidates, native_visibility, native_external_views, native_physical, native_resolve, native_inspect, native_inspect_json, native_expand,
+			native_types, native_functions, native_candidates, native_visibility, native_external_views, native_physical, native_resolve, native_inspect, native_inspect_usage, native_inspect_json, native_expand,
 			native_expand_module, native_record_order, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_defer, native_owned_bindings, native_owner_moves, native_owner_parameters, native_owner_slots, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.

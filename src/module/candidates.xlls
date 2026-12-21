@@ -13,6 +13,29 @@ define internal ptr(%Decl) @candidate.origin(&ref %Module ~module, i64 %id) {
 	&ret %origin
 }
 
+; Attribute an ordinary use independently of the physical LLVM owner. Local
+; declarations win even when a sibling was collected before this requester.
+define internal i64 @candidate.usage(&ref %Module ~module, i32 %source, i64 %head) {
+	%ordinary = sub i64 ~module/len, ~module/imported
+	; A missing name or provider-only head cannot supply ordinary provenance.
+	&if icmp uge i64 %head, %ordinary { &ret -1 }
+	~included: i64 = -1
+	~id: i64 = %head
+	; Every ordinary occurrence precedes any provider-only suffix of the chain.
+	&while icmp ult i64 ~id, %ordinary {
+		; Prefer the requester's own prototype or definition over all includes.
+		&if icmp eq i32 ~module/data[~id]/full/file, %source { &ret ~id }
+		; Save the first eligible include but keep looking for a local occurrence.
+		&if icmp eq i64 ~included, -1 {
+			; The audit borrows the frozen visibility rows for the second pass.
+			&if @bitrows.test(~module/usage/visible, &(zext i32 %source to i64), ~id) { ~included = ~id }
+		}
+		~id = ~module/candidates/data[~id]/next
+	}
+	; Keep a real sibling use observable when no accessible occurrence exists.
+	&ret select i1 &(icmp eq i64 ~included, -1), i64 %head, i64 ~included
+}
+
 ; Each head tracks its tail so arbitrarily many prototypes append in order.
 define private i1 @candidate.append(&ref %Candidates ~rows, i64 %head, ptr(%Decl) %origin) {
 	%id = ~rows/len

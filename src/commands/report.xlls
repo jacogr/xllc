@@ -7,6 +7,7 @@
 &include "../lib/json.xlls"
 &include "inspect.xlls"
 &include "inspect_json.xlls"
+&include "inspect_usage.xlls"
 
 ; Both commands publish the same outcome, including usage and unlocated errors.
 define private i1 @report.json(&ref %Json ~out, &ref %Context ~ctx, i1 %success, i1 %inventory) {
@@ -17,10 +18,12 @@ define private i1 @report.json(&ref %Json ~out, &ref %Context ~ctx, i1 %success,
 	; Verification and failed inspection have no inventory.
 	&if and i1 %success, %inventory {
 		%start = @system.monotonic_ns(~ctx/timing/clock)
-		%rendered = @inspect.json(&~out, &~ctx)
+		~rendered: i1 = @inspect.json(&~out, &~ctx)
+		; Optional usage follows the complete source inventory.
+		&if ~rendered { ~rendered = @usage.json(&~out, &~ctx) }
 		@timing.stop(~ctx/timing/clock, %start, &~ctx/timing/inspect)
 		; Never publish partial declarations after an allocation failure.
-		&try %rendered
+		&try ~rendered
 	}
 	; Complete the document before publishing any bytes.
 	&try @json.end_object(&~out)
@@ -55,6 +58,8 @@ define internal i1 @report.output(&ref %Context ~ctx, i1 %json, i1 %success, i1 
 		~rendered = @inspect.text(&~out, &~ctx/sources, &~ctx/module)
 		; Append import provenance only after a complete declaration inventory.
 		&if ~rendered { ~rendered = @inspect.imports(&~out, &~ctx) }
+		; Usage is omitted on shallow inspection.
+		&if ~rendered { ~rendered = @usage.text(&~out, &~ctx) }
 		@timing.stop(~ctx/timing/clock, %start, &~ctx/timing/inspect)
 		; Never write a partially formatted inventory.
 		&if ~rendered { ~ok = @file.write_all(1, @buffer.view(&~out)) }

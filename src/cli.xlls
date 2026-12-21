@@ -20,7 +20,7 @@ define private i32 @cli.usage(&ref %Context ~ctx, %Str %code, %Str %reason) {
 	~item/unlocated = true
 	~item/code = %code
 	~item/message = %reason
-	~item/help = &s"Usage: xllc inspect input.xlls [--json] | expand input.xlls [-o output.ll] | build input.xlls [-o PATH] [--emit=KIND] [-OLEVEL] [--verbose] [--save-temps] [--depfile PATH] | check input.xlls [--json] | --help | --version (source commands accept --stats and --report PATH)"
+	~item/help = &s"Usage: xllc inspect input.xlls [--usage] [--json] | expand input.xlls [-o output.ll] | build input.xlls [-o PATH] [--emit=KIND] [-OLEVEL] [--verbose] [--save-temps] [--depfile PATH] | check input.xlls [--json] | --help | --version (source commands accept --stats and --report PATH)"
 	@diagnostics.add(&~ctx/diagnostics, &~item)
 	&ret &Status.Usage
 }
@@ -80,7 +80,7 @@ define private i32 @cli.dispatch(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) 
 		; Remove only the final format flag before checking input arity.
 		&if %json { ~count = %last }
 		~status: i32
-		; Only verification runs the mapped emitter and assembler.
+		; Only verification invokes the assembler.
 		&if %check {
 			~status = @cli.prepare(&~ctx, ~count, %argv, &s"check expects one input file", &s"unknown check option")
 			; Keep preparation and usage errors intact for either renderer.
@@ -89,8 +89,21 @@ define private i32 @cli.dispatch(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) 
 				&if !@verify.module(&~ctx, null) { ~status = &Status.Failure }
 			}
 		} &else {
-			; Inspection stops at the resolved interfaces.
+			; Enable observation before interface resolution, only for the trailing flag.
+			&if icmp eq i32 ~count, 4 {
+				; Keep the input positional and the optional JSON flag last.
+				&if icmp eq i32 &(@strcmp(%argv[3], &"--usage")), 0 {
+					~ctx/module/usage/arena = &~ctx/arena
+					~count = 3
+				}
+			}
+			; Ordinary inspection stops at the resolved interfaces.
 			~status = @cli.prepare(&~ctx, ~count, %argv, &s"inspect expects one input file", &s"unknown inspect option")
+			; Usage inspection additionally resolves bodies without invoking LLVM.
+			&if and i1 &(icmp eq i32 ~status, &Status.Success), &(icmp ne ptr ~ctx/module/usage/arena, null) {
+				; A failed body must not expose a partial inventory.
+				&if !@inspect.usage(&~ctx) { ~status = &Status.Failure }
+			}
 		}
 		%success = icmp eq i32 ~status, &Status.Success
 		%written = @report.output(&~ctx, %json, %success, %inspect)
@@ -104,7 +117,7 @@ define private i32 @cli.dispatch(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) 
 	&if icmp ne i32 %argc, 2 { &ret @cli.usage(&~ctx, &s"unexpected_arguments", &s"unexpected arguments") }
 	; Advertise only commands that this executable can already perform.
 	&if icmp eq i32 &(@strcmp(%option, &"--help")), 0 {
-		@puts(&"Usage: xllc inspect input.xlls [--json] | expand input.xlls [-o output.ll] | build input.xlls [-o PATH] [--emit=KIND] [-OLEVEL] [--verbose] [--save-temps] [--depfile PATH] | check input.xlls [--json] | --help | --version (source commands accept --stats and --report PATH)\0A  inspect input.xlls [--json]       List source interfaces\0A  expand input.xlls [-o output.ll]  Write LLVM IR to stdout or a file\0A  build input.xlls -o output.bc     Write verified bitcode\0A  --emit=bc|ll|asm|obj|exe          Select output (default exe)\0A  --link-input PATH | -Ldir | -lname  Add ordered executable link inputs\0A  -O0|-O1|-O2|-O3|-Os|-Oz          Select optimization (default -O0)\0A  check input.xlls [--json]         Verify through LLVM\0A  --clang-arg=ARG | --link-arg=ARG  Forward one argument to the selected phase\0A  --verbose                         Print invocation JSON lines to stderr\0A  --save-temps                      Keep artifacts, build.json and tool stderr\0A  --depfile PATH                    Write Make dependencies for build\0A  --report PATH                     Write a versioned JSON report\0A  --stats                           Print timings and counters to stderr\0A  --help                            Show this help\0A  --version                         Show the compiler version")
+		@puts(&"Usage: xllc inspect input.xlls [--usage] [--json] | expand input.xlls [-o output.ll] | build input.xlls [-o PATH] [--emit=KIND] [-OLEVEL] [--verbose] [--save-temps] [--depfile PATH] | check input.xlls [--json] | --help | --version (source commands accept --stats and --report PATH)\0A  inspect input.xlls [--usage] [--json]  List interfaces and optional explicit uses\0A  expand input.xlls [-o output.ll]  Write LLVM IR to stdout or a file\0A  build input.xlls -o output.bc     Write verified bitcode\0A  --emit=bc|ll|asm|obj|exe          Select output (default exe)\0A  --link-input PATH | -Ldir | -lname  Add ordered executable link inputs\0A  -O0|-O1|-O2|-O3|-Os|-Oz          Select optimization (default -O0)\0A  check input.xlls [--json]         Verify through LLVM\0A  --clang-arg=ARG | --link-arg=ARG  Forward one argument to the selected phase\0A  --verbose                         Print invocation JSON lines to stderr\0A  --save-temps                      Keep artifacts, build.json and tool stderr\0A  --depfile PATH                    Write Make dependencies for build\0A  --report PATH                     Write a versioned JSON report\0A  --stats                           Print timings and counters to stderr\0A  --help                            Show this help\0A  --version                         Show the compiler version")
 		&ret &Status.Success
 	}
 	; Keep the version on one line for scripts that capture stdout.

@@ -1,0 +1,52 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../lib/arena.xlls"
+&include "../lib/array.xlls"
+&include "../lib/bitrows.xlls"
+&include "../lib/index.xlls"
+&include "../source/span.xlls"
+
+; All key bytes are initialized. A symbol ID distinguishes individual members.
+; Namespace and ordinary uses of the same target have separate provenance.
+%UsageKey = &type { source: i64, candidate: i64, symbol: i64, qualified: i64 }
+%UsageRow = &type { key: ptr(%UsageKey), site: %Span }
+%Usage = &type {
+	arena: ptr(%Arena), visible: ptr(%BitRows), keys: %Index, data: ptr(%UsageRow), len: i64, cap: i64, inventory: ptr(i64)
+}
+
+; Combine resolution and replay in stable observation order, keeping the earliest site.
+define internal i1 @usage.record(&ref %Usage ~uses, %Span %site, i64 %candidate, i64 %symbol, i1 %qualified) {
+	~key: %UsageKey
+	~key/source = zext i32 %site/file to i64
+	~key/candidate = %candidate
+	~key/symbol = %symbol
+	~key/qualified = zext i1 %qualified to i64
+	~bytes: %Str
+	&ref ~first: i8 = &~key
+	~bytes/data = &~first
+	~bytes/len = &sizeof(%UsageKey)
+	%id = @index.find(&~uses/keys, ~bytes)
+	; Semantic analysis may visit a later use before replaying an earlier one.
+	&if icmp ne i64 %id, -1 {
+		; Compare original offsets only within one physical requester.
+		&if icmp ult i64 %site/start, ~uses/data[%id]/site/start { ~uses/data[%id]/site = %site }
+		&ret true
+	}
+	&ref ~data: ptr = &~uses/data
+	; Reserve the ordered slot before publishing its ID.
+	&try @array.reserve(&~data, &~uses/cap, ~uses/len, 1, &sizeof(%UsageRow))
+	~saved: ptr(%UsageKey) = @arena.alloc(~uses/arena, 1, &sizeof(%UsageKey))
+	; The index borrows its key beyond worker teardown and array growth.
+	&try icmp ne ptr ~saved, null
+	~saved[] = ~key
+	&ref ~stored: i8 = ~saved
+	~bytes/data = &~stored
+	~previous: i64
+	; Only a new group consumes an inventory slot.
+	&try @index.insert(&~uses/keys, ~bytes, ~uses/len, &~previous)
+	~uses/data[~uses/len]/key = ~saved
+	~uses/data[~uses/len]/site = %site
+	~uses/len = add i64 ~uses/len, 1
+	&ret true
+}

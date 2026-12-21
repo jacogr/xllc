@@ -11,6 +11,7 @@
 &include "globals.xlls"
 &include "lexical.xlls"
 &include "typedef.xlls"
+&include "usage.xlls"
 
 ; IDs, not pointers into the growable declaration array, link stable records.
 ; Count bounds the statistics table and is never stored as a declaration kind.
@@ -51,7 +52,7 @@
 %Candidate = &type { origin: ptr(%Decl), next: i64, tail: i64, owner: i64, emission: i64 }
 %Candidates = &type { data: ptr(%Candidate), len: i64, cap: i64 }
 %Module = &type {
-	candidates: %Candidates, physical: %Index,
+	usage: %Usage, candidates: %Candidates, physical: %Index,
 	data: ptr(%Decl), len: i64, cap: i64, names: %Index,
 	implementations: ptr(%Impl), destroyers: ptr(%Function), qualified: %Index, imported: i64, requests: %Index, inline_count: i64, symbols: %Symbols, global_depth: i64, resolved: i1
 }
@@ -273,6 +274,8 @@ define internal i1 @module.add(&ref %Module ~module, &ref %Arena ~arena, i32 %ki
 
 ; Release indexes before their borrowed source and arena keys expire.
 define internal void @module.destroy(&ref %Module ~module) {
+	@index.destroy(&~module/usage/keys)
+	@free(~module/usage/data)
 	@index.destroy(&~module/qualified)
 	@index.destroy(&~module/requests)
 	@index.destroy(&~module/physical)
