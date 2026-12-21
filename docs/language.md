@@ -126,7 +126,9 @@ unpack      = "&unpack" [ namedType ] local
 declaration = mutable (":" type [ "=" rhs ] | "=" rhs)
 reference   = "&ref" mutable [ ":" type ] "=" operand
 ssaDef      = local [ ":" type ] "=" (instruction | [ type ] (call | path | address | size | nested))
-size        = ("&sizeof" | "&alignof") "(" type ")"
+size        = ("&sizeof" | "&alignof" | "&len") "(" (type | queryValue) ")"
+localType   = "&typeof" "(" queryValue ")"
+queryValue  = local | path | address | literal | constantUse
 nested      = "&(" (instruction | call) ")"
 assignment  = storage "=" rhs
 access      = "." name | "[" "]" | "[" [integerType] operand "]"
@@ -276,9 +278,28 @@ declare ptr @malloc(i64)
 
 Here the allocator returns generic storage. The annotated call result refines `ptr`. Only the local reference explicitly reinterprets the bytes as words. A direct assignment of `%bytes` to `ptr(i32)` would fail. An opaque allocator result without the annotation cannot be indexed directly.
 
+### Local type and length queries
+
+In a function body, `&typeof(value)` supplies the resolved source type of an annotated SSA value, storage path, address or known literal. Use it in local declarations, references, SSA annotations, nested types and explicit type arguments. It preserves generic identity and pointer annotations. A new slot has its own storage and initialization.
+
+Layout and length queries accept a type or a value in a function. For a bare `%Name`, a named type takes precedence. Write `&typeof(%Name)` to select the SSA value explicitly. Outside a function, supply a type.
+
+```llvm
+; Query a field and its elements without reading the pointer or the index.
+~matrix: ptr([3 x [4 x i16]])
+~index: i32
+~rows = &len(~matrix[])
+~columns = &len(~matrix[][~index])
+~cell: &typeof(~matrix[][~index][0])
+```
+
+`&len` yields the outer fixed array count as `i64`, here 3 and 4 respectively. Dereference a pointer to an array explicitly with `[]`. Views, pointers, materialized slices and bare generic variables have no fixed count. Read an explicit length field for a slice.
+
+Queries check names and index types without reading storage or evaluating the operand. Calls and nested instructions, including those in indices, require a separate binding. Native opcodes supply no inferred annotations.
+
 ### Allocation size
 
-For a fixed type, `&sizeof(T)` gives the allocation stride in bytes, including ABI padding. `&alignof(T)` gives its ABI alignment in bytes. Both produce `i64` LLVM constant expressions in operand positions. Accept a fixed-size type, lower its annotations and leave layout to LLVM. `&sizeof(ptr(%Node))` measures a pointer. No value operands, unbounded arrays, unsized types or scalable types. Reject known unsupported forms and leave opaque native type validity to LLVM.
+For a fixed type, `&sizeof(T)` gives the allocation stride in bytes, including ABI padding. `&alignof(T)` gives its ABI alignment in bytes. Both produce `i64` LLVM constant expressions in operand positions. Accept a fixed-size type, lower its annotations and leave layout to LLVM. `&sizeof(ptr(%Node))` measures a pointer. A value operand uses its source type. Unbounded arrays, unsized types and scalable types have no fixed layout. Reject known unsupported forms and leave opaque native type validity to LLVM.
 
 ```llvm
 @node_size = constant i64 &sizeof(%Node)

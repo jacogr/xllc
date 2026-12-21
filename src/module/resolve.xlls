@@ -113,6 +113,9 @@ define private i1 @resolve.application(&ref %Type.Parser ~parser, &ref %Module ~
 ; Resolve a final occurrence bottom up. Named edges terminate at stable records,
 ; so mutually recursive definitions never recursively visit each other's fields.
 define internal i1 @resolve.type(&ref %Type.Parser ~parser, &ref %Module ~module, &ref %Type ~typ) {
+	; Local queries already point to resolved types. Never resolve a borrowed
+	; subtree again in the scope of its new use.
+	&if icmp ne ptr ~typ.canonical, null { &ret true }
 	; A bound variable has no independent LLVM spelling.
 	&if @type.runtime_sized(&~typ) { &ret true }
 	; Both native and managed names have a definition identity.

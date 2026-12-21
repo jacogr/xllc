@@ -80,7 +80,7 @@ define internal i1 @path.group(&ref %Scanner ~scan, &ref %Span ~group) {
 }
 
 ; Materialize one index after capturing the current base address.
-define private i1 @path.index(&ref %FunctionEmitter ~work, %Span %group, i1 %pointer, &ref %Type ~element, &ref %Str ~width, &ref %Str ~index) {
+define private i1 @path.index(&ref %FunctionEmitter ~work, %Span %group, i1 %pointer, &ref %Type ~element, &ref %Str ~width, &ref %Str ~index, i1 %query) {
 	~parser: %Type.Parser = @type.init(~work.inputs.sources, ~work.inputs.diagnostics, &~work.arena)
 	~parts: %Type.Parts
 	; Trim comments while preserving nested operand boundaries.
@@ -110,8 +110,14 @@ define private i1 @path.index(&ref %FunctionEmitter ~work, %Span %group, i1 %poi
 	~context: %Type
 	; An explicit index width constrains literals before they can default.
 	@default.native(&~context, ~width, ~parts.span)
-	; Index expressions share the operand depth bound and evaluation order.
-	&try @value.context(&~work, ~parts.span, &~context, zeroinitializer, &~value)
+	; Queries validate the same index shape without materializing its value.
+	&if %query {
+		; Only simple, independently typed indices are permitted here.
+		&try @query.value(&~work, ~parts.span, &~context, &~value.type)
+	} &else {
+		; Evaluated indices share the normal operand depth bound and order.
+		&try @value.context(&~work, ~parts.span, &~context, zeroinitializer, &~value)
+	}
 	; Unannotated native SSA operands and literals keep the default width.
 	&if icmp ne ptr ~value.type, null {
 		; Never infer an integer conversion from a pointer or aggregate.
@@ -124,6 +130,8 @@ define private i1 @path.index(&ref %FunctionEmitter ~work, %Span %group, i1 %poi
 		}
 		~width = ~value.type[].llvm
 	}
+	; A query never emits even the offset multiplication for an erased element.
+	&if %query { &ret true }
 	; Empty brackets already selected offset zero without evaluating an index.
 	&if @type.runtime_sized(&~element) {
 		; Only an erased element needs an explicit signed byte displacement.
@@ -178,7 +186,7 @@ define private i1 @path.gep(&ref %FunctionEmitter ~work, &ref %Storage ~object, 
 
 ; The SSA root already holds a pointer. Subsequent objects, including selected
 ; pointer elements and reference parameters, are storage at a known address.
-define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object, i1 %ssa, %Span %group, %Str %dest, %Span %site, i1 %emit) {
+define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object, i1 %ssa, %Span %group, %Str %dest, %Span %site, i1 %emit, i1 %query) {
 	&ref ~typ: %Type = ~object.type
 	%pointer = icmp eq i32 ~typ.kind, &Type.Pointer
 	%array = icmp eq i32 ~typ.kind, &Type.Array
@@ -194,8 +202,16 @@ define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object,
 	&if icmp eq ptr ~typ.children, null {
 		&ret @diagnostics.error(~work.inputs.diagnostics, %group, &s"missing_element_annotation", &s"opaque pointer has no element annotation", &s"annotate the pointer as ptr(T) or use explicit LLVM")
 	}
-	; Discovery consumes the balanced group without executing its index.
+	; Ordinary discovery skips indices. An unevaluated query must still
+	; reject invalid names, non-integer indices and calls inside brackets.
 	&if !%emit {
+		; Validate without calculating an address or reading the base.
+		&if %query {
+			~width: %Str
+			~index: %Str
+			; The selected child has the same type as in the emitting walk.
+			&try @path.index(&~work, %group, %pointer, ~typ.children, &~width, &~index, true)
+		}
 		~object.type = ~typ.children
 		&ret true
 	}
@@ -209,7 +225,7 @@ define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object,
 	~width: %Str
 	~index: %Str
 	; All prerequisites for this index precede the next path step.
-	&try @path.index(&~work, %group, %pointer, ~typ.children, &~width, &~index)
+	&try @path.index(&~work, %group, %pointer, ~typ.children, &~width, &~index, false)
 	~object.type = ~typ.children
 	~base: %Str = ~object.type[].llvm
 	; An erased object has only a byte address, even for an explicit dereference.
@@ -328,7 +344,7 @@ define private i1 @path.fields(&ref %FunctionEmitter ~work, &ref %Storage ~objec
 }
 
 ; Resolve a bounded path iteratively. Only nested index expressions recurse.
-define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %Str %dest, &ref %Storage ~object, i1 %emit) {
+define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %Str %dest, &ref %Storage ~object, i1 %emit, i1 %query) {
 	~root: %Token
 	; The first significant token selects the source namespace.
 	&try @scanner.next(&~scan, &~root)
@@ -375,7 +391,7 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 			&try @path.fields(&~work, &~object, ~group, ~target, ~site, %emit)
 		} &else {
 			; Each bracket pair consumes exactly one source element level.
-			&try @path.step(&~work, &~object, ~ssa, ~group, ~target, ~site, %emit)
+			&try @path.step(&~work, &~object, ~ssa, ~group, ~target, ~site, %emit, %query)
 		}
 		~ssa = false
 	}
@@ -385,9 +401,14 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 }
 
 ; The caller owns an independent delimiter stack for each bounded path.
-define internal i1 @storage.resolve(&ref %FunctionEmitter ~work, %Span %range, %Str %dest, &ref %Storage ~object, i1 %emit) {
+define internal i1 @path.resolve(&ref %FunctionEmitter ~work, %Span %range, %Str %dest, &ref %Storage ~object, i1 %emit, i1 %query) {
 	~scan: %Scanner = @scanner.init(~work.inputs.sources, ~work.inputs.diagnostics, %range)
-	%ok = @path.walk(&~work, &~scan, %dest, &~object, %emit)
+	%ok = @path.walk(&~work, &~scan, %dest, &~object, %emit, %query)
 	@scanner.destroy(&~scan)
 	&ret %ok
+}
+
+; Evaluated operands may include effectful indices, skipped during inference.
+define internal i1 @storage.resolve(&ref %FunctionEmitter ~work, %Span %range, %Str %dest, &ref %Storage ~object, i1 %emit) {
+	&ret @path.resolve(&~work, %range, %dest, &~object, %emit, false)
 }

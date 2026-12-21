@@ -83,7 +83,8 @@ define internal ptr(%Type) @type.address(&ref %Arena ~arena, &ref %Type ~object,
 ; Share scratch only while collecting a batch. No occurrence may borrow it.
 %Type.Parser = &type {
 	sources: ptr(%Sources), diagnostics: ptr(%Diagnostics), arena: ptr(%Arena),
-	generics: ptr(%Generics), managed: i1, alias_depth: i64, scratch: %Buffer
+	generics: ptr(%Generics), managed: i1, alias_depth: i64, scratch: %Buffer,
+	local: ptr, lookup: ptr
 }
 
 ; Retain the leading top-level units for a type or field, plus the full extent.
@@ -366,8 +367,10 @@ define private i1 @type.sequence(&ref %Type.Parser ~parser, &ref %Type ~out, i1 
 	}
 	%symbolic = icmp eq i8 ~word.data[0], '&'
 	~width: i64 = @type.digits(~word)
+	; An uncounted view may start with a local element query.
+	%typeof = @str.equal(~word, &s"&typeof")
 	; A symbolic token occupies its entire scanner unit.
-	&if %symbolic { ~width = ~word.len }
+	&if and i1 %symbolic, &(xor i1 %typeof, true) { ~width = ~word.len }
 	; Without an explicit count, only a direct reference can admit a view.
 	&if icmp eq i64 ~width, 0 {
 		; Native angle-bracket spellings outside supported wrappers stay opaque.
@@ -434,6 +437,22 @@ define internal i1 @type.parse(&ref %Type.Parser ~parser, %Span %range, i1 %refe
 	~out.kind = &Type.Native
 	%first = @span.bytes(~parser.sources, ~parts.first[0])
 	&unpack %first
+	; Only a local annotation parser supplies the value namespace. Keep the
+	; type layer independent of the emitter used to answer the query.
+	&if @str.equal(%first, &s"&typeof") {
+		%lookup = ~parser.lookup
+		; Module definitions and signatures have no active local environment.
+		&if icmp eq ptr %lookup, null {
+			&ret @diagnostics.error(~parser.diagnostics, ~parts.span, &s"nonlocal_typeof", &s"typeof requires a function-local value", &s"write an explicit type outside a function body")
+		}
+		; Preserve this occurrence's span for lowering surrounding type syntax.
+		%queried = call i1 %lookup(ptr ~parser.local, ptr &~parts, i1 %reference, ptr &~out.canonical)
+		; Only a successfully discovered type has a stable canonical root.
+		&try %queried
+		~out.llvm = ~out.canonical[].llvm
+		~out.has_variables = ~out.canonical[].has_variables
+		&ret true
+	}
 	; A plain opaque pointer is known even without a pointee annotation.
 	&if @str.equal(%first, &s"ptr") {
 		; Address spaces and unrelated native suffixes are not annotations.
@@ -729,6 +748,8 @@ define internal i1 @type.integer(&unpack %Str %word) {
 ; Collection and statement dispatch must agree on every possible leading type.
 ; An SSA name may also start a path or receiver, which operand parsing resolves.
 define internal i1 @type.operand_start(&unpack %Str %word) {
+	; A local type query owns its following parenthesized value.
+	&if @str.equal(%word, &s"&typeof") { &ret true }
 	; Named types, aliases and balanced type constructors have distinct openers.
 	&if icmp ne i64 &(@str.find_byte(&s"%[{<", %word.data[0])), -1 { &ret true }
 	&ret or i1 &(@type.scalar(%word)), &(@str.equal(%word, &s"ptr"))
