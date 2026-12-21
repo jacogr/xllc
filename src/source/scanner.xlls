@@ -161,7 +161,7 @@ define internal i64 @scanner.separator(&ref %Scanner ~scan, i64 %pos) {
 	&if icmp ult i64 &(sub i64 ~scan.end, %pos), 2 { &ret 0 }
 	; A single colon has other uses in native source.
 	&if icmp ne i8 ~scan.data[%pos], ':' { &ret 0 }
-	; Require the complete separator before interpreting a global as qualified.
+	; Require the complete separator before consuming either kind of qualification.
 	&if icmp ne i8 ~scan.data[&(add i64 %pos, 1)], ':' { &ret 0 }
 	&ret 2
 }
@@ -183,12 +183,16 @@ define private i1 @scanner.name(&ref %Scanner ~scan, &ref %Token ~token, i8 %fir
 		}
 		~scan.pos = add i64 ~scan.pos, 1
 	}
-	; A qualified global is one operand in argument lists and native instructions.
-	&if icmp eq i8 %first, '@' {
-		%width = @scanner.separator(&~scan, ~scan.pos)
-		; Retain the component boundary for pass-one validation.
-		&if icmp ne i64 %width, 0 {
-			~token.split = ~scan.pos
+	; Keep adjacent enum references and qualified globals whole in operand lists.
+	%global = icmp eq i8 %first, '@'
+	&if or i1 %global, &(icmp eq i8 %first, '&') {
+		; Retain repeated enum separators in the malformed use for diagnostics.
+		&while true {
+			%width = @scanner.separator(&~scan, ~scan.pos)
+			; A single colon or the end of the range cannot extend this name.
+			&if icmp eq i64 %width, 0 { &break }
+			; Only a catalogue global publishes an import boundary.
+			&if %global { ~token.split = ~scan.pos }
 			~scan.pos = add i64 ~scan.pos, %width
 			; Bound invalid punctuation like dots as part of the attempted identifier.
 			&while icmp ult i64 ~scan.pos, ~scan.end {
@@ -196,7 +200,8 @@ define private i1 @scanner.name(&ref %Scanner ~scan, &ref %Token ~token, i8 %fir
 				&if !@scanner.word(~scan.data[~scan.pos]) { &break }
 				~scan.pos = add i64 ~scan.pos, 1
 			}
-			&ret true
+			; Preserve the single qualified component recognized by catalogue imports.
+			&if %global { &ret true }
 		}
 	}
 	; Never look beyond the range to attach a quoted suffix.

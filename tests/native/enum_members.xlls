@@ -1,0 +1,33 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Packet = &type { bytes: [&Token::Width x i8] }
+@"&Token::Identifier" = constant i32 &Token::Identifier
+@Token.Identifier = constant i32 &Token.Identifier
+@message = constant [15 x i8] c"&Token::Missing"
+; &Token::Missing stays in this comment.
+
+; Keep the dotted LLVM name separate from the member in the comparison.
+define internal i1 @token.matches(i32 %token.kind) {
+	&ret icmp eq i32 %token.kind, &Token::Identifier
+}
+
+; Resolve a forward member within a nested call.
+define internal i32 @token.identity(i32 %value) {
+	&ret %value
+}
+
+; Both member spellings and the standalone dotted constant coexist.
+define i32 @main() {
+	; The nested argument must resolve before the condition runs.
+	&if !@token.matches(@token.identity(&Token::Identifier)) { &ret 1 }
+	; Advancing from an explicit value must preserve decimal expansion.
+	&if icmp ne i32 &Token::Identifier, 42 { &ret 2 }
+	; An enum and an independently named constant can share a prefix.
+	&if icmp ne i32 &Token.Identifier, &Token.Expected { &ret 3 }
+	&ret &Status.Success
+}
+
+&enum Token { Width = 2, Base = 41, Identifier }
+&const Token.Expected = 42
+&const Status.Success = 0

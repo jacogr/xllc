@@ -5415,6 +5415,40 @@ def native_expand_literals():
 		subprocess.run([llvm / "llvm-as", "-o", output], input=result.stdout, check=True)
 		return result.stdout
 
+	# Resolve both spellings through the same declaration, including forward uses.
+	members = Path("tests/native/enum_members.xlls")
+	ir = assemble(members)
+	subprocess.run([llvm / "lli", output], check=True, timeout=10)
+	for fragment in (b"%Packet = type { [2 x i8] }", b'@"&Token::Identifier" = constant i32 42',
+			b"@Token.Identifier = constant i32 42", b'c"&Token::Missing"', b"; &Token::Missing stays",
+			b"icmp eq i32 %token.kind, 42", b"call i32 @token.identity(i32 42)"):
+		# Quoted text, comments and LLVM identifiers must survive expansion verbatim.
+		if fragment not in ir:
+			# Report the precise spelling lost during operand substitution.
+			sys.exit(f"native_expand_literals: missing enum fragment {fragment!r}")
+	data = members.read_bytes()
+	decls = inspect_json(members)["declarations"]
+	owner, = [item for item in decls if item["kind"] == "enum"]
+	if (selected(data, owner, "name_range") != "Token" or owner["name"] != "Token" or
+			[(m["name"], selected(data, m, "name_range"), m["value"]) for m in owner["members"]] !=
+			[("Width", "Width", "2"), ("Base", "Base", "41"), ("Identifier", "Identifier", "42")]):
+		# A second lookup key cannot introduce another member or change its identity.
+		sys.exit(f"native_expand_literals: changed enum identity {owner}")
+	for use, code in (("&Token::Missing", "unknown_symbolic_literal"),
+			("&Status::Success", "unknown_symbolic_literal"), ("&Token::Expected", "unknown_symbolic_literal"),
+			("&Token::", "invalid_enum_reference"), ("&::Identifier", "invalid_enum_reference"),
+			("&Token::lower", "invalid_enum_reference"), ("&Token::Identifier::More", "invalid_enum_reference"),
+			("lexer::&Token::Identifier", "invalid_qualified_name")):
+		# A declared dotted constant never grants a member spelling, even under a real enum owner.
+		root.write_bytes(b"@bad = constant i32 " + use.encode() + b"\n" + data)
+		result = subprocess.run([driver, "expand", root], capture_output=True, timeout=15)
+		start = use.index("&")
+		marker = b"^" * (len(use) - start)
+		if (not result.returncode or result.stdout or f":1:{21 + start}: error[{code}]".encode() not in result.stderr or
+				marker not in [line.split(b"|")[-1].strip() for line in result.stderr.splitlines()]):
+			# Require the complete original token as the highlighted source range.
+			sys.exit(f"native_expand_literals: {use}: {result}")
+
 	for fixture in ("calls", "literals"):
 		# Both untyped call arguments and global byte initializers must execute.
 		ir = assemble(f"tests/run/{fixture}.xlls")

@@ -11,6 +11,13 @@ define internal i1 @imports.observe(&ref %Context ~ctx, &ref %Scanner ~scan, %Sp
 	&if icmp eq i8 %first, '&' {
 		; The completed statement parser handles leading directives.
 		&if icmp eq i64 ~site.start, %start { &ret true }
+		; A namespace before the sigil cannot select a local enum or constant.
+		&if icmp uge i64 &(sub i64 ~site.start, %start), 2 {
+			; Keep both separator bytes inside this statement.
+			&if icmp ne i64 &(@scanner.separator(&~scan, &(sub i64 ~site.start, 2))), 0 {
+				&ret @diagnostics.error(&~ctx.diagnostics, ~site, &s"invalid_qualified_name", &s"unsupported qualified literal", &s"use a local constant or enum member")
+			}
+		}
 		; Reject a nested directive without inspecting the surrounding body.
 		&if @str.equal(@span.bytes(&~ctx.sources, ~site), &s"&import") {
 			&ret @diagnostics.error(&~ctx.diagnostics, ~site, &s"invalid_import", &s"misplaced import", &s"put &import on its own line at module scope")
