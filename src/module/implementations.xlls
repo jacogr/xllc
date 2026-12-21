@@ -33,6 +33,11 @@ define private i1 @impl.compatible(&ref %Impl ~impl, &ref %Function ~required, &
 		&if icmp eq i32 ~from.typ.kind, &Type.Variable { ~expected = ~impl.owner }
 		; Opaque pointers cannot erase a source type mismatch.
 		&try @type.match(~expected, &~to.typ, ~impl.scope, ~target.generics)
+		; An adapter cannot change which party destroys the argument.
+		&if or i1 &(@parameter.transfers(~from.mode)), &(@parameter.transfers(~to.mode)) {
+			; Preserve the commitment point across dispatch.
+			&try icmp eq i32 ~from.mode, ~to.mode
+		}
 		; An input may be read once to satisfy an ordinary value parameter.
 		&if icmp eq i32 ~from.mode, &Parameter.Input {
 			; Never grant write access to an input.

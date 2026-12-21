@@ -121,7 +121,7 @@ typeDef     = namedType "=" "&type" "{" fields "}"
 fields      = [ field { "," field } [ "," ] ]
 field       = name ":" type
 parameters  = [ parameter { "," parameter } [ "," ] ]
-parameter   = type (local | mutable) | ("&ref" | "&in") type mutable | "&unpack" namedType local
+parameter   = type (local | mutable) | ("&ref" | "&in" | "&own" | "&take") type mutable | "&unpack" namedType local
 unpack      = "&unpack" [ namedType ] local
 declaration = mutable (":" type [ "=" rhs ] | "=" rhs) | "&own" mutable [ ":" type ] "=" rhs
 reference   = ("&ref" | "&in") mutable [ ":" type ] "=" operand
@@ -140,8 +140,8 @@ address     = "&" path
 typeArgs    = "<" type { "," type } [ "," ] ">"
 receiver    = (path | local) "." name
 call        = (global | receiver) [ typeArgs ] "(" [ argument { "," argument } [ "," ] ] ")"
-argument    = [ type ] (operand | [ "&try" ] call)
-rhs         = argument | instruction | "&move" mutable
+argument    = [ type ] (operand | [ "&try" ] call) | "&move" mutable
+rhs         = argument | instruction
 condition   = [ "!" ] rhs | (local | [ "&own" ] mutable) "=" call
 propagate   = "&try" [ "!" ] rhs
 return      = "&ret" [ rhs ]
@@ -561,6 +561,29 @@ Use `&move ~name` as a complete initializer or owning return value to transfer a
 A moved binding can receive another owned result or move. Successful reinitialization restores the original cleanup position. On failure the source remains inactive and the destination still owns the transferred value. In this example failure destroys only `~second`, while success returns it and destroys the new `~first`.
 
 After a conditional, only arms reaching the continuation contribute to availability. A missing else contributes the unchanged state. If only some paths moved a binding, restore it on those paths before the join. A loop must preserve the availability of outer owners on every continue and fallthrough edge. Breaks contribute to the exit along with possible condition failure.
+
+### Transferring arguments
+
+A native call prepares arguments from left to right. Pass a whole owner with `&move ~name`. Later arguments cannot use that source, and earlier arguments cannot keep a borrow of it. If preparation fails before entry, the caller retains all named owners and cleans up any fresh arguments it has already acquired.
+
+| Parameter | At entry | On failure | On success |
+|---|---|---|---|
+| `&own %Resource ~r` | Callee owns the value | Callee accounts for it | Callee accounts for it |
+| `&take %Resource ~r` | Caller retains ownership | Caller can retry | Caller releases all accepted arguments together |
+
+An `&own` argument can also be a fresh owned result. An `&take` argument requires a named owner and an explicitly handled fallible call. Both use the normal value or generic snapshot ABI. A deferred call cannot take ownership.
+
+```llvm
+; A rejection leaves the original resource available to the caller.
+define internal !void @accept(&take %Resource ~r, i1 %ready) {
+	; Complete fallible work before consuming the provisional parameter.
+	&try %ready
+	~accepted = &move ~r
+	&ret
+}
+```
+
+A provisional parameter permits inspection and conditional forwarding. It cannot be written through a mutable reference. Consume each provisional parameter on every successful path by moving it into an owner, returning it as an owned result or transferring it onward. After any commitment the function cannot fail. See [conditional transfer](ownership.md#unconditional-and-conditional-transfer) for a retry example.
 
 ## Native branches and lexical regions
 

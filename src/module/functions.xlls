@@ -13,13 +13,18 @@
 &include "type.xlls"
 
 ; Expected can point into this very record. Never move a populated parameter.
-&enum Parameter { Ordinary, Mutable, Reference, Unpack, Input }
+&enum Parameter { Ordinary, Mutable, Reference, Unpack, Input, Own, Take }
 ; Passing follows the declared template even for a concrete instantiation.
 &enum Passing { Direct, Reference, Indirect }
 %Parameter = &type {
 	span: %Span, name_span: %Span, name: %Str, mode: i32, passing: i32,
 	typ: %Type, abi: %Str, expected: ptr(%Type)
 }
+; Ownership is part of the source contract even for a by-value ABI.
+define internal i1 @parameter.transfers(i32 %mode) {
+	&ret or i1 &(icmp eq i32 %mode, &Parameter.Own), &(icmp eq i32 %mode, &Parameter.Take)
+}
+
 ; Only ordinary results can use a direct LLVM return for the payload.
 &enum Outcome { Ordinary, Fallible, Optional }
 %Function = &type {
@@ -316,6 +321,15 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 	} &elif @str.equal(%first, &s"&unpack") {
 		; Unpacking retains the incoming aggregate.
 		~arg.mode = &Parameter.Unpack
+	} &elif @str.equal(%first, &s"&own") {
+		; Responsibility starts at entry even if the callee later fails.
+		~arg.mode = &Parameter.Own
+	} &elif @str.equal(%first, &s"&take") {
+		; Only a distinct failure status can reject provisional resources.
+		&if icmp ne i32 ~fn.outcome, &Outcome.Fallible {
+			&ret @diagnostics.error(~parser.diagnostics, %span, &s"invalid_take", &s"&take requires a fallible function", &s"declare !void or !Type, or use &own for unconditional consumption")
+		}
+		~arg.mode = &Parameter.Take
 	}
 	~index: i64 = zext i1 &(icmp ne i32 ~arg.mode, &Parameter.Ordinary) to i64
 	; A bare directive cannot determine an incoming type.
@@ -395,6 +409,22 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 	; Keep views restricted to the outermost reference occurrence.
 	&try @type.parse(&~parser, ~range, %ref, &~arg.typ)
 	%unpack = icmp eq i32 ~arg.mode, &Parameter.Unpack
+	%transfer = @parameter.transfers(~arg.mode)
+	; Definitions need a cleanup slot and named prototypes must agree.
+	&if %transfer {
+		%name = ~arg.name
+		&unpack %name
+		; Unnamed declarations retain only the source mode.
+		&if icmp eq i64 %name.len, 0 {
+			; The callee must be able to account for every resource.
+			&if ~fn.definition {
+				&ret @diagnostics.error(~parser.diagnostics, %span, &s"missing_parameter_binding", &s"missing transfer binding", &s"name the parameter with ~name")
+			}
+		} &elif icmp ne i8 %name.data[0], '~' {
+			; SSA values cannot carry a movable registration.
+			&ret @diagnostics.error(~parser.diagnostics, ~arg.name_span, &s"invalid_owner", &s"transfer requires mutable storage", &s"use a ~name parameter")
+		}
+	}
 	; Declarations can describe an interface without naming its arguments.
 	&if icmp eq i64 ~arg.name.len, 0 {
 		; Managed definition bindings must have a usable local name.
@@ -423,7 +453,7 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 	%same = or i1 %pending, &(@str.equal(@span.bytes(~parser.sources, ~range), ~arg.abi))
 	; A lowered annotation can require rewriting even on an ordinary parameter.
 	&if or i1 &(icmp ne i32 ~arg.mode, &Parameter.Ordinary), &(xor i1 %same, true) { ~fn.header_rewrite = true }
-	%copy = icmp eq i32 ~arg.mode, &Parameter.Mutable
+	%copy = or i1 %transfer, &(icmp eq i32 ~arg.mode, &Parameter.Mutable)
 	; Only definitions can emit entry copies or extracts.
 	&if or i1 %copy, %unpack { ~fn.prologue = ~fn.definition }
 	&ret true
@@ -504,6 +534,10 @@ define internal i1 @function.collect(&ref %Type.Parser ~parser, &ref %Function ~
 
 ; Name the source binding mode independently of its erased call operand.
 define internal %Str @parameter.mode(i32 %mode) {
+	; Distinguish the two commitments despite identical LLVM signatures.
+	&if icmp eq i32 %mode, &Parameter.Own { &ret &s"&own" }
+	; A conditional transfer remains provisional until success.
+	&if icmp eq i32 %mode, &Parameter.Take { &ret &s"&take" }
 	; Mutable copies receive an incoming value.
 	&if icmp eq i32 %mode, &Parameter.Mutable { &ret &s"mutable" }
 	; Inspection distinguishes input access despite an identical pointer ABI.

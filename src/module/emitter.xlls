@@ -27,7 +27,7 @@
 ; Each decision owns its status consumer, independently of enclosing calls.
 &enum CallUse { Ordinary, Propagate, Guard, Local }
 %ResolvedCall = &type {
-	site: %Span, group: %Span, state: i32, use: i32, name: %Str, receiver: %Receiver, fn: ptr(%Function), env: %Substitution, result: ptr(%Type), next: ptr(%ResolvedCall)
+	transfers: ptr(%Transfer), site: %Span, group: %Span, state: i32, use: i32, name: %Str, receiver: %Receiver, fn: ptr(%Function), env: %Substitution, result: ptr(%Type), next: ptr(%ResolvedCall)
 }
 
 ; Lexical region identity is independent of basic blocks and SSA visibility.
@@ -56,7 +56,7 @@
 %TypeSite = &type { span: %Span, next: ptr(%TypeSite) }
 
 ; A condition borrows one call output until its success edge opens.
-%Condition = &type { call: %Span, name: %Span, slot: %Storage, owned: i1, fallible: i1, loop: i1 }
+%Condition = &type { accepts: ptr(%Transfer), call: %Span, name: %Span, slot: %Storage, owned: i1, fallible: i1, loop: i1 }
 
 ; In-progress entries detect recursive evidence requests. Completed entries
 ; share a single invocation-local slot across statements and branches.
@@ -66,7 +66,10 @@
 %OwnerJoin = &type { owner: ptr(%Owner), before: %MoveState, after: %MoveState, seen: i1, next: ptr(%OwnerJoin) }
 %DeferredUse = &type { owner: ptr(%Owner), site: %Span, next: ptr(%DeferredUse) }
 ; An owner borrows one initialized slot and a preselected destructor.
-%Owner = &type { state: %MoveState, object: %Storage, active: %Str, call: %ResolvedCall }
+%Owner = &type { provisional: i1, reserved: %Span, state: %MoveState, object: %Storage, active: %Str, call: %ResolvedCall }
+
+; Prepared moves are private to the pending call, including nested calls.
+%Transfer = &type { owner: ptr(%Owner), site: %Span, take: i1, next: ptr(%Transfer) }
 
 ; A lexical mark is a pointer into this stable, newest-first arena chain.
 %Cleanup = &type {
@@ -78,8 +81,9 @@
 	witnesses: ptr(%Witness), cleanup: ptr(%Cleanup),
 	inputs: %Emission, fn: ptr(%Function), arena: %Arena, scratch: %Buffer,
 	bindings: %Bindings, aliases: %LocalAliases, definitions: %Definitions, replacements: %Replacements, calls: ptr(%ResolvedCall), depth: i64,
-	; A deferred use belongs to its registration and a move to one operand.
-	registering: ptr(%Cleanup), moving: ptr(%Owner), move_site: %Span,
+	; Track staged borrows separately from lexical defers and local moves.
+	preparing: i1, borrow_site: %Span, borrowed: ptr(%DeferredUse),
+	accepts: ptr(%Transfer), registering: ptr(%Cleanup), moving: ptr(%Owner), move_site: %Span,
 	acquisition: %Span, acquired: i1, propagation: %Span, guard: i1, condition: ptr(%Condition), type_sites: ptr(%TypeSite),
 	header: %Section, allocations: %Section, prologue: %Section, body: %Section, literals: %Section,
 	pending: ptr(%PendingAsset), layout_state: ptr(i8), flow: %Flow, next_temp: i64, next_label: i64, next_literal: i64, needs_memmove: i1

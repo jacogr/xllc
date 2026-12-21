@@ -72,7 +72,7 @@ Require structured returns where cleanup is pending. Native labels create no lex
 
 ## Owning a binding
 
-The native compiler currently supports [explicit `destroy` calls](language.md#functions-and-direct-calls) without a trait import. Registering the operation does not insert cleanup at scope exits. A concrete or generic registration can supply [single-method trait membership](language.md#traits-and-constrained-calls). The native compiler supports [owned bindings and automatic cleanup](language.md#owned-bindings). Whole-binding moves, owning returns and reinitialization are available in the native compiler. Parameter transfers remain future work.
+The native compiler currently supports [explicit `destroy` calls](language.md#functions-and-direct-calls) without a trait import. Registering the operation does not insert cleanup at scope exits. A concrete or generic registration can supply [single-method trait membership](language.md#traits-and-constrained-calls). The native compiler supports [owned bindings and automatic cleanup](language.md#owned-bindings). Whole-binding moves, owning returns and reinitialization are available in the native compiler. The native compiler also supports [parameter transfers](language.md#transferring-arguments).
 
 ```llvm
 %Destroy = &trait {
@@ -108,7 +108,7 @@ Both modes use ordinary value or indirect snapshot passing. Prepare arguments le
 | Success | Callee accounts for resource even if it did not move it onward | Disable pending caller cleanups together on the success edge |
 | Failure | Callee cleans up anything it still owns | Caller retains original resources for retry or cleanup |
 
-Restrict `&take` initially to explicitly fallible calls with handled status. A provisional parameter may be inspected or forwarded to another conditional consumer. Do all fallible preparation before irreversibly consuming or publishing it. Do not destroy, mutate the resource through aliases or pass it to an unrestricted writer while failure remains possible. Require successful paths to account for every provisional value. All transfers commit together. A descriptor copy cannot reverse side effects. Python assumes this contract for controlled source. Stage 2 should reject provable failure after commitment and identify the earlier move.
+Restrict `&take` initially to explicitly fallible calls with handled status. A provisional parameter may be inspected or forwarded to another conditional consumer. Do all fallible preparation before irreversibly consuming or publishing it. Do not destroy, mutate the resource through aliases or pass it to an unrestricted writer while failure remains possible. Require successful paths to account for every provisional value. All transfers commit together. A descriptor copy cannot reverse side effects. The Python bootstrap subset omits these parameter modes. Native validation rejects failure after commitment and identifies the earlier move.
 
 ```llvm
 ; The two collections accept ownership only on success.

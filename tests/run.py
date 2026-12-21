@@ -4697,6 +4697,74 @@ def native_owner_moves():
 			sys.exit(f"native_owner_moves: missing related location: {error}")
 
 
+def native_owner_parameters():
+	"""Verify entry commitments, grouped acceptance and retry cleanup."""
+	driver = build / "xllc"
+	path = Path("tests/native/owner_parameters.xlls")
+	ir = subprocess.check_output([driver, "expand", path], timeout=15)
+	forward = ir.split(b"define internal i1 @forward(", 1)[1].split(b"\n}", 1)[0]
+	if forward.count(b"%Resource %xllc.arg.") < 2 or b"alloca i1" in forward or b'@"release resource"' in forward:
+		# Provisional forwarding uses ordinary payloads without competing cleanup.
+		sys.exit(f"native_owner_parameters: unexpected provisional ABI: {forward!r}")
+	program = build / "owner-parameters.bc"
+	optimized = build / "owner-parameters-opt.bc"
+	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True, timeout=15)
+	subprocess.run([llvm / "opt", "-passes=default<O2>", program, "-o", optimized], check=True, timeout=15)
+	for binary in (program, optimized):
+		# Observe successful and failed acquisitions both before and after optimization.
+		result = subprocess.run([llvm / "lli", binary], timeout=15)
+		if result.returncode != 42:
+			# The fixture assigns each violated cleanup invariant its own exit code.
+			sys.exit(f"native_owner_parameters: {binary} returned {result.returncode}")
+
+	source = build / "transfer-cases.xlls"
+	header = ("%R = &type { n: i32 }\n&builtin destroy\ndeclare void @drop(&ref %R)\n"
+		"declare &own %R @make()\ndeclare void @use(&own %R)\ndeclare !void @accept(&take %R)\n"
+		"declare !void @enter(&own %R)\ndeclare void @pair(&own %R, &own %R)\n"
+		"declare void @borrow(&in i32, &own %R)\ndeclare void @observe(&own %R, i32)\n"
+		"declare void @write(&ref %R)\ndeclare void @read(i32)\n")
+	local = "define !void @test(i1 %ok) {\n~a = @make()\n"
+	take = "define !void @test(&take %R ~r, i1 %ok) {\n"
+	for body, code, site, prior in (
+		("declare void @bad(&take %R)", "invalid_take", "&take %R", None),
+		("declare ?%R @bad(&take %R)", "invalid_take", "&take %R", None),
+		("declare void @bad(&own ptr)", "invalid_transfer_type", "&own ptr", None),
+		("define void @bad(&own %R %r) { &ret }", "invalid_owner", "%r", None),
+		("define void @bad(&own %R) { &ret }", "missing_parameter_binding", "&own %R", None),
+		("define void @use(%R ~r) { &ret }", "conflicting_function_signatures", "@use", None),
+		(local + "@use(~a)\n&ret\n}", "owned_copy", "~a", "~a"),
+		(local + "@use(zeroinitializer)\n&ret\n}", "missing_transfer", "zeroinitializer", None),
+		(local + "&try @accept(@make())\n&ret\n}", "take_requires_move", "@make()", None),
+		(local + "@accept(&move ~a)\n&ret\n}", "unchecked_result", "@accept", None),
+		(local + "@pair(&move ~a, &move ~a)\n&ret\n}", "reserved_owner", "~a", "&move ~a"),
+		(local + "@observe(&move ~a, ~a.n)\n&ret\n}", "reserved_owner", "~a", "&move ~a"),
+		(local + "@borrow(&~a.n, &move ~a)\n&ret\n}", "borrowed_move", "&move ~a", "~a"),
+		(local + "&defer @use(&move ~a)\n&ret\n}", "deferred_transfer", "&move ~a", None),
+		(local + "&try @accept(&move ~a)\n@read(~a.n)\n&ret\n}", "use_after_move", "~a", "&move ~a"),
+		(local + "&if @accept(&move ~a) { } &else { }\n@read(~a.n)\n&ret\n}", "possibly_moved", "~a", "&move ~a"),
+		(local + "&if @enter(&move ~a) { &ret } &else { @read(~a.n) }\n&ret\n}", "use_after_move", "~a", "&move ~a"),
+		(take + "&ret\n}", "unconsumed_take", "&ret", "~r"),
+		(take + "~r.n = 1\n&fail\n}", "readonly_store", "~r.n", None),
+		(take + "@write(&~r)\n&fail\n}", "invalid_reference_argument", "&~r", None),
+		(take + "~a = &move ~r\n&fail\n}", "failure_after_take", "&fail", "&move ~r"),
+		(take + "@use(&move ~r)\n&try %ok\n&ret\n}", "failure_after_take", "&try", "&move ~r"),
+		(take + "&try @enter(&move ~r)\n&ret\n}", "failure_after_take", "&try", "&move ~r"),
+		(take + "&if %ok { @use(&move ~r) }\n&fail\n}", "failure_after_take", "&fail", "&move ~r"),
+		("define !void @test(&take %R ~a, &take %R ~b) {\n@use(&move ~a)\n&ret\n}", "unconsumed_take", "&ret", "~b"),
+	):
+		# Check the complete contract in isolation, including the failing edge.
+		source.write_text(header + body + "\n")
+		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+		error, = report(result, 1)["diagnostics"]
+		data = source.read_bytes()
+		if error["code"] != code or selected(data, error["location"]) != site or not error.get("help"):
+			# A downstream verifier failure cannot diagnose ownership.
+			sys.exit(f"native_owner_parameters: {body}: {error}")
+		if prior and selected(data, error["related"]["location"]) != prior:
+			# Keep the original reservation or commitment visible for repair.
+			sys.exit(f"native_owner_parameters: missing related location: {error}")
+
+
 def native_indirect():
 	"""Check independent snapshots and hidden outputs for fixed and erased callers."""
 	driver = build / "xllc"
@@ -7989,7 +8057,7 @@ def main():
 			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_defer, native_owned_bindings, native_owner_moves, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
+			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_defer, native_owned_bindings, native_owner_moves, native_owner_parameters, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:

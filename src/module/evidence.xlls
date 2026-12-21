@@ -45,6 +45,13 @@ define internal i1 @evidence.operand(&ref %FunctionEmitter ~work, %Span %site, &
 	&if icmp ne ptr ~value.type, null { &ret true }
 	%word = @span.bytes(~work.inputs.sources, ~parts.first[0])
 	&unpack %word
+	; A move supplies type evidence without reserving or consuming the source.
+	&if and i1 &(icmp eq i64 ~parts.len, 2), &(@str.equal(%word, &s"&move")) {
+		~binding: ptr(%Binding) = @bindings.find(&~work.bindings, @span.bytes(~parser.sources, ~parts.last))
+		; Leave invalid sources to transfer validation during materialization.
+		&if icmp ne ptr ~binding, null { ~value.type = ~binding[].storage.type }
+		&ret true
+	}
 	; A marked operand contributes its payload type without taking either edge.
 	&if @call.syntax(&~work, &~parts, %word) { &ret @evidence.call(&~work, &~parts, %site, &~value, %defaults) }
 	%address = @str.equal(%word, &s"&")

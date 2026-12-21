@@ -374,6 +374,8 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 		~object.address = ~value.value
 		~object.type = ~value.type
 	} &else {
+		; Include explicit address operands even across intervening trivia.
+		&if and i1 %emit, &(icmp eq i8 ~scan.data[%start], '&') { ~work.borrow_site = ~root.span }
 		; A mutable binding supplies both the object type and its address.
 		&try @storage.binding(&~work, ~root.span, &~object)
 	}

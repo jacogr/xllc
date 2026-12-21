@@ -22,6 +22,7 @@
 &include "substitution.xlls"
 &include "type.xlls"
 &include "moves.xlls"
+&include "transfers.xlls"
 
 ; Report a use together with the original interface that constrains it.
 define private i1 @call.error(&ref %FunctionEmitter ~work, %Span %site, %Span %decl, %Str %code, %Str %message, %Str %help) {
@@ -161,7 +162,7 @@ define private i1 @call.arity(&ref %FunctionEmitter ~work, %Span %decl, %Span %s
 
 ; Compare known annotations before erasure. An untyped literal cannot supply
 ; a pointer by implicit conversion, while a native SSA result can be opaque.
-define private i1 @call.matches(&ref %Type ~expected, &ref %Value ~actual) {
+define internal i1 @call.matches(&ref %Type ~expected, &ref %Value ~actual) {
 	; Managed operands retain their complete source type.
 	&if icmp ne ptr ~actual.type, null { &ret @type.compatible(&~expected, ~actual.type) }
 	; Numeric constants borrow the width of their value context.
@@ -225,7 +226,7 @@ define private i1 @call.prepare(&ref %FunctionEmitter ~work, &ref %ResolvedCall 
 
 ; A substituted parameter is not an explicit legacy byte destination. Keep
 ; literal permissions intact even if the caller supplied a writable result type.
-define private i1 @call.value(&ref %FunctionEmitter ~work, &ref %Parameter ~param, %Span %site, ptr(%Type) ~expected, &ref %Value ~value) {
+define internal i1 @call.value(&ref %FunctionEmitter ~work, &ref %Parameter ~param, %Span %site, ptr(%Type) ~expected, &ref %Value ~value) {
 	%reference = icmp eq i32 ~param.passing, &Passing.Reference
 	%legacy = xor i1 &(or i1 %reference, ~param.expected[].has_variables), true
 	&ret @value.constrained(&~work, %site, ~expected, zeroinitializer, %legacy, &~value)
@@ -233,7 +234,7 @@ define private i1 @call.value(&ref %FunctionEmitter ~work, &ref %Parameter ~para
 
 ; The declared ABI requires a private copy even when the caller can load T.
 ; Finish that copy before evaluating the next argument, which may mutate it.
-define private i1 @call.snapshot(&ref %FunctionEmitter ~work, &ref %Parameter ~param, %Span %site, ptr(%Type) %expected, &ref %Str ~address) {
+define internal i1 @call.snapshot(&ref %FunctionEmitter ~work, &ref %Parameter ~param, %Span %site, ptr(%Type) %expected, &ref %Str ~address) {
 	~slot: %Storage
 	; Allocate independently of every result, local and other argument.
 	&try @storage.temporary(&~work, %expected, %site, &~slot)
@@ -283,8 +284,11 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 			&try @type.substitute(&~work, &~env, ~param.expected, &~expected)
 		}
 		~value: %Value
-		; The signature chooses the ABI before any concrete substitution.
-		&if icmp eq i32 ~param.passing, &Passing.Indirect {
+		; Transfer preparation retains caller ownership through later arguments.
+		&if @parameter.transfers(~param.mode) {
+			; Capture a named source or protect a fresh result until entry.
+			&try @transfer.argument(&~work, &~call, &~param, ~arg, ~expected, &~value)
+		} &elif icmp eq i32 ~param.passing, &Passing.Indirect {
 			; Retain the completed copy's address across later argument evaluation.
 			&try @call.snapshot(&~work, &~param, ~arg, ~expected, &~value.value)
 		} &else {
@@ -418,16 +422,22 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~ca
 	&try @section.generated(&~work.body, &s")", %site)
 	; A local test branches on status before binding the independent output.
 	&if icmp eq i32 %use, &CallUse.Local {
+		~work.condition[].accepts = ~call.transfers
 		; Void tests own only a status bit.
 		&if ~fn.indirect { ~work.condition[].slot = ~result }
 		&ret @section.synthetic(&~work.body, &s"\0A\09")
 	}
 	; A guard consumes the status itself, with no load of a discarded payload.
-	&if icmp eq i32 %use, &CallUse.Guard { &ret @section.synthetic(&~work.body, &s"\0A\09") }
+	&if icmp eq i32 %use, &CallUse.Guard {
+		~work.accepts = ~call.transfers
+		&ret @section.synthetic(&~work.body, &s"\0A\09")
+	}
 	; A nested failure terminates immediately, skipping all remaining siblings.
 	&if %propagate {
 		; Split before a load, an erased copy or a forwarded void success.
 		&try @control.status(&~work, %site, ~out.value)
+		; Nested propagation resumes only on successful acceptance.
+		&try @transfer.accept(&~work, ~call.transfers)
 	}
 	; Only a used result needs a load or an address for the consuming copy.
 	&if and i1 ~fn.indirect, &(xor i1 %discard, true) {
@@ -887,11 +897,21 @@ define internal i1 @call.expand(&ref %FunctionEmitter ~work, &ref %Type.Parts ~p
 	&if icmp eq ptr ~call.env.scope, null {
 		~ok = @call.prepare(&~work, &~call, &~scan, %site)
 	}
+	%cleanup = ~work.cleanup
+	%preparing = ~work.preparing
+	%borrowed = ~work.borrowed
+	~work.preparing = true
 	; Never index the parameter array after a failed arity check.
 	&if ~ok { ~ok = @call.arguments(&~work, &~call, &~scan) }
+	~work.preparing = %preparing
+	~work.borrowed = %borrowed
 	@scanner.destroy(&~scan)
 	; Compare completed operand addresses before committing an explicit call.
 	&if and i1 ~ok, &(icmp ne ptr ~work.cleanup, null) { ~ok = @call.live(&~work, &~call, %mark) }
+	; Commit only after every argument and the call itself have been validated.
+	&if ~ok { ~ok = @transfer.enter(&~work, &~call) }
+	; Earlier temporary owners are now consumed or the expansion failed.
+	@cleanup.drop(&~work, %cleanup)
 	; Failed arguments never authorize a partial parent call.
 	&if ~ok { ~ok = @call.emit(&~work, &~call, %mark, %dest, %discard, &~out, ~object) }
 	~work.replacements.len = %mark
@@ -913,6 +933,8 @@ define internal i1 @call.negative(&ref %FunctionEmitter ~work, %Span %site, %Spa
 	&if icmp ne i64 ~extra.end, 0 {
 		&ret @call.error(&~work, ~extra, ~work.fn[].return_span, &s"unexpected_return_value", &s"negative exit takes no value", &s"remove the operand or use &ret value to publish success")
 	}
+	; A rejection must return every provisional resource intact.
+	&try @transfer.exit(&~work, %site, false)
 	; A negative exit runs cleanup without publishing a value.
 	&try @cleanup.exit(&~work, null)
 	&ret @section.generated(&~work.body, &s"ret i1 false", %site)
@@ -943,6 +965,8 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 			&try @type.parts(&~parser, ~rhs, &~parts)
 			; A forwarded value cannot be discarded by a void result.
 			&try @call.expand(&~work, &~parts, ~rhs, null, zeroinitializer, true, &~ignored, null)
+			; Successful return commits the complete provisional group.
+			&try @transfer.exit(&~work, ~site, true)
 			; Forwarded failure already cleaned up on its own edge.
 			&try @cleanup.exit(&~work, null)
 			&ret @section.generated(&~work.body, &s"ret i1 true", ~site)
@@ -951,6 +975,8 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 		&if icmp ne i64 ~rhs.end, 0 {
 			&ret @call.error(&~work, ~site, ~result.span, &s"unexpected_return_value", &s"void function cannot return a value", &s"use &ret alone")
 		}
+		; Successful return commits the complete provisional group.
+		&try @transfer.exit(&~work, ~site, true)
 		; Both void conventions finish cleanup before returning.
 		&try @cleanup.exit(&~work, null)
 		; Fallible void has a status bit but no hidden output.
@@ -973,6 +999,8 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 		&try @erased.copy(&~work, &~target, &~source, ~rhs, ~site)
 		; Release the source before exit cleanup.
 		&try @move.commit(&~work)
+		; Successful return commits the complete provisional group.
+		&try @transfer.exit(&~work, ~site, true)
 		; Preserve the erased bytes before cleanup can mutate their source.
 		&try @cleanup.exit(&~work, null)
 		; The output is now complete for either return convention.
@@ -992,12 +1020,16 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 		&try @storage.store(&~work, &~target, ~value.value, ~rhs)
 		; Release the source before exit cleanup.
 		&try @move.commit(&~work)
+		; Successful return commits the complete provisional group.
+		&try @transfer.exit(&~work, ~site, true)
 		; The hidden output now owns the captured payload.
 		&try @cleanup.exit(&~work, null)
 		&ret @section.generated(&~work.body, &s"\0A\09ret i1 true", ~site)
 	}
 	; Release the source before exit cleanup.
 	&try @move.commit(&~work)
+	; Successful return commits the complete provisional group.
+	&try @transfer.exit(&~work, ~site, true)
 	; The direct SSA value survives mutations by cleanup.
 	&try @cleanup.exit(&~work, null)
 	; Keep the generated opcode associated with the whole return.

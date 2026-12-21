@@ -14,6 +14,7 @@
 &include "storage.xlls"
 &include "type.xlls"
 &include "moves.xlls"
+&include "transfers.xlls"
 
 &const Control.MaxDepth = 64
 
@@ -289,10 +290,14 @@ define internal i1 @control.chain(&ref %FunctionEmitter ~work, &ref %Scanner ~sc
 			&try @name.label(&~work, &~pending)
 			; Lower the test before making any arm-local names visible.
 			&try @control.test(&~work, %op, ~condition, ~yes, ~pending, &~test)
+			; Entry transfers affect both successors, including a later alternate.
+			@move.tested(~join)
 			; Preserve the call location across the recursive success body.
 			&if ~test.fallible { ~failure = ~test.call }
 			; Only the true edge reaches the body.
 			&try @block.label(&~work, ~yes, %op)
+			; A local failure handler must retain the original sources for retry.
+			&try @transfer.accept(&~work, ~test.accepts)
 		}
 		; Each sibling gets a fresh scope and restores the same parent.
 		&try @control.scope(&~work, %op, ~body, %loop, &~test)

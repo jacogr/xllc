@@ -172,7 +172,7 @@ define private i1 @parameter.bind(&ref %FunctionEmitter ~work, &ref %Parameter ~
 	~storage: %Storage
 	~storage.type = @type.canonical(&~arg.typ)
 	~storage.address = ~incoming
-	~storage.readonly = icmp eq i32 ~arg.mode, &Parameter.Input
+	%take = icmp eq i32 ~arg.mode, &Parameter.Take
 	; References and caller snapshots already carry the object address.
 	&if icmp eq i32 ~arg.passing, &Passing.Direct {
 		; Reserve private storage ahead of all parameter stores.
@@ -180,7 +180,15 @@ define private i1 @parameter.bind(&ref %FunctionEmitter ~work, &ref %Parameter ~
 		; Initialize the copy only after the allocation section.
 		&try @parameter.copy(&~work, &~arg, ~incoming, ~storage.address)
 	}
-	&ret @bindings.add(&~work.bindings, ~work.inputs.diagnostics, ~arg.name, ~storage, ~arg.name_span)
+	; Apply access restrictions after allocation initializes the storage.
+	~storage.readonly = or i1 %take, &(icmp eq i32 ~arg.mode, &Parameter.Input)
+	; The binding precedes its synthetic cleanup in source order.
+	&try @bindings.add(&~work.bindings, ~work.inputs.diagnostics, ~arg.name, ~storage, ~arg.name_span)
+	; Provisional parameters are readable but never destroyed on rejection.
+	&if @parameter.transfers(~arg.mode) {
+		&ret @owner.register(&~work, ~arg.name_span, ~storage, %take)
+	}
+	&ret true
 }
 
 ; Register parameters in source order so diagnostics identify the later site.
