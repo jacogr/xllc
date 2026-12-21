@@ -55,7 +55,12 @@ define internal i1 @report.output(&ref %Context ~ctx, i1 %json, i1 %success, i1 
 		&if !%inventory { &ret true }
 		~out: %Buffer = zeroinitializer
 		%start = @system.monotonic_ns(~ctx/timing/clock)
-		~rendered = @inspect.text(&~out, &~ctx/sources, &~ctx/module)
+		; A focused text query prints its target and sites without the full inventory.
+		~rendered = true
+		; Shallow and grouped reports still lead with the inventory.
+		&if icmp eq ptr ~ctx/module/usage/query/data, null {
+			~rendered = @inspect.text(&~out, &~ctx/sources, &~ctx/module)
+		}
 		; Append import provenance only after a complete declaration inventory.
 		&if ~rendered { ~rendered = @inspect.imports(&~out, &~ctx) }
 		; Usage is omitted on shallow inspection.

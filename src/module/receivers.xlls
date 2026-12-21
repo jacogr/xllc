@@ -155,10 +155,10 @@ define internal i1 @receiver.select(&ref %FunctionEmitter ~work, &ref %Type.Part
 			%id = @candidate.usage(&~module, ~receiver/operation/file, ~call/fn[]/decl)
 			; An imported output slot cannot supply ordinary provenance.
 			&if icmp ne i64 %id, -1 {
-				; Exclude operations declared in this physical source.
-				&if icmp ne i32 ~module/data[%id]/full/file, ~receiver/operation/file {
+				; Reference queries also need operations defined in this file.
+				&if or i1 &(icmp ne ptr ~module/usage/query/data, null), &(icmp ne i32 ~module/data[%id]/full/file, ~receiver/operation/file) {
 					; Retain the operation alone, without the receiver expression.
-					&try @usage.record(&~module/usage, ~receiver/operation, %id, -1, &UsageSource::Ordinary)
+					&try @usage.record(&~module/usage, ~receiver/operation, %id, -1, &UsageSource::Ordinary, ~work/fn[]/decl)
 				}
 			}
 		}
