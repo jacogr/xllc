@@ -26,7 +26,7 @@
 }
 
 ; Destroy growable tables separately from the invocation-owned records.
-define private void @catalogue.destroy(&ref %Catalogue ~cat) {
+define internal void @catalogue.destroy(&ref %Catalogue ~cat) {
 	@index.destroy(&~cat/exports)
 	@module.destroy(&~cat/module)
 	ret void
