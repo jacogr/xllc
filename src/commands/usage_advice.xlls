@@ -2,8 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "../context.xlls"
-&include "../catalogue/catalogue.xlls"
-&include "../catalogue/imports.xlls"
+&include "../catalogue/usage.xlls"
 &include "../catalogue/providers.xlls"
 &include "../catalogue/records.xlls"
 &include "../lib/arena.xlls"
@@ -14,7 +13,6 @@
 &include "../lib/str.xlls"
 &include "../module/candidates.xlls"
 &include "../module/contexts.xlls"
-&include "../module/lexical.xlls"
 &include "../module/module.xlls"
 &include "../module/usage.xlls"
 &include "../module/visibility.xlls"
@@ -56,71 +54,6 @@ define private i1 @advice.path(&ref %Context ~ctx, i32 %source, i32 %provider, &
 	&ret @context.keep(&~ctx/arena, &~buffer, &~result)
 }
 
-; Keep one registration's exposed spelling independent of its physical owner.
-define private i1 @advice.existing(&ref %Context ~ctx, &ref %UsageRow ~row, i1 %qualified) {
-	%word = @span.bytes(&~ctx/sources, ~row/site)
-	~row/exposed = @lexical.local(%word)
-	~site: %Span = ~row/site
-	%receiver = and i1 &(icmp ne i64 ~row/receiver/end, 0), &(icmp eq i64 ~row/receiver/start, ~row/site/start)
-	; An inferred receiver inherits the namespace of its producer.
-	&if %receiver {
-		~row/exposed = ~row/operation
-		~site = ~row/producer
-	}
-	; Namespace imports never grant an unqualified selection.
-	&if %qualified {
-		~match: ptr(%Match) = @imports.contributors(&~ctx, ~site)
-		; Only a contributor exporting this operation can explain the receiver.
-		&while icmp ne ptr ~match, null {
-			&ref ~reg: %Registration = ~match[]/registration
-			~match = ~match[]/next
-			; Direct references already carry the selected local declaration.
-			&if %receiver {
-				%local = @catalogue.find(~reg/provider, ~row/operation)
-				; The operation may be supplied by another namespace contributor.
-				&if icmp eq i64 %local, -1 { &continue }
-				; Distinguish providers sharing an LLVM output slot.
-				&if icmp ne i64 ~reg/provider[]/module/data[%local]/candidate, ~row/key[]/candidate { &continue }
-			}
-			~row/provider = ~reg/provider[]/root
-			~row/space = ~reg/namespace
-			&ret true
-		}
-		&ret true
-	}
-	~requested: %Str = zeroinitializer
-	; Quoted and bare uses can select the same exposed name.
-	&try @module.key(&~ctx/arena, ~row/exposed, &~requested)
-	~reg: ptr(%Registration) = ~ctx/imports/first
-	; Only explicit entries from the requesting file supply selective access.
-	&while icmp ne ptr ~reg, null {
-		&ref ~current: %Registration = ~reg
-		~reg = ~current/next
-		; Included files keep their own selection tables.
-		&if icmp ne i32 ~current/site/file, ~row/site/file { &continue }
-		~entry: ptr(%ImportEntry) = ~current/entries
-		; A renamed provider may expose several views of the same symbol.
-		&while icmp ne ptr ~entry, null {
-			%name = @span.bytes(&~ctx/sources, ~entry[]/site)
-			%id = ~entry[]/id
-			~entry = ~entry[]/next
-			; Literal entries identify a symbol rather than a declaration.
-			%expected = select i1 &(icmp eq i64 ~row/key[]/symbol, -1), i64 ~row/key[]/candidate, i64 ~row/key[]/symbol
-			; Decode only entries for the selected declaration.
-			&if icmp ne i64 %id, %expected { &continue }
-			~key: %Str = zeroinitializer
-			; Compare logical names across equivalent source spellings.
-			&try @module.key(&~ctx/arena, %name, &~key)
-			; Distinguish aliases of a shared declaration.
-			&if @str.equal(~key, ~requested) {
-				~row/provider = ~current/provider[]/root
-				&ret true
-			}
-		}
-	}
-	&ret true
-}
-
 ; Offer only spellings that the declaration's own public projection can expose.
 define private i1 @advice.public(&ref %Context ~ctx, &ref %UsageRow ~row, &ref %Decl ~item) {
 	; File-local and internal names cannot be selected.
@@ -152,9 +85,9 @@ define private i1 @advice.public(&ref %Context ~ctx, &ref %UsageRow ~row, &ref %
 		%physical = @span.bytes(&~ctx/sources, ~mapping/physical)
 		; Resolve quoted names through the same key index as ordinary calls.
 		&if icmp ne i64 &(@module.lookup(&~ctx/module/names, %physical)), &(@index.find(&~ctx/module/names, ~item/key)) { &continue }
-		~row/exposed = @span.bytes(&~ctx/sources, ~mapping/local)
+		~row/binding/exposed = @span.bytes(&~ctx/sources, ~mapping/local)
 		; A rename also needs a source change. Avoid suggesting a partial edit.
-		&if !@str.equal(~row/exposed, ~item/key) {
+		&if !@str.equal(~row/binding/exposed, ~item/key) {
 			~row/guidance = &s"renamed_export"
 			&ret false
 		}
@@ -164,12 +97,16 @@ define private i1 @advice.public(&ref %Context ~ctx, &ref %UsageRow ~row, &ref %
 
 ; Build one ordered group per requester, provider and access form.
 define internal i1 @advice.add(&ref %Context ~ctx, &ref %UsageRow ~row, %Str %kind, %Str %name) {
-	~row/provider = -1
-	%namespace = @str.equal(%kind, &s"namespace")
-	; Preserve explicit selections and namespace intent without proposing edits.
-	&if or i1 %namespace, &(@str.equal(%kind, &s"selective")) {
-		&ret @advice.existing(&~ctx, &~row, %namespace)
+	; Explicit aliases and namespaces were distinguished before grouping.
+	&if icmp ne i64 ~row/binding/site/end, 0 { &ret true }
+	~row/binding/provider = -1
+	; Interface references can precede the binding of type selections.
+	&if @str.equal(%kind, &s"selective") {
+		; Finish the provider lookup once the registration index is complete.
+		&ret @imports.binding(&~ctx, ~row/site, ~row/site, &s"", ~row/key[]/candidate, ~row/key[]/symbol, &UsageSource::Selective, &~row/binding)
 	}
+	; Never replace an unresolved namespace with an unqualified selection.
+	&if @str.equal(%kind, &s"namespace") { &ret true }
 	; Never propose a fix for a hidden or unresolved target.
 	&if @str.equal(%kind, &s"inaccessible") { &ret true }
 	&ref ~item: %Decl = @candidate.origin(&~ctx/module, ~row/key[]/candidate)

@@ -2,6 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "../context.xlls"
+&include "../catalogue/usage.xlls"
 &include "../module/candidates.xlls"
 &include "../module/usage.xlls"
 &include "../source/scanner.xlls"
@@ -13,7 +14,8 @@
 
 ; Replay only unambiguous explicit references across the original declaration.
 ; This covers untouched native instructions as well as rewritten operands.
-define private i1 @usage.scan(&ref %Sources ~files, &ref %Module ~module, &ref %Decl ~item, &ref %Scanner ~scan) {
+define private i1 @usage.scan(&ref %Context ~ctx, &ref %Module ~module, &ref %Decl ~item, &ref %Scanner ~scan) {
+	&ref ~files: %Sources = &~ctx/sources
 	~token: %Token
 	~pending: i64 = -1
 	~depth: i64 = 0
@@ -87,8 +89,11 @@ define private i1 @usage.scan(&ref %Sources ~files, &ref %Module ~module, &ref %
 		; Only the grouped audit excludes local and recursive references.
 		&if and i1 &(icmp eq ptr ~module/usage/filter, null), &(icmp eq i32 ~target/full/file, ~token/span/file) { &continue }
 		%slot = ~module/usage/len
+		~binding: %UsageBinding = zeroinitializer
+		; Separate distinct aliases of a common physical declaration.
+		&try @imports.binding(&~ctx, ~token/span, ~token/span, &s"", ~id, ~symbol, ~provenance, &~binding)
 		; Deduplicate replay against semantic observations by authored identity.
-		&try @usage.record(&~module/usage, ~token/span, ~id, ~symbol, ~provenance, ~item/candidate, false)
+		&try @usage.record(&~module/usage, ~token/span, ~id, ~symbol, ~provenance, ~item/candidate, false, ~binding)
 		; Only a new function site needs its operand role refined by replay.
 		&if icmp ne i32 ~target/kind, &Decl::Function { &continue }
 		; The grouped audit does not distinguish calls from addresses.
@@ -140,7 +145,7 @@ define private i1 @usage.collect(&ref %Context ~ctx) {
 		&if !%literal { ~id = ~module/data[~i]/candidate }
 		&ref ~origin: %Decl = @candidate.origin(&~module, ~id)
 		~scan: %Scanner = @scanner.init(&~ctx/sources, &~ctx/diagnostics, ~origin/full)
-		%ok = @usage.scan(&~ctx/sources, &~module, &~origin, &~scan)
+		%ok = @usage.scan(&~ctx, &~module, &~origin, &~scan)
 		@scanner.destroy(&~scan)
 		; Release the delimiter stack before propagating a failed scan.
 		&try %ok
@@ -277,14 +282,14 @@ define internal i1 @usage.text(&ref %Buffer ~out, &ref %Context ~ctx) {
 		; Keep provenance separate from the target spelling.
 		&try icmp eq i32 &(@fmt.write2(&~out, &s"use {} {}", ~detail/kind, ~detail/name)), &Fmt::Ok
 		; Show the public spelling even when the selected LLVM name differs.
-		&if icmp ne i64 ~row/exposed/len, 0 {
+		&if icmp ne i64 ~row/binding/exposed/len, 0 {
 			; Never flatten qualified references into unqualified suggestions.
-			&if icmp ne i64 ~row/space/len, 0 {
+			&if icmp ne i64 ~row/binding/space/len, 0 {
 				; The registration belongs only to its original requester.
-				&try icmp eq i32 &(@fmt.write1(&~out, &s" namespace {}", ~row/space)), &Fmt::Ok
+				&try icmp eq i32 &(@fmt.write1(&~out, &s" namespace {}", ~row/binding/space)), &Fmt::Ok
 			}
 			; Keep the exact exposed name independent of the namespace.
-			&try icmp eq i32 &(@fmt.write1(&~out, &s" exposed {}", ~row/exposed)), &Fmt::Ok
+			&try icmp eq i32 &(@fmt.write1(&~out, &s" exposed {}", ~row/binding/exposed)), &Fmt::Ok
 		}
 		; Explain why no safe selection was produced.
 		&if icmp ne i64 ~row/guidance/len, 0 {
@@ -391,19 +396,19 @@ define internal i1 @usage.json(&ref %Json ~out, &ref %Context ~ctx) {
 		; Explicit uses remain observable before visibility enforcement.
 		&try @json.field.string(&~out, &s"kind", ~detail/kind)
 		; Preserve the registration root separately from its included leaf.
-		&if icmp ne i32 ~row/provider, -1 {
+		&if icmp ne i32 ~row/binding/provider, -1 {
 			; An existing registration never needs another import suggestion.
-			&try @json.field.unsigned(&~out, &s"provider_source", &(zext i32 ~row/provider to i64))
+			&try @json.field.unsigned(&~out, &s"provider_source", &(zext i32 ~row/binding/provider to i64))
 		}
 		; Mapped exports retain both public and physical names.
-		&if icmp ne i64 ~row/exposed/len, 0 {
+		&if icmp ne i64 ~row/binding/exposed/len, 0 {
 			; Preserve exact sigils and quotes.
-			&try @json.field.string(&~out, &s"exposed", ~row/exposed)
+			&try @json.field.string(&~out, &s"exposed", ~row/binding/exposed)
 		}
 		; Keep producer intent even on an inferred receiver.
-		&if icmp ne i64 ~row/space/len, 0 {
+		&if icmp ne i64 ~row/binding/space/len, 0 {
 			; Namespace spelling is scoped to the requester.
-			&try @json.field.string(&~out, &s"namespace", ~row/space)
+			&try @json.field.string(&~out, &s"namespace", ~row/binding/space)
 		}
 		; Ambiguous or renamed views need a human decision.
 		&if icmp ne i64 ~row/guidance/len, 0 {

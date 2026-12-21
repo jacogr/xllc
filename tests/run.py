@@ -3871,6 +3871,30 @@ def inspect_usage_guidance(driver, env, base):
 			# One type occurs both before and after the selection table freezes.
 			sys.exit(f"lost public registration: {rows}, {groups}")
 
+	# Two providers can expose a shared operation through independent namespaces.
+	other = base / "other.xlls"
+	other.write_text('&include "values.xlls"\n')
+	doc, groups = audit('&import "../provider.xlls" as a\n&import "../other.xlls" as b\n'
+		'@p = global ptr a::@cell.read\n@q = global ptr a::@cell.read\n'
+		'define i32 @get(ptr(b::%Cell) %p) { &ret %p.read() }\n')
+	reads = [(row["namespace"], Path(doc["sources"][row["provider_source"]]), "receiver_range" in row)
+		for row in doc["usage"] if row["name"] == "@cell.read"]
+	if groups or sorted(reads) != [("a", api, False), ("b", other, True)]:
+		# An earlier address through a must never absorb the call through b.
+		sys.exit(f"merged receiver bindings: {reads}, {groups}")
+
+	# Keep both public names when two wrappers project one physical function.
+	api.write_text('&include "values.xlls"\n&export @public as @first\n')
+	other.write_text('&include "values.xlls"\n&export @public as @second\n')
+	for left, right, a, b in (("as a", "as b", "a::", "b::"), ("{ @first }", "{ @second }", "", "")):
+		doc, groups = audit(f'&import "../provider.xlls" {left}\n&import "../other.xlls" {right}\n'
+			f'@p = global ptr {a}@first\n@q = global ptr {b}@second\n@r = global ptr {b}@second\n')
+		names = [(row["exposed"], Path(doc["sources"][row["provider_source"]]))
+			for row in doc["usage"] if row["name"] == "@public"]
+		if groups or names != [("@first", api), ("@second", other)]:
+			# Deduplicate repeated uses only within the original binding.
+			sys.exit(f"merged export bindings: {names}, {groups}")
+
 	# Incompatible views can coexist behind independent namespaces.
 	leaf.write_text("declare i32 @read(ptr(i32))\n")
 	api.write_text("declare i32 @read(ptr(i8))\n")

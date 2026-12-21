@@ -2,6 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "../catalogue/imports.xlls"
+&include "../catalogue/usage.xlls"
 &include "access.xlls"
 &include "../diagnostics/diagnostic.xlls"
 &include "../lib/buffer.xlls"
@@ -184,8 +185,11 @@ define private i1 @receiver.operation(&ref %FunctionEmitter ~work, &ref %Type ~o
 	&if icmp eq ptr ~module/usage/arena, null { &ret true }
 	; Omit same-file uses only from the grouped audit.
 	&if and i1 &(icmp eq ptr ~module/usage/filter, null), &(icmp eq i32 ~decl/full/file, %site/file) { &ret true }
+	~binding: %UsageBinding = zeroinitializer
+	; The producer determines which provider supplies the receiver suffix.
+	&try @imports.binding(~work/inputs/context, %site, ~provider, %operation, ~id, -1, ~source, &~binding)
 	; A grouped address use can precede this resolved call.
-	&try @usage.record(&~module/usage, %site, ~id, -1, ~source, ~work/fn[]/decl, true)
+	&try @usage.record(&~module/usage, %site, ~id, -1, ~source, ~work/fn[]/decl, true, ~binding)
 	; Reference filters may have rejected the site altogether.
 	&if icmp ne ptr ~module/usage/filter, null { &ret true }
 	&ref ~row: %UsageRow = &~module/usage/data[~module/usage/recent]
@@ -198,7 +202,8 @@ define private i1 @receiver.operation(&ref %FunctionEmitter ~work, &ref %Type ~o
 	~row/operation/data = %bytes
 	~row/operation/len = %operation/len
 	~row/receiver = %site
-	~row/producer = ~provider
+	; Preserve the permanent spelling if this receiver leads the group.
+	&if and i1 &(icmp eq i64 ~row/site/start, %site/start), &(icmp ne i64 ~binding/exposed/len, 0) { ~row/binding/exposed = ~row/operation }
 	&ret true
 }
 

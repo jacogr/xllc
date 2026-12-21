@@ -156,7 +156,7 @@ define private i1 @resolve.observe_type(&ref %Type.Parser ~parser, &ref %Module 
 	~written/end = add i64 ~written/start, &(add i64 %prefix, ~typ/llvm/len)
 	; Type interfaces can precede selection binding. Group all unqualified
 	; occurrences together and classify them after the requester index freezes.
-	&ret @usage.record(&~module/usage, ~written, %id, -1, &UsageSource::Ordinary, -1, false)
+	&ret @usage.record(&~module/usage, ~written, %id, -1, &UsageSource::Ordinary, -1, false, zeroinitializer)
 }
 
 ; Resolve a final occurrence bottom up. Named edges terminate at stable records,

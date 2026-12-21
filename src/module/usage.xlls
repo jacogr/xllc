@@ -13,9 +13,11 @@
 &enum UsageSource { Ordinary, Namespace, Selective }
 
 ; All key bytes are initialized. A symbol ID distinguishes individual members.
-%UsageKey = &type { source: i64, candidate: i64, symbol: i64, provenance: i64, start: i64, end: i64 }
+%UsageKey = &type { registration_file: i64, registration: i64, source: i64, candidate: i64, symbol: i64, provenance: i64, start: i64, end: i64 }
+; A namespace directive or selection entry distinguishes shared declarations.
+%UsageBinding = &type { site: %Span, provider: i32, exposed: %Str, space: %Str }
 ; Earliest ordinary use and earliest receiver selection are independent facts.
-%UsageRow = &type { provider: i32, exposed: %Str, space: %Str, guidance: %Str, receiver: %Span, operation: %Str, producer: %Span, key: ptr(%UsageKey), site: %Span, enclosing: i64, call: i1 }
+%UsageRow = &type { binding: %UsageBinding, guidance: %Str, receiver: %Span, operation: %Str, key: ptr(%UsageKey), site: %Span, enclosing: i64, call: i1 }
 ; Only stable source offsets and permanent type spellings outlive a worker.
 %InspectLocal = &type {
 	site: %Span, declaration: %Span, scope: %Span, mode: %Str, typ: %Str, inferred: i1, next: ptr(%InspectLocal)
@@ -70,7 +72,7 @@ define internal i1 @outgoing.add(&ref %InspectTarget ~focus, &ref %Arena ~arena,
 }
 
 ; Combine resolution and replay in stable observation order, keeping the earliest site.
-define internal i1 @usage.record(&ref %Usage ~uses, %Span %site, i64 %candidate, i64 %symbol, i32 %provenance, i64 %enclosing, i1 %call) {
+define internal i1 @usage.record(&ref %Usage ~uses, %Span %site, i64 %candidate, i64 %symbol, i32 %provenance, i64 %enclosing, i1 %call, %UsageBinding %binding) {
 	~key: %UsageKey = zeroinitializer
 	; Reference queries retain only the selected declaration and deduplicate by site.
 	&if icmp ne ptr ~uses/filter, null {
@@ -82,6 +84,8 @@ define internal i1 @usage.record(&ref %Usage ~uses, %Span %site, i64 %candidate,
 		~key/end = %site/end
 	} &else {
 		; Only the grouped audit separates provenance and member identities.
+		~key/registration_file = zext i32 %binding/site/file to i64
+		~key/registration = %binding/site/end
 		~key/symbol = %symbol
 		~key/provenance = zext i32 %provenance to i64
 	}
@@ -96,7 +100,10 @@ define internal i1 @usage.record(&ref %Usage ~uses, %Span %site, i64 %candidate,
 	&if icmp ne i64 %id, -1 {
 		~uses/recent = %id
 		; Compare original offsets only within one physical requester.
-		&if icmp ult i64 %site/start, ~uses/data[%id]/site/start { ~uses/data[%id]/site = %site }
+		&if icmp ult i64 %site/start, ~uses/data[%id]/site/start {
+			~uses/data[%id]/site = %site
+			~uses/data[%id]/binding = %binding
+		}
 		&ret true
 	}
 	&ref ~data: ptr = &~uses/data
@@ -113,6 +120,7 @@ define internal i1 @usage.record(&ref %Usage ~uses, %Span %site, i64 %candidate,
 	&try @index.insert(&~uses/keys, ~bytes, ~uses/len, &~previous)
 	~uses/recent = ~uses/len
 	~uses/data[~uses/len] = zeroinitializer
+	~uses/data[~uses/len]/binding = %binding
 	~uses/data[~uses/len]/key = ~saved
 	~uses/data[~uses/len]/site = %site
 	~uses/data[~uses/len]/enclosing = %enclosing
