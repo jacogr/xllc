@@ -21,6 +21,7 @@
 &include "storage.xlls"
 &include "substitution.xlls"
 &include "type.xlls"
+&include "moves.xlls"
 
 ; Report a use together with the original interface that constrains it.
 define private i1 @call.error(&ref %FunctionEmitter ~work, %Span %site, %Span %decl, %Str %code, %Str %message, %Str %help) {
@@ -569,12 +570,18 @@ define internal i1 @call.unwrap(&ref %FunctionEmitter ~work, &ref %Span ~rhs) {
 	; Ordinary operands require no extra scan.
 	&if icmp ult i64 %bytes.len, 4 { &ret true }
 	; Skip ordinary instructions and address operands before tokenizing.
-	&if !@str.equal(@str.slice(%bytes, 0, 4), &s"&try") { &ret true }
+	%prefix = @str.slice(%bytes, 0, 4)
+	&if !@str.equal(%prefix, &s"&try") {
+		; Move directives share the complete operand boundary.
+		&if !@str.equal(%prefix, &s"&mov") { &ret true }
+	}
 	~parser: %Type.Parser = @type.init(~work.inputs.sources, ~work.inputs.diagnostics, &~work.arena)
 	~parts: %Type.Parts
 	; Distinguish the directive from wrappers, addresses and named constants.
 	&try @type.parts(&~parser, ~rhs, &~parts)
 	%op = ~parts.first[0]
+	; A move consumes a binding directly without propagation.
+	&if @str.equal(@span.bytes(~parser.sources, %op), &s"&move") { &ret @move.source(&~work, &~parts, &~rhs) }
 	; All other directives retain their original operand boundaries.
 	&if !@str.equal(@span.bytes(~parser.sources, %op), &s"&try") { &ret true }
 	; Top-level assignments and returns already supply a dedicated operand range.
@@ -920,6 +927,8 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 		~rhs.end = ~site.end
 		; Leave ordinary return operands untouched.
 		&try @call.unwrap(&~work, &~rhs)
+		; A moved return must preserve ownership in its signature.
+		&try @move.target(&~work, &~result, ~work.fn[].owned)
 		; An owning return may forward a fresh result without creating a local owner.
 		&if ~work.fn[].owned { ~work.acquisition = ~rhs }
 	}
@@ -962,6 +971,8 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 		&try @erased.source(&~work, ~rhs, @type.canonical(&~result), &~source)
 		; The caller supplied the output, so no additional local is needed.
 		&try @erased.copy(&~work, &~target, &~source, ~rhs, ~site)
+		; Release the source before exit cleanup.
+		&try @move.commit(&~work)
 		; Preserve the erased bytes before cleanup can mutate their source.
 		&try @cleanup.exit(&~work, null)
 		; The output is now complete for either return convention.
@@ -979,10 +990,14 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 	&if %status {
 		; A false boolean payload is distinct from the following success bit.
 		&try @storage.store(&~work, &~target, ~value.value, ~rhs)
+		; Release the source before exit cleanup.
+		&try @move.commit(&~work)
 		; The hidden output now owns the captured payload.
 		&try @cleanup.exit(&~work, null)
 		&ret @section.generated(&~work.body, &s"\0A\09ret i1 true", ~site)
 	}
+	; Release the source before exit cleanup.
+	&try @move.commit(&~work)
 	; The direct SSA value survives mutations by cleanup.
 	&try @cleanup.exit(&~work, null)
 	; Keep the generated opcode associated with the whole return.

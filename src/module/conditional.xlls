@@ -13,11 +13,12 @@
 &include "section.xlls"
 &include "storage.xlls"
 &include "type.xlls"
+&include "moves.xlls"
 
 &const Control.MaxDepth = 64
 
 ; Recursive statement walks borrow the innermost active loop or null.
-%Loop = &type { cleanup: ptr(%Cleanup), header: %Str, exit: %Str }
+%Loop = &type { join: ptr(%OwnerJoin), cleanup: ptr(%Cleanup), header: %Str, exit: %Str }
 
 ; Generated labels reopen a block without participating in native region checks.
 define internal i1 @block.label(&ref %FunctionEmitter ~work, %Str %name, %Span %site) {
@@ -218,6 +219,9 @@ define internal i1 @control.arm(&ref %Scanner ~scan, &ref %Span ~condition, &ref
 ; Keep one pending false successor and allocate a shared merge only when
 ; an earlier arm can reach the continuation. Later tests run on false edges.
 define internal i1 @control.chain(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %Span %site, ptr(%Loop) %loop) {
+	~join: ptr(%OwnerJoin)
+	; Each sibling starts with the same incoming owner facts.
+	&try @move.snapshot(&~work, &~join)
 	~pending: %Str = zeroinitializer
 	~merge: %Str = zeroinitializer
 	~final: i1 = false
@@ -292,9 +296,13 @@ define internal i1 @control.chain(&ref %FunctionEmitter ~work, &ref %Scanner ~sc
 		}
 		; Each sibling gets a fresh scope and restores the same parent.
 		&try @control.scope(&~work, %op, ~body, %loop, &~test)
+		@move.merge(~join, &(xor i1 ~work.flow.block.terminated, true), true)
 	}
 	; Falling out of a chain cannot silently consume failure.
 	&if icmp ne i64 ~failure.end, 0 { &ret @outcome.missing(&~work, ~failure) }
+	; Only an omitted else leaves the original state reachable directly.
+	@move.merge(~join, &(xor i1 ~final, true), false)
+	@move.finish(&~work, ~join, %site)
 	; Without an else the last false destination must always exist.
 	&if !~final {
 		~end: %Str = ~merge

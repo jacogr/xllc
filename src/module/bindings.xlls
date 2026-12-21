@@ -13,7 +13,7 @@
 
 ; A slot and a borrowed address have the same object-level interface.
 %Storage = &type { type: ptr(%Type), address: %Str, readonly: i1 }
-%Binding = &type { name: %Str, storage: %Storage, site: %Span }
+%Binding = &type { name: %Str, storage: %Storage, root: %Str, site: %Span }
 %Bindings = &type { data: ptr(%Binding), len: i64, cap: i64 }
 
 ; Condition SSA names remain reserved after their successful body ends.
@@ -45,6 +45,8 @@ define internal i1 @bindings.add(&ref %Bindings ~bindings, &ref %Diagnostics ~it
 	&try @array.reserve(&~slot_ptr, &~bindings.cap, ~bindings.len, 1, &sizeof(%Binding))
 	~bindings.data[~bindings.len].name = %name
 	~bindings.data[~bindings.len].storage = %storage
+	; A direct reference may later substitute its enclosing owner's slot.
+	~bindings.data[~bindings.len].root = ~bindings.data[~bindings.len].storage.address
 	~bindings.data[~bindings.len].site = %site
 	~bindings.len = add i64 ~bindings.len, 1
 	&ret true

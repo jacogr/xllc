@@ -33,11 +33,13 @@ define internal ptr(%Owner) @owner.find(&ref %FunctionEmitter ~work, %Str %addre
 	&ret null
 }
 
-; Until transfers exist a whole owner can only be borrowed.
+; Only the checked source of a whole move may supply the owning payload.
 define internal i1 @owner.copy(&ref %FunctionEmitter ~work, %Str %address, %Span %site) {
 	~owner: ptr(%Owner) = @owner.find(&~work, %address)
 	; Untracked storage preserves ordinary shallow-copy semantics.
 	&if icmp eq ptr ~owner, null { &ret true }
+	; Move normalization admitted exactly this binding.
+	&if icmp eq ptr ~owner, ~work.moving { &ret true }
 	&ret @flow.error(&~work, %site, ~owner[].call.site, &s"owner established here", &s"owned_copy", &s"cannot copy a live owner", &s"borrow its address with &in or &ref or construct an independent value")
 }
 
@@ -135,12 +137,20 @@ define internal i1 @owner.activate(&ref %FunctionEmitter ~work, %Span %site, %St
 	~entry[].next = ~work.cleanup
 	; Hoist the flag, leaving activation on the actual acquisition edge.
 	&try @slot.active(&~work, %site, &~owner[].active)
+	; Publish the new entry only after the activating store.
+	&try @owner.reactivate(&~work, ~owner, %site)
+	~work.cleanup = ~entry
+	&ret true
+}
+
+; Reactivation leaves the original lexical registration in place.
+define internal i1 @owner.reactivate(&ref %FunctionEmitter ~work, ptr(%Owner) ~owner, %Span %site) {
+	~owner[].state = zeroinitializer
 	~work.scratch.len = 0
 	; Each successful iteration activates its own newly initialized payload.
 	&try icmp eq i32 &(@fmt.write1(&~work.scratch, &s"\0A\09store i1 true, ptr {}\0A\09", ~owner[].active)), &Fmt.Ok
 	; No failure path before this store sees the new entry.
 	&try @section.generated(&~work.body, @buffer.view(&~work.scratch), %site)
-	~work.cleanup = ~entry
 	&ret true
 }
 
