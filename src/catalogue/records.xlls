@@ -6,7 +6,7 @@
 ; Physical declarations and exposed @names have independent lookup tables.
 %Catalogue = &type {
 	module: %Module, exports: %Index, names: ptr(%Span),
-	input: i64, shipped: i1, next: ptr(%Catalogue)
+	root: i32, next: ptr(%Catalogue)
 }
 %Catalogues = &type { first: ptr(%Catalogue) }
 

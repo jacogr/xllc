@@ -1326,6 +1326,63 @@ def native_inspect_imports():
 				# Preserve the existing failure envelope and physical identifier range.
 				sys.exit(f"native_inspect_imports: failure {failed}")
 
+		# Both provider spellings resolve through one physical root, even when
+		# a symlink is the first request and nested paths belong to its target.
+		bindings = work / "bindings"
+		bindings.mkdir()
+		env["XLLC_BINDINGS_DIR"] = str(bindings)
+		shipped = bindings / "stdlib.ll"
+		(work / "alias.ll").symlink_to(shipped)
+		fragment.write_text("declare void @shared()\n")
+		shipped.write_text('&include "../functions.ll"\n&export @shared as @run\n')
+		other.write_text('&include "functions.ll"\n&export @shared as @call\n')
+		root.write_text('&include "functions.ll"\n&include "child.xlls"\n')
+		header = '&import <stdlib.h> as sys'
+		quoted = '&import "alias.ll" as disk'
+		separate = '&import "other.xlls" as alt'
+		uses = '@a = global ptr sys::@run\n@b = global ptr disk::@run\n@c = global ptr alt::@call\n'
+		for first, second in ((header, quoted), (quoted, header)):
+			# All three uses precede their registrations in the included requester.
+			child.write_text(uses + "\n".join((first, second, separate, first)) + "\n")
+			_, doc = inspect_once(root, 0)
+			sources = list(map(Path, doc["sources"]))
+			rows = doc["imports"]
+			# Neither repeated aliases nor private views duplicate a physical declaration.
+			if (sources != [root, fragment, child, shipped, other] or len(rows) != 4
+					or [d["name"] for d in doc["declarations"]].count("@shared") != 1):
+				sys.exit(f"native_inspect_imports: shared source identity {doc}")
+			offset = len(uses)
+			for row, directive in zip(rows, (first, second, separate, first)):
+				# Every request retains its own spelling, site and local alias.
+				provider = other if directive == separate else shipped
+				name = "call" if directive == separate else "run"
+				key = "header" if directive == header else "path"
+				spelling = directive.split()[1][1:-1]
+				binding, = row["bindings"]
+				# Lookup and emission refer to the shared leaf, exports to the private root.
+				if (sources[row["source"]] != child or row["range"] != [offset, offset + len(directive)]
+						or row.get(key) != spelling or row["namespace"] != directive.split()[-1]
+						or sources[row["provider_source"]] != provider or row["symbols"] != [name]
+						or sources[binding["export_source"]] != provider or sources[binding["source"]] != fragment
+						or sources[binding["target_source"]] != fragment):
+					sys.exit(f"native_inspect_imports: lost provider origin {row}")
+				offset += len(directive) + 1
+			ir = subprocess.check_output([driver, "expand", root], env=env, timeout=15)
+			# All aliases resolve to one native declaration shared with ordinary inclusion.
+			if ir.count(b"declare void @shared()") != 1 or ir.count(b"global ptr @shared") != 3:
+				sys.exit(f"native_inspect_imports: duplicate or unresolved declaration {ir!r}")
+
+		for directive, missing in (('&import "absent.ll" as lib', work / "absent.ll"),
+				('&import <string.h> as lib', bindings / "string.ll")):
+			# A missing provider reports the original requester even after a valid import.
+			child.write_text(header + "\n" + directive + "\n")
+			_, failed = inspect_once(root, 1)
+			error, = failed["diagnostics"]
+			# The path identifies the attempted physical file, the span the authored directive.
+			if (error["code"] != "unreadable_source" or error["data"]["path"] != str(missing)
+					or error["location"]["path"] != str(child) or selected(child.read_bytes(), error["location"]) != directive):
+				sys.exit(f"native_inspect_imports: wrong provider diagnostic {error}")
+
 
 def native_import_calls():
 	"""Verify selected declarations, mapped operands and execution through the host ABI."""
@@ -1628,6 +1685,9 @@ def native_catalogue():
 		work = Path(folder).resolve()
 		src = work / "sub"
 		src.mkdir()
+		# Resolve both header-first and path-first requests through canonical aliases.
+		(src / "allocator.ll").symlink_to(Path(headers) / "stdlib.ll")
+		(src / "strings.ll").symlink_to(Path(headers) / "string.ll")
 		root = work / "root.xlls"
 		root.write_text('&include "sub/request.xlls"\n')
 		(src / "request.xlls").write_text('declare void @request()\n&include "../shared.ll"\n')

@@ -71,11 +71,15 @@ define private i1 @probe.load(&ref %Context ~ctx, &ref %Catalogues ~cache, %Str 
 	~alloc: ptr(%Catalogue) = @catalogues.load(&~ctx, &~cache, %site, true, &s"stdlib.h", %headers)
 	; Each shipped key supplies its own private default names.
 	&try icmp ne ptr ~alloc, null
+	; A quoted alias of a shipped root must reuse the completed interface.
+	&try icmp eq ptr ~alloc, &(@catalogues.load(&~ctx, &~cache, %site, false, &s"allocator.ll", zeroinitializer))
 	; Check the allocation interface.
 	&try @probe.name(~alloc, &s"@malloc", &s"@malloc")
-	~strings: ptr(%Catalogue) = @catalogues.load(&~ctx, &~cache, %site, true, &s"string.h", %headers)
+	~strings: ptr(%Catalogue) = @catalogues.load(&~ctx, &~cache, %site, false, &s"strings.ll", zeroinitializer)
 	; The string provider must load independently.
 	&try icmp ne ptr ~strings, null
+	; A shipped request must also reuse a root first discovered through a file.
+	&try icmp eq ptr ~strings, &(@catalogues.load(&~ctx, &~cache, %site, true, &s"string.h", %headers))
 	; Check the string interface.
 	&try @probe.name(~strings, &s"@strlen", &s"@strlen")
 	~io: ptr(%Catalogue) = @catalogues.load(&~ctx, &~cache, %site, true, &s"stdio.h", %headers)

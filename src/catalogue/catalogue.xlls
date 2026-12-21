@@ -211,7 +211,7 @@ define private %Str @catalogue.header(%Str %key) {
 	&ret zeroinitializer
 }
 
-; Cache canonical roots per provider kind within one host-target invocation.
+; Select the requested path, then share a private interface per physical root.
 ; Supply a slash-terminated binding directory for shipped keys.
 define internal ptr(%Catalogue) @catalogues.load(&ref %Context ~ctx, &ref %Catalogues ~cache, %Span %site, i1 %shipped, %Str %name, %Str %directory) {
 	~base: %Str = %directory
@@ -242,26 +242,21 @@ define internal ptr(%Catalogue) @catalogues.load(&ref %Context ~ctx, &ref %Catal
 	~walk/parts = &~parts
 	~walk/visited = &~seen
 	~walk/catalogue = true
-	~input: i64
-	; Record replacement-sensitive aliases even on cache hits.
-	&if !@include.input(~walk, %site, ~base, ~path, &~input) { &ret null }
+	~root: i32
+	; Resolve aliases and record import origins even when the interface is cached.
+	&if !@include.source(~walk, %site, ~base, ~path, &SourceEdge::Import, &~root) { &ret null }
 	~cat: ptr(%Catalogue) = ~cache/first
-	; Canonical identity folds repeated relative spellings.
+	; Header keys and relative paths can name the same source.
 	&while icmp ne ptr ~cat, null {
-		; The same bytes can also be requested through a different provider.
-		&if and i1 &(icmp eq i1 ~cat[]/shipped, %shipped), &(icmp eq i64 ~cat[]/input, ~input) {
-			%target = trunc i64 ~ctx/inputs/data[~input]/source to i32
-			; The cached body has no new nested edges, but this request has its own site.
-			&if !@sources.edge(&~ctx/sources, %site, %target, &SourceEdge::Import) { &ret null }
-			&ret ~cat
-		}
+		; Only distinct roots need independent declaration and export tables.
+		&if icmp eq i32 ~cat[]/root, ~root { &ret ~cat }
 		~cat = ~cat[]/next
 	}
 	~cat = @arena.alloc(&~ctx/arena, 1, &sizeof(%Catalogue))
 	; Allocate stable storage before starting the private walk.
 	&if icmp eq ptr ~cat, null { &ret null }
 	~cat[] = zeroinitializer
-	%loaded = @include.descend(~walk, %site, ~input, &SourceEdge::Import)
+	%loaded = @include.descend(~walk, ~root)
 	@index.destroy(&~seen)
 	; Release partial fragments on every traversal failure.
 	&if !%loaded {
@@ -284,8 +279,7 @@ define internal ptr(%Catalogue) @catalogues.load(&ref %Context ~ctx, &ref %Catal
 		@catalogue.destroy(~cat)
 		&ret null
 	}
-	~cat[]/input = ~input
-	~cat[]/shipped = %shipped
+	~cat[]/root = ~root
 	~cat[]/next = ~cache/first
 	~cache/first = ~cat
 	&ret ~cat

@@ -180,7 +180,7 @@ define private i1 @include.join(&ref %Buffer ~name, %Str %directory, %Str %path)
 }
 
 ; Resolve both kinds of request through the same snapshot and alias inventory.
-define internal i1 @include.input(%Inclusion %walk, %Span %site, %Str %directory, %Str %path, &ref i64 ~input) {
+define private i1 @include.input(%Inclusion %walk, %Span %site, %Str %directory, %Str %path, &ref i64 ~input) {
 	~name: %Buffer = zeroinitializer
 	; Clean up even when construction stopped after a partial prefix.
 	&if !@include.join(&~name, %directory, %path) {
@@ -218,43 +218,52 @@ define internal i1 @include.input(%Inclusion %walk, %Span %site, %Str %directory
 	&ret ~kept
 }
 
-; Register the source before descending so cyclic includes terminate.
-define private i1 @include.visit(%Inclusion %walk, %Span %site, %Str %directory, %Str %path) {
+; Resolve an ordinary include or selected provider to a canonical source ID.
+; Every occurrence retains its edge and dependency spelling before cache lookup.
+define internal i1 @include.source(%Inclusion %walk, %Span %site, %Str %directory, %Str %path, i32 %kind, &ref i32 ~id) {
 	~input: i64
 	; A failed read cannot consume a source ID.
 	&try @include.input(%walk, %site, %directory, %path, &~input)
-	&ret @include.descend(%walk, %site, ~input, &SourceEdge::Include)
-}
-
-; Registration shares locations globally. A separate walk can revisit a file once.
-define internal i1 @include.descend(%Inclusion %walk, %Span %site, i64 ~input, i32 %kind) {
 	; A shared snapshot can serve both ordinary source and catalogue traversals.
 	&if %walk/catalogue { %walk/inputs[]/data[~input]/catalogue = true }
-	%before = %walk/files[]/len
-	~id: i32
 	%status = @sources.register(%walk/files, %walk/inputs, ~input, %site, &~id)
 	; Line indexing can fail even for an already resident input.
 	&if icmp ne i32 %status, &File::Ok {
 		&ret @include.unreadable(%walk/items, %site, %walk/inputs[]/data[~input]/path)
 	}
-	; Keep duplicate directives and back edges before suppressing repeated bodies.
-	&try @sources.edge(%walk/files, %site, ~id, %kind)
-	; A fresh ordinary module can use registration itself to detect cycles.
+	&ret @sources.edge(%walk/files, %site, ~id, %kind)
+}
+
+; A fresh ordinary module can use registration itself to detect cycles.
+define private i1 @include.visit(%Inclusion %walk, %Span %site, %Str %directory, %Str %path) {
+	%before = %walk/files[]/len
+	~id: i32
+	; Record back edges even when no new body follows.
+	&try @include.source(%walk, %site, %directory, %path, &SourceEdge::Include, &~id)
+	; A walk over preloaded sources tracks its own first visits.
 	&if icmp eq ptr %walk/visited, null {
 		; Previously registered sources already contributed their fragments.
 		&if icmp eq i64 %walk/files[]/len, %before { &ret true }
-	} &else {
+	}
+	&ret @include.descend(%walk, ~id)
+}
+
+; Expand a registered root using its physical directory for nested paths.
+define internal i1 @include.descend(%Inclusion %walk, i32 %source) {
+	%id = zext i32 %source to i64
+	%path = %walk/files[]/data[%id]/path
+	; Each private traversal admits a shared source once, even across cycles.
+	&if icmp ne ptr %walk/visited, null {
 		~previous: i64
-		; Mark before recursion even when another walk registered this source.
-		&try @index.insert(%walk/visited, %walk/inputs[]/data[~input]/path, ~input, &~previous)
+		; Mark the source before recursion can encounter it again.
+		&try @index.insert(%walk/visited, %path, %id, &~previous)
 		; Diamonds and cycles contribute one expansion per walk.
 		&if icmp ne i64 ~previous, -1 { &ret true }
 	}
-	%id = zext i32 ~id to i64
 	~range: %Span = zeroinitializer
-	~range/file = ~id
+	~range/file = %source
 	~range/end = %walk/files[]/data[%id]/bytes/len
-	%base = @file.directory(%walk/files[]/data[%id]/path)
+	%base = @file.directory(%path)
 	~scan = @scanner.init(%walk/files, %walk/items, ~range)
 	%ok = @include.expand(%walk, &~scan, %base)
 	@scanner.destroy(&~scan)
