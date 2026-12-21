@@ -2499,6 +2499,49 @@ def native_expand_module():
 			sys.exit(f"native_expand_module: bad symbolic diagnostic: {result}")
 
 
+def native_record_order():
+	"""Verify cyclic GEP layout dependencies without changing authored positions."""
+	root = Path("tests/native/record_order/root.xlls")
+	driver = build / "xllc"
+	decls = inspect_json(root)["declarations"]
+	expected = [(1, "%Peer"), (1, "@read"), (0, "%Word"), (0, "%Node"), (0, "@main")]
+	# Physical source IDs and declaration order belong to inspection.
+	if [(d["source"], d["name"]) for d in decls] != expected:
+		sys.exit(f"native_record_order: unexpected inventory {decls}")
+	sources = [root.read_bytes(), root.with_name("peer.xlls").read_bytes()]
+	# Each name must still point into its original physical file.
+	for decl in decls:
+		start, end = decl["name_range"]
+		# A relocated layout must retain its authored coordinates.
+		if sources[decl["source"]][start:end] != decl["name"].encode():
+			sys.exit(f"native_record_order: misplaced name {decl}")
+
+	standalone = build / "record-native.xlls"
+	standalone.write_bytes(
+		b'source_filename = "native"\r\n'
+		b'define void @before() { ret void }\r\n'
+		b'%Handle = type opaque\r\n'
+		b'%Word = type i32\r\n'
+		b'@count = global %Word 0')
+	native = subprocess.check_output([driver, "expand", standalone], timeout=15)
+	# Untouched LLVM keeps its line endings and unterminated last line.
+	if native != standalone.read_bytes():
+		sys.exit(f"native_record_order: changed standalone input {native!r}")
+	output = build / "record-order.bc"
+	subprocess.run([llvm / "llvm-as", "-o", output], input=native, check=True)
+
+	ir = subprocess.check_output([driver, "expand", root], timeout=15)
+	order = (b'source_filename = "record_order"', b"%Peer = type", b"%Word = type i32",
+		b"%Node = type", b"define internal i32 @read", b"define i32 @main")
+	# The native alias must precede the managed record that embeds it.
+	if any(ir.count(key) != 1 for key in order) or sorted(order, key=ir.index) != list(order):
+		sys.exit(f"native_record_order: incorrect layout order {ir!r}")
+	subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True)
+	# The field selected through the cyclic include must retain its index.
+	if subprocess.run([llvm / "lli", output], timeout=10).returncode != 42:
+		sys.exit("native_record_order: incorrect field value")
+
+
 def native_expand_sections():
 	"""Check implicit slots, explicit entries and recovery through the native emitter."""
 	source = build / "sections.xlls"
@@ -8365,7 +8408,7 @@ def main():
 			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_defer, native_owned_bindings, native_owner_moves, native_owner_parameters, native_owner_slots, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
+			native_expand_module, native_record_order, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_defer, native_owned_bindings, native_owner_moves, native_owner_parameters, native_owner_slots, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
