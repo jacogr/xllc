@@ -8,18 +8,18 @@
 &include "inspect.xlls"
 &include "stage.xlls"
 
-; Keep each authored function distinct even when LLVM shares a physical symbol.
+; Keep each authored target distinct even when LLVM shares a physical symbol.
 define private i1 @refs.accept(&ref %Context ~ctx, i64 %id) {
 	&ref ~uses: %Usage = &~ctx/module/usage
 	; A registration may not expose the requested name.
 	&if icmp eq i64 %id, -1 { &ret true }
 	&ref ~item: %Decl = @candidate.origin(&~ctx/module, %id)
 	; Globals share the function sigil but cannot satisfy this query.
-	&if icmp ne i32 ~item/kind, &Decl::Function { &ret true }
+	&if and i1 &(icmp ne i32 ~item/kind, &Decl::Function), &(icmp ne i32 ~item/kind, &Decl::Type) { &ret true }
 	; Repeated registrations of the same declaration do not introduce ambiguity.
 	&if and i1 &(icmp ne i64 ~uses/target, -1), &(icmp ne i64 ~uses/target, %id) {
 		&ref ~first: %Decl = @candidate.origin(&~ctx/module, ~uses/target)
-		&ret @resolve.conflict(&~ctx/diagnostics, ~item/name_span, ~first/name_span, &s"ambiguous_reference_target", &s"multiple function declarations match the reference target", &s"qualify the function or inspect a root with one declaration")
+		&ret @resolve.conflict(&~ctx/diagnostics, ~item/name_span, ~first/name_span, &s"ambiguous_reference_target", &s"multiple declarations match the reference target", &s"qualify the name or inspect a root with one declaration")
 	}
 	~uses/target = %id
 	&ret true
@@ -33,10 +33,10 @@ define private i1 @refs.qualified(&ref %Context ~ctx, %Str %word) {
 	%start = add i64 %split, 2
 	; Never look beyond the argument on malformed input.
 	&if icmp uge i64 %start, %word/len { &ret true }
-	; A qualified function still requires the global sigil.
+	; The separator must be complete before inspecting the local sigil.
 	&if icmp ne i8 %word/data[&(add i64 %split, 1)], ':' { &ret true }
 	; Other name domains require their own lookup rules.
-	&if icmp ne i8 %word/data[%start], '@' { &ret true }
+	&if icmp eq i64 &(@str.find_byte(&s"@%", %word/data[%start])), -1 { &ret true }
 	%space = @str.slice(%word, 0, %split)
 	%key = @str.slice(%word, %start, %word/len)
 	~row: ptr(%Registration) = ~ctx/imports/first
@@ -56,9 +56,14 @@ define private i1 @refs.qualified(&ref %Context ~ctx, %Str %word) {
 	&ret true
 }
 
-; Resolve the target once before any semantic observations or token replay.
+; Finish target selection before body resolution and token replay.
 define internal i1 @inspect.target(&ref %Context ~ctx) {
 	&ref ~uses: %Usage = &~ctx/module/usage
+	; A named type already collected its interface sites before alias expansion.
+	&if icmp ne ptr ~uses/arena, null {
+		; A qualified query still needs validation against the root registration.
+		&if icmp eq i8 ~uses/query/data[0], '%' { &ret true }
+	}
 	~uses/target = -1
 	; An empty query has no sigil and falls through to the missing target diagnostic.
 	&if icmp ne i64 ~uses/query/len, 0 {
@@ -86,10 +91,53 @@ define internal i1 @inspect.target(&ref %Context ~ctx) {
 	}
 	; A valid target with no uses still gets a successful empty report.
 	&if icmp eq i64 ~uses/target, -1 {
-		&ret @stage.error(&~ctx/diagnostics, &s"unknown_reference_target", &s"no function matches the reference target", &s"use a unique @function name or an import registered in the root")
+		&ret @stage.error(&~ctx/diagnostics, &s"unknown_reference_target", &s"no function or type matches the reference target", &s"use a unique @function or %Type name or an import registered in the root")
 	}
 	~uses/arena = &~ctx/arena
 	&ret true
+}
+
+; Only offsets within the same physical file are comparable.
+define private i1 @refs.before(%Span %a, %Span %b) {
+	; Inventory order is independent of include traversal within a source.
+	&if icmp ne i32 %a/file, %b/file { &ret icmp ult i32 %a/file, %b/file }
+	&ret icmp ult i64 %a/start, %b/start
+}
+
+; Attach resolved annotations by physical containment, including signatures
+; resolved out of order and aliases visited through a forward reference.
+define private void @refs.enclose(&ref %Module ~module) {
+	&ref ~uses: %Usage = &~module/usage
+	~id: i64 = 0
+	; Provider candidates retain their source spans even without an output slot.
+	&while icmp ult i64 ~id, ~module/candidates/len {
+		&ref ~item: %Decl = @candidate.origin(&~module, ~id)
+		~lo: i64 = 0
+		~hi: i64 = ~uses/len
+		; Find the first site at or after this declaration's start.
+		&while icmp ult i64 ~lo, ~hi {
+			%mid = add i64 ~lo, &(lshr i64 &(sub i64 ~hi, ~lo), 1)
+			; Earlier sites cannot belong to this declaration.
+			&if @refs.before(~uses/data[%mid]/site, ~item/full) {
+				~lo = add i64 %mid, 1
+			} &else {
+				; Keep the first possible match.
+				~hi = %mid
+			}
+		}
+		; Only a contiguous run of original spans belongs to this declaration.
+		&while icmp ult i64 ~lo, ~uses/len {
+			&ref ~row: %UsageRow = &~uses/data[~lo]
+			; Stop at the next physical source.
+			&if icmp ne i32 ~row/site/file, ~item/full/file { &break }
+			; Adjacent declarations never share a written annotation.
+			&if icmp ugt i64 ~row/site/end, ~item/full/end { &break }
+			~row/enclosing = ~id
+			~lo = add i64 ~lo, 1
+		}
+		~id = add i64 ~id, 1
+	}
+	ret void
 }
 
 ; Semantic receiver observations can precede earlier references found by replay.
@@ -108,11 +156,7 @@ define private void @refs.sort(ptr(%UsageRow) %rows, ptr(%UsageRow) %scratch, i6
 		~take: i1 = icmp eq i64 ~right, %hi
 		; Compare sites only when both runs have an available row.
 		&if and i1 &(icmp ult i64 ~left, %mid), &(icmp ult i64 ~right, %hi) {
-			%a = %rows[~left]/site
-			%b = %rows[~right]/site
-			~take = icmp ult i32 %a/file, %b/file
-			; Offsets are comparable within a single source.
-			&if icmp eq i32 %a/file, %b/file { ~take = icmp ult i64 %a/start, %b/start }
+			~take = @refs.before(%rows[~left]/site, %rows[~right]/site)
 		}
 		; Advance exactly one run for every output slot.
 		&if ~take {
@@ -135,18 +179,36 @@ define private void @refs.sort(ptr(%UsageRow) %rows, ptr(%UsageRow) %scratch, i6
 }
 
 ; The grouping index is no longer consulted after replay.
-define internal i1 @refs.order(&ref %Usage ~uses) {
-	; Avoid scratch storage for grouped usage and trivial queries.
-	&if or i1 &(icmp eq ptr ~uses/query/data, null), &(icmp ult i64 ~uses/len, 2) { &ret true }
-	~scratch: ptr(%UsageRow) = @arena.alloc(~uses/arena, ~uses/len, &sizeof(%UsageRow))
-	; Fail the report atomically on allocation failure.
-	&try icmp ne ptr ~scratch, null
-	@refs.sort(~uses/data, ~scratch, 0, ~uses/len)
+define internal i1 @refs.order(&ref %Module ~module) {
+	&ref ~uses: %Usage = &~module/usage
+	; Grouped usage and empty reports need no postprocessing.
+	&if or i1 &(icmp eq ptr ~uses/query/data, null), &(icmp eq i64 ~uses/len, 0) { &ret true }
+	; A single reference already has its final position.
+	&if icmp ugt i64 ~uses/len, 1 {
+		~scratch: ptr(%UsageRow) = @arena.alloc(~uses/arena, ~uses/len, &sizeof(%UsageRow))
+		; Fail the report atomically on allocation failure.
+		&try icmp ne ptr ~scratch, null
+		@refs.sort(~uses/data, ~scratch, 0, ~uses/len)
+	}
+	&ref ~target: %Decl = @candidate.origin(&~module, ~uses/target)
+	; Semantic annotations precede the enclosing declaration inventory.
+	&if icmp eq i32 ~target/kind, &Decl::Type {
+		@refs.enclose(&~module)
+		~i: i64 = 0
+		; Do not expose an unresolved owner to either renderer.
+		&while icmp ult i64 ~i, ~uses/len {
+			; The declaration inventory can omit a row but the candidate must exist.
+			&try icmp ult i64 ~uses/data[~i]/enclosing, ~module/candidates/len
+			~i = add i64 ~i, 1
+		}
+	}
 	&ret true
 }
 
 ; Only resolved receiver operations and syntactic calls establish a caller.
-define private %Str @refs.kind(&ref %UsageRow ~row, &ref %Decl ~owner) {
+define private %Str @refs.kind(&ref %UsageRow ~row, &ref %Decl ~owner, i32 %target) {
+	; An annotation in a function is a type reference, never a call or address.
+	&if icmp eq i32 %target, &Decl::Type { &ret &s"reference" }
 	; A global initializer can store an address but cannot make a call.
 	&if icmp eq i32 ~owner/kind, &Decl::Global { &ret &s"address" }
 	; Other declaration fragments may have no known operand role.
@@ -171,7 +233,7 @@ define internal i1 @refs.text(&ref %Buffer ~out, &ref %Context ~ctx) {
 	&while icmp ult i64 ~i, ~uses/len {
 		&ref ~row: %UsageRow = &~uses/data[~i]
 		&ref ~owner: %Decl = @candidate.origin(&~ctx/module, ~row/enclosing)
-		%kind = @refs.kind(&~row, &~owner)
+		%kind = @refs.kind(&~row, &~owner, ~target/kind)
 		; Only a call contributes to the caller count.
 		&if and i1 &(icmp ne i64 ~last, ~row/enclosing), &(@str.equal(%kind, &s"call")) {
 			~last = ~row/enclosing
@@ -237,7 +299,7 @@ define internal i1 @refs.json(&ref %Json ~out, &ref %Context ~ctx) {
 		; Point at the written operand, including any namespace.
 		&try @json.range(&~out, &s"range", ~row/site)
 		; Preserve non-call uses without implying an indirect target.
-		&try @json.field.string(&~out, &s"kind", @refs.kind(&~row, &~owner))
+		&try @json.field.string(&~out, &s"kind", @refs.kind(&~row, &~owner, ~target/kind))
 		; Raw fragments can lack an inventory position.
 		&if icmp ne i64 ~uses/inventory[~row/enclosing], -1 {
 			; The enclosing declaration can be a function or a global.

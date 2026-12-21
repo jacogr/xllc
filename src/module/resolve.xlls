@@ -136,6 +136,38 @@ define internal i1 @resolve.spelling(&ref %Type.Parser ~parser, &ref %Type ~typ,
 	&ret @diagnostics.error(~parser/diagnostics, %site, &s"invalid_native_type", &s"type has no fixed LLVM value representation", &s"use a pointer such as ptr(T), a byte offset or a managed call")
 }
 
+; Preserve written type names independently of their lowered spelling.
+define private i1 @resolve.observe_type(&ref %Type.Parser ~parser, &ref %Module ~module, &ref %Type ~typ) {
+	%id = ~typ/identity[]/decl
+	%focused = icmp ne ptr ~module/usage/query/data, null
+	; Focused queries include local sites but only for the selected type.
+	&if %focused {
+		; Avoid inspecting unrelated spans during interface and body resolution.
+		&if icmp ne i64 %id, ~module/usage/target { &ret true }
+	} &elif icmp eq i32 ~module/data[%id]/full/file, ~typ/span/file {
+		; The grouped audit only records cross-file uses.
+		&ret true
+	}
+	%width = sub i64 ~typ/span/end, ~typ/span/start
+	; Inferred identities can lack a complete source spelling.
+	&if icmp ugt i64 ~typ/llvm/len, %width { &ret true }
+	%original = @span.bytes(~parser/sources, ~typ/span)
+	~local: %Str = %original
+	; Inactive provider prototypes are resolved but never replayed. Keep the
+	; namespace prefix in focused reports without altering grouped usage.
+	&if %focused { ~local = @lexical.local(%original) }
+	; Require the original constructor before any type argument list.
+	&if icmp ugt i64 ~typ/llvm/len, ~local/len { &ret true }
+	; Exclude generated occurrences that borrow an unrelated source span.
+	&if !@str.equal(@str.slice(~local, 0, ~typ/llvm/len), ~typ/llvm) { &ret true }
+	~written: %Span = ~typ/span
+	%prefix = sub i64 %original/len, ~local/len
+	~written/end = add i64 ~written/start, &(add i64 %prefix, ~typ/llvm/len)
+	%selected = @module.selected(&~module, ~written/file, ~typ/llvm)
+	%source = select i1 &(icmp eq i64 %selected, %id), i32 &UsageSource::Selective, i32 &UsageSource::Ordinary
+	&ret @usage.record(&~module/usage, ~written, %id, -1, %source, -1, false)
+}
+
 ; Resolve a final occurrence bottom up. Named edges terminate at stable records,
 ; so mutually recursive definitions never recursively visit each other's fields.
 define internal i1 @resolve.type(&ref %Type.Parser ~parser, &ref %Module ~module, &ref %Type ~typ) {
@@ -201,21 +233,8 @@ define internal i1 @resolve.type(&ref %Type.Parser ~parser, &ref %Module ~module
 		}
 		; Record the written constructor before erasure or transparent alias expansion.
 		&if icmp ne ptr ~module/usage/arena, null {
-			%id = ~typ/identity[]/decl
-			%outside = icmp ne i32 ~module/data[%id]/full/file, ~typ/span/file
-			%width = sub i64 ~typ/span/end, ~typ/span/start
-			; Ignore inferred identities without a complete written constructor.
-			&if and i1 %outside, &(icmp ule i64 ~typ/llvm/len, %width) {
-				~written: %Span = ~typ/span
-				~written/end = add i64 ~written/start, ~typ/llvm/len
-				; The original base spelling excludes any type argument group.
-				&if @str.equal(@span.bytes(~parser/sources, ~written), ~typ/llvm) {
-					%selected = @module.selected(&~module, ~written/file, ~typ/llvm)
-					%source = select i1 &(icmp eq i64 %selected, %id), i32 &UsageSource::Selective, i32 &UsageSource::Ordinary
-					; Store only source coordinates and the stable authored ID.
-					&try @usage.record(&~module/usage, ~written, %id, -1, %source, -1, false)
-				}
-			}
+			; Capture the explicit name while the authored identity is still available.
+			&try @resolve.observe_type(&~parser, &~module, &~typ)
 		}
 	}
 	; Resolve a symbolic extent before its children for source-order diagnostics.
@@ -756,6 +775,23 @@ define internal i1 @module.resolve(&ref %Context ~ctx) {
 
 ; Only ordinary declarations participate unconditionally in the physical index.
 define internal i1 @module.interfaces(&ref %Context ~ctx) {
+	; Type occurrences must be observed before interface resolution erases aliases.
+	&ref ~uses: %Usage = &~ctx/module/usage
+	; Functions can wait for the frozen candidate and import inventories.
+	&if icmp ne i64 ~uses/query/len, 0 {
+		; Qualified types share the collected identity. Validate the root's
+		; namespace after provider exports freeze, before publishing any result.
+		%name = @lexical.local(~uses/query)
+		; Collected type declarations already have stable ordinary candidate IDs.
+		&if icmp eq i8 %name/data[0], '%' {
+			%target = @module.find_type(&~ctx/module, %name)
+			; Leave unknown targets for the shared post-resolution diagnostic.
+			&if icmp ne ptr %target, null {
+				~uses/target = %target[]/decl
+				~uses/arena = &~ctx/arena
+			}
+		}
+	}
 	; Preserve source-order diagnostics before giving definitions precedence.
 	&try @module.contracts(&~ctx)
 	&ret @candidate.ordinary(&~ctx/module)

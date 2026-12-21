@@ -146,7 +146,7 @@ define internal i1 @inspect.usage(&ref %Context ~ctx) {
 	; Preserve any located diagnostic before falling back to an allocation error.
 	&if @usage.collect(&~ctx) {
 		; Semantic observations and replay share the same final site order.
-		&if @refs.order(&~ctx/module/usage) { &ret true }
+		&if @refs.order(&~ctx/module) { &ret true }
 	}
 	; A failed scanner already owns its diagnostic.
 	&if icmp ne i64 ~ctx/diagnostics/len, 0 { &ret false }
