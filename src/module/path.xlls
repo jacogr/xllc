@@ -320,9 +320,39 @@ define private i1 @path.unknown(&ref %FunctionEmitter ~work, &ref %Type ~typ, %S
 	&ret false
 }
 
+; Emit the complete ordinal list before any pointer index can run.
+define private i1 @path.extract(&ref %FunctionEmitter ~work, %Str %aggregate, &ref %Storage ~object, &ref %Buffer ~indices, &unpack %Str %dest, %Span %site) {
+	%root = ~object.address
+	~object.address = %dest
+	; Only a final, explicitly named extraction has a caller-supplied result.
+	&if icmp eq i64 %dest.len, 0 {
+		; Each occurrence must dominate its own consumer.
+		&try @name.temp(&~work, &~object.address)
+	}
+	~work.scratch.len = 0
+	; Define the selected value without spilling its aggregate.
+	&try @buffer.append(&~work.scratch, ~object.address)
+	; All components belong to this single instruction.
+	&try @buffer.append(&~work.scratch, &s" = extractvalue ")
+	; The original aggregate supplies the LLVM type for the entire run.
+	&try @buffer.append(&~work.scratch, %aggregate)
+	; Separate the type from the unchanged SSA spelling.
+	&try @buffer.append_byte(&~work.scratch, ' ')
+	; Preserve dots and quoted names in the original root.
+	&try @buffer.append(&~work.scratch, %root)
+	; Nested field ordinals are untyped LLVM constants.
+	&try @buffer.append(&~work.scratch, @buffer.view(&~indices))
+	; Explicit definitions retain their original line ending.
+	&if icmp eq i64 %dest.len, 0 {
+		; Place the following path step or consumer on its own line.
+		&try @buffer.append(&~work.scratch, &s"\0A\09")
+	}
+	&ret @section.generated(&~work.body, @buffer.view(&~work.scratch), %site)
+}
+
 ; A slash or legacy dot can start a word with further dotted fields. Split after
 ; storage selection so a dotted LLVM local retains its original identity.
-define private i1 @path.fields(&ref %FunctionEmitter ~work, &ref %Storage ~object, %Span ~group, %Str %dest, %Span ~site, i1 %emit) {
+define private i1 @path.fields(&ref %FunctionEmitter ~work, &ref %Storage ~object, %Span ~group, %Str %dest, %Span ~site, i1 %emit, ptr(%Buffer) %indices) {
 	%end = ~group.end
 	; Each step selects the next field without loading the enclosing aggregate.
 	&while icmp ult i64 ~group.start, %end {
@@ -360,8 +390,14 @@ define private i1 @path.fields(&ref %FunctionEmitter ~work, &ref %Storage ~objec
 		}
 		; Discovery and emission use the same instantiated field annotation.
 		&try @type.field(&~work, &~typ, ~field, ~group, &~object.type)
-		; Discovery needs only the field annotation, never a GEP or a name.
-		&if %emit {
+		; Only emitting SSA runs collect ordinals. Discovery needs just the type.
+		&if icmp ne ptr %indices, null {
+			; Each index follows the root or the previous ordinal.
+			&try @buffer.append(%indices, &s", ")
+			; Use the same field table as storage addressing.
+			&try @buffer.append_decimal(%indices, ~field[].ordinal)
+		} &elif %emit {
+			; Storage needs one GEP per selected field.
 			~work.scratch.len = 0
 			; LLVM struct indices are constant i32 ordinals.
 			&try @buffer.append_decimal(&~work.scratch, ~field[].ordinal)
@@ -380,7 +416,7 @@ define private i1 @path.fields(&ref %FunctionEmitter ~work, &ref %Storage ~objec
 }
 
 ; Resolve a bounded path iteratively. Only nested index expressions recurse.
-define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %Str %dest, &ref %Storage ~object, i1 %emit, i1 %query) {
+define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %Str %dest, &ref %Storage ~object, i1 %emit, i1 %query, ptr(%Value) %direct, &ref %Buffer ~indices) {
 	~root: %Token
 	; The first significant token selects the source namespace.
 	&try @scanner.next(&~scan, &~root)
@@ -391,7 +427,9 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 		&try @scanner.next(&~scan, &~root)
 	}
 	~ssa: i1 = icmp eq i8 ~scan.data[~root.span.start], '%'
-	; A pointer value supplies its own address on the first step only.
+	~aggregate: %Str = zeroinitializer
+	~ordinals: ptr(%Buffer) = null
+	; Stay in SSA until an explicit pointer step selects storage.
 	&if ~ssa {
 		%suffix = @path.follow(&~scan, true)
 		; A bare SSA value cannot serve as an addressable object.
@@ -401,15 +439,18 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 		~value: %Value = zeroinitializer
 		; Reuse decoded definition lookup without inventing a source type.
 		&try @value.direct(&~work, ~root.span, @span.bytes(~work.inputs.sources, ~root.span), &~value)
-		; An unannotated native instruction has no known pointer information.
+		; An unannotated instruction supplies neither a layout nor a stride.
 		&if icmp eq ptr ~value.type, null {
+			; A field needs its containing layout before any ordinal can be chosen.
+			&if icmp eq i8 %suffix, '/' {
+				&ret @diagnostics.error(~scan.diagnostics, ~root.span, &s"unknown_ssa_type", &s"unknown SSA aggregate type", &s"annotate the definition as %name: %Type = instruction")
+			}
 			&ret @diagnostics.error(~scan.diagnostics, ~root.span, &s"unknown_pointer_type", &s"unknown SSA pointer type", &s"annotate the SSA definition with ptr(T)")
 		}
-		; Pointer roots share the field walker's missing-dereference diagnostic.
-		; Aggregate SSA values have no address for a field GEP.
-		&if and i1 &(icmp eq i8 %suffix, '/'), &(icmp ne i32 ~value.type[].kind, &Type.Pointer) {
-			&ret @diagnostics.error(~scan.diagnostics, ~root.span, &s"invalid_ssa_address", &s"SSA value is not storage", &s"select a field on mutable storage")
-		}
+		~aggregate = ~value.type[].llvm
+		; Discovery performs the same field walk without accumulating IR.
+		&if %emit { ~ordinals = &~indices }
+		~object.readonly = false
 		~object.address = ~value.value
 		~object.type = ~value.type
 		~object.external = false
@@ -431,19 +472,53 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 		&try @path.group(&~scan, &~group)
 		~site.end = ~group.end
 		~target: %Str = zeroinitializer
-		; Only the last address calculation can use the requested destination.
-		&if icmp eq i8 &(@path.follow(&~scan, true)), 0 { ~target = %dest }
-		; Both field separators select storage through the same field table.
-		&if icmp ne i8 ~scan.data[~group.start], '[' {
-			; Embedded fields never become independent lifetime destinations.
-			~object.external = false
-			; Resolve each field against the preceding selected type.
-			&try @path.fields(&~work, &~object, ~group, ~target, ~site, %emit)
-		} &else {
-			; Each bracket pair consumes exactly one source element level.
+		%next = @path.follow(&~scan, true)
+		%last = icmp eq i8 %next, 0
+		; A value read reserves its destination for the extraction or final load.
+		&if and i1 %last, &(icmp eq ptr %direct, null) { ~target = %dest }
+		; A bracket consumes an SSA pointer or an addressable storage level.
+		&if icmp eq i8 ~scan.data[~group.start], '[' {
+			; The selected pointee is storage for all subsequent steps.
 			&try @path.step(&~work, &~object, ~ssa, ~group, ~target, ~site, %emit, %query)
+			~ssa = false
+			~ordinals = null
+			&continue
 		}
-		~ssa = false
+		; Receiver splitting already removed the operation. Only storage can
+		; interpret a remaining dot as a legacy field separator.
+		&if ~ssa {
+			; Check the whole group, including a separate leading dot after trivia.
+			&if icmp ne i64 &(@str.find_byte(@span.bytes(~work.inputs.sources, ~group), '.')), -1 {
+				&ret @diagnostics.error(~scan.diagnostics, ~group, &s"invalid_field_name", &s"dot in SSA field selection", &s"use / before each SSA field, as in %value/outer/inner")
+			}
+		}
+		; Embedded fields never become independent lifetime destinations.
+		~object.external = false
+		; Both storage and SSA fields share layout lookup and substitution.
+		&try @path.fields(&~work, &~object, ~group, ~target, ~site, %emit, ~ordinals)
+		; Storage selections already have an address.
+		&if !~ssa { &continue }
+		; Extend a contiguous field run without emitting partial extractions.
+		&if and i1 &(xor i1 %last, true), &(icmp ne i8 %next, '[') { &continue }
+		; Only a final SSA result can claim a caller-supplied value name.
+		&if %last {
+			; A pure field cannot supply a store destination or borrowed address.
+			&if icmp eq ptr %direct, null {
+				&ret @diagnostics.error(~scan.diagnostics, ~site, &s"invalid_ssa_address", &s"SSA field is not storage", &s"use a mutable binding or index a pointer field")
+			}
+			~target = %dest
+		}
+		; Materialize the pointer before index evaluation, or the final value.
+		&if %emit {
+			; Preserve the full selection span on the single extraction.
+			&try @path.extract(&~work, ~aggregate, &~object, &~indices, ~target, ~site)
+		}
+		; A completed SSA selection bypasses the final storage load.
+		&if %last {
+			%direct[].type = ~object.type
+			%direct[].value = ~object.address
+			%direct[].origin = ~object.origin
+		}
 	}
 	; Never publish a partial path with an unconsumed operator.
 	&if icmp ne i8 &(@path.follow(&~scan, true)), 0 { &ret @emit.unsupported(~scan.diagnostics, ~site) }
@@ -451,14 +526,36 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 }
 
 ; The caller owns an independent delimiter stack for each bounded path.
-define internal i1 @path.resolve(&ref %FunctionEmitter ~work, %Span %range, %Str %dest, &ref %Storage ~object, i1 %emit, i1 %query) {
+define internal i1 @path.resolve(&ref %FunctionEmitter ~work, %Span %range, %Str %dest, &ref %Storage ~object, i1 %emit, i1 %query, ptr(%Value) %direct) {
 	~scan: %Scanner = @scanner.init(~work.inputs.sources, ~work.inputs.diagnostics, %range)
-	%ok = @path.walk(&~work, &~scan, %dest, &~object, %emit, %query)
+	~indices: %Buffer = zeroinitializer
+	; A null result requires storage. Otherwise a final SSA field supplies its type.
+	&if icmp ne ptr %direct, null { %direct[].type = null }
+	%ok = @path.walk(&~work, &~scan, %dest, &~object, %emit, %query, %direct, &~indices)
+	@buffer.destroy(&~indices)
 	@scanner.destroy(&~scan)
 	&ret %ok
 }
 
 ; Evaluated operands may include effectful indices, skipped during inference.
 define internal i1 @storage.resolve(&ref %FunctionEmitter ~work, %Span %range, %Str %dest, &ref %Storage ~object, i1 %emit) {
-	&ret @path.resolve(&~work, %range, %dest, &~object, %emit, false)
+	&ret @path.resolve(&~work, %range, %dest, &~object, %emit, false, null)
+}
+
+; Share discovery between unevaluated queries and call argument inference.
+define internal i1 @path.inspect(&ref %FunctionEmitter ~work, %Span %site, i1 %address, i1 %query, &ref ptr(%Type) ~out) {
+	~object: %Storage
+	~selected: %Value
+	~direct: ptr(%Value) = &~selected
+	; Address operands require a path that reaches storage.
+	&if %address { ~direct = null }
+	; Query indices are checked but never evaluated.
+	&try @path.resolve(&~work, %site, zeroinitializer, &~object, false, %query, ~direct)
+	~out = ~object.type
+	; Preserve the selected pointee permissions on an explicit borrow.
+	&if %address {
+		~out = @type.address(&~work.arena, ~object.type, %site, ~object.readonly)
+		&ret icmp ne ptr ~out, null
+	}
+	&ret true
 }

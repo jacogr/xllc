@@ -1,0 +1,84 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Span = &type { file: i32, start: i32 }
+%Token = &type { span: %Span, kind: i32 }
+%Alias = &alias %Token
+&generic T
+%View = &type { data: ptr(T) }
+%Parser = &type { count: i32, rows: %View(%Token) }
+
+; Slash selection alone must prevent raw body copying on both incoming paths.
+define internal i32 @branch(%Alias %a.b, i1 %left) {
+	; Each incoming block defines its own extraction for the join.
+	br i1 %left, label %first, label %second
+first:
+	%one = %a.b/span/start
+	; Only a direct SSA name reaches the phi edge.
+	br label %join
+second:
+	%two = %a.b/span/start
+	; No extraction may be reused from the other branch.
+	br label %join
+join:
+	%chosen = phi i32 [ %one, %first ], [ %two, %second ]
+	ret i32 %chosen
+}
+
+; An aggregate field used as a receiver is passed by value.
+define internal i32 @span.offset(%Span %span) {
+	ret i32 %span/start
+}
+
+; The caller should retain this aggregate result's source layout.
+define internal %Token @copy(%Token %token) {
+	ret %Token %token
+}
+
+; Repeated reads must not accidentally evaluate an index during discovery.
+define internal i64 @once(&ref i32 ~calls) {
+	~calls = add i32 ~calls, 1
+	&ret 0
+}
+
+; Discover the generic element from the address after crossing the pointer.
+&generic T
+define internal ptr(T) @keep(ptr(T) %field) {
+	&ret %field
+}
+
+; A pointer field resumes addressable access, including writes to its pointee.
+define internal i32 @probe(%Parser %parser, &ref i32 ~calls) {
+	%width = &sizeof(&typeof(%parser/rows/data[]/span/start))
+	; The query must substitute T without touching memory.
+	&if icmp ne i64 %width, 4 { &ret 1 }
+	%p = @keep(&%parser/rows/data[@once(&~calls)]/span/start)
+	%p[] = 14
+	%parser/rows/data[0]/kind = 2
+	%address = &%parser/rows/data[]/kind
+	; The selected address and scalar reads must agree.
+	&if icmp ne i32 %address[], 2 { &ret 2 }
+	; Legacy dotted storage remains valid after the pointer transition.
+	&ret %parser/rows/data[].span.start
+}
+
+; Three independent reads of the same snapshot must sum to 42.
+define i32 @main() {
+	~token: %Token = zeroinitializer
+	~parser: %Parser = zeroinitializer
+	~parser/rows/data = &~token
+	~calls: i32 = 0
+	%start = @probe(~parser, &~calls)
+	; Discovery must never run the index.
+	&if icmp ne i32 ~calls, 1 { &ret 3 }
+	; Pointer writes remain visible through the original mutable binding.
+	&if icmp ne i32 %start, 14 { &ret 4 }
+	%input: %Token = load %Token, ptr &~token
+	%result = @copy(%input)
+	~token/span/start = 0
+	%offset = %result/span.offset()
+	%first = @branch(%input, true)
+	%second = @branch(%result, false)
+	%sum = add i32 %first, %second
+	&ret add i32 %sum, %offset
+}

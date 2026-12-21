@@ -97,16 +97,8 @@ define internal i1 @evidence.operand(&ref %FunctionEmitter ~work, %Span %site, &
 		}
 		&ret true
 	}
-	~object: %Storage
-	; Walk the original path without capturing an address or reading storage.
-	&try @storage.resolve(&~work, %site, zeroinitializer, &~object, false)
-	~value.type = ~object.type
-	; References and views have the same normalized shape as during emission.
-	&if %address {
-		~value.type = @type.address(&~work.arena, ~object.type, %site, ~object.readonly)
-		&ret icmp ne ptr ~value.type, null
-	}
-	&ret true
+	; Inference uses only the selected annotation, never the runtime index.
+	&ret @path.inspect(&~work, %site, %address, false, &~value.type)
 }
 
 ; Match all independently known arguments before selecting layout operands.

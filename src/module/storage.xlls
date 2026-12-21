@@ -65,15 +65,20 @@ define private i1 @storage.pointer(&ref %FunctionEmitter ~work, &ref %Storage ~o
 ; Reserve the requested destination for the last GEP or the final load.
 define internal i1 @storage.read(&ref %FunctionEmitter ~work, %Span ~site, i1 %address, &unpack %Str %dest, &ref %Value ~out) {
 	~object: %Storage
-	~target: %Str = zeroinitializer
-	; Only address snapshots name the selected storage itself.
-	&if %address { ~target = %dest }
+	~direct: ptr(%Value) = null
+	; Only value reads may finish directly at an SSA field.
+	&if !%address { ~direct = &~out }
 	%previous = ~work.borrow_site
 	; An implicit receiver borrow starts directly at the mutable root.
 	&if and i1 %address, ~work.preparing { ~work.borrow_site = ~site }
 	; Resolve once even when the caller only wants the address.
-	&try @storage.resolve(&~work, ~site, ~target, &~object, true)
+	&try @path.resolve(&~work, ~site, %dest, &~object, true, false, ~direct)
 	~work.borrow_site = %previous
+	; An extraction already defined the requested result.
+	&if !%address {
+		; Storage paths still need their final load.
+		&if icmp ne ptr ~out.type, null { &ret true }
+	}
 	; Taking an address cannot turn a tracked or borrowed object into a backing slot.
 	~out.origin = ~object.origin
 	; A pointer to a cell and the contents of that cell are distinct values.
