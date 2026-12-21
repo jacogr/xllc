@@ -4474,6 +4474,23 @@ def native_defer():
 			sys.exit(f"native_defer: {binary} returned {result.returncode}")
 
 	source = build / "defer-cases.xlls"
+	unwind = ("declare void @drop()\ndeclare i32 @personality(...)\n"
+		"define void @test({ ptr, i32 } %ex) personality ptr @personality {\n")
+	resume = " resume { ptr, i32 } %ex\n}\n"
+	source.write_text(unwind + resume)
+	native = subprocess.check_output([driver, "expand", source], timeout=15)
+	if native != source.read_bytes():
+		# A native exceptional exit has no lexical cleanup obligation.
+		sys.exit("native_defer: changed native resume")
+	subprocess.run([llvm / "llvm-as", "-o", program], input=native, check=True, timeout=15)
+	source.write_text(unwind + " &defer @drop()\n" + resume)
+	result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+	error, = report(result, 1)["diagnostics"]
+	if (error["code"] != "pending_cleanup" or selected(source.read_bytes(), error["location"]) != "resume"
+		or selected(source.read_bytes(), error["related"]["location"]) != "&defer" or not error.get("help")):
+		# LLVM accepts the same resume even if the compiler accidentally drops the registration.
+		sys.exit(f"native_defer: missing exceptional exit diagnostic: {error}")
+
 	header = ("declare void @drop()\ndeclare void @use(i32)\ndeclare !i32 @f()\n"
 		"define void @test(i1 %flag, ptr %p) {\nentry:\n")
 	for body, code, site in (

@@ -933,9 +933,16 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 			; Postpone rejection until a managed region actually exists.
 			&if !~direct { ~work.flow.unsupported = ~token.span }
 		}
-		; Native returns cannot bypass active registrations.
-		&if and i1 &(@str.equal(%word, &s"ret")), &(icmp ne ptr ~work.cleanup, null) {
-			&ret @flow.error(&~work, ~token.span, ~work.cleanup[].op, &s"cleanup registered here", &s"pending_cleanup", &s"native return would skip deferred cleanup", &s"use &ret so the result is preserved before cleanup")
+		; Targetless native exits cannot bypass active registrations.
+		&if icmp ne ptr ~work.cleanup, null {
+			; A structured return can preserve its operand across cleanup.
+			&if @str.equal(%word, &s"ret") {
+				&ret @flow.error(&~work, ~token.span, ~work.cleanup[].op, &s"cleanup registered here", &s"pending_cleanup", &s"native return would skip deferred cleanup", &s"use &ret so the result is preserved before cleanup")
+			}
+			; Resume unwinds to the caller without a local successor to validate.
+			&if @str.equal(%word, &s"resume") {
+				&ret @flow.error(&~work, ~token.span, ~work.cleanup[].op, &s"cleanup registered here", &s"pending_cleanup", &s"resume would skip deferred cleanup", &s"finish the cleanup scope before resume or isolate unwinding in a native function")
+			}
 		}
 		; A raw return could claim success without publishing the payload.
 		&if and i1 &(@str.equal(%word, &s"ret")), &(icmp ne i32 ~work.fn[].outcome, &Outcome.Ordinary) {

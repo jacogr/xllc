@@ -538,7 +538,7 @@ A native label starts a basic block and leaves lexical visibility unchanged. In 
 
 - Each conditional arm and loop body begins a distinct region. Leaving the body restores the enclosing region. A branch may skip an entire structured construct if both endpoints remain in the same enclosing region.
 - A local mutable declaration or `&ref` binding starts a new region in that scope, including a declaration without an initializer. A native jump cannot bypass the declaration or jump back across it. Ordinary instructions, SSA definitions and labels leave the region unchanged.
-- Use `&break`, `&continue`, `&ret` and `&try` for structured exits. Each `&defer` starts a new region. A native jump cannot skip or repeat registration. Native `ret` requires an empty cleanup stack. Reject mixed indirect or exceptional transfers when their scope safety cannot be established. Preserve entirely native functions unchanged.
+- Use `&break`, `&continue`, `&ret` and `&try` for structured exits. Each `&defer` starts a new region. A native jump cannot skip or repeat registration. Native `ret` and `resume` require an empty cleanup stack. Reject mixed indirect or exceptional transfers when their scope safety cannot be established. Preserve entirely native functions unchanged.
 
 ```llvm
 ; Dispatch within one loop body. The read handler advances the operation.
