@@ -2657,10 +2657,16 @@ def native_inspect():
 		sys.exit(f"native_inspect: compiler root failed: {result.stderr!r}")
 	compiler_doc = inspect_json(compiler_root)
 	platform = str(Path(f"src/lib/platform/{sys.platform}.xlls").resolve())
+	selector = str(Path("src/lib/platform.xlls").resolve())
 	sources = compiler_doc["sources"]
-	if sources[1] != platform or [path for path in sources if "/lib/platform/" in path] != [platform]:
-		# Only the selected host may precede the common compiler sources.
+	if sources[1:3] != [selector, platform] or [path for path in sources if "/lib/platform/" in path] != [platform]:
+		# The selector and selected host precede the common compiler sources.
 		sys.exit(f"native_inspect: unexpected platform selection: {sources}")
+	# The driver shares usage reporting without pulling in the CLI dispatcher.
+	driver_sources = inspect_json(Path("src/commands/driver.xlls"))["sources"]
+	if str(Path("src/cli.xlls").resolve()) in driver_sources:
+		# Including the dispatcher would introduce a cycle and mask missing dependencies.
+		sys.exit("native_inspect: command driver depends on the CLI dispatcher")
 	# Match each text anchor to its original declaration in the JSON index.
 	anchors = {(compiler_doc["sources"][item["source"]], item["name"]) for item in compiler_doc["declarations"]}
 	for source, name, entry in (
@@ -2669,8 +2675,8 @@ def native_inspect():
 		("lib/buffer.xlls", "%Buffer", "&type %Buffer"),
 		("lib/buffer.xlls", "@buffer.append", "define internal @buffer.append -> i1"),
 		("module/type.xlls", "Type", "Type.Pointer = 2"),
-		("cli.xlls", "Status.Usage", "&const Status.Usage = 2"),
-		("cli.xlls", "@cli.usage", "define private @cli.usage -> i32"),
+		("commands/usage.xlls", "Status.Usage", "&const Status.Usage = 2"),
+		("commands/usage.xlls", "@cli.usage", "define internal @cli.usage -> i32"),
 		("xllc.xlls", "@main", "define external @main -> i32"),
 	):
 		# Check the originating file without pinning compiler line numbers.
@@ -6439,6 +6445,10 @@ def native_check():
 				# This includes every line of verifier output and any suggested correction.
 				sys.exit(f"native_check: mismatched diagnostics: {result}, {error}")
 			return error
+
+		# These roots must resolve platform and CLI declarations without compiler siblings.
+		for unit in ("lib/process", "assembler", "commands/forward", "commands/driver", "commands/usage"):
+			check(0, inputs=(Path(f"src/{unit}.xlls").resolve(),))
 
 		# Recovery across functions must still produce one ordered document.
 		source.write_bytes(b"define i32 @one() {\n &ret ~unknown\n}\ndefine i32 @two() {\n &ret ~missing\n}\n")

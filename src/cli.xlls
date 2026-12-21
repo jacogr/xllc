@@ -4,26 +4,12 @@
 &include "commands/driver.xlls"
 &include "commands/expand.xlls"
 &include "commands/report.xlls"
+&include "commands/usage.xlls"
 &include "context.xlls"
 &include "diagnostics/diagnostic.xlls"
 &include "lib/libc.xlls"
 &include "lib/str.xlls"
 &include "module/prepare.xlls"
-
-&const Status.Success = 0
-&const Status.Failure = 1
-&const Status.Usage = 2
-
-; Explain invalid invocations without mixing diagnostics into piped output.
-define private i32 @cli.usage(&ref %Context ~ctx, %Str %code, %Str %reason) {
-	~item: %Diagnostic = zeroinitializer
-	~item/unlocated = true
-	~item/code = %code
-	~item/message = %reason
-	~item/help = &s"Usage: xllc inspect input.xlls [--usage] [--json] | expand input.xlls [-o output.ll] | build input.xlls [-o PATH] [--emit=KIND] [-OLEVEL] [--verbose] [--save-temps] [--depfile PATH] | check input.xlls [--json] | --help | --version (source commands accept --stats and --report PATH)"
-	@diagnostics.add(&~ctx/diagnostics, &~item)
-	&ret &Status.Usage
-}
 
 ; Validate the input independently of the selected report format.
 define private i32 @cli.prepare(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv, %Str %count_error, %Str %option_error) {
