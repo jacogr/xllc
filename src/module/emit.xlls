@@ -808,17 +808,35 @@ define private i1 @emit.layouts(&ref %Context ~ctx, &ref %ModuleEmitter ~out, i6
 	&ret true
 }
 
-; Advance both cursors in include order, preserving gaps after failed items.
-define internal i1 @emit.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
-	%ordinary = sub i64 ~ctx/module/len, ~ctx/module/imported
-	%layouts = @emit.layout_start(&~ctx, %ordinary)
-	~next: ptr(%Omission) = ~ctx/imports/omitted
+; Share source identity and backing slots before any definition starts.
+define private i1 @emit.prepare(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 	~out/inputs/module = &~ctx/module
 	~out/inputs/permanent = &~ctx/arena
 	; Reserve backing slots before workers can stage operands.
 	&try @asset.prepare(&~out, &~ctx/inputs)
 	~out/inputs/sources = &~ctx/sources
 	~out/inputs/diagnostics = &~ctx/diagnostics
+	&ret true
+}
+
+; Commit only the requested definition into temporary sections. No gaps,
+; imported prototypes, sibling bodies or final module sections are emitted.
+define internal i1 @emit.selected(&ref %Context ~ctx, &ref %ModuleEmitter ~out, &ref %Decl ~item) {
+	; The selected worker needs the same assets and interfaces as ordinary IR.
+	&try @emit.prepare(&~ctx, &~out)
+	; Run normal entry setup, lowering, commit and worker cleanup.
+	&try @emit.item(&~out, &~item, ~ctx/snapshot)
+	; Item recovery permits traversal but cannot make an invalid body succeed.
+	&ret icmp eq i64 ~ctx/diagnostics/len, 0
+}
+
+; Advance both cursors in include order, preserving gaps after failed items.
+define internal i1 @emit.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
+	%ordinary = sub i64 ~ctx/module/len, ~ctx/module/imported
+	%layouts = @emit.layout_start(&~ctx, %ordinary)
+	~next: ptr(%Omission) = ~ctx/imports/omitted
+	; Initialize module-wide inputs before staging any fragments.
+	&try @emit.prepare(&~ctx, &~out)
 	~part: i64 = 0
 	~i: i64 = 0
 	; Inclusion has already removed directive spans and suppressed repeat visits.

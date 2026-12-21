@@ -4,6 +4,7 @@
 &include "commands/driver.xlls"
 &include "commands/expand.xlls"
 &include "commands/report.xlls"
+&include "commands/stage.xlls"
 &include "commands/inspect_target.xlls"
 &include "commands/usage.xlls"
 &include "context.xlls"
@@ -106,7 +107,10 @@ define private i32 @cli.dispatch(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) 
 				; A missing or ambiguous target cannot produce a focused report.
 				&if !@inspect.target(&~ctx) {
 					~status = &Status.Failure
-				} &elif !~ctx/module/focus/symbol_only {
+				} &elif ~ctx/module/focus/symbol_only {
+					; Only the selected definition may contribute body diagnostics.
+					&if !@stage.symbol(&~ctx) { ~status = &Status.Failure }
+				} &else {
 					; Only references collect sites after selecting the interface.
 					~ctx/module/usage/arena = &~ctx/arena
 				}
