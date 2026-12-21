@@ -189,6 +189,8 @@ define internal i1 @imports.resolve(&ref %Context ~ctx) {
 	&while icmp ne ptr ~use, null {
 		; An incompatible physical name aborts before any emission.
 		&try @imports.activate(&~ctx, ~use)
+		; Even an existing physical declaration activates all matching providers.
+		&try @requirements.activate(&~ctx.imports.links, ~use[].matches)
 		~use = ~use[].next
 	}
 	~ctx.module.resolved = true
