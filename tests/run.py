@@ -6019,6 +6019,102 @@ def native_contexts():
 		reject(touch + "&impl %Touch for %Box(ptr(&in i8))\n", "duplicate_implementation")
 
 
+def native_witness_access():
+	"""Check concrete reachability independently of forwarded tables and name visibility."""
+	driver = build / "xllc"
+	with tempfile.TemporaryDirectory(dir=build) as folder:
+		base = Path(folder).resolve()
+		root, cell, box, client, warm, other = (base / (name + ".xlls") for name in
+			("main", "cell", "box", "client", "warm", "other"))
+		(base / "contracts.xlls").write_text("""%Key = &trait { i64 @hash(&in Self) }
+%Cell = &type { n: i64 }
+%Alias = &alias %Cell
+&generic T
+%Box = &type { value: ptr(T) }
+&generic T: %Key
+declare void @use(&in T)
+""")
+		common = '&include "contracts.xlls"\n'
+		cell_import = '&import "cell.xlls" {}\n'
+		box_import = '&import "box.xlls" {}\n'
+		method = "define private i64 @cell.hash(&in %Cell ~c) { &ret ~c/n }\n"
+		registration = "&impl %Key for %Cell"
+		cell.write_text(common + method + registration + "\n")
+		box.write_text(common + """&generic T: %Key
+define private i64 @box.hash(&in %Box(T) ~b) { &ret ~b/value[].hash() }
+&generic T: %Key
+&impl %Key for %Box(T)
+""")
+
+		def caller(name, typ):
+			"""Repeat one request in a worker to exercise the local witness cache."""
+			return f"define void @{name}(&in {typ} ~b) {{\n @use(&~b)\n @use(&~b)\n &ret\n}}\n"
+
+		def reject(code, requester, provider, spelling, remedy):
+			"""Verify the failing request and the provider independently of root order."""
+			result = subprocess.run([driver, "inspect", root, "--usage", "--json"], capture_output=True)
+			error = report(result, 1)["diagnostics"][0]
+			related = error.get("related", {}).get("location", {})
+			if (error["code"] != code or error["location"]["path"] != str(requester)
+					or selected(requester.read_bytes(), error["location"]) != spelling
+					or related.get("path") != str(provider) or remedy not in error["help"]):
+				# Both locations must belong to physical source files.
+				sys.exit(f"unexpected witness diagnostic: {error}")
+			ir = subprocess.run([driver, "expand", root], capture_output=True)
+			if ir.returncode != 1 or ir.stdout or code.encode() not in ir.stderr:
+				# A cached association cannot grant access during ordinary emission.
+				sys.exit(f"unexpected witness expansion: {ir}")
+
+		root.write_text('&include "warm.xlls"\n&include "client.xlls"\n')
+		for typ, available, missing in (("%Cell", "", cell), ("%Box(%Cell)", cell_import, box),
+				("%Box(%Cell)", box_import, cell)):
+			# Populate the module-wide table before the sibling makes an identical request.
+			warm.write_text(common + cell_import + box_import + caller("warm", typ))
+			client.write_text(common + available + caller("client", typ))
+			reject("unreachable_implementation", client, missing, "&~b", "&import")
+			client.write_text(client.read_text() + f'&import "{missing.name}" {{}}\n')
+			subprocess.run([driver, "check", root], check=True)
+			ir = subprocess.check_output([driver, "expand", root])
+			if (ir.count(b"call void @use(") != 4 or ir.count(b"call i64 @cell.hash(") != 1
+					or ir.count(b"internal constant { ptr, i64, i64, ptr }") != int(typ.startswith("%Box"))):
+				# The two legal requesters still share one concrete adapter and capture.
+				sys.exit(f"witness reuse changed: {ir}")
+		client.write_text(common + cell_import + "define i64 @bad(&in %Cell ~v) { &ret @cell.hash(&~v) }\n")
+		reject("private_access", client, cell, "@cell.hash", "public operation")
+
+		# A generic forwarding body cannot see any provider. Its caller supplies the table.
+		client.write_text(common + "&generic U: %Key\n" + caller("pass", "U"))
+		ir = subprocess.check_output([driver, "expand", root])
+		if ir.count(b"call void @use(ptr %xllc.arg.0, i64 %xllc.size.0, i64 %xllc.align.0, ptr %xllc.impl.0)") != 2:
+			# Preserve layout order and the actual incoming context pointer.
+			sys.exit(f"bound forwarding changed: {ir}")
+
+		# A private method in another source is unavailable even to an unused implementation.
+		root.write_text('&include "other.xlls"\n')
+		cell.write_text(common + method)
+		other.write_text('&include "cell.xlls"\n' + registration + "\n")
+		reject("private_access", other, cell, registration, "public operation")
+		other.write_text('&include "cell.xlls"\n' + registration + " { hash = @cell.hash }\n")
+		reject("private_access", other, cell, "@cell.hash", "public operation")
+
+		# Bind a selected override to its physical symbol even with a forward import.
+		cell.write_text(common + 'declare i64 @hash_cell(&in %Cell)\n&export @hash_cell as @hash\n')
+		other.write_text(common + registration + ' { hash = @hash }\n&import "cell.xlls" { @hash }\n' + caller("mapped", "%Cell"))
+		ir = subprocess.check_output([driver, "expand", root])
+		if b"call i64 @hash_cell(ptr %arg0)" not in ir:
+			# The public spelling is absent from the adapter ABI.
+			sys.exit(f"wrong physical method target: {ir}")
+
+		# Canonical duplicates and overlapping applications conflict across separate providers.
+		cell.write_text(common + method + registration + "\n")
+		for first, owner in (("cell", "%Alias"), ("box", "%Box(%Cell)")):
+			# Neither sibling needs to import the other to participate in coherence.
+			root.write_text(f'&import "{first}.xlls" {{}}\n&import "other.xlls" {{}}\n')
+			duplicate = "&impl %Key for " + owner
+			other.write_text(common + duplicate + "\n")
+			reject("duplicate_implementation", other, base / (first + ".xlls"), duplicate, "one implementation")
+
+
 def native_traits():
 	"""Check ordered context arguments, adaptation, failures and explicit membership."""
 	driver = build / "xllc"
@@ -10441,7 +10537,7 @@ def main():
 			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_standalone, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_bitrows, native_index, native_edges, native_include, native_module,
 			native_types, native_functions, native_candidates, native_visibility, native_managed_visibility, native_managed_access, native_operand_access, native_selective, native_mixed, native_mixed_headers, native_external_views, native_physical, native_resolve, native_inspect, native_inspect_usage, native_inspect_symbol, native_inspect_refs, native_inspect_type_refs, native_inspect_literal_refs, native_inspect_json, native_expand,
-			native_expand_module, native_record_order, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_defer, native_owned_bindings, native_owner_moves, native_owner_parameters, native_owner_slots, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
+			native_expand_module, native_record_order, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_defer, native_owned_bindings, native_owner_moves, native_owner_parameters, native_owner_slots, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_witness_access, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:

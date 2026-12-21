@@ -479,7 +479,7 @@ define i1 @same(&in K ~a, &in K ~b) {
 }
 ```
 
-Look up omitted slots under the lowercase owner name. Reject invalid overrides, duplicate associations, mismatched signatures and ambiguous operations. An adapter may load a read-only argument once for a value parameter, including a mutable copy or a by-value aggregate. A writable reference must reach the original object. Calls to physical functions keep their ordinary ABI.
+Resolve overrides and omitted slots in the file containing the implementation. Look up omitted slots under the lowercase owner name. A private target in that file remains callable through the registration. Each concrete caller must reach the implementation through includes or imports, including the implementations needed by nested arguments. Use an empty import such as `&import "str-key.xlls" {}` to bring in behaviour without adding names. Forwarding a received bound requires no new lookup. Reject invalid overrides, duplicate associations, mismatched signatures and ambiguous operations. An adapter may load a read-only argument once for a value parameter, including a mutable copy or a by-value aggregate. A writable reference must reach the original object. Calls to physical functions keep their ordinary ABI.
 
 A single-method trait may place `&builtin destroy` before `void @destroy(&ref Self)`. The matching explicit callable registration then supplies membership. A second explicit implementation conflicts. A conventional name alone still requires `&impl`.
 

@@ -765,8 +765,7 @@ define private i1 @resolve.interfaces(&ref %Type.Parser ~parser, &ref %Module ~m
 	}
 	@resolve.access(&~module)
 	; Explicit destroy roles must be available before deriving membership.
-	&try @builtin.resolve(~parser/diagnostics, &~module)
-	&ret @impl.resolve(&~parser, &~module)
+	&ret @builtin.resolve(~parser/diagnostics, &~module)
 }
 
 ; Freeze once after collection. All surviving spellings belong to sources,
@@ -806,7 +805,11 @@ define internal i1 @module.interfaces(&ref %Context ~ctx) {
 ; Private catalogues validate their contracts without reserving any LLVM names.
 define internal i1 @module.contracts(&ref %Context ~ctx) {
 	~parser: %Type.Parser = @type.init(&~ctx/sources, &~ctx/diagnostics, &~ctx/arena)
-	%ok = @resolve.interfaces(&~parser, &~ctx/module, &~ctx/inputs)
+	~ok: i1 = @resolve.interfaces(&~parser, &~ctx/module, &~ctx/inputs)
+	; Isolated catalogues have no registration binding phase after contracts.
+	&if and i1 ~ok, &(icmp eq ptr ~ctx/module/access/arena, null) {
+		~ok = @impl.resolve(&~parser, &~ctx)
+	}
 	@type.destroy(&~parser)
-	&ret %ok
+	&ret ~ok
 }
