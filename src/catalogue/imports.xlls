@@ -210,6 +210,8 @@ define private i1 @imports.accepts(&ref %Decl ~item, &ref %Function ~expected) {
 	&ref ~fn: %Function = ~item/function
 	; A local implementation is unrelated to the requested external symbol.
 	&try @str.equal(~fn/linkage, &s"external")
+	; Neither activation order can turn weak linkage into a strong external.
+	&try @str.equal(~expected/linkage, ~fn/linkage)
 	; Unsupported calling conventions and attributes cannot be reproduced safely.
 	&try and i1 ~fn/plain_signature, ~expected/plain_signature
 	; Both headers are now within the supported ABI model.

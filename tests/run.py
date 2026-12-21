@@ -2353,8 +2353,18 @@ def native_mixed_headers():
 			error = inspect_json(root, 1)["diagnostics"][0]
 			if error["code"] != "conflicting_import" or selected(api.read_bytes(), error["location"]) != "@f":
 				sys.exit(f"native_mixed_headers: conflicting ABI accepted {error}")
-		root.write_text('&import "api" as ns\n@cb = global ptr ns::@go\n')
 		left.write_text("declare void @f()\n")
+		right.write_text("declare extern_weak void @f()\n")
+		for first, second in (("a", "b"), ("b", "a")):
+			# Keep registration order fixed and vary only the activating operands.
+			root.write_text('&import "a" as a\n&import "b" as b\n'
+				f'@{first} = global ptr {first}::@f\n@{second} = global ptr {second}::@f\n')
+			error = inspect_json(root, 1)["diagnostics"][0]
+			result = subprocess.run([driver, "expand", root], capture_output=True, timeout=15)
+			if (error["code"] != "conflicting_import" or result.returncode != 1 or result.stdout
+					or b"error[conflicting_import]" not in result.stderr):
+				sys.exit(f"native_mixed_headers: inconsistent linkage rejection {error} {result}")
+		root.write_text('&import "api" as ns\n@cb = global ptr ns::@go\n')
 		for first, second in (("a", "b"), ("b", "a")):
 			# Only b can supply the declaration for its own mapping in this graph.
 			api.write_text(f'&include "{first}"\n&include "{second}"\n')
