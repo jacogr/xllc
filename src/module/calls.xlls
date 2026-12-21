@@ -22,6 +22,7 @@
 &include "storage.xlls"
 &include "substitution.xlls"
 &include "type.xlls"
+&include "usage.xlls"
 &include "moves.xlls"
 &include "transfers.xlls"
 &include "lifetime.xlls"
@@ -658,6 +659,36 @@ define internal i1 @call.destructor(&ref %FunctionEmitter ~work, &ref %Owner ~ow
 	&ret %ok
 }
 
+; Preserve the authored decision before generic projection or cleanup replay.
+define private i1 @call.observe(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, %Span %head, i64 %candidate) {
+	~row: %InspectCall = zeroinitializer
+	~row/site = %head
+	~row/candidate = %candidate
+	~row/slot = -1
+	~row/kind = &s"direct"
+	; Trait dispatch names the stable contract, never a worker-local substitution.
+	&if ~call/fn[]/method {
+		~row/kind = &s"trait"
+		~row/slot = ~call/fn[]/slot
+	} &elif icmp ne i64 ~call/receiver/operation/end, 0 {
+		; Both ordinary and builtin operations keep the authored operation token.
+		~row/kind = &s"receiver"
+	}
+	~row/deferred = icmp ne ptr ~work/registering, null
+	~row/use = &s"ordinary"
+	; Record the status consumer independently from dispatch and deferral.
+	&if icmp eq i32 ~call/use, &CallUse::Propagate {
+		~row/use = &s"propagate"
+	} &elif icmp eq i32 ~call/use, &CallUse::Guard {
+		; A guard consumes status without exposing the payload.
+		~row/use = &s"guard"
+	} &elif icmp eq i32 ~call/use, &CallUse::Local {
+		; Local binding exposes the payload only on the success edge.
+		~row/use = &s"condition"
+	}
+	&ret @outgoing.add(~work/inspection, ~work/inputs/permanent, ~row)
+}
+
 ; A nested call discovered by its parent must reuse the exact same bindings.
 define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, %Span %site, i1 %discard, ptr(%Type) %context, ptr(ptr(%Type)) ~defaults, &ref %ResolvedCall ~call) {
 	~saved: ptr(%ResolvedCall) = @call.find(&~work, %site)
@@ -727,6 +758,11 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 	%decl = ~origin[]/name_span
 	; Validate propagation before inferring any layout from the destination.
 	&try @call.outcome(&~work, ~fn, ~head, %site, %discard, %marked, &~call/use)
+	; Capture a decision once before its cached materialization.
+	&if icmp ne ptr ~work/inspection, null {
+		; A later failure suppresses the complete report.
+		&try @call.observe(&~work, &~call, ~head, ~origin[]/candidate)
+	}
 	; A validated alias can select a quoted physical name with an ordinary ABI.
 	~allowed: i1 = ~fn[]/ordinary_abi
 	; Preserve the existing name restrictions for unqualified calls.

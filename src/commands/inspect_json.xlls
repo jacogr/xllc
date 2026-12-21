@@ -5,6 +5,7 @@
 &include "../module/candidates.xlls"
 &include "../lib/buffer.xlls"
 &include "inspect_imports.xlls"
+&include "inspect_calls.xlls"
 &include "../diagnostics/json.xlls"
 &include "../lib/json.xlls"
 &include "../lib/str.xlls"
@@ -165,7 +166,7 @@ define private i1 @inspect.json.generics(&ref %Json ~out, ptr(%Generics) ~scope)
 }
 
 ; Keep fixed parameters separate from the variadic marker and body bytes.
-define private i1 @inspect.json.function(&ref %Json ~out, &ref %Sources ~files, &ref %Module ~module, &ref %Function ~fn) {
+define private i1 @inspect.json.function(&ref %Json ~out, &ref %Sources ~files, &ref %Module ~module, &ref %Function ~fn, i1 %scoped) {
 	; Include the declaration-local scope for nested type occurrences.
 	&try @inspect.json.generics(&~out, ~fn/generics)
 	; The directive precedes the signature and has a separate byte range.
@@ -207,7 +208,7 @@ define private i1 @inspect.json.function(&ref %Json ~out, &ref %Sources ~files, 
 		; The full parameter includes attributes and optional binding.
 		&try @inspect.json.site(&~out, ~arg/span, ~arg/name, ~arg/name_span)
 		; Named parameters of the inspected definition cover its body interior.
-		&if and i1 ~module/focus/symbol_only, ~fn/definition {
+		&if and i1 %scoped, ~fn/definition {
 			; An unnamed argument introduces no lexical binding.
 			&if icmp ne i64 ~arg/name/len, 0 {
 				; The declaration site itself belongs to the signature.
@@ -381,6 +382,54 @@ define private i1 @inspect.json.locals(&ref %Json ~out, &ref %Sources ~files, pt
 	&ret @json.end_array(&~out)
 }
 
+; Inline one signature without recursively publishing callee observations.
+define private i1 @inspect.json.calls(&ref %Json ~out, &ref %Sources ~files, &ref %Module ~module) {
+	; Empty definitions still expose a complete, empty call inventory.
+	&try @json.field.array(&~out, &s"calls")
+	~row: ptr(%InspectCall) = ~module/focus/calls
+	; Each site is unique even for cleanup registered before multiple exits.
+	&while icmp ne ptr ~row, null {
+		; Call ranges inherit the selected definition's source.
+		&try @json.object(&~out)
+		; The operand is an operation token or direct or indirect callee.
+		&try @json.range(&~out, &s"range", ~row[]/site)
+		; Retain source spelling independently of resolution.
+		&try @json.field.string(&~out, &s"spelling", @span.bytes(&~files, ~row[]/site))
+		; Dispatch kind, result use and deferral are independent.
+		&try @json.field.string(&~out, &s"kind", ~row[]/kind)
+		; Propagation is a property of the call expression.
+		&try @json.field.string(&~out, &s"use", ~row[]/use)
+		; Deferred argument calls share the registration's execution context.
+		&try @json.field.boolean(&~out, &s"deferred", ~row[]/deferred)
+		; Unknown and indirect operands supply no invented signature.
+		&if icmp ne i64 ~row[]/candidate, -1 {
+			~target: %Decl
+			@outgoing.interface(&~files, &~module, ~row, &~target)
+			; A target's ranges belong to its own declaration file.
+			&try @json.field.object(&~out, &s"target")
+			; Keep original file indices for included sources.
+			&try @json.field.unsigned(&~out, &s"source", &(zext i32 ~target/full/file to i64))
+			; The declared name can differ from an imported alias.
+			&try @inspect.json.site(&~out, ~target/full, ~target/name, ~target/name_span)
+			; Distinguish shared method names by contract and slot.
+			&if icmp ne i64 ~row[]/slot, -1 {
+				; A trait lives in the ordinary declaration table.
+				&try @json.field.string(&~out, &s"trait", ~module/data[~row[]/candidate]/name)
+				; Slot order is part of the contextual signature.
+				&try @json.field.unsigned(&~out, &s"slot", ~row[]/slot)
+			}
+			; Callee parameters have no lexical scope inside the caller.
+			&try @inspect.json.function(&~out, &~files, &~module, ~target/function, false)
+			; End the target before closing the original site.
+			&try @json.end_object(&~out)
+		}
+		; Each operand is an independent call expression.
+		&try @json.end_object(&~out)
+		~row = ~row[]/next
+	}
+	&ret @json.end_array(&~out)
+}
+
 ; Render one authored interface, including provider-only declarations.
 define private i1 @inspect.json.row(&ref %Json ~out, &ref %Sources ~files, &ref %Module ~module, &ref %Decl ~item) {
 	; Common navigation precedes the kind-specific payload.
@@ -434,7 +483,7 @@ define private i1 @inspect.json.row(&ref %Json ~out, &ref %Sources ~files, &ref 
 			; Include the original operation sigil.
 			&try @inspect.json.site(&~out, ~method/full, @span.bytes(&~files, ~method/site), ~method/site)
 			; Preserve access modes and status without generated operands.
-			&try @inspect.json.function(&~out, &~files, &~module, &~method/signature)
+			&try @inspect.json.function(&~out, &~files, &~module, &~method/signature, false)
 			; Keep each source signature independent.
 			&try @json.end_object(&~out)
 			~slot = add i64 ~slot, 1
@@ -443,11 +492,13 @@ define private i1 @inspect.json.row(&ref %Json ~out, &ref %Sources ~files, &ref 
 		&try @json.end_array(&~out)
 	} &elif icmp eq i32 ~item/kind, &Decl::Function {
 		; Include source signatures for declarations and definitions.
-		&try @inspect.json.function(&~out, &~files, &~module, ~item/function)
+		&try @inspect.json.function(&~out, &~files, &~module, ~item/function, ~module/focus/symbol_only)
 		; Prototypes and whole-module inventories have no observation rows.
 		&if and i1 ~module/focus/symbol_only, ~item/function[]/definition {
 			; Only a successfully committed definition reaches this renderer.
 			&try @inspect.json.locals(&~out, &~files, ~module/focus/first)
+			; Inline only the selected definition's outgoing interfaces.
+			&try @inspect.json.calls(&~out, &~files, &~module)
 		}
 	} &elif icmp eq i32 ~item/kind, &Decl::Type {
 		; The layout owns either fields or a native RHS.

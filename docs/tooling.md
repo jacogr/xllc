@@ -125,6 +125,10 @@ A selected definition adds `scope_range` to named parameters and a source-ordere
 
 Scope ranges are half-open byte offsets inside the enclosing braces. Named parameters and ordinary SSA definitions use the whole function body. Mutable bindings use their lexical body and condition results use the successful arm. Use `name_range` to distinguish repeated names in separate arms. Reassignments add no row. SSA coverage is sparse. Inspection retains existing annotations and inferred types and omits native results with no type fact. It does not infer a type from an LLVM opcode.
 
+A selected definition also has a `calls` array of outgoing sites in source order. Each row gives the callee token’s `range` and `spelling`, its `kind` (`direct`, `receiver`, `trait`, `native` or `indirect`), its result `use` (`ordinary`, `condition`, `guard` or `propagate`) and a `deferred` flag. Receiver ranges select the operation alone. A deferred expression appears once even when several exits run it. Known targets include a `target` object with the original declaration source, name, ranges and inline signature. Trait methods identify the declaring `trait` and zero-based `slot`. Callee bodies are never traversed recursively. Use `--refs` for inbound references.
+
+Native recognition looks for a named global or SSA operand followed by an argument list at the nesting level of `call`, `invoke` or `callbr`, within 64 significant tokens. Address arguments do not add calls. Indirect SSA operands and unresolved global names omit `target`. This bounded scan does not resolve inline assembly or arbitrary constant-expression callees.
+
 ### Function, type and literal references
 
 Run `xllc inspect src/xllc.xlls --refs @cli.usage` to see each use of a function, including repeated calls, recursion and uses in its own file. Choose either `--refs NAME` or `--usage`. Add `--json` last for machine output. Both modes resolve bodies without invoking LLVM or a linker.

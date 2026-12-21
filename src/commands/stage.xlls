@@ -2,6 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "../context.xlls"
+&include "inspect_calls.xlls"
 &include "../diagnostics/diagnostic.xlls"
 &include "../lib/str.xlls"
 &include "../module/candidates.xlls"
@@ -67,5 +68,11 @@ define internal i1 @stage.symbol(&ref %Context ~ctx) {
 	~out: %ModuleEmitter = zeroinitializer
 	%ok = @stage.emit(&~ctx, &~out, &~item)
 	@emitter.destroy(&~out)
-	&ret %ok
+	; The selected worker must have committed before collecting native sites.
+	&try %ok
+	; A failed native scan already reports malformed source when available.
+	&if @outgoing.collect(&~ctx) { &ret true }
+	; Preserve that original diagnostic before falling back to allocation failure.
+	&if icmp ne i64 ~ctx/diagnostics/len, 0 { &ret false }
+	&ret @stage.error(&~ctx/diagnostics, &s"output_render_failed", &s"cannot collect outgoing calls", &s"check available memory")
 }

@@ -1,0 +1,184 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../context.xlls"
+&include "../lib/str.xlls"
+&include "../module/candidates.xlls"
+&include "../module/lexical.xlls"
+&include "../module/module.xlls"
+&include "../module/type.xlls"
+&include "../module/usage.xlls"
+&include "../source/input.xlls"
+&include "../source/scanner.xlls"
+&include "../source/source.xlls"
+&include "../source/span.xlls"
+
+; Keep indirect targets unknown and never activate an unused declaration.
+define private i1 @outgoing.native(&ref %Context ~ctx, %Span %site) {
+	%word = @span.bytes(&~ctx/sources, %site)
+	%name = @lexical.local(%word)
+	~row: %InspectCall = zeroinitializer
+	~row/site = %site
+	~row/kind = &s"indirect"
+	~row/use = &s"ordinary"
+	~row/candidate = -1
+	~row/slot = -1
+	; An explicit global can identify an existing authored contract.
+	&if icmp eq i8 %name/data[0], '@' {
+		~row/kind = &s"native"
+		~id: i64 = @module.reference(&~ctx/module, %site, %word)
+		; Ordinary globals use decoded physical names.
+		&if icmp eq i64 ~id, -1 { ~id = @module.find(&~ctx/module, %word) }
+		; A missing LLVM prototype supplies no signature.
+		&if icmp ne i64 ~id, -1 {
+			&ref ~item: %Decl = @candidate.origin(&~ctx/module, ~id)
+			; Do not treat aliases or pointer-valued globals as declarations.
+			&if icmp ne ptr ~item/function, null { ~row/candidate = ~id }
+		}
+	}
+	&ret @outgoing.add(&~ctx/module/focus, &~ctx/arena, ~row)
+}
+
+; Recognize a native call operand followed by its argument opener. Bound each
+; search to 64 significant tokens and the opcode's own nesting level.
+define private i1 @outgoing.scan(&ref %Context ~ctx, &ref %Scanner ~scan) {
+	~token: %Token
+	~typed: i1 = false
+	~remaining: i64 = 0
+	~depth: i64 = 0
+	~pending: %Span = zeroinitializer
+	; The scanner excludes all sibling definitions, comments and string contents.
+	&while true {
+		%before = ~scan/depth
+		; Keep scanner failures attached to their original source.
+		&try @scanner.next(&~scan, &~token)
+		; Exhaustion can leave an unsupported native construct unclassified.
+		&if icmp eq i32 ~token/kind, &Token::Eof { &ret true }
+		; LLVM permits multiline call operands.
+		&if icmp eq i32 ~token/kind, &Token::Newline { &continue }
+		; Trivia cannot begin or end the pending argument list.
+		&if icmp eq i32 ~token/kind, &Token::Comment { &continue }
+		%word = @span.bytes(&~ctx/sources, ~token/span)
+		; Native call-like instructions share their initial operand syntax.
+		&if or i1 &(@str.equal(%word, &s"call")), &(or i1 &(@str.equal(%word, &s"invoke")), &(@str.equal(%word, &s"callbr"))) {
+			~typed = false
+			~remaining = 64
+			~depth = %before
+			~pending = zeroinitializer
+			&continue
+		}
+		; Never infer calls from an unmarked address.
+		&if icmp eq i64 ~remaining, 0 { &continue }
+		~remaining = sub i64 ~remaining, 1
+		; A transfer cannot extend beyond the enclosing managed block.
+		&if icmp ult i64 ~scan/depth, ~depth {
+			~remaining = 0
+			&continue
+		}
+		; Skip operand attributes and nested function type syntax.
+		&if icmp ne i64 %before, ~depth { &continue }
+		; A matched opener finishes the instruction before any address arguments.
+		&if icmp ne i64 ~pending/end, 0 {
+			; Only a parenthesized argument list confirms a call.
+			&if icmp eq i8 %word/data[0], '(' {
+				; Preserve the full qualified or quoted operand.
+				&try @outgoing.native(&~ctx, ~pending)
+				~remaining = 0
+				&continue
+			}
+			~pending = zeroinitializer
+		}
+		; Inline assembly and constant-expression callees are outside this subset.
+		&if or i1 &(@str.equal(%word, &s"asm")), &(@str.equal(%word, &s"bitcast")) {
+			~remaining = 0
+			&continue
+		}
+		; Do not mistake arguments to a computed pointer for direct operands.
+		&if or i1 &(@str.equal(%word, &s"inttoptr")), &(@str.equal(%word, &s"addrspacecast")) {
+			~remaining = 0
+			&continue
+		}
+		%local = @lexical.local(%word)
+		; A calling convention or return attribute cannot make a named return
+		; type the callee in an explicit function type such as %R (i32).
+		&if !~typed {
+			%compound = icmp ne i64 &(@str.find_byte(&s"%[{<", %local/data[0])), -1
+			%pointer = @str.equal(%local, &s"ptr")
+			~typed = or i1 %compound, &(or i1 %pointer, &(@type.scalar(%local)))
+			; Other direct calls still have an unambiguous global sigil.
+			&if icmp ne i8 %local/data[0], '@' { &continue }
+		}
+		; A percent name denotes an indirect operand, never a physical target.
+		&if icmp ne i64 &(@str.find_byte(&s"@%", %local/data[0])), -1 { ~pending = ~token/span }
+	}
+	unreachable
+}
+
+; Merge sorted runs in place. Equal sites arise when a defer is emitted on
+; several exits. Preserve its registration context and publish one site.
+define private ptr(%InspectCall) @outgoing.sort(ptr(%InspectCall) ~head, i64 %count) {
+	; Empty and singleton runs need no split.
+	&if icmp ult i64 %count, 2 { &ret ~head }
+	%half = lshr i64 %count, 1
+	~tail: ptr(%InspectCall) = ~head
+	~i: i64 = 1
+	; Detach the two halves before either recursive call changes links.
+	&while icmp ult i64 ~i, %half {
+		~tail = ~tail[]/next
+		~i = add i64 ~i, 1
+	}
+	%rest = ~tail[]/next
+	~tail[]/next = null
+	~left: ptr(%InspectCall) = @outgoing.sort(~head, %half)
+	~right: ptr(%InspectCall) = @outgoing.sort(%rest, &(sub i64 %count, %half))
+	~sentinel: %InspectCall = zeroinitializer
+	~tail = &~sentinel
+	; Compare original offsets within this single selected body.
+	&while and i1 &(icmp ne ptr ~left, null), &(icmp ne ptr ~right, null) {
+		; A repeated exit can rediscover the registration's exact token.
+		&if icmp eq i64 ~left[]/site/start, ~right[]/site/start {
+			~right[]/deferred = or i1 ~left[]/deferred, ~right[]/deferred
+			~left = ~left[]/next
+			&continue
+		}
+		; Append the earlier location before advancing its input cursor.
+		&if icmp ult i64 ~left[]/site/start, ~right[]/site/start {
+			~tail[]/next = ~left
+			~left = ~left[]/next
+		} &else {
+			; The later discovery may be an enclosing call.
+			~tail[]/next = ~right
+			~right = ~right[]/next
+		}
+		~tail = ~tail[]/next
+	}
+	~tail[]/next = select i1 &(icmp eq ptr ~left, null), ptr ~right, ptr ~left
+	&ret ~sentinel/next
+}
+
+; Scan only the selected definition after successful semantic expansion.
+define internal i1 @outgoing.collect(&ref %Context ~ctx) {
+	&ref ~focus: %InspectTarget = &~ctx/module/focus
+	~scan: %Scanner = @scanner.init(&~ctx/sources, &~ctx/diagnostics, ~focus/body)
+	%ok = @outgoing.scan(&~ctx, &~scan)
+	@scanner.destroy(&~scan)
+	; A partial scan cannot produce a complete call list.
+	&try %ok
+	~focus/calls = @outgoing.sort(~focus/calls, ~focus/count)
+	&ret true
+}
+
+; Borrow only module-owned signatures. A trait slot refers to its authored
+; contract even when the worker specialized Self for a particular receiver.
+define internal void @outgoing.interface(&ref %Sources ~files, &ref %Module ~module, &ref %InspectCall ~row, &ref %Decl ~target) {
+	&ref ~origin: %Decl = @candidate.origin(&~module, ~row/candidate)
+	~target = ~origin
+	; Ordinary functions already contain the complete declaration site.
+	&if icmp eq i64 ~row/slot, -1 { ret void }
+	&ref ~method: %Method = &~origin/trait[]/methods[~row/slot]
+	~target/name = @span.bytes(&~files, ~method/site)
+	~target/name_span = ~method/site
+	~target/full = ~method/full
+	~target/function = &~method/signature
+	ret void
+}
