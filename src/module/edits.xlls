@@ -167,8 +167,8 @@ define private i1 @edits.layouts(&ref %Edits ~edits, &ref %Function ~fn, %Span %
 ; Erase annotations only at collected signature positions. Native attributes
 ; between the type and binding remain available for symbolic substitution.
 define private i1 @edits.signature(&ref %Edits ~edits, &ref %Function ~fn, %Span ~site, i8 %byte) {
-	; Status and ordinary erased returns replace the complete authored result.
-	&if or i1 ~fn.indirect, &(icmp ne i32 ~fn.outcome, &Outcome.Ordinary) {
+	; Ownership, status and ordinary erased returns replace the complete authored result.
+	&if or i1 ~fn.owned, &(or i1 ~fn.indirect, &(icmp ne i32 ~fn.outcome, &Outcome.Ordinary)) {
 		; A fallible void signature changes only the return type.
 		&if icmp eq i64 ~site.start, ~fn.return_span.start { &ret @edits.replace(&~edits, ~fn.return_span, ~fn.abi) }
 	}

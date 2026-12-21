@@ -4516,6 +4516,120 @@ def native_defer():
 			sys.exit(f"native_defer: {body}: {error}")
 
 
+def native_owned_bindings():
+	"""Verify acquisition, lexical ordering and physical destructor calls."""
+	driver = build / "xllc"
+	path = Path("tests/native/owned_bindings.xlls")
+	ir = subprocess.check_output([driver, "expand", path], timeout=15)
+	local = ir.split(b"define internal i32 @local(", 1)[1].split(b"\n}", 1)[0]
+	if (local.count(b"alloca i1") != 3 or local.count(b"load i1, ptr") != 3
+			or local.count(b"store i1 true") != 3 or local.count(b"store i1 false") != 3
+			or local.count(b'call void @"release resource"') != 2 or local.count(b"call void @release_box(") != 1):
+		# Each explicit or inferred owner has one private flag, never the ordinary copy.
+		sys.exit(f"native_owned_bindings: unexpected local cleanup: {local!r}")
+	loop = ir.split(b"define internal void @loop(", 1)[1].split(b"\n}", 1)[0]
+	if (loop.count(b"alloca i1") != 1 or loop.count(b"store i1 true") != 1
+			or loop.find(b"alloca i1") > loop.find(b"call i1 @next(")
+			or loop.find(b"store i1 true") < loop.find(b"br i1")):
+		# Allocation belongs to entry while activation belongs to the present edge.
+		sys.exit(f"native_owned_bindings: unexpected loop activation: {loop!r}")
+	generic = ir.split(b"define internal void @generic(", 1)[1].split(b"\n}", 1)[0]
+	if not re.search(rb"call void %\S+\(ptr %\S+, ptr %xllc.impl.0\)", generic):
+		# Erased destruction borrows the bound slot and its original context.
+		sys.exit(f"native_owned_bindings: missing destroy context: {generic!r}")
+	program = build / "owned-bindings.bc"
+	optimized = build / "owned-bindings-opt.bc"
+	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True, timeout=15)
+	subprocess.run([llvm / "opt", "-passes=default<O2>", program, "-o", optimized], check=True, timeout=15)
+	for binary in (program, optimized):
+		# Observe successful and failed acquisitions both before and after optimization.
+		result = subprocess.run([llvm / "lli", binary], timeout=15)
+		if result.returncode != 42:
+			# The fixture assigns each violated cleanup invariant its own exit code.
+			sys.exit(f"native_owned_bindings: {binary} returned {result.returncode}")
+
+	source = build / "owner-cases.xlls"
+	base = ("%Destroy = &trait { &builtin destroy\n void @destroy(&ref Self) }\n"
+		"&generic T\n%Box = &type { p: ptr(T) }\n&generic V: %Destroy\ndeclare void @use(&ref V)\n")
+	bare = "declare void @drop(&ref %Box)\n"
+	subset = ("&generic T: %Destroy\n&impl %Destroy for %Box(T) { destroy = @drop }\n"
+		"&generic U\ndeclare void @drop(&ref %Box(U))\n")
+	leaf = "%Leaf = &type { n: i32 }\n&builtin destroy\ndeclare void @leaf(&ref %Leaf)\n"
+	for declarations, invalid, valid, code in (
+		("&builtin destroy\n" + bare, "ptr(&in i8)", "i32", "invalid_reference_argument"),
+		("&impl %Destroy for %Box { destroy = @drop }\n" + bare, "ptr(&in i8)", "i32", "invalid_reference_argument"),
+		(leaf + subset, "i32", "%Leaf", "missing_implementation"),
+		(leaf + subset, "%Box(i32)", "%Box(%Leaf)", "missing_implementation"),
+	):
+		# Compare the same application through an owning declaration and an ordinary constraint.
+		for prefix, use, site in (("&own ", "", "~b"), ("", " @use(&~b)\n", "&~b")):
+			# Only the element type changes between the rejected and accepted receiver.
+			probe = (base + declarations + "; Select destruction for this application.\ndefine void @test() {\n "
+				+ prefix + "~b: %Box(E) = zeroinitializer\n" + use + " &ret\n}\n")
+			source.write_text(probe.replace("(E)", "(" + invalid + ")"))
+			result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+			error, = report(result, 1)["diagnostics"]
+			if error["code"] != code or selected(source.read_bytes(), error["location"]) != site or not error.get("help"):
+				# Synthetic destruction must preserve the same access and membership requirements.
+				sys.exit(f"native_owned_bindings: invalid destroy application: {error}")
+			source.write_text(probe.replace("(E)", "(" + valid + ")"))
+			control = subprocess.check_output([driver, "expand", source], timeout=15)
+			subprocess.run([llvm / "llvm-as", "-o", program], input=control, check=True, timeout=15)
+			if prefix and b"call void @drop(ptr " not in control.split(b"define void @test()", 1)[1].split(b"\n}", 1)[0]:
+				# Checking an association must preserve the direct destructor ABI.
+				sys.exit(f"native_owned_bindings: missing direct destructor: {control!r}")
+
+	# A bound on the association alone must not create a reference to the declaration-only leaf.
+	implementation = subset.replace("declare void @drop(&ref %Box(U))",
+		"; This physical method needs layouts alone.\ndefine void @drop(&ref %Box(U) ~box) { &ret }")
+	link = shlex.split(os.environ.get("CLANG") or str(llvm / "clang")) + shlex.split(os.environ.get("LDFLAGS", ""))
+	executable = build / "owner-subset"
+	for element in ("%Leaf", "%Box(%Leaf)"):
+		# The nested form must validate recursively without constructing either table.
+		source.write_text(base + leaf + implementation + "; Trigger direct destruction on return.\n"
+			+ "define i32 @main() {\n &own ~b: %Box(" + element + ") = zeroinitializer\n &ret 0\n}\n")
+		control = subprocess.check_output([driver, "expand", source], timeout=15)
+		if b"@.xllc.table." in control or b"@.xllc.adapter." in control or b"call void @leaf(" in control:
+			# Check the emitted symbols even on targets whose linker discards unused functions.
+			sys.exit(f"native_owned_bindings: unexpected witness for {element}: {control!r}")
+		subprocess.run([llvm / "llvm-as", "-o", program], input=control, check=True, timeout=15)
+		# Link without optimization so dead code removal cannot hide an unresolved symbol.
+		subprocess.run([*link, "-O0", program, "-o", executable], check=True, timeout=30)
+		subprocess.run([executable], check=True, timeout=15)
+
+	header = ("%R = &type { n: i32 }\n%Plain = &type { n: i32 }\n"
+		"&builtin destroy\ndeclare void @drop(&ref %R)\ndeclare &own %R @make()\n"
+		"declare &own ?%R @next()\ndeclare void @use(%R)\n")
+	owner = "&own ~r: %R = zeroinitializer\n"
+	for prefix, body, code, site in (
+		("", "&own ~r", "missing_owner_initializer", "&own"),
+		("", "&own ~r: %R", "missing_owner_initializer", "~r"),
+		("", "&own %x = @make()", "invalid_owner", "%x"),
+		("", "&own ~x: %Plain = zeroinitializer", "missing_destroy", "~x"),
+		("", "&own ~x: ptr = null", "missing_destroy", "~x"),
+		("", "@make()", "unbound_owner", "@make()"),
+		("", "%x = @make()", "unbound_owner", "@make()"),
+		("", "@use(@make())", "unbound_owner", "@make()"),
+		("", "&if %x = @next() {}", "invalid_owner", "%x"),
+		("", owner + "~r = zeroinitializer", "live_owner_assignment", "~r"),
+		("", owner + "~copy = ~r", "owned_copy", "~r"),
+		("", owner + "@use(~r)", "owned_copy", "~r"),
+		("", owner + "~r.destroy()", "duplicate_destroy", "~r.destroy()"),
+		("", owner + "&defer @drop(&~r)", "duplicate_destroy", "@drop(&~r)"),
+		("", owner + "ret void", "pending_cleanup", "ret"),
+		("", owner + "br label %entry", "native_region_mismatch", "%entry"),
+		("&generic T\n", "&own ~x = ~arg", "missing_constraint", "~x"),
+	):
+		# An unconstrained rigid variable cannot select a destructor by spelling alone.
+		params = "T ~arg" if prefix else ""
+		source.write_text(header + prefix + "define void @test(" + params + ") {\nentry:\n" + body + "\n&ret\n}\n")
+		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+		error, = report(result, 1)["diagnostics"]
+		if error["code"] != code or selected(source.read_bytes(), error["location"]) != site or not error.get("help"):
+			# A later verifier failure cannot stand in for the ownership diagnostic.
+			sys.exit(f"native_owned_bindings: {body}: {error}")
+
+
 def native_indirect():
 	"""Check independent snapshots and hidden outputs for fixed and erased callers."""
 	driver = build / "xllc"
@@ -7808,7 +7922,7 @@ def main():
 			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_defer, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
+			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_defer, native_owned_bindings, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:

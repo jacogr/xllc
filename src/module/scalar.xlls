@@ -21,6 +21,7 @@
 &include "loops.xlls"
 &include "module.xlls"
 &include "operands.xlls"
+&include "owners.xlls"
 &include "parameters.xlls"
 &include "receivers.xlls"
 &include "resolve.xlls"
@@ -33,7 +34,7 @@
 ; Keep only the boundaries needed to distinguish a destination from an operand.
 %Statement = &type {
 	span: %Span, first: %Span, second: %Span, equal: %Span, rhs: %Span,
-	extended: i1, typed_rhs: i1, mixed: %Span, tail: i1, returns: i1, unpack: i1, reference: i1, readonly: i1, standalone: i1, structured: i1, alias: i1, terminates: i1
+	owned: i1, extended: i1, typed_rhs: i1, mixed: %Span, tail: i1, returns: i1, unpack: i1, reference: i1, readonly: i1, standalone: i1, structured: i1, alias: i1, terminates: i1
 }
 
 ; An annotated SSA operand carries its real type. A bare forward use supplies
@@ -326,7 +327,11 @@ define internal i1 @erased.source(&ref %FunctionEmitter ~work, %Span %rhs, ptr(%
 	; An erased path can end in an operation returning independent storage.
 	&if icmp ne i64 &(@str.find_byte(&s"~%", %bytes.data[0])), -1 {
 		; Plain storage still supplies its original address.
-		&if !@receiver.syntax(&~work, &~parts) { &ret @storage.resolve(&~work, %rhs, zeroinitializer, &~source, true) }
+		&if !@receiver.syntax(&~work, &~parts) {
+			; The erased path must not duplicate a live owned slot.
+			&try @storage.resolve(&~work, %rhs, zeroinitializer, &~source, true)
+			&ret @owner.copy(&~work, ~source.address, %rhs)
+		}
 	}
 	; Only a standalone ampersand can open a wrapper. Named directives
 	; such as sizeof must never be stripped from a putative operand.
@@ -452,7 +457,11 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 	; Only a bare mutable name immediately followed by '=' can introduce a slot.
 	&if and i1 &(icmp eq i8 %name.data[0], '~'), &(icmp eq i64 ~stmt.second.start, ~stmt.equal.start) {
 		; A visible binding receives an assignment even from a nested scope.
-		~declare = or i1 ~stmt.reference, &(icmp eq ptr &(@bindings.find(&~work.bindings, %name)), null)
+		~declare = or i1 &(or i1 ~stmt.reference, ~stmt.owned), &(icmp eq ptr &(@bindings.find(&~work.bindings, %name)), null)
+	}
+	; An uninitialized object cannot safely run a destructor.
+	&if and i1 ~stmt.owned, &(icmp eq i64 ~stmt.equal.end, 0) {
+		&ret @diagnostics.error(~work.inputs.diagnostics, ~stmt.first, &s"missing_owner_initializer", &s"owned binding requires an initializer", &s"initialize a fresh owner with a value valid for destruction")
 	}
 	; An empty initializer has no valid source span of its own.
 	&if and i1 &(icmp ne i64 ~stmt.equal.end, 0), &(icmp eq i64 ~stmt.rhs.end, 0) {
@@ -479,6 +488,8 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 		}
 		; References bind the captured address directly without a slot or copy.
 		&if ~stmt.reference { &ret @scalar.reference(&~work, &~stmt, %name, &~target) }
+		; Only this full initializer may deliver an implicitly owned result.
+		~work.acquisition = ~stmt.rhs
 		; Only the slot moves ahead of the parameter prologue.
 		&try @storage.allocate(&~work, ~target.type, ~stmt.span, &~target)
 	} &else {
@@ -488,6 +499,12 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 		~lhs.end = ~stmt.equal.start
 		; Capture an existing destination before touching any RHS operand.
 		&try @storage.resolve(&~work, ~lhs, zeroinitializer, &~target, true)
+		; A live owner cannot be replaced by an ordinary assignment.
+		~owner: ptr(%Owner) = @owner.find(&~work, ~target.address)
+		; Field updates still have their own distinct addresses.
+		&if icmp ne ptr ~owner, null {
+			&ret @flow.error(&~work, ~stmt.first, ~owner[].call.site, &s"owner established here", &s"live_owner_assignment", &s"cannot overwrite a live owner", &s"initialize a fresh binding or update individual fields")
+		}
 		; Reject protected stores before either concrete or erased assignment.
 		&if ~target.readonly {
 			~parser: %Type.Parser = @type.init(~work.inputs.sources, ~work.inputs.diagnostics, &~work.arena)
@@ -520,23 +537,35 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 	}
 	; Assignment changes the object without replacing its binding.
 	&if !~declare { &ret true }
-	&ret @bindings.add(&~work.bindings, ~work.inputs.diagnostics, %name, ~target, ~stmt.first)
+	; Only initialized storage may enter the cleanup chain.
+	&try @bindings.add(&~work.bindings, ~work.inputs.diagnostics, %name, ~target, ~stmt.first)
+	; Explicit adoption and owned results create one obligation together.
+	&if or i1 ~stmt.owned, ~work.acquired { &ret @owner.activate(&~work, ~stmt.first, ~target) }
+	&ret true
 }
 
 ; Scalar snapshots supply annotations even without an explicit destination type.
 define private i1 @scalar.statement(&ref %FunctionEmitter ~work, &ref %Statement ~stmt, &ref %Scanner ~scan) {
-	; Normalize the local reference prefix while preserving the original statement.
-	&if ~stmt.reference {
+	; Normalize binding prefixes while retaining the whole source statement.
+	&if or i1 ~stmt.reference, ~stmt.owned {
 		~parser: %Type.Parser = @type.init(~work.inputs.sources, ~scan.diagnostics, &~work.arena)
 		~parts: %Type.Parts
 		; Extract the binding name and separator without splitting the type or RHS.
 		&try @type.parts(&~parser, ~stmt.span, &~parts)
+		; Even a bare ownership prefix must tell the author how to initialize storage.
+		&if and i1 ~stmt.owned, &(icmp ult i64 ~parts.len, 3) {
+			&ret @diagnostics.error(~scan.diagnostics, ~stmt.first, &s"missing_owner_initializer", &s"owned binding requires an initializer", &s"write &own ~name: T = value")
+		}
 		; A malformed prefix must not become an assignment to an existing name.
 		&if icmp ult i64 ~parts.len, 3 { &ret @emit.unsupported(~scan.diagnostics, ~stmt.span) }
 		~stmt.first = ~parts.first[1]
 		~stmt.second = ~parts.first[2]
-		; Local references use the same mutable namespace as ordinary slots.
+		; A prefixed declaration must introduce one mutable name.
 		&if or i1 &(icmp ne i8 ~scan.data[~stmt.first.start], '~'), &(icmp eq i64 &(@str.find_byte(&s":=", ~scan.data[~stmt.second.start])), -1) {
+			; An owner cannot use an SSA destination or a field.
+			&if ~stmt.owned {
+				&ret @diagnostics.error(~scan.diagnostics, ~stmt.first, &s"invalid_owner", &s"expected an owned mutable binding", &s"write &own ~name: T = value")
+			}
 			&ret @diagnostics.error(~scan.diagnostics, ~stmt.first, &s"invalid_binding", &s"expected a local reference declaration", &s"write &ref ~name: T = address")
 		}
 	}
@@ -880,6 +909,10 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 			}
 			; The directive starts a declaration even with a malformed binding.
 			~stmt.readonly = @str.equal(~previous, &s"&in")
+			; Local ownership uses the same declaration parser as ordinary storage.
+			~stmt.owned = @str.equal(~previous, &s"&own")
+			; Even an invalid owning declaration needs a located diagnostic.
+			&if ~stmt.owned { ~stmt.extended = true }
 			; The two borrow modes share the local binding grammar.
 			&if or i1 ~stmt.readonly, &(@str.equal(~previous, &s"&ref")) {
 				~stmt.reference = true
@@ -1018,6 +1051,8 @@ define private i1 @scalar.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 		; Earlier definitions must be visible to the next managed statement.
 		&try @emit.span(&~work.inputs, &~work.body, ~gap, &~work, null)
 		; Only the current whole expression may propagate a fallible call.
+		~work.acquisition = zeroinitializer
+		~work.acquired = false
 		~work.propagation = zeroinitializer
 		~work.guard = false
 		; Structured statements inherit the state established by the preceding gap.

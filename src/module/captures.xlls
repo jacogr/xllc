@@ -80,10 +80,9 @@ define private i1 @capture.local(&ref %FunctionEmitter ~work, &ref %Impl ~impl, 
 	&ret true
 }
 
-; Gather operands in implementation order. Only actual runtime operands force
-; local storage, since a fixed header can contain a symbolic element type.
-define private i1 @capture.fill(&ref %FunctionEmitter ~work, &ref %Impl ~impl, &ref %Type ~owner, %Span %site, &ref %Str ~out) {
-	~args: ptr(%TypeArgument) = @arena.alloc(&~work.arena, ~impl.scope[].len, &sizeof(%TypeArgument))
+; Recover the implementation's type arguments without committing any table or adapter.
+define internal i1 @capture.arguments(&ref %FunctionEmitter ~work, &ref %Impl ~impl, &ref %Type ~owner, %Span %site, &ref ptr(%TypeArgument) ~args) {
+	~args = @arena.alloc(&~work.arena, ~impl.scope[].len, &sizeof(%TypeArgument))
 	; No operand may be inferred from uninitialized evidence.
 	&try icmp ne ptr ~args, null
 	~i: i64 = 0
@@ -93,11 +92,31 @@ define private i1 @capture.fill(&ref %FunctionEmitter ~work, &ref %Impl ~impl, &
 		~i = add i64 ~i, 1
 	}
 	; Structural matching has already checked all repeated variable occurrences.
-	&try @type.accept(~impl.owner, &~owner, ~impl.scope, ~args, %site, false)
+	&if !@type.accept(~impl.owner, &~owner, ~impl.scope, ~args, %site, false) {
+		&ret @resolve.conflict(~work.inputs.diagnostics, %site, ~impl.site, &s"invalid_reference_argument", &s"implementation would erase protected access", &s"preserve the applied receiver type in the implementation")
+	}
+	~i = 0
+	; Both validation and capture need complete arguments before following bounds.
+	&while icmp ult i64 ~i, ~impl.scope[].len {
+		; Every validated binder must have complete evidence.
+		&if icmp eq ptr ~args[~i].typ, null {
+			&ret @diagnostics.error(~work.inputs.diagnostics, %site, &s"uninferred_implementation", &s"missing receiver type argument", &s"provide a complete applied receiver")
+		}
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
+; Gather operands in implementation order. Only actual runtime operands force
+; local storage, since a fixed header can contain a symbolic element type.
+define private i1 @capture.fill(&ref %FunctionEmitter ~work, &ref %Impl ~impl, &ref %Type ~owner, %Span %site, &ref %Str ~out) {
+	~args: ptr(%TypeArgument)
+	; Recover nested receiver types before choosing storage for any runtime fields.
+	&try @capture.arguments(&~work, &~impl, &~owner, %site, &~args)
 	~fields: ptr(%Str) = @arena.alloc(&~work.arena, ~impl.count, &sizeof(%Str))
 	; Prefix and payload are initialized before choosing a storage lifetime.
 	&try icmp ne ptr ~fields, null
-	~i = 0
+	~i: i64 = 0
 	; Every instance shares the implementation's contextual entry points.
 	&while icmp ult i64 ~i, ~impl.trait[].len {
 		~fields[~i] = ~impl.slots[~i].adapter
@@ -109,10 +128,6 @@ define private i1 @capture.fill(&ref %FunctionEmitter ~work, &ref %Impl ~impl, &
 	; A dependency is always a receiver subtree, never a nominal field.
 	&while icmp ult i64 ~j, ~impl.scope[].len {
 		~actual: ptr(%Type) = ~args[~j].typ
-		; Every validated binder must have complete evidence.
-		&if icmp eq ptr ~actual, null {
-			&ret @diagnostics.error(~work.inputs.diagnostics, %site, &s"uninferred_implementation", &s"missing receiver type argument", &s"provide a complete applied receiver")
-		}
 		; Bare variables borrow the incoming layout pair for this invocation.
 		&if @type.runtime_sized(~actual) { ~local = true }
 		; Fixed applications use the erased header's target layout.
@@ -122,7 +137,7 @@ define private i1 @capture.fill(&ref %FunctionEmitter ~work, &ref %Impl ~impl, &
 		; Recursively finish nested contexts before the parent can use their addresses.
 		&while icmp ne ptr ~bound, null {
 			; Forward enclosing variables without looking through their tables.
-			&try @dispatch.table(&~work, ~bound, ~actual, %site, &~fields[~next])
+			&try @dispatch.table(&~work, ~bound, ~actual, %site, true, &~fields[~next])
 			; An incoming SSA operand cannot appear in a global initializer.
 			&if icmp eq i8 ~fields[~next].data[0], '%' { ~local = true }
 			~next = add i64 ~next, 1

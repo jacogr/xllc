@@ -269,6 +269,14 @@ define private i1 @resolve.function(&ref %Type.Parser ~parser, &ref %Module ~mod
 	}
 	; Finalize the result even for a declaration without parameters.
 	&try @resolve.signature(&~parser, &~module, &~fn, &~fn.result)
+	; A pointer never transfers ownership of its pointee implicitly.
+	&if ~fn.owned {
+		&ref ~result: %Type = @type.canonical(&~fn.result)
+		; Only named objects and rigid variables can have a destroy capability.
+		&if and i1 &(icmp ne i32 ~result.kind, &Type.Named), &(icmp ne i32 ~result.kind, &Type.Variable) {
+			&ret @diagnostics.error(~parser.diagnostics, ~fn.return_span, &s"invalid_owned_result", &s"expected an owned object result", &s"return a named resource or a generic object with a destroy operation")
+		}
+	}
 	~i: i64 = 0
 	; Freeze the declared ABI before any body is emitted.
 	&try @function.abi(&~parser, &~fn)
@@ -294,6 +302,8 @@ define private i1 @resolve.function(&ref %Type.Parser ~parser, &ref %Module ~mod
 ; Copies and field extraction affect only entry code. References require an
 ; address and retain their original object or view annotation.
 define internal i1 @resolve.same(&ref %Function ~left, &ref %Function ~right) {
+	; Repeated headers must agree on who cleans the successful result.
+	&try icmp eq i1 ~left.owned, ~right.owned
 	; Equal status bits cannot make failure and absence interchangeable.
 	&try icmp eq i32 ~left.outcome, ~right.outcome
 	; A changed fixed prefix or variadic tail changes the call contract.

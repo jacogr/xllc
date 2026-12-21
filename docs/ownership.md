@@ -72,7 +72,7 @@ Require structured returns where cleanup is pending. Native labels create no lex
 
 ## Owning a binding
 
-The native compiler currently supports [explicit `destroy` calls](language.md#functions-and-direct-calls) without a trait import. Registering the operation does not insert cleanup at scope exits. A concrete or generic registration can supply [single-method trait membership](language.md#traits-and-constrained-calls). Owning bindings and automatic cleanup remain future work.
+The native compiler currently supports [explicit `destroy` calls](language.md#functions-and-direct-calls) without a trait import. Registering the operation does not insert cleanup at scope exits. A concrete or generic registration can supply [single-method trait membership](language.md#traits-and-constrained-calls). The native compiler supports [owned bindings and automatic cleanup](language.md#owned-bindings). The move and transfer examples below describe future work.
 
 ```llvm
 %Destroy = &trait {

@@ -671,6 +671,35 @@ define private i1 @call.outcome(&ref %FunctionEmitter ~work, &ref %Function ~fn,
 	&ret true
 }
 
+; Both source and synthetic calls require stable type arguments through emission.
+define internal i1 @call.environment(&ref %FunctionEmitter ~work, &ref %Substitution ~env, %Span %site) {
+	~env.site = %site
+	~env.remaining = &Substitution.MaxNodes
+	~env.args = @arena.alloc(&~work.arena, ~env.scope[].len, &sizeof(%TypeArgument))
+	; Every binding and captured subtree must outlive nested calls.
+	&try icmp ne ptr ~env.args, null
+	~i: i64 = 0
+	; Begin with no evidence, even when reusing an arena block.
+	&while icmp ult i64 ~i, ~env.scope[].len {
+		~env.args[~i] = zeroinitializer
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
+; Emit an already validated destroy call using the captured slot as its only argument.
+define internal i1 @call.destructor(&ref %FunctionEmitter ~work, &ref %Owner ~owner) {
+	%mark = ~work.replacements.len
+	~edits: %Edits = zeroinitializer
+	~edits.staged = &~work.replacements
+	; An enclosing call can have earlier arguments pending on its failure edge.
+	&try @edits.replace(&~edits, ~owner.call.site, ~owner.object.address)
+	~ignored: %Value
+	%ok = @call.emit(&~work, &~owner.call, %mark, zeroinitializer, true, &~ignored, null)
+	~work.replacements.len = %mark
+	&ret %ok
+}
+
 ; A nested call discovered by its parent must reuse the exact same bindings.
 define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, %Span %site, i1 %discard, ptr(%Type) %context, ptr(ptr(%Type)) ~defaults, &ref %ResolvedCall ~call) {
 	~saved: ptr(%ResolvedCall) = @call.find(&~work, %site)
@@ -751,18 +780,9 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 	~env.scope = ~fn[].generics
 	; Only a generic signature can consume an explicit type group.
 	&if icmp ne ptr ~env.scope, null {
-		~env.site = ~head
-		~env.remaining = &Substitution.MaxNodes
+		; Create empty evidence before parsing or inferring the arguments.
+		&try @call.environment(&~work, &~env, ~head)
 		~env.explicit = %explicit
-		~env.args = @arena.alloc(&~work.arena, ~env.scope[].len, &sizeof(%TypeArgument))
-		; Every binding and captured subtree must outlive nested calls.
-		&try icmp ne ptr ~env.args, null
-		~i: i64 = 0
-		; Begin with no evidence, even when reusing an arena block.
-		&while icmp ult i64 ~i, ~env.scope[].len {
-			~env.args[~i] = zeroinitializer
-			~i = add i64 ~i, 1
-		}
 		; Resolve every supplied type in the current caller's scope.
 		&if %explicit {
 			~env.site = ~parts.previous
@@ -809,12 +829,46 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 	&ret true
 }
 
+; An owned result needs one complete destination, never an intermediate SSA copy.
+define private i1 @call.acquire(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call) {
+	; A locally handled status publishes only inside its successful body.
+	&if icmp eq i32 ~call.use, &CallUse.Local {
+		~work.condition[].owned = true
+		&ret true
+	}
+	; A nested argument cannot borrow its parent's ownership destination.
+	&if and i1 &(icmp eq i64 ~call.site.start, ~work.acquisition.start), &(icmp eq i64 ~call.site.end, ~work.acquisition.end) {
+		~work.acquired = true
+		&ret true
+	}
+	&ret @call.error(&~work, ~call.site, ~call.fn[].return_span, &s"unbound_owner", &s"owned result requires a fresh mutable binding", &s"initialize a new ~name or forward the result from an &own function")
+}
+
+; Reject an explicit second destruction of a still tracked object.
+define private i1 @call.live(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, i64 %mark) {
+	; Only a single writable borrow can match a destructor signature.
+	&if icmp ne i64 ~call.fn[].count, 1 { &ret true }
+	~owner: ptr(%Owner) = @owner.find(&~work, ~work.replacements.data[%mark].value)
+	; Untracked storage still accepts explicit destroy calls.
+	&if icmp eq ptr ~owner, null { &ret true }
+	; Physical aliases and bound destroy slots both consume the live object.
+	&if or i1 &(icmp eq ptr ~owner[].call.fn, ~call.fn), &(icmp ne i64 ~call.fn[].destroy.end, 0) {
+		&ret @flow.error(&~work, ~call.site, ~owner[].call.site, &s"owner established here", &s"duplicate_destroy", &s"owned binding already has automatic cleanup", &s"remove the explicit destroy call")
+	}
+	&ret true
+}
+
 ; Materialize the chosen call once, unwinding the replacement stack on failure.
 define internal i1 @call.expand(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, %Span %site, ptr(%Type) %context, %Str %dest, i1 %discard, &ref %Value ~out, ptr(%Storage) ~object) {
 	~call: %ResolvedCall
 	; Reuse a nested decision or complete this call before operand emission.
 	&try @call.resolve(&~work, &~parts, %site, %discard, %context, null, &~call)
 	~out.type = ~call.result
+	; Ownership is a property of the producer, independent of its lowered ABI.
+	&if ~call.fn[].owned {
+		; Only a complete supported consumer may acquire this result.
+		&try @call.acquire(&~work, &~call)
+	}
 	; A direct instruction cannot supply storage for an erased consumer.
 	&if and i1 &(icmp ne ptr ~object, null), &(xor i1 ~call.fn[].indirect, true) {
 		&ret @call.error(&~work, %site, ~call.fn[].result.span, &s"incompatible_erased_copy", &s"call does not return an erased object", &s"use a call returning the same type variable as the destination")
@@ -829,6 +883,8 @@ define internal i1 @call.expand(&ref %FunctionEmitter ~work, &ref %Type.Parts ~p
 	; Never index the parameter array after a failed arity check.
 	&if ~ok { ~ok = @call.arguments(&~work, &~call, &~scan) }
 	@scanner.destroy(&~scan)
+	; Compare completed operand addresses before committing an explicit call.
+	&if and i1 ~ok, &(icmp ne ptr ~work.cleanup, null) { ~ok = @call.live(&~work, &~call, %mark) }
 	; Failed arguments never authorize a partial parent call.
 	&if ~ok { ~ok = @call.emit(&~work, &~call, %mark, %dest, %discard, &~out, ~object) }
 	~work.replacements.len = %mark
@@ -864,6 +920,8 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 		~rhs.end = ~site.end
 		; Leave ordinary return operands untouched.
 		&try @call.unwrap(&~work, &~rhs)
+		; An owning return may forward a fresh result without creating a local owner.
+		&if ~work.fn[].owned { ~work.acquisition = ~rhs }
 	}
 	; A void return may not silently discard a supplied value.
 	&if @str.equal(~result.llvm, &s"void") {

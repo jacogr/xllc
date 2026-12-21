@@ -123,7 +123,7 @@ field       = name ":" type
 parameters  = [ parameter { "," parameter } [ "," ] ]
 parameter   = type (local | mutable) | ("&ref" | "&in") type mutable | "&unpack" namedType local
 unpack      = "&unpack" [ namedType ] local
-declaration = mutable (":" type [ "=" rhs ] | "=" rhs)
+declaration = mutable (":" type [ "=" rhs ] | "=" rhs) | "&own" mutable [ ":" type ] "=" rhs
 reference   = ("&ref" | "&in") mutable [ ":" type ] "=" operand
 ssaDef      = local [ ":" type ] "=" (instruction | [ type ] ([ "&try" ] call | path | address | size | nested))
 size        = ("&sizeof" | "&alignof" | "&len") "(" (type | queryValue) ")"
@@ -142,7 +142,7 @@ receiver    = (path | local) "." name
 call        = (global | receiver) [ typeArgs ] "(" [ argument { "," argument } [ "," ] ] ")"
 argument    = [ type ] (operand | [ "&try" ] call)
 rhs         = argument | instruction
-condition   = [ "!" ] rhs | (local | mutable) "=" call
+condition   = [ "!" ] rhs | (local | [ "&own" ] mutable) "=" call
 propagate   = "&try" [ "!" ] rhs
 return      = "&ret" [ rhs ]
 conditional = "&if" condition block { "&elif" condition block } [ "&else" block ]
@@ -420,7 +420,7 @@ For example, in `@keep(@choose(null, &~items[@next()]))`, the array element dete
 
 The compiler substitutes all parameters simultaneously. A caller variable forwards its incoming layout pair. A pointer to a caller variable uses the fixed pointer layout. Swapping the arguments to `@sizes(ptr(K), ptr(V))` swaps the corresponding pairs, even when both declarations use the same parameter names.
 
-Bare calls are supported as standalone statements, initializers, assignments, conditions, returns and nested arguments. Lookup determines the return type and each argument's LLVM type, including integer width, character width and the named type for a slice. Evaluate arguments left to right. Calls may consume an ordinary SSA value with no local annotation. Bind a named SSA result to the callee's return annotation. A standalone call can discard a non-void result while preserving its true call type. Assign every discarded direct non-void result a fresh named temporary so it consumes no numeric SSA ID.
+Bare calls are supported as standalone statements, initializers, assignments, conditions, returns and nested arguments. Lookup determines the return type and each argument's LLVM type, including integer width, character width and the named type for a slice. Evaluate arguments left to right. Calls may consume an ordinary SSA value with no local annotation. Bind a named SSA result to the callee's return annotation. A standalone call can discard an ordinary unowned non-void result while preserving its true call type. Assign every discarded direct non-void result a fresh named temporary so it consumes no numeric SSA ID.
 
 In direct calls, reference parameters take an explicit address such as `&~buf` or an existing pointer value. Passing `~buf` alone reads the value. Never silently take its address. No implicit integer conversions, ownership transfer, alias promises or nullability checks. Report wrong arity, void used as a value, unknown shorthand targets and known incompatible types. Unknown SSA types are not inferred. LLVM verification cannot prove that memory behind an opaque pointer matches an annotation.
 
@@ -531,6 +531,23 @@ Use `&defer` with one ordinary direct or receiver call. Reaching the statement r
 A normal scope end runs its own calls. Each loop iteration starts fresh. `&break` and `&continue` run cleanup through the nearest loop body, leaving outer registrations active. `&ret` preserves its value before running all active cleanup. Keep any referenced storage alive for the caller. `&fail`, `&none` and failed `&try` operands, including nested arguments, run all active cleanup without publishing a result.
 
 Use `&defer ~object.destroy()` to schedule a receiver operation explicitly. Deferred blocks, control transfers and propagation inside a cleanup call are unsupported. Handle errors inside an ordinary helper if needed. See [ordinary lexical cleanup](ownership.md#ordinary-lexical-cleanup).
+
+### Owned bindings
+
+Use `&own ~resource: %Resource = zeroinitializer` to adopt a fresh mutable value when the zero state is safe to destroy. An inferred initializer also works. A producer can declare an owning result with `&own %Resource`, `&own !%Resource` or `&own ?%Resource`. A fresh mutable binding then acquires the successful result automatically. An owning function can forward a fresh result directly. Ownership adds no ABI parameter.
+
+```llvm
+; A failed acquisition runs only the earlier defer.
+&defer @record(1)
+~resource = &try @acquire()
+&defer @record(2)
+; Success records 2, destroys the resource and records 1.
+&ret
+```
+
+A successful `&if ~r = @acquire()` or `&while ~r = @next()` binds the owner in the body. For an ordinary unowned result, use `&if &own ~r = @lookup()` to adopt it explicitly. Every successful iteration acquires and destroys one object. Failure and absence never activate cleanup. All structured exits follow the same reverse order as explicit defers.
+
+A concrete owner needs a registered `&builtin destroy` operation or an implementation of a trait carrying that role. A bare generic owner needs a corresponding bound such as `T: %Destroy`. Ordinary bindings of the same type retain their existing copy semantics. Borrow an owner with `&in` or `&ref` and update fields in place. Do not copy, replace or explicitly destroy a live owner. Owned SSA bindings, discarded owned results, moves and reinitialization are unsupported. Native LLVM calls remain responsible for their own resource contracts.
 
 ## Native branches and lexical regions
 

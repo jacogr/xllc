@@ -17,6 +17,8 @@ define private i1 @impl.compatible(&ref %Impl ~impl, &ref %Function ~required, &
 		; Unused target parameters cannot acquire arbitrary layouts.
 		&try icmp eq i64 ~impl.scope[].len, ~target.generics[].len
 	}
+	; An adapter cannot erase responsibility for a returned resource.
+	&try icmp eq i1 ~required.owned, ~target.owned
 	; Fallibility survives adaptation unchanged.
 	&try icmp eq i32 ~required.outcome, ~target.outcome
 	; Compare payloads even when both applications physically return i1.

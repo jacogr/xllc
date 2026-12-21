@@ -1,0 +1,84 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+
+%Destroy = &trait {
+	&builtin destroy
+	void @destroy(&ref Self)
+}
+%Resource = &type { digit: i32 }
+%Alias = &alias %Resource
+&generic T
+%Box = &type { p: ptr(T) }
+@trace = internal global i32 0
+
+; Decimal digits record the exact interleaving of ordinary and automatic cleanup.
+define internal void @record(i32 %digit) {
+	%old = load i32, ptr @trace
+	%v = mul i32 %old, 10
+	%next = add i32 %v, %digit
+	store i32 %next, ptr @trace
+	ret void
+}
+
+; Compare one scenario independently before running the next.
+define internal i1 @expect(i32 %expected) {
+	%v = load i32, ptr @trace
+	store i32 0, ptr @trace
+	%ok = icmp eq i32 %v, %expected
+	ret i1 %ok
+}
+
+; The physical role can have a quoted name unrelated to the type.
+&builtin destroy
+define internal void @"release resource"(&ref %Alias ~object) {
+	@record(~object.digit)
+	~object.digit = 0
+	&ret
+}
+
+; A concrete application requires its inferred layout at destruction time.
+&generic T
+&builtin destroy
+define internal void @release_box(&ref %Box(T) ~box) {
+	@record(&(trunc i64 &sizeof(T) to i32))
+	&ret
+}
+
+; The caller acquires responsibility for the fresh ordinary result.
+define internal &own %Resource @create(i32 %digit) {
+	~value: %Resource = zeroinitializer
+	~value.digit = %digit
+	&ret ~value
+}
+
+; Only success forwards the fresh responsibility to the caller.
+define internal &own !%Resource @acquire(i1 %ok, i32 %digit) {
+	; Failure produces no initialized object.
+	&if !%ok { &fail }
+	&ret @create(%digit)
+}
+
+; Each successful loop header reuses the result address with a new payload.
+define internal &own ?%Resource @next(&ref i32 ~i, i32 %limit) {
+	; Exhaustion must never destroy the prior iteration's object again.
+	&if icmp eq i32 ~i, %limit { &none }
+	~i = add i32 ~i, 1
+	&ret @create(~i)
+}
+
+; An ordinary producer can also supply an explicitly adopted success binding.
+define internal ?%Resource @plain(i1 %present) {
+	; Absence must not activate cleanup.
+	&if !%present { &none }
+	~r: %Resource = zeroinitializer
+	~r.digit = 6
+	&ret ~r
+}
+
+; The caller cannot register the outer resource before this argument succeeds.
+define internal !i32 @digit(i1 %ok) {
+	; Propagate through the partially evaluated argument list.
+	&try %ok
+	&ret 5
+}

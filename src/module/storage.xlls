@@ -74,6 +74,8 @@ define internal i1 @storage.finish(&ref %FunctionEmitter ~work, &ref %Storage ~o
 		&if @str.equal(~object.address, %dest) { &ret true }
 		~element = ~out.type[].children
 	} &else {
+		; Reading an entire tracked value would silently duplicate its resource.
+		&try @owner.copy(&~work, ~object.address, ~site)
 		; A whole view cannot be read as a value.
 		&if icmp eq i32 ~object.type[].kind, &Type.View {
 			&ret @diagnostics.error(~work.inputs.diagnostics, ~site, &s"invalid_view_access", &s"cannot load an entire view", &s"select an element or use its address")
