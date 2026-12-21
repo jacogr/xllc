@@ -18,7 +18,17 @@ python3 bootstrap/xllc.py build src/xllc.xlls -o build/a.bc --depfile build/a.d
 
 For [build metadata](tooling.md#compiler-version), Python supports the literal `&embed z"relative/path"` operand. Resolve it in the containing file during the include walk, record its dependency and lower its bytes to an escaped pointer literal. Slice embeds and byte queries remain native features.
 
-The [G track](implementation.md#extension-plan-for-review) starts with recursive types and generic layouts. G4 and G6 reviews retained the pilots. The [G9 decision](https://github.com/jacogr/xllc/issues/107#issuecomment-7891971349) retains G1–G9. [F0](inputs.md#host-guards) adds only OS-guarded includes for the shared compiler root. G10–G12 are paused. The [optional Make depfile](inputs.md#reports-and-make) reuses the Python include walk and adds no language features. Keep B1–B11 as the baseline for live sources until each [adoption gate](native-plan.md#compiler-adoption-r) passes. Python may keep its own scratch storage until exit.
+The [G track](implementation.md#extension-plan-for-review) starts with recursive types and generic layouts. G4 and G6 reviews retained the pilots. The [G9 decision](https://github.com/jacogr/xllc/issues/107#issuecomment-7891971349) retains G1–G9. [F0](inputs.md#host-guards) adds only OS-guarded includes for the shared compiler root. The [optional Make depfile](inputs.md#reports-and-make) reuses the Python include walk and adds no language features. Keep B1–B11 as the baseline for live sources until each [adoption gate](native-plan.md#compiler-adoption-r) passes. Python may keep its own scratch storage until exit.
+
+## G10 fallible results
+
+The [post-G9 decision](https://github.com/jacogr/xllc/issues/108#issuecomment-7906393608) authorizes [G10](https://github.com/jacogr/xllc/issues/108) and the [R5 scanner comparison](https://github.com/jacogr/xllc/issues/201). Keep G10 tests in fixtures. Review R5 before changing live scanner code or starting G11. G12 requires a separate decision.
+
+For concrete `!R`, including aggregates, return an `i1` status and pass a hidden output pointer first. For `!void`, return only the status. Lower `&ret` as success and `&fail` as failure. A false payload of `!i1` still reports success.
+
+Allow `&try` on a complete managed right-hand side, including inferred bindings and SSA destinations, and in `&ret &try`. Evaluate the call once into private storage and publish only on success. Keep the temporary even for a direct return. [P3](https://github.com/jacogr/xllc/issues/195) demonstrated that a callee can write before failing. Preserve ordinary boolean propagation and negation.
+
+Leave optional results, conditional bindings, nested value propagation, erased generic payloads and ownership outside G10.
 
 ## Bootstrap, intermediate and final
 

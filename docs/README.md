@@ -11,14 +11,14 @@ The [implementation plan](implementation.md) tracks the Python bootstrap and nat
 
 | Document | What to review |
 |---|---|
-| [Extension plan for review](implementation.md#extension-plan-for-review) | Python scope, completed G4 and G6 reviews and the G9 stop |
+| [Extension plan for review](implementation.md#extension-plan-for-review) | Python scope, completed G4 and G6 reviews and the G10 scope and R5 review |
 | [Native delivery and adoption](native-plan.md) | Linked V, S, L, O, F, P, D, C and R work with prerequisites |
 | [Native extension architecture](native.md) | Pass boundaries, types, inference, calls, slots and reuse |
 | [External declaration catalogues](bindings.md) | File-local imports, export aliases, shared symbols and library requirements |
 | [Driver, reporting and performance](driver.md) | Output selection, tool invocations, saved artifacts, statistics and benchmarks |
 | [Inputs and named bytes](inputs.md) | Ownership, dependency files, embedding and shared globals |
 | [Type and operand queries](queries.md) | Discovery, local aliases and explicit LLVM substitutions |
-| [G9 pilot](g9-pilot.md) | Append parity, inference boundaries and the Python freeze |
+| [G9 pilot](g9-pilot.md) | Append parity, inference boundaries and the original G9 decision |
 | [G6 collection pilot](g6-pilot.md) | Aliased collection growth, parity and Python cost |
 | [G4 allocation and growth pilot](g4-pilot.md) | Typed wrapper comparisons, failure checks, translator cost and scope recommendation |
 | [Proposed language extensions](extensions.md) | Generic ABI, inference, calls, receivers, traits and examples |

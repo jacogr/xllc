@@ -106,7 +106,7 @@ The G track extends the build-only Python bootstrap. [Language and ABI design](e
 
 Use the [native delivery and adoption index](native-plan.md) for issues, dependencies and measurement points. The [driver](driver.md), [inputs](inputs.md) and [query rules](queries.md) extend the baseline in stages.
 
-**Retain G1–G9. Pause G10–G12 until a separate adoption decision.** The [G4 decision](https://github.com/jacogr/xllc/issues/102#issuecomment-7890883188) retained typed output inference. The [G6 decision](https://github.com/jacogr/xllc/issues/104#issuecomment-7891285385) retained shared headers and aliases for compatible policies. The [G9 pilot](g9-pilot.md) demonstrated identical IR across append spellings and same-source compiler parity. The [review](https://github.com/jacogr/xllc/issues/107#issuecomment-7891971349) closes this language tranche. The optional Python depfile in F3 is build integration.
+**Resume [G10](bootstrap.md#g10-fallible-results) for the R5 scanner comparison. Review R5 before starting G11. G12 stays frozen.** The [G4 decision](https://github.com/jacogr/xllc/issues/102#issuecomment-7890883188) retained typed output inference. The [G6 decision](https://github.com/jacogr/xllc/issues/104#issuecomment-7891285385) retained shared headers and aliases for compatible policies. The [G9 pilot](g9-pilot.md) demonstrated identical IR across append spellings and same-source compiler parity. The [review](https://github.com/jacogr/xllc/issues/107#issuecomment-7891971349) retained G1–G9. The optional Python depfile in F3 is build integration.
 
 ### 1. Translate the computational subset
 

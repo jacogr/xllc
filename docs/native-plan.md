@@ -141,7 +141,7 @@ See the [catalogue contract](bindings.md). C1 can start with ordinary declaratio
 
 ## Compiler adoption (R)
 
-Each pilot needs the clean S2 gate and both translators supporting the exact source. Compare before and after. Keep the simpler version when the change brings no clear benefit. R5–R7 remain blocked by the Python freeze.
+Each pilot needs the clean S2 gate and both translators supporting the exact source. Compare before and after. Keep the simpler version when the change brings no clear benefit. After [G10](bootstrap.md#g10-fallible-results) merges, run R5 in isolation. Compare representative scanner calls, the cost of the Python changes and diagnostic locations on malformed input. EOF remains a successful token or empty span. Retain explicit cleanup where the caller must act before propagating failure.
 
 | Issue | Needs | Scope and acceptance |
 |---|---|---|
@@ -153,4 +153,4 @@ Each pilot needs the clean S2 gate and both translators supporting the exact sou
 | [R6](https://github.com/jacogr/xllc/issues/202) | [S2](https://github.com/jacogr/xllc/issues/137), [G11](https://github.com/jacogr/xllc/issues/109), [L11](https://github.com/jacogr/xllc/issues/163) | Start with borrowed strings and input interfaces. Audit foreign writes and nested access. |
 | [R7](https://github.com/jacogr/xllc/issues/203) | [S2](https://github.com/jacogr/xllc/issues/137), [G11](https://github.com/jacogr/xllc/issues/109), [L12](https://github.com/jacogr/xllc/issues/164) | Start with dispensable lexical cleanup. Adopt ownership only after proving the intermediate resource bound and native exactly-once behaviour. Require G12 and O3–O6 for transfers and O8b for nested ownership. |
 
-The [G9 decision](https://github.com/jacogr/xllc/issues/107#issuecomment-7891971349) retains G1–G9. G10–G12 require a separate scope decision. F0 adds only OS-guarded includes to the Python language subset. F3 only authorizes a build sidecar. Retain explicit essential cleanup and callbacks in intermediate sources.
+The [G9 decision](https://github.com/jacogr/xllc/issues/107#issuecomment-7891971349) retains G1–G9. Review R5 before adopting scanner changes or starting G11. R6 and the lexical cleanup portion of R7 wait for G11. G12 remains frozen pending a separate decision on ownership. F0 adds only OS-guarded includes to the Python language subset. F3 only authorizes a build sidecar. Retain explicit essential cleanup and callbacks in intermediate sources.
