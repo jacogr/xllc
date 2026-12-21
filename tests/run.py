@@ -239,6 +239,80 @@ def check_append(ir):
 		sys.exit("generic_reserve: append publication order")
 
 
+def append_shape(ir, name):
+	"""Compare one pilot helper modulo generated SSA, label and layout names."""
+	body = re.search(rb"^define [^\n]*@" + re.escape(name) + rb"\(.*?^\}", ir, re.M | re.S)
+	if not body:
+		# Require a definition even if both compilers dropped the same helper.
+		sys.exit(f"native_append_parity: missing {name!r}")
+	names = {}
+
+	def rename(match):
+		"""Retain each generated name's identity across definitions and uses."""
+		return b"xllc." + str(names.setdefault(match[0], len(names))).encode()
+
+	# Layout names use the binder in Python and its ordinal in native output.
+	text = body[0].replace(b"%xllc.size.T", b"%xllc.size.0").replace(b"%xllc.align.T", b"%xllc.align.0")
+	return re.sub(rb"xllc\.(?:if\.)?\d+\b", rename, text)
+
+
+def native_append_parity():
+	"""Run the same direct, receiver and inferred append checks through both front ends."""
+	pilot = Path("tests/fixtures/pilot")
+	python = runpy.run_path(bootstrap)
+
+	def compare(*args):
+		"""Python lacks inspect. Compare its compiler A and native rebuild B on the same path."""
+		a = subprocess.check_output([build / "intermediate/a", *args], timeout=15)
+		b = subprocess.check_output([build / "xllc", *args], timeout=15)
+		if a != b:
+			# Identify the failing command without dumping the included modules.
+			sys.exit(f"native_append_parity: A/B mismatch for {args}")
+		return b
+
+	baseline = {}
+	for stem, snapshot, grow, push in (
+		("append", "~snapshot: T", "@array.grow(&~items, 1)", "@array.append(&~items, &~source)"),
+		("receiver", "~snapshot: T", "~items.grow(1)", "~items.append(&~source)"),
+		("collections", "~snapshot", "~items.grow(1)", "~items.append(&~source)"),
+	):
+		# Compare the interface across variants after accounting for the root path.
+		path = pilot / (stem + ".xlls")
+		root = str(path.resolve())
+		text = compare("inspect", path).replace(os.fsencode(root), b"<pilot>")
+		if text != baseline.setdefault("inspection", text):
+			# The body spelling should have no effect on the published interface.
+			sys.exit(f"native_append_parity: changed interface for {stem}")
+		doc = json.loads(compare("inspect", path, "--json"), object_pairs_hook=unique)
+		source = path.read_bytes()
+		bodies = {d["name"]: selected(source, d, "body_range") for d in doc["declarations"]
+			if doc["sources"][d["source"]] == root and "body_range" in d}
+		append = bodies["@array.append"]
+		if snapshot + " = ~source" not in append or grow not in append or push not in bodies["@pilot.push"]:
+			# Accidentally comparing the same spelling three times would hide a regression.
+			sys.exit(f"native_append_parity: wrong inspected body for {stem}")
+
+		# Execute the exact IR being compared, including the shared failure and retry checks.
+		bootstrap_ir = python["expand"](python["read_module"](path))
+		for label, ir in (("bootstrap", bootstrap_ir), ("native", compare("expand", path))):
+			# Receiver selection and local inference must add no instructions.
+			if ir != baseline.setdefault(label, ir):
+				sys.exit(f"native_append_parity: {label} IR changed for {stem}")
+			check_append(ir)
+			check_reserve(ir)
+			output = build / f"append-{stem}-{label}.bc"
+			subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
+			result = subprocess.run([llvm / "lli", output], capture_output=True, timeout=15)
+			if result.returncode or result.stdout or result.stderr:
+				# Exit three identifies append failure, other errors include reserve checks.
+				sys.exit(f"native_append_parity: {label} {stem}: {result}")
+
+	for name in (b"array.append", b"pilot.push", b"array.grow", b"array.reserve_typed"):
+		# Preserve control flow, call arguments, layout forwarding and copy order.
+		if append_shape(baseline["bootstrap"], name) != append_shape(baseline["native"], name):
+			sys.exit(f"native_append_parity: bootstrap/native mismatch in {name!r}")
+
+
 def generic_locals():
 	"""Check bounded result completion and require evidence at the declaration."""
 	ir = run_example("generic_locals", 42, builder=bootstrap)
@@ -6837,7 +6911,7 @@ def main():
 			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_indirect, native_receivers, native_typed_operands, native_inferred_bindings, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
+			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_indirect, native_receivers, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:

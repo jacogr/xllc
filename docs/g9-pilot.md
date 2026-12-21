@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # G9 review — append and local inference
 
-**Recommendation.** Keep G7 for the independent snapshot that makes same-array append safe across growth. Keep G8 for operations on a known owner and G9 for locals whose type is clear from their source. Keep direct calls for other namespaces and explicit types at ambiguous boundaries. This pilot still propagates failure with an ordinary boolean. It provides no evidence that append needs G10. Leave production unchanged until native expansion supports these forms and decide the next scope on [#107](https://github.com/jacogr/xllc/issues/107).
+**Recommendation.** Keep G7 for the independent snapshot that makes same-array append safe across growth. Keep G8 for operations on a known owner and G9 for locals whose type is clear from their source. Keep direct calls for other namespaces and explicit types at ambiguous boundaries. This pilot still propagates failure with an ordinary boolean. It provides no evidence that append needs G10. The [G9 decision](https://github.com/jacogr/xllc/issues/107) retained these features. See the [native comparison](#native-g9-comparison) for the evidence before production adoption.
 
 ## What changed at the call site
 
@@ -77,7 +77,7 @@ Endpoint diffs for `bootstrap/xllc.py` include comments and blank lines. G7 adde
 
 ## Native G7 comparison
 
-The [direct-call fixture](../tests/fixtures/pilot/append.xlls) and the [receiver and inference fixture](../tests/fixtures/pilot/collections.xlls) use the same [append checks](../tests/fixtures/pilot/append_checks.xlls). The first runs in both compilers. The second keeps the later syntax in the Python pilot. Each supplies its own append helper and a small adapter for the binding records.
+The [direct-call fixture](../tests/fixtures/pilot/append.xlls) and the [receiver and inference fixture](../tests/fixtures/pilot/collections.xlls) use the same [append checks](../tests/fixtures/pilot/append_checks.xlls). Both now run through Python and native expansion. Each supplies its own append helper and a small adapter for the binding records.
 
 Run `make test TEST=native_erased` to check the native copy order and execute the G7 fixture. The test follows the snapshot from the original source through growth, checks that the destination uses the reloaded data pointer, and requires the length store to follow the copy. A rejected alignment at full capacity must preserve the data pointer, capacity, length and live contents before a successful retry.
 
@@ -87,6 +87,23 @@ Run `make test TEST=native_receivers` to compare the native LLVM output for the 
 
 ## Native G9 comparison
 
-Run `make test TEST=native_inferred_bindings` to compare the inferred snapshot in `collections.xlls` with the explicitly typed snapshot in `receiver.xlls`. Both produce identical native LLVM output and preserve the value across growth.
+Run `make test TEST=native_append_parity` to compare the [direct](../tests/fixtures/pilot/append.xlls), [receiver](../tests/fixtures/pilot/receiver.xlls) and [inferred](../tests/fixtures/pilot/collections.xlls) forms. Each includes the same [append checks](../tests/fixtures/pilot/append_checks.xlls) and [reserve comparison](../tests/fixtures/pilot/growth.xlls). The test assembles and executes the exact IR it compared.
+
+### Results before R4
+
+On arm64 macOS at `0fc2a99`, LLVM 16.0.6 and 22.1.8 each passed all six executions under `lli` and again after compiling the same bitcode with Clang `-O2`. These sizes describe this revision and its includes.
+
+| Expansion path | Direct | Receiver | Inferred |
+| --- | ---: | ---: | ---: |
+| Python bootstrap | 588,901 bytes | 588,901 bytes | 588,901 bytes |
+| Native compiler | 597,969 bytes | 597,969 bytes | 597,969 bytes |
+
+**IR.** Each row was byte-identical across all three forms. Across rows, Python names hidden layouts by binder (`%xllc.size.T`) and native expansion uses ordinals (`%xllc.size.0`). Temporary and block numbering differ, as do the indices of generated string globals. After consistently renaming generated registers, labels and layouts, `@pilot.push`, `@array.append`, `@array.grow` and `@array.reserve_typed` matched exactly. The comparison keeps argument order, constants, branch targets and def-use relationships intact.
+
+**Inspection.** Python has no inspection command. For each physical input, the Python-built compiler A and its native rebuild B produced byte-identical text, JSON and expanded IR. Inspection covered 351 declarations in 34 files. Across variants the text differed only in the root path. JSON retained that path and the byte ranges of the changed bodies and subsequent declarations. Selecting those ranges recovers the original snapshot and call spellings.
+
+**Execution.** Every run exited zero with empty stdout and stderr. Mutating the first binding left the spare-capacity copy unchanged. At full capacity, the rejected alignment preserved the pointer, capacity, length and live records. Retrying from the same array grew capacity and published one record. Both paths copied the source before growth, reloaded the data pointer afterward and copied the snapshot before updating the length. The test allows in-place reallocation. It exercises alignment rejection without simulating allocator exhaustion.
+
+This comparison supports reviewing receiver and inference choices at [R4](https://github.com/jacogr/xllc/issues/200). Production collections and the bootstrap language remain unchanged.
 
 Run `make test TEST=native_nested_inference` to compare nested calls with explicit type arguments. The [native fixture](../tests/native/nested_inference.xlls) uses numeric defaults to exercise width selection. The Python pilot in `generic_locals.xlls` assumes consistent annotations and passes byte strings to wider pointer parameters. Native validation rejects that pointer mismatch.
