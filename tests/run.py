@@ -3375,6 +3375,9 @@ def native_materialized_operands():
 	driver = build / "xllc"
 	path = Path("tests/native/materialized_operands.xlls")
 	ir = subprocess.check_output([driver, "expand", path], timeout=15)
+	if ir.count(b"ret ptr addrspace(1) %p") != 2 or b" = addrspace(" in ir:
+		# Both inferred and asserted qualified pointers must remain single operands.
+		sys.exit("native_materialized_operands: lost pointer address space")
 	dispatch = ir.split(b"define i32 @dispatch(", 1)[1].split(b"\n}", 1)[0]
 	steps = re.findall(rb" = (load ptr|load i32|call i64 @advance|getelementptr i32|call i32 %callback)", dispatch)
 	index = [b"load ptr", b"call i64 @advance", b"getelementptr i32"]
@@ -3412,6 +3415,9 @@ define void @probe(&ref T ~item, ptr %fn, i32 %n) {
 		("call void %fn(&typed(null))", "missing_typed_operand_type", "null"),
 		("call void %fn(&typed(undef))", "missing_typed_operand_type", "undef"),
 		("call void %fn(&typed(&(add i32 1, 2)))", "missing_typed_operand_type", "&(add i32 1, 2)"),
+		("call void %fn(&typed(ptr addrspace(1)))", "invalid_operand_type", "ptr addrspace(1)"),
+		("call void %fn(&typed(ptr addrspace(1) ptr addrspace(2) null))", "duplicate_operand_type", "ptr"),
+		("call void %fn(&typed(ptr addrspace(1) %Box(i32) %n))", "duplicate_operand_type", "%Box"),
 		("call void %fn(&typed(i16 %n))", "storage_type_mismatch", "%n"),
 		("call void %fn(&typed())", "invalid_typed_operand", "&typed()"),
 		("call void %fn(&typed(1, 2))", "invalid_typed_operand", "&typed(1, 2)"),

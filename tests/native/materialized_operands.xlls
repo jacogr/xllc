@@ -21,6 +21,16 @@ define i32 @combine(i32 %first, ptr %second, i32 %calls, ptr nonnull %expected) 
 	&ret add i32 %sum, %calls
 }
 
+; A known argument retains its complete native address space.
+define ptr addrspace(1) @qualified(ptr addrspace(1) %p) {
+	ret &typed(%p)
+}
+
+; An explicit assertion consumes the qualifier before the operand.
+define ptr addrspace(1) @explicit(ptr addrspace(1) %p) {
+	ret &typed(ptr addrspace(1) %p)
+}
+
 ; A pointer to an erased object is still a direct operand.
 &generic T
 define ptr @address(&ref T ~item) {

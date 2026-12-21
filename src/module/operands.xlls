@@ -12,6 +12,7 @@
 &include "path.xlls"
 &include "storage.xlls"
 &include "type.xlls"
+&include "typed.xlls"
 
 ; The policy belongs to one instruction. Delimiter depths keep restrictions
 ; local to an attribute, constant expression or metadata argument.
@@ -217,7 +218,7 @@ define internal i1 @operand.typed(&ref %FunctionEmitter ~work, &ref %Edits ~edit
 		&ret @diagnostics.error(~scan.diagnostics, ~expr, &s"erased_value", &s"bare type variable has no direct LLVM value", &s"use &typed(&~item) for its address or pass it to a managed by-value call")
 	}
 	; Views and void results have no independently materializable value.
-	&if !@type.direct(~value.type) {
+	&if !@typed.direct(&~work, ~value.type) {
 		&ret @diagnostics.error(~scan.diagnostics, ~expr, &s"invalid_typed_operand", &s"expected a direct LLVM value", &s"select an element or pass an explicitly typed value")
 	}
 	~typ: ptr(%Type) = ~value.type
