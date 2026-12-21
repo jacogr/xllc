@@ -1,6 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+%Opcodes = &type { call: i32, ret: i32, add: i32 }
 %Span = &type { file: i32, start: i32 }
 %Token = &type { span: %Span, kind: i32 }
 %Alias = &alias %Token
@@ -62,8 +63,21 @@ define internal i32 @probe(%Parser %parser, &ref i32 ~calls) {
 	&ret %parser/rows/data[].span.start
 }
 
+; Field names must not start instructions on either side of an assignment.
+define internal i32 @opcodes() {
+	~row: %Opcodes = zeroinitializer
+	~row/call = 40
+	~row/ret = 2
+	~row/add = add i32 ~row/call, ~row/ret
+	%copy = ~row
+	&ret add i32 %copy/add, 0
+}
+
 ; Three independent reads of the same snapshot must sum to 42.
 define i32 @main() {
+	%check = @opcodes()
+	; The real add must execute while the three selected names remain fields.
+	&if icmp ne i32 %check, 42 { &ret 5 }
 	~token: %Token = zeroinitializer
 	~parser: %Parser = zeroinitializer
 	~parser/rows/data = &~token

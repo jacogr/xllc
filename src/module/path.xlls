@@ -61,6 +61,19 @@ define internal i1 @path.more(&ref %Scanner ~scan) {
 	&ret or i1 &(@path.ssa_suffix(%byte)), &(icmp eq i8 %byte, '.')
 }
 
+; Extend a consumed slash through its adjacent field word, including legacy dots.
+define internal i1 @path.field_word(&ref %Scanner ~scan, &ref %Span ~group) {
+	; Leave a bare slash for the field-name diagnostic at the range boundary.
+	&if icmp eq i64 ~scan.pos, ~scan.end { &ret true }
+	; Never consume whitespace, the next operator, a comment or a quoted spelling.
+	&if !@scanner.word(~scan.data[~scan.pos]) { &ret true }
+	~field: %Token
+	; Use the same word boundary as the scanner's ordinary token stream.
+	&try @scanner.next(&~scan, &~field)
+	~group.end = ~field.span.end
+	&ret true
+}
+
 ; Consume a field chain or one balanced index without touching its contents.
 define internal i1 @path.group(&ref %Scanner ~scan, &ref %Span ~group) {
 	%depth = ~scan.depth
@@ -76,17 +89,8 @@ define internal i1 @path.group(&ref %Scanner ~scan, &ref %Span ~group) {
 		~group = ~token.span
 		&break
 	}
-	; Slash is punctuation. Join the adjacent field word for queries and replay.
-	&if icmp eq i8 ~scan.data[~group.start], '/' {
-		; Leave a bare slash for the field-name diagnostic at the range boundary.
-		&if icmp eq i64 ~scan.pos, ~scan.end { &ret true }
-		; Never consume the next operator, comment or quoted spelling.
-		&if !@scanner.word(~scan.data[~scan.pos]) { &ret true }
-		; The word may contain further legacy dotted fields.
-		&try @scanner.next(&~scan, &~token)
-		~group.end = ~token.span.end
-		&ret true
-	}
+	; Statement discovery and operand replay must agree on field boundaries.
+	&if icmp eq i8 ~scan.data[~group.start], '/' { &ret @path.field_word(&~scan, &~group) }
 	; A matching close returns to the original operand depth.
 	&while icmp ugt i64 ~scan.depth, %depth {
 		; Never consume the next step as part of this index.
