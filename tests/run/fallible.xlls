@@ -1,0 +1,96 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Token = &type { value: i32, eof: i1 }
+
+; A physical success status must not replace the false payload.
+define internal !i1 @flag() {
+	&ret false
+}
+
+; Report failure before constructing the successful token.
+define internal !%Token @read_token(&ref i32 ~calls, i32 %limit) {
+	~calls = add i32 ~calls, 1
+	; Count the failing call and leave publication to the caller.
+	&if icmp ugt i32 ~calls, %limit { &fail }
+	~token: %Token = zeroinitializer
+	~token.value = 42
+	&ret ~token
+}
+
+; Capture the call output privately even when immediately returning it.
+define internal !%Token @forward(&ref i32 ~calls, i32 %limit) {
+	&ret &try @read_token(&~calls, %limit)
+}
+
+; A boolean guard can fail without a payload.
+define internal !void @check(i1 %blocked) {
+	; Preserve negation rather than negating the physical status.
+	&try !%blocked
+	&ret
+}
+
+; A void producer has no hidden first pointer.
+define internal !void @ready(i1 %blocked) {
+	&ret &try @check(%blocked)
+}
+
+; Exercise inferred and annotated locals, SSA loads, assignment and loop exits.
+define internal !i32 @run(&ref i32 ~calls, &ref %Token ~target, i32 %limit, i1 %blocked) {
+	; Early failure must skip all value producers.
+	&try @ready(%blocked)
+	~flag = &try @flag()
+	; A false payload is a successful value.
+	&if ~flag { &fail }
+	%bit: i1 = &try @flag()
+	; The named load also receives the payload.
+	&if %bit { &fail }
+	; A status-only guard discards even a false payload.
+	&try @flag()
+	; A failure during either iteration exits the function immediately.
+	&while icmp ult i32 ~calls, 2 {
+		~target = &try @forward(&~calls, %limit)
+	}
+	~local: %Token = &try @forward(&~calls, %limit)
+	%result = &try @forward(&~calls, %limit)
+	&unpack %result
+	; Both the annotated local and inferred SSA retain their field types.
+	&if icmp ne i32 ~local.value, %result.value { &fail }
+	&ret %result.value
+}
+
+; Call the physical interfaces so the test observes status and output separately.
+define i32 @main() {
+	~calls: i32 = 0
+	~out: i32 = 91
+	~target: %Token = zeroinitializer
+	~target.value = 73
+	%blocked = call i1 @run(ptr &~out, ptr &~calls, ptr &~target, i32 4, i1 true)
+	; Void propagation returns before evaluating any subsequent calls.
+	&if %blocked { &ret 1 }
+	; No skipped expression can change the counter.
+	&if icmp ne i32 ~calls, 0 { &ret 2 }
+	%failed = call i1 @run(ptr &~out, ptr &~calls, ptr &~target, i32 0, i1 false)
+	; The first loop iteration must terminate on failure.
+	&if %failed { &ret 3 }
+	; Neither the inferred locals nor the failed call re-evaluate arguments.
+	&if icmp ne i32 ~calls, 1 { &ret 4 }
+	; Failure cannot publish the result into existing storage.
+	&if icmp ne i32 ~target.value, 73 { &ret 5 }
+	; The enclosing output is also independent.
+	&if icmp ne i32 ~out, 91 { &ret 6 }
+	%partial = call i1 @forward(ptr &~target, ptr &~calls, i32 0)
+	; Direct return propagation must preserve the caller's sentinel.
+	&if %partial { &ret 7 }
+	; Even a callee that dirties its output may not change the target.
+	&if icmp ne i32 ~target.value, 73 { &ret 8 }
+	~calls = 0
+	%success = call i1 @run(ptr &~out, ptr &~calls, ptr &~target, i32 4, i1 false)
+	; A successful retry visits both iterations and both result bindings.
+	&if !%success { &ret 9 }
+	; Inference and load placement cannot duplicate producer calls.
+	&if icmp ne i32 ~calls, 4 { &ret 10 }
+	; The successful loop assignment updates the existing target.
+	&if icmp ne i32 ~target.value, 42 { &ret 11 }
+	&ret ~out
+}

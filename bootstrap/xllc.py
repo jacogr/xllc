@@ -411,13 +411,22 @@ def collect_signature(source, item, types):
 		# Avoid interpreting unrelated groups as parameter lists.
 		raise ValueError(f"incomplete signature at byte {header.start}")
 	params = parts[i + 1]
-	start = parts[i - 1].start
+	first = i - 1
 	if source[parts[i - 1]].startswith(b"(") and (
 		source[parts[i - 2]] == b"ptr" or source[parts[i - 2]] in types.constructors
 	):
 		# Include the constructor name in the annotated result.
-		start = parts[i - 2].start
-	result = types.get(source[start:parts[i - 1].stop])
+		first -= 1
+	result = types.get(source[parts[first].start:parts[i - 1].stop])
+	marker = source[parts[first - 1]]
+	fallible = marker == b"!"
+	if marker == b"?":
+		# Optional absence has no bootstrap convention.
+		raise ValueError("optional results are unsupported")
+	if fallible:
+		# Consume the marker with the result, keeping the payload type for callers.
+		first -= 1
+	start = parts[first].start
 	if result.source in item["layouts"]:
 		# An erased result needs an indirect ABI outside this storage subset.
 		raise ValueError("cannot return an erased value")
@@ -427,12 +436,23 @@ def collect_signature(source, item, types):
 		# Local linkage affects visibility without changing the calling convention.
 		first_type += 1
 	eligible = start == parts[first_type].start and i + 2 == len(parts)
-	output = [source[header.start:start], result.llvm]
+	if fallible and (not eligible or result.llvm is None or any(result.variables(inline=True))):
+		# Only concrete payload storage and plain managed signatures are supported.
+		raise ValueError("unsupported fallible signature")
+	output = [source[header.start:start], b"i1" if fallible else result.llvm]
 	cursor = parts[i - 1].stop
+	payload = fallible and result.llvm != b"void"
+	if payload:
+		# A named output keeps source argument ordinals and numeric SSA slots intact.
+		output.extend((source[cursor:params.start + 1], b"ptr %xllc.out.0"))
+		cursor = params.start + 1
 	args = []
 	abi = []
 	for span in spans(source, params.start + 1, params.stop - 1, b","):
 		# The list splitter has already excluded any managed trailing comma.
+		if payload and not args:
+			# Only the first authored argument needs an inserted separator.
+			output.append(b", ")
 		arg = parameter(source, span, len(args), types)
 		if arg["type"].source in item["layouts"] and arg["mode"] != b"&ref":
 			# Only references can carry a bare variable across this ABI.
@@ -460,8 +480,8 @@ def collect_signature(source, item, types):
 		output.append(source[cursor:params.stop - 1])
 		cursor = params.stop - 1
 		separator = b""
-		if args:
-			# A zero-argument signature needs no leading comma.
+		if args or payload:
+			# A hidden result also precedes the first layout pair.
 			separator = b", "
 		for size, align in item["layouts"].values():
 			# Keep declaration order and always emit both halves of each pair.
@@ -469,7 +489,7 @@ def collect_signature(source, item, types):
 			separator = b", "
 	output.append(source[cursor:header.stop])
 	item.update(name=source[parts[i]], result=result, args=args, abi=abi,
-		eligible=eligible, lowered=b"".join(output))
+		eligible=eligible, fallible=fallible, lowered=b"".join(output))
 
 
 def collect(source, types):
@@ -731,6 +751,22 @@ def bare_call(text):
 	return None
 
 
+def try_site(text):
+	"""Recognize propagation only at a complete assignment or return operand."""
+	if not text.startswith(b"&try"):
+		# Ordinary calls and LLVM operands retain their existing handling.
+		return None
+	parts = pieces(text, 0, len(text))
+	if text[parts[0]] != b"&try":
+		# A longer symbolic name does not introduce propagation.
+		return None
+	site = bare_call(text[parts[0].stop:].strip())
+	if not site:
+		# Arbitrary expressions cannot own a success continuation.
+		raise ValueError("expected a whole call after &try")
+	return site
+
+
 def match_type(formal, actual, bindings):
 	"""Bind variables at matching positions in consistent bootstrap inputs."""
 	if actual is None:
@@ -774,6 +810,7 @@ class Function:
 		self.calls = calls
 		self.literals = literals
 		self.result = item["result"]
+		self.fallible = item["fallible"]
 		self.blocks = []
 		self.open = True
 		self.counter = 0
@@ -954,9 +991,12 @@ class Function:
 				address = self.emit(b"getelementptr " + base + b", ptr " + address + b", i64 0", dest)
 		return address
 
-	def assign(self, slot, rhs):
+	def assign(self, slot, rhs, attempt):
 		"""Copy erased storage only after the destination address has been captured."""
 		info, address = slot
+		if attempt:
+			# A failed producer must leave the already resolved destination untouched.
+			return self.store(slot, self.call(attempt, expected=info, propagate=True))
 		if info.source not in self.layouts:
 			# Fixed values still materialize the RHS before an ordinary store.
 			return self.store(slot, self.materialize(rhs, expected=info))
@@ -1132,11 +1172,31 @@ class Function:
 		result = self.types.substitute(signature["result"], bindings)
 		return signature, args, bindings, result, None
 
-	def call(self, site, dest=None, standalone=False, expected=None):
+	def call(self, site, dest=None, standalone=False, expected=None, *, guard=False, propagate=False):
 		"""Materialize ordinary arguments once in source order, then forward layouts."""
 		signature, args, bindings, info, _ = self.call_info(site, expected)
 		name = signature["name"]
 		values = []
+		fallible = signature["fallible"]
+		if fallible:
+			# A physical i1 status is never an ordinary boolean result.
+			if not self.fallible or not (guard or propagate):
+				# Reject unchecked calls, including nested values and negated statuses.
+				raise ValueError(f"unhandled fallible call: {name!r}")
+			if propagate and expected and expected != info:
+				# The status convention cannot erase a payload type mismatch.
+				raise ValueError(f"incompatible &try payload: {name!r}")
+			if propagate and info.llvm == b"void" and not standalone:
+				# A void producer may only forward to a matching void return.
+				raise ValueError(f"missing &try payload: {name!r}")
+			if info.llvm != b"void":
+				# Reserve private backing even for discarded or zero-sized payloads.
+				address = self.fresh()
+				self.allocations.append(address + b" = alloca { " + info.llvm + b", i8 }")
+				values.append(b"ptr " + address)
+		elif propagate:
+			# Boolean guards have no value-producing status convention.
+			raise ValueError(f"ordinary call used as a fallible value: {name!r}")
 		for arg, param in zip(args, signature["args"]):
 			# The immediate parameter is now known, including any later evidence.
 			target = self.types.substitute(self.argument_type(param), bindings)
@@ -1145,7 +1205,21 @@ class Function:
 			# Only bare caller variables forward runtime pairs. Pointers use LLVM layout.
 			values.append(b"i64 " + layout_value(actual, b"&sizeof", self.layouts))
 			values.append(b"i64 " + layout_value(actual, b"&alignof", self.layouts))
-		line = b"call " + info.llvm + b" " + name + b"(" + b", ".join(values) + b")"
+		result = b"i1" if fallible else info.llvm
+		line = b"call " + result + b" " + name + b"(" + b", ".join(values) + b")"
+		if fallible:
+			# Standalone guards discard payloads without ever reading their storage.
+			status = self.emit(line)
+			if guard:
+				# The surrounding guard owns both edges.
+				return status
+			resume, failure = self.label(), self.label()
+			self.terminate(b"br i1 " + status + b", label %" + resume + b", label %" + failure)
+			self.continue_try(resume, failure)
+			if info.llvm != b"void":
+				# Only the success block can name or consume the private payload.
+				return self.load((info, address), dest)
+			return None
 		if info.llvm == b"void":
 			# Only a standalone call can consume a void result.
 			if not standalone:
@@ -1160,6 +1234,9 @@ class Function:
 
 	def materialize(self, text, dest=None, expected=None):
 		"""Emit one value before its consumer, using a requested SSA name for snapshots."""
+		if text.startswith(b"&try") and try_site(text):
+			# Only a whole binding, assignment or fallible return owns propagation.
+			raise ValueError("unexpected &try in value expression")
 		site = bare_call(text)
 		if site:
 			# Resolve shorthand before treating a global name as a constant address.
@@ -1281,6 +1358,10 @@ class Function:
 			rhs = text[parts[equal + 1].start:]
 		info = None
 		reference = text.startswith(b"&ref")
+		attempt = try_site(rhs)
+		if reference and attempt:
+			# Propagation produces a value, not a reference declaration.
+			raise ValueError("unsupported &try reference binding")
 		if text[parts[1]] == b":":
 			# Both SSA annotations and storage declarations use the source type.
 			info = self.types.get(text[parts[2].start:parts[equal - 1].stop], reference)
@@ -1289,7 +1370,12 @@ class Function:
 				raise ValueError("cannot bind an erased SSA value")
 		elif equal == 1 and name.startswith(b"~") and name not in self.storage:
 			# Only a new bare root may infer storage from its initializer.
-			info, _ = self.evidence(rhs)
+			if attempt:
+				# Infer from the declared payload without evaluating any argument.
+				info = self.call_info(attempt)[3]
+			else:
+				# All other locals follow ordinary evidence discovery.
+				info, _ = self.evidence(rhs)
 			if reference:
 				# An inferred reference selects one object from a typed address.
 				if not info or info.kind != "pointer" or not info.element:
@@ -1312,7 +1398,7 @@ class Function:
 			line = b""
 			if rhs:
 				# Only the allocation moves to the entry block.
-				line = self.assign(slot, rhs)
+				line = self.assign(slot, rhs, attempt)
 			self.storage[name] = slot
 			return line
 		if not rhs:
@@ -1321,7 +1407,11 @@ class Function:
 		if name.startswith(b"~") or text[parts[1]].startswith(b"["):
 			# Resolve the complete destination before evaluating source indices.
 			slot = self.resolve(text[:parts[equal - 1].stop])
-			return self.assign(slot, rhs)
+			return self.assign(slot, rhs, attempt)
+		if attempt:
+			# The successful load itself defines the requested SSA name.
+			self.call(attempt, name, expected=info, propagate=True)
+			return b""
 		if rhs.startswith((b"~", b"&(", b"&~", b"&%", b"&sizeof", b"&alignof")) or indexed(rhs) or bare_call(rhs):
 			# Use the requested name directly, retaining any inferred call annotation.
 			self.materialize(rhs, name, info)
@@ -1359,13 +1449,21 @@ class Function:
 		# A compact body can end immediately after the final operand.
 		self.terminate(b"\n\tbr label %" + label)
 
-	def condition(self, text, yes, no):
+	def continue_try(self, resume, failure):
+		"""Terminate the failure edge before resuming the original lexical scope."""
+		self.begin(failure)
+		self.terminate(b"ret i1 false")
+		self.begin(resume)
+
+	def condition(self, text, yes, no, guard=False):
 		"""Evaluate the complete condition in its block, swapping edges for negation."""
 		if text.startswith(b"!"):
 			# Negation changes control flow without computing an extra SSA value.
 			yes, no = no, yes
 			text = text[1:].lstrip()
-		value = self.materialize(text)
+			guard = False
+		site = bare_call(text) if guard else None
+		value = self.call(site, guard=True) if site else self.materialize(text)
 		self.terminate(b"br i1 " + value + b", label %" + yes + b", label %" + no)
 
 	def scope(self, text, group, loop=None):
@@ -1437,10 +1535,11 @@ class Function:
 		elif op == b"&try":
 			# Test once and preserve the surrounding scope and loop targets on success.
 			resume, failure = self.label(), self.label()
-			self.condition(text[parts[1].start:], resume, failure)
-			self.begin(failure)
-			self.terminate(b"ret i1 false")
-			self.begin(resume)
+			if len(parts) < 2 or not (self.fallible or self.result.llvm == b"i1"):
+				# Failure must have a valid physical status result.
+				raise ValueError("invalid &try guard")
+			self.condition(text[parts[1].start:], resume, failure, guard=True)
+			self.continue_try(resume, failure)
 		elif op == b"&while":
 			# The back edge must rerun every load and nested instruction of the test.
 			header, body, exit_label = self.label(), self.label(), self.label()
@@ -1464,6 +1563,29 @@ class Function:
 			else:
 				# A loop transfer must never disappear outside a loop.
 				raise ValueError(f"{op!r} outside loop")
+		elif op == b"&fail":
+			# Failure never writes into the caller's payload storage.
+			if not self.fallible or len(parts) != 1:
+				# Ordinary functions and payload operands cannot use this exit.
+				raise ValueError("invalid &fail")
+			self.terminate(b"ret i1 false")
+		elif op == b"&ret" and self.fallible:
+			# Return propagation always stages its own payload before committing.
+			rhs = text[parts[1].start:] if len(parts) > 1 else b""
+			attempt = try_site(rhs)
+			if attempt:
+				# Both void and value producers check status before this return.
+				value = self.call(attempt, expected=self.result, standalone=self.result.llvm == b"void", propagate=True)
+			elif bool(rhs) != (self.result.llvm != b"void"):
+				# A successful value must be initialized and void has no payload.
+				raise ValueError("invalid fallible return operand")
+			elif rhs:
+				# Ordinary payloads have no additional status to unwrap.
+				value = self.materialize(rhs, expected=self.result)
+			if self.result.llvm != b"void":
+				# Successful false is stored as data before returning true status.
+				self.body.append(self.store((self.result, b"%xllc.out.0"), value) + b"\n\t")
+			self.terminate(b"ret i1 true")
 		elif op == b"&ret":
 			# Use the declared return type, including erased pointer annotations.
 			line = b"ret " + self.result.llvm
@@ -1473,6 +1595,9 @@ class Function:
 			self.terminate(line)
 		elif op in (b"ret", b"unreachable", b"br"):
 			# Native terminators close their block after operand expansion.
+			if self.fallible and op == b"ret":
+				# Raw returns would bypass payload publication.
+				raise ValueError("raw return in fallible function")
 			self.terminate(self.operands(text))
 		else:
 			# Ordinary statements can emit temporaries before the final line.
