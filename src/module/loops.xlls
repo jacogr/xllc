@@ -105,7 +105,20 @@ define private i1 @loop.transfer(&ref %FunctionEmitter ~work, ptr(%Loop) ~loop, 
 	&ret @block.jump(&~work, ~loop[]/header, ~site)
 }
 
-; Boolean propagation creates two blocks without changing scope or loop targets.
+; Reserve the negative target before a guard evaluates any nested arguments.
+define private i1 @control.failure(&ref %FunctionEmitter ~work, &ref %Str ~label) {
+	; Each cleanup-bearing exit still owns its entire failure block.
+	&if icmp ne ptr ~work/cleanup, null { &ret @name.label(&~work, &~label) }
+	; All cleanup-free failures in this function return the same status.
+	&if icmp eq i64 ~work/failure/len, 0 {
+		; Retain the spelling in the function arena across nested calls.
+		&try @name.label(&~work, &~work/failure)
+	}
+	~label = ~work/failure
+	&ret true
+}
+
+; Boolean propagation resumes without changing scope or loop targets.
 define private i1 @control.propagate(&ref %FunctionEmitter ~work, %Span %site, %Span ~op) {
 	; A failed boolean guard may signal failure, never optional absence.
 	%ordinary = icmp eq i32 ~work/fn[]/outcome, &Outcome::Ordinary
@@ -134,7 +147,7 @@ define private i1 @control.propagate(&ref %FunctionEmitter ~work, %Span %site, %
 	; Successful evaluation continues in the current lexical region.
 	&try @name.label(&~work, &~success)
 	; The failure path terminates immediately.
-	&try @name.label(&~work, &~failure)
+	&try @control.failure(&~work, &~failure)
 	; Materialize exactly once and use the shared negation rule.
 	&try @block.test(&~work, ~op, ~parts/span, ~success, ~failure)
 	%accepts = ~work/accepts
@@ -148,10 +161,10 @@ define private i1 @control.propagate(&ref %FunctionEmitter ~work, %Span %site, %
 define internal i1 @control.status(&ref %FunctionEmitter ~work, %Span %site, %Str %status) {
 	~success: %Str
 	~failure: %Str
-	; Generate distinct labels even for multiple calls in one lexical region.
+	; Each successful call needs its own continuation for the result read.
 	&try @name.label(&~work, &~success)
 	; The negative edge has no access to the private result slot.
-	&try @name.label(&~work, &~failure)
+	&try @control.failure(&~work, &~failure)
 	; End the call instruction before consuming the status.
 	&try @section.synthetic(&~work/body, &s"\0A\09")
 	; Only the continuation can publish a result to the original destination.
@@ -162,10 +175,16 @@ define internal i1 @control.status(&ref %FunctionEmitter ~work, %Span %site, %St
 ; Both boolean guards and fallible calls return false on the negative edge.
 define private i1 @control.resume(&ref %FunctionEmitter ~work, %Span %site, %Span ~op, %Str ~failure, %Str ~success) {
 	@flow.split(&~work/flow, ~op)
+	; Validate every edge, including those targeting an existing return.
+	&try @transfer.exit(&~work, ~op, false)
+	; Only a cleanup-free edge can reuse a previously emitted block.
+	&if icmp eq ptr ~work/cleanup, null {
+		; A nested argument may already have defined the outer guard's target.
+		&if ~work/failure_defined { &ret @block.label(&~work, ~success, ~op) }
+		~work/failure_defined = true
+	}
 	; Keep the failure return separate from the successful continuation.
 	&try @block.label(&~work, ~failure, ~op)
-	; A propagated failure cannot follow a provisional commitment.
-	&try @transfer.exit(&~work, ~op, false)
 	; Failure leaves the function even inside a nested argument or a loop.
 	&try @cleanup.exit(&~work, null)
 	; A failed condition always returns the same boolean value.
