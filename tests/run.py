@@ -4559,6 +4559,7 @@ def native_owned_bindings():
 		("&builtin destroy\n" + bare, "ptr(&in i8)", "i32", "invalid_reference_argument"),
 		("&impl %Destroy for %Box { destroy = @drop }\n" + bare, "ptr(&in i8)", "i32", "invalid_reference_argument"),
 		(leaf + subset, "i32", "%Leaf", "missing_implementation"),
+		(leaf + subset, "%Box(i32)", "%Box(%Leaf)", "missing_implementation"),
 	):
 		# Compare the same application through an owning declaration and an ordinary constraint.
 		for prefix, use, site in (("&own ", "", "~b"), ("", " @use(&~b)\n", "&~b")):
@@ -4577,6 +4578,24 @@ def native_owned_bindings():
 			if prefix and b"call void @drop(ptr " not in control.split(b"define void @test()", 1)[1].split(b"\n}", 1)[0]:
 				# Checking an association must preserve the direct destructor ABI.
 				sys.exit(f"native_owned_bindings: missing direct destructor: {control!r}")
+
+	# A bound on the association alone must not create a reference to the declaration-only leaf.
+	implementation = subset.replace("declare void @drop(&ref %Box(U))",
+		"; This physical method needs layouts alone.\ndefine void @drop(&ref %Box(U) ~box) { &ret }")
+	link = shlex.split(os.environ.get("CLANG") or str(llvm / "clang")) + shlex.split(os.environ.get("LDFLAGS", ""))
+	executable = build / "owner-subset"
+	for element in ("%Leaf", "%Box(%Leaf)"):
+		# The nested form must validate recursively without constructing either table.
+		source.write_text(base + leaf + implementation + "; Trigger direct destruction on return.\n"
+			+ "define i32 @main() {\n &own ~b: %Box(" + element + ") = zeroinitializer\n &ret 0\n}\n")
+		control = subprocess.check_output([driver, "expand", source], timeout=15)
+		if b"@.xllc.table." in control or b"@.xllc.adapter." in control or b"call void @leaf(" in control:
+			# Check the emitted symbols even on targets whose linker discards unused functions.
+			sys.exit(f"native_owned_bindings: unexpected witness for {element}: {control!r}")
+		subprocess.run([llvm / "llvm-as", "-o", program], input=control, check=True, timeout=15)
+		# Link without optimization so dead code removal cannot hide an unresolved symbol.
+		subprocess.run([*link, "-O0", program, "-o", executable], check=True, timeout=30)
+		subprocess.run([executable], check=True, timeout=15)
 
 	header = ("%R = &type { n: i32 }\n%Plain = &type { n: i32 }\n"
 		"&builtin destroy\ndeclare void @drop(&ref %R)\ndeclare &own %R @make()\n"
