@@ -608,6 +608,64 @@ def managed_types():
 		sys.exit("managed_types: incorrect native wrapper lowering")
 
 
+def bootstrap_imports():
+	"""Build a cyclic selective graph using only the Python bootstrap and LLVM."""
+	driver = runpy.run_path(bootstrap)
+	# Type-only sources need modifier handling even without a symbolic literal.
+	types = b"private %Word = &alias i32\ninternal %Pair = &type { value: %Word }\n"
+	if driver["expand"](types).strip() != b"%Pair = type { i32 }":
+		# The layout pass must see the alias and record after stripping modifiers.
+		sys.exit("bootstrap_imports: type-only visibility")
+	with tempfile.TemporaryDirectory(dir=build) as directory:
+		base = Path(directory).resolve()
+		sub = base / "sub"
+		sub.mkdir()
+		root = base / "root.xlls"
+		api = sub / "api.xlls"
+		leaf = base / "shared.xlls"
+		root.write_bytes(
+			b'; &import "missing" {}\n'
+			b'&import "sub/api.xlls" {\r\n  %Box, ; type\r\n  &Code::Answer, @box.read,\r\n}\r\n'
+			b'&import "./sub/api.xlls" { &Code::Answer }\n'
+			b'&include "shared.xlls"\n'
+			b'define i32 @main() {\n  ~box: %Box = zeroinitializer\n  ~box/value = &Code::Answer\n'
+			b'  &ret @box.read(&~box)\n}\n')
+		api.write_bytes(
+			b'&import "../root.xlls" {}\n&import "../shared.xlls" {}\n'
+			b'internal &enum Code { Base = 41, Answer }\n'
+			b'private %Box = &type { value: %Word, extra: [&Count x i8] }\n'
+			b'define internal i32 @box.read(&ref %Box ~box) {\n  &ret ~box/value\n}\n')
+		leaf.write_bytes(
+			b'internal %Word = &alias i32\nprivate &const Count = 2\n'
+			b'@"private %Box" = private constant i32 1 ; no final LF')
+		deps = {}
+		ir = driver["expand"](driver["read_module"](root, deps))
+		if list(deps) != list(map(str, (root, api, leaf))):
+			# The empty import reaches the shared leaf before its ordinary include.
+			sys.exit(f"bootstrap_imports: wrong dependencies {deps}")
+		for part in (b'; &import "missing" {}', b'@"private %Box" = private constant i32 1',
+				b'%Box = type { i32, [2 x i8] }', b'define internal i32 @box.read', b'define i32 @main'):
+			# Check exact linkage and single emission independently of assembly.
+			if ir.count(part) != 1:
+				# Show the actual translation for a misplaced modifier or duplicate.
+				sys.exit(f"bootstrap_imports: missing or repeated {part!r}: {ir!r}")
+		output = base / "module.bc"
+		subprocess.run([bootstrap, "build", root, "-o", output], check=True, timeout=15)
+		if subprocess.run([llvm / "lli", output], timeout=15).returncode != 42:
+			# Include-once composition must retain the enum and resolved field layout.
+			sys.exit("bootstrap_imports: wrong value through the cyclic graph")
+		for clause in (b'"shared.xlls" as ns', b'<stdlib.h> {}', b'"shared.xlls" { * }',
+				b'"shared.xlls" { @open as @other }', b'"shared.xlls" { &Code:: }'):
+			# Never turn an unsupported directive into an unrestricted include.
+			root.write_bytes(b"&import " + clause)
+			try:
+				driver["read_module"](root)
+			except ValueError:
+				# Reject before an assembler can consume a partial translation.
+				continue
+			sys.exit(f"bootstrap_imports: accepted {clause!r}")
+
+
 def bootstrap_record_order():
 	"""Assemble an early field address across a cycle without disturbing native IR."""
 	driver = runpy.run_path(bootstrap)
@@ -8687,7 +8745,7 @@ def main():
 	build.mkdir(exist_ok=True)
 	selection = os.environ.get("TEST", "")
 	count = 0
-	for test in (benchmark_helpers, plain, assembly_error, scanner, scanner_lists, managed_types, bootstrap_record_order, generic, generic_allocation, generic_aliases,
+	for test in (benchmark_helpers, plain, assembly_error, scanner, scanner_lists, managed_types, bootstrap_imports, bootstrap_record_order, generic, generic_allocation, generic_aliases,
 		generic_reserve, bootstrap_fallible, bootstrap_defer, generic_locals, generic_receivers, generic_storage, erased_errors, generic_collections,
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
