@@ -844,6 +844,38 @@ def buffer():
 	run_example("buffer", 42)
 
 
+def bootstrap_defer():
+	"""Check observable cleanup effects using only Python and LLVM."""
+	run_example("defer", 42, "tests/fixtures/bootstrap", builder=bootstrap)
+
+	expand = runpy.run_path(bootstrap)["expand"]
+	header = (b"declare void @drop()\ndeclare void @use(i32)\ndeclare !i32 @read()\n"
+		b"define void @test() {\nentry:\n")
+	for body, reason in (
+		(b"&defer", "expected a direct or receiver call"),
+		(b"&defer { @drop() }", "expected a direct or receiver call"),
+		(b"&defer @use(&try @read())", "unexpected &try"),
+		(b"&defer @read()", "unhandled fallible call"),
+		(b"&defer @use(~later)\n~later: i32 = 1", "unknown storage"),
+		(b"&defer @drop()\nret void", "pending &defer"),
+		(b"&defer @drop()\nresume { ptr, i32 } undef", "pending &defer"),
+		(b"&defer @drop()\nbr label %entry", "pending &defer"),
+		(b"&defer @drop()\nnext: ret void", "pending &defer"),
+		(b"&defer @drop()\n%v = invoke i32 @read() to label %ok unwind label %bad", "pending &defer"),
+		(b"br label %next\nnext:\n&defer @drop()", "native branch"),
+	):
+		# Reject unsupported exits in Python before relying on LLVM verification.
+		try:
+			expand(header + body + b"\n&ret\n}\n")
+		except ValueError as error:
+			# Check the diagnostic so a later terminator error cannot mask a bypass.
+			if reason in str(error):
+				# This case reached the expected guard.
+				continue
+			raise
+		sys.exit(f"bootstrap_defer: accepted {body!r}")
+
+
 def bootstrap_fallible():
 	"""Check status separation, private results, successful publication and loop exits."""
 	ir = run_example("fallible", 42, builder=bootstrap)
@@ -4710,8 +4742,10 @@ def native_nested_propagation():
 
 
 def native_defer():
-	"""Check lexical cleanup on normal, local and function exits."""
+	"""Check the shared bootstrap fixture and native lexical cleanup on all exits."""
 	driver = build / "xllc"
+	# Use the local driver built by the native_defer Make dependency.
+	run_example("defer", 42, "tests/fixtures/bootstrap", builder=driver)
 	path = Path("tests/native/defer.xlls")
 	ir = subprocess.check_output([driver, "expand", path], timeout=15)
 	observer = path.read_bytes().split(b"define internal i1 @statuses()", 1)[1].split(b"\n}", 1)[0]
@@ -8437,7 +8471,7 @@ def main():
 	selection = os.environ.get("TEST", "")
 	count = 0
 	for test in (benchmark_helpers, plain, assembly_error, scanner, scanner_lists, managed_types, bootstrap_record_order, generic, generic_allocation, generic_aliases,
-		generic_reserve, bootstrap_fallible, generic_locals, generic_receivers, generic_storage, erased_errors, generic_collections,
+		generic_reserve, bootstrap_fallible, bootstrap_defer, generic_locals, generic_receivers, generic_storage, erased_errors, generic_collections,
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
 			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
