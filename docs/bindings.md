@@ -5,6 +5,8 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # External declaration catalogues
 
+[Y5](syntax.md#enum-and-namespace-resolution) moves the namespace before the sigil. The baseline examples below migrate with the catalogue parser.
+
 The [C track](native-plan.md#external-bindings) lets a source file name external functions through a local namespace. Each declaration keeps the actual LLVM symbol. An import makes the interface available, a qualified use selects a declaration, and the final link supplies its implementation.
 
 ## C header fixtures
