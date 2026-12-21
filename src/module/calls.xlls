@@ -393,6 +393,12 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %Function ~fn, &r
 	}
 	; Close the generated call before resuming the parent expression.
 	&try @section.generated(&~work.body, &s")", %site)
+	; A local test branches on status before binding the independent output.
+	&if and i1 &(icmp ne i32 ~fn.outcome, &Outcome.Ordinary), &(icmp ne ptr ~work.condition, null) {
+		; Void tests own only a status bit.
+		&if ~fn.indirect { ~work.condition[].slot = ~result }
+		&ret @section.synthetic(&~work.body, &s"\0A\09")
+	}
 	; A guard consumes the status itself, with no load of a discarded payload.
 	&if %fallible {
 		; The condition emitter already owns both successors for a standalone guard.
@@ -556,8 +562,37 @@ define internal i1 @call.unwrap(&ref %FunctionEmitter ~work, &ref %Span ~rhs) {
 	&ret @diagnostics.error(~parser.diagnostics, %op, &s"invalid_try_operand", &s"expected a complete fallible call", &s"write &try @function(arguments) as the entire value")
 }
 
+; A local test consumes one complete outcome and never authorizes its children.
+define private i1 @call.condition(&ref %FunctionEmitter ~work, &ref %Function ~fn, %Span %head, &ref %Condition ~test) {
+	%bound = icmp ne i64 ~test.name.end, 0
+	; An ordinary boolean remains a test, but carries no bindable payload.
+	&if icmp eq i32 ~fn.outcome, &Outcome.Ordinary {
+		; Keep ordinary calls without a binding under the usual boolean checks.
+		&if !%bound { &ret true }
+		&ret @call.error(&~work, %head, ~fn.return_span, &s"expected_outcome", &s"condition binding requires a status result", &s"call a ?Type or !Type function or move the assignment before the condition")
+	}
+	~test.fallible = icmp eq i32 ~fn.outcome, &Outcome.Fallible
+	; Failure cannot be interpreted as normal iterator exhaustion.
+	&if and i1 ~test.loop, ~test.fallible {
+		&ret @call.error(&~work, %head, ~fn.return_span, &s"fallible_loop", &s"loop cannot silently terminate on failure", &s"use &while true with an explicit &if and &else for failure")
+	}
+	; Every value result needs a name, while !void branches directly.
+	&if icmp ne i1 %bound, ~fn.indirect {
+		&ret @call.error(&~work, %head, ~fn.return_span, &s"condition_payload_mismatch", &s"condition binding does not match the payload", &s"bind a value with %name = or ~name = and omit the binding for !void")
+	}
+	&ret true
+}
+
 ; Check source conventions independently of the shared physical i1 result.
 define private i1 @call.outcome(&ref %FunctionEmitter ~work, &ref %Function ~fn, %Span %head, &unpack %Span %site, i1 %discard) {
+	; Compare both ends so an argument cannot borrow its parent's local handler.
+	&if icmp ne ptr ~work.condition, null {
+		&ref ~test: %Condition = ~work.condition
+		; Local handling does not depend on the enclosing function result.
+		&if and i1 &(icmp eq i64 ~test.call.start, %site.start), &(icmp eq i64 ~test.call.end, %site.end) {
+			&ret @call.condition(&~work, &~fn, %head, &~test)
+		}
+	}
 	%start = icmp eq i64 ~work.propagation.start, %site.start
 	%whole = and i1 %start, &(icmp eq i64 ~work.propagation.end, %site.end)
 	; Ordinary booleans remain valid conditions, but provide no status payload.
@@ -570,7 +605,7 @@ define private i1 @call.outcome(&ref %FunctionEmitter ~work, &ref %Function ~fn,
 	}
 	; Never infer propagation for an argument, a wrapper or a plain call.
 	&if !%whole {
-		&ret @call.error(&~work, %head, ~fn.return_span, &s"unchecked_result", &s"status result requires explicit handling", &s"use &try for a whole fallible call or check the raw LLVM status before reading the output")
+		&ret @call.error(&~work, %head, ~fn.return_span, &s"unchecked_result", &s"status result requires explicit handling", &s"bind the result in &if or use &try for a whole fallible call")
 	}
 	; Optional absence is never an implicit failure.
 	&if icmp eq i32 ~fn.outcome, &Outcome.Optional {
@@ -743,6 +778,8 @@ define internal i1 @call.expand(&ref %FunctionEmitter ~work, &ref %Type.Parts ~p
 	; Failed arguments never authorize a partial parent call.
 	&if ~ok { ~ok = @call.emit(&~work, ~call.fn, &~call.env, ~call.name, %site, %mark, %dest, %discard, &~out, ~object) }
 	~work.replacements.len = %mark
+	; An unbound !void test exposes its physical status to the boolean branch.
+	&if and i1 &(icmp ne ptr ~work.condition, null), &(icmp ne i32 ~call.fn[].outcome, &Outcome.Ordinary) { ~out.type = %context }
 	; Return the condition type to the guard after allocating the actual payload.
 	&if and i1 ~work.guard, &(icmp eq i32 ~call.fn[].outcome, &Outcome.Fallible) { ~out.type = %context }
 	&ret ~ok

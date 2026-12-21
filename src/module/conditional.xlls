@@ -8,6 +8,7 @@
 &include "defaults.xlls"
 &include "emitter.xlls"
 &include "operands.xlls"
+&include "outcomes.xlls"
 &include "regions.xlls"
 &include "section.xlls"
 &include "storage.xlls"
@@ -104,20 +105,44 @@ define internal i1 @block.branch(&ref %FunctionEmitter ~work, %Span %site, %Span
 	&ret true
 }
 
+; Only a complete header call can branch on its physical status.
+define internal i1 @control.test(&ref %FunctionEmitter ~work, %Span %op, %Span %condition, %Str %yes, %Str %no, &ref %Condition ~test) {
+	; Separate a fresh binding from the call before evaluating any arguments.
+	&try @outcome.header(&~work, %condition, &~test)
+	~work.condition = &~test
+	~ok: i1
+	; A binding takes no payload type evidence from the boolean branch.
+	&if icmp ne i64 ~test.name.end, 0 {
+		~status: %Value
+		; Reserve storage and emit exactly one call in the current block.
+		~ok = @outcome.call(&~work, &~test, &~status)
+		; Only a completed call supplies a physical status operand.
+		&if ~ok { ~ok = @block.branch(&~work, %op, ~test.call, ~status.value, %yes, %no) }
+	} &else {
+		; Bare !void calls share the ordinary boolean branch machinery.
+		~ok = @block.test(&~work, %op, %condition, %yes, %no)
+	}
+	~work.condition = null
+	&ret ~ok
+}
+
 ; A scoped arm or loop owns its bindings and region even on a failed recursive walk.
-define internal i1 @control.scope(&ref %FunctionEmitter ~work, %Span %site, %Span %body, ptr(%Loop) %loop) {
+define internal i1 @control.scope(&ref %FunctionEmitter ~work, %Span %site, %Span %body, ptr(%Loop) %loop, &ref %Condition ~test) {
 	%mark = ~work.bindings.len
 	%outer = ~work.aliases.start
 	~work.aliases.start = ~work.aliases.len
 	%parent = ~work.flow.region
 	@region.enter(&~work, %site)
-	%ok = @scalar.sequence(&~work, %body, %loop)
+	; Publish only inside the selected body, after taking the success edge.
+	~ok: i1 = @outcome.bind(&~work, &~test, %body)
+	; Restore lexical state even when a declaration collides.
+	&if ~ok { ~ok = @scalar.sequence(&~work, %body, %loop) }
 	@bindings.restore(&~work.bindings, %mark)
 	; Forget lexical names after the body while retaining types for SSA uses.
 	~work.aliases.len = ~work.aliases.start
 	~work.aliases.start = %outer
 	~work.flow.region = %parent
-	&ret %ok
+	&ret ~ok
 }
 
 ; Consume one complete arm, retaining a trimmed condition and the body interior.
@@ -190,6 +215,7 @@ define internal i1 @control.chain(&ref %FunctionEmitter ~work, &ref %Scanner ~sc
 	~pending: %Str = zeroinitializer
 	~merge: %Str = zeroinitializer
 	~final: i1 = false
+	~failure: %Span = zeroinitializer
 	~token: %Token
 	; Every iteration consumes one complete arm or the end of the chain.
 	&while true {
@@ -206,6 +232,11 @@ define internal i1 @control.chain(&ref %FunctionEmitter ~work, &ref %Scanner ~sc
 		; Every later directive must consume the preceding false edge.
 		&if icmp ne i64 ~pending.len, 0 {
 			%otherwise = @str.equal(%word, &s"&else")
+			; The very next arm must handle this particular failure.
+			&if and i1 &(icmp ne i64 ~failure.end, 0), &(xor i1 %otherwise, true) {
+				&ret @outcome.missing(&~work, ~failure)
+			}
+			~failure = zeroinitializer
 			%later = or i1 %otherwise, &(@str.equal(%word, &s"&elif"))
 			; The optional final arm cannot itself have another successor.
 			&if or i1 ~final, &(xor i1 %later, true) {
@@ -233,6 +264,7 @@ define internal i1 @control.chain(&ref %FunctionEmitter ~work, &ref %Scanner ~sc
 		&if icmp eq i64 ~body.end, 0 {
 			&ret @diagnostics.error(~scan.diagnostics, %op, &s"missing_arm_body", &s"missing conditional body", &s"open the body with { on the same logical line")
 		}
+		~test: %Condition = zeroinitializer
 		; The final else uses the already opened false block.
 		&if ~final {
 			; A conditional alternate requires the elif spelling.
@@ -246,13 +278,17 @@ define internal i1 @control.chain(&ref %FunctionEmitter ~work, &ref %Scanner ~sc
 			; Keep a new false destination independent of the shared end.
 			&try @name.label(&~work, &~pending)
 			; Lower the test before making any arm-local names visible.
-			&try @block.test(&~work, %op, ~condition, ~yes, ~pending)
+			&try @control.test(&~work, %op, ~condition, ~yes, ~pending, &~test)
+			; Preserve the call location across the recursive success body.
+			&if ~test.fallible { ~failure = ~test.call }
 			; Only the true edge reaches the body.
 			&try @block.label(&~work, ~yes, %op)
 		}
 		; Each sibling gets a fresh scope and restores the same parent.
-		&try @control.scope(&~work, %op, ~body, %loop)
+		&try @control.scope(&~work, %op, ~body, %loop, &~test)
 	}
+	; Falling out of a chain cannot silently consume failure.
+	&if icmp ne i64 ~failure.end, 0 { &ret @outcome.missing(&~work, ~failure) }
 	; Without an else the last false destination must always exist.
 	&if !~final {
 		~end: %Str = ~merge

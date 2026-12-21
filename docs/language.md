@@ -142,8 +142,8 @@ receiver    = (path | local) "." name
 call        = (global | receiver) [ typeArgs ] "(" [ argument { "," argument } [ "," ] ] ")"
 argument    = [ type ] (operand | call)
 rhs         = argument | instruction
-condition   = [ "!" ] rhs
-propagate   = "&try" condition
+condition   = [ "!" ] rhs | (local | mutable) "=" call
+propagate   = "&try" [ "!" ] rhs
 return      = "&ret" [ rhs ]
 conditional = "&if" condition block { "&elif" condition block } [ "&else" block ]
 loop        = "&while" condition block
@@ -506,11 +506,21 @@ All dispatch targets above belong to the same loop region. Inserting a local bin
 - Emit a fallthrough branch only from an open block. If every arm including a final else terminates, leave the region terminated. Do not invent a dangling merge label or a dead continuation. A missing else always leaves a false continuation. Terminate every emitted block, even an unreachable loop exit. After a final `&while true` with no later return, write `unreachable`.
 - Track native labels and terminators in transformed functions. No branch into a structured scope from outside. See [native LLVM compatibility](#native-llvm-compatibility).
 
-### Boolean propagation
+### Binding a local outcome
+
+Use `&if %id = @lookup(...)` or `&while ~item = @next(...)` to bind a present optional result. A false payload is present. Absence takes the next arm or exits the loop. Each iteration, including one reached by `&continue`, evaluates the call once before entering the body.
+
+A binding declares a fresh name visible only in its successful body. Mutable names cannot shadow active storage. Sibling arms can reuse a mutable name. SSA names must be unique across the entire function. Use `~name` for an erased payload.
+
+A fallible call requires an immediate, explicit `&else` arm. For example, `&if %token = @scan(...) { ... } &else { &fail }` can handle EOF as a successful token and propagate malformed input separately. Omit the binding for a `!void` call. Use an explicit conditional inside a loop to handle failure separately from the normal exit.
+
+### Propagating a fallible call
 
 In a fallible function, use `&try @check()` to propagate failure and discard any successful payload. Use `~target = &try @read()`, `%value = &try @read()` or `&ret &try @read()` to consume a successful payload. Direct and receiver calls must occupy the entire operand. A `!void` function can forward a `!void` call. Optional absence and ordinary boolean results are distinct from failure.
 
 Capture the destination before evaluating arguments. Call once with independent result storage. On failure, return false immediately without reading or committing that storage. Earlier side effects remain visible. On success, use the payload even if it is false. Use mutable storage for erased values.
+
+### Boolean propagation
 
 Boolean guards remain available in functions returning `i1` or a fallible result. Evaluate the same condition accepted by `&if` exactly once. True continues in the current scope. False immediately returns `i1 false` from the enclosing function, even inside a loop. A leading `!` swaps the destinations. For example, `&try !%failed` returns false when `%failed` is true.
 

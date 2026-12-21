@@ -4075,6 +4075,100 @@ def native_result_propagation():
 			sys.exit(f"native_result_propagation: {body}: {error}")
 
 
+def native_result_bindings():
+	"""Verify local outcome control flow, lexical visibility and function-wide SSA identity."""
+	driver = build / "xllc"
+	path = Path("tests/native/result_bindings.xlls")
+	ir = subprocess.check_output([driver, "expand", path], timeout=15)
+	for callee, name, typ in ((b"cursor.next", b"value", b"i32"), (b"scan", b"token", b"i8")):
+		# The output can only be loaded in the true successor of its own call.
+		pattern = (rb"(%\S+) = call i1 @" + re.escape(callee) + rb"\(ptr (%[^,]+),[^\n]*\n\s*"
+			rb"br i1 \1, label %([^,]+), label %\S+\n\3:\s*%" + name + rb" = load " + typ + rb", ptr \2\b")
+		if not re.search(pattern, ir):
+			# Check the actual branch edge and slot independently of runtime values.
+			sys.exit(f"native_result_bindings: premature or missing load for {name!r}")
+	program = build / "result-bindings.bc"
+	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True, timeout=15)
+	if subprocess.run([llvm / "lli", program], timeout=15).returncode != 42:
+		# The scanner must recognize EOF and reject malformed input after a good prefix.
+		sys.exit("native_result_bindings: wrong iteration, binding or scanner result")
+
+	source = build / "result-binding-cases.xlls"
+	header = ("declare ?i32 @opt()\ndeclare !i32 @fall()\ndeclare !void @check()\n"
+		"declare i32 @regular()\ndeclare ?i32 @outer(i32)\n")
+	for body, code, site in (
+		("&if %v = @opt() {} &else { &ret %v }", "condition_scope", "%v"),
+		("&if %v = @opt() {}\n&ret %v", "condition_scope", "%v"),
+		("&if ~v = @opt() {}\n&ret ~v", "unknown_binding", "~v"),
+		("&if ~v = @opt() {} &else { &ret ~v }", "unknown_binding", "~v"),
+		("~v = 1\n&if ~v = @opt() {}", "duplicate_binding", "~v"),
+		("&if %v = @opt() {} &else { &if %v = @opt() {} }", "duplicate_condition_ssa", "%v"),
+		("&if %v = @opt() {}\n&while %v = @opt() { &break }", "duplicate_condition_ssa", "%v"),
+		("%v = add i32 1, 2\n&if %v = @opt() {}", "duplicate_condition_ssa", "%v"),
+		("&if %v = @opt() {}\n%v = add i32 1, 2", "duplicate_condition_ssa", "%v"),
+		("&if %arg = @opt() {}", "duplicate_condition_ssa", "%arg"),
+		("&if %v = @fall() {}", "missing_failure_arm", "@fall()"),
+		("&if @check() {}", "missing_failure_arm", "@check()"),
+		("&if %v = @fall() {} &elif true {} &else {}", "missing_failure_arm", "@fall()"),
+		("&while %v = @fall() {}", "fallible_loop", "@fall"),
+		("&while @check() {}", "fallible_loop", "@check"),
+		("&if %v = @check() {} &else {}", "condition_payload_mismatch", "@check"),
+		("&if @fall() {} &else {}", "condition_payload_mismatch", "@fall"),
+		("&if %v = @regular() {}", "expected_outcome", "@regular"),
+		("&if %v = 4 {}", "expected_condition_call", "4"),
+		("&if %v = {}", "missing_condition_call", "="),
+		("&if %v = @outer(@opt()) {}", "unchecked_result", "@opt"),
+		("&if %v = @outer(%v) {}", "condition_scope", "%v"),
+		("&if %v = @opt() { %v = add i32 1,2 }", "duplicate_condition_ssa", "%v"),
+		("&if %v = @opt() {}\n&ret %\"v\"", "condition_scope", "%\"v\""),
+		("&if %v = @opt() {}\n&if %\"v\" = @opt() {}", "duplicate_condition_ssa", "%\"v\""),
+		("&if %v = @opt() {}\n%n = add i32 %v, 1", "condition_scope", "%v"),
+		("entry:\n&if %entry = @opt() {}", "duplicate_condition_ssa", "%entry"),
+		("&if %v = @get(&~source) {}", "erased_value", "%v"),
+	):
+		# Use a genuinely erased caller for the SSA restriction.
+		if code == "erased_value":
+			# A concrete instantiation could load the result into an SSA register.
+			prefix = "&generic T\ndeclare ?T @get(&in T ~source)\n&generic T\ndefine i32 @test(&in T ~source) {\n"
+		else:
+			# Keep the remaining cases independent of generic evidence.
+			prefix = header + "define i32 @test(i32 %arg) {\n"
+		source.write_text(prefix + body + "\n&ret 0\n}\n")
+		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+		error, = report(result, 1)["diagnostics"]
+		if error["code"] != code or selected(source.read_bytes(), error["location"]) != site or not error.get("help"):
+			# Every rejection should point at the original reference, binding or call.
+			sys.exit(f"native_result_bindings: {body}: {error}")
+
+	# Module types and local aliases may share the condition's spelling.
+	named = "%v = &type { n: i32 }\ndeclare void @sink(%v)\ndeclare fastcc %v @val()\n"
+	for types, body in (
+		(named, "&if %v = @opt() {}\n%p = alloca { i32, %v }"),
+		(named, "&if %v = @opt() {}\n%p = call fastcc %v @val()"),
+		(named, "&if %v = @opt() {}\ncall void @sink(%v\n zeroinitializer)"),
+		(named, "&if %v = @opt() {}\n%p = alloca %v\n%x = load %v, ptr %p\ncall void @sink(%v %x)"),
+		("", "&alias %v = i32\n&if %v = @opt() {}\n~n: %v = 2"),
+		("", "&if %v = @opt() {}\n&alias %v = i32\n%p = alloca &type(%v)"),
+	):
+		# Type declarations and type operands must not reserve or consume a value.
+		source.write_text(types + header + "define i32 @test() {\n" + body + "\n&ret 0\n}\n")
+		expanded = subprocess.check_output([driver, "expand", source], timeout=15)
+		subprocess.run([llvm / "llvm-as", "-o", program], input=expanded, check=True, timeout=15)
+	for types, body in (
+		(named, "&if %v = @opt() {}\n%n = add i32 %v, 1"),
+		(named, "&if %v = @opt() {}\n%n = add i32 1, %v"),
+		(named, "&if %v = @opt() {} &else {\n%n = add i32 1, %v\n&ret 1\n}"),
+		("", "&alias %v = i32\n&if %v = @opt() {}\n%n = add i32 %v, 1"),
+	):
+		# A like-named type never authorizes a raw use outside the success block.
+		source.write_text(types + header + "define i32 @test() {\n" + body + "\n&ret 0\n}\n")
+		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+		error, = report(result, 1)["diagnostics"]
+		if error["code"] != "condition_scope" or error["location"]["range"][0] != source.read_bytes().rindex(b"%v"):
+			# Blame the escaped use, never the alias, module type or binding.
+			sys.exit(f"native_result_bindings: wrong namespace: {error}")
+
+
 def native_indirect():
 	"""Check independent snapshots and hidden outputs for fixed and erased callers."""
 	driver = build / "xllc"
@@ -7367,7 +7461,7 @@ def main():
 			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
+			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:

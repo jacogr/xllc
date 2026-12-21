@@ -16,10 +16,10 @@
 %Binding = &type { name: %Str, storage: %Storage, site: %Span }
 %Bindings = &type { data: ptr(%Binding), len: i64, cap: i64 }
 
-; Only mutable bindings have lexical lifetimes. SSA annotations survive exit.
-&enum Definition { Typed, Unpacked, Native, Label }
-%Definition = &type { key: %Str, typ: ptr(%Type), site: %Span, kind: i32 }
-%Definitions = &type { data: ptr(%Definition), len: i64, cap: i64 }
+; Condition SSA names remain reserved after their successful body ends.
+&enum Definition { Typed, Unpacked, Native, Label, Outcome }
+%Definition = &type { key: %Str, typ: ptr(%Type), site: %Span, kind: i32, scope: %Span }
+%Definitions = &type { data: ptr(%Definition), len: i64, cap: i64, scoped: i1 }
 
 ; Borrow a descriptor only until the next binding mutation.
 define internal ptr(%Binding) @bindings.find(&ref %Bindings ~bindings, %Str %name) {
@@ -82,6 +82,10 @@ define internal i1 @definitions.add(&ref %Definitions ~defs, &ref %Diagnostics ~
 		; Check either order, stopping at the first field of a repeated unpack.
 		&if or i1 %field, &(icmp eq i32 ~old[].kind, &Definition.Unpacked) {
 			&ret @resolve.conflict(&~items, %site, ~old[].site, &s"unpack_conflict", &s"unpacked field conflicts with another definition", &s"rename the conflicting value or label, or remove the repeated unpack")
+		}
+		; Condition names belong to the whole LLVM function, even across siblings.
+		&if or i1 &(icmp eq i32 %kind, &Definition.Outcome), &(icmp eq i32 ~old[].kind, &Definition.Outcome) {
+			&ret @resolve.conflict(&~items, %site, ~old[].site, &s"duplicate_condition_ssa", &s"condition name conflicts with another SSA definition", &s"choose a unique SSA name or use a mutable binding")
 		}
 		; Leave ordinary duplicate SSA definitions to the verifier.
 		&ret true
