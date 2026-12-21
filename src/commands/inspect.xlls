@@ -226,6 +226,14 @@ define internal i1 @inspect.text(&ref %Buffer ~out, &ref %Sources ~files, &ref %
 		&if and i1 &(icmp eq i32 ~item/kind, &Decl::Raw), &(icmp eq ptr ~item/trait, null) { &continue }
 		; Use the declaration name as the navigation target.
 		&try @inspect.position(&~out, &~files, ~item/name_span, false)
+		; Reproduce explicit visibility while keeping default public rows concise.
+		&if icmp ne i64 ~item/managed_linkage/len, 0 {
+			; Public visibility has no source keyword.
+			&if !@str.equal(~item/managed_linkage, &s"public") {
+				; Keep the modifier adjacent to the managed declaration.
+				&try icmp eq i32 &(@fmt.write1(&~out, &s"{} ", ~item/managed_linkage)), &Fmt::Ok
+			}
+		}
 		; Display each trait separately from the concrete function inventory.
 		&if icmp ne ptr ~item/trait, null {
 			; Include the name before listing its ordered slots.

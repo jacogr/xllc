@@ -352,6 +352,11 @@ define private i1 @inspect.json.declarations(&ref %Json ~out, &ref %Sources ~fil
 		&try @json.field.unsigned(&~out, &s"source", &(zext i32 ~item/full/file to i64))
 		; Keep original spelling even when lookup normalizes a name.
 		&try @inspect.json.site(&~out, ~item/full, ~item/name, ~item/name_span)
+		; Managed linkage belongs to the whole declaration, including enum members.
+		&if icmp ne i64 ~item/managed_linkage/len, 0 {
+			; Leave raw native layouts and function or global linkage unchanged.
+			&try @json.field.string(&~out, &s"linkage", ~item/managed_linkage)
+		}
 		; A body span partitions the full range into header and body.
 		&if icmp ne i64 ~item/body/end, 0 {
 			; Select the balanced group without serializing its bytes.

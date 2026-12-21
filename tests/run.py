@@ -2214,6 +2214,72 @@ def native_visibility():
 	run_example("native_visibility", 0, "tests/native", stderr=b"")
 
 
+def native_managed_visibility():
+	"""Check managed linkage, inherited member visibility and inferred private layouts."""
+	driver = build / "xllc"
+	with tempfile.TemporaryDirectory(dir=build, prefix="managed visibility ") as folder:
+		leaf = Path(folder) / "leaf.xlls"
+		root = Path(folder) / "main.xlls"
+		forms = ("%Box = &type { value: i32 }", "%Alias = &alias i32", '&const Label = &s"ok"',
+			"&enum State { Ready, Done }", "%Key = &trait { i32 @hash(&in Self) }")
+		for linkage in ("private", "internal", "public"):
+			# Public declarations have no written prefix.
+			prefix = "" if linkage == "public" else linkage + " "
+			lines = [prefix + form for form in forms]
+			leaf.write_text("\n".join(lines) + "\n")
+			items = inspect_json(leaf)["declarations"]
+			data = leaf.read_bytes()
+			if ([item["linkage"] for item in items] != [linkage] * len(forms) or
+					[selected(data, item) for item in items] != lines or
+					any(selected(data, item, "name_range") != item["name"] for item in items)):
+				# The modifier is part of the declaration but outside its name.
+				sys.exit(f"incorrect managed linkage or spans: {items}")
+			subprocess.run([driver, "check", leaf], check=True)
+
+		leaf.write_text("&generic T\ninternal %Box\n = &type { value: ptr(T) }\n")
+		if b"internal &type %Box" not in subprocess.check_output([driver, "inspect", leaf]):
+			# Trivia before the equals must not discard the modifier or binder.
+			sys.exit("lost visibility on split generic layout")
+		leaf.write_text("private %Box &type { value: i32 }\n")
+		if inspect_json(leaf, 1)["diagnostics"][0]["code"] != "missing_equals":
+			# Prefixes must preserve existing managed syntax diagnostics.
+			sys.exit("missing separator after private type name")
+		leaf.write_text("""private %Hidden = &type { value: i32 }
+internal %Alias = &alias i32
+private &enum Secret { One, Two }
+internal &enum State { Ready, Done }
+%Raw = type opaque
+@storage = internal global i32 1
+define private void @helper() { ret void }
+define %Hidden @make() { ret %Hidden { i32 42 } }
+""")
+		items = {item["name"]: item for item in inspect_json(leaf)["declarations"]}
+		if ("linkage" in items["%Raw"] or not items["%Raw"]["native"] or
+				[items[key]["linkage"] for key in ("@storage", "@helper", "@make")] != ["internal", "private", "external"]):
+			# Native declarations continue to use LLVM linkage rules.
+			sys.exit(f"unexpected native linkage: {items}")
+		root.write_text('&include "leaf.xlls"\ndeclare void @take(%Hidden, %Alias)\n'
+			'@a = global i32 &Secret::Two\n@b = global i32 &State::Ready\n')
+		usage = report(subprocess.run([driver, "inspect", root, "--usage", "--json"], capture_output=True), 0)["usage"]
+		if [(row["name"], row["kind"], row.get("reason")) for row in usage] != [
+				("%Hidden", "inaccessible", "private"), ("%Alias", "direct", None),
+				("&Secret::Two", "inaccessible", "private"), ("&State::Ready", "direct", None)]:
+			# Members inherit the declaration's projection through includes.
+			sys.exit(f"unexpected managed visibility: {usage}")
+		for name in ("%Hidden", "%Alias", "&Secret::Two", "&State::Ready"):
+			# Neither private nor internal names are public provider exports.
+			root.write_text(f'&import "leaf.xlls" {{ {name} }}\n')
+			if inspect_json(root, 1)["diagnostics"][0]["code"] != "missing_import_export":
+				# Reject explicit hidden names at the import site.
+				sys.exit(f"wrong hidden selection diagnostic for {name}")
+		root.write_text('&import "leaf.xlls" { @make }\ndefine i32 @main() {\n %v = @make()\n &ret %v/value\n}\n')
+		expanded = subprocess.check_output([driver, "expand", root])
+		if b"extractvalue %Hidden %v, 0" not in expanded:
+			# A returned value retains its layout without exposing the source name.
+			sys.exit(f"lost inferred layout: {expanded}")
+		subprocess.run([driver, "check", root], check=True)
+
+
 def native_mixed():
 	"""Compose cyclic providers and check public spellings through assembly and inspection."""
 	driver = build / "xllc"
@@ -9579,7 +9645,7 @@ def main():
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
 			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_bitrows, native_index, native_edges, native_include, native_module,
-			native_types, native_functions, native_candidates, native_visibility, native_selective, native_mixed, native_mixed_headers, native_external_views, native_physical, native_resolve, native_inspect, native_inspect_usage, native_inspect_refs, native_inspect_type_refs, native_inspect_literal_refs, native_inspect_json, native_expand,
+			native_types, native_functions, native_candidates, native_visibility, native_managed_visibility, native_selective, native_mixed, native_mixed_headers, native_external_views, native_physical, native_resolve, native_inspect, native_inspect_usage, native_inspect_refs, native_inspect_type_refs, native_inspect_literal_refs, native_inspect_json, native_expand,
 			native_expand_module, native_record_order, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_defer, native_owned_bindings, native_owner_moves, native_owner_parameters, native_owner_slots, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.

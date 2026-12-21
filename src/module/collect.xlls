@@ -20,7 +20,7 @@
 ; Retain only the fixed directive prefix and structural landmarks of one item.
 ; A balanced top-level group counts as one unit, regardless of its contents.
 %Head = &type {
-	generics: ptr(%Generics), destroy: %Span, full: %Span, first: [4 x %Span], byte_string: i1, count: i64,
+	generics: ptr(%Generics), destroy: %Span, full: %Span, first: [5 x %Span], byte_string: i64, managed_linkage: %Str, count: i64,
 	name: %Span, qualified: i1, name_unit: i64, parameters: %Span, body: %Span, split_body: i1, facts: %Lexical, global: %Global.Prefix
 }
 
@@ -63,10 +63,10 @@ define internal void @collect.observe(&ref %Context ~ctx, &ref %Head ~head, &ref
 	%outer = zext i1 %opening to i64
 	; Depth includes a just-consumed opener, but not ordinary tokens.
 	&if icmp ne i64 ~scan/depth, %outer { ret void }
-	; Only a scanner-classified string can supply a single-token byte value.
-	&if icmp eq i64 ~head/count, 3 { ~head/byte_string = icmp eq i32 %token/kind, &Token::ByteString }
-	; Four leading units cover the directive prefix through the first RHS token.
-	&if icmp ult i64 ~head/count, 4 { ~head/first[~head/count] = %token/span }
+	; Remember the original byte offset independently of an optional modifier.
+	&if icmp eq i32 %token/kind, &Token::ByteString { ~head/byte_string = %token/span/start }
+	; Five leading units cover a modifier through the first managed RHS token.
+	&if icmp ult i64 ~head/count, 5 { ~head/first[~head/count] = %token/span }
 	~head/count = add i64 ~head/count, 1
 	; A leading @name may start an assignment or continue an initializer.
 	&if icmp eq i64 ~head/name_unit, 1 {
@@ -113,7 +113,11 @@ define private i1 @collect.add(&ref %Context ~ctx, &ref %Head ~head, i32 %kind, 
 		}
 	}
 	%text = @span.bytes(&~ctx/sources, %name)
-	&ret @module.add(&~ctx/module, &~ctx/arena, %kind, %text, %name, ~head/full, ~header, ~body)
+	%id = ~ctx/module/len
+	; Publish the original extent including any managed visibility modifier.
+	&try @module.add(&~ctx/module, &~ctx/arena, %kind, %text, %name, ~head/full, ~header, ~body)
+	~ctx/module/data[%id]/managed_linkage = ~head/managed_linkage
+	&ret true
 }
 
 ; Bound the signature before collecting its types independently of the body.
@@ -222,7 +226,7 @@ define private i1 @collect.literal(&ref %Context ~ctx, &ref %Head ~head, i1 %con
 	}
 	~bytes: ptr(%ByteLiteral) = null
 	; Byte-valued constants preserve their complete authored RHS for inspection.
-	&if or i1 ~head/byte_string, %embedded {
+	&if or i1 &(icmp eq i64 ~head/byte_string, ~token/start), %embedded {
 		~site: %Span = ~head/first[3]
 		~site/end = ~head/full/end
 		~entry/value = @span.bytes(&~ctx/sources, ~site)
@@ -243,6 +247,56 @@ define private i1 @collect.literal(&ref %Context ~ctx, &ref %Head ~head, i1 %con
 	; Preserve byte defaults even after converting the symbol to decimal digits.
 	~ctx/module/data[%id]/literal[]/character = icmp eq i8 %value/data[0], '\27'
 	&ret @module.add_symbol(&~ctx/module/symbols, ~ctx/module/data[%id]/literal, ~entry)
+}
+
+; Recognize source modifiers separately from linkage inside native signatures.
+define private i1 @collect.modifier(%Str %first) {
+	&ret or i1 &(@str.equal(%first, &s"private")), &(@str.equal(%first, &s"internal"))
+}
+
+; Only managed declarations accept a leading visibility modifier. Native
+; layouts, function signatures and globals retain their own linkage syntax.
+define private void @collect.visibility(&ref %Context ~ctx, &ref %Head ~head) {
+	%first = @span.bytes(&~ctx/sources, ~head/first[0])
+	%modified = @collect.modifier(%first)
+	%offset = zext i1 %modified to i64
+	; A standalone native token cannot begin a managed declaration.
+	&if icmp ule i64 ~head/count, %offset { ret void }
+	%name = @span.bytes(&~ctx/sources, ~head/first[%offset])
+	; Type-like declarations need a managed keyword after the name and equals.
+	&if icmp eq i8 %name/data[0], '%' {
+		~slot: i64 = add i64 %offset, 1
+		; An incomplete name has no directive to classify.
+		&if icmp ule i64 ~head/count, ~slot { ret void }
+		; Keep missing separators visible to the managed declaration diagnostics.
+		&if @str.equal(@span.bytes(&~ctx/sources, ~head/first[~slot]), &s"=") {
+			~slot = add i64 ~slot, 1
+			; The directive must precede the layout.
+			&if icmp ule i64 ~head/count, ~slot { ret void }
+		}
+		%keyword = @span.bytes(&~ctx/sources, ~head/first[~slot])
+		%layout = or i1 &(@str.equal(%keyword, &s"&type")), &(@str.equal(%keyword, &s"&alias"))
+		; Raw LLVM types do not acquire a visibility field.
+		&if !%layout {
+			; Trait methods share their contract's visibility.
+			&if !@str.equal(%keyword, &s"&trait") { ret void }
+		}
+	} &elif !@str.equal(%name, &s"&const") {
+		; Enumerations and standalone constants use the same prefix position.
+		&if !@str.equal(%name, &s"&enum") { ret void }
+	}
+	~head/managed_linkage = &s"public"
+	; Unmodified declarations already have the expected prefix positions.
+	&if !%modified { ret void }
+	~head/managed_linkage = %first
+	~head/count = sub i64 ~head/count, 1
+	~i: i64 = 0
+	; Normalize only the fixed lookahead. All spans still point at original bytes.
+	&while icmp ult i64 ~i, 4 {
+		~head/first[~i] = ~head/first[&(add i64 ~i, 1)]
+		~i = add i64 ~i, 1
+	}
+	ret void
 }
 
 ; Index supported occurrences, leaving unrelated raw regions in their fragments.
@@ -566,11 +620,19 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan) {
 					&if !@str.equal(@span.bytes(&~ctx/sources, ~head/first[0]), &s"define") { &break }
 					~head/split_body = true
 				} &else {
-					; Only a lone name could still be waiting for its assignment.
-					&if icmp ne i64 ~head/count, 1 { &break }
-					%sigil = select i1 ~head/qualified, i8 '@', i8 ~scan/data[~head/full/start]
-					; Both source globals and named types allow trivia before '='.
-					&if icmp eq i64 &(@str.find_byte(&s"@%", %sigil)), -1 { &break }
+					; A modifier may precede a named layout split before its equals.
+					&if icmp eq i64 ~head/count, 2 {
+						; Other pairs already complete their statement.
+						&if !@collect.modifier(@span.bytes(&~ctx/sources, ~head/first[0])) { &break }
+						; Only managed local names may follow the modifier.
+						&if icmp ne i8 ~scan/data[~head/first[1]/start], '%' { &break }
+					} &else {
+						; Only a lone name could still be waiting for its assignment.
+						&if icmp ne i64 ~head/count, 1 { &break }
+						%sigil = select i1 ~head/qualified, i8 '@', i8 ~scan/data[~head/full/start]
+						; Both source globals and named types allow trivia before '='.
+						&if icmp eq i64 &(@str.find_byte(&s"@%", %sigil)), -1 { &break }
+					}
 				}
 				~next: %Span = zeroinitializer
 				; Read the next significant token once, preserving delimiter state.
@@ -612,6 +674,7 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan) {
 			&if icmp ne ptr ~pending, null { &ret @collect.misplaced(&~ctx, ~pending) }
 			&ret true
 		}
+		@collect.visibility(&~ctx, &~head)
 		%first = @span.bytes(&~ctx/sources, ~head/first[0])
 		; A builtin can precede or follow the optional generic binder list.
 		&if @str.equal(%first, &s"&builtin") {
@@ -655,7 +718,7 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan) {
 					~index = add i64 ~index, 1
 				}
 				; Reject raw text before examining the fixed keyword slot.
-				&if or i1 &(icmp ult i64 ~head/count, 3), &(icmp ne i8 ~scan/data[~head/full/start], '%') { &ret @collect.misplaced(&~ctx, ~pending) }
+				&if or i1 &(icmp ult i64 ~head/count, 3), &(icmp ne i8 %first/data[0], '%') { &ret @collect.misplaced(&~ctx, ~pending) }
 				; Native type definitions cannot introduce type variables.
 				%directive = @span.bytes(&~ctx/sources, ~head/first[2])
 				; Both managed declarations introduce their own binder scope.

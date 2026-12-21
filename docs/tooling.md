@@ -160,6 +160,8 @@ Text inspection appends the same registrations after the declaration list. Each 
 
 `sources` lists canonical paths in first encounter order, including empty files, with the root at index zero. Each declaration in `declarations` has a numeric `source` index, `kind`, original `name`, `name_range` and collected statement `range`. Nested ranges inherit that source. Authored declarations follow include expansion order. Selected external declarations that lack a compatible explicit entry follow in first-use order. A balanced function, managed type or enum body adds a brace-inclusive `body_range`. Its start marks the end of the header. The inventory excludes body expressions, global initializer text and generated backing storage. A global range covers the collected statement and does not attempt to delimit arbitrary multiline initializer continuations.
 
+Managed types, aliases, constants, enums and traits report effective `linkage` as `public` (the default), `private` or `internal`. Enum members inherit the enclosing declaration’s linkage. An explicit modifier belongs to the declaration range and appears in text output. Native LLVM types omit `linkage`.
+
 | Kind | Additional fields |
 |---|---|
 | `constant` | Scalar `value` is the computed operand as a string, preserving integer precision. For named bytes, `value` preserves the authored spelling. `value_range`, `bytes` (logical length), `embedded` (boolean) and `representation` (`pointer` or `slice`) describe the operand without including file contents. |
