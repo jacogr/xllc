@@ -991,6 +991,108 @@ def native_index():
 	run_example("native_index", 0, "tests/native", stderr=b"")
 
 
+def native_imports():
+	"""Check file-local imports and pass-one discovery outside the repository cwd."""
+	driver = (build / "xllc").resolve()
+	headers = Path("tests/fixtures/bindings").resolve()
+	clang = shlex.split(os.environ.get("CLANG") or str(llvm / "clang"))
+	link = clang + shlex.split(os.environ.get("LDFLAGS", ""))
+	env = dict(os.environ)
+	env.pop("XLLC_BINDINGS_DIR", None)
+	configured = dict(env, XLLC_BINDINGS_DIR=str(headers))
+	with tempfile.TemporaryDirectory(dir=build, prefix="imports ") as folder:
+		work = Path(folder).resolve()
+		sub = work / "child"
+		sub.mkdir()
+		root = work / "main.xlls"
+		child = sub / "request.xlls"
+		user = sub / "user api.xlls"
+		user.write_text('declare void @"free"(ptr)\n')
+		root.write_text('&include "child/request.xlls"\n')
+		ordinary = (
+			'; @ignored::comment\n@text = constant [11 x i8] c"@ignored::x"\n'
+			'declare void @libc.free()\ndeclare void @"ignored::quoted"()\n'
+		)
+		source = (
+			'@release = internal constant ptr @libc::free\n'
+			'declare void @header() prefix ptr @libc::strlen\n'
+			'define ptr @allocate() {\n  %p = call ptr @mem::malloc(i64 1)\n  ret ptr %p\n}\n'
+			+ ordinary + '&import <stdlib.h> as libc\n&import <stdlib.h> as libc\n'
+			'&import "user api.xlls" as libc\n&import <string.h> as libc\n&import <stdlib.h> as mem\n'
+		)
+		child.write_text(source)
+
+		def inspect_file(status, environment=configured):
+			"""Run from a directory that contains neither the user nor shipped provider."""
+			return report(subprocess.run([driver, "inspect", root, "--json"], cwd=work, env=environment,
+				capture_output=True, timeout=15), status)
+
+		doc = inspect_file(0)
+		if [item["name"] for item in doc["declarations"]] != ["@release", "@header", "@allocate", "@text", "@libc.free", '@"ignored::quoted"']:
+			# Imported names must not enter the ordinary inspection table.
+			sys.exit(f"native_imports: unexpected declarations {doc}")
+		for label, compiler in (("bootstrap", [sys.executable, bootstrap]), ("native", [driver])):
+			# Check resolved matches through internal records rather than extending inspect.
+			bc = work / (label + ".bc")
+			app = work / label
+			subprocess.run([*compiler, "build", "tests/native/imports.xlls", "-o", bc], check=True, timeout=30)
+			subprocess.run([*link, bc, "-o", app], check=True, timeout=30)
+			subprocess.run([app, root, str(headers) + "/"], check=True, cwd=work, env=env, timeout=15)
+		output = work / "keep.ll"
+		output.write_text("unchanged")
+		result = subprocess.run([driver, "expand", root, "-o", output], cwd=work, env=configured, capture_output=True, timeout=15)
+		if result.returncode != 1 or b"error[import_expansion_unavailable]" not in result.stderr or output.read_text() != "unchanged":
+			# Until C3 the emitter cannot safely copy an unresolved import into LLVM.
+			sys.exit(f"native_imports: premature expansion {result}")
+		for environment in (env, dict(env, XLLC_BINDINGS_DIR="relative")):
+			# Missing and cwd-relative provider roots both need a located correction.
+			error = inspect_file(1, environment)["diagnostics"][0]
+			if error["code"] != "missing_bindings_directory" or "XLLC_BINDINGS_DIR" not in error["help"]:
+				# The remedy must identify the development configuration.
+				sys.exit(f"native_imports: provider configuration {error}")
+		child.write_text(ordinary + '&import "user api.xlls" as local\n@p = constant ptr @local::free\n')
+		inspect_file(0, env)
+		for text, code, token in (
+			('&import <stdlib.h> libc', "invalid_import", "&import <stdlib.h> libc"),
+			('&import <stdlib.h> as bad.name', "invalid_import", "&import <stdlib.h> as bad.name"),
+			('define void @f() {\n&import <stdlib.h> as libc\n}', "invalid_import", "&import"),
+			('@p = constant ptr @libc::', "invalid_qualified_name", "@libc::"),
+			('@p = constant ptr @libc::bad.name', "invalid_qualified_name", "@libc::bad.name"),
+			('define void @f() {\ncall void @other::free()\n}', "unknown_import_namespace", "@other::free"),
+			('&import <stdlib.h> as libc\n@p = constant ptr @libc::Free', "missing_import_export", "@libc::Free"),
+		):
+			# Only the offending directive or qualified spelling belongs to the primary range.
+			child.write_text(text + "\n")
+			error = inspect_file(1)["diagnostics"][0]
+			location = error["location"]
+			if error["code"] != code or location["path"] != str(child) or selected(child.read_bytes(), location) != token:
+				# Physical origins must survive inclusion and deferred lookup.
+				sys.exit(f"native_imports: expected {code} at {token}, got {error}")
+		for declaration in ('declare void @other(ptr)\n&export @other as @free', 'declare i32 @free(ptr)'):
+			# A different symbol or an incompatible prototype makes the use ambiguous.
+			user.write_text(declaration + "\n")
+			child.write_text('@p = constant ptr @api::free\n&import <stdlib.h> as api\n&import "user api.xlls" as api\n')
+			errors = inspect_file(1)["diagnostics"]
+			if ([item["related"]["location"]["line"] for item in errors] != [2, 3] or
+					any(item["code"] != "ambiguous_import" or selected(child.read_bytes(), item["location"]) != "@api::free" for item in errors)):
+				# Both registrations must be locatable from the conflicting use.
+				sys.exit(f"native_imports: ambiguity {errors}")
+		sibling = sub / "sibling.xlls"
+		use = "@callback = constant ptr @api::free\n"
+		registration = "&import <stdlib.h> as api\n"
+		for owner, consumer in ((child, sibling), (root, child), (child, root)):
+			# A namespace never crosses a sibling, child or parent boundary.
+			root.write_text('&include "child/request.xlls"\n&include "child/sibling.xlls"\n')
+			child.write_text("")
+			sibling.write_text("")
+			owner.write_text(owner.read_text() + registration)
+			consumer.write_text(consumer.read_text() + use)
+			error = inspect_file(1)["diagnostics"][0]
+			if error["code"] != "unknown_import_namespace" or error["location"]["path"] != str(consumer):
+				# The error belongs to the physical consumer.
+				sys.exit(f"native_imports: namespace leaked {error}")
+
+
 def native_catalogue():
 	"""Verify isolated disk catalogues with both bootstrap and native collection."""
 	headers = str(Path("tests/fixtures/bindings").resolve()) + "/"
@@ -5969,7 +6071,7 @@ def main():
 		generic_reserve, generic_locals, generic_receivers, generic_storage, erased_errors, generic_collections,
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
-			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
+			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
 			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_indirect, native_receivers, native_typed_operands, native_inferred_bindings, native_nested_inference, native_local_queries, native_allocation,

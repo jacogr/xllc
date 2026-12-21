@@ -5,14 +5,10 @@
 &include "../module/resolve.xlls"
 &include "../source/include.xlls"
 
-; Physical declarations and exposed @names have independent lookup tables.
-%Catalogue = &type {
-	module: %Module, exports: %Index, names: ptr(%Span),
-	input: i64, shipped: i1, next: ptr(%Catalogue)
-}
-%Catalogues = &type { first: ptr(%Catalogue) }
-%Mapping = &type { physical: %Span, local: %Span, next: ptr(%Mapping) }
-%Mappings = &type { first: ptr(%Mapping), last: ptr(%Mapping) }
+&include "records.xlls"
+
+%ExportMapping = &type { physical: %Span, local: %Span, next: ptr(%ExportMapping) }
+%ExportMappings = &type { first: ptr(%ExportMapping), last: ptr(%ExportMapping) }
 
 ; Lookup returns the original declaration ID without rewriting the LLVM name.
 define internal i64 @catalogue.find(&ref %Catalogue ~cat, %Str %name) {
@@ -44,7 +40,7 @@ define private i1 @catalogue.mapping(&ref %Sources ~files, &ref %Head ~head) {
 }
 
 ; Walk only complete declaration statements. Raw module passthrough is forbidden.
-define private i1 @catalogue.fragment(&ref %Context ~ctx, &ref %Scanner ~scan, &ref %Mappings ~maps) {
+define private i1 @catalogue.fragment(&ref %Context ~ctx, &ref %Scanner ~scan, &ref %ExportMappings ~maps) {
 	~token: %Token
 	; Each item has its own structural landmarks.
 	&while true {
@@ -67,7 +63,7 @@ define private i1 @catalogue.fragment(&ref %Context ~ctx, &ref %Scanner ~scan, &
 			&if !@catalogue.mapping(&~ctx.sources, &~head) {
 				&ret @diagnostics.error(&~ctx.diagnostics, ~head.full, &s"invalid_export", &s"invalid export mapping", &s"use &export @physical as @local")
 			}
-			~map: ptr(%Mapping) = @arena.alloc(&~ctx.arena, 1, &sizeof(%Mapping))
+			~map: ptr(%ExportMapping) = @arena.alloc(&~ctx.arena, 1, &sizeof(%ExportMapping))
 			; Never link an incomplete node.
 			&try icmp ne ptr ~map, null
 			~map[].physical = ~head.first[1]
@@ -112,7 +108,7 @@ define private i1 @catalogue.fragment(&ref %Context ~ctx, &ref %Scanner ~scan, &
 }
 
 ; Resolve overrides first so swaps never collide with transient defaults.
-define private i1 @catalogue.exports(&ref %Context ~ctx, &ref %Catalogue ~cat, ptr(%Mapping) ~map) {
+define private i1 @catalogue.exports(&ref %Context ~ctx, &ref %Catalogue ~cat, ptr(%ExportMapping) ~map) {
 	%count = ~ctx.module.len
 	; An empty catalogue needs no storage unless a mapping names a missing target.
 	&if icmp ne i64 %count, 0 {
@@ -177,7 +173,7 @@ define private i1 @catalogue.exports(&ref %Context ~ctx, &ref %Catalogue ~cat, p
 
 ; Finish the private interface before exposing any of its lookup keys.
 define private i1 @catalogue.collect(&ref %Context ~ctx, &ref %Catalogue ~cat, &ref %Fragments ~parts) {
-	~maps: %Mappings = zeroinitializer
+	~maps: %ExportMappings = zeroinitializer
 	~i: i64 = 0
 	; Fragment order is the depth-first order from this traversal alone.
 	&while icmp ult i64 ~i, ~parts.len {
@@ -191,23 +187,6 @@ define private i1 @catalogue.collect(&ref %Context ~ctx, &ref %Catalogue ~cat, &
 	; Forward type resolution must use the private declaration table too.
 	&try @module.resolve(&~ctx)
 	&ret @catalogue.exports(&~ctx, &~cat, ~maps.first)
-}
-
-; Destroy growable tables separately from the invocation-owned records.
-define private void @catalogue.destroy(&ref %Catalogue ~cat) {
-	@index.destroy(&~cat.exports)
-	@module.destroy(&~cat.module)
-	ret void
-}
-
-; Release all successful providers before the context releases source bytes.
-define internal void @catalogues.destroy(&ref %Catalogues ~cache) {
-	; Failed loads never join the cache.
-	&while icmp ne ptr ~cache.first, null {
-		@catalogue.destroy(~cache.first)
-		~cache.first = ~cache.first[].next
-	}
-	ret void
 }
 
 ; Only shipped keys select files under the supplied binding directory.

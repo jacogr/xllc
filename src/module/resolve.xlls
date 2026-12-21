@@ -223,7 +223,7 @@ define private i1 @resolve.function(&ref %Type.Parser ~parser, &ref %Module ~mod
 
 ; Copies and field extraction affect only entry code. References require an
 ; address and retain their original object or view annotation.
-define private i1 @resolve.same(&ref %Function ~left, &ref %Function ~right) {
+define internal i1 @resolve.same(&ref %Function ~left, &ref %Function ~right) {
 	; A changed fixed prefix or variadic tail changes the call contract.
 	&try icmp eq i64 ~left.count, ~right.count
 	; A variadic declaration cannot stand in for a fixed signature.

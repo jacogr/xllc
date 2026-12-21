@@ -2,6 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "../context.xlls"
+&include "../catalogue/imports.xlls"
 &include "../lib/str.xlls"
 &include "../source/include.xlls"
 &include "collect.xlls"
@@ -29,7 +30,7 @@ define internal i1 @module.prepare(&ref %Context ~ctx, %Str %path) {
 	; Preserve the failing phase even when the clock is unavailable.
 	&if ~ctx.report.enabled { ~ctx.report.stage = &s"resolve" }
 	%resolveStart = @system.monotonic_ns(~ctx.timing.clock)
-	%resolved = @module.resolve(&~ctx)
+	%resolved = @imports.resolve(&~ctx)
 	@timing.stop(~ctx.timing.clock, %resolveStart, &~ctx.timing.resolve)
 	&ret %resolved
 }

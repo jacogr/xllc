@@ -1,0 +1,132 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "catalogue.xlls"
+
+; Resolve the development provider lazily. Quoted paths need no configuration.
+define private i1 @imports.directory(&ref %Context ~ctx, %Span %site) {
+	; Embedders may supply a slash-terminated directory directly.
+	&if icmp ne i64 ~ctx.imports.directory.len, 0 { &ret true }
+	~path: ptr(i8) = @getenv(&"XLLC_BINDINGS_DIR")
+	~absolute: i1 = false
+	; An unset environment variable cannot supply a path.
+	&if icmp ne ptr ~path, null { ~absolute = icmp eq i8 ~path[0], '/' }
+	; Never look up shipped bindings in the caller's working directory.
+	&if !~absolute {
+		&ret @diagnostics.error(&~ctx.diagnostics, %site, &s"missing_bindings_directory", &s"no absolute bindings directory", &s"set XLLC_BINDINGS_DIR to the absolute directory containing shipped bindings")
+	}
+	%len = @strlen(~path)
+	&ref ~root: %Str = &~ctx.imports.directory
+	~root.data = @arena.alloc(&~ctx.arena, &(add i64 %len, 1), 1)
+	; Keep a stable directory prefix for all subsequent requests.
+	&try icmp ne ptr ~root.data, null
+	@memcpy(~root.data, ~path, %len)
+	~root.len = %len
+	; Absolute paths always contain at least one byte.
+	&if icmp ne i8 ~path[&(sub i64 %len, 1)], '/' {
+		~root.data[%len] = '/'
+		~root.len = add i64 %len, 1
+	}
+	&ret true
+}
+
+; Attach actionable context to a qualified reference without relocating it.
+define private i1 @imports.error(&ref %Diagnostics ~items, %Span %site, %Span %related, %Str %code, %Str %message, %Str %note, %Str %help) {
+	~item: %Diagnostic = zeroinitializer
+	~item.primary = %site
+	~item.related = %related
+	~item.code = %code
+	~item.message = %message
+	~item.note = %note
+	~item.help = %help
+	@diagnostics.add(&~items, &~item)
+	&ret false
+}
+
+; Compare decoded physical names and resolved interfaces across private tables.
+define private i1 @imports.compatible(&ref %Match ~first, &ref %Decl ~other) {
+	&ref ~module: %Module = &~first.registration[].provider[].module
+	; A matching exposed key alone does not establish a shared identity.
+	&try icmp eq i64 &(@module.find(&~module, ~other.name)), ~first.decl
+	&ret @resolve.same(~module.data[~first.decl].function, ~other.function)
+}
+
+; Retain all compatible contributors in local order without activating symbols.
+define private i1 @imports.lookup(&ref %Context ~ctx, &ref %Qualified ~use) {
+	~row: ptr(%Registration) = ~ctx.imports.first
+	~seen: ptr(%Registration) = null
+	~last: ptr(%Match) = null
+	; Never search a parent's, child's or sibling's registrations.
+	&while icmp ne ptr ~row, null {
+		%current = ~row
+		~row = ~row[].next
+		&ref ~entry: %Registration = %current
+		; Namespace spelling is meaningful only in the same physical file.
+		&if icmp ne i32 ~entry.site.file, ~use.site.file { &continue }
+		; Multiple distinct aliases can name the same cached catalogue.
+		&if !@str.equal(~entry.namespace, ~use.namespace) { &continue }
+		; Retain the first import even when no contributor exports this name.
+		&if icmp eq ptr ~seen, null { ~seen = %current }
+		%id = @catalogue.find(~entry.provider, ~use.key)
+		; Missing keys do not shadow a later contributor.
+		&if icmp eq i64 %id, -1 { &continue }
+		; All providers must agree with the first selected target.
+		&if icmp ne ptr ~use.matches, null {
+			; A diagnostic has one related span, so show both registrations separately.
+			&if !@imports.compatible(~use.matches, &~entry.provider[].module.data[%id]) {
+				@imports.error(&~ctx.diagnostics, ~use.site, ~use.matches[].registration[].site, &s"ambiguous_import", &s"ambiguous imported function", &s"first matching import", &s"use separate namespaces or rename the conflicting export")
+				&ret @imports.error(&~ctx.diagnostics, ~use.site, ~entry.site, &s"ambiguous_import", &s"ambiguous imported function", &s"conflicting import", &s"use separate namespaces or rename the conflicting export")
+			}
+		}
+		~match: ptr(%Match) = @arena.alloc(&~ctx.arena, 1, &sizeof(%Match))
+		; Keep the provider with its private declaration ID.
+		&try icmp ne ptr ~match, null
+		~match[].registration = %current
+		~match[].decl = %id
+		~match[].next = null
+		; Preserve repeated registration sites for downstream consumers.
+		&if icmp eq ptr ~last, null {
+			~use.matches = ~match
+		} &else {
+			; Append only after the candidate agrees with the first.
+			~last[].next = ~match
+		}
+		~last = ~match
+	}
+	; Without a local registration there is no relevant provider site.
+	&if icmp eq ptr ~seen, null {
+		&ret @diagnostics.error(&~ctx.diagnostics, ~use.site, &s"unknown_import_namespace", &s"unknown import namespace", &s"add an &import with this namespace in the same source file")
+	}
+	; A known namespace can still lack the requested export.
+	&if icmp eq ptr ~use.matches, null {
+		&ret @imports.error(&~ctx.diagnostics, ~use.site, ~seen[].site, &s"missing_import_export", &s"unknown exported function", &s"namespace imported here", &s"check the exposed name or import another catalogue into this namespace")
+	}
+	&ret true
+}
+
+; Resolve after ordinary collection and before consumers enter pass two.
+define internal i1 @imports.resolve(&ref %Context ~ctx) {
+	; The ordinary interface remains independent of all catalogue members.
+	&try @module.resolve(&~ctx)
+	~row: ptr(%Registration) = ~ctx.imports.first
+	; Load even unused providers so a broken registration cannot escape inspection.
+	&while icmp ne ptr ~row, null {
+		; Only shipped keys consult the configured provider directory.
+		&if ~row[].shipped {
+			; Keep missing configuration located at the requesting directive.
+			&try @imports.directory(&~ctx, ~row[].site)
+		}
+		~row[].provider = @catalogues.load(&~ctx, &~ctx.imports.cache, ~row[].site, ~row[].shipped, ~row[].name, ~ctx.imports.directory)
+		; Provider failures already carry the physical diagnostic.
+		&try icmp ne ptr ~row[].provider, null
+		~row = ~row[].next
+	}
+	~use: ptr(%Qualified) = ~ctx.imports.uses
+	; All local registrations, including forward imports, are now available.
+	&while icmp ne ptr ~use, null {
+		; A partially validated match set must never reach emission.
+		&try @imports.lookup(&~ctx, ~use)
+		~use = ~use[].next
+	}
+	&ret true
+}
