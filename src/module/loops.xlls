@@ -121,6 +121,7 @@ define internal i1 @control.status(&ref %FunctionEmitter ~work, %Span %site, %St
 
 ; Both boolean guards and fallible calls return false on the negative edge.
 define private i1 @control.resume(&ref %FunctionEmitter ~work, %Span %site, %Span ~op, %Str ~failure, %Str ~success) {
+	@flow.split(&~work.flow, ~op)
 	; Keep the failure return separate from the successful continuation.
 	&try @block.label(&~work, ~failure, ~op)
 	; A failed condition always returns the same boolean value.

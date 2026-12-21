@@ -2,6 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "../diagnostics/diagnostic.xlls"
+&include "../lib/arena.xlls"
 &include "../lib/array.xlls"
 &include "../lib/buffer.xlls"
 &include "../lib/str.xlls"
@@ -96,6 +97,7 @@ define internal i1 @region.target(&ref %FunctionEmitter ~work, %Span %site, i1 %
 			&if %definition {
 				~first.site = %site
 				~first.defined = true
+				~flow.current = add i64 ~i, 1
 			}
 			&ret true
 		}
@@ -108,7 +110,10 @@ define internal i1 @region.target(&ref %FunctionEmitter ~work, %Span %site, i1 %
 	~flow.targets[~i].region = ~flow.region
 	~flow.targets[~i].site = %site
 	~flow.targets[~i].defined = %definition
+	~flow.targets[~i].split = zeroinitializer
 	~flow.len = add i64 ~i, 1
+	; A one-based index survives table growth and leaves zero for implicit entry.
+	&if %definition { ~flow.current = ~flow.len }
 	&ret true
 }
 
@@ -123,6 +128,54 @@ define internal i1 @region.label(&ref %FunctionEmitter ~work, %Span %site) {
 	}
 	~work.flow.block = zeroinitializer
 	&ret true
+}
+
+; Propagation moves the outgoing native transfer into a generated continuation.
+define internal void @flow.split(&ref %Flow ~flow, %Span %site) {
+	~flow.split = true
+	; Unnamed entry has no source definition in the native target table.
+	&if icmp eq i64 ~flow.current, 0 {
+		~flow.implicit_split = %site
+	} &else {
+		; Retain the source of the last split before the original terminator.
+		~flow.targets[&(sub i64 ~flow.current, 1)].split = %site
+	}
+	ret void
+}
+
+; Defer incoming labels because a loop backedge can split after the phi.
+define internal i1 @flow.incoming(&ref %FunctionEmitter ~work, %Span %site) {
+	~edge: ptr(%PhiEdge) = @arena.alloc(&~work.arena, 1, &sizeof(%PhiEdge))
+	; Retain the exact source token for a diagnostic after all blocks close.
+	&try icmp ne ptr ~edge, null
+	~edge[].site = %site
+	~edge[].next = ~work.flow.edges
+	~work.flow.edges = ~edge
+	&ret true
+}
+
+; Preserve native phi pairs verbatim or reject a predecessor displaced by propagation.
+define private i1 @flow.predecessor(&ref %FunctionEmitter ~work, %Span %site) {
+	~key: %Str
+	; Match escaped names and numbered slots exactly as branch targets do.
+	&try @module.key(&~work.arena, @span.bytes(~work.inputs.sources, %site), &~key)
+	~split: %Span = zeroinitializer
+	; Only a numeric predecessor without a definition can name implicit entry.
+	&if icmp eq i8 ~key.data[0], 1 { ~split = ~work.flow.implicit_split }
+	~i: i64 = 0
+	; Explicit definitions take precedence over implicit numbering.
+	&while icmp ult i64 ~i, ~work.flow.len {
+		&ref ~target: %Target = &~work.flow.targets[~i]
+		; A native block without propagation remains a legal incoming label.
+		&if @str.equal(~target.key, ~key) {
+			~split = ~target.split
+			&break
+		}
+		~i = add i64 ~i, 1
+	}
+	; Leave ordinary predecessor and dominance checks to LLVM.
+	&if icmp eq i64 ~split.end, 0 { &ret true }
+	&ret @flow.error(&~work, %site, ~split, &s"propagation splits this block here", &s"split_phi_predecessor", &s"phi predecessor no longer branches directly to this block", &s"branch through a fresh explicit label after propagation and use that label as the phi predecessor")
 }
 
 ; Finish native validation only after all forward declarations and scope
@@ -146,6 +199,16 @@ define internal i1 @flow.finish(&ref %FunctionEmitter ~work) {
 	; A preceding open block cannot fall through to a native label.
 	&if icmp ne i64 ~flow.open.end, 0 {
 		&ret @diagnostics.error(~work.inputs.diagnostics, ~flow.open, &s"missing_terminator", &s"block before label is still open", &s"add a branch, return or unreachable before the label")
+	}
+	; Resolve backward and forward incoming edges only when propagation split a block.
+	&if ~flow.split {
+		~edge: ptr(%PhiEdge) = ~flow.edges
+		; Each incoming pair retains its own original predecessor span.
+		&while icmp ne ptr ~edge, null {
+			; Never silently redirect a native edge to a generated label.
+			&try @flow.predecessor(&~work, ~edge[].site)
+			~edge = ~edge[].next
+		}
 	}
 	; Check unresolved explicit branch targets when lexical validation is needed.
 	&if icmp ne i64 ~flow.fresh, 0 {
