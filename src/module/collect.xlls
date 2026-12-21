@@ -24,7 +24,7 @@
 
 ; Observe lexical facts at every depth but identify header groups only at
 ; depth zero. No body tokens survive the current step.
-define private void @collect.observe(&ref %Context ~ctx, &ref %Head ~head, &ref %Scanner ~scan, &unpack %Token %token) {
+define internal void @collect.observe(&ref %Context ~ctx, &ref %Head ~head, &ref %Scanner ~scan, &unpack %Token %token) {
 	%text = @span.bytes(&~ctx.sources, %token.span)
 	&unpack %text
 	&unpack %Span %token.span
@@ -101,7 +101,7 @@ define private i1 @collect.add(&ref %Context ~ctx, &ref %Head ~head, i32 %kind, 
 }
 
 ; Bound the signature before collecting its types independently of the body.
-define private i1 @collect.function(&ref %Context ~ctx, &ref %Head ~head, i1 %definition) {
+define internal i1 @collect.function(&ref %Context ~ctx, &ref %Head ~head, i1 %definition) {
 	; A return type must precede the global name and its parenthesized arguments.
 	%short = icmp ult i64 ~head.name_unit, 3
 	%width = sub i64 ~head.name.end, ~head.name.start

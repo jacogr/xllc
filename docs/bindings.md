@@ -21,6 +21,12 @@ The maintained 64-bit hosts use `i64` for `size_t`, `i32` for C `int` and opaque
 
 Run `make test TEST=native_c_bindings` with a matched LLVM toolchain. The test assembles each fragment separately, checks the original name spans and links the [host probe](../tests/native/c_bindings.xlls) from both bootstrap and native bitcode. The probe copies a terminated string into allocated storage, checks its length and contents, calls the host scanner through a function pointer, prints `42` and releases the allocation. Its native variadic calls supply a pointer for input conversion and an `i32` for output.
 
+## Testing disk catalogues
+
+The [internal loader](../src/catalogue/catalogue.xlls) accepts the header keys above with a caller-supplied fixture directory, or a user path relative to the requesting source. Each catalogue walks its own includes and owns its declaration and export indexes. All walks share immutable input bytes and source locations. Loading a catalogue leaves the ordinary module unchanged.
+
+Run `make test TEST=native_catalogue` to build the [loader probe](../tests/native/catalogue.xlls) with both compilers. It exercises plain external LLVM declarations, including variadic functions, and applies `&export` mappings after collection. The probe calls the loader directly. The import syntax, qualified references and link requirements below remain planned.
+
 ## Using a library
 
 A library can ship the following files together. The consumer can also maintain the binding alongside a third-party library.

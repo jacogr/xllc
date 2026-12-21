@@ -127,6 +127,13 @@ define private i1 @include.path(&unpack %Str %line, &ref %Str ~path) {
 	; Extra tokens after the path are not part of a directive.
 	&try icmp eq i8 %line.data[%end], '"'
 	~path = @str.slice(%line, 1, %end)
+	&ret @include.relative(~path)
+}
+
+; Catalogue requests and quoted include operands share the same path grammar.
+define internal i1 @include.relative(%Str ~path) {
+	; Require a first byte before checking for absolute paths.
+	&try icmp ne i64 ~path.len, 0
 	; Dependencies must resolve relative to their containing file.
 	&try icmp ne i8 ~path.data[0], '/'
 	; An internal quote would introduce another token.
@@ -142,7 +149,7 @@ define private i1 @include.path(&unpack %Str %line, &ref %Str ~path) {
 }
 
 ; Borrow only the stable owners shared across recursive visits.
-%Inclusion = &type { inputs: ptr(%Inputs), files: ptr(%Sources), items: ptr(%Diagnostics), parts: ptr(%Fragments) }
+%Inclusion = &type { inputs: ptr(%Inputs), files: ptr(%Sources), items: ptr(%Diagnostics), parts: ptr(%Fragments), visited: ptr(%Index), catalogue: i1 }
 
 ; Record the attempted path even when canonicalization failed before opening.
 define private i1 @include.unreadable(ptr %items, %Span ~site, %Str %path) {
@@ -173,7 +180,7 @@ define private i1 @include.join(&ref %Buffer ~name, %Str %directory, %Str %path)
 }
 
 ; Resolve both kinds of request through the same snapshot and alias inventory.
-define private i1 @include.input(&unpack %Inclusion %walk, %Span %site, %Str %directory, %Str %path, &ref i64 ~input) {
+define internal i1 @include.input(&unpack %Inclusion %walk, %Span %site, %Str %directory, %Str %path, &ref i64 ~input) {
 	~name: %Buffer = zeroinitializer
 	; Clean up even when construction stopped after a partial prefix.
 	&if !@include.join(&~name, %directory, %path) {
@@ -217,6 +224,11 @@ define private i1 @include.visit(&unpack %Inclusion %walk, %Span %site, %Str %di
 	~input: i64
 	; A failed read cannot consume a source ID.
 	&try @include.input(%walk, %site, %directory, %path, &~input)
+	&ret @include.descend(%walk, %site, ~input)
+}
+
+; Registration shares locations globally. A separate walk can revisit a file once.
+define internal i1 @include.descend(&unpack %Inclusion %walk, %Span %site, i64 ~input) {
 	%before = %walk.files[].len
 	~id: i32
 	%status = @sources.register(%walk.files, %walk.inputs, ~input, %site, &~id)
@@ -224,8 +236,17 @@ define private i1 @include.visit(&unpack %Inclusion %walk, %Span %site, %Str %di
 	&if icmp ne i32 %status, &File.Ok {
 		&ret @include.unreadable(%walk.items, %site, %walk.inputs[].data[~input].path)
 	}
-	; Only new source registrations descend, including a data-only input's first use.
-	&if icmp eq i64 %walk.files[].len, %before { &ret true }
+	; A fresh ordinary module can use registration itself to detect cycles.
+	&if icmp eq ptr %walk.visited, null {
+		; Previously registered sources already contributed their fragments.
+		&if icmp eq i64 %walk.files[].len, %before { &ret true }
+	} &else {
+		~previous: i64
+		; Mark before recursion even when another walk registered this source.
+		&try @index.insert(%walk.visited, %walk.inputs[].data[~input].path, ~input, &~previous)
+		; Diamonds and cycles contribute one expansion per walk.
+		&if icmp ne i64 ~previous, -1 { &ret true }
+	}
 	%id = zext i32 ~id to i64
 	~range: %Span = zeroinitializer
 	~range.file = ~id
@@ -300,6 +321,10 @@ define private i1 @include.statement(&unpack %Inclusion %walk, &ref %Scanner ~sc
 		&if ~directive { &continue }
 		; Longer extension names have independent meanings.
 		&if @str.equal(%word, &s"&embed") {
+			; Catalogue traversal cannot request executable operands or data files.
+			&if %walk.catalogue {
+				&ret @diagnostics.error(%walk.items, ~token.span, &s"invalid_catalogue_item", &s"embed in catalogue", &s"use external declarations and export mappings")
+			}
 			; Advance the statement through the consumed operand.
 			&try @include.embed(%walk, &~scan, %base, ~token.span)
 			~site.end = ~scan.pos
@@ -358,10 +383,10 @@ define private i1 @include.expand(&unpack %Inclusion %walk, &ref %Scanner ~scan,
 	unreachable
 }
 
-; Compose one root with optional preloaded inputs and fresh source and fragment
+; Compose one root with optional preloaded inputs and shared source and fresh fragment
 ; owners. The caller releases all three on success or failure.
 define internal i1 @include.load(&ref %Inputs ~inputs, &ref %Sources ~files, &ref %Diagnostics ~items, &ref %Fragments ~parts, %Str %root) {
-	~walk: %Inclusion
+	~walk: %Inclusion = zeroinitializer
 	~walk.inputs = &~inputs
 	~walk.files = &~files
 	~walk.items = &~items
@@ -370,5 +395,10 @@ define internal i1 @include.load(&ref %Inputs ~inputs, &ref %Sources ~files, &re
 	&if icmp ne i64 &(@str.find_byte(%root, 0)), -1 {
 		&ret @include.unreadable(&~items, zeroinitializer, %root)
 	}
-	&ret @include.visit(~walk, zeroinitializer, zeroinitializer, %root)
+	~seen: %Index = zeroinitializer
+	; Preloaded catalogue sources have locations but no ordinary fragments yet.
+	&if icmp ne i64 ~files.len, 0 { ~walk.visited = &~seen }
+	%ok = @include.visit(~walk, zeroinitializer, zeroinitializer, %root)
+	@index.destroy(&~seen)
+	&ret %ok
 }
