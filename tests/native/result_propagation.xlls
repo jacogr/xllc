@@ -1,0 +1,125 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Cell = &type { value: i32 }
+
+; Count each evaluation even on failure. The harness also simulates partial output.
+define internal !i32 @produce(&ref i32 ~calls, i1 %ok) {
+	~calls = &(add i32 ~calls, 1)
+	; A negative exit must preserve the caller's existing destination.
+	&if !%ok { &fail }
+	&ret 42
+}
+
+; A successful false payload must never take a failure edge.
+define internal !i1 @flag() {
+	&ret false
+}
+
+; A fallible void can forward a boolean guard.
+define internal !void @check(i1 %ok) {
+	; Failure here must bypass the rest of the caller.
+	&try %ok
+	&ret
+}
+
+; Returning a void call still consumes its status.
+define internal !void @forward(i1 %ok) {
+	&ret &try @check(%ok)
+}
+
+; Keep the receiver's value distinct from the physical status.
+define internal !i32 @cell.read(&ref %Cell ~cell) {
+	&ret ~cell.value
+}
+
+; Each statement, assignment and return has its own continuation.
+define internal !i32 @run(&ref i32 ~calls, &ref %Cell ~cell, i1 %enter, i1 %assign, i1 %finish) {
+	; An early failure must suppress all subsequent calls.
+	&try @forward(%enter)
+	; A discarded false payload tests only the status.
+	&try @flag()
+	%payload = &try @flag()
+	; Detect loading the successful status in place of the boolean value.
+	&if %payload { &fail }
+	~cell.value = &try @produce(&~calls, %assign)
+	~inferred = &try ~cell.read()
+	%named: i32 = &try ~cell.read()
+	; Both bindings must see the committed field.
+	&try icmp eq i32 ~inferred, %named
+	&ret &try @produce(&~calls, %finish)
+}
+
+; A runtime-sized call uses the original layout for both snapshots.
+&generic T
+define internal !T @copy(T ~value, i1 %ok) {
+	; Preserve the input even when the caller uses it as the destination.
+	&if !%ok { &fail }
+	&ret ~value
+}
+
+; Exercise aliasing between the input and existing mutable destination.
+&generic T
+define internal !T @relay(&ref T ~slot, i1 %ok) {
+	~value = &try @copy(~slot, true)
+	~slot = &try @copy(~value, %ok)
+	&ret &try @copy(~slot, true)
+}
+
+; Observe the physical status, each public destination and the call count separately.
+define i32 @main() {
+	%calls = alloca i32
+	%cell = alloca %Cell
+	%out = alloca i32
+	store i32 0, ptr %calls
+	store i32 7, ptr %cell
+	store i32 9, ptr %out
+	%early = call i1 @run(ptr %out, ptr %calls, ptr %cell, i1 false, i1 true, i1 true)
+	; A failed void statement must not execute either producer.
+	br i1 %early, label %bad, label %assign
+assign:
+	%failed = call i1 @run(ptr %out, ptr %calls, ptr %cell, i1 true, i1 false, i1 true)
+	%field = load i32, ptr %cell
+	%kept = icmp eq i32 %field, 7
+	%rejected = xor i1 %failed, true
+	%unchanged = and i1 %kept, %rejected
+	; An assignment on failure would destroy the original field.
+	br i1 %unchanged, label %finish, label %bad
+finish:
+	%late = call i1 @run(ptr %out, ptr %calls, ptr %cell, i1 true, i1 true, i1 false)
+	%committed = load i32, ptr %cell
+	%updated = icmp eq i32 %committed, 42
+	%old = load i32, ptr %out
+	%preserved = icmp eq i32 %old, 9
+	%effects = and i1 %updated, %preserved
+	%negative = xor i1 %late, true
+	%checked = and i1 %effects, %negative
+	; A failed return preserves the outer result without rolling back earlier effects.
+	br i1 %checked, label %success, label %bad
+success:
+	%ok = call i1 @run(ptr %out, ptr %calls, ptr %cell, i1 true, i1 true, i1 true)
+	%n = load i32, ptr %calls
+	%once = icmp eq i32 %n, 5
+	%done = and i1 %ok, %once
+	; Only reached calls count, including both negative exits.
+	br i1 %done, label %generic, label %bad
+generic:
+	store i32 11, ptr %cell
+	%skip = call i1 @relay(ptr %cell, ptr %out, i1 false, i64 4, i64 4)
+	%before = load i32, ptr %cell
+	%still = icmp eq i32 %before, 11
+	%source = load i32, ptr %out
+	%intact = icmp eq i32 %source, 42
+	%both = and i1 %still, %intact
+	%skipped = xor i1 %skip, true
+	%valid = and i1 %both, %skipped
+	; The erased failure must not copy from an unpublished slot.
+	br i1 %valid, label %copy, label %bad
+copy:
+	%copied = call i1 @relay(ptr %cell, ptr %out, i1 true, i64 4, i64 4)
+	%after = load i32, ptr %cell
+	%result = select i1 %copied, i32 %after, i32 1
+	ret i32 %result
+bad:
+	ret i32 1
+}

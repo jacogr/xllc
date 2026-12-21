@@ -82,18 +82,24 @@ define internal i1 @block.test(&ref %FunctionEmitter ~work, %Span %site, %Span ~
 			&ret @diagnostics.error(~work.inputs.diagnostics, ~condition, &s"condition_type_mismatch", &s"condition must have type i1", &s"use an explicit comparison or an i1 value")
 		}
 	}
+	; Negation changes successors without computing an extra boolean.
+	&ret @block.branch(&~work, %site, ~condition, ~value.value, &(select i1 %negate, %Str %no, %Str %yes), &(select i1 %negate, %Str %yes, %Str %no))
+}
+
+; A previously captured call status needs the same edges as a condition.
+define internal i1 @block.branch(&ref %FunctionEmitter ~work, %Span %site, %Span %condition, %Str %value, %Str %yes, %Str %no) {
 	; Branch on the captured result exactly once.
 	&try @section.generated(&~work.body, &s"br i1 ", %site)
 	; Retain the complete operand origin for the branch use.
-	&try @section.generated(&~work.body, ~value.value, ~condition)
+	&try @section.generated(&~work.body, %value, %condition)
 	; Introduce the true successor.
 	&try @section.generated(&~work.body, &s", label %", %site)
-	; Swap only the target names for a negated test.
-	&try @section.generated(&~work.body, &(select i1 %negate, %Str %no, %Str %yes), %site)
+	; Use the success label chosen by the caller.
+	&try @section.generated(&~work.body, %yes, %site)
 	; Introduce the false successor.
 	&try @section.generated(&~work.body, &s", label %", %site)
 	; Keep the untaken destination distinct from the final merge.
-	&try @section.generated(&~work.body, &(select i1 %negate, %Str %yes, %Str %no), %site)
+	&try @section.generated(&~work.body, %no, %site)
 	@block.close(&~work, %site)
 	&ret true
 }

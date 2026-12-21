@@ -81,6 +81,16 @@ define private i1 @control.propagate(&ref %FunctionEmitter ~work, %Span %site, %
 	~parts: %Type.Parts
 	; Trim trivia while retaining the complete condition and its original offsets.
 	&try @type.parts(&~parser, ~range, &~parts)
+	; A standalone call tests its status directly, without reading its payload.
+	&if icmp uge i64 ~parts.len, 2 {
+		%first = @span.bytes(~parser.sources, ~parts.first[0])
+		&unpack %first
+		; Negations, typed operands and instruction wrappers remain boolean tests.
+		&if icmp ne i64 &(@str.find_byte(&s"@~%", %first.data[0])), -1 {
+			~work.propagation = ~parts.span
+			~work.guard = true
+		}
+	}
 	~success: %Str
 	~failure: %Str
 	; Successful evaluation continues in the current lexical region.
@@ -89,6 +99,26 @@ define private i1 @control.propagate(&ref %FunctionEmitter ~work, %Span %site, %
 	&try @name.label(&~work, &~failure)
 	; Materialize exactly once and use the shared negation rule.
 	&try @block.test(&~work, ~op, ~parts.span, ~success, ~failure)
+	&ret @control.resume(&~work, %site, ~op, ~failure, ~success)
+}
+
+; Value propagation splits after the call and before any result read.
+define internal i1 @control.status(&ref %FunctionEmitter ~work, %Span %site, %Str %status) {
+	~success: %Str
+	~failure: %Str
+	; Generate distinct labels even for multiple calls in one lexical region.
+	&try @name.label(&~work, &~success)
+	; The negative edge has no access to the private result slot.
+	&try @name.label(&~work, &~failure)
+	; End the call instruction before consuming the status.
+	&try @section.synthetic(&~work.body, &s"\0A\09")
+	; Only the continuation can publish a result to the original destination.
+	&try @block.branch(&~work, %site, %site, %status, ~success, ~failure)
+	&ret @control.resume(&~work, %site, %site, ~failure, ~success)
+}
+
+; Both boolean guards and fallible calls return false on the negative edge.
+define private i1 @control.resume(&ref %FunctionEmitter ~work, %Span %site, %Span ~op, %Str ~failure, %Str ~success) {
 	; Keep the failure return separate from the successful continuation.
 	&try @block.label(&~work, ~failure, ~op)
 	; A failed condition always returns the same boolean value.

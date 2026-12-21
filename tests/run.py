@@ -3937,6 +3937,67 @@ def native_result_producers():
 			sys.exit(f"native_result_producers: {body}: {error}")
 
 
+def native_result_propagation():
+	"""Check independent outputs, early exits and single evaluation across whole calls."""
+	driver = build / "xllc"
+	path = Path("tests/native/result_propagation.xlls")
+	ir = subprocess.check_output([driver, "expand", path], timeout=15)
+	caller = ir.split(b"define internal i1 @run(", 1)[1].split(b"\n}", 1)[0]
+	slots = re.findall(rb"call i1 @produce\(ptr (%[^,]+),", caller)
+	if len(set(slots)) != 2 or not all(slot + b" = alloca i32" in caller for slot in slots):
+		# Neither the existing field nor the enclosing output is a private call slot.
+		sys.exit(f"native_result_propagation: shared output: {slots}")
+	if path.read_bytes().split(b"define i32 @main()", 1)[1] not in ir:
+		# The native caller is independent of the managed propagation machinery.
+		sys.exit("native_result_propagation: changed raw caller")
+
+	partial = ir
+	for name in (b"produce", b"copy"):
+		# Simulate a foreign callee leaving partial bytes in its hidden result on failure.
+		start = partial.index(b"define internal i1 @" + name + b"(")
+		stop = partial.index(b"\n}", start)
+		failure = partial.index(b"ret i1 false", start, stop)
+		partial = partial[:failure] + b"store i8 -1, ptr %xllc.out.0\n\t" + partial[failure:]
+	output = build / "result-propagation.bc"
+	for program in (ir, partial):
+		# The same sentinels must survive either implementation of the physical ABI.
+		subprocess.run([llvm / "llvm-as", "-o", output], input=program, check=True, timeout=15)
+		if subprocess.run([llvm / "lli", output], timeout=15).returncode != 42:
+			# The fixture also distinguishes successful false, void forwarding and erased copies.
+			sys.exit("native_result_propagation: incorrect publication or call count")
+
+	source = build / "result-propagation-cases.xlls"
+	header = ("declare !i32 @f()\ndeclare !void @g()\ndeclare ?i32 @opt()\n"
+		"declare i32 @regular()\ndeclare !i32 @outer(i32)\ndeclare i1 @cond(i32)\n")
+	for result_type, body, code, site in (
+		("!i32", "&ret &try @opt()", "try_optional", "@opt"),
+		("!void", "&try @opt()\n&ret", "try_optional", "@opt"),
+		("!void", "~n = &try @opt()\n&ret", "try_optional", "@opt"),
+		("i1", "&try @f()\n&ret true", "invalid_try_result", "@f"),
+		("i32", "&ret &try @f()", "invalid_try_result", "@f"),
+		("?i32", "&ret &try @f()", "invalid_try_result", "@f"),
+		("!void", "&ret &try @f()", "try_payload_mismatch", "@f"),
+		("!i32", "&ret &try @g()", "try_payload_mismatch", "@g"),
+		("!void", "%n = &try @g()\n&ret", "try_payload_mismatch", "@g"),
+		("!i32", "&ret &try @regular()", "invalid_try_operand", "@regular"),
+		("!i32", "&ret &try true", "invalid_try_operand", "&try"),
+		("!i32", "&ret &try", "invalid_try_operand", "&try"),
+		("!i32", "&ret &try @outer(@f())", "unchecked_result", "@f"),
+		("!void", "&try @cond(@f())\n&ret", "unchecked_result", "@f"),
+		("!void", "&try !@f()\n&ret", "unchecked_result", "@f"),
+		("!i64", "&ret &try @f()", "return_type_mismatch", "@f()"),
+		("!void", "~n: i64 = &try @f()\n&ret", "storage_type_mismatch", "@f()"),
+		("!void", "%n: i64 = &try @f()\n&ret", "storage_type_mismatch", "@f()"),
+	):
+		# Require a source diagnostic before handing any physical types to LLVM.
+		source.write_text(header + "define " + result_type + " @test() {\n" + body + "\n}\n")
+		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+		error, = report(result, 1)["diagnostics"]
+		if error["code"] != code or selected(source.read_bytes(), error["location"]) != site or not error.get("help"):
+			# Keep the marker or original call site available for correction.
+			sys.exit(f"native_result_propagation: {body}: {error}")
+
+
 def native_indirect():
 	"""Check independent snapshots and hidden outputs for fixed and erased callers."""
 	driver = build / "xllc"
@@ -7203,7 +7264,7 @@ def main():
 			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_indirect, native_receivers, native_input_access, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
+			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_indirect, native_receivers, native_input_access, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
