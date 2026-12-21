@@ -29,7 +29,11 @@
 define internal void @collect.observe(&ref %Context ~ctx, &ref %Head ~head, &ref %Scanner ~scan, %Token %token) {
 	%text = @span.bytes(&~ctx/sources, %token/span)
 	; A namespace is part of the site but its operand still behaves as a global.
-	%byte = select i1 &(icmp ne i64 %token/split, 0), i8 '@', i8 %text/data[0]
+	~byte: i8 = %text/data[0]
+	; Qualified types and literals must not occupy the global name slot.
+	&if icmp ne i64 %token/split, 0 {
+		~byte = ~scan/data[&(add i64 %token/split, &(@scanner.separator(&~scan, %token/split)))]
+	}
 	; Even a body containing only a qualified address needs operand rewriting.
 	&if icmp ne i64 %token/split, 0 { ~head/facts/candidate = true }
 	; A type-prefixed RHS can be the sole extension of an otherwise native body.
@@ -43,13 +47,13 @@ define internal void @collect.observe(&ref %Context ~ctx, &ref %Head ~head, &ref
 		; Inner closes belong to the outer group and cannot end its span.
 		&if icmp ne i64 ~scan/depth, 0 { ret void }
 		; Only a recorded parameter opener can be completed by this close.
-		&if icmp eq i8 %byte, ')' {
+		&if icmp eq i8 ~byte, ')' {
 			%started = icmp ne i64 ~head/parameters/start, 0
 			; Do not extend a complete span over later attribute groups.
 			&if and i1 %started, &(icmp eq i64 ~head/parameters/end, 0) {
 				~head/parameters/end = %token/span/end
 			}
-		} &elif icmp eq i8 %byte, '}' {
+		} &elif icmp eq i8 ~byte, '}' {
 			; Only a final outer brace pair can serve as the body.
 			~head/body/end = %token/span/end
 		}
@@ -70,14 +74,14 @@ define internal void @collect.observe(&ref %Context ~ctx, &ref %Head ~head, &ref
 		ret void
 	}
 	; A top-level function name precedes its parameter group.
-	&if icmp eq i8 %byte, '@' {
+	&if icmp eq i8 ~byte, '@' {
 		; Ignore subsequent global references in header attributes.
 		&if icmp eq i64 ~head/name/end, 0 {
 			~head/qualified = icmp ne i64 %token/split, 0
 			~head/name = %token/span
 			~head/name_unit = ~head/count
 		}
-	} &elif icmp eq i8 %byte, '(' {
+	} &elif icmp eq i8 ~byte, '(' {
 		%named = icmp ne i64 ~head/name_unit, 0
 		%adjacent = icmp eq i64 ~head/count, &(add i64 ~head/name_unit, 1)
 		; Only the first group immediately following the name supplies parameters.
@@ -85,7 +89,7 @@ define internal void @collect.observe(&ref %Context ~ctx, &ref %Head ~head, &ref
 			~head/parameters/file = %token/span/file
 			~head/parameters/start = %token/span/start
 		}
-	} &elif icmp eq i8 %byte, '{' {
+	} &elif icmp eq i8 ~byte, '{' {
 		; A later outer brace supersedes an aggregate return type.
 		~head/body = %token/span
 		; Body candidacy excludes the header, but parameter names still count.
@@ -471,6 +475,69 @@ define internal i1 @collect.retired_link(&ref %Context ~ctx, %Span %site) {
 	&ret @diagnostics.error(&~ctx/diagnostics, %site, &s"retired_link", &s"&link is no longer supported", &s"remove the directive and pass -Ldir -lname or --link-input path to xllc build --emit exe")
 }
 
+; Preserve an ordered list of spans to omit from the original module gaps.
+define private i1 @collect.omit(&ref %Context ~ctx, %Span %site) {
+	~node: ptr(%Omission) = @arena.alloc(&~ctx/arena, 1, &sizeof(%Omission))
+	; Never link an incomplete span.
+	&try icmp ne ptr ~node, null
+	~node[]/site = %site
+	~node[]/next = null
+	; Start the list at the first erased directive.
+	&if icmp eq ptr ~ctx/imports/end, null {
+		~ctx/imports/omitted = ~node
+	} &else {
+		; Later spans follow physical fragment order.
+		~ctx/imports/end[]/next = ~node
+	}
+	~ctx/imports/end = ~node
+	&ret true
+}
+
+; An export changes only the exposed spelling. Resolve its target after discovery.
+define private i1 @collect.export(&ref %Context ~ctx, &ref %Head ~head) {
+	; Validate the complete directive before reading either name.
+	&if icmp eq i64 ~head/count, 4 {
+		%name = @span.bytes(&~ctx/sources, ~head/first[1])
+		%alias = @span.bytes(&~ctx/sources, ~head/first[3])
+		%globals = and i1 &(icmp eq i8 %name/data[0], '@'), &(icmp eq i8 %alias/data[0], '@')
+		%valid = and i1 %globals, &(@str.equal(@span.bytes(&~ctx/sources, ~head/first[2]), &s"as"))
+		; A simple alias can expose even a quoted physical target.
+		&if and i1 %valid, &(@lexical.storage_name(@str.slice(%alias, 1, %alias/len))) {
+			~map: ptr(%ExportMapping) = @arena.alloc(&~ctx/arena, 1, &sizeof(%ExportMapping))
+			; The two original name sites survive every provider view.
+			&try icmp ne ptr ~map, null
+			~map[]/physical = ~head/first[1]
+			~map[]/local = ~head/first[3]
+			~map[]/next = null
+			; Keep mappings in authored order for duplicate diagnostics.
+			&if icmp eq ptr ~ctx/imports/mappings/first, null {
+				~ctx/imports/mappings/first = ~map
+			} &else {
+				; Preserve repeated aliases for validation after lookup.
+				~ctx/imports/mappings/last[]/next = ~map
+			}
+			~ctx/imports/mappings/last = ~map
+			&ret @collect.omit(&~ctx, ~head/full)
+		}
+	}
+	&ret @diagnostics.error(&~ctx/diagnostics, ~head/full, &s"invalid_export", &s"invalid export mapping", &s"use &export @physical as @local")
+}
+
+; Provider prototypes share the ordinary parser without claiming a physical slot.
+define private i1 @collect.deferred(&ref %Context ~ctx, &ref %Head ~head) {
+	~ordinary: %Module = ~ctx/module
+	~ctx/module = ~ctx/imports/deferred
+	%ok = @collect.publish(&~ctx, &~head)
+	~ctx/imports/deferred = ~ctx/module
+	~ctx/module = ~ordinary
+	; Restore the original inventory even after a malformed header.
+	&try %ok
+	~site: %Span = ~head/full
+	; A generic prefix belongs to the deferred signature.
+	&if icmp ne ptr ~head/generics, null { ~site/start = ~head/generics[]/site/start }
+	&ret @collect.omit(&~ctx, ~site)
+}
+
 ; Observe each significant token during the same walk that finds item boundaries.
 define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan) {
 	~token: %Token
@@ -605,6 +672,12 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan) {
 		} &elif @str.equal(%first, &s"&import") {
 			; Imports are registrations and never ordinary declarations.
 			&try @imports.register(&~ctx, ~head/full)
+			; Erase the directive even when the registration introduces no name.
+			&try @collect.omit(&~ctx, ~head/full)
+			&continue
+		} &elif @str.equal(%first, &s"&export") {
+			; An export is a naming directive, never an LLVM declaration.
+			&try @collect.export(&~ctx, &~head)
 			&continue
 		} &elif @str.equal(%first, &s"&generic") {
 			; Bound the parameter list without changing the following header span.
@@ -622,6 +695,23 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan) {
 			&try %valid
 			&continue
 		}
+		; Imported bodies and storage definitions always participate.
+		&if ~ctx/imports/adding {
+			%external = @str.equal(%first, &s"declare")
+			~storage: %Global = zeroinitializer
+			; An explicitly external alias is still a definition.
+			&if ~head/global/assignment { @global.classify(&~storage, &~head/global) }
+			; Only prototypes and classified external storage may be deferred.
+			&if or i1 %external, &(icmp eq i32 ~storage/status, &GlobalStatus::Declaration) {
+				; Keep explicit destroy registrations available to ordinary resolution.
+				&if icmp eq i64 ~head/destroy/end, 0 {
+					; Resolve this prototype against the shared type inventory later.
+					&try @collect.deferred(&~ctx, &~head)
+					&continue
+				}
+			}
+			~ctx/imports/keep = true
+		}
 		; Preserve every occurrence, even if a later resolution pass rejects it.
 		&try @collect.publish(&~ctx, &~head)
 	}
@@ -629,18 +719,37 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan) {
 }
 
 ; Collect once after inclusion, keeping fragment order authoritative across files.
-define internal i1 @module.collect(&ref %Context ~ctx) {
+define internal i1 @module.collect_from(&ref %Context ~ctx, i64 ~i) {
 	; Both declaration collection and later emission reuse discovery sites.
 	&try @literal.requests(&~ctx)
-	~i: i64 = 0
 	; Includes split files only between complete module constructs.
 	&while icmp ult i64 ~i, ~ctx/fragments/len {
 		~scan: %Scanner = @scanner.init(&~ctx/sources, &~ctx/diagnostics, ~ctx/fragments/data[~i])
+		~lastOmitted: ptr(%Omission) = ~ctx/imports/end
+		~ctx/imports/keep = false
 		%ok = @collect.fragment(&~ctx, &~scan)
 		@scanner.destroy(&~scan)
 		; Release the delimiter stack before propagating failure.
 		&try %ok
+		; Header-only imports contribute no surrounding trivia to the output.
+		&if and i1 ~ctx/imports/adding, &(xor i1 ~ctx/imports/keep, true) {
+			~ctx/fragments/data[~i]/end = ~ctx/fragments/data[~i]/start
+			~ctx/imports/end = ~lastOmitted
+			; Drop the omitted spans belonging to this empty fragment.
+			&if icmp eq ptr ~lastOmitted, null {
+				~ctx/imports/omitted = null
+			} &else {
+				; The preceding fragment can still contain omitted directives.
+				~lastOmitted[]/next = null
+			}
+		}
 		~i = add i64 ~i, 1
 	}
 	&ret true
+}
+
+; The first include closure retains every ordinary prototype and all native text.
+define internal i1 @module.collect(&ref %Context ~ctx) {
+	~ctx/imports/root_parts = ~ctx/fragments/len
+	&ret @module.collect_from(&~ctx, 0)
 }

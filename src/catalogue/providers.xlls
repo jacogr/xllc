@@ -1,0 +1,148 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "catalogue.xlls"
+&include "../module/candidates.xlls"
+
+; Resolve deferred signatures after all provider types have been collected.
+define private i1 @providers.index(&ref %Context ~ctx, &ref %Type.Parser ~parser) {
+	~i: i64 = 0
+	; The deferred inventory is frozen before candidates borrow its records.
+	&while icmp ult i64 ~i, ~ctx/imports/deferred/len {
+		&ref ~item: %Decl = &~ctx/imports/deferred/data[~i]
+		; Storage declarations have no callable contract.
+		&if icmp ne ptr ~item/function, null {
+			; Named types come from the shared ordinary inventory.
+			&try @resolve.function(&~parser, &~ctx/module, ~item/function)
+		}
+		; No deferred prototype reserves a physical name here.
+		&try @candidate.provider(&~ctx/module, &~item)
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
+; Duplicate explicit spellings require one physical identity and exact types.
+define internal i1 @providers.same(&ref %Decl ~left, &ref %Decl ~right) {
+	; Repeated registrations of a single occurrence are idempotent.
+	&if icmp eq i64 ~left/candidate, ~right/candidate { &ret true }
+	; Distinct aliases cannot redirect the same spelling to different symbols.
+	&try @str.equal(~left/key, ~right/key)
+	; Only function prototypes can supply multiple independent contracts here.
+	&try icmp eq i32 ~left/kind, &Decl::Function
+	; Never read a global or type record as a signature.
+	&try icmp eq i32 ~right/kind, &Decl::Function
+	; Unmodelled conventions and attributes cannot establish an exact ABI.
+	&try and i1 ~left/function[]/plain_signature, ~right/function[]/plain_signature
+	; Do not discard linkage differences when merging separate declarations.
+	&try @str.equal(~left/function[]/linkage, ~right/function[]/linkage)
+	&ret @resolve.same(~left/function, ~right/function)
+}
+
+; Build a provider-local navigation row borrowing the original candidate.
+define private i1 @providers.add(&ref %Context ~ctx, &ref %Module ~items, &ref %Decl ~source, %Str %key, %Span %site) {
+	%id = ~items/len
+	~prior: i64
+	; A shared definition and prototype must expose the same exact contract.
+	&try @index.insert(&~items/names, %key, %id, &~prior)
+	&if icmp ne i64 ~prior, -1 {
+		&ref ~first: %Decl = &~items/data[~prior]
+		; Retain the first interface only after proving exact compatibility.
+		&if @providers.same(&~first, &~source) { &ret true }
+		&ret @resolve.conflict(&~ctx/diagnostics, %site, ~first/name_span, &s"conflicting_import", &s"conflicting public interfaces", &s"use a single exact interface or distinct physical names")
+	}
+	&ref ~data: ptr = &~items/data
+	; Nothing in the canonical module borrows these movable projection rows.
+	&try @array.reserve(&~data, &~items/cap, %id, 1, &sizeof(%Decl))
+	~items/data[%id] = ~source
+	~items/data[%id]/key = %key
+	~items/data[%id]/name_span = %site
+	~items/len = add i64 %id, 1
+	&ret true
+}
+
+; Expose individual literal names without inventing a spelling for an enum owner.
+define private i1 @providers.literals(&ref %Context ~ctx, &ref %Module ~items, &ref %Decl ~item) {
+	~i: i64 = 0
+	; Each authored member retains its own original name span.
+	&while icmp ult i64 ~i, ~item/literal[]/count {
+		&ref ~symbol: %Symbol = &~ctx/module/symbols/data[&(add i64 ~item/literal[]/first, ~i)]
+		~name: %Str = ~symbol/name
+		; The dotted collision key is not a public enum spelling.
+		&if icmp eq i32 ~item/kind, &Decl::Enum {
+			; Compose the original owner and exact member name.
+			&try @literal.qualify(&~ctx/arena, ~item/name, &s"::", ~symbol/name, &~name)
+		}
+		~key: %Str
+		; Retain the sigil in the common provider lookup table.
+		&try @literal.qualify(&~ctx/arena, &s"&", &s"", ~name, &~key)
+		; The projection still points to the declaring candidate.
+		&try @providers.add(&~ctx, &~items, &~item, ~key, ~symbol/name_span)
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
+; An interface includes only the provider's public include closure.
+define private i1 @providers.publish(&ref %Context ~ctx, &ref %Catalogue ~cat) {
+	~i: i64 = 0
+	; Visit authored candidates, never copies created for LLVM emission.
+	&while icmp ult i64 ~i, ~ctx/module/candidates/len {
+		&ref ~item: %Decl = @candidate.origin(&~ctx/module, ~i)
+		~i = add i64 ~i, 1
+		; Unnamed fragments and implementation directives have no export key.
+		&if or i1 ~item/implementation, &(icmp eq i64 ~item/name/len, 0) { &continue }
+		; Neither imports nor internal linkage confer public eligibility.
+		&if !@visibility.public(&~ctx/visibility, &~item, ~cat/root) { &continue }
+		; Constants and enum members occupy individual rows.
+		&if icmp ne ptr ~item/literal, null {
+			; Preserve symbol-level selection and inspection.
+			&try @providers.literals(&~ctx, &~cat/module, &~item)
+		} &else {
+			; Numbered slots and empty names have no stable public spelling.
+			&if icmp eq i8 ~item/key/data[0], 1 { &continue }
+			; LLVM's empty quoted name also allocates a slot.
+			&if icmp ult i64 ~item/key/len, 2 { &continue }
+			; The physical key stays intact beneath any exposure override.
+			&try @providers.add(&~ctx, &~cat/module, &~item, ~item/key, ~item/name_span)
+		}
+	}
+	&ret @catalogue.exports(&~ctx, &~cat, ~ctx/imports/mappings/first, &~cat/module, true)
+}
+
+; Freeze public interfaces once the entire graph and its ordinary types exist.
+define internal i1 @providers.freeze(&ref %Context ~ctx) {
+	~parser: %Type.Parser = @type.init(&~ctx/sources, &~ctx/diagnostics, &~ctx/arena)
+	%indexed = @providers.index(&~ctx, &~parser)
+	@type.destroy(&~parser)
+	; Release the shared scratch even on a failed signature.
+	&try %indexed
+	; Freeze authored IDs before any output slot is appended.
+	&try @visibility.init(&~ctx/visibility, &~ctx/arena, &~ctx/sources, &~ctx/module)
+	~map: ptr(%ExportMapping) = ~ctx/imports/mappings/first
+	; The command root has no registration unless another file imports it.
+	&while icmp ne ptr ~map, null {
+		; Only a mapping in its include closure needs a temporary root view.
+		&if @bitrows.test(&~ctx/visibility/includes, 0, &(zext i32 ~map[]/physical/file to i64)) {
+			~root: %Catalogue = zeroinitializer
+			%valid = @providers.publish(&~ctx, &~root)
+			@catalogue.destroy(&~root)
+			; Free the projection even on a conflicting override.
+			&try %valid
+			&break
+		}
+		~map = ~map[]/next
+	}
+	~row: ptr(%Registration) = ~ctx/imports/first
+	; Build each canonical root once, in registration order.
+	&while icmp ne ptr ~row, null {
+		&ref ~cat: %Catalogue = ~row[]/provider
+		~row = ~row[]/next
+		; Repeated aliases share the finalized table.
+		&if ~cat/indexed { &continue }
+		; Validate even unused exports.
+		&try @providers.publish(&~ctx, &~cat)
+		~cat/indexed = true
+	}
+	&ret true
+}

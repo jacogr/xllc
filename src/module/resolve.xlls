@@ -48,7 +48,7 @@ define private i1 @resolve.symbols(&ref %Diagnostics ~items, &ref %Symbols ~symb
 
 ; Borrow the computed decimal while retaining the original use-site count span.
 define private i1 @resolve.count(&ref %Type.Parser ~parser, &ref %Module ~module, &ref %Type ~typ) {
-	%word = @span.bytes(~parser/sources, ~typ/sequence[]/count)
+	%word = @lexical.local(@span.bytes(~parser/sources, ~typ/sequence[]/count))
 	%id = @module.find_literal(&~module, @str.slice(%word, 1, %word/len))
 	; Diagnose the use, including a reference from an earlier file.
 	&if icmp eq i64 %id, -1 {
@@ -76,7 +76,7 @@ define private i1 @resolve.application(&ref %Type.Parser ~parser, &ref %Module ~
 	~parts: %Type.Parts
 	; Recover the original base and group spans without splitting quoted names.
 	&try @type.parts(&~parser, ~typ/span, &~parts)
-	~typ/llvm = @span.bytes(~parser/sources, ~parts/first[0])
+	~typ/llvm = @lexical.local(@span.bytes(~parser/sources, ~parts/first[0]))
 	~local: ptr(%LocalAlias) = @alias.local(~parser/aliases, ~parser/arena, ~typ/llvm)
 	; Local aliases already name fully resolved instances, never templates.
 	&if icmp ne ptr ~local, null {
@@ -210,8 +210,10 @@ define internal i1 @resolve.type(&ref %Type.Parser ~parser, &ref %Module ~module
 				~written/end = add i64 ~written/start, ~typ/llvm/len
 				; The original base spelling excludes any type argument group.
 				&if @str.equal(@span.bytes(~parser/sources, ~written), ~typ/llvm) {
+					%selected = @module.selected(&~module, ~written/file, ~typ/llvm)
+					%source = select i1 &(icmp eq i64 %selected, %id), i32 &UsageSource::Selective, i32 &UsageSource::Ordinary
 					; Store only source coordinates and the stable authored ID.
-					&try @usage.record(&~module/usage, ~written, %id, -1, &UsageSource::Ordinary, -1, false)
+					&try @usage.record(&~module/usage, ~written, %id, -1, %source, -1, false)
 				}
 			}
 		}
@@ -276,7 +278,7 @@ define private i1 @resolve.signature(&ref %Type.Parser ~parser, &ref %Module ~mo
 }
 
 ; The expected pointers installed during collection already target final storage.
-define private i1 @resolve.function(&ref %Type.Parser ~parser, &ref %Module ~module, &ref %Function ~fn) {
+define internal i1 @resolve.function(&ref %Type.Parser ~parser, &ref %Module ~module, &ref %Function ~fn) {
 	~parser/generics = ~fn/generics
 	; Resolve table identities before comparing repeated prototypes.
 	&if icmp ne ptr ~fn/generics, null {
@@ -571,6 +573,15 @@ define private i1 @resolve.declaration(&ref %Type.Parser ~parser, &ref %Module ~
 			&ret @resolve.conflict(~parser/diagnostics, ~item/name_span, ~prior/name_span,
 				&s"conflicting_global_and_function", &s"conflicting global and function", &s"choose a distinct function name")
 		}
+		; Retained storage from distinct sources must have one physical owner.
+		&if icmp eq i32 ~item/kind, &Decl::Global {
+			%both = and i1 &(icmp eq i32 ~item/global[]/status, &GlobalStatus::Definition), &(icmp eq i32 ~prior/global[]/status, &GlobalStatus::Definition)
+			; Preserve LLVM validation of duplicates within a raw source.
+			&if and i1 %both, &(icmp ne i32 ~item/full/file, ~prior/full/file) {
+				&ret @resolve.conflict(~parser/diagnostics, ~item/name_span, ~prior/name_span,
+					&s"duplicate_global_definition", &s"duplicate global definition", &s"choose distinct physical LLVM names")
+			}
+		}
 		; LLVM validates purely native definitions, including opaque layouts.
 		&if icmp eq i32 ~item/kind, &Decl::Type {
 			; Two untouched native definitions require no managed field resolution.
@@ -635,6 +646,11 @@ define private i1 @resolve.declaration(&ref %Type.Parser ~parser, &ref %Module ~
 		&if icmp ne ptr ~body, null {
 			%headers = or i1 ~body[]/header_rewrite, ~fn/header_rewrite
 			%extensions = or i1 ~body[]/body_candidate, ~fn/body_candidate
+			; Distinct files cannot contribute two implementations of one symbol.
+			&if icmp ne i32 ~item/full/file, ~module/data[~body[]/decl]/full/file {
+				&ret @resolve.conflict(~parser/diagnostics, ~item/name_span, ~module/data[~body[]/decl]/name_span,
+					&s"duplicate_function_definition", &s"duplicate function definition", &s"choose distinct physical LLVM names")
+			}
 			; Fully native definition validity remains LLVM's responsibility.
 			&if or i1 %headers, %extensions {
 				&ret @resolve.conflict(~parser/diagnostics, ~item/name_span, ~module/data[~body[]/decl]/name_span,

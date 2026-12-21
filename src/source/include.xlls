@@ -333,8 +333,8 @@ define private i1 @include.statement(%Inclusion %walk, &ref %Scanner ~scan, %Str
 		&if ~directive { &continue }
 		; Longer extension names have independent meanings.
 		&if @str.equal(%word, &s"&embed") {
-			; Catalogue traversal cannot request executable operands or data files.
-			&if %walk/catalogue {
+			; Only a standalone binding probe lacks a module for embed operands.
+			&if and i1 %walk/catalogue, &(icmp ne ptr %walk/visited, null) {
 				&ret @diagnostics.error(%walk/items, ~token/span, &s"invalid_catalogue_item", &s"embed in catalogue", &s"use external declarations and export mappings")
 			}
 			; Advance the statement through the consumed operand.

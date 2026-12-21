@@ -137,14 +137,16 @@ When imports are present, `imports` lists registrations in include-expanded orde
 
 Namespace registrations have a case-sensitive `namespace` and a `namespace_range` covering just the alias. Explicit lists have a `selection_range` covering both braces and their contents. Their `selections` array keeps each authored `name` with its sigil and its own byte `range` in source order, including duplicates. An empty list has `selections: []` and retains its import edge. Text inspection prints the original directive, including multiline lists.
 
-`available_count` counts all exports in that provider. `symbols` lists only selected exposed names, without sigils, once each in first-use order. An address counts as a use. A registration with no uses has empty `symbols` and `bindings` arrays. Every compatible contributor to a merged namespace gets credit for its own selections.
+`available_count` counts all exports in that provider. `symbols` and the parallel `bindings` array track namespace uses alone, once per exposed name in first-use order. An address counts as a use. Each compatible contributor to a merged namespace gets credit. Function and storage names omit the leading `@`. Types and literals keep their sigils, including the owner in `&Code::Two`.
 
-The parallel `bindings` array provides navigation for each selected name. All source indices refer to `sources` and all ranges use the original file's bytes.
+Explicit lists record names under `selections` and leave `symbols` and `bindings` empty. Run `inspect --usage` to find actual unqualified uses of selected names under `selective`. An unused selection can activate an external declaration without creating a usage row.
+
+All source indices refer to `sources` and all ranges use the original file's bytes.
 
 | Fields | Meaning |
 |---|---|
 | `name`, `first_use_range` | Exposed component and complete qualified reference within the registration's source |
-| `physical`, `source`, `name_range` | Original LLVM spelling and name location in this provider's declaration fragment |
+| `physical`, `source`, `name_range` | Physical spelling and name location in the provider, including a member’s own location |
 | `export_source`, `export_range` | Explicit mapping's exposed operand, omitted for a default export |
 | `target_source`, `target_range` | Source and name range of the selected entry in `declarations`, including a compatible explicit declaration or definition |
 

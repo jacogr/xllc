@@ -16,15 +16,16 @@
 ; Build one immutable lookup table for both named and direct embed operands.
 define internal i1 @literal.requests(&ref %Context ~ctx) {
 	&ref ~uses: %Embeds = &~ctx/inputs/embeds
-	; Source-only modules need no key storage.
-	&if icmp eq i64 ~uses/len, 0 { &ret true }
-	~keys: ptr(%SiteKey) = @arena.alloc(&~ctx/arena, ~uses/len, &sizeof(%SiteKey))
+	%first = ~ctx/module/requests/len
+	; An imported closure without new embeds needs no additional key storage.
+	&if icmp eq i64 ~uses/len, %first { &ret true }
+	~keys: ptr(%SiteKey) = @arena.alloc(&~ctx/arena, &(sub i64 ~uses/len, %first), &sizeof(%SiteKey))
 	; The module index borrows keys until the context releases its arena.
 	&try icmp ne ptr ~keys, null
-	~i: i64 = 0
+	~i: i64 = %first
 	; Index every request once regardless of declaration or evaluation order.
 	&while icmp ult i64 ~i, ~uses/len {
-		%key = @module.site_key(&~keys[~i], ~uses/data[~i]/site)
+		%key = @module.site_key(&~keys[&(sub i64 ~i, %first)], ~uses/data[~i]/site)
 		~previous: i64
 		; Do not collect declarations against a partial request table.
 		&try @index.insert(&~ctx/module/requests, %key, ~i, &~previous)
@@ -43,8 +44,8 @@ define internal i64 @literal.request(&ref %Module ~module, %Span %site) {
 define private i1 @literal.inline(&ref %Context ~ctx, &ref %ByteLiteral ~bytes, %Str %word) {
 	~bytes/input = -1
 	~bytes/terminated = icmp ne i8 %word/data[1], 's'
-	; Inline identities follow all file-backed slots, including data-only files.
-	&try @array.add(~ctx/inputs/len, ~ctx/module/inline_count, &~bytes/slot)
+	; Keep a relative slot until discovery has loaded every imported input.
+	~bytes/slot = ~ctx/module/inline_count
 	~ctx/module/inline_count = add i64 ~ctx/module/inline_count, 1
 	~pos: i64 = select i1 &(icmp eq i8 %word/data[1], '"'), i64 2, i64 3
 	%end = sub i64 %word/len, 1
@@ -343,7 +344,7 @@ define internal i1 @literal.constant(&ref %Arena ~arena, %Str %value, &ref %Str 
 }
 
 ; Concatenate each accepted spelling in storage that survives scanner cleanup.
-define private i1 @literal.qualify(&ref %Arena ~arena, %Str %owner, %Str %separator, %Str %name, &ref %Str ~key) {
+define internal i1 @literal.qualify(&ref %Arena ~arena, %Str %owner, %Str %separator, %Str %name, &ref %Str ~key) {
 	~len: i64
 	; Include the separator in checked size arithmetic.
 	&try @array.add(%owner/len, %separator/len, &~len)

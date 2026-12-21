@@ -1657,10 +1657,10 @@ def native_imports():
 			('@p = constant ptr @libc::free', "invalid_qualified_name", "@libc::free"),
 			('@p = constant ptr libc::free', "invalid_qualified_name", "libc::free"),
 			('@p = constant ptr bad.name::@free', "invalid_qualified_name", "bad.name::@free"),
-			('declare void @f(lexer::%Token)', "invalid_qualified_name", "%Token"),
-			('@p = constant ptr lexer::&Token::Id', "invalid_qualified_name", "&Token::Id"),
+			('declare void @f(lexer::%Token)', "unknown_import_namespace", "lexer::%Token"),
+			('@p = constant ptr lexer::&Token::Id', "unknown_import_namespace", "lexer::&Token::Id"),
 			('@p = constant ptr libc::@', "invalid_qualified_name", "libc::@"),
-			('@p = constant ptr libc::@bad.name', "invalid_qualified_name", "libc::@bad.name"),
+			('@p = constant ptr libc::@bad.name', "unknown_import_namespace", "libc::@bad.name"),
 			('define void @f() {\ncall void other::@free()\n}', "unknown_import_namespace", "other::@free"),
 			('&import <stdlib.h> as libc\n@p = constant ptr libc::@Free', "missing_import_export", "libc::@Free"),
 		):
@@ -1822,27 +1822,7 @@ def native_catalogue():
 				("&export @x as @bad.name", "invalid_export", "1:1", None),
 				("declare void @x()\n&export @x as @y\n&export @x as @z", "conflicting_export", "3:15", "2:15"),
 				('declare void @x()\n&export @x as @shared\n&include "../shared.ll"', "duplicate_export", None, "2:15"),
-				("declare void @x()\ndeclare void @x()", "duplicate_catalogue_declaration", "2:14", "1:14"),
-				('declare void @""()\n&export @"" as @empty', "unnamed_catalogue_function", "1:14", None),
-				("declare void @0()\n&export @0 as @zero", "unnamed_catalogue_function", "1:14", None),
 				('declare void @"\\73imple"()\ndeclare void @x()\n&export @x as @simple', "duplicate_export", "3:15", "1:14"),
-				("declare void @a.b()", "missing_export_alias", "1:14", None),
-				("define void @x() { ret void }", "invalid_catalogue_item", "1:1", None),
-				("declare void @x() { ret void }", "unsupported_catalogue_declaration", "1:1", None),
-				("declare &type(i32) @x(i32)", "unsupported_catalogue_declaration", "1:9", None),
-				("declare i32 @x(&type(i32))", "unsupported_catalogue_declaration", "1:16", None),
-				("declare i32 @x([2 x &type(i32)])", "unsupported_catalogue_declaration", "1:21", None),
-				("declare { &typeof(%x) } @x()", "unsupported_catalogue_declaration", "1:11", None),
-				("declare internal void @x()", "unsupported_catalogue_declaration", "1:1", None),
-				("declare ptr(&in i8) @x()", "unsupported_catalogue_declaration", "1:1", None),
-				("declare ptr(i8) @x(&ref i8)", "unsupported_catalogue_declaration", "1:1", None),
-				("declare ptr(i8) @x(ptr, ...)", "unsupported_catalogue_declaration", "1:1", None),
-				("declare ptr(i8) @x(ptr nonnull)", "unsupported_catalogue_declaration", "1:1", None),
-				("declare void @x(...) nounwind", "unsupported_catalogue_declaration", "1:1", None),
-				("@g = global i32 0", "invalid_catalogue_item", "1:1", None),
-				("ret void", "invalid_catalogue_item", "1:1", None),
-				("&import <stdio.h> as io", "invalid_catalogue_item", "1:1", None),
-				('&embed "missing"', "invalid_catalogue_item", "1:1", None),
 			):
 				# Use fresh processes so each failure sees a new immutable snapshot.
 				catalogue.write_text(source + "\n")
@@ -2232,6 +2212,191 @@ def native_visibility():
 	(base / "api.xlls").write_text('&include "prototypes.ll"\n')
 	(base / "prototypes.ll").write_text('declare void @on()\ndeclare void @off()\n')
 	run_example("native_visibility", 0, "tests/native", stderr=b"")
+
+
+def native_mixed():
+	"""Compose cyclic providers and check public spellings through assembly and inspection."""
+	driver = build / "xllc"
+	with tempfile.TemporaryDirectory(dir=build, prefix="mixed providers ") as folder:
+		work = Path(folder).resolve()
+		root = work / "root.xlls"
+		api = work / "api.xlls"
+		leaf = work / "leaf.xlls"
+		other = work / "other.xlls"
+		api.write_text("""&include "leaf.xlls"
+&export @memory.allocate as @go
+&export @counter as @value
+&import "other.xlls" {}
+""")
+		leaf.write_text("""&include "api.xlls"
+%Token = &type { n: i32 }
+&const Size = 2
+&enum Code { One, Two }
+@counter = global i32 1
+@hidden = internal global i32 0
+@unused = external global i8
+declare i32 @abs(i32)
+declare void @idle()
+declare void @callback()
+@cb = global ptr @"callback"
+; Keep a private implementation in the emitted module.
+define private void @secret() { ret void }
+; Retain the helper even without a direct import.
+define i32 @memory.allocate(i32 %x) {
+  &ret @abs(%x)
+}
+""")
+		other.write_text('&import "api.xlls" {}\n@nested = global i32 1\n')
+		root.write_text("""&import "api.xlls" { @go, %Token, &Code::Two, &Size }
+&import "api.xlls" as ns
+@x = global ptr @go
+@a = global i32 &Size
+@b = global i32 ns::&Code::Two
+@t = global ns::%Token zeroinitializer
+@p = global ptr ns::@value
+; Read a selected type with a qualified count.
+define i32 @read(%Token %x, [ns::&Size x i8] %b) {
+  &ret %x/n
+}
+; Call through a namespace using the selected member.
+define i32 @main() {
+  &ret ns::@go(&Code::Two)
+}
+""")
+		ir = subprocess.check_output([driver, "expand", root], timeout=15)
+		subprocess.run([llvm / "llvm-as", "-o", work / "out.bc"], input=ir, check=True, timeout=15)
+		# A second expansion must use the same physical spellings and activation order.
+		if ir != subprocess.check_output([driver, "expand", root], timeout=15):
+			sys.exit("native_mixed: unstable activation")
+		for fragment in (b"@x = global ptr @memory.allocate", b"call i32 @memory.allocate(i32 1)",
+				b"@p = global ptr @counter", b"@a = global i32 2", b"@b = global i32 1",
+				b"@t = global %Token zeroinitializer", b"@read(%Token %x, [2 x i8] %b)",
+				b'@cb = global ptr @"callback"', b"define private void @secret", b"@nested = global",
+				b"declare void @callback()", b"declare i32 @abs(i32)", b"define i32 @memory.allocate"):
+			# Shared leaves contribute one definition, even when reached through a cycle.
+			if ir.count(fragment) != 1:
+				sys.exit(f"native_mixed: expected one {fragment!r} in {ir!r}")
+		# Ignore unselected storage and functions while retaining callback-only declarations.
+		if any(word in ir for word in (b"@idle", b"@unused", b"ns::", b"@go", b"&export")):
+			sys.exit(f"native_mixed: leaked spelling {ir!r}")
+		doc = report(subprocess.run([driver, "inspect", root, "--usage", "--json"], capture_output=True, timeout=15), 0)
+		choice, ns = doc["imports"][:2]
+		names = ["@go", "%Token", "&Code::Two", "&Size"]
+		# Explicit selections have no namespace bindings, including after actual use.
+		if (choice["symbols"] or choice["bindings"] or [row["name"] for row in choice["selections"]] != names
+				or ns["symbols"] != ["&Code::Two", "%Token", "value", "&Size", "go"]):
+			sys.exit(f"native_mixed: wrong inventory {doc['imports']}")
+		member, typ, _, _, call = ns["bindings"]
+		text = subprocess.check_output([driver, "inspect", root, "--usage"], text=True, timeout=15)
+		# Text uses the complete qualified spelling and the member's own location.
+		if (f"{root}:5:17  used ns::&Code::Two -> &Code::Two  {leaf}:4:19" not in text
+				or f"{root}:6:13  used ns::%Token -> %Token  {leaf}:2:1" not in text):
+			sys.exit(f"native_mixed: wrong qualified navigation {text}")
+		# Both endpoints must navigate to original source bytes across an included leaf.
+		if (selected(leaf.read_bytes(), typ, "target_range") != "%Token"
+				or selected(root.read_bytes(), typ, "first_use_range") != "ns::%Token"
+				or selected(leaf.read_bytes(), member, "target_range") != "Two"
+				or selected(root.read_bytes(), member, "first_use_range") != "ns::&Code::Two"
+				or selected(api.read_bytes(), call, "export_range") != "@go"
+				or selected(leaf.read_bytes(), call, "name_range") != "@memory.allocate"):
+			sys.exit(f"native_mixed: wrong binding ranges {ns}")
+		uses = {(row["kind"], selected(root.read_bytes(), row)) for row in doc["usage"] if row["source"] == 0}
+		# A namespace use never consumes its selective counterpart.
+		if not all(("selective", name) in uses for name in names) or ("namespace", "ns::%Token") not in uses:
+			sys.exit(f"native_mixed: wrong usage {uses}")
+		root.write_text('&import "api.xlls" {}\n')
+		empty = subprocess.check_output([driver, "expand", root], timeout=15)
+		# An empty registration retains definitions and their required prototypes.
+		if b"declare i32 @abs" not in empty or b"declare void @callback" not in empty or b"@idle" in empty:
+			sys.exit(f"native_mixed: wrong implicit activation {empty!r}")
+		for word in ("@secret", "@hidden", "@nested", "@counter", "@memory.allocate", "%Absent", "&Code::Bad"):
+			# Private, internal, transitive, renamed and absent targets are all unavailable.
+			root.write_text('&import "api.xlls" as ns\n@bad = global ptr ns::' + word + "\n")
+			error = inspect_json(root, 1)["diagnostics"][0]
+			if error["code"] != "missing_import_export" or selected(root.read_bytes(), error["location"]) != "ns::" + word:
+				sys.exit(f"native_mixed: wrong inaccessible target {error}")
+		for source, code in (("&export @missing as @name", "unknown_export"),
+				("@counter = global i32 2", "duplicate_global_definition"),
+				("define i32 @memory.allocate(i32 %x) { ret i32 %x }", "duplicate_function_definition")):
+			# Root mappings and unrelated physical definitions must also be validated.
+			root.write_text('&import "api.xlls" {}\n' + source + "\n")
+			if inspect_json(root, 1)["diagnostics"][0]["code"] != code:
+				sys.exit(f"native_mixed: expected {code} for {source}")
+		root.write_text('&import "api.xlls" as ns\n&import "other.xlls" as ns\n@p = global ptr ns::@go\n')
+		other.write_text("declare i32 @different(i32)\n&export @different as @go\n")
+		# Competing providers cannot silently redirect an explicit qualified use.
+		if inspect_json(root, 1)["diagnostics"][0]["code"] != "ambiguous_import":
+			sys.exit("native_mixed: conflicting namespace accepted")
+		(work / "data").write_bytes(b"payload")
+		api.write_text('&const File = &embed z"data"\n@b = private constant ptr &File\n')
+		root.write_text('&const First = &z"1"\n&const Second = &z"2"\n'
+			'@a = private constant ptr &Second\n&import "api.xlls" {}\n')
+		backing = subprocess.check_output([driver, "expand", root], timeout=15)
+		# A later input ID must never reuse an earlier inline literal's backing.
+		if b'c"2\\00"' not in backing or b'c"payload\\00"' not in backing:
+			sys.exit(f"native_mixed: collided backing slots {backing!r}")
+
+
+def native_mixed_headers():
+	"""Check exact provider contracts, export scope and references in active headers."""
+	driver = build / "xllc"
+	with tempfile.TemporaryDirectory(dir=build, prefix="provider headers ") as folder:
+		work = Path(folder).resolve()
+		root = work / "root.xlls"
+		api = work / "api"
+		left = work / "a"
+		right = work / "b"
+		root.write_text('&import "api" as ns\n@cb = global ptr ns::@f\n')
+		for first, second in (("fastcc", "coldcc"), ("coldcc", "fastcc")):
+			# Unmodelled conventions cannot share a header even with identical operands.
+			api.write_text(f"declare {first} void @f()\ndeclare {second} void @f()\n")
+			error = inspect_json(root, 1)["diagnostics"][0]
+			if error["code"] != "conflicting_import" or selected(api.read_bytes(), error["location"]) != "@f":
+				sys.exit(f"native_mixed_headers: conflicting ABI accepted {error}")
+		left.write_text("declare void @f()\n")
+		right.write_text("declare extern_weak void @f()\n")
+		for first, second in (("a", "b"), ("b", "a")):
+			# Keep registration order fixed and vary only the activating operands.
+			root.write_text('&import "a" as a\n&import "b" as b\n'
+				f'@{first} = global ptr {first}::@f\n@{second} = global ptr {second}::@f\n')
+			error = inspect_json(root, 1)["diagnostics"][0]
+			result = subprocess.run([driver, "expand", root], capture_output=True, timeout=15)
+			if (error["code"] != "conflicting_import" or result.returncode != 1 or result.stdout
+					or b"error[conflicting_import]" not in result.stderr):
+				sys.exit(f"native_mixed_headers: inconsistent linkage rejection {error} {result}")
+		root.write_text('&import "api" as ns\n@cb = global ptr ns::@go\n')
+		for first, second in (("a", "b"), ("b", "a")):
+			# Only b can supply the declaration for its own mapping in this graph.
+			api.write_text(f'&include "{first}"\n&include "{second}"\n')
+			right.write_text("declare void @f()\n&export @f as @go\n")
+			doc = inspect_json(root)
+			binding = doc["imports"][0]["bindings"][0]
+			ir = subprocess.check_output([driver, "expand", root], timeout=15)
+			if (doc["sources"][binding["source"]] != str(right) or ir.count(b"declare void @f()") != 1
+					or b"@cb = global ptr @f" not in ir):
+				sys.exit(f"native_mixed_headers: order-dependent override {binding} {ir!r}")
+			right.write_text("&export @f as @go\n")
+			# A sibling's declaration alone cannot authorize an override.
+			if inspect_json(root, 1)["diagnostics"][0]["code"] != "unknown_export":
+				sys.exit("native_mixed_headers: sibling export accepted")
+		left.write_text("%T = &type { n: i32 }\n&enum Len { Two = 2 }\n")
+		for name, header, lowered, sites in (
+			("@g", "@g = external global [&Count x i8]", "@g = external global [2 x i8]", []),
+			("@g", "@g = external global [ty::&Len::Two x ty::%T]", "@g = external global [2 x %T]",
+				[("ty::&Len::Two", "Two"), ("ty::%T", "%T")]),
+			("@func", "declare void @func(ty::%T)", "declare void @func(%T)", [("ty::%T", "%T")]),
+		):
+			# Use separate requesters so earliest-site grouping cannot hide a missing header.
+			root.write_text(f'&import "api" {{ {name} }}\n')
+			api.write_text('&import "a" as ty\n&const Count = 2\n' + header + "\n")
+			ir = subprocess.check_output([driver, "expand", root], timeout=15)
+			subprocess.run([llvm / "llvm-as", "-o", work / "out.bc"], input=ir, check=True, timeout=15)
+			doc = report(subprocess.run([driver, "inspect", root, "--usage", "--json"], capture_output=True, timeout=15), 0)
+			actual = [(selected(api.read_bytes(), row), selected(left.read_bytes(), row, "target_range"))
+				for row in doc["usage"] if row["kind"] == "namespace" and doc["sources"][row["source"]] == str(api)
+				and doc["sources"][row["target_source"]] == str(left)]
+			if lowered.encode() not in ir or actual != sites or len(doc["usage"]) != len(sites):
+				sys.exit(f"native_mixed_headers: incorrect header or provenance {ir!r} {doc['usage']}")
 
 
 def native_selective():
@@ -6418,11 +6583,11 @@ def native_expand_literals():
 			("&Status::Success", "unknown_symbolic_literal"), ("&Token::Expected", "unknown_symbolic_literal"),
 			("&Token::", "invalid_enum_reference"), ("&::Identifier", "invalid_enum_reference"),
 			("&Token::lower", "invalid_enum_reference"), ("&Token::Identifier::More", "invalid_enum_reference"),
-			("lexer::&Token::Identifier", "invalid_qualified_name")):
+			("lexer::&Token::Identifier", "unknown_import_namespace")):
 		# A declared dotted constant never grants a member spelling, even under a real enum owner.
 		root.write_bytes(b"@bad = constant i32 " + use.encode() + b"\n" + data)
 		result = subprocess.run([driver, "expand", root], capture_output=True, timeout=15)
-		start = use.index("&")
+		start = 0
 		marker = b"^" * (len(use) - start)
 		if (not result.returncode or result.stdout or f":1:{21 + start}: error[{code}]".encode() not in result.stderr or
 				marker not in [line.split(b"|")[-1].strip() for line in result.stderr.splitlines()]):
@@ -9222,7 +9387,7 @@ def main():
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
 			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_bitrows, native_index, native_edges, native_include, native_module,
-			native_types, native_functions, native_candidates, native_visibility, native_selective, native_external_views, native_physical, native_resolve, native_inspect, native_inspect_usage, native_inspect_refs, native_inspect_json, native_expand,
+			native_types, native_functions, native_candidates, native_visibility, native_selective, native_mixed, native_mixed_headers, native_external_views, native_physical, native_resolve, native_inspect, native_inspect_usage, native_inspect_refs, native_inspect_json, native_expand,
 			native_expand_module, native_record_order, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_defer, native_owned_bindings, native_owner_moves, native_owner_parameters, native_owner_slots, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.

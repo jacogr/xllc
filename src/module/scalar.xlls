@@ -43,6 +43,11 @@
 ; An annotated SSA operand carries its real type. A bare forward use supplies
 ; no evidence and must remain legal even without a definition table entry.
 define internal i1 @value.direct(&ref %FunctionEmitter ~work, %Span %site, %Str %word, &ref %Value ~out) {
+	%local = @lexical.local(%word)
+	; Qualified literals resolve with the original use span for diagnostics.
+	&if icmp eq i8 %local/data[0], '&' {
+		&ret @emit.symbol(&~work/inputs, &~work, false, %site, %local, &~out/value)
+	}
 	~out/value = %word
 	; Both explicit and qualified addresses can have mapped physical names.
 	%candidate = @module.reference(~work/inputs/module, %site, %word)
@@ -80,10 +85,6 @@ define internal i1 @value.direct(&ref %FunctionEmitter ~work, %Span %site, %Str 
 			}
 			~out/origin = ~def[]/origin
 		}
-	}
-	; A compile-time operand has no prerequisite instructions.
-	&if icmp eq i8 %word/data[0], '&' {
-		&ret @emit.symbol(&~work/inputs, &~work, false, %site, %word, &~out/value)
 	}
 	&ret true
 }
@@ -183,7 +184,7 @@ define private i1 @value.expand(&ref %FunctionEmitter ~work, %Span %expr, ptr(%T
 	&try @value.emit(&~work, &~parser, &~parts, %expr, %expected, %dest, &~out)
 	; Established types never change width to match a consumer.
 	&if icmp ne ptr ~out/type, null { &ret true }
-	%first = @span.bytes(~parser/sources, ~parts/first[0])
+	%first = @lexical.local(@span.bytes(~parser/sources, ~parts/first[0]))
 	; Embedded assets alone can span multiple literal units.
 	&if and i1 &(icmp ne i64 ~parts/len, 1), &(xor i1 &(@str.equal(%first, &s"&embed")), true) { &ret true }
 	; Select a width before checking the lowered decimal, including named bytes.
