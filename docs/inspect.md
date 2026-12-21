@@ -136,9 +136,9 @@ Inspection and emission walk the same array. Retain ordered source fragments sep
 
 ### Constants and enums
 
-Index `&const` and `&enum` occurrences in source order. Extend `%Decl` with a nullable pointer to a stable literal declaration record for these kinds. Leave the function and type pointers null. Keep each enum's members in declaration order with their names, spans and computed values. Use the [constant rules](https://github.com/jacogr/xllc/blob/0b4cb4b6c924b74d46f921e78d7276097b581365/docs/language.md#compile-time-constants) for one module-wide lookup table, including forward references from earlier files.
+Index `&const` and `&enum` occurrences in source order. Extend `%Decl` with a nullable pointer to a stable literal declaration record for these kinds. Leave the function and type pointers null. Keep each enum's members in declaration order with their names, spans and computed values. Use the [constant rules](language.md#compile-time-constants) for one module-wide lookup table, including forward references from earlier files.
 
-Resolve interface uses such as `[&Buffer.InitialCapacity x i8]` against the complete table. Preserve the original type spelling and use-site span alongside the resolved count. Leave uses in balanced bodies for expansion. Both inspection formats report constants and enum members with their values and original locations. Test an implicit member following an explicit value and a duplicate qualified key with both locations.
+Resolve interface uses such as `[&Buffer.InitialCapacity x i8]` and `[&Token::Width x i8]` against the complete table. Check declaration ownership when distinguishing an enum member from a standalone dotted constant. Preserve the original type spelling and use-site span alongside the resolved count. Leave uses in balanced bodies for expansion. Both inspection formats report constants and enum members with their values and original locations. Test an implicit member following an explicit value and a duplicate qualified key with both locations.
 
 ## Source type occurrences
 

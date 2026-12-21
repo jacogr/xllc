@@ -58,7 +58,6 @@ define private i1 @origins(&ref %Sources ~files, &ref %Section ~out) {
 		; A synthetic separator has no corresponding source selection.
 		&if icmp ne i32 %kind, &Mapping::Generated { &continue }
 		%source = @span.bytes(&~files, ~site)
-		%source
 		; A shorthand operand retains its argument origin through stack growth.
 		&if @str.equal(%source, &s"27") {
 			%argument = @str.slice(@buffer.view(&~out/bytes), %start, ~end)

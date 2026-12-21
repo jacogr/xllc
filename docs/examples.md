@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Worked examples
 
-Each pair is a complete proposed XLLC module and a hand-written reference expansion. The LLVM blocks can be checked independently today. Names and formatting illustrate one deterministic choice. The comments in the source identify the module. Compare behaviour and generated operations before freezing exact expansion snapshots.
+Each pair is a complete XLLC module and a hand-written reference expansion. The LLVM blocks can be checked independently today. Names and formatting illustrate one deterministic choice. The comments in the source identify the module. Compare behaviour and generated operations before freezing exact expansion snapshots.
 
 ## 1. Scan a slice
 
@@ -229,4 +229,4 @@ lli build/promoted.ll
 echo "$?"
 ```
 
-Expect 2 for the scanner and 42 for the buffer. Inspect the scanner's promoted loop for a phi in place of the position slot. Buffers whose addresses escape need not be promoted. These checks cover the proposed LLVM output. The [plan](implementation.md) adds end-to-end expansion tests when the compiler exists.
+Expect 2 for the scanner and 42 for the buffer. Inspect the scanner's promoted loop for a phi in place of the position slot. Buffers whose addresses escape need not be promoted. To check the XLLC source blocks, save each in turn as `build/example.xlls` and run `build/xllc expand build/example.xlls -o build/example.ll` before the same LLVM checks.

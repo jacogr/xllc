@@ -46,7 +46,6 @@ define private i1 @test.compose(&ref %Context ~ctx, %Str %root) {
 	; Resolve every ID after all recursive descriptor growth has finished.
 	&while icmp ult i64 ~i, ~ctx/fragments/len {
 		%part = @span.bytes(&~ctx/sources, ~ctx/fragments/data[~i])
-		%part
 		; Each small fragment should fit in one write to the test pipe.
 		&try icmp eq i64 &(@write(1, %part/data, %part/len)), %part/len
 		~i = add i64 ~i, 1
