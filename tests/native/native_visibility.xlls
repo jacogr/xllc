@@ -1,0 +1,132 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../src/module/prepare.xlls"
+&include "../../src/module/visibility.xlls"
+
+; Empty graphs have reflexive source rows and no visible name bits.
+define private i1 @test.dimensions(&ref %Arena ~arena) {
+	~view: %Visibility = zeroinitializer
+	~files: %Sources = zeroinitializer
+	~module: %Module = zeroinitializer
+	~files/len = 1
+	; An isolated empty root still reaches itself.
+	&try @visibility.init(&~view, &~arena, &~files, &~module)
+	; The include closure is reflexive without any direct edges.
+	&try @bitrows.test(&~view/includes, 0, 0)
+	; The all-edge closure is also reflexive.
+	&try @bitrows.test(&~view/reachable, 0, 0)
+	; Neither original ID space has a first entry.
+	&try !@visibility.candidate(&~view, 0, 0)
+	; No symbol bit may escape a zero-width row.
+	&try !@visibility.symbol(&~view, 0, 0)
+	~module/candidates/len = &Array.Max
+	~module/symbols/len = 1
+	; The combined width must fail before reading any candidate or symbol.
+	&try !@visibility.init(&~view, &~arena, &~files, &~module)
+	&ret icmp eq i64 ~view/literal_offset, 0
+}
+
+; Resolve file IDs from authored anchors so either sibling can be visited first.
+define private i1 @test.visibility(&ref %Context ~ctx, %Str %path) {
+	; Check dimensions separately from the populated graph.
+	&try @test.dimensions(&~ctx/arena)
+	; Use the production graph, including both active and inactive provider names.
+	&try @module.prepare(&~ctx, %path)
+	&ref ~view: %Visibility = &~ctx/visibility
+	&ref ~module: %Module = &~ctx/module
+	%left = @module.find(&~module, &s"@left")
+	%right = @module.find(&~module, &s"@right")
+	%secret = @module.find(&~module, &s"@secret")
+	%inside = @module.find(&~module, &s"@inside")
+	%local = @module.find(&~module, &s"@local")
+	%shared = @module.find(&~module, &s"@shared")
+	%on = @module.lookup(&~module/names, &s"@on")
+	%off = @module.lookup(&~module/names, &s"@off")
+	%a = ~module/data[%left]/full/file
+	%b = ~module/data[%right]/full/file
+	%leaf = ~module/data[%secret]/full/file
+	%api = ~ctx/imports/first[]/provider[]/root
+	&ref ~header: %Decl = @candidate.origin(&~module, %off)
+	%provider = zext i32 ~header/full/file to i64
+	; Two authored prototypes have only one emitted header.
+	&try icmp eq i64 ~view/literal_offset, &(add i64 ~module/len, 1)
+	; The last inactive candidate is visible at its provider, regardless of activation.
+	&try @visibility.candidate(&~view, %api, %off)
+	; Import plus nested include is reachable from the root.
+	&try @bitrows.test(&~view/reachable, 0, %provider)
+	; The same path cannot be used for ordinary names.
+	&try !@bitrows.test(&~view/includes, 0, %provider)
+	; A sibling cannot reach the other sibling's private dependency.
+	&try !@bitrows.test(&~view/reachable, &(zext i32 %a to i64), %provider)
+	; A qualified use did not grant unqualified visibility.
+	&try !@visibility.candidate(&~view, %b, %on)
+	; The include cycle exposes both directions, including internal linkage.
+	&try @visibility.candidate(&~view, %leaf, %left)
+	; The parent can name an internal function transitively.
+	&try @visibility.candidate(&~view, 0, %inside)
+	; Internal storage follows the same include closure.
+	&try @visibility.candidate(&~view, %a, %shared)
+	; A private function remains available to its own file.
+	&try @visibility.candidate(&~view, %leaf, %secret)
+	; The reverse include cannot leak a private function.
+	&try !@visibility.candidate(&~view, %a, %secret)
+	; A private global also remains local.
+	&try !@visibility.candidate(&~view, 0, %local)
+	; The sibling sees neither the internal global nor the public anchor.
+	&try !@visibility.candidate(&~view, %b, %shared)
+	; A public name still requires an appropriate path.
+	&try !@visibility.candidate(&~view, %b, %left)
+	; A direct registration can select from a provider's included fragment.
+	&try @visibility.select_candidate(&~view, &~module, %b, %api, %off)
+	; Only that registration's requester gained the name.
+	&try @visibility.candidate(&~view, %b, %off)
+	; Including the requester does not inherit its selection.
+	&try !@visibility.candidate(&~view, 0, %off)
+	; A provider's own imports can never become public via a second selection.
+	&try !@visibility.select_candidate(&~view, &~module, %a, %b, %off)
+	; Model resolved selections against an ordinary provider before M8b matching.
+	&try !@visibility.select_candidate(&~view, &~module, %b, %a, %inside)
+	; A private candidate cannot cross the import boundary either.
+	&try !@visibility.select_candidate(&~view, &~module, %b, %a, %secret)
+	; A public candidate is granted by ID.
+	&try @visibility.select_candidate(&~view, &~module, %b, %a, %left)
+	; The exact authored occurrence became visible.
+	&try @visibility.candidate(&~view, %b, %left)
+	%one = @module.find_literal(&~module, &s"Code::One")
+	%two = @module.find_literal(&~module, &s"Code::Two")
+	%constant = @module.find_literal(&~module, &s"Code.Other")
+	; The include closure exposes each member and dotted constant independently.
+	&try @visibility.symbol(&~view, 0, %two)
+	; An ordinary ID cannot read the first literal bit.
+	&try !@visibility.candidate(&~view, 0, ~view/literal_offset)
+	; Out-of-range literals cannot wrap around to a candidate bit.
+	&try !@visibility.select_symbol(&~view, &~module, %b, %a, -1)
+	; A sibling starts without access to the selected member.
+	&try !@visibility.symbol(&~view, %b, %one)
+	; A member from an included file is eligible through its provider.
+	&try @visibility.select_symbol(&~view, &~module, %b, %a, %one)
+	; Repeated selections are idempotent.
+	&try @visibility.select_symbol(&~view, &~module, %b, %a, %one)
+	; An explicit member grant exposes that member alone.
+	&try @visibility.symbol(&~view, %b, %one)
+	; The adjacent member stays invisible.
+	&try !@visibility.symbol(&~view, %b, %two)
+	; The unrelated dotted constant remains visible to the original parent.
+	&try @visibility.symbol(&~view, 0, %constant)
+	&ret xor i1 &(@visibility.symbol(&~view, %b, %constant)), true
+}
+
+; Each ordering owns an independent source table and arena.
+define private i32 @test.order(%Str %path) {
+	~ctx: %Context = zeroinitializer
+	%ok = @test.visibility(&~ctx, %path)
+	&ret @context.finish(&~ctx, &(select i1 %ok, i32 0, i32 1))
+}
+
+; Reverse discovery order without changing any source relationships.
+define i32 @main() {
+	; Distinguish the first ordering in the process status.
+	&if icmp ne i32 &(@test.order(&s"build/visibility/ab.xlls")), 0 { &ret 2 }
+	&ret @test.order(&s"build/visibility/ba.xlls")
+}

@@ -1,0 +1,146 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../lib/bitrows.xlls"
+&include "candidates.xlls"
+
+; The authored candidate count is the fixed base of the literal symbol bits.
+; Neither emitted slots nor physical owners participate in this numbering.
+%Visibility = &type {
+	includes: %BitRows, reachable: %BitRows, visible: %BitRows, literal_offset: i64
+}
+
+; Populate both graphs from active physical directives before closing either.
+define private i1 @visibility.graph(&ref %Visibility ~view, &ref %Sources ~files) {
+	~i: i64 = 0
+	; Repeated directives set the same bits without losing their original sites.
+	&while icmp ult i64 ~i, ~files/edges/len {
+		&ref ~edge: %SourceEdge = &~files/edges/data[~i]
+		%source = zext i32 ~edge/site/file to i64
+		%target = zext i32 ~edge/target to i64
+		; Both kinds of edge bring the target into the dependency graph.
+		&try @bitrows.set(&~view/reachable, %source, %target)
+		; Only includes can contribute names to another source's interface.
+		&if icmp eq i32 ~edge/kind, &SourceEdge::Include {
+			; The directive contributes a direct inclusion before transitive closure.
+			&try @bitrows.set(&~view/includes, %source, %target)
+		}
+		~i = add i64 ~i, 1
+	}
+	; Both closures include self even for an isolated source.
+	&try @bitrows.closure(&~view/includes)
+	&ret @bitrows.closure(&~view/reachable)
+}
+
+; Managed declarations default to public until explicit modifiers are collected.
+define private %Str @visibility.linkage(&ref %Decl ~item) {
+	; Consult the authored signature even when another occurrence owns emission.
+	&if icmp ne ptr ~item/function, null { &ret ~item/function[]/linkage }
+	; Storage has its own native linkage classifier.
+	&if icmp ne ptr ~item/global, null { &ret ~item/global[]/linkage }
+	&ret &s"external"
+}
+
+; Project one authored name through the closed include graph, before selections.
+define private i1 @visibility.project(&ref %Visibility ~view, &ref %Decl ~item, i64 %bit) {
+	%file = zext i32 ~item/full/file to i64
+	; Private declarations stay local, including inside an include cycle.
+	&if @str.equal(@visibility.linkage(&~item), &s"private") {
+		&ret @bitrows.set(&~view/visible, %file, %bit)
+	}
+	~row: i64 = 0
+	; Internal and public names both follow includes transitively.
+	&while icmp ult i64 ~row, ~view/includes/rows {
+		; Reachability through imports alone never grants a spelling.
+		&if @bitrows.test(&~view/includes, ~row, %file) {
+			; Set the original ID independently of other occurrences of its name.
+			&try @bitrows.set(&~view/visible, ~row, %bit)
+		}
+		~row = add i64 ~row, 1
+	}
+	&ret true
+}
+
+; Freeze all dimensions once providers have joined the global candidate index.
+define internal i1 @visibility.init(&ref %Visibility ~out, &ref %Arena ~arena, &ref %Sources ~files, &ref %Module ~module) {
+	~view: %Visibility = zeroinitializer
+	~view/literal_offset = ~module/candidates/len
+	~width: i64
+	; Detect count overflow before allocating any rows.
+	&try @array.add(~view/literal_offset, ~module/symbols/len, &~width)
+	; The two source matrices have the same dimensions but distinct edges.
+	&try @bitrows.init(&~view/includes, &~arena, ~files/len, ~files/len)
+	; Every import also participates in reachability.
+	&try @bitrows.init(&~view/reachable, &~arena, ~files/len, ~files/len)
+	; One flattened row per requester suffices for ordinary lookup.
+	&try @bitrows.init(&~view/visible, &~arena, ~files/len, ~width)
+	; Finish both closures before projecting any names.
+	&try @visibility.graph(&~view, &~files)
+	~id: i64 = 0
+	; Candidate IDs include inactive providers and all repeated prototypes.
+	&while icmp ult i64 ~id, ~view/literal_offset {
+		&ref ~item: %Decl = @candidate.origin(&~module, ~id)
+		; Literal names have their own bits, and unnamed fragments have none.
+		&if and i1 &(icmp eq ptr ~item/literal, null), &(icmp ne i64 ~item/name/len, 0) {
+			; Only a named ordinary occurrence needs its own candidate bit.
+			&try @visibility.project(&~view, &~item, ~id)
+		}
+		~id = add i64 ~id, 1
+	}
+	~id = 0
+	; Each member inherits the declaring source but retains its own identity.
+	&while icmp ult i64 ~id, ~module/symbols/len {
+		%owner = ~module/symbols/data[~id]/decl
+		; The checked total bounds every offset in this loop.
+		&try @visibility.project(&~view, @candidate.origin(&~module, %owner), &(add i64 ~view/literal_offset, ~id))
+		~id = add i64 ~id, 1
+	}
+	~out = ~view
+	&ret true
+}
+
+; A candidate lookup must never spill into the first literal slot.
+define internal i1 @visibility.candidate(&ref %Visibility ~view, i32 %source, i64 %id) {
+	; Include the missing-ID sentinel in the unsigned bounds check.
+	&try icmp ult i64 %id, ~view/literal_offset
+	&ret @bitrows.test(&~view/visible, &(zext i32 %source to i64), %id)
+}
+
+; Keep callers in the original symbol ID space.
+define internal i1 @visibility.symbol(&ref %Visibility ~view, i32 %source, i64 %id) {
+	; Bound the symbol before adding the frozen base.
+	&try icmp ult i64 %id, &(sub i64 ~view/visible/width, ~view/literal_offset)
+	&ret @bitrows.test(&~view/visible, &(zext i32 %source to i64), &(add i64 ~view/literal_offset, %id))
+}
+
+; A matched registration grants one public spelling from the provider's includes.
+define private i1 @visibility.grant(&ref %Visibility ~view, &ref %Decl ~item, i32 %requester, i32 %provider, i64 %bit) {
+	; Never re-export another selection through the provider's visible row.
+	&try @bitrows.test(&~view/includes, &(zext i32 %provider to i64), &(zext i32 ~item/full/file to i64))
+	%linkage = @visibility.linkage(&~item)
+	; File-local declarations cannot cross an import.
+	&if @str.equal(%linkage, &s"private") { &ret false }
+	; Internal declarations may cross includes only.
+	&if @str.equal(%linkage, &s"internal") { &ret false }
+	&ret @bitrows.set(&~view/visible, &(zext i32 %requester to i64), %bit)
+}
+
+; The registration resolver supplies an exact authored occurrence after matching.
+define internal i1 @visibility.select_candidate(&ref %Visibility ~view, &ref %Module ~module, i32 %requester, i32 %provider, i64 %id) {
+	; Reject output-only slots outside the frozen candidate range.
+	&try icmp ult i64 %id, ~view/literal_offset
+	&ref ~item: %Decl = @candidate.origin(&~module, %id)
+	; An enum owner is not a shorthand for selecting its members.
+	&try icmp eq ptr ~item/literal, null
+	; Raw unnamed fragments have no selectable spelling.
+	&try icmp ne i64 ~item/name/len, 0
+	&ret @visibility.grant(&~view, &~item, %requester, %provider, %id)
+}
+
+; Select one constant or enum member without granting any sibling bits.
+define internal i1 @visibility.select_symbol(&ref %Visibility ~view, &ref %Module ~module, i32 %requester, i32 %provider, i64 %id) {
+	; A missing or late symbol must not alias an ordinary declaration.
+	&try icmp ult i64 %id, &(sub i64 ~view/visible/width, ~view/literal_offset)
+	%owner = ~module/symbols/data[%id]/decl
+	&ret @visibility.grant(&~view, @candidate.origin(&~module, %owner), %requester, %provider, &(add i64 ~view/literal_offset, %id))
+}
