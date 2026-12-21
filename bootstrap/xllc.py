@@ -13,7 +13,7 @@ from typing import NamedTuple, Optional
 
 
 # LLVM uses hex escapes for quote bytes, so only a literal matching quote ends text.
-_atom = re.compile(rb""";[^\n]*|\n|(?:[@%]|&[sz]?)?"[^"]*"|'[^']*'|~\w+|\.\w+|[@%&]?[-\w.$]+|\S""")
+_atom = re.compile(rb""";[^\n]*|\n|(?:[@%]|&[sz]?)?"[^"]*"|'[^']*'|~\w+|[./]\w+|&[A-Z][\w.]*::\w+|[@%&]?[-\w.$]+|\S""")
 _pairs = {b"(": b")", b"[": b"]", b"<": b">", b"{": b"}"}
 
 
@@ -664,7 +664,11 @@ def substitute_symbols(source):
 						# Reject expressions instead of silently consuming just the first operand.
 						raise ValueError(f"expected a decimal enum value: {source[member]!r}")
 					number = int(source[entry[2]])
-				register(name + b"." + source[entry[0]], str(number).encode())
+				# Keep the old collision checks and expose only enum members through ::.
+				member = source[entry[0]]
+				value = str(number).encode()
+				register(name + b"." + member, value)
+				symbols[name + b"::" + member] = value
 				number += 1
 		output.append(source[cursor:first.start])
 		output.append(_atom.sub(erase, source[first.start:last.stop]))
@@ -709,12 +713,12 @@ def constants(text, literals, types, layouts=None):
 	return b"".join(output)
 
 
-def indexed(text):
-	"""Only brackets attached to an SSA name begin a storage operand."""
+def ssa_path(text):
+	"""Keep dotted LLVM names intact until an attached index or field."""
 	if not text.startswith(b"%"):
 		# Mutable paths are already recognizable by their sigil.
 		return False
-	return text[_atom.match(text).end():].startswith(b"[")
+	return text[_atom.match(text).end():].startswith((b"[", b"/"))
 
 
 def bare_call(text):
@@ -738,11 +742,11 @@ def bare_call(text):
 			return text[parts[0]], group, explicit
 		return None
 	for part in parts[1:]:
-		# Only storage steps can precede the final operation.
+		# Both legacy and slash paths end before the dotted operation.
 		if text[part].startswith(b"("):
 			# A prior call has no addressable receiver path.
 			raise ValueError("chained receiver calls are unsupported")
-		if not text[part].startswith((b".", b"[")):
+		if not text[part].startswith((b".", b"/", b"[")):
 			# Exclude whole assignments and native instruction operands.
 			return None
 	if re.search(rb"\.\w+$", text[parts[-1]]):
@@ -918,10 +922,11 @@ class Function:
 			return b"i64 " + self.emit(b"mul i64 " + value + b", " + stride)
 		return width + b" " + value
 
-	def resolve(self, path, dest=None, inspect=False):
-		"""Traverse storage in order, loading intermediate pointers but never the target."""
+	def resolve(self, path, dest=None, inspect=False, read=False):
+		"""Resolve a typed path to an address or read its value without spilling SSA roots."""
 		parts = pieces(path, 0, len(path))
 		root = path[parts[0]]
+		steps = parts[1:]
 		if root.startswith(b"~"):
 			# A mutable name already denotes an address, including a reference base.
 			if root not in self.storage:
@@ -929,13 +934,39 @@ class Function:
 				raise ValueError(f"unknown storage {root!r}")
 			info, address = self.storage[root]
 		else:
-			# The first index consumes the SSA pointer value directly.
+			# Collapse the value prefix before entering the addressable part of the path.
 			info, address = self.ssa[root], root
-		for i, part in enumerate(parts[1:], 1):
+			ordinals = []
+			for part in steps:
+				# The first index must consume a pointer, never the address of a register.
+				if not path[part].startswith(b"/"):
+					# Leave this step and the remaining suffix to ordinary storage lowering.
+					break
+				field = self.fields[info.llvm][path[part][1:]]
+				ordinals.append(str(field["index"]).encode())
+				info = self.types.field_type(info, field["type"])
+			if ordinals:
+				# The suffix starts at an already materialized pointer, just like %p[].
+				steps = steps[len(ordinals):]
+				complete = not steps
+				if complete and not read:
+					# An SSA projection has no writable storage or implicit address.
+					raise ValueError("cannot address an SSA field")
+				if not complete and info.kind != "pointer":
+					# Array values would require a spill for dynamic indexing.
+					raise ValueError("expected a pointer field before indexing")
+				if not inspect:
+					# One extraction covers the entire prefix and each use gets its own result.
+					line = b"extractvalue " + self.ssa[root].llvm + b" " + root + b", " + b", ".join(ordinals)
+					address = self.emit(line, dest if complete else None, info)
+				if complete:
+					# A scalar or aggregate projection already is the requested value.
+					return info, address
+		for i, part in enumerate(steps, 1):
 			# Each step selects the next object using LLVM's own layout.
 			step = path[part]
 			base = info.llvm
-			if step.startswith(b"."):
+			if step.startswith((b".", b"/")):
 				# Field selection requires a struct address and a constant ordinal.
 				if info.source in self.layouts:
 					# Runtime layout pairs do not describe fields.
@@ -972,10 +1003,13 @@ class Function:
 				# Field lookup needs no address computation during discovery.
 				continue
 			target = None
-			if i == len(parts) - 1:
+			if not read and i == len(steps):
 				# A named address can use the last GEP directly.
 				target = dest
 			address = self.emit(b"getelementptr " + base + b", ptr " + address + b", " + indices, target)
+		if read and not inspect:
+			# Only the final load can take an explicit value destination.
+			return info, self.load((info, address), dest)
 		return info, address
 
 	def address(self, path, dest):
@@ -1000,7 +1034,7 @@ class Function:
 		if info.source not in self.layouts:
 			# Fixed values still materialize the RHS before an ordinary store.
 			return self.store(slot, self.materialize(rhs, expected=info))
-		if not (rhs.startswith(b"~") or indexed(rhs)):
+		if not (rhs.startswith(b"~") or ssa_path(rhs)):
 			# An erased initializer needs existing typed storage.
 			raise ValueError("expected an erased storage source")
 		source, origin = self.resolve(rhs)
@@ -1047,9 +1081,9 @@ class Function:
 			# An address preserves the selected object's entire pointer depth.
 			info, _ = self.resolve(text[1:], inspect=True)
 			return self.types.address_type(info), None
-		if text.startswith(b"~") or indexed(text):
-			# A storage read has the selected type without emitting its load.
-			info, _ = self.resolve(text, inspect=True)
+		if text.startswith(b"~") or ssa_path(text):
+			# Discover the selected type without emitting a load or extraction.
+			info, _ = self.resolve(text, inspect=True, read=True)
 			return info, None
 		if text.startswith((b"&sizeof", b"&alignof")):
 			# Both forwarded and concrete layout queries produce i64.
@@ -1083,7 +1117,7 @@ class Function:
 		formal = first["type"]
 		if first["mode"] == b"&ref" and actual.kind != "pointer":
 			# Borrow only stable storage, never a temporary copy of an SSA aggregate.
-			if not (value.startswith(b"~") or indexed(value)):
+			if not (value.startswith(b"~") or ssa_path(value)):
 				# A writable reference must reach the original object.
 				raise ValueError(f"receiver requires storage for {name!r}")
 			value = b"&" + value
@@ -1253,9 +1287,9 @@ class Function:
 		if text.startswith((b"'", b'&"', b'&s"', b'&z"', b"&sizeof", b"&alignof")):
 			# Initializers and returns can use constants directly.
 			return constants(text, self.literals, self.types, self.layouts)
-		if text.startswith(b"~") or indexed(text):
-			# Load only after resolving the complete path.
-			return self.load(self.resolve(text), dest)
+		if text.startswith(b"~") or ssa_path(text):
+			# Use the requested name for the final load or SSA extraction.
+			return self.resolve(text, dest, read=True)[1]
 		if text.startswith((b"&~", b"&%")):
 			# Address operands stop before the final read.
 			return self.address(text[1:], dest)
@@ -1297,14 +1331,14 @@ class Function:
 				# Nested instructions materialize immediately before their consumer.
 				end = parts[i + 1].stop
 				value = self.materialize(text[span.start:end])
-			elif (part.startswith(b"~") or (part.startswith(b"%") and following == b"[")
+			elif (part.startswith(b"~") or (part.startswith(b"%") and following in (b"[", b"/"))
 					or (part == b"&" and following in (b"~", b"%"))):
-				# Only attached suffixes extend a storage path inside raw LLVM.
+				# Only attached suffixes extend a path inside raw LLVM.
 				if part == b"&":
 					# Include the root following the address operator.
 					i += 1
 					end = parts[i].stop
-				while i + 1 < len(parts) and parts[i + 1].start == end and text[end:end + 1] in (b"[", b"."):
+				while i + 1 < len(parts) and parts[i + 1].start == end and text[end:end + 1] in (b"[", b".", b"/"):
 					# Defer all index evaluation to the shared resolver.
 					i += 1
 					end = parts[i].stop
@@ -1401,7 +1435,7 @@ class Function:
 		if not rhs:
 			# Leave unrecognized native statements for the assembler.
 			return self.operands(text)
-		if name.startswith(b"~") or text[parts[1]].startswith(b"["):
+		if name.startswith(b"~") or text[parts[1]].startswith((b"[", b"/")):
 			# Resolve the complete destination before evaluating source indices.
 			slot = self.resolve(text[:parts[equal - 1].stop])
 			return self.assign(slot, rhs, attempt)
@@ -1409,7 +1443,7 @@ class Function:
 			# The successful load itself defines the requested SSA name.
 			self.call(attempt, name, expected=info, propagate=True)
 			return b""
-		if rhs.startswith((b"~", b"&(", b"&~", b"&%", b"&sizeof", b"&alignof")) or indexed(rhs) or bare_call(rhs):
+		if rhs.startswith((b"~", b"&(", b"&~", b"&%", b"&sizeof", b"&alignof")) or ssa_path(rhs) or bare_call(rhs):
 			# Use the requested name directly, retaining any inferred call annotation.
 			self.materialize(rhs, name, info)
 			line = b""
