@@ -203,9 +203,10 @@ define internal i1 @resolve.type(&ref %Type.Parser ~parser, &ref %Module ~module
 		&if icmp ne ptr ~module/usage/arena, null {
 			%id = ~typ/identity[]/decl
 			%outside = icmp ne i32 ~module/data[%id]/full/file, ~typ/span/file
+			%observe = or i1 %outside, &(icmp ne ptr ~module/usage/query/data, null)
 			%width = sub i64 ~typ/span/end, ~typ/span/start
 			; Ignore inferred identities without a complete written constructor.
-			&if and i1 %outside, &(icmp ule i64 ~typ/llvm/len, %width) {
+			&if and i1 %observe, &(icmp ule i64 ~typ/llvm/len, %width) {
 				~written: %Span = ~typ/span
 				~written/end = add i64 ~written/start, ~typ/llvm/len
 				; The original base spelling excludes any type argument group.
@@ -756,6 +757,20 @@ define internal i1 @module.resolve(&ref %Context ~ctx) {
 
 ; Only ordinary declarations participate unconditionally in the physical index.
 define internal i1 @module.interfaces(&ref %Context ~ctx) {
+	; Type occurrences must be observed before interface resolution erases aliases.
+	&ref ~uses: %Usage = &~ctx/module/usage
+	; Functions can wait for the frozen candidate and import inventories.
+	&if icmp ne i64 ~uses/query/len, 0 {
+		; Collected type declarations already have stable ordinary candidate IDs.
+		&if icmp eq i8 ~uses/query/data[0], '%' {
+			%target = @module.find_type(&~ctx/module, ~uses/query)
+			; Leave unknown targets for the shared post-resolution diagnostic.
+			&if icmp ne ptr %target, null {
+				~uses/target = %target[]/decl
+				~uses/arena = &~ctx/arena
+			}
+		}
+	}
 	; Preserve source-order diagnostics before giving definitions precedence.
 	&try @module.contracts(&~ctx)
 	&ret @candidate.ordinary(&~ctx/module)

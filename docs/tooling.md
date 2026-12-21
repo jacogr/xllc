@@ -34,7 +34,7 @@ The [native driver](driver.md) builds verified bitcode, LLVM text, assembly, obj
 | `xllc check input.xlls --json` | Emit a machine-readable diagnostic report and retain the normal exit status |
 | `xllc inspect input.xlls --json` | Emit the declaration inventory with source locations |
 | `xllc inspect input.xlls --usage [--json]` | Resolve bodies and report explicit cross-file uses without running LLVM |
-| `xllc inspect input.xlls --refs @function [--json]` | Find individual function references and enclosing declarations |
+| `xllc inspect input.xlls --refs NAME [--json]` | Find individual function and named type references and enclosing declarations |
 
 Provide `--help` and `--version` on the native driver. Keep stdout suitable for pipelines, send human diagnostics to stderr and return zero only on success. A JSON command writes one JSON document to stdout without progress messages. Preserve source order. See the [inspection JSON schema](#inspection-json). Use the same [diagnostic codes](#diagnostic-codes) in both formats.
 
@@ -110,9 +110,11 @@ Kinds are `direct` for an immediate include, `transitive` for a longer include p
 
 Coverage includes explicit resolved named types, ordinary receiver operations, globals and symbolic literals in collected declarations. Ambiguous native percent names, opaque raw gaps, inferred types, generated adapters and implicit behaviour dependencies are outside this audit. An empty array records no observed explicit uses. Includes may still expose names to other files, and imports can supply behaviour.
 
-### Function references
+### Function and type references
 
 Run `xllc inspect src/xllc.xlls --refs @cli.usage` to see each use of a function, including repeated calls, recursion and uses in its own file. Choose either `--refs NAME` or `--usage`. Add `--json` last for machine output. Both modes resolve bodies without invoking LLVM or a linker.
+
+Run `xllc inspect src/xllc.xlls --refs %Buffer` for explicitly written type names in signatures, fields, nested pointers, generic arguments and local annotations. An alias query follows the written alias identity. Querying the underlying type includes its spelling in the alias declaration. Inferred types, generated lowering and ambiguous native percent tokens are excluded. Each type site has kind `reference` and contributes no callers.
 
 Use a unique authored function name anywhere in the active graph, including private helpers. A selective alias registered in the root takes precedence over an ordinary spelling. A root namespace also works, for example `--refs api::@open`. Distinct authored prototypes can be ambiguous even when they share one LLVM symbol. An unused function succeeds with zero sites.
 
@@ -220,7 +222,7 @@ The following examples identify existing conditions. The source location, attach
 | `missing_return_type` | A function header omits its result type | |
 | `unreadable_source` | The root or an included file cannot be read | `path` (attempted path string) |
 | `ambiguous_reference_target` | Several authored functions match the query | First declaration |
-| `unknown_reference_target` | No function matches the query | |
+| `unknown_reference_target` | No function or type matches the query | |
 | `unknown_named_type` | A source annotation refers to an undeclared type | |
 
 An unreadable root has no source span. Its message starts with `xllc: error[unreadable_source]:`. Usage errors exit with status 2. Source errors exit with status 1.

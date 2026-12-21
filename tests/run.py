@@ -2705,6 +2705,65 @@ def native_resolve():
 			sys.exit(f"native_resolve: unexpected conflict for {second!r}: {result}")
 
 
+def native_inspect_type_refs():
+	"""Check resolved annotation spans independently of native SSA names."""
+	driver = build / "xllc"
+	env = {**os.environ, "PATH": str(build / "no-tools"), "LLVM_BIN": str(build / "no-tools")}
+	with tempfile.TemporaryDirectory(dir=build) as directory:
+		base = Path(directory).resolve()
+		root, leaf = base / "root.xlls", base / "leaf.xlls"
+		leaf.write_bytes(b"%Node = &type { next: ptr(%Node), value: i32 }\n"
+			b"%Alias = &alias %Node\n&generic T\n%Box = &type { value: ptr(T) }\n"
+			b"%Holder = &type { p: ptr(ptr(%Node)), q: %Box(%Node), alias: %Alias }\n")
+		root.write_bytes(b'&include "leaf.xlls"\n%Unused = &type { value: i32 }\n'
+			b'&generic T\ndefine internal void @take(ptr(T) %p) { &ret }\n'
+			b'define ptr(%Node) @sample(ptr(%Node) %arg, ptr(%Alias) %other, i32 %Node) {\n'
+			b'  ~x: ptr(%Node) = %arg\n  ~y: ptr(%Alias) = %other\n  @take<%Node>(%arg)\n'
+			b'  %n = add i32 %Node, 1\n  &ret %arg\n}\n')
+
+		def check(name, expected):
+			"""Compare both projections to exact byte offsets in the original files."""
+			args = [driver, "inspect", root, "--refs", name]
+			result = subprocess.run([*args, "--json"], env=env, capture_output=True, timeout=15)
+			doc = report(result, 0)
+			text = subprocess.check_output(args, env=env, timeout=15).splitlines()
+			if result.stdout != subprocess.check_output([*args, "--json"], env=env, timeout=15):
+				# Forward and repeated resolution must not affect observation order.
+				sys.exit(f"native_inspect_type_refs: unstable report for {name}")
+			target = doc["target"]
+			decl = doc["declarations"][target["declaration"]]
+			if (decl["name"] != target["name"] or decl["name_range"] != target["target_range"] or
+					decl["source"] != target["target_source"] or len(text) != len(expected) + 2):
+				# An alias query navigates to the alias declaration itself.
+				sys.exit(f"native_inspect_type_refs: wrong target or text {target} {text}")
+			actual = []
+			for row, line in zip(doc["references"], text[1:-1], strict=True):
+				path = Path(doc["sources"][row["source"]])
+				data = path.read_bytes()
+				start, end = row["range"]
+				owner = doc["declarations"][row["enclosing"]]
+				number = data.count(b"\n", 0, start) + 1
+				column = start - data.rfind(b"\n", 0, start)
+				if (line != f'{path}:{number}:{column}  reference in {owner["name"]}'.encode() or
+						row["kind"] != "reference" or owner["source"] != row["source"] or
+						not owner["range"][0] <= start < end <= owner["range"][1]):
+					# Text and JSON must point at the same written constructor.
+					sys.exit(f"native_inspect_type_refs: wrong enclosure or site {row} {line}")
+				actual.append((path, owner["name"], number, column, data[start:end]))
+			if actual != expected:
+				# Neither the repeated SSA token nor an expanded alias target is a type use.
+				sys.exit(f"native_inspect_type_refs: unexpected sites for {name}: {actual}")
+
+		check("%Node", [(root, "@sample", line, col, b"%Node") for line, col in
+			((5, 12), (5, 31), (6, 11), (8, 9))] + [
+			(leaf, "%Node", 1, 27, b"%Node"), (leaf, "%Alias", 2, 17, b"%Node"),
+			(leaf, "%Holder", 5, 30, b"%Node"), (leaf, "%Holder", 5, 47, b"%Node")])
+		check("%Alias", [(root, "@sample", 5, 48, b"%Alias"), (root, "@sample", 7, 11, b"%Alias"),
+			(leaf, "%Holder", 5, 62, b"%Alias")])
+		check("%Box", [(leaf, "%Holder", 5, 42, b"%Box")])
+		check("%Unused", [])
+
+
 def native_inspect_refs():
 	"""Find individual authored sites with no LLVM tools or linker available."""
 	driver = build / "xllc"
@@ -9387,7 +9446,7 @@ def main():
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
 			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_bitrows, native_index, native_edges, native_include, native_module,
-			native_types, native_functions, native_candidates, native_visibility, native_selective, native_mixed, native_mixed_headers, native_external_views, native_physical, native_resolve, native_inspect, native_inspect_usage, native_inspect_refs, native_inspect_json, native_expand,
+			native_types, native_functions, native_candidates, native_visibility, native_selective, native_mixed, native_mixed_headers, native_external_views, native_physical, native_resolve, native_inspect, native_inspect_usage, native_inspect_refs, native_inspect_type_refs, native_inspect_json, native_expand,
 			native_expand_module, native_record_order, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_defer, native_owned_bindings, native_owner_moves, native_owner_parameters, native_owner_slots, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
