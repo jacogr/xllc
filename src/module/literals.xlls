@@ -90,7 +90,16 @@ define internal i1 @literal.bytes(&ref %Context ~ctx, %Span %site, i1 %embedded,
 }
 
 ; Report unresolved names at the use site during discovery or emission.
-define internal i1 @literal.unknown(&ref %Diagnostics ~items, %Span %site) {
+define internal i1 @literal.unknown(&ref %Diagnostics ~items, &ref %Module ~module, %Span %site, %Str %word, i1 %count) {
+	%key = @str.slice(%word, 1, %word/len)
+	; A rejected declaration key belongs to a known member, never a dotted constant.
+	&if icmp ne i64 &(@module.find_symbol(&~module, %key)), -1 {
+		&ret @diagnostics.error(&~items, %site, &s"invalid_enum_reference", &s"dot in enum reference", &s"use &Owner::Member for an enum member")
+	}
+	; A missing extent is diagnosed at its own count operand.
+	&if %count {
+		&ret @diagnostics.error(&~items, %site, &s"unknown_symbolic_count", &s"unknown symbolic count", &s"declare the constant or enum member")
+	}
 	&ret @diagnostics.error(&~items, %site, &s"unknown_symbolic_literal", &s"unknown symbolic literal", &s"declare the constant or enum member")
 }
 
@@ -125,7 +134,7 @@ define internal i1 @literal.name(%Str %name, i1 %qualified) {
 ; A use can name a dotted key or exactly one owner and member pair.
 define internal i1 @literal.reference(%Str %key) {
 	%colon = @str.find_byte(%key, ':')
-	; Unqualified and legacy dotted uses keep the declaration spelling rules.
+	; Standalone constants can have several uppercase components.
 	&if icmp eq i64 %colon, -1 { &ret @literal.name(%key, true) }
 	; Require both bytes of the separator inside the original token.
 	&try icmp uge i64 &(sub i64 %key/len, %colon), 2
@@ -302,9 +311,9 @@ define internal i1 @literal.length(&ref %Type.Parser ~parser, &ref %Module ~modu
 	%key = @str.slice(%word, 1, %word/len)
 	; Other directives remain available to the type parser.
 	&if !@literal.reference(%key) { &ret true }
-	%id = @module.find_symbol(&~module, %key)
+	%id = @module.find_literal(&~module, %key)
 	; Keep unknown names distinct from known scalar constants.
-	&if icmp eq i64 %id, -1 { &ret @literal.unknown(~parser/diagnostics, ~parts/span) }
+	&if icmp eq i64 %id, -1 { &ret @literal.unknown(~parser/diagnostics, &~module, ~parts/span, %word, false) }
 	%decl = ~module/symbols/data[%id]/decl
 	&ref ~literal: %Literal = ~module/data[%decl]/literal
 	; No scalar or enum member has a byte descriptor.
@@ -409,13 +418,13 @@ define private i1 @literal.members(&ref %Context ~ctx, ptr(%Literal) %owner, %St
 		; Keep the dotted key for inspection and collisions with standalone constants.
 		&try @literal.qualify(&~ctx/arena, %prefix, &s".", ~entry/name, &~entry/key)
 		~alias: %Str
-		; Only enum declarations grant the second spelling.
+		; The source operand includes the owner and member separator.
 		&try @literal.qualify(&~ctx/arena, %prefix, &s"::", ~entry/name, &~alias)
 		%id = ~ctx/module/symbols/len
 		; Publish one ordered occurrence with its original declaration and spans.
 		&try @module.add_symbol(&~ctx/module/symbols, %owner, ~entry)
 		~prior: i64
-		; The first member wins for both keys. The dotted insertion records conflicts.
+		; Map the source spelling to the same member as the declaration key.
 		&try @index.insert(&~ctx/module/symbols/keys, ~alias, %id, &~prior)
 	}
 	unreachable

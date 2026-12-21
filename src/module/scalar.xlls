@@ -37,7 +37,7 @@
 ; Keep only the boundaries needed to distinguish a destination from an operand.
 %Statement = &type {
 	span: %Span, first: %Span, second: %Span, equal: %Span, rhs: %Span,
-	initialize: i1, extract: i1, owned: i1, extended: i1, typed_rhs: i1, mixed: %Span, tail: i1, returns: i1, unpack: i1, reference: i1, readonly: i1, standalone: i1, structured: i1, alias: i1, terminates: i1
+	initialize: i1, extract: i1, owned: i1, extended: i1, typed_rhs: i1, mixed: %Span, tail: i1, returns: i1, reference: i1, readonly: i1, standalone: i1, structured: i1, alias: i1, terminates: i1
 }
 
 ; An annotated SSA operand carries its real type. A bare forward use supplies
@@ -747,10 +747,8 @@ define private i1 @scalar.statement(&ref %FunctionEmitter ~work, &ref %Statement
 			&try @value.materialize(&~work, ~stmt/rhs, ~expected, %name, &~value)
 			; Explicit assertions may refine an opaque pointer.
 			&if icmp eq ptr ~expected, null { ~expected = ~value/type }
-			; Unannotated native instructions retain only dotted collision candidates.
-			&if icmp eq ptr ~expected, null {
-				&ret @ssa.define(&~work, %name, null, ~stmt/first, &Definition::Native)
-			}
+			; Raw results need no annotation. Scoped definitions are checked separately.
+			&if icmp eq ptr ~expected, null { &ret true }
 			%index = ~work/definitions/len
 			; Retain the origin alongside a named pointer snapshot.
 			&try @ssa.define(&~work, %name, ~expected, ~stmt/first, &Definition::Typed)
@@ -1118,8 +1116,10 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 			; Only outer tokens reach this point, including balanced closes.
 			~returning = @scalar.return_part(&~scan, ~returning, %word, ~token/kind)
 		}
-		; Local extraction also inserts instructions despite lacking mutable names.
-		&if @str.equal(%word, &s"&unpack") { ~stmt/unpack = true }
+		; A removed directive cannot create new SSA definitions.
+		&if @str.equal(%word, &s"&unpack") {
+			&ret @diagnostics.error(~scan/diagnostics, ~token/span, &s"removed_unpack", &s"removed &unpack statement", &s"read %name/field directly or bind %field = %name/field")
+		}
 	}
 	unreachable
 }
@@ -1153,9 +1153,9 @@ define private i1 @scalar.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 			~work/flow/closed = ~work/flow/block/origin
 		}
 		; Only transformed functions require structural completion checks.
-		&if or i1 ~stmt/extended, ~stmt/unpack { ~work/flow/managed = true }
+		&if ~stmt/extended { ~work/flow/managed = true }
 		; Never inject an instruction between musttail and its native return.
-		&if and i1 ~tail, &(or i1 ~stmt/extended, ~stmt/unpack) {
+		&if and i1 ~tail, ~stmt/extended {
 			&ret @diagnostics.error(~scan/diagnostics, ~stmt/span, &s"musttail_adjacency", &s"expansion would interrupt the musttail return sequence", &s"compute the operand before the musttail call")
 		}
 		; Argument loads on the call itself are still legal.

@@ -116,9 +116,9 @@ define internal i1 @emit.symbol(&ref %Emission ~ctx, ptr(%FunctionEmitter) %owne
 		}
 		&ret @emit.unsupported(~ctx/diagnostics, %site)
 	}
-	%id = @module.find_symbol(~ctx/module, %key)
+	%id = @module.find_literal(~ctx/module, %key)
 	; Forward lookup is complete before any declaration is emitted.
-	&if icmp eq i64 %id, -1 { &ret @literal.unknown(~ctx/diagnostics, %site) }
+	&if icmp eq i64 %id, -1 { &ret @literal.unknown(~ctx/diagnostics, ~ctx/module, %site, %word, false) }
 	; Raw global types bypass the managed type resolver.
 	&if %extent { &ret @resolve.extent(~ctx/module, ~ctx/diagnostics, %id, %site, &~result) }
 	&ref ~symbol: %Symbol = &~ctx/module[]/symbols/data[%id]
@@ -223,17 +223,8 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 				}
 			}
 		}
-		; Only outer body tokens can define locals or unpack an aggregate.
+		; Only outer body tokens can introduce an SSA annotation.
 		&if and i1 &(icmp ne ptr %work, null), &(icmp eq i64 ~scan/depth, 0) {
-			; A local directive emits at the use site, never in the prologue.
-			&if @str.equal(%word, &s"&unpack") {
-				; The directive consumes its operands without registering them as definitions.
-				&try @annotation.unpack(%work, &~edits, &~scan, ~token/span)
-				~local = false
-				~call = false
-				~previous = zeroinitializer
-				&continue
-			}
 			; An explicit SSA annotation changes only the left-hand side.
 			&if and i1 ~local, &(icmp eq i8 %byte, ':') {
 				; The assignment token is consumed but remains in the raw output.
@@ -241,22 +232,6 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 				~local = false
 				~previous = &s"="
 				&continue
-			}
-			; A bare reference never enters the sparse definition table.
-			&if and i1 ~local, &(icmp eq i8 %byte, '=') {
-				; Only dotted native definitions can conflict with unpacked fields.
-				&try @ssa.define(%work, ~previous, null, ~site, &Definition::Native)
-			}
-			; Labels share the local namespace and can contain escaped dots.
-			&if icmp ult i64 ~token/span/end, ~scan/end {
-				; Only a bare identifier immediately before a colon is a label.
-				&if icmp eq i8 ~scan/data[~token/span/end], ':' {
-					; Exclude sigil-prefixed SSA annotations and other punctuation.
-					&if or i1 &(@scanner.word(%byte)), &(icmp eq i8 %byte, '"') {
-						; A later label can conflict with an earlier extraction.
-						&try @ssa.label(%work, ~token/span)
-					}
-				}
 			}
 		}
 		%typed = @str.equal(%word, &s"&typed")
@@ -580,8 +555,6 @@ define private i1 @emit.entry(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, 
 		}
 		; The explicit entry belongs to the function root before any local binding.
 		&try @region.target(&~work, ~token/span, true)
-		; An explicit entry shares the unpacked field namespace.
-		&try @ssa.label(&~work, ~token/span)
 		~scan/pos = add i64 ~token/span/end, 1
 		~label = true
 	}
@@ -606,7 +579,7 @@ define internal i1 @emit.definition(&ref %FunctionEmitter ~work, &ref %Decl ~ite
 	~prefix/end = ~rest/start
 	; Copy the opening brace through the insertion point exactly once.
 	&try @section.source(&~work/header, ~work/inputs/sources, ~prefix)
-	; Entry extractions can conflict with native definitions even in a raw body.
+	; Rewritten headers and entry copies require managed control-flow checks.
 	~work/flow/managed = or i1 ~fn/header_rewrite, ~fn/prologue
 	&if or i1 ~fn/body_candidate, ~work/flow/managed {
 		; A failed operand discards this definition's header as well.

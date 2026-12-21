@@ -183,6 +183,21 @@ define internal i64 @module.find_symbol(&ref %Module ~module, %Str %key) {
 	&ret @index.find(&~module/symbols/keys, %key)
 }
 
+; The declaration index also retains dotted enum keys for collision checks.
+; Only standalone constants expose those keys as source operands.
+define internal i64 @module.find_literal(&ref %Module ~module, %Str %key) {
+	%id = @module.find_symbol(&~module, %key)
+	; Unknown uses retain the caller's context-specific diagnostic.
+	&if icmp eq i64 %id, -1 { &ret -1 }
+	%decl = ~module/symbols/data[%id]/decl
+	; An enum member is written with :: even when its owner shares a constant prefix.
+	&if icmp eq i32 ~module/data[%decl]/kind, &Decl::Enum {
+		; Hide the declaration-only spelling from all source consumers.
+		&if icmp ne i64 &(@str.find_byte(%key, '.')), -1 { &ret -1 }
+	}
+	&ret %id
+}
+
 ; Append one source occurrence. Only this routine establishes payload pointers.
 ; The caller supplies syntax spans and fills the typed record before further growth.
 define internal i1 @module.add(&ref %Module ~module, &ref %Arena ~arena, i32 %kind,

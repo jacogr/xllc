@@ -132,7 +132,7 @@ define private i1 @imports.activate(&ref %Context ~ctx, &ref %Qualified ~use) {
 		~ctx/module/data[~id]/function[]/decl = ~id
 		~ctx/module/imported = add i64 ~ctx/module/imported, 1
 		; Generated globals must avoid selected physical names too.
-		@lexical.prefix(~source/name, 1, &s".xllc", false, &~ctx/module/global_depth)
+		@lexical.prefix(~source/name, 1, &s".xllc", &~ctx/module/global_depth)
 	} &else {
 		~i: i64 = ~id
 		%ordinary = sub i64 ~ctx/module/len, ~ctx/module/imported

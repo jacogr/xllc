@@ -373,8 +373,11 @@ def parameter(source, span, ordinal, types):
 	"""Separate the incoming ABI from the binding needed at function entry."""
 	parts = pieces(source, span.start, span.stop)
 	mode = b"ssa"
-	if source[parts[0]] in (b"&ref", b"&unpack"):
-		# Both directives affect entry bindings, but only references change the ABI.
+	if source[parts[0]] == b"&unpack":
+		# Keep the ordinary by-value aggregate and select fields at each use.
+		raise ValueError("removed &unpack parameter: use %Type %name and %name/field")
+	if source[parts[0]] == b"&ref":
+		# References alone change the incoming pointer ABI.
 		mode = source[parts.pop(0)]
 	name = incoming = b""
 	if len(parts) > 1 and source[parts[-1]].startswith((b"%", b"~")):
@@ -597,17 +600,22 @@ def substitute_symbols(source):
 		# Most modules need no extra scan for declarations or symbolic uses.
 		return source
 	symbols = {}
+	enum_keys = set()
 	output = []
 	cursor = 0
 
-	def register(name, value):
-		"""Use the same qualified key for a constant and an enum member."""
+	def register(name, value, member=False):
+		"""Reserve declaration keys together and expose only the source spelling."""
 		if not re.fullmatch(rb"[A-Z]\w*(?:\.[A-Z]\w*)*", name):
 			# Lowercase spellings belong to language directives.
 			raise ValueError(f"invalid constant name {name!r}")
-		if name in symbols:
+		if name in symbols or name in enum_keys:
 			# Equal values are legal only under distinct keys.
 			raise ValueError(f"duplicate constant {name.decode()}")
+		if member:
+			# Keep the dotted key for collisions and targeted migration diagnostics.
+			enum_keys.add(name)
+			name = name.replace(b".", b"::")
 		symbols[name] = value
 
 	def erase(match):
@@ -624,6 +632,9 @@ def substitute_symbols(source):
 		if token.startswith(b"&") and token[1:2].isupper():
 			# No prefix fallback is allowed for a longer dotted key.
 			name = token[1:]
+			if name in enum_keys:
+				# Dotted declaration keys remain reserved for duplicate detection.
+				raise ValueError(f"enum member requires &{name.decode().replace('.', '::')}")
 			if name not in symbols:
 				# Report the original spelling before LLVM sees an unknown directive.
 				raise ValueError(f"unknown constant {name.decode()}")
@@ -664,11 +675,8 @@ def substitute_symbols(source):
 						# Reject expressions instead of silently consuming just the first operand.
 						raise ValueError(f"expected a decimal enum value: {source[member]!r}")
 					number = int(source[entry[2]])
-				# Keep the old collision checks and expose only enum members through ::.
-				member = source[entry[0]]
-				value = str(number).encode()
-				register(name + b"." + member, value)
-				symbols[name + b"::" + member] = value
+				# A standalone dotted constant cannot shadow the same declaration key.
+				register(name + b"." + source[entry[0]], str(number).encode(), member=True)
 				number += 1
 		output.append(source[cursor:first.start])
 		output.append(_atom.sub(erase, source[first.start:last.stop]))
@@ -742,7 +750,7 @@ def bare_call(text):
 			return text[parts[0]], group, explicit
 		return None
 	for part in parts[1:]:
-		# Both legacy and slash paths end before the dotted operation.
+		# An operation follows the final storage or aggregate selection.
 		if text[part].startswith(b"("):
 			# A prior call has no addressable receiver path.
 			raise ValueError("chained receiver calls are unsupported")
@@ -836,11 +844,8 @@ class Function:
 				# Reference parameters alias the caller's storage directly.
 				self.storage[name] = info, arg["incoming"]
 			elif name.startswith(b"%"):
-				# Ordinary arguments and the original unpack aggregate are SSA values.
+				# By-value parameters retain their SSA annotation for field selection.
 				self.ssa[name] = info
-				if arg["mode"] == b"&unpack":
-					# Extract fields at entry after all slots have been reserved.
-					self.initializers.extend(self.unpack(name, info))
 
 	def fresh(self):
 		"""Reserve a per-function name without consuming any numeric SSA identifiers."""
@@ -867,17 +872,6 @@ class Function:
 			# LLVM supplies the ABI alignment of every fixed representation.
 			self.allocations.append(address + b" = alloca " + info.llvm)
 		return info, address
-
-	def unpack(self, name, info):
-		"""Expose named SSA fields while retaining the original aggregate value."""
-		lines = []
-		for field, entry in self.fields[info.llvm].items():
-			# Source ordinals match LLVM's unpacked struct layout.
-			result = name + b"." + field
-			self.ssa[result] = self.types.field_type(info, entry["type"])
-			lines.append(result + b" = extractvalue " + info.llvm + b" " + name
-				+ b", " + str(entry["index"]).encode())
-		return lines
 
 	def emit(self, instruction, dest=None, info=None):
 		"""Use the requested SSA destination or place a temporary before its consumer."""
@@ -952,6 +946,9 @@ class Function:
 				if complete and not read:
 					# An SSA projection has no writable storage or implicit address.
 					raise ValueError("cannot address an SSA field")
+				if not complete and path[steps[0]].startswith(b"."):
+					# A receiver suffix would have been split before projection.
+					raise ValueError("use / before each field in an SSA path")
 				if not complete and info.kind != "pointer":
 					# Array values would require a spill for dynamic indexing.
 					raise ValueError("expected a pointer field before indexing")
@@ -966,7 +963,10 @@ class Function:
 			# Each step selects the next object using LLVM's own layout.
 			step = path[part]
 			base = info.llvm
-			if step.startswith((b".", b"/")):
+			if step.startswith(b"."):
+				# A receiver operation has already been separated from its storage path.
+				raise ValueError("use / before each field in a storage path")
+			if step.startswith(b"/"):
 				# Field selection requires a struct address and a constant ordinal.
 				if info.source in self.layouts:
 					# Runtime layout pairs do not describe fields.
@@ -1363,12 +1363,8 @@ class Function:
 			self.call(site, standalone=True)
 			return b""
 		if name == b"&unpack":
-			# A local unpack may reuse an aggregate annotation from a snapshot.
-			value = text[parts[-1]]
-			if len(parts) >= 3:
-				# An explicit named type also works with raw LLVM SSA results.
-				self.ssa[value] = self.types.get(text[parts[1].start:parts[-2].stop])
-			return b"\n\t".join(self.unpack(value, self.ssa[value]))
+			# Never reinterpret an existing dotted LLVM identifier as a field read.
+			raise ValueError("removed &unpack statement: use %name/field")
 		if name == b"&ref":
 			# Bind the computed address once, with the supplied local interpretation.
 			name = text[parts[1]]

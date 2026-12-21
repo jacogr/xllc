@@ -35,7 +35,7 @@ define private i32 @default.category(&ref %FunctionEmitter ~work, %Span ~site, %
 			&ret select i1 &(icmp eq i8 %word/data[1], 's'), i32 &Default::Slice, i32 &Default::String
 		}
 		%key = @str.slice(%word, 1, %word/len)
-		%id = @module.find_symbol(&~module, %key)
+		%id = @module.find_literal(&~module, %key)
 		; Only a well-formed symbolic name can be diagnosed before emission.
 		&if icmp eq i64 %id, -1 {
 			&ret select i1 &(@literal.reference(%key)), i32 &Default::UnknownSymbol, i32 &Default::None
@@ -116,7 +116,7 @@ define private i1 @default.slice(&ref %FunctionEmitter ~work, &ref %Type ~expect
 define internal i1 @default.resolve(&ref %FunctionEmitter ~work, %Span %site, %Str %word, ptr(%Type) ~expected, i1 %legacy, &ref ptr(%Type) ~actual) {
 	%kind = @default.category(&~work, %site, %word)
 	; A missing declaration cannot be repaired by annotating the destination.
-	&if icmp eq i32 %kind, &Default::UnknownSymbol { &ret @literal.unknown(~work/inputs/diagnostics, %site) }
+	&if icmp eq i32 %kind, &Default::UnknownSymbol { &ret @literal.unknown(~work/inputs/diagnostics, ~work/inputs/module, %site, %word, false) }
 	; Null, aggregate literals, undef, poison and raw results supply no default.
 	&if icmp eq i32 %kind, &Default::None { &ret true }
 	%number = or i1 &(icmp eq i32 %kind, &Default::Integer), &(icmp eq i32 %kind, &Default::Character)

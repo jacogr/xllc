@@ -23,7 +23,7 @@
 %Bindings = &type { data: ptr(%Binding), len: i64, cap: i64 }
 
 ; Condition SSA names remain reserved after their successful body ends.
-&enum Definition { Typed, Unpacked, Native, Label, Outcome }
+&enum Definition { Typed, Outcome }
 %Definition = &type { key: %Str, typ: ptr(%Type), site: %Span, kind: i32, scope: %Span, origin: ptr(%Origin) }
 %Definitions = &type { data: ptr(%Definition), len: i64, cap: i64, scoped: i1 }
 
@@ -78,21 +78,11 @@ define internal ptr(%Definition) @definitions.find(&ref %Definitions ~defs, %Str
 	&ret null
 }
 
-; Retain typed names and only the untyped names an unpack could generate.
+; Retain typed values and scoped names. The outcome pass checks raw definitions.
 define internal i1 @definitions.add(&ref %Definitions ~defs, &ref %Diagnostics ~items, %Str %key, ptr(%Type) %typ, %Span %site, i32 %kind) {
-	; Every generated field name contains a literal dot after decoding.
-	&if icmp eq ptr %typ, null {
-		; Plain untyped names and numeric slots remain LLVM's responsibility.
-		&if icmp eq i64 &(@str.find_byte(%key, '.')), -1 { &ret true }
-	}
 	~old: ptr(%Definition) = @definitions.find(&~defs, %key)
-	; A source-visible generated field must never capture another definition.
+	; A prior typed declaration may conflict with a scoped name.
 	&if icmp ne ptr ~old, null {
-		%field = icmp eq i32 %kind, &Definition::Unpacked
-		; Check either order, stopping at the first field of a repeated unpack.
-		&if or i1 %field, &(icmp eq i32 ~old[]/kind, &Definition::Unpacked) {
-			&ret @resolve.conflict(&~items, %site, ~old[]/site, &s"unpack_conflict", &s"unpacked field conflicts with another definition", &s"rename the conflicting value or label, or remove the repeated unpack")
-		}
 		; Condition names belong to the whole LLVM function, even across siblings.
 		&if or i1 &(icmp eq i32 %kind, &Definition::Outcome), &(icmp eq i32 ~old[]/kind, &Definition::Outcome) {
 			&ret @resolve.conflict(&~items, %site, ~old[]/site, &s"duplicate_condition_ssa", &s"condition name conflicts with another SSA definition", &s"choose a unique SSA name or use a mutable binding")

@@ -112,7 +112,7 @@ define private i1 @query.read(&ref %FunctionEmitter ~work, %Span %range, i1 %typ
 		&if icmp ne ptr ~out, null {
 			; The range check needs a named integer's decimal value.
 			&if and i1 &(icmp eq i8 %token/data[0], '&'), &(@type.integer(~out[]/llvm)) {
-				%constant = @module.find_symbol(~work/inputs/module, @str.slice(%token, 1, %token/len))
+				%constant = @module.find_literal(~work/inputs/module, @str.slice(%token, 1, %token/len))
 				~value = ~work/inputs/module[]/symbols/data[%constant]/value
 			}
 			&ret @default.check(&~work, ~parts/span, ~out, ~value)
