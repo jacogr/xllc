@@ -173,10 +173,10 @@ define private i1 @include.unreadable(ptr %items, %Span ~site, %Str %path) {
 ; Build the literal attempted spelling in temporary NUL-terminated storage.
 define private i1 @include.join(&ref %Buffer ~name, %Str %directory, %Str %path) {
 	; Root visits use an empty directory and the caller's original spelling.
-	&try @buffer.append(&~name, %directory)
+	&try ~name.append(%directory)
 	; A dependency is appended directly after its parent's final slash.
-	&try @buffer.append(&~name, %path)
-	&ret @buffer.append_byte(&~name, 0)
+	&try ~name.append(%path)
+	&ret ~name.append_byte(0)
 }
 
 ; Resolve both kinds of request through the same snapshot and alias inventory.
@@ -254,7 +254,7 @@ define internal i1 @include.descend(&unpack %Inclusion %walk, %Span %site, i64 ~
 	~range.file = ~id
 	~range.end = %walk.files[].data[%id].bytes.len
 	%base = @file.directory(%walk.files[].data[%id].path)
-	~scan: %Scanner = @scanner.init(%walk.files, %walk.items, ~range)
+	~scan = @scanner.init(%walk.files, %walk.items, ~range)
 	%ok = @include.expand(%walk, &~scan, %base)
 	@scanner.destroy(&~scan)
 	&ret %ok
