@@ -595,8 +595,8 @@ def byte_value(token):
 
 
 def substitute_symbols(source):
-	"""Collect module symbols across included files before replacing any uses."""
-	if not re.search(rb"&(?:const|enum|[A-Z])", source):
+	"""Consume managed visibility and collect module symbols before replacing uses."""
+	if not re.search(rb"&(?:const|enum|[A-Z])|(?:private|internal)\s+%", source):
 		# Most modules need no extra scan for declarations or symbolic uses.
 		return source
 	symbols = {}
@@ -645,6 +645,21 @@ def substitute_symbols(source):
 	for first, last in boundaries(source, 0, len(source), b"\n"):
 		# Only complete module-level statements can define symbols.
 		op = source[first]
+		if op in (b"private", b"internal"):
+			# Consume one leading modifier only on declarations this translator lowers.
+			parts = pieces(source, first.stop, last.stop)
+			if not parts:
+				# Leave unrecognized raw text for the assembler.
+				continue
+			op = source[parts[0]]
+			managed_type = (op.startswith(b"%") and len(parts) >= 3 and source[parts[1]] == b"="
+				and source[parts[2]] in (b"&type", b"&alias"))
+			if not managed_type and op not in (b"&const", b"&enum"):
+				# Native types and unsupported declarations keep their original bytes.
+				continue
+			output.append(source[cursor:first.start])
+			first = parts[0]
+			cursor = first.start
 		if op not in (b"&const", b"&enum"):
 			# Keep raw gaps for the substitution pass.
 			continue
@@ -1814,8 +1829,26 @@ def embed_bytes(source, parent, dependencies):
 	return _embed.sub(replace, source) if b"&embed" in source else source
 
 
+# Match complete local spellings without assigning meaning to the selected names.
+_selection = re.compile(rb'[@%](?:"[^"]*"|[-a-zA-Z_.$][-\w.$]*|[0-9]+)|&[A-Z]\w*(?:::[A-Z]\w*|(?:\.[A-Z]\w*)*)')
+
+
+def import_file(source, first, last, path):
+	"""Accept only a quoted relative file followed by one balanced selection list."""
+	match = re.fullmatch(rb'&import[ \t]+"([^"\r\n\x00]+)"[ \t]+', source[first.start:last.start])
+	if not match or source[last.start:last.start + 1] != b"{":
+		# Namespace registrations and shipped headers require the native loader.
+		raise ValueError(f"{path}: expected a file import with explicit braces at byte {first.start}")
+	for entry in spans(source, last.start + 1, last.stop - 1, b","):
+		# Validate syntax before discarding the list, including enum member separators.
+		if not _selection.fullmatch(source[entry]):
+			# A rename or wildcard must never silently become include-once composition.
+			raise ValueError(f"{path}: invalid import selection at byte {entry.start}")
+	return match[1]
+
+
 def read_module(root, dependencies=None):
-	"""Splice standalone includes into one byte buffer before declaration indexing."""
+	"""Splice includes and explicit file imports into one buffer before indexing."""
 	seen = set()
 	output = []
 
@@ -1830,14 +1863,14 @@ def read_module(root, dependencies=None):
 			return
 		seen.add(path)
 		source = path.read_bytes()
-		if b"&include" not in source and b"&cfg" not in source:
+		if b"&include" not in source and b"&cfg" not in source and b"&import" not in source:
 			# Ordinary modules need no extra scanner pass.
 			output.append(embed_bytes(source, path, dependencies))
 			return
 		cursor = 0
 		for first, last in boundaries(source, 0, len(source), b"\n"):
 			# Balanced function bodies, comments and quoted text stay opaque.
-			if source[first] not in (b"&include", b"&cfg"):
+			if source[first] not in (b"&include", b"&cfg", b"&import"):
 				# Keep unrelated module text in the gap before the next directive.
 				continue
 			line = source[first.start:last.stop]
@@ -1850,14 +1883,20 @@ def read_module(root, dependencies=None):
 					raise ValueError(f"{path}: invalid include guard at byte {first.start}")
 				active = guard[1].decode() == sys.platform
 				line = guard[2]
-			match = re.fullmatch(rb'&include[ \t]*"([^"\r\n\x00]+)"', line)
-			if not match:
-				# The entire directive must fit on one physical line.
-				raise ValueError(f"{path}: invalid include at byte {first.start}")
-			child = match[1].decode("utf-8")
+			directive = "import" if source[first] == b"&import" else "include"
+			if directive == "import":
+				# Empty braces and selective lists both compose the entire file.
+				child = import_file(source, first, last, path).decode("utf-8")
+			else:
+				# The entire include must fit on one physical line.
+				match = re.fullmatch(rb'&include[ \t]*"([^"\r\n\x00]+)"', line)
+				if not match:
+					# Reject trailing text instead of silently consuming it.
+					raise ValueError(f"{path}: invalid include at byte {first.start}")
+				child = match[1].decode("utf-8")
 			if os.path.isabs(child):
 				# Dependencies are relative to the file containing this directive.
-				raise ValueError(f"{path}: expected relative include path: {child}")
+				raise ValueError(f"{path}: expected relative {directive} path: {child}")
 			output.append(embed_bytes(source[cursor:first.start], path, dependencies))
 			if active:
 				# Inactive paths never reach resolution or the visited set.
@@ -1865,7 +1904,7 @@ def read_module(root, dependencies=None):
 					visit(os.path.join(path.parent, child))
 				except OSError as error:
 					# Attribute the first unreadable dependency to its parent directive.
-					raise ValueError(f"{path}: include at byte {first.start}: {error}") from error
+					raise ValueError(f"{path}: {directive} at byte {first.start}: {error}") from error
 			# Retain the directive's newline even if the child ends in a comment.
 			cursor = last.stop
 		output.append(embed_bytes(source[cursor:], path, dependencies))
