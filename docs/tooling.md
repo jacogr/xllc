@@ -34,6 +34,7 @@ The [native driver](driver.md) builds verified bitcode, LLVM text, assembly, obj
 | `xllc check input.xlls --json` | Emit a machine-readable diagnostic report and retain the normal exit status |
 | `xllc inspect input.xlls --json` | Emit the declaration inventory with source locations |
 | `xllc inspect input.xlls --usage [--json]` | Resolve bodies and report explicit cross-file uses without running LLVM |
+| `xllc inspect input.xlls --refs @function [--json]` | Find individual function references and enclosing declarations |
 
 Provide `--help` and `--version` on the native driver. Keep stdout suitable for pipelines, send human diagnostics to stderr and return zero only on success. A JSON command writes one JSON document to stdout without progress messages. Preserve source order. See the [inspection JSON schema](#inspection-json). Use the same [diagnostic codes](#diagnostic-codes) in both formats.
 
@@ -108,6 +109,19 @@ For ordinary globals and receiver operations with several declarations, the audi
 Kinds are `direct` for an immediate include, `transitive` for a longer include path, `namespace` for a qualified use, `selective` for an explicitly imported operand and `inaccessible` for a currently resolved spelling outside the visibility row. Inaccessible rows give a `reason` of `private` or `missing_dependency`. This is an observation only. Registration entries are not uses. A selective and a namespace reference to the same authored candidate get separate rows.
 
 Coverage includes explicit resolved named types, ordinary receiver operations, globals and symbolic literals in collected declarations. Ambiguous native percent names, opaque raw gaps, inferred types, generated adapters and implicit behaviour dependencies are outside this audit. An empty array records no observed explicit uses. Includes may still expose names to other files, and imports can supply behaviour.
+
+### Function references
+
+Run `xllc inspect src/xllc.xlls --refs @cli.usage` to see each use of a function, including repeated calls, recursion and uses in its own file. Choose either `--refs NAME` or `--usage`. Add `--json` last for machine output. Both modes resolve bodies without invoking LLVM or a linker.
+
+Use a unique authored function name anywhere in the active graph, including private helpers. A selective alias registered in the root takes precedence over an ordinary spelling. A root namespace also works, for example `--refs api::@open`. Distinct authored prototypes can be ambiguous even when they share one LLVM symbol. An unused function succeeds with zero sites.
+
+Text starts with the declaration location, lists sites in source inventory and byte order, and counts sites, distinct calling functions and files containing sites. Calls include ordinary receiver operations, deferred calls and direct native calls. An address stored in a global or passed as a callback does not establish an indirect caller. Declarations, registrations, comments, strings and generated uses are excluded.
+
+JSON retains the ordinary inspection inventories and adds two fields.
+
+- `target` has the authored `name`, `candidate`, `target_source` and `target_range` used by the usage report. Its optional `declaration` indexes `declarations` when the target has a separate row.
+- Each entry in `references` has a `source`, half-open byte `range` and `kind` of `call`, `address` or `reference` for an unclassified site. The optional `enclosing` indexes the declaration containing the site, including a global initializer. A qualified reference spans the full spelling. A receiver site spans the operation name alone.
 
 ### Direct edges
 
@@ -203,6 +217,8 @@ The following examples identify existing conditions. The source location, attach
 | `duplicate_field` | A managed type repeats a field name | `field` (string), `first_ordinal` (zero-based integer) |
 | `missing_return_type` | A function header omits its result type | |
 | `unreadable_source` | The root or an included file cannot be read | `path` (attempted path string) |
+| `ambiguous_reference_target` | Several authored functions match the query | First declaration |
+| `unknown_reference_target` | No function matches the query | |
 | `unknown_named_type` | A source annotation refers to an undeclared type | |
 
 An unreadable root has no source span. Its message starts with `xllc: error[unreadable_source]:`. Usage errors exit with status 2. Source errors exit with status 1.

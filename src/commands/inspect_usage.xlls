@@ -6,6 +6,7 @@
 &include "../module/usage.xlls"
 &include "../source/scanner.xlls"
 &include "stage.xlls"
+&include "inspect_refs.xlls"
 &include "inspect.xlls"
 &include "../diagnostics/json.xlls"
 
@@ -13,12 +14,28 @@
 ; This covers untouched native instructions as well as rewritten operands.
 define private i1 @usage.scan(&ref %Sources ~files, &ref %Module ~module, &ref %Decl ~item, &ref %Scanner ~scan) {
 	~token: %Token
+	~pending: i64 = -1
+	~depth: i64 = 0
 	; The scanner shields comments, strings and quoted LLVM identifiers.
 	&while true {
+		%before = ~scan/depth
 		; Retain the original half-open token range at every nesting depth.
 		&try @scanner.next(&~scan, &~token)
 		; The bounded span contains exactly one authored declaration.
 		&if icmp eq i32 ~token/kind, &Token::Eof { &ret true }
+		; Test the next significant token at the name's depth, skipping an entire
+		; balanced type argument list even when it contains nested LLVM vectors.
+		&if and i1 &(icmp ne i64 ~pending, -1), &(icmp eq i64 %before, ~depth) {
+			; Native call operands can span comments and physical lines.
+			&if icmp eq i32 ~token/kind, &Token::Comment { &continue }
+			; A newline alone does not end a native call instruction.
+			&if icmp eq i32 ~token/kind, &Token::Newline { &continue }
+			%next = ~scan/data[~token/span/start]
+			; Resume at the original depth after explicit type arguments.
+			&if icmp eq i8 %next, '<' { &continue }
+			~module/usage/data[~pending]/call = icmp eq i8 %next, '('
+			~pending = -1
+		}
 		; Quoted globals are names but quoted strings are opaque.
 		&if and i1 &(icmp ne i32 ~token/kind, &Token::Word), &(icmp ne i32 ~token/kind, &Token::QuotedName) { &continue }
 		; A redeclaration is not a use of the first prototype.
@@ -51,10 +68,16 @@ define private i1 @usage.scan(&ref %Sources ~files, &ref %Module ~module, &ref %
 		; Never infer a named type from a percent-prefixed SSA token.
 		&if icmp eq i64 ~id, -1 { &continue }
 		&ref ~target: %Decl = @candidate.origin(&~module, ~id)
-		; Only cross-file references contribute to this audit.
-		&if icmp eq i32 ~target/full/file, ~token/span/file { &continue }
+		; Only the grouped audit excludes local and recursive references.
+		&if and i1 &(icmp eq ptr ~module/usage/query/data, null), &(icmp eq i32 ~target/full/file, ~token/span/file) { &continue }
+		%slot = ~module/usage/len
 		; Deduplicate replay against semantic observations by authored identity.
-		&try @usage.record(&~module/usage, ~token/span, ~id, ~symbol, ~provenance)
+		&try @usage.record(&~module/usage, ~token/span, ~id, ~symbol, ~provenance, ~item/candidate, false)
+		; Only a new function site needs its operand role refined by replay.
+		&if and i1 &(icmp ne ptr ~module/usage/query/data, null), &(icmp ne i64 %slot, ~module/usage/len) {
+			~pending = %slot
+			~depth = ~scan/depth
+		}
 	}
 	&ret true
 }
@@ -109,7 +132,10 @@ define internal i1 @inspect.usage(&ref %Context ~ctx) {
 	; No partial audit survives an invalid body.
 	&try %ok
 	; Preserve any located diagnostic before falling back to an allocation error.
-	&if @usage.collect(&~ctx) { &ret true }
+	&if @usage.collect(&~ctx) {
+		; Semantic observations and replay share the same final site order.
+		&if @refs.order(&~ctx/module/usage) { &ret true }
+	}
 	; A failed scanner already owns its diagnostic.
 	&if icmp ne i64 ~ctx/diagnostics/len, 0 { &ret false }
 	&ret @stage.error(&~ctx/diagnostics, &s"output_render_failed", &s"cannot collect explicit uses", &s"check available memory")
@@ -182,6 +208,8 @@ define internal i1 @usage.text(&ref %Buffer ~out, &ref %Context ~ctx) {
 	&ref ~uses: %Usage = &~ctx/module/usage
 	; Default inspection stays byte-compatible and shallow.
 	&if icmp eq ptr ~uses/arena, null { &ret true }
+	; Focused queries have their own locations and totals.
+	&if icmp ne ptr ~uses/query/data, null { &ret @refs.text(&~out, &~ctx) }
 	; State the scope even when no cross-file name was observed.
 	&try @buffer.append(&~out, &s"Explicit cross-file uses (excludes inferred and ambiguous names):\0A")
 	; An empty report is not evidence that an edge is redundant.
@@ -217,6 +245,8 @@ define internal i1 @usage.json(&ref %Json ~out, &ref %Context ~ctx) {
 	&ref ~uses: %Usage = &~ctx/module/usage
 	; Only successful usage inspection extends the inventory.
 	&if icmp eq ptr ~uses/arena, null { &ret true }
+	; Reuse the complete inspection inventory with a targeted site list.
+	&if icmp ne ptr ~uses/query/data, null { &ret @refs.json(&~out, &~ctx) }
 	; Keep an empty array when no explicit outside uses were observed.
 	&try @json.field.array(&~out, &s"usage")
 	~i: i64 = 0

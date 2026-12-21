@@ -2540,6 +2540,132 @@ def native_resolve():
 			sys.exit(f"native_resolve: unexpected conflict for {second!r}: {result}")
 
 
+def native_inspect_refs():
+	"""Find individual authored sites with no LLVM tools or linker available."""
+	driver = build / "xllc"
+	env = {**os.environ, "PATH": str(build / "no-tools"), "LLVM_BIN": str(build / "no-tools")}
+	with tempfile.TemporaryDirectory(dir=build) as directory:
+		base = Path(directory).resolve()
+		root = base / "root.xlls"
+
+		def refs(name, status=0):
+			"""Require stable locations, enclosing inventory positions and text output."""
+			args = [driver, "inspect", root, "--refs", name]
+			doc = report(subprocess.run([*args, "--json"], env=env, capture_output=True, timeout=15), status)
+			text = subprocess.run(args, env=env, capture_output=True, timeout=15)
+			if status:
+				# Failed queries must not leak a partial inventory.
+				error, = doc["diagnostics"]
+				if text.returncode != status or error["code"].encode() not in text.stderr or "references" in doc or "sources" in doc:
+					# Both projections should preserve the target diagnostic.
+					sys.exit(f"native_inspect_refs: inconsistent error {doc} {text}")
+				return error["code"]
+			if text.returncode or text.stderr or b"References to " not in text.stdout or "usage" in doc:
+				# Focused text is independent of the ordinary inventory listing.
+				sys.exit(f"native_inspect_refs: unexpected response {text}")
+			target = doc["target"]
+			data = Path(doc["sources"][target["target_source"]]).read_bytes()
+			if data[slice(*target["target_range"])] != target["name"].encode():
+				# The target range belongs to the provider even for an alias.
+				sys.exit(f"native_inspect_refs: target mismatch {target}")
+			actual = []
+			for row in doc["references"]:
+				item = doc["declarations"][row["enclosing"]]
+				start, end = row["range"]
+				lo, hi = item["range"]
+				if (row["source"] != item["source"] or
+						not lo <= start < end <= hi or
+						b" in " + item["name"].encode() + b"\n" not in text.stdout):
+					# A callback in a global is enclosed by that global, never the next function.
+					sys.exit(f"native_inspect_refs: mismatched enclosing declaration {row} {item}")
+				actual.append((item["name"], row["kind"], start, end))
+			order = [(r["source"], r["range"]) for r in doc["references"]]
+			if order != sorted(order):
+				# Receiver discovery precedes replay but cannot reorder the final sites.
+				sys.exit(f"native_inspect_refs: unstable site ordering {order}")
+			callers = {owner for owner, kind, _, _ in actual if kind == "call"}
+			files = {source for source, _ in order}
+			summary = ", ".join(f"{n} {label}{'s' if n != 1 else ''}" for n, label in
+				((len(actual), "site"), (len(callers), "caller"), (len(files), "file")))
+			if not text.stdout.endswith((summary + "\n").encode()):
+				# Repetition and callbacks affect site totals independently of callers.
+				sys.exit(f"native_inspect_refs: wrong summary {text.stdout}")
+			return sorted(actual)
+
+		source = ('; 雪 @visit\r\n@callback = constant ptr @visit\n@text = constant [6 x i8] c"@visit"\n'
+			'define void @visit() {\n  @visit()\n  &ret\n}\n'
+			'define void @one() {\n  @visit()\n  @visit()\n  &defer @visit()\n  &ret\n}\n'
+			'define void @two() {\n  call void @visit()\n  ret void\n}\n'
+			'declare void @idle()\n@early = global ptr @cell.read\n%Cell = &type { value: i32 }\n'
+			'define i32 @cell.read(%Cell %v) {\n  &ret 1\n}\n'
+			'define i32 @read(%Cell %v) {\n  &ret %v.read()\n}\n').encode()
+		root.write_bytes(source)
+		positions = [m.start() for m in re.finditer(b"@visit", source)]
+		expected = sorted((owner, "address" if owner == "@callback" else "call", pos, pos + 6) for owner, pos in zip(
+			["@callback", "@visit", "@one", "@one", "@one", "@two"], [positions[1], *positions[4:]], strict=True))
+		actual = refs("@visit")
+		if actual != expected or refs("@idle") != []:
+			# Preserve repeated, recursive and deferred calls but skip opaque text and declarations.
+			sys.exit(f"native_inspect_refs: wrong local references {actual} expected {expected}")
+		start = source.index(b".read()", source.index(b"@read("))
+		receiver = refs("@cell.read")
+		early = source.index(b"@cell.read")
+		if receiver != [("@early", "address", early, early + 10), ("@read", "call", start + 1, start + 5)]:
+			# A resolved receiver points at its operation, without the base expression.
+			sys.exit(f"native_inspect_refs: unexpected operation {receiver}")
+		if refs("@absent", 1) != "unknown_reference_target":
+			# Missing names are different from unused declarations.
+			sys.exit("native_inspect_refs: missing target accepted")
+		if refs("@callback", 1) != "unknown_reference_target":
+			# A global pointer is not a function target.
+			sys.exit("native_inspect_refs: accepted global target")
+		root.write_text('declare void @many()\ndeclare void @many()\n')
+		if refs("@many", 1) != "ambiguous_reference_target":
+			# A physical symbol cannot choose between authored prototypes.
+			sys.exit("native_inspect_refs: ambiguous target accepted")
+		(base / "api.ll").write_text('declare void @physical()\n&export @physical as @go\n')
+		source = (b'&import "api.ll" { @go }\n&import "api.ll" as api\n'
+			b'@addr = global ptr api::@go\ndefine void @run() {\n  @go()\n  &ret\n}\n')
+		root.write_bytes(source)
+		ns, alias = source.index(b"api::@go"), source.index(b"@go()")
+		actual = refs("@physical")
+		if refs("@go") != actual or refs("api::@go") != actual:
+			# Querying the root alias and its qualified export selects the same authored target.
+			sys.exit("native_inspect_refs: mismatched root aliases")
+		if actual != [("@addr", "address", ns, ns + 8), ("@run", "call", alias, alias + 3)]:
+			# Import clauses register spellings and must not appear as uses.
+			sys.exit(f"native_inspect_refs: wrong imported sites {actual}")
+		root.write_text('&import "api.ll" as api\n')
+		if refs("api::@go") != []:
+			# Resolving the query alone must not activate a provider or invent a use.
+			sys.exit("native_inspect_refs: unused provider generated a site")
+
+		source = (b'declare void @visit()\ndeclare void @save(ptr)\n'
+			b'define void @run() {\n  call void @visit ; trivia\n  ()\n  call void @visit\n  ()\n  ret void\n}\n'
+			b'define void @register() {\n  call void @save(ptr @visit)\n  ret void\n}\n')
+		root.write_bytes(source)
+		first, second, callback = [m.start() for m in re.finditer(b"@visit", source)][1:]
+		actual = refs("@visit")
+		if actual != [("@register", "address", callback, callback + 6),
+				("@run", "call", first, first + 6), ("@run", "call", second, second + 6)]:
+			# Native argument groups can follow trivia, while passing a callback is an address use.
+			sys.exit(f"native_inspect_refs: wrong native roles {actual}")
+
+		for fixture, target, spelling, count in (
+			("native/generic_calls", "@pass", b"@pass", 2),
+			("native/generic_calls", "@increment", b"@increment", 1),
+			("run/generic_receivers", "@data.cell.stride", b"stride", 2),
+		):
+			# Exercise nested type groups and receiver dispatch with explicit arguments.
+			root = Path(f"tests/{fixture}.xlls").resolve()
+			source = root.read_bytes()
+			actual = refs(target)
+			if len(actual) != count or any(owner != "@main" or kind != "call" or source[start:end] != spelling
+					for owner, kind, start, end in actual):
+				# The range excludes the type list and the call's argument group.
+				sys.exit(f"native_inspect_refs: wrong generic call sites for {target} {actual}")
+
+
 def native_inspect_usage():
 	"""Audit explicit cross-file uses with the real emitter and no external tools."""
 	driver = build / "xllc"
@@ -9096,7 +9222,7 @@ def main():
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
 			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_bitrows, native_index, native_edges, native_include, native_module,
-			native_types, native_functions, native_candidates, native_visibility, native_selective, native_external_views, native_physical, native_resolve, native_inspect, native_inspect_usage, native_inspect_json, native_expand,
+			native_types, native_functions, native_candidates, native_visibility, native_selective, native_external_views, native_physical, native_resolve, native_inspect, native_inspect_usage, native_inspect_refs, native_inspect_json, native_expand,
 			native_expand_module, native_record_order, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_defer, native_owned_bindings, native_owner_moves, native_owner_parameters, native_owner_slots, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
