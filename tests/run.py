@@ -3109,6 +3109,82 @@ define i32 @sample(&ref i32 ~arg, i1 %flag) {
 		sys.exit(f"wrong condition scope: {choice}")
 
 
+def inspect_symbol_calls(driver, env, root):
+	"""Check call decisions in source order without admitting address operands."""
+	(root.parent / "api.ll").write_text("declare void @physical(i32)\n&export @physical as @go\n")
+	root.write_text("""&import "api.ll" as api
+&import "api.ll" { @go }
+%Cell = &type { n: i32 }
+define void @later() { &ret }
+define i32 @cell.read(%Cell %c) { &ret %c/n }
+define i32 @same(i32 %a) { &ret %a }
+declare void @sink(ptr)
+define void @sample(i1 %flag, %Cell %c, ptr %fp) {
+ &defer @later()
+ @go(@same(%c.read()))
+ call void @sink(ptr @later)
+ call void %fp()
+ call void @unknown()
+ call void api::@go(i32 9)
+ ; call void @ignored()
+ call void @"later" ; keep the argument opener on a separate line
+ ()
+ &if %flag { &ret }
+ &ret
+}
+""")
+
+	def calls(path, name):
+		"""Navigate every operand and available target back to its own source."""
+		args = [driver, "inspect", path, "--symbol", name]
+		doc = report(subprocess.run([*args, "--json"], env=env, capture_output=True, timeout=15), 0)
+		text = subprocess.check_output(args, env=env, timeout=15)
+		rows = doc["symbol"]["calls"]
+		sites = [row["range"][0] for row in rows]
+		if sites != sorted(set(sites)):
+			# Nested resolution and multiple cleanup exits cannot reorder or duplicate sites.
+			sys.exit(f"wrong outgoing call order: {rows}")
+		for row in rows:
+			# The operand spelling is independent of its provider declaration.
+			if selected(path.read_bytes(), row) != row["spelling"] or row["spelling"].encode() not in text:
+				# Receiver ranges cover only the operation token.
+				sys.exit(f"wrong outgoing call site: {row}, {text}")
+			if "target" in row:
+				# Inline signatures stop before the callee body.
+				target = row["target"]
+				data = Path(doc["sources"][target["source"]]).read_bytes()
+				if (selected(data, target, "name_range") != target["name"] or "calls" in target or "locals" in target or
+						any("scope_range" in p for p in target["parameters"]) or target["name"].encode() not in text):
+					# A callee parameter cannot inherit the caller's scope.
+					sys.exit(f"wrong outgoing target: {target}, {text}")
+		return rows
+
+	rows = calls(root, "@sample")
+	if [(r["spelling"], r["kind"], r.get("target", {}).get("name")) for r in rows] != [
+			("@later", "direct", "@later"), ("@go", "direct", "@physical"), ("@same", "direct", "@same"),
+			("read", "receiver", "@cell.read"), ("@sink", "native", "@sink"), ("%fp", "indirect", None),
+			("@unknown", "native", None), ("api::@go", "native", "@physical"), ('@"later"', "native", "@later")]:
+		# The address passed to sink is not itself a call.
+		sys.exit(f"wrong outgoing decisions: {rows}")
+	if ([r["deferred"] for r in rows] != [True] + [False] * 8 or rows[1]["target"] != rows[7]["target"] or
+			rows[2]["target"]["parameters"][0]["name"] != "%a" or rows[3]["target"]["return"]["spelling"] != "i32"):
+		# The two aliases share one provider, while the defer is registered once.
+		sys.exit(f"wrong call context: {rows}")
+	rows = calls(Path("tests/native/traits.xlls"), "@probe")
+	if ([(r["spelling"], r["target"]["trait"]) for r in rows if r["kind"] == "trait"] !=
+			[("equal", "%Key"), ("read", "%Key"), ("destroy", "%Destroy")] or
+			rows[1]["target"]["outcome"] != "fallible" or rows[0]["target"]["parameters"][0]["mode"] != "&in"):
+		# Contract signatures survive the worker's temporary Self substitution.
+		sys.exit(f"wrong trait targets: {rows}")
+	rows = calls(Path("tests/native/nested_propagation.xlls"), "@nested")
+	if [(r["spelling"], r["use"]) for r in rows] != [
+			("@check", "guard"), ("@number", "propagate"), ("@identity", "condition"),
+			("@identity", "propagate"), ("@number", "propagate"), ("@sum", "ordinary"),
+			("@identity", "propagate"), ("@number", "propagate")]:
+		# Each nested status consumer belongs to its own source expression.
+		sys.exit(f"wrong nested propagation: {rows}")
+
+
 def native_inspect_symbol():
 	"""Select one authored symbol without LLVM or external activation."""
 	driver = build / "xllc"
@@ -3190,6 +3266,7 @@ define private void @"hello.world"() { &ret }
 
 		inspect_selected_definition(driver, env, root)
 		inspect_symbol_locals(driver, env, root)
+		inspect_symbol_calls(driver, env, root)
 
 def native_inspect_refs():
 	"""Find individual authored sites with no LLVM tools or linker available."""

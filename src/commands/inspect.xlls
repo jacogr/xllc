@@ -3,6 +3,7 @@
 
 &include "../context.xlls"
 &include "inspect_imports.xlls"
+&include "inspect_calls.xlls"
 &include "../diagnostics/diagnostic.xlls"
 &include "../diagnostics/text.xlls"
 &include "../lib/buffer.xlls"
@@ -144,7 +145,7 @@ define private i1 @inspect.locals(&ref %Buffer ~out, &ref %Sources ~files, ptr(%
 }
 
 ; Render a signature without ever reading its optional body.
-define private i1 @inspect.function(&ref %Buffer ~out, &ref %Sources ~files, &ref %Decl ~item, &ref %InspectTarget ~focus) {
+define private i1 @inspect.function(&ref %Buffer ~out, &ref %Sources ~files, &ref %Decl ~item, %Span %scope) {
 	&ref ~fn: %Function = ~item/function
 	~status: %Str = &s"declare"
 	; Definition status is independent of the effective linkage.
@@ -176,11 +177,11 @@ define private i1 @inspect.function(&ref %Buffer ~out, &ref %Sources ~files, &re
 			&try icmp eq i32 &(@fmt.write1(&~out, &s" {}", ~arg/name)), &Fmt::Ok
 		}
 		; Only a selected definition supplies a scope for named parameters.
-		&if and i1 ~focus/symbol_only, ~fn/definition {
+		&if icmp ne i64 %scope/end, 0 {
 			; Unnamed arguments have no binding.
 			&if icmp ne i64 ~arg/name/len, 0 {
 				; Match the JSON scope for this parameter.
-				&try @inspect.scope(&~out, ~focus/body)
+				&try @inspect.scope(&~out, %scope)
 			}
 		}
 		; End the row before starting another source location.
@@ -189,6 +190,44 @@ define private i1 @inspect.function(&ref %Buffer ~out, &ref %Sources ~files, &re
 	}
 	; The ellipsis is not a fixed parameter with its own type.
 	&if ~fn/variadic { &ret @buffer.append(&~out, &s"  ...\0A") }
+	&ret true
+}
+
+; Each call shows its source operand and at most one signature.
+define private i1 @inspect.calls(&ref %Buffer ~out, &ref %Sources ~files, &ref %Module ~module) {
+	~row: ptr(%InspectCall) = ~module/focus/calls
+	; Order follows source offsets even when arguments were resolved first.
+	&while icmp ne ptr ~row, null {
+		; Retain the operation site separately from its target declaration.
+		&try @inspect.position(&~out, &~files, ~row[]/site, true)
+		; A deferred call may expand on multiple paths.
+		&if ~row[]/deferred {
+			; The registration itself contributes one row.
+			&try @buffer.append(&~out, &s"deferred ")
+		}
+		; Include the authored spelling even for unknown or indirect calls.
+		&try icmp eq i32 &(@fmt.write3(&~out, &s"call {} {} {}", ~row[]/kind, ~row[]/use, @span.bytes(&~files, ~row[]/site))), &Fmt::Ok
+		; Native operands may have no known contract.
+		&if icmp eq i64 ~row[]/candidate, -1 {
+			; Do not infer a target from the name of an SSA operand.
+			&try @buffer.append(&~out, &s" -> unknown\0A")
+		} &else {
+			~target: %Decl
+			@outgoing.interface(&~files, &~module, ~row, &~target)
+			; Trait methods are scoped by their declaring contract.
+			&if icmp ne i64 ~row[]/slot, -1 {
+				; The method name alone need not be unique.
+				&try icmp eq i32 &(@fmt.write1(&~out, &s" on {}", ~module/data[~row[]/candidate]/name)), &Fmt::Ok
+			}
+			; Render the signature without inspecting the callee body.
+			&try @buffer.append(&~out, &s" -> ")
+			; Navigate to the provider even for a renamed external.
+			&try @inspect.position(&~out, &~files, ~target/name_span, false)
+			; A callee has no scope inside the caller.
+			&try @inspect.function(&~out, &~files, &~target, zeroinitializer)
+		}
+		~row = ~row[]/next
+	}
 	&ret true
 }
 
@@ -296,11 +335,13 @@ define internal i1 @inspect.row(&ref %Buffer ~out, &ref %Sources ~files, &ref %M
 		}
 	} &elif icmp eq i32 ~item/kind, &Decl::Function {
 		; Finish all parameter rows before continuing to another declaration.
-		&try @inspect.function(&~out, &~files, &~item, &~module/focus)
+		&try @inspect.function(&~out, &~files, &~item, ~module/focus/body)
 		; A definition report lists captured locals after the signature.
 		&if and i1 ~module/focus/symbol_only, ~item/function[]/definition {
 			; A raw body can leave this list empty.
 			&try @inspect.locals(&~out, &~files, ~module/focus/first)
+			; Inline only the selected definition's outgoing interfaces.
+			&try @inspect.calls(&~out, &~files, &~module)
 		}
 	} &elif icmp eq i32 ~item/kind, &Decl::Type {
 		; Managed and native types have different field availability.
