@@ -1806,7 +1806,7 @@ def native_c_bindings():
 
 
 def native_edges():
-	"""Check physical directive ranges separately from include-once expansion."""
+	"""Compare physical directive ranges in discovery and both inspection formats."""
 	helper = build / "native_edges.bc"
 	subprocess.run([compiler, "build", "tests/native/native_edges.xlls", "-o", helper], check=True)
 	with tempfile.TemporaryDirectory(dir=build) as directory:
@@ -1849,6 +1849,25 @@ def native_edges():
 		# A second provider may replay common.ll without duplicating its nested edge.
 		if actual != expected:
 			sys.exit(f"native_edges: expected {expected}, got {actual}")
+
+		# Compare the two projections against independently located physical sites.
+		args = [build / "xllc", "inspect", files[0]]
+		doc = report(subprocess.run([*args, "--json"], env=env, capture_output=True, timeout=15), 0)
+		text = subprocess.check_output(args, env=env, timeout=15).decode()
+		paths = [str(path.resolve()) for path in files]
+		rows, lines = [], []
+		for source, target, kind, start, end in expected:
+			# Compute one-based byte coordinates before decoding any UTF-8.
+			prefix = files[source].read_bytes()[:start]
+			line = prefix.count(b"\n") + 1
+			column = start - prefix.rfind(b"\n")
+			label = ("include", "import")[kind]
+			rows.append({"source": source, "provider_source": target, "kind": label, "range": [start, end]})
+			lines.append(f"{paths[source]}:{line}:{column}  edge {label} source {source} provider {target} "
+				f"range [{start}, {end})  {paths[target]}")
+		if doc["sources"] != paths or doc["edges"] != rows or [row for row in text.splitlines() if "  edge " in row] != lines:
+			# Repeated providers and include back edges must retain their original order.
+			sys.exit(f"native_edges: inventory differs from discovery: {doc} {text}")
 
 
 def native_include():
@@ -2276,8 +2295,9 @@ def native_inspect():
 		f"  {root}:4:40  param &ref [i8] ~data\n"
 		f"  {root}:4:57  param ordinary %Pair %p\n"
 	)
+	edges = f"{root}:2:1  edge include source 0 provider 1 range [17, 46)  {child}\n"
 	result = inspect(root)
-	if result.returncode or result.stderr or result.stdout != expected.encode():
+	if result.returncode or result.stderr or result.stdout != (edges + expected).encode():
 		# Exact rows check locations, interleaved includes and skipped body expressions.
 		sys.exit(f"native_inspect: unexpected inventory: {result}")
 	doc = inspect_json(root)
@@ -2417,6 +2437,9 @@ def native_inspect_json():
 	child = base / 'café.xlls'
 	empty = base / "empty.xlls"
 	empty.write_bytes(b"")
+	if inspect_json(empty)["edges"] != []:
+		# A command root has no implicit incoming directive.
+		sys.exit("native_inspect_json: unexpected edge for empty root")
 	root.write_text('&const Width = 3\n&include "empty.xlls"\n&include "café.xlls"\n'
 		'&include "empty.xlls"\n@tail = external global i8\n')
 	child.write_bytes(('; 雪\r\n%Node = &type { next: ptr(%Node) }\r\n'

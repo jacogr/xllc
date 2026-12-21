@@ -181,8 +181,42 @@ define private i1 @inspect.global(&ref %Buffer ~out, &ref %Decl ~item) {
 	&ret icmp eq i32 &(@fmt.write1(&~out, &s"{}\0A", ~item/name)), &Fmt::Ok
 }
 
+; Show both source IDs and the provider path so text rows stand alone.
+define private i1 @inspect.edges(&ref %Buffer ~out, &ref %Sources ~files) {
+	~i: i64 = 0
+	; Preserve repeated sites and back edges without traversing the graph.
+	&while icmp ult i64 ~i, ~files/edges/len {
+		&ref ~edge: %SourceEdge = &~files/edges/data[~i]
+		%target = zext i32 ~edge/target to i64
+		; Navigate to the start of the entire directive, including its guard.
+		&try @inspect.position(&~out, &~files, ~edge/site, false)
+		; Label the physical request independently of catalogue usage.
+		&try icmp eq i32 &(@fmt.write1(&~out, &s"edge {} source ", @inspect.edge_kind(~edge/kind))), &Fmt::Ok
+		; The requester owns the following byte range.
+		&try @buffer.append_decimal(&~out, &(zext i32 ~edge/site/file to i64))
+		; Use the same provider ID as the machine inventory.
+		&try @buffer.append(&~out, &s" provider ")
+		; Repeated requests can share this ID.
+		&try @buffer.append_decimal(&~out, %target)
+		; Display a half-open interval in original bytes.
+		&try @buffer.append(&~out, &s" range [")
+		; Include the first directive byte.
+		&try @buffer.append_decimal(&~out, ~edge/site/start)
+		; Separate the two offsets.
+		&try @buffer.append(&~out, &s", ")
+		; Exclude trailing trivia.
+		&try @buffer.append_decimal(&~out, ~edge/site/end)
+		; Resolve the target from the existing inventory.
+		&try icmp eq i32 &(@fmt.write1(&~out, &s")  {}\0A", ~files/data[%target]/path)), &Fmt::Ok
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
 ; Traverse the authoritative declaration order once, skipping raw entries.
 define internal i1 @inspect.text(&ref %Buffer ~out, &ref %Sources ~files, &ref %Module ~module) {
+	; Keep physical edges separate from interleaved declarations.
+	&try @inspect.edges(&~out, &~files)
 	~i: i64 = 0
 	; Include expansion has already interleaved declarations from all files.
 	&while icmp ult i64 ~i, ~module/len {

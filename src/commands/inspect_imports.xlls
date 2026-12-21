@@ -4,6 +4,11 @@
 &include "../context.xlls"
 &include "../lib/index.xlls"
 
+; Both renderers use the loader's classification, including guarded directives.
+define internal %Str @inspect.edge_kind(i32 %kind) {
+	&ret select i1 &(icmp eq i32 %kind, &SourceEdge::Include), %Str &s"include", %Str &s"import"
+}
+
 ; An inspection row borrows the first use, the catalogue origin and the actual
 ; declaration selected for the module. All three can belong to distinct files.
 %Selection = &type {
