@@ -3,6 +3,7 @@
 
 &include "owner_slots_library.xlls"
 &include "owned_array.xlls"
+&include "owned_clone.xlls"
 
 ; Preparation of a destination index has its own independent transfer.
 define internal i64 @consume(&own %Resource ~r) {
@@ -162,5 +163,10 @@ define i32 @main() {
 	&if !@expect(477) { &ret 13 }
 	; Exercise the owning collection against the same observable resources.
 	&if !@check_array() { &ret 14 }
+	%nested = call i1 @nested_clones()
+	; Require every rollback and the successful independent clone.
+	&if !%nested { &ret 15 }
+	; The original dies last, with all four source blocks released.
+	&if !@balanced(987654321) { &ret 16 }
 	&ret 42
 }
