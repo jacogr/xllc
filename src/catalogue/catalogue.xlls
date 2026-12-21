@@ -249,14 +249,19 @@ define internal ptr(%Catalogue) @catalogues.load(&ref %Context ~ctx, &ref %Catal
 	; Canonical identity folds repeated relative spellings.
 	&while icmp ne ptr ~cat, null {
 		; The same bytes can also be requested through a different provider.
-		&if and i1 &(icmp eq i1 ~cat[]/shipped, %shipped), &(icmp eq i64 ~cat[]/input, ~input) { &ret ~cat }
+		&if and i1 &(icmp eq i1 ~cat[]/shipped, %shipped), &(icmp eq i64 ~cat[]/input, ~input) {
+			%target = trunc i64 ~ctx/inputs/data[~input]/source to i32
+			; The cached body has no new nested edges, but this request has its own site.
+			&if !@sources.edge(&~ctx/sources, %site, %target, &SourceEdge::Import) { &ret null }
+			&ret ~cat
+		}
 		~cat = ~cat[]/next
 	}
 	~cat = @arena.alloc(&~ctx/arena, 1, &sizeof(%Catalogue))
 	; Allocate stable storage before starting the private walk.
 	&if icmp eq ptr ~cat, null { &ret null }
 	~cat[] = zeroinitializer
-	%loaded = @include.descend(~walk, %site, ~input)
+	%loaded = @include.descend(~walk, %site, ~input, &SourceEdge::Import)
 	@index.destroy(&~seen)
 	; Release partial fragments on every traversal failure.
 	&if !%loaded {
