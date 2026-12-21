@@ -3170,6 +3170,19 @@ define void @sample(i1 %flag, %Cell %c, ptr %fp) {
 			rows[2]["target"]["parameters"][0]["name"] != "%a" or rows[3]["target"]["return"]["spelling"] != "i32"):
 		# The two aliases share one provider, while the defer is registered once.
 		sys.exit(f"wrong call context: {rows}")
+	root.write_text("""%R = type { i32 }
+declare fastcc %R @make(i32)
+define void @sample(ptr %fp) {
+ %v = call fastcc %R (i32) @make(i32 1)
+ %w = call fastcc %R (i32) %fp(i32 2)
+ ret void
+}
+""")
+	rows = calls(root, "@sample")
+	if ([(r["spelling"], r["kind"]) for r in rows] != [("@make", "native"), ("%fp", "indirect")] or
+			rows[0]["target"]["return"]["name"] != "%R" or "target" in rows[1]):
+		# The calling convention precedes a named return type and function type group.
+		sys.exit(f"named return type mistaken for a callee: {rows}")
 	rows = calls(Path("tests/native/traits.xlls"), "@probe")
 	if ([(r["spelling"], r["target"]["trait"]) for r in rows if r["kind"] == "trait"] !=
 			[("equal", "%Key"), ("read", "%Key"), ("destroy", "%Destroy")] or

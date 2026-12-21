@@ -6,6 +6,7 @@
 &include "../module/candidates.xlls"
 &include "../module/lexical.xlls"
 &include "../module/module.xlls"
+&include "../module/type.xlls"
 &include "../module/usage.xlls"
 &include "../source/input.xlls"
 &include "../source/scanner.xlls"
@@ -42,6 +43,7 @@ define private i1 @outgoing.native(&ref %Context ~ctx, %Span %site) {
 ; search to 64 significant tokens and the opcode's own nesting level.
 define private i1 @outgoing.scan(&ref %Context ~ctx, &ref %Scanner ~scan) {
 	~token: %Token
+	~typed: i1 = false
 	~remaining: i64 = 0
 	~depth: i64 = 0
 	~pending: %Span = zeroinitializer
@@ -59,6 +61,7 @@ define private i1 @outgoing.scan(&ref %Context ~ctx, &ref %Scanner ~scan) {
 		%word = @span.bytes(&~ctx/sources, ~token/span)
 		; Native call-like instructions share their initial operand syntax.
 		&if or i1 &(@str.equal(%word, &s"call")), &(or i1 &(@str.equal(%word, &s"invoke")), &(@str.equal(%word, &s"callbr"))) {
+			~typed = false
 			~remaining = 64
 			~depth = %before
 			~pending = zeroinitializer
@@ -95,9 +98,16 @@ define private i1 @outgoing.scan(&ref %Context ~ctx, &ref %Scanner ~scan) {
 			~remaining = 0
 			&continue
 		}
-		; A native call always has at least one return type token.
-		&if icmp eq i64 ~remaining, 63 { &continue }
 		%local = @lexical.local(%word)
+		; A calling convention or return attribute cannot make a named return
+		; type the callee in an explicit function type such as %R (i32).
+		&if !~typed {
+			%compound = icmp ne i64 &(@str.find_byte(&s"%[{<", %local/data[0])), -1
+			%pointer = @str.equal(%local, &s"ptr")
+			~typed = or i1 %compound, &(or i1 %pointer, &(@type.scalar(%local)))
+			; Other direct calls still have an unambiguous global sigil.
+			&if icmp ne i8 %local/data[0], '@' { &continue }
+		}
 		; A percent name denotes an indirect operand, never a physical target.
 		&if icmp ne i64 &(@str.find_byte(&s"@%", %local/data[0])), -1 { ~pending = ~token/span }
 	}
