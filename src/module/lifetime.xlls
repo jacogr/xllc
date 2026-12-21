@@ -1,0 +1,115 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../diagnostics/diagnostic.xlls"
+&include "../lib/str.xlls"
+&include "../source/span.xlls"
+&include "emitter.xlls"
+&include "storage.xlls"
+&include "type.xlls"
+&include "origins.xlls"
+
+; A repeated body may reach an earlier lifetime operation with a new pointer.
+define internal i1 @lifetime.backedge(&ref %FunctionEmitter ~work, ptr(%LifetimeUse) %mark, %Span %edge) {
+	~use: ptr(%LifetimeUse) = ~work.checks
+	; Include nested loops even when their own body ran only once.
+	&while icmp ne ptr ~use, %mark {
+		~cell: ptr(%Origin) = @origin.root(~use[].cell)
+		; An assignment on a repeating edge may have introduced a managed target.
+		&if ~cell[].borrowed {
+			&ret @flow.error(&~work, ~use[].site, %edge, &s"loop repeats here", &s"managed_lifetime", &s"another iteration can reach borrowed storage", &s"keep the backing pointer independent of borrowed and tracked objects")
+		}
+		~use = ~use[].next
+	}
+	&ret true
+}
+
+; A lifetime assertion needs an explicit final pointer step. Reject non-path
+; operands before discovery so no call or SSA value can masquerade as a slot.
+define internal i1 @lifetime.path(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, &ref %Span ~path) {
+	; The directive must precede both a base and at least one path step.
+	&if icmp uge i64 ~parts.len, 3 {
+		%root = @span.bytes(~work.inputs.sources, ~parts.first[1])
+		%last = @span.bytes(~work.inputs.sources, ~parts.last)
+		&unpack %root
+		&unpack %last
+		; An address operand is not itself a dereferenced slot.
+		&if and i1 &(icmp ne i64 &(@str.find_byte(&s"~%", %root.data[0])), -1), &(icmp eq i8 %last.data[0], '[') {
+			~path = ~parts.span
+			~path.start = ~parts.first[1].start
+			&ret true
+		}
+	}
+	&ret @diagnostics.error(~work.inputs.diagnostics, ~parts.span, &s"invalid_lifetime_path", &s"expected an explicit backing slot", &s"dereference a writable pointer with [] or [index]")
+}
+
+; Capture one path and retain its root until the enclosing operation finishes.
+define internal i1 @lifetime.capture(&ref %FunctionEmitter ~work, %Span %site, &ref %Storage ~slot) {
+	%preparing = ~work.preparing
+	%previous = ~work.borrow_site
+	~work.preparing = true
+	~work.borrow_site = %site
+	%ok = @storage.resolve(&~work, %site, zeroinitializer, &~slot, true)
+	~work.borrow_site = %previous
+	~work.preparing = %preparing
+	&ret %ok
+}
+
+; A pointer into borrowed or tracked storage cannot assert an independent lifetime.
+define internal i1 @lifetime.check(&ref %FunctionEmitter ~work, %Span %site, &ref %Storage ~slot) {
+	; A pointer's element permissions apply in both transfer directions.
+	&if ~slot.readonly {
+		&ret @diagnostics.error(~work.inputs.diagnostics, %site, &s"readonly_lifetime", &s"lifetime operation requires writable storage", &s"use a pointer to a writable backing slot")
+	}
+	; Inline arrays, views and addresses of managed objects retain their lifetime.
+	&if or i1 ~slot.managed, &(xor i1 ~slot.external, true) {
+		&ret @diagnostics.error(~work.inputs.diagnostics, %site, &s"managed_lifetime", &s"slot has no independent external lifetime", &s"use a pointer to externally managed storage or move a whole local owner")
+	}
+	; Retain the pointer cell until all enclosing backedges are known.
+	&if ~work.repeating {
+		~use: ptr(%LifetimeUse) = @arena.alloc(&~work.arena, 1, &sizeof(%LifetimeUse))
+		; The binding table is restored before fallthrough validation.
+		&try icmp ne ptr ~use, null
+		~use[].cell = ~slot.base
+		~use[].site = %site
+		~use[].next = ~work.checks
+		~work.checks = ~use
+	}
+	&ret true
+}
+
+; Extraction delivers an obligation only to a supported whole-expression consumer.
+define internal i1 @lifetime.invalid(&ref %FunctionEmitter ~work, %Span %site) {
+	&ret @diagnostics.error(~work.inputs.diagnostics, %site, &s"invalid_extraction", &s"extraction requires an owning destination", &s"initialize a fresh mutable binding, return an &own result or relocate with &init")
+}
+
+; Resolve the source exactly once after the destination has been captured.
+define internal i1 @lifetime.extract(&ref %FunctionEmitter ~work, %Span %site, ptr(%Type) %expected, &ref %Storage ~source) {
+	%borrows = ~work.borrowed
+	; An effectful source index must not move its own base.
+	&try @lifetime.capture(&~work, %site, &~source)
+	~work.borrowed = %borrows
+	; Both a borrow and a protected pointer forbid extraction.
+	&try @lifetime.check(&~work, %site, &~source)
+	&ref ~actual: %Type = @type.canonical(~source.type)
+	; The extracted payload must admit the same ownership shape as a result.
+	&if and i1 &(icmp ne i32 ~actual.kind, &Type.Named), &(icmp ne i32 ~actual.kind, &Type.Variable) {
+		&ret @diagnostics.error(~work.inputs.diagnostics, %site, &s"invalid_extracted_type", &s"expected an object for extraction", &s"extract a named resource or a generic object")
+	}
+	; A relocation must not change the destructor or the element layout.
+	&if !@type.equal(&~actual, @type.canonical(%expected)) {
+		&ret @diagnostics.error(~work.inputs.diagnostics, %site, &s"extraction_type_mismatch", &s"extracted object does not match the destination", &s"use the same object type for both slots")
+	}
+	~work.acquired = true
+	&ret true
+}
+
+; A fixed extraction loads its value before any enclosing return cleanup.
+define internal i1 @lifetime.value(&ref %FunctionEmitter ~work, %Span %site, ptr(%Type) %expected, &ref %Value ~value) {
+	~source: %Storage
+	; Validate the source before reading its bytes.
+	&try @lifetime.extract(&~work, %site, %expected, &~source)
+	~value = zeroinitializer
+	~value.origin = ~source.origin
+	&ret @storage.finish(&~work, &~source, %site, false, zeroinitializer, &~value)
+}

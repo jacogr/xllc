@@ -82,6 +82,7 @@
 	inputs: %Emission, fn: ptr(%Function), arena: %Arena, scratch: %Buffer,
 	bindings: %Bindings, aliases: %LocalAliases, definitions: %Definitions, replacements: %Replacements, calls: ptr(%ResolvedCall), depth: i64,
 	; Track staged borrows separately from lexical defers and local moves.
+	tracking: i1, repeating: i1, checks: ptr(%LifetimeUse),
 	preparing: i1, borrow_site: %Span, borrowed: ptr(%DeferredUse),
 	accepts: ptr(%Transfer), registering: ptr(%Cleanup), moving: ptr(%Owner), move_site: %Span,
 	acquisition: %Span, acquired: i1, propagation: %Span, guard: i1, condition: ptr(%Condition), type_sites: ptr(%TypeSite),

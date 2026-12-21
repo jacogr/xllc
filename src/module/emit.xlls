@@ -24,6 +24,7 @@
 &include "storage.xlls"
 &include "type.xlls"
 &include "typedef.xlls"
+&include "origins.xlls"
 
 ; Stop at the first unimplemented construct instead of publishing extended IR.
 define internal i1 @emit.unsupported(&ref %Diagnostics ~items, %Span %site) {
@@ -586,6 +587,7 @@ define internal i1 @emit.definition(&ref %FunctionEmitter ~work, &ref %Decl ~ite
 	&ref ~fn: %Function = ~work.fn
 	; Scan attributes for symbolic operands even in native signatures.
 	&try @emit.span(&~work.inputs, &~work.header, ~item.header, null, &~item)
+	~work.tracking = @origin.needed(@span.bytes(~work.inputs.sources, ~item.body))
 	; Parameter definitions precede even an explicit entry label.
 	&try @parameters.emit(&~work)
 	~rest: %Span = @type.interior(~item.body)

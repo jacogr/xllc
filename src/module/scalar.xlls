@@ -31,11 +31,13 @@
 &include "typed.xlls"
 &include "defaults.xlls"
 &include "moves.xlls"
+&include "lifetime.xlls"
+&include "origins.xlls"
 
 ; Keep only the boundaries needed to distinguish a destination from an operand.
 %Statement = &type {
 	span: %Span, first: %Span, second: %Span, equal: %Span, rhs: %Span,
-	owned: i1, extended: i1, typed_rhs: i1, mixed: %Span, tail: i1, returns: i1, unpack: i1, reference: i1, readonly: i1, standalone: i1, structured: i1, alias: i1, terminates: i1
+	initialize: i1, extract: i1, owned: i1, extended: i1, typed_rhs: i1, mixed: %Span, tail: i1, returns: i1, unpack: i1, reference: i1, readonly: i1, standalone: i1, structured: i1, alias: i1, terminates: i1
 }
 
 ; An annotated SSA operand carries its real type. A bare forward use supplies
@@ -70,6 +72,12 @@ define internal i1 @value.direct(&ref %FunctionEmitter ~work, %Span %site, &unpa
 			; Attached receiver names are split only at value lookup.
 			&try @outcome.visible(&~work, ~def, %site)
 			~out.type = ~def[].typ
+			; An SSA pointer may later be used to write through an alias.
+			&if ~work.tracking {
+				; Keep identity across independent paths from the same SSA root.
+				&try @origin.ensure(&~work, &~def[].origin)
+			}
+			~out.origin = ~def[].origin
 		}
 	}
 	; A compile-time operand has no prerequisite instructions.
@@ -145,6 +153,8 @@ define private i1 @value.expand(&ref %FunctionEmitter ~work, %Span %expr, ptr(%T
 	}
 	~annotation: ptr(%Type)
 	~operand: %Span
+	; Nested operands cannot acquire an extracted lifetime.
+	&if @str.equal(@span.bytes(~parser.sources, ~parts.first[0]), &s"&extract") { &ret @lifetime.invalid(&~work, %expr) }
 	; Whole initializers and returns have already consumed valid moves.
 	&if @str.equal(@span.bytes(~parser.sources, ~parts.first[0]), &s"&move") {
 		&ret @diagnostics.error(~parser.diagnostics, %expr, &s"invalid_move", &s"cannot move into an ordinary operand", &s"move into an owning local, a transfer parameter or an &own result")
@@ -439,6 +449,12 @@ define private i1 @scalar.reference(&ref %FunctionEmitter ~work, &ref %Statement
 	%index = ~work.bindings.len
 	; Bind before retaining a reference to the potentially relocated table.
 	&try @bindings.add(&~work.bindings, ~work.inputs.diagnostics, %name, ~target, ~stmt.first)
+	~work.bindings.data[%index].reference = true
+	; A local reference names the pointed-to cell, including a descriptor field.
+	&if icmp ne ptr ~address.origin, null {
+		; Resolve the alias without replaying the captured expression.
+		&try @origin.step(&~work, ~address.origin, -1, &~work.bindings.data[%index].origin)
+	}
 	&ret @move.borrow(&~work, ~stmt.rhs, &~work.bindings.data[%index])
 }
 
@@ -462,12 +478,17 @@ define private i1 @scalar.infer(&ref %FunctionEmitter ~work, %Span %rhs, &ref pt
 define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~stmt, &unpack %Str %name, i1 %annotated) {
 	~target: %Storage = zeroinitializer
 	%borrows = ~work.borrowed
+	~origin: ptr(%Origin) = null
 	~restore: ptr(%Owner) = null
 	~declare: i1 = %annotated
 	; Only a bare mutable name immediately followed by '=' can introduce a slot.
 	&if and i1 &(icmp eq i8 %name.data[0], '~'), &(icmp eq i64 ~stmt.second.start, ~stmt.equal.start) {
 		; A visible binding receives an assignment even from a nested scope.
 		~declare = or i1 &(or i1 ~stmt.reference, ~stmt.owned), &(icmp eq ptr &(@bindings.find(&~work.bindings, %name)), null)
+	}
+	; Only fresh bindings and explicit relocations can receive extraction.
+	&if and i1 ~stmt.extract, &(xor i1 &(or i1 ~declare, ~stmt.initialize), true) {
+		&ret @lifetime.invalid(&~work, ~stmt.rhs)
 	}
 	; An uninitialized object cannot safely run a destructor.
 	&if and i1 ~stmt.owned, &(icmp eq i64 ~stmt.equal.end, 0) {
@@ -506,7 +527,7 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 		; Every store requires a complete assignment.
 		&if icmp eq i64 ~stmt.equal.end, 0 { &ret @emit.unsupported(~work.inputs.diagnostics, ~stmt.span) }
 		~lhs: %Span = ~stmt.first
-		~lhs.end = ~stmt.equal.start
+		~lhs.end = select i1 ~stmt.initialize, i64 ~stmt.second.end, i64 ~stmt.equal.start
 		; Only a direct write to the declaring name may restore a moved slot.
 		&if icmp eq i64 ~stmt.second.start, ~stmt.equal.start {
 			~restore = @move.binding(&~work, %name)
@@ -522,15 +543,16 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 			~target = ~restore[].object
 			~work.acquisition = ~stmt.rhs
 		} &else {
-			; Keep the destination root borrowed through index evaluation and the store.
-			%preparing = ~work.preparing
-			%previous = ~work.borrow_site
-			~work.preparing = true
-			~work.borrow_site = ~stmt.first
-			; Resolve once, retaining the original owner even for a field alias.
-			&try @storage.resolve(&~work, ~lhs, zeroinitializer, &~target, true)
-			~work.borrow_site = %previous
-			~work.preparing = %preparing
+			; The destination root stays borrowed through index evaluation and the store.
+			&try @lifetime.capture(&~work, ~lhs, &~target)
+		}
+		; An external slot can receive an owned producer after successful evaluation.
+		&if ~stmt.initialize {
+			; Validate the captured address without evaluating its indices again.
+			&try @lifetime.check(&~work, ~lhs, &~target)
+			; Index calls may have moved a source or acquired their own temporaries.
+			&try @call.unwrap(&~work, &~stmt.rhs, &~stmt.extract)
+			~work.acquisition = ~stmt.rhs
 		}
 		~owner: ptr(%Owner) = @owner.find(&~work, ~target.address)
 		; Whole stores through aliases cannot replace the original owner.
@@ -554,20 +576,33 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 		}
 	}
 	; An existing ordinary destination cannot adopt an implicit transfer.
-	&try @move.target(&~work, ~target.type, &(or i1 ~declare, &(icmp ne ptr ~restore, null)))
+	&try @move.target(&~work, ~target.type, &(or i1 ~stmt.initialize, &(or i1 ~declare, &(icmp ne ptr ~restore, null))))
 	; Uninitialized declarations must not generate a store.
 	&if icmp ne i64 ~stmt.equal.end, 0 {
 		; Both paths evaluate the source before publishing a new binding.
 		&if @type.runtime_sized(~target.type) {
 			~source: %Storage
-			; Resolve a path or complete an independent result after capturing the destination.
-			&try @erased.source(&~work, ~stmt.rhs, ~target.type, &~source)
+			; Extraction checks write permission even when lowering to a byte copy.
+			&if ~stmt.extract {
+				; The destination already exists and no intermediate owner is needed.
+				&try @lifetime.extract(&~work, ~stmt.rhs, ~target.type, &~source)
+			} &else {
+				; A fallible producer must complete in independent result storage.
+				&try @erased.source(&~work, ~stmt.rhs, ~target.type, &~source)
+			}
 			; Copies stay at the execution site, including every loop visit.
 			&try @erased.copy(&~work, &~target, &~source, ~stmt.rhs, ~stmt.span)
 		} &else {
 			~value: %Value
-			; Fixed objects retain the ordinary direct-value checks.
-			&try @value.materialize(&~work, ~stmt.rhs, ~target.type, zeroinitializer, &~value)
+			; Direct relocation transfers the captured payload without cleanup.
+			&if ~stmt.extract {
+				; Keep the exact destructor type when extracting into a typed slot.
+				&try @lifetime.value(&~work, ~stmt.rhs, ~target.type, &~value)
+			} &else {
+				; Fixed objects retain the ordinary direct-value checks.
+				&try @value.materialize(&~work, ~stmt.rhs, ~target.type, zeroinitializer, &~value)
+			}
+			~origin = ~value.origin
 			; The final write remains at the original execution point.
 			&try @storage.store(&~work, &~target, ~value.value, ~stmt.span)
 		}
@@ -576,19 +611,31 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 	~work.borrowed = %borrows
 	; Publish the transfer only once the destination has received its bytes.
 	&try @move.commit(&~work)
-	; Reuse the original cleanup order even inside nested scopes.
-	&if icmp ne ptr ~restore, null {
+	~binding: ptr(%Binding)
+	; Both a new owner and a restored owner publish into the live binding table.
+	&if ~declare {
+		%index = ~work.bindings.len
+		; Only initialized storage may enter the cleanup chain.
+		&try @bindings.add(&~work.bindings, ~work.inputs.diagnostics, %name, ~target, ~stmt.first)
+		~binding = &~work.bindings.data[%index]
+	} &elif icmp ne ptr ~restore, null {
 		; Ordinary values do not carry a fresh obligation.
 		&if !~work.acquired {
 			&ret @diagnostics.error(~work.inputs.diagnostics, ~stmt.rhs, &s"missing_acquisition", &s"reinitialization requires an owned value", &s"acquire a fresh owned result or move another owner")
 		}
+		; Reacquire the declaring binding after all initializer effects.
+		~binding = @bindings.find(&~work.bindings, %name)
+	} &else {
+		; A store through an alias updates the same cell as a direct store.
+		&ret @origin.store(&~work, &~target.origin, ~origin, &(icmp eq i32 ~target.type[].kind, &Type.Pointer))
+	}
+	; Retain the incoming descriptor's pointer origins before activating cleanup.
+	&try @origin.store(&~work, &~binding[].origin, ~origin, &(icmp eq i32 ~target.type[].kind, &Type.Pointer))
+	; A restored owner keeps its original registration and cleanup order.
+	&if icmp ne ptr ~restore, null {
 		@region.enter(&~work, ~stmt.first)
 		&ret @owner.reactivate(&~work, ~restore, ~stmt.first)
 	}
-	; Assignment changes the object without replacing its binding.
-	&if !~declare { &ret true }
-	; Only initialized storage may enter the cleanup chain.
-	&try @bindings.add(&~work.bindings, ~work.inputs.diagnostics, %name, ~target, ~stmt.first)
 	; Explicit adoption and owned results create one obligation together.
 	&if or i1 ~stmt.owned, ~work.acquired { &ret @owner.activate(&~work, ~stmt.first, ~target) }
 	&ret true
@@ -596,6 +643,25 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 
 ; Scalar snapshots supply annotations even without an explicit destination type.
 define private i1 @scalar.statement(&ref %FunctionEmitter ~work, &ref %Statement ~stmt, &ref %Scanner ~scan) {
+	; Strip the assertion only after validating the full destination shape.
+	&if ~stmt.initialize {
+		; An explicit initialization always needs a complete source.
+		&if icmp eq i64 ~stmt.rhs.end, 0 {
+			&ret @diagnostics.error(~scan.diagnostics, ~stmt.first, &s"missing_slot_initializer", &s"missing backing slot initializer", &s"write &init %destination[] = value")
+		}
+		~lhs: %Span = ~stmt.first
+		~lhs.end = ~stmt.equal.start
+		~parser: %Type.Parser = @type.init(~work.inputs.sources, ~scan.diagnostics, &~work.arena)
+		~parts: %Type.Parts
+		; Keep nested index expressions opaque until destination capture.
+		&try @type.parts(&~parser, ~lhs, &~parts)
+		; Only a pointer path can start an independent lifetime.
+		&try @lifetime.path(&~work, &~parts, &~lhs)
+		~stmt.first = ~parts.first[1]
+		; Retain the final bracket so diagnostics omit trivia before the equals sign.
+		~stmt.second = ~parts.last
+		&ret @scalar.assign(&~work, &~stmt, @span.bytes(~work.inputs.sources, ~stmt.first), false)
+	}
 	; Normalize binding prefixes while retaining the whole source statement.
 	&if or i1 ~stmt.reference, ~stmt.owned {
 		~parser: %Type.Parser = @type.init(~work.inputs.sources, ~scan.diagnostics, &~work.arena)
@@ -655,9 +721,11 @@ define private i1 @scalar.statement(&ref %FunctionEmitter ~work, &ref %Statement
 	; Normalize only a complete assignment, never an embedded native operand.
 	&if icmp ne i64 ~stmt.rhs.end, 0 {
 		; The same call span drives inference, destination checks and emission.
-		&try @call.unwrap(&~work, &~stmt.rhs)
+		&try @call.unwrap(&~work, &~stmt.rhs, &~stmt.extract)
 		; References and SSA definitions cannot own a transferred value.
 		&if or i1 ~stmt.reference, &(icmp ne i8 %name.data[0], '~') {
+			; No reference or SSA result can own a removed value.
+			&if ~stmt.extract { &ret @lifetime.invalid(&~work, ~stmt.rhs) }
 			; No type lookup is needed for an invalid destination.
 			&try @move.target(&~work, null, false)
 		}
@@ -694,7 +762,12 @@ define private i1 @scalar.statement(&ref %FunctionEmitter ~work, &ref %Statement
 			&if icmp eq ptr ~expected, null {
 				&ret @ssa.define(&~work, %name, null, ~stmt.first, &Definition.Native)
 			}
-			&ret @ssa.define(&~work, %name, ~expected, ~stmt.first, &Definition.Typed)
+			%index = ~work.definitions.len
+			; Retain the origin alongside a named pointer snapshot.
+			&try @ssa.define(&~work, %name, ~expected, ~stmt.first, &Definition.Typed)
+			; The verifier handles duplicate native names without a new row.
+			&if icmp ne i64 ~work.definitions.len, %index { ~work.definitions.data[%index].origin = ~value.origin }
+			&ret true
 		}
 	}
 	&ret @operand.rewrite(&~work, ~stmt.span, ~stmt.span, zeroinitializer)
@@ -966,8 +1039,9 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 			~stmt.readonly = @str.equal(~previous, &s"&in")
 			; Local ownership uses the same declaration parser as ordinary storage.
 			~stmt.owned = @str.equal(~previous, &s"&own")
-			; Even an invalid owning declaration needs a located diagnostic.
-			&if ~stmt.owned { ~stmt.extended = true }
+			~stmt.initialize = @str.equal(~previous, &s"&init")
+			; Even invalid lifetime directives need a located diagnostic.
+			&if or i1 ~stmt.owned, ~stmt.initialize { ~stmt.extended = true }
 			; The two borrow modes share the local binding grammar.
 			&if or i1 ~stmt.readonly, &(@str.equal(~previous, &s"&ref")) {
 				~stmt.reference = true

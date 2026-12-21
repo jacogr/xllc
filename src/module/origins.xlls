@@ -1,0 +1,171 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../lib/arena.xlls"
+&include "../lib/str.xlls"
+&include "../source/span.xlls"
+&include "bindings.xlls"
+&include "emitter.xlls"
+
+; Avoid building an alias graph for functions without lifetime assertions.
+; A match in a comment can only enable the normal conservative checks.
+define internal i1 @origin.needed(&unpack %Str %body) {
+	~i: i64 = 0
+	; No directive is shorter than the five bytes of &init.
+	&while icmp uge i64 &(sub i64 %body.len, ~i), 5 {
+		%at = @str.find_byte(@str.slice(%body, ~i, %body.len), '&')
+		; Only a directive can assert a slot lifetime.
+		&if icmp eq i64 %at, -1 { &ret false }
+		~i = add i64 ~i, %at
+		%remaining = sub i64 %body.len, ~i
+		; A short tail cannot contain an assertion.
+		&if icmp ult i64 %remaining, 5 { &ret false }
+		; Initialization starts a new lifetime.
+		&if @str.equal(@str.slice(%body, ~i, &(add i64 ~i, 5)), &s"&init") { &ret true }
+		; Extraction requires the longer directive.
+		&if icmp uge i64 %remaining, 8 {
+			; The operand is validated separately by the statement parser.
+			&if @str.equal(@str.slice(%body, ~i, &(add i64 ~i, 8)), &s"&extract") { &ret true }
+		}
+		~i = add i64 ~i, 1
+	}
+	&ret false
+}
+
+; Each local cell has a stable identity independent of generated GEP names.
+define internal i1 @origin.ensure(&ref %FunctionEmitter ~work, &ref ptr(%Origin) ~cell) {
+	; Repeated paths start at the same cell.
+	&if icmp ne ptr ~cell, null { &ret true }
+	~cell = @arena.alloc(&~work.arena, 1, &sizeof(%Origin))
+	; Loop checks outlive the binding table and all inner scopes.
+	&try icmp ne ptr ~cell, null
+	~cell[] = zeroinitializer
+	&ret true
+}
+
+; Follow merged aliases iteratively, shortening each traversed chain.
+define internal ptr(%Origin) @origin.root(ptr(%Origin) ~cell) {
+	; The canonical cell has no parent.
+	&while icmp ne ptr ~cell[].parent, null {
+		~next: ptr(%Origin) = ~cell[].parent
+		; Skip a generation without detaching the root.
+		&if icmp ne ptr ~next[].parent, null { ~cell[].parent = ~next[].parent }
+		~cell = ~next
+	}
+	&ret ~cell
+}
+
+; Unique field ordinals distinguish sibling pointer fields. Pointer and array
+; steps use separate sentinels, conservatively sharing dynamic element indices.
+define private ptr(%Projection) @origin.find(ptr(%Origin) ~cell, i64 %key) {
+	~edge: ptr(%Projection) = ~cell[].children
+	; An unvisited field has no provenance yet.
+	&while icmp ne ptr ~edge, null {
+		; Only the corresponding projection can alias this access.
+		&if icmp eq i64 ~edge[].key, %key { &ret ~edge }
+		~edge = ~edge[].next
+	}
+	&ret null
+}
+
+; A pointer step follows the referenced cell instead of forgetting its contents.
+define internal i1 @origin.step(&ref %FunctionEmitter ~work, ptr(%Origin) ~base, i64 %key, &ref ptr(%Origin) ~out) {
+	~cell: ptr(%Origin) = @origin.root(~base)
+	~edge: ptr(%Projection) = @origin.find(~cell, %key)
+	; Install one child even when the first use precedes a loop-carried write.
+	&if icmp eq ptr ~edge, null {
+		~edge = @arena.alloc(&~work.arena, 1, &sizeof(%Projection))
+		; The projection must survive later pointer assignments.
+		&try icmp ne ptr ~edge, null
+		~edge[] = zeroinitializer
+		~edge[].key = %key
+		~edge[].next = ~cell[].children
+		~cell[].children = ~edge
+		; An unknown external slot starts without any known borrow.
+		&try @origin.ensure(&~work, &~edge[].child)
+	}
+	~out = @origin.root(~edge[].child)
+	&ret true
+}
+
+; Merge possible contents without recursing on cycles in pointer graphs.
+; Matching projections become work items using the now redundant edge.
+define internal void @origin.merge(ptr(%Origin) ~left, ptr(%Origin) ~right) {
+	~pending: ptr(%Projection) = null
+	; Each union removes a root and each queued edge is consumed once.
+	&while true {
+		~left = @origin.root(~left)
+		~right = @origin.root(~right)
+		; Equal roots already share every descendant, including cycles.
+		&if icmp ne ptr ~left, ~right {
+			~right[].parent = ~left
+			~left[].borrowed = or i1 ~left[].borrowed, ~right[].borrowed
+			; Move unique children and queue pairs with a matching key.
+			&while icmp ne ptr ~right[].children, null {
+				~edge: ptr(%Projection) = ~right[].children
+				~right[].children = ~edge[].next
+				~match: ptr(%Projection) = @origin.find(~left, ~edge[].key)
+				; Preserve distinct sibling fields independently.
+				&if icmp eq ptr ~match, null {
+					~edge[].next = ~left[].children
+					~left[].children = ~edge
+				} &else {
+					; Resolve the corresponding targets after completing this list.
+					~edge[].other = ~match[].child
+					~edge[].next = ~pending
+					~pending = ~edge
+				}
+			}
+		}
+		; Finish only when all matching descendants agree.
+		&if icmp eq ptr ~pending, null { &ret }
+		~left = ~pending[].child
+		~right = ~pending[].other
+		~pending = ~pending[].next
+	}
+	unreachable
+}
+
+; Taking an address creates a pointer whose next step selects this exact cell.
+define internal i1 @origin.address(&ref %FunctionEmitter ~work, &ref %Storage ~slot, &ref ptr(%Origin) ~out) {
+	; Re-addressing a dereference must retain any loop-carried pointer changes.
+	&if ~slot.external {
+		~out = ~slot.base
+		&ret true
+	}
+	~out = null
+	; The pointer value is independent of the slot holding its target.
+	&try @origin.ensure(&~work, &~out)
+	~out[].borrowed = ~slot.managed
+	~child: ptr(%Origin)
+	; Use the same projection as a later pointer dereference.
+	&try @origin.step(&~work, ~out, -1, &~child)
+	@origin.merge(~slot.origin, ~child)
+	&ret true
+}
+
+; A pointer copy preserves its target while an assignment can replace the
+; pointer itself. Inside loops a later iteration may replay that same copy.
+define internal i1 @origin.store(&ref %FunctionEmitter ~work, &ref ptr(%Origin) ~dest, ptr(%Origin) ~source, i1 %pointer) {
+	; Calls and opaque native producers carry no local provenance.
+	&if icmp eq ptr ~source, null { &ret true }
+	; A local declaration needs a new identity before any later references.
+	&try @origin.ensure(&~work, &~dest)
+	; Straight-line pointer snapshots do not alias their source variable.
+	&if and i1 %pointer, &(xor i1 ~work.repeating, true) {
+		~from: ptr(%Origin) = @origin.root(~source)
+		~to: ptr(%Origin) = @origin.root(~dest)
+		~to[].borrowed = or i1 ~to[].borrowed, ~from[].borrowed
+		~a: ptr(%Origin)
+		~b: ptr(%Origin)
+		; The stored pointer can reach the same pointed-to contents.
+		&try @origin.step(&~work, ~from, -1, &~a)
+		; Existing references to the destination keep its identity.
+		&try @origin.step(&~work, ~to, -1, &~b)
+		@origin.merge(~a, ~b)
+	} &else {
+		; Retain the union of possible fields and loop-carried values.
+		@origin.merge(~dest, ~source)
+	}
+	&ret true
+}

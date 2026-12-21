@@ -4772,6 +4772,99 @@ def native_owner_parameters():
 			sys.exit(f"native_owner_parameters: missing related location: {error}")
 
 
+def native_owner_slots():
+	"""Verify external slot lifetimes, overlapping relocation and return preservation."""
+	driver = build / "xllc"
+	path = Path("tests/native/owner_slots.xlls")
+	ir = subprocess.check_output([driver, "expand", path], timeout=15)
+	install = ir.split(b"define internal i1 @install(", 1)[1].split(b"\n}", 1)[0]
+	dst = re.search(rb"(%\S+) = getelementptr %Resource, ptr %dst,", install)
+	tmp = re.search(rb"call i1 @acquire\(ptr (%\S+),", install)
+	if not dst or not tmp or dst[1] == tmp[1] or install.count(b"call i64 @index(") != 1:
+		# The fallible producer must have private storage and a single captured target.
+		sys.exit(f"native_owner_slots: unsafe result publication: {install!r}")
+	remove = ir.split(b"define internal i1 @slots.remove(", 1)[1].split(b"\n}", 1)[0]
+	if remove.count(b"call void @llvm.memmove.") != 2 or b"alloca i1" in remove:
+		# Erased relocation and return each copy once without an intermediate owner.
+		sys.exit(f"native_owner_slots: unexpected erased transfer: {remove!r}")
+	program = build / "owner-slots.bc"
+	optimized = build / "owner-slots-opt.bc"
+	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True, timeout=15)
+	subprocess.run([llvm / "opt", "-passes=default<O2>", program, "-o", optimized], check=True, timeout=15)
+	for binary in (program, optimized):
+		# Observe successful and failed acquisitions both before and after optimization.
+		result = subprocess.run([llvm / "lli", binary], timeout=15)
+		if result.returncode != 42:
+			# The fixture assigns each violated cleanup invariant its own exit code.
+			sys.exit(f"native_owner_slots: {binary} returned {result.returncode}")
+
+	source = build / "slot-cases.xlls"
+	header = ("%R = &type { n: i32 }\n%Other = &type { n: i32 }\n"
+		"%Holder = &type { field: %R, inline: [2 x %R], data: ptr(%R) }\n"
+		"&builtin destroy\ndeclare void @drop(&ref %R)\n&builtin destroy\ndeclare void @release(&ref %Holder)\n"
+		"declare &own %R @make()\ndeclare void @use(%R)\ndeclare i64 @eat(&own %R)\ndeclare i64 @consume(&own %Holder)\n")
+	params = "ptr(%R) %p, ptr(&in %R) %ro, &ref %R ~ref, &in %R ~in, &ref [%R] ~view, ptr(%Other) %q"
+	owner = "~r = @make()\n"
+	holder = "&own ~h: %Holder = zeroinitializer\n"
+	restore = (owner + "&own ~src: %Holder = zeroinitializer\n~src.data = &~r\n"
+		"&own ~dest: %Holder = zeroinitializer\n~prev = &move ~dest\n~dest = &move ~src\n")
+	for body, code, site in (
+		("&init %p = @make()", "invalid_lifetime_path", "&init %p"),
+		("&init %p[]", "missing_slot_initializer", "&init"),
+		("~a = &extract %p", "invalid_lifetime_path", "&extract %p"),
+		("&init ~ref = @make()", "invalid_lifetime_path", "&init ~ref"),
+		("~a = &extract ~ref", "invalid_lifetime_path", "&extract ~ref"),
+		("~a = &extract ~in", "invalid_lifetime_path", "&extract ~in"),
+		("&init %ro[] = @make()", "readonly_lifetime", "%ro[]"),
+		("~a = &extract %ro[]", "readonly_lifetime", "%ro[]"),
+		("&init %p[] = &extract %ro[]", "readonly_lifetime", "%ro[]"),
+		("&init ~view[0] = @make()", "managed_lifetime", "~view[0]"),
+		("~a = &extract ~view[0]", "managed_lifetime", "~view[0]"),
+		(owner + "&init ~r = @make()", "invalid_lifetime_path", "&init ~r"),
+		(owner + "~a = &extract ~r", "invalid_lifetime_path", "&extract ~r"),
+		(holder + "&init ~h.field = @make()", "invalid_lifetime_path", "&init ~h.field"),
+		(holder + "~a = &extract ~h.field", "invalid_lifetime_path", "&extract ~h.field"),
+		(holder + "&init ~h.inline[0] = @make()", "managed_lifetime", "~h.inline[0]"),
+		(holder + "%alias = &~h.field\n~a = &extract %alias[]", "managed_lifetime", "%alias[]"),
+		(owner + "~alias = &~r\n&init ~alias[] = @make()", "managed_lifetime", "~alias[]"),
+		("%alias = &~ref\n&init %alias[] = @make()", "managed_lifetime", "%alias[]"),
+		("~alias = &~ref\n~a = &extract ~alias[]", "managed_lifetime", "~alias[]"),
+		("~a = &~ref\n&ref ~b = &~a\n~x = &extract ~b[]", "managed_lifetime", "~b[]"),
+		("~a = %p\n&ref ~b = &~a\n~b = &~ref\n&init ~a[] = @make()", "managed_lifetime", "~a[]"),
+		(owner + "~a = &~r\n~b = &~a\n~x = &extract ~b[][]", "managed_lifetime", "~b[][]"),
+		("~a = &~ref\n%b = &~a\n&init %b[][] = @make()", "managed_lifetime", "%b[][]"),
+		(owner + "~a = %p\n~b = &~a\n~a = &~r\n~x = &extract ~b[][]", "managed_lifetime", "~b[][]"),
+		(owner + "~h: %Holder = zeroinitializer\n~h.data = &~r\n~x = &extract ~h.data[]", "managed_lifetime", "~h.data[]"),
+		("~h: %Holder = zeroinitializer\n&ref ~f = &~h.data\n~f = &~ref\n&init ~h.data[] = @make()", "managed_lifetime", "~h.data[]"),
+		(owner + "~a = %p\n~i: i32 = 0\n&while icmp ult i32 ~i, 2 {\n~x = &extract ~a[]\n~a = &~r\n~i = add i32 ~i, 1\n}", "managed_lifetime", "~a[]"),
+		(owner + "~a = %p\n&while true {\n~x = &extract ~a[]\n~a = &~r\n&continue\n}", "managed_lifetime", "~a[]"),
+		("~a = %p\n&while true {\n&init ~a[] = @make()\n~a = &~ref\n&continue\n}", "managed_lifetime", "~a[]"),
+		(owner + "~a = %p\n~b = &~a\n&while true {\n~x = &extract ~b[][]\n~a = &~r\n}", "managed_lifetime", "~b[][]"),
+		(owner + "~h: %Holder = zeroinitializer\n~h.data = %p\n&while true {\n~x = &extract ~h.data[]\n~h.data = &~r\n}", "managed_lifetime", "~h.data[]"),
+		(owner + "~a = %p\n&while true {\n~b = &~a[]\n~x = &extract ~b[]\n~a = &~r\n}", "managed_lifetime", "~b[]"),
+		(restore + "~x = &extract ~dest.data[]", "managed_lifetime", "~dest.data[]"),
+		(restore + "&init ~dest.data[] = @make()", "managed_lifetime", "~dest.data[]"),
+		("&init %q[] = &extract %p[]", "extraction_type_mismatch", "%p[]"),
+		("~a: %Other = &extract %p[]", "extraction_type_mismatch", "%p[]"),
+		("~a: %R = zeroinitializer\n~a = &extract %p[]", "invalid_extraction", "%p[]"),
+		("%a = &extract %p[]", "invalid_extraction", "%p[]"),
+		("@use(&extract %p[])", "invalid_extraction", "&extract %p[]"),
+		("&ret &extract %p[]", "invalid_extraction", "%p[]"),
+		(owner + "&init %p[@eat(&move ~r)] = &move ~r", "use_after_move", "~r"),
+		(holder + "~a = &extract ~h.data[@consume(&move ~h)]", "borrowed_move", "&move ~h"),
+		(holder + "&init ~h.data[@consume(&move ~h)] = @make()", "borrowed_move", "&move ~h"),
+		(owner + "&init %p[] = ~r", "owned_copy", "~r"),
+		(owner + "&init %p[] = &move ~r\n@use(~r)", "use_after_move", "~r"),
+	):
+		# Isolate the invalid operation from unrelated lifetime errors.
+		source.write_text(header + "define void @test(" + params + ") {\n" + body + "\n&ret\n}\n")
+		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+		error, = report(result, 1)["diagnostics"]
+		if error["code"] != code or selected(source.read_bytes(), error["location"]) != site or not error.get("help"):
+			# Preserve the offending source path and actionable guidance.
+			sys.exit(f"native_owner_slots: {body}: {error}")
+
+
 def native_indirect():
 	"""Check independent snapshots and hidden outputs for fixed and erased callers."""
 	driver = build / "xllc"
@@ -8064,7 +8157,7 @@ def main():
 			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_defer, native_owned_bindings, native_owner_moves, native_owner_parameters, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
+			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_defer, native_owned_bindings, native_owner_moves, native_owner_parameters, native_owner_slots, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
