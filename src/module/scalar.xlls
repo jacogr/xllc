@@ -735,7 +735,7 @@ define private i1 @scalar.statement(&ref %FunctionEmitter ~work, &ref %Statement
 		&ret @scalar.assign(&~work, &~stmt, %name, %colon)
 	}
 	; A write through an SSA pointer leaves the pointer definition unchanged.
-	&if and i1 &(icmp eq i8 %name.data[0], '%'), &(icmp eq i8 ~scan.data[~stmt.second.start], '[') {
+	&if and i1 &(icmp eq i8 %name.data[0], '%'), &(@path.ssa_suffix(~scan.data[~stmt.second.start])) {
 		&ret @scalar.assign(&~work, &~stmt, %name, false)
 	}
 	; Only a complete storage or nested RHS can take the requested destination.

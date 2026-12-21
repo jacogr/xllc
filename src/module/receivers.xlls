@@ -64,7 +64,8 @@ define private i1 @receiver.split(&ref %FunctionEmitter ~work, &ref %Type.Parts 
 	%word = @span.bytes(~work.inputs.sources, ~last)
 	&unpack %word
 	~pos: i64 = %word.len
-	; Search only the suffix word so a dotted SSA receiver remains whole.
+	; Search only the last word. In ~parser/output.append the slash and
+	; output stay in the receiver span, as do earlier dots in an SSA name.
 	&while icmp ne i64 ~pos, 0 {
 		; The selected operation follows this dot.
 		&if icmp eq i8 %word.data[&(sub i64 ~pos, 1)], '.' { &break }

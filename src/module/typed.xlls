@@ -40,7 +40,7 @@ define internal i64 @typed.prefix(&ref %FunctionEmitter ~work, &ref %Type.Parts 
 	; Leave paths, receiver operations and their explicit type lists intact.
 	&if %named {
 		; These suffixes belong to an SSA operand.
-		&if icmp ne i64 &(@str.find_byte(&s".[<", %suffix.data[0])), -1 { &ret 0 }
+		&if icmp ne i64 &(@str.find_byte(&s"./[<", %suffix.data[0])), -1 { &ret 0 }
 	}
 	%pointer = @str.equal(%word, &s"ptr")
 	; Keep the address space with ptr so its group cannot become an instruction.
