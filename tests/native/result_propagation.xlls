@@ -30,7 +30,7 @@ define internal !void @forward(i1 %ok) {
 
 ; Keep the receiver's value distinct from the physical status.
 define internal !i32 @cell.read(&ref %Cell ~cell) {
-	&ret ~cell.value
+	&ret ~cell/value
 }
 
 ; Each statement, assignment and return has its own continuation.
@@ -42,7 +42,7 @@ define internal !i32 @run(&ref i32 ~calls, &ref %Cell ~cell, i1 %enter, i1 %assi
 	%payload = &try @flag()
 	; Detect loading the successful status in place of the boolean value.
 	&if %payload { &fail }
-	~cell.value = &try @produce(&~calls, %assign)
+	~cell/value = &try @produce(&~calls, %assign)
 	~inferred = &try ~cell.read()
 	%named: i32 = &try ~cell.read()
 	; Both bindings must see the committed field.

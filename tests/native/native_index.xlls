@@ -31,7 +31,7 @@ define private i1 @test.index(&ref %Index ~table, &ref [i8] ~keys) {
 	; Zero expected entries require no storage.
 	&try @index.reserve(&~table, 0)
 	; Lazy allocation keeps unused tables free of heap ownership.
-	&try icmp eq ptr ~table.data, null
+	&try icmp eq ptr ~table/data, null
 	; These three one-byte hashes all start at slot 15 in the initial table.
 	&try @test.fresh(&~table, &s"0", 0)
 	; The next insertion must wrap to slot zero.
@@ -46,7 +46,7 @@ define private i1 @test.index(&ref %Index ~table, &ref [i8] ~keys) {
 	&try @test.fresh(&~table, &s"a\00b", 4)
 
 	~key: %Str
-	~key.len = 2
+	~key/len = 2
 	~i: i64 = 0
 	; Each two-byte key gets a distinct stable slice in the caller's array.
 	&while icmp ult i64 ~i, 256 {
@@ -54,8 +54,8 @@ define private i1 @test.index(&ref %Index ~table, &ref [i8] ~keys) {
 		&if icmp eq i64 ~i, 7 {
 			~duplicate: i8 = '0'
 			~other: %Str
-			~other.data = &~duplicate
-			~other.len = 1
+			~other/data = &~duplicate
+			~other/len = 1
 			~old: i64 = -1
 			; The same bytes at a different address must retain ID zero.
 			&try @index.insert(&~table, ~other, 88, &~old)
@@ -64,25 +64,25 @@ define private i1 @test.index(&ref %Index ~table, &ref [i8] ~keys) {
 			; Overwrite the temporary spelling to expose accidental key replacement.
 			~duplicate = 'x'
 			; A duplicate at the threshold must not force growth.
-			&try icmp eq i64 ~table.cap, 16
+			&try icmp eq i64 ~table/cap, 16
 		}
 		%offset = mul i64 ~i, 2
 		~keys[%offset] = trunc i64 ~i to i8
-		~key.data = &~keys[%offset]
+		~key/data = &~keys[%offset]
 		; The second byte remains zero, so these are distinct from single-byte keys.
 		&try @test.fresh(&~table, ~key, &(add i64 ~i, 5))
 		; The thirteenth entry must cause exactly one doubling.
-		&if icmp eq i64 ~i, 7 { &try icmp eq i64 ~table.cap, 32 }
+		&if icmp eq i64 ~i, 7 { &try icmp eq i64 ~table/cap, 32 }
 		~i = add i64 ~i, 1
 	}
 
-	%base = ~table.data
+	%base = ~table/data
 	; The requested capacity fits i64, but its storage size does not.
 	&try !@index.reserve(&~table, 576460752303423488)
 	; Doubling past the signed index limit must fail before allocation.
 	&try !@index.reserve(&~table, 9223372036854775807)
 	; No refused reservation may replace the live allocation.
-	&try icmp eq ptr ~table.data, %base
+	&try icmp eq ptr ~table/data, %base
 	; A rejected ID must not publish the fresh-insertion sentinel.
 	~previous: i64 = 77
 	; Invalid IDs cannot be encoded as occupied slots.
@@ -90,11 +90,11 @@ define private i1 @test.index(&ref %Index ~table, &ref [i8] ~keys) {
 	; The separate status leaves the output untouched on failure.
 	&try icmp eq i64 ~previous, 77
 	; Duplicates and failures must not have advanced the element count.
-	&try icmp eq i64 ~table.len, 261
+	&try icmp eq i64 ~table/len, 261
 	; A valid explicit reservation rehashes the already populated table.
 	&try @index.reserve(&~table, 600)
 	; A power-of-two table of 1024 is the smallest one that holds 600 entries.
-	&try icmp eq i64 ~table.cap, 1024
+	&try icmp eq i64 ~table/cap, 1024
 	; The first ID and original spelling must survive the duplicate and growth.
 	&try icmp eq i64 &(@index.find(&~table, &s"0")), 0
 	; Check both keys that initially wrapped around the end of the array.
@@ -108,7 +108,7 @@ define private i1 @test.index(&ref %Index ~table, &ref [i8] ~keys) {
 	~i = 0
 	; Every generated ID must be independent of its final bucket.
 	&while icmp ult i64 ~i, 256 {
-		~key.data = &~keys[&(mul i64 ~i, 2)]
+		~key/data = &~keys[&(mul i64 ~i, 2)]
 		; Retrieve by the original owner storage after all growth.
 		&try icmp eq i64 &(@index.find(&~table, ~key)), &(add i64 ~i, 5)
 		~i = add i64 ~i, 1

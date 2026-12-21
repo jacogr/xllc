@@ -36,13 +36,13 @@ define i32 @main() {
 	~original: i32 = 41
 	~other: i32 = 1
 	~box: %Box
-	~box.base = &~original
+	~box/base = &~original
 	~calls: i32 = 0
-	%p = @keep(&(@choose(~calls, null, &~box.base[@redirect(&~box.base, &~other, &~calls)], ~calls)))
+	%p = @keep(&(@choose(~calls, null, &~box/base[@redirect(&~box/base, &~other, &~calls)], ~calls)))
 	; The pointer value had to be captured before the index changed its slot.
 	&if icmp ne ptr %p, &~original { &ret 2 }
 	; The field itself holds the new pointer after the nested call.
-	%q = @keep(~box.base)
+	%q = @keep(~box/base)
 	; The outer instruction must retain its first replacement across both calls.
 	&ret add i32 %q[], &(@read(@keep(@fixed(&%p[0]))))
 }

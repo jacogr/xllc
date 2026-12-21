@@ -38,14 +38,14 @@ define i64 @example(i32 %Buffer) {
 
 ```llvm
 ; Derive local types without reading the first element.
-~slot: &typeof(~items.data[0])
+~slot: &typeof(~items/data[0])
 ~address: ptr(&typeof(~slot))
 ~fresh = @arena.create<&typeof(~slot)>(&~arena)
 ```
 
 ## Length
 
-Use the outer extent of a resolved fixed array, including through aliases and fields. For `~m: [8 x [16 x i32]]`, `&len(~m)` is 8 and `&len(~m[0])` is 16. A `ptr([64 x i32])` requires `&len(~p[])`. Reject pointers without explicit fixed-array dereference, unsized views, arbitrary records, materialized slices and bare generic T. Use `~text.len` for a record field. No hidden length argument.
+Use the outer extent of a resolved fixed array, including through aliases and fields. For `~m: [8 x [16 x i32]]`, `&len(~m)` is 8 and `&len(~m[0])` is 16. A `ptr([64 x i32])` requires `&len(~p[])`. Reject pointers without explicit fixed-array dereference, unsized views, arbitrary records, materialized slices and bare generic T. Use `~text/len` for a record field. No hidden length argument.
 
 For [known bytes](inputs.md#named-bytes), count decoded bytes including embedded zeroes, excluding the added terminator. `&len(&z"a\00b")` is 3. Size and alignment query the pointer or slice representation. A length-only reference requires no backing global. Accept `&const Size = &len(&Asset)` for named bytes or direct byte literals, resolving after byte declarations so forward references work. Reuse integer extent resolution via `[&Size x i8]`. Defer arbitrary constant expressions, type-dependent constant initializers and nested queries directly in array count syntax.
 
@@ -53,7 +53,7 @@ For [known bytes](inputs.md#named-bytes), count decoded bytes including embedded
 
 ```llvm
 ; Resolve aliases in order and preserve the original generic identity.
-&alias %Element = &typeof(~items.data[0])
+&alias %Element = &typeof(~items/data[0])
 &alias %Address = ptr(%Element)
 ~scratch: %Element
 ~next = @arena.create<%Element>(&~arena)
@@ -70,7 +70,7 @@ Reject same-scope duplicates, module type or constructor collisions and unresolv
 &alias %Index = i64
 %next = add &type(%Index) %current, 1
 %wide = zext &typed(~small) to &type(%Index)
-store &typed(~items.data[@next_index()]), ptr %destination
+store &typed(~items/data[@next_index()]), ptr %destination
 %ok = call i1 %callback(&typed(~ctx), &typed(&~entry))
 ```
 

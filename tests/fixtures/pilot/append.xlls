@@ -9,8 +9,8 @@ define internal i1 @array.append(&ref %Array(T) ~items, &ref T ~source) {
 	~snapshot: T = ~source
 	; Growth may invalidate the source and every prior element address.
 	&try @array.grow(&~items, 1)
-	~items.data[~items.len] = ~snapshot
-	~items.len = add i64 ~items.len, 1
+	~items/data[~items/len] = ~snapshot
+	~items/len = add i64 ~items/len, 1
 	&ret true
 }
 

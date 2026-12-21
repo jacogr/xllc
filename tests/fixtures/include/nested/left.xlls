@@ -9,6 +9,6 @@
 ; The type must survive the shared leaf's final unterminated comment.
 define i32 @left() {
 	~box: %Box
-	~box.value = @base()
+	~box/value = @base()
 	&ret @right(&~box)
 }

@@ -44,14 +44,14 @@ define internal void @join(i1 %keep) {
 	~a = @create(1)
 	; The completed deferred use no longer constrains a later move.
 	&if %keep {
-		&defer @record(~a.digit)
+		&defer @record(~a/digit)
 	} &else {
 		~b = &move ~a
 		&ret
 	}
 	~b = &move ~a
 	~a = &move ~b
-	~a.digit = 2
+	~a/digit = 2
 	&ret
 }
 
@@ -91,7 +91,7 @@ define internal &own T @generic(T ~object) {
 ; Materialize the erased result in a concrete owning slot.
 define internal void @erased() {
 	~seed: %Resource = zeroinitializer
-	~seed.digit = 9
+	~seed/digit = 9
 	~a = @generic(~seed)
 	&ret
 }

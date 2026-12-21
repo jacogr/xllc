@@ -17,7 +17,7 @@ The [bootstrap contract](bootstrap.md) defines the scope of these eleven increme
 | [B2](https://github.com/jacogr/xllc/issues/3) | B1 | Source scanning and declaration indexing | Keep declaration, header and body spans. Exercise balanced multiline input and raw gaps. |
 | [B3](https://github.com/jacogr/xllc/issues/4) | B2 | Types and function headers | Lower annotated signatures and named fields, including forward references. |
 | [B4](https://github.com/jacogr/xllc/issues/5) | B3 | Variables and materialization | Buffer functions, hoist slots and evaluate initializers and nested instructions once. |
-| [B5](https://github.com/jacogr/xllc/issues/6) | B4 | Storage access and references | Exercise aliasing, indexing, unpacking and the difference between pointer and array views. |
+| [B5](https://github.com/jacogr/xllc/issues/6) | B4 | Storage access and references | Exercise aliasing, indexing, SSA field reads and the difference between pointer and array views. |
 | [B6](https://github.com/jacogr/xllc/issues/7) | B4 | Structured control flow | Run loops and conditionals without double terminators or empty final merge blocks. |
 | [B7](https://github.com/jacogr/xllc/issues/8) | B4 | Literals and allocation size | Check byte lengths, slice backing and LLVM-computed allocation size. |
 | [B8](https://github.com/jacogr/xllc/issues/9) | B5, B6, B7 | Shorthand calls and integration | Build and execute the scanner and buffer examples with expected results 2 and 42. |
@@ -68,7 +68,7 @@ Start E1 after [I13](https://github.com/jacogr/xllc/issues/38). Each subsequent 
 | [E1](https://github.com/jacogr/xllc/issues/59) | Command and source traversal | Preserve ordinary LLVM byte for byte, including final newline state. Check stdout and `-o`. |
 | [E2](https://github.com/jacogr/xllc/issues/60) | Module lowering | Compose includes, substitute symbolic literals and lower named types and external signatures. |
 | [E3](https://github.com/jacogr/xllc/issues/61) | Function emission | Exercise entry labels, ordered output sections, generated name collisions and isolation after failure. |
-| [E4](https://github.com/jacogr/xllc/issues/62) | Bindings and scopes | Track SSA annotations, mutable parameter copies, references and unpacking. |
+| [E4](https://github.com/jacogr/xllc/issues/62) | Bindings and scopes | Track SSA annotations, mutable parameter copies, references and SSA field selections. |
 | [E5](https://github.com/jacogr/xllc/issues/63) | Scalar storage | Hoist allocations while preserving initializer execution sites. Check loads, stores and addresses. Diagnose mixed native branches when region safety cannot yet be established. |
 | [E6](https://github.com/jacogr/xllc/issues/64) | Operand rewriting | Exercise [native operand policies](language.md#native-llvm-compatibility), nested instructions and single evaluation. |
 | [E7](https://github.com/jacogr/xllc/issues/65) | Pointers and arrays | Exercise explicit dereferences, fixed arrays, views and index widths. |
@@ -121,14 +121,14 @@ The two alternatives below use the existing boolean convention. Keep the pilot i
 
 ```llvm
 ; Current allocation and failure check, shown as a design fragment.
-~arg.expected = @arena.alloc(~parser.arena, 1, &sizeof(%Type))
-&try icmp ne ptr ~arg.expected, null
+~arg/expected = @arena.alloc(~parser/arena, 1, &sizeof(%Type))
+&try icmp ne ptr ~arg/expected, null
 
 ; Alternative with &ref ptr(T) as the final output parameter.
-&try @arena.create(~parser.arena, &~arg.expected)
+&try @arena.create(~parser/arena, &~arg/expected)
 
 ; Infer the stride from the address of the typed data pointer.
-&try @array.reserve_typed(&~bindings.data, &~bindings.cap, ~bindings.len, 1)
+&try @array.reserve_typed(&~bindings/data, &~bindings/cap, ~bindings/len, 1)
 ```
 
 Keep a raw allocator behind the typed wrapper. The [current arena](../src/lib/arena.xlls) supports alignment up to eight bytes. It must honor the requested alignment or reject the request before publishing a result. Test zero stride and unsupported alignment for growth as well as allocation. The realloc-based growth helper cannot promise arbitrary alignment. Reject unsupported requests before changing the old pointer or capacity. Include no full expression checker, alias analysis or implementation-body ABI inference in this group.

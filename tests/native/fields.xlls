@@ -6,8 +6,8 @@
 
 ; Dotted LLVM names remain direct operands until a pointer step selects storage.
 define i32 @read(ptr(%Node) %root.ptr) {
-	%child = %root.ptr[].next
-	ret i32 %child[].rows[1].value
+	%child = %root.ptr[]/next
+	ret i32 %child[]/rows[1]/value
 }
 
 ; The deliberately different element annotation reuses the supplied address.
@@ -21,18 +21,18 @@ define void @write(ptr(i8) %bytes) {
 define i32 @main() {
 	~root: %Node
 	~child: %Node
-	~root.next = &~child
-	~root.leaf.value = 0
-	~child.rows[1].value = 0
-	&ref ~saved: %Node = ~root.next
-	~root.next = &~root
-	~saved.rows[1].value = 22
+	~root/next = &~child
+	~root/leaf/value = 0
+	~child/rows[1]/value = 0
+	&ref ~saved: %Node = ~root/next
+	~root/next = &~root
+	~saved/rows[1]/value = 22
 	%captured = &~saved
 	%stable = icmp eq ptr %captured, &~child
-	%field = &~root.next[].leaf.value
+	%field = &~root/next[]/leaf/value
 	call void @write(ptr %field)
-	%left = ~root.leaf.value
-	~root.next = &~child
+	%left = ~root/leaf/value
+	~root/next = &~child
 	%right = call i32 @read(ptr &~root)
 	%sum = add i32 %left, %right
 	%result = select i1 %stable, i32 %sum, i32 1

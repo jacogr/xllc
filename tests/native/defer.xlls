@@ -17,13 +17,13 @@ define internal i32 @read(&ref i32 ~trace, i32 %digit) {
 
 ; A deferred receiver changes the mutable value after the result is captured.
 define internal i32 @capture(&ref %Cell ~cell, &ref i32 ~trace) {
-	~cell.n = 1
-	%saved = ~cell.n
+	~cell/n = 1
+	%saved = ~cell/n
 	&defer @record(&~trace, %saved)
-	&defer @record(&~trace, @read(&~trace, ~cell.n))
+	&defer @record(&~trace, @read(&~trace, ~cell/n))
 	&defer ~cell.destroy()
-	~cell.n = 2
-	&ret ~cell.n
+	~cell/n = 2
+	&ret ~cell/n
 }
 
 ; Publish the width selected by the caller at cleanup.

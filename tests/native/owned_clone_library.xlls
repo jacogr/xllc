@@ -8,9 +8,9 @@
 
 ; Acquire an independent resource before simulating a late producer failure.
 define internal &own !%Resource @clone_resource(&in %Resource ~source, i32 %fail) {
-	~pending = @create(~source.digit)
+	~pending = @create(~source/digit)
 	; The partial producer cleans up its own resource on failure.
-	&try icmp ne i32 ~source.digit, %fail
+	&try icmp ne i32 ~source/digit, %fail
 	&ret &move ~pending
 }
 
@@ -18,9 +18,9 @@ define internal &own !%Resource @clone_resource(&in %Resource ~source, i32 %fail
 define internal &own !%Row @clone_row(&in %Row ~source, i32 %fail) {
 	&own ~row: %Row = zeroinitializer
 	; A failed producer leaves only the completed prefix for reverse destruction.
-	&while icmp ult i64 ~row.len, ~source.len {
+	&while icmp ult i64 ~row/len, ~source/len {
 		; Borrow the next source element only during its clone.
-		~pending = &try @clone_resource(&~source.data[~row.len], %fail)
+		~pending = &try @clone_resource(&~source/data[~row/len], %fail)
 		; An allocation failure drops the pending owner before the prefix.
 		&try ~row.append(&move ~pending)
 	}
@@ -31,11 +31,11 @@ define internal &own !%Row @clone_row(&in %Row ~source, i32 %fail) {
 define internal &own !%Matrix @clone_matrix(&in %Matrix ~source, i32 %fail, i64 %reject) {
 	&own ~matrix: %Matrix = zeroinitializer
 	; The outer owner covers only fully cloned and accepted rows.
-	&while icmp ult i64 ~matrix.len, ~source.len {
+	&while icmp ult i64 ~matrix/len, ~source/len {
 		; Propagate a failed row after its own partial cleanup.
-		~pending = &try @clone_row(&~source.data[~matrix.len], %fail)
+		~pending = &try @clone_row(&~source/data[~matrix/len], %fail)
 		; Inject rejection at a selected outer growth boundary after cloning the row.
-		&if icmp eq i64 ~matrix.len, %reject {
+		&if icmp eq i64 ~matrix/len, %reject {
 			store i1 true, ptr @reject_growth
 		}
 		; A rejected row dies before earlier rows, each in reverse element order.

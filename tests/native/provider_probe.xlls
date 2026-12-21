@@ -23,18 +23,18 @@ define private i1 @probe.select(&ref %Context ~ctx, %Str %directory, %Str %key, 
 	; Report the host selected at build time.
 	&try @file.write_all(1, ~target)
 	; The disk leaf is the only possible consumer file.
-	&if icmp eq i64 ~ctx.inputs.len, 1 {
+	&if icmp eq i64 ~ctx/inputs/len, 1 {
 		; Preserve its canonical path for the consumer inventory.
 		&try @file.write_all(1, &s" ")
 		; Use the actual snapshot instead of the requested directory.
-		&try @file.write_all(1, ~ctx.inputs.data[0].path)
+		&try @file.write_all(1, ~ctx/inputs/data[0]/path)
 	} &else {
 		; Embedded bytes must add no file dependency at runtime.
-		&try icmp eq i64 ~ctx.inputs.len, 0
+		&try icmp eq i64 ~ctx/inputs/len, 0
 	}
 	; Separate metadata from the unmodified declaration.
 	&try @file.write_all(1, &s"\0A")
-	&ret @file.write_all(1, @span.bytes(&~ctx.sources, ~provider.module.data[%id].full))
+	&ret @file.write_all(1, @span.bytes(&~ctx/sources, ~provider/module/data[%id]/full))
 }
 
 ; A third argument requests a batch of independent loads for measurement.
@@ -42,11 +42,11 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	; Pass a slash-terminated directory or an empty string for bundled lookup, then an LLVM name.
 	&if icmp ult i32 %argc, 3 { &ret 2 }
 	~directory: %Str
-	~directory.data = %argv[1]
-	~directory.len = @strlen(~directory.data)
+	~directory/data = %argv[1]
+	~directory/len = @strlen(~directory/data)
 	~key: %Str
-	~key.data = %argv[2]
-	~key.len = @strlen(~key.data)
+	~key/data = %argv[2]
+	~key/len = @strlen(~key/data)
 	~count: i64 = 1
 	; Keep the normal diagnostic probe to a single lookup.
 	&if icmp eq i32 %argc, 4 { ~count = 1000 }

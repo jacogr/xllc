@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Y · Field selection, enum members and namespaces
 
-This is the migration contract ahead of module visibility (M). The [language reference](language.md) describes the pre-migration baseline until the corresponding changes land. During the transition both compilers must still build the checked-in compiler from source. There is no permanent compatibility mode.
+This is the migration contract ahead of module visibility (M). The [language reference](language.md) describes the current spellings. Earlier forms below document the migration only. During the transition both compilers must still build the checked-in compiler from source. There is no permanent compatibility mode.
 
 ## Reading the target syntax
 

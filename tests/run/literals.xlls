@@ -10,23 +10,22 @@
 
 ; Verify decoded length, embedded zero, escaped bytes and the extra terminator.
 define i32 @main() {
-	%msg = load %Str, ptr @message
-	&unpack %Str %msg
+	%msg: %Str = load %Str, ptr @message
 	; Two UTF-8 bytes follow four single bytes.
-	&if icmp ne i64 %msg.len, 6 { &ret 1 }
+	&if icmp ne i64 %msg/len, 6 { &ret 1 }
 	; The embedded zero must not truncate the payload.
-	&if icmp ne i8 %msg.data[1], '\00' { &ret 2 }
+	&if icmp ne i8 %msg/data[1], '\00' { &ret 2 }
 	; A hex quote and doubled backslash each occupy one byte.
-	&if icmp ne i8 %msg.data[2], '\22' { &ret 3 }
+	&if icmp ne i8 %msg/data[2], '\22' { &ret 3 }
 	; Check the backslash separately from the quote.
-	&if icmp ne i8 %msg.data[3], '\\' { &ret 4 }
+	&if icmp ne i8 %msg/data[3], '\\' { &ret 4 }
 	; The appended byte lies immediately beyond the reported length.
-	&if icmp ne i8 %msg.data[%msg.len], 0 { &ret 5 }
+	&if icmp ne i8 %msg/data[%msg/len], 0 { &ret 5 }
 	~pointer: ptr(i8) = &z"A"
 	; Ordinary byte characters compare directly with loaded bytes.
 	&if icmp ne i8 ~pointer[], 'A' { &ret 6 }
 	~slice: %Str = &s"\00"
 	; Count the explicit zero even when it ends the payload.
-	&if icmp ne i64 ~slice.len, 1 { &ret 7 }
+	&if icmp ne i64 ~slice/len, 1 { &ret 7 }
 	&ret zext i8 &(load i8, ptr @byte) to i32
 }

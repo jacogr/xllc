@@ -11,19 +11,19 @@
 ; Preserve comments between the two prefixes.
 &generic T
 define internal void @release(&ref %Box(T) ~box) {
-	~box.count = add i64 ~box.count, &sizeof(T)
+	~box/count = add i64 ~box/count, &sizeof(T)
 	&ret
 }
 
 ; Direct calls must still reach this conventional spelling.
 define internal void @box.destroy(&ref %Box(i32) ~box) {
-	~box.count = add i64 ~box.count, 100
+	~box/count = add i64 ~box/count, 100
 	&ret
 }
 
 ; Alias resolution must retain the exact quoted physical symbol.
 &builtin destroy
 define internal void @"finish cell"(&ref %Alias ~cell) {
-	~cell.n = add i32 ~cell.n, 1
+	~cell/n = add i32 ~cell/n, 1
 	&ret
 }

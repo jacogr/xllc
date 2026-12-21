@@ -59,8 +59,8 @@ define internal i32 @probe(%Parser %parser, &ref i32 ~calls) {
 	%address = &%parser/rows/data[]/kind
 	; The selected address and scalar reads must agree.
 	&if icmp ne i32 %address[], 2 { &ret 2 }
-	; Legacy dotted storage remains valid after the pointer transition.
-	&ret %parser/rows/data[].span.start
+	; Resume storage selection after the pointer transition.
+	&ret %parser/rows/data[]/span/start
 }
 
 ; Field names must not start instructions on either side of an assignment.

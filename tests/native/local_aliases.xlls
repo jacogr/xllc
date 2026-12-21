@@ -17,11 +17,11 @@ define i64 @width() {
 &generic First, T
 define i64 @measure(&ref %Box(T) ~box) {
 	&alias %T = i8
-	&alias %Element = &typeof(~box.item[])
+	&alias %Element = &typeof(~box/item[])
 	&alias %Address = %Link(%Element)
 	&alias %Header = %Box(T)
 	&ref ~same: %Header = &~box
-	~address: %Address = ~same.item
+	~address: %Address = ~same/item
 	%a = @width<%Element>()
 	%b = add i64 &sizeof(~address[]), &sizeof(%T)
 	&ret add i64 %a, %b
@@ -68,7 +68,7 @@ define i32 @main() {
 	~word = %Element 40
 	~ptr: %Address = &~word
 	~box: %Header = zeroinitializer
-	~box.item = ~ptr
+	~box/item = ~ptr
 	%width = @measure<i8, %Element>(&~box)
 	; The two incoming strides are four, while the independent %T is one.
 	&if icmp ne i64 %width, 9 { &ret 1 }

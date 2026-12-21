@@ -46,7 +46,7 @@ define private i1 @test.buffer(&ref %Buffer ~buf) {
 	; A null empty slice needs no allocation or copy.
 	&try @buffer.append(&~buf, zeroinitializer)
 	; An empty append must not allocate even the initial capacity.
-	&try icmp eq ptr ~buf.data, null
+	&try icmp eq ptr ~buf/data, null
 	~i: i64 = 0
 	; Cross multiple doubling boundaries with distinct byte values.
 	&while icmp ult i64 ~i, 128 {
@@ -63,15 +63,15 @@ define private i1 @test.buffer(&ref %Buffer ~buf) {
 	; An empty append to populated storage must preserve the suffix.
 	&try @buffer.append(&~buf, &s"")
 	; Bound the following reads and reject any extra terminator.
-	&try icmp eq i64 ~buf.len, 152
+	&try icmp eq i64 ~buf/len, 152
 	~i = 0
 	; Reacquire each byte from the final base after growth.
 	&while icmp ult i64 ~i, 128 {
 		; A lost or overwritten prefix identifies a broken resize.
-		&try icmp eq i8 ~buf.data[~i], &(trunc i64 ~i to i8)
+		&try icmp eq i8 ~buf/data[~i], &(trunc i64 ~i to i8)
 		~i = add i64 ~i, 1
 	}
-	%tail = @str.slice(@buffer.view(&~buf), 128, ~buf.len)
+	%tail = @str.slice(@buffer.view(&~buf), 128, ~buf/len)
 	&ret @str.equal(%tail, &s"0:\00:18446744073709551615")
 }
 
@@ -86,21 +86,21 @@ define private i1 @test.overflow(&ref %Buffer ~buf) {
 	&try !@array.bytes(1, 0, &~size)
 	; None of the rejected computations may publish an output.
 	&try icmp eq i64 ~size, 42
-	%base = ~buf.data
-	%cap = ~buf.cap
+	%base = ~buf/data
+	%cap = ~buf/cap
 	; Bind the slot once so failed growth must leave its typed pointer intact.
-	&ref ~slot_ptr: ptr = &~buf.data
+	&ref ~slot_ptr: ptr = &~buf/data
 	; Length plus extra exceeds the index limit.
-	&try !@array.reserve(&~slot_ptr, &~buf.cap, ~buf.len, &Array.Max, 1)
+	&try !@array.reserve(&~slot_ptr, &~buf/cap, ~buf/len, &Array.Max, 1)
 	; A large stride makes the next capacity unrepresentable in bytes.
-	&try !@array.reserve(&~slot_ptr, &~buf.cap, ~buf.len, %cap, &Array.Max)
+	&try !@array.reserve(&~slot_ptr, &~buf/cap, ~buf/len, %cap, &Array.Max)
 	; Use synthetic metadata to exercise doubling without a large allocation.
 	~cap: i64 = 4611686018427387904
 	; Doubling 2^62 exceeds the signed offset limit.
 	&try !@array.reserve(&~slot_ptr, &~cap, ~cap, 1, 1)
 	; Neither the pointer nor its real capacity may change on failure.
-	&try icmp eq ptr ~buf.data, %base
-	&ret icmp eq i64 ~buf.cap, %cap
+	&try icmp eq ptr ~buf/data, %base
+	&ret icmp eq i64 ~buf/cap, %cap
 }
 
 ; Own both containers across all worker exits and check repeated destruction.

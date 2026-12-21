@@ -12,8 +12,8 @@ define internal T @read(ptr(&in T) %p) {
 
 ; A shallow input protects both slots but the loaded pointer still permits writes.
 define internal i32 @box.peek(&in %Box ~b) {
-	~b.p[] = 9
-	&ret ~b.n
+	~b/p[] = 9
+	&ret ~b/n
 }
 
 ; The input view lends a protected element address to a generic function.
@@ -45,9 +45,9 @@ define internal i8 @legacy(ptr(i8) %p) {
 
 ; A copied value is writable independently of the borrowed object.
 define internal i32 @inspect(&in %Box ~b) {
-	&in ~n = &~b.n
+	&in ~n = &~b/n
 	~copy = ~b
-	~copy.n = 17
+	~copy/n = 17
 	; Changing the snapshot must not rebind the borrowed field.
 	&if icmp ne i32 ~n, 42 { &ret 0 }
 	&ret ~b.peek()
@@ -63,12 +63,12 @@ define internal i8 @raw(ptr %p) {
 define i32 @main() {
 	~v: i32 = 1
 	~b: %Box
-	~b.p = &~v
-	~b.n = 42
-	~b.text = &s"abc"
+	~b/p = &~v
+	~b/n = 42
+	~b/text = &s"abc"
 	~a: [2 x i32]
 	~a[0] = 3
-	&in ~text = &~b.text
+	&in ~text = &~b/text
 	; Borrowing a receiver leaves its field intact.
 	&if icmp ne i32 &(@inspect(&~b)), 42 { &ret 1 }
 	; The writable pointee is shared through both access paths.
@@ -76,11 +76,11 @@ define i32 @main() {
 	; A reference view uses the address of the first element.
 	&if icmp ne i32 &(@get(&~a[0])), 3 { &ret 3 }
 	; Nested input parameters can read through both layers.
-	&if icmp ne i32 &(@both(&~b.p)), 9 { &ret 4 }
+	&if icmp ne i32 &(@both(&~b/p)), 9 { &ret 4 }
 	; An unrelated input signature cannot disable an existing literal call.
 	&if icmp ne i8 &(@legacy(&z"A")), 65 { &ret 5 }
 	; The slice retains a protected byte pointer through opaque refinement.
-	&if icmp ne i8 &(@first(~text.data)), 97 { &ret 6 }
+	&if icmp ne i8 &(@first(~text/data)), 97 { &ret 6 }
 	~slot: ptr(&in i32) = null
 	~address: ptr(ptr(&in i32)) = null
 	~address = &~slot

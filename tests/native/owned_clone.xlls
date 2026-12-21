@@ -8,10 +8,10 @@ define internal &own !%Matrix @make_matrix() {
 	&own ~matrix: %Matrix = zeroinitializer
 	~digit: i32 = 1
 	; Assign consecutive digits to rows in acquisition order.
-	&while icmp ult i64 ~matrix.len, 3 {
+	&while icmp ult i64 ~matrix/len, 3 {
 		&own ~row: %Row = zeroinitializer
 		; Fill each independent backing block before transferring it.
-		&while icmp ult i64 ~row.len, 3 {
+		&while icmp ult i64 ~row/len, 3 {
 			~value = @create(~digit)
 			; Transfer exactly one new resource.
 			&try ~row.append(&move ~value)
@@ -26,22 +26,22 @@ define internal &own !%Matrix @make_matrix() {
 ; Read every live slot after rollback or successful duplication.
 define internal i1 @intact(&in %Matrix ~matrix) {
 	; The outer prefix still contains all rows.
-	&try icmp eq i64 ~matrix.len, 3
+	&try icmp eq i64 ~matrix/len, 3
 	; The outer descriptor retains its grown capacity.
-	&try icmp eq i64 ~matrix.cap, 4
+	&try icmp eq i64 ~matrix/cap, 4
 	~i: i64 = 0
 	~expected: i32 = 1
 	; Validate row metadata before following its element pointer.
 	&while icmp ult i64 ~i, 3 {
 		; No row has lost any resources.
-		&try icmp eq i64 ~matrix.data[~i].len, 3
+		&try icmp eq i64 ~matrix/data[~i]/len, 3
 		; Each row retains its independent grown block.
-		&try icmp eq i64 ~matrix.data[~i].cap, 4
+		&try icmp eq i64 ~matrix/data[~i]/cap, 4
 		~j: i64 = 0
 		; Compare the full ordered sequence, including untouched suffixes.
 		&while icmp ult i64 ~j, 3 {
 			; A moved or prematurely destroyed resource would lose its digit.
-			&try icmp eq i32 ~matrix.data[~i].data[~j].digit, ~expected
+			&try icmp eq i32 ~matrix/data[~i]/data[~j]/digit, ~expected
 			~expected = add i32 ~expected, 1
 			~j = add i64 ~j, 1
 		}
@@ -81,15 +81,15 @@ define internal !void @independent(&in %Matrix ~source) {
 	; Require every cloned value before mutation.
 	&try @intact(&~copy)
 	; The outer descriptors cannot share a block.
-	&try icmp ne ptr ~copy.data, ~source.data
+	&try icmp ne ptr ~copy/data, ~source/data
 	~i: i64 = 0
 	; A shallow row copy would leave the corresponding data pointers equal.
 	&while icmp ult i64 ~i, 3 {
 		; Check each row independently before writing through a clone.
-		&try icmp ne ptr ~copy.data[~i].data, ~source.data[~i].data
+		&try icmp ne ptr ~copy/data[~i]/data, ~source/data[~i]/data
 		~i = add i64 ~i, 1
 	}
-	~copy.data[0].data[0].digit = 9
+	~copy/data[0]/data[0]/digit = 9
 	; Only the cloned first digit should change.
 	&try @intact(&~source)
 	&ret

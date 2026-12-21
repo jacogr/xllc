@@ -5,8 +5,8 @@
 
 ; Return two values, then report absence. Count the absent attempt too.
 define internal ?i32 @cursor.next(&ref %Cursor ~cursor) {
-	%n = ~cursor.calls
-	~cursor.calls = &(add i32 %n, 1)
+	%n = ~cursor/calls
+	~cursor/calls = &(add i32 %n, 1)
 	; The first value exercises continue before the accumulation step.
 	&if icmp eq i32 %n, 0 { &ret 1 }
 	; The next visit supplies the only accumulated value.
@@ -92,7 +92,7 @@ define i32 @main() {
 		~sum = &(add i32 ~sum, %value)
 	}
 	; Two successes and one absence require exactly three calls.
-	&if icmp ne i32 ~cursor.calls, 3 { &ret 1 }
+	&if icmp ne i32 ~cursor/calls, 3 { &ret 1 }
 	; The second arm must still see presence even though the payload is false.
 	&if ~bit = @flag(false) {
 		&ret 2

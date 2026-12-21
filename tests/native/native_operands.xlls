@@ -6,23 +6,23 @@
 
 ; Force a child instruction to grow a stack with a live caller prefix.
 define private i1 @exercise(&ref %ModuleEmitter ~parent, &ref %FunctionEmitter ~work, &ref %Decl ~item, i1 %success) {
-	@emitter.begin(&~work, &~parent, ~item.function)
+	@emitter.begin(&~work, &~parent, ~item/function)
 	~edits: %Edits = zeroinitializer
-	~edits.staged = &~work.replacements
+	~edits/staged = &~work/replacements
 	; A sentinel distinguishes restoration to a mark from clearing the stack.
-	&try @edits.replace(&~edits, ~item.name_span, &s"%outer")
-	%initial = ~work.replacements.cap
+	&try @edits.replace(&~edits, ~item/name_span, &s"%outer")
+	%initial = ~work/replacements/cap
 	%ok = @emit.definition(&~work, &~item)
 	; The second fixture fails after several valid nested arguments.
 	&try icmp eq i1 %ok, %success
 	; Every instruction mark must unwind through the recursive caller.
-	&try icmp eq i64 ~work.replacements.len, 1
+	&try icmp eq i64 ~work/replacements/len, 1
 	; A child must actually have outgrown the original backing allocation.
-	&try icmp ugt i64 ~work.replacements.cap, %initial
+	&try icmp ugt i64 ~work/replacements/cap, %initial
 	; The original operand spelling must survive all inner appends.
-	&try @str.equal(~work.replacements.data[0].value, &s"%outer")
+	&try @str.equal(~work/replacements/data[0]/value, &s"%outer")
 	; Recursion accounting follows the same lifetime on error and success.
-	&try icmp eq i64 ~work.depth, 0
+	&try icmp eq i64 ~work/depth, 0
 	; Publish only the successful instruction for a post-cleanup map check.
 	&if %ok { &ret @emitter.commit(&~parent, &~work) }
 	&ret true
@@ -36,17 +36,17 @@ define private i1 @origins(&ref %Sources ~files, &ref %Section ~out) {
 	~argument: i1 = false
 	~i: i64 = 0
 	; Each start is resolved independently after function cleanup.
-	&while icmp ult i64 ~i, ~out.len {
-		%start = ~out.data[~i].offset
+	&while icmp ult i64 ~i, ~out/len {
+		%start = ~out/data[~i]/offset
 		~i = add i64 ~i, 1
-		~end: i64 = ~out.bytes.len
+		~end: i64 = ~out/bytes/len
 		; Only the final run extends to the end of the entire section.
-		&if icmp ult i64 ~i, ~out.len { ~end = ~out.data[~i].offset }
+		&if icmp ult i64 ~i, ~out/len { ~end = ~out/data[~i]/offset }
 		~site: %Span
 		%kind = @section.lookup(&~out, %start, &~site)
 		; The consuming instruction prefix must remain byte-exact.
-		&if icmp eq i32 %kind, &Mapping.Exact {
-			%bytes = @str.slice(@buffer.view(&~out.bytes), %start, ~end)
+		&if icmp eq i32 %kind, &Mapping::Exact {
+			%bytes = @str.slice(@buffer.view(&~out/bytes), %start, ~end)
 			; The first source byte is the percent sigil of the named result.
 			&if @str.equal(%bytes, &s"%sum = add nsw i32 ") {
 				; The exact prefix retains its original source displacement.
@@ -56,17 +56,17 @@ define private i1 @origins(&ref %Sources ~files, &ref %Section ~out) {
 			&continue
 		}
 		; A synthetic separator has no corresponding source selection.
-		&if icmp ne i32 %kind, &Mapping.Generated { &continue }
+		&if icmp ne i32 %kind, &Mapping::Generated { &continue }
 		%source = @span.bytes(&~files, ~site)
-		&unpack %source
+		%source
 		; A shorthand operand retains its argument origin through stack growth.
 		&if @str.equal(%source, &s"27") {
-			%argument = @str.slice(@buffer.view(&~out.bytes), %start, ~end)
+			%argument = @str.slice(@buffer.view(&~out/bytes), %start, ~end)
 			; The lowered type and value map to the same argument.
 			&if @str.equal(%argument, &s"i32 27") { ~argument = true }
 		}
 		; Storage reads and allocation sites have other origins.
-		&if icmp ult i64 %source.len, 7 { &continue }
+		&if icmp ult i64 %source/len, 7 { &continue }
 		; The nested native call is the only wrapper in this function.
 		&if !@str.equal(@str.slice(%source, 0, 7), &s"&(call ") { &continue }
 		; Remember the prerequisite's complete selection before checking the use.
@@ -76,9 +76,9 @@ define private i1 @origins(&ref %Sources ~files, &ref %Section ~out) {
 			; The use follows the consuming instruction prefix.
 			&try ~prefix
 			; Both references begin at the same ampersand.
-			&try icmp eq i64 ~wrapper.start, ~site.start
+			&try icmp eq i64 ~wrapper/start, ~site/start
 			; The mapping includes the same closing delimiter.
-			&try icmp eq i64 ~wrapper.end, ~site.end
+			&try icmp eq i64 ~wrapper/end, ~site/end
 		}
 		~matches = add i64 ~matches, 1
 	}
@@ -91,28 +91,28 @@ define private i1 @origins(&ref %Sources ~files, &ref %Section ~out) {
 define private i1 @check(&ref %Context ~ctx, &ref %ModuleEmitter ~parent, &ref %FunctionEmitter ~work) {
 	; The Python fixture supplies matching success and failure cases.
 	&try @module.prepare(&~ctx, &s"build/operand-stack.xlls")
-	~parent.inputs.module = &~ctx.module
-	~parent.inputs.sources = &~ctx.sources
-	~parent.inputs.diagnostics = &~ctx.diagnostics
+	~parent/inputs/module = &~ctx/module
+	~parent/inputs/sources = &~ctx/sources
+	~parent/inputs/diagnostics = &~ctx/diagnostics
 	; Grow the pending stack with two live outer entries.
-	&try @exercise(&~parent, &~work, &~ctx.module.data[0], true)
+	&try @exercise(&~parent, &~work, &~ctx/module/data[0], true)
 	@emitter.release(&~work)
 	; Run the same growth path with an unresolved final binding.
-	&try @exercise(&~parent, &~work, &~ctx.module.data[1], false)
+	&try @exercise(&~parent, &~work, &~ctx/module/data[1], false)
 	@emitter.release(&~work)
 	; The inner shorthand call grows the stack after the outer first argument.
-	&try @exercise(&~parent, &~work, &~ctx.module.data[2], true)
+	&try @exercise(&~parent, &~work, &~ctx/module/data[2], true)
 	@emitter.release(&~work)
 	; A failed nested call must restore the sentinel without an outer raw rewrite.
-	&try @exercise(&~parent, &~work, &~ctx.module.data[3], false)
+	&try @exercise(&~parent, &~work, &~ctx/module/data[3], false)
 	@emitter.release(&~work)
 	; Each failed child must report exactly one independent error.
-	&try icmp eq i64 ~ctx.diagnostics.len, 2
+	&try icmp eq i64 ~ctx/diagnostics/len, 2
 	; The shorthand child fails only after consuming its valid argument prefix.
-	&try @str.equal(~ctx.diagnostics.data[1].code, &s"unknown_binding")
+	&try @str.equal(~ctx/diagnostics/data[1]/code, &s"unknown_binding")
 	; Check the actual failure rather than accepting a syntax rejection.
-	&try @str.equal(~ctx.diagnostics.data[0].code, &s"unknown_binding")
-	&ret @origins(&~ctx.sources, &~parent.output)
+	&try @str.equal(~ctx/diagnostics/data[0]/code, &s"unknown_binding")
+	&ret @origins(&~ctx/sources, &~parent/output)
 }
 
 ; Release all owned resources even when a test invariant fails.
@@ -123,6 +123,6 @@ define i32 @main() {
 	%ok = @check(&~ctx, &~parent, &~work)
 	@emitter.release(&~work)
 	@emitter.destroy(&~parent)
-	@diagnostics.destroy(&~ctx.diagnostics)
+	@diagnostics.destroy(&~ctx/diagnostics)
 	&ret @context.finish(&~ctx, &(select i1 %ok, i32 0, i32 1))
 }

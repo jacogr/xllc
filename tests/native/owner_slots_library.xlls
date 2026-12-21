@@ -11,7 +11,7 @@ define internal i64 @index(i32 %digit, i64 %index) {
 
 ; Overwrite abandoned bytes to expose any delayed return read.
 define internal void @overwrite(ptr(%Resource) %src) {
-	%src[].digit = 9
+	%src[]/digit = 9
 	@record(8)
 	&ret
 }
@@ -39,7 +39,7 @@ define internal void @roundtrip(ptr(T) %dst, ptr(T) %src) {
 define internal !void @slots.install(&ref %Slots(T) ~slots, &take T ~r, i1 %ready) {
 	; The rejected caller keeps the original value.
 	&try %ready
-	&init ~slots.data[0] = &move ~r
+	&init ~slots/data[0] = &move ~r
 	&ret
 }
 
@@ -56,9 +56,9 @@ define internal void @poison(ptr(T) %slot) {
 define internal &own ?T @slots.remove(&ref %Slots(T) ~slots, i1 %present) {
 	; Absence must not dereference an uninitialized position.
 	&if !%present { &none }
-	&init ~slots.data[1] = &extract ~slots.data[0]
-	&defer @poison(&~slots.data[1])
-	&ret &extract ~slots.data[1]
+	&init ~slots/data[1] = &extract ~slots/data[0]
+	&defer @poison(&~slots/data[1])
+	&ret &extract ~slots/data[1]
 }
 
 ; A failure must leave the captured destination bytes unchanged.

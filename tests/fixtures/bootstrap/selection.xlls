@@ -29,15 +29,15 @@ define internal void @token.update(ptr(%Token) %p) {
 	&ret
 }
 
-; Check old and new names in the same module during migration.
+; Check both SSA and storage fields against the same enum.
 define i32 @main() {
 	~token: %Token = zeroinitializer
 	@token.update(&~token)
 	%copy = ~token
 	; An implicit enum member follows the explicit base.
 	&if icmp ne i32 %copy/kind, 42 { &ret 1 }
-	; The dotted spelling remains available for the same member.
-	&if icmp ne i32 ~token.kind, &Kind.Word { &ret 2 }
+	; The original storage holds the same member.
+	&if icmp ne i32 ~token/kind, &Kind::Word { &ret 2 }
 	%start = %copy/span.offset()
 	; Evidence discovery must retain the selected aggregate type.
 	&if icmp ne i32 %start, 14 { &ret 3 }

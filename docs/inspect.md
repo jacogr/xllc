@@ -45,7 +45,7 @@ These conventions apply to the compiler's own sources. They add no language synt
 | Files and directories | Use snake_case. Keep a type with the routines that own it. | `lib/buffer.xlls`, `source/scanner.xlls` |
 | Named types | Use PascalCase. Qualify subordinate types where it clarifies ownership. | `%Buffer`, `%Scanner.Delimiter` |
 | Functions | Use a lowercase owner and snake_case operation separated by a dot. Add a qualifier for a group of related operations. | `@buffer.append_byte`, `@inspect.json.field` |
-| Locals | Use snake_case. Avoid dots in hand-written SSA names so field accesses stand out. | `~source_id`, `%next`, `~buf.len` |
+| Locals | Use snake_case. Use slashes for selected fields. Dots remain part of LLVM identifiers. | `~source_id`, `%next`, `~buf/len` |
 | Generated names | Preserve the [bootstrap reservations](bootstrap.md#source-conventions). | `%xllc.1`, `xllc.end.1` |
 
 Name functions for their logical owner even when the implementation spans files. For object operations pass the object first. Pass small immutable values such as `%Str` by value and mutable storage through `&ref`. For example, `@buffer.append(&~buf, %text)` takes the buffer address and a slice value.
@@ -171,7 +171,7 @@ I10 keeps `abi: %Str` and `expected: ptr(%Type)` alongside each inline parameter
 
 | Parameter mode | Expected argument | ABI spelling |
 |---|---|---|
-| Ordinary, mutable copy or unpacked `T` | Borrow the inline `T` | Reuse `T.llvm` |
+| Ordinary or mutable copy `T` | Borrow the inline `T` | Reuse `T.llvm` |
 | `&ref T` | Arena pointer descriptor for `ptr(T)` referencing the inline type | `ptr` |
 | `&in T` | Protected address `ptr(&in T)` of the original object | `ptr` |
 | `&in [T]` | Protected address `ptr(&in T)` of the first element | `ptr` |

@@ -9,15 +9,15 @@ define private i1 @probe.name(&ref %Catalogue ~cat, %Str %key, %Str %physical) {
 	%id = @catalogue.find(&~cat, %key)
 	; Never dereference the absence sentinel.
 	&try icmp ne i64 %id, -1
-	&ret @str.equal(~cat.module.data[%id].name, %physical)
+	&ret @str.equal(~cat/module/data[%id]/name, %physical)
 }
 
 ; A later ordinary walk must expand a file first registered by a catalogue.
-define private i1 @probe.revisit(&ref %Context ~ctx, &unpack %Span %site) {
-	%path = ~ctx.sources.data[&(zext i32 %site.file to i64)].path
+define private i1 @probe.revisit(&ref %Context ~ctx, %Span %site) {
+	%path = ~ctx/sources/data[&(zext i32 %site/file to i64)]/path
 	~parts: %Fragments = zeroinitializer
-	%ok = @include.load(&~ctx.inputs, &~ctx.sources, &~ctx.diagnostics, &~parts, %path)
-	%count = ~parts.len
+	%ok = @include.load(&~ctx/inputs, &~ctx/sources, &~ctx/diagnostics, &~parts, %path)
+	%count = ~parts/len
 	@fragments.destroy(&~parts)
 	; The nested shared fragment precedes the declaration in b.xlls.
 	&ret and i1 %ok, &(icmp eq i64 %count, 2)
@@ -27,7 +27,7 @@ define private i1 @probe.revisit(&ref %Context ~ctx, &unpack %Span %site) {
 define private i1 @probe.load(&ref %Context ~ctx, &ref %Catalogues ~cache, %Str %root, %Str %headers) {
 	; The requester is included from another directory.
 	&try @module.prepare(&~ctx, %root)
-	%site = ~ctx.module.data[0].name_span
+	%site = ~ctx/module/data[0]/name_span
 	~a: ptr(%Catalogue) = @catalogues.load(&~ctx, &~cache, %site, false, &s"a.xlls", zeroinitializer)
 	; Invalid fixture runs must stop with the catalogue diagnostic.
 	&try icmp ne ptr ~a, null
@@ -63,11 +63,11 @@ define private i1 @probe.load(&ref %Context ~ctx, &ref %Catalogues ~cache, %Str 
 	; Check presence before indexing the shared location.
 	&try icmp ne i64 %shared, -1
 	; Sharing a path must reuse its registered location.
-	&try icmp eq i32 ~b[].module.data[%shared].name_span.file, ~ctx.module.data[1].name_span.file
+	&try icmp eq i32 ~b[]/module/data[%shared]/name_span/file, ~ctx/module/data[1]/name_span/file
 	; A catalogue visit cannot suppress either file during ordinary expansion.
-	&try @probe.revisit(&~ctx, ~b[].module.data[&(@catalogue.find(~b, &s"@factory"))].name_span)
+	&try @probe.revisit(&~ctx, ~b[]/module/data[&(@catalogue.find(~b, &s"@factory"))]/name_span)
 	; Root, requester, shared fragment and two catalogues are the only inputs.
-	&try icmp eq i64 ~ctx.inputs.len, 5
+	&try icmp eq i64 ~ctx/inputs/len, 5
 	~alloc: ptr(%Catalogue) = @catalogues.load(&~ctx, &~cache, %site, true, &s"stdlib.h", %headers)
 	; Each shipped key supplies its own private default names.
 	&try icmp ne ptr ~alloc, null
@@ -82,7 +82,7 @@ define private i1 @probe.load(&ref %Context ~ctx, &ref %Catalogues ~cache, %Str 
 	; Guarded nested includes select the host scanner.
 	&try icmp ne ptr ~io, null
 	; Exactly one scanner accompanies printf.
-	&try icmp eq i64 ~io[].module.len, 2
+	&try icmp eq i64 ~io[]/module/len, 2
 	; A variadic declaration is a valid native export.
 	&try @probe.name(~io, &s"@printf", &s"@printf")
 	~scanner: %Str = &s"@__isoc99_sscanf"
@@ -91,10 +91,10 @@ define private i1 @probe.load(&ref %Context ~ctx, &ref %Catalogues ~cache, %Str 
 	; The host declaration must retain its physical identity.
 	&try @probe.name(~io, ~scanner, ~scanner)
 	; Only the requester and the shared declaration entered the ordinary index.
-	&try icmp eq i64 ~ctx.module.len, 2
+	&try icmp eq i64 ~ctx/module/len, 2
 	; Private physical keys remain invisible to ordinary resolution.
-	&try icmp eq i64 &(@module.find(&~ctx.module, &s"@factory")), -1
-	&ret icmp eq i64 &(@module.find(&~ctx.module, &s"@printf")), -1
+	&try icmp eq i64 &(@module.find(&~ctx/module, &s"@factory")), -1
+	&ret icmp eq i64 &(@module.find(&~ctx/module, &s"@printf")), -1
 }
 
 ; Report failures using the ordinary source renderer while all inputs are live.
@@ -104,11 +104,11 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	~ctx: %Context = zeroinitializer
 	~cache: %Catalogues = zeroinitializer
 	~root: %Str
-	~root.data = %argv[1]
-	~root.len = @strlen(~root.data)
+	~root/data = %argv[1]
+	~root/len = @strlen(~root/data)
 	~headers: %Str
-	~headers.data = %argv[2]
-	~headers.len = @strlen(~headers.data)
+	~headers/data = %argv[2]
+	~headers/len = @strlen(~headers/data)
 	%ok = @probe.load(&~ctx, &~cache, ~root, ~headers)
 	@catalogues.destroy(&~cache)
 	&ret @context.finish(&~ctx, &(zext i1 &(xor i1 %ok, true) to i32))

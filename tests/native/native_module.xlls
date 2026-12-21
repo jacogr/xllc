@@ -14,7 +14,7 @@
 ; Collect through production inclusion so every check uses original file IDs.
 define private i1 @test.collect(&ref %Context ~ctx, %Str %path) {
 	; A failed composition must not be indexed as a complete module.
-	&try @include.load(&~ctx.inputs, &~ctx.sources, &~ctx.diagnostics, &~ctx.fragments, %path)
+	&try @include.load(&~ctx/inputs, &~ctx/sources, &~ctx/diagnostics, &~ctx/fragments, %path)
 	&ret @module.collect(&~ctx)
 }
 
@@ -23,25 +23,25 @@ define private i1 @test.value(&ref %Module ~module, %Str %key, %Str %expected) {
 	%id = @module.find_symbol(&~module, %key)
 	; An absent key must not index the array with the sentinel.
 	&try icmp sge i64 %id, 0
-	&ret @str.equal(~module.symbols.data[%id].value, %expected)
+	&ret @str.equal(~module/symbols/data[%id]/value, %expected)
 }
 
 ; Global payloads remain stable after the declaration array and index grow.
 define private i1 @test.globals(&ref %Context ~ctx) {
-	&ref ~module: %Module = &~ctx.module
+	&ref ~module: %Module = &~ctx/module
 	~global: ptr(%Global) = @module.find_global(&~module, &s"@forward")
 	; The very first global survives later declarations and includes.
 	&try icmp ne ptr ~global, null
 	; Its declaration ID is independent of its final arena address.
-	&try icmp eq i64 ~global[].decl, 0
+	&try icmp eq i64 ~global[]/decl, 0
 	; Reacquiring the parent by ID must return the original allocation.
-	&try icmp eq ptr ~module.data[0].global, ~global
+	&try icmp eq ptr ~module/data[0]/global, ~global
 	; Native constant storage never receives a compile-time literal payload.
-	&try icmp eq ptr ~module.data[0].literal, null
+	&try icmp eq ptr ~module/data[0]/literal, null
 	; Globals have no named field layout of their own.
-	&try icmp eq ptr ~module.data[0].type_def, null
+	&try icmp eq ptr ~module/data[0]/type_def, null
 	; Neither does a type payload double as a global.
-	&try icmp eq ptr ~module.data[1].global, null
+	&try icmp eq ptr ~module/data[1]/global, null
 	; A function with the same sigil has no global payload.
 	&try icmp eq ptr &(@module.find_global(&~module, &s"@external")), null
 	; Missing names must not use a negative index.
@@ -49,47 +49,47 @@ define private i1 @test.globals(&ref %Context ~ctx) {
 	; A source global cannot be queried as a named layout.
 	&try icmp eq ptr &(@module.find_type(&~module, &s"@forward")), null
 	; A default external definition has no explicit linkage token.
-	&try @str.equal(~global[].linkage, &s"external")
+	&try @str.equal(~global[]/linkage, &s"external")
 	; The initializer does not change the constant storage classification.
-	&try icmp eq i32 ~global[].kind, &GlobalKind.Constant
+	&try icmp eq i32 ~global[]/kind, &GlobalKind::Constant
 	; Only explicit external storage would be a declaration.
-	&try icmp eq i32 ~global[].status, &GlobalStatus.Definition
+	&try icmp eq i32 ~global[]/status, &GlobalStatus::Definition
 	~unknown: ptr(%Global) = @module.find_global(&~module, &s"@future")
 	; A quoted definition remains searchable by its decoded spelling.
 	&try icmp ne ptr ~unknown, null
 	; Nested keywords cannot classify an unfamiliar native construct.
-	&try icmp eq i32 ~unknown[].kind, &GlobalKind.Unknown
+	&try icmp eq i32 ~unknown[]/kind, &GlobalKind::Unknown
 	; Preserve uncertainty independently for linkage and status.
-	&try icmp eq i64 ~unknown[].linkage.len, 0
+	&try icmp eq i64 ~unknown[]/linkage/len, 0
 	; Never infer a definition solely from the presence of an equals sign.
-	&try icmp eq i32 ~unknown[].status, &GlobalStatus.Unknown
-	&ref ~item: %Decl = &~module.data[~unknown[].decl]
+	&try icmp eq i32 ~unknown[]/status, &GlobalStatus::Unknown
+	&ref ~item: %Decl = &~module/data[~unknown[]/decl]
 	; Keep the actual source sigil and quotes for inspection.
-	&ret @str.equal(@span.bytes(&~ctx.sources, ~item.name_span), &s"@\22future\22")
+	&ret @str.equal(@span.bytes(&~ctx/sources, ~item/name_span), &s"@\22future\22")
 }
 
 ; Native layouts retain their exact RHS ranges in the included source.
 define private i1 @test.layouts(&ref %Context ~ctx) {
-	~opaque: ptr(%TypeDef) = @module.find_type(&~ctx.module, &s"%Opaque")
-	~packed: ptr(%TypeDef) = @module.find_type(&~ctx.module, &s"%Packed")
+	~opaque: ptr(%TypeDef) = @module.find_type(&~ctx/module, &s"%Opaque")
+	~packed: ptr(%TypeDef) = @module.find_type(&~ctx/module, &s"%Packed")
 	; Both layouts remain addressable independently of managed definitions.
 	&try icmp ne ptr ~opaque, null
 	; Packed structs retain nested native punctuation.
 	&try icmp ne ptr ~packed, null
 	; Neither native layout should invent managed fields.
-	&try and i1 ~opaque[].native, ~packed[].native
+	&try and i1 ~opaque[]/native, ~packed[]/native
 	; The packed layout has no field array despite its braces.
-	&try icmp eq ptr ~packed[].fields, null
+	&try icmp eq ptr ~packed[]/fields, null
 	; The range starts after type and excludes trailing comments.
-	&try @str.equal(@span.bytes(&~ctx.sources, ~opaque[].rhs), &s"opaque")
+	&try @str.equal(@span.bytes(&~ctx/sources, ~opaque[]/rhs), &s"opaque")
 	; Preserve the included file ID and inner comments.
-	&try icmp eq i32 ~packed[].rhs.file, 1
-	&ret @str.equal(@span.bytes(&~ctx.sources, ~packed[].rhs), &s"<{ i8, ; field\0A  [2 x ptr] }>")
+	&try icmp eq i32 ~packed[]/rhs/file, 1
+	&ret @str.equal(@span.bytes(&~ctx/sources, ~packed[]/rhs), &s"<{ i8, ; field\0A  [2 x ptr] }>")
 }
 
 ; Verify source-order IDs and stable payloads after both arrays have grown.
 define private i1 @test.order(&ref %Context ~ctx) {
-	&ref ~module: %Module = &~ctx.module
+	&ref ~module: %Module = &~ctx/module
 	; An initializer before the include refers to a later symbol.
 	&try icmp eq i64 &(@module.find(&~module, &s"@forward")), 0
 	; A global is never a function despite the common sigil.
@@ -100,15 +100,15 @@ define private i1 @test.order(&ref %Context ~ctx) {
 	; The type was indexed before its referenced constant was available.
 	&try icmp ne ptr ~pair, null
 	; The arena record points back into the ordered declaration array by ID.
-	&try icmp eq i64 ~pair[].decl, 1
+	&try icmp eq i64 ~pair[]/decl, 1
 	; The included enum is inserted immediately after the parent type.
 	&try icmp eq i64 &(@module.find(&~module, &s"Code")), 2
 	; The original file ID distinguishes included declarations from their parent.
-	&try icmp eq i32 ~module.data[2].full.file, 1
+	&try icmp eq i32 ~module/data[2]/full/file, 1
 	; Ordered members include equal numeric aliases.
-	&try icmp eq i64 ~module.data[2].literal[].count, 7
+	&try icmp eq i64 ~module/data[2]/literal[]/count, 7
 	; Preserve the exact member range for later duplicate diagnostics.
-	&try @str.equal(@span.bytes(&~ctx.sources, ~module.symbols.data[1].span), &s"Base = 41")
+	&try @str.equal(@span.bytes(&~ctx/sources, ~module/symbols/data[1]/span), &s"Base = 41")
 	; Implicit numbering starts at zero and advances from an explicit value.
 	&try @test.value(&~module, &s"Code.First", &s"0")
 	; The forward reference can now resolve against the complete index.
@@ -116,9 +116,9 @@ define private i1 @test.order(&ref %Context ~ctx) {
 	; A later qualified constant must not replace the alias.
 	&try @test.value(&~module, &s"Code.Alias", &s"42")
 	; The duplicate retains its own original occurrence and first ID.
-	&try icmp eq i64 ~module.symbols.data[7].previous, 3
+	&try icmp eq i64 ~module/symbols/data[7]/previous, 3
 	; Recover the duplicate's distinct original name span.
-	&try @str.equal(@span.bytes(&~ctx.sources, ~module.symbols.data[7].name_span), &s"Code.Alias")
+	&try @str.equal(@span.bytes(&~ctx/sources, ~module/symbols/data[7]/name_span), &s"Code.Alias")
 	; An implicit successor crosses from negative one to zero.
 	&try @test.value(&~module, &s"Code.Reset", &s"0")
 	; A generated value can carry past the width of a machine word.
@@ -131,11 +131,11 @@ define private i1 @test.order(&ref %Context ~ctx) {
 	%external = @module.find(&~module, &s"@external")
 	&try icmp eq i64 %external, 3
 	; The first occurrence is an external declaration.
-	&try xor i1 ~module.data[%external].function[].definition, true
-	%last = sub i64 ~module.len, 1
+	&try xor i1 ~module/data[%external]/function[]/definition, true
+	%last = sub i64 ~module/len, 1
 	; The last occurrence links back to the original declaration.
-	&try icmp eq i64 ~module.data[%last].previous, %external
-	&ret ~module.data[%last].function[].definition
+	&try icmp eq i64 ~module/data[%last]/previous, %external
+	&ret ~module/data[%last]/function[]/definition
 }
 
 ; Check one possible expansion trigger without relying on another in the same body.
@@ -143,12 +143,12 @@ define private i1 @test.candidate(&ref %Module ~module, %Str %name) {
 	~fn: ptr(%Function) = @module.find_function(&~module, %name)
 	; The queried definition must have been collected even if its body is invalid.
 	&try icmp ne ptr ~fn, null
-	&ret ~fn[].body_candidate
+	&ret ~fn[]/body_candidate
 }
 
 ; Separate lexical observations from body semantics and preserve raw ranges.
 define private i1 @test.facts(&ref %Context ~ctx) {
-	&ref ~module: %Module = &~ctx.module
+	&ref ~module: %Module = &~ctx/module
 	; An SSA type annotation is different from a plain label.
 	&try @test.candidate(&~module, &s"@annotation")
 	; A subscript alone can require managed path handling.
@@ -160,32 +160,32 @@ define private i1 @test.facts(&ref %Context ~ctx) {
 	; Extended strings must not be discarded with ordinary quoted text.
 	&try @test.candidate(&~module, &s"@bytes")
 	; The included raw global reference has three decoded underscores.
-	&try icmp eq i64 ~module.global_depth, 4
+	&try icmp eq i64 ~module/global_depth, 4
 	~fn: ptr(%Function) = @module.find_function(&~module, &s"@nested")
 	; This definition contains a balanced but intentionally invalid expression.
 	&try icmp ne ptr ~fn, null
 	; A nested wrapped operand prevents a direct copy.
-	&try ~fn[].body_candidate
+	&try ~fn[]/body_candidate
 	; The escaped local has two underscores before its decoded dot.
-	&try icmp eq i64 ~fn[].local_depth, 3
-	&ref ~decl: %Decl = &~module.data[~fn[].decl]
+	&try icmp eq i64 ~fn[]/local_depth, 3
+	&ref ~decl: %Decl = &~module/data[~fn[]/decl]
 	; The return aggregate must not be mistaken for the body.
-	&try @str.equal(@span.bytes(&~ctx.sources, ~decl.header), &s"define { i8, i8 } @nested(i8 %x) ")
+	&try @str.equal(@span.bytes(&~ctx/sources, ~decl/header), &s"define { i8, i8 } @nested(i8 %x) ")
 	; Retain the brace-inclusive body without interpreting the instruction.
-	&try @str.equal(@span.bytes(&~ctx.sources, ~decl.body), &s"{ bogus (%\22xllc__\5C2E1\22, &(bad)) }")
+	&try @str.equal(@span.bytes(&~ctx/sources, ~decl/body), &s"{ bogus (%\22xllc__\5C2E1\22, &(bad)) }")
 	; The parameter group retains its own span for signature collection.
-	&try @str.equal(@span.bytes(&~ctx.sources, ~fn[].parameters), &s"(i8 %x)")
+	&try @str.equal(@span.bytes(&~ctx/sources, ~fn[]/parameters), &s"(i8 %x)")
 	~fn = @module.find_function(&~module, &s"@raw")
 	; A comment and an ordinary string cannot force expansion or reserve names.
 	&try icmp ne ptr ~fn, null
 	; The quoted label contributes one underscore, unlike the longer string.
-	&try icmp eq i64 ~fn[].local_depth, 2
+	&try icmp eq i64 ~fn[]/local_depth, 2
 	; A plain label is not an annotation.
-	&try xor i1 ~fn[].body_candidate, true
+	&try xor i1 ~fn[]/body_candidate, true
 	~fn = @module.find_function(&~module, &s"@parameter")
 	; A parameter may reserve a prefix even when its body never mentions it.
 	&try icmp ne ptr ~fn, null
-	&ret icmp eq i64 ~fn[].local_depth, 1
+	&ret icmp eq i64 ~fn[]/local_depth, 1
 }
 
 ; Accept a root and release all storage even after a broken header.
@@ -193,8 +193,8 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	; The runner supplies a root and optionally requests fixture assertions.
 	&if icmp ult i32 %argc, 2 { &ret 2 }
 	~path: %Str
-	~path.data = %argv[1]
-	~path.len = @strlen(~path.data)
+	~path/data = %argv[1]
+	~path/len = @strlen(~path/data)
 	~ctx: %Context = zeroinitializer
 	%ok = @test.collect(&~ctx, ~path)
 	; A malformed header must be reported before inspecting partial records.

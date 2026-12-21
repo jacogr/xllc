@@ -12,11 +12,11 @@ define i32 @main() {
 }
 
 ; Advance from the supplied position without relying on a trailing zero.
-define i64 @skip(&unpack %Str %s, i64 ~pos) {
+define i64 @skip(%Str %s, i64 ~pos) {
 	; Check the limit before each byte read, including the first.
-	&while icmp ult i64 ~pos, %s.len {
+	&while icmp ult i64 ~pos, %s/len {
 		; Leave the first token byte for the caller.
-		&if !@space(%s.data[~pos]) {
+		&if !@space(%s/data[~pos]) {
 			&break
 		}
 		~pos = add i64 ~pos, 1
