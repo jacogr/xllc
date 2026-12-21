@@ -58,7 +58,8 @@ define internal i32 @probe(%Parser %parser, &ref i32 ~calls) {
 	%address = &%parser/rows/data[]/kind
 	; The selected address and scalar reads must agree.
 	&if icmp ne i32 %address[], 2 { &ret 2 }
-	&ret %parser/rows/data[]/span/start
+	; Legacy dotted storage remains valid after the pointer transition.
+	&ret %parser/rows/data[].span.start
 }
 
 ; Three independent reads of the same snapshot must sum to 42.

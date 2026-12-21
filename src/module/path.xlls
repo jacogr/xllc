@@ -484,6 +484,14 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 			~ordinals = null
 			&continue
 		}
+		; Receiver splitting already removed the operation. Only storage can
+		; interpret a remaining dot as a legacy field separator.
+		&if ~ssa {
+			; Check the whole group, including a separate leading dot after trivia.
+			&if icmp ne i64 &(@str.find_byte(@span.bytes(~work.inputs.sources, ~group), '.')), -1 {
+				&ret @diagnostics.error(~scan.diagnostics, ~group, &s"invalid_field_name", &s"dot in SSA field selection", &s"use / before each SSA field, as in %value/outer/inner")
+			}
+		}
 		; Embedded fields never become independent lifetime destinations.
 		~object.external = false
 		; Both storage and SSA fields share layout lookup and substitution.
