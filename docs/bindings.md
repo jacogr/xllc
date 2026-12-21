@@ -131,7 +131,7 @@ Native discovery also records explicit selections and empty registrations for ei
 &import "helpers.xlls" {}
 ```
 
-These forms load the provider and appear in the [inspection inventory](tooling.md#import-inventory). Binding the selected names and activating their declarations belongs to the [module resolution work](module-plan.md). The current catalogue loader still requires declaration providers.
+These forms load the provider and appear in the [inspection inventory](tooling.md#import-inventory). An explicit selection binds the exact exposed name in that physical file and activates its external declaration even without a use. A mapped name works in shorthand calls, native calls and address operands. Duplicate selections require the same physical function and exact source signature. Use separate namespaces for distinct pointer annotations. Empty braces grant no names and activate no declarations. The current catalogue loader still requires declaration providers.
 
 A namespace belongs to the physical source containing the directive and is visible throughout that file, including before the directive. It never leaks to the including file, included files or siblings. Repeating an identical registration is harmless. Several catalogues may contribute to a namespace. A second source can import stdlib.h as `mem`, use `mem::@free` and share the same declaration as `libc::@free`. A source may bind the same catalogue under several names. Preserve ordinary module-wide visibility for explicit LLVM declarations and definitions.
 

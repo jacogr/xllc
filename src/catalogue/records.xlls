@@ -11,7 +11,7 @@
 %Catalogues = &type { first: ptr(%Catalogue) }
 
 ; Authored selections keep their sigils, duplicates and exact source ranges.
-%ImportEntry = &type { site: %Span, next: ptr(%ImportEntry) }
+%ImportEntry = &type { site: %Span, id: i64, next: ptr(%ImportEntry) }
 
 ; A registration retains its containing file and original directive even on a cache hit.
 %Registration = &type {

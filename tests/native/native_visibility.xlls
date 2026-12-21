@@ -27,6 +27,48 @@ define private i1 @test.dimensions(&ref %Arena ~arena) {
 	&ret icmp eq i64 ~view/literal_offset, 0
 }
 
+; Exercise public lookup independently of the declaration-only catalogue loader.
+define private i1 @test.public(&ref %Context ~ctx, i32 %a, i32 %b, i32 %leaf) {
+	&ref ~module: %Module = &~ctx/module
+	~local: i64
+	%token = @module.find(&~module, &s"%Token")
+	%one = @module.find_literal(&~module, &s"Code::One")
+	; Qualified lookup follows the cycle without granting a name to the caller.
+	&try icmp eq i64 &(@imports.exposed(&~ctx, %a, null, &s"%Token", &~local)), %token
+	; An enum selection resolves to a member ID, never its owner.
+	&try icmp eq i64 &(@imports.exposed(&~ctx, %a, null, &s"&Code::One", &~local)), %one
+	; The dotted collision key is not a public member spelling.
+	&try icmp eq i64 &(@imports.exposed(&~ctx, %a, null, &s"&Code.One", &~local)), -1
+	; Even a direct registration cannot expose the provider's private name.
+	&try icmp eq i64 &(@imports.exposed(&~ctx, %leaf, null, &s"@secret", &~local)), -1
+	; Internal declarations follow include edges but never an import.
+	&try icmp eq i64 &(@imports.exposed(&~ctx, %a, null, &s"@inside", &~local)), -1
+	; The requester's own imports do not enter its public interface.
+	&try icmp eq i64 &(@imports.exposed(&~ctx, %b, null, &s"@off", &~local)), -1
+	; Neither qualified lookup above granted an unqualified spelling.
+	&try !@visibility.candidate(&~ctx/visibility, %b, %token)
+	; The member also remains invisible until explicitly requested.
+	&try !@visibility.symbol(&~ctx/visibility, %b, %one)
+	; Borrow the two authored spellings from the fixture's leading comment.
+	~entry: %ImportEntry = zeroinitializer
+	~entry/site/file = %b
+	~entry/site/start = 2
+	~entry/site/end = 8
+	; Select %Token by name from the provider's included fragment.
+	&try @imports.select(&~ctx, %a, null, &~entry)
+	; Check the stable identity as well as the visibility row.
+	&try icmp eq i64 ~entry/id, %token
+	; Only the requester gained the selected type.
+	&try @visibility.candidate(&~ctx/visibility, %b, %token)
+	~entry/site/start = 9
+	~entry/site/end = 19
+	; Select &Code::One from the same include closure.
+	&try @imports.select(&~ctx, %a, null, &~entry)
+	; Re-export remains forbidden after a successful explicit selection.
+	&try icmp eq i64 &(@imports.exposed(&~ctx, %b, null, &s"&Code::One", &~local)), -1
+	&ret icmp eq i64 ~entry/id, %one
+}
+
 ; Resolve file IDs from authored anchors so either sibling can be visited first.
 define private i1 @test.visibility(&ref %Context ~ctx, %Str %path) {
 	; Check dimensions separately from the populated graph.
@@ -85,7 +127,7 @@ define private i1 @test.visibility(&ref %Context ~ctx, %Str %path) {
 	&try !@visibility.candidate(&~view, 0, %off)
 	; A provider's own imports can never become public via a second selection.
 	&try !@visibility.select_candidate(&~view, &~module, %a, %b, %off)
-	; Model resolved selections against an ordinary provider before M8b matching.
+	; An internal candidate remains ineligible even with a known ID.
 	&try !@visibility.select_candidate(&~view, &~module, %b, %a, %inside)
 	; A private candidate cannot cross the import boundary either.
 	&try !@visibility.select_candidate(&~view, &~module, %b, %a, %secret)
@@ -104,8 +146,10 @@ define private i1 @test.visibility(&ref %Context ~ctx, %Str %path) {
 	&try !@visibility.select_symbol(&~view, &~module, %b, %a, -1)
 	; A sibling starts without access to the selected member.
 	&try !@visibility.symbol(&~view, %b, %one)
-	; A member from an included file is eligible through its provider.
-	&try @visibility.select_symbol(&~view, &~module, %b, %a, %one)
+	; Run the same resolver for qualified lookup and explicit selections.
+	&try @test.public(&~ctx, %a, %b, %leaf)
+	; The named member gained its own bit before a repeated grant.
+	&try @visibility.symbol(&~view, %b, %one)
 	; Repeated selections are idempotent.
 	&try @visibility.select_symbol(&~view, &~module, %b, %a, %one)
 	; An explicit member grant exposes that member alone.

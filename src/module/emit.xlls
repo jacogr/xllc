@@ -349,13 +349,18 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 			; Replacement bytes are never fed back through the scanner.
 			&try @edits.replace(&~edits, ~use, ~literal)
 		}
-		; Replace only a qualified identifier, preserving native arguments and attributes.
-		&if icmp ne i64 ~token/split, 0 {
-			~target: ptr(%Decl) = @module.target(~ctx/module, ~token/span)
-			; Every qualified site must have survived resolution before staging.
-			&try icmp ne ptr ~target, null
-			; Stage in the same order as other mapped instruction edits.
-			&try @edits.replace(&~edits, ~token/span, ~target[]/name)
+		; Explicit aliases can also occur in native calls and initializers.
+		&if icmp eq i8 %byte, '@' {
+			%candidate = @module.reference(~ctx/module, ~token/span, %word)
+			; Unselected globals retain their original spelling.
+			&if icmp ne i64 %candidate, -1 {
+				&ref ~target: %Decl = @module.output(~ctx/module, %candidate)
+				; Preserve every native argument and attribute outside the name.
+				&try @edits.replace(&~edits, ~token/span, ~target/name)
+			} &elif icmp ne i64 ~token/split, 0 {
+				; A qualified site must have resolved before staging.
+				&ret false
+			}
 		}
 		; Mutable storage requires a function instruction.
 		&if icmp eq i8 %byte, '~' { &ret @emit.unsupported(~scan/diagnostics, ~token/span) }

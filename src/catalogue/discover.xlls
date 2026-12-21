@@ -175,6 +175,7 @@ define private i1 @imports.entries(&ref %Context ~ctx, &ref %Registration ~row, 
 		; Never link a partial entry.
 		&try icmp ne ptr ~entry, null
 		~entry[]/site = ~site
+		~entry[]/id = -1
 		~entry[]/next = null
 		; Preserve repeated spellings in authored order.
 		&if icmp eq ptr ~last, null {
