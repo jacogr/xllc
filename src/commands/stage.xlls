@@ -9,10 +9,10 @@
 ; A stream failure has no source selection, even after successful translation.
 define internal i1 @stage.error(&ref %Diagnostics ~items, %Str %code, %Str %message, %Str %help) {
 	~item: %Diagnostic = zeroinitializer
-	~item.unlocated = true
-	~item.code = %code
-	~item.message = %message
-	~item.help = %help
+	~item/unlocated = true
+	~item/code = %code
+	~item/message = %message
+	~item/help = %help
 	@diagnostics.add(&~items, &~item)
 	&ret false
 }
@@ -20,24 +20,24 @@ define internal i1 @stage.error(&ref %Diagnostics ~items, %Str %code, %Str %mess
 ; All output commands consume the same completed IR and its final source map.
 define internal i1 @stage.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 	; Preserve the failing phase even when the clock is unavailable.
-	&if ~ctx.report.enabled { ~ctx.report.stage = &s"expand" }
-	%start = @system.monotonic_ns(~ctx.timing.clock)
+	&if ~ctx/report/enabled { ~ctx/report/stage = &s"expand" }
+	%start = @system.monotonic_ns(~ctx/timing/clock)
 	%ok = @emit.module(&~ctx, &~out)
-	@timing.stop(~ctx.timing.clock, %start, &~ctx.timing.expand)
+	@timing.stop(~ctx/timing/clock, %start, &~ctx/timing/expand)
 	; Capture the actual output and committed deferred section before destruction.
-	&if icmp ne ptr ~ctx.snapshot, null {
-		&ref ~stats: %EmissionStats = &~ctx.snapshot[].emission
-		~stats.present = true
-		~stats.output = ~out.output.bytes.len
-		~stats.capacity = ~out.output.bytes.cap
-		~stats.mappings = ~out.output.len
+	&if icmp ne ptr ~ctx/snapshot, null {
+		&ref ~stats: %EmissionStats = &~ctx/snapshot[]/emission
+		~stats/present = true
+		~stats/output = ~out/output/bytes/len
+		~stats/capacity = ~out/output/bytes/cap
+		~stats/mappings = ~out/output/len
 		; The module cursor counts literals from globals and functions exactly once.
-		~stats.literals = ~out.next_literal
-		~stats.literal_bytes = ~out.literals.bytes.len
+		~stats/literals = ~out/next_literal
+		~stats/literal_bytes = ~out/literals/bytes/len
 	}
 	; Success transfers a complete mapping to the caller.
 	&if %ok { &ret true }
 	; Keep specific source diagnostics instead of appending a generic failure.
-	&if icmp ne i64 ~ctx.diagnostics.len, 0 { &ret false }
-	&ret @stage.error(&~ctx.diagnostics, &s"output_render_failed", &s"cannot stage expanded module", &s"check available memory")
+	&if icmp ne i64 ~ctx/diagnostics/len, 0 { &ret false }
+	&ret @stage.error(&~ctx/diagnostics, &s"output_render_failed", &s"cannot stage expanded module", &s"check available memory")
 }

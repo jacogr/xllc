@@ -22,13 +22,13 @@ define private i1 @requests.link(&ref %Buffer ~name) {
 	~i: i64 = 0
 	~byte: i8
 	; The temporary spelling includes its final NUL and is exclusively owned.
-	&while icmp ult i64 ~i, ~name.len {
-		%saved = ~name.data[~i]
+	&while icmp ult i64 ~i, ~name/len {
+		%saved = ~name/data[~i]
 		; Probe complete components without copying the entire path each time.
 		&if or i1 &(icmp eq i8 %saved, '/'), &(icmp eq i8 %saved, 0) {
-			~name.data[~i] = 0
-			%n = @readlink(~name.data, &~byte, 1)
-			~name.data[~i] = %saved
+			~name/data[~i] = 0
+			%n = @readlink(~name/data, &~byte, 1)
+			~name/data[~i] = %saved
 			; The requested path matters as soon as any prefix can be retargeted.
 			&if icmp sgt i64 %n, 0 { &ret true }
 		}
@@ -41,35 +41,35 @@ define private i1 @requests.link(&ref %Buffer ~name) {
 define internal i1 @requests.keep(&ref %Requests ~paths, &ref %Buffer ~name, %Str %canonical, i64 %after) {
 	; The walker keeps a C sentinel outside the dependency spelling.
 	~path: %Str = @buffer.view(&~name)
-	~path.len = sub i64 ~path.len, 1
+	~path/len = sub i64 ~path/len, 1
 	; Most includes already use the full canonical spelling.
 	&if @str.equal(~path, %canonical) { &ret true }
 	; Dot components alone require no extra Make prerequisite.
 	&if !@requests.link(&~name) { &ret true }
 	; Exact repetitions need only one key and one fallback rule.
-	&if icmp ne i64 &(@index.find(&~paths.paths, ~path)), -1 { &ret true }
-	&ref ~data: ptr = &~paths.data
+	&if icmp ne i64 &(@index.find(&~paths/paths, ~path)), -1 { &ret true }
+	&ref ~data: ptr = &~paths/data
 	; Both allocations must succeed before taking ownership.
-	&try @array.reserve(&~data, &~paths.cap, ~paths.len, 1, &sizeof(%RequestedPath))
+	&try @array.reserve(&~data, &~paths/cap, ~paths/len, 1, &sizeof(%RequestedPath))
 	~previous: i64
 	; The index borrows immutable bytes from the transferred buffer.
-	&try @index.insert(&~paths.paths, ~path, ~paths.len, &~previous)
-	~paths.data[~paths.len].path = ~path
-	~paths.data[~paths.len].after = %after
-	~paths.len = add i64 ~paths.len, 1
+	&try @index.insert(&~paths/paths, ~path, ~paths/len, &~previous)
+	~paths/data[~paths/len]/path = ~path
+	~paths/data[~paths/len]/after = %after
+	~paths/len = add i64 ~paths/len, 1
 	~name = zeroinitializer
 	&ret true
 }
 
 ; Release borrowed keys before their original path buffers, even after load failure.
 define private void @requests.destroy(&ref %Requests ~paths) {
-	@index.destroy(&~paths.paths)
+	@index.destroy(&~paths/paths)
 	; Only successful transfers can be freed by the input owner.
-	&while icmp ne i64 ~paths.len, 0 {
-		~paths.len = sub i64 ~paths.len, 1
-		@free(~paths.data[~paths.len].path.data)
+	&while icmp ne i64 ~paths/len, 0 {
+		~paths/len = sub i64 ~paths/len, 1
+		@free(~paths/data[~paths/len]/path/data)
 	}
-	@free(~paths.data)
+	@free(~paths/data)
 	&ret
 }
 
@@ -83,93 +83,93 @@ define private void @requests.destroy(&ref %Requests ~paths) {
 
 ; Record every use independently of the first request and first inclusion.
 define internal i1 @inputs.embed(&ref %Inputs ~inputs, i64 %input, %Span %site, i1 %terminated) {
-	&ref ~uses: %Embeds = &~inputs.embeds
-	&ref ~data: ptr = &~uses.data
+	&ref ~uses: %Embeds = &~inputs/embeds
+	&ref ~data: ptr = &~uses/data
 	; Publish the embedded flag only after the use has storage.
-	&try @array.reserve(&~data, &~uses.cap, ~uses.len, 1, &sizeof(%EmbedUse))
-	~uses.data[~uses.len].site = %site
-	~uses.data[~uses.len].input = %input
-	~uses.data[~uses.len].terminated = %terminated
-	~uses.len = add i64 ~uses.len, 1
-	~inputs.data[%input].embedded = true
+	&try @array.reserve(&~data, &~uses/cap, ~uses/len, 1, &sizeof(%EmbedUse))
+	~uses/data[~uses/len]/site = %site
+	~uses/data[~uses/len]/input = %input
+	~uses/data[~uses/len]/terminated = %terminated
+	~uses/len = add i64 ~uses/len, 1
+	~inputs/data[%input]/embedded = true
 	&ret true
 }
 
 ; Build an unpublished descriptor. The caller releases partial storage on failure.
 define private i32 @input.read(&ref %Input ~src, %Str %path) {
 	; Never let stdio silently truncate a length-delimited path.
-	&if icmp ne i64 &(@str.find_byte(%path, 0)), -1 { &ret &File.InvalidPath }
+	&if icmp ne i64 &(@str.find_byte(%path, 0)), -1 { &ret &File::InvalidPath }
 	~name: %Buffer = zeroinitializer
 	; Copy the path so callers can immediately reuse their scratch space.
-	&if !@buffer.append(&~name, %path) { &ret &File.NoSpace }
+	&if !@buffer.append(&~name, %path) { &ret &File::NoSpace }
 	; Terminate the owned path only for libc, excluding the zero from its view.
 	&if !@buffer.append_byte(&~name, 0) {
 		; No ownership transfer has occurred yet.
 		@buffer.destroy(&~name)
-		&ret &File.NoSpace
+		&ret &File::NoSpace
 	}
-	~src.path.data = ~name.data
-	~src.path.len = sub i64 ~name.len, 1
+	~src/path/data = ~name/data
+	~src/path/len = sub i64 ~name/len, 1
 	~content: %Buffer = zeroinitializer
-	%status = @file.read(~name.data, &~content)
+	%status = @file.read(~name/data, &~content)
 	; Transfer even partial bytes to the descriptor's single cleanup path.
-	~src.bytes = @buffer.view(&~content)
+	~src/bytes = @buffer.view(&~content)
 	&ret %status
 }
 
 ; Release complete snapshots and unpublished partial reads through one path.
 define private void @input.destroy(&ref %Input ~item) {
-	@free(~item.path.data)
-	@free(~item.bytes.data)
+	@free(~item/path/data)
+	@free(~item/bytes/data)
 	ret void
 }
 
 ; The caller resolves the spelling before lookup. Reuse the original snapshot
 ; even when a later request has a different site or needs a source ID.
 define internal i32 @inputs.load(&ref %Inputs ~inputs, %Str %path, %Span %site, &ref i64 ~id) {
-	%found = @index.find(&~inputs.paths, %path)
+	%found = @index.find(&~inputs/paths, %path)
 	; A hit neither reads the file again nor changes the first request.
 	&if icmp ne i64 %found, -1 {
 		~id = %found
-		&ret &File.Ok
+		&ret &File::Ok
 	}
-	&ref ~slot_ptr: ptr = &~inputs.data
+	&ref ~slot_ptr: ptr = &~inputs/data
 	; Reserve before reading so publication needs only an index insertion.
-	&if !@array.reserve(&~slot_ptr, &~inputs.cap, ~inputs.len, 1, &sizeof(%Input)) {
-		&ret &File.NoSpace
+	&if !@array.reserve(&~slot_ptr, &~inputs/cap, ~inputs/len, 1, &sizeof(%Input)) {
+		&ret &File::NoSpace
 	}
 	~item: %Input = zeroinitializer
-	~item.site = %site
-	~item.source = -1
+	~item/site = %site
+	~item/source = -1
 	%status = @input.read(&~item, %path)
 	; A failed read consumes neither an ID nor an index entry.
-	&if icmp ne i32 %status, &File.Ok {
+	&if icmp ne i32 %status, &File::Ok {
 		@input.destroy(&~item)
 		&ret %status
 	}
 	~previous: i64
 	; Publish only owned keys once the bytes are complete.
-	&if !@index.insert(&~inputs.paths, ~item.path, ~inputs.len, &~previous) {
+	&if !@index.insert(&~inputs/paths, ~item/path, ~inputs/len, &~previous) {
 		@input.destroy(&~item)
-		&ret &File.NoSpace
+		&ret &File::NoSpace
 	}
-	~inputs.data[~inputs.len] = ~item
-	~id = ~inputs.len
-	~inputs.len = add i64 ~inputs.len, 1
-	&ret &File.Ok
+	~inputs/data[~inputs/len] = ~item
+	~id = ~inputs/len
+	~inputs/len = add i64 ~inputs/len, 1
+	&ret &File::Ok
 }
 
 ; Drop borrowed keys before their backing allocations, after all source users.
 define internal void @inputs.destroy(&ref %Inputs ~inputs) {
-	@free(~inputs.embeds.data)
-	@requests.destroy(&~inputs.requests)
-	@index.destroy(&~inputs.paths)
+	@free(~inputs/embeds/data)
+	@requests.destroy(&~inputs/requests)
+	@index.destroy(&~inputs/paths)
 	; Only the published prefix owns storage.
-	&while icmp ne i64 ~inputs.len, 0 {
-		~inputs.len = sub i64 ~inputs.len, 1
-		@input.destroy(&~inputs.data[~inputs.len])
+	&while icmp ne i64 ~inputs/len, 0 {
+		~inputs/len = sub i64 ~inputs/len, 1
+		@input.destroy(&~inputs/data[~inputs/len])
 	}
-	@free(~inputs.data)
+	@free(~inputs/data)
 	~inputs = zeroinitializer
 	ret void
 }

@@ -6,17 +6,17 @@
 
 ; Encode a single GNU Make word. Reject spellings whose meaning changes
 ; between rule, assignment, wildcard, archive and recipe parsing.
-define private i1 @depfile.word(&ref %Buffer ~out, &unpack %Str %word, i1 %target) {
+define private i1 @depfile.word(&ref %Buffer ~out, %Str %word, i1 %target) {
 	; Empty words cannot identify a file.
-	&try icmp ne i64 %word.len, 0
+	&try icmp ne i64 %word/len, 0
 	; A leading tilde invokes Make's home directory expansion.
-	&try icmp ne i8 %word.data[0], '~'
+	&try icmp ne i8 %word/data[0], '~'
 	; GNU Make trims final prerequisite whitespace even after an escape.
-	&try icmp ne i8 %word.data[&(sub i64 %word.len, 1)], ' '
+	&try icmp ne i8 %word/data[&(sub i64 %word/len, 1)], ' '
 	~i: i64 = 0
 	; Consume bytes literally without involving shell quoting or UTF-8 conversion.
-	&while icmp ult i64 ~i, %word.len {
-		%byte = %word.data[~i]
+	&while icmp ult i64 ~i, %word/len {
+		%byte = %word/data[~i]
 		; GNU Make 3.81 parses tabs differently in rules and prerequisites.
 		&try icmp uge i8 %byte, 32
 		; Colons in prerequisites cannot be quoted reliably on GNU Make 3.81.
@@ -40,7 +40,7 @@ define private i1 @depfile.word(&ref %Buffer ~out, &unpack %Str %word, i1 %targe
 		~i = add i64 ~i, 1
 	}
 	; A final ampersand immediately before a colon denotes a grouped target.
-	&ret icmp ne i8 %word.data[&(sub i64 %word.len, 1)], '&'
+	&ret icmp ne i8 %word/data[&(sub i64 %word/len, 1)], '&'
 }
 
 ; Keep the requested root mandatory. Empty rules let Make rebuild after
@@ -68,25 +68,25 @@ define private i1 @depfile.render(&ref %Inputs ~inputs, &ref %LinkFiles ~files, 
 	; Alias position zero is reserved for the requested root symlink.
 	&while true {
 		; Visits through additional links can follow an already loaded input.
-		&while icmp ult i64 ~j, ~inputs.requests.len {
+		&while icmp ult i64 ~j, ~inputs/requests/len {
 			; A later encounter must wait for the corresponding canonical prefix.
-			&if icmp ne i64 ~inputs.requests.data[~j].after, ~i { &break }
+			&if icmp ne i64 ~inputs/requests/data[~j]/after, ~i { &break }
 			; Only a requested root can precede the first canonical descriptor.
-			&try @depfile.add(&~rule, &~fallback, ~inputs.requests.data[~j].path, &(icmp eq i64 ~i, 0))
+			&try @depfile.add(&~rule, &~fallback, ~inputs/requests/data[~j]/path, &(icmp eq i64 ~i, 0))
 			~j = add i64 ~j, 1
 		}
 		; Include any late aliases before finishing the last descriptor.
-		&if icmp eq i64 ~i, &(add i64 ~inputs.len, ~files.len) { &break }
+		&if icmp eq i64 ~i, &(add i64 ~inputs/len, ~files/len) { &break }
 		; Front-end inputs precede path-only dependencies on the link command.
-		&if icmp ult i64 ~i, ~inputs.len {
+		&if icmp ult i64 ~i, ~inputs/len {
 			%root = icmp eq i64 &(or i64 ~i, ~j), 0
 			; Each canonical path occurs once, independent of repeated source visits.
-			&try @depfile.add(&~rule, &~fallback, ~inputs.data[~i].path, %root)
+			&try @depfile.add(&~rule, &~fallback, ~inputs/data[~i]/path, %root)
 		} &else {
 			; Translate the shared dependency position into a link path index.
-			%path = ~files.data[&(sub i64 ~i, ~inputs.len)]
+			%path = ~files/data[&(sub i64 ~i, ~inputs/len)]
 			; A linked file may already be an embedded asset.
-			&if icmp eq i64 &(@index.find(&~inputs.paths, %path)), -1 {
+			&if icmp eq i64 &(@index.find(&~inputs/paths, %path)), -1 {
 				; Preserve one prerequisite and fallback per canonical path.
 				&try @depfile.add(&~rule, &~fallback, %path, false)
 			}
@@ -107,9 +107,9 @@ define private i1 @depfile.allowed(&ref %Context ~ctx, ptr %path, ptr %output) {
 	; The depfile can itself be a link to a still absent output.
 	&try @sidecar.separate(@machine.string(%output), @machine.string(%path))
 	; A report must never consume the pending Make rule.
-	&if icmp ne ptr ~ctx.report.path, null {
+	&if icmp ne ptr ~ctx/report/path, null {
 		; Check both directions before either sidecar has been created.
-		&try @sidecar.distinct(%path, ~ctx.report.path)
+		&try @sidecar.distinct(%path, ~ctx/report/path)
 	}
 	&ret true
 }
@@ -198,10 +198,10 @@ define private i1 @depfile.commit(&ref %Diagnostics ~items, ptr %name, ptr %outp
 
 ; Render and stage only after verified bitcode was successfully closed.
 define internal i1 @depfile.publish(&ref %Context ~ctx, ptr %name, ptr %output) {
-	%path = ~ctx.inputs.requests.depfile
+	%path = ~ctx/inputs/requests/depfile
 	; Reject protected destinations before creating any sidecar file.
 	&if !@depfile.allowed(&~ctx, %path, %output) {
-		&ret @stage.error(&~ctx.diagnostics, &s"invalid_depfile_path", &s"unsafe dependency destination", &s"choose a writable path separate from inputs, output and report")
+		&ret @stage.error(&~ctx/diagnostics, &s"invalid_depfile_path", &s"unsafe dependency destination", &s"choose a writable path separate from inputs, output and report")
 	}
 	~rule: %Buffer = zeroinitializer
 	~fallback: %Buffer = zeroinitializer
@@ -209,23 +209,23 @@ define internal i1 @depfile.publish(&ref %Context ~ctx, ptr %name, ptr %output) 
 	~backup: %Buffer = zeroinitializer
 	~ok: i1 = false
 	; Never stage a partial rule or an ambiguous Make word.
-	&if @depfile.render(&~ctx.inputs, &~ctx.report.plan.files, @machine.string(%output), &~rule, &~fallback) {
+	&if @depfile.render(&~ctx/inputs, &~ctx/report/plan/files, @machine.string(%output), &~rule, &~fallback) {
 		%dest = @machine.string(%path)
 		~ready: i1 = @build.template(&~temp, %dest)
 		; Prepare both sibling names before writing any dependency bytes.
 		&if ~ready { ~ready = @build.template(&~backup, %dest) }
 		; Only complete templates are safe for mkstemp.
-		&if ~ready { ~ready = @depfile.stage(~temp.data, @buffer.view(&~rule)) }
+		&if ~ready { ~ready = @depfile.stage(~temp/data, @buffer.view(&~rule)) }
 		; The commit worker consumes a successfully staged file on every outcome.
 		&if ~ready {
-			~ok = @depfile.commit(&~ctx.diagnostics, %name, %output, ~temp.data, %path, ~backup.data)
+			~ok = @depfile.commit(&~ctx/diagnostics, %name, %output, ~temp/data, %path, ~backup/data)
 		} &else {
 			; Both public names remain untouched after staging failure.
-			@stage.error(&~ctx.diagnostics, &s"depfile_write_failed", &s"cannot stage dependency file", &s"check available space and directory permissions")
+			@stage.error(&~ctx/diagnostics, &s"depfile_write_failed", &s"cannot stage dependency file", &s"check available space and directory permissions")
 		}
 	} &else {
 		; Unsupported names must fail visibly instead of changing Make syntax.
-		@stage.error(&~ctx.diagnostics, &s"invalid_depfile_name", &s"cannot encode Make dependency rule", &s"use representable filenames without newlines or Make operators")
+		@stage.error(&~ctx/diagnostics, &s"invalid_depfile_name", &s"cannot encode Make dependency rule", &s"use representable filenames without newlines or Make operators")
 	}
 	@buffer.destroy(&~backup)
 	@buffer.destroy(&~temp)

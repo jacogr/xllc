@@ -20,32 +20,32 @@ define private void @stats.row(ptr %name, i64 %ns, i64 %total) {
 ; Only measured phases contribute to the displayed sum, including measured zeros.
 define private void @stats.phase(ptr %name, &ref %Duration ~phase, i64 %total, &ref i64 ~accounted) {
 	; An omitted stage is different from one shorter than a clock tick.
-	&if !~phase.measured { &ret }
-	@stats.row(%name, ~phase.ns, %total)
-	~accounted = add i64 ~accounted, ~phase.ns
+	&if !~phase/measured { &ret }
+	@stats.row(%name, ~phase/ns, %total)
+	~accounted = add i64 ~accounted, ~phase/ns
 	&ret
 }
 
 ; Reporting happens after ordinary diagnostics and never overrides their exit status.
 define internal void @stats.print(&ref %Timing ~timing) {
 	; A failed total read cannot support a meaningful breakdown.
-	&if !~timing.total.measured {
+	&if !~timing/total/measured {
 		%missing = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr &"xllc stats: monotonic clock unavailable\0A")
 		&ret
 	}
 	%header = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr &"xllc stats:\0A")
 	~sum: i64 = 0
-	%total = ~timing.total.ns
-	@stats.phase(&"load", &~timing.load, %total, &~sum)
-	@stats.phase(&"collect", &~timing.collect, %total, &~sum)
-	@stats.phase(&"resolve", &~timing.resolve, %total, &~sum)
-	@stats.phase(&"expand", &~timing.expand, %total, &~sum)
-	@stats.phase(&"inspect", &~timing.inspect, %total, &~sum)
-	@stats.phase(&"assemble", &~timing.assemble, %total, &~sum)
-	@stats.phase(&"optimize", &~timing.optimize, %total, &~sum)
-	@stats.phase(&"codegen", &~timing.codegen, %total, &~sum)
-	@stats.phase(&"link", &~timing.link, %total, &~sum)
-	@stats.phase(&"publish", &~timing.publish, %total, &~sum)
+	%total = ~timing/total/ns
+	@stats.phase(&"load", &~timing/load, %total, &~sum)
+	@stats.phase(&"collect", &~timing/collect, %total, &~sum)
+	@stats.phase(&"resolve", &~timing/resolve, %total, &~sum)
+	@stats.phase(&"expand", &~timing/expand, %total, &~sum)
+	@stats.phase(&"inspect", &~timing/inspect, %total, &~sum)
+	@stats.phase(&"assemble", &~timing/assemble, %total, &~sum)
+	@stats.phase(&"optimize", &~timing/optimize, %total, &~sum)
+	@stats.phase(&"codegen", &~timing/codegen, %total, &~sum)
+	@stats.phase(&"link", &~timing/link, %total, &~sum)
+	@stats.phase(&"publish", &~timing/publish, %total, &~sum)
 	@stats.row(&"unaccounted", &(sub i64 %total, ~sum), %total)
 	@stats.row(&"total", %total, %total)
 	&ret
@@ -53,23 +53,23 @@ define internal void @stats.print(&ref %Timing ~timing) {
 
 ; Both permanent arenas use cursor sizes that include headers and padding.
 define private void @stats.arena(ptr %name, &ref %ArenaStats ~arena) {
-	%written = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr &"  %s: blocks=%llu used=%llu reserved=%llu slack=%llu largest_block=%llu\0A", ptr %name, i64 ~arena.blocks, i64 ~arena.used, i64 ~arena.reserved, i64 ~arena.slack, i64 ~arena.largest)
+	%written = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr &"  %s: blocks=%llu used=%llu reserved=%llu slack=%llu largest_block=%llu\0A", ptr %name, i64 ~arena/blocks, i64 ~arena/used, i64 ~arena/reserved, i64 ~arena/slack, i64 ~arena/largest)
 	&ret
 }
 
 ; Human reports expose aggregate counters only, independent of clock availability.
 define internal void @stats.counts(&ref %Snapshot ~stats) {
-	%sources = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr &"  sources: files=%llu bytes=%llu lines=%llu fragments=%llu diagnostics=%llu\0A", i64 ~stats.files, i64 ~stats.bytes, i64 ~stats.lines, i64 ~stats.fragments, i64 ~stats.diagnostics)
-	%decls = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr &"  declarations: total=%llu raw=%llu functions=%llu types=%llu globals=%llu constants=%llu enums=%llu\0A", i64 ~stats.declarations, i64 ~stats.kinds[&Decl.Raw], i64 ~stats.kinds[&Decl.Function], i64 ~stats.kinds[&Decl.Type], i64 ~stats.kinds[&Decl.Global], i64 ~stats.kinds[&Decl.Constant], i64 ~stats.kinds[&Decl.Enum])
-	%index = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr &"  interfaces: definitions=%llu parameters=%llu symbols=%llu index_entries=%llu index_slots=%llu\0A", i64 ~stats.definitions, i64 ~stats.parameters, i64 ~stats.symbols, i64 ~stats.entries, i64 ~stats.slots)
-	@stats.arena(&"permanent", &~stats.permanent)
-	@stats.arena(&"messages", &~stats.messages)
-	&ref ~em: %EmissionStats = &~stats.emission
+	%sources = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr &"  sources: files=%llu bytes=%llu lines=%llu fragments=%llu diagnostics=%llu\0A", i64 ~stats/files, i64 ~stats/bytes, i64 ~stats/lines, i64 ~stats/fragments, i64 ~stats/diagnostics)
+	%decls = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr &"  declarations: total=%llu raw=%llu functions=%llu types=%llu globals=%llu constants=%llu enums=%llu\0A", i64 ~stats/declarations, i64 ~stats/kinds[&Decl::Raw], i64 ~stats/kinds[&Decl::Function], i64 ~stats/kinds[&Decl::Type], i64 ~stats/kinds[&Decl::Global], i64 ~stats/kinds[&Decl::Constant], i64 ~stats/kinds[&Decl::Enum])
+	%index = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr &"  interfaces: definitions=%llu parameters=%llu symbols=%llu index_entries=%llu index_slots=%llu\0A", i64 ~stats/definitions, i64 ~stats/parameters, i64 ~stats/symbols, i64 ~stats/entries, i64 ~stats/slots)
+	@stats.arena(&"permanent", &~stats/permanent)
+	@stats.arena(&"messages", &~stats/messages)
+	&ref ~em: %EmissionStats = &~stats/emission
 	; Omit expansion data entirely when the invocation never reached emission.
-	&if !~em.present { &ret }
-	%peaks = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr &"  function_peaks: arena_used=%llu arena_reserved=%llu scratch_capacity=%llu\0A", i64 ~em.peak_used, i64 ~em.peak_reserved, i64 ~em.peak_scratch)
-	%commits = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr &"  committed: functions=%llu temporaries=%llu labels=%llu largest_function_bytes=%llu\0A", i64 ~em.functions, i64 ~em.temporaries, i64 ~em.labels, i64 ~em.largest)
-	%sections = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr &"  function_bytes: header=%llu allocations=%llu prologue=%llu body=%llu literals=%llu\0A", i64 ~em.header, i64 ~em.allocations, i64 ~em.prologue, i64 ~em.body, i64 ~em.function_literals)
-	%output = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr &"  expansion: bytes=%llu capacity=%llu mappings=%llu literals=%llu literal_bytes=%llu\0A", i64 ~em.output, i64 ~em.capacity, i64 ~em.mappings, i64 ~em.literals, i64 ~em.literal_bytes)
+	&if !~em/present { &ret }
+	%peaks = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr &"  function_peaks: arena_used=%llu arena_reserved=%llu scratch_capacity=%llu\0A", i64 ~em/peak_used, i64 ~em/peak_reserved, i64 ~em/peak_scratch)
+	%commits = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr &"  committed: functions=%llu temporaries=%llu labels=%llu largest_function_bytes=%llu\0A", i64 ~em/functions, i64 ~em/temporaries, i64 ~em/labels, i64 ~em/largest)
+	%sections = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr &"  function_bytes: header=%llu allocations=%llu prologue=%llu body=%llu literals=%llu\0A", i64 ~em/header, i64 ~em/allocations, i64 ~em/prologue, i64 ~em/body, i64 ~em/function_literals)
+	%output = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr &"  expansion: bytes=%llu capacity=%llu mappings=%llu literals=%llu literal_bytes=%llu\0A", i64 ~em/output, i64 ~em/capacity, i64 ~em/mappings, i64 ~em/literals, i64 ~em/literal_bytes)
 	&ret
 }

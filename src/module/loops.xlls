@@ -16,118 +16,117 @@
 ; A loop owns its two transfer targets for the lifetime of the body walk.
 ; Every visit, including continue, begins before the condition prerequisites.
 define private i1 @loop.expand(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %Span %site, %Span ~op) {
-	~scan.pos = ~op.end
+	~scan/pos = ~op/end
 	~condition: %Span
 	~body: %Span = zeroinitializer
 	; Use the same balanced condition and body syntax as a conditional arm.
 	&try @control.arm(&~scan, &~condition, &~body)
 	; An empty body has a valid interior span even when it contains no bytes.
-	&if icmp eq i64 ~body.end, 0 {
-		&ret @diagnostics.error(~scan.diagnostics, ~op, &s"missing_loop_body", &s"missing loop body", &s"open the body with { on the same logical line")
+	&if icmp eq i64 ~body/end, 0 {
+		&ret @diagnostics.error(~scan/diagnostics, ~op, &s"missing_loop_body", &s"missing loop body", &s"open the body with { on the same logical line")
 	}
 	; A loop cannot consume an alternate or a following statement.
 	&if icmp ne i8 &(@path.follow(&~scan, true)), 0 {
-		&ret @diagnostics.error(~scan.diagnostics, ~op, &s"unexpected_loop_suffix", &s"unexpected text after loop body", &s"start the next statement on a new line")
+		&ret @diagnostics.error(~scan/diagnostics, ~op, &s"unexpected_loop_suffix", &s"unexpected text after loop body", &s"start the next statement on a new line")
 	}
 	~targets: %Loop = zeroinitializer
-	%checks = ~work.checks
-	%repeating = ~work.repeating
-	~work.repeating = true
-	~targets.cleanup = ~work.cleanup
+	%checks = ~work/checks
+	%repeating = ~work/repeating
+	~work/repeating = true
+	~targets/cleanup = ~work/cleanup
 	; Breaks join the exit independently of ordinary body fallthrough.
-	&try @move.snapshot(&~work, &~targets.join)
+	&try @move.snapshot(&~work, &~targets/join)
 	~entry: %Str
 	; The preheader, continue and fallthrough edge share the same header.
-	&try @name.label(&~work, &~targets.header)
+	&try @name.label(&~work, &~targets/header)
 	; A true test enters a fresh lexical body.
 	&try @name.label(&~work, &~entry)
 	; The false test and every break share one exit.
-	&try @name.label(&~work, &~targets.exit)
+	&try @name.label(&~work, &~targets/exit)
 	; Enter the header even on the first iteration.
-	&try @block.jump(&~work, ~targets.header, ~op)
+	&try @block.jump(&~work, ~targets/header, ~op)
 	; Place all condition work after the header label.
-	&try @block.label(&~work, ~targets.header, ~op)
+	&try @block.label(&~work, ~targets/header, ~op)
 	~test: %Condition = zeroinitializer
-	~test.loop = true
+	~test/loop = true
 	; Resolve the condition in the enclosing scope on every visit.
-	&try @control.test(&~work, ~op, ~condition, ~entry, ~targets.exit, &~test)
+	&try @control.test(&~work, ~op, ~condition, ~entry, ~targets/exit, &~test)
 	; A literal true loop can reach its exit only through break.
-	@move.merge(~targets.join, &(xor i1 &(@str.equal(@span.bytes(~work.inputs.sources, ~condition), &s"true")), true), false)
+	@move.merge(~targets/join, &(xor i1 &(@str.equal(@span.bytes(~work/inputs/sources, ~condition), &s"true")), true), false)
 	; Only the successful test reaches the body.
 	&try @block.label(&~work, ~entry, ~op)
 	; Borrow the new targets until the body restores its bindings and region.
 	&try @control.scope(&~work, ~op, ~body, &~targets, &~test)
 	; Wait until the entire body has been seen, including later sibling arms.
-	&if or i1 &(xor i1 ~work.flow.block.terminated, true), &(icmp ne i64 ~targets.continued.end, 0) {
+	&if or i1 &(xor i1 ~work/flow/block/terminated, true), &(icmp ne i64 ~targets/continued/end, 0) {
 		; Cite an explicit continue when it supplies the repeating edge.
-		&if icmp eq i64 ~targets.continued.end, 0 { ~targets.continued = ~op }
+		&if icmp eq i64 ~targets/continued/end, 0 { ~targets/continued = ~op }
 		; Check all lifetime assertions that another iteration can reach.
-		&try @lifetime.backedge(&~work, %checks, ~targets.continued)
+		&try @lifetime.backedge(&~work, %checks, ~targets/continued)
 	}
-	~work.repeating = %repeating
+	~work/repeating = %repeating
 	; An enclosing loop can also carry a borrow into this body.
-	&if !%repeating { ~work.checks = %checks }
+	&if !%repeating { ~work/checks = %checks }
 	; Validate the implicit backedge only when the body falls through.
-	&if !~work.flow.block.terminated {
+	&if !~work/flow/block/terminated {
 		; An outer owner must be ready for the next header.
-		&try @move.backedge(&~work, ~targets.join, %site)
+		&try @move.backedge(&~work, ~targets/join, %site)
 	}
-	@move.merge(~targets.join, false, true)
-	@move.finish(&~work, ~targets.join, %site)
+	@move.merge(~targets/join, false, true)
+	@move.finish(&~work, ~targets/join, %site)
 	; An already terminated body needs no additional back edge.
-	&try @block.jump(&~work, ~targets.header, %site)
+	&try @block.jump(&~work, ~targets/header, %site)
 	; Even a constant true test leaves an explicit block requiring termination.
-	&ret @block.label(&~work, ~targets.exit, %site)
+	&ret @block.label(&~work, ~targets/exit, %site)
 }
 
 ; A structured transfer always targets the nearest loop, never an outer arm.
 define private i1 @loop.transfer(&ref %FunctionEmitter ~work, ptr(%Loop) ~loop, %Span ~site, %Span ~op, i1 %exit) {
 	; The directive takes no destination or condition operand.
-	&if icmp ne i64 ~site.end, ~op.end {
-		&ret @diagnostics.error(~work.inputs.diagnostics, ~site, &s"unexpected_loop_operand", &s"loop transfer takes no operands", &s"place the transfer inside an &if arm for a conditional exit")
+	&if icmp ne i64 ~site/end, ~op/end {
+		&ret @diagnostics.error(~work/inputs/diagnostics, ~site, &s"unexpected_loop_operand", &s"loop transfer takes no operands", &s"place the transfer inside an &if arm for a conditional exit")
 	}
 	; A nullable borrowed pointer distinguishes the function root from a loop.
 	&if icmp eq ptr ~loop, null {
-		&ret @diagnostics.error(~work.inputs.diagnostics, ~op, &s"outside_loop", &s"loop transfer outside a loop", &s"use &break or &continue inside an enclosing &while body")
+		&ret @diagnostics.error(~work/inputs/diagnostics, ~op, &s"outside_loop", &s"loop transfer outside a loop", &s"use &break or &continue inside an enclosing &while body")
 	}
 	; Break contributes to the exit while continue repeats the header.
 	&if %exit {
-		@move.merge(~loop[].join, true, false)
+		@move.merge(~loop[]/join, true, false)
 	} &else {
-		~loop[].continued = ~op
+		~loop[]/continued = ~op
 		; Validate before the enclosing arm restores its snapshot.
-		&try @move.backedge(&~work, ~loop[].join, ~site)
+		&try @move.backedge(&~work, ~loop[]/join, ~site)
 	}
 	; Both transfers leave this iteration but retain the outer registrations.
-	&try @cleanup.exit(&~work, ~loop[].cleanup)
+	&try @cleanup.exit(&~work, ~loop[]/cleanup)
 	; Only break bypasses the next condition evaluation.
-	&if %exit { &ret @block.jump(&~work, ~loop[].exit, ~site) }
-	&ret @block.jump(&~work, ~loop[].header, ~site)
+	&if %exit { &ret @block.jump(&~work, ~loop[]/exit, ~site) }
+	&ret @block.jump(&~work, ~loop[]/header, ~site)
 }
 
 ; Boolean propagation creates two blocks without changing scope or loop targets.
 define private i1 @control.propagate(&ref %FunctionEmitter ~work, %Span %site, %Span ~op) {
 	; A failed boolean guard may signal failure, never optional absence.
-	%ordinary = icmp eq i32 ~work.fn[].outcome, &Outcome.Ordinary
-	%boolean = and i1 %ordinary, &(@str.equal(~work.fn[].result.llvm, &s"i1"))
+	%ordinary = icmp eq i32 ~work/fn[]/outcome, &Outcome::Ordinary
+	%boolean = and i1 %ordinary, &(@str.equal(~work/fn[]/result/llvm, &s"i1"))
 	; Fallible producers leave the output untouched on this early exit.
-	&if and i1 &(xor i1 %boolean, true), &(icmp ne i32 ~work.fn[].outcome, &Outcome.Fallible) {
-		&ret @flow.error(&~work, ~op, ~work.fn[].return_span, &s"function result declared here", &s"invalid_try_result", &s"&try requires an i1 or fallible function", &s"use &if with an explicit failure return for this result type")
+	&if and i1 &(xor i1 %boolean, true), &(icmp ne i32 ~work/fn[]/outcome, &Outcome::Fallible) {
+		&ret @flow.error(&~work, ~op, ~work/fn[]/return_span, &s"function result declared here", &s"invalid_try_result", &s"&try requires an i1 or fallible function", &s"use &if with an explicit failure return for this result type")
 	}
 	~range: %Span = %site
-	~range.start = ~op.end
-	~parser: %Type.Parser = @type.init(~work.inputs.sources, ~work.inputs.diagnostics, &~work.arena)
+	~range/start = ~op/end
+	~parser: %Type.Parser = @type.init(~work/inputs/sources, ~work/inputs/diagnostics, &~work/arena)
 	~parts: %Type.Parts
 	; Trim trivia while retaining the complete condition and its original offsets.
 	&try @type.parts(&~parser, ~range, &~parts)
 	; A standalone call tests its status directly, without reading its payload.
-	&if icmp uge i64 ~parts.len, 2 {
-		%first = @span.bytes(~parser.sources, ~parts.first[0])
-		&unpack %first
+	&if icmp uge i64 ~parts/len, 2 {
+		%first = @span.bytes(~parser/sources, ~parts/first[0])
 		; Negations, typed operands and instruction wrappers remain boolean tests.
-		&if icmp ne i64 &(@str.find_byte(&s"@~%", @module.sigil(~work.inputs.module, ~parts.first[0], %first.data[0]))), -1 {
-			~work.propagation = ~parts.span
-			~work.guard = true
+		&if icmp ne i64 &(@str.find_byte(&s"@~%", @module.sigil(~work/inputs/module, ~parts/first[0], %first/data[0]))), -1 {
+			~work/propagation = ~parts/span
+			~work/guard = true
 		}
 	}
 	~success: %Str
@@ -137,9 +136,9 @@ define private i1 @control.propagate(&ref %FunctionEmitter ~work, %Span %site, %
 	; The failure path terminates immediately.
 	&try @name.label(&~work, &~failure)
 	; Materialize exactly once and use the shared negation rule.
-	&try @block.test(&~work, ~op, ~parts.span, ~success, ~failure)
-	%accepts = ~work.accepts
-	~work.accepts = null
+	&try @block.test(&~work, ~op, ~parts/span, ~success, ~failure)
+	%accepts = ~work/accepts
+	~work/accepts = null
 	; Rejection runs cleanup while all conditional sources remain active.
 	&try @control.resume(&~work, %site, ~op, ~failure, ~success)
 	&ret @transfer.accept(&~work, %accepts)
@@ -154,7 +153,7 @@ define internal i1 @control.status(&ref %FunctionEmitter ~work, %Span %site, %St
 	; The negative edge has no access to the private result slot.
 	&try @name.label(&~work, &~failure)
 	; End the call instruction before consuming the status.
-	&try @section.synthetic(&~work.body, &s"\0A\09")
+	&try @section.synthetic(&~work/body, &s"\0A\09")
 	; Only the continuation can publish a result to the original destination.
 	&try @block.branch(&~work, %site, %site, %status, ~success, ~failure)
 	&ret @control.resume(&~work, %site, %site, ~failure, ~success)
@@ -162,7 +161,7 @@ define internal i1 @control.status(&ref %FunctionEmitter ~work, %Span %site, %St
 
 ; Both boolean guards and fallible calls return false on the negative edge.
 define private i1 @control.resume(&ref %FunctionEmitter ~work, %Span %site, %Span ~op, %Str ~failure, %Str ~success) {
-	@flow.split(&~work.flow, ~op)
+	@flow.split(&~work/flow, ~op)
 	; Keep the failure return separate from the successful continuation.
 	&try @block.label(&~work, ~failure, ~op)
 	; A propagated failure cannot follow a provisional commitment.
@@ -170,14 +169,14 @@ define private i1 @control.resume(&ref %FunctionEmitter ~work, %Span %site, %Spa
 	; Failure leaves the function even inside a nested argument or a loop.
 	&try @cleanup.exit(&~work, null)
 	; A failed condition always returns the same boolean value.
-	&try @section.generated(&~work.body, &s"ret i1 false", %site)
+	&try @section.generated(&~work/body, &s"ret i1 false", %site)
 	@block.close(&~work, %site)
 	&ret @block.label(&~work, ~success, ~op)
 }
 
 ; Only constructs that recursively enter another scope consume nesting depth.
 define internal i1 @control.statement(&ref %FunctionEmitter ~work, %Span %site, %Span %op, ptr(%Loop) %loop) {
-	%word = @span.bytes(~work.inputs.sources, %op)
+	%word = @span.bytes(~work/inputs/sources, %op)
 	; Registration changes lexical state without running the saved operand.
 	&if @str.equal(%word, &s"&defer") { &ret @cleanup.register(&~work, %site, %op) }
 	; A guard only splits the current block.
@@ -188,11 +187,11 @@ define internal i1 @control.statement(&ref %FunctionEmitter ~work, %Span %site, 
 		&ret @loop.transfer(&~work, %loop, %site, %op, %exit)
 	}
 	; Bound the combined conditional and loop depth at the offending opener.
-	&if icmp uge i64 ~work.flow.depth, &Control.MaxDepth {
-		&ret @diagnostics.error(~work.inputs.diagnostics, %op, &s"control_depth", &s"structured nesting is too deep", &s"move inner arms or loops into a helper function")
+	&if icmp uge i64 ~work/flow/depth, &Control.MaxDepth {
+		&ret @diagnostics.error(~work/inputs/diagnostics, %op, &s"control_depth", &s"structured nesting is too deep", &s"move inner arms or loops into a helper function")
 	}
-	~work.flow.depth = add i64 ~work.flow.depth, 1
-	~scan: %Scanner = @scanner.init(~work.inputs.sources, ~work.inputs.diagnostics, %site)
+	~work/flow/depth = add i64 ~work/flow/depth, 1
+	~scan: %Scanner = @scanner.init(~work/inputs/sources, ~work/inputs/diagnostics, %site)
 	~ok: i1
 	; A loop owns new targets, while each conditional arm borrows its caller's.
 	&if @str.equal(%word, &s"&while") {
@@ -202,6 +201,6 @@ define internal i1 @control.statement(&ref %FunctionEmitter ~work, %Span %site, 
 		~ok = @control.chain(&~work, &~scan, %site, %loop)
 	}
 	@scanner.destroy(&~scan)
-	~work.flow.depth = sub i64 ~work.flow.depth, 1
+	~work/flow/depth = sub i64 ~work/flow/depth, 1
 	&ret ~ok
 }

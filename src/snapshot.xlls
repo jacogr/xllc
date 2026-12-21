@@ -40,7 +40,7 @@
 }
 %Snapshot = &type {
 	files: i64, bytes: i64, lines: i64, fragments: i64, diagnostics: i64,
-	declarations: i64, kinds: [&Decl.Count x i64], definitions: i64, parameters: i64, symbols: i64,
+	declarations: i64, kinds: [&Decl::Count x i64], definitions: i64, parameters: i64, symbols: i64,
 	entries: i64, slots: i64, permanent: %ArenaStats, messages: %ArenaStats, emission: %EmissionStats
 }
 
@@ -53,15 +53,15 @@ define internal void @snapshot.maximum(&ref i64 ~peak, i64 %value) {
 
 ; The arena's used cursor already includes the header and alignment padding.
 define internal void @snapshot.arena(&ref %ArenaStats ~out, &ref %Arena ~arena) {
-	~block: ptr(%Arena.Block) = ~arena.head
+	~block: ptr(%Arena.Block) = ~arena/head
 	; Blocks never move or shrink during the owning arena's lifetime.
 	&while icmp ne ptr ~block, null {
-		~out.blocks = add i64 ~out.blocks, 1
-		~out.used = add i64 ~out.used, ~block[].used
-		~out.reserved = add i64 ~out.reserved, ~block[].size
-		@snapshot.maximum(&~out.largest, ~block[].size)
-		~block = ~block[].previous
+		~out/blocks = add i64 ~out/blocks, 1
+		~out/used = add i64 ~out/used, ~block[]/used
+		~out/reserved = add i64 ~out/reserved, ~block[]/size
+		@snapshot.maximum(&~out/largest, ~block[]/size)
+		~block = ~block[]/previous
 	}
-	~out.slack = sub i64 ~out.reserved, ~out.used
+	~out/slack = sub i64 ~out/reserved, ~out/used
 	&ret
 }

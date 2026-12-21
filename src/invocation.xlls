@@ -14,8 +14,8 @@ define internal i1 @invocation.fields(&ref %Json ~out, %Str %stage, ptr(ptr) %ar
 	; The null sentinel is never part of the argument list.
 	&while icmp ult i64 ~i, %count {
 		~arg: %Str
-		~arg.data = %argv[~i]
-		~arg.len = @strlen(~arg.data)
+		~arg/data = %argv[~i]
+		~arg/len = @strlen(~arg/data)
 		; JSON escaping applies only to the rendered copy.
 		&try @json.string(&~out, ~arg)
 		~i = add i64 ~i, 1
@@ -32,8 +32,8 @@ define private i1 @invocation.line(&ref %Json ~out, %Str %stage, ptr(ptr) %argv,
 	; Complete the record before its newline.
 	&try @json.end_object(&~out)
 	; A following diagnostic must start on its own line.
-	&try @buffer.append_byte(&~out.buffer, '\0A')
-	&ret @file.write_all(2, @buffer.view(&~out.buffer))
+	&try @buffer.append_byte(&~out/buffer, '\0A')
+	&ret @file.write_all(2, @buffer.view(&~out/buffer))
 }
 
 ; Keep rendering outside the measured process interval and release partial output on error.
@@ -42,6 +42,6 @@ define internal i1 @invocation.show(i1 %verbose, %Str %stage, ptr(ptr) %argv, i6
 	&if !%verbose { &ret true }
 	~out: %Json = zeroinitializer
 	%ok = @invocation.line(&~out, %stage, %argv, %count)
-	@buffer.destroy(&~out.buffer)
+	@buffer.destroy(&~out/buffer)
 	&ret %ok
 }

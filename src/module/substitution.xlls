@@ -16,55 +16,55 @@
 ; Charge only reconstructed arrays. A bound subtree is shared, never traversed.
 define private i1 @substitution.copy(ptr(%Arena) %arena, ptr(%Diagnostics) %items, &ref %Substitution ~env, &ref %Type ~source, &ref %Type ~out, i64 %depth) {
 	; Fixed subtrees retain their immutable children, counts and resolved names.
-	&if !~source.has_variables {
+	&if !~source/has_variables {
 		~out = ~source
 		&ret true
 	}
 	; A bare receiver has no argument list. Drop dependent applications as
 	; a whole, or erase just the pointer whose immediate pointee is missing.
-	&if icmp ne ptr ~env.header, null {
+	&if icmp ne ptr ~env/header, null {
 		; An applied receiver supplies every ordinal, including caller variables.
-		&if icmp eq i64 ~env.header[].len, 0 {
-			~erase: i1 = icmp eq i32 ~source.kind, &Type.Named
+		&if icmp eq i64 ~env/header[]/len, 0 {
+			~erase: i1 = icmp eq i32 ~source/kind, &Type::Named
 			; Only a dependent pointer can lose its immediate element.
-			&if icmp eq i32 ~source.kind, &Type.Pointer {
-				~erase = icmp eq i32 ~source.children[].kind, &Type.Variable
+			&if icmp eq i32 ~source/kind, &Type::Pointer {
+				~erase = icmp eq i32 ~source/children[]/kind, &Type::Variable
 			}
 			; The fixed outer structure and all concrete siblings remain intact.
 			&if ~erase {
 				~out = ~source
-				~out.has_variables = false
-				~out.len = 0
-				~out.children = null
+				~out/has_variables = false
+				~out/len = 0
+				~out/children = null
 				&ret true
 			}
 		}
 	}
 	; Simultaneous substitution stops at the supplied root, even for nested calls.
-	&if icmp eq i32 ~source.kind, &Type.Variable {
+	&if icmp eq i32 ~source/kind, &Type::Variable {
 		; Ordinals identify slots only within the declaration that owns them.
-		&if @generic.owns(~env.scope, ~source.variable) {
+		&if @generic.owns(~env/scope, ~source/variable) {
 			; Field arguments already live in the resolved receiver's child array.
-			&if icmp ne ptr ~env.header, null {
-				&ref ~bound: %Type = @type.canonical(&~env.header[].children[~source.variable[].ordinal])
+			&if icmp ne ptr ~env/header, null {
+				&ref ~bound: %Type = @type.canonical(&~env/header[]/children[~source/variable[]/ordinal])
 				~out = ~bound
 			} &else {
 				; Direct calls retain their evidence in declaration order.
-				&ref ~arg: %TypeArgument = &~env.args[~source.variable[].ordinal]
+				&ref ~arg: %TypeArgument = &~env/args[~source/variable[]/ordinal]
 				; Project holes only while discovering a nested result. A completed
 				; signature always has a concrete subtree for each ordinal.
-				&if ~env.preview {
-					%missing = icmp eq ptr ~arg.typ, null
-					%ambiguous = icmp ne ptr ~arg.conflict, null
-					%weak = and i1 ~arg.provisional, &(xor i1 ~env.defaults, true)
+				&if ~env/preview {
+					%missing = icmp eq ptr ~arg/typ, null
+					%ambiguous = icmp ne ptr ~arg/conflict, null
+					%weak = and i1 ~arg/provisional, &(xor i1 ~env/defaults, true)
 					; Keep sibling evidence without exposing the callee's binder.
 					&if or i1 %weak, &(or i1 %missing, %ambiguous) {
 						~out = zeroinitializer
-						~out.partial = true
+						~out/partial = true
 						&ret true
 					}
 				}
-				~out = ~arg.typ[]
+				~out = ~arg/typ[]
 			}
 			&ret true
 		}
@@ -72,23 +72,23 @@ define private i1 @substitution.copy(ptr(%Arena) %arena, ptr(%Diagnostics) %item
 		&ret true
 	}
 	; Bound both recursion and cumulative work across one instantiated signature.
-	&if or i1 &(icmp uge i64 %depth, &Substitution.MaxDepth), &(icmp ugt i64 ~source.len, ~env.remaining) {
-		&ret @diagnostics.error(%items, ~env.site, &s"type_substitution_limit", &s"generic signature exceeds the type substitution limit", &s"simplify nested annotations or split the signature")
+	&if or i1 &(icmp uge i64 %depth, &Substitution.MaxDepth), &(icmp ugt i64 ~source/len, ~env/remaining) {
+		&ret @diagnostics.error(%items, ~env/site, &s"type_substitution_limit", &s"generic signature exceeds the type substitution limit", &s"simplify nested annotations or split the signature")
 	}
-	~env.remaining = sub i64 ~env.remaining, ~source.len
+	~env/remaining = sub i64 ~env/remaining, ~source/len
 	; Direct wrappers keep their declared LLVM spelling because pointers erase.
 	~out = ~source
-	~out.has_variables = false
-	~out.children = @arena.alloc(%arena, ~source.len, &sizeof(%Type))
+	~out/has_variables = false
+	~out/children = @arena.alloc(%arena, ~source/len, &sizeof(%Type))
 	; Rebuild in final storage so no descendant points into temporary state.
-	&try icmp ne ptr ~out.children, null
+	&try icmp ne ptr ~out/children, null
 	~i: i64 = 0
 	; Keep constructor order and refresh dependency flags from the new children.
-	&while icmp ult i64 ~i, ~source.len {
+	&while icmp ult i64 ~i, ~source/len {
 		; Each child independently chooses sharing or reconstruction.
-		&try @substitution.copy(%arena, %items, &~env, &~source.children[~i], &~out.children[~i], &(add i64 %depth, 1))
-		~out.partial = or i1 ~out.partial, ~out.children[~i].partial
-		~out.has_variables = or i1 ~out.has_variables, ~out.children[~i].has_variables
+		&try @substitution.copy(%arena, %items, &~env, &~source/children[~i], &~out/children[~i], &(add i64 %depth, 1))
+		~out/partial = or i1 ~out/partial, ~out/children[~i]/partial
+		~out/has_variables = or i1 ~out/has_variables, ~out/children[~i]/has_variables
 		~i = add i64 ~i, 1
 	}
 	&ret true
@@ -100,7 +100,7 @@ define internal i1 @substitution.apply(ptr(%Arena) %arena, ptr(%Diagnostics) %it
 	&ref ~source: %Type = @type.canonical(&~written)
 	~out = &~source
 	; Do not allocate a new root for a fixed annotation.
-	&if !~source.has_variables { &ret true }
+	&if !~source/has_variables { &ret true }
 	~out = @arena.alloc(%arena, 1, &sizeof(%Type))
 	; The selected arena owns the root and every rebuilt child array.
 	&try icmp ne ptr ~out, null

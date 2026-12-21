@@ -28,18 +28,18 @@
 
 ; Destroy growable tables separately from the invocation-owned records.
 define private void @catalogue.destroy(&ref %Catalogue ~cat) {
-	@free(~cat.links.data)
-	@index.destroy(&~cat.exports)
-	@module.destroy(&~cat.module)
+	@free(~cat/links/data)
+	@index.destroy(&~cat/exports)
+	@module.destroy(&~cat/module)
 	ret void
 }
 
 ; Release all successful providers before the context releases source bytes.
 define internal void @catalogues.destroy(&ref %Catalogues ~cache) {
 	; Failed loads never join the cache.
-	&while icmp ne ptr ~cache.first, null {
-		@catalogue.destroy(~cache.first)
-		~cache.first = ~cache.first[].next
+	&while icmp ne ptr ~cache/first, null {
+		@catalogue.destroy(~cache/first)
+		~cache/first = ~cache/first[]/next
 	}
 	ret void
 }

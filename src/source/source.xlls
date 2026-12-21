@@ -16,20 +16,20 @@
 ; including the empty line at EOF. CR in CRLF remains on the preceding line.
 define internal i1 @source.index(&ref %Source ~src) {
 	~cap: i64 = 0
-	&ref ~slot_ptr: ptr = &~src.starts
+	&ref ~slot_ptr: ptr = &~src/starts
 	; Seed line one so every offset through EOF has a predecessor.
 	&try @array.reserve(&~slot_ptr, &~cap, 0, 1, &sizeof(i64))
-	~src.starts[0] = 0
-	~src.lines = 1
+	~src/starts[0] = 0
+	~src/lines = 1
 	~i: i64 = 0
 	; Walk by length because source bytes may include embedded zeros.
-	&while icmp ult i64 ~i, ~src.bytes.len {
+	&while icmp ult i64 ~i, ~src/bytes/len {
 		; Only LF advances the line number, including in a CRLF pair.
-		&if icmp eq i8 ~src.bytes.data[~i], '\0A' {
+		&if icmp eq i8 ~src/bytes/data[~i], '\0A' {
 			; Grow before indexing because the starts allocation may move.
-			&try @array.reserve(&~slot_ptr, &~cap, ~src.lines, 1, &sizeof(i64))
-			~src.starts[~src.lines] = add i64 ~i, 1
-			~src.lines = add i64 ~src.lines, 1
+			&try @array.reserve(&~slot_ptr, &~cap, ~src/lines, 1, &sizeof(i64))
+			~src/starts[~src/lines] = add i64 ~i, 1
+			~src/lines = add i64 ~src/lines, 1
 		}
 		~i = add i64 ~i, 1
 	}
@@ -38,35 +38,35 @@ define internal i1 @source.index(&ref %Source ~src) {
 
 ; Register a snapshot once, leaving an input reusable after indexing failure.
 define internal i32 @sources.register(&ref %Sources ~files, &ref %Inputs ~inputs, i64 %input, %Span %site, &ref i32 ~id) {
-	%existing = ~inputs.data[%input].source
+	%existing = ~inputs/data[%input]/source
 	; Repeated requests preserve both the source ID and the original site.
 	&if icmp ne i64 %existing, -1 {
 		~id = trunc i64 %existing to i32
-		&ret &File.Ok
+		&ret &File::Ok
 	}
 	; Check representability before narrowing the next descriptor index.
-	&if icmp ugt i64 ~files.len, 4294967295 { &ret &File.NoSpace }
-	&ref ~slot_ptr: ptr = &~files.data
+	&if icmp ugt i64 ~files/len, 4294967295 { &ret &File::NoSpace }
+	&ref ~slot_ptr: ptr = &~files/data
 	; Reserve before allocating the line index. Only source descriptors can move here.
-	&if !@array.reserve(&~slot_ptr, &~files.cap, ~files.len, 1, &sizeof(%Source)) {
+	&if !@array.reserve(&~slot_ptr, &~files/cap, ~files/len, 1, &sizeof(%Source)) {
 		; No descriptor has been initialized yet.
-		&ret &File.NoSpace
+		&ret &File::NoSpace
 	}
 	~src: %Source = zeroinitializer
-	~src.input = %input
-	~src.path = ~inputs.data[%input].path
-	~src.bytes = ~inputs.data[%input].bytes
-	~src.site = %site
+	~src/input = %input
+	~src/path = ~inputs/data[%input]/path
+	~src/bytes = ~inputs/data[%input]/bytes
+	~src/site = %site
 	; A failed index owns only its partial line starts.
 	&if !@source.index(&~src) {
-		@free(~src.starts)
-		&ret &File.NoSpace
+		@free(~src/starts)
+		&ret &File::NoSpace
 	}
-	~files.data[~files.len] = ~src
-	~inputs.data[%input].source = ~files.len
-	~id = trunc i64 ~files.len to i32
-	~files.len = add i64 ~files.len, 1
-	&ret &File.Ok
+	~files/data[~files/len] = ~src
+	~inputs/data[%input]/source = ~files/len
+	~id = trunc i64 ~files/len to i32
+	~files/len = add i64 ~files/len, 1
+	&ret &File::Ok
 }
 
 ; Load a resolved path as source, registering even a previously data-only input.
@@ -74,18 +74,18 @@ define internal i32 @sources.load(&ref %Sources ~files, &ref %Inputs ~inputs, %S
 	~input: i64
 	%status = @inputs.load(&~inputs, %path, %site, &~input)
 	; Unreadable inputs must never acquire source metadata.
-	&if icmp ne i32 %status, &File.Ok { &ret %status }
+	&if icmp ne i32 %status, &File::Ok { &ret %status }
 	&ret @sources.register(&~files, &~inputs, ~input, %site, &~id)
 }
 
 ; Discard line indexes and borrowed views before releasing the input owner.
 define internal void @sources.destroy(&ref %Sources ~files) {
 	; Only published descriptors own complete line indexes.
-	&while icmp ne i64 ~files.len, 0 {
-		~files.len = sub i64 ~files.len, 1
-		@free(~files.data[~files.len].starts)
+	&while icmp ne i64 ~files/len, 0 {
+		~files/len = sub i64 ~files/len, 1
+		@free(~files/data[~files/len]/starts)
 	}
-	@free(~files.data)
+	@free(~files/data)
 	~files = zeroinitializer
 	ret void
 }

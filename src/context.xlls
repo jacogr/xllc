@@ -18,37 +18,37 @@
 
 ; Snapshot the available prefix even when loading or declaration collection failed.
 define internal void @context.snapshot(&ref %Context ~ctx, &ref %Snapshot ~out) {
-	~out.files = ~ctx.sources.len
-	~out.fragments = ~ctx.fragments.len
-	~out.diagnostics = ~ctx.diagnostics.len
+	~out/files = ~ctx/sources/len
+	~out/fragments = ~ctx/fragments/len
+	~out/diagnostics = ~ctx/diagnostics/len
 	~i: i64 = 0
 	; Use indexed line counts, including the empty line after a trailing LF.
-	&while icmp ult i64 ~i, ~ctx.sources.len {
-		~out.bytes = add i64 ~out.bytes, ~ctx.sources.data[~i].bytes.len
-		~out.lines = add i64 ~out.lines, ~ctx.sources.data[~i].lines
+	&while icmp ult i64 ~i, ~ctx/sources/len {
+		~out/bytes = add i64 ~out/bytes, ~ctx/sources/data[~i]/bytes/len
+		~out/lines = add i64 ~out/lines, ~ctx/sources/data[~i]/lines
 		~i = add i64 ~i, 1
 	}
-	~out.declarations = ~ctx.module.len
-	~out.symbols = ~ctx.module.symbols.len
+	~out/declarations = ~ctx/module/len
+	~out/symbols = ~ctx/module/symbols/len
 	~i = 0
 	; A redeclaration contributes its own parameter list even if names coincide.
-	&while icmp ult i64 ~i, ~ctx.module.len {
-		&ref ~item: %Decl = &~ctx.module.data[~i]
-		%kind = zext i32 ~item.kind to i64
-		~out.kinds[%kind] = add i64 ~out.kinds[%kind], 1
+	&while icmp ult i64 ~i, ~ctx/module/len {
+		&ref ~item: %Decl = &~ctx/module/data[~i]
+		%kind = zext i32 ~item/kind to i64
+		~out/kinds[%kind] = add i64 ~out/kinds[%kind], 1
 		; Only function entries carry signature records.
-		&if icmp eq i32 ~item.kind, &Decl.Function {
-			~out.parameters = add i64 ~out.parameters, ~item.function[].count
+		&if icmp eq i32 ~item/kind, &Decl::Function {
+			~out/parameters = add i64 ~out/parameters, ~item/function[]/count
 			; Do not confuse collected bodies with successfully emitted ones.
-			&if ~item.function[].definition { ~out.definitions = add i64 ~out.definitions, 1 }
+			&if ~item/function[]/definition { ~out/definitions = add i64 ~out/definitions, 1 }
 		}
 		~i = add i64 ~i, 1
 	}
 	; Count occupied slots and capacity across the three persistent lookup tables.
-	~out.entries = add i64 ~ctx.inputs.paths.len, &(add i64 ~ctx.module.names.len, ~ctx.module.symbols.keys.len)
-	~out.slots = add i64 ~ctx.inputs.paths.cap, &(add i64 ~ctx.module.names.cap, ~ctx.module.symbols.keys.cap)
-	@snapshot.arena(&~out.permanent, &~ctx.arena)
-	@snapshot.arena(&~out.messages, &~ctx.diagnostics.text)
+	~out/entries = add i64 ~ctx/inputs/paths/len, &(add i64 ~ctx/module/names/len, ~ctx/module/symbols/keys/len)
+	~out/slots = add i64 ~ctx/inputs/paths/cap, &(add i64 ~ctx/module/names/cap, ~ctx/module/symbols/keys/cap)
+	@snapshot.arena(&~out/permanent, &~ctx/arena)
+	@snapshot.arena(&~out/messages, &~ctx/diagnostics/text)
 	&ret
 }
 
@@ -56,12 +56,12 @@ define internal void @context.snapshot(&ref %Context ~ctx, &ref %Snapshot ~out) 
 ; repeating a prefix or truncating embedded zero bytes.
 define private i1 @context.report(&ref %Context ~ctx, &ref %Buffer ~out) {
 	; A completed machine-readable report already includes every error.
-	&if ~ctx.reported { &ret true }
+	&if ~ctx/reported { &ret true }
 	~i: i64 = 0
 	; Render in insertion order while all sources and message bytes are live.
-	&while icmp ult i64 ~i, ~ctx.diagnostics.len {
+	&while icmp ult i64 ~i, ~ctx/diagnostics/len {
 		; Do not emit a partial rendering on allocation failure.
-		&try @text.render(&~out, &~ctx.sources, &~ctx.diagnostics.data[~i])
+		&try @text.render(&~out, &~ctx/sources, &~ctx/diagnostics/data[~i])
 		~i = add i64 ~i, 1
 	}
 	&ret @file.write_all(2, @buffer.view(&~out))
@@ -71,27 +71,27 @@ define private i1 @context.report(&ref %Context ~ctx, &ref %Buffer ~out) {
 define internal i32 @context.finish(&ref %Context ~ctx, i32 %status) {
 	~out: %Buffer = zeroinitializer
 	%reported = @context.report(&~ctx, &~out)
-	%errors = icmp ne i64 ~ctx.diagnostics.len, 0
+	%errors = icmp ne i64 ~ctx/diagnostics/len, 0
 	@buffer.destroy(&~out)
-	@free(~ctx.report.data)
-	@buffer.destroy(&~ctx.report.workspace.directory)
-	@buffer.destroy(&~ctx.report.plan.clang)
-	&ref ~files: %LinkFiles = &~ctx.report.plan.files
-	@index.destroy(&~files.paths)
+	@free(~ctx/report/data)
+	@buffer.destroy(&~ctx/report/workspace/directory)
+	@buffer.destroy(&~ctx/report/plan/clang)
+	&ref ~files: %LinkFiles = &~ctx/report/plan/files
+	@index.destroy(&~files/paths)
 	; Each unique link path owns a realpath allocation until report serialization.
-	&while icmp ne i64 ~files.len, 0 {
-		~files.len = sub i64 ~files.len, 1
-		@free(~files.data[~files.len].data)
+	&while icmp ne i64 ~files/len, 0 {
+		~files/len = sub i64 ~files/len, 1
+		@free(~files/data[~files/len]/data)
 	}
-	@buffer.destroy(&~ctx.report.executable)
-	@diagnostics.destroy(&~ctx.diagnostics)
-	@free(~ctx.imports.links.data)
-	@catalogues.destroy(&~ctx.imports.cache)
-	@module.destroy(&~ctx.module)
-	@fragments.destroy(&~ctx.fragments)
-	@sources.destroy(&~ctx.sources)
-	@inputs.destroy(&~ctx.inputs)
-	@arena.destroy(&~ctx.arena)
+	@buffer.destroy(&~ctx/report/executable)
+	@diagnostics.destroy(&~ctx/diagnostics)
+	@free(~ctx/imports/links/data)
+	@catalogues.destroy(&~ctx/imports/cache)
+	@module.destroy(&~ctx/module)
+	@fragments.destroy(&~ctx/fragments)
+	@sources.destroy(&~ctx/sources)
+	@inputs.destroy(&~ctx/inputs)
+	@arena.destroy(&~ctx/arena)
 	; A rendering or stream failure must never become a successful command.
 	&if !%reported { &ret 1 }
 	; A recovering worker can finish traversal despite a recorded error.

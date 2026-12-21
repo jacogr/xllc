@@ -7,23 +7,23 @@
 %Location = &type { line: i64, column: i64 }
 
 ; Borrow bytes until sources are destroyed, independently of descriptor growth.
-define internal %Str @span.bytes(&ref %Sources ~files, &unpack %Span %span) {
-	%id = zext i32 %span.file to i64
-	&ret @str.slice(~files.data[%id].bytes, %span.start, %span.end)
+define internal %Str @span.bytes(&ref %Sources ~files, %Span %span) {
+	%id = zext i32 %span/file to i64
+	&ret @str.slice(~files/data[%id]/bytes, %span/start, %span/end)
 }
 
 ; Resolve the start to a one-based line and byte column. Both CR and LF
 ; occupy byte columns on the preceding line. EOF is a valid cursor position.
-define internal %Location @span.location(&ref %Sources ~files, &unpack %Span %span) {
-	%id = zext i32 %span.file to i64
-	&ref ~src: %Source = &~files.data[%id]
+define internal %Location @span.location(&ref %Sources ~files, %Span %span) {
+	%id = zext i32 %span/file to i64
+	&ref ~src: %Source = &~files/data[%id]
 	~low: i64 = 0
-	~high: i64 = ~src.lines
+	~high: i64 = ~src/lines
 	; Low is a known predecessor. High is exclusive and may be the line count.
 	&while icmp ugt i64 &(sub i64 ~high, ~low), 1 {
 		%mid = add i64 ~low, &(lshr i64 &(sub i64 ~high, ~low), 1)
 		; An exact match belongs to the new line, including a final empty line.
-		&if icmp ule i64 ~src.starts[%mid], %span.start {
+		&if icmp ule i64 ~src/starts[%mid], %span/start {
 			~low = %mid
 		} &else {
 			; The midpoint and all later lines start beyond this offset.
@@ -31,7 +31,7 @@ define internal %Location @span.location(&ref %Sources ~files, &unpack %Span %sp
 		}
 	}
 	~location: %Location
-	~location.line = add i64 ~low, 1
-	~location.column = add i64 &(sub i64 %span.start, ~src.starts[~low]), 1
+	~location/line = add i64 ~low, 1
+	~location/column = add i64 &(sub i64 %span/start, ~src/starts[~low]), 1
 	&ret ~location
 }

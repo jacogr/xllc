@@ -18,10 +18,10 @@ define private i1 @arena.grow(&ref %Arena ~arena, i64 %bytes) {
 	~block: ptr(%Arena.Block) = @realloc(null, ~size)
 	; A failed allocation must not sever the existing block chain.
 	&try icmp ne ptr ~block, null
-	~block[].previous = ~arena.head
-	~block[].used = &sizeof(%Arena.Block)
-	~block[].size = ~size
-	~arena.head = ~block
+	~block[]/previous = ~arena/head
+	~block[]/used = &sizeof(%Arena.Block)
+	~block[]/size = ~size
+	~arena/head = ~block
 	&ret true
 }
 
@@ -38,25 +38,25 @@ define internal ptr @arena.alloc(&ref %Arena ~arena, i64 %count, i64 %stride) {
 	~bytes = and i64 ~bytes, -8
 	~available: i64 = 0
 	; A fresh arena has no header to read.
-	&if icmp ne ptr ~arena.head, null {
-		~available = sub i64 ~arena.head[].size, ~arena.head[].used
+	&if icmp ne ptr ~arena/head, null {
+		~available = sub i64 ~arena/head[]/size, ~arena/head[]/used
 	}
 	; Never resize a live block, even when only one more byte is needed.
 	&if icmp ult i64 ~available, ~bytes {
 		; Propagate allocation failure before changing the cursor.
 		&if !@arena.grow(&~arena, ~bytes) { &ret null }
 	}
-	%slot = getelementptr i8, ptr ~arena.head, i64 ~arena.head[].used
-	~arena.head[].used = add i64 ~arena.head[].used, ~bytes
+	%slot = getelementptr i8, ptr ~arena/head, i64 ~arena/head[]/used
+	~arena/head[]/used = add i64 ~arena/head[]/used, ~bytes
 	&ret %slot
 }
 
 ; Detach each header before freeing it so destruction also resets the arena.
 define internal void @arena.destroy(&ref %Arena ~arena) {
 	; Stop at the original null head, including for a never-used arena.
-	&while icmp ne ptr ~arena.head, null {
-		%block = ~arena.head
-		~arena.head = ~arena.head[].previous
+	&while icmp ne ptr ~arena/head, null {
+		%block = ~arena/head
+		~arena/head = ~arena/head[]/previous
 		@free(%block)
 	}
 	ret void

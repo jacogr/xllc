@@ -17,13 +17,13 @@ define internal i1 @build.template(&ref %Buffer ~name, %Str %path) {
 define private ptr @sidecar.parent(%Str %path) {
 	~dir: %Str = @file.directory(%path)
 	; A bare filename belongs to the command's current directory.
-	&if icmp eq i64 ~dir.len, 0 { &ret @realpath(&".", null) }
+	&if icmp eq i64 ~dir/len, 0 { &ret @realpath(&".", null) }
 	~name: %Buffer = zeroinitializer
 	~resolved: ptr = null
 	; Resolve only a complete terminated directory spelling.
 	&if @buffer.append(&~name, ~dir) {
 		; Directory views end in a slash, not a C terminator.
-		&if @buffer.append_byte(&~name, 0) { ~resolved = @realpath(~name.data, null) }
+		&if @buffer.append_byte(&~name, 0) { ~resolved = @realpath(~name/data, null) }
 	}
 	@buffer.destroy(&~name)
 	&ret ~resolved
@@ -34,7 +34,7 @@ define private ptr @sidecar.parent(%Str %path) {
 ; either requested path, including transiently.
 define private i1 @sidecar.probe(&ref %Buffer ~dir, %Str %first, %Str %second) {
 	; Turn the terminated directory name into a reusable prefix.
-	~dir.data[&(sub i64 ~dir.len, 1)] = '/'
+	~dir/data[&(sub i64 ~dir/len, 1)] = '/'
 	%base = @buffer.view(&~dir)
 	~one: %Buffer = zeroinitializer
 	~two: %Buffer = zeroinitializer
@@ -43,17 +43,17 @@ define private i1 @sidecar.probe(&ref %Buffer ~dir, %Str %first, %Str %second) {
 	&if @sidecar.name(&~one, %base, %first) {
 		; Both arguments contain only a final component, never a slash.
 		&if @sidecar.name(&~two, %base, %second) {
-			%stream = @fopen(~one.data, &"wx")
+			%stream = @fopen(~one/data, &"wx")
 			; Never unlink an entry that was not exclusively created here.
 			&if icmp ne ptr %stream, null {
 				%closed = @fclose(%stream)
-				%found = @realpath(~two.data, null)
+				%found = @realpath(~two/data, null)
 				; Only a definite miss establishes distinct names.
 				&if icmp eq ptr %found, null {
 					~distinct = icmp eq i32 &(@system.errno()), &System.ENOENT
 				}
 				@free(%found)
-				%removed = @unlink(~one.data)
+				%removed = @unlink(~one/data)
 				; Treat any probe cleanup failure as an unsafe destination.
 				&if icmp ne i32 &(or i32 %closed, %removed), 0 { ~distinct = false }
 			}
@@ -61,17 +61,17 @@ define private i1 @sidecar.probe(&ref %Buffer ~dir, %Str %first, %Str %second) {
 	}
 	@buffer.destroy(&~one)
 	@buffer.destroy(&~two)
-	~dir.data[&(sub i64 ~dir.len, 1)] = 0
+	~dir/data[&(sub i64 ~dir/len, 1)] = 0
 	&ret ~distinct
 }
 
 ; Resolve a protected path normally whenever it exists. For missing entries
 ; compare parent directories first, then ask the volume about leaf equivalence.
-define private i1 @sidecar.alias(&unpack %Str %left, &unpack %Str %right) {
-	%existing = @realpath(%right.data, null)
+define private i1 @sidecar.alias(%Str %left, %Str %right) {
+	%existing = @realpath(%right/data, null)
 	; Existing entries need no scratch directory or case-folding assumptions.
 	&if icmp ne ptr %existing, null {
-		%target = @realpath(%left.data, null)
+		%target = @realpath(%left/data, null)
 		~match: i1 = false
 		; A missing destination cannot alias an existing entry.
 		&if icmp ne ptr %target, null {
@@ -94,8 +94,8 @@ define private i1 @sidecar.alias(&unpack %Str %left, &unpack %Str %right) {
 	&if !~same { &ret false }
 	~a: %Str = @file.directory(%left)
 	~b: %Str = @file.directory(%right)
-	%first = @str.slice(%left, ~a.len, %left.len)
-	%second = @str.slice(%right, ~b.len, %right.len)
+	%first = @str.slice(%left, ~a/len, %left/len)
+	%second = @str.slice(%right, ~b/len, %right/len)
 	; Identical spellings are always unsafe.
 	&if @str.equal(%first, %second) { &ret true }
 	~dir: %Buffer = zeroinitializer
@@ -103,10 +103,10 @@ define private i1 @sidecar.alias(&unpack %Str %left, &unpack %Str %right) {
 	; Fail closed if a private comparison cannot be completed.
 	&if @build.template(&~dir, %left) {
 		; Only a successfully created directory belongs to this invocation.
-		&if icmp ne ptr &(@mkdtemp(~dir.data)), null {
+		&if icmp ne ptr &(@mkdtemp(~dir/data)), null {
 			~distinct = @sidecar.probe(&~dir, %first, %second)
 			; Remove only the owned directory after its probe has been released.
-			&if icmp ne i32 &(@rmdir(~dir.data)), 0 { ~distinct = false }
+			&if icmp ne i32 &(@rmdir(~dir/data)), 0 { ~distinct = false }
 		}
 	}
 	@buffer.destroy(&~dir)
@@ -140,11 +140,11 @@ define internal i1 @sidecar.separate(%Str %path, %Str %protected) {
 		~name = ~next
 		; Never use an incomplete or unterminated path.
 		&if !%copied { &break }
-		~name.len = sub i64 ~name.len, 1
+		~name/len = sub i64 ~name/len, 1
 		%entry = @buffer.view(&~name)
 		; Renaming over any link in the chain would change the protected path.
 		&if @sidecar.alias(%path, %entry) { &break }
-		%n = @readlink(~name.data, &~target[0], 4096)
+		%n = @readlink(~name/data, &~target[0], 4096)
 		; ENOENT, ENOTDIR and EINVAL mean no final symlink remains to follow.
 		&if icmp slt i64 %n, 0 {
 			%err = @system.errno()
@@ -154,8 +154,8 @@ define internal i1 @sidecar.separate(%Str %path, %Str %protected) {
 		}
 		; A full buffer might be truncated, and empty targets are unusable.
 		&if icmp uge i64 &(sub i64 %n, 1), 4095 { &break }
-		~current.data = &~target[0]
-		~current.len = %n
+		~current/data = &~target[0]
+		~current/len = %n
 		~base = zeroinitializer
 		; Resolve relative targets against the link, independent of the command cwd.
 		&if icmp ne i8 ~target[0], '/' { ~base = @file.directory(%entry) }
@@ -199,8 +199,8 @@ define private i1 @sidecar.safe(&ref %Context ~ctx, %Str %path, ptr %resolved) {
 	; Explicit link inputs can still be pending when source loading fails.
 	~i: i64 = 0
 	; Protect every requested path even on partial input discovery.
-	&while icmp ult i64 ~i, ~ctx.report.plan.linkCount {
-		~arg: ptr(i8) = ~ctx.report.plan.links[~i]
+	&while icmp ult i64 ~i, ~ctx/report/plan/linkCount {
+		~arg: ptr(i8) = ~ctx/report/plan/links[~i]
 		; Search flags have no explicit file identity.
 		&if icmp ne i8 ~arg[0], '-' {
 			; Missing inputs must never be created by a report.
@@ -209,19 +209,19 @@ define private i1 @sidecar.safe(&ref %Context ~ctx, %Str %path, ptr %resolved) {
 		~i = add i64 ~i, 1
 	}
 	; The requested root might itself be missing.
-	&try @sidecar.separate(%path, @machine.string(~ctx.report.source))
+	&try @sidecar.separate(%path, @machine.string(~ctx/report/source))
 	; A failed build can leave an absent output or an earlier artifact.
-	&if icmp ne ptr ~ctx.report.output, null {
+	&if icmp ne ptr ~ctx/report/output, null {
 		; Refuse identical entries even before either file exists.
-		&try @sidecar.separate(%path, @machine.string(~ctx.report.output))
+		&try @sidecar.separate(%path, @machine.string(~ctx/report/output))
 	}
 	; Never create the missing dependency responsible for a load failure.
-	&if icmp ne i64 ~ctx.diagnostics.len, 0 {
-		&ref ~first: %Diagnostic = &~ctx.diagnostics.data[0]
+	&if icmp ne i64 ~ctx/diagnostics/len, 0 {
+		&ref ~first: %Diagnostic = &~ctx/diagnostics/data[0]
 		; Both source and link loaders retain the attempted path as their first fact.
-		&if or i1 &(@str.equal(~first.code, &s"unreadable_source")), &(@str.equal(~first.code, &s"unreadable_link_input")) {
+		&if or i1 &(@str.equal(~first/code, &s"unreadable_source")), &(@str.equal(~first/code, &s"unreadable_link_input")) {
 			; Check relative spellings independently of realpath success.
-			&try @sidecar.separate(%path, ~first.facts[0].string)
+			&try @sidecar.separate(%path, ~first/facts[0]/string)
 		}
 	}
 	; A new report cannot be an existing input.
@@ -232,13 +232,13 @@ define private i1 @sidecar.safe(&ref %Context ~ctx, %Str %path, ptr %resolved) {
 	&if @sidecar.stream(%resolved, 2) { &ret false }
 	~target: %Str = @machine.string(%resolved)
 	; Never rename a regular sidecar over a device or inherited stream.
-	&if icmp uge i64 ~target.len, 5 {
+	&if icmp uge i64 ~target/len, 5 {
 		; Device destinations cannot provide a persistent private report.
 		&if @str.equal(@str.slice(~target, 0, 5), &s"/dev/") { &ret false }
 	}
 	; Canonical link dependencies do not belong to the front-end snapshot table.
-	&try icmp eq i64 &(@index.find(&~ctx.report.plan.files.paths, ~target)), -1
-	&ret icmp eq i64 &(@index.find(&~ctx.inputs.paths, ~target)), -1
+	&try icmp eq i64 &(@index.find(&~ctx/report/plan/files/paths, ~target)), -1
+	&ret icmp eq i64 &(@index.find(&~ctx/inputs/paths, ~target)), -1
 }
 
 ; Atomically replace one entry without truncating symlink targets or hard links.
@@ -267,7 +267,7 @@ define internal i1 @sidecar.file(ptr %path) {
 	~ok: i1 = false
 	; Resolving a trailing dot requires a directory referent without opening it.
 	&if @sidecar.name(&~probe, @machine.string(%path), &s"/.") {
-		%resolved = @realpath(~probe.data, null)
+		%resolved = @realpath(~probe/data, null)
 		; Only a non-directory or missing referent is safe to replace.
 		&if icmp eq ptr %resolved, null {
 			%err = @system.errno()
@@ -297,18 +297,18 @@ define internal i1 @sidecar.allowed(&ref %Context ~ctx, ptr %destination) {
 
 ; Publish the shared report bytes only after checking the explicit destination.
 define internal i1 @sidecar.write(&ref %Context ~ctx, %Str %bytes) {
-	%path = @machine.string(~ctx.report.path)
+	%path = @machine.string(~ctx/report/path)
 	; A failed build must never overwrite the prior dependency rule with JSON.
-	&if icmp ne ptr ~ctx.inputs.requests.depfile, null {
+	&if icmp ne ptr ~ctx/inputs/requests/depfile, null {
 		; Protect even dangling links and equivalent names in the same directory.
-		&try @sidecar.distinct(~ctx.report.path, ~ctx.inputs.requests.depfile)
+		&try @sidecar.distinct(~ctx/report/path, ~ctx/inputs/requests/depfile)
 	}
 	; Refuse collisions before creating any temporary file.
-	&try @sidecar.allowed(&~ctx, ~ctx.report.path)
+	&try @sidecar.allowed(&~ctx, ~ctx/report/path)
 	~name: %Buffer = zeroinitializer
 	~ok: i1 = @build.template(&~name, %path)
 	; Never pass partial JSON or an unfinished template to the filesystem.
-	&if ~ok { ~ok = @sidecar.publish(~name.data, ~ctx.report.path, %bytes) }
+	&if ~ok { ~ok = @sidecar.publish(~name/data, ~ctx/report/path, %bytes) }
 	@buffer.destroy(&~name)
 	&ret ~ok
 }

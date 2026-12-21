@@ -29,7 +29,7 @@ define internal void @timing.stop(i32 %clock, i64 %start, &ref %Duration ~phase)
 	%end = @system.monotonic_ns(%clock)
 	; Ignore a failed read without discarding earlier valid intervals.
 	&if icmp slt i64 %end, %start { &ret }
-	~phase.measured = true
-	~phase.ns = add i64 ~phase.ns, &(sub i64 %end, %start)
+	~phase/measured = true
+	~phase/ns = add i64 ~phase/ns, &(sub i64 %end, %start)
 	&ret
 }

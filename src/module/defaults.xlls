@@ -17,57 +17,57 @@
 &enum Default { None, Integer, Character, Boolean, Float, String, Slice, UnknownSymbol }
 
 ; Recover the category without decoding storage, allocating a name or emitting data.
-define private i32 @default.category(&ref %FunctionEmitter ~work, %Span ~site, &unpack %Str %word) {
-	&ref ~module: %Module = ~work.inputs.module
+define private i32 @default.category(&ref %FunctionEmitter ~work, %Span ~site, %Str %word) {
+	&ref ~module: %Module = ~work/inputs/module
 	; A quoted character represents exactly one byte.
-	&if icmp eq i8 %word.data[0], '\27' { &ret &Default.Character }
+	&if icmp eq i8 %word/data[0], '\27' { &ret &Default::Character }
 	; Named constants retain their declaration category through substitution.
-	&if icmp eq i8 %word.data[0], '&' {
+	&if icmp eq i8 %word/data[0], '&' {
 		; The discovery record knows whether the authored asset requested a terminator.
 		&if @str.equal(%word, &s"&embed") {
 			%request = @literal.request(&~module, ~site)
 			; The operand emitter diagnoses an unavailable request.
-			&if icmp eq i64 %request, -1 { &ret &Default.None }
-			&ret select i1 ~work.inputs.files[].embeds.data[%request].terminated, i32 &Default.String, i32 &Default.Slice
+			&if icmp eq i64 %request, -1 { &ret &Default::None }
+			&ret select i1 ~work/inputs/files[]/embeds/data[%request]/terminated, i32 &Default::String, i32 &Default::Slice
 		}
 		; The scanner has already bounded the complete quoted token.
-		&if icmp eq i8 %word.data[&(sub i64 %word.len, 1)], '"' {
-			&ret select i1 &(icmp eq i8 %word.data[1], 's'), i32 &Default.Slice, i32 &Default.String
+		&if icmp eq i8 %word/data[&(sub i64 %word/len, 1)], '"' {
+			&ret select i1 &(icmp eq i8 %word/data[1], 's'), i32 &Default::Slice, i32 &Default::String
 		}
-		%key = @str.slice(%word, 1, %word.len)
+		%key = @str.slice(%word, 1, %word/len)
 		%id = @module.find_symbol(&~module, %key)
 		; Only a well-formed symbolic name can be diagnosed before emission.
 		&if icmp eq i64 %id, -1 {
-			&ret select i1 &(@literal.reference(%key)), i32 &Default.UnknownSymbol, i32 &Default.None
+			&ret select i1 &(@literal.reference(%key)), i32 &Default::UnknownSymbol, i32 &Default::None
 		}
-		&ref ~symbol: %Symbol = &~module.symbols.data[%id]
-		&ref ~literal: %Literal = ~module.data[~symbol.decl].literal
+		&ref ~symbol: %Symbol = &~module/symbols/data[%id]
+		&ref ~literal: %Literal = ~module/data[~symbol/decl]/literal
 		; Backing storage and spelling are independent of the operand's type.
-		&if icmp ne ptr ~literal.bytes, null {
-			&ret select i1 ~literal.bytes[].terminated, i32 &Default.String, i32 &Default.Slice
+		&if icmp ne ptr ~literal/bytes, null {
+			&ret select i1 ~literal/bytes[]/terminated, i32 &Default::String, i32 &Default::Slice
 		}
 		; The symbol's decimal spelling alone cannot distinguish a byte.
-		&if ~literal.character { &ret &Default.Character }
+		&if ~literal/character { &ret &Default::Character }
 		; Floating constants preserve their numeric category independent of width.
-		&if @literal.floating(~symbol.value) { &ret &Default.Float }
+		&if @literal.floating(~symbol/value) { &ret &Default::Float }
 		; Enum members and all remaining decimal constants use the integer fallback.
-		&ret select i1 &(@operand.member(~symbol.value, &s"true false")), i32 &Default.Boolean, i32 &Default.Integer
+		&ret select i1 &(@operand.member(~symbol/value, &s"true false")), i32 &Default::Boolean, i32 &Default::Integer
 	}
 	; Boolean tokens never borrow another integer width.
-	&if @operand.member(%word, &s"true false") { &ret &Default.Boolean }
+	&if @operand.member(%word, &s"true false") { &ret &Default::Boolean }
 	; Only a decimal can establish an integer or floating default.
-	&if @literal.decimal(%word) { &ret &Default.Integer }
+	&if @literal.decimal(%word) { &ret &Default::Integer }
 	; Ordinary decimal floating operands carry a point and optional exponent.
-	&if @literal.floating(%word) { &ret &Default.Float }
-	&ret &Default.None
+	&if @literal.floating(%word) { &ret &Default::Float }
+	&ret &Default::None
 }
 
 ; Populate a stable native leaf without parsing a synthetic source file.
 define internal void @default.native(&ref %Type ~typ, %Str %llvm, %Span %site) {
 	~typ = zeroinitializer
-	~typ.kind = &Type.Native
-	~typ.llvm = %llvm
-	~typ.span = %site
+	~typ/kind = &Type::Native
+	~typ/llvm = %llvm
+	~typ/span = %site
 	ret void
 }
 
@@ -76,35 +76,34 @@ define private i1 @default.slice(&ref %FunctionEmitter ~work, &ref %Type ~expect
 	~match = false
 	~record: ptr(%Type) = &~expected
 	; Native named types retain their layout without managed field records.
-	&if icmp eq i32 ~expected.kind, &Type.Named {
+	&if icmp eq i32 ~expected/kind, &Type::Named {
 		; Inspect an unpacked native record only at the actual slice use.
-		&if ~expected.identity[].native {
-			%body = @span.bytes(~work.inputs.sources, ~expected.identity[].rhs)
-			&unpack %body
+		&if ~expected/identity[]/native {
+			%body = @span.bytes(~work/inputs/sources, ~expected/identity[]/rhs)
 			; A missing body supplies no shape evidence.
-			&if icmp eq i64 %body.len, 0 { &ret true }
+			&if icmp eq i64 %body/len, 0 { &ret true }
 			; Packed, opaque and non-record types cannot take this initializer.
-			&if icmp ne i8 %body.data[0], '{' { &ret true }
+			&if icmp ne i8 %body/data[0], '{' { &ret true }
 			; Resolve an anonymous layout without changing the original declaration.
-			&try @annotation.type(&~work, ~expected.identity[].rhs, false, &~record)
+			&try @annotation.type(&~work, ~expected/identity[]/rhs, false, &~record)
 		}
 	}
 	; Anonymous layouts expose their ordered children directly.
-	&if icmp eq i32 ~record[].kind, &Type.Aggregate {
+	&if icmp eq i32 ~record[]/kind, &Type::Aggregate {
 		; Reject extra fields and incomplete layouts.
-		&if icmp ne i64 ~record[].len, 2 { &ret true }
-		~match = and i1 &(@type.compatible(&~record[].children[0], &~shape.children[0])), &(@type.compatible(&~record[].children[1], &~shape.children[1]))
-	} &elif icmp eq i32 ~record[].kind, &Type.Named {
+		&if icmp ne i64 ~record[]/len, 2 { &ret true }
+		~match = and i1 &(@type.compatible(&~record[]/children[0], &~shape/children[0])), &(@type.compatible(&~record[]/children[1], &~shape/children[1]))
+	} &elif icmp eq i32 ~record[]/kind, &Type::Named {
 		; Only a record with both pointer and count can receive the initializer.
-		&if icmp ne i64 ~expected.identity[].count, 2 { &ret true }
+		&if icmp ne i64 ~expected/identity[]/count, 2 { &ret true }
 		~i: i64 = 0
 		; A generic record may substitute either field from its application.
 		&while icmp ult i64 ~i, 2 {
 			~field: ptr(%Type)
 			; Resolve each field in the consumer's declaration scope.
-			&try @type.field(&~work, &~expected, &~expected.identity[].fields[~i], ~expected.span, &~field)
+			&try @type.field(&~work, &~expected, &~expected/identity[]/fields[~i], ~expected/span, &~field)
 			; The pointer and length must retain their exact order.
-			&if !@type.compatible(~field, &~shape.children[~i]) { &ret true }
+			&if !@type.compatible(~field, &~shape/children[~i]) { &ret true }
 			~i = add i64 ~i, 1
 		}
 		~match = true
@@ -117,17 +116,17 @@ define private i1 @default.slice(&ref %FunctionEmitter ~work, &ref %Type ~expect
 define internal i1 @default.resolve(&ref %FunctionEmitter ~work, %Span %site, %Str %word, ptr(%Type) ~expected, i1 %legacy, &ref ptr(%Type) ~actual) {
 	%kind = @default.category(&~work, %site, %word)
 	; A missing declaration cannot be repaired by annotating the destination.
-	&if icmp eq i32 %kind, &Default.UnknownSymbol { &ret @literal.unknown(~work.inputs.diagnostics, %site) }
+	&if icmp eq i32 %kind, &Default::UnknownSymbol { &ret @literal.unknown(~work/inputs/diagnostics, %site) }
 	; Null, aggregate literals, undef, poison and raw results supply no default.
-	&if icmp eq i32 %kind, &Default.None { &ret true }
-	%number = or i1 &(icmp eq i32 %kind, &Default.Integer), &(icmp eq i32 %kind, &Default.Character)
+	&if icmp eq i32 %kind, &Default::None { &ret true }
+	%number = or i1 &(icmp eq i32 %kind, &Default::Integer), &(icmp eq i32 %kind, &Default::Character)
 	; A known compatible scalar fixes the width without any conversion.
 	&if icmp ne ptr ~expected, null {
 		; Aggregate names cannot turn an integer into a record.
-		&if icmp eq i32 ~expected[].kind, &Type.Native {
-			%llvm = ~expected[].llvm
+		&if icmp eq i32 ~expected[]/kind, &Type::Native {
+			%llvm = ~expected[]/llvm
 			%integer = and i1 %number, &(@type.integer(%llvm))
-			%float = and i1 &(icmp eq i32 %kind, &Default.Float), &(@operand.member(%llvm, &s"half bfloat float double"))
+			%float = and i1 &(icmp eq i32 %kind, &Default::Float), &(@operand.member(%llvm, &s"half bfloat float double"))
 			; Keep the actual context for subsequent width checks.
 			&if or i1 %integer, %float {
 				~actual = ~expected
@@ -135,40 +134,40 @@ define internal i1 @default.resolve(&ref %FunctionEmitter ~work, %Span %site, %S
 			}
 		}
 	}
-	~actual = @arena.alloc(&~work.arena, 1, &sizeof(%Type))
+	~actual = @arena.alloc(&~work/arena, 1, &sizeof(%Type))
 	; Every fallback must outlive argument discovery.
 	&try icmp ne ptr ~actual, null
 	; Positive and negative integers share the same fallback.
 	&if %number {
-		@default.native(~actual, &(select i1 &(icmp eq i32 %kind, &Default.Character), %Str &s"i8", %Str &s"i64"), %site)
+		@default.native(~actual, &(select i1 &(icmp eq i32 %kind, &Default::Character), %Str &s"i8", %Str &s"i64"), %site)
 		&ret true
 	}
 	; Booleans have a fixed width and ordinary decimal floats default to double.
-	&if or i1 &(icmp eq i32 %kind, &Default.Boolean), &(icmp eq i32 %kind, &Default.Float) {
-		@default.native(~actual, &(select i1 &(icmp eq i32 %kind, &Default.Boolean), %Str &s"i1", %Str &s"double"), %site)
+	&if or i1 &(icmp eq i32 %kind, &Default::Boolean), &(icmp eq i32 %kind, &Default::Float) {
+		@default.native(~actual, &(select i1 &(icmp eq i32 %kind, &Default::Boolean), %Str &s"i1", %Str &s"double"), %site)
 		&ret true
 	}
 	@default.native(~actual, &s"i8", %site)
-	~pointer: ptr(%Type) = @type.address(&~work.arena, ~actual, %site, true)
+	~pointer: ptr(%Type) = @type.address(&~work/arena, ~actual, %site, true)
 	; Both byte representations carry a byte pointer.
 	&try icmp ne ptr ~pointer, null
 	; Only a direct literal with a legacy destination can use the historical
 	; byte pointer shape. Inferred values and borrows retain protection.
 	&if and i1 %legacy, &(icmp ne ptr ~expected, null) {
-		~pointer[].readonly = ~expected[].readonly
+		~pointer[]/readonly = ~expected[]/readonly
 	}
 	~actual = ~pointer
 	; A terminated string has no count field.
-	&if icmp eq i32 %kind, &Default.String { &ret true }
-	~actual = @arena.alloc(&~work.arena, 3, &sizeof(%Type))
+	&if icmp eq i32 %kind, &Default::String { &ret true }
+	~actual = @arena.alloc(&~work/arena, 3, &sizeof(%Type))
 	; Keep the structural root and its ordered children together.
 	&try icmp ne ptr ~actual, null
 	~actual[] = zeroinitializer
-	~actual[].kind = &Type.Aggregate
-	~actual[].span = %site
-	~actual[].llvm = &s"{ ptr, i64 }"
-	~actual[].len = 2
-	~actual[].children = &~actual[1]
+	~actual[]/kind = &Type::Aggregate
+	~actual[]/span = %site
+	~actual[]/llvm = &s"{ ptr, i64 }"
+	~actual[]/len = 2
+	~actual[]/children = &~actual[1]
 	~actual[1] = ~pointer[]
 	@default.native(&~actual[2], &s"i64", %site)
 	; A known compatible slice keeps the consumer's named identity.
@@ -185,10 +184,10 @@ define internal i1 @default.resolve(&ref %FunctionEmitter ~work, %Span %site, %S
 ; Apply identical integer-width rules to materialized and unevaluated operands.
 define internal i1 @default.check(&ref %FunctionEmitter ~work, %Span %expr, &ref %Type ~typ, %Str %value) {
 	; Only decimal integers can silently lose high bits during assembly.
-	&if and i1 &(@type.integer(~typ.llvm)), &(@literal.decimal(%value)) {
+	&if and i1 &(@type.integer(~typ/llvm)), &(@literal.decimal(%value)) {
 		; Keep signed negatives and unsigned positive bit patterns exact.
-		&if !@literal.fits(&~work.arena, %value, ~typ.llvm) {
-			&ret @diagnostics.error(~work.inputs.diagnostics, %expr, &s"integer_literal_overflow", &s"integer literal does not fit its type", &s"choose a wider integer type explicitly or use a value that fits")
+		&if !@literal.fits(&~work/arena, %value, ~typ/llvm) {
+			&ret @diagnostics.error(~work/inputs/diagnostics, %expr, &s"integer_literal_overflow", &s"integer literal does not fit its type", &s"choose a wider integer type explicitly or use a value that fits")
 		}
 	}
 	&ret true

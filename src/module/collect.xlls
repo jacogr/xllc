@@ -26,72 +26,70 @@
 
 ; Observe lexical facts at every depth but identify header groups only at
 ; depth zero. No body tokens survive the current step.
-define internal void @collect.observe(&ref %Context ~ctx, &ref %Head ~head, &ref %Scanner ~scan, &unpack %Token %token) {
-	%text = @span.bytes(&~ctx.sources, %token.span)
-	&unpack %text
-	&unpack %Span %token.span
+define internal void @collect.observe(&ref %Context ~ctx, &ref %Head ~head, &ref %Scanner ~scan, %Token %token) {
+	%text = @span.bytes(&~ctx/sources, %token/span)
 	; A namespace is part of the site but its operand still behaves as a global.
-	%byte = select i1 &(icmp ne i64 %token.split, 0), i8 '@', i8 %text.data[0]
+	%byte = select i1 &(icmp ne i64 %token/split, 0), i8 '@', i8 %text/data[0]
 	; Even a body containing only a qualified address needs operand rewriting.
-	&if icmp ne i64 %token.split, 0 { ~head.facts.candidate = true }
+	&if icmp ne i64 %token/split, 0 { ~head/facts/candidate = true }
 	; A type-prefixed RHS can be the sole extension of an otherwise native body.
-	&if @str.equal(~head.facts.previous, &s"=") {
+	&if @str.equal(~head/facts/previous, &s"=") {
 		; Retain the body even when the value is just another SSA name.
-		&if @type.operand_start(%text) { ~head.facts.candidate = true }
+		&if @type.operand_start(%text) { ~head/facts/candidate = true }
 	}
-	@lexical.observe(&~head.facts, &~ctx.module.global_depth, %token.kind, %text)
+	@lexical.observe(&~head/facts, &~ctx/module/global_depth, %token/kind, %text)
 	; An outer closing token completes the active parameter or body span.
-	&if icmp eq i32 %token.kind, &Token.Close {
+	&if icmp eq i32 %token/kind, &Token::Close {
 		; Inner closes belong to the outer group and cannot end its span.
-		&if icmp ne i64 ~scan.depth, 0 { ret void }
+		&if icmp ne i64 ~scan/depth, 0 { ret void }
 		; Only a recorded parameter opener can be completed by this close.
 		&if icmp eq i8 %byte, ')' {
-			%started = icmp ne i64 ~head.parameters.start, 0
+			%started = icmp ne i64 ~head/parameters/start, 0
 			; Do not extend a complete span over later attribute groups.
-			&if and i1 %started, &(icmp eq i64 ~head.parameters.end, 0) {
-				~head.parameters.end = %token.span.end
+			&if and i1 %started, &(icmp eq i64 ~head/parameters/end, 0) {
+				~head/parameters/end = %token/span/end
 			}
 		} &elif icmp eq i8 %byte, '}' {
 			; Only a final outer brace pair can serve as the body.
-			~head.body.end = %token.span.end
+			~head/body/end = %token/span/end
 		}
 		ret void
 	}
-	%opening = icmp eq i32 %token.kind, &Token.Open
+	%opening = icmp eq i32 %token/kind, &Token::Open
 	%outer = zext i1 %opening to i64
 	; Depth includes a just-consumed opener, but not ordinary tokens.
-	&if icmp ne i64 ~scan.depth, %outer { ret void }
+	&if icmp ne i64 ~scan/depth, %outer { ret void }
 	; Only a scanner-classified string can supply a single-token byte value.
-	&if icmp eq i64 ~head.count, 3 { ~head.byte_string = icmp eq i32 %token.kind, &Token.ByteString }
+	&if icmp eq i64 ~head/count, 3 { ~head/byte_string = icmp eq i32 %token/kind, &Token::ByteString }
 	; Four leading units cover the directive prefix through the first RHS token.
-	&if icmp ult i64 ~head.count, 4 { ~head.first[~head.count] = %token.span }
-	~head.count = add i64 ~head.count, 1
+	&if icmp ult i64 ~head/count, 4 { ~head/first[~head/count] = %token/span }
+	~head/count = add i64 ~head/count, 1
 	; A leading @name may start an assignment or continue an initializer.
-	&if icmp eq i64 ~head.name_unit, 1 {
-		@global.observe(&~head.global, ~head.count, %text)
+	&if icmp eq i64 ~head/name_unit, 1 {
+		@global.observe(&~head/global, ~head/count, %text)
 		ret void
 	}
 	; A top-level function name precedes its parameter group.
 	&if icmp eq i8 %byte, '@' {
 		; Ignore subsequent global references in header attributes.
-		&if icmp eq i64 ~head.name.end, 0 {
-			~head.qualified = icmp ne i64 %token.split, 0
-			~head.name = %token.span
-			~head.name_unit = ~head.count
+		&if icmp eq i64 ~head/name/end, 0 {
+			~head/qualified = icmp ne i64 %token/split, 0
+			~head/name = %token/span
+			~head/name_unit = ~head/count
 		}
 	} &elif icmp eq i8 %byte, '(' {
-		%named = icmp ne i64 ~head.name_unit, 0
-		%adjacent = icmp eq i64 ~head.count, &(add i64 ~head.name_unit, 1)
+		%named = icmp ne i64 ~head/name_unit, 0
+		%adjacent = icmp eq i64 ~head/count, &(add i64 ~head/name_unit, 1)
 		; Only the first group immediately following the name supplies parameters.
 		&if and i1 %named, %adjacent {
-			~head.parameters.file = %token.span.file
-			~head.parameters.start = %token.span.start
+			~head/parameters/file = %token/span/file
+			~head/parameters/start = %token/span/start
 		}
 	} &elif icmp eq i8 %byte, '{' {
 		; A later outer brace supersedes an aggregate return type.
-		~head.body = %token.span
+		~head/body = %token/span
 		; Body candidacy excludes the header, but parameter names still count.
-		&if icmp ne i64 ~head.parameters.end, 0 { ~head.facts.candidate = false }
+		&if icmp ne i64 ~head/parameters/end, 0 { ~head/facts/candidate = false }
 	}
 	ret void
 }
@@ -99,70 +97,70 @@ define internal void @collect.observe(&ref %Context ~ctx, &ref %Head ~head, &ref
 ; Append one typed declaration with brace-inclusive body and an exclusive
 ; header end. Empty body spans represent declarations without a definition.
 define private i1 @collect.add(&ref %Context ~ctx, &ref %Head ~head, i32 %kind, %Span %name, %Span ~body) {
-	~header: %Span = ~head.full
+	~header: %Span = ~head/full
 	; Preserve the original whitespace leading up to a structural opener.
-	&if icmp ne i64 ~body.end, 0 { ~header.end = ~body.start }
+	&if icmp ne i64 ~body/end, 0 { ~header/end = ~body/start }
 	; Remember the first illegal definition site for resolution. A callback in an
 	; initializer never occupies the declaration name slot.
-	&if and i1 ~head.qualified, &(icmp eq i64 ~ctx.imports.invalid.end, 0) {
+	&if and i1 ~head/qualified, &(icmp eq i64 ~ctx/imports/invalid/end, 0) {
 		; Raw directives and type names have separate declaration positions.
-		&if or i1 &(icmp eq i32 %kind, &Decl.Global), &(icmp eq i32 %kind, &Decl.Function) {
-			~ctx.imports.invalid = %name
+		&if or i1 &(icmp eq i32 %kind, &Decl::Global), &(icmp eq i32 %kind, &Decl::Function) {
+			~ctx/imports/invalid = %name
 		}
 	}
-	%text = @span.bytes(&~ctx.sources, %name)
-	&ret @module.add(&~ctx.module, &~ctx.arena, %kind, %text, %name, ~head.full, ~header, ~body)
+	%text = @span.bytes(&~ctx/sources, %name)
+	&ret @module.add(&~ctx/module, &~ctx/arena, %kind, %text, %name, ~head/full, ~header, ~body)
 }
 
 ; Bound the signature before collecting its types independently of the body.
 define internal i1 @collect.function(&ref %Context ~ctx, &ref %Head ~head, i1 %definition) {
 	; A return type must precede the global name and its parenthesized arguments.
-	%short = icmp ult i64 ~head.name_unit, 3
-	%width = sub i64 ~head.name.end, ~head.name.start
+	%short = icmp ult i64 ~head/name_unit, 3
+	%width = sub i64 ~head/name/end, ~head/name/start
 	; A complete name immediately after the keyword lacks a return annotation.
 	&if and i1 %short, &(icmp uge i64 %width, 2) {
-		&ret @diagnostics.error(&~ctx.diagnostics, ~head.first[0], &s"missing_return_type", &s"missing function name or return type", &s"write the return type followed by @name(parameters)")
+		&ret @diagnostics.error(&~ctx/diagnostics, ~head/first[0], &s"missing_return_type", &s"missing function name or return type", &s"write the return type followed by @name(parameters)")
 	}
 	; Without an identifier the declaration cannot enter the module index.
 	&if icmp ult i64 %width, 2 {
-		&ret @diagnostics.error(&~ctx.diagnostics, ~head.first[0], &s"missing_function_name", &s"missing function name or return type", &s"write the return type followed by @name(parameters)")
+		&ret @diagnostics.error(&~ctx/diagnostics, ~head/first[0], &s"missing_function_name", &s"missing function name or return type", &s"write the return type followed by @name(parameters)")
 	}
 	; No unrelated nested or return-type group can replace the parameter list.
-	&if icmp eq i64 ~head.parameters.end, 0 {
-		&ret @diagnostics.error(&~ctx.diagnostics, ~head.name, &s"missing_parameter_list", &s"missing parameter list", &s"add parentheses after the function name")
+	&if icmp eq i64 ~head/parameters/end, 0 {
+		&ret @diagnostics.error(&~ctx/diagnostics, ~head/name, &s"missing_parameter_list", &s"missing parameter list", &s"add parentheses after the function name")
 	}
 	~body: %Span = zeroinitializer
 	; A declaration has no body, even if its return type is an aggregate.
 	&if %definition {
 		; Only a complete final brace group after the parameters is structural.
-		%before = icmp ult i64 ~head.body.start, ~head.parameters.end
-		%partial = icmp ne i64 ~head.body.end, ~head.full.end
+		%before = icmp ult i64 ~head/body/start, ~head/parameters/end
+		%partial = icmp ne i64 ~head/body/end, ~head/full/end
 		&if or i1 %before, %partial {
-			&ret @function.missing_body(&~ctx.diagnostics, ~head.name)
+			&ret @function.missing_body(&~ctx/diagnostics, ~head/name)
 		}
-		~body = ~head.body
+		~body = ~head/body
 	}
-	%id = ~ctx.module.len
+	%id = ~ctx/module/len
 	; Obtain the stable record only after the ordered array has grown.
-	&try @collect.add(&~ctx, &~head, &Decl.Function, ~head.name, ~body)
-	%fn = ~ctx.module.data[%id].function
+	&try @collect.add(&~ctx, &~head, &Decl::Function, ~head/name, ~body)
+	%fn = ~ctx/module/data[%id]/function
 	&ref ~fn: %Function = %fn
-	~fn.parameters = ~head.parameters
-	~fn.definition = %definition
-	~fn.body_candidate = and i1 %definition, ~head.facts.candidate
-	~fn.local_depth = ~head.facts.local_depth
-	~parser: %Type.Parser = @type.init(&~ctx.sources, &~ctx.diagnostics, &~ctx.arena)
-	~fn.generics = ~head.generics
-	~fn.destroy = ~head.destroy
-	~parser.generics = ~head.generics
-	%ok = @function.collect(&~parser, %fn, ~ctx.module.data[%id].header, ~head.name)
+	~fn/parameters = ~head/parameters
+	~fn/definition = %definition
+	~fn/body_candidate = and i1 %definition, ~head/facts/candidate
+	~fn/local_depth = ~head/facts/local_depth
+	~parser: %Type.Parser = @type.init(&~ctx/sources, &~ctx/diagnostics, &~ctx/arena)
+	~fn/generics = ~head/generics
+	~fn/destroy = ~head/destroy
+	~parser/generics = ~head/generics
+	%ok = @function.collect(&~parser, %fn, ~ctx/module/data[%id]/header, ~head/name)
 	@type.destroy(&~parser)
 	; Only a successfully parsed signature can establish whether it is extended.
 	&try %ok
 	; Even unused generic parameters require the hidden layout suffix.
-	&if icmp ne ptr ~fn.generics, null { ~fn.header_rewrite = true }
+	&if icmp ne ptr ~fn/generics, null { ~fn/header_rewrite = true }
 	; A grouped name can require header edits only after forward resolution.
-	~fn.split_body = ~head.split_body
+	~fn/split_body = ~head/split_body
 	&ret true
 }
 
@@ -170,91 +168,89 @@ define internal i1 @collect.function(&ref %Context ~ctx, &ref %Head ~head, i1 %d
 ; from the qualified symbol table used at reference sites.
 define private i1 @collect.literal(&ref %Context ~ctx, &ref %Head ~head, i1 %constant) {
 	; A directive by itself has no name span to resolve.
-	&if icmp ult i64 ~head.count, 2 {
-		&ret @diagnostics.error(&~ctx.diagnostics, ~head.full, &s"missing_literal_name", &s"missing literal name", &s"provide an uppercase name")
+	&if icmp ult i64 ~head/count, 2 {
+		&ret @diagnostics.error(&~ctx/diagnostics, ~head/full, &s"missing_literal_name", &s"missing literal name", &s"provide an uppercase name")
 	}
-	%name = @span.bytes(&~ctx.sources, ~head.first[1])
+	%name = @span.bytes(&~ctx/sources, ~head/first[1])
 	; A constant may use a qualified key, while an enum owner cannot.
 	&if !@literal.name(%name, %constant) {
-		&ret @diagnostics.error(&~ctx.diagnostics, ~head.first[1], &s"invalid_literal_name", &s"invalid literal name", &s"start each name component with an uppercase letter")
+		&ret @diagnostics.error(&~ctx/diagnostics, ~head/first[1], &s"invalid_literal_name", &s"invalid literal name", &s"start each name component with an uppercase letter")
 	}
-	%id = ~ctx.module.len
+	%id = ~ctx/module/len
 	; An enum body is a managed list of ordered symbol occurrences.
 	&if !%constant {
-		%wrong = icmp ne i64 ~head.count, 3
+		%wrong = icmp ne i64 ~head/count, 3
 		; The final unit must be a complete brace group.
-		&if or i1 %wrong, &(icmp ne i64 ~head.body.end, ~head.full.end) {
-			&ret @diagnostics.error(&~ctx.diagnostics, ~head.full, &s"invalid_enum_body", &s"invalid enum body", &s"enclose the member list in braces")
+		&if or i1 %wrong, &(icmp ne i64 ~head/body/end, ~head/full/end) {
+			&ret @diagnostics.error(&~ctx/diagnostics, ~head/full, &s"invalid_enum_body", &s"invalid enum body", &s"enclose the member list in braces")
 		}
 		; Publish the owner before appending any members.
-		&try @collect.add(&~ctx, &~head, &Decl.Enum, ~head.first[1], ~head.body)
-		&ret @literal.enumeration(&~ctx, ~ctx.module.data[%id].literal, %name, ~head.body)
+		&try @collect.add(&~ctx, &~head, &Decl::Enum, ~head/first[1], ~head/body)
+		&ret @literal.enumeration(&~ctx, ~ctx/module/data[%id]/literal, %name, ~head/body)
 	}
 	; Require a complete prefix before examining the first value token.
-	&if icmp ult i64 ~head.count, 4 {
-		&ret @diagnostics.error(&~ctx.diagnostics, ~head.full, &s"invalid_constant", &s"invalid constant", &s"use &const Name = literal")
+	&if icmp ult i64 ~head/count, 4 {
+		&ret @diagnostics.error(&~ctx/diagnostics, ~head/full, &s"invalid_constant", &s"invalid constant", &s"use &const Name = literal")
 	}
 	; Only an assignment separates the key and its operand.
-	&if !@str.equal(@span.bytes(&~ctx.sources, ~head.first[2]), &s"=") {
-		&ret @diagnostics.error(&~ctx.diagnostics, ~head.first[2], &s"missing_equals", &s"expected '='", &s"insert '=' before the literal")
+	&if !@str.equal(@span.bytes(&~ctx/sources, ~head/first[2]), &s"=") {
+		&ret @diagnostics.error(&~ctx/diagnostics, ~head/first[2], &s"missing_equals", &s"expected '='", &s"insert '=' before the literal")
 	}
 	~entry: %Symbol = zeroinitializer
-	~entry.name = %name
-	~entry.key = %name
-	~entry.span = ~head.full
-	~entry.name_span = ~head.first[1]
-	~token: %Span = ~head.first[3]
+	~entry/name = %name
+	~entry/key = %name
+	~entry/span = ~head/full
+	~entry/name_span = ~head/first[1]
+	~token: %Span = ~head/first[3]
 	; The scanner separates a positive exponent sign from its decimal token.
-	&if icmp eq i64 ~head.count, 6 {
+	&if icmp eq i64 ~head/count, 6 {
 		~full: %Span = ~token
-		~full.end = ~head.full.end
+		~full/end = ~head/full/end
 		; Only a complete contiguous floating spelling can absorb the extra units.
-		&if @literal.floating(@span.bytes(&~ctx.sources, ~full)) { ~token = ~full }
+		&if @literal.floating(@span.bytes(&~ctx/sources, ~full)) { ~token = ~full }
 	}
-	%value = @span.bytes(&~ctx.sources, ~token)
+	%value = @span.bytes(&~ctx/sources, ~token)
 	%embedded = @str.equal(%value, &s"&embed")
 	%length = @str.equal(%value, &s"&len")
 	; Embeds and length queries validate the remaining tokens separately.
-	&if and i1 &(icmp ne i64 ~token.end, ~head.full.end), &(xor i1 &(or i1 %embedded, %length), true) {
-		&ret @diagnostics.error(&~ctx.diagnostics, ~head.full, &s"invalid_constant", &s"invalid constant", &s"use &const Name = literal")
+	&if and i1 &(icmp ne i64 ~token/end, ~head/full/end), &(xor i1 &(or i1 %embedded, %length), true) {
+		&ret @diagnostics.error(&~ctx/diagnostics, ~head/full, &s"invalid_constant", &s"invalid constant", &s"use &const Name = literal")
 	}
 	~bytes: ptr(%ByteLiteral) = null
 	; Byte-valued constants preserve their complete authored RHS for inspection.
-	&if or i1 ~head.byte_string, %embedded {
-		~site: %Span = ~head.first[3]
-		~site.end = ~head.full.end
-		~entry.value = @span.bytes(&~ctx.sources, ~site)
+	&if or i1 ~head/byte_string, %embedded {
+		~site: %Span = ~head/first[3]
+		~site/end = ~head/full/end
+		~entry/value = @span.bytes(&~ctx/sources, ~site)
 		; Decode inline data or borrow the original binary snapshot.
 		&try @literal.bytes(&~ctx, ~site, %embedded, &~bytes)
 	} &elif %length {
 		; Retain the complete initializer until all forward names are available.
-		~token.end = ~head.full.end
-	} &elif !@literal.constant(&~ctx.arena, %value, &~entry.value) {
+		~token/end = ~head/full/end
+	} &elif !@literal.constant(&~ctx/arena, %value, &~entry/value) {
 		; Preserve the value token for precise invalid-literal diagnostics.
-		&ret @diagnostics.error(&~ctx.diagnostics, ~head.first[3], &s"invalid_constant_value", &s"invalid constant value", &s"use a decimal number, boolean, byte character, string or embedded path")
+		&ret @diagnostics.error(&~ctx/diagnostics, ~head/first[3], &s"invalid_constant_value", &s"invalid constant value", &s"use a decimal number, boolean, byte character, string or embedded path")
 	}
 	; Create the declaration before linking its one symbol.
-	&try @collect.add(&~ctx, &~head, &Decl.Constant, ~head.first[1], zeroinitializer)
-	~ctx.module.data[%id].literal[].bytes = ~bytes
+	&try @collect.add(&~ctx, &~head, &Decl::Constant, ~head/first[1], zeroinitializer)
+	~ctx/module/data[%id]/literal[]/bytes = ~bytes
 	; Only length queries need a second pass before extent resolution.
-	&if %length { ~ctx.module.data[%id].literal[].length = ~token }
+	&if %length { ~ctx/module/data[%id]/literal[]/length = ~token }
 	; Preserve byte defaults even after converting the symbol to decimal digits.
-	&unpack %value
-	~ctx.module.data[%id].literal[].character = icmp eq i8 %value.data[0], '\27'
-	&ret @module.add_symbol(&~ctx.module.symbols, ~ctx.module.data[%id].literal, ~entry)
+	~ctx/module/data[%id]/literal[]/character = icmp eq i8 %value/data[0], '\27'
+	&ret @module.add_symbol(&~ctx/module/symbols, ~ctx/module/data[%id]/literal, ~entry)
 }
 
 ; Index supported occurrences, leaving unrelated raw regions in their fragments.
 define private i1 @collect.publish(&ref %Context ~ctx, &ref %Head ~head) {
-	%first = @span.bytes(&~ctx.sources, ~head.first[0])
-	&unpack %first
+	%first = @span.bytes(&~ctx/sources, ~head/first[0])
 	; Registrations carry source spans but introduce no LLVM symbol.
 	&if @str.equal(%first, &s"&impl") {
-		%impl = ~ctx.module.len
+		%impl = ~ctx/module/len
 		; The directive itself cannot shadow a physical symbol.
-		&try @collect.add(&~ctx, &~head, &Decl.Raw, ~head.first[0], ~head.body)
-		~ctx.module.data[%impl].implementation = true
-		~ctx.module.data[%impl].scope = ~head.generics
+		&try @collect.add(&~ctx, &~head, &Decl::Raw, ~head/first[0], ~head/body)
+		~ctx/module/data[%impl]/implementation = true
+		~ctx/module/data[%impl]/scope = ~head/generics
 		&ret true
 	}
 	; Definitions need a complete body after their signature.
@@ -266,102 +262,102 @@ define private i1 @collect.publish(&ref %Context ~ctx, &ref %Head ~head) {
 	; Enumerations also introduce their ordered member ranges.
 	&if @str.equal(%first, &s"&enum") { &ret @collect.literal(&~ctx, &~head, false) }
 	; Source globals retain their position even without a known storage kind.
-	&if or i1 &(icmp eq i8 %first.data[0], '@'), &(and i1 ~head.qualified, &(icmp eq i64 ~head.name_unit, 1)) {
+	&if or i1 &(icmp eq i8 %first/data[0], '@'), &(and i1 ~head/qualified, &(icmp eq i64 ~head/name_unit, 1)) {
 		; A line-leading initializer reference has no assignment of its own.
-		&if !~head.global.assignment { &ret true }
-		%global_id = ~ctx.module.len
+		&if !~head/global/assignment { &ret true }
+		%global_id = ~ctx/module/len
 		; Only module.add establishes the permanent payload and declaration ID.
-		&try @collect.add(&~ctx, &~head, &Decl.Global, ~head.first[0], zeroinitializer)
-		@global.classify(~ctx.module.data[%global_id].global, &~head.global)
+		&try @collect.add(&~ctx, &~head, &Decl::Global, ~head/first[0], zeroinitializer)
+		@global.classify(~ctx/module/data[%global_id]/global, &~head/global)
 		&ret true
 	}
 	; Both native and managed type declarations begin with a local name.
-	&if icmp ne i8 %first.data[0], '%' { &ret true }
+	&if icmp ne i8 %first/data[0], '%' { &ret true }
 	; A lone local name has no following directive.
-	&if icmp ult i64 ~head.count, 2 { &ret true }
-	%second = @span.bytes(&~ctx.sources, ~head.first[1])
+	&if icmp ult i64 ~head/count, 2 { &ret true }
+	%second = @span.bytes(&~ctx/sources, ~head/first[1])
 	; Keep trait signatures separate from managed field layouts.
-	&if icmp uge i64 ~head.count, 3 {
+	&if icmp uge i64 ~head/count, 3 {
 		; Trait names share the local namespace with type declarations.
-		&if @str.equal(@span.bytes(&~ctx.sources, ~head.first[2]), &s"&trait") {
+		&if @str.equal(@span.bytes(&~ctx/sources, ~head/first[2]), &s"&trait") {
 			; Require one balanced method group.
-			&if or i1 &(icmp ne i64 ~head.count, 4), &(or i1 &(icmp eq i64 ~head.body.end, 0), &(xor i1 &(@str.equal(%second, &s"=")), true)) {
-				&ret @diagnostics.error(&~ctx.diagnostics, ~head.full, &s"invalid_trait", &s"invalid trait definition", &s"write %Name = &trait { methods }")
+			&if or i1 &(icmp ne i64 ~head/count, 4), &(or i1 &(icmp eq i64 ~head/body/end, 0), &(xor i1 &(@str.equal(%second, &s"=")), true)) {
+				&ret @diagnostics.error(&~ctx/diagnostics, ~head/full, &s"invalid_trait", &s"invalid trait definition", &s"write %Name = &trait { methods }")
 			}
-			%trait = ~ctx.module.len
+			%trait = ~ctx/module/len
 			; Names are available to earlier functions after collection.
-			&try @collect.add(&~ctx, &~head, &Decl.Raw, ~head.first[0], ~head.body)
-			~contract: ptr(%Trait) = @arena.alloc(&~ctx.arena, 1, &sizeof(%Trait))
+			&try @collect.add(&~ctx, &~head, &Decl::Raw, ~head/first[0], ~head/body)
+			~contract: ptr(%Trait) = @arena.alloc(&~ctx/arena, 1, &sizeof(%Trait))
 			; Stable identity must survive subsequent module growth.
 			&try icmp ne ptr ~contract, null
 			~contract[] = zeroinitializer
-			~contract[].decl = %trait
-			~ctx.module.data[%trait].trait = ~contract
+			~contract[]/decl = %trait
+			~ctx/module/data[%trait]/trait = ~contract
 			&ret true
 		}
 	}
 	; An omitted separator moves the managed keyword ahead of its usual slot.
 	&if @str.equal(%second, &s"&alias") {
-		&ret @diagnostics.error(&~ctx.diagnostics, ~head.first[1], &s"missing_equals", &s"expected '=' before &alias", &s"insert '=' between the type name and &alias")
+		&ret @diagnostics.error(&~ctx/diagnostics, ~head/first[1], &s"missing_equals", &s"expected '=' before &alias", &s"insert '=' between the type name and &alias")
 	} &elif @str.equal(%second, &s"&type") {
 		; Keep the established diagnostic for an ordinary struct.
-		&ret @diagnostics.error(&~ctx.diagnostics, ~head.first[1], &s"missing_equals", &s"expected '=' before &type", &s"insert '=' between the type name and &type")
+		&ret @diagnostics.error(&~ctx/diagnostics, ~head/first[1], &s"missing_equals", &s"expected '=' before &type", &s"insert '=' between the type name and &type")
 	}
 	; Other short native statements have no managed type keyword.
-	&if icmp ult i64 ~head.count, 3 { &ret true }
-	%keyword = @span.bytes(&~ctx.sources, ~head.first[2])
+	&if icmp ult i64 ~head/count, 3 { &ret true }
+	%keyword = @span.bytes(&~ctx/sources, ~head/first[2])
 	%equals = @str.equal(%second, &s"=")
-	%id = ~ctx.module.len
+	%id = ~ctx/module/len
 	; Preserve native layout syntax, including opaque and packed definitions.
 	&if and i1 %equals, &(@str.equal(%keyword, &s"type")) {
 		; The declaration retains its entire native spelling as its header.
-		&try @collect.add(&~ctx, &~head, &Decl.Type, ~head.first[0], zeroinitializer)
-		&ref ~native: %TypeDef = ~ctx.module.data[%id].type_def
-		~native.native = true
+		&try @collect.add(&~ctx, &~head, &Decl::Type, ~head/first[0], zeroinitializer)
+		&ref ~native: %TypeDef = ~ctx/module/data[%id]/type_def
+		~native/native = true
 		; Preserve the exact layout after type, including balanced packed groups.
-		&if icmp uge i64 ~head.count, 4 {
-			~native.rhs = ~head.full
-			~native.rhs.start = ~head.first[3].start
+		&if icmp uge i64 ~head/count, 4 {
+			~native/rhs = ~head/full
+			~native/rhs/start = ~head/first[3]/start
 		}
 		&ret true
 	}
 	; An alias owns its written target but introduces no LLVM definition.
 	&if @str.equal(%keyword, &s"&alias") {
 		; Require a complete right side before taking its first token.
-		&if or i1 &(xor i1 %equals, true), &(icmp ult i64 ~head.count, 4) {
-			&ret @diagnostics.error(&~ctx.diagnostics, ~head.full, &s"invalid_alias", &s"missing alias target or separator", &s"write %Name = &alias Type")
+		&if or i1 &(xor i1 %equals, true), &(icmp ult i64 ~head/count, 4) {
+			&ret @diagnostics.error(&~ctx/diagnostics, ~head/full, &s"invalid_alias", &s"missing alias target or separator", &s"write %Name = &alias Type")
 		}
 		; Use the same namespace and stable identity as a named struct.
-		&try @collect.add(&~ctx, &~head, &Decl.Type, ~head.first[0], zeroinitializer)
-		&ref ~alias: %TypeDef = ~ctx.module.data[%id].type_def
-		~alias.generics = ~head.generics
-		~alias.rhs = ~head.full
-		~alias.rhs.start = ~head.first[3].start
-		~alias.target = @arena.alloc(&~ctx.arena, 1, &sizeof(%Type))
+		&try @collect.add(&~ctx, &~head, &Decl::Type, ~head/first[0], zeroinitializer)
+		&ref ~alias: %TypeDef = ~ctx/module/data[%id]/type_def
+		~alias/generics = ~head/generics
+		~alias/rhs = ~head/full
+		~alias/rhs/start = ~head/first[3]/start
+		~alias/target = @arena.alloc(&~ctx/arena, 1, &sizeof(%Type))
 		; Preserve an independent written target for inspection and resolution.
-		&try icmp ne ptr ~alias.target, null
-		~reader: %Type.Parser = @type.init(&~ctx.sources, &~ctx.diagnostics, &~ctx.arena)
-		~reader.managed = true
-		~reader.generics = ~head.generics
-		%parsed = @type.parse(&~reader, ~alias.rhs, false, ~alias.target)
+		&try icmp ne ptr ~alias/target, null
+		~reader: %Type.Parser = @type.init(&~ctx/sources, &~ctx/diagnostics, &~ctx/arena)
+		~reader/managed = true
+		~reader/generics = ~head/generics
+		%parsed = @type.parse(&~reader, ~alias/rhs, false, ~alias/target)
 		@type.destroy(&~reader)
 		&ret %parsed
 	}
 	; Other raw LLVM text remains outside the managed field parser.
 	&if !@str.equal(%keyword, &s"&type") { &ret true }
-	%braces = icmp eq i64 ~head.body.end, ~head.full.end
-	%valid = and i1 %equals, &(and i1 %braces, &(icmp eq i64 ~head.count, 4))
+	%braces = icmp eq i64 ~head/body/end, ~head/full/end
+	%valid = and i1 %equals, &(and i1 %braces, &(icmp eq i64 ~head/count, 4))
 	; A managed type has exactly four units including the balanced field group.
 	&if !%valid {
-		&ret @diagnostics.error(&~ctx.diagnostics, ~head.full, &s"invalid_type_definition", &s"invalid type definition", &s"use %Name = &type { fields }")
+		&ret @diagnostics.error(&~ctx/diagnostics, ~head/full, &s"invalid_type_definition", &s"invalid type definition", &s"use %Name = &type { fields }")
 	}
 	; Install the stable identity before parsing self-referential fields.
-	&try @collect.add(&~ctx, &~head, &Decl.Type, ~head.first[0], ~head.body)
-	~parser: %Type.Parser = @type.init(&~ctx.sources, &~ctx.diagnostics, &~ctx.arena)
-	~parser.managed = true
-	~parser.generics = ~head.generics
-	~ctx.module.data[%id].type_def[].generics = ~head.generics
-	%ok = @typedef.collect(&~parser, ~ctx.module.data[%id].type_def, ~head.body)
+	&try @collect.add(&~ctx, &~head, &Decl::Type, ~head/first[0], ~head/body)
+	~parser: %Type.Parser = @type.init(&~ctx/sources, &~ctx/diagnostics, &~ctx/arena)
+	~parser/managed = true
+	~parser/generics = ~head/generics
+	~ctx/module/data[%id]/type_def[]/generics = ~head/generics
+	%ok = @typedef.collect(&~parser, ~ctx/module/data[%id]/type_def, ~head/body)
 	@type.destroy(&~parser)
 	&ret %ok
 }
@@ -369,61 +365,60 @@ define private i1 @collect.publish(&ref %Context ~ctx, &ref %Head ~head) {
 ; Recognize incomplete native prefixes across physical line boundaries.
 define private i1 @collect.pending(&ref %Context ~ctx, &ref %Head ~head, &ref %Scanner ~scan) {
 	; Known global modifiers still need a storage keyword.
-	&if ~head.global.active { &ret true }
+	&if ~head/global/active { &ret true }
 	; A native type needs one more unit after the three-token prefix.
-	&if icmp ne i64 ~head.count, 3 { &ret false }
+	&if icmp ne i64 ~head/count, 3 { &ret false }
 	; Restrict continuation to named layouts so unrelated items stay separate.
-	&if icmp ne i8 ~scan.data[~head.full.start], '%' { &ret false }
+	&if icmp ne i8 ~scan/data[~head/full/start], '%' { &ret false }
 	; Only a native assignment can precede the layout.
-	&if !@str.equal(@span.bytes(&~ctx.sources, ~head.first[1]), &s"=") { &ret false }
-	&ret @str.equal(@span.bytes(&~ctx.sources, ~head.first[2]), &s"type")
+	&if !@str.equal(@span.bytes(&~ctx/sources, ~head/first[1]), &s"=") { &ret false }
+	&ret @str.equal(@span.bytes(&~ctx/sources, ~head/first[2]), &s"type")
 }
 
 ; Peel constraints from the right, prepending each to retain declaration order.
 define private i1 @collect.bounds(&ref %Context ~ctx, &ref %Generic ~param) {
 	~parts: %Type.Parts
-	~rest: %Span = ~param.span
+	~rest: %Span = ~param/span
 	; Each iteration consumes a separator and a trait name.
 	&while true {
-		~parser: %Type.Parser = @type.init(&~ctx.sources, &~ctx.diagnostics, &~ctx.arena)
+		~parser: %Type.Parser = @type.init(&~ctx/sources, &~ctx/diagnostics, &~ctx/arena)
 		%ok = @type.parts(&~parser, ~rest, &~parts)
 		@type.destroy(&~parser)
 		; Do not reinterpret a scanner error as an absent constraint.
 		&try %ok
 		; A single ordinary name has no bound list.
-		&if icmp ult i64 ~parts.len, 3 {
+		&if icmp ult i64 ~parts/len, 3 {
 			; A trailing plus chain requires an initial colon.
-			&if icmp eq ptr ~param.bounds, null { &ret true }
+			&if icmp eq ptr ~param/bounds, null { &ret true }
 			&break
 		}
-		%colon = @str.equal(@span.bytes(&~ctx.sources, ~parts.previous), &s":")
+		%colon = @str.equal(@span.bytes(&~ctx/sources, ~parts/previous), &s":")
 		; Earlier entries are introduced by a colon or another plus.
 		&if !%colon {
 			; A different separator is not a bound.
-			&if !@str.equal(@span.bytes(&~ctx.sources, ~parts.previous), &s"+") { &break }
+			&if !@str.equal(@span.bytes(&~ctx/sources, ~parts/previous), &s"+") { &break }
 		}
-		%name = @span.bytes(&~ctx.sources, ~parts.last)
-		&unpack %name
+		%name = @span.bytes(&~ctx/sources, ~parts/last)
 		; Each trait must use its local sigil.
-		&if icmp ne i8 %name.data[0], '%' { &break }
-		~node: ptr(%Bound) = @arena.alloc(&~ctx.arena, 1, &sizeof(%Bound))
+		&if icmp ne i8 %name/data[0], '%' { &break }
+		~node: ptr(%Bound) = @arena.alloc(&~ctx/arena, 1, &sizeof(%Bound))
 		; Keep the bound stable until emission.
 		&try icmp ne ptr ~node, null
 		~node[] = zeroinitializer
-		~node[].site = ~parts.last
-		~node[].name = %name
-		~node[].next = ~param.bounds
-		~param.bounds = ~node
+		~node[]/site = ~parts/last
+		~node[]/name = %name
+		~node[]/next = ~param/bounds
+		~param/bounds = ~node
 		; The colon must follow a single binder name.
 		&if %colon {
 			; Reject extra tokens before the colon.
-			&if icmp ne i64 ~parts.len, 3 { &break }
-			~param.span = ~parts.first[0]
+			&if icmp ne i64 ~parts/len, 3 { &break }
+			~param/span = ~parts/first[0]
 			&ret true
 		}
-		~rest.end = ~parts.previous.start
+		~rest/end = ~parts/previous/start
 	}
-	&ret @diagnostics.error(&~ctx.diagnostics, ~param.span, &s"invalid_constraint", &s"malformed constraint", &s"write T: %First + %Second")
+	&ret @diagnostics.error(&~ctx/diagnostics, ~param/span, &s"invalid_constraint", &s"malformed constraint", &s"write T: %First + %Second")
 }
 
 ; Reserve one stable slot per name before any occurrence can refer to it.
@@ -433,42 +428,42 @@ define private i1 @collect.binders(&ref %Context ~ctx, &ref %Scanner ~scan, &ref
 	&try @type.count_list(&~scan, &~count)
 	; Empty directives have no binder location of their own.
 	&if icmp eq i64 ~count, 0 {
-		&ret @diagnostics.error(&~ctx.diagnostics, ~scope.site, &s"missing_generic_parameter", &s"missing type variable", &s"write &generic T before the declaration")
+		&ret @diagnostics.error(&~ctx/diagnostics, ~scope/site, &s"missing_generic_parameter", &s"missing type variable", &s"write &generic T before the declaration")
 	}
-	~scope.data = @arena.alloc(&~ctx.arena, ~count, &sizeof(%Generic))
+	~scope/data = @arena.alloc(&~ctx/arena, ~count, &sizeof(%Generic))
 	; Never fill a partially allocated scope.
-	&try icmp ne ptr ~scope.data, null
+	&try icmp ne ptr ~scope/data, null
 	; Check only earlier names so separate declarations may reuse a spelling.
-	&while icmp ult i64 ~scope.len, ~count {
-		&ref ~param: %Generic = &~scope.data[~scope.len]
+	&while icmp ult i64 ~scope/len, ~count {
+		&ref ~param: %Generic = &~scope/data[~scope/len]
 		; Preserve each trimmed name for diagnostics and inspection.
-		&try @scanner.element(&~scan, &~param.span)
-		~param.bounds = null
+		&try @scanner.element(&~scan, &~param/span)
+		~param/bounds = null
 		; A suffix introduces ordered constraints on this variable alone.
 		&try @collect.bounds(&~ctx, &~param)
-		~param.name = @span.bytes(&~ctx.sources, ~param.span)
-		~param.ordinal = ~scope.len
+		~param/name = @span.bytes(&~ctx/sources, ~param/span)
+		~param/ordinal = ~scope/len
 		; A binder is one uppercase component without qualification.
-		&if !@literal.name(~param.name, false) {
-			&ret @diagnostics.error(&~ctx.diagnostics, ~param.span, &s"invalid_generic_parameter", &s"invalid type variable", &s"start with an uppercase letter and use only letters, digits and underscores")
+		&if !@literal.name(~param/name, false) {
+			&ret @diagnostics.error(&~ctx/diagnostics, ~param/span, &s"invalid_generic_parameter", &s"invalid type variable", &s"start with an uppercase letter and use only letters, digits and underscores")
 		}
 		; A second occurrence cannot introduce another variable in this scope.
-		&if icmp ne ptr &(@generic.find(&~scope, ~param.name)), null {
-			&ret @diagnostics.error(&~ctx.diagnostics, ~param.span, &s"duplicate_generic_parameter", &s"duplicate type variable", &s"rename or remove the repeated parameter")
+		&if icmp ne ptr &(@generic.find(&~scope, ~param/name)), null {
+			&ret @diagnostics.error(&~ctx/diagnostics, ~param/span, &s"duplicate_generic_parameter", &s"duplicate type variable", &s"rename or remove the repeated parameter")
 		}
-		~scope.len = add i64 ~scope.len, 1
+		~scope/len = add i64 ~scope/len, 1
 	}
 	&ret true
 }
 
 ; A directive cannot cross a fragment boundary or skip another item.
 define private i1 @collect.misplaced(&ref %Context ~ctx, &ref %Generics ~scope) {
-	&ret @diagnostics.error(&~ctx.diagnostics, ~scope.site, &s"misplaced_generic", &s"missing generic declaration", &s"put &generic immediately before a function, &impl, &type or &alias")
+	&ret @diagnostics.error(&~ctx/diagnostics, ~scope/site, &s"misplaced_generic", &s"missing generic declaration", &s"put &generic immediately before a function, &impl, &type or &alias")
 }
 
 ; A role and its callable must belong to the same uninterrupted fragment.
 define private i1 @collect.missing_builtin(&ref %Context ~ctx, %Span %site) {
-	&ret @diagnostics.error(&~ctx.diagnostics, %site, &s"misplaced_builtin", &s"builtin requires a function", &s"put &builtin destroy immediately before a declaration or definition")
+	&ret @diagnostics.error(&~ctx/diagnostics, %site, &s"misplaced_builtin", &s"builtin requires a function", &s"put &builtin destroy immediately before a declaration or definition")
 }
 
 ; Observe each significant token during the same walk that finds item boundaries.
@@ -479,28 +474,28 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan) {
 	; Every item starts with fresh header state and local prefix depth.
 	&while true {
 		~head: %Head = zeroinitializer
-		~head.full.file = ~scan.file
+		~head/full/file = ~scan/file
 		; Continue through nested operands, skipping comments and line trivia.
 		&while true {
 			; The scanner owns delimiter diagnostics and continuation rules.
-			&try @scanner.step(&~scan, false, &~head.full, &~token)
+			&try @scanner.step(&~scan, false, &~head/full, &~token)
 			; A newline can interrupt a native prefix before its required operand.
-			&if icmp eq i32 ~token.kind, &Token.Eof {
+			&if icmp eq i32 ~token/kind, &Token::Eof {
 				; Physical exhaustion always ends the item, even for incomplete text.
-				&if icmp eq i64 ~scan.pos, ~scan.end { &break }
+				&if icmp eq i64 ~scan/pos, ~scan/end { &break }
 				; Keep the original start while skipping intervening trivia.
 				&if @collect.pending(&~ctx, &~head, &~scan) { &continue }
 				; A native definition may put its opening brace after line trivia.
-				&if icmp ne i64 ~head.parameters.end, 0 {
+				&if icmp ne i64 ~head/parameters/end, 0 {
 					; A completed body ends at this boundary.
-					&if icmp uge i64 ~head.body.start, ~head.parameters.end { &break }
+					&if icmp uge i64 ~head/body/start, ~head/parameters/end { &break }
 					; Only definitions require a structural opener.
-					&if !@str.equal(@span.bytes(&~ctx.sources, ~head.first[0]), &s"define") { &break }
-					~head.split_body = true
+					&if !@str.equal(@span.bytes(&~ctx/sources, ~head/first[0]), &s"define") { &break }
+					~head/split_body = true
 				} &else {
 					; Only a lone name could still be waiting for its assignment.
-					&if icmp ne i64 ~head.count, 1 { &break }
-					%sigil = select i1 ~head.qualified, i8 '@', i8 ~scan.data[~head.full.start]
+					&if icmp ne i64 ~head/count, 1 { &break }
+					%sigil = select i1 ~head/qualified, i8 '@', i8 ~scan/data[~head/full/start]
 					; Both source globals and named types allow trivia before '='.
 					&if icmp eq i64 &(@str.find_byte(&s"@%", %sigil)), -1 { &break }
 				}
@@ -508,62 +503,62 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan) {
 				; Read the next significant token once, preserving delimiter state.
 				&try @scanner.step(&~scan, false, &~next, &~token)
 				; Exhaustion leaves a lone reference or an incomplete header.
-				&if icmp eq i32 ~token.kind, &Token.Eof { &break }
+				&if icmp eq i32 ~token/kind, &Token::Eof { &break }
 				; A missing body must not silently absorb a following declaration.
-				&if ~head.split_body {
+				&if ~head/split_body {
 					; Leave the header incomplete for the usual missing-body diagnostic.
-					&if icmp ne i8 ~scan.data[~next.start], '{' { &break }
-					~head.full.end = ~next.end
-				} &elif icmp eq i8 ~scan.data[~next.start], '=' {
+					&if icmp ne i8 ~scan/data[~next/start], '{' { &break }
+					~head/full/end = ~next/end
+				} &elif icmp eq i8 ~scan/data[~next/start], '=' {
 					; Keep the original name location for a confirmed assignment.
-					~head.full.end = ~next.end
+					~head/full/end = ~next/end
 				} &else {
 					; Discard the reference and start the next item with this token.
 					~head = zeroinitializer
-					~head.full = ~next
+					~head/full = ~next
 				}
 			}
 			; Quoted identifiers, literals and punctuation remain opaque to discovery.
-			&if icmp eq i32 ~token.kind, &Token.Word {
+			&if icmp eq i32 ~token/kind, &Token::Word {
 				; Capture references at every depth without parsing body expressions.
-				&try @imports.observe(&~ctx, &~scan, ~token.span, ~token.split, ~head.full.start)
+				&try @imports.observe(&~ctx, &~scan, ~token/span, ~token/split, ~head/full/start)
 			}
 			@collect.observe(&~ctx, &~head, &~scan, ~token)
 		}
 		; An empty item marks the end of this original source fragment.
-		&if icmp eq i64 ~head.count, 0 {
+		&if icmp eq i64 ~head/count, 0 {
 			; Neither EOF nor an include can complete a pending role.
-			&if icmp ne i64 ~destroy.end, 0 { &ret @collect.missing_builtin(&~ctx, ~destroy) }
+			&if icmp ne i64 ~destroy/end, 0 { &ret @collect.missing_builtin(&~ctx, ~destroy) }
 			; Never transfer a pending directive to another source fragment.
 			&if icmp ne ptr ~pending, null { &ret @collect.misplaced(&~ctx, ~pending) }
 			&ret true
 		}
-		%first = @span.bytes(&~ctx.sources, ~head.first[0])
+		%first = @span.bytes(&~ctx/sources, ~head/first[0])
 		; A builtin can precede or follow the optional generic binder list.
 		&if @str.equal(%first, &s"&builtin") {
 			; Preserve the full directive when its arity is invalid.
-			&if icmp ne i64 ~head.count, 2 {
-				&ret @diagnostics.error(&~ctx.diagnostics, ~head.full, &s"invalid_builtin", &s"expected one builtin role", &s"write &builtin destroy")
+			&if icmp ne i64 ~head/count, 2 {
+				&ret @diagnostics.error(&~ctx/diagnostics, ~head/full, &s"invalid_builtin", &s"expected one builtin role", &s"write &builtin destroy")
 			}
 			; No other callable roles are defined yet.
-			&if !@str.equal(@span.bytes(&~ctx.sources, ~head.first[1]), &s"destroy") {
-				&ret @diagnostics.error(&~ctx.diagnostics, ~head.first[1], &s"unknown_builtin", &s"unknown builtin role", &s"use destroy or remove the directive")
+			&if !@str.equal(@span.bytes(&~ctx/sources, ~head/first[1]), &s"destroy") {
+				&ret @diagnostics.error(&~ctx/diagnostics, ~head/first[1], &s"unknown_builtin", &s"unknown builtin role", &s"use destroy or remove the directive")
 			}
 			; Stacked registrations must point to both occurrences.
-			&if icmp ne i64 ~destroy.end, 0 {
-				&ret @builtin.duplicate(&~ctx.diagnostics, ~head.full, ~destroy)
+			&if icmp ne i64 ~destroy/end, 0 {
+				&ret @builtin.duplicate(&~ctx/diagnostics, ~head/full, ~destroy)
 			}
-			~destroy = ~head.full
+			~destroy = ~head/full
 			&continue
 		}
 		; Only a binder list may intervene before the registered function.
-		&if and i1 &(icmp ne i64 ~destroy.end, 0), &(xor i1 &(@str.equal(%first, &s"&generic")), true) {
+		&if and i1 &(icmp ne i64 ~destroy/end, 0), &(xor i1 &(@str.equal(%first, &s"&generic")), true) {
 			; Reject globals, types and unrelated directives at the role itself.
 			&if !@str.equal(%first, &s"declare") {
 				; Definitions also supply a callable signature.
 				&if !@str.equal(%first, &s"define") { &ret @collect.missing_builtin(&~ctx, ~destroy) }
 			}
-			~head.destroy = ~destroy
+			~head/destroy = ~destroy
 			~destroy = zeroinitializer
 		}
 		; A pending scope belongs to exactly one supported declaration.
@@ -573,39 +568,39 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan) {
 			&if and i1 &(xor i1 %function, true), &(xor i1 &(@str.equal(%first, &s"&impl")), true) {
 				~index: i64 = 0
 				; Only functions and implementations have an ABI for tables.
-				&while icmp ult i64 ~index, ~pending[].len {
+				&while icmp ult i64 ~index, ~pending[]/len {
 					; A type or alias cannot silently discard its bounds.
-					&if icmp ne ptr ~pending[].data[~index].bounds, null {
-						&ret @diagnostics.error(&~ctx.diagnostics, ~pending[].site, &s"invalid_constraint", &s"constraints require a function or implementation", &s"place bounds on the consuming function")
+					&if icmp ne ptr ~pending[]/data[~index]/bounds, null {
+						&ret @diagnostics.error(&~ctx/diagnostics, ~pending[]/site, &s"invalid_constraint", &s"constraints require a function or implementation", &s"place bounds on the consuming function")
 					}
 					~index = add i64 ~index, 1
 				}
 				; Reject raw text before examining the fixed keyword slot.
-				&if or i1 &(icmp ult i64 ~head.count, 3), &(icmp ne i8 ~scan.data[~head.full.start], '%') { &ret @collect.misplaced(&~ctx, ~pending) }
+				&if or i1 &(icmp ult i64 ~head/count, 3), &(icmp ne i8 ~scan/data[~head/full/start], '%') { &ret @collect.misplaced(&~ctx, ~pending) }
 				; Native type definitions cannot introduce type variables.
-				%directive = @span.bytes(&~ctx.sources, ~head.first[2])
+				%directive = @span.bytes(&~ctx/sources, ~head/first[2])
 				; Both managed declarations introduce their own binder scope.
 				&if !@str.equal(%directive, &s"&type") {
 					; A native type cannot introduce a template.
 					&if !@str.equal(%directive, &s"&alias") { &ret @collect.misplaced(&~ctx, ~pending) }
 				}
 			}
-			~head.generics = ~pending
+			~head/generics = ~pending
 			~pending = null
 		} &elif @str.equal(%first, &s"&import") {
 			; Imports are registrations and never ordinary declarations.
-			&try @imports.register(&~ctx, ~head.full)
+			&try @imports.register(&~ctx, ~head/full)
 			&continue
 		} &elif @str.equal(%first, &s"&generic") {
 			; Bound the parameter list without changing the following header span.
-			~pending = @arena.alloc(&~ctx.arena, 1, &sizeof(%Generics))
+			~pending = @arena.alloc(&~ctx/arena, 1, &sizeof(%Generics))
 			; Do not publish a missing declaration scope.
 			&try icmp ne ptr ~pending, null
 			~pending[] = zeroinitializer
-			~pending[].site = ~head.full
-			~names: %Span = ~head.full
-			~names.start = ~head.first[0].end
-			~list: %Scanner = @scanner.init(&~ctx.sources, &~ctx.diagnostics, ~names)
+			~pending[]/site = ~head/full
+			~names: %Span = ~head/full
+			~names/start = ~head/first[0]/end
+			~list: %Scanner = @scanner.init(&~ctx/sources, &~ctx/diagnostics, ~names)
 			%valid = @collect.binders(&~ctx, &~list, ~pending)
 			@scanner.destroy(&~list)
 			; Release the list scanner on both success and failure.
@@ -624,8 +619,8 @@ define internal i1 @module.collect(&ref %Context ~ctx) {
 	&try @literal.requests(&~ctx)
 	~i: i64 = 0
 	; Includes split files only between complete module constructs.
-	&while icmp ult i64 ~i, ~ctx.fragments.len {
-		~scan: %Scanner = @scanner.init(&~ctx.sources, &~ctx.diagnostics, ~ctx.fragments.data[~i])
+	&while icmp ult i64 ~i, ~ctx/fragments/len {
+		~scan: %Scanner = @scanner.init(&~ctx/sources, &~ctx/diagnostics, ~ctx/fragments/data[~i])
 		%ok = @collect.fragment(&~ctx, &~scan)
 		@scanner.destroy(&~scan)
 		; Release the delimiter stack before propagating failure.

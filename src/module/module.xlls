@@ -51,25 +51,25 @@
 }
 
 ; Identify a request without hashing source text or reading span padding.
-define internal %Str @module.site_key(&ref %SiteKey ~key, &unpack %Span %site) {
-	~key.file = zext i32 %site.file to i64
-	~key.start = %site.start
+define internal %Str @module.site_key(&ref %SiteKey ~key, %Span %site) {
+	~key/file = zext i32 %site/file to i64
+	~key/start = %site/start
 	~bytes: %Str
 	&ref ~first: i8 = &~key
-	~bytes.data = &~first
-	~bytes.len = &sizeof(%SiteKey)
+	~bytes/data = &~first
+	~bytes/len = &sizeof(%SiteKey)
 	&ret ~bytes
 }
 
 ; A qualified operand selects its physical declaration by original source location.
 define internal ptr(%Decl) @module.target(&ref %Module ~module, %Span %site) {
 	; Most modules have no qualified references.
-	&if icmp eq i64 ~module.qualified.len, 0 { &ret null }
+	&if icmp eq i64 ~module/qualified/len, 0 { &ret null }
 	~key: %SiteKey
-	%id = @index.find(&~module.qualified, @module.site_key(&~key, %site))
+	%id = @index.find(&~module/qualified, @module.site_key(&~key, %site))
 	; An ordinary identifier never inherits a namespace through its spelling.
 	&if icmp eq i64 %id, -1 { &ret null }
-	&ret &~module.data[%id]
+	&ret &~module/data[%id]
 }
 
 ; Recover the global sigil for a resolved call or address after grouping tokens.
@@ -84,25 +84,25 @@ define internal i8 @module.sigil(&ref %Module ~module, %Span %site, i8 %first) {
 define internal i1 @module.key(&ref %Arena ~arena, %Str ~name, &ref %Str ~key) {
 	~key = ~name
 	; Empty and single-byte lookups have no payload to decode.
-	&if icmp ult i64 ~name.len, 2 { &ret true }
-	%sigil = ~name.data[0]
+	&if icmp ult i64 ~name/len, 2 { &ret true }
+	%sigil = ~name/data[0]
 	; Literal owners and qualified keys retain their source alphabet.
 	&if icmp eq i64 &(@str.find_byte(&s"@%", %sigil)), -1 { &ret true }
-	%first = ~name.data[1]
+	%first = ~name/data[1]
 	; Quoted spellings can only shrink when removing quotes and escapes.
 	&if icmp eq i8 %first, '"' {
-		~key.data = @arena.alloc(&~arena, ~name.len, 1)
+		~key/data = @arena.alloc(&~arena, ~name/len, 1)
 		; Retain the namespace even for a zero-length payload.
-		&try icmp ne ptr ~key.data, null
-		~key.data[0] = %sigil
-		~key.len = 1
+		&try icmp ne ptr ~key/data, null
+		~key/data[0] = %sigil
+		~key/len = 1
 		~pos: i64 = 2
-		~name.len = sub i64 ~name.len, 1
+		~name/len = sub i64 ~name/len, 1
 		; Bound the existing LLVM escape decoder before the closing quote.
-		&while icmp ult i64 ~pos, ~name.len {
+		&while icmp ult i64 ~pos, ~name/len {
 			; Never index a partially decoded spelling.
-			&try @lexical.name_byte(~name, &~pos, &~key.data[~key.len])
-			~key.len = add i64 ~key.len, 1
+			&try @lexical.name_byte(~name, &~pos, &~key/data[~key/len])
+			~key/len = add i64 ~key/len, 1
 		}
 		&ret true
 	}
@@ -110,20 +110,20 @@ define internal i1 @module.key(&ref %Arena ~arena, %Str ~name, &ref %Str ~key) {
 	&if icmp uge i8 &(sub i8 %first, '0'), 10 { &ret true }
 	~start: i64 = 1
 	; Leading zeros do not change a numeric slot's identity.
-	&while icmp ult i64 &(add i64 ~start, 1), ~name.len {
+	&while icmp ult i64 &(add i64 ~start, 1), ~name/len {
 		; Keep at least one decimal digit, including for slot zero.
-		&if icmp ne i8 ~name.data[~start], '0' { &break }
+		&if icmp ne i8 ~name/data[~start], '0' { &break }
 		~start = add i64 ~start, 1
 	}
-	%width = sub i64 ~name.len, ~start
+	%width = sub i64 ~name/len, ~start
 	; Account for the numeric marker and the original sigil.
-	&try @array.add(%width, 2, &~key.len)
-	~key.data = @arena.alloc(&~arena, ~key.len, 1)
+	&try @array.add(%width, 2, &~key/len)
+	~key/data = @arena.alloc(&~arena, ~key/len, 1)
 	; Allocate the full key before writing its prefix.
-	&try icmp ne ptr ~key.data, null
-	~key.data[0] = 1
-	~key.data[1] = %sigil
-	@memcpy(&~key.data[2], &~name.data[~start], %width)
+	&try icmp ne ptr ~key/data, null
+	~key/data[0] = 1
+	~key/data[1] = %sigil
+	@memcpy(&~key/data[2], &~name/data[~start], %width)
 	&ret true
 }
 
@@ -133,7 +133,7 @@ define internal i64 @module.find(&ref %Module ~module, %Str %name) {
 	~key: %Str
 	~id: i64 = -1
 	; An invalid spelling cannot select another declaration.
-	&if @module.key(&~scratch, %name, &~key) { ~id = @index.find(&~module.names, ~key) }
+	&if @module.key(&~scratch, %name, &~key) { ~id = @index.find(&~module/names, ~key) }
 	@arena.destroy(&~scratch)
 	&ret ~id
 }
@@ -144,8 +144,8 @@ define internal ptr(%Function) @module.find_function(&ref %Module ~module, %Str 
 	; Never index the negative absence sentinel.
 	&if icmp eq i64 %id, -1 { &ret null }
 	; A global can occupy the same indexed namespace.
-	&if icmp ne i32 ~module.data[%id].kind, &Decl.Function { &ret null }
-	&ret ~module.data[%id].function
+	&if icmp ne i32 ~module/data[%id]/kind, &Decl::Function { &ret null }
+	&ret ~module/data[%id]/function
 }
 
 ; Direct and receiver shorthand cannot discover a private import by physical name.
@@ -154,7 +154,7 @@ define internal ptr(%Function) @module.local_function(&ref %Module ~module, %Str
 	; An ordinary name may be missing or may designate storage.
 	&if icmp eq ptr ~fn, null { &ret null }
 	; The appended suffix belongs exclusively to qualified sites.
-	&if icmp uge i64 ~fn[].decl, &(sub i64 ~module.len, ~module.imported) { &ret null }
+	&if icmp uge i64 ~fn[]/decl, &(sub i64 ~module/len, ~module/imported) { &ret null }
 	&ret ~fn
 }
 
@@ -164,8 +164,8 @@ define internal ptr(%TypeDef) @module.find_type(&ref %Module ~module, %Str %name
 	; Missing names have no type identity.
 	&if icmp eq i64 %id, -1 { &ret null }
 	; Only a type declaration carries a layout identity.
-	&if icmp ne i32 ~module.data[%id].kind, &Decl.Type { &ret null }
-	&ret ~module.data[%id].type_def
+	&if icmp ne i32 ~module/data[%id]/kind, &Decl::Type { &ret null }
+	&ret ~module/data[%id]/type_def
 }
 
 ; Only a source global has an inventory payload, even for an unfamiliar form.
@@ -174,13 +174,13 @@ define internal ptr(%Global) @module.find_global(&ref %Module ~module, %Str %nam
 	; An absent name cannot denote a generated backing allocation.
 	&if icmp eq i64 %id, -1 { &ret null }
 	; Function names share the sigil but have a separate payload.
-	&if icmp ne i32 ~module.data[%id].kind, &Decl.Global { &ret null }
-	&ret ~module.data[%id].global
+	&if icmp ne i32 ~module/data[%id]/kind, &Decl::Global { &ret null }
+	&ret ~module/data[%id]/global
 }
 
 ; Constant keys omit the use-site ampersand and include the enum owner.
 define internal i64 @module.find_symbol(&ref %Module ~module, %Str %key) {
-	&ret @index.find(&~module.symbols.keys, %key)
+	&ret @index.find(&~module/symbols/keys, %key)
 }
 
 ; Append one source occurrence. Only this routine establishes payload pointers.
@@ -188,79 +188,79 @@ define internal i64 @module.find_symbol(&ref %Module ~module, %Str %key) {
 define internal i1 @module.add(&ref %Module ~module, &ref %Arena ~arena, i32 %kind,
 	%Str %name, %Span %name_span, %Span %full, %Span %header, %Span %body) {
 	; Published interfaces must never become stale through later insertion.
-	&if ~module.resolved { &ret false }
-	&ref ~slot_ptr: ptr = &~module.data
+	&if ~module/resolved { &ret false }
+	&ref ~slot_ptr: ptr = &~module/data
 	; Reserve before publishing either the ordered record or the lookup ID.
-	&try @array.reserve(&~slot_ptr, &~module.cap, ~module.len, 1, &sizeof(%Decl))
+	&try @array.reserve(&~slot_ptr, &~module/cap, ~module/len, 1, &sizeof(%Decl))
 	~item: %Decl = zeroinitializer
-	~item.kind = %kind
-	~item.name = %name
-	~item.name_span = %name_span
-	~item.full = %full
-	~item.header = %header
-	~item.body = %body
+	~item/kind = %kind
+	~item/name = %name
+	~item/name_span = %name_span
+	~item/full = %full
+	~item/header = %header
+	~item/body = %body
 	; Functions retain lexical facts even before signature resolution.
-	&if icmp eq i32 %kind, &Decl.Function {
-		~item.function = @arena.alloc(&~arena, 1, &sizeof(%Function))
+	&if icmp eq i32 %kind, &Decl::Function {
+		~item/function = @arena.alloc(&~arena, 1, &sizeof(%Function))
 		; Zero the record in its final storage before attaching it.
-		&try icmp ne ptr ~item.function, null
-		~item.function[] = zeroinitializer
-		~item.function[].decl = ~module.len
-	} &elif icmp eq i32 %kind, &Decl.Type {
+		&try icmp ne ptr ~item/function, null
+		~item/function[] = zeroinitializer
+		~item/function[]/decl = ~module/len
+	} &elif icmp eq i32 %kind, &Decl::Type {
 		; Later field collection extends this stable named identity.
-		~item.type_def = @arena.alloc(&~arena, 1, &sizeof(%TypeDef))
+		~item/type_def = @arena.alloc(&~arena, 1, &sizeof(%TypeDef))
 		; Do not publish a managed type without its definition record.
-		&try icmp ne ptr ~item.type_def, null
-		~item.type_def[] = zeroinitializer
-		~item.type_def[].decl = ~module.len
-	} &elif icmp eq i32 %kind, &Decl.Global {
+		&try icmp ne ptr ~item/type_def, null
+		~item/type_def[] = zeroinitializer
+		~item/type_def[]/decl = ~module/len
+	} &elif icmp eq i32 %kind, &Decl::Global {
 		; Unclassified globals still retain their own stable declaration ID.
-		~item.global = @arena.alloc(&~arena, 1, &sizeof(%Global))
+		~item/global = @arena.alloc(&~arena, 1, &sizeof(%Global))
 		; Unknown kind and status both use zero until classification succeeds.
-		&try icmp ne ptr ~item.global, null
-		~item.global[] = zeroinitializer
-		~item.global[].decl = ~module.len
-	} &elif or i1 &(icmp eq i32 %kind, &Decl.Constant), &(icmp eq i32 %kind, &Decl.Enum) {
+		&try icmp ne ptr ~item/global, null
+		~item/global[] = zeroinitializer
+		~item/global[]/decl = ~module/len
+	} &elif or i1 &(icmp eq i32 %kind, &Decl::Constant), &(icmp eq i32 %kind, &Decl::Enum) {
 		; Only constant and enum declarations own a symbol range.
-		~item.literal = @arena.alloc(&~arena, 1, &sizeof(%Literal))
+		~item/literal = @arena.alloc(&~arena, 1, &sizeof(%Literal))
 		; The range starts at the next ordered symbol, even for an empty enum.
-		&try icmp ne ptr ~item.literal, null
-		~item.literal[] = zeroinitializer
-		~item.literal[].decl = ~module.len
-		~item.literal[].first = ~module.symbols.len
+		&try icmp ne ptr ~item/literal, null
+		~item/literal[] = zeroinitializer
+		~item/literal[]/decl = ~module/len
+		~item/literal[]/first = ~module/symbols/len
 	}
 	~key: %Str
 	; The index borrows stable decoded bytes while the record keeps the source.
 	&try @module.key(&~arena, %name, &~key)
 	; Keep conflicts for resolution without replacing the first occurrence.
-	&try @index.insert(&~module.names, ~key, ~module.len, &~item.previous)
-	~module.data[~module.len] = ~item
-	~module.len = add i64 ~module.len, 1
+	&try @index.insert(&~module/names, ~key, ~module/len, &~item/previous)
+	~module/data[~module/len] = ~item
+	~module/len = add i64 ~module/len, 1
 	&ret true
 }
 
 ; Release indexes before their borrowed source and arena keys expire.
 define internal void @module.destroy(&ref %Module ~module) {
-	@index.destroy(&~module.qualified)
-	@index.destroy(&~module.requests)
-	@index.destroy(&~module.names)
-	@index.destroy(&~module.symbols.keys)
-	@free(~module.data)
-	@free(~module.symbols.data)
+	@index.destroy(&~module/qualified)
+	@index.destroy(&~module/requests)
+	@index.destroy(&~module/names)
+	@index.destroy(&~module/symbols/keys)
+	@free(~module/data)
+	@free(~module/symbols/data)
 	~module = zeroinitializer
 	ret void
 }
 
 ; Append every literal occurrence so later resolution can cite both locations.
 define internal i1 @module.add_symbol(&ref %Symbols ~symbols, &ref %Literal ~owner, %Symbol ~entry) {
-	&ref ~slot_ptr: ptr = &~symbols.data
+	&ref ~slot_ptr: ptr = &~symbols/data
 	; Grow before indexing so a failed allocation cannot publish a dangling ID.
-	&try @array.reserve(&~slot_ptr, &~symbols.cap, ~symbols.len, 1, &sizeof(%Symbol))
+	&try @array.reserve(&~slot_ptr, &~symbols/cap, ~symbols/len, 1, &sizeof(%Symbol))
 	; A duplicate retains the first ID and still occupies its own ordered slot.
-	&try @index.insert(&~symbols.keys, ~entry.key, ~symbols.len, &~entry.previous)
-	~entry.decl = ~owner.decl
-	~symbols.data[~symbols.len] = ~entry
-	~symbols.len = add i64 ~symbols.len, 1
-	~owner.count = add i64 ~owner.count, 1
+	&try @index.insert(&~symbols/keys, ~entry/key, ~symbols/len, &~entry/previous)
+	~entry/decl = ~owner/decl
+	~symbols/data[~symbols/len] = ~entry
+	~symbols/len = add i64 ~symbols/len, 1
+	~owner/count = add i64 ~owner/count, 1
 	&ret true
 }

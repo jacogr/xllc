@@ -4,20 +4,20 @@
 &include "../lib/str.xlls"
 
 ; Compare a fixed option prefix without slicing a short command argument.
-define internal i1 @forward.starts(&unpack %Str %word, &unpack %Str %prefix) {
+define internal i1 @forward.starts(%Str %word, %Str %prefix) {
 	; Empty and truncated options cannot match a longer spelling.
-	&try icmp uge i64 %word.len, %prefix.len
-	&ret @str.equal(@str.slice(%word, 0, %prefix.len), %prefix)
+	&try icmp uge i64 %word/len, %prefix/len
+	&ret @str.equal(@str.slice(%word, 0, %prefix/len), %prefix)
 }
 
 ; Match complete options or joined prefixes in a space-delimited table of static spellings.
-define private i1 @forward.matches(%Str %word, &unpack %Str %names, i1 %joined) {
+define private i1 @forward.matches(%Str %word, %Str %names, i1 %joined) {
 	~start: i64 = 0
 	; Only the static table is tokenized. The user's argument stays intact.
-	&while icmp ult i64 ~start, %names.len {
-		%rest = @str.slice(%names, ~start, %names.len)
+	&while icmp ult i64 ~start, %names/len {
+		%rest = @str.slice(%names, ~start, %names/len)
 		%length = @str.find_byte(%rest, ' ')
-		~end: i64 = %names.len
+		~end: i64 = %names/len
 		; The last spelling has no trailing delimiter.
 		&if icmp ne i64 %length, -1 { ~end = add i64 ~start, %length }
 		%name = @str.slice(%names, ~start, ~end)
@@ -35,11 +35,11 @@ define private i1 @forward.matches(%Str %word, &unpack %Str %names, i1 %joined) 
 }
 
 ; Reject operands, response files, output redirection and changes to the requested product.
-define private i1 @forward.option(&unpack %Str %word) {
+define private i1 @forward.option(%Str %word) {
 	; A dash alone would consume stdin as a second input.
-	&try icmp uge i64 %word.len, 2
+	&try icmp uge i64 %word/len, 2
 	; Positional input files must use --link-input so dependencies are tracked.
-	&try icmp eq i8 %word.data[0], '-'
+	&try icmp eq i8 %word/data[0], '-'
 	; Output and input selectors also accept values joined directly to the option.
 	&if @forward.matches(%word, &s"-o --output -x --language --config --driver-mode -working-directory -filelist -force_load -dependency-file -serialize-diagnostics --serialize-diagnostics --dependency-file -fmodule-file= -include-pch", true) { &ret false }
 	; Informational actions can exit zero with help or completion text on the staged stdout.
@@ -50,14 +50,14 @@ define private i1 @forward.option(&unpack %Str %word) {
 }
 
 ; Inspect linker suboptions for driver-owned paths and phases without rebuilding the argument.
-define private i1 @forward.linker(&unpack %Str %word) {
+define private i1 @forward.linker(%Str %word) {
 	~start: i64 = 4
 	~value: i1 = false
 	; Clang expands commas in -Wl, even though exec receives one argument.
-	&while icmp ule i64 ~start, %word.len {
-		%rest = @str.slice(%word, ~start, %word.len)
+	&while icmp ule i64 ~start, %word/len {
+		%rest = @str.slice(%word, ~start, %word/len)
 		%length = @str.find_byte(%rest, ',')
-		~end: i64 = %word.len
+		~end: i64 = %word/len
 		; Include the final field and reject any empty field.
 		&if icmp ne i64 %length, -1 { ~end = add i64 ~start, %length }
 		; An empty field cannot identify a valid switch or value.
@@ -66,9 +66,9 @@ define private i1 @forward.linker(&unpack %Str %word) {
 		; A recognized option may carry a data value such as a runtime search path.
 		&if ~value {
 			; A value cannot introduce another option.
-			&try icmp ne i8 %word.data[~start], '-'
+			&try icmp ne i8 %word/data[~start], '-'
 			; Darwin runtime search paths can start with a dyld token.
-			&if icmp eq i8 %word.data[~start], '@' {
+			&if icmp eq i8 %word/data[~start], '@' {
 				; Other hosts may treat the token as a response file.
 				&try icmp eq i32 &System.IsDarwin, 1
 				; Reserve other at-prefixed names for response files.

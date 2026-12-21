@@ -18,11 +18,11 @@ define private i1 @expand.publish(&ref %Diagnostics ~items, ptr %path, %Str %byt
 	}
 	%status = @file.write(%path, %bytes)
 	; An open failure leaves the destination untouched.
-	&if icmp eq i32 %status, &File.OpenError {
+	&if icmp eq i32 %status, &File::OpenError {
 		&ret @stage.error(&~items, &s"output_open_failed", &s"cannot open output file", &s"check the destination directory and permissions")
 	}
 	; Buffered output may fail while closing the stream.
-	&if icmp ne i32 %status, &File.Ok {
+	&if icmp ne i32 %status, &File::Ok {
 		&ret @stage.error(&~items, &s"output_write_failed", &s"cannot write expanded module", &s"check available space and file permissions")
 	}
 	&ret true
@@ -35,10 +35,10 @@ define internal i1 @expand.run(&ref %Context ~ctx, ptr %path) {
 	; Never open or truncate the output file during translation.
 	&if ~ok {
 		; Keep write failures distinct from translation failures.
-		&if icmp ne ptr ~ctx.report.path, null { ~ctx.report.stage = &s"publish" }
-		%start = @system.monotonic_ns(~ctx.timing.clock)
-		~ok = @expand.publish(&~ctx.diagnostics, %path, @buffer.view(&~out.output.bytes))
-		@timing.stop(~ctx.timing.clock, %start, &~ctx.timing.publish)
+		&if icmp ne ptr ~ctx/report/path, null { ~ctx/report/stage = &s"publish" }
+		%start = @system.monotonic_ns(~ctx/timing/clock)
+		~ok = @expand.publish(&~ctx/diagnostics, %path, @buffer.view(&~out/output/bytes))
+		@timing.stop(~ctx/timing/clock, %start, &~ctx/timing/publish)
 	}
 	@emitter.destroy(&~out)
 	&ret ~ok

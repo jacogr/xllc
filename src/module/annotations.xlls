@@ -20,34 +20,34 @@
 ; Preserve managed type occurrences for the late condition-name check.
 define internal i1 @annotation.record(&ref %FunctionEmitter ~work, %Span %site) {
 	; Only a percent-prefixed name can coincide with an SSA binding.
-	&if icmp eq i64 &(@str.find_byte(@span.bytes(~work.inputs.sources, %site), '%')), -1 { &ret true }
-	~entry: ptr(%TypeSite) = @arena.alloc(&~work.arena, 1, &sizeof(%TypeSite))
+	&if icmp eq i64 &(@str.find_byte(@span.bytes(~work/inputs/sources, %site), '%')), -1 { &ret true }
+	~entry: ptr(%TypeSite) = @arena.alloc(&~work/arena, 1, &sizeof(%TypeSite))
 	; Type ranges must outlive lexical alias restoration and table growth.
 	&try icmp ne ptr ~entry, null
-	~entry[].span = %site
-	~entry[].next = ~work.type_sites
-	~work.type_sites = ~entry
+	~entry[]/span = %site
+	~entry[]/next = ~work/type_sites
+	~work/type_sites = ~entry
 	&ret true
 }
 
 ; Parse a local occurrence into stable function storage using the resolved index.
 define private i1 @annotation.parse(&ref %FunctionEmitter ~work, %Span %range, i1 %reference, i1 %alias, &ref ptr(%Type) ~typ) {
-	~typ = @arena.alloc(&~work.arena, 1, &sizeof(%Type))
+	~typ = @arena.alloc(&~work/arena, 1, &sizeof(%Type))
 	; The root and all nested occurrences must outlive the transient parser.
 	&try icmp ne ptr ~typ, null
-	~parser: %Type.Parser = @type.init(~work.inputs.sources, ~work.inputs.diagnostics, &~work.arena)
-	~parser.alias_target = %alias
-	~parser.managed = true
+	~parser: %Type.Parser = @type.init(~work/inputs/sources, ~work/inputs/diagnostics, &~work/arena)
+	~parser/alias_target = %alias
+	~parser/managed = true
 	; Global layout queries have no function-local variables.
-	&if icmp ne ptr ~work.fn, null {
-		~parser.generics = ~work.fn[].generics
-		~parser.aliases = &~work.aliases
-		~parser.local = &~work
-		~parser.lookup = @query.typeof
+	&if icmp ne ptr ~work/fn, null {
+		~parser/generics = ~work/fn[]/generics
+		~parser/aliases = &~work/aliases
+		~parser/local = &~work
+		~parser/lookup = @query.typeof
 	}
 	~ok: i1 = @type.parse(&~parser, %range, %reference, ~typ)
 	; Resolve named types and symbolic counts before publishing the annotation.
-	&if ~ok { ~ok = @resolve.type(&~parser, ~work.inputs.module, ~typ) }
+	&if ~ok { ~ok = @resolve.type(&~parser, ~work/inputs/module, ~typ) }
 	@type.destroy(&~parser)
 	; A failed type lookup cannot establish a valid type occurrence.
 	&try ~ok
@@ -63,84 +63,83 @@ define internal i1 @annotation.type(&ref %FunctionEmitter ~work, %Span %range, i
 ; Resolve a lexical alias against the environment before its declaration.
 ; Only the canonical type survives a later table growth or scope exit.
 define internal i1 @annotation.alias(&ref %FunctionEmitter ~work, %Span %statement) {
-	~parser: %Type.Parser = @type.init(~work.inputs.sources, ~work.inputs.diagnostics, &~work.arena)
+	~parser: %Type.Parser = @type.init(~work/inputs/sources, ~work/inputs/diagnostics, &~work/arena)
 	~parts: %Type.Parts
 	; Bound the directive, name and equals without splitting the target type.
 	&try @type.parts(&~parser, %statement, &~parts)
 	; Never look beyond an incomplete declaration.
-	&if icmp ult i64 ~parts.len, 4 {
-		&ret @diagnostics.error(~parser.diagnostics, %statement, &s"invalid_local_alias", &s"incomplete local alias", &s"write &alias %Name = Type")
+	&if icmp ult i64 ~parts/len, 4 {
+		&ret @diagnostics.error(~parser/diagnostics, %statement, &s"invalid_local_alias", &s"incomplete local alias", &s"write &alias %Name = Type")
 	}
-	%site = ~parts.first[1]
-	%name = @span.bytes(~parser.sources, %site)
-	&unpack %name
+	%site = ~parts/first[1]
+	%name = @span.bytes(~parser/sources, %site)
 	; The sigil distinguishes a type name from an enclosing generic parameter.
-	&if or i1 &(icmp ne i8 %name.data[0], '%'), &(icmp ult i64 %name.len, 2) {
-		&ret @diagnostics.error(~parser.diagnostics, %site, &s"invalid_local_alias", &s"expected a local type name", &s"use a percent-prefixed name such as %Element")
+	&if or i1 &(icmp ne i8 %name/data[0], '%'), &(icmp ult i64 %name/len, 2) {
+		&ret @diagnostics.error(~parser/diagnostics, %site, &s"invalid_local_alias", &s"expected a local type name", &s"use a percent-prefixed name such as %Element")
 	}
 	; Local templates and additional parameters have no lexical application.
-	&if !@str.equal(@span.bytes(~parser.sources, ~parts.first[2]), &s"=") {
-		&ret @diagnostics.error(~parser.diagnostics, ~parts.first[2], &s"invalid_local_alias", &s"expected '=' after the local alias name", &s"write &alias %Name = Type or declare a generic alias at module scope")
+	&if !@str.equal(@span.bytes(~parser/sources, ~parts/first[2]), &s"=") {
+		&ret @diagnostics.error(~parser/diagnostics, ~parts/first[2], &s"invalid_local_alias", &s"expected '=' after the local alias name", &s"write &alias %Name = Type or declare a generic alias at module scope")
 	}
-	~module: ptr(%TypeDef) = @module.find_type(~work.inputs.module, %name)
+	~module: ptr(%TypeDef) = @module.find_type(~work/inputs/module, %name)
 	; Include native types, managed constructors and transparent module aliases.
 	&if icmp ne ptr ~module, null {
-		&ret @resolve.conflict(~parser.diagnostics, %site, ~work.inputs.module[].data[~module[].decl].name_span, &s"local_alias_conflict", &s"local alias conflicts with a module type", &s"choose a name distinct from every module type")
+		&ret @resolve.conflict(~parser/diagnostics, %site, ~work/inputs/module[]/data[~module[]/decl]/name_span, &s"local_alias_conflict", &s"local alias conflicts with a module type", &s"choose a name distinct from every module type")
 	}
 	~key: %Str
 	; The key remains stable even when the alias array relocates.
-	&try @module.key(&~work.arena, %name, &~key)
-	&ref ~aliases: %LocalAliases = &~work.aliases
-	~prior: ptr(%LocalAlias) = @alias.find(&~aliases, ~key, ~aliases.start)
+	&try @module.key(&~work/arena, %name, &~key)
+	&ref ~aliases: %LocalAliases = &~work/aliases
+	~prior: ptr(%LocalAlias) = @alias.find(&~aliases, ~key, ~aliases/start)
 	; Only a distinct lexical scope may shadow the same name.
 	&if icmp ne ptr ~prior, null {
-		&ret @resolve.conflict(~parser.diagnostics, %site, ~prior[].site, &s"duplicate_local_alias", &s"local alias already declared in this scope", &s"choose another name or reuse the existing alias")
+		&ret @resolve.conflict(~parser/diagnostics, %site, ~prior[]/site, &s"duplicate_local_alias", &s"local alias already declared in this scope", &s"choose another name or reuse the existing alias")
 	}
-	~rhs: %Span = ~parts.span
-	~rhs.start = ~parts.first[3].start
+	~rhs: %Span = ~parts/span
+	~rhs/start = ~parts/first[3]/start
 	~target: ptr(%Type)
 	; An alias name preceding equals is a type declaration, never an SSA definition.
 	&try @annotation.record(&~work, %site)
 	; The outer alias, if any, remains visible throughout the right-hand side.
 	&try @annotation.parse(&~work, ~rhs, false, true, &~target)
-	&ref ~slot: ptr = &~aliases.data
+	&ref ~slot: ptr = &~aliases/data
 	; Publish only after all fallible resolution and allocation has succeeded.
-	&try @array.reserve(&~slot, &~aliases.cap, ~aliases.len, 1, &sizeof(%LocalAlias))
-	~aliases.data[~aliases.len].key = ~key
-	~aliases.data[~aliases.len].typ = ~target
-	~aliases.data[~aliases.len].site = %site
-	~aliases.len = add i64 ~aliases.len, 1
+	&try @array.reserve(&~slot, &~aliases/cap, ~aliases/len, 1, &sizeof(%LocalAlias))
+	~aliases/data[~aliases/len]/key = ~key
+	~aliases/data[~aliases/len]/typ = ~target
+	~aliases/data[~aliases/len]/site = %site
+	~aliases/len = add i64 ~aliases/len, 1
 	&ret true
 }
 
 ; Consume through the assignment, erasing only the colon and type spelling.
 ; The original equals sign and native RHS remain in the pending source range.
 define internal i1 @annotation.read(&ref %FunctionEmitter ~work, &ref %Edits ~edits, &ref %Scanner ~scan, %Span %name, %Span ~colon) {
-	~work.flow.managed = true
+	~work/flow/managed = true
 	~range: %Span = ~colon
-	~range.start = ~colon.end
+	~range/start = ~colon/end
 	~token: %Token
 	; An outer equals sign ends the type even after a nested aggregate.
 	&while true {
 		; Use the same delimiter stack for multiline structural annotations.
 		&try @scanner.next(&~scan, &~token)
-		%end = icmp eq i32 ~token.kind, &Token.Eof
+		%end = icmp eq i32 ~token/kind, &Token::Eof
 		; Never absorb an assignment from a subsequent statement.
-		&if and i1 &(icmp eq i64 ~scan.depth, 0), &(or i1 %end, &(icmp eq i32 ~token.kind, &Token.Newline)) {
-			&ret @diagnostics.error(~scan.diagnostics, ~colon, &s"missing_ssa_assignment", &s"expected assignment after SSA annotation", &s"write %name: type = instruction")
+		&if and i1 &(icmp eq i64 ~scan/depth, 0), &(or i1 %end, &(icmp eq i32 ~token/kind, &Token::Newline)) {
+			&ret @diagnostics.error(~scan/diagnostics, ~colon, &s"missing_ssa_assignment", &s"expected assignment after SSA annotation", &s"write %name: type = instruction")
 		}
 		; Comments can contain punctuation but never a type boundary.
-		&if icmp eq i32 ~token.kind, &Token.Comment { &continue }
+		&if icmp eq i32 ~token/kind, &Token::Comment { &continue }
 		; Only a top-level assignment belongs to this definition.
-		&if and i1 &(icmp eq i64 ~scan.depth, 0), &(icmp eq i8 ~scan.data[~token.span.start], '=') { &break }
-		~range.end = ~token.span.end
+		&if and i1 &(icmp eq i64 ~scan/depth, 0), &(icmp eq i8 ~scan/data[~token/span/start], '=') { &break }
+		~range/end = ~token/span/end
 	}
 	~typ: ptr(%Type)
 	; The annotation is an assertion, independent of the native opcode.
 	&try @annotation.type(&~work, ~range, false, &~typ)
 	; Typed SSA definitions remain visible after lexical exits.
-	&try @ssa.define(&~work, @span.bytes(~edits.files, %name), ~typ, %name, &Definition.Typed)
-	~colon.end = ~range.end
+	&try @ssa.define(&~work, @span.bytes(~edits/files, %name), ~typ, %name, &Definition::Typed)
+	~colon/end = ~range/end
 	&ret @edits.replace(&~edits, ~colon, zeroinitializer)
 }
 
@@ -149,16 +148,16 @@ define internal i1 @annotation.read(&ref %FunctionEmitter ~work, &ref %Edits ~ed
 define private i1 @annotation.aggregate(&ref %FunctionEmitter ~work, %Str %name, %Span ~explicit, %Span %site, &ref ptr(%Type) ~typ) {
 	~key: %Str
 	; Use the same key for escaped references and ordinary definitions.
-	&try @module.key(&~work.arena, %name, &~key)
-	~prior: ptr(%Definition) = @definitions.find(&~work.definitions, ~key)
+	&try @module.key(&~work/arena, %name, &~key)
+	~prior: ptr(%Definition) = @definitions.find(&~work/definitions, ~key)
 	~known: ptr(%Type) = null
 	; A native dotted definition may exist solely for collision checking.
-	&if icmp ne ptr ~prior, null { ~known = ~prior[].typ }
+	&if icmp ne ptr ~prior, null { ~known = ~prior[]/typ }
 	; Without an explicit type, extraction requires a known source layout.
-	&if icmp eq i64 ~explicit.end, 0 {
+	&if icmp eq i64 ~explicit/end, 0 {
 		; Bare LLVM uses elsewhere never require annotation lookup.
 		&if icmp eq ptr ~known, null {
-			&ret @diagnostics.error(~work.inputs.diagnostics, %site, &s"missing_unpack_type", &s"unknown aggregate type for unpack", &s"supply &unpack %Type %name or annotate the SSA definition")
+			&ret @diagnostics.error(~work/inputs/diagnostics, %site, &s"missing_unpack_type", &s"unknown aggregate type for unpack", &s"supply &unpack %Type %name or annotate the SSA definition")
 		}
 		~typ = ~known
 		&ret true
@@ -169,7 +168,7 @@ define private i1 @annotation.aggregate(&ref %FunctionEmitter ~work, %Str %name,
 	&if icmp ne ptr ~known, null {
 		; Named structures compare by resolved identity.
 		&if !@type.equal(~known, ~typ) {
-			&ret @resolve.conflict(~work.inputs.diagnostics, ~explicit, ~prior[].site, &s"unpack_type_mismatch", &s"unpack type differs from the value annotation", &s"use the declared aggregate type")
+			&ret @resolve.conflict(~work/inputs/diagnostics, ~explicit, ~prior[]/site, &s"unpack_type_mismatch", &s"unpack type differs from the value annotation", &s"use the declared aggregate type")
 		}
 	}
 	&ret true
@@ -182,29 +181,29 @@ define internal i1 @annotation.unpack(&ref %FunctionEmitter ~work, &ref %Edits ~
 	; The first name is either an aggregate type or the operand itself.
 	&try @scanner.next(&~scan, &~token)
 	; EOF has no byte to inspect.
-	&if icmp eq i32 ~token.kind, &Token.Eof {
-		&ret @diagnostics.error(~scan.diagnostics, ~site, &s"missing_unpack_value", &s"missing unpack operand", &s"write &unpack %name")
+	&if icmp eq i32 ~token/kind, &Token::Eof {
+		&ret @diagnostics.error(~scan/diagnostics, ~site, &s"missing_unpack_value", &s"missing unpack operand", &s"write &unpack %name")
 	}
 	; Unpacking requires a direct aggregate value.
-	&if icmp ne i8 ~scan.data[~token.span.start], '%' {
-		&ret @diagnostics.error(~scan.diagnostics, ~site, &s"invalid_unpack_value", &s"expected SSA unpack operand", &s"write &unpack %name")
+	&if icmp ne i8 ~scan/data[~token/span/start], '%' {
+		&ret @diagnostics.error(~scan/diagnostics, ~site, &s"invalid_unpack_value", &s"expected SSA unpack operand", &s"write &unpack %name")
 	}
-	~pos: i64 = ~scan.pos
+	~pos: i64 = ~scan/pos
 	; Only horizontal trivia can separate the two identifiers.
-	&while icmp ult i64 ~pos, ~scan.end {
-		%byte = ~scan.data[~pos]
+	&while icmp ult i64 ~pos, ~scan/end {
+		%byte = ~scan/data[~pos]
 		; A grouped header annotation belongs to the explicit type before the SSA name.
 		&if icmp eq i8 %byte, '(' {
 			~group: %Span
 			; Balanced arguments may contain nested groups, comments and commas.
 			&try @path.group(&~scan, &~group)
-			~token.span.end = ~group.end
-			~pos = ~scan.pos
+			~token/span/end = ~group/end
+			~pos = ~scan/pos
 			&continue
 		}
 		; A following local makes the first identifier an explicit named type.
 		&if icmp eq i8 %byte, '%' {
-			~explicit = ~token.span
+			~explicit = ~token/span
 			; Consume the operand using the scanner's quoted identifier rules.
 			&try @scanner.next(&~scan, &~token)
 			&break
@@ -213,17 +212,16 @@ define internal i1 @annotation.unpack(&ref %FunctionEmitter ~work, &ref %Edits ~
 		&if icmp eq i64 &(@str.find_byte(&s" \09\0D\0B\0C", %byte)), -1 { &break }
 		~pos = add i64 ~pos, 1
 	}
-	~site.end = ~token.span.end
-	%name = @span.bytes(~edits.files, ~token.span)
-	&unpack %name
+	~site/end = ~token/span/end
+	%name = @span.bytes(~edits/files, ~token/span)
 	; A bare sigil cannot serve as the base of a generated field.
-	&if icmp ult i64 %name.len, 2 {
-		&ret @diagnostics.error(~scan.diagnostics, ~site, &s"missing_unpack_value", &s"missing unpack operand", &s"write &unpack %name")
+	&if icmp ult i64 %name/len, 2 {
+		&ret @diagnostics.error(~scan/diagnostics, ~site, &s"missing_unpack_value", &s"missing unpack operand", &s"write &unpack %name")
 	}
 	~typ: ptr(%Type)
 	; Resolve the layout without treating the operand as a new definition.
 	&try @annotation.aggregate(&~work, %name, ~explicit, ~site, &~typ)
 	; Keep local extraction at the original statement's execution point.
 	&try @edits.replace(&~edits, ~site, zeroinitializer)
-	&ret @ssa.unpack(&~work, ~edits.out, %name, ~typ, ~site)
+	&ret @ssa.unpack(&~work, ~edits/out, %name, ~typ, ~site)
 }

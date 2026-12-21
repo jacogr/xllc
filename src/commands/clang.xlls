@@ -13,51 +13,51 @@ define internal i1 @clang.select(&ref %BuildPlan ~plan) {
 	&if icmp eq i32 &System.IsDarwin, 1 {
 		%sdk = @getenv(&"SDKROOT")
 		; Absence leaves the tool's normal SDK selection intact.
-		&if icmp ne ptr %sdk, null { ~plan.sdk = @machine.string(%sdk) }
+		&if icmp ne ptr %sdk, null { ~plan/sdk = @machine.string(%sdk) }
 	}
 	%override = @getenv(&"CLANG")
 	; A nonempty override names one executable, including any spaces.
 	&if icmp ne ptr %override, null {
 		; Empty overrides fall back to the LLVM tool directory.
 		&if icmp ne i8 %override[0], 0 {
-			~plan.selection = &s"CLANG"
+			~plan/selection = &s"CLANG"
 			; Never split environment values into flags or shell words.
-			&try @buffer.append(&~plan.clang, @machine.string(%override))
+			&try @buffer.append(&~plan/clang, @machine.string(%override))
 			; Retain an exec-ready name without counting its terminator.
-			&try @buffer.append_byte(&~plan.clang, 0)
-			~plan.clang.len = sub i64 ~plan.clang.len, 1
+			&try @buffer.append_byte(&~plan/clang, 0)
+			~plan/clang/len = sub i64 ~plan/clang/len, 1
 			&ret true
 		}
 	}
-	&ret @tool.resolve(&~plan.clang, &s"clang", &~plan.selection)
+	&ret @tool.resolve(&~plan/clang, &s"clang", &~plan/selection)
 }
 
 ; Append one argument to the sized compilation vector, reserving its zeroed terminator.
 define private void @clang.arg(&ref %Invocation ~tool, ptr %arg) {
-	~tool.argv[~tool.count] = %arg
-	~tool.count = add i64 ~tool.count, 1
+	~tool/argv[~tool/count] = %arg
+	~tool/count = add i64 ~tool/count, 1
 	&ret
 }
 
 ; Reserve eleven driver arguments and the null sentinel plus every forwarded value.
 define private i1 @clang.arguments(&ref %Context ~ctx, &ref %Invocation ~tool, i1 %text) {
-	&ref ~plan: %BuildPlan = &~ctx.report.plan
-	~tool.argv = &~tool.local[0]
+	&ref ~plan: %BuildPlan = &~ctx/report/plan
+	~tool/argv = &~tool/local[0]
 	; Keep ordinary builds on the inline argument array.
-	&if icmp ne i64 ~plan.flagCount, 0 {
-		~tool.argv = @arena.alloc(&~ctx.arena, &(add i64 ~plan.flagCount, 12), &sizeof(ptr))
+	&if icmp ne i64 ~plan/flagCount, 0 {
+		~tool/argv = @arena.alloc(&~ctx/arena, &(add i64 ~plan/flagCount, 12), &sizeof(ptr))
 		; A failed allocation cannot produce a partial invocation.
-		&if icmp eq ptr ~tool.argv, null {
-			&ret @stage.error(&~ctx.diagnostics, &s"tool_arguments_failed", &s"cannot prepare Clang arguments", &s"check available memory")
+		&if icmp eq ptr ~tool/argv, null {
+			&ret @stage.error(&~ctx/diagnostics, &s"tool_arguments_failed", &s"cannot prepare Clang arguments", &s"check available memory")
 		}
 	}
-	~tool.input = &s"assembled_bitcode"
-	@clang.arg(&~tool, ~plan.clang.data)
+	~tool/input = &s"assembled_bitcode"
+	@clang.arg(&~tool, ~plan/clang/data)
 	@clang.arg(&~tool, &"-x")
 	@clang.arg(&~tool, &"ir")
-	@clang.arg(&~tool, ~plan.level)
+	@clang.arg(&~tool, ~plan/level)
 	; Native code generation consumes verified bitcode directly.
-	&if @str.equal(~tool.stage, &s"optimize") { @clang.arg(&~tool, &"-emit-llvm") }
+	&if @str.equal(~tool/stage, &s"optimize") { @clang.arg(&~tool, &"-emit-llvm") }
 	; Assembly and LLVM text share the textual output switch.
 	&if %text {
 		@clang.arg(&~tool, &"-S")
@@ -69,67 +69,67 @@ define private i1 @clang.arguments(&ref %Context ~ctx, &ref %Invocation ~tool, i
 	@clang.arg(&~tool, &"-")
 	@clang.arg(&~tool, &"-")
 	; Darwin's configured SDK path is a single argument.
-	&if icmp ne i64 ~plan.sdk.len, 0 {
+	&if icmp ne i64 ~plan/sdk/len, 0 {
 		@clang.arg(&~tool, &"-isysroot")
-		@clang.arg(&~tool, ~plan.sdk.data)
+		@clang.arg(&~tool, ~plan/sdk/data)
 	}
 	~i: i64 = 0
 	; Forward each compilation argument once after the complete driver options.
-	&while icmp ult i64 ~i, ~plan.flagCount {
-		@clang.arg(&~tool, ~plan.flags[~i])
+	&while icmp ult i64 ~i, ~plan/flagCount {
+		@clang.arg(&~tool, ~plan/flags[~i])
 		~i = add i64 ~i, 1
 	}
-	~tool.argv[~tool.count] = null
+	~tool/argv[~tool/count] = null
 	&ret true
 }
 
 ; Announce the exact Clang command immediately before execution, outside the phase timer.
 define internal i1 @clang.announce(&ref %Context ~ctx, &ref %Invocation ~tool) {
 	; A failed write precludes a launch, so the report must omit this command.
-	&if !@invocation.show(~ctx.report.plan.verbose, ~tool.stage, ~tool.argv, ~tool.count) {
-		~tool.count = 0
-		&ret @stage.error(&~ctx.diagnostics, &s"verbose_write_failed", &s"cannot write verbose invocation", &s"check standard error")
+	&if !@invocation.show(~ctx/report/plan/verbose, ~tool/stage, ~tool/argv, ~tool/count) {
+		~tool/count = 0
+		&ret @stage.error(&~ctx/diagnostics, &s"verbose_write_failed", &s"cannot write verbose invocation", &s"check standard error")
 	}
 	&ret true
 }
 
 ; Check the complete diagnostic phrase immediately before an operand.
-define private i1 @clang.before(%Str %message, i64 %start, &unpack %Str %prefix) {
+define private i1 @clang.before(%Str %message, i64 %start, %Str %prefix) {
 	; Bound the backwards slice even for a short first line.
-	&try icmp uge i64 %start, %prefix.len
-	&ret @str.equal(@str.slice(%message, &(sub i64 %start, %prefix.len), %start), %prefix)
+	&try icmp uge i64 %start, %prefix/len
+	&ret @str.equal(@str.slice(%message, &(sub i64 %start, %prefix/len), %start), %prefix)
 }
 
 ; Recognize an exact library operand in Darwin ld, GNU ld or lld diagnostics.
 ; A short name must never take credit for the prefix of a longer library.
-define private i1 @clang.library(&unpack %Str %message, &unpack %Str %name) {
+define private i1 @clang.library(%Str %message, %Str %name) {
 	; Bound the search before subtracting unsigned lengths.
-	&try icmp uge i64 %message.len, %name.len
-	%limit = sub i64 %message.len, %name.len
+	&try icmp uge i64 %message/len, %name/len
+	%limit = sub i64 %message/len, %name/len
 	~pos: i64 = 0
 	; Search all lines, including errors after unrelated library warnings.
 	&while icmp ule i64 ~pos, %limit {
 		%start = ~pos
 		~pos = add i64 ~pos, 1
 		; Compare the full identity only when its first byte matches.
-		&if icmp ne i8 %message.data[%start], %name.data[0] { &continue }
-		%end = add i64 %start, %name.len
+		&if icmp ne i8 %message/data[%start], %name/data[0] { &continue }
+		%end = add i64 %start, %name/len
 		; Ignore other library spellings and incidental punctuation.
 		&if !@str.equal(@str.slice(%message, %start, %end), %name) { &continue }
 		; Darwin ld quotes the missing name. Require the complete failure suffix.
 		&if @clang.before(%message, %start, &s"library '") {
 			~suffix: %Str = &s"' not found"
 			; Never let a quoted name in a warning select a requirement.
-			&if icmp uge i64 &(sub i64 %message.len, %end), ~suffix.len {
+			&if icmp uge i64 &(sub i64 %message/len, %end), ~suffix/len {
 				; The closing quote must follow the exact library identity.
-				&if @str.equal(@str.slice(%message, %end, &(add i64 %end, ~suffix.len)), ~suffix) { &ret true }
+				&if @str.equal(@str.slice(%message, %end, &(add i64 %end, ~suffix/len)), ~suffix) { &ret true }
 			}
 			&continue
 		}
 		; Joined options need a boundary before a reason string or line ending.
-		&if icmp ult i64 %end, %message.len {
+		&if icmp ult i64 %end, %message/len {
 			; Do not let a prefix match a longer missing library.
-			&if icmp eq i64 &(@str.find_byte(&s" :\09\0A\0D", %message.data[%end])), -1 { &continue }
+			&if icmp eq i64 &(@str.find_byte(&s" :\09\0A\0D", %message/data[%end])), -1 { &continue }
 		}
 		; GNU ld identifies the missing flag after "cannot find".
 		&if @clang.before(%message, %start, &s"cannot find -l") { &ret true }
@@ -145,15 +145,15 @@ define private i1 @clang.library(&unpack %Str %message, &unpack %Str %name) {
 define private void @clang.origin(&ref %Requirements ~links, &ref %Diagnostic ~item) {
 	~i: i64 = 0
 	; Preserve the first contributing directive for repeated library names.
-	&while icmp ult i64 ~i, ~links.len {
-		&ref ~link: %Requirement = &~links.data[~i]
+	&while icmp ult i64 ~i, ~links/len {
+		&ref ~link: %Requirement = &~links/data[~i]
 		~i = add i64 ~i, 1
 		; Missing explicit archives are diagnosed before Clang runs.
-		&if ~link.file { &continue }
+		&if ~link/file { &continue }
 		; Unrelated failures retain the original unlocated tool diagnostic.
-		&if @clang.library(~item.message, ~link.value) {
-			~item.primary = ~link.site
-			~item.unlocated = false
+		&if @clang.library(~item/message, ~link/value) {
+			~item/primary = ~link/site
+			~item/unlocated = false
 			&ret
 		}
 	}
@@ -162,58 +162,58 @@ define private void @clang.origin(&ref %Requirements ~links, &ref %Diagnostic ~i
 
 ; Clang reads bitcode, so its stderr has no direct mapping to expanded source lines.
 define internal i1 @clang.outcome(&ref %Context ~ctx, &ref %Process.Result ~result) {
-	%normal = icmp eq i32 ~result.kind, &Process.Exited
+	%normal = icmp eq i32 ~result/kind, &Process::Exited
 	; Warnings alone do not reject a completed process.
-	&if and i1 %normal, &(icmp eq i32 ~result.code, 0) { &ret true }
-	&ref ~plan: %BuildPlan = &~ctx.report.plan
+	&if and i1 %normal, &(icmp eq i32 ~result/code, 0) { &ret true }
+	&ref ~plan: %BuildPlan = &~ctx/report/plan
 	~item: %Diagnostic = zeroinitializer
-	~item.unlocated = true
-	~item.message = @buffer.view(&~result.stderr)
-	~item.help = &s"check CLANG, LLVM_BIN or PATH and LLVM version compatibility"
+	~item/unlocated = true
+	~item/message = @buffer.view(&~result/stderr)
+	~item/help = &s"check CLANG, LLVM_BIN or PATH and LLVM version compatibility"
 	; Link errors commonly identify a missing library or unresolved symbol.
-	&if @str.equal(~ctx.report.stage, &s"link") {
-		~item.help = &s"check Clang, SDKROOT and the ordered link inputs"
+	&if @str.equal(~ctx/report/stage, &s"link") {
+		~item/help = &s"check Clang, SDKROOT and the ordered link inputs"
 		; Only a completed linker can name an unresolved library.
-		&if %normal { @clang.origin(&~ctx.imports.links, &~item) }
+		&if %normal { @clang.origin(&~ctx/imports/links, &~item) }
 	}
-	@diagnostic.string(&~item, &s"executable", @buffer.view(&~plan.clang))
-	@diagnostic.string(&~item, &s"selection", ~plan.selection)
-	@diagnostic.string(&~item, &s"stage", ~ctx.report.stage)
-	@diagnostic.string(&~item, &s"optimization", ~plan.optimization)
-	@diagnostic.string(&~item, &s"emit", ~plan.emit)
-	%status = zext i32 ~result.code to i64
+	@diagnostic.string(&~item, &s"executable", @buffer.view(&~plan/clang))
+	@diagnostic.string(&~item, &s"selection", ~plan/selection)
+	@diagnostic.string(&~item, &s"stage", ~ctx/report/stage)
+	@diagnostic.string(&~item, &s"optimization", ~plan/optimization)
+	@diagnostic.string(&~item, &s"emit", ~plan/emit)
+	%status = zext i32 ~result/code to i64
 	; Distinguish tool rejection from signals and system errors.
 	&if %normal {
-		~item.code = &s"clang_failed"
+		~item/code = &s"clang_failed"
 		@diagnostic.integer(&~item, &s"exit_code", %status)
-	} &elif icmp eq i32 ~result.kind, &Process.Signaled {
+	} &elif icmp eq i32 ~result/kind, &Process::Signaled {
 		; Preserve the signal even if stderr was empty.
-		~item.code = &s"clang_signaled"
+		~item/code = &s"clang_signaled"
 		@diagnostic.integer(&~item, &s"signal", %status)
 	} &else {
 		; System failures retain both the failing operation and errno.
-		~item.code = &s"clang_system_failed"
+		~item/code = &s"clang_system_failed"
 		@diagnostic.integer(&~item, &s"errno", %status)
-		@diagnostic.integer(&~item, &s"operation", &(zext i32 ~result.operation to i64))
+		@diagnostic.integer(&~item, &s"operation", &(zext i32 ~result/operation to i64))
 		; Exec failure points directly to the selected program.
-		&if icmp eq i32 ~result.operation, &ProcessOp.Exec { ~item.code = &s"clang_launch_failed" }
+		&if icmp eq i32 ~result/operation, &ProcessOp::Exec { ~item/code = &s"clang_launch_failed" }
 	}
 	; A launch failure may have no child output at all.
-	&if icmp eq i64 ~item.message.len, 0 { ~item.message = &s"Clang failed to emit output" }
-	@diagnostics.add(&~ctx.diagnostics, &~item)
+	&if icmp eq i64 ~item/message/len, 0 { ~item/message = &s"Clang failed to emit output" }
+	@diagnostics.add(&~ctx/diagnostics, &~item)
 	&ret false
 }
 
 ; Redirect verified input and staged output without exposing the public path to Clang.
 define private i1 @clang.run(&ref %Context ~ctx, i32 %fd, i1 %text) {
-	%stream = @fopen(~ctx.report.workspace.assembled.owned, &"rb")
+	%stream = @fopen(~ctx/report/workspace/assembled/owned, &"rb")
 	; The completed assembly must still be readable.
 	&if icmp eq ptr %stream, null {
-		@stage.error(&~ctx.diagnostics, &s"input_read_failed", &s"cannot reopen assembled bitcode", &s"check the build directory")
+		@stage.error(&~ctx/diagnostics, &s"input_read_failed", &s"cannot reopen assembled bitcode", &s"check the build directory")
 		&ret false
 	}
 	%input = @fileno(%stream)
-	&ref ~tool: %Invocation = &~ctx.report.compile
+	&ref ~tool: %Invocation = &~ctx/report/compile
 	~result: %Process.Result = zeroinitializer
 	; Release the input stream even if command construction failed.
 	&if !@clang.arguments(&~ctx, &~tool, %text) {
@@ -225,33 +225,33 @@ define private i1 @clang.run(&ref %Context ~ctx, i32 %fd, i1 %text) {
 		@fclose(%stream)
 		&ret false
 	}
-	%start = @system.monotonic_ns(~ctx.timing.clock)
-	@process.run(&~tool.argv[0], %input, %fd, &~result)
+	%start = @system.monotonic_ns(~ctx/timing/clock)
+	@process.run(&~tool/argv[0], %input, %fd, &~result)
 	; Charge the single process to exactly one phase.
-	&if @str.equal(~tool.stage, &s"codegen") {
-		@timing.stop(~ctx.timing.clock, %start, &~ctx.timing.codegen)
+	&if @str.equal(~tool/stage, &s"codegen") {
+		@timing.stop(~ctx/timing/clock, %start, &~ctx/timing/codegen)
 	} &else {
 		; LLVM emission retains the existing optimize timing.
-		@timing.stop(~ctx.timing.clock, %start, &~ctx.timing.optimize)
+		@timing.stop(~ctx/timing/clock, %start, &~ctx/timing/optimize)
 	}
-	~tool.kind = ~result.kind
-	~tool.code = ~result.code
-	~tool.operation = ~result.operation
+	~tool/kind = ~result/kind
+	~tool/code = ~result/code
+	~tool/operation = ~result/operation
 	%closed = @fclose(%stream)
 	%accepted = @clang.outcome(&~ctx, &~result)
-	%retained = @workspace.stderr(&~ctx, &~tool, @buffer.view(&~result.stderr))
-	@buffer.destroy(&~result.stderr)
+	%retained = @workspace.stderr(&~ctx, &~tool, @buffer.view(&~result/stderr))
+	@buffer.destroy(&~result/stderr)
 	%ok = and i1 %accepted, %retained
 	; Preserve the tool diagnostic ahead of secondary stream failures.
 	&try %ok
 	; Successful emission also requires a clean input close.
 	&if icmp ne i32 %closed, 0 {
-		@stage.error(&~ctx.diagnostics, &s"input_close_failed", &s"cannot close assembled bitcode", &s"check the build directory")
+		@stage.error(&~ctx/diagnostics, &s"input_close_failed", &s"cannot close assembled bitcode", &s"check the build directory")
 		&ret false
 	}
 	; A successful no-op executable must never replace a good destination.
 	&if icmp sle i64 &(@lseek(%fd, 0, 2)), 0 {
-		@stage.error(&~ctx.diagnostics, &s"empty_clang_output", &s"Clang produced no output", &s"check the selected Clang executable")
+		@stage.error(&~ctx/diagnostics, &s"empty_clang_output", &s"Clang produced no output", &s"check the selected Clang executable")
 		&ret false
 	}
 	&ret true
@@ -259,48 +259,48 @@ define private i1 @clang.run(&ref %Context ~ctx, i32 %fd, i1 %text) {
 
 ; Seal only successful Clang output and leave failures marked partial for saved builds.
 define internal i1 @clang.compile(&ref %Context ~ctx) {
-	&ref ~space: %Workspace = &~ctx.report.workspace
-	&ref ~tool: %Invocation = &~ctx.report.compile
-	%asm = @str.equal(~ctx.report.plan.emit, &s"asm")
-	%ir = @str.equal(~ctx.report.plan.emit, &s"ll")
+	&ref ~space: %Workspace = &~ctx/report/workspace
+	&ref ~tool: %Invocation = &~ctx/report/compile
+	%asm = @str.equal(~ctx/report/plan/emit, &s"asm")
+	%ir = @str.equal(~ctx/report/plan/emit, &s"ll")
 	%text = or i1 %asm, %ir
 	~partial: %Str
 	~complete: %Str
 	; Choose the format from the resolved plan even for a custom destination suffix.
 	&if %asm {
-		~tool.stage = &s"codegen"
-		~tool.output = &s"staged_assembly"
-		~space.product = &s"assembly"
+		~tool/stage = &s"codegen"
+		~tool/output = &s"staged_assembly"
+		~space/product = &s"assembly"
 		~partial = &s"/compiled.s.partial"
 		~complete = &s"/compiled.s"
-	} &elif or i1 &(@str.equal(~ctx.report.plan.emit, &s"obj")), &(@str.equal(~ctx.report.plan.emit, &s"exe")) {
+	} &elif or i1 &(@str.equal(~ctx/report/plan/emit, &s"obj")), &(@str.equal(~ctx/report/plan/emit, &s"exe")) {
 		; Executable builds pass this relocatable object to the linker.
-		~tool.stage = &s"codegen"
-		~tool.output = &s"staged_object"
-		~space.product = &s"object"
+		~tool/stage = &s"codegen"
+		~tool/output = &s"staged_object"
+		~space/product = &s"object"
 		~partial = &s"/compiled.o.partial"
 		~complete = &s"/compiled.o"
 	} &else {
 		; Both LLVM formats retain the existing artifact key.
-		~tool.stage = &s"optimize"
-		~tool.output = &s"staged_bitcode"
-		~space.product = &s"optimized"
+		~tool/stage = &s"optimize"
+		~tool/output = &s"staged_bitcode"
+		~space/product = &s"optimized"
 		~partial = &s"/optimized.bc.partial"
 		~complete = &s"/optimized.bc"
 		; LLVM text always goes through Clang, including at O0.
 		&if %ir {
-			~tool.output = &s"staged_ir"
+			~tool/output = &s"staged_ir"
 			~partial = &s"/optimized.ll.partial"
 			~complete = &s"/optimized.ll"
 		}
 	}
-	~ctx.report.stage = ~tool.stage
+	~ctx/report/stage = ~tool/stage
 	; Resolve Clang lazily after assembly has succeeded.
-	&if !@clang.select(&~ctx.report.plan) {
-		@stage.error(&~ctx.diagnostics, &s"tool_selection_failed", &s"cannot select Clang", &s"check available memory")
+	&if !@clang.select(&~ctx/report/plan) {
+		@stage.error(&~ctx/diagnostics, &s"tool_selection_failed", &s"cannot select Clang", &s"check available memory")
 		&ret false
 	}
-	&ref ~file: %Artifact = &~space.compiled
+	&ref ~file: %Artifact = &~space/compiled
 	%fd = @workspace.open(&~ctx, &~file, ~partial, ~complete)
 	; Only an opened descriptor requires sealing.
 	&try icmp sge i32 %fd, 0
