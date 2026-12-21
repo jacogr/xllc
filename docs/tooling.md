@@ -270,6 +270,12 @@ Run `make bootstrap LLVM_BIN=/path/to/llvm/bin` from the repository root. Each i
 
 Run `make test TEST=native_bootstrap` to exercise this path without an existing compiler. The [external reproduction test](#native-expansion-reproduction) remains independent.
 
+### Standalone compiler checks
+
+Run `make test TEST=native_standalone` to check the selected compiler root and every source in its active `inspect --usage --json` inventory. Each file must pass `xllc check` as its own entry point, including LLVM assembly. The test also checks each root’s usage report for inaccessible references, including cross-file private access and dependencies supplied only by siblings. Recursive includes are supported. No active compiler source currently requires a fragment exception.
+
+The summary reports the host, root count and number of usage groups in the full compiler. Run on both Darwin and Linux to cover their respective platform selections. Each run excludes the inactive platform and embedded data. This group runs in `make test` and therefore in `CI / Test` on master. Incremental builds and `CI / Build` skip it.
+
 ### Native fixpoint
 
 Run `make test TEST=native_fixpoint LLVM_BIN=/path/to/llvm/bin` to rebuild A and B through `make bootstrap`, compare their expansions of the selected host root byte for byte, and have B build C. The same Clang and link flags produce C. Its expansion must match B’s. Both B and C build and execute control, include and storage fixtures and must reject invalid source and invalid LLVM IR at the expected locations while preserving existing output.

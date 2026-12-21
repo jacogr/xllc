@@ -6952,6 +6952,44 @@ def native_expand_literals():
 			sys.exit(f"native_expand_literals: expected {code!r} for {value!r}: {result}")
 
 
+def native_standalone():
+	"""Verify the active compiler and each of its sources without sibling entry points."""
+	driver = build / "xllc"
+
+	def audit(root):
+		"""Use each root's own source IDs to locate inaccessible references."""
+		result = subprocess.run([driver, "inspect", root, "--usage", "--json"], capture_output=True, timeout=30)
+		doc = report(result, 0)
+		sources = doc["sources"]
+		if not sources or sources[0] != str(root.resolve()):
+			# A missing entry point could otherwise leave the entire check empty.
+			sys.exit(f"native_standalone: missing root {root} in {sources}")
+		for row in doc["usage"]:
+			# Only explicit inaccessible references block compiler adoption.
+			if row["kind"] == "inaccessible":
+				source = sources[row["source"]]
+				target = sources[row["target_source"]]
+				sys.exit(f"native_standalone: {root}: {source} at bytes {row['range']} uses "
+					f"{row['name']} from {target} ({row['reason']})")
+		return doc
+
+	inventory = audit(compiler_root)
+	sources = inventory["sources"]
+	# The inventory starts with the complete compiler and excludes inactive host files.
+	for path in sources:
+		root = Path(path)
+		result = subprocess.run([driver, "check", root], capture_output=True, timeout=30)
+		if result.returncode or result.stdout or result.stderr:
+			# Diagnostics may name an included leaf, so retain the failing entry point too.
+			detail = (result.stderr or result.stdout).decode(errors="replace")
+			sys.exit(f"native_standalone: check failed for {root} (exit {result.returncode})\n{detail}")
+		if path != sources[0]:
+			# A different root can resolve a different declaration for the same spelling.
+			audit(root)
+	print(f"native_standalone: {sys.platform}, {len(sources)} roots, "
+		f"{len(inventory['usage'])} compiler usage groups, no inaccessible references")
+
+
 def native_check():
 	"""Verify real IR and isolate mapping and process failures with a controlled tool."""
 	driver = (build / "xllc").resolve()
@@ -9643,7 +9681,7 @@ def main():
 		generic_reserve, bootstrap_fallible, bootstrap_defer, generic_locals, generic_receivers, generic_storage, erased_errors, generic_collections,
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
-			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
+			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_standalone, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_bitrows, native_index, native_edges, native_include, native_module,
 			native_types, native_functions, native_candidates, native_visibility, native_managed_visibility, native_selective, native_mixed, native_mixed_headers, native_external_views, native_physical, native_resolve, native_inspect, native_inspect_usage, native_inspect_refs, native_inspect_type_refs, native_inspect_literal_refs, native_inspect_json, native_expand,
 			native_expand_module, native_record_order, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_defer, native_owned_bindings, native_owner_moves, native_owner_parameters, native_owner_slots, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
