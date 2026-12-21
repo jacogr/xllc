@@ -114,7 +114,7 @@ define private i1 @default.slice(&ref %FunctionEmitter ~work, &ref %Type ~expect
 
 ; Discovery passes no context. Materialization chooses the consumer's width
 ; or record only within the same literal category, before final compatibility.
-define internal i1 @default.resolve(&ref %FunctionEmitter ~work, %Span %site, %Str %word, ptr(%Type) ~expected, &ref ptr(%Type) ~actual) {
+define internal i1 @default.resolve(&ref %FunctionEmitter ~work, %Span %site, %Str %word, ptr(%Type) ~expected, i1 %legacy, &ref ptr(%Type) ~actual) {
 	%kind = @default.category(&~work, %site, %word)
 	; A missing declaration cannot be repaired by annotating the destination.
 	&if icmp eq i32 %kind, &Default.UnknownSymbol { &ret @literal.unknown(~work.inputs.diagnostics, %site) }
@@ -149,9 +149,14 @@ define internal i1 @default.resolve(&ref %FunctionEmitter ~work, %Span %site, %S
 		&ret true
 	}
 	@default.native(~actual, &s"i8", %site)
-	~pointer: ptr(%Type) = @type.address(&~work.arena, ~actual, %site)
+	~pointer: ptr(%Type) = @type.address(&~work.arena, ~actual, %site, true)
 	; Both byte representations carry a byte pointer.
 	&try icmp ne ptr ~pointer, null
+	; Only a direct literal with a legacy destination can use the historical
+	; byte pointer shape. Inferred values and borrows retain protection.
+	&if and i1 %legacy, &(icmp ne ptr ~expected, null) {
+		~pointer[].readonly = ~expected[].readonly
+	}
 	~actual = ~pointer
 	; A terminated string has no count field.
 	&if icmp eq i32 %kind, &Default.String { &ret true }

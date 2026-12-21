@@ -3697,6 +3697,111 @@ define i32 @probe(i16 %fixed) {
 			sys.exit(f"native_typed_operands: wrong occurrence for {statement}")
 
 
+def native_input_access():
+	"""Check shallow input aliases, exact source permissions and opaque LLVM lowering."""
+	driver = build / "xllc"
+	path = Path("tests/native/input_access.xlls")
+	ir = subprocess.check_output([driver, "expand", path], timeout=15)
+	if (b"define internal i32 @both(ptr %p)" not in ir or b"%byte = load i8, ptr %p" not in ir
+			or b"&in" in ir or b"readonly" in ir or b"noalias" in ir):
+		# Access qualifiers are source checks and cannot promise LLVM aliasing properties.
+		sys.exit(f"native_input_access: incorrect lowering {ir!r}")
+	text = subprocess.check_output([driver, "inspect", path], timeout=15)
+	raw = subprocess.check_output([driver, "inspect", path, "--json"], timeout=15)
+	rows = {row["name"]: row for row in json.loads(raw, object_pairs_hook=unique)["declarations"]}
+	arg = rows["@get"]["parameters"][0]
+	outer = rows["@both"]["parameters"][0]["type"]
+	opaque = rows["@first"]["parameters"][0]["type"]
+	if (arg["mode"] != "&in" or arg["abi"] != "ptr" or b"param &in [i32] ~a" not in text
+			or not outer["readonly"] or not outer["element"]["readonly"] or not opaque["readonly"]
+			or "element" in opaque or selected(path.read_bytes(), outer["element"]) != "ptr(&in i32)"):
+		# Inspection must retain each qualifier and the original inner type span.
+		sys.exit(f"native_input_access: wrong inspection {arg} {outer} {opaque}")
+	with tempfile.TemporaryDirectory(dir=build, prefix="input access ") as folder:
+		work = Path(folder).resolve()
+		output = work / "app.bc"
+		subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
+		subprocess.run([llvm / "lli", output], check=True, timeout=15)
+		bad = work / "bad.xlls"
+		report = work / "report.json"
+		(work / "data").write_bytes(b"abc")
+		head = '''%Box = &type { n: i32, p: ptr(i32), cells: [3 x i32] }
+%Text = &type { data: ptr(&in i8), len: i64 }
+&generic T
+%Array = &type { data: ptr(T) }
+; Forward the captured subtree through the erased value ABI.
+&generic T
+define T @identity(T ~value) {
+  &ret ~value
+}
+declare void @legacy(ptr)
+declare void @bytes(ptr(i8))
+declare void @change(&ref i32)
+declare void @byte(&ref i8)
+declare void @box.mutate(&ref %Box)
+declare void @base(%Array)
+declare void @erase(&ref %Array)
+declare void @unsafe(ptr(ptr(&in i32)))
+declare void @take(%Array(ptr(&in i32)))
+; Each failing statement is isolated from other access errors.
+define void @test(&in %Box ~b, &in [i32] ~a, ptr(&in i32) %p, ptr(ptr(i32)) %pp, ptr(&in ptr(i32)) %pi, ptr(ptr(&in i32)) %ip, %Array(ptr(&in i32)) ~items, %Array(ptr(i32)) ~plain, ptr(&in) %opaque) {
+'''
+		def reject(source, code, location=None):
+			"""Require a located diagnostic and no partial expansion from a rejected module."""
+			bad.write_text(source)
+			report.write_bytes(b"")
+			result = subprocess.run([driver, "expand", bad, "--report", report], capture_output=True, timeout=15)
+			if result.returncode != 1 or result.stdout:
+				# A successful lowering or a crash loses the source-level contract.
+				sys.exit(f"native_input_access: accepted or crashed on {source} {result}")
+			error = json.loads(report.read_bytes(), object_pairs_hook=unique)["diagnostics"][0]
+			if (error["code"] != code or error["location"]["path"] != str(bad) or not error.get("help")
+					or location and selected(bad.read_bytes(), error["location"]) != location):
+				# Check the actual operand or store instead of the enclosing function.
+				sys.exit(f"native_input_access: expected {code} at {location} for {source[-100:]} got {error}")
+			return error
+
+		for statement, code, location in (
+				("~b.n = 2", "readonly_store", "~b.n"),
+				("&alias %Input = ptr(&in i32)\n  ~alias: %Input = %p\n  ~alias[] = 1", "readonly_store", "~alias[]"),
+				("~b.p = null", "readonly_store", "~b.p"),
+				("~b.cells[1] = 3", "readonly_store", "~b.cells[1]"),
+				("~a[0] = 3", "readonly_store", "~a[0]"),
+				("%pi[] = null", "readonly_store", "%pi[]"),
+				("%ip[][] = 4", "readonly_store", "%ip[][]"),
+				("@change(&~a)", "invalid_reference_argument", "&~a"),
+				("~b.mutate()", "invalid_reference_argument", "~b"),
+				("@unsafe(%pp)", "argument_type_mismatch", "%pp"),
+				("@take(~plain)", "argument_type_mismatch", "~plain"),
+				("@base(~items)", "argument_type_mismatch", "~items"),
+				("@erase(&~items)", "invalid_reference_argument", "&~items"),
+				("~items.data[][] = 3", "readonly_store", "~items.data[][]"),
+				("@legacy(%ip)", "argument_type_mismatch", "%ip"),
+				("@legacy(%p)", "argument_type_mismatch", "%p"),
+				("&ref ~alias: ptr = %ip", "storage_type_mismatch", "%ip"),
+				("&ref ~alias: i32 = %opaque", "readonly_reference", "%opaque"),
+				("&in ~alias = %p\n  ~alias = 2", "readonly_store", "~alias"),
+				("%q = &~b.n\n  @change(%q)", "invalid_reference_argument", "%q"),
+				("~q: &typeof(&~b.n) = %p\n  ~q[] = 1", "readonly_store", "~q[]"),
+				("~q = @identity(%p)\n  ~q[] = 1", "readonly_store", "~q[]"),
+				('~q = &z"x"\n  ~q[] = 2', "readonly_store", "~q[]"),
+				('~q = &embed z"data"\n  @legacy(~q)', "argument_type_mismatch", "~q"),
+				('~s: %Text = &s"x"\n  ~s.data[] = 2', "readonly_store", "~s.data[]"),
+				('@byte(&z"x")', "invalid_reference_argument", '&z"x"'),
+				('&ref ~x: i8 = &z"x"', "readonly_reference", '&z"x"'),
+				('@bytes(@identity(&z"x"))', "argument_type_mismatch", '&z"x"')):
+			# Check direct and inferred values through both ordinary and erased calls.
+			error = reject(head + "  " + statement + "\n  &ret\n}\n", code, location)
+			if statement == "@unsafe(%pp)" and "ptr(ptr(&in i32))" not in error["message"]:
+				# A mismatch between two opaque LLVM pointers needs the source qualification.
+				sys.exit(f"native_input_access: ambiguous error {error}")
+		for left, right in (("&in i32", "&ref i32"), ("ptr(&in i32)", "ptr(i32)")):
+			# ABI-equivalent declarations cannot disagree about write access.
+			reject(f"declare void @f({left})\ndeclare void @f({right})\n", "conflicting_function_signatures")
+		reject("declare void @f(ptr(&in &in i32))\n", "invalid_input_type", "&in")
+		reject("&generic T\ndefine void @f(&in T ~a, &in T ~b) {\n  ~a = ~b\n  &ret\n}\n", "readonly_store", "~a")
+
+
 def native_receivers():
 	"""Compare direct and borrowed collection calls and locate rejected receivers."""
 	driver = build / "xllc"
@@ -7087,7 +7192,7 @@ def main():
 			constants, constants_errors, native_cli, native_c_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_index, native_include, native_module,
 			native_types, native_functions, native_resolve, native_inspect, native_inspect_json, native_expand,
-			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_indirect, native_receivers, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
+			native_expand_module, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_indirect, native_receivers, native_input_access, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
 			native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:

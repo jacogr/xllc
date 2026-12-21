@@ -13,7 +13,7 @@
 &include "type.xlls"
 
 ; Expected can point into this very record. Never move a populated parameter.
-&enum Parameter { Ordinary, Mutable, Reference, Unpack }
+&enum Parameter { Ordinary, Mutable, Reference, Unpack, Input }
 ; Passing follows the declared template even for a concrete instantiation.
 &enum Passing { Direct, Reference, Indirect }
 %Parameter = &type {
@@ -216,8 +216,10 @@ define internal i1 @function.interface(&ref %Type.Parser ~parser, &ref %Paramete
 	&if and i1 &(icmp eq i32 ~arg.mode, &Parameter.Unpack), &(icmp ne i32 ~actual.kind, &Type.Named) {
 		&ret @diagnostics.error(~parser.diagnostics, ~arg.typ.span, &s"invalid_unpack_type", &s"expected named unpack type", &s"use &unpack %Type %name")
 	}
-	; All by-value modes borrow the final inline descriptor, including pending types.
-	&if icmp ne i32 ~arg.mode, &Parameter.Reference {
+	; A shallow input protects the borrowed object, leaving its type unchanged.
+	%input = icmp eq i32 ~arg.mode, &Parameter.Input
+	; Both borrow modes use the original address.
+	&if and i1 &(xor i1 %input, true), &(icmp ne i32 ~arg.mode, &Parameter.Reference) {
 		~arg.passing = &Passing.Direct
 		~arg.abi = ~arg.typ.llvm
 		; Bare values arrive in independent caller-owned snapshot storage.
@@ -230,7 +232,7 @@ define internal i1 @function.interface(&ref %Type.Parser ~parser, &ref %Paramete
 	}
 	~arg.passing = &Passing.Reference
 	~arg.abi = &s"ptr"
-	~arg.expected = @type.address(~parser.arena, &~actual, ~arg.typ.span)
+	~arg.expected = @type.address(~parser.arena, &~actual, ~arg.typ.span, %input)
 	&ret icmp ne ptr ~arg.expected, null
 }
 
@@ -273,10 +275,11 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 	; Nested aggregates and annotations each count as one balanced group.
 	&try @type.parts(&~parser, %span, &~parts)
 	%first = @span.bytes(~parser.sources, ~parts.first[0])
-	%ref = @str.equal(%first, &s"&ref")
+	%input = @str.equal(%first, &s"&in")
+	%ref = or i1 %input, &(@str.equal(%first, &s"&ref"))
 	; A reference binds directly to caller storage.
 	&if %ref {
-		~arg.mode = &Parameter.Reference
+		~arg.mode = select i1 %input, i32 &Parameter.Input, i32 &Parameter.Reference
 	} &elif @str.equal(%first, &s"&unpack") {
 		; Unpacking retains the incoming aggregate.
 		~arg.mode = &Parameter.Unpack
@@ -366,7 +369,7 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 			&ret @diagnostics.error(~parser.diagnostics, %span, &s"missing_parameter_binding", &s"missing parameter binding", &s"name the reference or unpacked value")
 		}
 	} &else {
-		; A reference binds mutable storage and an unpack retains an SSA value.
+		; References bind storage and an unpack retains an SSA value.
 		%storage = icmp eq i8 ~arg.name.data[0], '~'
 		; Neither directive can silently change the namespace of its binding.
 		&if and i1 %storage, %unpack {
@@ -374,6 +377,10 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 		}
 		; Storage names use the mutable sigil even for direct bindings.
 		&if and i1 %ref, &(xor i1 %storage, true) {
+			; The storage sigil identifies an address even when writes are forbidden.
+			&if %input {
+				&ret @diagnostics.error(~parser.diagnostics, ~arg.name_span, &s"invalid_reference_binding", &s"expected input reference binding", &s"use ~name")
+			}
 			&ret @diagnostics.error(~parser.diagnostics, ~arg.name_span, &s"invalid_reference_binding", &s"expected mutable reference binding", &s"use ~name")
 		}
 	}
@@ -466,6 +473,8 @@ define internal i1 @function.collect(&ref %Type.Parser ~parser, &ref %Function ~
 define internal %Str @parameter.mode(i32 %mode) {
 	; Mutable copies receive an incoming value.
 	&if icmp eq i32 %mode, &Parameter.Mutable { &ret &s"mutable" }
+	; Inspection distinguishes input access despite an identical pointer ABI.
+	&if icmp eq i32 %mode, &Parameter.Input { &ret &s"&in" }
 	; Direct references retain their object or view annotation.
 	&if icmp eq i32 %mode, &Parameter.Reference { &ret &s"&ref" }
 	; Unpacking preserves the by-value aggregate.

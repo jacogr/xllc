@@ -94,6 +94,7 @@ define private i1 @receiver.split(&ref %FunctionEmitter ~work, &ref %Type.Parts 
 		; No address is captured until argument emission.
 		&try @storage.resolve(&~work, ~path.span, zeroinitializer, &~object, false)
 		~receiver.actual = ~object.type
+		~receiver.readonly = ~object.readonly
 	} &else {
 		~value: %Value = zeroinitializer
 		; Look up the complete SSA name, including any earlier dots.
@@ -141,7 +142,7 @@ define internal i1 @receiver.select(&ref %FunctionEmitter ~work, &ref %Type.Part
 	}
 	&ref ~param: %Parameter = ~call.fn[].args
 	&ref ~formal: %Type = @type.canonical(&~param.typ)
-	%reference = icmp eq i32 ~param.mode, &Parameter.Reference
+	%reference = icmp eq i32 ~param.passing, &Passing.Reference
 	%pointer = icmp eq i32 ~receiver.actual[].kind, &Type.Pointer
 	~required: ptr(%Type) = &~formal
 	; Only a value pointer formal consumes a pointer as its own value.
@@ -160,13 +161,13 @@ define internal i1 @receiver.select(&ref %FunctionEmitter ~work, &ref %Type.Part
 		&ret @resolve.conflict(~work.inputs.diagnostics, ~receiver.site, ~param.span, &s"incompatible_receiver", &s"receiver does not match the first parameter", &s"dereference a pointer explicitly with [] or use a direct call with the required operand")
 	}
 	~receiver.borrow = and i1 %reference, &(xor i1 %pointer, true)
-	; Borrow only existing writable storage. An SSA aggregate cannot be spilled.
+	; Borrow only existing storage, preserving access. An SSA aggregate cannot be spilled.
 	&if ~receiver.borrow {
-		; A reference must update the original object.
+		; Both borrow modes require the original object.
 		&if !~storage {
-			&ret @resolve.conflict(~work.inputs.diagnostics, ~receiver.site, ~param.span, &s"receiver_requires_storage", &s"reference receiver requires writable storage", &s"use a mutable binding or a typed pointer to the object")
+			&ret @resolve.conflict(~work.inputs.diagnostics, ~receiver.site, ~param.span, &s"receiver_requires_storage", &s"reference receiver requires addressable storage", &s"use a mutable binding or a typed pointer to the object")
 		}
-		~receiver.actual = @type.address(&~work.arena, ~receiver.actual, ~receiver.site)
+		~receiver.actual = @type.address(&~work.arena, ~receiver.actual, ~receiver.site, ~receiver.readonly)
 		&ret icmp ne ptr ~receiver.actual, null
 	}
 	&ret true

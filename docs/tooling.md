@@ -122,7 +122,7 @@ Text inspection appends the same registrations after the declaration list. Each 
 | `type` | Managed types have ordered `fields`, each with `name`, `name_range`, `range` and `type`. Native types have `native: true` and omit fields. When present, `rhs` and `rhs_range` select the layout after `type`, including internal trivia. |
 | `alias` | `target` records the written type and its nested arguments. The `llvm` spelling, when different, reflects the resolved target. |
 | `global` | Known assignments include `storage` (`global`, `constant`, `alias` or `ifunc`), effective `linkage` and boolean `definition`. Unknown prefixes omit these properties. |
-| `function` | Effective `linkage`, boolean `definition` and `variadic`, a `return` type and ordered fixed `parameters`. Each parameter has `range`, `mode` (`ordinary`, `mutable`, `&ref` or `&unpack`) and `type`. Named parameters add `name` and `name_range`. A distinct passing type adds `abi`, for example `ptr` for a reference view. |
+| `function` | Effective `linkage`, boolean `definition` and `variadic`, a `return` type and ordered fixed `parameters`. Each parameter has `range`, `mode` (`ordinary`, `mutable`, `&ref`, `&in` or `&unpack`) and `type`. Named parameters add `name` and `name_range`. A distinct passing type adds `abi`, for example `ptr` for a reference view. |
 
 Generic functions, managed types and aliases add an ordered `generics` array. Each entry has a `name` and a `range` selecting the binder in the preceding `&generic` directive. The declaration range still starts at the declaration itself. Inspection compares corresponding binders by position. The inventory keeps the declared result and source parameters. Expansion adds the [hidden ABI operands](extensions.md#uniform-calling-convention). Native [direct calls](language.md#functions-and-direct-calls) supply these operands from explicit type lists or known argument annotations.
 
@@ -132,7 +132,7 @@ Each descriptor has a `kind` and `range`. The `spelling` preserves the occurrenc
 
 - `variable` identifies a use of a declaration-local parameter by its spelling and has no standalone LLVM type.
 - `native` retains a primitive or opaque inline spelling.
-- `pointer` adds `element` only for an annotated pointee.
+- `pointer` adds `element` only for an annotated pointee. Each protected pointer layer adds `readonly: true`, including opaque `ptr(&in)`.
 - `array` has an `element`, resolved decimal string `count` and original `count_range`, which may select a symbolic count.
 - `view` describes an unbounded reference with an `element` and no count.
 - `aggregate` retains the inline spelling. Structures have ordered `members` of type descriptors. Packed structures wrap the inner structure as `element`. Vectors have an `element`, `count` and `count_range`.

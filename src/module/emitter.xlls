@@ -19,7 +19,7 @@
 %Replacements = &type { data: ptr(%Replacement), len: i64, cap: i64 }
 
 ; Receiver discovery records only the path and its normalized first-argument type.
-%Receiver = &type { site: %Span, operation: %Span, actual: ptr(%Type), borrow: i1 }
+%Receiver = &type { site: %Span, operation: %Span, actual: ptr(%Type), readonly: i1, borrow: i1 }
 
 ; Only complete decisions can be materialized. Other states describe the
 ; evidence a generic result can offer its parent in this statement.

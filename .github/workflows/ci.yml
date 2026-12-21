@@ -49,6 +49,7 @@ jobs:
       - run: make test TEST=native_assets
       - run: make test TEST=native_named_bytes
       - run: make test TEST=native_byte_lengths
+      - run: make test TEST=native_input_access
       - run: make test TEST=native_driver
       - run: make test TEST=native_workspace
       - run: make test TEST=native_optimized

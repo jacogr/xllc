@@ -84,7 +84,7 @@ define private i1 @query.read(&ref %FunctionEmitter ~work, %Span %range, i1 %typ
 		~out = ~object.type
 		; An explicit address adds one level with the selected pointee annotation.
 		&if %address {
-			~out = @type.address(&~work.arena, ~out, ~parts.span)
+			~out = @type.address(&~work.arena, ~out, ~parts.span, ~object.readonly)
 			&ret icmp ne ptr ~out, null
 		}
 		&ret true
@@ -99,7 +99,7 @@ define private i1 @query.read(&ref %FunctionEmitter ~work, %Span %range, i1 %typ
 		&if icmp ne i64 ~work.inputs.files[].embeds.data[%id].site.end, ~parts.span.end {
 			&ret @emit.unsupported(~parser.diagnostics, ~parts.span)
 		}
-		&ret @default.resolve(&~work, ~parts.first[0], %word, %expected, &~out)
+		&ret @default.resolve(&~work, ~parts.first[0], %word, %expected, false, &~out)
 	}
 	; Check literal spelling without reserving any backing storage.
 	&if or i1 %single, &(@literal.floating(@span.bytes(~parser.sources, ~parts.span))) {
@@ -119,7 +119,7 @@ define private i1 @query.read(&ref %FunctionEmitter ~work, %Span %range, i1 %typ
 		}
 		~out = null
 		; Reuse literal widths, named constants and pointer annotations.
-		&try @default.resolve(&~work, ~parts.span, %token, %expected, &~out)
+		&try @default.resolve(&~work, ~parts.span, %token, %expected, false, &~out)
 		; Check an integer literal against its default or explicit index width.
 		&if icmp ne ptr ~out, null {
 			; The range check needs a named integer's decimal value.

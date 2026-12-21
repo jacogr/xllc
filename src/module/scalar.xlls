@@ -32,7 +32,7 @@
 ; Keep only the boundaries needed to distinguish a destination from an operand.
 %Statement = &type {
 	span: %Span, first: %Span, second: %Span, equal: %Span, rhs: %Span,
-	extended: i1, typed_rhs: i1, mixed: %Span, tail: i1, returns: i1, unpack: i1, reference: i1, standalone: i1, structured: i1, alias: i1, terminates: i1
+	extended: i1, typed_rhs: i1, mixed: %Span, tail: i1, returns: i1, unpack: i1, reference: i1, readonly: i1, standalone: i1, structured: i1, alias: i1, terminates: i1
 }
 
 ; An annotated SSA operand carries its real type. A bare forward use supplies
@@ -93,9 +93,15 @@ define internal i1 @value.materialize(&ref %FunctionEmitter ~work, %Span %expr, 
 
 ; Calls and returns supply literal context but retain their own mismatch diagnostics.
 define internal i1 @value.context(&ref %FunctionEmitter ~work, %Span %expr, ptr(%Type) %expected, %Str %dest, &ref %Value ~out) {
+	&ret @value.constrained(&~work, %expr, %expected, %dest, true, &~out)
+}
+
+; Borrowed and generic argument contexts cannot relax a literal's access,
+; even through an explicit operand annotation.
+define internal i1 @value.constrained(&ref %FunctionEmitter ~work, %Span %expr, ptr(%Type) %expected, %Str %dest, i1 %legacy, &ref %Value ~out) {
 	; Account for this expression until its entire expansion finishes.
 	&try @value.enter(&~work, %expr)
-	%ok = @value.expand(&~work, %expr, %expected, %dest, &~out)
+	%ok = @value.expand(&~work, %expr, %expected, %dest, %legacy, &~out)
 	~work.depth = sub i64 ~work.depth, 1
 	&ret %ok
 }
@@ -118,7 +124,7 @@ define private i1 @value.instruction(&ref %FunctionEmitter ~work, %Span %range, 
 
 ; Resolve a direct operand, a storage use or an instruction result. The expected
 ; type constrains known operands without supplying a type for native opcodes.
-define private i1 @value.expand(&ref %FunctionEmitter ~work, %Span %expr, ptr(%Type) %expected, %Str %dest, &ref %Value ~out) {
+define private i1 @value.expand(&ref %FunctionEmitter ~work, %Span %expr, ptr(%Type) %expected, %Str %dest, i1 %legacy, &ref %Value ~out) {
 	~out = zeroinitializer
 	~parser: %Type.Parser = zeroinitializer
 	~parser.sources = ~work.inputs.sources
@@ -138,7 +144,9 @@ define private i1 @value.expand(&ref %FunctionEmitter ~work, %Span %expr, ptr(%T
 	&if icmp ne ptr ~annotation, null {
 		%before = ~work.body.bytes.len
 		; Compare against any known source type before asserting the result.
-		&try @value.materialize(&~work, ~operand, ~annotation, %dest, &~out)
+		&try @value.constrained(&~work, ~operand, ~annotation, %dest, %legacy, &~out)
+		; A type prefix cannot grant additional access to a known value.
+		&try @value.check(&~work, ~operand, ~annotation, ~out.type)
 		&unpack %dest
 		; An operand annotation cannot synthesize an SSA alias for a constant.
 		&if icmp ne i64 %dest.len, 0 {
@@ -158,7 +166,7 @@ define private i1 @value.expand(&ref %FunctionEmitter ~work, %Span %expr, ptr(%T
 	; Embedded assets alone can span multiple literal units.
 	&if and i1 &(icmp ne i64 ~parts.len, 1), &(xor i1 &(@str.equal(%first, &s"&embed")), true) { &ret true }
 	; Select a width before checking the lowered decimal, including named bytes.
-	&try @default.resolve(&~work, %expr, %first, %expected, &~out.type)
+	&try @default.resolve(&~work, %expr, %first, %expected, %legacy, &~out.type)
 	; Context-only values and native operands can still have no known type.
 	&if icmp eq ptr ~out.type, null { &ret true }
 	&ret @default.check(&~work, %expr, ~out.type, ~out.value)
@@ -271,6 +279,16 @@ define private i1 @value.emit(&ref %FunctionEmitter ~work, &ref %Type.Parser ~pa
 			&try ~ok
 			&ret @emitter.retain(&~work, &~out.value)
 		}
+		; A literal null has no writable slot whose contents could be replaced.
+		; Let the destination supply even a deeply qualified pointer shape.
+		&if and i1 &(icmp ne ptr %expected, null), &(@str.equal(%word, &s"null")) {
+			; Other destinations retain the ordinary pointer mismatch diagnostic.
+			&if icmp eq i32 %expected[].kind, &Type.Pointer {
+				~out.type = %expected
+				~out.value = %word
+				&ret true
+			}
+		}
 		; Single operands flow to the final store without an artificial alias.
 		&try @value.direct(&~work, %expr, %word, &~out)
 	} &elif and i1 &(icmp eq i64 ~parts.len, 2), &(@str.equal(%word, &s"c")) {
@@ -357,12 +375,12 @@ define private i1 @scalar.reference(&ref %FunctionEmitter ~work, &ref %Statement
 	~context: ptr(%Type) = null
 	; An explicit object supplies pointer context without forbidding reinterpretation.
 	&if icmp ne ptr ~target.type, null {
-		~context = @type.address(&~work.arena, ~target.type, ~stmt.first)
+		~context = @type.address(&~work.arena, ~target.type, ~stmt.first, ~stmt.readonly)
 		; Retain the pointer shape while resolving the initializer.
 		&try icmp ne ptr ~context, null
 	}
 	; Capture the address once, before the binding can be found by name.
-	&try @value.context(&~work, ~stmt.rhs, ~context, zeroinitializer, &~address)
+	&try @value.constrained(&~work, ~stmt.rhs, ~context, zeroinitializer, false, &~address)
 	; Only a known typed pointer determines a single inferred object.
 	&if icmp eq ptr ~target.type, null {
 		; Untyped native results and opaque pointers cannot establish a pointee.
@@ -390,6 +408,22 @@ define private i1 @scalar.reference(&ref %FunctionEmitter ~work, &ref %Statement
 	; Never create addressable storage from a known non-pointer.
 	&if ~invalid {
 		&ret @diagnostics.error(~work.inputs.diagnostics, ~stmt.rhs, &s"invalid_reference_address", &s"expected a pointer for a local reference", &s"use a pointer value or take the address of storage with &")
+	}
+	~target.readonly = ~stmt.readonly
+	; Explicit reinterpretation cannot recover writes or hide nested protection.
+	&if icmp ne ptr ~address.type, null {
+		; Access through the captured pointer limits the new binding.
+		&if and i1 ~address.type[].readonly, &(xor i1 ~stmt.readonly, true) {
+			&ret @diagnostics.error(~work.inputs.diagnostics, ~stmt.rhs, &s"readonly_reference", &s"cannot borrow protected storage for writing", &s"use &in for a read-only reference")
+		}
+		; Preserve legacy casts only when neither side carries nested restrictions.
+		&if icmp ne ptr ~context, null {
+			; A reinterpretation may otherwise replace a protected pointer slot.
+			&if or i1 &(@type.protected_children(~context)), &(@type.protected_children(~address.type)) {
+				; Directional matching permits weakening only across an input layer.
+				&try @value.check(&~work, ~stmt.rhs, ~context, ~address.type)
+			}
+		}
 	}
 	~target.address = ~address.value
 	&ret @bindings.add(&~work.bindings, ~work.inputs.diagnostics, %name, ~target, ~stmt.first)
@@ -454,6 +488,14 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 		~lhs.end = ~stmt.equal.start
 		; Capture an existing destination before touching any RHS operand.
 		&try @storage.resolve(&~work, ~lhs, zeroinitializer, &~target, true)
+		; Reject protected stores before either concrete or erased assignment.
+		&if ~target.readonly {
+			~parser: %Type.Parser = @type.init(~work.inputs.sources, ~work.inputs.diagnostics, &~work.arena)
+			~path: %Type.Parts
+			; Exclude whitespace between the final path token and the equals sign.
+			&try @type.parts(&~parser, ~lhs, &~path)
+			&ret @diagnostics.error(~work.inputs.diagnostics, ~path.span, &s"readonly_store", &s"cannot write through a read-only path", &s"use a writable pointer or &ref parameter, or modify a local copy")
+		}
 		; A view supplies an element address but no whole-object store type.
 		&if icmp eq i32 ~target.type[].kind, &Type.View {
 			&ret @diagnostics.error(~work.inputs.diagnostics, ~stmt.first, &s"invalid_view_access", &s"cannot store an entire view", &s"select an element")
@@ -799,7 +841,9 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 				~stmt.terminates = true
 			}
 			; The directive starts a declaration even with a malformed binding.
-			&if @str.equal(~previous, &s"&ref") {
+			~stmt.readonly = @str.equal(~previous, &s"&in")
+			; The two borrow modes share the local binding grammar.
+			&if or i1 ~stmt.readonly, &(@str.equal(~previous, &s"&ref")) {
 				~stmt.reference = true
 				~stmt.extended = true
 			}

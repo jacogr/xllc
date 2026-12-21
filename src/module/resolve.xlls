@@ -309,6 +309,8 @@ define internal i1 @resolve.same(&ref %Function ~left, &ref %Function ~right) {
 	&while icmp ult i64 ~i, ~left.count {
 		; A borrowed address must never substitute for an independent snapshot.
 		&try icmp eq i32 ~left.args[~i].passing, ~right.args[~i].passing
+		; Borrow permissions must agree even though both modes lower to ptr.
+		&try icmp eq i1 &(icmp eq i32 ~left.args[~i].mode, &Parameter.Input), &(icmp eq i32 ~right.args[~i].mode, &Parameter.Input)
 		; Assignment compatibility would incorrectly relax nested annotations.
 		&try @type.match(&~left.args[~i].typ, &~right.args[~i].typ, ~left.generics, ~right.generics)
 		~i = add i64 ~i, 1

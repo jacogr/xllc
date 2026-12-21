@@ -45,7 +45,7 @@ define internal i1 @generic.owns(ptr(%Generics) ~scope, &ref %Generic ~variable)
 ; A zero-length llvm slice means pending or not a standalone value type.
 &enum Type { Unknown, Native, Pointer, Array, View, Named, Aggregate, Packed, Vector, Variable, Substitution }
 %Type = &type {
-	kind: i32, has_variables: i1, partial: i1, variable: ptr(%Generic), scalable: i1, span: %Span, llvm: %Str, identity: ptr(%TypeDef), canonical: ptr(%Type),
+	kind: i32, readonly: i1, has_variables: i1, partial: i1, variable: ptr(%Generic), scalable: i1, span: %Span, llvm: %Str, identity: ptr(%TypeDef), canonical: ptr(%Type),
 	children: ptr(%Type), len: i64, sequence: ptr(%TypeSequence)
 }
 
@@ -64,12 +64,13 @@ define internal ptr(%Type) @type.canonical(&ref %Type ~typ) {
 
 ; Reference parameters and storage addresses borrow the same stable object
 ; occurrence. Only the synthesized pointer needs a new arena slot.
-define internal ptr(%Type) @type.address(&ref %Arena ~arena, &ref %Type ~object, %Span %site) {
+define internal ptr(%Type) @type.address(&ref %Arena ~arena, &ref %Type ~object, %Span %site, i1 %readonly) {
 	~out: ptr(%Type) = @arena.alloc(&~arena, 1, &sizeof(%Type))
 	; Never publish a partial pointer after allocation failure.
 	&if icmp eq ptr ~out, null { &ret null }
 	~out[] = zeroinitializer
 	~out[].kind = &Type.Pointer
+	~out[].readonly = %readonly
 	~out[].span = %site
 	~out[].llvm = &s"ptr"
 	~out[].len = 1
@@ -451,6 +452,10 @@ define internal i1 @type.parse(&ref %Type.Parser ~parser, %Span %range, i1 %refe
 	&if or i1 &(@str.equal(%first, &s"!")), &(@str.equal(%first, &s"?")) {
 		&ret @diagnostics.error(~parser.diagnostics, ~parts.first[0], &s"invalid_result_marker", &s"status marker outside a function result", &s"remove the marker or place it before the function result")
 	}
+	; Only a parameter, local borrow or immediate pointer layer consumes &in.
+	&if @str.equal(%first, &s"&in") {
+		&ret @diagnostics.error(~parser.diagnostics, ~parts.first[0], &s"invalid_input_type", &s"misplaced access qualifier", &s"use ptr(&in T) or apply &in to the binding")
+	}
 	; Erasing a pointer annotation must never silently discard a value request.
 	&if @str.equal(%first, &s"&typed") {
 		&ret @diagnostics.error(~parser.diagnostics, ~parts.first[0], &s"invalid_typed_placement", &s"typed operand in a type position", &s"use &typeof(value) for its type inside a function or write the type explicitly")
@@ -499,7 +504,24 @@ define internal i1 @type.parse(&ref %Type.Parser ~parser, %Span %range, i1 %refe
 				~out.llvm = &s"ptr"
 				%outer = ~parser.managed
 				~parser.managed = true
-				%parsed = @type.child(&~parser, &~out, @type.interior(~parts.first[1]))
+				~inner: %Span = @type.interior(~parts.first[1])
+				~element: %Type.Parts
+				; The qualifier applies only to this pointer, never to its child.
+				&try @type.parts(&~parser, ~inner, &~element)
+				; Empty annotations retain the ordinary missing-type diagnostic.
+				&if icmp ne i64 ~element.len, 0 {
+					~out.readonly = @str.equal(@span.bytes(~parser.sources, ~element.first[0]), &s"&in")
+					; A standalone qualifier is a protected opaque pointer.
+					&if ~out.readonly {
+						~inner.start = ~element.first[0].end
+						; No child means no evidence for inference.
+						&if icmp eq i64 ~element.len, 1 {
+							~parser.managed = %outer
+							&ret true
+						}
+					}
+				}
+				%parsed = @type.child(&~parser, &~out, ~inner)
 				~parser.managed = %outer
 				&ret %parsed
 			}
@@ -617,7 +639,7 @@ define internal void @type.capture(&ref %TypeArgument ~arg, &ref %Type ~actual, 
 }
 
 ; One structural walk handles exact types, paired interfaces and argument evidence.
-define private i1 @type.walk(&ref %Type ~left, &ref %Type ~right, ptr(%Generics) ~a, ptr(%Generics) ~b, ptr(%TypeArgument) ~args, %Span %origin, i1 %provisional) {
+define private i1 @type.walk(&ref %Type ~left, &ref %Type ~right, ptr(%Generics) ~a, ptr(%Generics) ~b, ptr(%TypeArgument) ~args, %Span %origin, i1 %provisional, i1 %weaken) {
 	; An unresolved projected leaf contributes nothing, even inside a constructor.
 	&if and i1 ~right.partial, &(icmp eq i32 ~right.kind, &Type.Unknown) { &ret true }
 	; Capture before comparing constructors so a variable can bind any subtree.
@@ -660,10 +682,22 @@ define private i1 @type.walk(&ref %Type ~left, &ref %Type ~right, ptr(%Generics)
 	; A nested opaque pointer has no child and cannot match an annotated one.
 	&try icmp eq i64 ~left.len, ~right.len
 	~i: i64 = 0
+	; Only a read-only pointer can safely weaken its child. Named applications
+	; remain invariant, including when nested below a protected slot.
+	~nested: i1 = false
+	; Exact interface comparison cannot change any permission.
+	&if icmp eq i32 ~left.kind, &Type.Pointer {
+		; Converting writable access to protected access is directional.
+		&if icmp ne i1 ~left.readonly, ~right.readonly {
+			; Never permit strengthening or replacing a writable child.
+			&try and i1 %weaken, ~left.readonly
+		}
+		~nested = and i1 %weaken, ~left.readonly
+	}
 	; Member comparison never relaxes the opaque pointer rule.
 	&while icmp ult i64 ~i, ~left.len {
 		; Preserve hidden annotations even if LLVM prints the same aggregate.
-		&try @type.walk(&~left.children[~i], &~right.children[~i], ~a, ~b, ~args, %origin, %provisional)
+		&try @type.walk(&~left.children[~i], &~right.children[~i], ~a, ~b, ~args, %origin, %provisional, ~nested)
 		~i = add i64 ~i, 1
 	}
 	&ret true
@@ -671,7 +705,7 @@ define private i1 @type.walk(&ref %Type ~left, &ref %Type ~right, ptr(%Generics)
 
 ; Interface comparison can rename binders but cannot collect evidence.
 define internal i1 @type.match(&ref %Type ~left, &ref %Type ~right, ptr(%Generics) ~a, ptr(%Generics) ~b) {
-	&ret @type.walk(@type.canonical(&~left), @type.canonical(&~right), ~a, ~b, null, zeroinitializer, false)
+	&ret @type.walk(@type.canonical(&~left), @type.canonical(&~right), ~a, ~b, null, zeroinitializer, false, false)
 }
 
 ; Exact comparison has no declaration correspondence.
@@ -734,6 +768,21 @@ define internal i1 @type.scalar(&unpack %Str %word) {
 	&ret @str.equal(%word, &s"ppc_fp128")
 }
 
+; Erasure must not hide a protected pointer in any slot or type argument.
+define internal i1 @type.protected_children(&ref %Type ~typ) {
+	~i: i64 = 0
+	; The finite annotation tree excludes recursive named field definitions.
+	&while icmp ult i64 ~i, ~typ.len {
+		&ref ~child: %Type = &~typ.children[~i]
+		; This layer alone suffices to make erasure unsafe.
+		&if ~child.readonly { &ret true }
+		; Preserve qualifications under nested applications and aggregates too.
+		&if @type.protected_children(&~child) { &ret true }
+		~i = add i64 ~i, 1
+	}
+	&ret false
+}
+
 ; A bare named destination can forget an application of this exact constructor.
 define private i1 @type.base(&ref %Type ~left, &ref %Type ~right) {
 	; Never erase another pointer layer or an aggregate member.
@@ -754,15 +803,21 @@ define internal i1 @type.accept(&ref %Type ~left, &ref %Type ~right, ptr(%Generi
 	%pointers = and i1 &(icmp eq i32 ~left.kind, &Type.Pointer), &(icmp eq i32 ~right.kind, &Type.Pointer)
 	; Never permit an opaque pointer to match a known non-pointer.
 	&if %pointers {
-		; Either side may provide the missing outer annotation.
-		&if or i1 &(icmp eq i64 ~left.len, 0), &(icmp eq i64 ~right.len, 0) { &ret true }
+		; An opaque boundary may refine shape but cannot recover write access.
+		&if and i1 ~right.readonly, &(xor i1 ~left.readonly, true) { &ret false }
+		; Erasing a pointee must preserve every protected slot beneath it.
+		&if icmp eq i64 ~left.len, 0 { &ret xor i1 &(@type.protected_children(&~right)), true }
+		; A writable opaque slot must not be used to install protected pointers.
+		&if icmp eq i64 ~right.len, 0 {
+			&ret or i1 ~left.readonly, &(xor i1 &(@type.protected_children(&~left)), true)
+		}
 		; Exactly one direct pointer or reference may reach the bare base.
-		&if @type.base(~left.children, ~right.children) { &ret true }
+		&if @type.base(~left.children, ~right.children) { &ret xor i1 &(@type.protected_children(~right.children)), true }
 	} &elif @type.base(&~left, &~right) {
-		; By-value erasure leaves the original caller annotation intact.
-		&ret true
+		; Even a copied bare header can expose shared collection storage.
+		&ret xor i1 &(@type.protected_children(&~right)), true
 	}
-	&ret @type.walk(&~left, &~right, ~scope, null, ~args, %origin, %provisional)
+	&ret @type.walk(&~left, &~right, ~scope, null, ~args, %origin, %provisional, true)
 }
 
 ; Ordinary assignment and final validation never change selected bindings.
