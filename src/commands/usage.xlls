@@ -1,0 +1,21 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../context.xlls"
+&include "../diagnostics/diagnostic.xlls"
+&include "../lib/str.xlls"
+
+&const Status.Success = 0
+&const Status.Failure = 1
+&const Status.Usage = 2
+
+; Explain invalid invocations without mixing diagnostics into piped output.
+define internal i32 @cli.usage(&ref %Context ~ctx, %Str %code, %Str %reason) {
+	~item: %Diagnostic = zeroinitializer
+	~item/unlocated = true
+	~item/code = %code
+	~item/message = %reason
+	~item/help = &s"Usage: xllc inspect input.xlls [--usage] [--json] | expand input.xlls [-o output.ll] | build input.xlls [-o PATH] [--emit=KIND] [-OLEVEL] [--verbose] [--save-temps] [--depfile PATH] | check input.xlls [--json] | --help | --version (source commands accept --stats and --report PATH)"
+	@diagnostics.add(&~ctx/diagnostics, &~item)
+	&ret &Status.Usage
+}
