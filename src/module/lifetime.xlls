@@ -7,31 +7,21 @@
 &include "emitter.xlls"
 &include "storage.xlls"
 &include "type.xlls"
+&include "origins.xlls"
 
-; A pointer slot may have multiple local reference names.
-define internal i1 @lifetime.borrowed(&ref %FunctionEmitter ~work, %Str %address) {
-	~i: i64 = 0
-	; Reuse provenance only for an identical captured address.
-	&while icmp ult i64 ~i, ~work.bindings.len {
-		&ref ~binding: %Binding = &~work.bindings.data[~i]
-		; A restriction from any active name applies to the whole slot.
-		&if and i1 ~binding.borrowed, &(@str.equal(~binding.storage.address, %address)) { &ret true }
-		~i = add i64 ~i, 1
+; A repeated body may reach an earlier lifetime operation with a new pointer.
+define internal i1 @lifetime.backedge(&ref %FunctionEmitter ~work, ptr(%LifetimeUse) %mark, %Span %edge) {
+	~use: ptr(%LifetimeUse) = ~work.checks
+	; Include nested loops even when their own body ran only once.
+	&while icmp ne ptr ~use, %mark {
+		~cell: ptr(%Origin) = @origin.root(~use[].cell)
+		; An assignment on a repeating edge may have introduced a managed target.
+		&if ~cell[].borrowed {
+			&ret @flow.error(&~work, ~use[].site, %edge, &s"loop repeats here", &s"managed_lifetime", &s"another iteration can reach borrowed storage", &s"keep the backing pointer independent of borrowed and tracked objects")
+		}
+		~use = ~use[].next
 	}
-	&ret false
-}
-
-; Keep every name of a pointer slot protected after storing a known borrow.
-define internal void @lifetime.mark(&ref %FunctionEmitter ~work, %Str %address) {
-	~i: i64 = 0
-	; An assignment on one branch can reach a later lifetime assertion.
-	&while icmp ult i64 ~i, ~work.bindings.len {
-		&ref ~binding: %Binding = &~work.bindings.data[~i]
-		; A reference and its original pointer have the same physical address.
-		&if @str.equal(~binding.storage.address, %address) { ~binding.borrowed = true }
-		~i = add i64 ~i, 1
-	}
-	ret void
+	&ret true
 }
 
 ; A lifetime assertion needs an explicit final pointer step. Reject non-path
@@ -72,8 +62,18 @@ define internal i1 @lifetime.check(&ref %FunctionEmitter ~work, %Span %site, &re
 		&ret @diagnostics.error(~work.inputs.diagnostics, %site, &s"readonly_lifetime", &s"lifetime operation requires writable storage", &s"use a pointer to a writable backing slot")
 	}
 	; Inline arrays, views and addresses of managed objects retain their lifetime.
-	&if !~slot.external {
+	&if or i1 ~slot.managed, &(xor i1 ~slot.external, true) {
 		&ret @diagnostics.error(~work.inputs.diagnostics, %site, &s"managed_lifetime", &s"slot has no independent external lifetime", &s"use a pointer to externally managed storage or move a whole local owner")
+	}
+	; Retain the pointer cell until all enclosing backedges are known.
+	&if ~work.repeating {
+		~use: ptr(%LifetimeUse) = @arena.alloc(&~work.arena, 1, &sizeof(%LifetimeUse))
+		; The binding table is restored before fallthrough validation.
+		&try icmp ne ptr ~use, null
+		~use[].cell = ~slot.base
+		~use[].site = %site
+		~use[].next = ~work.checks
+		~work.checks = ~use
 	}
 	&ret true
 }
@@ -110,5 +110,6 @@ define internal i1 @lifetime.value(&ref %FunctionEmitter ~work, %Span %site, ptr
 	; Validate the source before reading its bytes.
 	&try @lifetime.extract(&~work, %site, %expected, &~source)
 	~value = zeroinitializer
+	~value.origin = ~source.origin
 	&ret @storage.finish(&~work, &~source, %site, false, zeroinitializer, &~value)
 }

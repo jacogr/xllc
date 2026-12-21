@@ -598,7 +598,7 @@ Use `&init` to start the lifetime of a writable backing slot and `&extract` to r
 
 Initialization evaluates the destination once before the source and never destroys the previous bytes. Ordinary values can initialize a slot. A fallible producer writes to an independent result slot and publishes only on success. Extraction can initialize a fresh mutable owner, supply an owning return or relocate directly into another slot. A return captures the value before running deferred cleanup.
 
-The author guarantees valid addresses, compatible layouts, independent live source and uninitialized destination storage. The compiler checks the path, write access, known direct borrows and object types. It does not track the live range behind arbitrary pointers. For overlapping ranges see the [relocation rules](ownership.md#relocation-and-collection-invariants) and the [isolated library example](../tests/native/owner_slots_library.xlls).
+The author guarantees valid addresses, compatible layouts, independent live source and uninitialized destination storage. The compiler checks the path, write access, known local borrows and object types. It follows pointer chains and descriptor fields and rechecks possible borrows across loop backedges. These checks conservatively combine possible targets, including different dynamic indices. It does not track the live range behind arbitrary pointers. For overlapping ranges see the [relocation rules](ownership.md#relocation-and-collection-invariants) and the [isolated library example](../tests/native/owner_slots_library.xlls).
 
 ## Native branches and lexical regions
 

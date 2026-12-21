@@ -17,6 +17,7 @@
 &include "section.xlls"
 &include "substitution.xlls"
 &include "type.xlls"
+&include "origins.xlls"
 
 ; Inspect the next byte without consuming the surrounding instruction.
 define internal i8 @path.follow(&ref %Scanner ~scan, i1 %bounded) {
@@ -200,10 +201,15 @@ define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object,
 	}
 	; Only a pointer step selects an independent backing slot. Array and
 	; view indexing alone cannot assert a new element lifetime.
-	~object.external = and i1 %pointer, &(xor i1 ~object.borrowed, true)
-	; An address derived from managed storage retains that origin.
-	&if %pointer { ~object.managed = ~object.borrowed }
-	~object.borrowed = false
+	~object.external = %pointer
+	; Revisit the final pointer cell after loop-carried assignments.
+	&if ~work.tracking {
+		~object.base = @origin.root(~object.origin)
+		; A dereference preserves the pointer's own target permissions.
+		&if %pointer { ~object.managed = ~object.base[].borrowed }
+		; Even an intermediate step may itself load a pointer to a local.
+		&try @origin.step(&~work, ~object.base, &(select i1 %pointer, i64 -1, i64 -2), &~object.origin)
+	}
 	; Following a pointer starts a new access path. Arrays and views retain
 	; their enclosing storage permission, including in discovery-only walks.
 	&if %pointer { ~object.readonly = ~typ.readonly }
@@ -331,6 +337,11 @@ define private i1 @path.fields(&ref %FunctionEmitter ~work, &ref %Storage ~objec
 		~field: ptr(%Field) = @typedef.find(~typ.identity, %name)
 		; Keep the failed component distinct from earlier successful selections.
 		&if icmp eq ptr ~field, null { &ret @path.unknown(&~work, &~typ, ~group, %name) }
+		; A stored pointer belongs to this field, independently of neighboring fields.
+		&if ~work.tracking {
+			; The field ordinal is stable even when the GEP gets a fresh name.
+			&try @origin.step(&~work, ~object.origin, ~field[].ordinal, &~object.origin)
+		}
 		; Discovery and emission use the same instantiated field annotation.
 		&try @type.field(&~work, &~typ, ~field, ~group, &~object.type)
 		; Discovery needs only the field annotation, never a GEP or a name.
@@ -381,7 +392,8 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 		~object.type = ~value.type
 		~object.external = false
 		~object.managed = false
-		~object.borrowed = ~value.borrowed
+		~object.base = null
+		~object.origin = ~value.origin
 	} &else {
 		; Include explicit address operands even across intervening trivia.
 		&if and i1 %emit, &(icmp eq i8 ~scan.data[%start], '&') { ~work.borrow_site = ~root.span }
@@ -403,7 +415,6 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 		&if icmp eq i8 ~scan.data[~group.start], '.' {
 			; Embedded fields never become independent lifetime destinations.
 			~object.external = false
-			~object.borrowed = false
 			; Resolve each field against the preceding selected type.
 			&try @path.fields(&~work, &~object, ~group, ~target, ~site, %emit)
 		} &else {

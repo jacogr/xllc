@@ -73,6 +73,34 @@ define internal void @finish(ptr(%Resource) %base) {
 	&ret
 }
 
+%Pointers = &type { local: ptr(%Resource), external: ptr(%Resource) }
+
+; The borrowed field must not contaminate an independent backing pointer.
+define internal void @aliases(ptr(%Resource) %base) {
+	~r = @create(3)
+	~h: %Pointers = zeroinitializer
+	~h.local = &~r
+	~h.external = %base
+	~p = &~h.external
+	~i: i32 = 0
+	; Repeat the same external lifetime through both backedge forms.
+	&while icmp ult i32 ~i, 2 {
+		&init ~p[][] = @create(1)
+		~removed = &extract ~h.external[]
+		~i = add i32 ~i, 1
+		; Both continue and fallthrough release the extracted element.
+		&if icmp eq i32 ~i, 1 { &continue }
+	}
+	; A break does not expose a later borrow to an earlier extraction.
+	&while true {
+		&init ~h.external[] = @create(2)
+		~last = &extract ~p[][]
+		~h.external = &~r
+		&break
+	}
+	&ret
+}
+
 ; Reuse raw backing storage only after each scenario has discharged its owners.
 define i32 @main() {
 	%base: ptr(%Resource) = alloca %Resource, i64 3
@@ -106,5 +134,8 @@ define i32 @main() {
 	@finish(%base)
 	; No destructor ran for the abandoned destination bytes.
 	&if !@expect(172) { &ret 11 }
+	@aliases(%base)
+	; The two loop visits, last element and original owner each clean up once.
+	&if !@expect(1123) { &ret 12 }
 	&ret 42
 }

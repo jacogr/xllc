@@ -11,14 +11,20 @@
 &include "resolve.xlls"
 &include "type.xlls"
 
+; A pointer value and its pointee are distinct cells. A field projection
+; stays stable across separate address calculations and binding growth.
+%Origin = &type { parent: ptr(%Origin), children: ptr(%Projection), borrowed: i1 }
+%Projection = &type { key: i64, child: ptr(%Origin), other: ptr(%Origin), next: ptr(%Projection) }
+%LifetimeUse = &type { cell: ptr(%Origin), site: %Span, next: ptr(%LifetimeUse) }
+
 ; A slot and a borrowed address have the same object-level interface.
-%Storage = &type { type: ptr(%Type), address: %Str, readonly: i1, external: i1, managed: i1, borrowed: i1 }
-%Binding = &type { name: %Str, storage: %Storage, root: %Str, site: %Span, reference: i1, borrowed: i1 }
+%Storage = &type { type: ptr(%Type), address: %Str, readonly: i1, external: i1, managed: i1, base: ptr(%Origin), origin: ptr(%Origin) }
+%Binding = &type { name: %Str, storage: %Storage, root: %Str, site: %Span, reference: i1, origin: ptr(%Origin) }
 %Bindings = &type { data: ptr(%Binding), len: i64, cap: i64 }
 
 ; Condition SSA names remain reserved after their successful body ends.
 &enum Definition { Typed, Unpacked, Native, Label, Outcome }
-%Definition = &type { key: %Str, typ: ptr(%Type), site: %Span, kind: i32, scope: %Span, borrowed: i1 }
+%Definition = &type { key: %Str, typ: ptr(%Type), site: %Span, kind: i32, scope: %Span, origin: ptr(%Origin) }
 %Definitions = &type { data: ptr(%Definition), len: i64, cap: i64, scoped: i1 }
 
 ; Borrow a descriptor only until the next binding mutation.
@@ -49,7 +55,7 @@ define internal i1 @bindings.add(&ref %Bindings ~bindings, &ref %Diagnostics ~it
 	~bindings.data[~bindings.len].root = ~bindings.data[~bindings.len].storage.address
 	~bindings.data[~bindings.len].site = %site
 	~bindings.data[~bindings.len].reference = false
-	~bindings.data[~bindings.len].borrowed = false
+	~bindings.data[~bindings.len].origin = null
 	~bindings.len = add i64 ~bindings.len, 1
 	&ret true
 }
@@ -101,7 +107,7 @@ define internal i1 @definitions.add(&ref %Definitions ~defs, &ref %Diagnostics ~
 	~defs.data[~defs.len].typ = %typ
 	~defs.data[~defs.len].site = %site
 	~defs.data[~defs.len].kind = %kind
-	~defs.data[~defs.len].borrowed = false
+	~defs.data[~defs.len].origin = null
 	~defs.len = add i64 ~defs.len, 1
 	&ret true
 }

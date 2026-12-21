@@ -29,7 +29,10 @@ define private i1 @loop.expand(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 	&if icmp ne i8 &(@path.follow(&~scan, true)), 0 {
 		&ret @diagnostics.error(~scan.diagnostics, ~op, &s"unexpected_loop_suffix", &s"unexpected text after loop body", &s"start the next statement on a new line")
 	}
-	~targets: %Loop
+	~targets: %Loop = zeroinitializer
+	%checks = ~work.checks
+	%repeating = ~work.repeating
+	~work.repeating = true
 	~targets.cleanup = ~work.cleanup
 	; Breaks join the exit independently of ordinary body fallthrough.
 	&try @move.snapshot(&~work, &~targets.join)
@@ -54,6 +57,16 @@ define private i1 @loop.expand(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 	&try @block.label(&~work, ~entry, ~op)
 	; Borrow the new targets until the body restores its bindings and region.
 	&try @control.scope(&~work, ~op, ~body, &~targets, &~test)
+	; Wait until the entire body has been seen, including later sibling arms.
+	&if or i1 &(xor i1 ~work.flow.block.terminated, true), &(icmp ne i64 ~targets.continued.end, 0) {
+		; Cite an explicit continue when it supplies the repeating edge.
+		&if icmp eq i64 ~targets.continued.end, 0 { ~targets.continued = ~op }
+		; Check all lifetime assertions that another iteration can reach.
+		&try @lifetime.backedge(&~work, %checks, ~targets.continued)
+	}
+	~work.repeating = %repeating
+	; An enclosing loop can also carry a borrow into this body.
+	&if !%repeating { ~work.checks = %checks }
 	; Validate the implicit backedge only when the body falls through.
 	&if !~work.flow.block.terminated {
 		; An outer owner must be ready for the next header.
@@ -81,6 +94,7 @@ define private i1 @loop.transfer(&ref %FunctionEmitter ~work, ptr(%Loop) ~loop, 
 	&if %exit {
 		@move.merge(~loop[].join, true, false)
 	} &else {
+		~loop[].continued = ~op
 		; Validate before the enclosing arm restores its snapshot.
 		&try @move.backedge(&~work, ~loop[].join, ~site)
 	}

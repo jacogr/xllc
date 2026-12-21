@@ -15,10 +15,11 @@
 &include "type.xlls"
 
 ; A direct operand can lack a source annotation. Storage always has one.
-%Value = &type { type: ptr(%Type), value: %Str, borrowed: i1 }
+%Value = &type { type: ptr(%Type), value: %Str, origin: ptr(%Origin) }
 
 &include "path.xlls"
 &include "moves.xlls"
+&include "origins.xlls"
 
 ; Start a storage path at an active mutable binding.
 define internal i1 @storage.binding(&ref %FunctionEmitter ~work, %Span %site, &ref %Storage ~out) {
@@ -32,7 +33,13 @@ define internal i1 @storage.binding(&ref %FunctionEmitter ~work, %Span %site, &r
 	~owner: ptr(%Owner) = @owner.find(&~work, ~binding[].root)
 	~out.external = false
 	~out.managed = or i1 ~binding[].reference, &(icmp ne ptr ~owner, null)
-	~out.borrowed = ~binding[].borrowed
+	~out.base = null
+	; Mutable storage needs a stable cell before a path can select a child.
+	&if ~work.tracking {
+		; Reference bindings already share the original cell.
+		&try @origin.ensure(&~work, &~binding[].origin)
+	}
+	~out.origin = ~binding[].origin
 	&ret @move.use(&~work, ~owner, %site)
 }
 
@@ -68,7 +75,12 @@ define internal i1 @storage.read(&ref %FunctionEmitter ~work, %Span ~site, i1 %a
 	&try @storage.resolve(&~work, ~site, ~target, &~object, true)
 	~work.borrow_site = %previous
 	; Taking an address cannot turn a tracked or borrowed object into a backing slot.
-	~out.borrowed = select i1 %address, i1 ~object.managed, i1 ~object.borrowed
+	~out.origin = ~object.origin
+	; A pointer to a cell and the contents of that cell are distinct values.
+	&if and i1 %address, ~work.tracking {
+		; Preserve indirect aliases even when the pointer itself is untracked.
+		&try @origin.address(&~work, &~object, &~out.origin)
+	}
 	&ret @storage.finish(&~work, &~object, ~site, %address, %dest, &~out)
 }
 

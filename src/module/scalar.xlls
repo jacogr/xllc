@@ -32,6 +32,7 @@
 &include "defaults.xlls"
 &include "moves.xlls"
 &include "lifetime.xlls"
+&include "origins.xlls"
 
 ; Keep only the boundaries needed to distinguish a destination from an operand.
 %Statement = &type {
@@ -71,7 +72,12 @@ define internal i1 @value.direct(&ref %FunctionEmitter ~work, %Span %site, &unpa
 			; Attached receiver names are split only at value lookup.
 			&try @outcome.visible(&~work, ~def, %site)
 			~out.type = ~def[].typ
-			~out.borrowed = ~def[].borrowed
+			; An SSA pointer may later be used to write through an alias.
+			&if ~work.tracking {
+				; Keep identity across independent paths from the same SSA root.
+				&try @origin.ensure(&~work, &~def[].origin)
+			}
+			~out.origin = ~def[].origin
 		}
 	}
 	; A compile-time operand has no prerequisite instructions.
@@ -444,9 +450,10 @@ define private i1 @scalar.reference(&ref %FunctionEmitter ~work, &ref %Statement
 	; Bind before retaining a reference to the potentially relocated table.
 	&try @bindings.add(&~work.bindings, ~work.inputs.diagnostics, %name, ~target, ~stmt.first)
 	~work.bindings.data[%index].reference = true
-	; A reference to a pointer slot shares any known restriction on its contents.
-	&if icmp eq i32 ~target.type[].kind, &Type.Pointer {
-		~work.bindings.data[%index].borrowed = @lifetime.borrowed(&~work, ~target.address)
+	; A local reference names the pointed-to cell, including a descriptor field.
+	&if icmp ne ptr ~address.origin, null {
+		; Resolve the alias without replaying the captured expression.
+		&try @origin.step(&~work, ~address.origin, -1, &~work.bindings.data[%index].origin)
 	}
 	&ret @move.borrow(&~work, ~stmt.rhs, &~work.bindings.data[%index])
 }
@@ -471,7 +478,7 @@ define private i1 @scalar.infer(&ref %FunctionEmitter ~work, %Span %rhs, &ref pt
 define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~stmt, &unpack %Str %name, i1 %annotated) {
 	~target: %Storage = zeroinitializer
 	%borrows = ~work.borrowed
-	~borrowed: i1 = false
+	~origin: ptr(%Origin) = null
 	~restore: ptr(%Owner) = null
 	~declare: i1 = %annotated
 	; Only a bare mutable name immediately followed by '=' can introduce a slot.
@@ -595,7 +602,7 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 				; Fixed objects retain the ordinary direct-value checks.
 				&try @value.materialize(&~work, ~stmt.rhs, ~target.type, zeroinitializer, &~value)
 			}
-			~borrowed = ~value.borrowed
+			~origin = ~value.origin
 			; The final write remains at the original execution point.
 			&try @storage.store(&~work, &~target, ~value.value, ~stmt.span)
 		}
@@ -613,16 +620,15 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 		@region.enter(&~work, ~stmt.first)
 		&ret @owner.reactivate(&~work, ~restore, ~stmt.first)
 	}
-	; A pointer assigned on any path can retain a protected borrow.
+	; A store through an alias updates the same cell as a direct store.
 	&if !~declare {
-		; A write through a reference also changes the original pointer slot.
-		&if ~borrowed { @lifetime.mark(&~work, ~target.address) }
-		&ret true
+		&ret @origin.store(&~work, &~target.origin, ~origin, &(icmp eq i32 ~target.type[].kind, &Type.Pointer))
 	}
 	%index = ~work.bindings.len
 	; Only initialized storage may enter the cleanup chain.
 	&try @bindings.add(&~work.bindings, ~work.inputs.diagnostics, %name, ~target, ~stmt.first)
-	~work.bindings.data[%index].borrowed = ~borrowed
+	; Retain the pointer or descriptor contents for subsequent paths.
+	&try @origin.store(&~work, &~work.bindings.data[%index].origin, ~origin, &(icmp eq i32 ~target.type[].kind, &Type.Pointer))
 	; Explicit adoption and owned results create one obligation together.
 	&if or i1 ~stmt.owned, ~work.acquired { &ret @owner.activate(&~work, ~stmt.first, ~target) }
 	&ret true
@@ -753,7 +759,7 @@ define private i1 @scalar.statement(&ref %FunctionEmitter ~work, &ref %Statement
 			; Retain the origin alongside a named pointer snapshot.
 			&try @ssa.define(&~work, %name, ~expected, ~stmt.first, &Definition.Typed)
 			; The verifier handles duplicate native names without a new row.
-			&if icmp ne i64 ~work.definitions.len, %index { ~work.definitions.data[%index].borrowed = ~value.borrowed }
+			&if icmp ne i64 ~work.definitions.len, %index { ~work.definitions.data[%index].origin = ~value.origin }
 			&ret true
 		}
 	}
