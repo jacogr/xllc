@@ -20,7 +20,7 @@
 ; Named bytes borrow an input snapshot or decoded arena storage for inline data.
 %ByteLiteral = &type { data: %Str, site: %Span, input: i64, slot: i64, terminated: i1 }
 ; A constant owns one symbol. Enum members occupy a contiguous ordered range.
-%Literal = &type { bytes: ptr(%ByteLiteral), character: i1, decl: i64, first: i64, count: i64 }
+%Literal = &type { length: %Span, bytes: ptr(%ByteLiteral), character: i1, decl: i64, first: i64, count: i64 }
 %Decl = &type {
 	kind: i32, name: %Str, name_span: %Span, full: %Span, header: %Span, body: %Span,
 	function: ptr(%Function), type_def: ptr(%TypeDef), literal: ptr(%Literal), global: ptr(%Global),

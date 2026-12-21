@@ -105,6 +105,21 @@ define %Str @schema.source() {
 
 Use a slice by default for embedded files and with s. Use a zero-terminated pointer with z. Ordinary `&"..."` retains its pointer default. Keep b reserved and qualified names unchanged. No .z or .len selectors. Include embedded zeroes in the logical length. Append one backing zero even for empty assets, with termination guaranteed to consumers only for z and ordinary pointer literals. Keep named slice types contextual.
 
-Native `&const` accepts a single inline byte string or literal embed request. Forward references use the same qualified symbol table as scalar constants and enum members. The [collector](../src/module/collect.xlls) retains the authored right-hand side for inspection. Its arena-backed descriptor holds a borrowed snapshot or decoded inline bytes, the original range, representation and input ID (−1 for inline bytes). A byte constant cannot supply an integer array extent. A future `&len(&Schema)` query will return its logical byte count. See [length rules](queries.md#length).
+Native `&const` accepts a single inline byte string or literal embed request. Forward references use the same qualified symbol table as scalar constants and enum members. The [collector](../src/module/collect.xlls) retains the authored right-hand side for inspection. Its arena-backed descriptor holds a borrowed snapshot or decoded inline bytes, the original range, representation and input ID (−1 for inline bytes). A byte constant cannot supply an integer array extent directly.
+
+### Byte lengths
+
+Use `&len` to count the decoded bytes of a named constant, an inline byte string or a literal embed request. Each escape counts once. UTF-8 characters can span several bytes. Count all authored zero bytes, including a final zero in the file or string. Exclude the zero added by the compiler for backing storage.
+
+```llvm
+%Packet = &type { bytes: [&Size x i8] }
+&const Size = &len(&Schema)
+&const Schema = &z"A\00B"
+@size = constant i64 &len(&Schema)
+```
+
+The example resolves to a three-element array and an `i64` constant of 3. It emits no string storage. The scalar initializer can refer forward to bytes because resolution runs after symbol collection and before array counts. Use a separate scalar name for the extent. General expressions, array type queries in constant initializers and nested queries in array count syntax remain outside this form.
+
+A length-only `&len(&embed "data.bin")` still loads the file relative to the containing source and records it in the report and Make prerequisites. Its length comes from the same snapshot as a later value use. Run `make test TEST=native_byte_lengths` to check embedded files in nested includes, source locations and cleanup. See [length rules](queries.md#length) for fixed arrays and storage paths.
 
 At use, return a pointer or a constant aggregate operand. Emit no independent LLVM variable for the XLLC name. Assign collision-free identities from stable input IDs, track required globals in module emission and escape bytes once at finalization through the literal machinery. Share one backing array across functions, global initializers and both representations of the same input. A three-byte file A, zero, B uses `[4 x i8] c"A\00B\00"` and a slice length of three. No emission for unused or length-only assets. Preserve successful function commit semantics and withhold unsuccessful module output.

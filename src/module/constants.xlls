@@ -16,25 +16,6 @@
 &include "type.xlls"
 &include "typedef.xlls"
 
-; Validate escapes before either type discovery or backing allocation.
-define internal i1 @constant.payload(&ref %FunctionEmitter ~work, %Span %site, &unpack %Str %word, &ref i64 ~len) {
-	%start = select i1 &(icmp eq i8 %word.data[1], '"'), i64 2, i64 3
-	%end = sub i64 %word.len, 1
-	%payload = @str.slice(%word, 0, %end)
-	~pos: i64 = %start
-	~len = 0
-	~byte: i8
-	; Each UTF-8 byte and each complete escape contribute exactly one byte.
-	&while icmp ult i64 ~pos, %end {
-		; Exclude the closing quote from a truncated hex escape.
-		&if !@lexical.byte(%payload, &~pos, &~byte) {
-			&ret @diagnostics.error(~work.inputs.diagnostics, %site, &s"invalid_string_escape", &s"invalid string escape", &s"use two hexadecimal digits or a doubled backslash")
-		}
-		~len = add i64 ~len, 1
-	}
-	&ret true
-}
-
 ; Validate the original LLVM escapes and count payload bytes before adding the
 ; terminator. The source spelling itself can then be copied without recoding.
 define private i1 @constant.string(&ref %FunctionEmitter ~work, %Span %site, &unpack %Str %word, &ref %Str ~out) {
@@ -43,7 +24,7 @@ define private i1 @constant.string(&ref %FunctionEmitter ~work, %Span %site, &un
 	%end = sub i64 %word.len, 1
 	~len: i64
 	; Publish only after validating the complete payload.
-	&try @constant.payload(&~work, %site, %word, &~len)
+	&try @literal.payload(~work.inputs.diagnostics, %site, %word, &~len)
 	~name: %Str
 	; Reserve a name only in the current transaction.
 	&try @name.literal(&~work, &~name)
@@ -251,13 +232,13 @@ define internal i1 @type.layout(&ref %FunctionEmitter ~work, &ref %Type ~typ, %S
 
 ; Share type resolution across raw operands, globals and managed expressions.
 define internal i1 @constant.layout(&ref %FunctionEmitter ~work, %Span %site, %Span %group, %Str %word, &unpack %Str %dest, &ref %Str ~out) {
+	; Length may select known bytes without materializing their representation.
+	&if @str.equal(%word, &s"&len") {
+		&ret @query.length(&~work, @type.interior(%group), %site, %dest, &~out)
+	}
 	~typ: ptr(%Type)
 	; Local variables resolve only against the enclosing function.
 	&try @query.layout(&~work, @type.interior(%group), &~typ)
-	; An array count is independent of the target layout.
-	&if @str.equal(%word, &s"&len") {
-		&ret @query.length(&~work, ~typ, %site, %dest, &~out)
-	}
 	; Request only the component named by the source directive.
 	&if @str.equal(%word, &s"&alignof") {
 		; A named result uses the original binding after the instruction.
