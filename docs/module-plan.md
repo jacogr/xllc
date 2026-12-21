@@ -86,6 +86,8 @@ At `7ea9368`, 104 other compiler files included `lib/buffer.xlls` directly or tr
 
 Both host graphs retained 115 sources and 893 edges. Two includes became imports. Of 3,103 usage groups, only `%Str`, `@memcpy` and `@free` changed from direct to selective. The 907 transitive groups stayed unchanged. All compiler roots and 25 native fixtures passed usage inspection on both graphs. Linux selection was simulated on Darwin. Clean Darwin builds with LLVM 16 and 22 passed native reproduction, with identical A/B expansions and B/C bitcode within each build. Relative to the baseline on LLVM 22, declaration order changed but all 909 function definitions matched byte for byte.
 
+The build report now marks both imported sources as catalogues. The provider test checks the runtime binding separately so an embedded asset cannot acquire a catalogue role.
+
 In a scratch copy, omitting `%Str` from the selection produced `missing_import` at the use, pointed to its declaration and suggested import or qualification. Misspelling `@memcpy` produced `missing_import_export` at the directive. Dropping `@free` still compiled because the array include exposes libc. The list documents intent but cannot enforce an exclusive interface while this path exists.
 
 Prefer short selections for public types and external calls where removing an include narrows visibility. Keep includes for internal sharing and deliberate re-exports. Audit test roots as well as compiler roots before each change. Review the benefit per subsystem before MA7.
