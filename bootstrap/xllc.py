@@ -1572,6 +1572,31 @@ def canonical_path(requested):
 		_libc.free(address)
 
 
+# Match only literal zero-terminated requests outside comments and quoted tokens.
+_embed = re.compile(rb'&embed[ \t]+z"([^"\r\n\x00]+)"|' + _atom.pattern)
+
+
+def embed_bytes(source, parent, dependencies):
+	"""Lower bootstrap file operands to ordinary escaped pointer literals."""
+	def replace(match):
+		"""Retain every unrelated token and load relative to the containing file."""
+		if match[1] is None:
+			# The shared scanner consumes quoted text and comments as whole tokens.
+			return match[0]
+		child = match[1].decode("utf-8")
+		if os.path.isabs(child):
+			# Absolute paths cannot be relocated with the source tree.
+			raise ValueError(f"{parent}: expected relative embed path: {child}")
+		requested = os.path.join(parent.parent, child)
+		path = canonical_path(requested)
+		if dependencies is not None:
+			# Record binary assets without adding them to the include-once set.
+			remember(dependencies, requested, str(path), False)
+		return b'&"' + b"".join(b"\\%02X" % byte for byte in path.read_bytes()) + b'"'
+
+	return _embed.sub(replace, source) if b"&embed" in source else source
+
+
 def read_module(root, dependencies=None):
 	"""Splice standalone includes into one byte buffer before declaration indexing."""
 	seen = set()
@@ -1590,7 +1615,7 @@ def read_module(root, dependencies=None):
 		source = path.read_bytes()
 		if b"&include" not in source and b"&cfg" not in source:
 			# Ordinary modules need no extra scanner pass.
-			output.append(source)
+			output.append(embed_bytes(source, path, dependencies))
 			return
 		cursor = 0
 		for first, last in boundaries(source, 0, len(source), b"\n"):
@@ -1616,7 +1641,7 @@ def read_module(root, dependencies=None):
 			if os.path.isabs(child):
 				# Dependencies are relative to the file containing this directive.
 				raise ValueError(f"{path}: expected relative include path: {child}")
-			output.append(source[cursor:first.start])
+			output.append(embed_bytes(source[cursor:first.start], path, dependencies))
 			if active:
 				# Inactive paths never reach resolution or the visited set.
 				try:
@@ -1626,7 +1651,7 @@ def read_module(root, dependencies=None):
 					raise ValueError(f"{path}: include at byte {first.start}: {error}") from error
 			# Retain the directive's newline even if the child ends in a comment.
 			cursor = last.stop
-		output.append(source[cursor:])
+		output.append(embed_bytes(source[cursor:], path, dependencies))
 
 	visit(os.fspath(root))
 	return b"".join(output)

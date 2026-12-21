@@ -71,7 +71,25 @@ build/xllc.bc build/xllc: FORCE
 endif
 endif
 
-.PHONY: FORCE bootstrap bench test clean
+.PHONY: FORCE build bootstrap bench test clean
+build: build/xllc
+
+# Make 3.81 does not export command-line variables to $(shell ...).
+ifneq ($(origin XLLC_BUILD_VERSION),undefined)
+VERSION_ENV := XLLC_BUILD_VERSION='$(subst ','"'"',$(XLLC_BUILD_VERSION))'
+endif
+
+# Check content even across worktree switches, without dirtying make -q.
+ifneq ($(shell $(VERSION_ENV) sh tools/build-info.sh --check 2>/dev/null && echo current),current)
+# Same-second updates must reach both executables even with coarse timestamps.
+build/version.txt build/intermediate/a.bc build/intermediate/a build/xllc.bc build/xllc: FORCE
+endif
+build/version.txt:
+	sh tools/build-info.sh
+
+# The version must exist before either generation has written its depfile.
+build/intermediate/a.bc build/xllc.bc bootstrap: build/version.txt
+
 FORCE:
 
 # Rebuild both generations together so stale binaries or flags cannot seed a bootstrap.
@@ -91,6 +109,11 @@ bench: bootstrap
 # The fixpoint always consumes freshly linked A and B, including in the full suite.
 ifeq ($(findstring $(TEST),native_fixpoint),$(TEST))
 test: bootstrap
+endif
+
+# These tests load the compiler source even with a separately selected compiler.
+ifeq ($(findstring $(TEST),native_reproduction native_module native_resolve),$(TEST))
+test: build/version.txt
 endif
 
 # CLI tests always exercise the local native executable. Shared builds respect COMPILER.

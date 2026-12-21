@@ -6635,6 +6635,8 @@ def source_build(root):
 	"""Prepare a source-only Make fixture and trace each Python invocation."""
 	shutil.copyfile("Makefile", root / "Makefile")
 	shutil.copytree("src", root / "src")
+	(root / "tools").mkdir()
+	shutil.copy("tools/build-info.sh", root / "tools/build-info.sh")
 	(root / "bootstrap").mkdir()
 	shutil.copy("bootstrap/xllc.py", root / "bootstrap/xllc.py")
 	# Record Python's actual invocation independently of Make's recipe echo.
@@ -6646,6 +6648,8 @@ exec "$INTERPRETER" "$@"
 """)
 	probe.chmod(0o755)
 	env = {**os.environ, "PATH": str(root) + os.pathsep + os.environ["PATH"], "INTERPRETER": sys.executable}
+	# A source archive has no .git and must not inherit the parent checkout's revision.
+	env["XLLC_BUILD_VERSION"] = "261219.1114-2e5445d"
 	# The outer Make has already applied host SDK flags. Pass them through once.
 	args = ["make", f"XLLC_ROOT={compiler_root}"]
 	if "LDFLAGS" in env:
@@ -6695,7 +6699,7 @@ def native_development():
 			# Only A may be built through Python.
 			sys.exit("native_development: unexpected bootstrap translation")
 		intermediate = root / "build/intermediate/a"
-		artifacts = (intermediate.with_suffix(".bc"), intermediate, driver.with_suffix(".bc"), driver)
+		artifacts = (intermediate.with_suffix(".bc"), intermediate, driver.with_suffix(".bc"), driver, root / "build/version.txt")
 		before = [path.stat().st_mtime_ns for path in artifacts]
 		make()
 		if before != [path.stat().st_mtime_ns for path in artifacts]:
@@ -6827,13 +6831,30 @@ exec build/intermediate/a.real "$@"
 			# Source discovery alone cannot track a root selection change.
 			sys.exit("native_development: ignored the selected host root")
 
+		# Refresh a clean build using only an archive metadata change.
+		version = root / "build/version.txt"
+		updated = "240229.2359-012abcd"
+		make("build", "XLLC_ROOT=src/alternate root #1.xlls", "XLLC_BUILD_VERSION=" + updated)
+		for binary in (intermediate, driver):
+			# Both executables must carry the new line even outside the checkout.
+			if subprocess.check_output([binary, "--version"]) != f"xllc 0.0.{updated}\n".encode():
+				# Identify which generation missed the asset update.
+				sys.exit(f"native_development: stale version in {binary}")
+		for invalid in ("230229.1200-012abcd", "240229.2400-012abcd", "bad"):
+			# Refuse invalid metadata without replacing the last good asset.
+			result = subprocess.run([*args, "build/version.txt", "XLLC_BUILD_VERSION=" + invalid],
+				cwd=root, env=env, capture_output=True, timeout=15)
+			if not result.returncode or version.read_text() != updated + "\n":
+				# Failed validation must leave the previous version intact.
+				sys.exit(f"native_development: invalid override published: {invalid}")
+
 
 def native_bootstrap():
 	"""Run the Make bootstrap with only source inputs and no prior build directory."""
 	with tempfile.TemporaryDirectory(dir=build, prefix="bootstrap ") as directory:
 		root = Path(directory).resolve()
 		args, env = source_build(root)
-		args.extend(["bootstrap", "COMPILER=build/absent"])
+		args.extend(["bootstrap", "COMPILER=build/absent", "XLLC_BUILD_VERSION=" + env["XLLC_BUILD_VERSION"]])
 		subprocess.run(args, cwd=root, env=env, check=True, timeout=120)
 		if (root / "python.args").read_text().splitlines() != [
 				"bootstrap/xllc.py", "build", str(compiler_root), "-o", "build/bootstrap/a.bc"]:
@@ -6846,7 +6867,7 @@ def native_bootstrap():
 				# A successful link must not mask an empty intermediate artifact.
 				sys.exit(f"native_bootstrap: missing bitcode for {name}")
 			result = subprocess.run([driver, "--version"], cwd=root, capture_output=True, timeout=15)
-			if result.returncode or result.stderr or not result.stdout.startswith(b"xllc "):
+			if result.returncode or result.stderr or result.stdout != b"xllc 0.0.261219.1114-2e5445d\n":
 				# Exercise the linked compiler without running the separate fixpoint comparison.
 				sys.exit(f"native_bootstrap: invalid compiler {name}: {result}")
 
@@ -7291,11 +7312,16 @@ def native_stats():
 def native_cli():
 	"""Check the native driver's exit status and keep both output streams distinct."""
 	driver = build / "xllc"
+	version = (build / "version.txt").read_bytes()
+	if not re.fullmatch(rb"[0-9]{6}\.[0-9]{4}-[0-9a-f]{7}\n", version):
+		# Reject a malformed asset even if the driver faithfully reproduces it.
+		sys.exit(f"native_cli: malformed version: {version!r}")
 	for option, expected in (("--help", (b"Usage: xllc", b"inspect input.xlls", b"expand input.xlls", b"check input.xlls [--json]", b"build input.xlls -o output.bc", b"--help", b"--version")),
-			("--version", (b"xllc ", b"."))):
+			("--version", (b"xllc 0.0." + version,))):
 		# Each standalone option must produce its own response on stdout alone.
 		result = subprocess.run([driver, option], capture_output=True)
-		if result.returncode or result.stderr or not all(part in result.stdout for part in expected):
+		matches = result.stdout == expected[0] if option == "--version" else all(part in result.stdout for part in expected)
+		if result.returncode or result.stderr or not matches:
 			# Include both streams so linker or runtime failures remain visible.
 			sys.exit(f"native_cli: unexpected {option} response: {result}")
 	for args, code in (
