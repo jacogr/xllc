@@ -47,7 +47,7 @@ build/xllc: build/xllc.bc $(call prerequisite,$(CLANG_TOOL))
 build/xllc: export XLLC_SETTINGS := $(DEVELOPMENT_SETTINGS)
 
 build/xllc.bc: build/intermediate/a $(ROOT_PREREQUISITE) $(call prerequisite,$(ASSEMBLER_TOOL))
-	$< build "$$XLLC_ROOT" -o $@ --depfile build/xllc.d
+	$< build "$$XLLC_ROOT" -o $@ --depfile build/xllc.d$(if $(filter 1,$(STATS)), --stats)
 
 build/intermediate/a: build/intermediate/a.bc $(call prerequisite,$(CLANG_TOOL))
 	$(CLANG) $(LDFLAGS) $< -o $@

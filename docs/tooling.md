@@ -226,7 +226,9 @@ Run `make test TEST=native_bootstrap` to exercise this path without an existing 
 
 Run `make test TEST=native_fixpoint LLVM_BIN=/path/to/llvm/bin` to rebuild A and B through `make bootstrap`, compare their expansions of the selected host root byte for byte, and have B build C. The same Clang and link flags produce C. Its expansion must match B’s. Both B and C build and execute control, include and storage fixtures and must reject invalid source and invalid LLVM IR at the expected locations while preserving existing output.
 
-Inspect `build/bootstrap/a.ll`, `b.ll` and `c.ll` at the reported first differing byte on failure. A successful comparison writes `build/bootstrap/record.json` with the host OS, selected root, revision when available, source hashes in include order, target, tool versions, link flags, comparison commands, IR hashes and fixture results. Every bootstrap invalidates the previous record before replacing artifacts. CI runs this check on a fresh checkout before the default build. The full suite also runs it.
+Inspect `build/bootstrap/a.ll`, `b.ll` and `c.ll` at the reported first differing byte on failure. A successful comparison writes `build/bootstrap/record.json` with the host OS, selected root, revision when available, source hashes in include order, target, tool versions, link flags, comparison commands, IR hashes and fixture results. Every bootstrap invalidates the previous record before replacing artifacts. The full suite runs this check in `CI / Test` on pushes to master.
+
+On pull requests and pushes to master, `CI / Build` runs `make build STATS=1` from checkout, then uses the final compiler to rebuild the same root as `build/verify.bc`. Both native invocations print `--stats` to the job log. Locally, `STATS=1` reports a native compilation when Make needs to run it and leaves an up-to-date build untouched. The only verification in Build is a byte comparison against `build/xllc.bc` produced by the intermediate compiler. Keep fixture runs and all test groups in `CI / Test`.
 
 ## Shared tests
 
