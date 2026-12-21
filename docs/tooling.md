@@ -319,6 +319,8 @@ Inspect `build/bootstrap/a.ll`, `b.ll` and `c.ll` at the reported first differin
 
 On pull requests and pushes to master, `CI / Build` runs `make build STATS=1` from checkout, then uses the final compiler to rebuild the same root as `build/verify.bc`. Both native invocations print `--stats` to the job log. Locally, `STATS=1` reports a native compilation when Make needs to run it and leaves an up-to-date build untouched. The only verification in Build is a byte comparison against `build/xllc.bc` produced by the intermediate compiler. Keep fixture runs and all test groups in `CI / Test`.
 
+After Build passes on a push to master, three independent Test jobs run `make test` on Linux x86-64, Linux arm64 and Darwin arm64. Each builds from source on its own host. The Ubuntu 26.04 images use LLVM 21. The macOS 26 arm64 image uses the preinstalled Homebrew LLVM 20 suite for both assembly and linking. Check the logged architecture and tool versions when investigating platform failures. Pull requests run only Build.
+
 ## Shared tests
 
 One dependency-free `tests/run.py` invokes the selected compiler's `build` command. Use a small set of ordinary `.xlls` modules. Keep include-only helpers outside fixture discovery. No language-level `&test` or `&assert` is required.

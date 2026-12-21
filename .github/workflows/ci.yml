@@ -11,13 +11,12 @@ on:
 permissions:
   contents: read
 
-env:
-  LLVM_BIN: /usr/lib/llvm-21/bin
-
 jobs:
   build:
     name: Build
     runs-on: ubuntu-26.04
+    env:
+      LLVM_BIN: /usr/lib/llvm-21/bin
     steps:
       - uses: actions/checkout@v6.1.0
         with:
@@ -30,12 +29,33 @@ jobs:
           cmp build/xllc.bc build/verify.bc
 
   test:
-    name: Test
+    name: Test / ${{ matrix.platform }}
     needs: build
     if: github.event_name == 'push'
-    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86_64
+            runner: ubuntu-26.04
+            llvm_bin: /usr/lib/llvm-21/bin
+          - platform: linux-arm64
+            runner: ubuntu-26.04-arm
+            llvm_bin: /usr/lib/llvm-21/bin
+          - platform: darwin-arm64
+            runner: macos-26
+            # Use the image's complete Homebrew toolchain for llvm-as and clang.
+            llvm_bin: /opt/homebrew/opt/llvm@20/bin
+    runs-on: ${{ matrix.runner }}
+    env:
+      LLVM_BIN: ${{ matrix.llvm_bin }}
     steps:
       - uses: actions/checkout@v6.1.0
         with:
           persist-credentials: false
+      - name: Show native host and preinstalled toolchain
+        run: |
+          uname -sm
+          "$LLVM_BIN/llvm-as" --version
+          "$LLVM_BIN/clang" --version
       - run: make test
