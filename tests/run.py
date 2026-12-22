@@ -7890,25 +7890,17 @@ def native_erased():
 			sys.exit(f"native_erased: wrong result for {path}")
 
 	source = build / "erased-cases.xlls"
-	header = "&generic T, U\ndefine void @probe(&ref T ~a, &ref U ~b, ptr(T) %p, i32 ~fixed, &ref [1 x i32] ~view) {\n"
-	for statement, code, site in (
-		("~a = ~b", "incompatible_erased_copy", "~b"),
-		("~a = ~fixed", "incompatible_erased_copy", "~fixed"),
-		("~a = &addr(~a)", "erased_value", "&addr(~a)"),
-		("~a = add i32 1, 2", "erased_value", "add i32 1, 2"),
-		("~a = %p", "invalid_ssa_address", "%p"),
-		("~a = ~view[]", "invalid_dereference", "[]"),
-		("~tmp: T = ~tmp", "unknown_binding", "~tmp"),
-		("%v = %p[]", "erased_value", "%p[]"),
-	):
-		# No source can rely on byte size alone or on a direct erased register.
-		source.write_text(header + statement + "\nret void\n}\n")
+	sources, expected = rejection_cases("native_erased", Path("tests/fixtures/erased"))
+	for case, body in sources.items():
+		code, site = expected[case]
+		source.write_text(body)
 		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
 		error, = report(result, 1)["diagnostics"]
 		if error["code"] != code or selected(source.read_bytes(), error["location"]) != site or not error.get("help"):
 			# The original path must remain selectable after address lowering.
-			sys.exit(f"native_erased: {statement}: {error}")
+			sys.exit(f"native_erased: {case} expected {code} at {site!r} for\n{body}got {error}")
 
+	header = "&generic T, U\ndefine void @probe(&ref T ~a, &ref U ~b, ptr(T) %p, i32 ~fixed, &ref [1 x i32] ~view) {\n"
 	source.write_text(header + "%address = &addr(%p[])\nret void\n}\n")
 	ir = subprocess.check_output([driver, "expand", source], timeout=15)
 	if b"@llvm.memmove" in ir or b"%address = getelementptr i8, ptr %p, i64 0" not in ir:
@@ -7994,27 +7986,18 @@ def native_aliases():
 	compact = subprocess.check_output([driver, "expand", source], timeout=15)
 	subprocess.run([llvm / "llvm-as", "-o", build / "alias-compact.bc"], input=compact, check=True, timeout=15)
 
-	for body, code, site in (
-		("%A = &alias", "invalid_alias", "%A = &alias"),
-		("%A = &alias %A", "alias_cycle", "%A"),
-		("%A = &alias ptr(%B)\n%B = &alias %A", "alias_cycle", "%A"),
-		("&generic T\n%A = &alias %B(T)\n&generic U\n%B = &alias ptr(%A(U))", "alias_cycle", "%A(U)"),
-		("%A = &alias %Unknown", "unknown_named_type", "%Unknown"),
-		("&generic T\n%A = &alias ptr(T)\n%B = &alias %A", "missing_type_arguments", "%A"),
-		("&generic T\n%A = &alias T\n%B = &alias %A(i32,i8)", "wrong_type_arity", "(i32,i8)"),
-		("%A = &alias i32\n%B = &alias %A(i32)", "unexpected_type_arguments", "(i32)"),
-		("&generic T\n%A = &alias T\n&generic U\n%B = &type { value: %A(U) }", "dynamic_member", "%A(U)"),
-	):
-		# Invalid targets must fail even when no function refers to them.
-		source.write_text(body + "\n")
+	sources, expected = rejection_cases("native_aliases", Path("tests/fixtures/aliases"))
+	for case, body in sources.items():
+		code, site = expected[case]
+		source.write_text(body)
 		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
 		error, = report(result, 1)["diagnostics"]
 		if error["code"] != code or selected(source.read_bytes(), error["location"]) != site or not error.get("help"):
 			# Check the authored use and correction independently of LLVM.
-			sys.exit(f"native_aliases: {body}: {error}")
+			sys.exit(f"native_aliases: {case} expected {code} at {site!r} for\n{body}got {error}")
 		if code == "alias_cycle" and error["related"]["location"]["range"] != [body.index("%A"), body.index("%A") + 2]:
 			# Distinguish the back edge from the declaration that started the chain.
-			sys.exit(f"native_aliases: missing cycle origin: {error}")
+			sys.exit(f"native_aliases: {case} missing cycle origin: {error}")
 
 	header = build / "alias-word.xlls"
 	header.write_text("%Word = &alias i32\ndeclare void @take([2 x %Word])\n")
@@ -8055,34 +8038,15 @@ def native_generic_headers():
 		sys.exit(f"native_generic_headers: lost application ranges: {nested}")
 
 	source = build / "header-cases.xlls"
-	header = "&generic T\n%Box = &type { data: ptr(T) }\n"
-	for body, code, site in (
-		("declare void @bad(%Box())", "wrong_type_arity", "()"),
-		("declare void @bad(%Box(i32, i8))", "wrong_type_arity", "(i32, i8)"),
-		("declare void @bad(%Box(U))", "unknown_type_variable", "U"),
-		("declare void @bad(%Box(%Missing))", "unknown_named_type", "%Missing"),
-		("&generic U\n%Bad = &type { value: U }", "dynamic_member", "U"),
-		("&generic U\n%Bad = &type { value: [2 x U] }", "dynamic_member", "U"),
-		("define i32 @bad(&ref %Box ~b) { &ret ~b/data[][0] }", "missing_element_annotation", "[]"),
-		("declare void @sink(%Box(i8))\ndefine void @bad(%Box %x) {\n @sink(%x)\n ret void\n}",
-			"argument_type_mismatch", "%x"),
-		("declare void @sink(ptr(ptr(%Box)))\ndefine void @bad(ptr(ptr(%Box(i8))) %x) {\n @sink(%x)\n ret void\n}",
-			"argument_type_mismatch", "%x"),
-		("declare void @sink(%Box(%Box))\ndefine void @bad(%Box(%Box(i8)) %x) {\n @sink(%x)\n ret void\n}",
-			"argument_type_mismatch", "%x"),
-		("declare void @sink(&ref ptr(%Box))\ndefine void @bad(&ref ptr(%Box(i8)) ~x) {\n @sink(&addr(~x))\n ret void\n}",
-			"invalid_reference_argument", "&addr(~x)"),
-		("&generic U\ndeclare void @sink(%Box(U), %Box(U))\n"
-			"define void @bad(%Box(i8) %x, %Box(i32) %y) {\n @sink(%x, %y)\n ret void\n}",
-			"conflicting_type_arguments", "%y"),
-	):
-		# Keep invalid uses isolated so each one must fail for its own reason.
-		source.write_text(header + body + "\n")
+	sources, expected = rejection_cases("native_generic_headers", Path("tests/fixtures/generic_headers"))
+	for case, body in sources.items():
+		code, site = expected[case]
+		source.write_text(body)
 		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
 		error, = report(result, 1)["diagnostics"]
 		if error["code"] != code or selected(source.read_bytes(), error["location"]) != site or not error.get("help"):
 			# A generic assembler failure cannot establish the source-level boundary.
-			sys.exit(f"native_generic_headers: {body}: {error}")
+			sys.exit(f"native_generic_headers: {case} expected {code} at {site!r} for\n{body}got {error}")
 
 	raw = b"%Plain = type { i32 }\ndeclare void @native(ptr byval(%Plain))\n"
 	source.write_bytes(raw + b"define void @use() {\n %Box = alloca %Plain\n ret void\n}\n")

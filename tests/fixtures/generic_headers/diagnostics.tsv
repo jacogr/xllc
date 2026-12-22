@@ -1,0 +1,15 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# case	code	selection
+empty-arguments	wrong_type_arity	()
+extra-arguments	wrong_type_arity	(i32, i8)
+unknown-variable	unknown_type_variable	U
+unknown-type	unknown_named_type	%Missing
+direct-member	dynamic_member	U
+array-member	dynamic_member	U
+untyped-index	missing_element_annotation	[]
+missing-application	argument_type_mismatch	%x
+pointer-mismatch	argument_type_mismatch	%x
+nested-mismatch	argument_type_mismatch	%x
+ref-mismatch	invalid_reference_argument	&addr(~x)
+conflicting-inference	conflicting_type_arguments	%y
