@@ -80,6 +80,8 @@ M will use the same boundary for `lexer::%Token` and `lexer::&Token::Identifier`
 
 ## Delivery and gates
 
+See [Y9](callable-plan.md#y9-read-only-access) for the planned read-only spelling migration following this original sequence.
+
 | Issue | Needs | Deliverable |
 |---|---|---|
 | [Y1 #289](https://github.com/jacogr/xllc/issues/289) | Independent | Minimal Python paths, aggregate reads and enum uses in controlled fixtures. |

@@ -7,6 +7,8 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 This [planned extension](https://github.com/jacogr/xllc/issues/482) builds on the [string.h audit pilot](libc-coverage.md#b0-pilot-for-stringh). The maintained `.xlls` files remain authoritative. Suggestions are a development tool outside compiler startup, ordinary builds and CI defaults.
 
+[S1](https://github.com/jacogr/xllc/pull/496) delivered recursive Clang type recovery. The commands below remain planned. Examples use the [Y9 spelling](callable-plan.md#y9-read-only-access). Keep callback types in the audit evidence until FP4 enables the S5 structural checks.
+
 ## Proposed interface
 
 ```sh
@@ -20,10 +22,10 @@ For example, the existing `strlen` could gain an annotation while `memmove` coul
 
 ```llvm
 ; Existing declaration to review
-declare i64 @strlen(ptr(&in i8))
+declare i64 @strlen(ptr(&const i8))
 
 ; Missing declaration
-declare ptr @memmove(ptr, ptr(&in), i64)
+declare ptr @memmove(ptr, ptr(&const), i64)
 ```
 
 Keep unresolved proposals out of the copyable declaration list. Include an explanation for every omission. JSON should expose the header, public name, active physical symbol, target profile, C type tree, proposed spelling, lowered signature, verification status and review reasons. Keep callback signatures and nullability evidence available even when the proposed type is plain `ptr`.
@@ -37,12 +39,12 @@ Reuse the audit's reviewed surface and exact target settings. Generate temporary
 | C spelling | Proposed XLLC | Constraint |
 |---|---|---|
 | `size_t` | `i64` | Confirm width on the selected target and retain signedness in evidence |
-| `void *`, `const void *` | `ptr`, `ptr(&in)` | No invented element type |
-| `char *`, `const char *` | `ptr(i8)`, `ptr(&in i8)` | No inferred length or termination |
+| `void *`, `const void *` | `ptr`, `ptr(&const)` | No invented element type |
+| `char *`, `const char *` | `ptr(i8)`, `ptr(&const i8)` | No inferred length or termination |
 | `char **` | `ptr(ptr(i8))` | Preserve both levels |
-| `const char **` | `ptr(ptr(&in i8))` | Protect the bytes |
-| `char *const *` | `ptr(&in ptr(i8))` | Protect the pointer slot |
-| `const char *const *` | `ptr(&in ptr(&in i8))` | Protect both |
+| `const char **` | `ptr(ptr(&const i8))` | Protect the bytes |
+| `char *const *` | `ptr(&const ptr(i8))` | Protect the pointer slot |
+| `const char *const *` | `ptr(&const ptr(&const i8))` | Protect both |
 | `FILE **` | `ptr(ptr(%FILE))` | Require an approved public handle mapping |
 | Unknown record pointer or callback | `ptr` with review hint | Preserve known restrictions and the original signature |
 
@@ -70,6 +72,8 @@ The S labels here refer to suggestion issues only, independent of the historical
 | Issue | Requires | Scope |
 |---|---|---|
 | [S1](https://github.com/jacogr/xllc/issues/483) | Independent | Recover recursive Clang types for the string.h pilot |
-| [S2](https://github.com/jacogr/xllc/issues/484) | S1 | Emit reviewable --suggest declarations and JSON |
+| [S2](https://github.com/jacogr/xllc/issues/484) | S1, Y9 | Emit reviewable --suggest declarations and JSON |
 | [S3](https://github.com/jacogr/xllc/issues/485) | S2 | Verify suggested ABI and platform aliases independently |
 | [S4](https://github.com/jacogr/xllc/issues/486) | S3, H1 | Suggest reviewed opaque handles and measure adoption |
+| [S5](https://github.com/jacogr/xllc/issues/507) | S3, FP4 | Render verified structural callback suggestions |
+| [S6](https://github.com/jacogr/xllc/issues/508) | S4, S5 | Measure bulk suggestion coverage across the three hosts |
