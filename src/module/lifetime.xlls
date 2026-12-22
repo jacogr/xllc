@@ -32,7 +32,7 @@ define internal i1 @lifetime.path(&ref %FunctionEmitter ~work, &ref %Type.Parts 
 		%root = @span.bytes(~work/inputs/sources[], ~parts/first[1])
 		%last = @span.bytes(~work/inputs/sources[], ~parts/last)
 		; An address operand is not itself a dereferenced slot.
-		&if and i1 &(icmp ne i64 &(@str.find_byte(&s"~%", %root/data[0])), -1), &(icmp eq i8 %last/data[0], '[') {
+		&if and i1 &(icmp ne i64 &(@str.find_byte(&s"~%(", %root/data[0])), -1), &(icmp eq i8 %last/data[0], '[') {
 			~path = ~parts/span
 			~path/start = ~parts/first[1]/start
 			&ret true

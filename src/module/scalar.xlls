@@ -91,6 +91,9 @@ define internal i1 @value.direct(&ref %FunctionEmitter ~work, %Span %site, %Str 
 				&try @origin.ensure(&~work, &~def[]/origin)
 			}
 			~out/origin = ~def[]/origin
+		} &elif ~work/tracking {
+			; A grouped assertion can select storage through an unannotated result.
+			&ret @origin.raw(~work, ~key, ~out/origin)
 		}
 	}
 	&ret true
@@ -223,7 +226,7 @@ define private i1 @value.emit(&ref %FunctionEmitter ~work, &ref %Type.Parser ~pa
 	; Explicit addresses use the same path and permissions as a prefix borrow.
 	&if @str.equal(%word, &s"&addr") { &ret @storage.read(&~work, %expr, true, %dest, &~out, %expected) }
 	%address = @str.equal(%word, &s"&")
-	%indexed = and i1 &(icmp eq i8 %word/data[0], '%'), &(icmp ugt i64 ~parts/len, 1)
+	%indexed = and i1 &(icmp ne i64 &(@str.find_byte(&s"%(", %word/data[0])), -1), &(icmp ugt i64 ~parts/len, 1)
 	; The final path step can take the requested destination directly.
 	&if or i1 %indexed, &(or i1 %address, &(icmp eq i8 %word/data[0], '~')) {
 		; An ampersand can wrap an instruction or take a storage address.
@@ -376,7 +379,7 @@ define internal i1 @erased.source(&ref %FunctionEmitter ~work, %Span %rhs, ptr(%
 		&ret @erased.source(&~work, ~operand, %expected, &~source)
 	}
 	; An erased path can end in an operation returning independent storage.
-	&if icmp ne i64 &(@str.find_byte(&s"~%", %bytes/data[0])), -1 {
+	&if icmp ne i64 &(@str.find_byte(&s"~%(", %bytes/data[0])), -1 {
 		; Plain storage still supplies its original address.
 		&if !@receiver.syntax(&~work, &~parts) {
 			; The erased path must not duplicate a live owned slot.
@@ -452,7 +455,7 @@ define internal i1 @borrow.select(&ref %FunctionEmitter ~work, %Span %site, i1 %
 	&if icmp eq i8 %word/data[0], '%' {
 		; Only a suffix can select storage through an SSA pointer.
 		&if icmp eq i64 ~parts/len, 1 { &ret true }
-	} &elif icmp ne i8 %word/data[0], '~' {
+	} &elif icmp eq i64 &(@str.find_byte(&s"~(", %word/data[0])), -1 {
 		&ret true
 	}
 	; Receiver operations supply their result directly.
@@ -856,6 +859,8 @@ define private i1 @scalar.statement(&ref %FunctionEmitter ~work, &ref %Statement
 	&if icmp eq i8 %name/data[0], '~' {
 		&ret @scalar.assign(&~work, &~stmt, %name, %colon)
 	}
+	; A grouped path always updates existing storage.
+	&if icmp eq i8 %name/data[0], '(' { &ret @scalar.assign(~work, ~stmt, %name, false) }
 	; A write through an SSA pointer leaves the pointer definition unchanged.
 	&if and i1 &(icmp eq i8 %name/data[0], '%'), &(@path.ssa_suffix(~scan/data[~stmt/second/start])) {
 		&ret @scalar.assign(&~work, &~stmt, %name, false)
@@ -868,7 +873,7 @@ define private i1 @scalar.statement(&ref %FunctionEmitter ~work, &ref %Statement
 		}
 		%byte = @module.sigil(~work/inputs/module[], ~stmt/rhs, ~scan/data[~stmt/rhs/start])
 		; An ordinary opcode still needs its own native operand walk.
-		&if or i1 ~stmt/typed_rhs, &(icmp ne i64 &(@str.find_byte(&s"~&%@", %byte)), -1) {
+		&if or i1 ~stmt/typed_rhs, &(icmp ne i64 &(@str.find_byte(&s"~&%@(", %byte)), -1) {
 			~expected: ptr(%Type) = null
 			; An explicit annotation constrains the actual storage type.
 			&if %colon {
@@ -1077,6 +1082,17 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 					; The incoming block may be defined later in this function.
 					&try @flow.incoming(&~work, ~token/span)
 				}
+			}
+		}
+		; Only a complete leading or RHS group with a suffix starts a path.
+		&if and i1 &(icmp eq i8 %byte, ')'), &(icmp eq i64 ~scan/depth, 0) {
+			~start: i64 = ~stmt/first/start
+			; The first RHS token excludes any preceding assignment trivia.
+			&if icmp ne i64 ~stmt/rhs/end, 0 { ~start = ~stmt/rhs/start }
+			; Native calls and attribute groups retain their original bytes.
+			&if icmp eq i8 ~scan/data[~start], '(' {
+				; The suffix belongs to this logical statement.
+				&if @path.ssa_suffix(@path.follow(~scan, false)) { ~stmt/extended = true }
 			}
 		}
 		; A pointer path may be the only extension in an otherwise raw body.

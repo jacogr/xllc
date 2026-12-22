@@ -5968,10 +5968,39 @@ define void @test(ptr %p, ptr(i8) %bytes, ptr(&const) %ro, ptr(U) %src, i32 %n) 
 			sys.exit(f"{statement}: {error}")
 
 
+def check_grouped_paths(driver):
+	"""Check storage identity, SSA extraction and once-only grouped indices."""
+	result = subprocess.run([driver, "expand", "tests/native/grouped_paths.xlls"], capture_output=True, timeout=15, check=True)
+	ir = result.stdout
+	if ir.count(b"call i64 @index(") != 4 or b"load %Cell," in ir or b"extractvalue %Array " not in ir:
+		# Field selection must preserve storage and evaluate only runtime indices.
+		sys.exit(f"incorrect grouped path expansion: {ir!r}")
+	program = build / "grouped-paths.bc"
+	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True)
+	if subprocess.run([llvm / "lli", program], timeout=10).returncode != 42:
+		# The result includes a count of the actual index side effects.
+		sys.exit("incorrect grouped path result")
+	source = build / "invalid-group.xlls"
+	for body, code in (
+		(b"(%Cell %s)/n = 0", b"invalid_ssa_address"),
+		(b"&ret &addr((%Cell %s)/n)", b"invalid_ssa_address"),
+		(b"(%Cell ~ro)/n = 1", b"readonly_store"),
+		(b"%x = (%s)/n", b"unsupported_extension"),
+		(b"%x = (%Cell @f())/n", b"unsupported_extension"),
+		(b"%x = (i32 %s)/n", b"storage_type_mismatch")):
+		# Every invalid root must fail before producing any IR.
+		source.write_bytes(b"%Cell = &type { n: i32 }\ndefine ptr @bad(%Cell %s, &const %Cell ~ro) { " + body + b" }\n")
+		result = subprocess.run([driver, "expand", source], capture_output=True, timeout=15)
+		if result.returncode != 1 or result.stdout or b"error[" + code + b"]" not in result.stderr:
+			# Check the actual diagnostic rather than a later LLVM failure.
+			sys.exit(f"grouped path {body!r} expected {code!r}: {result}")
+
+
 def native_expand_paths():
 	"""Check storage traversal, index widths and evaluation order through LLVM."""
 	driver = build / "xllc"
 	check_address_paths(driver)
+	check_grouped_paths(driver)
 	check_opaque_elements(driver)
 	program = build / "paths.bc"
 	result = subprocess.run([driver, "expand", "tests/native/paths.xlls"], capture_output=True, timeout=15)
@@ -8436,6 +8465,8 @@ def native_owner_moves():
 		("&ref ~field = &~a/n\n&defer @read(~field)\n" + move, "deferred_move", "&move ~a", "~field"),
 		("&ref ~field = &~a/n\n" + move + "@read(~field)", "use_after_move", "~field", "&move ~a"),
 		("&ref ~field = ~a/n\n" + move + "@read(~field)", "use_after_move", "~field", "&move ~a"),
+		("&ref ~field = (%R ~a)/n\n" + move + "@read(~field)", "use_after_move", "~field", "&move ~a"),
+		("&ref ~field = &addr((%R ~a)/n)\n" + move + "@read(~field)", "use_after_move", "~field", "&move ~a"),
 		("&ref ~field = i32 ~a/n\n" + move + "@read(~field)", "use_after_move", "~field", "&move ~a"),
 		("&ref ~f: i32 = ptr(i32) &~a/n\n&defer @read(~f)\n" + move, "deferred_move", "&move ~a", "~f"),
 		("&ref ~f: i32 = ptr(i32) &~a/n\n" + move + "@read(~f)", "use_after_move", "~f", "&move ~a"),
@@ -8581,6 +8612,12 @@ def native_owner_slots():
 		("~a = &extract ~ref", "invalid_lifetime_path", "&extract ~ref"),
 		("~a = &extract ~in", "invalid_lifetime_path", "&extract ~in"),
 		("&init %ro[] = @make()", "readonly_lifetime", "%ro[]"),
+		("&init (ptr(&const %R) %ro)[] = @make()", "readonly_lifetime", "(ptr(&const %R) %ro)[]"),
+		("%alias = &addr(~ref)\n~a = &extract (ptr(%R) %alias)[]", "managed_lifetime", "(ptr(%R) %alias)[]"),
+		('%raw = getelementptr i8, ptr %p, i64 0\n(ptr(ptr(%R)) %raw)[] = &addr(~ref)\n~a = &extract (ptr(ptr(%R)) %"raw")[][]',
+			"managed_lifetime", '(ptr(ptr(%R)) %"raw")[][]'),
+		(owner + "~alias = &addr(~r)\n&init (ptr(%R) ~alias)[] = @make()", "managed_lifetime", "(ptr(%R) ~alias)[]"),
+		(owner + "~alias = &addr(~r)\n~a = &extract (ptr(%R) ~alias)[]", "managed_lifetime", "(ptr(%R) ~alias)[]"),
 		("~a = &extract %ro[]", "readonly_lifetime", "%ro[]"),
 		("&init %p[] = &extract %ro[]", "readonly_lifetime", "%ro[]"),
 		("&init ~view[0] = @make()", "managed_lifetime", "~view[0]"),
