@@ -7072,106 +7072,14 @@ def native_input_access():
 		bad = work / "bad.xlls"
 		report = work / "report.json"
 		(work / "data").write_bytes(b"abc")
-		head = '''%Box = &type { n: i32, p: ptr(i32), cells: [3 x i32] }
-%Wrapper = &type { node: %Node }
-%Node = &type { parent: ptr(%Wrapper), texts: [2 x %Alias] }
-%Alias = &alias %Text
-%Text = &type { data: ptr(&const i8), len: i64 }
-%Legacy = &type { data: ptr(i8), len: i64 }
-&generic T
-%Array = &type { data: ptr(T) }
-; Forward the captured subtree through the erased value ABI.
-&generic T
-define T @identity(T ~value) {
-  &ret ~value
-}
-declare void @legacy(ptr)
-declare void @bytes(ptr(i8))
-declare void @change(&ref i32)
-declare void @byte(&ref i8)
-declare void @box.mutate(&ref %Box)
-declare void @base(%Array)
-declare void @erase(&ref %Array)
-declare void @unsafe(ptr(ptr(&const i32)))
-declare void @take(%Array(ptr(&const i32)))
-; Each failing statement is isolated from other access errors.
-define void @test(&const %Box ~b, &const [2 x i32] ~a, ptr(&const i32) %p, ptr(ptr(i32)) %pp, ptr(&const ptr(i32)) %pi, ptr(ptr(&const i32)) %ip, %Array(ptr(&const i32)) ~items, %Array(ptr(i32)) ~plain, ptr(&const) %opaque) {
-'''
-		def reject(source, code, location=None):
-			"""Require a located diagnostic and no partial expansion from a rejected module."""
-			bad.write_text(source)
-			report.write_bytes(b"")
-			result = subprocess.run([driver, "expand", bad, "--report", report], capture_output=True, timeout=15)
-			if result.returncode != 1 or result.stdout:
-				# A successful lowering or a crash loses the source-level contract.
-				sys.exit(f"native_input_access: accepted or crashed on {source} {result}")
-			error = json.loads(report.read_bytes(), object_pairs_hook=unique)["diagnostics"][0]
-			if (error["code"] != code or error["location"]["path"] != str(bad) or not error.get("help")
-					or location and selected(bad.read_bytes(), error["location"]) != location):
-				# Check the actual operand or store instead of the enclosing function.
-				sys.exit(f"native_input_access: expected {code} at {location} for {source[-100:]} got {error}")
-			return error
-
-		for source in ("declare void @f(&in i32)\n", "declare void @f(ptr(&in))\n",
-				"declare void @f(ptr(&const ptr(&in i8)))\n",
-				"define void @f(ptr(i32) %p) {\n &in ~n = %p\n &ret\n}\n"):
-			# The retired marker cannot become an unprotected native type fragment.
-			error = reject(source, "removed_input", "&in")
-			if "&const" not in error["help"]:
-				# Every rejected use should point to the replacement.
-				sys.exit(f"native_input_access: missing migration hint {error}")
-		reject("define void @f() {\n &const ~n: i32 = 42\n &ret\n}\n", "invalid_reference_address", "42")
 		raw = b'; &const ~n = &in\n@text = constant [10 x i8] c"&in &const"\n'
 		bad.write_bytes(raw)
 		if subprocess.check_output([driver, "expand", bad], timeout=15) != raw:
 			# Comments and native strings retain both spellings as data.
 			sys.exit("native_input_access: rewrote qualifier lookalikes")
-		for statement, code, location in (
-				("~b/n = 2", "readonly_store", "~b/n"),
-				("&alias %Input = ptr(&const i32)\n  ~alias: %Input = %p\n  ~alias[] = 1", "readonly_store", "~alias[]"),
-				("~b/p = null", "readonly_store", "~b/p"),
-				("~b/cells[1] = 3", "readonly_store", "~b/cells[1]"),
-				("~a[0] = 3", "readonly_store", "~a[0]"),
-				("%pi[] = null", "readonly_store", "%pi[]"),
-				("%ip[][] = 4", "readonly_store", "%ip[][]"),
-				("@change(&addr(~a))", "invalid_reference_argument", "&addr(~a)"),
-				("~b.mutate()", "invalid_reference_argument", "~b"),
-				("@unsafe(%pp)", "argument_type_mismatch", "%pp"),
-				("@take(~plain)", "argument_type_mismatch", "~plain"),
-				("@base(~items)", "argument_type_mismatch", "~items"),
-				("@erase(&addr(~items))", "invalid_reference_argument", "&addr(~items)"),
-				("~items/data[][] = 3", "readonly_store", "~items/data[][]"),
-				("@legacy(%ip)", "argument_type_mismatch", "%ip"),
-				("@legacy(%p)", "argument_type_mismatch", "%p"),
-				("&ref ~alias: ptr = %ip", "storage_type_mismatch", "%ip"),
-				("&ref ~alias: i32 = %opaque", "readonly_reference", "%opaque"),
-				("&const ~alias = %p\n  ~alias = 2", "readonly_store", "~alias"),
-				("%q = &addr(~b/n)\n  @change(%q)", "invalid_reference_argument", "%q"),
-				("~q: &typeof(&addr(~b/n)) = %p\n  ~q[] = 1", "readonly_store", "~q[]"),
-				("~q = @identity(%p)\n  ~q[] = 1", "readonly_store", "~q[]"),
-				('~q = &z"x"\n  ~q[] = 2', "readonly_store", "~q[]"),
-				('~q = &embed z"data"\n  @legacy(~q)', "argument_type_mismatch", "~q"),
-				('~s: %Text = &s"x"\n  &ref ~t: %Legacy = &addr(~s)\n  ~t/data[] = 1', "storage_type_mismatch", "&addr(~s)"),
-				('~s: %Text = &s"x"\n  &const ~t: %Legacy = &addr(~s)\n  ~t/data[] = 1', "storage_type_mismatch", "&addr(~s)"),
-				('~s: %Text = &s"x"\n  @legacy(&addr(~s))', "argument_type_mismatch", "&addr(~s)"),
-				("~w: %Wrapper\n  @legacy(&addr(~w))", "argument_type_mismatch", "&addr(~w)"),
-				("~w: %Wrapper\n  &ref ~t: %Legacy = &addr(~w)", "storage_type_mismatch", "&addr(~w)"),
-				("~w: %Wrapper\n  &const ~t: %Legacy = &addr(~w)", "storage_type_mismatch", "&addr(~w)"),
-				("~xs: %Array(%Text)\n  @base(~xs)", "argument_type_mismatch", "~xs"),
-				('~s: %Text = &s"x"\n  ~s/data[] = 2', "readonly_store", "~s/data[]"),
-				('@byte(&z"x")', "invalid_reference_argument", '&z"x"'),
-				('&ref ~x: i8 = &z"x"', "readonly_reference", '&z"x"'),
-				('@bytes(@identity(&z"x"))', "argument_type_mismatch", '&z"x"')):
-			# Check direct and inferred values through both ordinary and erased calls.
-			error = reject(head + "  " + statement + "\n  &ret\n}\n", code, location)
-			if statement == "@unsafe(%pp)" and "ptr(ptr(&const i32))" not in error["message"]:
-				# A mismatch between two opaque LLVM pointers needs the source qualification.
-				sys.exit(f"native_input_access: ambiguous error {error}")
-		for left, right in (("&const i32", "&ref i32"), ("ptr(&const i32)", "ptr(i32)")):
-			# ABI-equivalent declarations cannot disagree about write access.
-			reject(f"declare void @f({left})\ndeclare void @f({right})\n", "conflicting_function_signatures")
-		reject("declare void @f(ptr(&const &const i32))\n", "invalid_input_type", "&const")
-		reject("&generic T\ndefine void @f(&const T ~a, &const T ~b) {\n  ~a = ~b\n  &ret\n}\n", "readonly_store", "~a")
+		# Load the fixture reader only when this group is selected.
+		from input_access_tests import check_rejections
+		check_rejections(driver, bad, report)
 
 
 def native_receivers():

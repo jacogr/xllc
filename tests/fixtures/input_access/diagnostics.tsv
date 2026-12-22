@@ -1,0 +1,47 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# case	code	selection (- for location only)
+removed-param	removed_input	&in
+removed-opaque	removed_input	&in
+removed-nested	removed_input	&in
+removed-local	removed_input	&in
+constant-address	invalid_reference_address	42
+field-store	readonly_store	~b/n
+alias-store	readonly_store	~alias[]
+pointer-field-store	readonly_store	~b/p
+field-index-store	readonly_store	~b/cells[1]
+array-store	readonly_store	~a[0]
+outer-store	readonly_store	%pi[]
+inner-store	readonly_store	%ip[][]
+array-address	invalid_reference_argument	&addr(~a)
+receiver	invalid_reference_argument	~b
+nested-conversion	argument_type_mismatch	%pp
+generic-conversion	argument_type_mismatch	~plain
+erase-value	argument_type_mismatch	~items
+erase-reference	invalid_reference_argument	&addr(~items)
+generic-store	readonly_store	~items/data[][]
+erase-inner	argument_type_mismatch	%ip
+erase-pointer	argument_type_mismatch	%p
+bind-inner	storage_type_mismatch	%ip
+bind-opaque	readonly_reference	%opaque
+inferred-const	readonly_store	~alias
+field-address	invalid_reference_argument	%q
+typeof-address	readonly_store	~q[]
+generic-result	readonly_store	~q[]
+literal-store	readonly_store	~q[]
+embed-escape	argument_type_mismatch	~q
+text-mutable	storage_type_mismatch	&addr(~s)
+text-const	storage_type_mismatch	&addr(~s)
+text-escape	argument_type_mismatch	&addr(~s)
+recursive-escape	argument_type_mismatch	&addr(~w)
+recursive-mutable	storage_type_mismatch	&addr(~w)
+recursive-const	storage_type_mismatch	&addr(~w)
+erase-record	argument_type_mismatch	~xs
+text-store	readonly_store	~s/data[]
+literal-argument	invalid_reference_argument	&z"x"
+literal-reference	readonly_reference	&z"x"
+literal-generic	argument_type_mismatch	&z"x"
+conflict-mode	conflicting_function_signatures	-
+conflict-pointer	conflicting_function_signatures	-
+double-const	invalid_input_type	&const
+generic-param	readonly_store	~a
