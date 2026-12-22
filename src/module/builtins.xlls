@@ -38,27 +38,27 @@ define private i1 @builtin.valid(&ref %Function ~fn, %Str %name) {
 	; A quoted symbol is usable by exact identity, an unnamed numeric slot is not.
 	&try icmp eq i64 &(@str.find_byte(&s"0123456789", %name/data[1])), -1
 	; Reject raw calling conventions and variadic tails.
-	&try ~fn/ordinary_abi
+	&try ~fn/signature/ordinary_abi
 	; Destruction has no status channel.
-	&try icmp eq i32 ~fn/outcome, &Outcome::Ordinary
+	&try icmp eq i32 ~fn/signature/outcome, &Outcome::Ordinary
 	; The physical operation publishes no value.
-	&try @str.equal(~fn/result/llvm, &s"void")
+	&try @str.equal(~fn/signature/result/llvm, &s"void")
 	; Hidden generic layouts are independent of source arity.
-	&try icmp eq i64 ~fn/count, 1
+	&try icmp eq i64 ~fn/signature/count, 1
 	; Taking a copy or borrowing for reading cannot replace a writable borrow.
-	&try icmp eq i32 ~fn/args[]/mode, &Parameter::Reference
-	%self = @type.canonical(~fn/args[]/typ)
+	&try icmp eq i32 ~fn/signature/args[]/mode, &Parameter::Reference
+	%self = @type.canonical(~fn/signature/args[]/typ)
 	; No blanket variable or raw pointer owns a role.
 	&try icmp eq i32 %self[]/kind, &Type::Named
 	; The canonical base must be an actual module declaration.
 	&try icmp ne ptr %self[]/identity, null
 	; Concrete receiver signatures supply all required call information.
-	&if icmp eq ptr ~fn/generics, null { &ret true }
+	&if icmp eq ptr ~fn/signature/generics, null { &ret true }
 	~i: i64 = 0
 	; Every hidden layout must be discoverable without another operand.
-	&while icmp ult i64 ~i, ~fn/generics[]/len {
+	&while icmp ult i64 ~i, ~fn/signature/generics[]/len {
 		; An alias can discard a syntactic variable during normalization.
-		&try @builtin.mentions(%self, &addr(~fn/generics[]/data[~i]))
+		&try @builtin.mentions(%self, &addr(~fn/signature/generics[]/data[~i]))
 		~i = add i64 ~i, 1
 	}
 	&ret true
@@ -226,7 +226,7 @@ define internal i1 @builtin.resolve(&ref %Diagnostics ~items, &ref %Module ~modu
 		&while icmp ne ptr ~prior, null {
 			~overlap: i1
 			; Compare canonical receivers rather than their authored alias names.
-			&try @pattern.compare(@type.canonical(~fn[]/args[]/typ), ~fn[]/generics, @type.canonical(~prior[]/args[]/typ), ~prior[]/generics, true, ~overlap)
+			&try @pattern.compare(@type.canonical(~fn[]/signature/args[]/typ), ~fn[]/signature/generics, @type.canonical(~prior[]/signature/args[]/typ), ~prior[]/signature/generics, true, ~overlap)
 			; Report both markers before linking the new entry.
 			&if ~overlap { &ret @builtin.duplicate(~items, ~fn[]/destroy, ~prior[]/destroy) }
 			~prior = ~prior[]/next_destroy
@@ -244,7 +244,7 @@ define internal i1 @builtin.find(&ref %Module ~module, &ref %Type ~owner, &ref p
 	&while icmp ne ptr ~out, null {
 		~found: i1
 		; A failed comparison must not authorize conventional lookup.
-		&try @pattern.compare(@type.canonical(~out[]/args[]/typ), ~out[]/generics, ~owner, null, false, ~found)
+		&try @pattern.compare(@type.canonical(~out[]/signature/args[]/typ), ~out[]/signature/generics, ~owner, null, false, ~found)
 		; The caller performs access checks only after selection.
 		&if ~found { &ret true }
 		~out = ~out[]/next_destroy

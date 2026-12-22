@@ -1133,7 +1133,7 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 		}
 		; Named layout queries produce instructions. Generic operands also need
 		; the instruction policy to protect constant-only positions.
-		&if or i1 %named_query, &(icmp ne ptr ~work/fn[]/generics, null) {
+		&if or i1 %named_query, &(icmp ne ptr ~work/fn[]/signature/generics, null) {
 			; Other words retain the native instruction path.
 			&if @constant.query(%text) { ~stmt/extended = true }
 		}
@@ -1257,8 +1257,8 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 			}
 		}
 		; A raw return could claim success without publishing the payload.
-		&if and i1 &(@str.equal(%word, &s"ret")), &(icmp ne i32 ~work/fn[]/outcome, &Outcome::Ordinary) {
-			&ret @flow.error(~work, ~token/span, ~work/fn[]/return_span, &s"result declared here", &s"raw_status_return", &s"native return bypasses result publication", &s"use &ret for success, &fail for failure or &none for absence")
+		&if and i1 &(@str.equal(%word, &s"ret")), &(icmp ne i32 ~work/fn[]/signature/outcome, &Outcome::Ordinary) {
+			&ret @flow.error(~work, ~token/span, ~work/fn[]/signature/return_span, &s"result declared here", &s"raw_status_return", &s"native return bypasses result publication", &s"use &ret for success, &fail for failure or &none for absence")
 		}
 		; Native returns and unreachable close a block without named edges.
 		&if @operand.member(%word, &s"ret resume unreachable") { ~stmt/terminates = true }

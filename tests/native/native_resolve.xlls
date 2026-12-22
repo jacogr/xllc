@@ -48,8 +48,8 @@ define private i1 @test.names(&ref %Module ~module) {
 	; Quoting affects direct call syntax without changing ABI identity.
 	&if ~fn[]/eligible { &ret false }
 	; Check all fixed arguments before reading their identities.
-	&try icmp eq i64 ~fn[]/count, 6
-	~args: ptr(%Parameter) = ~fn[]/args
+	&try icmp eq i64 ~fn[]/signature/count, 6
+	~args: ptr(%Parameter) = ~fn[]/signature/args
 	; The type namespace remains independent of the function namespace.
 	&try icmp eq ptr ~args[0]/typ/identity, &(@module.find_type(&addr(~module), &s"%Pair"))
 	; Hex escapes in uses decode identically to literal payload bytes.
@@ -73,18 +73,18 @@ define private i1 @test.variables(&ref %Module ~module) {
 	; An absent second declaration cannot supply an independent binder.
 	&try icmp ne ptr ~b, null
 	; Borrow only the complete reference and wrapper parameters.
-	&try icmp eq i64 ~a[]/count, 2
-	&ref ~value: %Type = &addr(~a[]/result)
-	&ref ~borrowed: %Type = &addr(~a[]/args[0]/typ)
-	&ref ~nested: %Type = &addr(~a[]/args[1]/typ)
+	&try icmp eq i64 ~a[]/signature/count, 2
+	&ref ~value: %Type = &addr(~a[]/signature/result)
+	&ref ~borrowed: %Type = &addr(~a[]/signature/args[0]/typ)
+	&ref ~nested: %Type = &addr(~a[]/signature/args[1]/typ)
 	; The template determines passing before any calls are inspected.
-	&try ~a[]/indirect
+	&try ~a[]/signature/indirect
 	; An indirect output replaces the source result with LLVM void.
-	&try @str.equal(~a[]/abi, &s"void")
+	&try @str.equal(~a[]/signature/abi, &s"void")
 	; The reference borrows the caller's address.
-	&try icmp eq i32 ~a[]/args[0]/passing, &Passing::Reference
+	&try icmp eq i32 ~a[]/signature/args[0]/passing, &Passing::Reference
 	; A dependent fixed wrapper remains a direct argument.
-	&try icmp eq i32 ~a[]/args[1]/passing, &Passing::Direct
+	&try icmp eq i32 ~a[]/signature/args[1]/passing, &Passing::Direct
 	; A dynamic result has storage but no direct operand spelling.
 	&try @type.runtime_sized(&addr(~value))
 	; Dynamic size does not prevent object allocation.
@@ -94,15 +94,15 @@ define private i1 @test.variables(&ref %Module ~module) {
 	; The referenced object retains its runtime layout.
 	&try @type.storable(~borrowed)
 	; Address synthesis preserves the element dependency.
-	&try ~a[]/args[0]/expected[]/has_variables
+	&try ~a[]/signature/args[0]/expected[]/has_variables
 	; The synthesized pointer itself has a fixed layout.
-	&try @type.direct(~a[]/args[0]/expected[])
+	&try @type.direct(~a[]/signature/args[0]/expected[])
 	; All occurrences in this declaration share the same record.
 	&try @type.equal(&addr(~value), ~borrowed)
 	; Identical spellings in separate scopes never enable assignment.
-	&if @type.compatible(&addr(~value), &addr(~b[]/result)) { &ret false }
+	&if @type.compatible(&addr(~value), &addr(~b[]/signature/result)) { &ret false }
 	; Only a correspondence between the actual owners can rename binders.
-	&if @type.match(&addr(~value), &addr(~b[]/result), ~a[]/generics, ~a[]/generics) { &ret false }
+	&if @type.match(&addr(~value), &addr(~b[]/signature/result), ~a[]/signature/generics, ~a[]/signature/generics) { &ret false }
 	; Nested dependencies survive both aggregation and pointer erasure.
 	&try ~nested/has_variables
 	; Fixed wrappers still admit direct values.
@@ -114,7 +114,7 @@ define private i1 @test.variables(&ref %Module ~module) {
 	~unknown/llvm = &s"void"
 	; A void result never creates a slot.
 	&if @type.storable(&addr(~unknown)) { &ret false }
-	&ret @type.match(&addr(~value), &addr(~b[]/result), ~a[]/generics, ~b[]/generics)
+	&ret @type.match(&addr(~value), &addr(~b[]/signature/result), ~a[]/signature/generics, ~b[]/signature/generics)
 }
 
 ; Compare wrapper identity after the declaration array and parser scratch grew.
@@ -123,8 +123,8 @@ define private i1 @test.wrappers(&ref %Module ~module) {
 	; Borrow only a complete parameter array.
 	&try icmp ne ptr ~fn, null
 	; Every comparison below uses an ordered parameter pair.
-	&try icmp eq i64 ~fn[]/count, 9
-	~args: ptr(%Parameter) = ~fn[]/args
+	&try icmp eq i64 ~fn[]/signature/count, 9
+	~args: ptr(%Parameter) = ~fn[]/signature/args
 	&ref ~packed: %Type = &addr(~args[0]/typ)
 	; A packed record wraps one ordinary inline struct.
 	&try icmp eq i32 ~packed/kind, &Type::Packed
@@ -156,8 +156,8 @@ define private i1 @test.compare(&ref %Module ~module) {
 	; Every comparison uses a resolved parameter descriptor.
 	&try icmp ne ptr ~fn, null
 	; Check all ordinals before borrowing the array.
-	&try icmp eq i64 ~fn[]/count, 14
-	~args: ptr(%Parameter) = ~fn[]/args
+	&try icmp eq i64 ~fn[]/signature/count, 14
+	~args: ptr(%Parameter) = ~fn[]/signature/args
 	; Opaque pointer refinement works in either direction.
 	&try @type.compatible(~args[0]/expected[], ~args[1]/expected[])
 	; Erasing the outer annotation also works.
@@ -190,12 +190,12 @@ define private i1 @test.stable(&ref %Context ~ctx, &ref %Function ~fn) {
 	; A later definition may use a mutable copy for a by-value parameter.
 	&try icmp ne ptr ~fn/implementation, null
 	; Literal and symbolic extents compare by value even with different trivia.
-	&try @type.equal(&addr(~fn/result), &addr(~fn/implementation[]/result))
+	&try @type.equal(&addr(~fn/signature/result), &addr(~fn/implementation[]/signature/result))
 	; Reconstruct compound results only after their children have resolved.
-	&try @str.equal(~fn/result/llvm, &s"{ [4 x ptr], ptr }")
+	&try @str.equal(~fn/signature/result/llvm, &s"{ [4 x ptr], ptr }")
 	; Ensure all three kinds of parameter expectations survived.
-	&try icmp eq i64 ~fn/count, 3
-	&ref ~value: %Parameter = &addr(~fn/args[0])
+	&try icmp eq i64 ~fn/signature/count, 3
+	&ref ~value: %Parameter = &addr(~fn/signature/args[0])
 	; Inspection can recover the original annotation and length use site.
 	&try @str.equal(@span.bytes(&addr(~ctx/sources), ~value/typ/span), &s"[&Size::Count x ptr(%Link)]")
 	; The replacement must not move or overwrite the count token.
@@ -205,14 +205,14 @@ define private i1 @test.stable(&ref %Context ~ctx, &ref %Function ~fn) {
 	; The emitted argument reuses the lowered array spelling.
 	&try @str.equal(~value/abi, &s"[4 x ptr]")
 	; Object references point to the whole resolved array.
-	&try icmp eq ptr ~fn/args[1]/expected[]/children, &addr(~fn/args[1]/typ)
+	&try icmp eq ptr ~fn/signature/args[1]/expected[]/children, &addr(~fn/signature/args[1]/typ)
 	; A direct reference retains ptr even after length resolution.
-	&try @str.equal(~fn/args[1]/abi, &s"ptr")
+	&try @str.equal(~fn/signature/args[1]/abi, &s"ptr")
 	; A second reference preserves its own array occurrence.
-	&try icmp eq ptr ~fn/args[2]/expected[]/children, &addr(~fn/args[2]/typ)
+	&try icmp eq ptr ~fn/signature/args[2]/expected[]/children, &addr(~fn/signature/args[2]/typ)
 	; The two array references expose equal address expectations here.
-	&try @type.equal(~fn/args[1]/expected[], ~fn/args[2]/expected[])
-	&ret @str.equal(~fn/args[2]/expected[]/children[]/llvm, &s"[5 x i8]")
+	&try @type.equal(~fn/signature/args[1]/expected[], ~fn/signature/args[2]/expected[])
+	&ret @str.equal(~fn/signature/args[2]/expected[]/children[]/llvm, &s"[5 x i8]")
 }
 
 ; A supplied path requests resolution alone for diagnostics and compiler smoke tests.
@@ -254,13 +254,13 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	; Verify local identity independently of interface alpha equivalence.
 	&if !@test.variables(&addr(~ctx/module)) { &ret @context.finish(&addr(~ctx), 13) }
 	; Capture a borrowed spelling before requesting a second read.
-	%bytes = ~fn[]/result/llvm/data
+	%bytes = ~fn[]/signature/result/llvm/data
 	; The first reader sees fully resolved types.
 	&if !@test.stable(&addr(~ctx), ~fn[]) { &ret @context.finish(&addr(~ctx), 7) }
 	; Reopening a frozen module must not replay conflict detection.
 	&if !@module.resolve(&addr(~ctx)) { &ret @context.finish(&addr(~ctx), 8) }
 	; No scratch reconstruction should replace a borrowed spelling.
-	&if icmp ne ptr %bytes, ~fn[]/result/llvm/data { &ret @context.finish(&addr(~ctx), 9) }
+	&if icmp ne ptr %bytes, ~fn[]/signature/result/llvm/data { &ret @context.finish(&addr(~ctx), 9) }
 	; Recheck the contents through the same borrowed pointer.
 	&if !@test.stable(&addr(~ctx), ~fn[]) { &ret @context.finish(&addr(~ctx), 10) }
 	&ret @context.finish(&addr(~ctx), 0)

@@ -40,7 +40,7 @@ define private i1 @annotation.parse(&ref %FunctionEmitter ~work, %Span %range, i
 	~parser/managed = true
 	; Global layout queries have no function-local variables.
 	&if icmp ne ptr ~work/fn, null {
-		~parser/generics = ~work/fn[]/generics
+		~parser/generics = ~work/fn[]/signature/generics
 		~parser/aliases = &addr(~work/aliases)
 		~parser/local = &addr(~work)
 		~parser/lookup = @query.typeof

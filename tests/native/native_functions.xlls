@@ -2,6 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "../../src/context.xlls"
+&include "../../src/lib/arena.xlls"
 &include "../../src/lib/str.xlls"
 &include "../../src/module/collect.xlls"
 &include "../../src/module/functions.xlls"
@@ -20,26 +21,26 @@ define private i1 @test.interfaces(&ref %Context ~ctx) {
 	; Missing linkage defaults to external even on a declaration.
 	&try @str.equal(~ext[]/linkage, &s"external")
 	; Nested commas and the trailing separator add no slots.
-	&try icmp eq i64 ~ext[]/count, 3
+	&try icmp eq i64 ~ext[]/signature/count, 3
 	; An anonymous named type has no binding.
-	&try icmp eq i64 ~ext[]/args[0]/name/len, 0
+	&try icmp eq i64 ~ext[]/signature/args[0]/name/len, 0
 	; Keep the type sigil on the ABI spelling.
-	&try @str.equal(~ext[]/args[0]/abi, &s"%Pair")
+	&try @str.equal(~ext[]/signature/args[0]/abi, &s"%Pair")
 	; The ordinary argument borrows its inline descriptor.
-	&try icmp eq ptr ~ext[]/args[1]/expected, &addr(~ext[]/args[1]/typ)
+	&try icmp eq ptr ~ext[]/signature/args[1]/expected, &addr(~ext[]/signature/args[1]/typ)
 	; Compound ABI spellings survive subsequent result lowering.
-	&try @str.equal(~ext[]/args[2]/abi, &s"{ i8, ptr }")
+	&try @str.equal(~ext[]/signature/args[2]/abi, &s"{ i8, ptr }")
 	; The return keeps the original annotation for inspection.
-	&try @str.equal(@span.bytes(&addr(~ctx/sources), ~ext[]/result/span), &s"{ ptr(i8), i32 }")
+	&try @str.equal(@span.bytes(&addr(~ctx/sources), ~ext[]/signature/result/span), &s"{ ptr(i8), i32 }")
 	; Calls use the independently lowered aggregate.
-	&try @str.equal(~ext[]/result/llvm, &s"{ ptr, i32 }")
+	&try @str.equal(~ext[]/signature/result/llvm, &s"{ ptr, i32 }")
 	~refs: ptr(%Function) = @module.find_function(&addr(~ctx/module), &s"@refs")
 	; Both bindings need stable, distinct expectations.
 	&try icmp ne ptr ~refs, null
 	; Check bounds before taking aliases into the fixed array.
-	&try icmp eq i64 ~refs[]/count, 2
-	&ref ~obj: %Parameter = &addr(~refs[]/args[0])
-	&ref ~array: %Parameter = &addr(~refs[]/args[1])
+	&try icmp eq i64 ~refs[]/signature/count, 2
+	&ref ~obj: %Parameter = &addr(~refs[]/signature/args[0])
+	&ref ~array: %Parameter = &addr(~refs[]/signature/args[1])
 	; A mutable-looking reference name must not select copy semantics.
 	&try icmp eq i32 ~obj/mode, &Parameter::Reference
 	; Inspection retains the source binding.
@@ -54,6 +55,17 @@ define private i1 @test.interfaces(&ref %Context ~ctx) {
 	&try icmp eq ptr ~obj/expected[]/children, &addr(~obj/typ)
 	; Check that this level really is a pointer.
 	&try icmp eq i32 ~obj/typ/kind, &Type::Pointer
+	; Copies in final storage must rebuild both direct and borrowed expectations.
+	~copies: ptr(%Parameter) = @arena.alloc(~ctx/arena, 2, &sizeof(%Parameter))
+	&try icmp ne ptr ~copies, null
+	~copies[0] = ~ext[]/signature/args[1]
+	~copies[1] = ~obj
+	&try @parameter.expect(~ctx/arena, ~copies[0], ~copies[0]/span)
+	&try @parameter.expect(~ctx/arena, ~copies[1], ~copies[1]/span)
+	&try icmp eq ptr ~copies[0]/expected, &addr(~copies[0]/typ)
+	&try icmp eq ptr ~copies[1]/expected[]/children, &addr(~copies[1]/typ)
+	; Updating the copy cannot rewrite the original reference root.
+	&try icmp eq ptr ~obj/expected[]/children, &addr(~obj/typ)
 	; The array expectation points to the complete array.
 	&try icmp eq i32 ~array/expected[]/kind, &Type::Pointer
 	; Reference permission must preserve the array in the source record.
@@ -105,12 +117,12 @@ define private i1 @test.definitions(&ref %Context ~ctx) {
 	; A private helper remains in the same index.
 	&try @str.equal(~fields[]/linkage, &s"private")
 	; Mutable copies and ordinary parameters both pass their original values.
-	&try icmp eq i32 ~copy[]/args[0]/mode, &Parameter::Mutable
+	&try icmp eq i32 ~copy[]/signature/args[0]/mode, &Parameter::Mutable
 	; The copy never takes a caller address.
-	&try icmp eq ptr ~copy[]/args[0]/expected, &addr(~copy[]/args[0]/typ)
+	&try icmp eq ptr ~copy[]/signature/args[0]/expected, &addr(~copy[]/signature/args[0]/typ)
 	; A named aggregate parameter passes directly.
-	&try icmp eq i32 ~fields[]/args[0]/mode, &Parameter::Ordinary
-	&ret icmp eq ptr ~fields[]/args[0]/expected, &addr(~fields[]/args[0]/typ)
+	&try icmp eq i32 ~fields[]/signature/args[0]/mode, &Parameter::Ordinary
+	&ret icmp eq ptr ~fields[]/signature/args[0]/expected, &addr(~fields[]/signature/args[0]/typ)
 }
 
 ; Unsupported native interfaces remain inspectable and unchanged.
@@ -119,9 +131,9 @@ define private i1 @test.raw(&ref %Context ~ctx, %Str %name, i1 %variadic) {
 	; Lookup still includes the raw declaration.
 	&try icmp ne ptr ~fn, null
 	; Every case has one fixed argument regardless of attributes.
-	&try icmp eq i64 ~fn[]/count, 1
+	&try icmp eq i64 ~fn[]/signature/count, 1
 	; Variadic fallback specifically records the ellipsis.
-	&try icmp eq i1 ~fn[]/variadic, %variadic
+	&try icmp eq i1 ~fn[]/signature/variadic, %variadic
 	; None of these native headers should be rewritten.
 	&if ~fn[]/header_rewrite { &ret false }
 	&ret xor i1 ~fn[]/eligible, true

@@ -153,12 +153,12 @@ define internal i1 @collect.function(&ref %Context ~ctx, &ref %Head ~head, i1 %d
 	&try @collect.add(~ctx, ~head, &Decl::Function, ~head/name, ~body)
 	%fn = ~ctx/module/data[%id]/function
 	&ref ~fn: %Function = %fn
-	~fn/parameters = ~head/parameters
+	~fn/signature/parameters = ~head/parameters
 	~fn/definition = %definition
 	~fn/body_candidate = and i1 %definition, ~head/facts/candidate
 	~fn/local_depth = ~head/facts/local_depth
 	~parser: %Type.Parser = @type.init(~ctx/sources, ~ctx/diagnostics, ~ctx/arena)
-	~fn/generics = ~head/generics
+	~fn/signature/generics = ~head/generics
 	~fn/destroy = ~head/destroy
 	~parser/generics = ~head/generics
 	%ok = @function.collect(~parser, %fn, ~ctx/module/data[%id]/header, ~head/name)
@@ -166,7 +166,7 @@ define internal i1 @collect.function(&ref %Context ~ctx, &ref %Head ~head, i1 %d
 	; Only a successfully parsed signature can establish whether it is extended.
 	&try %ok
 	; Even unused generic parameters require the hidden layout suffix.
-	&if icmp ne ptr ~fn/generics, null { ~fn/header_rewrite = true }
+	&if icmp ne ptr ~fn/signature/generics, null { ~fn/header_rewrite = true }
 	; A grouped name can require header edits only after forward resolution.
 	~fn/split_body = ~head/split_body
 	&ret true

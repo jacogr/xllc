@@ -41,9 +41,9 @@ define internal i1 @native.interface(&ref %Emission ~ctx, ptr(%Function) ~fn, %S
 	&if icmp ne ptr ~fn, null {
 		~i: i64 = 0
 		; Compare original offsets, never just the decoded spelling.
-		&while icmp ult i64 ~i, ~fn[]/count {
+		&while icmp ult i64 ~i, ~fn[]/signature/count {
 			; The binding slot itself does not name a type.
-			&if icmp eq i64 ~fn[]/args[~i]/name_span/start, %site/start { &ret true }
+			&if icmp eq i64 ~fn[]/signature/args[~i]/name_span/start, %site/start { &ret true }
 			~i = add i64 ~i, 1
 		}
 	}
@@ -96,8 +96,8 @@ define private i1 @native.scan(&ref %FunctionEmitter ~work, &ref %Scanner ~scan)
 	~names: ptr(%NativeName) = null
 	~i: i64 = 0
 	; Seed ordinary named arguments before any body reference.
-	&while icmp ult i64 ~i, ~work/fn[]/count {
-		&ref ~arg: %Parameter = ~work/fn[]/args[~i]
+	&while icmp ult i64 ~i, ~work/fn[]/signature/count {
+		&ref ~arg: %Parameter = ~work/fn[]/signature/args[~i]
 		~i = add i64 ~i, 1
 		; Omitted and mutable bindings never define an LLVM percent spelling.
 		&if icmp eq i64 ~arg/name/len, 0 { &continue }

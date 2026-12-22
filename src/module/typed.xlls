@@ -34,7 +34,7 @@ define internal i64 @typed.prefix(&ref %FunctionEmitter ~work, &ref %Type.Parts 
 	; Generic binders are visible only in this function's scope.
 	&if !@type.operand_start(%word) {
 		; Native opcodes, calls and untyped operands have no prefix.
-		&if icmp eq ptr &(@generic.find(~work/fn[]/generics, %word)), null { &ret 0 }
+		&if icmp eq ptr &(@generic.find(~work/fn[]/signature/generics, %word)), null { &ret 0 }
 	}
 	%named = icmp eq i8 %word/data[0], '%'
 	%suffix = @span.bytes(~work/inputs/sources[], ~parts/first[%next])

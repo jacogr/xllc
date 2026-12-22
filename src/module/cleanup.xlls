@@ -52,8 +52,8 @@ define private i1 @cleanup.filter(&ref %FunctionEmitter ~work, &ref %Type.Parser
 		&ret @diagnostics.error(~work/inputs/diagnostics[], %group, &s"invalid_defer_filter", &s"unknown cleanup condition", &s"use &defer(success) or &defer(failure)")
 	}
 	; Plain booleans select by value. Other ordinary results have no status.
-	%ordinary = icmp eq i32 ~work/fn[]/outcome, &Outcome::Ordinary
-	&if and i1 %ordinary, &(xor i1 &(@str.equal(~work/fn[]/result/llvm, &s"i1")), true) {
+	%ordinary = icmp eq i32 ~work/fn[]/signature/outcome, &Outcome::Ordinary
+	&if and i1 %ordinary, &(xor i1 &(@str.equal(~work/fn[]/signature/result/llvm, &s"i1")), true) {
 		&ret @diagnostics.error(~work/inputs/diagnostics[], %group, &s"invalid_defer_outcome", &s"conditional cleanup requires i1 or a fallible or optional result", &s"use unconditional &defer in this function")
 	}
 	&ret true

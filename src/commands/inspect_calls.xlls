@@ -170,7 +170,7 @@ define internal i1 @outgoing.collect(&ref %Context ~ctx) {
 
 ; Borrow only module-owned signatures. A trait slot refers to its authored
 ; contract even when the worker specialized Self for a particular receiver.
-define internal void @outgoing.interface(&ref %Sources ~files, &ref %Module ~module, &ref %InspectCall ~row, &ref %Decl ~target) {
+define internal void @outgoing.interface(&ref %Sources ~files, &ref %Module ~module, &ref %InspectCall ~row, &ref %Decl ~target, &ref %Function ~prototype) {
 	&ref ~origin: %Decl = @candidate.origin(~module, ~row/candidate)
 	~target = ~origin
 	; Ordinary functions already contain the complete declaration site.
@@ -179,6 +179,8 @@ define internal void @outgoing.interface(&ref %Sources ~files, &ref %Module ~mod
 	~target/name = @span.bytes(~files, ~method/site)
 	~target/name_span = ~method/site
 	~target/full = ~method/full
-	~target/function = &addr(~method/signature)
+	; The caller holds this projection until it finishes rendering the target.
+	@method.interface(~method, ~prototype)
+	~target/function = &addr(~prototype)
 	ret void
 }

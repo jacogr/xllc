@@ -47,7 +47,7 @@ define internal i1 @owner.copy(&ref %FunctionEmitter ~work, %Str %address, %Span
 ; Check the actual receiver and infer the physical destructor's layout operands.
 define private i1 @owner.prepare(&ref %FunctionEmitter ~work, &ref %Type ~typ, &ref %ResolvedCall ~call) {
 	~call/name = ~work/inputs/module[]/data[~call/fn[]/decl]/name
-	~call/env/scope = ~call/fn[]/generics
+	~call/env/scope = ~call/fn[]/signature/generics
 	; Only a generic implementation needs hidden layout and constraint operands.
 	&if icmp ne ptr ~call/env/scope, null {
 		; Allocate the same substitution slots as an ordinary inferred call.
@@ -56,13 +56,13 @@ define private i1 @owner.prepare(&ref %FunctionEmitter ~work, &ref %Type ~typ, &
 		; Match the synthetic writable borrow against the sole parameter.
 		&try icmp ne ptr %actual, null
 		; A matched generic pattern must also permit this writable borrow.
-		&if !@type.accept(~call/fn[]/args[]/expected[], %actual, ~call/env/scope, ~call/env/args, ~call/site, false) {
-			&ret @resolve.conflict(~work/inputs/diagnostics[], ~call/site, ~call/fn[]/args[]/span, &s"invalid_reference_argument", &s"incompatible destroy receiver", &s"preserve the applied receiver type in the implementation")
+		&if !@type.accept(~call/fn[]/signature/args[]/expected[], %actual, ~call/env/scope, ~call/env/args, ~call/site, false) {
+			&ret @resolve.conflict(~work/inputs/diagnostics[], ~call/site, ~call/fn[]/signature/args[]/span, &s"invalid_reference_argument", &s"incompatible destroy receiver", &s"preserve the applied receiver type in the implementation")
 		}
 		&ret @evidence.complete(~work, ~call/env)
 	}
 	; An unparameterized target must preserve nested access like its adapter.
-	&ret @dispatch.access(~work, @type.canonical(~call/fn[]/args[]/typ), ~typ, ~call/site, ~call/fn[]/args[]/span)
+	&ret @dispatch.access(~work, @type.canonical(~call/fn[]/signature/args[]/typ), ~typ, ~call/site, ~call/fn[]/signature/args[]/span)
 }
 
 ; Resolve a concrete role without treating an unrelated method name as ownership.

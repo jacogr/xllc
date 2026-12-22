@@ -28,14 +28,14 @@ define private i1 @contract.cleanup(&ref %Context ~ctx, &ref %Function ~fn, &ref
 ; Prove successful payloads and transfer parameters even on unused prototypes.
 define private i1 @contract.function(&ref %Context ~ctx, &ref %Function ~fn) {
 	; Status and optional results carry the same ownership on acquisition.
-	&if ~fn/owned {
+	&if ~fn/signature/owned {
 		; Preserve the full written result including the ownership marker.
-		&try @contract.cleanup(~ctx, ~fn, ~fn/result, ~fn/return_span)
+		&try @contract.cleanup(~ctx, ~fn, ~fn/signature/result, ~fn/signature/return_span)
 	}
 	~i: i64 = 0
 	; Both unconditional and success-only transfer need a cleanup capability.
-	&while icmp ult i64 ~i, ~fn/count {
-		&ref ~arg: %Parameter = ~fn/args[~i]
+	&while icmp ult i64 ~i, ~fn/signature/count {
+		&ref ~arg: %Parameter = ~fn/signature/args[~i]
 		~i = add i64 ~i, 1
 		; Ordinary values and borrows introduce no ownership obligation.
 		&if !@parameter.transfers(~arg/mode) { &continue }
@@ -63,7 +63,9 @@ define private i1 @contract.validate(&ref %Context ~ctx) {
 		; Each method carries its own source signature.
 		&while icmp ult i64 ~j, ~decl/trait[]/len {
 			; A missing implementation must not hide an invalid trait API.
-			&try @contract.function(~ctx, ~decl/trait[]/methods[~j]/signature)
+			~prototype: %Function
+			@method.interface(~decl/trait[]/methods[~j], ~prototype)
+			&try @contract.function(~ctx, ~prototype)
 			~j = add i64 ~j, 1
 		}
 	}

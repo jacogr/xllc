@@ -19,7 +19,7 @@ define private i1 @arm(&ref %FunctionEmitter ~work, %Storage %storage, %Span %si
 ; Save the length in the caller and restore before propagating either result.
 define private i1 @scope(&ref %FunctionEmitter ~work, i1 %fail) {
 	%mark = ~work/bindings/len
-	%ok = @arm(&addr(~work), ~work/bindings/data[0]/storage, ~work/fn[]/parameters, %fail)
+	%ok = @arm(&addr(~work), ~work/bindings/data[0]/storage, ~work/fn[]/signature/parameters, %fail)
 	@bindings.restore(&addr(~work/bindings), %mark)
 	&ret %ok
 }
@@ -78,7 +78,7 @@ define private i1 @check(&ref %Context ~ctx, &ref %ModuleEmitter ~parent, &ref %
 	; The hoisted allocation retains the parameter origin.
 	&try icmp eq i32 &(@section.lookup(&addr(~work/allocations), 0, &addr(~origin))), &Mapping::Generated
 	; The original declaration is the first parameter.
-	&try icmp eq i64 ~origin/start, ~work/fn[]/args[0]/span/start
+	&try icmp eq i64 ~origin/start, ~work/fn[]/signature/args[0]/span/start
 	; Shadowing an active outer binding must fail.
 	&try xor i1 &(@scope(&addr(~work), true)), true
 	; Failed arms release their local binding before recovery.

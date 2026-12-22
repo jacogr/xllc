@@ -40,7 +40,7 @@ define internal void @context.snapshot(&ref %Context ~ctx, &ref %Snapshot ~out) 
 		~out/kinds[%kind] = add i64 ~out/kinds[%kind], 1
 		; Only function entries carry signature records.
 		&if icmp eq i32 ~item/kind, &Decl::Function {
-			~out/parameters = add i64 ~out/parameters, ~item/function[]/count
+			~out/parameters = add i64 ~out/parameters, ~item/function[]/signature/count
 			; Do not confuse collected bodies with successfully emitted ones.
 			&if ~item/function[]/definition { ~out/definitions = add i64 ~out/definitions, 1 }
 		}

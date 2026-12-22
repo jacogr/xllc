@@ -165,7 +165,7 @@ define private i1 @inspect.json.generics(&ref %Json ~out, ptr(%Generics) ~scope)
 ; Keep fixed parameters separate from the variadic marker and body bytes.
 define private i1 @inspect.json.function(&ref %Json ~out, &ref %Sources ~files, &ref %Module ~module, &ref %Function ~fn, i1 %scoped) {
 	; Include the declaration-local scope for nested type occurrences.
-	&try @inspect.json.generics(~out, ~fn/generics)
+	&try @inspect.json.generics(~out, ~fn/signature/generics)
 	; The directive precedes the signature and has a separate byte range.
 	&if icmp ne i64 ~fn/destroy/end, 0 {
 		; Keep ordinary functions free of inferred role metadata.
@@ -180,26 +180,26 @@ define private i1 @inspect.json.function(&ref %Json ~out, &ref %Sources ~files, 
 	; Include effective default linkage.
 	&try @json.field.string(~out, &s"linkage", ~fn/linkage)
 	; The variadic tail has no corresponding fixed argument.
-	&try @json.field.boolean(~out, &s"variadic", ~fn/variadic)
+	&try @json.field.boolean(~out, &s"variadic", ~fn/signature/variadic)
 	; Keep ordinary inventories unchanged and distinguish the authored
 	; convention from the successful payload and its own narrower range.
-	&if icmp ne i32 ~fn/outcome, &Outcome::Ordinary {
-		%outcome = select i1 &(icmp eq i32 ~fn/outcome, &Outcome::Fallible), %Str &s"fallible", %Str &s"optional"
+	&if icmp ne i32 ~fn/signature/outcome, &Outcome::Ordinary {
+		%outcome = select i1 &(icmp eq i32 ~fn/signature/outcome, &Outcome::Fallible), %Str &s"fallible", %Str &s"optional"
 		; Source consumers must distinguish absence from failure.
 		&try @json.field.string(~out, &s"outcome", %outcome)
 		; Include the marker without exposing the hidden output parameter.
-		&try @json.range(~out, &s"return_range", ~fn/return_span)
+		&try @json.range(~out, &s"return_range", ~fn/signature/return_span)
 	}
 	; The result descriptor preserves source annotations.
 	&try @json.key(~out, &s"return")
 	; Render the same occurrence used for interface resolution.
-	&try @inspect.json.type(~out, ~files, ~module, ~fn/result)
+	&try @inspect.json.type(~out, ~files, ~module, ~fn/signature/result)
 	; Empty signatures still have an ordered parameter array.
 	&try @json.field.array(~out, &s"parameters")
 	~i: i64 = 0
 	; Walk only the fixed parameters in declaration order.
-	&while icmp ult i64 ~i, ~fn/count {
-		&ref ~arg: %Parameter = ~fn/args[~i]
+	&while icmp ult i64 ~i, ~fn/signature/count {
+		&ref ~arg: %Parameter = ~fn/signature/args[~i]
 		; Each fixed argument retains its own binding information.
 		&try @json.object(~out)
 		; The full parameter includes attributes and optional binding.
@@ -424,7 +424,7 @@ define private i1 @inspect.json.operations(&ref %Json ~out, &ref %Sources ~files
 		; Known receiver arguments never replace original source descriptors.
 		&if icmp ne ptr ~row[]/types, null {
 			; The projected parameter order follows the original signature.
-			&try @inspect.json.specialized(~out, ~files, ~row[], ~target/function[]/count)
+			&try @inspect.json.specialized(~out, ~files, ~row[], ~target/function[]/signature/count)
 		}
 		; Ranges refer to the declaring file.
 		&try @json.field.unsigned(~out, &s"source", &(zext i32 ~target/full/file to i64))
@@ -548,7 +548,8 @@ define private i1 @inspect.json.calls(&ref %Json ~out, &ref %Sources ~files, &re
 		; Unknown and indirect operands supply no invented signature.
 		&if icmp ne i64 ~row[]/candidate, -1 {
 			~target: %Decl
-			@outgoing.interface(~files, ~module, ~row[], ~target)
+			~prototype: %Function
+			@outgoing.interface(~files, ~module, ~row[], ~target, ~prototype)
 			; A target's ranges belong to its own declaration file.
 			&try @json.field.object(~out, &s"target")
 			; Keep original file indices for included sources.
@@ -627,7 +628,9 @@ define private i1 @inspect.json.row(&ref %Json ~out, &ref %Sources ~files, &ref 
 			; Include the original operation sigil.
 			&try @inspect.json.site(~out, ~method/full, @span.bytes(~files, ~method/site), ~method/site)
 			; Preserve access modes and status without generated operands.
-			&try @inspect.json.function(~out, ~files, ~module, ~method/signature, false)
+			~prototype: %Function
+			@method.interface(~method, ~prototype)
+			&try @inspect.json.function(~out, ~files, ~module, ~prototype, false)
 			; Keep each source signature independent.
 			&try @json.end_object(~out)
 			~slot = add i64 ~slot, 1
