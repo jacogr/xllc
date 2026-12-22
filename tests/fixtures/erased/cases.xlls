@@ -1,0 +1,33 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; template
+&generic T, U
+define void @probe(&ref T ~a, &ref U ~b, ptr(T) %p, i32 ~fixed, &ref [1 x i32] ~view) {
+  ; body
+ret void
+}
+
+; case statement different-binder
+~a = ~b
+
+; case statement fixed-value
+~a = ~fixed
+
+; case statement address
+~a = &addr(~a)
+
+; case statement arithmetic
+~a = add i32 1, 2
+
+; case statement ssa-pointer
+~a = %p
+
+; case statement deref-view
+~a = ~view[]
+
+; case statement self-init
+~tmp: T = ~tmp
+
+; case statement erased-load
+%v = %p[]

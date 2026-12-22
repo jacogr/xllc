@@ -1,0 +1,12 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# case	code	selection
+missing-target	invalid_alias	%A = &alias
+self-cycle	alias_cycle	%A
+indirect-cycle	alias_cycle	%A
+generic-cycle	alias_cycle	%A(U)
+unknown-target	unknown_named_type	%Unknown
+missing-arguments	missing_type_arguments	%A
+arity	wrong_type_arity	(i32,i8)
+plain-arguments	unexpected_type_arguments	(i32)
+dynamic-field	dynamic_member	%A(U)
