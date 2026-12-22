@@ -41,40 +41,59 @@ CLANG_TOOL := $(call tool_path,$(firstword $(CLANG)))
 # Absolute dependency names belong only to the checkout that generated them.
 DEVELOPMENT_SETTINGS := $(HOST_OS)|$(CURDIR)|$(XLLC_ROOT)|$(LLVM_BIN)|$(CLANG)|$(LDFLAGS)|$(PYTHON_TOOL)|$(ASSEMBLER_TOOL)|$(CLANG_TOOL)
 
-# The default executable is final B. Record settings only after both links succeed.
+# Track every link explicitly so coarse timestamps cannot hide forced rebuilds.
+FINAL_OUTPUTS := build/xllc.bc build/xllc
+NATIVE_OUTPUTS := build/stage-2/xllc.bc build/stage-2/xllc $(FINAL_OUTPUTS)
+ALL_OUTPUTS := build/stage-1/xllc.bc build/stage-1/xllc $(NATIVE_OUTPUTS)
+NATIVE_STATS = $(if $(filter 1,$(STATS)), --stats)
+
+# Publish settings only after the final link succeeds.
 build/xllc: build/xllc.bc $(call prerequisite,$(CLANG_TOOL))
 	$(CLANG) $(LDFLAGS) $< -o $@
-	@printf '%s\n' "$$XLLC_SETTINGS" > build/intermediate/settings
+	@printf '%s\n' "$$XLLC_SETTINGS" > build/stage-1/settings
 
 build/xllc: export XLLC_SETTINGS := $(DEVELOPMENT_SETTINGS)
 
-build/xllc.bc: build/intermediate/a $(ROOT_PREREQUISITE) $(call prerequisite,$(ASSEMBLER_TOOL))
-	$< build "$$XLLC_ROOT" -o $@ --depfile build/xllc.d$(if $(filter 1,$(STATS)), --stats)
+# The final build repeats the stage-2 input graph through the newly linked compiler.
+build/xllc.bc: build/stage-2/xllc $(ROOT_PREREQUISITE) $(call prerequisite,$(ASSEMBLER_TOOL))
+	$< build "$$XLLC_ROOT" -o $@$(NATIVE_STATS)
 
-build/intermediate/a: build/intermediate/a.bc $(call prerequisite,$(CLANG_TOOL))
+build/stage-2/xllc: build/stage-2/xllc.bc $(call prerequisite,$(CLANG_TOOL))
 	$(CLANG) $(LDFLAGS) $< -o $@
 
-build/intermediate/a.bc: Makefile bootstrap/xllc.py $(ROOT_PREREQUISITE) $(call prerequisite,$(PYTHON_TOOL)) $(call prerequisite,$(ASSEMBLER_TOOL))
-	@mkdir -p build/intermediate
-	@$(RM) build/intermediate/settings
-	python3 bootstrap/xllc.py build "$$XLLC_ROOT" -o $@ --depfile build/intermediate/a.d
+build/stage-2/xllc.bc: build/stage-1/xllc $(ROOT_PREREQUISITE) $(call prerequisite,$(ASSEMBLER_TOOL))
+	@mkdir -p build/stage-2
+	$< build "$$XLLC_ROOT" -o $@ --depfile build/stage-2/xllc.d$(NATIVE_STATS)
+
+build/stage-1/xllc: build/stage-1/xllc.bc $(call prerequisite,$(CLANG_TOOL))
+	$(CLANG) $(LDFLAGS) $< -o $@
+
+build/stage-1/xllc.bc: Makefile bootstrap/xllc.py $(ROOT_PREREQUISITE) $(call prerequisite,$(PYTHON_TOOL)) $(call prerequisite,$(ASSEMBLER_TOOL))
+	@mkdir -p build/stage-1
+	@$(RM) build/stage-1/settings
+	python3 bootstrap/xllc.py build "$$XLLC_ROOT" -o $@ --depfile build/stage-1/xllc.d
 
 # Force the entire chain on a settings change even with second-resolution Make.
-ifneq ($(DEVELOPMENT_SETTINGS),$(shell cat build/intermediate/settings 2>/dev/null))
-build/intermediate/a.bc build/intermediate/a build/xllc.bc build/xllc: FORCE
+ifneq ($(DEVELOPMENT_SETTINGS),$(shell cat build/stage-1/settings 2>/dev/null))
+$(ALL_OUTPUTS): FORCE
 else
 # Read rules only for the selected settings, after establishing the default goal and $<.
--include build/intermediate/a.d build/xllc.d
+-include build/stage-1/xllc.d build/stage-2/xllc.d
 # An interrupted or manually removed sidecar invalidates its generation and successors.
-ifeq ($(wildcard build/intermediate/a.d),)
-build/intermediate/a.bc build/intermediate/a build/xllc.bc build/xllc: FORCE
-else ifeq ($(wildcard build/xllc.d),)
-build/xllc.bc build/xllc: FORCE
+ifeq ($(wildcard build/stage-1/xllc.d),)
+$(ALL_OUTPUTS): FORCE
+else ifeq ($(wildcard build/stage-2/xllc.d),)
+# Recover the native graph without invoking the bootstrap again.
+$(NATIVE_OUTPUTS): FORCE
 endif
 endif
 
-.PHONY: FORCE build bootstrap bench test clean install package
+.PHONY: FORCE build verify bootstrap bench test clean install package
 build: build/xllc
+
+# Compare the existing artifacts without rebuilding away a discrepancy.
+verify:
+	cmp build/stage-2/xllc.bc build/xllc.bc
 
 # Stage every self-contained header at its original relative path.
 install: build/xllc
@@ -93,8 +112,8 @@ endif
 
 # Check content even across worktree switches, without dirtying make -q.
 ifneq ($(shell $(VERSION_ENV) sh tools/build-info.sh --check 2>/dev/null && echo current),current)
-# Same-second updates must reach both executables even with coarse timestamps.
-build/version.txt build/intermediate/a.bc build/intermediate/a build/xllc.bc build/xllc: FORCE
+# Same-second updates must reach all three executables even with coarse timestamps.
+build/version.txt $(ALL_OUTPUTS): FORCE
 endif
 build/version.txt:
 	sh tools/build-info.sh
@@ -103,13 +122,13 @@ build/version.txt:
 # and changes in the generator or the shared bootstrap selector.
 BINDINGS_GENERATOR = python3 -B tools/generate_bindings.py
 ifneq ($(shell $(BINDINGS_GENERATOR) --check 2>/dev/null && echo current),current)
-build/bindings.xlls build/intermediate/a.bc build/intermediate/a build/xllc.bc build/xllc: FORCE
+build/bindings.xlls $(ALL_OUTPUTS): FORCE
 endif
 build/bindings.xlls:
 	$(BINDINGS_GENERATOR)
 
-# Generate inputs before either generation has written its depfile.
-build/intermediate/a.bc build/xllc.bc bootstrap: build/version.txt build/bindings.xlls
+# Generate inputs before the first depfiles exist.
+build/stage-1/xllc.bc build/stage-2/xllc.bc build/xllc.bc bootstrap: build/version.txt build/bindings.xlls
 
 FORCE:
 

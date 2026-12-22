@@ -36,9 +36,10 @@ The [implementation plan](implementation.md) tracks the Python bootstrap and nat
 **Stage 1** is the small Python bootstrap compiler. Its only command is `build`, producing bitcode for the native build. **Stage 2** is the native compiler written in XLLC, used both by users and to rebuild itself. Stage numbers identify the implementations. Rebuilding Stage 2 does not create another product stage.
 
 ```text
-Stage 2 source ── bootstrap (Python) ──► LLVM tools and linker ──► intermediate A
-same source    ── intermediate A ──────► LLVM tools and linker ──► final B (distributed)
-same source    ── final B ─────────────► verify against A’s emitted IR
+Stage 2 source ── bootstrap (Python) ──► build/stage-1/xllc (A)
+same source    ── build/stage-1/xllc ─► build/stage-2/xllc (B)
+same source    ── build/stage-2/xllc ─► build/xllc (distributed)
+make verify    ── compare build/stage-2/xllc.bc with build/xllc.bc
 ```
 
 The [G11 plan](bootstrap.md#g11-ordinary-lexical-cleanup) requires ordinary deferred calls to execute inside A. Both native builds must emit full cleanup for their input programs. Stage 2 can eventually accept more than Stage 1 as long as its own sources remain bootstrappable. The earlier `llmacro.py` prototype is useful for regression cases. Its syntax and behaviour do not define XLLC.
