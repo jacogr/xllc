@@ -1,7 +1,7 @@
 # Copyright (c) 2026 xllc contributors
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
-"""Development-only string.h address and simple LLVM signature audit."""
+"""Development-only libc address and LLVM signature audit."""
 
 import argparse
 import json
@@ -20,6 +20,11 @@ BOOTSTRAP = runpy.run_path(str(ROOT / "bootstrap/xllc.py"))
 # ISO C11 7.24, excluding optional Annex K. Never infer membership from includes.
 REVIEWED = """memchr memcmp memcpy memmove memset strcat strchr strcmp strcoll strcpy
 strcspn strerror strlen strncat strncmp strncpy strpbrk strrchr strspn strstr strtok strxfrm""".split()
+# A bounded C11 stream sample, independent of the full stdio.h coverage milestone.
+STREAMS = """fopen fread fwrite ferror fclose tmpfile fseek fflush
+fgetc fputc feof clearerr ftell rewind fgets fputs""".split()
+PILOTS = {"string.h": REVIEWED, "stdio.h": STREAMS}
+HANDLES = {"FILE": "%FILE", "DIR": "%DIR"}
 FEATURES = """__STDC_VERSION__ __STRICT_ANSI__ _POSIX_C_SOURCE _XOPEN_SOURCE _GNU_SOURCE
 _DEFAULT_SOURCE _DARWIN_C_SOURCE __DARWIN_C_LEVEL __DARWIN_C_FULL _FILE_OFFSET_BITS _FORTIFY_SOURCE""".split()
 
@@ -161,15 +166,16 @@ def recover_types(compile_c, header, names, macros, *, source_path=None):
 	return probe_types(dump.stdout, names, macros)
 
 
-def probe(clang, *, types=None):
+def probe(clang, *, types=None, header_name="string.h"):
 	"""Probe reviewed addresses and optionally populate the caller's recursive type evidence."""
 	flags = ["-std=c11", "-O0", "-fno-builtin"]
 	if sys.platform == "darwin":
 		# Use the selected macOS SDK even with a non-Apple Clang.
 		sdk = os.environ.get("SDKROOT") or subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip()
 		flags.extend(["-isysroot", sdk])
-	header = "#include <string.h>\n"
-	source = header + "".join(f"__typeof__(&{name}) probe_{name} = &{name};\n" for name in REVIEWED)
+	names = PILOTS[header_name]
+	header = f"#include <{header_name}>\n"
+	source = header + "".join(f"__typeof__(&{name}) probe_{name} = &{name};\n" for name in names)
 	(WORK / "probe.c").write_text(source)
 
 	def compile_c(text, *args):
@@ -205,7 +211,7 @@ def probe(clang, *, types=None):
 		features={key: macros.get(key) for key in FEATURES}, includes=[line.strip() for line in paths[1].strip().splitlines()])
 	if types is not None:
 		# The default audit neither requests recursive AST evidence nor changes its report.
-		types.update(recover_types(compile_c, header, REVIEWED, macros, source_path=WORK / "types.c"))
+		types.update(recover_types(compile_c, header, names, macros, source_path=WORK / "types.c"))
 	# Extra declarations may be transitive. They never increase the reviewed count.
 	ast = json.loads(compile_c(header, "-fsyntax-only", "-Xclang", "-ast-dump=json").stdout)
 	visible = {node["name"] for node in ast["inner"] if node["kind"] == "FunctionDecl"
@@ -220,7 +226,7 @@ def binding(path, *, declarations=None):
 	doc = json.loads(subprocess.check_output([xllc, "inspect", path, "--json"]))
 	if doc["edges"]:
 		# The pilot expects a self-contained header, with no imported declarations.
-		raise ValueError("expected a standalone string.h binding")
+		raise ValueError("expected a standalone binding")
 	source = path.read_bytes()
 	exports, skips = {}, {}
 	for start, end in BOOTSTRAP["selected_ranges"](source, path, sys.platform):
@@ -248,6 +254,9 @@ def binding(path, *, declarations=None):
 		# Compare the active source spelling before offering annotation changes.
 		for item in doc["declarations"]:
 			# Inspect ranges are byte offsets in the standalone header.
+			if item["name"] in HANDLES.values() and item.get("rhs") != "opaque":
+				# A concrete or managed identity cannot be shared with a generated opaque provider.
+				declarations[item["name"]] = source[slice(*item["range"])].decode()
 			if item["name"] in names:
 				declarations[item["name"]] = source[slice(*item["range"])].decode()
 	renamed = {name.decode(): alias[1:].decode() for alias, name in exports.items()}
@@ -259,7 +268,7 @@ def binding(path, *, declarations=None):
 	return public, skips, ir
 
 
-def signatures(ir):
+def signatures(ir, *, streams=False):
 	"""Accept only simple integer and pointer prototypes with ordinary C calling convention."""
 	result = {}
 	source = ir.encode()
@@ -271,8 +280,11 @@ def signatures(ir):
 		# Ignore non-ABI pointer facts, leaving unfamiliar types and attributes unverified.
 		line = re.sub(r"\s+(?:noundef|nocapture|readonly|writeonly|noalias|nonnull)\b", "", line)
 		line = re.sub(r"\s*,\s*", ", ", line)
-		match = re.fullmatch(r"declare (ptr|i32|i64) (@[^ (]+)\(([^()]*)\)(?: #\d+)?", line)
-		if match and re.fullmatch(r"(?:ptr|i32|i64)(?:, (?:ptr|i32|i64))*", match[3]):
+		match = re.fullmatch(r"declare (ptr|i32|i64|void) (@[^ (]+)\(([^()]*)\)(?: #\d+)?", line)
+		if not match or (not streams and match[1] == "void"):
+			# Keep the original string.h subset unchanged.
+			continue
+		if (streams and not match[3]) or re.fullmatch(r"(?:ptr|i32|i64)(?:, (?:ptr|i32|i64))*", match[3]):
 			# Preserve argument order and arity independently of the physical name.
 			result[match[2]] = f"{match[1]}({match[3]})"
 	return result
@@ -287,10 +299,35 @@ def linker_name(symbol):
 	return "_" + name if sys.platform == "darwin" else name
 
 
+def handle(node):
+	"""Recognize reviewed public record typedefs without consulting private SDK tag names."""
+	if node.get("kind") != "TypedefType" or node.get("name") not in HANDLES or "review" in node:
+		# A similarly spelled record tag or private alias grants no public identity.
+		return None
+	inner = node.get("inner", {})
+	while inner.get("kind") in ("ElaboratedType", "TypedefType") and "review" not in inner:
+		# Follow only transparent SDK aliases to confirm the public record shape.
+		inner = inner.get("inner", {})
+	if inner.get("kind") == "RecordType" and inner.get("spelling"):
+		# The public identity is sufficient only behind a pointer.
+		return HANDLES[node["name"]]
+	return None
+
+
+def opaque_declarations(rows):
+	"""Emit one definition per referenced identity in each self-contained source."""
+	return "".join(f"{identity} = type opaque\n" for identity in HANDLES.values()
+		if any(row["category"] in ("missing", "annotation") and identity in row["declaration"] for row in rows.values()))
+
+
 def render_type(node, reasons, *, parameter=False, pointee=False):
 	"""Return a source spelling and its predicted LLVM type, keeping const on the accessed slot."""
 	readonly = False
 	while node.get("kind") in ("ElaboratedType", "ParenType", "TypedefType", "QualType"):
+		identity = handle(node)
+		if pointee and identity:
+			# Stop at the public typedef before reaching private layout details.
+			return ("&const " if readonly else "") + identity, None
 		# Only qualifiers between two pointer nodes describe the intervening slot.
 		if node["kind"] == "QualType":
 			# Top-level by-value const has no effect on access through the argument.
@@ -355,7 +392,7 @@ def candidate(symbol, tree, reasons):
 def suggestions(report, types, addresses, expected, declarations):
 	"""Classify reviewed names without changing the audit's shipped coverage counts."""
 	rows = {}
-	for name in REVIEWED:
+	for name in types:
 		# Preserve evidence even when a deliberate omission prevents a draft.
 		bound = report["bound"].get(name)
 		symbol = bound["binding_symbol"] if bound else "@" + name
@@ -374,6 +411,10 @@ def suggestions(report, types, addresses, expected, declarations):
 			continue
 		draft, predicted = candidate(symbol, types[name], reasons)
 		row.update(declaration=draft, predicted_signature=predicted)
+		for identity in HANDLES.values():
+			# Check the selected header as well as the independently assembled draft.
+			if identity in declarations and draft and identity in draft:
+				reasons.append(f"{identity} conflicts with an existing non-opaque type")
 		if not target or not expected.get(target):
 			# Missing Clang evidence cannot establish comparability.
 			reasons.append("missing simple Clang signature")
@@ -413,6 +454,9 @@ def qualified_type(node):
 	"""Find the type and read-only access at a single pointer depth."""
 	readonly = False
 	while node.get("kind") in ("ElaboratedType", "ParenType", "TypedefType", "QualType"):
+		if handle(node):
+			# Preserve the public identity for independent inspect comparison.
+			break
 		# Qualifiers on a typedef apply to the aliased slot.
 		readonly |= "const" in node.get("qualifiers", [])
 		node = node.get("inner", {})
@@ -431,6 +475,10 @@ def source_matches(node, inspected):
 		if access != inspected.get("readonly", False):
 			# Lowering alone cannot detect misplaced or missing read-only access.
 			return False
+		identity = handle(inner)
+		if identity:
+			# Equal pointer depth does not make different opaque handles compatible.
+			return inspected.get("element", {}).get("name") == identity
 		if inner.get("spelling") == "void":
 			# Untyped storage cannot acquire an invented element.
 			return "element" not in inspected
@@ -554,7 +602,7 @@ def verify_suggestions(report, clang, native):
 	flags = report["host"]["flags"]
 	eligible = {name: row for name, row in rows.items() if row["category"] in ("missing", "annotation")}
 	path = WORK / "candidates.xlls"
-	path.write_text("".join(row["declaration"] + "\n" for row in eligible.values()))
+	path.write_text(opaque_declarations(eligible) + "".join(row["declaration"] + "\n" for row in eligible.values()))
 	xllc = ROOT / "build/xllc"
 	inspected, expanded = {}, ""
 	try:
@@ -600,16 +648,20 @@ def verify_suggestions(report, clang, native):
 def review_text(report):
 	"""Print only eligible declarations as code, with omissions explained in comments."""
 	stats = report["verification"]
-	lines = ["; string.h review draft on " + report["host"]["target"],
+	lines = [f'; {report["header"]} review draft on {report["host"]["target"]}',
 		f'; Verified {stats["verified_missing"]}/{stats["missing"]} missing, {stats["verified_annotations"]} annotations']
 	for name, case in stats["platform_reviews"].items():
 		# Report alias observations separately from the string.h pilot.
 		lines.append(f'; Platform review {name} {case["status"]}')
+	definitions = opaque_declarations(report["suggestions"])
+	if definitions:
+		# Standalone drafts need their own identities even when a maintained provider exists.
+		lines.extend(["", "; Keep one definition per header", definitions.rstrip()])
 	for category, title in (("missing", "Missing declarations"), ("annotation", "Existing annotation improvements"),
 			("review", "Needs review"), ("skipped", "Explicit skips"), ("unchanged", "Already annotated")):
 		# Keep sections stable even when a selected binding has no entries in one group.
 		lines.extend(["", "; " + title])
-		for name in REVIEWED:
+		for name in PILOTS[report["header"]]:
 			# Render in inventory order, independent of SDK declaration order.
 			row = report["suggestions"][name]
 			if row["category"] != category:
@@ -625,16 +677,18 @@ def review_text(report):
 	return "\n".join(line.rstrip() for line in lines) + "\n"
 
 
-def audit(clang, path, *, suggest=False):
+def audit(clang, path, *, suggest=False, header="string.h"):
 	"""Partition reviewed names first, then verify only comparable bound entries."""
+	names = PILOTS[header]
 	types, declarations = ({}, {}) if suggest else (None, None)
-	host, visible, addresses, native = probe(clang, types=types)
+	host, visible, addresses, native = probe(clang, types=types, header_name=header)
 	public, skips, ir = binding(path, declarations=declarations)
-	expected, actual = signatures(native), signatures(ir)
+	streams = header == "stdio.h"
+	expected, actual = signatures(native, streams=streams), signatures(ir, streams=streams)
 	bound, skipped, missing = {}, {}, []
-	stale = {name: skips[name] for name in skips.keys() - visible - set(REVIEWED)}
+	stale = {name: skips[name] for name in skips.keys() - visible - set(names)}
 	conflicts = {name: skips[name] for name in skips.keys() & public.keys()}
-	for name in REVIEWED:
+	for name in names:
 		# A reviewed declaration and a skip are contradictory, never a verified match.
 		if name in public:
 			symbol, target = public[name], addresses.get(name)
@@ -656,11 +710,12 @@ def audit(clang, path, *, suggest=False):
 			# Unimplemented work remains missing.
 			missing.append(name)
 	inventory = runpy.run_path(str(ROOT / "tools/bindings.py"))["inventory"]
-	report = dict(header="string.h", scope="ISO C11 7.24 functions", host=host, bound=bound,
-		unreviewed_headers=sorted(set(inventory(ROOT / "bindings")) - {"string.h"}),
+	scope = "ISO C11 7.21 stream sample" if streams else "ISO C11 7.24 functions"
+	report = dict(header=header, scope=scope, host=host, bound=bound,
+		unreviewed_headers=sorted(set(inventory(ROOT / "bindings")) - {header}),
 		skipped=skipped, missing=missing, stale_skips=stale, conflicts=conflicts,
-		unreviewed=sorted((visible | public.keys() | skips.keys()) - set(REVIEWED) - set(stale)),
-		counts=dict(reviewed=len(REVIEWED), bound=len(bound), skipped=len(skipped), missing=len(missing),
+		unreviewed=sorted((visible | public.keys() | skips.keys()) - set(names) - set(stale)),
+		counts=dict(reviewed=len(names), bound=len(bound), skipped=len(skipped), missing=len(missing),
 			verified=sum(row["status"] == "verified" for row in bound.values())))
 	if suggest:
 		# Reports on proposed declarations are independent of the bound verification count.
@@ -669,16 +724,71 @@ def audit(clang, path, *, suggest=False):
 	return report
 
 
+def compare_pilots(reports):
+	"""Intersect identical verified proposals only across the three distinct supported hosts."""
+	required = {"darwin-arm64", "linux-arm64", "linux-x86_64"}
+	header = reports[0]["header"]
+	targets = {}
+	common = None
+	for report in reports:
+		# Never mix unrelated pilot denominators or count two compiler versions as two hosts.
+		triple = report["host"]["target"]
+		arch = triple.split("-")[0].replace("aarch64", "arm64")
+		if "apple-macos" in triple:
+			# The Darwin probe records the SDK version in the target triple.
+			key = "darwin-" + arch
+		elif "linux" in triple and report["host"]["sdk_or_libc"].startswith("glibc "):
+			# The Linux pilot is scoped to the selected glibc profile.
+			key = "linux-" + arch
+		else:
+			raise ValueError("unsupported pilot target: " + triple)
+		if key not in required or key in targets:
+			# The comparison needs one native report per platform.
+			raise ValueError("unsupported or duplicate pilot host: " + key)
+		if report["conflicts"] or report["stale_skips"]:
+			# Contradictory inventories cannot establish a common adoption count.
+			raise ValueError("resolve binding and skip conflicts before comparing pilots")
+		rows = report["suggestions"]
+		if report["header"] != header or set(rows) != set(PILOTS[header]):
+			# Missing rows must not shrink the denominator.
+			raise ValueError("pilot inventories differ")
+		verified = {(name, row["declaration"]) for name, row in rows.items()
+			if row["category"] == "missing" and row["verification"] == "verified" and name in report["missing"]}
+		common = verified if common is None else common & verified
+		targets[key] = dict(host=report["host"], counts=report["counts"], verified_missing=len(verified),
+			verified_names=sorted(name for name, _ in verified), skipped=report["skipped"],
+			annotations=sorted(name for name, row in rows.items() if row["category"] == "annotation"),
+			unchanged=sorted(name for name, row in rows.items() if row["category"] == "unchanged"),
+			review={name: row["reasons"] for name, row in rows.items() if row["category"] == "review"},
+			missing_evidence=sorted(name for name, row in rows.items()
+				if row.get("evidence", {}).get("status") == "unverified"))
+	absent = sorted(required - targets.keys())
+	return dict(header=header, targets=targets, missing_targets=absent,
+		common_verified=None if absent else len(common), common_declarations=None if absent else dict(common))
+
+
 def main():
 	"""Write deterministic local evidence, failing on contradictions or unverifiable bindings."""
 	parser = argparse.ArgumentParser(description=__doc__)
-	parser.add_argument("--binding", type=Path, default=ROOT / "bindings/string.xlls")
+	parser.add_argument("--header", choices=PILOTS, default="string.h")
+	parser.add_argument("--binding", type=Path)
 	parser.add_argument("--clang", default="clang")
-	parser.add_argument("--suggest", action="store_true", help="print a review draft for string.h")
+	parser.add_argument("--suggest", action="store_true", help="print a review draft for the selected pilot")
 	parser.add_argument("--json", action="store_true", help="print JSON evidence instead of the review draft")
+	parser.add_argument("--compare", nargs="+", type=Path, help="compare saved native suggestion reports")
 	args = parser.parse_args()
+	if args.compare:
+		# Comparison consumes saved evidence only and does not run or overwrite a host probe.
+		try:
+			summary = compare_pilots([json.loads(path.read_text()) for path in args.compare])
+		except (KeyError, TypeError, AttributeError) as error:
+			# Default audit reports do not contain the required proposal evidence.
+			raise ValueError("expected complete --suggest --json reports") from error
+		print(json.dumps(summary, indent=2, sort_keys=True))
+		return False
 	WORK.mkdir(parents=True, exist_ok=True)
-	report = audit(args.clang, args.binding, suggest=args.suggest)
+	path = args.binding or ROOT / "bindings" / Path(args.header).with_suffix(".xlls")
+	report = audit(args.clang, path, suggest=args.suggest, header=args.header)
 	output = json.dumps(report, indent=2, sort_keys=True) + "\n"
 	(WORK / ("suggestions.json" if args.suggest else "report.json")).write_text(output)
 	print(review_text(report) if args.suggest and not args.json else output, end="")

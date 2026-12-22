@@ -168,6 +168,39 @@ class TypeRecovery(unittest.TestCase):
 		self.assertEqual(param["inner"]["bits"], 8)
 
 
+	def test_handles(self):
+		"""Retain slot const and public handle identities without adopting private layouts."""
+		def compile_c(text, *args):
+			"""Use the same SDK for the public handles and unknown record."""
+			return subprocess.run([CLANG, *self.profile["flags"], *args, "-x", "c", "-"],
+				input=text, capture_output=True, text=True, check=True)
+
+		source = """#include <stdio.h>
+#include <dirent.h>
+typedef struct Hidden Other;
+int sample(const FILE **, FILE *const *, DIR **, const DIR *);
+int unknown(Other *);
+"""
+		pre = compile_c(source, "-E", "-dM")
+		macros = dict(re.findall(r"^#define (\w+) (.*)$", pre.stdout, re.M))
+		trees = AUDIT["recover_types"](compile_c, source, ["sample", "unknown"], macros)
+		reasons = []
+		draft, _ = AUDIT["candidate"]("@sample", trees["sample"], reasons)
+		self.assertEqual(reasons, [])
+		self.assertEqual(draft, "declare i32 @sample(ptr(ptr(&const %FILE)), ptr(&const ptr(%FILE)), ptr(ptr(%DIR)), ptr(&const %DIR))")
+		rows = dict(sample=dict(declaration=draft, category="missing"))
+		definitions = AUDIT["opaque_declarations"](rows)
+		self.assertEqual(definitions, "%FILE = type opaque\n%DIR = type opaque\n")
+		path = AUDIT["WORK"] / "handles.xlls"
+		path.write_text(definitions + draft + "\n")
+		doc = json.loads(subprocess.check_output([AUDIT["ROOT"] / "build/xllc", "inspect", path, "--json"]))
+		item = next(item for item in doc["declarations"] if item["name"] == "@sample")
+		self.assertTrue(AUDIT["prototype_matches"](trees["sample"], item))
+		item["parameters"][3]["type"]["element"]["name"] = "%FILE"
+		self.assertFalse(AUDIT["prototype_matches"](trees["sample"], item))
+		self.assertEqual(AUDIT["candidate"]("@unknown", trees["unknown"], reasons)[0], "declare i32 @unknown(ptr)")
+		self.assertIn("opaque record", reasons)
+
 	def test_assembly(self):
 		"""Verify a wrong pointer depth and a wrong return against real independent objects."""
 		rows = {
@@ -266,6 +299,64 @@ class Suggestions(unittest.TestCase):
 		self.assertEqual(rows["strchr"]["category"], "review")
 		self.assertNotIn("@strchr(", draft)
 		self.assertIn("alias protected input", draft)
+
+	def test_streams(self):
+		"""Combine a generated stream provider with the maintained FILE identity."""
+		report = json.loads(self.command("--suggest", "--header", "stdio.h", "--json"))
+		self.assertEqual(report["counts"], dict(reviewed=16, missing=8, bound=8, skipped=0, verified=8))
+		rows = report["suggestions"]
+		self.assertEqual(rows["tmpfile"]["category"], "unchanged")
+		self.assertEqual(rows["fclose"]["current"], "declare i32 @fclose(ptr(%FILE))")
+		self.assertEqual(rows["fgetc"]["verification"], "verified")
+		draft = AUDIT["review_text"](report)
+		self.assertEqual(draft.count("%FILE = type opaque"), 1)
+		with tempfile.TemporaryDirectory(dir=AUDIT["WORK"]) as directory:
+			root = Path(directory)
+			(root / "streams.xlls").write_text(draft)
+			(root / "maintained.xlls").write_bytes((AUDIT["ROOT"] / "bindings/stdio.xlls").read_bytes())
+			path = root / "both.xlls"
+			path.write_text("""&import "maintained.xlls" { @tmpfile }
+&import "streams.xlls" { @fgetc }
+; Exercise the generated consumer with a stream from another provider.
+define i32 @example() {
+	%file = @tmpfile()
+	%value = @fgetc(%file)
+	ret i32 %value
+}
+""")
+			expanded = subprocess.check_output([AUDIT["ROOT"] / "build/xllc", "expand", path], text=True)
+			self.assertEqual(expanded.count("%FILE = type opaque"), 1)
+			subprocess.run([CLANG, "-x", "ir", "-c", "-", "-o", root / "both.o"], input=expanded,
+				capture_output=True, text=True, check=True)
+
+	def test_handle_conflict(self):
+		"""A concrete FILE declaration prevents sharing the proposed opaque identity."""
+		AUDIT["WORK"].mkdir(parents=True, exist_ok=True)
+		with tempfile.TemporaryDirectory(dir=AUDIT["WORK"]) as directory:
+			path = Path(directory) / "concrete.xlls"
+			path.write_text("%FILE = type { i32 }\n")
+			report = json.loads(self.command("--suggest", "--header", "stdio.h", "--json", "--binding", path))
+			self.assertEqual(report["verification"]["verified_missing"], 0)
+			self.assertIn("non-opaque", " ".join(report["suggestions"]["fgetc"]["reasons"]))
+
+	def test_comparison(self):
+		"""Use synthetic profiles to test intersection without claiming native host coverage."""
+		report = json.loads(self.command("--header", "stdio.h", "--suggest", "--json"))
+		compare = AUDIT["compare_pilots"]
+		self.assertIsNone(compare([report])["common_verified"])
+		with self.assertRaises(ValueError):
+			compare([report, report])
+		profiles = []
+		for triple in ("arm64-apple-macosx27.0.0", "aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu"):
+			# Isolate the fixture from the real report and from sibling target data.
+			copy = json.loads(json.dumps(report))
+			copy["host"].update(target=triple, sdk_or_libc="glibc fixture" if "linux" in triple else "macOS SDK fixture")
+			profiles.append(copy)
+		profiles[-1]["suggestions"]["fgetc"]["declaration"] = "declare i32 @fgetc(ptr)"
+		summary = compare(profiles)
+		self.assertEqual(summary["missing_targets"], [])
+		self.assertNotIn("fgetc", summary["common_declarations"])
+		self.assertEqual(summary["common_verified"], report["verification"]["verified_missing"] - 1)
 
 	def test_conflict(self):
 		"""Surface contradictory and stale skips while preserving the audit failure."""

@@ -65,11 +65,32 @@ The per-row `evidence` records object names, normalized ABI descriptions and `so
 
 The top-level `verification` reports `verified_missing` over **all** `missing` names and counts `verified_annotations` separately. Its `platform_reviews` compares the active Darwin `realpath` or glibc `sscanf` binding to the same Clang profile outside that denominator. Darwin may reference `_realpath$DARWIN_EXTSN` while the binding references `_realpath`. glibc can select `__isoc99_sscanf` under C11. A redirect needs semantic review even when the ABI matches. These checks do not execute the functions or establish equivalent behavior.
 
-## Measurement and review
+## Stream pilot and adoption comparison
 
-Report the reviewed public inventory, already bound names, deliberate skips and remaining missing names on each target. Measure unchanged, independently verified proposals against the missing names in that scope. Distinguish partial candidates, mismatches and untested targets. Report the intersection across all three hosts only once all have run. Keep annotation upgrades separate. Generated proposals do not count as shipped coverage.
+The default remains `string.h`. Select `--header stdio.h` for a 16-function C11 stream sample. The tool selects the corresponding maintained header unless `--binding` overrides it. Each standalone draft defines every required opaque identity once. When incorporating selected declarations into an existing header, retain its existing opaque definition.
 
-Review the string and stream pilots before expanding to more headers. There is no assumed percentage or automatic bulk import.
+```sh
+python3 tools/bindings-audit.py --header stdio.h --suggest
+python3 tools/bindings-audit.py --header stdio.h --suggest --json >build/streams.json
+python3 tools/bindings-audit.py --compare build/streams.json
+```
+
+The reviewed public typedefs `FILE` and `DIR` map to `%FILE` and `%DIR` behind pointers. The underlying SDK record name and layout do not determine identity. A concrete type collision, unknown record, by-value handle or callback requires review. The directory mapping is exercised in a fixture. The pilot does not inventory `dirent.h`.
+
+Run each pilot natively on each host. Save each JSON report separately, then pass the three files for one header to `--compare`. The output separates verified missing names, annotation candidates, unchanged declarations, review reasons, skips and missing evidence for each target. Only identical verified missing declarations contribute to `common_verified`. With fewer than three hosts, that field is `null` and `missing_targets` lists the gaps. Duplicate hosts and mixed inventories are rejected.
+
+### Pilot review on Darwin arm64
+
+Apple Clang 21 and LLVM 22 on macOS SDK 27.2 produced the following results with the maintained headers at `cb34500`. Neither pilot had explicit skips or missing object evidence.
+
+| Header | Bound | Verified missing | Annotation changes | Already matched | Review |
+|---|---:|---:|---:|---:|---:|
+| `string.h` | 3 | 14 / 19 | 3 | 0 | 5 |
+| `stdio.h` stream sample | 8 | 6 / 8 | 0 | 5 | 5 |
+
+The string draft adds access annotations to `memcpy`, `strcmp` and `strlen`. Five possible writable aliases remain for review. The stream draft matches the existing `ferror`, `fclose`, `tmpfile`, `fseek` and `fflush` declarations. It proposes `fgetc`, `fputc`, `feof`, `clearerr`, `ftell` and `rewind`. The existing `fopen`, `fread` and `fwrite` and missing `fgets` and `fputs` retain `restrict` review hints.
+
+LLVM 22 cross-checks against Debian headers matched the six stream declarations on Linux arm64 and x86_64. Native Linux reports are still needed to establish the common count. Review those reports and the remaining semantic questions before expanding the pilot. Generated declarations do not count as shipped coverage.
 
 ## Delivery
 
