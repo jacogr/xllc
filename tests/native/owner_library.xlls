@@ -1,12 +1,13 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&include "owner_registry.xlls"
 
 %Destroy = &trait {
 	&builtin destroy
 	void @destroy(&ref Self)
 }
-%Resource = &type { digit: i32 }
+%Resource = &type { digit: i32, id: i32 }
 %Alias = &alias %Resource
 &generic T
 %Box = &type { p: ptr(T) }
@@ -32,6 +33,7 @@ define internal i1 @expect(i32 %expected) {
 ; The physical role can have a quoted name unrelated to the type.
 &builtin destroy
 define internal void @"release resource"(&ref %Alias ~object) {
+	%released = @ledger.release(@owners, &(zext i32 ~object/id to i64), null)
 	@record(~object/digit)
 	~object/digit = 0
 	&ret
@@ -49,6 +51,7 @@ define internal void @release_box(&ref %Box(T) ~box) {
 define internal &own %Resource @create(i32 %digit) {
 	~value: %Resource = zeroinitializer
 	~value/digit = %digit
+	~value/id = trunc i64 &(@ledger.issue(@owners, null)) to i32
 	&ret ~value
 }
 
@@ -73,6 +76,7 @@ define internal ?%Resource @plain(i1 %present) {
 	&if !%present { &none }
 	~r: %Resource = zeroinitializer
 	~r/digit = 6
+	~r/id = trunc i64 &(@ledger.issue(@owners, null)) to i32
 	&ret ~r
 }
 

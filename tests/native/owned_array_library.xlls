@@ -7,7 +7,7 @@
 
 ; Only [0, len) owns values. Growth invalidates every borrowed element address.
 &generic T
-%OwnedArray = &type { data: ptr(T), len: i64, cap: i64 }
+%OwnedArray = &type { data: ptr(T), len: i64, cap: i64, block: i64 }
 
 @reject_growth = internal global i1 false
 @allocations = internal global i32 0
@@ -31,9 +31,11 @@ define internal ptr @allocate(i64 %bytes) {
 }
 
 ; Account for each retired block independently of element cleanup.
-define internal void @release(ptr %data) {
+define internal void @release(ptr %data, i64 %block) {
 	; Empty descriptors have no allocation.
 	&if icmp eq ptr %data, null { &ret }
+	; A rejected identity must never reach the allocator.
+	&if !@ledger.release(@blocks, %block, %data) { &ret }
 	@free(%data)
 	%n = load i32, ptr @allocations
 	%next = sub i32 %n, 1
@@ -60,11 +62,13 @@ define internal i1 @ownedarray.reserve(&ref %OwnedArray(T) ~items) {
 	%data: ptr(T) = @allocate(~bytes)
 	; The previous allocation and all owners survive rejection.
 	&try icmp ne ptr %data, null
+	%block = @ledger.issue(@blocks, %data)
 	; Only a nonempty prefix has live representations to relocate.
 	&if icmp ne i64 ~items/len, 0 {
 		@memory.slide(%data, ~items/data, ~items/len)
-		@release(~items/data)
+		@release(~items/data, ~items/block)
 	}
+	~items/block = %block
 	~items/data = %data
 	~items/cap = ~next
 	&ret true
@@ -115,6 +119,6 @@ define internal void @ownedarray.destroy(&ref %OwnedArray(T) ~items) {
 		~items/len = sub i64 ~items/len, 1
 		~element = &extract ~items/data[~items/len]
 	}
-	@release(~items/data)
+	@release(~items/data, ~items/block)
 	&ret
 }
