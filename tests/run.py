@@ -18,7 +18,7 @@ from binding_tests import (
 	native_catalogue, native_provider, native_catalogue_report, native_catalogue_link,
 	binding_inventory, native_header_inventory,
 )
-from rejection_tests import rejections
+from rejection_tests import check_rejections, rejections
 from runner_support import bootstrap, build, fingerprint, llvm, report, selected, source_build, unique
 from reproduction import compiler_root, native_fixpoint, native_reproduction
 
@@ -5272,35 +5272,22 @@ def native_expand_operands():
 		# A nonvoid result and literal index keep the convention and surrounding trivia.
 		sys.exit("native_expand_operands: lost multiline constant expression")
 
+	for name, context, result, _ in rejections("native_expand_operands", driver, source):
+		if name == "phi-expression" and b"incoming path" not in result.stderr:
+			# Give the author a placement that does not alter the predecessor edges.
+			sys.exit(f"{context}, missing phi guidance: {result.stderr!r}")
+
+	# Keep generated stress inputs and exact byte sequences outside the text fixtures.
 	for body, code in (
-		(b"%v = phi i32 [ &(add i32 1, 2), %start ]", b"direct_operand_required"),
-		(b"switch i32 1, label %no [ i32 ~x, label %yes ]", b"constant_operand_required"),
-		(b"store i32 ~x, ptr getelementptr (i32, ptr @a, i32 ~x)", b"constant_operand_required"),
-		(b"call void @use(ptr getelementptr\n (i32, ptr @a, i32 ~x))", b"constant_operand_required"),
 		(b"call void @use(ptr getelementptr ; )\r\n inbounds ; (\n (i32, ptr @a, i32 ~x))", b"constant_operand_required"),
-		(b"ret i32 &(load i32, ptr getelementptr ; ignored\n (i32, ptr @a, i32 ~x))", b"constant_operand_required"),
-		(b"call void @f(ptr align ~x null)", b"constant_operand_required"),
-		(b"call void @f(ptr dereferenceable(~x) null)", b"constant_operand_required"),
-		(b"call void @f(metadata i32 ~x)", b"constant_operand_required"),
-		(b"invoke void @f(i32 ~x) to label %ok unwind label %err", b"constant_operand_required"),
-		(b"%r = musttail call i32 @g(i32 ~x)\n ret i32 ~x", b"musttail_adjacency"),
-		(b"store i32 42, ptr &addr(~x) ret i32 ~x", b"mixed_storage_instructions"),
-		(b"ret i32 &(add i32 1, 2 ret i32 1)", b"mixed_storage_instructions"),
-		(b"ret i32 &(phi i32 [ 1, %start ])", b"unsupported_extension"),
-		(b"ret i32 &(call void @f())", b"unsupported_extension"),
-		(b"ret i32 &(call fastcc void @f())", b"unsupported_extension"),
-		(b"ret i32 &(call cc 8 void @f())", b"unsupported_extension"),
-		(b"~x = call fastcc void @f()", b"unsupported_extension"),
-		(b"ret i32 " + b"&(add i32 1, " * 90 + b"2" + b")" * 90, b"expression_depth")):
+		(b"ret i32 " + b"&(add i32 1, " * 90 + b"2" + b")" * 90, b"expression_depth"),
+	):
 		# Verify failures at the requester without publishing any prerequisites.
 		source.write_bytes(b"define i32 @bad(i32 ~x) {\n " + body + b"\n}\n")
 		result = subprocess.run([driver, "expand", source], capture_output=True, timeout=15)
 		if result.returncode != 1 or result.stdout or b"error[" + code + b"]" not in result.stderr:
 			# A parser error or stack overflow must not masquerade as an operand diagnostic.
 			sys.exit(f"native_expand_operands: expected {code!r} for {body!r}: {result}")
-		if code == b"direct_operand_required" and b"incoming path" not in result.stderr:
-			# Give the author a placement that does not alter the predecessor edges.
-			sys.exit(f"native_expand_operands: missing phi guidance: {result}")
 
 
 def check_address_paths(driver):
@@ -5484,26 +5471,16 @@ def native_expand_paths():
 		# The SSA root already supplies the first address of the two-level path.
 		sys.exit(f"native_expand_paths: wrong dereference depth: {read!r}")
 	source = build / "paths-negative.xlls"
-	for body, code in (
-		(b"ret i32 %opaque[1]", b"missing_element_annotation"),
-		(b"ret i32 %unknown[]", b"unknown_pointer_type"),
-		(b"ret ptr &addr(%p)", b"invalid_ssa_address"),
-		(b"ret ptr &addr()", b"invalid_address"),
-		(b"%v = phi ptr [ &addr(%p[1]), %start ]", b"direct_operand_required"),
-		(b"ret i32 ~view[]", b"invalid_dereference"),
-		(b"ret i32 %p[0][]", b"invalid_index_base"),
-		(b"ret i32 %p[i32 %i]", b"invalid_index_type"),
-		(b"ret i32 %p[%p]", b"invalid_index_type"),
-		(b"ret i32 %p[i32]", b"missing_index"),
-		(b"%p[0] = %p", b"storage_type_mismatch"),
-		(b"%v = phi ptr [ &addr(~view[0]), %start ]", b"direct_operand_required"),
-		(b"ret i32 " + b"%p[" * 80 + b"0" + b"]" * 80, b"expression_depth")):
-		# Each failure must discard all intermediate loads and address calculations.
-		source.write_bytes(b"define i32 @bad(ptr %opaque, ptr(i32) %p, i16 %i, &ref [2 x i32] ~view) {\n " + body + b"\n}\n")
-		result = subprocess.run([driver, "expand", source], capture_output=True, timeout=15)
-		if result.returncode != 1 or result.stdout or b"error[" + code + b"]" not in result.stderr:
-			# Distinguish the requested diagnostic from an unrelated scanner failure.
-			sys.exit(f"native_expand_paths: expected {code!r} for {body!r}: {result}")
+	check_rejections("native_expand_paths", driver, source)
+
+	# Exercise the generated nesting limit without a long literal fixture.
+	(body, code) = (b'ret i32 ' + b'%p[' * 80 + b'0' + b']' * 80, b'expression_depth')
+	# Each failure must discard all intermediate loads and address calculations.
+	source.write_bytes(b"define i32 @bad(ptr %opaque, ptr(i32) %p, i16 %i, &ref [2 x i32] ~view) {\n " + body + b"\n}\n")
+	result = subprocess.run([driver, "expand", source], capture_output=True, timeout=15)
+	if result.returncode != 1 or result.stdout or b"error[" + code + b"]" not in result.stderr:
+		# Distinguish the requested diagnostic from an unrelated scanner failure.
+		sys.exit(f"native_expand_paths: expected {code!r} for {body!r}: {result}")
 
 
 def check_ssa_fields(driver):
