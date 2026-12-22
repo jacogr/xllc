@@ -22,12 +22,16 @@ WIDE_CHARACTERS = """iswalnum iswalpha iswblank iswcntrl iswdigit iswgraph iswlo
 CALLBACKS = ["qsort", "bsearch"]
 
 # These integer conversions can store a borrowed pointer into the input.
-STDLIB_END_POINTERS = ["strtol", "strtoll", "strtoul", "strtoull"]
+END_POINTERS = {
+	"stdlib.h": ["strtol", "strtoll", "strtoul", "strtoull"],
+	"inttypes.h": ["strtoimax", "strtoumax"],
+}
 
 # Protect the shipped subset independently of the files under review. Other
 # reviewed names can be added without changing the runner or its tests.
 REQUIRED = {
-	"stdlib.h": ["atoi", "atol", "atoll"] + STDLIB_END_POINTERS,
+	"stdlib.h": ["atoi", "atol", "atoll"] + END_POINTERS["stdlib.h"],
+	"inttypes.h": END_POINTERS["inttypes.h"],
 	"ctype.h": CHARACTERS,
 	"wctype.h": WIDE_CHARACTERS,
 	"string.h": """memchr memcmp memcpy memmove memset strcat strchr strcmp strcoll strcpy strcspn
@@ -37,6 +41,7 @@ REQUIRED = {
 }
 # ISO C11 7.24 excludes optional Annex K. Streams cover a sample of 7.21.
 PILOTS = {
+	"inttypes.h": REQUIRED["inttypes.h"],
 	"ctype.h": CHARACTERS,
 	"wctype.h": WIDE_CHARACTERS,
 	# ISO C11 7.22.5 exercises fixed-arity comparison callbacks.

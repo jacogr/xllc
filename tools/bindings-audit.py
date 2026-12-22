@@ -455,7 +455,7 @@ def suggestions(report, types, addresses, expected, declarations):
 		if name in ("memchr", "strchr", "strpbrk", "strrchr", "strstr", "index", "rindex"):
 			# These functions can expose a writable alias into read-only input.
 			reasons.append("result may alias protected input")
-		if name in ABI["STDLIB_END_POINTERS"]:
+		if name in ABI["END_POINTERS"].get(report["header"], ()):
 			# C char ** hides the read-only origin of the stored end pointer.
 			reasons.append("end pointer may alias protected input")
 		if not bound and symbol in declarations:
@@ -750,6 +750,7 @@ def audit(clang, path, *, suggest=False, header="string.h", sample=None):
 			missing.append(name)
 	inventory = runpy.run_path(str(ROOT / "tools/bindings.py"))["inventory"]
 	scope = sample[0] if sample is not None else {"ctype.h": "ISO C11 7.4 functions", "wctype.h": "ISO C11 7.30 functions",
+		"inttypes.h": "ISO C11 7.8.2 narrow integer conversions",
 		"stdio.h": "ISO C11 7.21 stream sample", "stdlib.h": "ISO C11 7.22 conversion and comparator samples",
 		"string.h": "ISO C11 7.24 functions", "strings.h": "Shared strings.h and legacy functions"}[header]
 	report = dict(header=header, scope=scope, host=host, bound=bound,

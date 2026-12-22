@@ -3,6 +3,7 @@
 
 """Exercise the maintained C bindings and their catalogue providers."""
 
+import itertools
 import json
 import os
 from pathlib import Path
@@ -472,7 +473,7 @@ def check_binding_annotations(abi, functions):
 		# The second string is read-only. Only strxfrm returns a length instead of an alias.
 		protected[name] = (2,)
 		writable[name] = (1,) if name == "strxfrm" else (0, 1)
-	for name in abi["STDLIB_END_POINTERS"]:
+	for name in itertools.chain.from_iterable(abi["END_POINTERS"].values()):
 		# The writable end slot receives a protected alias into the input.
 		protected[name] = (1,)
 		writable[name] = (2,)
