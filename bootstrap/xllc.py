@@ -1909,6 +1909,42 @@ def import_file(source, first, last, path):
 	return match[1]
 
 
+# Only horizontal whitespace may separate a selector from its operand.
+_guard = re.compile(rb'&cfg[ \t]*\([ \t]*os[ \t]*=[ \t]*"(darwin|linux)"[ \t]*\)[ \t]*')
+
+
+def selected_ranges(source, path, host, start=0, end=None, depth=0):
+	"""Yield original module ranges, retaining active trivia for inventory generation."""
+	if end is None:
+		# The initial call covers the complete physical source.
+		end = len(source)
+	cursor = start
+	for first, last in boundaries(source, start, end, b"\n"):
+		# Inline includes retain their separate path validation in the loader.
+		if source[first] != b"&cfg":
+			# Ordinary statements remain part of the current contiguous range.
+			continue
+		match = _guard.match(source, first.start, last.stop)
+		if not match or host not in ("darwin", "linux"):
+			# Only selectors in reachable ranges need a known OS.
+			raise ValueError(f"{path}: invalid include guard at byte {first.start}")
+		if source.startswith(b"&include", match.end()):
+			# Preserve the complete inline directive, including its selector.
+			continue
+		if match.end() != last.start or source[last.start] != ord("{"):
+			# Exactly one balanced block must follow the selector.
+			raise ValueError(f"{path}: invalid include guard at byte {first.start}")
+		if depth >= 64:
+			# Bound recursive selection independently of the iterative delimiter stack.
+			raise ValueError(f"{path}: guard nesting limit at byte {first.start}")
+		yield cursor, first.start
+		if match[1].decode() == host:
+			# The outer scan already balanced even the bytes we skip.
+			yield from selected_ranges(source, path, host, last.start + 1, last.stop - 1, depth + 1)
+		cursor = last.stop
+	yield cursor, end
+
+
 def read_module(root, dependencies=None):
 	"""Splice includes and explicit file imports into one buffer before indexing."""
 	seen = set()
@@ -1929,8 +1965,15 @@ def read_module(root, dependencies=None):
 			# Ordinary modules need no extra scanner pass.
 			output.append(embed_bytes(source, path, dependencies))
 			return
-		cursor = 0
-		for first, last in boundaries(source, 0, len(source), b"\n"):
+		ranges = selected_ranges(source, path, sys.platform) if b"&cfg" in source else [(0, len(source))]
+		for start, end in ranges:
+			# Only selected bytes can contribute paths or symbols.
+			expand(source, path, start, end)
+
+	def expand(source, path, start, end):
+		"""Process a contiguous module range with absolute directive offsets."""
+		cursor = start
+		for first, last in boundaries(source, start, end, b"\n"):
 			# Balanced function bodies, comments and quoted text stay opaque.
 			if source[first] not in (b"&include", b"&cfg", b"&import"):
 				# Keep unrelated module text in the gap before the next directive.
@@ -1938,13 +1981,10 @@ def read_module(root, dependencies=None):
 			line = source[first.start:last.stop]
 			active = True
 			if source[first] == b"&cfg":
-				# Only horizontal whitespace can separate tokens on this physical line.
-				guard = re.fullmatch(rb'&cfg[ \t]*\([ \t]*os[ \t]*=[ \t]*"(darwin|linux)"[ \t]*\)[ \t]*(&include.*)', line)
-				if not guard or sys.platform not in ("darwin", "linux"):
-					# Reject unknown hosts and malformed guards even on an inactive branch.
-					raise ValueError(f"{path}: invalid include guard at byte {first.start}")
+				# Block selection already checked this inline selector and host.
+				guard = _guard.match(line)
 				active = guard[1].decode() == sys.platform
-				line = guard[2]
+				line = line[guard.end():]
 			directive = "import" if source[first] == b"&import" else "include"
 			if directive == "import":
 				# Empty braces and selective lists both compose the entire file.
@@ -1969,7 +2009,7 @@ def read_module(root, dependencies=None):
 					raise ValueError(f"{path}: {directive} at byte {first.start}: {error}") from error
 			# Retain the directive's newline even if the child ends in a comment.
 			cursor = last.stop
-		output.append(embed_bytes(source[cursor:], path, dependencies))
+		output.append(embed_bytes(source[cursor:end], path, dependencies))
 
 	visit(os.fspath(root))
 	return b"".join(output)

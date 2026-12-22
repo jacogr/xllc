@@ -43,7 +43,7 @@ Use ordinary unquoted named LLVM identifiers for annotated SSA names and shortha
 ```
 
 - Place the directive on its own physical line at module scope between complete constructs. Allow surrounding whitespace and a trailing `;` comment. Text in comments and strings is inert. A file cannot supply part of a function or declaration.
-- Prefix one include with `&cfg(os = "darwin")` or `&cfg(os = "linux")` on the same line to select the [compiler host](inputs.md#host-guards). Both loaders validate the whole line even when inactive. An inactive include retains its line boundary and skips path resolution, registration and deduplication. No other selector or guarded construct is supported.
+- Prefix an include or a braced group of module statements with `&cfg(os = "darwin")` or `&cfg(os = "linux")` on the same line to select the [compiler host](inputs.md#host-guards). An inactive inline include still requires a valid directive. An inactive block requires only lexical balance. Active blocks keep the surrounding scope.
 - Write a nonempty relative UTF-8 path in double quotes. Spaces, `.` and `..` are allowed. Read the path literally without escapes or interpolation. Resolve it from the containing file's directory, independent of the working directory. Supply the exact filename, including any suffix. Plain `.ll` files work too. There are no search paths, globs or implicit extensions.
 - Visit files depth first at the directive in source order. The first visit to a canonical resolved path wins for this build. Mark the root and every included file before descending. Silently skip subsequent visits, including cycles. In the example, the buffer appears once at the directive in `inspect.xlls`. Preserve line boundaries even if a file ends in a comment without a newline.
 - Collect types and signatures across the entire module before expanding bodies. Forward calls and mutual recursion work across files. Ordinary inclusion introduces no namespaces or linkage changes. An import grants only the selected spellings or namespace in its physical source file. Managed uses follow the [visibility of spellings](modules.md#visibility-of-spellings). A private name stays in its declaring file. Internal names follow includes. An inferred result retains its type and fields even when the caller cannot spell that type. Selecting a type does not select receiver operations. Select the operation separately or use a namespace-derived receiver. Native calls, callbacks and global initializers follow the same visibility rules, even in unchanged LLVM text. Unknown native names remain for LLVM to resolve. In opaque function operands a matching local parameter, label or SSA definition wins over an inaccessible type, including forward references. Explicit managed type annotations still require access. Authors must keep globals, metadata and module settings compatible. An unreadable dependency fails the build.
@@ -111,6 +111,7 @@ The following grammar sketches the extension boundaries. `type` and `instruction
 
 ```ebnf
 include     = [ hostGuard ] "&include" quotedRelativePath
+guardBlock  = hostGuard "{" { moduleStatement } "}"
 hostGuard   = "&cfg" "(" "os" "=" ( '"darwin"' | '"linux"' ) ")"
 constant    = "&const" symbol "=" (decimal | decimalFloat | "true" | "false" | character)
 enumeration = "&enum" upperName "{" member { "," member } [ "," ] "}"

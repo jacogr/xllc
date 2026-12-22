@@ -77,7 +77,7 @@ define private i1 @include.take(%Str %line, &ref i64 ~pos, %Str %token) {
 	&ret true
 }
 
-; Peel one OS selector and hand the remaining include to the ordinary path parser.
+; Peel one OS selector and return the remaining inline include or braced block.
 define private i1 @include.guard(%Str %line, &ref %Str ~directive, &ref i1 ~active) {
 	~pos: i64 = 4
 	; Require one parenthesized selector.
@@ -96,6 +96,11 @@ define private i1 @include.guard(%Str %line, &ref %Str ~directive, &ref i1 ~acti
 	}
 	; No additional tests or arguments may follow the value.
 	&try @include.take(%line, &~pos, &s")")
+	; A balanced block occupies the remainder of this statement.
+	&if @include.take(%line, &~pos, &s"{") {
+		~directive = @str.slice(%line, &(sub i64 ~pos, 1), %line/len)
+		&ret true
+	}
 	; Consume the keyword to locate its start after optional spaces.
 	&try @include.take(%line, &~pos, &s"&include")
 	~directive = @str.slice(%line, &(sub i64 ~pos, 8), %line/len)
@@ -262,9 +267,7 @@ define internal i1 @include.descend(%Inclusion %walk, i32 %source) {
 	~range/file = %source
 	~range/end = %walk/files[]/data[%id]/bytes/len
 	%base = @file.directory(%path)
-	~scan = @scanner.init(%walk/files, %walk/items, ~range)
-	%ok = @include.expand(%walk, &~scan, %base)
-	@scanner.destroy(&~scan)
+	%ok = @include.range(%walk, ~range, %base, 0)
 	; Reacquire the requester after recursive growth of the source inventory.
 	&if %ok { %walk/files[]/data[%id]/scanned = true }
 	&ret %ok
@@ -314,12 +317,21 @@ define private i1 @include.statement(%Inclusion %walk, &ref %Scanner ~scan, %Str
 	~site/end = ~scan/end
 	~token: %Token
 	~directive: i1 = false
+	~closed: i1 = false
 	; Keep the scanner's statement boundaries and original fragment bytes.
 	&while true {
 		; Structural errors already carry the scanner's original source spans.
 		&try @scanner.step(&~scan, false, &~site, &~token)
 		; A separator or physical EOF completes the statement.
 		&if icmp eq i32 ~token/kind, &Token::Eof { &ret true }
+		; A second group or an else cannot extend a completed guard block.
+		&if ~closed {
+			&ret @diagnostics.error(%walk/items, ~site, &s"invalid_include_guard", &s"unexpected text after guard", &s"end the statement after the closing brace")
+		}
+		; Ignore inner delimiters and braces inside quoted tokens.
+		&if and i1 ~directive, &(icmp eq i32 ~token/kind, &Token::Close) {
+			~closed = and i1 &(icmp eq i64 ~scan/depth, 0), &(icmp eq i8 ~scan/data[~token/span/start], '}')
+		}
 		; Quoted text, characters and punctuation are opaque.
 		&if icmp ne i32 ~token/kind, &Token::Word { &continue }
 		; Avoid constructing views for ordinary names.
@@ -345,10 +357,18 @@ define private i1 @include.statement(%Inclusion %walk, &ref %Scanner ~scan, %Str
 	unreachable
 }
 
+; Borrow the original source for each selected body and always release scanner scratch.
+define private i1 @include.range(%Inclusion %walk, %Span %range, %Str %base, i64 %depth) {
+	~scan = @scanner.init(%walk/files, %walk/items, %range)
+	%ok = @include.expand(%walk, &~scan, %base, %depth)
+	@scanner.destroy(&~scan)
+	&ret %ok
+}
+
 ; Split at complete module statements only. The scanner and directory borrow
 ; immutable bytes, so recursive growth cannot invalidate the parent cursor.
-define private i1 @include.expand(%Inclusion %walk, &ref %Scanner ~scan, %Str %base) {
-	~start: i64 = 0
+define private i1 @include.expand(%Inclusion %walk, &ref %Scanner ~scan, %Str %base, i64 %depth) {
+	~start: i64 = ~scan/pos
 	~site: %Span
 	; Walk the original module in order without joining the source buffers.
 	&while true {
@@ -365,7 +385,26 @@ define private i1 @include.expand(%Inclusion %walk, &ref %Scanner ~scan, %Str %b
 		&if @include.guarded(%line) {
 			; The entire original statement anchors the correction.
 			&if !@include.guard(%line, &~directive, &~active) {
-				&ret @diagnostics.error(%walk/items, ~site, &s"invalid_include_guard", &s"invalid include guard", &s"use &cfg(os = \22darwin\22) &include \22relative/path\22 or select \22linux\22")
+				&ret @diagnostics.error(%walk/items, ~site, &s"invalid_include_guard", &s"invalid include guard", &s"use &cfg(os = \22darwin\22) &include \22relative/path\22 or a braced module block")
+			}
+			; The enclosing scanner balanced the whole block without visiting any paths.
+			&if icmp eq i8 ~directive/data[0], '{' {
+				; Bound recursive selection even for well-balanced input.
+				&if icmp uge i64 %depth, 64 {
+					&ret @diagnostics.error(%walk/items, ~site, &s"guard_nesting_limit", &s"guard nesting limit", &s"nest at most 64 OS guards")
+				}
+				; Separate the pending prefix from the discarded selector.
+				&try @fragments.append(%walk/parts, ~scan/file, ~start, ~site/start)
+				~start = ~site/end
+				; Skip even nested selectors when the parent is inactive.
+				&if ~active {
+					~body: %Span = ~site
+					~body/start = add i64 &(sub i64 ~site/end, ~directive/len), 1
+					~body/end = sub i64 ~site/end, 1
+					; Re-enter the enclosing scope at the original absolute offsets.
+					&try @include.range(%walk, ~body, %base, &(add i64 %depth, 1))
+				}
+				&continue
 			}
 		} &elif !@include.directive(%line) {
 			; Leave ordinary declarations and balanced bodies in the pending gap.
