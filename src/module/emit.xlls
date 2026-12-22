@@ -711,6 +711,8 @@ define private i1 @emit.reused(&ref %Module ~module, &ref %Decl ~item) {
 define private i1 @emit.item(&ref %ModuleEmitter ~parent, &ref %Decl ~item, ptr(%Snapshot) %snapshot) {
 	; Trait contracts and associations contribute no ordinary LLVM declaration.
 	&if or i1 ~item/implementation, &(icmp ne ptr ~item/trait, null) { &ret true }
+	; Later opaque occurrences retain their authored slots but share the first layout.
+	&if ~item/shared_opaque { &ret true }
 	; Alias declarations have inspection identity but emit no LLVM symbol.
 	&if icmp eq i32 ~item/kind, &Decl::Type {
 		; Raw and managed named structs still retain their definitions.
@@ -830,6 +832,8 @@ define private i1 @emit.layouts(&ref %Context ~ctx, &ref %ModuleEmitter ~out, i6
 		~i = add i64 ~i, 1
 		; Leave all non-layout declarations on the ordinary fragment cursor.
 		&if icmp ne i32 ~item/kind, &Decl::Type { &continue }
+		; A shared opaque layout contributes neither a definition nor a separator.
+		&if ~item/shared_opaque { &continue }
 		; Erased aliases own no output or separator.
 		&if icmp ne ptr ~item/type_def[]/target, null { &continue }
 		; Use the original declaration and mapped token edits at the new offset.

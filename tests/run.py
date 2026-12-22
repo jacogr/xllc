@@ -1654,6 +1654,80 @@ def native_import_calls():
 		subprocess.run([driver, "check", root], check=True, timeout=15)
 
 
+def native_opaque_types():
+	"""Share public opaque identities without sharing access between files."""
+	driver = build / "xllc"
+	with tempfile.TemporaryDirectory(dir=build) as folder:
+		work = Path(folder).resolve()
+		env = dict(os.environ, XLLC_BINDINGS_DIR=str(work))
+		root = work / "main.xlls"
+		left, right = work / "a.xlls", work / "b.xlls"
+		layout = "%FILE = type opaque\n"
+		maker = layout + "declare ptr(%FILE) @make()\n"
+		taker = layout + "declare void @take(ptr(%FILE))\n"
+		left.write_text(maker)
+		right.write_text(taker)
+		body = "define void @use() {\n %v = @make()\n @take(%v)\n &ret\n}\n"
+		raw = "@z = external global %FILE\n"
+
+		def accept(source):
+			"""Require a single layout in valid LLVM output."""
+			root.write_text(source)
+			ir = subprocess.check_output([driver, "expand", root], env=env, timeout=15)
+			if ir.count(b"type opaque") != 1:
+				# LLVM acceptance alone would miss a dropped, unused layout.
+				sys.exit(f"native_opaque_types: wrong layout count {ir!r}")
+			subprocess.run([llvm / "llvm-as", "-o", os.devnull], input=ir, check=True, timeout=15)
+
+		def reject(source, code, path=root):
+			"""Check the first diagnostic at the offending physical source."""
+			root.write_text(source)
+			result = subprocess.run([driver, "check", root, "--json"], env=env, capture_output=True, timeout=15)
+			error = report(result, 1)["diagnostics"][0]
+			if error["code"] != code or Path(error["location"]["path"]) != path:
+				# A provider failure could otherwise mask an invalid consumer.
+				sys.exit(f"native_opaque_types: expected {code} at {path}, got {error}")
+			return error
+
+		accept('&include "a.xlls"\n&include "b.xlls"\n' + raw + body)
+		for a, b in (('"a.xlls"', '"b.xlls"'), ("<a.h>", "<b.h>"), ('"a.xlls"', "<b.h>")):
+			for order in (1, -1):
+				imports = [f"&import {a} {{ @make }}\n", f"&import {b} {{ @take }}\n"]
+				functions = "".join(imports[::order])
+				accept(functions + body)
+				reject(functions + "declare void @hidden(ptr(%FILE))\n", "missing_import")
+				reject(functions + raw, "missing_import")
+				for selected in ((0,), (1,), (0, 1)):
+					lines = imports.copy()
+					for index in selected:
+						lines[index] = lines[index].replace(" }", ", %FILE }")
+					accept("".join(lines[::order]) + raw + body.replace("%v =", "%v: ptr(%FILE) ="))
+				qualified = "".join([f"&import {a} as a\n", f"&import {b} as b\n"][::order])
+				accept(qualified + "declare void @test(ptr(b::%FILE))\n" +
+					body.replace("%v = @make", "%v: ptr(a::%FILE) = a::@make").replace("@take", "b::@take"))
+				reject(qualified + raw, "missing_import")
+
+		both = '&import "a.xlls" { @make }\n&import "b.xlls" { @take }\n'
+		child = work / "child.xlls"
+		child.write_text(both + raw)
+		reject('&import "a.xlls" { %FILE }\n&include "child.xlls"\n', "missing_import", child)
+		right.write_text(taker.replace("%FILE", "%DIR"))
+		reject(both + body, "argument_type_mismatch")
+		for concrete in ("type { i8 }", "&type { n: i8 }"):
+			right.write_text(taker.replace("type opaque", concrete))
+			reject(both, "duplicate_type_definition", right)
+		right.write_text(taker + layout)
+		error = reject(both, "duplicate_type_definition", right)
+		related = error["related"]["location"]
+		if Path(related["path"]) != right or related["line"] != 1 or error["location"]["line"] != 3:
+			# The first provider must never mask a duplicate in the second.
+			sys.exit(f"native_opaque_types: wrong duplicate spans {error}")
+		root.write_text(layout * 2)
+		if subprocess.check_output([driver, "expand", root], env=env, timeout=15) != root.read_bytes():
+			# Standalone raw IR retains LLVM's own validation.
+			sys.exit("native_opaque_types: standalone IR changed")
+
+
 def native_imports():
 	"""Check file-local imports and pass-one discovery outside the repository cwd."""
 	driver = (build / "xllc").resolve()
@@ -11569,7 +11643,7 @@ def main():
 		generic_reserve, bootstrap_fallible, bootstrap_defer, generic_locals, generic_receivers, generic_storage, erased_errors, generic_collections,
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
-			constants, constants_errors, native_cli, native_c_bindings, native_embedded_bindings, native_installed_bindings, native_package, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_standalone, native_check, native_depfile, bootstrap_embed, native_slice_inventory, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
+			constants, constants_errors, native_cli, native_c_bindings, native_embedded_bindings, native_installed_bindings, native_package, native_catalogue, native_imports, native_opaque_types, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_standalone, native_check, native_depfile, bootstrap_embed, native_slice_inventory, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_bitrows, native_index, native_edges, native_include, native_module,
 			native_types, native_functions, native_candidates, native_visibility, native_managed_visibility, native_managed_access, native_operand_access, native_selective, native_mixed, native_mixed_headers, native_external_views, native_physical, native_resolve, native_inspect, native_inspect_usage, native_inspect_symbol, native_inspect_refs, native_inspect_type_refs, native_inspect_literal_refs, native_inspect_json, native_expand,
 			native_expand_module, native_record_order, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_defer, native_conditional_defer, native_owned_bindings, native_owner_contracts, native_owner_moves, native_owner_parameters, native_owner_slots, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_witness_access, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,

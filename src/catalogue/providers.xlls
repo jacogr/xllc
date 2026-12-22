@@ -28,6 +28,8 @@ define internal i1 @providers.same(&ref %Decl ~left, &ref %Decl ~right) {
 	&if icmp eq i64 ~left/candidate, ~right/candidate { &ret true }
 	; Distinct aliases cannot redirect the same spelling to different symbols.
 	&try @str.equal(~left/key, ~right/key)
+	; Public opaque occurrences keep their own candidate even with one type identity.
+	&if and i1 ~left/opaque, ~right/opaque { &ret true }
 	; Only function prototypes can supply multiple independent contracts here.
 	&try icmp eq i32 ~left/kind, &Decl::Function
 	; Never read a global or type record as a signature.

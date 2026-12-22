@@ -609,8 +609,18 @@ define private i1 @resolve.declaration(&ref %Type.Parser ~parser, &ref %Module ~
 		}
 		; LLVM validates purely native definitions, including opaque layouts.
 		&if icmp eq i32 ~item/kind, &Decl::Type {
-			; Two untouched native definitions require no managed field resolution.
-			&if and i1 ~item/type_def[]/native, ~prior/type_def[]/native { &ret true }
+			; Preserve single-file LLVM validation and unrelated native layouts.
+			&if and i1 ~item/type_def[]/native, ~prior/type_def[]/native {
+				; Names without opaque declarations retain their original LLVM rules.
+				&if !&(or i1 ~item/opaque, ~prior/opaque) { &ret true }
+				; A standalone native module must pass through unchanged.
+				&if icmp ult i64 ~parser/sources[]/len, 2 { &ret true }
+				; All occurrences resolve through the first indexed type definition.
+				&if and i1 ~item/opaque, ~prior/opaque {
+					~item/shared_opaque = true
+					&ret true
+				}
+			}
 			; A managed type has exactly one field table.
 			&ret @resolve.conflict(~parser/diagnostics, ~item/name_span, ~prior/name_span,
 				&s"duplicate_type_definition", &s"duplicate type definition", &s"keep one definition of this type")
@@ -799,7 +809,7 @@ define internal i1 @module.interfaces(&ref %Context ~ctx) {
 	}
 	; Preserve source-order diagnostics before giving definitions precedence.
 	&try @module.contracts(&~ctx)
-	&ret @candidate.ordinary(&~ctx/module)
+	&ret @candidate.ordinary(&~ctx/module, &~ctx/diagnostics)
 }
 
 ; Private catalogues validate their contracts without reserving any LLVM names.

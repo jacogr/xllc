@@ -15,12 +15,32 @@ define internal i1 @access.visible(&ref %Module ~module, i32 %source, i64 %id) {
 	&ret @bitrows.test(&~view/includes, &(zext i32 %source to i64), &(zext i32 ~decl/full/file to i64))
 }
 
+; Resolve the requester's own opaque occurrence before testing the visibility bit.
+define internal i64 @access.type(&ref %Module ~module, i32 %source, i64 %head) {
+	; All other type definitions retain their existing identity and access rules.
+	&if !~module/data[%head]/opaque { &ret %head }
+	&ret @candidate.usage(&~module, %source, %head)
+}
+
 ; Check the authored spelling independently of physical ownership and usage filters.
 define private i1 @access.check(&ref %Module ~module, &ref %Diagnostics ~items, %Span %site, i64 %id, i64 %symbol) {
 	&ref ~view: %Visibility = ~module/access/view
 	&ref ~decl: %Decl = @candidate.origin(&~module, %id)
 	; A namespace grants only the occurrence matched at this exact source location.
-	&if icmp eq i64 &(@module.selection(&~module, %site)), %id { &ret true }
+	%selected = @module.selection(&~module, %site)
+	&if icmp eq i64 %selected, %id { &ret true }
+	; The first definition supplies identity, never an implicit grant to its siblings.
+	&if ~decl/opaque {
+		; A qualified type grants only the resolved occurrence at this site.
+		&if icmp ne i64 %selected, -1 {
+			&ref ~target: %Decl = @candidate.origin(&~module, %selected)
+			; Never let another selected name borrow this identity.
+			&if and i1 ~target/opaque, &(@str.equal(~target/key, ~decl/key)) { &ret true }
+			&ret @access.denied(&~items, %site, ~decl/name_span, &~decl)
+		}
+		; Replay deferred signatures against the same rows as body references.
+		&if @access.visible(&~module, %site/file, @access.type(&~module, %site/file, %id)) { &ret true }
+	}
 	~related: %Span = ~decl/name_span
 	; An enum selection grants one member, never its siblings.
 	&if icmp ne i64 %symbol, -1 {

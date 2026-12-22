@@ -26,7 +26,7 @@ define private i64 @native.hidden(&ref %Module ~module, i32 %file, %Str %word) {
 	~def: ptr(%TypeDef) = @module.find_type(&~module, %word)
 	; Unknown native syntax belongs to LLVM.
 	&if icmp eq ptr ~def, null { &ret -1 }
-	%id = ~def[]/decl
+	%id = @access.type(&~module, %file, ~def[]/decl)
 	; Visible types need no per-function storage.
 	&if @visibility.candidate(~module/access/view, %file, %id) { &ret -1 }
 	&ret %id

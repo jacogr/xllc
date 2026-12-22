@@ -34,7 +34,7 @@
 	table: %Str, used: i1, next: ptr(%Impl)
 }
 %Decl = &type {
-	managed_linkage: %Str,
+	managed_linkage: %Str, opaque: i1, shared_opaque: i1,
 	trait: ptr(%Trait), implementation: i1, scope: ptr(%Generics),
 	kind: i32, name: %Str, name_span: %Span, full: %Span, header: %Span, body: %Span,
 	function: ptr(%Function), type_def: ptr(%TypeDef), literal: ptr(%Literal), global: ptr(%Global),
