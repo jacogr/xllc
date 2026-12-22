@@ -1653,11 +1653,75 @@ def native_import_calls():
 		subprocess.run([driver, "check", root], check=True, timeout=15)
 
 
+def bootstrap_opaque_types(driver, work):
+	"""Assemble the same composed handles through Python and the native compiler."""
+	script = work / bootstrap
+	script.parent.mkdir()
+	shutil.copyfile(bootstrap, script)
+	python = runpy.run_path(str(script))
+	headers = work / "bindings"
+	headers.mkdir()
+	env = dict(os.environ, XLLC_BINDINGS_DIR=str(headers))
+	root = work / "main.xlls"
+	left, right = headers / "a.xlls", headers / "b.xlls"
+	layout = b"%FILE = type opaque\n"
+	comment = b"; %FILE = type opaque"
+	string = b'@"%FILE = type opaque" = constant i8 0'
+	left.write_bytes(comment + b"\n" + layout + b"declare ptr(%FILE) @make()\n")
+	right.write_bytes(b'%"F\\49LE" = ; retain this comment\ntype\nopaque\n' + string + b"\ndeclare void @take(ptr(%FILE))\n")
+	body = b"define void @use() {\n %v = @make()\n @take(%v)\n &ret\n}\n"
+	for edges in ([b'&include "bindings/a.xlls"\n', b'&include "bindings/b.xlls"\n'],
+			[b'&import "bindings/a.xlls" { @make }\n', b'&import <b.h> { @take }\n']):
+		for order in (1, -1):
+			root.write_bytes(b"".join(edges[::order]) + body)
+			deps = {}
+			source = python["read_module"](root, deps)
+			if list(deps) != list(map(str, [root] + [left, right][::order])) or b"; retain this comment" not in source:
+				# Removing repeated tokens must preserve dependencies and intervening comments.
+				sys.exit(f"bootstrap opaque: traversal or trivia lost {deps} {source!r}")
+			native = subprocess.check_output([driver, "expand", root], env=env, timeout=15)
+			for ir in (python["expand"](source), native):
+				if comment not in ir or string not in ir or ir.count(b"opaque") != 3:
+					# One declaration and two lookalikes must survive in either order.
+					sys.exit(f"bootstrap opaque: wrong surviving text {ir!r}")
+				subprocess.run([llvm / "llvm-as", "-o", os.devnull], input=ir, check=True, timeout=15)
+	root.write_bytes(b'&include "bindings/a.xlls"\n&include "bindings/b.xlls"\n')
+	right.write_bytes(layout + b'&include "a.xlls"\n' + layout)
+	try:
+		python["read_module"](root)
+	except ValueError as error:
+		# The second physical file contributes two fragments around an include.
+		if "duplicate opaque type" not in str(error) or str(right) not in str(error):
+			# An unrelated error cannot establish duplicate detection.
+			raise
+	else:
+		# The earlier provider must never hide this duplicate.
+		sys.exit("bootstrap opaque: accepted duplicate in later provider")
+	for other in (b"%FILE = type { i8 }\n", b"%FILE = &type { n: i8 }\n"):
+		right.write_bytes(other)
+		ir = python["expand"](python["read_module"](root))
+		result = subprocess.run([llvm / "llvm-as", "-o", os.devnull], input=ir, capture_output=True, timeout=15)
+		if not result.returncode or b"redefinition" not in result.stderr:
+			# Mixed layouts still reach LLVM as conflicting definitions.
+			sys.exit(f"bootstrap opaque: lost layout conflict {ir!r}")
+	raw = b"%0 = type opaque\nprivate %FILE = type opaque\ninternal %FILE = type opaque\n"
+	left.write_bytes(raw)
+	right.write_bytes(raw)
+	if python["read_module"](root).count(raw) != 2:
+		# Numbered slots and nonpublic spellings remain untouched.
+		sys.exit("bootstrap opaque: changed unrelated declarations")
+	root.write_bytes(layout * 2)
+	if python["read_module"](root) != layout * 2:
+		# Standalone inputs still reach LLVM verbatim.
+		sys.exit("bootstrap opaque: changed standalone input")
+
+
 def native_opaque_types():
 	"""Share public opaque identities without sharing access between files."""
 	driver = build / "xllc"
 	with tempfile.TemporaryDirectory(dir=build) as folder:
 		work = Path(folder).resolve()
+		bootstrap_opaque_types(driver, work)
 		env = dict(os.environ, XLLC_BINDINGS_DIR=str(work))
 		root = work / "main.xlls"
 		left, right = work / "a.xlls", work / "b.xlls"
