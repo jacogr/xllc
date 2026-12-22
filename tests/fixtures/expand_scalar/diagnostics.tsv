@@ -1,0 +1,26 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# case	code	selection (- for stderr only)
+self-init	unknown_binding	-
+self-add	unknown_binding	-
+self-address	unknown_binding	-
+missing-target	unknown_binding	-
+redeclare-before-rhs	duplicate_binding	-
+shadow-param	duplicate_binding	-
+null-init	storage_type_mismatch	-
+null-store	storage_type_mismatch	-
+null-param	storage_type_mismatch	-
+null-array	storage_type_mismatch	-
+mixed-store	mixed_storage_instructions	-
+scalar-width	storage_type_mismatch	-
+pointer-type	storage_type_mismatch	-
+saved-width	storage_type_mismatch	-
+saved-address	storage_type_mismatch	-
+typed-result	storage_type_mismatch	-
+missing-value	missing_assignment_value	-
+branch-end	missing_terminator	-
+after-branch	native_region_mismatch	-
+switch-end	missing_terminator	-
+scalar-field	invalid_field_base	-
+scalar-index	invalid_index_base	-
+phi-load	direct_operand_required	-

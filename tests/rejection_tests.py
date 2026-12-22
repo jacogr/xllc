@@ -1,7 +1,7 @@
 # Copyright (c) 2026 xllc contributors
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
-"""Run the isolated rejection cases for native_input_access."""
+"""Run isolated expansion rejections from named XLLC snippets and diagnostic rows."""
 
 import json
 from pathlib import Path
@@ -12,23 +12,21 @@ import sys
 from runner_support import selected, unique
 
 
-folder = Path("tests/fixtures/input_access")
-
-
-def cases():
+def cases(group, folder):
 	"""Pair every standalone module or statement with one diagnostic expectation."""
 	path = folder / "cases.xlls"
 	template, *blocks = path.read_text().split("\n; case")
-	if template.count("  ; body\n") != 1 or not blocks:
+	_, marker, template = template.partition("; template\n")
+	if not marker or template.count("  ; body\n") != 1 or not blocks:
 		# A missing insertion point could silently run the template for every case.
-		sys.exit(f"native_input_access: {path} needs one body marker and named cases")
+		sys.exit(f"{group}: {path} needs one body marker and named cases")
 	sources = {}
 	for block in blocks:
 		header, _, source = block.partition("\n")
 		match = re.fullmatch(r" (module|statement) ([a-z][a-z0-9-]*)", header)
 		if not match or not source.strip() or match[2] in sources:
 			# A later snippet must never shadow the first one.
-			sys.exit(f"native_input_access: {path} malformed, empty or duplicate case {header!r}")
+			sys.exit(f"{group}: {path} malformed, empty or duplicate case {header!r}")
 		kind, name = match.groups()
 		if kind == "statement":
 			# Preserve source indentation and multiline statements verbatim.
@@ -44,29 +42,45 @@ def cases():
 		match = re.fullmatch(r"([a-z][a-z0-9-]*)\t([a-z][a-z0-9_]*)\t([^\t]+)", row)
 		if not match or not match[3].strip() or match[1] in expected:
 			# Reject ambiguous expectations before invoking the compiler.
-			sys.exit(f"native_input_access: {path}:{number} malformed or duplicate row {row!r}")
+			sys.exit(f"{group}: {path}:{number} malformed or duplicate row {row!r}")
 		name, code, selection = match.groups()
 		expected[name] = (code, selection)
 	if sources.keys() != expected.keys():
 		# Either direction can leave a case untested after a rename.
-		sys.exit(f"native_input_access: {folder} missing expectations {sorted(sources.keys() - expected.keys())}, "
+		sys.exit(f"{group}: {folder} missing expectations {sorted(sources.keys() - expected.keys())}, "
 			f"missing inputs {sorted(expected.keys() - sources.keys())}")
 	return sources, expected
 
 
-def check_rejections(driver, bad, report):
-	"""Require a located source diagnostic without partial expansion for each input."""
-	sources, expected = cases()
+def rejections(group, driver, bad, report=None):
+	"""Check stderr and optional report, yielding each result for group-specific checks."""
+	folder = Path("tests/fixtures") / group.removeprefix("native_")
+	sources, expected = cases(group, folder)
 	for name, source in sources.items():
 		code, selection = expected[name]
-		context = f"native_input_access: {name} in {folder}/cases.xlls\n{source}expected {code} at {selection!r}"
+		context = f"{group}: {name} in {folder}/cases.xlls\n{source.rstrip()}\nexpected {code} at {selection!r}"
 		bad.write_text(source)
-		report.write_bytes(b"")
+		command = [driver, "expand", bad]
+		if report:
+			# Never read a previous case's report if the compiler omits this one.
+			report.write_bytes(b"")
+			command.extend(["--report", report])
+		elif selection != "-":
+			# A stderr-only group cannot verify a machine source range.
+			sys.exit(f"{context}, selection requires a report")
 		try:
-			result = subprocess.run([driver, "expand", bad, "--report", report], capture_output=True, timeout=15)
-			if result.returncode != 1 or result.stdout:
-				# Crashes, successful expansion and partial IR all violate rejection.
-				sys.exit(f"{context}, got {result}")
+			result = subprocess.run(command, capture_output=True, timeout=15)
+		except subprocess.TimeoutExpired as exc:
+			# Identify the input that stalled expansion.
+			sys.exit(f"{context}, got timeout: {exc}")
+		if result.returncode != 1 or result.stdout or f"error[{code}]".encode() not in result.stderr:
+			# Crashes, successful expansion and partial IR all violate rejection.
+			sys.exit(f"{context}, got {result}")
+		if not report:
+			# Preserve the plain expand command for stderr-only checks.
+			yield name, context, result, None
+			continue
+		try:
 			doc = json.loads(report.read_bytes(), object_pairs_hook=unique)
 			error, = doc["diagnostics"]
 			location = error["location"]
@@ -79,7 +93,7 @@ def check_rejections(driver, bad, report):
 			path = location["path"]
 			help_text = error["help"]
 			message = error["message"]
-		except (KeyError, IndexError, TypeError, ValueError, SystemExit, subprocess.TimeoutExpired) as exc:
+		except (KeyError, IndexError, TypeError, ValueError, SystemExit) as exc:
 			# Retain the case identity even for a missing or malformed report.
 			sys.exit(f"{context}, got invalid expansion report: {exc}")
 		if (doc.get("success") is not False or doc.get("command") != "expand"
@@ -88,8 +102,7 @@ def check_rejections(driver, bad, report):
 				or type(location.get("column")) is not int or location["column"] != column
 				or not isinstance(help_text, str) or not help_text.strip()
 				or not isinstance(message, str) or not message.strip()
-				or selection != "-" and actual != selection
-				or code == "removed_input" and "&const" not in help_text
-				or name == "nested-conversion" and "ptr(ptr(&const i32))" not in message):
-			# Keep migration guidance and distinguish the nested opaque pointer types.
+				or selection != "-" and actual != selection):
+			# The primary error must point into the submitted source.
 			sys.exit(f"{context}, got {error} selecting {actual!r}")
+		yield name, context, result, error
