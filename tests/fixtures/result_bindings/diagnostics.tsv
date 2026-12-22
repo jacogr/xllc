@@ -1,0 +1,31 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# case	code	selection
+else-ssa	condition_scope	%v
+after-ssa	condition_scope	%v
+after-slot	unknown_binding	~v
+else-slot	unknown_binding	~v
+duplicate-slot	duplicate_binding	~v
+duplicate-else	duplicate_condition_ssa	%v
+duplicate-loop	duplicate_condition_ssa	%v
+prior-ssa	duplicate_condition_ssa	%v
+later-ssa	duplicate_condition_ssa	%v
+shadow-arg	duplicate_condition_ssa	%arg
+fail-payload	missing_failure_arm	@fall()
+fail-void	missing_failure_arm	@check()
+fail-elif	missing_failure_arm	@fall()
+loop-payload	fallible_loop	@fall
+loop-void	fallible_loop	@check
+bind-void	condition_payload_mismatch	@check
+discard-payload	condition_payload_mismatch	@fall
+ordinary-call	expected_outcome	@regular
+literal	expected_condition_call	4
+missing-call	missing_condition_call	=
+unchecked-nested	unchecked_result	@opt
+self-use	condition_scope	%v
+redeclare-then	duplicate_condition_ssa	%v
+quoted-use	condition_scope	%"v"
+quoted-duplicate	duplicate_condition_ssa	%"v"
+raw-operand	condition_scope	%v
+label-conflict	duplicate_condition_ssa	%entry
+erased-ssa	erased_value	%v

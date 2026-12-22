@@ -7068,53 +7068,19 @@ def native_result_bindings():
 		sys.exit("native_result_bindings: wrong iteration, binding or scanner result")
 
 	source = build / "result-binding-cases.xlls"
-	header = ("declare ?i32 @opt()\ndeclare !i32 @fall()\ndeclare !void @check()\n"
-		"declare i32 @regular()\ndeclare ?i32 @outer(i32)\n")
-	for body, code, site in (
-		("&if %v = @opt() {} &else { &ret %v }", "condition_scope", "%v"),
-		("&if %v = @opt() {}\n&ret %v", "condition_scope", "%v"),
-		("&if ~v = @opt() {}\n&ret ~v", "unknown_binding", "~v"),
-		("&if ~v = @opt() {} &else { &ret ~v }", "unknown_binding", "~v"),
-		("~v = 1\n&if ~v = @opt() {}", "duplicate_binding", "~v"),
-		("&if %v = @opt() {} &else { &if %v = @opt() {} }", "duplicate_condition_ssa", "%v"),
-		("&if %v = @opt() {}\n&while %v = @opt() { &break }", "duplicate_condition_ssa", "%v"),
-		("%v = add i32 1, 2\n&if %v = @opt() {}", "duplicate_condition_ssa", "%v"),
-		("&if %v = @opt() {}\n%v = add i32 1, 2", "duplicate_condition_ssa", "%v"),
-		("&if %arg = @opt() {}", "duplicate_condition_ssa", "%arg"),
-		("&if %v = @fall() {}", "missing_failure_arm", "@fall()"),
-		("&if @check() {}", "missing_failure_arm", "@check()"),
-		("&if %v = @fall() {} &elif true {} &else {}", "missing_failure_arm", "@fall()"),
-		("&while %v = @fall() {}", "fallible_loop", "@fall"),
-		("&while @check() {}", "fallible_loop", "@check"),
-		("&if %v = @check() {} &else {}", "condition_payload_mismatch", "@check"),
-		("&if @fall() {} &else {}", "condition_payload_mismatch", "@fall"),
-		("&if %v = @regular() {}", "expected_outcome", "@regular"),
-		("&if %v = 4 {}", "expected_condition_call", "4"),
-		("&if %v = {}", "missing_condition_call", "="),
-		("&if %v = @outer(@opt()) {}", "unchecked_result", "@opt"),
-		("&if %v = @outer(%v) {}", "condition_scope", "%v"),
-		("&if %v = @opt() { %v = add i32 1,2 }", "duplicate_condition_ssa", "%v"),
-		("&if %v = @opt() {}\n&ret %\"v\"", "condition_scope", "%\"v\""),
-		("&if %v = @opt() {}\n&if %\"v\" = @opt() {}", "duplicate_condition_ssa", "%\"v\""),
-		("&if %v = @opt() {}\n%n = add i32 %v, 1", "condition_scope", "%v"),
-		("entry:\n&if %entry = @opt() {}", "duplicate_condition_ssa", "%entry"),
-		("&if %v = @get(&addr(~source)) {}", "erased_value", "%v"),
-	):
-		# Use a genuinely erased caller for the SSA restriction.
-		if code == "erased_value":
-			# A concrete instantiation could load the result into an SSA register.
-			prefix = "&generic T\ndeclare ?T @get(&const T ~source)\n&generic T\ndefine i32 @test(&const T ~source) {\n"
-		else:
-			# Keep the remaining cases independent of generic evidence.
-			prefix = header + "define i32 @test(i32 %arg) {\n"
-		source.write_text(prefix + body + "\n&ret 0\n}\n")
+	sources, expected = rejection_cases("native_result_bindings", Path("tests/fixtures/result_bindings"))
+	for case, body in sources.items():
+		code, site = expected[case]
+		source.write_text(body)
 		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
 		error, = report(result, 1)["diagnostics"]
 		if error["code"] != code or selected(source.read_bytes(), error["location"]) != site or not error.get("help"):
 			# Every rejection should point at the original reference, binding or call.
-			sys.exit(f"native_result_bindings: {body}: {error}")
+			sys.exit(f"native_result_bindings: {case} expected {code} at {site!r} for\n{body}got {error}")
 
 	# Module types and local aliases may share the condition's spelling.
+	header = ("declare ?i32 @opt()\ndeclare !i32 @fall()\ndeclare !void @check()\n"
+		"declare i32 @regular()\ndeclare ?i32 @outer(i32)\n")
 	named = "%v = &type { n: i32 }\ndeclare void @sink(%v)\ndeclare fastcc %v @val()\n"
 	for types, body in (
 		(named, "&if %v = @opt() {}\n%p = alloca { i32, %v }"),
@@ -7274,29 +7240,17 @@ def native_defer():
 		# LLVM accepts the same resume even if the compiler accidentally drops the registration.
 		sys.exit(f"native_defer: missing exceptional exit diagnostic: {error}")
 
-	header = ("declare void @drop()\ndeclare void @use(i32)\ndeclare !i32 @f()\n"
-		"define void @test(i1 %flag, ptr %p) {\nentry:\n")
-	for body, code, site in (
-		("&defer", "invalid_defer", "&defer"),
-		("&defer { @drop() }", "invalid_defer", "&defer"),
-		("&defer &ret", "invalid_defer", "&defer"),
-		("&defer @use(&try @f())", "defer_propagation", "&try"),
-		("&defer @f()", "unchecked_result", "@f"),
-		("&defer @use(~later)\n~later: i32 = 1", "unknown_binding", "~later"),
-		("&defer @drop()\nret void", "pending_cleanup", "ret"),
-		("&defer @drop()\nbr label %entry", "native_region_mismatch", "%entry"),
-		("br i1 %flag, label %init, label %end\ninit:\n&defer @drop()\nbr label %end\nend:", "native_region_mismatch", "%end"),
-		("&defer @drop()\nindirectbr ptr %p, [ label %end ]\nend:", "unsupported_native_edge", "indirectbr"),
-		("&defer @drop()\ninvoke void @drop() to label %ok unwind label %bad\nok:", "unsupported_native_edge", "invoke"),
-	):
+	sources, expected = rejection_cases("native_defer", Path("tests/fixtures/defer"))
+	for case, body in sources.items():
+		code, site = expected[case]
+		source.write_text(body)
 		# Inspect collects declarations without evaluating or validating the body.
-		source.write_text(header + body + "\n&ret\n}\n")
 		subprocess.run([driver, "inspect", source], stdout=subprocess.DEVNULL, check=True, timeout=15)
 		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
 		error, = report(result, 1)["diagnostics"]
 		if error["code"] != code or selected(source.read_bytes(), error["location"]) != site or not error.get("help"):
 			# Diagnose the actual registration, operand or transfer before LLVM runs.
-			sys.exit(f"native_defer: {body}: {error}")
+			sys.exit(f"native_defer: {case} expected {code} at {site!r} for\n{body}got {error}")
 
 
 def run_defer_trace(path):
