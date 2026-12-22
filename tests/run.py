@@ -1845,6 +1845,61 @@ def native_catalogue():
 					sys.exit(f"native_catalogue: {label} expected {expected} for {source!r}, got {result}")
 
 
+def check_package_set(work, root, tools, info):
+	"""Exercise the data-only set check using synthetic platform labels on one host."""
+	import hashlib
+
+	verify_set = runpy.run_path("tools/verify_package.py")["verify_set"]
+	artifacts = work / "artifacts"
+	version, revision = info["version"], info["revision"]
+
+	def write(host, **changes):
+		"""Recompute the digest even for mismatched payloads to isolate each check."""
+		directory = artifacts / ("xllc-" + host)
+		directory.mkdir(parents=True, exist_ok=True)
+		(root / "manifest.json").write_text(json.dumps({**info, "platform": host, **changes}))
+		name = f"xllc-{version}-{host}"
+		archive = directory / (name + ".tar.gz")
+		with archive.open("wb") as stream:
+			# These archives exercise set membership only and are never executed.
+			tools["write_archive"](root, stream, name)
+		checksum = directory / (archive.name + ".sha256")
+		checksum.write_text(f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n")
+		return checksum
+
+	def reject(reason):
+		"""Require failure for the intended invariant rather than an incidental error."""
+		try:
+			verify_set(artifacts, version, revision)
+		except ValueError as error:
+			# A different diagnostic could hide a broken earlier fixture.
+			if reason in str(error):
+				return
+			raise
+		sys.exit(f"native_package: accepted invalid set, expected {reason}")
+
+	write("linux-x86_64")
+	write("linux-arm64")
+	reject("each native platform")
+	sidecar = write("darwin-arm64")
+	verify_set(artifacts, version, revision)
+	sidecar.write_text("bad checksum\n")
+	reject("checksum mismatch")
+	sidecar.unlink()
+	reject("expected only")
+	for mismatch in ({"revision": "0" * 40}, {"version": "0.0.0"}, {"platform": "linux-arm64"}):
+		# Each member must identify the same checkout and its assigned host.
+		write("darwin-arm64", **mismatch)
+		reject("manifest mismatch")
+	header = root / "share/xllc/bindings/stdio.ll"
+	header.write_bytes(b"stale binding\n")
+	write("darwin-arm64")
+	reject("mismatched share/xllc/bindings/stdio.ll")
+	header.unlink()
+	write("darwin-arm64")
+	reject("invalid archive layout")
+
+
 def native_package():
 	"""Verify a native package independently of its temporary install prefix."""
 	import hashlib
@@ -1903,6 +1958,7 @@ def native_package():
 		if actual != f"xllc {version}\n":
 			# The extracted executable must run independently of the staging prefix.
 			sys.exit(f"native_package: unexpected version {actual!r}")
+		check_package_set(work, root, tools, info)
 
 
 def native_installed_bindings():

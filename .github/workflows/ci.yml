@@ -59,3 +59,32 @@ jobs:
           "$LLVM_BIN/llvm-as" --version
           "$LLVM_BIN/clang" --version
       - run: make test
+      - name: Package the tested compiler and run the installed libc consumer
+        run: |
+          make -o build/xllc package
+          python3 tools/verify_package.py "$GITHUB_SHA" --platform "${{ matrix.platform }}"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: xllc-${{ matrix.platform }}
+          path: build/dist/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  packages:
+    name: Verify native package set
+    needs: test
+    if: github.event_name == 'push'
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: xllc-*
+          path: build/artifacts
+      - name: Check all three archives against the same source revision
+        run: |
+          sh tools/build-info.sh
+          python3 tools/verify_package.py "$GITHUB_SHA" --set build/artifacts
