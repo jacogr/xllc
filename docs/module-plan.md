@@ -97,3 +97,9 @@ Prefer short selections for public types and external calls where removing an in
 Selecting only `@realloc` in `lib/array.xlls` closes the libc path observed in MA6. Of 108 downstream compiler files at `eca259d`, only buffer, fmt and json lost broad libc visibility. Removing either `@memcpy` or `@free` from the buffer selection now produces `missing_import` at the call. Keep the array include for internal helpers.
 
 Five test roots shared one affected consumer, `owned_array_library.xlls`. Selecting its allocator and release functions directly preserved all five. Both host graphs retained 3,108 usage groups. Only the array’s `@realloc` use changed from direct to selective.
+
+## MA7 allocator and platform imports
+
+Arena and index each select their allocation function and `@free`. Keep the array and string includes for internal helpers. A consumer that includes arena, index or bitrows now needs its own access to libc.
+
+The platform selector runs before the compiler’s other includes. Selecting libc there made Python discover it before the native compiler and changed dependency order. Only binding discovery needs the physical executable path, so the catalogue loader now includes the host implementation after ordinary file support. The Darwin implementation selects `@realloc`, `@free` and `@realpath`. Linux selects only `@realpath`. The platform selector no longer exposes libc.

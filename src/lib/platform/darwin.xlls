@@ -15,25 +15,3 @@ define internal i32 @system.errno() {
 
 ; Select guarded includes for the host running this compiler.
 &const System.IsDarwin = 1
-
-; Discover libc during the ordinary source walk in both bootstrap generations.
-&include "../libc.xlls"
-
-; dyld reports the required capacity including the terminator on a short buffer.
-declare i32 @_NSGetExecutablePath(ptr, ptr(i32))
-
-; Resolve links in the loader's spelling. The caller frees the canonical path.
-define internal ptr(i8) @system.executable() {
-	~size: i32 = 0
-	; Ask for the full size even for paths beyond MAXPATHLEN.
-	%status = @_NSGetExecutablePath(null, &~size)
-	; Only a short-buffer result with a positive size permits a retry.
-	&if or i1 &(icmp ne i32 %status, -1), &(icmp eq i32 ~size, 0) { &ret null }
-	%path = @realloc(null, &(zext i32 ~size to i64))
-	; Only a successful allocation may be passed to dyld.
-	&if icmp eq ptr %path, null { &ret null }
-	&defer @free(%path)
-	; A failed copy leaves the output unspecified.
-	&if icmp ne i32 &(@_NSGetExecutablePath(%path, &~size)), 0 { &ret null }
-	&ret @realpath(%path, null)
-}
