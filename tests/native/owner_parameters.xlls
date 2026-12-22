@@ -156,6 +156,85 @@ define internal void @assignment() {
 	&ret
 }
 
+; A later independent outcome selects defers after the transfer paths rejoin.
+define internal !void @joined(i1 %accept, i1 %later) {
+	~a = @create(1)
+	&defer(success) @record(3)
+	~b = @create(2)
+	&defer(failure) @record(4)
+	&defer @record(5)
+	; The accepting consumer destroys both before the branch marker.
+	&if @forward(&move ~a, &move ~b, %accept) {
+		@record(6)
+	} &else {
+		; Both caller registrations survive until the later exit.
+		@record(7)
+	}
+	; Both guards must reflect the transfer, independently of this outcome.
+	&try %later
+	&ret
+}
+
+; Match the observed outcome, exact generations and interleaved digit trace.
+define internal i1 @pair_trace(i1 %actual, i1 %expected, i64 %first, i32 %trace) {
+	; The branch that accepted the resources need not determine the final status.
+	&try icmp eq i1 %actual, %expected
+	; No other acquisition or outstanding obligation can hide in the trace.
+	&try @ledger.check(@owners, 2, 0, 2)
+	; A partial transfer can reverse the usual release order.
+	&try @ledger.event(@owners, 0, %first)
+	; The other generation must follow exactly once.
+	&try @ledger.event(@owners, 1, &(sub i64 3, %first))
+	&ret @expect(%trace)
+}
+
+; Execute a single cell of the transfer and later-outcome matrix.
+define internal i1 @joined_case(i1 %accept, i1 %later, i32 %trace) {
+	@ledger.start(@owners)
+	%ok = call i1 @joined(i1 %accept, i1 %later)
+	&ret @pair_trace(%ok, %later, 2, %trace)
+}
+
+; Retry the very same pair over a loop backedge after an initial rejection.
+define internal !void @loop_retry(i1 %accept) {
+	~a = @create(1)
+	~b = @create(2)
+	&defer @record(3)
+	~second: i1 = false
+	; Only a rejection can reach the next iteration.
+	&while true {
+		; Success consumes both and leaves the loop immediately.
+		&if @forward(&move ~a, &move ~b, &(and i1 ~second, %accept)) {
+			&ret
+		} &else {
+			; A second rejection leaves both registrations active on failure.
+			&if ~second { &fail }
+			~second = true
+			@record(4)
+		}
+	}
+	&fail
+}
+
+; An entry owner must unwind even when the generic relay rejects its peer.
+&generic T: %Destroy
+define internal !void @bridge(&own T ~a, &take T ~b, i32 %marker, i1 %ok) {
+	@record(%marker)
+	; Only a successful relay consumes the provisional argument.
+	&try @relay(&move ~b, %ok)
+	&ret
+}
+
+; Fail either before generic entry or during the nested provisional transfer.
+define internal !void @mixed_relay(i1 %ready, i1 %ok) {
+	~a = @create(1)
+	~b = @create(2)
+	&defer @record(3)
+	; A failing last argument leaves both staged owners in the caller.
+	&try @bridge(&move ~a, &move ~b, &try @digit(%ready), %ok)
+	&ret
+}
+
 ; Each digit trace distinguishes caller cleanup from callee cleanup.
 define i32 @main() {
 	%early = call i1 @prepare(i1 false, i1 true)
@@ -232,5 +311,33 @@ define i32 @main() {
 	@assignment()
 	; The index runs once before either temporary and the destination dies last.
 	&if !@expect(65878) { &ret 29 }
+	; Accepted owners die before the success defer.
+	&if !@joined_case(true, true, 121653) { &ret 30 }
+	; A later failure cannot reactivate accepted owners.
+	&if !@joined_case(true, false, 121654) { &ret 31 }
+	; On success the selected defer runs between retained owners.
+	&if !@joined_case(false, true, 175231) { &ret 32 }
+	; On failure both retained owners follow the failure defer.
+	&if !@joined_case(false, false, 175421) { &ret 33 }
+	@ledger.start(@owners)
+	%retry_ok = call i1 @loop_retry(i1 true)
+	; Only the second iteration consumes the group.
+	&if !@pair_trace(%retry_ok, true, 2, 141213) { &ret 34 }
+	@ledger.start(@owners)
+	%retry_bad = call i1 @loop_retry(i1 false)
+	; Both rejections preserve the caller releases after the defer.
+	&if !@pair_trace(%retry_bad, false, 2, 141321) { &ret 35 }
+	@ledger.start(@owners)
+	%before = call i1 @mixed_relay(i1 false, i1 true)
+	; No entry marker and no transfers on argument failure.
+	&if !@pair_trace(%before, false, 2, 321) { &ret 36 }
+	@ledger.start(@owners)
+	%during = call i1 @mixed_relay(i1 true, i1 false)
+	; The entry owner dies before the defer, the provisional owner after.
+	&if !@pair_trace(%during, false, 1, 5132) { &ret 37 }
+	@ledger.start(@owners)
+	%after = call i1 @mixed_relay(i1 true, i1 true)
+	; The inner generic consumer releases first on acceptance.
+	&if !@pair_trace(%after, true, 2, 56213) { &ret 38 }
 	&ret 42
 }
