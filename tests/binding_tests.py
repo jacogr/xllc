@@ -455,12 +455,21 @@ def check_binding_abi(abi, clang, reviewed, expanded):
 
 def check_binding_annotations(functions):
 	"""Preserve source contracts that have identical opaque pointer ABIs."""
-	for name, slots in {"memchr": (0, 1), "memcmp": (1, 2), "memmove": (2,)}.items():
-		# Position zero is the result. Losing any qualifier can expose writable storage.
-		item = functions[name]
-		types = [item["return"], *(arg["type"] for arg in item["parameters"])]
-		if tuple(i for i, typ in enumerate(types) if typ.get("readonly")) != slots:
-			sys.exit(f"native_c_bindings: changed read-only positions for {name}")
+	# Slot zero denotes the result. Test both sides of the access contract
+	# without imposing a particular spelling on unrelated pointer arguments.
+	protected = {"memchr": (0, 1), "memcmp": (1, 2), "memmove": (2,)}
+	writable = {"memcpy": (0, 1), "memmove": (0, 1), "memset": (0, 1), "fread": (1,)}
+	for readonly, contracts in ((True, protected), (False, writable)):
+		# LLVM erases the permission and whether the argument is a value or reference.
+		for name, slots in contracts.items():
+			item = functions[name]
+			for slot in slots:
+				# Results have no parameter mode and never introduce an implicit borrow.
+				arg = item["parameters"][slot - 1] if slot else None
+				typ = arg["type"] if arg else item["return"]
+				if (arg and arg["mode"] != "ordinary" or typ["kind"] != "pointer"
+						or typ.get("readonly", False) != readonly):
+					sys.exit(f"native_c_bindings: changed pointer access for {name} slot {slot}")
 	for name, slot in {"fopen": 0, "tmpfile": 0, "fread": 4, "fwrite": 4, "fclose": 1,
 			"ferror": 1, "fflush": 1, "fseek": 1, "fileno": 1}.items():
 		# A bare ptr or an unrelated handle would erase to the same LLVM type.
