@@ -96,6 +96,40 @@ define internal void @erased() {
 	&ret
 }
 
+; Only one arm replaces the original before a separate acquisition fails.
+define internal !void @replace_then_fail(i1 %replace, i1 %ready) {
+	~a = @create(1)
+	&defer @record(2)
+	; Move the original into a shorter scope while keeping its registration.
+	&if %replace {
+		~old = &move ~a
+		; Failed reinitialization leaves the outer slot inactive.
+		~a = &try @acquire(%ready, 3)
+	}
+	@record(5)
+	; Neither path can register a new owner for the failed acquisition.
+	~later = &try @acquire(false, 4)
+	&ret
+}
+
+; Match the original and optional replacement generations across the join.
+define internal i1 @replacement_case(i1 %replace, i1 %ready, i64 %count, i32 %trace) {
+	@ledger.start(@owners)
+	%ok = call i1 @replace_then_fail(i1 %replace, i1 %ready)
+	; Both failure sites must propagate.
+	&try xor i1 %ok, true
+	; No phantom activation or missing destruction is permitted.
+	&try @ledger.check(@owners, %count, 0, %count)
+	; The original dies first on every path.
+	&try @ledger.event(@owners, 0, 1)
+	; Only a completed replacement outlives the arm.
+	&if icmp eq i64 %count, 2 {
+		; The original registration now releases a fresh identity.
+		&try @ledger.event(@owners, 1, 2)
+	}
+	&ret @expect(%trace)
+}
+
 ; Distinct failures identify missing, duplicate or reordered destruction.
 define i32 @main() {
 	%failed = call i1 @restore(i1 false)
@@ -130,5 +164,11 @@ define i32 @main() {
 	@erased()
 	; Erased forwarding must not destroy either inactive generic slot.
 	&if !@expect(9) { &ret 11 }
+	; A retained original follows the defer on subsequent failure.
+	&if !@replacement_case(false, true, 1, 521) { &ret 12 }
+	; Failed replacement retires the moved original before the defer.
+	&if !@replacement_case(true, false, 1, 12) { &ret 13 }
+	; After successful replacement the second failure retires the new owner.
+	&if !@replacement_case(true, true, 2, 1523) { &ret 14 }
 	&ret 42
 }
