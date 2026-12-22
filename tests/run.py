@@ -2603,6 +2603,10 @@ def native_c_bindings():
 		"declare ptr @calloc(i64, i64)",
 		"declare ptr(%FILE) @fopen(ptr, ptr)",
 		"declare ptr @memcpy(ptr, ptr, i64)",
+		"declare ptr @memmove(ptr, ptr(&const), i64)",
+		"declare ptr @memset(ptr, i32, i64)",
+		"declare i32 @memcmp(ptr(&const), ptr(&const), i64)",
+		"declare ptr(&const) @memchr(ptr(&const), i32, i64)",
 		"declare ptr @mkdtemp(ptr)",
 		"declare ptr @realloc(ptr, i64)",
 		"declare ptr @realpath(ptr, ptr)",
@@ -2642,7 +2646,7 @@ def native_c_bindings():
 		if len(skips) != (5 if host == "darwin" else 7):
 			# Host-specific omissions must remain inside their corresponding guards.
 			sys.exit(f"native_c_bindings: {host} omissions {skips}")
-		if set(origins) != expected or len(expected) != (47 if host == "darwin" else 46):
+		if set(origins) != expected or len(expected) != (51 if host == "darwin" else 50):
 			# A symbol count alone misses changes in parameter types and varargs.
 			sys.exit(f"native_c_bindings: {host} ABI difference {set(origins) ^ expected}")
 		if host != sys.platform:
@@ -2667,6 +2671,13 @@ def native_c_bindings():
 			if len(streams) != 9 or not streams.issubset(expanded.splitlines()):
 				# The nine source annotations must erase to their original LLVM signatures.
 				sys.exit(f"native_c_bindings: changed stream ABI {streams.difference(expanded.splitlines())}")
+			bad = work / "protected-match.xlls"
+			bad.write_text('&import <string.h> { @memchr, @memset }\n'
+				'define void @bad(ptr(&const) %p) {\n %hit = @memchr(%p, 0, 1)\n @memset(%hit, 1, 1)\n &ret\n}\n')
+			result = subprocess.run([driver, "check", bad, "--json"], env=env, capture_output=True, timeout=15)
+			if report(result, 1)["diagnostics"][0]["code"] != "argument_type_mismatch":
+				# A match must never grant mutable access to protected bytes.
+				sys.exit("native_c_bindings: writable search result")
 			bad = work / "wrong-handle.xlls"
 			bad.write_text('&import <stdio.h> { @fclose }\n%Other = type opaque\n'
 				'define i32 @bad(ptr(%Other) %p) { &ret @fclose(%p) }\n')

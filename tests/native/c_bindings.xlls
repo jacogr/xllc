@@ -3,14 +3,34 @@
 
 ; Use the same public selections on both hosts.
 &import <stdlib.h> { @malloc, @free, @realpath }
-&import <string.h> { @memcpy, @strlen, @strcmp }
+&import <string.h> { @memcpy, @strlen, @strcmp, @memmove, @memset, @memcmp, @memchr }
 &import <stdio.h> { @printf, @sscanf, %FILE, @tmpfile, @fwrite, @fseek, @fread, @fclose, &SEEK_SET }
 &import <errno.h> { @errno_location, &ENOENT }
 &import <time.h> { %Timespec, &CLOCK_MONOTONIC, @clock_gettime }
 
+@shifted = private constant [5 x i8] c"\01\01\00\02\01"
 @digits = private constant [3 x i8] c"42\00"
 @decimal = private constant [3 x i8] c"%d\00"
 @line = private constant [4 x i8] c"%d\0A\00"
+
+; Shift a range right by one byte and search across a zero in the middle.
+define internal i1 @memory() {
+	~bytes: [5 x i8]
+	%base = &addr(~bytes[0])
+	%next = &addr(~bytes[1])
+	; The fill truncates to an unsigned byte and returns the original pointer.
+	&if icmp ne ptr &(@memset(%base, 257, 5)), %base { &ret false }
+	~bytes[1] = 0
+	~bytes[2] = 2
+	; Forward copying would overwrite the zero and the byte following it.
+	&if icmp ne ptr &(@memmove(%next, %base, 4)), %next { &ret false }
+	; A bounded search can find the zero itself or a byte beyond it.
+	&if icmp ne ptr &(@memchr(%base, 0, 5)), &addr(~bytes[2]) { &ret false }
+	; Excluding the matching position must return a null pointer.
+	&if icmp ne ptr &(@memchr(%base, 2, 3)), null { &ret false }
+	; Compare the full result, including the bytes after the zero.
+	&ret icmp eq i32 &(@memcmp(%base, @shifted, 5)), 0
+}
 
 ; Borrow three writable bytes for the two digits and the string terminator.
 define internal i32 @exercise(ptr %storage) {
@@ -51,6 +71,8 @@ define private i1 @roundtrip(ptr(%FILE) %stream) {
 
 ; Own and release the allocation across every check in the borrowing helper.
 define i32 @main() {
+	; Check byte operations before the string and stream probes.
+	&if !@memory() { &ret 16 }
 	; A null destination asks libc to allocate the canonical directory name.
 	%path = @realpath(&".", null)
 	; The host must support this allocation convention.

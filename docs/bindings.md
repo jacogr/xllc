@@ -16,7 +16,7 @@ The [maintained disk bindings](../bindings) cover the compiler's libc and POSIX 
 | Header | Functions exposed to callers |
 |---|---|
 | [stdlib.h](../bindings/stdlib.xlls) | malloc, calloc, realloc, free, exit, getenv, realpath, mkstemp, mkdtemp |
-| [string.h](../bindings/string.xlls) | memcpy, strlen, strcmp |
+| [string.h](../bindings/string.xlls) | memcpy, memmove, memset, memcmp, memchr, strlen, strcmp |
 | [stdio.h](../bindings/stdio.xlls) | printf, puts, dprintf, fopen, fread, fwrite, ferror, fclose, tmpfile, fileno, fseek, fflush, rename, sscanf |
 | [unistd.h](../bindings/unistd.xlls) | write, fork, dup2, close, execvp, _exit, fsync, unlink, readlink, rmdir, link, lseek, access |
 | [dirent.h](../bindings/dirent.xlls) | opendir, readdir, closedir |
@@ -25,6 +25,8 @@ The [maintained disk bindings](../bindings) cover the compiler's libc and POSIX 
 | [time.h](../bindings/time.xlls) | clock_gettime |
 | [errno.h](../bindings/errno.xlls) | errno_location |
 | [mach-o/dyld.h](../bindings/mach-o/dyld.xlls) | _NSGetExecutablePath on Darwin |
+
+Use `memmove` when the source and destination may overlap. The original `memcpy` signature is unchanged and requires non-overlapping ranges. Source qualifiers do not enforce C `restrict` or emit LLVM `noalias`. Both copy functions and `memset` return the writable destination. A non-null `memchr` result points into the input and retains read-only access, even when the caller supplied mutable storage. Lengths count bytes and include embedded zeros.
 
 The original C9 audit covers 40 compiler externals on Darwin and 39 on Linux. The original eight disk functions overlap on `free`, `memcpy`, `strlen` and `strcmp`, giving 44 and 43 distinct physical functions respectively. The directory stream subset adds three functions for [binding inspection](tooling.md#inspect-the-active-bindings). On Darwin arm64, `d_type` and `d_name` start at offsets 20 and 21. On glibc arm64 and x86-64 they start at 18 and 19. The returned entry is borrowed until the next read or close on that stream.
 
