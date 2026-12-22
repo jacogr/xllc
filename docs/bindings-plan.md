@@ -94,20 +94,20 @@ The type query `--refs %Str` finds 679 managed references in 96 files. A separat
 
 ### Generated inventory
 
-Make runs a Python standard-library tool before bootstrap. Enumerate keys in stable order, reuse guard selection for the build host and write compacted files under `build/bindings/`. Remove comments, blank lines and horizontal margins outside literals. Preserve internal spacing, token boundaries, escapes and statement boundaries. Retain notices in maintained files and licenses in distributions.
+Make runs the [inventory generator](../tools/generate_bindings.py) before bootstrap. See [generated inputs](tooling.md#generated-binding-inventory) for the developer commands. Enumerate keys in stable order, reuse guard selection for the build host and write compacted files under `build/bindings/`. Remove comments, blank lines and horizontal margins outside literals. Preserve internal spacing, token boundaries, escapes and statement boundaries. Retain notices in maintained files and licenses in distributions.
 
 The [static pilot](../tests/fixtures/inventory/table.xlls) includes the layouts it uses. Keep entries private and use internal linkage for the view read by a separate including file. Include the layout dependencies before the embedded assets so Python and native traversal agree on depfile order. Selective imports can be visited after the assets in native builds.
 
-For an inventory containing just one header, `build/bindings.xlls` would contain these two globals after its layout dependencies.
+The compiler already uses `%Binding` and `%Bindings` for lexical storage. The generated table uses `%HeaderBinding` and `%HeaderBindings` for the pilot layouts. For an inventory containing just one header, `build/bindings.xlls` would contain these two globals after its layout dependencies.
 
 ```llvm
-@bindings.entries = private constant [1 x %Binding] [
-  %Binding { %Str &s"stdlib.h", %Str &embed "bindings/stdlib.xlls" }
+@bindings.entries = private constant [1 x %HeaderBinding] [
+  %HeaderBinding { %Str &s"stdlib.h", %Str &embed "bindings/stdlib.xlls" }
 ]
-@bindings.inventory = internal constant &type(%Bindings) { ptr @bindings.entries, i64 1 }
+@bindings.inventory = internal constant &type(%HeaderBindings) { ptr @bindings.entries, i64 1 }
 ```
 
-Include the generated file in the compiler. Read the immutable view with `%items: %Bindings = load %Slice, ptr @bindings.inventory`. There is no runtime registration or directory embed operation. Test changes to host, tool, contents and file membership including renames and deletions. Retire stale outputs, preserve unchanged timestamps and verify a clean build and an incremental no-op.
+Include the generated file in the compiler. Read the immutable view with `%items: %HeaderBindings = load %Slice, ptr @bindings.inventory`. There is no runtime registration or directory embed operation. Test changes to host, tool, contents and file membership including renames and deletions. Retire stale outputs, preserve unchanged timestamps and verify a clean build and an incremental no-op.
 
 ## Native provider and inspection
 

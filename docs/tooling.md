@@ -12,7 +12,7 @@ The [Python bootstrap](bootstrap.md) has **one command**.
 On macOS and Linux with glibc, use `src/xllc.xlls`. Its [guarded includes](inputs.md#host-guards) select the host platform before loading common code.
 
 ```sh
-make build/version.txt
+make build/version.txt build/bindings.xlls
 python3 bootstrap/xllc.py build src/xllc.xlls -o build/xllc.bc
 ```
 
@@ -291,6 +291,7 @@ Use one Makefile, the Python standard library, a matched LLVM toolchain and a na
 | `make` or `make build` | Build final B at `build/xllc` from the selected host root |
 | `make check` | Validate compiler source without native linking. With Python, build bitcode under `build/`. With an explicitly selected native compiler use its `check` command |
 | `make test` | Run shared fixtures through B by default. Use `TEST=buffer` for a subset or `COMPILER=bootstrap/xllc.py` to run shared builds through Python |
+| `make build/bindings.xlls` | Generate the host header table, compacted sources and active omission list |
 | `make bootstrap` | Rebuild intermediate A with Python and use A to build final B |
 | `make bench` | Verify a fresh compiler and [measure repeated workloads](bench.md) |
 | `make clean` | Remove generated artifacts under `build/` |
@@ -300,6 +301,14 @@ On a clean checkout, `make` uses Python to build intermediate A at `build/interm
 Python-specific tests, including the generic pilots and raw assembler forwarding, always use the bootstrap. Native CLI tests always use the local B. Run `make test TEST=native_development` to exercise clean builds, partial rebuilds and compiler selection. The planned `make check` target remains separate from the native `check` command.
 
 When `build/intermediate/a.d` is missing, Make rebuilds the full chain. When only `build/xllc.d` is missing, the current intermediate regenerates final B. Use `make -q` to check whether a rebuild is due.
+
+### Generated binding inventory
+
+Both compiler builds include `build/bindings.xlls`. Run `make build/version.txt build/bindings.xlls` before using a separately built compiler to inspect the compiler root. The [generator](../tools/generate_bindings.py) reads the [maintained headers](../bindings) in key order. It selects host guards before trimming comments, blank lines and horizontal margins. Quoted bytes and spacing between tokens are preserved.
+
+Review the selected source under `build/bindings/` and the active omissions by header in `build/bindings.skips`. Edit the maintained headers. Make regenerates missing or changed output, retires removed headers and preserves unchanged file timestamps. The compiler embeds the generated table and bytes. User imports still use the [disk provider](bindings.md#installation-and-lookup).
+
+Run `make test TEST=binding_inventory` to check both host selections, quoting, addition, rename, edits, removal and unchanged timestamps. Run `make test TEST=native_header_inventory` to compare each compiled key and payload against the generated files in both stages.
 
 ### Compiler version
 

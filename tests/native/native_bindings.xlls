@@ -27,7 +27,7 @@ define private i1 @scope(&ref %FunctionEmitter ~work, i1 %fail) {
 ; Inspect live descriptors that cannot yet be exercised through storage paths.
 define private i1 @check(&ref %Context ~ctx, &ref %ModuleEmitter ~parent, &ref %FunctionEmitter ~work) {
 	; Use the same resolved declarations as command expansion.
-	&try @module.prepare(&~ctx, &s"build/bindings.xlls")
+	&try @module.prepare(&~ctx, &s"build/local-bindings.xlls")
 	~parent/inputs/module = &~ctx/module
 	~parent/inputs/sources = &~ctx/sources
 	~parent/inputs/diagnostics = &~ctx/diagnostics

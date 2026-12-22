@@ -5060,7 +5060,7 @@ def native_expand_sections():
 
 def native_expand_bindings():
 	"""Verify entry setup, source annotations and sparse collision checks."""
-	source = build / "bindings.xlls"
+	source = build / "local-bindings.xlls"
 	output = build / "bindings.bc"
 	layout = b"%Pair = &type { left: i32, right: ptr(i8) }\n"
 
@@ -10585,15 +10585,21 @@ def source_build(root):
 	"""Prepare a source-only Make fixture and trace each Python invocation."""
 	shutil.copyfile("Makefile", root / "Makefile")
 	shutil.copytree("src", root / "src")
+	shutil.copytree("bindings", root / "bindings")
 	(root / "tools").mkdir()
-	shutil.copy("tools/build-info.sh", root / "tools/build-info.sh")
+	for tool in ("build-info.sh", "bindings.py", "generate_bindings.py"):
+		# Source-only builds must regenerate both inputs without prebuilt files.
+		shutil.copy(Path("tools") / tool, root / "tools" / tool)
 	(root / "bootstrap").mkdir()
 	shutil.copy("bootstrap/xllc.py", root / "bootstrap/xllc.py")
 	# Record Python's actual invocation independently of Make's recipe echo.
 	probe = root / "python3"
 	probe.write_text("""#!/bin/sh
 # Record the bootstrap translation and delegate to the harness interpreter.
-printf '%s\\n' "$@" >> python.args
+# Inventory checks and generation are independent of compiler selection.
+if [ "$2" != tools/generate_bindings.py ]; then
+	printf '%s\\n' "$@" >> python.args
+fi
 exec "$INTERPRETER" "$@"
 """)
 	probe.chmod(0o755)
@@ -10606,6 +10612,128 @@ exec "$INTERPRETER" "$@"
 		# Command-line assignment prevents appending the SDK options a second time.
 		args.append("LDFLAGS=" + env["LDFLAGS"])
 	return args, env
+
+
+def native_header_inventory():
+	"""Read every generated descriptor through the compiled slice in both stages."""
+	headers = runpy.run_path("tools/bindings.py")["inventory"]()
+	expected = b"".join(key.encode() + b"\0" + (build / path).read_bytes() + b"\0" for key, path in headers.items())
+	for label, command in (("bootstrap", [sys.executable, bootstrap]), ("native", [build / "xllc"])):
+		# Exercise the generated globals and actual embedded lengths, including empty headers.
+		bc = build / f"header-inventory-{label}.bc"
+		subprocess.run([*command, "build", "tests/native/header_inventory.xlls", "-o", bc], check=True, timeout=30)
+		if subprocess.check_output([llvm / "lli", bc], timeout=15) != expected:
+			# Truncation or a mismatched key must be visible even when the table assembled.
+			sys.exit(f"native_header_inventory: {label} inventory differs from generated sources")
+
+
+def binding_inventory():
+	"""Exercise the Make generator without a prior compiler or generated files."""
+	with tempfile.TemporaryDirectory(dir=build, prefix="headers ") as folder:
+		root = Path(folder)
+		args, env = source_build(root)
+		output = root / "build"
+		table = output / "bindings.xlls"
+		skips = output / "bindings.skips"
+		sources = root / "bindings"
+		tool = [sys.executable, "-B", "tools/generate_bindings.py"]
+
+		def generate(*options, status=0):
+			"""Check Make query results separately from actual generation."""
+			result = subprocess.run([*args, *options, "build/bindings.xlls"], cwd=root,
+				env=env, capture_output=True, timeout=15)
+			if result.returncode != status:
+				# Keep generator diagnostics visible on a failed clean build.
+				sys.exit(f"binding_inventory: {result}")
+
+		generate()
+		headers = runpy.run_path("tools/bindings.py")["inventory"](sources)
+		select = runpy.run_path(bootstrap)["selected_ranges"]
+		for host in ("linux", "darwin"):
+			# Select both platforms from the same maintained inputs.
+			subprocess.run([*tool, "--host", host], cwd=root, env=env, check=True)
+			rows = re.findall(r'&s"([^"]+)", %Str &embed "([^"]+)"', table.read_text())
+			if rows != [(key, path.relative_to(root).as_posix()) for key, path in headers.items()]:
+				# Include nested keys and their actual paths in the ordering check.
+				sys.exit(f"binding_inventory: unexpected entries {rows}")
+			for key, path in headers.items():
+				# Maintained headers use full-line comments and one declaration per line.
+				data = path.read_bytes()
+				active = b"".join(data[a:b] for a, b in select(data, path, host))
+				expected = b"".join(line.strip() + b"\n" for line in active.splitlines()
+					if line.strip() and not line.lstrip().startswith(b";"))
+				if (output / path.relative_to(root)).read_bytes() != expected:
+					# Compare the full payload, including final statement boundaries.
+					sys.exit(f"binding_inventory: wrong {host} source for {key}")
+			if ("F_GETPATH —" in skips.read_text()) != (host == "linux"):
+				# Darwin defines the constant while Linux documents its replacement.
+				sys.exit(f"binding_inventory: wrong skips for {host}")
+
+		# Restore the host and verify a clean Make query and stable timestamps.
+		generate()
+		generate("-q")
+		files = [table, skips, *(output / "bindings").rglob("*.xlls")]
+		before = [path.stat().st_mtime_ns for path in files]
+		subprocess.run(tool, cwd=root, env=env, check=True)
+		if before != [path.stat().st_mtime_ns for path in files]:
+			# Direct regeneration must also preserve every unchanged file.
+			sys.exit("binding_inventory: unchanged inputs touched outputs")
+
+		for old, new in (("stdio.xlls", "Stdio.xlls"), ("sys", "Sys")):
+			# Case-insensitive lookups can hide missing or incorrectly cased directory entries.
+			(sources / old).rename(sources / new)
+			generate()
+			expected = {file.relative_to(root) for file in sources.rglob("*.xlls")}
+			actual = {file.relative_to(output) for file in (output / "bindings").rglob("*.xlls")}
+			if actual != expected:
+				# Check exact spellings immediately, before any second pass can repair the tree.
+				sys.exit(f"binding_inventory: case-only rename lost {actual ^ expected}")
+			for _ in range(2):
+				# Queries must stay clean after just one generation.
+				subprocess.run([*tool, "--check"], cwd=root, env=env, check=True)
+			(sources / new).rename(sources / old)
+			generate()
+			generate("-q")
+
+		extra = sources / "sys/quoted.xlls"
+		payload = b'declare  void @"a;  \\22{;}"()\n@"multi  \n  line" = constant [2 x i8] c";}"\n'
+		extra.write_bytes(b'\t; comment\r\n\n  ' + payload.replace(b'()\n', b'()  ; trailing\r\n\t') +
+			'; @skip EXAMPLE — example reason\n'.encode())
+		generate("-q", status=1)
+		generate()
+		asset = output / "bindings/sys/quoted.xlls"
+		if asset.read_bytes() != payload or "sys/quoted.h: EXAMPLE — example reason" not in skips.read_text():
+			# Embedded punctuation and multiline margins belong to the quoted token.
+			sys.exit(f"binding_inventory: damaged literal or omission {asset.read_bytes()}")
+		stamp = table.stat().st_mtime_ns
+		extra.write_bytes(b"declare void @updated()")
+		generate()
+		if asset.read_bytes() != b"declare void @updated()\n" or table.stat().st_mtime_ns != stamp:
+			# An edit to one payload does not change the globals.
+			sys.exit("binding_inventory: unstable table or stale payload")
+		moved = extra.rename(sources / "new.xlls")
+		generate()
+		if asset.exists() or '"new.h"' not in table.read_text() or '"sys/quoted.h"' in table.read_text():
+			# A rename must retire the old path and its table row together.
+			sys.exit("binding_inventory: stale renamed header")
+		moved.unlink()
+		generate()
+		if (output / "bindings/new.xlls").exists() or '"new.h"' in table.read_text():
+			# A deleted file cannot survive in the compiler's input graph.
+			sys.exit("binding_inventory: stale deleted header")
+		# Missing compacted output must be regenerated without touching the table.
+		asset = output / "bindings/stdlib.xlls"
+		asset.unlink()
+		generate()
+		generate("-q")
+		# Change only the isolated generator to check Make's tool invalidation.
+		script = root / "tools/generate_bindings.py"
+		script.write_text(script.read_text().replace("Only the immutable slice", "Updated immutable slice"))
+		generate("-q", status=1)
+		generate()
+		if "Updated immutable slice" not in table.read_text():
+			# Source membership and mtimes alone cannot detect a generator change.
+			sys.exit("binding_inventory: stale generator output")
 
 
 def native_development():
@@ -10695,6 +10823,21 @@ def native_development():
 				# Both generations consume the same compiler root and exactly the same files.
 				sys.exit("native_development: compiler dependency inventories differ")
 			make("-q")
+
+		# Membership changes must invalidate both compilers and both dependency graphs.
+		added = root / "bindings/new.xlls"
+		added.write_text("declare void @added()\n")
+		make()
+		for graph in (python_deps, native_deps):
+			# The generated asset is loaded through an ordinary embed in both stages.
+			if b"/build/bindings/new.xlls" not in graph.read_bytes():
+				sys.exit(f"native_development: missing generated asset in {graph}")
+		added.unlink()
+		make()
+		make("-q")
+		if b"/build/bindings/new.xlls" in python_deps.read_bytes() + native_deps.read_bytes():
+			# Depfile fallback rules must allow retirement of the missing input.
+			sys.exit("native_development: deleted header remained in dependency graph")
 
 		# Adding and then removing unrelated files must leave both generations current.
 		unrelated = root / "src/unrelated.xlls"
@@ -11318,7 +11461,7 @@ def main():
 			native_fmt, native_json, native_diagnostic, native_scanner, native_bitrows, native_index, native_edges, native_include, native_module,
 			native_types, native_functions, native_candidates, native_visibility, native_managed_visibility, native_managed_access, native_operand_access, native_selective, native_mixed, native_mixed_headers, native_external_views, native_physical, native_resolve, native_inspect, native_inspect_usage, native_inspect_symbol, native_inspect_refs, native_inspect_type_refs, native_inspect_literal_refs, native_inspect_json, native_expand,
 			native_expand_module, native_record_order, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_defer, native_conditional_defer, native_owned_bindings, native_owner_contracts, native_owner_moves, native_owner_parameters, native_owner_slots, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_witness_access, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
-			native_development, native_bootstrap, native_fixpoint, native_reproduction):
+			binding_inventory, native_header_inventory, native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
 			continue

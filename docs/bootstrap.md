@@ -5,14 +5,14 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Stage 1 bootstrap contract
 
-The [bindings plan](bindings-plan.md#guard-selection-and-bootstrap) describes upcoming additions for controlled headers and inventory generation.
+The [bindings plan](bindings-plan.md#guard-selection-and-bootstrap) describes the generated header inventory and compiler adoption.
 
 The Python translator has one customer, the controlled source of the native Stage 2 compiler. Translate valid bootstrap programs correctly. The [language specification](language.md) describes the user-facing compiler. Python need not diagnose every violation of that specification or generalize beyond this subset.
 
 On macOS and Linux with glibc, use `src/xllc.xlls`. Its [guarded includes](inputs.md#host-guards) select the host platform before loading common code.
 
 ```sh
-make build/version.txt
+make build/version.txt build/bindings.xlls
 python3 bootstrap/xllc.py build src/xllc.xlls -o build/a.bc --depfile build/a.d
 ```
 
