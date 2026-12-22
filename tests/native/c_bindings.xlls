@@ -4,6 +4,7 @@
 &import <ctype.h> { @isalpha, @tolower, @toupper }
 &import <wctype.h> { &WEOF, @towlower, @wctype, @iswctype, @wctrans, @towctrans }
 &import <string.h> { @memmove, @memchr, @strerror, @strcspn, @strchr, @strcpy }
+&import <strings.h> { @bcopy }
 &import <stdio.h> { @sscanf, @printf }
 &import <errno.h> { @errno_location }
 
@@ -27,9 +28,12 @@ define i32 @main() {
 	; A match in a borrowed message remains readable through a second import.
 	%end = @strchr(@strerror(0), 0)
 	@strcspn(%end, &"\0A")
+	; The legacy copy accepts a protected source before the writable destination.
+	~literal: [3 x i8]
+	@bcopy(&"42", &addr(~literal[0]), 3)
 	~digits: [4 x i8] = zeroinitializer
-	; Copy from a separate literal and feed the returned pointer to the overlapping move.
-	%copy = @strcpy(&addr(~digits[0]), &"42")
+	; Copy from a separate buffer and feed the returned pointer to the overlapping move.
+	%copy = @strcpy(&addr(~digits[0]), &addr(~literal[0]))
 	%text = @memmove(&addr(~digits[1]), %copy, 3)
 	; The selected address must survive the opaque pointer return.
 	&if icmp ne ptr &(@memchr(%text, 0, 3)), &addr(~digits[3]) { &ret 1 }

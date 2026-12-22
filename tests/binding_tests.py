@@ -459,12 +459,14 @@ def check_binding_annotations(functions):
 	# without imposing a particular spelling on unrelated pointer arguments.
 	protected = {"memchr": (0, 1), "memcmp": (1, 2), "memmove": (2,), "strerror": (0,),
 		"strchr": (0, 1), "strpbrk": (0, 1, 2), "strrchr": (0, 1), "strstr": (0, 1, 2),
-		"wctype": (1,), "wctrans": (1,)}
+		"bcmp": (1, 2), "bcopy": (1,), "index": (0, 1), "rindex": (0, 1),
+		"strcasecmp": (1, 2), "strncasecmp": (1, 2), "wctype": (1,), "wctrans": (1,)}
 	if sys.platform == "linux":
 		# glibc lends a read-only transformation descriptor, erased to ptr in LLVM.
 		protected["wctrans"] = (0, 1)
 		protected["towctrans"] = (2,)
-	writable = {"memcpy": (0, 1), "memmove": (0, 1), "memset": (0, 1), "fread": (1,)}
+	writable = {"memcpy": (0, 1), "memmove": (0, 1), "memset": (0, 1), "fread": (1,),
+		"bcopy": (2,), "bzero": (1,)}
 	for name in ("strcat", "strcpy", "strncat", "strncpy", "strtok", "strxfrm"):
 		# The second string is read-only. Only strxfrm returns a length instead of an alias.
 		protected[name] = (2,)
