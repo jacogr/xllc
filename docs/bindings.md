@@ -19,6 +19,7 @@ The [maintained disk bindings](../bindings) cover the compiler's libc and POSIX 
 | [wctype.h](../bindings/wctype.xlls) | C11 wide character predicates, case conversions, named classes and transformations, plus `&WEOF` |
 | [stdlib.h](../bindings/stdlib.xlls) | malloc, calloc, realloc, free, exit, getenv, realpath, mkstemp, mkdtemp |
 | [string.h](../bindings/string.xlls) | C11 memory and string functions from §7.24, excluding optional Annex K |
+| [strings.h](../bindings/strings.xlls) | ffs, strcasecmp, strncasecmp and the legacy bcmp, bcopy, bzero, index, rindex |
 | [stdio.h](../bindings/stdio.xlls) | printf, puts, dprintf, fopen, fread, fwrite, ferror, fclose, tmpfile, fileno, fseek, fflush, rename, sscanf |
 | [unistd.h](../bindings/unistd.xlls) | write, fork, dup2, close, execvp, _exit, fsync, unlink, readlink, rmdir, link, lseek, access |
 | [dirent.h](../bindings/dirent.xlls) | opendir, readdir, closedir |
@@ -42,6 +43,8 @@ For the following C `restrict` contracts, keep the writable range separate from 
 - `strxfrm` returns the required length excluding the terminator. A zero capacity permits a null destination. Only use the output as a string if the return value is less than the supplied capacity.
 
 A successful `strchr`, `strpbrk`, `strrchr` or `strstr` call returns a read-only pointer into its first string. Check for null before reading a possible miss. A match shares the original string’s lifetime and cannot be freed independently. These declarations keep the result read-only even when the caller supplied a writable buffer.
+
+The separate [`strings.h` catalogue](libc-coverage.md#b1-strings-header) places the **source first** in `bcopy`. It accepts overlapping ranges. Only the second pointer is writable. Use `bcmp` for equality and `memcmp` for ordering. Like `strchr` and `strrchr`, the legacy `index` and `rindex` functions return read-only matches.
 
 Treat the message returned by `@strerror` as a read-only loan from libc. Do not write to it or free it. Copy the text if it must survive another error lookup or the end of the calling thread. The compiler protects the bytes through `ptr(&const i8)` but cannot enforce that lifetime. See the [Linux lifetime rules](https://man7.org/linux/man-pages/man3/strerror.3.html).
 

@@ -77,6 +77,20 @@ The [S6 review](binding-suggestions.md#results-at-2a15149) withheld six Linux dr
 
 The Darwin arm64 native probe and glibc 2.36 cross-target probes for Linux arm64 and x86-64 agreed on the symbols and lowered signatures. This completes the reviewed C11 `string.h` function inventory. The separate `strings.h` inventory is outside that denominator.
 
+## B1 strings header
+
+The [`strings.h` catalogue](../bindings/strings.xlls) covers the common callable surface exposed under `-std=c11 -O0 -fno-builtin`. This is a separate header from ISO C `string.h`. It includes `ffs`, `strcasecmp` and `strncasecmp` plus the legacy byte operations and string searches. The selected SDK can define function-like macros for `bcopy` and `bzero`. The C probe takes the addresses and the native test links the underlying functions. No reviewed name was macro-only.
+
+| Target | Clang 22.1.8 evidence | Result |
+|---|---|---|
+| Darwin arm64 | Native, macOS SDK 27.2 | All common symbols and signatures matched |
+| Linux arm64 | Cross-target, glibc 2.36 headers | Same symbols and signatures |
+| Linux x86-64 | Cross-target, glibc 2.36 headers | Same symbols and signatures |
+
+Run `python3 tools/bindings-audit.py --header strings.h --clang "$LLVM_BIN/clang"` on each host. The shared consumer uses the source-first `bcopy` call. Source checks cover the argument order and read-only search results that disappear in LLVM IR.
+
+The selected Darwin profile also exposes `ffsl`, `ffsll`, `fls`, `flsl` and `flsll`. Leave these outside the common inventory for [B15](https://github.com/jacogr/xllc/issues/468). Locale-specific variants require separate feature settings and locale types. Transitive declarations from `string.h` do not count twice.
+
 ## B3 narrow characters
 
 The [C11 7.4 catalogue](../bindings/ctype.xlls) uses the public function addresses. Taking each address with `&name` bypasses function-like macros. Every reviewed name had a callable symbol with C `int` input and result, so the narrow inventory has no macro-only omissions or redirects.

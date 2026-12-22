@@ -452,7 +452,7 @@ def suggestions(report, types, addresses, expected, declarations):
 		elif predicted != expected[target]:
 			# This comparison can reject a draft but cannot verify the assembled result.
 			reasons.append("predicted signature differs from Clang")
-		if name in ("memchr", "strchr", "strpbrk", "strrchr", "strstr"):
+		if name in ("memchr", "strchr", "strpbrk", "strrchr", "strstr", "index", "rindex"):
 			# These functions can expose a writable alias into read-only input.
 			reasons.append("result may alias protected input")
 		if not bound and symbol in declarations:
@@ -748,7 +748,7 @@ def audit(clang, path, *, suggest=False, header="string.h", sample=None):
 	inventory = runpy.run_path(str(ROOT / "tools/bindings.py"))["inventory"]
 	scope = sample[0] if sample is not None else {"ctype.h": "ISO C11 7.4 functions", "wctype.h": "ISO C11 7.30 functions",
 		"stdio.h": "ISO C11 7.21 stream sample", "stdlib.h": "ISO C11 7.22.5 searching and sorting",
-		"string.h": "ISO C11 7.24 functions"}[header]
+		"string.h": "ISO C11 7.24 functions", "strings.h": "Shared strings.h and legacy functions"}[header]
 	report = dict(header=header, scope=scope, host=host, bound=bound,
 		unreviewed_headers=sorted(set(inventory(ROOT / "bindings")) - {header}),
 		skipped=skipped, missing=missing, stale_skips=stale, conflicts=conflicts,
