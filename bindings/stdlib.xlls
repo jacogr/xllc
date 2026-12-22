@@ -1,6 +1,9 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+; Convert a NUL-terminated string to a C double without returning an end pointer.
+declare double @atof(ptr(&const i8))
+
 ; Read a decimal prefix as a signed C int.
 declare i32 @atoi(ptr(&const i8))
 
@@ -12,6 +15,14 @@ declare i64 @atoll(ptr(&const i8))
 
 ; Pass null or a writable end slot disjoint from the input. The stored
 ; pointer borrows the input bytes and must preserve their read-only access.
+
+; Parse a C float and optionally store the borrowed suffix.
+declare float @strtof(ptr(&const i8), ptr(ptr(&const i8)))
+
+; Parse a C double with the same end-slot contract.
+declare double @strtod(ptr(&const i8), ptr(ptr(&const i8)))
+
+; @skip strtold — long double returns double on Darwin arm64, fp128 on Linux arm64 and x86_fp80 on Linux x86-64 (#589).
 
 ; Parse a signed C long in the requested base.
 declare i64 @strtol(ptr(&const i8), ptr(ptr(&const i8)), i32)

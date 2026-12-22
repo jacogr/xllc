@@ -118,6 +118,30 @@ class TypeRecovery(unittest.TestCase):
 		self.assertIn("opaque callback", reasons)
 		self.assertIn("opaque record", reasons)
 
+	def test_floating_results(self):
+		"""Check scalar floating results independently of same-width integer returns."""
+		macros = {"__CHAR_BIT__": "8", "__SIZEOF_FLOAT__": "4", "__SIZEOF_DOUBLE__": "8",
+			"__SIZEOF_LONG_DOUBLE__": "8"}
+		for spelling, integer in (("float", "i32"), ("double", "i64")):
+			# Source recovery and the ABI comparison must agree on the register class.
+			node = AUDIT["type_tree"](dict(kind="BuiltinType", type={"qualType": spelling}), macros)
+			self.assertEqual(AUDIT["render_type"](node, []), (spelling, spelling))
+			self.assertTrue(AUDIT["source_matches"](node, dict(spelling=spelling)))
+			self.assertFalse(AUDIT["source_matches"](node, dict(spelling=integer)))
+			self.assertEqual(AUDIT["render_type"](node, [], parameter=True), (None, None))
+			line = f"declare {spelling} @parse(ptr)"
+			names = {AUDIT["linker_name"]("@parse")}
+			for result, status in ((spelling, "matched"), (integer, "mismatch"), ("fp128", "unverified")):
+				# Unknown physical types must not compare equal to a supported result.
+				changed = f"declare {result} @parse(ptr)"
+				self.assertEqual(AUDIT["compare_evidence"](line, changed, "@parse", "@parse", names, names)["status"], status)
+		for spelling, profile in (("long double", macros), ("double", {}), ("float", dict(macros, __SIZEOF_FLOAT__="8"))):
+			# Storage size alone cannot prove a long double ABI or replace missing evidence.
+			node = AUDIT["type_tree"](dict(kind="BuiltinType", type={"qualType": spelling}), profile)
+			self.assertIn("review", node)
+			self.assertEqual(AUDIT["render_type"](node, []), (None, None))
+			self.assertFalse(AUDIT["source_matches"](node, dict(spelling="i64")))
+
 	def test_unsupported(self):
 		"""Reject unrepresentable values without inferring an ABI from the display text."""
 		reasons = []

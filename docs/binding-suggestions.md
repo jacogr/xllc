@@ -43,6 +43,7 @@ Reuse the audit's reviewed surface and exact target settings. Generate temporary
 
 | C spelling | Proposed XLLC | Constraint |
 |---|---|---|
+| Scalar `float` or `double` result | `float` or `double` | Require 32 or 64 bits respectively and the matching LLVM result. Keep `long double` under review. |
 | `size_t` | `i64` | Confirm width on the selected target and retain signedness in evidence |
 | `void *`, `const void *` | `ptr`, `ptr(&const)` | No invented element type |
 | `char *`, `const char *` | `ptr(i8)`, `ptr(&const i8)` | No inferred length or termination |
@@ -143,7 +144,7 @@ The [measurement revision](https://github.com/jacogr/xllc/commit/2a151497acf995c
 No sample contained explicit skips, physical symbol aliases or verified alternatives requiring platform guards. A qualifier review or incomplete evidence on one platform does not establish a need for a guard. The 22 withheld additions break down as follows.
 
 - **17 manual decisions.** Writable results can alias protected inputs for `strchr`, `strpbrk`, `strrchr`, `strstr` and `bsearch`. Both profiles retained `restrict` concerns for `fgets` and `fputs`. Linux also withheld `strcat`, `strcpy`, `strncat`, `strncpy`, `strtok`, `strxfrm`, `strtol`, `strtoll`, `strtoul` and `strtoull` for `restrict`.
-- **4 unsupported signatures.** Count `atof`, `strtod`, `strtof` and `strtold` once under floating-point ABI support even where a qualifier also needs review.
+- **4 unsupported signatures.** Count `atof`, `strtod`, `strtof` and `strtold` once under floating-point ABI support even where a qualifier also needs review. The later [B2 review](libc-coverage.md#floating-conversions) covers the three ordinary scalar results.
 - **1 evidence gap.** Darwin lacked a complete ABI comparison for `aligned_alloc`. Both Linux jobs verified the draft. No candidate reported missing object symbols. The [B2 allocation review](libc-coverage.md#aligned-allocation) subsequently resolved the Darwin gap.
 
 All 19 shipped names passed the simple binding ABI check on each host. Twelve matched the draft unchanged. Darwin verified three annotation upgrades and retained four manual reviews. Both Linux hosts verified two upgrades and retained five reviews. Only `strcmp` and `strlen` were common upgrades. Linux withheld `memcpy` for `restrict`. All hosts retained `memchr` for result aliasing and `fopen`, `fread` and `fwrite` for qualifier review.

@@ -21,16 +21,16 @@ WIDE_CHARACTERS = """iswalnum iswalpha iswblank iswcntrl iswdigit iswgraph iswlo
 # Keep the S6 comparator sample separate from shipped conversions.
 CALLBACKS = ["qsort", "bsearch"]
 
-# These integer conversions can store a borrowed pointer into the input.
+# These conversions can store a borrowed pointer into the input.
 END_POINTERS = {
-	"stdlib.h": ["strtol", "strtoll", "strtoul", "strtoull"],
+	"stdlib.h": ["strtol", "strtoll", "strtoul", "strtoull", "strtod", "strtof"],
 	"inttypes.h": ["strtoimax", "strtoumax"],
 }
 
 # Protect the shipped subset independently of the files under review. Other
 # reviewed names can be added without changing the runner or its tests.
 REQUIRED = {
-	"stdlib.h": ["aligned_alloc", "atoi", "atol", "atoll"] + END_POINTERS["stdlib.h"],
+	"stdlib.h": ["aligned_alloc", "atof", "atoi", "atol", "atoll"] + END_POINTERS["stdlib.h"],
 	"inttypes.h": END_POINTERS["inttypes.h"],
 	"ctype.h": CHARACTERS,
 	"wctype.h": WIDE_CHARACTERS,
@@ -45,7 +45,7 @@ PILOTS = {
 	"ctype.h": CHARACTERS,
 	"wctype.h": WIDE_CHARACTERS,
 	# ISO C11 7.22.5 exercises fixed-arity comparison callbacks.
-	"stdlib.h": CALLBACKS + REQUIRED["stdlib.h"],
+	"stdlib.h": CALLBACKS + REQUIRED["stdlib.h"] + ["strtold"],
 	"string.h": REQUIRED["string.h"],
 	"strings.h": REQUIRED["strings.h"],
 	"stdio.h": REQUIRED["stdio.h"] + "fgetc fputc feof clearerr ftell rewind fgets fputs".split(),
@@ -68,7 +68,7 @@ def addresses(ir):
 
 
 def signatures(ir, *, extended=False):
-	"""Accept only simple integer and pointer prototypes with ordinary C calling convention."""
+	"""Check simple C prototypes, including scalar floating results in extended mode."""
 	result = {}
 	source = ir.encode()
 	for span in BOOTSTRAP["spans"](source, 0, len(source)):
@@ -79,8 +79,8 @@ def signatures(ir, *, extended=False):
 		# Ignore non-ABI pointer facts, leaving unfamiliar types and attributes unverified.
 		line = re.sub(r"\s+(?:noundef|nocapture|readonly|writeonly|noalias|nonnull)\b", "", line)
 		line = re.sub(r"\s*,\s*", ", ", line)
-		match = re.fullmatch(r"declare (ptr|i32|i64|void) (@[^ (]+)\(([^()]*)\)(?: #\d+)?", line)
-		if not match or (not extended and match[1] == "void"):
+		match = re.fullmatch(r"declare (ptr|i32|i64|void|float|double) (@[^ (]+)\(([^()]*)\)(?: #\d+)?", line)
+		if not match or (not extended and match[1] in ("void", "float", "double")):
 			# Keep the original string.h subset unchanged.
 			continue
 		if (extended and not match[3]) or re.fullmatch(r"(?:ptr|i32|i64)(?:, (?:ptr|i32|i64))*", match[3]):

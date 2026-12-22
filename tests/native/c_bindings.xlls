@@ -5,7 +5,7 @@
 &import <wctype.h> { &WEOF, @towlower, @wctype, @iswctype, @wctrans, @towctrans }
 &import <string.h> { @memmove, @memchr, @strerror, @strcspn, @strchr, @strcpy }
 &import <strings.h> { @bcopy }
-&import <stdlib.h> { @aligned_alloc, @free, @atoi, @strtol }
+&import <stdlib.h> { @aligned_alloc, @free, @atoi, @strtol, @strtod }
 &import <stdio.h> { @sscanf, @printf }
 &import <errno.h> { @errno_location }
 
@@ -34,7 +34,9 @@ define i32 @main() {
 	@strcspn(%end, &"\0A")
 	; Pass the borrowed suffix to a read-only consumer through a writable slot.
 	~tail: ptr(&const i8) = null
-	@strtol(&"-42tail", &addr(~tail), 10)
+	@strtol(&"-42.5tail", &addr(~tail), 10)
+	; Reuse the slot to consume the fractional suffix as a double.
+	@strtod(~tail, &addr(~tail))
 	@strcspn(~tail, &"\0A")
 	; The legacy copy accepts a protected source before the writable destination.
 	~literal: [3 x i8]
