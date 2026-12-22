@@ -2109,7 +2109,8 @@ def native_edges():
 		first = '&import "a.xlls" as a'
 		alias = '&import "./a.xlls" as alias'
 		second = '&import <stdlib.h> as b'
-		files[0].write_bytes(('@data = constant ptr &embed z"asset"\n' + first + '\n'
+		files[0].write_bytes((f'&cfg(os="{sys.platform}") {{\n'
+			'@data = constant ptr &embed z"asset"\n' + first + '\n}\n'
 			+ f'&cfg(os="{other}") &include "missing"\n  {active} ; active\r\n'
 			+ f'{repeat}\n{repeat}\n{alias}\n{second}\n').encode())
 		files[1].write_text('&include "../root.xlls"\n; One physical body.\ndefine void @peer() { ret void }\n')
@@ -2244,7 +2245,59 @@ def native_include():
 		# Skipping a file cannot reserve its place ahead of the marker or alter trivia.
 		sys.exit(f"native_include: guarded cycle mismatch: {result}")
 
+	# A skipped subtree is lexical only, even when it contains invalid predicates.
+	hidden = (inactive + b' {\n&cfg(os="unknown") { &embed z"missing" }\n'
+		b'&include "nested/left.xlls"\n&import "missing" {}\ndeclare void @hidden()\n'
+		b'@"}\nname" = constant [2 x i8] c"{\n]" ; }\n}\n')
+	left.write_bytes(b'declare void @child()\n')
+	before = b'declare void @before()\n'
+	inside = b'declare void @inside()\n'
+	after = b'declare void @after()\n'
+	body = (before + active + b' {\n' + hidden + active + b' {\n'
+		b'&include "nested/left.xlls"\n' + inside + b'}\n}\n' + after)
+	root.write_bytes(body)
+	expected = before + b'\n\n\n' + left.read_bytes() + b'\n' + inside + b'\n\n' + after
+	deps = {}
+	result = compose()
+	if result.returncode or result.stderr or result.stdout != expected or read_module(root, deps) != expected or list(deps) != [str(root), str(left)]:
+		# An inactive visit cannot reserve the child or register a missing asset.
+		sys.exit(f"native_include: block composition mismatch: {result}, {deps}")
+	doc = json.loads(subprocess.check_output([compiler, "inspect", root, "--json"]))
+	actual = [(d["source"], d["name"], d["range"][0]) for d in doc["declarations"]]
+	if actual != [(0, "@before", 0), (1, "@child", 0), (0, "@inside", body.index(inside)), (0, "@after", body.index(after))] or len(doc["edges"]) != 1:
+		# Native declarations and edges keep the original file and physical ranges.
+		sys.exit(f"native_include: guard changed source locations: {doc}")
+
+	for prefix in (active + b' {\n' + hidden, active + b' {\n' + hidden + b'}\n'):
+		# Check the same failing request inside and after the selected range.
+		root.write_bytes(prefix + b'  &include "missing.ll"\n' + (b'}' if prefix.endswith(hidden) else b''))
+		result = compose()
+		line_number = prefix.count(b"\n") + 1
+		location = f":{line_number}:3: error[unreadable_source]".encode()
+		if result.returncode != 1 or location not in result.stderr:
+			# A relative range would report the wrong physical line.
+			sys.exit(f"native_include: misplaced guard diagnostic: {result}")
+		try:
+			# Bootstrap diagnostics use absolute byte offsets.
+			read_module(root)
+		except ValueError as error:
+			# Reject a failure attributed to an earlier skipped statement.
+			if f"include at byte {len(prefix) + 2}:" not in str(error):
+				sys.exit(f"native_include: misplaced bootstrap diagnostic: {error}")
+		else:
+			# Active includes must still be visited.
+			sys.exit("native_include: skipped active include")
+
 	for line, code in (
+		(inactive + b' { &"a\nb" }', b"unterminated_quoted_text"),
+		(inactive + b' { &s"a\nb" }', b"unterminated_quoted_text"),
+		(inactive + b' { &z"a\nb" }', b"unterminated_quoted_text"),
+		(inactive + b" { 'a\nb' }", b"unterminated_quoted_text"),
+		(inactive + b' { [) }', b"mismatched_closing_delimiter"),
+		(inactive + b' {', b"unclosed_delimiter"),
+		(active + b' {} &else {}', b"invalid_include_guard"),
+		(active + b' {} {}', b"invalid_include_guard"),
+		((active + b' {') * 65 + b'}' * 65, b"guard_nesting_limit"),
 		(active + b' &include "missing.ll"', b"unreadable_source"),
 		(b'&cfg(os="windows") &include "missing.ll"', b"invalid_include_guard"),
 		(b'&cfg(cpu="linux") &include "missing.ll"', b"invalid_include_guard"),
@@ -2259,7 +2312,17 @@ def native_include():
 		# Both loaders must reject the directive before processing any later line.
 		root.write_bytes(b"; test\n  " + line)
 		result = compose()
-		if result.returncode != 1 or result.stdout or b":2:3: error[" + code + b"]" not in result.stderr or b"help:" not in result.stderr:
+		column = 3
+		# Structural and depth failures point at the offending delimiter or selector.
+		if code in (b"mismatched_closing_delimiter", b"unclosed_delimiter"):
+			column += len(line) - (3 if code == b"mismatched_closing_delimiter" else 0)
+		elif code == b"unterminated_quoted_text":
+			# Extended quotes must close before the first physical newline.
+			column += len(inactive) + 3
+		elif code == b"guard_nesting_limit":
+			# Each of the first 64 selectors was accepted.
+			column += 64 * (len(active) + 2)
+		if result.returncode != 1 or result.stdout or f":2:{column}: error[".encode() + code + b"]" not in result.stderr or b"help:" not in result.stderr:
 			# A missing file error alone cannot establish validation of an inactive path.
 			sys.exit(f"native_include: wrong guard diagnostic for {line!r}: {result}")
 		try:

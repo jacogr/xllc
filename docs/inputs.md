@@ -9,8 +9,6 @@ OS guards, input ownership, command reports and both build depfile writers are i
 
 ## Host guards
 
-The [planned block form](bindings-plan.md#guard-selection-and-bootstrap) extends the inline syntax below.
-
 [F0](https://github.com/jacogr/xllc/issues/225) replaces the [V1 host selection](architecture.md#v1-host-selection) with a single `src/xllc.xlls` root. Put these lines before the common includes.
 
 ```llvm
@@ -18,7 +16,20 @@ The [planned block form](bindings-plan.md#guard-selection-and-bootstrap) extends
 &cfg(os = "linux") &include "lib/platform/linux.xlls"
 ```
 
-Python and native source loading select the same host OS. Permit one guard on one top-level include on the same physical line. Validate the selector and directive even when inactive. Reject unknown names, keys and other guarded constructs. Skip an inactive path before resolution, file access, deduplication and registration. Preserve newline boundaries and ordinary include semantics. An inactive visit cannot suppress a later active include. Only active files enter inspection, reports and generated dependencies.
+Python and native source loading select the same host OS. Put the selector and the include or opening brace on one physical line. An inline include must have a valid relative path even when inactive.
+
+Use a block for complete module statements. Active declarations belong to the enclosing scope and retain their original source locations.
+
+```llvm
+&cfg(os = "darwin") {
+  declare ptr(i32) @__error()
+}
+&cfg(os = "linux") {
+  declare ptr(i32) @__errno_location()
+}
+```
+
+Both loaders balance delimiters outside comments and literals. They skip nested predicates, symbols and all file access inside inactive blocks. An inactive visit cannot suppress a later active include. Only active files enter inspection, reports and generated dependencies. Selection supports up to 64 nested blocks per source. Function-local guards and else branches are unsupported.
 
 Use the same root for all commands, tests and generations. Keep the platform implementations, SDK flags and unsupported-host checks. Record host identity in Make settings independently of the shared filename. Verify Python and native parity, standalone include fixtures and clean and incremental self-reproduction on macOS and Linux/glibc. Wider conditional compilation and cross-target selection are deferred.
 
