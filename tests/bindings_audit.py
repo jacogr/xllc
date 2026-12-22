@@ -9,6 +9,8 @@ from pathlib import Path
 import re
 import runpy
 import subprocess
+import sys
+import tempfile
 import unittest
 
 
@@ -108,6 +110,21 @@ class TypeRecovery(unittest.TestCase):
 		self.assertEqual(chain(proto["parameters"][0]), chain(right))
 		self.assertEqual((proto["result"]["bits"], proto["result"]["signed"]), (32, True))
 
+		reasons = []
+		draft, abi = AUDIT["candidate"]("@example", tree, reasons)
+		self.assertEqual(draft, "declare i32 @example(ptr(ptr(&const i8)), ptr(&const ptr(i8)), ptr, i64, ptr, ptr, ...)")
+		self.assertEqual(abi, "i32(ptr, ptr, ptr, i64, ptr, ptr, ...)")
+		self.assertIn("opaque callback", reasons)
+		self.assertIn("opaque record", reasons)
+
+	def test_unsupported(self):
+		"""Reject unrepresentable values without inferring an ABI from the display text."""
+		reasons = []
+		tree = dict(kind="FunctionProtoType", result=dict(kind="RecordType", spelling="struct Object"),
+			parameters=[], variadic=False)
+		self.assertEqual(AUDIT["candidate"]("@unsupported", tree, reasons), (None, None))
+		self.assertIn("unrepresentable type: struct Object", reasons)
+
 	def test_roots(self):
 		"""Ignore unrelated matches, deduplicate equivalent roots and retain gaps explicitly."""
 		name = AUDIT["TYPE_PREFIX"] + "example"
@@ -148,6 +165,97 @@ class TypeRecovery(unittest.TestCase):
 		self.assertIn("review", param)
 		self.assertEqual(param["qualifiers"], ["volatile"])
 		self.assertEqual(param["inner"]["bits"], 8)
+
+
+class Suggestions(unittest.TestCase):
+	"""Check the development CLI against the maintained pilot and temporary bindings."""
+
+	def command(self, *args):
+		"""Collect stdout exactly as a developer or JSON consumer would receive it."""
+		return subprocess.check_output([sys.executable, AUDIT["__file__"], "--clang", CLANG, *args], text=True)
+
+	def test_draft(self):
+		"""Keep the baseline intact and split review-only cases from printable declarations."""
+		path = AUDIT["ROOT"] / "bindings/string.xlls"
+		before = path.read_bytes()
+		default = self.command()
+		draft = self.command("--suggest")
+		evidence = self.command("--suggest", "--json")
+		self.assertEqual(self.command("--suggest"), draft)
+		self.assertEqual(self.command("--suggest", "--json"), evidence)
+		self.assertEqual(path.read_bytes(), before)
+		self.assertEqual((AUDIT["WORK"] / "report.json").read_text(), default)
+		report = json.loads(evidence)
+		rows = report.pop("suggestions")
+		self.assertEqual(report, json.loads(default))
+		self.assertEqual(report["counts"], dict(reviewed=22, missing=19, bound=3, skipped=0, verified=3))
+		self.assertEqual(set(rows), set(AUDIT["REVIEWED"]))
+		missing, annotations = draft.split("; Existing annotation improvements")
+		self.assertIn("declare ptr @memmove(ptr, ptr(&const), i64)", missing)
+		self.assertIn("declare i32 @memcmp(ptr(&const), ptr(&const), i64)", missing)
+		self.assertIn("declare i64 @strlen(ptr(&const i8))", annotations)
+		self.assertEqual(rows["strlen"]["current"], "declare i64 @strlen(ptr)")
+		self.assertEqual(rows["strlen"]["category"], "annotation")
+		self.assertEqual(rows["strlen"]["predicted_signature"], rows["strlen"]["clang_signature"])
+		self.assertEqual(rows["strlen"]["verification"], "unverified")
+		self.assertEqual(rows["memcpy"]["declaration"], "declare ptr @memcpy(ptr, ptr(&const), i64)")
+		self.assertEqual(rows["strchr"]["category"], "review")
+		self.assertNotIn("@strchr(", draft)
+		self.assertIn("alias protected input", draft)
+
+	def test_conflict(self):
+		"""Surface contradictory and stale skips while preserving the audit failure."""
+		AUDIT["WORK"].mkdir(parents=True, exist_ok=True)
+		with tempfile.TemporaryDirectory(dir=AUDIT["WORK"]) as directory:
+			path = Path(directory) / "conflict.xlls"
+			path.write_text("declare i64 @strlen(ptr)\n; @skip strlen — conflict\n; @skip old_name — removed\n")
+			with self.assertRaises(subprocess.CalledProcessError) as error:
+				self.command("--suggest", "--binding", path)
+			self.assertEqual(error.exception.returncode, 1)
+			self.assertIn("binding conflicts with skip", error.exception.output)
+			self.assertIn("stale skip old_name", error.exception.output)
+			self.assertNotIn("@strlen(", error.exception.output)
+
+	def test_export_collision(self):
+		"""Do not redeclare a physical function already exported under another public name."""
+		AUDIT["WORK"].mkdir(parents=True, exist_ok=True)
+		with tempfile.TemporaryDirectory(dir=AUDIT["WORK"]) as directory:
+			path = Path(directory) / "alias.xlls"
+			current = "declare i64 @strlen(ptr(i8))"
+			path.write_text(current + "\n&export @strlen as @length\n")
+			report = json.loads(self.command("--suggest", "--json", "--binding", path))
+			self.assertIn("strlen", report["missing"])
+			row = report["suggestions"]["strlen"]
+			self.assertEqual(row["category"], "review")
+			self.assertEqual(row["current"], current)
+			self.assertIn("already exported", " ".join(row["reasons"]))
+			draft = self.command("--suggest", "--binding", path)
+			self.assertNotIn("@strlen(", draft)
+			self.assertIn("already exported", draft)
+
+	def test_selected_binding(self):
+		"""Leave explicit skips, matching declarations and stronger contracts alone."""
+		AUDIT["WORK"].mkdir(parents=True, exist_ok=True)
+		directory = tempfile.TemporaryDirectory(dir=AUDIT["WORK"])
+		self.addCleanup(directory.cleanup)
+		path = Path(directory.name) / "selected.xlls"
+		source = """; @skip memmove — manually omitted
+declare i64 @strlen(ptr(&const i8))
+declare i32 @strcmp(ptr(i8), ptr)
+"""
+		path.write_text(source)
+		report = json.loads(self.command("--suggest", "--json", "--binding", path))
+		self.assertEqual(path.read_text(), source)
+		rows = report["suggestions"]
+		self.assertEqual(rows["memmove"]["category"], "skipped")
+		self.assertIsNone(rows["memmove"]["declaration"])
+		self.assertEqual(rows["strlen"]["category"], "unchanged")
+		self.assertEqual(rows["strcmp"]["category"], "review")
+		draft = AUDIT["review_text"](report)
+		self.assertIn("manually omitted", draft)
+		for name in ("memmove", "strlen", "strcmp"):
+			# No suppressed declaration may appear among the printable candidates.
+			self.assertNotIn("@" + name + "(", draft)
 
 
 if __name__ == "__main__":
