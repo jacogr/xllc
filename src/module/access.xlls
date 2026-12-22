@@ -22,31 +22,14 @@ define internal i64 @access.type(&ref %Module ~module, i32 %source, i64 %head) {
 	&ret @candidate.usage(&~module, %source, %head)
 }
 
-; Check only managed layout requests. Pointers and erased arguments need no pointee layout.
-define internal i1 @access.layout(&ref %Module ~module, &ref %Diagnostics ~items, &ref %Type ~written, %Span %site) {
+; Find the first opaque object stored inline. Stop at pointers and erased arguments.
+define internal ptr(%Type) @access.opaque(&ref %Module ~module, &ref %Type ~written) {
 	&ref ~typ: %Type = @type.canonical(&~written)
 	; Managed record fields are checked at their declarations, never through cycles.
 	&if icmp eq i32 ~typ/kind, &Type::Named {
-		%head = ~typ/identity[]/decl
-		&ref ~decl: %Decl = &~module/data[%head]
 		; Raw concrete layouts remain LLVM's responsibility.
-		&if !~decl/opaque { &ret true }
-		~id: i64 = @access.type(&~module, ~typ/span/file, %head)
-		; A namespace spelling identifies the actual provider even behind a pointer.
-		&if icmp ne i64 ~typ/provider/end, 0 {
-			%selected = @module.selection(&~module, ~typ/provider)
-			; Generated type occurrences can lack a registration.
-			&if icmp ne i64 %selected, -1 { ~id = %selected }
-		}
-		~error: %Diagnostic = zeroinitializer
-		~error/code = &s"unsized_type"
-		~error/primary = %site
-		~error/message = &s"operation requires the layout of an opaque type"
-		~error/related = ~module/data[~id]/name_span
-		~error/note = &s"opaque type declared here"
-		~error/help = &s"store or pass a pointer to the opaque type and use a handle operation instead"
-		@diagnostics.add(&~items, &~error)
-		&ret false
+		&if ~module/data[~typ/identity[]/decl]/opaque { &ret &~typ }
+		&ret null
 	}
 	; Only inline aggregate and sequence members contribute to object size.
 	%record = or i1 &(icmp eq i32 ~typ/kind, &Type::Aggregate), &(icmp eq i32 ~typ/kind, &Type::Packed)
@@ -55,12 +38,43 @@ define internal i1 @access.layout(&ref %Module ~module, &ref %Diagnostics ~items
 		~i: i64 = 0
 		; A single unsized member prevents allocation of the enclosing object.
 		&while icmp ult i64 ~i, ~typ/len {
-			; Keep the requesting operation as the primary diagnostic.
-			&try @access.layout(&~module, &~items, &~typ/children[~i], %site)
+			%child = @access.opaque(&~module, &~typ/children[~i])
+			; Retain the child's spelling for provider attribution.
+			&if icmp ne ptr %child, null { &ret %child }
 			~i = add i64 ~i, 1
 		}
 	}
-	&ret true
+	&ret null
+}
+
+; Report the operation and the provider of the opaque spelling independently.
+define internal i1 @access.layout(&ref %Module ~module, &ref %Diagnostics ~items, &ref %Type ~written, %Span %site) {
+	%opaque = @access.opaque(&~module, &~written)
+	; Sized objects and ordinary LLVM types keep their existing validation paths.
+	&if icmp eq ptr %opaque, null { &ret true }
+	&ref ~typ: %Type = %opaque
+	%head = ~typ/identity[]/decl
+	~id: i64 = @access.type(&~module, ~typ/span/file, %head)
+	; A namespace spelling identifies the actual provider even behind a pointer.
+	&if icmp ne i64 ~typ/provider/end, 0 {
+		%selected = @module.selection(&~module, ~typ/provider)
+		; Generated type occurrences can lack a registration.
+		&if icmp ne i64 %selected, -1 { ~id = %selected }
+	} &elif icmp ne i32 ~module/data[~id]/full/file, ~typ/span/file {
+		; An explicit selection takes precedence over an included occurrence.
+		%chosen = @module.selected(&~module, ~typ/span/file, ~module/data[%head]/name)
+		; Keep the included declaration for ordinary unqualified access.
+		&if icmp ne i64 %chosen, -1 { ~id = %chosen }
+	}
+	~error: %Diagnostic = zeroinitializer
+	~error/code = &s"unsized_type"
+	~error/primary = %site
+	~error/message = &s"operation requires the layout of an opaque type"
+	~error/related = ~module/data[~id]/name_span
+	~error/note = &s"opaque type declared here"
+	~error/help = &s"store or pass a pointer to the opaque type and use a handle operation instead"
+	@diagnostics.add(&~items, &~error)
+	&ret false
 }
 
 ; Check the authored spelling independently of physical ownership and usage filters.

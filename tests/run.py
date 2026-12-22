@@ -1754,7 +1754,13 @@ def opaque_layouts(driver, work):
 	for imports, name in (('as b', 'b::%FILE'), ('{ %FILE }', '%FILE')):
 		invalid(f'&import "a.xlls" {{ @make }}\n&import "b.xlls" {imports}\n'
 			f'define void @bad(ptr({name}) %p) {{\n ~v = %p[2]\n &ret\n}}\n', "[2]", work / "b.xlls")
-	root.write_text(header + signature +
+	mixed = '&include "a.xlls"\n&import "b.xlls" { %FILE }\n'
+	invalid(mixed + "%Alias = &alias %FILE\ndefine void @bad(ptr(%Alias) %p) {\n ~v = %p[]\n &ret\n}\n",
+		"[]", work / "b.xlls")
+	invalid(mixed + "%Box = &type { file: %FILE }\n", "%FILE", work / "b.xlls")
+	invalid(mixed + '&import "a.xlls" as a\n%Box = &type { file: a::%FILE }\n', "a::%FILE", work / "a.xlls")
+	address = "define void @address(&ref %Alias ~v) {\n %addr = &~v\n @take(%addr)\n &ret\n}\n"
+	root.write_text(header + address + signature +
 		" ~slot: ptr(%FILE) = null\n ~slot = %p\n @take(~slot)\n @raw(%p)\n @take(%raw)\n"
 		" ~v = %q[]\n ~n = &sizeof(ptr(%Alias))\n ~a = &alignof(ptr(%FILE))\n"
 		" ~result = @query<ptr(%FILE)>(%q)\n &ret\n}\n")
