@@ -1845,6 +1845,66 @@ def native_catalogue():
 					sys.exit(f"native_catalogue: {label} expected {expected} for {source!r}, got {result}")
 
 
+def native_package():
+	"""Verify a native package independently of its temporary install prefix."""
+	import hashlib
+	import platform
+	import tarfile
+
+	tools = runpy.run_path("tools/package.py")
+	for system, machine, expected in (
+		("Linux", "x86_64", "linux-x86_64"),
+		("Linux", "aarch64", "linux-arm64"),
+		("Darwin", "arm64", "darwin-arm64"),
+	):
+		# Native runners and archive consumers share these exact platform names.
+		if tools["platform_name"](system, machine) != expected:
+			# Catch differences between uname and the Test matrix.
+			sys.exit(f"native_package: unexpected platform for {system} {machine}")
+
+	with tempfile.TemporaryDirectory(dir=build, prefix="package test ") as folder:
+		work = Path(folder).resolve()
+		archive = tools["package"](work)
+		version = "0.0." + (build / "version.txt").read_text().strip()
+		host = sys.platform + "-" + platform.machine().replace("aarch64", "arm64")
+		name = f"xllc-{version}-{host}"
+		digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+		checksum = work / (archive.name + ".sha256")
+		if archive.name != name + ".tar.gz" or checksum.read_text() != f"{digest}  {archive.name}\n":
+			# The sidecar must work from any directory containing the pair.
+			sys.exit(f"native_package: incorrect name or checksum for {archive}")
+		files = {"bin/xllc": build / "xllc", "README.md": Path("docs/distribution.md"),
+			"LICENSE-MIT": Path("LICENSE-MIT"), "LICENSE-APACHE": Path("LICENSE-APACHE")}
+		for binding in ("stdlib.ll", "string.ll", "stdio.ll", "stdio.xlls", "darwin/stdio.ll", "linux/stdio.ll"):
+			# Both host fragments travel with the maintained catalogue.
+			files["share/xllc/bindings/" + binding] = Path("bindings") / binding
+		expected = sorted(f"{name}/{path}" for path in [*files, "manifest.json"])
+		with tarfile.open(archive, "r:gz") as payload:
+			# Require exactly the expected relative regular files before extracting.
+			if sorted(payload.getnames()) != expected or not all(item.isfile() for item in payload):
+				# Reject duplicates, links, staging names and unrelated checkout files.
+				sys.exit(f"native_package: unexpected contents {payload.getnames()}")
+			payload.extractall(work)
+		root = work / name
+		for relative, source in files.items():
+			# Check the actual final compiler and unmodified distribution inputs.
+			if (root / relative).read_bytes() != source.read_bytes():
+				# A matching version alone cannot distinguish the two generations.
+				sys.exit(f"native_package: wrong contents for {relative}")
+		revision = version.split("-")[-1]
+		if Path(".git").exists():
+			# A Git checkout must retain the full revision for cross-host comparison.
+			revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+		info = json.loads((root / "manifest.json").read_bytes())
+		if info != {"version": version, "platform": host, "revision": revision}:
+			# Only portable build identity belongs in the manifest.
+			sys.exit(f"native_package: unexpected metadata {info}")
+		actual = subprocess.check_output([root / "bin/xllc", "--version"], cwd=work, text=True, timeout=15)
+		if actual != f"xllc {version}\n":
+			# The extracted executable must run independently of the staging prefix.
+			sys.exit(f"native_package: unexpected version {actual!r}")
+
+
 def native_installed_bindings():
 	"""Relocate a staged compiler and link a consumer outside the source tree."""
 	env = dict(os.environ)
@@ -10938,7 +10998,7 @@ def main():
 		generic_reserve, bootstrap_fallible, bootstrap_defer, generic_locals, generic_receivers, generic_storage, erased_errors, generic_collections,
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
-			constants, constants_errors, native_cli, native_c_bindings, native_installed_bindings, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_standalone, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
+			constants, constants_errors, native_cli, native_c_bindings, native_installed_bindings, native_package, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_standalone, native_check, native_depfile, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_bitrows, native_index, native_edges, native_include, native_module,
 			native_types, native_functions, native_candidates, native_visibility, native_managed_visibility, native_managed_access, native_operand_access, native_selective, native_mixed, native_mixed_headers, native_external_views, native_physical, native_resolve, native_inspect, native_inspect_usage, native_inspect_symbol, native_inspect_refs, native_inspect_type_refs, native_inspect_literal_refs, native_inspect_json, native_expand,
 			native_expand_module, native_record_order, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_defer, native_conditional_defer, native_owned_bindings, native_owner_contracts, native_owner_moves, native_owner_parameters, native_owner_slots, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_witness_access, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
