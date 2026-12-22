@@ -117,7 +117,7 @@ Use stable names such as `builtin/stdio.xlls` and ranges into the exact compacte
 
 An absolute `XLLC_BINDINGS_DIR` replaces the whole provider. Keep errors for empty or relative overrides and missing files. Never silently fall back. Distinguish an unknown header from an unknown export. Quoted paths continue to resolve relative to their importer.
 
-Plan `inspect --bindings` for ordered keys, provider, byte lengths and origins, with optional header selection and JSON output. Use `inspect --bindings stdio.h --source` to retrieve the exact bytes behind diagnostics. Listing the inventory should require no catalogue parsing. Update agent guidance when these commands ship.
+Use [`inspect --bindings`](tooling.md#inspect-the-active-bindings) to list ordered keys, the active provider, byte lengths and origins without parsing catalogues. Select a key with `inspect --bindings stdio.h --json` or retrieve its exact diagnostic bytes with `inspect --bindings stdio.h --source`.
 
 ## Adoption and distribution review
 

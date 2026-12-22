@@ -1,0 +1,24 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Open a directory stream owned by the caller.
+declare ptr @opendir(ptr)
+; Borrow the current entry until the next read or close on this stream.
+declare ptr(i8) @readdir(ptr)
+; Release a directory stream even after a failed read.
+declare i32 @closedir(ptr)
+
+&const DT_UNKNOWN = 0
+&const DT_DIR = 4
+&const DT_REG = 8
+&const DT_LNK = 10
+
+; Offsets of d_type and the trailing NUL-terminated d_name in the host dirent.
+&cfg(os = "darwin") {
+	&const DirentTypeOffset = 20
+	&const DirentNameOffset = 21
+}
+&cfg(os = "linux") {
+	&const DirentTypeOffset = 18
+	&const DirentNameOffset = 19
+}
