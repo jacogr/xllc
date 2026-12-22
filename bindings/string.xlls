@@ -21,3 +21,18 @@ declare i32 @memcmp(ptr(&const), ptr(&const), i64)
 
 ; A match aliases the input, so it cannot confer write access.
 declare ptr(&const) @memchr(ptr(&const), i32, i64)
+
+; Compare NUL-terminated strings using the current collation locale.
+declare i32 @strcoll(ptr(&const i8), ptr(&const i8))
+
+; Count the initial bytes outside the supplied rejection set.
+declare i64 @strcspn(ptr(&const i8), ptr(&const i8))
+
+; Borrow libc's message. Copy before another lookup or thread exit.
+declare ptr(&const i8) @strerror(i32)
+
+; Compare at most the supplied number of bytes, stopping at a NUL.
+declare i32 @strncmp(ptr(&const i8), ptr(&const i8), i64)
+
+; Count the initial bytes in the supplied acceptance set.
+declare i64 @strspn(ptr(&const i8), ptr(&const i8))

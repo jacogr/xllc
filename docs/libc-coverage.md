@@ -61,6 +61,12 @@ The [three-host measurement](binding-suggestions.md#results-at-2a15149) supports
 - For B2, review the three simple integer conversions separately from end pointers and signedness. Obtain Darwin ABI evidence for `aligned_alloc` before adoption. Keep floating conversions and `inttypes.h` separate.
 - Review `qsort` with element relocation and comparator requirements. Resolve `bsearch` result access independently. Neither callback belongs in the B2 conversion counts.
 
+## B1 common string functions
+
+The [S6 native jobs](binding-suggestions.md#results-at-2a15149) independently verified the same physical names and lowered signatures for `strcoll`, `strcspn`, `strerror`, `strncmp` and `strspn` on Darwin arm64, glibc Linux arm64 and glibc Linux x86-64. The existing [native ABI check](#b0-pilot-for-stringh) covers the maintained declarations. All three profiles agree without a guard.
+
+The C prototype for `strerror` returns `char *`. The [maintained binding](bindings.md#installed-libc-bindings) protects the borrowed message. The suggestion audit can therefore flag an existing source annotation for review even when the physical ABI matches. Keep this protection when reviewing drafts. The shared consumer passes the message to `strcspn` without inspecting locale-dependent output.
+
 ## B3 narrow characters
 
 The [C11 7.4 catalogue](../bindings/ctype.xlls) uses the public function addresses. Taking each address with `&name` bypasses function-like macros. Every reviewed name had a callable symbol with C `int` input and result, so the narrow inventory has no macro-only omissions or redirects.
