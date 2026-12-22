@@ -432,6 +432,44 @@ def native_installed_bindings():
 			sys.exit(f"unexpected missing binding diagnostic: {error}")
 
 
+def check_binding_abi(abi, clang, reviewed, expanded):
+	"""Check physical symbols and lowered prototypes against the native C headers."""
+	flags = ["-std=c11", "-O0", "-fno-builtin", "-S", "-emit-llvm", "-x", "c", "-", "-o", "-"]
+	if sys.platform == "darwin":
+		# Standalone LLVM installations need the selected SDK's C headers.
+		sdk = os.environ.get("SDKROOT") or subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip()
+		flags.extend(["-isysroot", sdk])
+	linker = abi["linker_name"]
+	for key, functions in reviewed.items():
+		# Each header has its own probe, independent of the maintained XLLC declarations.
+		ir = subprocess.check_output([*clang, *flags], input=abi["address_probe"](key), text=True, timeout=30)
+		symbols = abi["addresses"](ir)
+		expected = abi["signatures"](ir, streams=key == "stdio.h")
+		actual = abi["signatures"](expanded, streams=key == "stdio.h")
+		for name, physical in functions.items():
+			# A missing or unsupported signature must never compare equal by accident.
+			target = symbols.get(name)
+			if target not in expected or linker(target) != linker(physical) or actual.get(physical) != expected[target]:
+				sys.exit(f"native_c_bindings: {key} {name} expected {target} {expected.get(target)}, got {physical} {actual.get(physical)}")
+
+
+def check_binding_annotations(functions):
+	"""Preserve source contracts that have identical opaque pointer ABIs."""
+	for name, slots in {"memchr": (0, 1), "memcmp": (1, 2), "memmove": (2,)}.items():
+		# Position zero is the result. Losing any qualifier can expose writable storage.
+		item = functions[name]
+		types = [item["return"], *(arg["type"] for arg in item["parameters"])]
+		if tuple(i for i, typ in enumerate(types) if typ.get("readonly")) != slots:
+			sys.exit(f"native_c_bindings: changed read-only positions for {name}")
+	for name, slot in {"fopen": 0, "tmpfile": 0, "fread": 4, "fwrite": 4, "fclose": 1,
+			"ferror": 1, "fflush": 1, "fseek": 1, "fileno": 1}.items():
+		# A bare ptr or an unrelated handle would erase to the same LLVM type.
+		item = functions[name]
+		typ = item["return"] if not slot else item["parameters"][slot - 1]["type"]
+		if typ.get("spelling") != "ptr(%FILE)":
+			sys.exit(f"native_c_bindings: lost FILE identity for {name}")
+
+
 def native_c_bindings():
 	"""Check both inventories against the compiler ABI and exercise host imports."""
 	inventory = runpy.run_path("tools/bindings.py")["inventory"]
@@ -439,8 +477,10 @@ def native_c_bindings():
 	select = runpy.run_path(bootstrap)["selected_ranges"]
 	driver = build / "xllc"
 	env = dict(os.environ, XLLC_BINDINGS_DIR=str(Path("bindings").resolve()))
-	link = shlex.split(os.environ.get("CLANG") or str(llvm / "clang")) + shlex.split(os.environ.get("LDFLAGS", ""))
-	# Keep the C9 baseline and directory stream extensions independent of the maintained headers.
+	clang = shlex.split(os.environ.get("CLANG") or str(llvm / "clang"))
+	link = clang + shlex.split(os.environ.get("LDFLAGS", ""))
+	abi = runpy.run_path("tools/binding_abi.py")
+	# Keep independent prototypes only for functions outside the reviewed C probes.
 	common = {
 		"declare ptr @opendir(ptr)", "declare ptr(i8) @readdir(ptr)", "declare i32 @closedir(ptr)",
 		"declare i32 @access(ptr, i32)",
@@ -449,39 +489,24 @@ def native_c_bindings():
 		"declare i32 @dprintf(i32, ptr, ...)",
 		"declare i32 @dup2(i32, i32)",
 		"declare i32 @execvp(ptr, ptr)",
-		"declare i32 @fclose(ptr(%FILE))",
 		"declare i32 @fcntl(i32, i32, ...)",
-		"declare i32 @ferror(ptr(%FILE))",
-		"declare i32 @fflush(ptr(%FILE))",
 		"declare i32 @fileno(ptr(%FILE))",
 		"declare i32 @fork()",
-		"declare i32 @fseek(ptr(%FILE), i64, i32)",
 		"declare i32 @fsync(i32)",
 		"declare i32 @link(ptr, ptr)",
 		"declare i32 @mkstemp(ptr)",
 		"declare i32 @puts(ptr)",
 		"declare i32 @rename(ptr, ptr)",
 		"declare i32 @rmdir(ptr)",
-		"declare i32 @strcmp(ptr, ptr)",
 		"declare i32 @unlink(ptr)",
 		"declare i32 @waitpid(i32, ptr, i32)",
-		"declare i64 @fread(ptr, i64, i64, ptr(%FILE))",
-		"declare i64 @fwrite(ptr, i64, i64, ptr(%FILE))",
 		"declare i64 @lseek(i32, i64, i32)",
 		"declare i64 @readlink(ptr, ptr, i64)",
-		"declare i64 @strlen(ptr)",
 		"declare i64 @write(i32, ptr, i64)",
 		"declare ptr @calloc(i64, i64)",
-		"declare ptr(%FILE) @fopen(ptr, ptr)",
-		"declare ptr @memcpy(ptr, ptr, i64)",
-		"declare ptr @memmove(ptr, ptr(&const), i64)",
-		"declare ptr @memset(ptr, i32, i64)",
-		"declare i32 @memcmp(ptr(&const), ptr(&const), i64)",
-		"declare ptr(&const) @memchr(ptr(&const), i32, i64)",
 		"declare ptr @mkdtemp(ptr)",
 		"declare ptr @realloc(ptr, i64)",
 		"declare ptr @realpath(ptr, ptr)",
-		"declare ptr(%FILE) @tmpfile()",
 		"declare ptr(i8) @getenv(ptr)",
 		"declare void @_exit(i32) noreturn",
 		"declare void @free(ptr)",
@@ -496,30 +521,69 @@ def native_c_bindings():
 		else:
 			# glibc maps the public scanner spelling to its ISO C99 symbol.
 			expected = common | {"declare ptr(i32) @__errno_location()", "declare i32 @__isoc99_sscanf(ptr, ptr, ...)"}
+		exports = {("errno.h", "@__error" if host == "darwin" else "@__errno_location"): "@errno_location"}
+		if host == "linux":
+			# The scanner redirect must remain public under its standard name.
+			exports["stdio.h", "@__isoc99_sscanf"] = "@sscanf"
 		origins = {}
+		unprobed = set()
+		reviewed = {key: {} for key in abi["PILOTS"]}
+		omissions = {("errno.h", "errno")} | {("sys/wait.h", name)
+			for name in ("WIFEXITED", "WEXITSTATUS", "WIFSIGNALED", "WTERMSIG")}
+		if host == "linux":
+			# Linux uses procfs in place of both Darwin path queries.
+			omissions.update({("fcntl.h", "F_GETPATH"), ("mach-o/dyld.h", "_NSGetExecutablePath")})
 		requests = []
-		skips = []
+		skips = set()
 		for index, (key, source) in enumerate(headers.items()):
 			# Reuse the bootstrap selector without opening dependencies on the other host.
 			data = source.read_bytes()
 			body = b"".join(data[a:b] for a, b in select(data, source, host)).decode()
 			# Audit only active omission comments, retaining the header and reason.
-			skips.extend((key, name, reason) for name, reason in re.findall(r"; @skip (\w+) — (.+)", body))
+			for reason in re.findall(r"^\s*; @skip (.*)$", body, re.M):
+				# Every active omission needs one public name and a nonempty reason.
+				name, separator, why = reason.partition(" — ")
+				if not separator or not why.strip() or (key, name) in skips:
+					sys.exit(f"native_c_bindings: invalid {key} omission {reason!r}")
+				skips.add((key, name))
 			aliases = dict(re.findall(r"&export (@\w+) as (@\w+)", body))
+			for physical, public in aliases.items():
+				# Reviewed names may use an SDK redirect verified by the native probe.
+				if public[1:] not in abi["PILOTS"].get(key, ()) and exports.pop((key, physical), None) != public:
+					sys.exit(f"native_c_bindings: unexpected {host} alias {physical} as {public}")
 			requests.append(f"&import <{key}> as h{index}")
 			for line in map(str.strip, body.splitlines()):
 				# The public spelling may differ from the physical declaration.
 				if not line.startswith("declare "):
 					continue
 				name = re.search(r"@\w+", line)[0]
+				public = aliases.get(name, name)[1:]
+				if (key, public) in skips or line in origins:
+					# Duplicates and contradictory skips can otherwise hide a lost export.
+					sys.exit(f"native_c_bindings: conflicting {key} declaration {public}")
+				if public in abi["PILOTS"].get(key, ()):
+					# Reviewed names are checked against Clang on their native host.
+					reviewed[key][public] = name
+				else:
+					# Retain the exact source contract outside the audited subset.
+					unprobed.add(line)
 				origins[line] = source.resolve()
-				requests.append(f"@ref{len(requests)} = constant ptr h{index}::{aliases.get(name, name)}")
-		if len(skips) != (5 if host == "darwin" else 7):
+				requests.append(f"@ref{len(requests)} = constant ptr h{index}::@{public}")
+		if exports:
+			# The physical functions may still link after losing their public aliases.
+			sys.exit(f"native_c_bindings: missing {host} aliases {exports}")
+		for key, names in abi["REQUIRED"].items():
+			# Missing names cannot be detected by inspecting only the functions that remain.
+			missing = set(names) - reviewed[key].keys()
+			if missing:
+				sys.exit(f"native_c_bindings: {host} missing {key} {sorted(missing)}")
+		other = {(key, name) for key, name in skips if name not in abi["PILOTS"].get(key, ())}
+		if other != omissions:
 			# Host-specific omissions must remain inside their corresponding guards.
-			sys.exit(f"native_c_bindings: {host} omissions {skips}")
-		if set(origins) != expected or len(expected) != (51 if host == "darwin" else 50):
-			# A symbol count alone misses changes in parameter types and varargs.
-			sys.exit(f"native_c_bindings: {host} ABI difference {set(origins) ^ expected}")
+			sys.exit(f"native_c_bindings: {host} omissions {other ^ omissions}")
+		if unprobed != expected:
+			# Check the ABI of the remaining declarations independently of their count.
+			sys.exit(f"native_c_bindings: {host} ABI difference {unprobed ^ expected}")
 		if host != sys.platform:
 			# Only the native inventory can be linked on this runner.
 			continue
@@ -538,10 +602,8 @@ def native_c_bindings():
 				# Missing or misplaced functions indicate a provider or alias mismatch.
 				sys.exit(f"native_c_bindings: wrong host declarations {actual.items() ^ origins.items()}")
 			expanded = subprocess.check_output([driver, "expand", all_headers], env=env, timeout=30).decode()
-			streams = {line.replace("ptr(%FILE)", "ptr") for line in common if "ptr(%FILE)" in line}
-			if len(streams) != 9 or not streams.issubset(expanded.splitlines()):
-				# The nine source annotations must erase to their original LLVM signatures.
-				sys.exit(f"native_c_bindings: changed stream ABI {streams.difference(expanded.splitlines())}")
+			check_binding_abi(abi, clang, reviewed, expanded)
+			check_binding_annotations({item["name"][1:]: item for item in doc["declarations"] if item["kind"] == "function"})
 			bad = work / "protected-match.xlls"
 			bad.write_text('&import <string.h> { @memchr, @memset }\n'
 				'define void @bad(ptr(&const) %p) {\n %hit = @memchr(%p, 0, 1)\n @memset(%hit, 1, 1)\n &ret\n}\n')

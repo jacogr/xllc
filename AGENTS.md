@@ -28,6 +28,12 @@ When a change affects how agents use the compiler, update these instructions and
 
 When inspection cannot answer a relevant question or gives a misleading answer, continue with a fallback. Agents have standing permission to log reproducible `inspect` gaps directly in this repository without asking the user first. Search existing GitHub issues before filing. Add new evidence to a matching issue or open a focused issue with the question, exact command, expected and observed results, fallback and a verification case. When fixing the gap, repeat the original query and check the answer against the source.
 
+## Testing
+
+- Identify the defect in XLLC or its tooling that each test would catch. Use representative calls to check lowering, access permissions and linking. Leave libc behavior to its own suite.
+- Use independent ABI evidence for reviewed bindings. Keep tool behavior tests on controlled inputs so ordinary catalogue additions need no test changes.
+- Keep subsystem tests in focused modules as those areas change. Register groups in `tests/run.py` and preserve their names, ordering and `TEST` filtering.
+
 ## Copyright headers
 
 - Start xllc source and fixtures with a copyright header

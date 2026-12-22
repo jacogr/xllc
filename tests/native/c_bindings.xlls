@@ -1,107 +1,27 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-; Use the same public selections on both hosts.
-&import <stdlib.h> { @malloc, @free, @realpath }
-&import <string.h> { @memcpy, @strlen, @strcmp, @memmove, @memset, @memcmp, @memchr }
-&import <stdio.h> { @printf, @sscanf, %FILE, @tmpfile, @fwrite, @fseek, @fread, @fclose, &SEEK_SET }
-&import <errno.h> { @errno_location, &ENOENT }
-&import <time.h> { %Timespec, &CLOCK_MONOTONIC, @clock_gettime }
+&import <string.h> { @memmove, @memchr }
+&import <stdio.h> { @sscanf, @printf }
+&import <errno.h> { @errno_location }
 
-@shifted = private constant [5 x i8] c"\01\01\00\02\01"
-@digits = private constant [3 x i8] c"42\00"
-@decimal = private constant [3 x i8] c"%d\00"
-@line = private constant [4 x i8] c"%d\0A\00"
-
-; Shift a range right by one byte and search across a zero in the middle.
-define internal i1 @memory() {
-	~bytes: [5 x i8]
-	%base = &addr(~bytes[0])
-	%next = &addr(~bytes[1])
-	; The fill truncates to an unsigned byte and returns the original pointer.
-	&if icmp ne ptr &(@memset(%base, 257, 5)), %base { &ret false }
-	~bytes[1] = 0
-	~bytes[2] = 2
-	; Forward copying would overwrite the zero and the byte following it.
-	&if icmp ne ptr &(@memmove(%next, %base, 4)), %next { &ret false }
-	; A bounded search can find the zero itself or a byte beyond it.
-	&if icmp ne ptr &(@memchr(%base, 0, 5)), &addr(~bytes[2]) { &ret false }
-	; Excluding the matching position must return a null pointer.
-	&if icmp ne ptr &(@memchr(%base, 2, 3)), null { &ret false }
-	; Compare the full result, including the bytes after the zero.
-	&ret icmp eq i32 &(@memcmp(%base, @shifted, 5)), 0
-}
-
-; Borrow three writable bytes for the two digits and the string terminator.
-define internal i32 @exercise(ptr %storage) {
-	%copied = @memcpy(%storage, @digits, 3)
-	; The C function returns the original destination.
-	&if icmp ne ptr %copied, %storage { &ret 2 }
-	; A missing terminator would invalidate both following string operations.
-	&if icmp ne i8 &(load i8, ptr &(getelementptr i8, ptr %storage, i64 2)), 0 { &ret 3 }
-	; The size_t result excludes the copied terminator.
-	&if icmp ne i64 &(@strlen(%storage)), 2 { &ret 4 }
-	; Both strings must contain the same bytes.
-	&if icmp ne i32 &(@strcmp(%storage, @digits)), 0 { &ret 5 }
-	%value = alloca i32
-	%read = call i32 (ptr, ptr, ...) @sscanf(ptr %storage, ptr @decimal, ptr %value)
-	; Only a successful conversion initializes the destination.
-	&if icmp ne i32 %read, 1 { &ret 6 }
-	%number = load i32, ptr %value
-	; The native variadic call passes a C int for %d.
-	%written = call i32 (ptr, ...) @printf(ptr @line, i32 %number)
-	; Include the newline in the formatted output byte count.
-	&if icmp ne i32 %written, 3 { &ret 7 }
-	&ret 0
-}
-
-; Borrow a typed stream for a write, rewind and read without assuming its layout.
-define private i1 @roundtrip(ptr(%FILE) %stream) {
-	; Write the two digits and their terminator.
-	&try icmp eq i64 &(@fwrite(@digits, 1, 3, %stream)), 3
-	; Changing direction on an update stream requires repositioning.
-	&try icmp eq i32 &(@fseek(%stream, 0, &SEEK_SET)), 0
-	%bytes = alloca [3 x i8]
-	; Compare only after the whole buffer has been initialized.
-	&try icmp eq i64 &(@fread(%bytes, 1, 3, %stream)), 3
-	; A missing terminator must never reach strcmp.
-	&try icmp eq i8 &(load i8, ptr &(getelementptr i8, ptr %bytes, i64 2)), 0
-	&ret icmp eq i32 &(@strcmp(%bytes, @digits)), 0
-}
-
-; Own and release the allocation across every check in the borrowing helper.
+; Exercise protected results and both host-selected aliases through one consumer.
 define i32 @main() {
-	; Check byte operations before the string and stream probes.
-	&if !@memory() { &ret 16 }
-	; A null destination asks libc to allocate the canonical directory name.
-	%path = @realpath(&".", null)
-	; The host must support this allocation convention.
-	&if icmp eq ptr %path, null { &ret 8 }
-	@free(%path)
-	; Read the calling thread's errno immediately after a missing path.
-	%missing = @realpath(&"", null)
-	; An empty path cannot resolve.
-	&if icmp ne ptr %missing, null { &ret 9 }
+	~digits: [4 x i8] = zeroinitializer
+	~digits[0] = '4'
+	~digits[1] = '2'
+	%text = @memmove(&addr(~digits[1]), &addr(~digits[0]), 3)
+	; The selected address must survive the opaque pointer return.
+	&if icmp ne ptr &(@memchr(%text, 0, 3)), &addr(~digits[3]) { &ret 1 }
+	; A bounded miss exercises a null result without dereferencing it.
+	&if icmp ne ptr &(@memchr(%text, 0, 2)), null { &ret 2 }
 	%slot = @errno_location()
-	; Check both the accessor mapping and the host error constant.
-	&if icmp ne i32 %slot[], &ENOENT { &ret 10 }
-	~ts: %Timespec
-	; Exercise the native clock and its output layout.
-	&if icmp ne i32 &(@clock_gettime(&CLOCK_MONOTONIC, &addr(~ts))), 0 { &ret 11 }
-	; A normalized nanosecond field is always within a second.
-	&if icmp uge i64 ~ts/tv_nsec, 1000000000 { &ret 12 }
-	%stream = @tmpfile()
-	; Infer the stream handle and close it even when the round trip fails.
-	&if icmp eq ptr %stream, null { &ret 13 }
-	%ok = @roundtrip(%stream)
-	; Report a close failure separately from the transfer.
-	&if icmp ne i32 &(@fclose(%stream)), 0 { &ret 14 }
-	; No stream remains open past this point.
-	&if !%ok { &ret 15 }
-	%storage = @malloc(3)
-	; No byte operation can proceed after a failed allocation.
-	&if icmp eq ptr %storage, null { &ret 1 }
-	%result = @exercise(%storage)
-	@free(%storage)
-	&ret %result
+	; Both host accessors expose the same typed result.
+	&if icmp eq ptr %slot, null { &ret 3 }
+	~value: i32
+	%read = call i32 (ptr, ptr, ...) @sscanf(ptr %text, ptr &"%d", ptr &addr(~value))
+	; Only a successful variadic call initialized the output slot.
+	&if icmp ne i32 %read, 1 { &ret 4 }
+	call i32 (ptr, ...) @printf(ptr &"%d\0A", i32 ~value)
+	&ret 0
 }
