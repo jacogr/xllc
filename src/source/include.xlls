@@ -156,7 +156,7 @@ define internal i1 @include.relative(%Str ~path) {
 %Inclusion = &type { inputs: ptr(%Inputs), files: ptr(%Sources), items: ptr(%Diagnostics), parts: ptr(%Fragments), visited: ptr(%Index), catalogue: i1 }
 
 ; Record the attempted path even when canonicalization failed before opening.
-define private i1 @include.unreadable(ptr %items, %Span ~site, %Str %path) {
+define internal i1 @include.unreadable(ptr %items, %Span ~site, %Str %path) {
 	~item: %Diagnostic = zeroinitializer
 	~item/code = &s"unreadable_source"
 	@diagnostic.string(&~item, &s"path", %path)
@@ -184,7 +184,7 @@ define private i1 @include.join(&ref %Buffer ~name, %Str %directory, %Str %path)
 }
 
 ; Resolve both kinds of request through the same snapshot and alias inventory.
-define private i1 @include.input(%Inclusion %walk, %Span %site, %Str %directory, %Str %path, &ref i64 ~input) {
+define internal i1 @include.input(%Inclusion %walk, %Span %site, %Str %directory, %Str %path, &ref i64 ~input) {
 	~name: %Buffer = zeroinitializer
 	; Clean up even when construction stopped after a partial prefix.
 	&if !@include.join(&~name, %directory, %path) {

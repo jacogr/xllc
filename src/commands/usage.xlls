@@ -15,7 +15,7 @@ define internal i32 @cli.usage(&ref %Context ~ctx, %Str %code, %Str %reason) {
 	~item/unlocated = true
 	~item/code = %code
 	~item/message = %reason
-	~item/help = &s"Usage: xllc inspect input.xlls [--usage | --refs NAME | --symbol NAME] [--json] | expand input.xlls [-o output.ll] | build input.xlls [-o PATH] [--emit=KIND] [-OLEVEL] [--verbose] [--save-temps] [--depfile PATH] | check input.xlls [--json] | --help | --version (source commands accept --stats and --report PATH)"
+	~item/help = &s"Usage: xllc inspect input.xlls [--usage | --refs NAME | --symbol NAME] [--json] | inspect --bindings [HEADER] [--json | --source] | expand input.xlls [-o output.ll] | build input.xlls [-o PATH] [--emit=KIND] [-OLEVEL] [--verbose] [--save-temps] [--depfile PATH] | check input.xlls [--json] | --help | --version (source commands accept --stats and --report PATH)"
 	@diagnostics.add(&~ctx/diagnostics, &~item)
 	&ret &Status.Usage
 }

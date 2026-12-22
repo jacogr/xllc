@@ -30,6 +30,8 @@ The [native driver](driver.md) builds verified bitcode, LLVM text, assembly, obj
 | `xllc build input.xlls -O2 -o build/output.o` | Generate a relocatable host object for external linking |
 | `xllc check input.xlls` | Expand and verify through LLVM, silent on success, no persistent output |
 | `xllc expand input.xlls` | Write readable LLVM IR to stdout without requiring LLVM tools. Support `-o build/output.ll` |
+| `xllc inspect --bindings [HEADER] [--json]` | List the active provider and header metadata without loading a module |
+| `xllc inspect --bindings HEADER --source` | Write the exact selected header bytes to stdout |
 | `xllc inspect input.xlls` | List constants, enums, types, fields, source globals, functions and external declarations from the declaration scan |
 | `xllc check input.xlls --json` | Emit a machine-readable diagnostic report and retain the normal exit status |
 | `xllc inspect input.xlls --json` | Emit the declaration inventory with source locations |
@@ -308,6 +310,23 @@ Python reads the maintained headers in `bindings/`. Make sets `XLLC_BINDINGS_DIR
 Python-specific tests, including the generic pilots and raw assembler forwarding, always use the bootstrap. Native CLI tests use the final `build/xllc`. Run `make test TEST=native_development` to exercise clean builds, partial rebuilds and compiler selection. The planned `make check` target remains separate from the native `check` command.
 
 When `build/stage-1/xllc.d` is missing, Make rebuilds the full chain. When only `build/stage-2/xllc.d` is missing, Make reuses stage 1 and rebuilds stage 2 and the final compiler. Use `make -q` to check whether a rebuild is due.
+
+### Inspect the active bindings
+
+Use a header key such as `stdio.h` or `sys/wait.h` without angle brackets. The command needs neither an input module nor LLVM. It does not parse declarations. Use these commands from the checkout.
+
+```sh
+build/xllc inspect --bindings
+build/xllc inspect --bindings sys/wait.h --json
+build/xllc inspect --bindings stdio.h --source
+XLLC_BINDINGS_DIR="$PWD/bindings" build/xllc inspect --bindings --json
+```
+
+Text starts with `embedded` or `disk`, then one tab-separated row per header in byte order by key. Each row gives the key, byte length and origin. JSON adds `provider` and a `bindings` array to the usual `success` and `diagnostics` fields. Each entry contains `key`, `bytes` and `origin`. Selection keeps the same format with a single entry.
+
+An unset override uses compacted sources with origins such as `builtin/stdio.xlls`. An absolute [disk override](bindings.md#installation-and-lookup) lists its own valid `.xlls` files, including nested and additional headers. Origins are canonical paths. The walk skips directory symlinks. If the filesystem supplies no directory entry types, select a key directly. Selecting a key skips enumeration and opens only that header.
+
+For a diagnostic range in `builtin/stdio.xlls`, run `--source` with that compiler and the same environment. Apply the half-open byte range to stdout before decoding. The command preserves all bytes, including any final newline. Disk bytes can include comments and guards omitted from the embedded source. Use `--source` with a key alone. The inventory form does not accept module queries, `--stats` or `--report`.
 
 ### Generated binding inventory
 

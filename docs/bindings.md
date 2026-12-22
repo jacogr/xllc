@@ -19,13 +19,14 @@ The [maintained disk bindings](../bindings) cover the compiler's libc and POSIX 
 | [string.h](../bindings/string.xlls) | memcpy, strlen, strcmp |
 | [stdio.h](../bindings/stdio.xlls) | printf, puts, dprintf, fopen, fread, fwrite, ferror, fclose, tmpfile, fileno, fseek, fflush, rename, sscanf |
 | [unistd.h](../bindings/unistd.xlls) | write, fork, dup2, close, execvp, _exit, fsync, unlink, readlink, rmdir, link, lseek, access |
+| [dirent.h](../bindings/dirent.xlls) | opendir, readdir, closedir |
 | [fcntl.h](../bindings/fcntl.xlls) | fcntl |
 | [sys/wait.h](../bindings/sys/wait.xlls) | waitpid |
 | [time.h](../bindings/time.xlls) | clock_gettime |
 | [errno.h](../bindings/errno.xlls) | errno_location |
 | [mach-o/dyld.h](../bindings/mach-o/dyld.xlls) | _NSGetExecutablePath on Darwin |
 
-The audit covers 40 compiler externals on Darwin and 39 on Linux. The original eight disk functions overlap on `free`, `memcpy`, `strlen` and `strcmp`, giving 44 and 43 distinct physical functions respectively. These counts describe the audited surface only.
+The original C9 audit covers 40 compiler externals on Darwin and 39 on Linux. The original eight disk functions overlap on `free`, `memcpy`, `strlen` and `strcmp`, giving 44 and 43 distinct physical functions respectively. The directory stream subset adds three functions for [binding inspection](tooling.md#inspect-the-active-bindings). On Darwin arm64, `d_type` and `d_name` start at offsets 20 and 21. On glibc arm64 and x86-64 they start at 18 and 19. The returned entry is borrowed until the next read or close on that stream.
 
 Both hosts use 64-bit `size_t`, `ssize_t`, `long` and `off_t`, 32-bit C `int` and opaque stream pointers. `%Timespec` contains two signed 64-bit fields. Pass promoted arguments to the native variadics `printf`, `dprintf`, `sscanf` and `fcntl`. The compiler retains its plain Darwin `realpath` spelling and frees the allocation returned for a null destination.
 

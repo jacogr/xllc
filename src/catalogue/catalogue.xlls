@@ -121,17 +121,12 @@ define internal i1 @catalogue.collect(&ref %Context ~ctx, &ref %Catalogue ~cat, 
 	&ret @catalogue.exports(&~ctx, &~cat, ~ctx/imports/mappings/first, &~ctx/module, false)
 }
 
-; Map each nonempty ASCII header component to the same relative disk stem.
-define private i1 @catalogue.header(%Str %key, &ref %Buffer ~path) {
-	; Require a stem before the literal header suffix.
-	&try icmp ugt i64 %key/len, 2
-	%end = sub i64 %key/len, 2
-	; No other extension can select a disk provider.
-	&try @str.equal(@str.slice(%key, %end, %key/len), &s".h")
+; Validate a relative header stem for both lookup and directory enumeration.
+define internal i1 @catalogue.stem(%Str %key) {
 	~i: i64 = 0
 	~empty: i1 = true
 	; Validate every component before resolving any filesystem path.
-	&while icmp ult i64 ~i, %end {
+	&while icmp ult i64 ~i, %key/len {
 		%byte = %key/data[~i]
 		; Reject absolute paths and doubled separators.
 		&if icmp eq i8 %byte, '/' {
@@ -147,7 +142,19 @@ define private i1 @catalogue.header(%Str %key, &ref %Buffer ~path) {
 		~i = add i64 ~i, 1
 	}
 	; A trailing slash would leave the file stem empty.
-	&try xor i1 ~empty, true
+	&ret xor i1 ~empty, true
+}
+
+; Map each nonempty ASCII header component to the same relative disk stem.
+define internal i1 @catalogue.header(%Str %key, i1 %builtin, &ref %Buffer ~path) {
+	; Require a stem before the literal header suffix.
+	&try icmp ugt i64 %key/len, 2
+	%end = sub i64 %key/len, 2
+	; No other extension can select a disk provider.
+	&try @str.equal(@str.slice(%key, %end, %key/len), &s".h")
+	&try @catalogue.stem(@str.slice(%key, 0, %end))
+	; Use one virtual spelling for source reports, diagnostics and inventory queries.
+	&if %builtin { &try @buffer.append(&~path, &s"builtin/") }
 	; Retain the relative directory structure for nested headers.
 	&try @buffer.append(&~path, @str.slice(%key, 0, %end))
 	&ret @buffer.append(&~path, &s".xlls")
@@ -163,13 +170,8 @@ define private ptr(%Catalogue) @catalogues.open(&ref %Context ~ctx, &ref %Catalo
 	%builtin = and i1 %shipped, &(and i1 %compose, &(icmp eq i64 %directory/len, 0))
 	; Header keys never fall back to user files.
 	&if %shipped {
-		; Virtual paths cannot collide with absolute canonical disk names.
-		&if %builtin {
-			; Keep the actual compacted source extension for diagnostic ranges.
-			&if !@buffer.append(&~header, &s"builtin/") { &ret null }
-		}
 		; Reject malformed keys at the requesting site.
-		&if !@catalogue.header(%name, &~header) {
+		&if !@catalogue.header(%name, %builtin, &~header) {
 			@diagnostics.error(&~ctx/diagnostics, %site, &s"unknown_header", &s"unknown header key", &s"select a shipped binding")
 			&ret null
 		}

@@ -12,8 +12,20 @@
 
 &include "../../build/bindings.xlls"
 
+; Direct inventory queries have no importing source in which to locate a failure.
+define internal i1 @imports.header_error(&ref %Context ~ctx, %Span %site, %Str %code, %Str %message, %Str %help) {
+	~item: %Diagnostic = zeroinitializer
+	~item/unlocated = icmp eq i64 ~ctx/sources/len, 0
+	~item/primary = %site
+	~item/code = %code
+	~item/message = %message
+	~item/help = %help
+	@diagnostics.add(&~ctx/diagnostics, &~item)
+	&ret false
+}
+
 ; An unset override selects the immutable inventory. A configured directory is exclusive.
-define private i1 @imports.directory(&ref %Context ~ctx, %Span %site) {
+define internal i1 @imports.directory(&ref %Context ~ctx, %Span %site) {
 	; Embedders may supply a slash-terminated directory directly.
 	&if icmp ne i64 ~ctx/imports/directory/len, 0 { &ret true }
 	~path: ptr(i8) = @getenv(&"XLLC_BINDINGS_DIR")
@@ -21,7 +33,7 @@ define private i1 @imports.directory(&ref %Context ~ctx, %Span %site) {
 	&if icmp eq ptr ~path, null { &ret true }
 	; Empty and relative overrides never fall back to embedded bytes.
 	&if icmp ne i8 ~path[0], '/' {
-		&ret @diagnostics.error(&~ctx/diagnostics, %site, &s"missing_bindings_directory", &s"no absolute bindings directory", &s"set XLLC_BINDINGS_DIR to the absolute directory containing shipped bindings")
+		&ret @imports.header_error(&~ctx, %site, &s"missing_bindings_directory", &s"no absolute bindings directory", &s"set XLLC_BINDINGS_DIR to the absolute directory containing shipped bindings")
 	}
 	%len = @strlen(~path)
 	&ref ~root: %Str = &~ctx/imports/directory
@@ -39,19 +51,19 @@ define private i1 @imports.directory(&ref %Context ~ctx, %Span %site) {
 }
 
 ; Resolve only a requested key, leaving all other source bytes unparsed.
-define private i1 @imports.builtin(&ref %Context ~ctx, &ref %Registration ~row, &ref %Str ~bytes) {
+define internal i1 @imports.builtin(&ref %Context ~ctx, %Span %site, %Str %key, &ref %Str ~bytes) {
 	%items: %HeaderBindings = load %Slice, ptr @bindings.inventory
 	~i: i64 = 0
 	; Keys are unique and the immutable table is small.
 	&while icmp ult i64 ~i, %items/len {
 		; Borrow the compacted slice, including a possible zero-length header.
-		&if @str.equal(%items/data[~i]/key, ~row/name) {
+		&if @str.equal(%items/data[~i]/key, %key) {
 			~bytes = %items/data[~i]/source
 			&ret true
 		}
 		~i = add i64 ~i, 1
 	}
-	&ret @diagnostics.error(&~ctx/diagnostics, ~row/site, &s"unknown_header", &s"unknown header key", &s"select a shipped binding")
+	&ret @imports.header_error(&~ctx, %site, &s"unknown_header", &s"unknown header key", &s"select a shipped binding")
 }
 
 ; Attach actionable context to a qualified reference without relocating it.
@@ -459,7 +471,7 @@ define internal i1 @imports.resolve(&ref %Context ~ctx) {
 			; Never look in the inventory when a disk override was supplied.
 			&if icmp eq i64 ~ctx/imports/directory/len, 0 {
 				; Diagnose a missing header before resolving any export.
-				&try @imports.builtin(&~ctx, ~row, &~bytes)
+				&try @imports.builtin(&~ctx, ~row[]/site, ~row[]/name, &~bytes)
 			}
 		}
 		~row[]/provider = @catalogues.discover(&~ctx, ~row, ~bytes)
