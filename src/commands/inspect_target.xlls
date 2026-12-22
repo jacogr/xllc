@@ -29,6 +29,11 @@ define private i1 @target.accept(&ref %Context ~ctx, i64 %id) {
 	; Repeated registrations of the same declaration do not introduce ambiguity.
 	&if and i1 &(icmp ne i64 ~focus/candidate, -1), &(icmp ne i64 ~focus/candidate, %id) {
 		&ref ~first: %Decl = @candidate.origin(&~ctx/module, ~focus/candidate)
+		; Compatible opaque contributors expose one identity through a shared namespace.
+		&if and i1 ~first/opaque, ~item/opaque {
+			; Different decoded names remain distinct even behind a common alias.
+			&if @str.equal(~first/key, ~item/key) { &ret true }
+		}
 		&ret @resolve.conflict(&~ctx/diagnostics, ~item/name_span, ~first/name_span, &s"ambiguous_reference_target", &s"multiple declarations match the reference target", &s"qualify the name or inspect a root with one declaration")
 	}
 	~focus/candidate = %id
@@ -128,7 +133,16 @@ define internal i1 @inspect.target(&ref %Context ~ctx) {
 	; A named type already collected its interface sites before alias expansion.
 	&if icmp ne i64 ~focus/candidate, -1 {
 		; A qualified query still needs validation against the root registration.
-		&if icmp eq i8 ~focus/query/data[0], '%' { &ret true }
+		&if icmp eq i8 ~focus/query/data[0], '%' {
+			; Navigate to the root's explicit provider after early type collection.
+			&if ~ctx/module/data[~focus/candidate]/opaque {
+				%chosen = @module.selected(&~ctx/module, 0, ~focus/query)
+				; Prefer a visible local or included occurrence when no selection exists.
+				%visible = @candidate.usage(&~ctx/module, 0, ~focus/candidate)
+				~focus/candidate = select i1 &(icmp eq i64 %chosen, -1), i64 %visible, i64 %chosen
+			}
+			&ret true
+		}
 	}
 	~focus/candidate = -1
 	; An empty query has no sigil and falls through to the missing target diagnostic.

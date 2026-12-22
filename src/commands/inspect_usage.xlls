@@ -86,6 +86,8 @@ define private i1 @usage.scan(&ref %Context ~ctx, &ref %Module ~module, &ref %De
 		; Never infer a named type from a percent-prefixed SSA token.
 		&if icmp eq i64 ~id, -1 { &continue }
 		&ref ~target: %Decl = @candidate.origin(&~module, ~id)
+		; Focused replay must use the same identity as semantic type observations.
+		&if and i1 ~target/shared_opaque, &(icmp ne ptr ~module/usage/filter, null) { ~id = ~target/previous }
 		; Only the grouped audit excludes local and recursive references.
 		&if and i1 &(icmp eq ptr ~module/usage/filter, null), &(icmp eq i32 ~target/full/file, ~token/span/file) { &continue }
 		%slot = ~module/usage/len
@@ -158,6 +160,13 @@ define private i1 @usage.collect(&ref %Context ~ctx) {
 define internal i1 @inspect.usage(&ref %Context ~ctx) {
 	; Receiver observations and token replay share the same requester visibility.
 	~ctx/module/usage/visible = &~ctx/visibility/visible
+	%requested = ~ctx/module/focus/candidate
+	; A qualified query displays its provider but collects sites by shared identity.
+	&if icmp ne ptr ~ctx/module/usage/filter, null {
+		&ref ~target: %Decl = @candidate.origin(&~ctx/module, %requested)
+		; Interface references were already recorded under the first opaque type.
+		&if ~target/shared_opaque { ~ctx/module/focus/candidate = ~target/previous }
+	}
 	~out: %ModuleEmitter = zeroinitializer
 	%ok = @stage.module(&~ctx, &~out)
 	@emitter.destroy(&~out)
@@ -167,6 +176,8 @@ define internal i1 @inspect.usage(&ref %Context ~ctx) {
 	&if @usage.collect(&~ctx) {
 		; Only a grouped audit needs provider guidance.
 		&if icmp eq ptr ~ctx/module/usage/filter, null { &ret @usage.plan(&~ctx) }
+		; Restore the requested declaration for both renderers.
+		~ctx/module/focus/candidate = %requested
 		; Semantic observations and replay share the same final site order.
 		&if @refs.order(&~ctx/module) { &ret true }
 	}
@@ -244,16 +255,35 @@ define private void @usage.describe(&ref %Context ~ctx, &ref %UsageRow ~row, &re
 
 ; Derive suggestions from the complete inventory without activating any import.
 define private i1 @usage.plan(&ref %Context ~ctx) {
+	&ref ~uses: %Usage = &~ctx/module/usage
+	; Replay is complete. Release the index before changing its borrowed keys.
+	@index.destroy(&~uses/keys)
 	~i: i64 = 0
-	; Share the renderer's final provenance and enum member spellings.
-	&while icmp ult i64 ~i, ~ctx/module/usage/len {
-		&ref ~row: %UsageRow = &~ctx/module/usage/data[~i]
+	~kept: i64 = 0
+	; Preserve observation order while removing provider-local opaque references.
+	&while icmp ult i64 ~i, ~uses/len {
+		&ref ~row: %UsageRow = &~uses/data[~i]
+		~i = add i64 ~i, 1
+		&ref ~key: %UsageKey = ~row/key
+		&ref ~item: %Decl = @candidate.origin(&~ctx/module, ~key/candidate)
+		; Only unqualified opaque contracts were grouped before visibility froze.
+		&if and i1 ~item/opaque, &(icmp eq i64 ~key/provenance, &UsageSource::Ordinary) {
+			%source = ~row/site/file
+			%id = @candidate.usage(&~ctx/module, %source, ~key/candidate)
+			; The provider's own signature creates no external dependency.
+			&if icmp eq i32 ~ctx/module/data[%id]/full/file, %source { &continue }
+			%selected = @module.selected(&~ctx/module, %source, ~item/name)
+			~key/candidate = select i1 &(icmp eq i64 %selected, -1), i64 %id, i64 %selected
+		}
 		~detail: %UsageDetail
 		@usage.describe(&~ctx, &~row, &~detail)
 		; A partial plan must not reach either renderer.
 		&try @advice.add(&~ctx, &~row, ~detail/kind, ~detail/name)
-		~i = add i64 ~i, 1
+		; Only move rows after skipping a local occurrence.
+		&if icmp ne i64 ~kept, &(sub i64 ~i, 1) { ~uses/data[~kept] = ~row }
+		~kept = add i64 ~kept, 1
 	}
+	~uses/len = ~kept
 	&ret true
 }
 

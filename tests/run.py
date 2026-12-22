@@ -1688,6 +1688,65 @@ def native_opaque_types():
 				sys.exit(f"native_opaque_types: expected {code} at {path}, got {error}")
 			return error
 
+		def inspect(*args, status=0):
+			"""Collect one complete inspection report from the current root."""
+			result = subprocess.run([driver, "inspect", root, *args, "--json"], env=env, capture_output=True, timeout=15)
+			return report(result, status)
+
+		def navigation(source, providers, queries):
+			"""Compare physical ranges, including signatures collected before bodies."""
+			root.write_text(source)
+			doc = inspect("--usage")
+			files = [Path(path) for path in doc["sources"]]
+			types = [row for row in doc["usage"] if row["name"] == "%FILE"]
+			if [(files[row["source"]], row["kind"], files[row["target_source"]]) for row in types] != providers:
+				# Neither provider depends on the other's copy of its local declaration.
+				sys.exit(f"native_opaque_types: incorrect provider attribution {types}")
+			for row in types:
+				if row.get("provider_source", row["target_source"]) != row["target_source"]:
+					# Each direct import must explain its own authored declaration.
+					sys.exit(f"native_opaque_types: unexpected registration {row}")
+			expected = []
+			for index, path in enumerate(files):
+				data = path.read_bytes()
+				for match in re.finditer(rb"(?:[abc]::)?%FILE", data):
+					if match.start() and b"&import" not in data[:match.start()].split(b"\n")[-1]:
+						# Ignore the declaration at offset zero and import selection entries.
+						expected.append((index, list(match.span())))
+			for query, provider in queries:
+				refs = inspect("--refs", query)
+				owners = [files[d["source"]] for d in refs["declarations"] if d["name"] == "%FILE"]
+				actual = [(row["source"], row["range"]) for row in refs["references"]]
+				if sorted(owners) != sorted([left, right]) or actual != expected:
+					# A duplicated signature must not mask a missing body reference.
+					sys.exit(f"native_opaque_types: {query} {owners} {actual} expected {expected}")
+				if provider and files[refs["target"]["target_source"]] != provider:
+					# A qualified query navigates to its own declaration.
+					sys.exit(f"native_opaque_types: wrong target for {query}")
+			return doc
+
+		for order in (1, -1):
+			imports = ['&import "a.xlls" { @make }\n', '&import "b.xlls" { @take }\n']
+			navigation("".join(imports[::order]) + body, [], [("%FILE", None)])
+			imports[1] = imports[1].replace(" }", ", %FILE }")
+			uses = "declare void @test(ptr(%FILE))\n" + body.replace("%v =", "%v: ptr(%FILE) =")
+			navigation("".join(imports[::order]) + uses, [(root, "selective", right)], [("%FILE", right)])
+			namespaces = ['&import "a.xlls" as a\n', '&import "b.xlls" as b\n']
+			uses = uses.replace("%FILE", "b::%FILE", 1).replace("ptr(%FILE)", "ptr(a::%FILE)")
+			uses = uses.replace("@make", "a::@make").replace("@take", "b::@take")
+			navigation("".join(namespaces[::order]) + uses, [(root, "namespace", right), (root, "namespace", left)],
+				[("%FILE", None), ("a::%FILE", left), ("b::%FILE", right)])
+			shared = ("".join(namespaces[::order]) + uses).replace("as a", "as c").replace("as b", "as c")
+			root.write_text(shared.replace("a::", "c::").replace("b::", "c::"))
+			if len(inspect("--refs", "c::%FILE")["references"]) != 4:
+				# Compatible contributors in one namespace denote one type.
+				sys.exit("native_opaque_types: missing shared namespace references")
+		doc = navigation('&import "a.xlls" { @make }\n&include "b.xlls"\ndeclare void @test(ptr(%FILE))\n',
+			[(root, "direct", right)], [("%FILE", right)])
+		if [(s["path"], s["names"]) for s in doc["suggestions"]] != [("b.xlls", ["%FILE"])]:
+			# Suggestions must name the included provider.
+			sys.exit(f"native_opaque_types: wrong suggestion {doc['suggestions']}")
+
 		accept('&include "a.xlls"\n&include "b.xlls"\n' + raw + body)
 		for a, b in (('"a.xlls"', '"b.xlls"'), ("<a.h>", "<b.h>"), ('"a.xlls"', "<b.h>")):
 			for order in (1, -1):
@@ -1710,6 +1769,10 @@ def native_opaque_types():
 		child = work / "child.xlls"
 		child.write_text(both + raw)
 		reject('&import "a.xlls" { %FILE }\n&include "child.xlls"\n', "missing_import", child)
+		error = inspect("--usage", status=1)["diagnostics"][0]
+		if error["code"] != "missing_import" or Path(error["location"]["path"]) != child:
+			# A type selection in the root cannot repair an unqualified child use.
+			sys.exit(f"native_opaque_types: wrong requester {error}")
 		right.write_text(taker.replace("%FILE", "%DIR"))
 		reject(both + body, "argument_type_mismatch")
 		for concrete in ("type { i8 }", "&type { n: i8 }"):
