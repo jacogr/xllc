@@ -1,0 +1,39 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Leave @read here and in the following strings.
+@"@read" = constant [5 x i8] c"@read"
+@literal = constant ptr &z"@read"
+declare i32 @read.more()
+declare i32 @other()
+@unselected = constant ptr @other
+@longer = constant ptr @read.more
+@addresses = constant [2 x ptr] [ptr @read, ptr @ordinary]
+
+; Forward uses must see the selected declaration in both call forms.
+define i32 @before() {
+	%a = call i32 @read()
+	%b = @read()
+	%sum = add i32 %a, %b
+	ret i32 %sum
+}
+
+&include "sibling.xlls"
+&import <sys/test-api_2.h> {}
+&import <sys/test-api_2.h> {
+	@ordinary, &Answer
+}
+&cfg(os = "linux") {
+	&import <sys/test-api_2.h> { @read }
+}
+&cfg(os = "darwin") {
+	&import <sys/test-api_2.h> { @read }
+}
+
+; Resolve the same provider as a first-class function address after selection.
+define i32 @after() {
+	%fn = select i1 true, ptr @read, ptr @ordinary
+	%result = call i32 %fn()
+	%value = add i32 %result, &Answer
+	ret i32 %value
+}

@@ -654,7 +654,7 @@ def bootstrap_imports():
 		if subprocess.run([llvm / "lli", output], timeout=15).returncode != 42:
 			# Include-once composition must retain the enum and resolved field layout.
 			sys.exit("bootstrap_imports: wrong value through the cyclic graph")
-		for clause in (b'"shared.xlls" as ns', b'<stdlib.h> {}', b'"shared.xlls" { * }',
+		for clause in (b'"shared.xlls" as ns', b'<stdlib.h> as ns', b'"shared.xlls" { * }',
 				b'"shared.xlls" { @open as @other }', b'"shared.xlls" { &Code:: }'):
 			# Never turn an unsupported directive into an unrestricted include.
 			root.write_bytes(b"&import " + clause)
@@ -664,6 +664,70 @@ def bootstrap_imports():
 				# Reject before an assembler can consume a partial translation.
 				continue
 			sys.exit(f"bootstrap_imports: accepted {clause!r}")
+
+
+def bootstrap_headers():
+	"""Select physical symbols from an isolated checkout on both supported hosts."""
+	with tempfile.TemporaryDirectory(dir=build, prefix="headers-") as directory:
+		base = Path(directory).resolve()
+		repo = base / "checkout"
+		shutil.copytree("tests/fixtures/bootstrap/headers", repo)
+		script = repo / bootstrap
+		script.parent.mkdir()
+		shutil.copyfile(bootstrap, script)
+		driver = runpy.run_path(str(script))
+		root = repo / "main.xlls"
+		api = repo / "bindings/sys/test-api_2.xlls"
+		expected = list(map(str, (root, repo / "sibling.xlls", api)))
+		output = base / "module.bc"
+		for host, other in (("darwin", "linux"), ("linux", "darwin")):
+			# Select the source OS independently of the filesystem's real platform.
+			deps = {}
+			source = driver["read_module"](root, deps, host=host)
+			if list(deps) != expected or b"; Leave @read here" not in source or b"&export" in source:
+				# Repeated imports share the physical file but keep separate local selections.
+				sys.exit(f"bootstrap_headers: {host} traversal or comment mismatch: {deps}, {source!r}")
+			ir = driver["expand"](source)
+			subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
+			actual = subprocess.check_output([llvm / "llvm-dis", output, "-o", "-"], timeout=15)
+			physical = b"@" + host.encode() + b".read"
+			if actual.count(b"call i32 " + physical + b"()") != 2 or b"@" + other.encode() + b".read" in actual:
+				# Both the native and shorthand forward calls use the active mapping.
+				sys.exit(f"bootstrap_headers: wrong host calls for {host}: {actual!r}")
+			for fragment in (b"declare i32 " + physical + b"()",
+					b"@addresses = constant [2 x ptr] [ptr " + physical + b", ptr @ordinary]",
+					b"select i1 true, ptr " + physical + b", ptr @ordinary",
+					b"@sibling.local = constant ptr @read", b"@sibling.imported = constant ptr @physical.other",
+					b"@unselected = constant ptr @other", b"@longer = constant ptr @read.more",
+					b'@"@read" = constant [5 x i8] c"@read"', b'c"@read\\00"', b"add i32 %result, 42"):
+				# Inspect assembled addresses, isolated mappings and opaque tokens independently.
+				if actual.count(fragment) != 1:
+					# Distinguish an incorrect rewrite from an omitted or duplicated declaration.
+					sys.exit(f"bootstrap_headers: {host} expected {fragment!r}: {actual!r}")
+
+		def reject(source, message):
+			"""Require the intended failure before translation or assembler invocation."""
+			root.write_text(source)
+			try:
+				driver["read_module"](root)
+			except ValueError as error:
+				# A missing file error would still mean the key reached the filesystem.
+				if message not in str(error):
+					# Keep unrelated validation errors visible.
+					raise
+			else:
+				# A successful composition would hide an invalid key or ambiguous alias.
+				sys.exit(f"bootstrap_headers: expected {message} for {source!r}")
+
+		other = repo / "bindings/other.xlls"
+		other.write_text("&export @one as @read\n&export @two as @read\n")
+		reject("&import <other.h> { @read }", "conflicting export")
+		other.write_text("&export @different as @read\n")
+		reject("&import <sys/test-api_2.h> { @read }\n&import <other.h> { @read }", "conflicting imports")
+		for key in ("../escape.h", "/sys/test.h", "sys//test.h", "sys/./test.h", "sys/../test.h",
+				"sys/test.xlls", "a.b.h", ".h", "test h.h", "café.h", "sys\\test.h"):
+			# Reject malformed keys before any provider path is opened.
+			reject(f"&import <{key}> {{ @read }}\n", "invalid header key")
 
 
 def bootstrap_record_order():
@@ -11246,7 +11310,7 @@ def main():
 	build.mkdir(exist_ok=True)
 	selection = os.environ.get("TEST", "")
 	count = 0
-	for test in (benchmark_helpers, plain, assembly_error, scanner, scanner_lists, managed_types, bootstrap_imports, bootstrap_record_order, generic, generic_allocation, generic_aliases,
+	for test in (benchmark_helpers, plain, assembly_error, scanner, scanner_lists, managed_types, bootstrap_imports, bootstrap_headers, bootstrap_record_order, generic, generic_allocation, generic_aliases,
 		generic_reserve, bootstrap_fallible, bootstrap_defer, generic_locals, generic_receivers, generic_storage, erased_errors, generic_collections,
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
