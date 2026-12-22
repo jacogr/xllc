@@ -6065,7 +6065,7 @@ def native_expand_paths():
 		(b"ret i32 %p[%p]", b"invalid_index_type"),
 		(b"ret i32 %p[i32]", b"missing_index"),
 		(b"%p[0] = %p", b"storage_type_mismatch"),
-		(b"%v = phi ptr [ &addr(%p[1]), %start ]", b"direct_operand_required"),
+		(b"%v = phi ptr [ &addr(~view[0]), %start ]", b"direct_operand_required"),
 		(b"ret i32 " + b"%p[" * 80 + b"0" + b"]" * 80, b"expression_depth")):
 		# Each failure must discard all intermediate loads and address calculations.
 		source.write_bytes(b"define i32 @bad(ptr %opaque, ptr(i32) %p, i16 %i, &ref [2 x i32] ~view) {\n " + body + b"\n}\n")

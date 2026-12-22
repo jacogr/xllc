@@ -100,7 +100,7 @@ For balanced parameter and field lists, count elements with the shared scanner, 
 
 ## Slice formatting
 
-Introduce `src/lib/fmt.xlls` in I5 and use it in the human diagnostic renderer. Keep it independent of compiler state, source maps and LLVM. `@fmt.write` appends to a caller-owned `%Buffer` using a compiler-authored `%Str` template, a borrowed `&ref [%Str]` argument view and an explicit count. Provide `@fmt.write1` through `@fmt.write4` with fixed local argument arrays. No variadic ABI or bootstrap extensions are needed.
+Introduce `src/lib/fmt.xlls` in I5 and use it in the human diagnostic renderer. Keep it independent of compiler state, source maps and LLVM. `@fmt.write` appends to a caller-owned `%Buffer` using a compiler-authored `%Str` template, a `ptr(%Str)` to the first argument and an explicit `i64` count. Provide `@fmt.write1` through `@fmt.write4` with fixed local argument arrays. No variadic ABI or bootstrap extensions are needed.
 
 Replace only exact `{}` pairs, in order. Copy all other bytes unchanged. Insert arguments by length without rescanning them, even when they contain braces or embedded zeroes. Pass a literal `{}` as an argument when needed. A placeholder count mismatch is an internal invariant failure. Convert numbers separately and keep JSON escaping in the JSON renderer.
 
