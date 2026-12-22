@@ -444,8 +444,8 @@ def check_binding_abi(abi, clang, reviewed, expanded):
 		# Each header has its own probe, independent of the maintained XLLC declarations.
 		ir = subprocess.check_output([*clang, *flags], input=abi["address_probe"](key), text=True, timeout=30)
 		symbols = abi["addresses"](ir)
-		expected = abi["signatures"](ir, streams=key == "stdio.h")
-		actual = abi["signatures"](expanded, streams=key == "stdio.h")
+		expected = abi["signatures"](ir, extended=key != "string.h")
+		actual = abi["signatures"](expanded, extended=key != "string.h")
 		for name, physical in functions.items():
 			# A missing or unsupported signature must never compare equal by accident.
 			target = symbols.get(name)

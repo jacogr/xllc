@@ -18,6 +18,8 @@ REQUIRED = {
 }
 # ISO C11 7.24 excludes optional Annex K. Streams cover a sample of 7.21.
 PILOTS = {
+	# ISO C11 7.22.5 exercises fixed-arity comparison callbacks.
+	"stdlib.h": ["qsort", "bsearch"],
 	"string.h": sorted(REQUIRED["string.h"] + """strcat strchr strcoll strcpy strcspn strerror
 		strncat strncmp strncpy strpbrk strrchr strspn strstr strtok strxfrm""".split()),
 	"stdio.h": REQUIRED["stdio.h"] + "fgetc fputc feof clearerr ftell rewind fgets fputs".split(),
@@ -35,7 +37,7 @@ def addresses(ir):
 	return dict(re.findall(r"^@probe_(\w+) = .*?ptr (@[^, ]+)", ir, re.M))
 
 
-def signatures(ir, *, streams=False):
+def signatures(ir, *, extended=False):
 	"""Accept only simple integer and pointer prototypes with ordinary C calling convention."""
 	result = {}
 	source = ir.encode()
@@ -48,10 +50,10 @@ def signatures(ir, *, streams=False):
 		line = re.sub(r"\s+(?:noundef|nocapture|readonly|writeonly|noalias|nonnull)\b", "", line)
 		line = re.sub(r"\s*,\s*", ", ", line)
 		match = re.fullmatch(r"declare (ptr|i32|i64|void) (@[^ (]+)\(([^()]*)\)(?: #\d+)?", line)
-		if not match or (not streams and match[1] == "void"):
+		if not match or (not extended and match[1] == "void"):
 			# Keep the original string.h subset unchanged.
 			continue
-		if (streams and not match[3]) or re.fullmatch(r"(?:ptr|i32|i64)(?:, (?:ptr|i32|i64))*", match[3]):
+		if (extended and not match[3]) or re.fullmatch(r"(?:ptr|i32|i64)(?:, (?:ptr|i32|i64))*", match[3]):
 			# Preserve argument order and arity independently of the physical name.
 			result[match[2]] = f"{match[1]}({match[3]})"
 	return result

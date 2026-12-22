@@ -7,7 +7,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 This [development tool](https://github.com/jacogr/xllc/issues/482) builds on the [string.h audit pilot](libc-coverage.md#b0-pilot-for-stringh). The maintained `.xlls` files remain authoritative. Suggestion generation runs separately from compiler startup, ordinary builds and CI. The native master jobs run only the [default string.h audit](libc-coverage.md#b0-pilot-for-stringh).
 
-[S1](https://github.com/jacogr/xllc/pull/496) delivered recursive Clang type recovery. Examples use the [Y9 spelling](callable-plan.md#y9-read-only-access). Keep callback types in the audit evidence until FP4 enables the S5 structural checks.
+[S1](https://github.com/jacogr/xllc/pull/496) delivered recursive Clang type recovery. Examples use the [Y9 spelling](callable-plan.md#y9-read-only-access). The [callback pilot](#callback-pilot) checks structural types before LLVM removes their annotations.
 
 ## Review a draft
 
@@ -51,7 +51,8 @@ Reuse the audit's reviewed surface and exact target settings. Generate temporary
 | `char *const *` | `ptr(&const ptr(i8))` | Protect the pointer slot |
 | `const char *const *` | `ptr(&const ptr(&const i8))` | Protect both |
 | `FILE **` | `ptr(ptr(%FILE))` | Require an approved public handle mapping |
-| Unknown record pointer or callback | `ptr` with review hint | Preserve known restrictions and the original signature |
+| Fixed C comparator | `ptr(i32 (ptr(&const), ptr(&const)))` | Check the result and both access modes before erasure |
+| Unknown record pointer or unsupported callback | `ptr` with review hint | Preserve known restrictions and the original signature |
 
 Apply qualifiers at the correct depth. Ignore only top-level qualifiers on by-value parameters for the proposed interface. Flag volatile, atomic, restrict and unrepresentable conventions for review. Avoid dropping a known access restriction merely to make a suggestion compile. Preserve variadic status.
 
@@ -75,9 +76,19 @@ python3 tools/bindings-audit.py --header stdio.h --suggest --json >build/streams
 python3 tools/bindings-audit.py --compare build/streams.json
 ```
 
-The reviewed public typedefs `FILE` and `DIR` map to `%FILE` and `%DIR` behind pointers. The underlying SDK record name and layout do not determine identity. A concrete type collision, unknown record, by-value handle or callback requires review. The directory mapping is exercised in a fixture. The pilot does not inventory `dirent.h`.
+The reviewed public typedefs `FILE` and `DIR` map to `%FILE` and `%DIR` behind pointers. The underlying SDK record name and layout do not determine identity. A concrete type collision, unknown record, by-value handle or unsupported callback requires review. The directory mapping is exercised in a fixture. The pilot does not inventory `dirent.h`.
 
 Run each pilot natively on each host. Save each JSON report separately, then pass the three files for one header to `--compare`. The output separates verified missing names, annotation candidates, unchanged declarations, review reasons, skips and missing evidence for each target. Only identical verified missing declarations contribute to `common_verified`. With fewer than three hosts, that field is `null` and `missing_targets` lists the gaps. Duplicate hosts and mixed inventories are rejected.
+
+### Callback pilot
+
+Run `python3 tools/bindings-audit.py --header stdlib.h --suggest --json` for the C11 searching and sorting sample. Omit `--json` for a draft. The only reviewed names in this sample are `qsort` and `bsearch`.
+
+Both comparators take two opaque read-only pointers. The audit compares Clang's fixed C prototype against the inspected function result, ordered parameters, modes and access at each pointer depth. The separate ABI and object checks see only `ptr` for the comparator. A changed result width, missing argument or typed element assumption can therefore produce `source mismatch` with a matched ABI. A pointer nullability annotation remains in the evidence and never establishes a [borrow](callable-plan.md#callback-storage-guarantees).
+
+The supported callback slots are ordinary pointers and 32-bit or 64-bit integers. A callback can also return `void`. Variadic callbacks, unfamiliar conventions, narrow integer extensions and unsupported qualifiers keep an opaque address and a review note. Even when both checks pass, `bsearch` stays under review because its writable result can alias protected input. Review the element layout and relocation requirements before adopting a `qsort` declaration.
+
+Run `python3 -B tests/bindings_audit.py CallbackSuggestions` for the focused examples.
 
 ### Pilot review on Darwin arm64
 
