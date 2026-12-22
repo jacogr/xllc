@@ -362,7 +362,9 @@ Inspect `build/bootstrap/a.ll`, `b.ll` and `c.ll` for disk headers or the corres
 
 On pull requests and pushes to master, `CI / Build` runs `make STATS=1` from checkout and then `make verify`. Both native compilations print statistics when they run. The separate verification step compares `build/stage-2/xllc.bc` and `build/xllc.bc` without modifying either. Keep fixture runs and all test groups in `CI / Test`.
 
-After Build passes on a push to master, three independent Test jobs run `make test` on Linux x86-64, Linux arm64 and Darwin arm64. Each builds from source on its own host. The Ubuntu 26.04 images use LLVM 21. The macOS 26 arm64 image uses the preinstalled Homebrew LLVM 20 suite for both assembly and linking. Check the logged architecture and tool versions when investigating platform failures. Pull requests run only Build.
+After Build passes on a push to master, three native package jobs run `make test` on Linux x86-64, Linux arm64 and Darwin arm64. Each builds from source on its own host. The native Ubuntu 26.04 jobs use the preinstalled LLVM 21. The macOS 26 arm64 image uses the preinstalled Homebrew LLVM 20 suite for both assembly and linking. Check the logged architecture and tool versions when investigating platform failures. Pull requests run only Build.
+
+A separate master-only Linux x86-64 Test job installs LLVM 23 from the [versioned LLVM repository](https://apt.llvm.org/) and runs `make test` without publishing another package. At activation the [latest stable release](https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.8) is LLVM 23. The [Ubuntu 26.04 default](https://github.com/actions/runner-images/blob/main/images/ubuntu/toolsets/toolset-2604.json) already covers LLVM 21, two majors back. Recheck both versions when updating this coverage.
 
 ## Shared tests
 
