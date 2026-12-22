@@ -69,7 +69,7 @@ Run `make test TEST=native_c_bindings` with a matched LLVM toolchain. The test c
 
 ## Testing disk catalogues
 
-For a disk override the [internal loader](../src/catalogue/catalogue.xlls) replaces the final `.h` with `.xlls` beneath the selected directory. For example, `<sys/wait.h>` loads `sys/wait.xlls`. Each slash-separated stem component must contain one or more ASCII letters, digits, underscores or hyphens. [Installation](../tools/bindings.py) rejects case-insensitive collisions. Quoted paths resolve relative to the requesting source.
+For a disk override the [internal loader](../src/catalogue/catalogue.xlls) replaces the final `.h` with `.xlls` beneath the selected directory. For example, `<sys/wait.h>` loads `sys/wait.xlls`. Each slash-separated stem component must contain one or more ASCII letters, digits, underscores or hyphens. The [maintained header inventory](../tools/bindings.py) rejects case-insensitive collisions. Quoted paths resolve relative to the requesting source.
 
 Imports share the ordinary source graph, parser and resolver. Each provider exposes the public names of its own include closure. The standalone loader probe uses an isolated snapshot to test caching without changing an already frozen module.
 
