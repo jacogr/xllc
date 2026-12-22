@@ -10,14 +10,20 @@ import sys
 
 
 BOOTSTRAP = runpy.run_path(str(Path(__file__).resolve().parents[1] / "bootstrap/xllc.py"))
+# C11 7.4 addresses only. Exclude macro expansions, wide characters and locale extensions.
+CHARACTERS = """isalnum isalpha isblank iscntrl isdigit isgraph islower isprint
+	ispunct isspace isupper isxdigit tolower toupper""".split()
+
 # Protect the shipped subset independently of the files under review. Other
 # reviewed names can be added without changing the runner or its tests.
 REQUIRED = {
+	"ctype.h": CHARACTERS,
 	"string.h": "memchr memcmp memcpy memmove memset strcmp strlen".split(),
 	"stdio.h": "fopen fread fwrite ferror fclose tmpfile fseek fflush".split(),
 }
 # ISO C11 7.24 excludes optional Annex K. Streams cover a sample of 7.21.
 PILOTS = {
+	"ctype.h": CHARACTERS,
 	# ISO C11 7.22.5 exercises fixed-arity comparison callbacks.
 	"stdlib.h": ["qsort", "bsearch"],
 	"string.h": sorted(REQUIRED["string.h"] + """strcat strchr strcoll strcpy strcspn strerror

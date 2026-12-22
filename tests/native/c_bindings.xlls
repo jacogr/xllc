@@ -1,12 +1,20 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import <ctype.h> { @isalpha, @tolower, @toupper }
 &import <string.h> { @memmove, @memchr }
 &import <stdio.h> { @sscanf, @printf }
 &import <errno.h> { @errno_location }
 
 ; Exercise protected results and both host-selected aliases through one consumer.
 define i32 @main() {
+	; The startup C locale maps ASCII through a promoted byte.
+	%lower = @tolower('A')
+	&if icmp ne i32 %lower, 'a' { &ret 5 }
+	; A predicate can return any nonzero C int mask.
+	&if icmp eq i32 &(@isalpha(%lower)), 0 { &ret 6 }
+	; Both supported libc profiles pass EOF as -1, outside the byte range.
+	&if icmp ne i32 &(@toupper(-1)), -1 { &ret 7 }
 	~digits: [4 x i8] = zeroinitializer
 	~digits[0] = '4'
 	~digits[1] = '2'
