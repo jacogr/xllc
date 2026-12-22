@@ -1,6 +1,15 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+; Read a decimal prefix as a signed C int.
+declare i32 @atoi(ptr(&const i8))
+
+; The supported LP64 targets return a signed 64-bit C long.
+declare i64 @atol(ptr(&const i8))
+
+; Read a decimal prefix as a signed C long long.
+declare i64 @atoll(ptr(&const i8))
+
 ; Allocate size_t bytes on either supported 64-bit host.
 declare ptr @malloc(i64)
 

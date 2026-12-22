@@ -82,7 +82,7 @@ Run each pilot natively on each host. Save each JSON report separately, then pas
 
 ### Callback pilot
 
-Run `python3 tools/bindings-audit.py --header stdlib.h --suggest --json` for the C11 searching and sorting sample. Omit `--json` for a draft. The only reviewed names in this sample are `qsort` and `bsearch`.
+Run `python3 tools/bindings-audit.py --header stdlib.h --suggest --json` for the C11 searching and sorting sample. Omit `--json` for a draft. The header audit also covers maintained numeric conversions. The S6 callback sample remains limited to `qsort` and `bsearch`, which are fixture-only.
 
 Both comparators take two opaque read-only pointers. The audit compares Clang's fixed C prototype against the inspected function result, ordered parameters, modes and access at each pointer depth. The separate ABI and object checks see only `ptr` for the comparator. A changed result width, missing argument or typed element assumption can therefore produce `source mismatch` with a matched ABI. A pointer nullability annotation remains in the evidence and never establishes a [borrow](callable-plan.md#callback-storage-guarantees).
 

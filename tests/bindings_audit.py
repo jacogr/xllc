@@ -251,6 +251,7 @@ int unknown(Other *);
 class CallbackSuggestions(unittest.TestCase):
 	"""Check both sides of callback erasure with real Clang and XLLC probes."""
 
+	@patch.dict(AUDIT["PILOTS"], {"stdlib.h": AUDIT["ABI"]["CALLBACKS"]})
 	def test_comparators(self):
 		"""Verify the erased functions even when a wrong comparator survives lowering."""
 		work = AUDIT["WORK"]

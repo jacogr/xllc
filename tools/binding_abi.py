@@ -18,9 +18,13 @@ CHARACTERS = """isalnum isalpha isblank iscntrl isdigit isgraph islower isprint
 WIDE_CHARACTERS = """iswalnum iswalpha iswblank iswcntrl iswdigit iswgraph iswlower iswprint
 	iswpunct iswspace iswupper iswxdigit towlower towupper wctype iswctype wctrans towctrans""".split()
 
+# Keep the S6 comparator sample separate from shipped conversions.
+CALLBACKS = ["qsort", "bsearch"]
+
 # Protect the shipped subset independently of the files under review. Other
 # reviewed names can be added without changing the runner or its tests.
 REQUIRED = {
+	"stdlib.h": ["atoi", "atol", "atoll"],
 	"ctype.h": CHARACTERS,
 	"wctype.h": WIDE_CHARACTERS,
 	"string.h": """memchr memcmp memcpy memmove memset strcat strchr strcmp strcoll strcpy strcspn
@@ -33,7 +37,7 @@ PILOTS = {
 	"ctype.h": CHARACTERS,
 	"wctype.h": WIDE_CHARACTERS,
 	# ISO C11 7.22.5 exercises fixed-arity comparison callbacks.
-	"stdlib.h": ["qsort", "bsearch"],
+	"stdlib.h": CALLBACKS + REQUIRED["stdlib.h"],
 	"string.h": REQUIRED["string.h"],
 	"strings.h": REQUIRED["strings.h"],
 	"stdio.h": REQUIRED["stdio.h"] + "fgetc fputc feof clearerr ftell rewind fgets fputs".split(),

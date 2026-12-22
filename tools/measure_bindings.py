@@ -16,7 +16,7 @@ NUMBERS = "atof atoi atol atoll strtod strtof strtold strtol strtoll strtoul str
 SAMPLES = {
 	"strings": ("string.h", AUDIT["PILOTS"]["string.h"]),
 	"streams": ("stdio.h", AUDIT["PILOTS"]["stdio.h"]),
-	"callbacks": ("stdlib.h", AUDIT["PILOTS"]["stdlib.h"]),
+	"callbacks": ("stdlib.h", AUDIT["ABI"]["CALLBACKS"]),
 	"allocation-conversion": ("stdlib.h", ALLOCATIONS + NUMBERS),
 	"characters": ("ctype.h", AUDIT["PILOTS"]["ctype.h"]),
 }
