@@ -1,0 +1,66 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+"""Reviewed C11 inventories and simple LLVM ABI checks shared by tests and the audit."""
+
+from pathlib import Path
+import re
+import runpy
+import sys
+
+
+BOOTSTRAP = runpy.run_path(str(Path(__file__).resolve().parents[1] / "bootstrap/xllc.py"))
+# Protect the shipped subset independently of the files under review. Other
+# reviewed names can be added without changing the runner or its tests.
+REQUIRED = {
+	"string.h": "memchr memcmp memcpy memmove memset strcmp strlen".split(),
+	"stdio.h": "fopen fread fwrite ferror fclose tmpfile fseek fflush".split(),
+}
+# ISO C11 7.24 excludes optional Annex K. Streams cover a sample of 7.21.
+PILOTS = {
+	"string.h": sorted(REQUIRED["string.h"] + """strcat strchr strcoll strcpy strcspn strerror
+		strncat strncmp strncpy strpbrk strrchr strspn strstr strtok strxfrm""".split()),
+	"stdio.h": REQUIRED["stdio.h"] + "fgetc fputc feof clearerr ftell rewind fgets fputs".split(),
+}
+
+
+def address_probe(header):
+	"""Take each public address so macros cannot substitute a call or hide a redirect."""
+	return f"#include <{header}>\n" + "".join(
+		f"__typeof__(&{name}) probe_{name} = &{name};\n" for name in PILOTS[header])
+
+
+def addresses(ir):
+	"""Recover the actual LLVM symbol chosen by the active SDK."""
+	return dict(re.findall(r"^@probe_(\w+) = .*?ptr (@[^, ]+)", ir, re.M))
+
+
+def signatures(ir, *, streams=False):
+	"""Accept only simple integer and pointer prototypes with ordinary C calling convention."""
+	result = {}
+	source = ir.encode()
+	for span in BOOTSTRAP["spans"](source, 0, len(source)):
+		# Keep quoted newlines inside their statement, even for an unsupported declaration.
+		if not source.startswith(b"declare ", span.start):
+			continue
+		line = source[span].decode()
+		# Ignore non-ABI pointer facts, leaving unfamiliar types and attributes unverified.
+		line = re.sub(r"\s+(?:noundef|nocapture|readonly|writeonly|noalias|nonnull)\b", "", line)
+		line = re.sub(r"\s*,\s*", ", ", line)
+		match = re.fullmatch(r"declare (ptr|i32|i64|void) (@[^ (]+)\(([^()]*)\)(?: #\d+)?", line)
+		if not match or (not streams and match[1] == "void"):
+			# Keep the original string.h subset unchanged.
+			continue
+		if (streams and not match[3]) or re.fullmatch(r"(?:ptr|i32|i64)(?:, (?:ptr|i32|i64))*", match[3]):
+			# Preserve argument order and arity independently of the physical name.
+			result[match[2]] = f"{match[1]}({match[3]})"
+	return result
+
+
+def linker_name(symbol):
+	"""Compare simple LLVM names after Darwin prefixing and explicit prefix suppression."""
+	name = symbol[1:].strip('"')
+	if name.startswith(r"\01"):
+		# Clang emits this form for Darwin strerror even without a redirect.
+		return name[3:]
+	return "_" + name if sys.platform == "darwin" else name

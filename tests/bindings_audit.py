@@ -249,7 +249,26 @@ int unknown(Other *);
 
 
 class Suggestions(unittest.TestCase):
-	"""Check the development CLI against the maintained pilot and temporary bindings."""
+	"""Check the development CLI against controlled binding inputs."""
+
+	def setUp(self):
+		"""Keep the expected suggestion categories independent of maintained coverage."""
+		AUDIT["WORK"].mkdir(parents=True, exist_ok=True)
+		directory = tempfile.TemporaryDirectory(dir=AUDIT["WORK"])
+		self.addCleanup(directory.cleanup)
+		self.strings = Path(directory.name) / "string.xlls"
+		self.strings.write_text("declare i64 @strlen(ptr)\ndeclare ptr @memcpy(ptr, ptr, i64)\n"
+			"declare ptr @memmove(ptr, ptr(&const), i64)\n; @skip memset — fixture omission\n")
+		self.streams = Path(directory.name) / "stdio.xlls"
+		self.streams.write_text("%FILE = type opaque\ndeclare ptr(%FILE) @tmpfile()\ndeclare i32 @fclose(ptr(%FILE))\n")
+
+	def test_mismatch(self):
+		"""Reject an incorrect lowered signature even when its public name matches."""
+		self.strings.write_text("declare i32 @strlen(ptr)\n")
+		with self.assertRaises(subprocess.CalledProcessError) as error:
+			self.command("--binding", self.strings)
+		self.assertEqual(error.exception.returncode, 1)
+		self.assertEqual(json.loads(error.exception.output)["bound"]["strlen"]["status"], "mismatch")
 
 	def command(self, *args):
 		"""Collect stdout exactly as a developer or JSON consumer would receive it."""
@@ -257,19 +276,19 @@ class Suggestions(unittest.TestCase):
 
 	def test_draft(self):
 		"""Keep the baseline intact and split review-only cases from printable declarations."""
-		path = AUDIT["ROOT"] / "bindings/string.xlls"
+		path = self.strings
 		before = path.read_bytes()
-		default = self.command()
-		draft = self.command("--suggest")
-		evidence = self.command("--suggest", "--json")
-		self.assertEqual(self.command("--suggest"), draft)
-		self.assertEqual(self.command("--suggest", "--json"), evidence)
+		default = self.command("--binding", path)
+		draft = self.command("--suggest", "--binding", path)
+		evidence = self.command("--suggest", "--json", "--binding", path)
+		self.assertEqual(self.command("--suggest", "--binding", path), draft)
+		self.assertEqual(self.command("--suggest", "--json", "--binding", path), evidence)
 		self.assertEqual(path.read_bytes(), before)
 		self.assertEqual((AUDIT["WORK"] / "report.json").read_text(), default)
 		report = json.loads(evidence)
 		rows = report.pop("suggestions")
 		stats = report.pop("verification")
-		self.assertEqual(stats["missing"], 15)
+		self.assertEqual(stats["missing"], len(AUDIT["REVIEWED"]) - 4)
 		self.assertEqual(stats["verified_missing"], sum(row["category"] == "missing" for row in rows.values()))
 		self.assertGreater(stats["verified_missing"], 0)
 		if sys.platform == "darwin":
@@ -284,15 +303,15 @@ class Suggestions(unittest.TestCase):
 			self.assertTrue(case["clang_abi"]["variadic"])
 			self.assertIn(case["status"], ("redirect", "matched"))
 		self.assertEqual(report, json.loads(default))
-		self.assertEqual(report["counts"], dict(reviewed=22, missing=15, bound=7, skipped=0, verified=7))
+		self.assertEqual(set(report["bound"]), {"strlen", "memcpy", "memmove"})
+		self.assertEqual(report["skipped"], {"memset": "fixture omission"})
+		self.assertEqual(set(report["missing"]), set(AUDIT["REVIEWED"]) - report["bound"].keys() - report["skipped"].keys())
+		self.assertEqual(report["counts"]["verified"], len(report["bound"]))
 		self.assertEqual(set(rows), set(AUDIT["REVIEWED"]))
 		missing, annotations = draft.split("; Existing annotation improvements")
 		self.assertEqual(rows["memmove"]["category"], "unchanged")
-		self.assertEqual(rows["memcmp"]["category"], "unchanged")
-		self.assertEqual(rows["memset"]["category"], "unchanged")
-		self.assertEqual(rows["memchr"]["category"], "review")
-		self.assertEqual(rows["memchr"]["current"], "declare ptr(&const) @memchr(ptr(&const), i32, i64)")
-		self.assertNotIn("@memchr(", missing)
+		self.assertEqual(rows["memset"]["category"], "skipped")
+		self.assertIn("declare i32 @memcmp(ptr(&const), ptr(&const), i64)", missing)
 		self.assertIn("declare i64 @strlen(ptr(&const i8))", annotations)
 		self.assertEqual(rows["strlen"]["current"], "declare i64 @strlen(ptr)")
 		self.assertEqual(rows["strlen"]["category"], "annotation")
@@ -305,9 +324,9 @@ class Suggestions(unittest.TestCase):
 		self.assertIn("alias protected input", draft)
 
 	def test_streams(self):
-		"""Combine a generated stream provider with the maintained FILE identity."""
-		report = json.loads(self.command("--suggest", "--header", "stdio.h", "--json"))
-		self.assertEqual(report["counts"], dict(reviewed=16, missing=8, bound=8, skipped=0, verified=8))
+		"""Combine a generated stream provider with a separate opaque FILE identity."""
+		report = json.loads(self.command("--suggest", "--header", "stdio.h", "--json", "--binding", self.streams))
+		self.assertEqual(set(report["bound"]), {"tmpfile", "fclose"})
 		rows = report["suggestions"]
 		self.assertEqual(rows["tmpfile"]["category"], "unchanged")
 		self.assertEqual(rows["fclose"]["current"], "declare i32 @fclose(ptr(%FILE))")
@@ -317,7 +336,7 @@ class Suggestions(unittest.TestCase):
 		with tempfile.TemporaryDirectory(dir=AUDIT["WORK"]) as directory:
 			root = Path(directory)
 			(root / "streams.xlls").write_text(draft)
-			(root / "maintained.xlls").write_bytes((AUDIT["ROOT"] / "bindings/stdio.xlls").read_bytes())
+			(root / "maintained.xlls").write_bytes(self.streams.read_bytes())
 			path = root / "both.xlls"
 			path.write_text("""&import "maintained.xlls" { @tmpfile }
 &import "streams.xlls" { @fgetc }
@@ -352,7 +371,7 @@ define i32 @example() {
 
 	def test_comparison(self):
 		"""Use synthetic profiles to test intersection without claiming native host coverage."""
-		report = json.loads(self.command("--header", "stdio.h", "--suggest", "--json"))
+		report = json.loads(self.command("--header", "stdio.h", "--suggest", "--json", "--binding", self.streams))
 		compare = AUDIT["compare_pilots"]
 		self.assertIsNone(compare([report])["common_verified"])
 		with self.assertRaises(ValueError):

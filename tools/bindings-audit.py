@@ -17,13 +17,11 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / "build/bindings-audit"
 BOOTSTRAP = runpy.run_path(str(ROOT / "bootstrap/xllc.py"))
-# ISO C11 7.24, excluding optional Annex K. Never infer membership from includes.
-REVIEWED = """memchr memcmp memcpy memmove memset strcat strchr strcmp strcoll strcpy
-strcspn strerror strlen strncat strncmp strncpy strpbrk strrchr strspn strstr strtok strxfrm""".split()
-# A bounded C11 stream sample, independent of the full stdio.h coverage milestone.
-STREAMS = """fopen fread fwrite ferror fclose tmpfile fseek fflush
-fgetc fputc feof clearerr ftell rewind fgets fputs""".split()
-PILOTS = {"string.h": REVIEWED, "stdio.h": STREAMS}
+ABI = runpy.run_path(str(ROOT / "tools/binding_abi.py"))
+PILOTS = ABI["PILOTS"]
+REVIEWED = PILOTS["string.h"]
+signatures = ABI["signatures"]
+linker_name = ABI["linker_name"]
 HANDLES = {"FILE": "%FILE", "DIR": "%DIR"}
 FEATURES = """__STDC_VERSION__ __STRICT_ANSI__ _POSIX_C_SOURCE _XOPEN_SOURCE _GNU_SOURCE
 _DEFAULT_SOURCE _DARWIN_C_SOURCE __DARWIN_C_LEVEL __DARWIN_C_FULL _FILE_OFFSET_BITS _FORTIFY_SOURCE""".split()
@@ -175,7 +173,7 @@ def probe(clang, *, types=None, header_name="string.h"):
 		flags.extend(["-isysroot", sdk])
 	names = PILOTS[header_name]
 	header = f"#include <{header_name}>\n"
-	source = header + "".join(f"__typeof__(&{name}) probe_{name} = &{name};\n" for name in names)
+	source = ABI["address_probe"](header_name)
 	(WORK / "probe.c").write_text(source)
 
 	def compile_c(text, *args):
@@ -216,7 +214,7 @@ def probe(clang, *, types=None, header_name="string.h"):
 	ast = json.loads(compile_c(header, "-fsyntax-only", "-Xclang", "-ast-dump=json").stdout)
 	visible = {node["name"] for node in ast["inner"] if node["kind"] == "FunctionDecl"
 		and not node.get("isImplicit") and not node["name"].startswith("_")}
-	addresses = dict(re.findall(r"^@probe_(\w+) = .*?ptr (@[^, ]+)", ir, re.M))
+	addresses = ABI["addresses"](ir)
 	return metadata, visible, addresses, ir
 
 
@@ -272,37 +270,6 @@ def binding(path, *, declarations=None):
 		raise ValueError("unresolved or conflicting export")
 	ir = subprocess.check_output([xllc, "expand", path], text=True)
 	return public, skips, ir
-
-
-def signatures(ir, *, streams=False):
-	"""Accept only simple integer and pointer prototypes with ordinary C calling convention."""
-	result = {}
-	source = ir.encode()
-	for span in BOOTSTRAP["spans"](source, 0, len(source)):
-		# Keep quoted newlines inside their statement, even for an unsupported declaration.
-		if not source.startswith(b"declare ", span.start):
-			continue
-		line = source[span].decode()
-		# Ignore non-ABI pointer facts, leaving unfamiliar types and attributes unverified.
-		line = re.sub(r"\s+(?:noundef|nocapture|readonly|writeonly|noalias|nonnull)\b", "", line)
-		line = re.sub(r"\s*,\s*", ", ", line)
-		match = re.fullmatch(r"declare (ptr|i32|i64|void) (@[^ (]+)\(([^()]*)\)(?: #\d+)?", line)
-		if not match or (not streams and match[1] == "void"):
-			# Keep the original string.h subset unchanged.
-			continue
-		if (streams and not match[3]) or re.fullmatch(r"(?:ptr|i32|i64)(?:, (?:ptr|i32|i64))*", match[3]):
-			# Preserve argument order and arity independently of the physical name.
-			result[match[2]] = f"{match[1]}({match[3]})"
-	return result
-
-
-def linker_name(symbol):
-	"""Compare simple LLVM names after Darwin prefixing and explicit prefix suppression."""
-	name = symbol[1:].strip('"')
-	if name.startswith(r"\01"):
-		# Clang emits this form for Darwin strerror even without a redirect.
-		return name[3:]
-	return "_" + name if sys.platform == "darwin" else name
 
 
 def handle(node):
