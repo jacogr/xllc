@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -18,6 +19,28 @@ from reproduction import compiler_root
 bootstrap = "bootstrap/xllc.py"
 llvm = Path(os.environ.get("LLVM_BIN", ""))
 build = Path("build")
+compiler = os.environ.get("COMPILER", "build/xllc")
+
+
+def run_example(name, expected, directory="tests/run", stderr=None, *, builder=compiler):
+	"""Check deterministic bootstrap output and run the selected compiler's bitcode."""
+	path = Path(directory) / (name + ".xlls")
+	output = build / (name + ".bc")
+	driver = runpy.run_path("bootstrap/xllc.py")
+	source = driver["read_module"](path)
+	ir = driver["expand"](source)
+	if ir != driver["expand"](source):
+		# Counters and literal collections must start fresh for each module.
+		sys.exit(f"{name}: unstable generated text")
+	subprocess.run([builder, "build", path, "-o", output], check=True)
+	result = subprocess.run([llvm / "lli", output], timeout=10, capture_output=stderr is not None)
+	if result.returncode != expected:
+		# Use the unoptimized program's observable result as the integration gate.
+		sys.exit(f"{name}: expected {expected}, got {result.returncode}")
+	if stderr is not None and (result.stdout or result.stderr != stderr):
+		# A duplicated diagnostic or output on the wrong stream is a failure.
+		sys.exit(f"{name}: unexpected streams: {result}")
+	return ir
 
 
 def unique(pairs):
