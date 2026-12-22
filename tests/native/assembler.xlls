@@ -2,6 +2,10 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "../../src/assembler.xlls"
+&import <errno.h> { &ENOENT }
+&import <fcntl.h> { @fcntl }
+&import <string.h> { @strcmp }
+&import <unistd.h> { @close }
 
 ; The fake assembler uses a real signal to test status preservation.
 declare i32 @raise(i32)
@@ -51,7 +55,7 @@ define private i32 @test.assemble(%Str %ir, ptr %expected, &ref %Assembler.Resul
 	; A missing configured executable must report the original system error.
 	&if icmp ne i32 ~result/process/operation, &ProcessOp::Exec { &ret 86 }
 	; A launch failure must retain the child errno after stream cleanup.
-	&if icmp ne i32 ~result/process/code, &System.ENOENT { &ret 87 }
+	&if icmp ne i32 ~result/process/code, &ENOENT { &ret 87 }
 	&ret 126
 }
 

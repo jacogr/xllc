@@ -4,13 +4,13 @@
 &include "../diagnostics/diagnostic.xlls"
 &include "../lib/arena.xlls"
 &include "../lib/buffer.xlls"
-&include "../lib/libc.xlls"
 &include "../lib/str.xlls"
 &include "../source/scanner.xlls"
 &include "../source/source.xlls"
 &include "../source/span.xlls"
 &include "lexical.xlls"
 &include "type.xlls"
+&import <string.h> { @memcpy }
 
 ; Expected can point into this very record. Never move a populated parameter.
 &enum Parameter { Ordinary, Mutable, Reference, Input, Own, Take }

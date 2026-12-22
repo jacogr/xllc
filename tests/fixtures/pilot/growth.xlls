@@ -3,6 +3,7 @@
 
 &include "typed.xlls"
 &include "../../../src/module/bindings.xlls"
+&import <stdlib.h> { @free }
 
 ; Keep both concrete production headers available for a side-by-side comparison.
 &generic T

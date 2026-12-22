@@ -3,9 +3,9 @@
 
 &include "../assembler.xlls"
 &include "workspace.xlls"
-
-; Query a completed regular output without consuming its contents.
-declare i64 @lseek(i32, i64, i32)
+&import <stdio.h> { @fopen, @fclose, @fileno, &SEEK_END }
+&import <stdlib.h> { @getenv }
+&import <unistd.h> { @lseek }
 
 ; Select the host driver without running a separate discovery process.
 define internal i1 @clang.select(&ref %BuildPlan ~plan) {
@@ -181,7 +181,7 @@ define private i1 @clang.run(&ref %Context ~ctx, i32 %fd, i1 %text) {
 		&ret false
 	}
 	; A successful no-op executable must never replace a good destination.
-	&if icmp sle i64 &(@lseek(%fd, 0, 2)), 0 {
+	&if icmp sle i64 &(@lseek(%fd, 0, &SEEK_END)), 0 {
 		@stage.error(&~ctx/diagnostics, &s"empty_clang_output", &s"Clang produced no output", &s"check the selected Clang executable")
 		&ret false
 	}

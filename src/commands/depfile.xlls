@@ -3,6 +3,10 @@
 
 &include "sidecar.xlls"
 &include "stage.xlls"
+&import <errno.h> { &ENOENT }
+&import <stdio.h> { @rename }
+&import <stdlib.h> { @mkstemp }
+&import <unistd.h> { @close, @fsync, @unlink }
 
 ; Encode a single GNU Make word. Reject spellings whose meaning changes
 ; between rule, assignment, wildcard, archive and recipe parsing.
@@ -147,7 +151,7 @@ define private i1 @depfile.save(ptr %path, ptr %backup, &ref i1 ~saved) {
 			&ret true
 		}
 		; First publication has no previous rule to restore.
-		~ok = icmp eq i32 &(@system.errno()), &System.ENOENT
+		~ok = icmp eq i32 &(@system.errno()), &ENOENT
 	}
 	; Remove only the placeholder, never an old rule.
 	&try icmp eq i32 &(@unlink(%backup)), 0

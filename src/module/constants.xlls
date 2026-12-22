@@ -3,7 +3,6 @@
 
 &include "../diagnostics/diagnostic.xlls"
 &include "../lib/buffer.xlls"
-&include "../lib/libc.xlls"
 &include "../lib/str.xlls"
 &include "../source/span.xlls"
 &include "annotations.xlls"
@@ -15,6 +14,7 @@
 &include "section.xlls"
 &include "type.xlls"
 &include "typedef.xlls"
+&import <stdlib.h> { @calloc }
 
 ; Validate the original LLVM escapes and count payload bytes before adding the
 ; terminator. The source spelling itself can then be copied without recoding.

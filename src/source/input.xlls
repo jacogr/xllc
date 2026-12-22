@@ -5,8 +5,9 @@
 &include "../lib/buffer.xlls"
 &include "../lib/file.xlls"
 &include "../lib/index.xlls"
-&include "../lib/libc.xlls"
 &include "../lib/str.xlls"
+&import <stdlib.h> { @free }
+&import <unistd.h> { @readlink }
 
 ; A live file ID and zero-based half-open byte range [start, end).
 ; Callers provide 0 <= start <= end <= file length, including empty EOF spans.

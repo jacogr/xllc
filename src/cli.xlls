@@ -9,9 +9,11 @@
 &include "commands/usage.xlls"
 &include "context.xlls"
 &include "diagnostics/diagnostic.xlls"
-&include "lib/libc.xlls"
 &include "lib/str.xlls"
 &include "module/prepare.xlls"
+&import <stdio.h> { @puts, @dprintf }
+&import <string.h> { @strlen, @strcmp }
+&import <time.h> { &CLOCK_MONOTONIC }
 
 ; Validate the input independently of the selected report format.
 define private i32 @cli.prepare(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv, %Str %count_error, %Str %option_error) {
@@ -230,7 +232,7 @@ define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) ~argv, &ref
 			~ctx/report/command = ~command
 			~ctx/report/source = ~argv[2]
 		}
-		~ctx/timing/clock = &System.Monotonic
+		~ctx/timing/clock = &CLOCK_MONOTONIC
 		~ctx/timing/start = @system.monotonic_ns(~ctx/timing/clock)
 	}
 	&ret @cli.dispatch(&~ctx, &(trunc i64 ~count to i32), ~argv)

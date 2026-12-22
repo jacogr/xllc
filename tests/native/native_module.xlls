@@ -2,7 +2,6 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "../../src/context.xlls"
-&include "../../src/lib/libc.xlls"
 &include "../../src/lib/str.xlls"
 &include "../../src/module/collect.xlls"
 &include "../../src/module/globals.xlls"
@@ -10,6 +9,7 @@
 &include "../../src/module/typedef.xlls"
 &include "../../src/source/include.xlls"
 &include "../../src/source/span.xlls"
+&import <string.h> { @strlen }
 
 ; Collect through production inclusion so every check uses original file IDs.
 define private i1 @test.collect(&ref %Context ~ctx, %Str %path) {

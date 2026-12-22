@@ -4,9 +4,9 @@
 &include "sidecar.xlls"
 &include "stage.xlls"
 &include "../lib/fmt.xlls"
-
-; Create a second name exclusively without replacing a preexisting entry.
-declare i32 @link(ptr, ptr)
+&import <stdlib.h> { @mkstemp, @mkdtemp }
+&import <string.h> { @memcpy }
+&import <unistd.h> { @close, @fsync, @unlink, @rmdir, @link }
 
 ; A fixed-size private sibling keeps publication on the output filesystem even
 ; for long basenames. Only a successful mkdtemp establishes directory ownership.

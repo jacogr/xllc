@@ -1,7 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "libc.xlls" { @realloc }
+&import <stdlib.h> { @realloc }
 
 ; Keep offsets representable as nonnegative signed indices on 64-bit hosts.
 &const Array.Max = 9223372036854775807

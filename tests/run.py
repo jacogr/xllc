@@ -1153,8 +1153,7 @@ def native_storage():
 
 def link_host_fixture(name):
 	"""Use the compiler's host, linker and SDK flags for executable fixtures."""
-	host = sys.platform
-	source = Path("tests/native") / f"{name}-{host}.xlls"
+	source = Path("tests/native") / f"{name}.xlls"
 	program = build / f"native_{name}"
 	bitcode = program.with_suffix(".bc")
 	subprocess.run([compiler, "build", source, "-o", bitcode], check=True)
@@ -2267,17 +2266,57 @@ def native_c_bindings():
 	driver = build / "xllc"
 	env = dict(os.environ, XLLC_BINDINGS_DIR=str(Path("bindings").resolve()))
 	link = shlex.split(os.environ.get("CLANG") or str(llvm / "clang")) + shlex.split(os.environ.get("LDFLAGS", ""))
-	for host, other in (("darwin", "linux"), ("linux", "darwin")):
-		# Compare the active physical declarations, including typed pointers and attributes.
-		expected = {"declare ptr @malloc(i64)", "declare void @exit(i32)", "declare i32 @printf(ptr, ...)",
-			"declare i32 @sscanf(ptr, ptr, ...)" if host == "darwin" else "declare i32 @__isoc99_sscanf(ptr, ptr, ...)"}
+	# Freeze the audited C9 signatures independently of the headers now used by the compiler.
+	common = {
+		"declare i32 @access(ptr, i32)",
+		"declare i32 @clock_gettime(i32, ptr)",
+		"declare i32 @close(i32)",
+		"declare i32 @dprintf(i32, ptr, ...)",
+		"declare i32 @dup2(i32, i32)",
+		"declare i32 @execvp(ptr, ptr)",
+		"declare i32 @fclose(ptr)",
+		"declare i32 @fcntl(i32, i32, ...)",
+		"declare i32 @ferror(ptr)",
+		"declare i32 @fflush(ptr)",
+		"declare i32 @fileno(ptr)",
+		"declare i32 @fork()",
+		"declare i32 @fseek(ptr, i64, i32)",
+		"declare i32 @fsync(i32)",
+		"declare i32 @link(ptr, ptr)",
+		"declare i32 @mkstemp(ptr)",
+		"declare i32 @puts(ptr)",
+		"declare i32 @rename(ptr, ptr)",
+		"declare i32 @rmdir(ptr)",
+		"declare i32 @strcmp(ptr, ptr)",
+		"declare i32 @unlink(ptr)",
+		"declare i32 @waitpid(i32, ptr, i32)",
+		"declare i64 @fread(ptr, i64, i64, ptr)",
+		"declare i64 @fwrite(ptr, i64, i64, ptr)",
+		"declare i64 @lseek(i32, i64, i32)",
+		"declare i64 @readlink(ptr, ptr, i64)",
+		"declare i64 @strlen(ptr)",
+		"declare i64 @write(i32, ptr, i64)",
+		"declare ptr @calloc(i64, i64)",
+		"declare ptr @fopen(ptr, ptr)",
+		"declare ptr @memcpy(ptr, ptr, i64)",
+		"declare ptr @mkdtemp(ptr)",
+		"declare ptr @realloc(ptr, i64)",
+		"declare ptr @realpath(ptr, ptr)",
+		"declare ptr @tmpfile()",
+		"declare ptr(i8) @getenv(ptr)",
+		"declare void @_exit(i32) noreturn",
+		"declare void @free(ptr)",
+		"declare ptr @malloc(i64)", "declare void @exit(i32)", "declare i32 @printf(ptr, ...)",
+	}
+	for host in ("darwin", "linux"):
+		# Each host has a distinct errno accessor and scanner ABI.
 		if host == "darwin":
 			# Retain the C9 dyld surface after retiring executable-relative lookup.
-			expected.add("declare i32 @_NSGetExecutablePath(ptr, ptr(i32))")
-		for source in Path("src").rglob("*.xlls"):
-			# The compiler still keeps its platform declarations in separate files.
-			if source.stem != other:
-				expected.update(line for line in source.read_text().splitlines() if line.startswith("declare "))
+			expected = common | {"declare ptr(i32) @__error()", "declare i32 @sscanf(ptr, ptr, ...)",
+				"declare i32 @_NSGetExecutablePath(ptr, ptr(i32))"}
+		else:
+			# glibc maps the public scanner spelling to its ISO C99 symbol.
+			expected = common | {"declare ptr(i32) @__errno_location()", "declare i32 @__isoc99_sscanf(ptr, ptr, ...)"}
 		origins = {}
 		requests = []
 		skips = []
@@ -4619,12 +4658,11 @@ def native_inspect():
 		# Self-inspection should succeed without compiler or assembler diagnostics.
 		sys.exit(f"native_inspect: compiler root failed: {result.stderr!r}")
 	compiler_doc = inspect_json(compiler_root)
-	platform = str(Path(f"src/lib/platform/{sys.platform}.xlls").resolve())
-	selector = str(Path("src/lib/platform.xlls").resolve())
-	sources = compiler_doc["sources"]
-	if sources[1:3] != [selector, platform] or [path for path in sources if "/lib/platform/" in path] != [platform]:
-		# The selector and selected host precede the common compiler sources.
-		sys.exit(f"native_inspect: unexpected platform selection: {sources}")
+	# Match the selected provider without treating virtual paths as checkout files.
+	headers = Path(os.environ.get("XLLC_BINDINGS_DIR", "builtin"))
+	if str(headers / "errno.xlls") not in compiler_doc["sources"]:
+		# The shared wrapper selects the host accessor through the errno header.
+		sys.exit("native_inspect: missing errno binding")
 	# The driver shares usage reporting without pulling in the CLI dispatcher.
 	driver_sources = inspect_json(Path("src/commands/driver.xlls"))["sources"]
 	if str(Path("src/cli.xlls").resolve()) in driver_sources:
@@ -4633,8 +4671,8 @@ def native_inspect():
 	# Match each text anchor to its original declaration in the JSON index.
 	anchors = {(compiler_doc["sources"][item["source"]], item["name"]) for item in compiler_doc["declarations"]}
 	for source, name, entry in (
-		(f"lib/platform/{sys.platform}.xlls", "@system.errno", "define internal @system.errno -> i32"),
-		("lib/libc.xlls", "@strcmp", "declare external @strcmp -> i32"),
+		("lib/platform.xlls", "@system.errno", "define internal @system.errno -> i32"),
+		(headers / "string.xlls", "@strcmp", "declare external @strcmp -> i32"),
 		("lib/buffer.xlls", "%Buffer", "&type %Buffer"),
 		("lib/buffer.xlls", "@buffer.append", "define internal @buffer.append -> i1"),
 		("module/type.xlls", "Type", "Type.Pointer = 2"),
@@ -4643,7 +4681,7 @@ def native_inspect():
 		("xllc.xlls", "@main", "define external @main -> i32"),
 	):
 		# Check the originating file without pinning compiler line numbers.
-		path = str((Path("src") / source).resolve()).encode() + b":"
+		path = str(source if isinstance(source, Path) else (Path("src") / source).resolve()).encode() + b":"
 		rows = [row for row in result.stdout.splitlines() if row.lstrip().startswith(path) and row.endswith(entry.encode())]
 		if len(rows) != 1 or (path[:-1].decode(), name) not in anchors:
 			# Shared includes must appear exactly once.
@@ -8677,8 +8715,8 @@ def native_standalone():
 		return doc
 
 	inventory = audit(compiler_root)
-	sources = inventory["sources"]
-	# The inventory starts with the complete compiler and excludes inactive host files.
+	# Virtual catalogues are checked through their importers and have no filesystem root.
+	sources = [path for path in inventory["sources"] if not path.startswith("builtin/")]
 	for path in sources:
 		root = Path(path)
 		result = subprocess.run([driver, "check", root], capture_output=True, timeout=30)
@@ -10952,7 +10990,8 @@ def native_development():
 		shutil.copyfile(compiler_root, alternate)
 		trace = root / "python.args"
 		trace.write_text("")
-		make()
+		# Both native stages must select their provider independently of the caller.
+		make("XLLC_BINDINGS_DIR=invalid")
 		expected = ["bootstrap/xllc.py", "build", str(compiler_root), "-o", "build/stage-1/xllc.bc",
 			"--depfile", "build/stage-1/xllc.d"]
 		if trace.read_text().splitlines() != expected:
@@ -11001,6 +11040,17 @@ def native_development():
 		# Removing either graph must invalidate its generation without a source edit.
 		python_deps = intermediate.with_suffix(".d")
 		native_deps = stage2.with_suffix(".d")
+
+		def dependencies(graph):
+			"""Check the real prerequisite list against its escaped fallback rules."""
+			rule, *fallbacks = graph.read_bytes().splitlines()
+			paths = [line.removesuffix(b":") for line in fallbacks]
+			# The compiler root is the only dependency with no empty fallback.
+			if not paths or not rule.endswith(b" " + b" ".join(paths)):
+				# A missing real prerequisite would let header edits go unnoticed.
+				sys.exit(f"native_development: inconsistent prerequisites in {graph}")
+			return sorted(paths)
+
 		for missing in (native_deps, python_deps):
 			# The native sidecar alone can be recovered through the existing intermediate.
 			trace.write_text("")
@@ -11013,9 +11063,17 @@ def native_development():
 			if trace.read_text().splitlines() != (expected if missing == python_deps else []):
 				# A missing B rule must not force another bootstrap translation.
 				sys.exit(f"native_development: wrong generation regenerated: {missing}")
-			if python_deps.read_bytes().split(b": ", 1)[1] != native_deps.read_bytes().split(b": ", 1)[1]:
-				# Both generations consume the same compiler root and exactly the same files.
+			# Discovery order differs for imports. Compare complete escaped fallback rules.
+			python_files = dependencies(python_deps)
+			native_files = dependencies(native_deps)
+			if python_files != native_files:
+				# Both disk translations must track the same files.
 				sys.exit("native_development: compiler dependency inventories differ")
+			for header in ("errno", "fcntl", "stdio", "stdlib", "string", "sys/wait", "time", "unistd"):
+				# A compacted asset under build/bindings cannot substitute for its maintained input.
+				suffix = f"/bindings/{header}.xlls".encode()
+				if not any(path.endswith(suffix) and b"/build/bindings/" not in path for path in python_files):
+					sys.exit(f"native_development: missing disk dependency for {header}")
 			make("-q")
 
 		# Membership changes must invalidate both compilers and both dependency graphs.
@@ -11038,8 +11096,11 @@ def native_development():
 		unrelated.write_text("invalid IR\n")
 		make("-q", "-W", str(unrelated))
 		unrelated.unlink()
-		other = {"linux": "darwin", "darwin": "linux"}[sys.platform]
-		make("-q", "-W", str(root / f"src/lib/platform/{other}.xlls"))
+		# A maintained header edit must invalidate the build even without an asset change.
+		probe = subprocess.run([*args, "-q", "-W", str(root / "bindings/errno.xlls")], cwd=root, env=env, timeout=15)
+		if probe.returncode != 1:
+			# Make must see the real prerequisite as well as its fallback rule.
+			sys.exit("native_development: ignored maintained header edit")
 		# Adding a real include outside src invalidates both graphs through the root.
 		external = root / "external #$.ll"
 		external.write_text("; dependency\n")

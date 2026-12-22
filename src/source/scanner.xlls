@@ -3,10 +3,10 @@
 
 &include "../diagnostics/diagnostic.xlls"
 &include "../lib/array.xlls"
-&include "../lib/libc.xlls"
 &include "../lib/str.xlls"
 &include "source.xlls"
 &include "span.xlls"
+&import <stdlib.h> { @free }
 
 ; Tokens borrow original spellings through absolute, half-open byte spans.
 &enum Token { Eof, Word, QuotedName, String, ByteString, Character, Comment, Newline, Open, Close, Punctuation }

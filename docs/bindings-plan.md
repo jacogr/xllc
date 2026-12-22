@@ -56,7 +56,7 @@ The binding provides the host accessor and the verified constant. The library de
 
 ### Coverage review
 
-Inventory every declaration already maintained, including `src/lib/libc.xlls`, platform files and disk bindings. Check physical names, signatures, layouts, constants and host availability against each supported ABI. Preserve the existing surface and cover the compiler's dependencies first. Record unsupported entries beside the relevant declarations.
+Inventory every declaration already maintained, including the former libc umbrella, platform files and disk bindings. Check physical names, signatures, layouts, constants and host availability against each supported ABI. Preserve the existing surface and cover the compiler's dependencies first. Record unsupported entries beside the relevant declarations.
 
 ```llvm
 ; @skip assert — depends on source location and build configuration
@@ -121,8 +121,8 @@ Plan `inspect --bindings` for ordered keys, provider, byte lengths and origins, 
 
 ## Adoption and distribution review
 
-1. Migrate compiler callers in small groups with explicit brace imports. Consolidate errno handling and remove duplicate declarations, scanner fixtures and the old libc umbrella once unused.
-2. Build the intermediate compiler from maintained sources with Python. Use the intermediate with an explicit checkout override to build the final compiler. Rebuild through the embedded default. Compare equivalent declarations and runtime behavior, check disk dependencies separately and verify the native fixpoint without a previous executable.
+1. Compiler callers use explicit brace imports and one errno wrapper. The C9 audit remains the independent signature baseline.
+2. Python builds stage 1 from maintained sources. Stage 1 builds stage 2 with an absolute checkout override. Stage 2 builds the final executable through its embedded inventory. Run `make verify` to compare bitcode and `make test TEST=native_fixpoint` to compare expansions and runtime behavior.
 3. Review both hosts before removing the installed bindings tree. Preserve staged install paths and license files. Exercise a lone relocated executable outside the checkout with and without overrides on Darwin arm64 and Linux arm64 and x86-64. Keep nightly publication separate.
 
 ## Beyond compiler dependencies

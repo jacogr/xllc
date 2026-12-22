@@ -3,6 +3,7 @@
 
 &include "lib/file.xlls"
 &include "lib/json.xlls"
+&import <string.h> { @strlen }
 
 ; Share the stage and argument rendering between verbose stderr and command reports.
 define internal i1 @invocation.fields(&ref %Json ~out, %Str %stage, ptr(ptr) %argv, i64 %count) {

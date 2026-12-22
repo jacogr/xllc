@@ -5,6 +5,7 @@
 &include "constants.xlls"
 &include "emitter.xlls"
 &include "diagnostics.xlls"
+&import <stdlib.h> { @calloc }
 
 ; Give named inline constants distinct slots after the stable input IDs.
 define internal i1 @asset.prepare(&ref %ModuleEmitter ~out, &ref %Inputs ~files) {

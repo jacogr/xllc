@@ -47,10 +47,15 @@ def compare_generations(out, *, native):
 	first, second = out / "a.ll", out / "b.ll"
 	commands = []
 
-	def run(*args, check=True):
+	# Isolate both providers from any override in the calling shell.
+	embedded = os.environ.copy()
+	embedded.pop("XLLC_BINDINGS_DIR", None)
+	disk = dict(embedded, XLLC_BINDINGS_DIR=str(Path("bindings").resolve()))
+
+	def run(*args, check=True, env=embedded):
 		"""Retain the actual argument order and show tool diagnostics on failure."""
 		commands.append(list(map(str, args)))
-		result = subprocess.run(args, capture_output=True, timeout=120)
+		result = subprocess.run(args, env=env, capture_output=True, timeout=120)
 		if check and result.returncode:
 			# Include driver and assembler errors without dumping the compiler IR.
 			sys.exit(f"{label}: {args} failed: {result.stderr.decode(errors='replace')}")
@@ -61,9 +66,9 @@ def compare_generations(out, *, native):
 		result = run(*link, "-Wl,-v", executable.with_suffix(".bc"), "-o", executable)
 		executable.with_suffix(".link.log").write_bytes(result.stdout + result.stderr)
 
-	def expand(driver, source, target):
+	def expand(driver, source, target, env=embedded):
 		"""Keep generated text on disk for byte comparison and failure diagnosis."""
-		result = run(driver, "expand", source)
+		result = run(driver, "expand", source, env=env)
 		if result.stderr or not result.stdout:
 			# A missing module must never reuse an earlier run's successful output.
 			sys.exit(f"{label}: unexpected output from {driver}: {result.stderr!r}")
@@ -84,22 +89,35 @@ def compare_generations(out, *, native):
 		# E13 builds its own A independently of Make's bootstrap and LLVM selection.
 		run(sys.executable, bootstrap, "build", root, "-o", a.with_suffix(".bc"))
 		link_native(a)
-	expand(a, root, first)
+	expand(a, root, first, disk)
 	if not native:
 		# E13 deliberately bypasses the compiler's native assembler wrapper.
 		run(assembler, first, "-o", b.with_suffix(".bc"))
 		link_native(b)
-	expand(b, root, second)
+	expand(b, root, second, disk)
 	compare(first, second)
+	# Compaction drops header comments. Compare exact IR within each provider.
+	expand(a, root, out / "a.embedded.ll")
+	expand(b, root, out / "b.embedded.ll")
+	compare(out / "a.embedded.ll", out / "b.embedded.ll")
 
-	# Use the native include order and content hashes to identify the inputs.
-	sources = json.loads(run(a, "inspect", root, "--json").stdout)["sources"]
+	# Inspect through A so every source identity can be hashed directly from disk.
+	sources = json.loads(run(a, "inspect", root, "--json", env=disk).stdout)["sources"]
+	# Both compilers must see the same header keys through distinct providers.
+	other = json.loads(run(b, "inspect", root, "--json").stdout)["sources"]
+	prefix = disk["XLLC_BINDINGS_DIR"] + "/"
+	headers = [path.removeprefix(prefix) for path in sources if path.startswith(prefix)]
+	if not headers or headers != [path.removeprefix("builtin/") for path in other if path.startswith("builtin/")]:
+		# Equal output alone cannot distinguish accidental reuse of the disk override.
+		sys.exit(f"{label}: disk and embedded header inventories differ")
 	revision = None
 	if shutil.which("git"):
 		# Source archives can lack repository metadata even with git installed.
 		revision = run("git", "rev-parse", "HEAD", check=False).stdout.decode().strip() or None
 	record = {
 		"revision": revision, "bootstrap_sha256": digest(bootstrap),
+		"bindings": {"directory": disk["XLLC_BINDINGS_DIR"], "headers": headers,
+			"embedded_sha256": digest(out / "b.embedded.ll")},
 		"sources": [{"path": os.path.relpath(path), "sha256": digest(Path(path))} for path in sources],
 		"python": sys.version, "target": run(*link, "-print-target-triple").stdout.decode().strip(),
 		"tools": {}, "commands": commands, "fixtures": {},
@@ -118,10 +136,15 @@ def compare_generations(out, *, native):
 		bitcode.unlink(missing_ok=True)
 		c.unlink(missing_ok=True)
 		run(b, "build", root, "-o", bitcode)
+		# B was built with disk headers. C must be identical through embedded headers.
+		compare(b.with_suffix(".bc"), bitcode)
+		record["bindings"]["bitcode_sha256"] = digest(bitcode)
 		run(*link, bitcode, "-o", c)
 		third = out / "c.ll"
-		expand(c, root, third)
+		expand(c, root, third, disk)
 		compare(second, third)
+		expand(c, root, out / "c.embedded.ll")
+		compare(out / "b.embedded.ll", out / "c.embedded.ll")
 		record["c_sha256"] = digest(third)
 		verify_native_builds(run, out, (b, c), lli, record["fixtures"])
 		(out / "record.json").write_text(json.dumps(record, indent=2) + "\n")
@@ -163,7 +186,7 @@ def compare_generations(out, *, native):
 		for driver in (a, b):
 			# Both generations must independently produce externally valid IR.
 			text = out / f"{path.stem}.{driver.name}.ll"
-			expand(driver, path, text)
+			expand(driver, path, text, disk if driver == a else embedded)
 			run(assembler, text, "-o", bitcode)
 			if expected is None:
 				# Header declarations have no executable behaviour.

@@ -3,6 +3,7 @@
 
 &include "../../src/module/emit.xlls"
 &include "../../src/module/prepare.xlls"
+&import <string.h> { @strlen }
 
 ; Model an unused declaration by emitting only the first two globals after
 ; normal discovery. Both remaining operands must share the original snapshot.

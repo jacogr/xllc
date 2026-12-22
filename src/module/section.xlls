@@ -3,10 +3,10 @@
 
 &include "../lib/array.xlls"
 &include "../lib/buffer.xlls"
-&include "../lib/libc.xlls"
 &include "../lib/str.xlls"
 &include "../source/source.xlls"
 &include "../source/span.xlls"
+&import <stdlib.h> { @free }
 
 &enum Mapping { Exact, Generated, Synthetic }
 %Mapping = &type { offset: i64, kind: i32, site: %Span }

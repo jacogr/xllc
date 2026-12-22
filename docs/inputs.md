@@ -9,11 +9,11 @@ OS guards, input ownership, command reports and both build depfile writers are i
 
 ## Host guards
 
-[F0](https://github.com/jacogr/xllc/issues/225) replaces the [V1 host selection](architecture.md#v1-host-selection) with a single `src/xllc.xlls` root. Put these lines before the common includes.
+[F0](https://github.com/jacogr/xllc/issues/225) replaces the [V1 host selection](architecture.md#v1-host-selection) with a single `src/xllc.xlls` root. For a project with separate platform files, put guarded includes before the common includes.
 
 ```llvm
-&cfg(os = "darwin") &include "lib/platform/darwin.xlls"
-&cfg(os = "linux") &include "lib/platform/linux.xlls"
+&cfg(os = "darwin") &include "host/darwin.xlls"
+&cfg(os = "linux") &include "host/linux.xlls"
 ```
 
 Python and native source loading select the same host OS. Put the selector and the include or opening brace on one physical line. An inline include must have a valid relative path even when inactive.
@@ -31,7 +31,7 @@ Use a block for complete module statements. Active declarations belong to the en
 
 Both loaders balance delimiters outside comments and literals. They skip nested predicates, symbols and all file access inside inactive blocks. An inactive visit cannot suppress a later active include. Only active files enter inspection, reports and generated dependencies. Selection supports up to 64 nested blocks per source. Function-local guards and else branches are unsupported.
 
-Use the same root for all commands, tests and generations. Keep the platform implementations, SDK flags and unsupported-host checks. Record host identity in Make settings independently of the shared filename. Verify Python and native parity, standalone include fixtures and clean and incremental self-reproduction on macOS and Linux/glibc. Wider conditional compilation and cross-target selection are deferred.
+Use the same root for all commands, tests and generations. The compiler shares one [platform wrapper](../src/lib/platform.xlls) and selects the physical errno accessor in the header. Keep the SDK flags and unsupported-host checks. Record host identity in Make settings independently of the shared filename. Verify Python and native parity, standalone include fixtures and clean and incremental self-reproduction on macOS and Linux/glibc. Wider conditional compilation and cross-target selection are deferred.
 
 ## Ownership and discovery
 
@@ -89,7 +89,7 @@ All prerequisites except the first have empty fallback rules, including a former
 
 GNU Make words escape spaces and hashes with a backslash and double dollar signs. Percent signs are quoted on the target side. GNU Make 3.81 does not reliably match tabbed targets or preserve final prerequisite spaces. The writer rejects trailing spaces, ASCII control bytes below 32 (including tabs and newlines), backslashes, leading tildes, trailing ampersands and operators that could change rule interpretation, including colons, semicolons, pipes, equals signs, wildcards, brackets and parentheses. The depfile destination itself never enters the rule. Use a separate path from the primary output, inputs and any JSON report.
 
-Python reuses its existing ordered include walk. The optional sidecar adds no language features or commands. The [development build](tooling.md#source-bootstrap) writes `build/stage-1/xllc.d` with Python and `build/stage-2/xllc.d` with the first executable. The final compilation repeats the native input graph and depends on the stage-2 executable. Make reads these rules only when the saved settings match. An absent rule forces its generation and all later stages to rebuild. The selected root, translators and available build executables remain explicit prerequisites. The independent clean bootstrap and reproduction checks still work without depfiles.
+Python reuses its existing ordered include walk. The optional sidecar adds no language features or commands. The [development build](tooling.md#source-bootstrap) writes `build/stage-1/xllc.d` with Python and `build/stage-2/xllc.d` with the first executable. Both rules track maintained headers and generated assets. Header discovery order can differ. The final compilation reads headers from the stage-2 executable and depends on that executable. Make reads these rules only when the saved settings match. An absent rule forces its generation and all later stages to rebuild. The selected root, translators and available build executables remain explicit prerequisites. The independent clean bootstrap and reproduction checks still work without depfiles.
 
 Stage depfiles only for successful full builds. Protect existing output on failure. Two independent renames cannot commit atomically together. Stage both first, retain the previous dependency file for rollback and publish the primary output last. If rollback fails invalidate the sidecar and force regeneration. Reject colliding output and sidecar paths.
 

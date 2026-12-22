@@ -6,13 +6,13 @@
 &include "../context.xlls"
 &include "../lib/arena.xlls"
 &include "../lib/array.xlls"
-&include "../lib/libc.xlls"
 &include "../lib/str.xlls"
 &include "../source/scanner.xlls"
 &include "../source/span.xlls"
 &include "lexical.xlls"
 &include "module.xlls"
 &include "type.xlls"
+&import <string.h> { @memcpy }
 
 ; Build one immutable lookup table for both named and direct embed operands.
 define internal i1 @literal.requests(&ref %Context ~ctx) {

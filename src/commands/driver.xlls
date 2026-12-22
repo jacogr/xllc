@@ -6,6 +6,7 @@
 &include "forward.xlls"
 &include "machine.xlls"
 &include "../module/prepare.xlls"
+&import <string.h> { @memcpy }
 
 ; Return the final basename component without treating a directory dot as a suffix.
 define private %Str @driver.basename(%Str %path) {

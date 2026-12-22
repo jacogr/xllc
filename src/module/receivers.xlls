@@ -7,7 +7,6 @@
 &include "../diagnostics/diagnostic.xlls"
 &include "../lib/buffer.xlls"
 &include "../lib/arena.xlls"
-&include "../lib/libc.xlls"
 &include "../lib/str.xlls"
 &include "../source/span.xlls"
 &include "emitter.xlls"
@@ -21,6 +20,7 @@
 &include "storage.xlls"
 &include "type.xlls"
 &include "scalar.xlls"
+&import <string.h> { @memcpy }
 
 ; Only a complete managed operand can introduce receiver syntax. A dotted
 ; native name without an argument group still denotes the entire SSA value.

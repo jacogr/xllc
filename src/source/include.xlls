@@ -8,11 +8,12 @@
 &include "../lib/file.xlls"
 &include "../lib/fmt.xlls"
 &include "../lib/index.xlls"
-&include "../lib/libc.xlls"
 &include "../lib/str.xlls"
 &include "scanner.xlls"
 &include "source.xlls"
 &include "span.xlls"
+&import <stdlib.h> { @free, @realpath }
+&import <string.h> { @strlen }
 
 ; Fragments borrow the original source bytes in depth-first expansion order.
 %Fragments = &type { data: ptr(%Span), len: i64, cap: i64 }

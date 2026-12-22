@@ -2,7 +2,6 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "../../src/context.xlls"
-&include "../../src/lib/libc.xlls"
 &include "../../src/lib/str.xlls"
 &include "../../src/module/collect.xlls"
 &include "../../src/module/functions.xlls"
@@ -12,6 +11,7 @@
 &include "../../src/module/typedef.xlls"
 &include "../../src/source/include.xlls"
 &include "../../src/source/span.xlls"
+&import <string.h> { @strlen }
 
 ; Follow both sides of a recursive edge without expanding either field table.
 define private i1 @test.identities(&ref %Module ~module) {

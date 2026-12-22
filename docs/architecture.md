@@ -280,9 +280,9 @@ The [input inventory](inputs.md) introduces shared source and binary ownership. 
 
 ### V1 host selection
 
-All commands and bootstrap generations use `src/xllc.xlls`. Its [OS guards](inputs.md#host-guards) include `src/lib/platform/darwin.xlls` on macOS or `src/lib/platform/linux.xlls` on Linux with glibc before the common entry code. Python selects the platform with `sys.platform`. The chosen implementation defines `System.IsDarwin` for the native loader. Standalone loaders include the same guarded pair. Include-once handling preserves the original platform registration in the full compiler.
+All commands and bootstrap generations use `src/xllc.xlls`. The [OS guards](inputs.md#host-guards) in [platform.xlls](../src/lib/platform.xlls) select `System.IsDarwin` for the native loader. Python selects the platform with `sys.platform`.
 
-Each implementation defines `@system.errno()`, loading an `i32` via `@__error()` on Darwin or `@__errno_location()` on glibc. Capture the error immediately after failure. Keep shared declarations and the constants actually used in `lib/libc.xlls`. On the initial 64-bit hosts these include `ENOENT` (2), `EINTR` (4) and `EACCES` (13). Check ABI assumptions when adding hosts. Use opaque libc streams and keep stream helpers in `lib/file.xlls`.
+Each caller imports the libc declarations and constants it uses with explicit braces. The shared `@system.errno()` wrapper reads the slot returned by `@errno_location()` from [errno.h](../bindings/errno.xlls). Darwin exports `@__error` under that name and glibc exports `@__errno_location`. Capture the error immediately after failure. Stream pointers remain opaque and stream helpers live in `lib/file.xlls`.
 
 ### V1 process execution
 

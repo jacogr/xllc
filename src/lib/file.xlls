@@ -2,8 +2,9 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "buffer.xlls"
-&include "libc.xlls"
 &include "str.xlls"
+&import <stdio.h> { @fopen, @fread, @fwrite, @ferror, @fclose }
+&import <unistd.h> { @write }
 
 ; The caller retains the attempted path for diagnostics on failure.
 &enum File { Ok, InvalidPath, OpenError, ReadError, CloseError, NoSpace, WriteError }

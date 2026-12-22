@@ -7,7 +7,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 The first native milestone is a compiler that can describe its own interfaces. Build it with Stage 1. Run both commands without invoking LLVM at inspection time.
 
-On macOS and Linux with glibc, use `src/xllc.xlls`. Its [guarded includes](inputs.md#host-guards) select the host platform before loading common code.
+On macOS and Linux with glibc, use `src/xllc.xlls`. Its [OS guards](inputs.md#host-guards) select the host platform before loading common code.
 
 ```sh
 make
@@ -27,7 +27,7 @@ Create files as their responsibilities appear. Small related routines can share 
 src/
   xllc.xlls          entry point, invocation lifetime and dispatch
   cli.xlls           arguments, options, help and version
-  lib/               libc.xlls, str.xlls, arena.xlls, array.xlls, index.xlls, buffer.xlls, file.xlls, fmt.xlls, json.xlls
+  lib/               platform.xlls, str.xlls, arena.xlls, array.xlls, index.xlls, buffer.xlls, file.xlls, fmt.xlls, json.xlls
   source/            source.xlls, span.xlls, scanner.xlls, include.xlls
   diagnostics/       diagnostic.xlls, text.xlls, json.xlls
   module/            module.xlls, type.xlls, typedef.xlls, functions.xlls, collect.xlls, resolve.xlls

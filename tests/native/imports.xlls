@@ -2,6 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "../../src/module/prepare.xlls"
+&import <string.h> { @strlen }
 
 ; Verify pass-one provenance without exposing an inspection schema before C4a.
 define private i1 @probe.imports(&ref %Context ~ctx, %Str %path) {

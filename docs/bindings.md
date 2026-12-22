@@ -7,11 +7,11 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 The [C track](native-plan.md#external-bindings) lets a source file name external functions through a local namespace. Each declaration keeps the actual LLVM symbol. An import makes the interface available, a qualified use selects a declaration, and the final link supplies its implementation.
 
-See the [embedded bindings plan](bindings-plan.md) for the remaining compiler adoption and distribution steps.
+See the [embedded bindings plan](bindings-plan.md) for the compiler adoption and remaining distribution steps.
 
 ## Installed libc bindings
 
-The [maintained disk bindings](../bindings) cover the compiler's libc and POSIX dependencies plus the original disk functions. Each header has one self-contained source. The [bootstrap declarations](../src/lib/libc.xlls) remain separate until compiler adoption. Building the compiler needs neither installed bindings nor system header parsing.
+The [maintained disk bindings](../bindings) cover the compiler's libc and POSIX dependencies plus the original disk functions. Each header has one self-contained source. The bootstrap and native compiler share these declarations through explicit brace imports. Building the compiler needs neither installed bindings nor system header parsing.
 
 | Header | Functions exposed to callers |
 |---|---|
@@ -65,7 +65,7 @@ An unknown builtin key produces `unknown_header`. When a header exists but a nam
 
 Run `make test TEST=native_embedded_bindings` for cache, activation, source ranges, reports and depfiles. Run `make test TEST=native_installed_bindings` to stage the distribution, move only the executable and link a consumer outside the checkout.
 
-Run `make test TEST=native_c_bindings` with a matched LLVM toolchain. The test compares both hosts' physical declarations with the compiler and original disk surface. It checks declaration locations and links all active functions on the current host. The [host probe](../tests/native/c_bindings.xlls) checks allocation, errno, monotonic time and variadic conversions before printing `42`.
+Run `make test TEST=native_c_bindings` with a matched LLVM toolchain. The test compares both hosts' physical declarations with the audited C9 signatures. It checks declaration locations and links all active functions on the current host. The [host probe](../tests/native/c_bindings.xlls) checks allocation, errno, monotonic time and variadic conversions before printing `42`.
 
 ## Testing disk catalogues
 
@@ -247,6 +247,6 @@ Both executables retain the disk loader. The 32 B and 64 B increases reflect fin
 
 The [adoption plan](bindings-plan.md) supersedes these initial restrictions in stages.
 
-Keep the bootstrap on ordinary includes such as [libc.xlls](../src/lib/libc.xlls). No Python import parser, new language dependency or previous compiler binary. Use isolated catalogues and fixtures until adoption is justified. Keep shipped declarations limited to maintained target ABIs. The first implementation covers external functions, including pointer arguments, returns and native variadics.
+The pilot used ordinary includes. The compiler now uses explicit brace imports from the maintained headers. The [bootstrap](bootstrap.md) resolves these from the checkout without a previous compiler binary.
 
 Defer external globals, qualified type and constant imports, layout-sensitive records, implementation-module exports and automatic renaming of local definitions. A later separate Clang-based generator could translate vendor headers into reviewable .ll declarations plus .xlls mappings for a chosen target, include path and defines. Check ABI lowering and unsupported macros, inline functions and layouts explicitly. Use a C wrapper when necessary. Generating bindings and parsing arbitrary C headers are outside the initial compiler track.

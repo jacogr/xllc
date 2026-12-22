@@ -3,7 +3,7 @@
 
 &include "owner_relocation.xlls"
 &include "../../src/lib/array.xlls"
-&import "../../src/lib/libc.xlls" { @realloc, @free }
+&import <stdlib.h> { @realloc, @free }
 
 ; Only [0, len) owns values. Growth invalidates every borrowed element address.
 &generic T

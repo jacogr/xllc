@@ -4,7 +4,6 @@
 &include "../lib/arena.xlls"
 &include "../lib/array.xlls"
 &include "../lib/index.xlls"
-&include "../lib/libc.xlls"
 &include "../lib/str.xlls"
 &include "../source/source.xlls"
 &include "functions.xlls"
@@ -12,6 +11,8 @@
 &include "lexical.xlls"
 &include "typedef.xlls"
 &include "usage.xlls"
+&import <stdlib.h> { @free }
+&import <string.h> { @memcpy }
 
 ; IDs, not pointers into the growable declaration array, link stable records.
 ; Count bounds the statistics table and is never stored as a declaration kind.
