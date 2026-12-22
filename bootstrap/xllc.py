@@ -1894,22 +1894,69 @@ def embed_bytes(source, parent, dependencies):
 	return _embed.sub(replace, source) if b"&embed" in source else source
 
 
-# Match complete local spellings without assigning meaning to the selected names.
+# Match complete selection tokens before retaining any global spellings.
 _selection = re.compile(rb'[@%](?:"[^"]*"|[-a-zA-Z_.$][-\w.$]*|[0-9]+)|&[A-Z]\w*(?:::[A-Z]\w*|(?:\.[A-Z]\w*)*)')
 
 
+# A header key is a portable relative path, independent of the host filesystem.
+_header = re.compile(rb'(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.h')
+
+
 def import_file(source, first, last, path):
-	"""Accept only a quoted relative file followed by one balanced selection list."""
-	match = re.fullmatch(rb'&import[ \t]+"([^"\r\n\x00]+)"[ \t]+', source[first.start:last.start])
+	"""Resolve a brace import and retain selected globals for header substitution."""
+	match = re.fullmatch(rb'&import[ \t]+(?:"([^"\r\n\x00]+)"|<([^>]+)>)[ \t]+', source[first.start:last.start])
 	if not match or source[last.start:last.start + 1] != b"{":
-		# Namespace registrations and shipped headers require the native loader.
-		raise ValueError(f"{path}: expected a file import with explicit braces at byte {first.start}")
+		# Namespace imports remain outside the bootstrap subset.
+		raise ValueError(f"{path}: expected an import with explicit braces at byte {first.start}")
+	names = []
 	for entry in spans(source, last.start + 1, last.stop - 1, b","):
-		# Validate syntax before discarding the list, including enum member separators.
-		if not _selection.fullmatch(source[entry]):
+		# Validate syntax even for names that require no rewriting.
+		name = source[entry]
+		if not _selection.fullmatch(name):
 			# A rename or wildcard must never silently become include-once composition.
 			raise ValueError(f"{path}: invalid import selection at byte {entry.start}")
-	return match[1]
+		if name.startswith(b"@"):
+			# Only global symbols can have a physical provider name.
+			names.append(name)
+	if match[1] is not None:
+		# Quoted sources retain ordinary relative include-once composition.
+		child = match[1].decode("utf-8")
+		if os.path.isabs(child):
+			# Joining an absolute child would discard the containing directory.
+			raise ValueError(f"{path}: expected relative import path: {child}")
+		return os.path.join(path.parent, child), ()
+	key = match[2]
+	if not _header.fullmatch(key):
+		# Validate every component before constructing or opening a path.
+		raise ValueError(f"{path}: invalid header key at byte {first.start}")
+	bindings = Path(__file__).resolve().parent.parent / "bindings"
+	return os.path.join(bindings, key[:-2].decode("ascii") + ".xlls"), names
+
+
+def export_name(source, first, last, path, exports):
+	"""Collect an active physical-to-public mapping without changing its declaration."""
+	parts = [source[part] for part in pieces(source, first.stop, last.stop)]
+	if (len(parts) != 3 or parts[1] != b"as" or not parts[0].startswith(b"@")
+			or not _selection.fullmatch(parts[0]) or not re.fullmatch(rb"@[a-zA-Z_]\w*", parts[2])):
+		# Only the controlled global export syntax is supported.
+		raise ValueError(f"{path}: invalid export at byte {first.start}")
+	physical, _, public = parts
+	if exports.setdefault(public, physical) != physical:
+		# One active public name must have a single physical spelling.
+		raise ValueError(f"{path}: conflicting export for {public!r}")
+
+
+def apply_exports(text, aliases):
+	"""Rewrite whole selected global tokens once, preserving sibling source boundaries."""
+	if not aliases:
+		# Most files require no second token scan.
+		return text
+
+	def replace(match):
+		"""The shared scanner keeps quoted strings and comments opaque."""
+		return aliases.get(match[0], match[0])
+
+	return _atom.sub(replace, text)
 
 
 # Only horizontal whitespace may separate a selector from its operand.
@@ -1948,9 +1995,9 @@ def selected_ranges(source, path, host, start=0, end=None, depth=0):
 	yield cursor, end
 
 
-def read_module(root, dependencies=None):
-	"""Splice includes and explicit file imports into one buffer before indexing."""
-	seen = set()
+def read_module(root, dependencies=None, *, host=sys.platform):
+	"""Compose each file once and defer local substitutions until all imports are known."""
+	seen = {}
 	output = []
 
 	def visit(requested):
@@ -1961,37 +2008,45 @@ def read_module(root, dependencies=None):
 			remember(dependencies, requested, str(path), not seen)
 		if path in seen:
 			# Marking before descent makes cycles equivalent to duplicate imports.
-			return
-		seen.add(path)
+			return seen[path]
+		exports = seen[path] = {}
+		aliases = {}
 		source = path.read_bytes()
-		if b"&include" not in source and b"&cfg" not in source and b"&import" not in source:
+		if b"&include" not in source and b"&cfg" not in source and b"&import" not in source and b"&export" not in source:
 			# Ordinary modules need no extra scanner pass.
-			output.append(embed_bytes(source, path, dependencies))
-			return
-		ranges = selected_ranges(source, path, sys.platform) if b"&cfg" in source else [(0, len(source))]
+			output.append((embed_bytes(source, path, dependencies), aliases))
+			return exports
+		ranges = selected_ranges(source, path, host) if b"&cfg" in source else [(0, len(source))]
 		for start, end in ranges:
 			# Only selected bytes can contribute paths or symbols.
-			expand(source, path, start, end)
+			expand(source, path, start, end, aliases, exports)
+		return exports
 
-	def expand(source, path, start, end):
+	def expand(source, path, start, end, aliases, exports):
 		"""Process a contiguous module range with absolute directive offsets."""
 		cursor = start
 		for first, last in boundaries(source, start, end, b"\n"):
 			# Balanced function bodies, comments and quoted text stay opaque.
-			if source[first] not in (b"&include", b"&cfg", b"&import"):
+			if source[first] not in (b"&include", b"&cfg", b"&import", b"&export"):
 				# Keep unrelated module text in the gap before the next directive.
+				continue
+			output.append((embed_bytes(source[cursor:first.start], path, dependencies), aliases))
+			cursor = last.stop
+			if source[first] == b"&export":
+				# Consume the directive, leaving the physical declaration unchanged.
+				export_name(source, first, last, path, exports)
 				continue
 			line = source[first.start:last.stop]
 			active = True
 			if source[first] == b"&cfg":
 				# Block selection already checked this inline selector and host.
 				guard = _guard.match(line)
-				active = guard[1].decode() == sys.platform
+				active = guard[1].decode() == host
 				line = line[guard.end():]
 			directive = "import" if source[first] == b"&import" else "include"
 			if directive == "import":
-				# Empty braces and selective lists both compose the entire file.
-				child = import_file(source, first, last, path).decode("utf-8")
+				# Keep selections local even if a sibling visited this header first.
+				requested, names = import_file(source, first, last, path)
 			else:
 				# The entire include must fit on one physical line.
 				match = re.fullmatch(rb'&include[ \t]*"([^"\r\n\x00]+)"', line)
@@ -1999,23 +2054,28 @@ def read_module(root, dependencies=None):
 					# Reject trailing text instead of silently consuming it.
 					raise ValueError(f"{path}: invalid include at byte {first.start}")
 				child = match[1].decode("utf-8")
-			if os.path.isabs(child):
-				# Dependencies are relative to the file containing this directive.
-				raise ValueError(f"{path}: expected relative {directive} path: {child}")
-			output.append(embed_bytes(source[cursor:first.start], path, dependencies))
+				if os.path.isabs(child):
+					# Includes remain relative to the containing file.
+					raise ValueError(f"{path}: expected relative include path: {child}")
+				requested, names = os.path.join(path.parent, child), ()
 			if active:
 				# Inactive paths never reach resolution or the visited set.
 				try:
-					visit(os.path.join(path.parent, child))
+					provider = visit(requested)
 				except OSError as error:
 					# Attribute the first unreadable dependency to its parent directive.
 					raise ValueError(f"{path}: {directive} at byte {first.start}: {error}") from error
-			# Retain the directive's newline even if the child ends in a comment.
-			cursor = last.stop
-		output.append(embed_bytes(source[cursor:end], path, dependencies))
+				for name in names:
+					# Unmapped selections already use their physical spelling.
+					physical = provider.get(name, name)
+					if aliases.setdefault(name, physical) != physical:
+						# Two headers cannot give one caller contradictory rewrites.
+						raise ValueError(f"{path}: conflicting imports for {name!r}")
+		# Retain the directive's newline even if the child ends in a comment.
+		output.append((embed_bytes(source[cursor:end], path, dependencies), aliases))
 
 	visit(os.fspath(root))
-	return b"".join(output)
+	return b"".join(apply_exports(text, aliases) for text, aliases in output)
 
 
 def remember(paths, requested, canonical, root):

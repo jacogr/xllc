@@ -24,11 +24,15 @@ In aggregate initializers, mark closed managed types explicitly with `&type(%Ali
 
 The [G track](implementation.md#extension-plan-for-review) starts with recursive types and generic layouts. G4 and G6 reviews retained the pilots. The [G9 decision](https://github.com/jacogr/xllc/issues/107#issuecomment-7891971349) retains G1–G9. [F0](inputs.md#host-guards) adds only OS-guarded includes for the shared compiler root. The [optional Make depfile](inputs.md#reports-and-make) reuses the Python include walk and adds no language features. Keep B1–B11 as the baseline for live sources until each [adoption gate](native-plan.md#compiler-adoption-r) passes. Python may keep its own scratch storage until exit.
 
-## Controlled file imports
+## Controlled imports
 
-Python accepts quoted file imports with explicit selections or empty braces. For example, `&import "lexer.xlls" { %Token, &Token::Identifier, @token.read }` and `&import "helpers.xlls" {}` both compose the entire file. The bootstrap checks the list syntax and discards the selections. Includes and imports share one depth-first walk, canonical visited set and dependency list. A repeated request or cycle emits no second copy.
+Python accepts quoted file imports with explicit selections or empty braces. For example, `&import "lexer.xlls" { %Token, &Token::Identifier, @token.read }` and `&import "helpers.xlls" {}` both compose the entire file. For quoted files the bootstrap checks the list syntax and discards the selections. Includes and imports share one depth-first walk, canonical visited set and dependency list. A repeated request or cycle emits no second copy.
 
-The translator consumes one leading `private` or `internal` on managed `&type`, `&alias`, `&const` and `&enum` declarations. Native LLVM linkage stays intact. The bootstrap does not enforce visibility, resolve names through selections, expand traits or load namespace and header catalogues. Keep compiler sources within the [shared subset](modules.md#bootstrap-and-boundaries).
+Header imports also require explicit braces. For example, `&import <sys/wait.h> { @waitpid }` selects from `bindings/sys/wait.xlls` relative to the checkout containing `bootstrap/xllc.py`. Each slash-separated component uses ASCII letters, digits, underscores or hyphens, with a final `.h` suffix. Selection uses the same canonical visit and dependency records as file imports.
+
+An active `&export @physical as @logical` in a header maps selected `@logical` tokens in the importing file to `@physical`. This includes earlier uses, raw LLVM calls, global addresses and function pointers. The declaration keeps its physical spelling. Siblings have independent selections. See the [isolated two-host fixture](../tests/fixtures/bootstrap/headers/main.xlls).
+
+The translator consumes one leading `private` or `internal` on managed `&type`, `&alias`, `&const` and `&enum` declarations. Native LLVM linkage stays intact. Visibility enforcement, namespace lookup, declaration activation, ABI coalescing and traits remain outside this subset. Keep compiler sources within the [shared subset](modules.md#bootstrap-and-boundaries).
 
 ## G10 fallible results
 
@@ -68,7 +72,7 @@ Run `make test TEST=native_conditional_defer` to compare the observable output o
 ## Keep the implementation small
 
 - Start with one `bootstrap/xllc.py` using only the Python standard library. Use ordinary dictionaries, string or byte slices and integer offsets. No framework, package hierarchy, full token stream or instruction AST.
-- Expand [`&include`](language.md#source-inclusion) and [file imports](#controlled-file-imports) into a single byte buffer before indexing. Resolve paths with `Path.resolve()` and mark each before recursion. Report unreadable files directly. Leave include-chain tracking to Stage 2.
+- Expand [`&include`](language.md#source-inclusion) and [brace imports](#controlled-imports) into a single byte buffer before indexing. Resolve paths with `Path.resolve()` and mark each before recursion. Report unreadable files directly. Leave include-chain tracking to Stage 2.
 - After inclusion, collect module-level [constants and enums](language.md#compile-time-constants) into one literal table. Remove their declarations while retaining line breaks. Substitute whole tokens at all depths before ordinary indexing. Shield comments and quoted text. Reuse the character decoder. Keep diagnostics short and avoid changes to individual instruction handlers.
 - Index declarations in source order. Retain half-open source, header and body spans so pass 2 can reuse parsed interfaces, copy raw gaps and expand bodies. Ignore braces inside comments and quotes. See [scanner and passes](architecture.md#shared-scanner).
 - Keep type text and the few operations required for erasure, element access and field lookup. The call table can keep lowered argument types and the source return annotation. Retain parameter modes in the definition for entry bindings. Skip general type equality, pointer compatibility checking and instruction result inference.
@@ -80,7 +84,7 @@ Run `make test TEST=native_conditional_defer` to compare the observable output o
 
 | Area | Bootstrap source can rely on |
 |---|---|
-| Structure | One UTF-8 `.xlls` root with module-level includes and explicit file imports, balanced logical statements and predictable headers. Use managed multiline lists and trailing commas according to the spec |
+| Structure | One UTF-8 `.xlls` root with module-level includes and explicit file or header imports, balanced logical statements and predictable headers. Use managed multiline lists and trailing commas according to the spec |
 | Types and signatures | Named `&type` fields, annotated pointers, fixed arrays, unbounded reference views, SSA and mutable parameters, and `&ref` |
 | Storage | Explicit declarations, assignments, snapshots, addresses, indexing, dereferencing and member access. Use `~obj/field` for storage and `%obj/field` for typed SSA values. Give native instruction results an explicit annotation when needed. Use `[]` before selecting a pointee field |
 | Computation | Ordinary value-producing LLVM instructions, extended operands and nested materialization. No need for arithmetic opcode tables |

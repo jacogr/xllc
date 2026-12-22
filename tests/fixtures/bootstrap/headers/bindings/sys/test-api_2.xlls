@@ -1,0 +1,17 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Only the selected host supplies the logical accessor.
+&cfg(os = "darwin") {
+	&export @darwin.read as @read
+	declare i32 @darwin.read()
+}
+&cfg(os = "linux") {
+	declare i32 @linux.read()
+	&export @linux.read as @read
+}
+
+&const Answer = 42
+declare i32 @ordinary()
+declare i32 @physical.other()
+&export @physical.other as @other
