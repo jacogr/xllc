@@ -472,6 +472,14 @@ def check_binding_annotations(functions):
 		# The second string is read-only. Only strxfrm returns a length instead of an alias.
 		protected[name] = (2,)
 		writable[name] = (1,) if name == "strxfrm" else (0, 1)
+	for name in ("strtol", "strtoll"):
+		# The writable end slot receives a protected alias into the input.
+		protected[name] = (1,)
+		writable[name] = (2,)
+		slot = functions[name]["parameters"][1]["type"]
+		if slot.get("element", {}).get("spelling") != "ptr(&const i8)":
+			# An opaque or writable inner pointer would lose the input protection.
+			sys.exit(f"native_c_bindings: changed end pointer for {name}")
 	for readonly, contracts in ((True, protected), (False, writable)):
 		# LLVM erases the permission and whether the argument is a value or reference.
 		for name, slots in contracts.items():

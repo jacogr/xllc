@@ -455,6 +455,9 @@ def suggestions(report, types, addresses, expected, declarations):
 		if name in ("memchr", "strchr", "strpbrk", "strrchr", "strstr", "index", "rindex"):
 			# These functions can expose a writable alias into read-only input.
 			reasons.append("result may alias protected input")
+		if name in ("strtol", "strtoll"):
+			# C char ** hides the read-only origin of the stored end pointer.
+			reasons.append("end pointer may alias protected input")
 		if not bound and symbol in declarations:
 			# An export can hide the public name while the physical declaration remains occupied.
 			reasons.append("physical declaration already exported under another name")
