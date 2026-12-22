@@ -13,15 +13,12 @@ AUDIT = runpy.run_path(str(Path(__file__).with_name("bindings-audit.py")))
 # C11 7.22.1 and 7.22.3 exclude inttypes.h, POSIX and multibyte conversions.
 ALLOCATIONS = "aligned_alloc calloc free malloc realloc".split()
 NUMBERS = "atof atoi atol atoll strtod strtof strtold strtol strtoll strtoul strtoull".split()
-# C11 7.4 addresses only. Exclude macro expansions, wide characters and locale extensions.
-CHARACTERS = """isalnum isalpha isblank iscntrl isdigit isgraph islower isprint
-	ispunct isspace isupper isxdigit tolower toupper""".split()
 SAMPLES = {
 	"strings": ("string.h", AUDIT["PILOTS"]["string.h"]),
 	"streams": ("stdio.h", AUDIT["PILOTS"]["stdio.h"]),
 	"callbacks": ("stdlib.h", AUDIT["PILOTS"]["stdlib.h"]),
 	"allocation-conversion": ("stdlib.h", ALLOCATIONS + NUMBERS),
-	"characters": ("ctype.h", CHARACTERS),
+	"characters": ("ctype.h", AUDIT["PILOTS"]["ctype.h"]),
 }
 
 
@@ -30,11 +27,8 @@ def measure(clang):
 	work = AUDIT["WORK"]
 	work.mkdir(parents=True, exist_ok=True)
 	for sample, (header, names) in SAMPLES.items():
-		# Only ctype.h lacks a maintained header at the measurement revision.
+		# Read the current declarations for the frozen sample.
 		path = AUDIT["ROOT"] / "bindings" / Path(header).with_suffix(".xlls")
-		if header == "ctype.h" and not path.exists():
-			# No source declarations or skips can contribute to this baseline.
-			path = None
 		report = AUDIT["audit"](clang, path, suggest=True, header=header, sample=(sample, names))
 		(work / f"{sample}.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
 		rows = report["suggestions"]

@@ -55,11 +55,23 @@ At the first verified difference between the two Linux architectures, pause only
 
 The [three-host measurement](binding-suggestions.md#results-at-2a15149) supports small, independently reviewed additions to [#452](https://github.com/jacogr/xllc/issues/452). Keep the existing implementation checks for each batch.
 
-- Start with B3's 14 callable `ctype.h` functions. Check EOF and the unsigned character domain. Review wide characters separately.
+- B3 covers the [narrow character functions](#b3-narrow-characters). Review wide characters separately.
 - Split B1's five common string drafts from writable aliases and `restrict` contracts. Check the lifetime of `strerror` results. Review existing pointer annotations separately.
 - Take B4's six stream drafts together with their `%FILE` identity checks. Leave buffer contracts and formatted I/O for separate review.
 - For B2, review the three simple integer conversions separately from end pointers and signedness. Obtain Darwin ABI evidence for `aligned_alloc` before adoption. Keep floating conversions and `inttypes.h` separate.
 - Review `qsort` with element relocation and comparator requirements. Resolve `bsearch` result access independently. Neither callback belongs in the B2 conversion counts.
+
+## B3 narrow characters
+
+The [C11 7.4 catalogue](../bindings/ctype.xlls) uses the public function addresses. Taking each address with `&name` bypasses function-like macros. Every reviewed name had a callable symbol with C `int` input and result, so the narrow inventory has no macro-only omissions or redirects.
+
+| S6 native evidence at `2a15149` | Compiler and headers | Result |
+|---|---|---|
+| [Darwin arm64](https://github.com/jacogr/xllc/actions/runs/51141960689/job/157939964081) | Clang 20.1.8, macOS SDK 26.5 | All narrow declarations matched |
+| [Linux arm64](https://github.com/jacogr/xllc/actions/runs/51141960689/job/157939963925) | Clang 21.1.8, glibc 2.43 | All narrow declarations matched |
+| [Linux x86-64](https://github.com/jacogr/xllc/actions/runs/51141960689/job/157939963645) | Clang 21.1.8, glibc 2.43 | All narrow declarations matched |
+
+The [S6 counts](binding-suggestions.md#results-at-2a15149) describe proposals before adoption. Run `python3 tools/bindings-audit.py --header ctype.h --clang "$LLVM_BIN/clang"` to check the maintained header. The native binding test links every address and checks an import in the startup C locale. Wide types and locale-specific extensions are outside this narrow inventory.
 
 ## Development audit
 

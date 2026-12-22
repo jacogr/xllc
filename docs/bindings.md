@@ -15,6 +15,7 @@ The [maintained disk bindings](../bindings) cover the compiler's libc and POSIX 
 
 | Header | Functions exposed to callers |
 |---|---|
+| [ctype.h](../bindings/ctype.xlls) | C11 narrow character predicates and case conversions |
 | [stdlib.h](../bindings/stdlib.xlls) | malloc, calloc, realloc, free, exit, getenv, realpath, mkstemp, mkdtemp |
 | [string.h](../bindings/string.xlls) | memcpy, memmove, memset, memcmp, memchr, strlen, strcmp |
 | [stdio.h](../bindings/stdio.xlls) | printf, puts, dprintf, fopen, fread, fwrite, ferror, fclose, tmpfile, fileno, fseek, fflush, rename, sscanf |
@@ -25,6 +26,8 @@ The [maintained disk bindings](../bindings) cover the compiler's libc and POSIX 
 | [time.h](../bindings/time.xlls) | clock_gettime |
 | [errno.h](../bindings/errno.xlls) | errno_location |
 | [mach-o/dyld.h](../bindings/mach-o/dyld.xlls) | _NSGetExecutablePath on Darwin |
+
+For `<ctype.h>`, pass EOF or an unsigned byte promoted to C `int`. Use `zext i8 %byte to i32` for a byte loaded from storage. Test classification results against zero because the implementation can return a mask. The [import example](../tests/native/c_bindings.xlls) uses the callable symbols even when the SDK also provides function-like macros.
 
 Use `memmove` when the source and destination may overlap. The original `memcpy` signature is unchanged and requires non-overlapping ranges. Source qualifiers do not enforce C `restrict` or emit LLVM `noalias`. Both copy functions and `memset` return the writable destination. A non-null `memchr` result points into the input and retains read-only access, even when the caller supplied mutable storage. Lengths count bytes and include embedded zeros.
 
@@ -70,7 +73,7 @@ An unknown builtin key produces `unknown_header`. When a header exists but a nam
 
 Run `make test TEST=native_embedded_bindings` for cache, activation, source ranges, reports and depfiles. Run `make test TEST=native_installed_bindings` to stage the executable and link a consumer outside the checkout with both embedded and explicit disk bindings. The test also checks invalid and incomplete overrides.
 
-Run `make test TEST=native_c_bindings` with a matched LLVM toolchain. The test compares both hosts' physical declarations with the audited C9 signatures. It checks declaration locations and links all active functions on the current host. The [host probe](../tests/native/c_bindings.xlls) checks a temporary stream round trip, allocation, errno, monotonic time and variadic conversions before printing `42`.
+Run `make test TEST=native_c_bindings` with a matched LLVM toolchain. The test compares reviewed symbols and signatures with the host C headers, checks declaration locations and links all active functions. The [host probe](../tests/native/c_bindings.xlls) exercises character imports, memory operations, errno and variadic conversions before printing `42`.
 
 ## Testing disk catalogues
 

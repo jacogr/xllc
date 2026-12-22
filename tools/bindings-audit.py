@@ -718,8 +718,7 @@ def audit(clang, path, *, suggest=False, header="string.h", sample=None):
 	names = PILOTS[header] if sample is None else sample[1]
 	types, declarations = ({}, {}) if suggest else (None, None)
 	host, visible, addresses, native = probe(clang, types=types, header_name=header, names=names)
-	# A reviewed sample may precede the first maintained binding for a header.
-	public, skips, ir = ({}, {}, "") if path is None else binding(path, declarations=declarations)
+	public, skips, ir = binding(path, declarations=declarations)
 	extended = header != "string.h"
 	expected, actual = signatures(native, extended=extended), signatures(ir, extended=extended)
 	bound, skipped, missing = {}, {}, []
@@ -747,7 +746,8 @@ def audit(clang, path, *, suggest=False, header="string.h", sample=None):
 			# Unimplemented work remains missing.
 			missing.append(name)
 	inventory = runpy.run_path(str(ROOT / "tools/bindings.py"))["inventory"]
-	scope = sample[0] if sample is not None else {"stdio.h": "ISO C11 7.21 stream sample", "stdlib.h": "ISO C11 7.22.5 searching and sorting",
+	scope = sample[0] if sample is not None else {"ctype.h": "ISO C11 7.4 functions",
+		"stdio.h": "ISO C11 7.21 stream sample", "stdlib.h": "ISO C11 7.22.5 searching and sorting",
 		"string.h": "ISO C11 7.24 functions"}[header]
 	report = dict(header=header, scope=scope, host=host, bound=bound,
 		unreviewed_headers=sorted(set(inventory(ROOT / "bindings")) - {header}),
