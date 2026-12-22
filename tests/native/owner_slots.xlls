@@ -4,6 +4,7 @@
 &include "owner_slots_library.xlls"
 &include "owned_array.xlls"
 &include "owned_clone.xlls"
+&include "owner_identity.xlls"
 
 ; Preparation of a destination index has its own independent transfer.
 define internal i64 @consume(&own %Resource ~r) {
@@ -168,5 +169,7 @@ define i32 @main() {
 	&if !%nested { &ret 15 }
 	; The original dies last, with all four source blocks released.
 	&if !@balanced(987654321) { &ret 16 }
+	; Verify identity independently of equal payloads and reused addresses.
+	&if !@identity.check() { &ret 17 }
 	&ret 42
 }

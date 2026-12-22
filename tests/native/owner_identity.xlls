@@ -1,0 +1,134 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "owned_clone_library.xlls"
+
+; Exercise the oracle itself without allocating or freeing any real block.
+define internal i1 @ledger.controls() {
+	~test: %Ledger
+	~slot: i32 = 0
+	@ledger.start(&~test)
+	; A release before any acquisition is unknown.
+	&if @ledger.release(&~test, 1, null) { &ret false }
+	; A rejected event invalidates even an otherwise empty ledger.
+	&try ~test/invalid
+	@ledger.start(&~test)
+	%first = @ledger.issue(&~test, &~slot)
+	; A missing release must leave the ledger nonempty.
+	&if @ledger.check(&~test, 1, 0, 0) { &ret false }
+	; An outstanding ID remains valid until its first release.
+	&try @ledger.check(&~test, 1, 2, 0)
+	; Complete the first lifetime before reusing its address.
+	&try @ledger.release(&~test, %first, &~slot)
+	%second = @ledger.issue(&~test, &~slot)
+	; Two release attempts for two acquisitions still leave the second ID live.
+	&if @ledger.release(&~test, %first, &~slot) { &ret false }
+	; The repeated release must not clear the newer generation.
+	&try icmp eq i64 ~test/live, 4
+	; Compensating counts cannot hide the duplicate.
+	&try ~test/invalid
+	; A valid later release cannot clear the earlier violation.
+	&try @ledger.release(&~test, %second, &~slot)
+	; Both releases now balance but the ledger must still fail.
+	&if @ledger.check(&~test, 2, 0, 2) { &ret false }
+	@ledger.start(&~test)
+	; Fill every usable slot before attempting one additional acquisition.
+	&while icmp ult i64 ~test/issued, 63 {
+		; Every in-range ID must be available.
+		&try icmp ne i64 &(@ledger.issue(&~test, null)), 0
+	}
+	; Overflow must fail before wrapping or touching slot 64.
+	&try icmp eq i64 &(@ledger.issue(&~test, null)), 0
+	&ret ~test/invalid
+}
+
+; All four equal payloads must retain distinct identities through relocation and reuse.
+define internal !void @identity.exercise() {
+	&own ~row: %Row = zeroinitializer
+	~first = @create(7)
+	~moved = &move ~first
+	; A move changes the binding but does not acquire a second resource.
+	&try icmp eq i32 ~moved/id, 1
+	; Clone the same value into a new lifetime.
+	~clone = &try @clone_resource(&~moved, 0)
+	; Payload equality cannot substitute for a fresh acquisition.
+	&try icmp eq i32 ~moved/digit, ~clone/digit
+	; The second live identity must belong to the clone.
+	&try icmp eq i32 ~clone/id, 2
+	; Both owners are still in caller storage.
+	&try @ledger.check(@owners, 2, 6, 0)
+	; Commit the original first.
+	&try ~row.append(&move ~moved)
+	; Fill the initial backing block with the clone.
+	&try ~row.append(&move ~clone)
+	; The first allocation must still be live.
+	&try @ledger.check(@blocks, 1, 2, 0)
+	~third = @create(7)
+	; Force growth and retirement of the first allocation.
+	&try ~row.append(&move ~third)
+	; No logical resource should die during relocation.
+	&try @ledger.check(@owners, 3, 14, 0)
+	; Only the replacement block should survive growth.
+	&try @ledger.check(@blocks, 2, 4, 1)
+	; The relocated original keeps its ID.
+	&try icmp eq i32 ~row/data[0]/id, 1
+	; The clone must remain distinct after the copy.
+	&try icmp eq i32 ~row/data[1]/id, 2
+	; Extraction transfers the third ID until the arm ends.
+	&if ~taken = ~row.pop() {
+		; A returned owner remains live.
+		&try icmp eq i32 ~taken/id, 3
+		; None of the three identities may have been destroyed yet.
+		&try @ledger.check(@owners, 3, 14, 0)
+	} &else {
+		; The third slot was committed before extraction.
+		&fail
+	}
+	; The extracted owner has now been released.
+	&try @ledger.check(@owners, 3, 6, 1)
+	~fourth = @create(7)
+	; Reuse the same slot with a fresh ID without growing the block.
+	&try ~row.append(&move ~fourth)
+	; Stale bytes in the dead slot cannot stand in for the new lifetime.
+	&try icmp eq i32 ~row/data[2]/id, 4
+	; Remove the original and shift the remaining equal-valued pair.
+	&if ~original = ~row.remove(0) {
+		; Extraction preserves the first ID.
+		&try icmp eq i32 ~original/id, 1
+	} &else {
+		; The first element must be present.
+		&fail
+	}
+	; IDs two and four survive until reverse prefix cleanup.
+	&try @ledger.check(@owners, 4, 20, 2)
+	&ret
+}
+
+; Require the independent release orders as well as the original digit trace.
+define internal i1 @identity.check() {
+	; Verify the detection controls before trusting the positive case.
+	&try @ledger.controls()
+	@ledger.start(@owners)
+	@ledger.start(@blocks)
+	; Scope exit completes reverse destruction before inspecting either ledger.
+	%ok = call i1 @identity.exercise()
+	; A failed invariant cannot be masked by the final cleanup.
+	&try %ok
+	; All four equal-valued acquisitions have ended.
+	&try @ledger.check(@owners, 4, 0, 4)
+	; Pop released the third owner first.
+	&try @ledger.event(@owners, 0, 3)
+	; Index removal then released the original.
+	&try @ledger.event(@owners, 1, 1)
+	; Reverse cleanup begins with the reused slot.
+	&try @ledger.event(@owners, 2, 4)
+	; The clone is the last live element.
+	&try @ledger.event(@owners, 3, 2)
+	; Growth and final destruction each retire one block.
+	&try @ledger.check(@blocks, 2, 0, 2)
+	; The first backing block dies at growth.
+	&try @ledger.event(@blocks, 0, 1)
+	; The final descriptor owns the second block.
+	&try @ledger.event(@blocks, 1, 2)
+	&ret @expect(7777)
+}
