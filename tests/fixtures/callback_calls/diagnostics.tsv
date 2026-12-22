@@ -11,3 +11,6 @@ native	invalid_callback	%fn
 void	void_value	~fn()
 protected	invalid_reference_argument	~n
 standalone-types	unexpected_type_arguments	<i32>
+field-data	invalid_callback	%item/value
+index-opaque	invalid_callback	%items[0]
+path-types	unexpected_type_arguments	<i32>

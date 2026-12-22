@@ -1,0 +1,64 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Handler = &alias ptr(i32 (i32))
+%Event = &type { handle: %Handler }
+%Table = &type { initial: %Event, events: [2 x %Event] }
+@order = internal global i32 0
+
+; Dots in the index expression belong to its own call.
+define internal i64 @next.index() {
+	%n = load i32, ptr @order
+	%next = add i32 %n, 1
+	store i32 %next, ptr @order
+	&ret 1
+}
+
+; Mutating the selected field must not redirect a call already in progress.
+define internal i32 @create_event(&ref %Handler ~slot) {
+	~slot = @replacement
+	%n = load i32, ptr @order
+	%next = mul i32 %n, 10
+	store i32 %next, ptr @order
+	&ret 40
+}
+
+; A second read of the slot changes the answer.
+define internal i32 @replacement(i32 %n) {
+	&ret 0
+}
+
+; The original target adds one to the event.
+define internal i32 @handle(i32 %n) {
+	&ret add i32 %n, 1
+}
+
+; A nested SSA selection needs one extraction, without a storage load.
+define internal i32 @fromValue(%Table %table) {
+	&ret %table/initial/handle(0)
+}
+
+; A direct indexed target must ignore the dot in the index.
+define internal i32 @indexed(ptr(%Handler) %callbacks) {
+	~answer = %callbacks[@next.index()](@create_event(%callbacks[1]))
+	&ret ~answer
+}
+
+; The argument rewrites the slot after capture. The counter encodes
+; exactly one index followed by exactly one argument evaluation.
+define i32 @main() {
+	~table: %Table = zeroinitializer
+	~table/initial/handle = @handle
+	~table/events[1]/handle = @handle
+	%before = @fromValue(~table)
+	%result = ~table/events[1]/handle(40)
+	~callbacks: [2 x %Handler] = zeroinitializer
+	~callbacks[1] = @handle
+	%event = @indexed(&addr(~callbacks[0]))
+	%n = load i32, ptr @order
+	%ordered = icmp eq i32 %n, 10
+	%correct = icmp eq i32 %result, 41
+	%ok = and i1 %ordered, %correct
+	%total = add i32 %event, %before
+	&ret select i1 %ok, i32 %total, i32 0
+}
