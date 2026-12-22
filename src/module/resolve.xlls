@@ -176,12 +176,7 @@ define private i1 @resolve.callback(&ref %Type.Parser ~parser, &ref %Module ~mod
 		&ref ~arg: %Parameter = ~signature/args[~i]
 		; Unnamed arguments have the same object and ABI rules as declarations.
 		&try @resolve.type(~parser, ~module, ~arg/typ)
-		; A function parameter requires an explicit pointer.
-		&try @type.object(~parser/diagnostics[], ~arg/typ, ~arg/typ/span)
-		; A nullary signature uses an empty list.
-		&if @str.equal(~arg/typ/llvm, &s"void") {
-			&ret @diagnostics.error(~parser/diagnostics[], ~arg/span, &s"invalid_callback_parameter", &s"void parameter in function type", &s"use () for an empty parameter list")
-		}
+		&try @parameter.callback(~parser/diagnostics[], ~arg/typ, ~arg/typ/span, ~arg/span)
 		; Aliases can change the object type behind a borrowed argument.
 		&try @resolve.parameter(~parser, ~arg, false)
 		; Borrowed objects always arrive by address, even during forwarding.

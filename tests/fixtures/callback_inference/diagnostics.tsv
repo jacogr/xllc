@@ -8,3 +8,7 @@ hidden	incompatible_callback	@generic
 write	incompatible_callback	@write
 opaque	missing_type_arguments	@apply
 nested	conflicting_type_arguments	@reader
+direct-code	unsized_type	%Code
+alias-code	unsized_type	%Read(%Code)
+direct-void	invalid_callback_parameter	&const void
+alias-void	invalid_callback_parameter	%Read(void)

@@ -206,6 +206,11 @@ define private i1 @signature.project(&ref %Arena ~arena, &ref %Diagnostics ~item
 		&if @signature.changes(~env, ~typ) {
 			; The destination is final even when the shape contains children.
 			&try @substitution.copy(&addr(~arena), &addr(~items), ~env, ~typ, ~arg/typ, %depth)
+			; Only nested signatures describe callbacks. A preview hole
+			; has no object to check until the remaining evidence arrives.
+			&if and i1 &(icmp ne i64 %depth, 0), &(xor i1 ~arg/typ/partial, true) {
+				&try @parameter.callback(~items, ~arg/typ, ~env/site, ~env/site)
+			}
 			~site = ~arg/span
 		}
 		; Resolve aliases and bind each address to its final object.

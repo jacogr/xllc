@@ -11,6 +11,14 @@
 %Bytes = &alias %Compare(i8)
 @word = global i32 40
 
+; A pointer to code is itself a valid borrowed object.
+%Code = &alias i32 (i32)
+&generic T
+%Read = &alias ptr(i32 (&const T))
+define internal i32 @readCode(%Read(ptr(%Code)) %cb, &const ptr(%Code) ~code) {
+	&ret %cb(~code)
+}
+
 ; The function owns layout arguments. Its callback only receives two addresses.
 &generic T
 define internal i32 @invoke(&const T ~a, &const T ~b, %Compare(T) %cmp) {

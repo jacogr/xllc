@@ -45,3 +45,23 @@ define void @bad(ptr(ptr(i32)) %base) {
   @check(%base, @reader)
   &ret
 }
+
+; case module direct-code
+%Code = &alias i32 (i32)
+declare i32 @test(ptr(i32 (&const %Code)))
+
+; case module alias-code
+&generic T
+%Read = &alias ptr(i32 (&const T))
+%Code = &alias i32 (i32)
+define i32 @test(%Read(%Code) %cb, ptr(%Code) %v) {
+  &ret %cb(%v)
+}
+
+; case module direct-void
+declare i32 @test(ptr(i32 (&const void)))
+
+; case module alias-void
+&generic T
+%Read = &alias ptr(i32 (&const T))
+declare i32 @test(%Read(void))
