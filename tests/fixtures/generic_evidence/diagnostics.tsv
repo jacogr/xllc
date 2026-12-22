@@ -1,0 +1,6 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# case	code	selection
+opaque-arguments	missing_type_arguments	-
+explicit-binder	argument_type_mismatch	-
+explicit-pointer	argument_type_mismatch	-

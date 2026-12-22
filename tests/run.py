@@ -5868,17 +5868,11 @@ def native_generic_evidence():
 				error["location"]["line"] != 6 or error["related"]["location"]["line"] != 6):
 			# Retain the first disagreement, including its initial binding site.
 			sys.exit(f"native_generic_evidence: wrong conflict origins for {call}: {error}")
-	for call, code in (
-		("@same(null, %opaque, %raw)", "missing_type_arguments"),
-		("@same<K>(%a, %b, %opaque)", "argument_type_mismatch"),
-		("@same<ptr>(%slot, %typed, null)", "argument_type_mismatch"),
-	):
-		# Opaque arguments supply no guesses and explicit lists cannot override known types.
-		path.write_text(header + call + "\n ret void\n}\n")
-		result = subprocess.run([driver, "expand", path], capture_output=True, timeout=15)
-		if result.returncode != 1 or result.stdout or b":6:" not in result.stderr or code.encode() not in result.stderr:
-			# An assembler failure cannot stand in for source validation.
-			sys.exit(f"native_generic_evidence: wrong diagnostic for {call}: {result}")
+	for _, context, result, _ in rejections("native_generic_evidence", driver, path):
+		primary = result.stderr.partition(b"\n")[0]
+		if not re.search(rb":6:[1-9]\d*: error\[", primary):
+			# A column or a related note on line six cannot establish the call's location.
+			sys.exit(f"{context}, expected line 6, got {result.stderr!r}")
 
 
 def native_inferred_bindings():
@@ -5911,56 +5905,15 @@ def native_inferred_bindings():
 		sys.exit("native_inferred_bindings: changed erased snapshot")
 	check_append(inferred)
 
-	header = """
-&generic T
-declare ptr(T) @make()
-&generic T
-declare T @pick(T, T)
-&generic T
-declare ptr(T) @id(ptr(T))
-&generic A, B
-%Pair = &type { left: ptr(A), right: ptr(B) }
-&generic A, B
-declare %Pair(A, B) @pair(ptr(A))
-&generic T
-declare %Pair(T, T) @same()
-
-; The unannotated arithmetic result cannot supply initializer evidence.
-define void @probe(ptr %opaque, i16 %small, i32 %wide, ptr(i16) %short) {
- %raw = add i32 1, 2
-"""
-	for statement, code, site in (
-		("~x = ~x", "unknown_binding", "~x"),
-		("~x = &addr(~x)", "unknown_binding", "~x"),
-		("~x/field = true", "unknown_binding", "~x"),
-		("~x[0] = 4", "unknown_binding", "~x"),
-		("~count = &Unknown.Count", "unknown_symbolic_literal", "&Unknown.Count"),
-		("~count: i64 = &Unknown.Count", "unknown_symbolic_literal", "&Unknown.Count"),
-		("~x = null", "missing_initializer_type", "null"),
-		("~x = undef", "missing_initializer_type", "undef"),
-		("~x = poison", "missing_initializer_type", "poison"),
-		("~x = zeroinitializer", "missing_initializer_type", "zeroinitializer"),
-		("~x = { i32 1 }", "missing_initializer_type", "{ i32 1 }"),
-		("~x = add i32 1, 2", "missing_initializer_type", "add i32 1, 2"),
-		("~x = %raw", "missing_initializer_type", "%raw"),
-		("~x = @make()\n~y: ptr(i32) = ~x", "missing_type_arguments", "@make"),
-		("~x: ptr = @make()", "missing_type_arguments", "@make"),
-		("&ref ~x = %opaque", "missing_reference_type", "%opaque"),
-		("~x = true\n~x = i32 42", "storage_type_mismatch", "i32 42"),
-		("~x = %wide\n~x: i32 = 0", "duplicate_binding", "~x"),
-		("~x: %Pair(i32, i16) = @pair(%short)", "storage_type_mismatch", "@pair(%short)"),
-		("~x: %Pair(i32, i16) = @same()", "incompatible_result_type", "@same"),
-		("~x: ptr(i32) = @id(%short)", "storage_type_mismatch", "@id(%short)"),
-		("~x: i32 = @pick(%small, %wide)", "conflicting_type_arguments", "%wide"),
-		("~x: i32 = @pick<i16>(0, 1)", "storage_type_mismatch", "@pick<i16>(0, 1)"),
-	):
-		# A later declaration or an expected result cannot repair a conflicting use.
-		source.write_text(header + statement + "\nret void\n}\n")
+	sources, expected = rejection_cases("native_inferred_bindings", Path("tests/fixtures/inferred_bindings"))
+	for case, body in sources.items():
+		code, site = expected[case]
+		source.write_text(body)
 		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
 		error, = report(result, 1)["diagnostics"]
 		if error["code"] != code or selected(source.read_bytes(), error["location"]) != site or not error.get("help"):
 			# Retain the problematic initializer or path alongside a concrete correction.
-			sys.exit(f"native_inferred_bindings: {statement}: {error}")
+			sys.exit(f"native_inferred_bindings: {case} expected {code} at {site!r} for\n{body}got {error}")
 
 
 def native_nested_inference():
@@ -7815,21 +7768,15 @@ def native_indirect():
 		# Nullary producers put their result immediately before the first layout pair.
 		sys.exit(f"native_indirect: wrong nullary hidden argument: {nested!r}")
 	subprocess.run([llvm / "llvm-as", "-o", build / "indirect-nullary.bc"], input=nested, check=True, timeout=15)
-	for body, code, site in (
-		("&ret 0", "erased_value", "0"),
-		("&ret @id<T>(42)", "erased_value", "42"),
-		("&ret &sizeof(@id(~x))", "erased_value", "&sizeof(@id(~x))"),
-		("&ret @id(~y)", "incompatible_erased_copy", "@id(~y)"),
-		("%v = @id(~x)\n &ret ~x", "erased_value", "@id(~x)"),
-		("&ret @id<i32>(0)", "incompatible_erased_copy", "@id<i32>(0)"),
-	):
-		# A hidden address cannot supply a direct register or a different variable.
-		source.write_text(prefix + "&generic T, U\ndefine T @bad(T ~x, &ref U ~y) {\n " + body + "\n}\n")
+	sources, expected = rejection_cases("native_indirect", Path("tests/fixtures/indirect"))
+	for case, body in sources.items():
+		code, site = expected[case]
+		source.write_text(body)
 		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
 		error, = report(result, 1)["diagnostics"]
 		if error["code"] != code or selected(source.read_bytes(), error["location"]) != site or not error.get("help"):
 			# Check the actual operand, including the complete nested call site.
-			sys.exit(f"native_indirect: {body}: {error}")
+			sys.exit(f"native_indirect: {case} expected {code} at {site!r} for\n{body}got {error}")
 
 
 def native_erased():
