@@ -57,6 +57,21 @@ jobs:
           "$LLVM_BIN/llvm-as" --version
           "$LLVM_BIN/clang" --version
       - run: make test
+      - name: Compare two native string.h audits
+        run: |
+          python3 tools/bindings-audit.py --clang "$LLVM_BIN/clang" > build/string-first.json
+          python3 tools/bindings-audit.py --clang "$LLVM_BIN/clang" > build/string-second.json
+          cmp build/string-first.json build/string-second.json
+          python3 - <<'PYTHON'
+          import json
+          with open("build/string-first.json") as source:
+              report = json.load(source)
+          host = report["host"]
+          print(report["header"], host["target"], host["sdk_or_libc"], host["compiler"])
+          print("Identical reports", report["counts"])
+          print("Verified signatures", {name: row["clang_signature"] for name, row in report["bound"].items()})
+          print("Skipped", report["skipped"], "Missing", report["missing"])
+          PYTHON
       - name: Package the tested compiler and run the installed libc consumer
         run: |
           make -o build/xllc package
