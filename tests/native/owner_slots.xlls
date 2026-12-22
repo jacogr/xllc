@@ -2,9 +2,8 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "owner_slots_library.xlls"
-&include "owned_array.xlls"
-&include "owned_clone.xlls"
 &include "owner_identity.xlls"
+&include "owner_rollback.xlls"
 
 ; Preparation of a destination index has its own independent transfer.
 define internal i64 @consume(&own %Resource ~r) {
@@ -171,5 +170,7 @@ define i32 @main() {
 	&if !@balanced(987654321) { &ret 16 }
 	; Verify identity independently of equal payloads and reused addresses.
 	&if !@identity.check() { &ret 17 }
+	; Sweep allocation and producer failures independently.
+	&if !@sweep(@allocation_fault, @producer_fault) { &ret 18 }
 	&ret 42
 }

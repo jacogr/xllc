@@ -9,6 +9,8 @@
 ; Acquire an independent resource before simulating a late producer failure.
 define internal &own !%Resource @clone_resource(&in %Resource ~source, i32 %fail) {
 	~pending = @create(~source/digit)
+	; Reject after acquisition so even the failed producer owes cleanup.
+	&try @permit(@producer_fault)
 	; The partial producer cleans up its own resource on failure.
 	&try icmp ne i32 ~source/digit, %fail
 	&ret &move ~pending

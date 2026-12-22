@@ -12,6 +12,23 @@
 @reject_growth = internal global i1 false
 @allocations = internal global i32 0
 
+; A zero target counts attempts without rejecting any of them.
+%Fault = &type { target: i64, attempts: i64, fired: i1, covered: i64 }
+@allocation_fault = internal global %Fault zeroinitializer
+@producer_fault = internal global %Fault zeroinitializer
+
+; Count the rejected attempt too, and refuse only the requested ordinal.
+define internal i1 @permit(ptr(%Fault) %point) {
+	%point[]/attempts = add i64 %point[]/attempts, 1
+	; Record the actual rejection separately from the observed return status.
+	&if icmp eq i64 %point[]/attempts, %point[]/target {
+		%point[]/fired = true
+		%point[]/covered = or i64 %point[]/covered, &(shl i64 1, &(sub i64 %point[]/target, 1))
+		&ret false
+	}
+	&ret true
+}
+
 ; Force real relocation by allocating while the previous block is still live.
 define internal ptr @allocate(i64 %bytes) {
 	%reject = load i1, ptr @reject_growth
@@ -20,6 +37,8 @@ define internal ptr @allocate(i64 %bytes) {
 		store i1 false, ptr @reject_growth
 		&ret null
 	}
+	; Reject before acquiring a block or changing any descriptor.
+	&if !@permit(@allocation_fault) { &ret null }
 	%data = @realloc(null, %bytes)
 	; Count only actual backing blocks.
 	&if icmp ne ptr %data, null {
