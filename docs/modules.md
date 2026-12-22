@@ -111,6 +111,8 @@ Importing only `@memory.allocate` emits the definition and activates `@malloc`. 
 
 ### Compatibility
 
+The [opaque handle plan](opaque-handles.md) describes the narrow extension for public native opaque types repeated across distinct sources.
+
 Keep exact managed interface comparison for one exposed spelling in the same scope or namespace and for managed definitions. Ignore parameter names and harmless local binding differences. Respect canonical aliases, generic constraints, passing modes, ownership transfers and outcomes. Reject ambiguous imports instead of choosing by order. Suggest a single selection or distinct namespaces.
 
 Separate providers may offer plain external declarations returning `ptr`, `ptr(i8)` and `ptr(%Buffer)` for the same LLVM function. Preserve each interface, including nested pointer annotations. Relax comparison only for ordinary pointer values with identical lowered address space and provably identical physical ABI. Keep ordinary operand checks unchanged. Reject uncertain compatibility, different scalar widths, unrelated by-value aggregates, reference or view differences, different calling conventions, variadic tails, ABI attributes, outcomes, ownership or generic contracts. Reject unrelated private/internal definitions and function/global conflicts. Keep opaque native cases under LLVM verification where XLLC lacks a supported declaration model.
