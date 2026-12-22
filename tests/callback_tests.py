@@ -3,11 +3,15 @@
 
 """Check source callback contracts before LLVM pointer erasure."""
 
+import os
 from pathlib import Path
+import runpy
+import shlex
 import subprocess
 import sys
 import tempfile
 
+from binding_tests import check_binding_abi
 from rejection_tests import rejections
 from runner_support import build, llvm, report, selected
 
@@ -194,3 +198,41 @@ def native_callback_paths():
 			direct = [call["target"]["name"] for call in calls if call["kind"] == "direct"]
 			if direct != ["@next.index", "@create_event"]:
 				sys.exit(f"native_callback_paths: missing static references: {calls}")
+
+
+def native_callback_pilot():
+	"""Check the typed wrapper against actual libc symbols and independent host prototypes."""
+	driver = build / "xllc"
+	path = Path("tests/native/callback_pilot.xlls")
+	clang = shlex.split(os.environ.get("CLANG") or str(llvm / "clang"))
+	expanded = subprocess.check_output([driver, "expand", path], text=True, timeout=15)
+	check_binding_abi(runpy.run_path("tools/binding_abi.py"), clang,
+		{"stdlib.h": {"qsort": "@qsort", "bsearch": "@bsearch"}}, expanded)
+
+	# LLVM erases the comparator prototype and access on the key and search base.
+	library = path.with_name("callback_library.xlls")
+	data = library.read_bytes()
+	doc = report(subprocess.run([driver, "inspect", library, "--json"],
+		capture_output=True, timeout=15), 0)
+	items = {item["name"]: item for item in doc["declarations"]}
+	if items["%RawCompare"]["target"]["spelling"] != "ptr(i32 (ptr(&const), ptr(&const)))":
+		sys.exit("native_callback_pilot: expected two erased read-only comparator operands")
+	for name, types in (("@qsort", ["ptr", "i64", "i64", "%RawCompare"]),
+			("@bsearch", ["ptr(&const)", "ptr(&const)", "i64", "i64", "%RawCompare"])):
+		# Neither C declaration may assume a typed object or introduce a borrow.
+		parameters = items[name]["parameters"]
+		if [selected(data, p["type"]) for p in parameters] != types or any(p["mode"] != "ordinary" for p in parameters):
+			sys.exit(f"native_callback_pilot: unexpected C contract for {name}: {parameters}")
+
+	# Link natively so both C calls cross the platform ABI with real comparator addresses.
+	bc = build / "callback-pilot.bc"
+	app = build / "callback-pilot"
+	subprocess.run([driver, "build", path, "-o", bc], check=True, timeout=30)
+	subprocess.run([*clang, *shlex.split(os.environ.get("LDFLAGS", "")), "-O2", bc, "-o", app],
+		check=True, timeout=30)
+	if subprocess.run([app], timeout=15).returncode != 42:
+		# The record payload detects a wrong stride even when the keys appear sorted.
+		sys.exit("native_callback_pilot: incorrect integer or record sort/search")
+	for _ in rejections("native_callback_pilot", driver, build.resolve() / "pilot-bad.xlls", build / "pilot-bad.json"):
+		# Check the rejected comparator or protected write at its exact source range.
+		pass

@@ -1,0 +1,70 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "callback_library.xlls"
+
+; Compare signed extremes without overflowing a subtraction.
+define internal i32 @integer(&const i32 ~a, &const i32 ~b) {
+	%greater = zext i1 &(icmp sgt i32 ~a, ~b) to i32
+	%less = zext i1 &(icmp slt i32 ~a, ~b) to i32
+	&ret sub i32 %greater, %less
+}
+
+; The payload and padding require the full record stride.
+%Entry = &type { key: i32, payload: i64 }
+
+; Only keys participate in the ordering, including for a search needle.
+define internal i32 @entry(&const %Entry ~a, &const %Entry ~b) {
+	&ret @integer(~a/key, ~b/key)
+}
+
+; Duplicate keys may match either occurrence.
+define internal i1 @numbers() {
+	~values: [4 x i32] = zeroinitializer
+	~values[0] = 2147483647
+	~values[1] = 5
+	~values[2] = -2147483648
+	~values[3] = 5
+	%base = &addr(~values[0])
+	@sort(%base, 4, @integer)
+	&try icmp eq i32 ~values[0], -2147483648
+	&try icmp eq i32 ~values[1], 5
+	&try icmp eq i32 ~values[2], 5
+	&try icmp eq i32 ~values[3], 2147483647
+	~key: i32 = 5
+	%hit = @find(%base, 4, ~key, @integer)
+	&try icmp ne ptr %hit, null
+	&try icmp eq i32 %hit[], 5
+	~key = 6
+	%miss = @find(%base, 4, ~key, @integer)
+	&try icmp eq ptr %miss, null
+	; An empty input can use null with the element supplied by the comparator.
+	@sort(null, 0, @integer)
+	%empty = @find(null, 0, ~key, @integer)
+	&ret icmp eq ptr %empty, null
+}
+
+; A hit must point into the sorted range and retain its associated payload.
+define internal i1 @records() {
+	~rows: [2 x %Entry] = zeroinitializer
+	~rows[0]/key = 10
+	~rows[0]/payload = 101
+	~rows[1]/key = 2
+	~rows[1]/payload = 22
+	%base = &addr(~rows[0])
+	@sort(%base, 2, @entry)
+	&try icmp eq i32 ~rows[0]/key, 2
+	&try icmp eq i64 ~rows[0]/payload, 22
+	~needle: %Entry = zeroinitializer
+	~needle/key = 10
+	%hit = @find(%base, 2, ~needle, @entry)
+	&try icmp eq ptr %hit, &addr(~rows[1])
+	&ret icmp eq i64 %hit[]/payload, 101
+}
+
+; Link and execute both specializations through the same two wrappers.
+define i32 @main() {
+	&if !@numbers() { &ret 1 }
+	&if !@records() { &ret 2 }
+	&ret 42
+}

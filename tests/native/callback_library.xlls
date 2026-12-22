@@ -1,0 +1,33 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; C11 7.22.5 on the supported 64-bit hosts. The erased addresses alone
+; promise no element type. Keep both native calls inside this pilot.
+%RawCompare = &alias ptr(i32 (ptr(&const), ptr(&const)))
+declare void @qsort(ptr, i64, i64, %RawCompare)
+declare ptr @bsearch(ptr(&const), ptr(&const), i64, i64, %RawCompare)
+
+; The caller supplies live, contiguous elements and a consistent ordering.
+&generic T
+%Compare = &alias ptr(i32 (&const T, &const T))
+
+; Only non-owning, byte-relocatable elements may be sorted.
+&generic T
+define internal void @sort(ptr(T) %base, i64 %count, %Compare(T) %compare) {
+	; Empty and singleton ranges need no comparisons or library access.
+	&if icmp ult i64 %count, 2 { &ret }
+	; The element stride and comparator both come from the same T.
+	call void @qsort(ptr %base, i64 %count, i64 &sizeof(T), ptr %compare)
+	&ret
+}
+
+; Search a range sorted by this comparator. A hit borrows the base's
+; storage and grants no writes, even though C returns a plain pointer.
+&generic T
+define internal ptr(&const T) @find(ptr(&const T) %base, i64 %count, &const T ~key, %Compare(T) %compare) {
+	; Do not pass an absent base to libc even for an empty range.
+	&if icmp eq i64 %count, 0 { &ret null }
+	; C passes the key first and an element second, both read-only.
+	%hit: ptr(&const T) = call ptr @bsearch(ptr &addr(~key), ptr %base, i64 %count, i64 &sizeof(T), ptr %compare)
+	&ret %hit
+}

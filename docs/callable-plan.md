@@ -14,7 +14,7 @@ This is a plan for [typed callbacks](https://github.com/jacogr/xllc/issues/498).
 | Delivered | [C8–C15](bindings-plan.md) provide embedded headers, compiler adoption, standalone packaging and catalogue inspection. [H1–H5](opaque-handles.md) provide shared opaque handles and typed streams. |
 | Delivered | [S1](https://github.com/jacogr/xllc/pull/496) recovers recursive Clang types. The [B0 evidence](https://github.com/jacogr/xllc/issues/453#issuecomment-7942849091) still needs native Linux audit runs. Cross-target probes cover a different question. |
 | Agreed | Use `&const` for read-only access. Keep `&ref` writable. Share a source signature across functions, trait slots and callback types. |
-| Proposed for review | The library pilot below. |
+| FP8 | [Exercise the typed library boundary](#typed-sort-and-search-pilot) in native tests. |
 | FP1 | [Embed the signature](#fp1-measurement) in stable function and method records. Allocate independent parameter storage for substitutions. |
 | FP2 | [Compare and specialize signatures](#fp2-signature-operations) independently of direct and bound targets. |
 | FP3 | [Inspect structural function types](tooling.md#symbol-inspection) in aliases and nested pointer annotations. Keep bare functions unsized. |
@@ -114,7 +114,18 @@ Normalize address modes for comparison and inference only. Preserve authored mod
 
 FP5 resolves direct names, [indirect operands](language.md#indirect-calls) and trait slots into a signature and a target. Discovery emits no loads. A local callback loads exactly once before the arguments, which evaluate left to right. SSA targets already hold their value. Both forms share automatic borrowing and explicit `&addr(path)` with direct calls. Inspection records dynamic sites without claiming a statically known callee. A final dot retains receiver dispatch. FP7 discovers the target type through the ordinary field and index walk. Materialization evaluates indices once and captures the selected value before the first argument.
 
-Keep the `qsort` comparator at `ptr(i32 (ptr(&const), ptr(&const)))`. Interpret addresses explicitly with local read-only bindings as in [the comparator example](../tests/native/callback_contracts.xlls), or use a future checked wrapper that connects the base, element size and comparator type. Keep that deliberate native call inside the wrapper. Pilot `qsort` and `bsearch` on integers and non-owning records before considering compiler adoption. No assumption about relocation of owning elements follows from these examples.
+### Typed sort and search pilot
+
+The [pilot library](../tests/native/callback_library.xlls) keeps the C11 `qsort` and `bsearch` declarations together. Both comparators receive two read-only, erased addresses through `ptr(i32 (ptr(&const), ptr(&const)))`. The two explicit LLVM calls inside the library form the boundary where the wrapper supplies the element guarantee. Neither comparator receives hidden layout arguments.
+
+- `@sort` takes a writable `ptr(T)`, an element count and a `%Compare(T)`. It derives the stride from `&sizeof(T)`. Ranges shorter than two elements need no sort.
+- `@find` takes a read-only base, count, borrowed key and the same comparator type. The key must have the element type. Search an already sorted range with the same ordering. An empty range or miss returns null. A hit can select any matching element and remains valid only while its storage is live and unmoved.
+
+C returns a plain pointer from `bsearch`. The wrapper exposes only `ptr(&const T)` because the result aliases the input. The [S6 review](binding-suggestions.md#results-at-2a15149) still applies to any public binding. Coordinate adoption with [B2](https://github.com/jacogr/xllc/issues/455) and replace the pilot declarations with imports if the catalogue gains these names.
+
+Run `make test TEST=native_callback_pilot` for the [integer and record examples](../tests/native/callback_pilot.xlls). The caller must supply a valid comparator and a live contiguous range of the stated count for nonempty input. Only use non-owning, byte-relocatable elements of positive size. The generic signature cannot establish these preconditions. The pilot neither moves owners nor changes the bootstrap.
+
+The compiler's [outgoing call ordering](../src/commands/inspect_calls.xlls) merges linked lists and coalesces repeated deferred sites. The [reference index](../src/commands/inspect_refs.xlls) merges scratch-backed runs and finds the first site at or after a source position. A lookup for any equal element would lose that lower bound. Keep both algorithms until a migration demonstrates equivalent behavior and a concrete benefit.
 
 ## Delivery and reviews
 

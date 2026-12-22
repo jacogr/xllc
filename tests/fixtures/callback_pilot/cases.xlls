@@ -1,0 +1,31 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; template
+&include "../tests/native/callback_library.xlls"
+declare i32 @wide(&const i64, &const i64)
+declare i32 @write(&ref i32, &ref i32)
+declare i32 @read(&const i32, &const i32)
+define void @bad(ptr(i32) %base, &const i32 ~key, ptr(&const i32) %const, &const i64 ~large) {
+  ; body
+  &ret
+}
+
+; case statement sort-width
+  @sort(%base, 2, @wide)
+
+; case statement find-width
+  %result = @find(%base, 2, ~key, @wide)
+
+; case statement mutable-comparator
+  @sort(%base, 2, @write)
+
+; case statement protected-result
+  %result = @find(%base, 2, ~key, @read)
+  %result[] = 1
+
+; case statement protected-base
+  @sort(%const, 2, @read)
+
+; case statement key-width
+  %result = @find(%base, 2, ~large, @read)
