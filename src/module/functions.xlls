@@ -253,6 +253,18 @@ define private i1 @function.result(&ref %Type.Parser ~parser, &ref %Function ~fn
 	&ret true
 }
 
+; Resolving an alias argument can expose a non-object behind a borrow.
+; Check the same slot rules at declaration and at specialization.
+define internal i1 @parameter.callback(&ref %Diagnostics ~items, &ref %Type ~typ, %Span %object, %Span %parameter) {
+	; A function parameter requires an explicit pointer.
+	&try @type.object(~items, ~typ, %object)
+	; A nullary signature uses an empty list.
+	&if @str.equal(~typ/llvm, &s"void") {
+		&ret @diagnostics.error(~items, %parameter, &s"invalid_callback_parameter", &s"void parameter in function type", &s"use () for an empty parameter list")
+	}
+	&ret true
+}
+
 ; Bind expectations only after the parameter occupies its final slot. A direct
 ; copy can point back into its source and a borrowed copy can do so via children.
 define internal i1 @parameter.expect(&ref %Arena ~arena, &ref %Parameter ~arg, %Span %site) {

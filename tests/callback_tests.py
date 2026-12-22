@@ -118,3 +118,47 @@ def native_callback_calls():
 	for _ in rejections("native_callback_calls", driver, build.resolve() / "callback-bad.xlls", build / "callback-bad.json"):
 		# The shared harness checks each diagnostic and its exact primary range.
 		pass
+
+
+def native_callback_inference():
+	"""Check that callback slots use outer binders without changing their call ABI."""
+	driver = build / "xllc"
+	path = Path("tests/native/callback_inference.xlls")
+	program = build / "callback-inference.bc"
+	subprocess.run([driver, "build", path, "-o", program], check=True, timeout=30)
+	if subprocess.run([llvm / "lli", program], timeout=15).returncode != 42:
+		# Widths come from the supplied functions and concrete destination.
+		sys.exit("native_callback_inference: incorrect inferred layouts")
+	ir = subprocess.check_output([driver, "expand", path], timeout=15).decode()
+	indirect, = [line for line in ir.splitlines() if "call i32 %cmp(" in line]
+	if indirect.count("ptr ") != 2 or indirect.count(",") != 1:
+		# The surrounding generic function alone receives the hidden pair.
+		sys.exit(f"native_callback_inference: unexpected callback ABI: {indirect}")
+	for alias, element in (("%Words", "i32"), ("%Bytes", "i8")):
+		# Repeated applications of one template must not share substituted slots.
+		doc = report(subprocess.run([driver, "inspect", path, "--symbol", alias, "--json"],
+			capture_output=True, timeout=15), 0)
+		if doc["symbol"]["canonical"] != f"ptr(i32 (&const {element}, &const {element}))":
+			sys.exit(f"native_callback_inference: incorrect alias: {doc}")
+
+	bad = build.resolve() / "callback-inference-bad.xlls"
+	for name, context, _, error in rejections("native_callback_inference", driver, bad, build / "inference-bad.json"):
+		if error["code"] == "conflicting_type_arguments":
+			# The first argument remains the reference point in either order.
+			first = "@wide" if name == "reverse" else "%base"
+			if selected(bad.read_bytes(), error["related"]["location"]) != first:
+				sys.exit(f"{context}: wrong evidence origin: {error}")
+		if name == "hidden" and "wrapper" not in error["help"]:
+			# A true implementation binder introduces layout arguments.
+			sys.exit(f"{context}: missing concrete adapter guidance: {error}")
+
+	# Each signature edge must consume the enclosing substitution depth.
+	chain = ["&generic T\n%C0 = &alias ptr(i32 (&const T))"]
+	for index in range(1, 36):
+		# Grow the resolved depth while keeping individual declarations short.
+		chain.append(f"&generic T\n%C{index} = &alias ptr(i32 (%C{index - 1}(T)))")
+	bad.write_text("\n".join(chain) + "\n%End = &alias %C35(i32)\n")
+	doc = report(subprocess.run([driver, "check", bad, "--json"], capture_output=True, timeout=15), 1)
+	if doc["diagnostics"][0]["code"] != "type_substitution_limit":
+		# The bounded projection must fail before assembly.
+		sys.exit(f"native_callback_inference: unbounded callback projection: {doc}")

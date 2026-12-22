@@ -699,6 +699,62 @@ define internal i1 @type.shape(&ref %Type ~left, &ref %Type ~right) {
 	&ret true
 }
 
+; Callback evidence is independent of variance. Peel only corresponding
+; pointer constructors. A variable captures the entire remaining subtree,
+; including all its permissions. Materialization validates the final flow.
+define private i1 @type.slot(ptr(%Type) ~left, ptr(%Type) ~right, ptr(%Generics) ~a, ptr(%Generics) ~b, ptr(%TypeArgument) ~args, %Span %origin, i1 %provisional) {
+	; Exact redeclarations retain every pointer layer and permission.
+	&if icmp ne ptr ~args, null {
+		; Both the result and normalized arguments can expose nested pointers.
+		&while and i1 &(icmp eq i32 ~left[]/kind, &Type::Pointer), &(icmp eq i32 ~right[]/kind, &Type::Pointer) {
+			; Do not invent an element from an opaque address.
+			&if or i1 &(icmp eq i64 ~left[]/len, 0), &(icmp eq i64 ~right[]/len, 0) { &ret true }
+			~left = ~left[]/children
+			~right = ~right[]/children
+		}
+	}
+	&ret @type.walk(~left[], ~right[], ~a, ~b, ~args, %origin, %provisional, false)
+}
+
+; A callback has no binders of its own. Pair its slots in their outer
+; scopes for redeclarations, or collect exact evidence for a generic call.
+define internal i1 @type.contract(&ref %Signature ~formal, &ref %Signature ~actual, ptr(%Generics) ~a, ptr(%Generics) ~b, ptr(%TypeArgument) ~args, %Span %origin, i1 %provisional) {
+	; Hidden implementation operands cannot be inferred away.
+	&try icmp eq ptr ~actual/generics, null
+	; No status, transfer or alternate ABI can replace a plain callback.
+	&try ~actual/plain_signature
+	&try icmp eq i32 ~actual/outcome, &Outcome::Ordinary
+	&try xor i1 ~actual/owned, true
+	&try icmp eq i1 ~formal/variadic, ~actual/variadic
+	; Arity must agree before reading the parameter arrays.
+	&try icmp eq i64 ~formal/count, ~actual/count
+	; Keep both result and parameter projections in the enclosing environment.
+	&try @type.slot(@type.canonical(~formal/result), @type.canonical(~actual/result), ~a, ~b, ~args, %origin, %provisional)
+	~i: i64 = 0
+	; Do not infer access modes. The substituted call checks permissions.
+	&while icmp ult i64 ~i, ~formal/count {
+		&ref ~from: %Parameter = ~formal/args[~i]
+		&ref ~to: %Parameter = ~actual/args[~i]
+		; Transfers do not have a corresponding callback parameter.
+		&try xor i1 &(@parameter.transfers(~to/mode)), true
+		~left: ptr(%Type) = @type.canonical(~from/typ)
+		~right: ptr(%Type) = @type.canonical(~to/typ)
+		; Pairing declarations preserves the exact authored modes.
+		&if icmp eq ptr ~args, null {
+			&try icmp eq i32 ~from/mode, ~to/mode
+		} &else {
+			; Borrowed objects can supply an implementation's pointer parameter.
+			; Compare their object types without capturing the outer permission.
+			~left = ~from/expected
+			~right = ~to/expected
+		}
+		; Capture before comparing any remaining constructors.
+		&try @type.slot(~left, ~right, ~a, ~b, ~args, %origin, %provisional)
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
 ; One structural walk handles exact types, paired interfaces and argument evidence.
 define private i1 @type.walk(&ref %Type ~left, &ref %Type ~right, ptr(%Generics) ~a, ptr(%Generics) ~b, ptr(%TypeArgument) ~args, %Span %origin, i1 %provisional, i1 %weaken) {
 	; An unresolved projected leaf contributes nothing, even inside a constructor.
@@ -723,6 +779,10 @@ define private i1 @type.walk(&ref %Type ~left, &ref %Type ~right, ptr(%Generics)
 		; A matching ordinal in a foreign scope supplies no correspondence.
 		&try @generic.owns(~b, ~right/variable[])
 		&ret icmp eq i64 ~left/variable[]/ordinal, ~right/variable[]/ordinal
+	}
+	; Signature slots live outside the ordinary child array.
+	&if and i1 &(icmp eq i32 ~left/kind, &Type::Function), ~left/has_variables {
+		&ret @type.contract(~left/signature[], ~right/signature[], ~a, ~b, ~args, %origin, %provisional)
 	}
 	; Both roots are now known to have the same non-variable kind.
 	&try @type.shape(~left, ~right)
@@ -914,6 +974,11 @@ define internal i1 @type.accept(&ref %Type ~left, &ref %Type ~right, ptr(%Generi
 		~required: ptr(%Signature) = @type.callback(&addr(~left))
 		&if icmp ne ptr ~required, null {
 			~actual: ptr(%Signature) = @type.callback(&addr(~right))
+			; Gather argument or destination evidence before checking the
+			; final signature in the direction of use.
+			&if and i1 &(icmp ne ptr ~actual, null), &(icmp ne ptr ~args, null) {
+				&ret @type.contract(~required[], ~actual[], ~scope, null, ~args, %origin, %provisional)
+			}
 			; Use the same directional check as a known global address.
 			&if icmp ne ptr ~actual, null { &ret @signature.compatible(~required[], ~actual[]) }
 		}

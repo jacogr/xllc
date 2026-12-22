@@ -215,8 +215,8 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 		}
 		&ref ~param: %Parameter = ~signature/args[~i]
 		~expected: ptr(%Type) = ~param/expected
-		; Bound methods already carry the caller's rigid variable.
-		&if icmp eq ptr ~call/dispatch, null {
+		; Methods and callbacks already carry the caller's rigid variables.
+		&if icmp ne ptr ~env/scope, null {
 			; Substitute the normalized address shape for references.
 			&try @type.substitute(~work, ~env, ~param/expected[], ~expected)
 		}

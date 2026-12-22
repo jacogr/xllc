@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Callable signatures and function pointers
 
-This is a plan for [typed callbacks](https://github.com/jacogr/xllc/issues/498). The [language reference](language.md) describes the current compiler. The compiler recognizes [structural function types](language.md#function-types) and checks known function addresses in managed callback positions. Explicit native LLVM can still erase a contract. Generic callbacks and invocation through fields or indices remain planned work.
+This is a plan for [typed callbacks](https://github.com/jacogr/xllc/issues/498). The [language reference](language.md) describes the current compiler. The compiler recognizes [structural function types](language.md#function-types) and checks known function addresses in managed callback positions. Explicit native LLVM can still erase a contract. Invocation through fields or indices remains planned work.
 
 ## Decision record
 
@@ -14,7 +14,7 @@ This is a plan for [typed callbacks](https://github.com/jacogr/xllc/issues/498).
 | Delivered | [C8–C15](bindings-plan.md) provide embedded headers, compiler adoption, standalone packaging and catalogue inspection. [H1–H5](opaque-handles.md) provide shared opaque handles and typed streams. |
 | Delivered | [S1](https://github.com/jacogr/xllc/pull/496) recovers recursive Clang types. The [B0 evidence](https://github.com/jacogr/xllc/issues/453#issuecomment-7942849091) still needs native Linux audit runs. Cross-target probes cover a different question. |
 | Agreed | Use `&const` for read-only access. Keep `&ref` writable. Share a source signature across functions, trait slots and callback types. |
-| Proposed for review | Generic callback aliases, field and indexed targets and the library pilot below. |
+| Proposed for review | Field and indexed targets and the library pilot below. |
 | FP1 | [Embed the signature](#fp1-measurement) in stable function and method records. Allocate independent parameter storage for substitutions. |
 | FP2 | [Compare and specialize signatures](#fp2-signature-operations) independently of direct and bound targets. |
 | FP3 | [Inspect structural function types](tooling.md#symbol-inspection) in aliases and nested pointer annotations. Keep bare functions unsized. |
@@ -108,7 +108,7 @@ Check the physical ABI first, including arity, variadic status, calling conventi
 | `&ref T` | `ptr(T)` or `ptr(&const T)` | Accept an address within its permissions |
 | `&const T` | `ptr(T)` | Reject acquired write access |
 
-Normalize address modes for comparison and inference only. Preserve authored modes for invocation, diagnostics and inspection. Writable nested slots require exact child types. Never erase protected children or infer a borrow from an indirectly passed by-value parameter. For FP6, collect exact evidence from the base and callback before contextual completion. Diagnose conflicting evidence at both arguments.
+Normalize address modes for comparison and inference only. Preserve authored modes for invocation, diagnostics and inspection. Writable nested slots require exact child types. Never erase protected children or infer a borrow from an indirectly passed by-value parameter. FP6 collects exact evidence from the base and callback before contextual completion. It diagnoses conflicting evidence at both arguments. [Generic callback aliases](language.md#generic-callback-aliases) require a fixed ABI, so bare variables passed or returned by value remain unsupported.
 
 ## Invocation and library boundary
 

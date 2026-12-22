@@ -29,7 +29,8 @@ define private i1 @substitution.copy(ptr(%Arena) %arena, ptr(%Diagnostics) %item
 			~erase: i1 = icmp eq i32 ~source/kind, &Type::Named
 			; Only a dependent pointer can lose its immediate element.
 			&if icmp eq i32 ~source/kind, &Type::Pointer {
-				~erase = icmp eq i32 ~source/children[]/kind, &Type::Variable
+				; A dependent callback cannot retain a missing receiver binder.
+				~erase = or i1 &(icmp eq i32 ~source/children[]/kind, &Type::Variable), &(icmp eq i32 ~source/children[]/kind, &Type::Function)
 			}
 			; The fixed outer structure and all concrete siblings remain intact.
 			&if ~erase {
@@ -80,6 +81,31 @@ define private i1 @substitution.copy(ptr(%Arena) %arena, ptr(%Diagnostics) %item
 	; Direct wrappers keep their declared LLVM spelling because pointers erase.
 	~out = ~source
 	~out/has_variables = false
+	; A function stores its children in the signature. Keep the same depth
+	; and node budget through every nested result and parameter.
+	&if icmp eq i32 ~source/kind, &Type::Function {
+		&ref ~signature: %Signature = ~source/signature[]
+		%slots = add i64 ~signature/count, 1
+		; Charge the result even for a nullary callback.
+		&if icmp ugt i64 %slots, ~env/remaining {
+			&ret @diagnostics.error(%items, ~env/site, &s"type_substitution_limit", &s"callback exceeds the type substitution limit", &s"simplify nested callback signatures")
+		}
+		~env/remaining = sub i64 ~env/remaining, %slots
+		; Callback slots refer to the surrounding binders without owning any.
+		&try @signature.project(%arena, %items, ~env, ~signature, ~out/signature, &(add i64 %depth, 1))
+		&ref ~projected: %Signature = ~out/signature[]
+		~out/has_variables = ~projected/result/has_variables
+		~out/partial = ~projected/result/partial
+		~index: i64 = 0
+		; An unresolved sibling cannot be captured as a complete callback.
+		&while icmp ult i64 ~index, ~projected/count {
+			&ref ~slot: %Type = ~projected/args[~index]/typ
+			~out/has_variables = or i1 ~out/has_variables, ~slot/has_variables
+			~out/partial = or i1 ~out/partial, ~slot/partial
+			~index = add i64 ~index, 1
+		}
+		&ret true
+	}
 	~out/children = @arena.alloc(%arena, ~source/len, &sizeof(%Type))
 	; Rebuild in final storage so no descendant points into temporary state.
 	&try icmp ne ptr ~out/children, null
@@ -113,6 +139,10 @@ define internal i1 @substitution.apply(ptr(%Arena) %arena, ptr(%Diagnostics) %it
 define private i1 @signature.changes(&ref %Substitution ~env, &ref %Type ~typ) {
 	; Fixed trees need neither traversal nor fresh storage.
 	&if !~typ/has_variables { &ret false }
+	; Receiver arguments live in the header. Discovery may contain holes.
+	&if or i1 ~env/preview, &(icmp ne ptr ~env/header, null) { &ret true }
+	; A nested callback projects its own slots under the same budget.
+	&if icmp eq i32 ~typ/kind, &Type::Function { &ret true }
 	; A binder supplied as itself preserves its original source location.
 	&if icmp eq i32 ~typ/kind, &Type::Variable {
 		; Ordinals from an enclosing scope do not belong to this substitution.
@@ -132,6 +162,12 @@ define private i1 @signature.changes(&ref %Substitution ~env, &ref %Type ~typ) {
 ; Project a complete argument map without changing the declaration's ABI.
 ; All argument types must live at least as long as the chosen arena.
 define internal i1 @signature.substitute(&ref %Arena ~arena, &ref %Diagnostics ~items, &ref %Substitution ~env, &ref %Signature ~source, &ref ptr(%Signature) ~out) {
+	&ret @signature.project(~arena, ~items, ~env, ~source, ~out, 0)
+}
+
+; A nested callback continues its parent's depth instead of starting a
+; fresh top-level substitution. Rebase every relocated expectation.
+define private i1 @signature.project(&ref %Arena ~arena, &ref %Diagnostics ~items, &ref %Substitution ~env, &ref %Signature ~source, &ref ptr(%Signature) ~out, i64 %depth) {
 	~out = &addr(~source)
 	~i: i64 = 0
 	; A result-only change can keep the entire stable parameter array.
@@ -152,7 +188,7 @@ define internal i1 @signature.substitute(&ref %Arena ~arena, &ref %Diagnostics ~
 	; Keep the result inline and charge the same budget as parameter trees.
 	&if %changed {
 		; Substitution shares the supplied types without retaining the map.
-		&try @substitution.copy(&addr(~arena), &addr(~items), ~env, ~result, ~out[]/result, 0)
+		&try @substitution.copy(&addr(~arena), &addr(~items), ~env, ~result, ~out[]/result, %depth)
 	}
 	; The fixed array and its expectations already share a stable lifetime.
 	&if %fixed { &ret true }
@@ -169,7 +205,12 @@ define internal i1 @signature.substitute(&ref %Arena ~arena, &ref %Diagnostics ~
 		; Keep the authored argument site when replacing a borrowed Self.
 		&if @signature.changes(~env, ~typ) {
 			; The destination is final even when the shape contains children.
-			&try @substitution.copy(&addr(~arena), &addr(~items), ~env, ~typ, ~arg/typ, 0)
+			&try @substitution.copy(&addr(~arena), &addr(~items), ~env, ~typ, ~arg/typ, %depth)
+			; Only nested signatures describe callbacks. A preview hole
+			; has no object to check until the remaining evidence arrives.
+			&if and i1 &(icmp ne i64 %depth, 0), &(xor i1 ~arg/typ/partial, true) {
+				&try @parameter.callback(~items, ~arg/typ, ~env/site, ~env/site)
+			}
 			~site = ~arg/span
 		}
 		; Resolve aliases and bind each address to its final object.
