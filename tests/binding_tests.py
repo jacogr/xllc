@@ -465,6 +465,10 @@ def check_binding_annotations(functions):
 		protected["wctrans"] = (0, 1)
 		protected["towctrans"] = (2,)
 	writable = {"memcpy": (0, 1), "memmove": (0, 1), "memset": (0, 1), "fread": (1,)}
+	for name in ("strcat", "strcpy", "strncat", "strncpy", "strtok", "strxfrm"):
+		# The second string is read-only. Only strxfrm returns a length instead of an alias.
+		protected[name] = (2,)
+		writable[name] = (1,) if name == "strxfrm" else (0, 1)
 	for readonly, contracts in ((True, protected), (False, writable)):
 		# LLVM erases the permission and whether the argument is a value or reference.
 		for name, slots in contracts.items():

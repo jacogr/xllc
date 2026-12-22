@@ -48,3 +48,24 @@ declare ptr(&const i8) @strrchr(ptr(&const i8), i32)
 
 ; A substring match borrows the first string, including for an empty needle.
 declare ptr(&const i8) @strstr(ptr(&const i8), ptr(&const i8))
+
+; Keep the writable range disjoint from the source or delimiter set.
+; These C restrict obligations remain with the caller.
+
+; Append the source and its terminator to a string with sufficient room.
+declare ptr(i8) @strcat(ptr(i8), ptr(&const i8))
+
+; Copy the source including its terminator and return the destination.
+declare ptr(i8) @strcpy(ptr(i8), ptr(&const i8))
+
+; Append at most the specified number of source bytes plus a terminator.
+declare ptr(i8) @strncat(ptr(i8), ptr(&const i8), i64)
+
+; Fill the requested width. A full-width copy can lack a terminator.
+declare ptr(i8) @strncpy(ptr(i8), ptr(&const i8), i64)
+
+; Split writable storage in place. Null continues the previous scan.
+declare ptr(i8) @strtok(ptr(i8), ptr(&const i8))
+
+; Return the required collation key length excluding the terminator.
+declare i64 @strxfrm(ptr(i8), ptr(&const i8), i64)

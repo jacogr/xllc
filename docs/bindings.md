@@ -18,7 +18,7 @@ The [maintained disk bindings](../bindings) cover the compiler's libc and POSIX 
 | [ctype.h](../bindings/ctype.xlls) | C11 narrow character predicates and case conversions |
 | [wctype.h](../bindings/wctype.xlls) | C11 wide character predicates, case conversions, named classes and transformations, plus `&WEOF` |
 | [stdlib.h](../bindings/stdlib.xlls) | malloc, calloc, realloc, free, exit, getenv, realpath, mkstemp, mkdtemp |
-| [string.h](../bindings/string.xlls) | memcpy, memmove, memset, memcmp, memchr, strlen, strcmp, strcoll, strcspn, strerror, strncmp, strspn, strchr, strpbrk, strrchr, strstr |
+| [string.h](../bindings/string.xlls) | C11 memory and string functions from §7.24, excluding optional Annex K |
 | [stdio.h](../bindings/stdio.xlls) | printf, puts, dprintf, fopen, fread, fwrite, ferror, fclose, tmpfile, fileno, fseek, fflush, rename, sscanf |
 | [unistd.h](../bindings/unistd.xlls) | write, fork, dup2, close, execvp, _exit, fsync, unlink, readlink, rmdir, link, lseek, access |
 | [dirent.h](../bindings/dirent.xlls) | opendir, readdir, closedir |
@@ -33,6 +33,13 @@ For `<ctype.h>`, pass EOF or an unsigned byte promoted to C `int`. Use `zext i8 
 For `<wctype.h>`, pass a valid wide character in the current locale or `&WEOF` as `i32`. Infer the result of `@wctype` or `@wctrans` and pass it to the corresponding `@iswctype` or `@towctrans` call. The [descriptor types vary by OS](libc-coverage.md#b3-wide-characters). Check that a requested name is supported before using its descriptor. Use the same locale for lookup and use.
 
 Use `memmove` when the source and destination may overlap. The original `memcpy` signature is unchanged and requires non-overlapping ranges. Source qualifiers do not enforce C `restrict` or emit LLVM `noalias`. Both copy functions and `memset` return the writable destination. A non-null `memchr` result points into the input and retains read-only access, even when the caller supplied mutable storage. Lengths count bytes and include embedded zeros.
+
+For the following C `restrict` contracts, keep the writable range separate from the source or delimiter set. XLLC checks pointer access. Callers must also provide enough storage and prevent overlap.
+
+- `strcpy` and `strcat` copy the terminating NUL. For `strncat`, reserve room for the existing prefix, the appended bytes and a terminator. The count limits only the appended source bytes.
+- `strncpy` writes the full count, padding short inputs with zeros. A full-width result may lack a terminator. The copy and append functions return the writable destination.
+- `strtok` modifies the input in place. A token borrows that writable storage. Pass null to resume the same scan. Keep the buffer live and avoid interleaving scans because the function saves its position internally.
+- `strxfrm` returns the required length excluding the terminator. A zero capacity permits a null destination. Only use the output as a string if the return value is less than the supplied capacity.
 
 A successful `strchr`, `strpbrk`, `strrchr` or `strstr` call returns a read-only pointer into its first string. Check for null before reading a possible miss. A match shares the original string’s lifetime and cannot be freed independently. These declarations keep the result read-only even when the caller supplied a writable buffer.
 
