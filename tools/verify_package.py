@@ -79,8 +79,13 @@ def smoke(root, version):
 	source.write_text(r'''&import <string.h> as text
 &import <stdio.h> as io
 
-; Both imported functions must link against the host libc.
+; Exercise a typed temporary stream with the relocated compiler.
 define i32 @main() {
+	%stream: ptr(io::%FILE) = io::@tmpfile()
+	; Only a successfully opened stream needs cleanup.
+	&if icmp eq ptr %stream, null { &ret 1 }
+	; Close the temporary stream before printing the length.
+	&if icmp ne i32 &(io::@fclose(%stream)), 0 { &ret 2 }
 	%length = text::@strlen(&"hello")
 	call i32 (ptr, ...) io::@printf(ptr &"%zu\0A", i64 %length)
 	ret i32 0

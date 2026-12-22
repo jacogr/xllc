@@ -6,7 +6,7 @@
 &include "invocation.xlls"
 &include "lib/timing.xlls"
 &import <errno.h> { &ENOMEM }
-&import <stdio.h> { @fwrite, @fclose, @tmpfile, @fileno, @fseek, @fflush, &SEEK_SET }
+&import <stdio.h> { %FILE, @fwrite, @fclose, @tmpfile, @fileno, @fseek, @fflush, &SEEK_SET }
 &import <stdlib.h> { @getenv }
 &import <string.h> { @strlen }
 
@@ -44,7 +44,7 @@ define internal i1 @tool.resolve(&ref %Buffer ~path, %Str %name, &ref %Str ~sele
 }
 
 ; Commit the entire IR before handing the borrowed input descriptor to execvp.
-define private void @assembler.invoke(ptr %stream, %Str %ir, i32 %output, i32 %clock, &ref %Assembler.Result ~result) {
+define private void @assembler.invoke(ptr(%FILE) %stream, %Str %ir, i32 %output, i32 %clock, &ref %Assembler.Result ~result) {
 	; Empty modules may use a null data pointer.
 	&if icmp ne i64 %ir/len, 0 {
 		%written = @fwrite(%ir/data, 1, %ir/len, %stream)

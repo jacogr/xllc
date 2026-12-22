@@ -2580,13 +2580,13 @@ def native_c_bindings():
 		"declare i32 @dprintf(i32, ptr, ...)",
 		"declare i32 @dup2(i32, i32)",
 		"declare i32 @execvp(ptr, ptr)",
-		"declare i32 @fclose(ptr)",
+		"declare i32 @fclose(ptr(%FILE))",
 		"declare i32 @fcntl(i32, i32, ...)",
-		"declare i32 @ferror(ptr)",
-		"declare i32 @fflush(ptr)",
-		"declare i32 @fileno(ptr)",
+		"declare i32 @ferror(ptr(%FILE))",
+		"declare i32 @fflush(ptr(%FILE))",
+		"declare i32 @fileno(ptr(%FILE))",
 		"declare i32 @fork()",
-		"declare i32 @fseek(ptr, i64, i32)",
+		"declare i32 @fseek(ptr(%FILE), i64, i32)",
 		"declare i32 @fsync(i32)",
 		"declare i32 @link(ptr, ptr)",
 		"declare i32 @mkstemp(ptr)",
@@ -2596,19 +2596,19 @@ def native_c_bindings():
 		"declare i32 @strcmp(ptr, ptr)",
 		"declare i32 @unlink(ptr)",
 		"declare i32 @waitpid(i32, ptr, i32)",
-		"declare i64 @fread(ptr, i64, i64, ptr)",
-		"declare i64 @fwrite(ptr, i64, i64, ptr)",
+		"declare i64 @fread(ptr, i64, i64, ptr(%FILE))",
+		"declare i64 @fwrite(ptr, i64, i64, ptr(%FILE))",
 		"declare i64 @lseek(i32, i64, i32)",
 		"declare i64 @readlink(ptr, ptr, i64)",
 		"declare i64 @strlen(ptr)",
 		"declare i64 @write(i32, ptr, i64)",
 		"declare ptr @calloc(i64, i64)",
-		"declare ptr @fopen(ptr, ptr)",
+		"declare ptr(%FILE) @fopen(ptr, ptr)",
 		"declare ptr @memcpy(ptr, ptr, i64)",
 		"declare ptr @mkdtemp(ptr)",
 		"declare ptr @realloc(ptr, i64)",
 		"declare ptr @realpath(ptr, ptr)",
-		"declare ptr @tmpfile()",
+		"declare ptr(%FILE) @tmpfile()",
 		"declare ptr(i8) @getenv(ptr)",
 		"declare void @_exit(i32) noreturn",
 		"declare void @free(ptr)",
@@ -2664,6 +2664,19 @@ def native_c_bindings():
 			if actual != origins:
 				# Missing or misplaced functions indicate a provider or alias mismatch.
 				sys.exit(f"native_c_bindings: wrong host declarations {actual.items() ^ origins.items()}")
+			expanded = subprocess.check_output([driver, "expand", all_headers], env=env, timeout=30).decode()
+			streams = {line.replace("ptr(%FILE)", "ptr") for line in common if "ptr(%FILE)" in line}
+			if len(streams) != 9 or not streams.issubset(expanded.splitlines()):
+				# The nine source annotations must erase to their original LLVM signatures.
+				sys.exit(f"native_c_bindings: changed stream ABI {streams.difference(expanded.splitlines())}")
+			bad = work / "wrong-handle.xlls"
+			bad.write_text('&import <stdio.h> { @fclose }\n%Other = type opaque\n'
+				'define i32 @bad(ptr(%Other) %p) { &ret @fclose(%p) }\n')
+			result = subprocess.run([driver, "check", bad, "--json"], env=env, capture_output=True, timeout=15)
+			error = report(result, 1)["diagnostics"][0]
+			if error["code"] != "argument_type_mismatch" or "ptr(%FILE)" not in error["message"]:
+				# The physical pointer ABI must not erase a known handle mismatch.
+				sys.exit(f"native_c_bindings: wrong stream diagnostic {error}")
 			subprocess.run([driver, "build", all_headers, "-o", work / "all.bc"], env=env, check=True, timeout=30)
 			embedded = env.copy()
 			embedded.pop("XLLC_BINDINGS_DIR")

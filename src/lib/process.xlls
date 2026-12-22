@@ -5,7 +5,7 @@
 &include "file.xlls"
 &import <errno.h> { &EINTR, &ENOMEM }
 &import <fcntl.h> { @fcntl, &F_DUPFD, &F_GETFD, &F_SETFD, &FD_CLOEXEC }
-&import <stdio.h> { @fclose, @tmpfile, @fileno, @fseek, &SEEK_SET }
+&import <stdio.h> { %FILE, @fclose, @tmpfile, @fileno, @fseek, &SEEK_SET }
 &import <sys/wait.h> { @waitpid }
 &import <unistd.h> { @write, @fork, @dup2, @close, @execvp, @_exit }
 
@@ -182,7 +182,7 @@ define private void @process.start(ptr(ptr) %argv, &ref [i32] ~fds, &ref %Proces
 }
 
 ; The caller owns even a partially read buffer after a capture error.
-define private void @process.capture(ptr %stream, &ref %Process.Result ~result) {
+define private void @process.capture(ptr(%FILE) %stream, &ref %Process.Result ~result) {
 	; Rewind only after the child has finished writing through its descriptor.
 	&if icmp ne i32 &(@fseek(%stream, 0, &SEEK_SET)), 0 {
 		@process.fail(&~result, &ProcessOp::Seek, @system.errno())
@@ -203,7 +203,7 @@ define private void @process.capture(ptr %stream, &ref %Process.Result ~result) 
 }
 
 ; Release only descriptors duplicated by preparation, including on partial failure.
-define private void @process.redirect(ptr(ptr) %argv, i32 %input, i32 %output, ptr %stream, &ref %Process.Result ~result) {
+define private void @process.redirect(ptr(ptr) %argv, i32 %input, i32 %output, ptr(%FILE) %stream, &ref %Process.Result ~result) {
 	%error = @fileno(%stream)
 	; The outer owner still closes the temporary stream on failure.
 	&if icmp slt i32 %error, 0 {
