@@ -2,9 +2,9 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "../diagnostics/diagnostic.xlls"
-&include "../lib/libc.xlls"
 &include "../lib/str.xlls"
 &include "module.xlls"
+&import <stdlib.h> { @calloc, @free }
 
 ; Keep both directive spans independent of the functions' names and locations.
 define internal i1 @builtin.duplicate(&ref %Diagnostics ~items, %Span %later, %Span %first) {

@@ -191,6 +191,8 @@ def main():
 		sys.exit("bench: BENCH_RUNS must be at least 2")
 	root = Path(os.environ.get("BENCH_ROOT") or compiler_root)
 	llvm = Path(os.environ.get("LLVM_BIN", ""))
+	# Benchmark the same physical header inputs as Python so each hash can be verified.
+	os.environ["XLLC_BINDINGS_DIR"] = str(Path("bindings").resolve())
 	native_fixpoint()
 	fixed = json.loads(Path("build/bootstrap/record.json").read_bytes())
 	base = Path("build/bench")

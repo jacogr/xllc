@@ -3,6 +3,11 @@
 
 &include "platform.xlls"
 &include "file.xlls"
+&import <errno.h> { &EINTR, &ENOMEM }
+&import <fcntl.h> { @fcntl, &F_DUPFD, &F_GETFD, &F_SETFD, &FD_CLOEXEC }
+&import <stdio.h> { @fclose, @tmpfile, @fileno, @fseek, &SEEK_SET }
+&import <sys/wait.h> { @waitpid }
+&import <unistd.h> { @write, @fork, @dup2, @close, @execvp, @_exit }
 
 ; The caller zero-initializes the result and owns stderr across repeated runs.
 &enum Process { Exited, Signaled, Failed }
@@ -44,7 +49,7 @@ define private void @process.abort(i32 %fd, i32 %operation, i32 %error) {
 		; An interrupted write with no progress can retry the identical range.
 		&if icmp slt i64 %n, 0 {
 			; Other failures leave an incomplete record for the parent to preserve.
-			&if icmp eq i32 &(@system.errno()), &System.EINTR { &continue }
+			&if icmp eq i32 &(@system.errno()), &EINTR { &continue }
 			&break
 		}
 		; A zero write cannot make further progress.
@@ -95,7 +100,7 @@ define private void @process.wait(i32 %pid, &ref %Process.Result ~result) {
 		&if icmp slt i32 %got, 0 {
 			%error = @system.errno()
 			; Resume waiting for the same child after an interrupted wait.
-			&if icmp eq i32 %error, &System.EINTR { &continue }
+			&if icmp eq i32 %error, &EINTR { &continue }
 			@process.fail(&~result, &ProcessOp::Wait, %error)
 			&ret
 		}
@@ -144,7 +149,7 @@ define private void @process.start(ptr(ptr) %argv, &ref [i32] ~fds, &ref %Proces
 	&while icmp ult i32 ~i, 3 {
 		; F_DUPFD reserves an unused descriptor at or above the given minimum.
 		&if icmp slt i32 ~fds[~i], 3 {
-			%copy = call i32 (i32, i32, ...) @fcntl(i32 ~fds[~i], i32 0, i32 3)
+			%copy = call i32 (i32, i32, ...) @fcntl(i32 ~fds[~i], i32 &F_DUPFD, i32 3)
 			; Do not publish a negative descriptor into the cleanup list.
 			&if icmp slt i32 %copy, 0 {
 				@process.fail(&~result, &ProcessOp::Duplicate, @system.errno())
@@ -155,7 +160,7 @@ define private void @process.start(ptr(ptr) %argv, &ref [i32] ~fds, &ref %Proces
 		~i = add i32 ~i, 1
 	}
 	; F_SETFD with FD_CLOEXEC keeps the record channel open until successful exec.
-	%flags = call i32 (i32, i32, ...) @fcntl(i32 ~fds[2], i32 2, i32 1)
+	%flags = call i32 (i32, i32, ...) @fcntl(i32 ~fds[2], i32 &F_SETFD, i32 &FD_CLOEXEC)
 	; Never launch with a leaking capture descriptor.
 	&if icmp slt i32 %flags, 0 {
 		@process.fail(&~result, &ProcessOp::Flags, @system.errno())
@@ -179,7 +184,7 @@ define private void @process.start(ptr(ptr) %argv, &ref [i32] ~fds, &ref %Proces
 ; The caller owns even a partially read buffer after a capture error.
 define private void @process.capture(ptr %stream, &ref %Process.Result ~result) {
 	; Rewind only after the child has finished writing through its descriptor.
-	&if icmp ne i32 &(@fseek(%stream, 0, 0)), 0 {
+	&if icmp ne i32 &(@fseek(%stream, 0, &SEEK_SET)), 0 {
 		@process.fail(&~result, &ProcessOp::Seek, @system.errno())
 		&ret
 	}
@@ -189,7 +194,7 @@ define private void @process.capture(ptr %stream, &ref %Process.Result ~result) 
 		@process.fail(&~result, &ProcessOp::Read, @system.errno())
 	} &elif icmp eq i32 %read, &File::NoSpace {
 		; A checked allocation failure has no portable errno from the buffer helper.
-		@process.fail(&~result, &ProcessOp::Read, &System.ENOMEM)
+		@process.fail(&~result, &ProcessOp::Read, &ENOMEM)
 	} &else {
 		; Decode only a complete capture.
 		@process.record(&~result)
@@ -241,7 +246,7 @@ define internal void @process.reset(&ref %Process.Result ~result) {
 
 ; Check a borrowed descriptor before acquiring resources that might reuse its number.
 define internal i1 @process.validate(i32 %fd, i32 %operation, &ref %Process.Result ~result) {
-	%flags = call i32 (i32, i32, ...) @fcntl(i32 %fd, i32 1)
+	%flags = call i32 (i32, i32, ...) @fcntl(i32 %fd, i32 &F_GETFD)
 	; F_GETFD fails for closed descriptors without changing their flags.
 	&if icmp slt i32 %flags, 0 {
 		@process.fail(&~result, %operation, @system.errno())

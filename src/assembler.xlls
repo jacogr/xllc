@@ -5,6 +5,10 @@
 &include "lib/process.xlls"
 &include "invocation.xlls"
 &include "lib/timing.xlls"
+&import <errno.h> { &ENOMEM }
+&import <stdio.h> { @fwrite, @fclose, @tmpfile, @fileno, @fseek, @fflush, &SEEK_SET }
+&import <stdlib.h> { @getenv }
+&import <string.h> { @strlen }
 
 ; Zero-initialize before first use. Both buffers survive until reuse or destruction.
 %Assembler.Result = &type { executable: %Buffer, selection: %Str, process: %Process.Result, elapsed: %Duration, invoked: i1, verbose: i1, noticeFailed: i1 }
@@ -56,7 +60,7 @@ define private void @assembler.invoke(ptr %stream, %Str %ir, i32 %output, i32 %c
 		&ret
 	}
 	; The child reads from the shared file offset.
-	&if icmp ne i32 &(@fseek(%stream, 0, 0)), 0 {
+	&if icmp ne i32 &(@fseek(%stream, 0, &SEEK_SET)), 0 {
 		@process.fail(&~result/process, &ProcessOp::Seek, @system.errno())
 		&ret
 	}
@@ -92,7 +96,7 @@ define internal i1 @assembler.run(%Str %ir, i32 %output, i32 %clock, &ref %Assem
 	~result/elapsed = zeroinitializer
 	; Resolve before acquiring the input stream so failures retain the attempted path.
 	&if !@tool.resolve(&~result/executable, &s"llvm-as", &~result/selection) {
-		@process.fail(&~result/process, &ProcessOp::Resolve, &System.ENOMEM)
+		@process.fail(&~result/process, &ProcessOp::Resolve, &ENOMEM)
 		&ret false
 	}
 	; A closed output must not become the temporary input when tmpfile reuses its fd.

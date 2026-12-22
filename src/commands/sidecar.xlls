@@ -2,9 +2,12 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "machine.xlls"
-
-declare ptr @mkdtemp(ptr)
-declare i32 @rmdir(ptr)
+&import <errno.h> { &ENOENT }
+&import <fcntl.h> { @fcntl }
+&import <stdio.h> { @fopen, @fclose, @rename }
+&import <stdlib.h> { @free, @realpath, @mkstemp, @mkdtemp }
+&import <string.h> { @strcmp }
+&import <unistd.h> { @close, @unlink, @readlink, @rmdir }
 
 ; A fixed-length sibling name also works for destinations near NAME_MAX.
 define internal i1 @build.template(&ref %Buffer ~name, %Str %path) {
@@ -50,7 +53,7 @@ define private i1 @sidecar.probe(&ref %Buffer ~dir, %Str %first, %Str %second) {
 				%found = @realpath(~two/data, null)
 				; Only a definite miss establishes distinct names.
 				&if icmp eq ptr %found, null {
-					~distinct = icmp eq i32 &(@system.errno()), &System.ENOENT
+					~distinct = icmp eq i32 &(@system.errno()), &ENOENT
 				}
 				@free(%found)
 				%removed = @unlink(~one/data)
@@ -148,7 +151,7 @@ define internal i1 @sidecar.separate(%Str %path, %Str %protected) {
 		; ENOENT, ENOTDIR and EINVAL mean no final symlink remains to follow.
 		&if icmp slt i64 %n, 0 {
 			%err = @system.errno()
-			%absent = or i1 &(icmp eq i32 %err, &System.ENOENT), &(icmp eq i32 %err, 20)
+			%absent = or i1 &(icmp eq i32 %err, &ENOENT), &(icmp eq i32 %err, 20)
 			~safe = or i1 %absent, &(icmp eq i32 %err, 22)
 			&break
 		}
@@ -271,7 +274,7 @@ define internal i1 @sidecar.file(ptr %path) {
 		; Only a non-directory or missing referent is safe to replace.
 		&if icmp eq ptr %resolved, null {
 			%err = @system.errno()
-			~ok = or i1 &(icmp eq i32 %err, &System.ENOENT), &(icmp eq i32 %err, 20)
+			~ok = or i1 &(icmp eq i32 %err, &ENOENT), &(icmp eq i32 %err, 20)
 		}
 		@free(%resolved)
 	}
@@ -288,7 +291,7 @@ define internal i1 @sidecar.allowed(&ref %Context ~ctx, ptr %destination) {
 	; Only a genuinely absent destination can bypass a canonical comparison.
 	&if icmp eq ptr %resolved, null {
 		; An inaccessible path is not a safe new name.
-		&try icmp eq i32 &(@system.errno()), &System.ENOENT
+		&try icmp eq i32 &(@system.errno()), &ENOENT
 	}
 	%safe = @sidecar.safe(&~ctx, %path, %resolved)
 	@free(%resolved)

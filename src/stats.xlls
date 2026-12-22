@@ -1,9 +1,9 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&include "lib/libc.xlls"
 &include "lib/timing.xlls"
 &include "snapshot.xlls"
+&import <stdio.h> { @dprintf }
 
 ; Keep exact nanoseconds alongside scaled units. Percentages never divide by zero.
 define private void @stats.row(ptr %name, i64 %ns, i64 %total) {

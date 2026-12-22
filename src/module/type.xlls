@@ -4,13 +4,13 @@
 &include "../diagnostics/diagnostic.xlls"
 &include "../lib/arena.xlls"
 &include "../lib/buffer.xlls"
-&include "../lib/libc.xlls"
 &include "../lib/str.xlls"
 &include "../source/input.xlls"
 &include "../source/scanner.xlls"
 &include "../source/source.xlls"
 &include "../source/span.xlls"
 &include "lexical.xlls"
+&import <string.h> { @memcpy }
 
 ; Each binder lives at a stable address in its declaration's ordered array.
 %Bound = &type { name: %Str, site: %Span, argument: %Str, trait: i64, next: ptr(%Bound) }

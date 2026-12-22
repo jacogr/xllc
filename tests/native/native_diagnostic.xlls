@@ -7,10 +7,10 @@
 &include "../../src/lib/buffer.xlls"
 &include "../../src/lib/file.xlls"
 &include "../../src/lib/fmt.xlls"
-&include "../../src/lib/libc.xlls"
 &include "../../src/lib/str.xlls"
 &include "../../src/source/source.xlls"
 &include "../../src/source/span.xlls"
+&import <string.h> { @memcpy }
 
 ; Check the inline capacity independently of the visible diagnostic fixture.
 define private i1 @test.capacity(&ref %Diagnostics ~items) {

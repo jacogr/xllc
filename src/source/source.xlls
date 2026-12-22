@@ -3,8 +3,8 @@
 
 &include "../lib/array.xlls"
 &include "../lib/file.xlls"
-&include "../lib/libc.xlls"
 &include "input.xlls"
+&import <stdlib.h> { @free }
 
 ; Borrow stable input views and own only line starts. The site records the
 ; first source inclusion, which can differ from the first input request.

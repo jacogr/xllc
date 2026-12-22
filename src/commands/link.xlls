@@ -2,9 +2,11 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "clang.xlls"
-
-; Check the permissions selected by the host linker without changing the user's umask.
-declare i32 @access(ptr, i32)
+&import <errno.h> { &ENOENT }
+&import <stdio.h> { @fopen, @fclose, @fileno, &SEEK_END }
+&import <stdlib.h> { @free, @realpath }
+&import <string.h> { @memcpy }
+&import <unistd.h> { @close, @fsync, @readlink, @lseek, @access, &X_OK }
 
 ; Add one canonical input and retain any symlink spelling required by Make.
 define private i1 @link.input(&ref %Context ~ctx, ptr %path) {
@@ -202,7 +204,7 @@ define internal i1 @link.run(&ref %Context ~ctx) {
 	; Some linkers remove rejected output. Preserve dangling entries for cleanup.
 	&if !%ok {
 		; Only ENOENT on the entry itself proves that the partial name is gone.
-		&if and i1 &(xor i1 %symlink, true), &(icmp eq i32 &(@system.errno()), &System.ENOENT) { ~file/owned = null }
+		&if and i1 &(xor i1 %symlink, true), &(icmp eq i32 &(@system.errno()), &ENOENT) { ~file/owned = null }
 		&ret false
 	}
 	; Reject symlinks before opening a path returned by an external producer.
@@ -213,12 +215,12 @@ define internal i1 @link.run(&ref %Context ~ctx) {
 	; A zero exit cannot substitute for an output file.
 	&if icmp eq ptr %stream, null {
 		; Suppress a stale artifact path when the linker removed the placeholder.
-		&if icmp eq i32 &(@system.errno()), &System.ENOENT { ~file/owned = null }
+		&if icmp eq i32 &(@system.errno()), &ENOENT { ~file/owned = null }
 		&ret @stage.error(&~ctx/diagnostics, &s"invalid_link_output", &s"cannot open linked executable", &s"check the Clang driver")
 	}
 	%fd = @fileno(%stream)
-	%nonempty = icmp sgt i64 &(@lseek(%fd, 0, 2)), 0
-	%executable = icmp eq i32 &(@access(~file/owned, 1)), 0
+	%nonempty = icmp sgt i64 &(@lseek(%fd, 0, &SEEK_END)), 0
+	%executable = icmp eq i32 &(@access(~file/owned, &X_OK)), 0
 	%synced = icmp eq i32 &(@fsync(%fd)), 0
 	%closed = icmp eq i32 &(@fclose(%stream)), 0
 	; Preserve the linker's mode and publish only complete executable files.

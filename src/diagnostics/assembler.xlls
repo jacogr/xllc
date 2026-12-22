@@ -4,6 +4,7 @@
 &include "../assembler.xlls"
 &include "../module/section.xlls"
 &include "diagnostic.xlls"
+&import <stdlib.h> { @free }
 
 ; Consume only complete prefixes. A failed alternative leaves the cursor unchanged.
 define private i1 @asdiag.take(%Str %text, &ref i64 ~pos, %Str %prefix) {

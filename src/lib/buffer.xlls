@@ -2,7 +2,8 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "array.xlls"
-&import "libc.xlls" { @memcpy, @free }
+&import <stdlib.h> { @free }
+&import <string.h> { @memcpy }
 &import "str.xlls" { %Str }
 
 ; Own a resizable byte allocation. No trailing zero is implied.

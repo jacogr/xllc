@@ -2,6 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "growth.xlls"
+&import <stdlib.h> { @free }
 
 ; Check every live record, including the independent copy of the first binding.
 define private i1 @pilot.contents(&ref %Pilot.Bindings ~items) {

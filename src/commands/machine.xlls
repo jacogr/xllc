@@ -7,6 +7,8 @@
 &include "../lib/process.xlls"
 &include "../lib/fmt.xlls"
 &include "../lib/json.xlls"
+&import <stdlib.h> { @free, @realpath }
+&import <string.h> { @strlen, @strcmp }
 
 ; Borrow a terminated command argument without including its sentinel.
 define internal %Str @machine.string(ptr %arg) {

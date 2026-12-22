@@ -2,7 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "array.xlls"
-&import "libc.xlls" { @realloc, @free }
+&import <stdlib.h> { @realloc, @free }
 
 ; The header and every payload occupy multiples of eight bytes.
 %Arena.Block = &type { previous: ptr(%Arena.Block), used: i64, size: i64 }

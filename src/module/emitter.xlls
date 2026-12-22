@@ -6,7 +6,6 @@
 &include "../lib/arena.xlls"
 &include "../lib/array.xlls"
 &include "../lib/buffer.xlls"
-&include "../lib/libc.xlls"
 &include "../lib/str.xlls"
 &include "../source/source.xlls"
 &include "bindings.xlls"
@@ -17,6 +16,8 @@
 &include "module.xlls"
 &include "section.xlls"
 &include "substitution.xlls"
+&import <stdlib.h> { @free }
+&import <string.h> { @memcpy }
 
 ; Pending instruction operands borrow stable source or function-arena bytes.
 %Replacement = &type { site: %Span, value: %Str }

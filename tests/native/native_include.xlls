@@ -3,9 +3,10 @@
 
 &include "../../src/context.xlls"
 &include "../../src/lib/index.xlls"
-&include "../../src/lib/libc.xlls"
 &include "../../src/source/include.xlls"
 &include "../../src/source/span.xlls"
+&import <string.h> { @strlen }
+&import <unistd.h> { @write }
 
 ; Verify both representations retain distinct sites and one shared snapshot.
 define private i1 @test.embeds(&ref %Context ~ctx) {

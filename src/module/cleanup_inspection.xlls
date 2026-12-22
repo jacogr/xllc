@@ -2,13 +2,13 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "../lib/arena.xlls"
-&include "../lib/libc.xlls"
 &include "../lib/str.xlls"
 &include "../source/span.xlls"
 &include "emitter.xlls"
 &include "functions.xlls"
 &include "module.xlls"
 &include "usage.xlls"
+&import <string.h> { @memcpy }
 
 ; Use the same stable vocabulary for registration filters and exit outcomes.
 define private %Str @observation.when(i32 %when) {

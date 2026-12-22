@@ -2,8 +2,8 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "array.xlls"
-&import "libc.xlls" { @calloc, @free }
 &include "str.xlls"
+&import <stdlib.h> { @calloc, @free }
 
 ; Keys borrow immutable bytes until destruction. Zero denotes a vacant slot,
 ; leaving every nonnegative signed ID representable as its unsigned successor.

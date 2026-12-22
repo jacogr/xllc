@@ -4,7 +4,6 @@
 &include "../diagnostics/diagnostic.xlls"
 &include "../lib/arena.xlls"
 &include "../lib/array.xlls"
-&include "../lib/libc.xlls"
 &include "../lib/str.xlls"
 &include "../source/span.xlls"
 &include "module.xlls"

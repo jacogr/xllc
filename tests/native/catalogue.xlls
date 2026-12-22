@@ -3,6 +3,7 @@
 
 &include "../../src/catalogue/catalogue.xlls"
 &include "../../src/module/prepare.xlls"
+&import <string.h> { @strlen }
 
 ; Check that one exposed key selects the expected physical declaration.
 define private i1 @probe.name(&ref %Catalogue ~cat, %Str %key, %Str %physical) {

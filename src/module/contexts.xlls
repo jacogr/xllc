@@ -3,6 +3,7 @@
 
 &include "module.xlls"
 &include "diagnostics.xlls"
+&import <string.h> { @memcpy }
 
 ; The common prefix is a sequence of function pointers. The private payload
 ; follows the ordinary ABI, with layout pairs before any table pointers.

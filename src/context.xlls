@@ -13,6 +13,7 @@
 &include "snapshot.xlls"
 &include "source/include.xlls"
 &include "source/source.xlls"
+&import <stdlib.h> { @free }
 
 ; Zero-initialize once in final storage. Workers borrow fields, never a copy.
 %Context = &type { arena: %Arena, inputs: %Inputs, sources: %Sources, fragments: %Fragments, diagnostics: %Diagnostics, module: %Module, visibility: %Visibility, imports: %Imports, reported: i1, human: i1, report: %RunReport, timing: %Timing, snapshot: ptr(%Snapshot) }

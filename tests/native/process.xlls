@@ -2,12 +2,14 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "../../src/lib/process.xlls"
+&import <errno.h> { &ENOENT }
+&import <fcntl.h> { @fcntl }
+&import <stdio.h> { @fclose, @tmpfile, @fileno, @fseek }
+&import <string.h> { @strcmp }
+&import <unistd.h> { @write, @dup2, @close, @lseek }
 
 ; Read redirected standard input directly in the executed helper.
 declare i64 @read(i32, ptr, i64)
-
-; Inspect the shared file offset after swapping standard descriptors.
-declare i64 @lseek(i32, i64, i32)
 
 ; Terminate the helper by a known signal on either supported host.
 declare i32 @raise(i32)
@@ -60,7 +62,7 @@ define private i32 @test.child(ptr(ptr) %argv) {
 	~record: %Process.Launch
 	~record/magic = &Process.Magic
 	~record/operation = &ProcessOp::Exec
-	~record/error = &System.ENOENT
+	~record/error = &ENOENT
 	; An incomplete launch record is ordinary stderr.
 	&if icmp eq i32 &(@strcmp(%argv[1], &"short")), 0 {
 		@write(2, &~record, 7)
@@ -181,7 +183,7 @@ define private i1 @test.run(ptr %program, ptr %in, ptr %out, &ref %Process.Resul
 	; The failed operation must be execvp rather than descriptor setup.
 	&try icmp eq i32 ~result/operation, &ProcessOp::Exec
 	; The child's errno survives the parent wait and stream operations.
-	&try icmp eq i32 ~result/code, &System.ENOENT
+	&try icmp eq i32 ~result/code, &ENOENT
 	; The private protocol never escapes as tool stderr.
 	&try icmp eq i64 ~result/stderr/len, 0
 	~args[0] = %program

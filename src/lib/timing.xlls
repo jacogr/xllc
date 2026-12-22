@@ -1,8 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-; Both supported 64-bit hosts use two signed long fields in struct timespec.
-declare i32 @clock_gettime(i32, ptr)
+&import <time.h> { @clock_gettime }
 
 ; Presence is independent of clock resolution. Zero is a valid elapsed time.
 %Duration = &type { measured: i1, ns: i64 }

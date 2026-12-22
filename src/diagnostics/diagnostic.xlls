@@ -3,9 +3,10 @@
 
 &include "../lib/arena.xlls"
 &include "../lib/array.xlls"
-&include "../lib/libc.xlls"
 &include "../lib/str.xlls"
 &include "../source/span.xlls"
+&import <stdlib.h> { @free }
+&import <string.h> { @memcpy }
 
 ; Keys and codes borrow static literals. Only string payloads need stabilization.
 &const Diagnostic.MaxFacts = 8

@@ -2,8 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "../../build/bindings.xlls"
-; Stream exact generated keys and payloads using the host write ABI.
-declare i64 @write(i32, ptr, i64)
+&import <unistd.h> { @write }
 
 ; Write each key, a NUL delimiter, the payload and another NUL.
 define i32 @main() {

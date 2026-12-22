@@ -54,16 +54,17 @@ build/xllc: build/xllc.bc $(call prerequisite,$(CLANG_TOOL))
 
 build/xllc: export XLLC_SETTINGS := $(DEVELOPMENT_SETTINGS)
 
-# The final build repeats the stage-2 input graph through the newly linked compiler.
+# Rebuild through the embedded inventory even when the caller uses an override.
 build/xllc.bc: build/stage-2/xllc $(ROOT_PREREQUISITE) $(call prerequisite,$(ASSEMBLER_TOOL))
-	$< build "$$XLLC_ROOT" -o $@$(NATIVE_STATS)
+	env -u XLLC_BINDINGS_DIR $< build "$$XLLC_ROOT" -o $@$(NATIVE_STATS)
 
 build/stage-2/xllc: build/stage-2/xllc.bc $(call prerequisite,$(CLANG_TOOL))
 	$(CLANG) $(LDFLAGS) $< -o $@
 
+# Record the maintained headers in both the Python and native dependency graphs.
 build/stage-2/xllc.bc: build/stage-1/xllc $(ROOT_PREREQUISITE) $(call prerequisite,$(ASSEMBLER_TOOL))
 	@mkdir -p build/stage-2
-	$< build "$$XLLC_ROOT" -o $@ --depfile build/stage-2/xllc.d$(NATIVE_STATS)
+	XLLC_BINDINGS_DIR="$$PWD/bindings" $< build "$$XLLC_ROOT" -o $@ --depfile build/stage-2/xllc.d$(NATIVE_STATS)
 
 build/stage-1/xllc: build/stage-1/xllc.bc $(call prerequisite,$(CLANG_TOOL))
 	$(CLANG) $(LDFLAGS) $< -o $@
@@ -139,7 +140,7 @@ bootstrap: Makefile bootstrap/xllc.py $(ROOT_PREREQUISITE)
 	mkdir -p build/bootstrap
 	python3 bootstrap/xllc.py build "$$XLLC_ROOT" -o build/bootstrap/a.bc
 	$(CLANG) $(LDFLAGS) build/bootstrap/a.bc -o build/bootstrap/a
-	build/bootstrap/a build "$$XLLC_ROOT" -o build/bootstrap/b.bc
+	XLLC_BINDINGS_DIR="$$PWD/bindings" build/bootstrap/a build "$$XLLC_ROOT" -o build/bootstrap/b.bc
 	$(CLANG) $(LDFLAGS) build/bootstrap/b.bc -o build/bootstrap/b
 
 # Benchmark only a fresh final compiler. The runner verifies A/B/C first.

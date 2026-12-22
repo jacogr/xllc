@@ -6,6 +6,11 @@
 &include "depfile.xlls"
 &include "workspace.xlls"
 &include "link.xlls"
+&import <errno.h> { &ENOENT }
+&import <stdio.h> { @fopen, @fclose, @fileno, @rename }
+&import <stdlib.h> { @free, @realpath, @mkstemp }
+&import <string.h> { @strlen }
+&import <unistd.h> { @close, @unlink }
 
 ; Keep verification independent of publication. The caller owns the output descriptor.
 define internal i1 @verify.run(&ref %Context ~ctx, &ref %Section ~ir, i32 %fd) {
@@ -79,7 +84,7 @@ define internal i1 @build.destination(&ref %Context ~ctx, ptr %path) {
 	; A new file has no canonical path yet.
 	&if icmp eq ptr ~canonical/data, null {
 		; Other lookup failures cannot establish that the destination is safe.
-		&if icmp eq i32 &(@system.errno()), &System.ENOENT { &ret true }
+		&if icmp eq i32 &(@system.errno()), &ENOENT { &ret true }
 		&ret @stage.error(&~ctx/diagnostics, &s"output_open_failed", &s"cannot resolve build destination", &s"check the destination directory and permissions")
 	}
 	~canonical/len = @strlen(~canonical/data)
