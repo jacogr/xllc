@@ -16,6 +16,7 @@ The [maintained disk bindings](../bindings) cover the compiler's libc and POSIX 
 | Header | Functions exposed to callers |
 |---|---|
 | [ctype.h](../bindings/ctype.xlls) | C11 narrow character predicates and case conversions |
+| [wctype.h](../bindings/wctype.xlls) | C11 wide character predicates, case conversions, named classes and transformations, plus `&WEOF` |
 | [stdlib.h](../bindings/stdlib.xlls) | malloc, calloc, realloc, free, exit, getenv, realpath, mkstemp, mkdtemp |
 | [string.h](../bindings/string.xlls) | memcpy, memmove, memset, memcmp, memchr, strlen, strcmp |
 | [stdio.h](../bindings/stdio.xlls) | printf, puts, dprintf, fopen, fread, fwrite, ferror, fclose, tmpfile, fileno, fseek, fflush, rename, sscanf |
@@ -28,6 +29,8 @@ The [maintained disk bindings](../bindings) cover the compiler's libc and POSIX 
 | [mach-o/dyld.h](../bindings/mach-o/dyld.xlls) | _NSGetExecutablePath on Darwin |
 
 For `<ctype.h>`, pass EOF or an unsigned byte promoted to C `int`. Use `zext i8 %byte to i32` for a byte loaded from storage. Test classification results against zero because the implementation can return a mask. The [import example](../tests/native/c_bindings.xlls) uses the callable symbols even when the SDK also provides function-like macros.
+
+For `<wctype.h>`, pass a valid wide character in the current locale or `&WEOF` as `i32`. Infer the result of `@wctype` or `@wctrans` and pass it to the corresponding `@iswctype` or `@towctrans` call. The [descriptor types vary by OS](libc-coverage.md#b3-wide-characters). Check that a requested name is supported before using its descriptor. Use the same locale for lookup and use.
 
 Use `memmove` when the source and destination may overlap. The original `memcpy` signature is unchanged and requires non-overlapping ranges. Source qualifiers do not enforce C `restrict` or emit LLVM `noalias`. Both copy functions and `memset` return the writable destination. A non-null `memchr` result points into the input and retains read-only access, even when the caller supplied mutable storage. Lengths count bytes and include embedded zeros.
 

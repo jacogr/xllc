@@ -55,7 +55,7 @@ At the first verified difference between the two Linux architectures, pause only
 
 The [three-host measurement](binding-suggestions.md#results-at-2a15149) supports small, independently reviewed additions to [#452](https://github.com/jacogr/xllc/issues/452). Keep the existing implementation checks for each batch.
 
-- B3 covers the [narrow character functions](#b3-narrow-characters). Review wide characters separately.
+- B3 covers the [narrow character functions](#b3-narrow-characters). The [wide character review](#b3-wide-characters) covers the descriptor differences.
 - Split B1's five common string drafts from writable aliases and `restrict` contracts. Check the lifetime of `strerror` results. Review existing pointer annotations separately.
 - Take B4's six stream drafts together with their `%FILE` identity checks. Leave buffer contracts and formatted I/O for separate review.
 - For B2, review the three simple integer conversions separately from end pointers and signedness. Obtain Darwin ABI evidence for `aligned_alloc` before adoption. Keep floating conversions and `inttypes.h` separate.
@@ -72,6 +72,20 @@ The [C11 7.4 catalogue](../bindings/ctype.xlls) uses the public function address
 | [Linux x86-64](https://github.com/jacogr/xllc/actions/runs/51141960689/job/157939963645) | Clang 21.1.8, glibc 2.43 | All narrow declarations matched |
 
 The [S6 counts](binding-suggestions.md#results-at-2a15149) describe proposals before adoption. Run `python3 tools/bindings-audit.py --header ctype.h --clang "$LLVM_BIN/clang"` to check the maintained header. The native binding test links every address and checks an import in the startup C locale. Wide types and locale-specific extensions are outside this narrow inventory.
+
+## B3 wide characters
+
+The [wide catalogue](../bindings/wctype.xlls) covers C11 7.30. Every function in the reviewed inventory had an addressable public symbol. The macro `WEOF` has the same all-ones `i32` representation on each target. Compare it at that width. The sign of `wint_t` matters when widening a value.
+
+| Target | Clang 22.1.8 evidence | `wint_t` | `wctype_t` | `wctrans_t` |
+|---|---|---|---|---|
+| Darwin arm64 | Native, macOS SDK 27.2 | signed 32-bit | `i32` | `i32` |
+| Linux arm64 | Cross-target, glibc 2.36 headers | unsigned 32-bit | `i64` | read-only pointer |
+| Linux x86-64 | Cross-target, glibc 2.36 headers | unsigned 32-bit | `i64` | read-only pointer |
+
+Only the descriptor producers and consumers need OS guards. On glibc the transformation pointer is borrowed and opaque. Pass it back unchanged. The two Linux targets agreed on the physical symbols and signatures.
+
+Run `python3 tools/bindings-audit.py --header wctype.h --clang "$LLVM_BIN/clang"` to compare active declarations with the host header. The C probe checks the width and sentinel independently. The [native import test](../tests/native/c_bindings.xlls) passes both descriptor kinds between calls and checks the wide sentinel. Cross-target checks establish signatures, while each master Test job links and runs the consumer on its own host.
 
 ## Development audit
 
