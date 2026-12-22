@@ -8197,20 +8197,7 @@ def native_expand_literals():
 		# Pointer layout is independent of the two invalid by-value layouts.
 		sys.exit(f"native_expand_literals: wrong managed layout diagnostics: {result}")
 
-	for value, code in ((b"''", b"invalid_character"), (b"'ab'", b"invalid_character"),
-			(b"'\\GG'", b"invalid_character"), (b'&s"\\0G"', b"invalid_string_escape"),
-			(b'&"\\F"', b"invalid_string_escape"), (b"&sizeof", b"invalid_sizeof"),
-			(b"&sizeof([i8])", b"unbounded_array"), (b"&sizeof(void)", b"unsized_type"),
-			(b"&sizeof(ptr addrspace(~n))", b"unsized_type"),
-			(b"&sizeof(ptr addrspace(1) null)", b"unsized_type"),
-			(b"&sizeof(42)", b"unsized_type"), (b"&sizeof(~n)", b"unsized_type"),
-			(b"&sizeof({ i8, <vscale x 2 x i32> })", b"unsized_type")):
-		# The first initializer cannot escape if a later constant fails.
-		root.write_bytes(b'@ok = constant ptr &"ok"\n@bad = constant i64 ' + value + b"\n")
-		result = subprocess.run([driver, "expand", root], capture_output=True, timeout=15)
-		if result.returncode != 1 or result.stdout or b"error[" + code + b"]" not in result.stderr:
-			# Exclude partial output and unrelated parse errors.
-			sys.exit(f"native_expand_literals: expected {code!r} for {value!r}: {result}")
+	check_rejections("native_expand_literals", driver, root)
 
 
 def native_standalone():
@@ -8902,21 +8889,18 @@ define i32 @main() {
 			# A valid integer count must still expand in a raw scalable vector.
 			sys.exit(f"native_named_bytes: wrong scalable count: {ir!r}")
 		subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True)
-		for source, code in ((b'%A = &type { a: [&N x i8] }\n&const N = &s"12"', "invalid_symbolic_count"),
-				(b'declare void @f([&N x i8])\n&const N = &embed "nested/data"', "invalid_symbolic_count"),
-				(b'@a = global [&N x i8] zeroinitializer\n&const N = &"2"', "invalid_symbolic_count"),
-				(vector + b'&"4"', "invalid_symbolic_count"),
-				(vector + b'true', "invalid_symbolic_count"),
-				(b'&const N = &s"\\q"', "invalid_string_escape"),
-				(b'&const N = &embed "nested/data" extra', "invalid_constant"),
-				(b'&const N = &s"x" extra', "invalid_constant"),
-				(b'&const K.A = &z"x"\n&enum K { A }', "duplicate_symbolic_key")):
-			# Reject invalid definitions and illegal uses even before LLVM assembly.
-			root.write_bytes(source)
+		sources, expected = rejection_cases("native_named_bytes", Path("tests/fixtures/named_bytes"))
+		for case, source in sources.items():
+			code, site = expected[case]
+			if site != "-":
+				# This table checks the primary code without a source selection.
+				sys.exit(f"native_named_bytes: {case} expected '-' for {code}, got {site!r}")
+			# Preserve the original EOF immediately after the last token.
+			root.write_bytes(source.removesuffix("\n").encode())
 			stdout, failure = run("expand", status=1)
 			if stdout or failure["diagnostics"][0]["code"] != code:
 				# Failed emission must never publish a partially expanded module.
-				sys.exit(f"native_named_bytes: expected {code} for {source!r}: {failure}")
+				sys.exit(f"native_named_bytes: {case} expected {code} for {source!r}: {failure}")
 
 
 def native_depfile():
