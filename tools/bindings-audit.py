@@ -747,7 +747,7 @@ def audit(clang, path, *, suggest=False, header="string.h", sample=None):
 			missing.append(name)
 	inventory = runpy.run_path(str(ROOT / "tools/bindings.py"))["inventory"]
 	scope = sample[0] if sample is not None else {"ctype.h": "ISO C11 7.4 functions", "wctype.h": "ISO C11 7.30 functions",
-		"stdio.h": "ISO C11 7.21 stream sample", "stdlib.h": "ISO C11 7.22.5 searching and sorting",
+		"stdio.h": "ISO C11 7.21 stream sample", "stdlib.h": "ISO C11 7.22 conversion and comparator samples",
 		"string.h": "ISO C11 7.24 functions", "strings.h": "Shared strings.h and legacy functions"}[header]
 	report = dict(header=header, scope=scope, host=host, bound=bound,
 		unreviewed_headers=sorted(set(inventory(ROOT / "bindings")) - {header}),

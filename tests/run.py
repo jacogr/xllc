@@ -1340,10 +1340,13 @@ def native_index():
 def native_inspect_imports():
 	"""Check import navigation, selection order and failure envelopes in both renderers."""
 	driver = build / "xllc"
-	headers = Path("bindings").resolve()
-	env = dict(os.environ, XLLC_BINDINGS_DIR=str(headers))
 	with tempfile.TemporaryDirectory(dir=build, prefix="inspect imports ") as folder:
 		work = Path(folder).resolve()
+		# Control availability independently of the installed catalogue.
+		headers = work / "headers"
+		headers.mkdir()
+		(headers / "stdlib.xlls").write_text("declare ptr @malloc(i64)\n")
+		env = dict(os.environ, XLLC_BINDINGS_DIR=str(headers))
 		root = work / "root.xlls"
 		child = work / "child.xlls"
 		api = work / "api.xlls"
@@ -1386,7 +1389,7 @@ def native_inspect_imports():
 			(child, "local", "./api.xlls", api, 3, ["open"]),
 			(root, "api", "api.xlls", api, 3, ["open", "close"]),
 			(root, "api", "other.xlls", other, 1, ["open"]),
-			(root, "unused", "stdlib.h", headers / "stdlib.xlls", 9, []),
+			(root, "unused", "stdlib.h", headers / "stdlib.xlls", 1, []),
 			(root, "api", "api.xlls", api, 3, ["open", "close"]),
 		]
 		actual = [(sources[r["source"]], r["namespace"], r.get("path", r.get("header")),
@@ -1432,7 +1435,7 @@ def native_inspect_imports():
 				elif origin != fragment or sources[item["target_source"]] != root or target != "@close" or "export_source" in item or "export_range" in item:
 					# Untouched defaults retain their catalogue origin even with explicit reuse.
 					sys.exit(f"native_inspect_imports: default {item}")
-		if "as unused  available 9  unused" not in text or text.count("used api::@open") != 3 or f"export {api}:1:22" not in text or f"target {root}:8:14" not in text:
+		if "as unused  available 1  unused" not in text or text.count("used api::@open") != 3 or f"export {api}:1:22" not in text or f"target {root}:8:14" not in text:
 			# Duplicate directives remain separate while repeated uses are collapsed.
 			sys.exit(f"native_inspect_imports: text {text}")
 		# Preserve each authored entry independently of catalogue activation.

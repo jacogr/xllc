@@ -17,7 +17,7 @@ The [maintained disk bindings](../bindings) cover the compiler's libc and POSIX 
 |---|---|
 | [ctype.h](../bindings/ctype.xlls) | C11 narrow character predicates and case conversions |
 | [wctype.h](../bindings/wctype.xlls) | C11 wide character predicates, case conversions, named classes and transformations, plus `&WEOF` |
-| [stdlib.h](../bindings/stdlib.xlls) | malloc, calloc, realloc, free, exit, getenv, realpath, mkstemp, mkdtemp |
+| [stdlib.h](../bindings/stdlib.xlls) | malloc, calloc, realloc, free, exit, getenv, realpath, mkstemp, mkdtemp, atoi, atol, atoll |
 | [string.h](../bindings/string.xlls) | C11 memory and string functions from §7.24, excluding optional Annex K |
 | [strings.h](../bindings/strings.xlls) | ffs, strcasecmp, strncasecmp and the legacy bcmp, bcopy, bzero, index, rindex |
 | [stdio.h](../bindings/stdio.xlls) | printf, puts, dprintf, fopen, fread, fwrite, ferror, fclose, tmpfile, fileno, fseek, fflush, rename, sscanf |
@@ -28,6 +28,8 @@ The [maintained disk bindings](../bindings) cover the compiler's libc and POSIX 
 | [time.h](../bindings/time.xlls) | clock_gettime |
 | [errno.h](../bindings/errno.xlls) | errno_location |
 | [mach-o/dyld.h](../bindings/mach-o/dyld.xlls) | _NSGetExecutablePath on Darwin |
+
+For `<stdlib.h>`, pass a NUL-terminated string with a representable decimal prefix to `@atoi` (signed `i32`), `@atol` or `@atoll` (signed `i64` on these targets). These calls provide no end pointer or reliable error indication.
 
 For `<ctype.h>`, pass EOF or an unsigned byte promoted to C `int`. Use `zext i8 %byte to i32` for a byte loaded from storage. Test classification results against zero because the implementation can return a mask. The [import example](../tests/native/c_bindings.xlls) uses the callable symbols even when the SDK also provides function-like macros.
 
@@ -232,10 +234,10 @@ Repeated imports, shared declarations and callback addresses have no effect on t
 
 Successful inspection includes an [ordered import inventory](tooling.md#import-inventory). Each registration shows how many exports are available and which names the source actually uses. Follow the binding locations to the first qualified reference, original LLVM declaration, explicit mapping and selected module declaration. A provider with no selected names still has a registration. Run `make test TEST=native_inspect_imports` to check text and JSON navigation.
 
-For example, the following fields summarize the allocator registration when a callback takes the address of `free` before a call to `malloc`. The full row also includes source ranges, the provider source and individual bindings.
+For example, the following fields summarize the allocator registration when a callback takes the address of `free` before a call to `malloc`. The full row also includes the current export count, source ranges, the provider source and individual bindings.
 
 ```json
-{"source":0,"namespace":"libc","header":"stdlib.h","available_count":9,"symbols":["free","malloc"]}
+{"source":0,"namespace":"libc","header":"stdlib.h","symbols":["free","malloc"]}
 ```
 
 [Reports and depfiles](inputs.md#reports-and-make) record every on-disk catalogue and included fragment read, even when unused. Embedded headers have stable `builtin/` paths in reports and no consumer Make prerequisites. [Command reports](driver.md#version-2-command-reports) list explicit object and archive dependencies in `link_inputs` and retain the actual link invocation. Run `make test TEST=native_catalogue_report` to compare source inventories and Make dependencies.

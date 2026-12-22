@@ -91,6 +91,18 @@ Run `python3 tools/bindings-audit.py --header strings.h --clang "$LLVM_BIN/clang
 
 The selected Darwin profile also exposes `ffsl`, `ffsll`, `fls`, `flsl` and `flsll`. Leave these outside the common inventory for [B15](https://github.com/jacogr/xllc/issues/468). Locale-specific variants require separate feature settings and locale types. Transitive declarations from `string.h` do not count twice.
 
+## B2 decimal conversions
+
+The [S6 native jobs](binding-suggestions.md#results-at-2a15149) identified three shared drafts. The maintained declarations take a read-only byte pointer. The shared consumer passes a literal to `atoi` and uses the C `int` result for `strerror`. The [native ABI check](#b0-pilot-for-stringh) compares each public symbol and lowered prototype with Clang.
+
+| Target | C11 address and type probes with Clang 22 |
+|---|---|
+| Darwin arm64, SDK 27.2 | Native, unchanged symbols. Signed `int` lowers to `i32`, signed `long` and `long long` to `i64`. |
+| Linux arm64, glibc 2.36 | Cross-target, same symbols, signed result types and widths. |
+| Linux x86-64, glibc 2.36 | Cross-target, same symbols, signed result types and widths. |
+
+End-pointer access, unsigned results, `inttypes.h`, alignment requirements and floating-point ABIs remain separate reviews. The comparator fixtures remain outside B2.
+
 ## B3 narrow characters
 
 The [C11 7.4 catalogue](../bindings/ctype.xlls) uses the public function addresses. Taking each address with `&name` bypasses function-like macros. Every reviewed name had a callable symbol with C `int` input and result, so the narrow inventory has no macro-only omissions or redirects.
