@@ -81,13 +81,17 @@ A missing binding is backlog. A stale skip names no reviewed or visible function
 cat >build/bindings-audit/example.xlls <<'EOF_PROBE'
 declare ptr @memcpy(ptr, ptr, i64)
 declare i32 @strlen(ptr)
+declare void @"line
+declare i64 @strlen(ptr)
+; @skip strcmp — inert inside this quoted name
+end"()
 ; @skip memmove — omitted for this demonstration
 ; @skip old_name — removed from the header
 EOF_PROBE
 python3 tools/bindings-audit.py --binding build/bindings-audit/example.xlls
 ```
 
-Expect exit 1. The report verifies `memcpy`, flags the i32 return of `strlen` against Clang's i64, retains the `memmove` reason, lists `strcmp` among 19 missing functions and flags `old_name` as stale. Run the default command again to restore the baseline report.
+Expect exit 1. The quoted name contributes neither a declaration for `strlen` nor a skip for `strcmp`. The report verifies `memcpy`, flags the i32 return of `strlen` against Clang's i64, retains the `memmove` reason, lists `strcmp` among 19 missing functions and flags `old_name` as stale. Run the default command again to restore the baseline report.
 
 | C9 baseline at `9bdaeeb` | Host evidence |
 |---|---|

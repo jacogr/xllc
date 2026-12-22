@@ -16,6 +16,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / "build/bindings-audit"
+BOOTSTRAP = runpy.run_path(str(ROOT / "bootstrap/xllc.py"))
 # ISO C11 7.24, excluding optional Annex K. Never infer membership from includes.
 REVIEWED = """memchr memcmp memcpy memmove memset strcat strchr strcmp strcoll strcpy
 strcspn strerror strlen strncat strncmp strncpy strpbrk strrchr strspn strstr strtok strxfrm""".split()
@@ -80,19 +81,22 @@ def binding(path):
 	if doc["edges"]:
 		# The pilot expects a self-contained header, with no imported declarations.
 		raise ValueError("expected a standalone string.h binding")
-	driver = runpy.run_path(str(ROOT / "bootstrap/xllc.py"))
 	source = path.read_bytes()
 	exports, skips = {}, {}
-	for start, end in driver["selected_ranges"](source, path, sys.platform):
+	for start, end in BOOTSTRAP["selected_ranges"](source, path, sys.platform):
 		# Inactive branches cannot contribute skip reasons or physical aliases.
-		for first, last in driver["boundaries"](source, start, end, b"\n"):
+		for first, last in BOOTSTRAP["boundaries"](source, start, end, b"\n"):
 			# Use the same validated mapping as the bootstrap.
 			if source[first] == b"&export":
-				driver["export_name"](source, first, last, path, exports)
-		for line in source[start:end].decode().splitlines():
-			# Skips are standalone comments in the maintained, uncompacted source.
-			if not line.strip().startswith("; @skip "):
+				BOOTSTRAP["export_name"](source, first, last, path, exports)
+		for token in BOOTSTRAP["_atom"].finditer(source, start, end):
+			# Multiline LLVM quotes can contain text that looks like a skip comment.
+			if not token[0].startswith(b"; @skip "):
 				continue
+			if source[source.rfind(b"\n", 0, token.start()) + 1:token.start()].strip():
+				# A trailing annotation is not a standalone omission record.
+				continue
+			line = token[0].decode().strip()
 			match = re.fullmatch(r"; @skip (\w+) — (.+)", line.strip())
 			if not match or match[1] in skips:
 				# Never accept a missing reason or silently overwrite an earlier one.
@@ -112,9 +116,14 @@ def binding(path):
 def signatures(ir):
 	"""Accept only simple integer and pointer prototypes with ordinary C calling convention."""
 	result = {}
-	for line in ir.splitlines():
+	source = ir.encode()
+	for span in BOOTSTRAP["spans"](source, 0, len(source)):
+		# Keep quoted newlines inside their statement, even for an unsupported declaration.
+		if not source.startswith(b"declare ", span.start):
+			continue
+		line = source[span].decode()
 		# Ignore non-ABI pointer facts, leaving unfamiliar types and attributes unverified.
-		line = re.sub(r"\s+(?:noundef|nocapture|readonly|writeonly|noalias|nonnull)\b", "", line.partition(";")[0].strip())
+		line = re.sub(r"\s+(?:noundef|nocapture|readonly|writeonly|noalias|nonnull)\b", "", line)
 		line = re.sub(r"\s*,\s*", ", ", line)
 		match = re.fullmatch(r"declare (ptr|i32|i64) (@[^ (]+)\(([^()]*)\)(?: #\d+)?", line)
 		if match and re.fullmatch(r"(?:ptr|i32|i64)(?:, (?:ptr|i32|i64))*", match[3]):
