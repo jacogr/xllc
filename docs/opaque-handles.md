@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Shared opaque handles
 
-This [implementation plan](https://github.com/jacogr/xllc/issues/476) extends [module composition](modules.md) to repeated public opaque declarations. A single named opaque type already works with `ptr(T)`. Coalescing across providers is planned.
+This [implementation plan](https://github.com/jacogr/xllc/issues/476) extends [module composition](modules.md) to repeated public opaque declarations. The native compiler shares public opaque types across providers. See [tooling](tooling.md) for reference queries and provider attribution.
 
 ## Source contract
 
