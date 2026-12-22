@@ -1,0 +1,23 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../build/bindings.xlls"
+; Stream exact generated keys and payloads using the host write ABI.
+declare i64 @write(i32, ptr, i64)
+
+; Write each key, a NUL delimiter, the payload and another NUL.
+define i32 @main() {
+	%items: %HeaderBindings = load %Slice, ptr @bindings.inventory
+	~i: i64 = 0
+	; Walk only the immutable view.
+	&while icmp ult i64 ~i, %items/len {
+		%key = %items/data[~i]/key
+		%bytes = %items/data[~i]/source
+		@write(1, %key/data, %key/len)
+		@write(1, &"", 1)
+		@write(1, %bytes/data, %bytes/len)
+		@write(1, &"", 1)
+		~i = add i64 ~i, 1
+	}
+	&ret 0
+}

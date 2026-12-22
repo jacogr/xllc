@@ -12,7 +12,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 ## Use inspect first
 
-Start with the [local compiler](docs/tooling.md) for questions about XLLC source. Run `make build` if it is missing or stale. Use the relevant module root so the compiler sees the same dependencies as the build.
+Start with the [local compiler](docs/tooling.md) for questions about XLLC source. Run `make build` if it is missing or stale. For a separately built compiler, run `make build/version.txt build/bindings.xlls` before inspecting the compiler root. Edit maintained headers under `bindings/`. The copies under `build/bindings/` are generated. Use the relevant module root so the compiler sees the same dependencies as the build.
 
 - Use `build/xllc inspect src/xllc.xlls --json` for declarations, signatures, types, source locations and direct dependency `edges`.
 - Use `build/xllc inspect src/xllc.xlls --symbol @edits.incoming --json` to investigate one function. Check scoped locals, outgoing calls and cleanup order. Match each defer’s `filter` against the exit `outcome`. One return range can have separate success and failure paths referencing the same registration IDs. Verify actual execution with a focused test when changing cleanup.
