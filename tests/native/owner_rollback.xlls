@@ -93,6 +93,14 @@ define internal i1 @unpublished(&in %Matrix ~source) {
 	&ret icmp eq i64 ~out/block, -3
 }
 
+; Reset one attempt while preserving coverage across independent trials.
+define internal void @arm(ptr(%Fault) %point, i64 %target) {
+	%point[]/target = %target
+	%point[]/attempts = 0
+	%point[]/fired = false
+	&ret
+}
+
 ; Each trial builds a fresh source, optionally rolls back, then clones successfully.
 define internal !void @trial(ptr(%Fault) %alloc, ptr(%Fault) %produce, i64 %a, i64 %p) {
 	; Build the same initial tree with both injection points disabled.
@@ -105,10 +113,8 @@ define internal !void @trial(ptr(%Fault) %alloc, ptr(%Fault) %produce, i64 %a, i
 	~storage: i64 = 0
 	; A zero pair is the successful measurement run.
 	&if or i1 &(icmp ne i64 %a, 0), &(icmp ne i64 %p, 0) {
-		%alloc[] = zeroinitializer
-		%produce[] = zeroinitializer
-		%alloc[]/target = %a
-		%produce[]/target = %p
+		@arm(%alloc, %a)
+		@arm(%produce, %p)
 		; Require failure without a result.
 		&try @unpublished(&~source)
 		; Only the selected allocator may reject.
@@ -137,8 +143,8 @@ define internal !void @trial(ptr(%Fault) %alloc, ptr(%Fault) %produce, i64 %a, i
 		&try @survivors(&~source, ~values, ~storage)
 		store i32 0, ptr @trace
 	}
-	%alloc[] = zeroinitializer
-	%produce[] = zeroinitializer
+	@arm(%alloc, 0)
+	@arm(%produce, 0)
 	; Mutate and tear down an independent clone of the same source.
 	&try @independent(&~source)
 	; Every successful attempt must traverse the full fixture.
@@ -176,6 +182,8 @@ define internal i1 @run_trial(i64 %a, i64 %p, ptr(%Ledger) %resources, ptr(%Ledg
 
 ; Freeze both successful-path counts before attempting any failure.
 define internal i1 @sweep(ptr(%Fault) %alloc, ptr(%Fault) %produce) {
+	%alloc[] = zeroinitializer
+	%produce[] = zeroinitializer
 	; Measure a complete clone independently of source construction.
 	&try @run_trial(0, 0, @owners, @blocks)
 	~allocations_seen: i64 = %alloc[]/attempts
@@ -187,6 +195,10 @@ define internal i1 @sweep(ptr(%Fault) %alloc, ptr(%Fault) %produce) {
 		&try @run_trial(~i, 0, @owners, @blocks)
 		~i = add i64 ~i, 1
 	}
+	; All measured allocator ordinals fired, and no producer did.
+	&try icmp eq i64 %alloc[]/covered, &(sub i64 &(shl i64 1, ~allocations_seen), 1)
+	; Reject a sweep accidentally routed to the other injector.
+	&try icmp eq i64 %produce[]/covered, 0
 	~i = 1
 	; Fail each producer after acquisition on its own.
 	&while icmp ule i64 ~i, ~producers_seen {
@@ -194,5 +206,5 @@ define internal i1 @sweep(ptr(%Fault) %alloc, ptr(%Fault) %produce) {
 		&try @run_trial(0, ~i, @owners, @blocks)
 		~i = add i64 ~i, 1
 	}
-	&ret true
+	&ret icmp eq i64 %produce[]/covered, &(sub i64 &(shl i64 1, ~producers_seen), 1)
 }

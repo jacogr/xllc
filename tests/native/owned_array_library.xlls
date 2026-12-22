@@ -13,7 +13,7 @@
 @allocations = internal global i32 0
 
 ; A zero target counts attempts without rejecting any of them.
-%Fault = &type { target: i64, attempts: i64, fired: i1 }
+%Fault = &type { target: i64, attempts: i64, fired: i1, covered: i64 }
 @allocation_fault = internal global %Fault zeroinitializer
 @producer_fault = internal global %Fault zeroinitializer
 
@@ -23,6 +23,7 @@ define internal i1 @permit(ptr(%Fault) %point) {
 	; Record the actual rejection separately from the observed return status.
 	&if icmp eq i64 %point[]/attempts, %point[]/target {
 		%point[]/fired = true
+		%point[]/covered = or i64 %point[]/covered, &(shl i64 1, &(sub i64 %point[]/target, 1))
 		&ret false
 	}
 	&ret true
