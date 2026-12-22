@@ -78,12 +78,12 @@ define private ptr(%Fact) @diagnostic.slot(&ref %Diagnostic ~item, %Str %key, i3
 	~item/facts[%count]/key = %key
 	~item/facts[%count]/kind = %kind
 	~item/factCount = add i32 ~item/factCount, 1
-	&ret &~item/facts[%count]
+	&ret &addr(~item/facts[%count])
 }
 
 ; Borrow string bytes until the producer submits the primary diagnostic.
 define internal void @diagnostic.string(&ref %Diagnostic ~item, %Str %key, %Str %value) {
-	~slot: ptr(%Fact) = @diagnostic.slot(&~item, %key, &Fact::String)
+	~slot: ptr(%Fact) = @diagnostic.slot(~item, %key, &Fact::String)
 	; Rejected metadata has already marked the diagnostic incomplete.
 	&if icmp ne ptr ~slot, null { ~slot[]/string = %value }
 	ret void
@@ -91,7 +91,7 @@ define internal void @diagnostic.string(&ref %Diagnostic ~item, %Str %key, %Str 
 
 ; Preserve the full signed integer without formatting or allocating.
 define internal void @diagnostic.integer(&ref %Diagnostic ~item, %Str %key, i64 %value) {
-	~slot: ptr(%Fact) = @diagnostic.slot(&~item, %key, &Fact::Integer)
+	~slot: ptr(%Fact) = @diagnostic.slot(~item, %key, &Fact::Integer)
 	; A missing slot must not interrupt the caller's error path.
 	&if icmp ne ptr ~slot, null { ~slot[]/integer = %value }
 	ret void
@@ -99,7 +99,7 @@ define internal void @diagnostic.integer(&ref %Diagnostic ~item, %Str %key, i64 
 
 ; Borrow one ordered collection as a single fact until publication.
 define internal void @diagnostic.strings(&ref %Diagnostic ~item, %Str %key, ptr(%Str) %values, i64 %count) {
-	~slot: ptr(%Fact) = @diagnostic.slot(&~item, %key, &Fact::Strings)
+	~slot: ptr(%Fact) = @diagnostic.slot(~item, %key, &Fact::Strings)
 	; Rejected metadata must leave the first value intact.
 	&if icmp ne ptr ~slot, null {
 		~slot[]/strings = %values
@@ -115,7 +115,7 @@ define private i1 @diagnostics.copy(&ref %Arena ~text, &ref %Str ~field) {
 		~field/data = null
 		&ret true
 	}
-	%copy = @arena.alloc(&~text, ~field/len, 1)
+	%copy = @arena.alloc(~text, ~field/len, 1)
 	; The arena will reclaim earlier copies even if this record fails.
 	&try icmp ne ptr %copy, null
 	@memcpy(%copy, ~field/data, ~field/len)
@@ -126,11 +126,11 @@ define private i1 @diagnostics.copy(&ref %Arena ~text, &ref %Str ~field) {
 ; Stabilize all borrowed data before publishing a fact, including the slice array.
 define private i1 @diagnostics.retain(&ref %Arena ~text, &ref %Fact ~fact) {
 	; A scalar string has only its byte range to copy.
-	&if icmp eq i32 ~fact/kind, &Fact::String { &ret @diagnostics.copy(&~text, &~fact/string) }
+	&if icmp eq i32 ~fact/kind, &Fact::String { &ret @diagnostics.copy(~text, ~fact/string) }
 	; Integers and static keys already outlive the producer.
 	&if icmp ne i32 ~fact/kind, &Fact::Strings { &ret true }
 	%source = ~fact/strings
-	~fact/strings = @arena.alloc(&~text, ~fact/count, &sizeof(%Str))
+	~fact/strings = @arena.alloc(~text, ~fact/count, &sizeof(%Str))
 	; An empty list requires no storage and retains no source pointer.
 	&if icmp eq i64 ~fact/count, 0 { &ret true }
 	; Allocation failure drops the whole optional fact.
@@ -142,7 +142,7 @@ define private i1 @diagnostics.retain(&ref %Arena ~text, &ref %Fact ~fact) {
 	&while icmp ult i64 ~i, ~fact/count {
 		~fact/strings[~i] = %source[~i]
 		; Each element may point into a different temporary buffer.
-		&try @diagnostics.copy(&~text, &~fact/strings[~i])
+		&try @diagnostics.copy(~text, ~fact/strings[~i])
 		~i = add i64 ~i, 1
 	}
 	&ret true
@@ -154,8 +154,8 @@ define internal i1 @diagnostics.add(&ref %Diagnostics ~items, &ref %Diagnostic ~
 	; Every primary record needs a static machine-readable identifier.
 	&try @diagnostic.identifier(~item/code)
 	; Growth may move earlier records but cannot move the producer's input.
-	&try @array.reserve(ptr(ptr) &addr(~items/data), &~items/cap, ~items/len, 1, &sizeof(%Diagnostic))
-	&ref ~dest: %Diagnostic = &~items/data[~items/len]
+	&try @array.reserve(ptr(ptr) &addr(~items/data), ~items/cap, ~items/len, 1, &sizeof(%Diagnostic))
+	&ref ~dest: %Diagnostic = ~items/data[~items/len]
 	~dest = ~item
 	; Bound even a malformed producer count without losing the primary.
 	&if icmp ugt i32 ~dest/factCount, &Diagnostic.MaxFacts {
@@ -163,17 +163,17 @@ define internal i1 @diagnostics.add(&ref %Diagnostics ~items, &ref %Diagnostic ~
 		~dest/factsTruncated = true
 	}
 	; Explanations may be composed in a temporary buffer.
-	&try @diagnostics.copy(&~items/text, &~dest/message)
+	&try @diagnostics.copy(~items/text, ~dest/message)
 	; Related text can include a generated spelling too.
-	&try @diagnostics.copy(&~items/text, &~dest/note)
+	&try @diagnostics.copy(~items/text, ~dest/note)
 	; Suggested edits must survive worker destruction until rendering.
-	&try @diagnostics.copy(&~items/text, &~dest/help)
+	&try @diagnostics.copy(~items/text, ~dest/help)
 	~i: i64 = 0
 	%count = zext i32 ~dest/factCount to i64
 	; Each copied string must become independent of the worker.
 	&while icmp ult i64 ~i, %count {
 		; Retain the primary and stable prefix if optional storage runs out.
-		&if !@diagnostics.retain(&~items/text, &~dest/facts[~i]) {
+		&if !@diagnostics.retain(~items/text, ~dest/facts[~i]) {
 			~dest/factsTruncated = true
 			~dest/factCount = trunc i64 ~i to i32
 			; Clear all remaining borrowed pointers before publication.
@@ -192,7 +192,7 @@ define internal i1 @diagnostics.add(&ref %Diagnostics ~items, &ref %Diagnostic ~
 ; Drop the record array and its private strings without touching borrowed sources.
 define internal void @diagnostics.destroy(&ref %Diagnostics ~items) {
 	@free(~items/data)
-	@arena.destroy(&~items/text)
+	@arena.destroy(~items/text)
 	~items = zeroinitializer
 	ret void
 }
@@ -204,6 +204,6 @@ define internal i1 @diagnostics.error(&ref %Diagnostics ~items, %Span %where, %S
 	~item/primary = %where
 	~item/message = %message
 	~item/help = %help
-	@diagnostics.add(&~items, &~item)
+	@diagnostics.add(~items, ~item)
 	&ret false
 }

@@ -19,10 +19,10 @@ define private i32 @test.assemble(%Str %ir, ptr %expected, &ref %Assembler.Resul
 	; Release the probe before checking the invalid output path.
 	&if icmp ne i32 &(@close(%unused)), 0 { &ret 93 }
 	; Invalid output must fail before staging can alias the borrowed descriptor.
-	&if @assembler.run(%ir, %unused, 0, &~result) { &ret 94 }
+	&if @assembler.run(%ir, %unused, 0, &addr(~result)) { &ret 94 }
 	; Ensure the failed operation survives in the reusable result.
 	&if icmp ne i32 ~result/process/operation, &ProcessOp::Output { &ret 95 }
-	%ok = @assembler.run(%ir, 1, 0, &~result)
+	%ok = @assembler.run(%ir, 1, 0, &addr(~result))
 	; Both the staged input and private capture stream must be released.
 	%next = call i32 (i32, i32, ...) @fcntl(i32 1, i32 0, i32 3)
 	; Close the probe even when the previous call leaked a descriptor.
@@ -36,7 +36,7 @@ define private i32 @test.assemble(%Str %ir, ptr %expected, &ref %Assembler.Resul
 	; Require the attempted executable spelling even on launch failure.
 	&if icmp ne i32 &(@strcmp(~result/executable/data, %expected)), 0 { &ret 81 }
 	; Preserve every diagnostic byte without adding prefixes or a terminator.
-	&if !@file.write_all(2, @buffer.view(&~result/process/stderr)) { &ret 82 }
+	&if !@file.write_all(2, @buffer.view(&addr(~result/process/stderr))) { &ret 82 }
 	; Verify both the boolean result and the underlying process status.
 	&if icmp eq i32 ~result/process/kind, &Process::Exited {
 		%success = icmp eq i32 ~result/process/code, 0
@@ -74,10 +74,10 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	~result: %Assembler.Result = zeroinitializer
 	~status: i32 = 91
 	; Avoid invoking the wrapper when fixture setup itself failed.
-	&if icmp eq i32 &(@file.read(%argv[1], &~module)), &File::Ok {
-		~status = @test.assemble(@buffer.view(&~module), %argv[2], &~result)
+	&if icmp eq i32 &(@file.read(%argv[1], &addr(~module))), &File::Ok {
+		~status = @test.assemble(@buffer.view(&addr(~module)), %argv[2], &addr(~result))
 	}
-	@assembler.destroy(&~result)
-	@buffer.destroy(&~module)
+	@assembler.destroy(&addr(~result))
+	@buffer.destroy(&addr(~module))
 	&ret ~status
 }

@@ -24,7 +24,7 @@ Access controls operations through a path. Ownership assigns responsibility for 
 
 Raw pointers carry no implicit ownership. Borrowed access does not imply exclusivity or prevent escape through other aliases. Defer a separate `&borrow` until lifetime semantics are defined. Do not infer LLVM `readonly`, `noalias` or similar promises from source modes.
 
-Keep a read-only flag on addressed storage and a separate immediate access qualifier on pointer types. Embedded fields, fixed arrays and reference views preserve storage access. Loading and following a pointer starts a new path with the pointer's own access. Explicitly dereference each additional level. Rebinding a pointer slot and writing the pointee are independent.
+Keep a read-only flag on addressed storage and a separate immediate access qualifier on pointer types. Embedded fields and fixed arrays preserve storage access. Loading and following a pointer starts a new path with the pointer's own access. Explicitly dereference each additional level. Rebinding a pointer slot and writing the pointee are independent.
 
 | Type of %p | Replace via `%p[]` | Write via `%p[][]` |
 |---|---|---|
@@ -33,7 +33,7 @@ Keep a read-only flag on addressed storage and a separate immediate access quali
 | `ptr(ptr(&const i8))` | Yes | No |
 | `ptr(&const ptr(&const i8))` | No | No |
 
-Taking the address of protected T produces `ptr(&const T)`. Dereferencing recovers the original permission. `&const [T]` protects the viewed elements and its address points to a read-only element. Prefer this spelling over a second `[&const T]` view syntax. `&const ~item = %p` borrows a single annotated object. Explicit types can reinterpret storage subject to access, size, lifetime and alignment requirements. A writable reference can never be recovered simply by reinterpreting a protected address.
+Taking the address of protected T produces `ptr(&const T)`. Dereferencing recovers the original permission. `&const [N x T]` protects a complete fixed array. Use `ptr(&const T)` to read elements through a pointer. `&const ~item = %p` borrows a single annotated object. Explicit types can reinterpret storage subject to access, size, lifetime and alignment requirements. A writable reference can never be recovered simply by reinterpreting a protected address.
 
 Allow conversion from writable to read-only access. Require identical children at a writable destination pointer. Through a read-only destination pointer, recursively allow safe weakening. Thus `ptr(ptr(T))` may become `ptr(&const ptr(&const T))` but never `ptr(ptr(&const T))`. The latter would let a callee install a protected pointer in a caller's writable slot. Keep generic applications invariant. Inference captures whole subtrees with qualifiers. When matching `ptr(&const T)` to `ptr(i64)`, T is `i64`. Matching T to `ptr(&const i64)` captures that entire pointer.
 

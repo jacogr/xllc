@@ -40,25 +40,25 @@ define internal void @finish(&ref %Buffer ~buffer) {
 
 ; The provider receives two fully constant nested contexts.
 define internal !i64 @fixed(&ref %Box(%Box(%Buffer)) ~outer, i1 %ok) {
-	&ret &try @provider(&~outer, %ok)
+	&ret &try @provider(&addr(~outer), %ok)
 }
 
 ; Both branches require the same invocation-local contexts for the two layers.
 &generic U: %Read + %Destroy
 define internal !i64 @dynamic(&ref %Box(%Box(U)) ~outer, i1 %ok) {
 	; Early failure must still use the correct entry record.
-	&if !%ok { &ret &try @provider(&~outer, false) }
-	&ret &try @provider(&~outer, true)
+	&if !%ok { &ret &try @provider(&addr(~outer), false) }
+	&ret &try @provider(&addr(~outer), true)
 }
 
 ; Keep failed assignments observable through the original output.
 define internal !void @run(&ref %Box(%Box(%Buffer)) ~outer, &ref i64 ~out, i1 %fixed, i1 %ready) {
 	; Both routes must publish the same payload and status.
 	&if %fixed {
-		~out = &try @fixed(&~outer, %ready)
+		~out = &try @fixed(&addr(~outer), %ready)
 	} &else {
 		; Instantiate the dynamic path with leaf layout and both tables.
-		~out = &try @dynamic(&~outer, %ready)
+		~out = &try @dynamic(&addr(~outer), %ready)
 	}
 	&ret
 }
@@ -69,18 +69,18 @@ define i32 @main() {
 	~inner: %Box(%Buffer) = zeroinitializer
 	~outer: %Box(%Box(%Buffer)) = zeroinitializer
 	~leaf/n = 41
-	~inner/child = &~leaf
-	~outer/child = &~inner
+	~inner/child = &addr(~leaf)
+	~outer/child = &addr(~inner)
 	~out: i64 = 99
-	%a = call i1 @run(ptr &~outer, ptr &~out, i1 true, i1 false)
-	%b = call i1 @run(ptr &~outer, ptr &~out, i1 false, i1 false)
+	%a = call i1 @run(ptr &addr(~outer), ptr &addr(~out), i1 true, i1 false)
+	%b = call i1 @run(ptr &addr(~outer), ptr &addr(~out), i1 false, i1 false)
 	; Neither path can publish an unsuccessful result.
 	&if or i1 %a, %b { &ret 1 }
 	; A failed nested read must leave the output untouched.
 	&if icmp ne i64 ~out, 99 { &ret 2 }
 	; Failure exits before any destruction.
 	&if icmp ne i64 ~leaf/n, 41 { &ret 3 }
-	%c = call i1 @run(ptr &~outer, ptr &~out, i1 true, i1 true)
+	%c = call i1 @run(ptr &addr(~outer), ptr &addr(~out), i1 true, i1 true)
 	; A concrete context traverses both boxes.
 	&if !%c { &ret 4 }
 	; The saved result precedes the leaf write.
@@ -91,7 +91,7 @@ define i32 @main() {
 	&if icmp ne i64 ~outer/stride, &sizeof(%Box(%Buffer)) { &ret 7 }
 	~inner/stride = 0
 	~outer/alignment = 0
-	%d = call i1 @run(ptr &~outer, ptr &~out, i1 false, i1 true)
+	%d = call i1 @run(ptr &addr(~outer), ptr &addr(~out), i1 false, i1 true)
 	; Invocation-local contexts must work after prior failed invocations.
 	&if !%d { &ret 8 }
 	; The second read observes exactly one earlier destruction.

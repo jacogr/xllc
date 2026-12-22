@@ -26,11 +26,11 @@ define internal i1 @imports.binding(&ref %Context ~ctx, %Span %use, %Span %produ
 		~site = %producer
 	} &else {
 		; Retain the source spelling of a direct reference.
-		~binding/exposed = @lexical.local(@span.bytes(&~ctx/sources, %use))
+		~binding/exposed = @lexical.local(@span.bytes(~ctx/sources, %use))
 	}
 	; Namespace imports never grant an unqualified selection.
 	&if icmp eq i32 %source, &UsageSource::Namespace {
-		~match: ptr(%Match) = @imports.contributors(&~ctx, ~site)
+		~match: ptr(%Match) = @imports.contributors(~ctx, ~site)
 		; Only a contributor exporting this operation can explain the receiver.
 		&while icmp ne ptr ~match, null {
 			&ref ~reg: %Registration = &addr(~match[]/registration[])
@@ -52,7 +52,7 @@ define internal i1 @imports.binding(&ref %Context ~ctx, %Span %use, %Span %produ
 	}
 	~requested: %Str = zeroinitializer
 	; Quoted and bare uses can select the same exposed name.
-	&try @module.key(&~ctx/arena, ~binding/exposed, &~requested)
+	&try @module.key(~ctx/arena, ~binding/exposed, ~requested)
 	~reg: ptr(%Registration) = ~ctx/imports/first
 	; Only explicit entries from the requesting file supply selective access.
 	&while icmp ne ptr ~reg, null {
@@ -63,7 +63,7 @@ define internal i1 @imports.binding(&ref %Context ~ctx, %Span %use, %Span %produ
 		~entry: ptr(%ImportEntry) = ~current/entries
 		; A renamed provider may expose several views of the same symbol.
 		&while icmp ne ptr ~entry, null {
-			%name = @span.bytes(&~ctx/sources, ~entry[]/site)
+			%name = @span.bytes(~ctx/sources, ~entry[]/site)
 			%entry = ~entry[]/site
 			%id = ~entry[]/id
 			~entry = ~entry[]/next
@@ -73,7 +73,7 @@ define internal i1 @imports.binding(&ref %Context ~ctx, %Span %use, %Span %produ
 			&if icmp ne i64 %id, %expected { &continue }
 			~key: %Str = zeroinitializer
 			; Compare logical names across equivalent source spellings.
-			&try @module.key(&~ctx/arena, %name, &~key)
+			&try @module.key(~ctx/arena, %name, ~key)
 			; Distinguish aliases of a shared declaration.
 			&if @str.equal(~key, ~requested) {
 				~binding/site = %entry

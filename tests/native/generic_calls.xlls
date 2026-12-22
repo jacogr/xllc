@@ -5,9 +5,9 @@
 &generic T
 define internal ptr(T) @pass(ptr(T) %p) { &ret %p }
 
-; A borrowed view has a pointer expectation at the call boundary.
+; A borrowed element has a pointer expectation at the call boundary.
 &generic Element
-define internal ptr(Element) @view(&ref [Element] ~data) { &ret &~data }
+define internal ptr(Element) @view(&ref Element ~data) { &ret &addr(~data) }
 
 ; Discarded calls must still update their arguments exactly once.
 &generic Unused
@@ -34,8 +34,8 @@ define internal i32 @combine(i32 %a, i32 %b, ptr(T) %slot, ptr(U) %extra) {
 ; Use direct calls in statements, typed bindings, nested operands and a return.
 define i32 @main() {
 	~n: i32 = 2
-	@increment<{ i8, <2 x i32> }>(&~n)
-	%p = @pass<i32>(&~n)
+	@increment<{ i8, <2 x i32> }>(&addr(~n))
+	%p = @pass<i32>(&addr(~n))
 	%a = %p[]
 	%slot = @view<i32>(@pass<i32>(%p))
 	%first = add i32 %a, &(@take<i8>(%slot))

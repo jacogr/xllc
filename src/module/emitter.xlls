@@ -109,7 +109,7 @@
 ; Reject operations which would otherwise print a missing LLVM value type.
 define internal i1 @emitter.direct(&ref %FunctionEmitter ~work, &ref %Type ~typ, %Span %site) {
 	; Fixed values and native operands keep their existing validation paths.
-	&if @type.runtime_sized(&~typ) {
+	&if @type.runtime_sized(~typ) {
 		&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"erased_value", &s"bare type variable has no direct LLVM value", &s"use a pointer or a reference to the object and operate on its address")
 	}
 	&ret true
@@ -129,10 +129,10 @@ define internal i1 @emitter.local(&ref %FunctionEmitter ~work, %Span %site, %Spa
 	~row[]/inferred = %inferred
 	~row[]/next = null
 	~text: %Buffer = zeroinitializer
-	~ok: i1 = @type.describe(&~text, ~work/inputs/sources[], &~typ, true)
+	~ok: i1 = @type.describe(~text, ~work/inputs/sources[], ~typ, true)
 	; The descriptor and its nested types can belong to the function arena.
-	&if ~ok { ~ok = @context.keep(~work/inputs/permanent[], &~text, &~row[]/typ) }
-	@buffer.destroy(&~text)
+	&if ~ok { ~ok = @context.keep(~work/inputs/permanent[], ~text, ~row[]/typ) }
+	@buffer.destroy(~text)
 	; A missing type spelling would be indistinguishable from an unknown type.
 	&try ~ok
 	; Append in lexical encounter order, preserving repeated names.
@@ -148,7 +148,7 @@ define internal i1 @emitter.local(&ref %FunctionEmitter ~work, %Span %site, %Spa
 
 ; Freeze a nonempty scratch spelling for the remaining function lifetime.
 define internal i1 @emitter.retain(&ref %FunctionEmitter ~work, &ref %Str ~name) {
-	%data = @arena.alloc(&~work/arena, ~work/scratch/len, 1)
+	%data = @arena.alloc(~work/arena, ~work/scratch/len, 1)
 	; A failed allocation cannot publish a dangling slice.
 	&try icmp ne ptr %data, null
 	@memcpy(%data, ~work/scratch/data, ~work/scratch/len)
@@ -162,28 +162,28 @@ define private i1 @name.fresh(&ref %FunctionEmitter ~work, %Str %base, i64 %dept
 	~work/scratch/len = 0
 	~next: i64
 	; Never wrap to a previously issued name.
-	&try @array.add(~counter, 1, &~next)
+	&try @array.add(~counter, 1, ~next)
 	; Only complete names may escape scratch storage.
-	&try @name.write(&~work/scratch, %base, %depth, %family, ~next)
+	&try @name.write(~work/scratch, %base, %depth, %family, ~next)
 	; Names must survive the next scratch write.
-	&try @emitter.retain(&~work, &~name)
+	&try @emitter.retain(~work, ~name)
 	~counter = ~next
 	&ret true
 }
 
 ; Named SSA results leave LLVM's implicit slot sequence undisturbed.
 define internal i1 @name.temp(&ref %FunctionEmitter ~work, &ref %Str ~name) {
-	&ret @name.fresh(&~work, &s"%xllc", ~work/fn[]/local_depth, &s".", &~work/next_temp, &~name)
+	&ret @name.fresh(~work, &s"%xllc", ~work/fn[]/local_depth, &s".", ~work/next_temp, ~name)
 }
 
 ; Keep labels bare so definitions and branch operands can share a spelling.
 define internal i1 @name.label(&ref %FunctionEmitter ~work, &ref %Str ~name) {
-	&ret @name.fresh(&~work, &s"xllc", ~work/fn[]/local_depth, &s".if.", &~work/next_label, &~name)
+	&ret @name.fresh(~work, &s"xllc", ~work/fn[]/local_depth, &s".if.", ~work/next_label, ~name)
 }
 
 ; Only literal names use the prefix reserved across all source fragments.
 define internal i1 @name.literal(&ref %FunctionEmitter ~work, &ref %Str ~name) {
-	&ret @name.fresh(&~work, &s"@.xllc", ~work/inputs/module[]/global_depth, &s".str.", &~work/next_literal, &~name)
+	&ret @name.fresh(~work, &s"@.xllc", ~work/inputs/module[]/global_depth, &s".str.", ~work/next_literal, ~name)
 }
 
 ; Start from zero in final storage and borrow no mutable parent output.
@@ -198,14 +198,14 @@ define internal void @emitter.begin(&ref %FunctionEmitter ~work, &ref %ModuleEmi
 ; The entry label is already in the header when late allocations arrive.
 define private i1 @emitter.append(&ref %ModuleEmitter ~parent, &ref %FunctionEmitter ~work) {
 	; Keep leading comments and the entry label before all instructions.
-	&try @section.append(&~parent/output, &~work/header)
+	&try @section.append(~parent/output, ~work/header)
 	; Slots dominate both parameter copies and body uses.
-	&try @section.append(&~parent/output, &~work/allocations)
+	&try @section.append(~parent/output, ~work/allocations)
 	; Parameter setup precedes the first source instruction.
-	&try @section.append(&~parent/output, &~work/prologue)
+	&try @section.append(~parent/output, ~work/prologue)
 	; Finish the body before publishing any literal.
-	&try @section.append(&~parent/output, &~work/body)
-	&ret @section.append(&~parent/literals, &~work/literals)
+	&try @section.append(~parent/output, ~work/body)
+	&ret @section.append(~parent/literals, ~work/literals)
 }
 
 ; Only the final exact run can change in place. Save its end by value across
@@ -217,7 +217,7 @@ define internal i1 @emitter.commit(&ref %ModuleEmitter ~parent, &ref %FunctionEm
 	; The very first definition can start an empty module.
 	&if icmp ne i64 %runs, 0 { ~end = ~parent/output/data[&(sub i64 %runs, 1)]/site/end }
 	; Restore both cursors even if earlier appends coalesced with the tail.
-	&if !@emitter.append(&~parent, &~work) {
+	&if !@emitter.append(~parent, ~work) {
 		~parent/output/bytes/len = %bytes
 		~parent/output/len = %runs
 		; Restore the original selection after a partial exact append.
@@ -226,7 +226,7 @@ define internal i1 @emitter.commit(&ref %ModuleEmitter ~parent, &ref %FunctionEm
 	}
 	; Transfer only stable spans after the final fallible append succeeds.
 	&while icmp ne ptr ~work/pending, null {
-		&ref ~backing: %Backing = &~parent/assets[~work/pending[]/slot]
+		&ref ~backing: %Backing = ~parent/assets[~work/pending[]/slot]
 		; Retain one committed origin for each deferred backing object.
 		&if icmp eq i64 ~backing/site/end, 0 { ~backing = ~work/pending[]/backing }
 		~work/pending = ~work/pending[]/next
@@ -245,7 +245,7 @@ define internal i1 @cleanup.selected(&ref %Cleanup ~entry, i32 %outcome) {
 define internal void @cleanup.drop(&ref %FunctionEmitter ~work, ptr(%Cleanup) %mark) {
 	; Normal lexical exits and failed expansions both release their suffix.
 	&while icmp ne ptr ~work/cleanup, %mark {
-		@section.destroy(&~work/cleanup[]/first)
+		@section.destroy(~work/cleanup[]/first)
 		~work/cleanup = ~work/cleanup[]/next
 	}
 	ret void
@@ -253,12 +253,12 @@ define internal void @cleanup.drop(&ref %FunctionEmitter ~work, ptr(%Cleanup) %m
 
 ; All success and failure paths release borrowed views before name storage.
 define internal void @emitter.release(&ref %FunctionEmitter ~work) {
-	@cleanup.drop(&~work, null)
-	@section.destroy(&~work/header)
-	@section.destroy(&~work/allocations)
-	@section.destroy(&~work/prologue)
-	@section.destroy(&~work/body)
-	@section.destroy(&~work/literals)
+	@cleanup.drop(~work, null)
+	@section.destroy(~work/header)
+	@section.destroy(~work/allocations)
+	@section.destroy(~work/prologue)
+	@section.destroy(~work/body)
+	@section.destroy(~work/literals)
 	@free(~work/layout_state)
 	~work/layout_state = null
 	@free(~work/flow/targets)
@@ -271,8 +271,8 @@ define internal void @emitter.release(&ref %FunctionEmitter ~work) {
 	~work/aliases = zeroinitializer
 	@free(~work/definitions/data)
 	~work/definitions = zeroinitializer
-	@buffer.destroy(&~work/scratch)
-	@arena.destroy(&~work/arena)
+	@buffer.destroy(~work/scratch)
+	@arena.destroy(~work/arena)
 	ret void
 }
 
@@ -281,22 +281,22 @@ define internal void @emitter.destroy(&ref %ModuleEmitter ~parent) {
 	~parent/asset_count = 0
 	@free(~parent/assets)
 	~parent/assets = null
-	@section.destroy(&~parent/output)
-	@section.destroy(&~parent/literals)
+	@section.destroy(~parent/output)
+	@section.destroy(~parent/literals)
 	ret void
 }
 
 ; A function-local instantiation must survive later expressions and bindings.
 define internal i1 @type.substitute(&ref %FunctionEmitter ~work, &ref %Substitution ~env, &ref %Type ~source, &ref ptr(%Type) ~out) {
-	&ret @substitution.apply(&~work/arena, ~work/inputs/diagnostics, &~env, &~source, &~out)
+	&ret @substitution.apply(&addr(~work/arena), ~work/inputs/diagnostics, ~env, ~source, ~out)
 }
 
 ; Select a field through the same simultaneous substitution as a call result.
 define internal i1 @type.field(&ref %FunctionEmitter ~work, &ref %Type ~header, &ref %Field ~field, %Span %site, &ref ptr(%Type) ~out) {
 	~env: %Substitution = zeroinitializer
 	~env/scope = ~header/identity[]/generics
-	~env/header = &~header
+	~env/header = &addr(~header)
 	~env/site = %site
 	~env/remaining = &Substitution.MaxNodes
-	&ret @type.substitute(&~work, &~env, &~field/typ, &~out)
+	&ret @type.substitute(~work, ~env, ~field/typ, ~out)
 }

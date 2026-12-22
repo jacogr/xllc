@@ -7,7 +7,7 @@
 define i32 @main() {
 	~item: %Item = zeroinitializer
 	~word: i16 = 0
-	&ret @check<%Item, i16>(&~item, &~word)
+	&ret @check<%Item, i16>(&addr(~item), &addr(~word))
 }
 
 ; Reference and pointer arguments precede both layout pairs.

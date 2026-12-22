@@ -20,7 +20,7 @@ define internal !%Token @read_token(&ref i32 ~calls, i32 %limit) {
 
 ; Capture the call output privately even when immediately returning it.
 define internal !%Token @forward(&ref i32 ~calls, i32 %limit) {
-	&ret &try @read_token(&~calls, %limit)
+	&ret &try @read_token(&addr(~calls), %limit)
 }
 
 ; A boolean guard can fail without a payload.
@@ -49,10 +49,10 @@ define internal !i32 @run(&ref i32 ~calls, &ref %Token ~target, i32 %limit, i1 %
 	&try @flag()
 	; A failure during either iteration exits the function immediately.
 	&while icmp ult i32 ~calls, 2 {
-		~target = &try @forward(&~calls, %limit)
+		~target = &try @forward(&addr(~calls), %limit)
 	}
-	~local: %Token = &try @forward(&~calls, %limit)
-	%result = &try @forward(&~calls, %limit)
+	~local: %Token = &try @forward(&addr(~calls), %limit)
+	%result = &try @forward(&addr(~calls), %limit)
 	; Both the annotated local and inferred SSA retain their field types.
 	&if icmp ne i32 ~local/value, %result/value { &fail }
 	&ret %result/value
@@ -64,12 +64,12 @@ define i32 @main() {
 	~out: i32 = 91
 	~target: %Token = zeroinitializer
 	~target/value = 73
-	%blocked = call i1 @run(ptr &~out, ptr &~calls, ptr &~target, i32 4, i1 true)
+	%blocked = call i1 @run(ptr &addr(~out), ptr &addr(~calls), ptr &addr(~target), i32 4, i1 true)
 	; Void propagation returns before evaluating any subsequent calls.
 	&if %blocked { &ret 1 }
 	; No skipped expression can change the counter.
 	&if icmp ne i32 ~calls, 0 { &ret 2 }
-	%failed = call i1 @run(ptr &~out, ptr &~calls, ptr &~target, i32 0, i1 false)
+	%failed = call i1 @run(ptr &addr(~out), ptr &addr(~calls), ptr &addr(~target), i32 0, i1 false)
 	; The first loop iteration must terminate on failure.
 	&if %failed { &ret 3 }
 	; Neither the inferred locals nor the failed call re-evaluate arguments.
@@ -78,13 +78,13 @@ define i32 @main() {
 	&if icmp ne i32 ~target/value, 73 { &ret 5 }
 	; The enclosing output is also independent.
 	&if icmp ne i32 ~out, 91 { &ret 6 }
-	%partial = call i1 @forward(ptr &~target, ptr &~calls, i32 0)
+	%partial = call i1 @forward(ptr &addr(~target), ptr &addr(~calls), i32 0)
 	; Direct return propagation must preserve the caller's sentinel.
 	&if %partial { &ret 7 }
 	; Even a callee that dirties its output may not change the target.
 	&if icmp ne i32 ~target/value, 73 { &ret 8 }
 	~calls = 0
-	%success = call i1 @run(ptr &~out, ptr &~calls, ptr &~target, i32 4, i1 false)
+	%success = call i1 @run(ptr &addr(~out), ptr &addr(~calls), ptr &addr(~target), i32 4, i1 false)
 	; A successful retry visits both iterations and both result bindings.
 	&if !%success { &ret 9 }
 	; Inference and load placement cannot duplicate producer calls.

@@ -11,7 +11,7 @@ define internal void @record(&ref i32 ~trace, i32 %digit) {
 
 ; An effectful argument must execute at cleanup, after the return read.
 define internal i32 @read(&ref i32 ~trace, i32 %digit) {
-	@record(&~trace, 3)
+	@record(&addr(~trace), 3)
 	&ret %digit
 }
 
@@ -19,8 +19,8 @@ define internal i32 @read(&ref i32 ~trace, i32 %digit) {
 define internal i32 @capture(&ref %Cell ~cell, &ref i32 ~trace) {
 	~cell/n = 1
 	%saved = ~cell/n
-	&defer @record(&~trace, %saved)
-	&defer @record(&~trace, @read(&~trace, ~cell/n))
+	&defer @record(&addr(~trace), %saved)
+	&defer @record(&addr(~trace), @read(&addr(~trace), ~cell/n))
 	&defer ~cell.destroy()
 	~cell/n = 2
 	&ret ~cell/n
@@ -35,7 +35,7 @@ define internal void @width(&ref i64 ~out, i64 %size) {
 ; Exercise both the first expansion and a later replay under a different alias.
 define internal void @shadow(&ref i64 ~out, i1 %first) {
 	&alias %Width = i16
-	&defer @width(&~out, &sizeof(%Width))
+	&defer @width(&addr(~out), &sizeof(%Width))
 	; A sibling exit must leave the outer registration active.
 	&if %first { &ret }
 	; The inner alias must never affect the pending call.
@@ -48,20 +48,20 @@ define internal void @shadow(&ref i64 ~out, i1 %first) {
 
 ; Each dynamic iteration reaches its own cleanup before the next test or exit.
 define internal void @iterations(&ref i32 ~trace) {
-	&defer @record(&~trace, 9)
+	&defer @record(&addr(~trace), 9)
 	~i: i32 = 0
 	; Cover ordinary fallthrough, continue and break in that order.
 	&while icmp ult i32 ~i, 4 {
-		&defer @record(&~trace, ~i)
+		&defer @record(&addr(~trace), ~i)
 		~i = add i32 ~i, 1
 		; Continue through the arm and loop suffixes only.
 		&if icmp eq i32 ~i, 2 {
-			&defer @record(&~trace, 4)
+			&defer @record(&addr(~trace), 4)
 			&continue
 		}
 		; Break through the same two scopes and retain the root action.
 		&if icmp eq i32 ~i, 3 {
-			&defer @record(&~trace, 5)
+			&defer @record(&addr(~trace), 5)
 			&break
 		}
 	}
@@ -74,20 +74,20 @@ same:
 define internal void @scope(&ref i32 ~trace, i1 %enter) {
 	; A skipped arm must register nothing and leave the raw return valid.
 	&if %enter {
-		&defer @record(&~trace, 3)
+		&defer @record(&addr(~trace), 3)
 		~running: i1 = true
 		; An inner break must leave the outer iteration active.
 		&while ~running {
-			&defer @record(&~trace, 2)
+			&defer @record(&addr(~trace), 2)
 			; Break closes only this inner iteration.
 			&while true {
-				&defer @record(&~trace, 1)
+				&defer @record(&addr(~trace), 1)
 				&break
 			}
 			~running = false
 		}
 	}
-	@record(&~trace, 4)
+	@record(&addr(~trace), 4)
 	ret void
 }
 
@@ -101,41 +101,41 @@ define internal void @replace(&ref T ~source, &const T ~other) {
 ; Reuse the caller's layout evidence for the deferred generic call.
 &generic T
 define internal T @snapshot(&ref T ~source, &const T ~other) {
-	&defer @replace(&~source, &~other)
+	&defer @replace(&addr(~source), &addr(~other))
 	&ret ~source
 }
 
 ; A boolean guard must run only registrations reached before its failure.
 define internal !i32 @produce(&ref i32 ~trace, i1 %ok) {
-	&defer @record(&~trace, 1)
+	&defer @record(&addr(~trace), 1)
 	; The second registration is conditional on successful propagation.
 	&try %ok
-	&defer @record(&~trace, 2)
+	&defer @record(&addr(~trace), 2)
 	&ret 42
 }
 
 ; The parent call is skipped on failure of its nested argument.
 define internal i32 @consume(&ref i32 ~trace, i32 %n) {
-	@record(&~trace, 3)
+	@record(&addr(~trace), 3)
 	&ret %n
 }
 
 ; Propagated and explicit failures leave the caller's old output untouched.
 define internal !i32 @nested(&ref i32 ~trace, i1 %enter, i1 %ok) {
-	&defer @record(&~trace, 5)
+	&defer @record(&addr(~trace), 5)
 	; No arm cleanup is active on the explicit failure edge.
 	&if !%enter { &fail }
 	; Return from a nested scope with multiple active registrations.
 	&if %enter {
-		&defer @record(&~trace, 4)
-		&ret @consume(&~trace, &try @produce(&~trace, %ok))
+		&defer @record(&addr(~trace), 4)
+		&ret @consume(&addr(~trace), &try @produce(&addr(~trace), %ok))
 	}
 	&fail
 }
 
 ; Absence follows the same cleanup rule without publishing a value.
 define internal ?i32 @absent(&ref i32 ~trace) {
-	&defer @record(&~trace, 6)
+	&defer @record(&addr(~trace), 6)
 	&none
 }
 
@@ -148,7 +148,7 @@ define internal !void @check(i1 %ok) {
 
 ; Forwarding success and failure should each append exactly one digit.
 define internal !void @forward(&ref i32 ~trace, i1 %ok) {
-	&defer @record(&~trace, 7)
+	&defer @record(&addr(~trace), 7)
 	&ret &try @check(%ok)
 }
 
@@ -195,33 +195,33 @@ define internal i1 @statuses() {
 define i32 @main() {
 	~cell: %Cell = zeroinitializer
 	~trace: i32 = 0
-	%v = @capture(&~cell, &~trace)
+	%v = @capture(&addr(~cell), &addr(~trace))
 	; Capture the result before the receiver increments its field.
 	&if icmp ne i32 %v, 2 { &ret 1 }
 	; Nested argument effects and mutable reads run after the receiver.
 	&if icmp ne i32 ~trace, 331 { &ret 2 }
 	~size: i64 = 0
-	@shadow(&~size, true)
+	@shadow(&addr(~size), true)
 	; Both exits retain the original alias.
 	&if icmp ne i64 ~size, 2 { &ret 3 }
 	~size = 0
-	@shadow(&~size, false)
+	@shadow(&addr(~size), false)
 	; The later replay must ignore the inner eight-byte width.
 	&if icmp ne i64 ~size, 2 { &ret 4 }
 	~trace = 0
-	@iterations(&~trace)
+	@iterations(&addr(~trace))
 	; Outer cleanup follows all three distinct iteration paths.
 	&if icmp ne i32 ~trace, 142539 { &ret 5 }
 	~source: i32 = 42
 	~other: i32 = 99
-	%copy = @snapshot(&~source, &~other)
+	%copy = @snapshot(&addr(~source), &addr(~other))
 	; Cleanup changed the caller's original storage.
 	&if icmp ne i32 ~source, 99 { &ret 6 }
 	; Every negative path and the successful return must agree.
 	&if !@statuses() { &ret 7 }
 	~trace = 0
-	@scope(&~trace, false)
-	@scope(&~trace, true)
+	@scope(&addr(~trace), false)
+	@scope(&addr(~trace), true)
 	; The two registrations in nested loops finish before the enclosing arm closes.
 	&if icmp ne i32 ~trace, 41234 { &ret 8 }
 	&ret %copy

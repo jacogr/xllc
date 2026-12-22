@@ -36,40 +36,40 @@ define private i1 @advice.path(&ref %Context ~ctx, i32 %source, i32 %provider, &
 	; Virtual and embedded origins need their original import spelling.
 	&if icmp eq i64 ~common, 0 { &ret true }
 	~buffer: %Buffer = zeroinitializer
-	&defer @buffer.destroy(&~buffer)
+	&defer @buffer.destroy(~buffer)
 	~i = ~common
 	; Ascend once for every remaining requester directory.
 	&while icmp ult i64 ~i, %base/len {
 		; The directory prefix includes its final slash.
 		&if icmp eq i8 %base/data[~i], '/' {
 			; Finish the ascent before writing the provider suffix.
-			&try @buffer.append(&~buffer, &s"../")
+			&try @buffer.append(~buffer, &s"../")
 		}
 		~i = add i64 ~i, 1
 	}
 	; Preserve path bytes including spaces.
-	&try @buffer.append(&~buffer, @str.slice(%path, ~common, %path/len))
+	&try @buffer.append(~buffer, @str.slice(%path, ~common, %path/len))
 	; Skip paths the source grammar cannot represent.
-	&if !@include.relative(@buffer.view(&~buffer)) { &ret true }
-	&ret @context.keep(&~ctx/arena, &~buffer, &~result)
+	&if !@include.relative(@buffer.view(~buffer)) { &ret true }
+	&ret @context.keep(~ctx/arena, ~buffer, ~result)
 }
 
 ; Offer only spellings that the declaration's own public projection can expose.
 define private i1 @advice.public(&ref %Context ~ctx, &ref %UsageRow ~row, &ref %Decl ~item) {
 	; File-local and internal names cannot be selected.
-	&try @visibility.public(&~ctx/visibility, &~item, ~item/full/file)
+	&try @visibility.public(~ctx/visibility, ~item, ~item/full/file)
 	; Individual literals already have unique source keys, including enum members.
 	&if icmp ne i64 ~row/key[]/symbol, -1 { &ret true }
 	; Numeric and empty LLVM names cannot be exported.
 	&try icmp uge i64 ~item/key/len, 2
 	; The decoded numeric marker is not an identifier.
 	&try icmp ne i8 ~item/key/data[0], 1
-	~id: i64 = @index.find(&~ctx/module/names, ~item/key)
+	~id: i64 = @index.find(~ctx/module/names, ~item/key)
 	; Incompatible pointer views must stay in separate namespaces.
 	&while icmp ne i64 ~id, -1 {
-		&ref ~other: %Decl = @candidate.origin(&~ctx/module, ~id)
+		&ref ~other: %Decl = @candidate.origin(~ctx/module, ~id)
 		; Never infer an unqualified choice from a shared physical symbol.
-		&if !@providers.same(&~item, &~other) {
+		&if !@providers.same(~item, ~other) {
 			~row/guidance = &s"separate_namespaces"
 			&ret false
 		}
@@ -81,11 +81,11 @@ define private i1 @advice.public(&ref %Context ~ctx, &ref %UsageRow ~row, &ref %
 		&ref ~mapping: %ExportMapping = &addr(~map[])
 		~map = ~map[]/next
 		; Overrides in unrelated providers do not change this leaf's interface.
-		&if !@bitrows.test(&~ctx/visibility/includes, &(zext i32 ~item/full/file to i64), &(zext i32 ~mapping/physical/file to i64)) { &continue }
-		%physical = @span.bytes(&~ctx/sources, ~mapping/physical)
+		&if !@bitrows.test(~ctx/visibility/includes, &(zext i32 ~item/full/file to i64), &(zext i32 ~mapping/physical/file to i64)) { &continue }
+		%physical = @span.bytes(~ctx/sources, ~mapping/physical)
 		; Resolve quoted names through the same key index as ordinary calls.
-		&if icmp ne i64 &(@module.lookup(&~ctx/module/names, %physical)), &(@index.find(&~ctx/module/names, ~item/key)) { &continue }
-		~row/binding/exposed = @span.bytes(&~ctx/sources, ~mapping/local)
+		&if icmp ne i64 &(@module.lookup(~ctx/module/names, %physical)), &(@index.find(~ctx/module/names, ~item/key)) { &continue }
+		~row/binding/exposed = @span.bytes(~ctx/sources, ~mapping/local)
 		; A rename also needs a source change. Avoid suggesting a partial edit.
 		&if !@str.equal(~row/binding/exposed, ~item/key) {
 			~row/guidance = &s"renamed_export"
@@ -103,23 +103,23 @@ define internal i1 @advice.add(&ref %Context ~ctx, &ref %UsageRow ~row, %Str %ki
 	; Interface references can precede the binding of type selections.
 	&if @str.equal(%kind, &s"selective") {
 		; Finish the provider lookup once the registration index is complete.
-		&ret @imports.binding(&~ctx, ~row/site, ~row/site, &s"", ~row/key[]/candidate, ~row/key[]/symbol, &UsageSource::Selective, &~row/binding)
+		&ret @imports.binding(~ctx, ~row/site, ~row/site, &s"", ~row/key[]/candidate, ~row/key[]/symbol, &UsageSource::Selective, ~row/binding)
 	}
 	; Never replace an unresolved namespace with an unqualified selection.
 	&if @str.equal(%kind, &s"namespace") { &ret true }
 	; Never propose a fix for a hidden or unresolved target.
 	&if @str.equal(%kind, &s"inaccessible") { &ret true }
-	&ref ~item: %Decl = @candidate.origin(&~ctx/module, ~row/key[]/candidate)
+	&ref ~item: %Decl = @candidate.origin(~ctx/module, ~row/key[]/candidate)
 	%source = ~row/site/file
 	%provider = ~item/full/file
-	%internal = @str.equal(@visibility.linkage(&~item), &s"internal")
+	%internal = @str.equal(@visibility.linkage(~item), &s"internal")
 	; Unqualified internal names require an include even when another name is public.
 	&if !%internal {
 		; An uncertain export receives no selection suggestion.
-		&if !@advice.public(&~ctx, &~row, &~item) { &ret true }
+		&if !@advice.public(~ctx, ~row, ~item) { &ret true }
 	}
 	%form = select i1 %internal, %Str &s"include", %Str &s"selective"
-	&ref ~uses: %Usage = &~ctx/module/usage
+	&ref ~uses: %Usage = ~ctx/module/usage
 	~group: ptr(%UsageAdvice) = ~uses/advice
 	; First encounter fixes group order independently of hash storage.
 	&while icmp ne ptr ~group, null {
@@ -132,12 +132,12 @@ define internal i1 @advice.add(&ref %Context ~ctx, &ref %UsageRow ~row, %Str %ki
 	}
 	; Freeze each relative spelling once.
 	&if icmp eq ptr ~group, null {
-		~group = @arena.alloc(&~ctx/arena, 1, &sizeof(%UsageAdvice))
+		~group = @arena.alloc(~ctx/arena, 1, &sizeof(%UsageAdvice))
 		; Do not publish an invalid path or partial group.
 		&try icmp ne ptr ~group, null
 		~group[] = zeroinitializer
 		; Paths are relative to the requesting source.
-		&try @advice.path(&~ctx, %source, %provider, &~group[]/path)
+		&try @advice.path(~ctx, %source, %provider, ~group[]/path)
 		; No legal source-relative path was found.
 		&if icmp eq i64 ~group[]/path/len, 0 { &ret true }
 		~group[]/source = %source
@@ -147,7 +147,7 @@ define internal i1 @advice.add(&ref %Context ~ctx, &ref %UsageRow ~row, %Str %ki
 		&if icmp eq ptr ~uses/last, null { ~uses/advice = ~group } &else { ~uses/last[]/next = ~group }
 		~uses/last = ~group
 	}
-	~entry: ptr(%UsageName) = @arena.alloc(&~ctx/arena, 1, &sizeof(%UsageName))
+	~entry: ptr(%UsageName) = @arena.alloc(~ctx/arena, 1, &sizeof(%UsageName))
 	; A grouped usage row contributes one authored selection.
 	&try icmp ne ptr ~entry, null
 	~entry[]/name = %name

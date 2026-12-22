@@ -24,6 +24,9 @@ def units(source, start, end):
 		# Only the outermost opener and matching closer belong to this depth.
 		left, right = match.span()
 		text = match[0]
+		if text == b"&" and source[right:right + 1] in (b"~", b"%"):
+			# Quoted text and comments are already complete scanner units.
+			raise ValueError(f"removed address shorthand at byte {left}, use &addr(path)")
 		if text.startswith(b";"):
 			# Leave the newline visible for logical statement boundaries.
 			continue
@@ -168,7 +171,7 @@ class Type(NamedTuple):
 	@property
 	def element(self):
 		"""Only managed containers expose a child for storage traversal."""
-		if self.kind in ("pointer", "array", "view") and self.children:
+		if self.kind in ("pointer", "array") and self.children:
 			# One storage step consumes exactly one child.
 			return self.children[0]
 		# Native wrappers and opaque pointers cannot supply an index type.
@@ -190,7 +193,7 @@ class Types:
 		if "template" not in item:
 			# Mark only the definition path, never a caller's nested argument list.
 			item["template"] = None
-			target = self.get(item["target"], reference=True)
+			target = self.get(item["target"])
 			if set(target.variables()).difference(item["layouts"]):
 				# A template cannot capture undeclared variables from its caller.
 				raise ValueError(f"undeclared alias variable in {name!r}")
@@ -200,16 +203,12 @@ class Types:
 			raise ValueError(f"alias cycle at {name!r}")
 		return item["template"]
 
-	def get(self, text, reference=False):
-		"""Check view eligibility at each use, including cache hits."""
+	def get(self, text):
+		"""Cache resolved types independently of their passing mode."""
 		if text not in self.cache:
 			# Only syntax depends on the spelling, never the parameter mode.
 			self.cache[text] = self.parse(text)
-		info = self.cache[text]
-		if info.kind == "view" and not reference:
-			# A view cannot supply an allocation size or a by-value ABI.
-			raise ValueError(f"unbounded array requires &ref: {text!r}")
-		return info
+		return self.cache[text]
 
 	def pointer(self, child):
 		"""Create an address annotation directly from the selected storage type."""
@@ -218,13 +217,6 @@ class Types:
 			# Reuse the resolved child without scanning a synthesized spelling.
 			self.cache[text] = Type(text, b"ptr", "pointer", (child,))
 		return self.cache[text]
-
-	def address_type(self, info):
-		"""A view supplies an element address while a fixed array retains its extent."""
-		if info.kind == "view":
-			# Views have no addressable whole-array object.
-			info = info.element
-		return self.pointer(info)
 
 	def field_type(self, receiver, field):
 		"""Instantiate a field without changing the shared declaration or caller."""
@@ -274,7 +266,7 @@ class Types:
 			# Fixed arrays and vectors retain their extent, including zero.
 			inner = str(info.count).encode() + b" x " + inner
 		# Rebuild the original wrapper around the already substituted caller types.
-		return self.get(info.source[:1] + inner + info.source[-1:], info.kind == "view")
+		return self.get(info.source[:1] + inner + info.source[-1:])
 
 	def parse(self, text):
 		"""Lower balanced wrappers once while retaining ordered source children."""
@@ -346,8 +338,8 @@ class Types:
 				return Type(text, llvm, "vector", (child,), count)
 			return Type(text, llvm, "wrapper", (child,))
 		if count is None:
-			# Unlike a zero-length array, a view has no whole-value LLVM type.
-			return Type(text, None, "view", (child,))
+			# Every bracketed array requires an explicit element count.
+			raise ValueError(f"array requires a count, use [N x T] or ptr(T): {text!r}")
 		return Type(text, llvm, "array", (child,), count)
 
 
@@ -393,7 +385,7 @@ def parameter(source, span, ordinal, types):
 				# Mutable by-value arguments will need a local copy.
 				mode = b"copy"
 	spelling = source[parts[0].start:parts[-1].stop]
-	info = types.get(spelling, mode == b"&ref")
+	info = types.get(spelling)
 	abi = info.llvm
 	if mode == b"&ref":
 		# The caller supplies the address even for scalar references.
@@ -764,9 +756,6 @@ def ssa_path(text):
 
 def address_path(text):
 	"""Recover one explicit storage path without evaluating indices."""
-	if text.startswith((b"&~", b"&%")):
-		# Keep prefix addresses during the source migration.
-		return text[1:]
 	parts = pieces(text, 0, len(text))
 	if len(parts) != 2 or text[parts[0]] != b"&addr" or not text[parts[1]].startswith(b"("):
 		# A complete group excludes trailing operands or a second argument list.
@@ -1048,13 +1037,13 @@ class Function:
 				layout = self.layouts.get(element.source)
 				indices = self.index(step, layout[0] if layout else None)
 				if layout:
-					# Erased pointers and views both start at the first byte.
+					# Erased pointers start at the first byte.
 					base = b"i8"
 				elif info.kind == "array":
 					# Index into an owned array without decaying it to its first element.
 					indices = b"i32 0, " + indices
 				else:
-					# The pointer or reference view already points at element zero.
+					# The pointer already points at element zero.
 					base = element.llvm
 				info = element
 			if inspect:
@@ -1075,7 +1064,7 @@ class Function:
 		info, address = self.resolve(path, dest)
 		if dest:
 			# Discovery and emission use the same normalized reference shape.
-			self.ssa[dest] = self.types.address_type(info)
+			self.ssa[dest] = self.types.pointer(info)
 			info = self.ssa[dest].element
 			if address != dest:
 				# LLVM has no bare SSA alias instruction.
@@ -1154,10 +1143,10 @@ class Function:
 			# A wrapped call supplies evidence just like a direct call.
 			inner = pieces(text, 2, len(text) - 1)
 			return self.evidence(text[inner[0].start:inner[-1].stop], discover)
-		if text.startswith((b"&~", b"&%", b"&addr")):
+		if text.startswith(b"&addr"):
 			# An address preserves the selected object's entire pointer depth.
 			info, _ = self.resolve(address_path(text), inspect=True)
-			return self.types.address_type(info), None
+			return self.types.pointer(info), None
 		if text.startswith(b"~") or ssa_path(text):
 			# Discover the selected type without emitting a load or extraction.
 			info, _ = self.resolve(text, inspect=True, read=True)
@@ -1189,7 +1178,7 @@ class Function:
 		if typed and self.evidence(value)[0] != typed[0]:
 			# A changed pointer interpretation reads the slot as a value.
 			return text
-		return b"&" + value
+		return b"&addr(" + value + b")"
 
 	def receiver(self, path):
 		"""Discover a canonical owner and adapt the first operand without effects."""
@@ -1220,7 +1209,7 @@ class Function:
 						raise ValueError(f"incompatible receiver for {name!r}")
 					formal = formal.element
 				value = selected
-				actual = self.types.address_type(actual)
+				actual = self.types.pointer(actual)
 			elif actual.kind != "pointer":
 				# Never spill a register to satisfy a reference.
 				raise ValueError(f"receiver requires storage for {name!r}")
@@ -1241,7 +1230,7 @@ class Function:
 		"""Normalize reference parameters to the address supplied by a caller."""
 		if param["mode"] == b"&ref":
 			# Views decay to element pointers while pointer slots add one level.
-			return self.types.address_type(param["type"])
+			return self.types.pointer(param["type"])
 		return param["type"]
 
 	def call_info(self, site, expected=None, discover=False):
@@ -1419,7 +1408,7 @@ class Function:
 		if text.startswith(b"~") or ssa_path(text):
 			# Use the requested name for the final load or SSA extraction.
 			return self.resolve(text, dest, read=True)[1]
-		if text.startswith((b"&~", b"&%", b"&addr")):
+		if text.startswith(b"&addr"):
 			# Address operands stop before the final read.
 			return self.address(address_path(text), dest)
 		elif text.startswith(b"&("):
@@ -1470,13 +1459,8 @@ class Function:
 				# Nested instructions materialize immediately before their consumer.
 				end = parts[i + 1].stop
 				value = self.materialize(text[span.start:end])
-			elif (part.startswith(b"~") or (part.startswith(b"%") and following in (b"[", b"/"))
-					or (part == b"&" and following in (b"~", b"%"))):
+			elif part.startswith(b"~") or (part.startswith(b"%") and following in (b"[", b"/")):
 				# Only attached suffixes extend a path inside raw LLVM.
-				if part == b"&":
-					# Include the root following the address operator.
-					i += 1
-					end = parts[i].stop
 				while i + 1 < len(parts) and parts[i + 1].start == end and text[end:end + 1] in (b"[", b".", b"/"):
 					# Defer all index evaluation to the shared resolver.
 					i += 1
@@ -1533,7 +1517,7 @@ class Function:
 			raise ValueError("unsupported &try reference binding")
 		if text[parts[1]] == b":":
 			# Both SSA annotations and storage declarations use the source type.
-			info = self.types.get(text[parts[2].start:parts[equal - 1].stop], reference)
+			info = self.types.get(text[parts[2].start:parts[equal - 1].stop])
 			if name.startswith(b"%") and info.source in self.layouts:
 				# Even an explicit SSA annotation cannot name an erased object.
 				raise ValueError("cannot bind an erased SSA value")
@@ -1551,7 +1535,7 @@ class Function:
 					# Opaque addresses require an explicit interpretation.
 					raise ValueError(f"missing reference type for {name!r}")
 				info = info.element
-			if not info or info.llvm == b"void" or info.kind == "view":
+			if not info or info.llvm == b"void":
 				# Unknown instructions and ambiguous literals need annotations.
 				raise ValueError(f"missing initializer type for {name!r}")
 		if reference:
@@ -1559,7 +1543,7 @@ class Function:
 			if not info or name in self.storage:
 				# A reference declaration cannot replace an existing binding.
 				raise ValueError(f"invalid reference binding {name!r}")
-			self.storage[name] = info, self.materialize(rhs, expected=self.types.address_type(info))
+			self.storage[name] = info, self.materialize(rhs, expected=self.types.pointer(info))
 			return b""
 		if name.startswith(b"~") and info:
 			# Keep a new slot invisible until its initializer has been evaluated.
@@ -1587,7 +1571,7 @@ class Function:
 			if actual.kind != "pointer" or (info.children and actual.children and actual != info):
 				raise ValueError("incompatible pointer destination")
 		snapshot = info and info.kind == "pointer" and rhs.startswith(b"%")
-		if snapshot or self.pointer_operand(rhs) or rhs.startswith((b"~", b"&(", b"&~", b"&%", b"&addr", b"&sizeof", b"&alignof")) or ssa_path(rhs) or bare_call(rhs):
+		if snapshot or self.pointer_operand(rhs) or rhs.startswith((b"~", b"&(", b"&addr", b"&sizeof", b"&alignof")) or ssa_path(rhs) or bare_call(rhs):
 			# Use the requested name directly, retaining any inferred call annotation.
 			self.materialize(rhs, name, info)
 			line = b""

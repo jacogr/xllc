@@ -26,7 +26,7 @@ define internal i1 @flow.error(&ref %FunctionEmitter ~work, %Span %site, %Span %
 	~item/code = %code
 	~item/message = %message
 	~item/help = %help
-	@diagnostics.add(~work/inputs/diagnostics[], &~item)
+	@diagnostics.add(~work/inputs/diagnostics[], ~item)
 	&ret false
 }
 
@@ -59,10 +59,10 @@ define private i1 @region.conflict(&ref %FunctionEmitter ~work, &ref %Target ~fi
 	%location = @span.location(~work/inputs/sources[], ~boundary)
 	~work/scratch/len = 0
 	; Keep the jump and destination excerpts available alongside the boundary.
-	&try @buffer.append(&~work/scratch, &s"keep both ends in the same scope and on the same side of the binding, cleanup or arm at line ")
+	&try @buffer.append(~work/scratch, &s"keep both ends in the same scope and on the same side of the binding, cleanup or arm at line ")
 	; Report the original boundary even after restoring the parent.
-	&try @buffer.append_decimal(&~work/scratch, %location/line)
-	&ret @flow.error(&~work, ~site, ~other, ~note, &s"native_region_mismatch", &s"native jump crosses a lexical boundary", @buffer.view(&~work/scratch))
+	&try @buffer.append_decimal(~work/scratch, %location/line)
+	&ret @flow.error(~work, ~site, ~other, ~note, &s"native_region_mismatch", &s"native jump crosses a lexical boundary", @buffer.view(~work/scratch))
 }
 
 ; Compare a definition or direct destination with its first region requirement.
@@ -72,25 +72,25 @@ define internal i1 @region.target(&ref %FunctionEmitter ~work, %Span %site, i1 %
 	&if %definition {
 		~work/scratch/len = 0
 		; Normalize to the operand spelling before decoding quoted names.
-		&try @buffer.append(&~work/scratch, &s"%")
+		&try @buffer.append(~work/scratch, &s"%")
 		; Preserve numeric slots and escapes for the canonical decoder.
-		&try @buffer.append(&~work/scratch, ~name)
+		&try @buffer.append(~work/scratch, ~name)
 		; The region table must not borrow a reusable spelling.
-		&try @emitter.retain(&~work, &~name)
+		&try @emitter.retain(~work, ~name)
 	}
 	~key: %Str
 	; Quoted digits and numeric slots occupy distinct namespaces.
-	&try @module.key(&~work/arena, ~name, &~key)
-	&ref ~flow: %Flow = &~work/flow
+	&try @module.key(~work/arena, ~name, ~key)
+	&ref ~flow: %Flow = ~work/flow
 	~i: i64 = 0
 	; Store one requirement per target, independent of the sparse SSA table.
 	&while icmp ult i64 ~i, ~flow/len {
-		&ref ~first: %Target = &~flow/targets[~i]
+		&ref ~first: %Target = ~flow/targets[~i]
 		; Both forward and backward references must agree with this region.
 		&if @str.equal(~first/key, ~key) {
 			; The first incompatible occurrence is enough to reject the edge.
 			&if icmp ne i64 ~first/region/id, ~flow/region/id {
-				&ret @region.conflict(&~work, &~first, %site, %definition)
+				&ret @region.conflict(~work, ~first, %site, %definition)
 			}
 			; Later references can point directly at the definition.
 			&if %definition {
@@ -103,7 +103,7 @@ define internal i1 @region.target(&ref %FunctionEmitter ~work, %Span %site, i1 %
 		~i = add i64 ~i, 1
 	}
 	; Grow before taking any address in the new slot.
-	&try @array.reserve(ptr(ptr) &addr(~flow/targets), &~flow/cap, ~flow/len, 1, &sizeof(%Target))
+	&try @array.reserve(ptr(ptr) &addr(~flow/targets), ~flow/cap, ~flow/len, 1, &sizeof(%Target))
 	~flow/targets[~i]/key = ~key
 	~flow/targets[~i]/region = ~flow/region
 	~flow/targets[~i]/site = %site
@@ -118,7 +118,7 @@ define internal i1 @region.target(&ref %FunctionEmitter ~work, %Span %site, i1 %
 ; A source label opens a block without advancing lexical visibility.
 define internal i1 @region.label(&ref %FunctionEmitter ~work, %Span %site) {
 	; Check forward destinations before accepting the new block.
-	&try @region.target(&~work, %site, true)
+	&try @region.target(~work, %site, true)
 	; Delay structural errors until the function is known to need expansion.
 	&if !~work/flow/block/terminated {
 		; Preserve the first unclosed fallthrough.
@@ -143,7 +143,7 @@ define internal void @flow.split(&ref %Flow ~flow, %Span %site) {
 
 ; Defer incoming labels because a loop backedge can split after the phi.
 define internal i1 @flow.incoming(&ref %FunctionEmitter ~work, %Span %site) {
-	~edge: ptr(%PhiEdge) = @arena.alloc(&~work/arena, 1, &sizeof(%PhiEdge))
+	~edge: ptr(%PhiEdge) = @arena.alloc(~work/arena, 1, &sizeof(%PhiEdge))
 	; Retain the exact source token for a diagnostic after all blocks close.
 	&try icmp ne ptr ~edge, null
 	~edge[]/site = %site
@@ -156,14 +156,14 @@ define internal i1 @flow.incoming(&ref %FunctionEmitter ~work, %Span %site) {
 define private i1 @flow.predecessor(&ref %FunctionEmitter ~work, %Span %site) {
 	~key: %Str
 	; Match escaped names and numbered slots exactly as branch targets do.
-	&try @module.key(&~work/arena, @span.bytes(~work/inputs/sources[], %site), &~key)
+	&try @module.key(~work/arena, @span.bytes(~work/inputs/sources[], %site), ~key)
 	~split: %Span = zeroinitializer
 	; Only a numeric predecessor without a definition can name implicit entry.
 	&if icmp eq i8 ~key/data[0], 1 { ~split = ~work/flow/implicit_split }
 	~i: i64 = 0
 	; Explicit definitions take precedence over implicit numbering.
 	&while icmp ult i64 ~i, ~work/flow/len {
-		&ref ~target: %Target = &~work/flow/targets[~i]
+		&ref ~target: %Target = ~work/flow/targets[~i]
 		; A native block without propagation remains a legal incoming label.
 		&if @str.equal(~target/key, ~key) {
 			~split = ~target/split
@@ -173,16 +173,16 @@ define private i1 @flow.predecessor(&ref %FunctionEmitter ~work, %Span %site) {
 	}
 	; Leave ordinary predecessor and dominance checks to LLVM.
 	&if icmp eq i64 ~split/end, 0 { &ret true }
-	&ret @flow.error(&~work, %site, ~split, &s"propagation splits this block here", &s"split_phi_predecessor", &s"phi predecessor no longer branches directly to this block", &s"branch through a fresh explicit label after propagation and use that label as the phi predecessor")
+	&ret @flow.error(~work, %site, ~split, &s"propagation splits this block here", &s"split_phi_predecessor", &s"phi predecessor no longer branches directly to this block", &s"branch through a fresh explicit label after propagation and use that label as the phi predecessor")
 }
 
 ; Finish native validation only after all forward declarations and scope
 ; changes are known. Untouched LLVM remains the verifier's responsibility.
 define internal i1 @flow.finish(&ref %FunctionEmitter ~work) {
-	&ref ~flow: %Flow = &~work/flow
+	&ref ~flow: %Flow = ~work/flow
 	; Exceptional transfers cannot be checked against managed boundaries.
 	&if and i1 &(icmp ne i64 ~flow/fresh, 0), &(icmp ne i64 ~flow/unsupported/end, 0) {
-		&ret @flow.error(&~work, ~flow/unsupported, ~flow/boundary, &s"managed region introduced here", &s"unsupported_native_edge", &s"cannot validate this indirect or exceptional transfer", &s"use a direct branch within the region or isolate the transfer in a native function")
+		&ret @flow.error(~work, ~flow/unsupported, ~flow/boundary, &s"managed region introduced here", &s"unsupported_native_edge", &s"cannot validate this indirect or exceptional transfer", &s"use a direct branch within the region or isolate the transfer in a native function")
 	}
 	; False positives from the body candidate scan must stay byte-exact.
 	&if !~flow/managed { &ret true }
@@ -192,7 +192,7 @@ define internal i1 @flow.finish(&ref %FunctionEmitter ~work) {
 	}
 	; A closed block needs a label before another instruction.
 	&if icmp ne i64 ~flow/after/end, 0 {
-		&ret @flow.error(&~work, ~flow/after, ~flow/closed, &s"block terminated here", &s"instruction_after_terminator", &s"instruction follows a terminator", &s"remove the unreachable instruction or start a new labeled block")
+		&ret @flow.error(~work, ~flow/after, ~flow/closed, &s"block terminated here", &s"instruction_after_terminator", &s"instruction follows a terminator", &s"remove the unreachable instruction or start a new labeled block")
 	}
 	; A preceding open block cannot fall through to a native label.
 	&if icmp ne i64 ~flow/open/end, 0 {
@@ -204,7 +204,7 @@ define internal i1 @flow.finish(&ref %FunctionEmitter ~work) {
 		; Each incoming pair retains its own original predecessor span.
 		&while icmp ne ptr ~edge, null {
 			; Never silently redirect a native edge to a generated label.
-			&try @flow.predecessor(&~work, ~edge[]/site)
+			&try @flow.predecessor(~work, ~edge[]/site)
 			~edge = ~edge[]/next
 		}
 	}

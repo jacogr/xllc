@@ -29,7 +29,7 @@ define internal i1 @alias.prepare(&ref %Type.Parser ~parser, &ref %Module ~modul
 	%outer = ~parser/generics
 	~parser/generics = ~def/generics
 	~parser/alias_depth = add i64 ~parser/alias_depth, 1
-	%ok = @resolve.type(&~parser, &~module, ~def/target[])
+	%ok = @resolve.type(~parser, ~module, ~def/target[])
 	~parser/alias_depth = sub i64 ~parser/alias_depth, 1
 	~parser/generics = %outer
 	; Do not expose a failed target to a later use.
@@ -47,16 +47,16 @@ define internal i1 @alias.apply(&ref %Type.Parser ~parser, &ref %Module ~module,
 		&ret @resolve.conflict(~parser/diagnostics[], ~typ/span, ~def/generics[]/site, &s"missing_type_arguments", &s"missing type arguments for alias", &s"supply one parenthesized type argument per declared variable")
 	}
 	; Finish the template before substituting any arguments into it.
-	&try @alias.prepare(&~parser, &~module, &~def, ~typ/span)
+	&try @alias.prepare(~parser, ~module, ~def, ~typ/span)
 	~env: %Substitution = zeroinitializer
 	~env/scope = ~def/generics
-	~env/header = &~typ
+	~env/header = &addr(~typ)
 	~env/site = ~typ/span
 	~env/remaining = &Substitution.MaxNodes
 	; Rebuild dependent wrappers in the same arena as the written occurrence.
-	&try @substitution.apply(~parser/arena, ~parser/diagnostics, &~env, ~def/target[], &~typ/canonical)
+	&try @substitution.apply(~parser/arena, ~parser/diagnostics, ~env, ~def/target[], ~typ/canonical)
 	; A qualified alias supplies its own provider without mutating its target.
-	&try @type.provenance(~parser/arena[], ~typ/provider, &~typ/canonical)
+	&try @type.provenance(~parser/arena[], ~typ/provider, ~typ/canonical)
 	~typ/llvm = ~typ/canonical[]/llvm
 	~typ/has_variables = ~typ/canonical[]/has_variables
 	&ret true
@@ -75,7 +75,7 @@ define internal i1 @alias.wrapper(&ref %Type.Parser ~parser, &ref %Type ~typ) {
 	~i: i64 = 0
 	; Descendants are already canonical and can be shared.
 	&while icmp ult i64 ~i, ~typ/len {
-		&ref ~child: %Type = @type.canonical(&~typ/children[~i])
+		&ref ~child: %Type = @type.canonical(~typ/children[~i])
 		~root[]/children[~i] = ~child
 		~i = add i64 ~i, 1
 	}
@@ -90,7 +90,7 @@ define internal ptr(%LocalAlias) @alias.find(&ref %LocalAliases ~aliases, %Str %
 	&while icmp ugt i64 ~i, %start {
 		~i = sub i64 ~i, 1
 		; Compare decoded names so escaped spellings cannot evade a duplicate.
-		&if @str.equal(~aliases/data[~i]/key, %key) { &ret &~aliases/data[~i] }
+		&if @str.equal(~aliases/data[~i]/key, %key) { &ret &addr(~aliases/data[~i]) }
 	}
 	&ret null
 }
@@ -103,6 +103,6 @@ define internal ptr(%LocalAlias) @alias.local(ptr(%LocalAliases) ~aliases, ptr(%
 	&if icmp eq i64 ~aliases[]/len, 0 { &ret null }
 	~key: %Str
 	; Use the same namespace and escape rules as module type lookup.
-	&if !@module.key(%arena, %name, &~key) { &ret null }
+	&if !@module.key(%arena, %name, ~key) { &ret null }
 	&ret @alias.find(~aliases[], ~key, 0)
 }

@@ -9,12 +9,12 @@
 
 ; Give named inline constants distinct slots after the stable input IDs.
 define internal i1 @asset.prepare(&ref %ModuleEmitter ~out, &ref %Inputs ~files) {
-	~out/inputs/files = &~files
+	~out/inputs/files = &addr(~files)
 	%inline = ~out/inputs/module[]/inline_count
 	; Modules without byte definitions or requests need no additional allocation.
 	&if and i1 &(icmp eq i64 ~files/embeds/len, 0), &(icmp eq i64 %inline, 0) { &ret true }
 	; The combined slot count must fit before allocating the backing table.
-	&try @array.add(~files/len, %inline, &~out/asset_count)
+	&try @array.add(~files/len, %inline, ~out/asset_count)
 	~out/assets = @calloc(~out/asset_count, &sizeof(%Backing))
 	&ret icmp ne ptr ~out/assets, null
 }
@@ -22,7 +22,7 @@ define internal i1 @asset.prepare(&ref %ModuleEmitter ~out, &ref %Inputs ~files)
 ; All representations and workers derive the same collision-free symbol.
 define private i1 @asset.name(&ref %Buffer ~buf, i64 %depth, i64 %input) {
 	~buf/len = 0
-	&ret @name.write(&~buf, &s"@.xllc", %depth, &s".embed.", %input)
+	&ret @name.write(~buf, &s"@.xllc", %depth, &s".embed.", %input)
 }
 
 ; Consume exactly the discovered spelling without resolving or reopening a path.
@@ -30,7 +30,7 @@ define internal i1 @asset.operand(&ref %FunctionEmitter ~work, &ref %Span ~site,
 	%id = @literal.request(~work/inputs/module[], ~site)
 	; Never infer a different request from partial or synthetic text.
 	&if icmp eq i64 %id, -1 { &ret @emit.unsupported(~work/inputs/diagnostics[], ~site) }
-	~use: ptr(%EmbedUse) = &~work/inputs/files[]/embeds/data[%id]
+	~use: ptr(%EmbedUse) = &addr(~work/inputs/files[]/embeds/data[%id])
 	%limit = ~use[]/site/end
 	; A bounded scan may continue after the operand but cannot split it.
 	&if icmp ugt i64 %limit, %end { &ret @emit.unsupported(~work/inputs/diagnostics[], ~site) }
@@ -38,17 +38,17 @@ define internal i1 @asset.operand(&ref %FunctionEmitter ~work, &ref %Span ~site,
 	; A scalar expression cannot silently drop trailing tokens.
 	&if and i1 %exact, &(icmp ne i64 %limit, %end) { &ret @emit.unsupported(~work/inputs/diagnostics[], ~site) }
 	%input = ~use[]/input
-	&ret @asset.reference(&~work, ~site, %input, ~work/inputs/files[]/data[%input]/bytes, ~use[]/terminated, &~out)
+	&ret @asset.reference(~work, ~site, %input, ~work/inputs/files[]/data[%input]/bytes, ~use[]/terminated, ~out)
 }
 
 ; Direct and named references share one transaction and one backing per slot.
 define internal i1 @asset.reference(&ref %FunctionEmitter ~work, %Span %site, i64 %slot, %Str %data, i1 %terminated, &ref %Str ~out) {
 	~name: %Str
 	; Stable input IDs live in a separate family from inline literals.
-	&try @asset.name(&~work/scratch, ~work/inputs/module[]/global_depth, %slot)
+	&try @asset.name(~work/scratch, ~work/inputs/module[]/global_depth, %slot)
 	; A slice formatter reuses scratch storage immediately.
-	&try @emitter.retain(&~work, &~name)
-	%pending = @arena.alloc(&~work/arena, 1, &sizeof(%PendingAsset))
+	&try @emitter.retain(~work, ~name)
+	%pending = @arena.alloc(~work/arena, 1, &sizeof(%PendingAsset))
 	; Keep the use private until the definition commits.
 	&try icmp ne ptr %pending, null
 	&ref ~entry: %PendingAsset = %pending
@@ -57,7 +57,7 @@ define internal i1 @asset.reference(&ref %FunctionEmitter ~work, %Span %site, i6
 	~entry/backing/site = %site
 	~entry/next = ~work/pending
 	~work/pending = %pending
-	&ret @constant.operand(&~work, ~name, %data/len, %terminated, &~out)
+	&ret @constant.operand(~work, ~name, %data/len, %terminated, ~out)
 }
 
 ; Preserve printable bytes and hex-escape everything LLVM could reinterpret.
@@ -72,18 +72,18 @@ define private i1 @asset.payload(&ref %Buffer ~buf, %Str %bytes) {
 		; Literal ASCII cannot close the string or introduce an escape.
 		&if and i1 %ascii, %plain {
 			; Copy the original byte unchanged.
-			&try @buffer.append_byte(&~buf, %byte)
+			&try @buffer.append_byte(~buf, %byte)
 		} &else {
 			; Each escape consumes exactly two hexadecimal digits.
-			&try @buffer.append_byte(&~buf, '\5C')
+			&try @buffer.append_byte(~buf, '\5C')
 			; Emit the high four bits first.
-			&try @buffer.append_byte(&~buf, ~hex/data[&(zext i8 &(lshr i8 %byte, 4) to i64)])
+			&try @buffer.append_byte(~buf, ~hex/data[&(zext i8 &(lshr i8 %byte, 4) to i64)])
 			; Mask the low bits before indexing the alphabet.
-			&try @buffer.append_byte(&~buf, ~hex/data[&(zext i8 &(and i8 %byte, 15) to i64)])
+			&try @buffer.append_byte(~buf, ~hex/data[&(zext i8 &(and i8 %byte, 15) to i64)])
 		}
 		~i = add i64 ~i, 1
 	}
-	&ret @buffer.append(&~buf, &s"\5C00\22\0A")
+	&ret @buffer.append(~buf, &s"\5C00\22\0A")
 }
 
 ; Emit in stable input order so worker evaluation order cannot affect the IR.
@@ -95,13 +95,13 @@ define private i1 @asset.write(&ref %ModuleEmitter ~out, &ref %Buffer ~name, &re
 		&if icmp ne i64 ~out/assets[~i]/site/end, 0 {
 			%bytes = ~out/assets[~i]/data
 			; Reconstruct the name after the worker arena has been released.
-			&try @asset.name(&~name, ~out/inputs/module[]/global_depth, ~i)
+			&try @asset.name(~name, ~out/inputs/module[]/global_depth, ~i)
 			; Use the same terminated array shape as an inline literal.
-			&try @constant.header(&~buf, @buffer.view(&~name), %bytes/len)
+			&try @constant.header(~buf, @buffer.view(~name), %bytes/len)
 			; Escape each used input exactly once.
-			&try @asset.payload(&~buf, %bytes)
+			&try @asset.payload(~buf, %bytes)
 			; Attribute the complete generated definition to a committed use.
-			&try @section.generated(&~out/literals, @buffer.view(&~buf), ~out/assets[~i]/site)
+			&try @section.generated(~out/literals, @buffer.view(~buf), ~out/assets[~i]/site)
 		}
 		~i = add i64 ~i, 1
 	}
@@ -114,8 +114,8 @@ define internal i1 @asset.finish(&ref %ModuleEmitter ~out) {
 	&if icmp eq ptr ~out/assets, null { &ret true }
 	~name: %Buffer = zeroinitializer
 	~buf: %Buffer = zeroinitializer
-	%ok = @asset.write(&~out, &~name, &~buf)
-	@buffer.destroy(&~buf)
-	@buffer.destroy(&~name)
+	%ok = @asset.write(~out, ~name, ~buf)
+	@buffer.destroy(~buf)
+	@buffer.destroy(~name)
 	&ret %ok
 }

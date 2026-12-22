@@ -17,10 +17,10 @@ define private i1 @test.capacity(&ref %Diagnostics ~items) {
 	~item: %Diagnostic = zeroinitializer
 	~item/message = &s"primary"
 	; Missing codes cannot publish an anonymous primary.
-	&if @diagnostics.add(&~items, &~item) { &ret false }
+	&if @diagnostics.add(&addr(~items), &addr(~item)) { &ret false }
 	~item/code = &s"Bad_Code"
 	; A malformed code must leave the published count unchanged.
-	&if @diagnostics.add(&~items, &~item) { &ret false }
+	&if @diagnostics.add(&addr(~items), &addr(~item)) { &ret false }
 	; No empty component may appear in an identifier.
 	&if @diagnostic.identifier(&s"bad__key") { &ret false }
 	; A trailing separator would introduce an empty component.
@@ -29,24 +29,24 @@ define private i1 @test.capacity(&ref %Diagnostics ~items) {
 	&try icmp eq i64 ~items/len, 0
 	~item/code = &s"test_capacity"
 	; Zero initialization must already describe a complete empty fact set.
-	&try @diagnostics.add(&~items, &~item)
+	&try @diagnostics.add(&addr(~items), &addr(~item))
 	; Publishing a record without facts must not mark it incomplete.
 	&if ~items/data[0]/factsTruncated { &ret false }
 	; The caller can reuse the original record after publication.
 	&try icmp eq i32 ~items/data[0]/factCount, 0
-	@diagnostic.integer(&~item, &s"one", 1)
-	@diagnostic.integer(&~item, &s"two", 2)
-	@diagnostic.integer(&~item, &s"three", 3)
-	@diagnostic.integer(&~item, &s"four", 4)
-	@diagnostic.integer(&~item, &s"five", 5)
-	@diagnostic.integer(&~item, &s"six", 6)
-	@diagnostic.integer(&~item, &s"seven", 7)
-	@diagnostic.string(&~item, &s"eight", &s"last")
+	@diagnostic.integer(&addr(~item), &s"one", 1)
+	@diagnostic.integer(&addr(~item), &s"two", 2)
+	@diagnostic.integer(&addr(~item), &s"three", 3)
+	@diagnostic.integer(&addr(~item), &s"four", 4)
+	@diagnostic.integer(&addr(~item), &s"five", 5)
+	@diagnostic.integer(&addr(~item), &s"six", 6)
+	@diagnostic.integer(&addr(~item), &s"seven", 7)
+	@diagnostic.string(&addr(~item), &s"eight", &s"last")
 	; All eight slots must be usable without truncation.
-	&try @diagnostics.add(&~items, &~item)
-	@diagnostic.integer(&~item, &s"nine", 9)
+	&try @diagnostics.add(&addr(~items), &addr(~item))
+	@diagnostic.integer(&addr(~item), &s"nine", 9)
 	; Overflow must still publish the original primary.
-	&try @diagnostics.add(&~items, &~item)
+	&try @diagnostics.add(&addr(~items), &addr(~item))
 	; Publication borrows static codes and keys even though it copies values.
 	&try icmp eq ptr ~item/code/data, ~items/data[2]/code/data
 	; Key identity remains stable across multiple published snapshots.
@@ -74,14 +74,14 @@ define private i1 @test.publication(&ref %Diagnostics ~items) {
 	~item/help = ~oversize
 	%before = ~items/len
 	; Required text must be stabilized before exposing a reserved slot.
-	&if @diagnostics.add(&~items, &~item) { &ret false }
+	&if @diagnostics.add(&addr(~items), &addr(~item)) { &ret false }
 	; No incomplete primary should be visible after failure.
 	&try icmp eq i64 ~items/len, %before
 	~item/help = zeroinitializer
-	@diagnostic.integer(&~item, &s"kept", -1)
-	@diagnostic.string(&~item, &s"oversize", ~oversize)
+	@diagnostic.integer(&addr(~item), &s"kept", -1)
+	@diagnostic.string(&addr(~item), &s"oversize", ~oversize)
 	; Failed optional text may only truncate the metadata.
-	&try @diagnostics.add(&~items, &~item)
+	&try @diagnostics.add(&addr(~items), &addr(~item))
 	; Retain the completed prefix without borrowing the failed slice.
 	&try icmp eq i32 ~items/data[%before]/factCount, 1
 	; The consumer must be able to detect incomplete metadata.
@@ -93,7 +93,7 @@ define private i1 @test.publication(&ref %Diagnostics ~items) {
 define private i1 @test.borrowed(&ref %Diagnostics ~items) {
 	; A duplicate key must not suppress or multiply the primary.
 	&try icmp eq i64 ~items/len, 1
-	&ref ~item: %Diagnostic = &~items/data[0]
+	&ref ~item: %Diagnostic = &addr(~items/data[0])
 	; Keep the original value and mark the discarded duplicate.
 	&try ~item/factsTruncated
 	; A rejected duplicate consumes no slot.
@@ -113,31 +113,31 @@ define private i1 @test.borrowed(&ref %Diagnostics ~items) {
 define private i1 @test.worker(&ref %Context ~ctx, &ref %Buffer ~scratch, &ref %Arena ~local) {
 	~item: %Diagnostic = zeroinitializer
 	; Use different files to catch accidentally reusing the primary location.
-	&try icmp eq i32 &(@sources.load(&~ctx/sources, &~ctx/inputs, &s"build/decl.xlls", zeroinitializer, &~item/related/file)), &File::Ok
+	&try icmp eq i32 &(@sources.load(&addr(~ctx/sources), &addr(~ctx/inputs), &s"build/decl.xlls", zeroinitializer, &addr(~item/related/file))), &File::Ok
 	~item/related/start = 0
 	~item/related/end = 3
 	; Both fixtures place a four-byte token at the same byte offset.
-	&try icmp eq i32 &(@sources.load(&~ctx/sources, &~ctx/inputs, &s"build/use.xlls", zeroinitializer, &~item/primary/file)), &File::Ok
+	&try icmp eq i32 &(@sources.load(&addr(~ctx/sources), &addr(~ctx/inputs), &s"build/use.xlls", zeroinitializer, &addr(~item/primary/file))), &File::Ok
 	~item/primary/start = 8
 	~item/primary/end = 12
 
 	; Build the explanation in resettable output storage.
-	%found = @span.bytes(&~ctx/sources, ~item/primary)
+	%found = @span.bytes(&addr(~ctx/sources), ~item/primary)
 	; Interpolate the actual token without interpreting UTF-8 bytes.
-	&try icmp eq i32 &(@fmt.write2(&~scratch, &s"expected '{}', found '{}'", &s"i32", %found)), &Fmt::Ok
+	&try icmp eq i32 &(@fmt.write2(&addr(~scratch), &s"expected '{}', found '{}'", &s"i32", %found)), &Fmt::Ok
 	~item/code = &s"type_mismatch"
-	~item/message = @buffer.view(&~scratch)
+	~item/message = @buffer.view(&addr(~scratch))
 	~item/note = &s"parameter declared here"
-	~item/help/data = @arena.alloc(&~local, 7, 1)
+	~item/help/data = @arena.alloc(&addr(~local), 7, 1)
 	; Use a worker-owned suggestion so a borrowed pointer would dangle.
 	&try icmp ne ptr ~item/help/data, null
 	@memcpy(~item/help/data, &"use i32", 7)
 	~item/help/len = 7
-	@diagnostic.string(&~item, &s"suggestion", ~item/help)
-	@diagnostic.integer(&~item, &s"suggestion", 0)
-	@diagnostic.integer(&~item, &s"offset", -9223372036854775808)
+	@diagnostic.string(&addr(~item), &s"suggestion", ~item/help)
+	@diagnostic.integer(&addr(~item), &s"suggestion", 0)
+	@diagnostic.integer(&addr(~item), &s"offset", -9223372036854775808)
 	; Record the error once and propagate failure without printing it.
-	&try @diagnostics.add(&~ctx/diagnostics, &~item)
+	&try @diagnostics.add(&addr(~ctx/diagnostics), &addr(~item))
 	~scratch/data[0] = 'X'
 	~item/help/data[] = 'X'
 	&ret false
@@ -146,33 +146,33 @@ define private i1 @test.worker(&ref %Context ~ctx, &ref %Buffer ~scratch, &ref %
 ; Propagate worker failure quietly through a second frame.
 define private i1 @test.phase(&ref %Context ~ctx, &ref %Buffer ~scratch, &ref %Arena ~local) {
 	; No caller should re-record a worker's diagnostic.
-	&try @test.worker(&~ctx, &~scratch, &~local)
+	&try @test.worker(&addr(~ctx), &addr(~scratch), &addr(~local))
 	&ret true
 }
 
 ; Exercise success and failure lifetimes and report through the production owner.
 define i32 @main() {
 	~items: %Diagnostics = zeroinitializer
-	%capacity = @test.capacity(&~items)
-	%publication = @test.publication(&~items)
-	@diagnostics.destroy(&~items)
+	%capacity = @test.capacity(&addr(~items))
+	%publication = @test.publication(&addr(~items))
+	@diagnostics.destroy(&addr(~items))
 	; Synthetic capacity records must not leak into the rendered fixture.
 	&if !%capacity { &ret 8 }
 	; A failed reservation cannot corrupt the next published diagnostic.
 	&if !%publication { &ret 10 }
 	~ctx: %Context = zeroinitializer
-	%allocation = @arena.alloc(&~ctx/arena, 16, 1)
+	%allocation = @arena.alloc(&addr(~ctx/arena), 16, 1)
 	; An empty successful invocation must clean up without emitting anything.
-	&if icmp ne i32 &(@context.finish(&~ctx, 0)), 0 { &ret 2 }
+	&if icmp ne i32 &(@context.finish(&addr(~ctx), 0)), 0 { &ret 2 }
 	; The same final storage can be reused after cleanup.
 	&if icmp ne ptr ~ctx/arena/head, null { &ret 3 }
 	~scratch: %Buffer = zeroinitializer
 	~local: %Arena = zeroinitializer
-	%ok = @test.phase(&~ctx, &~scratch, &~local)
-	@buffer.destroy(&~scratch)
-	@arena.destroy(&~local)
-	%stored = @test.borrowed(&~ctx/diagnostics)
-	%status = @context.finish(&~ctx, 1)
+	%ok = @test.phase(&addr(~ctx), &addr(~scratch), &addr(~local))
+	@buffer.destroy(&addr(~scratch))
+	@arena.destroy(&addr(~local))
+	%stored = @test.borrowed(&addr(~ctx/diagnostics))
+	%status = @context.finish(&addr(~ctx), 1)
 	; Fail even if the primary text survived without the expected facts.
 	&if !%stored { &ret 9 }
 	; Success would mean quiet failure propagation was lost.

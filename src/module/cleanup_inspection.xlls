@@ -21,7 +21,7 @@ define private %Str @observation.when(i32 %when) {
 
 ; Observe a committed registration without retaining the worker's lexical chain.
 define internal i1 @observation.register(&ref %FunctionEmitter ~work, &ref %Cleanup ~entry) {
-	&ref ~log: %InspectCleanup = &~work/inspection[]/cleanup
+	&ref ~log: %InspectCleanup = ~work/inspection[]/cleanup
 	~row: ptr(%InspectAction) = @arena.alloc(~work/inputs/permanent[], 1, &sizeof(%InspectAction))
 	; A failed report must never publish an incomplete registration.
 	&try icmp ne ptr ~row, null
@@ -65,7 +65,7 @@ define internal i1 @observation.register(&ref %FunctionEmitter ~work, &ref %Clea
 
 ; Append static events in lowering order without treating siblings as a trace.
 define private ptr(%InspectEvent) @observation.event(&ref %FunctionEmitter ~work, %Span %site, %Str %kind, i64 %id) {
-	&ref ~log: %InspectCleanup = &~work/inspection[]/cleanup
+	&ref ~log: %InspectCleanup = ~work/inspection[]/cleanup
 	~row: ptr(%InspectEvent) = @arena.alloc(~work/inputs/permanent[], 1, &sizeof(%InspectEvent))
 	; The caller propagates allocation failure through the existing worker result.
 	&if icmp eq ptr ~row, null { &ret null }
@@ -83,7 +83,7 @@ define private ptr(%InspectEvent) @observation.event(&ref %FunctionEmitter ~work
 define internal i1 @observation.change(&ref %FunctionEmitter ~work, &ref %Owner ~owner, %Span %site, %Str %kind) {
 	; The initial activation precedes publication of the owner itself.
 	&if icmp eq i64 ~owner/action, 0 { &ret true }
-	&ret icmp ne ptr &(@observation.event(&~work, %site, %kind, ~owner/action)), null
+	&ret icmp ne ptr &(@observation.event(~work, %site, %kind, ~owner/action)), null
 }
 
 ; Snapshot the suffix at the same lexical mark as actual cleanup emission.
@@ -91,7 +91,7 @@ define internal i1 @observation.exit(&ref %FunctionEmitter ~work, ptr(%Cleanup) 
 	~entry: ptr(%Cleanup) = ~work/cleanup
 	; Empty suffixes do not represent cleanup sites.
 	&if icmp eq ptr ~entry, %mark { &ret true }
-	%row = @observation.event(&~work, %site, %kind, 0)
+	%row = @observation.event(~work, %site, %kind, 0)
 	; The exit owns only ordered references, never duplicate signatures.
 	&try icmp ne ptr %row, null
 	%row[]/outcome = @observation.when(%outcome)

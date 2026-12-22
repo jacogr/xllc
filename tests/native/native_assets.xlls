@@ -9,7 +9,7 @@
 ; normal discovery. Both remaining operands must share the original snapshot.
 define private i1 @test.assets(&ref %Context ~ctx, &ref %ModuleEmitter ~out, %Str %root) {
 	; Discover both files even though one will have no emitted references.
-	&try @module.prepare(&~ctx, %root)
+	&try @module.prepare(&addr(~ctx), %root)
 	; The fixture contains one source and two binary inputs.
 	&try icmp eq i64 ~ctx/inputs/len, 3
 	; Two references share an input and the final one is unused.
@@ -21,9 +21,9 @@ define private i1 @test.assets(&ref %Context ~ctx, &ref %ModuleEmitter ~out, %St
 	~ctx/fragments/data[0]/end = ~ctx/module/data[2]/full/start
 	~ctx/module/len = 2
 	; Emit the retained prefix from the complete pass 1 inventory.
-	&try @emit.module(&~ctx, &~out)
+	&try @emit.module(&addr(~ctx), &addr(~out))
 	; Compare the entire literal section, including the absence of unused bytes.
-	&ret @str.equal(@buffer.view(&~out/literals/bytes), &s"@.xllc.embed.1 = private unnamed_addr constant [4 x i8] c\22A\5C00B\5C00\22\0A")
+	&ret @str.equal(@buffer.view(&addr(~out/literals/bytes)), &s"@.xllc.embed.1 = private unnamed_addr constant [4 x i8] c\22A\5C00B\5C00\22\0A")
 }
 
 ; Always release partially prepared inputs and module state on a failed check.
@@ -35,7 +35,7 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	~root: %Str
 	~root/data = %argv[1]
 	~root/len = @strlen(~root/data)
-	%ok = @test.assets(&~ctx, &~out, ~root)
-	@emitter.destroy(&~out)
-	&ret @context.finish(&~ctx, &(select i1 %ok, i32 0, i32 1))
+	%ok = @test.assets(&addr(~ctx), &addr(~out), ~root)
+	@emitter.destroy(&addr(~out))
+	&ret @context.finish(&addr(~ctx), &(select i1 %ok, i32 0, i32 1))
 }

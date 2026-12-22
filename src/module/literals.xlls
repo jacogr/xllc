@@ -16,20 +16,20 @@
 
 ; Build one immutable lookup table for both named and direct embed operands.
 define internal i1 @literal.requests(&ref %Context ~ctx) {
-	&ref ~uses: %Embeds = &~ctx/inputs/embeds
+	&ref ~uses: %Embeds = ~ctx/inputs/embeds
 	%first = ~ctx/module/requests/len
 	; An imported closure without new embeds needs no additional key storage.
 	&if icmp eq i64 ~uses/len, %first { &ret true }
-	~keys: ptr(%SiteKey) = @arena.alloc(&~ctx/arena, &(sub i64 ~uses/len, %first), &sizeof(%SiteKey))
+	~keys: ptr(%SiteKey) = @arena.alloc(~ctx/arena, &(sub i64 ~uses/len, %first), &sizeof(%SiteKey))
 	; The module index borrows keys until the context releases its arena.
 	&try icmp ne ptr ~keys, null
 	~i: i64 = %first
 	; Index every request once regardless of declaration or evaluation order.
 	&while icmp ult i64 ~i, ~uses/len {
-		%key = @module.site_key(&~keys[&(sub i64 ~i, %first)], ~uses/data[~i]/site)
+		%key = @module.site_key(~keys[&(sub i64 ~i, %first)], ~uses/data[~i]/site)
 		~previous: i64
 		; Do not collect declarations against a partial request table.
-		&try @index.insert(&~ctx/module/requests, %key, ~i, &~previous)
+		&try @index.insert(~ctx/module/requests, %key, ~i, ~previous)
 		~i = add i64 ~i, 1
 	}
 	&ret true
@@ -38,7 +38,7 @@ define internal i1 @literal.requests(&ref %Context ~ctx) {
 ; Match the original source ID and ampersand offset without reopening a path.
 define internal i64 @literal.request(&ref %Module ~module, %Span %site) {
 	~key: %SiteKey
-	&ret @index.find(&~module/requests, @module.site_key(&~key, %site))
+	&ret @index.find(~module/requests, @module.site_key(~key, %site))
 }
 
 ; Decode named inline bytes once, while retaining the authored token separately.
@@ -52,15 +52,15 @@ define private i1 @literal.inline(&ref %Context ~ctx, &ref %ByteLiteral ~bytes, 
 	%end = sub i64 %word/len, 1
 	; Empty strings have no readable payload until backing storage is emitted.
 	&if icmp eq i64 ~pos, %end { &ret true }
-	~bytes/data/data = @arena.alloc(&~ctx/arena, &(sub i64 %end, ~pos), 1)
+	~bytes/data/data = @arena.alloc(~ctx/arena, &(sub i64 %end, ~pos), 1)
 	; Escape decoding can only shorten the source payload.
 	&try icmp ne ptr ~bytes/data/data, null
 	%payload = @str.slice(%word, 0, %end)
 	; Keep the logical length independent of the final backing terminator.
 	&while icmp ult i64 ~pos, %end {
 		; Diagnose malformed escapes even when the name has no uses.
-		&if !@lexical.byte(%payload, &~pos, &~bytes/data/data[~bytes/data/len]) {
-			&ret @diagnostics.error(&~ctx/diagnostics, ~bytes/site, &s"invalid_string_escape", &s"invalid string escape", &s"use two hexadecimal digits or a doubled backslash")
+		&if !@lexical.byte(%payload, ~pos, ~bytes/data/data[~bytes/data/len]) {
+			&ret @diagnostics.error(~ctx/diagnostics, ~bytes/site, &s"invalid_string_escape", &s"invalid string escape", &s"use two hexadecimal digits or a doubled backslash")
 		}
 		~bytes/data/len = add i64 ~bytes/data/len, 1
 	}
@@ -69,20 +69,20 @@ define private i1 @literal.inline(&ref %Context ~ctx, &ref %ByteLiteral ~bytes, 
 
 ; Attach a complete byte expression to its declaration without emitting storage.
 define internal i1 @literal.bytes(&ref %Context ~ctx, %Span %site, i1 %embedded, &ref ptr(%ByteLiteral) ~bytes) {
-	~bytes = @arena.alloc(&~ctx/arena, 1, &sizeof(%ByteLiteral))
+	~bytes = @arena.alloc(~ctx/arena, 1, &sizeof(%ByteLiteral))
 	; Only arena storage can survive declaration array growth.
 	&try icmp ne ptr ~bytes, null
 	~bytes[] = zeroinitializer
 	~bytes[]/site = %site
 	; The scanner already classified the entire inline string as one token.
-	&if !%embedded { &ret @literal.inline(&~ctx, ~bytes[], @span.bytes(&~ctx/sources, %site)) }
-	%id = @literal.request(&~ctx/module, %site)
+	&if !%embedded { &ret @literal.inline(~ctx, ~bytes[], @span.bytes(~ctx/sources, %site)) }
+	%id = @literal.request(~ctx/module, %site)
 	; Discovery must have retained a complete literal path.
 	&try icmp ne i64 %id, -1
-	&ref ~use: %EmbedUse = &~ctx/inputs/embeds/data[%id]
+	&ref ~use: %EmbedUse = ~ctx/inputs/embeds/data[%id]
 	; Do not discard extra tokens after the path.
 	&if icmp ne i64 %site/end, ~use/site/end {
-		&ret @diagnostics.error(&~ctx/diagnostics, %site, &s"invalid_constant", &s"invalid constant", &s"use one embedded path without trailing operands")
+		&ret @diagnostics.error(~ctx/diagnostics, %site, &s"invalid_constant", &s"invalid constant", &s"use one embedded path without trailing operands")
 	}
 	~bytes[]/input = ~use/input
 	~bytes[]/slot = ~use/input
@@ -95,14 +95,14 @@ define internal i1 @literal.bytes(&ref %Context ~ctx, %Span %site, i1 %embedded,
 define internal i1 @literal.unknown(&ref %Diagnostics ~items, &ref %Module ~module, %Span %site, %Str %word, i1 %count) {
 	%key = @str.slice(%word, 1, %word/len)
 	; A rejected declaration key belongs to a known member, never a dotted constant.
-	&if icmp ne i64 &(@module.find_symbol(&~module, %key)), -1 {
-		&ret @diagnostics.error(&~items, %site, &s"invalid_enum_reference", &s"dot in enum reference", &s"use &Owner::Member for an enum member")
+	&if icmp ne i64 &(@module.find_symbol(~module, %key)), -1 {
+		&ret @diagnostics.error(~items, %site, &s"invalid_enum_reference", &s"dot in enum reference", &s"use &Owner::Member for an enum member")
 	}
 	; A missing extent is diagnosed at its own count operand.
 	&if %count {
-		&ret @diagnostics.error(&~items, %site, &s"unknown_symbolic_count", &s"unknown symbolic count", &s"declare the constant or enum member")
+		&ret @diagnostics.error(~items, %site, &s"unknown_symbolic_count", &s"unknown symbolic count", &s"declare the constant or enum member")
 	}
-	&ret @diagnostics.error(&~items, %site, &s"unknown_symbolic_literal", &s"unknown symbolic literal", &s"declare the constant or enum member")
+	&ret @diagnostics.error(~items, %site, &s"unknown_symbolic_literal", &s"unknown symbolic literal", &s"declare the constant or enum member")
 }
 
 ; Validate uppercase components. Only standalone constants admit dotted names.
@@ -199,7 +199,7 @@ define private i1 @literal.next(&ref %Arena ~arena, %Str %old, &ref %Str ~out) {
 	%negative = icmp eq i8 %old/data[0], '-'
 	%start = zext i1 %negative to i64
 	%size = add i64 %old/len, 1
-	~digits: ptr(i8) = @arena.alloc(&~arena, %size, 1)
+	~digits: ptr(i8) = @arena.alloc(~arena, %size, 1)
 	; Reserve one extra leading position for a carry or minus sign.
 	&try icmp ne ptr ~digits, null
 	~i: i64 = %old/len
@@ -236,7 +236,7 @@ define private i1 @literal.next(&ref %Arena ~arena, %Str %old, &ref %Str ~out) {
 		~i = sub i64 ~i, 1
 		~digits[~i] = '-'
 	}
-	~out/data = &~digits[~i]
+	~out/data = &addr(~digits[~i])
 	~out/len = sub i64 %size, ~i
 	&ret true
 }
@@ -252,8 +252,8 @@ define internal i1 @literal.payload(&ref %Diagnostics ~items, %Span %site, %Str 
 	; Each UTF-8 byte and each complete escape contribute exactly one byte.
 	&while icmp ult i64 ~pos, %end {
 		; Exclude the closing quote from a truncated hex escape.
-		&if !@lexical.byte(%payload, &~pos, &~byte) {
-			&ret @diagnostics.error(&~items, %site, &s"invalid_string_escape", &s"invalid string escape", &s"use two hexadecimal digits or a doubled backslash")
+		&if !@lexical.byte(%payload, ~pos, ~byte) {
+			&ret @diagnostics.error(~items, %site, &s"invalid_string_escape", &s"invalid string escape", &s"use two hexadecimal digits or a doubled backslash")
 		}
 		~len = add i64 ~len, 1
 	}
@@ -262,7 +262,7 @@ define internal i1 @literal.payload(&ref %Diagnostics ~items, %Span %site, %Str 
 
 ; Format a count in arena storage so it survives subsequent parser scratch use.
 define private i1 @literal.unsigned(&ref %Arena ~arena, i64 ~number, &ref %Str ~out) {
-	~digits: ptr(i8) = @arena.alloc(&~arena, 20, 1)
+	~digits: ptr(i8) = @arena.alloc(~arena, 20, 1)
 	; Twenty decimal digits cover the entire unsigned i64 range.
 	&try icmp ne ptr ~digits, null
 	~pos: i64 = 20
@@ -274,7 +274,7 @@ define private i1 @literal.unsigned(&ref %Arena ~arena, i64 ~number, &ref %Str ~
 		; The most significant digit completes the operand.
 		&if icmp eq i64 ~number, 0 { &break }
 	}
-	~out/data = &~digits[~pos]
+	~out/data = &addr(~digits[~pos])
 	~out/len = sub i64 20, ~pos
 	&ret true
 }
@@ -285,7 +285,7 @@ define internal i1 @literal.length(&ref %Type.Parser ~parser, &ref %Module ~modu
 	~out = zeroinitializer
 	~parts: %Type.Parts
 	; Scan the bounded operand so extra tokens cannot become a valid prefix.
-	&try @type.parts(&~parser, %range, &~parts)
+	&try @type.parts(~parser, %range, ~parts)
 	; Empty operands have no token to classify.
 	&if icmp eq i64 ~parts/len, 0 { &ret true }
 	%word = @span.bytes(~parser/sources[], ~parts/first[0])
@@ -293,13 +293,13 @@ define internal i1 @literal.length(&ref %Type.Parser ~parser, &ref %Module ~modu
 	&if icmp ne i8 %word/data[0], '&' { &ret true }
 	; A recorded request refers to the original snapshot, including trailing zeros.
 	&if @str.equal(%word, &s"&embed") {
-		%request = @literal.request(&~module, ~parts/first[0])
+		%request = @literal.request(~module, ~parts/first[0])
 		; A malformed expression cannot supply a known length.
 		&if icmp eq i64 %request, -1 { &ret true }
-		&ref ~use: %EmbedUse = &~files/embeds/data[%request]
+		&ref ~use: %EmbedUse = ~files/embeds/data[%request]
 		; Reject trailing operands after the path.
 		&if icmp ne i64 ~use/site/end, ~parts/span/end { &ret true }
-		&ret @literal.unsigned(~parser/arena[], ~files/data[~use/input]/bytes/len, &~out)
+		&ret @literal.unsigned(~parser/arena[], ~files/data[~use/input]/bytes/len, ~out)
 	}
 	; Both an inline string and a symbolic name are single scanner tokens.
 	&if icmp ne i64 ~parts/len, 1 { &ret true }
@@ -307,22 +307,22 @@ define internal i1 @literal.length(&ref %Type.Parser ~parser, &ref %Module ~modu
 	&if icmp eq i8 %word/data[&(sub i64 %word/len, 1)], '"' {
 		~count: i64
 		; Decode escapes without assigning an asset slot or emitting storage.
-		&try @literal.payload(~parser/diagnostics[], ~parts/span, %word, &~count)
-		&ret @literal.unsigned(~parser/arena[], ~count, &~out)
+		&try @literal.payload(~parser/diagnostics[], ~parts/span, %word, ~count)
+		&ret @literal.unsigned(~parser/arena[], ~count, ~out)
 	}
 	%key = @str.slice(%word, 1, %word/len)
 	; Other directives remain available to the type parser.
 	&if !@literal.reference(%key) { &ret true }
-	%id = @module.find_literal(&~module, %key)
+	%id = @module.find_literal(~module, %key)
 	; Keep unknown names distinct from known scalar constants.
-	&if icmp eq i64 %id, -1 { &ret @literal.unknown(~parser/diagnostics[], &~module, ~parts/span, %word, false) }
+	&if icmp eq i64 %id, -1 { &ret @literal.unknown(~parser/diagnostics[], ~module, ~parts/span, %word, false) }
 	; Check the exact written member before consuming its value.
-	&try @access.literal(&~module, ~parser/diagnostics[], ~parts/span, %id)
+	&try @access.literal(~module, ~parser/diagnostics[], ~parts/span, %id)
 	%decl = ~module/symbols/data[%id]/decl
 	&ref ~literal: %Literal = &addr(~module/data[%decl]/literal[])
 	; No scalar or enum member has a byte descriptor.
 	&if icmp eq ptr ~literal/bytes, null { &ret true }
-	&ret @literal.unsigned(~parser/arena[], ~literal/bytes[]/data/len, &~out)
+	&ret @literal.unsigned(~parser/arena[], ~literal/bytes[]/data/len, ~out)
 }
 
 ; Convert one decoded character to a decimal operand. Other literal spelling
@@ -340,27 +340,27 @@ define internal i1 @literal.constant(&ref %Arena ~arena, %Str %value, &ref %Str 
 	~pos: i64 = 1
 	~byte: i8
 	; Decode exactly one byte before the final quote.
-	&try @lexical.byte(%value, &~pos, &~byte)
+	&try @lexical.byte(%value, ~pos, ~byte)
 	; A second payload byte would not fit a character literal.
 	&try icmp eq i64 ~pos, &(sub i64 %value/len, 1)
-	&ret @literal.unsigned(&~arena, &(zext i8 ~byte to i64), &~out)
+	&ret @literal.unsigned(~arena, &(zext i8 ~byte to i64), ~out)
 }
 
 ; Concatenate each accepted spelling in storage that survives scanner cleanup.
 define internal i1 @literal.qualify(&ref %Arena ~arena, %Str %owner, %Str %separator, %Str %name, &ref %Str ~key) {
 	~len: i64
 	; Include the separator in checked size arithmetic.
-	&try @array.add(%owner/len, %separator/len, &~len)
+	&try @array.add(%owner/len, %separator/len, ~len)
 	%offset = ~len
 	; Validate the final allocation size before copying either name.
-	&try @array.add(~len, %name/len, &~len)
-	~key/data = @arena.alloc(&~arena, ~len, 1)
+	&try @array.add(~len, %name/len, ~len)
+	~key/data = @arena.alloc(~arena, ~len, 1)
 	; Never insert an incompletely constructed key.
 	&try icmp ne ptr ~key/data, null
 	~key/len = ~len
 	@memcpy(~key/data, %owner/data, %owner/len)
-	@memcpy(&~key/data[%owner/len], %separator/data, %separator/len)
-	@memcpy(&~key/data[%offset], %name/data, %name/len)
+	@memcpy(&addr(~key/data[%owner/len]), %separator/data, %separator/len)
+	@memcpy(&addr(~key/data[%offset]), %name/data, %name/len)
 	&ret true
 }
 
@@ -376,27 +376,27 @@ define private i1 @literal.members(&ref %Context ~ctx, ptr(%Literal) %owner, %St
 		; Retain the original value token for explicit assignments.
 		&while true {
 			; The scanner diagnoses a missing element between commas.
-			&try @scanner.step(&~scan, true, &~entry/span, &~token)
+			&try @scanner.step(~scan, true, ~entry/span, ~token)
 			; Only a top-level separator completes a member.
 			&if icmp eq i32 ~token/kind, &Token::Eof { &break }
-			%word = @span.bytes(&~ctx/sources, ~token/span)
+			%word = @span.bytes(~ctx/sources, ~token/span)
 			; The first token identifies the member independently of its owner.
 			&if icmp eq i64 ~count, 0 {
 				~entry/name = %word
 				~entry/name_span = ~token/span
 				; Reject dotted or lowercase member names at their original site.
 				&if !@literal.name(%word, false) {
-					&ret @diagnostics.error(&~ctx/diagnostics, ~token/span, &s"invalid_enum_member", &s"invalid enum member", &s"start the member name with an uppercase letter")
+					&ret @diagnostics.error(~ctx/diagnostics, ~token/span, &s"invalid_enum_member", &s"invalid enum member", &s"start the member name with an uppercase letter")
 				}
 			} &elif icmp eq i64 ~count, 1 {
 				; An explicit value requires an equals sign.
 				&if !@str.equal(%word, &s"=") {
-					&ret @diagnostics.error(&~ctx/diagnostics, ~token/span, &s"invalid_enum_separator", &s"expected '=' or ','", &s"separate enum members with commas")
+					&ret @diagnostics.error(~ctx/diagnostics, ~token/span, &s"invalid_enum_separator", &s"expected '=' or ','", &s"separate enum members with commas")
 				}
 			} &else {
 				; Accept exactly one decimal literal after the equals sign.
 				&if or i1 &(icmp ne i64 ~count, 2), &(xor i1 &(@literal.decimal(%word)), true) {
-					&ret @diagnostics.error(&~ctx/diagnostics, ~token/span, &s"invalid_enum_value", &s"invalid enum value", &s"use a single decimal integer")
+					&ret @diagnostics.error(~ctx/diagnostics, ~token/span, &s"invalid_enum_value", &s"invalid enum value", &s"use a single decimal integer")
 				}
 				~entry/value = %word
 			}
@@ -406,7 +406,7 @@ define private i1 @literal.members(&ref %Context ~ctx, ptr(%Literal) %owner, %St
 		&if icmp eq i64 ~count, 0 { &ret true }
 		; An explicit assignment cannot omit the number.
 		&if icmp eq i64 ~count, 2 {
-			&ret @diagnostics.error(&~ctx/diagnostics, ~entry/span, &s"missing_enum_value", &s"missing enum value", &s"add a decimal integer after '='")
+			&ret @diagnostics.error(~ctx/diagnostics, ~entry/span, &s"missing_enum_value", &s"missing enum value", &s"add a decimal integer after '='")
 		}
 		; Implicit members advance from the preceding explicit or implicit value.
 		&if icmp eq i64 ~count, 1 {
@@ -415,21 +415,21 @@ define private i1 @literal.members(&ref %Context ~ctx, ptr(%Literal) %owner, %St
 				~entry/value = &s"0"
 			} &else {
 				; Generated decimal bytes outlive this traversal.
-				&try @literal.next(&~ctx/arena, ~previous, &~entry/value)
+				&try @literal.next(~ctx/arena, ~previous, ~entry/value)
 			}
 		}
 		~previous = ~entry/value
 		; Keep the dotted key for inspection and collisions with standalone constants.
-		&try @literal.qualify(&~ctx/arena, %prefix, &s".", ~entry/name, &~entry/key)
+		&try @literal.qualify(~ctx/arena, %prefix, &s".", ~entry/name, ~entry/key)
 		~alias: %Str
 		; The source operand includes the owner and member separator.
-		&try @literal.qualify(&~ctx/arena, %prefix, &s"::", ~entry/name, &~alias)
+		&try @literal.qualify(~ctx/arena, %prefix, &s"::", ~entry/name, ~alias)
 		%id = ~ctx/module/symbols/len
 		; Publish one ordered occurrence with its original declaration and spans.
-		&try @module.add_symbol(&~ctx/module/symbols, %owner, ~entry)
+		&try @module.add_symbol(~ctx/module/symbols, %owner, ~entry)
 		~prior: i64
 		; Map the source spelling to the same member as the declaration key.
-		&try @index.insert(&~ctx/module/symbols/keys, ~alias, %id, &~prior)
+		&try @index.insert(~ctx/module/symbols/keys, ~alias, %id, ~prior)
 	}
 	unreachable
 }
@@ -438,9 +438,9 @@ define private i1 @literal.members(&ref %Context ~ctx, ptr(%Literal) %owner, %St
 define internal i1 @literal.enumeration(&ref %Context ~ctx, ptr(%Literal) %owner, %Str %prefix, %Span ~body) {
 	~body/start = add i64 ~body/start, 1
 	~body/end = sub i64 ~body/end, 1
-	~scan: %Scanner = @scanner.init(&~ctx/sources, &~ctx/diagnostics, ~body)
-	%ok = @literal.members(&~ctx, %owner, %prefix, &~scan)
-	@scanner.destroy(&~scan)
+	~scan: %Scanner = @scanner.init(~ctx/sources, ~ctx/diagnostics, ~body)
+	%ok = @literal.members(~ctx, %owner, %prefix, ~scan)
+	@scanner.destroy(~scan)
 	&ret %ok
 }
 
@@ -469,10 +469,10 @@ define internal i1 @literal.fits(&ref %Arena ~arena, %Str %word, %Str %type) {
 	&if icmp ugt i64 ~width, &(mul i64 %len, 4) { &ret true }
 	; Fewer than three bits per remaining decimal place cannot suffice.
 	&if icmp ugt i64 %len, &(add i64 &(udiv i64 ~width, 3), 1) { &ret false }
-	~digits: ptr(i8) = @arena.alloc(&~arena, %len, 1)
+	~digits: ptr(i8) = @arena.alloc(~arena, %len, 1)
 	; Never modify a source token or a shared constant spelling.
 	&try icmp ne ptr ~digits, null
-	@memcpy(~digits, &%word/data[~start], %len)
+	@memcpy(~digits, &addr(%word/data[~start]), %len)
 	~start = 0
 	~low: i8 = 0
 	; Only values close to the selected width need exact binary digits.

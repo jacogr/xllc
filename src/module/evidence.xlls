@@ -22,8 +22,8 @@
 define private i1 @evidence.call(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, %Span %site, &ref %Value ~value, ptr(ptr(%Type)) %defaults) {
 	~call: %ResolvedCall
 	; Bound recursion even when the entire expression precedes emission.
-	&try @value.enter(&~work, %site)
-	%ok = @call.resolve(&~work, &~parts, %site, false, null, %defaults, &~call)
+	&try @value.enter(~work, %site)
+	%ok = @call.resolve(~work, ~parts, %site, false, null, %defaults, ~call)
 	~work/depth = sub i64 ~work/depth, 1
 	; A failed resolution has no result annotation to propagate.
 	&try %ok
@@ -35,27 +35,27 @@ define private i1 @evidence.call(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 ; indices or touching the pending replacement stack.
 define internal i1 @evidence.operand(&ref %FunctionEmitter ~work, %Span %site, &ref %Value ~value, &ref i1 ~fallback, ptr(ptr(%Type)) %defaults) {
 	~value = zeroinitializer
-	~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], &~work/arena)
+	~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], ~work/arena)
 	~parts: %Type.Parts
 	; Distinguish a bare binding from a path or nested expression.
-	&try @type.parts(&~parser, %site, &~parts)
+	&try @type.parts(~parser, %site, ~parts)
 	~operand: %Span
 	; An explicit type supplies evidence without evaluating the operand.
-	&try @typed.split(&~work, &~parts, &~value/type, &~operand)
+	&try @typed.split(~work, ~parts, ~value/type, ~operand)
 	; Materialization will validate the use against its source.
 	&if icmp ne ptr ~value/type, null { &ret true }
 	%word = @span.bytes(~work/inputs/sources[], ~parts/first[0])
 	; A move supplies type evidence without reserving or consuming the source.
 	&if and i1 &(icmp eq i64 ~parts/len, 2), &(@str.equal(%word, &s"&move")) {
-		~binding: ptr(%Binding) = @bindings.find(&~work/bindings, @span.bytes(~parser/sources[], ~parts/last))
+		~binding: ptr(%Binding) = @bindings.find(~work/bindings, @span.bytes(~parser/sources[], ~parts/last))
 		; Leave invalid sources to transfer validation during materialization.
 		&if icmp ne ptr ~binding, null { ~value/type = ~binding[]/storage/type }
 		&ret true
 	}
 	; A marked operand contributes its payload type without taking either edge.
-	&if @call.syntax(&~work, &~parts, %word) { &ret @evidence.call(&~work, &~parts, %site, &~value, %defaults) }
-	; Explicit addresses use the same path and permissions as a prefix borrow.
-	&if @str.equal(%word, &s"&addr") { &ret @path.inspect(&~work, %site, true, false, &~value/type) }
+	&if @call.syntax(~work, ~parts, %word) { &ret @evidence.call(~work, ~parts, %site, ~value, %defaults) }
+	; Explicit addresses retain the permissions of the selected object.
+	&if @str.equal(%word, &s"&addr") { &ret @path.inspect(~work, %site, true, false, ~value/type) }
 	%address = @str.equal(%word, &s"&")
 	; A wrapper may contain a direct call or a raw instruction with no evidence.
 	&if %address {
@@ -66,26 +66,25 @@ define internal i1 @evidence.operand(&ref %FunctionEmitter ~work, %Span %site, &
 		&if icmp eq i8 %next/data[0], '(' {
 			~inner: %Type.Parts
 			; Never infer an opcode result from its operand annotations.
-			&try @type.parts(&~parser, @type.interior(~parts/first[1]), &~inner)
+			&try @type.parts(~parser, @type.interior(~parts/first[1]), ~inner)
 			; A bare global is not a call.
 			&if icmp ult i64 ~inner/len, 2 { &ret true }
 			%opcode = @span.bytes(~parser/sources[], ~inner/first[0])
 			; Raw LLVM results remain unknown even if they contain calls.
-			&if !@call.syntax(&~work, &~inner, %opcode) { &ret true }
-			&ret @evidence.call(&~work, &~inner, %site, &~value, %defaults)
+			&if !@call.syntax(~work, ~inner, %opcode) { &ret true }
+			&ret @evidence.call(~work, ~inner, %site, ~value, %defaults)
 		}
-		; Only a named root can start an addressable path.
-		&if icmp eq i64 &(@str.find_byte(&s"~%", %next/data[0])), -1 { &ret true }
+		&ret true
 	} &elif icmp eq i8 %word/data[0], '@' {
 		; A standalone function address supplies no result type.
 		&ret true
 	} &elif icmp eq i8 %word/data[0], '%' {
 		; An indexed SSA root already holds the first pointer.
-		&if icmp eq i64 ~parts/len, 1 { &ret @value.direct(&~work, %site, %word, &~value) }
+		&if icmp eq i64 ~parts/len, 1 { &ret @value.direct(~work, %site, %word, ~value) }
 	} &elif icmp eq i64 &(@str.find_byte(&s"~(", %word/data[0])), -1 {
 		; Layout queries retain a fixed i64 result even before emission.
 		&if @constant.query(%word) {
-			~value/type = @arena.alloc(&~work/arena, 1, &sizeof(%Type))
+			~value/type = @arena.alloc(~work/arena, 1, &sizeof(%Type))
 			; The type must outlive the discovery frame.
 			&try icmp ne ptr ~value/type, null
 			@default.native(~value/type[], &s"i64", %site)
@@ -94,18 +93,18 @@ define internal i1 @evidence.operand(&ref %FunctionEmitter ~work, %Span %site, &
 		; Context-only values and raw opcodes have no fallback.
 		&if or i1 &(icmp eq i64 ~parts/len, 1), &(@str.equal(%word, &s"&embed")) {
 			~fallback = true
-			&ret @default.resolve(&~work, %site, %word, null, false, &~value/type)
+			&ret @default.resolve(~work, %site, %word, null, false, ~value/type)
 		}
 		&ret true
 	}
 	; Inference uses only the selected annotation, never the runtime index.
-	&ret @path.inspect(&~work, %site, %address, false, &~value/type)
+	&ret @path.inspect(~work, %site, false, false, ~value/type)
 }
 
 ; Match all independently known arguments before selecting layout operands.
 define internal i1 @evidence.collect(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, &ref %Scanner ~scan) {
 	&ref ~fn: %Function = &addr(~call/fn[])
-	&ref ~env: %Substitution = &~call/env
+	&ref ~env: %Substitution = ~call/env
 	%start = ~scan/pos
 	~i: i64 = 0
 	; Arity has already been checked on this bounded list.
@@ -115,9 +114,9 @@ define internal i1 @evidence.collect(&ref %FunctionEmitter ~work, &ref %Resolved
 		; Only explicit operands consume an element of the bounded list.
 		&if !%receiver {
 			; Use the argument expression itself as the origin of any evidence.
-			&try @scanner.element(&~scan, &~site)
+			&try @scanner.element(~scan, ~site)
 		}
-		&ref ~param: %Parameter = &~fn/args[~i]
+		&ref ~param: %Parameter = ~fn/args[~i]
 		~i = add i64 ~i, 1
 		; Fixed parameters still undergo normal validation during materialization.
 		&if !~param/expected[]/has_variables { &continue }
@@ -132,12 +131,12 @@ define internal i1 @evidence.collect(&ref %FunctionEmitter ~work, &ref %Resolved
 			; Reference evidence includes one address layer for selected storage.
 			&if icmp eq i32 ~param/passing, &Passing::Reference {
 				; Do not read the slot or evaluate indices during discovery.
-				&try @borrow.select(&~work, ~site, true, &~path)
+				&try @borrow.select(~work, ~site, true, ~path)
 			}
 			; Existing pointer values already have the normalized shape.
 			&if icmp eq i64 ~path/site/end, 0 {
 				; A later argument can establish a binding missing from an opaque input.
-				&try @evidence.operand(&~work, ~site, &~value, &~fallback, &~defaults)
+				&try @evidence.operand(~work, ~site, ~value, ~fallback, &addr(~defaults))
 			} &else {
 				; A pointer slot supplies the pointer itself as the object type.
 				~value = zeroinitializer
@@ -157,7 +156,7 @@ define internal i1 @evidence.collect(&ref %FunctionEmitter ~work, &ref %Resolved
 			}
 			; A literal never chooses the owner or parameters of a named record.
 			&if icmp eq i32 ~formal[]/kind, &Type::Variable {
-				@type.capture(&~env/args[~formal[]/variable[]/ordinal], ~actual[], ~site, true)
+				@type.capture(~env/args[~formal[]/variable[]/ordinal], ~actual[], ~site, true)
 			}
 			&continue
 		}
@@ -165,7 +164,7 @@ define internal i1 @evidence.collect(&ref %FunctionEmitter ~work, &ref %Resolved
 		; but cannot demote any established evidence, even under a named type.
 		; Incompatible outer shapes cannot supply an alternative interpretation.
 		&if !@type.accept(~param/expected[], ~value/type[], ~env/scope, ~env/args, ~site, false) {
-			&ret @call.argument_error(&~work, &~param, ~site, ~param/expected, &~value)
+			&ret @call.argument_error(~work, ~param, ~site, ~param/expected, ~value)
 		}
 		; Leave incompatible defaults to validation against the chosen signature.
 		&if icmp ne ptr ~defaults, null {
@@ -183,7 +182,7 @@ define internal i1 @evidence.destination(&ref %FunctionEmitter ~work, &ref %Reso
 	&if icmp eq ptr ~expected, null { &ret true }
 	; A fixed result cannot determine any generic layout.
 	&if !~call/result[]/has_variables { &ret true }
-	&ref ~env: %Substitution = &~call/env
+	&ref ~env: %Substitution = ~call/env
 	%count = ~env/scope[]/len
 	~i: i64 = 0
 	; Established arguments outrank the destination even when they conflict.
@@ -194,7 +193,7 @@ define internal i1 @evidence.destination(&ref %FunctionEmitter ~work, &ref %Reso
 	}
 	; Leave ordinary compatibility checking to the consuming expression.
 	&if icmp eq i64 ~i, %count { &ret true }
-	~candidates: ptr(%TypeArgument) = @arena.alloc(&~work/arena, %count, &sizeof(%TypeArgument))
+	~candidates: ptr(%TypeArgument) = @arena.alloc(~work/arena, %count, &sizeof(%TypeArgument))
 	; Retain the actual destination subtrees through result substitution.
 	&try icmp ne ptr ~candidates, null
 	~i = 0
@@ -208,12 +207,12 @@ define internal i1 @evidence.destination(&ref %FunctionEmitter ~work, &ref %Reso
 	~i = 0
 	; Replace competing literal defaults only where the result provides evidence.
 	&while icmp ult i64 ~i, %count {
-		&ref ~arg: %TypeArgument = &~env/args[~i]
+		&ref ~arg: %TypeArgument = ~env/args[~i]
 		; Established arguments remain authoritative until the final result check.
 		&if or i1 &(icmp eq ptr ~arg/typ, null), ~arg/provisional {
 			; A repeated variable can only take one layout from the destination.
 			&if icmp ne ptr ~candidates[~i]/conflict, null {
-				&ret @call.error(&~work, ~env/site, ~expected[]/span, &s"incompatible_result_type", &s"the same result variable has incompatible destination types", &s"use matching types for repeated occurrences in the destination")
+				&ret @call.error(~work, ~env/site, ~expected[]/span, &s"incompatible_result_type", &s"the same result variable has incompatible destination types", &s"use matching types for repeated occurrences in the destination")
 			}
 			; Do not clear a default for a variable absent from the result.
 			&if icmp ne ptr ~candidates[~i]/typ, null { ~arg = ~candidates[~i] }
@@ -227,25 +226,25 @@ define internal i1 @evidence.destination(&ref %FunctionEmitter ~work, &ref %Reso
 define private i1 @evidence.conflict(&ref %FunctionEmitter ~work, &ref %TypeArgument ~arg, %Str %name) {
 	~work/scratch/len = 0
 	; Identify the variable from the callee declaration.
-	&try @buffer.append(&~work/scratch, &s"conflicting types for ")
+	&try @buffer.append(~work/scratch, &s"conflicting types for ")
 	; Keep the original binder spelling.
-	&try @buffer.append(&~work/scratch, %name)
+	&try @buffer.append(~work/scratch, %name)
 	; Present the first constraint before the conflicting one.
-	&try @buffer.append(&~work/scratch, &s" from ")
+	&try @buffer.append(~work/scratch, &s" from ")
 	; Retain nested source annotations in the first type.
-	&try @call.describe(&~work, ~arg/typ[])
+	&try @call.describe(~work, ~arg/typ[])
 	; Separate the competing candidates.
-	&try @buffer.append(&~work/scratch, &s" and ")
+	&try @buffer.append(~work/scratch, &s" and ")
 	; Show the conflicting source type before erasure.
-	&try @call.describe(&~work, ~arg/conflict[])
+	&try @call.describe(~work, ~arg/conflict[])
 	~item: %Diagnostic = zeroinitializer
 	~item/code = &s"conflicting_type_arguments"
 	~item/primary = ~arg/other
 	~item/related = ~arg/origin
 	~item/note = &s"first argument establishing this type"
-	~item/message = @buffer.view(&~work/scratch)
+	~item/message = @buffer.view(~work/scratch)
 	~item/help = &s"pass arguments with matching annotations for this type variable"
-	@diagnostics.add(~work/inputs/diagnostics[], &~item)
+	@diagnostics.add(~work/inputs/diagnostics[], ~item)
 	&ret false
 }
 
@@ -255,11 +254,11 @@ define internal i1 @evidence.consistent(&ref %FunctionEmitter ~work, &ref %Subst
 	~i: i64 = 0
 	; Diagnose established conflicts before reporting an unrelated missing type.
 	&while icmp ult i64 ~i, ~env/scope[]/len {
-		&ref ~entry: %TypeArgument = &~env/args[~i]
+		&ref ~entry: %TypeArgument = ~env/args[~i]
 		%ready = or i1 %final, &(xor i1 ~entry/provisional, true)
 		; Keep both original argument spans in the diagnostic.
 		&if and i1 %ready, &(icmp ne ptr ~entry/conflict, null) {
-			&ret @evidence.conflict(&~work, &~entry, ~env/scope[]/data[~i]/name)
+			&ret @evidence.conflict(~work, ~entry, ~env/scope[]/data[~i]/name)
 		}
 		~i = add i64 ~i, 1
 	}
@@ -270,23 +269,23 @@ define internal i1 @evidence.consistent(&ref %FunctionEmitter ~work, &ref %Subst
 ; can borrow another slot's layout merely because their names coincide.
 define internal i1 @evidence.complete(&ref %FunctionEmitter ~work, &ref %Substitution ~env) {
 	; Report conflicts even when another layout is missing.
-	&try @evidence.consistent(&~work, &~env, true)
+	&try @evidence.consistent(~work, ~env, true)
 	~i: i64 = 0
 	; Preserve repeated layouts and unused explicit arguments.
 	&while icmp ult i64 ~i, ~env/scope[]/len {
-		&ref ~arg: %TypeArgument = &~env/args[~i]
+		&ref ~arg: %TypeArgument = ~env/args[~i]
 		; A context-only value or raw opcode cannot complete a missing binding.
 		&if icmp eq ptr ~arg/typ, null {
-			&ref ~param: %Generic = &~env/scope[]/data[~i]
+			&ref ~param: %Generic = ~env/scope[]/data[~i]
 			~work/scratch/len = 0
 			; Point the user to the unresolved variable.
-			&try @buffer.append(&~work/scratch, &s"cannot infer type argument ")
+			&try @buffer.append(~work/scratch, &s"cannot infer type argument ")
 			; Use the callee's name even if a caller reuses the same letter.
-			&try @buffer.append(&~work/scratch, ~param/name)
-			&ret @call.error(&~work, ~env/site, ~param/span, &s"missing_type_arguments", @buffer.view(&~work/scratch), &s"add a complete type list, annotate the destination or pass a typed argument")
+			&try @buffer.append(~work/scratch, ~param/name)
+			&ret @call.error(~work, ~env/site, ~param/span, &s"missing_type_arguments", @buffer.view(~work/scratch), &s"add a complete type list, annotate the destination or pass a typed argument")
 		}
 		; Bound variables forward runtime pairs. Fixed wrappers use target layout.
-		&try @type.layout(&~work, ~arg/typ[], ~arg/origin, &~arg/layout/size, &~arg/layout/alignment, zeroinitializer)
+		&try @type.layout(~work, ~arg/typ[], ~arg/origin, &addr(~arg/layout/size), &addr(~arg/layout/alignment), zeroinitializer)
 		~i = add i64 ~i, 1
 	}
 	&ret true

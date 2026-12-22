@@ -10,7 +10,7 @@
 define internal ptr(%Decl) @candidate.origin(&ref %Module ~module, i64 %id) {
 	%origin = ~module/candidates/data[%id]/origin
 	; Ordinary declarations can move as selected imports extend the output.
-	&if icmp eq ptr %origin, null { &ret &~module/data[%id] }
+	&if icmp eq ptr %origin, null { &ret &addr(~module/data[%id]) }
 	&ret %origin
 }
 
@@ -41,7 +41,7 @@ define internal i64 @candidate.usage(&ref %Module ~module, i32 %source, i64 %hea
 define private i1 @candidate.append(&ref %Candidates ~rows, i64 %head, ptr(%Decl) %origin) {
 	%id = ~rows/len
 	; Do not retain a row pointer across growth.
-	&try @array.reserve(ptr(ptr) &addr(~rows/data), &~rows/cap, %id, 1, &sizeof(%Candidate))
+	&try @array.reserve(ptr(ptr) &addr(~rows/data), ~rows/cap, %id, 1, &sizeof(%Candidate))
 	~rows/data[%id]/origin = %origin
 	~rows/data[%id]/next = -1
 	~rows/data[%id]/tail = %id
@@ -63,11 +63,11 @@ define internal i1 @candidate.provider(&ref %Module ~module, &ref %Decl ~item) {
 	%id = ~module/candidates/len
 	~head: i64
 	; A fresh name may be inactive and must reserve no LLVM symbol.
-	&try @index.insert(&~module/names, ~item/key, %id, &~head)
+	&try @index.insert(~module/names, ~item/key, %id, ~head)
 	~i: i64 = ~head
 	; Compare source locations only among occurrences of the same decoded name.
 	&while icmp ne i64 ~i, -1 {
-		&ref ~other: %Decl = @candidate.origin(&~module, ~i)
+		&ref ~other: %Decl = @candidate.origin(~module, ~i)
 		; Canonical file ID and start identify the same authored declaration.
 		&if and i1 &(icmp eq i32 ~other/full/file, ~item/full/file), &(icmp eq i64 ~other/full/start, ~item/full/start) {
 			~item/candidate = ~i
@@ -76,18 +76,18 @@ define internal i1 @candidate.provider(&ref %Module ~module, &ref %Decl ~item) {
 		~i = ~module/candidates/data[~i]/next
 	}
 	; Only frozen private tables supply stable declaration addresses.
-	&try @candidate.append(&~module/candidates, ~head, &~item)
+	&try @candidate.append(~module/candidates, ~head, &addr(~item))
 	~item/candidate = %id
 	&ret true
 }
 
 ; Select the first claimant for a physical name without changing semantic IDs.
 define internal i1 @candidate.claim(&ref %Module ~module, i64 %id, i64 %emission) {
-	&ref ~item: %Decl = @candidate.origin(&~module, %id)
+	&ref ~item: %Decl = @candidate.origin(~module, %id)
 	~prior: i64
 	; The owner index contains only participating LLVM names.
-	&try @index.insert(&~module/physical, ~item/key, %id, &~prior)
-	&ref ~row: %Candidate = &~module/candidates/data[%id]
+	&try @index.insert(~module/physical, ~item/key, %id, ~prior)
+	&ref ~row: %Candidate = ~module/candidates/data[%id]
 	~row/owner = select i1 &(icmp eq i64 ~prior, -1), i64 %id, i64 ~prior
 	; A reused occurrence reaches the output through its canonical owner.
 	&if icmp eq i64 ~row/owner, %id { ~row/emission = %emission }
@@ -100,11 +100,11 @@ define internal i1 @candidate.ordinary(&ref %Module ~module, &ref %Diagnostics ~
 	~i: i64 = 0
 	; Resolution already checked collisions in source order for diagnostics.
 	&while icmp ult i64 ~i, ~module/len {
-		&ref ~item: %Decl = &~module/data[~i]
+		&ref ~item: %Decl = ~module/data[~i]
 		%id = ~i
 		~i = add i64 ~i, 1
 		; Ordinary IDs remain stable across growth of either array.
-		&try @candidate.append(&~module/candidates, ~item/previous, null)
+		&try @candidate.append(~module/candidates, ~item/previous, null)
 		; The head alone cannot catch two declarations in a later provider.
 		&if ~item/shared_opaque {
 			~prior: i64 = ~item/previous
@@ -112,7 +112,7 @@ define internal i1 @candidate.ordinary(&ref %Module ~module, &ref %Diagnostics ~
 			&while icmp ne i64 ~prior, %id {
 				; Report the earlier declaration in this exact physical file.
 				&if icmp eq i32 ~module/data[~prior]/full/file, ~item/full/file {
-					&ret @resolve.conflict(&~items, ~item/name_span, ~module/data[~prior]/name_span,
+					&ret @resolve.conflict(~items, ~item/name_span, ~module/data[~prior]/name_span,
 						&s"duplicate_type_definition", &s"duplicate type definition", &s"declare this opaque type once per file")
 				}
 				~prior = ~module/candidates/data[~prior]/next
@@ -131,7 +131,7 @@ define internal i1 @candidate.ordinary(&ref %Module ~module, &ref %Diagnostics ~
 			&continue
 		}
 		; A definition owns its original output slot.
-		&try @candidate.claim(&~module, %id, %id)
+		&try @candidate.claim(~module, %id, %id)
 	}
 	~i = 0
 	; Every remaining ordinary external participates in original order.
@@ -144,7 +144,7 @@ define internal i1 @candidate.ordinary(&ref %Module ~module, &ref %Diagnostics ~
 		; Definitions already reserved their symbols.
 		&if icmp ne i64 ~module/candidates/data[%external]/owner, -1 { &continue }
 		; Only the first unclaimed external supplies a physical slot.
-		&try @candidate.claim(&~module, %external, %external)
+		&try @candidate.claim(~module, %external, %external)
 	}
 	&ret true
 }

@@ -15,10 +15,10 @@
 
 ; Keep each authored target distinct even when LLVM shares a physical symbol.
 define private i1 @target.accept(&ref %Context ~ctx, i64 %id) {
-	&ref ~focus: %InspectTarget = &~ctx/module/focus
+	&ref ~focus: %InspectTarget = ~ctx/module/focus
 	; A registration may not expose the requested name.
 	&if icmp eq i64 %id, -1 { &ret true }
-	&ref ~item: %Decl = @candidate.origin(&~ctx/module, %id)
+	&ref ~item: %Decl = @candidate.origin(~ctx/module, %id)
 	; Only symbol reports can describe globals and enum owners.
 	&if and i1 &(icmp ne i32 ~item/kind, &Decl::Function), &(icmp ne i32 ~item/kind, &Decl::Type) {
 		; Reference queries keep their original supported domains.
@@ -28,13 +28,13 @@ define private i1 @target.accept(&ref %Context ~ctx, i64 %id) {
 	}
 	; Repeated registrations of the same declaration do not introduce ambiguity.
 	&if and i1 &(icmp ne i64 ~focus/candidate, -1), &(icmp ne i64 ~focus/candidate, %id) {
-		&ref ~first: %Decl = @candidate.origin(&~ctx/module, ~focus/candidate)
+		&ref ~first: %Decl = @candidate.origin(~ctx/module, ~focus/candidate)
 		; Compatible opaque contributors expose one identity through a shared namespace.
 		&if and i1 ~first/opaque, ~item/opaque {
 			; Different decoded names remain distinct even behind a common alias.
 			&if @str.equal(~first/key, ~item/key) { &ret true }
 		}
-		&ret @resolve.conflict(&~ctx/diagnostics, ~item/name_span, ~first/name_span, &s"ambiguous_reference_target", &s"multiple declarations match the reference target", &s"qualify the name or inspect a root with one declaration")
+		&ret @resolve.conflict(~ctx/diagnostics, ~item/name_span, ~first/name_span, &s"ambiguous_reference_target", &s"multiple declarations match the reference target", &s"qualify the name or inspect a root with one declaration")
 	}
 	~focus/candidate = %id
 	&ret true
@@ -53,18 +53,18 @@ define private void @target.literal(&ref %Module ~module, i64 %symbol) {
 define private i1 @target.enum(&ref %Context ~ctx, %Str %word, i32 %root) {
 	; Reference queries require an individual member.
 	&if !~ctx/module/focus/symbol_only { &ret true }
-	%id = @module.lookup(&~ctx/module/names, @str.slice(%word, 1, %word/len))
+	%id = @module.lookup(~ctx/module/names, @str.slice(%word, 1, %word/len))
 	; An unknown name falls through to the shared diagnostic.
 	&if icmp eq i64 %id, -1 { &ret true }
-	&ref ~item: %Decl = @candidate.origin(&~ctx/module, %id)
+	&ref ~item: %Decl = @candidate.origin(~ctx/module, %id)
 	; A missing literal must not match an unrelated declaration.
 	&if icmp ne i32 ~item/kind, &Decl::Enum { &ret true }
 	; Qualified owners must belong to this provider's public interface.
 	&if icmp ne i32 %root, -1 {
 		; A private enum remains inspectable only through its physical name.
-		&if !@visibility.public(&~ctx/visibility, &~item, %root) { &ret true }
+		&if !@visibility.public(~ctx/visibility, ~item, %root) { &ret true }
 	}
-	&ret @target.accept(&~ctx, %id)
+	&ret @target.accept(~ctx, %id)
 }
 
 ; Match qualified exports against registrations in the root file only.
@@ -85,7 +85,7 @@ define private i1 @target.qualified(&ref %Context ~ctx, %Str %word) {
 	; Symbol lookups use decoded LLVM keys just like physical declarations.
 	&if ~ctx/module/focus/symbol_only {
 		; An invalid escape cannot identify a provider export.
-		&if !@module.key(&~ctx/arena, %operand, &~key) { &ret true }
+		&if !@module.key(~ctx/arena, %operand, ~key) { &ret true }
 	}
 	~row: ptr(%Registration) = ~ctx/imports/first
 	~last: ptr(%Match) = null
@@ -98,23 +98,23 @@ define private i1 @target.qualified(&ref %Context ~ctx, %Str %word) {
 		; Skip selective lists and other namespaces.
 		&if !@str.equal(~entry/namespace, %space) { &continue }
 		~local: i64
-		%id = @imports.exposed(&~ctx, ~entry/provider[]/root, ~entry/provider, ~key, &~local)
+		%id = @imports.exposed(~ctx, ~entry/provider[]/root, ~entry/provider, ~key, ~local)
 		; Literal exports identify a symbol rather than a declaration candidate.
 		&if icmp eq i8 ~key/data[0], '&' {
-			@target.literal(&~ctx/module, %id)
+			@target.literal(~ctx/module, %id)
 			; The owner itself is absent from the operand index.
 			&if icmp eq i64 %id, -1 {
 				; Restrict fallback to public enums in the registered provider.
-				&try @target.enum(&~ctx, ~key, ~entry/provider[]/root)
+				&try @target.enum(~ctx, ~key, ~entry/provider[]/root)
 			}
 			&continue
 		}
 		; Retain only the providers of a qualified type query, in source order.
 		&if and i1 &(icmp eq i8 ~key/data[0], '%'), &(icmp ne i64 %id, -1) {
-			~match: ptr(%Match) = @arena.alloc(&~ctx/arena, 1, &sizeof(%Match))
+			~match: ptr(%Match) = @arena.alloc(~ctx/arena, 1, &sizeof(%Match))
 			; Keep this chain separate from all real source occurrences.
 			&try icmp ne ptr ~match, null
-			~match[]/registration = &~entry
+			~match[]/registration = &addr(~entry)
 			~match[]/decl = ~local
 			~match[]/next = null
 			; Append compatible contributors without changing lookup order.
@@ -122,23 +122,23 @@ define private i1 @target.qualified(&ref %Context ~ctx, %Str %word) {
 			~last = ~match
 		}
 		; Distinct matching providers require disambiguation.
-		&try @target.accept(&~ctx, %id)
+		&try @target.accept(~ctx, %id)
 	}
 	&ret true
 }
 
 ; Finish target selection before body resolution and token replay.
 define internal i1 @inspect.target(&ref %Context ~ctx) {
-	&ref ~focus: %InspectTarget = &~ctx/module/focus
+	&ref ~focus: %InspectTarget = ~ctx/module/focus
 	; A named type already collected its interface sites before alias expansion.
 	&if icmp ne i64 ~focus/candidate, -1 {
 		; A qualified query still needs validation against the root registration.
 		&if icmp eq i8 ~focus/query/data[0], '%' {
 			; Navigate to the root's explicit provider after early type collection.
 			&if ~ctx/module/data[~focus/candidate]/opaque {
-				%chosen = @module.selected(&~ctx/module, 0, ~focus/query)
+				%chosen = @module.selected(~ctx/module, 0, ~focus/query)
 				; Prefer a visible local or included occurrence when no selection exists.
-				%visible = @candidate.usage(&~ctx/module, 0, ~focus/candidate)
+				%visible = @candidate.usage(~ctx/module, 0, ~focus/candidate)
 				~focus/candidate = select i1 &(icmp eq i64 %chosen, -1), i64 %visible, i64 %chosen
 			}
 			&ret true
@@ -151,46 +151,46 @@ define internal i1 @inspect.target(&ref %Context ~ctx) {
 		%type = and i1 ~focus/symbol_only, &(icmp eq i8 ~focus/query/data[0], '%')
 		; Reference queries bind bare types earlier, before erasure.
 		&if or i1 %type, &(icmp eq i8 ~focus/query/data[0], '@') {
-			%selected = @module.selected(&~ctx/module, 0, ~focus/query)
+			%selected = @module.selected(~ctx/module, 0, ~focus/query)
 			; The selected declaration carries the provider's original identity.
 			&if icmp ne i64 %selected, -1 {
 				; Preserve the registration even for an unused alias.
-				&try @target.accept(&~ctx, %selected)
+				&try @target.accept(~ctx, %selected)
 			} &else {
 				; A unique private helper anywhere in the graph is a valid target.
-				~id: i64 = @module.lookup(&~ctx/module/names, ~focus/query)
+				~id: i64 = @module.lookup(~ctx/module/names, ~focus/query)
 				; Follow the decoded spelling across independent authored declarations.
 				&while icmp ne i64 ~id, -1 {
 					; Never silently choose between two source contracts.
-					&try @target.accept(&~ctx, ~id)
+					&try @target.accept(~ctx, ~id)
 					~id = ~ctx/module/candidates/data[~id]/next
 				}
 			}
 		} &elif icmp eq i8 ~focus/query/data[0], '&' {
 			; Explicit selections use the same symbol domain as ordinary operands.
-			~symbol: i64 = @module.selected(&~ctx/module, 0, ~focus/query)
+			~symbol: i64 = @module.selected(~ctx/module, 0, ~focus/query)
 			; Use the operand index to exclude dotted enum collision keys.
 			&if icmp eq i64 ~symbol, -1 {
-				~symbol = @module.find_literal(&~ctx/module, @str.slice(~focus/query, 1, ~focus/query/len))
+				~symbol = @module.find_literal(~ctx/module, @str.slice(~focus/query, 1, ~focus/query/len))
 			}
-			@target.literal(&~ctx/module, ~symbol)
+			@target.literal(~ctx/module, ~symbol)
 			; Only a standalone enum owner needs declaration lookup.
 			&if icmp eq i64 ~symbol, -1 {
 				; Bare queries may navigate a unique private owner.
-				&try @target.enum(&~ctx, ~focus/query, -1)
+				&try @target.enum(~ctx, ~focus/query, -1)
 			}
 		} &else {
 			; Resolve the root namespace without manufacturing a use site.
-			&try @target.qualified(&~ctx, ~focus/query)
+			&try @target.qualified(~ctx, ~focus/query)
 		}
 	}
 	; A valid target with no uses still gets a successful empty report.
 	&if icmp eq i64 ~focus/candidate, -1 {
 		; Keep the reference diagnostic stable while documenting the wider domain.
 		&if ~focus/symbol_only {
-			&ret @stage.error(&~ctx/diagnostics, &s"unknown_reference_target", &s"no declaration matches the symbol", &s"use @function, @global, %Type, &Constant, &Enum or &Enum::Member, optionally qualified in the root")
+			&ret @stage.error(~ctx/diagnostics, &s"unknown_reference_target", &s"no declaration matches the symbol", &s"use @function, @global, %Type, &Constant, &Enum or &Enum::Member, optionally qualified in the root")
 		}
-		&ret @stage.error(&~ctx/diagnostics, &s"unknown_reference_target", &s"no declaration matches the reference target", &s"use @function, %Type, &Constant or &Enum::Member, optionally qualified in the root")
+		&ret @stage.error(~ctx/diagnostics, &s"unknown_reference_target", &s"no declaration matches the reference target", &s"use @function, %Type, &Constant or &Enum::Member, optionally qualified in the root")
 	}
 	&ret true
 }

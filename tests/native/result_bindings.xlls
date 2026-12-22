@@ -33,9 +33,9 @@ define internal ?T @get(&const T ~source, i1 %present) {
 &generic T
 define internal T @choose(&const T ~first, &const T ~second) {
 	; Skip the first arm, then reuse the lexical name for the second producer.
-	&if ~item = @get(&~first, false) {
+	&if ~item = @get(&addr(~first), false) {
 		&ret ~item
-	} &elif ~item = @get(&~second, true) {
+	} &elif ~item = @get(&addr(~second), true) {
 		; Writing the bound copy must leave both borrowed objects intact.
 		~item = ~first
 		&ret ~item
@@ -61,7 +61,7 @@ define internal i32 @count(ptr(i8) %input) {
 	; Every continue must run the scanner again.
 	&while true {
 		; Only successful scans can expose the token or terminate normally.
-		&if %token = @scan(%input, &~pos) {
+		&if %token = @scan(%input, &addr(~pos)) {
 			; The successful zero token ends this input.
 			&if icmp eq i8 %token, 0 { &break }
 			&continue
@@ -107,7 +107,7 @@ define i32 @main() {
 	; Reuse a mutable name after both successful scopes have ended.
 	&if @check(~bit) {
 		~other: i32 = 9
-		%chosen = @choose(&~sum, &~other)
+		%chosen = @choose(&addr(~sum), &addr(~other))
 		; An erased binding must not alias the original borrowed source.
 		&if icmp ne i32 ~other, 9 { &ret 5 }
 		; The emitted generic return must copy the updated storage.

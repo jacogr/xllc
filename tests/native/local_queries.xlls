@@ -31,7 +31,7 @@ define i64 @bounds(ptr(%lower) %p, &ref ptr(%Matrix) ~base, &ref i32 ~index) {
 ; The queried field and nested array element retain their source annotations.
 define i64 @layout(&ref %Box(%Row) ~box, ptr(i32) %index) {
 	%a = add i64 &sizeof(~box/data[][%index[]]), &alignof(~box/data[][0])
-	%b = sub i64 &sizeof(&~box/data[][0]), &sizeof(ptr(i16))
+	%b = sub i64 &sizeof(&addr(~box/data[][0])), &sizeof(ptr(i16))
 	&ret add i64 %a, %b
 }
 
@@ -87,8 +87,8 @@ define i32 @main() {
 	~matrix: %Matrix
 	~row: &typeof(~matrix[0])
 	~word: &typeof(~row[0]) = 40
-	~pointer: &typeof(&~word) = &~word
-	~slot: ptr(&typeof(~pointer)) = &~pointer
+	~pointer: &typeof(&addr(~word)) = &addr(~word)
+	~slot: ptr(&typeof(~pointer)) = &addr(~pointer)
 	~box: %Box(&typeof(~word)) = zeroinitializer
 	~box/data = ~slot[]
 	&ref ~alias: &typeof(~box/data[]) = ~pointer[]

@@ -18,19 +18,19 @@ define internal i1 @verify.run(&ref %Context ~ctx, &ref %Section ~ir, i32 %fd) {
 	~result/verbose = ~ctx/report/plan/verbose
 	; Preserve the failing phase even when the clock is unavailable.
 	&if ~ctx/report/enabled { ~ctx/report/stage = &s"assemble" }
-	%ok = @assembler.run(@buffer.view(&~ir/bytes), %fd, ~ctx/timing/clock, &~result)
+	%ok = @assembler.run(@buffer.view(~ir/bytes), %fd, ~ctx/timing/clock, ~result)
 	~ctx/timing/assemble = ~result/elapsed
 	; A failed verbose write belongs to the driver before the assembler starts.
 	&if ~result/noticeFailed {
-		@stage.error(&~ctx/diagnostics, &s"verbose_write_failed", &s"cannot write verbose invocation", &s"check standard error")
+		@stage.error(~ctx/diagnostics, &s"verbose_write_failed", &s"cannot write verbose invocation", &s"check standard error")
 	} &elif xor i1 %ok, true {
 		; Only assembler failures should be mapped to the emitted IR.
-		@asdiag.report(&~ctx/diagnostics, &~ir, &~result)
+		@asdiag.report(~ctx/diagnostics, ~ir, ~result)
 	}
 	~retained: i1 = true
 	; Only actual assembler attempts have a raw stream and invocation metadata.
 	&if and i1 ~result/invoked, ~ctx/report/enabled {
-		&ref ~tool: %Invocation = &~ctx/report/assemble
+		&ref ~tool: %Invocation = ~ctx/report/assemble
 		~ctx/report/executable = ~result/executable
 		~result/executable = zeroinitializer
 		~tool/stage = &s"assemble"
@@ -38,7 +38,7 @@ define internal i1 @verify.run(&ref %Context ~ctx, &ref %Section ~ir, i32 %fd) {
 		~tool/output = &s"/dev/null"
 		; Only builds retain the assembled bytes.
 		&if icmp ne ptr ~ctx/report/output, null { ~tool/output = &s"staged_bitcode" }
-		~tool/argv = &~tool/local[0]
+		~tool/argv = &addr(~tool/local[0])
 		~tool/argv[0] = ~ctx/report/executable/data
 		~tool/argv[1] = &"-o"
 		~tool/argv[2] = &"-"
@@ -46,9 +46,9 @@ define internal i1 @verify.run(&ref %Context ~ctx, &ref %Section ~ir, i32 %fd) {
 		~tool/kind = ~result/process/kind
 		~tool/code = ~result/process/code
 		~tool/operation = ~result/process/operation
-		~retained = @workspace.stderr(&~ctx, &~tool, @buffer.view(&~result/process/stderr))
+		~retained = @workspace.stderr(~ctx, ~tool, @buffer.view(~result/process/stderr))
 	}
-	@assembler.destroy(&~result)
+	@assembler.destroy(~result)
 	&ret and i1 %ok, ~retained
 }
 
@@ -59,13 +59,13 @@ define private i1 @check.discard(&ref %Context ~ctx, &ref %Section ~ir) {
 	%stream = @fopen(&"/dev/null", &"wb")
 	; An unopened stream has no descriptor or close obligation.
 	&if icmp eq ptr %stream, null {
-		&ret @stage.error(&~ctx/diagnostics, &s"output_open_failed", &s"cannot open /dev/null", &s"check device permissions")
+		&ret @stage.error(~ctx/diagnostics, &s"output_open_failed", &s"cannot open /dev/null", &s"check device permissions")
 	}
-	%ok = @verify.run(&~ctx, &~ir, @fileno(%stream))
+	%ok = @verify.run(~ctx, ~ir, @fileno(%stream))
 	; Always close the owned stream while retaining any earlier failure.
 	&if icmp ne i32 &(@fclose(%stream)), 0 {
 		; Only a successful tool outcome can be superseded by cleanup.
-		&if %ok { &ret @stage.error(&~ctx/diagnostics, &s"output_write_failed", &s"cannot close /dev/null", &s"check the discard device") }
+		&if %ok { &ret @stage.error(~ctx/diagnostics, &s"output_write_failed", &s"cannot close /dev/null", &s"check the discard device") }
 	}
 	&ret %ok
 }
@@ -76,7 +76,7 @@ define internal i1 @build.destination(&ref %Context ~ctx, ptr %path) {
 	&if icmp eq ptr ~ctx/inputs/requests/depfile, null {
 		; A rename over a directory symlink could hide the entire input tree.
 		&if !@sidecar.file(%path) {
-			&ret @stage.error(&~ctx/diagnostics, &s"output_open_failed", &s"unsafe build destination", &s"choose a regular output file")
+			&ret @stage.error(~ctx/diagnostics, &s"output_open_failed", &s"unsafe build destination", &s"choose a regular output file")
 		}
 	}
 	~canonical: %Str
@@ -85,15 +85,15 @@ define internal i1 @build.destination(&ref %Context ~ctx, ptr %path) {
 	&if icmp eq ptr ~canonical/data, null {
 		; Other lookup failures cannot establish that the destination is safe.
 		&if icmp eq i32 &(@system.errno()), &ENOENT { &ret true }
-		&ret @stage.error(&~ctx/diagnostics, &s"output_open_failed", &s"cannot resolve build destination", &s"check the destination directory and permissions")
+		&ret @stage.error(~ctx/diagnostics, &s"output_open_failed", &s"cannot resolve build destination", &s"check the destination directory and permissions")
 	}
 	~canonical/len = @strlen(~canonical/data)
-	%id = @index.find(&~ctx/inputs/paths, ~canonical)
-	%linked = @index.find(&~ctx/report/plan/files/paths, ~canonical)
+	%id = @index.find(~ctx/inputs/paths, ~canonical)
+	%linked = @index.find(~ctx/report/plan/files/paths, ~canonical)
 	@free(~canonical/data)
 	; Protect front-end snapshots and path-only link inputs equally.
 	&if or i1 &(icmp ne i64 %id, -1), &(icmp ne i64 %linked, -1) {
-		&ret @stage.error(&~ctx/diagnostics, &s"output_is_source", &s"build destination is an input file", &s"choose a separate output path")
+		&ret @stage.error(~ctx/diagnostics, &s"output_is_source", &s"build destination is an input file", &s"choose a separate output path")
 	}
 	&ret true
 }
@@ -103,11 +103,11 @@ define internal i1 @build.destination(&ref %Context ~ctx, ptr %path) {
 define private i1 @build.publish(&ref %Context ~ctx, ptr %name, ptr %path) {
 	; Stage the optional rule before making the primary artifact visible.
 	&if icmp ne ptr ~ctx/inputs/requests/depfile, null {
-		&ret @depfile.publish(&~ctx, %name, %path)
+		&ret @depfile.publish(~ctx, %name, %path)
 	}
 	; Without a rule the primary rename alone commits the build.
 	&if icmp eq i32 &(@rename(%name, %path)), 0 { &ret true }
-	&ret @stage.error(&~ctx/diagnostics, &s"output_publish_failed", &s"cannot publish build output", &s"check the destination path and permissions")
+	&ret @stage.error(~ctx/diagnostics, &s"output_publish_failed", &s"cannot publish build output", &s"check the destination path and permissions")
 }
 
 ; Move the completed file out of an ephemeral workspace before publication.
@@ -116,7 +116,7 @@ define private i1 @build.pending(&ref %Context ~ctx, &ref %Artifact ~file, ptr %
 	%fd = @mkstemp(%pending)
 	; Never remove a name we did not create.
 	&if icmp slt i32 %fd, 0 {
-		&ret @stage.error(&~ctx/diagnostics, &s"output_open_failed", &s"cannot reserve publication path", &s"check destination directory permissions")
+		&ret @stage.error(~ctx/diagnostics, &s"output_open_failed", &s"cannot reserve publication path", &s"check destination directory permissions")
 	}
 	~moved: i1 = false
 	; Rename over a closed placeholder to retain the staged artifact's mode.
@@ -127,99 +127,99 @@ define private i1 @build.pending(&ref %Context ~ctx, &ref %Artifact ~file, ptr %
 	&if ~moved {
 		~file/owned = null
 		; Only a clean workspace permits either public rename.
-		&if @workspace.finish(&~ctx) {
+		&if @workspace.finish(~ctx) {
 			; The existing publication transaction consumes the pending name on success.
-			&if @build.publish(&~ctx, %pending, %path) { &ret true }
+			&if @build.publish(~ctx, %pending, %path) { &ret true }
 		}
 	} &else {
 		; The workspace still owns the original artifact on staging failure.
-		@stage.error(&~ctx/diagnostics, &s"output_publish_failed", &s"cannot prepare build output for publication", &s"check the destination filesystem")
+		@stage.error(~ctx/diagnostics, &s"output_publish_failed", &s"cannot prepare build output for publication", &s"check the destination filesystem")
 	}
 	; A failed transaction leaves only our placeholder or staged file here.
 	&if icmp ne i32 &(@unlink(%pending)), 0 {
-		@stage.error(&~ctx/diagnostics, &s"output_cleanup_failed", &s"cannot remove pending output", &s"check the destination directory")
+		@stage.error(~ctx/diagnostics, &s"output_cleanup_failed", &s"cannot remove pending output", &s"check the destination directory")
 	}
 	&ret false
 }
 
 ; Retained workspaces can publish directly so failed renames keep the completed artifact.
 define private i1 @build.commit(&ref %Context ~ctx, &ref %Artifact ~file, ptr %path) {
-	&ref ~space: %Workspace = &~ctx/report/workspace
+	&ref ~space: %Workspace = ~ctx/report/workspace
 	; A saved workspace needs no cleanup before publication.
-	&if ~space/save { &ret @build.publish(&~ctx, ~file/owned, %path) }
+	&if ~space/save { &ret @build.publish(~ctx, ~file/owned, %path) }
 	~name: %Buffer = zeroinitializer
 	~ok: i1 = false
 	; The pending file shares the destination filesystem with the workspace.
-	&if @build.template(&~name, @machine.string(%path)) {
-		~ok = @build.pending(&~ctx, &~file, ~name/data, %path)
+	&if @build.template(~name, @machine.string(%path)) {
+		~ok = @build.pending(~ctx, ~file, ~name/data, %path)
 	} &else {
 		; The workspace cleanup still owns the complete artifact.
-		@stage.error(&~ctx/diagnostics, &s"output_render_failed", &s"cannot prepare publication path", &s"check available memory")
+		@stage.error(~ctx/diagnostics, &s"output_render_failed", &s"cannot prepare publication path", &s"check available memory")
 	}
-	@buffer.destroy(&~name)
+	@buffer.destroy(~name)
 	&ret ~ok
 }
 
 ; Stream into a private partial file and promote it only after tool and I/O success.
 define private i1 @build.run(&ref %Context ~ctx, &ref %Section ~ir, ptr(i8) %path) {
-	&ref ~space: %Workspace = &~ctx/report/workspace
+	&ref ~space: %Workspace = ~ctx/report/workspace
 	~ctx/report/stage = &s"publish"
 	; Retain the completed expansion even when the requested output is unsafe.
 	&if ~space/save {
 		; The anonymous assembler stream remains independent of this snapshot.
-		&try @workspace.expansion(&~ctx, @buffer.view(&~ir/bytes))
+		&try @workspace.expansion(~ctx, @buffer.view(~ir/bytes))
 	}
 	; Reject input collisions before staging the assembler result.
-	&try @build.destination(&~ctx, %path)
+	&try @build.destination(~ctx, %path)
 	; Ordinary builds allocate only when ready to launch a tool.
-	&try @workspace.create(&~ctx)
-	%fd = @workspace.open(&~ctx, &~space/assembled, &s"/assembled.bc.partial", &s"/assembled.bc")
+	&try @workspace.create(~ctx)
+	%fd = @workspace.open(~ctx, ~space/assembled, &s"/assembled.bc.partial", &s"/assembled.bc")
 	; A failed open must not launch a tool or acquire a close obligation.
 	&try icmp sge i32 %fd, 0
-	%verified = @verify.run(&~ctx, &~ir, %fd)
+	%verified = @verify.run(~ctx, ~ir, %fd)
 	; A failed assembler leaves its partial file without starting Clang.
 	&if %verified { ~ctx/report/stage = &s"publish" }
 	; Close even failed output before deciding whether Clang can run.
-	&try @workspace.seal(&~ctx, &~space/assembled, %fd, %verified)
-	~final: ptr(%Artifact) = &~space/assembled
+	&try @workspace.seal(~ctx, ~space/assembled, %fd, %verified)
+	~final: ptr(%Artifact) = &addr(~space/assembled)
 	%bitcode = @str.equal(~ctx/report/plan/emit, &s"bc")
 	; Only unoptimized bitcode bypasses the host driver entirely.
 	%direct = and i1 %bitcode, &(@str.equal(~ctx/report/plan/optimization, &s"O0"))
 	; All other formats need a target-aware compilation.
 	&if xor i1 %direct, true {
 		; No publication is permitted until the second artifact has closed.
-		&try @clang.compile(&~ctx)
-		~final = &~space/compiled
+		&try @clang.compile(~ctx)
+		~final = &addr(~space/compiled)
 		; Executables retain the compiled object for a separate Clang invocation.
 		&if @str.equal(~ctx/report/plan/emit, &s"exe") {
 			; Never commit an incomplete or non-executable link result.
-			&try @link.run(&~ctx)
-			~final = &~space/linked
+			&try @link.run(~ctx)
+			~final = &addr(~space/linked)
 		}
 	}
 	~ctx/report/stage = &s"publish"
 	%start = @system.monotonic_ns(~ctx/timing/clock)
-	~space/published = @build.commit(&~ctx, ~final[], %path)
+	~space/published = @build.commit(~ctx, ~final[], %path)
 	; Publication consumes only the last stage, retaining earlier intermediates.
 	&if ~space/published { ~final[]/owned = null }
-	@timing.stop(~ctx/timing/clock, %start, &~ctx/timing/publish)
+	@timing.stop(~ctx/timing/clock, %start, ~ctx/timing/publish)
 	&ret ~space/published
 }
 
 ; Hold all mapped sections until verification and diagnostic translation finish.
 define internal i1 @verify.module(&ref %Context ~ctx, ptr(i8) %path) {
 	~out: %ModuleEmitter = zeroinitializer
-	~ok: i1 = @stage.module(&~ctx, &~out)
+	~ok: i1 = @stage.module(~ctx, ~out)
 	; Never present partial expansion to the assembler.
 	&if ~ok {
 		; Only check omits a destination.
 		&if icmp eq ptr %path, null {
-			~ok = @check.discard(&~ctx, &~out/output)
+			~ok = @check.discard(~ctx, ~out/output)
 		} &else {
 			; The final mapping stays live through the entire tool invocation.
-			~ok = @build.run(&~ctx, &~out/output, %path)
+			~ok = @build.run(~ctx, ~out/output, %path)
 		}
 	}
-	@emitter.destroy(&~out)
+	@emitter.destroy(~out)
 	&ret ~ok
 }

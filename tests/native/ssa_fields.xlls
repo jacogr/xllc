@@ -53,10 +53,10 @@ define internal i32 @probe(%Parser %parser, &ref i32 ~calls) {
 	%width = &sizeof(&typeof(%parser/rows/data[]/span/start))
 	; The query must substitute T without touching memory.
 	&if icmp ne i64 %width, 4 { &ret 1 }
-	%p = @keep(&%parser/rows/data[@once(&~calls)]/span/start)
+	%p = @keep(&addr(%parser/rows/data[@once(&addr(~calls))]/span/start))
 	%p[] = 14
 	%parser/rows/data[0]/kind = 2
-	%address = &%parser/rows/data[]/kind
+	%address = &addr(%parser/rows/data[]/kind)
 	; The selected address and scalar reads must agree.
 	&if icmp ne i32 %address[], 2 { &ret 2 }
 	; Resume storage selection after the pointer transition.
@@ -80,14 +80,14 @@ define i32 @main() {
 	&if icmp ne i32 %check, 42 { &ret 5 }
 	~token: %Token = zeroinitializer
 	~parser: %Parser = zeroinitializer
-	~parser/rows/data = &~token
+	~parser/rows/data = &addr(~token)
 	~calls: i32 = 0
-	%start = @probe(~parser, &~calls)
+	%start = @probe(~parser, &addr(~calls))
 	; Discovery must never run the index.
 	&if icmp ne i32 ~calls, 1 { &ret 3 }
 	; Pointer writes remain visible through the original mutable binding.
 	&if icmp ne i32 %start, 14 { &ret 4 }
-	%input: %Token = load %Token, ptr &~token
+	%input: %Token = load %Token, ptr &addr(~token)
 	%result = @copy(%input)
 	~token/span/start = 0
 	%offset = %result/span.offset()

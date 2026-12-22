@@ -65,7 +65,7 @@ define internal i1 @path.ssa_suffix(i8 %byte) {
 
 ; Include a stray dot in the diagnostic range after a storage root or index.
 define internal i1 @path.more(&ref %Scanner ~scan) {
-	%byte = @path.follow(&~scan, true)
+	%byte = @path.follow(~scan, true)
 	&ret or i1 &(@path.ssa_suffix(%byte)), &(icmp eq i8 %byte, '.')
 }
 
@@ -77,7 +77,7 @@ define internal i1 @path.field_word(&ref %Scanner ~scan, &ref %Span ~group) {
 	&if !@scanner.word(~scan/data[~scan/pos]) { &ret true }
 	~field: %Token
 	; Use the same word boundary as the scanner's ordinary token stream.
-	&try @scanner.next(&~scan, &~field)
+	&try @scanner.next(~scan, ~field)
 	~group/end = ~field/span/end
 	&ret true
 }
@@ -89,7 +89,7 @@ define internal i1 @path.group(&ref %Scanner ~scan, &ref %Span ~group) {
 	; The caller has already verified a suffix follows.
 	&while true {
 		; The scanner handles quoted delimiters and balances nested instructions.
-		&try @scanner.next(&~scan, &~token)
+		&try @scanner.next(~scan, ~token)
 		; Skip trivia preceding the selected suffix.
 		&if icmp eq i32 ~token/kind, &Token::Comment { &continue }
 		; Balanced callers can continue the path across physical lines.
@@ -98,11 +98,11 @@ define internal i1 @path.group(&ref %Scanner ~scan, &ref %Span ~group) {
 		&break
 	}
 	; Statement discovery and operand replay must agree on field boundaries.
-	&if icmp eq i8 ~scan/data[~group/start], '/' { &ret @path.field_word(&~scan, &~group) }
+	&if icmp eq i8 ~scan/data[~group/start], '/' { &ret @path.field_word(~scan, ~group) }
 	; A matching close returns to the original operand depth.
 	&while icmp ugt i64 ~scan/depth, %depth {
 		; Never consume the next step as part of this index.
-		&try @scanner.next(&~scan, &~token)
+		&try @scanner.next(~scan, ~token)
 		~group/end = ~token/span/end
 	}
 	&ret true
@@ -110,16 +110,16 @@ define internal i1 @path.group(&ref %Scanner ~scan, &ref %Span ~group) {
 
 ; Materialize one index after capturing the current base address.
 define private i1 @path.index(&ref %FunctionEmitter ~work, %Span %group, i1 %pointer, &ref %Type ~element, &ref %Str ~width, &ref %Str ~index, i1 %query) {
-	~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], &~work/arena)
+	~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], ~work/arena)
 	~parts: %Type.Parts
 	; Trim comments while preserving nested operand boundaries.
-	&try @type.parts(&~parser, @type.interior(%group), &~parts)
+	&try @type.parts(~parser, @type.interior(%group), ~parts)
 	~width = &s"i64"
 	; Empty brackets consume exactly one pointer level.
 	&if icmp eq i64 ~parts/len, 0 {
-		; Arrays and reference views require an explicit element selection.
+		; Fixed arrays require an explicit element selection.
 		&if !%pointer {
-			&ret @diagnostics.error(~parser/diagnostics[], %group, &s"invalid_dereference", &s"empty brackets require an annotated pointer", &s"use an explicit array or view index")
+			&ret @diagnostics.error(~parser/diagnostics[], %group, &s"invalid_dereference", &s"empty brackets require an annotated pointer", &s"use an explicit array index")
 		}
 		~index = &s"0"
 		&ret true
@@ -138,14 +138,14 @@ define private i1 @path.index(&ref %FunctionEmitter ~work, %Span %group, i1 %poi
 	~value: %Value
 	~context: %Type
 	; An explicit index width constrains literals before they can default.
-	@default.native(&~context, ~width, ~parts/span)
+	@default.native(~context, ~width, ~parts/span)
 	; Queries validate the same index shape without materializing its value.
 	&if %query {
 		; Only simple, independently typed indices are permitted here.
-		&try @query.value(&~work, ~parts/span, &~context, &~value/type)
+		&try @query.value(~work, ~parts/span, &addr(~context), ~value/type)
 	} &else {
 		; Evaluated indices share the normal operand depth bound and order.
-		&try @value.context(&~work, ~parts/span, &~context, zeroinitializer, &~value)
+		&try @value.context(~work, ~parts/span, &addr(~context), zeroinitializer, ~value)
 	}
 	; Unannotated native SSA operands and literals keep the default width.
 	&if icmp ne ptr ~value/type, null {
@@ -162,9 +162,9 @@ define private i1 @path.index(&ref %FunctionEmitter ~work, %Span %group, i1 %poi
 	; A query never emits even the offset multiplication for an erased element.
 	&if %query { &ret true }
 	; Empty brackets already selected offset zero without evaluating an index.
-	&if @type.runtime_sized(&~element) {
+	&if @type.runtime_sized(~element) {
 		; Only an erased element needs an explicit signed byte displacement.
-		&try @erased.offset(&~work, &~element, %group, ~width, ~value/value, &~index)
+		&try @erased.offset(~work, ~element, %group, ~width, ~value/value, ~index)
 		~width = &s"i64"
 		&ret true
 	}
@@ -179,38 +179,38 @@ define private i1 @path.gep(&ref %FunctionEmitter ~work, &ref %Storage ~object, 
 	; Intermediate results must survive scratch reuse by later indices.
 	&if icmp eq i64 %dest/len, 0 {
 		; Keep generated values out of the user's numeric slot sequence.
-		&try @name.temp(&~work, &~object/address)
+		&try @name.temp(~work, ~object/address)
 	}
 	~work/scratch/len = 0
 	; Name the selected address, never an implicit load.
-	&try @buffer.append(&~work/scratch, ~object/address)
+	&try @buffer.append(~work/scratch, ~object/address)
 	; Do not assert bounds or provenance beyond the source annotation.
-	&try @buffer.append(&~work/scratch, &s" = getelementptr ")
+	&try @buffer.append(~work/scratch, &s" = getelementptr ")
 	; Let LLVM determine the stride of the lowered base type.
-	&try @buffer.append(&~work/scratch, %base)
+	&try @buffer.append(~work/scratch, %base)
 	; All storage addresses use the opaque LLVM pointer spelling.
-	&try @buffer.append(&~work/scratch, &s", ptr ")
+	&try @buffer.append(~work/scratch, &s", ptr ")
 	; Use the address captured before index evaluation.
-	&try @buffer.append(&~work/scratch, %address)
+	&try @buffer.append(~work/scratch, %address)
 	; An aggregate index stays inside the current object.
 	&if %aggregate {
 		; The leading zero keeps the current aggregate base.
-		&try @buffer.append(&~work/scratch, &s", i32 0")
+		&try @buffer.append(~work/scratch, &s", i32 0")
 	}
 	; Separate the dynamic index from the preceding address or zero.
-	&try @buffer.append(&~work/scratch, &s", ")
+	&try @buffer.append(~work/scratch, &s", ")
 	; Honor the selected integer width without an implicit cast.
-	&try @buffer.append(&~work/scratch, %width)
+	&try @buffer.append(~work/scratch, %width)
 	; Keep the type and value as separate LLVM tokens.
-	&try @buffer.append(&~work/scratch, &s" ")
+	&try @buffer.append(~work/scratch, &s" ")
 	; Consume the already evaluated index exactly once.
-	&try @buffer.append(&~work/scratch, %index)
+	&try @buffer.append(~work/scratch, %index)
 	; A named address snapshot retains the original statement ending.
 	&if icmp eq i64 %dest/len, 0 {
 		; Leave the following step or consumer on its own line.
-		&try @buffer.append(&~work/scratch, &s"\0A\09")
+		&try @buffer.append(~work/scratch, &s"\0A\09")
 	}
-	&ret @section.generated(&~work/body, @buffer.view(&~work/scratch), %site)
+	&ret @section.generated(~work/body, @buffer.view(~work/scratch), %site)
 }
 
 ; The SSA root already holds a pointer. Subsequent objects, including selected
@@ -219,16 +219,15 @@ define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object,
 	&ref ~typ: %Type = &addr(~object/type[])
 	%pointer = icmp eq i32 ~typ/kind, &Type::Pointer
 	%array = icmp eq i32 ~typ/kind, &Type::Array
-	%view = icmp eq i32 ~typ/kind, &Type::View
 	; A scalar reference is not an implicit array or a pointer value.
 	&if !%pointer {
-		; Only addressable arrays and views can be indexed without a pointer.
-		&if or i1 %ssa, &(xor i1 &(or i1 %array, %view), true) {
-			&ret @diagnostics.error(~work/inputs/diagnostics[], %group, &s"invalid_index_base", &s"cannot index this value", &s"use an annotated pointer, fixed array storage or a reference view")
+		; Only addressable arrays can be indexed without a pointer.
+		&if or i1 %ssa, &(xor i1 %array, true) {
+			&ret @diagnostics.error(~work/inputs/diagnostics[], %group, &s"invalid_index_base", &s"cannot index this value", &s"use an annotated pointer or fixed array storage")
 		}
 	}
-	; Only a pointer step selects an independent backing slot. Array and
-	; view indexing alone cannot assert a new element lifetime.
+	; Only a pointer step selects an independent backing slot. Array
+	; indexing alone cannot assert a new element lifetime.
 	~object/external = %pointer
 	; Revisit the final pointer cell after loop-carried assignments.
 	&if ~work/tracking {
@@ -236,9 +235,9 @@ define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object,
 		; A dereference preserves the pointer's own target permissions.
 		&if %pointer { ~object/managed = ~object/base[]/borrowed }
 		; Even an intermediate step may itself load a pointer to a local.
-		&try @origin.step(&~work, ~object/base, &(select i1 %pointer, i64 -1, i64 -2), &~object/origin)
+		&try @origin.step(~work, ~object/base, &(select i1 %pointer, i64 -1, i64 -2), ~object/origin)
 	}
-	; Following a pointer starts a new access path. Arrays and views retain
+	; Following a pointer starts a new access path. Arrays retain
 	; their enclosing storage permission, including in discovery-only walks.
 	&if %pointer { ~object/readonly = ~typ/readonly }
 	; Opaque pointers cannot determine the stride or the final load type.
@@ -248,13 +247,13 @@ define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object,
 		~element = %context[]/element
 		; Only a written prefix supplies layout for a write, even for known SSA.
 		&if icmp ne ptr %context[]/write, null {
-			~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], &~work/arena)
+			~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], ~work/arena)
 			~parts: %Type.Parts
 			~operand: %Span
 			; Discover syntax without executing a call or reading any storage.
-			&try @type.parts(&~parser, %context[]/write[], &~parts)
+			&try @type.parts(~parser, %context[]/write[], ~parts)
 			; The ordinary RHS pass still checks and evaluates the actual operand.
-			&try @typed.split(&~work, &~parts, &~element, &~operand)
+			&try @typed.split(~work, ~parts, ~element, ~operand)
 		}
 		; Generic inference can obtain evidence from another argument later.
 		&if %context[]/discover {
@@ -275,7 +274,7 @@ define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object,
 			~width: %Str
 			~index: %Str
 			; The selected child has the same type as in the emitting walk.
-			&try @path.index(&~work, %group, %pointer, ~element[], &~width, &~index, true)
+			&try @path.index(~work, %group, %pointer, ~element[], ~width, ~index, true)
 		}
 		~object/type = ~element
 		&ret true
@@ -284,39 +283,39 @@ define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object,
 	&if and i1 %pointer, &(xor i1 %ssa, true) {
 		~loaded: %Value
 		; Exactly one load obtains this step's pointer value.
-		&try @storage.finish(&~work, &~object, %site, false, zeroinitializer, &~loaded)
+		&try @storage.finish(~work, ~object, %site, false, zeroinitializer, ~loaded)
 		~object/address = ~loaded/value
 	}
 	~width: %Str
 	~index: %Str
 	; All prerequisites for this index precede the next path step.
-	&try @path.index(&~work, %group, %pointer, ~element[], &~width, &~index, false)
+	&try @path.index(~work, %group, %pointer, ~element[], ~width, ~index, false)
 	~object/type = ~element
 	~base: %Str = ~object/type[]/llvm
 	; An erased object has only a byte address, even for an explicit dereference.
 	&if @type.runtime_sized(~object/type[]) { ~base = &s"i8" }
 	; Fixed arrays retain their full object type for the first GEP index.
 	&if %array { ~base = ~typ/llvm }
-	&ret @path.gep(&~work, &~object, ~base, %array, ~width, ~index, %dest, %site)
+	&ret @path.gep(~work, ~object, ~base, %array, ~width, ~index, %dest, %site)
 }
 
 ; Offer the ordered names in text even when the caller does not render JSON.
 define private i1 @path.guidance(&ref %Buffer ~out, &ref %TypeDef ~layout) {
 	~out/len = 0
 	; An empty layout has no alternatives to enumerate.
-	&if icmp eq i64 ~layout/count, 0 { &ret @buffer.append(&~out, &s"this type declares no fields") }
+	&if icmp eq i64 ~layout/count, 0 { &ret @buffer.append(~out, &s"this type declares no fields") }
 	; Keep the spelling independent of the structured fact.
-	&try @buffer.append(&~out, &s"choose a declared field from ")
+	&try @buffer.append(~out, &s"choose a declared field from ")
 	~i: i64 = 0
 	; Show the same declaration order used by LLVM.
 	&while icmp ult i64 ~i, ~layout/count {
 		; Only adjacent entries need a separator.
 		&if icmp ne i64 ~i, 0 {
 			; Never leave a trailing comma after the last choice.
-			&try @buffer.append(&~out, &s", ")
+			&try @buffer.append(~out, &s", ")
 		}
 		; Field names borrow the original type declaration.
-		&try @buffer.append(&~out, ~layout/fields[~i]/name)
+		&try @buffer.append(~out, ~layout/fields[~i]/name)
 		~i = add i64 ~i, 1
 	}
 	&ret true
@@ -333,10 +332,10 @@ define private i1 @path.unknown(&ref %FunctionEmitter ~work, &ref %Type ~typ, %S
 	~item/note = &s"type declared here"
 	~item/help = &s"use a field declared on this type"
 	; Keep fallback guidance if formatting the ordered list fails.
-	&if @path.guidance(&~work/scratch, &~layout) { ~item/help = @buffer.view(&~work/scratch) }
-	@diagnostic.string(&~item, &s"type", ~typ/llvm)
-	@diagnostic.string(&~item, &s"field", %name)
-	~names: ptr(%Str) = @arena.alloc(&~work/arena, ~layout/count, &sizeof(%Str))
+	&if @path.guidance(~work/scratch, ~layout) { ~item/help = @buffer.view(~work/scratch) }
+	@diagnostic.string(~item, &s"type", ~typ/llvm)
+	@diagnostic.string(~item, &s"field", %name)
+	~names: ptr(%Str) = @arena.alloc(~work/arena, ~layout/count, &sizeof(%Str))
 	; An empty list is complete even without an allocation.
 	&if or i1 &(icmp eq i64 ~layout/count, 0), &(icmp ne ptr ~names, null) {
 		~i: i64 = 0
@@ -345,12 +344,12 @@ define private i1 @path.unknown(&ref %FunctionEmitter ~work, &ref %Type ~typ, %S
 			~names[~i] = ~layout/fields[~i]/name
 			~i = add i64 ~i, 1
 		}
-		@diagnostic.strings(&~item, &s"available", ~names, ~layout/count)
+		@diagnostic.strings(~item, &s"available", ~names, ~layout/count)
 	} &else {
 		; Failure to build an optional list cannot suppress the primary error.
 		~item/factsTruncated = true
 	}
-	@diagnostics.add(~work/inputs/diagnostics[], &~item)
+	@diagnostics.add(~work/inputs/diagnostics[], ~item)
 	&ret false
 }
 
@@ -361,27 +360,27 @@ define private i1 @path.extract(&ref %FunctionEmitter ~work, %Str %aggregate, &r
 	; Only a final, explicitly named extraction has a caller-supplied result.
 	&if icmp eq i64 %dest/len, 0 {
 		; Each occurrence must dominate its own consumer.
-		&try @name.temp(&~work, &~object/address)
+		&try @name.temp(~work, ~object/address)
 	}
 	~work/scratch/len = 0
 	; Define the selected value without spilling its aggregate.
-	&try @buffer.append(&~work/scratch, ~object/address)
+	&try @buffer.append(~work/scratch, ~object/address)
 	; All components belong to this single instruction.
-	&try @buffer.append(&~work/scratch, &s" = extractvalue ")
+	&try @buffer.append(~work/scratch, &s" = extractvalue ")
 	; The original aggregate supplies the LLVM type for the entire run.
-	&try @buffer.append(&~work/scratch, %aggregate)
+	&try @buffer.append(~work/scratch, %aggregate)
 	; Separate the type from the unchanged SSA spelling.
-	&try @buffer.append_byte(&~work/scratch, ' ')
+	&try @buffer.append_byte(~work/scratch, ' ')
 	; Preserve dots and quoted names in the original root.
-	&try @buffer.append(&~work/scratch, %root)
+	&try @buffer.append(~work/scratch, %root)
 	; Nested field ordinals are untyped LLVM constants.
-	&try @buffer.append(&~work/scratch, @buffer.view(&~indices))
+	&try @buffer.append(~work/scratch, @buffer.view(~indices))
 	; Explicit definitions retain their original line ending.
 	&if icmp eq i64 %dest/len, 0 {
 		; Place the following path step or consumer on its own line.
-		&try @buffer.append(&~work/scratch, &s"\0A\09")
+		&try @buffer.append(~work/scratch, &s"\0A\09")
 	}
-	&ret @section.generated(&~work/body, @buffer.view(&~work/scratch), %site)
+	&ret @section.generated(~work/body, @buffer.view(~work/scratch), %site)
 }
 
 ; Resolve exactly one slash field. Receiver selection already removed the operation.
@@ -411,14 +410,14 @@ define private i1 @path.field(&ref %FunctionEmitter ~work, &ref %Storage ~object
 	}
 	~field: ptr(%Field) = @typedef.find(~typ/identity[], %name)
 	; Keep the failed component distinct from earlier successful selections.
-	&if icmp eq ptr ~field, null { &ret @path.unknown(&~work, &~typ, ~group, %name) }
+	&if icmp eq ptr ~field, null { &ret @path.unknown(~work, ~typ, ~group, %name) }
 	; A stored pointer belongs to this field, independently of neighboring fields.
 	&if ~work/tracking {
 		; The field ordinal is stable even when the GEP gets a fresh name.
-		&try @origin.step(&~work, ~object/origin, ~field[]/ordinal, &~object/origin)
+		&try @origin.step(~work, ~object/origin, ~field[]/ordinal, ~object/origin)
 	}
 	; Discovery and emission use the same instantiated field annotation.
-	&try @type.field(&~work, &~typ, ~field[], ~group, &~object/type)
+	&try @type.field(~work, ~typ, ~field[], ~group, ~object/type)
 	; Only emitting SSA runs collect ordinals. Discovery needs just the type.
 	&if icmp ne ptr %indices, null {
 		; Each index follows the root or the previous ordinal.
@@ -429,12 +428,12 @@ define private i1 @path.field(&ref %FunctionEmitter ~work, &ref %Storage ~object
 		; Storage needs one GEP per selected field.
 		~work/scratch/len = 0
 		; LLVM struct indices are constant i32 ordinals.
-		&try @buffer.append_decimal(&~work/scratch, ~field[]/ordinal)
+		&try @buffer.append_decimal(~work/scratch, ~field[]/ordinal)
 		~index: %Str
 		; Address naming reuses scratch before consuming the ordinal.
-		&try @emitter.retain(&~work, &~index)
+		&try @emitter.retain(~work, ~index)
 		; The selected field keeps its original source type and nested annotations.
-		&try @path.gep(&~work, &~object, ~typ/llvm, true, &s"i32", ~index, %dest, ~site)
+		&try @path.gep(~work, ~object, ~typ/llvm, true, &s"i32", ~index, %dest, ~site)
 	}
 	&ret true
 }
@@ -515,32 +514,29 @@ define private i1 @path.typed_root(&ref %FunctionEmitter ~work, &ref %Scanner ~s
 define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %Str %dest, &ref %Storage ~object, i1 %emit, i1 %query, ptr(%Value) %direct, &ref %Buffer ~indices, &ref %Path.Context ~context) {
 	~root: %Token
 	; The first significant token selects the source namespace.
-	&try @scanner.next(&~scan, &~root)
+	&try @scanner.next(~scan, ~root)
 	%start = ~root/span/start
 	; Include the address marker in source mappings while looking up only the root.
-	&if icmp eq i8 ~scan/data[%start], '&' {
-		; Restrict the existing path walk to the single explicit address argument.
-		&if @str.equal(@span.bytes(~work/inputs/sources[], ~root/span), &s"&addr") {
-			; Require a complete group before borrowing its interior.
-			&if icmp ne i8 &(@path.follow(&~scan, true)), '(' {
-				&ret @diagnostics.error(~scan/diagnostics[], ~root/span, &s"invalid_address", &s"expected an addressable path", &s"write &addr(path)")
-			}
-			~group: %Span
-			; Balance all nested index expressions before narrowing the scanner.
-			&try @path.group(&~scan, &~group)
-			; A suffix outside the group cannot silently extend the selected address.
-			&if icmp ne i8 &(@path.follow(&~scan, true)), 0 { &ret @emit.unsupported(~scan/diagnostics[], ~root/span) }
-			~scan/pos = add i64 ~group/start, 1
-			~scan/end = sub i64 ~group/end, 1
-			; The selected root must denote storage or an SSA path into storage.
-			&if icmp eq i64 &(@str.find_byte(&s"~%(", @path.follow(&~scan, true))), -1 {
-				&ret @diagnostics.error(~scan/diagnostics[], ~group, &s"invalid_address", &s"expected an addressable path", &s"use a local, field, index or dereference")
-			}
+	&if @str.equal(@span.bytes(~work/inputs/sources[], ~root/span), &s"&addr") {
+		; Require a complete group before borrowing its interior.
+		&if icmp ne i8 &(@path.follow(~scan, true)), '(' {
+			&ret @diagnostics.error(~scan/diagnostics[], ~root/span, &s"invalid_address", &s"expected an addressable path", &s"write &addr(path)")
+		}
+		~group: %Span
+		; Balance all nested index expressions before narrowing the scanner.
+		&try @path.group(~scan, ~group)
+		; A suffix outside the group cannot silently extend the selected address.
+		&if icmp ne i8 &(@path.follow(~scan, true)), 0 { &ret @emit.unsupported(~scan/diagnostics[], ~root/span) }
+		~scan/pos = add i64 ~group/start, 1
+		~scan/end = sub i64 ~group/end, 1
+		; The selected root must denote storage or an SSA path into storage.
+		&if icmp eq i64 &(@str.find_byte(&s"~%(", @path.follow(~scan, true))), -1 {
+			&ret @diagnostics.error(~scan/diagnostics[], ~group, &s"invalid_address", &s"expected an addressable path", &s"use a local, field, index or dereference")
 		}
 		; Skip trivia around an explicit root without evaluating any indices.
 		&while true {
 			; Retain the root token for permission and lifetime checks.
-			&try @scanner.next(&~scan, &~root)
+			&try @scanner.next(~scan, ~root)
 			; Only balanced arguments can contain intervening newlines.
 			&if icmp eq i32 ~root/kind, &Token::Newline { &continue }
 			; A comment can precede the first path token.
@@ -561,14 +557,14 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 			&if %emit { ~ordinals = &addr(~indices) }
 		}
 	} &elif ~ssa {
-		%suffix = @path.follow(&~scan, true)
+		%suffix = @path.follow(~scan, true)
 		; A bare SSA value cannot serve as an addressable object.
 		&if !@path.ssa_suffix(%suffix) {
 			&ret @diagnostics.error(~scan/diagnostics[], ~root/span, &s"invalid_ssa_address", &s"SSA value is not storage", &s"select an element or dereference an annotated pointer")
 		}
 		~value: %Value = zeroinitializer
 		; Reuse decoded definition lookup without inventing a source type.
-		&try @value.direct(&~work, ~root/span, @span.bytes(~work/inputs/sources[], ~root/span), &~value)
+		&try @value.direct(~work, ~root/span, @span.bytes(~work/inputs/sources[], ~root/span), ~value)
 		; An unannotated instruction supplies neither a layout nor a stride.
 		&if icmp eq ptr ~value/type, null {
 			; A field needs its containing layout before any ordinal can be chosen.
@@ -579,7 +575,7 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 		}
 		~aggregate = ~value/type[]/llvm
 		; Discovery performs the same field walk without accumulating IR.
-		&if %emit { ~ordinals = &~indices }
+		&if %emit { ~ordinals = &addr(~indices) }
 		~object/readonly = false
 		~object/address = ~value/value
 		~object/type = ~value/type
@@ -591,25 +587,25 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 		; Include explicit address operands even across intervening trivia.
 		&if and i1 %emit, &(icmp eq i8 ~scan/data[%start], '&') { ~work/borrow_site = ~root/span }
 		; A mutable binding supplies both the object type and its address.
-		&try @storage.binding(&~work, ~root/span, &~object)
+		&try @storage.binding(~work, ~root/span, ~object)
 	}
 	~site: %Span = ~root/span
 	~site/start = %start
 	; Iterative steps preserve the selected address across later evaluations.
-	&while @path.more(&~scan) {
+	&while @path.more(~scan) {
 		~group: %Span
 		; Bound one field group or a complete nested index.
-		&try @path.group(&~scan, &~group)
+		&try @path.group(~scan, ~group)
 		~site/end = ~group/end
 		~target: %Str = zeroinitializer
-		%next = @path.follow(&~scan, true)
+		%next = @path.follow(~scan, true)
 		%last = icmp eq i8 %next, 0
 		; A value read reserves its destination for the extraction or final load.
 		&if and i1 %last, &(icmp eq ptr %direct, null) { ~target = %dest }
 		; A bracket consumes an SSA pointer or an addressable storage level.
 		&if icmp eq i8 ~scan/data[~group/start], '[' {
 			; The selected pointee is storage for all subsequent steps.
-			&try @path.step(&~work, &~object, ~ssa, ~group, ~target, ~site, %emit, %query, &(select i1 %last, ptr &~context, ptr null))
+			&try @path.step(~work, ~object, ~ssa, ~group, ~target, ~site, %emit, %query, &(select i1 %last, ptr &addr(~context), ptr null))
 			~ssa = false
 			~ordinals = null
 			&continue
@@ -617,7 +613,7 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 		; Embedded fields never become independent lifetime destinations.
 		~object/external = false
 		; Both storage and SSA fields share layout lookup and substitution.
-		&try @path.field(&~work, &~object, ~group, ~target, ~site, %emit, ~ordinals)
+		&try @path.field(~work, ~object, ~group, ~target, ~site, %emit, ~ordinals)
 		; Storage selections already have an address.
 		&if !~ssa { &continue }
 		; Extend a contiguous field run without emitting partial extractions.
@@ -633,7 +629,7 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 		; Materialize the pointer before index evaluation, or the final value.
 		&if %emit {
 			; Preserve the full selection span on the single extraction.
-			&try @path.extract(&~work, ~aggregate, &~object, &~indices, ~target, ~site)
+			&try @path.extract(~work, ~aggregate, ~object, ~indices, ~target, ~site)
 		}
 		; A completed SSA selection bypasses the final storage load.
 		&if %last {
@@ -643,7 +639,7 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 		}
 	}
 	; Never publish a partial path with an unconsumed operator.
-	&if icmp ne i8 &(@path.follow(&~scan, true)), 0 { &ret @emit.unsupported(~scan/diagnostics[], ~site) }
+	&if icmp ne i8 &(@path.follow(~scan, true)), 0 { &ret @emit.unsupported(~scan/diagnostics[], ~site) }
 	&ret true
 }
 
@@ -653,9 +649,9 @@ define internal i1 @path.resolve(&ref %FunctionEmitter ~work, %Span %range, %Str
 	~indices: %Buffer = zeroinitializer
 	; A null result requires storage. Otherwise a final SSA field supplies its type.
 	&if icmp ne ptr %direct, null { %direct[]/type = null }
-	%ok = @path.walk(&~work, &~scan, %dest, &~object, %emit, %query, %direct, &~indices, &~context)
-	@buffer.destroy(&~indices)
-	@scanner.destroy(&~scan)
+	%ok = @path.walk(~work, ~scan, %dest, ~object, %emit, %query, %direct, ~indices, ~context)
+	@buffer.destroy(~indices)
+	@scanner.destroy(~scan)
 	&ret %ok
 }
 
@@ -664,26 +660,26 @@ define internal i1 @storage.resolve(&ref %FunctionEmitter ~work, %Span %range, &
 	~context: %Path.Context = zeroinitializer
 	~context/element = %element
 	~context/write = %write
-	&ret @path.resolve(&~work, %range, zeroinitializer, &~object, true, false, null, ~context)
+	&ret @path.resolve(~work, %range, zeroinitializer, ~object, true, false, null, ~context)
 }
 
 ; Share discovery between unevaluated queries and call argument inference.
 define internal i1 @path.inspect(&ref %FunctionEmitter ~work, %Span %site, i1 %address, i1 %query, &ref ptr(%Type) ~out) {
 	~object: %Storage
 	~selected: %Value
-	~direct: ptr(%Value) = &~selected
+	~direct: ptr(%Value) = &addr(~selected)
 	; Address operands require a path that reaches storage.
 	&if %address { ~direct = null }
 	; Query indices are checked but never evaluated.
 	~context: %Path.Context = zeroinitializer
 	~context/discover = xor i1 %query, true
-	&try @path.resolve(&~work, %site, zeroinitializer, &~object, false, %query, ~direct, ~context)
+	&try @path.resolve(~work, %site, zeroinitializer, ~object, false, %query, ~direct, ~context)
 	~out = ~object/type
 	; An unresolved address contributes no independent type evidence.
 	&if icmp eq ptr ~out, null { &ret true }
 	; Preserve the selected pointee permissions on an explicit borrow.
 	&if %address {
-		~out = @type.address(&~work/arena, ~object/type[], %site, ~object/readonly)
+		~out = @type.address(~work/arena, ~object/type[], %site, ~object/readonly)
 		&ret icmp ne ptr ~out, null
 	}
 	&ret true

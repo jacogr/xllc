@@ -18,7 +18,7 @@ define internal i1 @stage.error(&ref %Diagnostics ~items, %Str %code, %Str %mess
 	~item/code = %code
 	~item/message = %message
 	~item/help = %help
-	@diagnostics.add(&~items, &~item)
+	@diagnostics.add(~items, ~item)
 	&ret false
 }
 
@@ -30,15 +30,15 @@ define private i1 @stage.emit(&ref %Context ~ctx, &ref %ModuleEmitter ~out, ptr(
 	~ok: i1
 	; Ordinary output and usage need every fragment in source order.
 	&if icmp eq ptr %selected, null {
-		~ok = @emit.module(&~ctx, &~out)
+		~ok = @emit.module(~ctx, ~out)
 	} &else {
 		; A symbol query ends immediately after its own worker.
-		~ok = @emit.selected(&~ctx, &~out, %selected)
+		~ok = @emit.selected(~ctx, ~out, %selected)
 	}
-	@timing.stop(~ctx/timing/clock, %start, &~ctx/timing/expand)
+	@timing.stop(~ctx/timing/clock, %start, ~ctx/timing/expand)
 	; Capture the actual output and committed deferred section before destruction.
 	&if icmp ne ptr ~ctx/snapshot, null {
-		&ref ~stats: %EmissionStats = &~ctx/snapshot[]/emission
+		&ref ~stats: %EmissionStats = ~ctx/snapshot[]/emission
 		~stats/present = true
 		~stats/output = ~out/output/bytes/len
 		~stats/capacity = ~out/output/bytes/cap
@@ -51,31 +51,31 @@ define private i1 @stage.emit(&ref %Context ~ctx, &ref %ModuleEmitter ~out, ptr(
 	&if ~ok { &ret true }
 	; Keep specific source diagnostics instead of appending a generic failure.
 	&if icmp ne i64 ~ctx/diagnostics/len, 0 { &ret false }
-	&ret @stage.error(&~ctx/diagnostics, &s"output_render_failed", &s"cannot stage expanded module", &s"check available memory")
+	&ret @stage.error(~ctx/diagnostics, &s"output_render_failed", &s"cannot stage expanded module", &s"check available memory")
 }
 
 ; All output commands consume the same completed IR and its final source map.
 define internal i1 @stage.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
-	&ret @stage.emit(&~ctx, &~out, null)
+	&ret @stage.emit(~ctx, ~out, null)
 }
 
 ; Inspect the authored candidate without activating an external or replaying uses.
 define internal i1 @stage.symbol(&ref %Context ~ctx) {
-	&ref ~item: %Decl = @candidate.origin(&~ctx/module, ~ctx/module/focus/candidate)
+	&ref ~item: %Decl = @candidate.origin(~ctx/module, ~ctx/module/focus/candidate)
 	; Types collect signatures without running any function worker.
-	&if icmp ne ptr ~item/type_def, null { &ret @operations.collect(&~ctx, &~item) }
+	&if icmp ne ptr ~item/type_def, null { &ret @operations.collect(~ctx, ~item) }
 	; Literals and global initializers are interface-only.
 	&if icmp eq ptr ~item/function, null { &ret true }
 	; A prototype stays signature-only even if another occurrence has a body.
 	&if !~item/function[]/definition { &ret true }
 	~out: %ModuleEmitter = zeroinitializer
-	%ok = @stage.emit(&~ctx, &~out, &~item)
-	@emitter.destroy(&~out)
+	%ok = @stage.emit(~ctx, ~out, &addr(~item))
+	@emitter.destroy(~out)
 	; The selected worker must have committed before collecting native sites.
 	&try %ok
 	; A failed native scan already reports malformed source when available.
-	&if @outgoing.collect(&~ctx) { &ret true }
+	&if @outgoing.collect(~ctx) { &ret true }
 	; Preserve that original diagnostic before falling back to allocation failure.
 	&if icmp ne i64 ~ctx/diagnostics/len, 0 { &ret false }
-	&ret @stage.error(&~ctx/diagnostics, &s"output_render_failed", &s"cannot collect outgoing calls", &s"check available memory")
+	&ret @stage.error(~ctx/diagnostics, &s"output_render_failed", &s"cannot collect outgoing calls", &s"check available memory")
 }

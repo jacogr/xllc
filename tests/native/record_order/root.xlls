@@ -12,5 +12,5 @@ source_filename = "record_order"
 define i32 @main() {
 	~node: %Node
 	~node/value = 42
-	&ret @read(&~node)
+	&ret @read(&addr(~node))
 }

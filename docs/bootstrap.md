@@ -87,8 +87,8 @@ Run `make test TEST=native_conditional_defer` to compare the observable output o
 | Area | Bootstrap source can rely on |
 |---|---|
 | Structure | One UTF-8 `.xlls` root with module-level includes and explicit file or header imports, balanced logical statements and predictable headers. Use managed multiline lists and trailing commas according to the spec |
-| Types and signatures | Named `&type` fields, annotated pointers, fixed arrays, unbounded reference views, SSA and mutable parameters, and `&ref` |
-| Storage | Explicit declarations, assignments, snapshots, addresses, indexing, dereferencing and member access. Use `~obj/field` for storage and `%obj/field` for typed SSA values. Use checked pointer snapshots and explicit `ptr(T)` operands for pointer values. Give native instruction results an explicit annotation when needed. Use `[]` before selecting a pointee field |
+| Types and signatures | Named `&type` fields, annotated pointers, fixed arrays, SSA and mutable parameters, and `&ref` |
+| Storage | Explicit declarations, assignments, snapshots, `&addr(path)`, indexing, dereferencing and member access. Use `~obj/field` for storage and `%obj/field` for typed SSA values. Use checked pointer snapshots and explicit `ptr(T)` operands for pointer values. Give native instruction results an explicit annotation when needed. Use `[]` before selecting a pointee field |
 | Computation | Ordinary value-producing LLVM instructions, extended operands and nested materialization. No need for arithmetic opcode tables |
 | Control flow | Structured arms and loops, negation, break, continue, [`&try`](language.md#boolean-propagation) in `i1` functions, `&ret`, native `ret` and `unreachable`. Avoid hand-written branches, phi nodes, switches or exceptional control flow mixed with generated blocks |
 | Literals | Compile-time constants (`&Array.Max`) and enum members (`&Type::Pointer`), byte characters, zero-terminated strings, slices and `&sizeof` on supported fixed-size types |

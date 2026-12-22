@@ -7,38 +7,38 @@
 define internal i1 @ledger.controls() {
 	~test: %Ledger
 	~slot: i32 = 0
-	@ledger.start(&~test)
+	@ledger.start(&addr(~test))
 	; A release before any acquisition is unknown.
-	&if @ledger.release(&~test, 1, null) { &ret false }
+	&if @ledger.release(&addr(~test), 1, null) { &ret false }
 	; A rejected event invalidates even an otherwise empty ledger.
 	&try ~test/invalid
-	@ledger.start(&~test)
-	%first = @ledger.issue(&~test, &~slot)
+	@ledger.start(&addr(~test))
+	%first = @ledger.issue(&addr(~test), &addr(~slot))
 	; A missing release must leave the ledger nonempty.
-	&if @ledger.check(&~test, 1, 0, 0) { &ret false }
+	&if @ledger.check(&addr(~test), 1, 0, 0) { &ret false }
 	; An outstanding ID remains valid until its first release.
-	&try @ledger.check(&~test, 1, 2, 0)
+	&try @ledger.check(&addr(~test), 1, 2, 0)
 	; Complete the first lifetime before reusing its address.
-	&try @ledger.release(&~test, %first, &~slot)
-	%second = @ledger.issue(&~test, &~slot)
+	&try @ledger.release(&addr(~test), %first, &addr(~slot))
+	%second = @ledger.issue(&addr(~test), &addr(~slot))
 	; Two release attempts for two acquisitions still leave the second ID live.
-	&if @ledger.release(&~test, %first, &~slot) { &ret false }
+	&if @ledger.release(&addr(~test), %first, &addr(~slot)) { &ret false }
 	; The repeated release must not clear the newer generation.
 	&try icmp eq i64 ~test/live, 4
 	; Compensating counts cannot hide the duplicate.
 	&try ~test/invalid
 	; A valid later release cannot clear the earlier violation.
-	&try @ledger.release(&~test, %second, &~slot)
+	&try @ledger.release(&addr(~test), %second, &addr(~slot))
 	; Both releases now balance but the ledger must still fail.
-	&if @ledger.check(&~test, 2, 0, 2) { &ret false }
-	@ledger.start(&~test)
+	&if @ledger.check(&addr(~test), 2, 0, 2) { &ret false }
+	@ledger.start(&addr(~test))
 	; Fill every usable slot before attempting one additional acquisition.
 	&while icmp ult i64 ~test/issued, 63 {
 		; Every in-range ID must be available.
-		&try icmp ne i64 &(@ledger.issue(&~test, null)), 0
+		&try icmp ne i64 &(@ledger.issue(&addr(~test), null)), 0
 	}
 	; Overflow must fail before wrapping or touching slot 64.
-	&try icmp eq i64 &(@ledger.issue(&~test, null)), 0
+	&try icmp eq i64 &(@ledger.issue(&addr(~test), null)), 0
 	&ret ~test/invalid
 }
 
@@ -50,7 +50,7 @@ define internal !void @identity.exercise() {
 	; A move changes the binding but does not acquire a second resource.
 	&try icmp eq i32 ~moved/id, 1
 	; Clone the same value into a new lifetime.
-	~clone = &try @clone_resource(&~moved, 0)
+	~clone = &try @clone_resource(&addr(~moved), 0)
 	; Payload equality cannot substitute for a fresh acquisition.
 	&try icmp eq i32 ~moved/digit, ~clone/digit
 	; The second live identity must belong to the clone.

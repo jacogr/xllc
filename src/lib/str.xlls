@@ -100,7 +100,7 @@ define internal i1 @str.utf8(%Str %text) {
 	; Empty strings contain no invalid scalar.
 	&while icmp ult i64 ~i, %text/len {
 		; A single malformed sequence invalidates the whole slice.
-		&try @str.utf8_next(%text, &~i)
+		&try @str.utf8_next(%text, ~i)
 	}
 	&ret true
 }

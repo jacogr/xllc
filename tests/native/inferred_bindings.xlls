@@ -66,7 +66,7 @@ define i32 @main() {
 	~record = %Record zeroinitializer
 	~record/word = 40
 	~word = ~record/word
-	~address = &~word
+	~address = &addr(~word)
 	&ref ~alias = ~address[]
 	; An assignment in an arm must update the visible binding.
 	&if true {
@@ -83,9 +83,9 @@ define i32 @main() {
 	; Reading the field into a fresh binding copied its original value.
 	&if icmp ne i32 ~record/word, 40 { &ret 3 }
 	~trace = 0
-	~record/out = @obtain(~address, &~trace)
-	%typed: ptr(i32) = @obtain(~record/out, &~trace)
-	~slot: ptr(i32) = &(@obtain(%typed, &~trace))
+	~record/out = @obtain(~address, &addr(~trace))
+	%typed: ptr(i32) = @obtain(~record/out, &addr(~trace))
+	~slot: ptr(i32) = &(@obtain(%typed, &addr(~trace)))
 	; Field, annotated SSA and explicit local each supply four bytes.
 	&if icmp ne i64 ~trace, 444 { &ret 4 }
 	~box = @wrap(~slot)
@@ -94,16 +94,16 @@ define i32 @main() {
 	&if icmp ne i32 ~fromField[], 42 { &ret 5 }
 	~trace = 0
 	~slots: [1 x ptr(i32)]
-	~slots[@index(&~trace)] = @obtain(~slot, &~trace)
+	~slots[@index(&addr(~trace))] = @obtain(~slot, &addr(~trace))
 	; Capture the index before invoking the producer.
 	&if icmp ne i64 ~trace, 84 { &ret 6 }
-	~selected = ~slots[@index(&~trace)]
-	&ref ~entry = &~slots[@index(&~trace)]
+	~selected = ~slots[@index(&addr(~trace))]
+	&ref ~entry = &addr(~slots[@index(&addr(~trace))])
 	; Discovery must never run an index or register a name early.
 	&if icmp ne i64 ~trace, 8488 { &ret 7 }
 	; Inference of the reference preserves the pointer in the selected slot.
 	&if icmp ne i32 ~entry[], 42 { &ret 8 }
-	~pair: %Pair(i32, i16) = @pair(~slot, &~trace)
+	~pair: %Pair(i32, i16) = @pair(~slot, &addr(~trace))
 	; The argument supplies i32 while the destination provides i16.
 	&if icmp ne i64 ~trace, 42 { &ret 14 }
 	~fromResult: i32 = @relay(~slot)

@@ -40,12 +40,12 @@ define i64 @example(i32 %Buffer) {
 ; Derive local types without reading the first element.
 ~slot: &typeof(~items/data[0])
 ~address: ptr(&typeof(~slot))
-~fresh = @arena.create<&typeof(~slot)>(&~arena)
+~fresh = @arena.create<&typeof(~slot)>(&addr(~arena))
 ```
 
 ## Length
 
-Use the outer extent of a resolved fixed array, including through aliases and fields. For `~m: [8 x [16 x i32]]`, `&len(~m)` is 8 and `&len(~m[0])` is 16. A `ptr([64 x i32])` requires `&len(~p[])`. Reject pointers without explicit fixed-array dereference, unsized views, arbitrary records, materialized slices and bare generic T. Use `~text/len` for a record field. No hidden length argument.
+Use the outer extent of a resolved fixed array, including through aliases and fields. For `~m: [8 x [16 x i32]]`, `&len(~m)` is 8 and `&len(~m[0])` is 16. A `ptr([64 x i32])` requires `&len(~p[])`. Reject pointers without explicit fixed-array dereference, arbitrary records, materialized slices and bare generic T. Use `~text/len` for a record field. No hidden length argument.
 
 For [known bytes](inputs.md#named-bytes), count decoded bytes including embedded zeroes, excluding the added terminator. `&len(&z"a\00b")` is 3. Size and alignment query the pointer or slice representation. A length-only reference requires no backing global. Accept `&const Size = &len(&Asset)` for named bytes or direct byte literals, resolving after byte declarations so forward references work. Reuse integer extent resolution via `[&Size x i8]`. Defer arbitrary constant expressions, type-dependent constant initializers and nested queries directly in array count syntax.
 
@@ -56,7 +56,7 @@ For [known bytes](inputs.md#named-bytes), count decoded bytes including embedded
 &alias %Element = &typeof(~items/data[0])
 &alias %Address = ptr(%Element)
 ~scratch: %Element
-~next = @arena.create<%Element>(&~arena)
+~next = @arena.create<%Element>(&addr(~arena))
 ```
 
 Resolve the RHS against the current environment before publishing. Retain the name, resolved type and site in a separate function-local alias array, searched backwards. Save the length beside binding marks and restore it after cleanup at each lexical exit. Function arena storage survives for the whole function. Native labels never open scopes. Sibling arms are independent.
@@ -71,9 +71,9 @@ Reject same-scope duplicates, module type or constructor collisions and unresolv
 %next = add &type(%Index) %current, 1
 %wide = zext &typed(~small) to &type(%Index)
 store &typed(~items/data[@next_index()]), ptr %destination
-%ok = call i1 %callback(&typed(~ctx), &typed(&~entry))
+%ok = call i1 %callback(&typed(~ctx), &typed(&addr(~entry)))
 ```
 
-Distinguish `&type {` declarations from `&type(...)`. Reuse balanced spans and replacement edits outside strings and comments. Resolve aliases, erase annotations and substitute the static LLVM spelling, including in global initializers and already parsed type positions. Pure substitutions can appear in phi operands without inserting instructions. An unevaluated `&typeof` may resolve to bare T in a managed annotation or layout query. Reject it when a native spelling is requested. `ptr(T)` lowers to ptr, `%Array(T)` to its fixed header and `[16 x ptr(T)]` to an array of ptr. Reject bare T, arrays containing it by value and standalone views. Recommend a pointer, byte offset or managed call as appropriate. Never substitute the indirect ABI pointer for T itself.
+Distinguish `&type {` declarations from `&type(...)`. Reuse balanced spans and replacement edits outside strings and comments. Resolve aliases, erase annotations and substitute the static LLVM spelling, including in global initializers and already parsed type positions. Pure substitutions can appear in phi operands without inserting instructions. An unevaluated `&typeof` may resolve to bare T in a managed annotation or layout query. Reject it when a native spelling is requested. `ptr(T)` lowers to ptr, `%Array(T)` to its fixed header and `[16 x ptr(T)]` to an array of ptr. Reject bare T and arrays containing it by value. Recommend a pointer, byte offset or managed call as appropriate. Never substitute the indirect ABI pointer for T itself.
 
-Inside functions `&typed` requests an independently materializable managed value. Evaluate exactly once in ordinary left-to-right order, capture bases before indices, then format the resolved LLVM type and operand together. An address avoids the final load. Require explicit annotations for unknown SSA values and context-only literals. Use L9 defaults otherwise. Preserve existing restrictions on placement, ownership and managed failure. Reject erased by-value operands and suggest `&typed(&~item)` for an address or a managed by-value call. Leave attributes between type and value explicit, e.g. `ptr nonnull %p`. No C variadic promotions, implicit address extraction, call ABI inference or opcode changes. LLVM still validates the resulting instruction.
+Inside functions `&typed` requests an independently materializable managed value. Evaluate exactly once in ordinary left-to-right order, capture bases before indices, then format the resolved LLVM type and operand together. An address avoids the final load. Require explicit annotations for unknown SSA values and context-only literals. Use L9 defaults otherwise. Preserve existing restrictions on placement, ownership and managed failure. Reject erased by-value operands and suggest `&typed(&addr(~item))` for an address or a managed by-value call. Leave attributes between type and value explicit, e.g. `ptr nonnull %p`. No C variadic promotions, implicit address extraction, call ABI inference or opcode changes. LLVM still validates the resulting instruction.

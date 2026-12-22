@@ -7,12 +7,12 @@
 ; Verify pass-one provenance without exposing an inspection schema before C4a.
 define private i1 @probe.imports(&ref %Context ~ctx, %Str %path) {
 	; Caller-supplied header directories are independent of CLI configuration.
-	&try @module.prepare(&~ctx, %path)
+	&try @module.prepare(&addr(~ctx), %path)
 	~use: ptr(%Qualified) = ~ctx/imports/uses
 	; A global initializer references the first namespace before any import.
 	&try icmp ne ptr ~use, null
 	; The range must cover both components and the separator.
-	&try @str.equal(@span.bytes(&~ctx/sources, ~use[]/site), &s"libc::@free")
+	&try @str.equal(@span.bytes(&addr(~ctx/sources), ~use[]/site), &s"libc::@free")
 	~first: ptr(%Match) = ~use[]/matches
 	; The first two registrations are identical requests.
 	&try icmp ne ptr ~first, null
@@ -36,19 +36,19 @@ define private i1 @probe.imports(&ref %Context ~ctx, %Str %path) {
 	; A header reference selects a different contributor.
 	&try icmp ne ptr ~use, null
 	; Its qualified name is still in the header's original file.
-	&try @str.equal(@span.bytes(&~ctx/sources, ~use[]/site), &s"libc::@strlen")
+	&try @str.equal(@span.bytes(&addr(~ctx/sources), ~use[]/site), &s"libc::@strlen")
 	~use = ~use[]/next
 	; A body operand exercises the second alias.
 	&try icmp ne ptr ~use, null
 	; Comments and quoted strings cannot contribute intervening references.
-	&try @str.equal(@span.bytes(&~ctx/sources, ~use[]/site), &s"mem::@malloc")
+	&try @str.equal(@span.bytes(&addr(~ctx/sources), ~use[]/site), &s"mem::@malloc")
 	; The alias must select the original shipped provider.
 	&try icmp eq ptr ~use[]/matches[]/registration[]/provider, ~first[]/registration[]/provider
 	; Exactly three uses were present.
 	&try icmp eq ptr ~use[]/next, null
 	; Only the three selected functions entered the module.
 	&try icmp eq i64 ~ctx/module/imported, 3
-	&ret icmp eq i64 &(@module.find(&~ctx/module, &s"@strcmp")), -1
+	&ret icmp eq i64 &(@module.find(&addr(~ctx/module), &s"@strcmp")), -1
 }
 
 ; Borrow the fixture path and explicit provider directory until context teardown.
@@ -61,6 +61,6 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	~path/len = @strlen(~path/data)
 	~ctx/imports/directory/data = %argv[2]
 	~ctx/imports/directory/len = @strlen(~ctx/imports/directory/data)
-	%ok = @probe.imports(&~ctx, ~path)
-	&ret @context.finish(&~ctx, &(zext i1 &(xor i1 %ok, true) to i32))
+	%ok = @probe.imports(&addr(~ctx), ~path)
+	&ret @context.finish(&addr(~ctx), &(zext i1 &(xor i1 %ok, true) to i32))
 }

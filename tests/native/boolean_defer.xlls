@@ -29,7 +29,7 @@ define internal void @flip(&ref i1 ~flag) {
 define internal i1 @snapshot(&ref i1 ~flag) {
 	&defer(success) @record(1)
 	&defer(failure) @record(2)
-	&defer @flip(&~flag)
+	&defer @flip(&addr(~flag))
 	&ret ~flag
 }
 
@@ -80,11 +80,11 @@ define i32 @main() {
 	&if !@expect(431) { &ret 6 }
 	~flag: i1 = true
 	; Return the original true value and leave the caller with false.
-	&if !@snapshot(&~flag) { &ret 7 }
+	&if !@snapshot(&addr(~flag)) { &ret 7 }
 	; Confirm the mutation before making a second call.
 	&if ~flag { &ret 8 }
 	; The second snapshot must return the old false value.
-	&if @snapshot(&~flag) { &ret 9 }
+	&if @snapshot(&addr(~flag)) { &ret 9 }
 	; Both outcomes run the common mutation.
 	&if !~flag { &ret 10 }
 	; The mutations must never affect the selected actions.

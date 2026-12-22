@@ -54,12 +54,12 @@ define internal void @array.clear(&ref %Array ~items) {
 }
 ```
 
-This clear operation assumes trivial or separately managed elements. Erased operations must preserve the caller's element and access invariants. A local `&ref %Array(%Str) ~names = &~items` can explicitly assert the actual instantiation of writable storage. There is no runtime check. The author is responsible for type, lifetime, alignment and access. Evidence from another argument never proves what an erased collection contains. Never regain writes by erasing protected annotations. See [access rules](ownership.md#access-through-a-binding).
+This clear operation assumes trivial or separately managed elements. Erased operations must preserve the caller's element and access invariants. A local `&ref %Array(%Str) ~names = &addr(~items)` can explicitly assert the actual instantiation of writable storage. There is no runtime check. The author is responsible for type, lifetime, alignment and access. Evidence from another argument never proves what an erased collection contains. Never regain writes by erasing protected annotations. See [access rules](ownership.md#access-through-a-binding).
 
 ## Type representation and passes
 
 1. Reuse the balanced scanner. Pass 1 collects names, generic parameter lists, alias targets, fields, function interfaces and source spans before resolving references. Establish the complete ABI without inspecting function bodies. Resolve trait registrations after signatures are available.
-2. In Python use a small immutable recursive type with spelling or constructor name, ordered children, optional array count and, when needed, immediate read-only access. `ptr` with no child is opaque. A view has no count, distinct from a zero-length fixed array. Preserve existing aggregate and vector wrapper handling. Recognize variables by declaration membership. Cache parsed syntax within a compilation independently of bindings. No instruction AST or native type catalogue.
+2. In Python use a small immutable recursive type with spelling or constructor name, ordered children, optional array count and, when needed, immediate read-only access. `ptr` with no child is opaque. A fixed array retains its count, including zero. Preserve existing aggregate and vector wrapper handling. Recognize variables by declaration membership. Cache parsed syntax within a compilation independently of bindings. No instruction AST or native type catalogue.
 3. Stage 2 keeps its [inline type roots and arena-backed children](inspect.md#source-type-occurrences), explicit kinds, declaration identities and original spans. Add ordered application arguments. Separate source occurrence, resolved meaning and LLVM spelling. Keep caller and callee variables distinct even when identically spelled. No requirement to allocate three strings per occurrence.
 4. Pass 2 resolves storage paths before loading. A field uses its original ordinal and the declared field type with the receiver's arguments substituted. Calls use the same substitution on the successful result type. Protect outer call bindings during recursion using stack marks and stable references. Preserve expression origins in mapped output.
 
@@ -71,7 +71,7 @@ Use parentheses for type applications and angle brackets on direct or receiver c
 
 ```llvm
 ; Equivalent ways to supply T for an allocator returning !ptr(T).
-~a = &try @arena.create<%Declaration>(&~arena)
+~a = &try @arena.create<%Declaration>(&addr(~arena))
 ~b: ptr(%Declaration) = &try ~arena.create()
 %p: ptr(%Declaration) = &try ~arena.create()
 ~ctx/module = &try ~arena.create()
@@ -79,7 +79,7 @@ Use parentheses for type applications and angle brackets on direct or receiver c
 
 - Collect evidence from explicit types, the receiver, any ordinary argument and an immediate known destination. Match the successful result against typed locals, annotated SSA definitions, existing storage including fields and indices, typed condition bindings or the enclosing return type. A concrete or already resolved outer parameter may supply an expected type to a nested call.
 - Resolve aliases and normalize reference modes to address shapes. Match constructors and children in order. A variable captures the entire actual subtree. Plain `ptr` against `ptr(T)`, untyped `null` and unknown SSA results give no evidence. Matching `ptr(ptr)` against `ptr(T)` gives `T = ptr`. Later arguments can complete missing bindings. Preserve access qualifiers inside captured types.
-- Discover types without emitting effects. Evaluate receiver and arguments exactly once from left to right, snapshotting by-value arguments at their evaluation point. For `@insert(42, &~numbers)`, the second argument may establish the width of the first. Never look ahead to later statements, infer raw opcodes or solve mutually unknown calls. Require explicit arguments if evidence runs out.
+- Discover types without emitting effects. Evaluate receiver and arguments exactly once from left to right, snapshotting by-value arguments at their evaluation point. For `@insert(42, &addr(~numbers))`, the second argument may establish the width of the first. Never look ahead to later statements, infer raw opcodes or solve mutually unknown calls. Require explicit arguments if evidence runs out.
 - Python can assume consistent controlled inputs after checking arity, duplicate names and missing layouts. Stage 2 validates every known binding and reports conflicting origins and a specific correction. Explicit type arguments do not authorize reinterpretation.
 
 | Callee shape | Caller evidence | Binding |
@@ -107,7 +107,7 @@ Require exact agreement at the strongest established level. Validate every weake
 | `~x = @id(@id(42))` | Both calls default to i64 |
 | `~x: i32 = @id(@id(42))` | Both calls use i32 |
 | `~x: i32 = @id(@id(i16 42))` | Reject the established i16 result |
-| `@insert(@create(), &~items)` | Discover the collection first if needed, execute create first |
+| `@insert(@create(), &addr(~items))` | Discover the collection first if needed, execute create first |
 | `@pair(@create(), @create())` | Require an annotation if neither call has evidence or a destination |
 
 ## Uniform calling convention
@@ -132,7 +132,7 @@ The first is `&sizeof(%Item)`, including tail padding. The second is `&alignof(%
 
 ### Storage, indexing and copies
 
-Represent an ordinary value, an existing typed address and a fresh independent result temporary separately. A bare erased T is addressable only. For `ptr(T)` and `[T]`, sign-extend or truncate the index to the supported `i64` arithmetic width, multiply by the allocation stride and use a plain byte GEP. Empty brackets on a pointer select offset zero. Avoid inferred bounds and overflow promises. For fixed representations such as `ptr(T)` elements use ordinary typed GEP and loads. An identity GEP naming an erased address uses `i8` and retains its source annotation.
+Represent an ordinary value, an existing typed address and a fresh independent result temporary separately. A bare erased T is addressable only. For `ptr(T)`, sign-extend or truncate the index to the supported `i64` arithmetic width, multiply by the allocation stride and use a plain byte GEP. Empty brackets on a pointer select offset zero. Avoid inferred bounds and overflow promises. For fixed representations such as `ptr(T)` elements use ordinary typed GEP and loads. An identity GEP naming an erased address uses `i8` and retains its source annotation.
 
 ```llvm
 ; Swap two addressable objects with one snapshot.
@@ -180,7 +180,7 @@ The signature decides the ABI even if a caller knows T. Start with independent o
 
 Use `=` throughout. An existing visible mutable binding receives an assignment. A new bare `~name` with a known initializer type declares storage in the current scope. Never invent a root for an unknown field or indexed path. Keep an explicit `~name: T` for uninitialized storage, ambiguous values and intentional type assertions. Evaluate once before registering the new binding. A typo can create a new local, so a native unused-binding diagnostic is useful.
 
-Infer from known calls and successful results, typed storage, address extraction, annotated SSA and layout queries (i64). Spell views and reinterpretations explicitly. A typed initializer such as `~count = i32 42` fixes the operand. In `~count: i32 = 42` the binding supplies context. Both yield the same storage. A materialized value never changes integer width implicitly.
+Infer from known calls and successful results, typed storage, address extraction, annotated SSA and layout queries (i64). Spell pointer reinterpretations explicitly. A typed initializer such as `~count = i32 42` fixes the operand. In `~count: i32 = 42` the binding supplies context. Both yield the same storage. A materialized value never changes integer width implicitly.
 
 | Managed literal | Without context | With context |
 |---|---|---|
@@ -200,10 +200,10 @@ Resolve a final operation on a typed storage path or known SSA value in managed 
 
 | Proposed call | Ordinary call | Rule |
 |---|---|---|
-| `~buf.append(%text)` | `@buffer.append(&~buf, %text)` | Take storage address for a reference formal |
+| `~buf.append(%text)` | `@buffer.append(&addr(~buf), %text)` | Take storage address for a reference formal |
 | `%name.hash()` | `@str.hash(%name)` | Pass an SSA value or initialize a mutable copy |
 | `%decl.resolve()` | `@declaration.resolve(%decl)` | An exact typed pointer can supply an object reference |
-| `~ctx/items[~i].clear()` | `@buffer.clear(&~ctx/items[~i])` | Select a buffer once before ordinary arguments |
+| `~ctx/items[~i].clear()` | `@buffer.clear(&addr(~ctx/items[~i]))` | Select a buffer once before ordinary arguments |
 
 Do not silently take an address for an arbitrary pointer formal. Require explicit dereference for a pointer-to-value conversion or further pointer levels. A writable reference requires writable storage. A read-only input may spill a concrete SSA aggregate for the call. A raw opaque pointer has no owner. No overload search, automatic call chaining or new method declarations. Direct calls remain available for other namespaces.
 
@@ -224,13 +224,13 @@ define internal ?T @array.get(&const %Array(T) ~items, i64 %index) {
 
 ; Use a successful result only in its branch.
 &if ~decl = ~decls.get(~i) {
-	@inspect_record(&~decl)
+	@inspect_record(&addr(~decl))
 }
 ```
 
 | Use | Behaviour |
 |---|---|
-| `~span = &try @scanner.statement(&~scan)` | Proposed value-returning scanner. Call once, propagate false, bind only on success |
+| `~span = &try @scanner.statement(&addr(~scan))` | Proposed value-returning scanner. Call once, propagate false, bind only on success |
 | `&if %id = @lookup(...) { ... }` | Enter on presence. Absence may take an optional else |
 | `&while ~item = @next(...) { ... }` | Repeat on presence. Continue retries the call, absence exits normally |
 | `&if %n = @parse(...) { ... } &else { ... }` | Local handling of a fallible result requires an explicit failure arm |

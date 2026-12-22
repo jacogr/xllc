@@ -42,7 +42,7 @@ define i32 @choose(i1 %skip) {
 	; Two falling arms and the last false edge must meet at one continuation.
 	&if %skip {
 		~count = 7
-	} &elif !@bump(&~count) {
+	} &elif !@bump(&addr(~count)) {
 		; The nested test sees the increment performed by its parent.
 		&if icmp eq i32 ~count, 1 {~count = 7}
 	}
@@ -53,7 +53,7 @@ define i32 @choose(i1 %skip) {
 define i32 @dispatch(i32 ~index) {
 	; A false path bypasses the arm and its local reference.
 	&if icmp sge i32 ~index, 0 {
-		&ref ~key: i32 = &~index
+		&ref ~key: i32 = &addr(~index)
 		; Keep the balanced case list attached across a physical line break.
 		switch i32 ~key, label %other
 		[

@@ -52,19 +52,19 @@ define i32 @main() {
 	~parser: %Parser = zeroinitializer
 	~first: %Output = zeroinitializer
 	~other: %Output = zeroinitializer
-	~parser/rows = &~first
+	~parser/rows = &addr(~first)
 	~calls: i32 = 0
-	%field = @capture(~calls, &~parser/rows[@redirect(&~parser/rows, &~other, &~calls)]/total, ~calls)
+	%field = @capture(~calls, &addr(~parser/rows[@redirect(&addr(~parser/rows), &addr(~other), &addr(~calls))]/total), ~calls)
 	; The captured address must still refer to the first block.
-	&if icmp ne ptr %field, &~first/total { &ret 2 }
+	&if icmp ne ptr %field, &addr(~first/total) { &ret 2 }
 	%field[] = 20
 	~box: %Box(i32)
-	~box/data = &~first/total
-	~parser/output.append(@read(&~box))
+	~box/data = &addr(~first/total)
+	~parser/output.append(@read(&addr(~box)))
 	~parser/rows[]/total = 21
 	; The global and local dotted spellings occupy different LLVM namespaces.
 	%a.b = load i8, ptr @a.b
 	; The literal keeps its leading tilde despite the embedded slash.
 	&if icmp ne i8 %a.b, '~' { &ret 3 }
-	&ret @sum(&~parser)
+	&ret @sum(&addr(~parser))
 }

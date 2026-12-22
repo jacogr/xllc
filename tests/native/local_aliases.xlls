@@ -20,7 +20,7 @@ define i64 @measure(&ref %Box(T) ~box) {
 	&alias %Element = &typeof(~box/item[])
 	&alias %Address = %Link(%Element)
 	&alias %Header = %Box(T)
-	&ref ~same: %Header = &~box
+	&ref ~same: %Header = &addr(~box)
 	~address: %Address = ~same/item
 	%a = @width<%Element>()
 	%b = add i64 &sizeof(~address[]), &sizeof(%T)
@@ -66,10 +66,10 @@ define i32 @main() {
 	&alias %Address = ptr(%Element)
 	&alias %Header = %Box(%Element)
 	~word = %Element 40
-	~ptr: %Address = &~word
+	~ptr: %Address = &addr(~word)
 	~box: %Header = zeroinitializer
 	~box/item = ~ptr
-	%width = @measure<i8, %Element>(&~box)
+	%width = @measure<i8, %Element>(&addr(~box))
 	; The two incoming strides are four, while the independent %T is one.
 	&if icmp ne i64 %width, 9 { &ret 1 }
 	%left = @branch(true)

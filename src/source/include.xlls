@@ -30,7 +30,7 @@ define private i1 @fragments.append(&ref %Fragments ~parts, i32 %file, i64 %star
 	; Adjacent replacements need no empty fragments.
 	&if icmp eq i64 %start, %end { &ret true }
 	; Reserve before taking any address in the movable span array.
-	&try @array.reserve(ptr(ptr) &addr(~parts/data), &~parts/cap, ~parts/len, 1, &sizeof(%Span))
+	&try @array.reserve(ptr(ptr) &addr(~parts/data), ~parts/cap, ~parts/len, 1, &sizeof(%Span))
 	~parts/data[~parts/len]/file = %file
 	~parts/data[~parts/len]/start = %start
 	~parts/data[~parts/len]/end = %end
@@ -81,28 +81,28 @@ define private i1 @include.take(%Str %line, &ref i64 ~pos, %Str %token) {
 define private i1 @include.guard(%Str %line, &ref %Str ~directive, &ref i1 ~active) {
 	~pos: i64 = 4
 	; Require one parenthesized selector.
-	&try @include.take(%line, &~pos, &s"(")
+	&try @include.take(%line, ~pos, &s"(")
 	; OS is the only supported key.
-	&try @include.take(%line, &~pos, &s"os")
+	&try @include.take(%line, ~pos, &s"os")
 	; Accept only a single equality sign.
-	&try @include.take(%line, &~pos, &s"=")
+	&try @include.take(%line, ~pos, &s"=")
 	; The selected platform fixes the native loader's host at compile time.
-	&if @include.take(%line, &~pos, &s"\22darwin\22") {
+	&if @include.take(%line, ~pos, &s"\22darwin\22") {
 		~active = icmp eq i32 &System.IsDarwin, 1
 	} &else {
 		; Linux is the sole remaining legal selector.
-		&try @include.take(%line, &~pos, &s"\22linux\22")
+		&try @include.take(%line, ~pos, &s"\22linux\22")
 		~active = icmp eq i32 &System.IsDarwin, 0
 	}
 	; No additional tests or arguments may follow the value.
-	&try @include.take(%line, &~pos, &s")")
+	&try @include.take(%line, ~pos, &s")")
 	; A balanced block occupies the remainder of this statement.
-	&if @include.take(%line, &~pos, &s"{") {
+	&if @include.take(%line, ~pos, &s"{") {
 		~directive = @str.slice(%line, &(sub i64 ~pos, 1), %line/len)
 		&ret true
 	}
 	; Consume the keyword to locate its start after optional spaces.
-	&try @include.take(%line, &~pos, &s"&include")
+	&try @include.take(%line, ~pos, &s"&include")
 	~directive = @str.slice(%line, &(sub i64 ~pos, 8), %line/len)
 	&ret @include.directive(~directive)
 }
@@ -117,7 +117,7 @@ define private i1 @include.parse(%Str %line, &ref %Str ~path) {
 		&if icmp eq i64 &(@str.find_byte(&s" \09", %line/data[~i])), -1 { &break }
 		~i = add i64 ~i, 1
 	}
-	&ret @include.path(@str.slice(%line, ~i, %line/len), &~path)
+	&ret @include.path(@str.slice(%line, ~i, %line/len), ~path)
 }
 
 ; Apply the same literal path rules to includes and embedded data.
@@ -158,18 +158,18 @@ define internal i1 @include.relative(%Str ~path) {
 define internal i1 @include.unreadable(ptr %items, %Span ~site, %Str %path) {
 	~item: %Diagnostic = zeroinitializer
 	~item/code = &s"unreadable_source"
-	@diagnostic.string(&~item, &s"path", %path)
+	@diagnostic.string(~item, &s"path", %path)
 	~item/primary = ~site
 	~item/unlocated = icmp eq i64 ~site/start, ~site/end
 	~item/help = &s"check the path and read permissions"
 	~message: %Buffer = zeroinitializer
-	%status = @fmt.write1(&~message, &s"cannot read '{}'", %path)
+	%status = @fmt.write1(~message, &s"cannot read '{}'", %path)
 	; Only retain a complete message, never a partial path.
 	&if icmp eq i32 %status, &Fmt::Ok {
-		~item/message = @buffer.view(&~message)
-		@diagnostics.add(%items, &~item)
+		~item/message = @buffer.view(~message)
+		@diagnostics.add(%items, ~item)
 	}
-	@buffer.destroy(&~message)
+	@buffer.destroy(~message)
 	&ret false
 }
 
@@ -186,8 +186,8 @@ define private i1 @include.join(&ref %Buffer ~name, %Str %directory, %Str %path)
 define internal i1 @include.input(%Inclusion %walk, %Span %site, %Str %directory, %Str %path, &ref i64 ~input) {
 	~name: %Buffer = zeroinitializer
 	; Clean up even when construction stopped after a partial prefix.
-	&if !@include.join(&~name, %directory, %path) {
-		@buffer.destroy(&~name)
+	&if !@include.join(~name, %directory, %path) {
+		@buffer.destroy(~name)
 		&ret false
 	}
 	~canonical: %Str
@@ -195,21 +195,21 @@ define internal i1 @include.input(%Inclusion %walk, %Span %site, %Str %directory
 	; Missing paths have no canonical spelling, so report the attempted path.
 	&if icmp eq ptr ~canonical/data, null {
 		~name/len = sub i64 ~name/len, 1
-		@include.unreadable(%walk/items, %site, @buffer.view(&~name))
-		@buffer.destroy(&~name)
+		@include.unreadable(%walk/items, %site, @buffer.view(~name))
+		@buffer.destroy(~name)
 		&ret false
 	}
 	~canonical/len = @strlen(~canonical/data)
-	%status = @inputs.load(%walk/inputs, ~canonical, %site, &~input)
+	%status = @inputs.load(%walk/inputs, ~canonical, %site, ~input)
 	~kept: i1 = true
 	; Depfiles also need aliases of already registered files, including cycles.
 	&if icmp ne ptr %walk/inputs[]/requests/depfile, null {
 		~after: i64 = %walk/inputs[]/len
 		; A symlinked root must precede its replaceable canonical referent.
 		&if icmp eq i64 %site/start, %site/end { ~after = 0 }
-		~kept = @requests.keep(&%walk/inputs[]/requests, &~name, ~canonical, ~after)
+		~kept = @requests.keep(%walk/inputs[]/requests, ~name, ~canonical, ~after)
 	}
-	@buffer.destroy(&~name)
+	@buffer.destroy(~name)
 	; An existing path can still fail while opening or reading.
 	&if icmp ne i32 %status, &File::Ok {
 		@include.unreadable(%walk/items, %site, ~canonical)
@@ -226,15 +226,15 @@ define internal i1 @include.input(%Inclusion %walk, %Span %site, %Str %directory
 define internal i1 @include.source(%Inclusion %walk, %Span %site, %Str %directory, %Str %path, i32 %kind, &ref i32 ~id) {
 	~input: i64
 	; A failed read cannot consume a source ID.
-	&try @include.input(%walk, %site, %directory, %path, &~input)
-	&ret @include.register(%walk, %site, ~input, %kind, &~id)
+	&try @include.input(%walk, %site, %directory, %path, ~input)
+	&ret @include.register(%walk, %site, ~input, %kind, ~id)
 }
 
 ; Assign one physical or builtin source ID but retain every request edge.
 define internal i1 @include.register(%Inclusion %walk, %Span %site, i64 %input, i32 %kind, &ref i32 ~id) {
 	; A shared snapshot can serve both ordinary source and catalogue traversals.
 	&if %walk/catalogue { %walk/inputs[]/data[%input]/catalogue = true }
-	%status = @sources.register(%walk/files, %walk/inputs, %input, %site, &~id)
+	%status = @sources.register(%walk/files, %walk/inputs, %input, %site, ~id)
 	; Line indexing can fail even for an already resident input.
 	&if icmp ne i32 %status, &File::Ok {
 		&ret @include.unreadable(%walk/items, %site, %walk/inputs[]/data[%input]/path)
@@ -247,7 +247,7 @@ define private i1 @include.visit(%Inclusion %walk, %Span %site, %Str %directory,
 	%before = %walk/files[]/len
 	~id: i32
 	; Record back edges even when no new body follows.
-	&try @include.source(%walk, %site, %directory, %path, &SourceEdge::Include, &~id)
+	&try @include.source(%walk, %site, %directory, %path, &SourceEdge::Include, ~id)
 	; A walk over preloaded sources tracks its own first visits.
 	&if icmp eq ptr %walk/visited, null {
 		; Previously registered sources already contributed their fragments.
@@ -264,7 +264,7 @@ define internal i1 @include.descend(%Inclusion %walk, i32 %source) {
 	&if icmp ne ptr %walk/visited, null {
 		~previous: i64
 		; Mark the source before recursion can encounter it again.
-		&try @index.insert(%walk/visited, %path, %id, &~previous)
+		&try @index.insert(%walk/visited, %path, %id, ~previous)
 		; Diamonds and cycles contribute one expansion per walk.
 		&if icmp ne i64 ~previous, -1 { &ret true }
 	}
@@ -282,7 +282,7 @@ define internal i1 @include.descend(%Inclusion %walk, i32 %source) {
 define private i1 @include.embed(%Inclusion %walk, &ref %Scanner ~scan, %Str %base, %Span ~use) {
 	~token: %Token
 	; Keep scanner errors on their original opening delimiter.
-	&try @scanner.next(&~scan, &~token)
+	&try @scanner.next(~scan, ~token)
 	~terminated: i1 = false
 	; Only a single adjacent s or z can qualify the quoted operand.
 	&if icmp eq i32 ~token/kind, &Token::Word {
@@ -295,7 +295,7 @@ define private i1 @include.embed(%Inclusion %walk, &ref %Scanner ~scan, %Str %ba
 				; The prefix and its quote must be adjacent.
 				&if icmp eq i8 ~scan/data[~scan/pos], '"' {
 					; Delegate quote boundaries and lexical failures to the scanner.
-					&try @scanner.next(&~scan, &~token)
+					&try @scanner.next(~scan, ~token)
 				}
 			}
 		}
@@ -305,10 +305,10 @@ define private i1 @include.embed(%Inclusion %walk, &ref %Scanner ~scan, %Str %ba
 	&if icmp eq i32 ~token/kind, &Token::String {
 		~use/end = ~token/span/end
 		; Reject invalid spellings before handing bytes to libc.
-		&if @include.path(@span.bytes(%walk/files, ~token/span), &~path) {
+		&if @include.path(@span.bytes(%walk/files, ~token/span), ~path) {
 			~input: i64
 			; A failed read already points at the complete request.
-			&try @include.input(%walk, ~use, %base, ~path, &~input)
+			&try @include.input(%walk, ~use, %base, ~path, ~input)
 			&ret @inputs.embed(%walk/inputs, ~input, ~use, ~terminated)
 		}
 	}
@@ -326,7 +326,7 @@ define private i1 @include.statement(%Inclusion %walk, &ref %Scanner ~scan, %Str
 	; Keep the scanner's statement boundaries and original fragment bytes.
 	&while true {
 		; Structural errors already carry the scanner's original source spans.
-		&try @scanner.step(&~scan, false, &~site, &~token)
+		&try @scanner.step(~scan, false, ~site, ~token)
 		; A separator or physical EOF completes the statement.
 		&if icmp eq i32 ~token/kind, &Token::Eof { &ret true }
 		; A second group or an else cannot extend a completed guard block.
@@ -355,7 +355,7 @@ define private i1 @include.statement(%Inclusion %walk, &ref %Scanner ~scan, %Str
 				&ret @diagnostics.error(%walk/items, ~token/span, &s"invalid_catalogue_item", &s"embed in catalogue", &s"use external declarations and export mappings")
 			}
 			; Advance the statement through the consumed operand.
-			&try @include.embed(%walk, &~scan, %base, ~token/span)
+			&try @include.embed(%walk, ~scan, %base, ~token/span)
 			~site/end = ~scan/pos
 		}
 	}
@@ -365,8 +365,8 @@ define private i1 @include.statement(%Inclusion %walk, &ref %Scanner ~scan, %Str
 ; Borrow the original source for each selected body and always release scanner scratch.
 define private i1 @include.range(%Inclusion %walk, %Span %range, %Str %base, i64 %depth) {
 	~scan = @scanner.init(%walk/files, %walk/items, %range)
-	%ok = @include.expand(%walk, &~scan, %base, %depth)
-	@scanner.destroy(&~scan)
+	%ok = @include.expand(%walk, ~scan, %base, %depth)
+	@scanner.destroy(~scan)
 	&ret %ok
 }
 
@@ -378,7 +378,7 @@ define private i1 @include.expand(%Inclusion %walk, &ref %Scanner ~scan, %Str %b
 	; Walk the original module in order without joining the source buffers.
 	&while true {
 		; Structural errors already carry the scanner's original source spans.
-		&try @include.statement(%walk, &~scan, %base, &~site)
+		&try @include.statement(%walk, ~scan, %base, ~site)
 		; At EOF retain the entire raw suffix, including a final comment.
 		&if icmp eq i64 ~site/start, ~site/end {
 			&ret @fragments.append(%walk/parts, ~scan/file, ~start, ~scan/end)
@@ -389,7 +389,7 @@ define private i1 @include.expand(%Inclusion %walk, &ref %Scanner ~scan, %Str %b
 		; Validate guarded statements before deciding whether to visit the path.
 		&if @include.guarded(%line) {
 			; The entire original statement anchors the correction.
-			&if !@include.guard(%line, &~directive, &~active) {
+			&if !@include.guard(%line, ~directive, ~active) {
 				&ret @diagnostics.error(%walk/items, ~site, &s"invalid_include_guard", &s"invalid include guard", &s"use &cfg(os = \22darwin\22) &include \22relative/path\22 or a braced module block")
 			}
 			; The enclosing scanner balanced the whole block without visiting any paths.
@@ -417,13 +417,13 @@ define private i1 @include.expand(%Inclusion %walk, &ref %Scanner ~scan, %Str %b
 		}
 		~path: %Str
 		; Reject malformed directives at the original statement.
-		&if !@include.parse(~directive, &~path) {
+		&if !@include.parse(~directive, ~path) {
 			~item: %Diagnostic = zeroinitializer
 			~item/primary = ~site
 			~item/code = &s"invalid_include_path"
 			~item/message = &s"invalid include path"
 			~item/help = &s"use &include \22relative/path\22 on its own line"
-			@diagnostics.add(%walk/items, &~item)
+			@diagnostics.add(%walk/items, ~item)
 			&ret false
 		}
 		; Flush the parent prefix before visiting the dependency in place.
@@ -443,18 +443,18 @@ define private i1 @include.expand(%Inclusion %walk, &ref %Scanner ~scan, %Str %b
 ; owners. The caller releases all three on success or failure.
 define internal i1 @include.load(&ref %Inputs ~inputs, &ref %Sources ~files, &ref %Diagnostics ~items, &ref %Fragments ~parts, %Str %root) {
 	~walk: %Inclusion = zeroinitializer
-	~walk/inputs = &~inputs
-	~walk/files = &~files
-	~walk/items = &~items
-	~walk/parts = &~parts
+	~walk/inputs = &addr(~inputs)
+	~walk/files = &addr(~files)
+	~walk/items = &addr(~items)
+	~walk/parts = &addr(~parts)
 	; A root has no enclosing directive and must not be truncated at a zero.
 	&if icmp ne i64 &(@str.find_byte(%root, 0)), -1 {
-		&ret @include.unreadable(&~items, zeroinitializer, %root)
+		&ret @include.unreadable(&addr(~items), zeroinitializer, %root)
 	}
 	~seen: %Index = zeroinitializer
 	; Preloaded catalogue sources have locations but no ordinary fragments yet.
-	&if icmp ne i64 ~files/len, 0 { ~walk/visited = &~seen }
+	&if icmp ne i64 ~files/len, 0 { ~walk/visited = &addr(~seen) }
 	%ok = @include.visit(~walk, zeroinitializer, zeroinitializer, %root)
-	@index.destroy(&~seen)
+	@index.destroy(~seen)
 	&ret %ok
 }

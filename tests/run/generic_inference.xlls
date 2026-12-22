@@ -17,7 +17,7 @@ define i64 @flip(ptr(K) %a, ptr(V) %b) {
 &generic T
 define i64 @mixed(ptr(T) %p) {
 	~slot: ptr(T) = %p
-	&ret @sizes<T, ptr(T)>(%p, &~slot)
+	&ret @sizes<T, ptr(T)>(%p, &addr(~slot))
 }
 
 ; Only the output slot provides the pointee type when the hint is null.
@@ -52,17 +52,17 @@ define i32 @main() {
 	~items: [1 x i32]
 	~items[0] = 42
 	; Caller K is i16 and V is i32, so the callee sees strides four and two.
-	&if icmp ne i64 &(@flip(&~small, &~items[0])), 42 { &ret 1 }
+	&if icmp ne i64 &(@flip(&addr(~small), &addr(~items[0]))), 42 { &ret 1 }
 	; Equal concrete layouts must occupy two independent pairs.
-	&if icmp ne i64 &(@sizes(&~small, &~small)), 22 { &ret 2 }
+	&if icmp ne i64 &(@sizes(&addr(~small), &addr(~small))), 22 { &ret 2 }
 	; A pointer to the caller's variable has the target pointer stride.
-	&if icmp ne i64 &(@mixed(&~small)), 28 { &ret 3 }
+	&if icmp ne i64 &(@mixed(&addr(~small))), 28 { &ret 3 }
 	~opaque: ptr = null
 	; An address of a ptr slot supplies T = ptr even without a deeper annotation.
-	&if icmp ne i64 &(@mixed(&~opaque)), 88 { &ret 8 }
+	&if icmp ne i64 &(@mixed(&addr(~opaque))), 88 { &ret 8 }
 	~calls: i32 = 0
 	~seen: i32 = -1
-	%selected = @identity(@select(~calls, &~items[@index(&~calls)], &~seen))
+	%selected = @identity(@select(~calls, &addr(~items[@index(&addr(~calls))]), &addr(~seen)))
 	; Discovery must neither load a later snapshot nor execute the index.
 	&if icmp ne i32 ~seen, 0 { &ret 4 }
 	; The selected address must be computed once.
@@ -71,6 +71,6 @@ define i32 @main() {
 	&if icmp ne i32 %selected[], 42 { &ret 6 }
 	~out: ptr(i32) = null
 	; Resolve T from the slot after an uninformative first argument.
-	&if !@publish(null, &~out, %selected) { &ret 7 }
+	&if !@publish(null, &addr(~out), %selected) { &ret 7 }
 	&ret ~out[]
 }

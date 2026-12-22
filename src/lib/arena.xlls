@@ -12,7 +12,7 @@
 define private i1 @arena.grow(&ref %Arena ~arena, i64 %bytes) {
 	~size: i64
 	; The header shares the allocation with the aligned payload.
-	&try @array.add(&sizeof(%Arena.Block), %bytes, &~size)
+	&try @array.add(&sizeof(%Arena.Block), %bytes, ~size)
 	; Amortize small records but allow a single larger contiguous array.
 	&if icmp ult i64 ~size, 4096 { ~size = 4096 }
 	~block: ptr(%Arena.Block) = @realloc(null, ~size)
@@ -32,9 +32,9 @@ define internal ptr @arena.alloc(&ref %Arena ~arena, i64 %count, i64 %stride) {
 	&if icmp eq i64 %count, 0 { &ret null }
 	~bytes: i64
 	; Reject an unrepresentable payload before computing padding.
-	&if !@array.bytes(%count, %stride, &~bytes) { &ret null }
+	&if !@array.bytes(%count, %stride, ~bytes) { &ret null }
 	; Round up so an odd-sized record cannot misalign the next one.
-	&if !@array.add(~bytes, 7, &~bytes) { &ret null }
+	&if !@array.add(~bytes, 7, ~bytes) { &ret null }
 	~bytes = and i64 ~bytes, -8
 	~available: i64 = 0
 	; A fresh arena has no header to read.
@@ -44,7 +44,7 @@ define internal ptr @arena.alloc(&ref %Arena ~arena, i64 %count, i64 %stride) {
 	; Never resize a live block, even when only one more byte is needed.
 	&if icmp ult i64 ~available, ~bytes {
 		; Propagate allocation failure before changing the cursor.
-		&if !@arena.grow(&~arena, ~bytes) { &ret null }
+		&if !@arena.grow(~arena, ~bytes) { &ret null }
 	}
 	%slot = getelementptr i8, ptr ~arena/head, i64 ~arena/head[]/used
 	~arena/head[]/used = add i64 ~arena/head[]/used, ~bytes

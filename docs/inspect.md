@@ -48,7 +48,7 @@ These conventions apply to the compiler's own sources. They add no language synt
 | Locals | Use snake_case. Use slashes for selected fields. Dots remain part of LLVM identifiers. | `~source_id`, `%next`, `~buf/len` |
 | Generated names | Preserve the [bootstrap reservations](bootstrap.md#source-conventions). | `%xllc.1`, `xllc.end.1` |
 
-Name functions for their logical owner even when the implementation spans files. For object operations pass the object first. Pass small immutable values such as `%Str` by value and mutable storage through `&ref`. For example, `@buffer.append(&~buf, %text)` takes the buffer address and a slice value.
+Name functions for their logical owner even when the implementation spans files. For object operations pass the object first. Pass small immutable values such as `%Str` by value and mutable storage through `&ref`. For example, `@buffer.append(&addr(~buf), %text)` takes the buffer address and a slice value.
 
 Keep dependencies directed from commands to the module index, then to scanning and diagnostics, source storage and finally library routines. Diagnostics can render a source span without importing function definitions. Keep shared types with their owners and avoid relying on include cycles to supply undeclared dependencies.
 
@@ -151,7 +151,6 @@ Resolve each occurrence in its final storage before sharing it. A shallow copy w
 | Native | Retain LLVM spelling. Recognize specific cases such as `i1` and integer indices where needed. |
 | Pointer | Retain the immediate element, absent for plain `ptr`. Lower to `ptr`. Each explicit dereference consumes one annotation. |
 | Fixed array | Retain the count and immediate element. Recursively lower the element and index through the array object. |
-| View | Retain the element only for a directly referenced `&ref` view. Index from the supplied base. |
 | Named | Keep the original occurrence and resolve the base name after collection. Applied headers expose ordered `arguments` in JSON and retain the base as their LLVM spelling. Native named types have no XLLC field names. |
 | Inline aggregate | Store one child per member in declaration order, including zero children for an empty struct. |
 | Packed | Keep the braced structure as one child. Its outer wrapper remains distinct from an ordinary single-member struct. |
@@ -165,7 +164,7 @@ Separate structural equality from [assignment compatibility](language.md#annotat
 
 ### Finalized call interfaces
 
-I9 retains the original span and a lowered `llvm: %Str` per representable type occurrence. Borrow unchanged source slices and static spellings such as `ptr`. Reconstruct changed compound types once into stable arena storage. Leave dependent spellings pending until resolution. A reference-only view has no standalone LLVM value spelling. Never cache scratch buffer addresses.
+I9 retains the original span and a lowered `llvm: %Str` per representable type occurrence. Borrow unchanged source slices and static spellings such as `ptr`. Reconstruct changed compound types once into stable arena storage. Leave dependent spellings pending until resolution. Never cache scratch buffer addresses.
 
 I10 keeps `abi: %Str` and `expected: ptr(%Type)` alongside each inline parameter type in its final fixed array. The ABI spelling is what the call emits. The expected descriptor constrains the source argument before erasure. The return type carries its own lowered spelling.
 
@@ -174,8 +173,6 @@ I10 keeps `abi: %Str` and `expected: ptr(%Type)` alongside each inline parameter
 | Ordinary or mutable copy `T` | Borrow the inline `T` | Reuse `T.llvm` |
 | `&ref T` | Arena pointer descriptor for `ptr(T)` referencing the inline type | `ptr` |
 | `&const T` | Protected address `ptr(&const T)` of the original object | `ptr` |
-| `&const [T]` | Protected address `ptr(&const T)` of the first element | `ptr` |
-| `&ref [T]` | Arena pointer descriptor for `ptr(T)` referencing the view element | `ptr` |
 
 I11 finishes dependent spellings after resolving symbolic counts and names, then freezes the descriptors before consumers borrow them. Finalization can occur as part of resolution. Avoid a separate whole-module traversal. Keep inspection spelling and locations intact. Check repeated access after scratch reuse and declaration array growth. Use function-lifetime storage for types synthesized during body emission.
 

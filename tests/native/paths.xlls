@@ -2,8 +2,8 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 ; The same address denotes either an array of pointers or its first pointer.
-define i32 @compare(&ref [ptr(i32)] ~args, &ref ptr(i32) ~first) {
-	%a = ~args[1][]
+define i32 @compare(ptr(ptr(i32)) %args, &ref ptr(i32) ~first) {
+	%a = %args[1][]
 	%b = ~first[1]
 	%sum = add i32 %a, %b
 	ret i32 %sum
@@ -35,10 +35,10 @@ define i32 @indices(ptr(i32) %data) {
 }
 
 ; A nested instruction keeps both paths balanced across comments and newlines.
-define i32 @multiline(ptr(i32) %p, &ref [i32] ~v) {
+define i32 @multiline(ptr(i32) %p, ptr(i32) %v) {
 	%i = add i32 0, 1
 	ret i32 &(add i32 %p ; first index
-		[i32 %i], ~v ; second index
+		[i32 %i], %v ; second index
 		[0])
 }
 
@@ -46,13 +46,13 @@ define i32 @multiline(ptr(i32) %p, &ref [i32] ~v) {
 define i32 @main() {
 	~matrix: [2 x [2 x i32]] = zeroinitializer
 	~table: [2 x ptr(i32)]
-	~table[0] = &~matrix[0][0]
-	~table[1] = &~matrix[i16 1][0]
-	%base = &~table[0]
+	~table[0] = &addr(~matrix[0][0])
+	~table[1] = &addr(~matrix[i16 1][0])
+	%base = &addr(~table[0])
 	call void @write(ptr %base, i16 1)
 	~cursor: ptr(i32) = ~table[1]
-	~cursor[i32 &(call i32 @swap(ptr &~cursor, ptr ~table[0]))] = 22
-	~cursor[0] = call i32 @swap(ptr &~cursor, ptr ~table[1])
+	~cursor[i32 &(call i32 @swap(ptr &addr(~cursor), ptr ~table[0]))] = 22
+	~cursor[0] = call i32 @swap(ptr &addr(~cursor), ptr ~table[1])
 	~indices: [1 x i16] = zeroinitializer
 	~matrix[~indices[0]][0] = 0
 	%sum = call i32 @compare(ptr %base, ptr %base)

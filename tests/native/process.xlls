@@ -28,16 +28,16 @@ define private i32 @test.copy(ptr %argument) {
 	}
 	~bytes: [5 x i8]
 	; The parent stages exactly five bytes before launching the helper.
-	&if icmp ne i64 &(@read(0, &~bytes[0], 5)), 5 { &ret 72 }
+	&if icmp ne i64 &(@read(0, &addr(~bytes[0]), 5)), 5 { &ret 72 }
 	; Echo the input via the supplied output descriptor.
-	&if icmp ne i64 &(@write(1, &~bytes[0], 5)), 5 { &ret 73 }
+	&if icmp ne i64 &(@write(1, &addr(~bytes[0]), 5)), 5 { &ret 73 }
 	~chunk: [4096 x i8] = zeroinitializer
 	~chunk[0] = 'a'
 	~chunk[4095] = 'z'
 	; Check exact boundaries on both sides of the reader's chunk size.
-	&if icmp ne i64 &(@write(2, &~chunk[0], 4096)), 4096 { &ret 74 }
+	&if icmp ne i64 &(@write(2, &addr(~chunk[0]), 4096)), 4096 { &ret 74 }
 	; A second full chunk rules out a one-buffer capture.
-	&if icmp ne i64 &(@write(2, &~chunk[0], 4096)), 4096 { &ret 75 }
+	&if icmp ne i64 &(@write(2, &addr(~chunk[0]), 4096)), 4096 { &ret 75 }
 	; Include an unterminated final byte.
 	&if icmp ne i64 &(@write(2, &"!", 1)), 1 { &ret 76 }
 	&ret 0
@@ -65,7 +65,7 @@ define private i32 @test.child(ptr(ptr) %argv) {
 	~record/error = &ENOENT
 	; An incomplete launch record is ordinary stderr.
 	&if icmp eq i32 &(@strcmp(%argv[1], &"short")), 0 {
-		@write(2, &~record, 7)
+		@write(2, &addr(~record), 7)
 		&ret 127
 	}
 	; A parent-only operation cannot describe a child launch failure.
@@ -75,7 +75,7 @@ define private i32 @test.child(ptr(ptr) %argv) {
 		; Zero is never a system error.
 		~record/error = 0
 	}
-	@write(2, &~record, &sizeof(%Process.Launch))
+	@write(2, &addr(~record), &sizeof(%Process.Launch))
 	&ret 127
 }
 
@@ -107,7 +107,7 @@ define private i1 @test.ordinary(ptr %program, ptr %mode, i64 %length, i32 %fd, 
 	~args: [3 x ptr] = zeroinitializer
 	~args[0] = %program
 	~args[1] = %mode
-	@process.run(&~args[0], %fd, %fd, &~result)
+	@process.run(&addr(~args[0]), %fd, %fd, &addr(~result))
 	; One borrowed descriptor may back both input and output.
 	&try icmp eq i32 ~result/kind, &Process::Exited
 	; An exit code alone is insufficient to identify a launch failure.
@@ -117,67 +117,67 @@ define private i1 @test.ordinary(ptr %program, ptr %mode, i64 %length, i32 %fd, 
 
 ; Inject a cleanup error without depending on a filesystem that fails close.
 define private i1 @test.cleanup(&ref %Process.Result ~result) {
-	@process.reset(&~result)
-	@process.fail(&~result, &ProcessOp::Close, 5)
+	@process.reset(&addr(~result))
+	@process.fail(&addr(~result), &ProcessOp::Close, 5)
 	; A successful exit cannot hide a failed close.
 	&try icmp eq i32 ~result/kind, &Process::Failed
 	; Retain the failed operation for the caller.
 	&try icmp eq i32 ~result/operation, &ProcessOp::Close
-	@process.fail(&~result, &ProcessOp::Close, 9)
+	@process.fail(&addr(~result), &ProcessOp::Close, 9)
 	; Preserve the original errno across a second cleanup failure.
 	&try icmp eq i32 ~result/code, 5
-	@process.reset(&~result)
+	@process.reset(&addr(~result))
 	~result/code = 1
-	@process.fail(&~result, &ProcessOp::Close, 5)
+	@process.fail(&addr(~result), &ProcessOp::Close, 5)
 	; A rejection already has its own exit code and diagnostics.
 	&try icmp eq i32 ~result/kind, &Process::Exited
 	; The code survives cleanup independently of the result kind.
 	&try icmp eq i32 ~result/code, 1
 	~result/kind = &Process::Signaled
 	~result/code = 15
-	@process.fail(&~result, &ProcessOp::Close, 5)
+	@process.fail(&addr(~result), &ProcessOp::Close, 5)
 	; Keep the terminating signal when descriptor cleanup fails too.
 	&try icmp eq i32 ~result/kind, &Process::Signaled
 	; The close errno must not replace the signal number.
 	&try icmp eq i32 ~result/code, 15
 	; Cleanup precedence must not suppress a genuine capture failure.
-	@process.fail(&~result, &ProcessOp::Read, 5)
+	@process.fail(&addr(~result), &ProcessOp::Read, 5)
 	&ret icmp eq i32 ~result/operation, &ProcessOp::Read
 }
 
 ; Exercise failures, reuse, redirection and complete binary capture on borrowed files.
 define private i1 @test.run(ptr %program, ptr(%FILE) %in, ptr(%FILE) %out, &ref %Process.Result ~result) {
 	; Check result precedence before reusing the result for real launches.
-	&try @test.cleanup(&~result)
+	&try @test.cleanup(&addr(~result))
 	%input = @fileno(%in)
 	%output = @fileno(%out)
 	~args: [4 x ptr] = zeroinitializer
 	~args[0] = %program
 	~args[1] = &"copy"
 	~args[2] = &"two words *"
-	@process.run(&~args[0], -1, %output, &~result)
+	@process.run(&addr(~args[0]), -1, %output, &addr(~result))
 	; The parent rejects an invalid descriptor before acquiring a stream.
 	&try icmp eq i32 ~result/kind, &Process::Failed
 	; The failing operation must identify the bad input.
 	&try icmp eq i32 ~result/operation, &ProcessOp::Input
 	; Preserve tool stderr even at the reserved child failure code.
-	&try @test.ordinary(%program, &"ordinary", 12, %input, &~result)
+	&try @test.ordinary(%program, &"ordinary", 12, %input, &addr(~result))
 	; Compare the actual bytes of the record-sized diagnostic.
-	&try @str.equal(@buffer.view(&~result/stderr), &s"not a record")
+	&try @str.equal(@buffer.view(&addr(~result/stderr)), &s"not a record")
 	; A truncated message cannot carry a system error.
-	&try @test.ordinary(%program, &"short", 7, %input, &~result)
+	&try @test.ordinary(%program, &"short", 7, %input, &addr(~result))
 	; Reject a matching magic word with an invalid operation.
-	&try @test.ordinary(%program, &"operation", 12, %input, &~result)
+	&try @test.ordinary(%program, &"operation", 12, %input, &addr(~result))
 	; Reject a matching operation with no system error.
-	&try @test.ordinary(%program, &"errno", 12, %input, &~result)
+	&try @test.ordinary(%program, &"errno", 12, %input, &addr(~result))
 	~args[1] = &"signal"
-	@process.run(&~args[0], %input, %output, &~result)
+	@process.run(&addr(~args[0]), %input, %output, &addr(~result))
 	; A signaled process has no exit code.
 	&try icmp eq i32 ~result/kind, &Process::Signaled
 	; Both hosts assign SIGTERM the value fifteen.
 	&try icmp eq i32 ~result/code, 15
 	~args[0] = &"/nonexistent/xllc-v1a-missing"
-	@process.run(&~args[0], %input, %output, &~result)
+	@process.run(&addr(~args[0]), %input, %output, &addr(~result))
 	; Only a complete validated record can turn 127 into a launch failure.
 	&try icmp eq i32 ~result/kind, &Process::Failed
 	; The failed operation must be execvp rather than descriptor setup.
@@ -192,15 +192,15 @@ define private i1 @test.run(ptr %program, ptr(%FILE) %in, ptr(%FILE) %out, &ref 
 	&try @file.write_all(%input, &s"hello")
 	; Position the input before borrowing it again.
 	&try icmp eq i32 &(@fseek(%in, 0, 0)), 0
-	@process.run(&~args[0], %input, %output, &~result)
+	@process.run(&addr(~args[0]), %input, %output, &addr(~result))
 	; Check the binary capture before inspecting the independent output file.
-	&try @test.capture(&~result)
+	&try @test.capture(&addr(~result))
 	; The caller can still seek and read its own descriptor.
 	&try icmp eq i32 &(@fseek(%out, 0, 0)), 0
 	~echo: [6 x i8] = zeroinitializer
 	; Require precisely the five input bytes and immediate EOF.
-	&try icmp eq i64 &(@read(%output, &~echo[0], 6)), 5
-	&ret icmp eq i32 &(@strcmp(&~echo[0], &"hello")), 0
+	&try icmp eq i64 &(@read(%output, &addr(~echo[0]), 6)), 5
+	&ret icmp eq i32 &(@strcmp(&addr(~echo[0]), &"hello")), 0
 }
 
 ; Return the first available high descriptor without keeping the probe open.
@@ -222,9 +222,9 @@ define private i1 @test.low(ptr %program, &ref %Process.Result ~result) {
 	%before = @test.available(0)
 	; The next temporary stream must use a low descriptor too.
 	&try icmp eq i32 &(@close(2)), 0
-	@process.run(&~args[0], 1, 0, &~result)
+	@process.run(&addr(~args[0]), 1, 0, &addr(~result))
 	; A naive first dup2 would overwrite the second source.
-	&try @test.capture(&~result)
+	&try @test.capture(&addr(~result))
 	; Each borrowed descriptor must advance independently by exactly five bytes.
 	&try icmp eq i64 &(@lseek(0, 0, 1)), 5
 	; An overwritten output source would have doubled the input offset.
@@ -262,15 +262,15 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	}
 	~result: %Process.Result = zeroinitializer
 	%before = @test.available(@fileno(%in))
-	%ok = @test.run(%argv[0], %in, %out, &~result)
+	%ok = @test.run(%argv[0], %in, %out, &addr(~result))
 	%after = @test.available(@fileno(%in))
 	%swapped = @test.swap(%in, %out)
 	%first = @fclose(%in)
 	%second = @fclose(%out)
 	~low: i1 = false
 	; Exercise the swapped targets only after the original streams have closed.
-	&if %swapped { ~low = @test.low(%argv[0], &~result) }
-	@buffer.destroy(&~result/stderr)
+	&if %swapped { ~low = @test.low(%argv[0], &addr(~result)) }
+	@buffer.destroy(&addr(~result/stderr))
 	; Separate a failed case from descriptor cleanup errors.
 	&if !%ok { &ret 3 }
 	; The first high slot must remain available after all captures.

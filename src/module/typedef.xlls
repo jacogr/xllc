@@ -19,7 +19,7 @@ define internal ptr(%Field) @typedef.find(&ref %TypeDef ~def, %Str %name) {
 	; Field order remains the LLVM ordinal independent of lookup.
 	&while icmp ult i64 ~i, ~def/count {
 		; Compare source bytes without any identifier normalization.
-		&if @str.equal(~def/fields[~i]/name, %name) { &ret &~def/fields[~i] }
+		&if @str.equal(~def/fields[~i]/name, %name) { &ret &addr(~def/fields[~i]) }
 		~i = add i64 ~i, 1
 	}
 	&ret null
@@ -29,7 +29,7 @@ define internal ptr(%Field) @typedef.find(&ref %TypeDef ~def, %Str %name) {
 define private i1 @typedef.field(&ref %Type.Parser ~parser, &ref %TypeDef ~def, %Span %span) {
 	~parts: %Type.Parts
 	; Only the first two outer units are field syntax.
-	&try @type.parts(&~parser, %span, &~parts)
+	&try @type.parts(~parser, %span, ~parts)
 	; A field needs a name, colon and at least one type unit.
 	&if icmp ult i64 ~parts/len, 3 {
 		&ret @diagnostics.error(~parser/diagnostics[], %span, &s"incomplete_field", &s"incomplete field", &s"write name: type")
@@ -47,31 +47,31 @@ define private i1 @typedef.field(&ref %Type.Parser ~parser, &ref %TypeDef ~def, 
 	&if icmp ne i64 ~parts/extra_colon/end, 0 {
 		&ret @diagnostics.error(~parser/diagnostics[], ~parts/extra_colon, &s"missing_field_separator", &s"unexpected ':' in field type", &s"insert a comma between fields")
 	}
-	~prior: ptr(%Field) = @typedef.find(&~def, %name)
+	~prior: ptr(%Field) = @typedef.find(~def, %name)
 	; Report the second name together with the original field location.
 	&if icmp ne ptr ~prior, null {
 		~item: %Diagnostic = zeroinitializer
 		~item/primary = ~parts/first[0]
 		~item/code = &s"duplicate_field"
-		@diagnostic.string(&~item, &s"field", %name)
-		@diagnostic.integer(&~item, &s"first_ordinal", ~prior[]/ordinal)
+		@diagnostic.string(~item, &s"field", %name)
+		@diagnostic.integer(~item, &s"first_ordinal", ~prior[]/ordinal)
 		~item/message = &s"duplicate field name"
 		~item/related = ~prior[]/name_span
 		~item/note = &s"first field declared here"
 		~item/help = &s"rename or remove the duplicate field"
-		@diagnostics.add(~parser/diagnostics[], &~item)
+		@diagnostics.add(~parser/diagnostics[], ~item)
 		&ret false
 	}
-	&ref ~field: %Field = &~def/fields[~def/count]
+	&ref ~field: %Field = ~def/fields[~def/count]
 	~field/name = %name
 	~field/name_span = ~parts/first[0]
 	~field/span = %span
 	~field/ordinal = ~def/count
 	~parts/span/start = ~parts/first[2]/start
-	; A stored field can never be an unbounded view.
-	&try @type.parse(&~parser, ~parts/span, false, &~field/typ)
+	; Parse the field type in the containing declaration.
+	&try @type.parse(~parser, ~parts/span, ~field/typ)
 	; Every instance shares the same fixed field layout.
-	&try @type.fixed_member(&~parser, &~field/typ)
+	&try @type.fixed_member(~parser, ~field/typ)
 	~def/count = add i64 ~def/count, 1
 	&ret true
 }
@@ -80,7 +80,7 @@ define private i1 @typedef.field(&ref %Type.Parser ~parser, &ref %TypeDef ~def, 
 define private i1 @typedef.fields(&ref %Type.Parser ~parser, &ref %TypeDef ~def, &ref %Scanner ~scan) {
 	~count: i64
 	; Commas in nested aggregates do not contribute fields.
-	&try @type.count_list(&~scan, &~count)
+	&try @type.count_list(~scan, ~count)
 	; A managed empty struct is distinct from a native named type.
 	&if icmp eq i64 ~count, 0 { &ret true }
 	~def/fields = @arena.alloc(~parser/arena[], ~count, &sizeof(%Field))
@@ -90,9 +90,9 @@ define private i1 @typedef.fields(&ref %Type.Parser ~parser, &ref %TypeDef ~def,
 	; Each successful insertion publishes exactly one additional field.
 	&while icmp ult i64 ~def/count, ~count {
 		; Revisit the bounded original bytes after the count pass.
-		&try @scanner.element(&~scan, &~span)
+		&try @scanner.element(~scan, ~span)
 		; Earlier fields are available for duplicate detection.
-		&try @typedef.field(&~parser, &~def, ~span)
+		&try @typedef.field(~parser, ~def, ~span)
 	}
 	&ret true
 }
@@ -100,7 +100,7 @@ define private i1 @typedef.fields(&ref %Type.Parser ~parser, &ref %TypeDef ~def,
 ; Collect managed fields while keeping cursor lifetime local to the definition.
 define internal i1 @typedef.collect(&ref %Type.Parser ~parser, &ref %TypeDef ~def, %Span %body) {
 	~scan: %Scanner = @scanner.init(~parser/sources[], ~parser/diagnostics[], @type.interior(%body))
-	%ok = @typedef.fields(&~parser, &~def, &~scan)
-	@scanner.destroy(&~scan)
+	%ok = @typedef.fields(~parser, ~def, ~scan)
+	@scanner.destroy(~scan)
 	&ret %ok
 }

@@ -42,12 +42,12 @@ define internal !i32 @run(&ref i32 ~calls, &ref %Cell ~cell, i1 %enter, i1 %assi
 	%payload = &try @flag()
 	; Detect loading the successful status in place of the boolean value.
 	&if %payload { &fail }
-	~cell/value = &try @produce(&~calls, %assign)
+	~cell/value = &try @produce(&addr(~calls), %assign)
 	~inferred = &try ~cell.read()
 	%named: i32 = &try ~cell.read()
 	; Both bindings must see the committed field.
 	&try icmp eq i32 ~inferred, %named
-	&ret &try @produce(&~calls, %finish)
+	&ret &try @produce(&addr(~calls), %finish)
 }
 
 ; A runtime-sized call uses the original layout for both snapshots.

@@ -30,7 +30,7 @@ define private i1 @inspect.select(&ref %Context ~ctx, &ref %Registration ~row, &
 		; Each compatible contributor appears once per use, including repeated imports.
 		&while icmp ne ptr ~match, null {
 			; The registration identity distinguishes aliases of the same provider.
-			&if icmp eq ptr ~match[]/registration, &~row { &break }
+			&if icmp eq ptr ~match[]/registration, &addr(~row) { &break }
 			~match = ~match[]/next
 		}
 		; This provider may supply other functions in a merged namespace.
@@ -38,16 +38,16 @@ define private i1 @inspect.select(&ref %Context ~ctx, &ref %Registration ~row, &
 		%id = ~match[]/decl
 		~previous: i64
 		; Each exported key selects one declaration within this registration.
-		&try @index.insert(&~seen, ~ref/key, %id, &~previous)
+		&try @index.insert(~seen, ~ref/key, %id, ~previous)
 		; Keep the original use even if the next occurrence is a direct call.
 		&if icmp ne i64 ~previous, -1 { &continue }
-		~target: ptr(%Decl) = @module.target(&~ctx/module, ~ref/site)
+		~target: ptr(%Decl) = @module.target(~ctx/module, ~ref/site)
 		; An incomplete resolution must never yield a partial inventory.
 		&try icmp ne ptr ~target, null
-		~item: ptr(%Selection) = @arena.alloc(&~ctx/arena, 1, &sizeof(%Selection))
+		~item: ptr(%Selection) = @arena.alloc(~ctx/arena, 1, &sizeof(%Selection))
 		; Each node remains stable until inspection has finished rendering.
 		&try icmp ne ptr ~item, null
-		&ref ~decl: %Decl = &~row/provider[]/module/data[%id]
+		&ref ~decl: %Decl = ~row/provider[]/module/data[%id]
 		~item[]/name = ~ref/key
 		; Keep the historical compact spelling for function and storage imports.
 		&if icmp eq i8 ~ref/key/data[0], '@' { ~item[]/name = @str.slice(~ref/key, 1, ~ref/key/len) }
@@ -80,7 +80,7 @@ define private i1 @inspect.select(&ref %Context ~ctx, &ref %Registration ~row, &
 define internal i1 @inspect.selections(&ref %Context ~ctx, &ref %Registration ~row, &ref ptr(%Selection) ~first) {
 	~seen: %Index = zeroinitializer
 	~first = null
-	%ok = @inspect.select(&~ctx, &~row, &~seen, &~first)
-	@index.destroy(&~seen)
+	%ok = @inspect.select(~ctx, ~row, ~seen, ~first)
+	@index.destroy(~seen)
 	&ret %ok
 }

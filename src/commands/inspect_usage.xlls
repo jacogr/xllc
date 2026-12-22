@@ -15,7 +15,7 @@
 ; Replay only unambiguous explicit references across the original declaration.
 ; This covers untouched native instructions as well as rewritten operands.
 define private i1 @usage.scan(&ref %Context ~ctx, &ref %Module ~module, &ref %Decl ~item, &ref %Scanner ~scan) {
-	&ref ~files: %Sources = &~ctx/sources
+	&ref ~files: %Sources = ~ctx/sources
 	~token: %Token
 	~pending: i64 = -1
 	~depth: i64 = 0
@@ -23,7 +23,7 @@ define private i1 @usage.scan(&ref %Context ~ctx, &ref %Module ~module, &ref %De
 	&while true {
 		%before = ~scan/depth
 		; Retain the original half-open token range at every nesting depth.
-		&try @scanner.next(&~scan, &~token)
+		&try @scanner.next(~scan, ~token)
 		; The bounded span contains exactly one authored declaration.
 		&if icmp eq i32 ~token/kind, &Token::Eof { &ret true }
 		; Test the next significant token at the name's depth, skipping an entire
@@ -43,49 +43,49 @@ define private i1 @usage.scan(&ref %Context ~ctx, &ref %Module ~module, &ref %De
 		&if and i1 &(icmp ne i32 ~token/kind, &Token::Word), &(icmp ne i32 ~token/kind, &Token::QuotedName) { &continue }
 		; A redeclaration is not a use of the first prototype.
 		&if icmp eq i64 ~token/span/start, ~item/name_span/start { &continue }
-		%word = @span.bytes(&~files, ~token/span)
+		%word = @span.bytes(~files, ~token/span)
 		~id: i64 = -1
 		~symbol: i64 = -1
 		~provenance: i32 = &UsageSource::Ordinary
 		; Preserve the selected source contract even when another occurrence emits.
 		&if icmp ne i64 ~token/split, 0 {
 			~provenance = &UsageSource::Namespace
-			~id = @module.selection(&~module, ~token/span)
+			~id = @module.selection(~module, ~token/span)
 			%local = @lexical.local(%word)
 			; Qualified enum uses retain the member as well as the owner.
 			&if icmp eq i8 %local/data[0], '&' {
-				~symbol = @module.find_literal(&~module, @str.slice(%local, 1, %local/len))
+				~symbol = @module.find_literal(~module, @str.slice(%local, 1, %local/len))
 			}
 		} &elif icmp eq i8 %word/data[0], '@' {
 			; A trait slot declares a method and never refers to a same-named global.
 			&if icmp ne ptr ~item/trait, null { &continue }
-			~id = @module.selected(&~module, ~token/span/file, %word)
+			~id = @module.selected(~module, ~token/span/file, %word)
 			; The selected interface can expose a different physical name.
 			&if icmp ne i64 ~id, -1 {
 				~provenance = &UsageSource::Selective
 			} &else {
 				; Ordinary globals still use the decoded declaration index.
-				~id = @module.selection(&~module, ~token/span)
+				~id = @module.selection(~module, ~token/span)
 				; Provider-local prototype sites already carry an authored ID.
 				&if icmp eq i64 ~id, -1 {
-					~id = @candidate.usage(&~module, ~token/span/file, @module.find(&~module, %word))
+					~id = @candidate.usage(~module, ~token/span/file, @module.find(~module, %word))
 				}
 			}
 		} &elif icmp eq i8 %word/data[0], '&' {
 			; Use the literal operand table, including individual enum members.
-			~symbol = @module.find_literal(&~module, @str.slice(%word, 1, %word/len))
+			~symbol = @module.find_literal(~module, @str.slice(%word, 1, %word/len))
 			; Other directives and address markers have no literal identity.
 			&if icmp ne i64 ~symbol, -1 {
 				~id = ~module/symbols/data[~symbol]/decl
 				; A member selection cannot classify an adjacent sibling.
-				&if icmp eq i64 &(@module.selected(&~module, ~token/span/file, %word)), ~symbol {
+				&if icmp eq i64 &(@module.selected(~module, ~token/span/file, %word)), ~symbol {
 					~provenance = &UsageSource::Selective
 				}
 			}
 		}
 		; Never infer a named type from a percent-prefixed SSA token.
 		&if icmp eq i64 ~id, -1 { &continue }
-		&ref ~target: %Decl = @candidate.origin(&~module, ~id)
+		&ref ~target: %Decl = @candidate.origin(~module, ~id)
 		; Focused replay must use the same identity as semantic type observations.
 		&if and i1 ~target/shared_opaque, &(icmp ne ptr ~module/usage/filter, null) { ~id = ~target/previous }
 		; Only the grouped audit excludes local and recursive references.
@@ -93,9 +93,9 @@ define private i1 @usage.scan(&ref %Context ~ctx, &ref %Module ~module, &ref %De
 		%slot = ~module/usage/len
 		~binding: %UsageBinding = zeroinitializer
 		; Separate distinct aliases of a common physical declaration.
-		&try @imports.binding(&~ctx, ~token/span, ~token/span, &s"", ~id, ~symbol, ~provenance, &~binding)
+		&try @imports.binding(~ctx, ~token/span, ~token/span, &s"", ~id, ~symbol, ~provenance, ~binding)
 		; Deduplicate replay against semantic observations by authored identity.
-		&try @usage.record(&~module/usage, ~token/span, ~id, ~symbol, ~provenance, ~item/candidate, false, ~binding)
+		&try @usage.record(~module/usage, ~token/span, ~id, ~symbol, ~provenance, ~item/candidate, false, ~binding)
 		; Only a new function site needs its operand role refined by replay.
 		&if icmp ne i32 ~target/kind, &Decl::Function { &continue }
 		; The grouped audit does not distinguish calls from addresses.
@@ -109,12 +109,12 @@ define private i1 @usage.scan(&ref %Context ~ctx, &ref %Module ~module, &ref %De
 
 ; Match the compact declaration inventory while preserving candidate identity.
 define private i1 @usage.collect(&ref %Context ~ctx) {
-	&ref ~module: %Module = &~ctx/module
-	&ref ~uses: %Usage = &~module/usage
+	&ref ~module: %Module = ~ctx/module
+	&ref ~uses: %Usage = ~module/usage
 	%count = ~module/candidates/len
 	; A completely empty module has no declaration or usage rows.
 	&if icmp eq i64 %count, 0 { &ret true }
-	~uses/inventory = @arena.alloc(&~ctx/arena, %count, &sizeof(i64))
+	~uses/inventory = @arena.alloc(~ctx/arena, %count, &sizeof(i64))
 	; Map candidates to public inventory positions without exposing raw gaps.
 	&try icmp ne ptr ~uses/inventory, null
 	~i: i64 = 0
@@ -127,7 +127,7 @@ define private i1 @usage.collect(&ref %Context ~ctx) {
 	~position: i64 = 0
 	; Active provider headers participate with their original file and candidate.
 	&while icmp ult i64 ~i, ~module/len {
-		&ref ~item: %Decl = &~module/data[~i]
+		&ref ~item: %Decl = ~module/data[~i]
 		; Only raw fragments without a trait are omitted by the inventory renderer.
 		&if or i1 &(icmp ne i32 ~item/kind, &Decl::Raw), &(icmp ne ptr ~item/trait, null) {
 			~uses/inventory[~item/candidate] = ~position
@@ -145,10 +145,10 @@ define private i1 @usage.collect(&ref %Context ~ctx) {
 		~id: i64 = ~i
 		; Active output rows can refer to a different physical candidate.
 		&if !%literal { ~id = ~module/data[~i]/candidate }
-		&ref ~origin: %Decl = @candidate.origin(&~module, ~id)
-		~scan: %Scanner = @scanner.init(&~ctx/sources, &~ctx/diagnostics, ~origin/full)
-		%ok = @usage.scan(&~ctx, &~module, &~origin, &~scan)
-		@scanner.destroy(&~scan)
+		&ref ~origin: %Decl = @candidate.origin(~module, ~id)
+		~scan: %Scanner = @scanner.init(~ctx/sources, ~ctx/diagnostics, ~origin/full)
+		%ok = @usage.scan(~ctx, ~module, ~origin, ~scan)
+		@scanner.destroy(~scan)
 		; Release the delimiter stack before propagating a failed scan.
 		&try %ok
 		~i = add i64 ~i, 1
@@ -159,31 +159,31 @@ define private i1 @usage.collect(&ref %Context ~ctx) {
 ; Run the ordinary second pass, discard its sections and never invoke a tool.
 define internal i1 @inspect.usage(&ref %Context ~ctx) {
 	; Receiver observations and token replay share the same requester visibility.
-	~ctx/module/usage/visible = &~ctx/visibility/visible
+	~ctx/module/usage/visible = &addr(~ctx/visibility/visible)
 	%requested = ~ctx/module/focus/candidate
 	; A qualified query displays its provider but collects sites by shared identity.
 	&if icmp ne ptr ~ctx/module/usage/filter, null {
-		&ref ~target: %Decl = @candidate.origin(&~ctx/module, %requested)
+		&ref ~target: %Decl = @candidate.origin(~ctx/module, %requested)
 		; Interface references were already recorded under the first opaque type.
 		&if ~target/shared_opaque { ~ctx/module/focus/candidate = ~target/previous }
 	}
 	~out: %ModuleEmitter = zeroinitializer
-	%ok = @stage.module(&~ctx, &~out)
-	@emitter.destroy(&~out)
+	%ok = @stage.module(~ctx, ~out)
+	@emitter.destroy(~out)
 	; No partial audit survives an invalid body.
 	&try %ok
 	; Preserve any located diagnostic before falling back to an allocation error.
-	&if @usage.collect(&~ctx) {
+	&if @usage.collect(~ctx) {
 		; Only a grouped audit needs provider guidance.
-		&if icmp eq ptr ~ctx/module/usage/filter, null { &ret @usage.plan(&~ctx) }
+		&if icmp eq ptr ~ctx/module/usage/filter, null { &ret @usage.plan(~ctx) }
 		; Restore the requested declaration for both renderers.
 		~ctx/module/focus/candidate = %requested
 		; Semantic observations and replay share the same final site order.
-		&if @refs.order(&~ctx/module) { &ret true }
+		&if @refs.order(~ctx/module) { &ret true }
 	}
 	; A failed scanner already owns its diagnostic.
 	&if icmp ne i64 ~ctx/diagnostics/len, 0 { &ret false }
-	&ret @stage.error(&~ctx/diagnostics, &s"output_render_failed", &s"cannot collect explicit uses", &s"check available memory")
+	&ret @stage.error(~ctx/diagnostics, &s"output_render_failed", &s"cannot collect explicit uses", &s"check available memory")
 }
 
 ; Both projections distinguish a source spelling from its eventual LLVM owner.
@@ -201,27 +201,27 @@ define private %Str @usage.kind(&ref %Context ~ctx, &ref %UsageKey ~key, &ref %D
 	; Type contracts are resolved before registration indexes are populated.
 	&if icmp eq i32 ~item/kind, &Decl::Type {
 		; Classify the original written constructor after selection freezes.
-		&if icmp eq i64 &(@module.selected(&~ctx/module, %source, ~item/name)), ~key/candidate { &ret &s"selective" }
+		&if icmp eq i64 &(@module.selected(~ctx/module, %source, ~item/name)), ~key/candidate { &ret &s"selective" }
 	}
 	~visible: i1
 	; Literal IDs and declaration IDs belong to distinct frozen domains.
 	&if icmp eq i64 ~key/symbol, -1 {
-		~visible = @visibility.candidate(&~ctx/visibility, %source, ~key/candidate)
+		~visible = @visibility.candidate(~ctx/visibility, %source, ~key/candidate)
 	} &else {
 		; Member visibility is independent of its siblings.
-		~visible = @visibility.symbol(&~ctx/visibility, %source, ~key/symbol)
+		~visible = @visibility.symbol(~ctx/visibility, %source, ~key/symbol)
 	}
 	; Observe missing access without rejecting the existing source.
 	&if !~visible {
 		~reason = &s"missing_dependency"
 		; A private name cannot be made accessible through another include.
-		&if @str.equal(@visibility.linkage(&~item), &s"private") { ~reason = &s"private" }
+		&if @str.equal(@visibility.linkage(~item), &s"private") { ~reason = &s"private" }
 		&ret &s"inaccessible"
 	}
 	~i: i64 = 0
 	; A direct edge wins even if a longer include path also exists.
 	&while icmp ult i64 ~i, ~ctx/sources/edges/len {
-		&ref ~edge: %SourceEdge = &~ctx/sources/edges/data[~i]
+		&ref ~edge: %SourceEdge = ~ctx/sources/edges/data[~i]
 		~i = add i64 ~i, 1
 		; Ignore imports and directives in other files.
 		&if icmp ne i32 ~edge/kind, &SourceEdge::Include { &continue }
@@ -234,16 +234,16 @@ define private %Str @usage.kind(&ref %Context ~ctx, &ref %UsageKey ~key, &ref %D
 ; Resolve display data only after every emission slot has been finalized.
 define private void @usage.describe(&ref %Context ~ctx, &ref %UsageRow ~row, &ref %UsageDetail ~detail) {
 	&ref ~key: %UsageKey = &addr(~row/key[])
-	&ref ~item: %Decl = @candidate.origin(&~ctx/module, ~key/candidate)
+	&ref ~item: %Decl = @candidate.origin(~ctx/module, ~key/candidate)
 	~detail = zeroinitializer
 	~detail/member = -1
 	~detail/declaration = ~ctx/module/usage/inventory[~key/candidate]
 	~detail/name = ~item/name
 	~detail/target = ~item/name_span
-	~detail/kind = @usage.kind(&~ctx, &~key, &~item, &~detail/reason)
+	~detail/kind = @usage.kind(~ctx, ~key, ~item, ~detail/reason)
 	; A literal use includes its leading ampersand and optional owner.
 	&if icmp ne i64 ~key/symbol, -1 {
-		~detail/name = @span.bytes(&~ctx/sources, ~row/site)
+		~detail/name = @span.bytes(~ctx/sources, ~row/site)
 		~detail/target = ~ctx/module/symbols/data[~key/symbol]/name_span
 		; Expose the member ordinal rather than a flattened symbol bit.
 		&if icmp eq i32 ~item/kind, &Decl::Enum {
@@ -255,30 +255,30 @@ define private void @usage.describe(&ref %Context ~ctx, &ref %UsageRow ~row, &re
 
 ; Derive suggestions from the complete inventory without activating any import.
 define private i1 @usage.plan(&ref %Context ~ctx) {
-	&ref ~uses: %Usage = &~ctx/module/usage
+	&ref ~uses: %Usage = ~ctx/module/usage
 	; Replay is complete. Release the index before changing its borrowed keys.
-	@index.destroy(&~uses/keys)
+	@index.destroy(~uses/keys)
 	~i: i64 = 0
 	~kept: i64 = 0
 	; Preserve observation order while removing provider-local opaque references.
 	&while icmp ult i64 ~i, ~uses/len {
-		&ref ~row: %UsageRow = &~uses/data[~i]
+		&ref ~row: %UsageRow = ~uses/data[~i]
 		~i = add i64 ~i, 1
 		&ref ~key: %UsageKey = &addr(~row/key[])
-		&ref ~item: %Decl = @candidate.origin(&~ctx/module, ~key/candidate)
+		&ref ~item: %Decl = @candidate.origin(~ctx/module, ~key/candidate)
 		; Only unqualified opaque contracts were grouped before visibility froze.
 		&if and i1 ~item/opaque, &(icmp eq i64 ~key/provenance, &UsageSource::Ordinary) {
 			%source = ~row/site/file
-			%id = @candidate.usage(&~ctx/module, %source, ~key/candidate)
+			%id = @candidate.usage(~ctx/module, %source, ~key/candidate)
 			; The provider's own signature creates no external dependency.
 			&if icmp eq i32 ~ctx/module/data[%id]/full/file, %source { &continue }
-			%selected = @module.selected(&~ctx/module, %source, ~item/name)
+			%selected = @module.selected(~ctx/module, %source, ~item/name)
 			~key/candidate = select i1 &(icmp eq i64 %selected, -1), i64 %id, i64 %selected
 		}
 		~detail: %UsageDetail
-		@usage.describe(&~ctx, &~row, &~detail)
+		@usage.describe(~ctx, ~row, ~detail)
 		; A partial plan must not reach either renderer.
-		&try @advice.add(&~ctx, &~row, ~detail/kind, ~detail/name)
+		&try @advice.add(~ctx, ~row, ~detail/kind, ~detail/name)
 		; Only move rows after skipping a local occurrence.
 		&if icmp ne i64 ~kept, &(sub i64 ~i, 1) { ~uses/data[~kept] = ~row }
 		~kept = add i64 ~kept, 1
@@ -289,65 +289,65 @@ define private i1 @usage.plan(&ref %Context ~ctx) {
 
 ; Empty results describe observed spellings only, never removable dependencies.
 define internal i1 @usage.text(&ref %Buffer ~out, &ref %Context ~ctx) {
-	&ref ~uses: %Usage = &~ctx/module/usage
+	&ref ~uses: %Usage = ~ctx/module/usage
 	; Default inspection stays byte-compatible and shallow.
 	&if icmp eq ptr ~uses/arena, null { &ret true }
 	; Focused queries have their own locations and totals.
-	&if icmp ne ptr ~uses/filter, null { &ret @refs.text(&~out, &~ctx) }
+	&if icmp ne ptr ~uses/filter, null { &ret @refs.text(~out, ~ctx) }
 	; State the scope even when no cross-file name was observed.
-	&try @buffer.append(&~out, &s"Explicit cross-file uses (excludes inferred and ambiguous names):\0A")
+	&try @buffer.append(~out, &s"Explicit cross-file uses (excludes inferred and ambiguous names):\0A")
 	; An empty report is not evidence that an edge is redundant.
 	&if icmp eq i64 ~uses/len, 0 {
 		; An empty named inventory can still have behavioural dependencies.
-		&try @buffer.append(&~out, &s"  none observed\0A")
+		&try @buffer.append(~out, &s"  none observed\0A")
 	}
 	~i: i64 = 0
 	; The insertion order is independent of hash layout.
 	&while icmp ult i64 ~i, ~uses/len {
-		&ref ~row: %UsageRow = &~uses/data[~i]
+		&ref ~row: %UsageRow = ~uses/data[~i]
 		~detail: %UsageDetail
-		@usage.describe(&~ctx, &~row, &~detail)
+		@usage.describe(~ctx, ~row, ~detail)
 		; Navigate from the first original use to the authored target.
-		&try @inspect.position(&~out, &~ctx/sources, ~row/site, false)
+		&try @inspect.position(~out, ~ctx/sources, ~row/site, false)
 		; Keep provenance separate from the target spelling.
-		&try icmp eq i32 &(@fmt.write2(&~out, &s"use {} {}", ~detail/kind, ~detail/name)), &Fmt::Ok
+		&try icmp eq i32 &(@fmt.write2(~out, &s"use {} {}", ~detail/kind, ~detail/name)), &Fmt::Ok
 		; Show the public spelling even when the selected LLVM name differs.
 		&if icmp ne i64 ~row/binding/exposed/len, 0 {
 			; Never flatten qualified references into unqualified suggestions.
 			&if icmp ne i64 ~row/binding/space/len, 0 {
 				; The registration belongs only to its original requester.
-				&try icmp eq i32 &(@fmt.write1(&~out, &s" namespace {}", ~row/binding/space)), &Fmt::Ok
+				&try icmp eq i32 &(@fmt.write1(~out, &s" namespace {}", ~row/binding/space)), &Fmt::Ok
 			}
 			; Keep the exact exposed name independent of the namespace.
-			&try icmp eq i32 &(@fmt.write1(&~out, &s" exposed {}", ~row/binding/exposed)), &Fmt::Ok
+			&try icmp eq i32 &(@fmt.write1(~out, &s" exposed {}", ~row/binding/exposed)), &Fmt::Ok
 		}
 		; Explain why no safe selection was produced.
 		&if icmp ne i64 ~row/guidance/len, 0 {
 			; Omit uncertain edits from the grouped suggestions.
-			&try icmp eq i32 &(@fmt.write1(&~out, &s" ({})", ~row/guidance)), &Fmt::Ok
+			&try icmp eq i32 &(@fmt.write1(~out, &s" ({})", ~row/guidance)), &Fmt::Ok
 		}
 		; Distinguish missing dependencies from private targets.
 		&if icmp ne i64 ~detail/reason/len, 0 {
 			; Include the reason alongside inaccessible names.
-			&try icmp eq i32 &(@fmt.write1(&~out, &s" ({})", ~detail/reason)), &Fmt::Ok
+			&try icmp eq i32 &(@fmt.write1(~out, &s" ({})", ~detail/reason)), &Fmt::Ok
 		}
 		; The second location identifies the original declaration or member.
-		&try @buffer.append(&~out, &s" -> ")
+		&try @buffer.append(~out, &s" -> ")
 		; Use the same byte coordinates as source diagnostics.
-		&try @text.position(&~out, &~ctx/sources, ~detail/target/file, @span.location(&~ctx/sources, ~detail/target))
+		&try @text.position(~out, ~ctx/sources, ~detail/target/file, @span.location(~ctx/sources, ~detail/target))
 		; An earlier explicit address must not hide a later operation.
 		&if icmp ne i64 ~row/receiver/end, 0 {
 			; Point at the actual receiver suffix, not an earlier address.
-			&try icmp eq i32 &(@fmt.write1(&~out, &s" receiver {} at ", ~row/operation)), &Fmt::Ok
+			&try icmp eq i32 &(@fmt.write1(~out, &s" receiver {} at ", ~row/operation)), &Fmt::Ok
 			; Receiver ranges remain in their originating file.
-			&try @text.position(&~out, &~ctx/sources, ~row/receiver/file, @span.location(&~ctx/sources, ~row/receiver))
+			&try @text.position(~out, ~ctx/sources, ~row/receiver/file, @span.location(~ctx/sources, ~row/receiver))
 		}
 		; Complete the row before advancing.
-		&try @buffer.append_byte(&~out, '\0A')
+		&try @buffer.append_byte(~out, '\0A')
 		~i = add i64 ~i, 1
 	}
 	; Empty imports and re-exports can both matter without any named use.
-	&try @buffer.append(&~out, &s"Dependency guidance (never implies an edge is removable):\0A")
+	&try @buffer.append(~out, &s"Dependency guidance (never implies an edge is removable):\0A")
 	~group: ptr(%UsageAdvice) = ~uses/advice
 	; Show source-relative forms, keeping internal names out of selections.
 	&while icmp ne ptr ~group, null {
@@ -355,36 +355,36 @@ define internal i1 @usage.text(&ref %Buffer ~out, &ref %Context ~ctx) {
 		%include = @str.equal(~group[]/kind, &s"include")
 		%form = select i1 %include, %Str &s"include", %Str &s"import"
 		; Group the names under the legal provider path.
-		&try icmp eq i32 &(@fmt.write3(&~out, &s"  {} &{} \22{}\22 ", %source, %form, ~group[]/path)), &Fmt::Ok
+		&try icmp eq i32 &(@fmt.write3(~out, &s"  {} &{} \22{}\22 ", %source, %form, ~group[]/path)), &Fmt::Ok
 		; Internal names explain why the include is needed.
-		&try @buffer.append(&~out, &(select i1 %include, %Str &s"for ", %Str &s"{ "))
+		&try @buffer.append(~out, &(select i1 %include, %Str &s"for ", %Str &s"{ "))
 		~entry: ptr(%UsageName) = ~group[]/names
 		; Follow stable first observation order.
 		&while icmp ne ptr ~entry, null {
 			; Each name retains the source sigil.
-			&try @buffer.append(&~out, ~entry[]/name)
+			&try @buffer.append(~out, ~entry[]/name)
 			~entry = ~entry[]/next
 			; Only adjacent names need a comma.
 			&if icmp ne ptr ~entry, null {
 				; Keep the source list ready for human review.
-				&try @buffer.append(&~out, &s", ")
+				&try @buffer.append(~out, &s", ")
 			}
 		}
 		; Only public selections have a closing brace.
-		&try @buffer.append(&~out, &(select i1 %include, %Str &s"\0A", %Str &s" }\0A"))
+		&try @buffer.append(~out, &(select i1 %include, %Str &s"\0A", %Str &s" }\0A"))
 		~group = ~group[]/next
 	}
 	~dep: ptr(%UsageBehavior) = ~uses/behavior
 	; Behaviour can arrive through an empty import without naming the target.
 	&while icmp ne ptr ~dep, null {
 		; The original requirement can be a contract or a nested proof.
-		&try @inspect.position(&~out, &~ctx/sources, ~dep[]/site, false)
+		&try @inspect.position(~out, ~ctx/sources, ~dep[]/site, false)
 		; This is an observation, never a named import suggestion.
-		&try icmp eq i32 &(@fmt.write2(&~out, &s"behavior {} {} -> ", ~dep[]/kind, ~dep[]/name)), &Fmt::Ok
+		&try icmp eq i32 &(@fmt.write2(~out, &s"behavior {} {} -> ", ~dep[]/kind, ~dep[]/name)), &Fmt::Ok
 		; Navigate to the registration even for a private method.
-		&try @text.position(&~out, &~ctx/sources, ~dep[]/provider/file, @span.location(&~ctx/sources, ~dep[]/provider))
+		&try @text.position(~out, ~ctx/sources, ~dep[]/provider/file, @span.location(~ctx/sources, ~dep[]/provider))
 		; End the dependency before advancing.
-		&try @buffer.append_byte(&~out, '\0A')
+		&try @buffer.append_byte(~out, '\0A')
 		~dep = ~dep[]/next
 	}
 	&ret true
@@ -392,139 +392,139 @@ define internal i1 @usage.text(&ref %Buffer ~out, &ref %Context ~ctx) {
 
 ; Publish original IDs and half-open byte ranges, independent of visibility layout.
 define internal i1 @usage.json(&ref %Json ~out, &ref %Context ~ctx) {
-	&ref ~uses: %Usage = &~ctx/module/usage
+	&ref ~uses: %Usage = ~ctx/module/usage
 	; Only successful usage inspection extends the inventory.
 	&if icmp eq ptr ~uses/arena, null { &ret true }
 	; Reuse the complete inspection inventory with a targeted site list.
-	&if icmp ne ptr ~uses/filter, null { &ret @refs.json(&~out, &~ctx) }
+	&if icmp ne ptr ~uses/filter, null { &ret @refs.json(~out, ~ctx) }
 	; Keep an empty array when no explicit outside uses were observed.
-	&try @json.field.array(&~out, &s"usage")
+	&try @json.field.array(~out, &s"usage")
 	~i: i64 = 0
 	; Each unique consumer, authored target and provenance contributes one row.
 	&while icmp ult i64 ~i, ~uses/len {
-		&ref ~row: %UsageRow = &~uses/data[~i]
+		&ref ~row: %UsageRow = ~uses/data[~i]
 		~detail: %UsageDetail
-		@usage.describe(&~ctx, &~row, &~detail)
+		@usage.describe(~ctx, ~row, ~detail)
 		; Start with the requesting physical source.
-		&try @json.object(&~out)
+		&try @json.object(~out)
 		; Reference the existing source inventory.
-		&try @json.field.unsigned(&~out, &s"source", ~row/key[]/source)
+		&try @json.field.unsigned(~out, &s"source", ~row/key[]/source)
 		; Keep the authored target even for a reused provider prototype.
-		&try @json.field.unsigned(&~out, &s"candidate", ~row/key[]/candidate)
+		&try @json.field.unsigned(~out, &s"candidate", ~row/key[]/candidate)
 		; Some provider contracts have no separate declaration in the output.
 		&if icmp ne i64 ~detail/declaration, -1 {
 			; This is a position in the rendered declarations array.
-			&try @json.field.unsigned(&~out, &s"declaration", ~detail/declaration)
+			&try @json.field.unsigned(~out, &s"declaration", ~detail/declaration)
 		}
 		; Enum members index the declaration's member array.
 		&if icmp ne i64 ~detail/member, -1 {
 			; The ordinal is relative to the owning declaration.
-			&try @json.field.unsigned(&~out, &s"member", ~detail/member)
+			&try @json.field.unsigned(~out, &s"member", ~detail/member)
 		}
 		; Preserve the exact target spelling.
-		&try @json.field.string(&~out, &s"name", ~detail/name)
+		&try @json.field.string(~out, &s"name", ~detail/name)
 		; Explicit uses remain observable before visibility enforcement.
-		&try @json.field.string(&~out, &s"kind", ~detail/kind)
+		&try @json.field.string(~out, &s"kind", ~detail/kind)
 		; Preserve the registration root separately from its included leaf.
 		&if icmp ne i32 ~row/binding/provider, -1 {
 			; An existing registration never needs another import suggestion.
-			&try @json.field.unsigned(&~out, &s"provider_source", &(zext i32 ~row/binding/provider to i64))
+			&try @json.field.unsigned(~out, &s"provider_source", &(zext i32 ~row/binding/provider to i64))
 		}
 		; Mapped exports retain both public and physical names.
 		&if icmp ne i64 ~row/binding/exposed/len, 0 {
 			; Preserve exact sigils and quotes.
-			&try @json.field.string(&~out, &s"exposed", ~row/binding/exposed)
+			&try @json.field.string(~out, &s"exposed", ~row/binding/exposed)
 		}
 		; Keep producer intent even on an inferred receiver.
 		&if icmp ne i64 ~row/binding/space/len, 0 {
 			; Namespace spelling is scoped to the requester.
-			&try @json.field.string(&~out, &s"namespace", ~row/binding/space)
+			&try @json.field.string(~out, &s"namespace", ~row/binding/space)
 		}
 		; Ambiguous or renamed views need a human decision.
 		&if icmp ne i64 ~row/guidance/len, 0 {
 			; An explanation does not authorize an edit.
-			&try @json.field.string(&~out, &s"guidance", ~row/guidance)
+			&try @json.field.string(~out, &s"guidance", ~row/guidance)
 		}
 		; Keep the resolved operation even if the group starts with an address.
 		&if icmp ne i64 ~row/receiver/end, 0 {
 			; The operation key can differ from the physical declaration.
-			&try @json.field.string(&~out, &s"receiver", ~row/operation)
+			&try @json.field.string(~out, &s"receiver", ~row/operation)
 			; Preserve the original operation token independently of the group.
-			&try @json.range(&~out, &s"receiver_range", ~row/receiver)
+			&try @json.range(~out, &s"receiver_range", ~row/receiver)
 		}
 		; Only inaccessible rows have an exclusion reason.
 		&if icmp ne i64 ~detail/reason/len, 0 {
 			; A private target has no legal import spelling.
-			&try @json.field.string(&~out, &s"reason", ~detail/reason)
+			&try @json.field.string(~out, &s"reason", ~detail/reason)
 		}
 		; The earliest use belongs to the requester.
-		&try @json.range(&~out, &s"range", ~row/site)
+		&try @json.range(~out, &s"range", ~row/site)
 		; The target may be a nested declaration in a provider.
-		&try @json.field.unsigned(&~out, &s"target_source", &(zext i32 ~detail/target/file to i64))
+		&try @json.field.unsigned(~out, &s"target_source", &(zext i32 ~detail/target/file to i64))
 		; Member references navigate to the member itself.
-		&try @json.range(&~out, &s"target_range", ~detail/target)
+		&try @json.range(~out, &s"target_range", ~detail/target)
 		; Finish the group before the next observation.
-		&try @json.end_object(&~out)
+		&try @json.end_object(~out)
 		~i = add i64 ~i, 1
 	}
 	; Keep suggestions separate from the observed usage inventory.
-	&try @json.end_array(&~out)
+	&try @json.end_array(~out)
 	; Empty advice is valid even when uses exist.
-	&try @json.field.array(&~out, &s"suggestions")
+	&try @json.field.array(~out, &s"suggestions")
 	~group: ptr(%UsageAdvice) = ~uses/advice
 	; Each group has a single access form and source-relative path.
 	&while icmp ne ptr ~group, null {
 		; Source IDs refer to the unchanged inspection inventory.
-		&try @json.object(&~out)
+		&try @json.object(~out)
 		; Paths start at this file's directory.
-		&try @json.field.unsigned(&~out, &s"source", &(zext i32 ~group[]/source to i64))
+		&try @json.field.unsigned(~out, &s"source", &(zext i32 ~group[]/source to i64))
 		; The provider is the original declaring file.
-		&try @json.field.unsigned(&~out, &s"provider_source", &(zext i32 ~group[]/provider to i64))
+		&try @json.field.unsigned(~out, &s"provider_source", &(zext i32 ~group[]/provider to i64))
 		; Internal names require inclusion.
-		&try @json.field.string(&~out, &s"kind", ~group[]/kind)
+		&try @json.field.string(~out, &s"kind", ~group[]/kind)
 		; No cwd or absolute paths are required.
-		&try @json.field.string(&~out, &s"path", ~group[]/path)
+		&try @json.field.string(~out, &s"path", ~group[]/path)
 		; Includes list the reason for retaining the edge.
-		&try @json.field.array(&~out, &s"names")
+		&try @json.field.array(~out, &s"names")
 		~entry: ptr(%UsageName) = ~group[]/names
 		; Keep the same stable order as text output.
 		&while icmp ne ptr ~entry, null {
 			; Preserve the original selection sigil.
-			&try @json.string(&~out, ~entry[]/name)
+			&try @json.string(~out, ~entry[]/name)
 			~entry = ~entry[]/next
 		}
 		; Complete the group before following the next provider.
-		&try @json.end_array(&~out)
+		&try @json.end_array(~out)
 		; No suggestion asserts that a directive can be removed.
-		&try @json.end_object(&~out)
+		&try @json.end_object(~out)
 		~group = ~group[]/next
 	}
 	; Implicit dependencies never enter the selection list.
-	&try @json.end_array(&~out)
+	&try @json.end_array(~out)
 	; Registration coordinates are independent of any physical LLVM symbol.
-	&try @json.field.array(&~out, &s"behavior")
+	&try @json.field.array(~out, &s"behavior")
 	~dep: ptr(%UsageBehavior) = ~uses/behavior
 	; Each requester records the first request per role and registration.
 	&while icmp ne ptr ~dep, null {
 		; The requester remains the authored function's source.
-		&try @json.object(&~out)
+		&try @json.object(~out)
 		; Nested proofs may use a type occurrence from a different source.
-		&try @json.field.unsigned(&~out, &s"source", &(zext i32 ~dep[]/source to i64))
+		&try @json.field.unsigned(~out, &s"source", &(zext i32 ~dep[]/source to i64))
 		; Identify the file owning the observed range.
-		&try @json.field.unsigned(&~out, &s"site_source", &(zext i32 ~dep[]/site/file to i64))
+		&try @json.field.unsigned(~out, &s"site_source", &(zext i32 ~dep[]/site/file to i64))
 		; The original proof or acquisition site is navigable.
-		&try @json.range(&~out, &s"range", ~dep[]/site)
+		&try @json.range(~out, &s"range", ~dep[]/site)
 		; The provider supplies the implementation or destructor.
-		&try @json.field.unsigned(&~out, &s"provider_source", &(zext i32 ~dep[]/provider/file to i64))
+		&try @json.field.unsigned(~out, &s"provider_source", &(zext i32 ~dep[]/provider/file to i64))
 		; Point to the registration rather than a generated adapter.
-		&try @json.range(&~out, &s"provider_range", ~dep[]/provider)
+		&try @json.range(~out, &s"provider_range", ~dep[]/provider)
 		; Keep implementation evidence separate from automatic cleanup.
-		&try @json.field.string(&~out, &s"kind", ~dep[]/kind)
+		&try @json.field.string(~out, &s"kind", ~dep[]/kind)
 		; This label is descriptive and never a proposed selection.
-		&try @json.field.string(&~out, &s"name", ~dep[]/name)
+		&try @json.field.string(~out, &s"name", ~dep[]/name)
 		; Advance only after publishing the complete entry.
-		&try @json.end_object(&~out)
+		&try @json.end_object(~out)
 		~dep = ~dep[]/next
 	}
-	&ret @json.end_array(&~out)
+	&ret @json.end_array(~out)
 }

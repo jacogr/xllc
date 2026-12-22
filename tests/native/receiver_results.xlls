@@ -58,10 +58,10 @@ define i32 @raw(ptr %fn.dot, i32 %v.dot) {
 define i32 @main() {
 	~v: i32 = 42
 	~b: %Box(i32) = zeroinitializer
-	~b/data = &~v
-	~p: ptr(%Box(i32)) = &~b
+	~b/data = &addr(~v)
+	~p: ptr(%Box(i32)) = &addr(~b)
 	%r = @identity(~p[].get())
 	; A pointer to the pointer slot would read the wrong object.
 	&if icmp ne i32 %r, 42 { &ret 1 }
-	&ret @via(&~b)
+	&ret @via(&addr(~b))
 }

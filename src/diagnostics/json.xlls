@@ -10,114 +10,114 @@
 ; A compact half-open range inherits the file of its enclosing record.
 define internal i1 @json.range(&ref %Json ~out, %Str %key, %Span %span) {
 	; Keep the two offsets together under their semantic key.
-	&try @json.field.array(&~out, %key)
+	&try @json.field.array(~out, %key)
 	; The start includes the first selected byte.
-	&try @json.unsigned(&~out, %span/start)
+	&try @json.unsigned(~out, %span/start)
 	; The end can point one byte past the final source byte.
-	&try @json.unsigned(&~out, %span/end)
-	&ret @json.end_array(&~out)
+	&try @json.unsigned(~out, %span/end)
+	&ret @json.end_array(~out)
 }
 
 ; Resolve a standalone diagnostic site without depending on an inventory.
 define internal i1 @diagnostic.json.location(&ref %Json ~out, &ref %Sources ~files, %Span ~site) {
 	%id = zext i32 ~site/file to i64
-	%loc = @span.location(&~files, ~site)
+	%loc = @span.location(~files, ~site)
 	; Each primary and related record owns its own navigation target.
-	&try @json.field.object(&~out, &s"location")
+	&try @json.field.object(~out, &s"location")
 	; Related sites can refer to an entirely different file.
-	&try @json.field.string(&~out, &s"path", ~files/data[%id]/path)
+	&try @json.field.string(~out, &s"path", ~files/data[%id]/path)
 	; Use the same starting line as the human renderer.
-	&try @json.field.unsigned(&~out, &s"line", %loc/line)
+	&try @json.field.unsigned(~out, &s"line", %loc/line)
 	; Columns count bytes from one on that line.
-	&try @json.field.unsigned(&~out, &s"column", %loc/column)
+	&try @json.field.unsigned(~out, &s"column", %loc/column)
 	; Retain the complete selection even across lines.
-	&try @json.range(&~out, &s"range", ~site)
-	&ret @json.end_object(&~out)
+	&try @json.range(~out, &s"range", ~site)
+	&ret @json.end_object(~out)
 }
 
 ; Serialize the producer's unique facts by value kind, independent of code.
 define private i1 @diagnostic.json.data(&ref %Json ~out, &ref %Diagnostic ~item) {
 	; An empty fact table still has an object representation.
-	&try @json.field.object(&~out, &s"data")
+	&try @json.field.object(~out, &s"data")
 	~i: i32 = 0
 	; Only initialized slots contain stable key and value slices.
 	&while icmp ult i32 ~i, ~item/factCount {
-		&ref ~fact: %Fact = &~item/facts[&(zext i32 ~i to i64)]
+		&ref ~fact: %Fact = ~item/facts[&(zext i32 ~i to i64)]
 		; String bytes use the writer's normal escaping rules.
 		&if icmp eq i32 ~fact/kind, &Fact::String {
 			; Facts may contain embedded zeroes or malformed UTF-8.
-			&try @json.field.string(&~out, ~fact/key, ~fact/string)
+			&try @json.field.string(~out, ~fact/key, ~fact/string)
 		} &elif icmp eq i32 ~fact/kind, &Fact::Strings {
 			; Even an empty list has an explicit array representation.
-			&try @json.field.array(&~out, ~fact/key)
+			&try @json.field.array(~out, ~fact/key)
 			~j: i64 = 0
 			; Preserve producer order and normal JSON escaping for every element.
 			&while icmp ult i64 ~j, ~fact/count {
 				; Never publish a partial array on a writer failure.
-				&try @json.string(&~out, ~fact/strings[~j])
+				&try @json.string(~out, ~fact/strings[~j])
 				~j = add i64 ~j, 1
 			}
 			; Resume writing the remaining facts in the enclosing object.
-			&try @json.end_array(&~out)
+			&try @json.end_array(~out)
 		} &else {
 			; The remaining fact kind holds a signed integer.
-			&try @json.field.signed(&~out, ~fact/key, ~fact/integer)
+			&try @json.field.signed(~out, ~fact/key, ~fact/integer)
 		}
 		~i = add i32 ~i, 1
 	}
 	; Keep metadata completeness outside the producer's namespace.
-	&try @json.end_object(&~out)
+	&try @json.end_object(~out)
 	; Omission signals complete data, including an empty object.
-	&if ~item/factsTruncated { &ret @json.field.boolean(&~out, &s"data_truncated", true) }
+	&if ~item/factsTruncated { &ret @json.field.boolean(~out, &s"data_truncated", true) }
 	&ret true
 }
 
 ; Attach notes and help to their primary error instead of adding new errors.
 define private i1 @diagnostic.json(&ref %Json ~out, &ref %Sources ~files, &ref %Diagnostic ~item) {
 	; Start one record per primary diagnostic.
-	&try @json.object(&~out)
+	&try @json.object(~out)
 	; Keep the stable identifier independent of human wording.
-	&try @json.field.string(&~out, &s"code", ~item/code)
+	&try @json.field.string(~out, &s"code", ~item/code)
 	; Use the producer's original explanation.
-	&try @json.field.string(&~out, &s"message", ~item/message)
+	&try @json.field.string(~out, &s"message", ~item/message)
 	; An unreadable root or usage error has no source bytes.
 	&if !~item/unlocated {
 		; Resolve the primary before attaching any earlier site.
-		&try @diagnostic.json.location(&~out, &~files, ~item/primary)
+		&try @diagnostic.json.location(~out, ~files, ~item/primary)
 	}
 	; A note always carries its own span.
 	&if icmp ne i64 ~item/note/len, 0 {
 		; Keep the original explanation with the related site.
-		&try @json.field.object(&~out, &s"related")
+		&try @json.field.object(~out, &s"related")
 		; The note has no independent diagnostic code.
-		&try @json.field.string(&~out, &s"message", ~item/note)
+		&try @json.field.string(~out, &s"message", ~item/note)
 		; Resolve the related file independently.
-		&try @diagnostic.json.location(&~out, &~files, ~item/related)
+		&try @diagnostic.json.location(~out, ~files, ~item/related)
 		; Resume the primary record for help and metadata.
-		&try @json.end_object(&~out)
+		&try @json.end_object(~out)
 	}
 	; Omit help when the producer has no suggested correction.
 	&if icmp ne i64 ~item/help/len, 0 {
 		; Preserve the same guidance as the text diagnostic.
-		&try @json.field.string(&~out, &s"help", ~item/help)
+		&try @json.field.string(~out, &s"help", ~item/help)
 	}
 	; Keep available facts even when some metadata was dropped.
-	&try @diagnostic.json.data(&~out, &~item)
-	&ret @json.end_object(&~out)
+	&try @diagnostic.json.data(~out, ~item)
+	&ret @json.end_object(~out)
 }
 
 ; Add the common command outcome to an open object before command-specific fields.
 define internal i1 @diagnostics.json(&ref %Json ~out, &ref %Sources ~files, &ref %Diagnostics ~items, i1 %success) {
 	; A worker can fail even if recording a diagnostic failed.
-	&try @json.field.boolean(&~out, &s"success", %success)
+	&try @json.field.boolean(~out, &s"success", %success)
 	; Successful commands still expose an empty diagnostic list.
-	&try @json.field.array(&~out, &s"diagnostics")
+	&try @json.field.array(~out, &s"diagnostics")
 	~i: i64 = 0
 	; Preserve the order in which the command recorded errors.
 	&while icmp ult i64 ~i, ~items/len {
 		; Discard the whole document if any record fails to render.
-		&try @diagnostic.json(&~out, &~files, &~items/data[~i])
+		&try @diagnostic.json(~out, ~files, ~items/data[~i])
 		~i = add i64 ~i, 1
 	}
-	&ret @json.end_array(&~out)
+	&ret @json.end_array(~out)
 }

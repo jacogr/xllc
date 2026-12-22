@@ -17,7 +17,7 @@ define i64 @flip(ptr(K) %a, ptr(V) %b) {
 &generic T
 define i64 @mixed(ptr(T) %p) {
 	~slot: ptr(T) = %p
-	&ret @sizes<T, ptr(T)>(%p, &~slot)
+	&ret @sizes<T, ptr(T)>(%p, &addr(~slot))
 }
 
 ; An opaque hint cannot obscure the evidence supplied by an output slot.
@@ -52,18 +52,18 @@ define i32 @main() {
 	~opaque: ptr = null
 	~slot: ptr(i32) = null
 	; Two variables may independently bind the same concrete type.
-	&if icmp ne i64 &(@sizes(&~small, &~small)), 22 { &ret 1 }
+	&if icmp ne i64 &(@sizes(&addr(~small), &addr(~small))), 22 { &ret 1 }
 	; Forward caller T alongside the concrete layout of ptr(T).
-	&if icmp ne i64 &(@mixed(&~small)), 28 { &ret 2 }
+	&if icmp ne i64 &(@mixed(&addr(~small))), 28 { &ret 2 }
 	; The address of an opaque pointer carries one informative pointer level.
-	&if icmp ne i64 &(@mixed(&~opaque)), 88 { &ret 3 }
+	&if icmp ne i64 &(@mixed(&addr(~opaque))), 88 { &ret 3 }
 	; A later argument supplies the type missing from null.
-	&if icmp ne i64 &(@query(null, &~slot)), 4 { &ret 4 }
+	&if icmp ne i64 &(@query(null, &addr(~slot))), 4 { &ret 4 }
 	; Loading an opaque pointer must neither bind T nor conflict with i32.
-	&if icmp ne i64 &(@query(~opaque, &~slot)), 4 { &ret 5 }
+	&if icmp ne i64 &(@query(~opaque, &addr(~slot))), 4 { &ret 5 }
 	; The wrapper's own T is i32 even though shadow receives T = i16.
-	&if icmp ne i64 &(@shadow(&~small, &~word)), 4 { &ret 6 }
+	&if icmp ne i64 &(@shadow(&addr(~small), &addr(~word))), 4 { &ret 6 }
 	; The forwarded strides arrive in reverse order.
-	%swapped = @flip(&~small, &~word)
+	%swapped = @flip(&addr(~small), &addr(~word))
 	&ret trunc i64 %swapped to i32
 }

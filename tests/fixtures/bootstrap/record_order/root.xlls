@@ -12,5 +12,5 @@ source_filename = "record_order.xlls"
 define i32 @main() {
 	~node: %Node = zeroinitializer
 	~node/value = 42
-	&ret @read(&~node)
+	&ret @read(&addr(~node))
 }

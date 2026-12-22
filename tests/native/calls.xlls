@@ -4,7 +4,7 @@
 ; Read the counter on each side of a nested mutating call.
 define i32 @loads() {
 	~n: i32 = 3
-	%r = add i32 ~n, &(mul i32 &(@take(&~n)), ~n)
+	%r = add i32 ~n, &(mul i32 &(@take(&addr(~n))), ~n)
 	&ret %r
 }
 
@@ -12,14 +12,14 @@ define i32 @loads() {
 define i32 @nested() {
 	~n: i32 = 1
 	&ret add i32 ~n, &(@pack(~n, @take ; parenthesis in a comment (
-		(&~n), ~n,))
+		(&addr(~n)), ~n,))
 }
 
 ; The destination index must be read before the right side increments it.
 define i32 @destination() {
 	~i: i32 = 1
 	~values: [3 x i32] = zeroinitializer
-	~values[~i] = @take(&~i)
+	~values[~i] = @take(&addr(~i))
 	&ret ~values[1]
 }
 
@@ -27,10 +27,10 @@ define i32 @destination() {
 define i32 @main() {
 entry:
 	~n: i32 = 0
-	@take(&~n)
+	@take(&addr(~n))
 	%0 = add i32 ~n, 19
-	@write(&~n, %0)
-	%p = @identity(&~n)
+	@write(&addr(~n), %0)
+	%p = @identity(&addr(~n))
 	~delta: i32 = @destination()
 	&ret add i32 %p[], &(add i32 ~delta, 21)
 }

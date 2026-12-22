@@ -16,7 +16,7 @@ define internal %Str @span.bytes(&ref %Sources ~files, %Span %span) {
 ; occupy byte columns on the preceding line. EOF is a valid cursor position.
 define internal %Location @span.location(&ref %Sources ~files, %Span %span) {
 	%id = zext i32 %span/file to i64
-	&ref ~src: %Source = &~files/data[%id]
+	&ref ~src: %Source = ~files/data[%id]
 	~low: i64 = 0
 	~high: i64 = ~src/lines
 	; Low is a known predecessor. High is exclusive and may be the line count.

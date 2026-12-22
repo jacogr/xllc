@@ -17,7 +17,7 @@ define ptr(%Node) @first(ptr(ptr(%Node)) %links) {
 define void @accept(
 	%Node %node,
 	i32 ~count,
-	&ref [ptr(%Node)] ~nodes,
+	&ref [2 x ptr(%Node)] ~nodes,
 	&ref i64 ~size,
 	[2 x [3 x ptr(i8)]] %table, ; preserve this comment
 ) {

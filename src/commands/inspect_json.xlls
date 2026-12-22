@@ -21,11 +21,11 @@
 ; Emit one source occurrence. Recurse only into syntactic children, so a
 ; self-referential named layout cannot cause an unbounded traversal.
 define private i1 @inspect.json.type(&ref %Json ~out, &ref %Sources ~files, &ref %Module ~module, &ref %Type ~typ) {
-	%raw = @span.bytes(&~files, ~typ/span)
+	%raw = @span.bytes(~files, ~typ/span)
 	; Every type can be selected independently of the enclosing field.
-	&try @json.object(&~out)
+	&try @json.object(~out)
 	; Use the exact original spelling boundaries before lowering.
-	&try @json.range(&~out, &s"range", ~typ/span)
+	&try @json.range(~out, &s"range", ~typ/span)
 	~kind: %Str = &s"native"
 	%wrapper = or i1 &(icmp eq i32 ~typ/kind, &Type::Vector), &(icmp eq i32 ~typ/kind, &Type::Packed)
 	; A named reference stops at the defining name, including its sigil.
@@ -34,11 +34,11 @@ define private i1 @inspect.json.type(&ref %Json ~out, &ref %Sources ~files, &ref
 		&ref ~identity: %TypeDef = &addr(~typ/identity[])
 		%name = ~module/data[~identity/decl]/name
 		; Use the declaration spelling even for alternate quoted references.
-		&try @json.field.string(&~out, &s"name", %name)
+		&try @json.field.string(~out, &s"name", %name)
 		; Retain the use-site spelling only when it differs.
 		&if !@str.equal(%name, %raw) {
 			; Alternate quoted spellings still refer to the same identity.
-			&try @json.field.string(&~out, &s"spelling", %raw)
+			&try @json.field.string(~out, &s"spelling", %raw)
 		}
 	} &else {
 		; A variable retains its use-site spelling and range.
@@ -50,76 +50,73 @@ define private i1 @inspect.json.type(&ref %Json ~out, &ref %Sources ~files, &ref
 		} &elif icmp eq i32 ~typ/kind, &Type::Array {
 			; Fixed arrays own both a count and an element.
 			~kind = &s"array"
-		} &elif icmp eq i32 ~typ/kind, &Type::View {
-			; Only a direct reference can introduce a count-free view.
-			~kind = &s"view"
 		} &elif or i1 %wrapper, &(icmp eq i32 ~typ/kind, &Type::Aggregate) {
 			; Preserve native vector and packed structure syntax.
 			~kind = &s"aggregate"
 		}
 		; Retain inline syntax and source annotations before erasure.
-		&try @json.field.string(&~out, &s"spelling", %raw)
+		&try @json.field.string(~out, &s"spelling", %raw)
 	}
 	; Only qualified pointer layers carry an access flag.
 	&if ~typ/readonly {
 		; Preserve the full authored spelling and the nested element range.
-		&try @json.field.boolean(&~out, &s"readonly", true)
+		&try @json.field.boolean(~out, &s"readonly", true)
 	}
 	; Expose a stable schema word independently of compiler enum values.
-	&try @json.field.string(&~out, &s"kind", ~kind)
+	&try @json.field.string(~out, &s"kind", ~kind)
 	; Reference views have no standalone value representation.
 	&if icmp ne i64 ~typ/llvm/len, 0 {
 		; Equal source and LLVM spellings need only one string.
 		&if !@str.equal(%raw, ~typ/llvm) {
 			; Keep distinct lowered types for annotated or symbolic occurrences.
-			&try @json.field.string(&~out, &s"llvm", ~typ/llvm)
+			&try @json.field.string(~out, &s"llvm", ~typ/llvm)
 		}
 	}
 	; Counts can exceed the precision of a JSON consumer's number type.
 	&if icmp ne ptr ~typ/sequence, null {
 		; Use the resolved decimal digits even for symbolic counts.
-		&try @json.field.string(&~out, &s"count", ~typ/sequence[]/extent)
+		&try @json.field.string(~out, &s"count", ~typ/sequence[]/extent)
 		; Select the original count token without parsing the spelling.
-		&try @json.range(&~out, &s"count_range", ~typ/sequence[]/count)
+		&try @json.range(~out, &s"count_range", ~typ/sequence[]/count)
 	}
 	%named = icmp eq i32 ~typ/kind, &Type::Named
 	%list = or i1 %named, &(icmp eq i32 ~typ/kind, &Type::Aggregate)
 	; Only wrappers with a known element expose a child descriptor.
 	&if and i1 &(icmp ne i64 ~typ/len, 0), &(xor i1 %list, true) {
 		; The child owns its own range inside the wrapper.
-		&try @json.key(&~out, &s"element")
+		&try @json.key(~out, &s"element")
 		; Preserve nested pointer and array annotations.
-		&try @inspect.json.type(&~out, &~files, &~module, ~typ/children[])
+		&try @inspect.json.type(~out, ~files, ~module, ~typ/children[])
 	} &elif %list {
 		; Bare names preserve the original compact inventory.
-		&if and i1 %named, &(icmp eq i64 ~typ/len, 0) { &ret @json.end_object(&~out) }
+		&if and i1 %named, &(icmp eq i64 ~typ/len, 0) { &ret @json.end_object(~out) }
 		~key: %Str = &s"members"
 		; Application arguments are syntactic occurrences, independent of fields.
 		&if %named { ~key = &s"arguments" }
 		; Inline members and applied arguments both keep source order.
-		&try @json.field.array(&~out, ~key)
+		&try @json.field.array(~out, ~key)
 		~i: i64 = 0
 		; Preserve the order of anonymous members, including an empty struct.
 		&while icmp ult i64 ~i, ~typ/len {
 			; Stop at any named reference inside the aggregate.
-			&try @inspect.json.type(&~out, &~files, &~module, &~typ/children[~i])
+			&try @inspect.json.type(~out, ~files, ~module, ~typ/children[~i])
 			~i = add i64 ~i, 1
 		}
 		; Close the member sequence before the type object.
-		&try @json.end_array(&~out)
+		&try @json.end_array(~out)
 	}
-	&ret @json.end_object(&~out)
+	&ret @json.end_object(~out)
 }
 
 ; Share name and selection fields across declarations and nested members.
 define private i1 @inspect.json.site(&ref %Json ~out, %Span %span, %Str ~name, %Span %site) {
 	; The full range remains useful for anonymous parameters.
-	&try @json.range(&~out, &s"range", %span)
+	&try @json.range(~out, &s"range", %span)
 	; An unnamed parameter has no editable name range.
 	&if icmp eq i64 ~name/len, 0 { &ret true }
 	; Preserve any sigil and original quoting.
-	&try @json.field.string(&~out, &s"name", ~name)
-	&ret @json.range(&~out, &s"name_range", %site)
+	&try @json.field.string(~out, &s"name", ~name)
+	&ret @json.range(~out, &s"name_range", %site)
 }
 
 ; Parameter positions in the array are their declaration-local ordinals.
@@ -127,171 +124,171 @@ define private i1 @inspect.json.generics(&ref %Json ~out, ptr(%Generics) ~scope)
 	; Omit the optional field for ordinary declarations.
 	&if icmp eq ptr ~scope, null { &ret true }
 	; Keep the complete list even when some parameters have no occurrences.
-	&try @json.field.array(&~out, &s"generics")
+	&try @json.field.array(~out, &s"generics")
 	~i: i64 = 0
 	; Expose each original binder independently of its use sites.
 	&while icmp ult i64 ~i, ~scope[]/len {
-		&ref ~param: %Generic = &~scope[]/data[~i]
+		&ref ~param: %Generic = ~scope[]/data[~i]
 		; Each binder has exactly one name and location.
-		&try @json.object(&~out)
+		&try @json.object(~out)
 		; Preserve the spelling from this declaration.
-		&try @json.field.string(&~out, &s"name", ~param/name)
+		&try @json.field.string(~out, &s"name", ~param/name)
 		; The name alone is the editable range.
-		&try @json.range(&~out, &s"range", ~param/span)
+		&try @json.range(~out, &s"range", ~param/span)
 		~bound: ptr(%Bound) = ~param/bounds
 		; Preserve legacy output for unconstrained generic parameters.
 		&if icmp ne ptr ~bound, null {
 			; The array order is also the hidden table argument order.
-			&try @json.field.array(&~out, &s"constraints")
+			&try @json.field.array(~out, &s"constraints")
 			; Each occurrence has its own source location.
 			&while icmp ne ptr ~bound, null {
 				; Keep names and locations together for source tools.
-				&try @json.object(&~out)
+				&try @json.object(~out)
 				; Record the original trait spelling.
-				&try @json.field.string(&~out, &s"name", ~bound[]/name)
+				&try @json.field.string(~out, &s"name", ~bound[]/name)
 				; Select only the constraint name.
-				&try @json.range(&~out, &s"range", ~bound[]/site)
+				&try @json.range(~out, &s"range", ~bound[]/site)
 				; Close this constraint before following the list.
-				&try @json.end_object(&~out)
+				&try @json.end_object(~out)
 				~bound = ~bound[]/next
 			}
 			; End the ordered sequence on this binder.
-			&try @json.end_array(&~out)
+			&try @json.end_array(~out)
 		}
 		; Finish the binder before advancing its ordinal.
-		&try @json.end_object(&~out)
+		&try @json.end_object(~out)
 		~i = add i64 ~i, 1
 	}
-	&ret @json.end_array(&~out)
+	&ret @json.end_array(~out)
 }
 
 ; Keep fixed parameters separate from the variadic marker and body bytes.
 define private i1 @inspect.json.function(&ref %Json ~out, &ref %Sources ~files, &ref %Module ~module, &ref %Function ~fn, i1 %scoped) {
 	; Include the declaration-local scope for nested type occurrences.
-	&try @inspect.json.generics(&~out, ~fn/generics)
+	&try @inspect.json.generics(~out, ~fn/generics)
 	; The directive precedes the signature and has a separate byte range.
 	&if icmp ne i64 ~fn/destroy/end, 0 {
 		; Keep ordinary functions free of inferred role metadata.
-		&try @json.field.string(&~out, &s"builtin", &s"destroy")
+		&try @json.field.string(~out, &s"builtin", &s"destroy")
 		; Record the original declaration-local marker.
-		&try @json.range(&~out, &s"builtin_range", ~fn/destroy)
+		&try @json.range(~out, &s"builtin_range", ~fn/destroy)
 	}
 	; Functions and global assignments occupy distinct inventory kinds.
-	&try @json.field.string(&~out, &s"kind", &s"function")
+	&try @json.field.string(~out, &s"kind", &s"function")
 	; External linkage alone cannot indicate a declaration.
-	&try @json.field.boolean(&~out, &s"definition", ~fn/definition)
+	&try @json.field.boolean(~out, &s"definition", ~fn/definition)
 	; Include effective default linkage.
-	&try @json.field.string(&~out, &s"linkage", ~fn/linkage)
+	&try @json.field.string(~out, &s"linkage", ~fn/linkage)
 	; The variadic tail has no corresponding fixed argument.
-	&try @json.field.boolean(&~out, &s"variadic", ~fn/variadic)
+	&try @json.field.boolean(~out, &s"variadic", ~fn/variadic)
 	; Keep ordinary inventories unchanged and distinguish the authored
 	; convention from the successful payload and its own narrower range.
 	&if icmp ne i32 ~fn/outcome, &Outcome::Ordinary {
 		%outcome = select i1 &(icmp eq i32 ~fn/outcome, &Outcome::Fallible), %Str &s"fallible", %Str &s"optional"
 		; Source consumers must distinguish absence from failure.
-		&try @json.field.string(&~out, &s"outcome", %outcome)
+		&try @json.field.string(~out, &s"outcome", %outcome)
 		; Include the marker without exposing the hidden output parameter.
-		&try @json.range(&~out, &s"return_range", ~fn/return_span)
+		&try @json.range(~out, &s"return_range", ~fn/return_span)
 	}
 	; The result descriptor preserves source annotations.
-	&try @json.key(&~out, &s"return")
+	&try @json.key(~out, &s"return")
 	; Render the same occurrence used for interface resolution.
-	&try @inspect.json.type(&~out, &~files, &~module, &~fn/result)
+	&try @inspect.json.type(~out, ~files, ~module, ~fn/result)
 	; Empty signatures still have an ordered parameter array.
-	&try @json.field.array(&~out, &s"parameters")
+	&try @json.field.array(~out, &s"parameters")
 	~i: i64 = 0
 	; Walk only the fixed parameters in declaration order.
 	&while icmp ult i64 ~i, ~fn/count {
-		&ref ~arg: %Parameter = &~fn/args[~i]
+		&ref ~arg: %Parameter = ~fn/args[~i]
 		; Each fixed argument retains its own binding information.
-		&try @json.object(&~out)
+		&try @json.object(~out)
 		; The full parameter includes attributes and optional binding.
-		&try @inspect.json.site(&~out, ~arg/span, ~arg/name, ~arg/name_span)
+		&try @inspect.json.site(~out, ~arg/span, ~arg/name, ~arg/name_span)
 		; Named parameters of the inspected definition cover its body interior.
 		&if and i1 %scoped, ~fn/definition {
 			; An unnamed argument introduces no lexical binding.
 			&if icmp ne i64 ~arg/name/len, 0 {
 				; The declaration site itself belongs to the signature.
-				&try @json.range(&~out, &s"scope_range", ~module/focus/body)
+				&try @json.range(~out, &s"scope_range", ~module/focus/body)
 			}
 		}
 		; Use the same mode labels as text inspection.
-		&try @json.field.string(&~out, &s"mode", @parameter.mode(~arg/mode))
+		&try @json.field.string(~out, &s"mode", @parameter.mode(~arg/mode))
 		; Keep the annotated object separate from the passing mode.
-		&try @json.key(&~out, &s"type")
-		; References can expose a view without a standalone LLVM type.
-		&try @inspect.json.type(&~out, &~files, &~module, &~arg/typ)
+		&try @json.key(~out, &s"type")
+		; Render the complete source type, including fixed array extents.
+		&try @inspect.json.type(~out, ~files, ~module, ~arg/typ)
 		; Direct references can pass a pointer in place of the object.
 		&if !@str.equal(~arg/abi, ~arg/typ/llvm) {
 			; Do not repeat ordinary parameter lowering.
-			&try @json.field.string(&~out, &s"abi", ~arg/abi)
+			&try @json.field.string(~out, &s"abi", ~arg/abi)
 		}
 		; Finish this binding before the next parameter.
-		&try @json.end_object(&~out)
+		&try @json.end_object(~out)
 		~i = add i64 ~i, 1
 	}
-	&ret @json.end_array(&~out)
+	&ret @json.end_array(~out)
 }
 
 ; Preserve native layout text without inventing field names or ordinals.
 define private i1 @inspect.json.layout(&ref %Json ~out, &ref %Sources ~files, &ref %Module ~module, &ref %TypeDef ~def) {
 	; Include the declaration-local scope for nested type occurrences.
-	&try @inspect.json.generics(&~out, ~def/generics)
+	&try @inspect.json.generics(~out, ~def/generics)
 	; An alias declaration owns a written target, never a field list.
 	&if icmp ne ptr ~def/target, null {
 		; Keep this declaration distinct from the aliased struct.
-		&try @json.field.string(&~out, &s"kind", &s"alias")
+		&try @json.field.string(~out, &s"kind", &s"alias")
 		; Preserve the full semantic type alongside the written target.
 		&if ~module/focus/symbol_only {
 			~scratch: %Buffer = zeroinitializer
-			~ok: i1 = @type.describe(&~scratch, &~files, ~def/target[], true)
+			~ok: i1 = @type.describe(~scratch, ~files, ~def/target[], true)
 			; Release the temporary spelling even when publication fails.
-			&if ~ok { ~ok = @json.field.string(&~out, &s"canonical", @buffer.view(&~scratch)) }
-			@buffer.destroy(&~scratch)
+			&if ~ok { ~ok = @json.field.string(~out, &s"canonical", @buffer.view(~scratch)) }
+			@buffer.destroy(~scratch)
 			; An incomplete canonical shape cannot be published.
 			&try ~ok
 		}
 		; Inspect original occurrences without recursively expanding definitions.
-		&try @json.key(&~out, &s"target")
-		&ret @inspect.json.type(&~out, &~files, &~module, ~def/target[])
+		&try @json.key(~out, &s"target")
+		&ret @inspect.json.type(~out, ~files, ~module, ~def/target[])
 	}
 	; Both native and managed names can be referenced by source types.
-	&try @json.field.string(&~out, &s"kind", &s"type")
+	&try @json.field.string(~out, &s"kind", &s"type")
 	; Native layouts have no managed field table.
 	&if ~def/native {
 		; Distinguish even an incomplete native layout from an empty managed one.
-		&try @json.field.boolean(&~out, &s"native", true)
+		&try @json.field.boolean(~out, &s"native", true)
 		; An absent operand has no source bytes to select.
 		&if icmp eq i64 ~def/rhs/end, 0 { &ret true }
 		; Keep comments and whitespace inside the layout.
-		&try @json.field.string(&~out, &s"rhs", @span.bytes(&~files, ~def/rhs))
-		&ret @json.range(&~out, &s"rhs_range", ~def/rhs)
+		&try @json.field.string(~out, &s"rhs", @span.bytes(~files, ~def/rhs))
+		&ret @json.range(~out, &s"rhs_range", ~def/rhs)
 	}
 	; An empty managed layout exposes an empty list.
-	&try @json.field.array(&~out, &s"fields")
+	&try @json.field.array(~out, &s"fields")
 	~i: i64 = 0
 	; Field order is the source layout order.
 	&while icmp ult i64 ~i, ~def/count {
-		&ref ~field: %Field = &~def/fields[~i]
+		&ref ~field: %Field = ~def/fields[~i]
 		; Each name belongs to one field occurrence.
-		&try @json.object(&~out)
+		&try @json.object(~out)
 		; Return both the whole field and the rename target.
-		&try @inspect.json.site(&~out, ~field/span, ~field/name, ~field/name_span)
+		&try @inspect.json.site(~out, ~field/span, ~field/name, ~field/name_span)
 		; A field has exactly one source type.
-		&try @json.key(&~out, &s"type")
+		&try @json.key(~out, &s"type")
 		; Preserve element types and resolved array counts.
-		&try @inspect.json.type(&~out, &~files, &~module, &~field/typ)
+		&try @inspect.json.type(~out, ~files, ~module, ~field/typ)
 		; Keep subsequent fields independent.
-		&try @json.end_object(&~out)
+		&try @json.end_object(~out)
 		~i = add i64 ~i, 1
 	}
-	&ret @json.end_array(&~out)
+	&ret @json.end_array(~out)
 }
 
 ; Globals expose only facts established before the initializer.
 define private i1 @inspect.json.global(&ref %Json ~out, &ref %Global ~global) {
 	; Even an unfamiliar assignment has a navigable symbol.
-	&try @json.field.string(&~out, &s"kind", &s"global")
+	&try @json.field.string(~out, &s"kind", &s"global")
 	; An unclassified prefix has no reliable storage, status or linkage.
 	&if icmp eq i32 ~global/kind, &GlobalKind::Unknown { &ret true }
 	~storage: %Str = &s"global"
@@ -306,10 +303,10 @@ define private i1 @inspect.json.global(&ref %Json ~out, &ref %Global ~global) {
 		~storage = &s"ifunc"
 	}
 	; Classification supplies all three properties together.
-	&try @json.field.string(&~out, &s"storage", ~storage)
+	&try @json.field.string(~out, &s"storage", ~storage)
 	; Include effective linkage for implicit external definitions.
-	&try @json.field.string(&~out, &s"linkage", ~global/linkage)
-	&ret @json.field.boolean(&~out, &s"definition", &(icmp eq i32 ~global/status, &GlobalStatus::Definition))
+	&try @json.field.string(~out, &s"linkage", ~global/linkage)
+	&ret @json.field.boolean(~out, &s"definition", &(icmp eq i32 ~global/status, &GlobalStatus::Definition))
 }
 
 ; Keep computed values as strings so large integers survive every consumer.
@@ -318,403 +315,403 @@ define private i1 @inspect.json.literal(&ref %Json ~out, &ref %Symbols ~symbols,
 	; A standalone literal has exactly one value.
 	&if icmp eq i32 ~item/kind, &Decl::Constant {
 		; Separate compile-time constants from global storage.
-		&try @json.field.string(&~out, &s"kind", &s"constant")
+		&try @json.field.string(~out, &s"kind", &s"constant")
 		; Byte metadata describes the authored operand without serializing file contents.
 		&if icmp ne ptr ~literal/bytes, null {
 			&ref ~bytes: %ByteLiteral = &addr(~literal/bytes[])
 			; The value range selects the complete RHS including any prefix.
-			&try @json.range(&~out, &s"value_range", ~bytes/site)
+			&try @json.range(~out, &s"value_range", ~bytes/site)
 			; Count decoded bytes before the backing terminator.
-			&try @json.field.unsigned(&~out, &s"bytes", ~bytes/data/len)
+			&try @json.field.unsigned(~out, &s"bytes", ~bytes/data/len)
 			; Preserve the distinction between inline and file-backed values.
-			&try @json.field.boolean(&~out, &s"embedded", &(icmp ne i64 ~bytes/input, -1))
+			&try @json.field.boolean(~out, &s"embedded", &(icmp ne i64 ~bytes/input, -1))
 			~form: %Str = &s"slice"
 			; The ordinary inline pointer and explicit z share one representation.
 			&if ~bytes/terminated { ~form = &s"pointer" }
 			; The slice type remains contextual at each use.
-			&try @json.field.string(&~out, &s"representation", ~form)
+			&try @json.field.string(~out, &s"representation", ~form)
 		}
-		&ret @json.field.string(&~out, &s"value", ~symbols/data[~literal/first]/value)
+		&ret @json.field.string(~out, &s"value", ~symbols/data[~literal/first]/value)
 	}
 	; The owning enum supplies the qualifier for each member.
-	&try @json.field.string(&~out, &s"kind", &s"enum")
+	&try @json.field.string(~out, &s"kind", &s"enum")
 	; Retain an empty enum even when it introduces no symbols.
-	&try @json.field.array(&~out, &s"members")
+	&try @json.field.array(~out, &s"members")
 	~i: i64 = 0
 	; The owner's contiguous symbol range includes implicit successors.
 	&while icmp ult i64 ~i, ~literal/count {
-		&ref ~member: %Symbol = &~symbols/data[&(add i64 ~literal/first, ~i)]
+		&ref ~member: %Symbol = ~symbols/data[&(add i64 ~literal/first, ~i)]
 		; Preserve separate occurrences even for equal values.
-		&try @json.object(&~out)
+		&try @json.object(~out)
 		; Use the unqualified name selected by the source range.
-		&try @inspect.json.site(&~out, ~member/span, ~member/name, ~member/name_span)
+		&try @inspect.json.site(~out, ~member/span, ~member/name, ~member/name_span)
 		; Share the evaluated operand spelling with text inspection.
-		&try @json.field.string(&~out, &s"value", ~member/value)
+		&try @json.field.string(~out, &s"value", ~member/value)
 		; Complete one member before advancing the symbol index.
-		&try @json.end_object(&~out)
+		&try @json.end_object(~out)
 		~i = add i64 ~i, 1
 	}
-	&ret @json.end_array(&~out)
+	&ret @json.end_array(~out)
 }
 
 ; Retained rows borrow source bytes and permanent spellings only.
 define private i1 @inspect.json.locals(&ref %Json ~out, &ref %Sources ~files, ptr(%InspectLocal) ~row) {
 	; Empty definitions still have an explicit list of known locals.
-	&try @json.field.array(&~out, &s"locals")
+	&try @json.field.array(~out, &s"locals")
 	; Declaration order distinguishes equal names from separate sibling arms.
 	&while icmp ne ptr ~row, null {
 		; Name and scope ranges inherit the selected definition's source.
-		&try @json.object(&~out)
+		&try @json.object(~out)
 		; Retain the sigil and any quoted spelling.
-		&try @inspect.json.site(&~out, ~row[]/declaration, @span.bytes(&~files, ~row[]/site), ~row[]/site)
+		&try @inspect.json.site(~out, ~row[]/declaration, @span.bytes(~files, ~row[]/site), ~row[]/site)
 		; A condition name is declared before the scope that can use it.
-		&try @json.range(&~out, &s"scope_range", ~row[]/scope)
+		&try @json.range(~out, &s"scope_range", ~row[]/scope)
 		; Storage modes and SSA values are distinct.
-		&try @json.field.string(&~out, &s"mode", ~row[]/mode)
+		&try @json.field.string(~out, &s"mode", ~row[]/mode)
 		; Canonical spellings retain nested pointer annotations.
-		&try @json.field.string(&~out, &s"type", ~row[]/typ)
+		&try @json.field.string(~out, &s"type", ~row[]/typ)
 		; A written annotation is independent of the initializer's own spelling.
-		&try @json.field.boolean(&~out, &s"inferred", ~row[]/inferred)
+		&try @json.field.boolean(~out, &s"inferred", ~row[]/inferred)
 		; Finish the record before moving to the next binding.
-		&try @json.end_object(&~out)
+		&try @json.end_object(~out)
 		~row = ~row[]/next
 	}
-	&ret @json.end_array(&~out)
+	&ret @json.end_array(~out)
 }
 
 ; Preserve authored descriptors alongside the canonical receiver projection.
 define private i1 @inspect.json.specialized(&ref %Json ~out, &ref %Sources ~files, &ref %InspectOperation ~row, i64 %count) {
 	~scratch: %Buffer = zeroinitializer
-	&defer @buffer.destroy(&~scratch)
+	&defer @buffer.destroy(~scratch)
 	; The return contract keeps its original outcome and ownership flags.
-	&try @json.field.object(&~out, &s"specialized")
+	&try @json.field.object(~out, &s"specialized")
 	; A projected type may combine spans from several files.
-	&try @type.describe(&~scratch, &~files, ~row/types[0][], true)
+	&try @type.describe(~scratch, ~files, ~row/types[0][], true)
 	; Avoid assigning a synthetic source range to the rendered result.
-	&try @json.field.string(&~out, &s"return", @buffer.view(&~scratch))
+	&try @json.field.string(~out, &s"return", @buffer.view(~scratch))
 	; Parameter positions align with the ordinary inline descriptors.
-	&try @json.field.array(&~out, &s"parameters")
+	&try @json.field.array(~out, &s"parameters")
 	~i: i64 = 1
 	; Index zero holds the return type.
 	&while icmp ule i64 ~i, %count {
 		~scratch/len = 0
 		; Retain free variables in their authored spelling.
-		&try @type.describe(&~scratch, &~files, ~row/types[~i][], true)
+		&try @type.describe(~scratch, ~files, ~row/types[~i][], true)
 		; Each element is one canonical type string.
-		&try @json.string(&~out, @buffer.view(&~scratch))
+		&try @json.string(~out, @buffer.view(~scratch))
 		~i = add i64 ~i, 1
 	}
 	; Close the array before completing the projection.
-	&try @json.end_array(&~out)
-	&ret @json.end_object(&~out)
+	&try @json.end_array(~out)
+	&ret @json.end_object(~out)
 }
 
 ; Reuse the ordinary function contract with the original provider coordinates.
 define private i1 @inspect.json.operations(&ref %Json ~out, &ref %Sources ~files, &ref %Module ~module, %Str %key, ptr(%InspectOperation) ~row) {
 	; Empty lists explicitly distinguish a type with no associated functions.
-	&try @json.field.array(&~out, %key)
+	&try @json.field.array(~out, %key)
 	; Each declaration appears at most once without its body or callees.
 	&while icmp ne ptr ~row, null {
-		&ref ~target: %Decl = @candidate.origin(&~module, ~row[]/candidate)
+		&ref ~target: %Decl = @candidate.origin(~module, ~row[]/candidate)
 		; Keep the decoded suffix separate from the authored name.
-		&try @json.object(&~out)
+		&try @json.object(~out)
 		; Registration may supply a completely different operation.
-		&try @json.field.string(&~out, &s"operation", ~row[]/suffix)
+		&try @json.field.string(~out, &s"operation", ~row[]/suffix)
 		; Eligibility concerns lookup in the query root, before argument checking.
-		&try @json.field.boolean(&~out, &s"eligible", ~row[]/eligible)
+		&try @json.field.boolean(~out, &s"eligible", ~row[]/eligible)
 		; Report either the access path or the reason lookup failed.
-		&try @json.field.string(&~out, &s"reason", ~row[]/reason)
+		&try @json.field.string(~out, &s"reason", ~row[]/reason)
 		; Known receiver arguments never replace original source descriptors.
 		&if icmp ne ptr ~row[]/types, null {
 			; The projected parameter order follows the original signature.
-			&try @inspect.json.specialized(&~out, &~files, ~row[], ~target/function[]/count)
+			&try @inspect.json.specialized(~out, ~files, ~row[], ~target/function[]/count)
 		}
 		; Ranges refer to the declaring file.
-		&try @json.field.unsigned(&~out, &s"source", &(zext i32 ~target/full/file to i64))
+		&try @json.field.unsigned(~out, &s"source", &(zext i32 ~target/full/file to i64))
 		; Preserve quoting and escapes in the source spelling.
-		&try @inspect.json.site(&~out, ~target/full, ~target/name, ~target/name_span)
+		&try @inspect.json.site(~out, ~target/full, ~target/name, ~target/name_span)
 		; No parameter scope is introduced by listing an interface.
-		&try @inspect.json.function(&~out, &~files, &~module, ~target/function[], false)
+		&try @inspect.json.function(~out, ~files, ~module, ~target/function[], false)
 		; End this signature before advancing.
-		&try @json.end_object(&~out)
+		&try @json.end_object(~out)
 		~row = ~row[]/next
 	}
-	&ret @json.end_array(&~out)
+	&ret @json.end_array(~out)
 }
 
 ; Actions own registration data. Events reuse their IDs across static paths.
 define private i1 @inspect.json.cleanup(&ref %Json ~out, &ref %InspectCleanup ~log) {
 	; Empty definitions still expose a complete inventory.
-	&try @json.field.object(&~out, &s"cleanup")
+	&try @json.field.object(~out, &s"cleanup")
 	; Registration order is independent of reverse replay order.
-	&try @json.field.array(&~out, &s"actions")
+	&try @json.field.array(~out, &s"actions")
 	~action: ptr(%InspectAction) = ~log/first
 	; Publish one row per lexical registration.
 	&while icmp ne ptr ~action, null {
 		; Action IDs are local to the selected definition.
-		&try @json.object(&~out)
+		&try @json.object(~out)
 		; Exit references use these one-based numbers.
-		&try @json.field.unsigned(&~out, &s"id", ~action[]/id)
+		&try @json.field.unsigned(~out, &s"id", ~action[]/id)
 		; A provisional snapshot has no local destructor call.
-		&try @json.field.string(&~out, &s"kind", ~action[]/kind)
+		&try @json.field.string(~out, &s"kind", ~action[]/kind)
 		; Owner guards and provisional parameters have no authored defer filter.
 		&if icmp ne i64 ~action[]/filter/len, 0 {
 			; Record the selector once for all exits using this ID.
-			&try @json.field.string(&~out, &s"filter", ~action[]/filter)
+			&try @json.field.string(~out, &s"filter", ~action[]/filter)
 		}
 		; Keep the exact directive or owner acquisition site.
-		&try @json.range(&~out, &s"range", ~action[]/site)
+		&try @json.range(~out, &s"range", ~action[]/site)
 		; The scope excludes both braces.
-		&try @json.range(&~out, &s"scope_range", ~action[]/scope)
+		&try @json.range(~out, &s"scope_range", ~action[]/scope)
 		; Ordinary deferred signatures already live in the calls array.
-		&try @json.field.string(&~out, &s"target", ~action[]/target)
+		&try @json.field.string(~out, &s"target", ~action[]/target)
 		; A generic destructor identifies its trait slot.
 		&if icmp ne i64 ~action[]/slot, -1 {
 			; The target is the declaring trait for a dispatched operation.
-			&try @json.field.unsigned(&~out, &s"slot", ~action[]/slot)
+			&try @json.field.unsigned(~out, &s"slot", ~action[]/slot)
 		}
 		; Only real owner cleanups have generated runtime guards.
 		&if icmp ne i64 ~action[]/flag/len, 0 {
 			; Preserve the actual SSA spelling including the sigil.
-			&try @json.field.string(&~out, &s"live_flag", ~action[]/flag)
+			&try @json.field.string(~out, &s"live_flag", ~action[]/flag)
 		}
 		; Finish the registration before collecting its sibling.
-		&try @json.end_object(&~out)
+		&try @json.end_object(~out)
 		~action = ~action[]/next
 	}
 	; Keep transitions out of the action table.
-	&try @json.end_array(&~out)
+	&try @json.end_array(~out)
 	; Lowering order is static and can include mutually exclusive paths.
-	&try @json.field.array(&~out, &s"events")
+	&try @json.field.array(~out, &s"events")
 	~event: ptr(%InspectEvent) = ~log/events
 	; Each transition has a single action. Exits have ordered steps.
 	&while icmp ne ptr ~event, null {
 		; Keep even nested failure sites on the same line distinct.
-		&try @json.object(&~out)
+		&try @json.object(~out)
 		; Distinguish reservations from committed ownership changes.
-		&try @json.field.string(&~out, &s"kind", ~event[]/kind)
+		&try @json.field.string(~out, &s"kind", ~event[]/kind)
 		; Event ranges belong to the selected function's source.
-		&try @json.range(&~out, &s"range", ~event[]/site)
+		&try @json.range(~out, &s"range", ~event[]/site)
 		; Zero is reserved for an exit rather than a single transition.
 		&if icmp ne i64 ~event[]/id, 0 {
 			; A transition updates the original obligation.
-			&try @json.field.unsigned(&~out, &s"action", ~event[]/id)
+			&try @json.field.unsigned(~out, &s"action", ~event[]/id)
 		} &else {
 			; Distinguish dynamic alternatives even at identical source ranges.
-			&try @json.field.string(&~out, &s"outcome", ~event[]/outcome)
+			&try @json.field.string(~out, &s"outcome", ~event[]/outcome)
 			; An exit may skip all provisional snapshots.
-			&try @json.field.array(&~out, &s"steps")
+			&try @json.field.array(~out, &s"steps")
 			~step: ptr(%InspectStep) = ~event[]/steps
 			; Include guarded sites even when the owner has moved.
 			&while icmp ne ptr ~step, null {
 				; One step describes one possible replay site.
-				&try @json.object(&~out)
+				&try @json.object(~out)
 				; No signature is repeated on another exit.
-				&try @json.field.unsigned(&~out, &s"action", ~step[]/id)
+				&try @json.field.unsigned(~out, &s"action", ~step[]/id)
 				; Static availability and the live flag are distinct facts.
-				&try @json.field.string(&~out, &s"state", ~step[]/state)
+				&try @json.field.string(~out, &s"state", ~step[]/state)
 				; Advance in emitted order.
-				&try @json.end_object(&~out)
+				&try @json.end_object(~out)
 				~step = ~step[]/next
 			}
 			; Close the suffix before the enclosing event.
-			&try @json.end_array(&~out)
+			&try @json.end_array(~out)
 		}
 		; Complete the event even for a provisional-only exit.
-		&try @json.end_object(&~out)
+		&try @json.end_object(~out)
 		~event = ~event[]/next
 	}
 	; Complete the event list before returning to the function.
-	&try @json.end_array(&~out)
-	&ret @json.end_object(&~out)
+	&try @json.end_array(~out)
+	&ret @json.end_object(~out)
 }
 
 ; Inline one signature without recursively publishing callee observations.
 define private i1 @inspect.json.calls(&ref %Json ~out, &ref %Sources ~files, &ref %Module ~module) {
 	; Empty definitions still expose a complete, empty call inventory.
-	&try @json.field.array(&~out, &s"calls")
+	&try @json.field.array(~out, &s"calls")
 	~row: ptr(%InspectCall) = ~module/focus/calls
 	; Each site is unique even for cleanup registered before multiple exits.
 	&while icmp ne ptr ~row, null {
 		; Call ranges inherit the selected definition's source.
-		&try @json.object(&~out)
+		&try @json.object(~out)
 		; The operand is an operation token or direct or indirect callee.
-		&try @json.range(&~out, &s"range", ~row[]/site)
+		&try @json.range(~out, &s"range", ~row[]/site)
 		; Retain source spelling independently of resolution.
-		&try @json.field.string(&~out, &s"spelling", @span.bytes(&~files, ~row[]/site))
+		&try @json.field.string(~out, &s"spelling", @span.bytes(~files, ~row[]/site))
 		; Dispatch kind, result use and deferral are independent.
-		&try @json.field.string(&~out, &s"kind", ~row[]/kind)
+		&try @json.field.string(~out, &s"kind", ~row[]/kind)
 		; Propagation is a property of the call expression.
-		&try @json.field.string(&~out, &s"use", ~row[]/use)
+		&try @json.field.string(~out, &s"use", ~row[]/use)
 		; Deferred argument calls share the registration's execution context.
-		&try @json.field.boolean(&~out, &s"deferred", ~row[]/deferred)
+		&try @json.field.boolean(~out, &s"deferred", ~row[]/deferred)
 		; Unknown and indirect operands supply no invented signature.
 		&if icmp ne i64 ~row[]/candidate, -1 {
 			~target: %Decl
-			@outgoing.interface(&~files, &~module, ~row[], &~target)
+			@outgoing.interface(~files, ~module, ~row[], ~target)
 			; A target's ranges belong to its own declaration file.
-			&try @json.field.object(&~out, &s"target")
+			&try @json.field.object(~out, &s"target")
 			; Keep original file indices for included sources.
-			&try @json.field.unsigned(&~out, &s"source", &(zext i32 ~target/full/file to i64))
+			&try @json.field.unsigned(~out, &s"source", &(zext i32 ~target/full/file to i64))
 			; The declared name can differ from an imported alias.
-			&try @inspect.json.site(&~out, ~target/full, ~target/name, ~target/name_span)
+			&try @inspect.json.site(~out, ~target/full, ~target/name, ~target/name_span)
 			; Distinguish shared method names by contract and slot.
 			&if icmp ne i64 ~row[]/slot, -1 {
 				; A trait lives in the ordinary declaration table.
-				&try @json.field.string(&~out, &s"trait", ~module/data[~row[]/candidate]/name)
+				&try @json.field.string(~out, &s"trait", ~module/data[~row[]/candidate]/name)
 				; Slot order is part of the contextual signature.
-				&try @json.field.unsigned(&~out, &s"slot", ~row[]/slot)
+				&try @json.field.unsigned(~out, &s"slot", ~row[]/slot)
 			}
 			; Callee parameters have no lexical scope inside the caller.
-			&try @inspect.json.function(&~out, &~files, &~module, ~target/function[], false)
+			&try @inspect.json.function(~out, ~files, ~module, ~target/function[], false)
 			; End the target before closing the original site.
-			&try @json.end_object(&~out)
+			&try @json.end_object(~out)
 		}
 		; Each operand is an independent call expression.
-		&try @json.end_object(&~out)
+		&try @json.end_object(~out)
 		~row = ~row[]/next
 	}
-	&ret @json.end_array(&~out)
+	&ret @json.end_array(~out)
 }
 
 ; Render one authored interface, including provider-only declarations.
 define private i1 @inspect.json.row(&ref %Json ~out, &ref %Sources ~files, &ref %Module ~module, &ref %Decl ~item) {
 	; Common navigation precedes the kind-specific payload.
-	&try @json.object(&~out)
+	&try @json.object(~out)
 	; Nested ranges inherit this source index.
-	&try @json.field.unsigned(&~out, &s"source", &(zext i32 ~item/full/file to i64))
+	&try @json.field.unsigned(~out, &s"source", &(zext i32 ~item/full/file to i64))
 	; Member queries keep the owner and only the selected source ranges.
 	&if and i1 ~module/focus/symbol_only, &(icmp eq i32 ~item/kind, &Decl::Enum) {
 		; An owner query still uses the normal enum renderer.
 		&if icmp ne i64 ~module/focus/member, -1 {
-			&ref ~member: %Symbol = &~module/symbols/data[~module/focus/member]
+			&ref ~member: %Symbol = ~module/symbols/data[~module/focus/member]
 			; The member's unqualified name matches its own source slice.
-			&try @inspect.json.site(&~out, ~member/span, ~member/name, ~member/name_span)
+			&try @inspect.json.site(~out, ~member/span, ~member/name, ~member/name_span)
 			; Keep the enclosing enum navigable without emitting sibling rows.
-			&try @json.field.string(&~out, &s"kind", &s"enum_member")
+			&try @json.field.string(~out, &s"kind", &s"enum_member")
 			; The owner supplies the qualification.
-			&try @json.field.string(&~out, &s"owner", ~item/name)
+			&try @json.field.string(~out, &s"owner", ~item/name)
 			; The owner shares this source.
-			&try @json.range(&~out, &s"owner_range", ~item/name_span)
+			&try @json.range(~out, &s"owner_range", ~item/name_span)
 			; Visibility is inherited from the enum declaration.
-			&try @json.field.string(&~out, &s"linkage", ~item/managed_linkage)
+			&try @json.field.string(~out, &s"linkage", ~item/managed_linkage)
 			; The computed value includes implicit successors.
-			&try @json.field.string(&~out, &s"value", ~member/value)
-			&ret @json.end_object(&~out)
+			&try @json.field.string(~out, &s"value", ~member/value)
+			&ret @json.end_object(~out)
 		}
 	}
 	; Keep original spelling even when lookup normalizes a name.
-	&try @inspect.json.site(&~out, ~item/full, ~item/name, ~item/name_span)
+	&try @inspect.json.site(~out, ~item/full, ~item/name, ~item/name_span)
 	; Managed linkage belongs to the whole declaration, including enum members.
 	&if icmp ne i64 ~item/managed_linkage/len, 0 {
 		; Leave raw native layouts and function or global linkage unchanged.
-		&try @json.field.string(&~out, &s"linkage", ~item/managed_linkage)
+		&try @json.field.string(~out, &s"linkage", ~item/managed_linkage)
 	}
 	; A body span partitions the full range into header and body.
 	&if icmp ne i64 ~item/body/end, 0 {
 		; Select the balanced group without serializing its bytes.
-		&try @json.range(&~out, &s"body_range", ~item/body)
+		&try @json.range(~out, &s"body_range", ~item/body)
 	}
 	; A trait exposes its method order independently of implementations.
 	&if icmp ne ptr ~item/trait, null {
 		; Record the source contract as a declaration.
-		&try @json.field.string(&~out, &s"kind", &s"trait")
+		&try @json.field.string(~out, &s"kind", &s"trait")
 		; The array index is the contextual slot number.
-		&try @json.field.array(&~out, &s"methods")
+		&try @json.field.array(~out, &s"methods")
 		~slot: i64 = 0
 		; Reuse ordinary signature inspection for address-based slots.
 		&while icmp ult i64 ~slot, ~item/trait[]/len {
-			&ref ~method: %Method = &~item/trait[]/methods[~slot]
+			&ref ~method: %Method = ~item/trait[]/methods[~slot]
 			; Method names belong to this trait alone.
-			&try @json.object(&~out)
+			&try @json.object(~out)
 			; Include the original operation sigil.
-			&try @inspect.json.site(&~out, ~method/full, @span.bytes(&~files, ~method/site), ~method/site)
+			&try @inspect.json.site(~out, ~method/full, @span.bytes(~files, ~method/site), ~method/site)
 			; Preserve access modes and status without generated operands.
-			&try @inspect.json.function(&~out, &~files, &~module, &~method/signature, false)
+			&try @inspect.json.function(~out, ~files, ~module, ~method/signature, false)
 			; Keep each source signature independent.
-			&try @json.end_object(&~out)
+			&try @json.end_object(~out)
 			~slot = add i64 ~slot, 1
 		}
 		; Complete the contract before the next declaration.
-		&try @json.end_array(&~out)
+		&try @json.end_array(~out)
 	} &elif icmp eq i32 ~item/kind, &Decl::Function {
 		; Include source signatures for declarations and definitions.
-		&try @inspect.json.function(&~out, &~files, &~module, ~item/function[], ~module/focus/symbol_only)
+		&try @inspect.json.function(~out, ~files, ~module, ~item/function[], ~module/focus/symbol_only)
 		; Prototypes and whole-module inventories have no observation rows.
 		&if and i1 ~module/focus/symbol_only, ~item/function[]/definition {
 			; Only a successfully committed definition reaches this renderer.
-			&try @inspect.json.locals(&~out, &~files, ~module/focus/first)
+			&try @inspect.json.locals(~out, ~files, ~module/focus/first)
 			; Inline only the selected definition's outgoing interfaces.
-			&try @inspect.json.calls(&~out, &~files, &~module)
+			&try @inspect.json.calls(~out, ~files, ~module)
 			; Only the selected worker owns these static cleanup facts.
-			&try @inspect.json.cleanup(&~out, &~module/focus/cleanup)
+			&try @inspect.json.cleanup(~out, ~module/focus/cleanup)
 		}
 	} &elif icmp eq i32 ~item/kind, &Decl::Type {
 		; The layout owns either fields or a native RHS.
-		&try @inspect.json.layout(&~out, &~files, &~module, ~item/type_def[])
+		&try @inspect.json.layout(~out, ~files, ~module, ~item/type_def[])
 		; Leave ordinary declaration and usage reports unchanged.
 		&if ~module/focus/symbol_only {
 			; Receiver-shaped declarations follow candidate order.
-			&try @inspect.json.operations(&~out, &~files, &~module, &s"operations", ~module/focus/operations)
+			&try @inspect.json.operations(~out, ~files, ~module, &s"operations", ~module/focus/operations)
 			; Helpers share only the namespace prefix.
-			&try @inspect.json.operations(&~out, &~files, &~module, &s"helpers", ~module/focus/helpers)
+			&try @inspect.json.operations(~out, ~files, ~module, &s"helpers", ~module/focus/helpers)
 		}
 	} &elif icmp eq i32 ~item/kind, &Decl::Global {
 		; Never visit global initializer operands.
-		&try @inspect.json.global(&~out, ~item/global[])
+		&try @inspect.json.global(~out, ~item/global[])
 	} &elif or i1 &(icmp eq i32 ~item/kind, &Decl::Constant), &(icmp eq i32 ~item/kind, &Decl::Enum) {
 		; Both literal kinds own a contiguous symbol range.
-		&try @inspect.json.literal(&~out, &~module/symbols, &~item)
+		&try @inspect.json.literal(~out, ~module/symbols, ~item)
 	}
 	; Close each declaration before advancing to the next source site.
-	&try @json.end_object(&~out)
+	&try @json.end_object(~out)
 	&ret true
 }
 
 ; Visit each resolved occurrence in include-expanded order without exposing IDs.
 define private i1 @inspect.json.declarations(&ref %Json ~out, &ref %Sources ~files, &ref %Module ~module) {
 	; An empty module has a valid empty inventory.
-	&try @json.field.array(&~out, &s"declarations")
+	&try @json.field.array(~out, &s"declarations")
 	~i: i64 = 0
 	; Ordered storage retains repeated compatible declarations.
 	&while icmp ult i64 ~i, ~module/len {
-		&ref ~item: %Decl = &~module/data[~i]
+		&ref ~item: %Decl = ~module/data[~i]
 		~i = add i64 ~i, 1
 		; Raw fragments carry no source interface.
 		&if and i1 &(icmp eq i32 ~item/kind, &Decl::Raw), &(icmp eq ptr ~item/trait, null) { &continue }
 		; Keep the same fields as a single symbol.
-		&try @inspect.json.row(&~out, &~files, &~module, &~item)
+		&try @inspect.json.row(~out, ~files, ~module, ~item)
 	}
-	&ret @json.end_array(&~out)
+	&ret @json.end_array(~out)
 }
 
 ; Preserve the provider declaration even when the ordinary module reuses a
 ; different compatible declaration. The first use inherits the requester's file.
 define private i1 @inspect.json.binding(&ref %Json ~out, &ref %Selection ~item) {
 	; Selection details follow the same order as the compact symbols list.
-	&try @json.object(&~out)
+	&try @json.object(~out)
 	; The exposed component excludes the namespace and sigil.
-	&try @json.field.string(&~out, &s"name", ~item/name)
+	&try @json.field.string(~out, &s"name", ~item/name)
 	; Select the full authored qualified reference.
-	&try @json.range(&~out, &s"first_use_range", ~item/site)
+	&try @json.range(~out, &s"first_use_range", ~item/site)
 	; Preserve the original sigil, quotes and escapes from the catalogue.
-	&try @json.field.string(&~out, &s"physical", ~item/physical)
+	&try @json.field.string(~out, &s"physical", ~item/physical)
 	; The physical declaration can be in a nested fragment.
-	&try @json.field.unsigned(&~out, &s"source", &(zext i32 ~item/origin/file to i64))
+	&try @json.field.unsigned(~out, &s"source", &(zext i32 ~item/origin/file to i64))
 	; Name ranges are half-open offsets in the original input.
-	&try @json.range(&~out, &s"name_range", ~item/origin)
+	&try @json.range(~out, &s"name_range", ~item/origin)
 	; An explicit export has a separate navigation site.
 	&if ~item/renamed {
 		; Retain the file that authored the override.
-		&try @json.field.unsigned(&~out, &s"export_source", &(zext i32 ~item/exposed/file to i64))
+		&try @json.field.unsigned(~out, &s"export_source", &(zext i32 ~item/exposed/file to i64))
 		; Select only the exposed operand of the export directive.
-		&try @json.range(&~out, &s"export_range", ~item/exposed)
+		&try @json.range(~out, &s"export_range", ~item/exposed)
 	}
 	; Link to the exact declaration in the successful module inventory.
-	&try @json.field.unsigned(&~out, &s"target_source", &(zext i32 ~item/target/file to i64))
+	&try @json.field.unsigned(~out, &s"target_source", &(zext i32 ~item/target/file to i64))
 	; The target may have a different equivalent LLVM spelling.
-	&try @json.range(&~out, &s"target_range", ~item/target)
-	&ret @json.end_object(&~out)
+	&try @json.range(~out, &s"target_range", ~item/target)
+	&ret @json.end_object(~out)
 }
 
 ; Preserve authored selections independently of resolved first-use bindings.
@@ -722,27 +719,27 @@ define private i1 @inspect.json.clause(&ref %Json ~out, &ref %Sources ~files, &r
 	; A namespace has a single alias range and no explicit selection list.
 	&if icmp ne i64 ~row/namespace/len, 0 {
 		; Keep the case-sensitive alias even for unused registrations.
-		&try @json.field.string(&~out, &s"namespace", ~row/namespace)
-		&ret @json.range(&~out, &s"namespace_range", ~row/clause)
+		&try @json.field.string(~out, &s"namespace", ~row/namespace)
+		&ret @json.range(~out, &s"namespace_range", ~row/clause)
 	}
 	; Include both braces even for an empty selection.
-	&try @json.range(&~out, &s"selection_range", ~row/clause)
+	&try @json.range(~out, &s"selection_range", ~row/clause)
 	; An empty array records a dependency without names.
-	&try @json.field.array(&~out, &s"selections")
+	&try @json.field.array(~out, &s"selections")
 	~entry: ptr(%ImportEntry) = ~row/entries
 	; Repeat names exactly as written, including their sigils.
 	&while icmp ne ptr ~entry, null {
 		; Each occurrence has its own location.
-		&try @json.object(&~out)
+		&try @json.object(~out)
 		; Retain quotes and enum separators in the original spelling.
-		&try @json.field.string(&~out, &s"name", @span.bytes(&~files, ~entry[]/site))
+		&try @json.field.string(~out, &s"name", @span.bytes(~files, ~entry[]/site))
 		; Offsets belong to the importing source.
-		&try @json.range(&~out, &s"range", ~entry[]/site)
+		&try @json.range(~out, &s"range", ~entry[]/site)
 		; Finish this occurrence before advancing.
-		&try @json.end_object(&~out)
+		&try @json.end_object(~out)
 		~entry = ~entry[]/next
 	}
-	&ret @json.end_array(&~out)
+	&ret @json.end_array(~out)
 }
 
 ; Retain every physical registration in include-expanded order.
@@ -751,108 +748,108 @@ define private i1 @inspect.json.imports(&ref %Json ~out, &ref %Context ~ctx) {
 	; Preserve the established document for modules with no imports.
 	&if icmp eq ptr ~row, null { &ret true }
 	; Keep registration order independent of the order of first use.
-	&try @json.field.array(&~out, &s"imports")
+	&try @json.field.array(~out, &s"imports")
 	; Repeated directives retain separate source sites.
 	&while icmp ne ptr ~row, null {
 		~first: ptr(%Selection)
 		; Only report names selected through this particular registration.
-		&try @inspect.selections(&~ctx, ~row[], &~first)
+		&try @inspect.selections(~ctx, ~row[], ~first)
 		; The owning source defines the namespace scope.
-		&try @json.object(&~out)
+		&try @json.object(~out)
 		; Index into the same canonical source table as declarations.
-		&try @json.field.unsigned(&~out, &s"source", &(zext i32 ~row[]/site/file to i64))
+		&try @json.field.unsigned(~out, &s"source", &(zext i32 ~row[]/site/file to i64))
 		; The original directive excludes trailing comments and whitespace.
-		&try @json.range(&~out, &s"range", ~row[]/site)
+		&try @json.range(~out, &s"range", ~row[]/site)
 		; Report the authored clause separately from catalogue usage.
-		&try @inspect.json.clause(&~out, &~ctx/sources, ~row[])
+		&try @inspect.json.clause(~out, ~ctx/sources, ~row[])
 		; Distinguish a shipped key from a relative catalogue path.
 		&if ~row[]/shipped {
 			; The key remains independent of the development installation path.
-			&try @json.field.string(&~out, &s"header", ~row[]/name)
+			&try @json.field.string(~out, &s"header", ~row[]/name)
 		} &else {
 			; Keep the authored relative spelling alongside the canonical root.
-			&try @json.field.string(&~out, &s"path", ~row[]/name)
+			&try @json.field.string(~out, &s"path", ~row[]/name)
 		}
 		; A provider may contribute many physical declaration files.
-		&try @json.field.unsigned(&~out, &s"provider_source", &(zext i32 ~row[]/provider[]/root to i64))
+		&try @json.field.unsigned(~out, &s"provider_source", &(zext i32 ~row[]/provider[]/root to i64))
 		; Report availability without serializing an entire private catalogue.
-		&try @json.field.unsigned(&~out, &s"available_count", ~row[]/provider[]/module/len)
+		&try @json.field.unsigned(~out, &s"available_count", ~row[]/provider[]/module/len)
 		; The compact list lets clients enumerate used names directly.
-		&try @json.field.array(&~out, &s"symbols")
+		&try @json.field.array(~out, &s"symbols")
 		~item: ptr(%Selection) = ~first
 		; Each spelling appears once in qualified first-use order.
 		&while icmp ne ptr ~item, null {
 			; The local name alone distinguishes exports of one catalogue.
-			&try @json.string(&~out, ~item[]/name)
+			&try @json.string(~out, ~item[]/name)
 			~item = ~item[]/next
 		}
 		; Finish the compact list before the parallel origin records.
-		&try @json.end_array(&~out)
+		&try @json.end_array(~out)
 		; Unused registrations carry two empty lists.
-		&try @json.field.array(&~out, &s"bindings")
+		&try @json.field.array(~out, &s"bindings")
 		~item = ~first
 		; Walk the same list without repeating resolution.
 		&while icmp ne ptr ~item, null {
 			; Keep navigation fields together in one record per selection.
-			&try @inspect.json.binding(&~out, ~item[])
+			&try @inspect.json.binding(~out, ~item[])
 			~item = ~item[]/next
 		}
 		; Finish the selection details before closing this registration.
-		&try @json.end_array(&~out)
+		&try @json.end_array(~out)
 		; Close even an unused import before the next directive.
-		&try @json.end_object(&~out)
+		&try @json.end_object(~out)
 		~row = ~row[]/next
 	}
-	&ret @json.end_array(&~out)
+	&ret @json.end_array(~out)
 }
 
 ; Reference the canonical source table at both ends of each direct edge.
 define private i1 @inspect.json.edges(&ref %Json ~out, &ref %Sources ~files) {
 	; A standalone source still has an empty edge list.
-	&try @json.field.array(&~out, &s"edges")
+	&try @json.field.array(~out, &s"edges")
 	~i: i64 = 0
 	; Use discovery order even for repeated and cyclic requests.
 	&while icmp ult i64 ~i, ~files/edges/len {
-		&ref ~edge: %SourceEdge = &~files/edges/data[~i]
+		&ref ~edge: %SourceEdge = ~files/edges/data[~i]
 		; Each active directive owns one row.
-		&try @json.object(&~out)
+		&try @json.object(~out)
 		; The physical requester supplies the byte offsets.
-		&try @json.field.unsigned(&~out, &s"source", &(zext i32 ~edge/site/file to i64))
+		&try @json.field.unsigned(~out, &s"source", &(zext i32 ~edge/site/file to i64))
 		; The provider is the direct target before any nested includes.
-		&try @json.field.unsigned(&~out, &s"provider_source", &(zext i32 ~edge/target to i64))
+		&try @json.field.unsigned(~out, &s"provider_source", &(zext i32 ~edge/target to i64))
 		; Keep internal enum values out of the report.
-		&try @json.field.string(&~out, &s"kind", @inspect.edge_kind(~edge/kind))
+		&try @json.field.string(~out, &s"kind", @inspect.edge_kind(~edge/kind))
 		; Preserve any active guard in the original directive.
-		&try @json.range(&~out, &s"range", ~edge/site)
+		&try @json.range(~out, &s"range", ~edge/site)
 		; Close this occurrence before advancing to the next site.
-		&try @json.end_object(&~out)
+		&try @json.end_object(~out)
 		~i = add i64 ~i, 1
 	}
-	&ret @json.end_array(&~out)
+	&ret @json.end_array(~out)
 }
 
 ; Append the resolved inventory only to successful inspection reports.
 define internal i1 @inspect.json(&ref %Json ~out, &ref %Context ~ctx) {
 	; The source table includes files with no declarations.
-	&try @json.field.array(&~out, &s"sources")
+	&try @json.field.array(~out, &s"sources")
 	~i: i64 = 0
 	; Stable source indices follow first encounter order.
 	&while icmp ult i64 ~i, ~ctx/sources/len {
 		; Store each canonical path once.
-		&try @json.string(&~out, ~ctx/sources/data[~i]/path)
+		&try @json.string(~out, ~ctx/sources/data[~i]/path)
 		~i = add i64 ~i, 1
 	}
 	; Finish the inventory before referring to its entries.
-	&try @json.end_array(&~out)
+	&try @json.end_array(~out)
 	; A symbol report omits edges, imports and unrelated interfaces.
 	&if ~ctx/module/focus/symbol_only {
 		; The authored candidate may not have an active declaration slot.
-		&try @json.key(&~out, &s"symbol")
-		&ret @inspect.json.row(&~out, &~ctx/sources, &~ctx/module, @candidate.origin(&~ctx/module, ~ctx/module/focus/candidate))
+		&try @json.key(~out, &s"symbol")
+		&ret @inspect.json.row(~out, ~ctx/sources, ~ctx/module, @candidate.origin(~ctx/module, ~ctx/module/focus/candidate))
 	}
 	; Report direct dependencies even when no declarations were selected.
-	&try @inspect.json.edges(&~out, &~ctx/sources)
+	&try @inspect.json.edges(~out, ~ctx/sources)
 	; Render the same resolved declarations as the text command.
-	&try @inspect.json.declarations(&~out, &~ctx/sources, &~ctx/module)
-	&ret @inspect.json.imports(&~out, &~ctx)
+	&try @inspect.json.declarations(~out, ~ctx/sources, ~ctx/module)
+	&ret @inspect.json.imports(~out, ~ctx)
 }

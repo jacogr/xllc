@@ -23,24 +23,23 @@ define i32 @read(%Box %box, i32 %i) {
 define i32 @main() {
 	~box: %Box = zeroinitializer
 	~box/values[0] = 2
-	%boxptr = &~box
+	%boxptr = &addr(~box)
 	%boxptr[]/values[i32 1] = 10
-	~box/data = &~box/values[0]
+	~box/data = &addr(~box/values[0])
 	%packed = ~box
 
 	~other: i32 = 0
 	~table: [2 x ptr(i32)]
 	~table[0] = %packed/data
 	~table[1] = %packed/data
-	%base = &~table[0]
+	%base = &addr(~table[0])
 	&ref ~first: ptr(i32) = %base
-	&ref ~args: [ptr(i32)] = %base
-	call void @change(ptr ~first, ptr &~args[1], ptr &~other)
+	call void @change(ptr ~first, ptr &addr(%base[1]), ptr &addr(~other))
 
-	; The two views yield 10 and 20. The unchanged first entry yields 2.
-	%second = ~args[i32 1]
+	; The two paths yield 10 and 20. The unchanged first entry yields 2.
+	%second = %base[i32 1]
 	%total = add i32 ~first[1], %second[]
-	%sum = add i32 %total, ~args[0][0]
+	%sum = add i32 %total, %base[0][0]
 	%last = call i32 @read(%Box %packed, i32 1)
 	%result = add i32 %sum, %last
 	ret i32 %result

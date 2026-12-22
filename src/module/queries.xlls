@@ -21,10 +21,10 @@
 ; Discover only source annotations and literal defaults. A type is also
 ; permitted for layout and length, but never for typeof or a path index.
 define private i1 @query.read(&ref %FunctionEmitter ~work, %Span %range, i1 %types, ptr(%Type) %expected, &ref ptr(%Type) ~out) {
-	~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], &~work/arena)
+	~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], ~work/arena)
 	~parts: %Type.Parts
 	; Trim trivia without losing quoted identifiers or balanced brackets.
-	&try @type.parts(&~parser, %range, &~parts)
+	&try @type.parts(~parser, %range, ~parts)
 	; Empty groups have no first token or usable value.
 	&if icmp eq i64 ~parts/len, 0 {
 		&ret @diagnostics.error(~parser/diagnostics[], %range, &s"missing_query_operand", &s"missing query operand", &s"supply a storage path, annotated SSA value or literal")
@@ -35,24 +35,24 @@ define private i1 @query.read(&ref %FunctionEmitter ~work, %Span %range, i1 %typ
 	; Named types win only for a bare name or a type application. A
 	; following index always selects a value in the SSA namespace.
 	&if and i1 %types, %ssa {
-		%local = @alias.local(&~work/aliases, &~work/arena, %word)
+		%local = @alias.local(&addr(~work/aliases), &addr(~work/arena), %word)
 		; Both type namespaces take precedence over a like-named SSA value.
 		&if or i1 &(icmp ne ptr %local, null), &(icmp ne ptr &(@module.find_type(~work/inputs/module[], %word)), null) {
 			; Never look through a named type as if it were an instance.
-			&if or i1 %single, &(@receiver.syntax(&~work, &~parts)) {
-				&ret @annotation.type(&~work, ~parts/span, false, &~out)
+			&if or i1 %single, &(@receiver.syntax(~work, ~parts)) {
+				&ret @annotation.type(~work, ~parts/span, ~out)
 			}
 		}
 	}
 	; Explicit type queries in a type position re-enter the local annotation parser.
 	&if and i1 %types, &(@type.marker(%word)) {
-		&ret @annotation.type(&~work, ~parts/span, false, &~out)
+		&ret @annotation.type(~work, ~parts/span, ~out)
 	}
 	; Bare SSA operands use only previously registered annotations.
 	&if and i1 %ssa, %single {
 		~value: %Value = zeroinitializer
 		; Look up the decoded SSA key without binding or loading the value.
-		&try @value.direct(&~work, ~parts/span, %word, &~value)
+		&try @value.direct(~work, ~parts/span, %word, ~value)
 		~out = ~value/type
 		; Native opcodes supply no reusable source type.
 		&if icmp eq ptr ~out, null {
@@ -60,27 +60,20 @@ define private i1 @query.read(&ref %FunctionEmitter ~work, %Span %range, i1 %typ
 		}
 		&ret true
 	}
-	; Explicit addresses use the same path and permissions as a prefix borrow.
-	&if @str.equal(%word, &s"&addr") { &ret @path.inspect(&~work, ~parts/span, true, true, &~out) }
+	; Explicit addresses preserve the selected permissions.
+	&if @str.equal(%word, &s"&addr") { &ret @path.inspect(~work, ~parts/span, true, true, ~out) }
 	%address = @str.equal(%word, &s"&")
 	%path = or i1 %ssa, &(icmp ne i64 &(@str.find_byte(&s"~(", %word/data[0])), -1)
-	~invalid: i1 = @call.head(&~work, &~parts, %word/data[0])
-	; Distinguish an address marker from a nested instruction wrapper.
-	&if %address {
-		~invalid = true
-		; Only a storage root can supply a typed address.
-		&if !%single {
-			%root = @span.bytes(~parser/sources[], ~parts/first[1])
-			~invalid = icmp eq i64 &(@str.find_byte(&s"~%", %root/data[0])), -1
-		}
-	}
+	~invalid: i1 = @call.head(~work, ~parts, %word/data[0])
+	; A nested instruction wrapper has no queryable type.
+	&if %address { ~invalid = true }
 	; Reject instructions and calls before any ordinary expression handler can run.
 	&if or i1 ~invalid, &(@scalar.opcode(%word)) {
 		&ret @diagnostics.error(~parser/diagnostics[], ~parts/span, &s"invalid_query_operand", &s"calls and instructions are not allowed in unevaluated queries", &s"bind the result first and query the annotated value")
 	}
 	; Paths validate every index and substitute fields without producing addresses.
-	&if or i1 %path, %address {
-		&ret @path.inspect(&~work, ~parts/span, %address, true, &~out)
+	&if %path {
+		&ret @path.inspect(~work, ~parts/span, false, true, ~out)
 	}
 	; An embedded asset has a recorded representation and needs no backing
 	; allocation when used only for discovery.
@@ -92,7 +85,7 @@ define private i1 @query.read(&ref %FunctionEmitter ~work, %Span %range, i1 %typ
 		&if icmp ne i64 ~work/inputs/files[]/embeds/data[%id]/site/end, ~parts/span/end {
 			&ret @emit.unsupported(~parser/diagnostics[], ~parts/span)
 		}
-		&ret @default.resolve(&~work, ~parts/first[0], %word, %expected, false, &~out)
+		&ret @default.resolve(~work, ~parts/first[0], %word, %expected, false, ~out)
 	}
 	; Check literal spelling without reserving any backing storage.
 	&if or i1 %single, &(@literal.floating(@span.bytes(~parser/sources[], ~parts/span))) {
@@ -101,17 +94,17 @@ define private i1 @query.read(&ref %FunctionEmitter ~work, %Span %range, i1 %typ
 		; Characters have exactly one decoded byte.
 		&if icmp eq i8 %token/data[0], '\27' {
 			; Character decoding has no backing object.
-			&try @constant.bytes(&~work, ~parts/span, %token, &~value)
+			&try @constant.bytes(~work, ~parts/span, %token, ~value)
 		}
 		; String size and alignment describe the representation, not the payload.
 		&if and i1 &(icmp eq i8 %token/data[0], '&'), &(icmp eq i8 %token/data[&(sub i64 %token/len, 1)], '"') {
 			~length: i64
 			; Validate escapes without committing a literal global.
-			&try @literal.payload(~work/inputs/diagnostics[], ~parts/span, %token, &~length)
+			&try @literal.payload(~work/inputs/diagnostics[], ~parts/span, %token, ~length)
 		}
 		~out = null
 		; Reuse literal widths, named constants and pointer annotations.
-		&try @default.resolve(&~work, ~parts/span, %token, %expected, false, &~out)
+		&try @default.resolve(~work, ~parts/span, %token, %expected, false, ~out)
 		; Check an integer literal against its default or explicit index width.
 		&if icmp ne ptr ~out, null {
 			; The range check needs a named integer's decimal value.
@@ -119,25 +112,25 @@ define private i1 @query.read(&ref %FunctionEmitter ~work, %Span %range, i1 %typ
 				%constant = @module.find_literal(~work/inputs/module[], @str.slice(%token, 1, %token/len))
 				~value = ~work/inputs/module[]/symbols/data[%constant]/value
 			}
-			&ret @default.check(&~work, ~parts/span, ~out[], ~value)
+			&ret @default.check(~work, ~parts/span, ~out[], ~value)
 		}
 	}
 	; Preserve the full type grammar for constructors, aliases and generic variables.
-	&if %types { &ret @annotation.type(&~work, ~parts/span, false, &~out) }
+	&if %types { &ret @annotation.type(~work, ~parts/span, ~out) }
 	&ret @diagnostics.error(~parser/diagnostics[], ~parts/span, &s"unknown_query_value", &s"cannot determine the queried value type", &s"use a storage path, annotated SSA value or literal with a known type")
 }
 
 ; Nested indices share the managed expression depth bound.
 define internal i1 @query.value(&ref %FunctionEmitter ~work, %Span %range, ptr(%Type) %expected, &ref ptr(%Type) ~out) {
 	; Count each recursively queried index exactly once.
-	&try @value.enter(&~work, %range)
-	%ok = @query.read(&~work, %range, false, %expected, &~out)
+	&try @value.enter(~work, %range)
+	%ok = @query.read(~work, %range, false, %expected, ~out)
 	~work/depth = sub i64 ~work/depth, 1
 	&ret %ok
 }
 
 ; The local type parser invokes this callback for each complete typeof occurrence.
-define internal i1 @query.typeof(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, i1 %reference, &ref ptr(%Type) ~out) {
+define internal i1 @query.typeof(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, &ref ptr(%Type) ~out) {
 	~valid: i1 = false
 	; Only strip delimiters after validating a complete parenthesized group.
 	&if icmp eq i64 ~parts/len, 2 {
@@ -149,31 +142,27 @@ define internal i1 @query.typeof(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 		&ret @diagnostics.error(~work/inputs/diagnostics[], ~parts/span, &s"invalid_typeof", &s"expected one typeof operand", &s"write &typeof(value) with an annotated value or storage path")
 	}
 	; Value lookup never falls back to a named type with the same spelling.
-	&try @query.value(&~work, @type.interior(~parts/last), null, &~out)
-	; A view retains its reference-only restriction even through a query.
-	&if and i1 &(icmp eq i32 ~out[]/kind, &Type::View), &(xor i1 %reference, true) {
-		&ret @diagnostics.error(~work/inputs/diagnostics[], ~parts/span, &s"unbounded_array", &s"unbounded array requires &ref", &s"use a fixed count or pass the view directly by reference")
-	}
+	&try @query.value(~work, @type.interior(~parts/last), null, ~out)
 	&ret true
 }
 
 ; Module queries remain type-only. Local layouts can use either namespace.
 define internal i1 @query.layout(&ref %FunctionEmitter ~work, %Span %range, &ref ptr(%Type) ~out) {
 	; Global initializers have neither SSA values nor lexical storage.
-	&if icmp eq ptr ~work/fn, null { &ret @annotation.type(&~work, %range, false, &~out) }
-	&ret @query.read(&~work, %range, true, null, &~out)
+	&if icmp eq ptr ~work/fn, null { &ret @annotation.type(~work, %range, ~out) }
+	&ret @query.read(~work, %range, true, null, ~out)
 }
 
 ; Byte lengths and array extents share decimal lowering and SSA destinations.
 define internal i1 @query.length(&ref %FunctionEmitter ~work, %Span %range, %Span %site, %Str %dest, &ref %Str ~out) {
-	~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], &~work/arena)
+	~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], ~work/arena)
 	; Known byte values need no type materialization or backing object.
-	&try @literal.length(&~parser, ~work/inputs/module[], ~work/inputs/files[], %range, &~out)
+	&try @literal.length(~parser, ~work/inputs/module[], ~work/inputs/files[], %range, ~out)
 	; Other operands must resolve to fixed arrays, including aliases and fields.
 	&if icmp eq i64 ~out/len, 0 {
 		~typ: ptr(%Type)
 		; Preserve path, type and index validation for array operands.
-		&try @query.layout(&~work, %range, &~typ)
+		&try @query.layout(~work, %range, ~typ)
 		; A pointer to an array must be explicitly dereferenced by its caller.
 		&if icmp ne i32 ~typ[]/kind, &Type::Array {
 			&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"invalid_length_type", &s"length requires a fixed array or known bytes", &s"query an array, a byte literal or a named byte constant")
@@ -181,18 +170,18 @@ define internal i1 @query.length(&ref %FunctionEmitter ~work, %Span %range, %Spa
 		~out = ~typ[]/sequence[]/extent
 	}
 	; An inline count must not silently wrap when lowered to i64.
-	&if !@literal.fits(&~work/arena, ~out, &s"i64") {
+	&if !@literal.fits(~work/arena, ~out, &s"i64") {
 		&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"length_overflow", &s"array length does not fit i64", &s"use a fixed count representable in 64 bits")
 	}
 	; Inline uses can directly borrow the original decimal count.
 	&if icmp eq i64 %dest/len, 0 { &ret true }
 	~work/scratch/len = 0
 	; Keep the requested register name without allocating a temporary.
-	&try @buffer.append(&~work/scratch, %dest)
+	&try @buffer.append(~work/scratch, %dest)
 	; LLVM requires an instruction for an SSA definition.
-	&try @buffer.append(&~work/scratch, &s" = add i64 0, ")
+	&try @buffer.append(~work/scratch, &s" = add i64 0, ")
 	; The count is in elements, independent of target layout.
-	&try @buffer.append(&~work/scratch, ~out)
+	&try @buffer.append(~work/scratch, ~out)
 	~out = %dest
-	&ret @section.generated(&~work/body, @buffer.view(&~work/scratch), %site)
+	&ret @section.generated(~work/body, @buffer.view(~work/scratch), %site)
 }

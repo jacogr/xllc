@@ -73,11 +73,11 @@ define internal i1 @ownedarray.reserve(&ref %OwnedArray(T) ~items) {
 	; Double established capacities within the signed index range.
 	&if icmp ne i64 ~items/cap, 0 {
 		; Reject an unrepresentable capacity before allocation.
-		&try @array.add(~items/cap, ~items/cap, &~next)
+		&try @array.add(~items/cap, ~items/cap, &addr(~next))
 	}
 	~bytes: i64
 	; Bound the entire allocation including spare slots.
-	&try @array.bytes(~next, &sizeof(T), &~bytes)
+	&try @array.bytes(~next, &sizeof(T), &addr(~bytes))
 	%data: ptr(T) = @allocate(~bytes)
 	; The previous allocation and all owners survive rejection.
 	&try icmp ne ptr %data, null
@@ -123,7 +123,7 @@ define internal &own ?T @ownedarray.remove(&ref %OwnedArray(T) ~items, i64 %inde
 	&if icmp ne i64 %index, %last {
 		%next = add i64 %index, 1
 		%tail = sub i64 %last, %index
-		@memory.slide(&~items/data[%index], &~items/data[%next], %tail)
+		@memory.slide(&addr(~items/data[%index]), &addr(~items/data[%next]), %tail)
 	}
 	~items/len = %last
 	&ret &move ~removed

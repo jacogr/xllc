@@ -42,20 +42,20 @@ define i64 @measure(&ref %Pair(T, i64) ~pair) {
 define i32 @main() {
 	~map: %Map(i16, ptr(i32)) = zeroinitializer
 	~answer: i32 = 42
-	~slot: ptr(i32) = &~answer
+	~slot: ptr(i32) = &addr(~answer)
 	~key: i16 = 7
-	~map/pair/items[1] = &~slot
-	~map/pair/other = &~key
-	~map/pair/next = &~map/pair
-	~map/fixed/other = &~answer
+	~map/pair/items[1] = &addr(~slot)
+	~map/pair/other = &addr(~key)
+	~map/pair/next = &addr(~map/pair)
+	~map/fixed/other = &addr(~answer)
 	; A concrete sibling survives direct reference erasure.
-	&if icmp ne i32 &(@read_fixed(&~map)), 42 { &ret 2 }
+	&if icmp ne i32 &(@read_fixed(&addr(~map))), 42 { &ret 2 }
 	; A typed field can supply nested arguments without touching its contents.
-	&if icmp ne i64 &(@measure(&~map/nested)), 32 { &ret 3 }
+	&if icmp ne i64 &(@measure(&addr(~map/nested))), 32 { &ret 3 }
 	; One application occupies exactly the same bytes as its base.
 	&if icmp ne i64 &sizeof(%Pair(i8, i16)), 32 { &ret 4 }
 	; An explicit local application must agree with the substituted result.
-	%copy: %Pair(ptr(i32), i16) = @swap(&~map)
+	%copy: %Pair(ptr(i32), i16) = @swap(&addr(~map))
 	; Recursive lookup must instantiate the next link one step at a time.
 	&if icmp ne i16 %copy/next[]/other[], 7 { &ret 5 }
 	; A counted pointer array preserves both element indirections.

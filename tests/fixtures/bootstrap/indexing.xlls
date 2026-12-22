@@ -9,7 +9,7 @@
 ; Instantiate the pointee before indexing and resume ordinary field addressing.
 define internal i32 @view.read(%View(%Span) %text, i32 ~i) {
 	%text/data[~i]/start = 42
-	%address = &%text/data[~i]/start
+	%address = &addr(%text/data[~i]/start)
 	%value = load i32, ptr %address
 	; A named address and a direct read must reach the same object.
 	&if icmp ne i32 %text/data[~i]/start, %value { &ret 1 }
@@ -20,7 +20,7 @@ define internal i32 @view.read(%View(%Span) %text, i32 ~i) {
 define i32 @main() {
 	~buffer: %Buffer = zeroinitializer
 	~view: %View(%Span)
-	~view/data = &~buffer/items[0]
+	~view/data = &addr(~buffer/items[0])
 	%result = @view.read(~view, 1)
 	; The extracted pointer must reach the second element.
 	&if icmp ne i32 %result, 42 { &ret 1 }

@@ -8,23 +8,23 @@
 define private ptr(%Catalogue) @provider.load(&ref %Context ~ctx, %Str %directory) {
 	; An explicit directory still selects disk so both optimized binaries retain the loader.
 	&if icmp ne i64 %directory/len, 0 {
-		&ret @catalogues.load(&~ctx, &~ctx/imports/cache, zeroinitializer, true, &s"stdlib.h", %directory)
+		&ret @catalogues.load(&addr(~ctx), &addr(~ctx/imports/cache), zeroinitializer, true, &s"stdlib.h", %directory)
 	}
 	~item: %Input = zeroinitializer
 	~item/source = -1
 	~item/path = &s"builtin/v1/stdlib.xlls"
 	~item/bytes = &embed "../../bindings/stdlib.xlls"
 	~borrowed: %Inputs = zeroinitializer
-	~borrowed/data = &~item
+	~borrowed/data = &addr(~item)
 	~borrowed/len = 1
 	~range: %Span = zeroinitializer
 	; Source registration borrows only the static path and bytes.
-	&if icmp ne i32 &(@sources.register(&~ctx/sources, &~borrowed, 0, zeroinitializer, &~range/file)), &File::Ok { &ret null }
+	&if icmp ne i32 &(@sources.register(&addr(~ctx/sources), &addr(~borrowed), 0, zeroinitializer, &addr(~range/file))), &File::Ok { &ret null }
 	~range/end = ~item/bytes/len
 	~parts: %Fragments = zeroinitializer
-	~parts/data = &~range
+	~parts/data = &addr(~range)
 	~parts/len = 1
-	%cat = @arena.alloc(&~ctx/arena, 1, &sizeof(%Catalogue))
+	%cat = @arena.alloc(&addr(~ctx/arena), 1, &sizeof(%Catalogue))
 	; The context owns all dynamic storage, including partially parsed exports.
 	&if icmp eq ptr %cat, null { &ret null }
 	~ctx/imports/cache/first = %cat
@@ -32,7 +32,7 @@ define private ptr(%Catalogue) @provider.load(&ref %Context ~ctx, %Str %director
 	~provider = zeroinitializer
 	~provider/root = ~range/file
 	; The empty probe context is the private module for this one catalogue.
-	&if !@catalogue.collect(&~ctx, &~provider, &~parts) { &ret null }
+	&if !@catalogue.collect(&addr(~ctx), &addr(~provider), &addr(~parts)) { &ret null }
 	~provider/module = ~ctx/module
 	~ctx/module = zeroinitializer
 	&ret %cat

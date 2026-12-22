@@ -25,11 +25,11 @@ define i32 @main() {
 entry:
 	~bytes: [1 x i8]
 	~buf: %Buffer = zeroinitializer
-	~buf/data = &~bytes[0]
+	~buf/data = &addr(~bytes[0])
 	~buf/cap = &sizeof([1 x i8])
 	~ok: i1 =
 		@push(
-			&~buf,
+			&addr(~buf),
 			42,
 		)
 	; The empty buffer must accept the first byte.
@@ -37,7 +37,7 @@ entry:
 		&ret 1
 	}
 	; A successful second write would exceed capacity.
-	&if @push(&~buf, 99) {
+	&if @push(&addr(~buf), 99) {
 		&ret 2
 	} &else {
 		; Return the original byte so the test can detect corruption.

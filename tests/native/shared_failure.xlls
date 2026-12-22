@@ -16,10 +16,10 @@ define internal void @count(&ref i32 ~calls) {
 
 ; The outer guard reserves its target before the first nested propagation.
 define internal !i32 @run(&ref i32 ~calls, i32 %inner, i1 %first, i1 %second, i1 %stop) {
-	&try icmp eq i32 &(&try @read(&~calls, %inner)), 42
+	&try icmp eq i32 &(&try @read(&addr(~calls), %inner)), 42
 	; Two exits with a pending cleanup must remain distinct.
 	&if true {
-		&defer @count(&~calls)
+		&defer @count(&addr(~calls))
 		&try %first
 		&try %second
 	}
@@ -32,7 +32,7 @@ define internal !i32 @run(&ref i32 ~calls, i32 %inner, i1 %first, i1 %second, i1
 define internal i1 @check(i32 %inner, i1 %first, i1 %second, i1 %stop, i1 %expected, i32 %count) {
 	~calls: i32 = 0
 	~out: i32 = 17
-	%status = call i1 @run(ptr &~out, ptr &~calls, i32 %inner, i1 %first, i1 %second, i1 %stop)
+	%status = call i1 @run(ptr &addr(~out), ptr &addr(~calls), i32 %inner, i1 %first, i1 %second, i1 %stop)
 	&try icmp eq i1 %status, %expected
 	&try icmp eq i32 ~calls, %count
 	%want = select i1 %expected, i32 42, i32 17

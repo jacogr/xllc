@@ -8,7 +8,7 @@
 define internal i1 @array.append(&ref %Array(T) ~items, &ref T ~source) {
 	~snapshot: T = ~source
 	; Growth may invalidate the source and every prior element address.
-	&try @array.grow(&~items, 1)
+	&try @array.grow(&addr(~items), 1)
 	~items/data[~items/len] = ~snapshot
 	~items/len = add i64 ~items/len, 1
 	&ret true
@@ -16,7 +16,7 @@ define internal i1 @array.append(&ref %Array(T) ~items, &ref T ~source) {
 
 ; Exercise the call syntax of this stage on the same live binding records.
 define private i1 @pilot.push(&ref %Pilot.Bindings ~items, &ref %Binding ~source) {
-	&ret @array.append(&~items, &~source)
+	&ret @array.append(&addr(~items), &addr(~source))
 }
 
 ; Supply this variant's operations to the shared checks.

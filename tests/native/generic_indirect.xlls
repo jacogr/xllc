@@ -45,7 +45,7 @@ define internal i32 @overwrite(&ref U ~source, &ref U ~other) {
 ; An erased caller must also capture the value before the mutating sibling.
 &generic U
 define internal U @capture(&ref U ~source, &ref U ~other) {
-	&ret @first(~source, @overwrite(&~source, &~other))
+	&ret @first(~source, @overwrite(&addr(~source), &addr(~other)))
 }
 
 ; A named layout can be empty even when it contains a field.
@@ -54,8 +54,8 @@ define internal U @capture(&ref U ~source, &ref U ~other) {
 ; Both private copies need distinct addresses with the declared alignment.
 &generic T
 define internal i1 @separate(T ~a, T ~b) {
-	%a = &~a
-	%b = &~b
+	%a = &addr(~a)
+	%b = &addr(~b)
 	; Two zero-size typed allocas can otherwise compare equal after optimization.
 	&try icmp ne ptr %a, %b
 	%left = ptrtoint ptr %a to i64
@@ -80,20 +80,20 @@ define i32 @main() {
 	; Empty values must preserve address identity under optimization.
 	&if !@empty_slots() { &ret 8 }
 	~value: i32 = 42
-	%original = @first(~value, @change(&~value))
+	%original = @first(~value, @change(&addr(~value)))
 	; A delayed copy would observe the new value instead.
 	&if icmp ne i32 %original, 42 { &ret 1 }
 	; The later argument must still run.
 	&if icmp ne i32 ~value, 99 { &ret 2 }
 	~other: i32 = 7
-	%changed = @replace(~value, &~other)
+	%changed = @replace(~value, &addr(~other))
 	; The callee writes only to the argument snapshot.
 	&if icmp ne i32 ~value, 99 { &ret 3 }
 	; The hidden output must reflect the callee's write.
 	&if icmp ne i32 %changed, 7 { &ret 4 }
 	~value = @identity<i32>(42)
 	@identity(~value)
-	%captured = @capture(&~value, &~other)
+	%captured = @capture(&addr(~value), &addr(~other))
 	; The erased snapshot retains the original contents.
 	&if icmp ne i32 %captured, 42 { &ret 5 }
 	; The actual source must reflect the second argument's write.
@@ -109,5 +109,5 @@ define i32 @main() {
 	; A reversed output and snapshot would leave the result unwritten.
 	&if icmp ne i32 %raw, 42 { &ret 7 }
 	~value = %raw
-	&ret @identity(@relay(&~value))
+	&ret @identity(@relay(&addr(~value)))
 }

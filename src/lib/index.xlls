@@ -45,13 +45,13 @@ define internal i1 @index.reserve(&ref %Index ~table, i64 %count) {
 	; Subtract a quarter to avoid overflowing a scaled load-factor comparison.
 	&while icmp ugt i64 %count, &(sub i64 ~cap, &(lshr i64 ~cap, 2)) {
 		; Refuse an unrepresentable capacity before allocation.
-		&try @array.add(~cap, ~cap, &~cap)
+		&try @array.add(~cap, ~cap, ~cap)
 	}
 	; Keep the current allocation when its load limit suffices.
 	&if icmp eq i64 ~cap, ~table/cap { &ret true }
 	~bytes: i64
 	; A representable slot count can still overflow its byte size.
-	&try @array.bytes(~cap, &sizeof(%Index.Entry), &~bytes)
+	&try @array.bytes(~cap, &sizeof(%Index.Entry), ~bytes)
 	~data: ptr(%Index.Entry) = @calloc(1, ~bytes)
 	; The original allocation remains authoritative until rehash completes.
 	&try icmp ne ptr ~data, null
@@ -91,9 +91,9 @@ define internal i1 @index.insert(&ref %Index ~table, %Str %key, i64 %id, &ref i6
 	}
 	~count: i64
 	; Check the new length before changing storage.
-	&try @array.add(~table/len, 1, &~count)
+	&try @array.add(~table/len, 1, ~count)
 	; Publish only after all fallible operations have completed.
-	&try @index.reserve(&~table, ~count)
+	&try @index.reserve(~table, ~count)
 	; A new mask invalidates the old slot, including on first insertion.
 	&if icmp ne i64 ~table/cap, %old_cap {
 		~pos = @index.slot(~table/data, ~table/cap, %key, %hash)

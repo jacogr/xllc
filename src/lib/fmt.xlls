@@ -29,12 +29,12 @@ define private i32 @fmt.expand(&ref %Buffer ~out, %Str %text, ptr(%Str) %args, i
 			; Check before reading beyond the borrowed argument view.
 			&if icmp uge i64 ~next, %count { &ret &Fmt::BadArity }
 			; Copy the argument verbatim, including zero bytes and braces.
-			&if !@buffer.append(&~out, %args[~next]) { &ret &Fmt::NoSpace }
+			&if !@buffer.append(~out, %args[~next]) { &ret &Fmt::NoSpace }
 			~next = add i64 ~next, 1
 			~i = add i64 ~i, 2
 		} &else {
 			; Preserve every byte outside an exact pair.
-			&if !@buffer.append_byte(&~out, %text/data[~i]) { &ret &Fmt::NoSpace }
+			&if !@buffer.append_byte(~out, %text/data[~i]) { &ret &Fmt::NoSpace }
 			~i = add i64 ~i, 1
 		}
 	}
@@ -46,7 +46,7 @@ define private i32 @fmt.expand(&ref %Buffer ~out, %Str %text, ptr(%Str) %args, i
 ; Append atomically by restoring the original visible prefix on failure.
 define internal i32 @fmt.write(&ref %Buffer ~out, %Str %text, ptr(%Str) %args, i64 %count) {
 	%start = ~out/len
-	%status = @fmt.expand(&~out, %text, %args, %count)
+	%status = @fmt.expand(~out, %text, %args, %count)
 	; The allocation may have grown, but no failed expansion becomes visible.
 	&if icmp ne i32 %status, &Fmt::Ok { ~out/len = %start }
 	&ret %status
@@ -56,7 +56,7 @@ define internal i32 @fmt.write(&ref %Buffer ~out, %Str %text, ptr(%Str) %args, i
 define internal i32 @fmt.write1(&ref %Buffer ~out, %Str %text, %Str %a) {
 	~args: [1 x %Str]
 	~args[0] = %a
-	&ret @fmt.write(&~out, %text, &addr(~args[0]), 1)
+	&ret @fmt.write(~out, %text, &addr(~args[0]), 1)
 }
 
 ; Keep 2 borrowed slice descriptors on the stack for this call only.
@@ -64,7 +64,7 @@ define internal i32 @fmt.write2(&ref %Buffer ~out, %Str %text, %Str %a, %Str %b)
 	~args: [2 x %Str]
 	~args[0] = %a
 	~args[1] = %b
-	&ret @fmt.write(&~out, %text, &addr(~args[0]), 2)
+	&ret @fmt.write(~out, %text, &addr(~args[0]), 2)
 }
 
 ; Keep 3 borrowed slice descriptors on the stack for this call only.
@@ -73,7 +73,7 @@ define internal i32 @fmt.write3(&ref %Buffer ~out, %Str %text, %Str %a, %Str %b,
 	~args[0] = %a
 	~args[1] = %b
 	~args[2] = %c
-	&ret @fmt.write(&~out, %text, &addr(~args[0]), 3)
+	&ret @fmt.write(~out, %text, &addr(~args[0]), 3)
 }
 
 ; Keep 4 borrowed slice descriptors on the stack for this call only.
@@ -83,5 +83,5 @@ define internal i32 @fmt.write4(&ref %Buffer ~out, %Str %text, %Str %a, %Str %b,
 	~args[1] = %b
 	~args[2] = %c
 	~args[3] = %d
-	&ret @fmt.write(&~out, %text, &addr(~args[0]), 4)
+	&ret @fmt.write(~out, %text, &addr(~args[0]), 4)
 }

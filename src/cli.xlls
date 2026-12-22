@@ -19,14 +19,14 @@
 ; Validate the input independently of the selected report format.
 define private i32 @cli.prepare(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv, %Str %count_error, %Str %option_error) {
 	; Require exactly one input before borrowing its path.
-	&if icmp ne i32 %argc, 3 { &ret @cli.usage(&~ctx, &s"invalid_input_count", %count_error) }
+	&if icmp ne i32 %argc, 3 { &ret @cli.usage(~ctx, &s"invalid_input_count", %count_error) }
 	~path: %Str
 	~path/data = %argv[2]
 	~path/len = @strlen(~path/data)
 	; Options cannot silently become source names.
-	&if icmp eq i8 ~path/data[0], '-' { &ret @cli.usage(&~ctx, &s"unknown_option", %option_error) }
+	&if icmp eq i8 ~path/data[0], '-' { &ret @cli.usage(~ctx, &s"unknown_option", %option_error) }
 	; No renderer may traverse a partially resolved module.
-	&if !@module.prepare(&~ctx, ~path) { &ret &Status.Failure }
+	&if !@module.prepare(~ctx, ~path) { &ret &Status.Failure }
 	&ret &Status.Success
 }
 
@@ -37,37 +37,37 @@ define private i32 @cli.expand(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) {
 	; Expansion accepts exactly one trailing destination pair.
 	&if icmp ugt i32 %argc, 3 {
 		; Reject unsupported options before processing the source.
-		&if icmp ne i32 &(@strcmp(%argv[3], &"-o")), 0 { &ret @cli.usage(&~ctx, &s"unexpected_arguments", &s"expected -o followed by an output file") }
+		&if icmp ne i32 &(@strcmp(%argv[3], &"-o")), 0 { &ret @cli.usage(~ctx, &s"unexpected_arguments", &s"expected -o followed by an output file") }
 		; Check arity before reading the destination.
-		&if icmp ne i32 %argc, 5 { &ret @cli.usage(&~ctx, &s"invalid_output_count", &s"-o expects one output file") }
+		&if icmp ne i32 %argc, 5 { &ret @cli.usage(~ctx, &s"invalid_output_count", &s"-o expects one output file") }
 		~output = %argv[4]
 		~ctx/report/output = ~output
 		~count = 3
 	}
-	%expanded = @cli.prepare(&~ctx, ~count, %argv, &s"expand expects one input file", &s"unknown expand option")
+	%expanded = @cli.prepare(~ctx, ~count, %argv, &s"expand expects one input file", &s"unknown expand option")
 	; A malformed input must not truncate an existing destination.
 	&if icmp ne i32 %expanded, &Status.Success { &ret %expanded }
 	; Staging and publication must both succeed.
-	&if !@expand.run(&~ctx, ~output) { &ret &Status.Failure }
+	&if !@expand.run(~ctx, ~output) { &ret &Status.Failure }
 	&ret &Status.Success
 }
 
 ; Dispatch source commands separately from standalone informational options.
 define private i32 @cli.dispatch(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) {
 	; Validate arity before reading argv[1].
-	&if icmp ult i32 %argc, 2 { &ret @cli.usage(&~ctx, &s"missing_command", &s"expected a command or option") }
+	&if icmp ult i32 %argc, 2 { &ret @cli.usage(~ctx, &s"missing_command", &s"expected a command or option") }
 	%option: ptr(i8) = %argv[1]
 	; Expansion owns its output destination independently of inspection.
-	&if icmp eq i32 &(@strcmp(%option, &"expand")), 0 { &ret @cli.expand(&~ctx, %argc, %argv) }
+	&if icmp eq i32 &(@strcmp(%option, &"expand")), 0 { &ret @cli.expand(~ctx, %argc, %argv) }
 	; Plan build arguments independently of their position around the root.
-	&if icmp eq i32 &(@strcmp(%option, &"build")), 0 { &ret @driver.build(&~ctx, %argc, %argv) }
+	&if icmp eq i32 &(@strcmp(%option, &"build")), 0 { &ret @driver.build(~ctx, %argc, %argv) }
 	%check = icmp eq i32 &(@strcmp(%option, &"check")), 0
 	%inspect = icmp eq i32 &(@strcmp(%option, &"inspect")), 0
 	; Binding inspection has no source root or module preparation step.
 	&if and i1 %inspect, &(icmp uge i32 %argc, 3) {
 		; Other inspect options retain their positional source syntax.
 		&if icmp eq i32 &(@strcmp(%argv[2], &"--bindings")), 0 {
-			&ret @inspect.bindings(&~ctx, %argc, %argv)
+			&ret @inspect.bindings(~ctx, %argc, %argv)
 		}
 	}
 	; Both source reports accept one root followed by an optional format flag.
@@ -80,18 +80,18 @@ define private i32 @cli.dispatch(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) 
 		~status: i32
 		; Only verification invokes the assembler.
 		&if %check {
-			~status = @cli.prepare(&~ctx, ~count, %argv, &s"check expects one input file", &s"unknown check option")
+			~status = @cli.prepare(~ctx, ~count, %argv, &s"check expects one input file", &s"unknown check option")
 			; Keep preparation and usage errors intact for either renderer.
 			&if icmp eq i32 ~status, &Status.Success {
 				; Verification errors still require a complete JSON document.
-				&if !@verify.module(&~ctx, null) { ~status = &Status.Failure }
+				&if !@verify.module(~ctx, null) { ~status = &Status.Failure }
 			}
 		} &else {
 			; Enable observation before interface resolution, only for the trailing flag.
 			&if icmp eq i32 ~count, 4 {
 				; Keep the input positional and the optional JSON flag last.
 				&if icmp eq i32 &(@strcmp(%argv[3], &"--usage")), 0 {
-					~ctx/module/usage/arena = &~ctx/arena
+					~ctx/module/usage/arena = &addr(~ctx/arena)
 					~count = 3
 				}
 			}
@@ -106,33 +106,33 @@ define private i32 @cli.dispatch(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) 
 					~ctx/module/focus/query/data = %argv[4]
 					~ctx/module/focus/query/len = @strlen(%argv[4])
 					; Only references borrow the target for filtering observed sites.
-					&if !~ctx/module/focus/symbol_only { ~ctx/module/usage/filter = &~ctx/module/focus }
+					&if !~ctx/module/focus/symbol_only { ~ctx/module/usage/filter = &addr(~ctx/module/focus) }
 					~count = 3
 				}
 			}
 			; Ordinary inspection stops at the resolved interfaces.
-			~status = @cli.prepare(&~ctx, ~count, %argv, &s"inspect expects one input file", &s"unknown inspect option")
+			~status = @cli.prepare(~ctx, ~count, %argv, &s"inspect expects one input file", &s"unknown inspect option")
 			; Resolve the requested interface before enabling any body observations.
 			&if and i1 &(icmp eq i32 ~status, &Status.Success), &(icmp ne ptr ~ctx/module/focus/query/data, null) {
 				; A missing or ambiguous target cannot produce a focused report.
-				&if !@inspect.target(&~ctx) {
+				&if !@inspect.target(~ctx) {
 					~status = &Status.Failure
 				} &elif ~ctx/module/focus/symbol_only {
 					; Only the selected definition may contribute body diagnostics.
-					&if !@stage.symbol(&~ctx) { ~status = &Status.Failure }
+					&if !@stage.symbol(~ctx) { ~status = &Status.Failure }
 				} &else {
 					; Only references collect sites after selecting the interface.
-					~ctx/module/usage/arena = &~ctx/arena
+					~ctx/module/usage/arena = &addr(~ctx/arena)
 				}
 			}
 			; Usage inspection additionally resolves bodies without invoking LLVM.
 			&if and i1 &(icmp eq i32 ~status, &Status.Success), &(icmp ne ptr ~ctx/module/usage/arena, null) {
 				; A failed body must not expose a partial inventory.
-				&if !@inspect.usage(&~ctx) { ~status = &Status.Failure }
+				&if !@inspect.usage(~ctx) { ~status = &Status.Failure }
 			}
 		}
 		%success = icmp eq i32 ~status, &Status.Success
-		%written = @report.output(&~ctx, %json, %success, %inspect)
+		%written = @report.output(~ctx, %json, %success, %inspect)
 		; Preserve distinct usage and source exit codes after reporting.
 		&if !%success { &ret ~status }
 		; Output failures override successful collection.
@@ -140,7 +140,7 @@ define private i32 @cli.dispatch(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) 
 		&ret &Status.Success
 	}
 	; Informational options accept no additional arguments.
-	&if icmp ne i32 %argc, 2 { &ret @cli.usage(&~ctx, &s"unexpected_arguments", &s"unexpected arguments") }
+	&if icmp ne i32 %argc, 2 { &ret @cli.usage(~ctx, &s"unexpected_arguments", &s"unexpected arguments") }
 	; Advertise only commands that this executable can already perform.
 	&if icmp eq i32 &(@strcmp(%option, &"--help")), 0 {
 		@puts(&"Usage: xllc inspect input.xlls [--usage | --refs NAME | --symbol NAME] [--json] | inspect --bindings [HEADER] [--json | --source] | expand input.xlls [-o output.ll] | build input.xlls [-o PATH] [--emit=KIND] [-OLEVEL] [--verbose] [--save-temps] [--depfile PATH] | check input.xlls [--json] | --help | --version (source commands accept --stats and --report PATH)\0A  inspect input.xlls [--usage | --refs NAME | --symbol NAME] [--json]  List interfaces and optional explicit uses\0A  expand input.xlls [-o output.ll]  Write LLVM IR to stdout or a file\0A  build input.xlls -o output.bc     Write verified bitcode\0A  --emit=bc|ll|asm|obj|exe          Select output (default exe)\0A  --link-input PATH | -Ldir | -lname  Add ordered executable link inputs\0A  -O0|-O1|-O2|-O3|-Os|-Oz          Select optimization (default -O0)\0A  check input.xlls [--json]         Verify through LLVM\0A  --clang-arg=ARG | --link-arg=ARG  Forward one argument to the selected phase\0A  --verbose                         Print invocation JSON lines to stderr\0A  --save-temps                      Keep artifacts, build.json and tool stderr\0A  --depfile PATH                    Write Make dependencies for build\0A  --report PATH                     Write a versioned JSON report\0A  --stats                           Print timings and counters to stderr\0A  --help                            Show this help\0A  --version                         Show the compiler version")
@@ -153,19 +153,19 @@ define private i32 @cli.dispatch(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) 
 	}
 	; An unknown flag has the same correction before or after a command.
 	&if icmp eq i8 %option[0], '-' {
-		&ret @cli.usage(&~ctx, &s"unknown_option", &s"unknown command or option")
+		&ret @cli.usage(~ctx, &s"unknown_option", &s"unknown command or option")
 	}
 	; An unrecognized bare argument occupies the command position.
-	&ret @cli.usage(&~ctx, &s"unknown_command", &s"unknown command or option")
+	&ret @cli.usage(~ctx, &s"unknown_command", &s"unknown command or option")
 }
 
 ; Compact auxiliary options in place, keeping both output pairs opaque.
 define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) ~argv, &ref %Snapshot ~snapshot) {
 	; Standalone informational options keep their existing argument rules.
-	&if icmp ult i32 %argc, 3 { &ret @cli.dispatch(&~ctx, %argc, ~argv) }
+	&if icmp ult i32 %argc, 3 { &ret @cli.dispatch(~ctx, %argc, ~argv) }
 	~command: ptr(i8) = ~argv[1]
 	; Standalone flags do not describe source operations.
-	&if icmp eq i8 ~command[0], '-' { &ret @cli.dispatch(&~ctx, %argc, ~argv) }
+	&if icmp eq i8 ~command[0], '-' { &ret @cli.dispatch(~ctx, %argc, ~argv) }
 	%limit = zext i32 %argc to i64
 	~i: i64 = 2
 	~count: i64 = 2
@@ -176,7 +176,7 @@ define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) ~argv, &ref
 		; Human and machine reports share one measurement interval.
 		&if icmp eq i32 &(@strcmp(%arg, &"--stats")), 0 {
 			; Do not silently accept duplicate switches.
-			&if ~ctx/human { &ret @cli.usage(&~ctx, &s"unexpected_arguments", &s"duplicate --stats") }
+			&if ~ctx/human { &ret @cli.usage(~ctx, &s"unexpected_arguments", &s"duplicate --stats") }
 			~ctx/human = true
 			&continue
 		}
@@ -184,10 +184,10 @@ define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) ~argv, &ref
 		&if icmp eq i32 &(@strcmp(%arg, &"--save-temps")), 0 {
 			; Other commands have no build workspace.
 			&if icmp ne i32 &(@strcmp(~command, &"build")), 0 {
-				&ret @cli.usage(&~ctx, &s"unknown_option", &s"--save-temps requires build")
+				&ret @cli.usage(~ctx, &s"unknown_option", &s"--save-temps requires build")
 			}
 			; One invocation owns exactly one retained workspace.
-			&if ~ctx/report/workspace/save { &ret @cli.usage(&~ctx, &s"unexpected_arguments", &s"duplicate --save-temps") }
+			&if ~ctx/report/workspace/save { &ret @cli.usage(~ctx, &s"unexpected_arguments", &s"duplicate --save-temps") }
 			~ctx/report/workspace/save = true
 			&continue
 		}
@@ -195,11 +195,11 @@ define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) ~argv, &ref
 		&if icmp eq i32 &(@strcmp(%arg, &"--depfile")), 0 {
 			; Diagnose unsupported commands before any source or output access.
 			&if icmp ne i32 &(@strcmp(~command, &"build")), 0 {
-				&ret @cli.usage(&~ctx, &s"unknown_option", &s"--depfile requires build")
+				&ret @cli.usage(~ctx, &s"unknown_option", &s"--depfile requires build")
 			}
 			; A second destination cannot supersede the first one.
 			&if or i1 &(icmp eq i64 ~i, %limit), &(icmp ne ptr ~ctx/inputs/requests/depfile, null) {
-				&ret @cli.usage(&~ctx, &s"invalid_depfile_path", &s"expected one --depfile PATH")
+				&ret @cli.usage(~ctx, &s"invalid_depfile_path", &s"expected one --depfile PATH")
 			}
 			~ctx/inputs/requests/depfile = ~argv[~i]
 			~i = add i64 ~i, 1
@@ -209,7 +209,7 @@ define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) ~argv, &ref
 		&if icmp eq i32 &(@strcmp(%arg, &"--report")), 0 {
 			; Reject ambiguity before opening any output.
 			&if or i1 &(icmp eq i64 ~i, %limit), &(icmp ne ptr ~ctx/report/path, null) {
-				&ret @cli.usage(&~ctx, &s"invalid_report_path", &s"expected one --report PATH")
+				&ret @cli.usage(~ctx, &s"invalid_report_path", &s"expected one --report PATH")
 			}
 			~ctx/report/path = ~argv[~i]
 			~i = add i64 ~i, 1
@@ -233,15 +233,15 @@ define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) ~argv, &ref
 	; Uninstrumented commands retain their clock-free path.
 	&if or i1 ~ctx/human, ~ctx/report/enabled {
 		~snapshot = zeroinitializer
-		~ctx/snapshot = &~snapshot
+		~ctx/snapshot = &addr(~snapshot)
 		; Keep argv views alive until the report has been written.
 		&if ~ctx/report/enabled {
-			~snapshot/emission/details = &~ctx/report
+			~snapshot/emission/details = &addr(~ctx/report)
 			~ctx/report/command = ~command
 			~ctx/report/source = ~argv[2]
 		}
 		~ctx/timing/clock = &CLOCK_MONOTONIC
 		~ctx/timing/start = @system.monotonic_ns(~ctx/timing/clock)
 	}
-	&ret @cli.dispatch(&~ctx, &(trunc i64 ~count to i32), ~argv)
+	&ret @cli.dispatch(~ctx, &(trunc i64 ~count to i32), ~argv)
 }

@@ -20,11 +20,11 @@ define internal i64 @trait.slot(&ref %Trait ~trait, %Str %name) {
 
 ; A name alone cannot introduce a trait or an implicit implementation.
 define internal i1 @trait.lookup(&ref %Type.Parser ~parser, &ref %Module ~module, %Span %site, &ref i64 ~id) {
-	~id = @module.find(&~module, @lexical.local(@span.bytes(~parser/sources[], %site)))
+	~id = @module.find(~module, @lexical.local(@span.bytes(~parser/sources[], %site)))
 	; Only a dedicated trait declaration can occupy a constraint.
 	&if icmp ne i64 ~id, -1 {
 		; A named object is not a behaviour contract.
-		&if icmp ne ptr ~module/data[~id]/trait, null { &ret @access.require(&~module, ~parser/diagnostics[], %site, ~id, -1) }
+		&if icmp ne ptr ~module/data[~id]/trait, null { &ret @access.require(~module, ~parser/diagnostics[], %site, ~id, -1) }
 	}
 	&ret @diagnostics.error(~parser/diagnostics[], %site, &s"unknown_trait", &s"unknown trait", &s"declare the named trait in this module")
 }
@@ -38,7 +38,7 @@ define internal i1 @trait.bounds(&ref %Type.Parser ~parser, &ref %Module ~module
 		; Resolve each table identity once before ABI comparison.
 		&while icmp ne ptr ~bound, null {
 			; The lookup also rejects ordinary named types.
-			&try @trait.lookup(&~parser, &~module, ~bound[]/site, &~bound[]/trait)
+			&try @trait.lookup(~parser, ~module, ~bound[]/site, ~bound[]/trait)
 			~prior: ptr(%Bound) = ~scope/data[~i]/bounds
 			; Check only earlier bounds on the same variable.
 			&while icmp ne ptr ~prior, ~bound {

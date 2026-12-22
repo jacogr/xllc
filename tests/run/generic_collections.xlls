@@ -23,7 +23,7 @@ define void @clear(&ref %Array ~items) {
 
 ; An erased map retains concrete fields and exposes dependent arrays as bases.
 define void @reset(ptr(%Map) %map) {
-	@clear(&%map[]/values)
+	@clear(&addr(%map[]/values))
 	%map[]/hashes/data[] = 9
 	&ret
 }
@@ -38,14 +38,14 @@ define %Array(T) @identity(%Array(T) %items) {
 define i32 @main() {
 	~map: %Map(i16, ptr(i32)) = zeroinitializer
 	; The empty header supplies a two-byte key and an eight-byte pointer.
-	&if icmp ne i64 &(@sizes(&~map)), 28 { &ret 1 }
+	&if icmp ne i64 &(@sizes(&addr(~map))), 28 { &ret 1 }
 	~hash: i64 = 0
-	~map/hashes/data = &~hash
+	~map/hashes/data = &addr(~hash)
 	~value: i32 = 42
-	~slot: ptr(i32) = &~value
-	~map/values/data = &~slot
+	~slot: ptr(i32) = &addr(~value)
+	~map/values/data = &addr(~slot)
 	~map/values/len = 1
-	@reset(&~map)
+	@reset(&addr(~map))
 	; The erased pointer still identifies the original header.
 	&if icmp ne i64 ~hash, 9 { &ret 2 }
 	; Direct reference erasure must update the nested array in place.

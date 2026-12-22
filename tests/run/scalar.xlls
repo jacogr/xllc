@@ -14,9 +14,9 @@ start:
 	~n: i32 = %marker
 	~n = add i32 ~n,
 		~n
-	~pointer: ptr(i32) = &~n
-	%address: ptr(i32) = &~n
-	call void @bump(ptr &~n)
+	~pointer: ptr(i32) = &addr(~n)
+	%address: ptr(i32) = &addr(~n)
+	call void @bump(ptr &addr(~n))
 	~copy: i32
 	~copy = ~n
 	%result = ~copy

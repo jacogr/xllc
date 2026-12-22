@@ -14,7 +14,7 @@
 ; Forward the inferred element layout through the checked G4 wrapper.
 &generic T
 define internal i1 @array.grow(&ref %Array(T) ~items, i64 %extra) {
-	&ret @array.reserve_typed(&~items/data, &~items/cap, ~items/len, %extra)
+	&ret @array.reserve_typed(&addr(~items/data), &addr(~items/cap), ~items/len, %extra)
 }
 
 ; Allocate with the production calls and force both concrete tables to grow via G4.
@@ -23,9 +23,9 @@ define private i1 @pilot.concrete(&ref %Bindings ~bindings, &ref %Definitions ~d
 	&ref ~bindingSlot: ptr = ptr(ptr) &addr(~bindings/data)
 	&ref ~definitionSlot: ptr = ptr(ptr) &addr(~defs/data)
 	; Supply the binding stride explicitly as in bindings.add.
-	&try @array.reserve(&~bindingSlot, &~bindings/cap, ~bindings/len, 1, &sizeof(%Binding))
+	&try @array.reserve(&addr(~bindingSlot), &addr(~bindings/cap), ~bindings/len, 1, &sizeof(%Binding))
 	; The definition record has its own stride.
-	&try @array.reserve(&~definitionSlot, &~defs/cap, ~defs/len, 1, &sizeof(%Definition))
+	&try @array.reserve(&addr(~definitionSlot), &addr(~defs/cap), ~defs/len, 1, &sizeof(%Definition))
 	~bindings/data[0] = zeroinitializer
 	~bindings/data[0]/name = &s"binding"
 	~bindings/len = 1
@@ -35,9 +35,9 @@ define private i1 @pilot.concrete(&ref %Bindings ~bindings, &ref %Definitions ~d
 	%b = ~bindings/cap
 	%d = ~defs/cap
 	; Each request exceeds the old capacity by one live record.
-	&try @array.reserve_typed(&~bindings/data, &~bindings/cap, ~bindings/len, %b)
+	&try @array.reserve_typed(&addr(~bindings/data), &addr(~bindings/cap), ~bindings/len, %b)
 	; Infer the second stride from the independent pointer slot.
-	&try @array.reserve_typed(&~defs/data, &~defs/cap, ~defs/len, %d)
+	&try @array.reserve_typed(&addr(~defs/data), &addr(~defs/cap), ~defs/len, %d)
 	; Check capacity before reading through the updated owners.
 	&try icmp ugt i64 ~bindings/cap, %b
 	; Both reallocations must have grown their own header.
@@ -50,9 +50,9 @@ define private i1 @pilot.concrete(&ref %Bindings ~bindings, &ref %Definitions ~d
 ; Use one generic operation for two independently owned aliased arrays.
 define private i1 @pilot.shared(&ref %Pilot.Bindings ~bindings, &ref %Pilot.Definitions ~defs) {
 	; Infer each layout from an empty typed header.
-	&try @array.grow(&~bindings, 1)
+	&try @array.grow(&addr(~bindings), 1)
 	; No pointer or capacity argument can come from the other table.
-	&try @array.grow<%Definition>(&~defs, 1)
+	&try @array.grow<%Definition>(&addr(~defs), 1)
 	~bindings/data[0] = zeroinitializer
 	~bindings/data[0]/name = &s"binding"
 	~bindings/len = 1
@@ -62,9 +62,9 @@ define private i1 @pilot.shared(&ref %Pilot.Bindings ~bindings, &ref %Pilot.Defi
 	%b = ~bindings/cap
 	%d = ~defs/cap
 	; Force growth with the same requests as the concrete path.
-	&try @array.grow(&~bindings, %b)
+	&try @array.grow(&addr(~bindings), %b)
 	; The second application shares the body but supplies its own layout.
-	&try @array.grow(&~defs, %d)
+	&try @array.grow(&addr(~defs), %d)
 	; Reacquire addresses only after both capacities have increased.
 	&try icmp ugt i64 ~bindings/cap, %b
 	; The definition table must also cover the requested index.
@@ -92,8 +92,8 @@ define internal i32 @pilot.reserve() {
 	~defs: %Definitions = zeroinitializer
 	~sharedBindings: %Pilot.Bindings = zeroinitializer
 	~sharedDefs: %Pilot.Definitions = zeroinitializer
-	%concrete = @pilot.concrete(&~bindings, &~defs)
-	%shared = @pilot.shared(&~sharedBindings, &~sharedDefs)
+	%concrete = @pilot.concrete(&addr(~bindings), &addr(~defs))
+	%shared = @pilot.shared(&addr(~sharedBindings), &addr(~sharedDefs))
 	@free(~bindings/data)
 	@free(~defs/data)
 	@free(~sharedBindings/data)

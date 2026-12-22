@@ -7,19 +7,19 @@
 ; Compare independently resolved signatures before exercising qualified calls.
 define private i1 @test.views(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 	; Real imports establish the candidate chains and a single typed owner.
-	&try @module.prepare(&~ctx, &s"build/external-views/root.xlls")
-	&ref ~module: %Module = &~ctx/module
-	&ref ~a: %Decl = @candidate.origin(&~module, @module.selection(&~module, ~ctx/imports/uses[]/site))
-	&ref ~b: %Decl = @candidate.origin(&~module, @module.selection(&~module, ~ctx/imports/tail[]/site))
+	&try @module.prepare(&addr(~ctx), &s"build/external-views/root.xlls")
+	&ref ~module: %Module = &addr(~ctx/module)
+	&ref ~a: %Decl = @candidate.origin(&addr(~module), @module.selection(&addr(~module), ~ctx/imports/uses[]/site))
+	&ref ~b: %Decl = @candidate.origin(&addr(~module), @module.selection(&addr(~module), ~ctx/imports/tail[]/site))
 	; Both provider rows must lead to the same output declaration.
 	&try icmp eq i64 ~module/imported, 1
 	; An opaque declaration can share either provider's lowered ABI.
-	&try @resolve.external_views(~a/function[], @module.find_function(&~module, &s"@opaque"))
+	&try @resolve.external_views(~a/function[], @module.find_function(&addr(~module), &s"@opaque"))
 	; The two namespaces can share a symbol, including nested annotations.
 	&try @resolve.external_views(~a/function[], ~b/function[])
 	; Neither an unqualified redeclaration nor a shared namespace can do so.
 	&try xor i1 &(@resolve.same(~a/function[], ~b/function[])), true
-	~i: i64 = @module.find(&~module, &s"@protected")
+	~i: i64 = @module.find(&addr(~module), &s"@protected")
 	; Each remaining signature differs from the plain declaration in one contract.
 	&while icmp ult i64 ~i, &(sub i64 ~module/len, ~module/imported) {
 		%bad = ~module/data[~i]/function
@@ -29,34 +29,34 @@ define private i1 @test.views(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 		&try xor i1 &(@resolve.external_views(%bad, ~a/function[])), true
 		~i = add i64 ~i, 1
 	}
-	%idle = @module.lookup(&~module/names, &s"@idle")
+	%idle = @module.lookup(&addr(~module/names), &s"@idle")
 	; Registration alone leaves this additional export inactive.
 	&try icmp eq i64 ~module/candidates/data[%idle]/owner, -1
 	; Simulate a resolved explicit selection without any namespace operand.
-	&try @imports.activate(&~ctx, %idle, ~ctx/imports/first[]/site)
+	&try @imports.activate(&addr(~ctx), %idle, ~ctx/imports/first[]/site)
 	; Repeated selections cannot append another physical declaration.
-	&try @imports.activate(&~ctx, %idle, ~ctx/imports/first[]/site)
+	&try @imports.activate(&addr(~ctx), %idle, ~ctx/imports/first[]/site)
 	; Only the first selection extended the output.
 	&try icmp eq i64 ~module/imported, 2
 	; Both correctly typed calls must succeed before the crossed argument fails.
-	&if @emit.module(&~ctx, &~out) { &ret false }
+	&if @emit.module(&addr(~ctx), &addr(~out)) { &ret false }
 	; Require the argument error at the final use and its own parameter site.
 	&try icmp eq i64 ~ctx/diagnostics/len, 1
-	&ref ~error: %Diagnostic = &~ctx/diagnostics/data[0]
+	&ref ~error: %Diagnostic = &addr(~ctx/diagnostics/data[0])
 	; Do not accept an unrelated expansion failure.
 	&try @str.equal(~error/code, &s"argument_type_mismatch")
 	; The earlier arguments have distinct names.
-	&try @str.equal(@span.bytes(&~ctx/sources, ~error/primary), &s"%byteResult")
-	&ret @str.equal(@span.bytes(&~ctx/sources, ~error/related), &s"ptr(ptr(i32))")
+	&try @str.equal(@span.bytes(&addr(~ctx/sources), ~error/primary), &s"%byteResult")
+	&ret @str.equal(@span.bytes(&addr(~ctx/sources), ~error/related), &s"ptr(ptr(i32))")
 }
 
 ; Consume only the expected diagnostic and release all borrowed provider data.
 define i32 @main() {
 	~ctx: %Context = zeroinitializer
 	~out: %ModuleEmitter = zeroinitializer
-	%ok = @test.views(&~ctx, &~out)
-	@emitter.destroy(&~out)
+	%ok = @test.views(&addr(~ctx), &addr(~out))
+	@emitter.destroy(&addr(~out))
 	; Keep unexpected failures visible to the driver.
-	&if %ok { @diagnostics.destroy(&~ctx/diagnostics) }
-	&ret @context.finish(&~ctx, &(select i1 %ok, i32 0, i32 1))
+	&if %ok { @diagnostics.destroy(&addr(~ctx/diagnostics)) }
+	&ret @context.finish(&addr(~ctx), &(select i1 %ok, i32 0, i32 1))
 }

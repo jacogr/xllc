@@ -77,7 +77,7 @@ Selection hooks take a requester, a matched provider and one authored ID. They c
 
 A separate physical index registers function and global definitions before ordinary external declarations. An unused provider prototype has owner −1. An active candidate points to itself or another candidate as owner. Only the owner records the output slot. Qualified references keep the selected candidate ID, so a later lookup can recover both the source interface and the physical target. The emitter omits redundant named external function prototypes when an exact supported owner supplies the same interface. It preserves definitions and opaque native declarations for LLVM verification. A qualified use activates each matching candidate. The same activation routine accepts an authored ID and a selection span without requiring an operand.
 
-Type handling recognizes raw LLVM spellings, named struct references, annotated pointers, fixed arrays and reference-only unbounded arrays. Retain the source type separately from its lowered spelling. For example `ptr(ptr(i8))` lowers to `ptr` but dereferencing once still yields a `ptr(i8)` object.
+Type handling recognizes raw LLVM spellings, named struct references, annotated pointers and fixed arrays. Retain the source type separately from its lowered spelling. For example `ptr(ptr(i8))` lowers to `ptr` but dereferencing once still yields a `ptr(i8)` object.
 
 ### Lexical facts for expansion
 
@@ -150,9 +150,9 @@ Keep two distinct descriptors. `%Storage` pairs `type: ptr(%Type)` for the store
 
 Walk a path left to right. For an SSA aggregate, resolve each field against the preceding canonical layout and substitute generic arguments. Discovery only needs the selected type. During emission collect ordinals until the final field or a pointer step, then emit one `extractvalue` from the original root. A value receiver consumes that result directly. A borrowing receiver requires storage or a compatible pointer. Never move an extraction across a branch or insert one into a phi group.
 
-Once the path reaches storage, keep one current storage descriptor. A mutable binding supplies storage directly. For an annotated SSA pointer consume its first index or dereference using the pointer value itself. The result is storage. Each subsequent step updates the object type and address. A stored pointer must be loaded to traverse it. Struct fields, fixed arrays and reference views require no intermediate aggregate load.
+Once the path reaches storage, keep one current storage descriptor. A mutable binding supplies storage directly. For an annotated SSA pointer consume its first index or dereference using the pointer value itself. The result is storage. Each subsequent step updates the object type and address. A stored pointer must be loaded to traverse it. Struct fields and fixed arrays require no intermediate aggregate load.
 
-Resolve the address at the required evaluation point and defer only the final read. In `~items[~i] = @next(&~i)` capture the destination before invoking the call. A store or address request consumes the resolved address directly. Load each mutable value use independently, even within one instruction. Local `&ref` captures an address once. Never retain a lazy path that could recompute indices or follow a replaced pointer.
+Resolve the address at the required evaluation point and defer only the final read. In `~items[~i] = @next(&addr(~i))` capture the destination before invoking the call. A store or address request consumes the resolved address directly. Load each mutable value use independently, even within one instruction. Local `&ref` captures an address once. Never retain a lazy path that could recompute indices or follow a replaced pointer.
 
 | Operation | Expansion |
 |---|---|
@@ -196,7 +196,7 @@ Give each function emitter one growable stack of `%Replacement` records pairing 
 
 After all operands succeed, replay the current range in source order. Copy exact gaps and the final suffix, mapping each substituted spelling to its original operand. Restore the saved length on success and failure. Use an owning wrapper when early propagation would skip restoration. Release the backing allocation during emitter cleanup. A failed function discards any prerequisites already emitted.
 
-Exercise `%r = add i32 ~n, &(mul i32 &(@take(&~n)), ~n)`. With `~n` initially 3 and `@take` returning the old counter and incrementing it once, the load, call, load sequence must produce 15. Check nested origin spans and growth while the outer range is live.
+Exercise `%r = add i32 ~n, &(mul i32 &(@take(&addr(~n))), ~n)`. With `~n` initially 3 and `@take` returning the old counter and incrementing it once, the load, call, load sequence must produce 15. Check nested origin spans and growth while the outer range is live.
 
 Keep constant-only global contexts separate. Avoid inserting prerequisites at illegal sites such as immediately before a `phi` for an incoming edge. Preserve native instructions and diagnose unsupported materialization when correct placement cannot be guaranteed.
 
@@ -206,7 +206,7 @@ A shorthand call looks up its signature before emitting arguments. Check arity a
 
 Reuse the function's pending replacement stack for shorthand calls. Save a mark and collect one span and stable operand spelling per argument in source order. Validate each against the [finalized parameter expectation](inspect.md#finalized-call-interfaces) before appending. Nested calls restore their own marks before their parent records the result. Never retain array element addresses across growth. Restore the caller's mark on either outcome.
 
-Emit the return spelling and interleave each parameter's retained ABI spelling with the replacement at `mark + ordinal`. Map argument bytes to their own spans. A native instruction instead replays exact gaps between replacements. Neither path requires another argument collection. With `~n` initially 1 and `@take` as above, `add i32 ~n, &(@pack(~n, @take(&~n), ~n))` must pass 1, 1, 2 to `@pack`.
+Emit the return spelling and interleave each parameter's retained ABI spelling with the replacement at `mark + ordinal`. Map argument bytes to their own spans. A native instruction instead replays exact gaps between replacements. Neither path requires another argument collection. With `~n` initially 1 and `@take` as above, `add i32 ~n, &(@pack(~n, @take(&addr(~n)), ~n))` must pass 1, 1, 2 to `@pack`.
 
 ### Construct control flow without backpatching
 

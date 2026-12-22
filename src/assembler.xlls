@@ -27,18 +27,18 @@ define internal i1 @tool.resolve(&ref %Buffer ~path, %Str %name, &ref %Str ~sele
 		&if icmp ne i64 ~dir/len, 0 {
 			~selection = &s"LLVM_BIN"
 			; The environment storage remains borrowed.
-			&try @buffer.append(&~path, ~dir)
+			&try @buffer.append(~path, ~dir)
 			; Avoid adding a second slash to an already terminated directory.
 			&if icmp ne i8 %bin[&(sub i64 ~dir/len, 1)], '/' {
 				; Separate a relative or absolute directory from the tool name.
-				&try @buffer.append_byte(&~path, '/')
+				&try @buffer.append_byte(~path, '/')
 			}
 		}
 	}
 	; Each tool name is a single executable argument.
-	&try @buffer.append(&~path, %name)
+	&try @buffer.append(~path, %name)
 	; The sentinel is excluded from subsequent report views.
-	&try @buffer.append_byte(&~path, 0)
+	&try @buffer.append_byte(~path, 0)
 	~path/len = sub i64 ~path/len, 1
 	&ret true
 }
@@ -50,24 +50,24 @@ define private void @assembler.invoke(ptr(%FILE) %stream, %Str %ir, i32 %output,
 		%written = @fwrite(%ir/data, 1, %ir/len, %stream)
 		; Never assemble a partial module.
 		&if icmp ne i64 %written, %ir/len {
-			@process.fail(&~result/process, &ProcessOp::Write, @system.errno())
+			@process.fail(~result/process, &ProcessOp::Write, @system.errno())
 			&ret
 		}
 	}
 	; A buffered write can defer an error until flush.
 	&if icmp ne i32 &(@fflush(%stream)), 0 {
-		@process.fail(&~result/process, &ProcessOp::Flush, @system.errno())
+		@process.fail(~result/process, &ProcessOp::Flush, @system.errno())
 		&ret
 	}
 	; The child reads from the shared file offset.
 	&if icmp ne i32 &(@fseek(%stream, 0, &SEEK_SET)), 0 {
-		@process.fail(&~result/process, &ProcessOp::Seek, @system.errno())
+		@process.fail(~result/process, &ProcessOp::Seek, @system.errno())
 		&ret
 	}
 	%input = @fileno(%stream)
 	; A failed descriptor lookup leaves the stream with the caller.
 	&if icmp slt i32 %input, 0 {
-		@process.fail(&~result/process, &ProcessOp::Descriptor, @system.errno())
+		@process.fail(~result/process, &ProcessOp::Descriptor, @system.errno())
 		&ret
 	}
 	~argv: [4 x ptr] = zeroinitializer
@@ -75,16 +75,16 @@ define private void @assembler.invoke(ptr(%FILE) %stream, %Str %ir, i32 %output,
 	~argv[1] = &"-o"
 	~argv[2] = &"-"
 	; A failed verbose write must not launch an unreported process.
-	&if !@invocation.show(~result/verbose, &s"assemble", &~argv[0], 3) {
+	&if !@invocation.show(~result/verbose, &s"assemble", &addr(~argv[0]), 3) {
 		~result/noticeFailed = true
-		@process.fail(&~result/process, &ProcessOp::Write, @system.errno())
+		@process.fail(~result/process, &ProcessOp::Write, @system.errno())
 		&ret
 	}
 	; Measure only the process boundary, including launch, wait and capture.
 	%start = @system.monotonic_ns(%clock)
 	~result/invoked = true
-	@process.run(&~argv[0], %input, %output, &~result/process)
-	@timing.stop(%clock, %start, &~result/elapsed)
+	@process.run(&addr(~argv[0]), %input, %output, ~result/process)
+	@timing.stop(%clock, %start, ~result/elapsed)
 	&ret
 }
 
@@ -92,25 +92,25 @@ define private void @assembler.invoke(ptr(%FILE) %stream, %Str %ir, i32 %output,
 define internal i1 @assembler.run(%Str %ir, i32 %output, i32 %clock, &ref %Assembler.Result ~result) {
 	~result/invoked = false
 	~result/noticeFailed = false
-	@process.reset(&~result/process)
+	@process.reset(~result/process)
 	~result/elapsed = zeroinitializer
 	; Resolve before acquiring the input stream so failures retain the attempted path.
-	&if !@tool.resolve(&~result/executable, &s"llvm-as", &~result/selection) {
-		@process.fail(&~result/process, &ProcessOp::Resolve, &ENOMEM)
+	&if !@tool.resolve(~result/executable, &s"llvm-as", ~result/selection) {
+		@process.fail(~result/process, &ProcessOp::Resolve, &ENOMEM)
 		&ret false
 	}
 	; A closed output must not become the temporary input when tmpfile reuses its fd.
-	&try @process.validate(%output, &ProcessOp::Output, &~result/process)
+	&try @process.validate(%output, &ProcessOp::Output, ~result/process)
 	%stream = @tmpfile()
 	; Failed creation transfers no close obligation.
 	&if icmp eq ptr %stream, null {
-		@process.fail(&~result/process, &ProcessOp::Temporary, @system.errno())
+		@process.fail(~result/process, &ProcessOp::Temporary, @system.errno())
 		&ret false
 	}
-	@assembler.invoke(%stream, %ir, %output, %clock, &~result)
+	@assembler.invoke(%stream, %ir, %output, %clock, ~result)
 	; Use the same cleanup precedence as the capture stream and duplicate descriptors.
 	&if icmp ne i32 &(@fclose(%stream)), 0 {
-		@process.fail(&~result/process, &ProcessOp::Close, @system.errno())
+		@process.fail(~result/process, &ProcessOp::Close, @system.errno())
 	}
 	; Only a normal zero exit with successful cleanup permits publication.
 	&try icmp eq i32 ~result/process/kind, &Process::Exited
@@ -119,7 +119,7 @@ define internal i1 @assembler.run(%Str %ir, i32 %output, i32 %clock, &ref %Assem
 
 ; Release retained diagnostics and the executable name on every caller exit.
 define internal void @assembler.destroy(&ref %Assembler.Result ~result) {
-	@buffer.destroy(&~result/process/stderr)
-	@buffer.destroy(&~result/executable)
+	@buffer.destroy(~result/process/stderr)
+	@buffer.destroy(~result/executable)
 	&ret
 }

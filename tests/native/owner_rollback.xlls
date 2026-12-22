@@ -62,7 +62,7 @@ define internal i1 @original(&const %Matrix ~source, ptr(%Ledger) %book) {
 		}
 		~row = add i64 ~row, 1
 	}
-	&ret @intact(&~source)
+	&ret @intact(&addr(~source))
 }
 
 ; Require the original nine owners and its four blocks after a clone scope.
@@ -71,7 +71,7 @@ define internal i1 @survivors(&const %Matrix ~source, i64 %values, i64 %storage)
 	&try @ledger.check(@owners, &(add i64 %values, 9), 1022, %values)
 	; Only blocks 2, 5, 7 and 8 remain.
 	&try @ledger.check(@blocks, &(add i64 %storage, 8), 420, &(add i64 %storage, 4))
-	&ret @original(&~source, @blocks)
+	&ret @original(&addr(~source), @blocks)
 }
 
 ; Poison the caller's result descriptor to detect publication even on false.
@@ -81,7 +81,7 @@ define internal i1 @unpublished(&const %Matrix ~source) {
 	~out/len = -1
 	~out/cap = -2
 	~out/block = -3
-	%ok = call i1 @clone_matrix(ptr &~out, ptr &~source, i32 0, i64 -1)
+	%ok = call i1 @clone_matrix(ptr &addr(~out), ptr &addr(~source), i32 0, i64 -1)
 	; No caller owner may be established.
 	&try xor i1 %ok, true
 	; Check the whole descriptor, including a partial or empty write.
@@ -106,7 +106,7 @@ define internal !void @trial(ptr(%Fault) %alloc, ptr(%Fault) %produce, i64 %a, i
 	; Build the same initial tree with both injection points disabled.
 	~source = &try @make_matrix()
 	; Source growth does not destroy any elements.
-	&try @survivors(&~source, 0, 0)
+	&try @survivors(&addr(~source), 0, 0)
 	; The four replaced blocks precede any clone activity.
 	&try @block_order(0, 0, 4, 1463)
 	~values: i64 = 0
@@ -116,7 +116,7 @@ define internal !void @trial(ptr(%Fault) %alloc, ptr(%Fault) %produce, i64 %a, i
 		@arm(%alloc, %a)
 		@arm(%produce, %p)
 		; Require failure without a result.
-		&try @unpublished(&~source)
+		&try @unpublished(&addr(~source))
 		; Only the selected allocator may reject.
 		&try icmp eq i1 %alloc[]/fired, &(icmp ne i64 %a, 0)
 		; Only the selected producer may reject.
@@ -140,13 +140,13 @@ define internal !void @trial(ptr(%Fault) %alloc, ptr(%Fault) %produce, i64 %a, i
 		; Growth and rollback together retire all clone blocks.
 		&try @block_order(4, 8, ~storage, %orders[~storage])
 		; No other owners or backing blocks survived.
-		&try @survivors(&~source, ~values, ~storage)
+		&try @survivors(&addr(~source), ~values, ~storage)
 		store i32 0, ptr @trace
 	}
 	@arm(%alloc, 0)
 	@arm(%produce, 0)
 	; Mutate and tear down an independent clone of the same source.
-	&try @independent(&~source)
+	&try @independent(&addr(~source))
 	; Every successful attempt must traverse the full fixture.
 	&try icmp eq i64 %alloc[]/attempts, 8
 	; Every slot must receive a fresh owner.
@@ -156,9 +156,9 @@ define internal !void @trial(ptr(%Fault) %alloc, ptr(%Fault) %produce, i64 %a, i
 	; The retry retires four growth blocks and four final blocks.
 	&try @block_order(&(add i64 ~storage, 4), &(add i64 ~storage, 8), 8, 14637528)
 	; Successful destruction also leaves the original intact.
-	&try @survivors(&~source, &(add i64 ~values, 9), &(add i64 ~storage, 8))
+	&try @survivors(&addr(~source), &(add i64 ~values, 9), &(add i64 ~storage, 8))
 	; Check mutation isolation and the physical allocation count.
-	&try @source_only(&~source, 987654329)
+	&try @source_only(&addr(~source), 987654329)
 	&ret
 }
 

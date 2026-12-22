@@ -8,26 +8,26 @@
 ; Check byte preservation, wrapper order and rollback on each arity error.
 define private i1 @test.fmt(&ref %Buffer ~out) {
 	; A trailing brace must not read beyond the template.
-	&try icmp eq i32 &(@fmt.write1(&~out, &s"}{x}{}{", &s"{}\00")), &Fmt::Ok
+	&try icmp eq i32 &(@fmt.write1(&addr(~out), &s"}{x}{}{", &s"{}\00")), &Fmt::Ok
 	; Two placeholders exercise ordinary diagnostic phrasing.
-	&try icmp eq i32 &(@fmt.write2(&~out, &s"expected '{}', found '{}'", &s"x", &s"y")), &Fmt::Ok
+	&try icmp eq i32 &(@fmt.write2(&addr(~out), &s"expected '{}', found '{}'", &s"x", &s"y")), &Fmt::Ok
 	; Adjacent pairs consume even an empty argument.
-	&try icmp eq i32 &(@fmt.write3(&~out, &s"{}{}{}", &s"a", &s"", &s"c")), &Fmt::Ok
+	&try icmp eq i32 &(@fmt.write3(&addr(~out), &s"{}{}{}", &s"a", &s"", &s"c")), &Fmt::Ok
 	; Literal zeros in the template must not terminate expansion.
-	&try icmp eq i32 &(@fmt.write4(&~out, &s"{}{}\00{}{}", &s"1", &s"2", &s"3", &s"4")), &Fmt::Ok
+	&try icmp eq i32 &(@fmt.write4(&addr(~out), &s"{}{}\00{}{}", &s"1", &s"2", &s"3", &s"4")), &Fmt::Ok
 	; Reject a missing argument before accessing it.
-	&try icmp eq i32 &(@fmt.write1(&~out, &s"{}{}", &s"extra")), &Fmt::BadArity
+	&try icmp eq i32 &(@fmt.write1(&addr(~out), &s"{}{}", &s"extra")), &Fmt::BadArity
 	; Reject unused arguments even after literal bytes were appended.
-	&try icmp eq i32 &(@fmt.write1(&~out, &s"unused", &s"x")), &Fmt::BadArity
+	&try icmp eq i32 &(@fmt.write1(&addr(~out), &s"unused", &s"x")), &Fmt::BadArity
 	; The two failed appends must leave exactly the successful prefix.
-	&ret @str.equal(@buffer.view(&~out), &s"}{x}{}\00{expected 'x', found 'y'ac12\0034")
+	&ret @str.equal(@buffer.view(&addr(~out)), &s"}{x}{}\00{expected 'x', found 'y'ac12\0034")
 }
 
 ; Release the formatter destination on every exit.
 define i32 @main() {
 	~out: %Buffer = zeroinitializer
-	%ok = @test.fmt(&~out)
-	@buffer.destroy(&~out)
+	%ok = @test.fmt(&addr(~out))
+	@buffer.destroy(&addr(~out))
 	; Distinguish an assertion failure from successful formatting.
 	&if !%ok { &ret 1 }
 	&ret 0

@@ -36,16 +36,16 @@ define internal void @stats.print(&ref %Timing ~timing) {
 	%header = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr &"xllc stats:\0A")
 	~sum: i64 = 0
 	%total = ~timing/total/ns
-	@stats.phase(&"load", &~timing/load, %total, &~sum)
-	@stats.phase(&"collect", &~timing/collect, %total, &~sum)
-	@stats.phase(&"resolve", &~timing/resolve, %total, &~sum)
-	@stats.phase(&"expand", &~timing/expand, %total, &~sum)
-	@stats.phase(&"inspect", &~timing/inspect, %total, &~sum)
-	@stats.phase(&"assemble", &~timing/assemble, %total, &~sum)
-	@stats.phase(&"optimize", &~timing/optimize, %total, &~sum)
-	@stats.phase(&"codegen", &~timing/codegen, %total, &~sum)
-	@stats.phase(&"link", &~timing/link, %total, &~sum)
-	@stats.phase(&"publish", &~timing/publish, %total, &~sum)
+	@stats.phase(&"load", ~timing/load, %total, ~sum)
+	@stats.phase(&"collect", ~timing/collect, %total, ~sum)
+	@stats.phase(&"resolve", ~timing/resolve, %total, ~sum)
+	@stats.phase(&"expand", ~timing/expand, %total, ~sum)
+	@stats.phase(&"inspect", ~timing/inspect, %total, ~sum)
+	@stats.phase(&"assemble", ~timing/assemble, %total, ~sum)
+	@stats.phase(&"optimize", ~timing/optimize, %total, ~sum)
+	@stats.phase(&"codegen", ~timing/codegen, %total, ~sum)
+	@stats.phase(&"link", ~timing/link, %total, ~sum)
+	@stats.phase(&"publish", ~timing/publish, %total, ~sum)
 	@stats.row(&"unaccounted", &(sub i64 %total, ~sum), %total)
 	@stats.row(&"total", %total, %total)
 	&ret
@@ -62,9 +62,9 @@ define internal void @stats.counts(&ref %Snapshot ~stats) {
 	%sources = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr &"  sources: files=%llu bytes=%llu lines=%llu fragments=%llu diagnostics=%llu\0A", i64 ~stats/files, i64 ~stats/bytes, i64 ~stats/lines, i64 ~stats/fragments, i64 ~stats/diagnostics)
 	%decls = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr &"  declarations: total=%llu raw=%llu functions=%llu types=%llu globals=%llu constants=%llu enums=%llu\0A", i64 ~stats/declarations, i64 ~stats/kinds[&Decl::Raw], i64 ~stats/kinds[&Decl::Function], i64 ~stats/kinds[&Decl::Type], i64 ~stats/kinds[&Decl::Global], i64 ~stats/kinds[&Decl::Constant], i64 ~stats/kinds[&Decl::Enum])
 	%index = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr &"  interfaces: definitions=%llu parameters=%llu symbols=%llu index_entries=%llu index_slots=%llu\0A", i64 ~stats/definitions, i64 ~stats/parameters, i64 ~stats/symbols, i64 ~stats/entries, i64 ~stats/slots)
-	@stats.arena(&"permanent", &~stats/permanent)
-	@stats.arena(&"messages", &~stats/messages)
-	&ref ~em: %EmissionStats = &~stats/emission
+	@stats.arena(&"permanent", ~stats/permanent)
+	@stats.arena(&"messages", ~stats/messages)
+	&ref ~em: %EmissionStats = ~stats/emission
 	; Omit expansion data entirely when the invocation never reached emission.
 	&if !~em/present { &ret }
 	%peaks = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr &"  function_peaks: arena_used=%llu arena_reserved=%llu scratch_capacity=%llu\0A", i64 ~em/peak_used, i64 ~em/peak_reserved, i64 ~em/peak_scratch)
