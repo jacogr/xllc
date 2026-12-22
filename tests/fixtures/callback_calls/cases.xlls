@@ -41,3 +41,22 @@ define void @bad(ptr(void ()) %fn) {
   %fn<i32>()
   ret void
 }
+
+; case module field-data
+%Entry = &type { value: i32 }
+define void @bad(%Entry %item) {
+  %item/value()
+  &ret
+}
+
+; case module index-opaque
+define void @bad(ptr(ptr) %items) {
+  %items[0]()
+  &ret
+}
+
+; case module path-types
+define void @bad(ptr(ptr(void ())) %items) {
+  %items[0]<i32>()
+  &ret
+}

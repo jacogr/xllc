@@ -35,7 +35,7 @@
 ; declaration identity remain on the permanent method.
 %Dispatch = &type { method: ptr(%Method), context: %Str, signature: ptr(%Signature) }
 %ResolvedCall = &type {
-	provider: %Span, selected: ptr(%Decl), callback: ptr(%Signature),
+	provider: %Span, selected: ptr(%Decl), callback: ptr(%Signature), callback_site: %Span,
 	transfers: ptr(%Transfer), site: %Span, group: %Span, state: i32, use: i32, name: %Str, receiver: %Receiver, fn: ptr(%Function), dispatch: ptr(%Dispatch), env: %Substitution, result: ptr(%Type), next: ptr(%ResolvedCall)
 }
 

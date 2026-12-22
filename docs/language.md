@@ -339,7 +339,9 @@ define void @twice(%Update %update, &ref i32 ~n) {
 
 The compiler checks arity and argument types using the callback signature. Reference parameters accept the same automatic borrows and explicit addresses as direct calls. A void call is a statement. Use a value call as an operand or wrap it in `&(...)` inside an LLVM instruction.
 
-Each invocation captures its target once before evaluating arguments from left to right. Replacing the binding during the first argument changes only later invocations. A final dot still selects a receiver operation. Bind a callback from a field or indexed path to a local before invoking it. See [the executable example](../tests/native/callback_calls.xlls).
+A field or indexed path rooted at a local or SSA name can supply the target directly. For example, `~table/events[1]/handle(40)` calls a stored function pointer and `%table/initial/handle(0)` extracts one from an SSA aggregate. A final dot selects a receiver operation. A dot inside an index belongs to the index expression.
+
+Each invocation captures its target once before evaluating arguments from left to right. In `%callbacks[@next.index()](@create_event(%callbacks[1]))`, the index runs once, then the compiler loads the selected callback before calling `@create_event`. Even if that argument replaces the selected slot, the original callback receives the event. See the executable examples for [local bindings](../tests/native/callback_calls.xlls) and [computed targets](../tests/native/callback_paths.xlls).
 
 ### Callback contracts
 

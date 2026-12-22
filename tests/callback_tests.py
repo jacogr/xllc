@@ -162,3 +162,35 @@ def native_callback_inference():
 	if doc["diagnostics"][0]["code"] != "type_substitution_limit":
 		# The bounded projection must fail before assembly.
 		sys.exit(f"native_callback_inference: unbounded callback projection: {doc}")
+
+
+def native_callback_paths():
+	"""Check that the selected target survives index and argument side effects."""
+	driver = build / "xllc"
+	path = Path("tests/native/callback_paths.xlls")
+	program = build / "callback-paths.bc"
+	subprocess.run([driver, "build", path, "-o", program], check=True, timeout=30)
+	if subprocess.run([llvm / "lli", program], timeout=15).returncode != 42:
+		# The argument overwrites the slot and records the order of effects.
+		sys.exit("native_callback_paths: target was late or an operand ran more than once")
+	ir = subprocess.check_output([driver, "expand", path], timeout=15).decode()
+	body = ir.split("define internal i32 @indexed(", 1)[1].split("}", 1)[0]
+	steps = ["call i64 @next.index(", "load ptr,", "call i32 @create_event(", "call i32 %"]
+	positions = [body.find(step) for step in steps]
+	if any(body.count(step) != 1 for step in steps) or positions != sorted(positions):
+		# A duplicate load of the same value might escape the runtime check.
+		sys.exit(f"native_callback_paths: incorrect target capture: {body}")
+	for name, spelling in (("@indexed", "%callbacks[@next.index()]"), ("@fromValue", "%table/initial/handle"),
+			("@main", "~table/events[1]/handle")):
+		# The reported range covers the entire selection, regardless of its storage.
+		doc = report(subprocess.run([driver, "inspect", path, "--symbol", name, "--json"],
+			capture_output=True, timeout=15), 0)
+		calls = doc["symbol"]["calls"]
+		dynamic, = [call for call in calls if call["kind"] == "indirect"]
+		if dynamic["spelling"] != spelling or selected(path.read_bytes(), dynamic) != spelling or "target" in dynamic:
+			sys.exit(f"native_callback_paths: incorrect dynamic target: {dynamic}")
+		if name == "@indexed":
+			# Both nested calls keep their own resolvable declaration identities.
+			direct = [call["target"]["name"] for call in calls if call["kind"] == "direct"]
+			if direct != ["@next.index", "@create_event"]:
+				sys.exit(f"native_callback_paths: missing static references: {calls}")

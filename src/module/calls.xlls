@@ -721,20 +721,30 @@ define private i1 @call.observe(&ref %FunctionEmitter ~work, &ref %ResolvedCall 
 	&ret @outgoing.add(~work/inspection[], ~work/inputs/permanent[], ~row)
 }
 
-; A single undotted operand is a callback. Leave paths and final
-; operation suffixes to the existing receiver selector.
+; A final operation suffix selects a receiver. Dots inside a balanced
+; index belong to the index expression, never to the enclosing call.
 define private i1 @call.local(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, i1 %explicit, &ref %ResolvedCall ~call) {
-	%extra = zext i1 %explicit to i64
-	; An indexed or projected path still needs an operation.
-	&if icmp ne i64 ~parts/len, &(add i64 %extra, 2) { &ret true }
-	%site = ~parts/first[0]
-	%word = @span.bytes(~work/inputs/sources[], %site)
-	; The final dot always belongs to receiver syntax.
-	&if icmp ne i64 &(@str.find_byte(%word, '.')), -1 { &ret true }
+	~last: %Span = ~parts/previous
+	; An explicit type list belongs to the call, outside its target.
+	&if %explicit { ~last = ~parts/earlier }
+	%tail = @span.bytes(~work/inputs/sources[], ~last)
+	; Leave dotted operations to receiver selection.
+	&if icmp ne i8 %tail/data[0], '[' {
+		&if icmp ne i64 &(@str.find_byte(%tail, '.')), -1 { &ret true }
+	}
+	~site: %Span = ~parts/first[0]
+	%path = icmp ne i64 ~last/end, ~site/end
+	~site/end = ~last/end
+	%word = @span.bytes(~work/inputs/sources[], ~site)
 	~call/name = %word
 	~typ: ptr(%Type) = null
-	; Discovery borrows the type without loading or retaining a movable slot.
-	&if icmp eq i8 %word/data[0], '~' {
+	; Discovery walks the complete selection without evaluating indices.
+	&if %path {
+		~call/callback_site = ~site
+		&try @path.inspect(~work, ~site, false, false, ~typ)
+	} &elif icmp eq i8 %word/data[0], '~' {
+		; Retain the source range instead of a movable binding slot.
+		~call/callback_site = ~site
 		~binding: ptr(%Binding) = @bindings.find(~work/bindings, %word)
 		; A missing binding cannot supply an inferred signature.
 		&if icmp ne ptr ~binding, null { ~typ = ~binding[]/storage/type }
@@ -745,14 +755,14 @@ define private i1 @call.local(&ref %FunctionEmitter ~work, &ref %Type.Parts ~par
 		~def: ptr(%Definition) = @definitions.find(~work/definitions, ~key)
 		; Native instructions may define an SSA result with no annotation.
 		&if icmp ne ptr ~def, null {
-			&try @outcome.visible(~work, ~def[], %site)
+			&try @outcome.visible(~work, ~def[], ~site)
 			~typ = ~def[]/typ
 		}
 	}
 	~call/callback = @type.callback(~typ)
 	; Never infer a prototype from arguments or the result destination.
 	&if icmp eq ptr ~call/callback, null {
-		&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"invalid_callback", &s"indirect shorthand requires a typed function pointer", &s"provide a fixed callback signature or use an explicit LLVM call")
+		&ret @diagnostics.error(~work/inputs/diagnostics[], ~site, &s"invalid_callback", &s"indirect shorthand requires a typed function pointer", &s"provide a fixed callback signature or use an explicit LLVM call")
 	}
 	&ret true
 }
@@ -790,8 +800,12 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 	~head: %Span = ~parts/first[0]
 	~selected: ptr(%Decl) = null
 	%local = @receiver.syntax(~work, ~parts)
-	; Classify a bare local before attempting receiver selection.
-	&if %local { &try @call.local(~work, ~parts, %explicit, ~call) }
+	; Classify a local target before attempting receiver selection.
+	&if %local {
+		&try @call.local(~work, ~parts, %explicit, ~call)
+		; Report the entire dynamic path, including any nested index calls.
+		&if icmp ne i64 ~call/callback_site/end, 0 { ~head = ~call/callback_site }
+	}
 	; A callback already carries its own contract and target spelling.
 	&if and i1 %local, &(icmp eq ptr ~call/callback, null) {
 		; Select the canonical owner without emitting loads or index effects.
@@ -978,15 +992,12 @@ define internal i1 @call.expand(&ref %FunctionEmitter ~work, &ref %Type.Parts ~p
 	&if icmp eq ptr ~call/env/scope, null {
 		~ok = @call.prepare(~work, ~call, ~scan, %site)
 	}
-	; Capture a local target after list validation but before any argument
-	; can replace its contents. An SSA target already names the value.
-	&if and i1 ~ok, &(icmp ne ptr ~call/callback, null) {
-		; The target is a bare binding, independent of receiver arguments.
-		&if icmp eq i8 ~call/name/data[0], '~' {
-			~target: %Value = zeroinitializer
-			~ok = @storage.read(~work, ~parts/first[0], false, zeroinitializer, ~target, null)
-			~call/name = ~target/value
-		}
+	; Capture the target once before any argument can replace it.
+	; A bare SSA operand already names the value and needs no path read.
+	&if and i1 ~ok, &(icmp ne i64 ~call/callback_site/end, 0) {
+		~target: %Value = zeroinitializer
+		~ok = @storage.read(~work, ~call/callback_site, false, zeroinitializer, ~target, null)
+		~call/name = ~target/value
 	}
 	%cleanup = ~work/cleanup
 	%preparing = ~work/preparing
