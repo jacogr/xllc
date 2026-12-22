@@ -1,0 +1,24 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Both native and managed consumers need a defined SSA pointer.
+define i32 @read(ptr %bytes) {
+	%words: ptr(i32) = %bytes
+	%same = icmp eq ptr %words, %bytes
+	&ret %words[0]
+}
+
+; Interpret a pointer once without changing the original byte stride.
+define i32 @view(ptr(i8) %bytes) {
+	%words = ptr(i32) %bytes
+	%next = &addr(%bytes[1])
+	&ret @read(%words)
+}
+
+; Reinterpret a captured address and a pointer loaded from a slot.
+define i32 @main() {
+	~n: i32 = 42
+	~slot: ptr(i8) = ptr(i8) &addr(~n)
+	%p = ptr(i32) ~slot
+	&ret @view(ptr(i8) %p)
+}

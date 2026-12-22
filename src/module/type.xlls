@@ -755,12 +755,23 @@ define internal i1 @type.storable(&ref %Type ~typ) {
 	&ret or i1 &(@type.direct(&~typ)), &(@type.runtime_sized(&~typ))
 }
 
+; Recognize a resolved native pointer with an address-space suffix.
+define internal i1 @type.native_pointer(&ref %Type ~typ) {
+	; Managed ptr and ptr(T) have their own structured kind.
+	&try icmp eq i32 ~typ/kind, &Type::Native
+	; Keep ordinary scalars and short native leaves out of the prefix check.
+	&try icmp ugt i64 ~typ/llvm/len, 3
+	&ret @str.equal(@str.slice(~typ/llvm, 0, 3), &s"ptr")
+}
+
 ; Limit assignment diagnostics to native leaves whose meaning is known.
 define private i1 @type.known(&ref %Type ~typ) {
 	; Missing SSA information supplies no constraint.
 	&if icmp eq i32 ~typ/kind, &Type::Unknown { &ret false }
 	; Structured source types are always comparable after resolution.
 	&if icmp ne i32 ~typ/kind, &Type::Native { &ret true }
+	; Native address-space pointers retain their exact LLVM spelling.
+	&if @type.native_pointer(&~typ) { &ret true }
 	&ret @type.scalar(~typ/llvm)
 }
 

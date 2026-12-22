@@ -172,11 +172,19 @@ define private i1 @value.expand(&ref %FunctionEmitter ~work, %Span %expr, ptr(%T
 	&try @typed.split(&~work, &~parts, &~annotation, &~operand)
 	; A bare operand needs no recursive constraint.
 	&if icmp ne ptr ~annotation, null {
+		; Only erased storage consumers can use a runtime-sized prefix.
+		&try @emitter.direct(&~work, ~annotation, ~operand)
 		%before = ~work/body/bytes/len
 		; Compare against any known source type before asserting the result.
 		&try @value.constrained(&~work, ~operand, ~annotation, %dest, %legacy, &~out)
-		; A type prefix cannot grant additional access to a known value.
-		&try @value.check(&~work, ~operand, ~annotation, ~out/type)
+		; Only an explicit operand can change a known pointer's interpretation.
+		&if icmp ne ptr ~out/type, null {
+			; Preserve all normal assignment checks outside that narrow case.
+			&if !@typed.reinterpret(@type.canonical(~annotation), @type.canonical(~out/type)) {
+				; Known mismatches retain the selected operand as their diagnostic.
+				&try @value.check(&~work, ~operand, ~annotation, ~out/type)
+			}
+		}
 		; An operand annotation cannot synthesize an SSA alias for a constant.
 		&if icmp ne i64 %dest/len, 0 {
 			; A named result requires a real instruction defining that name.
@@ -318,6 +326,19 @@ define private i1 @value.emit(&ref %FunctionEmitter ~work, &ref %Type.Parser ~pa
 		}
 		; Single operands flow to the final store without an artificial alias.
 		&try @value.direct(&~work, %expr, %word, &~out)
+		; A bare SSA pointer still needs an instruction defining a checked alias.
+		&if and i1 &(icmp ne i64 %dest/len, 0), &(icmp eq i8 %word/data[0], '%') {
+			; Only a pointer annotation supplies an identity operation.
+			&if icmp ne ptr %expected, null {
+				; Preserve the source type until the caller has checked it.
+				&if or i1 &(icmp eq i32 %expected[]/kind, &Type::Pointer), &(@type.native_pointer(%expected)) {
+					&ret @typed.snapshot(&~work, %expr, %dest, %expected[]/llvm, &~out)
+				}
+				; Diagnose a known scalar mismatch before rejecting a scalar alias.
+				&try @value.check(&~work, %expr, %expected, ~out/type)
+				&ret @diagnostics.error(~parser/diagnostics, %expr, &s"invalid_ssa_operand", &s"operand does not define an SSA instruction", &s"use a storage binding or pass the typed operand directly")
+			}
+		}
 	} &elif and i1 &(icmp eq i64 ~parts/len, 2), &(@str.equal(%word, &s"c")) {
 		; The scanner separates LLVM's c prefix from its quoted array payload.
 		%payload = @span.bytes(~parser/sources, ~parts/first[1])
@@ -344,6 +365,16 @@ define internal i1 @erased.source(&ref %FunctionEmitter ~work, %Span %rhs, ptr(%
 	~parts: %Type.Parts
 	; Bound the complete operand before looking through an instruction wrapper.
 	&try @type.parts(&~parser, %rhs, &~parts)
+	~annotation: ptr(%Type)
+	~operand: %Span
+	; A matching binder annotation preserves the actual storage address.
+	&try @typed.split(&~work, &~parts, &~annotation, &~operand)
+	; Check binder identity before stripping the prefix.
+	&if icmp ne ptr ~annotation, null {
+		; A different binder cannot select this runtime layout.
+		&try @value.check(&~work, %rhs, %expected, ~annotation)
+		&ret @erased.source(&~work, ~operand, %expected, &~source)
+	}
 	; An erased path can end in an operation returning independent storage.
 	&if icmp ne i64 &(@str.find_byte(&s"~%", %bytes/data[0])), -1 {
 		; Plain storage still supplies its original address.
