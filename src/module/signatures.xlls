@@ -36,27 +36,36 @@ define private i1 @signature.parameter(&ref %Parameter ~from, &ref %Parameter ~t
 		; Neither a copy nor a different transfer can replace the original.
 		&try icmp eq i32 ~from/mode, ~to/mode
 	}
-	%input = icmp eq i32 ~from/mode, &Parameter::Input
-	%reads = icmp eq i32 ~to/mode, &Parameter::Input
-	; Only a trait adapter can load a borrowed input into a value parameter.
-	&if and i1 %input, &(icmp eq i32 %check, &SignatureCheck::Trait) {
-		; Loading an input never grants permission to write through its address.
+	; A callback can receive a borrowed address as a pointer value. The
+	; reverse conversion would invent a guarantee of live object storage.
+	&if icmp eq i32 %check, &SignatureCheck::Directional {
+		; Compare the normalized pointer only for an explicitly offered borrow.
+		&if and i1 &(icmp eq i32 ~from/passing, &Passing::Reference), &(icmp eq i32 ~to/passing, &Passing::Direct) {
+			; The destination must consume an address, never an object copy.
+			&ref ~pointer: %Type = @type.canonical(~to/typ)
+			&try icmp eq i32 ~pointer/kind, &Type::Pointer
+			&ret @type.flows(~from/expected[], ~to/typ, ~a, ~b)
+		}
+		; Snapshots and ordinary pointers never establish a borrow.
+		&try icmp eq i32 ~from/passing, ~to/passing
+		; Read-only implementations can accept writable object storage.
+		&if icmp eq i32 ~to/mode, &Parameter::Input {
+			&ret @type.flows(~from/typ, ~to/typ, ~a, ~b)
+		}
+		; Only a writable borrow permits a writable implementation.
+		&if icmp eq i32 ~from/mode, &Parameter::Input { &ret false }
+		; Values flow into the callee. Writable slots retain exact children.
+		&if icmp eq i32 ~from/passing, &Passing::Direct {
+			&ret @type.flows(~from/typ, ~to/typ, ~a, ~b)
+		}
+	} &elif and i1 &(icmp eq i32 ~from/mode, &Parameter::Input), &(icmp eq i32 %check, &SignatureCheck::Trait) {
+		; Only a trait adapter can load a borrowed input into a value parameter.
 		&try icmp ne i32 ~to/mode, &Parameter::Reference
 	} &else {
 		; Keep direct values, erased snapshots and borrowed addresses distinct.
 		&try icmp eq i32 ~from/passing, ~to/passing
-		; A directional contract can offer writable storage to a reader.
-		&if icmp eq i32 %check, &SignatureCheck::Directional {
-			; Never turn a protected borrow into a writable one.
-			&try or i1 %reads, &(xor i1 %input, true)
-			; Writable slots are invariant even when both addresses are pointers.
-			&if or i1 %reads, &(icmp eq i32 ~from/passing, &Passing::Direct) {
-				&ret @type.flows(~from/typ, ~to/typ, ~a, ~b)
-			}
-		} &else {
-			; Exact declarations and writable trait receivers preserve access.
-			&try icmp eq i1 %input, %reads
-		}
+		; Exact declarations and writable trait receivers preserve access.
+		&try icmp eq i1 &(icmp eq i32 ~from/mode, &Parameter::Input), &(icmp eq i32 ~to/mode, &Parameter::Input)
 	}
 	; Trait collection admits Self only as a whole borrowed object.
 	&if and i1 &(icmp ne ptr ~owner, null), &(icmp eq i32 ~from/typ/kind, &Type::Variable) {
@@ -117,8 +126,8 @@ define internal i1 @signature.equal(&ref %Signature ~left, &ref %Signature ~righ
 
 ; Check supported call directions without invoking any trait adapter.
 define internal i1 @signature.compatible(&ref %Signature ~required, &ref %Signature ~target) {
-	; Only modeled ABIs can prove a safe direction.
-	&try ~target/ordinary_abi
+	; Plain variadic signatures describe addresses even without shorthand.
+	&try or i1 ~target/ordinary_abi, &(and i1 ~target/variadic, ~target/plain_signature)
 	&ret @signature.compare(~required, ~target, ~required/generics, null, &SignatureCheck::Directional)
 }
 
@@ -131,6 +140,14 @@ define internal i1 @signature.implements(&ref %Signature ~required, &ref %Signat
 
 ; Reconstruct a function type from source modes and canonical child shapes.
 define internal i1 @signature.describe(&ref %Buffer ~out, &ref %Sources ~files, &ref %Signature ~signature, i1 %canonical) {
+	; Retain the source conventions that an erased pointer would otherwise hide.
+	&if ~signature/owned { &try @buffer.append(~out, &s"&own ") }
+	; A status result must remain distinct from an ordinary payload.
+	&if icmp ne i32 ~signature/outcome, &Outcome::Ordinary {
+		%marker = select i1 &(icmp eq i32 ~signature/outcome, &Outcome::Fallible), i8 '!', i8 '?'
+		; Render the marker next to the payload.
+		&try @buffer.append_byte(~out, %marker)
+	}
 	; Results appear before the ordered parameter group.
 	&try @type.describe(~out, ~files, ~signature/result, %canonical)
 	; Separate an annotated return pointer from the next group.
@@ -141,8 +158,8 @@ define internal i1 @signature.describe(&ref %Buffer ~out, &ref %Sources ~files, 
 		&ref ~arg: %Parameter = ~signature/args[~i]
 		; Keep separators outside nested type syntax.
 		&if icmp ne i64 ~i, 0 { &try @buffer.append(~out, &s", ") }
-		; Only borrowed positions need an explicit access marker.
-		&if icmp eq i32 ~arg/passing, &Passing::Reference {
+		; Transfers and borrows are visible in callback mismatch diagnostics.
+		&if or i1 &(icmp eq i32 ~arg/passing, &Passing::Reference), &(@parameter.transfers(~arg/mode)) {
 			; Preserve the authored permission independently of the object type.
 			&try @buffer.append(~out, @parameter.mode(~arg/mode))
 			; Separate the directive from the object.

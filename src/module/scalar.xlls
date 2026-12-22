@@ -10,6 +10,8 @@
 &include "../source/span.xlls"
 &include "annotations.xlls"
 &include "assets.xlls"
+&include "callbacks.xlls"
+&include "candidates.xlls"
 &include "bindings.xlls"
 &include "calls.xlls"
 &include "cleanup.xlls"
@@ -58,10 +60,13 @@ define internal i1 @value.direct(&ref %FunctionEmitter ~work, %Span %site, %Str 
 	&if icmp ne i64 %candidate, -1 {
 		&ref ~target: %Decl = @module.output(~work/inputs/module[], %candidate)
 		~out/value = ~target/name
+		~out/symbol = @candidate.origin(~work/inputs/module[], %candidate)
 	} &elif icmp eq i8 %word/data[0], '@' {
 		~id: i64
 		; A managed address operand also names its physical declaration.
 		&try @access.ordinary(~work/inputs/module[], ~work/inputs/diagnostics[], %site, %word, ~id)
+		; Unknown native addresses have no declaration to check.
+		&if icmp ne i64 ~id, -1 { ~out/symbol = @candidate.origin(~work/inputs/module[], ~id) }
 	}
 	; Null is an opaque pointer compatible with any top-level pointer annotation.
 	&if @str.equal(%word, &s"null") {
@@ -130,7 +135,9 @@ define internal i1 @value.constrained(&ref %FunctionEmitter ~work, %Span %expr, 
 	&try @value.enter(~work, %expr)
 	%ok = @value.expand(~work, %expr, %expected, %dest, %legacy, ~out)
 	~work/depth = sub i64 ~work/depth, 1
-	&ret %ok
+	; An explicit prefix can supply a second constraint on the same address.
+	&try %ok
+	&ret @callback.value(~work, %expr, %expected, ~out/type, ~out/symbol)
 }
 
 ; Emit an ordinary instruction after all of its children. The wrapper is the

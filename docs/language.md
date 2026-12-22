@@ -301,7 +301,25 @@ Repeated declarations compare the result, the ordered parameter types and passin
 
 Scalar and aggregate results can precede a parameter group directly. An annotated pointer result takes a second group, as in `ptr(i8) (i32)`. A single `ptr(T)` still describes a pointer to `T`, and `%Box(T)` retains its existing application rules. Dependent function types currently report `generic_callback`. Use a concrete signature.
 
-Use an explicit LLVM call for an indirect operand, as in [the runnable fixture](../tests/native/callable_types.xlls). Function address validation and indirect shorthand remain [planned work](callable-plan.md). Unsupported native calling conventions and address spaces retain native syntax.
+Use an explicit LLVM call for an indirect operand, as in [the runnable fixture](../tests/native/callable_types.xlls). Indirect shorthand remains [planned work](callable-plan.md). Unsupported native calling conventions and address spaces retain native syntax.
+
+### Callback contracts
+
+In managed assignments, initializers, shorthand arguments and `&ret`, a known function address must implement the destination signature. The compiler checks the selected import's declaration before lowering its name. In global or aggregate constants, write `&type(%Callback) @target` to check the address. Native `ptr @target` and explicit LLVM calls and returns remain available for raw interfaces.
+
+```llvm
+%Read = &alias ptr(i32 (&ref i32))
+@initial = constant &type(%Read) @read
+
+; Consume the offered storage through a read-only pointer.
+define internal i32 @read(ptr(&const i32) %p) {
+    &ret %p[]
+}
+```
+
+Arguments flow from the contract into the implementation. Results flow back. Only an explicit borrow promises live storage. A contract offering `&ref i32` can feed `&const i32` or `ptr(&const i32)`. A contract offering `ptr(i32)` cannot feed a borrow, even if the pointer is nonnull. An opaque pointer cannot supply a more specific element type. Writable nested slots keep their exact child types. Ordinary direct-call borrowing is unchanged.
+
+A data address, hidden generic operands, ownership transfers, status results or incompatible ABI details cannot silently replace a plain signature. The `incompatible_callback` diagnostic reports the expected and actual contracts and relates the address to its declaration. See [the callback storage rules](callable-plan.md#callback-storage-guarantees) and [the executable examples](../tests/native/callback_contracts.xlls).
 
 ### Annotation propagation and compatibility
 
