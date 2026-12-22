@@ -111,7 +111,19 @@ The [end slot](bindings.md#installed-libc-bindings) is writable but the stored p
 
 Clang 22 C11 prototype checks distinguished `unsigned long` for `strtoul` from `unsigned long long` for `strtoull`. Native Darwin arm64 (SDK 27.2), cross-target Linux arm64 (glibc 2.36) and cross-target Linux x86-64 (glibc 2.36) each preserved both public names and lowered both signatures to `i64(ptr, ptr, i32)`. The ABI alone cannot distinguish signedness. A native Darwin XLLC consumer parsed 2⁶³ with both functions and confirmed that each result exceeded the largest signed 64-bit value using unsigned comparison.
 
-The four `stdlib.h` integer conversions with end pointers share the same access checks and draft review rule. `inttypes.h`, alignment requirements and floating-point ABIs remain separate reviews. The comparator fixtures remain outside B2.
+The four `stdlib.h` integer conversions with end pointers share the same access checks and draft review rule. Alignment requirements and floating-point ABIs remain separate reviews. The comparator fixtures remain outside B2.
+
+### Narrow inttypes.h conversions
+
+The [inttypes.h catalogue](../bindings/inttypes.xlls) covers `strtoimax` and `strtoumax`. Both use the same end-slot protection as the `stdlib.h` conversions. The reviewed scope excludes wide-character conversions, integer arithmetic and formatting macros. A native Darwin consumer passed the suffix of a signed conversion to the unsigned import.
+
+| Clang 22 C11 profile | C types and symbol evidence |
+|---|---|
+| Darwin arm64, SDK 27.2 | Native signed and unsigned `long`. Both public names linked with the ordinary Darwin prefix. |
+| Linux arm64, glibc 2.36 | Cross-target signed and unsigned `long`. The consumer object references both public names directly. |
+| Linux x86-64, glibc 2.36 | Cross-target signed and unsigned `long`. The consumer object references both public names directly. |
+
+All three profiles lowered both prototypes to `i64(ptr, ptr, i32)`. The source checks protect the borrowed bytes independently of this ABI.
 
 ## B3 narrow characters
 

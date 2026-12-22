@@ -18,6 +18,7 @@ The [maintained disk bindings](../bindings) cover the compiler's libc and POSIX 
 | [ctype.h](../bindings/ctype.xlls) | C11 narrow character predicates and case conversions |
 | [wctype.h](../bindings/wctype.xlls) | C11 wide character predicates, case conversions, named classes and transformations, plus `&WEOF` |
 | [stdlib.h](../bindings/stdlib.xlls) | malloc, calloc, realloc, free, exit, getenv, realpath, mkstemp, mkdtemp, atoi, atol, atoll, strtol, strtoll, strtoul, strtoull |
+| [inttypes.h](../bindings/inttypes.xlls) | strtoimax, strtoumax |
 | [string.h](../bindings/string.xlls) | C11 memory and string functions from §7.24, excluding optional Annex K |
 | [strings.h](../bindings/strings.xlls) | ffs, strcasecmp, strncasecmp and the legacy bcmp, bcopy, bzero, index, rindex |
 | [stdio.h](../bindings/stdio.xlls) | printf, puts, dprintf, fopen, fread, fwrite, ferror, fclose, tmpfile, fileno, fseek, fflush, rename, sscanf |
@@ -34,6 +35,8 @@ For `<stdlib.h>`, pass a NUL-terminated string with a representable decimal pref
 Use `@strtol` or `@strtoll` for a signed `i64` result with an optional end pointer. Pass a NUL-terminated string, a separate writable slot such as `&addr(~tail)` where `~tail: ptr(&const i8)`, and base zero or 2 through 36. Pass `null` to discard the end pointer. Keep the slot disjoint from the input to respect C `restrict`. The stored pointer borrows the original bytes, including when no digits were consumed and it points to the start. Read it only while the string is live. See the [shared consumer](../tests/native/c_bindings.xlls).
 
 Use `@strtoul` or `@strtoull` for an unsigned result with the same input, end slot and base rules. LLVM represents the full unsigned range in `i64`. Use unsigned operations such as `icmp ult` for ordering, `udiv` for division and `urem` for the remainder.
+
+For `<inttypes.h>`, use `@strtoimax` for signed `intmax_t` and `@strtoumax` for unsigned `uintmax_t`. Both use `i64` on the supported targets. The same end-slot and lifetime rules apply. A conversion can pass its protected suffix directly to the next conversion.
 
 For `<ctype.h>`, pass EOF or an unsigned byte promoted to C `int`. Use `zext i8 %byte to i32` for a byte loaded from storage. Test classification results against zero because the implementation can return a mask. The [import example](../tests/native/c_bindings.xlls) uses the callable symbols even when the SDK also provides function-like macros.
 
