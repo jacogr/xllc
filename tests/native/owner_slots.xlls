@@ -60,8 +60,9 @@ define internal i1 @overlap(ptr(%Resource) %base) {
 	&try @memory.relocate(%base, %base, 0)
 	; Move right into positions one and two, leaving position zero dead.
 	&try @memory.relocate(&%base[1], %base, 2)
-	&init (ptr(%Resource) %base)[] = @create(3)
-	~removed = &extract (ptr(%Resource) %base)[]
+	~slot = %base
+	&init (ptr(%Resource) ~slot)[] = @create(3)
+	~removed = &extract (ptr(%Resource) ~slot)[]
 	; Fill the hole without destroying the stale tail.
 	&try @memory.relocate(%base, &%base[1], 2)
 	~a = &extract %base[0]

@@ -8614,6 +8614,8 @@ def native_owner_slots():
 		("&init %ro[] = @make()", "readonly_lifetime", "%ro[]"),
 		("&init (ptr(&const %R) %ro)[] = @make()", "readonly_lifetime", "(ptr(&const %R) %ro)[]"),
 		("%alias = &addr(~ref)\n~a = &extract (ptr(%R) %alias)[]", "managed_lifetime", "(ptr(%R) %alias)[]"),
+		(owner + "~alias = &addr(~r)\n&init (ptr(%R) ~alias)[] = @make()", "managed_lifetime", "(ptr(%R) ~alias)[]"),
+		(owner + "~alias = &addr(~r)\n~a = &extract (ptr(%R) ~alias)[]", "managed_lifetime", "(ptr(%R) ~alias)[]"),
 		("~a = &extract %ro[]", "readonly_lifetime", "%ro[]"),
 		("&init %p[] = &extract %ro[]", "readonly_lifetime", "%ro[]"),
 		("&init ~view[0] = @make()", "managed_lifetime", "~view[0]"),

@@ -487,20 +487,8 @@ define private i1 @path.typed_root(&ref %FunctionEmitter ~work, &ref %Scanner ~s
 		; Complete only the last opaque element of the inner path.
 		&try @path.resolve(~work, ~operand, zeroinitializer, ~object, %emit, %query, &addr(~value), ~context)
 		~ssa = icmp ne ptr ~value/type, null
-		; Matching nonpointer storage retains its address and shallow permissions.
-		&if and i1 &(xor i1 ~ssa, true), &(icmp ne i32 ~type[]/kind, &Type::Pointer) {
-			&ret @value.check(~work, ~operand, ~type, ~object/type)
-		}
-		; An annotated pointer slot supplies its value before the outer index.
-		&if !~ssa {
-			~value/type = ~object/type
-			; Discovery needs only the slot type.
-			&if %emit {
-				; Snapshot once before any outer side effects.
-				&try @storage.finish(~work, ~object, ~operand, false, zeroinitializer, ~value)
-			}
-			~ssa = true
-		}
+		; Check the stored type without loading or discarding its origin.
+		&if !~ssa { ~value/type = ~object/type }
 	}
 	; Enforce the same pointer permissions and layout checks as a typed value.
 	&if icmp ne ptr ~value/type, null {
@@ -509,6 +497,12 @@ define private i1 @path.typed_root(&ref %FunctionEmitter ~work, &ref %Scanner ~s
 			; Reject incompatible aggregate assertions before field lookup.
 			&try @value.check(~work, ~operand, ~type, ~value/type)
 		}
+	}
+	; Keep storage, including the tracked pointer cell, until the first step.
+	&if !~ssa {
+		; Only a pointer value can acquire a different interpretation at use.
+		&if icmp eq i32 ~type[]/kind, &Type::Pointer { ~object/type = ~type }
+		&ret true
 	}
 	~object = zeroinitializer
 	~object/type = ~type
