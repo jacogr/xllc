@@ -96,7 +96,7 @@ Substitute simultaneously. Returning a bound subtree ends substitution at that o
 Use the [shared matcher](native.md#matching-and-completion). Complete explicit lists fix the bindings. Otherwise choose each binding independently, in this order.
 
 1. Exact argument evidence from writable pointees and invariant positions, including arguments of a borrowed collection.
-2. Known values and read-only borrows. Capture a whole subtree with its qualifiers. Matching `ptr(&in T)` to `ptr(i64)` captures i64, while T against `ptr(&in i64)` captures the protected pointer.
+2. Known values and read-only borrows. Capture a whole subtree with its qualifiers. Matching `ptr(&const T)` to `ptr(i64)` captures i64, while T against `ptr(&const i64)` captures the protected pointer.
 3. An immediate expected successful result fills missing bindings only. It cannot resolve conflicting established arguments.
 4. Literal defaults remain provisional until completion. Context can resolve conflicting defaults. Otherwise require an explicit choice.
 
@@ -163,7 +163,7 @@ Keep initializer effects at the declaration on every iteration. Use one slot per
 
 ### Indirect values and results
 
-A bare `T ~value` parameter receives a pointer to an independent caller snapshot. Copy immediately, before later arguments can mutate the source. This also handles appending an element from the same array across reallocation. Spill a known concrete SSA value or literal using the inferred type. `&ref T` and `&in T` use the original address. Defer immutable erased SSA parameters. Keep `ptr(T)` and fixed headers by value.
+A bare `T ~value` parameter receives a pointer to an independent caller snapshot. Copy immediately, before later arguments can mutate the source. This also handles appending an element from the same array across reallocation. Spill a known concrete SSA value or literal using the inferred type. `&ref T` and `&const T` use the original address. Defer immutable erased SSA parameters. Keep `ptr(T)` and fixed headers by value.
 
 | Declared result | LLVM result | Output pointer |
 |---|---|---|
@@ -216,7 +216,7 @@ Later, standalone `&receiver %Buffer.append_hex = @hex.encode` may register a co
 ```llvm
 ; A missing element is an ordinary lookup outcome.
 &generic T
-define internal ?T @array.get(&in %Array(T) ~items, i64 %index) {
+define internal ?T @array.get(&const %Array(T) ~items, i64 %index) {
 	; Never read beyond the sequence.
 	&if icmp uge i64 %index, ~items/len { &none }
 	&ret ~items/data[%index]
@@ -246,8 +246,8 @@ Keep behaviour separate from layout. The current index's borrowed immutable keys
 
 ```llvm
 %Key = &trait {
-	i64 @hash(&in Self),
-	i1 @equal(&in Self, &in Self)
+	i64 @hash(&const Self),
+	i1 @equal(&const Self, &const Self)
 }
 
 &impl %Key for %Str

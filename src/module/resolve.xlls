@@ -484,7 +484,7 @@ define internal i1 @resolve.external_views(&ref %Function ~left, &ref %Function 
 
 ; Keep malformed trait syntax separate from implementation errors.
 define private i1 @trait.invalid(&ref %Type.Parser ~parser, %Span %site) {
-	&ret @diagnostics.error(~parser/diagnostics, %site, &s"invalid_trait_method", &s"invalid trait method", &s"use a fixed signature with an &in Self or &ref Self receiver")
+	&ret @diagnostics.error(~parser/diagnostics, %site, &s"invalid_trait_method", &s"invalid trait method", &s"use a fixed signature with a &const Self or &ref Self receiver")
 }
 
 ; Parse each slot as an ordinary prototype with one private Self binder.

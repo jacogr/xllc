@@ -3042,7 +3042,7 @@ def native_functions():
 		("i32 &ref i8 ~b", b"misplaced parameter binding or directive"),
 		("&ref &ref %Pair ~x", b"expected parameter type"),
 		("&ref i8 %x", b"expected mutable reference binding"),
-		("&in %Pair %x", b"expected input reference binding"),
+		("&const %Pair %x", b"expected input reference binding"),
 		("&ref [i8]", b"missing parameter binding"),
 		("..., i32", b"parameter after ellipsis"),
 	):
@@ -3108,7 +3108,7 @@ def native_managed_visibility():
 		leaf = Path(folder) / "leaf.xlls"
 		root = Path(folder) / "main.xlls"
 		forms = ("%Box = &type { value: i32 }", "%Alias = &alias i32", '&const Label = &s"ok"',
-			"&enum State { Ready, Done }", "%Key = &trait { i32 @hash(&in Self) }")
+			"&enum State { Ready, Done }", "%Key = &trait { i32 @hash(&const Self) }")
 		for linkage in ("private", "internal", "public"):
 			# Public declarations have no written prefix.
 			prefix = "" if linkage == "public" else linkage + " "
@@ -3180,7 +3180,7 @@ def native_managed_access():
 		root, api, ext = [base / name for name in ("main.xlls", "api.xlls", "ext.xlls")]
 		api.write_text("""private %Hidden = &type { value: i32 }
 internal %Inside = &alias i32
-private %Key = &trait { i32 @hash(&in Self) }
+private %Key = &trait { i32 @hash(&const Self) }
 private &const Width = 2
 &enum Code { One, Two }
 define private i32 @secret() { ret i32 1 }
@@ -3663,10 +3663,10 @@ define void @use(ptr(ptr(i8)) %a, ptr(ptr(i32)) %b) {
   words::@convert(%byteResult, 3)
   ret void
 }
-declare ptr @protected(ptr(ptr(&in i8)), i32)
-declare ptr(&in i8) @readonly(ptr, i32)
+declare ptr @protected(ptr(ptr(&const i8)), i32)
+declare ptr(&const i8) @readonly(ptr, i32)
 declare ptr @reference(&ref i8, i32)
-declare ptr @input(&in i8, i32)
+declare ptr @input(&const i8, i32)
 declare ptr @view(&ref [i8], i32)
 declare ptr @transfer(&own %R, i32)
 declare !ptr @status(ptr, i32)
@@ -4040,7 +4040,7 @@ def inspect_selected_definition(driver, env, root):
 	source = """%Cell = &type { n: i32 }
 &const Blob = &embed z"data"
 &generic T
-define internal ptr(&in T) @pass(ptr(&in T) %p) { &ret %p }
+define internal ptr(&const T) @pass(ptr(&const T) %p) { &ret %p }
 define i32 @cell.read(%Cell %c) { &ret %c/n }
 define i32 @pick(%Cell %c) {
  %a = @pass<i8>(&Blob)
@@ -4260,7 +4260,7 @@ define void @sample(ptr %fp) {
 	rows = calls(Path("tests/native/traits.xlls"), "@probe")
 	if ([(r["spelling"], r["target"]["trait"]) for r in rows if r["kind"] == "trait"] !=
 			[("equal", "%Key"), ("read", "%Key"), ("destroy", "%Destroy")] or
-			rows[1]["target"]["outcome"] != "fallible" or rows[0]["target"]["parameters"][0]["mode"] != "&in"):
+			rows[1]["target"]["outcome"] != "fallible" or rows[0]["target"]["parameters"][0]["mode"] != "&const"):
 		# Contract signatures survive the worker's temporary Self substitution.
 		sys.exit(f"wrong trait targets: {rows}")
 	rows = calls(Path("tests/native/nested_propagation.xlls"), "@nested")
@@ -4286,7 +4286,7 @@ def inspect_symbol_operations(driver, env, root):
 
 	root.write_text("""%"Pkg.Box" = &type { n: i32 }
 %Alias = &alias %"Pkg.Box"
-declare void @"pkg.box.Read"(&in %Alias)
+declare void @"pkg.box.Read"(&const %Alias)
 declare void @pkg.box.set(ptr(%Alias))
 declare void @pkg.box.destroy(&ref %Alias)
 &builtin destroy
@@ -4294,7 +4294,7 @@ declare void @release(&ref %Alias)
 declare void @unrelated(&ref %Alias)
 declare void @pkg.box.make()
 declare void @pkg.box.other(i32)
-declare void @pkg.box.borrow(&in ptr(%Alias))
+declare void @pkg.box.borrow(&const ptr(%Alias))
 &generic T
 declare T @pkg.box.get(%Alias, T)
 define internal void @pkg.box.test(%Alias %b) { &ret @bad() }
@@ -4312,7 +4312,7 @@ define internal void @pkg.box.test(%Alias %b) { &ret @bad() }
 	if [op["operation"] for op in helpers] != ["destroy", "make", "other", "borrow"] or ops[2]["operation"] != ops[2]["builtin"] or ops[2]["builtin"] != "destroy":
 		# Registered destruction wins over the conventional operation.
 		sys.exit(f"incorrect operation precedence: {alias}")
-	if ops[0]["parameters"][0]["mode"] != "&in" or ops[0]["linkage"] != "external" or ops[3]["generics"][0]["name"] != ops[3]["return"]["spelling"]:
+	if ops[0]["parameters"][0]["mode"] != "&const" or ops[0]["linkage"] != "external" or ops[3]["generics"][0]["name"] != ops[3]["return"]["spelling"]:
 		# Reuse authored parameter and return descriptors.
 		sys.exit(f"incomplete inline signature: {ops}")
 	data = root.read_bytes()
@@ -4407,7 +4407,7 @@ define internal void @pkg.box.test(%Alias %b) { &ret @bad() }
 			sys.exit(f"lost pointer alias provider for {target}: {op}, {call}")
 
 	root.write_text(header + generic + conventional.format("i32") + """&generic T, U
-declare T @box.map(&in %Box(T), ptr(T), U)
+declare T @box.map(&const %Box(T), ptr(T), U)
 declare void @"box.quoted"(%Int)
 define void @run(&ref %Int ~x) {
 	~x.destroy()
@@ -5970,7 +5970,7 @@ def check_ssa_fields(driver):
 		(b"%x = %t/values[0]", b"invalid_index_base")):
 		# Keep every rejected operation independent of earlier diagnostics.
 		source.write_bytes(b"%Inner = &type { value: i32 }\n"
-			b"%N = &type { value: i32, p: ptr(&in i32), inner: %Inner, values: [2 x i32] }\n"
+			b"%N = &type { value: i32, p: ptr(&const i32), inner: %Inner, values: [2 x i32] }\n"
 			b"define void @inner.mutate(&ref %Inner ~i) { ret void }\n"
 			b"define void @bad(%N %t) {\nbefore:\n " + body + b"\n ret void\n}\n")
 		result = subprocess.run([driver, "expand", source], capture_output=True, timeout=10)
@@ -6994,8 +6994,8 @@ def native_contexts():
 		report = work / "report.json"
 		base = (root / "contracts.xlls").read_text()
 		read = "&generic T: %Read\n&impl %Read for %Box(T)\n"
-		target = "&generic U: %Read\ndeclare !i64 @box.read(&in %Box(U), i1)\n"
-		use = "&generic T: %Read\ndeclare void @use(&in T)\n"
+		target = "&generic U: %Read\ndeclare !i64 @box.read(&const %Box(U), i1)\n"
+		use = "&generic T: %Read\ndeclare void @use(&const T)\n"
 
 		def reject(body, code):
 			"""Distinguish a missing leaf, missing evidence and a non-progressing obligation."""
@@ -7015,8 +7015,8 @@ def native_contexts():
 		reject("&generic T, V\n&impl %Read for %Box(T)\n" + target, "uninferred_implementation")
 		reject("&generic T\n&impl %Read for %Box(T)\n" + target, "missing_constraint")
 		reject(read + target + "&impl %Read for %Box(i32)\n", "duplicate_implementation")
-		reject(read + target + use + "define void @test(&in %Box(%Buffer) ~b) {\n @use(&~b)\n &ret\n}\n", "missing_implementation")
-		reject(read + target + use + "&generic U\ndefine void @test(&in %Box(U) ~b) {\n @use(&~b)\n &ret\n}\n", "missing_implementation")
+		reject(read + target + use + "define void @test(&const %Box(%Buffer) ~b) {\n @use(&~b)\n &ret\n}\n", "missing_implementation")
+		reject(read + target + use + "&generic U\ndefine void @test(&const %Box(U) ~b) {\n @use(&~b)\n &ret\n}\n", "missing_implementation")
 		reject("&generic U\n&builtin destroy\ndeclare void @release(&ref %Box(U))\n"
 			+ "&generic T\n&impl %Destroy for %Box(T) { destroy = @release }\n", "duplicate_implementation")
 
@@ -7031,12 +7031,12 @@ def native_contexts():
 		# Resolve explicit, derived and recursively captured implementations through the same access check.
 		for declarations, owner in ((touch, "%Box(E)"), (destroy, "%Box(E)"), (nested, "%Outer(%Box(E))")):
 			probe = declarations + f"; Request the receiver's implementation.\ndefine void @test(&ref {owner} ~b) {{\n @apply(&~b)\n &ret\n}}\n"
-			reject(probe.replace("(E)", "(ptr(&in i8))"), "invalid_reference_argument")
+			reject(probe.replace("(E)", "(ptr(&const i8))"), "invalid_reference_argument")
 			source.write_text(base + probe.replace("(E)", "(i32)"))
 			control = subprocess.check_output([driver, "expand", source], timeout=15)
 			subprocess.run([llvm / "llvm-as", "-o", work / "control.bc"], input=control, check=True, timeout=15)
 		# Access is checked after selection and never makes overlapping registrations disjoint.
-		reject(touch + "&impl %Touch for %Box(ptr(&in i8))\n", "duplicate_implementation")
+		reject(touch + "&impl %Touch for %Box(ptr(&const i8))\n", "duplicate_implementation")
 
 
 def native_witness_access():
@@ -7046,29 +7046,29 @@ def native_witness_access():
 		base = Path(folder).resolve()
 		root, cell, box, client, warm, other = (base / (name + ".xlls") for name in
 			("main", "cell", "box", "client", "warm", "other"))
-		(base / "contracts.xlls").write_text("""%Key = &trait { i64 @hash(&in Self) }
+		(base / "contracts.xlls").write_text("""%Key = &trait { i64 @hash(&const Self) }
 %Cell = &type { n: i64 }
 %Alias = &alias %Cell
 &generic T
 %Box = &type { value: ptr(T) }
 &generic T: %Key
-declare void @use(&in T)
+declare void @use(&const T)
 """)
 		common = '&include "contracts.xlls"\n'
 		cell_import = '&import "cell.xlls" {}\n'
 		box_import = '&import "box.xlls" {}\n'
-		method = "define private i64 @cell.hash(&in %Cell ~c) { &ret ~c/n }\n"
+		method = "define private i64 @cell.hash(&const %Cell ~c) { &ret ~c/n }\n"
 		registration = "&impl %Key for %Cell"
 		cell.write_text(common + method + registration + "\n")
 		box.write_text(common + """&generic T: %Key
-define private i64 @box.hash(&in %Box(T) ~b) { &ret ~b/value[].hash() }
+define private i64 @box.hash(&const %Box(T) ~b) { &ret ~b/value[].hash() }
 &generic T: %Key
 &impl %Key for %Box(T)
 """)
 
 		def caller(name, typ):
 			"""Repeat one request in a worker to exercise the local witness cache."""
-			return f"define void @{name}(&in {typ} ~b) {{\n @use(&~b)\n @use(&~b)\n &ret\n}}\n"
+			return f"define void @{name}(&const {typ} ~b) {{\n @use(&~b)\n @use(&~b)\n &ret\n}}\n"
 
 		def reject(code, requester, provider, spelling, remedy):
 			"""Verify the failing request and the provider independently of root order."""
@@ -7110,7 +7110,7 @@ define private i64 @box.hash(&in %Box(T) ~b) { &ret ~b/value[].hash() }
 					or ir.count(b"internal constant { ptr, i64, i64, ptr }") != int(typ.startswith("%Box"))):
 				# The two legal requesters still share one concrete adapter and capture.
 				sys.exit(f"witness reuse changed: {ir}")
-		client.write_text(common + cell_import + "define i64 @bad(&in %Cell ~v) { &ret @cell.hash(&~v) }\n")
+		client.write_text(common + cell_import + "define i64 @bad(&const %Cell ~v) { &ret @cell.hash(&~v) }\n")
 		reject("private_access", client, cell, "@cell.hash", "public operation")
 
 		# A generic forwarding body cannot see any provider. Its caller supplies the table.
@@ -7129,7 +7129,7 @@ define private i64 @box.hash(&in %Box(T) ~b) { &ret ~b/value[].hash() }
 		reject("private_access", other, cell, "@cell.hash", "public operation")
 
 		# Bind a selected override to its physical symbol even with a forward import.
-		cell.write_text(common + 'declare i64 @hash_cell(&in %Cell)\n&export @hash_cell as @hash\n')
+		cell.write_text(common + 'declare i64 @hash_cell(&const %Cell)\n&export @hash_cell as @hash\n')
 		other.write_text(common + registration + ' { hash = @hash }\n&import "cell.xlls" { @hash }\n' + caller("mapped", "%Cell"))
 		ir = subprocess.check_output([driver, "expand", root])
 		if b"call i64 @hash_cell(ptr %arg0)" not in ir:
@@ -7172,13 +7172,13 @@ def native_traits():
 		subprocess.run([llvm / "lli", output], check=True, timeout=15)
 		source = work / "probe.xlls"
 		report = work / "report.json"
-		key = "%Key = &trait { i64 @hash(&in Self) }\n"
+		key = "%Key = &trait { i64 @hash(&const Self) }\n"
 		role = "%Destroy = &trait { &builtin destroy\n void @destroy(&ref Self) }\n"
 		head = "%Box = &type { n: i64 }\n%Alias = &alias %Box\n"
-		method = "declare i64 @box.hash(&in %Box)\n"
+		method = "declare i64 @box.hash(&const %Box)\n"
 		impl = "&impl %Key for %Box\n"
-		use = "&generic T: %Key\ndeclare void @use(&in T)\n"
-		call = "define void @caller(&in %Box ~b) {\n @use(&~b)\n &ret\n}\n"
+		use = "&generic T: %Key\ndeclare void @use(&const T)\n"
+		call = "define void @caller(&const %Box ~b) {\n @use(&~b)\n &ret\n}\n"
 
 		def reject(body, code, related=False):
 			"""Require an actionable diagnostic without partial LLVM output."""
@@ -7199,27 +7199,27 @@ def native_traits():
 		reject(key + method + "&impl %Key for %Box { hash = @box.hash, hash = @box.hash }\n", "duplicate_override", True)
 		reject(role + "&builtin destroy\ndeclare void @box.destroy(&ref %Box)\n&impl %Destroy for %Box\n", "duplicate_implementation", True)
 		reject(key + method + use + call, "missing_implementation", True)
-		reject(key + key.replace("%Key", "%Other") + "&generic T: %Key + %Other\ndefine i64 @f(&in T ~t) {\n &ret ~t.hash()\n}\n", "ambiguous_trait_method", True)
-		reject(key + "&generic T: %Key + %Key\ndeclare void @f(&in T)\n", "duplicate_constraint", True)
+		reject(key + key.replace("%Key", "%Other") + "&generic T: %Key + %Other\ndefine i64 @f(&const T ~t) {\n &ret ~t.hash()\n}\n", "ambiguous_trait_method", True)
+		reject(key + "&generic T: %Key + %Key\ndeclare void @f(&const T)\n", "duplicate_constraint", True)
 		reject(use, "unknown_trait")
 		reject(key + "&generic T: %Key\n%Holder = &type { value: ptr(T) }\n", "invalid_constraint")
 		reject(key + "&impl %Key for void\n", "invalid_implementation")
 		reject(key + "&impl %Key for %Box {} extra\n", "invalid_implementation")
-		reject(key + use + "&generic U\ndefine void @f(&in U ~v) {\n @use(&~v)\n &ret\n}\n", "missing_implementation", True)
-		reject(role + "&generic T: %Destroy\ndefine void @f(&in T ~t) {\n ~t.destroy()\n &ret\n}\n", "invalid_reference_argument")
-		reject(key + use + "&generic T\ndeclare void @use(&in T)\n", "conflicting_function_signatures", True)
+		reject(key + use + "&generic U\ndefine void @f(&const U ~v) {\n @use(&~v)\n &ret\n}\n", "missing_implementation", True)
+		reject(role + "&generic T: %Destroy\ndefine void @f(&const T ~t) {\n ~t.destroy()\n &ret\n}\n", "invalid_reference_argument")
+		reject(key + use + "&generic T\ndeclare void @use(&const T)\n", "conflicting_function_signatures", True)
 		reject("%Bad = &trait { i64 @hash(Self) }\n", "invalid_trait_method")
-		reject("%Bad = &trait { void @a(&ref Self), i1 @a(&in Self) }\n", "duplicate_trait_method", True)
+		reject("%Bad = &trait { void @a(&ref Self), i1 @a(&const Self) }\n", "duplicate_trait_method", True)
 		reject(role + "&impl %Destroy for %Box\ndeclare void @box.destroy(%Box)\n", "incompatible_trait_method", True)
 		reject("&generic T\ndefine void @f(&ref T ~t) {\n ~t.destroy()\n &ret\n}\n", "missing_constraint")
 		# Access, result, arity, owner and status remain independent contract checks.
-		for signature in ("i64 @box.hash(&ref %Box)", "i32 @box.hash(&in %Box)", "i64 @box.hash(&in %Box, i32)",
-				"i64 @box.hash(i64)", "!i64 @box.hash(&in %Box)", "i64 @box.hash(&in %Box, ...)"):
+		for signature in ("i64 @box.hash(&ref %Box)", "i32 @box.hash(&const %Box)", "i64 @box.hash(&const %Box, i32)",
+				"i64 @box.hash(i64)", "!i64 @box.hash(&const %Box)", "i64 @box.hash(&const %Box, ...)"):
 			reject(key + impl + "declare " + signature + "\n", "incompatible_trait_method", True)
 		# Native scalar owners keep their full conventional prefix and share a single table.
 		source.write_text(key + "&impl %Key for i64\n"
 			+ "define i64 @i64.hash(i64 %n) {\n ret i64 %n\n}\n"
-			+ "&generic T: %Key\ndefine i64 @hash(&in T ~t) {\n &ret ~t.hash()\n}\n"
+			+ "&generic T: %Key\ndefine i64 @hash(&const T ~t) {\n &ret ~t.hash()\n}\n"
 			+ "define i32 @main() {\n ~n: i64 = 7\n %a = @hash(&~n)\n %b = @hash(&~n)\n"
 			+ " %sum = add i64 %a, %b\n ; Both calls must use the scalar adapter.\n &if icmp ne i64 %sum, 14 { &ret 1 }\n &ret 0\n}\n")
 		scalar = subprocess.check_output([driver, "expand", source], timeout=15)
@@ -7283,7 +7283,7 @@ def native_builtin_destroy():
 
 		# Reject invalid ABI, arity, owner, mode and missing layout evidence even if unused.
 		for signature in ("i32 @f(&ref %Box)", "!void @f(&ref %Box)", "void @f()", "void @f(%Box)",
-				"void @f(&in %Box)", "void @f(&ref i32)", "void @f(&ref ptr(%Box))",
+				"void @f(&const %Box)", "void @f(&ref i32)", "void @f(&ref ptr(%Box))",
 				"void @f(&ref %Box, i32)", "void @f(&ref %Box, ...)"):
 			reject(role + "declare " + signature + "\n")
 		reject("&generic T\n" + role + drop)
@@ -7296,8 +7296,8 @@ def native_builtin_destroy():
 		reject(role + drop + role + "declare void @other(&ref %Alias)\n", "duplicate_builtin")
 		reject(pair + "&generic T\n" + role + "declare void @first(&ref %Pair(T, i32))\n"
 			+ role + "&generic U\ndeclare void @second(&ref %Pair(i64, U))\n", "duplicate_builtin")
-		reject(role + drop + "declare void @box.destroy(&in %Box)\n"
-			+ "define void @test(&in %Box ~b) {\n ~b.destroy()\n &ret\n}\n", "invalid_reference_argument")
+		reject(role + drop + "declare void @box.destroy(&const %Box)\n"
+			+ "define void @test(&const %Box ~b) {\n ~b.destroy()\n &ret\n}\n", "invalid_reference_argument")
 
 		# Repeated variables constrain siblings. Disjoint applications can still use convention.
 		source.write_text(pair + "&generic A\n%Twice = &alias %Pair(A, A)\n"
@@ -7320,7 +7320,7 @@ def native_input_access():
 	path = Path("tests/native/input_access.xlls")
 	ir = subprocess.check_output([driver, "expand", path], timeout=15)
 	if (b"define internal i32 @both(ptr %p)" not in ir or b"%byte = load i8, ptr %p" not in ir
-			or b"&in" in ir or b"readonly" in ir or b"noalias" in ir):
+			or b"&const" in ir or b"readonly" in ir or b"noalias" in ir):
 		# Access qualifiers are source checks and cannot promise LLVM aliasing properties.
 		sys.exit(f"native_input_access: incorrect lowering {ir!r}")
 	text = subprocess.check_output([driver, "inspect", path], timeout=15)
@@ -7329,9 +7329,9 @@ def native_input_access():
 	arg = rows["@get"]["parameters"][0]
 	outer = rows["@both"]["parameters"][0]["type"]
 	opaque = rows["@first"]["parameters"][0]["type"]
-	if (arg["mode"] != "&in" or arg["abi"] != "ptr" or b"param &in [i32] ~a" not in text
+	if (arg["mode"] != "&const" or arg["abi"] != "ptr" or b"param &const [i32] ~a" not in text
 			or not outer["readonly"] or not outer["element"]["readonly"] or not opaque["readonly"]
-			or "element" in opaque or selected(path.read_bytes(), outer["element"]) != "ptr(&in i32)"):
+			or "element" in opaque or selected(path.read_bytes(), outer["element"]) != "ptr(&const i32)"):
 		# Inspection must retain each qualifier and the original inner type span.
 		sys.exit(f"native_input_access: wrong inspection {arg} {outer} {opaque}")
 	with tempfile.TemporaryDirectory(dir=build, prefix="input access ") as folder:
@@ -7346,7 +7346,7 @@ def native_input_access():
 %Wrapper = &type { node: %Node }
 %Node = &type { parent: ptr(%Wrapper), texts: [2 x %Alias] }
 %Alias = &alias %Text
-%Text = &type { data: ptr(&in i8), len: i64 }
+%Text = &type { data: ptr(&const i8), len: i64 }
 %Legacy = &type { data: ptr(i8), len: i64 }
 &generic T
 %Array = &type { data: ptr(T) }
@@ -7362,10 +7362,10 @@ declare void @byte(&ref i8)
 declare void @box.mutate(&ref %Box)
 declare void @base(%Array)
 declare void @erase(&ref %Array)
-declare void @unsafe(ptr(ptr(&in i32)))
-declare void @take(%Array(ptr(&in i32)))
+declare void @unsafe(ptr(ptr(&const i32)))
+declare void @take(%Array(ptr(&const i32)))
 ; Each failing statement is isolated from other access errors.
-define void @test(&in %Box ~b, &in [i32] ~a, ptr(&in i32) %p, ptr(ptr(i32)) %pp, ptr(&in ptr(i32)) %pi, ptr(ptr(&in i32)) %ip, %Array(ptr(&in i32)) ~items, %Array(ptr(i32)) ~plain, ptr(&in) %opaque) {
+define void @test(&const %Box ~b, &const [i32] ~a, ptr(&const i32) %p, ptr(ptr(i32)) %pp, ptr(&const ptr(i32)) %pi, ptr(ptr(&const i32)) %ip, %Array(ptr(&const i32)) ~items, %Array(ptr(i32)) ~plain, ptr(&const) %opaque) {
 '''
 		def reject(source, code, location=None):
 			"""Require a located diagnostic and no partial expansion from a rejected module."""
@@ -7382,9 +7382,23 @@ define void @test(&in %Box ~b, &in [i32] ~a, ptr(&in i32) %p, ptr(ptr(i32)) %pp,
 				sys.exit(f"native_input_access: expected {code} at {location} for {source[-100:]} got {error}")
 			return error
 
+		for source in ("declare void @f(&in i32)\n", "declare void @f(ptr(&in))\n",
+				"declare void @f(ptr(&const ptr(&in i8)))\n",
+				"define void @f(ptr(i32) %p) {\n &in ~n = %p\n &ret\n}\n"):
+			# The retired marker cannot become an unprotected native type fragment.
+			error = reject(source, "removed_input", "&in")
+			if "&const" not in error["help"]:
+				# Every rejected use should point to the replacement.
+				sys.exit(f"native_input_access: missing migration hint {error}")
+		reject("define void @f() {\n &const ~n: i32 = 42\n &ret\n}\n", "invalid_reference_address", "42")
+		raw = b'; &const ~n = &in\n@text = constant [10 x i8] c"&in &const"\n'
+		bad.write_bytes(raw)
+		if subprocess.check_output([driver, "expand", bad], timeout=15) != raw:
+			# Comments and native strings retain both spellings as data.
+			sys.exit("native_input_access: rewrote qualifier lookalikes")
 		for statement, code, location in (
 				("~b/n = 2", "readonly_store", "~b/n"),
-				("&alias %Input = ptr(&in i32)\n  ~alias: %Input = %p\n  ~alias[] = 1", "readonly_store", "~alias[]"),
+				("&alias %Input = ptr(&const i32)\n  ~alias: %Input = %p\n  ~alias[] = 1", "readonly_store", "~alias[]"),
 				("~b/p = null", "readonly_store", "~b/p"),
 				("~b/cells[1] = 3", "readonly_store", "~b/cells[1]"),
 				("~a[0] = 3", "readonly_store", "~a[0]"),
@@ -7401,18 +7415,18 @@ define void @test(&in %Box ~b, &in [i32] ~a, ptr(&in i32) %p, ptr(ptr(i32)) %pp,
 				("@legacy(%p)", "argument_type_mismatch", "%p"),
 				("&ref ~alias: ptr = %ip", "storage_type_mismatch", "%ip"),
 				("&ref ~alias: i32 = %opaque", "readonly_reference", "%opaque"),
-				("&in ~alias = %p\n  ~alias = 2", "readonly_store", "~alias"),
+				("&const ~alias = %p\n  ~alias = 2", "readonly_store", "~alias"),
 				("%q = &~b/n\n  @change(%q)", "invalid_reference_argument", "%q"),
 				("~q: &typeof(&~b/n) = %p\n  ~q[] = 1", "readonly_store", "~q[]"),
 				("~q = @identity(%p)\n  ~q[] = 1", "readonly_store", "~q[]"),
 				('~q = &z"x"\n  ~q[] = 2', "readonly_store", "~q[]"),
 				('~q = &embed z"data"\n  @legacy(~q)', "argument_type_mismatch", "~q"),
 				('~s: %Text = &s"x"\n  &ref ~t: %Legacy = &~s\n  ~t/data[] = 1', "storage_type_mismatch", "&~s"),
-				('~s: %Text = &s"x"\n  &in ~t: %Legacy = &~s\n  ~t/data[] = 1', "storage_type_mismatch", "&~s"),
+				('~s: %Text = &s"x"\n  &const ~t: %Legacy = &~s\n  ~t/data[] = 1', "storage_type_mismatch", "&~s"),
 				('~s: %Text = &s"x"\n  @legacy(&~s)', "argument_type_mismatch", "&~s"),
 				("~w: %Wrapper\n  @legacy(&~w)", "argument_type_mismatch", "&~w"),
 				("~w: %Wrapper\n  &ref ~t: %Legacy = &~w", "storage_type_mismatch", "&~w"),
-				("~w: %Wrapper\n  &in ~t: %Legacy = &~w", "storage_type_mismatch", "&~w"),
+				("~w: %Wrapper\n  &const ~t: %Legacy = &~w", "storage_type_mismatch", "&~w"),
 				("~xs: %Array(%Text)\n  @base(~xs)", "argument_type_mismatch", "~xs"),
 				('~s: %Text = &s"x"\n  ~s/data[] = 2', "readonly_store", "~s/data[]"),
 				('@byte(&z"x")', "invalid_reference_argument", '&z"x"'),
@@ -7420,14 +7434,14 @@ define void @test(&in %Box ~b, &in [i32] ~a, ptr(&in i32) %p, ptr(ptr(i32)) %pp,
 				('@bytes(@identity(&z"x"))', "argument_type_mismatch", '&z"x"')):
 			# Check direct and inferred values through both ordinary and erased calls.
 			error = reject(head + "  " + statement + "\n  &ret\n}\n", code, location)
-			if statement == "@unsafe(%pp)" and "ptr(ptr(&in i32))" not in error["message"]:
+			if statement == "@unsafe(%pp)" and "ptr(ptr(&const i32))" not in error["message"]:
 				# A mismatch between two opaque LLVM pointers needs the source qualification.
 				sys.exit(f"native_input_access: ambiguous error {error}")
-		for left, right in (("&in i32", "&ref i32"), ("ptr(&in i32)", "ptr(i32)")):
+		for left, right in (("&const i32", "&ref i32"), ("ptr(&const i32)", "ptr(i32)")):
 			# ABI-equivalent declarations cannot disagree about write access.
 			reject(f"declare void @f({left})\ndeclare void @f({right})\n", "conflicting_function_signatures")
-		reject("declare void @f(ptr(&in &in i32))\n", "invalid_input_type", "&in")
-		reject("&generic T\ndefine void @f(&in T ~a, &in T ~b) {\n  ~a = ~b\n  &ret\n}\n", "readonly_store", "~a")
+		reject("declare void @f(ptr(&const &const i32))\n", "invalid_input_type", "&const")
+		reject("&generic T\ndefine void @f(&const T ~a, &const T ~b) {\n  ~a = ~b\n  &ret\n}\n", "readonly_store", "~a")
 
 
 def native_receivers():
@@ -7669,7 +7683,7 @@ def native_result_bindings():
 		# Use a genuinely erased caller for the SSA restriction.
 		if code == "erased_value":
 			# A concrete instantiation could load the result into an SSA register.
-			prefix = "&generic T\ndeclare ?T @get(&in T ~source)\n&generic T\ndefine i32 @test(&in T ~source) {\n"
+			prefix = "&generic T\ndeclare ?T @get(&const T ~source)\n&generic T\ndefine i32 @test(&const T ~source) {\n"
 		else:
 			# Keep the remaining cases independent of generic evidence.
 			prefix = header + "define i32 @test(i32 %arg) {\n"
@@ -8081,8 +8095,8 @@ def native_owned_bindings():
 		"&generic U\ndeclare void @drop(&ref %Box(U))\n")
 	leaf = "%Leaf = &type { n: i32 }\n&builtin destroy\ndeclare void @leaf(&ref %Leaf)\n"
 	for declarations, invalid, valid, code in (
-		("&builtin destroy\n" + bare, "ptr(&in i8)", "i32", "invalid_reference_argument"),
-		("&impl %Destroy for %Box { destroy = @drop }\n" + bare, "ptr(&in i8)", "i32", "invalid_reference_argument"),
+		("&builtin destroy\n" + bare, "ptr(&const i8)", "i32", "invalid_reference_argument"),
+		("&impl %Destroy for %Box { destroy = @drop }\n" + bare, "ptr(&const i8)", "i32", "invalid_reference_argument"),
 		(leaf + subset, "i32", "%Leaf", "missing_implementation"),
 		(leaf + subset, "%Box(i32)", "%Box(%Leaf)", "missing_implementation"),
 	):
@@ -8177,7 +8191,7 @@ def native_owner_moves():
 
 	source = build / "move-cases.xlls"
 	header = ("%R = &type { n: i32 }\n&builtin destroy\ndeclare void @drop(&ref %R)\n"
-		"declare &own %R @make()\ndeclare void @use(%R)\ndeclare void @read(i32)\ndeclare void @see(&in %R)\n")
+		"declare &own %R @make()\ndeclare void @use(%R)\ndeclare void @read(i32)\ndeclare void @see(&const %R)\n")
 	move = "~b = &move ~a\n"
 	for body, code, site, prior in (
 		(move + "~c = &move ~a", "use_after_move", "~a", "&move ~a"),
@@ -8247,7 +8261,7 @@ def native_owner_parameters():
 		"declare &own %R @make()\ndeclare void @use(&own %R)\ndeclare !void @accept(&take %R)\n"
 		"declare !void @enter(&own %R)\ndeclare void @pair(&own %R, &own %R)\n"
 		"declare i32 @eat(&own %R)\ndeclare !i32 @grab(&take %R)\ndeclare i32 @id(i32)\n"
-		"declare void @borrow(&in i32, &own %R)\ndeclare void @observe(&own %R, i32)\n"
+		"declare void @borrow(&const i32, &own %R)\ndeclare void @observe(&own %R, i32)\n"
 		"declare void @write(&ref %R)\ndeclare void @read(i32)\n")
 	local = "define !void @test(i1 %ok) {\n~a = @make()\n"
 	take = "define !void @test(&take %R ~r, i1 %ok) {\n"
@@ -8328,7 +8342,7 @@ def native_owner_slots():
 		"%Holder = &type { field: %R, inline: [2 x %R], data: ptr(%R) }\n"
 		"&builtin destroy\ndeclare void @drop(&ref %R)\n&builtin destroy\ndeclare void @release(&ref %Holder)\n"
 		"declare &own %R @make()\ndeclare void @use(%R)\ndeclare i64 @eat(&own %R)\ndeclare i64 @consume(&own %Holder)\n")
-	params = "ptr(%R) %p, ptr(&in %R) %ro, &ref %R ~ref, &in %R ~in, &ref [%R] ~view, ptr(%Other) %q"
+	params = "ptr(%R) %p, ptr(&const %R) %ro, &ref %R ~ref, &const %R ~in, &ref [%R] ~view, ptr(%Other) %q"
 	owner = "~r = @make()\n"
 	holder = "&own ~h: %Holder = zeroinitializer\n"
 	restore = (owner + "&own ~src: %Holder = zeroinitializer\n~src/data = &~r\n"

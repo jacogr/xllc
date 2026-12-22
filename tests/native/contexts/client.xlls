@@ -18,14 +18,14 @@ declare void @drop_box(&ref %Box(T))
 
 ; Rename the binder and propagate a nested failure through the slot.
 &generic V: %Read
-define internal !i64 @read_box(&in %Box(V) ~box, i1 %ready) {
+define internal !i64 @read_box(&const %Box(V) ~box, i1 %ready) {
 	&ret &try ~box/child.read(%ready)
 }
 
 &impl %Read for %Buffer
 
 ; Terminate the read chain without publishing a value on failure.
-define internal !i64 @buffer.read(&in %Buffer ~buffer, i1 %ready) {
+define internal !i64 @buffer.read(&const %Buffer ~buffer, i1 %ready) {
 	; The entire nested operation fails before any write.
 	&if !%ready { &fail }
 	&ret ~buffer/n

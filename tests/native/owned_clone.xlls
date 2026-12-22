@@ -24,7 +24,7 @@ define internal &own !%Matrix @make_matrix() {
 }
 
 ; Read every live slot after rollback or successful duplication.
-define internal i1 @intact(&in %Matrix ~matrix) {
+define internal i1 @intact(&const %Matrix ~matrix) {
 	; The outer prefix still contains all rows.
 	&try icmp eq i64 ~matrix/len, 3
 	; The outer descriptor retains its grown capacity.
@@ -51,7 +51,7 @@ define internal i1 @intact(&in %Matrix ~matrix) {
 }
 
 ; Require the original four blocks and exact cleanup order after each attempt.
-define internal i1 @source_only(&in %Matrix ~source, i32 %trace) {
+define internal i1 @source_only(&const %Matrix ~source, i32 %trace) {
 	%n = load i32, ptr @allocations
 	; Only the source descriptor array and its three rows may survive.
 	&try icmp eq i32 %n, 4
@@ -61,7 +61,7 @@ define internal i1 @source_only(&in %Matrix ~source, i32 %trace) {
 }
 
 ; Inspect the source only after the failing call has unwound both levels.
-define internal i1 @rollback(&in %Matrix ~source, i32 %digit, i64 %row, i32 %trace) {
+define internal i1 @rollback(&const %Matrix ~source, i32 %digit, i64 %row, i32 %trace) {
 	; Unexpected success must still destroy the returned owner.
 	&if ~copy = @clone_matrix(&~source, %digit, %row) {
 		&ret false
@@ -72,7 +72,7 @@ define internal i1 @rollback(&in %Matrix ~source, i32 %digit, i64 %row, i32 %tra
 }
 
 ; Successful clones must be independently mutable and safe to destroy first.
-define internal !void @independent(&in %Matrix ~source) {
+define internal !void @independent(&const %Matrix ~source) {
 	; Disable both failure points to acquire a complete second tree.
 	~copy = &try @clone_matrix(&~source, 0, -1)
 	%n = load i32, ptr @allocations

@@ -1,40 +1,42 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&const Expected = 42
+
 %Box = &type { n: i32, p: ptr(i32), text: %Text }
-%Text = &type { data: ptr(&in i8), len: i64 }
+%Text = &type { data: ptr(&const i8), len: i64 }
 
 ; Infer T from a writable or protected pointer without changing the caller.
 &generic T
-define internal T @read(ptr(&in T) %p) {
+define internal T @read(ptr(&const T) %p) {
 	&ret %p[]
 }
 
 ; A shallow input protects both slots but the loaded pointer still permits writes.
-define internal i32 @box.peek(&in %Box ~b) {
+define internal i32 @box.peek(&const %Box ~b) {
 	~b/p[] = 9
 	&ret ~b/n
 }
 
 ; The input view lends a protected element address to a generic function.
-define internal i32 @get(&in [i32] ~a) {
+define internal i32 @get(&const [i32] ~a) {
 	&ret @read(&~a[0])
 }
 
 ; Both levels can weaken because the outer pointer cannot install a replacement.
-define internal i32 @both(ptr(&in ptr(&in i32)) %p) {
+define internal i32 @both(ptr(&const ptr(&const i32)) %p) {
 	&ret %p[][]
 }
 
 ; A writable slot may receive a new protected pointer without changing the pointee.
-define internal i32 @install(ptr(ptr(&in i32)) %slot, ptr(&in i32) %p) {
+define internal i32 @install(ptr(ptr(&const i32)) %slot, ptr(&const i32) %p) {
 	%slot[] = %p
 	&ret %slot[][]
 }
 
 ; An opaque input may be refined as another input.
-define internal i8 @first(ptr(&in) %p) {
-	&in ~byte: i8 = %p
+define internal i8 @first(ptr(&const) %p) {
+	&const ~byte: i8 = %p
 	&ret ~byte
 }
 
@@ -44,8 +46,8 @@ define internal i8 @legacy(ptr(i8) %p) {
 }
 
 ; A copied value is writable independently of the borrowed object.
-define internal i32 @inspect(&in %Box ~b) {
-	&in ~n = &~b/n
+define internal i32 @inspect(&const %Box ~b) {
+	&const ~n = &~b/n
 	~copy = ~b
 	~copy/n = 17
 	; Changing the snapshot must not rebind the borrowed field.
@@ -64,11 +66,11 @@ define i32 @main() {
 	~v: i32 = 1
 	~b: %Box
 	~b/p = &~v
-	~b/n = 42
+	~b/n = &Expected
 	~b/text = &s"abc"
 	~a: [2 x i32]
 	~a[0] = 3
-	&in ~text = &~b/text
+	&const ~text = &~b/text
 	; Borrowing a receiver leaves its field intact.
 	&if icmp ne i32 &(@inspect(&~b)), 42 { &ret 1 }
 	; The writable pointee is shared through both access paths.
@@ -81,8 +83,8 @@ define i32 @main() {
 	&if icmp ne i8 &(@legacy(&z"A")), 65 { &ret 5 }
 	; The slice retains a protected byte pointer through opaque refinement.
 	&if icmp ne i8 &(@first(~text/data)), 97 { &ret 6 }
-	~slot: ptr(&in i32) = null
-	~address: ptr(ptr(&in i32)) = null
+	~slot: ptr(&const i32) = null
+	~address: ptr(ptr(&const i32)) = null
 	~address = &~slot
 	; Null can initialize nested pointer types without aliasing any existing slot.
 	&if icmp ne i32 &(@install(~address, &~v)), 9 { &ret 7 }

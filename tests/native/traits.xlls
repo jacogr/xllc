@@ -5,13 +5,13 @@
 
 ; A subset of the caller's constraints still uses the original table.
 &generic U: %Key
-define internal i64 @hash(&in U ~key) {
+define internal i64 @hash(&const U ~key) {
 	&ret ~key.hash()
 }
 
 ; The unused second variable forces all pairs to precede either pointer.
 &generic T: %Destroy + %Key, V
-define internal !i64 @probe(&ref T ~a, &in T ~b, &in V ~other, i1 %ready) {
+define internal !i64 @probe(&ref T ~a, &const T ~b, &const V ~other, i1 %ready) {
 	; A mismatch exits before the fallible read.
 	&try ~a.equal(&~b)
 	%v: i64 = &try ~a.read(%ready)
@@ -23,7 +23,7 @@ define internal !i64 @probe(&ref T ~a, &in T ~b, &in V ~other, i1 %ready) {
 }
 
 ; Expose the success bit to the raw driver while preserving failed output.
-define internal !void @run(&ref %Box ~a, &in %Alias ~b, &ref i64 ~out, i1 %ready) {
+define internal !void @run(&ref %Box ~a, &const %Alias ~b, &ref i64 ~out, i1 %ready) {
 	~n: i32 = 0
 	~out = &try @probe(&~a, &~b, &~n, %ready)
 	&ret

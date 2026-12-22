@@ -37,7 +37,7 @@ define internal i1 @reverse_ids(i64 %start, i64 %base, i64 %count) {
 }
 
 ; Verify source block generations and pointers before following each descriptor.
-define internal i1 @original(&in %Matrix ~source, ptr(%Ledger) %book) {
+define internal i1 @original(&const %Matrix ~source, ptr(%Ledger) %book) {
 	; The last allocation was the grown outer block.
 	&try icmp eq i64 ~source/block, 8
 	; A replacement block must not masquerade as the original.
@@ -66,7 +66,7 @@ define internal i1 @original(&in %Matrix ~source, ptr(%Ledger) %book) {
 }
 
 ; Require the original nine owners and its four blocks after a clone scope.
-define internal i1 @survivors(&in %Matrix ~source, i64 %values, i64 %storage) {
+define internal i1 @survivors(&const %Matrix ~source, i64 %values, i64 %storage) {
 	; IDs 1 through 9 are still live.
 	&try @ledger.check(@owners, &(add i64 %values, 9), 1022, %values)
 	; Only blocks 2, 5, 7 and 8 remain.
@@ -75,7 +75,7 @@ define internal i1 @survivors(&in %Matrix ~source, i64 %values, i64 %storage) {
 }
 
 ; Poison the caller's result descriptor to detect publication even on false.
-define internal i1 @unpublished(&in %Matrix ~source) {
+define internal i1 @unpublished(&const %Matrix ~source) {
 	~out: %Matrix = zeroinitializer
 	~out/data = ~source/data
 	~out/len = -1

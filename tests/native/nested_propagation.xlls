@@ -16,7 +16,7 @@ define internal !T @early(T ~value, &ref i32 ~trace) {
 
 ; Commit effects before deciding whether later arguments may execute.
 &generic T
-define internal !i32 @change(&ref T ~source, &in T ~replacement, &ref i32 ~trace, i1 %ok) {
+define internal !i32 @change(&ref T ~source, &const T ~replacement, &ref i32 ~trace, i1 %ok) {
 	@record(&~trace, 2)
 	~source = ~replacement
 	; Failure suppresses the rest of the argument list without rolling back effects.
@@ -43,7 +43,7 @@ define internal !T @pick(T ~first, i32 %middle, i32 %last, &ref i32 ~trace) {
 
 ; Generic discovery must preserve the marked child's source identity.
 &generic T
-define internal !T @run(&ref T ~source, &in T ~replacement, &ref i32 ~trace, i1 %ok) {
+define internal !T @run(&ref T ~source, &const T ~replacement, &ref i32 ~trace, i1 %ok) {
 	&ret &try @pick(
 		&try @early(~source, &~trace),
 		&try @change(&~source, &~replacement, &~trace, %ok),

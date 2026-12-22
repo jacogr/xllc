@@ -4,7 +4,7 @@
 %Cell = &type { value: i32 }
 
 ; A slash cannot turn borrowed input storage into a writable destination.
-define void @probe(&in %Cell ~cell) {
+define void @probe(&const %Cell ~cell) {
 	~cell/value = 1
 	&ret
 }

@@ -2,9 +2,9 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 %Key = &trait {
-	i64 @hash(&in Self),
-	i1 @equal(&in Self, &in Self),
-	!i64 @read(&in Self, i1)
+	i64 @hash(&const Self),
+	i1 @equal(&const Self, &const Self),
+	!i64 @read(&const Self, i1)
 }
 %Destroy = &trait {
 	&builtin destroy
@@ -15,7 +15,7 @@
 &impl %Key for %Alias { hash = @custom }
 
 ; Preserve the physical function when the trait overrides this spelling.
-define internal i64 @box.hash(&in %Box ~box) {
+define internal i64 @box.hash(&const %Box ~box) {
 	&ret 5
 }
 
@@ -25,12 +25,12 @@ define internal i64 @custom(%Box %box) {
 }
 
 ; The left address stays borrowed while the right operand is copied.
-define internal i1 @box.equal(&in %Box ~left, %Box ~right) {
+define internal i1 @box.equal(&const %Box ~left, %Box ~right) {
 	&ret icmp eq i64 ~left/n, ~right/n
 }
 
 ; Forward status and output separately through a contextual method.
-define internal !i64 @box.read(&in %Box ~box, i1 %ready) {
+define internal !i64 @box.read(&const %Box ~box, i1 %ready) {
 	; Failure must not publish the payload or reach destruction.
 	&if !%ready { &fail }
 	&ret ~box/n

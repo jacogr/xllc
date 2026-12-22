@@ -135,7 +135,7 @@ Each entry has an `eligible` flag and a `reason`. Eligibility checks receiver lo
 
 When a receiver supplies generic arguments, `specialized` gives the canonical `return` type and ordered `parameters` as strings alongside the authored descriptors. For an alias of `%Box(i32)`, a receiver of type `%Box(T)` supplies `i32` for `T`. An independent parameter `U` stays visible. Bare headers retain the original generic contract.
 
-A selected definition adds `scope_range` to named parameters and a source-ordered `locals` array. Each local has `name`, `name_range`, `range`, `scope_range`, `mode`, a resolved type string in `type` and an `inferred` flag. The declaration range covers the binding statement, the assertion for an annotated native result, or the successful binding expression for a condition. Local modes are `mutable`, `&ref`, `&in`, `&own` and `ssa`. Type aliases affect the resolved spelling at the declaration site.
+A selected definition adds `scope_range` to named parameters and a source-ordered `locals` array. Each local has `name`, `name_range`, `range`, `scope_range`, `mode`, a resolved type string in `type` and an `inferred` flag. The declaration range covers the binding statement, the assertion for an annotated native result, or the successful binding expression for a condition. Local modes are `mutable`, `&ref`, `&const`, `&own` and `ssa`. Type aliases affect the resolved spelling at the declaration site.
 
 Scope ranges are half-open byte offsets inside the enclosing braces. Named parameters and ordinary SSA definitions use the whole function body. Mutable bindings use their lexical body and condition results use the successful arm. Use `name_range` to distinguish repeated names in separate arms. Reassignments add no row. SSA coverage is sparse. Inspection retains existing annotations and inferred types and omits native results with no type fact. It does not infer a type from an LLVM opcode.
 
@@ -216,7 +216,7 @@ Managed types, aliases, constants, enums and traits report effective `linkage` a
 | `type` | Managed types have ordered `fields`, each with `name`, `name_range`, `range` and `type`. Native types have `native: true` and omit fields. When present, `rhs` and `rhs_range` select the layout after `type`, including internal trivia. |
 | `alias` | `target` records the written type and its nested arguments. The `llvm` spelling, when different, reflects the resolved target. |
 | `global` | Known assignments include `storage` (`global`, `constant`, `alias` or `ifunc`), effective `linkage` and boolean `definition`. Unknown prefixes omit these properties. |
-| `function` | Effective `linkage`, boolean `definition` and `variadic`, a `return` type and ordered fixed `parameters`. Each parameter has `range`, `mode` (`ordinary`, `mutable`, `&ref`, `&in`, `&own` or `&take`) and `type`. Named parameters add `name` and `name_range`. A distinct passing type adds `abi`, for example `ptr` for a reference view. |
+| `function` | Effective `linkage`, boolean `definition` and `variadic`, a `return` type and ordered fixed `parameters`. Each parameter has `range`, `mode` (`ordinary`, `mutable`, `&ref`, `&const`, `&own` or `&take`) and `type`. Named parameters add `name` and `name_range`. A distinct passing type adds `abi`, for example `ptr` for a reference view. |
 
 A `trait` row contains a `methods` array of source function signatures in slot order. Constrained generic parameters include a `constraints` array of trait names and source ranges in table argument order. Inspection omits generated adapters and hidden context parameters.
 
@@ -230,7 +230,7 @@ Each descriptor has a `kind` and `range`. The `spelling` preserves the occurrenc
 
 - `variable` identifies a use of a declaration-local parameter by its spelling and has no standalone LLVM type.
 - `native` retains a primitive or opaque inline spelling.
-- `pointer` adds `element` only for an annotated pointee. Each protected pointer layer adds `readonly: true`, including opaque `ptr(&in)`.
+- `pointer` adds `element` only for an annotated pointee. Each protected pointer layer adds `readonly: true`, including opaque `ptr(&const)`.
 - `array` has an `element`, resolved decimal string `count` and original `count_range`, which may select a symbolic count.
 - `view` describes an unbounded reference with an `element` and no count.
 - `aggregate` retains the inline spelling. Structures have ordered `members` of type descriptors. Packed structures wrap the inner structure as `element`. Vectors have an `element`, `count` and `count_range`.

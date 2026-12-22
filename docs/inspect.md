@@ -173,8 +173,8 @@ I10 keeps `abi: %Str` and `expected: ptr(%Type)` alongside each inline parameter
 |---|---|---|
 | Ordinary or mutable copy `T` | Borrow the inline `T` | Reuse `T.llvm` |
 | `&ref T` | Arena pointer descriptor for `ptr(T)` referencing the inline type | `ptr` |
-| `&in T` | Protected address `ptr(&in T)` of the original object | `ptr` |
-| `&in [T]` | Protected address `ptr(&in T)` of the first element | `ptr` |
+| `&const T` | Protected address `ptr(&const T)` of the original object | `ptr` |
+| `&const [T]` | Protected address `ptr(&const T)` of the first element | `ptr` |
 | `&ref [T]` | Arena pointer descriptor for `ptr(T)` referencing the view element | `ptr` |
 
 I11 finishes dependent spellings after resolving symbolic counts and names, then freezes the descriptors before consumers borrow them. Finalization can occur as part of resolution. Avoid a separate whole-module traversal. Keep inspection spelling and locations intact. Check repeated access after scratch reuse and declaration array growth. Use function-lifetime storage for types synthesized during body emission.
