@@ -16,6 +16,7 @@ The [implementation plan](implementation.md) tracks the Python bootstrap and nat
 | [Native extension architecture](native.md) | Pass boundaries, types, inference, calls, slots and reuse |
 | [External declaration catalogues](bindings.md) | File-local imports, export aliases, shared symbols and explicit linking |
 | [Extending libc coverage](libc-coverage.md) | Header batches, host ABI checks and coverage accounting |
+| [Shared opaque handles](opaque-handles.md) and [binding suggestions](binding-suggestions.md) | Planned type identity rules and Clang-assisted declarations |
 | [Driver, reporting and performance](driver.md) | Output selection, tool invocations, saved artifacts, statistics and benchmarks |
 | [Inputs and named bytes](inputs.md) | Ownership, dependency files, embedding and shared globals |
 | [Type and operand queries](queries.md) | Discovery, local aliases and explicit LLVM substitutions |

@@ -69,6 +69,8 @@ Update maintained sources, the public catalogue reference and any relevant skip 
 
 ## B0 pilot for string.h
 
+See the [suggestion plan](binding-suggestions.md) for proposed declaration generation and independent ABI checks.
+
 Run `make build` first, then `python3 tools/bindings-audit.py`. Use `--clang /path/to/clang` to select another host compiler. The development command writes the C address probes, emitted LLVM and deterministic JSON report in `build/bindings-audit/`. It also prints the report. No build or CI step runs the audit.
 
 The reviewed inventory is the 22 functions in ISO C11 §7.24. Optional Annex K, types, constants, macros and extensions are outside this pilot. Other visible functions can come from transitive includes and appear under `unreviewed`. The report lists other maintained headers separately. Only the reviewed functions contribute to the three coverage counts.
