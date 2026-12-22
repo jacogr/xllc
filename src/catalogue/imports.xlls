@@ -8,53 +8,17 @@
 &include "../lib/file.xlls"
 &include "../lib/buffer.xlls"
 
-; Only installed binding discovery needs the physical executable path.
-&cfg(os = "darwin") &include "executable/darwin.xlls"
-&cfg(os = "linux") &include "executable/linux.xlls"
+&include "../../build/bindings.xlls"
 
-; Look beside the physical bin directory, even when invoked through a symlink.
-define private ptr(i8) @imports.installed() {
-	~path: ptr(i8) = @system.executable()
-	; Failed host discovery must never turn into a relative lookup.
-	&if icmp eq ptr ~path, null { &ret null }
-	&defer @free(~path)
-	~name: %Str
-	~name/data = ~path
-	~name/len = @strlen(~path)
-	%dir = @file.directory(~name)
-	; Only the installed bin layout supplies implicit bindings.
-	&if icmp ult i64 %dir/len, 5 { &ret null }
-	%start = sub i64 %dir/len, 5
-	; A development binary must not discover an unrelated share directory.
-	&if !@str.equal(@str.slice(%dir, %start, %dir/len), &s"/bin/") { &ret null }
-	~root: %Buffer = zeroinitializer
-	&defer @buffer.destroy(&~root)
-	; The prefix is absolute and excludes the final bin component.
-	&if !@buffer.append(&~root, @str.slice(%dir, 0, %start)) { &ret null }
-	; Require the directory to exist before accepting the installed layout.
-	&if !@buffer.append(&~root, &s"/share/xllc/bindings/") { &ret null }
-	; realpath consumes a terminated string and returns caller-owned storage.
-	&if !@buffer.append_byte(&~root, 0) { &ret null }
-	&ret @realpath(~root/data, null)
-}
-
-; Resolve angle imports lazily. Explicit settings always override installation.
+; An unset override selects the immutable inventory. A configured directory is exclusive.
 define private i1 @imports.directory(&ref %Context ~ctx, %Span %site) {
 	; Embedders may supply a slash-terminated directory directly.
 	&if icmp ne i64 ~ctx/imports/directory/len, 0 { &ret true }
 	~path: ptr(i8) = @getenv(&"XLLC_BINDINGS_DIR")
-	~installed: ptr(i8) = null
-	; An empty or relative override must fail without trying another location.
-	&if icmp eq ptr ~path, null {
-		~installed = @imports.installed()
-		~path = ~installed
-	}
-	&defer @free(~installed)
-	~absolute: i1 = false
-	; Host discovery can fail on an uninstalled binary.
-	&if icmp ne ptr ~path, null { ~absolute = icmp eq i8 ~path[0], '/' }
-	; Never look up shipped bindings in the caller's working directory.
-	&if !~absolute {
+	; Only absence allows the builtin provider.
+	&if icmp eq ptr ~path, null { &ret true }
+	; Empty and relative overrides never fall back to embedded bytes.
+	&if icmp ne i8 ~path[0], '/' {
 		&ret @diagnostics.error(&~ctx/diagnostics, %site, &s"missing_bindings_directory", &s"no absolute bindings directory", &s"set XLLC_BINDINGS_DIR to the absolute directory containing shipped bindings")
 	}
 	%len = @strlen(~path)
@@ -70,6 +34,22 @@ define private i1 @imports.directory(&ref %Context ~ctx, %Span %site) {
 		~root/len = add i64 %len, 1
 	}
 	&ret true
+}
+
+; Resolve only a requested key, leaving all other source bytes unparsed.
+define private i1 @imports.builtin(&ref %Context ~ctx, &ref %Registration ~row, &ref %Str ~bytes) {
+	%items: %HeaderBindings = load %Slice, ptr @bindings.inventory
+	~i: i64 = 0
+	; Keys are unique and the immutable table is small.
+	&while icmp ult i64 ~i, %items/len {
+		; Borrow the compacted slice, including a possible zero-length header.
+		&if @str.equal(%items/data[~i]/key, ~row/name) {
+			~bytes = %items/data[~i]/source
+			&ret true
+		}
+		~i = add i64 ~i, 1
+	}
+	&ret @diagnostics.error(&~ctx/diagnostics, ~row/site, &s"unknown_header", &s"unknown header key", &s"select a shipped binding")
 }
 
 ; Attach actionable context to a qualified reference without relocating it.
@@ -469,12 +449,18 @@ define internal i1 @imports.resolve(&ref %Context ~ctx) {
 	~row: ptr(%Registration) = ~ctx/imports/first
 	; Load even unused providers so a broken registration cannot escape inspection.
 	&while icmp ne ptr ~row, null {
+		~bytes: %Str = zeroinitializer
 		; Only shipped keys consult the configured provider directory.
 		&if ~row[]/shipped {
 			; Keep missing configuration located at the requesting directive.
 			&try @imports.directory(&~ctx, ~row[]/site)
+			; Never look in the inventory when a disk override was supplied.
+			&if icmp eq i64 ~ctx/imports/directory/len, 0 {
+				; Diagnose a missing header before resolving any export.
+				&try @imports.builtin(&~ctx, ~row, &~bytes)
+			}
 		}
-		~row[]/provider = @catalogues.discover(&~ctx, ~row)
+		~row[]/provider = @catalogues.discover(&~ctx, ~row, ~bytes)
 		; Provider failures already carry the physical diagnostic.
 		&try icmp ne ptr ~row[]/provider, null
 		~row = ~row[]/next

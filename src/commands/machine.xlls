@@ -5,6 +5,7 @@
 &include "../invocation.xlls"
 &include "../diagnostics/json.xlls"
 &include "../lib/process.xlls"
+&include "../lib/fmt.xlls"
 &include "../lib/json.xlls"
 
 ; Borrow a terminated command argument without including its sentinel.
@@ -13,6 +14,18 @@ define internal %Str @machine.string(ptr %arg) {
 	~value/data = %arg
 	~value/len = @strlen(%arg)
 	&ret ~value
+}
+
+; Identify the compiler that supplied this compacted virtual source.
+define private i1 @machine.builtin(&ref %Json ~out) {
+	~version: %Str = &embed "../../build/version.txt"
+	~text: %Buffer = zeroinitializer
+	&defer @buffer.destroy(&~text)
+	; The generated build component always ends with one LF.
+	&try icmp eq i32 &(@fmt.write1(&~text, &s"0.0.{}", @str.slice(~version, 0, &(sub i64 ~version/len, 1)))), &Fmt::Ok
+	; Keep builtin provenance separate from an ordinary file used by &embed.
+	&try @json.field.string(&~out, &s"provider", &s"embedded")
+	&ret @json.field.string(&~out, &s"compiler_version", @buffer.view(&~text))
 }
 
 ; Encode the entire unsigned fingerprint, including leading zeroes.
@@ -82,6 +95,11 @@ define private i1 @machine.inputs(&ref %Json ~out, &ref %Context ~ctx) {
 		&if ~item/catalogue {
 			; The role belongs to the shared input, not a second snapshot.
 			&try @json.field.boolean(&~out, &s"catalogue", true)
+		}
+		; Only builtin headers carry the compiler's version as their origin.
+		&if ~item/builtin {
+			; Keep disk and ordinary asset reports unchanged.
+			&try @machine.builtin(&~out)
 		}
 		; Only actual embedded uses need the additional flag.
 		&if ~item/embedded {

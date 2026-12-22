@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Embedded bindings and compiler adoption
 
-This is the delivery plan for [the bindings track](https://github.com/jacogr/xllc/issues/435). The [installed catalogue reference](bindings.md) describes the current disk provider. The goal is to move just the executable, import a header and build. LLVM and the target libraries remain external prerequisites.
+This is the delivery plan for [the bindings track](https://github.com/jacogr/xllc/issues/435). The [installed catalogue reference](bindings.md) describes the embedded provider and disk override. The goal is to move just the executable, import a header and build. LLVM and the target libraries remain external prerequisites.
 
 ## Delivery
 

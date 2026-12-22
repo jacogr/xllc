@@ -227,12 +227,17 @@ define internal i1 @include.source(%Inclusion %walk, %Span %site, %Str %director
 	~input: i64
 	; A failed read cannot consume a source ID.
 	&try @include.input(%walk, %site, %directory, %path, &~input)
+	&ret @include.register(%walk, %site, ~input, %kind, &~id)
+}
+
+; Assign one physical or builtin source ID but retain every request edge.
+define internal i1 @include.register(%Inclusion %walk, %Span %site, i64 %input, i32 %kind, &ref i32 ~id) {
 	; A shared snapshot can serve both ordinary source and catalogue traversals.
-	&if %walk/catalogue { %walk/inputs[]/data[~input]/catalogue = true }
-	%status = @sources.register(%walk/files, %walk/inputs, ~input, %site, &~id)
+	&if %walk/catalogue { %walk/inputs[]/data[%input]/catalogue = true }
+	%status = @sources.register(%walk/files, %walk/inputs, %input, %site, &~id)
 	; Line indexing can fail even for an already resident input.
 	&if icmp ne i32 %status, &File::Ok {
-		&ret @include.unreadable(%walk/items, %site, %walk/inputs[]/data[~input]/path)
+		&ret @include.unreadable(%walk/items, %site, %walk/inputs[]/data[%input]/path)
 	}
 	&ret @sources.edge(%walk/files, %site, ~id, %kind)
 }

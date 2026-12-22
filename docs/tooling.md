@@ -307,7 +307,7 @@ When `build/stage-1/xllc.d` is missing, Make rebuilds the full chain. When only 
 
 All three generations include `build/bindings.xlls`. Run `make build/version.txt build/bindings.xlls` before using a separately built compiler to inspect the compiler root. The [generator](../tools/generate_bindings.py) reads the [maintained headers](../bindings) in key order. It selects host guards before trimming comments, blank lines and horizontal margins. Quoted bytes and spacing between tokens are preserved.
 
-Review the selected source under `build/bindings/` and the active omissions by header in `build/bindings.skips`. Edit the maintained headers. Make regenerates missing or changed output, retires removed headers and preserves unchanged file timestamps. The compiler embeds the generated table and bytes. User imports still use the [disk provider](bindings.md#installation-and-lookup).
+Review the selected source under `build/bindings/` and the active omissions by header in `build/bindings.skips`. Edit the maintained headers. Make regenerates missing or changed output, retires removed headers and preserves unchanged file timestamps. The compiler embeds the generated table and bytes. Native angle imports read these bytes on demand. A [disk override](bindings.md#installation-and-lookup) replaces the entire inventory. In inspection output, `builtin/stdlib.xlls` identifies the compacted source inside that compiler. Use the matching build’s `build/bindings/stdlib.xlls` for byte offsets.
 
 Run `make test TEST=binding_inventory` to check both host selections, quoting, addition, rename, edits, removal and unchanged timestamps. Run `make test TEST=native_header_inventory` to compare each compiled key and payload against the generated files in both stages.
 
