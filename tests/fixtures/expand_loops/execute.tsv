@@ -1,0 +1,7 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# source	exit
+tests/run/control.xlls	42
+tests/run/try.xlls	42
+tests/native/shared_failure.xlls	42
+tests/native/loops.xlls	42
