@@ -214,7 +214,7 @@ def probe(clang, *, types=None):
 	return metadata, visible, addresses, ir
 
 
-def binding(path):
+def binding(path, *, declarations=None):
 	"""Read active declarations with xllc and retain original skip comments and exports."""
 	xllc = ROOT / "build/xllc"
 	doc = json.loads(subprocess.check_output([xllc, "inspect", path, "--json"]))
@@ -244,6 +244,12 @@ def binding(path):
 			skips[match[1]] = match[2]
 	names = {item["name"] for item in doc["declarations"] if item["kind"] == "function"
 		and not item["definition"] and item["linkage"] == "external"}
+	if declarations is not None:
+		# Compare the active source spelling before offering annotation changes.
+		for item in doc["declarations"]:
+			# Inspect ranges are byte offsets in the standalone header.
+			if item["name"] in names:
+				declarations[item["name"]] = source[slice(*item["range"])].decode()
 	renamed = {name.decode(): alias[1:].decode() for alias, name in exports.items()}
 	public = {renamed.get(name, name[1:]): name for name in names}
 	if len(renamed) != len(exports) or not renamed.keys() <= names or len(public) != len(names):
@@ -281,10 +287,153 @@ def linker_name(symbol):
 	return "_" + name if sys.platform == "darwin" else name
 
 
-def audit(clang, path):
+def render_type(node, reasons, *, parameter=False, pointee=False):
+	"""Return a source spelling and its predicted LLVM type, keeping const on the accessed slot."""
+	readonly = False
+	while node.get("kind") in ("ElaboratedType", "ParenType", "TypedefType", "QualType"):
+		# Only qualifiers between two pointer nodes describe the intervening slot.
+		if node["kind"] == "QualType":
+			# Top-level by-value const has no effect on access through the argument.
+			readonly |= "const" in node["qualifiers"] and not parameter
+		if "review" in node:
+			# Preserve unsupported restrictions even when a partial spelling is available.
+			reasons.append(f'{node["spelling"]}: {node["review"]}')
+		node = node.get("inner", {})
+	kind = node.get("kind")
+	if "review" in node:
+		# Unknown layouts and missing widths cannot become ordinary integer arguments.
+		reasons.append(node["review"])
+	if kind == "PointerType" and "inner" in node:
+		# Untyped storage and opaque callback addresses have no XLLC element type.
+		element, _ = render_type(node["inner"], reasons, pointee=True)
+		if element is None:
+			# An unsupported pointee might hide further access restrictions.
+			return None, None
+		source, lowered = (f"ptr({element})" if element else "ptr"), "ptr"
+	elif pointee and kind in ("RecordType", "FunctionProtoType"):
+		# Retain the complete tree in JSON pending handle and callback review.
+		reasons.append("opaque callback" if kind == "FunctionProtoType" else "opaque record")
+		source, lowered = "", None
+	elif kind == "BuiltinType" and node["spelling"] == "void" and not parameter:
+		# Only a result can use literal void. A void pointee contributes no element.
+		source, lowered = ("" if pointee else "void"), "void"
+	elif kind == "BuiltinType" and "signed" in node and node.get("bits"):
+		# Signedness remains in the evidence even though LLVM integers are signless.
+		source = lowered = f'i{node["bits"]}'
+	else:
+		# Do not invent a declaration for incomplete or unsupported values.
+		reasons.append("unrepresentable type: " + (node.get("spelling") or "unknown"))
+		return None, None
+	if readonly and pointee:
+		# Qualify exactly this element, including an otherwise untyped void slot.
+		source = ("&const " + source).rstrip()
+	return source, lowered
+
+
+def candidate(symbol, tree, reasons):
+	"""Render one declaration and a prediction, without asserting ABI verification."""
+	if tree.get("kind") != "FunctionProtoType" or "result" not in tree:
+		# A missing or ambiguous probe is never a zero-argument prototype.
+		reasons.append(tree.get("review", "missing function prototype"))
+		return None, None
+	if "review" in tree:
+		# Calling convention changes cannot be inferred from argument types.
+		reasons.append(tree["review"])
+	result, lowered = render_type(tree["result"], reasons)
+	params = [render_type(arg, reasons, parameter=True) for arg in tree["parameters"]]
+	if not result or any(not source for source, _ in params):
+		# Partial signatures belong only in the evidence.
+		return None, None
+	if tree["variadic"]:
+		# Keep the marker after every fixed parameter in both signatures.
+		params.append(("...", "..."))
+	args = ", ".join(source for source, _ in params)
+	abi = ", ".join(value for _, value in params)
+	return f"declare {result} {symbol}({args})", f"{lowered}({abi})"
+
+
+def suggestions(report, types, addresses, expected, declarations):
+	"""Classify reviewed names without changing the audit's shipped coverage counts."""
+	rows = {}
+	for name in REVIEWED:
+		# Preserve evidence even when a deliberate omission prevents a draft.
+		bound = report["bound"].get(name)
+		symbol = bound["binding_symbol"] if bound else "@" + name
+		target = addresses.get(name)
+		reasons = []
+		row = rows[name] = dict(clang_symbol=target, clang_signature=expected.get(target),
+			type=types[name], verification="unverified", declaration=None, predicted_signature=None,
+			current=declarations.get(symbol), reasons=reasons)
+		if name in report["skipped"] or name in report["conflicts"]:
+			# A conflict still fails the original audit. Never suggest replacing a skip.
+			row["category"] = "skipped"
+			if name in report["conflicts"]:
+				# Keep contradictions visible in the text output as well as the exit status.
+				reasons.append("binding conflicts with skip")
+			reasons.append(report["skipped"].get(name) or report["conflicts"][name])
+			continue
+		draft, predicted = candidate(symbol, types[name], reasons)
+		row.update(declaration=draft, predicted_signature=predicted)
+		if not target or not expected.get(target):
+			# Missing Clang evidence cannot establish comparability.
+			reasons.append("missing simple Clang signature")
+		elif linker_name(target) != linker_name(symbol):
+			# Redirects require a separate platform and export decision.
+			reasons.append("physical symbol differs")
+		elif predicted != expected[target]:
+			# This comparison can reject a draft but cannot verify the assembled result.
+			reasons.append("predicted signature differs from Clang")
+		if name in ("memchr", "strchr", "strpbrk", "strrchr", "strstr"):
+			# These functions can expose a writable alias into read-only input.
+			reasons.append("result may alias protected input")
+		if bound and bound["status"] != "verified":
+			# Never present a disputed binding as an annotation-only improvement.
+			reasons.append("existing binding is not verified")
+		if bound and draft and not reasons:
+			# Only propose enriching bare pointers. Preserve stronger hand-written contracts.
+			current = "".join(row["current"].split())
+			if current == "".join(draft.split()):
+				# Matching annotations need no replacement.
+				row["category"] = "unchanged"
+				continue
+			plain = predicted.replace("(", f" {symbol}(", 1)
+			plain = "declare " + plain
+			if current != "".join(plain.split()):
+				# Existing modes, aliases or other source annotations need human comparison.
+				reasons.append("preserve existing source annotations")
+		row["reasons"] = list(dict.fromkeys(reasons))
+		row["category"] = "review" if reasons else ("annotation" if bound else "missing")
+	return rows
+
+
+def review_text(report):
+	"""Print only eligible declarations as code, with omissions explained in comments."""
+	lines = ["; string.h review draft, unverified on " + report["host"]["target"]]
+	for category, title in (("missing", "Missing declarations"), ("annotation", "Existing annotation improvements"),
+			("review", "Needs review"), ("skipped", "Explicit skips"), ("unchanged", "Already annotated")):
+		# Keep sections stable even when a selected binding has no entries in one group.
+		lines.extend(["", "; " + title])
+		for name in REVIEWED:
+			# Render in inventory order, independent of SDK declaration order.
+			row = report["suggestions"][name]
+			if row["category"] != category:
+				continue
+			if category in ("missing", "annotation"):
+				# Unresolved drafts are available only in the JSON evidence.
+				lines.append(row["declaration"])
+			else:
+				lines.append(f"; {name} " + ", ".join(row["reasons"]))
+	for name, reason in sorted(report["stale_skips"].items()):
+		# A stale skip outside the reviewed inventory also fails the default audit.
+		lines.append(f"; stale skip {name} {reason}")
+	return "\n".join(line.rstrip() for line in lines) + "\n"
+
+
+def audit(clang, path, *, suggest=False):
 	"""Partition reviewed names first, then verify only comparable bound entries."""
-	host, visible, addresses, native = probe(clang)
-	public, skips, ir = binding(path)
+	types, declarations = ({}, {}) if suggest else (None, None)
+	host, visible, addresses, native = probe(clang, types=types)
+	public, skips, ir = binding(path, declarations=declarations)
 	expected, actual = signatures(native), signatures(ir)
 	bound, skipped, missing = {}, {}, []
 	stale = {name: skips[name] for name in skips.keys() - visible - set(REVIEWED)}
@@ -311,12 +460,16 @@ def audit(clang, path):
 			# Unimplemented work remains missing.
 			missing.append(name)
 	inventory = runpy.run_path(str(ROOT / "tools/bindings.py"))["inventory"]
-	return dict(header="string.h", scope="ISO C11 7.24 functions", host=host, bound=bound,
+	report = dict(header="string.h", scope="ISO C11 7.24 functions", host=host, bound=bound,
 		unreviewed_headers=sorted(set(inventory(ROOT / "bindings")) - {"string.h"}),
 		skipped=skipped, missing=missing, stale_skips=stale, conflicts=conflicts,
 		unreviewed=sorted((visible | public.keys() | skips.keys()) - set(REVIEWED) - set(stale)),
 		counts=dict(reviewed=len(REVIEWED), bound=len(bound), skipped=len(skipped), missing=len(missing),
 			verified=sum(row["status"] == "verified" for row in bound.values())))
+	if suggest:
+		# Reports on proposed declarations are independent of the bound verification count.
+		report["suggestions"] = suggestions(report, types, addresses, expected, declarations)
+	return report
 
 
 def main():
@@ -324,12 +477,14 @@ def main():
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument("--binding", type=Path, default=ROOT / "bindings/string.xlls")
 	parser.add_argument("--clang", default="clang")
+	parser.add_argument("--suggest", action="store_true", help="print a review draft for string.h")
+	parser.add_argument("--json", action="store_true", help="print JSON evidence instead of the review draft")
 	args = parser.parse_args()
 	WORK.mkdir(parents=True, exist_ok=True)
-	report = audit(args.clang, args.binding)
+	report = audit(args.clang, args.binding, suggest=args.suggest)
 	output = json.dumps(report, indent=2, sort_keys=True) + "\n"
-	(WORK / "report.json").write_text(output)
-	print(output, end="")
+	(WORK / ("suggestions.json" if args.suggest else "report.json")).write_text(output)
+	print(review_text(report) if args.suggest and not args.json else output, end="")
 	return bool(report["stale_skips"] or report["conflicts"] or report["counts"]["verified"] != len(report["bound"]))
 
 

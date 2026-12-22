@@ -5,18 +5,21 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Clang-assisted binding suggestions
 
-This [planned extension](https://github.com/jacogr/xllc/issues/482) builds on the [string.h audit pilot](libc-coverage.md#b0-pilot-for-stringh). The maintained `.xlls` files remain authoritative. Suggestions are a development tool outside compiler startup, ordinary builds and CI defaults.
+This [development tool](https://github.com/jacogr/xllc/issues/482) builds on the [string.h audit pilot](libc-coverage.md#b0-pilot-for-stringh). The maintained `.xlls` files remain authoritative. The audit runs separately from compiler startup, ordinary builds and CI.
 
-[S1](https://github.com/jacogr/xllc/pull/496) delivered recursive Clang type recovery. The commands below remain planned. Examples use the [Y9 spelling](callable-plan.md#y9-read-only-access). Keep callback types in the audit evidence until FP4 enables the S5 structural checks.
+[S1](https://github.com/jacogr/xllc/pull/496) delivered recursive Clang type recovery. Examples use the [Y9 spelling](callable-plan.md#y9-read-only-access). Keep callback types in the audit evidence until FP4 enables the S5 structural checks.
 
-## Proposed interface
+## Review a draft
 
 ```sh
+make build
 python3 tools/bindings-audit.py --suggest
 python3 tools/bindings-audit.py --suggest --json
 ```
 
-Start with the existing header and Clang selection. Preserve the audit's normal output without the flag. Produce a deterministic review draft on stdout. Separate missing declarations from possible improvements to existing annotations. Respect active skip comments. Never overwrite bindings or silently strengthen a shipped signature.
+Run from the repository root. Use `--clang /path/to/clang` or `--binding path/to/string.xlls` to change the host compiler or the standalone pilot binding. With no `--suggest`, the audit continues to print its usual JSON and write `build/bindings-audit/report.json`.
+
+Both suggestion commands save `build/bindings-audit/suggestions.json`. The text draft groups missing declarations separately from possible annotation changes to existing declarations. Comments explain withheld candidates and list active skips. Compare the sections separately to avoid declaring a symbol twice. Neither command changes maintained bindings.
 
 For example, the existing `strlen` could gain an annotation while `memmove` could be added.
 
@@ -28,7 +31,9 @@ declare i64 @strlen(ptr(&const i8))
 declare ptr @memmove(ptr, ptr(&const), i64)
 ```
 
-Keep unresolved proposals out of the copyable declaration list. Include an explanation for every omission. JSON should expose the header, public name, active physical symbol, target profile, C type tree, proposed spelling, lowered signature, verification status and review reasons. Keep callback signatures and nullability evidence available even when the proposed type is plain `ptr`.
+The JSON adds `suggestions` keyed by public name. Each row records the recursive C `type`, `clang_symbol`, `clang_signature`, `current` source, proposed `declaration`, `predicted_signature`, `verification`, `category` and `reasons`. The shared `host` gives the target and SDK or libc profile. Only `missing` and `annotation` rows appear as declarations in text. The other categories are `review`, `skipped` and `unchanged`. A review row can retain a partial spelling, including a plain pointer for a callback whose signature is retained in the tree. Preserve available nullability evidence during review.
+
+All proposals remain **unverified** until independent assembly and platform checks. The `counts.verified` field and exit status still refer to the original binding audit. A successful command leaves ownership, buffer relationships, access restrictions, aliases and lifetime decisions to the reviewer. For example, `strchr` may return a writable alias into protected input, and some profiles expose `restrict` on `memcpy`. Review the selected headers before adopting a declaration.
 
 ## Recover source types
 
