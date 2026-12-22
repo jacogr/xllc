@@ -154,14 +154,20 @@ define private i1 @catalogue.header(%Str %key, &ref %Buffer ~path) {
 }
 
 ; Select the requested path, then share a private interface per physical root.
-; Supply a slash-terminated binding directory for shipped keys.
-define private ptr(%Catalogue) @catalogues.open(&ref %Context ~ctx, &ref %Catalogues ~cache, %Span %site, i1 %shipped, %Str %name, %Str %directory, i1 %compose) {
+; A composed header without a disk directory borrows the selected inventory bytes.
+define private ptr(%Catalogue) @catalogues.open(&ref %Context ~ctx, &ref %Catalogues ~cache, %Span %site, i1 %shipped, %Str %name, %Str %directory, i1 %compose, %Str %bytes) {
 	~base: %Str = %directory
 	~path: %Str = %name
 	~header: %Buffer = zeroinitializer
 	&defer @buffer.destroy(&~header)
+	%builtin = and i1 %shipped, &(and i1 %compose, &(icmp eq i64 %directory/len, 0))
 	; Header keys never fall back to user files.
 	&if %shipped {
+		; Virtual paths cannot collide with absolute canonical disk names.
+		&if %builtin {
+			; Keep the actual compacted source extension for diagnostic ranges.
+			&if !@buffer.append(&~header, &s"builtin/") { &ret null }
+		}
 		; Reject malformed keys at the requesting site.
 		&if !@catalogue.header(%name, &~header) {
 			@diagnostics.error(&~ctx/diagnostics, %site, &s"unknown_header", &s"unknown header key", &s"select a shipped binding")
@@ -192,8 +198,17 @@ define private ptr(%Catalogue) @catalogues.open(&ref %Context ~ctx, &ref %Catalo
 		~walk/parts = &~ctx/fragments
 	}
 	~root: i32
-	; Resolve aliases and record import origins even when the interface is cached.
-	&if !@include.source(~walk, %site, ~base, ~path, &SourceEdge::Import, &~root) { &ret null }
+	; Register the same source and edge metadata for both providers.
+	&if %builtin {
+		~input: i64
+		; Cache the borrowed bytes without file access or dependency requests.
+		&if icmp ne i32 &(@inputs.snapshot(&~ctx/inputs, ~path, %site, true, %bytes, &~input)), &File::Ok { &ret null }
+		; Repeated requests preserve their own sites on the original source.
+		&if !@include.register(~walk, %site, ~input, &SourceEdge::Import, &~root) { &ret null }
+	} &else {
+		; Disk aliases and quoted paths keep their ordinary dependency tracking.
+		&if !@include.source(~walk, %site, ~base, ~path, &SourceEdge::Import, &~root) { &ret null }
+	}
 	~cat: ptr(%Catalogue) = ~cache/first
 	; Header keys and relative paths can name the same source.
 	&while icmp ne ptr ~cat, null {
@@ -253,10 +268,10 @@ define private ptr(%Catalogue) @catalogues.open(&ref %Context ~ctx, &ref %Catalo
 
 ; Standalone binding probes can request a private snapshot after module freeze.
 define internal ptr(%Catalogue) @catalogues.load(&ref %Context ~ctx, &ref %Catalogues ~cache, %Span %site, i1 %shipped, %Str %name, %Str %directory) {
-	&ret @catalogues.open(&~ctx, &~cache, %site, %shipped, %name, %directory, false)
+	&ret @catalogues.open(&~ctx, &~cache, %site, %shipped, %name, %directory, false, zeroinitializer)
 }
 
 ; Both shipped and quoted imports participate in the same source graph.
-define internal ptr(%Catalogue) @catalogues.discover(&ref %Context ~ctx, &ref %Registration ~row) {
-	&ret @catalogues.open(&~ctx, &~ctx/imports/cache, ~row/site, ~row/shipped, ~row/name, ~ctx/imports/directory, true)
+define internal ptr(%Catalogue) @catalogues.discover(&ref %Context ~ctx, &ref %Registration ~row, %Str %bytes) {
+	&ret @catalogues.open(&~ctx, &~ctx/imports/cache, ~row/site, ~row/shipped, ~row/name, ~ctx/imports/directory, true, %bytes)
 }

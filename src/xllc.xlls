@@ -7,7 +7,6 @@
 &include "context.xlls"
 &include "commands/sidecar.xlls"
 &include "stats.xlls"
-&include "../build/bindings.xlls"
 
 ; Render once after the command timer stops and attempt both destinations independently.
 define private i1 @reports.write(&ref %Context ~ctx, i1 %success) {

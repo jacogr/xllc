@@ -37,7 +37,7 @@ Use the same root for all commands, tests and generations. Keep the platform imp
 
 ```llvm
 %Input = &type {
-    path: %Str, bytes: %Str, site: %Span, source: i64, embedded: i1, catalogue: i1
+    path: %Str, bytes: %Str, site: %Span, source: i64, embedded: i1, catalogue: i1, builtin: i1
 }
 %Inputs = &type {
     requests: %Requests, embeds: %Embeds, data: ptr(%Input), len: i64, cap: i64, paths: %Index
@@ -92,6 +92,8 @@ GNU Make words escape spaces and hashes with a backslash and double dollar signs
 Python reuses its existing ordered include walk. The optional sidecar adds no language features or commands. The [development build](tooling.md#source-bootstrap) writes `build/stage-1/xllc.d` with Python and `build/stage-2/xllc.d` with the first executable. The final compilation repeats the native input graph and depends on the stage-2 executable. Make reads these rules only when the saved settings match. An absent rule forces its generation and all later stages to rebuild. The selected root, translators and available build executables remain explicit prerequisites. The independent clean bootstrap and reproduction checks still work without depfiles.
 
 Stage depfiles only for successful full builds. Protect existing output on failure. Two independent renames cannot commit atomically together. Stage both first, retain the previous dependency file for rollback and publish the primary output last. If rollback fails invalidate the sidecar and force regeneration. Reject colliding output and sidecar paths.
+
+Native angle imports normally borrow compacted bytes from the compiler. Each requested header has a stable virtual name such as `builtin/sys/wait.xlls`, an independent source ID and ranges into the compacted bytes. The report includes the byte count, hash, `catalogue: true`, `provider: "embedded"` and `compiler_version`. Consumer depfiles omit virtual paths. The `embedded` input flag remains specific to ordinary `&embed` assets.
 
 Native [imports](bindings.md#discovery-and-lowering) add every on-disk catalogue and transitive declaration fragment to the hashed inputs and Make prerequisites, even if the module uses none of its exports. A file shared with an ordinary include keeps its first inclusion site and source index. The report marks the shared snapshot with `catalogue: true`. Header keys and quoted paths share a source ID and declaration index when they select the same physical root. Distinct catalogue roots have independent traversal state and declaration indexes.
 

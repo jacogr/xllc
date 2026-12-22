@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Native xllc archives
 
-Extract the archive for your host and keep the `bin` and `share` directories together in the extracted prefix. Run `bin/xllc --version` there. The compiler finds the bundled libc bindings relative to its executable. Leave `XLLC_BINDINGS_DIR` unset to use them.
+Extract the archive for your host and run `bin/xllc --version`. You can move the executable by itself. Leave `XLLC_BINDINGS_DIR` unset to use the embedded libc bindings. The included `share/xllc/bindings` tree is available as an explicit absolute override.
 
 ## Host requirements
 

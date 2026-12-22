@@ -80,8 +80,11 @@ define private i1 @depfile.render(&ref %Inputs ~inputs, &ref %LinkFiles ~files, 
 		; Front-end inputs precede path-only dependencies on the link command.
 		&if icmp ult i64 ~i, ~inputs/len {
 			%root = icmp eq i64 &(or i64 ~i, ~j), 0
-			; Each canonical path occurs once, independent of repeated source visits.
-			&try @depfile.add(&~rule, &~fallback, ~inputs/data[~i]/path, %root)
+			; Virtual inputs occupy report IDs but have no filesystem prerequisite.
+			&if !~inputs/data[~i]/builtin {
+				; Keep disk request ordering independent of skipped builtins.
+				&try @depfile.add(&~rule, &~fallback, ~inputs/data[~i]/path, %root)
+			}
 		} &else {
 			; Translate the shared dependency position into a link path index.
 			%path = ~files/data[&(sub i64 ~i, ~inputs/len)]

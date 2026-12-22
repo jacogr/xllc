@@ -85,9 +85,10 @@ From the repository root, build the compiler and add it to your current shell.
 ```sh
 make build
 export PATH="$PWD/build:$PATH"
-export XLLC_BINDINGS_DIR="$PWD/bindings"
 xllc --version
 ```
+
+The compiler carries its [libc bindings](docs/bindings.md#installation-and-lookup). Leave `XLLC_BINDINGS_DIR` unset for normal use.
 
 xllc is [self-hosting](docs/bootstrap.md). Python builds `build/stage-1/xllc`, which compiles the same sources into `build/stage-2/xllc`. That compiler builds the final `build/xllc`. Run `make verify` to compare the last two bitcode files. You can start from a clean Git checkout without a previous compiler binary.
 

@@ -1705,14 +1705,15 @@ def native_imports():
 		if b"prefix ptr @strlen" not in result.stdout or ordinary.encode() not in result.stdout:
 			# Header references change while quoted and dotted native spellings survive.
 			sys.exit(f"native_imports: unexpected expansion {result}")
-		for environment in (env, dict(env, XLLC_BINDINGS_DIR="relative")):
-			# Missing and cwd-relative provider roots both need a located correction.
+		for environment in (dict(env, XLLC_BINDINGS_DIR=""), dict(env, XLLC_BINDINGS_DIR="relative")):
+			# Empty and cwd-relative overrides both need a located correction.
 			error = inspect_file(1, environment)["diagnostics"][0]
 			if error["code"] != "missing_bindings_directory" or "XLLC_BINDINGS_DIR" not in error["help"]:
 				# The remedy must identify the development configuration.
 				sys.exit(f"native_imports: provider configuration {error}")
 		child.write_text(ordinary + '&import "user api.xlls" as local\n@p = constant ptr local::@free\n')
 		inspect_file(0, env)
+		inspect_file(0, dict(env, XLLC_BINDINGS_DIR="relative"))
 		for text, code, token in (
 			('&import <stdlib.h> libc', "invalid_import", "&import <stdlib.h> libc"),
 			('&import <stdlib.h> as bad.name', "invalid_import", "&import <stdlib.h> as bad.name"),
@@ -1783,6 +1784,9 @@ def native_provider():
 		directory = str(headers) + "/"
 		target = f"stdlib.h v1 {sys.platform}64".encode()
 
+		# Both probes now compile the real loader with its generated static inventory.
+		generated = [str((build / path).resolve()) for path in runpy.run_path("tools/bindings.py")["inventory"]().values()]
+
 		def compile_probe(kind):
 			"""Check compiler-build inputs before linking each optimized test binary."""
 			bc = work / (kind + ".bc")
@@ -1799,7 +1803,7 @@ def native_provider():
 			# binding must remain an opaque asset, never a compiled catalogue.
 			catalogues = [item["path"] for item in items if item.get("catalogue")
 				and ("source" not in item or item.get("embedded") or not item["path"].endswith(".xlls"))]
-			if (assets != expected or payloads != expected or catalogues
+			if (assets != generated + expected or payloads != expected or catalogues
 					or (str(leaf).replace(" ", "\\ ") in deps.read_text()) != bool(expected)):
 				# The bundle is an opaque asset during compilation, parsed only at lookup.
 				sys.exit(f"native_provider: unexpected build inventory {assets} {payloads} {catalogues} {deps.read_text()}")
@@ -2025,6 +2029,87 @@ def native_package():
 		check_package_set(work, root, tools, info)
 
 
+def fingerprint(data):
+	"""Compute FNV-1a over the original binary contents, including zero bytes."""
+	value = 14695981039346656037
+	for byte in data:
+		# Wrap at the same width as the native unsigned multiply.
+		value = ((value ^ byte) * 1099511628211) & ((1 << 64) - 1)
+	return f"{value:016x}"
+
+
+def native_embedded_bindings():
+	"""Check lazy loading, compacted origins and source-only dependencies."""
+	driver = (build / "xllc").resolve()
+	env = os.environ.copy()
+	env.pop("XLLC_BINDINGS_DIR", None)
+	override = Path("bindings").resolve()
+	version = subprocess.check_output([driver, "--version"], env=env, text=True).split()[1]
+	with tempfile.TemporaryDirectory(dir=build) as folder:
+		work = Path(folder).resolve()
+		main = work / "main.xlls"
+		quoted = work / "builtin/stdlib.xlls"
+		quoted.parent.mkdir()
+		quoted.write_text("declare void @local()\n")
+		main.write_text('&import <stdlib.h> { @malloc }\n&import <sys/wait.h> as unused\n'
+			'&import <stdlib.h> as mem\n&import "builtin/stdlib.xlls" { @local }\n'
+			'@release = global ptr mem::@free\n')
+		doc = report(subprocess.run([driver, "inspect", main, "--json"], env=env, capture_output=True, timeout=15), 0)
+		virtual = ["builtin/stdlib.xlls", "builtin/sys/wait.xlls"]
+		if (doc["sources"] != [str(main), *virtual, str(quoted)] or
+				[row["provider_source"] for row in doc["imports"]] != [1, 2, 1, 3]):
+			# One cache entry can serve multiple directives without hiding a disk namesake.
+			sys.exit(f"native_embedded_bindings: unexpected source graph {doc}")
+		functions = [row for row in doc["declarations"] if row["kind"] == "function"]
+		if sorted(row["name"] for row in functions) != ["@free", "@local", "@malloc"]:
+			# Explicit imports activate unused declarations, idle namespaces do not.
+			sys.exit(f"native_embedded_bindings: wrong activation {functions}")
+		for row in functions:
+			# The original physical name must be selectable from the compacted source.
+			data = quoted if row["source"] == 3 else build / "bindings/stdlib.xlls"
+			if selected(data.read_bytes(), row, "name_range") != row["name"]:
+				# Virtual ranges must index the selected file without a header prefix.
+				sys.exit(f"native_embedded_bindings: misplaced declaration {row}")
+
+		for disk in (False, True):
+			# Rebuild the same consumer with each provider and compare input inventories.
+			settings = dict(env, XLLC_BINDINGS_DIR=str(override)) if disk else env
+			subprocess.run([driver, "build", main, "-o", "main.bc", "--depfile", "main.d", "--report", "main.json"],
+				cwd=work, env=settings, check=True, timeout=30)
+			items = json.loads((work / "main.json").read_bytes())["inputs"]
+			paths = [override / "stdlib.xlls", override / "sys/wait.xlls"] if disk else []
+			expected = [str(path).replace(" ", "\\ ") for path in [main, *paths, quoted]]
+			rule = "main.bc: " + " ".join(expected) + "\n" + "".join(path + ":\n" for path in expected[1:])
+			if (work / "main.d").read_text() != rule:
+				# Check both prerequisites and fallback targets, including the later quoted file.
+				sys.exit(f"native_embedded_bindings: wrong depfile {(work / 'main.d').read_text()}")
+			names = [str(main), *(list(map(str, paths)) if disk else virtual), str(quoted)]
+			if [item["path"] for item in items] != names:
+				# Quoted sources retain their absolute spelling under both providers.
+				sys.exit(f"native_embedded_bindings: wrong provider {items}")
+			for item in items:
+				# Disk catalogue and ordinary source inputs retain their original semantics.
+				if item["path"] not in virtual:
+					if "provider" in item or "compiler_version" in item:
+						# Compiler version metadata describes only borrowed inputs.
+						sys.exit(f"native_embedded_bindings: builtin provenance on disk {item}")
+					continue
+				raw = (build / "bindings" / item["path"].split("/", 1)[1]).read_bytes()
+				if (item["provider"] != "embedded" or item["compiler_version"] != version or
+						not item["catalogue"] or item["hash"] != fingerprint(raw) or item["bytes"] != len(raw)):
+					# Hash the exact compacted bytes used by this compiler.
+					sys.exit(f"native_embedded_bindings: wrong provenance {item}")
+
+		for request, code in (("<unknown.h> as unused", "unknown_header"),
+				("<stdlib.h> as libc\n@p = global ptr libc::@missing", "missing_import_export")):
+			# A missing provider and a missing export require distinct diagnostics.
+			main.write_text("&import " + request + "\n")
+			error = report(subprocess.run([driver, "inspect", main, "--json"], env=env, capture_output=True, timeout=15), 1)
+			if error["diagnostics"][0]["code"] != code:
+				# Reject a generic parse error at the import site.
+				sys.exit(f"native_embedded_bindings: expected {code}, got {error}")
+
+
 def native_installed_bindings():
 	"""Relocate a staged compiler and link a consumer outside the source tree."""
 	env = dict(os.environ)
@@ -2046,7 +2131,8 @@ def native_installed_bindings():
 			# Installation preserves nested directories and excludes test inputs.
 			sys.exit(f"unexpected installed bindings: {files}")
 		driver = work / "compiler"
-		driver.symlink_to(prefix / "bin/xllc")
+		# Only the executable travels to the consumer location.
+		shutil.copy2(prefix / "bin/xllc", driver)
 		cwd = work / "unrelated"
 		cwd.mkdir()
 		source = work / "consumer.xlls"
@@ -2062,9 +2148,8 @@ def native_installed_bindings():
 				env={**env, **settings}, capture_output=True, timeout=15), status)
 
 		doc = inspect_binding(0)
-		if {Path(p) for p in doc["sources"]} != {source, headers / "stdlib.xlls", headers / "string.xlls",
-				headers / "stdio.xlls"}:
-			# A relocated binary must select its own bindings and only the active scanner.
+		if doc["sources"] != [str(source), "builtin/stdlib.xlls", "builtin/string.xlls", "builtin/stdio.xlls"]:
+			# A lone executable resolves only its requested builtins.
 			sys.exit(f"unexpected installed sources: {doc['sources']}")
 		app = work / "consumer"
 		subprocess.run([driver, "build", source, "--emit=exe", "-o", app], cwd=cwd, env=env, check=True, timeout=30)
@@ -2085,11 +2170,11 @@ def native_installed_bindings():
 		if error["code"] != "unreadable_source" or error["data"]["path"] != str(empty / "stdlib.xlls"):
 			# Report the exact absolute directory selected by the caller.
 			sys.exit(f"unexpected override fallback: {error}")
-		# A cwd copy cannot rescue a missing installed binding.
+		# A cwd copy cannot rescue a missing file in an explicit disk provider.
 		shutil.copytree(headers, cwd / "bindings")
 		leaf = headers / "stdlib.xlls"
 		leaf.rename(cwd / "stdlib.xlls")
-		error = inspect_binding(1)["diagnostics"][0]
+		error = inspect_binding(1, XLLC_BINDINGS_DIR=str(headers))["diagnostics"][0]
 		if (error["code"] != "unreadable_source" or error["data"]["path"] != str(leaf)
 				or error["location"]["line"] != 1):
 			# Missing shipped files must identify the actual path and requesting directive.
@@ -2112,6 +2197,9 @@ def native_c_bindings():
 		# Compare the active physical declarations, including typed pointers and attributes.
 		expected = {"declare ptr @malloc(i64)", "declare void @exit(i32)", "declare i32 @printf(ptr, ...)",
 			"declare i32 @sscanf(ptr, ptr, ...)" if host == "darwin" else "declare i32 @__isoc99_sscanf(ptr, ptr, ...)"}
+		if host == "darwin":
+			# Retain the C9 dyld surface after retiring executable-relative lookup.
+			expected.add("declare i32 @_NSGetExecutablePath(ptr, ptr(i32))")
 		for source in Path("src").rglob("*.xlls"):
 			# The compiler still keeps its platform declarations in separate files.
 			if source.stem != other:
@@ -2158,6 +2246,12 @@ def native_c_bindings():
 				# Missing or misplaced functions indicate a provider or alias mismatch.
 				sys.exit(f"native_c_bindings: wrong host declarations {actual.items() ^ origins.items()}")
 			subprocess.run([driver, "build", all_headers, "-o", work / "all.bc"], env=env, check=True, timeout=30)
+			embedded = env.copy()
+			embedded.pop("XLLC_BINDINGS_DIR")
+			subprocess.run([driver, "build", all_headers, "-o", work / "embedded.bc"], env=embedded, check=True, timeout=30)
+			if (work / "embedded.bc").read_bytes() != (work / "all.bc").read_bytes():
+				# Every physical function must lower identically with either provider.
+				sys.exit("native_c_bindings: embedded and disk function inventories differ")
 			invalid = work / "bad.name.xlls"
 			invalid.touch()
 			try:
@@ -2181,6 +2275,10 @@ def native_c_bindings():
 			bitcode = work / "probe.bc"
 			app = work / "probe"
 			subprocess.run([driver, "build", probe, "-o", bitcode], env=env, check=True, timeout=30)
+			subprocess.run([driver, "build", probe, "-o", work / "builtin.bc"], env=embedded, check=True, timeout=30)
+			if bitcode.read_bytes() != (work / "builtin.bc").read_bytes():
+				# Compare the active aliases, layouts and constants before linking.
+				sys.exit("native_c_bindings: embedded and disk consumer bitcode differs")
 			# Link every physical reference, including the ones the runtime probe does not call.
 			subprocess.run([*link, bitcode, work / "all.bc", "-o", app], check=True, timeout=30)
 			result = subprocess.run([app], capture_output=True, timeout=10)
@@ -11025,14 +11123,6 @@ def native_machine_report():
 	"""Check report structure independently of stdout, clocks and tool speed."""
 	driver = (build / "xllc").resolve()
 
-	def fingerprint(data):
-		"""Compute FNV-1a over the original binary contents, including zero bytes."""
-		value = 14695981039346656037
-		for byte in data:
-			# Wrap at the same width as the native unsigned multiply.
-			value = ((value ^ byte) * 1099511628211) & ((1 << 64) - 1)
-		return f"{value:016x}"
-
 	with tempfile.TemporaryDirectory(dir=build, prefix="report ") as folder:
 		root = Path(folder).resolve()
 		source = root / "main.xlls"
@@ -11469,7 +11559,7 @@ def main():
 		generic_reserve, bootstrap_fallible, bootstrap_defer, generic_locals, generic_receivers, generic_storage, erased_errors, generic_collections,
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
-			constants, constants_errors, native_cli, native_c_bindings, native_installed_bindings, native_package, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_standalone, native_check, native_depfile, bootstrap_embed, native_slice_inventory, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
+			constants, constants_errors, native_cli, native_c_bindings, native_embedded_bindings, native_installed_bindings, native_package, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_standalone, native_check, native_depfile, bootstrap_embed, native_slice_inventory, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_bitrows, native_index, native_edges, native_include, native_module,
 			native_types, native_functions, native_candidates, native_visibility, native_managed_visibility, native_managed_access, native_operand_access, native_selective, native_mixed, native_mixed_headers, native_external_views, native_physical, native_resolve, native_inspect, native_inspect_usage, native_inspect_symbol, native_inspect_refs, native_inspect_type_refs, native_inspect_literal_refs, native_inspect_json, native_expand,
 			native_expand_module, native_record_order, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_defer, native_conditional_defer, native_owned_bindings, native_owner_contracts, native_owner_moves, native_owner_parameters, native_owner_slots, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_witness_access, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,

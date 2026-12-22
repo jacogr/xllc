@@ -65,7 +65,7 @@ def verify(directory, platform, version, revision, work=None):
 
 
 def smoke(root, version):
-	"""Exercise the relocated compiler with only its installed libc bindings."""
+	"""Exercise the relocated compiler using its embedded libc bindings."""
 	env = os.environ.copy()
 	env.pop("XLLC_BINDINGS_DIR", None)
 	if sys.platform == "darwin" and not env.get("SDKROOT"):
@@ -88,8 +88,7 @@ define i32 @main() {
 }
 ''')
 	report = json.loads(subprocess.check_output([driver, "inspect", source, "--json"], cwd=cwd, env=env))
-	headers = root / "share/xllc/bindings"
-	expected = {source, headers / "string.xlls", headers / "stdio.xlls"}
+	expected = {source, Path("builtin/string.xlls"), Path("builtin/stdio.xlls")}
 	if set(map(Path, report["sources"])) != expected:
 		# A working system installation must never rescue a broken package.
 		raise ValueError(f"unexpected binding origins: {report['sources']}")

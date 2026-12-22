@@ -7,7 +7,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 The [C track](native-plan.md#external-bindings) lets a source file name external functions through a local namespace. Each declaration keeps the actual LLVM symbol. An import makes the interface available, a qualified use selects a declaration, and the final link supplies its implementation.
 
-See the [embedded bindings plan](bindings-plan.md) for the planned switch to a standalone compiler and shared bootstrap declarations.
+See the [embedded bindings plan](bindings-plan.md) for the remaining compiler adoption and distribution steps.
 
 ## Installed libc bindings
 
@@ -57,17 +57,19 @@ make install DESTDIR="$PWD/build/stage" PREFIX=/opt/xllc
 build/stage/opt/xllc/bin/xllc inspect example.xlls
 ```
 
-With `XLLC_BINDINGS_DIR` unset, angle imports locate the physical executable through dyld on Darwin or `/proc/self/exe` on Linux. Symlinks resolve before lookup. Move `bin` and `share` together under one prefix. The staging path is never compiled into the driver. Lookup never searches the working directory.
+With `XLLC_BINDINGS_DIR` unset, a native compiler resolves angle imports from its embedded header inventory. Only requested catalogues are parsed. Repeated imports share the same source, while each directive keeps its own location. A moved executable works without the installed `share` tree. LLVM and system libraries are still required for the corresponding build steps.
 
-An absolute `XLLC_BINDINGS_DIR` replaces installed discovery, even if a file is missing. Empty or relative settings produce `missing_bindings_directory`. A missing header file in the selected directory produces `unreadable_source` at the import with the attempted path. For an uninstalled development build, run `XLLC_BINDINGS_DIR="$PWD/bindings" build/xllc inspect example.xlls` from the checkout.
+An absolute `XLLC_BINDINGS_DIR` replaces the embedded provider entirely. A missing file produces `unreadable_source` with the attempted path. Empty or relative settings produce `missing_bindings_directory` at the first header request. Quoted paths resolve against the importing file independently of this setting. For a disk comparison, run `XLLC_BINDINGS_DIR="$PWD/bindings" build/xllc inspect example.xlls`.
 
-Run `make test TEST=native_installed_bindings` to stage and move the tree, invoke the compiler through a symlink and link and run a consumer from outside the checkout.
+An unknown builtin key produces `unknown_header`. When a header exists but a namespace reference requests a missing export, the diagnostic is `missing_import_export`. Explicit selections activate declarations even if unused. Namespace imports activate functions on use.
+
+Run `make test TEST=native_embedded_bindings` for cache, activation, source ranges, reports and depfiles. Run `make test TEST=native_installed_bindings` to stage the distribution, move only the executable and link a consumer outside the checkout.
 
 Run `make test TEST=native_c_bindings` with a matched LLVM toolchain. The test compares both hosts' physical declarations with the compiler and original disk surface. It checks declaration locations and links all active functions on the current host. The [host probe](../tests/native/c_bindings.xlls) checks allocation, errno, monotonic time and variadic conversions before printing `42`.
 
 ## Testing disk catalogues
 
-The [internal loader](../src/catalogue/catalogue.xlls) replaces the final `.h` with `.xlls` beneath the selected directory. For example, `<sys/wait.h>` loads `sys/wait.xlls`. Each slash-separated stem component must contain one or more ASCII letters, digits, underscores or hyphens. [Installation](../tools/bindings.py) rejects case-insensitive collisions. Quoted paths resolve relative to the requesting source.
+For a disk override the [internal loader](../src/catalogue/catalogue.xlls) replaces the final `.h` with `.xlls` beneath the selected directory. For example, `<sys/wait.h>` loads `sys/wait.xlls`. Each slash-separated stem component must contain one or more ASCII letters, digits, underscores or hyphens. [Installation](../tools/bindings.py) rejects case-insensitive collisions. Quoted paths resolve relative to the requesting source.
 
 Imports share the ordinary source graph, parser and resolver. Each provider exposes the public names of its own include closure. The standalone loader probe uses an isolated snapshot to test caching without changing an already frozen module.
 
@@ -83,7 +85,7 @@ Native `inspect` validates imports and qualified names after collecting the enti
 ```
 
 ```sh
-XLLC_BINDINGS_DIR="$PWD/bindings" build/xllc inspect example.xlls
+build/xllc inspect example.xlls
 ```
 
 Quoted paths resolve relative to the file containing the import and need no environment setting. Each physical file supplies its own registrations. Several imports can contribute to one namespace when overlapping exports agree on the physical function and signature.
@@ -211,7 +213,7 @@ For example, the following fields summarize the allocator registration when a ca
 {"source":0,"namespace":"libc","header":"stdlib.h","available_count":9,"symbols":["free","malloc"]}
 ```
 
-[Reports and depfiles](inputs.md#reports-and-make) record every on-disk catalogue and included fragment read, even when unused. [Command reports](driver.md#version-2-command-reports) list explicit object and archive dependencies in `link_inputs` and retain the actual link invocation. Run `make test TEST=native_catalogue_report` to compare source inventories and Make dependencies.
+[Reports and depfiles](inputs.md#reports-and-make) record every on-disk catalogue and included fragment read, even when unused. Embedded headers have stable `builtin/` paths in reports and no consumer Make prerequisites. [Command reports](driver.md#version-2-command-reports) list explicit object and archive dependencies in `link_inputs` and retain the actual link invocation. Run `make test TEST=native_catalogue_report` to compare source inventories and Make dependencies.
 
 ## Packaging comparison
 
