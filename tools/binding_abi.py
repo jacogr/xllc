@@ -30,7 +30,7 @@ END_POINTERS = {
 # Protect the shipped subset independently of the files under review. Other
 # reviewed names can be added without changing the runner or its tests.
 REQUIRED = {
-	"stdlib.h": ["atoi", "atol", "atoll"] + END_POINTERS["stdlib.h"],
+	"stdlib.h": ["aligned_alloc", "atoi", "atol", "atoll"] + END_POINTERS["stdlib.h"],
 	"inttypes.h": END_POINTERS["inttypes.h"],
 	"ctype.h": CHARACTERS,
 	"wctype.h": WIDE_CHARACTERS,

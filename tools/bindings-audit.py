@@ -548,7 +548,9 @@ def abi_declaration(ir, symbol):
 	if match[3]:
 		# Reject ABI modifiers hidden in an unknown function attribute group.
 		group = re.search(r"^attributes #" + match[3] + r" = \{ (.*) \}$", ir, re.M)
-		facts = (r'"(?:frame-pointer|no-builtins|no-trapping-math|probe-stack|stack-protector-buffer-size|'
+		# Single-index allocsize describes the allocation extent without changing the call ABI.
+		facts = (r'(?<!\S)allocsize\([0-9]+\)(?!\S)|'
+			r'"(?:frame-pointer|no-builtins|no-trapping-math|probe-stack|stack-protector-buffer-size|'
 			r'target-cpu|target-features|tune-cpu)"(?:="[^"]*")?|memory\((?:read|none)\)|'
 			r'\b(?:nounwind|willreturn|mustprogress|readonly|readnone)\b')
 		if not group or re.sub(facts, "", group[1]).strip():
@@ -751,7 +753,7 @@ def audit(clang, path, *, suggest=False, header="string.h", sample=None):
 	inventory = runpy.run_path(str(ROOT / "tools/bindings.py"))["inventory"]
 	scope = sample[0] if sample is not None else {"ctype.h": "ISO C11 7.4 functions", "wctype.h": "ISO C11 7.30 functions",
 		"inttypes.h": "ISO C11 7.8.2 narrow integer conversions",
-		"stdio.h": "ISO C11 7.21 stream sample", "stdlib.h": "ISO C11 7.22 conversion and comparator samples",
+		"stdio.h": "ISO C11 7.21 stream sample", "stdlib.h": "ISO C11 7.22 allocation, conversion and comparator samples",
 		"string.h": "ISO C11 7.24 functions", "strings.h": "Shared strings.h and legacy functions"}[header]
 	report = dict(header=header, scope=scope, host=host, bound=bound,
 		unreviewed_headers=sorted(set(inventory(ROOT / "bindings")) - {header}),

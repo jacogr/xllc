@@ -17,7 +17,7 @@ The [maintained disk bindings](../bindings) cover the compiler's libc and POSIX 
 |---|---|
 | [ctype.h](../bindings/ctype.xlls) | C11 narrow character predicates and case conversions |
 | [wctype.h](../bindings/wctype.xlls) | C11 wide character predicates, case conversions, named classes and transformations, plus `&WEOF` |
-| [stdlib.h](../bindings/stdlib.xlls) | malloc, calloc, realloc, free, exit, getenv, realpath, mkstemp, mkdtemp, atoi, atol, atoll, strtol, strtoll, strtoul, strtoull |
+| [stdlib.h](../bindings/stdlib.xlls) | malloc, calloc, realloc, aligned_alloc, free, exit, getenv, realpath, mkstemp, mkdtemp, atoi, atol, atoll, strtol, strtoll, strtoul, strtoull |
 | [inttypes.h](../bindings/inttypes.xlls) | strtoimax, strtoumax |
 | [string.h](../bindings/string.xlls) | C11 memory and string functions from §7.24, excluding optional Annex K |
 | [strings.h](../bindings/strings.xlls) | ffs, strcasecmp, strncasecmp and the legacy bcmp, bcopy, bzero, index, rindex |
@@ -29,6 +29,8 @@ The [maintained disk bindings](../bindings) cover the compiler's libc and POSIX 
 | [time.h](../bindings/time.xlls) | clock_gettime |
 | [errno.h](../bindings/errno.xlls) | errno_location |
 | [mach-o/dyld.h](../bindings/mach-o/dyld.xlls) | _NSGetExecutablePath on Darwin |
+
+For `@aligned_alloc` in `<stdlib.h>`, pass the alignment first and the byte count second. Use an alignment supported by the host and a size that is an integral multiple of it. Both arguments are `size_t` (`i64`). Check for null before use and release the storage with `@free`. The [shared consumer](../tests/native/c_bindings.xlls) passes the result directly to `@free`.
 
 For `<stdlib.h>`, pass a NUL-terminated string with a representable decimal prefix to `@atoi` (signed `i32`), `@atol` or `@atoll` (signed `i64` on these targets). These calls provide no end pointer or reliable error indication.
 

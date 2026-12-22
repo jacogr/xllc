@@ -5,12 +5,14 @@
 &import <wctype.h> { &WEOF, @towlower, @wctype, @iswctype, @wctrans, @towctrans }
 &import <string.h> { @memmove, @memchr, @strerror, @strcspn, @strchr, @strcpy }
 &import <strings.h> { @bcopy }
-&import <stdlib.h> { @atoi, @strtol }
+&import <stdlib.h> { @aligned_alloc, @free, @atoi, @strtol }
 &import <stdio.h> { @sscanf, @printf }
 &import <errno.h> { @errno_location }
 
 ; Exercise protected results and both host-selected aliases through one consumer.
 define i32 @main() {
+	; Forward the allocation result directly to free, which also accepts null.
+	@free(@aligned_alloc(16, 32))
 	; The startup C locale maps ASCII through a promoted byte.
 	%lower = @tolower('A')
 	&if icmp ne i32 %lower, 'a' { &ret 5 }

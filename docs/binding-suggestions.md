@@ -82,7 +82,7 @@ Run each pilot natively on each host. Save each JSON report separately, then pas
 
 ### Callback pilot
 
-Run `python3 tools/bindings-audit.py --header stdlib.h --suggest --json` for the C11 searching and sorting sample. Omit `--json` for a draft. The header audit also covers maintained numeric conversions. The S6 callback sample remains limited to `qsort` and `bsearch`, which are fixture-only.
+Run `python3 tools/bindings-audit.py --header stdlib.h --suggest --json` for the C11 searching and sorting sample. Omit `--json` for a draft. The header audit also covers maintained numeric conversions and `aligned_alloc`. The S6 callback sample remains limited to `qsort` and `bsearch`, which are fixture-only.
 
 Both comparators take two opaque read-only pointers. The audit compares Clang's fixed C prototype against the inspected function result, ordered parameters, modes and access at each pointer depth. The separate ABI and object checks see only `ptr` for the comparator. A changed result width, missing argument or typed element assumption can therefore produce `source mismatch` with a matched ABI. A pointer nullability annotation remains in the evidence and never establishes a [borrow](callable-plan.md#callback-storage-guarantees).
 
@@ -144,7 +144,7 @@ No sample contained explicit skips, physical symbol aliases or verified alternat
 
 - **17 manual decisions.** Writable results can alias protected inputs for `strchr`, `strpbrk`, `strrchr`, `strstr` and `bsearch`. Both profiles retained `restrict` concerns for `fgets` and `fputs`. Linux also withheld `strcat`, `strcpy`, `strncat`, `strncpy`, `strtok`, `strxfrm`, `strtol`, `strtoll`, `strtoul` and `strtoull` for `restrict`.
 - **4 unsupported signatures.** Count `atof`, `strtod`, `strtof` and `strtold` once under floating-point ABI support even where a qualifier also needs review.
-- **1 evidence gap.** Darwin lacked a complete ABI comparison for `aligned_alloc`. Both Linux jobs verified the draft. No candidate reported missing object symbols.
+- **1 evidence gap.** Darwin lacked a complete ABI comparison for `aligned_alloc`. Both Linux jobs verified the draft. No candidate reported missing object symbols. The [B2 allocation review](libc-coverage.md#aligned-allocation) subsequently resolved the Darwin gap.
 
 All 19 shipped names passed the simple binding ABI check on each host. Twelve matched the draft unchanged. Darwin verified three annotation upgrades and retained four manual reviews. Both Linux hosts verified two upgrades and retained five reviews. Only `strcmp` and `strlen` were common upgrades. Linux withheld `memcpy` for `restrict`. All hosts retained `memchr` for result aliasing and `fopen`, `fread` and `fwrite` for qualifier review.
 

@@ -111,7 +111,7 @@ The [end slot](bindings.md#installed-libc-bindings) is writable but the stored p
 
 Clang 22 C11 prototype checks distinguished `unsigned long` for `strtoul` from `unsigned long long` for `strtoull`. Native Darwin arm64 (SDK 27.2), cross-target Linux arm64 (glibc 2.36) and cross-target Linux x86-64 (glibc 2.36) each preserved both public names and lowered both signatures to `i64(ptr, ptr, i32)`. The ABI alone cannot distinguish signedness. A native Darwin XLLC consumer parsed 2⁶³ with both functions and confirmed that each result exceeded the largest signed 64-bit value using unsigned comparison.
 
-The four `stdlib.h` integer conversions with end pointers share the same access checks and draft review rule. Alignment requirements and floating-point ABIs remain separate reviews. The comparator fixtures remain outside B2.
+The four `stdlib.h` integer conversions with end pointers share the same access checks and draft review rule. Floating-point ABIs remain a separate review. The comparator fixtures remain outside B2.
 
 ### Narrow inttypes.h conversions
 
@@ -124,6 +124,12 @@ The [inttypes.h catalogue](../bindings/inttypes.xlls) covers `strtoimax` and `st
 | Linux x86-64, glibc 2.36 | Cross-target signed and unsigned `long`. The consumer object references both public names directly. |
 
 All three profiles lowered both prototypes to `i64(ptr, ptr, i32)`. The source checks protect the borrowed bytes independently of this ABI.
+
+### Aligned allocation
+
+The Darwin arm64 SDK 27.2 declaration for `aligned_alloc` includes [LLVM’s `allocsize(1)` function attribute](https://llvm.org/docs/LangRef.html#function-attributes). It identifies the second argument as the byte count. The S6 audit withheld the draft because it could not interpret that attribute group. The audit now recognizes the single-index form for ABI comparison. It still checks calling conventions and parameter attributes and leaves unknown group facts unverified.
+
+Clang 22 C11 probes confirmed `void *(size_t, size_t)` with 64-bit sizes on each profile. Native Darwin arm64 produced matching C and XLLC references to `_aligned_alloc` and the same `ptr(i64, i64)` signature. Cross-target glibc 2.36 probes on Linux arm64 and Linux x86-64 each selected `aligned_alloc` with that signature. The [shared consumer](../tests/native/c_bindings.xlls) passes the result to `free`.
 
 ## B3 narrow characters
 
