@@ -138,10 +138,11 @@ queryValue  = local | path | address | literal | constantUse
 nested      = "&(" (instruction | [ "&try" ] call) ")"
 assignment  = storage "=" rhs | "&init" path "=" rhs
 access      = "/" name | "[" [ [integerType] operand ] "]"
-path        = mutable { access } | local access { access }
-address     = "&addr" "(" storage ")" | "&" storage
+namedPath   = mutable { access } | local access { access }
+path        = namedPath | "(" type (local | namedPath) ")" access { access }
+address     = "&addr" "(" storage ")"
 typeArgs    = "<" type { "," type } [ "," ] ">"
-receiver    = (path | local) "." name
+receiver    = (namedPath | local) "." name
 call        = (global | qualified | receiver) [ typeArgs ] "(" [ argument { "," argument } [ "," ] ] ")"
 argument    = [ type ] (operand | [ "&try" ] call) | "&move" mutable
 rhs         = argument | instruction | "&extract" path
@@ -275,7 +276,7 @@ In native expansion, only a final unknown index or dereference can take its elem
 
 A write through an unknown element requires an explicit RHS type, even for known values. Write `%p[~i] = i32 42` or `%dst[~i] = T %src[~j]`. Capture the destination once before evaluating the RHS. A known `ptr(i8)` always indexes bytes. For a possibly unaligned byte offset, use explicit LLVM such as `load i32, ptr &addr(%bytes[~offset]), align 1` with sufficient accessible storage.
 
-The final object determines the operation. Read it for a value, store into it for assignment or prefix the entire path with `&` for an address. `&addr(%p)` alone is invalid. An SSA pointer is immutable but `%p[0] = 42` can write to writable memory. Use plain GEP without inferred `inbounds`. Indexing performs no checks. Use a known integer index type when available, otherwise `i64` for literals and unknown SSA indices. An explicit width such as `[i32 %i]` overrides the default and performs no cast. LLVM's [index semantics](https://llvm.org/docs/LangRef.html#getelementptr-instruction) apply.
+The final object determines the operation. Read it for a value, store into it for assignment or wrap the entire path in `&addr(...)` for an address. `&addr(%p)` alone is invalid. An SSA pointer is immutable but `%p[0] = 42` can write to writable memory. Use plain GEP without inferred `inbounds`. Indexing performs no checks. Use a known integer index type when available, otherwise `i64` for literals and unknown SSA indices. An explicit width such as `[i32 %i]` overrides the default and performs no cast. LLVM's [index semantics](https://llvm.org/docs/LangRef.html#getelementptr-instruction) apply.
 
 Pass an aggregate as `%Token %token` and select fields at the point of use. Both compilers reject the former `&unpack` parameter marker and statement. A name such as `%token.span` always denotes a single LLVM identifier.
 

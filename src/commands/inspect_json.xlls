@@ -64,7 +64,7 @@ define private i1 @inspect.json.type(&ref %Json ~out, &ref %Sources ~files, &ref
 	}
 	; Expose a stable schema word independently of compiler enum values.
 	&try @json.field.string(~out, &s"kind", ~kind)
-	; Reference views have no standalone value representation.
+	; An erased variable has no standalone LLVM spelling.
 	&if icmp ne i64 ~typ/llvm/len, 0 {
 		; Equal source and LLVM spellings need only one string.
 		&if !@str.equal(%raw, ~typ/llvm) {

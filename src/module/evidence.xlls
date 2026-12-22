@@ -56,10 +56,10 @@ define internal i1 @evidence.operand(&ref %FunctionEmitter ~work, %Span %site, &
 	&if @call.syntax(~work, ~parts, %word) { &ret @evidence.call(~work, ~parts, %site, ~value, %defaults) }
 	; Explicit addresses retain the permissions of the selected object.
 	&if @str.equal(%word, &s"&addr") { &ret @path.inspect(~work, %site, true, false, ~value/type) }
-	%address = @str.equal(%word, &s"&")
+	%wrapped = @str.equal(%word, &s"&")
 	; A wrapper may contain a direct call or a raw instruction with no evidence.
-	&if %address {
-		; Leave malformed address expressions to normal operand validation.
+	&if %wrapped {
+		; Leave malformed wrappers to normal operand validation.
 		&if icmp ult i64 ~parts/len, 2 { &ret true }
 		%next = @span.bytes(~parser/sources[], ~parts/first[1])
 		; Use the same inner span as emission for the retained decision.

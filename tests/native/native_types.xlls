@@ -123,7 +123,7 @@ define private i1 @test.duplicate(&ref %Diagnostics ~items) {
 	&ret icmp eq i64 ~item/facts[1]/integer, 0
 }
 
-; Separate malformed-source runs from successful field and view assertions.
+; Separate malformed-source runs from successful field and fixed array assertions.
 define i32 @main(i32 %argc, ptr %argv) {
 	~ctx: %Context = zeroinitializer
 	~path: %Str = &s"build/types.xlls"

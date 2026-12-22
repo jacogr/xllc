@@ -225,12 +225,12 @@ define private i1 @value.emit(&ref %FunctionEmitter ~work, &ref %Type.Parser ~pa
 	}
 	; Explicit addresses retain the permissions of the selected object.
 	&if @str.equal(%word, &s"&addr") { &ret @storage.read(~work, %expr, true, %dest, ~out, %expected) }
-	%address = @str.equal(%word, &s"&")
+	%wrapped = @str.equal(%word, &s"&")
 	%indexed = and i1 &(icmp ne i64 &(@str.find_byte(&s"%(", %word/data[0])), -1), &(icmp ugt i64 ~parts/len, 1)
 	; The final path step can take the requested destination directly.
-	&if or i1 %indexed, &(or i1 %address, &(icmp eq i8 %word/data[0], '~')) {
+	&if or i1 %indexed, &(or i1 %wrapped, &(icmp eq i8 %word/data[0], '~')) {
 		; A bare ampersand must wrap an instruction.
-		&if %address {
+		&if %wrapped {
 			; Do not inspect a missing second token.
 			&if icmp ult i64 ~parts/len, 2 { &ret @emit.unsupported(~parser/diagnostics[], %expr) }
 			%next = @span.bytes(~parser/sources[], ~parts/first[1])

@@ -62,11 +62,11 @@ define private i1 @query.read(&ref %FunctionEmitter ~work, %Span %range, i1 %typ
 	}
 	; Explicit addresses preserve the selected permissions.
 	&if @str.equal(%word, &s"&addr") { &ret @path.inspect(~work, ~parts/span, true, true, ~out) }
-	%address = @str.equal(%word, &s"&")
+	%wrapped = @str.equal(%word, &s"&")
 	%path = or i1 %ssa, &(icmp ne i64 &(@str.find_byte(&s"~(", %word/data[0])), -1)
 	~invalid: i1 = @call.head(~work, ~parts, %word/data[0])
 	; A nested instruction wrapper has no queryable type.
-	&if %address { ~invalid = true }
+	&if %wrapped { ~invalid = true }
 	; Reject instructions and calls before any ordinary expression handler can run.
 	&if or i1 ~invalid, &(@scalar.opcode(%word)) {
 		&ret @diagnostics.error(~parser/diagnostics[], ~parts/span, &s"invalid_query_operand", &s"calls and instructions are not allowed in unevaluated queries", &s"bind the result first and query the annotated value")
