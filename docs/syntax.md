@@ -80,7 +80,7 @@ M will use the same boundary for `lexer::%Token` and `lexer::&Token::Identifier`
 
 ## Delivery and gates
 
-See [Y9](callable-plan.md#y9-read-only-access) for the planned read-only spelling migration following this original sequence.
+See [Y9](callable-plan.md#y9-read-only-access) for the planned read-only spelling migration following this original sequence. [Y10–Y16](storage-operands.md#delivery-and-migration) then migrate addresses, borrowing and typed storage before FP1.
 
 | Issue | Needs | Deliverable |
 |---|---|---|
