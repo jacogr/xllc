@@ -92,7 +92,7 @@ Run `make test TEST=native_conditional_defer` to compare the observable output o
 | Computation | Ordinary value-producing LLVM instructions, extended operands and nested materialization. No need for arithmetic opcode tables |
 | Control flow | Structured arms and loops, negation, break, continue, [`&try`](language.md#boolean-propagation) in `i1` functions, `&ret`, native `ret` and `unreachable`. Avoid hand-written branches, phi nodes, switches or exceptional control flow mixed with generated blocks |
 | Literals | Compile-time constants (`&Array.Max`) and enum members (`&Type::Pointer`), byte characters, zero-terminated strings, slices and `&sizeof` on supported fixed-size types |
-| Calls | Known fixed-arity direct signatures with ordinary calling convention. Supply reference addresses explicitly. Use ordinary LLVM for other calls outside shorthand |
+| Calls | Known fixed-arity direct signatures with ordinary calling convention. Borrow storage for reference arguments and local references. Pass existing address values directly. Use ordinary LLVM for other calls outside shorthand |
 
 Reserve `%xllc.` for generated locals, `xllc.` for generated labels and `@.xllc.` for generated globals in bootstrap input, including equivalent quoted names. Use deterministic per-function counters for locals and labels and a module counter for literals. Name every generated result, even a discarded non-void call. Python need not search arbitrary user IR for name collisions.
 

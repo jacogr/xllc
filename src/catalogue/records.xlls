@@ -41,7 +41,7 @@ define internal void @catalogue.destroy(&ref %Catalogue ~cat) {
 define internal void @catalogues.destroy(&ref %Catalogues ~cache) {
 	; Failed loads never join the cache.
 	&while icmp ne ptr ~cache/first, null {
-		@catalogue.destroy(~cache/first)
+		@catalogue.destroy(~cache/first[])
 		~cache/first = ~cache/first[]/next
 	}
 	ret void

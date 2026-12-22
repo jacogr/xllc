@@ -107,7 +107,7 @@ define internal i1 @usage.record(&ref %Usage ~uses, %Span %site, i64 %candidate,
 	}
 	; Reserve the ordered slot before publishing its ID.
 	&try @array.reserve(ptr(ptr) &addr(~uses/data), &~uses/cap, ~uses/len, 1, &sizeof(%UsageRow))
-	~saved: ptr(%UsageKey) = @arena.alloc(~uses/arena, 1, &sizeof(%UsageKey))
+	~saved: ptr(%UsageKey) = @arena.alloc(~uses/arena[], 1, &sizeof(%UsageKey))
 	; The index borrows its key beyond worker teardown and array growth.
 	&try icmp ne ptr ~saved, null
 	~saved[] = ~key
@@ -146,7 +146,7 @@ define internal i1 @usage.behavior(&ref %Usage ~uses, i32 %source, %Span %site, 
 		}
 		~row = ~row[]/next
 	}
-	~row = @arena.alloc(~uses/arena, 1, &sizeof(%UsageBehavior))
+	~row = @arena.alloc(~uses/arena[], 1, &sizeof(%UsageBehavior))
 	; Retain only permanent names and original coordinates.
 	&try icmp ne ptr ~row, null
 	~row[]/source = %source

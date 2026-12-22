@@ -196,7 +196,7 @@ define internal i1 @imports.register(&ref %Context ~ctx, %Span %site) {
 	~row[] = zeroinitializer
 	~row[]/site = %site
 	; Locate malformed syntax at the full physical directive.
-	&if !@imports.parse(~row, @span.bytes(&~ctx/sources, %site)) {
+	&if !@imports.parse(~row[], @span.bytes(&~ctx/sources, %site)) {
 		&ret @diagnostics.error(&~ctx/diagnostics, %site, &s"invalid_import", &s"invalid import", &s"use &import <stdlib.h> as libc or &import \22file.xlls\22 { @name }")
 	}
 	; A missing alias distinguishes braces, including the empty form.
@@ -205,7 +205,7 @@ define internal i1 @imports.register(&ref %Context ~ctx, %Span %site) {
 		~inner/start = add i64 ~inner/start, 1
 		~inner/end = sub i64 ~inner/end, 1
 		~scan: %Scanner = @scanner.init(&~ctx/sources, &~ctx/diagnostics, ~inner)
-		%valid = @imports.entries(&~ctx, ~row, &~scan)
+		%valid = @imports.entries(&~ctx, ~row[], &~scan)
 		@scanner.destroy(&~scan)
 		; Release scanner storage before propagating any failure.
 		&try %valid

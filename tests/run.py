@@ -6166,7 +6166,7 @@ def native_expand_fields():
 		(b"ret i32 ~obj/next[]/absent", b"unknown_field"),
 		(b"~obj/deep = %other", b"storage_type_mismatch"),
 		(b"%bad: ptr(ptr(i8)) = &~obj/next", b"storage_type_mismatch"),
-		(b"&ref ~bad: i32 = ~obj/value", b"invalid_reference_address"),
+		(b"&ref ~bad: i32 = ~obj/next", b"storage_type_mismatch"),
 		(b"&ref ~bad: i32 = 1", b"invalid_reference_address"),
 		(b"&ref ~bad: i32", b"missing_reference_address"),
 		(b"&ref ~bad: i32 = &~bad", b"unknown_binding"),
@@ -6181,9 +6181,74 @@ def native_expand_fields():
 			sys.exit(f"native_expand_fields: expected {code!r} for {body!r}: {result}")
 
 
+def check_borrowing(driver):
+	"""Compare implicit paths and explicit addresses through both translators."""
+	path = Path("tests/native/borrow.xlls")
+	output = build / "borrow.bc"
+	for ir in (subprocess.check_output([driver, "expand", path], timeout=15), runpy.run_path(bootstrap)["expand"](path.read_bytes())):
+		forward = ir.split(b"define void @forward(", 1)[1].split(b"}", 1)[0]
+		if b"call void @bump(ptr %xllc.arg.0)" not in forward or b"load " in forward or b"alloca " in forward:
+			# A matching reference forwards the original address without a spill.
+			sys.exit(f"borrow changed object identity: {forward!r}")
+		subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
+		if subprocess.run([llvm / "lli", output], timeout=15).returncode != 42:
+			# Conditional exits distinguish early capture from late index evaluation.
+			sys.exit("borrowed the wrong object or evaluated a skipped cleanup")
+
+	source = build / "borrow-cases.xlls"
+	header = """%Cell = &type { n: i32 }
+declare void @inc(&ref i32)
+declare void @read(&const i32)
+declare void @cell.write(&ref %Cell)
+declare void @cell.swap(&ref ptr(%Cell))
+&generic T
+declare void @generic(&ref T)
+define void @test(ptr %raw, ptr(i8) %bytes, ptr(%Cell) ~slot, i32 %scalar, %Cell %cell,
+	&const i32 ~ro, &const ptr(i32) ~pc, ptr(i32) ~p, ptr ~unknown) {
+"""
+	source.write_text(header + """ %ssa = alloca i32
+ @inc(%ssa)
+ @inc(%raw)
+ @inc(~p[])
+ @inc(~pc[])
+ @read(i32 ~ro)
+ @generic(~unknown)
+ @generic<i32>(%raw)
+ ~slot[].write()
+ ~slot.swap()
+ &ret
+}
+""")
+	subprocess.run([driver, "build", source, "-o", output], check=True, timeout=15)
+	for body, code in (
+		("@inc(~p)", "invalid_reference_argument"),
+		("@inc(&addr(~p))", "invalid_reference_argument"),
+		("@inc(%scalar)", "invalid_reference_argument"),
+		("@inc(%cell/n)", "invalid_reference_argument"),
+		("@inc(i32 ~ro)", "invalid_reference_argument"),
+		("@inc(null)", "invalid_reference_argument"),
+		("@inc(undef)", "invalid_reference_argument"),
+		("@inc(poison)", "invalid_reference_argument"),
+		("@inc(ptr(i32) null)", "invalid_reference_argument"),
+		("@generic(%raw)", "missing_type_arguments"),
+		("~slot.write()", "incompatible_receiver"),
+		("&ref ~alias: i32 = %bytes", "storage_type_mismatch"),
+		("&ref ~alias: i32 = null", "invalid_reference_address"),
+		("&ref ~alias = i32 ~ro", "readonly_reference"),
+	):
+		# Supply a complete block so a missing terminator cannot mask acceptance.
+		source.write_text(header + body + "\n &ret\n}\n")
+		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+		error, = report(result, 1)["diagnostics"]
+		if error["code"] != code:
+			# Require the semantic failure before erasure to LLVM pointers.
+			sys.exit(f"{body}: {error}")
+
+
 def native_expand_calls():
 	"""Run observable call ordering and check diagnostics against resolved interfaces."""
 	driver = build / "xllc"
+	check_borrowing(driver)
 	program = build / "calls-native.bc"
 	result = subprocess.run([driver, "expand", "tests/native/calls.xlls"], capture_output=True, timeout=15)
 	if result.returncode or result.stderr:
@@ -6221,7 +6286,7 @@ def native_expand_calls():
 	for body, code in (
 		(b"@take()", b"wrong_arity"),
 		(b"@take(~missing, 1)", b"wrong_arity"),
-		(b"@take(~n)", b"invalid_reference_argument"),
+		(b"@take(%wrong[])", b"invalid_reference_argument"),
 		(b"@take(%wrong)", b"invalid_reference_argument"),
 		(b"@take(1)", b"invalid_reference_argument"),
 		(b"@id(%wrong)", b"argument_type_mismatch"),
@@ -6242,8 +6307,8 @@ def native_expand_calls():
 		if result.returncode != 1 or result.stdout or b"error[" + code + b"]" not in result.stderr:
 			# Ensure each failure identifies the intended call rule.
 			sys.exit(f"native_expand_calls: expected {code!r} for {body!r}: {result}")
-		if body == b"@take(~n)" and (b":8:8: error[" not in result.stderr or b":1:18: note:" not in result.stderr):
-			# Point to the argument that needs an address and the original parameter.
+		if body == b"@take(%wrong[])" and (b":8:8: error[" not in result.stderr or b":1:18: note:" not in result.stderr):
+			# Point to the mismatched storage argument and the original parameter.
 			sys.exit(f"native_expand_calls: wrong reference locations: {result}")
 		if body == b"@take()" and (b":8:2: error[" not in result.stderr or b":1:17: note:" not in result.stderr):
 			# A missing operand has no source span, so cite the complete call and parameter list.
@@ -8370,6 +8435,8 @@ def native_owner_moves():
 		("@use(&move ~a)", "invalid_move", "&move ~a", None),
 		("&ref ~field = &~a/n\n&defer @read(~field)\n" + move, "deferred_move", "&move ~a", "~field"),
 		("&ref ~field = &~a/n\n" + move + "@read(~field)", "use_after_move", "~field", "&move ~a"),
+		("&ref ~field = ~a/n\n" + move + "@read(~field)", "use_after_move", "~field", "&move ~a"),
+		("&ref ~field = i32 ~a/n\n" + move + "@read(~field)", "use_after_move", "~field", "&move ~a"),
 		("&ref ~f: i32 = ptr(i32) &~a/n\n&defer @read(~f)\n" + move, "deferred_move", "&move ~a", "~f"),
 		("&ref ~f: i32 = ptr(i32) &~a/n\n" + move + "@read(~f)", "use_after_move", "~f", "&move ~a"),
 		("&ref ~f: i32 = ptr &~a/n\n&defer @read(~f)\n" + move, "deferred_move", "&move ~a", "~f"),

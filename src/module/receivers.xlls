@@ -27,10 +27,10 @@
 define internal i1 @receiver.syntax(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts) {
 	; A call needs a receiver spelling and a trailing argument group.
 	&if icmp ult i64 ~parts/len, 2 { &ret false }
-	%first = @span.bytes(~work/inputs/sources, ~parts/first[0])
+	%first = @span.bytes(~work/inputs/sources[], ~parts/first[0])
 	; Native instructions, direct calls and address markers have other owners.
 	&if icmp eq i64 &(@str.find_byte(&s"~%", %first/data[0])), -1 { &ret false }
-	%last = @span.bytes(~work/inputs/sources, ~parts/last)
+	%last = @span.bytes(~work/inputs/sources[], ~parts/last)
 	&ret icmp eq i8 %last/data[0], '('
 }
 
@@ -62,7 +62,7 @@ define private i1 @receiver.name(&ref %FunctionEmitter ~work, &ref %Type ~owner,
 	; Build the canonical namespace before adding the authored operation.
 	&try @receiver.prefix(&~work/scratch, ~key)
 	; Preserve the operation's source case.
-	&try @buffer.append(&~work/scratch, @span.bytes(~work/inputs/sources, %operation))
+	&try @buffer.append(&~work/scratch, @span.bytes(~work/inputs/sources[], %operation))
 	&ret @emitter.retain(&~work, &~name)
 }
 
@@ -72,7 +72,7 @@ define private i1 @receiver.split(&ref %FunctionEmitter ~work, &ref %Type.Parts 
 	~last: %Span = ~parts/previous
 	; An explicit call ends with two adjacent groups.
 	&if %explicit { ~last = ~parts/earlier }
-	%word = @span.bytes(~work/inputs/sources, ~last)
+	%word = @span.bytes(~work/inputs/sources[], ~last)
 	~pos: i64 = %word/len
 	; Search only the last word. In ~parser/output.append the slash and
 	; output stay in the receiver span, as do earlier dots in an SSA name.
@@ -83,22 +83,22 @@ define private i1 @receiver.split(&ref %FunctionEmitter ~work, &ref %Type.Parts 
 	}
 	; Require a complete operation before separating the receiver path.
 	&if or i1 &(icmp eq i64 ~pos, 0), &(xor i1 &(@lexical.storage_name(@str.slice(%word, ~pos, %word/len))), true) {
-		&ret @diagnostics.error(~work/inputs/diagnostics, ~last, &s"invalid_receiver", &s"expected a receiver operation", &s"write a typed receiver followed by .operation(arguments)")
+		&ret @diagnostics.error(~work/inputs/diagnostics[], ~last, &s"invalid_receiver", &s"expected a receiver operation", &s"write a typed receiver followed by .operation(arguments)")
 	}
 	~receiver/operation = ~last
 	~receiver/operation/start = add i64 ~last/start, ~pos
 	~range: %Span = ~parts/span
 	~range/end = sub i64 ~receiver/operation/start, 1
-	~parser: %Type.Parser = @type.init(~work/inputs/sources, ~work/inputs/diagnostics, &~work/arena)
+	~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], &~work/arena)
 	~path: %Type.Parts
 	; Trim trivia before a separate suffix and identify the receiver root.
 	&try @type.parts(&~parser, ~range, &~path)
 	; Never infer an owner by recursively evaluating a preceding operation.
 	&if @receiver.syntax(&~work, &~path) {
-		&ret @diagnostics.error(~parser/diagnostics, ~receiver/operation, &s"chained_receiver", &s"receiver calls cannot be chained", &s"bind the first result before selecting another operation")
+		&ret @diagnostics.error(~parser/diagnostics[], ~receiver/operation, &s"chained_receiver", &s"receiver calls cannot be chained", &s"bind the first result before selecting another operation")
 	}
 	~receiver/site = ~path/span
-	%root = @span.bytes(~parser/sources, ~path/first[0])
+	%root = @span.bytes(~parser/sources[], ~path/first[0])
 	~storage = or i1 &(icmp eq i8 %root/data[0], '~'), &(icmp ugt i64 ~path/len, 1)
 	; Path discovery walks annotations without running index expressions.
 	&if ~storage {
@@ -144,13 +144,13 @@ define internal %Span @receiver.provider(&ref %Type ~actual, &ref %Type ~owner) 
 define private i1 @receiver.operation(&ref %FunctionEmitter ~work, &ref %Type ~owner, &ref %ResolvedCall ~call) {
 	&ref ~module: %Module = &addr(~work/inputs/module[])
 	%site = ~call/receiver/operation
-	~provider: %Span = @receiver.provider(~call/receiver/actual, &~owner)
+	~provider: %Span = @receiver.provider(~call/receiver/actual[], &~owner)
 	~id: i64 = -1
 	~source: i32 = &UsageSource::Namespace
 	; An inferred value retains the producer's exact registration set.
 	&if icmp ne i64 ~provider/end, 0 {
 		; Never probe unrelated namespaces for a matching suffix.
-		&try @imports.operation(~work/inputs/context, ~provider, %site, ~call/name, &~id)
+		&try @imports.operation(~work/inputs/context[], ~provider, %site, ~call/name, &~id)
 	}
 	; A namespace miss permits the caller's explicitly visible operations.
 	&if icmp eq i64 ~id, -1 {
@@ -164,7 +164,7 @@ define private i1 @receiver.operation(&ref %FunctionEmitter ~work, &ref %Type ~o
 	&if icmp eq i64 ~id, -1 {
 		~source = &UsageSource::Ordinary
 		; Check the authored extension even when its prototype is dormant.
-		&try @access.ordinary(&~module, ~work/inputs/diagnostics, %site, ~call/name, &~id)
+		&try @access.ordinary(&~module, ~work/inputs/diagnostics[], %site, ~call/name, &~id)
 		; Leave absent methods to the receiver-specific diagnostic.
 		&if icmp eq i64 ~id, -1 { &ret true }
 	}
@@ -176,7 +176,7 @@ define private i1 @receiver.operation(&ref %FunctionEmitter ~work, &ref %Type ~o
 	; Mapped names and provider prototypes use their own authored contracts.
 	&if or i1 &(icmp ne i32 ~source, &UsageSource::Ordinary), &(icmp ne ptr ~module/candidates/data[~id]/origin, null) {
 		; An otherwise dormant external participates only on a real receiver use.
-		&try @imports.activate(~work/inputs/context, ~id, %site)
+		&try @imports.activate(~work/inputs/context[], ~id, %site)
 		~call/selected = &~decl
 		&ref ~output: %Decl = @module.output(&~module, ~id)
 		~call/name = ~output/name
@@ -187,7 +187,7 @@ define private i1 @receiver.operation(&ref %FunctionEmitter ~work, &ref %Type ~o
 	&if and i1 &(icmp eq ptr ~module/usage/filter, null), &(icmp eq i32 ~decl/full/file, %site/file) { &ret true }
 	~binding: %UsageBinding = zeroinitializer
 	; The producer determines which provider supplies the receiver suffix.
-	&try @imports.binding(~work/inputs/context, %site, ~provider, %operation, ~id, -1, ~source, &~binding)
+	&try @imports.binding(~work/inputs/context[], %site, ~provider, %operation, ~id, -1, ~source, &~binding)
 	; A grouped address use can precede this resolved call.
 	&try @usage.record(&~module/usage, %site, ~id, -1, ~source, ~work/fn[]/decl, true, ~binding)
 	; Reference filters may have rejected the site altogether.
@@ -195,7 +195,7 @@ define private i1 @receiver.operation(&ref %FunctionEmitter ~work, &ref %Type ~o
 	&ref ~row: %UsageRow = &~module/usage/data[~module/usage/recent]
 	; Keep the earliest receiver independently of ordinary replay.
 	&if and i1 &(icmp ne i64 ~row/receiver/end, 0), &(icmp ule i64 ~row/receiver/start, %site/start) { &ret true }
-	%bytes = @arena.alloc(~module/usage/arena, %operation/len, 1)
+	%bytes = @arena.alloc(~module/usage/arena[], %operation/len, 1)
 	; The conventional lookup key belongs to a transient worker.
 	&try icmp ne ptr %bytes, null
 	@memcpy(%bytes, %operation/data, %operation/len)
@@ -217,24 +217,24 @@ define internal i1 @receiver.select(&ref %FunctionEmitter ~work, &ref %Type.Part
 	~owner: ptr(%Type) = @receiver.owner(~receiver/actual)
 	; No fallback namespace is inferred from an untyped operand.
 	&if icmp eq ptr ~owner, null {
-		&ret @diagnostics.error(~work/inputs/diagnostics, ~receiver/site, &s"unknown_receiver_owner", &s"receiver has no named owner", &s"use a named type or a pointer to one, or dereference another pointer level explicitly")
+		&ret @diagnostics.error(~work/inputs/diagnostics[], ~receiver/site, &s"unknown_receiver_owner", &s"receiver has no named owner", &s"use a named type or a pointer to one, or dereference another pointer level explicitly")
 	}
 	; Role selection depends only on the canonical receiver, before permission
 	; checks. A failed writable borrow cannot retry conventional lookup.
 	&if icmp eq i32 ~owner[]/kind, &Type::Variable {
 		; Bound methods are resolved before any concrete symbol lookup.
-		&try @dispatch.select(&~work, ~owner, &~call)
-	} &elif @str.equal(@span.bytes(~work/inputs/sources, ~receiver/operation), &s"destroy") {
+		&try @dispatch.select(&~work, ~owner[], &~call)
+	} &elif @str.equal(@span.bytes(~work/inputs/sources[], ~receiver/operation), &s"destroy") {
 		; Only named objects can have a direct role.
 		; Retain the original function name even when it is unconventional.
-		&try @builtin.find(~work/inputs/module, ~owner, &~call/fn)
+		&try @builtin.find(~work/inputs/module[], ~owner[], &~call/fn)
 	}
 	; Every unregistered operation retains ordinary receiver dispatch.
 	&if icmp eq ptr ~call/fn, null {
 		; Retain the conventional name across nested argument discovery.
-		&try @receiver.name(&~work, ~owner, ~receiver/operation, &~call/name)
+		&try @receiver.name(&~work, ~owner[], ~receiver/operation, &~call/name)
 		; Resolve a conventional operation in the caller's source scope.
-		&try @receiver.operation(&~work, ~owner, &~call)
+		&try @receiver.operation(&~work, ~owner[], &~call)
 	} &elif !~call/fn[]/method {
 		; The selected declaration carries the physical LLVM symbol.
 		~call/name = ~work/inputs/module[]/data[~call/fn[]/decl]/name
@@ -243,19 +243,19 @@ define internal i1 @receiver.select(&ref %FunctionEmitter ~work, &ref %Type.Part
 	}
 	; A missing target never triggers a search through other namespaces.
 	&if icmp eq ptr ~call/fn, null {
-		&ret @diagnostics.error(~work/inputs/diagnostics, ~receiver/operation, &s"unknown_receiver_operation", &s"unknown receiver operation", &s"declare the operation under the lowercase type name or use a direct call")
+		&ret @diagnostics.error(~work/inputs/diagnostics[], ~receiver/operation, &s"unknown_receiver_operation", &s"unknown receiver operation", &s"declare the operation under the lowercase type name or use a direct call")
 	}
 	; A receiver must occupy an existing first parameter.
 	&if icmp eq i64 ~call/fn[]/count, 0 {
-		&ret @resolve.conflict(~work/inputs/diagnostics, ~receiver/operation, ~call/fn[]/parameters, &s"missing_receiver_parameter", &s"operation has no receiver parameter", &s"use a direct call or declare a matching first parameter")
+		&ret @resolve.conflict(~work/inputs/diagnostics[], ~receiver/operation, ~call/fn[]/parameters, &s"missing_receiver_parameter", &s"operation has no receiver parameter", &s"use a direct call or declare a matching first parameter")
 	}
 	&ref ~param: %Parameter = &addr(~call/fn[]/args[])
 	&ref ~formal: %Type = @type.canonical(&~param/typ)
 	%reference = icmp eq i32 ~param/passing, &Passing::Reference
 	%pointer = icmp eq i32 ~receiver/actual[]/kind, &Type::Pointer
 	~required: ptr(%Type) = &~formal
-	; Only a value pointer formal consumes a pointer as its own value.
-	&if and i1 %pointer, &(xor i1 %reference, true) {
+	; A pointer slot selects the same owner but requires a reference to the slot.
+	&if and i1 %pointer, &(or i1 ~storage, &(xor i1 %reference, true)) {
 		~required = null
 		; An opaque formal cannot identify a receiver namespace.
 		&if icmp eq i32 ~formal/kind, &Type::Pointer { ~required = ~formal/children }
@@ -267,16 +267,16 @@ define internal i1 @receiver.select(&ref %FunctionEmitter ~work, &ref %Type.Part
 	}
 	; Neither an implicit dereference nor an arbitrary address conversion is legal.
 	&if !~match {
-		&ret @resolve.conflict(~work/inputs/diagnostics, ~receiver/site, ~param/span, &s"incompatible_receiver", &s"receiver does not match the first parameter", &s"dereference a pointer explicitly with [] or use a direct call with the required operand")
+		&ret @resolve.conflict(~work/inputs/diagnostics[], ~receiver/site, ~param/span, &s"incompatible_receiver", &s"receiver does not match the first parameter", &s"dereference a pointer explicitly with [] or use a direct call with the required operand")
 	}
-	~receiver/borrow = and i1 %reference, &(xor i1 %pointer, true)
+	~receiver/borrow = and i1 %reference, &(or i1 ~storage, &(xor i1 %pointer, true))
 	; Borrow only existing storage, preserving access. An SSA aggregate cannot be spilled.
 	&if ~receiver/borrow {
 		; Both borrow modes require the original object.
 		&if !~storage {
-			&ret @resolve.conflict(~work/inputs/diagnostics, ~receiver/site, ~param/span, &s"receiver_requires_storage", &s"reference receiver requires addressable storage", &s"use a mutable binding or a typed pointer to the object")
+			&ret @resolve.conflict(~work/inputs/diagnostics[], ~receiver/site, ~param/span, &s"receiver_requires_storage", &s"reference receiver requires addressable storage", &s"use a mutable binding or a typed pointer to the object")
 		}
-		~receiver/actual = @type.address(&~work/arena, ~receiver/actual, ~receiver/site, ~receiver/readonly)
+		~receiver/actual = @type.address(&~work/arena, ~receiver/actual[], ~receiver/site, ~receiver/readonly)
 		&ret icmp ne ptr ~receiver/actual, null
 	}
 	&ret true

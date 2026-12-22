@@ -20,8 +20,8 @@ define internal i1 @array.grow(&ref %Array(T) ~items, i64 %extra) {
 ; Allocate with the production calls and force both concrete tables to grow via G4.
 define private i1 @pilot.concrete(&ref %Bindings ~bindings, &ref %Definitions ~defs) {
 	; Restrict opaque slot views to the raw allocator calls.
-	&ref ~bindingSlot: ptr = &~bindings/data
-	&ref ~definitionSlot: ptr = &~defs/data
+	&ref ~bindingSlot: ptr = ptr(ptr) &addr(~bindings/data)
+	&ref ~definitionSlot: ptr = ptr(ptr) &addr(~defs/data)
 	; Supply the binding stride explicitly as in bindings.add.
 	&try @array.reserve(&~bindingSlot, &~bindings/cap, ~bindings/len, 1, &sizeof(%Binding))
 	; The definition record has its own stride.

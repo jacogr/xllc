@@ -35,9 +35,9 @@ define internal i1 @edits.replace(&ref %Edits ~edits, %Span ~site, %Str %replace
 	~gap: %Span = ~edits/pending
 	~gap/end = ~site/start
 	; Copy original bytes exactly once, including comments and line endings.
-	&try @section.source(~edits/out, ~edits/files, ~gap)
+	&try @section.source(~edits/out[], ~edits/files[], ~gap)
 	~edits/pending/start = ~site/end
-	&ret @section.generated(~edits/out, %replacement, ~site)
+	&ret @section.generated(~edits/out[], %replacement, ~site)
 }
 
 ; Replacing a delimited type with a bare pointer can join adjacent words.
@@ -82,7 +82,7 @@ define private i1 @edits.incoming(&ref %Edits ~edits, %Span %site, i64 %depth) {
 define private i1 @edits.type(&ref %Edits ~edits, &ref %Type ~typ, i64 %start) {
 	; An explicit marker owns the complete collected span, including its group.
 	&if and i1 &(icmp eq i64 %start, ~typ/span/start), &(icmp ne ptr ~typ/canonical, null) {
-		%raw = @span.bytes(~edits/files, ~typ/span)
+		%raw = @span.bytes(~edits/files[], ~typ/span)
 		; Retain the identity of a marked alias for inspection only.
 		&if icmp eq i8 %raw/data[0], '&' { &ret @edits.pointer(&~edits, ~typ/span, ~typ/llvm) }
 	}
@@ -128,16 +128,16 @@ define private i1 @edits.layouts(&ref %Edits ~edits, &ref %Function ~fn, %Span %
 		; Nullary functions start directly with the first size.
 		&if ~separator {
 			; Separate this pair from the preceding operand.
-			&try @section.generated(~edits/out, &s", ", %origin)
+			&try @section.generated(~edits/out[], &s", ", %origin)
 		}
 		; Layout scalars always use the language's i64 width.
-		&try @section.generated(~edits/out, &s"i64 ", %origin)
+		&try @section.generated(~edits/out[], &s"i64 ", %origin)
 		; Use the retained name referenced by body queries.
-		&try @section.generated(~edits/out, ~fn/layouts[~i]/size, %origin)
+		&try @section.generated(~edits/out[], ~fn/layouts[~i]/size, %origin)
 		; Alignment follows size even when neither is used.
-		&try @section.generated(~edits/out, &s", i64 ", %origin)
+		&try @section.generated(~edits/out[], &s", i64 ", %origin)
 		; Pair identity is independent of the source variable spelling.
-		&try @section.generated(~edits/out, ~fn/layouts[~i]/alignment, %origin)
+		&try @section.generated(~edits/out[], ~fn/layouts[~i]/alignment, %origin)
 		~separator = true
 		~i = add i64 ~i, 1
 	}
@@ -148,16 +148,16 @@ define private i1 @edits.layouts(&ref %Edits ~edits, &ref %Function ~fn, %Span %
 		; Within a binder preserve the authored constraint order.
 		&while icmp ne ptr ~bound, null {
 			; Every bounded variable already contributed two scalars.
-			&try @section.generated(~edits/out, &s", ptr ", ~bound[]/site)
+			&try @section.generated(~edits/out[], &s", ptr ", ~bound[]/site)
 			; Use the incoming table name unchanged.
-			&try @section.generated(~edits/out, ~bound[]/argument, ~bound[]/site)
+			&try @section.generated(~edits/out[], ~bound[]/argument, ~bound[]/site)
 			~bound = ~bound[]/next
 		}
 		~i = add i64 ~i, 1
 	}
 	; Keep variadic operands after the complete fixed ABI.
-	&if ~fn/variadic { &ret @section.generated(~edits/out, &s", ...", %site) }
-	&ret @section.generated(~edits/out, &s")", %site)
+	&if ~fn/variadic { &ret @section.generated(~edits/out[], &s", ...", %site) }
+	&ret @section.generated(~edits/out[], &s")", %site)
 }
 
 ; Erase annotations only at collected signature positions. Native attributes
@@ -175,11 +175,11 @@ define private i1 @edits.signature(&ref %Edits ~edits, &ref %Function ~fn, %Span
 			; Emit the opening delimiter before the hidden address.
 			&try @edits.replace(&~edits, ~site, &s"(ptr ")
 			; Attribute the incoming storage to the result type.
-			&try @section.generated(~edits/out, ~fn/output, ~fn/result/span)
+			&try @section.generated(~edits/out[], ~fn/output, ~fn/result/span)
 			; The layout suffix supplies its own separator for a nullary function.
 			%tail = and i1 ~fn/variadic, &(icmp eq ptr ~fn/generics, null)
 			; A lone variadic tail still needs a comma after the output.
-			&if or i1 %tail, &(icmp ne i64 ~fn/count, 0) { &ret @section.generated(~edits/out, &s", ", ~site) }
+			&if or i1 %tail, &(icmp ne i64 ~fn/count, 0) { &ret @section.generated(~edits/out[], &s", ", ~site) }
 			&ret true
 		}
 	}
@@ -233,7 +233,7 @@ define private i1 @edits.layout(&ref %Edits ~edits, &ref %TypeDef ~def, %Span ~s
 	; Only the directive changes in the original named type header.
 	&if and i1 &(icmp eq i8 %byte, '&'), &(icmp ult i64 ~site/start, ~edits/list_start) {
 		; Symbolic references elsewhere use the ordinary operand walk.
-		&if @str.equal(@span.bytes(~edits/files, ~site), &s"&type") {
+		&if @str.equal(@span.bytes(~edits/files[], ~site), &s"&type") {
 			&ret @edits.replace(&~edits, ~site, &s"type")
 		}
 	}
@@ -247,7 +247,7 @@ define private i1 @edits.layout(&ref %Edits ~edits, &ref %TypeDef ~def, %Span ~s
 			~prefix: %Span = ~site
 			~prefix/end = ~field/typ/span/start
 			; Keep physical lines and comments between the name, colon and type.
-			&if icmp ne i64 &(@str.find_byte(@span.bytes(~edits/files, ~prefix), '\0A')), -1 {
+			&if icmp ne i64 &(@str.find_byte(@span.bytes(~edits/files[], ~prefix), '\0A')), -1 {
 				~prefix = ~site
 			}
 			&ret @edits.replace(&~edits, ~prefix, zeroinitializer)
@@ -277,6 +277,6 @@ define internal i1 @edits.interface(&ref %Edits ~edits, %Span ~site, i8 %byte) {
 	; Only significant tokens reach this worker, so trivia cannot clear a comma.
 	&if icmp eq i8 %byte, ',' { ~edits/comma = ~site }
 	; A rewrite cursor belongs to exactly one interface kind.
-	&if icmp ne ptr ~edits/layout, null { &ret @edits.layout(&~edits, ~edits/layout, ~site, %byte) }
-	&ret @edits.signature(&~edits, ~edits/signature, ~site, %byte)
+	&if icmp ne ptr ~edits/layout, null { &ret @edits.layout(&~edits, ~edits/layout[], ~site, %byte) }
+	&ret @edits.signature(&~edits, ~edits/signature[], ~site, %byte)
 }

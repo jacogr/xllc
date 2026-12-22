@@ -75,7 +75,7 @@ define internal i1 @literal.bytes(&ref %Context ~ctx, %Span %site, i1 %embedded,
 	~bytes[] = zeroinitializer
 	~bytes[]/site = %site
 	; The scanner already classified the entire inline string as one token.
-	&if !%embedded { &ret @literal.inline(&~ctx, ~bytes, @span.bytes(&~ctx/sources, %site)) }
+	&if !%embedded { &ret @literal.inline(&~ctx, ~bytes[], @span.bytes(&~ctx/sources, %site)) }
 	%id = @literal.request(&~ctx/module, %site)
 	; Discovery must have retained a complete literal path.
 	&try icmp ne i64 %id, -1
@@ -288,7 +288,7 @@ define internal i1 @literal.length(&ref %Type.Parser ~parser, &ref %Module ~modu
 	&try @type.parts(&~parser, %range, &~parts)
 	; Empty operands have no token to classify.
 	&if icmp eq i64 ~parts/len, 0 { &ret true }
-	%word = @span.bytes(~parser/sources, ~parts/first[0])
+	%word = @span.bytes(~parser/sources[], ~parts/first[0])
 	; Only literal directives and symbolic names have an ampersand prefix.
 	&if icmp ne i8 %word/data[0], '&' { &ret true }
 	; A recorded request refers to the original snapshot, including trailing zeros.
@@ -299,7 +299,7 @@ define internal i1 @literal.length(&ref %Type.Parser ~parser, &ref %Module ~modu
 		&ref ~use: %EmbedUse = &~files/embeds/data[%request]
 		; Reject trailing operands after the path.
 		&if icmp ne i64 ~use/site/end, ~parts/span/end { &ret true }
-		&ret @literal.unsigned(~parser/arena, ~files/data[~use/input]/bytes/len, &~out)
+		&ret @literal.unsigned(~parser/arena[], ~files/data[~use/input]/bytes/len, &~out)
 	}
 	; Both an inline string and a symbolic name are single scanner tokens.
 	&if icmp ne i64 ~parts/len, 1 { &ret true }
@@ -307,22 +307,22 @@ define internal i1 @literal.length(&ref %Type.Parser ~parser, &ref %Module ~modu
 	&if icmp eq i8 %word/data[&(sub i64 %word/len, 1)], '"' {
 		~count: i64
 		; Decode escapes without assigning an asset slot or emitting storage.
-		&try @literal.payload(~parser/diagnostics, ~parts/span, %word, &~count)
-		&ret @literal.unsigned(~parser/arena, ~count, &~out)
+		&try @literal.payload(~parser/diagnostics[], ~parts/span, %word, &~count)
+		&ret @literal.unsigned(~parser/arena[], ~count, &~out)
 	}
 	%key = @str.slice(%word, 1, %word/len)
 	; Other directives remain available to the type parser.
 	&if !@literal.reference(%key) { &ret true }
 	%id = @module.find_literal(&~module, %key)
 	; Keep unknown names distinct from known scalar constants.
-	&if icmp eq i64 %id, -1 { &ret @literal.unknown(~parser/diagnostics, &~module, ~parts/span, %word, false) }
+	&if icmp eq i64 %id, -1 { &ret @literal.unknown(~parser/diagnostics[], &~module, ~parts/span, %word, false) }
 	; Check the exact written member before consuming its value.
-	&try @access.literal(&~module, ~parser/diagnostics, ~parts/span, %id)
+	&try @access.literal(&~module, ~parser/diagnostics[], ~parts/span, %id)
 	%decl = ~module/symbols/data[%id]/decl
 	&ref ~literal: %Literal = &addr(~module/data[%decl]/literal[])
 	; No scalar or enum member has a byte descriptor.
 	&if icmp eq ptr ~literal/bytes, null { &ret true }
-	&ret @literal.unsigned(~parser/arena, ~literal/bytes[]/data/len, &~out)
+	&ret @literal.unsigned(~parser/arena[], ~literal/bytes[]/data/len, &~out)
 }
 
 ; Convert one decoded character to a decimal operand. Other literal spelling

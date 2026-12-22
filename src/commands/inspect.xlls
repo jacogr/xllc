@@ -221,13 +221,13 @@ define private i1 @inspect.operations(&ref %Buffer ~out, &ref %Sources ~files, &
 					&try @buffer.append(&~out, &s", ")
 				}
 				; Format the same canonical shapes used by JSON.
-				&try @type.describe(&~out, &~files, ~row[]/types[~i], true)
+				&try @type.describe(&~out, &~files, ~row[]/types[~i][], true)
 				~i = add i64 ~i, 1
 			}
 			; Keep the result outside the parameter group.
 			&try @buffer.append(&~out, &s") -> ")
 			; Unbound return variables keep their source names.
-			&try @type.describe(&~out, &~files, ~row[]/types[0], true)
+			&try @type.describe(&~out, &~files, ~row[]/types[0][], true)
 			; Finish this projection before the next provider location.
 			&try @buffer.append_byte(&~out, '\0A')
 		}
@@ -329,7 +329,7 @@ define private i1 @inspect.calls(&ref %Buffer ~out, &ref %Sources ~files, &ref %
 			&try @buffer.append(&~out, &s" -> unknown\0A")
 		} &else {
 			~target: %Decl
-			@outgoing.interface(&~files, &~module, ~row, &~target)
+			@outgoing.interface(&~files, &~module, ~row[], &~target)
 			; Trait methods are scoped by their declaring contract.
 			&if icmp ne i64 ~row[]/slot, -1 {
 				; The method name alone need not be unique.
@@ -478,7 +478,7 @@ define internal i1 @inspect.row(&ref %Buffer ~out, &ref %Sources ~files, &ref %M
 			; Keep canonical arguments even when the ABI uses opaque pointers.
 			&try @buffer.append(&~out, &s"  canonical ")
 			; Render the same resolved shape as JSON.
-			&try @type.describe(&~out, &~files, ~item/type_def[]/target, true)
+			&try @type.describe(&~out, &~files, ~item/type_def[]/target[], true)
 			; Finish the alias before the associated declarations.
 			&try @buffer.append_byte(&~out, '\0A')
 		}
@@ -521,7 +521,7 @@ define internal i1 @inspect.imports(&ref %Buffer ~out, &ref %Context ~ctx) {
 		&try @buffer.append_decimal(&~out, ~row[]/provider[]/module/len)
 		~item: ptr(%Selection)
 		; Only first uses contribute rows.
-		&try @inspect.selections(&~ctx, ~row, &~item)
+		&try @inspect.selections(&~ctx, ~row[], &~item)
 		; Explicit lists already show the requested names, including an empty list.
 		&if and i1 &(icmp eq ptr ~item, null), &(icmp ne i64 ~row[]/namespace/len, 0) {
 			; Keep the unused marker on its owning directive.

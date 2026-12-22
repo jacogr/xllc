@@ -19,7 +19,7 @@ declare void @drop_box(&ref %Box(T))
 ; Rename the binder and propagate a nested failure through the slot.
 &generic V: %Read
 define internal !i64 @read_box(&const %Box(V) ~box, i1 %ready) {
-	&ret &try ~box/child.read(%ready)
+	&ret &try ~box/child[].read(%ready)
 }
 
 &impl %Read for %Buffer

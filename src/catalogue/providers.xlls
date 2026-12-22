@@ -13,7 +13,7 @@ define private i1 @providers.index(&ref %Context ~ctx, &ref %Type.Parser ~parser
 		; Storage declarations have no callable contract.
 		&if icmp ne ptr ~item/function, null {
 			; Named types come from the shared ordinary inventory.
-			&try @resolve.function(&~parser, &~ctx/module, ~item/function)
+			&try @resolve.function(&~parser, &~ctx/module, ~item/function[])
 		}
 		; No deferred prototype reserves a physical name here.
 		&try @candidate.provider(&~ctx/module, &~item)
@@ -38,7 +38,7 @@ define internal i1 @providers.same(&ref %Decl ~left, &ref %Decl ~right) {
 	&try and i1 ~left/function[]/plain_signature, ~right/function[]/plain_signature
 	; Do not discard linkage differences when merging separate declarations.
 	&try @str.equal(~left/function[]/linkage, ~right/function[]/linkage)
-	&ret @resolve.same(~left/function, ~right/function)
+	&ret @resolve.same(~left/function[], ~right/function[])
 }
 
 ; Build a provider-local navigation row borrowing the original candidate.

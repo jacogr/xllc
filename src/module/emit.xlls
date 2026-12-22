@@ -84,7 +84,7 @@ define internal i1 @emit.native(&ref %Scanner ~scan, &ref %Token ~token, %Str %w
 		; The outer call result follows any convention and return attributes.
 		; Nested argument groups and quoted names cannot supply this token.
 		&if and i1 %required, &(@str.equal(%word, &s"void")) {
-			&ret @emit.unsupported(~scan/diagnostics, ~token/span)
+			&ret @emit.unsupported(~scan/diagnostics[], ~token/span)
 		}
 		; Direct callees and inline assembly consume the call even when the
 		; native result spelling is unfamiliar to the interface parser.
@@ -110,23 +110,23 @@ define internal i1 @emit.symbol(&ref %Emission ~ctx, ptr(%FunctionEmitter) %owne
 	&if !@literal.reference(%key) {
 		; Retain the complete attempted spelling for both the owner and member.
 		&if icmp ne i64 &(@str.find_byte(%key, ':')), -1 {
-			&ret @diagnostics.error(~ctx/diagnostics, %site, &s"invalid_enum_reference", &s"invalid enum reference", &s"use &Owner::Member with two uppercase initials")
+			&ret @diagnostics.error(~ctx/diagnostics[], %site, &s"invalid_enum_reference", &s"invalid enum reference", &s"use &Owner::Member with two uppercase initials")
 		}
-		&ret @emit.unsupported(~ctx/diagnostics, %site)
+		&ret @emit.unsupported(~ctx/diagnostics[], %site)
 	}
-	%id = @module.find_literal(~ctx/module, %key)
+	%id = @module.find_literal(~ctx/module[], %key)
 	; Forward lookup is complete before any declaration is emitted.
-	&if icmp eq i64 %id, -1 { &ret @literal.unknown(~ctx/diagnostics, ~ctx/module, %site, %word, false) }
+	&if icmp eq i64 %id, -1 { &ret @literal.unknown(~ctx/diagnostics[], ~ctx/module[], %site, %word, false) }
 	; Raw global types bypass the managed type resolver.
-	&if %extent { &ret @resolve.extent(~ctx/module, ~ctx/diagnostics, %id, %site, &~result) }
+	&if %extent { &ret @resolve.extent(~ctx/module[], ~ctx/diagnostics[], %id, %site, &~result) }
 	; Check the exact written member before consuming its value.
-	&try @access.literal(~ctx/module, ~ctx/diagnostics, %site, %id)
+	&try @access.literal(~ctx/module[], ~ctx/diagnostics[], %site, %id)
 	&ref ~symbol: %Symbol = &~ctx/module[]/symbols/data[%id]
 	~bytes: ptr(%ByteLiteral) = ~ctx/module[]/data[~symbol/decl]/literal[]/bytes
 	; An operand requiring storage must participate in the owner's commit.
 	&if icmp ne ptr ~bytes, null {
 		; Metadata and raw gaps have no transaction for backing storage.
-		&if icmp eq ptr %owner, null { &ret @emit.unsupported(~ctx/diagnostics, %site) }
+		&if icmp eq ptr %owner, null { &ret @emit.unsupported(~ctx/diagnostics[], %site) }
 		~slot: i64 = ~bytes[]/slot
 		; Asset preparation checked the combined size after the last import.
 		&if icmp eq i64 ~bytes[]/input, -1 { ~slot = add i64 ~ctx/files[]/len, ~slot }
@@ -148,11 +148,11 @@ define private i1 @emit.marker(&ref %Emission ~ctx, &ref %Edits ~edits, ptr(%Fun
 		~work = &~module
 	}
 	~typ: ptr(%Type)
-	~ok: i1 = @annotation.type(~work, %site, false, &~typ)
+	~ok: i1 = @annotation.type(~work[], %site, false, &~typ)
 	; A typeof result may be a bare variable in a managed annotation only.
 	&if ~ok {
-		~parser: %Type.Parser = @type.init(~ctx/sources, ~ctx/diagnostics, &~work[]/arena)
-		~ok = @resolve.spelling(&~parser, ~typ, %site)
+		~parser: %Type.Parser = @type.init(~ctx/sources[], ~ctx/diagnostics[], &~work[]/arena)
+		~ok = @resolve.spelling(&~parser, ~typ[], %site)
 		@type.destroy(&~parser)
 	}
 	; A pure replacement never generates a prerequisite on a phi edge.
@@ -185,7 +185,7 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 		&if icmp eq i32 ~token/kind, &Token::Eof {
 			; A staged instruction defers all source bytes until operand replay.
 			&if icmp ne ptr ~edits/staged, null { &ret true }
-			&ret @section.source(~edits/out, ~edits/files, ~edits/pending)
+			&ret @section.source(~edits/out[], ~edits/files[], ~edits/pending)
 		}
 		; Still balance tokens inside a type already replaced from the index.
 		&if icmp ult i64 ~token/span/start, ~edits/pending/start { &continue }
@@ -201,7 +201,7 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 		%byte = ~scan/data[%tokenStart]
 		; Bodies resolve percent names together after their final local definition.
 		&if icmp eq ptr %work, null {
-			%original = @span.bytes(~edits/files, ~token/span)
+			%original = @span.bytes(~edits/files[], ~token/span)
 			; Check raw operands before structural edits consume their ranges.
 			&if icmp eq i64 ~token/split, 0 {
 				; Native addresses can appear in arbitrary attributes and metadata.
@@ -223,7 +223,7 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 			; An interface edit already consumed the current token.
 			&if icmp ne i64 %cursor, ~edits/pending/start { &continue }
 		}
-		%raw = @span.bytes(~edits/files, ~token/span)
+		%raw = @span.bytes(~edits/files[], ~token/span)
 		%word = @str.slice(%raw, &(sub i64 %tokenStart, ~token/span/start), %raw/len)
 		; A native type operand can be qualified outside a managed signature.
 		&if and i1 &(icmp ne i64 ~token/split, 0), &(icmp eq i8 %byte, '%') {
@@ -233,7 +233,7 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 		; Nested instruction groups were opaque to the outer logical-line scan.
 		&if and i1 ~edits/result, &(icmp eq i64 ~scan/depth, 0) {
 			; Never permit another assignment inside a materialized expression.
-			&if icmp eq i8 %byte, '=' { &ret @emit.unsupported(~scan/diagnostics, ~token/span) }
+			&if icmp eq i8 %byte, '=' { &ret @emit.unsupported(~scan/diagnostics[], ~token/span) }
 			; A result-producing expression cannot contain another bare opcode.
 			&if icmp ne i64 ~token/span/start, %initial {
 				%transfer = or i1 &(@scalar.edge(%word)), &(@operand.member(%word, &s"phi landingpad catchpad cleanuppad"))
@@ -245,7 +245,7 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 					%part = or i1 %atomic, &(or i1 %tail, &(@operand.constant(&~scan, %word, true)))
 					; A second instruction cannot be moved ahead of the first.
 					&if !%part {
-						&ret @diagnostics.error(~scan/diagnostics, ~token/span, &s"mixed_storage_instructions", &s"multiple instructions in one expression", &s"put each instruction on a separate line")
+						&ret @diagnostics.error(~scan/diagnostics[], ~token/span, &s"mixed_storage_instructions", &s"multiple instructions in one expression", &s"put each instruction on a separate line")
 					}
 				}
 			}
@@ -264,7 +264,7 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 		%typed = @str.equal(%word, &s"&typed")
 		; Module constants and interfaces have no instruction to own prerequisites.
 		&if and i1 %typed, &(icmp eq ptr ~edits/staged, null) {
-			&ret @operand.misplaced(~scan/diagnostics, ~token/span)
+			&ret @operand.misplaced(~scan/diagnostics[], ~token/span)
 		}
 		; Only a staged instruction may emit loads before its source prefix.
 		&if icmp ne ptr ~edits/staged, null {
@@ -282,7 +282,7 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 			; Visit every extension in source order before replaying this instruction.
 			&if or i1 %expression, &(or i1 ~address, &(icmp eq i8 %byte, '~')) {
 				; Reject illegal prerequisites at the operand that requested them.
-				&try @operand.allow(&~policy, ~scan/diagnostics, ~token/span, ~previous, ~address)
+				&try @operand.allow(&~policy, ~scan/diagnostics[], ~token/span, ~previous, ~address)
 				; Nested instructions may grow the stack while outer edits are live.
 				&if %typed {
 					; The complete pair occupies exactly one original marker span.
@@ -296,7 +296,7 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 					&try @storage.operand(%work, &~edits, &~scan, ~token/span, ~address)
 					; Incoming phi operands cannot execute a GEP in the destination block.
 					&if and i1 &(icmp eq i32 ~policy/mode, &Operand::Direct), &(icmp ne i64 %length, ~edits/out[]/bytes/len) {
-						&ret @operand.allow(&~policy, ~scan/diagnostics, ~token/span, ~previous, false)
+						&ret @operand.allow(&~policy, ~scan/diagnostics[], ~token/span, ~previous, false)
 					}
 				}
 				~local = false
@@ -311,7 +311,7 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 		&if @type.marker(%word) {
 			; Do not consume the next instruction as a missing marker argument.
 			&if icmp ne i8 &(@path.follow(&~scan, true)), '(' {
-				&ret @diagnostics.error(~scan/diagnostics, ~token/span, &s"invalid_type_marker", &s"missing type group", &s"write &type(Type) or &typeof(value)")
+				&ret @diagnostics.error(~scan/diagnostics[], ~token/span, &s"invalid_type_marker", &s"missing type group", &s"write &type(Type) or &typeof(value)")
 			}
 			~argument: %Span
 			; Group scanning keeps nested paths, comments and quoted names inert.
@@ -327,29 +327,29 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 			; Byte literals may require new backing storage in the current transaction.
 			&if %bytes {
 				; Raw module gaps have no initializer or function owner.
-				&if icmp eq ptr %owner, null { &ret @emit.unsupported(~scan/diagnostics, ~use) }
+				&if icmp eq ptr %owner, null { &ret @emit.unsupported(~scan/diagnostics[], ~use) }
 				; Use the same decoded length in raw and managed operands.
 				&try @constant.bytes(%owner, ~use, %word, &~literal)
 			} &elif @str.equal(%word, &s"&embed") {
 				; Only initializers and definitions can commit a backing array.
-				&if icmp eq ptr %owner, null { &ret @emit.unsupported(~scan/diagnostics, ~use) }
+				&if icmp eq ptr %owner, null { &ret @emit.unsupported(~scan/diagnostics[], ~use) }
 				; Replace the entire request, including its optional representation.
 				&try @asset.operand(%owner, &~use, ~scan/end, false, &~literal)
 				~scan/pos = ~use/end
 			} &elif @constant.query(%word) {
 				; Layout queries consume exactly one balanced type group.
-				&if icmp eq ptr %owner, null { &ret @emit.unsupported(~scan/diagnostics, ~use) }
+				&if icmp eq ptr %owner, null { &ret @emit.unsupported(~scan/diagnostics[], ~use) }
 				; Do not accidentally consume the following instruction as a type.
 				&if icmp ne i8 &(@path.follow(&~scan, true)), '(' {
 					; Length accepts fixed arrays and known bytes.
 					&if @str.equal(%word, &s"&len") {
-						&ret @diagnostics.error(~scan/diagnostics, ~use, &s"invalid_len", &s"expected one length operand", &s"write &len with a fixed array or known bytes")
+						&ret @diagnostics.error(~scan/diagnostics[], ~use, &s"invalid_len", &s"expected one length operand", &s"write &len with a fixed array or known bytes")
 					}
 					; Identify the requested component in the correction.
 					&if @str.equal(%word, &s"&alignof") {
-						&ret @diagnostics.error(~scan/diagnostics, ~use, &s"invalid_alignof", &s"expected one alignof type", &s"write &alignof(T) with a sized type")
+						&ret @diagnostics.error(~scan/diagnostics[], ~use, &s"invalid_alignof", &s"expected one alignof type", &s"write &alignof(T) with a sized type")
 					}
-					&ret @diagnostics.error(~scan/diagnostics, ~use, &s"invalid_sizeof", &s"missing sizeof type", &s"write &sizeof(T) with a fixed-size type")
+					&ret @diagnostics.error(~scan/diagnostics[], ~use, &s"invalid_sizeof", &s"missing sizeof type", &s"write &sizeof(T) with a fixed-size type")
 				}
 				~group: %Span
 				; Preserve nesting and quoted type names inside the group.
@@ -360,7 +360,7 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 				; Incoming scalar registers are direct phi inputs but never constants.
 				&if icmp eq i8 ~literal/data[0], '%' {
 					; Constant-only operands cannot consume a runtime size or alignment.
-					&try @operand.allow(&~policy, ~scan/diagnostics, ~use, ~previous, true)
+					&try @operand.allow(&~policy, ~scan/diagnostics[], ~use, ~previous, true)
 				}
 			} &else {
 				~extent: i1 = false
@@ -378,12 +378,12 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 		}
 		; Explicit aliases can also occur in native calls and initializers.
 		&if icmp eq i8 %byte, '@' {
-			%candidate = @module.reference(~ctx/module, ~token/span, %raw)
+			%candidate = @module.reference(~ctx/module[], ~token/span, %raw)
 			; Unselected globals retain their original spelling.
 			&if icmp ne i64 %candidate, -1 {
-				&ref ~target: %Decl = @module.output(~ctx/module, %candidate)
+				&ref ~target: %Decl = @module.output(~ctx/module[], %candidate)
 				; Local prototype activation must preserve native spelling and escapes.
-				&if or i1 &(icmp ne i64 ~token/split, 0), &(icmp ne i64 &(@module.selected(~ctx/module, ~token/span/file, %raw)), -1) {
+				&if or i1 &(icmp ne i64 ~token/split, 0), &(icmp ne i64 &(@module.selected(~ctx/module[], ~token/span/file, %raw)), -1) {
 					; Preserve every native argument and attribute outside the name.
 					&try @edits.replace(&~edits, ~token/span, ~target/name)
 				}
@@ -393,7 +393,7 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 			}
 		}
 		; Mutable storage requires a function instruction.
-		&if icmp eq i8 %byte, '~' { &ret @emit.unsupported(~scan/diagnostics, ~token/span) }
+		&if icmp eq i8 %byte, '~' { &ret @emit.unsupported(~scan/diagnostics[], ~token/span) }
 		; Track the vscale x prefix even outside function instructions.
 		&if icmp eq ptr %work, null {
 			~before = ~previous
@@ -402,16 +402,16 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 		}
 		; Nested operands cannot introduce an SSA annotation.
 		&if and i1 ~local, &(icmp eq i8 %byte, ':') {
-			&ret @emit.unsupported(~scan/diagnostics, ~token/span)
+			&ret @emit.unsupported(~scan/diagnostics[], ~token/span)
 		}
 		; Distinguish an indexed local from native bracketed lists.
 		&if and i1 ~local, &(icmp eq i8 %byte, '[') {
 			; The preceding keyword owns native lists even without whitespace.
-			&if !@emit.native_list(~before) { &ret @emit.unsupported(~scan/diagnostics, ~token/span) }
+			&if !@emit.native_list(~before) { &ret @emit.unsupported(~scan/diagnostics[], ~token/span) }
 		}
 		; A bare global is a value until its argument opener arrives.
 		&if and i1 ~call, &(icmp eq i8 %byte, '(') {
-			&ret @emit.unsupported(~scan/diagnostics, ~site)
+			&ret @emit.unsupported(~scan/diagnostics[], ~site)
 		}
 		%assignment = @str.equal(~previous, &s"=")
 		%start = or i1 &(@str.equal(~previous, &s"{")), &(@str.equal(~previous, &s":"))
@@ -423,7 +423,7 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 			; The instruction owns the native grouping and calling convention.
 			&if @outcome.native_type(&~scan, ~previous, %pending) {
 				; Preserve only declared type names, including quoted spellings.
-				&if icmp ne ptr &(@module.find_type(~ctx/module, %word)), null {
+				&if icmp ne ptr &(@module.find_type(~ctx/module[], %word)), null {
 					; Use the same exact source positions as managed annotations.
 					&try @annotation.record(%work, ~token/span)
 				}
@@ -462,7 +462,7 @@ define private i1 @operand.replay(&ref %FunctionEmitter ~work, %Span %range, %Sp
 		~mark = add i64 ~mark, 1
 	}
 	; Keep the exact suffix, including any nested closing delimiters.
-	&ret @section.source(&~work/body, ~edits/files, ~edits/pending)
+	&ret @section.source(&~work/body, ~edits/files[], ~edits/pending)
 }
 
 ; Isolate one instruction's pending replacements on both exit paths.
@@ -474,7 +474,7 @@ define internal i1 @operand.rewrite(&ref %FunctionEmitter ~work, %Span %range, %
 	~edits/pending = %range
 	~edits/staged = &~work/replacements
 	~edits/result = icmp ne i64 %dest/len, 0
-	~scan: %Scanner = @scanner.init(~work/inputs/sources, ~work/inputs/diagnostics, %range)
+	~scan: %Scanner = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], %range)
 	~ok: i1 = @emit.tokens(&~work/inputs, &~edits, &~scan, &~work, &~work, null)
 	@scanner.destroy(&~scan)
 	; An operand failure must never replay a partial instruction.
@@ -491,7 +491,7 @@ define internal i1 @emit.span(&ref %Emission ~ctx, &ref %Section ~out, %Span ~sp
 	~edits/pending = ~span
 	~edits/files = ~ctx/sources
 	~edits/out = &~out
-	~scan: %Scanner = @scanner.init(~ctx/sources, ~ctx/diagnostics, ~span)
+	~scan: %Scanner = @scanner.init(~ctx/sources[], ~ctx/diagnostics[], ~span)
 	~omit: i1 = false
 	; Gaps and function bodies have no structural interface edits.
 	&if icmp ne ptr ~interface, null {
@@ -604,11 +604,11 @@ define internal i1 @emit.definition(&ref %FunctionEmitter ~work, &ref %Decl ~ite
 	&ref ~fn: %Function = &addr(~work/fn[])
 	; Scan attributes for symbolic operands even in native signatures.
 	&try @emit.span(&~work/inputs, &~work/header, ~item/header, null, &~item)
-	~work/tracking = @origin.needed(@span.bytes(~work/inputs/sources, ~item/body))
+	~work/tracking = @origin.needed(@span.bytes(~work/inputs/sources[], ~item/body))
 	; Parameter definitions precede even an explicit entry label.
 	&try @parameters.emit(&~work)
 	~rest: %Span = @type.interior(~item/body)
-	~scan: %Scanner = @scanner.init(~work/inputs/sources, ~work/inputs/diagnostics, ~rest)
+	~scan: %Scanner = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], ~rest)
 	%ok = @emit.entry(&~work, &~scan, &~rest)
 	@scanner.destroy(&~scan)
 	; Do not publish a partial entry after a scanner failure.
@@ -616,7 +616,7 @@ define internal i1 @emit.definition(&ref %FunctionEmitter ~work, &ref %Decl ~ite
 	~prefix: %Span = ~item/body
 	~prefix/end = ~rest/start
 	; Copy the opening brace through the insertion point exactly once.
-	&try @section.source(&~work/header, ~work/inputs/sources, ~prefix)
+	&try @section.source(&~work/header, ~work/inputs/sources[], ~prefix)
 	; Rewritten headers and entry copies require managed control-flow checks.
 	~work/flow/managed = or i1 ~fn/header_rewrite, ~fn/prologue
 	&if or i1 ~fn/body_candidate, ~work/flow/managed {
@@ -631,7 +631,7 @@ define internal i1 @emit.definition(&ref %FunctionEmitter ~work, &ref %Decl ~ite
 	; Verify original native operands before publishing even a direct body copy.
 	&try @native.body(&~work, @type.interior(~item/body))
 	~rest/end = ~item/body/end
-	&ret @section.source(&~work/body, ~work/inputs/sources, ~rest)
+	&ret @section.source(&~work/body, ~work/inputs/sources[], ~rest)
 }
 
 ; Copy scalar counts before worker release. Names borrow the live module.
@@ -665,7 +665,7 @@ define private void @emit.snapshot(&ref %EmissionStats ~stats, &ref %Decl ~item,
 	; Rollback discards all output contributions but cannot undo memory already used.
 	&if !%committed { &ret }
 	; Aggregate-only runs need no retained worker records.
-	&if icmp ne ptr ~stats/details, null { @emit.record(~stats/details, &~item, &~work) }
+	&if icmp ne ptr ~stats/details, null { @emit.record(~stats/details[], &~item, &~work) }
 	~stats/functions = add i64 ~stats/functions, 1
 	~stats/header = add i64 ~stats/header, ~work/header/bytes/len
 	~stats/allocations = add i64 ~stats/allocations, ~work/allocations/bytes/len
@@ -732,7 +732,7 @@ define private i1 @emit.item(&ref %ModuleEmitter ~parent, &ref %Decl ~item, ptr(
 		; External signatures need no entry section.
 		&if !~fn[]/definition {
 			; The owner may be a later definition or an earlier prototype.
-			&if @emit.reused(~parent/inputs/module, &~item) { &ret true }
+			&if @emit.reused(~parent/inputs/module[], &~item) { &ret true }
 			&ret @emit.span(&~parent/inputs, &~parent/output, ~item/header, null, &~item)
 		}
 	}

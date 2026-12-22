@@ -43,7 +43,7 @@ define private i1 @substitution.copy(ptr(%Arena) %arena, ptr(%Diagnostics) %item
 	; Simultaneous substitution stops at the supplied root, even for nested calls.
 	&if icmp eq i32 ~source/kind, &Type::Variable {
 		; Ordinals identify slots only within the declaration that owns them.
-		&if @generic.owns(~env/scope, ~source/variable) {
+		&if @generic.owns(~env/scope, ~source/variable[]) {
 			; Field arguments already live in the resolved receiver's child array.
 			&if icmp ne ptr ~env/header, null {
 				&ref ~bound: %Type = @type.canonical(&~env/header[]/children[~source/variable[]/ordinal])
@@ -104,5 +104,5 @@ define internal i1 @substitution.apply(ptr(%Arena) %arena, ptr(%Diagnostics) %it
 	~out = @arena.alloc(%arena, 1, &sizeof(%Type))
 	; The selected arena owns the root and every rebuilt child array.
 	&try icmp ne ptr ~out, null
-	&ret @substitution.copy(%arena, %items, &~env, &~source, ~out, 0)
+	&ret @substitution.copy(%arena, %items, &~env, &~source, ~out[], 0)
 }

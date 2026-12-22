@@ -84,7 +84,7 @@ define i32 @main() {
 	~trace: i64 = 0
 	~word = ~result/word
 	~address = &~word
-	&ref ~alias = ~address
+	&ref ~alias = ~address[]
 	; An assignment inside a nested scope must update the visible binding.
 	&if true {
 		~word = add i32 ~word, 1

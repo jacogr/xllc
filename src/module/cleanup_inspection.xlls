@@ -22,7 +22,7 @@ define private %Str @observation.when(i32 %when) {
 ; Observe a committed registration without retaining the worker's lexical chain.
 define internal i1 @observation.register(&ref %FunctionEmitter ~work, &ref %Cleanup ~entry) {
 	&ref ~log: %InspectCleanup = &~work/inspection[]/cleanup
-	~row: ptr(%InspectAction) = @arena.alloc(~work/inputs/permanent, 1, &sizeof(%InspectAction))
+	~row: ptr(%InspectAction) = @arena.alloc(~work/inputs/permanent[], 1, &sizeof(%InspectAction))
 	; A failed report must never publish an incomplete registration.
 	&try icmp ne ptr ~row, null
 	~row[] = zeroinitializer
@@ -49,7 +49,7 @@ define internal i1 @observation.register(&ref %FunctionEmitter ~work, &ref %Clea
 		&if ~fn/method { ~row[]/slot = ~fn/slot }
 		; Provisional snapshots have no local runtime destruction.
 		&if !~owner/provisional {
-			%bytes = @arena.alloc(~work/inputs/permanent, ~owner/active/len, 1)
+			%bytes = @arena.alloc(~work/inputs/permanent[], ~owner/active/len, 1)
 			; The generated flag name lives only in the worker arena.
 			&try icmp ne ptr %bytes, null
 			@memcpy(%bytes, ~owner/active/data, ~owner/active/len)
@@ -66,7 +66,7 @@ define internal i1 @observation.register(&ref %FunctionEmitter ~work, &ref %Clea
 ; Append static events in lowering order without treating siblings as a trace.
 define private ptr(%InspectEvent) @observation.event(&ref %FunctionEmitter ~work, %Span %site, %Str %kind, i64 %id) {
 	&ref ~log: %InspectCleanup = &~work/inspection[]/cleanup
-	~row: ptr(%InspectEvent) = @arena.alloc(~work/inputs/permanent, 1, &sizeof(%InspectEvent))
+	~row: ptr(%InspectEvent) = @arena.alloc(~work/inputs/permanent[], 1, &sizeof(%InspectEvent))
 	; The caller propagates allocation failure through the existing worker result.
 	&if icmp eq ptr ~row, null { &ret null }
 	~row[] = zeroinitializer
@@ -99,7 +99,7 @@ define internal i1 @observation.exit(&ref %FunctionEmitter ~work, ptr(%Cleanup) 
 	; Match newest-first cleanup, excluding caller-owned provisional snapshots.
 	&while icmp ne ptr ~entry, %mark {
 		; Leave skipped entries intact for sibling exits with another outcome.
-		&if !@cleanup.selected(~entry, %outcome) {
+		&if !@cleanup.selected(~entry[], %outcome) {
 			~entry = ~entry[]/next
 			&continue
 		}
@@ -116,7 +116,7 @@ define internal i1 @observation.exit(&ref %FunctionEmitter ~work, ptr(%Cleanup) 
 			; A join can retain both live and released predecessors.
 			&if ~owner/state/maybe { ~state = &s"possibly_moved" }
 		}
-		~step: ptr(%InspectStep) = @arena.alloc(~work/inputs/permanent, 1, &sizeof(%InspectStep))
+		~step: ptr(%InspectStep) = @arena.alloc(~work/inputs/permanent[], 1, &sizeof(%InspectStep))
 		; Never silently omit a reference after an allocation failure.
 		&try icmp ne ptr ~step, null
 		~step[]/id = ~entry[]/action

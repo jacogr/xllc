@@ -16,6 +16,6 @@ define !i64 @provider(&ref T ~item, i1 %ready) {
 define void @drop_box(&ref %Box(T) ~box) {
 	~box/stride = &sizeof(T)
 	~box/alignment = &alignof(T)
-	~box/child.destroy()
+	~box/child[].destroy()
 	&ret
 }

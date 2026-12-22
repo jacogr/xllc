@@ -199,7 +199,7 @@ define private i1 @build.run(&ref %Context ~ctx, &ref %Section ~ir, ptr(i8) %pat
 	}
 	~ctx/report/stage = &s"publish"
 	%start = @system.monotonic_ns(~ctx/timing/clock)
-	~space/published = @build.commit(&~ctx, ~final, %path)
+	~space/published = @build.commit(&~ctx, ~final[], %path)
 	; Publication consumes only the last stage, retaining earlier intermediates.
 	&if ~space/published { ~final[]/owned = null }
 	@timing.stop(~ctx/timing/clock, %start, &~ctx/timing/publish)

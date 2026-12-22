@@ -41,16 +41,16 @@ define internal i1 @slot.active(&ref %FunctionEmitter ~work, %Span %site, &ref %
 ; supplies a nonzero power-of-two alignment and a stack-sized padded extent.
 define internal i1 @storage.allocate(&ref %FunctionEmitter ~work, ptr(%Type) ~typ, %Span %site, &ref %Storage ~out) {
 	~out/readonly = false
-	~out/type = @type.canonical(~typ)
+	~out/type = @type.canonical(~typ[])
 	; Reject an unsized object before emitting its stack allocation.
-	&try @access.layout(~work/inputs/module, ~work/inputs/diagnostics, ~out/type, %site)
+	&try @access.layout(~work/inputs/module[], ~work/inputs/diagnostics[], ~out/type[], %site)
 	; LLVM supplies the ABI alignment for every fixed representation.
-	&if !@type.runtime_sized(~out/type) {
+	&if !@type.runtime_sized(~out/type[]) {
 		&ret @slot.emit(&~work, %site, &~out/address, &s" = alloca ", ~out/type[]/llvm, zeroinitializer, zeroinitializer)
 	}
 	~layout: %Layout
 	; Borrow the same hidden operands as sizeof and alignof.
-	&try @type.layout(&~work, ~out/type, %site, &~layout/size, &~layout/alignment, zeroinitializer)
+	&try @type.layout(&~work, ~out/type[], %site, &~layout/size, &~layout/alignment, zeroinitializer)
 	~total: %Str
 	~raw: %Str
 	~mask: %Str
@@ -77,13 +77,13 @@ define internal i1 @storage.allocate(&ref %FunctionEmitter ~work, ptr(%Type) ~ty
 ; LLVM gives the concrete object zero allocation size. Keep it at offset zero
 ; in an unpacked wrapper so LLVM preserves its alignment and reserves a byte.
 define internal i1 @storage.temporary(&ref %FunctionEmitter ~work, ptr(%Type) ~typ, %Span %site, &ref %Storage ~out) {
-	&ref ~actual: %Type = @type.canonical(~typ)
+	&ref ~actual: %Type = @type.canonical(~typ[])
 	%record = or i1 &(icmp eq i32 ~actual/kind, &Type::Named), &(icmp eq i32 ~actual/kind, &Type::Aggregate)
 	%sequence = or i1 &(icmp eq i32 ~actual/kind, &Type::Array), &(icmp eq i32 ~actual/kind, &Type::Packed)
 	; Even a nonempty array or record can contain only zero-sized elements.
 	&if or i1 %record, %sequence {
 		; A snapshot also stores the concrete value inline.
-		&try @access.layout(~work/inputs/module, ~work/inputs/diagnostics, &~actual, %site)
+		&try @access.layout(~work/inputs/module[], ~work/inputs/diagnostics[], &~actual, %site)
 		~out/readonly = false
 		~out/type = &~actual
 		&ret @slot.emit(&~work, %site, &~out/address, &s" = alloca { ", ~actual/llvm, &s", i8 }", zeroinitializer)

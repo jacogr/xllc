@@ -37,13 +37,13 @@ define private i1 @resolve.symbols(&ref %Diagnostics ~items, &ref %Symbols ~symb
 
 ; Borrow the computed decimal while retaining the original use-site count span.
 define private i1 @resolve.count(&ref %Type.Parser ~parser, &ref %Module ~module, &ref %Type ~typ) {
-	%word = @lexical.local(@span.bytes(~parser/sources, ~typ/sequence[]/count))
+	%word = @lexical.local(@span.bytes(~parser/sources[], ~typ/sequence[]/count))
 	%id = @module.find_literal(&~module, @str.slice(%word, 1, %word/len))
 	; Diagnose the use, including a reference from an earlier file.
 	&if icmp eq i64 %id, -1 {
-		&ret @literal.unknown(~parser/diagnostics, &~module, ~typ/sequence[]/count, %word, true)
+		&ret @literal.unknown(~parser/diagnostics[], &~module, ~typ/sequence[]/count, %word, true)
 	}
-	&ret @resolve.extent(&~module, ~parser/diagnostics, %id, ~typ/sequence[]/count, &~typ/sequence[]/extent)
+	&ret @resolve.extent(&~module, ~parser/diagnostics[], %id, ~typ/sequence[]/count, &~typ/sequence[]/extent)
 }
 
 ; Managed types and raw LLVM arrays require the same nonnegative scalar.
@@ -67,11 +67,11 @@ define private i1 @resolve.application(&ref %Type.Parser ~parser, &ref %Module ~
 	~parts: %Type.Parts
 	; Recover the original base and group spans without splitting quoted names.
 	&try @type.parts(&~parser, ~typ/span, &~parts)
-	~typ/llvm = @lexical.local(@span.bytes(~parser/sources, ~parts/first[0]))
+	~typ/llvm = @lexical.local(@span.bytes(~parser/sources[], ~parts/first[0]))
 	~local: ptr(%LocalAlias) = @alias.local(~parser/aliases, ~parser/arena, ~typ/llvm)
 	; Local aliases already name fully resolved instances, never templates.
 	&if icmp ne ptr ~local, null {
-		&ret @resolve.conflict(~parser/diagnostics, ~parts/last, ~local[]/site, &s"unexpected_type_arguments", &s"local alias has no type parameters", &s"remove the parenthesized type list")
+		&ret @resolve.conflict(~parser/diagnostics[], ~parts/last, ~local[]/site, &s"unexpected_type_arguments", &s"local alias has no type parameters", &s"remove the parenthesized type list")
 	}
 	~typ/identity = @module.find_type(&~module, ~typ/llvm)
 	~scope: ptr(%Generics) = null
@@ -80,7 +80,7 @@ define private i1 @resolve.application(&ref %Type.Parser ~parser, &ref %Module ~
 		~scope = ~typ/identity[]/generics
 		; An ordinary alias cannot consume a supplied type list.
 		&if and i1 &(icmp eq ptr ~scope, null), &(icmp ne ptr ~typ/identity[]/target, null) {
-			&ret @resolve.conflict(~parser/diagnostics, ~parts/last, ~module/data[~typ/identity[]/decl]/name_span, &s"unexpected_type_arguments", &s"alias has no type parameters", &s"remove the parenthesized type list")
+			&ret @resolve.conflict(~parser/diagnostics[], ~parts/last, ~module/data[~typ/identity[]/decl]/name_span, &s"unexpected_type_arguments", &s"alias has no type parameters", &s"remove the parenthesized type list")
 		}
 	}
 	; Aliases and explicit types disappear before LLVM verification. Resolve every
@@ -88,18 +88,18 @@ define private i1 @resolve.application(&ref %Type.Parser ~parser, &ref %Module ~
 	&if and i1 &(or i1 ~parser/alias_target, ~parser/substitution), &(icmp eq ptr ~scope, null) {
 		; An unknown constructor cannot be satisfied by a later local alias.
 		&if icmp eq ptr ~typ/identity, null {
-			&ret @diagnostics.error(~parser/diagnostics, ~parts/first[0], &s"unknown_named_type", &s"unknown type constructor", &s"declare a generic header or alias at module scope")
+			&ret @diagnostics.error(~parser/diagnostics[], ~parts/first[0], &s"unknown_named_type", &s"unknown type constructor", &s"declare a generic header or alias at module scope")
 		}
-		&ret @resolve.conflict(~parser/diagnostics, ~parts/last, ~module/data[~typ/identity[]/decl]/name_span, &s"unexpected_type_arguments", &s"type has no type parameters", &s"remove the parenthesized type list")
+		&ret @resolve.conflict(~parser/diagnostics[], ~parts/last, ~module/data[~typ/identity[]/decl]/name_span, &s"unexpected_type_arguments", &s"type has no type parameters", &s"remove the parenthesized type list")
 	}
 	; Leave unknown native groups entirely opaque, including their contents.
 	&if icmp eq ptr ~scope, null {
 		~typ/kind = &Type::Native
 		~typ/identity = null
-		~typ/llvm = @span.bytes(~parser/sources, ~typ/span)
+		~typ/llvm = @span.bytes(~parser/sources[], ~typ/span)
 		&ret true
 	}
-	~scan: %Scanner = @scanner.init(~parser/sources, ~parser/diagnostics, @type.interior(~parts/last))
+	~scan: %Scanner = @scanner.init(~parser/sources[], ~parser/diagnostics[], @type.interior(~parts/last))
 	%outer = ~parser/managed
 	~parser/managed = true
 	%ok = @type.members(&~parser, &~typ, &~scan)
@@ -111,9 +111,9 @@ define private i1 @resolve.application(&ref %Type.Parser ~parser, &ref %Module ~
 	&if icmp ne i64 ~typ/len, ~scope[]/len {
 		; Aliases cannot drop the entire list to obtain an erased base.
 		&if icmp ne ptr ~typ/identity[]/target, null {
-			&ret @resolve.conflict(~parser/diagnostics, ~parts/last, ~scope[]/site, &s"wrong_type_arity", &s"wrong number of alias type arguments", &s"supply one type per alias variable in declaration order")
+			&ret @resolve.conflict(~parser/diagnostics[], ~parts/last, ~scope[]/site, &s"wrong_type_arity", &s"wrong number of alias type arguments", &s"supply one type per alias variable in declaration order")
 		}
-		&ret @resolve.conflict(~parser/diagnostics, ~parts/last, ~scope[]/site, &s"wrong_type_arity", &s"wrong number of header type arguments", &s"supply one type per declared variable or omit the parentheses for the bare header")
+		&ret @resolve.conflict(~parser/diagnostics[], ~parts/last, ~scope[]/site, &s"wrong_type_arity", &s"wrong number of header type arguments", &s"supply one type per declared variable or omit the parentheses for the bare header")
 	}
 	&ret true
 }
@@ -124,7 +124,7 @@ define internal i1 @resolve.spelling(&ref %Type.Parser ~parser, &ref %Type ~typ,
 	&if @type.direct(&~typ) { &ret true }
 	; Native address spaces retain their exact qualified spelling.
 	&if @type.qualified_pointer(&~parser, ~typ/span) { &ret true }
-	&ret @diagnostics.error(~parser/diagnostics, %site, &s"invalid_native_type", &s"type has no fixed LLVM value representation", &s"use a pointer such as ptr(T), a byte offset or a managed call")
+	&ret @diagnostics.error(~parser/diagnostics[], %site, &s"invalid_native_type", &s"type has no fixed LLVM value representation", &s"use a pointer such as ptr(T), a byte offset or a managed call")
 }
 
 ; Preserve written type names independently of their lowered spelling.
@@ -142,7 +142,7 @@ define private i1 @resolve.observe_type(&ref %Type.Parser ~parser, &ref %Module 
 	%width = sub i64 ~typ/span/end, ~typ/span/start
 	; Inferred identities can lack a complete source spelling.
 	&if icmp ugt i64 ~typ/llvm/len, %width { &ret true }
-	%original = @span.bytes(~parser/sources, ~typ/span)
+	%original = @span.bytes(~parser/sources[], ~typ/span)
 	~local: %Str = %original
 	; Inactive provider prototypes are resolved but never replayed. Keep the
 	; namespace prefix in focused reports without altering grouped usage.
@@ -170,11 +170,11 @@ define internal i1 @resolve.type(&ref %Type.Parser ~parser, &ref %Module ~module
 		%site = ~typ/span
 		%outer = ~parser/substitution
 		~parser/substitution = true
-		%resolved = @resolve.type(&~parser, &~module, ~typ/children)
+		%resolved = @resolve.type(&~parser, &~module, ~typ/children[])
 		~parser/substitution = %outer
 		; The inner span owns grouped applications and all diagnostics within them.
 		&try %resolved
-		%actual = @type.canonical(~typ/children)
+		%actual = @type.canonical(~typ/children[])
 		; Reject an erased type even if its enclosing position accepts indirection.
 		&try @resolve.spelling(&~parser, %actual, %site)
 		~typ = ~typ/children[]
@@ -192,7 +192,7 @@ define internal i1 @resolve.type(&ref %Type.Parser ~parser, &ref %Module ~module
 	&if and i1 ~parser/alias_target, &(icmp eq i32 ~typ/kind, &Type::Native) {
 		; A qualified pointer is a complete layout even outside the scalar set.
 		&if or i1 &(@type.storable(&~typ)), &(@type.qualified_pointer(&~parser, ~typ/span)) { &ret true }
-		&ret @diagnostics.error(~parser/diagnostics, ~typ/span, &s"invalid_local_alias", &s"expected a resolved local type", &s"use a known type, an enclosing type variable or &typeof(value)")
+		&ret @diagnostics.error(~parser/diagnostics[], ~typ/span, &s"invalid_local_alias", &s"expected a resolved local type", &s"use a known type, an enclosing type variable or &typeof(value)")
 	}
 	; Both native and managed names have a definition identity.
 	&if icmp eq i32 ~typ/kind, &Type::Named {
@@ -218,12 +218,12 @@ define internal i1 @resolve.type(&ref %Type.Parser ~parser, &ref %Module ~module
 		&if icmp eq ptr ~typ/identity, null {
 			; A local alias must already be visible when its name is used.
 			&if icmp ne ptr ~parser/aliases, null {
-				&ret @diagnostics.error(~parser/diagnostics, ~typ/span, &s"unknown_named_type", &s"unknown named type", &s"declare the type in the module or define a local alias before this use")
+				&ret @diagnostics.error(~parser/diagnostics[], ~typ/span, &s"unknown_named_type", &s"unknown named type", &s"declare the type in the module or define a local alias before this use")
 			}
-			&ret @diagnostics.error(~parser/diagnostics, ~typ/span, &s"unknown_named_type", &s"unknown named type", &s"declare this type in the module")
+			&ret @diagnostics.error(~parser/diagnostics[], ~typ/span, &s"unknown_named_type", &s"unknown named type", &s"declare this type in the module")
 		}
 		; Check only authored constructors, before erasing transparent aliases.
-		%spelling = @span.bytes(~parser/sources, ~typ/span)
+		%spelling = @span.bytes(~parser/sources[], ~typ/span)
 		%base = @lexical.local(%spelling)
 		; Generated identities may borrow unrelated or shorter spans.
 		&if icmp uge i64 %base/len, ~typ/llvm/len {
@@ -234,7 +234,7 @@ define internal i1 @resolve.type(&ref %Type.Parser ~parser, &ref %Module ~module
 				; Preserve provider provenance independently of canonical equality.
 				&if icmp ne i64 %base/len, %spelling/len { ~typ/provider = ~site }
 				; Test the alias itself independently of its target.
-				&try @access.require(&~module, ~parser/diagnostics, ~site, ~typ/identity[]/decl, -1)
+				&try @access.require(&~module, ~parser/diagnostics[], ~site, ~typ/identity[]/decl, -1)
 			}
 		}
 		; Record the written constructor before erasure or transparent alias expansion.
@@ -297,7 +297,7 @@ define private i1 @resolve.signature(&ref %Type.Parser ~parser, &ref %Module ~mo
 		~fn/eligible = false
 	} &elif or i1 %pending, &(icmp ne ptr ~typ/canonical, null) {
 		; Confirm a rewrite only after resolving grouped and symbolic children.
-		&if !@str.equal(@span.bytes(~parser/sources, ~typ/span), ~typ/llvm) { ~fn/header_rewrite = true }
+		&if !@str.equal(@span.bytes(~parser/sources[], ~typ/span), ~typ/llvm) { ~fn/header_rewrite = true }
 	}
 	&ret true
 }
@@ -308,7 +308,7 @@ define internal i1 @resolve.function(&ref %Type.Parser ~parser, &ref %Module ~mo
 	; Resolve table identities before comparing repeated prototypes.
 	&if icmp ne ptr ~fn/generics, null {
 		; Unused constraints still contribute to the ABI.
-		&try @trait.bounds(&~parser, &~module, ~fn/generics)
+		&try @trait.bounds(&~parser, &~module, ~fn/generics[])
 	}
 	; Finalize the result even for a declaration without parameters.
 	&try @resolve.signature(&~parser, &~module, &~fn, &~fn/result)
@@ -317,7 +317,7 @@ define internal i1 @resolve.function(&ref %Type.Parser ~parser, &ref %Module ~mo
 		&ref ~result: %Type = @type.canonical(&~fn/result)
 		; Only named objects and rigid variables can have a destroy capability.
 		&if and i1 &(icmp ne i32 ~result/kind, &Type::Named), &(icmp ne i32 ~result/kind, &Type::Variable) {
-			&ret @diagnostics.error(~parser/diagnostics, ~fn/return_span, &s"invalid_owned_result", &s"expected an owned object result", &s"return a named resource or a generic object with a destroy operation")
+			&ret @diagnostics.error(~parser/diagnostics[], ~fn/return_span, &s"invalid_owned_result", &s"expected an owned object result", &s"return a named resource or a generic object with a destroy operation")
 		}
 	}
 	~i: i64 = 0
@@ -333,7 +333,7 @@ define internal i1 @resolve.function(&ref %Type.Parser ~parser, &ref %Module ~mo
 			&ref ~object: %Type = @type.canonical(&~arg/typ)
 			; A pointer has no implicit ownership of its pointee.
 			&if and i1 &(icmp ne i32 ~object/kind, &Type::Named), &(icmp ne i32 ~object/kind, &Type::Variable) {
-				&ret @diagnostics.error(~parser/diagnostics, ~arg/span, &s"invalid_transfer_type", &s"expected an object parameter", &s"transfer a named resource or a generic object with a destroy operation")
+				&ret @diagnostics.error(~parser/diagnostics[], ~arg/span, &s"invalid_transfer_type", &s"expected an object parameter", &s"transfer a named resource or a generic object with a destroy operation")
 			}
 		}
 		; Recompute the passing shape if an alias hid the actual argument type.
@@ -393,7 +393,7 @@ define internal i1 @resolve.same(&ref %Function ~left, &ref %Function ~right) {
 		; Correspondence is positional and total.
 		&try icmp eq i64 ~left/generics[]/len, ~right/generics[]/len
 		; Matching layouts alone do not ensure matching table arguments.
-		&try @trait.same(~left/generics, ~right/generics)
+		&try @trait.same(~left/generics[], ~right/generics[])
 	}
 	; The two results must agree before pointer erasure.
 	&try @type.match(&~left/result, &~right/result, ~left/generics, ~right/generics)
@@ -484,7 +484,7 @@ define internal i1 @resolve.external_views(&ref %Function ~left, &ref %Function 
 
 ; Keep malformed trait syntax separate from implementation errors.
 define private i1 @trait.invalid(&ref %Type.Parser ~parser, %Span %site) {
-	&ret @diagnostics.error(~parser/diagnostics, %site, &s"invalid_trait_method", &s"invalid trait method", &s"use a fixed signature with a &const Self or &ref Self receiver")
+	&ret @diagnostics.error(~parser/diagnostics[], %site, &s"invalid_trait_method", &s"invalid trait method", &s"use a fixed signature with a &const Self or &ref Self receiver")
 }
 
 ; Parse each slot as an ordinary prototype with one private Self binder.
@@ -494,11 +494,11 @@ define private i1 @trait.methods(&ref %Type.Parser ~parser, &ref %Module ~module
 	&try @type.count_list(&~scan, &~count)
 	; Empty traits cannot witness a method.
 	&if icmp eq i64 ~count, 0 { &ret @trait.invalid(&~parser, ~module/data[~trait/decl]/body) }
-	~trait/methods = @arena.alloc(~parser/arena, ~count, &sizeof(%Method))
+	~trait/methods = @arena.alloc(~parser/arena[], ~count, &sizeof(%Method))
 	; A partial table must never be published.
 	&try icmp ne ptr ~trait/methods, null
 	~trait/self/len = 1
-	~trait/self/data = @arena.alloc(~parser/arena, 1, &sizeof(%Generic))
+	~trait/self/data = @arena.alloc(~parser/arena[], 1, &sizeof(%Generic))
 	; Self is local to this trait even if another trait uses the same spelling.
 	&try icmp ne ptr ~trait/self/data, null
 	~trait/self/data[] = zeroinitializer
@@ -518,19 +518,19 @@ define private i1 @trait.methods(&ref %Type.Parser ~parser, &ref %Module ~module
 		; A result, method name and argument list are mandatory.
 		&if icmp ult i64 ~parts/len, 3 { &ret @trait.invalid(&~parser, ~site) }
 		; Automatic membership is restricted to the single destroy capability.
-		&if @str.equal(@span.bytes(~parser/sources, ~parts/first[0]), &s"&builtin") {
+		&if @str.equal(@span.bytes(~parser/sources[], ~parts/first[0]), &s"&builtin") {
 			; Never infer unrelated methods from one registration.
 			&if or i1 &(icmp ne i64 ~count, 1), &(icmp ne i64 ~parts/len, 5) { &ret @trait.invalid(&~parser, ~site) }
 			; Only destroy has a compiler role.
-			&if !@str.equal(@span.bytes(~parser/sources, ~parts/first[1]), &s"destroy") { &ret @trait.invalid(&~parser, ~site) }
+			&if !@str.equal(@span.bytes(~parser/sources[], ~parts/first[1]), &s"destroy") { &ret @trait.invalid(&~parser, ~site) }
 			~method/signature/destroy = ~parts/first[0]
 			~method/signature/destroy/end = ~parts/first[1]/end
 			~site/start = ~parts/first[2]/start
 			~trait/destroy = true
 		}
 		~method/site = ~parts/previous
-		%name = @span.bytes(~parser/sources, ~method/site)
-		%group = @span.bytes(~parser/sources, ~parts/last)
+		%name = @span.bytes(~parser/sources[], ~method/site)
+		%group = @span.bytes(~parser/sources[], ~parts/last)
 		; Reject a missing operation before slicing away its sigil.
 		&if or i1 &(icmp ult i64 %name/len, 2), &(icmp ne i8 %name/data[0], '@') { &ret @trait.invalid(&~parser, ~site) }
 		; Only a balanced argument group can supply the prototype.
@@ -539,7 +539,7 @@ define private i1 @trait.methods(&ref %Type.Parser ~parser, &ref %Module ~module
 		%old = @trait.slot(&~trait, ~method/name)
 		; Overloading a name within a trait would obscure its slot.
 		&if icmp ne i64 %old, -1 {
-			&ret @resolve.conflict(~parser/diagnostics, ~method/site, ~trait/methods[%old]/site, &s"duplicate_trait_method", &s"duplicate method", &s"keep one signature per operation")
+			&ret @resolve.conflict(~parser/diagnostics[], ~method/site, ~trait/methods[%old]/site, &s"duplicate_trait_method", &s"duplicate method", &s"keep one signature per operation")
 		}
 		&ref ~fn: %Function = &~method/signature
 		~fn/decl = ~trait/decl
@@ -589,13 +589,13 @@ define private i1 @resolve.declaration(&ref %Type.Parser ~parser, &ref %Module ~
 		&ref ~prior: %Decl = &~module/data[%id]
 		; A trait cannot shadow another local type or trait.
 		&if or i1 &(icmp ne ptr ~item/trait, null), &(icmp ne ptr ~prior/trait, null) {
-			&ret @resolve.conflict(~parser/diagnostics, ~item/name_span, ~prior/name_span, &s"duplicate_trait", &s"conflicting trait name", &s"use a distinct name for each trait and type")
+			&ret @resolve.conflict(~parser/diagnostics[], ~item/name_span, ~prior/name_span, &s"duplicate_trait", &s"conflicting trait name", &s"use a distinct name for each trait and type")
 		}
 		; Raw global duplicates and qualified literal keys have separate owners.
 		&if icmp ne i32 ~item/kind, ~prior/kind {
 			; Only a global and a function share the callable namespace.
 			&if icmp ne i8 ~item/name/data[0], '@' { &ret true }
-			&ret @resolve.conflict(~parser/diagnostics, ~item/name_span, ~prior/name_span,
+			&ret @resolve.conflict(~parser/diagnostics[], ~item/name_span, ~prior/name_span,
 				&s"conflicting_global_and_function", &s"conflicting global and function", &s"choose a distinct function name")
 		}
 		; Retained storage from distinct sources must have one physical owner.
@@ -603,7 +603,7 @@ define private i1 @resolve.declaration(&ref %Type.Parser ~parser, &ref %Module ~
 			%both = and i1 &(icmp eq i32 ~item/global[]/status, &GlobalStatus::Definition), &(icmp eq i32 ~prior/global[]/status, &GlobalStatus::Definition)
 			; Preserve LLVM validation of duplicates within a raw source.
 			&if and i1 %both, &(icmp ne i32 ~item/full/file, ~prior/full/file) {
-				&ret @resolve.conflict(~parser/diagnostics, ~item/name_span, ~prior/name_span,
+				&ret @resolve.conflict(~parser/diagnostics[], ~item/name_span, ~prior/name_span,
 					&s"duplicate_global_definition", &s"duplicate global definition", &s"choose distinct physical LLVM names")
 			}
 		}
@@ -622,14 +622,14 @@ define private i1 @resolve.declaration(&ref %Type.Parser ~parser, &ref %Module ~
 				}
 			}
 			; A managed type has exactly one field table.
-			&ret @resolve.conflict(~parser/diagnostics, ~item/name_span, ~prior/name_span,
+			&ret @resolve.conflict(~parser/diagnostics[], ~item/name_span, ~prior/name_span,
 				&s"duplicate_type_definition", &s"duplicate type definition", &s"keep one definition of this type")
 		}
 	}
 	; Parse slots only after collecting every type and function name.
 	&if icmp ne ptr ~item/trait, null {
-		~scan: %Scanner = @scanner.init(~parser/sources, ~parser/diagnostics, @type.interior(~item/body))
-		%valid = @trait.methods(&~parser, &~module, ~item/trait, &~scan)
+		~scan: %Scanner = @scanner.init(~parser/sources[], ~parser/diagnostics[], @type.interior(~item/body))
+		%valid = @trait.methods(&~parser, &~module, ~item/trait[], &~scan)
 		@scanner.destroy(&~scan)
 		&ret %valid
 	}
@@ -657,7 +657,7 @@ define private i1 @resolve.declaration(&ref %Type.Parser ~parser, &ref %Module ~
 	&try @resolve.function(&~parser, &~module, &~fn)
 	; Managed signatures require the body opener on the final header line.
 	&if and i1 ~fn/split_body, ~fn/header_rewrite {
-		&ret @function.missing_body(~parser/diagnostics, ~item/name_span)
+		&ret @function.missing_body(~parser/diagnostics[], ~item/name_span)
 	}
 	~first: ptr(%Function) = ~item/function
 	; Later declarations can refer to a definition or an earlier prototype.
@@ -668,8 +668,8 @@ define private i1 @resolve.declaration(&ref %Type.Parser ~parser, &ref %Module ~
 		; Leave unrelated raw-only interfaces to LLVM.
 		&if or i1 %callable, %managed {
 			; Do not let a conflicting prototype select an ambiguous call ABI.
-			&if !@resolve.same(~first, &~fn) {
-				&ret @resolve.conflict(~parser/diagnostics, ~item/name_span, ~module/data[%id]/name_span,
+			&if !@resolve.same(~first[], &~fn) {
+				&ret @resolve.conflict(~parser/diagnostics[], ~item/name_span, ~module/data[%id]/name_span,
 					&s"conflicting_function_signatures", &s"conflicting function signatures", &s"match the return and parameter annotations")
 			}
 		}
@@ -683,12 +683,12 @@ define private i1 @resolve.declaration(&ref %Type.Parser ~parser, &ref %Module ~
 			%extensions = or i1 ~body[]/body_candidate, ~fn/body_candidate
 			; Distinct files cannot contribute two implementations of one symbol.
 			&if icmp ne i32 ~item/full/file, ~module/data[~body[]/decl]/full/file {
-				&ret @resolve.conflict(~parser/diagnostics, ~item/name_span, ~module/data[~body[]/decl]/name_span,
+				&ret @resolve.conflict(~parser/diagnostics[], ~item/name_span, ~module/data[~body[]/decl]/name_span,
 					&s"duplicate_function_definition", &s"duplicate function definition", &s"choose distinct physical LLVM names")
 			}
 			; Fully native definition validity remains LLVM's responsibility.
 			&if or i1 %headers, %extensions {
-				&ret @resolve.conflict(~parser/diagnostics, ~item/name_span, ~module/data[~body[]/decl]/name_span,
+				&ret @resolve.conflict(~parser/diagnostics[], ~item/name_span, ~module/data[~body[]/decl]/name_span,
 					&s"duplicate_function_definition", &s"duplicate function definition", &s"keep one body for this function")
 			}
 			&ret true
@@ -713,7 +713,7 @@ define private i1 @resolve.lengths(&ref %Type.Parser ~parser, &ref %Module ~modu
 		&try @type.parts(&~parser, ~site, &~parts)
 		; A balanced group is one top-level unit regardless of its interior.
 		&if icmp eq i64 ~parts/len, 2 {
-			%group = @span.bytes(~parser/sources, ~parts/last)
+			%group = @span.bytes(~parser/sources[], ~parts/last)
 			; Do not strip arbitrary brackets as if they were parentheses.
 			&if icmp eq i8 %group/data[0], '(' {
 				; Resolve against the complete symbolic index without evaluating expressions.
@@ -722,7 +722,7 @@ define private i1 @resolve.lengths(&ref %Type.Parser ~parser, &ref %Module ~modu
 				&if icmp ne i64 ~symbol/value/len, 0 { &continue }
 			}
 		}
-		&ret @diagnostics.error(~parser/diagnostics, ~site, &s"invalid_constant_length", &s"constant length requires known bytes", &s"use &len with one byte literal, embedded file or named byte constant")
+		&ret @diagnostics.error(~parser/diagnostics[], ~site, &s"invalid_constant_length", &s"constant length requires known bytes", &s"use &len with one byte literal, embedded file or named byte constant")
 	}
 	&ret true
 }
@@ -763,7 +763,7 @@ define private void @resolve.access(&ref %Module ~module) {
 ; All indexes are complete before visiting any occurrence. Never enter bodies.
 define private i1 @resolve.interfaces(&ref %Type.Parser ~parser, &ref %Module ~module, &ref %Inputs ~files) {
 	; Check even unused collisions between qualified constants and enum members.
-	&try @resolve.symbols(~parser/diagnostics, &~module/symbols)
+	&try @resolve.symbols(~parser/diagnostics[], &~module/symbols)
 	; Resolve forward byte references before named array counts.
 	&try @resolve.lengths(&~parser, &~module, &~files)
 	~i: i64 = 0
@@ -775,7 +775,7 @@ define private i1 @resolve.interfaces(&ref %Type.Parser ~parser, &ref %Module ~m
 	}
 	@resolve.access(&~module)
 	; Explicit destroy roles must be available before deriving membership.
-	&ret @builtin.resolve(~parser/diagnostics, &~module)
+	&ret @builtin.resolve(~parser/diagnostics[], &~module)
 }
 
 ; Freeze once after collection. All surviving spellings belong to sources,

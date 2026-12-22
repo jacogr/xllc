@@ -20,13 +20,13 @@ define internal i64 @trait.slot(&ref %Trait ~trait, %Str %name) {
 
 ; A name alone cannot introduce a trait or an implicit implementation.
 define internal i1 @trait.lookup(&ref %Type.Parser ~parser, &ref %Module ~module, %Span %site, &ref i64 ~id) {
-	~id = @module.find(&~module, @lexical.local(@span.bytes(~parser/sources, %site)))
+	~id = @module.find(&~module, @lexical.local(@span.bytes(~parser/sources[], %site)))
 	; Only a dedicated trait declaration can occupy a constraint.
 	&if icmp ne i64 ~id, -1 {
 		; A named object is not a behaviour contract.
-		&if icmp ne ptr ~module/data[~id]/trait, null { &ret @access.require(&~module, ~parser/diagnostics, %site, ~id, -1) }
+		&if icmp ne ptr ~module/data[~id]/trait, null { &ret @access.require(&~module, ~parser/diagnostics[], %site, ~id, -1) }
 	}
-	&ret @diagnostics.error(~parser/diagnostics, %site, &s"unknown_trait", &s"unknown trait", &s"declare the named trait in this module")
+	&ret @diagnostics.error(~parser/diagnostics[], %site, &s"unknown_trait", &s"unknown trait", &s"declare the named trait in this module")
 }
 
 ; Resolve constraints independently of body use, including forward references.
@@ -44,7 +44,7 @@ define internal i1 @trait.bounds(&ref %Type.Parser ~parser, &ref %Module ~module
 			&while icmp ne ptr ~prior, ~bound {
 				; Duplicate bounds would silently change the ABI.
 				&if icmp eq i64 ~prior[]/trait, ~bound[]/trait {
-					&ret @resolve.conflict(~parser/diagnostics, ~bound[]/site, ~prior[]/site, &s"duplicate_constraint", &s"duplicate constraint", &s"keep one occurrence per variable")
+					&ret @resolve.conflict(~parser/diagnostics[], ~bound[]/site, ~prior[]/site, &s"duplicate_constraint", &s"duplicate constraint", &s"keep one occurrence per variable")
 				}
 				~prior = ~prior[]/next
 			}

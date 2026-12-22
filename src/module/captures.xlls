@@ -34,16 +34,16 @@ define private i1 @capture.constant(&ref %FunctionEmitter ~work, &ref %Impl ~imp
 		~table = ~table[]/next
 		~number = add i64 ~number, 1
 	}
-	~table = @arena.alloc(~work/inputs/permanent, 1, &sizeof(%ConstantTable))
+	~table = @arena.alloc(~work/inputs/permanent[], 1, &sizeof(%ConstantTable))
 	; Retain the record beyond this function worker.
 	&try icmp ne ptr ~table, null
 	; Copy the initializer before constructing its symbol.
-	&try @context.keep(~work/inputs/permanent, &~work/scratch, &~table[]/fields)
+	&try @context.keep(~work/inputs/permanent[], &~work/scratch, &~table[]/fields)
 	~work/scratch/len = 0
 	; Extend the already collision-free implementation symbol.
 	&try @name.write(&~work/scratch, ~impl/table, 0, &s".", ~number)
 	; Publishing a table requires both stable strings.
-	&try @context.keep(~work/inputs/permanent, &~work/scratch, &~table[]/name)
+	&try @context.keep(~work/inputs/permanent[], &~work/scratch, &~table[]/name)
 	~table[]/next = ~impl/constants
 	~impl/constants = ~table
 	~out = ~table[]/name
@@ -92,15 +92,15 @@ define internal i1 @capture.arguments(&ref %FunctionEmitter ~work, &ref %Impl ~i
 		~i = add i64 ~i, 1
 	}
 	; Structural matching has already checked all repeated variable occurrences.
-	&if !@type.accept(~impl/owner, &~owner, ~impl/scope, ~args, %site, false) {
-		&ret @resolve.conflict(~work/inputs/diagnostics, %site, ~impl/site, &s"invalid_reference_argument", &s"implementation would erase protected access", &s"preserve the applied receiver type in the implementation")
+	&if !@type.accept(~impl/owner[], &~owner, ~impl/scope, ~args, %site, false) {
+		&ret @resolve.conflict(~work/inputs/diagnostics[], %site, ~impl/site, &s"invalid_reference_argument", &s"implementation would erase protected access", &s"preserve the applied receiver type in the implementation")
 	}
 	~i = 0
 	; Both validation and capture need complete arguments before following bounds.
 	&while icmp ult i64 ~i, ~impl/scope[]/len {
 		; Every validated binder must have complete evidence.
 		&if icmp eq ptr ~args[~i]/typ, null {
-			&ret @diagnostics.error(~work/inputs/diagnostics, %site, &s"uninferred_implementation", &s"missing receiver type argument", &s"provide a complete applied receiver")
+			&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"uninferred_implementation", &s"missing receiver type argument", &s"provide a complete applied receiver")
 		}
 		~i = add i64 ~i, 1
 	}
@@ -129,15 +129,15 @@ define private i1 @capture.fill(&ref %FunctionEmitter ~work, &ref %Impl ~impl, &
 	&while icmp ult i64 ~j, ~impl/scope[]/len {
 		~actual: ptr(%Type) = ~args[~j]/typ
 		; Bare variables borrow the incoming layout pair for this invocation.
-		&if @type.runtime_sized(~actual) { ~local = true }
+		&if @type.runtime_sized(~actual[]) { ~local = true }
 		; Fixed applications use the erased header's target layout.
-		&try @type.layout(&~work, ~actual, %site, &~fields[~i], &~fields[&(add i64 ~i, 1)], zeroinitializer)
+		&try @type.layout(&~work, ~actual[], %site, &~fields[~i], &~fields[&(add i64 ~i, 1)], zeroinitializer)
 		~i = add i64 ~i, 2
 		~bound: ptr(%Bound) = ~impl/scope[]/data[~j]/bounds
 		; Recursively finish nested contexts before the parent can use their addresses.
 		&while icmp ne ptr ~bound, null {
 			; Forward enclosing variables without looking through their tables.
-			&try @dispatch.table(&~work, ~bound, ~actual, %site, true, &~fields[~next])
+			&try @dispatch.table(&~work, ~bound[], ~actual[], %site, true, &~fields[~next])
 			; An incoming SSA operand cannot appear in a global initializer.
 			&if icmp eq i8 ~fields[~next]/data[0], '%' { ~local = true }
 			~next = add i64 ~next, 1
@@ -158,10 +158,10 @@ define internal i1 @capture.resolve(&ref %FunctionEmitter ~work, &ref %Impl ~imp
 		; A matching declaration alone does not establish a cycle.
 		&if icmp eq ptr ~entry[]/impl, &~impl {
 			; Only a repeated canonical application lacks structural progress.
-			&if @type.equal(~entry[]/owner, &~owner) {
+			&if @type.equal(~entry[]/owner[], &~owner) {
 				; An unfinished entry cannot be forwarded as a valid pointer.
 				&if icmp eq i64 ~entry[]/name/len, 0 {
-					&ret @resolve.conflict(~work/inputs/diagnostics, %site, ~impl/site, &s"implementation_cycle", &s"recursive implementation request", &s"require behaviour on a smaller receiver argument")
+					&ret @resolve.conflict(~work/inputs/diagnostics[], %site, ~impl/site, &s"implementation_cycle", &s"recursive implementation request", &s"require behaviour on a smaller receiver argument")
 				}
 				~out = ~entry[]/name
 				&ret true

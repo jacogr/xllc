@@ -67,7 +67,7 @@ define i32 @main() {
 	~record/word = 40
 	~word = ~record/word
 	~address = &~word
-	&ref ~alias = ~address
+	&ref ~alias = ~address[]
 	; An assignment in an arm must update the visible binding.
 	&if true {
 		~word = add i32 ~word, 1

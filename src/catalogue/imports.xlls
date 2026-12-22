@@ -85,7 +85,7 @@ define internal i64 @imports.exposed(&ref %Context ~ctx, i32 %root, ptr(%Catalog
 	&ref ~module: %Module = &~ctx/module
 	; An explicit export replaces its default physical spelling.
 	&if icmp ne ptr ~catalogue, null {
-		~local = @catalogue.find(~catalogue, %key)
+		~local = @catalogue.find(~catalogue[], %key)
 		; Never fall back to the physical index after an export miss.
 		&if icmp eq i64 ~local, -1 { &ret -1 }
 		%candidate = ~catalogue[]/module/data[~local]/candidate
@@ -238,7 +238,7 @@ define private i1 @imports.lookup(&ref %Context ~ctx, &ref %Qualified ~use) {
 		; All providers must agree with the first selected target.
 		&if icmp ne ptr ~use/matches, null {
 			; A diagnostic has one related span, so show both registrations separately.
-			&if !@imports.compatible(~use/matches, &~entry/provider[]/module/data[~id]) {
+			&if !@imports.compatible(~use/matches[], &~entry/provider[]/module/data[~id]) {
 				@imports.error(&~ctx/diagnostics, ~use/site, ~use/matches[]/registration[]/site, &s"ambiguous_import", &s"ambiguous imported name", &s"first matching import", &s"use separate namespaces or rename the conflicting export")
 				&ret @imports.error(&~ctx/diagnostics, ~use/site, ~entry/site, &s"ambiguous_import", &s"ambiguous imported name", &s"conflicting import", &s"use separate namespaces or rename the conflicting export")
 			}
@@ -358,7 +358,7 @@ define internal i1 @imports.activate(&ref %Context ~ctx, i64 %selected, %Span %s
 				&ret @imports.conflict(&~ctx, ~source/name_span, ~item/name_span, %site)
 			}
 			; The conflicting declaration and catalogue can be in different files.
-			&if !@imports.accepts(&~item, ~source/function) {
+			&if !@imports.accepts(&~item, ~source/function[]) {
 				&ret @imports.conflict(&~ctx, ~source/name_span, ~item/name_span, %site)
 			}
 		}
@@ -429,7 +429,7 @@ define private i1 @imports.operands(&ref %Context ~ctx, &ref %Scanner ~scan, &re
 			&try icmp ne ptr ~key, null
 			~previous: i64
 			; Preserve the source contract for later shorthand and usage lookup.
-			&try @index.insert(&~module/qualified, @module.site_key(~key, ~token/span), %candidate, &~previous)
+			&try @index.insert(&~module/qualified, @module.site_key(~key[], ~token/span), %candidate, &~previous)
 		}
 	}
 	unreachable
@@ -473,7 +473,7 @@ define internal i1 @imports.resolve(&ref %Context ~ctx) {
 				&try @imports.builtin(&~ctx, ~row[]/site, ~row[]/name, &~bytes)
 			}
 		}
-		~row[]/provider = @catalogues.discover(&~ctx, ~row, ~bytes)
+		~row[]/provider = @catalogues.discover(&~ctx, ~row[], ~bytes)
 		; Provider failures already carry the physical diagnostic.
 		&try icmp ne ptr ~row[]/provider, null
 		~row = ~row[]/next
@@ -493,10 +493,10 @@ define internal i1 @imports.resolve(&ref %Context ~ctx) {
 		; Named types are indexed during collection.
 		&if icmp eq i8 %key/data[0], '%' {
 			; An empty public table is conclusive only for absent names.
-			&if icmp eq ptr &(@module.find_type(&~ctx/module, %key)), null { &ret @imports.lookup(&~ctx, ~early) }
+			&if icmp eq ptr &(@module.find_type(&~ctx/module, %key)), null { &ret @imports.lookup(&~ctx, ~early[]) }
 		} &elif icmp eq i8 %key/data[0], '&' {
 			; Member keys are distinct from their containing enum.
-			&if icmp eq i64 &(@module.find_literal(&~ctx/module, @str.slice(%key, 1, %key/len))), -1 { &ret @imports.lookup(&~ctx, ~early) }
+			&if icmp eq i64 &(@module.find_literal(&~ctx/module, @str.slice(%key, 1, %key/len))), -1 { &ret @imports.lookup(&~ctx, ~early[]) }
 		}
 		~early = ~early[]/next
 	}
@@ -512,7 +512,7 @@ define internal i1 @imports.resolve(&ref %Context ~ctx) {
 		; Empty braces contribute only the already discovered reachability edge.
 		&while icmp ne ptr ~entry, null {
 			; Retain each authored entry even when earlier spellings agree.
-			&try @imports.select(&~ctx, ~row[]/provider[]/root, ~row[]/provider, ~entry)
+			&try @imports.select(&~ctx, ~row[]/provider[]/root, ~row[]/provider, ~entry[])
 			~entry = ~entry[]/next
 		}
 		~row = ~row[]/next
@@ -521,7 +521,7 @@ define internal i1 @imports.resolve(&ref %Context ~ctx) {
 	; All local registrations, including forward imports, are now available.
 	&while icmp ne ptr ~use, null {
 		; A partially validated match set must never reach emission.
-		&try @imports.lookup(&~ctx, ~use)
+		&try @imports.lookup(&~ctx, ~use[])
 		~use = ~use[]/next
 	}
 	~row = ~ctx/imports/first
@@ -545,7 +545,7 @@ define internal i1 @imports.resolve(&ref %Context ~ctx) {
 	; No selected symbol reaches the ordinary index until all uses resolve.
 	&while icmp ne ptr ~use, null {
 		; An incompatible physical name aborts before any emission.
-		&try @imports.bind(&~ctx, ~use)
+		&try @imports.bind(&~ctx, ~use[])
 		~use = ~use[]/next
 	}
 	; Retained provider code may depend on otherwise unselected externals.
@@ -585,7 +585,7 @@ define internal i1 @imports.probe(&ref %Module ~module, ptr(%Match) ~match, %Str
 	&while icmp ne ptr ~match, null {
 		~cat: ptr(%Catalogue) = ~match[]/registration[]/provider
 		~match = ~match[]/next
-		%local = @catalogue.find(~cat, %key)
+		%local = @catalogue.find(~cat[], %key)
 		; Missing exports leave room for a visible extension.
 		&if icmp eq i64 %local, -1 { &continue }
 		%candidate = ~cat[]/module/data[%local]/candidate

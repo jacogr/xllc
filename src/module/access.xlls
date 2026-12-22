@@ -132,7 +132,7 @@ define internal i1 @access.require(&ref %Module ~module, &ref %Diagnostics ~item
 	&if icmp ne ptr ~access/view, null { &ret @access.check(&~module, &~items, %site, %id, %symbol) }
 	; During collection only ordinary names can be referenced by ID.
 	&if icmp eq i32 ~module/data[%id]/full/file, %site/file { &ret true }
-	~use: ptr(%AccessSite) = @arena.alloc(~access/arena, 1, &sizeof(%AccessSite))
+	~use: ptr(%AccessSite) = @arena.alloc(~access/arena[], 1, &sizeof(%AccessSite))
 	; No incomplete entry may reach replay.
 	&try icmp ne ptr ~use, null
 	~use[]/site = %site
@@ -195,7 +195,7 @@ define internal i64 @access.lookup(&ref %Module ~module, i32 %source, %Str %word
 		; Prefer an included interface over unrelated deferred declarations.
 		&while icmp ne i64 ~id, -1 {
 			; The requester determines eligibility even in a shared provider.
-			&if @visibility.candidate(~module/access/view, %source, ~id) { &break }
+			&if @visibility.candidate(~module/access/view[], %source, ~id) { &break }
 			~id = ~module/candidates/data[~id]/next
 		}
 		; Retain the first declaration for a missing import diagnostic.

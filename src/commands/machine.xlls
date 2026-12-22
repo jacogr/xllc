@@ -481,7 +481,7 @@ define internal i1 @machine.render(&ref %Json ~out, &ref %Context ~ctx, i1 %succ
 	; End ordered tool metadata before command totals.
 	&try @json.end_array(&~out)
 	; The human and JSON views share one frozen snapshot.
-	&try @machine.stats(&~out, &~ctx, ~ctx/snapshot)
+	&try @machine.stats(&~out, &~ctx, ~ctx/snapshot[])
 	; A failed expansion can still have committed workers.
 	&if ~ctx/snapshot[]/emission/present {
 		; Preserve commit order and omit rolled-back definitions.
