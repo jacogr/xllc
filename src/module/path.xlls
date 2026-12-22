@@ -439,7 +439,85 @@ define private i1 @path.field(&ref %FunctionEmitter ~work, &ref %Storage ~object
 	&ret true
 }
 
-; Resolve a bounded path iteratively. Only nested index expressions recurse.
+; A typed group changes value interpretation without copying aggregate storage.
+define private i1 @path.typed_root(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, &ref %Span ~group, &ref %Storage ~object, i1 %emit, i1 %query, &ref i1 ~ssa) {
+	%depth = ~scan/depth
+	~token: %Token
+	; Bound the entire annotation and path, including generic arguments.
+	&while icmp uge i64 ~scan/depth, %depth {
+		; The scanner owns quoting, comments and delimiter diagnostics.
+		&try @scanner.next(~scan, ~token)
+		~group/end = ~token/span/end
+	}
+	; A group on its own is never a managed path.
+	&if !@path.ssa_suffix(@path.follow(~scan, true)) { &ret @emit.unsupported(~scan/diagnostics[], ~group) }
+	~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~scan/diagnostics[], &addr(~work/arena))
+	~parts: %Type.Parts
+	~type: ptr(%Type)
+	~operand: %Span
+	; Split exactly one type prefix using the ordinary operand grammar.
+	&try @type.parts(~parser, @type.interior(~group), ~parts)
+	; Reuse alias resolution and duplicate annotation diagnostics.
+	&try @typed.split(~work, ~parts, ~type, ~operand)
+	; General expression grouping is outside the path grammar.
+	&if icmp eq ptr ~type, null { &ret @emit.unsupported(~scan/diagnostics[], ~group) }
+	~type = @type.canonical(~type[])
+	; Require a name or existing path, excluding calls and instructions.
+	&try @type.parts(~parser, ~operand, ~parts)
+	%root = @span.bytes(~parser/sources[], ~parts/first[0])
+	; Only a mutable or SSA binding can anchor the inner walk.
+	&if icmp eq i64 &(@str.find_byte(&s"~%", %root/data[0])), -1 { &ret @emit.unsupported(~scan/diagnostics[], ~operand) }
+	~value: %Value = zeroinitializer
+	~ssa = and i1 &(icmp eq i8 %root/data[0], '%'), &(icmp eq i64 ~parts/len, 1)
+	; A bare SSA value needs no storage step.
+	&if ~ssa {
+		; Permit unknown native results under the explicit assertion.
+		&try @value.direct(~work, ~operand, %root, ~value)
+	} &else {
+		~context: %Path.Context = zeroinitializer
+		~context/element = ~type
+		; Track the underlying binding during assignment and address preparation.
+		&if and i1 %emit, ~work/preparing {
+			%start = ~work/borrow_site/start
+			; Do not capture unrelated roots inside an index expression.
+			&if and i1 &(icmp uge i64 ~group/start, %start), &(icmp ule i64 ~group/end, ~work/borrow_site/end) {
+				~work/borrow_site = ~parts/first[0]
+			}
+		}
+		; Complete only the last opaque element of the inner path.
+		&try @path.resolve(~work, ~operand, zeroinitializer, ~object, %emit, %query, &addr(~value), ~context)
+		~ssa = icmp ne ptr ~value/type, null
+		; Matching nonpointer storage retains its address and shallow permissions.
+		&if and i1 &(xor i1 ~ssa, true), &(icmp ne i32 ~type[]/kind, &Type::Pointer) {
+			&ret @value.check(~work, ~operand, ~type, ~object/type)
+		}
+		; An annotated pointer slot supplies its value before the outer index.
+		&if !~ssa {
+			~value/type = ~object/type
+			; Discovery needs only the slot type.
+			&if %emit {
+				; Snapshot once before any outer side effects.
+				&try @storage.finish(~work, ~object, ~operand, false, zeroinitializer, ~value)
+			}
+			~ssa = true
+		}
+	}
+	; Enforce the same pointer permissions and layout checks as a typed value.
+	&if icmp ne ptr ~value/type, null {
+		; Other interpretations must be source compatible.
+		&if !@typed.reinterpret(~type[], @type.canonical(~value/type[])) {
+			; Reject incompatible aggregate assertions before field lookup.
+			&try @value.check(~work, ~operand, ~type, ~value/type)
+		}
+	}
+	~object = zeroinitializer
+	~object/type = ~type
+	~object/address = ~value/value
+	~object/origin = ~value/origin
+	&ret true
+}
+
+; Resolve suffixes iteratively, bounding any typed root separately.
 define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %Str %dest, &ref %Storage ~object, i1 %emit, i1 %query, ptr(%Value) %direct, &ref %Buffer ~indices, &ref %Path.Context ~context) {
 	~root: %Token
 	; The first significant token selects the source namespace.
@@ -461,7 +539,7 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 			~scan/pos = add i64 ~group/start, 1
 			~scan/end = sub i64 ~group/end, 1
 			; The selected root must denote storage or an SSA path into storage.
-			&if icmp eq i64 &(@str.find_byte(&s"~%", @path.follow(&~scan, true))), -1 {
+			&if icmp eq i64 &(@str.find_byte(&s"~%(", @path.follow(&~scan, true))), -1 {
 				&ret @diagnostics.error(~scan/diagnostics[], ~group, &s"invalid_address", &s"expected an addressable path", &s"use a local, field, index or dereference")
 			}
 		}
@@ -479,7 +557,16 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 	~aggregate: %Str = zeroinitializer
 	~ordinals: ptr(%Buffer) = null
 	; Stay in SSA until an explicit pointer step selects storage.
-	&if ~ssa {
+	&if icmp eq i8 ~scan/data[~root/span/start], '(' {
+		; Resolve the complete inner selection before consuming its suffixes.
+		&try @path.typed_root(~work, ~scan, ~root/span, ~object, %emit, %query, ~ssa)
+		; SSA field runs accumulate ordinals only during emission.
+		&if ~ssa {
+			~aggregate = ~object/type[]/llvm
+			; Discovery leaves the extraction buffer untouched.
+			&if %emit { ~ordinals = &addr(~indices) }
+		}
+	} &elif ~ssa {
 		%suffix = @path.follow(&~scan, true)
 		; A bare SSA value cannot serve as an addressable object.
 		&if !@path.ssa_suffix(%suffix) {

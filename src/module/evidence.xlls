@@ -82,7 +82,7 @@ define internal i1 @evidence.operand(&ref %FunctionEmitter ~work, %Span %site, &
 	} &elif icmp eq i8 %word/data[0], '%' {
 		; An indexed SSA root already holds the first pointer.
 		&if icmp eq i64 ~parts/len, 1 { &ret @value.direct(&~work, %site, %word, &~value) }
-	} &elif icmp ne i8 %word/data[0], '~' {
+	} &elif icmp eq i64 &(@str.find_byte(&s"~(", %word/data[0])), -1 {
 		; Layout queries retain a fixed i64 result even before emission.
 		&if @constant.query(%word) {
 			~value/type = @arena.alloc(&~work/arena, 1, &sizeof(%Type))

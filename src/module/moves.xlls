@@ -60,16 +60,30 @@ define private i1 @move.remember(&ref %FunctionEmitter ~work, ptr(%Owner) ~owner
 	&ret true
 }
 
+; Recover the binding inside a previously validated typed path without replaying indices.
+define private i1 @move.alias_root(&ref %FunctionEmitter ~work, %Span ~site, &ref %Binding ~alias) {
+	%word = @span.bytes(~work/inputs/sources[], ~site)
+	; The prefix is complete because path resolution already succeeded.
+	&if icmp eq i8 %word/data[0], '(' {
+		~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], &addr(~work/arena))
+		~parts: %Type.Parts
+		; Skip the asserted type while retaining the original name span.
+		&try @type.parts(~parser, @type.interior(~site), ~parts)
+		~site = ~parts/first[@typed.prefix(~work, ~parts, 0)]
+	}
+	~binding: ptr(%Binding) = @bindings.find(~work/bindings, @span.bytes(~work/inputs/sources[], ~site))
+	; SSA pointer paths have no mutable owner binding.
+	&if icmp ne ptr ~binding, null { ~alias/root = ~binding[]/root }
+	&ret true
+}
+
 ; A local reference to a field must retain the owner's availability checks.
 define internal i1 @move.borrow(&ref %FunctionEmitter ~work, %Span %rhs, %Span %implicit, &ref %Binding ~alias) {
 	; No currently visible binding can require cleanup without an entry.
 	&if icmp eq ptr ~work/cleanup, null { &ret true }
 	; Implicit storage uses the root already selected before evaluating indices.
 	&if icmp ne i64 %implicit/end, 0 {
-		~binding: ptr(%Binding) = @bindings.find(&~work/bindings, @span.bytes(~work/inputs/sources[], %implicit))
-		; SSA pointer paths have no mutable owner binding.
-		&if icmp ne ptr ~binding, null { ~alias/root = ~binding[]/root }
-		&ret true
+		&ret @move.alias_root(~work, %implicit, ~alias)
 	}
 	~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], &~work/arena)
 	~parts: %Type.Parts
@@ -92,9 +106,7 @@ define internal i1 @move.borrow(&ref %FunctionEmitter ~work, %Span %rhs, %Span %
 			&try @type.parts(&~parser, @type.interior(~site), &~inner)
 			~site = ~inner/first[0]
 		}
-		~base: ptr(%Binding) = @bindings.find(&~work/bindings, @span.bytes(~parser/sources[], ~site))
-		; SSA pointer paths and nested instructions have no mutable base.
-		&if icmp ne ptr ~base, null { ~alias/root = ~base[]/root }
+		&ret @move.alias_root(~work, ~site, ~alias)
 	}
 	&ret true
 }

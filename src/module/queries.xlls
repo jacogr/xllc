@@ -63,7 +63,7 @@ define private i1 @query.read(&ref %FunctionEmitter ~work, %Span %range, i1 %typ
 	; Explicit addresses use the same path and permissions as a prefix borrow.
 	&if @str.equal(%word, &s"&addr") { &ret @path.inspect(&~work, ~parts/span, true, true, &~out) }
 	%address = @str.equal(%word, &s"&")
-	%path = or i1 %ssa, &(icmp eq i8 %word/data[0], '~')
+	%path = or i1 %ssa, &(icmp ne i64 &(@str.find_byte(&s"~(", %word/data[0])), -1)
 	~invalid: i1 = @call.head(&~work, &~parts, %word/data[0])
 	; Distinguish an address marker from a nested instruction wrapper.
 	&if %address {

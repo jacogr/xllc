@@ -283,6 +283,8 @@ Pass an aggregate as `%Token %token` and select fields at the point of use. Both
 
 A typed aggregate SSA value supports field reads. Given `%Token = &type { span: %Span }` and `%Span = &type { file: i32, start: i32 }`, the definition `%n = %token/span/start` emits `%n = extractvalue %Token %token, 0, 1`. Each use extracts its own value. Bind the result on its incoming path before using it in a phi node. A native instruction with an unknown result type needs an annotation on the definition.
 
+At a managed operand boundary a parenthesized type and name or path can take a field or index suffix. For example, `(%Cell %opaque[~i])/n` selects the field in storage without loading a complete record. Write through it with `(ptr(%Cell) %opaque)[~i]/n = 42`. A pointer slot supplies its value once before the next index runs. A grouped SSA aggregate such as `(%Cell %result)/n` still uses extraction. The group requires an explicit type and a suffix. Calls and instructions cannot serve as grouped roots.
+
 A field of an SSA aggregate has no storage address. Reject `&%token/span` and assignment to `%token/span/start`. An extracted pointer can select storage with `[]` or an index, preserving its access permissions. For instance, `%view/data[~i]/start` extracts the pointer, evaluates the index once and then selects a field in the pointed-to record. Indexing a fixed array held directly in SSA is outside this path syntax.
 
 ### Annotation propagation and compatibility
