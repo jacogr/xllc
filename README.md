@@ -57,6 +57,8 @@ LLVM can promote these locals to SSA during optimization. Run `xllc expand sum.x
 
 ## Build from source
 
+To install xllc and use its C library bindings in a separate project, follow [Getting started](docs/getting-started.md).
+
 You need Git, GNU Make, Python 3 and a matching LLVM toolchain with `llvm-as` and `clang`. CI tests Linux on x86-64 and arm64 with glibc, and macOS on Apple silicon.
 
 Set `LLVM_BIN` to your LLVM tools directory. Choose the example that matches your system and adjust the version as needed.
@@ -120,6 +122,8 @@ Try the last command from the repository root. Add `--stats` to a build for phas
 - [Language reference](docs/language.md) covers syntax, types and control flow.
 - [Command reference](docs/tooling.md) covers diagnostics, inspection and build options.
 - [Compiler architecture](docs/architecture.md) explains how source becomes LLVM IR.
+
+For design notes and project history, see the [engineering index](docs/README.md).
 
 ## License
 
