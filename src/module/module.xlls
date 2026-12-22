@@ -33,7 +33,6 @@
 define internal void @method.interface(&ref %Method ~method, &ref %Function ~fn) {
 	~fn = zeroinitializer
 	~fn/decl = ~method/decl
-	~fn/slot = ~method/slot
 	~fn/destroy = ~method/destroy
 	~fn/method = true
 	~fn/linkage = &s"external"

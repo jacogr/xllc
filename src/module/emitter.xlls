@@ -31,9 +31,19 @@
 &enum CallState { Deferred, Provisional, Known, Complete }
 ; Each decision owns its status consumer, independently of enclosing calls.
 &enum CallUse { Ordinary, Propagate, Guard, Local }
+; Only a bound call needs a table and a specialized contract. Its slot and
+; declaration identity remain on the permanent method.
+%Dispatch = &type { method: ptr(%Method), context: %Str, signature: ptr(%Signature) }
 %ResolvedCall = &type {
 	provider: %Span, selected: ptr(%Decl),
-	transfers: ptr(%Transfer), site: %Span, group: %Span, state: i32, use: i32, name: %Str, receiver: %Receiver, fn: ptr(%Function), env: %Substitution, result: ptr(%Type), next: ptr(%ResolvedCall)
+	transfers: ptr(%Transfer), site: %Span, group: %Span, state: i32, use: i32, name: %Str, receiver: %Receiver, fn: ptr(%Function), dispatch: ptr(%Dispatch), env: %Substitution, result: ptr(%Type), next: ptr(%ResolvedCall)
+}
+
+; A resolved target is either a direct declaration or a bound method.
+define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
+	; Dispatch already replaced Self with the caller's rigid variable.
+	&if icmp ne ptr ~call/dispatch, null { &ret ~call/dispatch[]/signature }
+	&ret &addr(~call/fn[]/signature)
 }
 
 ; Lexical region identity is independent of basic blocks and SSA visibility.

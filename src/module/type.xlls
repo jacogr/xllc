@@ -720,6 +720,12 @@ define internal i1 @type.match(&ref %Type ~left, &ref %Type ~right, ptr(%Generic
 	&ret @type.walk(@type.canonical(~left), @type.canonical(~right), ~a, ~b, null, zeroinitializer, false, false)
 }
 
+; Callable flows may weaken access but cannot infer a missing pointee or
+; discard a type argument. Pair only the declared binders at each end.
+define internal i1 @type.flows(&ref %Type ~actual, &ref %Type ~formal, ptr(%Generics) ~a, ptr(%Generics) ~b) {
+	&ret @type.walk(@type.canonical(~formal), @type.canonical(~actual), ~b, ~a, null, zeroinitializer, false, true)
+}
+
 ; Exact comparison has no declaration correspondence.
 define internal i1 @type.equal(&ref %Type ~left, &ref %Type ~right) {
 	&ret @type.match(~left, ~right, null, null)

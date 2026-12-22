@@ -43,30 +43,21 @@ define internal i1 @dispatch.method(&ref %FunctionEmitter ~work, &ref %Type ~own
 	&if icmp eq ptr ~selected, null {
 		&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"missing_constraint", &s"no bound provides this method", &s"add the required trait to the generic parameter")
 	}
-	~call/fn = @arena.alloc(~work/arena, 1, &sizeof(%Function))
-	; A worker cannot modify the shared trait signature.
-	&try icmp ne ptr ~call/fn, null
-	&ref ~fn: %Function = &addr(~call/fn[])
-	@method.interface(~selected[], ~fn)
-	~fn/context = ~context
-	~fn/signature/args = @arena.alloc(~work/arena, ~fn/signature/count, &sizeof(%Parameter))
-	; Parameter addresses must survive nested calls.
-	&try icmp ne ptr ~fn/signature/args, null
-	~i: i64 = 0
-	; Replace every Self with the caller's rigid type variable.
-	&while icmp ult i64 ~i, ~fn/signature/count {
-		&ref ~arg: %Parameter = ~fn/signature/args[~i]
-		~arg = ~selected[]/signature/args[~i]
-		~site: %Span = ~arg/typ/span
-		; Self substitution keeps the authored slot's passing convention.
-		&if icmp eq i32 ~arg/typ/kind, &Type::Variable {
-			~arg/typ = ~owner
-			~site = ~arg/span
-		}
-		; Repair direct and borrowed self-references without changing the trait.
-		&try @parameter.expect(~work/arena, ~arg, ~site)
-		~i = add i64 ~i, 1
-	}
+	~call/dispatch = @arena.alloc(~work/arena, 1, &sizeof(%Dispatch))
+	; Nested calls and cleanup replay retain the same table and slot.
+	&try icmp ne ptr ~call/dispatch, null
+	&ref ~dispatch: %Dispatch = ~call/dispatch[]
+	~dispatch/method = ~selected
+	~dispatch/context = ~context
+	~arg: %TypeArgument = zeroinitializer
+	~arg/typ = &addr(~owner)
+	~env: %Substitution = zeroinitializer
+	~env/scope = &addr(~work/inputs/module[]/data[~selected[]/decl]/trait[]/self)
+	~env/args = &addr(~arg)
+	~env/site = %site
+	~env/remaining = &Substitution.MaxNodes
+	; Only the resulting types outlive the one-entry Self environment.
+	&try @signature.substitute(~work/arena, ~work/inputs/diagnostics[], ~env, ~selected[]/signature, ~dispatch/signature)
 	~call/name = %name
 	&ret true
 }
@@ -200,7 +191,7 @@ define internal i1 @dispatch.bounds(&ref %FunctionEmitter ~work, &ref %Generics 
 }
 
 ; Load the slot after evaluating arguments and before beginning the call.
-define internal i1 @dispatch.load(&ref %FunctionEmitter ~work, &ref %Function ~fn, %Span %site, &ref %Str ~callee) {
+define internal i1 @dispatch.load(&ref %FunctionEmitter ~work, &ref %Dispatch ~dispatch, %Span %site, &ref %Str ~callee) {
 	~address: %Str
 	; The entry address and function pointer are distinct SSA values.
 	&try @name.temp(~work, ~address)
@@ -208,9 +199,9 @@ define internal i1 @dispatch.load(&ref %FunctionEmitter ~work, &ref %Function ~f
 	&try @name.temp(~work, ~callee)
 	~work/scratch/len = 0
 	; Every table starts with a contiguous prefix of opaque pointers.
-	&try icmp eq i32 &(@fmt.write2(~work/scratch, &s"{} = getelementptr ptr, ptr {}, i64 ", ~address, ~fn/context)), &Fmt::Ok
+	&try icmp eq i32 &(@fmt.write2(~work/scratch, &s"{} = getelementptr ptr, ptr {}, i64 ", ~address, ~dispatch/context)), &Fmt::Ok
 	; Slot order comes from the trait declaration.
-	&try @buffer.append_decimal(~work/scratch, ~fn/slot)
+	&try @buffer.append_decimal(~work/scratch, ~dispatch/method[]/slot)
 	; The original table remains available as the final context.
 	&try icmp eq i32 &(@fmt.write2(~work/scratch, &s"\0A\09{} = load ptr, ptr {}\0A\09", ~callee, ~address)), &Fmt::Ok
 	&ret @section.generated(~work/body, @buffer.view(~work/scratch), %site)

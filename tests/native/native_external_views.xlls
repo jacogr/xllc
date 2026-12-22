@@ -18,7 +18,7 @@ define private i1 @test.views(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 	; The two namespaces can share a symbol, including nested annotations.
 	&try @resolve.external_views(~a/function[], ~b/function[])
 	; Neither an unqualified redeclaration nor a shared namespace can do so.
-	&try xor i1 &(@resolve.same(~a/function[], ~b/function[])), true
+	&try xor i1 &(@signature.equal(~a/function[]/signature, ~b/function[]/signature)), true
 	~i: i64 = @module.find(&addr(~module), &s"@protected")
 	; Each remaining signature differs from the plain declaration in one contract.
 	&while icmp ult i64 ~i, &(sub i64 ~module/len, ~module/imported) {

@@ -10,6 +10,7 @@
 &include "../source/span.xlls"
 &include "aliases.xlls"
 &include "functions.xlls"
+&include "signatures.xlls"
 &include "builtins.xlls"
 &include "module.xlls"
 &include "candidates.xlls"
@@ -350,72 +351,6 @@ define internal i1 @resolve.function(&ref %Type.Parser ~parser, &ref %Module ~mo
 	&ret true
 }
 
-; Repeated prototypes must agree on every hidden argument in order.
-define private i1 @trait.same(&ref %Generics ~a, &ref %Generics ~b) {
-	~i: i64 = 0
-	; The caller already compared generic arities.
-	&while icmp ult i64 ~i, ~a/len {
-		~left: ptr(%Bound) = ~a/data[~i]/bounds
-		~right: ptr(%Bound) = ~b/data[~i]/bounds
-		; Compare ordered table identities within the corresponding binder.
-		&while icmp ne ptr ~left, null {
-			; A shorter list cannot provide this table.
-			&try icmp ne ptr ~right, null
-			; Equal arity cannot compensate for a reordered list.
-			&try icmp eq i64 ~left[]/trait, ~right[]/trait
-			~left = ~left[]/next
-			~right = ~right[]/next
-		}
-		; Reject any extra trailing bound.
-		&try icmp eq ptr ~right, null
-		~i = add i64 ~i, 1
-	}
-	&ret true
-}
-
-; By-value copies affect only entry code. References require an
-; address and retain their original object annotation.
-define internal i1 @resolve.same(&ref %Function ~left, &ref %Function ~right) {
-	; Repeated headers must agree on who cleans the successful result.
-	&try icmp eq i1 ~left/signature/owned, ~right/signature/owned
-	; Equal status bits cannot make failure and absence interchangeable.
-	&try icmp eq i32 ~left/signature/outcome, ~right/signature/outcome
-	; A changed fixed prefix or variadic tail changes the call contract.
-	&try icmp eq i64 ~left/signature/count, ~right/signature/count
-	; A variadic declaration cannot stand in for a fixed signature.
-	&try icmp eq i1 ~left/signature/variadic, ~right/signature/variadic
-	; A raw-only header must not leave an earlier shorthand target callable.
-	&try icmp eq i1 ~left/signature/ordinary_abi, ~right/signature/ordinary_abi
-	; Arity includes parameters unused by either declaration.
-	&try icmp eq i1 &(icmp eq ptr ~left/signature/generics, null), &(icmp eq ptr ~right/signature/generics, null)
-	; Only generic signatures own parameter arrays.
-	&if icmp ne ptr ~left/signature/generics, null {
-		; Correspondence is positional and total.
-		&try icmp eq i64 ~left/signature/generics[]/len, ~right/signature/generics[]/len
-		; Matching layouts alone do not ensure matching table arguments.
-		&try @trait.same(~left/signature/generics[], ~right/signature/generics[])
-	}
-	; The two results must agree before pointer erasure.
-	&try @type.match(~left/signature/result, ~right/signature/result, ~left/signature/generics, ~right/signature/generics)
-	~i: i64 = 0
-	; Ignore parameter names and definition-local by-value modes.
-	&while icmp ult i64 ~i, ~left/signature/count {
-		; A borrowed address must never substitute for an independent snapshot.
-		&try icmp eq i32 ~left/signature/args[~i]/passing, ~right/signature/args[~i]/passing
-		; Borrow permissions must agree even though both modes lower to ptr.
-		&try icmp eq i1 &(icmp eq i32 ~left/signature/args[~i]/mode, &Parameter::Input), &(icmp eq i32 ~right/signature/args[~i]/mode, &Parameter::Input)
-		; Matching ABI operands must also transfer at the same point.
-		&if or i1 &(@parameter.transfers(~left/signature/args[~i]/mode)), &(@parameter.transfers(~right/signature/args[~i]/mode)) {
-			; Ordinary copies cannot substitute for either transfer contract.
-			&try icmp eq i32 ~left/signature/args[~i]/mode, ~right/signature/args[~i]/mode
-		}
-		; Assignment compatibility would incorrectly relax nested annotations.
-		&try @type.match(~left/signature/args[~i]/typ, ~right/signature/args[~i]/typ, ~left/signature/generics, ~right/signature/generics)
-		~i = add i64 ~i, 1
-	}
-	&ret true
-}
-
 ; Admit only known scalars and ordinary default-address-space pointers.
 define private i1 @resolve.external_value(&ref %Type ~typ) {
 	; Never erase protection at any depth of an annotation.
@@ -671,7 +606,7 @@ define private i1 @resolve.declaration(&ref %Type.Parser ~parser, &ref %Module ~
 		; Leave unrelated raw-only interfaces to LLVM.
 		&if or i1 %callable, %managed {
 			; Do not let a conflicting prototype select an ambiguous call ABI.
-			&if !@resolve.same(~first[], ~fn) {
+			&if !@signature.equal(~first[]/signature, ~fn/signature) {
 				&ret @resolve.conflict(~parser/diagnostics[], ~item/name_span, ~module/data[%id]/name_span,
 					&s"conflicting_function_signatures", &s"conflicting function signatures", &s"match the return and parameter annotations")
 			}

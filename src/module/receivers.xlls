@@ -230,26 +230,27 @@ define internal i1 @receiver.select(&ref %FunctionEmitter ~work, &ref %Type.Part
 		&try @builtin.find(~work/inputs/module[], ~owner[], ~call/fn)
 	}
 	; Every unregistered operation retains ordinary receiver dispatch.
-	&if icmp eq ptr ~call/fn, null {
+	&if and i1 &(icmp eq ptr ~call/dispatch, null), &(icmp eq ptr ~call/fn, null) {
 		; Retain the conventional name across nested argument discovery.
 		&try @receiver.name(~work, ~owner[], ~receiver/operation, ~call/name)
 		; Resolve a conventional operation in the caller's source scope.
 		&try @receiver.operation(~work, ~owner[], ~call)
-	} &elif !~call/fn[]/method {
+	} &elif icmp eq ptr ~call/dispatch, null {
 		; The selected declaration carries the physical LLVM symbol.
 		~call/name = ~work/inputs/module[]/data[~call/fn[]/decl]/name
 		; Registered receiver dispatch depends on the role, not a named import.
 		&try @usage.behavior(~work/inputs/module[]/usage, ~receiver/operation/file, ~receiver/operation, ~call/fn[]/destroy, &s"builtin_receiver", ~call/name)
 	}
 	; A missing target never triggers a search through other namespaces.
-	&if icmp eq ptr ~call/fn, null {
+	&if and i1 &(icmp eq ptr ~call/dispatch, null), &(icmp eq ptr ~call/fn, null) {
 		&ret @diagnostics.error(~work/inputs/diagnostics[], ~receiver/operation, &s"unknown_receiver_operation", &s"unknown receiver operation", &s"declare the operation under the lowercase type name or use a direct call")
 	}
+	&ref ~signature: %Signature = @call.signature(~call)
 	; A receiver must occupy an existing first parameter.
-	&if icmp eq i64 ~call/fn[]/signature/count, 0 {
-		&ret @resolve.conflict(~work/inputs/diagnostics[], ~receiver/operation, ~call/fn[]/signature/parameters, &s"missing_receiver_parameter", &s"operation has no receiver parameter", &s"use a direct call or declare a matching first parameter")
+	&if icmp eq i64 ~signature/count, 0 {
+		&ret @resolve.conflict(~work/inputs/diagnostics[], ~receiver/operation, ~signature/parameters, &s"missing_receiver_parameter", &s"operation has no receiver parameter", &s"use a direct call or declare a matching first parameter")
 	}
-	&ref ~param: %Parameter = &addr(~call/fn[]/signature/args[])
+	&ref ~param: %Parameter = &addr(~signature/args[])
 	&ref ~formal: %Type = @type.canonical(~param/typ)
 	%reference = icmp eq i32 ~param/passing, &Passing::Reference
 	%pointer = icmp eq i32 ~receiver/actual[]/kind, &Type::Pointer

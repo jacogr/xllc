@@ -8361,6 +8361,21 @@ def native_owned_bindings():
 	source = build / "owner-cases.xlls"
 	base = ("%Destroy = &trait { &builtin destroy\n void @destroy(&ref Self) }\n"
 		"&generic T\n%Box = &type { p: ptr(T) }\n&generic V: %Destroy\ndeclare void @use(&ref V)\n")
+	# Two bound operations can share a slot number while using distinct contexts.
+	bound = (base + "%Touch = &trait { void @touch(&ref Self) }\n&generic T: %Destroy + %Touch\n"
+		"define void @test(T ~arg) {\n &own ~x = ~arg\n ~x.touch()\n &ret\n}\n")
+	source.write_text(bound)
+	control = subprocess.check_output([driver, "expand", source], timeout=15)
+	if re.findall(rb"call void %\S+\(ptr %\S+, ptr %xllc\.impl\.(\d+)\)", control) != [b"1", b"0"]:
+		# The ordinary method runs first and automatic destruction follows it.
+		sys.exit(f"native_owned_bindings: wrong dispatch contexts: {control!r}")
+	source.write_text(bound.replace("~x.touch()", "~x.destroy()"))
+	result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+	error, = report(result, 1)["diagnostics"]
+	if error["code"] != "duplicate_destroy" or selected(source.read_bytes(), error["location"]) != "~x.destroy()":
+		# Only the destroy role consumes this tracked generic receiver.
+		sys.exit(f"native_owned_bindings: missing bound destruction conflict: {error}")
+
 	bare = "declare void @drop(&ref %Box)\n"
 	subset = ("&generic T: %Destroy\n&impl %Destroy for %Box(T) { destroy = @drop }\n"
 		"&generic U\ndeclare void @drop(&ref %Box(U))\n")

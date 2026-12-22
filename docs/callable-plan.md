@@ -16,6 +16,7 @@ This is a plan for [typed callbacks](https://github.com/jacogr/xllc/issues/498).
 | Agreed | Use `&const` for read-only access. Keep `&ref` writable. Share a source signature across functions, trait slots and callback types. |
 | Proposed for review | Directional callback checking, explicit erased C boundaries, indirect shorthand and the library pilot below. |
 | FP1 | [Embed the signature](#fp1-measurement) in stable function and method records. Allocate independent parameter storage for substitutions. |
+| FP2 | [Compare and specialize signatures](#fp2-signature-operations) independently of direct and bound targets. |
 | Open before FP4 | Specify which pointer contracts guarantee valid storage for a borrowed implementation. Matching LLVM pointer types alone provides no such guarantee. |
 
 ## Y9 read-only access
@@ -60,7 +61,24 @@ Before Y16, a scratch compiler at `f497337` counted 981 original function alloca
 
 On Darwin arm64, `build/xllc expand src/xllc.xlls --stats` compared Y16 at `927637a` with FP1. Permanent arena use rose from 1,712,152 to 1,716,088 bytes (449 to 451 blocks), peak worker use from 74,408 to 74,536 bytes, and expanded IR from 3,784,727 to 3,808,709 bytes. The changed compiler source includes two more functions. Eight representative inputs produced byte-identical expanded IR and inspection JSON. The query callback still takes three pointers.
 
-Share type traversal while retaining distinct operations for exact redeclaration equality, directional callback compatibility and trait implementation matching. Preserve existing trait adapters. Reuse an unchanged signature. When needed, materialize a substituted signature in the arena appropriate to its lifetime. Never mutate the declaration or retain function-local evidence in permanent records.
+### FP2 signature operations
+
+Repeated declarations use `@signature.equal`. It pairs generic binders by position, checks every ordered bound and preserves the distinction between copying, borrowing and transferring ownership. `@signature.implements` matches whole borrowed `Self` against the association pattern. A trait adapter may load a read-only input for a value parameter. A writable slot still requires a writable implementation. The context mapper checks the target's required subset of captured bounds.
+
+`@signature.compatible` compares supported signatures in the direction of use. Arguments flow into the implementation and the result flows back. A writable borrow may supply a reader. Writable slots keep invariant children. This helper has direct tests. Wiring it into callback checking and deciding when raw pointers can supply borrows remain future work.
+
+`@signature.substitute` borrows an unchanged signature. A result-only substitution shares the original parameter array. A changed array receives fresh storage and rebuilt expectations, including fixed siblings. Inspection uses the module arena for receiver projections. Bound calls use the worker arena and retain the context and a pointer to the permanent method that owns the slot. Neither retains the temporary substitution map.
+
+LLVM 22 reported the same strides on Darwin arm64, Linux arm64 and Linux x86-64. Removing context and slot reduced `%Function` from 392 to 368 bytes. A bound call now allocates a 32-byte dispatch record and a 232-byte signature in place of a 392-byte function copy, before parameter storage. The optional dispatch pointer increases `%ResolvedCall` from 264 to 272 bytes.
+
+On Darwin arm64, `build/xllc expand --stats` gave these arena measurements against FP1 at `7aeb3db`.
+
+| Input | Permanent before | Permanent after | Peak worker before | Peak worker after |
+|---|---:|---:|---:|---:|
+| `src/xllc.xlls` | 1,716,088 B | 1,704,968 B | 74,536 B | 74,536 B |
+| `tests/native/traits.xlls` | 14,848 B | 14,632 B | 4,952 B | 4,576 B |
+
+The compiler gained seven functions. Its expanded IR changed from 3,808,709 to 3,808,444 bytes. Eight representative inputs retained identical expanded IR and inspection JSON. Text and JSON for `@probe`, `@run` and the generic owner cleanup in `@generic` also matched. The query definition and its indirect call still use three pointers.
 
 ## Generic parameters and compatibility
 
