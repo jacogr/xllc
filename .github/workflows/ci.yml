@@ -21,12 +21,10 @@ jobs:
       - uses: actions/checkout@v6.1.0
         with:
           persist-credentials: false
-      - name: Build intermediate and final compilers from source
-        run: make build STATS=1 2>&1
-      - name: Compare compiler bitcode from the intermediate and final compilers
-        run: |
-          build/xllc build src/xllc.xlls -o build/verify.bc --stats
-          cmp build/xllc.bc build/verify.bc
+      - name: Build stage 1, stage 2 and the final compiler
+        run: make STATS=1 2>&1
+      - name: Compare stage-2 and final bitcode
+        run: make verify
 
   test:
     name: Test / ${{ matrix.platform }}

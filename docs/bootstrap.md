@@ -46,7 +46,7 @@ Leave optional results, conditional bindings, nested value propagation, erased g
 
 ## Bootstrap, intermediate and final
 
-Every clean build starts from checked-in source, Python and the LLVM and host toolchain. Never require a previous XLLC binary, including after self-hosting. The build has three roles and two implementations. The Python bootstrap translates the controlled compiler source. Its output, linked as **intermediate A**, is used to build **final B** and verify the rebuild through the full native expansion, LLVM tools and linker. B is the compiler for users and routine rebuilds. The same native source implements A and B.
+Every clean build starts from checked-in source, Python and the LLVM and host toolchain. Never require a previous XLLC binary, including after self-hosting. The default build links three executables from the same native source. Python produces the bitcode for A (`build/stage-1/xllc`). A builds B (`build/stage-2/xllc`), then B builds the distributable `build/xllc`. Run `make verify` after the build to compare the bitcode emitted by A and B. The isolated `make bootstrap` fixtures retain their own A/B pair.
 
 The bootstrap must preserve the code that generates full native semantics in A and B. Keep compiler sources within the supported subset. Read-only qualifiers and ownership transfers remain separate, deferred decisions.
 
@@ -67,7 +67,7 @@ The controlled Python subset accepts `&defer(success)` and `&defer(failure)` in 
 
 For a managed call in a boolean or fallible return, a complete argument such as `&try @read()` can reject before the enclosing call. Keep these calls concrete and use the marker on the whole argument. General nested propagation in assignments or arbitrary LLVM expressions, optional results, conditional bindings and automatic ownership remain outside this subset. Use native checking for full diagnostics, including calls skipped on every exit.
 
-Run `make test TEST=native_conditional_defer` to compare the observable output of [the controlled fixture](../tests/fixtures/bootstrap/conditional_defer.xlls) built by Python, intermediate A and final B. This checks execution independently of compiler reproduction. Compiler adoption remains a separate review.
+Run `make test TEST=native_conditional_defer` to compare the observable output of [the controlled fixture](../tests/fixtures/bootstrap/conditional_defer.xlls) built by Python and both numbered executables. This checks execution independently of compiler reproduction. Compiler adoption remains a separate review.
 
 ## Keep the implementation small
 

@@ -89,7 +89,7 @@ export XLLC_BINDINGS_DIR="$PWD/bindings"
 xllc --version
 ```
 
-xllc is [self-hosting](docs/bootstrap.md). A small Python bootstrap builds an intermediate compiler, which then compiles the same XLLC sources into `build/xllc`. You can start from a clean Git checkout without a previous compiler binary.
+xllc is [self-hosting](docs/bootstrap.md). Python builds `build/stage-1/xllc`, which compiles the same sources into `build/stage-2/xllc`. That compiler builds the final `build/xllc`. Run `make verify` to compare the last two bitcode files. You can start from a clean Git checkout without a previous compiler binary.
 
 ## Run the example
 

@@ -288,23 +288,24 @@ Use one Makefile, the Python standard library, a matched LLVM toolchain and a na
 
 | Target | Responsibility |
 |---|---|
-| `make` or `make build` | Build final B at `build/xllc` from the selected host root |
+| `make` or `make build` | Build both numbered stages and the distributable `build/xllc` from the selected host root |
+| `make verify` | Compare existing stage-2 and final bitcode byte for byte. Missing or different files fail without rebuilding |
 | `make check` | Validate compiler source without native linking. With Python, build bitcode under `build/`. With an explicitly selected native compiler use its `check` command |
-| `make test` | Run shared fixtures through B by default. Use `TEST=buffer` for a subset or `COMPILER=bootstrap/xllc.py` to run shared builds through Python |
+| `make test` | Run shared fixtures through the final compiler by default. Use `TEST=buffer` for a subset or `COMPILER=bootstrap/xllc.py` to run shared builds through Python |
 | `make build/bindings.xlls` | Generate the host header table, compacted sources and active omission list |
-| `make bootstrap` | Rebuild intermediate A with Python and use A to build final B |
+| `make bootstrap` | Rebuild the independent A/B test pair under `build/bootstrap/` |
 | `make bench` | Verify a fresh compiler and [measure repeated workloads](bench.md) |
 | `make clean` | Remove generated artifacts under `build/` |
 
-On a clean checkout, `make` uses Python to build intermediate A at `build/intermediate/a`. A runs its native `build` on the same host root to produce `build/xllc.bc`. External Clang links both generations. Unchanged builds reuse both stages. Make reads [generated dependency rules](inputs.md#reports-and-make) for the active inputs of each generation, including files outside `src/`. A change to an included file triggers a rebuild. Unrelated files and inactive platform inputs do not. Make also tracks the selected root, translator, resolved tool executables and the checkout directory, host, `LLVM_BIN`, `CLANG` and `LDFLAGS` settings. Run `make clean` after changes invisible to timestamps or tool paths.
+On a clean checkout, Python emits `build/stage-1/xllc.bc`. After each translation Clang links the corresponding executable. Run `build/stage-1/xllc` on the same host root to produce `build/stage-2/xllc.bc`, then `build/stage-2/xllc` to produce `build/xllc.bc`. Make runs all three steps and reuses unchanged outputs. Make reads [generated dependency rules](inputs.md#reports-and-make) for the active inputs of each generation, including files outside `src/`. A change to an included file triggers a rebuild. Unrelated files and inactive platform inputs do not. Make also tracks the selected root, translator, resolved tool executables and the checkout directory, host, `LLVM_BIN`, `CLANG` and `LDFLAGS` settings. Run `make clean` after changes invisible to timestamps or tool paths.
 
-Python-specific tests, including the generic pilots and raw assembler forwarding, always use the bootstrap. Native CLI tests always use the local B. Run `make test TEST=native_development` to exercise clean builds, partial rebuilds and compiler selection. The planned `make check` target remains separate from the native `check` command.
+Python-specific tests, including the generic pilots and raw assembler forwarding, always use the bootstrap. Native CLI tests use the final `build/xllc`. Run `make test TEST=native_development` to exercise clean builds, partial rebuilds and compiler selection. The planned `make check` target remains separate from the native `check` command.
 
-When `build/intermediate/a.d` is missing, Make rebuilds the full chain. When only `build/xllc.d` is missing, the current intermediate regenerates final B. Use `make -q` to check whether a rebuild is due.
+When `build/stage-1/xllc.d` is missing, Make rebuilds the full chain. When only `build/stage-2/xllc.d` is missing, Make reuses stage 1 and rebuilds stage 2 and the final compiler. Use `make -q` to check whether a rebuild is due.
 
 ### Generated binding inventory
 
-Both compiler builds include `build/bindings.xlls`. Run `make build/version.txt build/bindings.xlls` before using a separately built compiler to inspect the compiler root. The [generator](../tools/generate_bindings.py) reads the [maintained headers](../bindings) in key order. It selects host guards before trimming comments, blank lines and horizontal margins. Quoted bytes and spacing between tokens are preserved.
+All three generations include `build/bindings.xlls`. Run `make build/version.txt build/bindings.xlls` before using a separately built compiler to inspect the compiler root. The [generator](../tools/generate_bindings.py) reads the [maintained headers](../bindings) in key order. It selects host guards before trimming comments, blank lines and horizontal margins. Quoted bytes and spacing between tokens are preserved.
 
 Review the selected source under `build/bindings/` and the active omissions by header in `build/bindings.skips`. Edit the maintained headers. Make regenerates missing or changed output, retires removed headers and preserves unchanged file timestamps. The compiler embeds the generated table and bytes. User imports still use the [disk provider](bindings.md#installation-and-lookup).
 
@@ -334,7 +335,7 @@ Run `make test TEST=native_fixpoint LLVM_BIN=/path/to/llvm/bin` to rebuild A and
 
 Inspect `build/bootstrap/a.ll`, `b.ll` and `c.ll` at the reported first differing byte on failure. A successful comparison writes `build/bootstrap/record.json` with the host OS, selected root, revision when available, source hashes in include order, target, tool versions, link flags, comparison commands, IR hashes and fixture results. Every bootstrap invalidates the previous record before replacing artifacts. The full suite runs this check in `CI / Test` on pushes to master.
 
-On pull requests and pushes to master, `CI / Build` runs `make build STATS=1` from checkout, then uses the final compiler to rebuild the same root as `build/verify.bc`. Both native invocations print `--stats` to the job log. Locally, `STATS=1` reports a native compilation when Make needs to run it and leaves an up-to-date build untouched. The only verification in Build is a byte comparison against `build/xllc.bc` produced by the intermediate compiler. Keep fixture runs and all test groups in `CI / Test`.
+On pull requests and pushes to master, `CI / Build` runs `make STATS=1` from checkout and then `make verify`. Both native compilations print statistics when they run. The separate verification step compares `build/stage-2/xllc.bc` and `build/xllc.bc` without modifying either. Keep fixture runs and all test groups in `CI / Test`.
 
 After Build passes on a push to master, three independent Test jobs run `make test` on Linux x86-64, Linux arm64 and Darwin arm64. Each builds from source on its own host. The Ubuntu 26.04 images use LLVM 21. The macOS 26 arm64 image uses the preinstalled Homebrew LLVM 20 suite for both assembly and linking. Check the logged architecture and tool versions when investigating platform failures. Pull requests run only Build.
 

@@ -280,8 +280,8 @@ def native_append_parity():
 
 	def compare(*args):
 		"""Python lacks inspect. Compare its compiler A and native rebuild B on the same path."""
-		a = subprocess.check_output([build / "intermediate/a", *args], timeout=15)
-		b = subprocess.check_output([build / "xllc", *args], timeout=15)
+		a = subprocess.check_output([build / "stage-1/xllc", *args], timeout=15)
+		b = subprocess.check_output([build / "stage-2/xllc", *args], timeout=15)
 		if a != b:
 			# Identify the failing command without dumping the included modules.
 			sys.exit(f"native_append_parity: A/B mismatch for {args}")
@@ -7382,11 +7382,11 @@ def check_boolean_defer():
 
 
 def check_defer_parity():
-	"""Run identical controlled input through Python, intermediate A and final B."""
+	"""Run identical controlled input through Python and both numbered stages."""
 	path = Path("tests/fixtures/bootstrap/conditional_defer.xlls")
 	# Snapshots, nested rejection and both operation results, then failed and successful loops.
 	expected = b"3821" + b"8431" + b"52" + b"671" + b"672" + b"142537" + b"14253676" + b"0"
-	for name, driver in (("python", bootstrap), ("a", build / "intermediate/a"), ("b", build / "xllc")):
+	for name, driver in (("python", bootstrap), ("a", build / "stage-1/xllc"), ("b", build / "stage-2/xllc")):
 		# Compare actual effects with an independent trace so shared mistakes also fail.
 		program = build / f"conditional-defer-{name}.bc"
 		subprocess.run([driver, "build", path, "-o", program], check=True, timeout=15)
@@ -10771,26 +10771,38 @@ def native_development():
 		trace = root / "python.args"
 		trace.write_text("")
 		make()
-		expected = ["bootstrap/xllc.py", "build", str(compiler_root), "-o", "build/intermediate/a.bc",
-			"--depfile", "build/intermediate/a.d"]
+		expected = ["bootstrap/xllc.py", "build", str(compiler_root), "-o", "build/stage-1/xllc.bc",
+			"--depfile", "build/stage-1/xllc.d"]
 		if trace.read_text().splitlines() != expected:
 			# Only A may be built through Python.
 			sys.exit("native_development: unexpected bootstrap translation")
-		intermediate = root / "build/intermediate/a"
-		artifacts = (intermediate.with_suffix(".bc"), intermediate, driver.with_suffix(".bc"), driver, root / "build/version.txt")
+		intermediate = root / "build/stage-1/xllc"
+		stage2 = root / "build/stage-2/xllc"
+		artifacts = (intermediate.with_suffix(".bc"), intermediate, stage2.with_suffix(".bc"),
+			stage2, driver.with_suffix(".bc"), driver, root / "build/version.txt")
+		make("verify")
+		# A mismatch must fail verification without rebuilding the changed stage.
+		stage2.with_suffix(".bc").write_bytes(b"mismatch")
+		failed = subprocess.run([*args, "verify"], cwd=root, env=env, capture_output=True, timeout=15)
+		if not failed.returncode or stage2.with_suffix(".bc").read_bytes() != b"mismatch":
+			# Verification must leave the evidence available for inspection.
+			sys.exit("native_development: verification hid a bitcode mismatch")
+		stage2.with_suffix(".bc").unlink()
+		make()
+		make("verify")
 		before = [path.stat().st_mtime_ns for path in artifacts]
 		make()
 		if before != [path.stat().st_mtime_ns for path in artifacts]:
-			# Identical sources and settings must reuse both generations.
+			# Identical sources and settings must reuse all three generations.
 			sys.exit("native_development: unchanged invocation rebuilt the compiler")
 		# Query mode must see a clean build without touching a settings stamp.
 		make("-q")
 		make("test", "TEST=plain")
 		if trace.read_text().splitlines() != expected + ["-B", "tests/run.py"]:
-			# A shared fixture uses B, leaving only the runner itself to Python.
+			# A shared fixture uses the final compiler, leaving only the runner itself to Python.
 			sys.exit("native_development: shared test reran the translator")
 		# Simulate a different cached host without overriding the running compiler.
-		settings = root / "build/intermediate/settings"
+		settings = root / "build/stage-1/settings"
 		current = settings.read_text()
 		settings.write_text(current.replace(os.uname().sysname + "|", "Other|", 1))
 		probe = subprocess.run([*args, "-q"], cwd=root, env=env, timeout=15)
@@ -10806,7 +10818,7 @@ def native_development():
 		settings.write_text(current)
 		# Removing either graph must invalidate its generation without a source edit.
 		python_deps = intermediate.with_suffix(".d")
-		native_deps = driver.with_suffix(".d")
+		native_deps = stage2.with_suffix(".d")
 		for missing in (native_deps, python_deps):
 			# The native sidecar alone can be recovered through the existing intermediate.
 			trace.write_text("")
@@ -10881,13 +10893,13 @@ def native_development():
 		intermediate.write_text("""#!/bin/sh
 # Record the native build and delegate to the source-built intermediate.
 printf '%s\\n' "$@" > native.args
-exec build/intermediate/a.real "$@"
+exec build/stage-1/xllc.real "$@"
 """)
 		intermediate.chmod(0o755)
-		driver.with_suffix(".bc").unlink()
+		stage2.with_suffix(".bc").unlink()
 		make()
-		if (root / "native.args").read_text().splitlines() != ["build", str(compiler_root), "-o", "build/xllc.bc",
-				"--depfile", "build/xllc.d"]:
+		if (root / "native.args").read_text().splitlines() != ["build", str(compiler_root), "-o", "build/stage-2/xllc.bc",
+				"--depfile", "build/stage-2/xllc.d"]:
 			# B must use the same selected source root as A.
 			sys.exit("native_development: wrong native translation")
 		# A fresh source timestamp must invalidate both stages without relying on sleeps.
@@ -10896,14 +10908,14 @@ exec build/intermediate/a.real "$@"
 		make("-W", str(root / "src/lib/str.xlls"))
 		if trace.read_text().splitlines() != expected or driver.stat().st_mtime_ns == prior:
 			# Rebuilding only A would leave the routine compiler stale.
-			sys.exit("native_development: source change did not reach final B")
+			sys.exit("native_development: source change did not reach the final compiler")
 		# An empty fallback lets the translator diagnose a still-required missing input.
 		dependency = root / "src/lib/str.xlls"
 		saved = root / "str.xlls"
 		dependency.rename(saved)
 		failed = subprocess.run(args, cwd=root, env=env, capture_output=True, timeout=120)
 		if not failed.returncode or b"str.xlls" not in failed.stderr:
-			# A stale B cannot substitute for compiling the reduced source tree.
+			# A stale executable cannot substitute for compiling the reduced source tree.
 			sys.exit(f"native_development: missed removed include: {failed}")
 		# Restore the original mtime and require recovery before changing the root.
 		saved.rename(dependency)
@@ -10928,8 +10940,8 @@ exec build/intermediate/a.real "$@"
 		version = root / "build/version.txt"
 		updated = "240229.2359-012abcd"
 		make("build", "XLLC_ROOT=src/alternate root #1.xlls", "XLLC_BUILD_VERSION=" + updated)
-		for binary in (intermediate, driver):
-			# Both executables must carry the new line even outside the checkout.
+		for binary in (intermediate, stage2, driver):
+			# All three executables must carry the new line even outside the checkout.
 			if subprocess.check_output([binary, "--version"]) != f"xllc 0.0.{updated}\n".encode():
 				# Identify which generation missed the asset update.
 				sys.exit(f"native_development: stale version in {binary}")
