@@ -58,7 +58,7 @@ def rejections(group, driver, bad, report=None):
 	sources, expected = cases(group, folder)
 	for name, source in sources.items():
 		code, selection = expected[name]
-		context = f"{group}: {name} in {folder}/cases.xlls\n{source}expected {code} at {selection!r}"
+		context = f"{group}: {name} in {folder}/cases.xlls\n{source.rstrip()}\nexpected {code} at {selection!r}"
 		bad.write_text(source)
 		command = [driver, "expand", bad]
 		if report:
@@ -70,13 +70,17 @@ def rejections(group, driver, bad, report=None):
 			sys.exit(f"{context}, selection requires a report")
 		try:
 			result = subprocess.run(command, capture_output=True, timeout=15)
-			if result.returncode != 1 or result.stdout or f"error[{code}]".encode() not in result.stderr:
-				# Crashes, successful expansion and partial IR all violate rejection.
-				sys.exit(f"{context}, got {result}")
-			if not report:
-				# Preserve the plain expand command for stderr-only checks.
-				yield name, context, result, None
-				continue
+		except subprocess.TimeoutExpired as exc:
+			# Identify the input that stalled expansion.
+			sys.exit(f"{context}, got timeout: {exc}")
+		if result.returncode != 1 or result.stdout or f"error[{code}]".encode() not in result.stderr:
+			# Crashes, successful expansion and partial IR all violate rejection.
+			sys.exit(f"{context}, got {result}")
+		if not report:
+			# Preserve the plain expand command for stderr-only checks.
+			yield name, context, result, None
+			continue
+		try:
 			doc = json.loads(report.read_bytes(), object_pairs_hook=unique)
 			error, = doc["diagnostics"]
 			location = error["location"]
@@ -89,7 +93,7 @@ def rejections(group, driver, bad, report=None):
 			path = location["path"]
 			help_text = error["help"]
 			message = error["message"]
-		except (KeyError, IndexError, TypeError, ValueError, SystemExit, subprocess.TimeoutExpired) as exc:
+		except (KeyError, IndexError, TypeError, ValueError, SystemExit) as exc:
 			# Retain the case identity even for a missing or malformed report.
 			sys.exit(f"{context}, got invalid expansion report: {exc}")
 		if (doc.get("success") is not False or doc.get("command") != "expand"
