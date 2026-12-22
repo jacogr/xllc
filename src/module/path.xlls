@@ -422,8 +422,33 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 	%start = ~root/span/start
 	; Include the address marker in source mappings while looking up only the root.
 	&if icmp eq i8 ~scan/data[%start], '&' {
-		; Address expressions have already been checked for a following name.
-		&try @scanner.next(&~scan, &~root)
+		; Restrict the existing path walk to the single explicit address argument.
+		&if @str.equal(@span.bytes(~work/inputs/sources, ~root/span), &s"&addr") {
+			; Require a complete group before borrowing its interior.
+			&if icmp ne i8 &(@path.follow(&~scan, true)), '(' {
+				&ret @diagnostics.error(~scan/diagnostics, ~root/span, &s"invalid_address", &s"expected an addressable path", &s"write &addr(path)")
+			}
+			~group: %Span
+			; Balance all nested index expressions before narrowing the scanner.
+			&try @path.group(&~scan, &~group)
+			; A suffix outside the group cannot silently extend the selected address.
+			&if icmp ne i8 &(@path.follow(&~scan, true)), 0 { &ret @emit.unsupported(~scan/diagnostics, ~root/span) }
+			~scan/pos = add i64 ~group/start, 1
+			~scan/end = sub i64 ~group/end, 1
+			; The selected root must denote storage or an SSA path into storage.
+			&if icmp eq i64 &(@str.find_byte(&s"~%", @path.follow(&~scan, true))), -1 {
+				&ret @diagnostics.error(~scan/diagnostics, ~group, &s"invalid_address", &s"expected an addressable path", &s"use a local, field, index or dereference")
+			}
+		}
+		; Skip trivia around an explicit root without evaluating any indices.
+		&while true {
+			; Retain the root token for permission and lifetime checks.
+			&try @scanner.next(&~scan, &~root)
+			; Only balanced arguments can contain intervening newlines.
+			&if icmp eq i32 ~root/kind, &Token::Newline { &continue }
+			; A comment can precede the first path token.
+			&if icmp ne i32 ~root/kind, &Token::Comment { &break }
+		}
 	}
 	~ssa: i1 = icmp eq i8 ~scan/data[~root/span/start], '%'
 	~aggregate: %Str = zeroinitializer

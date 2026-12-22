@@ -1,0 +1,35 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Box = &type { n: i32 }
+@look = private constant [9 x i8] c"&addr(~x)"
+@calls = global i32 0
+
+; Return the first index and count each evaluation.
+define i64 @once() {
+	%n = load i32, ptr @calls
+	%next = add i32 %n, 1
+	store i32 %next, ptr @calls
+	ret i64 0
+}
+
+; Select a pointer element in an otherwise native store.
+define void @put(ptr(i32) %p) {
+	store i32 41, ptr &addr(%p[])
+	ret void
+}
+
+; Combine storage, fields, nested indices and a reference initializer.
+define i32 @main() {
+	; Keep &addr(~x) in comments.
+	~box: %Box
+	~values: [2 x i32]
+	~indices: [1 x i64] = zeroinitializer
+	%field = &addr(~box/n)
+	&ref ~value: i32 = &addr(%field[])
+	@put(&addr(~value))
+	%selected = &addr(~values[~indices[@once()]])
+	%selected[] = ~value
+	%n = load i32, ptr @calls
+	&ret add i32 ~values[0], %n
+}

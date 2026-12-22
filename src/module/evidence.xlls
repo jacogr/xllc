@@ -54,6 +54,8 @@ define internal i1 @evidence.operand(&ref %FunctionEmitter ~work, %Span %site, &
 	}
 	; A marked operand contributes its payload type without taking either edge.
 	&if @call.syntax(&~work, &~parts, %word) { &ret @evidence.call(&~work, &~parts, %site, &~value, %defaults) }
+	; Explicit addresses use the same path and permissions as a prefix borrow.
+	&if @str.equal(%word, &s"&addr") { &ret @path.inspect(&~work, %site, true, false, &~value/type) }
 	%address = @str.equal(%word, &s"&")
 	; A wrapper may contain a direct call or a raw instruction with no evidence.
 	&if %address {

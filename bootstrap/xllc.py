@@ -762,6 +762,29 @@ def ssa_path(text):
 	return text[_atom.match(text).end():].startswith((b"[", b"/"))
 
 
+def address_path(text):
+	"""Recover one explicit storage path without evaluating indices."""
+	if text.startswith((b"&~", b"&%")):
+		# Keep prefix addresses during the source migration.
+		return text[1:]
+	parts = pieces(text, 0, len(text))
+	if len(parts) != 2 or text[parts[0]] != b"&addr" or not text[parts[1]].startswith(b"("):
+		# A complete group excludes trailing operands or a second argument list.
+		raise ValueError("expected &addr(path)")
+	path = text[parts[1]][1:-1]
+	steps = pieces(path, 0, len(path))
+	if not steps or not path[steps[0]].startswith((b"~", b"%")):
+		# Only mutable bindings and paths into SSA pointers have storage.
+		raise ValueError("expected a storage path in &addr")
+	if len(steps) == 1 and path[steps[0]].startswith(b"%"):
+		# A register itself has no address.
+		raise ValueError("cannot address an SSA value")
+	if any(not path[step].startswith((b"/", b"[")) for step in steps[1:]):
+		# Reject a comma or call before entering the path resolver.
+		raise ValueError("expected one storage path in &addr")
+	return path[steps[0].start:steps[-1].stop]
+
+
 def bare_call(text):
 	"""Recognize a whole managed call without interpreting native instructions."""
 	if not text.startswith((b"@", b"~", b"%")) or not text.endswith(b")"):
@@ -1112,9 +1135,9 @@ class Function:
 			# A wrapped call supplies evidence just like a direct call.
 			inner = pieces(text, 2, len(text) - 1)
 			return self.evidence(text[inner[0].start:inner[-1].stop], discover)
-		if text.startswith((b"&~", b"&%")):
+		if text.startswith((b"&~", b"&%", b"&addr")):
 			# An address preserves the selected object's entire pointer depth.
-			info, _ = self.resolve(text[1:], inspect=True)
+			info, _ = self.resolve(address_path(text), inspect=True)
 			return self.types.address_type(info), None
 		if text.startswith(b"~") or ssa_path(text):
 			# Discover the selected type without emitting a load or extraction.
@@ -1333,9 +1356,9 @@ class Function:
 		if text.startswith(b"~") or ssa_path(text):
 			# Use the requested name for the final load or SSA extraction.
 			return self.resolve(text, dest, read=True)[1]
-		if text.startswith((b"&~", b"&%")):
+		if text.startswith((b"&~", b"&%", b"&addr")):
 			# Address operands stop before the final read.
-			return self.address(text[1:], dest)
+			return self.address(address_path(text), dest)
 		elif text.startswith(b"&("):
 			# Trim comments around the nested call or instruction before dispatch.
 			inner = pieces(text, 2, len(text) - 1)
@@ -1373,6 +1396,13 @@ class Function:
 					raise ValueError("expected parenthesized type")
 				end = parts[i + 1].stop
 				value = constants(text[span.start:end], self.literals, self.types, self.layouts)
+			elif part == b"&addr":
+				# Replace the entire argument, including any nested operand groups.
+				if i + 1 == len(parts):
+					# Never read past a trailing marker.
+					raise ValueError("expected &addr(path)")
+				end = parts[i + 1].stop
+				value = self.materialize(text[span.start:end])
 			elif part == b"&" and following == b"(":
 				# Nested instructions materialize immediately before their consumer.
 				end = parts[i + 1].stop
@@ -1485,7 +1515,7 @@ class Function:
 			# The successful load itself defines the requested SSA name.
 			self.call(attempt, name, expected=info, propagate=True)
 			return b""
-		if rhs.startswith((b"~", b"&(", b"&~", b"&%", b"&sizeof", b"&alignof")) or ssa_path(rhs) or bare_call(rhs):
+		if rhs.startswith((b"~", b"&(", b"&~", b"&%", b"&addr", b"&sizeof", b"&alignof")) or ssa_path(rhs) or bare_call(rhs):
 			# Use the requested name directly, retaining any inferred call annotation.
 			self.materialize(rhs, name, info)
 			line = b""

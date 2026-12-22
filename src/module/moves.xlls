@@ -74,8 +74,18 @@ define internal i1 @move.borrow(&ref %FunctionEmitter ~work, %Span %rhs, &ref %B
 	; A bare pointer value has no following storage root.
 	&if icmp uge i64 %root, ~parts/len { &ret true }
 	; Direct address expressions preserve the original root through aliases.
-	&if @str.equal(@span.bytes(~parser/sources, ~parts/first[%operand]), &s"&") {
-		~base: ptr(%Binding) = @bindings.find(&~work/bindings, @span.bytes(~parser/sources, ~parts/first[%root]))
+	%marker = @span.bytes(~parser/sources, ~parts/first[%operand])
+	%explicit = @str.equal(%marker, &s"&addr")
+	&if or i1 %explicit, &(@str.equal(%marker, &s"&")) {
+		~site: %Span = ~parts/first[%root]
+		; Look through the balanced argument only after successful materialization.
+		&if %explicit {
+			~inner: %Type.Parts
+			; Recover the same binding without evaluating its path again.
+			&try @type.parts(&~parser, @type.interior(~site), &~inner)
+			~site = ~inner/first[0]
+		}
+		~base: ptr(%Binding) = @bindings.find(&~work/bindings, @span.bytes(~parser/sources, ~site))
 		; SSA pointer paths and nested instructions have no mutable base.
 		&if icmp ne ptr ~base, null { ~alias/root = ~base[]/root }
 	}

@@ -269,7 +269,7 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 		; Only a staged instruction may emit loads before its source prefix.
 		&if icmp ne ptr ~edits/staged, null {
 			@operand.observe(&~policy, &~scan, ~token/kind, %byte, %word)
-			~address: i1 = false
+			~address: i1 = @str.equal(%word, &s"&addr")
 			~nested: i1 = false
 			; The two bare ampersand forms consume the complete following operand.
 			&if and i1 &(@str.equal(%word, &s"&")), &(icmp ult i64 ~token/span/end, ~scan/end) {

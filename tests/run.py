@@ -5874,9 +5874,58 @@ def native_expand_operands():
 			sys.exit(f"native_expand_operands: missing phi guidance: {result}")
 
 
+def check_address_paths(driver):
+	"""Compare explicit addresses with prefix addresses in both compilers."""
+	python = runpy.run_path(bootstrap)
+	current = Path("tests/native/addr.xlls").read_bytes()
+	legacy = current
+	for path in (b"%p[]", b"~box/n", b"%field[]", b"~value", b"~values[~indices[@once()]]"):
+		# Leave the string and comment lookalikes intact.
+		legacy = legacy.replace(b"&addr(" + path + b")", b"&" + path)
+	source = build / "explicit-addr.xlls"
+	output = build / "explicit-addr.bc"
+
+	def native(data):
+		"""Run expansion against the same physical path for both spellings."""
+		source.write_bytes(data)
+		return subprocess.check_output([driver, "expand", source], timeout=15)
+
+	for expand in (native, python["expand"]):
+		ir = expand(current)
+		if ir != expand(legacy) or ir.count(b"call i64 @once()") != 1 or ir.count(b"&addr(~x)") != 2:
+			# Nested indices execute once and native data stays untouched.
+			sys.exit(f"address lowering differs for {expand}: {ir!r}")
+		subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
+		if subprocess.run([llvm / "lli", output], timeout=15).returncode != 42:
+			# The selected field and nested array slot must alias the intended objects.
+			sys.exit(f"address execution failed for {expand}")
+	for path in (b"%p", b"%box/n"):
+		data = b"%Box = &type { n: i32 }\ndefine ptr @bad(ptr %p, %Box %box) {\n &ret &addr(" + path + b")\n}\n"
+		source.write_bytes(data)
+		result = subprocess.run([driver, "expand", source], capture_output=True, timeout=15)
+		if result.returncode != 1 or result.stdout or b"invalid_ssa_address" not in result.stderr:
+			# Neither a register nor an extracted SSA field owns storage.
+			sys.exit(f"addressable SSA value {path}: {result}")
+		try:
+			python["expand"](data)
+		except ValueError as error:
+			# Require rejection by the address parser or SSA field resolver.
+			if "cannot address" not in str(error):
+				raise
+		else:
+			# The controlled bootstrap must reject the same two shapes.
+			sys.exit(f"bootstrap accepted address of {path}")
+	source.write_text("define void @bad(&const i32 ~n) {\n ~p = &addr(~n)\n ~p[] = 1\n &ret\n}\n")
+	result = subprocess.run([driver, "expand", source], capture_output=True, timeout=15)
+	if result.returncode != 1 or b"readonly_store" not in result.stderr:
+		# A captured pointer must retain the original protection.
+		sys.exit(f"address lost read-only access: {result}")
+
+
 def native_expand_paths():
 	"""Check storage traversal, index widths and evaluation order through LLVM."""
 	driver = build / "xllc"
+	check_address_paths(driver)
 	program = build / "paths.bc"
 	result = subprocess.run([driver, "expand", "tests/native/paths.xlls"], capture_output=True, timeout=15)
 	if result.returncode or result.stderr:
@@ -5913,6 +5962,8 @@ def native_expand_paths():
 		(b"ret i32 %opaque[1]", b"missing_element_annotation"),
 		(b"ret i32 %unknown[]", b"unknown_pointer_type"),
 		(b"ret ptr &%p", b"invalid_ssa_address"),
+		(b"ret ptr &addr()", b"invalid_address"),
+		(b"%v = phi ptr [ &addr(%p[1]), %start ]", b"direct_operand_required"),
 		(b"ret i32 ~view[]", b"invalid_dereference"),
 		(b"ret i32 %p[0][]", b"invalid_index_base"),
 		(b"ret i32 %p[i32 %i]", b"invalid_index_type"),

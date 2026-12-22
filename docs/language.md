@@ -23,7 +23,7 @@ Preserve ordinary LLVM text outside extension sites. In particular, do not inter
 | `~x` | Mutable storage binding |
 | `&keyword` | XLLC operation |
 | `&Name`, `&Type::Pointer` | Compile-time literal substitution |
-| `&~x`, `&%p[i64 2]` | Address of the final storage selected by the path |
+| `&addr(~x)`, `&addr(%p[i64 2])` | Address of the final storage selected by the path |
 | `&(instruction)` | Materialize an LLVM instruction as an operand |
 | `@f(...)` | Direct call in an extended expression or statement position |
 
@@ -139,7 +139,7 @@ nested      = "&(" (instruction | [ "&try" ] call) ")"
 assignment  = storage "=" rhs | "&init" path "=" rhs
 access      = "/" name | "[" [ [integerType] operand ] "]"
 path        = mutable { access } | local access { access }
-address     = "&" storage
+address     = "&addr" "(" storage ")" | "&" storage
 typeArgs    = "<" type { "," type } [ "," ] ">"
 receiver    = (path | local) "." name
 call        = (global | qualified | receiver) [ typeArgs ] "(" [ argument { "," argument } [ "," ] ] ")"
@@ -175,6 +175,7 @@ statement   = localAlias | declaration | reference | ssaDef | assignment | call
 - `~x: T` allocates a slot of the lowered type in the function entry block. No initializer means no store. A declaration inside a loop reuses its slot and executes any initializer on each visit. Do not read uninitialized values.
 - If no `~x` is visible, `~x = rhs` declares a slot with the type of the initializer. For example, `~word = ~record/word` copies the field with its declared type. Resolve and evaluate the initializer once before making the binding visible. If the initializer has no known type or literal default, use an annotation such as `~x: i32 = %raw`. Later uses cannot supply a missing type.
 - If `~x` is visible, `~x = rhs` updates that binding even inside a nested scope. Field and index assignments always require an existing root. As with `~x: T = rhs`, the destination determines the store type. There are no implicit conversions.
+- `&addr(path)` takes the address of a local, field, indexed element or dereferenced pointer. Indices run once. A bare SSA value or extracted SSA field has no address. A pointer read from an SSA field can still select storage. The existing `&~x` and `&%p[]` forms remain available during migration.
 - `&ref ~x: T = addressValue` binds the existing address once, with no allocation or copy. Reassigning `~x` writes into that storage. The binding does not follow later changes to the pointer used to initialize it. The address must remain valid while used. In `&ref ~x = addressValue`, a typed pointer supplies its pointee type. An opaque pointer requires an explicit annotation.
 - `&const ~x = addressValue` and `&const ~x: T = addressValue` borrow read-only storage. A parameter such as `&const %Box ~item` uses the caller's address. Fields, array elements and view elements inherit this restriction. Loading a pointer starts a new path with that pointer's own access. See [shallow input access](ownership.md#access-through-a-binding).
 - Mutable names are visible after declaration until the enclosing function, arm or loop body ends. Parameters are in the function scope. A binding is invisible in its own initializer. Reject duplicate active bindings and use outside scope. A hoisted slot does not extend source visibility. SSA definitions retain LLVM's function-wide naming and dominance rules.
