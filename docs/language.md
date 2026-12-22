@@ -300,7 +300,26 @@ A function type consists of a result followed by a parenthesized list of unnamed
 
 Repeated declarations compare the result, the ordered parameter types and passing modes, and the variadic tail. For instance `ptr(i32(ptr,ptr))` agrees with `%Comparator`. Preserve `&const` and `&ref` on unnamed parameters, including nested annotations. A final `...` denotes a variadic tail. Use `()` for zero arguments.
 
-Scalar and aggregate results can precede a parameter group directly. An annotated pointer result takes a second group, as in `ptr(i8) (i32)`. A single `ptr(T)` still describes a pointer to `T`, and `%Box(T)` retains its existing application rules. Dependent function types currently report `generic_callback`. Use a concrete signature.
+Scalar and aggregate results can precede a parameter group directly. An annotated pointer result takes a second group, as in `ptr(i8) (i32)`. A single `ptr(T)` still describes a pointer to `T`, and `%Box(T)` retains its existing application rules.
+
+### Generic callback aliases
+
+An alias can use its own type parameters in a callback. Keep the callback ABI fixed during forwarding by using explicit borrows, pointers or fixed-layout wrappers. A bare variable passed or returned by value reports `generic_callback`. Use a concrete signature for that case.
+
+```llvm
+&generic T
+%Compare = &alias ptr(i32 (&const T, &const T))
+
+; Only the enclosing function needs the size and alignment of T.
+&generic T
+define i32 @compare(&const T ~a, &const T ~b, %Compare(T) %cmp) {
+    &ret %cmp(~a, ~b)
+}
+```
+
+A known function address or a typed callback can establish `T`. For example, an implementation with two `ptr(&const i32)` arguments supplies `i32`. If an ordinary argument establishes `i64` instead, `conflicting_type_arguments` points to both arguments. A destination such as `~slot: %Compare(i32) = @empty()` can complete an otherwise unknown callback result. Opaque pointers supply no element evidence. After substitution the [callback contract](#callback-contracts) still controls argument and result permissions.
+
+The callback receives only its declared operands. A generic implementation needs hidden layout arguments and may also need trait tables. Supply its address through a [concrete wrapper](../tests/native/callback_inference.xlls) that calls the generic function with known types.
 
 ### Indirect calls
 
@@ -474,7 +493,7 @@ Use type-first parameters in signatures and name-first declarations in bodies. T
 &ret @find_variable(&addr(~ctx), %name)
 ```
 
-Native direct calls can supply a complete type list, for example `@check<%Item, i16>(&addr(~item), &addr(~word))`. Supply one type per variable in declaration order, even for unused variables. The compiler checks the substituted annotations and appends the [layout pairs](extensions.md#uniform-calling-convention) after the ordinary arguments. Substitution permits up to 64 nested dependent wrappers and 65,536 rebuilt child slots per call.
+Native direct calls can supply a complete type list, for example `@check<%Item, i16>(&addr(~item), &addr(~word))`. Supply one type per variable in declaration order, even for unused variables. The compiler checks the substituted annotations and appends the [layout pairs](extensions.md#uniform-calling-convention) after the ordinary arguments. Substitution permits up to 64 nested dependent wrappers and 65,536 rebuilt child slots per call. Nested callback results and parameters share these limits.
 
 The declaration determines the calling convention even when a caller knows the concrete type. For a bare generic by-value parameter, the caller copies the argument into a private slot before evaluating the next argument. A later write to the original object cannot change the captured value. A reference parameter still borrows the original address.
 

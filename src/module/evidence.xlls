@@ -8,6 +8,8 @@
 &include "../source/scanner.xlls"
 &include "../source/span.xlls"
 &include "constants.xlls"
+&include "callbacks.xlls"
+&include "module.xlls"
 &include "emitter.xlls"
 &include "functions.xlls"
 &include "receivers.xlls"
@@ -75,9 +77,9 @@ define internal i1 @evidence.operand(&ref %FunctionEmitter ~work, %Span %site, &
 			&ret @evidence.call(~work, ~inner, %site, ~value, %defaults)
 		}
 		&ret true
-	} &elif icmp eq i8 %word/data[0], '@' {
-		; A standalone function address supplies no result type.
-		&ret true
+	} &elif icmp eq i8 &(@module.sigil(~work/inputs/module[], %site, %word/data[0])), '@' {
+		; Keep the selected source declaration without inventing a value type.
+		&ret @value.direct(~work, %site, %word, ~value)
 	} &elif icmp eq i8 %word/data[0], '%' {
 		; An indexed SSA root already holds the first pointer.
 		&if icmp eq i64 ~parts/len, 1 { &ret @value.direct(~work, %site, %word, ~value) }
@@ -120,7 +122,7 @@ define internal i1 @evidence.collect(&ref %FunctionEmitter ~work, &ref %Resolved
 		~i = add i64 ~i, 1
 		; Fixed parameters still undergo normal validation during materialization.
 		&if !~param/expected[]/has_variables { &continue }
-		~value: %Value
+		~value: %Value = zeroinitializer
 		~fallback: i1 = false
 		~defaults: ptr(%Type) = null
 		; Include a borrowed receiver's address shape in ordinary inference.
@@ -141,6 +143,20 @@ define internal i1 @evidence.collect(&ref %FunctionEmitter ~work, &ref %Resolved
 				; A pointer slot supplies the pointer itself as the object type.
 				~value = zeroinitializer
 				~value/type = ~path/address
+			}
+		}
+		; A concrete address supplies slot types only for a callback formal.
+		&if icmp ne ptr ~value/symbol, null {
+			~required: ptr(%Signature) = @type.callback(~param/expected)
+			; Unknown and ordinary pointers supply no implicit callable shape.
+			&if icmp ne ptr ~required, null {
+				~fn: ptr(%Function) = ~value/symbol[]/function
+				; Data and generic implementations need the full address diagnostic.
+				&if icmp ne ptr ~fn, null {
+					; Final argument checking still enforces directional permissions.
+					&if @type.contract(~required[], ~fn[]/signature, ~env/scope, null, ~env/args, ~site, false) { &continue }
+				}
+				&try @callback.address(~work, ~site, ~required[], ~value/symbol[])
 			}
 		}
 		; No evidence leaves the parameter available to a later argument.

@@ -184,13 +184,17 @@ define private i1 @resolve.callback(&ref %Type.Parser ~parser, &ref %Module ~mod
 		}
 		; Aliases can change the object type behind a borrowed argument.
 		&try @resolve.parameter(~parser, ~arg, false)
+		; Borrowed objects always arrive by address, even during forwarding.
+		&if icmp eq i32 ~arg/passing, &Passing::Indirect {
+			&ret @diagnostics.error(~parser/diagnostics[], ~arg/span, &s"generic_callback", &s"callback parameter has no fixed ABI", &s"use an explicit borrow, pointer or concrete signature")
+		}
 		~typ/has_variables = or i1 ~typ/has_variables, ~arg/typ/has_variables
 		~i = add i64 ~i, 1
 	}
-	; A callback cannot borrow a generic declaration's hidden layout operands.
-	; Reject dependent signatures until callback substitution maps their binders.
-	&if ~typ/has_variables {
-		&ret @diagnostics.error(~parser/diagnostics[], ~typ/span, &s"generic_callback", &s"dependent function type is not supported", &s"use a concrete function signature")
+	; The enclosing binder supplies object layouts. A callback has no
+	; hidden result slot or by-value snapshot convention of its own.
+	&if @type.runtime_sized(~signature/result) {
+		&ret @diagnostics.error(~parser/diagnostics[], ~signature/return_span, &s"generic_callback", &s"callback result has no fixed ABI", &s"return a pointer or use a concrete signature")
 	}
 	&ret true
 }

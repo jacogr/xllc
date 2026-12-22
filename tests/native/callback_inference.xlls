@@ -1,0 +1,120 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&generic T
+%Compare = &alias ptr(i32 (&const T, &const T))
+&generic T
+%Factory = &alias ptr(ptr(&const T) ())
+&generic T
+%Higher = &alias ptr(i32 (%Compare(T), ptr(ptr(T))))
+%Words = &alias %Compare(i32)
+%Bytes = &alias %Compare(i8)
+@word = global i32 40
+
+; The function owns layout arguments. Its callback only receives two addresses.
+&generic T
+define internal i32 @invoke(&const T ~a, &const T ~b, %Compare(T) %cmp) {
+	&ret %cmp(~a, ~b)
+}
+
+; The caller's variable must survive substitution into a different scope.
+&generic U
+define internal i32 @forward(&const U ~a, &const U ~b, %Compare(U) %cmp) {
+	&ret @invoke(~a, ~b, %cmp)
+}
+
+; A generic implementation needs a concrete adapter before its address can escape.
+&generic T
+define internal i32 @implementation(&const T ~a, &const T ~b) {
+	&ret trunc i64 &sizeof(T) to i32
+}
+
+; The adapter supplies the implementation's layout pair internally.
+define internal i32 @adapter(&const i32 ~a, &const i32 ~b) {
+	&ret @implementation(~a, ~b)
+}
+
+; A pointer implementation supplies exact element evidence without a borrow.
+define internal i32 @diff(ptr(&const i32) %a, ptr(&const i32) %b) {
+	&ret sub i32 %a[], %b[]
+}
+
+; Only the callback supplies evidence for the layout pair.
+&generic T
+define internal i32 @width(%Compare(T) %cmp) {
+	&ret trunc i64 &sizeof(T) to i32
+}
+
+; Repeated headers can rename the outer binders without changing the slots.
+&generic A, B
+declare i32 @second(%Compare(A), %Compare(B))
+
+; Distinct variables use distinct ordinals even with identical callback ABIs.
+&generic X, Y
+define i32 @second(%Compare(X) %first, %Compare(Y) %second) {
+	&ret trunc i64 &sizeof(Y) to i32
+}
+
+; Deliberately swap the caller's layout pairs during callback forwarding.
+&generic A, B
+define internal i32 @flip(%Compare(A) %a, %Compare(B) %b) {
+	&ret @second(%b, %a)
+}
+
+; A result slot supplies evidence while its outer permission weakens.
+define internal ptr(i32) @provide() {
+	&ret @word
+}
+
+; Use a fully substituted callback result inside the generic body.
+&generic T
+define internal i32 @measure(%Factory(T) %make) {
+	%address = %make()
+	&ret trunc i64 &sizeof(T) to i32
+}
+
+; A nested callback signature and pointer annotation share a single binder.
+define internal i32 @nested(%Words %compare, ptr(ptr(i32)) %base) {
+	&ret @width(%compare)
+}
+
+; Only the incoming callback constrains the alias argument.
+&generic T
+define internal i32 @higher(%Higher(T) %fn) {
+	&ret trunc i64 &sizeof(T) to i32
+}
+
+; A consumer can complete a missing result binder without invoking a null target.
+&generic T
+define internal %Compare(T) @empty() {
+	&ret null
+}
+
+; An ordinary argument completes a nested result projection.
+&generic T
+define internal i32 @base(ptr(T) %base, %Compare(T) %fn) {
+	&ret trunc i64 &sizeof(T) to i32
+}
+
+; Exercise independent evidence, destination completion and forwarding.
+define i32 @main() {
+	~a: i32 = 42
+	~b: i32 = 20
+	~slot: %Words = @empty()
+	~slot = @diff
+	%a = @forward(~a, ~b, ~slot)
+	%b = @invoke(~a, ~b, @adapter)
+	%c = @width(@diff)
+	%d = @measure(@provide)
+	%e = @higher(@nested)
+	%f = @base(&addr(~a), @empty())
+	%ab = add i32 %a, %b
+	%cd = add i32 %c, %d
+	%ef = add i32 %e, %f
+	%sum = add i32 %ab, %cd
+	%total = add i32 %sum, %ef
+	~byte: %Bytes = null
+	%width = @flip(~slot, ~byte)
+	%correct = icmp eq i32 %width, 4
+	&ret select i1 %correct, i32 %total, i32 0
+}
