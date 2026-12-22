@@ -1329,7 +1329,7 @@ def native_inspect_imports():
 			(child, "local", "./api.xlls", api, 3, ["open"]),
 			(root, "api", "api.xlls", api, 3, ["open", "close"]),
 			(root, "api", "other.xlls", other, 1, ["open"]),
-			(root, "unused", "stdlib.h", headers / "stdlib.ll", 3, []),
+			(root, "unused", "stdlib.h", headers / "stdlib.xlls", 9, []),
 			(root, "api", "api.xlls", api, 3, ["open", "close"]),
 		]
 		actual = [(sources[r["source"]], r["namespace"], r.get("path", r.get("header")),
@@ -1375,7 +1375,7 @@ def native_inspect_imports():
 				elif origin != fragment or sources[item["target_source"]] != root or target != "@close" or "export_source" in item or "export_range" in item:
 					# Untouched defaults retain their catalogue origin even with explicit reuse.
 					sys.exit(f"native_inspect_imports: default {item}")
-		if "as unused  available 3  unused" not in text or text.count("used api::@open") != 3 or f"export {api}:1:22" not in text or f"target {root}:8:14" not in text:
+		if "as unused  available 9  unused" not in text or text.count("used api::@open") != 3 or f"export {api}:1:22" not in text or f"target {root}:8:14" not in text:
 			# Duplicate directives remain separate while repeated uses are collapsed.
 			sys.exit(f"native_inspect_imports: text {text}")
 		# Preserve each authored entry independently of catalogue activation.
@@ -1436,7 +1436,7 @@ def native_inspect_imports():
 		bindings = work / "bindings"
 		bindings.mkdir()
 		env["XLLC_BINDINGS_DIR"] = str(bindings)
-		shipped = bindings / "stdlib.ll"
+		shipped = bindings / "stdlib.xlls"
 		(work / "alias.ll").symlink_to(shipped)
 		fragment.write_text("declare void @shared()\n")
 		shipped.write_text('&include "../functions.ll"\n&export @shared as @run\n')
@@ -1478,7 +1478,7 @@ def native_inspect_imports():
 				sys.exit(f"native_inspect_imports: duplicate or unresolved declaration {ir!r}")
 
 		for directive, missing in (('&import "absent.ll" as lib', work / "absent.ll"),
-				('&import <string.h> as lib', bindings / "string.ll")):
+				('&import <string.h> as lib', bindings / "string.xlls")):
 			# A missing provider reports the original requester even after a valid import.
 			child.write_text(header + "\n" + directive + "\n")
 			_, failed = inspect_once(root, 1)
@@ -1714,8 +1714,8 @@ def native_provider():
 		for name in ("provider_disk", "provider_embedded", "provider_probe"):
 			# Both builds must use the same selection and rendering code.
 			shutil.copy(Path("tests/native") / (name + ".xlls"), native)
-		leaf = headers / "stdlib.ll"
-		shutil.copy("bindings/stdlib.ll", leaf)
+		leaf = headers / "stdlib.xlls"
+		shutil.copy("bindings/stdlib.xlls", leaf)
 		directory = str(headers) + "/"
 		target = f"stdlib.h v1 {sys.platform}64".encode()
 
@@ -1782,7 +1782,7 @@ def native_provider():
 			sys.exit("native_provider: lost bundled bytes")
 		leaf.write_bytes(b"; broken mapping\n&export @missing as @local\n")
 		broken = compile_probe("embedded")
-		for app, path, source in ((disk, directory, str(leaf)), (broken, "", "builtin/v1/stdlib.ll")):
+		for app, path, source in ((disk, directory, str(leaf)), (broken, "", "builtin/v1/stdlib.xlls")):
 			# Rebuilding the bundle must expose the same location and parser error as disk.
 			result = lookup(app, path, "@malloc", status=1)
 			if result.stdout or os.fsencode(source + ":2:9") not in result.stderr or b"unknown_export" not in result.stderr:
@@ -1800,8 +1800,8 @@ def native_catalogue():
 		src = work / "sub"
 		src.mkdir()
 		# Resolve both header-first and path-first requests through canonical aliases.
-		(src / "allocator.ll").symlink_to(Path(headers) / "stdlib.ll")
-		(src / "strings.ll").symlink_to(Path(headers) / "string.ll")
+		(src / "allocator.ll").symlink_to(Path(headers) / "stdlib.xlls")
+		(src / "strings.ll").symlink_to(Path(headers) / "string.xlls")
 		root = work / "root.xlls"
 		root.write_text('&include "sub/request.xlls"\n')
 		(src / "request.xlls").write_text('declare void @request()\n&include "../shared.ll"\n')
@@ -1891,10 +1891,10 @@ def check_package_set(work, root, tools, info):
 		# Each member must identify the same checkout and its assigned host.
 		write("darwin-arm64", **mismatch)
 		reject("manifest mismatch")
-	header = root / "share/xllc/bindings/stdio.ll"
+	header = root / "share/xllc/bindings/stdio.xlls"
 	header.write_bytes(b"stale binding\n")
 	write("darwin-arm64")
-	reject("mismatched share/xllc/bindings/stdio.ll")
+	reject("mismatched share/xllc/bindings/stdio.xlls")
 	header.unlink()
 	write("darwin-arm64")
 	reject("invalid archive layout")
@@ -1930,9 +1930,9 @@ def native_package():
 			sys.exit(f"native_package: incorrect name or checksum for {archive}")
 		files = {"bin/xllc": build / "xllc", "README.md": Path("docs/distribution.md"),
 			"LICENSE-MIT": Path("LICENSE-MIT"), "LICENSE-APACHE": Path("LICENSE-APACHE")}
-		for binding in ("stdlib.ll", "string.ll", "stdio.ll", "stdio.xlls", "darwin/stdio.ll", "linux/stdio.ll"):
-			# Both host fragments travel with the maintained catalogue.
-			files["share/xllc/bindings/" + binding] = Path("bindings") / binding
+		for binding in Path("bindings").rglob("*.xlls"):
+			# Compare the archive independently with every maintained header.
+			files["share/xllc/" + binding.as_posix()] = binding
 		expected = sorted(f"{name}/{path}" for path in [*files, "manifest.json"])
 		with tarfile.open(archive, "r:gz") as payload:
 			# Require exactly the expected relative regular files before extracting.
@@ -1978,8 +1978,8 @@ def native_installed_bindings():
 		(stage / "opt/xllc").rename(prefix)
 		headers = prefix / "share/xllc/bindings"
 		files = {str(p.relative_to(headers)) for p in headers.rglob("*") if p.is_file()}
-		if files != {"stdlib.ll", "string.ll", "stdio.ll", "stdio.xlls", "darwin/stdio.ll", "linux/stdio.ll"}:
-			# Installation must include both platform fragments and no test inputs.
+		if files != {str(p.relative_to("bindings")) for p in Path("bindings").rglob("*.xlls")}:
+			# Installation preserves nested directories and excludes test inputs.
 			sys.exit(f"unexpected installed bindings: {files}")
 		driver = work / "compiler"
 		driver.symlink_to(prefix / "bin/xllc")
@@ -1998,8 +1998,8 @@ def native_installed_bindings():
 				env={**env, **settings}, capture_output=True, timeout=15), status)
 
 		doc = inspect_binding(0)
-		if {Path(p) for p in doc["sources"]} != {source, headers / "stdlib.ll", headers / "string.ll",
-				headers / "stdio.xlls", headers / "stdio.ll", headers / sys.platform / "stdio.ll"}:
+		if {Path(p) for p in doc["sources"]} != {source, headers / "stdlib.xlls", headers / "string.xlls",
+				headers / "stdio.xlls"}:
 			# A relocated binary must select its own bindings and only the active scanner.
 			sys.exit(f"unexpected installed sources: {doc['sources']}")
 		app = work / "consumer"
@@ -2018,80 +2018,111 @@ def native_installed_bindings():
 		empty = work / "empty"
 		empty.mkdir()
 		error = inspect_binding(1, XLLC_BINDINGS_DIR=str(empty))["diagnostics"][0]
-		if error["code"] != "unreadable_source" or error["data"]["path"] != str(empty / "stdlib.ll"):
+		if error["code"] != "unreadable_source" or error["data"]["path"] != str(empty / "stdlib.xlls"):
 			# Report the exact absolute directory selected by the caller.
 			sys.exit(f"unexpected override fallback: {error}")
 		# A cwd copy cannot rescue a missing installed binding.
 		shutil.copytree(headers, cwd / "bindings")
-		leaf = headers / "stdlib.ll"
-		leaf.rename(cwd / "stdlib.ll")
+		leaf = headers / "stdlib.xlls"
+		leaf.rename(cwd / "stdlib.xlls")
 		error = inspect_binding(1)["diagnostics"][0]
 		if (error["code"] != "unreadable_source" or error["data"]["path"] != str(leaf)
 				or error["location"]["line"] != 1):
 			# Missing shipped files must identify the actual path and requesting directive.
 			sys.exit(f"unexpected missing binding diagnostic: {error}")
 		override = Path("bindings").resolve()
-		if str(override / "stdlib.ll") not in inspect_binding(0, XLLC_BINDINGS_DIR=str(override))["sources"]:
+		if str(override / "stdlib.xlls") not in inspect_binding(0, XLLC_BINDINGS_DIR=str(override))["sources"]:
 			# An absolute development directory takes precedence over installed discovery.
 			sys.exit("installed compiler ignored the bindings override")
 
 
 def native_c_bindings():
-	"""Check disk-backed C declarations independently and through each host compiler."""
-	root = Path("bindings").resolve()
-	probe = Path("tests/native/c_bindings.xlls")
+	"""Check both inventories against the compiler ABI and exercise host imports."""
+	inventory = runpy.run_path("tools/bindings.py")["inventory"]
+	headers = inventory()
+	select = runpy.run_path(bootstrap)["selected_ranges"]
 	driver = build / "xllc"
-	clang = shlex.split(os.environ.get("CLANG") or str(llvm / "clang"))
-	link = clang + shlex.split(os.environ.get("LDFLAGS", ""))
-	scanners = {"darwin": "@sscanf", "linux": "@__isoc99_sscanf"}
-	shared = [root / name for name in ("stdlib.ll", "string.ll", "stdio.ll")]
-	host = root / sys.platform / "stdio.ll"
-	with tempfile.TemporaryDirectory(dir=build, prefix="C bindings ") as folder:
-		work = Path(folder)
-		for index, fragment in enumerate([*shared, *(root / os_name / "stdio.ll" for os_name in scanners)]):
-			# The inactive host fragment must also assemble without preprocessing or a prelude.
-			subprocess.run([llvm / "llvm-as", fragment, "-o", work / f"fragment-{index}.bc"], check=True, timeout=15)
-
-		doc = inspect_json(probe)
-		sources = [Path(path) for path in doc["sources"]]
-		selected = [*shared, host]
-		if [p for p in sources if p.suffix == ".ll"] != selected:
-			# Exactly one physical scanner declaration belongs to this host.
-			sys.exit(f"native_c_bindings: unexpected declaration fragments: {sources}")
-		expected = {"@malloc": shared[0], "@free": shared[0], "@exit": shared[0], "@memcpy": shared[1], "@strlen": shared[1],
-			"@strcmp": shared[1], "@printf": shared[2], scanners[sys.platform]: host}
-		seen = []
-		for item in doc["declarations"]:
-			# The executable and its scanner pointer live outside the declaration fragments.
-			if item["kind"] != "function" or item["definition"]:
-				continue
-			name = item["name"]
-			source = sources[item["source"]]
-			start, end = item["name_range"]
-			if (expected.get(name) != source or source.read_bytes()[start:end] != name.encode()
-					or item["variadic"] != (name in ("@printf", scanners[sys.platform]))):
-				# Physical symbols, byte offsets and native variadics must survive composition.
-				sys.exit(f"native_c_bindings: wrong declaration origin or ABI: {item}")
-			seen.append(name)
-		if seen != list(expected):
-			# Missing and repeated declarations both change the ordinary include contract.
-			sys.exit(f"native_c_bindings: wrong declaration order: {seen}")
-		expanded = subprocess.check_output([driver, "expand", probe], timeout=15)
-		for fragment in selected:
-			# Preserve the complete authored LLVM, including the original function names.
-			if expanded.count(fragment.read_bytes()) != 1:
-				# A rewritten fragment would make physical source offsets misleading.
-				sys.exit(f"native_c_bindings: altered fragment: {fragment}")
-		for label, compiler_args in (("bootstrap", [sys.executable, bootstrap]), ("native", [driver])):
-			# External linking verifies both compilers against the same host C library.
-			bitcode = work / (label + ".bc")
-			app = work / label
-			subprocess.run([*compiler_args, "build", probe, "-o", bitcode], check=True, timeout=30)
-			subprocess.run([*link, bitcode, "-o", app], check=True, timeout=30)
+	env = dict(os.environ, XLLC_BINDINGS_DIR=str(Path("bindings").resolve()))
+	link = shlex.split(os.environ.get("CLANG") or str(llvm / "clang")) + shlex.split(os.environ.get("LDFLAGS", ""))
+	for host, other in (("darwin", "linux"), ("linux", "darwin")):
+		# Compare the active physical declarations, including typed pointers and attributes.
+		expected = {"declare ptr @malloc(i64)", "declare void @exit(i32)", "declare i32 @printf(ptr, ...)",
+			"declare i32 @sscanf(ptr, ptr, ...)" if host == "darwin" else "declare i32 @__isoc99_sscanf(ptr, ptr, ...)"}
+		for source in Path("src").rglob("*.xlls"):
+			# The compiler still keeps its platform declarations in separate files.
+			if source.stem != other:
+				expected.update(line for line in source.read_text().splitlines() if line.startswith("declare "))
+		origins = {}
+		requests = []
+		skips = []
+		for index, (key, source) in enumerate(headers.items()):
+			# Reuse the bootstrap selector without opening dependencies on the other host.
+			data = source.read_bytes()
+			body = b"".join(data[a:b] for a, b in select(data, source, host)).decode()
+			# Audit only active omission comments, retaining the header and reason.
+			skips.extend((key, name, reason) for name, reason in re.findall(r"; @skip (\w+) — (.+)", body))
+			aliases = dict(re.findall(r"&export (@\w+) as (@\w+)", body))
+			requests.append(f"&import <{key}> as h{index}")
+			for line in map(str.strip, body.splitlines()):
+				# The public spelling may differ from the physical declaration.
+				if not line.startswith("declare "):
+					continue
+				name = re.search(r"@\w+", line)[0]
+				origins[line] = source.resolve()
+				requests.append(f"@ref{len(requests)} = constant ptr h{index}::{aliases.get(name, name)}")
+		if len(skips) != (5 if host == "darwin" else 7):
+			# Host-specific omissions must remain inside their corresponding guards.
+			sys.exit(f"native_c_bindings: {host} omissions {skips}")
+		if set(origins) != expected or len(expected) != (44 if host == "darwin" else 43):
+			# A symbol count alone misses changes in parameter types and varargs.
+			sys.exit(f"native_c_bindings: {host} ABI difference {set(origins) ^ expected}")
+		if host != sys.platform:
+			# Only the native inventory can be linked on this runner.
+			continue
+		with tempfile.TemporaryDirectory(dir=build, prefix="C bindings ") as folder:
+			work = Path(folder)
+			all_headers = work / "all.xlls"
+			all_headers.write_text("\n".join(requests) + "\n")
+			doc = json.loads(subprocess.check_output([driver, "inspect", all_headers, "--json"], env=env))
+			actual = {}
+			for item in doc["declarations"]:
+				# Check original physical spans for every activated function.
+				if item["kind"] == "function":
+					source = Path(doc["sources"][item["source"]])
+					actual[selected(source.read_bytes(), item)] = source
+			if actual != origins:
+				# Missing or misplaced functions indicate a provider or alias mismatch.
+				sys.exit(f"native_c_bindings: wrong host declarations {actual.items() ^ origins.items()}")
+			subprocess.run([driver, "build", all_headers, "-o", work / "all.bc"], env=env, check=True, timeout=30)
+			invalid = work / "bad.name.xlls"
+			invalid.touch()
+			try:
+				# Installation must reject sources the disk loader cannot address.
+				inventory(work)
+			except ValueError as error:
+				# A missing directory would not exercise the component grammar.
+				if "invalid binding path" not in str(error):
+					raise
+			else:
+				# A silently ignored file would drop part of the maintained surface.
+				sys.exit("native_c_bindings: accepted invalid binding filename")
+			for key in ("/stdlib.h", "../stdlib.h", "sys//wait.h", "sys/./wait.h", "sys/.h", "bad.h.h", "bad$.h"):
+				# Invalid keys must fail before trying the disk provider.
+				all_headers.write_text(f"&import <{key}> as invalid\n")
+				result = subprocess.run([driver, "inspect", all_headers, "--json"], capture_output=True, env=env, timeout=15)
+				if report(result, 1)["diagnostics"][0]["code"] != "unknown_header":
+					# A missing file error would still imply an attempted lookup.
+					sys.exit(f"native_c_bindings: invalid header reached disk: {key}")
+			probe = Path("tests/native/c_bindings.xlls")
+			bitcode = work / "probe.bc"
+			app = work / "probe"
+			subprocess.run([driver, "build", probe, "-o", bitcode], env=env, check=True, timeout=30)
+			# Link every physical reference, including the ones the runtime probe does not call.
+			subprocess.run([*link, bitcode, work / "all.bc", "-o", app], check=True, timeout=30)
 			result = subprocess.run([app], capture_output=True, timeout=10)
 			if result.returncode or result.stdout != b"42\n" or result.stderr:
 				# A correct exit alone cannot demonstrate that the variadic conversion worked.
-				sys.exit(f"native_c_bindings: {label} host calls failed: {result}")
+				sys.exit(f"native_c_bindings: host calls failed: {result}")
 
 
 def native_edges():
@@ -2102,7 +2133,7 @@ def native_edges():
 		base = Path(directory)
 		(base / "sub").mkdir()
 		(base / "asset").write_bytes(b'\0\xff&include "missing"')
-		files = [base / name for name in ("root.xlls", "sub/peer.xlls", "a.xlls", "sub/common.ll", "leaf.ll", "stdlib.ll")]
+		files = [base / name for name in ("root.xlls", "sub/peer.xlls", "a.xlls", "sub/common.ll", "leaf.ll", "stdlib.xlls")]
 		other = {"darwin": "linux", "linux": "darwin"}[sys.platform]
 		active = f'&cfg(os="{sys.platform}") &include "sub/peer.xlls"'
 		repeat = '&include "./sub/peer.xlls"'

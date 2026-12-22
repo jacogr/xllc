@@ -1,7 +1,54 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-; Share the output ABI and select only the host's formatted input symbol.
-&include "stdio.ll"
-&cfg(os = "darwin") &include "darwin/stdio.ll"
-&cfg(os = "linux") &include "linux/stdio.ll"
+; The caller supplies arguments after the format with C default promotions.
+declare i32 @printf(ptr, ...)
+
+; Print one informational message with a trailing newline on stdout.
+declare i32 @puts(ptr)
+
+; Address stderr by descriptor without depending on the host's FILE globals.
+declare i32 @dprintf(i32, ptr, ...)
+
+; Open a NUL-terminated path with the requested stdio mode.
+declare ptr @fopen(ptr, ptr)
+
+; Read up to count elements, returning the number completed.
+declare i64 @fread(ptr, i64, i64, ptr)
+
+; Write up to count elements, returning the number completed.
+declare i64 @fwrite(ptr, i64, i64, ptr)
+
+; Distinguish a read failure from ordinary end of file.
+declare i32 @ferror(ptr)
+
+; Release the stream and report any pending close error.
+declare i32 @fclose(ptr)
+
+; Obtain an automatically removed binary update stream.
+declare ptr @tmpfile()
+
+; Borrow a stream descriptor without transferring its ownership.
+declare i32 @fileno(ptr)
+
+; Reposition a stream using the host's 64-bit long offset.
+declare i32 @fseek(ptr, i64, i32)
+
+; Commit pending stream output before lending its descriptor to a child.
+declare i32 @fflush(ptr)
+
+; Atomically replace a directory entry on the same filesystem.
+declare i32 @rename(ptr, ptr)
+
+&const SEEK_SET = 0
+&const SEEK_END = 2
+
+&cfg(os = "darwin") {
+	; Darwin exposes the scanner directly.
+	declare i32 @sscanf(ptr, ptr, ...)
+}
+&cfg(os = "linux") {
+	; Expose glibc's C99 entry point through the portable spelling.
+	declare i32 @__isoc99_sscanf(ptr, ptr, ...)
+	&export @__isoc99_sscanf as @sscanf
+}

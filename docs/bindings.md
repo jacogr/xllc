@@ -11,15 +11,27 @@ See the [embedded bindings plan](bindings-plan.md) for the planned switch to a s
 
 ## Installed libc bindings
 
-The [maintained disk bindings](../bindings) cover a small C library subset. They use independently assemblable LLVM declarations and ordinary includes. The [bootstrap declarations](../src/lib/libc.xlls) remain separate. Building the compiler needs neither installed bindings nor system header parsing.
+The [maintained disk bindings](../bindings) cover the compiler's libc and POSIX dependencies plus the original disk functions. Each header has one self-contained source. The [bootstrap declarations](../src/lib/libc.xlls) remain separate until compiler adoption. Building the compiler needs neither installed bindings nor system header parsing.
 
-| Header | Entry | Physical functions |
-|---|---|---|
-| `stdlib.h` | [stdlib.ll](../bindings/stdlib.ll) | `@malloc`, `@free`, `@exit` |
-| `string.h` | [string.ll](../bindings/string.ll) | `@memcpy`, `@strlen`, `@strcmp` |
-| `stdio.h` | [stdio.xlls](../bindings/stdio.xlls) | Shared [`@printf`](../bindings/stdio.ll) and the host scanner |
+| Header | Functions exposed to callers |
+|---|---|
+| [stdlib.h](../bindings/stdlib.xlls) | malloc, calloc, realloc, free, exit, getenv, realpath, mkstemp, mkdtemp |
+| [string.h](../bindings/string.xlls) | memcpy, strlen, strcmp |
+| [stdio.h](../bindings/stdio.xlls) | printf, puts, dprintf, fopen, fread, fwrite, ferror, fclose, tmpfile, fileno, fseek, fflush, rename, sscanf |
+| [unistd.h](../bindings/unistd.xlls) | write, fork, dup2, close, execvp, _exit, fsync, unlink, readlink, rmdir, link, lseek, access |
+| [fcntl.h](../bindings/fcntl.xlls) | fcntl |
+| [sys/wait.h](../bindings/sys/wait.xlls) | waitpid |
+| [time.h](../bindings/time.xlls) | clock_gettime |
+| [errno.h](../bindings/errno.xlls) | errno_location |
+| [mach-o/dyld.h](../bindings/mach-o/dyld.xlls) | _NSGetExecutablePath on Darwin |
 
-The maintained 64-bit hosts use `i64` for `size_t`, `i32` for C `int` and opaque `ptr` for pointers. Darwin uses [`@sscanf`](../bindings/darwin/stdio.ll). Linux selects [`@__isoc99_sscanf`](../bindings/linux/stdio.ll) for the [glibc C99 interface](https://codebrowser.dev/glibc/glibc/libio/stdio.h.html#470). The [OS guards](inputs.md#host-guards) include only the selected declaration. The scanner takes two fixed pointers and a variadic argument list on both hosts.
+The audit covers 40 compiler externals on Darwin and 39 on Linux. The original eight disk functions overlap on `free`, `memcpy`, `strlen` and `strcmp`, giving 44 and 43 distinct physical functions respectively. These counts describe the audited surface only.
+
+Both hosts use 64-bit `size_t`, `ssize_t`, `long` and `off_t`, 32-bit C `int` and opaque stream pointers. `%Timespec` contains two signed 64-bit fields. Pass promoted arguments to the native variadics `printf`, `dprintf`, `sscanf` and `fcntl`. The compiler retains its plain Darwin `realpath` spelling and frees the allocation returned for a null destination.
+
+Import `@sscanf` on both hosts. [OS guards](inputs.md#host-guards) select Darwin's `@sscanf` or glibc's `@__isoc99_sscanf`. The Linux export replaces the old lookup name while preserving the physical call target. Likewise, `@errno_location` returns the thread's `ptr(i32)` through Darwin's `@__error` or glibc's `@__errno_location`. Read it immediately after an error.
+
+The `@skip` comments record deliberate omissions. Both hosts use the accessor for the `errno` macro and the process library for `WIFEXITED`, `WEXITSTATUS`, `WIFSIGNALED` and `WTERMSIG`. Linux also omits Darwin's `F_GETPATH` and `_NSGetExecutablePath` in favor of procfs. Host selection preserves these comments for review.
 
 Use `@exit(i32)` for normal C process termination. The following example selects it directly and looks up the string operation through a namespace.
 
@@ -38,7 +50,7 @@ define i32 @main() {
 
 ### Installation and lookup
 
-`make install` places the driver in `PREFIX/bin/xllc` and the six binding files in `PREFIX/share/xllc/bindings`. The default `PREFIX` is `/usr/local`. Installation is opt-in. To stage a relocatable package without modifying the system, run the following from the checkout.
+`make install` places the driver in `PREFIX/bin/xllc` and the binding tree in `PREFIX/share/xllc/bindings`. The default `PREFIX` is `/usr/local`. Installation is opt-in. To stage a relocatable package without modifying the system, run the following from the checkout.
 
 ```sh
 make install DESTDIR="$PWD/build/stage" PREFIX=/opt/xllc
@@ -51,11 +63,13 @@ An absolute `XLLC_BINDINGS_DIR` replaces installed discovery, even if a file is 
 
 Run `make test TEST=native_installed_bindings` to stage and move the tree, invoke the compiler through a symlink and link and run a consumer from outside the checkout.
 
-Run `make test TEST=native_c_bindings` with a matched LLVM toolchain. The test assembles each fragment separately, checks the original name spans and links the [host probe](../tests/native/c_bindings.xlls) from both bootstrap and native bitcode. The probe copies a terminated string into allocated storage, checks its length and contents, calls the host scanner through a function pointer, prints `42` and releases the allocation. Its native variadic calls supply a pointer for input conversion and an `i32` for output.
+Run `make test TEST=native_c_bindings` with a matched LLVM toolchain. The test compares both hosts' physical declarations with the compiler and original disk surface. It checks declaration locations and links all active functions on the current host. The [host probe](../tests/native/c_bindings.xlls) checks allocation, errno, monotonic time and variadic conversions before printing `42`.
 
 ## Testing disk catalogues
 
-The [internal loader](../src/catalogue/catalogue.xlls) accepts the header keys above with a caller-supplied bindings directory, or a user path relative to the requesting source. Imports share the ordinary source graph, parser and resolver. Each provider exposes the public names of its own include closure. The standalone loader probe uses an isolated snapshot to test caching without changing an already frozen module.
+The [internal loader](../src/catalogue/catalogue.xlls) replaces the final `.h` with `.xlls` beneath the selected directory. For example, `<sys/wait.h>` loads `sys/wait.xlls`. Each slash-separated stem component must contain one or more ASCII letters, digits, underscores or hyphens. [Installation](../tools/bindings.py) rejects case-insensitive collisions. Quoted paths resolve relative to the requesting source.
+
+Imports share the ordinary source graph, parser and resolver. Each provider exposes the public names of its own include closure. The standalone loader probe uses an isolated snapshot to test caching without changing an already frozen module.
 
 Run `make test TEST=native_catalogue` to build the [loader probe](../tests/native/catalogue.xlls) with both compilers. It exercises plain external LLVM declarations, including variadic functions, and applies `&export` mappings after collection. The probe calls the loader directly.
 
@@ -194,7 +208,7 @@ Successful inspection includes an [ordered import inventory](tooling.md#import-i
 For example, the following fields summarize the allocator registration when a callback takes the address of `free` before a call to `malloc`. The full row also includes source ranges, the provider source and individual bindings.
 
 ```json
-{"source":0,"namespace":"libc","header":"stdlib.h","available_count":2,"symbols":["free","malloc"]}
+{"source":0,"namespace":"libc","header":"stdlib.h","available_count":9,"symbols":["free","malloc"]}
 ```
 
 [Reports and depfiles](inputs.md#reports-and-make) record every on-disk catalogue and included fragment read, even when unused. [Command reports](driver.md#version-2-command-reports) list explicit object and archive dependencies in `link_inputs` and retain the actual link invocation. Run `make test TEST=native_catalogue_report` to compare source inventories and Make dependencies.
@@ -205,14 +219,14 @@ For example, the following fields summarize the allocator registration when a ca
 
 ### What the probes compare
 
-The [disk fixture](../tests/native/provider_disk.xlls) calls `@catalogues.load` for `stdlib.h`. The [embedded fixture](../tests/native/provider_embedded.xlls) borrows the same [leaf](../bindings/stdlib.ll) as a single indexed source. An explicit directory still selects disk in the bundled executable. Both paths use `@catalogue.collect` and `@catalogue.find`. The [shared probe](../tests/native/provider_probe.xlls) reports fixture version `v1`, host ABI (`darwin64` or `linux64`) and any consumer file path, then prints the chosen source span. The test compares each selection byte for byte against `declare ptr @malloc(i64)` and `declare void @free(ptr)`.
+The [disk fixture](../tests/native/provider_disk.xlls) calls `@catalogues.load` for `stdlib.h`. The [embedded fixture](../tests/native/provider_embedded.xlls) borrows the same [leaf](../bindings/stdlib.xlls) as a single indexed source. An explicit directory still selects disk in the bundled executable. Both paths use `@catalogue.collect` and `@catalogue.find`. The [shared probe](../tests/native/provider_probe.xlls) reports fixture version `v1`, host ABI (`darwin64` or `linux64`) and any consumer file path, then prints the chosen source span. The test compares each selection byte for byte against `declare ptr @malloc(i64)` and `declare void @free(ptr)`.
 
 | Property | Disk | Embedded prototype |
 |---|---|---|
 | Targets | 64-bit Darwin and Linux, including the guarded scanner fixtures | Same stdlib declarations only. No nested includes, target selection inside the payload or cross-compilation |
 | Build and bootstrap | Ordinary source includes suffice for the loader. The leaf is absent from the probe build dependencies | The native compiler reads the leaf through `&embed`. Its build report lists the asset and its depfile tracks edits |
 | Deployment and consumer inputs | Install the bindings directory. Consumers read and track the canonical leaf, so an edit takes effect on the next invocation | The probe works after deletion of the leaf and adds no consumer file. Updating it requires rebuilding and redistributing the binary |
-| Diagnostics | A missing file fails lookup. The parser names the physical file | The parser names `builtin/v1/stdlib.ll`. A malformed export produces the same `unknown_export` at line 2, column 9 after rebuilding |
+| Diagnostics | A missing file fails lookup. The parser names the physical file | The parser names `builtin/v1/stdlib.xlls`. A malformed export produces the same `unknown_export` at line 2, column 9 after rebuilding |
 
 The source-only bootstrap continues to build the compiler with Python before the native test builds either probe. The prototype adds no Python syntax, previous binary requirement or live compiler option. A future bundled provider should carry its version and target in consumer reports and keep the original asset dependencies on the compiler build.
 

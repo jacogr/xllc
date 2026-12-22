@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tarfile
@@ -15,7 +16,7 @@ import tempfile
 
 
 PLATFORMS = ("linux-x86_64", "linux-arm64", "darwin-arm64")
-BINDINGS = ("stdlib.ll", "string.ll", "stdio.ll", "stdio.xlls", "darwin/stdio.ll", "linux/stdio.ll")
+inventory = runpy.run_path("tools/bindings.py")["inventory"]
 
 
 def verify(directory, platform, version, revision, work=None):
@@ -33,9 +34,9 @@ def verify(directory, platform, version, revision, work=None):
 
 	files = {"README.md": Path("docs/distribution.md"), "LICENSE-MIT": Path("LICENSE-MIT"),
 		"LICENSE-APACHE": Path("LICENSE-APACHE")}
-	for binding in BINDINGS:
-		# Require both platform fragments even though only one runs on this host.
-		files["share/xllc/bindings/" + binding] = Path("bindings") / binding
+	for source in inventory().values():
+		# Verify the entire shipped tree, including nested headers.
+		files["share/xllc/" + source.as_posix()] = source
 	expected = sorted(f"{name}/{path}" for path in [*files, "manifest.json", "bin/xllc"])
 	with tarfile.open(archive, "r:gz") as payload:
 		if sorted(payload.getnames()) != expected or not all(item.isfile() for item in payload):
@@ -88,8 +89,7 @@ define i32 @main() {
 ''')
 	report = json.loads(subprocess.check_output([driver, "inspect", source, "--json"], cwd=cwd, env=env))
 	headers = root / "share/xllc/bindings"
-	expected = {source, headers / "string.ll", headers / "stdio.xlls", headers / "stdio.ll",
-		headers / sys.platform / "stdio.ll"}
+	expected = {source, headers / "string.xlls", headers / "stdio.xlls"}
 	if set(map(Path, report["sources"])) != expected:
 		# A working system installation must never rescue a broken package.
 		raise ValueError(f"unexpected binding origins: {report['sources']}")

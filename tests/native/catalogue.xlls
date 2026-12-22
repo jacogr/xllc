@@ -83,17 +83,15 @@ define private i1 @probe.load(&ref %Context ~ctx, &ref %Catalogues ~cache, %Str 
 	; Check the string interface.
 	&try @probe.name(~strings, &s"@strlen", &s"@strlen")
 	~io: ptr(%Catalogue) = @catalogues.load(&~ctx, &~cache, %site, true, &s"stdio.h", %headers)
-	; Guarded nested includes select the host scanner.
+	; Guarded declarations select the host scanner.
 	&try icmp ne ptr ~io, null
-	; Exactly one scanner accompanies printf.
-	&try icmp eq i64 ~io[]/module/len, 2
 	; A variadic declaration is a valid native export.
 	&try @probe.name(~io, &s"@printf", &s"@printf")
 	~scanner: %Str = &s"@__isoc99_sscanf"
 	; Darwin binds the undecorated scanner.
 	&if icmp eq i32 &System.IsDarwin, 1 { ~scanner = &s"@sscanf" }
 	; The host declaration must retain its physical identity.
-	&try @probe.name(~io, ~scanner, ~scanner)
+	&try @probe.name(~io, &s"@sscanf", ~scanner)
 	; Only the requester and the shared declaration entered the ordinary index.
 	&try icmp eq i64 ~ctx/module/len, 2
 	; Private physical keys remain invisible to ordinary resolution.

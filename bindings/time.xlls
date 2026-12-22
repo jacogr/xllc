@@ -1,0 +1,14 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Both supported 64-bit hosts use two signed long fields in struct timespec.
+declare i32 @clock_gettime(i32, ptr)
+
+; Both 64-bit hosts use signed long fields.
+%Timespec = &type { tv_sec: i64, tv_nsec: i64 }
+&cfg(os = "darwin") {
+	&const CLOCK_MONOTONIC = 6
+}
+&cfg(os = "linux") {
+	&const CLOCK_MONOTONIC = 1
+}
