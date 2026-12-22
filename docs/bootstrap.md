@@ -107,7 +107,7 @@ Reserve `%xllc.` for generated locals, `xllc.` for generated labels and `@.xllc.
 | Diagnostics | Fail fast, preserve assembler errors | Actionable source context from the first milestone, recovery where practical |
 | Interface | Build only | [Native commands and diagnostics](tooling.md#stage-2) |
 
-For example, Python may lower two incompatible pointer annotations to `ptr` on invalid input. The native compiler must reject a known mismatch in an ordinary assignment. An explicit local `&ref` can reinterpret an address in either compiler.
+For example, Python may lower two incompatible pointer annotations to `ptr` on invalid input. The native compiler must reject a known mismatch in an ordinary assignment. Use an explicit pointer interpretation when a local reference needs a different pointee type.
 
 ## Evidence of completion
 

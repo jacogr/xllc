@@ -47,7 +47,7 @@ define private i1 @test.fields(&ref %Context ~ctx) {
 	; Nested commas and the trailing comma must not contribute new fields.
 	&try icmp eq i64 ~node[]/count, 8
 	; A name lookup returns the same inline field as its source ordinal.
-	&try icmp eq ptr &(@typedef.find(~node, &s"links")), &~node[]/fields[1]
+	&try icmp eq ptr &(@typedef.find(~node[], &s"links")), &~node[]/fields[1]
 	; Ordinals begin at zero and follow declaration order.
 	&try icmp eq i64 ~node[]/fields[1]/ordinal, 1
 	&ref ~links: %Type = &~node[]/fields[1]/typ
@@ -102,7 +102,7 @@ define private i1 @test.fields(&ref %Context ~ctx) {
 	&try icmp ne ptr ~raw, null
 	; Native definitions remain distinguishable from empty managed structs.
 	&try ~raw[]/native
-	&ret icmp eq ptr &(@typedef.find(~raw, &s"links")), null
+	&ret icmp eq ptr &(@typedef.find(~raw[], &s"links")), null
 }
 
 ; Check the duplicate field producer before rendering hides the typed facts.

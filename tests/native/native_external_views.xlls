@@ -14,19 +14,19 @@ define private i1 @test.views(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 	; Both provider rows must lead to the same output declaration.
 	&try icmp eq i64 ~module/imported, 1
 	; An opaque declaration can share either provider's lowered ABI.
-	&try @resolve.external_views(~a/function, @module.find_function(&~module, &s"@opaque"))
+	&try @resolve.external_views(~a/function[], @module.find_function(&~module, &s"@opaque"))
 	; The two namespaces can share a symbol, including nested annotations.
-	&try @resolve.external_views(~a/function, ~b/function)
+	&try @resolve.external_views(~a/function[], ~b/function[])
 	; Neither an unqualified redeclaration nor a shared namespace can do so.
-	&try xor i1 &(@resolve.same(~a/function, ~b/function)), true
+	&try xor i1 &(@resolve.same(~a/function[], ~b/function[])), true
 	~i: i64 = @module.find(&~module, &s"@protected")
 	; Each remaining signature differs from the plain declaration in one contract.
 	&while icmp ult i64 ~i, &(sub i64 ~module/len, ~module/imported) {
 		%bad = ~module/data[~i]/function
 		; Both registration orders must reject an unproven ABI.
-		&try xor i1 &(@resolve.external_views(~a/function, %bad)), true
+		&try xor i1 &(@resolve.external_views(~a/function[], %bad)), true
 		; A managed first occurrence cannot be hidden by a plain second one.
-		&try xor i1 &(@resolve.external_views(%bad, ~a/function)), true
+		&try xor i1 &(@resolve.external_views(%bad, ~a/function[])), true
 		~i = add i64 ~i, 1
 	}
 	%idle = @module.lookup(&~module/names, &s"@idle")

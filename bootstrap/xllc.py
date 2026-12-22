@@ -1178,7 +1178,12 @@ class Function:
 		"""Select storage without evaluating the path until materialization."""
 		typed = self.pointer_operand(text)
 		value = typed[1] if typed else text
-		if not (value.startswith(b"~") or (ssa_path(value) and b"[" in value)) or bare_call(value):
+		storage = value.startswith(b"~")
+		if ssa_path(value):
+			# Only an actual index steps from an SSA field into storage.
+			steps = pieces(value, 0, len(value))[1:]
+			storage = any(value[step].startswith(b"[") for step in steps)
+		if not storage or bare_call(value):
 			# Plain SSA pointers, results, extracted fields and explicit addresses pass directly.
 			return text
 		if typed and self.evidence(value)[0] != typed[0]:

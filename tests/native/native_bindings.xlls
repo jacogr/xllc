@@ -7,10 +7,10 @@
 ; Model independent lexical arms until structured statement lowering lands.
 define private i1 @arm(&ref %FunctionEmitter ~work, %Storage %storage, %Span %site, i1 %fail) {
 	; The previous arm must have released this spelling.
-	&try @bindings.add(&~work/bindings, ~work/inputs/diagnostics, &s"~inner", %storage, %site)
+	&try @bindings.add(&~work/bindings, ~work/inputs/diagnostics[], &s"~inner", %storage, %site)
 	; Exercise the failure path after the binding becomes visible.
 	&if %fail {
-		&ret @bindings.add(&~work/bindings, ~work/inputs/diagnostics, &s"~x", %storage, %site)
+		&ret @bindings.add(&~work/bindings, ~work/inputs/diagnostics[], &s"~x", %storage, %site)
 	}
 	; Retain the annotation after this arm's mutable names disappear.
 	&ret @ssa.define(&~work, &s"%inner", ~work/bindings/data[0]/storage/type, %site, &Definition::Typed)
@@ -70,7 +70,7 @@ define private i1 @check(&ref %Context ~ctx, &ref %ModuleEmitter ~parent, &ref %
 	~origin: %Span
 	~layout: %Layout
 	; Pair queries must keep both spellings alive through scratch reuse.
-	&try @type.layout(&~work, ~field[]/typ, ~field[]/typ[]/span, &~layout/size, &~layout/alignment, zeroinitializer)
+	&try @type.layout(&~work, ~field[]/typ[], ~field[]/typ[]/span, &~layout/size, &~layout/alignment, zeroinitializer)
 	; The fixed pointer stride comes from the target.
 	&try @str.equal(~layout/size, &s"ptrtoint (ptr getelementptr (ptr, ptr null, i32 1) to i64)")
 	; Alignment uses the padded offset of an unpacked field.

@@ -53,13 +53,13 @@ define private i1 @test.names(&ref %Module ~module) {
 	; The type namespace remains independent of the function namespace.
 	&try icmp eq ptr ~args[0]/typ/identity, &(@module.find_type(&~module, &s"%Pair"))
 	; Hex escapes in uses decode identically to literal payload bytes.
-	&try @type.equal(~args[0]/expected, ~args[1]/expected)
+	&try @type.equal(~args[0]/expected[], ~args[1]/expected[])
 	; LLVM spelling and inspection retain the original use-site bytes.
 	&try @str.equal(~args[1]/abi, &s"%\22P\5C61ir\22")
 	; A numeric slot is distinct from a quoted digit.
-	&if @type.equal(~args[2]/expected, ~args[3]/expected) { &ret false }
+	&if @type.equal(~args[2]/expected[], ~args[3]/expected[]) { &ret false }
 	; An escaped digit remains a name even though its decoded byte is numeric.
-	&try @type.equal(~args[3]/expected, ~args[4]/expected)
+	&try @type.equal(~args[3]/expected[], ~args[4]/expected[])
 	; Escape decoding also applies to the definition side of type lookup.
 	&ret icmp eq ptr ~args[5]/typ/identity, &(@module.find_type(&~module, &s"%\22Quoted\22"))
 }
@@ -96,9 +96,9 @@ define private i1 @test.variables(&ref %Module ~module) {
 	; Address synthesis preserves the element dependency.
 	&try ~a[]/args[0]/expected[]/has_variables
 	; The synthesized pointer itself has a fixed layout.
-	&try @type.direct(~a[]/args[0]/expected)
+	&try @type.direct(~a[]/args[0]/expected[])
 	; All occurrences in this declaration share the same record.
-	&try @type.equal(&~value, ~view/children)
+	&try @type.equal(&~value, ~view/children[])
 	; Identical spellings in separate scopes never enable assignment.
 	&if @type.compatible(&~value, &~b[]/result) { &ret false }
 	; Only a correspondence between the actual owners can rename binders.
@@ -137,17 +137,17 @@ define private i1 @test.wrappers(&ref %Module ~module) {
 	; Resolve a forward symbolic count through both layers.
 	&try @str.equal(~packed/llvm, &s"<{ [4 x ptr] }>")
 	; Leading zeros and compact separators do not change the resolved extent.
-	&try @type.equal(&~packed, ~args[1]/expected)
+	&try @type.equal(&~packed, ~args[1]/expected[])
 	; The same child under ordinary outer braces is a different constructor.
-	&if @type.equal(&~packed, ~args[2]/expected) { &ret false }
+	&if @type.equal(&~packed, ~args[2]/expected[]) { &ret false }
 	; Pointer annotations remain strict below a packed array.
-	&if @type.compatible(&~packed, ~args[3]/expected) { &ret false }
+	&if @type.compatible(&~packed, ~args[3]/expected[]) { &ret false }
 	; An unequal resolved array count must survive the outer wrappers.
-	&if @type.equal(&~packed, ~args[4]/expected) { &ret false }
+	&if @type.equal(&~packed, ~args[4]/expected[]) { &ret false }
 	; A vector cannot substitute for an array of the same element and count.
-	&if @type.equal(~args[5]/expected, ~args[6]/expected) { &ret false }
+	&if @type.equal(~args[5]/expected[], ~args[6]/expected[]) { &ret false }
 	; Reordering the same two member types changes the aggregate.
-	&ret xor i1 &(@type.equal(~args[7]/expected, ~args[8]/expected)), true
+	&ret xor i1 &(@type.equal(~args[7]/expected[], ~args[8]/expected[])), true
 }
 
 ; Compare the same pointer pair at the outermost level and nested in another type.
@@ -159,27 +159,27 @@ define private i1 @test.compare(&ref %Module ~module) {
 	&try icmp eq i64 ~fn[]/count, 14
 	~args: ptr(%Parameter) = ~fn[]/args
 	; Opaque pointer refinement works in either direction.
-	&try @type.compatible(~args[0]/expected, ~args[1]/expected)
+	&try @type.compatible(~args[0]/expected[], ~args[1]/expected[])
 	; Erasing the outer annotation also works.
-	&try @type.compatible(~args[1]/expected, ~args[0]/expected)
+	&try @type.compatible(~args[1]/expected[], ~args[0]/expected[])
 	; Structural comparison remains strict even at the root.
-	&if @type.equal(~args[0]/expected, ~args[1]/expected) { &ret false }
+	&if @type.equal(~args[0]/expected[], ~args[1]/expected[]) { &ret false }
 	; Pointer-to-opaque cannot refine a deeper pointer.
-	&if @type.compatible(~args[2]/expected, ~args[3]/expected) { &ret false }
+	&if @type.compatible(~args[2]/expected[], ~args[3]/expected[]) { &ret false }
 	; An integer never supplies a pointer.
-	&if @type.compatible(~args[0]/expected, ~args[4]/expected) { &ret false }
+	&if @type.compatible(~args[0]/expected[], ~args[4]/expected[]) { &ret false }
 	; Integer width remains part of native equality.
-	&if @type.compatible(~args[4]/expected, ~args[5]/expected) { &ret false }
+	&if @type.compatible(~args[4]/expected[], ~args[5]/expected[]) { &ret false }
 	; Equal layouts do not merge two named identities.
-	&if @type.equal(~args[6]/expected, ~args[7]/expected) { &ret false }
+	&if @type.equal(~args[6]/expected[], ~args[7]/expected[]) { &ret false }
 	; An opaque nested member is not a wildcard.
-	&if @type.compatible(~args[8]/expected, ~args[9]/expected) { &ret false }
+	&if @type.compatible(~args[8]/expected[], ~args[9]/expected[]) { &ret false }
 	; Fixed and scalable vectors have different shapes.
-	&if @type.equal(~args[10]/expected, ~args[11]/expected) { &ret false }
+	&if @type.equal(~args[10]/expected[], ~args[11]/expected[]) { &ret false }
 	; A raw unrecognized leaf defers assignment checking to LLVM.
-	&try @type.compatible(~args[12]/expected, ~args[4]/expected)
+	&try @type.compatible(~args[12]/expected[], ~args[4]/expected[])
 	; A known floating type cannot refine a pointer.
-	&if @type.compatible(~args[13]/expected, ~args[0]/expected) { &ret false }
+	&if @type.compatible(~args[13]/expected[], ~args[0]/expected[]) { &ret false }
 	&ret @str.equal(~args[11]/abi, &s"<vscale x 4 x i8>")
 }
 
@@ -211,7 +211,7 @@ define private i1 @test.stable(&ref %Context ~ctx, &ref %Function ~fn) {
 	; A reference view points directly at the finalized element.
 	&try icmp eq ptr ~fn/args[2]/expected[]/children, ~fn/args[2]/typ/children
 	; The two distinct source forms expose equal address expectations here.
-	&try @type.equal(~fn/args[1]/expected, ~fn/args[2]/expected)
+	&try @type.equal(~fn/args[1]/expected[], ~fn/args[2]/expected[])
 	&ret @str.equal(~fn/args[2]/expected[]/children[]/llvm, &s"[5 x i8]")
 }
 
@@ -256,12 +256,12 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	; Capture a borrowed spelling before requesting a second read.
 	%bytes = ~fn[]/result/llvm/data
 	; The first reader sees fully resolved types.
-	&if !@test.stable(&~ctx, ~fn) { &ret @context.finish(&~ctx, 7) }
+	&if !@test.stable(&~ctx, ~fn[]) { &ret @context.finish(&~ctx, 7) }
 	; Reopening a frozen module must not replay conflict detection.
 	&if !@module.resolve(&~ctx) { &ret @context.finish(&~ctx, 8) }
 	; No scratch reconstruction should replace a borrowed spelling.
 	&if icmp ne ptr %bytes, ~fn[]/result/llvm/data { &ret @context.finish(&~ctx, 9) }
 	; Recheck the contents through the same borrowed pointer.
-	&if !@test.stable(&~ctx, ~fn) { &ret @context.finish(&~ctx, 10) }
+	&if !@test.stable(&~ctx, ~fn[]) { &ret @context.finish(&~ctx, 10) }
 	&ret @context.finish(&~ctx, 0)
 }
