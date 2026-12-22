@@ -296,6 +296,8 @@ Use one Makefile, the Python standard library, a matched LLVM toolchain and a na
 | `make test` | Run shared fixtures through the final compiler by default. Use `TEST=buffer` for a subset or `COMPILER=bootstrap/xllc.py` to run shared builds through Python |
 | `make build/bindings.xlls` | Generate the host header table, compacted sources and active omission list |
 | `make bootstrap` | Rebuild the independent A/B test pair under `build/bootstrap/` |
+| `make install` | Stage only `$(DESTDIR)$(PREFIX)/bin/xllc` with its embedded host bindings |
+| `make package` | Create the [native archive and checksum](distribution.md) with the executable, manifest, README and both licenses |
 | `make bench` | Verify a fresh compiler and [measure repeated workloads](bench.md) |
 | `make clean` | Remove generated artifacts under `build/` |
 

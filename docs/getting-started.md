@@ -48,7 +48,7 @@ unset XLLC_BINDINGS_DIR
 command -v xllc
 ```
 
-The path should end in `build/stage/opt/xllc/bin/xllc`. With `XLLC_BINDINGS_DIR` unset, xllc uses its embedded bindings, so you can move the executable on its own. To use the staged files instead, set `XLLC_BINDINGS_DIR` to the absolute path of the installed `share/xllc/bindings` directory. This [override](bindings.md#installation-and-lookup) replaces the entire embedded set.
+The path should end in `build/stage/opt/xllc/bin/xllc`. With `XLLC_BINDINGS_DIR` unset, xllc uses its embedded bindings, so you can move the executable on its own. For development, an [absolute override](bindings.md#installation-and-lookup) can point to the source checkout’s `bindings/` directory. Leave it unset for this example.
 
 ## Run a program
 

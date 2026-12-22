@@ -65,9 +65,8 @@ def package(destination):
 	with tempfile.TemporaryDirectory(dir="build", prefix="package-") as folder:
 		work = Path(folder)
 		stage = work / "root"
-		# The parent Make target has already built final B with the selected toolchain.
-		subprocess.run(["make", "-o", "build/xllc", "install", f"DESTDIR={stage}", "PREFIX=",
-			f"BINDINGS_DIR={stage}/share/xllc/bindings"], check=True)
+		# The parent Make target has already built the final compiler with the selected toolchain.
+		subprocess.run(["make", "-o", "build/xllc", "install", f"DESTDIR={stage}", "PREFIX="], check=True)
 		info = identity(stage / "bin/xllc")
 		for license_name in ("LICENSE-APACHE", "LICENSE-MIT"):
 			# Preserve both licence texts verbatim.

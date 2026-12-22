@@ -8,7 +8,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import runpy
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -16,7 +16,6 @@ import tempfile
 
 
 PLATFORMS = ("linux-x86_64", "linux-arm64", "darwin-arm64")
-inventory = runpy.run_path("tools/bindings.py")["inventory"]
 
 
 def verify(directory, platform, version, revision, work=None):
@@ -34,9 +33,6 @@ def verify(directory, platform, version, revision, work=None):
 
 	files = {"README.md": Path("docs/distribution.md"), "LICENSE-MIT": Path("LICENSE-MIT"),
 		"LICENSE-APACHE": Path("LICENSE-APACHE")}
-	for source in inventory().values():
-		# Verify the entire shipped tree, including nested headers.
-		files["share/xllc/" + source.as_posix()] = source
 	expected = sorted(f"{name}/{path}" for path in [*files, "manifest.json", "bin/xllc"])
 	with tarfile.open(archive, "r:gz") as payload:
 		if sorted(payload.getnames()) != expected or not all(item.isfile() for item in payload):
@@ -71,8 +67,11 @@ def smoke(root, version):
 	if sys.platform == "darwin" and not env.get("SDKROOT"):
 		# Make's SDK flags are local to the build, so select the active SDK here.
 		env["SDKROOT"] = subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip()
-	driver = root / "bin/xllc"
+	# Copy just the executable to an unrelated directory outside the extracted tree.
 	cwd = root.parent
+	driver = cwd / "relocated compiler/xllc"
+	driver.parent.mkdir()
+	shutil.copy2(root / "bin/xllc", driver)
 	if subprocess.check_output([driver, "--version"], cwd=cwd, env=env) != f"xllc {version}\n".encode():
 		# The manifest and the extracted program must agree.
 		raise ValueError("installed compiler version mismatch")
