@@ -144,6 +144,8 @@ Full Level 2 would generate a separate reusable block for every registration, ev
 
 ## External bindings
 
+Continue after the disk provider with [C8–C15, embedded bindings and compiler adoption](bindings-plan.md).
+
 See the [catalogue contract](bindings.md). C1 can start with ordinary declaration fixtures after E13. Keep catalogue work outside the compiler root and clear of S and L changes to the same lookup code. F1 enables isolated collection. C3 can use external linking before D5. C4a and C4b can proceed independently. F2 and P0c enable the combined dependency and reporting checks. C5 evaluates packaging after S2 and embedding. No C issue requires Python language changes or gates V, S, L, O or R.
 
 | Issue | Needs | Scope and acceptance |

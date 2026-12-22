@@ -7,6 +7,8 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 The [C track](native-plan.md#external-bindings) lets a source file name external functions through a local namespace. Each declaration keeps the actual LLVM symbol. An import makes the interface available, a qualified use selects a declaration, and the final link supplies its implementation.
 
+See the [embedded bindings plan](bindings-plan.md) for the planned switch to a standalone compiler and shared bootstrap declarations.
+
 ## Installed libc bindings
 
 The [maintained disk bindings](../bindings) cover a small C library subset. They use independently assemblable LLVM declarations and ordinary includes. The [bootstrap declarations](../src/lib/libc.xlls) remain separate. Building the compiler needs neither installed bindings nor system header parsing.
@@ -199,7 +201,7 @@ For example, the following fields summarize the allocator registration when a ca
 
 ## Packaging comparison
 
-**Keep the disk provider for now.** It already handles guarded includes and preserves paths for tools. The embedded prototype removes one deployment file and saves about 52–64 microseconds per fresh lookup in this experiment. A catalogue is already cached within a compilation. These measurements do not establish an end-to-end compiler speedup. Revisit bundling if shipping a separate bindings directory proves costly, after defining versioning, virtual include resolution and diagnostic source access for each supported target.
+**Original C5 recommendation.** The pilot retained the disk provider. It already handles guarded includes and preserves paths for tools. The embedded prototype removes one deployment file and saves about 52–64 microseconds per fresh lookup in this experiment. A catalogue is already cached within a compilation. These measurements do not establish an end-to-end compiler speedup. Revisit bundling if shipping a separate bindings directory proves costly, after defining versioning, virtual include resolution and diagnostic source access for each supported target.
 
 ### What the probes compare
 
@@ -225,7 +227,9 @@ Run `XLLC_PROVIDER_BENCH=1 make test TEST=native_provider` with a matched LLVM t
 
 Both executables retain the disk loader. The 32 B and 64 B increases reflect final linked file sizes, including alignment and optimizer effects. They do not predict growth for a full catalogue set. The test places the disk leaf in a temporary directory with spaces and uses an absolute path. Filesystem layout, cache state and process startup affect the timings.
 
-## Boundaries
+## Original pilot boundaries
+
+The [adoption plan](bindings-plan.md) supersedes these initial restrictions in stages.
 
 Keep the bootstrap on ordinary includes such as [libc.xlls](../src/lib/libc.xlls). No Python import parser, new language dependency or previous compiler binary. Use isolated catalogues and fixtures until adoption is justified. Keep shipped declarations limited to maintained target ABIs. The first implementation covers external functions, including pointer arguments, returns and native variadics.
 
