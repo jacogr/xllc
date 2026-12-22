@@ -125,6 +125,10 @@ Plan `inspect --bindings` for ordered keys, provider, byte lengths and origins, 
 2. Build the intermediate compiler from maintained sources with Python. Use the intermediate with an explicit checkout override to build the final compiler. Rebuild through the embedded default. Compare equivalent declarations and runtime behavior, check disk dependencies separately and verify the native fixpoint without a previous executable.
 3. Review both hosts before removing the installed bindings tree. Preserve staged install paths and license files. Exercise a lone relocated executable outside the checkout with and without overrides on Darwin arm64 and Linux arm64 and x86-64. Keep nightly publication separate.
 
+## Beyond compiler dependencies
+
+The [libc coverage backlog](libc-coverage.md) starts with a C9 audit and stages additional headers after C12 and C14. These batches are independent of compiler adoption and publication.
+
 ## Later module work
 
 [Declaration-only imports](https://github.com/jacogr/xllc/issues/445) concern which interfaces cross a dependency edge. [Selective activation of definitions](https://github.com/jacogr/xllc/issues/446) concerns which bodies and transitive helpers reach LLVM. Neither blocks the rollout. Today even an empty import can bring in definitions. Keep executable helpers out of shipped headers so catalogue lookup can stay lazy without changing that rule.
