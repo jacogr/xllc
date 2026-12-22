@@ -18,6 +18,7 @@ from binding_tests import (
 	native_catalogue, native_provider, native_catalogue_report, native_catalogue_link,
 	binding_inventory, native_header_inventory,
 )
+from rejection_tests import rejections
 from runner_support import bootstrap, build, fingerprint, llvm, report, selected, source_build, unique
 from reproduction import compiler_root, native_fixpoint, native_reproduction
 
@@ -5202,39 +5203,10 @@ def native_expand_scalar():
 		# Do not publish reordered IR or overwrite the previously verified program.
 		sys.exit(f"native_expand_scalar: unsafe same-line store and read: {result}")
 
-	for body, code in (
-		(b"~x: i32 = ~x", b"unknown_binding"),
-		(b"~x: i32 = add i32 1, ~x", b"unknown_binding"),
-		(b"~x: ptr = &addr(~x)", b"unknown_binding"),
-		(b"~missing/field = ~rhs", b"unknown_binding"),
-		(b"~x: i32\n~x: i32 = ~missing", b"duplicate_binding"),
-		(b"~arg: i32", b"duplicate_binding"),
-		(b"~x: i32 = null", b"storage_type_mismatch"),
-		(b"~x: i32\n~x = null", b"storage_type_mismatch"),
-		(b"~arg = null", b"storage_type_mismatch"),
-		(b"~x: [2 x i32] = null", b"storage_type_mismatch"),
-		(b"store i32 42, ptr &addr(~arg) %v = add i32 ~arg, 0", b"mixed_storage_instructions"),
-		(b"~x: i64 = ~arg", b"storage_type_mismatch"),
-		(b"~x: ptr(i8) = &addr(~arg)", b"storage_type_mismatch"),
-		(b"%x = ~arg\n~y: i64 = %x", b"storage_type_mismatch"),
-		(b"%address = &addr(~arg)\n~p: ptr(i8) = %address", b"storage_type_mismatch"),
-		(b"%bad: i64 = ~arg", b"storage_type_mismatch"),
-		(b"~x: i32 =", b"missing_assignment_value"),
-		(b"~x: i32\nbr label %next\nnext:", b"missing_terminator"),
-		(b"br label %next\n~x: i32\nnext:", b"native_region_mismatch"),
-		(b"~x: i32\nswitch i32 0, label %next []\nnext:", b"missing_terminator"),
-		(b"%v = add i32 1, ~arg/field", b"invalid_field_base"),
-		(b"ret i32 ~arg[0]", b"invalid_index_base"),
-		(b"%x = phi i32 [ ~arg, %start ]", b"direct_operand_required")):
-		# Check both declaration orders and every way to read an unpublished binding.
-		source.write_bytes(b"define void @bad(i32 ~arg) {\n" + body + b"\n}")
-		result = subprocess.run([driver, "expand", source], capture_output=True, timeout=15)
-		if result.returncode != 1 or result.stdout or b"error[" + code + b"]" not in result.stderr:
-			# The first error discards every staged load and slot for this definition.
-			sys.exit(f"native_expand_scalar: unexpected rejection for {body!r}: {result}")
-		if body.startswith(b"~missing") and b":2:1: error[" not in result.stderr:
+	for name, context, result, _ in rejections("native_expand_scalar", driver, source):
+		if name == "missing-target" and b":2:1: error[" not in result.stderr:
 			# Target resolution must fail before lookup of the equally invalid RHS.
-			sys.exit(f"native_expand_scalar: RHS visited before destination: {result}")
+			sys.exit(f"{context}, RHS visited before destination: {result.stderr!r}")
 
 
 def native_expand_operands():
@@ -7077,9 +7049,13 @@ def native_input_access():
 		if subprocess.check_output([driver, "expand", bad], timeout=15) != raw:
 			# Comments and native strings retain both spellings as data.
 			sys.exit("native_input_access: rewrote qualifier lookalikes")
-		# Load the fixture reader only when this group is selected.
-		from input_access_tests import check_rejections
-		check_rejections(driver, bad, report)
+		for name, context, _, error in rejections("native_input_access", driver, bad, report):
+			if error["code"] == "removed_input" and "&const" not in error["help"]:
+				# Every removed spelling must suggest the new qualifier.
+				sys.exit(f"{context}, missing migration hint: {error}")
+			if name == "nested-conversion" and "ptr(ptr(&const i32))" not in error["message"]:
+				# Opaque LLVM pointers obscure the nested source type.
+				sys.exit(f"{context}, ambiguous mismatch: {error}")
 
 
 def native_receivers():
