@@ -435,7 +435,7 @@ define private i1 @scalar.reference(&ref %FunctionEmitter ~work, &ref %Statement
 	&if icmp ne ptr ~address/type, null {
 		; Access through the captured pointer limits the new binding.
 		&if and i1 ~address/type[]/readonly, &(xor i1 ~stmt/readonly, true) {
-			&ret @diagnostics.error(~work/inputs/diagnostics, ~stmt/rhs, &s"readonly_reference", &s"cannot borrow protected storage for writing", &s"use &in for a read-only reference")
+			&ret @diagnostics.error(~work/inputs/diagnostics, ~stmt/rhs, &s"readonly_reference", &s"cannot borrow protected storage for writing", &s"use &const for a read-only reference")
 		}
 		; Preserve legacy casts only when neither side carries nested restrictions.
 		&if icmp ne ptr ~context, null {
@@ -1045,8 +1045,12 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 				~stmt/extended = true
 				~stmt/terminates = true
 			}
+			; Diagnose the retired borrow marker at its original token.
+			&if @str.equal(~previous, &s"&in") {
+				&ret @diagnostics.error(~scan/diagnostics, ~stmt/first, &s"removed_input", &s"removed &in qualifier", &s"use &const for read-only access")
+			}
 			; The directive starts a declaration even with a malformed binding.
-			~stmt/readonly = @str.equal(~previous, &s"&in")
+			~stmt/readonly = @str.equal(~previous, &s"&const")
 			; Local ownership uses the same declaration parser as ordinary storage.
 			~stmt/owned = @str.equal(~previous, &s"&own")
 			~stmt/initialize = @str.equal(~previous, &s"&init")
@@ -1221,7 +1225,7 @@ define private i1 @scalar.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 					~mode: %Str = &s"mutable"
 					; A borrow keeps its written access mode after address capture.
 					&if ~stmt/reference {
-						~mode = select i1 ~stmt/readonly, %Str &s"&in", %Str &s"&ref"
+						~mode = select i1 ~stmt/readonly, %Str &s"&const", %Str &s"&ref"
 					} &elif ~stmt/owned {
 						; Ownership stays distinct from ordinary mutable storage.
 						~mode = &s"&own"

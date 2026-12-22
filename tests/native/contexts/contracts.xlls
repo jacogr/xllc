@@ -5,7 +5,7 @@
 	&builtin destroy
 	void @destroy(&ref Self)
 }
-%Read = &trait { !i64 @read(&in Self, i1) }
+%Read = &trait { !i64 @read(&const Self, i1) }
 %Buffer = &type { n: i64 }
 &generic T
 %Box = &type { child: ptr(T), stride: i64, alignment: i64 }

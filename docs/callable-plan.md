@@ -20,7 +20,7 @@ This is a plan for [typed callbacks](https://github.com/jacogr/xllc/issues/498).
 
 ## Y9 read-only access
 
-[Syntax Y9](https://github.com/jacogr/xllc/issues/497) replaces the read-only marker `&in` in one migration. The old spelling retires. Preserve the existing semantic input mode, shallow access rules and inspection data.
+[Syntax Y9](https://github.com/jacogr/xllc/issues/497) uses `&const` for read-only access. The existing semantic input mode, shallow access rules and inspection data are preserved.
 
 ```llvm
 &const Limit = 42

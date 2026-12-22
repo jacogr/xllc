@@ -306,7 +306,11 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 	; Nested aggregates and annotations each count as one balanced group.
 	&try @type.parts(&~parser, %span, &~parts)
 	%first = @span.bytes(~parser/sources, ~parts/first[0])
-	%input = @str.equal(%first, &s"&in")
+	; Diagnose the retired borrow marker at its original token.
+	&if @str.equal(%first, &s"&in") {
+		&ret @diagnostics.error(~parser/diagnostics, ~parts/first[0], &s"removed_input", &s"removed &in qualifier", &s"use &const for read-only access")
+	}
+	%input = @str.equal(%first, &s"&const")
 	%ref = or i1 %input, &(@str.equal(%first, &s"&ref"))
 	; A reference binds directly to caller storage.
 	&if %ref {
@@ -522,7 +526,7 @@ define internal %Str @parameter.mode(i32 %mode) {
 	; Mutable copies receive an incoming value.
 	&if icmp eq i32 %mode, &Parameter::Mutable { &ret &s"mutable" }
 	; Inspection distinguishes input access despite an identical pointer ABI.
-	&if icmp eq i32 %mode, &Parameter::Input { &ret &s"&in" }
+	&if icmp eq i32 %mode, &Parameter::Input { &ret &s"&const" }
 	; Direct references retain their object or view annotation.
 	&if icmp eq i32 %mode, &Parameter::Reference { &ret &s"&ref" }
 	&ret &s"ordinary"

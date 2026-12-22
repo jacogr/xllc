@@ -1,7 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-%Bytes = &type { data: ptr(&in i8), len: i64 }
+%Bytes = &type { data: ptr(&const i8), len: i64 }
 %Native = type { ptr, i64 }
 %Count = &alias i32
 %Packet = &alias %Bytes
@@ -27,7 +27,7 @@ define i64 @choose(T ~a, T ~b, T ~c) {
 
 ; An explicit pointer annotation on null can establish a pointee layout.
 &generic T
-define i64 @pointee(ptr(&in T) %p) {
+define i64 @pointee(ptr(&const T) %p) {
 	&ret &sizeof(T)
 }
 

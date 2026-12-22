@@ -52,7 +52,7 @@ Use ordinary unquoted named LLVM identifiers for annotated SSA names and shortha
 
 ### Compile-time constants
 
-Declare `&const` and `&enum` at module scope between complete constructs. Include the `&` at the use site. A name starts with an uppercase ASCII letter. Use letters, digits and underscores for the remainder. Qualified constants join such names with dots. Matching is case-sensitive. Dots in a constant name carry no field lookup semantics.
+Declare named constants with `&const Name = literal` and enumerations with `&enum` at module scope between complete constructs. In a parameter, local borrow or pointer annotation, `&const` instead marks read-only access. Include the `&` at the use site. A name starts with an uppercase ASCII letter. Use letters, digits and underscores for the remainder. Qualified constants join such names with dots. Matching is case-sensitive. Dots in a constant name carry no field lookup semantics.
 
 ```llvm
 &const Buffer.InitialCapacity = 64
@@ -125,9 +125,9 @@ typeDef     = namedType "=" "&type" "{" fields "}"
 fields      = [ field { "," field } [ "," ] ]
 field       = name ":" type
 parameters  = [ parameter { "," parameter } [ "," ] ]
-parameter   = type (local | mutable) | ("&ref" | "&in" | "&own" | "&take") type mutable
+parameter   = type (local | mutable) | ("&ref" | "&const" | "&own" | "&take") type mutable
 declaration = mutable (":" type [ "=" rhs ] | "=" rhs) | "&own" mutable [ ":" type ] "=" rhs
-reference   = ("&ref" | "&in") mutable [ ":" type ] "=" operand
+reference   = ("&ref" | "&const") mutable [ ":" type ] "=" operand
 ssaDef      = local [ ":" type ] "=" (instruction | [ type ] ([ "&try" ] call | path | address | size | nested))
 size        = ("&sizeof" | "&alignof" | "&len") "(" (type | queryValue) ")"
 nativePair  = "&typed" "(" operand ")"
@@ -176,7 +176,7 @@ statement   = localAlias | declaration | reference | ssaDef | assignment | call
 - If no `~x` is visible, `~x = rhs` declares a slot with the type of the initializer. For example, `~word = ~record/word` copies the field with its declared type. Resolve and evaluate the initializer once before making the binding visible. If the initializer has no known type or literal default, use an annotation such as `~x: i32 = %raw`. Later uses cannot supply a missing type.
 - If `~x` is visible, `~x = rhs` updates that binding even inside a nested scope. Field and index assignments always require an existing root. As with `~x: T = rhs`, the destination determines the store type. There are no implicit conversions.
 - `&ref ~x: T = addressValue` binds the existing address once, with no allocation or copy. Reassigning `~x` writes into that storage. The binding does not follow later changes to the pointer used to initialize it. The address must remain valid while used. In `&ref ~x = addressValue`, a typed pointer supplies its pointee type. An opaque pointer requires an explicit annotation.
-- `&in ~x = addressValue` and `&in ~x: T = addressValue` borrow read-only storage. A parameter such as `&in %Box ~item` uses the caller's address. Fields, array elements and view elements inherit this restriction. Loading a pointer starts a new path with that pointer's own access. See [shallow input access](ownership.md#access-through-a-binding).
+- `&const ~x = addressValue` and `&const ~x: T = addressValue` borrow read-only storage. A parameter such as `&const %Box ~item` uses the caller's address. Fields, array elements and view elements inherit this restriction. Loading a pointer starts a new path with that pointer's own access. See [shallow input access](ownership.md#access-through-a-binding).
 - Mutable names are visible after declaration until the enclosing function, arm or loop body ends. Parameters are in the function scope. A binding is invisible in its own initializer. Reject duplicate active bindings and use outside scope. A hoisted slot does not extend source visibility. SSA definitions retain LLVM's function-wide naming and dominance rules.
 - `%p: T = instruction` records a source annotation and emits `%p = instruction`. An annotation is an author assertion for expansion. It need not be derivable from the opcode and does not guarantee validity. No general SSA aliases, constant assignments or implicit allocation for SSA names.
 - `%v = ~x` or `%v = %p[]` captures a load directly into `%v`. `%v = &~buf/data[~i]` can name the final GEP. If a named address result requires no computation, use a zero-index identity GEP, for example `%v = getelementptr i32, ptr %slot, i64 0`. Never emit `%v = %other`.
@@ -242,15 +242,15 @@ Field selections substitute arguments in declaration order. On a bare receiver, 
 | Source type | LLVM representation | Indexing rule |
 |---|---|---|
 | `ptr` | `ptr` | Unknown element type, use an annotation or explicit LLVM |
-| `ptr(&in)` | `ptr` | Opaque read-only address |
-| `ptr(&in T)` | `ptr` | Read a `T` through this pointer, including by indexing |
+| `ptr(&const)` | `ptr` | Opaque read-only address |
+| `ptr(&const T)` | `ptr` | Read a `T` through this pointer, including by indexing |
 | `ptr(T)` | `ptr` | Use the pointer value as the base, advancing by elements of lowered `T` |
 | `[N x T]` | `[N x lowered(T)]` | GEP through the array object with leading zero and element index |
 | `[T]` | Reference-only view with a `ptr` base | Index directly by `T` without loading a pointer from the base |
 | `%T` | `%T` | Named fields if declared with `&type` |
 | `%Box(T)` | `%Box` | Select fields with the supplied argument substituted |
 
-Annotations are legal in managed type positions. Erase them recursively, including arrays containing annotated pointers. `[T]` is legal only as the directly referenced type of `&ref` or `&in`. It has no count, allocation, whole-value load or whole-value store. Its base address can be passed explicitly. Neither `ptr(T)` nor `[T]` carries a bounds or lifetime guarantee.
+Annotations are legal in managed type positions. Erase them recursively, including arrays containing annotated pointers. `[T]` is legal only as the directly referenced type of `&ref` or `&const`. It has no count, allocation, whole-value load or whole-value store. Its base address can be passed explicitly. Neither `ptr(T)` nor `[T]` carries a bounds or lifetime guarantee.
 
 ```llvm
 &ref ~first: ptr(i8) = %argv
@@ -279,7 +279,7 @@ A field of an SSA aggregate has no storage address. Reject `&%token/span` and as
 
 ### Annotation propagation and compatibility
 
-Retain the source type of a parameter, annotated definition, shorthand call result, extracted field or XLLC-generated storage read. This includes snapshots of fields, indexed elements and dereferences. A protected object or view element has address type `ptr(&in T)`. A writable object has address type `ptr(T)`. For a writable `[T]` view the address is `ptr(T)`, while `&~scratch` for `[16 x i8]` yields `ptr([16 x i8])`. Use `&~scratch[0]` for a pointer to the first element. There is no implicit fixed-array decay.
+Retain the source type of a parameter, annotated definition, shorthand call result, extracted field or XLLC-generated storage read. This includes snapshots of fields, indexed elements and dereferences. A protected object or view element has address type `ptr(&const T)`. A writable object has address type `ptr(T)`. For a writable `[T]` view the address is `ptr(T)`, while `&~scratch` for `[16 x i8]` yields `ptr([16 x i8])`. Use `&~scratch[0]` for a pointer to the first element. There is no implicit fixed-array decay.
 
 Apply the same checks to XLLC initializers, assignments, explicit annotations, shorthand arguments, conditions and extended returns. Preserve raw LLVM instructions without inferring their results. Convert no values implicitly.
 
@@ -459,12 +459,12 @@ Limit shorthand to fixed-arity direct functions with ordinary calling convention
 
 ### Traits and constrained calls
 
-The native compiler accepts ordered method signatures in a named `&trait`. Use `&in Self` or `&ref Self` for the first parameter. Additional parameters can be borrowed whole `Self` objects or fixed types. Results are independent of `Self`. Ordinary traits require explicit membership for each canonical type. Transparent aliases share membership.
+The native compiler accepts ordered method signatures in a named `&trait`. Use `&const Self` or `&ref Self` for the first parameter. Additional parameters can be borrowed whole `Self` objects or fixed types. Results are independent of `Self`. Ordinary traits require explicit membership for each canonical type. Transparent aliases share membership.
 
 ```llvm
 %Key = &trait {
-    i64 @hash(&in Self),
-    i1 @equal(&in Self, &in Self)
+    i64 @hash(&const Self),
+    i1 @equal(&const Self, &const Self)
 }
 
 &impl %Key for i64 { hash = @custom }
@@ -473,11 +473,11 @@ The native compiler accepts ordered method signatures in a named `&trait`. Use `
 declare i64 @custom(i64)
 
 ; Convention supplies the second slot, with one address and one value.
-declare i1 @i64.equal(&in i64, i64)
+declare i1 @i64.equal(&const i64, i64)
 
 ; The receiver is implicit. Other borrowed operands need addresses.
 &generic K: %Key
-define i1 @same(&in K ~a, &in K ~b) {
+define i1 @same(&const K ~a, &const K ~b) {
     &ret ~a.equal(&~b)
 }
 ```
@@ -498,7 +498,7 @@ Place the binder list immediately before the implementation. For example, the [s
 
 ; The target can rename the implementation binder.
 &generic V: %Read
-define internal !i64 @read_box(&in %Box(V) ~box, i1 %ready) {
+define internal !i64 @read_box(&const %Box(V) ~box, i1 %ready) {
     &ret &try ~box/child.read(%ready)
 }
 
@@ -555,7 +555,7 @@ Use `&own ~resource: %Resource = zeroinitializer` to adopt a fresh mutable value
 
 A successful `&if ~r = @acquire()` or `&while ~r = @next()` binds the owner in the body. For an ordinary unowned result, use `&if &own ~r = @lookup()` to adopt it explicitly. Every successful iteration acquires and destroys one object. Failure and absence never activate cleanup. All structured exits follow the same reverse order as explicit defers.
 
-A concrete owner needs a registered `&builtin destroy` operation or an implementation of a trait carrying that role. A bare generic owner needs a corresponding bound such as `T: %Destroy`. The compiler checks every owning result and every `&own` or `&take` parameter in its declaring file, even for unused prototypes. A conditional implementation requires proof of its declared bounds after substitution. Importing a constructor brings its reachable cleanup implementation, which can remain private. Ordinary bindings of the same type retain their existing copy semantics. Borrow an owner with `&in` or `&ref` and update fields in place. Do not copy, replace or explicitly destroy a live owner. Owned SSA bindings and discarded owned results are unsupported. Native LLVM calls remain responsible for their own resource contracts.
+A concrete owner needs a registered `&builtin destroy` operation or an implementation of a trait carrying that role. A bare generic owner needs a corresponding bound such as `T: %Destroy`. The compiler checks every owning result and every `&own` or `&take` parameter in its declaring file, even for unused prototypes. A conditional implementation requires proof of its declared bounds after substitution. Importing a constructor brings its reachable cleanup implementation, which can remain private. Ordinary bindings of the same type retain their existing copy semantics. Borrow an owner with `&const` or `&ref` and update fields in place. Do not copy, replace or explicitly destroy a live owner. Owned SSA bindings and discarded owned results are unsupported. Native LLVM calls remain responsible for their own resource contracts.
 
 Use `&move ~name` as a complete initializer or owning return value to transfer a whole local owner. The source becomes unavailable, including for field access and borrowing. A pending defer that needs the source prevents the move. Borrowed bindings, individual fields, indexed slots, dereferences and ordinary call arguments cannot transfer ownership.
 

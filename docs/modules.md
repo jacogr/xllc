@@ -47,7 +47,7 @@ internal %Offset = &alias i64
 private &const MaxDepth = 32
 internal &enum State { Initial, Complete }
 private %Key = &trait {
-    i64 @hash(&in Self)
+    i64 @hash(&const Self)
 }
 ```
 

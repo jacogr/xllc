@@ -4,19 +4,19 @@
 %Leaf = &type { n: i64 }
 &generic K, V
 %Pair = &type { a: ptr(K), b: ptr(V) }
-%First = &trait { i64 @first(&in Self) }
-%Second = &trait { i64 @second(&in Self) }
-%Total = &trait { i64 @total(&in Self), i64 @partial(&in Self) }
+%First = &trait { i64 @first(&const Self) }
+%Second = &trait { i64 @second(&const Self) }
+%Total = &trait { i64 @total(&const Self), i64 @partial(&const Self) }
 &impl %First for %Leaf
 &impl %Second for %Leaf
 
 ; Identify the first implementation by its unchanged result.
-define i64 @leaf.first(&in %Leaf ~leaf) {
+define i64 @leaf.first(&const %Leaf ~leaf) {
 	&ret ~leaf/n
 }
 
 ; A distinct result exposes accidental table reversal.
-define i64 @leaf.second(&in %Leaf ~leaf) {
+define i64 @leaf.second(&const %Leaf ~leaf) {
 	&ret add i64 ~leaf/n, 1
 }
 
@@ -26,7 +26,7 @@ define i64 @leaf.second(&in %Leaf ~leaf) {
 
 ; Reverse two requirements and read a second binder through its own table.
 &generic K: %Second + %First, V: %First
-define i64 @pair.total(&in %Pair(K, V) ~p) {
+define i64 @pair.total(&const %Pair(K, V) ~p) {
 	%a = ~p/a.second()
 	%b = ~p/b.first()
 	&ret add i64 %a, %b
@@ -34,13 +34,13 @@ define i64 @pair.total(&in %Pair(K, V) ~p) {
 
 ; The other slot uses just one of the three captured bounds.
 &generic K: %First, V
-define i64 @pair.partial(&in %Pair(K, V) ~p) {
+define i64 @pair.partial(&const %Pair(K, V) ~p) {
 	&ret ~p/a.first()
 }
 
 ; Call both slots through the same borrowed context.
 &generic X: %Total
-define i64 @sum(&in X ~x) {
+define i64 @sum(&const X ~x) {
 	%a = ~x.total()
 	%b = ~x.partial()
 	&ret add i64 %a, %b

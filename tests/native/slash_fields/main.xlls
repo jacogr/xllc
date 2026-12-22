@@ -33,7 +33,7 @@ define internal ptr(T) @capture(i32 %before, ptr(T) %field, i32 %after) {
 
 ; Preserve the substituted pointee across a slash and explicit dereference.
 &generic T
-define internal T @read(&in %Box(T) ~box) {
+define internal T @read(&const %Box(T) ~box) {
 	&ret ~box/data[]
 }
 

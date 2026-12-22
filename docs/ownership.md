@@ -17,7 +17,7 @@ Access controls operations through a path. Ownership assigns responsibility for 
 |---|---|---|
 | `T %v` | SSA value of known LLVM type | Immutable SSA name |
 | `T ~v` | Independent shallow copy | Writable local |
-| `&in T ~v` | Borrowed address | Read-only object |
+| `&const T ~v` | Borrowed address | Read-only object |
 | `&ref T ~v` | Borrowed address | Writable object |
 | `&own T ~v` | Transferred value | Callee owns from entry |
 | `&take T ~v` | Provisional value | Caller retains ownership on failure |
@@ -29,32 +29,32 @@ Keep a read-only flag on addressed storage and a separate immediate access quali
 | Type of %p | Replace via `%p[]` | Write via `%p[][]` |
 |---|---|---|
 | `ptr(ptr(i8))` | Yes | Yes |
-| `ptr(&in ptr(i8))` | No | Yes |
-| `ptr(ptr(&in i8))` | Yes | No |
-| `ptr(&in ptr(&in i8))` | No | No |
+| `ptr(&const ptr(i8))` | No | Yes |
+| `ptr(ptr(&const i8))` | Yes | No |
+| `ptr(&const ptr(&const i8))` | No | No |
 
-Taking the address of protected T produces `ptr(&in T)`. Dereferencing recovers the original permission. `&in [T]` protects the viewed elements and its address points to a read-only element. Prefer this spelling over a second `[&in T]` view syntax. `&in ~item = %p` borrows a single annotated object. Explicit types can reinterpret storage subject to access, size, lifetime and alignment requirements. A writable reference can never be recovered simply by reinterpreting a protected address.
+Taking the address of protected T produces `ptr(&const T)`. Dereferencing recovers the original permission. `&const [T]` protects the viewed elements and its address points to a read-only element. Prefer this spelling over a second `[&const T]` view syntax. `&const ~item = %p` borrows a single annotated object. Explicit types can reinterpret storage subject to access, size, lifetime and alignment requirements. A writable reference can never be recovered simply by reinterpreting a protected address.
 
-Allow conversion from writable to read-only access. Require identical children at a writable destination pointer. Through a read-only destination pointer, recursively allow safe weakening. Thus `ptr(ptr(T))` may become `ptr(&in ptr(&in T))` but never `ptr(ptr(&in T))`. The latter would let a callee install a protected pointer in a caller's writable slot. Keep generic applications invariant. Inference captures whole subtrees with qualifiers. When matching `ptr(&in T)` to `ptr(i64)`, T is `i64`. Matching T to `ptr(&in i64)` captures that entire pointer.
+Allow conversion from writable to read-only access. Require identical children at a writable destination pointer. Through a read-only destination pointer, recursively allow safe weakening. Thus `ptr(ptr(T))` may become `ptr(&const ptr(&const T))` but never `ptr(ptr(&const T))`. The latter would let a callee install a protected pointer in a caller's writable slot. Keep generic applications invariant. Inference captures whole subtrees with qualifiers. When matching `ptr(&const T)` to `ptr(i64)`, T is `i64`. Matching T to `ptr(&const i64)` captures that entire pointer.
 
-Use `ptr(&in)` for a read-only opaque address. A top-level opaque pointer alone supplies no element evidence. Allow refinement consistent with its access. Block paths that erase a known protection and then recover writable access, including through bare collection bases. Conservatively reject erasure of protected nested arguments where the representation cannot retain their restrictions. Native LLVM and independent aliases remain outside these guarantees. The native compiler checks managed calls, including receivers, and retains access through aliases, address extraction and generic substitution. The Python bootstrap does not parse the new qualifiers. Run `make test TEST=native_input_access` for the [isolated fixture](../tests/native/input_access.xlls).
+Use `ptr(&const)` for a read-only opaque address. A top-level opaque pointer alone supplies no element evidence. Allow refinement consistent with its access. Block paths that erase a known protection and then recover writable access, including through bare collection bases. Conservatively reject erasure of protected nested arguments where the representation cannot retain their restrictions. Native LLVM and independent aliases remain outside these guarantees. The native compiler checks managed calls, including receivers, and retains access through aliases, address extraction and generic substitution. The Python bootstrap does not parse the new qualifiers. Run `make test TEST=native_input_access` for the [isolated fixture](../tests/native/input_access.xlls).
 
 ### Views and strings
 
 ```llvm
 %Buffer = &type { data: ptr(i8), len: i64, cap: i64 }
-%Str = &type { data: ptr(&in i8), len: i64 }
+%Str = &type { data: ptr(&const i8), len: i64 }
 
 &generic T
-%Slice = &type { data: ptr(&in T), len: i64 }
+%Slice = &type { data: ptr(&const T), len: i64 }
 
 &generic T
 %SliceMut = &type { data: ptr(T), len: i64 }
 ```
 
-Keep `%Str` named for its own operations. String backing globals grant read-only byte access, including zero-terminated and byte literals. Slice literals retain the structural pointer and length representation with protected bytes. For bootstrap compatibility, a direct literal may still initialize a legacy unqualified pointer or slice destination, including `ptr`, `ptr(i8)` and the existing `%Str`. These direct conversions remain unchecked until R6 audits and migrates consumers. Never write into literal backing bytes. This exception does not apply to a protected value after binding or inference, a writable borrow or a generic forwarding argument. An unrelated `&in` declaration does not change conversions elsewhere in a module. Read-only data still requires valid backing storage.
+Keep `%Str` named for its own operations. String backing globals grant read-only byte access, including zero-terminated and byte literals. Slice literals retain the structural pointer and length representation with protected bytes. For bootstrap compatibility, a direct literal may still initialize a legacy unqualified pointer or slice destination, including `ptr`, `ptr(i8)` and the existing `%Str`. These direct conversions remain unchecked until R6 audits and migrates consumers. Never write into literal backing bytes. This exception does not apply to a protected value after binding or inference, a writable borrow or a generic forwarding argument. An unrelated `&const` declaration does not change conversions elsewhere in a module. Read-only data still requires valid backing storage.
 
-Array views copy the pointer and length without transferring ownership or exposing capacity. `view_mut` requires a writable receiver. A shallow `%Slice(ptr(T))` protects pointer slots only. A dedicated `view_refs` can construct `%Slice(ptr(&in T))` field by field using safe pointer weakening. Protected record fields may themselves contain writable pointers. Use explicit smaller descriptors such as a module view of source and declaration slices, or accessors returning protected pointers. Never reinterpret an entire recursive graph as a different layout. Growth or destruction can invalidate existing views.
+Array views copy the pointer and length without transferring ownership or exposing capacity. `view_mut` requires a writable receiver. A shallow `%Slice(ptr(T))` protects pointer slots only. A dedicated `view_refs` can construct `%Slice(ptr(&const T))` field by field using safe pointer weakening. Protected record fields may themselves contain writable pointers. Use explicit smaller descriptors such as a module view of source and declaration slices, or accessors returning protected pointers. Never reinterpret an entire recursive graph as a different layout. Growth or destruction can invalidate existing views.
 
 ## Ordinary lexical cleanup
 
@@ -95,7 +95,7 @@ define internal &own !%Buffer @buffer.create(i64 %capacity) {
 
 `%Destroy` supplies a capability. A particular binding acquires cleanup responsibility through an explicitly owning return, a successful move or explicit local adoption. Inferred and typed fresh locals both preserve that responsibility. Ordinary untracked values retain shallow copy semantics. A zero-initialized owned local requires a valid destructible zero state. Defer uninitialized owners, automatic replacement of live owners and owned SSA aggregates. Raw pointers have no inferred destructor for their pointees.
 
-- Require `&move ~name` to transfer an existing whole owner. Reject implicit duplication, moving borrowed storage and passing a move to an ordinary value parameter. Borrow with `&in` or `&ref`, or clone deliberately. Reject ordinary `&move` from fields, indexed slots and dereferenced pointers. A collection operation can implement extraction explicitly while maintaining its initialized range.
+- Require `&move ~name` to transfer an existing whole owner. Reject implicit duplication, moving borrowed storage and passing a move to an ordinary value parameter. Borrow with `&const` or `&ref`, or clone deliberately. Reject ordinary `&move` from fields, indexed slots and dereferenced pointers. A collection operation can implement extraction explicitly while maintaining its initialized range.
 - Require an owning return signature to return responsibility. Fresh owned results may forward directly. Reject discarded owned results. A fresh binding initialized from `&move` becomes owned. A moved binding can be reinitialized after a successful new acquisition. Reuse its original cleanup registration.
 - Add a synthetic destructor to the ordinary defer collection only after initialization succeeds. Call concrete destructors directly. For bare generic T requiring automatic destruction, require a `T: %Destroy` bound and call its table slot. Destructors return void and must not propagate failure.
 - Start with one entry-block `i1` active slot per tracked owner. Activate on acquisition, deactivate on completed transfer, test before cleanup. Reset per iteration. No ownership flag crosses the ABI. Keep ordinary defers unconditional. Reject duplicate destruction or moving a binding still required by an ordinary defer.
@@ -202,12 +202,12 @@ Skip empty tails. Use an ordinary library `@memory.relocate` with checked or pro
 
 ```llvm
 %Clone = &trait {
-    &own !Self @clone(&in Self)
+    &own !Self @clone(&const Self)
 }
 
 ; Reserve once and publish only completed clones.
 &generic T: %Clone + %Destroy
-define internal &own !%OwnedArray(T) @ownedarray.clone(&in %OwnedArray(T) ~source) {
+define internal &own !%OwnedArray(T) @ownedarray.clone(&const %OwnedArray(T) ~source) {
     &own ~result: %OwnedArray(T) = zeroinitializer
     &try ~result.reserve(~source/len)
     ; The ordinary destructor rolls back exactly this initialized prefix.
