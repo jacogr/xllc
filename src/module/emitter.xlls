@@ -35,12 +35,14 @@
 ; declaration identity remain on the permanent method.
 %Dispatch = &type { method: ptr(%Method), context: %Str, signature: ptr(%Signature) }
 %ResolvedCall = &type {
-	provider: %Span, selected: ptr(%Decl),
+	provider: %Span, selected: ptr(%Decl), callback: ptr(%Signature),
 	transfers: ptr(%Transfer), site: %Span, group: %Span, state: i32, use: i32, name: %Str, receiver: %Receiver, fn: ptr(%Function), dispatch: ptr(%Dispatch), env: %Substitution, result: ptr(%Type), next: ptr(%ResolvedCall)
 }
 
-; A resolved target is either a direct declaration or a bound method.
+; A resolved target owns exactly one direct, callback or trait contract.
 define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
+	; A callback has no statically selected declaration.
+	&if icmp ne ptr ~call/callback, null { &ret ~call/callback }
 	; Dispatch already replaced Self with the caller's rigid variable.
 	&if icmp ne ptr ~call/dispatch, null { &ret ~call/dispatch[]/signature }
 	&ret &addr(~call/fn[]/signature)

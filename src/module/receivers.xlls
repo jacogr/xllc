@@ -22,8 +22,8 @@
 &include "scalar.xlls"
 &import <string.h> { @memcpy }
 
-; Only a complete managed operand can introduce receiver syntax. A dotted
-; native name without an argument group still denotes the entire SSA value.
+; Local calls and receiver operations share this outer syntax. Resolution
+; distinguishes bare callbacks from operations before splitting a path.
 define internal i1 @receiver.syntax(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts) {
 	; A call needs a receiver spelling and a trailing argument group.
 	&if icmp ult i64 ~parts/len, 2 { &ret false }

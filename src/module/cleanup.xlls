@@ -81,14 +81,14 @@ define internal i1 @cleanup.register(&ref %FunctionEmitter ~work, %Span ~site, %
 		}
 	}
 	~valid: i1 = false
-	; Blocks, bare names and indirect instructions are not cleanup calls.
+	; Blocks, bare names and raw LLVM instructions are not cleanup calls.
 	&if icmp uge i64 ~parts/len, 2 {
 		%first = @span.bytes(~work/inputs/sources[], ~parts/first[0])
 		~valid = @call.head(~work, ~parts, %first/data[0])
 	}
 	; Keep the directive as the primary location even for an empty operand.
 	&if !~valid {
-		&ret @diagnostics.error(~work/inputs/diagnostics[], ~op, &s"invalid_defer", &s"&defer requires a direct or receiver call", &s"use &defer @cleanup() or &defer ~object.destroy()")
+		&ret @diagnostics.error(~work/inputs/diagnostics[], ~op, &s"invalid_defer", &s"&defer requires a direct, callback or receiver call", &s"use &defer @cleanup() or &defer ~object.destroy()")
 	}
 	~entry: ptr(%Cleanup) = @arena.alloc(~work/arena, 1, &sizeof(%Cleanup))
 	; The chain must outlive recursive arms and binding table growth.

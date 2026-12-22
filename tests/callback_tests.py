@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 
+from rejection_tests import rejections
 from runner_support import build, llvm, report, selected
 
 
@@ -83,3 +84,37 @@ def native_callback_contracts():
 		if selected(root.read_bytes(), error["location"]) != "b::@read" or "ptr(i64)" not in error["message"]:
 			# Physical symbol reuse must not select the first provider's type.
 			sys.exit(f"native_callback_contracts: lost provider signature: {error}")
+
+
+def native_callback_calls():
+	"""Check target capture and left-to-right argument effects independently of the ABI."""
+	driver = build / "xllc"
+	path = Path("tests/native/callback_calls.xlls")
+	program = build / "callback-calls.bc"
+	subprocess.run([driver, "build", path, "-o", program], check=True, timeout=30)
+	if subprocess.run([llvm / "lli", program], timeout=15).returncode != 42:
+		# The first argument replaces the target and mutates the second operand.
+		sys.exit("native_callback_calls: wrong target or argument order")
+	ir = subprocess.check_output([driver, "expand", path], timeout=15)
+	main = ir.split(b"define i32 @main()", 1)[1]
+	if main.count(b"load ptr,") != 2 or main.split(b"call i32 @replace(", 1)[0].count(b"load ptr,") != 1:
+		# Discovery cannot emit a speculative load for the inferred result.
+		sys.exit("native_callback_calls: expected one target load per local invocation")
+	for name, operands in (("@main", ["~slot", "~slot"]), ("@apply", ["%combine"]),
+			("@twice", ["%update", "~slot"]), ("@later", ["~action"])):
+		# Dynamic sites have a spelling but never a fabricated direct target.
+		doc = report(subprocess.run([driver, "inspect", path, "--symbol", name, "--json"],
+			capture_output=True, timeout=15), 0)
+		calls = doc["symbol"]["calls"]
+		dynamic = [call for call in calls if call["kind"] == "indirect"]
+		if [call["spelling"] for call in dynamic] != operands or any("target" in call for call in dynamic):
+			sys.exit(f"native_callback_calls: unexpected indirect calls in {name}: {dynamic}")
+		if name == "@later" and not dynamic[0]["deferred"]:
+			# Inspection records the registration even before materialization.
+			sys.exit("native_callback_calls: missing deferred target")
+		if name == "@main" and {call["kind"] for call in calls} != {"direct", "receiver", "indirect"}:
+			# A final operation suffix continues to select the receiver namespace.
+			sys.exit(f"native_callback_calls: incorrect dispatch: {calls}")
+	for _ in rejections("native_callback_calls", driver, build.resolve() / "callback-bad.xlls", build / "callback-bad.json"):
+		# The shared harness checks each diagnostic and its exact primary range.
+		pass

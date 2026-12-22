@@ -1,0 +1,72 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Combine = &alias ptr(i32 (i32, i32))
+%Update = &alias ptr(void (&ref i32))
+%Counter = &type { n: i32 }
+
+; The first target encodes argument order in the result.
+define internal i32 @combine(i32 %a, i32 %b) {
+	%tens = mul i32 %a, 10
+	&ret add i32 %tens, %b
+}
+
+; An argument replaces the binding, but cannot change the active call.
+define internal i32 @replacement(i32 %a, i32 %b) {
+	&ret 0
+}
+
+; The next argument must observe this mutation.
+define internal i32 @replace(&ref %Combine ~slot, &ref i32 ~n) {
+	~slot = @replacement
+	~n = 2
+	&ret 4
+}
+
+; A pointer target borrows the same object as an ordinary direct call.
+define internal void @increment(&ref i32 ~n) {
+	~n = add i32 ~n, 1
+	&ret
+}
+
+; Dotted receiver syntax still selects a named operation.
+define internal i32 @counter.read(&const %Counter ~self) {
+	&ret ~self/n
+}
+
+; Staging must recognize SSA shorthand in an otherwise native body.
+define internal i32 @apply(%Combine %combine, i32 %left, i32 %right) {
+	%result = %combine(%left, %right)
+	ret i32 %result
+}
+
+; A deferred target uses the binding contents at scope exit.
+define internal void @later(%Update %update, &ref i32 ~n) {
+	~action: %Update = null
+	&defer ~action(~n)
+	~action = %update
+	&ret
+}
+
+; Both automatic and explicit address operands reach a void callback.
+define internal i32 @twice(%Update %update) {
+	~n: i32 = 0
+	%update(~n)
+	~slot: %Update = %update
+	~slot(&addr(~n))
+	@later(%update, ~n)
+	&ret ~n
+}
+
+; The target is captured once before either argument. The later call
+; observes the replacement, while nested calls preserve the original result.
+define i32 @main() {
+	~slot: %Combine = @combine
+	~n: i32 = 0
+	~result = ~slot(@replace(~slot, ~n), ~n)
+	~counter: %Counter = zeroinitializer
+	~counter/n = @twice(@increment)
+	%check = @apply(@combine, ~slot(1, 2), ~counter.read())
+	%ok = icmp eq i32 %check, 3
+	&ret select i1 %ok, i32 ~result, i32 0
+}
