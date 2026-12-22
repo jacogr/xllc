@@ -327,6 +327,9 @@ def render_callback(node, reasons):
 		# Render all slots before publishing any part of the prototype.
 		result, abi = render_type(node["result"], notes)
 		params = [render_type(arg, notes, parameter=True) for arg in node["parameters"]]
+		if result == "ptr":
+			# A lone group after ptr is parsed as its element, even with whitespace.
+			notes.append("ambiguous unannotated pointer result")
 		if abi not in ("void", "ptr", "i32", "i64") or any(
 				value not in ("ptr", "i32", "i64") for _, value in params):
 			# Narrow integer extension and aggregate conventions need separate evidence.

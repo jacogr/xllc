@@ -299,6 +299,9 @@ class CallbackSuggestions(unittest.TestCase):
 
 		source = """typedef int (*Read)(const char **, char *const *);
 void visit(Read);
+void typed(int *(*)(int));
+void bare(void *(*)(int));
+void empty(void *(*)(void));
 void log_event(int (*)(int, ...));
 void narrow(char (*)(int));
 void special(int (* __attribute__((preserve_most)))(int));
@@ -306,19 +309,31 @@ void restricted(int (*)(volatile int *));
 """
 		pre = compile_c(source, "-E", "-dM")
 		macros = dict(re.findall(r"^#define (\w+) (.*)$", pre.stdout, re.M))
-		names = ["visit", "log_event", "narrow", "special", "restricted"]
+		names = ["visit", "typed", "bare", "empty", "log_event", "narrow", "special", "restricted"]
 		trees = AUDIT["recover_types"](compile_c, source, names, macros)
 		reasons = []
 		self.assertEqual(AUDIT["candidate"]("@visit", trees["visit"], reasons),
 			("declare void @visit(ptr(i32 (ptr(ptr(&const i8)), ptr(&const ptr(i8)))))", "void(ptr)"))
 		self.assertEqual(reasons, [])
-		for name in names[1:]:
+		# An annotated result leaves a distinct group for the parameter list.
+		draft, abi = AUDIT["candidate"]("@typed", trees["typed"], reasons)
+		self.assertEqual((draft, abi), ("declare void @typed(ptr(ptr(i32) (i32)))", "void(ptr)"))
+		self.assertEqual(reasons, [])
+		AUDIT["WORK"].mkdir(parents=True, exist_ok=True)
+		path = AUDIT["WORK"] / "typed-result.xlls"
+		path.write_text(draft + "\n")
+		doc = json.loads(subprocess.check_output([AUDIT["ROOT"] / "build/xllc", "inspect", path, "--json"]))
+		self.assertTrue(AUDIT["prototype_matches"](trees["typed"], doc["declarations"][0]))
+		for name in names[2:]:
 			# Never promote a partial callback shape to a structural declaration.
 			with self.subTest(name=name):
 				reasons = []
 				self.assertEqual(AUDIT["candidate"]("@" + name, trees[name], reasons),
 					(f"declare void @{name}(ptr)", "void(ptr)"))
 				self.assertIn("opaque callback", reasons)
+				if name in ("bare", "empty"):
+					# Neither an empty group nor a single argument disambiguates ptr.
+					self.assertIn("ambiguous unannotated pointer result", reasons)
 
 
 class Suggestions(unittest.TestCase):
