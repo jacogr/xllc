@@ -8406,12 +8406,8 @@ def native_expand_literals():
 			# Require the complete original token as the highlighted source range.
 			sys.exit(f"native_expand_literals: {use}: {result}")
 
-	for fixture in ("calls", "literals"):
-		# Both untyped call arguments and global byte initializers must execute.
-		ir = assemble(f"tests/run/{fixture}.xlls")
-		if subprocess.run([llvm / "lli", output], timeout=10).returncode != 42:
-			# The literal fixture checks escaped bytes and the extra terminator.
-			sys.exit(f"native_expand_literals: {fixture} returned the wrong value")
+	# Check untyped arguments and byte initializers, then inspect the literal fixture's IR.
+	ir = execute_fixtures("native_expand_literals", output)["literals"]
 	for fragment in (b"@message = private constant %Str { ptr @.xllc.str.1, i64 6 }",
 			b'@.xllc.str.2 = private unnamed_addr constant [1 x i8] c"\\00"',
 			b'c"&sizeof(i8); { &if }\\00"', b"@byte = private constant i8 42",
