@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Clang-assisted binding suggestions
 
-This [development tool](https://github.com/jacogr/xllc/issues/482) builds on the [string.h audit pilot](libc-coverage.md#b0-pilot-for-stringh). The maintained `.xlls` files remain authoritative. The audit runs separately from compiler startup, ordinary builds and CI.
+This [development tool](https://github.com/jacogr/xllc/issues/482) builds on the [string.h audit pilot](libc-coverage.md#b0-pilot-for-stringh). The maintained `.xlls` files remain authoritative. Suggestion generation runs separately from compiler startup, ordinary builds and CI. The native master jobs run only the [default string.h audit](libc-coverage.md#b0-pilot-for-stringh).
 
 [S1](https://github.com/jacogr/xllc/pull/496) delivered recursive Clang type recovery. Examples use the [Y9 spelling](callable-plan.md#y9-read-only-access). Keep callback types in the audit evidence until FP4 enables the S5 structural checks.
 

@@ -71,7 +71,7 @@ Update maintained sources, the public catalogue reference and any relevant skip 
 
 See the [suggestion plan](binding-suggestions.md) for proposed declaration generation and independent ABI checks.
 
-Run `make build` first, then `python3 tools/bindings-audit.py`. Use `--clang /path/to/clang` to select another host compiler. The development command writes the C address probes, emitted LLVM and deterministic JSON report in `build/bindings-audit/`. It also prints the report. No build or CI step runs the audit.
+Run `make build` first, then `python3 tools/bindings-audit.py`. Use `--clang /path/to/clang` to select another host compiler. The development command writes the C address probes, emitted LLVM and deterministic JSON report in `build/bindings-audit/`. It also prints the report. After `make test`, the three native package jobs on master run the default audit twice with `--clang "$LLVM_BIN/clang"` and compare the JSON byte for byte. The **Compare two native string.h audits** step logs the target, SDK or libc, compiler, counts, verified signatures, skips and missing names. Ordinary builds, PR Build and the additional LLVM test job do not run the audit.
 
 The reviewed inventory is the 22 functions in ISO C11 §7.24. Optional Annex K, types, constants, macros and extensions are outside this pilot. Other visible functions can come from transitive includes and appear under `unreviewed`. The report lists other maintained headers separately. Only the reviewed functions contribute to the three coverage counts.
 
