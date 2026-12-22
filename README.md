@@ -7,14 +7,20 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 **LLVM IR made pleasant.**
 
-xllc extends textual LLVM IR with mutable locals, structured control flow, named fields and a few shortcuts for common instructions. Keep writing LLVM where you want precise control. Use `xllc expand` to see the ordinary LLVM IR behind every extension.
+xllc is a superset of textual LLVM IR.
+
+- **Start with plain LLVM.** Use the same opaque-pointer `.ll` files you feed to `llvm-as`.
+- **Adopt extensions gradually.** Mix as much or as little XLLC as you like with ordinary LLVM IR.
+- **Keep your toolchain.** Expand XLLC to readable LLVM IR at any time.
+
+XLLC adds mutable locals, structured loops, named fields, simplified calls, generics, traits, deferred cleanup, includes and named imports (including supported libc functions).
 
 ## A loop in XLLC
 
 Save this as `sum.xlls`. It prints the sum of the integers from 1 through 10.
 
 ```llvm
-declare i32 @printf(ptr, ...)
+&import <stdio.h> { @printf }
 
 ; Add the integers from 1 through n.
 define i32 @sum(i32 %n) {
@@ -79,6 +85,7 @@ From the repository root, build the compiler and add it to your current shell.
 ```sh
 make build
 export PATH="$PWD/build:$PATH"
+export XLLC_BINDINGS_DIR="$PWD/bindings"
 xllc --version
 ```
 

@@ -7,7 +7,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 [Build the compiler](#build-the-compiler) · [Stage an installation](#stage-an-installation) · [Run a program](#run-a-program)
 
-The [README loop](../README.md#a-loop-in-xllc) declares `@printf` by hand. Here you'll import it from the installed bindings and print the length of a string from a separate project.
+The [README loop](../README.md#a-loop-in-xllc) imports `@printf` from the checkout. Here you’ll use the installed bindings to print the length of a string from a separate project.
 
 ## Build the compiler
 
