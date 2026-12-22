@@ -34,9 +34,9 @@ define internal i1 @parameter.transfers(i32 %mode) {
 	generics: ptr(%Generics), args: ptr(%Parameter), count: i64, outcome: i32,
 	owned: i1, indirect: i1, variadic: i1, plain_signature: i1, ordinary_abi: i1
 }
-; A declaration keeps its identity, body, emission names and dispatch state.
+; A declaration keeps its identity, body and emission names.
 %Function = &type {
-	context: %Str, slot: i64, method: i1, decl: i64, destroy: %Span, next_destroy: ptr(%Function), definition: i1,
+	method: i1, decl: i64, destroy: %Span, next_destroy: ptr(%Function), definition: i1,
 	body_candidate: i1, local_depth: i64, header_rewrite: i1, prologue: i1, split_body: i1,
 	layout_start: i64, layouts: ptr(%Layout), output: %Str, linkage: %Str,
 	eligible: i1, implementation: ptr(%Function), signature: %Signature

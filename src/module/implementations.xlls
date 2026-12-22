@@ -5,59 +5,11 @@
 &include "../catalogue/imports.xlls"
 &include "../context.xlls"
 &include "traits.xlls"
+&include "signatures.xlls"
 &include "contexts.xlls"
 &include "builtins.xlls"
 &include "resolve.xlls"
 &include "diagnostics.xlls"
-
-; Compare declared source types before considering any address-to-value adapter.
-define private i1 @impl.compatible(&ref %Impl ~impl, &ref %Signature ~required, &ref %Function ~target) {
-	; Neither an extra parameter nor a status convention can be adapted.
-	&try icmp eq i64 ~required/count, ~target/signature/count
-	; Only ordinary fixed call instructions are generated.
-	&try ~target/signature/ordinary_abi
-	; Receiver binders correspond by position across independent declarations.
-	&try icmp eq i1 &(icmp eq ptr ~impl/scope, null), &(icmp eq ptr ~target/signature/generics, null)
-	; Every target layout must have a matching capture in the record.
-	&if icmp ne ptr ~impl/scope, null {
-		; Unused target parameters cannot acquire arbitrary layouts.
-		&try icmp eq i64 ~impl/scope[]/len, ~target/signature/generics[]/len
-	}
-	; An adapter cannot erase responsibility for a returned resource.
-	&try icmp eq i1 ~required/owned, ~target/signature/owned
-	; Fallibility survives adaptation unchanged.
-	&try icmp eq i32 ~required/outcome, ~target/signature/outcome
-	; Compare payloads even when both applications physically return i1.
-	&try @type.equal(~required/result, ~target/signature/result)
-	~i: i64 = 0
-	; Decide independently for each parameter of a mixed signature.
-	&while icmp ult i64 ~i, ~required/count {
-		&ref ~from: %Parameter = ~required/args[~i]
-		&ref ~to: %Parameter = ~target/signature/args[~i]
-		~expected: ptr(%Type) = &addr(~from/typ)
-		; Only Self varies with the association.
-		&if icmp eq i32 ~from/typ/kind, &Type::Variable { ~expected = ~impl/owner }
-		; Opaque pointers cannot erase a source type mismatch.
-		&try @type.match(~expected[], ~to/typ, ~impl/scope, ~target/signature/generics)
-		; An adapter cannot change which party destroys the argument.
-		&if or i1 &(@parameter.transfers(~from/mode)), &(@parameter.transfers(~to/mode)) {
-			; Preserve the commitment point across dispatch.
-			&try icmp eq i32 ~from/mode, ~to/mode
-		}
-		; An input may be read once to satisfy an ordinary value parameter.
-		&if icmp eq i32 ~from/mode, &Parameter::Input {
-			; Never grant write access to an input.
-			&try icmp ne i32 ~to/mode, &Parameter::Reference
-		} &else {
-			; Writes must remain observable and values cannot become borrows.
-			&try icmp eq i32 ~from/passing, ~to/passing
-			; An input is not a writable implementation.
-			&try icmp ne i32 ~to/mode, &Parameter::Input
-		}
-		~i = add i64 ~i, 1
-	}
-	&ret true
-}
 
 ; Bind the source contract once, in the file that authored the registration.
 define private i1 @impl.target(&ref %Context ~ctx, %Span %site, %Str %word, &ref ptr(%Function) ~target) {
@@ -233,7 +185,7 @@ define private i1 @impl.register(&ref %Type.Parser ~parser, &ref %Context ~ctx, 
 			&ret @resolve.conflict(~parser/diagnostics[], %site, ~method/site, &s"missing_trait_method", &s"missing trait method", &s"provide an override or declare the conventional receiver function")
 		}
 		; Compare the physical target against the original trait signature.
-		&if !@impl.compatible(~impl, ~method/signature, ~slot/target[]) {
+		&if !@signature.implements(~method/signature, ~slot/target[]/signature, ~impl/owner, ~impl/scope) {
 			&ret @resolve.conflict(~parser/diagnostics[], ~module/data[~slot/target[]/decl]/name_span, ~method/site, &s"incompatible_trait_method", &s"incompatible trait method", &s"match access modes, receiver binders, types and return convention")
 		}
 		; Map each target's required arguments onto the shared record.

@@ -380,23 +380,23 @@ define private i1 @inspect.json.locals(&ref %Json ~out, &ref %Sources ~files, pt
 }
 
 ; Preserve authored descriptors alongside the canonical receiver projection.
-define private i1 @inspect.json.specialized(&ref %Json ~out, &ref %Sources ~files, &ref %InspectOperation ~row, i64 %count) {
+define private i1 @inspect.json.specialized(&ref %Json ~out, &ref %Sources ~files, &ref %InspectOperation ~row) {
 	~scratch: %Buffer = zeroinitializer
 	&defer @buffer.destroy(~scratch)
 	; The return contract keeps its original outcome and ownership flags.
 	&try @json.field.object(~out, &s"specialized")
 	; A projected type may combine spans from several files.
-	&try @type.describe(~scratch, ~files, ~row/types[0][], true)
+	&try @type.describe(~scratch, ~files, @type.canonical(~row/specialized[]/result), true)
 	; Avoid assigning a synthetic source range to the rendered result.
 	&try @json.field.string(~out, &s"return", @buffer.view(~scratch))
 	; Parameter positions align with the ordinary inline descriptors.
 	&try @json.field.array(~out, &s"parameters")
-	~i: i64 = 1
-	; Index zero holds the return type.
-	&while icmp ule i64 ~i, %count {
+	~i: i64 = 0
+	; Render each projected parameter in order.
+	&while icmp ult i64 ~i, ~row/specialized[]/count {
 		~scratch/len = 0
 		; Retain free variables in their authored spelling.
-		&try @type.describe(~scratch, ~files, ~row/types[~i][], true)
+		&try @type.describe(~scratch, ~files, @type.canonical(~row/specialized[]/args[~i]/typ), true)
 		; Each element is one canonical type string.
 		&try @json.string(~out, @buffer.view(~scratch))
 		~i = add i64 ~i, 1
@@ -422,9 +422,9 @@ define private i1 @inspect.json.operations(&ref %Json ~out, &ref %Sources ~files
 		; Report either the access path or the reason lookup failed.
 		&try @json.field.string(~out, &s"reason", ~row[]/reason)
 		; Known receiver arguments never replace original source descriptors.
-		&if icmp ne ptr ~row[]/types, null {
+		&if icmp ne ptr ~row[]/specialized, null {
 			; The projected parameter order follows the original signature.
-			&try @inspect.json.specialized(~out, ~files, ~row[], ~target/function[]/signature/count)
+			&try @inspect.json.specialized(~out, ~files, ~row[])
 		}
 		; Ranges refer to the declaring file.
 		&try @json.field.unsigned(~out, &s"source", &(zext i32 ~target/full/file to i64))

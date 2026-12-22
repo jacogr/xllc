@@ -8,6 +8,7 @@
 &include "../../src/module/module.xlls"
 &include "../../src/catalogue/imports.xlls"
 &include "../../src/module/resolve.xlls"
+&include "../../src/module/substitution.xlls"
 &include "../../src/module/type.xlls"
 &include "../../src/module/typedef.xlls"
 &include "../../src/source/include.xlls"
@@ -183,6 +184,89 @@ define private i1 @test.compare(&ref %Module ~module) {
 	&ret @str.equal(~args[11]/abi, &s"<vscale x 4 x i8>")
 }
 
+; Substitute an existing rigid variable and then a concrete type in final storage.
+define private i1 @test.substitute(&ref %Context ~ctx) {
+	&ref ~fn: %Function = @module.find_function(~ctx/module, &s"@first")
+	&ref ~other: %Function = @module.find_function(~ctx/module, &s"@compare")
+	&ref ~source: %Signature = ~fn/signature
+	~arg: %TypeArgument = zeroinitializer
+	~arg/typ = &addr(~source/result)
+	~env: %Substitution = zeroinitializer
+	~env/scope = ~source/generics
+	~env/args = &addr(~arg)
+	~env/remaining = &Substitution.MaxNodes
+	~out: ptr(%Signature)
+	; Identity substitution must not copy a dependent wrapper.
+	&try @signature.substitute(~ctx/arena, ~ctx/diagnostics, ~env, ~source, ~out)
+	; Reuse the signature itself, including all its expected addresses.
+	&try icmp eq ptr ~out, &addr(~source)
+	~arg/typ = &addr(~other/signature/args[4]/typ)
+	; A concrete argument replaces result, reference and nested occurrence.
+	&try @signature.substitute(~ctx/arena, ~ctx/diagnostics, ~env, ~source, ~out)
+	; The declaration remains a reusable template.
+	&try icmp ne ptr ~out[]/args, ~source/args
+	; The result remains indirect even with a concrete payload.
+	&try ~out[]/indirect
+	; The supplied scalar reaches the returned payload.
+	&try @type.equal(~out[]/result, ~arg/typ[])
+	; Rebuild the address around the final inline type.
+	&try icmp eq ptr ~out[]/args[0]/expected[]/children, &addr(~out[]/args[0]/typ)
+	; Direct wrappers reference their own new storage.
+	&try icmp eq ptr ~out[]/args[1]/expected, &addr(~out[]/args[1]/typ)
+	; Every nested occurrence of T was substituted.
+	&if ~out[]/args[1]/typ/has_variables { &ret false }
+	; Neither the shared root nor its children were overwritten.
+	&try ~source/args[1]/typ/has_variables
+	&ret icmp eq ptr ~source/args[0]/expected[]/children, &addr(~source/args[0]/typ)
+}
+
+; Distinguish exact matching, permission flow and trait-only value loads.
+define private i1 @test.direction() {
+	~write: %Signature = zeroinitializer
+	~write/ordinary_abi = true
+	~write/count = 1
+	~write/result/kind = &Type::Pointer
+	~write/result/llvm = &s"ptr"
+	~arg: %Parameter = zeroinitializer
+	~arg/typ/kind = &Type::Native
+	~arg/typ/llvm = &s"i32"
+	~arg/mode = &Parameter::Reference
+	~arg/passing = &Passing::Reference
+	~write/args = &addr(~arg)
+	~read: %Signature = ~write
+	~input: %Parameter = ~arg
+	~input/mode = &Parameter::Input
+	~read/args = &addr(~input)
+	; A reader accepts a writable borrow without changing the declaration.
+	&try @signature.compatible(~write, ~read)
+	; Redeclarations require the same access.
+	&if @signature.equal(~write, ~read) { &ret false }
+	; A protected borrow must never grant write permission.
+	&if @signature.compatible(~read, ~write) { &ret false }
+	; Existing writable trait slots still require writable implementations.
+	&if @signature.implements(~write, ~read, &addr(~arg/typ), null) { &ret false }
+	~arg/mode = &Parameter::Ordinary
+	~arg/passing = &Passing::Direct
+	; The trait adapter can load a protected input for a value parameter.
+	&try @signature.implements(~read, ~write, &addr(~arg/typ), null)
+	; A direct callable has no adapter.
+	&if @signature.compatible(~read, ~write) { &ret false }
+	~read/args = &addr(~arg)
+	~read/result/readonly = true
+	; Result flow runs in the opposite direction from argument flow.
+	&try @signature.compatible(~read, ~write)
+	; A protected result cannot satisfy a writable return contract.
+	&if @signature.compatible(~write, ~read) { &ret false }
+	~read/result/readonly = false
+	~read/owned = true
+	; Permission flow cannot discard ownership.
+	&if @signature.compatible(~write, ~read) { &ret false }
+	~read/owned = false
+	~read/outcome = &Outcome::Optional
+	; A status change also prevents substitution.
+	&ret xor i1 &(@signature.compatible(~write, ~read)), true
+}
+
 ; Check source and ABI after scratch destruction and repeated module access.
 define private i1 @test.stable(&ref %Context ~ctx, &ref %Function ~fn) {
 	; Growth must preserve the indexed prototype and its matching definition.
@@ -253,6 +337,10 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	&if !@test.wrappers(&addr(~ctx/module)) { &ret @context.finish(&addr(~ctx), 12) }
 	; Verify local identity independently of interface alpha equivalence.
 	&if !@test.variables(&addr(~ctx/module)) { &ret @context.finish(&addr(~ctx), 13) }
+	; Confirm stable parameter storage in both identity and concrete projections.
+	&if !@test.substitute(~ctx) { &ret @context.finish(~ctx, 14) }
+	; Check directional access separately from the adapter policy.
+	&if !@test.direction() { &ret @context.finish(~ctx, 15) }
 	; Capture a borrowed spelling before requesting a second read.
 	%bytes = ~fn[]/signature/result/llvm/data
 	; The first reader sees fully resolved types.

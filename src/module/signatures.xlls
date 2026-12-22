@@ -1,0 +1,130 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "functions.xlls"
+&include "type.xlls"
+
+; Repeated prototypes must agree on every hidden argument in order.
+define private i1 @trait.same(&ref %Generics ~a, &ref %Generics ~b) {
+	~i: i64 = 0
+	; The caller already compared generic arities.
+	&while icmp ult i64 ~i, ~a/len {
+		~left: ptr(%Bound) = ~a/data[~i]/bounds
+		~right: ptr(%Bound) = ~b/data[~i]/bounds
+		; Compare ordered table identities within the corresponding binder.
+		&while icmp ne ptr ~left, null {
+			; A shorter list cannot provide this table.
+			&try icmp ne ptr ~right, null
+			; Equal arity cannot compensate for a reordered list.
+			&try icmp eq i64 ~left[]/trait, ~right[]/trait
+			~left = ~left[]/next
+			~right = ~right[]/next
+		}
+		; Reject any extra trailing bound.
+		&try icmp eq ptr ~right, null
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
+&enum SignatureCheck { Exact, Directional, Trait }
+
+; Compare one argument from the offered contract to the implementation.
+define private i1 @signature.parameter(&ref %Parameter ~from, &ref %Parameter ~to, ptr(%Generics) ~a, ptr(%Generics) ~b, ptr(%Type) ~owner, i32 %check) {
+	; Ownership transfers always agree on their commitment point.
+	&if or i1 &(@parameter.transfers(~from/mode)), &(@parameter.transfers(~to/mode)) {
+		; Neither a copy nor a different transfer can replace the original.
+		&try icmp eq i32 ~from/mode, ~to/mode
+	}
+	%input = icmp eq i32 ~from/mode, &Parameter::Input
+	%reads = icmp eq i32 ~to/mode, &Parameter::Input
+	; Only a trait adapter can load a borrowed input into a value parameter.
+	&if and i1 %input, &(icmp eq i32 %check, &SignatureCheck::Trait) {
+		; Loading an input never grants permission to write through its address.
+		&try icmp ne i32 ~to/mode, &Parameter::Reference
+	} &else {
+		; Keep direct values, erased snapshots and borrowed addresses distinct.
+		&try icmp eq i32 ~from/passing, ~to/passing
+		; A directional contract can offer writable storage to a reader.
+		&if icmp eq i32 %check, &SignatureCheck::Directional {
+			; Never turn a protected borrow into a writable one.
+			&try or i1 %reads, &(xor i1 %input, true)
+			; Writable slots are invariant even when both addresses are pointers.
+			&if or i1 %reads, &(icmp eq i32 ~from/passing, &Passing::Direct) {
+				&ret @type.flows(~from/typ, ~to/typ, ~a, ~b)
+			}
+		} &else {
+			; Exact declarations and writable trait receivers preserve access.
+			&try icmp eq i1 %input, %reads
+		}
+	}
+	; Trait collection admits Self only as a whole borrowed object.
+	&if and i1 &(icmp ne ptr ~owner, null), &(icmp eq i32 ~from/typ/kind, &Type::Variable) {
+		&ret @type.match(~owner[], ~to/typ, ~a, ~b)
+	}
+	&ret @type.match(~from/typ, ~to/typ, ~a, ~b)
+}
+
+; Compare the common call shape before traversing results and arguments.
+define private i1 @signature.compare(&ref %Signature ~required, &ref %Signature ~target, ptr(%Generics) ~scope, ptr(%Type) ~owner, i32 %check) {
+	; The fixed prefix and variadic tail are independent parts of the ABI.
+	&try icmp eq i64 ~required/count, ~target/count
+	; A variadic declaration cannot stand in for a fixed signature.
+	&try icmp eq i1 ~required/variadic, ~target/variadic
+	; Raw declarations can repeat but cannot supply an adapter or callback.
+	&try icmp eq i1 ~required/ordinary_abi, ~target/ordinary_abi
+	; Payloads must use the same return convention.
+	&try icmp eq i1 ~required/indirect, ~target/indirect
+	; Preserve responsibility for successful results.
+	&try icmp eq i1 ~required/owned, ~target/owned
+	; Failure and absence remain distinct even with identical status bits.
+	&try icmp eq i32 ~required/outcome, ~target/outcome
+	~other: ptr(%Generics) = ~target/generics
+	; Correspondence includes unused binders.
+	&try icmp eq i1 &(icmp eq ptr ~scope, null), &(icmp eq ptr ~other, null)
+	; Pair binders by position across independent declarations.
+	&if icmp ne ptr ~scope, null {
+		; Both scopes must provide every hidden layout operand.
+		&try icmp eq i64 ~scope[]/len, ~other[]/len
+		; Trait implementations map their own subset of bounds in context.map.
+		&if icmp ne i32 %check, &SignatureCheck::Trait {
+			; Other targets require the exact ordered table prefix.
+			&try @trait.same(~scope[], ~other[])
+		}
+	}
+	; Results flow from the implementation back to the contract.
+	&if icmp eq i32 %check, &SignatureCheck::Directional {
+		; Allow only supported permission weakening.
+		&try @type.flows(~target/result, ~required/result, ~other, ~scope)
+	} &else {
+		; Trait results are fixed and redeclarations may rename binders.
+		&try @type.match(~required/result, ~target/result, ~scope, ~other)
+	}
+	~i: i64 = 0
+	; Names and definition-local by-value copies have no effect on callers.
+	&while icmp ult i64 ~i, ~required/count {
+		; Decide independently for each parameter of a mixed signature.
+		&try @signature.parameter(~required/args[~i], ~target/args[~i], ~scope, ~other, ~owner, %check)
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
+; Repeated headers require identical source contracts modulo binder names.
+define internal i1 @signature.equal(&ref %Signature ~left, &ref %Signature ~right) {
+	&ret @signature.compare(~left, ~right, ~left/generics, null, &SignatureCheck::Exact)
+}
+
+; Check supported call directions without invoking any trait adapter.
+define internal i1 @signature.compatible(&ref %Signature ~required, &ref %Signature ~target) {
+	; Only modeled ABIs can prove a safe direction.
+	&try ~target/ordinary_abi
+	&ret @signature.compare(~required, ~target, ~required/generics, null, &SignatureCheck::Directional)
+}
+
+; Replace Self with the association pattern while pairing its captured binders.
+define internal i1 @signature.implements(&ref %Signature ~required, &ref %Signature ~target, ptr(%Type) ~owner, ptr(%Generics) ~scope) {
+	; The generated adapter uses ordinary fixed call instructions.
+	&try ~target/ordinary_abi
+	&ret @signature.compare(~required, ~target, ~scope, ~owner, &SignatureCheck::Trait)
+}

@@ -85,14 +85,14 @@ define private void @operations.lookup(&ref %Context ~ctx, ptr(%Match) ~matches,
 }
 
 ; Collect only receiver evidence. Other arguments and results remain free.
-define private i1 @operations.specialize(&ref %Context ~ctx, &ref %Type ~owner, &ref %Function ~fn, &ref %InspectOperation ~row) {
+define private i1 @operations.specialize(&ref %Context ~ctx, &ref %Type ~owner, &ref %Signature ~signature, &ref %InspectOperation ~row) {
 	; Fixed contracts and open headers have no application to project.
-	&if or i1 &(icmp eq ptr ~fn/signature/generics, null), &(icmp eq i64 ~owner/len, 0) { &ret true }
+	&if or i1 &(icmp eq ptr ~signature/generics, null), &(icmp eq i64 ~owner/len, 0) { &ret true }
 	~env: %Substitution = zeroinitializer
-	~env/scope = ~fn/signature/generics
+	~env/scope = ~signature/generics
 	~env/remaining = &Substitution.MaxNodes
-	~env/site = ~fn/signature/args[]/span
-	%count = ~fn/signature/generics[]/len
+	~env/site = ~signature/args[]/span
+	%count = ~signature/generics[]/len
 	~env/args = @arena.alloc(~ctx/arena, %count, &sizeof(%TypeArgument))
 	; Evidence is private to this operation and cannot affect another candidate.
 	&try icmp ne ptr ~env/args, null
@@ -102,7 +102,7 @@ define private i1 @operations.specialize(&ref %Context ~ctx, &ref %Type ~owner, 
 		~env/args[~i] = zeroinitializer
 		~i = add i64 ~i, 1
 	}
-	%formal = @receiver.owner(@type.canonical(~fn/signature/args[]/typ))
+	%formal = @receiver.owner(@type.canonical(~signature/args[]/typ))
 	; Partial overlaps can describe a specialization without fixing its types.
 	&if !@type.accept(%formal, ~owner, ~env/scope, ~env/args, ~env/site, false) { &ret true }
 	~i = 0
@@ -127,20 +127,8 @@ define private i1 @operations.specialize(&ref %Context ~ctx, &ref %Type ~owner, 
 	}
 	; The authored contract already describes a fully free signature.
 	&if !~known { &ret true }
-	~row/types = @arena.alloc(~ctx/arena, &(add i64 ~fn/signature/count, 1), &sizeof(ptr))
-	; Store the result first, then each parameter in declaration order.
-	&try icmp ne ptr ~row/types, null
-	; Apply the same node budget and alias normalization as call lowering.
-	&try @substitution.apply(&addr(~ctx/arena), &addr(~ctx/diagnostics), ~env, ~fn/signature/result, ~row/types[0])
-	~i = 0
-	; Keep parameter modes and source descriptors on the original function.
-	&while icmp ult i64 ~i, ~fn/signature/count {
-		%slot = add i64 ~i, 1
-		; Specialize all occurrences of the receiver's known arguments.
-		&try @substitution.apply(&addr(~ctx/arena), &addr(~ctx/diagnostics), ~env, ~fn/signature/args[~i]/typ, ~row/types[%slot])
-		~i = %slot
-	}
-	&ret true
+	; Inspection owns the evidence and projection for the module lifetime.
+	&ret @signature.substitute(~ctx/arena, ~ctx/diagnostics, ~env, ~signature, ~row/specialized)
 }
 
 ; Prepend in reverse candidate order so each list retains declaration order.
@@ -224,7 +212,7 @@ define internal i1 @operations.collect(&ref %Context ~ctx, &ref %Decl ~item) {
 		&if ~receiver {
 			@operations.lookup(~ctx, ~matches, ~target, ~row[])
 			; Project the interface even when the root cannot call it.
-			&try @operations.specialize(~ctx, ~owner[], ~target/function[], ~row[])
+			&try @operations.specialize(~ctx, ~owner[], ~target/function[]/signature, ~row[])
 			~row[]/next = ~module/focus/operations
 			~module/focus/operations = ~row
 		} &else {

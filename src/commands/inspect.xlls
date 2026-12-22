@@ -209,25 +209,25 @@ define private i1 @inspect.operations(&ref %Buffer ~out, &ref %Sources ~files, &
 		; Explain which lookup path would select or exclude this occurrence.
 		&try icmp eq i32 &(@fmt.write2(~out, &s"    {} {}\0A", %status, ~row[]/reason)), &Fmt::Ok
 		; Project only when the receiver supplies actual arguments.
-		&if icmp ne ptr ~row[]/types, null {
+		&if icmp ne ptr ~row[]/specialized, null {
 			; Keep original modes and linkage on the authored signature.
 			&try @buffer.append(~out, &s"    specialized (")
-			~i: i64 = 1
-			; The result precedes the parameters in storage.
-			&while icmp ule i64 ~i, ~target/function[]/signature/count {
+			~i: i64 = 0
+			; Preserve declaration order.
+			&while icmp ult i64 ~i, ~row[]/specialized[]/count {
 				; Separate consecutive parameters.
-				&if icmp ne i64 ~i, 1 {
+				&if icmp ne i64 ~i, 0 {
 					; No trailing comma follows the last operand.
 					&try @buffer.append(~out, &s", ")
 				}
 				; Format the same canonical shapes used by JSON.
-				&try @type.describe(~out, ~files, ~row[]/types[~i][], true)
+				&try @type.describe(~out, ~files, @type.canonical(~row[]/specialized[]/args[~i]/typ), true)
 				~i = add i64 ~i, 1
 			}
 			; Keep the result outside the parameter group.
 			&try @buffer.append(~out, &s") -> ")
 			; Unbound return variables keep their source names.
-			&try @type.describe(~out, ~files, ~row[]/types[0][], true)
+			&try @type.describe(~out, ~files, @type.canonical(~row[]/specialized[]/result), true)
 			; Finish this projection before the next provider location.
 			&try @buffer.append_byte(~out, '\0A')
 		}

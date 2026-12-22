@@ -702,7 +702,7 @@ define private i1 @emit.reused(&ref %Module ~module, &ref %Decl ~item) {
 	&try ~other/signature/plain_signature
 	; Keep differing linkage visible to LLVM.
 	&try @str.equal(~other/linkage, &s"external")
-	&ret @resolve.same(~fn, ~other)
+	&ret @signature.equal(~fn/signature, ~other/signature)
 }
 
 ; This wrapper is the sole publication and cleanup point for a definition.

@@ -7,6 +7,7 @@
 &include "../lib/index.xlls"
 &include "../lib/str.xlls"
 &include "../source/span.xlls"
+&include "functions.xlls"
 &include "type.xlls"
 
 ; Keep distinct access paths to the same candidate in separate audit rows.
@@ -27,7 +28,7 @@
 	site: %Span, kind: %Str, use: %Str, deferred: i1, candidate: i64, slot: i64, next: ptr(%InspectCall)
 }
 ; Operation suffixes borrow decoded candidate keys or a static builtin name.
-%InspectOperation = &type { candidate: i64, suffix: %Str, eligible: i1, reason: %Str, types: ptr(ptr(%Type)), next: ptr(%InspectOperation) }
+%InspectOperation = &type { candidate: i64, suffix: %Str, eligible: i1, reason: %Str, specialized: ptr(%Signature), next: ptr(%InspectOperation) }
 ; One declaration survives the worker. Per-exit rows refer only to its ID.
 %InspectAction = &type {
 	id: i64, site: %Span, scope: %Span, kind: %Str, filter: %Str, target: %Str, slot: i64, flag: %Str, next: ptr(%InspectAction)

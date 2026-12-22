@@ -38,7 +38,7 @@ define internal i1 @providers.same(&ref %Decl ~left, &ref %Decl ~right) {
 	&try and i1 ~left/function[]/signature/plain_signature, ~right/function[]/signature/plain_signature
 	; Do not discard linkage differences when merging separate declarations.
 	&try @str.equal(~left/function[]/linkage, ~right/function[]/linkage)
-	&ret @resolve.same(~left/function[], ~right/function[])
+	&ret @signature.equal(~left/function[]/signature, ~right/function[]/signature)
 }
 
 ; Build a provider-local navigation row borrowing the original candidate.

@@ -4,6 +4,7 @@
 &include "../diagnostics/diagnostic.xlls"
 &include "../lib/arena.xlls"
 &include "../source/span.xlls"
+&include "functions.xlls"
 &include "type.xlls"
 &include "typedef.xlls"
 
@@ -105,4 +106,75 @@ define internal i1 @substitution.apply(ptr(%Arena) %arena, ptr(%Diagnostics) %it
 	; The selected arena owns the root and every rebuilt child array.
 	&try icmp ne ptr ~out, null
 	&ret @substitution.copy(%arena, %items, ~env, ~source, ~out[], 0)
+}
+
+; Only replace occurrences owned by this environment. A partial application
+; can leave whole signatures unchanged, even when they mention free binders.
+define private i1 @signature.changes(&ref %Substitution ~env, &ref %Type ~typ) {
+	; Fixed trees need neither traversal nor fresh storage.
+	&if !~typ/has_variables { &ret false }
+	; A binder supplied as itself preserves its original source location.
+	&if icmp eq i32 ~typ/kind, &Type::Variable {
+		; Ordinals from an enclosing scope do not belong to this substitution.
+		&if !@generic.owns(~env/scope, ~typ/variable[]) { &ret false }
+		&ret xor i1 &(@type.equal(~typ, ~env/args[~typ/variable[]/ordinal]/typ[])), true
+	}
+	~i: i64 = 0
+	; Dependent children share the enclosing signature's binder environment.
+	&while icmp ult i64 ~i, ~typ/len {
+		; Stop at the first replacement.
+		&if @signature.changes(~env, ~typ/children[~i]) { &ret true }
+		~i = add i64 ~i, 1
+	}
+	&ret false
+}
+
+; Project a complete argument map without changing the declaration's ABI.
+; All argument types must live at least as long as the chosen arena.
+define internal i1 @signature.substitute(&ref %Arena ~arena, &ref %Diagnostics ~items, &ref %Substitution ~env, &ref %Signature ~source, &ref ptr(%Signature) ~out) {
+	~out = &addr(~source)
+	~i: i64 = 0
+	; A result-only change can keep the entire stable parameter array.
+	&while icmp ult i64 ~i, ~source/count {
+		; One changed parameter requires independent final storage for the array.
+		&if @signature.changes(~env, @type.canonical(~source/args[~i]/typ)) { &break }
+		~i = add i64 ~i, 1
+	}
+	%fixed = icmp eq i64 ~i, ~source/count
+	&ref ~result: %Type = @type.canonical(~source/result)
+	%changed = @signature.changes(~env, ~result)
+	; Reuse the declaration when every occurrence is unchanged.
+	&if and i1 %fixed, &(xor i1 %changed, true) { &ret true }
+	~out = @arena.alloc(~arena, 1, &sizeof(%Signature))
+	; Never write through the original signature.
+	&try icmp ne ptr ~out, null
+	~out[] = ~source
+	; Keep the result inline and charge the same budget as parameter trees.
+	&if %changed {
+		; Substitution shares the supplied types without retaining the map.
+		&try @substitution.copy(&addr(~arena), &addr(~items), ~env, ~result, ~out[]/result, 0)
+	}
+	; The fixed array and its expectations already share a stable lifetime.
+	&if %fixed { &ret true }
+	~out[]/args = @arena.alloc(~arena, ~source/count, &sizeof(%Parameter))
+	; Expectations may refer back into these exact records.
+	&try icmp ne ptr ~out[]/args, null
+	~i = 0
+	; Rebase even fixed siblings when moving the array.
+	&while icmp ult i64 ~i, ~source/count {
+		&ref ~arg: %Parameter = ~out[]/args[~i]
+		~arg = ~source/args[~i]
+		&ref ~typ: %Type = @type.canonical(~source/args[~i]/typ)
+		~site: %Span = ~arg/typ/span
+		; Keep the authored argument site when replacing a borrowed Self.
+		&if @signature.changes(~env, ~typ) {
+			; The destination is final even when the shape contains children.
+			&try @substitution.copy(&addr(~arena), &addr(~items), ~env, ~typ, ~arg/typ, 0)
+			~site = ~arg/span
+		}
+		; Resolve aliases and bind each address to its final object.
+		&try @parameter.expect(~arena, ~arg, ~site)
+		~i = add i64 ~i, 1
+	}
+	&ret true
 }

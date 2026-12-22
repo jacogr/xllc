@@ -43,10 +43,14 @@ define internal i1 @observation.register(&ref %FunctionEmitter ~work, &ref %Clea
 		&ref ~owner: %Owner = &addr(~entry/owner[])
 		~owner/action = ~row[]/id
 		~row[]/kind = select i1 ~owner/provisional, %Str &s"provisional", %Str &s"owner"
-		&ref ~fn: %Function = &addr(~owner/call/fn[])
-		~row[]/target = ~work/inputs/module[]/data[~fn/decl]/name
-		; A generic destructor uses a slot on its declaring trait.
-		&if ~fn/method { ~row[]/slot = ~fn/slot }
+		; Retain the declaring trait and slot independently of worker storage.
+		&if icmp ne ptr ~owner/call/dispatch, null {
+			&ref ~method: %Method = ~owner/call/dispatch[]/method[]
+			~row[]/target = ~work/inputs/module[]/data[~method/decl]/name
+			~row[]/slot = ~method/slot
+		} &else {
+			~row[]/target = ~work/inputs/module[]/data[~owner/call/fn[]/decl]/name
+		}
 		; Provisional snapshots have no local runtime destruction.
 		&if !~owner/provisional {
 			%bytes = @arena.alloc(~work/inputs/permanent[], ~owner/active/len, 1)
