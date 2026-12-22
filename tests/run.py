@@ -10655,7 +10655,8 @@ def native_development():
 		args, env = source_build(root)
 		# Use the actual runner and only the inputs needed for these filtered builds.
 		(root / "tests/run").mkdir(parents=True)
-		for path in ("tests/run.py", "tests/reproduction.py", "tests/binding_tests.py",
+		# The runner imports subsystem modules before applying the test filter.
+		for path in ("tests/run.py", "tests/reproduction.py", *Path("tests").glob("*_tests.py"),
 				"tests/runner_support.py", "tests/run/plain.xlls"):
 			# No prebuilt compiler or fixture output is copied.
 			shutil.copyfile(path, root / path)
