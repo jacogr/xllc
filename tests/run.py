@@ -6894,9 +6894,57 @@ define void @probe(&ref T ~item, ptr %fn, i32 %n) {
 			sys.exit(f"native_materialized_operands: missing address correction: {error}")
 
 
+def check_pointer_operands(driver):
+	"""Use the same SSA snapshot from native and managed consumers."""
+	path = Path("tests/native/pointer_operands.xlls")
+	output = build / "pointer-operands.bc"
+	for ir in (subprocess.check_output([driver, "expand", path], timeout=15), runpy.run_path(bootstrap)["expand"](path.read_bytes())):
+		if ir.count(b"load ptr,") != 1 or ir.count(b"load i32,") != 1 or b"getelementptr i8, ptr %bytes, i64 1" not in ir:
+			# Only the slot and the final word need reads. The byte base stays unchanged.
+			sys.exit(f"pointer operand changed storage or stride: {ir!r}")
+		subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
+		if subprocess.run([llvm / "lli", output], timeout=15).returncode != 42:
+			# A snapshot must retain the exact incoming address.
+			sys.exit("incorrect pointer snapshot")
+
+	source = build / "pointer-operand-cases.xlls"
+	header = """&generic T
+%Box = &type { p: ptr(T) }
+&generic T
+declare void @fill(ptr(T), i64, T)
+&generic T
+define void @probe(ptr(i8) %bytes, ptr(&const i8) %ro, ptr(ptr(&const i8)) %nested,
+	ptr(%Box(i32)) %box, ptr addrspace(1) %remote, T ~x) {
+"""
+	source.write_text(header + " %other = ptr addrspace(1) %remote\n ~copy: T = T ~x\n @fill(ptr(i32) %bytes, 64, 42)\n &ret\n}\n")
+	ir = subprocess.check_output([driver, "expand", source], timeout=15)
+	if b"call void @llvm.memmove" not in ir or b"store i32 42," not in ir:
+		# The erased source keeps its address and the pointer settles the literal width.
+		sys.exit(f"lost typed storage or evidence: {ir!r}")
+	subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
+	for statement, code in (
+		("%p: ptr(i32) = %bytes", "storage_type_mismatch"),
+		("%p = ptr(i32) %ro", "storage_type_mismatch"),
+		("%p = ptr(ptr(i8)) %nested", "storage_type_mismatch"),
+		("%p = ptr(%Box(i8)) %box", "storage_type_mismatch"),
+		("%p = ptr(i32) %remote", "storage_type_mismatch"),
+		("%p = ptr addrspace(2) %remote", "storage_type_mismatch"),
+		("@fill(ptr(i32) %bytes, 64, i64 42)", "conflicting_type_arguments"),
+		("@fill<i32>(%bytes, 64, 42)", "argument_type_mismatch"),
+	):
+		# Reject a known conflict before asking LLVM to assemble anything.
+		source.write_text(header + statement + "\n &ret\n}\n")
+		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+		error, = report(result, 1)["diagnostics"]
+		if error["code"] != code:
+			# A parser error would hide a missing compatibility check.
+			sys.exit(f"{statement}: {error}")
+
+
 def native_typed_operands():
 	"""Check provisional literal layouts, single-use assertions and untouched native operands."""
 	driver = build / "xllc"
+	check_pointer_operands(driver)
 	path = Path("tests/native/typed_operands.xlls")
 	ir = subprocess.check_output([driver, "expand", path], timeout=15)
 	for fragment in (

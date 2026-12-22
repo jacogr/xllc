@@ -2,6 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "../diagnostics/diagnostic.xlls"
+&include "../lib/buffer.xlls"
 &include "../lib/str.xlls"
 &include "../source/span.xlls"
 &include "annotations.xlls"
@@ -10,6 +11,7 @@
 &include "literals.xlls"
 &include "type.xlls"
 &include "scalar.xlls"
+&include "section.xlls"
 
 ; Qualified native pointers are direct operands while retaining their exact
 ; address space. Keep the general managed storage and inference rules unchanged.
@@ -96,9 +98,59 @@ define internal i1 @typed.split(&ref %FunctionEmitter ~work, &ref %Type.Parts ~p
 	}
 	; Resolve aliases and binder identities just as for a destination annotation.
 	&try @annotation.type(&~work, ~prefix, false, &~annotation)
-	; Erased variables have storage but no direct register representation.
+	; An erased operand can forward storage through the same binder.
+	&if @type.runtime_sized(~annotation) { &ret true }
+	; Other annotations must describe direct values.
 	&if !@typed.direct(&~work, ~annotation) {
 		&ret @diagnostics.error(~work/inputs/diagnostics, ~prefix, &s"invalid_operand_type", &s"expected a direct value type", &s"use a concrete type or pass an address")
 	}
 	&ret true
+}
+
+; Reinterpret only a pointer value. Ordinary destination checks still apply
+; to the result, and neither the source slot nor its definition changes.
+define internal i1 @typed.reinterpret(&ref %Type ~target, &ref %Type ~source) {
+	; Address-space-qualified LLVM pointers have their own exact native types.
+	&try icmp eq i32 ~target/kind, &Type::Pointer
+	; Scalar and aggregate operands require ordinary compatibility.
+	&try icmp eq i32 ~source/kind, &Type::Pointer
+	; A pointer value cannot regain access to the selected object.
+	&if and i1 ~source/readonly, &(xor i1 ~target/readonly, true) { &ret false }
+	; Preserve nested protection in both directions through writable slots.
+	&if @type.protected_children(&~source) { &ret false }
+	; Introducing nested protection could change what can be stored.
+	&if @type.protected_children(&~target) { &ret false }
+	; Follow matching pointer layers to the first concrete object.
+	&if or i1 &(icmp eq i64 ~target/len, 0), &(icmp eq i64 ~source/len, 0) { &ret true }
+	%left = @type.canonical(~target/children)
+	%right = @type.canonical(~source/children)
+	; Deeper slots must also retain arguments of the same generic header.
+	&if and i1 &(icmp eq i32 %left[]/kind, &Type::Pointer), &(icmp eq i32 %right[]/kind, &Type::Pointer) {
+		&ret @typed.reinterpret(%left, %right)
+	}
+	; Different object layouts may be selected explicitly at this use.
+	&if icmp eq ptr %left[]/identity, null { &ret true }
+	; Conflicting applications of one declaration require exact agreement.
+	&if icmp ne ptr %left[]/identity, %right[]/identity { &ret true }
+	&ret @type.equal(%left, %right)
+}
+
+; Give an SSA pointer snapshot a physical definition for native and managed
+; consumers without reading the pointee or promising inbounds arithmetic.
+define internal i1 @typed.snapshot(&ref %FunctionEmitter ~work, %Span %site, %Str %dest, %Str %pointer, &ref %Value ~value) {
+	~work/scratch/len = 0
+	; Name the zero-offset byte GEP with the authored destination.
+	&try @buffer.append(&~work/scratch, %dest)
+	; A byte stride works even for incomplete objects.
+	&try @buffer.append(&~work/scratch, &s" = getelementptr i8, ")
+	; Retain the checked address space.
+	&try @buffer.append(&~work/scratch, %pointer)
+	; Separate the physical type from the source register.
+	&try @buffer.append(&~work/scratch, &s" ")
+	; Retain the original SSA value and its origin.
+	&try @buffer.append(&~work/scratch, ~value/value)
+	; An offset of zero preserves the exact incoming address.
+	&try @buffer.append(&~work/scratch, &s", i64 0")
+	~value/value = %dest
+	&ret @section.generated(&~work/body, @buffer.view(&~work/scratch), %site)
 }

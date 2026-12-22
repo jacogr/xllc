@@ -1125,8 +1125,27 @@ class Function:
 			return self.types.get(b"{ ptr(i8), i64 }")
 		return None
 
+	def pointer_operand(self, text):
+		"""Split a managed pointer interpretation without evaluating its path."""
+		if not text.startswith(b"ptr"):
+			# Native opcodes and untyped operands retain ordinary dispatch.
+			return None
+		parts = pieces(text, 0, len(text))
+		if len(parts) < 2 or text[parts[0]] != b"ptr":
+			# In particular, ptrtoint remains a native instruction.
+			return None
+		index = 2 if text[parts[1]].startswith(b"(") else 1
+		if index == len(parts):
+			# A complete interpretation always has an operand.
+			raise ValueError("missing pointer operand")
+		return self.types.get(text[:parts[index - 1].stop]), text[parts[index].start:]
+
 	def evidence(self, text, discover=False):
 		"""Return independent evidence and a fallback for any defaulted components."""
+		typed = self.pointer_operand(text)
+		if typed:
+			# The surrounding generic call sees only this use's interpreted type.
+			return typed[0], None
 		site = bare_call(text)
 		if site:
 			# Nested calls have independent bindings and a substituted return type.
@@ -1331,6 +1350,22 @@ class Function:
 
 	def materialize(self, text, dest=None, expected=None, *, returning=False):
 		"""Emit one value before its consumer, using a requested SSA name for snapshots."""
+		typed = self.pointer_operand(text)
+		if typed:
+			# Apply the annotation only to the materialized pointer value.
+			info, operand = typed
+			actual = self.evidence(operand)[0]
+			if actual and actual.kind != "pointer":
+				# A storage read cannot relabel a scalar as a pointer.
+				raise ValueError("expected a pointer operand")
+			value = self.materialize(operand, dest, info)
+			if dest:
+				# A final load may have recorded the original slot type.
+				self.ssa[dest] = info
+			return value
+		if dest and expected and expected.kind == "pointer" and text.startswith(b"%") and len(pieces(text, 0, len(text))) == 1:
+			# An SSA snapshot must exist even for subsequent native uses.
+			return self.emit(b"getelementptr i8, ptr " + text + b", i64 0", dest, expected)
 		if text.startswith(b"&try") and try_site(text):
 			# Only a whole binding, assignment or fallible return owns propagation.
 			raise ValueError("unexpected &try in value expression")
@@ -1515,7 +1550,13 @@ class Function:
 			# The successful load itself defines the requested SSA name.
 			self.call(attempt, name, expected=info, propagate=True)
 			return b""
-		if rhs.startswith((b"~", b"&(", b"&~", b"&%", b"&addr", b"&sizeof", b"&alignof")) or ssa_path(rhs) or bare_call(rhs):
+		if info and rhs in self.ssa and info.kind == "pointer":
+			# A checked destination can refine an opaque pointer only.
+			actual = self.ssa[rhs]
+			if actual.kind != "pointer" or (info.children and actual.children and actual != info):
+				raise ValueError("incompatible pointer destination")
+		snapshot = info and info.kind == "pointer" and rhs.startswith(b"%")
+		if snapshot or self.pointer_operand(rhs) or rhs.startswith((b"~", b"&(", b"&~", b"&%", b"&addr", b"&sizeof", b"&alignof")) or ssa_path(rhs) or bare_call(rhs):
 			# Use the requested name directly, retaining any inferred call annotation.
 			self.materialize(rhs, name, info)
 			line = b""
