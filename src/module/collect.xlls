@@ -432,6 +432,11 @@ define private i1 @collect.publish(&ref %Context ~ctx, &ref %Head ~head) {
 define private i1 @collect.pending(&ref %Context ~ctx, &ref %Head ~head, &ref %Scanner ~scan) {
 	; Known global modifiers still need a storage keyword.
 	&if ~head/global/active { &ret true }
+	; The balanced marker group counts as one unit. Keep its following
+	; operand in this global across physical newlines and comment lines.
+	&if icmp ne i64 ~head/global/marker, 0 {
+		&ret icmp eq i64 ~head/count, &(add i64 ~head/global/marker, 1)
+	}
 	; A native type needs one more unit after the three-token prefix.
 	&if icmp ne i64 ~head/count, 3 { &ret false }
 	; Restrict continuation to named layouts so unrelated items stay separate.

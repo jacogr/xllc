@@ -10,7 +10,7 @@
 %Global = &type { decl: i64, kind: i32, status: i32, linkage: %Str }
 
 ; Keep only transient assignment-prefix state during the balanced item walk.
-%Global.Prefix = &type { assignment: i1, active: i1, group: i1, kind: i32, linkage: %Str }
+%Global.Prefix = &type { assignment: i1, active: i1, group: i1, kind: i32, linkage: %Str, marker: i64 }
 
 ; Classify only complete top-level storage keywords.
 define private i32 @global.kind(%Str %word) {
@@ -49,8 +49,13 @@ define private i1 @global.modifier(%Str %word) {
 	&ret @str.equal(%word, &s"externally_initialized")
 }
 
-; Observe one outer unit after the initial global name. Stop permanently at
-; the storage keyword or an unfamiliar prefix, before any initializer bytes.
+; Only explicitly external storage can end at its type without a value.
+define private i1 @global.external(%Str %linkage) {
+	&ret or i1 &(@str.equal(%linkage, &s"external")), &(@str.equal(%linkage, &s"extern_weak"))
+}
+
+; Observe outer units after the initial global name. Freeze the storage
+; classification at its keyword and remember an explicit initializer type.
 define internal void @global.observe(&ref %Global.Prefix ~prefix, i64 %unit, %Str %word) {
 	; Only a top-level assignment can introduce a source global interface.
 	&if icmp eq i64 %unit, 2 {
@@ -58,8 +63,16 @@ define internal void @global.observe(&ref %Global.Prefix ~prefix, i64 %unit, %St
 		~prefix/active = ~prefix/assignment
 		ret void
 	}
-	; Retain the completed decision throughout the remaining statement.
-	&if !~prefix/active { ret void }
+	; A marked definition still needs an operand after the balanced type group.
+	&if !~prefix/active {
+		; Raw pointers and unrecognized global syntax keep native boundaries.
+		&if @str.equal(%word, &s"&type") {
+			%storage = or i1 &(icmp eq i32 ~prefix/kind, &GlobalKind::Variable), &(icmp eq i32 ~prefix/kind, &GlobalKind::Constant)
+			; External declarations have no initializer to continue.
+			&if and i1 %storage, &(xor i1 &(@global.external(~prefix/linkage)), true) { ~prefix/marker = %unit }
+		}
+		ret void
+	}
 	; A linkage keyword, when present, is the first unit after the equals sign.
 	&if icmp eq i64 %unit, 3 {
 		%extra = or i1 &(@str.equal(%word, &s"appending")), &(@str.equal(%word, &s"common"))
@@ -104,9 +117,8 @@ define internal void @global.classify(&ref %Global ~global, &ref %Global.Prefix 
 	&if icmp eq i32 ~global/kind, &GlobalKind::Alias { ret void }
 	; The same applies to a resolver-backed indirect function.
 	&if icmp eq i32 ~global/kind, &GlobalKind::IFunc { ret void }
-	%external = @str.equal(~global/linkage, &s"external")
 	; Only explicitly external or weak external storage is a declaration.
-	&if or i1 %external, &(@str.equal(~global/linkage, &s"extern_weak")) {
+	&if @global.external(~global/linkage) {
 		~global/status = &GlobalStatus::Declaration
 	}
 	ret void

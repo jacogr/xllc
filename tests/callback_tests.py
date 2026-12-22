@@ -15,7 +15,15 @@ def native_callback_contracts():
 	"""Check managed callback addresses before lowering to opaque LLVM pointers."""
 	driver = build / "xllc"
 	program = build / "callback-contracts.bc"
-	subprocess.run([driver, "build", "tests/native/callback_contracts.xlls", "-o", program], check=True, timeout=30)
+	source = Path("tests/native/callback_contracts.xlls")
+	doc = report(subprocess.run([driver, "inspect", source, "--json"], capture_output=True, timeout=15), 0)
+	data = source.read_bytes()
+	spans = {item["name"]: selected(data, item) for item in doc["declarations"] if item["kind"] == "global"}
+	if (not spans["@initial"].endswith("@read.pointer") or
+			any(not spans[name].endswith("&type(%Read)") for name in ("@declaration", "@weak"))):
+		# Only the definition owns the address on the next physical line.
+		sys.exit(f"native_callback_contracts: unexpected global boundaries: {spans}")
+	subprocess.run([driver, "build", source, "-o", program], check=True, timeout=30)
 	if subprocess.run([llvm / "lli", program], timeout=15).returncode != 42:
 		# Run the accepted pointer implementation through an explicit indirect call.
 		sys.exit("native_callback_contracts: unexpected callback result")
@@ -54,7 +62,7 @@ def native_callback_contracts():
 		for directive, address in (("as ns", "ns::@read"), ("{ @read }", "@read")):
 			# The imported function must use its authored signature at both sites.
 			source = (f'&import "provider.xlls" {directive}\n%CB = &alias ptr(i32 (ptr(&const)))\n'
-				f'@entry = constant &type(%CB) {address}\ndefine %CB @select() {{ &ret {address} }}\n')
+				f'@entry = constant &type(%CB)\n    {address}\ndefine %CB @select() {{ &ret {address} }}\n')
 			root.write_text(source)
 			global_error, return_error = mismatches(root)
 			for error in (global_error, return_error):
