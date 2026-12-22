@@ -50,26 +50,26 @@ define i32 @main() {
 
 ### Installation and lookup
 
-`make install` places the driver in `PREFIX/bin/xllc` and the binding tree in `PREFIX/share/xllc/bindings`. The default `PREFIX` is `/usr/local`. Installation is opt-in. To stage a relocatable package without modifying the system, run the following from the checkout.
+`make install` installs only `PREFIX/bin/xllc`. Set `DESTDIR` to prepend a staging directory to that path. The default `PREFIX` is `/usr/local`. Installation is opt-in. To stage a relocatable package without modifying the system, run the following from the checkout.
 
 ```sh
 make install DESTDIR="$PWD/build/stage" PREFIX=/opt/xllc
 build/stage/opt/xllc/bin/xllc inspect example.xlls
 ```
 
-With `XLLC_BINDINGS_DIR` unset, a native compiler resolves angle imports from its embedded header inventory. Only requested catalogues are parsed. Repeated imports share the same source, while each directive keeps its own location. A moved executable works without the installed `share` tree. LLVM and system libraries are still required for the corresponding build steps.
+With `XLLC_BINDINGS_DIR` unset, a native compiler resolves angle imports from its embedded header inventory. Only requested catalogues are parsed. Repeated imports share the same source, while each directive keeps its own location. You can move the executable by itself. Older binding trees beside the executable are ignored. LLVM and system libraries are still required for the corresponding build steps.
 
 An absolute `XLLC_BINDINGS_DIR` replaces the embedded provider entirely. A missing file produces `unreadable_source` with the attempted path. Empty or relative settings produce `missing_bindings_directory` at the first header request. Quoted paths resolve against the importing file independently of this setting. For a disk comparison, run `XLLC_BINDINGS_DIR="$PWD/bindings" build/xllc inspect example.xlls`.
 
 An unknown builtin key produces `unknown_header`. When a header exists but a namespace reference requests a missing export, the diagnostic is `missing_import_export`. Explicit selections activate declarations even if unused. Namespace imports activate functions on use.
 
-Run `make test TEST=native_embedded_bindings` for cache, activation, source ranges, reports and depfiles. Run `make test TEST=native_installed_bindings` to stage the distribution, move only the executable and link a consumer outside the checkout.
+Run `make test TEST=native_embedded_bindings` for cache, activation, source ranges, reports and depfiles. Run `make test TEST=native_installed_bindings` to stage the executable and link a consumer outside the checkout with both embedded and explicit disk bindings. The test also checks invalid and incomplete overrides.
 
 Run `make test TEST=native_c_bindings` with a matched LLVM toolchain. The test compares both hosts' physical declarations with the audited C9 signatures. It checks declaration locations and links all active functions on the current host. The [host probe](../tests/native/c_bindings.xlls) checks allocation, errno, monotonic time and variadic conversions before printing `42`.
 
 ## Testing disk catalogues
 
-For a disk override the [internal loader](../src/catalogue/catalogue.xlls) replaces the final `.h` with `.xlls` beneath the selected directory. For example, `<sys/wait.h>` loads `sys/wait.xlls`. Each slash-separated stem component must contain one or more ASCII letters, digits, underscores or hyphens. [Installation](../tools/bindings.py) rejects case-insensitive collisions. Quoted paths resolve relative to the requesting source.
+For a disk override the [internal loader](../src/catalogue/catalogue.xlls) replaces the final `.h` with `.xlls` beneath the selected directory. For example, `<sys/wait.h>` loads `sys/wait.xlls`. Each slash-separated stem component must contain one or more ASCII letters, digits, underscores or hyphens. The [maintained header inventory](../tools/bindings.py) rejects case-insensitive collisions. Quoted paths resolve relative to the requesting source.
 
 Imports share the ordinary source graph, parser and resolver. Each provider exposes the public names of its own include closure. The standalone loader probe uses an isolated snapshot to test caching without changing an already frozen module.
 

@@ -3,7 +3,6 @@
 
 COMPILER ?= build/xllc
 PREFIX ?= /usr/local
-BINDINGS_DIR = $(DESTDIR)$(PREFIX)/share/xllc/bindings
 export COMPILER LLVM_BIN TEST
 
 CLANG ?= $(if $(LLVM_BIN),$(LLVM_BIN)/)clang
@@ -96,11 +95,10 @@ build: build/xllc
 verify:
 	cmp build/stage-2/xllc.bc build/xllc.bc
 
-# Stage every self-contained header at its original relative path.
+# The linked compiler carries its own host bindings.
 install: build/xllc
 	install -d "$(DESTDIR)$(PREFIX)/bin"
 	install -m 755 build/xllc "$(DESTDIR)$(PREFIX)/bin/xllc"
-	python3 tools/bindings.py "$(BINDINGS_DIR)"
 
 # Stage the same final executable as install, reusing an up-to-date build.
 package: build/xllc

@@ -2095,11 +2095,15 @@ def check_package_set(work, root, tools, info):
 		# Each member must identify the same checkout and its assigned host.
 		write("darwin-arm64", **mismatch)
 		reject("manifest mismatch")
-	header = root / "share/xllc/bindings/stdio.xlls"
-	header.write_bytes(b"stale binding\n")
+	# Recomputed checksums must not hide a changed license or a legacy header tree.
+	license_file = root / "LICENSE-MIT"
+	license_file.write_bytes(b"stale license\n")
 	write("darwin-arm64")
-	reject("mismatched share/xllc/bindings/stdio.xlls")
-	header.unlink()
+	reject("mismatched LICENSE-MIT")
+	shutil.copyfile("LICENSE-MIT", license_file)
+	header = root / "share/xllc/bindings/stdio.xlls"
+	header.parent.mkdir(parents=True)
+	header.write_bytes(b"stale binding\n")
 	write("darwin-arm64")
 	reject("invalid archive layout")
 
@@ -2134,9 +2138,6 @@ def native_package():
 			sys.exit(f"native_package: incorrect name or checksum for {archive}")
 		files = {"bin/xllc": build / "xllc", "README.md": Path("docs/distribution.md"),
 			"LICENSE-MIT": Path("LICENSE-MIT"), "LICENSE-APACHE": Path("LICENSE-APACHE")}
-		for binding in Path("bindings").rglob("*.xlls"):
-			# Compare the archive independently with every maintained header.
-			files["share/xllc/" + binding.as_posix()] = binding
 		expected = sorted(f"{name}/{path}" for path in [*files, "manifest.json"])
 		with tarfile.open(archive, "r:gz") as payload:
 			# Require exactly the expected relative regular files before extracting.
@@ -2255,20 +2256,22 @@ def native_installed_bindings():
 		env["SDKROOT"] = env.get("SDKROOT") or subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip()
 	with tempfile.TemporaryDirectory(prefix="xllc external ") as folder:
 		work = Path(folder).resolve()
+		if Path.cwd().resolve() in work.parents:
+			# A checkout-local temporary directory cannot establish relocation.
+			sys.exit("native_installed_bindings: choose a temporary directory outside the checkout")
 		stage = work / "staging"
 		# Reuse the driver under test without rebuilding a parallel Make target.
 		subprocess.run(["make", "-o", "build/xllc", "install", f"DESTDIR={stage}", "PREFIX=/opt/xllc"],
 			check=True, capture_output=True, timeout=30)
-		prefix = work / "relocated compiler"
-		(stage / "opt/xllc").rename(prefix)
-		headers = prefix / "share/xllc/bindings"
-		files = {str(p.relative_to(headers)) for p in headers.rglob("*") if p.is_file()}
-		if files != {str(p.relative_to("bindings")) for p in Path("bindings").rglob("*.xlls")}:
-			# Installation preserves nested directories and excludes test inputs.
-			sys.exit(f"unexpected installed bindings: {files}")
-		driver = work / "compiler"
-		# Only the executable travels to the consumer location.
-		shutil.copy2(prefix / "bin/xllc", driver)
+		installed = stage / "opt/xllc/bin/xllc"
+		files = [path for path in stage.rglob("*") if path.is_file() or path.is_symlink()]
+		if files != [installed] or installed.is_symlink():
+			# Installation must honor both prefix settings and stage a single real file.
+			sys.exit(f"unexpected installed files: {files}")
+		driver = work / "relocated compiler/bin/xllc"
+		driver.parent.mkdir(parents=True)
+		# The consumer has only the copied executable and the external toolchain.
+		shutil.copy2(installed, driver)
 		cwd = work / "unrelated"
 		cwd.mkdir()
 		source = work / "consumer.xlls"
@@ -2287,12 +2290,29 @@ def native_installed_bindings():
 		if doc["sources"] != [str(source), "builtin/stdlib.xlls", "builtin/string.xlls", "builtin/stdio.xlls"]:
 			# A lone executable resolves only its requested builtins.
 			sys.exit(f"unexpected installed sources: {doc['sources']}")
-		app = work / "consumer"
-		subprocess.run([driver, "build", source, "--emit=exe", "-o", app], cwd=cwd, env=env, check=True, timeout=30)
-		result = subprocess.run([app], cwd=cwd, capture_output=True, timeout=15)
-		if result.returncode != 3 or result.stdout != b"ok\n" or result.stderr:
-			# The status comes from strlen and exit must flush the printf stream.
-			sys.exit(f"unexpected installed consumer result: {result}")
+		# Supply a separate development tree only after verifying embedded origins.
+		headers = work / "override"
+		shutil.copytree("bindings", headers)
+		override = dict(env, XLLC_BINDINGS_DIR=str(headers))
+		expected = [str(source), *(str(headers / name) for name in ("stdlib.xlls", "string.xlls", "stdio.xlls"))]
+		if inspect_binding(0, XLLC_BINDINGS_DIR=str(headers))["sources"] != expected:
+			# Every requested header must come from the absolute override.
+			sys.exit("installed compiler ignored the bindings override")
+		for name, settings in (("embedded", env), ("disk", override)):
+			# Separate outputs prevent one successful build from masking the other.
+			app = work / name
+			subprocess.run([driver, "build", source, "--emit=exe", "-o", app], cwd=cwd, env=settings, check=True, timeout=30)
+			result = subprocess.run([app], cwd=cwd, capture_output=True, timeout=15)
+			if result.returncode != 3 or result.stdout != b"ok\n" or result.stderr:
+				# The status comes from strlen and exit must flush the printf stream.
+				sys.exit(f"unexpected {name} consumer result: {result}")
+		# Simulate an upgrade that left a stale sibling tree under the old prefix.
+		legacy = driver.parent.parent / "share/xllc/bindings"
+		legacy.mkdir(parents=True)
+		(legacy / "stdlib.xlls").write_text("invalid legacy header\n")
+		if inspect_binding(0)["sources"] != doc["sources"]:
+			# A nearby tree must never implicitly replace the embedded provider.
+			sys.exit("installed compiler discovered legacy sibling bindings")
 		for value in ("", "relative"):
 			# Invalid explicit settings never fall through to a working installation.
 			error = inspect_binding(1, XLLC_BINDINGS_DIR=value)["diagnostics"][0]
@@ -2313,12 +2333,8 @@ def native_installed_bindings():
 		error = inspect_binding(1, XLLC_BINDINGS_DIR=str(headers))["diagnostics"][0]
 		if (error["code"] != "unreadable_source" or error["data"]["path"] != str(leaf)
 				or error["location"]["line"] != 1):
-			# Missing shipped files must identify the actual path and requesting directive.
+			# Missing override files must identify the actual path and requesting directive.
 			sys.exit(f"unexpected missing binding diagnostic: {error}")
-		override = Path("bindings").resolve()
-		if str(override / "stdlib.xlls") not in inspect_binding(0, XLLC_BINDINGS_DIR=str(override))["sources"]:
-			# An absolute development directory takes precedence over installed discovery.
-			sys.exit("installed compiler ignored the bindings override")
 
 
 def native_c_bindings():
@@ -2431,7 +2447,7 @@ def native_c_bindings():
 			invalid = work / "bad.name.xlls"
 			invalid.touch()
 			try:
-				# Installation must reject sources the disk loader cannot address.
+				# The inventory must reject sources the disk loader cannot address.
 				inventory(work)
 			except ValueError as error:
 				# A missing directory would not exercise the component grammar.
