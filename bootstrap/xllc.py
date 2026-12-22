@@ -30,6 +30,9 @@ def units(source, start, end):
 		if text in (b'"', b"'"):
 			# An unmatched quote must not expose its contents as syntax.
 			raise ValueError(f"unfinished quote at byte {left}")
+		if text.startswith((b"'", b'&"', b'&s"', b'&z"')) and b"\n" in text:
+			# Only ordinary LLVM quotes may span physical lines.
+			raise ValueError(f"unfinished quote at byte {left}")
 		if text in _pairs:
 			# Retain each opener for matching and error locations.
 			stack.append((text, left))

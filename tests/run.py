@@ -2248,7 +2248,7 @@ def native_include():
 	# A skipped subtree is lexical only, even when it contains invalid predicates.
 	hidden = (inactive + b' {\n&cfg(os="unknown") { &embed z"missing" }\n'
 		b'&include "nested/left.xlls"\n&import "missing" {}\ndeclare void @hidden()\n'
-		b'@"}" = constant [2 x i8] c"{]" ; }\n}\n')
+		b'@"}\nname" = constant [2 x i8] c"{\n]" ; }\n}\n')
 	left.write_bytes(b'declare void @child()\n')
 	before = b'declare void @before()\n'
 	inside = b'declare void @inside()\n'
@@ -2289,6 +2289,10 @@ def native_include():
 			sys.exit("native_include: skipped active include")
 
 	for line, code in (
+		(inactive + b' { &"a\nb" }', b"unterminated_quoted_text"),
+		(inactive + b' { &s"a\nb" }', b"unterminated_quoted_text"),
+		(inactive + b' { &z"a\nb" }', b"unterminated_quoted_text"),
+		(inactive + b" { 'a\nb' }", b"unterminated_quoted_text"),
 		(inactive + b' { [) }', b"mismatched_closing_delimiter"),
 		(inactive + b' {', b"unclosed_delimiter"),
 		(active + b' {} &else {}', b"invalid_include_guard"),
@@ -2312,6 +2316,9 @@ def native_include():
 		# Structural and depth failures point at the offending delimiter or selector.
 		if code in (b"mismatched_closing_delimiter", b"unclosed_delimiter"):
 			column += len(line) - (3 if code == b"mismatched_closing_delimiter" else 0)
+		elif code == b"unterminated_quoted_text":
+			# Extended quotes must close before the first physical newline.
+			column += len(inactive) + 3
 		elif code == b"guard_nesting_limit":
 			# Each of the first 64 selectors was accepted.
 			column += 64 * (len(active) + 2)
