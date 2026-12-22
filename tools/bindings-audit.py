@@ -72,6 +72,20 @@ def type_tree(node, macros):
 			if tree["cc"] != "cdecl":
 				# Unknown and non-C conventions require independent ABI review.
 				tree["review"] = "missing or unsupported calling convention"
+	elif kind == "AttributedType":
+		# Darwin annotates the comparator address. Accept only a single
+		# nullability qualifier on an otherwise unchanged pointer spelling.
+		marker = re.search(r" (_Nonnull|_Nullable|_Null_unspecified)\b", spelling or "")
+		views = [type_tree(child, macros) for child in children]
+		if (marker and len(views) == 1 and callback_pointer(views[0]) and
+				spelling[:marker.start()] + spelling[marker.end():] == views[0]["spelling"]):
+			# Retain the qualifier without inferring an XLLC borrow.
+			tree["nullability"] = marker[1]
+			tree["inner"] = views[0]
+		else:
+			# Calling convention attributes may carry both original and adjusted types.
+			tree["review"] = "unsupported type attribute"
+			tree["children"] = views
 	elif kind in ("PointerType", "QualType", "TypedefType", "ElaboratedType", "ParenType"):
 		# Keep typedefs and qualifiers in place rather than flattening pointer chains.
 		if kind == "PointerType":
@@ -293,10 +307,44 @@ def opaque_declarations(rows):
 		if any(row["category"] in ("missing", "annotation") and identity in row["declaration"] for row in rows.values()))
 
 
+def callback_pointer(node):
+	"""Recognize an attributed callback view without choosing its convention."""
+	pointer, _ = qualified_type(node)
+	return (pointer.get("kind") == "PointerType"
+		and qualified_type(pointer.get("inner", {}))[0].get("kind") == "FunctionProtoType")
+
+
+def render_callback(node, reasons):
+	"""Render only ordinary fixed signatures whose slots need no ABI extension."""
+	notes = []
+	if node.get("cc") != "cdecl" or "result" not in node or "review" in node:
+		# A missing or unfamiliar convention can change the physical call.
+		notes.append(node.get("review", "missing or unsupported calling convention"))
+	elif node.get("variadic", True):
+		# Keep the entire pointer opaque when the fixed prefix is insufficient.
+		notes.append("variadic callback")
+	else:
+		# Render all slots before publishing any part of the prototype.
+		result, abi = render_type(node["result"], notes)
+		params = [render_type(arg, notes, parameter=True) for arg in node["parameters"]]
+		if result == "ptr":
+			# A lone group after ptr is parsed as its element, even with whitespace.
+			notes.append("ambiguous unannotated pointer result")
+		if abi not in ("void", "ptr", "i32", "i64") or any(
+				value not in ("ptr", "i32", "i64") for _, value in params):
+			# Narrow integer extension and aggregate conventions need separate evidence.
+			notes.append("unsupported callback ABI")
+		if not notes:
+			# Separate a pointer result from the parameter list.
+			return result + " (" + ", ".join(source for source, _ in params) + ")"
+	reasons.extend(["opaque callback", *notes])
+	return ""
+
+
 def render_type(node, reasons, *, parameter=False, pointee=False):
 	"""Return a source spelling and its predicted LLVM type, keeping const on the accessed slot."""
 	readonly = False
-	while node.get("kind") in ("ElaboratedType", "ParenType", "TypedefType", "QualType"):
+	while "nullability" in node or node.get("kind") in ("ElaboratedType", "ParenType", "TypedefType", "QualType"):
 		identity = handle(node)
 		if pointee and identity:
 			# Stop at the public typedef before reaching private layout details.
@@ -320,9 +368,16 @@ def render_type(node, reasons, *, parameter=False, pointee=False):
 			# An unsupported pointee might hide further access restrictions.
 			return None, None
 		source, lowered = (f"ptr({element})" if element else "ptr"), "ptr"
-	elif pointee and kind in ("RecordType", "FunctionProtoType"):
-		# Retain the complete tree in JSON pending handle and callback review.
-		reasons.append("opaque callback" if kind == "FunctionProtoType" else "opaque record")
+	elif kind == "AttributedType" and node.get("children") and all(map(callback_pointer, node["children"])):
+		# Conflicting callback views establish only that the slot is a pointer.
+		reasons.append("opaque callback")
+		source, lowered = "ptr", "ptr"
+	elif pointee and kind == "FunctionProtoType":
+		# The surrounding pointer remains the only physical operand.
+		source, lowered = render_callback(node, reasons), None
+	elif pointee and kind in ("RecordType", "FunctionNoProtoType"):
+		# Never infer a zero-argument prototype from an unspecified C list.
+		reasons.append("opaque record" if kind == "RecordType" else "opaque callback")
 		source, lowered = "", None
 	elif kind == "BuiltinType" and node["spelling"] == "void" and not parameter:
 		# Only a result can use literal void. A void pointee contributes no element.
@@ -426,7 +481,7 @@ def suggestions(report, types, addresses, expected, declarations):
 def qualified_type(node):
 	"""Find the type and read-only access at a single pointer depth."""
 	readonly = False
-	while node.get("kind") in ("ElaboratedType", "ParenType", "TypedefType", "QualType"):
+	while "nullability" in node or node.get("kind") in ("ElaboratedType", "ParenType", "TypedefType", "QualType"):
 		if handle(node):
 			# Preserve the public identity for independent inspect comparison.
 			break
@@ -456,8 +511,12 @@ def source_matches(node, inspected):
 			# Untyped storage cannot acquire an invented element.
 			return "element" not in inspected
 		return source_matches(inner, inspected.get("element", {}))
+	if node.get("kind") == "FunctionProtoType":
+		# Inspect the actual function node, independently of the rendered spelling.
+		return (inspected.get("kind") == "function" and node.get("cc") == "cdecl"
+			and not node["variadic"] and "review" not in node and prototype_matches(node, inspected))
 	if node.get("kind") != "BuiltinType":
-		# Records and callbacks require their own source checks.
+		# Unknown records require separate source checks.
 		return False
 	expected = "void" if node.get("spelling") == "void" else f'i{node.get("bits")}'
 	return inspected.get("spelling") == expected
@@ -611,6 +670,10 @@ def verify_suggestions(report, clang, native):
 			if not check["clang_abi"] or not check["xllc_abi"]:
 				# Preserve unknown ABI details for manual review.
 				row["reasons"].append("missing or unsupported ABI evidence")
+		# A successful comparison still leaves the writable alias for review.
+		if name == "bsearch" and row["verification"] == "verified":
+			row["category"] = "review"
+			row["reasons"].append("result may alias protected input")
 	cases = {"realpath": "stdlib"} if sys.platform == "darwin" else {"sscanf": "stdio"}
 	report["verification"] = dict(missing=len(report["missing"]),
 		verified_missing=sum(row["category"] == "missing" for row in eligible.values()),
@@ -656,8 +719,8 @@ def audit(clang, path, *, suggest=False, header="string.h"):
 	types, declarations = ({}, {}) if suggest else (None, None)
 	host, visible, addresses, native = probe(clang, types=types, header_name=header)
 	public, skips, ir = binding(path, declarations=declarations)
-	streams = header == "stdio.h"
-	expected, actual = signatures(native, streams=streams), signatures(ir, streams=streams)
+	extended = header != "string.h"
+	expected, actual = signatures(native, extended=extended), signatures(ir, extended=extended)
 	bound, skipped, missing = {}, {}, []
 	stale = {name: skips[name] for name in skips.keys() - visible - set(names)}
 	conflicts = {name: skips[name] for name in skips.keys() & public.keys()}
@@ -683,7 +746,8 @@ def audit(clang, path, *, suggest=False, header="string.h"):
 			# Unimplemented work remains missing.
 			missing.append(name)
 	inventory = runpy.run_path(str(ROOT / "tools/bindings.py"))["inventory"]
-	scope = "ISO C11 7.21 stream sample" if streams else "ISO C11 7.24 functions"
+	scope = {"stdio.h": "ISO C11 7.21 stream sample", "stdlib.h": "ISO C11 7.22.5 searching and sorting",
+		"string.h": "ISO C11 7.24 functions"}[header]
 	report = dict(header=header, scope=scope, host=host, bound=bound,
 		unreviewed_headers=sorted(set(inventory(ROOT / "bindings")) - {header}),
 		skipped=skipped, missing=missing, stale_skips=stale, conflicts=conflicts,

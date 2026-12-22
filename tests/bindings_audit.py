@@ -248,6 +248,94 @@ int unknown(Other *);
 		self.assertEqual(redirect["clang_abi"], redirect["xllc_abi"])
 
 
+class CallbackSuggestions(unittest.TestCase):
+	"""Check both sides of callback erasure with real Clang and XLLC probes."""
+
+	def test_comparators(self):
+		"""Verify the erased functions even when a wrong comparator survives lowering."""
+		work = AUDIT["WORK"]
+		work.mkdir(parents=True, exist_ok=True)
+		with tempfile.TemporaryDirectory(dir=work) as directory:
+			# Use an empty catalogue so later binding adoption cannot change these cases.
+			path = Path(directory) / "empty.xlls"
+			path.write_text("")
+			report = AUDIT["audit"](CLANG, path, suggest=True, header="stdlib.h")
+			self.assertEqual(path.read_text(), "")
+		rows = report["suggestions"]
+		compare = "ptr(i32 (ptr(&const), ptr(&const)))"
+		self.assertEqual(rows["qsort"]["declaration"], f"declare void @qsort(ptr, i64, i64, {compare})")
+		self.assertEqual(rows["bsearch"]["declaration"],
+			f"declare ptr @bsearch(ptr(&const), ptr(&const), i64, i64, {compare})")
+		for row in rows.values():
+			# Neither the object symbol nor an opaque LLVM pointer proves the comparator type.
+			self.assertEqual(row["verification"], "verified")
+			self.assertTrue(row["evidence"]["source_matches"])
+			self.assertEqual(row["evidence"]["clang_abi"], row["evidence"]["xllc_abi"])
+			self.assertEqual(row["evidence"]["clang_abi"]["arguments"][-1], "ptr")
+		self.assertEqual(rows["bsearch"]["category"], "review")
+		self.assertIn("result may alias protected input", rows["bsearch"]["reasons"])
+		self.assertEqual(report["verification"]["verified_missing"], 1)
+		self.assertIn("@qsort(", AUDIT["review_text"](report))
+		self.assertNotIn("@bsearch(", AUDIT["review_text"](report))
+
+		row = rows["qsort"]
+		draft = row["declaration"]
+		for wrong in ("i64 (ptr(&const), ptr(&const))", "i32 (ptr(&const))",
+				"i32 (ptr, ptr(&const))", "i32 (ptr(&const i32), ptr(&const))"):
+			# Corrupt only the source signature. The outer call still has its original ABI.
+			with self.subTest(wrong=wrong):
+				row.update(category="missing", declaration=draft.replace(compare, f"ptr({wrong})"), reasons=[])
+				AUDIT["verify_suggestions"](report, CLANG, (work / "probe.ll").read_text())
+				self.assertEqual(row["evidence"]["status"], "matched")
+				self.assertEqual(row["verification"], "source mismatch")
+				self.assertEqual(row["category"], "review")
+
+	def test_callback_limits(self):
+		"""Keep unsupported prototypes opaque and preserve qualifiers on nested slots."""
+		def compile_c(text, *args):
+			"""Use a standalone C11 input without SDK dependencies."""
+			return subprocess.run([CLANG, "-std=c11", *args, "-x", "c", "-"], input=text,
+				capture_output=True, text=True, check=True)
+
+		source = """typedef int (*Read)(const char **, char *const *);
+void visit(Read);
+void typed(int *(*)(int));
+void bare(void *(*)(int));
+void empty(void *(*)(void));
+void log_event(int (*)(int, ...));
+void narrow(char (*)(int));
+void special(int (* __attribute__((preserve_most)))(int));
+void restricted(int (*)(volatile int *));
+"""
+		pre = compile_c(source, "-E", "-dM")
+		macros = dict(re.findall(r"^#define (\w+) (.*)$", pre.stdout, re.M))
+		names = ["visit", "typed", "bare", "empty", "log_event", "narrow", "special", "restricted"]
+		trees = AUDIT["recover_types"](compile_c, source, names, macros)
+		reasons = []
+		self.assertEqual(AUDIT["candidate"]("@visit", trees["visit"], reasons),
+			("declare void @visit(ptr(i32 (ptr(ptr(&const i8)), ptr(&const ptr(i8)))))", "void(ptr)"))
+		self.assertEqual(reasons, [])
+		# An annotated result leaves a distinct group for the parameter list.
+		draft, abi = AUDIT["candidate"]("@typed", trees["typed"], reasons)
+		self.assertEqual((draft, abi), ("declare void @typed(ptr(ptr(i32) (i32)))", "void(ptr)"))
+		self.assertEqual(reasons, [])
+		AUDIT["WORK"].mkdir(parents=True, exist_ok=True)
+		path = AUDIT["WORK"] / "typed-result.xlls"
+		path.write_text(draft + "\n")
+		doc = json.loads(subprocess.check_output([AUDIT["ROOT"] / "build/xllc", "inspect", path, "--json"]))
+		self.assertTrue(AUDIT["prototype_matches"](trees["typed"], doc["declarations"][0]))
+		for name in names[2:]:
+			# Never promote a partial callback shape to a structural declaration.
+			with self.subTest(name=name):
+				reasons = []
+				self.assertEqual(AUDIT["candidate"]("@" + name, trees[name], reasons),
+					(f"declare void @{name}(ptr)", "void(ptr)"))
+				self.assertIn("opaque callback", reasons)
+				if name in ("bare", "empty"):
+					# Neither an empty group nor a single argument disambiguates ptr.
+					self.assertIn("ambiguous unannotated pointer result", reasons)
+
+
 class Suggestions(unittest.TestCase):
 	"""Check the development CLI against controlled binding inputs."""
 
