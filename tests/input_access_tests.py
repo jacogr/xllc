@@ -68,9 +68,14 @@ def check_rejections(driver, bad, report):
 				# Crashes, successful expansion and partial IR all violate rejection.
 				sys.exit(f"{context}, got {result}")
 			doc = json.loads(report.read_bytes(), object_pairs_hook=unique)
-			error = doc["diagnostics"][0]
+			error, = doc["diagnostics"]
 			location = error["location"]
-			actual = selected(bad.read_bytes(), location)
+			data = source.encode()
+			actual = selected(data, location)
+			# The reported coordinates and byte range must identify the same source position.
+			start = location["range"][0]
+			line = data.count(b"\n", 0, start) + 1
+			column = start - data.rfind(b"\n", 0, start)
 			path = location["path"]
 			help_text = error["help"]
 			message = error["message"]
@@ -79,7 +84,10 @@ def check_rejections(driver, bad, report):
 			sys.exit(f"{context}, got invalid expansion report: {exc}")
 		if (doc.get("success") is not False or doc.get("command") != "expand"
 				or error.get("code") != code or path != str(bad) or not actual
-				or not isinstance(help_text, str) or not help_text.strip() or not isinstance(message, str)
+				or type(location.get("line")) is not int or location["line"] != line
+				or type(location.get("column")) is not int or location["column"] != column
+				or not isinstance(help_text, str) or not help_text.strip()
+				or not isinstance(message, str) or not message.strip()
 				or selection != "-" and actual != selection
 				or code == "removed_input" and "&const" not in help_text
 				or name == "nested-conversion" and "ptr(ptr(&const i32))" not in message):
