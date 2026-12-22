@@ -160,8 +160,17 @@ define internal i1 @storage.finish(&ref %FunctionEmitter ~work, &ref %Storage ~o
 
 ; Rewrite a scalar operand and queue its stable result until all reads finish.
 define internal i1 @storage.operand(&ref %FunctionEmitter ~work, &ref %Edits ~edits, &ref %Scanner ~scan, %Span ~site, i1 %address) {
-	; The scanner separates the ampersand from the immediately following name.
-	&if %address {
+	; The named form consumes its entire group as one native operand.
+	&if @str.equal(@span.bytes(~work/inputs/sources, ~site), &s"&addr") {
+		; Keep malformed markers from consuming another native operand.
+		&if icmp ne i8 &(@path.follow(&~scan, true)), '(' {
+			&ret @diagnostics.error(~scan/diagnostics, ~site, &s"invalid_address", &s"expected an addressable path", &s"write &addr(path)")
+		}
+		~argument: %Span
+		; Balance nested paths and replace the marker along with its parentheses.
+		&try @path.group(&~scan, &~argument)
+		~site/end = ~argument/end
+	} &elif %address {
 		~token: %Token
 		; Consume the binding exactly once as part of the address.
 		&try @scanner.next(&~scan, &~token)

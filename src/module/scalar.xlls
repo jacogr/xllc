@@ -212,6 +212,8 @@ define private i1 @value.emit(&ref %FunctionEmitter ~work, &ref %Type.Parser ~pa
 		&try @call.expand(&~work, &~parts, %expr, %expected, %dest, false, &~out, null)
 		&ret true
 	}
+	; Explicit addresses use the same path and permissions as a prefix borrow.
+	&if @str.equal(%word, &s"&addr") { &ret @storage.read(&~work, %expr, true, %dest, &~out) }
 	%address = @str.equal(%word, &s"&")
 	%indexed = and i1 &(icmp eq i8 %word/data[0], '%'), &(icmp ugt i64 ~parts/len, 1)
 	; The final path step can take the requested destination directly.
@@ -1003,6 +1005,8 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 			; Other words retain the native instruction path.
 			&if @constant.query(%text) { ~stmt/extended = true }
 		}
+		; Explicit addresses can start with an SSA pointer and no mutable tokens.
+		&if @str.equal(%text, &s"&addr") { ~stmt/extended = true }
 		; Nested arithmetic can require prerequisites without any mutable name.
 		&if and i1 &(icmp eq i8 %byte, '&'), &(icmp ult i64 ~token/span/end, ~scan/end) {
 			; A symbolic name followed by a group is not a bare wrapper.
