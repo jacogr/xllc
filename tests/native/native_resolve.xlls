@@ -6,6 +6,7 @@
 &include "../../src/module/collect.xlls"
 &include "../../src/module/functions.xlls"
 &include "../../src/module/module.xlls"
+&include "../../src/catalogue/imports.xlls"
 &include "../../src/module/resolve.xlls"
 &include "../../src/module/type.xlls"
 &include "../../src/module/typedef.xlls"
@@ -230,8 +231,14 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	; Resolve only after all declaration and symbol growth.
 	&if !@module.collect(&~ctx) { &ret @context.finish(&~ctx, 3) }
 	~fn: ptr(%Function) = @module.find_function(&~ctx/module, &s"@forward")
-	; Preserve production errors for the negative fixtures.
-	&if !@module.resolve(&~ctx) { &ret @context.finish(&~ctx, 1) }
+	; Compiler signatures can depend on types supplied by imported headers.
+	&if icmp ne ptr ~ctx/imports/first, null {
+		; Discover providers before resolving the complete interface graph.
+		&if !@imports.resolve(&~ctx) { &ret @context.finish(&~ctx, 1) }
+	} &elif !@module.resolve(&~ctx) {
+		; Keep the isolated resolver and its diagnostics exercised by plain fixtures.
+		&ret @context.finish(&~ctx, 1)
+	}
 	; Arbitrary roots have no fixture-specific assumptions.
 	&if icmp eq i32 %argc, 2 { &ret @context.finish(&~ctx, 0) }
 	; Never inspect an absent prototype.
