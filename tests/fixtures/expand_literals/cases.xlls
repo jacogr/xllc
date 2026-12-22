@@ -1,0 +1,46 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; A later failure must discard the first initializer too.
+; template
+@ok = constant ptr &"ok"
+  ; body
+
+; case statement empty-character
+@bad = constant i64 ''
+
+; case statement two-characters
+@bad = constant i64 'ab'
+
+; case statement character-escape
+@bad = constant i64 '\GG'
+
+; case statement slice-escape
+@bad = constant i64 &s"\0G"
+
+; case statement short-escape
+@bad = constant i64 &"\F"
+
+; case statement missing-type
+@bad = constant i64 &sizeof
+
+; case statement unbounded-array
+@bad = constant i64 &sizeof([i8])
+
+; case statement void-type
+@bad = constant i64 &sizeof(void)
+
+; case statement variable-space
+@bad = constant i64 &sizeof(ptr addrspace(~n))
+
+; case statement pointer-value
+@bad = constant i64 &sizeof(ptr addrspace(1) null)
+
+; case statement numeric-type
+@bad = constant i64 &sizeof(42)
+
+; case statement binding-type
+@bad = constant i64 &sizeof(~n)
+
+; case statement scalable-record
+@bad = constant i64 &sizeof({ i8, <vscale x 2 x i32> })

@@ -1,0 +1,16 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# case	code	selection (- for code only)
+empty-character	invalid_character	-
+two-characters	invalid_character	-
+character-escape	invalid_character	-
+slice-escape	invalid_string_escape	-
+short-escape	invalid_string_escape	-
+missing-type	invalid_sizeof	-
+unbounded-array	unbounded_array	-
+void-type	unsized_type	-
+variable-space	unsized_type	-
+pointer-value	unsized_type	-
+numeric-type	unsized_type	-
+binding-type	unsized_type	-
+scalable-record	unsized_type	-
