@@ -1,0 +1,15 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; template
+&import "api.xlls" {}
+  ; body
+
+; case statement missing-export
+&export @missing as @name
+
+; case statement duplicate-global
+@counter = global i32 2
+
+; case statement duplicate-function
+define i32 @memory.allocate(i32 %x) { ret i32 %x }

@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import subprocess
 import sys
 
 from reproduction import compiler_root
@@ -42,6 +43,25 @@ def report(result, status):
 		if not re.fullmatch(r"[a-z][a-z0-9]*(?:_[a-z][a-z0-9]*)*", error["code"]) or not isinstance(error["data"], dict):
 			# Missing machine identifiers cannot be recovered from English text.
 			sys.exit(f"invalid diagnostic: {error}")
+	return doc
+
+
+def inspect_json(path, status=0):
+	"""Run without LLVM on PATH and check text parity for each primary error."""
+	args = [build / "xllc", "inspect"]
+	if path is not None:
+		# Omit the positional argument only for the usage case.
+		args.append(path)
+	env = {**os.environ, "PATH": str(build / "no-tools"), "LLVM_BIN": str(build / "no-tools")}
+	doc = report(subprocess.run([*args, "--json"], env=env, capture_output=True, timeout=15), status)
+	if status:
+		# Failed collection must never publish incomplete declarations.
+		text = subprocess.run(args, env=env, capture_output=True, timeout=15)
+		codes = re.findall(rb"error\[([a-z0-9_]+)\]", text.stderr)
+		if (text.returncode != status or text.stdout or set(doc) != {"success", "diagnostics"} or
+				codes != [item["code"].encode() for item in doc["diagnostics"]]):
+			# Unlocated errors use the same code in both renderers too.
+			sys.exit(f"diagnostic mismatch: {text}, {doc}")
 	return doc
 
 
