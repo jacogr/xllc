@@ -66,3 +66,31 @@ For each reviewed header and target, partition the inventory into **bound**, **d
 ## Finishing a batch
 
 Update maintained sources, the public catalogue reference and any relevant skip reasons together. Preserve previously supported declarations and names. Check a representative success and boundary case, confirm the shipped header can be imported and report which targets actually ran. Keep the tests proportional to the ABI risk. Reuse existing platform jobs and leave broader LLVM version coverage for its own rollout.
+
+## B0 pilot for string.h
+
+Run `make build` first, then `python3 tools/bindings-audit.py`. Use `--clang /path/to/clang` to select another host compiler. The development command writes the C address probes, emitted LLVM and deterministic JSON report in `build/bindings-audit/`. It also prints the report. No build or CI step runs the audit.
+
+The reviewed inventory is the 22 functions in ISO C11 §7.24. Optional Annex K, types, constants, macros and extensions are outside this pilot. Other visible functions can come from transitive includes and appear under `unreviewed`. The report lists other maintained headers separately. Only the reviewed functions contribute to the three coverage counts.
+
+The tool reads active declarations with `inspect`, retains guarded exports and skip reasons from the original source and compares `expand` output with Clang. Each C address reveals a physical symbol and a prototype. For ordinary pointer, i32 and i64 signatures the check compares the linker name, result and ordered parameter types. It leaves unsupported signatures unverified. It does not test linking, call behavior, variadic promotions, ABI attributes or layouts.
+
+A missing binding is backlog. A stale skip names no reviewed or visible function. A declaration with a skip is contradictory and stays out of the verified count. Stale skips, contradictions, mismatches and unverified bindings produce a nonzero exit. Try the following negative control after a baseline run.
+
+```sh
+cat >build/bindings-audit/example.xlls <<'EOF_PROBE'
+declare ptr @memcpy(ptr, ptr, i64)
+declare i32 @strlen(ptr)
+; @skip memmove — omitted for this demonstration
+; @skip old_name — removed from the header
+EOF_PROBE
+python3 tools/bindings-audit.py --binding build/bindings-audit/example.xlls
+```
+
+Expect exit 1. The report verifies `memcpy`, flags the i32 return of `strlen` against Clang's i64, retains the `memmove` reason, lists `strcmp` among 19 missing functions and flags `old_name` as stale. Run the default command again to restore the baseline report.
+
+| C9 baseline at `9bdaeeb` | Host evidence |
+|---|---|
+| Darwin arm64 | Apple Clang 21.0.0, macOS SDK 27.2, `arm64-apple-macosx27.0.0`, C11 with builtins disabled. Verified all three bindings (`memcpy`, `strcmp`, `strlen`), zero skips, 19 missing. |
+| Linux arm64, glibc | Awaiting a native run. |
+| Linux x86-64, glibc | Awaiting a native run. |
