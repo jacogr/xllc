@@ -1,0 +1,19 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# case	code	selection (- for stderr only)
+missing-arg	wrong_arity	-
+excess-before-lookup	wrong_arity	-
+ref-storage	invalid_reference_argument	-
+ref-pointer	invalid_reference_argument	-
+ref-literal	invalid_reference_argument	-
+wrong-type	argument_type_mismatch	-
+variadic	ineligible_call	-
+convention	ineligible_call	-
+attribute	ineligible_call	-
+unknown	unknown_function	-
+void-nested	void_value	-
+void-result	void_value	-
+void-return	void_value	-
+missing-return	missing_return_value	-
+wrong-return	return_type_mismatch	-
+missing-element	missing_list_element	-

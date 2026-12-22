@@ -52,7 +52,7 @@ def cases(group, folder):
 	return sources, expected
 
 
-def rejections(group, driver, bad, report=None):
+def rejections(group, driver, bad, report=None, *, timeout=15):
 	"""Check stderr and optional report, yielding each result for group-specific checks."""
 	folder = Path("tests/fixtures") / group.removeprefix("native_")
 	sources, expected = cases(group, folder)
@@ -69,7 +69,7 @@ def rejections(group, driver, bad, report=None):
 			# A stderr-only group cannot verify a machine source range.
 			sys.exit(f"{context}, selection requires a report")
 		try:
-			result = subprocess.run(command, capture_output=True, timeout=15)
+			result = subprocess.run(command, capture_output=True, timeout=timeout)
 		except subprocess.TimeoutExpired as exc:
 			# Identify the input that stalled expansion.
 			sys.exit(f"{context}, got timeout: {exc}")
@@ -108,8 +108,8 @@ def rejections(group, driver, bad, report=None):
 		yield name, context, result, error
 
 
-def check_rejections(group, driver, source):
+def check_rejections(group, driver, source, *, timeout=15):
 	"""Run every case when the group needs no additional checks."""
-	for _ in rejections(group, driver, source):
+	for _ in rejections(group, driver, source, timeout=timeout):
 		# The iterator validates each diagnostic before yielding it.
 		pass
