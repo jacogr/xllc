@@ -457,7 +457,8 @@ def check_binding_annotations(functions):
 	"""Preserve source contracts that have identical opaque pointer ABIs."""
 	# Slot zero denotes the result. Test both sides of the access contract
 	# without imposing a particular spelling on unrelated pointer arguments.
-	protected = {"memchr": (0, 1), "memcmp": (1, 2), "memmove": (2,), "wctype": (1,), "wctrans": (1,)}
+	protected = {"memchr": (0, 1), "memcmp": (1, 2), "memmove": (2,), "strerror": (0,),
+		"wctype": (1,), "wctrans": (1,)}
 	if sys.platform == "linux":
 		# glibc lends a read-only transformation descriptor, erased to ptr in LLVM.
 		protected["wctrans"] = (0, 1)

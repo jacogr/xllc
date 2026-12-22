@@ -3,7 +3,7 @@
 
 &import <ctype.h> { @isalpha, @tolower, @toupper }
 &import <wctype.h> { &WEOF, @towlower, @wctype, @iswctype, @wctrans, @towctrans }
-&import <string.h> { @memmove, @memchr }
+&import <string.h> { @memmove, @memchr, @strerror, @strcspn }
 &import <stdio.h> { @sscanf, @printf }
 &import <errno.h> { @errno_location }
 
@@ -24,6 +24,8 @@ define i32 @main() {
 	&if icmp ne i32 &(@towctrans(%lower, %upper)), 'A' { &ret 9 }
 	; Keep the full sentinel across the wide call.
 	&if icmp ne i32 &(@towlower(&WEOF)), -1 { &ret 10 }
+	; Pass the borrowed message directly to a reader without assuming its text.
+	@strcspn(@strerror(0), &"\0A")
 	~digits: [4 x i8] = zeroinitializer
 	~digits[0] = '4'
 	~digits[1] = '2'
