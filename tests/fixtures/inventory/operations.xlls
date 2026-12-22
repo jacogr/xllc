@@ -1,0 +1,29 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import "../../../src/lib/slice.xlls" { %Slice }
+
+%Bytes = &alias %Slice(i8)
+
+; Resolve the same generic operation for record and byte views.
+&generic T
+define i1 @slice.empty(%Slice(T) %items) {
+	&ret icmp eq i64 %items/len, 0
+}
+
+; This probe accepts only byte views despite their shared LLVM header.
+define i1 @slice.has_zero(%Slice(i8) %bytes) {
+	~i: i64 = 0
+	; Empty slices need no addressable first element.
+	&while icmp ult i64 ~i, %bytes/len {
+		; A zero inside the payload counts independently of the trailing sentinel.
+		&if icmp eq i8 %bytes/data[~i], 0 { &ret true }
+		~i = add i64 ~i, 1
+	}
+	&ret false
+}
+
+; Return an alias so the caller must infer its canonical receiver.
+define %Bytes @bytes(%Slice(i8) %value) {
+	&ret %value
+}

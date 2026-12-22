@@ -8554,6 +8554,24 @@ def native_check():
 			sys.exit(f"native_check: wrong verifier report: {error}")
 
 
+def check_embedded_program(root, inputs):
+	"""Require identical ordered Make records and execution in both stages."""
+	output = root.parent / "output.bc"
+	deps = root.parent / "output.d"
+	expected = runpy.run_path(bootstrap)["make_rule"](str(output), list(map(str, inputs)))
+	for tool in (bootstrap, build / "xllc"):
+		# Use the same target so even ordering and duplicate dependencies are observable.
+		subprocess.run([tool, "build", root, "-o", output, "--depfile", deps], check=True, timeout=15)
+		if deps.read_bytes() != expected:
+			# Include the actual depfile to distinguish omitted assets from reordered paths.
+			sys.exit(f"{root}: wrong dependencies from {tool}: {deps.read_bytes()!r}")
+		if subprocess.run([llvm / "lli", output], timeout=15).returncode != 42:
+			# The fixture checks its payload through the assembled aggregate.
+			sys.exit(f"{root}: incorrect embedded bytes from {tool}")
+		output.unlink()
+		deps.unlink()
+
+
 def bootstrap_embed():
 	"""Assemble nested slice constants and compare both stages' dependency records."""
 	fixtures = Path("tests/fixtures/bootstrap/embed")
@@ -8570,20 +8588,7 @@ def bootstrap_embed():
 		empty = nested / "empty"
 		binary.write_bytes(b'\x00\xff"\\')
 		empty.write_bytes(b"")
-		output = base / "output.bc"
-		deps = base / "output.d"
-		expected = driver["make_rule"](str(output), [str(path) for path in (root, data, binary, empty)])
-		for tool in (bootstrap, build / "xllc"):
-			# Use the same target so even ordering and duplicate dependencies are observable.
-			subprocess.run([tool, "build", root, "-o", output, "--depfile", deps], check=True, timeout=15)
-			if deps.read_bytes() != expected:
-				# Only the included file's real relative requests may enter the depfile.
-				sys.exit(f"bootstrap_embed: wrong dependencies from {tool}: {deps.read_bytes()!r}")
-			if subprocess.run([llvm / "lli", output], timeout=15).returncode != 42:
-				# Check the payload and terminator through the assembled aggregate.
-				sys.exit(f"bootstrap_embed: incorrect embedded bytes from {tool}")
-			output.unlink()
-			deps.unlink()
+		check_embedded_program(root, [root, data, binary, empty])
 		ir = driver["expand"](driver["read_module"](root))
 		if b"call %Span (i8) @empty" not in ir or b'; &embed "missing" and &type(%Missing)' not in ir:
 			# Raw function types and commented markers must survive unchanged.
@@ -8598,6 +8603,57 @@ def bootstrap_embed():
 		else:
 			# Erasing the application too early would accept this input.
 			sys.exit("bootstrap_embed: accepted an open type")
+
+
+def native_slice_inventory():
+	"""Check a static, borrowed inventory and canonical operations on two element types."""
+	driver = build / "xllc"
+	with tempfile.TemporaryDirectory(dir=build, prefix="inventory-") as folder:
+		# Preserve the fixture's depth so it uses the real shared library files.
+		base = Path(folder).resolve() / "inventory"
+		shutil.copytree("tests/fixtures/inventory", base)
+		root = base / "main.xlls"
+		(base / "empty").write_bytes(b"")
+		(base / "binary").write_bytes(b"\xff\x00*")
+		library = Path("src/lib").resolve()
+		inputs = [root, base / "table.xlls", library / "slice.xlls", library / "str.xlls",
+			base / "empty", base / "binary", base / "operations.xlls"]
+		check_embedded_program(root, inputs)
+
+		def symbol(name):
+			"""Inspect in the consumer so explicit import visibility participates."""
+			return json.loads(subprocess.check_output([driver, "inspect", root, "--symbol", name, "--json"],
+				timeout=15))["symbol"]
+
+		for alias, canonical, names in (
+			("%Bindings", "%Slice(%Binding)", {"@slice.empty"}),
+			("%Bytes", "%Slice(i8)", {"@slice.empty", "@slice.has_zero"}),
+		):
+			# An identical LLVM representation cannot widen the byte operation to records.
+			item = symbol(alias)
+			eligible = {op["name"] for op in item["operations"] if op["eligible"] and op["reason"] == "selective"}
+			if item["canonical"] != canonical or eligible != names:
+				# An alias must retain its element type and the canonical operation prefix.
+				sys.exit(f"native_slice_inventory: unexpected receiver lookup for {alias}: {item}")
+		calls = [(call["kind"], call["target"]["name"]) for call in symbol("@main")["calls"]
+			if call["target"]["name"].startswith("@slice.")]
+		if calls != [("receiver", "@slice.has_zero"), ("direct", "@slice.has_zero"),
+				("receiver", "@slice.has_zero"), ("receiver", "@slice.empty")]:
+			# Check actual selection for a direct call, a literal binding and an inferred result.
+			sys.exit(f"native_slice_inventory: unexpected calls: {calls}")
+
+		source = root.read_text()
+		for before, after, code, site in (
+			("%items.empty()", "%items.has_zero()", "argument_type_mismatch", "%items"),
+			("@slice.empty, @slice.has_zero", "@slice.empty", "missing_import", "has_zero"),
+		):
+			# Native validation owns compatibility and import visibility for invalid inputs.
+			root.write_text(source.replace(before, after))
+			result = subprocess.run([driver, "check", root, "--json"], capture_output=True, timeout=15)
+			error, = report(result, 1)["diagnostics"]
+			if error["code"] != code or selected(root.read_bytes(), error["location"]) != site:
+				# Diagnose the offending receiver or the omitted operation at its use.
+				sys.exit(f"native_slice_inventory: wrong rejection for {after}: {error}")
 
 
 def native_embed():
@@ -11163,7 +11219,7 @@ def main():
 		generic_reserve, bootstrap_fallible, bootstrap_defer, generic_locals, generic_receivers, generic_storage, erased_errors, generic_collections,
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
-			constants, constants_errors, native_cli, native_c_bindings, native_installed_bindings, native_package, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_standalone, native_check, native_depfile, bootstrap_embed, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
+			constants, constants_errors, native_cli, native_c_bindings, native_installed_bindings, native_package, native_catalogue, native_imports, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_standalone, native_check, native_depfile, bootstrap_embed, native_slice_inventory, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_bitrows, native_index, native_edges, native_include, native_module,
 			native_types, native_functions, native_candidates, native_visibility, native_managed_visibility, native_managed_access, native_operand_access, native_selective, native_mixed, native_mixed_headers, native_external_views, native_physical, native_resolve, native_inspect, native_inspect_usage, native_inspect_symbol, native_inspect_refs, native_inspect_type_refs, native_inspect_literal_refs, native_inspect_json, native_expand,
 			native_expand_module, native_record_order, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_defer, native_conditional_defer, native_owned_bindings, native_owner_contracts, native_owner_moves, native_owner_parameters, native_owner_slots, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_witness_access, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
