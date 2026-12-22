@@ -5107,16 +5107,7 @@ def native_expand_bindings():
 			sys.exit(f"native_expand_bindings: SSA name collision: {result}")
 		subprocess.run([llvm / "llvm-as", "-o", output], input=result.stdout, check=True)
 
-	for signature, body, code in (
-		(b'i32 ~x, &ref i32 ~x', b'', b'duplicate_binding'),
-		(b'i32 %p', b'%x = %p/left', b'invalid_field_base'),
-		(b'', b'%x = %unknown/left', b'unknown_ssa_type'),
-		(b'', b'%x: %Missing = freeze i32 0', b'unknown_named_type')):
-		# Distinguish invalid binding modes and unavailable structural information.
-		result = expand(b'define void @bad(' + signature + b') {\n' + body + b'\nret void\n}')
-		if result.returncode != 1 or result.stdout or b"error[" + code + b"]" not in result.stderr:
-			# A crash or unrelated parser error cannot satisfy a rejection case.
-			sys.exit(f"native_expand_bindings: expected {code!r}: {result}")
+	check_rejections("native_expand_bindings", build / "xllc", source)
 
 	for alternate in (b"ret i32 0", b"br label %join"):
 		# Changing only the other arm determines whether the annotated value dominates.
@@ -5617,24 +5608,7 @@ def native_expand_fields():
 		sys.exit(f"native_expand_fields: unstable string list: {scratch}")
 
 	source = build / "fields-negative.xlls"
-	for body, code in (
-		(b"ret i32 ~obj/next/value", b"missing_dereference"),
-		(b"ret i32 ~obj/next[]/absent", b"unknown_field"),
-		(b"~obj/deep = %other", b"storage_type_mismatch"),
-		(b"%bad: ptr(ptr(i8)) = &addr(~obj/next)", b"storage_type_mismatch"),
-		(b"&ref ~bad: i32 = ~obj/next", b"storage_type_mismatch"),
-		(b"&ref ~bad: i32 = 1", b"invalid_reference_address"),
-		(b"&ref ~bad: i32", b"missing_reference_address"),
-		(b"&ref ~bad: i32 = &addr(~bad)", b"unknown_binding"),
-		(b"&ref ~obj: i32 = &addr(~obj/value)", b"duplicate_binding"),
-		(b"&ref ~x: i32 = &addr(~obj/value)\n br label %exit", b"unknown_branch_target")):
-		# A failing path must discard all intermediate pointer loads and GEPs.
-		source.write_bytes(b"%N = &type { value: i32, next: ptr(%N), deep: ptr(ptr(i32)) }\n"
-			b"define i32 @bad(&ref %N ~obj, ptr(ptr(i8)) %other) {\n " + body + b"\n}\n")
-		result = subprocess.run([driver, "expand", source], capture_output=True, timeout=10)
-		if result.returncode != 1 or result.stdout or b"error[" + code + b"]" not in result.stderr:
-			# Check the failed rule independently from its human wording.
-			sys.exit(f"native_expand_fields: expected {code!r} for {body!r}: {result}")
+	check_rejections("native_expand_fields", driver, source, timeout=10)
 
 
 def check_borrowing(driver):
@@ -5739,36 +5713,22 @@ def native_expand_calls():
 	header = (b"define i32 @take(&ref i32 ~n) { &ret ~n }\n"
 		b"declare void @sink()\ndeclare i32 @id(i32)\ndeclare i32 @var(i32, ...)\n"
 		b"declare fastcc i32 @fast(i32)\ndeclare i32 @attr(i32 noundef)\n")
-	for body, code in (
-		(b"@take()", b"wrong_arity"),
-		(b"@take(~missing, 1)", b"wrong_arity"),
-		(b"@take(%wrong[])", b"invalid_reference_argument"),
-		(b"@take(%wrong)", b"invalid_reference_argument"),
-		(b"@take(1)", b"invalid_reference_argument"),
-		(b"@id(%wrong)", b"argument_type_mismatch"),
-		(b"@var(1)", b"ineligible_call"),
-		(b"@fast(1)", b"ineligible_call"),
-		(b"@attr(1)", b"ineligible_call"),
-		(b"@unknown()", b"unknown_function"),
-		(b"@id(@sink())", b"void_value"),
-		(b"%x = @sink()", b"void_value"),
-		(b"&ret @sink()", b"void_value"),
-		(b"&ret", b"missing_return_value"),
-		(b"&ret %wrong", b"return_type_mismatch"),
-		(b"&ret @id(,)", b"missing_list_element"),
-		(b"&ret " + b"@id(" * 80 + b"0" + b")" * 80, b"expression_depth")):
-		# The failed function and its successfully expanded predecessor must stay private.
-		source.write_bytes(header + b"define i32 @bad(i32 ~n, ptr(i8) %wrong) {\n " + body + b"\n}\n")
-		result = subprocess.run([driver, "expand", source], capture_output=True, timeout=10)
-		if result.returncode != 1 or result.stdout or b"error[" + code + b"]" not in result.stderr:
-			# Ensure each failure identifies the intended call rule.
-			sys.exit(f"native_expand_calls: expected {code!r} for {body!r}: {result}")
-		if body == b"@take(%wrong[])" and (b":8:8: error[" not in result.stderr or b":1:18: note:" not in result.stderr):
+	for name, context, result, _ in rejections("native_expand_calls", driver, source, timeout=10):
+		if name == "ref-storage" and (b":8:8: error[" not in result.stderr or b":1:18: note:" not in result.stderr):
 			# Point to the mismatched storage argument and the original parameter.
-			sys.exit(f"native_expand_calls: wrong reference locations: {result}")
-		if body == b"@take()" and (b":8:2: error[" not in result.stderr or b":1:17: note:" not in result.stderr):
+			sys.exit(f"{context}, wrong reference locations: {result.stderr!r}")
+		if name == "missing-arg" and (b":8:2: error[" not in result.stderr or b":1:17: note:" not in result.stderr):
 			# A missing operand has no source span, so cite the complete call and parameter list.
-			sys.exit(f"native_expand_calls: wrong arity locations: {result}")
+			sys.exit(f"{context}, wrong arity locations: {result.stderr!r}")
+
+	# Exercise the generated nesting limit without a long literal fixture.
+	(body, code) = (b'&ret ' + b'@id(' * 80 + b'0' + b')' * 80, b'expression_depth')
+	# The failed function and its successfully expanded predecessor must stay private.
+	source.write_bytes(header + b"define i32 @bad(i32 ~n, ptr(i8) %wrong) {\n " + body + b"\n}\n")
+	result = subprocess.run([driver, "expand", source], capture_output=True, timeout=10)
+	if result.returncode != 1 or result.stdout or b"error[" + code + b"]" not in result.stderr:
+		# Ensure each failure identifies the intended call rule.
+		sys.exit(f"native_expand_calls: expected {code!r} for {body!r}: {result}")
 
 
 def native_expand_conditionals():

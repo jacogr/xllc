@@ -1,0 +1,7 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# case	code	selection (- for stderr only)
+duplicate-param	duplicate_binding	-
+scalar-field	invalid_field_base	-
+unknown-root	unknown_ssa_type	-
+unknown-type	unknown_named_type	-

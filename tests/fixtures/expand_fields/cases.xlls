@@ -1,0 +1,39 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; template
+%N = &type { value: i32, next: ptr(%N), deep: ptr(ptr(i32)) }
+define i32 @bad(&ref %N ~obj, ptr(ptr(i8)) %other) {
+  ; body
+}
+
+; case statement missing-deref
+ ret i32 ~obj/next/value
+
+; case statement unknown-field
+ ret i32 ~obj/next[]/absent
+
+; case statement deep-assignment
+ ~obj/deep = %other
+
+; case statement address-type
+ %bad: ptr(ptr(i8)) = &addr(~obj/next)
+
+; case statement ref-type
+ &ref ~bad: i32 = ~obj/next
+
+; case statement ref-literal
+ &ref ~bad: i32 = 1
+
+; case statement ref-missing
+ &ref ~bad: i32
+
+; case statement ref-self
+ &ref ~bad: i32 = &addr(~bad)
+
+; case statement ref-duplicate
+ &ref ~obj: i32 = &addr(~obj/value)
+
+; case statement branch-target
+ &ref ~x: i32 = &addr(~obj/value)
+ br label %exit
