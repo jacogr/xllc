@@ -453,7 +453,7 @@ def check_binding_abi(abi, clang, reviewed, expanded):
 				sys.exit(f"native_c_bindings: {key} {name} expected {target} {expected.get(target)}, got {physical} {actual.get(physical)}")
 
 
-def check_binding_annotations(functions):
+def check_binding_annotations(abi, functions):
 	"""Preserve source contracts that have identical opaque pointer ABIs."""
 	# Slot zero denotes the result. Test both sides of the access contract
 	# without imposing a particular spelling on unrelated pointer arguments.
@@ -472,7 +472,7 @@ def check_binding_annotations(functions):
 		# The second string is read-only. Only strxfrm returns a length instead of an alias.
 		protected[name] = (2,)
 		writable[name] = (1,) if name == "strxfrm" else (0, 1)
-	for name in ("strtol", "strtoll"):
+	for name in abi["STDLIB_END_POINTERS"]:
 		# The writable end slot receives a protected alias into the input.
 		protected[name] = (1,)
 		writable[name] = (2,)
@@ -633,7 +633,7 @@ def native_c_bindings():
 				sys.exit(f"native_c_bindings: wrong host declarations {actual.items() ^ origins.items()}")
 			expanded = subprocess.check_output([driver, "expand", all_headers], env=env, timeout=30).decode()
 			check_binding_abi(abi, clang, reviewed, expanded)
-			check_binding_annotations({item["name"][1:]: item for item in doc["declarations"] if item["kind"] == "function"})
+			check_binding_annotations(abi, {item["name"][1:]: item for item in doc["declarations"] if item["kind"] == "function"})
 			bad = work / "protected-match.xlls"
 			bad.write_text('&import <string.h> { @memchr, @memset }\n'
 				'define void @bad(ptr(&const) %p) {\n %hit = @memchr(%p, 0, 1)\n @memset(%hit, 1, 1)\n &ret\n}\n')

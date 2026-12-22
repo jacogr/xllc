@@ -21,10 +21,13 @@ WIDE_CHARACTERS = """iswalnum iswalpha iswblank iswcntrl iswdigit iswgraph iswlo
 # Keep the S6 comparator sample separate from shipped conversions.
 CALLBACKS = ["qsort", "bsearch"]
 
+# These integer conversions can store a borrowed pointer into the input.
+STDLIB_END_POINTERS = ["strtol", "strtoll", "strtoul", "strtoull"]
+
 # Protect the shipped subset independently of the files under review. Other
 # reviewed names can be added without changing the runner or its tests.
 REQUIRED = {
-	"stdlib.h": ["atoi", "atol", "atoll", "strtol", "strtoll"],
+	"stdlib.h": ["atoi", "atol", "atoll"] + STDLIB_END_POINTERS,
 	"ctype.h": CHARACTERS,
 	"wctype.h": WIDE_CHARACTERS,
 	"string.h": """memchr memcmp memcpy memmove memset strcat strchr strcmp strcoll strcpy strcspn

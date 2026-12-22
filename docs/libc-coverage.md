@@ -107,7 +107,11 @@ Clang 22 C11 address and prototype probes matched the public names `strtol` and 
 
 The [end slot](bindings.md#installed-libc-bindings) is writable but the stored pointer borrows protected bytes. The source checks cover both levels because LLVM erases their access. The suggestion tool withholds the C `char **` draft even on SDKs without explicit `restrict`. The shared consumer passes a signed prefix with trailing text and forwards the suffix to a read-only parameter.
 
-Unsigned results, `inttypes.h`, alignment requirements and floating-point ABIs remain separate reviews. The comparator fixtures remain outside B2.
+### Unsigned conversions with end pointers
+
+Clang 22 C11 prototype checks distinguished `unsigned long` for `strtoul` from `unsigned long long` for `strtoull`. Native Darwin arm64 (SDK 27.2), cross-target Linux arm64 (glibc 2.36) and cross-target Linux x86-64 (glibc 2.36) each preserved both public names and lowered both signatures to `i64(ptr, ptr, i32)`. The ABI alone cannot distinguish signedness. A native Darwin XLLC consumer parsed 2⁶³ with both functions and confirmed that each result exceeded the largest signed 64-bit value using unsigned comparison.
+
+The four `stdlib.h` integer conversions with end pointers share the same access checks and draft review rule. `inttypes.h`, alignment requirements and floating-point ABIs remain separate reviews. The comparator fixtures remain outside B2.
 
 ## B3 narrow characters
 
