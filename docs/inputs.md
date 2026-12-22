@@ -9,6 +9,8 @@ OS guards, input ownership, command reports and both build depfile writers are i
 
 ## Host guards
 
+The [planned block form](bindings-plan.md#guard-selection-and-bootstrap) extends the inline syntax below.
+
 [F0](https://github.com/jacogr/xllc/issues/225) replaces the [V1 host selection](architecture.md#v1-host-selection) with a single `src/xllc.xlls` root. Put these lines before the common includes.
 
 ```llvm

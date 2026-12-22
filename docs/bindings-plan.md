@@ -1,0 +1,120 @@
+<!--
+Copyright (c) 2026 xllc contributors
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
+
+# Embedded bindings and compiler adoption
+
+This is the delivery plan for [the bindings track](https://github.com/jacogr/xllc/issues/435). The [installed catalogue reference](bindings.md) describes the current disk provider. The goal is to move just the executable, import a header and build. LLVM and the target libraries remain external prerequisites.
+
+## Delivery
+
+| Step | Requires | Deliverable |
+|---|---|---|
+| [C8](https://github.com/jacogr/xllc/issues/436) | Independent | Support module-level OS guard blocks in both stages |
+| [C9](https://github.com/jacogr/xllc/issues/437) | C8 | Consolidate shipped .xlls headers and cover compiler libc and POSIX needs |
+| [C10a](https://github.com/jacogr/xllc/issues/438) | C8 | Bootstrap explicit header imports and provider aliases |
+| [C10b](https://github.com/jacogr/xllc/issues/439) | Independent | Bootstrap slice embedding and marked aggregate types |
+| [C11a](https://github.com/jacogr/xllc/issues/433) | C10b | Prove the static slice inventory and canonical receiver lookup |
+| [C11b](https://github.com/jacogr/xllc/issues/440) | C9, C11a | Generate a deterministic host-specific inventory |
+| [C12](https://github.com/jacogr/xllc/issues/441) | C11b | Load embedded bindings lazily and preserve explicit overrides |
+| [C13](https://github.com/jacogr/xllc/issues/442) | C12, C10a | Build the compiler through its own selective header imports |
+| [C14](https://github.com/jacogr/xllc/issues/443) | C13 | Ship and test a standalone executable |
+| [C15](https://github.com/jacogr/xllc/issues/444) | C12 | Expose catalogue inventory and exact source through inspect |
+
+Keep each intermediate checkout buildable from source. C8 and C10b can start together. C9 and C10a can use independent fixtures once guards land. C11a proves the representation with a small constant table before C11b generates it. C15 can proceed alongside compiler adoption.
+
+## One maintained file per header
+
+Map the relative path under `bindings/` to a header key by replacing the final `.xlls` with `.h`. For example, `bindings/sys/wait.xlls` supplies `<sys/wait.h>`. Reject absolute paths, empty components, traversal, invalid keys and collisions. Derive discovery, staging and inventory from the same rule. Avoid a second list of headers.
+
+Each shipped file stands alone. Keep physical declarations, named types, aliases, enums, usable constants and export mappings together. No includes, imports, embedded assets or helper bodies inside shipped bindings. User catalogues retain their existing module semantics.
+
+```llvm
+&cfg(os = "darwin") {
+  declare ptr(i32) @__error()
+  &export @__error as @errno_location
+}
+&cfg(os = "linux") {
+  declare ptr(i32) @__errno_location()
+  &export @__errno_location as @errno_location
+}
+```
+
+The same pattern exposes glibc's `@__isoc99_sscanf` as `@sscanf`. Darwin already uses that public spelling. Preserve the native variadic signature. An export changes only the name used for lookup.
+
+```llvm
+&import <errno.h> { @errno_location, &EINTR }
+
+define i1 @interrupted() {
+  %slot = @errno_location()
+  &ret icmp eq i32 %slot[], &EINTR
+}
+```
+
+The binding provides the host accessor and the verified constant. The library decides when to read the thread's current error. Keep wait-status decoding and other computations in ordinary library code. Never represent errno as a shared integer global.
+
+### Coverage review
+
+Inventory every declaration already maintained, including `src/lib/libc.xlls`, platform files and disk bindings. Check physical names, signatures, layouts, constants and host availability against each supported ABI. Preserve the existing surface and cover the compiler's dependencies first. Record unsupported entries beside the relevant declarations.
+
+```llvm
+; @skip assert — depends on source location and build configuration
+; @skip WIFEXITED — wait-status decoding lives in the platform library
+```
+
+Use one comment per omission with a concrete reason or replacement. Group host-specific omissions under their guard. Collect the active list before stripping comments so maintainers can review it by header and host. Keep deliberate exclusions separate from unimplemented declarations and unreviewed headers. No coverage percentage without a defined inventory. No compiler syntax for skips.
+
+## Guard selection and bootstrap
+
+Both stages retain the [inline guarded include](inputs.md#host-guards). A module-level OS block contains complete statements in the enclosing scope. Balance nested delimiters while respecting comments, quoted identifiers and literals. Bound nesting. Re-enter the selected body using its original source ID and absolute range, including for diagnostics after a nested block.
+
+Check structural balance even in inactive text. Skip semantic processing there, including nested predicates, symbol registration, path resolution, visited sets, input edges and dependencies. Select before opening includes, imports or embeds. Keep the two OS values and omit function-local guards, architecture selectors and else branches.
+
+Python resolves explicit brace imports against the checkout. Collect active export mappings before translating uses. Rewrite selected tokens only in the importing file, including forward references, native calls, globals and function addresses. Leave strings, comments, longer names and sibling sources intact. Reuse include-once processing. Full namespace lookup, visibility validation and declaration activation stay native.
+
+Extend Python's existing terminated embed support with default and explicit slice forms through byte literal lowering. Handle marked closed types in aggregate initializers. Preserve bare LLVM function type syntax. Verify both stages with nested aggregates, empty assets, embedded zero bytes and dependency tracking.
+
+## Static inventory
+
+```llvm
+&generic T
+%Slice = &type { data: ptr(T), len: i64 }
+%Binding = &type { key: %Str, source: %Str }
+%Bindings = &alias %Slice(%Binding)
+```
+
+A slice borrows its elements. Copying the header leaves their lifetime unchanged. Use canonical `@slice.*` receiver lookup and a concrete first parameter for byte-specific operations. Keep the existing named `%Str` through the pilot. Review conversion to `%Str = &alias %Slice(i8)` against explicit LLVM positions, literals, imports, direct and inferred receiver calls and inspection before adopting it. No receiver registration or second string implementation.
+
+Make runs a Python standard-library tool before bootstrap. Enumerate keys in stable order, reuse guard selection for the build host and write compacted files under `build/bindings/`. Remove comments, blank lines and horizontal margins outside literals. Preserve internal spacing, token boundaries, escapes and statement boundaries. Retain notices in maintained files and licenses in distributions.
+
+For an inventory containing just one header, `build/bindings.xlls` would contain these two globals.
+
+```llvm
+@bindings.entries = private constant [1 x %Binding] [
+  %Binding { %Str &s"stdlib.h", %Str &embed "bindings/stdlib.xlls" }
+]
+@bindings.inventory = private constant &type(%Bindings) { ptr @bindings.entries, i64 1 }
+```
+
+Include the generated file in the compiler. Read the immutable view with `%items: %Bindings = load %Slice, ptr @bindings.inventory`. There is no runtime registration or directory embed operation. Test changes to host, tool, contents and file membership including renames and deletions. Retire stale outputs, preserve unchanged timestamps and verify a clean build and an incremental no-op.
+
+## Native provider and inspection
+
+With no override, look up the key in the static table. A linear search suffices initially. Borrow the bytes, create a source only on demand and cache it across importers. Explicit selection activates the named external declarations even when unused. Namespace imports activate resolved uses. Preserve existing duplicate and ABI checks.
+
+Use stable names such as `builtin/stdio.xlls` and ranges into the exact compacted document. Record embedded provenance and compiler version in reports. Only real disk inputs belong in consumer depfiles. The compiler build itself depends on the generated assets and their maintained inputs.
+
+An absolute `XLLC_BINDINGS_DIR` replaces the whole provider. Keep errors for empty or relative overrides and missing files. Never silently fall back. Distinguish an unknown header from an unknown export. Quoted paths continue to resolve relative to their importer.
+
+Plan `inspect --bindings` for ordered keys, provider, byte lengths and origins, with optional header selection and JSON output. Use `inspect --bindings stdio.h --source` to retrieve the exact bytes behind diagnostics. Listing the inventory should require no catalogue parsing. Update agent guidance when these commands ship.
+
+## Adoption and distribution review
+
+1. Migrate compiler callers in small groups with explicit brace imports. Consolidate errno handling and remove duplicate declarations, scanner fixtures and the old libc umbrella once unused.
+2. Build the intermediate compiler from maintained sources with Python. Use the intermediate with an explicit checkout override to build the final compiler. Rebuild through the embedded default. Compare equivalent declarations and runtime behavior, check disk dependencies separately and verify the native fixpoint without a previous executable.
+3. Review both hosts before removing the installed bindings tree. Preserve staged install paths and license files. Exercise a lone relocated executable outside the checkout with and without overrides on Darwin arm64 and Linux arm64 and x86-64. Keep nightly publication separate.
+
+## Later module work
+
+[Declaration-only imports](https://github.com/jacogr/xllc/issues/445) concern which interfaces cross a dependency edge. [Selective activation of definitions](https://github.com/jacogr/xllc/issues/446) concerns which bodies and transitive helpers reach LLVM. Neither blocks the rollout. Today even an empty import can bring in definitions. Keep executable helpers out of shipped headers so catalogue lookup can stay lazy without changing that rule.

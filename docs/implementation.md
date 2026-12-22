@@ -187,4 +187,4 @@ Keep combined fallible optionals, arbitrary call chaining, specialized code gene
 
 ## External declarations
 
-The [C track](native-plan.md#external-bindings) uses [file-local imports and declaration catalogues](bindings.md). Keep [embedded assets](inputs.md) separate. Catalogue packaging is an evaluation after self-hosting. The bootstrap continues using ordinary includes.
+The [C track](native-plan.md#external-bindings) uses [file-local imports and declaration catalogues](bindings.md). The [embedded bindings plan](bindings-plan.md) stages the transition from ordinary bootstrap includes to shared headers and a static inventory.
