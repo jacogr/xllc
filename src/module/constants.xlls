@@ -1,6 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&include "access.xlls"
 &include "../diagnostics/diagnostic.xlls"
 &include "../lib/buffer.xlls"
 &include "../lib/str.xlls"
@@ -214,6 +215,8 @@ define internal i1 @type.layout(&ref %FunctionEmitter ~work, &ref %Type ~typ, %S
 		&try @section.generated(&~work/body, &s" = add i64 0, ", %site)
 		&ret @section.generated(&~work/body, ~value, %site)
 	}
+	; Layout operands include both explicit queries and generic arguments.
+	&try @access.layout(~work/inputs/module, ~work/inputs/diagnostics, &~typ, %site)
 	; Validate the whole object once before emitting either component.
 	&if !@constant.fixed(&~work, &~typ) {
 		&ret @diagnostics.error(~work/inputs/diagnostics, %site, &s"unsized_type", &s"layout query requires a sized type", &s"provide a sized type or measure a pointer to it")
