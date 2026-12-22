@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 AUDIT = runpy.run_path(str(Path(__file__).resolve().parents[1] / "tools/bindings-audit.py"))
@@ -167,6 +168,53 @@ class TypeRecovery(unittest.TestCase):
 		self.assertEqual(param["inner"]["bits"], 8)
 
 
+	def test_assembly(self):
+		"""Verify a wrong pointer depth and a wrong return against real independent objects."""
+		rows = {
+			"strlen": dict(declaration="declare i64 @strlen(ptr(ptr(&const i8)))", category="annotation"),
+			"strcmp": dict(declaration="declare i64 @strcmp(ptr(&const i8), ptr(&const i8))", category="annotation"),
+			"memmove": dict(declaration="declare ptr @memmove(ptr, ptr(&const), i64)", category="missing"),
+		}
+		for name, row in rows.items():
+			# Feed the verifier altered declarations without changing Clang's evidence.
+			row.update(type=self.types[name], clang_symbol=self.addresses[name], reasons=[])
+		report = dict(host=self.profile, suggestions=rows, bound={}, missing=["memmove", "strchr"])
+		AUDIT["verify_suggestions"](report, CLANG, self.ir)
+		self.assertEqual(rows["strlen"]["verification"], "source mismatch")
+		self.assertEqual(rows["strlen"]["evidence"]["status"], "matched")
+		self.assertEqual(rows["strcmp"]["verification"], "mismatch")
+		self.assertEqual(rows["memmove"]["verification"], "verified")
+		self.assertEqual(report["verification"]["verified_missing"], 1)
+		self.assertEqual(report["verification"]["missing"], 2)
+		self.assertEqual(report["verification"]["verified_annotations"], 0)
+
+		with patch.dict(os.environ, PATH=""):
+			# Missing tools must invalidate prior successful object evidence.
+			self.assertIsNone(AUDIT["object_symbols"]("clang", [], "", "c", "reference"))
+
+	def test_abi(self):
+		"""Keep unsupported conventions, symbol redirects and missing evidence distinct."""
+		compare = AUDIT["compare_evidence"]
+		link = AUDIT["linker_name"]
+		symbol = "@scan"
+		names = {link(symbol)}
+		line = "declare i32 @scan(ptr, ...)"
+		for changed in ("declare i32 @scan(ptr)", "declare i32 @scan(i32, ...)",
+				"declare signext i32 @scan(ptr, ...)", "declare i32 @scan(ptr inreg, ...)"):
+			# ABI-significant differences must survive the simple attribute filter.
+			self.assertEqual(compare(line, changed, symbol, symbol, names, names)["status"], "mismatch")
+		for unknown in ("declare fastcc i32 @scan(ptr, ...)", "declare i32 @scan(ptr sret(i32), ...)",
+				line + " #0\nattributes #0 = { unknown }"):
+			# Never infer equality just because the two unsupported spellings agree.
+			self.assertEqual(compare(unknown, unknown, symbol, symbol, names, names)["status"], "unverified")
+		self.assertEqual(compare(line, line, symbol, symbol, None, names)["status"], "unverified")
+		self.assertEqual(compare(line, line, symbol, symbol, names, set())["status"], "unverified")
+		alias = "@__isoc99_sscanf"
+		redirect = compare(line.replace(symbol, alias), line, alias, symbol, {link(alias)}, names)
+		self.assertEqual(redirect["status"], "redirect")
+		self.assertEqual(redirect["clang_abi"], redirect["xllc_abi"])
+
+
 class Suggestions(unittest.TestCase):
 	"""Check the development CLI against the maintained pilot and temporary bindings."""
 
@@ -187,6 +235,21 @@ class Suggestions(unittest.TestCase):
 		self.assertEqual((AUDIT["WORK"] / "report.json").read_text(), default)
 		report = json.loads(evidence)
 		rows = report.pop("suggestions")
+		stats = report.pop("verification")
+		self.assertEqual(stats["missing"], 19)
+		self.assertEqual(stats["verified_missing"], sum(row["category"] == "missing" for row in rows.values()))
+		self.assertGreater(stats["verified_missing"], 0)
+		if sys.platform == "darwin":
+			# Darwin may select a distinct realpath entry point for the active SDK.
+			case = stats["platform_reviews"]["realpath"]
+			self.assertEqual(case["xllc_object"], "_realpath")
+			self.assertIn(case["status"], ("redirect", "matched"))
+		else:
+			# glibc selects a scanner according to its language and feature profile.
+			case = stats["platform_reviews"]["sscanf"]
+			self.assertEqual(case["xllc_object"], "__isoc99_sscanf")
+			self.assertTrue(case["clang_abi"]["variadic"])
+			self.assertIn(case["status"], ("redirect", "matched"))
 		self.assertEqual(report, json.loads(default))
 		self.assertEqual(report["counts"], dict(reviewed=22, missing=19, bound=3, skipped=0, verified=3))
 		self.assertEqual(set(rows), set(AUDIT["REVIEWED"]))
@@ -197,7 +260,8 @@ class Suggestions(unittest.TestCase):
 		self.assertEqual(rows["strlen"]["current"], "declare i64 @strlen(ptr)")
 		self.assertEqual(rows["strlen"]["category"], "annotation")
 		self.assertEqual(rows["strlen"]["predicted_signature"], rows["strlen"]["clang_signature"])
-		self.assertEqual(rows["strlen"]["verification"], "unverified")
+		self.assertEqual(rows["strlen"]["verification"], "verified")
+		self.assertEqual(rows["strchr"]["verification"], "unverified")
 		self.assertEqual(rows["memcpy"]["declaration"], "declare ptr @memcpy(ptr, ptr(&const), i64)")
 		self.assertEqual(rows["strchr"]["category"], "review")
 		self.assertNotIn("@strchr(", draft)

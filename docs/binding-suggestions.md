@@ -33,7 +33,7 @@ declare ptr @memmove(ptr, ptr(&const), i64)
 
 The JSON adds `suggestions` keyed by public name. Each row records the recursive C `type`, `clang_symbol`, `clang_signature`, `current` source, proposed `declaration`, `predicted_signature`, `verification`, `category` and `reasons`. The shared `host` gives the target and SDK or libc profile. Only `missing` and `annotation` rows appear as declarations in text. The other categories are `review`, `skipped` and `unchanged`. A review row can retain a partial spelling, including a plain pointer for a callback whose signature is retained in the tree. Preserve available nullability evidence during review.
 
-All proposals remain **unverified** until independent assembly and platform checks. The `counts.verified` field and exit status still refer to the original binding audit. A successful command leaves ownership, buffer relationships, access restrictions, aliases and lifetime decisions to the reviewer. For example, `strchr` may return a writable alias into protected input, and some profiles expose `restrict` on `memcpy`. Review the selected headers before adopting a declaration.
+Only proposals that pass the source, ABI and object checks below appear as declarations. The `counts.verified` field and exit status still refer to the original binding audit. A successful command leaves ownership, buffer relationships, access restrictions, aliases and lifetime decisions to the reviewer. For example, `strchr` may return a writable alias into protected input, and some profiles expose `restrict` on `memcpy`. Review the selected headers before adopting a declaration.
 
 ## Recover source types
 
@@ -59,10 +59,11 @@ Consult a small reviewed mapping of public C names to [opaque handles](opaque-ha
 
 ## Check the result independently
 
-1. Retain the C source interface alongside the emitted LLVM signature. Generate references and, when needed, actual calls with the same SDK, language mode, feature macros and architecture. Capture physical linker spellings from the object file.
-2. Expand and assemble the temporary XLLC proposal. Compare lowered types, calling convention, variadic tails and ABI-sensitive attributes. Use the existing inspection output to check annotations separately. Both `ptr(i8)` and `ptr(ptr(i8))` lower to `ptr`.
-3. Review physical redirects before proposing a guarded declaration and `&export`. Darwin's SDK selected `_realpath$DARWIN_EXTSN` in the pilot while the compiler referenced `_realpath`. Matching samples cannot prove semantic equivalence. Check glibc's `sscanf` against the configured C profile, including version-specific redirects.
-4. Keep ownership, lifetime, cleanup, buffer relationships and writable aliases for human review. For example, `strdup` and `getenv` can have the same pointer shape with different cleanup rules. Flag results or output pointers that can refer back into protected input, such as `strchr` and `strtol`. No automatic `&own`, `&take`, `&ref` or destructor inference.
+The suggestion commands require the local compiler, a host Clang with LLVM IR support and `nm`. The tool writes eligible declarations unchanged to `build/bindings-audit/candidates.xlls`. It inspects their source types, expands them, appends address references to the LLVM IR in `candidates.ll` and assembles it with Clang. It compiles the original C address probes separately. Compare undefined symbols with `nm -u build/bindings-audit/{reference,candidates}.o`.
+
+The per-row `evidence` records object names, normalized ABI descriptions and `source_matches`. The ABI comparison checks the C calling convention, result, ordered fixed arguments, variadic marker and supported ABI attributes. Unknown conventions, unsupported attributes, missing symbols and assembly failures withhold candidates. Inspection checks access at each pointer depth because `ptr(i8)` and `ptr(ptr(i8))` both lower to `ptr`.
+
+The top-level `verification` reports `verified_missing` over **all** `missing` names and counts `verified_annotations` separately. Its `platform_reviews` compares the active Darwin `realpath` or glibc `sscanf` binding to the same Clang profile outside that denominator. Darwin may reference `_realpath$DARWIN_EXTSN` while the binding references `_realpath`. glibc can select `__isoc99_sscanf` under C11. A redirect needs semantic review even when the ABI matches. These checks do not execute the functions or establish equivalent behavior.
 
 ## Measurement and review
 
