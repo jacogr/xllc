@@ -1,0 +1,31 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; template
+&generic T
+declare T @id(T)
+&generic T
+declare T @produce()
+&generic T, U
+define T @bad(T ~x, &ref U ~y) {
+  ; body
+}
+
+; case statement literal
+ &ret 0
+
+; case statement literal-argument
+ &ret @id<T>(42)
+
+; case statement sizeof
+ &ret &sizeof(@id(~x))
+
+; case statement different-binder
+ &ret @id(~y)
+
+; case statement direct-register
+ %v = @id(~x)
+ &ret ~x
+
+; case statement concrete-result
+ &ret @id<i32>(0)

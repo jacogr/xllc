@@ -1,0 +1,26 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# case	code	selection
+self-read	unknown_binding	~x
+self-address	unknown_binding	~x
+missing-field-root	unknown_binding	~x
+missing-index-root	unknown_binding	~x
+unknown-symbol	unknown_symbolic_literal	&Unknown.Count
+typed-unknown	unknown_symbolic_literal	&Unknown.Count
+null	missing_initializer_type	null
+undef	missing_initializer_type	undef
+poison	missing_initializer_type	poison
+zero	missing_initializer_type	zeroinitializer
+aggregate	missing_initializer_type	{ i32 1 }
+instruction	missing_initializer_type	add i32 1, 2
+raw-result	missing_initializer_type	%raw
+late-type	missing_type_arguments	@make
+opaque-result	missing_type_arguments	@make
+opaque-reference	missing_reference_type	%opaque
+reassignment	storage_type_mismatch	i32 42
+duplicate	duplicate_binding	~x
+pair-storage	storage_type_mismatch	@pair(%short)
+repeated-binder	incompatible_result_type	@same
+pointer-result	storage_type_mismatch	@id(%short)
+conflicting-arguments	conflicting_type_arguments	%wide
+explicit-result	storage_type_mismatch	@pick<i16>(0, 1)
