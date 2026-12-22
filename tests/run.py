@@ -19,7 +19,7 @@ from binding_tests import (
 	binding_inventory, native_header_inventory,
 )
 from execution_tests import execute_fixture, execute_fixtures
-from rejection_tests import check_rejections, rejections
+from rejection_tests import cases as rejection_cases, check_rejections, rejections
 from runner_support import bootstrap, build, fingerprint, llvm, report, selected, source_build, unique
 from reproduction import compiler_root, native_fixpoint, native_reproduction
 
@@ -6928,36 +6928,15 @@ def native_receivers():
 		sys.exit("native_receivers: wrong nested result")
 
 	source = build / "receiver-cases.xlls"
-	header = """
-%Cell = &type { value: i32 }
-%Other = &type { value: i32 }
-declare void @cell.write(&ref %Cell)
-declare void @cell.consume(%Cell)
-declare void @cell.pointer(ptr(%Cell))
-declare void @cell.empty()
-declare void @cell.wrong(&ref %Other)
-
-; Exercise each first-parameter mode against the same receiver types.
-define void @probe(%Cell %value, ptr(%Cell) %p, ptr %opaque, ptr(ptr(%Cell)) %pp, &ref %Cell ~slot) {
-"""
-	for statement, code, site in (
-		("%value.write()", "receiver_requires_storage", "%value"),
-		("%p.consume()", "incompatible_receiver", "%p"),
-		("~slot.pointer()", "incompatible_receiver", "~slot"),
-		("~slot.wrong()", "incompatible_receiver", "~slot"),
-		("%opaque.write()", "unknown_receiver_owner", "%opaque"),
-		("%pp.write()", "unknown_receiver_owner", "%pp"),
-		("~slot.empty()", "missing_receiver_parameter", "empty"),
-		("~slot.other()", "unknown_receiver_operation", "other"),
-		("~slot.write().other()", "chained_receiver", "other"),
-	):
-		# Diagnose the original spelling even when the conventional name is synthesized.
-		source.write_text(header + statement + "\nret void\n}\n")
+	sources, expected = rejection_cases("native_receivers", Path("tests/fixtures/receivers"))
+	for case, body in sources.items():
+		code, site = expected[case]
+		source.write_text(body)
 		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
 		error, = report(result, 1)["diagnostics"]
 		if error["code"] != code or selected(source.read_bytes(), error["location"]) != site or not error.get("help"):
 			# Each failure must identify the offending receiver or operation and a correction.
-			sys.exit(f"native_receivers: {statement}: {error}")
+			sys.exit(f"native_receivers: {case} expected {code} at {site!r} for\n{body}got {error}")
 
 
 def native_result_producers():
@@ -6998,33 +6977,15 @@ def native_result_producers():
 			sys.exit(f"native_result_producers: wrong source signature: {fn}")
 
 	source = build / "result-producer-cases.xlls"
-	for body, code, site in (
-		("define i1 @f() { &fail }", "invalid_result_exit", "&fail"),
-		("define ?i1 @f() { &fail }", "invalid_result_exit", "&fail"),
-		("define !i1 @f() { &none }", "invalid_result_exit", "&none"),
-		("define ?i32 @f() { &none 1 }", "unexpected_return_value", "1"),
-		("define !void @f() { &ret false }", "unexpected_return_value", "&ret false"),
-		("define ?void @f() { &none }", "invalid_optional_void", "?void"),
-		("define !i32 @f() { &ret }", "missing_return_value", "&ret"),
-		("define !i32 @f() { &ret true }", "return_type_mismatch", "true"),
-		("define !i32 @f() { ret i1 true }", "raw_status_return", "ret"),
-		("define ?i1 @f() { &try true\n&ret false }", "invalid_try_result", "&try"),
-		("define !?i1 @f() { &fail }", "combined_outcome", "?"),
-		("define ! @f() { &fail }", "missing_return_type", "!"),
-		("declare ?i32 @f()\ndeclare !i32 @f()", "conflicting_function_signatures", "@f"),
-		("declare !void @g()\ndefine void @f() { @g()\n&ret }", "unchecked_result", "@g"),
-		("declare ?i1 @g()\ndefine i1 @f() { &ret @g() }", "unchecked_result", "@g"),
-		("declare void @f(!i32)", "invalid_result_marker", "!"),
-		("declare !ptr(?i32) @f()", "invalid_result_marker", "?"),
-		("&generic T, U\ndefine !T @f(&ref U ~v) { &ret ~v }", "incompatible_erased_copy", "~v"),
-	):
-		# Check the original location before any transformed LLVM is assembled.
-		source.write_text(body + "\n")
+	sources, expected = rejection_cases("native_result_producers", Path("tests/fixtures/result_producers"))
+	for case, body in sources.items():
+		code, site = expected[case]
+		source.write_text(body)
 		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
 		error, = report(result, 1)["diagnostics"]
 		if error["code"] != code or selected(source.read_bytes(), error["location"]) != site or not error.get("help"):
 			# Each invalid producer or unchecked call needs an actionable correction.
-			sys.exit(f"native_result_producers: {body}: {error}")
+			sys.exit(f"native_result_producers: {case} expected {code} at {site!r} for\n{body}got {error}")
 
 
 def native_result_propagation():

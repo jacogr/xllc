@@ -1,0 +1,21 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# case	code	selection
+plain-fail	invalid_result_exit	&fail
+optional-fail	invalid_result_exit	&fail
+fallible-none	invalid_result_exit	&none
+none-value	unexpected_return_value	1
+void-value	unexpected_return_value	&ret false
+optional-void	invalid_optional_void	?void
+missing-value	missing_return_value	&ret
+wrong-type	return_type_mismatch	true
+raw-return	raw_status_return	ret
+optional-try	invalid_try_result	&try
+combined	combined_outcome	?
+missing-type	missing_return_type	!
+conflicting-results	conflicting_function_signatures	@f
+unchecked-call	unchecked_result	@g
+unchecked-return	unchecked_result	@g
+parameter-marker	invalid_result_marker	!
+nested-marker	invalid_result_marker	?
+erased-copy	incompatible_erased_copy	~v
