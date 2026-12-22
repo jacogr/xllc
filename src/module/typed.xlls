@@ -17,11 +17,11 @@
 ; address space. Keep the general managed storage and inference rules unchanged.
 define internal i1 @typed.direct(&ref %FunctionEmitter ~work, &ref %Type ~typ) {
 	; Known managed and scalar types need no additional parsing.
-	&if @type.direct(&~typ) { &ret true }
-	; A view or erased variable cannot become a native pointer through its ABI.
+	&if @type.direct(~typ) { &ret true }
+	; An erased variable cannot become a native pointer through its ABI.
 	&if icmp ne i32 ~typ/kind, &Type::Native { &ret false }
-	~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], &~work/arena)
-	&ret @type.qualified_pointer(&~parser, ~typ/span)
+	~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], ~work/arena)
+	&ret @type.qualified_pointer(~parser, ~typ/span)
 }
 
 ; Count a possible type prefix. After three qualified pointer units the
@@ -76,7 +76,7 @@ define internal i1 @typed.split(&ref %FunctionEmitter ~work, &ref %Type.Parts ~p
 			&ret true
 		}
 	}
-	%index = @typed.prefix(&~work, &~parts, 0)
+	%index = @typed.prefix(~work, ~parts, 0)
 	; A value without an annotation keeps normal operand dispatch.
 	&if icmp eq i64 %index, 0 { &ret true }
 	; An incomplete address space must not index beyond the retained prefix.
@@ -89,7 +89,7 @@ define internal i1 @typed.split(&ref %FunctionEmitter ~work, &ref %Type.Parts ~p
 	~value/start = ~parts/first[%index]/start
 	%operand = @span.bytes(~work/inputs/sources[], ~parts/first[%index])
 	; Apply the same shape check to a possible second type, including aliases.
-	&if icmp ne i64 &(@typed.prefix(&~work, &~parts, %index)), 0 {
+	&if icmp ne i64 &(@typed.prefix(~work, ~parts, %index)), 0 {
 		&ret @diagnostics.error(~work/inputs/diagnostics[], ~parts/first[%index], &s"duplicate_operand_type", &s"unexpected second operand type", &s"keep a single explicit type before the value")
 	}
 	; An explicit assertion belongs to a single value-producing expression.
@@ -97,11 +97,11 @@ define internal i1 @typed.split(&ref %FunctionEmitter ~work, &ref %Type.Parts ~p
 		&ret @diagnostics.error(~work/inputs/diagnostics[], ~value, &s"typed_instruction", &s"expected an operand after the type", &s"wrap the instruction in &(...) or annotate the destination instead")
 	}
 	; Resolve aliases and binder identities just as for a destination annotation.
-	&try @annotation.type(&~work, ~prefix, false, &~annotation)
+	&try @annotation.type(~work, ~prefix, ~annotation)
 	; An erased operand can forward storage through the same binder.
 	&if @type.runtime_sized(~annotation[]) { &ret true }
 	; Other annotations must describe direct values.
-	&if !@typed.direct(&~work, ~annotation[]) {
+	&if !@typed.direct(~work, ~annotation[]) {
 		&ret @diagnostics.error(~work/inputs/diagnostics[], ~prefix, &s"invalid_operand_type", &s"expected a direct value type", &s"use a concrete type or pass an address")
 	}
 	&ret true
@@ -111,8 +111,8 @@ define internal i1 @typed.split(&ref %FunctionEmitter ~work, &ref %Type.Parts ~p
 ; tables. Only the finite source annotations participate in this comparison.
 define private i1 @typed.members(&ref %Type ~left, &ref %Type ~right) {
 	; A qualified slot must retain its address space in either direction.
-	&if or i1 &(@type.native_pointer(&~left)), &(@type.native_pointer(&~right)) {
-		&ret @type.equal(&~left, &~right)
+	&if or i1 &(@type.native_pointer(~left)), &(@type.native_pointer(~right)) {
+		&ret @type.equal(~left, ~right)
 	}
 	; Different object layouts can be selected explicitly at this use.
 	&if icmp ne i32 ~left/kind, ~right/kind { &ret true }
@@ -120,13 +120,13 @@ define private i1 @typed.members(&ref %Type ~left, &ref %Type ~right) {
 	&if icmp eq i32 ~left/kind, &Type::Named {
 		; Unrelated declarations have no corresponding application arguments.
 		&if icmp ne ptr ~left/identity, ~right/identity { &ret true }
-		&ret @type.equal(&~left, &~right)
+		&ret @type.equal(~left, ~right)
 	}
 	~i: i64 = 0
 	; Compare each shared position in pointers, sequences and inline records.
 	&while and i1 &(icmp ult i64 ~i, ~left/len), &(icmp ult i64 ~i, ~right/len) {
 		; Resolve aliases before comparing a nested member.
-		&try @typed.members(@type.canonical(&~left/children[~i]), @type.canonical(&~right/children[~i]))
+		&try @typed.members(@type.canonical(~left/children[~i]), @type.canonical(~right/children[~i]))
 		~i = add i64 ~i, 1
 	}
 	&ret true
@@ -142,10 +142,10 @@ define internal i1 @typed.reinterpret(&ref %Type ~target, &ref %Type ~source) {
 	; A pointer value cannot regain access to the selected object.
 	&if and i1 ~source/readonly, &(xor i1 ~target/readonly, true) { &ret false }
 	; Preserve nested protection in both directions through writable slots.
-	&if @type.protected_children(&~source) { &ret false }
+	&if @type.protected_children(~source) { &ret false }
 	; Introducing nested protection could change what can be stored.
-	&if @type.protected_children(&~target) { &ret false }
-	&ret @typed.members(&~target, &~source)
+	&if @type.protected_children(~target) { &ret false }
+	&ret @typed.members(~target, ~source)
 }
 
 ; Give an SSA pointer snapshot a physical definition for native and managed
@@ -153,17 +153,17 @@ define internal i1 @typed.reinterpret(&ref %Type ~target, &ref %Type ~source) {
 define internal i1 @typed.snapshot(&ref %FunctionEmitter ~work, %Span %site, %Str %dest, %Str %pointer, &ref %Value ~value) {
 	~work/scratch/len = 0
 	; Name the zero-offset byte GEP with the authored destination.
-	&try @buffer.append(&~work/scratch, %dest)
+	&try @buffer.append(~work/scratch, %dest)
 	; A byte stride works even for incomplete objects.
-	&try @buffer.append(&~work/scratch, &s" = getelementptr i8, ")
+	&try @buffer.append(~work/scratch, &s" = getelementptr i8, ")
 	; Retain the checked address space.
-	&try @buffer.append(&~work/scratch, %pointer)
+	&try @buffer.append(~work/scratch, %pointer)
 	; Separate the physical type from the source register.
-	&try @buffer.append(&~work/scratch, &s" ")
+	&try @buffer.append(~work/scratch, &s" ")
 	; Retain the original SSA value and its origin.
-	&try @buffer.append(&~work/scratch, ~value/value)
+	&try @buffer.append(~work/scratch, ~value/value)
 	; An offset of zero preserves the exact incoming address.
-	&try @buffer.append(&~work/scratch, &s", i64 0")
+	&try @buffer.append(~work/scratch, &s", i64 0")
 	~value/value = %dest
-	&ret @section.generated(&~work/body, @buffer.view(&~work/scratch), %site)
+	&ret @section.generated(~work/body, @buffer.view(~work/scratch), %site)
 }

@@ -95,7 +95,7 @@ define internal i1 @lexical.name_byte(%Str %text, &ref i64 ~pos, &ref i8 ~byte) 
 	&try icmp ult i64 ~pos, %text/len
 	%start = ~pos
 	; Ordinary bytes and valid escapes use the shared decoder.
-	&if @lexical.byte(%text, &~pos, &~byte) { &ret true }
+	&if @lexical.byte(%text, ~pos, ~byte) { &ret true }
 	; Failed lookahead consumes only the backslash in a native name.
 	~byte = '\5C'
 	~pos = add i64 %start, 1
@@ -115,14 +115,14 @@ define internal void @lexical.prefix(%Str %name, i64 ~pos, %Str %prefix, &ref i6
 	; Compare xllc or .xllc in decoded bytes, including escaped dots.
 	&while icmp ult i64 ~i, %prefix/len {
 		; A shorter name cannot collide with the generated family.
-		&if !@lexical.name_byte(%name, &~pos, &~byte) { ret void }
+		&if !@lexical.name_byte(%name, ~pos, ~byte) { ret void }
 		; Reject a different prefix before counting underscores.
 		&if icmp ne i8 ~byte, %prefix/data[~i] { ret void }
 		~i = add i64 ~i, 1
 	}
 	~needed: i64 = 1
 	; Count one more underscore than the longest conflicting prefix.
-	&while @lexical.name_byte(%name, &~pos, &~byte) {
+	&while @lexical.name_byte(%name, ~pos, ~byte) {
 		; A dot completes a conflicting prefix even inside a longer name.
 		&if icmp eq i8 ~byte, '.' {
 			; Never reduce the depth required by earlier names.
@@ -161,15 +161,15 @@ define internal void @lexical.observe(&ref %Lexical ~facts, &ref i64 ~global_dep
 	%first = %text/data[0]
 	; Only a global spelling can reserve the module-wide generated prefix.
 	&if icmp eq i8 %first, '@' {
-		@lexical.prefix(%text, 1, &s".xllc", &~global_depth)
+		@lexical.prefix(%text, 1, &s".xllc", ~global_depth)
 		; A global reference could introduce a shorthand call.
 		~facts/candidate = true
 	} &elif icmp eq i8 %first, '%' {
 		; SSA definitions, parameters and forward references share the local namespace.
-		@lexical.prefix(%text, 1, &s"xllc", &~facts/local_depth)
+		@lexical.prefix(%text, 1, &s"xllc", ~facts/local_depth)
 	} &elif icmp eq i8 %first, ':' {
 		; Labels lack a sigil. A colon after an SSA name may instead be an annotation.
-		@lexical.prefix(~facts/previous, 0, &s"xllc", &~facts/local_depth)
+		@lexical.prefix(~facts/previous, 0, &s"xllc", ~facts/local_depth)
 		; A bare label alone does not require expansion.
 		&if icmp ne i64 ~facts/previous/len, 0 {
 			; Preserve possible type annotations without attempting to parse them.

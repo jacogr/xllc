@@ -13,7 +13,7 @@ define i32 @dispatch() {
 	~checks: i32 = 0
 	~total: i32 = 0
 	; Every outer visit initializes a fresh logical step.
-	&while @visit(&~checks) {
+	&while @visit(&addr(~checks)) {
 		~step: i32 = 0
 		; Both switch arms terminate without a synthetic back edge.
 		&while true {
@@ -48,7 +48,7 @@ define i32 @negated(i1 %skip) {
 run:
 	; Falling through the compact body must reload the negated condition.
 	&while !~stop {
-		&ref ~sum: i32 = &~total
+		&ref ~sum: i32 = &addr(~total)
 		~sum = add i32 ~sum, 21
 		~stop = true
 	}
@@ -91,13 +91,13 @@ define i1 @aggregate() {
 	~calls: i32 = 0
 	~visits: i32 = 0
 	; Two successful calls and one failing call must all run in the header.
-	&while extractvalue { i1, i32 } &(@pair(&~calls)), 0 {
+	&while extractvalue { i1, i32 } &(@pair(&addr(~calls))), 0 {
 		~visits = add i32 ~visits, 1
 		; Bound the test even if the first result is accidentally reused.
 		&if icmp ugt i32 ~visits, 2 { &ret false }
 	}
 	; A false result must reach the real alternate after the wrapped operand.
-	&if extractvalue { i1, i32 } &(@pair(&~calls)), 0 {
+	&if extractvalue { i1, i32 } &(@pair(&addr(~calls))), 0 {
 		&ret false
 	} &elif icmp eq i32 ~calls, 4 {
 		; Only the expected number of body visits constitutes success.

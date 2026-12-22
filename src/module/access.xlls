@@ -8,27 +8,27 @@
 define internal i1 @access.visible(&ref %Module ~module, i32 %source, i64 %id) {
 	&ref ~view: %Visibility = &addr(~module/access/view[])
 	; Selections do not implicitly expose the original spelling.
-	&try @visibility.candidate(&~view, %source, %id)
-	&ref ~decl: %Decl = @candidate.origin(&~module, %id)
+	&try @visibility.candidate(~view, %source, %id)
+	&ref ~decl: %Decl = @candidate.origin(~module, %id)
 	; Types and literals have their own selection rules.
 	&if icmp ne i8 ~decl/name/data[0], '@' { &ret true }
-	&ret @bitrows.test(&~view/includes, &(zext i32 %source to i64), &(zext i32 ~decl/full/file to i64))
+	&ret @bitrows.test(~view/includes, &(zext i32 %source to i64), &(zext i32 ~decl/full/file to i64))
 }
 
 ; Resolve the requester's own opaque occurrence before testing the visibility bit.
 define internal i64 @access.type(&ref %Module ~module, i32 %source, i64 %head) {
 	; All other type definitions retain their existing identity and access rules.
 	&if !~module/data[%head]/opaque { &ret %head }
-	&ret @candidate.usage(&~module, %source, %head)
+	&ret @candidate.usage(~module, %source, %head)
 }
 
 ; Find the first opaque object stored inline. Stop at pointers and erased arguments.
 define internal ptr(%Type) @access.opaque(&ref %Module ~module, &ref %Type ~written) {
-	&ref ~typ: %Type = @type.canonical(&~written)
+	&ref ~typ: %Type = @type.canonical(~written)
 	; Managed record fields are checked at their declarations, never through cycles.
 	&if icmp eq i32 ~typ/kind, &Type::Named {
 		; Raw concrete layouts remain LLVM's responsibility.
-		&if ~module/data[~typ/identity[]/decl]/opaque { &ret &~typ }
+		&if ~module/data[~typ/identity[]/decl]/opaque { &ret &addr(~typ) }
 		&ret null
 	}
 	; Only inline aggregate and sequence members contribute to object size.
@@ -38,7 +38,7 @@ define internal ptr(%Type) @access.opaque(&ref %Module ~module, &ref %Type ~writ
 		~i: i64 = 0
 		; A single unsized member prevents allocation of the enclosing object.
 		&while icmp ult i64 ~i, ~typ/len {
-			%child = @access.opaque(&~module, &~typ/children[~i])
+			%child = @access.opaque(~module, ~typ/children[~i])
 			; Retain the child's spelling for provider attribution.
 			&if icmp ne ptr %child, null { &ret %child }
 			~i = add i64 ~i, 1
@@ -49,20 +49,20 @@ define internal ptr(%Type) @access.opaque(&ref %Module ~module, &ref %Type ~writ
 
 ; Report the operation and the provider of the opaque spelling independently.
 define internal i1 @access.layout(&ref %Module ~module, &ref %Diagnostics ~items, &ref %Type ~written, %Span %site) {
-	%opaque = @access.opaque(&~module, &~written)
+	%opaque = @access.opaque(~module, ~written)
 	; Sized objects and ordinary LLVM types keep their existing validation paths.
 	&if icmp eq ptr %opaque, null { &ret true }
 	&ref ~typ: %Type = %opaque
 	%head = ~typ/identity[]/decl
-	~id: i64 = @access.type(&~module, ~typ/span/file, %head)
+	~id: i64 = @access.type(~module, ~typ/span/file, %head)
 	; A namespace spelling identifies the actual provider even behind a pointer.
 	&if icmp ne i64 ~typ/provider/end, 0 {
-		%selected = @module.selection(&~module, ~typ/provider)
+		%selected = @module.selection(~module, ~typ/provider)
 		; Generated type occurrences can lack a registration.
 		&if icmp ne i64 %selected, -1 { ~id = %selected }
 	} &elif icmp ne i32 ~module/data[~id]/full/file, ~typ/span/file {
 		; An explicit selection takes precedence over an included occurrence.
-		%chosen = @module.selected(&~module, ~typ/span/file, ~module/data[%head]/name)
+		%chosen = @module.selected(~module, ~typ/span/file, ~module/data[%head]/name)
 		; Keep the included declaration for ordinary unqualified access.
 		&if icmp ne i64 %chosen, -1 { ~id = %chosen }
 	}
@@ -73,63 +73,63 @@ define internal i1 @access.layout(&ref %Module ~module, &ref %Diagnostics ~items
 	~error/related = ~module/data[~id]/name_span
 	~error/note = &s"opaque type declared here"
 	~error/help = &s"store or pass a pointer to the opaque type and use a handle operation instead"
-	@diagnostics.add(&~items, &~error)
+	@diagnostics.add(~items, ~error)
 	&ret false
 }
 
 ; Check the authored spelling independently of physical ownership and usage filters.
 define private i1 @access.check(&ref %Module ~module, &ref %Diagnostics ~items, %Span %site, i64 %id, i64 %symbol) {
 	&ref ~view: %Visibility = &addr(~module/access/view[])
-	&ref ~decl: %Decl = @candidate.origin(&~module, %id)
+	&ref ~decl: %Decl = @candidate.origin(~module, %id)
 	; A namespace grants only the occurrence matched at this exact source location.
-	%selected = @module.selection(&~module, %site)
+	%selected = @module.selection(~module, %site)
 	&if icmp eq i64 %selected, %id { &ret true }
 	; The first definition supplies identity, never an implicit grant to its siblings.
 	&if ~decl/opaque {
 		; A qualified type grants only the resolved occurrence at this site.
 		&if icmp ne i64 %selected, -1 {
-			&ref ~target: %Decl = @candidate.origin(&~module, %selected)
+			&ref ~target: %Decl = @candidate.origin(~module, %selected)
 			; Never let another selected name borrow this identity.
 			&if and i1 ~target/opaque, &(@str.equal(~target/key, ~decl/key)) { &ret true }
-			&ret @access.denied(&~items, %site, ~decl/name_span, &~decl)
+			&ret @access.denied(~items, %site, ~decl/name_span, ~decl)
 		}
 		; Replay deferred signatures against the same rows as body references.
-		&if @access.visible(&~module, %site/file, @access.type(&~module, %site/file, %id)) { &ret true }
+		&if @access.visible(~module, %site/file, @access.type(~module, %site/file, %id)) { &ret true }
 	}
 	~related: %Span = ~decl/name_span
 	; An enum selection grants one member, never its siblings.
 	&if icmp ne i64 %symbol, -1 {
 		; Compare against the literal range of the requesting file.
-		&if @visibility.symbol(&~view, %site/file, %symbol) { &ret true }
+		&if @visibility.symbol(~view, %site/file, %symbol) { &ret true }
 		~related = ~module/symbols/data[%symbol]/name_span
-	} &elif @access.visible(&~module, %site/file, %id) {
+	} &elif @access.visible(~module, %site/file, %id) {
 		; Unqualified access uses the same visibility as a root inspection.
 		&ret true
 	}
-	&ret @access.denied(&~items, %site, ~related, &~decl)
+	&ret @access.denied(~items, %site, ~related, ~decl)
 }
 
 ; Give a legal repair for the declaration's linkage at the original use.
 define internal i1 @access.denied(&ref %Diagnostics ~items, %Span %site, %Span %related, &ref %Decl ~decl) {
-	%linkage = @visibility.linkage(&~decl)
+	%linkage = @visibility.linkage(~decl)
 	; A private name cannot cross even a direct include.
 	&if @str.equal(%linkage, &s"private") {
-		&ret @resolve.conflict(&~items, %site, %related, &s"private_access", &s"private name belongs to another file", &s"use a public operation or change the declaration linkage deliberately")
+		&ret @resolve.conflict(~items, %site, %related, &s"private_access", &s"private name belongs to another file", &s"use a public operation or change the declaration linkage deliberately")
 	}
 	; Internal names require participation in the same include closure.
 	&if @str.equal(%linkage, &s"internal") {
-		&ret @resolve.conflict(&~items, %site, %related, &s"internal_access", &s"internal name outside the include closure", &s"include the declaring file with &include")
+		&ret @resolve.conflict(~items, %site, %related, &s"internal_access", &s"internal name outside the include closure", &s"include the declaring file with &include")
 	}
-	&ret @resolve.conflict(&~items, %site, %related, &s"missing_import", &s"name is unavailable in this file", &s"select the public export with &import or qualify it through its namespace")
+	&ret @resolve.conflict(~items, %site, %related, &s"missing_import", &s"name is unavailable in this file", &s"select the public export with &import or qualify it through its namespace")
 }
 
 ; Save early contract uses in source traversal order. Body uses check immediately.
 define internal i1 @access.require(&ref %Module ~module, &ref %Diagnostics ~items, %Span %site, i64 %id, i64 %symbol) {
-	&ref ~access: %Access = &~module/access
+	&ref ~access: %Access = ~module/access
 	; Isolated declaration tables have no cross-file composition.
 	&if icmp eq ptr ~access/arena, null { &ret true }
 	; Body resolution can also see dormant provider candidates.
-	&if icmp ne ptr ~access/view, null { &ret @access.check(&~module, &~items, %site, %id, %symbol) }
+	&if icmp ne ptr ~access/view, null { &ret @access.check(~module, ~items, %site, %id, %symbol) }
 	; During collection only ordinary names can be referenced by ID.
 	&if icmp eq i32 ~module/data[%id]/full/file, %site/file { &ret true }
 	~use: ptr(%AccessSite) = @arena.alloc(~access/arena[], 1, &sizeof(%AccessSite))
@@ -150,18 +150,18 @@ define internal i1 @access.require(&ref %Module ~module, &ref %Diagnostics ~item
 
 ; Resolve the member owner for linkage while retaining its exact symbol bit.
 define internal i1 @access.literal(&ref %Module ~module, &ref %Diagnostics ~items, %Span %site, i64 %symbol) {
-	&ret @access.require(&~module, &~items, %site, ~module/symbols/data[%symbol]/decl, %symbol)
+	&ret @access.require(~module, ~items, %site, ~module/symbols/data[%symbol]/decl, %symbol)
 }
 
 ; Publish requester rows only after selective and qualified imports are bound.
 define internal i1 @access.freeze(&ref %Module ~module, &ref %Diagnostics ~items, &ref %Visibility ~view) {
-	~module/access/view = &~view
-	~module/usage/visible = &~view/visible
+	~module/access/view = &addr(~view)
+	~module/usage/visible = &addr(~view/visible)
 	~use: ptr(%AccessSite) = ~module/access/first
 	; Check each written header occurrence before any body is emitted.
 	&while icmp ne ptr ~use, null {
 		; Report the first failing use with its declaration.
-		&try @access.check(&~module, &~items, ~use[]/site, ~use[]/id, ~use[]/symbol)
+		&try @access.check(~module, ~items, ~use[]/site, ~use[]/id, ~use[]/symbol)
 		~use = ~use[]/next
 	}
 	~i: i64 = 0
@@ -174,9 +174,9 @@ define internal i1 @access.freeze(&ref %Module ~module, &ref %Diagnostics ~items
 		~j: i64 = 0
 		; Every by-value field needs storage even when the record is unused.
 		&while icmp ult i64 ~j, ~def[]/count {
-			&ref ~field: %Type = &~def[]/fields[~j]/typ
+			&ref ~field: %Type = ~def[]/fields[~j]/typ
 			; Report the written field type independently of alias expansion.
-			&try @access.layout(&~module, &~items, &~field, ~field/span)
+			&try @access.layout(~module, ~items, ~field, ~field/span)
 			~j = add i64 ~j, 1
 		}
 	}
@@ -185,8 +185,8 @@ define internal i1 @access.freeze(&ref %Module ~module, &ref %Diagnostics ~items
 
 ; Find the ordinary candidate without activating it or emitting diagnostics.
 define internal i64 @access.lookup(&ref %Module ~module, i32 %source, %Str %word) {
-	%head = @module.lookup(&~module/names, %word)
-	~id: i64 = @candidate.usage(&~module, %source, %head)
+	%head = @module.lookup(~module/names, %word)
+	~id: i64 = @candidate.usage(~module, %source, %head)
 	; Unknown native names remain available to LLVM and shorthand diagnoses misses.
 	&if icmp eq i64 %head, -1 { &ret -1 }
 	; A provider-local extension can itself be a deferred prototype.
@@ -206,8 +206,8 @@ define internal i64 @access.lookup(&ref %Module ~module, i32 %source, %Str %word
 
 ; Resolve an unqualified physical name, retaining the best declaration for errors.
 define internal i1 @access.ordinary(&ref %Module ~module, &ref %Diagnostics ~items, %Span %site, %Str %word, &ref i64 ~id) {
-	~id = @access.lookup(&~module, %site/file, %word)
+	~id = @access.lookup(~module, %site/file, %word)
 	; Unknown native names remain available for the caller to handle.
 	&if icmp eq i64 ~id, -1 { &ret true }
-	&ret @access.require(&~module, &~items, %site, ~id, -1)
+	&ret @access.require(~module, ~items, %site, ~id, -1)
 }

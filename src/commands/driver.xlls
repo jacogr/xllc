@@ -44,14 +44,14 @@ define private i1 @driver.match(&ref %BuildPlan ~plan, &ref %Str ~suffix, %Str %
 ; Keep inference and default filename construction on the same mapping.
 define private i1 @driver.format(&ref %BuildPlan ~plan, &ref %Str ~suffix) {
 	; Verified or optimized bitcode.
-	&if @driver.match(&~plan, &~suffix, &s"bc", &s".bc") { &ret true }
+	&if @driver.match(~plan, ~suffix, &s"bc", &s".bc") { &ret true }
 	; Verified textual LLVM IR.
-	&if @driver.match(&~plan, &~suffix, &s"ll", &s".ll") { &ret true }
+	&if @driver.match(~plan, ~suffix, &s"ll", &s".ll") { &ret true }
 	; Host assembly.
-	&if @driver.match(&~plan, &~suffix, &s"asm", &s".s") { &ret true }
+	&if @driver.match(~plan, ~suffix, &s"asm", &s".s") { &ret true }
 	; Relocatable object.
-	&if @driver.match(&~plan, &~suffix, &s"obj", &s".o") { &ret true }
-	&ret @driver.match(&~plan, &~suffix, &s"exe", zeroinitializer)
+	&if @driver.match(~plan, ~suffix, &s"obj", &s".o") { &ret true }
+	&ret @driver.match(~plan, ~suffix, &s"exe", zeroinitializer)
 }
 
 ; Retain a working-directory output name through dependency and report publication.
@@ -60,13 +60,13 @@ define private i1 @driver.default(&ref %Context ~ctx, %Str %suffix) {
 	%stem = @driver.stem(%base)
 	~length: i64
 	; Both lengths are bounded by argv and the fixed format table.
-	&try @array.add(%stem, %suffix/len, &~length)
-	~name: ptr(i8) = @arena.alloc(&~ctx/arena, &(add i64 ~length, 1), 1)
+	&try @array.add(%stem, %suffix/len, ~length)
+	~name: ptr(i8) = @arena.alloc(~ctx/arena, &(add i64 ~length, 1), 1)
 	; The output name must remain live after dispatch returns.
 	&try icmp ne ptr ~name, null
 	@memcpy(~name, %base/data, %stem)
 	; Executables do not carry a suffix.
-	&if icmp ne i64 %suffix/len, 0 { @memcpy(&~name[%stem], %suffix/data, %suffix/len) }
+	&if icmp ne i64 %suffix/len, 0 { @memcpy(&addr(~name[%stem]), %suffix/data, %suffix/len) }
 	~name[~length] = 0
 	~ctx/report/output = ~name
 	&ret true
@@ -74,7 +74,7 @@ define private i1 @driver.default(&ref %Context ~ctx, %Str %suffix) {
 
 ; Parse build-only arguments after common report and depfile flags are removed.
 define private i32 @driver.options(&ref %Context ~ctx, i64 %limit, ptr(ptr) %argv) {
-	&ref ~run: %RunReport = &~ctx/report
+	&ref ~run: %RunReport = ~ctx/report
 	~run/source = null
 	~i: i64 = 2
 	; Each option consumes exactly its own arguments, in either root position.
@@ -85,7 +85,7 @@ define private i32 @driver.options(&ref %Context ~ctx, i64 %limit, ptr(ptr) %arg
 		; Verbose output is build-only and independent of file reports and timing.
 		&if @str.equal(%word, &s"--verbose") {
 			; Multiple requests cannot produce duplicate records.
-			&if ~run/plan/verbose { &ret @cli.usage(&~ctx, &s"unexpected_arguments", &s"duplicate --verbose") }
+			&if ~run/plan/verbose { &ret @cli.usage(~ctx, &s"unexpected_arguments", &s"duplicate --verbose") }
 			~run/plan/verbose = true
 			&continue
 		}
@@ -94,18 +94,18 @@ define private i32 @driver.options(&ref %Context ~ctx, i64 %limit, ptr(ptr) %arg
 			%value = @str.slice(%word, 12, %word/len)
 			; Reject attempts to replace xllc's selected phase or files before loading inputs.
 			&if !@forward.allowed(%value, false) {
-				&ret @cli.usage(&~ctx, &s"invalid_clang_arg", &s"expected one self-contained Clang option preserving the build phase and files")
+				&ret @cli.usage(~ctx, &s"invalid_clang_arg", &s"expected one self-contained Clang option preserving the build phase and files")
 			}
 			; One slot per command argument bounds even a fully repeated option list.
 			&if icmp eq ptr ~run/plan/flags, null {
-				~run/plan/flags = @arena.alloc(&~ctx/arena, %limit, &sizeof(ptr))
+				~run/plan/flags = @arena.alloc(~ctx/arena, %limit, &sizeof(ptr))
 				; The driver must never silently omit an option on allocation failure.
 				&if icmp eq ptr ~run/plan/flags, null {
-					@stage.error(&~ctx/diagnostics, &s"tool_arguments_failed", &s"cannot store Clang arguments", &s"check available memory")
+					@stage.error(~ctx/diagnostics, &s"tool_arguments_failed", &s"cannot store Clang arguments", &s"check available memory")
 					&ret &Status.Failure
 				}
 			}
-			~run/plan/flags[~run/plan/flagCount] = &~arg[12]
+			~run/plan/flags[~run/plan/flagCount] = &addr(~arg[12])
 			~run/plan/flagCount = add i64 ~run/plan/flagCount, 1
 			&continue
 		}
@@ -122,9 +122,9 @@ define private i32 @driver.options(&ref %Context ~ctx, i64 %limit, ptr(ptr) %arg
 			%option = @str.slice(%word, 11, %word/len)
 			; Reject operands and alternate output or phase selectors.
 			&if !@forward.allowed(%option, true) {
-				&ret @cli.usage(&~ctx, &s"invalid_link_arg", &s"expected one self-contained link option preserving the build phase and files")
+				&ret @cli.usage(~ctx, &s"invalid_link_arg", &s"expected one self-contained link option preserving the build phase and files")
 			}
-			~arg = &~arg[11]
+			~arg = &addr(~arg[11])
 			~flag = true
 		}
 		; Store only validated values so flags remain distinguishable from file paths.
@@ -132,23 +132,23 @@ define private i32 @driver.options(&ref %Context ~ctx, i64 %limit, ptr(ptr) %arg
 			; An explicit input consumes a single literal path.
 			&if %input {
 				; Missing arguments must be rejected before reading argv.
-				&if icmp eq i64 ~i, %limit { &ret @cli.usage(&~ctx, &s"invalid_link_input", &s"expected --link-input PATH") }
+				&if icmp eq i64 ~i, %limit { &ret @cli.usage(~ctx, &s"invalid_link_input", &s"expected --link-input PATH") }
 				~arg = %argv[~i]
 				~i = add i64 ~i, 1
 				; Require ./ for names that Clang would parse as options or response files.
 				&if icmp ne i64 &(@str.find_byte(&s"-@\00", ~arg[0])), -1 {
-					&ret @cli.usage(&~ctx, &s"invalid_link_input", &s"expected a nonempty file path, prefix special names with ./")
+					&ret @cli.usage(~ctx, &s"invalid_link_input", &s"expected a nonempty file path, prefix special names with ./")
 				}
 			} &elif icmp eq i64 %word/len, 2 {
 				; A bare flag could consume a driver-owned argument.
-				&ret @cli.usage(&~ctx, &s"invalid_link_option", &s"expected -Ldir or -lname")
+				&ret @cli.usage(~ctx, &s"invalid_link_option", &s"expected -Ldir or -lname")
 			}
 			; The argument count bounds all retained options, including repetitions.
 			&if icmp eq ptr ~run/plan/links, null {
-				~run/plan/links = @arena.alloc(&~ctx/arena, %limit, &sizeof(ptr))
+				~run/plan/links = @arena.alloc(~ctx/arena, %limit, &sizeof(ptr))
 				; Abort before recording an incomplete order.
 				&if icmp eq ptr ~run/plan/links, null {
-					@stage.error(&~ctx/diagnostics, &s"link_plan_failed", &s"cannot store link arguments", &s"check available memory")
+					@stage.error(~ctx/diagnostics, &s"link_plan_failed", &s"cannot store link arguments", &s"check available memory")
 					&ret &Status.Failure
 				}
 			}
@@ -160,7 +160,7 @@ define private i32 @driver.options(&ref %Context ~ctx, i64 %limit, ptr(ptr) %arg
 		&if @str.equal(%word, &s"-o") {
 			; Missing or repeated destinations are ambiguous.
 			&if or i1 &(icmp eq i64 ~i, %limit), &(icmp ne ptr ~run/output, null) {
-				&ret @cli.usage(&~ctx, &s"invalid_output_count", &s"-o expects one output file")
+				&ret @cli.usage(~ctx, &s"invalid_output_count", &s"-o expects one output file")
 			}
 			~run/output = %argv[~i]
 			~i = add i64 ~i, 1
@@ -173,11 +173,11 @@ define private i32 @driver.options(&ref %Context ~ctx, i64 %limit, ptr(ptr) %arg
 		; Both spellings select a single explicit output kind.
 		&if or i1 %pair, ~joined {
 			; A repeated kind must not override an earlier selection.
-			&if icmp ne i64 ~run/plan/emit/len, 0 { &ret @cli.usage(&~ctx, &s"invalid_emit", &s"expected one --emit format") }
+			&if icmp ne i64 ~run/plan/emit/len, 0 { &ret @cli.usage(~ctx, &s"invalid_emit", &s"expected one --emit format") }
 			; A standalone option requires a following argument.
 			&if %pair {
 				; Check arity before borrowing the format.
-				&if icmp eq i64 ~i, %limit { &ret @cli.usage(&~ctx, &s"invalid_emit", &s"missing --emit format") }
+				&if icmp eq i64 ~i, %limit { &ret @cli.usage(~ctx, &s"invalid_emit", &s"missing --emit format") }
 				~run/plan/emit = @machine.string(%argv[~i])
 				~i = add i64 ~i, 1
 			} &else {
@@ -185,7 +185,7 @@ define private i32 @driver.options(&ref %Context ~ctx, i64 %limit, ptr(ptr) %arg
 				~run/plan/emit = @str.slice(%word, 7, %word/len)
 			}
 			; An empty explicit kind cannot fall back to inference.
-			&if icmp eq i64 ~run/plan/emit/len, 0 { &ret @cli.usage(&~ctx, &s"invalid_emit", &s"missing --emit format") }
+			&if icmp eq i64 ~run/plan/emit/len, 0 { &ret @cli.usage(~ctx, &s"invalid_emit", &s"missing --emit format") }
 			&continue
 		}
 		; Recognize optimization options without treating ordinary files as flags.
@@ -194,11 +194,11 @@ define private i32 @driver.options(&ref %Context ~ctx, i64 %limit, ptr(ptr) %arg
 			&if @str.equal(@str.slice(%word, 0, 2), &s"-O") {
 				; Reject a second level and malformed widths before reading byte two.
 				&if or i1 &(icmp ne i64 ~run/plan/optimization/len, 0), &(icmp ne i64 %word/len, 3) {
-					&ret @cli.usage(&~ctx, &s"invalid_optimization", &s"expected one optimization level")
+					&ret @cli.usage(~ctx, &s"invalid_optimization", &s"expected one optimization level")
 				}
 				; Only these levels belong to the native build contract.
 				&if icmp eq i64 &(@str.find_byte(&s"0123sz", %word/data[2])), -1 {
-					&ret @cli.usage(&~ctx, &s"invalid_optimization", &s"expected -O0, -O1, -O2, -O3, -Os or -Oz")
+					&ret @cli.usage(~ctx, &s"invalid_optimization", &s"expected -O0, -O1, -O2, -O3, -Os or -Oz")
 				}
 				~run/plan/level = ~arg
 				~run/plan/optimization = @str.slice(%word, 1, 3)
@@ -206,13 +206,13 @@ define private i32 @driver.options(&ref %Context ~ctx, i64 %limit, ptr(ptr) %arg
 			}
 		}
 		; Other flags cannot silently become source or target paths.
-		&if icmp eq i8 ~arg[0], '-' { &ret @cli.usage(&~ctx, &s"unknown_option", &s"unknown build option") }
+		&if icmp eq i8 ~arg[0], '-' { &ret @cli.usage(~ctx, &s"unknown_option", &s"unknown build option") }
 		; Exactly one root supplies the basename and inclusion graph.
-		&if icmp ne ptr ~run/source, null { &ret @cli.usage(&~ctx, &s"invalid_input_count", &s"build expects one input file") }
+		&if icmp ne ptr ~run/source, null { &ret @cli.usage(~ctx, &s"invalid_input_count", &s"build expects one input file") }
 		~run/source = ~arg
 	}
 	; A missing input cannot establish a report or derived filename.
-	&if icmp eq ptr ~run/source, null { &ret @cli.usage(&~ctx, &s"invalid_input_count", &s"build expects one input file") }
+	&if icmp eq ptr ~run/source, null { &ret @cli.usage(~ctx, &s"invalid_input_count", &s"build expects one input file") }
 	; Unoptimized builds retain the original direct assembly route.
 	&if icmp eq i64 ~run/plan/optimization/len, 0 {
 		~run/plan/optimization = &s"O0"
@@ -223,50 +223,50 @@ define private i32 @driver.options(&ref %Context ~ctx, i64 %limit, ptr(ptr) %arg
 
 ; Resolve the complete plan before acquiring any output resource.
 define internal i32 @driver.build(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) {
-	%status = @driver.options(&~ctx, &(zext i32 %argc to i64), %argv)
+	%status = @driver.options(~ctx, &(zext i32 %argc to i64), %argv)
 	; Usage errors never write reports or read the source.
 	&if icmp ne i32 %status, &Status.Success { &ret %status }
-	&ref ~run: %RunReport = &~ctx/report
+	&ref ~run: %RunReport = ~ctx/report
 	~suffix: %Str = zeroinitializer
 	; Only a requested destination can supply an inferred extension.
 	&if icmp ne ptr ~run/output, null {
 		%base = @driver.basename(@machine.string(~run/output))
 		; Empty paths and trailing slashes cannot name a build artifact.
-		&if icmp eq i64 %base/len, 0 { &ret @cli.usage(&~ctx, &s"invalid_output_path", &s"expected an output filename") }
+		&if icmp eq i64 %base/len, 0 { &ret @cli.usage(~ctx, &s"invalid_output_path", &s"expected an output filename") }
 		~suffix = @str.slice(%base, @driver.stem(%base), %base/len)
 	}
 	; An unknown explicit format or an unrecognized inferred suffix is a usage error.
-	&if !@driver.format(&~run/plan, &~suffix) {
+	&if !@driver.format(~run/plan, ~suffix) {
 		; An explicit kind is independent of the destination spelling.
-		&if icmp ne i64 ~run/plan/emit/len, 0 { &ret @cli.usage(&~ctx, &s"invalid_emit", &s"expected bc, ll, asm, obj or exe") }
-		&ret @cli.usage(&~ctx, &s"unknown_output_suffix", &s"unknown output suffix, specify --emit")
+		&if icmp ne i64 ~run/plan/emit/len, 0 { &ret @cli.usage(~ctx, &s"invalid_emit", &s"expected bc, ll, asm, obj or exe") }
+		&ret @cli.usage(~ctx, &s"unknown_output_suffix", &s"unknown output suffix, specify --emit")
 	}
 	; Direct bitcode has no Clang stage to receive compilation arguments.
 	&if icmp ne i64 ~run/plan/flagCount, 0 {
 		; Require the caller to choose a Clang-backed output explicitly.
 		&if and i1 &(@str.equal(~run/plan/emit, &s"bc")), &(@str.equal(~run/plan/optimization, &s"O0")) {
-			&ret @cli.usage(&~ctx, &s"unexpected_clang_arg", &s"unoptimized bitcode does not run Clang")
+			&ret @cli.usage(~ctx, &s"unexpected_clang_arg", &s"unoptimized bitcode does not run Clang")
 		}
 	}
 	; A non-linking build must never silently discard requested dependencies.
 	&if icmp ne i64 ~run/plan/linkCount, 0 {
 		; Format inference must finish before this combination is checked.
 		&if !@str.equal(~run/plan/emit, &s"exe") {
-			&ret @cli.usage(&~ctx, &s"unexpected_link_input", &s"link arguments require executable output")
+			&ret @cli.usage(~ctx, &s"unexpected_link_input", &s"link arguments require executable output")
 		}
 	}
 	~run/stage = &s"plan"
 	; Default destinations are independent of the source directory.
 	&if icmp eq ptr ~run/output, null {
 		; No later phase can safely consume a partial output spelling.
-		&if !@driver.default(&~ctx, ~suffix) {
-			@stage.error(&~ctx/diagnostics, &s"output_render_failed", &s"cannot derive output filename", &s"check available memory")
+		&if !@driver.default(~ctx, ~suffix) {
+			@stage.error(~ctx/diagnostics, &s"output_render_failed", &s"cannot derive output filename", &s"check available memory")
 			&ret &Status.Failure
 		}
 	}
-	%result = @driver.execute(&~ctx)
+	%result = @driver.execute(~ctx)
 	; A cleanup failure cannot mask an earlier failing phase.
-	&if !@workspace.finish(&~ctx) {
+	&if !@workspace.finish(~ctx) {
 		; A successful publication is not rolled back for a cleanup error.
 		&if icmp eq i32 %result, &Status.Success { ~run/stage = &s"cleanup" }
 		&ret &Status.Failure
@@ -276,20 +276,20 @@ define internal i32 @driver.build(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv)
 
 ; Validate inputs even when workspace creation could fail, protecting sidecars.
 define private i32 @driver.execute(&ref %Context ~ctx) {
-	&ref ~run: %RunReport = &~ctx/report
-	%ready = @module.prepare(&~ctx, @machine.string(~run/source))
+	&ref ~run: %RunReport = ~ctx/report
+	%ready = @module.prepare(~ctx, @machine.string(~run/source))
 	; Retain a unique directory even when no expansion can be attempted.
 	&if ~run/workspace/save {
 		; Preserve a prior load or resolution failure in the report.
 		&if %ready { ~run/stage = &s"workspace" }
 		; A retention request cannot silently degrade to a temporary build.
-		&if !@workspace.create(&~ctx) { &ret &Status.Failure }
+		&if !@workspace.create(~ctx) { &ret &Status.Failure }
 	}
 	; Never expand a partially collected module.
 	&if !%ready { &ret &Status.Failure }
 	; Explicit link inputs join the dependency inventory before destination checks.
-	&if !@link.inputs(&~ctx) { &ret &Status.Failure }
+	&if !@link.inputs(~ctx) { &ret &Status.Failure }
 	; Verification owns all staged outputs through final publication.
-	&if !@verify.module(&~ctx, ~run/output) { &ret &Status.Failure }
+	&if !@verify.module(~ctx, ~run/output) { &ret &Status.Failure }
 	&ret &Status.Success
 }

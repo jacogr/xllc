@@ -125,10 +125,10 @@ The two alternatives below use the existing boolean convention. Keep the pilot i
 &try icmp ne ptr ~arg/expected, null
 
 ; Alternative with &ref ptr(T) as the final output parameter.
-&try @arena.create(~parser/arena, &~arg/expected)
+&try @arena.create(~parser/arena, &addr(~arg/expected))
 
 ; Infer the stride from the address of the typed data pointer.
-&try @array.reserve_typed(&~bindings/data, &~bindings/cap, ~bindings/len, 1)
+&try @array.reserve_typed(&addr(~bindings/data), &addr(~bindings/cap), ~bindings/len, 1)
 ```
 
 Keep a raw allocator behind the typed wrapper. The [current arena](../src/lib/arena.xlls) supports alignment up to eight bytes. It must honor the requested alignment or reject the request before publishing a result. Test zero stride and unsupported alignment for growth as well as allocation. The realloc-based growth helper cannot promise arbitrary alignment. Reject unsupported requests before changing the old pointer or capacity. Include no full expression checker, alias analysis or implementation-body ABI inference in this group.
@@ -179,7 +179,7 @@ Keep combined fallible optionals, arbitrary call chaining, specialized code gene
 - [F0](inputs.md#host-guards) supports OS guards on includes. Defer architecture and ABI selectors, combinations and guards on declarations until a cross-target design exists.
 
 - Consider `&scope { ... }` for explicit case-local lifetimes and future cleanup. Native labels remain independent of lexical scope. When `&defer` lands, start a fresh region at registration and revisit native exits that could bypass cleanup.
-- Explore array argument shorthand such as `@fmt.write(&~out, %format, [%a, %b])` for an adjacent view and count. A possible lowering fills a temporary fixed array left to right and passes its base and length for the call. Settle empty arrays, inference and lifetime rules before adopting syntax. I5 uses explicit wrappers.
+- Explore array argument shorthand such as `@fmt.write(&addr(~out), %format, [%a, %b])` for an adjacent view and count. A possible lowering fills a temporary fixed array left to right and passes its base and length for the call. Settle empty arrays, inference and lifetime rules before adopting syntax. I5 uses explicit wrappers.
 - Defer `&offsetof` and language-level test discovery.
 - Revisit `&for`, `&switch` and short-circuit conditions against real scanner or dispatch code. Use `&while true` for unconditional loops. Leave implicit dereferencing, slice ranges and bounds checks out of the initial subset.
 - Keep byte-prefix literals, interpolation, user macros, general infix expressions and whole-program inference out until workloads justify them. String manipulation belongs in XLLC libraries initially.

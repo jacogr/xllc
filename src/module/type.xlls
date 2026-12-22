@@ -25,7 +25,7 @@ define internal ptr(%Generic) @generic.find(ptr(%Generics) ~scope, %Str %name) {
 	; Bind by spelling only within this declaration.
 	&while icmp ult i64 ~i, ~scope[]/len {
 		; Retain the identity of the binder, independent of the use span.
-		&if @str.equal(~scope[]/data[~i]/name, %name) { &ret &~scope[]/data[~i] }
+		&if @str.equal(~scope[]/data[~i]/name, %name) { &ret &addr(~scope[]/data[~i]) }
 		~i = add i64 ~i, 1
 	}
 	&ret null
@@ -37,7 +37,7 @@ define internal i1 @generic.owns(ptr(%Generics) ~scope, &ref %Generic ~variable)
 	&if icmp eq ptr ~scope, null { &ret false }
 	; A foreign binder can have an ordinal beyond the current scope.
 	&try icmp ult i64 ~variable/ordinal, ~scope[]/len
-	&ret icmp eq ptr &~variable, &~scope[]/data[~variable/ordinal]
+	&ret icmp eq ptr &addr(~variable), &addr(~scope[]/data[~variable/ordinal])
 }
 
 ; Only counted arrays and vectors retain an extent and its original token.
@@ -45,7 +45,7 @@ define internal i1 @generic.owns(ptr(%Generics) ~scope, &ref %Generic ~variable)
 
 ; Roots stay inline. Children occupy their final arena slots in source order.
 ; A zero-length llvm slice means pending or not a standalone value type.
-&enum Type { Unknown, Native, Pointer, Array, View, Named, Aggregate, Packed, Vector, Variable, Substitution }
+&enum Type { Unknown, Native, Pointer, Array, Named, Aggregate, Packed, Vector, Variable, Substitution }
 %Type = &type {
 	provider: %Span,
 	kind: i32, readonly: i1, has_variables: i1, partial: i1, variable: ptr(%Generic), scalable: i1, span: %Span, llvm: %Str, identity: ptr(%TypeDef), canonical: ptr(%Type),
@@ -65,7 +65,7 @@ define internal i1 @generic.owns(ptr(%Generics) ~scope, &ref %Generic ~variable)
 define internal ptr(%Type) @type.canonical(&ref %Type ~typ) {
 	; A canonical root never needs another lookup.
 	&if icmp ne ptr ~typ/canonical, null { &ret ~typ/canonical }
-	&ret &~typ
+	&ret &addr(~typ)
 }
 
 ; Keep argument use sites separate from the captured type's declaration span.
@@ -77,7 +77,7 @@ define internal ptr(%Type) @type.canonical(&ref %Type ~typ) {
 ; Reference parameters and storage addresses borrow the same stable object
 ; occurrence. Only the synthesized pointer needs a new arena slot.
 define internal ptr(%Type) @type.address(&ref %Arena ~arena, &ref %Type ~object, %Span %site, i1 %readonly) {
-	~out: ptr(%Type) = @arena.alloc(&~arena, 1, &sizeof(%Type))
+	~out: ptr(%Type) = @arena.alloc(~arena, 1, &sizeof(%Type))
 	; Never publish a partial pointer after allocation failure.
 	&if icmp eq ptr ~out, null { &ret null }
 	~out[] = zeroinitializer
@@ -86,9 +86,7 @@ define internal ptr(%Type) @type.address(&ref %Arena ~arena, &ref %Type ~object,
 	~out[]/span = %site
 	~out[]/llvm = &s"ptr"
 	~out[]/len = 1
-	~out[]/children = &~object
-	; A view addresses the first element directly, without an array object.
-	&if icmp eq i32 ~object/kind, &Type::View { ~out[]/children = ~object/children }
+	~out[]/children = &addr(~object)
 	~out[]/has_variables = ~out[]/children[]/has_variables
 	&ret ~out
 }
@@ -118,7 +116,7 @@ define private i1 @type.units(&ref %Scanner ~scan, &ref %Type.Parts ~parts) {
 	; Drain the bounded scanner so nested groups are validated as one unit.
 	&while true {
 		; Only the scanner reports unbalanced groups and unfinished quotes.
-		&try @scanner.next(&~scan, &~token)
+		&try @scanner.next(~scan, ~token)
 		; End of range also permits an empty field list.
 		&if icmp eq i32 ~token/kind, &Token::Eof { &ret true }
 		; Comments inside an enclosing list are trivia between type tokens.
@@ -165,8 +163,8 @@ define internal i1 @type.parts(&ref %Type.Parser ~parser, %Span ~range, &ref %Ty
 	~parts = zeroinitializer
 	~parts/span/file = ~range/file
 	~scan: %Scanner = @scanner.init(~parser/sources[], ~parser/diagnostics[], ~range)
-	%ok = @type.units(&~scan, &~parts)
-	@scanner.destroy(&~scan)
+	%ok = @type.units(~scan, ~parts)
+	@scanner.destroy(~scan)
 	&ret %ok
 }
 
@@ -186,7 +184,7 @@ define internal i1 @type.count_list(&ref %Scanner ~scan, &ref i64 ~count) {
 	; Balanced elements can contain commas at any deeper nesting level.
 	&while true {
 		; Missing elements are diagnosed once by the shared scanner.
-		&try @scanner.element(&~scan, &~part)
+		&try @scanner.element(~scan, ~part)
 		; An empty list or a permitted trailing comma contributes no element.
 		&if icmp eq i64 ~part/start, ~part/end { &break }
 		~count = add i64 ~count, 1
@@ -227,9 +225,9 @@ define internal i1 @type.lower(&ref %Type.Parser ~parser, &ref %Type ~out) {
 	&if %replace {
 		~gap/end = ~out/sequence[]/count/start
 		; Retain the opening delimiter and any scalable vector prefix.
-		&try @buffer.append(&~parser/scratch, @span.bytes(~parser/sources[], ~gap))
+		&try @buffer.append(~parser/scratch, @span.bytes(~parser/sources[], ~gap))
 		; Resolved counts borrow stable symbol or source bytes.
-		&try @buffer.append(&~parser/scratch, ~out/sequence[]/extent)
+		&try @buffer.append(~parser/scratch, ~out/sequence[]/extent)
 		~gap/start = ~out/sequence[]/count/end
 	}
 	~i = 0
@@ -237,23 +235,23 @@ define internal i1 @type.lower(&ref %Type.Parser ~parser, &ref %Type ~out) {
 	&while icmp ult i64 ~i, ~out/len {
 		~gap/end = ~out/children[~i]/span/start
 		; Retain the original bytes preceding this child.
-		&try @buffer.append(&~parser/scratch, @span.bytes(~parser/sources[], ~gap))
+		&try @buffer.append(~parser/scratch, @span.bytes(~parser/sources[], ~gap))
 		; Use the first lowered byte because an alias can hide any element type.
 		&if and i1 &(icmp ne ptr ~out/sequence, null), &(@scanner.word(~out/children[~i]/llvm/data[0])) {
 			; Compact arrays and vectors must keep x separate from the next word.
 			&if icmp eq i8 ~parser/scratch/data[&(sub i64 ~parser/scratch/len, 1)], 'x' {
 				; Keep generated slots and stores consistent with signature edits.
-				&try @buffer.append_byte(&~parser/scratch, ' ')
+				&try @buffer.append_byte(~parser/scratch, ' ')
 			}
 		}
 		; Child spellings never point into this scratch allocation.
-		&try @buffer.append(&~parser/scratch, ~out/children[~i]/llvm)
+		&try @buffer.append(~parser/scratch, ~out/children[~i]/llvm)
 		~gap/start = ~out/children[~i]/span/end
 		~i = add i64 ~i, 1
 	}
 	~gap/end = ~out/span/end
 	; Preserve the outer delimiter and trailing trivia.
-	&try @buffer.append(&~parser/scratch, @span.bytes(~parser/sources[], ~gap))
+	&try @buffer.append(~parser/scratch, @span.bytes(~parser/sources[], ~gap))
 	%copy = @arena.alloc(~parser/arena[], ~parser/scratch/len, 1)
 	; Publish the new spelling only in stable storage.
 	&try icmp ne ptr %copy, null
@@ -263,15 +261,14 @@ define internal i1 @type.lower(&ref %Type.Parser ~parser, &ref %Type ~out) {
 	&ret true
 }
 
-; Parse a nested occurrence directly in the arena. Only an outer &ref may
-; introduce a view, so nested occurrences always require a value type.
+; Parse a nested occurrence directly in the arena.
 define private i1 @type.child(&ref %Type.Parser ~parser, &ref %Type ~out, %Span %range) {
 	~out/len = 1
 	~out/children = @arena.alloc(~parser/arena[], 1, &sizeof(%Type))
 	; Never descend with a null output pointer.
 	&try icmp ne ptr ~out/children, null
 	; Collect the child's dependency before erasing a pointer annotation.
-	&try @type.parse(&~parser, %range, false, ~out/children[])
+	&try @type.parse(~parser, %range, ~out/children[])
 	~out/has_variables = ~out/children[]/has_variables
 	&ret true
 }
@@ -279,7 +276,7 @@ define private i1 @type.child(&ref %Type.Parser ~parser, &ref %Type ~out, %Span 
 ; A fixed container cannot embed a dynamically sized element by value.
 define internal i1 @type.fixed_member(&ref %Type.Parser ~parser, &ref %Type ~typ) {
 	; Pointer annotations may still mention variables behind the pointer.
-	&if @type.runtime_sized(&~typ) {
+	&if @type.runtime_sized(~typ) {
 		&ret @diagnostics.error(~parser/diagnostics[], ~typ/span, &s"dynamic_member", &s"member requires a fixed layout", &s"use ptr(T) to store a pointer to a variable-sized object")
 	}
 	&ret true
@@ -288,7 +285,7 @@ define internal i1 @type.fixed_member(&ref %Type.Parser ~parser, &ref %Type ~typ
 ; Inline members and constructor arguments share an ordered, balanced list.
 define internal i1 @type.members(&ref %Type.Parser ~parser, &ref %Type ~out, &ref %Scanner ~scan) {
 	; Nested aggregates remain single members on both traversals.
-	&try @type.count_list(&~scan, &~out/len)
+	&try @type.count_list(~scan, ~out/len)
 	; An empty struct borrows its original spelling and owns no member array.
 	&if icmp eq i64 ~out/len, 0 { &ret true }
 	~out/children = @arena.alloc(~parser/arena[], ~out/len, &sizeof(%Type))
@@ -299,20 +296,20 @@ define internal i1 @type.members(&ref %Type.Parser ~parser, &ref %Type ~out, &re
 	; Fill each final slot directly so nested records are never shallow-copied.
 	&while icmp ult i64 ~i, ~out/len {
 		; Revisit the same bounded range as the counting pass.
-		&try @scanner.element(&~scan, &~member)
-		; A struct member cannot be an unbounded reference view.
-		&try @type.parse(&~parser, ~member, false, &~out/children[~i])
+		&try @scanner.element(~scan, ~member)
+		; Resolve the complete member before advancing.
+		&try @type.parse(~parser, ~member, ~out/children[~i])
 		; Constructor arguments describe a layout without occupying inline storage.
 		&if icmp eq i32 ~out/kind, &Type::Aggregate {
 			; Inline fields must preserve the layout of the aggregate.
-			&try @type.fixed_member(&~parser, &~out/children[~i])
+			&try @type.fixed_member(~parser, ~out/children[~i])
 		}
 		~out/has_variables = or i1 ~out/has_variables, ~out/children[~i]/has_variables
 		~i = add i64 ~i, 1
 	}
 	; A named application already has its single base spelling.
 	&if icmp eq i32 ~out/kind, &Type::Named { &ret true }
-	&ret @type.lower(&~parser, &~out)
+	&ret @type.lower(~parser, ~out)
 }
 
 ; Return the decimal prefix length, including for compact LLVM forms like 2xi8.
@@ -332,7 +329,7 @@ define internal i64 @type.digits(%Str %word) {
 define internal i1 @type.qualified_pointer(&ref %Type.Parser ~parser, %Span %range) {
 	~parts: %Type.Parts
 	; Only a complete pointer type can contribute an allocation stride.
-	&try @type.parts(&~parser, %range, &~parts)
+	&try @type.parts(~parser, %range, ~parts)
 	; Reject trailing operands and missing address-space arguments.
 	&try icmp eq i64 ~parts/len, 3
 	; The keyword pair is distinct from a function type or a value.
@@ -344,7 +341,7 @@ define internal i1 @type.qualified_pointer(&ref %Type.Parser ~parser, %Span %ran
 	; Only strip a balanced pair of parentheses.
 	&try icmp eq i8 %text/data[0], '('
 	; Ignore trivia around the unsigned decimal address space.
-	&try @type.parts(&~parser, @type.interior(%group), &~parts)
+	&try @type.parts(~parser, @type.interior(%group), ~parts)
 	; The group must contain a single numeric token.
 	&try icmp eq i64 ~parts/len, 1
 	%number = @span.bytes(~parser/sources[], ~parts/span)
@@ -353,10 +350,10 @@ define internal i1 @type.qualified_pointer(&ref %Type.Parser ~parser, %Span %ran
 
 ; Parse the shared count and element syntax for arrays and vector wrappers.
 ; A symbolic count keeps its source span alongside its resolved decimal extent.
-define private i1 @type.sequence(&ref %Type.Parser ~parser, &ref %Type ~out, i1 %vector, i1 %reference) {
+define private i1 @type.sequence(&ref %Type.Parser ~parser, &ref %Type ~out, i1 %vector) {
 	~parts: %Type.Parts
 	; Ignore outer trivia when identifying the count and immediate element.
-	&try @type.parts(&~parser, @type.interior(~out/span), &~parts)
+	&try @type.parts(~parser, @type.interior(~out/span), ~parts)
 	; Empty brackets do not identify an element type.
 	&if icmp eq i64 ~parts/len, 0 {
 		&ret @diagnostics.error(~parser/diagnostics[], ~out/span, &s"missing_element_type", &s"missing element type", &s"put a type inside the delimiters")
@@ -367,8 +364,8 @@ define private i1 @type.sequence(&ref %Type.Parser ~parser, &ref %Type ~out, i1 
 	&if and i1 %vector, &(icmp eq i8 ~word/data[0], '{') {
 		~out/kind = &Type::Packed
 		; The inner struct lowers its own members first.
-		&try @type.child(&~parser, &~out, ~parts/span)
-		&ret @type.lower(&~parser, &~out)
+		&try @type.child(~parser, ~out, ~parts/span)
+		&ret @type.lower(~parser, ~out)
 	}
 	; A scalable vector has an additional vscale x prefix.
 	&if and i1 %vector, &(@str.equal(~word, &s"vscale")) {
@@ -384,24 +381,19 @@ define private i1 @type.sequence(&ref %Type.Parser ~parser, &ref %Type ~out, i1 
 	%localCount = @lexical.local(~word)
 	%symbolic = icmp eq i8 %localCount/data[0], '&'
 	~width: i64 = @type.digits(~word)
-	; An uncounted view may start with a local element query.
+	; A local type query cannot serve as a symbolic count.
 	%marker = @type.marker(~word)
 	; A symbolic token occupies its entire scanner unit.
 	&if and i1 %symbolic, &(xor i1 %marker, true) { ~width = ~word/len }
-	; Without an explicit count, only a direct reference can admit a view.
+	; Require a count for every array type.
 	&if icmp eq i64 ~width, 0 {
 		; Native angle-bracket spellings outside supported wrappers stay opaque.
 		&if %vector {
 			~out/kind = &Type::Native
 			&ret true
 		}
-		; A view cannot be stored, returned or nested inside another type.
-		&if !%reference {
-			&ret @diagnostics.error(~parser/diagnostics[], ~out/span, &s"unbounded_array", &s"unbounded array requires &ref", &s"use a fixed count or pass the view directly by reference")
-		}
-		~out/kind = &Type::View
-		~out/llvm = zeroinitializer
-		&ret @type.child(&~parser, &~out, ~parts/span)
+		; References to arrays preserve their full fixed extent.
+		&ret @diagnostics.error(~parser/diagnostics[], ~out/span, &s"unbounded_array", &s"array requires a count", &s"use [N x T] or ptr(T) with an explicit length")
 	}
 	~out/sequence = @arena.alloc(~parser/arena[], 1, &sizeof(%TypeSequence))
 	; A symbolic count keeps an empty extent until module resolution.
@@ -426,16 +418,16 @@ define private i1 @type.sequence(&ref %Type.Parser ~parser, &ref %Type ~out, i1 
 	}
 	~parts/span/start = add i64 ~parts/first[~unit]/start, &(add i64 ~separator, 1)
 	; The nested parser trims any comments and whitespace after the separator.
-	&try @type.child(&~parser, &~out, ~parts/span)
+	&try @type.child(~parser, ~out, ~parts/span)
 	; Counted sequences require fixed element stride.
-	&try @type.fixed_member(&~parser, ~out/children[])
+	&try @type.fixed_member(~parser, ~out/children[])
 	; Keep the element annotation even while the count remains unresolved.
 	&if %symbolic {
 		~out/llvm = zeroinitializer
 		&ret true
 	}
 	~out/sequence[]/extent = @span.bytes(~parser/sources[], ~out/sequence[]/count)
-	&ret @type.lower(&~parser, &~out)
+	&ret @type.lower(~parser, ~out)
 }
 
 ; Both explicit spellings own a balanced group in any type position.
@@ -445,11 +437,11 @@ define internal i1 @type.marker(%Str %word) {
 
 ; Parse a root in its final storage. Reference permission applies only to
 ; this occurrence. Unrecognized native spellings remain available to LLVM.
-define internal i1 @type.parse(&ref %Type.Parser ~parser, %Span %range, i1 %reference, &ref %Type ~out) {
+define internal i1 @type.parse(&ref %Type.Parser ~parser, %Span %range, &ref %Type ~out) {
 	~out = zeroinitializer
 	~parts: %Type.Parts
 	; Keep a trimmed type span while preserving internal syntax verbatim.
-	&try @type.parts(&~parser, %range, &~parts)
+	&try @type.parts(~parser, %range, ~parts)
 	; Never dereference a missing first token.
 	&if icmp eq i64 ~parts/len, 0 {
 		&ret @diagnostics.error(~parser/diagnostics[], %range, &s"missing_type", &s"missing type", &s"provide a type such as i32")
@@ -485,7 +477,7 @@ define internal i1 @type.parse(&ref %Type.Parser ~parser, %Span %range, i1 %refe
 		~out/llvm = zeroinitializer
 		%prior = ~parser/managed
 		~parser/managed = true
-		%inner_ok = @type.child(&~parser, &~out, @type.interior(~parts/last))
+		%inner_ok = @type.child(~parser, ~out, @type.interior(~parts/last))
 		~parser/managed = %prior
 		&ret %inner_ok
 	}
@@ -498,7 +490,7 @@ define internal i1 @type.parse(&ref %Type.Parser ~parser, %Span %range, i1 %refe
 			&ret @diagnostics.error(~parser/diagnostics[], ~parts/span, &s"nonlocal_typeof", &s"typeof requires a function-local value", &s"write an explicit type outside a function body")
 		}
 		; Preserve this occurrence's span for lowering surrounding type syntax.
-		%queried = call i1 %lookup(ptr ~parser/local, ptr &~parts, i1 %reference, ptr &~out/canonical)
+		%queried = call i1 %lookup(ptr ~parser/local, ptr &addr(~parts), ptr &addr(~out/canonical))
 		; Only a successfully discovered type has a stable canonical root.
 		&try %queried
 		~out/llvm = ~out/canonical[]/llvm
@@ -519,7 +511,7 @@ define internal i1 @type.parse(&ref %Type.Parser ~parser, %Span %range, i1 %refe
 				~inner: %Span = @type.interior(~parts/first[1])
 				~element: %Type.Parts
 				; The qualifier applies only to this pointer, never to its child.
-				&try @type.parts(&~parser, ~inner, &~element)
+				&try @type.parts(~parser, ~inner, ~element)
 				; Empty annotations retain the ordinary missing-type diagnostic.
 				&if icmp ne i64 ~element/len, 0 {
 					~out/readonly = @str.equal(@span.bytes(~parser/sources[], ~element/first[0]), &s"&const")
@@ -533,7 +525,7 @@ define internal i1 @type.parse(&ref %Type.Parser ~parser, %Span %range, i1 %refe
 						}
 					}
 				}
-				%parsed = @type.child(&~parser, &~out, ~inner)
+				%parsed = @type.child(~parser, ~out, ~inner)
 				~parser/managed = %outer
 				&ret %parsed
 			}
@@ -578,22 +570,22 @@ define internal i1 @type.parse(&ref %Type.Parser ~parser, %Span %range, i1 %refe
 		~out/llvm = %first
 		&ret true
 	}
-	; Arrays and reference-only views share the same opening bracket.
+	; A bracketed type denotes a fixed array.
 	&if icmp eq i8 %first/data[0], '[' {
 		~out/kind = &Type::Array
-		&ret @type.sequence(&~parser, &~out, false, %reference)
+		&ret @type.sequence(~parser, ~out, false)
 	}
 	; Vectors and packed structs are aggregates without array indexing rules.
 	&if icmp eq i8 %first/data[0], '<' {
 		~out/kind = &Type::Vector
-		&ret @type.sequence(&~parser, &~out, true, false)
+		&ret @type.sequence(~parser, ~out, true)
 	}
 	; Inline fields have ordered types but no managed names.
 	&if icmp eq i8 %first/data[0], '{' {
 		~out/kind = &Type::Aggregate
 		~scan: %Scanner = @scanner.init(~parser/sources[], ~parser/diagnostics[], @type.interior(~out/span))
-		%ok = @type.members(&~parser, &~out, &~scan)
-		@scanner.destroy(&~scan)
+		%ok = @type.members(~parser, ~out, ~scan)
+		@scanner.destroy(~scan)
 		&ret %ok
 	}
 	&ret true
@@ -602,15 +594,15 @@ define internal i1 @type.parse(&ref %Type.Parser ~parser, %Span %range, i1 %refe
 ; Borrow stable owners and give this parsing batch its own temporary buffer.
 define internal %Type.Parser @type.init(&ref %Sources ~sources, &ref %Diagnostics ~items, &ref %Arena ~arena) {
 	~parser: %Type.Parser = zeroinitializer
-	~parser/sources = &~sources
-	~parser/diagnostics = &~items
-	~parser/arena = &~arena
+	~parser/sources = &addr(~sources)
+	~parser/diagnostics = &addr(~items)
+	~parser/arena = &addr(~arena)
 	&ret ~parser
 }
 
 ; All published type spellings outlive this scratch allocation.
 define internal void @type.destroy(&ref %Type.Parser ~parser) {
-	@buffer.destroy(&~parser/scratch)
+	@buffer.destroy(~parser/scratch)
 	ret void
 }
 
@@ -633,7 +625,7 @@ define internal void @type.capture(&ref %TypeArgument ~arg, &ref %Type ~actual, 
 	&if and i1 ~arg/provisional, &(xor i1 %provisional, true) { ~arg = zeroinitializer }
 	; The entire actual subtree is evidence, including a bare opaque pointer.
 	&if icmp eq ptr ~arg/typ, null {
-		~arg/typ = &~actual
+		~arg/typ = &addr(~actual)
 		~arg/provisional = %provisional
 		~arg/origin = %origin
 		ret void
@@ -643,8 +635,8 @@ define internal void @type.capture(&ref %TypeArgument ~arg, &ref %Type ~actual, 
 	; Later arguments must not overwrite either side of the first conflict.
 	&if icmp ne ptr ~arg/conflict, null { ret void }
 	; Assignment's outer pointer relaxation never applies within a captured type.
-	&if !@type.equal(~arg/typ[], &~actual) {
-		~arg/conflict = &~actual
+	&if !@type.equal(~arg/typ[], ~actual) {
+		~arg/conflict = &addr(~actual)
 		~arg/other = %origin
 	}
 	ret void
@@ -684,7 +676,7 @@ define private i1 @type.walk(&ref %Type ~left, &ref %Type ~right, ptr(%Generics)
 		&try @generic.owns(~a, ~left/variable[])
 		; A whole subtree must be complete before a variable can capture it.
 		&if ~right/partial { &ret true }
-		@type.capture(&~args[~left/variable[]/ordinal], &~right, %origin, %provisional)
+		@type.capture(~args[~left/variable[]/ordinal], ~right, %origin, %provisional)
 		&ret true
 	}
 	; Distinct constructors cannot represent the same annotation.
@@ -700,7 +692,7 @@ define private i1 @type.walk(&ref %Type ~left, &ref %Type ~right, ptr(%Generics)
 		&ret icmp eq i64 ~left/variable[]/ordinal, ~right/variable[]/ordinal
 	}
 	; Both roots are now known to have the same non-variable kind.
-	&try @type.shape(&~left, &~right)
+	&try @type.shape(~left, ~right)
 	~i: i64 = 0
 	; Only a read-only pointer can safely weaken its child. Named applications
 	; remain invariant, including when nested below a protected slot.
@@ -717,7 +709,7 @@ define private i1 @type.walk(&ref %Type ~left, &ref %Type ~right, ptr(%Generics)
 	; Member comparison never relaxes the opaque pointer rule.
 	&while icmp ult i64 ~i, ~left/len {
 		; Preserve hidden annotations even if LLVM prints the same aggregate.
-		&try @type.walk(&~left/children[~i], &~right/children[~i], ~a, ~b, ~args, %origin, %provisional, ~nested)
+		&try @type.walk(~left/children[~i], ~right/children[~i], ~a, ~b, ~args, %origin, %provisional, ~nested)
 		~i = add i64 ~i, 1
 	}
 	&ret true
@@ -725,34 +717,32 @@ define private i1 @type.walk(&ref %Type ~left, &ref %Type ~right, ptr(%Generics)
 
 ; Interface comparison can rename binders but cannot collect evidence.
 define internal i1 @type.match(&ref %Type ~left, &ref %Type ~right, ptr(%Generics) ~a, ptr(%Generics) ~b) {
-	&ret @type.walk(@type.canonical(&~left), @type.canonical(&~right), ~a, ~b, null, zeroinitializer, false, false)
+	&ret @type.walk(@type.canonical(~left), @type.canonical(~right), ~a, ~b, null, zeroinitializer, false, false)
 }
 
 ; Exact comparison has no declaration correspondence.
 define internal i1 @type.equal(&ref %Type ~left, &ref %Type ~right) {
-	&ret @type.match(&~left, &~right, null, null)
+	&ret @type.match(~left, ~right, null, null)
 }
 
 ; Only a bare parameter needs a runtime layout.
 define internal i1 @type.runtime_sized(&ref %Type ~typ) {
-	&ref ~actual: %Type = @type.canonical(&~typ)
+	&ref ~actual: %Type = @type.canonical(~typ)
 	&ret icmp eq i32 ~actual/kind, &Type::Variable
 }
 
 ; A pointer has a direct representation even when its pointee is dynamic.
 define internal i1 @type.direct(&ref %Type ~typ) {
 	; Unknown operands provide no standalone type.
-	&if !@type.known(&~typ) { &ret false }
-	; A view describes reference indexing only.
-	&if icmp eq i32 ~typ/kind, &Type::View { &ret false }
+	&if !@type.known(~typ) { &ret false }
 	; Void supplies no value for an LLVM operand.
 	&if icmp eq i32 ~typ/kind, &Type::Native { &ret xor i1 &(@str.equal(~typ/llvm, &s"void")), true }
-	&ret xor i1 &(@type.runtime_sized(&~typ)), true
+	&ret xor i1 &(@type.runtime_sized(~typ)), true
 }
 
 ; Dynamic objects still support storage through a supplied layout.
 define internal i1 @type.storable(&ref %Type ~typ) {
-	&ret or i1 &(@type.direct(&~typ)), &(@type.runtime_sized(&~typ))
+	&ret or i1 &(@type.direct(~typ)), &(@type.runtime_sized(~typ))
 }
 
 ; Recognize a resolved native pointer with an address-space suffix.
@@ -771,7 +761,7 @@ define private i1 @type.known(&ref %Type ~typ) {
 	; Structured source types are always comparable after resolution.
 	&if icmp ne i32 ~typ/kind, &Type::Native { &ret true }
 	; Native address-space pointers retain their exact LLVM spelling.
-	&if @type.native_pointer(&~typ) { &ret true }
+	&if @type.native_pointer(~typ) { &ret true }
 	&ret @type.scalar(~typ/llvm)
 }
 
@@ -809,7 +799,7 @@ define internal i1 @type.protected(&ref %Type ~typ) {
 		; Recursive records reach a fixed point during interface resolution.
 		&if ~typ/identity[]/protected_fields { &ret true }
 	}
-	&ret @type.protected_children(&~typ)
+	&ret @type.protected_children(~typ)
 }
 
 ; Inspect only the subtrees that erasure would discard. A bare header retains
@@ -819,7 +809,7 @@ define internal i1 @type.protected_children(&ref %Type ~typ) {
 	; Children are finite syntax trees even for a recursive named declaration.
 	&while icmp ult i64 ~i, ~typ/len {
 		; A single protected field or argument prevents erasure.
-		&if @type.protected(@type.canonical(&~typ/children[~i])) { &ret true }
+		&if @type.protected(@type.canonical(~typ/children[~i])) { &ret true }
 		~i = add i64 ~i, 1
 	}
 	&ret false
@@ -839,32 +829,32 @@ define private i1 @type.base(&ref %Type ~left, &ref %Type ~right) {
 ; Assignment and inference relax opaque pointers only at the operand boundary.
 define internal i1 @type.accept(&ref %Type ~left, &ref %Type ~right, ptr(%Generics) ~scope, ptr(%TypeArgument) ~args, %Span %origin, i1 %provisional) {
 	; Unknown SSA results defer checking until LLVM verification.
-	&if !@type.known(&~left) { &ret true }
+	&if !@type.known(~left) { &ret true }
 	; An unknown destination likewise supplies no constraint.
-	&if !@type.known(&~right) { &ret true }
+	&if !@type.known(~right) { &ret true }
 	%pointers = and i1 &(icmp eq i32 ~left/kind, &Type::Pointer), &(icmp eq i32 ~right/kind, &Type::Pointer)
 	; Never permit an opaque pointer to match a known non-pointer.
 	&if %pointers {
 		; An opaque boundary may refine shape but cannot recover write access.
 		&if and i1 ~right/readonly, &(xor i1 ~left/readonly, true) { &ret false }
 		; Erasing a pointee must preserve every protected slot beneath it.
-		&if icmp eq i64 ~left/len, 0 { &ret xor i1 &(@type.protected_children(&~right)), true }
+		&if icmp eq i64 ~left/len, 0 { &ret xor i1 &(@type.protected_children(~right)), true }
 		; A writable opaque slot must not be used to install protected pointers.
 		&if icmp eq i64 ~right/len, 0 {
-			&ret or i1 ~left/readonly, &(xor i1 &(@type.protected_children(&~left)), true)
+			&ret or i1 ~left/readonly, &(xor i1 &(@type.protected_children(~left)), true)
 		}
 		; Exactly one direct pointer or reference may reach the bare base.
 		&if @type.base(~left/children[], ~right/children[]) { &ret xor i1 &(@type.protected_children(~right/children[])), true }
-	} &elif @type.base(&~left, &~right) {
+	} &elif @type.base(~left, ~right) {
 		; Even a copied bare header can expose shared collection storage.
-		&ret xor i1 &(@type.protected_children(&~right)), true
+		&ret xor i1 &(@type.protected_children(~right)), true
 	}
-	&ret @type.walk(&~left, &~right, ~scope, null, ~args, %origin, %provisional, true)
+	&ret @type.walk(~left, ~right, ~scope, null, ~args, %origin, %provisional, true)
 }
 
 ; Ordinary assignment and final validation never change selected bindings.
 define internal i1 @type.compatible(&ref %Type ~left, &ref %Type ~right) {
-	&ret @type.accept(&~left, &~right, null, null, zeroinitializer, false)
+	&ret @type.accept(~left, ~right, null, null, zeroinitializer, false)
 }
 
 ; Recognize integer widths independently of signedness.
@@ -891,26 +881,26 @@ define internal i1 @type.describe(&ref %Buffer ~out, &ref %Sources ~files, &ref 
 	; Symbol inspection follows aliases at each level, preserving nested arguments.
 	&if %canonical {
 		; An occurrence with a replacement has an alias-free canonical root.
-		&if icmp ne ptr ~typ/canonical, null { &ret @type.describe(&~out, &~files, ~typ/canonical[], true) }
+		&if icmp ne ptr ~typ/canonical, null { &ret @type.describe(~out, ~files, ~typ/canonical[], true) }
 	}
 	; An unresolved sibling has no source spelling to slice.
-	&if icmp eq i32 ~typ/kind, &Type::Unknown { &ret @buffer.append(&~out, &s"?") }
+	&if icmp eq i32 ~typ/kind, &Type::Unknown { &ret @buffer.append(~out, &s"?") }
 	; An opaque input has no child from which to reconstruct its qualifier.
-	&if and i1 ~typ/readonly, &(icmp eq i64 ~typ/len, 0) { &ret @buffer.append(&~out, &s"ptr(&const)") }
+	&if and i1 ~typ/readonly, &(icmp eq i64 ~typ/len, 0) { &ret @buffer.append(~out, &s"ptr(&const)") }
 	; Synthesized address types may have only a use span of their own.
 	&if icmp ne ptr ~typ/children, null {
 		; Reference expectations and captured addresses share this representation.
 		&if icmp eq i32 ~typ/kind, &Type::Pointer {
 			; The element occurrence retains its original source type.
-			&try @buffer.append(&~out, &s"ptr(")
+			&try @buffer.append(~out, &s"ptr(")
 			; Show each protected level, even for an extracted address.
 			&if ~typ/readonly {
 				; Keep the qualifier next to its immediate pointee.
-				&try @buffer.append(&~out, &s"&const ")
+				&try @buffer.append(~out, &s"&const ")
 			}
 			; Render the substituted child even when its template spelled ptr(T).
-			&try @type.describe(&~out, &~files, ~typ/children[], %canonical)
-			&ret @buffer.append(&~out, &s")")
+			&try @type.describe(~out, ~files, ~typ/children[], %canonical)
+			&ret @buffer.append(~out, &s")")
 		}
 	}
 	; A canonical child can originate in another file. Render delimiters from
@@ -920,7 +910,7 @@ define internal i1 @type.describe(&ref %Buffer ~out, &ref %Sources ~files, &ref 
 	; Named arguments stop at the constructor, never its recursive fields.
 	&if icmp eq i32 ~typ/kind, &Type::Named {
 		; Retain the constructor's own spelling after substitution.
-		&try @buffer.append(&~out, ~typ/llvm)
+		&try @buffer.append(~out, ~typ/llvm)
 		; Bare names have no argument suffix.
 		&if icmp eq i64 ~typ/len, 0 { &ret true }
 		~open = &s"("
@@ -929,26 +919,26 @@ define internal i1 @type.describe(&ref %Buffer ~out, &ref %Sources ~files, &ref 
 		; A packed record wraps this complete struct in angle brackets.
 		~open = &s"{"
 		~close = &s"}"
-	} &elif or i1 &(icmp eq i32 ~typ/kind, &Type::Array), &(icmp eq i32 ~typ/kind, &Type::View) {
-		; Only a fixed array also prints an extent.
+	} &elif icmp eq i32 ~typ/kind, &Type::Array {
+		; Print the fixed array extent before the element.
 		~open = &s"["
 		~close = &s"]"
 	}
 	; Both unary wrappers and ordered argument lists use resolved children.
 	&if icmp ne i64 ~typ/len, 0 {
 		; Write the constructor delimiter before the optional count.
-		&try @buffer.append(&~out, ~open)
+		&try @buffer.append(~out, ~open)
 		; Scalable vectors distinguish their minimum count.
 		&if ~typ/scalable {
 			; The multiplier precedes the element count.
-			&try @buffer.append(&~out, &s"vscale x ")
+			&try @buffer.append(~out, &s"vscale x ")
 		}
 		; Arrays and vectors have a normalized count independent of their source.
 		&if icmp ne ptr ~typ/sequence, null {
 			; Preserve the full decimal extent without integer conversion.
-			&try @buffer.append(&~out, ~typ/sequence[]/extent)
+			&try @buffer.append(~out, ~typ/sequence[]/extent)
 			; Separate the count from the child type.
-			&try @buffer.append(&~out, &s" x ")
+			&try @buffer.append(~out, &s" x ")
 		}
 		~i: i64 = 0
 		; Only siblings share a separator.
@@ -956,19 +946,19 @@ define internal i1 @type.describe(&ref %Buffer ~out, &ref %Sources ~files, &ref 
 			; No comma precedes the first type.
 			&if icmp ne i64 ~i, 0 {
 				; Separate adjacent member or application arguments.
-				&try @buffer.append(&~out, &s", ")
+				&try @buffer.append(~out, &s", ")
 			}
 			; Each canonical child retains its own source origin.
-			&try @type.describe(&~out, &~files, &~typ/children[~i], %canonical)
+			&try @type.describe(~out, ~files, ~typ/children[~i], %canonical)
 			~i = add i64 ~i, 1
 		}
-		&ret @buffer.append(&~out, ~close)
+		&ret @buffer.append(~out, ~close)
 	}
 	; A synthesized scalar's origin can spell a literal instead of its chosen width.
-	&if icmp eq i32 ~typ/kind, &Type::Native { &ret @buffer.append(&~out, ~typ/llvm) }
+	&if icmp eq i32 ~typ/kind, &Type::Native { &ret @buffer.append(~out, ~typ/llvm) }
 	; A null literal carries an opaque pointer with a literal use span.
-	&if icmp eq i32 ~typ/kind, &Type::Pointer { &ret @buffer.append(&~out, &s"ptr") }
-	&ret @buffer.append(&~out, @span.bytes(&~files, ~typ/span))
+	&if icmp eq i32 ~typ/kind, &Type::Pointer { &ret @buffer.append(~out, &s"ptr") }
+	&ret @buffer.append(~out, @span.bytes(~files, ~typ/span))
 }
 
 ; Attach a namespace to an occurrence without changing the shared canonical type.
@@ -978,7 +968,7 @@ define internal i1 @type.provenance(&ref %Arena ~arena, %Span %provider, &ref pt
 	%kind = ~result[]/kind
 	; Only a named value or its immediate pointer can supply a receiver.
 	&if and i1 &(icmp ne i32 %kind, &Type::Named), &(icmp ne i32 %kind, &Type::Pointer) { &ret true }
-	~copy: ptr(%Type) = @arena.alloc(&~arena, 1, &sizeof(%Type))
+	~copy: ptr(%Type) = @arena.alloc(~arena, 1, &sizeof(%Type))
 	; Retain the occurrence for the caller's full inference lifetime.
 	&try icmp ne ptr ~copy, null
 	~copy[] = ~result[]

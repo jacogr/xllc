@@ -53,9 +53,9 @@ define i32 @main() {
 	~p: %Pair(%Leaf, %Leaf) = zeroinitializer
 	~l/n = 20
 	~r/n = 1
-	~p/a = &~l
-	~p/b = &~r
-	%n = @sum(&~p)
+	~p/a = &addr(~l)
+	~p/b = &addr(~r)
+	%n = @sum(&addr(~p))
 	; Both operations together must produce 21 + 1 + 20.
 	&if icmp ne i64 %n, 42 { &ret 1 }
 	&ret 0

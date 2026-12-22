@@ -32,7 +32,7 @@ define internal void @token.update(ptr(%Token) %p) {
 ; Check both SSA and storage fields against the same enum.
 define i32 @main() {
 	~token: %Token = zeroinitializer
-	@token.update(&~token)
+	@token.update(&addr(~token))
 	%copy = ~token
 	; An implicit enum member follows the explicit base.
 	&if icmp ne i32 %copy/kind, 42 { &ret 1 }

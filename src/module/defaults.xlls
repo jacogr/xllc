@@ -26,7 +26,7 @@ define private i32 @default.category(&ref %FunctionEmitter ~work, %Span ~site, %
 	&if icmp eq i8 %word/data[0], '&' {
 		; The discovery record knows whether the authored asset requested a terminator.
 		&if @str.equal(%word, &s"&embed") {
-			%request = @literal.request(&~module, ~site)
+			%request = @literal.request(~module, ~site)
 			; The operand emitter diagnoses an unavailable request.
 			&if icmp eq i64 %request, -1 { &ret &Default::None }
 			&ret select i1 ~work/inputs/files[]/embeds/data[%request]/terminated, i32 &Default::String, i32 &Default::Slice
@@ -36,12 +36,12 @@ define private i32 @default.category(&ref %FunctionEmitter ~work, %Span ~site, %
 			&ret select i1 &(icmp eq i8 %word/data[1], 's'), i32 &Default::Slice, i32 &Default::String
 		}
 		%key = @str.slice(%word, 1, %word/len)
-		%id = @module.find_literal(&~module, %key)
+		%id = @module.find_literal(~module, %key)
 		; Only a well-formed symbolic name can be diagnosed before emission.
 		&if icmp eq i64 %id, -1 {
 			&ret select i1 &(@literal.reference(%key)), i32 &Default::UnknownSymbol, i32 &Default::None
 		}
-		&ref ~symbol: %Symbol = &~module/symbols/data[%id]
+		&ref ~symbol: %Symbol = ~module/symbols/data[%id]
 		&ref ~literal: %Literal = &addr(~module/data[~symbol/decl]/literal[])
 		; Backing storage and spelling are independent of the operand's type.
 		&if icmp ne ptr ~literal/bytes, null {
@@ -75,7 +75,7 @@ define internal void @default.native(&ref %Type ~typ, %Str %llvm, %Span %site) {
 ; A byte slice can adopt any compatible two-field record, including aliases.
 define private i1 @default.slice(&ref %FunctionEmitter ~work, &ref %Type ~expected, &ref %Type ~shape, &ref i1 ~match) {
 	~match = false
-	~record: ptr(%Type) = &~expected
+	~record: ptr(%Type) = &addr(~expected)
 	; Native named types retain their layout without managed field records.
 	&if icmp eq i32 ~expected/kind, &Type::Named {
 		; Inspect an unpacked native record only at the actual slice use.
@@ -86,14 +86,14 @@ define private i1 @default.slice(&ref %FunctionEmitter ~work, &ref %Type ~expect
 			; Packed, opaque and non-record types cannot take this initializer.
 			&if icmp ne i8 %body/data[0], '{' { &ret true }
 			; Resolve an anonymous layout without changing the original declaration.
-			&try @annotation.type(&~work, ~expected/identity[]/rhs, false, &~record)
+			&try @annotation.type(~work, ~expected/identity[]/rhs, ~record)
 		}
 	}
 	; Anonymous layouts expose their ordered children directly.
 	&if icmp eq i32 ~record[]/kind, &Type::Aggregate {
 		; Reject extra fields and incomplete layouts.
 		&if icmp ne i64 ~record[]/len, 2 { &ret true }
-		~match = and i1 &(@type.compatible(&~record[]/children[0], &~shape/children[0])), &(@type.compatible(&~record[]/children[1], &~shape/children[1]))
+		~match = and i1 &(@type.compatible(~record[]/children[0], ~shape/children[0])), &(@type.compatible(~record[]/children[1], ~shape/children[1]))
 	} &elif icmp eq i32 ~record[]/kind, &Type::Named {
 		; Only a record with both pointer and count can receive the initializer.
 		&if icmp ne i64 ~expected/identity[]/count, 2 { &ret true }
@@ -102,9 +102,9 @@ define private i1 @default.slice(&ref %FunctionEmitter ~work, &ref %Type ~expect
 		&while icmp ult i64 ~i, 2 {
 			~field: ptr(%Type)
 			; Resolve each field in the consumer's declaration scope.
-			&try @type.field(&~work, &~expected, &~expected/identity[]/fields[~i], ~expected/span, &~field)
+			&try @type.field(~work, ~expected, ~expected/identity[]/fields[~i], ~expected/span, ~field)
 			; The pointer and length must retain their exact order.
-			&if !@type.compatible(~field[], &~shape/children[~i]) { &ret true }
+			&if !@type.compatible(~field[], ~shape/children[~i]) { &ret true }
 			~i = add i64 ~i, 1
 		}
 		~match = true
@@ -115,7 +115,7 @@ define private i1 @default.slice(&ref %FunctionEmitter ~work, &ref %Type ~expect
 ; Discovery passes no context. Materialization chooses the consumer's width
 ; or record only within the same literal category, before final compatibility.
 define internal i1 @default.resolve(&ref %FunctionEmitter ~work, %Span %site, %Str %word, ptr(%Type) ~expected, i1 %legacy, &ref ptr(%Type) ~actual) {
-	%kind = @default.category(&~work, %site, %word)
+	%kind = @default.category(~work, %site, %word)
 	; A missing declaration cannot be repaired by annotating the destination.
 	&if icmp eq i32 %kind, &Default::UnknownSymbol { &ret @literal.unknown(~work/inputs/diagnostics[], ~work/inputs/module[], %site, %word, false) }
 	; Null, aggregate literals, undef, poison and raw results supply no default.
@@ -141,7 +141,7 @@ define internal i1 @default.resolve(&ref %FunctionEmitter ~work, %Span %site, %S
 			}
 		}
 	}
-	~actual = @arena.alloc(&~work/arena, 1, &sizeof(%Type))
+	~actual = @arena.alloc(~work/arena, 1, &sizeof(%Type))
 	; Every fallback must outlive argument discovery.
 	&try icmp ne ptr ~actual, null
 	; Positive and negative integers share the same fallback.
@@ -155,7 +155,7 @@ define internal i1 @default.resolve(&ref %FunctionEmitter ~work, %Span %site, %S
 		&ret true
 	}
 	@default.native(~actual[], &s"i8", %site)
-	~pointer: ptr(%Type) = @type.address(&~work/arena, ~actual[], %site, true)
+	~pointer: ptr(%Type) = @type.address(~work/arena, ~actual[], %site, true)
 	; Both byte representations carry a byte pointer.
 	&try icmp ne ptr ~pointer, null
 	; Only a direct literal with a legacy destination can use the historical
@@ -166,7 +166,7 @@ define internal i1 @default.resolve(&ref %FunctionEmitter ~work, %Span %site, %S
 	~actual = ~pointer
 	; A terminated string has no count field.
 	&if icmp eq i32 %kind, &Default::String { &ret true }
-	~actual = @arena.alloc(&~work/arena, 3, &sizeof(%Type))
+	~actual = @arena.alloc(~work/arena, 3, &sizeof(%Type))
 	; Keep the structural root and its ordered children together.
 	&try icmp ne ptr ~actual, null
 	~actual[] = zeroinitializer
@@ -174,14 +174,14 @@ define internal i1 @default.resolve(&ref %FunctionEmitter ~work, %Span %site, %S
 	~actual[]/span = %site
 	~actual[]/llvm = &s"{ ptr, i64 }"
 	~actual[]/len = 2
-	~actual[]/children = &~actual[1]
+	~actual[]/children = &addr(~actual[1])
 	~actual[1] = ~pointer[]
-	@default.native(&~actual[2], &s"i64", %site)
+	@default.native(~actual[2], &s"i64", %site)
 	; A known compatible slice keeps the consumer's named identity.
 	&if icmp ne ptr ~expected, null {
 		~match: i1
 		; Check substituted fields before selecting the named representation.
-		&try @default.slice(&~work, ~expected[], ~actual[], &~match)
+		&try @default.slice(~work, ~expected[], ~actual[], ~match)
 		; An incompatible consumer receives the ordinary type mismatch.
 		&if ~match { ~actual = ~expected }
 	}
@@ -193,7 +193,7 @@ define internal i1 @default.check(&ref %FunctionEmitter ~work, %Span %expr, &ref
 	; Only decimal integers can silently lose high bits during assembly.
 	&if and i1 &(@type.integer(~typ/llvm)), &(@literal.decimal(%value)) {
 		; Keep signed negatives and unsigned positive bit patterns exact.
-		&if !@literal.fits(&~work/arena, %value, ~typ/llvm) {
+		&if !@literal.fits(~work/arena, %value, ~typ/llvm) {
 			&ret @diagnostics.error(~work/inputs/diagnostics[], %expr, &s"integer_literal_overflow", &s"integer literal does not fit its type", &s"choose a wider integer type explicitly or use a value that fits")
 		}
 	}

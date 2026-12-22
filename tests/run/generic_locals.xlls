@@ -14,7 +14,7 @@ define ptr(T) @obtain(ptr %raw, &ref i64 ~trace) {
 
 ; The enclosing annotated return completes the nested result through identity.
 define ptr(i16) @small(ptr %raw, &ref i64 ~trace) {
-	&ret @identity(@obtain(%raw, &~trace))
+	&ret @identity(@obtain(%raw, &addr(~trace)))
 }
 
 ; A pointer result and argument share one binding.
@@ -83,7 +83,7 @@ define i32 @main() {
 	~result/word = 40
 	~trace: i64 = 0
 	~word = ~result/word
-	~address = &~word
+	~address = &addr(~word)
 	&ref ~alias = ~address[]
 	; An assignment inside a nested scope must update the visible binding.
 	&if true {
@@ -97,52 +97,52 @@ define i32 @main() {
 	%ssa: i32 = add i32 ~word, 0
 	~copied = %ssa
 	~box: %Box(i32) = zeroinitializer
-	~box/data = &~copied
+	~box/data = &addr(~copied)
 	~front = ~box.front()
 	; The inferred pointer retains the substituted element annotation.
 	&if icmp ne i32 ~front[], 42 { &ret 3 }
-	~result/out = @obtain(~front, &~trace)
-	%typed: ptr(i32) = @obtain(~result/out, &~trace)
-	~slot: ptr(i32) = @obtain(%typed, &~trace)
+	~result/out = @obtain(~front, &addr(~trace))
+	%typed: ptr(i32) = @obtain(~result/out, &addr(~trace))
+	~slot: ptr(i32) = @obtain(%typed, &addr(~trace))
 	; All three immediate destinations independently establish i32.
 	&if icmp ne i64 ~trace, 444 { &ret 4 }
 	~trace = 0
-	~selected = @first(@obtain(~slot, &~trace), @later(~slot, &~trace))
+	~selected = @first(@obtain(~slot, &addr(~trace)), @later(~slot, &addr(~trace)))
 	; Later evidence must not execute its producer early or twice.
 	&if icmp ne i64 ~trace, 49 { &ret 5 }
-	@publish(@obtain(~selected, &~trace), &~result/out)
+	@publish(@obtain(~selected, &addr(~trace)), &addr(~result/out))
 	; Inference from the output field completes the earlier result-only call.
 	&if icmp ne i64 ~trace, 494 { &ret 6 }
 	~short: i16 = 7
-	~small = @small(&~short, &~trace)
+	~small = @small(&addr(~short), &addr(~trace))
 	; The return annotation propagates through the enclosing generic call.
 	&if icmp ne i64 ~trace, 4942 { &ret 7 }
 	; A known call supplies enough evidence for the new pointer binding.
 	&if icmp ne i16 ~small[], 7 { &ret 8 }
 	~trace = 0
 	~slots: [1 x ptr(i32)]
-	~slots[@index(&~trace)] = @obtain(~selected, &~trace)
+	~slots[@index(&addr(~trace))] = @obtain(~selected, &addr(~trace))
 	; The destination index runs once before the result-only call.
 	&if icmp ne i64 ~trace, 84 { &ret 16 }
-	&ref ~entry = &~slots[@index(&~trace)]
+	&ref ~entry = &addr(~slots[@index(&addr(~trace))])
 	; Inference of the pointer slot must not run its index a second time.
 	&if icmp ne i64 ~trace, 848 { &ret 17 }
 	; A single-object reference retains the pointer stored in the indexed slot.
 	&if icmp ne i32 ~entry[], 42 { &ret 18 }
 	~size = &sizeof(i32)
-	~default = @identity(@hint(&z"x", &~size))
+	~default = @identity(@hint(&z"x", &addr(~size)))
 	; An unconstrained byte string defaults to a byte pointer.
 	&if icmp ne i64 ~size, 1 { &ret 9 }
-	~result/out = @identity(@hint(&z"x", &~size))
+	~result/out = @identity(@hint(&z"x", &addr(~size)))
 	; The known output field takes precedence over that provisional default.
 	&if icmp ne i64 ~size, 4 { &ret 10 }
-	~chosen = @first(@hint(&z"x", &~size), &~short)
+	~chosen = @first(@hint(&z"x", &addr(~size)), &addr(~short))
 	; Strong evidence from a later argument overrides the nested byte default.
 	&if icmp ne i64 ~size, 2 { &ret 15 }
-	~mixed = @width(&z"x", @pair(&~word, &z"y"), &~short)
+	~mixed = @width(&z"x", @pair(&addr(~word), &z"y"), &addr(~short))
 	; A provisional sibling cannot demote the known i32 component.
 	&if icmp ne i64 ~mixed, 4 { &ret 19 }
-	~partial = @width(&z"x", @pair(&~word, null), &~short)
+	~partial = @width(&z"x", @pair(&addr(~word), null), &addr(~short))
 	; An unresolved sibling must also retain the first component's evidence.
 	&if icmp ne i64 ~partial, 4 { &ret 20 }
 	~flag = true

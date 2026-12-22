@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Addresses, borrowing and typed storage
 
-[Plan #511](https://github.com/jacogr/xllc/issues/511) follows [Y9](callable-plan.md#y9-read-only-access). Examples use the proposed syntax. See the [language reference](language.md) for what ships today.
+[Plan #511](https://github.com/jacogr/xllc/issues/511) follows [Y9](callable-plan.md#y9-read-only-access). The [language reference](language.md) describes the current syntax.
 
 ## Select the object first
 
@@ -99,9 +99,9 @@ Keep Python build-only. Implement the subset used by compiler sources before ado
 | Interpret byte storage as a launch record | Capture an explicit `ptr(%Process.Launch)` value after checking length and alignment | Borrow its pointee or read through the pointer |
 | Replace a typed data pointer during reserve | Explicitly interpret the slot address at the low-level boundary | Evaluate generic `&ref ptr(T)` separately to remove repeated erasure |
 
-Retire the count-free reference view `[T]`. Use `ptr(T) %items` for a fixed base, `~cursor: ptr(T)` for a movable cursor, `&ref ptr(T)` for a caller's pointer slot and a library slice for pointer plus length. Keep `[N x T]` as an LLVM array. No implicit decay. Pass `&addr(~items[0])` for the first element. For `@process.start`, borrow the actual `[3 x i32]` array. Use a typed pointer plus count for the two formatting functions. Adopt `ptr(&const %Str)` there when bootstrap supports it.
+The count-free reference view `[T]` has been removed. Use `ptr(T) %items` for a fixed base, `~cursor: ptr(T)` for a movable cursor, `&ref ptr(T)` for a caller's pointer slot and a library slice for pointer plus length. Keep `[N x T]` as an LLVM array. No implicit decay. Pass `&addr(~items[0])` for the first element. For `@process.start`, borrow the actual `[3 x i32]` array. Use a typed pointer plus count for the two formatting functions. Adopt `ptr(&const %Str)` there when bootstrap supports it.
 
-**Review after Y16.** Remove both legacy address spellings (`&~x`, `&%p[i]`) and temporary compatibility paths. Update live examples, diagnostics, inspection and generators. Verify a clean build, `make verify`, `make test` and representative native IR passthrough. Then [FP1](callable-plan.md#delivery-and-reviews) can extract the signature. FP5 and FP7 reuse these rules for indirect calls. Keep callback target evaluation before arguments.
+**Review after Y16.** Use `&addr(~x)` and `&addr(%p[i])` in place of the removed `&~x` and `&%p[i]` spellings. Update live examples, diagnostics, inspection and generators. Verify a clean build, `make verify`, `make test` and representative native IR passthrough. Then [FP1](callable-plan.md#delivery-and-reviews) can extract the signature. FP5 and FP7 reuse these rules for indirect calls. Keep callback target evaluation before arguments.
 
 ## Deferred packed records
 

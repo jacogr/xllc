@@ -7,9 +7,9 @@
 ; Verify the authored chains after a selected import has grown the output table.
 define private i1 @test.candidates(&ref %Context ~ctx) {
 	; The fixture includes one shared leaf and two providers under three aliases.
-	&try @module.prepare(&~ctx, &s"build/candidates/root.xlls")
-	&ref ~module: %Module = &~ctx/module
-	&ref ~rows: %Candidates = &~module/candidates
+	&try @module.prepare(&addr(~ctx), &s"build/candidates/root.xlls")
+	&ref ~module: %Module = &addr(~ctx/module)
+	&ref ~rows: %Candidates = &addr(~module/candidates)
 	; Sixteen ordinary records precede one materialized import.
 	&try icmp eq i64 ~module/len, 17
 	; Seven distinct provider occurrences exclude shared and repeated visits.
@@ -17,9 +17,9 @@ define private i1 @test.candidates(&ref %Context ~ctx) {
 	; The literal retains its own symbol table and authored ID.
 	&try icmp eq i64 ~module/symbols/data[0]/decl, 0
 	; The first prototype still supplies ordinary semantic lookup.
-	&try icmp eq i64 &(@module.find(&~module, &s"@f")), 1
+	&try icmp eq i64 &(@module.find(&addr(~module), &s"@f")), 1
 	; A later definition owns the decoded LLVM name.
-	&try icmp eq i64 &(@module.lookup(&~module/physical, &s"@\22f\22")), 4
+	&try icmp eq i64 &(@module.lookup(&addr(~module/physical), &s"@\22f\22")), 4
 	; A quoted prototype precedes the body in the chain.
 	&try icmp eq i64 ~rows/data[1]/next, 3
 	; The next link survives declaration reallocation.
@@ -47,11 +47,11 @@ define private i1 @test.candidates(&ref %Context ~ctx) {
 	; The other incompatible prototype also remains inactive.
 	&try icmp eq i64 ~rows/data[20]/owner, -1
 	; Private names never enter ordinary lookup.
-	&try icmp eq i64 &(@module.find(&~module, &s"@idle")), -1
+	&try icmp eq i64 &(@module.find(&addr(~module), &s"@idle")), -1
 	; An unused external reserves no LLVM name.
-	&try icmp eq i64 &(@module.lookup(&~module/physical, &s"@idle")), -1
+	&try icmp eq i64 &(@module.lookup(&addr(~module/physical), &s"@idle")), -1
 	; The activated import is also invisible to unqualified calls.
-	&try icmp eq i64 &(@module.find(&~module, &s"@on")), -1
+	&try icmp eq i64 &(@module.find(&addr(~module), &s"@on")), -1
 	; The output slot and semantic ID are deliberately different.
 	&try icmp eq i64 ~module/data[16]/candidate, 18
 	; First use selects one header across compatible providers.
@@ -61,9 +61,9 @@ define private i1 @test.candidates(&ref %Context ~ctx) {
 	%use = ~ctx/imports/tail[]/site
 	~key: %SiteKey
 	; The qualified @f site selects the provider contract.
-	&try icmp eq i64 &(@index.find(&~module/qualified, @module.site_key(&~key, %use))), 19
+	&try icmp eq i64 &(@index.find(&addr(~module/qualified), @module.site_key(&addr(~key), %use))), 19
 	; The physical target of that site is the ordinary definition.
-	&try icmp eq ptr &(@module.target(&~module, %use)), &~module/data[4]
+	&try icmp eq ptr &(@module.target(&addr(~module), %use)), &addr(~module/data[4])
 	; The shared leaf appears once in the canonical chain.
 	&try icmp eq i64 ~rows/data[7]/next, -1
 	~row: ptr(%Registration) = ~ctx/imports/first
@@ -73,14 +73,14 @@ define private i1 @test.candidates(&ref %Context ~ctx) {
 		&try icmp eq i64 ~row[]/provider[]/module/data[0]/candidate, 7
 		~row = ~row[]/next
 	}
-	&ref ~inactive: %Decl = @candidate.origin(&~module, 16)
+	&ref ~inactive: %Decl = @candidate.origin(&addr(~module), 16)
 	; The inactive candidate retains its own authored spelling after growth.
-	&ret @str.equal(@span.bytes(&~ctx/sources, ~inactive/name_span), &s"@\22taken\22")
+	&ret @str.equal(@span.bytes(&addr(~ctx/sources), ~inactive/name_span), &s"@\22taken\22")
 }
 
 ; Release partial inventories on failure as well as a completely frozen graph.
 define i32 @main() {
 	~ctx: %Context = zeroinitializer
-	%ok = @test.candidates(&~ctx)
-	&ret @context.finish(&~ctx, &(select i1 %ok, i32 0, i32 1))
+	%ok = @test.candidates(&addr(~ctx))
+	&ret @context.finish(&addr(~ctx), &(select i1 %ok, i32 0, i32 1))
 }

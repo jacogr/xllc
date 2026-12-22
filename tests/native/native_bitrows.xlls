@@ -7,27 +7,27 @@
 define private i1 @test.dimensions(&ref %Arena ~arena) {
 	~bits: %BitRows = zeroinitializer
 	; The empty relation is a valid square.
-	&try @bitrows.init(&~bits, &~arena, 0, 0)
+	&try @bitrows.init(&addr(~bits), &addr(~arena), 0, 0)
 	; There are no vertices to visit.
-	&try @bitrows.closure(&~bits)
+	&try @bitrows.closure(&addr(~bits))
 	; Empty membership must not dereference a null base.
-	&try !@bitrows.test(&~bits, 0, 0)
+	&try !@bitrows.test(&addr(~bits), 0, 0)
 	; A width can be rounded even when there are no rows.
-	&try @bitrows.init(&~bits, &~arena, 0, &Array.Max)
+	&try @bitrows.init(&addr(~bits), &addr(~arena), 0, &Array.Max)
 	; No row can be addressed.
-	&try !@bitrows.set(&~bits, 0, 0)
+	&try !@bitrows.set(&addr(~bits), 0, 0)
 	; Two zero-width rows can still be combined.
-	&try @bitrows.init(&~bits, &~arena, 2, 0)
+	&try @bitrows.init(&addr(~bits), &addr(~arena), 2, 0)
 	; A union over zero words is a no-op.
-	&try @bitrows.union(&~bits, 1, 0)
+	&try @bitrows.union(&addr(~bits), 1, 0)
 	; Reject a negative count even for zero width.
-	&try !@bitrows.init(&~bits, &~arena, -1, 0)
+	&try !@bitrows.init(&addr(~bits), &addr(~arena), -1, 0)
 	; Reject a negative width even for zero rows.
-	&try !@bitrows.init(&~bits, &~arena, 0, -1)
+	&try !@bitrows.init(&addr(~bits), &addr(~arena), 0, -1)
 	; Two words per row overflow the word count.
-	&try !@bitrows.init(&~bits, &~arena, &Array.Max, 65)
+	&try !@bitrows.init(&addr(~bits), &addr(~arena), &Array.Max, 65)
 	; One word per row fits until converted to bytes.
-	&try !@bitrows.init(&~bits, &~arena, &Array.Max, 64)
+	&try !@bitrows.init(&addr(~bits), &addr(~arena), &Array.Max, 64)
 	; No invalid request may consume arena space.
 	&try icmp eq ptr ~arena/head, null
 	&ret and i1 &(icmp eq i64 ~bits/rows, 2), &(icmp eq i64 ~bits/width, 0)
@@ -37,89 +37,89 @@ define private i1 @test.dimensions(&ref %Arena ~arena) {
 define private i1 @test.rows(&ref %Arena ~arena) {
 	~bits: %BitRows
 	; An exact multiple of 64 needs no extra word.
-	&try @bitrows.init(&~bits, &~arena, 2, 128)
+	&try @bitrows.init(&addr(~bits), &addr(~arena), 2, 128)
 	; Check the physical stride independently of addressing.
 	&try icmp eq i64 ~bits/stride, 2
 	; A third word is needed for the next bit.
-	&try @bitrows.init(&~bits, &~arena, 2, 129)
+	&try @bitrows.init(&addr(~bits), &addr(~arena), 2, 129)
 	; A rectangular table must remain unchanged on closure failure.
-	&try !@bitrows.closure(&~bits)
+	&try !@bitrows.closure(&addr(~bits))
 	; The first bit starts clear.
-	&try !@bitrows.test(&~bits, 0, 0)
+	&try !@bitrows.test(&addr(~bits), 0, 0)
 	; Seed the high bit of the first word.
-	&try @bitrows.set(&~bits, 0, 63)
+	&try @bitrows.set(&addr(~bits), 0, 63)
 	; The next word must still be clear.
-	&try !@bitrows.test(&~bits, 0, 64)
+	&try !@bitrows.test(&addr(~bits), 0, 64)
 	; Seed a distinct source word.
-	&try @bitrows.set(&~bits, 1, 64)
+	&try @bitrows.set(&addr(~bits), 1, 64)
 	; Reach the last valid bit.
-	&try @bitrows.set(&~bits, 1, 128)
+	&try @bitrows.set(&addr(~bits), 1, 128)
 	; Padding is outside the logical width.
-	&try !@bitrows.set(&~bits, 1, 129)
+	&try !@bitrows.set(&addr(~bits), 1, 129)
 	; Reject a row past the allocation.
-	&try !@bitrows.set(&~bits, 2, 0)
+	&try !@bitrows.set(&addr(~bits), 2, 0)
 	; A missing source cannot be merged.
-	&try !@bitrows.union(&~bits, 0, 2)
+	&try !@bitrows.union(&addr(~bits), 0, 2)
 	; Combine all three words.
-	&try @bitrows.union(&~bits, 0, 1)
+	&try @bitrows.union(&addr(~bits), 0, 1)
 	; Preserve the previous destination bit.
-	&try @bitrows.test(&~bits, 0, 63)
+	&try @bitrows.test(&addr(~bits), 0, 63)
 	; The source must not gain destination bits.
-	&try !@bitrows.test(&~bits, 1, 63)
+	&try !@bitrows.test(&addr(~bits), 1, 63)
 	; The second word must be copied.
-	&try @bitrows.test(&~bits, 0, 64)
-	&ret @bitrows.test(&~bits, 0, 128)
+	&try @bitrows.test(&addr(~bits), 0, 64)
+	&ret @bitrows.test(&addr(~bits), 0, 128)
 }
 
 ; Reverse-numbered intermediates expose a single pass in source-first order.
 define private i1 @test.paths(&ref %Arena ~arena) {
 	~bits: %BitRows
 	; The diamond ends in a second word.
-	&try @bitrows.init(&~bits, &~arena, 65, 65)
+	&try @bitrows.init(&addr(~bits), &addr(~arena), 65, 65)
 	; Enter the cycle at its highest vertex.
-	&try @bitrows.set(&~bits, 0, 3)
+	&try @bitrows.set(&addr(~bits), 0, 3)
 	; Descend to the next intermediate.
-	&try @bitrows.set(&~bits, 3, 2)
+	&try @bitrows.set(&addr(~bits), 3, 2)
 	; Reach the exit vertex last.
-	&try @bitrows.set(&~bits, 2, 1)
+	&try @bitrows.set(&addr(~bits), 2, 1)
 	; Close the cycle.
-	&try @bitrows.set(&~bits, 1, 3)
+	&try @bitrows.set(&addr(~bits), 1, 3)
 	; The only outgoing edge leads to a diamond.
-	&try @bitrows.set(&~bits, 1, 4)
+	&try @bitrows.set(&addr(~bits), 1, 4)
 	; Start the left branch.
-	&try @bitrows.set(&~bits, 4, 5)
+	&try @bitrows.set(&addr(~bits), 4, 5)
 	; Start the right branch.
-	&try @bitrows.set(&~bits, 4, 6)
+	&try @bitrows.set(&addr(~bits), 4, 6)
 	; The left branch reaches the sink.
-	&try @bitrows.set(&~bits, 5, 64)
+	&try @bitrows.set(&addr(~bits), 5, 64)
 	; The right branch shares that sink.
-	&try @bitrows.set(&~bits, 6, 64)
+	&try @bitrows.set(&addr(~bits), 6, 64)
 	; Compute all paths in place.
-	&try @bitrows.closure(&~bits)
+	&try @bitrows.closure(&addr(~bits))
 	; The entry inherits the cycle exit through descending intermediates.
-	&try @bitrows.test(&~bits, 0, 64)
+	&try @bitrows.test(&addr(~bits), 0, 64)
 	; Every cycle member can reach the exit.
-	&try @bitrows.test(&~bits, 3, 1)
+	&try @bitrows.test(&addr(~bits), 3, 1)
 	; The cycle cannot travel back to its entry.
-	&try !@bitrows.test(&~bits, 2, 0)
+	&try !@bitrows.test(&addr(~bits), 2, 0)
 	; Both branches give the diamond root access to the sink.
-	&try @bitrows.test(&~bits, 4, 64)
+	&try @bitrows.test(&addr(~bits), 4, 64)
 	; A shared sink does not connect its predecessors.
-	&try !@bitrows.test(&~bits, 5, 6)
+	&try !@bitrows.test(&addr(~bits), 5, 6)
 	; An isolated vertex reaches itself.
-	&try @bitrows.test(&~bits, 7, 7)
+	&try @bitrows.test(&addr(~bits), 7, 7)
 	; An isolated vertex cannot reach the sink.
-	&try !@bitrows.test(&~bits, 7, 64)
-	&ret @bitrows.test(&~bits, 64, 64)
+	&try !@bitrows.test(&addr(~bits), 7, 64)
+	&ret @bitrows.test(&addr(~bits), 64, 64)
 }
 
 ; Release all arena blocks even if an invariant fails.
 define i32 @main() {
 	~arena: %Arena = zeroinitializer
-	%dimensions = @test.dimensions(&~arena)
-	%rows = @test.rows(&~arena)
-	%paths = @test.paths(&~arena)
-	@arena.destroy(&~arena)
+	%dimensions = @test.dimensions(&addr(~arena))
+	%rows = @test.rows(&addr(~arena))
+	%paths = @test.paths(&addr(~arena))
+	@arena.destroy(&addr(~arena))
 	%ok = and i1 %dimensions, &(and i1 %rows, %paths)
 	&ret select i1 %ok, i32 0, i32 1
 }

@@ -15,7 +15,7 @@ define internal i1 @builtin.duplicate(&ref %Diagnostics ~items, %Span %later, %S
 	~item/message = &s"overlapping destroy registrations"
 	~item/note = &s"first destroy registration here"
 	~item/help = &s"keep one destroy operation for each receiver"
-	@diagnostics.add(&~items, &~item)
+	@diagnostics.add(~items, ~item)
 	&ret false
 }
 
@@ -27,7 +27,7 @@ define internal i1 @builtin.mentions(&ref %Type ~typ, ptr(%Generic) %variable) {
 	; Named fields cannot infer a missing type argument at a call site.
 	&while icmp ult i64 ~i, ~typ/len {
 		; One occurrence in an applied receiver suffices.
-		&if @builtin.mentions(&~typ/children[~i], %variable) { &ret true }
+		&if @builtin.mentions(~typ/children[~i], %variable) { &ret true }
 		~i = add i64 ~i, 1
 	}
 	&ret false
@@ -47,8 +47,8 @@ define private i1 @builtin.valid(&ref %Function ~fn, %Str %name) {
 	&try icmp eq i64 ~fn/count, 1
 	; Taking a copy or borrowing for reading cannot replace a writable borrow.
 	&try icmp eq i32 ~fn/args[]/mode, &Parameter::Reference
-	%self = @type.canonical(&~fn/args[]/typ)
-	; No blanket variable, reference view or raw pointer owns a role.
+	%self = @type.canonical(~fn/args[]/typ)
+	; No blanket variable or raw pointer owns a role.
 	&try icmp eq i32 %self[]/kind, &Type::Named
 	; The canonical base must be an actual module declaration.
 	&try icmp ne ptr %self[]/identity, null
@@ -58,7 +58,7 @@ define private i1 @builtin.valid(&ref %Function ~fn, %Str %name) {
 	; Every hidden layout must be discoverable without another operand.
 	&while icmp ult i64 ~i, ~fn/generics[]/len {
 		; An alias can discard a syntactic variable during normalization.
-		&try @builtin.mentions(%self, &~fn/generics[]/data[~i])
+		&try @builtin.mentions(%self, &addr(~fn/generics[]/data[~i]))
 		~i = add i64 ~i, 1
 	}
 	&ret true
@@ -85,7 +85,7 @@ define private ptr(%Type) @builtin.lookup(&ref %RoleMatch ~match, ptr(%Generic) 
 define private ptr(%Type) @builtin.follow(&ref %RoleMatch ~match, ptr(%Type) ~typ) {
 	; Only a variable can have an assigned replacement.
 	&while icmp eq i32 ~typ[]/kind, &Type::Variable {
-		%next = @builtin.lookup(&~match, ~typ[]/variable)
+		%next = @builtin.lookup(~match, ~typ[]/variable)
 		; A fresh variable is still available for binding.
 		&if icmp eq ptr %next, null { &break }
 		~typ = %next
@@ -95,14 +95,14 @@ define private ptr(%Type) @builtin.follow(&ref %RoleMatch ~match, ptr(%Type) ~ty
 
 ; A variable cannot stand for a finite type containing itself through a chain.
 define private i1 @builtin.occurs(&ref %RoleMatch ~match, ptr(%Generic) %variable, ptr(%Type) %typ) {
-	%root = @builtin.follow(&~match, %typ)
+	%root = @builtin.follow(~match, %typ)
 	; Compare the final binder, not a variable that already has a replacement.
 	&if icmp eq i32 %root[]/kind, &Type::Variable { &ret icmp eq ptr %root[]/variable, %variable }
 	~i: i64 = 0
 	; Only the finite type arguments participate, never nominal fields.
 	&while icmp ult i64 ~i, %root[]/len {
 		; Any recursive occurrence makes this equation unsatisfiable.
-		&if @builtin.occurs(&~match, %variable, &%root[]/children[~i]) { &ret true }
+		&if @builtin.occurs(~match, %variable, &addr(%root[]/children[~i])) { &ret true }
 		~i = add i64 ~i, 1
 	}
 	&ret false
@@ -115,7 +115,7 @@ define private i1 @builtin.bind(&ref %RoleMatch ~match, ptr(%Generic) %variable,
 		; Equal unbound variables need no new equation.
 		&if icmp eq ptr %variable, %typ[]/variable { &ret true }
 		; Reject a recursive replacement before publishing it.
-		&if @builtin.occurs(&~match, %variable, %typ) { &ret false }
+		&if @builtin.occurs(~match, %variable, %typ) { &ret false }
 	}
 	~match/data[~match/len]/variable = %variable
 	~match/data[~match/len]/value = %typ
@@ -130,22 +130,22 @@ define private i1 @builtin.match(&ref %RoleMatch ~match, ptr(%Type) ~left, ptr(%
 	&if !~match/overlap {
 		; Repeated variables must equal their original rigid caller subtree.
 		&if icmp eq i32 ~left[]/kind, &Type::Variable {
-			%bound = @builtin.lookup(&~match, ~left[]/variable)
+			%bound = @builtin.lookup(~match, ~left[]/variable)
 			; Never follow or bind a caller variable inside the captured type.
 			&if icmp ne ptr %bound, null { &ret @type.equal(%bound, ~right[]) }
 		}
 	} &else {
 		; Normalize both sides before extending the common substitution.
-		~left = @builtin.follow(&~match, ~left)
-		~right = @builtin.follow(&~match, ~right)
+		~left = @builtin.follow(~match, ~left)
+		~right = @builtin.follow(~match, ~right)
 		; A right-side registration variable can take any compatible left subtree.
 		&if icmp eq i32 ~right[]/kind, &Type::Variable {
-			&ret @builtin.bind(&~match, ~right[]/variable, ~left)
+			&ret @builtin.bind(~match, ~right[]/variable, ~left)
 		}
 	}
 	; A left pattern variable captures a complete argument including permissions.
 	&if icmp eq i32 ~left[]/kind, &Type::Variable {
-		&ret @builtin.bind(&~match, ~left[]/variable, ~right)
+		&ret @builtin.bind(~match, ~left[]/variable, ~right)
 	}
 	; Different constructors cannot select the same applied receiver.
 	&try icmp eq i32 ~left[]/kind, ~right[]/kind
@@ -157,7 +157,7 @@ define private i1 @builtin.match(&ref %RoleMatch ~match, ptr(%Type) ~left, ptr(%
 	; Earlier bindings constrain all subsequent positions.
 	&while icmp ult i64 ~i, ~left[]/len {
 		; A single disagreeing child makes the receiver patterns disjoint.
-		&try @builtin.match(&~match, &~left[]/children[~i], &~right[]/children[~i])
+		&try @builtin.match(~match, &addr(~left[]/children[~i]), &addr(~right[]/children[~i]))
 		~i = add i64 ~i, 1
 	}
 	&ret true
@@ -169,7 +169,7 @@ define internal i1 @pattern.compare(&ref %Type ~self, ptr(%Generics) ~scope, &re
 	~found = false
 	; Native scalar implementations have no nominal identity.
 	&if icmp ne i32 ~self/kind, &Type::Named {
-		~found = @type.equal(&~self, &~other)
+		~found = @type.equal(~self, ~other)
 		&ret true
 	}
 	; The nominal owner is never a variable.
@@ -188,18 +188,18 @@ define internal i1 @pattern.compare(&ref %Type ~self, ptr(%Generics) ~scope, &re
 	&if ~match/overlap {
 		; Concrete prior registrations have no binder list.
 		&if icmp ne ptr ~prior, null {
-			&try @array.add(~count, ~prior[]/len, &~count)
+			&try @array.add(~count, ~prior[]/len, ~count)
 		}
 	}
 	; Two concrete types need no scratch storage.
 	&if icmp eq i64 ~count, 0 {
-		~found = @type.equal(&~self, &~other)
+		~found = @type.equal(~self, ~other)
 		&ret true
 	}
 	~match/data = @calloc(~count, &sizeof(%RoleBinding))
 	; Never match against an incomplete equation table.
 	&try icmp ne ptr ~match/data, null
-	~found = @builtin.match(&~match, &~self, &~other)
+	~found = @builtin.match(~match, &addr(~self), &addr(~other))
 	@free(~match/data)
 	&ret true
 }
@@ -219,16 +219,16 @@ define internal i1 @builtin.resolve(&ref %Diagnostics ~items, &ref %Module ~modu
 		&if icmp eq i64 ~fn[]/destroy/end, 0 { &continue }
 		; Validate even unused registrations at the marker.
 		&if !@builtin.valid(~fn[], %name) {
-			&ret @diagnostics.error(&~items, ~fn[]/destroy, &s"invalid_destroy_signature", &s"invalid destroy signature", &s"declare void with one &ref named object and infer every generic parameter from it")
+			&ret @diagnostics.error(~items, ~fn[]/destroy, &s"invalid_destroy_signature", &s"invalid destroy signature", &s"declare void with one &ref named object and infer every generic parameter from it")
 		}
 		~prior: ptr(%Function) = ~module/destroyers
 		; Different physical names can still describe overlapping patterns.
 		&while icmp ne ptr ~prior, null {
 			~overlap: i1
 			; Compare canonical receivers rather than their authored alias names.
-			&try @pattern.compare(@type.canonical(&~fn[]/args[]/typ), ~fn[]/generics, @type.canonical(&~prior[]/args[]/typ), ~prior[]/generics, true, &~overlap)
+			&try @pattern.compare(@type.canonical(~fn[]/args[]/typ), ~fn[]/generics, @type.canonical(~prior[]/args[]/typ), ~prior[]/generics, true, ~overlap)
 			; Report both markers before linking the new entry.
-			&if ~overlap { &ret @builtin.duplicate(&~items, ~fn[]/destroy, ~prior[]/destroy) }
+			&if ~overlap { &ret @builtin.duplicate(~items, ~fn[]/destroy, ~prior[]/destroy) }
 			~prior = ~prior[]/next_destroy
 		}
 		~fn[]/next_destroy = ~module/destroyers
@@ -244,7 +244,7 @@ define internal i1 @builtin.find(&ref %Module ~module, &ref %Type ~owner, &ref p
 	&while icmp ne ptr ~out, null {
 		~found: i1
 		; A failed comparison must not authorize conventional lookup.
-		&try @pattern.compare(@type.canonical(&~out[]/args[]/typ), ~out[]/generics, &~owner, null, false, &~found)
+		&try @pattern.compare(@type.canonical(~out[]/args[]/typ), ~out[]/generics, ~owner, null, false, ~found)
 		; The caller performs access checks only after selection.
 		&if ~found { &ret true }
 		~out = ~out[]/next_destroy

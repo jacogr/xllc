@@ -16,7 +16,7 @@ start:
 	; The incoming address is already available in this predecessor.
 	br label %join
 join:
-	%v = phi ptr [ &~p, %start ]
+	%v = phi ptr [ &addr(~p), %start ]
 	ret ptr %v
 }
 

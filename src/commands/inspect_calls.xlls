@@ -15,7 +15,7 @@
 
 ; Keep indirect targets unknown and never activate an unused declaration.
 define private i1 @outgoing.native(&ref %Context ~ctx, %Span %site) {
-	%word = @span.bytes(&~ctx/sources, %site)
+	%word = @span.bytes(~ctx/sources, %site)
 	%name = @lexical.local(%word)
 	~row: %InspectCall = zeroinitializer
 	~row/site = %site
@@ -26,17 +26,17 @@ define private i1 @outgoing.native(&ref %Context ~ctx, %Span %site) {
 	; An explicit global can identify an existing authored contract.
 	&if icmp eq i8 %name/data[0], '@' {
 		~row/kind = &s"native"
-		~id: i64 = @module.reference(&~ctx/module, %site, %word)
+		~id: i64 = @module.reference(~ctx/module, %site, %word)
 		; Ordinary globals use decoded physical names.
-		&if icmp eq i64 ~id, -1 { ~id = @module.find(&~ctx/module, %word) }
+		&if icmp eq i64 ~id, -1 { ~id = @module.find(~ctx/module, %word) }
 		; A missing LLVM prototype supplies no signature.
 		&if icmp ne i64 ~id, -1 {
-			&ref ~item: %Decl = @candidate.origin(&~ctx/module, ~id)
+			&ref ~item: %Decl = @candidate.origin(~ctx/module, ~id)
 			; Do not treat aliases or pointer-valued globals as declarations.
 			&if icmp ne ptr ~item/function, null { ~row/candidate = ~id }
 		}
 	}
-	&ret @outgoing.add(&~ctx/module/focus, &~ctx/arena, ~row)
+	&ret @outgoing.add(~ctx/module/focus, ~ctx/arena, ~row)
 }
 
 ; Recognize a native call operand followed by its argument opener. Bound each
@@ -51,14 +51,14 @@ define private i1 @outgoing.scan(&ref %Context ~ctx, &ref %Scanner ~scan) {
 	&while true {
 		%before = ~scan/depth
 		; Keep scanner failures attached to their original source.
-		&try @scanner.next(&~scan, &~token)
+		&try @scanner.next(~scan, ~token)
 		; Exhaustion can leave an unsupported native construct unclassified.
 		&if icmp eq i32 ~token/kind, &Token::Eof { &ret true }
 		; LLVM permits multiline call operands.
 		&if icmp eq i32 ~token/kind, &Token::Newline { &continue }
 		; Trivia cannot begin or end the pending argument list.
 		&if icmp eq i32 ~token/kind, &Token::Comment { &continue }
-		%word = @span.bytes(&~ctx/sources, ~token/span)
+		%word = @span.bytes(~ctx/sources, ~token/span)
 		; Native call-like instructions share their initial operand syntax.
 		&if or i1 &(@str.equal(%word, &s"call")), &(or i1 &(@str.equal(%word, &s"invoke")), &(@str.equal(%word, &s"callbr"))) {
 			~typed = false
@@ -82,7 +82,7 @@ define private i1 @outgoing.scan(&ref %Context ~ctx, &ref %Scanner ~scan) {
 			; Only a parenthesized argument list confirms a call.
 			&if icmp eq i8 %word/data[0], '(' {
 				; Preserve the full qualified or quoted operand.
-				&try @outgoing.native(&~ctx, ~pending)
+				&try @outgoing.native(~ctx, ~pending)
 				~remaining = 0
 				&continue
 			}
@@ -132,7 +132,7 @@ define private ptr(%InspectCall) @outgoing.sort(ptr(%InspectCall) ~head, i64 %co
 	~left: ptr(%InspectCall) = @outgoing.sort(~head, %half)
 	~right: ptr(%InspectCall) = @outgoing.sort(%rest, &(sub i64 %count, %half))
 	~sentinel: %InspectCall = zeroinitializer
-	~tail = &~sentinel
+	~tail = &addr(~sentinel)
 	; Compare original offsets within this single selected body.
 	&while and i1 &(icmp ne ptr ~left, null), &(icmp ne ptr ~right, null) {
 		; A repeated exit can rediscover the registration's exact token.
@@ -158,10 +158,10 @@ define private ptr(%InspectCall) @outgoing.sort(ptr(%InspectCall) ~head, i64 %co
 
 ; Scan only the selected definition after successful semantic expansion.
 define internal i1 @outgoing.collect(&ref %Context ~ctx) {
-	&ref ~focus: %InspectTarget = &~ctx/module/focus
-	~scan: %Scanner = @scanner.init(&~ctx/sources, &~ctx/diagnostics, ~focus/body)
-	%ok = @outgoing.scan(&~ctx, &~scan)
-	@scanner.destroy(&~scan)
+	&ref ~focus: %InspectTarget = ~ctx/module/focus
+	~scan: %Scanner = @scanner.init(~ctx/sources, ~ctx/diagnostics, ~focus/body)
+	%ok = @outgoing.scan(~ctx, ~scan)
+	@scanner.destroy(~scan)
 	; A partial scan cannot produce a complete call list.
 	&try %ok
 	~focus/calls = @outgoing.sort(~focus/calls, ~focus/count)
@@ -171,14 +171,14 @@ define internal i1 @outgoing.collect(&ref %Context ~ctx) {
 ; Borrow only module-owned signatures. A trait slot refers to its authored
 ; contract even when the worker specialized Self for a particular receiver.
 define internal void @outgoing.interface(&ref %Sources ~files, &ref %Module ~module, &ref %InspectCall ~row, &ref %Decl ~target) {
-	&ref ~origin: %Decl = @candidate.origin(&~module, ~row/candidate)
+	&ref ~origin: %Decl = @candidate.origin(~module, ~row/candidate)
 	~target = ~origin
 	; Ordinary functions already contain the complete declaration site.
 	&if icmp eq i64 ~row/slot, -1 { ret void }
-	&ref ~method: %Method = &~origin/trait[]/methods[~row/slot]
-	~target/name = @span.bytes(&~files, ~method/site)
+	&ref ~method: %Method = ~origin/trait[]/methods[~row/slot]
+	~target/name = @span.bytes(~files, ~method/site)
 	~target/name_span = ~method/site
 	~target/full = ~method/full
-	~target/function = &~method/signature
+	~target/function = &addr(~method/signature)
 	ret void
 }

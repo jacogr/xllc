@@ -47,7 +47,7 @@ define internal void @loop(i32 %limit, i1 %stop) {
 	~i: i32 = 0
 	&defer @record(9)
 	; Register only on the present edge of the iterator.
-	&while ~item = @next(&~i, %limit) {
+	&while ~item = @next(&addr(~i), %limit) {
 		&defer @record(7)
 		; The second iteration leaves through the nearest loop header.
 		&if icmp eq i32 ~item/digit, 2 { &continue }

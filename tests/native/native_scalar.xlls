@@ -7,10 +7,10 @@
 ; Inspect the final rebased map after both function workers have been released.
 define private i1 @check(&ref %Context ~ctx, &ref %ModuleEmitter ~parent) {
 	; The execution fixture has two uses of the same object on different lines.
-	&try @module.prepare(&~ctx, &s"tests/run/scalar.xlls")
+	&try @module.prepare(&addr(~ctx), &s"tests/run/scalar.xlls")
 	; Use the command's actual module assembly path.
-	&try @emit.module(&~ctx, &~parent)
-	&ref ~out: %Section = &~parent/output
+	&try @emit.module(&addr(~ctx), &addr(~parent))
+	&ref ~out: %Section = &addr(~parent/output)
 	~slot: i1 = false
 	~marker: i1 = false
 	~store: i1 = false
@@ -24,9 +24,9 @@ define private i1 @check(&ref %Context ~ctx, &ref %ModuleEmitter ~parent) {
 		~end: i64 = ~out/bytes/len
 		; Only the last run lacks a following start.
 		&if icmp ult i64 ~i, ~out/len { ~end = ~out/data[~i]/offset }
-		%text = @str.slice(@buffer.view(&~out/bytes), %offset, ~end)
+		%text = @str.slice(@buffer.view(&addr(~out/bytes)), %offset, ~end)
 		~site: %Span
-		%kind = @section.lookup(&~out, %offset, &~site)
+		%kind = @section.lookup(&addr(~out), %offset, &addr(~site))
 		; Exact gaps retain the original instruction and indentation.
 		&if icmp eq i32 %kind, &Mapping::Exact {
 			; The source marker must still follow the last hoisted slot.
@@ -39,7 +39,7 @@ define private i1 @check(&ref %Context ~ctx, &ref %ModuleEmitter ~parent) {
 		}
 		; Synthetic separators deliberately have no source span.
 		&if icmp ne i32 %kind, &Mapping::Generated { &continue }
-		%source = @span.bytes(&~ctx/sources, ~site)
+		%source = @span.bytes(&addr(~ctx/sources), ~site)
 		; An uninitialized declaration contributes only the hoisted instruction.
 		&if @str.equal(%source, &s"~copy: i32") { ~slot = true }
 		; The initialized declaration contributes separate allocation and store runs.
@@ -70,7 +70,7 @@ define private i1 @check(&ref %Context ~ctx, &ref %ModuleEmitter ~parent) {
 define i32 @main() {
 	~ctx: %Context = zeroinitializer
 	~parent: %ModuleEmitter = zeroinitializer
-	%ok = @check(&~ctx, &~parent)
-	@emitter.destroy(&~parent)
-	&ret @context.finish(&~ctx, &(select i1 %ok, i32 0, i32 1))
+	%ok = @check(&addr(~ctx), &addr(~parent))
+	@emitter.destroy(&addr(~parent))
+	&ret @context.finish(&addr(~ctx), &(select i1 %ok, i32 0, i32 1))
 }

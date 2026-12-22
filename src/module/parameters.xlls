@@ -15,65 +15,65 @@
 ; Decode only definitions. Ordinary uses, including forward uses, add no key.
 define internal i1 @ssa.define(&ref %FunctionEmitter ~work, %Str %name, ptr(%Type) %typ, %Span %site, i32 %kind) {
 	; An assertion cannot give erased storage an SSA representation.
-	&try @emitter.direct(&~work, %typ, %site)
+	&try @emitter.direct(~work, %typ, %site)
 	; A malformed lone sigil has no payload to decode or extend.
 	&if icmp ult i64 %name/len, 2 {
 		&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"missing_local_name", &s"missing local name", &s"provide a name after the local sigil")
 	}
 	~key: %Str
 	; Use the same numeric and quoted identity rules as module symbols.
-	&try @module.key(&~work/arena, %name, &~key)
-	&ret @definitions.add(&~work/definitions, ~work/inputs/diagnostics[], ~key, %typ, %site, %kind)
+	&try @module.key(~work/arena, %name, ~key)
+	&ret @definitions.add(~work/definitions, ~work/inputs/diagnostics[], ~key, %typ, %site, %kind)
 }
 
 ; By-value copies initialize their private slots once before the body.
 define private i1 @parameter.copy(&ref %FunctionEmitter ~work, &ref %Parameter ~arg, %Str %incoming, %Str %slot) {
 	~work/scratch/len = 0
 	; Initialize exactly once in the entry block.
-	&try @buffer.append(&~work/scratch, &s"store ")
+	&try @buffer.append(~work/scratch, &s"store ")
 	; The stored type agrees with the incoming ABI.
-	&try @buffer.append(&~work/scratch, ~arg/abi)
+	&try @buffer.append(~work/scratch, ~arg/abi)
 	; Separate the typed value from its type.
-	&try @buffer.append(&~work/scratch, &s" ")
+	&try @buffer.append(~work/scratch, &s" ")
 	; Read the original parameter before any body instructions.
-	&try @buffer.append(&~work/scratch, %incoming)
+	&try @buffer.append(~work/scratch, %incoming)
 	; The address operand uses LLVM's opaque pointer spelling.
-	&try @buffer.append(&~work/scratch, &s", ptr ")
+	&try @buffer.append(~work/scratch, &s", ptr ")
 	; Write only to the new slot.
-	&try @buffer.append(&~work/scratch, %slot)
+	&try @buffer.append(~work/scratch, %slot)
 	; Leave the body on a new line.
-	&try @buffer.append(&~work/scratch, &s"\0A\09")
-	&ret @section.generated(&~work/prologue, @buffer.view(&~work/scratch), ~arg/span)
+	&try @buffer.append(~work/scratch, &s"\0A\09")
+	&ret @section.generated(~work/prologue, @buffer.view(~work/scratch), ~arg/span)
 }
 
 ; Both reference and copied parameters expose storage under the mutable name.
 define private i1 @parameter.bind(&ref %FunctionEmitter ~work, &ref %Parameter ~arg, i64 %ordinal) {
 	~work/scratch/len = 0
 	; Reproduce the name emitted by the header edit for this argument.
-	&try @name.write(&~work/scratch, &s"%xllc", ~work/fn[]/local_depth, &s".arg.", %ordinal)
+	&try @name.write(~work/scratch, &s"%xllc", ~work/fn[]/local_depth, &s".arg.", %ordinal)
 	~incoming: %Str
 	; Direct references retain this address for the function lifetime.
-	&try @emitter.retain(&~work, &~incoming)
+	&try @emitter.retain(~work, ~incoming)
 	~storage: %Storage
-	~storage/type = @type.canonical(&~arg/typ)
+	~storage/type = @type.canonical(~arg/typ)
 	~storage/address = ~incoming
 	%take = icmp eq i32 ~arg/mode, &Parameter::Take
 	; References and caller snapshots already carry the object address.
 	&if icmp eq i32 ~arg/passing, &Passing::Direct {
 		; Reserve private storage ahead of all parameter stores.
-		&try @storage.allocate(&~work, ~storage/type, ~arg/span, &~storage)
+		&try @storage.allocate(~work, ~storage/type, ~arg/span, ~storage)
 		; Initialize the copy only after the allocation section.
-		&try @parameter.copy(&~work, &~arg, ~incoming, ~storage/address)
+		&try @parameter.copy(~work, ~arg, ~incoming, ~storage/address)
 	}
 	; Apply access restrictions after allocation initializes the storage.
 	~storage/readonly = or i1 %take, &(icmp eq i32 ~arg/mode, &Parameter::Input)
 	%index = ~work/bindings/len
 	; The binding precedes its synthetic cleanup in source order.
-	&try @bindings.add(&~work/bindings, ~work/inputs/diagnostics[], ~arg/name, ~storage, ~arg/name_span)
+	&try @bindings.add(~work/bindings, ~work/inputs/diagnostics[], ~arg/name, ~storage, ~arg/name_span)
 	~work/bindings/data[%index]/reference = icmp eq i32 ~arg/passing, &Passing::Reference
 	; Provisional parameters are readable but never destroyed on rejection.
 	&if @parameter.transfers(~arg/mode) {
-		&ret @owner.register(&~work, ~arg/name_span, ~storage, %take)
+		&ret @owner.register(~work, ~arg/name_span, ~storage, %take)
 	}
 	&ret true
 }
@@ -83,7 +83,7 @@ define internal i1 @parameters.emit(&ref %FunctionEmitter ~work) {
 	~i: i64 = 0
 	; Unnamed ordinary arguments have no source-visible binding.
 	&while icmp ult i64 ~i, ~work/fn[]/count {
-		&ref ~arg: %Parameter = &~work/fn[]/args[~i]
+		&ref ~arg: %Parameter = ~work/fn[]/args[~i]
 		%ordinal = ~i
 		~i = add i64 ~i, 1
 		; Leave implicit numeric slots under LLVM's control.
@@ -91,11 +91,11 @@ define internal i1 @parameters.emit(&ref %FunctionEmitter ~work) {
 		; Mutable names do not participate in SSA definition lookup.
 		&if icmp eq i8 ~arg/name/data[0], '~' {
 			; Retain the object type even when the ABI passes an opaque pointer.
-			&try @parameter.bind(&~work, &~arg, %ordinal)
+			&try @parameter.bind(~work, ~arg, %ordinal)
 			&continue
 		}
 		; Preserve the incoming annotation for on-demand field selection.
-		&try @ssa.define(&~work, ~arg/name, @type.canonical(&~arg/typ), ~arg/name_span, &Definition::Typed)
+		&try @ssa.define(~work, ~arg/name, @type.canonical(~arg/typ), ~arg/name_span, &Definition::Typed)
 
 	}
 	&ret true

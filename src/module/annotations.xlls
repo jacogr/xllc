@@ -21,7 +21,7 @@
 define internal i1 @annotation.record(&ref %FunctionEmitter ~work, %Span %site) {
 	; Only a percent-prefixed name can coincide with an SSA binding.
 	&if icmp eq i64 &(@str.find_byte(@span.bytes(~work/inputs/sources[], %site), '%')), -1 { &ret true }
-	~entry: ptr(%TypeSite) = @arena.alloc(&~work/arena, 1, &sizeof(%TypeSite))
+	~entry: ptr(%TypeSite) = @arena.alloc(~work/arena, 1, &sizeof(%TypeSite))
 	; Type ranges must outlive lexical alias restoration and table growth.
 	&try icmp ne ptr ~entry, null
 	~entry[]/span = %site
@@ -31,42 +31,42 @@ define internal i1 @annotation.record(&ref %FunctionEmitter ~work, %Span %site) 
 }
 
 ; Parse a local occurrence into stable function storage using the resolved index.
-define private i1 @annotation.parse(&ref %FunctionEmitter ~work, %Span %range, i1 %reference, i1 %alias, &ref ptr(%Type) ~typ) {
-	~typ = @arena.alloc(&~work/arena, 1, &sizeof(%Type))
+define private i1 @annotation.parse(&ref %FunctionEmitter ~work, %Span %range, i1 %alias, &ref ptr(%Type) ~typ) {
+	~typ = @arena.alloc(~work/arena, 1, &sizeof(%Type))
 	; The root and all nested occurrences must outlive the transient parser.
 	&try icmp ne ptr ~typ, null
-	~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], &~work/arena)
+	~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], ~work/arena)
 	~parser/alias_target = %alias
 	~parser/managed = true
 	; Global layout queries have no function-local variables.
 	&if icmp ne ptr ~work/fn, null {
 		~parser/generics = ~work/fn[]/generics
-		~parser/aliases = &~work/aliases
-		~parser/local = &~work
+		~parser/aliases = &addr(~work/aliases)
+		~parser/local = &addr(~work)
 		~parser/lookup = @query.typeof
 	}
-	~ok: i1 = @type.parse(&~parser, %range, %reference, ~typ[])
+	~ok: i1 = @type.parse(~parser, %range, ~typ[])
 	; Resolve named types and symbolic counts before publishing the annotation.
-	&if ~ok { ~ok = @resolve.type(&~parser, ~work/inputs/module[], ~typ[]) }
-	@type.destroy(&~parser)
+	&if ~ok { ~ok = @resolve.type(~parser, ~work/inputs/module[], ~typ[]) }
+	@type.destroy(~parser)
 	; A failed type lookup cannot establish a valid type occurrence.
 	&try ~ok
 	~typ = @type.canonical(~typ[])
-	&ret @annotation.record(&~work, %range)
+	&ret @annotation.record(~work, %range)
 }
 
 ; Ordinary annotations can retain native type spellings for LLVM verification.
-define internal i1 @annotation.type(&ref %FunctionEmitter ~work, %Span %range, i1 %reference, &ref ptr(%Type) ~typ) {
-	&ret @annotation.parse(&~work, %range, %reference, false, &~typ)
+define internal i1 @annotation.type(&ref %FunctionEmitter ~work, %Span %range, &ref ptr(%Type) ~typ) {
+	&ret @annotation.parse(~work, %range, false, ~typ)
 }
 
 ; Resolve a lexical alias against the environment before its declaration.
 ; Only the canonical type survives a later table growth or scope exit.
 define internal i1 @annotation.alias(&ref %FunctionEmitter ~work, %Span %statement) {
-	~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], &~work/arena)
+	~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], ~work/arena)
 	~parts: %Type.Parts
 	; Bound the directive, name and equals without splitting the target type.
-	&try @type.parts(&~parser, %statement, &~parts)
+	&try @type.parts(~parser, %statement, ~parts)
 	; Never look beyond an incomplete declaration.
 	&if icmp ult i64 ~parts/len, 4 {
 		&ret @diagnostics.error(~parser/diagnostics[], %statement, &s"invalid_local_alias", &s"incomplete local alias", &s"write &alias %Name = Type")
@@ -88,9 +88,9 @@ define internal i1 @annotation.alias(&ref %FunctionEmitter ~work, %Span %stateme
 	}
 	~key: %Str
 	; The key remains stable even when the alias array relocates.
-	&try @module.key(&~work/arena, %name, &~key)
-	&ref ~aliases: %LocalAliases = &~work/aliases
-	~prior: ptr(%LocalAlias) = @alias.find(&~aliases, ~key, ~aliases/start)
+	&try @module.key(~work/arena, %name, ~key)
+	&ref ~aliases: %LocalAliases = ~work/aliases
+	~prior: ptr(%LocalAlias) = @alias.find(~aliases, ~key, ~aliases/start)
 	; Only a distinct lexical scope may shadow the same name.
 	&if icmp ne ptr ~prior, null {
 		&ret @resolve.conflict(~parser/diagnostics[], %site, ~prior[]/site, &s"duplicate_local_alias", &s"local alias already declared in this scope", &s"choose another name or reuse the existing alias")
@@ -99,11 +99,11 @@ define internal i1 @annotation.alias(&ref %FunctionEmitter ~work, %Span %stateme
 	~rhs/start = ~parts/first[3]/start
 	~target: ptr(%Type)
 	; An alias name preceding equals is a type declaration, never an SSA definition.
-	&try @annotation.record(&~work, %site)
+	&try @annotation.record(~work, %site)
 	; The outer alias, if any, remains visible throughout the right-hand side.
-	&try @annotation.parse(&~work, ~rhs, false, true, &~target)
+	&try @annotation.parse(~work, ~rhs, true, ~target)
 	; Publish only after all fallible resolution and allocation has succeeded.
-	&try @array.reserve(ptr(ptr) &addr(~aliases/data), &~aliases/cap, ~aliases/len, 1, &sizeof(%LocalAlias))
+	&try @array.reserve(ptr(ptr) &addr(~aliases/data), ~aliases/cap, ~aliases/len, 1, &sizeof(%LocalAlias))
 	~aliases/data[~aliases/len]/key = ~key
 	~aliases/data[~aliases/len]/typ = ~target
 	~aliases/data[~aliases/len]/site = %site
@@ -121,7 +121,7 @@ define internal i1 @annotation.read(&ref %FunctionEmitter ~work, &ref %Edits ~ed
 	; An outer equals sign ends the type even after a nested aggregate.
 	&while true {
 		; Use the same delimiter stack for multiline structural annotations.
-		&try @scanner.next(&~scan, &~token)
+		&try @scanner.next(~scan, ~token)
 		%end = icmp eq i32 ~token/kind, &Token::Eof
 		; Never absorb an assignment from a subsequent statement.
 		&if and i1 &(icmp eq i64 ~scan/depth, 0), &(or i1 %end, &(icmp eq i32 ~token/kind, &Token::Newline)) {
@@ -135,16 +135,16 @@ define internal i1 @annotation.read(&ref %FunctionEmitter ~work, &ref %Edits ~ed
 	}
 	~typ: ptr(%Type)
 	; The annotation is an assertion, independent of the native opcode.
-	&try @annotation.type(&~work, ~range, false, &~typ)
+	&try @annotation.type(~work, ~range, ~typ)
 	; Typed SSA definitions remain visible after lexical exits.
-	&try @ssa.define(&~work, @span.bytes(~edits/files[], %name), ~typ, %name, &Definition::Typed)
+	&try @ssa.define(~work, @span.bytes(~edits/files[], %name), ~typ, %name, &Definition::Typed)
 	; A native instruction contributes a type only through its written assertion.
 	&if icmp ne ptr ~work/inspection, null {
 		~declaration: %Span = %name
 		~declaration/end = ~range/end
 		; Ordinary SSA definitions retain function-wide identity.
-		&try @emitter.local(&~work, %name, ~declaration, ~work/inspection[]/body, &s"ssa", ~typ[], false)
+		&try @emitter.local(~work, %name, ~declaration, ~work/inspection[]/body, &s"ssa", ~typ[], false)
 	}
 	~colon/end = ~range/end
-	&ret @edits.replace(&~edits, ~colon, zeroinitializer)
+	&ret @edits.replace(~edits, ~colon, zeroinitializer)
 }

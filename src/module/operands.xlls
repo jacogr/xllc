@@ -85,7 +85,7 @@ define internal i1 @operand.constant(&ref %Scanner ~scan, %Str %word, i1 %bounde
 			~pos = add i64 ~pos, 1
 		}
 		~flag: %Str
-		~flag/data = &~scan/data[%start]
+		~flag/data = &addr(~scan/data[%start])
 		~flag/len = sub i64 ~pos, %start
 		; A type, delimiter or newline cannot introduce a constant-expression flag.
 		&if !@operand.member(~flag, &s"inbounds nusw nuw nsw exact disjoint samesign") { &ret false }
@@ -138,7 +138,7 @@ define internal void @operand.observe(&ref %Operand.Policy ~policy, &ref %Scanne
 	&if !@operand.member(%word, &s"inbounds nusw nuw nsw exact disjoint samesign") {
 		~policy/immediate = @operand.member(%word, &s"align alignstack allocsize dereferenceable dereferenceable_or_null byval byref sret preallocated elementtype range addrspace captures initializes memory vscale_range nofpclass")
 		; A parenthesized constant expression is one operand of this instruction.
-		&if @operand.constant(&~scan, %word, true) { ~policy/immediate = true }
+		&if @operand.constant(~scan, %word, true) { ~policy/immediate = true }
 	}
 	ret void
 }
@@ -150,11 +150,11 @@ define internal i1 @operand.allow(&ref %Operand.Policy ~policy, &ref %Diagnostic
 	%attribute = @operand.member(%previous, &s"align alignstack immarg")
 	; Literal tokens take a separate substitution path and never reach this check.
 	&if or i1 %constant, &(or i1 %attribute, &(icmp eq i32 ~policy/mode, &Operand::Constant)) {
-		&ret @diagnostics.error(&~items, %site, &s"constant_operand_required", &s"this position requires a constant operand", &s"use a literal or a native constant expression")
+		&ret @diagnostics.error(~items, %site, &s"constant_operand_required", &s"this position requires a constant operand", &s"use a literal or a native constant expression")
 	}
 	; A captured address is already available without splitting a phi group.
 	&if and i1 &(icmp eq i32 ~policy/mode, &Operand::Direct), &(xor i1 %address, true) {
-		&ret @diagnostics.error(&~items, %site, &s"direct_operand_required", &s"phi input would require a prerequisite instruction", &s"define an explicit SSA value on the incoming path")
+		&ret @diagnostics.error(~items, %site, &s"direct_operand_required", &s"phi input would require a prerequisite instruction", &s"define an explicit SSA value on the incoming path")
 	}
 	&ret true
 }
@@ -167,39 +167,39 @@ define internal i1 @operand.nested(&ref %FunctionEmitter ~work, &ref %Edits ~edi
 	; The caller has seen the ampersand and verified the adjacent opener.
 	&while true {
 		; The shared scanner keeps quoted parentheses and comments inert.
-		&try @scanner.next(&~scan, &~token)
+		&try @scanner.next(~scan, ~token)
 		; The matching closer restores the enclosing depth.
 		&if icmp eq i64 ~scan/depth, %depth { &break }
 	}
 	~site/end = ~token/span/end
 	~value: %Value
 	; Do not propagate the result constraint of the enclosing instruction.
-	&try @value.materialize(&~work, ~site, null, zeroinitializer, &~value)
-	&ret @edits.replace(&~edits, ~site, ~value/value)
+	&try @value.materialize(~work, ~site, null, zeroinitializer, ~value)
+	&ret @edits.replace(~edits, ~site, ~value/value)
 }
 
 ; A type/value pair cannot replace a managed expression or stand alone.
 define internal i1 @operand.misplaced(&ref %Diagnostics ~items, %Span %site) {
-	&ret @diagnostics.error(&~items, %site, &s"invalid_typed_placement", &s"typed operand requires a native instruction in a function", &s"use &typed(value) in a native instruction or supply the operand directly in a managed expression")
+	&ret @diagnostics.error(~items, %site, &s"invalid_typed_placement", &s"typed operand requires a native instruction in a function", &s"use &typed(value) in a native instruction or supply the operand directly in a managed expression")
 }
 
 ; A typed operand supplies both halves of a native type/value pair. Discover
 ; its own type without evaluating indices or borrowing an opcode's context.
 define internal i1 @operand.typed(&ref %FunctionEmitter ~work, &ref %Edits ~edits, &ref %Scanner ~scan, %Span ~site) {
 	; Bound the request before inspecting any nested operand.
-	&if icmp ne i8 &(@path.follow(&~scan, true)), '(' {
+	&if icmp ne i8 &(@path.follow(~scan, true)), '(' {
 		&ret @diagnostics.error(~scan/diagnostics[], ~site, &s"invalid_typed_operand", &s"missing typed operand", &s"write &typed(value)")
 	}
 	~group: %Span
 	; The outer scanner must never revisit the operand during replay.
-	&try @path.group(&~scan, &~group)
+	&try @path.group(~scan, ~group)
 	~site/end = ~group/end
 	~inner: %Scanner = @scanner.init(~work/inputs/sources[], ~scan/diagnostics[], @type.interior(~group))
 	~expr: %Span
-	%ok = @scanner.element(&~inner, &~expr)
+	%ok = @scanner.element(~inner, ~expr)
 	; A top-level separator ends the first element, even at the last byte.
 	%extra = or i1 &(icmp ne i64 ~inner/pos, ~inner/end), &(icmp eq i8 ~scan/data[&(sub i64 ~inner/pos, 1)], ',')
-	@scanner.destroy(&~inner)
+	@scanner.destroy(~inner)
 	; Preserve lexical errors before diagnosing an empty group.
 	&try %ok
 	; Keep commas inside nested calls and aggregates opaque.
@@ -209,31 +209,31 @@ define internal i1 @operand.typed(&ref %FunctionEmitter ~work, &ref %Edits ~edit
 	~value: %Value
 	~fallback: i1 = false
 	; A literal may choose its default, while a generic call retains its decision.
-	&try @evidence.operand(&~work, ~expr, &~value, &~fallback, null)
+	&try @evidence.operand(~work, ~expr, ~value, ~fallback, null)
 	; Native SSA results and context-only literals require explicit evidence.
 	&if icmp eq ptr ~value/type, null {
 		&ret @diagnostics.error(~scan/diagnostics[], ~expr, &s"missing_typed_operand_type", &s"cannot determine operand type", &s"annotate the definition or write &typed(i32 %value) or &typed(ptr null)")
 	}
 	; Never present an indirect ABI address as the value of an erased type.
 	&if @type.runtime_sized(~value/type[]) {
-		&ret @diagnostics.error(~scan/diagnostics[], ~expr, &s"erased_value", &s"bare type variable has no direct LLVM value", &s"use &typed(&~item) for its address or pass it to a managed by-value call")
+		&ret @diagnostics.error(~scan/diagnostics[], ~expr, &s"erased_value", &s"bare type variable has no direct LLVM value", &s"use &typed(&addr(~item)) for its address or pass it to a managed by-value call")
 	}
-	; Views and void results have no independently materializable value.
-	&if !@typed.direct(&~work, ~value/type[]) {
+	; Void results have no independently materializable value.
+	&if !@typed.direct(~work, ~value/type[]) {
 		&ret @diagnostics.error(~scan/diagnostics[], ~expr, &s"invalid_typed_operand", &s"expected a direct LLVM value", &s"select an element or pass an explicitly typed value")
 	}
 	~typ: ptr(%Type) = ~value/type
 	; This is the only emitting traversal, including base capture and all indices.
-	&try @value.materialize(&~work, ~expr, ~typ, zeroinitializer, &~value)
+	&try @value.materialize(~work, ~expr, ~typ, zeroinitializer, ~value)
 	~work/scratch/len = 0
 	; Use the resolved LLVM type without changing widths or adding attributes.
-	&try @buffer.append(&~work/scratch, ~typ[]/llvm)
+	&try @buffer.append(~work/scratch, ~typ[]/llvm)
 	; Retain the native token boundary between the type and the operand.
-	&try @buffer.append(&~work/scratch, &s" ")
+	&try @buffer.append(~work/scratch, &s" ")
 	; The operand is stable across scratch growth and nested calls.
-	&try @buffer.append(&~work/scratch, ~value/value)
+	&try @buffer.append(~work/scratch, ~value/value)
 	~pair: %Str
 	; Later siblings may reuse the scratch buffer before this instruction replays.
-	&try @emitter.retain(&~work, &~pair)
-	&ret @edits.replace(&~edits, ~site, ~pair)
+	&try @emitter.retain(~work, ~pair)
+	&ret @edits.replace(~edits, ~site, ~pair)
 }

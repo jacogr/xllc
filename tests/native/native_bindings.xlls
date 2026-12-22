@@ -7,90 +7,90 @@
 ; Model independent lexical arms until structured statement lowering lands.
 define private i1 @arm(&ref %FunctionEmitter ~work, %Storage %storage, %Span %site, i1 %fail) {
 	; The previous arm must have released this spelling.
-	&try @bindings.add(&~work/bindings, ~work/inputs/diagnostics[], &s"~inner", %storage, %site)
+	&try @bindings.add(&addr(~work/bindings), ~work/inputs/diagnostics[], &s"~inner", %storage, %site)
 	; Exercise the failure path after the binding becomes visible.
 	&if %fail {
-		&ret @bindings.add(&~work/bindings, ~work/inputs/diagnostics[], &s"~x", %storage, %site)
+		&ret @bindings.add(&addr(~work/bindings), ~work/inputs/diagnostics[], &s"~x", %storage, %site)
 	}
 	; Retain the annotation after this arm's mutable names disappear.
-	&ret @ssa.define(&~work, &s"%inner", ~work/bindings/data[0]/storage/type, %site, &Definition::Typed)
+	&ret @ssa.define(&addr(~work), &s"%inner", ~work/bindings/data[0]/storage/type, %site, &Definition::Typed)
 }
 
 ; Save the length in the caller and restore before propagating either result.
 define private i1 @scope(&ref %FunctionEmitter ~work, i1 %fail) {
 	%mark = ~work/bindings/len
-	%ok = @arm(&~work, ~work/bindings/data[0]/storage, ~work/fn[]/parameters, %fail)
-	@bindings.restore(&~work/bindings, %mark)
+	%ok = @arm(&addr(~work), ~work/bindings/data[0]/storage, ~work/fn[]/parameters, %fail)
+	@bindings.restore(&addr(~work/bindings), %mark)
 	&ret %ok
 }
 
 ; Inspect live descriptors that cannot yet be exercised through storage paths.
 define private i1 @check(&ref %Context ~ctx, &ref %ModuleEmitter ~parent, &ref %FunctionEmitter ~work) {
 	; Use the same resolved declarations as command expansion.
-	&try @module.prepare(&~ctx, &s"build/local-bindings.xlls")
-	~parent/inputs/module = &~ctx/module
-	~parent/inputs/sources = &~ctx/sources
-	~parent/inputs/diagnostics = &~ctx/diagnostics
-	&ref ~item: %Decl = &~ctx/module/data[1]
-	@emitter.begin(&~work, &~parent, ~item/function)
+	&try @module.prepare(&addr(~ctx), &s"build/local-bindings.xlls")
+	~parent/inputs/module = &addr(~ctx/module)
+	~parent/inputs/sources = &addr(~ctx/sources)
+	~parent/inputs/diagnostics = &addr(~ctx/diagnostics)
+	&ref ~item: %Decl = &addr(~ctx/module/data[1])
+	@emitter.begin(&addr(~work), &addr(~parent), ~item/function)
 	; Observe the real parameter setup and instruction walk before cleanup.
-	&try @emit.definition(&~work, &~item)
-	~x: ptr(%Binding) = @bindings.find(&~work/bindings, &s"~x")
+	&try @emit.definition(&addr(~work), &addr(~item))
+	~x: ptr(%Binding) = @bindings.find(&addr(~work/bindings), &s"~x")
 	; The mutable parameter must remain active alongside the SSA parameter.
 	&try icmp ne ptr ~x, null
 	; Copies have a new address independent of the incoming argument.
 	&try @str.equal(~x[]/storage/address, &s"%xllc.1")
 	; The same SSA spelling belongs to a distinct table.
-	&try icmp ne ptr &(@definitions.find(&~work/definitions, &s"%x")), null
-	~view: ptr(%Binding) = @bindings.find(&~work/bindings, &s"~data")
+	&try icmp ne ptr &(@definitions.find(&addr(~work/definitions), &s"%x")), null
+	~array: ptr(%Binding) = @bindings.find(&addr(~work/bindings), &s"~data")
 	; References establish direct storage.
-	&try icmp ne ptr ~view, null
-	; A view must not become an opaque pointer in the binding.
-	&try icmp eq i32 ~view[]/storage/type[]/kind, &Type::View
+	&try icmp ne ptr ~array, null
+	; An array must not become an opaque pointer in the binding.
+	&try icmp eq i32 ~array[]/storage/type[]/kind, &Type::Array
 	; A reference borrows its ABI parameter directly.
-	&try @str.equal(~view[]/storage/address, &s"%xllc.arg.2")
-	~field: ptr(%Definition) = @definitions.find(&~work/definitions, &s"%p.right")
+	&try @str.equal(~array[]/storage/address, &s"%xllc.arg.2")
+	~field: ptr(%Definition) = @definitions.find(&addr(~work/definitions), &s"%p.right")
 	; Extraction publishes typed results in the SSA namespace.
 	&try icmp ne ptr ~field, null
 	; The field's source element survives ABI erasure.
 	&try icmp ne ptr ~field[]/typ[]/children, null
 	; Check the actual pointee rather than just the outer pointer.
 	&try @str.equal(~field[]/typ[]/children[]/llvm, &s"i8")
-	~typed: ptr(%Definition) = @definitions.find(&~work/definitions, &s"%q")
+	~typed: ptr(%Definition) = @definitions.find(&addr(~work/definitions), &s"%q")
 	; The explicit annotation is retained without opcode inference.
 	&try icmp ne ptr ~typed, null
 	; An annotated native result retains its structural element.
 	&try icmp ne ptr ~typed[]/typ[]/children, null
 	; A plain untyped instruction should not occupy a definition slot.
-	&try icmp eq ptr &(@definitions.find(&~work/definitions, &s"%sum")), null
+	&try icmp eq ptr &(@definitions.find(&addr(~work/definitions), &s"%sum")), null
 	; A dot does not give a native instruction a source type.
-	&try icmp eq ptr &(@definitions.find(&~work/definitions, &s"%raw.name")), null
+	&try icmp eq ptr &(@definitions.find(&addr(~work/definitions), &s"%raw.name")), null
 	; Escaped dotted labels also stay outside the typed SSA table.
-	&try icmp eq ptr &(@definitions.find(&~work/definitions, &s"%entry.name")), null
+	&try icmp eq ptr &(@definitions.find(&addr(~work/definitions), &s"%entry.name")), null
 	~origin: %Span
 	~layout: %Layout
 	; Pair queries must keep both spellings alive through scratch reuse.
-	&try @type.layout(&~work, ~field[]/typ[], ~field[]/typ[]/span, &~layout/size, &~layout/alignment, zeroinitializer)
+	&try @type.layout(&addr(~work), ~field[]/typ[], ~field[]/typ[]/span, &addr(~layout/size), &addr(~layout/alignment), zeroinitializer)
 	; The fixed pointer stride comes from the target.
 	&try @str.equal(~layout/size, &s"ptrtoint (ptr getelementptr (ptr, ptr null, i32 1) to i64)")
 	; Alignment uses the padded offset of an unpacked field.
 	&try @str.equal(~layout/alignment, &s"ptrtoint (ptr getelementptr ({ i8, ptr }, ptr null, i32 0, i32 1) to i64)")
 	; The hoisted allocation retains the parameter origin.
-	&try icmp eq i32 &(@section.lookup(&~work/allocations, 0, &~origin)), &Mapping::Generated
+	&try icmp eq i32 &(@section.lookup(&addr(~work/allocations), 0, &addr(~origin))), &Mapping::Generated
 	; The original declaration is the first parameter.
 	&try icmp eq i64 ~origin/start, ~work/fn[]/args[0]/span/start
 	; Shadowing an active outer binding must fail.
-	&try xor i1 &(@scope(&~work, true)), true
+	&try xor i1 &(@scope(&addr(~work), true)), true
 	; Failed arms release their local binding before recovery.
-	&try icmp eq ptr &(@bindings.find(&~work/bindings, &s"~inner")), null
+	&try icmp eq ptr &(@bindings.find(&addr(~work/bindings), &s"~inner")), null
 	; A sibling can now reuse the local spelling.
-	&try @scope(&~work, false)
+	&try @scope(&addr(~work), false)
 	; A successful exit restores the same active prefix.
 	&try icmp eq i64 ~work/bindings/len, 2
 	; Mutable lookup must ignore stale capacity after the mark.
-	&try icmp eq ptr &(@bindings.find(&~work/bindings, &s"~inner")), null
+	&try icmp eq ptr &(@bindings.find(&addr(~work/bindings), &s"~inner")), null
 	; SSA annotations survive lexical exits independent of dominance.
-	&try icmp ne ptr &(@definitions.find(&~work/definitions, &s"%inner")), null
+	&try icmp ne ptr &(@definitions.find(&addr(~work/definitions), &s"%inner")), null
 	; Only the deliberate duplicate should have been diagnosed.
 	&try icmp eq i64 ~ctx/diagnostics/len, 1
 	&ret @str.equal(~ctx/diagnostics/data[0]/code, &s"duplicate_binding")
@@ -101,9 +101,9 @@ define i32 @main() {
 	~ctx: %Context = zeroinitializer
 	~parent: %ModuleEmitter = zeroinitializer
 	~work: %FunctionEmitter = zeroinitializer
-	%ok = @check(&~ctx, &~parent, &~work)
-	@emitter.release(&~work)
-	@emitter.destroy(&~parent)
-	@diagnostics.destroy(&~ctx/diagnostics)
-	&ret @context.finish(&~ctx, &(select i1 %ok, i32 0, i32 1))
+	%ok = @check(&addr(~ctx), &addr(~parent), &addr(~work))
+	@emitter.release(&addr(~work))
+	@emitter.destroy(&addr(~parent))
+	@diagnostics.destroy(&addr(~ctx/diagnostics))
+	&ret @context.finish(&addr(~ctx), &(select i1 %ok, i32 0, i32 1))
 }

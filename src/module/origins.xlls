@@ -36,7 +36,7 @@ define internal i1 @origin.needed(%Str %body) {
 define internal i1 @origin.ensure(&ref %FunctionEmitter ~work, &ref ptr(%Origin) ~cell) {
 	; Repeated paths start at the same cell.
 	&if icmp ne ptr ~cell, null { &ret true }
-	~cell = @arena.alloc(&~work/arena, 1, &sizeof(%Origin))
+	~cell = @arena.alloc(~work/arena, 1, &sizeof(%Origin))
 	; Loop checks outlive the binding table and all inner scopes.
 	&try icmp ne ptr ~cell, null
 	~cell[] = zeroinitializer
@@ -97,7 +97,7 @@ define internal i1 @origin.step(&ref %FunctionEmitter ~work, ptr(%Origin) ~base,
 	~edge: ptr(%Projection) = @origin.find(~cell, %key)
 	; Install one child even when the first use precedes a loop-carried write.
 	&if icmp eq ptr ~edge, null {
-		~edge = @arena.alloc(&~work/arena, 1, &sizeof(%Projection))
+		~edge = @arena.alloc(~work/arena, 1, &sizeof(%Projection))
 		; The projection must survive later pointer assignments.
 		&try icmp ne ptr ~edge, null
 		~edge[] = zeroinitializer
@@ -105,7 +105,7 @@ define internal i1 @origin.step(&ref %FunctionEmitter ~work, ptr(%Origin) ~base,
 		~edge[]/next = ~cell[]/children
 		~cell[]/children = ~edge
 		; An unknown external slot starts without any known borrow.
-		&try @origin.ensure(&~work, &~edge[]/child)
+		&try @origin.ensure(~work, ~edge[]/child)
 	}
 	~out = @origin.root(~edge[]/child)
 	&ret true
@@ -158,11 +158,11 @@ define internal i1 @origin.address(&ref %FunctionEmitter ~work, &ref %Storage ~s
 	}
 	~out = null
 	; The pointer value is independent of the slot holding its target.
-	&try @origin.ensure(&~work, &~out)
+	&try @origin.ensure(~work, ~out)
 	~out[]/borrowed = ~slot/managed
 	~child: ptr(%Origin)
 	; Use the same projection as a later pointer dereference.
-	&try @origin.step(&~work, ~out, -1, &~child)
+	&try @origin.step(~work, ~out, -1, ~child)
 	@origin.merge(~slot/origin, ~child)
 	&ret true
 }
@@ -173,7 +173,7 @@ define internal i1 @origin.store(&ref %FunctionEmitter ~work, &ref ptr(%Origin) 
 	; Calls and opaque native producers carry no local provenance.
 	&if icmp eq ptr ~source, null { &ret true }
 	; A local declaration needs a new identity before any later references.
-	&try @origin.ensure(&~work, &~dest)
+	&try @origin.ensure(~work, ~dest)
 	; Straight-line pointer snapshots do not alias their source variable.
 	&if and i1 %pointer, &(xor i1 ~work/repeating, true) {
 		~from: ptr(%Origin) = @origin.root(~source)
@@ -182,9 +182,9 @@ define internal i1 @origin.store(&ref %FunctionEmitter ~work, &ref ptr(%Origin) 
 		~a: ptr(%Origin)
 		~b: ptr(%Origin)
 		; The stored pointer can reach the same pointed-to contents.
-		&try @origin.step(&~work, ~from, -1, &~a)
+		&try @origin.step(~work, ~from, -1, ~a)
 		; Existing references to the destination keep its identity.
-		&try @origin.step(&~work, ~to, -1, &~b)
+		&try @origin.step(~work, ~to, -1, ~b)
 		@origin.merge(~a, ~b)
 	} &else {
 		; Retain the union of possible fields and loop-carried values.

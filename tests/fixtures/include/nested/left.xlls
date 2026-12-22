@@ -10,5 +10,5 @@
 define i32 @left() {
 	~box: %Box
 	~box/value = @base()
-	&ret @right(&~box)
+	&ret @right(&addr(~box))
 }

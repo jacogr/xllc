@@ -10,15 +10,15 @@
 
 ; Add one canonical input and retain any symlink spelling required by Make.
 define private i1 @link.input(&ref %Context ~ctx, ptr %path) {
-	&ref ~inputs: %Inputs = &~ctx/inputs
-	&ref ~files: %LinkFiles = &~ctx/report/plan/files
+	&ref ~inputs: %Inputs = ~ctx/inputs
+	&ref ~files: %LinkFiles = ~ctx/report/plan/files
 	%resolved = @realpath(%path, null)
 	; A missing input has no canonical path.
 	&try icmp ne ptr %resolved, null
 	%canonical = @machine.string(%resolved)
 	~previous: i64
 	; Index the path without reading or hashing bytes owned by the linker.
-	&if !@index.insert(&~files/paths, %canonical, ~files/len, &~previous) {
+	&if !@index.insert(~files/paths, %canonical, ~files/len, ~previous) {
 		@free(%resolved)
 		&ret false
 	}
@@ -31,12 +31,12 @@ define private i1 @link.input(&ref %Context ~ctx, ptr %path) {
 	; Depfiles track retargetable aliases after their canonical descriptors.
 	&if icmp ne ptr ~inputs/requests/depfile, null {
 		~name: %Buffer = zeroinitializer
-		~ok = @buffer.append(&~name, @machine.string(%path))
+		~ok = @buffer.append(~name, @machine.string(%path))
 		; Alias detection walks a private NUL-terminated copy.
-		&if ~ok { ~ok = @buffer.append_byte(&~name, 0) }
+		&if ~ok { ~ok = @buffer.append_byte(~name, 0) }
 		; The request table takes ownership only for a new alias.
-		&if ~ok { ~ok = @requests.keep(&~inputs/requests, &~name, %canonical, &(add i64 ~inputs/len, ~files/len)) }
-		@buffer.destroy(&~name)
+		&if ~ok { ~ok = @requests.keep(~inputs/requests, ~name, %canonical, &(add i64 ~inputs/len, ~files/len)) }
+		@buffer.destroy(~name)
 	}
 	; Duplicate spellings borrow their own canonical string only through alias detection.
 	&if icmp ne i64 ~previous, -1 { @free(%resolved) }
@@ -45,7 +45,7 @@ define private i1 @link.input(&ref %Context ~ctx, ptr %path) {
 
 ; Search flags remain opaque to the compiler and are resolved by the host linker.
 define internal i1 @link.inputs(&ref %Context ~ctx) {
-	&ref ~plan: %BuildPlan = &~ctx/report/plan
+	&ref ~plan: %BuildPlan = ~ctx/report/plan
 	~i: i64 = 0
 	; Repeated paths stay in argv even when the canonical path is already tracked.
 	&while icmp ult i64 ~i, ~plan/linkCount {
@@ -55,21 +55,21 @@ define internal i1 @link.inputs(&ref %Context ~ctx) {
 			~ctx/report/stage = &s"link"
 			; The number of ordered arguments bounds the distinct path count.
 			&if icmp eq ptr ~plan/files/data, null {
-				~plan/files/data = @arena.alloc(&~ctx/arena, ~plan/linkCount, &sizeof(%Str))
+				~plan/files/data = @arena.alloc(~ctx/arena, ~plan/linkCount, &sizeof(%Str))
 				; Do not run tools with a partially tracked dependency list.
 				&if icmp eq ptr ~plan/files/data, null {
-					&ret @stage.error(&~ctx/diagnostics, &s"link_plan_failed", &s"cannot record link paths", &s"check available memory")
+					&ret @stage.error(~ctx/diagnostics, &s"link_plan_failed", &s"cannot record link paths", &s"check available memory")
 				}
 			}
 			; A missing dependency has no canonical identity.
-			&if !@link.input(&~ctx, ~path) {
+			&if !@link.input(~ctx, ~path) {
 				~item: %Diagnostic = zeroinitializer
 				~item/unlocated = true
 				~item/code = &s"unreadable_link_input"
 				~item/message = &s"cannot resolve explicit link input"
 				~item/help = @machine.string(~path)
-				@diagnostic.string(&~item, &s"path", ~item/help)
-				@diagnostics.add(&~ctx/diagnostics, &~item)
+				@diagnostic.string(~item, &s"path", ~item/help)
+				@diagnostics.add(~ctx/diagnostics, ~item)
 				&ret false
 			}
 		}
@@ -82,12 +82,12 @@ define internal i1 @link.inputs(&ref %Context ~ctx) {
 define private ptr @link.join(&ref %Context ~ctx, %Str %prefix, %Str %value) {
 	~len: i64
 	; Reserve the final sentinel as well as both byte ranges.
-	&if !@array.add(%prefix/len, &(add i64 %value/len, 1), &~len) { &ret null }
-	~arg: ptr(i8) = @arena.alloc(&~ctx/arena, ~len, 1)
+	&if !@array.add(%prefix/len, &(add i64 %value/len, 1), ~len) { &ret null }
+	~arg: ptr(i8) = @arena.alloc(~ctx/arena, ~len, 1)
 	; A partial argument is never safe to pass to exec.
 	&if icmp eq ptr ~arg, null { &ret null }
 	@memcpy(~arg, %prefix/data, %prefix/len)
-	@memcpy(&~arg[%prefix/len], %value/data, %value/len)
+	@memcpy(&addr(~arg[%prefix/len]), %value/data, %value/len)
 	~arg[&(sub i64 ~len, 1)] = 0
 	&ret ~arg
 }
@@ -96,22 +96,22 @@ define private ptr @link.join(&ref %Context ~ctx, %Str %prefix, %Str %value) {
 define private ptr @link.path(&ref %Context ~ctx, ptr(i8) %path) {
 	; Prefix option-like names and response file markers before handing them to Clang.
 	&if icmp ne i64 &(@str.find_byte(&s"-@", %path[0])), -1 {
-		&ret @link.join(&~ctx, &s"./", @machine.string(%path))
+		&ret @link.join(~ctx, &s"./", @machine.string(%path))
 	}
 	&ret %path
 }
 
 ; Build one ordered link command after the object is complete, with room for a null sentinel.
 define private i1 @link.arguments(&ref %Context ~ctx) {
-	&ref ~plan: %BuildPlan = &~ctx/report/plan
-	&ref ~space: %Workspace = &~ctx/report/workspace
-	&ref ~tool: %Invocation = &~ctx/report/link
+	&ref ~plan: %BuildPlan = ~ctx/report/plan
+	&ref ~space: %Workspace = ~ctx/report/workspace
+	&ref ~tool: %Invocation = ~ctx/report/link
 	; Beyond the explicit arguments, eight slots cover clang, object, -o pair, SDK triple and null.
-	~tool/argv = @arena.alloc(&~ctx/arena, &(add i64 ~plan/linkCount, 8), &sizeof(ptr))
+	~tool/argv = @arena.alloc(~ctx/arena, &(add i64 ~plan/linkCount, 8), &sizeof(ptr))
 	; An allocation failure is not a process attempt.
 	&try icmp ne ptr ~tool/argv, null
 	~tool/argv[0] = ~plan/clang/data
-	~tool/argv[1] = @link.path(&~ctx, ~space/compiled/owned)
+	~tool/argv[1] = @link.path(~ctx, ~space/compiled/owned)
 	; The generated object always precedes user inputs.
 	&try icmp ne ptr ~tool/argv[1], null
 	~n: i64 = 2
@@ -124,7 +124,7 @@ define private i1 @link.arguments(&ref %Context ~ctx) {
 	}
 	~tool/argv[~n] = &"-o"
 	~n = add i64 ~n, 1
-	~tool/argv[~n] = @link.path(&~ctx, ~space/linked/owned)
+	~tool/argv[~n] = @link.path(~ctx, ~space/linked/owned)
 	; The linker receives only the private partial path.
 	&try icmp ne ptr ~tool/argv[~n], null
 	~n = add i64 ~n, 1
@@ -134,7 +134,7 @@ define private i1 @link.arguments(&ref %Context ~ctx) {
 		~n = add i64 ~n, 1
 		~tool/argv[~n] = ~plan/sdk/data
 		~n = add i64 ~n, 1
-		~tool/argv[~n] = @link.join(&~ctx, &s"--sysroot=", ~plan/sdk)
+		~tool/argv[~n] = @link.join(~ctx, &s"--sysroot=", ~plan/sdk)
 		; Keep the joined SDK option as one argument even with spaces.
 		&try icmp ne ptr ~tool/argv[~n], null
 		~n = add i64 ~n, 1
@@ -152,37 +152,37 @@ define private i1 @link.invoke(&ref %Context ~ctx) {
 	%stream = @fopen(&"/dev/null", &"r+")
 	; No descriptor is owned if the null device cannot be opened.
 	&if icmp eq ptr %stream, null {
-		&ret @stage.error(&~ctx/diagnostics, &s"link_setup_failed", &s"cannot open /dev/null", &s"check device permissions")
+		&ret @stage.error(~ctx/diagnostics, &s"link_setup_failed", &s"cannot open /dev/null", &s"check device permissions")
 	}
 	; Keep a failed preparation out of the invocation list.
-	&if !@link.arguments(&~ctx) {
+	&if !@link.arguments(~ctx) {
 		@fclose(%stream)
-		&ret @stage.error(&~ctx/diagnostics, &s"link_plan_failed", &s"cannot prepare link arguments", &s"check available memory")
+		&ret @stage.error(~ctx/diagnostics, &s"link_plan_failed", &s"cannot prepare link arguments", &s"check available memory")
 	}
-	&ref ~tool: %Invocation = &~ctx/report/link
+	&ref ~tool: %Invocation = ~ctx/report/link
 	~result: %Process.Result = zeroinitializer
 	%fd = @fileno(%stream)
 	; Rendering must succeed before the linker may replace the staged file.
-	&if !@clang.announce(&~ctx, &~tool) {
+	&if !@clang.announce(~ctx, ~tool) {
 		@fclose(%stream)
 		&ret false
 	}
 	%start = @system.monotonic_ns(~ctx/timing/clock)
-	@process.run(~tool/argv, %fd, %fd, &~result)
-	@timing.stop(~ctx/timing/clock, %start, &~ctx/timing/link)
+	@process.run(~tool/argv, %fd, %fd, ~result)
+	@timing.stop(~ctx/timing/clock, %start, ~ctx/timing/link)
 	~tool/kind = ~result/kind
 	~tool/code = ~result/code
 	~tool/operation = ~result/operation
 	%closed = @fclose(%stream)
-	%accepted = @clang.outcome(&~ctx, &~result)
-	%retained = @workspace.stderr(&~ctx, &~tool, @buffer.view(&~result/stderr))
-	@buffer.destroy(&~result/stderr)
+	%accepted = @clang.outcome(~ctx, ~result)
+	%retained = @workspace.stderr(~ctx, ~tool, @buffer.view(~result/stderr))
+	@buffer.destroy(~result/stderr)
 	%ok = and i1 %accepted, %retained
 	; Keep the original child failure ahead of secondary close errors.
 	&try %ok
 	; A descriptor error still blocks successful publication.
 	&if icmp ne i32 %closed, 0 {
-		&ret @stage.error(&~ctx/diagnostics, &s"link_setup_failed", &s"cannot close /dev/null", &s"check device permissions")
+		&ret @stage.error(~ctx/diagnostics, &s"link_setup_failed", &s"cannot close /dev/null", &s"check device permissions")
 	}
 	&ret true
 }
@@ -190,17 +190,17 @@ define private i1 @link.invoke(&ref %Context ~ctx) {
 ; A linker can replace or remove its destination. Check the actual file after it exits.
 define internal i1 @link.run(&ref %Context ~ctx) {
 	~ctx/report/stage = &s"link"
-	&ref ~file: %Artifact = &~ctx/report/workspace/linked
-	%reserved = @workspace.open(&~ctx, &~file, &s"/linked.partial", &s"/linked")
+	&ref ~file: %Artifact = ~ctx/report/workspace/linked
+	%reserved = @workspace.open(~ctx, ~file, &s"/linked.partial", &s"/linked")
 	; Never let Clang overwrite an unowned entry.
 	&try icmp sge i32 %reserved, 0
 	; Close the placeholder before the linker may replace its inode.
 	&if icmp ne i32 &(@close(%reserved)), 0 {
-		&ret @stage.error(&~ctx/diagnostics, &s"output_write_failed", &s"cannot close reserved link output", &s"check the workspace")
+		&ret @stage.error(~ctx/diagnostics, &s"output_write_failed", &s"cannot close reserved link output", &s"check the workspace")
 	}
-	%ok = @link.invoke(&~ctx)
+	%ok = @link.invoke(~ctx)
 	~byte: i8
-	%symlink = icmp sge i64 &(@readlink(~file/owned, &~byte, 1)), 0
+	%symlink = icmp sge i64 &(@readlink(~file/owned, &addr(~byte), 1)), 0
 	; Some linkers remove rejected output. Preserve dangling entries for cleanup.
 	&if !%ok {
 		; Only ENOENT on the entry itself proves that the partial name is gone.
@@ -209,14 +209,14 @@ define internal i1 @link.run(&ref %Context ~ctx) {
 	}
 	; Reject symlinks before opening a path returned by an external producer.
 	&if %symlink {
-		&ret @stage.error(&~ctx/diagnostics, &s"invalid_link_output", &s"linker returned a symlink", &s"check the Clang driver")
+		&ret @stage.error(~ctx/diagnostics, &s"invalid_link_output", &s"linker returned a symlink", &s"check the Clang driver")
 	}
 	%stream = @fopen(~file/owned, &"rb+")
 	; A zero exit cannot substitute for an output file.
 	&if icmp eq ptr %stream, null {
 		; Suppress a stale artifact path when the linker removed the placeholder.
 		&if icmp eq i32 &(@system.errno()), &ENOENT { ~file/owned = null }
-		&ret @stage.error(&~ctx/diagnostics, &s"invalid_link_output", &s"cannot open linked executable", &s"check the Clang driver")
+		&ret @stage.error(~ctx/diagnostics, &s"invalid_link_output", &s"cannot open linked executable", &s"check the Clang driver")
 	}
 	%fd = @fileno(%stream)
 	%nonempty = icmp sgt i64 &(@lseek(%fd, 0, &SEEK_END)), 0
@@ -225,7 +225,7 @@ define internal i1 @link.run(&ref %Context ~ctx) {
 	%closed = icmp eq i32 &(@fclose(%stream)), 0
 	; Preserve the linker's mode and publish only complete executable files.
 	&if xor i1 &(and i1 &(and i1 %nonempty, %executable), &(and i1 %synced, %closed)), true {
-		&ret @stage.error(&~ctx/diagnostics, &s"invalid_link_output", &s"cannot finalize linked executable", &s"check executable permissions and available space")
+		&ret @stage.error(~ctx/diagnostics, &s"invalid_link_output", &s"cannot finalize linked executable", &s"check executable permissions and available space")
 	}
-	&ret @workspace.promote(&~ctx, &~file)
+	&ret @workspace.promote(~ctx, ~file)
 }

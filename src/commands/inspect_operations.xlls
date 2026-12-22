@@ -24,19 +24,19 @@ define private i1 @operations.match(&ref %Function ~fn, &ref %Type ~owner, ptr(%
 	; Factories and parameterless utilities have no receiver.
 	&if icmp eq i64 ~fn/count, 0 { &ret true }
 	&ref ~param: %Parameter = &addr(~fn/args[])
-	%formal = @type.canonical(&~param/typ)
+	%formal = @type.canonical(~param/typ)
 	; A borrowed pointer would require a second level of indirection.
 	&if and i1 &(icmp eq i32 %formal[]/kind, &Type::Pointer), &(icmp eq i32 ~param/passing, &Passing::Reference) { &ret true }
 	%required = @receiver.owner(%formal)
 	; Opaque pointers and native scalars cannot establish a namespace.
 	&if icmp eq ptr %required, null { &ret true }
 	; A bare header includes specialized signatures of that same nominal type.
-	&ret @pattern.compare(%required, ~fn/generics, &~owner, %scope, true, &~found)
+	&ret @pattern.compare(%required, ~fn/generics, ~owner, %scope, true, ~found)
 }
 
 ; Determine whether a root receiver would select this exact authored contract.
 define private void @operations.lookup(&ref %Context ~ctx, ptr(%Match) ~matches, &ref %Decl ~target, &ref %InspectOperation ~row) {
-	&ref ~module: %Module = &~ctx/module
+	&ref ~module: %Module = ~ctx/module
 	&ref ~fn: %Function = &addr(~target/function[])
 	~row/eligible = false
 	~row/reason = &s"ineligible_call"
@@ -51,21 +51,21 @@ define private void @operations.lookup(&ref %Context ~ctx, ptr(%Match) ~matches,
 	~id: i64 = -1
 	~row/reason = &s"namespace"
 	; Only a namespace that supplied this receiver can contribute an operation.
-	&if !@imports.probe(&~module, ~matches, ~target/key, &~id) {
+	&if !@imports.probe(~module, ~matches, ~target/key, ~id) {
 		~row/reason = &s"ambiguous_import"
 		ret void
 	}
 	; Explicit selections precede all unqualified extensions.
 	&if icmp eq i64 ~id, -1 {
 		~row/reason = &s"selective"
-		~id = @module.selected(&~module, 0, ~target/name)
+		~id = @module.selected(~module, 0, ~target/name)
 	}
 	; A provider's physical presence alone grants no ordinary access.
 	&if icmp eq i64 ~id, -1 {
 		~row/reason = &s"ordinary"
-		~id = @access.lookup(&~module, 0, ~target/name)
+		~id = @access.lookup(~module, 0, ~target/name)
 		; No use site is manufactured for a missing import.
-		&if !@access.visible(&~module, 0, ~id) {
+		&if !@access.visible(~module, 0, ~id) {
 			~row/reason = &s"inaccessible"
 			ret void
 		}
@@ -93,7 +93,7 @@ define private i1 @operations.specialize(&ref %Context ~ctx, &ref %Type ~owner, 
 	~env/remaining = &Substitution.MaxNodes
 	~env/site = ~fn/args[]/span
 	%count = ~fn/generics[]/len
-	~env/args = @arena.alloc(&~ctx/arena, %count, &sizeof(%TypeArgument))
+	~env/args = @arena.alloc(~ctx/arena, %count, &sizeof(%TypeArgument))
 	; Evidence is private to this operation and cannot affect another candidate.
 	&try icmp ne ptr ~env/args, null
 	~i: i64 = 0
@@ -102,24 +102,24 @@ define private i1 @operations.specialize(&ref %Context ~ctx, &ref %Type ~owner, 
 		~env/args[~i] = zeroinitializer
 		~i = add i64 ~i, 1
 	}
-	%formal = @receiver.owner(@type.canonical(&~fn/args[]/typ))
+	%formal = @receiver.owner(@type.canonical(~fn/args[]/typ))
 	; Partial overlaps can describe a specialization without fixing its types.
-	&if !@type.accept(%formal, &~owner, ~env/scope, ~env/args, ~env/site, false) { &ret true }
+	&if !@type.accept(%formal, ~owner, ~env/scope, ~env/args, ~env/site, false) { &ret true }
 	~i = 0
 	~known: i1 = false
 	; Unbound variables substitute themselves, preserving their original spans.
 	&while icmp ult i64 ~i, %count {
-		&ref ~arg: %TypeArgument = &~env/args[~i]
+		&ref ~arg: %TypeArgument = ~env/args[~i]
 		; Contradictory evidence must never produce a concrete projection.
 		&if icmp ne ptr ~arg/conflict, null { &ret true }
 		; Keep each free binder distinct even across identically named scopes.
 		&if icmp eq ptr ~arg/typ, null {
-			~arg/typ = @arena.alloc(&~ctx/arena, 1, &sizeof(%Type))
+			~arg/typ = @arena.alloc(~ctx/arena, 1, &sizeof(%Type))
 			; Synthesize only the free occurrence, never an inferred argument.
 			&try icmp ne ptr ~arg/typ, null
 			~arg/typ[] = zeroinitializer
 			~arg/typ[]/kind = &Type::Variable
-			~arg/typ[]/variable = &~env/scope[]/data[~i]
+			~arg/typ[]/variable = &addr(~env/scope[]/data[~i])
 			~arg/typ[]/span = ~env/scope[]/data[~i]/span
 			~arg/typ[]/has_variables = true
 		} &else { ~known = true }
@@ -127,17 +127,17 @@ define private i1 @operations.specialize(&ref %Context ~ctx, &ref %Type ~owner, 
 	}
 	; The authored contract already describes a fully free signature.
 	&if !~known { &ret true }
-	~row/types = @arena.alloc(&~ctx/arena, &(add i64 ~fn/count, 1), &sizeof(ptr))
+	~row/types = @arena.alloc(~ctx/arena, &(add i64 ~fn/count, 1), &sizeof(ptr))
 	; Store the result first, then each parameter in declaration order.
 	&try icmp ne ptr ~row/types, null
 	; Apply the same node budget and alias normalization as call lowering.
-	&try @substitution.apply(&~ctx/arena, &~ctx/diagnostics, &~env, &~fn/result, &~row/types[0])
+	&try @substitution.apply(&addr(~ctx/arena), &addr(~ctx/diagnostics), ~env, ~fn/result, ~row/types[0])
 	~i = 0
 	; Keep parameter modes and source descriptors on the original function.
 	&while icmp ult i64 ~i, ~fn/count {
 		%slot = add i64 ~i, 1
 		; Specialize all occurrences of the receiver's known arguments.
-		&try @substitution.apply(&~ctx/arena, &~ctx/diagnostics, &~env, &~fn/args[~i]/typ, &~row/types[%slot])
+		&try @substitution.apply(&addr(~ctx/arena), &addr(~ctx/diagnostics), ~env, ~fn/args[~i]/typ, ~row/types[%slot])
 		~i = %slot
 	}
 	&ret true
@@ -145,12 +145,12 @@ define private i1 @operations.specialize(&ref %Context ~ctx, &ref %Type ~owner, 
 
 ; Prepend in reverse candidate order so each list retains declaration order.
 define internal i1 @operations.collect(&ref %Context ~ctx, &ref %Decl ~item) {
-	&ref ~module: %Module = &~ctx/module
+	&ref ~module: %Module = ~ctx/module
 	~header: %Type = zeroinitializer
 	~header/kind = &Type::Named
 	~header/identity = ~item/type_def
-	~actual: ptr(%Type) = &~header
-	~owner: ptr(%Type) = &~header
+	~actual: ptr(%Type) = &addr(~header)
+	~owner: ptr(%Type) = &addr(~header)
 	; Keep the authored alias intact while looking up its canonical namespace.
 	&if icmp ne ptr ~item/type_def[]/target, null {
 		~actual = @type.canonical(~item/type_def[]/target[])
@@ -165,21 +165,21 @@ define internal i1 @operations.collect(&ref %Context ~ctx, &ref %Decl ~item) {
 	&if icmp eq ptr ~matches, null {
 		%provider = @receiver.provider(~actual[], ~owner[])
 		; An unqualified root has no implicit provider.
-		&if icmp ne i64 %provider/end, 0 { ~matches = @imports.contributors(&~ctx, %provider) }
+		&if icmp ne i64 %provider/end, 0 { ~matches = @imports.contributors(~ctx, %provider) }
 	}
 	~name: %Buffer = zeroinitializer
-	&defer @buffer.destroy(&~name)
+	&defer @buffer.destroy(~name)
 	; Use decoded bytes even for escaped or dotted owners.
-	&try @receiver.prefix(&~name, ~module/data[~owner[]/identity[]/decl]/key)
-	%prefix = @buffer.view(&~name)
+	&try @receiver.prefix(~name, ~module/data[~owner[]/identity[]/decl]/key)
+	%prefix = @buffer.view(~name)
 	~destroy: ptr(%Function)
 	; A registered destructor takes precedence over a conventional spelling.
-	&try @builtin.find(&~module, ~owner[], &~destroy)
+	&try @builtin.find(~module, ~owner[], ~destroy)
 	~id: i64 = ~module/candidates/len
 	; Candidate identity survives provider activation and output relocation.
 	&while icmp ne i64 ~id, 0 {
 		~id = sub i64 ~id, 1
-		&ref ~target: %Decl = @candidate.origin(&~module, ~id)
+		&ref ~target: %Decl = @candidate.origin(~module, ~id)
 		; Distinct authored pointer contracts can share a physical LLVM owner.
 		&if icmp eq ptr ~target/function, null { &continue }
 		~suffix: %Str = &s"destroy"
@@ -187,7 +187,7 @@ define internal i1 @operations.collect(&ref %Context ~ctx, &ref %Decl ~item) {
 		; A bare generic header has no single application for builtin lookup.
 		&if and i1 &(icmp eq ptr ~destroy, null), &(icmp ne i64 ~target/function[]/destroy/end, 0) {
 			; Include registrations for matching specializations of an open owner.
-			&try @operations.match(~target/function[], ~owner[], ~item/type_def[]/generics, &~receiver)
+			&try @operations.match(~target/function[], ~owner[], ~item/type_def[]/generics, ~receiver)
 		}
 		; A registered function appears once under its role regardless of spelling.
 		&if !~receiver {
@@ -199,21 +199,21 @@ define internal i1 @operations.collect(&ref %Context ~ctx, &ref %Decl ~item) {
 			; Only a single valid operation word can follow the last dot.
 			&if @lexical.storage_name(~suffix) {
 				; Preserve generic constraints when the alias fixes arguments.
-				&try @operations.match(~target/function[], ~owner[], ~item/type_def[]/generics, &~receiver)
+				&try @operations.match(~target/function[], ~owner[], ~item/type_def[]/generics, ~receiver)
 			}
 			; The selected owner or the fallback's entire domain may be covered.
 			&if and i1 ~receiver, &(@str.equal(~suffix, &s"destroy")) {
 				~role: ptr(%Function) = ~destroy
 				; Open owners can have several disjoint registered specializations.
 				&if icmp eq ptr ~role, null {
-					%formal = @type.canonical(&~target/function[]/args[]/typ)
+					%formal = @type.canonical(~target/function[]/args[]/typ)
 					; Treat fallback variables as rigid to retain partially covered cases.
-					&try @builtin.find(&~module, @receiver.owner(%formal), &~role)
+					&try @builtin.find(~module, @receiver.owner(%formal), ~role)
 				}
 				~receiver = icmp eq ptr ~role, null
 			}
 		}
-		~row: ptr(%InspectOperation) = @arena.alloc(&~ctx/arena, 1, &sizeof(%InspectOperation))
+		~row: ptr(%InspectOperation) = @arena.alloc(~ctx/arena, 1, &sizeof(%InspectOperation))
 		; Never publish a partial signature.
 		&try icmp ne ptr ~row, null
 		~row[] = zeroinitializer
@@ -222,9 +222,9 @@ define internal i1 @operations.collect(&ref %Context ~ctx, &ref %Decl ~item) {
 		~row[]/suffix = ~suffix
 		; Keep prefix-only helpers separate from receiver-shaped operations.
 		&if ~receiver {
-			@operations.lookup(&~ctx, ~matches, &~target, ~row[])
+			@operations.lookup(~ctx, ~matches, ~target, ~row[])
 			; Project the interface even when the root cannot call it.
-			&try @operations.specialize(&~ctx, ~owner[], ~target/function[], ~row[])
+			&try @operations.specialize(~ctx, ~owner[], ~target/function[], ~row[])
 			~row[]/next = ~module/focus/operations
 			~module/focus/operations = ~row
 		} &else {

@@ -10,7 +10,7 @@ define private i1 @probe.select(&ref %Context ~ctx, ptr %cat, %Str %key, i1 %emi
 	; A malformed provider must retain its parser diagnostic.
 	&try icmp ne ptr %cat, null
 	&ref ~provider: %Catalogue = %cat
-	%id = @catalogue.find(&~provider, %key)
+	%id = @catalogue.find(&addr(~provider), %key)
 	; Exclude unknown names before indexing the declaration table.
 	&try icmp ne i64 %id, -1
 	; Amortize process startup without timing repeated writes.
@@ -34,7 +34,7 @@ define private i1 @probe.select(&ref %Context ~ctx, ptr %cat, %Str %key, i1 %emi
 	}
 	; Separate metadata from the unmodified declaration.
 	&try @file.write_all(1, &s"\0A")
-	&ret @file.write_all(1, @span.bytes(&~ctx/sources, ~provider/module/data[%id]/full))
+	&ret @file.write_all(1, @span.bytes(&addr(~ctx/sources), ~provider/module/data[%id]/full))
 }
 
 ; A third argument requests a batch of independent loads for measurement.
@@ -54,9 +54,9 @@ define internal i32 @probe.run(i32 %argc, ptr(ptr) %argv, ptr %load) {
 	&while icmp ne i64 ~count, 0 {
 		~count = sub i64 ~count, 1
 		~ctx: %Context = zeroinitializer
-		%cat = call ptr %load(ptr &~ctx, %Str ~directory)
-		%ok = @probe.select(&~ctx, %cat, ~key, &(icmp eq i64 ~count, 0))
-		%status = @context.finish(&~ctx, &(zext i1 &(xor i1 %ok, true) to i32))
+		%cat = call ptr %load(ptr &addr(~ctx), %Str ~directory)
+		%ok = @probe.select(&addr(~ctx), %cat, ~key, &(icmp eq i64 ~count, 0))
+		%status = @context.finish(&addr(~ctx), &(zext i1 &(xor i1 %ok, true) to i32))
 		; Stop on the first diagnostic even during a benchmark.
 		&if icmp ne i32 %status, 0 { &ret %status }
 	}

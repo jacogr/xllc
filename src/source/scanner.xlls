@@ -27,7 +27,7 @@ define internal %Scanner @scanner.init(&ref %Sources ~files, &ref %Diagnostics ~
 	~scan/file = %range/file
 	~scan/pos = %range/start
 	~scan/end = %range/end
-	~scan/diagnostics = &~items
+	~scan/diagnostics = &addr(~items)
 	&ret ~scan
 }
 
@@ -51,7 +51,7 @@ define private i1 @scanner.fail(&ref %Scanner ~scan, %Span %where, %Str %code, %
 		~item/note = &s"group opened here"
 	}
 	; Failure to retain the diagnostic must still stop the caller.
-	@diagnostics.add(~scan/diagnostics[], &~item)
+	@diagnostics.add(~scan/diagnostics[], ~item)
 	&ret false
 }
 
@@ -87,7 +87,7 @@ define private i1 @scanner.punctuation(&ref %Scanner ~scan, &ref %Token ~token, 
 	; Reserve stack storage before exposing the new nesting depth.
 	&if icmp ne i8 %expected, 0 {
 		; Retain the old stack on allocation failure.
-		&try @array.reserve(ptr(ptr) &addr(~scan/stack), &~scan/cap, ~scan/depth, 1, &sizeof(%Scanner.Delimiter))
+		&try @array.reserve(ptr(ptr) &addr(~scan/stack), ~scan/cap, ~scan/depth, 1, &sizeof(%Scanner.Delimiter))
 		~scan/stack[~scan/depth]/span = ~token/span
 		~scan/stack[~scan/depth]/expected = %expected
 		~scan/depth = add i64 ~scan/depth, 1
@@ -99,12 +99,12 @@ define private i1 @scanner.punctuation(&ref %Scanner ~scan, &ref %Token ~token, 
 	&if %close {
 		; A bounded scan cannot consume an opener from outside its range.
 		&if icmp eq i64 ~scan/depth, 0 {
-			&ret @scanner.fail(&~scan, ~token/span, &s"unexpected_closing_delimiter", &s"unexpected closing delimiter", &s"remove the extra closer")
+			&ret @scanner.fail(~scan, ~token/span, &s"unexpected_closing_delimiter", &s"unexpected closing delimiter", &s"remove the extra closer")
 		}
 		%top = sub i64 ~scan/depth, 1
 		; Keep the opener on the stack until the diagnostic captures its span.
 		&if icmp ne i8 ~scan/stack[%top]/expected, %byte {
-			&ret @scanner.fail(&~scan, ~token/span, &s"mismatched_closing_delimiter", &s"mismatched closing delimiter", @scanner.close_help(~scan/stack[%top]/expected))
+			&ret @scanner.fail(~scan, ~token/span, &s"mismatched_closing_delimiter", &s"mismatched closing delimiter", @scanner.close_help(~scan/stack[%top]/expected))
 		}
 		~scan/depth = %top
 		~token/kind = &Token::Close
@@ -151,7 +151,7 @@ define private i1 @scanner.quote(&ref %Scanner ~scan, &ref %Token ~token, i8 %qu
 		}
 	}
 	; Point at the opening spelling instead of interpreting its payload as syntax.
-	&ret @scanner.fail(&~scan, ~token/span, &s"unterminated_quoted_text", &s"unterminated quoted text", &s"add the matching closing quote")
+	&ret @scanner.fail(~scan, ~token/span, &s"unterminated_quoted_text", &s"unterminated quoted text", &s"add the matching closing quote")
 }
 
 ; Keep qualification punctuation local to the scanner.
@@ -187,7 +187,7 @@ define private i1 @scanner.name(&ref %Scanner ~scan, &ref %Token ~token, i8 %fir
 	&while icmp ult i64 ~scan/pos, ~scan/end {
 		; Avoid looking past a single colon on a label or annotation.
 		&if icmp ne i8 ~scan/data[~scan/pos], ':' { &break }
-		%width = @scanner.separator(&~scan, ~scan/pos)
+		%width = @scanner.separator(~scan, ~scan/pos)
 		; Single colons belong to the enclosing grammar.
 		&if icmp eq i64 %width, 0 { &break }
 		%split = ~scan/pos
@@ -207,7 +207,7 @@ define private i1 @scanner.name(&ref %Scanner ~scan, &ref %Token ~token, i8 %fir
 						; Retain the namespace split and hide punctuation inside quotes.
 						&if icmp eq i8 ~scan/data[~scan/pos], '"' {
 							~scan/pos = add i64 ~scan/pos, 1
-							&ret @scanner.quote(&~scan, &~token, '"', false)
+							&ret @scanner.quote(~scan, ~token, '"', false)
 						}
 					}
 				}
@@ -233,7 +233,7 @@ define private i1 @scanner.name(&ref %Scanner ~scan, &ref %Token ~token, i8 %fir
 		&if icmp ne i64 &(@str.find_byte(&s"@%", %first)), -1 {
 			~token/kind = &Token::QuotedName
 			~scan/pos = add i64 ~scan/pos, 1
-			&ret @scanner.quote(&~scan, &~token, '"', false)
+			&ret @scanner.quote(~scan, ~token, '"', false)
 		}
 	}
 	; An ordinary LLVM word such as c leaves the string for the next token.
@@ -249,7 +249,7 @@ define private i1 @scanner.name(&ref %Scanner ~scan, &ref %Token ~token, i8 %fir
 	}
 	~token/kind = &Token::ByteString
 	~scan/pos = add i64 ~scan/pos, 1
-	&ret @scanner.quote(&~scan, &~token, '"', true)
+	&ret @scanner.quote(~scan, ~token, '"', true)
 }
 
 ; Dispatch on the first byte without assigning expression or expansion semantics.
@@ -273,20 +273,20 @@ define private i1 @scanner.read(&ref %Scanner ~scan, &ref %Token ~token, i8 %fir
 	; LLVM quoted text may span physical lines.
 	&if icmp eq i8 %first, '"' {
 		~token/kind = &Token::String
-		&ret @scanner.quote(&~scan, &~token, %first, false)
+		&ret @scanner.quote(~scan, ~token, %first, false)
 	}
 	; A character literal shields its contents only within the current line.
 	&if icmp eq i8 %first, '\27' {
 		~token/kind = &Token::Character
-		&ret @scanner.quote(&~scan, &~token, %first, true)
+		&ret @scanner.quote(~scan, ~token, %first, true)
 	}
 	%sigil = icmp ne i64 &(@str.find_byte(&s"@%~&", %first)), -1
 	; Scan the full spelling so nested names are available without rescanning.
 	&if or i1 %sigil, &(@scanner.word(%first)) {
-		&ret @scanner.name(&~scan, &~token, %first)
+		&ret @scanner.name(~scan, ~token, %first)
 	}
 	; Everything else is a single punctuation byte, possibly a delimiter.
-	&ret @scanner.punctuation(&~scan, &~token, %first)
+	&ret @scanner.punctuation(~scan, ~token, %first)
 }
 
 ; Yield one token at any depth, with depth updated after the token. Stop on
@@ -307,7 +307,7 @@ define internal i1 @scanner.next(&ref %Scanner ~scan, &ref %Token ~token) {
 		; Report the innermost unmatched opener together with the bounded EOF.
 		&if icmp ne i64 ~scan/depth, 0 {
 			%top = sub i64 ~scan/depth, 1
-			&ret @scanner.fail(&~scan, ~token/span, &s"unclosed_delimiter", &s"unclosed delimiter", @scanner.close_help(~scan/stack[%top]/expected))
+			&ret @scanner.fail(~scan, ~token/span, &s"unclosed_delimiter", &s"unclosed delimiter", @scanner.close_help(~scan/stack[%top]/expected))
 		}
 		~token/kind = &Token::Eof
 		&ret true
@@ -315,8 +315,16 @@ define internal i1 @scanner.next(&ref %Scanner ~scan, &ref %Token ~token) {
 	%first = ~scan/data[~scan/pos]
 	~scan/pos = add i64 ~scan/pos, 1
 	~token/span/end = ~scan/pos
+	; Diagnose retired addresses before parsing, outside comments and quotes.
+	&if and i1 &(icmp eq i8 %first, '&'), &(icmp ult i64 ~scan/pos, ~scan/end) {
+		; Both mutable and SSA shorthand now require a named address operand.
+		&if icmp ne i64 &(@str.find_byte(&s"~%", ~scan/data[~scan/pos])), -1 {
+			~token/span/end = add i64 ~scan/pos, 1
+			&ret @scanner.fail(~scan, ~token/span, &s"removed_address", &s"address shorthand has been removed", &s"use &addr(path) or pass storage to a reference parameter")
+		}
+	}
 	; A failed lexical unit must never be delivered as a partial token.
-	&try @scanner.read(&~scan, &~token, %first)
+	&try @scanner.read(~scan, ~token, %first)
 	~token/span/end = ~scan/pos
 	&ret true
 }
@@ -328,7 +336,7 @@ define internal i1 @scanner.step(&ref %Scanner ~scan, i1 %list, &ref %Span ~out,
 	; Each successful step consumes a token or reaches the range end.
 	&while true {
 		; Propagate structural failures without appending another diagnostic.
-		&try @scanner.next(&~scan, &~token)
+		&try @scanner.next(~scan, ~token)
 		; The last item need not end in a physical newline or comma.
 		&if icmp eq i32 ~token/kind, &Token::Eof { &ret true }
 		; Comments cannot cancel a preceding comma or assignment.
@@ -352,7 +360,7 @@ define internal i1 @scanner.step(&ref %Scanner ~scan, i1 %list, &ref %Span ~out,
 			&if icmp eq i64 ~scan/depth, 0 {
 				; Leading and doubled commas cannot represent a trailing comma.
 				&if %empty {
-					&ret @scanner.fail(&~scan, ~token/span, &s"missing_list_element", &s"missing list element", &s"remove the extra comma")
+					&ret @scanner.fail(~scan, ~token/span, &s"missing_list_element", &s"missing list element", &s"remove the extra comma")
 				}
 				&break
 			}
@@ -379,7 +387,7 @@ define private i1 @scanner.item(&ref %Scanner ~scan, i1 %list, &ref %Span ~out) 
 	; Discard individual tokens when the caller needs only the complete range.
 	&while true {
 		; Only a successful step can establish a boundary.
-		&try @scanner.step(&~scan, %list, &~out, &~token)
+		&try @scanner.step(~scan, %list, ~out, ~token)
 		; A separator or physical EOF completes this item.
 		&if icmp eq i32 ~token/kind, &Token::Eof { &ret true }
 	}
@@ -389,10 +397,10 @@ define private i1 @scanner.item(&ref %Scanner ~scan, i1 %list, &ref %Span ~out) 
 ; Consume a logical statement, including balanced aggregates or a complete body.
 ; Use scanner.next to distinguish a structural opener in header context.
 define internal i1 @scanner.statement(&ref %Scanner ~scan, &ref %Span ~out) {
-	&ret @scanner.item(&~scan, false, &~out)
+	&ret @scanner.item(~scan, false, ~out)
 }
 
 ; Split a managed list bounded just inside its enclosing delimiters.
 define internal i1 @scanner.element(&ref %Scanner ~scan, &ref %Span ~out) {
-	&ret @scanner.item(&~scan, true, &~out)
+	&ret @scanner.item(~scan, true, ~out)
 }

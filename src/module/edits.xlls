@@ -25,7 +25,7 @@ define internal i1 @edits.replace(&ref %Edits ~edits, %Span ~site, %Str %replace
 	&if icmp ne ptr ~edits/staged, null {
 		&ref ~stack: %Replacements = &addr(~edits/staged[])
 		; Retain indices across growth and never borrow scratch spellings.
-		&try @array.reserve(ptr(ptr) &addr(~stack/data), &~stack/cap, ~stack/len, 1, &sizeof(%Replacement))
+		&try @array.reserve(ptr(ptr) &addr(~stack/data), ~stack/cap, ~stack/len, 1, &sizeof(%Replacement))
 		~stack/data[~stack/len]/site = ~site
 		~stack/data[~stack/len]/value = %replacement
 		~stack/len = add i64 ~stack/len, 1
@@ -52,17 +52,17 @@ define internal i1 @edits.pointer(&ref %Edits ~edits, %Span ~site, %Str %abi) {
 		; Retain the separator as a distinct LLVM token.
 		&if @scanner.word(%bytes/data[&(sub i64 ~site/start, 1)]) {
 			; The gap already includes the original array count and x.
-			&try @edits.replace(&~edits, ~gap, &s" ")
+			&try @edits.replace(~edits, ~gap, &s" ")
 		}
 	}
 	; Stage the replacement and separators together when loads are pending.
-	&try @edits.replace(&~edits, ~site, %abi)
+	&try @edits.replace(~edits, ~site, %abi)
 	~gap = ~site
 	~gap/start = ~site/end
 	; A trailing attribute can start just after the erased closing delimiter.
 	&if icmp ult i64 ~site/end, ~edits/pending/end {
 		; Whitespace, punctuation and binding sigils already separate tokens.
-		&if @scanner.word(%bytes/data[~site/end]) { &ret @edits.replace(&~edits, ~gap, &s" ") }
+		&if @scanner.word(%bytes/data[~site/end]) { &ret @edits.replace(~edits, ~gap, &s" ") }
 	}
 	&ret true
 }
@@ -70,11 +70,11 @@ define internal i1 @edits.pointer(&ref %Edits ~edits, %Span ~site, %Str %abi) {
 ; Give a mutable parameter a collision-free incoming name without consuming a numeric slot.
 define private i1 @edits.incoming(&ref %Edits ~edits, %Span %site, i64 %depth) {
 	~name: %Buffer = zeroinitializer
-	&defer @buffer.destroy(&~name)
+	&defer @buffer.destroy(~name)
 	; Release even a partially written name on failure.
-	&try @name.write(&~name, &s"%xllc", %depth, &s".arg.", ~edits/ordinal)
+	&try @name.write(~name, &s"%xllc", %depth, &s".arg.", ~edits/ordinal)
 	; Signature edits copy the spelling into the section before cleanup.
-	&ret @edits.replace(&~edits, %site, @buffer.view(&~name))
+	&ret @edits.replace(~edits, %site, @buffer.view(~name))
 }
 
 ; Locate only annotations recorded by the type parser. The ordinary
@@ -84,30 +84,30 @@ define private i1 @edits.type(&ref %Edits ~edits, &ref %Type ~typ, i64 %start) {
 	&if and i1 &(icmp eq i64 %start, ~typ/span/start), &(icmp ne ptr ~typ/canonical, null) {
 		%raw = @span.bytes(~edits/files[], ~typ/span)
 		; Retain the identity of a marked alias for inspection only.
-		&if icmp eq i8 %raw/data[0], '&' { &ret @edits.pointer(&~edits, ~typ/span, ~typ/llvm) }
+		&if icmp eq i8 %raw/data[0], '&' { &ret @edits.pointer(~edits, ~typ/span, ~typ/llvm) }
 	}
 	; An alias can be a single name or a complete application. Only its
 	; collected occurrence can be edited, never a same-spelled SSA operand.
 	&if and i1 &(icmp eq i64 %start, ~typ/span/start), &(icmp eq i32 ~typ/kind, &Type::Named) {
 		; Preserve ordinary named types and their original quoting.
-		&if icmp ne ptr ~typ/identity[]/target, null { &ret @edits.pointer(&~edits, ~typ/span, ~typ/llvm) }
+		&if icmp ne ptr ~typ/identity[]/target, null { &ret @edits.pointer(~edits, ~typ/span, ~typ/llvm) }
 	}
 	; Both an annotated pointer and an applied name erase the entire suffix.
 	&if or i1 &(icmp eq i32 ~typ/kind, &Type::Pointer), &(icmp eq i32 ~typ/kind, &Type::Named) {
 		; Match the opener even after a compact count without touching bare ptr.
 		%inside = icmp ugt i64 %start, ~typ/span/start
 		&if and i1 %inside, &(icmp ult i64 %start, ~typ/span/end) {
-			&ret @edits.pointer(&~edits, ~typ/span, ~typ/llvm)
+			&ret @edits.pointer(~edits, ~typ/span, ~typ/llvm)
 		}
 		&ret true
 	}
 	~i: i64 = 0
 	; Only one child can contain this token, including in unary wrappers.
 	&while icmp ult i64 ~i, ~typ/len {
-		&ref ~member: %Type = &~typ/children[~i]
+		&ref ~member: %Type = ~typ/children[~i]
 		; Source order lets us stop at the first possible enclosing member.
 		&if icmp ult i64 %start, ~member/span/end {
-			&ret @edits.type(&~edits, &~member, %start)
+			&ret @edits.type(~edits, ~member, %start)
 		}
 		~i = add i64 ~i, 1
 	}
@@ -117,7 +117,7 @@ define private i1 @edits.type(&ref %Edits ~edits, &ref %Type ~typ, i64 %start) {
 ; Append all layout scalars before the closer or a variadic tail.
 define private i1 @edits.layouts(&ref %Edits ~edits, &ref %Function ~fn, %Span %site) {
 	; Consume the delimiter so preceding trivia is emitted before the pairs.
-	&try @edits.replace(&~edits, %site, zeroinitializer)
+	&try @edits.replace(~edits, %site, zeroinitializer)
 	~i: i64 = 0
 	~separator: i1 = or i1 ~fn/indirect, &(icmp ne i64 ~fn/count, 0)
 	; An ellipsis after fixed arguments already has its own preceding comma.
@@ -166,14 +166,14 @@ define private i1 @edits.signature(&ref %Edits ~edits, &ref %Function ~fn, %Span
 	; Ownership, status and ordinary erased returns replace the complete authored result.
 	&if or i1 ~fn/owned, &(or i1 ~fn/indirect, &(icmp ne i32 ~fn/outcome, &Outcome::Ordinary)) {
 		; A fallible void signature changes only the return type.
-		&if icmp eq i64 ~site/start, ~fn/return_span/start { &ret @edits.replace(&~edits, ~fn/return_span, ~fn/abi) }
+		&if icmp eq i64 ~site/start, ~fn/return_span/start { &ret @edits.replace(~edits, ~fn/return_span, ~fn/abi) }
 	}
 	; An independent output always precedes source parameters and layout pairs.
 	&if ~fn/indirect {
 		; The output address is always first.
 		&if icmp eq i64 ~site/start, ~fn/parameters/start {
 			; Emit the opening delimiter before the hidden address.
-			&try @edits.replace(&~edits, ~site, &s"(ptr ")
+			&try @edits.replace(~edits, ~site, &s"(ptr ")
 			; Attribute the incoming storage to the result type.
 			&try @section.generated(~edits/out[], ~fn/output, ~fn/result/span)
 			; The layout suffix supplies its own separator for a nullary function.
@@ -185,17 +185,17 @@ define private i1 @edits.signature(&ref %Edits ~edits, &ref %Function ~fn, %Span
 	}
 	; Pass one located the outer closer or variadic marker, excluding nested groups.
 	&if and i1 &(icmp ne ptr ~fn/generics, null), &(icmp eq i64 ~site/start, ~fn/layout_start) {
-		&ret @edits.layouts(&~edits, &~fn, ~site)
+		&ret @edits.layouts(~edits, ~fn, ~site)
 	}
 	; Return annotations precede the function name and fixed arguments.
 	&if icmp ult i64 ~site/start, ~fn/result/span/end {
 		; A local sigil can start an alias within the return type.
-		&if icmp ne i64 &(@str.find_byte(&s"(%&", %byte)), -1 { &ret @edits.type(&~edits, &~fn/result, ~site/start) }
+		&if icmp ne i64 &(@str.find_byte(&s"(%&", %byte)), -1 { &ret @edits.type(~edits, ~fn/result, ~site/start) }
 		&ret true
 	}
 	; Advance only after passing the binding and attributes of this parameter.
 	&while icmp ult i64 ~edits/ordinal, ~fn/count {
-		&ref ~arg: %Parameter = &~fn/args[~edits/ordinal]
+		&ref ~arg: %Parameter = ~fn/args[~edits/ordinal]
 		; A preceding modifier or separator belongs to the untouched gap.
 		&if icmp ult i64 ~site/start, ~arg/span/start { &ret true }
 		; A leading directive changes either the passing type or just the binding.
@@ -204,22 +204,22 @@ define private i1 @edits.signature(&ref %Edits ~edits, &ref %Function ~fn, %Span
 			; Both references and independent snapshots pass an address.
 			&if icmp ne i32 ~arg/passing, &Passing::Direct {
 				~prefix/end = ~arg/typ/span/end
-				&ret @edits.pointer(&~edits, ~prefix, ~arg/abi)
+				&ret @edits.pointer(~edits, ~prefix, ~arg/abi)
 			}
 			; Direct transfers leave the aggregate type in place.
 			&if @parameter.transfers(~arg/mode) {
 				~prefix/end = ~arg/typ/span/start
-				&ret @edits.replace(&~edits, ~prefix, zeroinitializer)
+				&ret @edits.replace(~edits, ~prefix, zeroinitializer)
 			}
 		}
 		%type_token = icmp ne i64 &(@str.find_byte(&s"(%&", %byte)), -1
 		; Inspect potential aliases and annotations only within the parameter type.
 		&if and i1 %type_token, &(icmp ult i64 ~site/start, ~arg/typ/span/end) {
-			&ret @edits.type(&~edits, &~arg/typ, ~site/start)
+			&ret @edits.type(~edits, ~arg/typ, ~site/start)
 		}
 		; Only a mutable binding changes its local name.
 		&if and i1 &(icmp eq i8 %byte, '~'), &(icmp eq i64 ~site/start, ~arg/name_span/start) {
-			&ret @edits.incoming(&~edits, ~site, ~fn/local_depth)
+			&ret @edits.incoming(~edits, ~site, ~fn/local_depth)
 		}
 		; The current operand may be a symbolic attribute inside the parameter.
 		&if icmp ult i64 ~site/start, ~arg/span/end { &ret true }
@@ -234,12 +234,12 @@ define private i1 @edits.layout(&ref %Edits ~edits, &ref %TypeDef ~def, %Span ~s
 	&if and i1 &(icmp eq i8 %byte, '&'), &(icmp ult i64 ~site/start, ~edits/list_start) {
 		; Symbolic references elsewhere use the ordinary operand walk.
 		&if @str.equal(@span.bytes(~edits/files[], ~site), &s"&type") {
-			&ret @edits.replace(&~edits, ~site, &s"type")
+			&ret @edits.replace(~edits, ~site, &s"type")
 		}
 	}
 	; Process only the field that contains the current source offset.
 	&while icmp ult i64 ~edits/ordinal, ~def/count {
-		&ref ~field: %Field = &~def/fields[~edits/ordinal]
+		&ref ~field: %Field = ~def/fields[~edits/ordinal]
 		; Between fields the separator remains part of the original text.
 		&if icmp ult i64 ~site/start, ~field/span/start { &ret true }
 		; Remove only the name and separator when comments span the prefix.
@@ -250,12 +250,12 @@ define private i1 @edits.layout(&ref %Edits ~edits, &ref %TypeDef ~def, %Span ~s
 			&if icmp ne i64 &(@str.find_byte(@span.bytes(~edits/files[], ~prefix), '\0A')), -1 {
 				~prefix = ~site
 			}
-			&ret @edits.replace(&~edits, ~prefix, zeroinitializer)
+			&ret @edits.replace(~edits, ~prefix, zeroinitializer)
 		}
 		; Leave ordinary type syntax and symbolic counts in the shared scan.
 		&if icmp ult i64 ~site/start, ~field/span/end {
 			; Aliases and pointer annotations can nest inside inline aggregates.
-			&if icmp ne i64 &(@str.find_byte(&s"(%&", %byte)), -1 { &ret @edits.type(&~edits, &~field/typ, ~site/start) }
+			&if icmp ne i64 &(@str.find_byte(&s"(%&", %byte)), -1 { &ret @edits.type(~edits, ~field/typ, ~site/start) }
 			&ret true
 		}
 		~edits/ordinal = add i64 ~edits/ordinal, 1
@@ -270,13 +270,13 @@ define internal i1 @edits.interface(&ref %Edits ~edits, %Span ~site, i8 %byte) {
 		; No pending comma means the original list ended normally.
 		&if icmp ne i64 ~edits/comma/end, 0 {
 			; The closer may still need a generic layout suffix.
-			&try @edits.replace(&~edits, ~edits/comma, zeroinitializer)
+			&try @edits.replace(~edits, ~edits/comma, zeroinitializer)
 		}
 	}
 	~edits/comma/end = 0
 	; Only significant tokens reach this worker, so trivia cannot clear a comma.
 	&if icmp eq i8 %byte, ',' { ~edits/comma = ~site }
 	; A rewrite cursor belongs to exactly one interface kind.
-	&if icmp ne ptr ~edits/layout, null { &ret @edits.layout(&~edits, ~edits/layout[], ~site, %byte) }
-	&ret @edits.signature(&~edits, ~edits/signature[], ~site, %byte)
+	&if icmp ne ptr ~edits/layout, null { &ret @edits.layout(~edits, ~edits/layout[], ~site, %byte) }
+	&ret @edits.signature(~edits, ~edits/signature[], ~site, %byte)
 }

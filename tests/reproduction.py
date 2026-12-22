@@ -203,7 +203,7 @@ def compare_generations(out, *, native):
 	bad.write_text('&include "../../src/lib/array.xlls"\n'
 		'; Passing the typed pointer slot directly must fail before assembly.\n'
 		'define i1 @bad(ptr(i8) ~data, i64 ~cap) {\n'
-		' &ret @array.reserve(&~data, &~cap, 0, 1, 1)\n}\n')
+		' &ret @array.reserve(&addr(~data), &addr(~cap), 0, 1, 1)\n}\n')
 	for driver in (a, b):
 		# Neither generation may silently erase the nested pointee annotation.
 		result = run(driver, "expand", bad, check=False)

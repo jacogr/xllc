@@ -14,11 +14,11 @@ define internal i1 @resolve.conflict(&ref %Diagnostics ~items, %Span %later, %Sp
 	~item/related = %first
 	~item/note = &s"first declaration here"
 	~item/help = %help
-	@diagnostics.add(&~items, &~item)
+	@diagnostics.add(~items, ~item)
 	&ret false
 }
 
 ; Stop at the first unimplemented construct instead of publishing extended IR.
 define internal i1 @emit.unsupported(&ref %Diagnostics ~items, %Span %site) {
-	&ret @diagnostics.error(&~items, %site, &s"unsupported_extension", &s"native expansion does not yet support this extension", &s"use ordinary LLVM here or the bootstrap compiler for extended input")
+	&ret @diagnostics.error(~items, %site, &s"unsupported_extension", &s"native expansion does not yet support this extension", &s"use ordinary LLVM here or the bootstrap compiler for extended input")
 }

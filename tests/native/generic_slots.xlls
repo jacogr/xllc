@@ -14,7 +14,7 @@ define internal i32 @tick(&ref i32 ~counter) {
 ; Borrow the address directly and check that each nonempty slot is writable.
 &generic T
 define internal i1 @probe(&ref T ~slot, ptr(T) %expected) {
-	%address = &~slot
+	%address = &addr(~slot)
 	; Passing an address must not introduce another copy.
 	&try icmp eq ptr %address, %expected
 	%mask = sub i64 &alignof(T), 1
@@ -37,19 +37,19 @@ define internal i1 @probe(&ref T ~slot, ptr(T) %expected) {
 define internal i1 @slots(i32 ~counter) {
 entry:
 	~first: %Identity(T)
-	%a = &~first
+	%a = &addr(~first)
 	; The outer slot is live throughout the loop.
-	&try @probe(&~first, %a)
+	&try @probe(&addr(~first), %a)
 	~previous: ptr(T) = null
 	~i: i32 = 0
 	; Each declaration owns one address across all three iterations.
 	&while icmp ult i32 ~i, 3 {
 		~local: T
-		~visit: i32 = @tick(&~counter)
+		~visit: i32 = @tick(&addr(~counter))
 		~i = add i32 ~i, 1
 		; Both the initializer call and its store must remain inside the loop.
 		&try icmp eq i32 ~visit, ~i
-		%b = &~local
+		%b = &addr(~local)
 		; Distinct live declarations must never share storage.
 		&try icmp ne ptr %a, %b
 		; Start comparing only after the first visit publishes the address.
@@ -59,7 +59,7 @@ entry:
 		}
 		~previous = %b
 		; Check the typed address and its original layout after forwarding.
-		&try @probe(&~local, %b)
+		&try @probe(&addr(~local), %b)
 	}
 	&ret icmp eq i32 ~counter, 3
 }

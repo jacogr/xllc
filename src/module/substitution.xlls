@@ -46,11 +46,11 @@ define private i1 @substitution.copy(ptr(%Arena) %arena, ptr(%Diagnostics) %item
 		&if @generic.owns(~env/scope, ~source/variable[]) {
 			; Field arguments already live in the resolved receiver's child array.
 			&if icmp ne ptr ~env/header, null {
-				&ref ~bound: %Type = @type.canonical(&~env/header[]/children[~source/variable[]/ordinal])
+				&ref ~bound: %Type = @type.canonical(~env/header[]/children[~source/variable[]/ordinal])
 				~out = ~bound
 			} &else {
 				; Direct calls retain their evidence in declaration order.
-				&ref ~arg: %TypeArgument = &~env/args[~source/variable[]/ordinal]
+				&ref ~arg: %TypeArgument = ~env/args[~source/variable[]/ordinal]
 				; Project holes only while discovering a nested result. A completed
 				; signature always has a concrete subtree for each ordinal.
 				&if ~env/preview {
@@ -86,7 +86,7 @@ define private i1 @substitution.copy(ptr(%Arena) %arena, ptr(%Diagnostics) %item
 	; Keep constructor order and refresh dependency flags from the new children.
 	&while icmp ult i64 ~i, ~source/len {
 		; Each child independently chooses sharing or reconstruction.
-		&try @substitution.copy(%arena, %items, &~env, &~source/children[~i], &~out/children[~i], &(add i64 %depth, 1))
+		&try @substitution.copy(%arena, %items, ~env, ~source/children[~i], ~out/children[~i], &(add i64 %depth, 1))
 		~out/partial = or i1 ~out/partial, ~out/children[~i]/partial
 		~out/has_variables = or i1 ~out/has_variables, ~out/children[~i]/has_variables
 		~i = add i64 ~i, 1
@@ -97,12 +97,12 @@ define private i1 @substitution.copy(ptr(%Arena) %arena, ptr(%Diagnostics) %item
 ; An ordinary call can borrow the interface directly. Dependent results must
 ; survive the argument stack and any subsequent use of their SSA binding.
 define internal i1 @substitution.apply(ptr(%Arena) %arena, ptr(%Diagnostics) %items, &ref %Substitution ~env, &ref %Type ~written, &ref ptr(%Type) ~out) {
-	&ref ~source: %Type = @type.canonical(&~written)
-	~out = &~source
+	&ref ~source: %Type = @type.canonical(~written)
+	~out = &addr(~source)
 	; Do not allocate a new root for a fixed annotation.
 	&if !~source/has_variables { &ret true }
 	~out = @arena.alloc(%arena, 1, &sizeof(%Type))
 	; The selected arena owns the root and every rebuilt child array.
 	&try icmp ne ptr ~out, null
-	&ret @substitution.copy(%arena, %items, &~env, &~source, ~out[], 0)
+	&ret @substitution.copy(%arena, %items, ~env, ~source, ~out[], 0)
 }

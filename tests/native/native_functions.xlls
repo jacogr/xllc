@@ -12,7 +12,7 @@
 
 ; Verify bindings after later declarations have grown the module and reused scratch.
 define private i1 @test.interfaces(&ref %Context ~ctx) {
-	~ext: ptr(%Function) = @module.find_function(&~ctx/module, &s"@ext")
+	~ext: ptr(%Function) = @module.find_function(&addr(~ctx/module), &s"@ext")
 	; An unnamed named type, a pointer and a nested aggregate are three arguments.
 	&try icmp ne ptr ~ext, null
 	; No declaration should acquire an entry block.
@@ -26,46 +26,46 @@ define private i1 @test.interfaces(&ref %Context ~ctx) {
 	; Keep the type sigil on the ABI spelling.
 	&try @str.equal(~ext[]/args[0]/abi, &s"%Pair")
 	; The ordinary argument borrows its inline descriptor.
-	&try icmp eq ptr ~ext[]/args[1]/expected, &~ext[]/args[1]/typ
+	&try icmp eq ptr ~ext[]/args[1]/expected, &addr(~ext[]/args[1]/typ)
 	; Compound ABI spellings survive subsequent result lowering.
 	&try @str.equal(~ext[]/args[2]/abi, &s"{ i8, ptr }")
 	; The return keeps the original annotation for inspection.
-	&try @str.equal(@span.bytes(&~ctx/sources, ~ext[]/result/span), &s"{ ptr(i8), i32 }")
+	&try @str.equal(@span.bytes(&addr(~ctx/sources), ~ext[]/result/span), &s"{ ptr(i8), i32 }")
 	; Calls use the independently lowered aggregate.
 	&try @str.equal(~ext[]/result/llvm, &s"{ ptr, i32 }")
-	~refs: ptr(%Function) = @module.find_function(&~ctx/module, &s"@refs")
+	~refs: ptr(%Function) = @module.find_function(&addr(~ctx/module), &s"@refs")
 	; Both bindings need stable, distinct expectations.
 	&try icmp ne ptr ~refs, null
 	; Check bounds before taking aliases into the fixed array.
 	&try icmp eq i64 ~refs[]/count, 2
-	&ref ~obj: %Parameter = &~refs[]/args[0]
-	&ref ~view: %Parameter = &~refs[]/args[1]
+	&ref ~obj: %Parameter = &addr(~refs[]/args[0])
+	&ref ~array: %Parameter = &addr(~refs[]/args[1])
 	; A mutable-looking reference name must not select copy semantics.
 	&try icmp eq i32 ~obj/mode, &Parameter::Reference
 	; Inspection retains the source binding.
 	&try @str.equal(~obj/name, &s"~p")
-	; Object and view arguments emit identical LLVM operands.
+	; Pointer and array arguments emit identical LLVM operands.
 	&try @str.equal(~obj/abi, &s"ptr")
-	; A view has no standalone value spelling to borrow.
-	&try @str.equal(~view/abi, &s"ptr")
+	; The array is passed by address.
+	&try @str.equal(~array/abi, &s"ptr")
 	; The object expectation is a pointer to the entire pointer slot.
 	&try icmp eq i32 ~obj/expected[]/kind, &Type::Pointer
 	; The inner pointer retains its own annotation.
-	&try icmp eq ptr ~obj/expected[]/children, &~obj/typ
+	&try icmp eq ptr ~obj/expected[]/children, &addr(~obj/typ)
 	; Check that this level really is a pointer.
 	&try icmp eq i32 ~obj/typ/kind, &Type::Pointer
-	; The view expectation instead points directly to its element.
-	&try icmp eq i32 ~view/expected[]/kind, &Type::Pointer
-	; Reference permission must preserve the view in the source record.
-	&try icmp eq i32 ~view/typ/kind, &Type::View
-	; A view never introduces another pointer level.
-	&try icmp eq ptr ~view/expected[]/children, ~view/typ/children
-	&ret @str.equal(~view/expected[]/children[]/llvm, &s"i8")
+	; The array expectation points to the complete array.
+	&try icmp eq i32 ~array/expected[]/kind, &Type::Pointer
+	; Reference permission must preserve the array in the source record.
+	&try icmp eq i32 ~array/typ/kind, &Type::Array
+	; The expectation retains the original array type.
+	&try icmp eq ptr ~array/expected[]/children, &addr(~array/typ)
+	&ret @str.equal(~array/expected[]/children[]/llvm, &s"[2 x i8]")
 }
 
 ; Compare the three independent expansion decisions for each definition.
 define private i1 @test.flags(&ref %Context ~ctx, %Str %name, i1 %header, i1 %entry, i1 %body, i64 %depth) {
-	~fn: ptr(%Function) = @module.find_function(&~ctx/module, %name)
+	~fn: ptr(%Function) = @module.find_function(&addr(~ctx/module), %name)
 	; Every fixture here is a fixed-arity definition.
 	&try icmp ne ptr ~fn, null
 	; Local linkage and managed modes never hide a callable function.
@@ -84,20 +84,20 @@ define private i1 @test.flags(&ref %Context ~ctx, %Str %name, i1 %header, i1 %en
 ; Check lexical facts together with the modes and linkage that produced them.
 define private i1 @test.definitions(&ref %Context ~ctx) {
 	; A parameter alone can reserve a prefix in an otherwise untouched definition.
-	&try @test.flags(&~ctx, &s"@plain", false, false, false, 2)
+	&try @test.flags(&addr(~ctx), &s"@plain", false, false, false, 2)
 	; A pointer annotation changes only the header.
-	&try @test.flags(&~ctx, &s"@annotated", true, false, false, 0)
+	&try @test.flags(&addr(~ctx), &s"@annotated", true, false, false, 0)
 	; Direct references introduce no entry copy.
-	&try @test.flags(&~ctx, &s"@refs", true, false, false, 0)
+	&try @test.flags(&addr(~ctx), &s"@refs", true, false, false, 0)
 	; A mutable parameter still needs its slot with a plain body.
-	&try @test.flags(&~ctx, &s"@copy", true, true, false, 0)
+	&try @test.flags(&addr(~ctx), &s"@copy", true, true, false, 0)
 	; A dotted parameter reserves the generated prefix without an entry copy.
-	&try @test.flags(&~ctx, &s"@fields", false, false, false, 3)
+	&try @test.flags(&addr(~ctx), &s"@fields", false, false, false, 3)
 	; An opaque expression can still contain a conflicting dotted SSA name.
-	&try @test.flags(&~ctx, &s"@body", false, false, true, 4)
-	~plain: ptr(%Function) = @module.find_function(&~ctx/module, &s"@plain")
-	~copy: ptr(%Function) = @module.find_function(&~ctx/module, &s"@copy")
-	~fields: ptr(%Function) = @module.find_function(&~ctx/module, &s"@fields")
+	&try @test.flags(&addr(~ctx), &s"@body", false, false, true, 4)
+	~plain: ptr(%Function) = @module.find_function(&addr(~ctx/module), &s"@plain")
+	~copy: ptr(%Function) = @module.find_function(&addr(~ctx/module), &s"@copy")
+	~fields: ptr(%Function) = @module.find_function(&addr(~ctx/module), &s"@fields")
 	; Definition status is independent of linkage.
 	&try @str.equal(~plain[]/linkage, &s"external")
 	; The mutable copy belongs to an internal function.
@@ -107,15 +107,15 @@ define private i1 @test.definitions(&ref %Context ~ctx) {
 	; Mutable copies and ordinary parameters both pass their original values.
 	&try icmp eq i32 ~copy[]/args[0]/mode, &Parameter::Mutable
 	; The copy never takes a caller address.
-	&try icmp eq ptr ~copy[]/args[0]/expected, &~copy[]/args[0]/typ
+	&try icmp eq ptr ~copy[]/args[0]/expected, &addr(~copy[]/args[0]/typ)
 	; A named aggregate parameter passes directly.
 	&try icmp eq i32 ~fields[]/args[0]/mode, &Parameter::Ordinary
-	&ret icmp eq ptr ~fields[]/args[0]/expected, &~fields[]/args[0]/typ
+	&ret icmp eq ptr ~fields[]/args[0]/expected, &addr(~fields[]/args[0]/typ)
 }
 
 ; Unsupported native interfaces remain inspectable and unchanged.
 define private i1 @test.raw(&ref %Context ~ctx, %Str %name, i1 %variadic) {
-	~fn: ptr(%Function) = @module.find_function(&~ctx/module, %name)
+	~fn: ptr(%Function) = @module.find_function(&addr(~ctx/module), %name)
 	; Lookup still includes the raw declaration.
 	&try icmp ne ptr ~fn, null
 	; Every case has one fixed argument regardless of attributes.
@@ -134,22 +134,22 @@ define i32 @main(i32 %argc, ptr %argv) {
 	; Separate malformed headers from the fixture used by optimized runs.
 	&if icmp eq i32 %argc, 2 { ~path = &s"build/functions-invalid.xlls" }
 	; Collect only a complete source graph.
-	&if !@include.load(&~ctx/inputs, &~ctx/sources, &~ctx/diagnostics, &~ctx/fragments, ~path) {
-		&ret @context.finish(&~ctx, 2)
+	&if !@include.load(&addr(~ctx/inputs), &addr(~ctx/sources), &addr(~ctx/diagnostics), &addr(~ctx/fragments), ~path) {
+		&ret @context.finish(&addr(~ctx), 2)
 	}
 	; Header errors retain their production diagnostics.
-	&if !@module.collect(&~ctx) { &ret @context.finish(&~ctx, 1) }
+	&if !@module.collect(&addr(~ctx)) { &ret @context.finish(&addr(~ctx), 1) }
 	; Inspect published descriptors after all scratch cleanup.
-	&if !@test.interfaces(&~ctx) { &ret @context.finish(&~ctx, 3) }
+	&if !@test.interfaces(&addr(~ctx)) { &ret @context.finish(&addr(~ctx), 3) }
 	; Check independent expansion flags and by-value modes.
-	&if !@test.definitions(&~ctx) { &ret @context.finish(&~ctx, 4) }
+	&if !@test.definitions(&addr(~ctx)) { &ret @context.finish(&addr(~ctx), 4) }
 	; Variadics cannot infer tail argument types.
-	&if !@test.raw(&~ctx, &s"@var", true) { &ret @context.finish(&~ctx, 5) }
+	&if !@test.raw(&addr(~ctx), &s"@var", true) { &ret @context.finish(&addr(~ctx), 5) }
 	; A nondefault convention needs an explicit call.
-	&if !@test.raw(&~ctx, &s"@fast", false) { &ret @context.finish(&~ctx, 6) }
+	&if !@test.raw(&addr(~ctx), &s"@fast", false) { &ret @context.finish(&addr(~ctx), 6) }
 	; Native parameter attributes can change the ABI.
-	&if !@test.raw(&~ctx, &s"@attr", false) { &ret @context.finish(&~ctx, 7) }
+	&if !@test.raw(&addr(~ctx), &s"@attr", false) { &ret @context.finish(&addr(~ctx), 7) }
 	; A nested named type is valid inside a native attribute group.
-	&if !@test.raw(&~ctx, &s"@nested_attr", false) { &ret @context.finish(&~ctx, 8) }
-	&ret @context.finish(&~ctx, 0)
+	&if !@test.raw(&addr(~ctx), &s"@nested_attr", false) { &ret @context.finish(&addr(~ctx), 8) }
+	&ret @context.finish(&addr(~ctx), 0)
 }

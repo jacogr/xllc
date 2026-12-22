@@ -41,26 +41,26 @@ define private i1 @asdiag.number(%Str %text, &ref i64 ~pos, &ref i64 ~value) {
 define private i1 @asdiag.position(%Str %text, %Str %tool, &ref i64 ~line, &ref i64 ~column) {
 	~pos: i64 = 0
 	; Some LLVM versions print a basename instead of argv[0].
-	&if !@asdiag.take(%text, &~pos, &s"<stdin>:") {
+	&if !@asdiag.take(%text, ~pos, &s"<stdin>:") {
 		; Only a known executable can introduce a prefixed diagnostic.
-		&if !@asdiag.take(%text, &~pos, %tool) {
+		&if !@asdiag.take(%text, ~pos, %tool) {
 			; Do not interpret arbitrary filenames as our input.
-			&try @asdiag.take(%text, &~pos, &s"llvm-as")
+			&try @asdiag.take(%text, ~pos, &s"llvm-as")
 		}
 		; The assembler only receives IR on stdin.
-		&try @asdiag.take(%text, &~pos, &s": <stdin>:")
+		&try @asdiag.take(%text, ~pos, &s": <stdin>:")
 	}
 	; Both fields and the severity must belong to this same header.
-	&try @asdiag.number(%text, &~pos, &~line)
+	&try @asdiag.number(%text, ~pos, ~line)
 	; An omitted column is insufficient for selecting an origin.
-	&try @asdiag.number(%text, &~pos, &~column)
-	&ret @asdiag.take(%text, &~pos, &s" error:")
+	&try @asdiag.number(%text, ~pos, ~column)
+	&ret @asdiag.take(%text, ~pos, &s" error:")
 }
 
 ; Bound columns to one physical line. LF is its final byte and EOF has no run.
 define private i32 @asdiag.lookup(&ref %Section ~ir, &ref %Source ~index, i64 %line, i64 %column, &ref %Span ~site) {
 	; The temporary descriptor borrows the final IR, including deferred globals.
-	&if !@source.index(&~index) { &ret &Mapping::Synthetic }
+	&if !@source.index(~index) { &ret &Mapping::Synthetic }
 	; A line beyond EOF must never index the starts array.
 	&if icmp ugt i64 %line, ~index/lines { &ret &Mapping::Synthetic }
 	~start: i64 = ~index/starts[&(sub i64 %line, 1)]
@@ -78,7 +78,7 @@ define private i32 @asdiag.lookup(&ref %Section ~ir, &ref %Source ~index, i64 %l
 		; An earlier CR makes positions on either side indistinguishable.
 		&if icmp ne i64 &(add i64 %cr, 2), &(sub i64 ~end, ~start) { &ret &Mapping::Synthetic }
 	}
-	&ret @section.lookup(&~ir, &(add i64 ~start, &(sub i64 %column, 1)), &~site)
+	&ret @section.lookup(~ir, &(add i64 ~start, &(sub i64 %column, 1)), ~site)
 }
 
 ; Leave verifier text intact and unlocated unless a complete LLVM error header matches.
@@ -86,28 +86,28 @@ define private void @asdiag.translate(&ref %Diagnostic ~item, &ref %Section ~ir,
 	~line: i64
 	~column: i64
 	; Never guess a source position from a verifier's instruction dump.
-	&if !@asdiag.position(~item/message, %tool, &~line, &~column) { &ret }
-	@diagnostic.integer(&~item, &s"ir_line", ~line)
-	@diagnostic.integer(&~item, &s"ir_column", ~column)
+	&if !@asdiag.position(~item/message, %tool, ~line, ~column) { &ret }
+	@diagnostic.integer(~item, &s"ir_line", ~line)
+	@diagnostic.integer(~item, &s"ir_column", ~column)
 	~index: %Source = zeroinitializer
-	~index/bytes = @buffer.view(&~ir/bytes)
-	%kind = @asdiag.lookup(&~ir, &~index, ~line, ~column, &~item/primary)
+	~index/bytes = @buffer.view(~ir/bytes)
+	%kind = @asdiag.lookup(~ir, ~index, ~line, ~column, ~item/primary)
 	@free(~index/starts)
 	; No exact source selection exists for padding or out-of-range positions.
 	&if icmp eq i32 %kind, &Mapping::Synthetic {
 		~item/code = &s"llvm_generated_ir"
 		~item/help = &s"location refers to generated IR without a source origin"
-		@diagnostic.string(&~item, &s"origin", &s"synthetic")
+		@diagnostic.string(~item, &s"origin", &s"synthetic")
 		&ret
 	}
 	~item/unlocated = false
 	; Generated instructions select the entire originating expression.
 	&if icmp eq i32 %kind, &Mapping::Generated {
 		~item/help = &s"inspect the generated IR for this source expression"
-		@diagnostic.string(&~item, &s"origin", &s"generated")
+		@diagnostic.string(~item, &s"origin", &s"generated")
 	} &else {
 		; A copied byte identifies its own source offset.
-		@diagnostic.string(&~item, &s"origin", &s"exact")
+		@diagnostic.string(~item, &s"origin", &s"exact")
 	}
 	&ret
 }
@@ -115,32 +115,32 @@ define private void @asdiag.translate(&ref %Diagnostic ~item, &ref %Section ~ir,
 ; Keep tool context separate from verbatim stderr, even for an ordinary exit 127.
 define private i1 @asdiag.detail(&ref %Buffer ~detail, %Str %tool, %Str %reason, i32 %code, %Str %selection) {
 	; The selected executable may contain whitespace.
-	&try @buffer.append(&~detail, %tool)
+	&try @buffer.append(~detail, %tool)
 	; Distinguish the three independent numeric status spaces.
-	&try @buffer.append(&~detail, %reason)
+	&try @buffer.append(~detail, %reason)
 	; Host errors, signals and process exits are nonnegative.
-	&try @buffer.append_decimal(&~detail, &(zext i32 %code to i64))
+	&try @buffer.append_decimal(~detail, &(zext i32 %code to i64))
 	; Name the configuration actually used to resolve this invocation.
-	&try @buffer.append(&~detail, &s" (selected via ")
+	&try @buffer.append(~detail, &s" (selected via ")
 	; Avoid dumping the entire search path into a diagnostic.
-	&try @buffer.append(&~detail, %selection)
-	&ret @buffer.append_byte(&~detail, ')')
+	&try @buffer.append(~detail, %selection)
+	&ret @buffer.append_byte(~detail, ')')
 }
 
 ; Copy the captured bytes and facts into diagnostic storage before releasing the process.
 define internal void @asdiag.report(&ref %Diagnostics ~items, &ref %Section ~ir, &ref %Assembler.Result ~result) {
 	~item: %Diagnostic = zeroinitializer
 	~item/unlocated = true
-	%tool = @buffer.view(&~result/executable)
-	@diagnostic.string(&~item, &s"executable", %tool)
-	@diagnostic.string(&~item, &s"selection", ~result/selection)
-	~item/message = @buffer.view(&~result/process/stderr)
+	%tool = @buffer.view(~result/executable)
+	@diagnostic.string(~item, &s"executable", %tool)
+	@diagnostic.string(~item, &s"selection", ~result/selection)
+	~item/message = @buffer.view(~result/process/stderr)
 	%status = zext i32 ~result/process/code to i64
 	~reason: %Str
 	; Only a normal rejection can supply a trustworthy IR error location.
 	&if icmp eq i32 ~result/process/kind, &Process::Exited {
 		~item/code = &s"llvm_rejected_ir"
-		@diagnostic.integer(&~item, &s"exit_code", %status)
+		@diagnostic.integer(~item, &s"exit_code", %status)
 		; An empty rejection still needs a useful explanation.
 		&if icmp eq i64 ~item/message/len, 0 {
 			~item/message = &s"llvm-as rejected the module without diagnostics"
@@ -148,23 +148,23 @@ define internal void @asdiag.report(&ref %Diagnostics ~items, &ref %Section ~ir,
 		} &else {
 			; Do not rewrite the original message or discard following lines.
 			~item/help = &s"inspect the expanded module with xllc expand"
-			@asdiag.translate(&~item, &~ir, %tool)
-			@diagnostics.add(&~items, &~item)
+			@asdiag.translate(~item, ~ir, %tool)
+			@diagnostics.add(~items, ~item)
 			&ret
 		}
 	} &elif icmp eq i32 ~result/process/kind, &Process::Signaled {
 		; Preserve any partial output from a terminated tool.
 		~item/code = &s"llvm_signaled"
 		~reason = &s" terminated by signal "
-		@diagnostic.integer(&~item, &s"signal", %status)
+		@diagnostic.integer(~item, &s"signal", %status)
 		; A signal may arrive before the first stderr write.
 		&if icmp eq i64 ~item/message/len, 0 { ~item/message = &s"llvm-as terminated by signal" }
 	} &else {
 		; Setup and capture errors carry errno independently of a child exit.
 		~item/code = &s"llvm_system_failed"
 		~reason = &s" failed with errno "
-		@diagnostic.integer(&~item, &s"errno", %status)
-		@diagnostic.integer(&~item, &s"operation", &(zext i32 ~result/process/operation to i64))
+		@diagnostic.integer(~item, &s"errno", %status)
+		@diagnostic.integer(~item, &s"operation", &(zext i32 ~result/process/operation to i64))
 		; Distinguish an unavailable executable from other system failures.
 		&if icmp eq i32 ~result/process/operation, &ProcessOp::Exec { ~item/code = &s"llvm_launch_failed" }
 		; Child setup failures usually have no tool stderr.
@@ -173,8 +173,8 @@ define internal void @asdiag.report(&ref %Diagnostics ~items, &ref %Section ~ir,
 	~detail: %Buffer = zeroinitializer
 	~item/help = &s"check LLVM_BIN or PATH"
 	; Retain the static fallback on allocation failure.
-	&if @asdiag.detail(&~detail, %tool, ~reason, ~result/process/code, ~result/selection) { ~item/help = @buffer.view(&~detail) }
-	@diagnostics.add(&~items, &~item)
-	@buffer.destroy(&~detail)
+	&if @asdiag.detail(~detail, %tool, ~reason, ~result/process/code, ~result/selection) { ~item/help = @buffer.view(~detail) }
+	@diagnostics.add(~items, ~item)
+	@buffer.destroy(~detail)
 	&ret
 }

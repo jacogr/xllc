@@ -11,18 +11,18 @@
 
 ; Lookup returns the original declaration ID without rewriting the LLVM name.
 define internal i64 @catalogue.find(&ref %Catalogue ~cat, %Str %name) {
-	&ret @index.find(&~cat/exports, %name)
+	&ret @index.find(~cat/exports, %name)
 }
 
 ; Resolve a physical name from the author's include closure before projection.
 define internal i64 @catalogue.public(&ref %Context ~ctx, i32 %root, %Str %key) {
-	&ref ~module: %Module = &~ctx/module
+	&ref ~module: %Module = ~ctx/module
 	~local: i64
-	~local = @index.find(&~module/names, %key)
+	~local = @index.find(~module/names, %key)
 	; Search all occurrences because an unrelated sibling can precede this root.
 	&while icmp ne i64 ~local, -1 {
 		; Include cycles are already closed and cannot recurse here.
-		&if @visibility.public(&~ctx/visibility, @candidate.origin(&~module, ~local), %root) { &ret ~local }
+		&if @visibility.public(~ctx/visibility, @candidate.origin(~module, ~local), %root) { &ret ~local }
 		~local = ~module/candidates/data[~local]/next
 	}
 	&ret -1
@@ -33,7 +33,7 @@ define internal i1 @catalogue.exports(&ref %Context ~ctx, &ref %Catalogue ~cat, 
 	%count = ~items/len
 	; An empty catalogue needs no storage unless a mapping names a missing target.
 	&if icmp ne i64 %count, 0 {
-		~cat/names = @arena.alloc(&~ctx/arena, %count, &sizeof(%Span))
+		~cat/names = @arena.alloc(~ctx/arena, %count, &sizeof(%Span))
 		; Every declaration needs a slot for its effective name location.
 		&try icmp ne ptr ~cat/names, null
 		~slot: i64 = 0
@@ -48,35 +48,35 @@ define internal i1 @catalogue.exports(&ref %Context ~ctx, &ref %Catalogue ~cat, 
 		; Mappings follow includes only, never the provider's own imports.
 		&if %shared {
 			; Other providers can publish different names for a common leaf.
-			&if !@bitrows.test(&~ctx/visibility/includes, &(zext i32 ~cat/root to i64), &(zext i32 ~map[]/physical/file to i64)) {
+			&if !@bitrows.test(~ctx/visibility/includes, &(zext i32 ~cat/root to i64), &(zext i32 ~map[]/physical/file to i64)) {
 				~map = ~map[]/next
 				&continue
 			}
 		}
-		%id = @module.find(&~items, @span.bytes(&~ctx/sources, ~map[]/physical))
+		%id = @module.find(~items, @span.bytes(~ctx/sources, ~map[]/physical))
 		; No mapping can target another exposed alias.
 		&if icmp eq i64 %id, -1 {
-			&ret @diagnostics.error(&~ctx/diagnostics, ~map[]/physical, &s"unknown_export", &s"unknown export target", &s"name a function declared in this catalogue")
+			&ret @diagnostics.error(~ctx/diagnostics, ~map[]/physical, &s"unknown_export", &s"unknown export target", &s"name a function declared in this catalogue")
 		}
 		; A parent cannot lend a declaration to its child's export directive.
 		&if %shared {
-			%target = @catalogue.public(&~ctx, ~map[]/physical/file, ~items/data[%id]/key)
+			%target = @catalogue.public(~ctx, ~map[]/physical/file, ~items/data[%id]/key)
 			; A sibling may have supplied the first compatible declaration.
 			&if icmp eq i64 %target, -1 {
-				&ret @diagnostics.error(&~ctx/diagnostics, ~map[]/physical, &s"unknown_export", &s"inaccessible export target", &s"export a public name from this source or its includes")
+				&ret @diagnostics.error(~ctx/diagnostics, ~map[]/physical, &s"unknown_export", &s"inaccessible export target", &s"export a public name from this source or its includes")
 			}
 			; Navigate the first override to the occurrence its author can see.
 			&if icmp eq i64 ~cat/names[%id]/end, 0 {
-				&ref ~origin: %Decl = @candidate.origin(&~ctx/module, %target)
+				&ref ~origin: %Decl = @candidate.origin(~ctx/module, %target)
 				~items/data[%id] = ~origin
 			}
 		}
-		%local = @span.bytes(&~ctx/sources, ~map[]/local)
+		%local = @span.bytes(~ctx/sources, ~map[]/local)
 		; Repeating the same mapping keeps the first location.
 		&if icmp ne i64 ~cat/names[%id]/end, 0 {
 			; Only distinct overrides contradict one another.
-			&if !@str.equal(%local, @span.bytes(&~ctx/sources, ~cat/names[%id])) {
-				&ret @resolve.conflict(&~ctx/diagnostics, ~map[]/local, ~cat/names[%id], &s"conflicting_export", &s"conflicting export mappings", &s"choose one name for this function")
+			&if !@str.equal(%local, @span.bytes(~ctx/sources, ~cat/names[%id])) {
+				&ret @resolve.conflict(~ctx/diagnostics, ~map[]/local, ~cat/names[%id], &s"conflicting_export", &s"conflicting export mappings", &s"choose one name for this function")
 			}
 		} &else {
 			; The first override replaces only this physical declaration.
@@ -95,14 +95,14 @@ define internal i1 @catalogue.exports(&ref %Context ~ctx, &ref %Catalogue ~cat, 
 			~key = ~items/data[~i]/key
 		} &else {
 			; Explicit local names were already checked for simple identifier syntax.
-			~key = @span.bytes(&~ctx/sources, ~cat/names[~i])
+			~key = @span.bytes(~ctx/sources, ~cat/names[~i])
 		}
 		~previous: i64
 		; Borrow immutable spelling bytes for the lifetime of this index.
-		&try @index.insert(&~cat/exports, ~key, ~i, &~previous)
+		&try @index.insert(~cat/exports, ~key, ~i, ~previous)
 		; Both explicit aliases and unchanged defaults occupy the same space.
 		&if icmp ne i64 ~previous, -1 {
-			&ret @resolve.conflict(&~ctx/diagnostics, ~cat/names[~i], ~cat/names[~previous], &s"duplicate_export", &s"duplicate export name", &s"choose a distinct name for each function")
+			&ret @resolve.conflict(~ctx/diagnostics, ~cat/names[~i], ~cat/names[~previous], &s"duplicate_export", &s"duplicate export name", &s"choose a distinct name for each function")
 		}
 		~i = add i64 ~i, 1
 	}
@@ -112,13 +112,13 @@ define internal i1 @catalogue.exports(&ref %Context ~ctx, &ref %Catalogue ~cat, 
 ; Standalone disk and embedded probes borrow one fragment list for collection.
 define internal i1 @catalogue.collect(&ref %Context ~ctx, &ref %Catalogue ~cat, &ref %Fragments ~parts) {
 	~ctx/fragments = ~parts
-	%ok = @module.collect(&~ctx)
+	%ok = @module.collect(~ctx)
 	~ctx/fragments = zeroinitializer
 	; The probe owns the borrowed fragment storage even on failure.
 	&try %ok
 	; Use the same declaration parser and contract checks as composed providers.
-	&try @module.contracts(&~ctx)
-	&ret @catalogue.exports(&~ctx, &~cat, ~ctx/imports/mappings/first, &~ctx/module, false)
+	&try @module.contracts(~ctx)
+	&ret @catalogue.exports(~ctx, ~cat, ~ctx/imports/mappings/first, ~ctx/module, false)
 }
 
 ; Validate a relative header stem for both lookup and directory enumeration.
@@ -154,10 +154,10 @@ define internal i1 @catalogue.header(%Str %key, i1 %builtin, &ref %Buffer ~path)
 	&try @str.equal(@str.slice(%key, %end, %key/len), &s".h")
 	&try @catalogue.stem(@str.slice(%key, 0, %end))
 	; Use one virtual spelling for source reports, diagnostics and inventory queries.
-	&if %builtin { &try @buffer.append(&~path, &s"builtin/") }
+	&if %builtin { &try @buffer.append(~path, &s"builtin/") }
 	; Retain the relative directory structure for nested headers.
-	&try @buffer.append(&~path, @str.slice(%key, 0, %end))
-	&ret @buffer.append(&~path, &s".xlls")
+	&try @buffer.append(~path, @str.slice(%key, 0, %end))
+	&ret @buffer.append(~path, &s".xlls")
 }
 
 ; Select the requested path, then share a private interface per physical root.
@@ -166,50 +166,50 @@ define private ptr(%Catalogue) @catalogues.open(&ref %Context ~ctx, &ref %Catalo
 	~base: %Str = %directory
 	~path: %Str = %name
 	~header: %Buffer = zeroinitializer
-	&defer @buffer.destroy(&~header)
+	&defer @buffer.destroy(~header)
 	%builtin = and i1 %shipped, &(and i1 %compose, &(icmp eq i64 %directory/len, 0))
 	; Header keys never fall back to user files.
 	&if %shipped {
 		; Reject malformed keys at the requesting site.
-		&if !@catalogue.header(%name, %builtin, &~header) {
-			@diagnostics.error(&~ctx/diagnostics, %site, &s"unknown_header", &s"unknown header key", &s"select a shipped binding")
+		&if !@catalogue.header(%name, %builtin, ~header) {
+			@diagnostics.error(~ctx/diagnostics, %site, &s"unknown_header", &s"unknown header key", &s"select a shipped binding")
 			&ret null
 		}
-		~path = @buffer.view(&~header)
+		~path = @buffer.view(~header)
 	} &else {
 		; Resolve against the physical requester even when it was included.
 		~base = @file.directory(~ctx/sources/data[&(zext i32 %site/file to i64)]/path)
 		; Keep the same path grammar as ordinary includes.
 		&if !@include.relative(~path) {
-			@diagnostics.error(&~ctx/diagnostics, %site, &s"invalid_catalogue_path", &s"invalid catalogue path", &s"use a relative catalogue path")
+			@diagnostics.error(~ctx/diagnostics, %site, &s"invalid_catalogue_path", &s"invalid catalogue path", &s"use a relative catalogue path")
 			&ret null
 		}
 	}
 	~parts: %Fragments = zeroinitializer
 	~seen: %Index = zeroinitializer
 	~walk: %Inclusion
-	~walk/inputs = &~ctx/inputs
-	~walk/files = &~ctx/sources
-	~walk/items = &~ctx/diagnostics
-	~walk/parts = &~parts
-	~walk/visited = &~seen
+	~walk/inputs = &addr(~ctx/inputs)
+	~walk/files = &addr(~ctx/sources)
+	~walk/items = &addr(~ctx/diagnostics)
+	~walk/parts = &addr(~parts)
+	~walk/visited = &addr(~seen)
 	~walk/catalogue = true
 	; Composed providers use the same canonical visit set and fragment stream.
 	&if %compose {
 		~walk/visited = null
-		~walk/parts = &~ctx/fragments
+		~walk/parts = &addr(~ctx/fragments)
 	}
 	~root: i32
 	; Register the same source and edge metadata for both providers.
 	&if %builtin {
 		~input: i64
 		; Cache the borrowed bytes without file access or dependency requests.
-		&if icmp ne i32 &(@inputs.snapshot(&~ctx/inputs, ~path, %site, true, %bytes, &~input)), &File::Ok { &ret null }
+		&if icmp ne i32 &(@inputs.snapshot(~ctx/inputs, ~path, %site, true, %bytes, ~input)), &File::Ok { &ret null }
 		; Repeated requests preserve their own sites on the original source.
-		&if !@include.register(~walk, %site, ~input, &SourceEdge::Import, &~root) { &ret null }
+		&if !@include.register(~walk, %site, ~input, &SourceEdge::Import, ~root) { &ret null }
 	} &else {
 		; Disk aliases and quoted paths keep their ordinary dependency tracking.
-		&if !@include.source(~walk, %site, ~base, ~path, &SourceEdge::Import, &~root) { &ret null }
+		&if !@include.source(~walk, %site, ~base, ~path, &SourceEdge::Import, ~root) { &ret null }
 	}
 	~cat: ptr(%Catalogue) = ~cache/first
 	; Header keys and relative paths can name the same source.
@@ -218,7 +218,7 @@ define private ptr(%Catalogue) @catalogues.open(&ref %Context ~ctx, &ref %Catalo
 		&if icmp eq i32 ~cat[]/root, ~root { &ret ~cat }
 		~cat = ~cat[]/next
 	}
-	~cat = @arena.alloc(&~ctx/arena, 1, &sizeof(%Catalogue))
+	~cat = @arena.alloc(~ctx/arena, 1, &sizeof(%Catalogue))
 	; Allocate stable storage before starting the private walk.
 	&if icmp eq ptr ~cat, null { &ret null }
 	~cat[] = zeroinitializer
@@ -233,17 +233,17 @@ define private ptr(%Catalogue) @catalogues.open(&ref %Context ~ctx, &ref %Catalo
 		; Load the whole include closure before taking any scanner borrows.
 		&if !@include.descend(~walk, ~root) { &ret null }
 		~ctx/imports/adding = true
-		%added = @module.collect_from(&~ctx, %start)
+		%added = @module.collect_from(~ctx, %start)
 		~ctx/imports/adding = false
 		; Propagate collection errors without freezing a partial provider.
 		&if !%added { &ret null }
 		&ret ~cat
 	}
 	%loaded = @include.descend(~walk, ~root)
-	@index.destroy(&~seen)
+	@index.destroy(~seen)
 	; Release partial fragments on every traversal failure.
 	&if !%loaded {
-		@fragments.destroy(&~parts)
+		@fragments.destroy(~parts)
 		&ret null
 	}
 	; Borrow sources after traversal and transfer arena and diagnostic ownership
@@ -252,11 +252,11 @@ define private ptr(%Catalogue) @catalogues.open(&ref %Context ~ctx, &ref %Catalo
 	~view/sources = ~ctx/sources
 	~view/arena = ~ctx/arena
 	~view/diagnostics = ~ctx/diagnostics
-	%ok = @catalogue.collect(&~view, ~cat[], &~parts)
+	%ok = @catalogue.collect(~view, ~cat[], ~parts)
 	~ctx/arena = ~view/arena
 	~ctx/diagnostics = ~view/diagnostics
 	~cat[]/module = ~view/module
-	@fragments.destroy(&~parts)
+	@fragments.destroy(~parts)
 	; Discard partial indexes before returning a failed lookup.
 	&if !%ok {
 		@catalogue.destroy(~cat[])
@@ -270,10 +270,10 @@ define private ptr(%Catalogue) @catalogues.open(&ref %Context ~ctx, &ref %Catalo
 
 ; Standalone binding probes can request a private snapshot after module freeze.
 define internal ptr(%Catalogue) @catalogues.load(&ref %Context ~ctx, &ref %Catalogues ~cache, %Span %site, i1 %shipped, %Str %name, %Str %directory) {
-	&ret @catalogues.open(&~ctx, &~cache, %site, %shipped, %name, %directory, false, zeroinitializer)
+	&ret @catalogues.open(~ctx, ~cache, %site, %shipped, %name, %directory, false, zeroinitializer)
 }
 
 ; Both shipped and quoted imports participate in the same source graph.
 define internal ptr(%Catalogue) @catalogues.discover(&ref %Context ~ctx, &ref %Registration ~row, %Str %bytes) {
-	&ret @catalogues.open(&~ctx, &~ctx/imports/cache, ~row/site, ~row/shipped, ~row/name, ~ctx/imports/directory, true, %bytes)
+	&ret @catalogues.open(~ctx, ~ctx/imports/cache, ~row/site, ~row/shipped, ~row/name, ~ctx/imports/directory, true, %bytes)
 }

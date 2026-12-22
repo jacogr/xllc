@@ -23,7 +23,7 @@ define T @never() { unreachable }
 define i64 @probe(K ~copy, &ref V ~ref, ptr(K) %xllc.size.0, i64 ~count,) {
 	%key = &sizeof(K)
 	%align = &alignof(V)
-	%address = &~copy
+	%address = &addr(~copy)
 	%eq = icmp eq ptr %address, %xllc.size.0
 	%n = select i1 %eq, i64 ~count, i64 0
 	%a = mul i64 %key, 1000000
@@ -33,7 +33,7 @@ define i64 @probe(K ~copy, &ref V ~ref, ptr(K) %xllc.size.0, i64 ~count,) {
 	%e = add i64 %c, %align
 	%f = add i64 %d, %e
 	%sum = add i64 %f, %n
-	store i32 42, ptr &~ref
+	store i32 42, ptr &addr(~ref)
 	&ret %sum
 }
 

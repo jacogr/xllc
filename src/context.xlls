@@ -35,7 +35,7 @@ define internal void @context.snapshot(&ref %Context ~ctx, &ref %Snapshot ~out) 
 	~i = 0
 	; A redeclaration contributes its own parameter list even if names coincide.
 	&while icmp ult i64 ~i, ~ctx/module/len {
-		&ref ~item: %Decl = &~ctx/module/data[~i]
+		&ref ~item: %Decl = ~ctx/module/data[~i]
 		%kind = zext i32 ~item/kind to i64
 		~out/kinds[%kind] = add i64 ~out/kinds[%kind], 1
 		; Only function entries carry signature records.
@@ -49,8 +49,8 @@ define internal void @context.snapshot(&ref %Context ~ctx, &ref %Snapshot ~out) 
 	; Count occupied slots and capacity including physical LLVM owners.
 	~out/entries = add i64 &(add i64 ~ctx/inputs/paths/len, ~ctx/module/physical/len), &(add i64 ~ctx/module/names/len, ~ctx/module/symbols/keys/len)
 	~out/slots = add i64 &(add i64 ~ctx/inputs/paths/cap, ~ctx/module/physical/cap), &(add i64 ~ctx/module/names/cap, ~ctx/module/symbols/keys/cap)
-	@snapshot.arena(&~out/permanent, &~ctx/arena)
-	@snapshot.arena(&~out/messages, &~ctx/diagnostics/text)
+	@snapshot.arena(~out/permanent, ~ctx/arena)
+	@snapshot.arena(~out/messages, ~ctx/diagnostics/text)
 	&ret
 }
 
@@ -63,37 +63,37 @@ define private i1 @context.report(&ref %Context ~ctx, &ref %Buffer ~out) {
 	; Render in insertion order while all sources and message bytes are live.
 	&while icmp ult i64 ~i, ~ctx/diagnostics/len {
 		; Do not emit a partial rendering on allocation failure.
-		&try @text.render(&~out, &~ctx/sources, &~ctx/diagnostics/data[~i])
+		&try @text.render(~out, ~ctx/sources, ~ctx/diagnostics/data[~i])
 		~i = add i64 ~i, 1
 	}
-	&ret @file.write_all(2, @buffer.view(&~out))
+	&ret @file.write_all(2, @buffer.view(~out))
 }
 
 ; Consume the invocation on both success and failure, preserving usage status.
 define internal i32 @context.finish(&ref %Context ~ctx, i32 %status) {
 	~out: %Buffer = zeroinitializer
-	%reported = @context.report(&~ctx, &~out)
+	%reported = @context.report(~ctx, ~out)
 	%errors = icmp ne i64 ~ctx/diagnostics/len, 0
-	@buffer.destroy(&~out)
+	@buffer.destroy(~out)
 	@free(~ctx/report/data)
-	@buffer.destroy(&~ctx/report/workspace/directory)
-	@buffer.destroy(&~ctx/report/plan/clang)
-	&ref ~files: %LinkFiles = &~ctx/report/plan/files
-	@index.destroy(&~files/paths)
+	@buffer.destroy(~ctx/report/workspace/directory)
+	@buffer.destroy(~ctx/report/plan/clang)
+	&ref ~files: %LinkFiles = ~ctx/report/plan/files
+	@index.destroy(~files/paths)
 	; Each unique link path owns a realpath allocation until report serialization.
 	&while icmp ne i64 ~files/len, 0 {
 		~files/len = sub i64 ~files/len, 1
 		@free(~files/data[~files/len]/data)
 	}
-	@buffer.destroy(&~ctx/report/executable)
-	@diagnostics.destroy(&~ctx/diagnostics)
-	@catalogues.destroy(&~ctx/imports/cache)
-	@module.destroy(&~ctx/imports/deferred)
-	@module.destroy(&~ctx/module)
-	@fragments.destroy(&~ctx/fragments)
-	@sources.destroy(&~ctx/sources)
-	@inputs.destroy(&~ctx/inputs)
-	@arena.destroy(&~ctx/arena)
+	@buffer.destroy(~ctx/report/executable)
+	@diagnostics.destroy(~ctx/diagnostics)
+	@catalogues.destroy(~ctx/imports/cache)
+	@module.destroy(~ctx/imports/deferred)
+	@module.destroy(~ctx/module)
+	@fragments.destroy(~ctx/fragments)
+	@sources.destroy(~ctx/sources)
+	@inputs.destroy(~ctx/inputs)
+	@arena.destroy(~ctx/arena)
 	; A rendering or stream failure must never become a successful command.
 	&if !%reported { &ret 1 }
 	; A recovering worker can finish traversal despite a recorded error.

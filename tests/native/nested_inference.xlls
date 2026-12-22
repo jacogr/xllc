@@ -43,7 +43,7 @@ define ptr(T) @pass(ptr(T) %p) {
 
 ; The return destination fixes both nested result types.
 define ptr(i16) @small(ptr %p, &ref i64 ~trace) {
-	&ret @pass(@make(%p, &~trace))
+	&ret @pass(@make(%p, &addr(~trace)))
 }
 
 ; The second component may be provisional or absent during discovery.
@@ -77,11 +77,11 @@ define i32 @main() {
 	~short: i16 = 7
 	~trace = 0
 	~slots: [1 x ptr(i32)]
-	~slots[0] = &~word
-	~selected = @first(@make(~slots[@index(&~trace)], &~trace), @later(&~word, &~trace))
+	~slots[0] = &addr(~word)
+	~selected = @first(@make(~slots[@index(&addr(~trace))], &addr(~trace)), @later(&addr(~word), &addr(~trace)))
 	; Resolve later evidence first but execute index, producer and hint in order.
 	&if icmp ne i64 ~trace, 849 { &ret 1 }
-	~small = @small(&~short, &~trace)
+	~small = @small(&addr(~short), &addr(~trace))
 	; The nested call uses its enclosing return's two-byte stride once.
 	&if icmp ne i64 ~trace, 8492 { &ret 2 }
 	; The inferred pointee must be readable at its selected width.
@@ -95,19 +95,19 @@ define i32 @main() {
 	~chosen: i32 = @id(@choose('*', 42))
 	; The outer annotation resolves conflicting defaults in a nested argument.
 	&if icmp ne i32 ~chosen, 42 { &ret 6 }
-	~mixed = @width('*', @forward(@pair(&~word, 7, &~trace)), &~short)
+	~mixed = @width('*', @forward(@pair(&addr(~word), 7, &addr(~trace))), &addr(~short))
 	; The known first component survives a provisional second component.
 	&if icmp ne i64 ~mixed, 42 { &ret 7 }
 	; The inner call must receive the same pair of layout arguments.
 	&if icmp ne i64 ~trace, 42 { &ret 8 }
 	~trace = 0
-	~partial = @width('*', @forward(@pair(&~word, zeroinitializer, &~trace)), &~short)
+	~partial = @width('*', @forward(@pair(&addr(~word), zeroinitializer, &addr(~trace))), &addr(~short))
 	; An unresolved sibling cannot prevent capture of the first component.
 	&if icmp ne i64 ~partial, 42 { &ret 9 }
 	; A missing argument receives the later two-byte expectation.
 	&if icmp ne i64 ~trace, 42 { &ret 10 }
 	~trace = 0
-	~wrapped = @first(&(@make(~selected, &~trace)), @pass(&~word))
+	~wrapped = @first(&(@make(~selected, &addr(~trace))), @pass(&addr(~word)))
 	; A wrapper retains the same decision key through both passes.
 	&if icmp ne i64 ~trace, 4 { &ret 11 }
 	&ret ~wrapped[]

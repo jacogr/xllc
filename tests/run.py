@@ -170,7 +170,7 @@ def native_allocation():
 	source.write_text('&include "../tests/fixtures/pilot/typed.xlls"\n'
 		'; Explicit type arguments cannot reinterpret the writable pointer slot.\n'
 		'define i1 @bad(&ref %Arena ~arena, &ref ptr(i32) ~out) {\n'
-		' &ret @arena.create<i8>(&~arena, &~out)\n}\n')
+		' &ret @arena.create<i8>(&addr(~arena), &addr(~out))\n}\n')
 	output = build / "allocation-mismatch.ll"
 	output.write_bytes(b"previous output\n")
 	result = subprocess.run([driver, "expand", source, "-o", output], capture_output=True, timeout=15)
@@ -180,7 +180,7 @@ def native_allocation():
 	result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
 	error, = report(result, 1)["diagnostics"]
 	if (error["code"] != "invalid_reference_argument" or not error.get("help")
-			or selected(source.read_bytes(), error["location"]) != "&~out"):
+			or selected(source.read_bytes(), error["location"]) != "&addr(~out)"):
 		# Point to the actual output operand before erasing the incompatible pointees.
 		sys.exit(f"native_allocation: incorrect slot diagnostic: {error}")
 
@@ -194,7 +194,7 @@ def erased_errors():
 		(b"%bad: T = add i32 1, 2", "cannot bind"),
 		(b"~a = ~b", "incompatible erased copy"),
 		(b"~tmp: T = zeroinitializer", "expected an erased storage source"),
-		(b"%bad = &~a/field", "cannot select a field"),
+		(b"%bad = &addr(~a/field)", "cannot select a field"),
 	):
 		# Each unsupported operation must fail in the translator.
 		try:
@@ -289,9 +289,9 @@ def native_append_parity():
 
 	baseline = {}
 	for stem, snapshot, grow, push in (
-		("append", "~snapshot: T", "@array.grow(&~items, 1)", "@array.append(&~items, &~source)"),
-		("receiver", "~snapshot: T", "~items.grow(1)", "~items.append(&~source)"),
-		("collections", "~snapshot", "~items.grow(1)", "~items.append(&~source)"),
+		("append", "~snapshot: T", "@array.grow(&addr(~items), 1)", "@array.append(&addr(~items), &addr(~source))"),
+		("receiver", "~snapshot: T", "~items.grow(1)", "~items.append(&addr(~source))"),
+		("collections", "~snapshot", "~items.grow(1)", "~items.append(&addr(~source))"),
 	):
 		# Compare the interface across variants after accounting for the root path.
 		path = pilot / (stem + ".xlls")
@@ -577,31 +577,29 @@ define i32 @probe(ptr %opaque) {{
 
 
 def managed_types():
-	"""Check shared syntax without conflating storage views and fixed array values."""
+	"""Check shared syntax without conflating pointer and fixed array values."""
 	types = runpy.run_path("bootstrap/xllc.py")["Types"]()
 	fixed = types.get(b"[0x ptr(ptr(%Node))]")
-	view = types.get(b"[ptr(ptr(%Node))]", reference=True)
-	if fixed.count != 0 or fixed.llvm != b"[0x ptr]" or view.count is not None or view.llvm is not None:
+	if fixed.count != 0 or fixed.llvm != b"[0x ptr]":
 		# A zero-length array still has an LLVM value type.
-		sys.exit("managed_types: lost array extent or view distinction")
+		sys.exit("managed_types: lost array extent")
 	pointer = fixed.element
-	if pointer is not view.element or pointer.element.element is not types.get(b"%Node"):
+	if pointer is not types.get(b"ptr(ptr(%Node))") or pointer.element.element is not types.get(b"%Node"):
 		# The same nested syntax must be shared across different declaration contexts.
 		sys.exit("managed_types: nested pointer layers were rebuilt or lost")
 	if types.pointer(pointer.element) is not pointer or types.get(b"ptr").element is not None:
 		# Taking an address restores one layer while opaque pointers have no pointee.
 		sys.exit("managed_types: inconsistent pointer construction")
 	try:
-		# Parsing a reference first must not permit the cached view by value.
-		types.get(view.source)
-	except ValueError:
-		# The cached syntax remains usable at later reference sites.
-		if types.get(view.source, reference=True) is not view:
-			# A rejected use must not invalidate shared syntax.
-			sys.exit("managed_types: discarded cached view")
+		# Count-free arrays were retired even at reference boundaries.
+		types.get(b"[ptr(ptr(%Node))]")
+	except ValueError as error:
+		# The diagnostic must identify both supported replacements.
+		if "[N x T] or ptr(T)" not in str(error):
+			raise
 	else:
-		# Accepting the same spelling by value would leak context into the cache.
-		sys.exit("managed_types: accepted a view by value")
+		# Never cache a partial layout.
+		sys.exit("managed_types: accepted a count-free array")
 	wrapper = types.get(b"<{ i8, <2 x ptr(%Node)> }>")
 	if wrapper.llvm != b"<{ i8, <2 x ptr> }>" or wrapper.element is not None:
 		# Packed aggregates and vectors retain LLVM syntax without array indexing.
@@ -629,7 +627,7 @@ def bootstrap_imports():
 			b'&import "./sub/api.xlls" { &Code::Answer }\n'
 			b'&include "shared.xlls"\n'
 			b'define i32 @main() {\n  ~box: %Box = zeroinitializer\n  ~box/value = &Code::Answer\n'
-			b'  &ret @box.read(&~box)\n}\n')
+			b'  &ret @box.read(&addr(~box))\n}\n')
 		api.write_bytes(
 			b'&import "../root.xlls" {}\n&import "../shared.xlls" {}\n'
 			b'internal &enum Code { Base = 41, Answer }\n'
@@ -788,9 +786,9 @@ def headers():
 	if modes != [b"ssa", b"copy", b"&ref", b"&ref", b"ssa"]:
 		# Later prologue generation depends on these source modes.
 		sys.exit(f"headers: wrong modes {modes}")
-	if args[2]["type"].element.source != b"ptr(%Node)" or args[2]["type"].llvm is not None:
-		# The view is addressable but has no whole-value representation.
-		sys.exit("headers: wrong reference view")
+	if args[2]["type"].element.source != b"ptr(%Node)" or args[2]["type"].llvm != b"[2 x ptr]":
+		# The array reference preserves its full layout.
+		sys.exit("headers: wrong reference array")
 	if calls[b"@accept"]["abi"] != [b"%Node", b"i32", b"ptr", b"ptr", b"[2 x [3 x ptr]]"]:
 		# Calls need erased types even when the source includes nested annotations.
 		sys.exit("headers: wrong argument ABI")
@@ -1742,7 +1740,7 @@ def opaque_layouts(driver, work):
 
 	for line, site in (
 			("~v = %p[]", "[]"), ("~v = %p[1]", "[1]"), ("~v = %q[][]", "[]"),
-			("~v = &%p[]", "[]"), ("~v = &sizeof(%FILE)", "&sizeof(%FILE)"),
+			("~v = &addr(%p[])", "[]"), ("~v = &sizeof(%FILE)", "&sizeof(%FILE)"),
 			("~v = &alignof(%Alias)", "&alignof(%Alias)"),
 			("~v = @query<%FILE>(%p)", "%FILE"), ("~v = @query(%p)", "%p")):
 		invalid(header + signature + line + "\n &ret\n}\n", site)
@@ -1759,7 +1757,7 @@ def opaque_layouts(driver, work):
 		"[]", work / "b.xlls")
 	invalid(mixed + "%Box = &type { file: %FILE }\n", "%FILE", work / "b.xlls")
 	invalid(mixed + '&import "a.xlls" as a\n%Box = &type { file: a::%FILE }\n', "a::%FILE", work / "a.xlls")
-	address = "define void @address(&ref %Alias ~v) {\n %addr = &~v\n @take(%addr)\n &ret\n}\n"
+	address = "define void @address(&ref %Alias ~v) {\n %addr = &addr(~v)\n @take(%addr)\n &ret\n}\n"
 	root.write_text(header + address + signature +
 		" ~slot: ptr(%FILE) = null\n ~slot = %p\n @take(~slot)\n @raw(%p)\n @take(%raw)\n"
 		" ~v = %q[]\n ~n = &sizeof(ptr(%Alias))\n ~a = &alignof(ptr(%FILE))\n"
@@ -3017,7 +3015,7 @@ def native_functions():
 	"""Check stable call interfaces, lexical facts and native fallback."""
 	(build / "functions.xlls").write_text(
 		"declare { ptr(i8), i32 } @ext(%Pair, ptr(i8), { i8, ptr(i32) },)\n"
-		"define void @refs(&ref ptr(i8) ~p, &ref [i8] ~bytes) { ret void }\n"
+		"define void @refs(&ref ptr(i8) ~p, &ref [2 x i8] ~bytes) { ret void }\n"
 		"define void @plain(i8 %xllc_.1) { ret void }\n"
 		"define void @annotated(ptr(i8) %p) { ret void }\n"
 		"define internal void @copy(i32 ~n) { ret void }\n"
@@ -3043,7 +3041,7 @@ def native_functions():
 		("&ref &ref %Pair ~x", b"expected parameter type"),
 		("&ref i8 %x", b"expected mutable reference binding"),
 		("&const %Pair %x", b"expected input reference binding"),
-		("&ref [i8]", b"missing parameter binding"),
+		("&ref [2 x i8]", b"missing parameter binding"),
 		("..., i32", b"parameter after ellipsis"),
 	):
 		# Isolate each error so a previous diagnostic cannot satisfy the check.
@@ -3057,7 +3055,7 @@ def native_functions():
 def native_types():
 	"""Check stored type occurrences after scratch reuse and reject invalid fields."""
 	path = build / "types.xlls"
-	(build / "view.xlls").write_text("[ptr(%Later)]")
+	(build / "array.xlls").write_text("[0 x ptr(%Later)]")
 	path.write_text(
 		"%Node = &type { raw: ptr, links: [2x ptr(ptr(%Node))],\n"
 		"  packed: <{ i32, [4 x ptr(i8)] }>, vector: <2 x ptr(i8)>,\n"
@@ -3073,8 +3071,8 @@ def native_types():
 		("a: i32 a: i64", (b":1:24: error[missing_field_separator]: unexpected ':'", b"insert a comma between fields")),
 		("a: ptr(i8) b: [i8]", (b":1:28: error[missing_field_separator]: unexpected ':'", b"insert a comma between fields")),
 		("a: ptr addrspace(1) b: i64", (b":1:37: error[missing_field_separator]: unexpected ':'", b"insert a comma between fields")),
-		("a: [i8]", (b"unbounded array requires &ref",)),
-		("a: ptr([i8])", (b"unbounded array requires &ref",)),
+		("a: [i8]", (b"array requires a count",)),
+		("a: ptr([i8])", (b"array requires a count",)),
 	):
 		# Each failure must come from the production collector with its own source span.
 		(build / "types-invalid.xlls").write_text(f"%Bad = &type {{ {fields} }}\n")
@@ -3667,7 +3665,7 @@ declare ptr @protected(ptr(ptr(&const i8)), i32)
 declare ptr(&const i8) @readonly(ptr, i32)
 declare ptr @reference(&ref i8, i32)
 declare ptr @input(&const i8, i32)
-declare ptr @view(&ref [i8], i32)
+declare ptr @view(&ref [2 x i8], i32)
 declare ptr @transfer(&own %R, i32)
 declare !ptr @status(ptr, i32)
 declare ?ptr @optional(ptr, i32)
@@ -3771,7 +3769,7 @@ def native_resolve():
 		'declare void @slashes(%"a\\5Cq", %"a\\\\q", %"b\\1z", %"c\\")\n'
 		"%Node = &type { next: ptr(%Link), bytes: [&Size::Count x ptr(%Raw)] }\n"
 		"declare { [&Size::Count x ptr(%Node)], ptr } @forward([&Size::Count x ptr(%Link)],\n"
-		"  &ref [&Length x i8], &ref [[&Length x i8]])\n"
+		"  &ref [&Length x i8], &ref [&Length x i8])\n"
 		# Compare the same nested children under packed, inline and counted wrappers.
 		"declare void @wrappers(<{ [&Size::Count x ptr(i8)] }>, <{ [004x ptr(i8)] }>,\n"
 		"  { { [4 x ptr(i8)] } }, <{ [4 x ptr] }>, <{ [5 x ptr(i8)] }>,\n"
@@ -3781,7 +3779,7 @@ def native_resolve():
 		'declare void @"P\\61ir"(%"Pair", %"P\\61ir", %0, %"0", %"\\30", %Quoted)\n'
 		'declare void @Pair(%Pair, %Pair, %0, %"0", %"0", %Quoted)\n'
 		'&include "resolve-child.xlls"\n'
-		"&generic T\ndeclare T @first(&ref [T], { i32, [2 x ptr(T)] })\n"
+		"&generic T\ndeclare T @first(&ref T, { i32, [2 x ptr(T)] })\n"
 		"&generic T\ndeclare T @second()\n"
 		# Later dependent types repeatedly overwrite the shared spelling scratch.
 		+ "".join(f"declare [2 x [&Length x i8]] @later{i}()\n" for i in range(64))
@@ -3793,7 +3791,7 @@ def native_resolve():
 		"%A = &type { n: i8 }\n%B = &type { n: i8 }\n"
 		"&enum Size { Base = 3, Count }\n&const Length = 5\n"
 		"define {[4x ptr(%Node)],ptr} @forward([4 x ptr(%Link)] ~copy,\n"
-		"  &ref [5 x i8] ~array, &ref [[5 x i8]] ~view) { invalid &Missing }\n"
+		"  &ref [5 x i8] ~array, &ref [5 x i8] ~other) { invalid &Missing }\n"
 	)
 	run_example("native_resolve", 0, "tests/native", stderr=b"")
 	command = [llvm / "lli", build / "native_resolve.bc"]
@@ -3858,7 +3856,7 @@ def native_inspect_literal_refs():
 		root.write_bytes(b'&import "leaf.xlls" { &Status::Ready, &Status.Success, &Peer::Ready }\n'
 			b'&import "leaf.xlls" as ns\n@first = global i32 ns::&Status::Ready\n'
 			b'@second = global i32 ns::&Status.Success\n@third = global i32 &Peer::Ready\n'
-			b'define i32 @read() {\n  ~value: i32 = &Status.Success\n  %p = &~value\n'
+			b'define i32 @read() {\n  ~value: i32 = &Status.Success\n  %p = &addr(~value)\n'
 			b'  %sum = add i32 &Status::Ready, &Status::Ready\n  &ret %sum\n}\n')
 
 		def query(name, status=0):
@@ -3910,7 +3908,7 @@ def native_inspect_literal_refs():
 				if actual != expected:
 					# Siblings, strings, registrations and address markers cannot create extra sites.
 					sys.exit(f"native_inspect_literal_refs: {name} produced {actual}")
-		for invalid in ("&Status.Ready", "&Status::Success", "&Status::Missing", "&Status", "&~value",
+		for invalid in ("&Status.Ready", "&Status::Success", "&Status::Missing", "&Status", "&addr(~value)",
 				"&enum", "ns::&Status.Ready", "missing::&Status::Ready"):
 			# Keep declaration keys and directives outside the operand namespace.
 			query(invalid, 1)
@@ -4116,7 +4114,7 @@ define i32 @sample(&ref i32 ~arg, i1 %flag) {
  ~x: %Local = 1
  ~z = @read(~x)
  ~z = 12
- &ref ~borrow: i32 = &~x
+ &ref ~borrow: i32 = &addr(~x)
  %native = add i32 1, 2
  %typed: i32 = add i32 2, 3
  %known = @read(%typed)
@@ -4446,7 +4444,7 @@ def inspect_symbol_cleanup(driver, env, root):
 	log = item["cleanup"]
 	action, = log["actions"]
 	if (action["id"] != 1 or action["kind"] != "defer" or action["filter"] != "always" or action["target"] != "@buffer.destroy" or
-			selected(pilot.read_bytes(), action) != "&defer @buffer.destroy(&~name)" or action["scope_range"] != item["locals"][0]["scope_range"] or
+			selected(pilot.read_bytes(), action) != "&defer @buffer.destroy(~name)" or action["scope_range"] != item["locals"][0]["scope_range"] or
 			exits(log) != [("try_failure", [1]), ("return", [1])] or sum(call["deferred"] for call in item["calls"]) != 1):
 		# Two static paths share one registration and one outgoing signature.
 		sys.exit(f"unexpected R7 cleanup: {log}")
@@ -5012,7 +5010,7 @@ def native_inspect():
 		"&const Width = 4\n"
 		'&include "inspect-child.xlls"\n'
 		'@data = global i8 0 ; %Ignored &type {}\n'
-		"define ptr(%Pair) @main(i8 %a, i32 ~n, &ref [i8] ~data, %Pair %p) {\n"
+		"define ptr(%Pair) @main(i8 %a, i32 ~n, &ref [2 x i8] ~data, %Pair %p) {\n"
 		"  invalid &Missing\n}\n"
 	)
 	child.write_text(
@@ -5078,8 +5076,8 @@ def native_inspect():
 		f"{root}:4:19  define external @main -> ptr(%Pair)\n"
 		f"  {root}:4:25  param ordinary i8 %a\n"
 		f"  {root}:4:32  param mutable i32 ~n\n"
-		f"  {root}:4:40  param &ref [i8] ~data\n"
-		f"  {root}:4:57  param ordinary %Pair %p\n"
+		f"  {root}:4:40  param &ref [2 x i8] ~data\n"
+		f"  {root}:4:61  param ordinary %Pair %p\n"
 	)
 	edges = f"{root}:2:1  edge include source 0 provider 1 range [17, 46)  {child}\n"
 	edges += f"{child}:32:1  edge include source 1 provider 0 range [915, 938)  {root}\n"
@@ -5175,8 +5173,8 @@ def selected(data, item, key="range"):
 def inspect_generics(path):
 	"""Bind only the next declaration and compare its interface before erasure."""
 	path.write_text("%T = type opaque\n&generic T, Value_2\n%Pair = &type { data: [2 x ptr(Value_2)] }\n"
-		"&generic T, U\ndeclare T @copy(ptr(U), &ref [T], %T)\n"
-		"&generic V, W\ndefine V @copy(ptr(W) %src, &ref [V] ~dest, %T %n) { unreachable }\n")
+		"&generic T, U\ndeclare T @copy(ptr(U), &ref T, %T)\n"
+		"&generic V, W\ndefine V @copy(ptr(W) %src, &ref V ~dest, %T %n) { unreachable }\n")
 	data = path.read_bytes()
 	native, pair, decl, impl = inspect_json(path)["declarations"]
 	element = pair["fields"][0]["type"]["element"]["element"]
@@ -5230,7 +5228,7 @@ def native_inspect_json():
 	root.write_text('&const Width = 3\n&include "empty.xlls"\n&include "café.xlls"\n'
 		'&include "empty.xlls"\n@tail = external global i8\n')
 	child.write_bytes(('; 雪\r\n%Node = &type { next: ptr(%Node) }\r\n'
-		'declare ptr(%Node) @walk(&ref [ptr([&Width x %Node])] ~nodes, ptr, ...)\n'
+		'declare ptr(%Node) @walk(&ref [2 x ptr([&Width x %Node])] ~nodes, ptr, ...)\n'
 		'%Packed = type\n  <{ i32, i8 }>\n'
 		'@"quoted\\22" = private constant %Str &s"hidden initializer"\n'
 		'@future = extension "alias"\n&include "root.xlls"\n').encode())
@@ -5255,7 +5253,7 @@ def native_inspect_json():
 	pointer = view["element"]
 	array = pointer["element"]
 	if (arg["mode"] != "&ref" or arg["abi"] != "ptr" or selected(data, arg, "name_range") != "~nodes" or
-			view["kind"] != "view" or pointer["kind"] != "pointer" or pointer["llvm"] != "ptr" or
+			view["kind"] != "array" or pointer["kind"] != "pointer" or pointer["llvm"] != "ptr" or
 			array["kind"] != "array" or array["count"] != "3" or selected(data, array, "count_range") != "&Width" or
 			array["llvm"] != "[3 x %Node]" or array["element"]["name"] != "%Node" or
 			walk["return"]["element"]["name"] != "%Node" or not walk["variadic"] or walk["definition"] or
@@ -5415,10 +5413,10 @@ def native_expand_module():
 	child.write_bytes(
 		b'%Node = &type { next: ptr(%Node), links: [&Width x ptr(i8)], ; &Unknown\r\n}\r\n'
 		b'&include "leaf.xlls"\r\n'
-		b'declare fastcc ptr(%Node) @external(ptr(i8) align &Align %xllc.arg.1, &ref [i8] ~data, ; keep\r\n)\r\n'
+		b'declare fastcc ptr(%Node) @external(ptr(i8) align &Align %xllc.arg.1, &ref [2 x i8] ~data, ; keep\r\n)\r\n'
 		b'declare void @other(%Node %node, i8 ~b, &ref i32, ...)\r\n'
 		b'declare void @consume(ptr align &Align)\r\n'
-		b'declare void @adjacent(ptr(i8)nonnull %p, &ref [i8]nonnull ~q, ptr(i8)align &Align %r)\r\n'
+		b'declare void @adjacent(ptr(i8)nonnull %p, &ref [2 x i8]nonnull ~q, ptr(i8)align &Align %r)\r\n'
 		b'declare void @compact([2xptr(i8)] %xs)\r\n'
 		b'declare void @nested({ ptr(i8), target("custom", &Width) })\r\n'
 		b'&enum Code { Base = 41, ; &Code.Next\r\nNext, }\r\n'
@@ -5599,7 +5597,7 @@ def native_expand_bindings():
 		return subprocess.run([build / "xllc", "expand", source], capture_output=True, timeout=15)
 
 	result = expand(
-		b'define i32 @consume(i32 ~x, i32 %x, &ref [i8] ~data, %Pair %p) {\n'
+		b'define i32 @consume(i32 ~x, i32 %x, &ref [2 x i8] ~data, %Pair %p) {\n'
 		b'"entry\\2Ename":\n'
 		b'  %p.right = %p/right\n  %q: ptr(i8) = freeze ptr %p.right\n'
 		b'  %raw.name = add i32 %x, %p/left\n'
@@ -5711,8 +5709,8 @@ def native_expand_scalar():
 	source.write_bytes(
 		b'&const One = 1\n'
 		b'define i32 @read(i32 ~x) {\n ~y: i32 =\n  add i32 ~x, &One\n ret i32 ~y\n}\n'
-		b'define i32 @main() {\n ~p: ptr(i32)\n ~n: i32 = &One\n ~p = &~n\n'
-		b' store i32 41, ptr &~n\n %r: i32 = call i32 @read(i32 ~n)\n ret i32 %r\n}\n')
+		b'define i32 @main() {\n ~p: ptr(i32)\n ~n: i32 = &One\n ~p = &addr(~n)\n'
+		b' store i32 41, ptr &addr(~n)\n %r: i32 = call i32 @read(i32 ~n)\n ret i32 %r\n}\n')
 	result = subprocess.run([driver, "expand", source], capture_output=True, timeout=15)
 	slots, _, _ = result.stdout.partition(b"store i32")
 	if result.returncode or result.stderr or slots.count(b"alloca i32") != 2:
@@ -5725,9 +5723,9 @@ def native_expand_scalar():
 
 	source.write_bytes(
 		b'define void @pointers() {\n ~a: ptr = null\n ~b: ptr(i32) = null\n ~a = null\n ~b = null\n ret void\n}\n'
-		b'define i32 @main() {\n ~x: i32 = 1\n store i32 42, ptr &~x\n ret i32 ~x\n}\n'
+		b'define i32 @main() {\n ~x: i32 = 1\n store i32 42, ptr &addr(~x)\n ret i32 ~x\n}\n'
 		b'define i32 @native(ptr %p) { store i32 42, ptr %p ret i32 42 }\n'
-		b'define i32 @atomic(i32 ~x) {\n %old = atomicrmw add ptr &~x, i32 1 monotonic\n ret i32 %old\n}\n')
+		b'define i32 @atomic(i32 ~x) {\n %old = atomicrmw add ptr &addr(~x), i32 1 monotonic\n ret i32 %old\n}\n')
 	result = subprocess.run([driver, "expand", source], capture_output=True, timeout=15)
 	if (result.returncode or result.stderr or result.stdout.count(b"store ptr null, ptr ") != 4
 			or b"store i32 42, ptr %p ret i32 42" not in result.stdout):
@@ -5738,7 +5736,7 @@ def native_expand_scalar():
 		# The return load must observe the preceding store through the captured address.
 		sys.exit("native_expand_scalar: return read moved before store")
 
-	source.write_bytes(b"define i32 @main() {\n ~x: i32 = 1\n store i32 42, ptr &~x ret i32 ~x\n}\n")
+	source.write_bytes(b"define i32 @main() {\n ~x: i32 = 1\n store i32 42, ptr &addr(~x) ret i32 ~x\n}\n")
 	result = subprocess.run([driver, "expand", source, "-o", output], capture_output=True, timeout=15)
 	if (result.returncode != 1 or result.stdout or b"error[mixed_storage_instructions]" not in result.stderr
 			or b"separate line" not in result.stderr or subprocess.run([llvm / "lli", output], timeout=10).returncode != 42):
@@ -5748,7 +5746,7 @@ def native_expand_scalar():
 	for body, code in (
 		(b"~x: i32 = ~x", b"unknown_binding"),
 		(b"~x: i32 = add i32 1, ~x", b"unknown_binding"),
-		(b"~x: ptr = &~x", b"unknown_binding"),
+		(b"~x: ptr = &addr(~x)", b"unknown_binding"),
 		(b"~missing/field = ~rhs", b"unknown_binding"),
 		(b"~x: i32\n~x: i32 = ~missing", b"duplicate_binding"),
 		(b"~arg: i32", b"duplicate_binding"),
@@ -5756,11 +5754,11 @@ def native_expand_scalar():
 		(b"~x: i32\n~x = null", b"storage_type_mismatch"),
 		(b"~arg = null", b"storage_type_mismatch"),
 		(b"~x: [2 x i32] = null", b"storage_type_mismatch"),
-		(b"store i32 42, ptr &~arg %v = add i32 ~arg, 0", b"mixed_storage_instructions"),
+		(b"store i32 42, ptr &addr(~arg) %v = add i32 ~arg, 0", b"mixed_storage_instructions"),
 		(b"~x: i64 = ~arg", b"storage_type_mismatch"),
-		(b"~x: ptr(i8) = &~arg", b"storage_type_mismatch"),
+		(b"~x: ptr(i8) = &addr(~arg)", b"storage_type_mismatch"),
 		(b"%x = ~arg\n~y: i64 = %x", b"storage_type_mismatch"),
-		(b"%address = &~arg\n~p: ptr(i8) = %address", b"storage_type_mismatch"),
+		(b"%address = &addr(~arg)\n~p: ptr(i8) = %address", b"storage_type_mismatch"),
 		(b"%bad: i64 = ~arg", b"storage_type_mismatch"),
 		(b"~x: i32 =", b"missing_assignment_value"),
 		(b"~x: i32\nbr label %next\nnext:", b"missing_terminator"),
@@ -5855,7 +5853,7 @@ def native_expand_operands():
 		(b"call void @f(metadata i32 ~x)", b"constant_operand_required"),
 		(b"invoke void @f(i32 ~x) to label %ok unwind label %err", b"constant_operand_required"),
 		(b"%r = musttail call i32 @g(i32 ~x)\n ret i32 ~x", b"musttail_adjacency"),
-		(b"store i32 42, ptr &~x ret i32 ~x", b"mixed_storage_instructions"),
+		(b"store i32 42, ptr &addr(~x) ret i32 ~x", b"mixed_storage_instructions"),
 		(b"ret i32 &(add i32 1, 2 ret i32 1)", b"mixed_storage_instructions"),
 		(b"ret i32 &(phi i32 [ 1, %start ])", b"unsupported_extension"),
 		(b"ret i32 &(call void @f())", b"unsupported_extension"),
@@ -5875,30 +5873,51 @@ def native_expand_operands():
 
 
 def check_address_paths(driver):
-	"""Compare explicit addresses with prefix addresses in both compilers."""
+	"""Check address lowering and migration diagnostics in both compilers."""
 	python = runpy.run_path(bootstrap)
 	current = Path("tests/native/addr.xlls").read_bytes()
-	legacy = current
-	for path in (b"%p[]", b"~box/n", b"%field[]", b"~value", b"~values[~indices[@once()]]"):
-		# Leave the string and comment lookalikes intact.
-		legacy = legacy.replace(b"&addr(" + path + b")", b"&" + path)
 	source = build / "explicit-addr.xlls"
 	output = build / "explicit-addr.bc"
 
 	def native(data):
-		"""Run expansion against the same physical path for both spellings."""
+		"""Expand one native module through the command line."""
 		source.write_bytes(data)
 		return subprocess.check_output([driver, "expand", source], timeout=15)
 
 	for expand in (native, python["expand"]):
 		ir = expand(current)
-		if ir != expand(legacy) or ir.count(b"call i64 @once()") != 1 or ir.count(b"&addr(~x)") != 2:
+		if ir.count(b"call i64 @once()") != 1 or ir.count(b"&addr(~x)") != 2:
 			# Nested indices execute once and native data stays untouched.
 			sys.exit(f"address lowering differs for {expand}: {ir!r}")
 		subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
 		if subprocess.run([llvm / "lli", output], timeout=15).returncode != 42:
 			# The selected field and nested array slot must alias the intended objects.
 			sys.exit(f"address execution failed for {expand}")
+	raw = b'@bytes = constant [5 x i8] c"&~ &%"\n; &~slot and &%p[]\ndefine void @"&~name"() { ret void }\n'
+	for expand in (native, python["expand"]):
+		# Neither comments nor LLVM strings and quoted identifiers are operands.
+		if expand(raw) != raw:
+			sys.exit("retired syntax altered raw LLVM")
+	for data, code, hint in (
+		(b"define ptr @bad(i32 ~n) { &ret &~n }", b"removed_address", b"&addr(path)"),
+		(b"define ptr @bad(ptr(i32) %p) { ret ptr &%p[] }", b"removed_address", b"&addr(path)"),
+		(b"declare void @bad(&ref [i32])", b"unbounded_array", b"[N x T] or ptr(T)"),
+	):
+		# Expansion and interface inspection must agree on retired spellings.
+		source.write_bytes(data + b"\n")
+		for action in ("expand", "inspect"):
+			result = subprocess.run([driver, action, source], capture_output=True, timeout=15)
+			if result.returncode != 1 or code not in result.stderr or hint not in result.stderr:
+				# A generic parse error would lose the migration advice.
+				sys.exit(f"missing migration diagnostic for {data!r}: {result}")
+		try:
+			python["expand"](data + b"\n")
+		except ValueError as error:
+			# The bootstrap must also point at the replacement syntax.
+			if hint not in str(error).encode():
+				raise
+		else:
+			sys.exit(f"bootstrap accepted retired syntax {data!r}")
 	for path in (b"%p", b"%box/n"):
 		data = b"%Box = &type { n: i32 }\ndefine ptr @bad(ptr %p, %Box %box) {\n &ret &addr(" + path + b")\n}\n"
 		source.write_bytes(data)
@@ -6016,7 +6035,7 @@ def native_expand_paths():
 		# Neither bounds guarantees nor signedness can be inferred from a path.
 		sys.exit("native_expand_paths: implicit bounds or index conversion")
 	for fragment in (
-		b"getelementptr ptr, ptr %xllc.arg.0, i64 1",
+		b"getelementptr ptr, ptr %args, i64 1",
 		b"load ptr, ptr %xllc.arg.1",
 		b"%row = load ptr, ptr ",
 		b"getelementptr i32, ptr %row, i16 %col",
@@ -6037,7 +6056,7 @@ def native_expand_paths():
 	for body, code in (
 		(b"ret i32 %opaque[1]", b"missing_element_annotation"),
 		(b"ret i32 %unknown[]", b"unknown_pointer_type"),
-		(b"ret ptr &%p", b"invalid_ssa_address"),
+		(b"ret ptr &addr(%p)", b"invalid_ssa_address"),
 		(b"ret ptr &addr()", b"invalid_address"),
 		(b"%v = phi ptr [ &addr(%p[1]), %start ]", b"direct_operand_required"),
 		(b"ret i32 ~view[]", b"invalid_dereference"),
@@ -6046,10 +6065,10 @@ def native_expand_paths():
 		(b"ret i32 %p[%p]", b"invalid_index_type"),
 		(b"ret i32 %p[i32]", b"missing_index"),
 		(b"%p[0] = %p", b"storage_type_mismatch"),
-		(b"%v = phi ptr [ &%p[1], %start ]", b"direct_operand_required"),
+		(b"%v = phi ptr [ &addr(~view[0]), %start ]", b"direct_operand_required"),
 		(b"ret i32 " + b"%p[" * 80 + b"0" + b"]" * 80, b"expression_depth")):
 		# Each failure must discard all intermediate loads and address calculations.
-		source.write_bytes(b"define i32 @bad(ptr %opaque, ptr(i32) %p, i16 %i, &ref [i32] ~view) {\n " + body + b"\n}\n")
+		source.write_bytes(b"define i32 @bad(ptr %opaque, ptr(i32) %p, i16 %i, &ref [2 x i32] ~view) {\n " + body + b"\n}\n")
 		result = subprocess.run([driver, "expand", source], capture_output=True, timeout=15)
 		if result.returncode != 1 or result.stdout or b"error[" + code + b"]" not in result.stderr:
 			# Distinguish the requested diagnostic from an unrelated scanner failure.
@@ -6082,8 +6101,8 @@ def check_ssa_fields(driver):
 	source = build / "ssa-fields-negative.xlls"
 	for body, code in (
 		(b"%t/value = 1", b"invalid_ssa_address"),
-		(b"%x = &%t/value", b"invalid_ssa_address"),
-		(b"%x = &sizeof(&%t/value)", b"invalid_ssa_address"),
+		(b"%x = &addr(%t/value)", b"invalid_ssa_address"),
+		(b"%x = &sizeof(&addr(%t/value))", b"invalid_ssa_address"),
 		(b"%x = %t/absent", b"unknown_field"),
 		(b"%x = %t/inner.value", b"invalid_field_name"),
 		(b"%x = %t/inner .value", b"invalid_field_name"),
@@ -6194,13 +6213,13 @@ def native_expand_fields():
 		(b"ret i32 ~obj/next/value", b"missing_dereference"),
 		(b"ret i32 ~obj/next[]/absent", b"unknown_field"),
 		(b"~obj/deep = %other", b"storage_type_mismatch"),
-		(b"%bad: ptr(ptr(i8)) = &~obj/next", b"storage_type_mismatch"),
+		(b"%bad: ptr(ptr(i8)) = &addr(~obj/next)", b"storage_type_mismatch"),
 		(b"&ref ~bad: i32 = ~obj/next", b"storage_type_mismatch"),
 		(b"&ref ~bad: i32 = 1", b"invalid_reference_address"),
 		(b"&ref ~bad: i32", b"missing_reference_address"),
-		(b"&ref ~bad: i32 = &~bad", b"unknown_binding"),
-		(b"&ref ~obj: i32 = &~obj/value", b"duplicate_binding"),
-		(b"&ref ~x: i32 = &~obj/value\n br label %exit", b"unknown_branch_target")):
+		(b"&ref ~bad: i32 = &addr(~bad)", b"unknown_binding"),
+		(b"&ref ~obj: i32 = &addr(~obj/value)", b"duplicate_binding"),
+		(b"&ref ~x: i32 = &addr(~obj/value)\n br label %exit", b"unknown_branch_target")):
 		# A failing path must discard all intermediate pointer loads and GEPs.
 		source.write_bytes(b"%N = &type { value: i32, next: ptr(%N), deep: ptr(ptr(i32)) }\n"
 			b"define i32 @bad(&ref %N ~obj, ptr(ptr(i8)) %other) {\n " + body + b"\n}\n")
@@ -6299,7 +6318,7 @@ def native_expand_calls():
 	source = build / "call-cases.xlls"
 	source.write_bytes(
 		b"declare ptr @alloc(i64)\ndeclare fastcc i32 @native(i32)\n"
-		b"define i32 @read(&ref [i32] ~v) { &ret ~v[0] }\n"
+		b"define i32 @read(&ref i32 ~v) { &ret ~v }\n"
 		b"define i32 @use(i32 %x) {\n %p: ptr(i32) = @alloc(4)\n"
 		b" %y = call fastcc i32 @native(i32 %x)\n %p[] = %y\n &ret @read(%p)\n}\n")
 	result = subprocess.run([driver, "expand", source], capture_output=True, timeout=10)
@@ -6636,7 +6655,7 @@ define void @probe(ptr %opaque, i16 %small, i32 %wide, ptr(i16) %short) {
 """
 	for statement, code, site in (
 		("~x = ~x", "unknown_binding", "~x"),
-		("~x = &~x", "unknown_binding", "~x"),
+		("~x = &addr(~x)", "unknown_binding", "~x"),
 		("~x/field = true", "unknown_binding", "~x"),
 		("~x[0] = 4", "unknown_binding", "~x"),
 		("~count = &Unknown.Count", "unknown_symbolic_literal", "&Unknown.Count"),
@@ -6676,7 +6695,7 @@ def native_nested_inference():
 	source = build / "nested-cases.xlls"
 	text = path.read_text().replace("&ret @pass(@make(", "&ret @pass<i16>(@make<i16>(")
 	text = text.replace("= @first(@make(", "= @first<i32>(@make<i32>(")
-	text = text.replace("= @first(&(@make(", "= @first<i32>(&(@make<i32>(").replace(", @pass(&~word)", ", @pass<i32>(&~word)")
+	text = text.replace("= @first(&(@make(", "= @first<i32>(&(@make<i32>(").replace(", @pass(&addr(~word))", ", @pass<i32>(&addr(~word))")
 	text = text.replace("~default = @id(@id(", "~default = @id<i64>(@id<i64>(")
 	text = text.replace("= @id(@id(", "= @id<i32>(@id<i32>(")
 	text = text.replace("= @id(@choose(", "= @id<i32>(@choose<i32>(")
@@ -6768,7 +6787,7 @@ def native_local_queries():
 %Name = &type { rows: [2 x [4 x i16]] }
 declare i32 @effect()
 &generic T
-define void @f(i32 %i, ptr([4 x i32]) %ptr, ptr %opaque, &ref [i8] ~view, &ref T ~item, &ref %Name ~n) {
+define void @f(i32 %i, ptr([4 x i32]) %ptr, ptr %opaque, ptr(i8) ~view, &ref T ~item, &ref %Name ~n) {
  %raw = add i32 1, 2
  ~slice = &s"abc"
 """
@@ -6792,9 +6811,8 @@ define void @f(i32 %i, ptr([4 x i32]) %ptr, ptr %opaque, &ref [i8] ~view, &ref T
 		("~x = &sizeof(@effect())", "invalid_query_operand", "@effect()"),
 		("~x = &alignof(~n.run())", "invalid_query_operand", "~n.run()"),
 		("~x: &typeof(&(add i32 1, 2))", "invalid_query_operand", "&(add i32 1, 2)"),
-		("~x: &typeof(~view)", "unbounded_array", "&typeof(~view)"),
 		("~x: [2 x &typeof(~item)]", "dynamic_member", "&typeof(~item)"),
-		("~x: &typeof(&~n/rows[0][0]) = &~n/rows", "storage_type_mismatch", "&~n/rows"),
+		("~x: &typeof(&addr(~n/rows[0][0])) = &addr(~n/rows)", "storage_type_mismatch", "&addr(~n/rows)"),
 		("~x: &typeof(~n).rows", "invalid_typeof", "&typeof(~n).rows"),
 		("~x = &len", "invalid_len", "&len"),
 		("~x = &len([18446744073709551616 x i8])", "length_overflow", "&len([18446744073709551616 x i8])"),
@@ -7030,7 +7048,7 @@ define void @probe(&ref T ~item, ptr %fn, i32 %n) {
 		if error["code"] != code or selected(source.read_bytes(), error["location"]) != site or not error.get("help"):
 			# The correction must identify the original marker or operand.
 			sys.exit(f"native_materialized_operands: {statement}: {error}")
-		if code == "erased_value" and "&typed(&~item)" not in error["help"]:
+		if code == "erased_value" and "&typed(&addr(~item))" not in error["help"]:
 			# Address extraction is the direct alternative for an erased value.
 			sys.exit(f"native_materialized_operands: missing address correction: {error}")
 
@@ -7268,8 +7286,8 @@ def native_contexts():
 		reject("&generic T, V\n&impl %Read for %Box(T)\n" + target, "uninferred_implementation")
 		reject("&generic T\n&impl %Read for %Box(T)\n" + target, "missing_constraint")
 		reject(read + target + "&impl %Read for %Box(i32)\n", "duplicate_implementation")
-		reject(read + target + use + "define void @test(&const %Box(%Buffer) ~b) {\n @use(&~b)\n &ret\n}\n", "missing_implementation")
-		reject(read + target + use + "&generic U\ndefine void @test(&const %Box(U) ~b) {\n @use(&~b)\n &ret\n}\n", "missing_implementation")
+		reject(read + target + use + "define void @test(&const %Box(%Buffer) ~b) {\n @use(&addr(~b))\n &ret\n}\n", "missing_implementation")
+		reject(read + target + use + "&generic U\ndefine void @test(&const %Box(U) ~b) {\n @use(&addr(~b))\n &ret\n}\n", "missing_implementation")
 		reject("&generic U\n&builtin destroy\ndeclare void @release(&ref %Box(U))\n"
 			+ "&generic T\n&impl %Destroy for %Box(T) { destroy = @release }\n", "duplicate_implementation")
 
@@ -7283,7 +7301,7 @@ def native_contexts():
 			+ "&generic W: %Destroy\n&builtin destroy\ndeclare void @outer.drop(&ref %Outer(W))\n")
 		# Resolve explicit, derived and recursively captured implementations through the same access check.
 		for declarations, owner in ((touch, "%Box(E)"), (destroy, "%Box(E)"), (nested, "%Outer(%Box(E))")):
-			probe = declarations + f"; Request the receiver's implementation.\ndefine void @test(&ref {owner} ~b) {{\n @apply(&~b)\n &ret\n}}\n"
+			probe = declarations + f"; Request the receiver's implementation.\ndefine void @test(&ref {owner} ~b) {{\n @apply(&addr(~b))\n &ret\n}}\n"
 			reject(probe.replace("(E)", "(ptr(&const i8))"), "invalid_reference_argument")
 			source.write_text(base + probe.replace("(E)", "(i32)"))
 			control = subprocess.check_output([driver, "expand", source], timeout=15)
@@ -7321,7 +7339,7 @@ define private i64 @box.hash(&const %Box(T) ~b) { &ret ~b/value[].hash() }
 
 		def caller(name, typ):
 			"""Repeat one request in a worker to exercise the local witness cache."""
-			return f"define void @{name}(&const {typ} ~b) {{\n @use(&~b)\n @use(&~b)\n &ret\n}}\n"
+			return f"define void @{name}(&const {typ} ~b) {{\n @use(&addr(~b))\n @use(&addr(~b))\n &ret\n}}\n"
 
 		def reject(code, requester, provider, spelling, remedy):
 			"""Verify the failing request and the provider independently of root order."""
@@ -7344,7 +7362,7 @@ define private i64 @box.hash(&const %Box(T) ~b) { &ret ~b/value[].hash() }
 			# Populate the module-wide table before the sibling makes an identical request.
 			warm.write_text(common + cell_import + box_import + caller("warm", typ))
 			client.write_text(common + available + caller("client", typ))
-			reject("unreachable_implementation", client, missing, "&~b", "&import")
+			reject("unreachable_implementation", client, missing, "&addr(~b)", "&import")
 			client.write_text(client.read_text() + f'&import "{missing.name}" {{}}\n')
 			subprocess.run([driver, "check", root], check=True)
 			doc = json.loads(subprocess.check_output([driver, "inspect", root, "--usage", "--json"]))
@@ -7363,7 +7381,7 @@ define private i64 @box.hash(&const %Box(T) ~b) { &ret ~b/value[].hash() }
 					or ir.count(b"internal constant { ptr, i64, i64, ptr }") != int(typ.startswith("%Box"))):
 				# The two legal requesters still share one concrete adapter and capture.
 				sys.exit(f"witness reuse changed: {ir}")
-		client.write_text(common + cell_import + "define i64 @bad(&const %Cell ~v) { &ret @cell.hash(&~v) }\n")
+		client.write_text(common + cell_import + "define i64 @bad(&const %Cell ~v) { &ret @cell.hash(&addr(~v)) }\n")
 		reject("private_access", client, cell, "@cell.hash", "public operation")
 
 		# A generic forwarding body cannot see any provider. Its caller supplies the table.
@@ -7431,7 +7449,7 @@ def native_traits():
 		method = "declare i64 @box.hash(&const %Box)\n"
 		impl = "&impl %Key for %Box\n"
 		use = "&generic T: %Key\ndeclare void @use(&const T)\n"
-		call = "define void @caller(&const %Box ~b) {\n @use(&~b)\n &ret\n}\n"
+		call = "define void @caller(&const %Box ~b) {\n @use(&addr(~b))\n &ret\n}\n"
 
 		def reject(body, code, related=False):
 			"""Require an actionable diagnostic without partial LLVM output."""
@@ -7458,7 +7476,7 @@ def native_traits():
 		reject(key + "&generic T: %Key\n%Holder = &type { value: ptr(T) }\n", "invalid_constraint")
 		reject(key + "&impl %Key for void\n", "invalid_implementation")
 		reject(key + "&impl %Key for %Box {} extra\n", "invalid_implementation")
-		reject(key + use + "&generic U\ndefine void @f(&const U ~v) {\n @use(&~v)\n &ret\n}\n", "missing_implementation", True)
+		reject(key + use + "&generic U\ndefine void @f(&const U ~v) {\n @use(&addr(~v))\n &ret\n}\n", "missing_implementation", True)
 		reject(role + "&generic T: %Destroy\ndefine void @f(&const T ~t) {\n ~t.destroy()\n &ret\n}\n", "invalid_reference_argument")
 		reject(key + use + "&generic T\ndeclare void @use(&const T)\n", "conflicting_function_signatures", True)
 		reject("%Bad = &trait { i64 @hash(Self) }\n", "invalid_trait_method")
@@ -7473,7 +7491,7 @@ def native_traits():
 		source.write_text(key + "&impl %Key for i64\n"
 			+ "define i64 @i64.hash(i64 %n) {\n ret i64 %n\n}\n"
 			+ "&generic T: %Key\ndefine i64 @hash(&const T ~t) {\n &ret ~t.hash()\n}\n"
-			+ "define i32 @main() {\n ~n: i64 = 7\n %a = @hash(&~n)\n %b = @hash(&~n)\n"
+			+ "define i32 @main() {\n ~n: i64 = 7\n %a = @hash(&addr(~n))\n %b = @hash(&addr(~n))\n"
 			+ " %sum = add i64 %a, %b\n ; Both calls must use the scalar adapter.\n &if icmp ne i64 %sum, 14 { &ret 1 }\n &ret 0\n}\n")
 		scalar = subprocess.check_output([driver, "expand", source], timeout=15)
 		# Demand-driven emission should generate a single definition for both calls.
@@ -7582,7 +7600,7 @@ def native_input_access():
 	arg = rows["@get"]["parameters"][0]
 	outer = rows["@both"]["parameters"][0]["type"]
 	opaque = rows["@first"]["parameters"][0]["type"]
-	if (arg["mode"] != "&const" or arg["abi"] != "ptr" or b"param &const [i32] ~a" not in text
+	if (arg["mode"] != "&const" or arg["abi"] != "ptr" or b"param &const [2 x i32] ~a" not in text
 			or not outer["readonly"] or not outer["element"]["readonly"] or not opaque["readonly"]
 			or "element" in opaque or selected(path.read_bytes(), outer["element"]) != "ptr(&const i32)"):
 		# Inspection must retain each qualifier and the original inner type span.
@@ -7618,7 +7636,7 @@ declare void @erase(&ref %Array)
 declare void @unsafe(ptr(ptr(&const i32)))
 declare void @take(%Array(ptr(&const i32)))
 ; Each failing statement is isolated from other access errors.
-define void @test(&const %Box ~b, &const [i32] ~a, ptr(&const i32) %p, ptr(ptr(i32)) %pp, ptr(&const ptr(i32)) %pi, ptr(ptr(&const i32)) %ip, %Array(ptr(&const i32)) ~items, %Array(ptr(i32)) ~plain, ptr(&const) %opaque) {
+define void @test(&const %Box ~b, &const [2 x i32] ~a, ptr(&const i32) %p, ptr(ptr(i32)) %pp, ptr(&const ptr(i32)) %pi, ptr(ptr(&const i32)) %ip, %Array(ptr(&const i32)) ~items, %Array(ptr(i32)) ~plain, ptr(&const) %opaque) {
 '''
 		def reject(source, code, location=None):
 			"""Require a located diagnostic and no partial expansion from a rejected module."""
@@ -7657,29 +7675,29 @@ define void @test(&const %Box ~b, &const [i32] ~a, ptr(&const i32) %p, ptr(ptr(i
 				("~a[0] = 3", "readonly_store", "~a[0]"),
 				("%pi[] = null", "readonly_store", "%pi[]"),
 				("%ip[][] = 4", "readonly_store", "%ip[][]"),
-				("@change(&~a)", "invalid_reference_argument", "&~a"),
+				("@change(&addr(~a))", "invalid_reference_argument", "&addr(~a)"),
 				("~b.mutate()", "invalid_reference_argument", "~b"),
 				("@unsafe(%pp)", "argument_type_mismatch", "%pp"),
 				("@take(~plain)", "argument_type_mismatch", "~plain"),
 				("@base(~items)", "argument_type_mismatch", "~items"),
-				("@erase(&~items)", "invalid_reference_argument", "&~items"),
+				("@erase(&addr(~items))", "invalid_reference_argument", "&addr(~items)"),
 				("~items/data[][] = 3", "readonly_store", "~items/data[][]"),
 				("@legacy(%ip)", "argument_type_mismatch", "%ip"),
 				("@legacy(%p)", "argument_type_mismatch", "%p"),
 				("&ref ~alias: ptr = %ip", "storage_type_mismatch", "%ip"),
 				("&ref ~alias: i32 = %opaque", "readonly_reference", "%opaque"),
 				("&const ~alias = %p\n  ~alias = 2", "readonly_store", "~alias"),
-				("%q = &~b/n\n  @change(%q)", "invalid_reference_argument", "%q"),
-				("~q: &typeof(&~b/n) = %p\n  ~q[] = 1", "readonly_store", "~q[]"),
+				("%q = &addr(~b/n)\n  @change(%q)", "invalid_reference_argument", "%q"),
+				("~q: &typeof(&addr(~b/n)) = %p\n  ~q[] = 1", "readonly_store", "~q[]"),
 				("~q = @identity(%p)\n  ~q[] = 1", "readonly_store", "~q[]"),
 				('~q = &z"x"\n  ~q[] = 2', "readonly_store", "~q[]"),
 				('~q = &embed z"data"\n  @legacy(~q)', "argument_type_mismatch", "~q"),
-				('~s: %Text = &s"x"\n  &ref ~t: %Legacy = &~s\n  ~t/data[] = 1', "storage_type_mismatch", "&~s"),
-				('~s: %Text = &s"x"\n  &const ~t: %Legacy = &~s\n  ~t/data[] = 1', "storage_type_mismatch", "&~s"),
-				('~s: %Text = &s"x"\n  @legacy(&~s)', "argument_type_mismatch", "&~s"),
-				("~w: %Wrapper\n  @legacy(&~w)", "argument_type_mismatch", "&~w"),
-				("~w: %Wrapper\n  &ref ~t: %Legacy = &~w", "storage_type_mismatch", "&~w"),
-				("~w: %Wrapper\n  &const ~t: %Legacy = &~w", "storage_type_mismatch", "&~w"),
+				('~s: %Text = &s"x"\n  &ref ~t: %Legacy = &addr(~s)\n  ~t/data[] = 1', "storage_type_mismatch", "&addr(~s)"),
+				('~s: %Text = &s"x"\n  &const ~t: %Legacy = &addr(~s)\n  ~t/data[] = 1', "storage_type_mismatch", "&addr(~s)"),
+				('~s: %Text = &s"x"\n  @legacy(&addr(~s))', "argument_type_mismatch", "&addr(~s)"),
+				("~w: %Wrapper\n  @legacy(&addr(~w))", "argument_type_mismatch", "&addr(~w)"),
+				("~w: %Wrapper\n  &ref ~t: %Legacy = &addr(~w)", "storage_type_mismatch", "&addr(~w)"),
+				("~w: %Wrapper\n  &const ~t: %Legacy = &addr(~w)", "storage_type_mismatch", "&addr(~w)"),
 				("~xs: %Array(%Text)\n  @base(~xs)", "argument_type_mismatch", "~xs"),
 				('~s: %Text = &s"x"\n  ~s/data[] = 2', "readonly_store", "~s/data[]"),
 				('@byte(&z"x")', "invalid_reference_argument", '&z"x"'),
@@ -7931,7 +7949,7 @@ def native_result_bindings():
 		("&if %v = @opt() {}\n&if %\"v\" = @opt() {}", "duplicate_condition_ssa", "%\"v\""),
 		("&if %v = @opt() {}\n%n = add i32 %v, 1", "condition_scope", "%v"),
 		("entry:\n&if %entry = @opt() {}", "duplicate_condition_ssa", "%entry"),
-		("&if %v = @get(&~source) {}", "erased_value", "%v"),
+		("&if %v = @get(&addr(~source)) {}", "erased_value", "%v"),
 	):
 		# Use a genuinely erased caller for the SSA restriction.
 		if code == "erased_value":
@@ -8354,7 +8372,7 @@ def native_owned_bindings():
 		(leaf + subset, "%Box(i32)", "%Box(%Leaf)", "missing_implementation"),
 	):
 		# Compare the same application through an owning declaration and an ordinary constraint.
-		for prefix, use, site in (("&own ", "", "~b"), ("", " @use(&~b)\n", "&~b")):
+		for prefix, use, site in (("&own ", "", "~b"), ("", " @use(&addr(~b))\n", "&addr(~b)")):
 			# Only the element type changes between the rejected and accepted receiver.
 			probe = (base + declarations + "; Select destruction for this application.\ndefine void @test() {\n "
 				+ prefix + "~b: %Box(E) = zeroinitializer\n" + use + " &ret\n}\n")
@@ -8407,7 +8425,7 @@ def native_owned_bindings():
 		("", owner + "~copy = ~r", "owned_copy", "~r"),
 		("", owner + "@use(~r)", "owned_copy", "~r"),
 		("", owner + "~r.destroy()", "duplicate_destroy", "~r.destroy()"),
-		("", owner + "&defer @drop(&~r)", "duplicate_destroy", "@drop(&~r)"),
+		("", owner + "&defer @drop(&addr(~r))", "duplicate_destroy", "@drop(&addr(~r))"),
 		("", owner + "ret void", "pending_cleanup", "ret"),
 		("", owner + "br label %entry", "native_region_mismatch", "%entry"),
 		("&generic T\n", "&own ~x = ~arg", "missing_constraint", "~x"),
@@ -8450,34 +8468,34 @@ def native_owner_moves():
 		(move + "~c = &move ~a", "use_after_move", "~a", "&move ~a"),
 		(move + "@read(~a/n)", "use_after_move", "~a", "&move ~a"),
 		(move + "~a/n = 1", "use_after_move", "~a", "&move ~a"),
-		(move + "@see(&~a)", "use_after_move", "~a", "&move ~a"),
+		(move + "@see(&addr(~a))", "use_after_move", "~a", "&move ~a"),
 		(move + "~a = zeroinitializer", "missing_acquisition", "zeroinitializer", None),
 		("~a = &move ~a", "live_owner_assignment", "~a", "~a"),
 		("~b = &move ~a/n", "invalid_move", "&move ~a/n", None),
 		("~b = &move ~a[0]", "invalid_move", "&move ~a[0]", None),
 		("~b = &move ~p[]", "invalid_move", "&move ~p[]", None),
 		("~b = &move ~borrow", "not_owner", "~borrow", None),
-		("&ref ~alias = &~a\n~b = &move ~alias", "not_owner", "~alias", None),
+		("&ref ~alias = &addr(~a)\n~b = &move ~alias", "not_owner", "~alias", None),
 		("~v: %R = zeroinitializer\n~v = &move ~a", "invalid_move_target", "&move ~a", None),
 		("%b = &move ~a", "invalid_move_target", "&move ~a", None),
 		("&ret &move ~a", "invalid_move_target", "&move ~a", None),
 		("@use(&move ~a)", "invalid_move", "&move ~a", None),
-		("&ref ~field = &~a/n\n&defer @read(~field)\n" + move, "deferred_move", "&move ~a", "~field"),
-		("&ref ~field = &~a/n\n" + move + "@read(~field)", "use_after_move", "~field", "&move ~a"),
+		("&ref ~field = &addr(~a/n)\n&defer @read(~field)\n" + move, "deferred_move", "&move ~a", "~field"),
+		("&ref ~field = &addr(~a/n)\n" + move + "@read(~field)", "use_after_move", "~field", "&move ~a"),
 		("&ref ~field = ~a/n\n" + move + "@read(~field)", "use_after_move", "~field", "&move ~a"),
 		("&ref ~field = (%R ~a)/n\n" + move + "@read(~field)", "use_after_move", "~field", "&move ~a"),
 		("&ref ~field = &addr((%R ~a)/n)\n" + move + "@read(~field)", "use_after_move", "~field", "&move ~a"),
 		("&ref ~field = i32 ~a/n\n" + move + "@read(~field)", "use_after_move", "~field", "&move ~a"),
-		("&ref ~f: i32 = ptr(i32) &~a/n\n&defer @read(~f)\n" + move, "deferred_move", "&move ~a", "~f"),
-		("&ref ~f: i32 = ptr(i32) &~a/n\n" + move + "@read(~f)", "use_after_move", "~f", "&move ~a"),
-		("&ref ~f: i32 = ptr &~a/n\n&defer @read(~f)\n" + move, "deferred_move", "&move ~a", "~f"),
-		("&ref ~f: i32 = ptr &~a/n\n" + move + "@read(~f)", "use_after_move", "~f", "&move ~a"),
+		("&ref ~f: i32 = ptr(i32) &addr(~a/n)\n&defer @read(~f)\n" + move, "deferred_move", "&move ~a", "~f"),
+		("&ref ~f: i32 = ptr(i32) &addr(~a/n)\n" + move + "@read(~f)", "use_after_move", "~f", "&move ~a"),
+		("&ref ~f: i32 = ptr &addr(~a/n)\n&defer @read(~f)\n" + move, "deferred_move", "&move ~a", "~f"),
+		("&ref ~f: i32 = ptr &addr(~a/n)\n" + move + "@read(~f)", "use_after_move", "~f", "&move ~a"),
 		("&defer @read(~a/n)\n" + move, "deferred_move", "&move ~a", "~a"),
-		("&defer @see(&~a)\n" + move, "deferred_move", "&move ~a", "~a"),
+		("&defer @see(&addr(~a))\n" + move, "deferred_move", "&move ~a", "~a"),
 		("&if %c { ~b = &move ~a }\n@read(~a/n)", "possibly_moved", "~a", "&move ~a"),
 		("&if %c { ~b = &move ~a }\n~a = @make()", "possibly_moved", "~a", "&move ~a"),
-		("&if %c { &ret } &else { ~b = &move ~a }\n@see(&~a)", "use_after_move", "~a", "&move ~a"),
-		("&while %c { ~b = &move ~a\n&break }\n@see(&~a)", "possibly_moved", "~a", "&move ~a"),
+		("&if %c { &ret } &else { ~b = &move ~a }\n@see(&addr(~a))", "use_after_move", "~a", "&move ~a"),
+		("&while %c { ~b = &move ~a\n&break }\n@see(&addr(~a))", "possibly_moved", "~a", "&move ~a"),
 		("&while %c { ~b = &move ~a\n&continue }", "loop_owner_state", "&continue", "~a"),
 	):
 		# Isolate each error so secondary diagnostics cannot satisfy the case.
@@ -8535,12 +8553,12 @@ def native_owner_parameters():
 		(local + "@accept(&move ~a)\n&ret\n}", "unchecked_result", "@accept", None),
 		(local + "@pair(&move ~a, &move ~a)\n&ret\n}", "reserved_owner", "~a", "&move ~a"),
 		(local + "@observe(&move ~a, ~a/n)\n&ret\n}", "reserved_owner", "~a", "&move ~a"),
-		(local + "@borrow(&~a/n, &move ~a)\n&ret\n}", "borrowed_move", "&move ~a", "~a"),
+		(local + "@borrow(&addr(~a/n), &move ~a)\n&ret\n}", "borrowed_move", "&move ~a", "~a"),
 		(local + "~a/slots[@eat(&move ~a)] = 1\n&ret\n}", "borrowed_move", "&move ~a", "~a"),
 		(local + "~a/n = @eat(&move ~a)\n&ret\n}", "borrowed_move", "&move ~a", "~a"),
 		(local + "~a/n = &try @grab(&move ~a)\n&ret\n}", "borrowed_move", "&move ~a", "~a"),
-		(local + "&ref ~f = &~a/n\n~f = @eat(&move ~a)\n&ret\n}", "borrowed_move", "&move ~a", "~f"),
-		(local + "&ref ~f: i32 = ptr(i32) &~a/n\n~f = @id(&try @grab(&move ~a))\n&ret\n}", "borrowed_move", "&move ~a", "~f"),
+		(local + "&ref ~f = &addr(~a/n)\n~f = @eat(&move ~a)\n&ret\n}", "borrowed_move", "&move ~a", "~f"),
+		(local + "&ref ~f: i32 = ptr(i32) &addr(~a/n)\n~f = @id(&try @grab(&move ~a))\n&ret\n}", "borrowed_move", "&move ~a", "~f"),
 		(local + "~a/n = @id(@eat(&move ~a))\n&ret\n}", "borrowed_move", "&move ~a", "~a"),
 		(local + "&defer @use(&move ~a)\n&ret\n}", "deferred_transfer", "&move ~a", None),
 		(local + "&try @accept(&move ~a)\n@read(~a/n)\n&ret\n}", "use_after_move", "~a", "&move ~a"),
@@ -8548,7 +8566,7 @@ def native_owner_parameters():
 		(local + "&if @enter(&move ~a) { &ret } &else { @read(~a/n) }\n&ret\n}", "use_after_move", "~a", "&move ~a"),
 		(take + "&ret\n}", "unconsumed_take", "&ret", "~r"),
 		(take + "~r/n = 1\n&fail\n}", "readonly_store", "~r/n", None),
-		(take + "@write(&~r)\n&fail\n}", "invalid_reference_argument", "&~r", None),
+		(take + "@write(&addr(~r))\n&fail\n}", "invalid_reference_argument", "&addr(~r)", None),
 		(take + "~a = &move ~r\n&fail\n}", "failure_after_take", "&fail", "&move ~r"),
 		(take + "@use(&move ~r)\n&try %ok\n&ret\n}", "failure_after_take", "&try", "&move ~r"),
 		(take + "&try @enter(&move ~r)\n&ret\n}", "failure_after_take", "&try", "&move ~r"),
@@ -8599,10 +8617,10 @@ def native_owner_slots():
 		"%Holder = &type { field: %R, inline: [2 x %R], data: ptr(%R) }\n"
 		"&builtin destroy\ndeclare void @drop(&ref %R)\n&builtin destroy\ndeclare void @release(&ref %Holder)\n"
 		"declare &own %R @make()\ndeclare void @use(%R)\ndeclare i64 @eat(&own %R)\ndeclare i64 @consume(&own %Holder)\n")
-	params = "ptr(%R) %p, ptr(&const %R) %ro, &ref %R ~ref, &const %R ~in, &ref [%R] ~view, ptr(%Other) %q"
+	params = "ptr(%R) %p, ptr(&const %R) %ro, &ref %R ~ref, &const %R ~in, &ref [2 x %R] ~view, ptr(%Other) %q"
 	owner = "~r = @make()\n"
 	holder = "&own ~h: %Holder = zeroinitializer\n"
-	restore = (owner + "&own ~src: %Holder = zeroinitializer\n~src/data = &~r\n"
+	restore = (owner + "&own ~src: %Holder = zeroinitializer\n~src/data = &addr(~r)\n"
 		"&own ~dest: %Holder = zeroinitializer\n~prev = &move ~dest\n~dest = &move ~src\n")
 	for body, code, site in (
 		("&init %p = @make()", "invalid_lifetime_path", "&init %p"),
@@ -8627,23 +8645,23 @@ def native_owner_slots():
 		(holder + "&init ~h/field = @make()", "invalid_lifetime_path", "&init ~h/field"),
 		(holder + "~a = &extract ~h/field", "invalid_lifetime_path", "&extract ~h/field"),
 		(holder + "&init ~h/inline[0] = @make()", "managed_lifetime", "~h/inline[0]"),
-		(holder + "%alias = &~h/field\n~a = &extract %alias[]", "managed_lifetime", "%alias[]"),
-		(owner + "~alias = &~r\n&init ~alias[] = @make()", "managed_lifetime", "~alias[]"),
-		("%alias = &~ref\n&init %alias[] = @make()", "managed_lifetime", "%alias[]"),
-		("~alias = &~ref\n~a = &extract ~alias[]", "managed_lifetime", "~alias[]"),
-		("~a = &~ref\n&ref ~b = &~a\n~x = &extract ~b[]", "managed_lifetime", "~b[]"),
-		("~a = %p\n&ref ~b = &~a\n~b = &~ref\n&init ~a[] = @make()", "managed_lifetime", "~a[]"),
-		(owner + "~a = &~r\n~b = &~a\n~x = &extract ~b[][]", "managed_lifetime", "~b[][]"),
-		("~a = &~ref\n%b = &~a\n&init %b[][] = @make()", "managed_lifetime", "%b[][]"),
-		(owner + "~a = %p\n~b = &~a\n~a = &~r\n~x = &extract ~b[][]", "managed_lifetime", "~b[][]"),
-		(owner + "~h: %Holder = zeroinitializer\n~h/data = &~r\n~x = &extract ~h/data[]", "managed_lifetime", "~h/data[]"),
-		("~h: %Holder = zeroinitializer\n&ref ~f = &~h/data\n~f = &~ref\n&init ~h/data[] = @make()", "managed_lifetime", "~h/data[]"),
-		(owner + "~a = %p\n~i: i32 = 0\n&while icmp ult i32 ~i, 2 {\n~x = &extract ~a[]\n~a = &~r\n~i = add i32 ~i, 1\n}", "managed_lifetime", "~a[]"),
-		(owner + "~a = %p\n&while true {\n~x = &extract ~a[]\n~a = &~r\n&continue\n}", "managed_lifetime", "~a[]"),
-		("~a = %p\n&while true {\n&init ~a[] = @make()\n~a = &~ref\n&continue\n}", "managed_lifetime", "~a[]"),
-		(owner + "~a = %p\n~b = &~a\n&while true {\n~x = &extract ~b[][]\n~a = &~r\n}", "managed_lifetime", "~b[][]"),
-		(owner + "~h: %Holder = zeroinitializer\n~h/data = %p\n&while true {\n~x = &extract ~h/data[]\n~h/data = &~r\n}", "managed_lifetime", "~h/data[]"),
-		(owner + "~a = %p\n&while true {\n~b = &~a[]\n~x = &extract ~b[]\n~a = &~r\n}", "managed_lifetime", "~b[]"),
+		(holder + "%alias = &addr(~h/field)\n~a = &extract %alias[]", "managed_lifetime", "%alias[]"),
+		(owner + "~alias = &addr(~r)\n&init ~alias[] = @make()", "managed_lifetime", "~alias[]"),
+		("%alias = &addr(~ref)\n&init %alias[] = @make()", "managed_lifetime", "%alias[]"),
+		("~alias = &addr(~ref)\n~a = &extract ~alias[]", "managed_lifetime", "~alias[]"),
+		("~a = &addr(~ref)\n&ref ~b = &addr(~a)\n~x = &extract ~b[]", "managed_lifetime", "~b[]"),
+		("~a = %p\n&ref ~b = &addr(~a)\n~b = &addr(~ref)\n&init ~a[] = @make()", "managed_lifetime", "~a[]"),
+		(owner + "~a = &addr(~r)\n~b = &addr(~a)\n~x = &extract ~b[][]", "managed_lifetime", "~b[][]"),
+		("~a = &addr(~ref)\n%b = &addr(~a)\n&init %b[][] = @make()", "managed_lifetime", "%b[][]"),
+		(owner + "~a = %p\n~b = &addr(~a)\n~a = &addr(~r)\n~x = &extract ~b[][]", "managed_lifetime", "~b[][]"),
+		(owner + "~h: %Holder = zeroinitializer\n~h/data = &addr(~r)\n~x = &extract ~h/data[]", "managed_lifetime", "~h/data[]"),
+		("~h: %Holder = zeroinitializer\n&ref ~f = &addr(~h/data)\n~f = &addr(~ref)\n&init ~h/data[] = @make()", "managed_lifetime", "~h/data[]"),
+		(owner + "~a = %p\n~i: i32 = 0\n&while icmp ult i32 ~i, 2 {\n~x = &extract ~a[]\n~a = &addr(~r)\n~i = add i32 ~i, 1\n}", "managed_lifetime", "~a[]"),
+		(owner + "~a = %p\n&while true {\n~x = &extract ~a[]\n~a = &addr(~r)\n&continue\n}", "managed_lifetime", "~a[]"),
+		("~a = %p\n&while true {\n&init ~a[] = @make()\n~a = &addr(~ref)\n&continue\n}", "managed_lifetime", "~a[]"),
+		(owner + "~a = %p\n~b = &addr(~a)\n&while true {\n~x = &extract ~b[][]\n~a = &addr(~r)\n}", "managed_lifetime", "~b[][]"),
+		(owner + "~h: %Holder = zeroinitializer\n~h/data = %p\n&while true {\n~x = &extract ~h/data[]\n~h/data = &addr(~r)\n}", "managed_lifetime", "~h/data[]"),
+		(owner + "~a = %p\n&while true {\n~b = &addr(~a[])\n~x = &extract ~b[]\n~a = &addr(~r)\n}", "managed_lifetime", "~b[]"),
 		(restore + "~x = &extract ~dest/data[]", "managed_lifetime", "~dest/data[]"),
 		(restore + "&init ~dest/data[] = @make()", "managed_lifetime", "~dest/data[]"),
 		("&init %q[] = &extract %p[]", "extraction_type_mismatch", "%p[]"),
@@ -8754,11 +8772,11 @@ def native_erased():
 			sys.exit(f"native_erased: wrong result for {path}")
 
 	source = build / "erased-cases.xlls"
-	header = "&generic T, U\ndefine void @probe(&ref T ~a, &ref U ~b, ptr(T) %p, i32 ~fixed, &ref [T] ~view) {\n"
+	header = "&generic T, U\ndefine void @probe(&ref T ~a, &ref U ~b, ptr(T) %p, i32 ~fixed, &ref [1 x i32] ~view) {\n"
 	for statement, code, site in (
 		("~a = ~b", "incompatible_erased_copy", "~b"),
 		("~a = ~fixed", "incompatible_erased_copy", "~fixed"),
-		("~a = &~a", "erased_value", "&~a"),
+		("~a = &addr(~a)", "erased_value", "&addr(~a)"),
 		("~a = add i32 1, 2", "erased_value", "add i32 1, 2"),
 		("~a = %p", "invalid_ssa_address", "%p"),
 		("~a = ~view[]", "invalid_dereference", "[]"),
@@ -8773,7 +8791,7 @@ def native_erased():
 			# The original path must remain selectable after address lowering.
 			sys.exit(f"native_erased: {statement}: {error}")
 
-	source.write_text(header + "%address = &%p[]\nret void\n}\n")
+	source.write_text(header + "%address = &addr(%p[])\nret void\n}\n")
 	ir = subprocess.check_output([driver, "expand", source], timeout=15)
 	if b"@llvm.memmove" in ir or b"%address = getelementptr i8, ptr %p, i64 0" not in ir:
 		# Naming the pointee requires neither a copy nor a dynamic stride.
@@ -8934,8 +8952,8 @@ def native_generic_headers():
 			"argument_type_mismatch", "%x"),
 		("declare void @sink(%Box(%Box))\ndefine void @bad(%Box(%Box(i8)) %x) {\n @sink(%x)\n ret void\n}",
 			"argument_type_mismatch", "%x"),
-		("declare void @sink(&ref ptr(%Box))\ndefine void @bad(&ref ptr(%Box(i8)) ~x) {\n @sink(&~x)\n ret void\n}",
-			"invalid_reference_argument", "&~x"),
+		("declare void @sink(&ref ptr(%Box))\ndefine void @bad(&ref ptr(%Box(i8)) ~x) {\n @sink(&addr(~x))\n ret void\n}",
+			"invalid_reference_argument", "&addr(~x)"),
 		("&generic U\ndeclare void @sink(%Box(U), %Box(U))\n"
 			"define void @bad(%Box(i8) %x, %Box(i32) %y) {\n @sink(%x, %y)\n ret void\n}",
 			"conflicting_type_arguments", "%y"),
@@ -8978,7 +8996,7 @@ def native_generic_paths():
 		sys.exit("native_generic_paths: incorrect evaluation order or base capture")
 
 	header = ("&generic T\ndefine ptr(T) @pick(i32 %tag, ptr(T) %p, i32 %tail) { &ret %p }\n")
-	expr = "&~value"
+	expr = "&addr(~value)"
 	for tag in range(24):
 		# Force growth with each parent's first replacement still on the stack.
 		expr = f"@pick({tag}, {expr}, {100 + tag})"
@@ -8993,7 +9011,7 @@ def native_generic_paths():
 		# The deepest address must reach the outermost annotated result.
 		sys.exit("native_generic_paths: incorrect nested result")
 
-	deep = "@pick(1, " * 65 + "&~value" + ", 2)" * 65
+	deep = "@pick(1, " * 65 + "&addr(~value)" + ", 2)" * 65
 	source.write_text(header + "define void @test() {\n ~value: i32\n " + deep + "\n ret void\n}\n")
 	result = subprocess.run([driver, "expand", source], capture_output=True, timeout=15)
 	if result.returncode != 1 or result.stdout or b"expression_depth" not in result.stderr or b":5:" not in result.stderr:
@@ -9001,8 +9019,8 @@ def native_generic_paths():
 		sys.exit(f"native_generic_paths: missing nesting limit: {result}")
 
 	header += "&generic U\ndeclare void @same(ptr(U), ptr(U))\ndefine void @test(ptr(i16) %a, ptr(i32) %b) {\n "
-	first = "@pick(1, &%a[0], 2)"
-	later = "&%b[0]"
+	first = "@pick(1, &addr(%a[0]), 2)"
+	later = "&addr(%b[0])"
 	source.write_text(header + f"@same({first}, {later})\n ret void\n}}\n")
 	error, = report(subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15), 1)["diagnostics"]
 	data = source.read_bytes()

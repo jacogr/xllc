@@ -5,13 +5,13 @@
 define i32 @main() {
 entry:
 	~count: i32 = 0
-	@next(&~count)
+	@next(&addr(~count))
 	%0 = add i32 &(
 		; Only the call belongs to the wrapped operand.
-		@next(&~count)
+		@next(&addr(~count))
 	), 0
-	@write(&~count, %0)
-	%ptr = @identity(&~count)
+	@write(&addr(~count), %0)
+	%ptr = @identity(&addr(~count))
 	%delta = @subtract(
 		@next ; Ignore the misleading opening parenthesis (
 			(%ptr),

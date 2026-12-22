@@ -24,11 +24,11 @@ define internal i1 @inspect.position(&ref %Buffer ~out, &ref %Sources ~files, %S
 	; Indent children independently of their physical source indentation.
 	&if %nested {
 		; Keep the path and both coordinates together for editor navigation.
-		&try @buffer.append(&~out, &s"  ")
+		&try @buffer.append(~out, &s"  ")
 	}
 	; Share the one-based byte coordinates used by diagnostics.
-	&try @text.position(&~out, &~files, ~site/file, @span.location(&~files, ~site))
-	&ret @buffer.append(&~out, &s"  ")
+	&try @text.position(~out, ~files, ~site/file, @span.location(~files, ~site))
+	&ret @buffer.append(~out, &s"  ")
 }
 
 ; Constants and enum members use the same computed values as interface counts.
@@ -36,18 +36,18 @@ define private i1 @inspect.literal(&ref %Buffer ~out, &ref %Sources ~files, &ref
 	&ref ~literal: %Literal = &addr(~item/literal[])
 	; A standalone constant owns exactly one value at the declaration site.
 	&if icmp eq i32 ~item/kind, &Decl::Constant {
-		&ret icmp eq i32 &(@fmt.write2(&~out, &s"&const {} = {}\0A", ~item/name, ~symbols/data[~literal/first]/value)), &Fmt::Ok
+		&ret icmp eq i32 &(@fmt.write2(~out, &s"&const {} = {}\0A", ~item/name, ~symbols/data[~literal/first]/value)), &Fmt::Ok
 	}
 	; Even an empty enum has an owner in the inventory.
-	&try icmp eq i32 &(@fmt.write1(&~out, &s"&enum {}\0A", ~item/name)), &Fmt::Ok
+	&try icmp eq i32 &(@fmt.write1(~out, &s"&enum {}\0A", ~item/name)), &Fmt::Ok
 	~i: i64 = 0
 	; Walk only this owner's contiguous range, including implicit successors.
 	&while icmp ult i64 ~i, ~literal/count {
-		&ref ~member: %Symbol = &~symbols/data[&(add i64 ~literal/first, ~i)]
+		&ref ~member: %Symbol = ~symbols/data[&(add i64 ~literal/first, ~i)]
 		; Members on the same line still have distinct columns.
-		&try @inspect.position(&~out, &~files, ~member/name_span, true)
+		&try @inspect.position(~out, ~files, ~member/name_span, true)
 		; Print the qualified key so individual rows remain unambiguous.
-		&try icmp eq i32 &(@fmt.write2(&~out, &s"{} = {}\0A", ~member/key, ~member/value)), &Fmt::Ok
+		&try icmp eq i32 &(@fmt.write2(~out, &s"{} = {}\0A", ~member/key, ~member/value)), &Fmt::Ok
 		~i = add i64 ~i, 1
 	}
 	&ret true
@@ -60,18 +60,18 @@ define private i1 @inspect.generics(&ref %Buffer ~out, &ref %Sources ~files, ptr
 	~i: i64 = 0
 	; Source order gives the correspondence used for interface matching.
 	&while icmp ult i64 ~i, ~scope[]/len {
-		&ref ~param: %Generic = &~scope[]/data[~i]
+		&ref ~param: %Generic = ~scope[]/data[~i]
 		; Point at the name rather than the whole directive.
-		&try @inspect.position(&~out, &~files, ~param/span, true)
+		&try @inspect.position(~out, ~files, ~param/span, true)
 		; Keep the original spelling even on a renamed definition.
-		&try icmp eq i32 &(@fmt.write1(&~out, &s"generic {}\0A", ~param/name)), &Fmt::Ok
+		&try icmp eq i32 &(@fmt.write1(~out, &s"generic {}\0A", ~param/name)), &Fmt::Ok
 		~bound: ptr(%Bound) = ~param/bounds
 		; Print each ordered constraint at its own source site.
 		&while icmp ne ptr ~bound, null {
 			; A renamed parameter need not share its bounds' location.
-			&try @inspect.position(&~out, &~files, ~bound[]/site, true)
+			&try @inspect.position(~out, ~files, ~bound[]/site, true)
 			; Distinguish a table argument from a layout parameter.
-			&try icmp eq i32 &(@fmt.write1(&~out, &s"constraint {}\0A", ~bound[]/name)), &Fmt::Ok
+			&try icmp eq i32 &(@fmt.write1(~out, &s"constraint {}\0A", ~bound[]/name)), &Fmt::Ok
 			~bound = ~bound[]/next
 		}
 		~i = add i64 ~i, 1
@@ -85,26 +85,26 @@ define private i1 @inspect.type(&ref %Buffer ~out, &ref %Sources ~files, &ref %D
 	; Keep both the authored alias name and its target before expansion.
 	&if icmp ne ptr ~def/target, null {
 		; The target may be another alias or a nested application.
-		&try icmp eq i32 &(@fmt.write2(&~out, &s"&alias {} = {}\0A", ~item/name, @span.bytes(&~files, ~def/target[]/span))), &Fmt::Ok
-		&ret @inspect.generics(&~out, &~files, ~def/generics)
+		&try icmp eq i32 &(@fmt.write2(~out, &s"&alias {} = {}\0A", ~item/name, @span.bytes(~files, ~def/target[]/span))), &Fmt::Ok
+		&ret @inspect.generics(~out, ~files, ~def/generics)
 	}
 	; Native layouts have no managed field table.
 	&if ~def/native {
-		&ret icmp eq i32 &(@fmt.write1(&~out, &s"{}\0A", @span.bytes(&~files, ~item/header))), &Fmt::Ok
+		&ret icmp eq i32 &(@fmt.write1(~out, &s"{}\0A", @span.bytes(~files, ~item/header))), &Fmt::Ok
 	}
 	; Show the original sigil and quoting even when the lookup key differs.
-	&try icmp eq i32 &(@fmt.write1(&~out, &s"&type {}\0A", ~item/name)), &Fmt::Ok
+	&try icmp eq i32 &(@fmt.write1(~out, &s"&type {}\0A", ~item/name)), &Fmt::Ok
 	; List any type variables before their uses.
-	&try @inspect.generics(&~out, &~files, ~def/generics)
+	&try @inspect.generics(~out, ~files, ~def/generics)
 	~i: i64 = 0
 	; Field ordinals follow source order, independent of uses or layout.
 	&while icmp ult i64 ~i, ~def/count {
-		&ref ~field: %Field = &~def/fields[~i]
+		&ref ~field: %Field = ~def/fields[~i]
 		; Point at the field name rather than the enclosing type.
-		&try @inspect.position(&~out, &~files, ~field/name_span, true)
-		%typ = @span.bytes(&~files, ~field/typ/span)
+		&try @inspect.position(~out, ~files, ~field/name_span, true)
+		%typ = @span.bytes(~files, ~field/typ/span)
 		; Source types preserve symbolic counts and nested pointer annotations.
-		&try icmp eq i32 &(@fmt.write2(&~out, &s"field {}: {}\0A", ~field/name, %typ)), &Fmt::Ok
+		&try icmp eq i32 &(@fmt.write2(~out, &s"field {}: {}\0A", ~field/name, %typ)), &Fmt::Ok
 		~i = add i64 ~i, 1
 	}
 	&ret true
@@ -113,14 +113,14 @@ define private i1 @inspect.type(&ref %Buffer ~out, &ref %Sources ~files, &ref %D
 ; Show half-open scope offsets alongside the declaration's source location.
 define private i1 @inspect.scope(&ref %Buffer ~out, %Span %scope) {
 	; Scope offsets use the same byte coordinates as the JSON report.
-	&try @buffer.append(&~out, &s"  scope [")
+	&try @buffer.append(~out, &s"  scope [")
 	; Include the first byte inside the body.
-	&try @buffer.append_decimal(&~out, %scope/start)
+	&try @buffer.append_decimal(~out, %scope/start)
 	; Separate both endpoints explicitly.
-	&try @buffer.append(&~out, &s", ")
+	&try @buffer.append(~out, &s", ")
 	; Exclude the closing delimiter.
-	&try @buffer.append_decimal(&~out, %scope/end)
-	&ret @buffer.append_byte(&~out, ')')
+	&try @buffer.append_decimal(~out, %scope/end)
+	&ret @buffer.append_byte(~out, ')')
 }
 
 ; Show only bindings whose source types were available during expansion.
@@ -128,18 +128,18 @@ define private i1 @inspect.locals(&ref %Buffer ~out, &ref %Sources ~files, ptr(%
 	; Never look a name up again after its lexical scope closed.
 	&while icmp ne ptr ~row, null {
 		; Each repeated name has an independent navigation site.
-		&try @inspect.position(&~out, &~files, ~row[]/site, true)
+		&try @inspect.position(~out, ~files, ~row[]/site, true)
 		; Include the object type before the optional inference marker.
-		&try icmp eq i32 &(@fmt.write3(&~out, &s"local {} {}: {}", ~row[]/mode, @span.bytes(&~files, ~row[]/site), ~row[]/typ)), &Fmt::Ok
+		&try icmp eq i32 &(@fmt.write3(~out, &s"local {} {}: {}", ~row[]/mode, @span.bytes(~files, ~row[]/site), ~row[]/typ)), &Fmt::Ok
 		; Only implicit declarations receive the marker.
 		&if ~row[]/inferred {
 			; Preserve the distinction from a written assertion.
-			&try @buffer.append(&~out, &s" (inferred)")
+			&try @buffer.append(~out, &s" (inferred)")
 		}
 		; The enclosing body can start after a condition binding.
-		&try @inspect.scope(&~out, ~row[]/scope)
+		&try @inspect.scope(~out, ~row[]/scope)
 		; Each binding occupies a separate line.
-		&try @buffer.append_byte(&~out, '\0A')
+		&try @buffer.append_byte(~out, '\0A')
 		~row = ~row[]/next
 	}
 	&ret true
@@ -151,46 +151,46 @@ define private i1 @inspect.function(&ref %Buffer ~out, &ref %Sources ~files, &re
 	~status: %Str = &s"declare"
 	; Definition status is independent of the effective linkage.
 	&if ~fn/definition { ~status = &s"define" }
-	%result = @span.bytes(&~files, ~fn/return_span)
+	%result = @span.bytes(~files, ~fn/return_span)
 	; Report the source result even when a call would emit only ptr.
-	&try icmp eq i32 &(@fmt.write4(&~out, &s"{} {} {} -> {}\0A", ~status, ~fn/linkage, ~item/name, %result)), &Fmt::Ok
+	&try icmp eq i32 &(@fmt.write4(~out, &s"{} {} {} -> {}\0A", ~status, ~fn/linkage, ~item/name, %result)), &Fmt::Ok
 	; Report role membership only for explicitly marked callables.
 	&if icmp ne i64 ~fn/destroy/end, 0 {
 		; Preserve the marker's own physical source location.
-		&try @inspect.position(&~out, &~files, ~fn/destroy, true)
+		&try @inspect.position(~out, ~files, ~fn/destroy, true)
 		; A conventional method name alone does not grant this role.
-		&try @buffer.append(&~out, &s"builtin destroy\0A")
+		&try @buffer.append(~out, &s"builtin destroy\0A")
 	}
 	; List any type variables before their uses.
-	&try @inspect.generics(&~out, &~files, ~fn/generics)
+	&try @inspect.generics(~out, ~files, ~fn/generics)
 	~i: i64 = 0
 	; Fixed parameters precede any variadic tail.
 	&while icmp ult i64 ~i, ~fn/count {
-		&ref ~arg: %Parameter = &~fn/args[~i]
+		&ref ~arg: %Parameter = ~fn/args[~i]
 		; The entire parameter has a location even for an anonymous declaration.
-		&try @inspect.position(&~out, &~files, ~arg/span, true)
-		%typ = @span.bytes(&~files, ~arg/typ/span)
+		&try @inspect.position(~out, ~files, ~arg/span, true)
+		%typ = @span.bytes(~files, ~arg/typ/span)
 		; Keep mode and type explicit when no binding name follows.
-		&try icmp eq i32 &(@fmt.write2(&~out, &s"param {} {}", @parameter.mode(~arg/mode), %typ)), &Fmt::Ok
+		&try icmp eq i32 &(@fmt.write2(~out, &s"param {} {}", @parameter.mode(~arg/mode), %typ)), &Fmt::Ok
 		; An unnamed parameter must not acquire an invented local.
 		&if icmp ne i64 ~arg/name/len, 0 {
 			; The original name already includes its binding sigil.
-			&try icmp eq i32 &(@fmt.write1(&~out, &s" {}", ~arg/name)), &Fmt::Ok
+			&try icmp eq i32 &(@fmt.write1(~out, &s" {}", ~arg/name)), &Fmt::Ok
 		}
 		; Only a selected definition supplies a scope for named parameters.
 		&if icmp ne i64 %scope/end, 0 {
 			; Unnamed arguments have no binding.
 			&if icmp ne i64 ~arg/name/len, 0 {
 				; Match the JSON scope for this parameter.
-				&try @inspect.scope(&~out, %scope)
+				&try @inspect.scope(~out, %scope)
 			}
 		}
 		; End the row before starting another source location.
-		&try @buffer.append_byte(&~out, '\0A')
+		&try @buffer.append_byte(~out, '\0A')
 		~i = add i64 ~i, 1
 	}
 	; The ellipsis is not a fixed parameter with its own type.
-	&if ~fn/variadic { &ret @buffer.append(&~out, &s"  ...\0A") }
+	&if ~fn/variadic { &ret @buffer.append(~out, &s"  ...\0A") }
 	&ret true
 }
 
@@ -198,38 +198,38 @@ define private i1 @inspect.function(&ref %Buffer ~out, &ref %Sources ~files, &re
 define private i1 @inspect.operations(&ref %Buffer ~out, &ref %Sources ~files, &ref %Module ~module, %Str %kind, ptr(%InspectOperation) ~row) {
 	; Each signature belongs to one list and never opens a nested body.
 	&while icmp ne ptr ~row, null {
-		&ref ~target: %Decl = @candidate.origin(&~module, ~row[]/candidate)
+		&ref ~target: %Decl = @candidate.origin(~module, ~row[]/candidate)
 		; Retain the operation suffix independently of the physical name.
-		&try icmp eq i32 &(@fmt.write2(&~out, &s"  {} {} -> ", %kind, ~row[]/suffix)), &Fmt::Ok
+		&try icmp eq i32 &(@fmt.write2(~out, &s"  {} {} -> ", %kind, ~row[]/suffix)), &Fmt::Ok
 		; Point at the provider's original spelling.
-		&try @inspect.position(&~out, &~files, ~target/name_span, false)
+		&try @inspect.position(~out, ~files, ~target/name_span, false)
 		; Parameters have no enclosing body in a type report.
-		&try @inspect.function(&~out, &~files, &~target, zeroinitializer)
+		&try @inspect.function(~out, ~files, ~target, zeroinitializer)
 		%status = select i1 ~row[]/eligible, %Str &s"eligible", %Str &s"ineligible"
 		; Explain which lookup path would select or exclude this occurrence.
-		&try icmp eq i32 &(@fmt.write2(&~out, &s"    {} {}\0A", %status, ~row[]/reason)), &Fmt::Ok
+		&try icmp eq i32 &(@fmt.write2(~out, &s"    {} {}\0A", %status, ~row[]/reason)), &Fmt::Ok
 		; Project only when the receiver supplies actual arguments.
 		&if icmp ne ptr ~row[]/types, null {
 			; Keep original modes and linkage on the authored signature.
-			&try @buffer.append(&~out, &s"    specialized (")
+			&try @buffer.append(~out, &s"    specialized (")
 			~i: i64 = 1
 			; The result precedes the parameters in storage.
 			&while icmp ule i64 ~i, ~target/function[]/count {
 				; Separate consecutive parameters.
 				&if icmp ne i64 ~i, 1 {
 					; No trailing comma follows the last operand.
-					&try @buffer.append(&~out, &s", ")
+					&try @buffer.append(~out, &s", ")
 				}
 				; Format the same canonical shapes used by JSON.
-				&try @type.describe(&~out, &~files, ~row[]/types[~i][], true)
+				&try @type.describe(~out, ~files, ~row[]/types[~i][], true)
 				~i = add i64 ~i, 1
 			}
 			; Keep the result outside the parameter group.
-			&try @buffer.append(&~out, &s") -> ")
+			&try @buffer.append(~out, &s") -> ")
 			; Unbound return variables keep their source names.
-			&try @type.describe(&~out, &~files, ~row[]/types[0][], true)
+			&try @type.describe(~out, ~files, ~row[]/types[0][], true)
 			; Finish this projection before the next provider location.
-			&try @buffer.append_byte(&~out, '\0A')
+			&try @buffer.append_byte(~out, '\0A')
 		}
 		~row = ~row[]/next
 	}
@@ -242,68 +242,68 @@ define private i1 @inspect.cleanup(&ref %Buffer ~out, &ref %Sources ~files, &ref
 	; Each lexical registration has exactly one local ID.
 	&while icmp ne ptr ~action, null {
 		; Link to the directive, parameter or acquisition.
-		&try @inspect.position(&~out, &~files, ~action[]/site, true)
+		&try @inspect.position(~out, ~files, ~action[]/site, true)
 		; Exits refer to this ID instead of repeating signatures.
-		&try @buffer.append(&~out, &s"cleanup #")
+		&try @buffer.append(~out, &s"cleanup #")
 		; IDs are one-based within the function.
-		&try @buffer.append_decimal(&~out, ~action[]/id)
+		&try @buffer.append_decimal(~out, ~action[]/id)
 		; Label ordinary defers separately from automatic owners.
-		&try icmp eq i32 &(@fmt.write2(&~out, &s" {} {}", ~action[]/kind, ~action[]/target)), &Fmt::Ok
+		&try icmp eq i32 &(@fmt.write2(~out, &s" {} {}", ~action[]/kind, ~action[]/target)), &Fmt::Ok
 		; Label the authored filter once on the registration.
 		&if icmp ne i64 ~action[]/filter/len, 0 {
 			; Owner lifetime guards remain separate from outcome selection.
-			&try icmp eq i32 &(@fmt.write1(&~out, &s" filter {}", ~action[]/filter)), &Fmt::Ok
+			&try icmp eq i32 &(@fmt.write1(~out, &s" filter {}", ~action[]/filter)), &Fmt::Ok
 		}
 		; Generic destruction goes through an existing method slot.
 		&if icmp ne i64 ~action[]/slot, -1 {
 			; The target identifies the trait itself.
-			&try @buffer.append(&~out, &s" slot ")
+			&try @buffer.append(~out, &s" slot ")
 			; Slots follow declaration order.
-			&try @buffer.append_decimal(&~out, ~action[]/slot)
+			&try @buffer.append_decimal(~out, ~action[]/slot)
 		}
 		; Owner sites test the same flag across all exits.
 		&if icmp ne i64 ~action[]/flag/len, 0 {
 			; The guard remains even after a known transfer.
-			&try icmp eq i32 &(@fmt.write1(&~out, &s" if live {}", ~action[]/flag)), &Fmt::Ok
+			&try icmp eq i32 &(@fmt.write1(~out, &s" if live {}", ~action[]/flag)), &Fmt::Ok
 		}
 		; Show the lexical body independently of the exit site.
-		&try @inspect.scope(&~out, ~action[]/scope)
+		&try @inspect.scope(~out, ~action[]/scope)
 		; Finish the action before any replay rows.
-		&try @buffer.append_byte(&~out, '\0A')
+		&try @buffer.append_byte(~out, '\0A')
 		~action = ~action[]/next
 	}
 	~event: ptr(%InspectEvent) = ~log/events
 	; These static events need not occur on the same path.
 	&while icmp ne ptr ~event, null {
 		; Preserve original byte locations even for nested failures.
-		&try @inspect.position(&~out, &~files, ~event[]/site, true)
+		&try @inspect.position(~out, ~files, ~event[]/site, true)
 		; The event kind distinguishes conditional acceptance from reservation.
-		&try icmp eq i32 &(@fmt.write1(&~out, &s"static {}", ~event[]/kind)), &Fmt::Ok
+		&try icmp eq i32 &(@fmt.write1(~out, &s"static {}", ~event[]/kind)), &Fmt::Ok
 		; A shared source range can have mutually exclusive exit sequences.
 		&if icmp ne i64 ~event[]/outcome/len, 0 {
 			; Print even a selected path that has no matching actions.
-			&try icmp eq i32 &(@fmt.write1(&~out, &s" outcome {}", ~event[]/outcome)), &Fmt::Ok
+			&try icmp eq i32 &(@fmt.write1(~out, &s" outcome {}", ~event[]/outcome)), &Fmt::Ok
 		}
 		; Owner transitions reference a single registration.
 		&if icmp ne i64 ~event[]/id, 0 {
 			; Reuse the same action notation on transitions and exits.
-			&try @buffer.append(&~out, &s" #")
+			&try @buffer.append(~out, &s" #")
 			; A transfer does not remove the guarded site.
-			&try @buffer.append_decimal(&~out, ~event[]/id)
+			&try @buffer.append_decimal(~out, ~event[]/id)
 		}
 		~step: ptr(%InspectStep) = ~event[]/steps
 		; Show the exact emitted suffix and its static state.
 		&while icmp ne ptr ~step, null {
 			; A guarded site can skip destruction at runtime.
-			&try @buffer.append(&~out, &s" -> #")
+			&try @buffer.append(~out, &s" -> #")
 			; Direct defers share their original call record.
-			&try @buffer.append_decimal(&~out, ~step[]/id)
+			&try @buffer.append_decimal(~out, ~step[]/id)
 			; A mixed ownership join retains both possibilities.
-			&try icmp eq i32 &(@fmt.write1(&~out, &s" {}", ~step[]/state)), &Fmt::Ok
+			&try icmp eq i32 &(@fmt.write1(~out, &s" {}", ~step[]/state)), &Fmt::Ok
 			~step = ~step[]/next
 		}
 		; Keep each source event on a separate line.
-		&try @buffer.append_byte(&~out, '\0A')
+		&try @buffer.append_byte(~out, '\0A')
 		~event = ~event[]/next
 	}
 	&ret true
@@ -315,32 +315,32 @@ define private i1 @inspect.calls(&ref %Buffer ~out, &ref %Sources ~files, &ref %
 	; Order follows source offsets even when arguments were resolved first.
 	&while icmp ne ptr ~row, null {
 		; Retain the operation site separately from its target declaration.
-		&try @inspect.position(&~out, &~files, ~row[]/site, true)
+		&try @inspect.position(~out, ~files, ~row[]/site, true)
 		; A deferred call may expand on multiple paths.
 		&if ~row[]/deferred {
 			; The registration itself contributes one row.
-			&try @buffer.append(&~out, &s"deferred ")
+			&try @buffer.append(~out, &s"deferred ")
 		}
 		; Include the authored spelling even for unknown or indirect calls.
-		&try icmp eq i32 &(@fmt.write3(&~out, &s"call {} {} {}", ~row[]/kind, ~row[]/use, @span.bytes(&~files, ~row[]/site))), &Fmt::Ok
+		&try icmp eq i32 &(@fmt.write3(~out, &s"call {} {} {}", ~row[]/kind, ~row[]/use, @span.bytes(~files, ~row[]/site))), &Fmt::Ok
 		; Native operands may have no known contract.
 		&if icmp eq i64 ~row[]/candidate, -1 {
 			; Do not infer a target from the name of an SSA operand.
-			&try @buffer.append(&~out, &s" -> unknown\0A")
+			&try @buffer.append(~out, &s" -> unknown\0A")
 		} &else {
 			~target: %Decl
-			@outgoing.interface(&~files, &~module, ~row[], &~target)
+			@outgoing.interface(~files, ~module, ~row[], ~target)
 			; Trait methods are scoped by their declaring contract.
 			&if icmp ne i64 ~row[]/slot, -1 {
 				; The method name alone need not be unique.
-				&try icmp eq i32 &(@fmt.write1(&~out, &s" on {}", ~module/data[~row[]/candidate]/name)), &Fmt::Ok
+				&try icmp eq i32 &(@fmt.write1(~out, &s" on {}", ~module/data[~row[]/candidate]/name)), &Fmt::Ok
 			}
 			; Render the signature without inspecting the callee body.
-			&try @buffer.append(&~out, &s" -> ")
+			&try @buffer.append(~out, &s" -> ")
 			; Navigate to the provider even for a renamed external.
-			&try @inspect.position(&~out, &~files, ~target/name_span, false)
+			&try @inspect.position(~out, ~files, ~target/name_span, false)
 			; A callee has no scope inside the caller.
-			&try @inspect.function(&~out, &~files, &~target, zeroinitializer)
+			&try @inspect.function(~out, ~files, ~target, zeroinitializer)
 		}
 		~row = ~row[]/next
 	}
@@ -353,32 +353,32 @@ define private i1 @inspect.global(&ref %Buffer ~out, &ref %Decl ~item) {
 	; A definition may have the same external linkage as a declaration.
 	&if icmp eq i32 ~global/status, &GlobalStatus::Definition {
 		; Mark a source definition without inspecting its initializer.
-		&try @buffer.append(&~out, &s"define ")
+		&try @buffer.append(~out, &s"define ")
 	} &elif icmp eq i32 ~global/status, &GlobalStatus::Declaration {
 		; Explicit external storage is a declaration.
-		&try @buffer.append(&~out, &s"declare ")
+		&try @buffer.append(~out, &s"declare ")
 	}
 	; Unknown linkage has no default once the prefix is unfamiliar.
 	&if icmp ne i64 ~global/linkage/len, 0 {
 		; Keep the original linkage word before the storage kind.
-		&try icmp eq i32 &(@fmt.write1(&~out, &s"{} ", ~global/linkage)), &Fmt::Ok
+		&try icmp eq i32 &(@fmt.write1(~out, &s"{} ", ~global/linkage)), &Fmt::Ok
 	}
 	; Use native storage keywords so variables and constants stay distinct.
 	&if icmp eq i32 ~global/kind, &GlobalKind::Variable {
 		; Mutable storage uses the global keyword.
-		&try @buffer.append(&~out, &s"global ")
+		&try @buffer.append(~out, &s"global ")
 	} &elif icmp eq i32 ~global/kind, &GlobalKind::Constant {
 		; This is source storage, separate from a compile-time literal.
-		&try @buffer.append(&~out, &s"constant ")
+		&try @buffer.append(~out, &s"constant ")
 	} &elif icmp eq i32 ~global/kind, &GlobalKind::Alias {
 		; The referenced symbol belongs to the omitted initializer.
-		&try @buffer.append(&~out, &s"alias ")
+		&try @buffer.append(~out, &s"alias ")
 	} &elif icmp eq i32 ~global/kind, &GlobalKind::IFunc {
 		; Keep the resolver expression out of the inventory.
-		&try @buffer.append(&~out, &s"ifunc ")
+		&try @buffer.append(~out, &s"ifunc ")
 	}
 	; Every global, even one of unknown form, retains its original spelling.
-	&ret icmp eq i32 &(@fmt.write1(&~out, &s"{}\0A", ~item/name)), &Fmt::Ok
+	&ret icmp eq i32 &(@fmt.write1(~out, &s"{}\0A", ~item/name)), &Fmt::Ok
 }
 
 ; Show both source IDs and the provider path so text rows stand alone.
@@ -386,28 +386,28 @@ define private i1 @inspect.edges(&ref %Buffer ~out, &ref %Sources ~files) {
 	~i: i64 = 0
 	; Preserve repeated sites and back edges without traversing the graph.
 	&while icmp ult i64 ~i, ~files/edges/len {
-		&ref ~edge: %SourceEdge = &~files/edges/data[~i]
+		&ref ~edge: %SourceEdge = ~files/edges/data[~i]
 		%target = zext i32 ~edge/target to i64
 		; Navigate to the start of the entire directive, including its guard.
-		&try @inspect.position(&~out, &~files, ~edge/site, false)
+		&try @inspect.position(~out, ~files, ~edge/site, false)
 		; Label the physical request independently of catalogue usage.
-		&try icmp eq i32 &(@fmt.write1(&~out, &s"edge {} source ", @inspect.edge_kind(~edge/kind))), &Fmt::Ok
+		&try icmp eq i32 &(@fmt.write1(~out, &s"edge {} source ", @inspect.edge_kind(~edge/kind))), &Fmt::Ok
 		; The requester owns the following byte range.
-		&try @buffer.append_decimal(&~out, &(zext i32 ~edge/site/file to i64))
+		&try @buffer.append_decimal(~out, &(zext i32 ~edge/site/file to i64))
 		; Use the same provider ID as the machine inventory.
-		&try @buffer.append(&~out, &s" provider ")
+		&try @buffer.append(~out, &s" provider ")
 		; Repeated requests can share this ID.
-		&try @buffer.append_decimal(&~out, %target)
+		&try @buffer.append_decimal(~out, %target)
 		; Display a half-open interval in original bytes.
-		&try @buffer.append(&~out, &s" range [")
+		&try @buffer.append(~out, &s" range [")
 		; Include the first directive byte.
-		&try @buffer.append_decimal(&~out, ~edge/site/start)
+		&try @buffer.append_decimal(~out, ~edge/site/start)
 		; Separate the two offsets.
-		&try @buffer.append(&~out, &s", ")
+		&try @buffer.append(~out, &s", ")
 		; Exclude trailing trivia.
-		&try @buffer.append_decimal(&~out, ~edge/site/end)
+		&try @buffer.append_decimal(~out, ~edge/site/end)
 		; Resolve the target from the existing inventory.
-		&try icmp eq i32 &(@fmt.write1(&~out, &s")  {}\0A", ~files/data[%target]/path)), &Fmt::Ok
+		&try icmp eq i32 &(@fmt.write1(~out, &s")  {}\0A", ~files/data[%target]/path)), &Fmt::Ok
 		~i = add i64 ~i, 1
 	}
 	&ret true
@@ -419,72 +419,72 @@ define internal i1 @inspect.row(&ref %Buffer ~out, &ref %Sources ~files, &ref %M
 	&if and i1 ~module/focus/symbol_only, &(icmp eq i32 ~item/kind, &Decl::Enum) {
 		; An owner query still requests the full member list.
 		&if icmp ne i64 ~module/focus/member, -1 {
-			&ref ~member: %Symbol = &~module/symbols/data[~module/focus/member]
+			&ref ~member: %Symbol = ~module/symbols/data[~module/focus/member]
 			; The selected row has no enclosing enum heading.
-			&try @inspect.position(&~out, &~files, ~member/name_span, false)
-			&ret icmp eq i32 &(@fmt.write3(&~out, &s"&{}::{} = {}\0A", ~item/name, ~member/name, ~member/value)), &Fmt::Ok
+			&try @inspect.position(~out, ~files, ~member/name_span, false)
+			&ret icmp eq i32 &(@fmt.write3(~out, &s"&{}::{} = {}\0A", ~item/name, ~member/name, ~member/value)), &Fmt::Ok
 		}
 	}
 	; Use the declaration name as the navigation target.
-	&try @inspect.position(&~out, &~files, ~item/name_span, false)
+	&try @inspect.position(~out, ~files, ~item/name_span, false)
 	; Reproduce explicit visibility while keeping default public rows concise.
 	&if icmp ne i64 ~item/managed_linkage/len, 0 {
 		; Public visibility has no source keyword.
 		&if !@str.equal(~item/managed_linkage, &s"public") {
 			; Keep the modifier adjacent to the managed declaration.
-			&try icmp eq i32 &(@fmt.write1(&~out, &s"{} ", ~item/managed_linkage)), &Fmt::Ok
+			&try icmp eq i32 &(@fmt.write1(~out, &s"{} ", ~item/managed_linkage)), &Fmt::Ok
 		}
 	}
 	; Display each trait separately from the concrete function inventory.
 	&if icmp ne ptr ~item/trait, null {
 		; Include the name before listing its ordered slots.
-		&try icmp eq i32 &(@fmt.write1(&~out, &s"&trait {}\0A", ~item/name)), &Fmt::Ok
+		&try icmp eq i32 &(@fmt.write1(~out, &s"&trait {}\0A", ~item/name)), &Fmt::Ok
 		~slot: i64 = 0
 		; Preserve source signatures including any role marker.
 		&while icmp ult i64 ~slot, ~item/trait[]/len {
-			&ref ~method: %Method = &~item/trait[]/methods[~slot]
+			&ref ~method: %Method = ~item/trait[]/methods[~slot]
 			; Use the method name for navigation.
-			&try @inspect.position(&~out, &~files, ~method/site, true)
+			&try @inspect.position(~out, ~files, ~method/site, true)
 			; Render the authored method without an ABI context.
-			&try icmp eq i32 &(@fmt.write1(&~out, &s"{}\0A", @span.bytes(&~files, ~method/full))), &Fmt::Ok
+			&try icmp eq i32 &(@fmt.write1(~out, &s"{}\0A", @span.bytes(~files, ~method/full))), &Fmt::Ok
 			~slot = add i64 ~slot, 1
 		}
 	} &elif icmp eq i32 ~item/kind, &Decl::Function {
 		; Finish all parameter rows before continuing to another declaration.
-		&try @inspect.function(&~out, &~files, &~item, ~module/focus/body)
+		&try @inspect.function(~out, ~files, ~item, ~module/focus/body)
 		; A definition report lists captured locals after the signature.
 		&if and i1 ~module/focus/symbol_only, ~item/function[]/definition {
 			; A raw body can leave this list empty.
-			&try @inspect.locals(&~out, &~files, ~module/focus/first)
+			&try @inspect.locals(~out, ~files, ~module/focus/first)
 			; Inline only the selected definition's outgoing interfaces.
-			&try @inspect.calls(&~out, &~files, &~module)
+			&try @inspect.calls(~out, ~files, ~module)
 			; Only the selected worker owns these static cleanup facts.
-			&try @inspect.cleanup(&~out, &~files, &~module/focus/cleanup)
+			&try @inspect.cleanup(~out, ~files, ~module/focus/cleanup)
 		}
 	} &elif icmp eq i32 ~item/kind, &Decl::Type {
 		; Managed and native types have different field availability.
-		&try @inspect.type(&~out, &~files, &~item)
+		&try @inspect.type(~out, ~files, ~item)
 	} &elif icmp eq i32 ~item/kind, &Decl::Global {
 		; Source globals have no generated backing records.
-		&try @inspect.global(&~out, &~item)
+		&try @inspect.global(~out, ~item)
 	} &elif or i1 &(icmp eq i32 ~item/kind, &Decl::Constant), &(icmp eq i32 ~item/kind, &Decl::Enum) {
 		; Both literal kinds own contiguous symbol ranges.
-		&try @inspect.literal(&~out, &~files, &~module/symbols, &~item)
+		&try @inspect.literal(~out, ~files, ~module/symbols, ~item)
 	}
 	; Focused type reports share their canonical namespace with aliases.
 	&if and i1 ~module/focus/symbol_only, &(icmp ne ptr ~item/type_def, null) {
 		; Layouts have no written alias target.
 		&if icmp ne ptr ~item/type_def[]/target, null {
 			; Keep canonical arguments even when the ABI uses opaque pointers.
-			&try @buffer.append(&~out, &s"  canonical ")
+			&try @buffer.append(~out, &s"  canonical ")
 			; Render the same resolved shape as JSON.
-			&try @type.describe(&~out, &~files, ~item/type_def[]/target[], true)
+			&try @type.describe(~out, ~files, ~item/type_def[]/target[], true)
 			; Finish the alias before the associated declarations.
-			&try @buffer.append_byte(&~out, '\0A')
+			&try @buffer.append_byte(~out, '\0A')
 		}
 		; Receiver operations precede prefix-only functions.
-		&try @inspect.operations(&~out, &~files, &~module, &s"operation", ~module/focus/operations)
-		&ret @inspect.operations(&~out, &~files, &~module, &s"helper", ~module/focus/helpers)
+		&try @inspect.operations(~out, ~files, ~module, &s"operation", ~module/focus/operations)
+		&ret @inspect.operations(~out, ~files, ~module, &s"helper", ~module/focus/helpers)
 	}
 	&ret true
 }
@@ -492,16 +492,16 @@ define internal i1 @inspect.row(&ref %Buffer ~out, &ref %Sources ~files, &ref %M
 ; Traverse the authoritative declaration order once, skipping raw entries.
 define internal i1 @inspect.text(&ref %Buffer ~out, &ref %Sources ~files, &ref %Module ~module) {
 	; Keep physical edges separate from interleaved declarations.
-	&try @inspect.edges(&~out, &~files)
+	&try @inspect.edges(~out, ~files)
 	~i: i64 = 0
 	; Include expansion has already interleaved declarations from all files.
 	&while icmp ult i64 ~i, ~module/len {
-		&ref ~item: %Decl = &~module/data[~i]
+		&ref ~item: %Decl = ~module/data[~i]
 		~i = add i64 ~i, 1
 		; Only declarations with an interface have an inventory row.
 		&if and i1 &(icmp eq i32 ~item/kind, &Decl::Raw), &(icmp eq ptr ~item/trait, null) { &continue }
 		; Each declaration owns its nested interface rows.
-		&try @inspect.row(&~out, &~files, &~module, &~item)
+		&try @inspect.row(~out, ~files, ~module, ~item)
 	}
 	&ret true
 }
@@ -512,51 +512,51 @@ define internal i1 @inspect.imports(&ref %Buffer ~out, &ref %Context ~ctx) {
 	; A registration remains visible even if no qualified name selected it.
 	&while icmp ne ptr ~row, null {
 		; Each directive carries its physical requester and original provider spelling.
-		&try @inspect.position(&~out, &~ctx/sources, ~row[]/site, false)
+		&try @inspect.position(~out, ~ctx/sources, ~row[]/site, false)
 		; Reuse the literal directive so quoted paths and header keys stay distinct.
-		&try @buffer.append(&~out, @span.bytes(&~ctx/sources, ~row[]/site))
+		&try @buffer.append(~out, @span.bytes(~ctx/sources, ~row[]/site))
 		; Summarize the available namespace without printing unused declarations.
-		&try @buffer.append(&~out, &s"  available ")
+		&try @buffer.append(~out, &s"  available ")
 		; Each catalogue declaration has a unique effective export.
-		&try @buffer.append_decimal(&~out, ~row[]/provider[]/module/len)
+		&try @buffer.append_decimal(~out, ~row[]/provider[]/module/len)
 		~item: ptr(%Selection)
 		; Only first uses contribute rows.
-		&try @inspect.selections(&~ctx, ~row[], &~item)
+		&try @inspect.selections(~ctx, ~row[], ~item)
 		; Explicit lists already show the requested names, including an empty list.
 		&if and i1 &(icmp eq ptr ~item, null), &(icmp ne i64 ~row[]/namespace/len, 0) {
 			; Keep the unused marker on its owning directive.
-			&try @buffer.append(&~out, &s"  unused")
+			&try @buffer.append(~out, &s"  unused")
 		}
 		; End the directive before its selected names.
-		&try @buffer.append_byte(&~out, '\0A')
+		&try @buffer.append_byte(~out, '\0A')
 		; Show each exposed name once, with its exact physical origin.
 		&while icmp ne ptr ~item, null {
 			; The first use may precede the import or be an address operand.
-			&try @inspect.position(&~out, &~ctx/sources, ~item[]/site, true)
+			&try @inspect.position(~out, ~ctx/sources, ~item[]/site, true)
 			; Show the authored physical spelling even when an explicit prototype wins.
 			%global = icmp eq i8 ~item[]/physical/data[0], '@'
 			%pattern = select i1 %global, %Str &s"used {}::@{} -> {}  ", %Str &s"used {}::{} -> {}  "
 			; Type and literal names already carry their sigil.
-			&try icmp eq i32 &(@fmt.write3(&~out, %pattern, ~row[]/namespace, ~item[]/name, ~item[]/physical)), &Fmt::Ok
+			&try icmp eq i32 &(@fmt.write3(~out, %pattern, ~row[]/namespace, ~item[]/name, ~item[]/physical)), &Fmt::Ok
 			; Navigate to the nested declaration rather than the catalogue root.
-			&try @text.position(&~out, &~ctx/sources, ~item[]/origin/file, @span.location(&~ctx/sources, ~item[]/origin))
+			&try @text.position(~out, ~ctx/sources, ~item[]/origin/file, @span.location(~ctx/sources, ~item[]/origin))
 			; Unchanged defaults have no separate directive to navigate to.
 			&if ~item[]/renamed {
 				; Locate the explicitly exposed name within the mapping.
-				&try @buffer.append(&~out, &s"  export ")
+				&try @buffer.append(~out, &s"  export ")
 				; A mapping can live outside the declaration fragment.
-				&try @text.position(&~out, &~ctx/sources, ~item[]/exposed/file, @span.location(&~ctx/sources, ~item[]/exposed))
+				&try @text.position(~out, ~ctx/sources, ~item[]/exposed/file, @span.location(~ctx/sources, ~item[]/exposed))
 			}
 			%other = icmp ne i32 ~item[]/target/file, ~item[]/origin/file
 			; A reused ordinary declaration or equivalent provider may win selection.
 			&if or i1 %other, &(icmp ne i64 ~item[]/target/start, ~item[]/origin/start) {
 				; Link to the actual emitted interface when it differs from this origin.
-				&try @buffer.append(&~out, &s"  target ")
+				&try @buffer.append(~out, &s"  target ")
 				; Keep the destination navigable even for a differently quoted spelling.
-				&try @text.position(&~out, &~ctx/sources, ~item[]/target/file, @span.location(&~ctx/sources, ~item[]/target))
+				&try @text.position(~out, ~ctx/sources, ~item[]/target/file, @span.location(~ctx/sources, ~item[]/target))
 			}
 			; Keep subsequent selections on their own navigable lines.
-			&try @buffer.append_byte(&~out, '\0A')
+			&try @buffer.append_byte(~out, '\0A')
 			~item = ~item[]/next
 		}
 		~row = ~row[]/next

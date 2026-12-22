@@ -16,7 +16,7 @@ define internal i1 @array.append(&ref %Array(T) ~items, &ref T ~source) {
 
 ; Exercise the call syntax of this stage on the same live binding records.
 define private i1 @pilot.push(&ref %Pilot.Bindings ~items, &ref %Binding ~source) {
-	&ret ~items.append(&~source)
+	&ret ~items.append(&addr(~source))
 }
 
 ; Supply this variant's operations to the shared checks.

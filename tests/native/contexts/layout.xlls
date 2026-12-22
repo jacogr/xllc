@@ -25,15 +25,15 @@ define void @use(&ref T ~t) {
 
 ; A separate caller needs the same immutable record as main.
 define void @other(&ref %List(i32) ~l) {
-	@use(&~l)
+	@use(&addr(~l))
 	&ret
 }
 
 ; Compare two indirect calls with direct generic role dispatch.
 define i32 @main() {
 	~l: %List(i32) = zeroinitializer
-	@other(&~l)
-	@use(&~l)
+	@other(&addr(~l))
+	@use(&addr(~l))
 	~l.destroy()
 	; Each call must use the four-byte element layout.
 	&if icmp ne i64 ~l/n, 12 { &ret 1 }

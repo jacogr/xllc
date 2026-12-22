@@ -11,7 +11,7 @@ define internal i1 @arena.create(&ref %Arena ~arena, &ref ptr(T) ~out) {
 	&try icmp ne i64 &sizeof(T), 0
 	; Blocks and cursors guarantee at most eight-byte alignment.
 	&try icmp ule i64 &alignof(T), 8
-	%slot = @arena.alloc(&~arena, 1, &sizeof(T))
+	%slot = @arena.alloc(&addr(~arena), 1, &sizeof(T))
 	; A failed allocation must leave the caller's prior output intact.
 	&try icmp ne ptr %slot, null
 	~out = %slot
@@ -25,8 +25,8 @@ define internal i1 @array.reserve_typed(&ref ptr(T) ~data, &ref i64 ~cap, i64 %l
 	&try icmp ule i64 &alignof(T), 8
 	~bytes: i64
 	; Reject zero stride and impossible capacity even on the raw reuse path.
-	&try @array.bytes(~cap, &sizeof(T), &~bytes)
+	&try @array.bytes(~cap, &sizeof(T), &addr(~bytes))
 	; Only the raw allocator needs an opaque view of the typed pointer slot.
 	&ref ~raw: ptr = ptr(ptr) &addr(~data)
-	&ret @array.reserve(&~raw, &~cap, %len, %extra, &sizeof(T))
+	&ret @array.reserve(&addr(~raw), &addr(~cap), %len, %extra, &sizeof(T))
 }

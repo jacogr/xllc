@@ -29,7 +29,7 @@ define internal i1 @snapshot(&ref i1 ~flag) {
 	&defer(success) @mark(@late(~digit))
 	&defer @mark(3)
 	&defer(failure) @mark(@late(4))
-	&defer @flip(&~flag)
+	&defer @flip(&addr(~flag))
 	~digit = 2
 	&ret ~flag
 }
@@ -94,9 +94,9 @@ define internal i1 @literal(i1 %yes) {
 define i32 @main() {
 	~flag: i1 = true
 	; The first cleanup changes true to false.
-	&if !@snapshot(&~flag) { &ret 1 }
+	&if !@snapshot(&addr(~flag)) { &ret 1 }
 	; The second cleanup restores true after capturing false.
-	&if @snapshot(&~flag) { &ret 2 }
+	&if @snapshot(&addr(~flag)) { &ret 2 }
 	; Observe the final mutation independently of the returned bit.
 	&if !~flag { &ret 3 }
 	; Rejection skips the outer operation.
@@ -106,12 +106,12 @@ define i32 @main() {
 	; A false result still executes the operation.
 	&if @nested(false, false) { &ret 6 }
 	~out: i1 = true
-	%failed = call i1 @payload(ptr &~out, i1 false)
+	%failed = call i1 @payload(ptr &addr(~out), i1 false)
 	; Rejection keeps the old output intact.
 	&if %failed { &ret 7 }
 	; The first status cannot publish a false payload.
 	&if !~out { &ret 8 }
-	%passed = call i1 @payload(ptr &~out, i1 true)
+	%passed = call i1 @payload(ptr &addr(~out), i1 true)
 	; A false payload is still successful.
 	&if !%passed { &ret 9 }
 	; Confirm the successful payload was published.

@@ -36,7 +36,7 @@ define internal void @generic(ptr(%Resource) %base, i1 %ok) {
 	~r = @create(6)
 	; Only a successful installation starts the first element's lifetime.
 	&if ~slots.install(&move ~r, %ok) {
-		@roundtrip(&%base[2], &%base[0])
+		@roundtrip(&addr(%base[2]), &addr(%base[0]))
 		&init %base[0] = &extract %base[2]
 	} &else {
 		@record(1)
@@ -56,16 +56,16 @@ define internal i1 @overlap(ptr(%Resource) %base) {
 	&init (ptr(%Resource) %raw)[0] = @create(1)
 	&init %base[1] = @create(2)
 	; An overflowing range must not reach the intrinsic.
-	&if @memory.relocate(&%base[1], %base, -1) { &ret false }
+	&if @memory.relocate(&addr(%base[1]), %base, -1) { &ret false }
 	; An empty tail never changes the initialized range.
 	&try @memory.relocate(%base, %base, 0)
 	; Move right into positions one and two, leaving position zero dead.
-	&try @memory.relocate(&%base[1], %base, 2)
+	&try @memory.relocate(&addr(%base[1]), %base, 2)
 	~slot = %base
 	&init (ptr(%Resource) ~slot)[] = @create(3)
 	~removed = &extract (ptr(%Resource) ~slot)[]
 	; Fill the hole without destroying the stale tail.
-	&try @memory.relocate(%base, &%base[1], 2)
+	&try @memory.relocate(%base, &addr(%base[1]), 2)
 	~a = &extract (ptr(%Resource) %raw)[0]
 	~b = &extract %base[1]
 	&ret true
@@ -83,9 +83,9 @@ define internal void @finish(ptr(%Resource) %base) {
 define internal void @aliases(ptr(%Resource) %base) {
 	~r = @create(3)
 	~h: %Pointers = zeroinitializer
-	~h/local = &~r
+	~h/local = &addr(~r)
 	~h/external = %base
-	~p = &~h/external
+	~p = &addr(~h/external)
 	~i: i32 = 0
 	; Repeat the same external lifetime through both backedge forms.
 	&while icmp ult i32 ~i, 2 {
@@ -99,7 +99,7 @@ define internal void @aliases(ptr(%Resource) %base) {
 	&while true {
 		&init ~h/external[] = @create(2)
 		~last = &extract ~p[][]
-		~h/external = &~r
+		~h/external = &addr(~r)
 		&break
 	}
 	&ret

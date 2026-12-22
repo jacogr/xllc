@@ -21,8 +21,8 @@ define internal i1 @bitrows.init(&ref %BitRows ~out, &ref %Arena ~arena, i64 %ro
 	&if and i1 &(icmp ne i64 %rows, 0), &(icmp ne i64 %width, 0) {
 		~words: i64
 		; Bound every row offset before converting the total to bytes.
-		&try @array.bytes(%rows, ~table/stride, &~words)
-		~table/data = @arena.alloc(&~arena, ~words, &sizeof(i64))
+		&try @array.bytes(%rows, ~table/stride, ~words)
+		~table/data = @arena.alloc(~arena, ~words, &sizeof(i64))
 		; The arena checks byte multiplication, alignment and allocation.
 		&try icmp ne ptr ~table/data, null
 		~i: i64 = 0
@@ -41,12 +41,12 @@ define private ptr(i64) @bitrows.word(&ref %BitRows ~table, i64 %row, i64 %bit) 
 	; Check both coordinates before doing any pointer arithmetic.
 	&if or i1 &(icmp uge i64 %row, ~table/rows), &(icmp uge i64 %bit, ~table/width) { &ret null }
 	%index = add i64 &(mul i64 %row, ~table/stride), &(lshr i64 %bit, 6)
-	&ret &~table/data[%index]
+	&ret &addr(~table/data[%index])
 }
 
 ; Set a valid bit idempotently and leave invalid coordinates untouched.
 define internal i1 @bitrows.set(&ref %BitRows ~table, i64 %row, i64 %bit) {
-	~word: ptr(i64) = @bitrows.word(&~table, %row, %bit)
+	~word: ptr(i64) = @bitrows.word(~table, %row, %bit)
 	; Only in-range positions have a word to update.
 	&try icmp ne ptr ~word, null
 	%mask = shl i64 1, &(and i64 %bit, 63)
@@ -56,7 +56,7 @@ define internal i1 @bitrows.set(&ref %BitRows ~table, i64 %row, i64 %bit) {
 
 ; Out-of-range positions are never members of a row.
 define internal i1 @bitrows.test(&ref %BitRows ~table, i64 %row, i64 %bit) {
-	~word: ptr(i64) = @bitrows.word(&~table, %row, %bit)
+	~word: ptr(i64) = @bitrows.word(~table, %row, %bit)
 	; An empty table or padding bit has no readable word.
 	&try icmp ne ptr ~word, null
 	%mask = shl i64 1, &(and i64 %bit, 63)
@@ -89,16 +89,16 @@ define internal i1 @bitrows.closure(&ref %BitRows ~table) {
 	; Finish every path through k before considering the next intermediate.
 	&while icmp ult i64 ~k, ~table/rows {
 		; Include the zero-length path even for an isolated vertex.
-		&try @bitrows.set(&~table, ~k, ~k)
+		&try @bitrows.set(~table, ~k, ~k)
 		~i: i64 = 0
 		; Only rows reaching k can gain destinations through it.
 		&while icmp ult i64 ~i, ~table/rows {
 			; The pivot row already contains all its own destinations.
 			&if icmp ne i64 ~i, ~k {
 				; Earlier intermediates may have established this path.
-				&if @bitrows.test(&~table, ~i, ~k) {
+				&if @bitrows.test(~table, ~i, ~k) {
 					; Extend the row by all destinations reachable from k.
-					&try @bitrows.union(&~table, ~i, ~k)
+					&try @bitrows.union(~table, ~i, ~k)
 				}
 			}
 			~i = add i64 ~i, 1

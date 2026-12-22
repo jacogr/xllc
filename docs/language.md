@@ -9,7 +9,7 @@ This document defines the user-facing Stage 2 language. The [Python bootstrap](b
 
 See [native queries and substitutions](queries.md), [named embedded assets](inputs.md#named-bytes) and [extension design](extensions.md). The grammar includes experimental native [access and ownership](ownership.md) facilities. The [bootstrap contract](bootstrap.md) defines the smaller subset available to compiler sources.
 
-For planned changes to address syntax, borrowing and reference views, see the [storage migration](storage-operands.md).
+See the [storage migration](storage-operands.md) for the design and migration examples.
 
 ## Source and compatibility
 
@@ -98,7 +98,7 @@ define void @write(
 	%Str %text,
 ) {
 	@append(
-		&~out,     ; caller's storage
+		&addr(~out),     ; caller's storage
 		%text,
 	)
 	ret void
@@ -138,10 +138,11 @@ queryValue  = local | path | address | literal | constantUse
 nested      = "&(" (instruction | [ "&try" ] call) ")"
 assignment  = storage "=" rhs | "&init" path "=" rhs
 access      = "/" name | "[" [ [integerType] operand ] "]"
-path        = mutable { access } | local access { access }
-address     = "&addr" "(" storage ")" | "&" storage
+namedPath   = mutable { access } | local access { access }
+path        = namedPath | "(" type (local | namedPath) ")" access { access }
+address     = "&addr" "(" storage ")"
 typeArgs    = "<" type { "," type } [ "," ] ">"
-receiver    = (path | local) "." name
+receiver    = (namedPath | local) "." name
 call        = (global | qualified | receiver) [ typeArgs ] "(" [ argument { "," argument } [ "," ] ] ")"
 argument    = [ type ] (operand | [ "&try" ] call) | "&move" mutable
 rhs         = argument | instruction | "&extract" path
@@ -166,7 +167,7 @@ statement   = localAlias | declaration | reference | ssaDef | assignment | call
 %p: ptr(i8) = call ptr @malloc(i64 64)
 ~i: i32 = 0
 ~scratch: [64 x i8]
-&ref ~bytes: [i8] = %p
+~bytes: ptr(i8) = %p
 %before = ~i
 ~i = add i32 ~i, 1
 ~bytes[~i] = 'A'
@@ -175,13 +176,13 @@ statement   = localAlias | declaration | reference | ssaDef | assignment | call
 - `~x: T` allocates a slot of the lowered type in the function entry block. No initializer means no store. A declaration inside a loop reuses its slot and executes any initializer on each visit. Do not read uninitialized values.
 - If no `~x` is visible, `~x = rhs` declares a slot with the type of the initializer. For example, `~word = ~record/word` copies the field with its declared type. Resolve and evaluate the initializer once before making the binding visible. If the initializer has no known type or literal default, use an annotation such as `~x: i32 = %raw`. Later uses cannot supply a missing type.
 - If `~x` is visible, `~x = rhs` updates that binding even inside a nested scope. Field and index assignments always require an existing root. As with `~x: T = rhs`, the destination determines the store type. There are no implicit conversions.
-- `&addr(path)` takes the address of a local, field, indexed element or dereferenced pointer. Indices run once. A bare SSA value or extracted SSA field has no address. A pointer read from an SSA field can still select storage. The existing `&~x` and `&%p[]` forms remain available during migration.
+- `&addr(path)` takes the address of a local, field, indexed element or dereferenced pointer. Indices run once. A bare SSA value or extracted SSA field has no address. A pointer read from an SSA field can still select storage. Use `&addr(~x)` for a slot and `&addr(%p[])` for the object pointed to by an SSA value.
 - `&ref ~x: T = operand` captures the selected address once, with no allocation or copy. Assigning to `~x` writes into that storage. In `&ref ~x = operand`, a path supplies its object type and an address value supplies its pointee type. An opaque SSA pointer needs an independent type.
-- `&const ~x = operand` and `&const ~x: T = operand` borrow read-only storage. Fields, array elements and view elements inherit this restriction. Loading a pointer starts a new path with that pointer's own access. See [shallow input access](ownership.md#access-through-a-binding).
+- `&const ~x = operand` and `&const ~x: T = operand` borrow read-only storage. Fields and array elements inherit this restriction. Loading a pointer starts a new path with that pointer's own access. See [shallow input access](ownership.md#access-through-a-binding).
 - Mutable names are visible after declaration until the enclosing function, arm or loop body ends. Parameters are in the function scope. A binding is invisible in its own initializer. Reject duplicate active bindings and use outside scope. A hoisted slot does not extend source visibility. SSA definitions retain LLVM's function-wide naming and dominance rules.
 - `%p: T = instruction` records a source annotation and emits `%p = instruction`. An annotation is an author assertion for expansion. It need not be derivable from the opcode and does not guarantee validity. No general SSA aliases, constant assignments or implicit allocation for SSA names.
 - `%words: ptr(i32) = %bytes` accepts opaque `ptr` and checks any known element type. Use `%words = ptr(i32) %bytes` to interpret a known byte pointer as a pointer to words. Both forms define a usable pointer without reading through it. The original definition keeps its own stride.
-- `%v = ~x` or `%v = %p[]` captures a load directly into `%v`. `%v = &~buf/data[~i]` can name the final GEP. If a named address result requires no computation, use a zero-index identity GEP, for example `%v = getelementptr i32, ptr %slot, i64 0`. Never emit `%v = %other`.
+- `%v = ~x` or `%v = %p[]` captures a load directly into `%v`. `%v = &addr(~buf/data[~i])` can name the final GEP. If a named address result requires no computation, use a zero-index identity GEP, for example `%v = getelementptr i32, ptr %slot, i64 0`. Never emit `%v = %other`.
 - Ordinary operands read storage at each use. Evaluate extended operands left to right, nested operands before their containing instruction. For an assignment, resolve the destination address before evaluating the RHS, then perform one store. Use explicit LLVM for volatile or atomic accesses.
 
 An explicit type on a managed operand applies to that use alone. Examples include `ptr(%Decl) null`, `%Buffer zeroinitializer`, `%Bytes &s"abc"`, `i32 %value`, `i32 ~item` and `i64 &(add i64 %a, 1)`. Check known types before accepting the assertion. An unannotated native SSA result stays unknown at subsequent uses. To assert the type of an unwrapped instruction, annotate its destination. Native LLVM instructions retain their own typed operands.
@@ -236,7 +237,7 @@ Inside a function, `&alias %Name = Type` resolves the target immediately using t
 &alias %Element = &typeof(~items/data[0])
 &alias %Address = ptr(%Element)
 ~slot: %Element
-~address: %Address = &~slot
+~address: %Address = &addr(~slot)
 ```
 
 A function, conditional arm or loop body can declare a name once. An inner scope can shadow an outer alias. In `&alias %Element = ptr(%Element)`, the right-hand side uses the outer meaning. Leaving the scope restores that meaning. Sibling arms are independent and native labels keep the current scope. Local aliases expand in managed type positions and layout queries. A bare SSA operand or native LLVM identifier retains its original spelling.
@@ -250,15 +251,13 @@ Field selections substitute arguments in declaration order. On a bare receiver, 
 | `ptr(&const T)` | `ptr` | Read a `T` through this pointer, including by indexing |
 | `ptr(T)` | `ptr` | Use the pointer value as the base, advancing by elements of lowered `T` |
 | `[N x T]` | `[N x lowered(T)]` | GEP through the array object with leading zero and element index |
-| `[T]` | Reference-only view with a `ptr` base | Index directly by `T` without loading a pointer from the base |
 | `%T` | `%T` | Named fields if declared with `&type` |
 | `%Box(T)` | `%Box` | Select fields with the supplied argument substituted |
 
-Annotations are legal in managed type positions. Erase them recursively, including arrays containing annotated pointers. `[T]` is legal only as the directly referenced type of `&ref` or `&const`. It has no count, allocation, whole-value load or whole-value store. Its base address can be passed explicitly. Neither `ptr(T)` nor `[T]` carries a bounds or lifetime guarantee.
+Annotations are legal in managed type positions. Erase them recursively, including arrays containing annotated pointers. Every array requires a count, including in reference parameters. For a sequence of unknown length use `ptr(T)` and a separate length or a library slice. A pointer alone carries no bounds or lifetime guarantee.
 
 ```llvm
 &ref ~first: ptr(i8) = %argv
-&ref ~args: [ptr(i8)] = %argv
 ~cursor: ptr(ptr(i8)) = %argv
 ```
 
@@ -266,8 +265,8 @@ Annotations are legal in managed type positions. Erase them recursively, includi
 |---|---|
 | `~first` | Load the first pointer in the caller's array |
 | `~first[1]` | Second byte of the first argument |
-| `~args[1]` | Second pointer in the caller's array |
-| `~args[1][0]` | First byte of the second argument |
+| `%argv[1]` | Second pointer in the caller's array |
+| `%argv[1][0]` | First byte of the second argument |
 | `~cursor = %other` | Replace the local pointer |
 | `~first = %other` | Replace the caller's first pointer |
 
@@ -277,7 +276,7 @@ In native expansion, only a final unknown index or dereference can take its elem
 
 A write through an unknown element requires an explicit RHS type, even for known values. Write `%p[~i] = i32 42` or `%dst[~i] = T %src[~j]`. Capture the destination once before evaluating the RHS. A known `ptr(i8)` always indexes bytes. For a possibly unaligned byte offset, use explicit LLVM such as `load i32, ptr &addr(%bytes[~offset]), align 1` with sufficient accessible storage.
 
-The final object determines the operation. Read it for a value, store into it for assignment or prefix the entire path with `&` for an address. `&%p` alone is invalid. An SSA pointer is immutable but `%p[0] = 42` can write to writable memory. Use plain GEP without inferred `inbounds`. Indexing performs no checks. Use a known integer index type when available, otherwise `i64` for literals and unknown SSA indices. An explicit width such as `[i32 %i]` overrides the default and performs no cast. LLVM's [index semantics](https://llvm.org/docs/LangRef.html#getelementptr-instruction) apply.
+The final object determines the operation. Read it for a value, store into it for assignment or wrap the entire path in `&addr(...)` for an address. `&addr(%p)` alone is invalid. An SSA pointer is immutable but `%p[0] = 42` can write to writable memory. Use plain GEP without inferred `inbounds`. Indexing performs no checks. Use a known integer index type when available, otherwise `i64` for literals and unknown SSA indices. An explicit width such as `[i32 %i]` overrides the default and performs no cast. LLVM's [index semantics](https://llvm.org/docs/LangRef.html#getelementptr-instruction) apply.
 
 Pass an aggregate as `%Token %token` and select fields at the point of use. Both compilers reject the former `&unpack` parameter marker and statement. A name such as `%token.span` always denotes a single LLVM identifier.
 
@@ -285,11 +284,11 @@ A typed aggregate SSA value supports field reads. Given `%Token = &type { span: 
 
 At a managed operand boundary a parenthesized type and name or path can take a field or index suffix. For example, `(%Cell %opaque[~i])/n` selects the field in storage without loading a complete record. Write through it with `(ptr(%Cell) %opaque)[~i]/n = 42`. A pointer slot supplies its value once before the next index runs. A grouped SSA aggregate such as `(%Cell %result)/n` still uses extraction. The group requires an explicit type and a suffix. Calls and instructions cannot serve as grouped roots.
 
-A field of an SSA aggregate has no storage address. Reject `&%token/span` and assignment to `%token/span/start`. An extracted pointer can select storage with `[]` or an index, preserving its access permissions. For instance, `%view/data[~i]/start` extracts the pointer, evaluates the index once and then selects a field in the pointed-to record. Indexing a fixed array held directly in SSA is outside this path syntax.
+A field of an SSA aggregate has no storage address. Reject `&addr(%token/span)` and assignment to `%token/span/start`. An extracted pointer can select storage with `[]` or an index, preserving its access permissions. For instance, `%view/data[~i]/start` extracts the pointer, evaluates the index once and then selects a field in the pointed-to record. Indexing a fixed array held directly in SSA is outside this path syntax.
 
 ### Annotation propagation and compatibility
 
-Retain the source type of a parameter, annotated definition, shorthand call result, extracted field or XLLC-generated storage read. This includes snapshots of fields, indexed elements and dereferences. A protected object or view element has address type `ptr(&const T)`. A writable object has address type `ptr(T)`. For a writable `[T]` view the address is `ptr(T)`, while `&~scratch` for `[16 x i8]` yields `ptr([16 x i8])`. Use `&~scratch[0]` for a pointer to the first element. There is no implicit fixed-array decay.
+Retain the source type of a parameter, annotated definition, shorthand call result, extracted field or XLLC-generated storage read. This includes snapshots of fields, indexed elements and dereferences. A protected object has address type `ptr(&const T)`. A writable object has address type `ptr(T)`. Taking `&addr(~scratch)` for `[16 x i8]` yields `ptr([16 x i8])`. Use `&addr(~scratch[0])` for a pointer to the first element. There is no implicit fixed-array decay.
 
 Apply the same checks to XLLC initializers, assignments, explicit annotations, shorthand arguments, conditions and extended returns. Preserve raw LLVM instructions without inferring their results. Convert no values implicitly.
 
@@ -331,7 +330,7 @@ define &type(%Index) @read() {
 }
 ```
 
-A bare generic variable has no fixed LLVM representation. Use `&type(ptr(T))` for a pointer or a managed call for a by-value transfer. Fixed headers and arrays of pointers retain their static representation. Arrays of bare variables and standalone views cannot supply a native type.
+A bare generic variable has no fixed LLVM representation. Use `&type(ptr(T))` for a pointer or a managed call for a by-value transfer. Fixed headers and arrays of pointers retain their static representation. Arrays of bare variables cannot supply a native type.
 
 ### Typed native operands
 
@@ -339,10 +338,10 @@ Inside a function, `&typed(value)` inserts the resolved LLVM type, a space and t
 
 ```llvm
 store &typed(~items[@next()]), ptr %destination
-%result = call i32 %callback(&typed(~count), &typed(&~entry), ptr nonnull %context)
+%result = call i32 %callback(&typed(~count), &typed(&addr(~entry)), ptr nonnull %context)
 ```
 
-Literal defaults apply independently of the surrounding opcode or callee. Supply an explicit type for an unknown SSA result or a context-only literal, as in `&typed(i32 %raw)` or `&typed(ptr null)`. For an erased object, use `&typed(&~item)` or a managed by-value call. Variadic arguments retain their chosen widths. Write attributes between the type and value explicitly.
+Literal defaults apply independently of the surrounding opcode or callee. Supply an explicit type for an unknown SSA result or a context-only literal, as in `&typed(i32 %raw)` or `&typed(ptr null)`. For an erased object, use `&typed(&addr(~item))` or a managed by-value call. Variadic arguments retain their chosen widths. Write attributes between the type and value explicitly.
 
 Use this form where a native instruction accepts a complete type and operand. Initializers, phi edges, constant expressions, metadata and other positions that cannot stage instructions reject it. Use `&type` or `&typeof` when only the type is needed.
 
@@ -378,9 +377,9 @@ For `%Node` substitute `ptrtoint (ptr getelementptr (%Node, ptr null, i32 1) to 
 
 Native generic functions take both values for each declared type variable in [declaration order](extensions.md#uniform-calling-convention). Querying a bare variable reads the corresponding incoming scalar. A pointer to that variable still uses the fixed pointer layout.
 
-A bare generic local such as `~tmp: T` reserves aligned bytes once per function invocation. Use `&~tmp` to take its address or pass it by reference. Even zero-sized locals have distinct addresses. A bare variable has no direct LLVM value for a load or literal initializer. To initialize or assign a bare generic object, supply storage of the same type variable. For example, `~tmp: T = ~source` takes a shallow snapshot and `~tmp = %p[]` copies from a `ptr(T)`. Each copy evaluates the destination first and uses `llvm.memmove` for exactly the incoming allocation size, so overlapping ranges and self-assignment work. Both fixed and generic initializers execute at the declaration on every visit.
+A bare generic local such as `~tmp: T` reserves aligned bytes once per function invocation. Use `&addr(~tmp)` to take its address or pass it by reference. Even zero-sized locals have distinct addresses. A bare variable has no direct LLVM value for a load or literal initializer. To initialize or assign a bare generic object, supply storage of the same type variable. For example, `~tmp: T = ~source` takes a shallow snapshot and `~tmp = %p[]` copies from a `ptr(T)`. Each copy evaluates the destination first and uses `llvm.memmove` for exactly the incoming allocation size, so overlapping ranges and self-assignment work. Both fixed and generic initializers execute at the declaration on every visit.
 
-When the immediate element of a pointer or reference view is a bare variable, sign-extend narrow indices or truncate wide indices to `i64` before multiplying by the incoming stride. Empty brackets on a pointer select byte offset zero. A fixed element such as `ptr(T)` still uses ordinary typed indexing.
+When the immediate element of a pointer is a bare variable, sign-extend narrow indices or truncate wide indices to `i64` before multiplying by the incoming stride. Empty brackets on a pointer select byte offset zero. A fixed element such as `ptr(T)` still uses ordinary typed indexing.
 
 Native callers must supply a nonzero power-of-two alignment. The [padded size](extensions.md#storage-indexing-and-copies) must fit the target and the available stack. Use explicit allocation for large objects.
 
@@ -409,19 +408,19 @@ Use type-first parameters in signatures and name-first declarations in bodies. T
 | `i32 ~x` | `i32` | Mutable local initialized from the incoming value |
 | Bare generic `T ~x` | `ptr` | Independent caller snapshot, writable by the callee |
 | `ptr(T) ~p` | `ptr` | Mutable pointer copy. Rebinding it leaves the caller's pointer alone |
-| `&ref T ~x` | `ptr` | Direct binding to the caller's storage, including `[T]` views |
+| `&ref T ~x` | `ptr` | Direct binding to the caller's storage, including whole fixed arrays |
 
 `define ptr(%Node) @new_node()` and `declare ptr(i8) @get_filename(ptr)` both have LLVM return type `ptr`. Keep the source return type for caller annotations and `&ret`. Accept unnamed parameters in external declarations. Preserve unextended LLVM headers. Mark signatures the shorthand cannot reproduce faithfully as unavailable for shorthand calls.
 
 ```llvm
 %p: ptr(i8) = @malloc(4096)
 %p[0] = 'A'
-@append(&~buf, &s"hello")
-%len = @strlen(@get_filename(&~ctx))
-&ret @find_variable(&~ctx, %name)
+@append(&addr(~buf), &s"hello")
+%len = @strlen(@get_filename(&addr(~ctx)))
+&ret @find_variable(&addr(~ctx), %name)
 ```
 
-Native direct calls can supply a complete type list, for example `@check<%Item, i16>(&~item, &~word)`. Supply one type per variable in declaration order, even for unused variables. The compiler checks the substituted annotations and appends the [layout pairs](extensions.md#uniform-calling-convention) after the ordinary arguments. Substitution permits up to 64 nested dependent wrappers and 65,536 rebuilt child slots per call.
+Native direct calls can supply a complete type list, for example `@check<%Item, i16>(&addr(~item), &addr(~word))`. Supply one type per variable in declaration order, even for unused variables. The compiler checks the substituted annotations and appends the [layout pairs](extensions.md#uniform-calling-convention) after the ordinary arguments. Substitution permits up to 64 nested dependent wrappers and 65,536 rebuilt child slots per call.
 
 The declaration determines the calling convention even when a caller knows the concrete type. For a bare generic by-value parameter, the caller copies the argument into a private slot before evaluating the next argument. A later write to the original object cannot change the captured value. A reference parameter still borrows the original address.
 
@@ -435,7 +434,7 @@ For a managed argument without a known type, decimal integers and enum members d
 
 Integer and character literals can use the requested integer width. For `iN`, accept negative values down to `-2^(N-1)` and nonnegative values through `2^N - 1`. Reject overflow and changes of numeric category. Booleans require `i1`. LLVM validates the spelling and precision of floating operands.
 
-For example, in `@keep(@choose(null, &~items[@next()]))`, the array element determines the missing pointee type. The compiler discovers the element type without evaluating the index. It retains the nested call decision for this statement and evaluates `@next()` once, in argument order.
+For example, in `@keep(@choose(null, &addr(~items[@next()])))`, the array element determines the missing pointee type. The compiler discovers the element type without evaluating the index. It retains the nested call decision for this statement and evaluates `@next()` once, in argument order.
 
 The compiler substitutes all parameters simultaneously. A caller variable forwards its incoming layout pair. A pointer to a caller variable uses the fixed pointer layout. Swapping the arguments to `@sizes(ptr(K), ptr(V))` swaps the corresponding pairs, even when both declarations use the same parameter names.
 
@@ -462,7 +461,7 @@ define void @close(&ref %Box(i32) ~box) {
 }
 ```
 
-A matching registration takes precedence over `@box.destroy`. Check writable access after selection. A failed borrow is an error. When no registration matches, use the conventional name. A conventional method alone grants no builtin role. Direct calls such as `@box.destroy(&~box)` keep their literal targets. Registrations may not overlap, including through aliases or different generic patterns that match the same application. Ordinary bindings need explicit cleanup. [Owned bindings](#owned-bindings) schedule destruction automatically.
+A matching registration takes precedence over `@box.destroy`. Check writable access after selection. A failed borrow is an error. When no registration matches, use the conventional name. A conventional method alone grants no builtin role. Direct calls such as `@box.destroy(&addr(~box))` keep their literal targets. Registrations may not overlap, including through aliases or different generic patterns that match the same application. Ordinary bindings need explicit cleanup. [Owned bindings](#owned-bindings) schedule destruction automatically.
 
 The receiver supplies the first parameter and participates in ordinary generic inference. Evaluate it once before the written arguments. For a reference, borrow storage as in `~items.append(~source)` for `@array.append(~items, ~source)`, or pass an existing SSA pointer. Use `~p[].operation()` to borrow the pointee of a mutable pointer slot. Value parameters read the receiver normally. Use explicit `[]` for pointer-to-value conversion or extra pointer levels. Opaque pointers supply no owner. Bind an intermediate result before another operation. Use direct calls for other namespaces.
 
@@ -636,7 +635,7 @@ A native label starts a basic block and leaves lexical visibility unchanged. In 
 		i32 &Kind::Read, label %read
 	]
 read:
-	@read_next(&~kind)
+	@read_next(&addr(~kind))
 	&continue
 done:
 	&break
@@ -698,7 +697,7 @@ Boolean guards remain available in functions returning `i1` or a fallible result
 define i1 @read_count(ptr %reader, &ref i64 ~count) {
 	~value: i64 = 0
 	; Propagate the reader's failure before touching the caller's slot.
-	&try @read_u64(%reader, &~value)
+	&try @read_u64(%reader, &addr(~value))
 	~count = ~value
 	&ret true
 }

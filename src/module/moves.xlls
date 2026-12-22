@@ -20,15 +20,15 @@
 define private i1 @move.available(&ref %FunctionEmitter ~work, ptr(%Owner) ~owner, %Span %site) {
 	; A later argument cannot observe or consume a reserved source.
 	&if icmp ne i64 ~owner[]/reserved/end, 0 {
-		&ret @flow.error(&~work, %site, ~owner[]/reserved, &s"pending transfer here", &s"reserved_owner", &s"owner reserved by an earlier argument", &s"finish all uses before preparing the move")
+		&ret @flow.error(~work, %site, ~owner[]/reserved, &s"pending transfer here", &s"reserved_owner", &s"owner reserved by an earlier argument", &s"finish all uses before preparing the move")
 	}
 	; Every incoming path still owns the object.
 	&if icmp eq i64 ~owner[]/state/site/end, 0 { &ret true }
 	; Mixed paths permit neither a read nor unconditional replacement.
 	&if ~owner[]/state/maybe {
-		&ret @flow.error(&~work, %site, ~owner[]/state/site, &s"moved on this path", &s"possibly_moved", &s"owner may have been moved", &s"restore the owner on every moved path before the join")
+		&ret @flow.error(~work, %site, ~owner[]/state/site, &s"moved on this path", &s"possibly_moved", &s"owner may have been moved", &s"restore the owner on every moved path before the join")
 	}
-	&ret @flow.error(&~work, %site, ~owner[]/state/site, &s"moved here", &s"use_after_move", &s"owner was moved", &s"acquire a new owned value before using this binding")
+	&ret @flow.error(~work, %site, ~owner[]/state/site, &s"moved here", &s"use_after_move", &s"owner was moved", &s"acquire a new owned value before using this binding")
 }
 
 ; Record roots during defer validation, including field and address operands.
@@ -36,21 +36,21 @@ define internal i1 @move.use(&ref %FunctionEmitter ~work, ptr(%Owner) ~owner, %S
 	; Ordinary bindings have no ownership restrictions.
 	&if icmp eq ptr ~owner, null { &ret true }
 	; No path may even borrow a moved root.
-	&try @move.available(&~work, ~owner, %site)
+	&try @move.available(~work, ~owner, %site)
 	; A deferred operand needs a record for the entire lexical scope.
 	&if icmp ne ptr ~work/registering, null {
-		&ret @move.remember(&~work, ~owner, %site, &~work/registering[]/uses)
+		&ret @move.remember(~work, ~owner, %site, ~work/registering[]/uses)
 	}
 	; A staged argument or assignment address must survive until its final use.
 	&if and i1 ~work/preparing, &(icmp eq i64 ~work/borrow_site/start, %site/start) {
-		&ret @move.remember(&~work, ~owner, %site, &~work/borrowed)
+		&ret @move.remember(~work, ~owner, %site, ~work/borrowed)
 	}
 	&ret true
 }
 
 ; Share stable owner records between deferred uses and staged borrows.
 define private i1 @move.remember(&ref %FunctionEmitter ~work, ptr(%Owner) ~owner, %Span %site, &ref ptr(%DeferredUse) ~head) {
-	~use: ptr(%DeferredUse) = @arena.alloc(&~work/arena, 1, &sizeof(%DeferredUse))
+	~use: ptr(%DeferredUse) = @arena.alloc(~work/arena, 1, &sizeof(%DeferredUse))
 	; Keep uses alive with their cleanup entry.
 	&try icmp ne ptr ~use, null
 	~use[]/owner = ~owner
@@ -85,27 +85,23 @@ define internal i1 @move.borrow(&ref %FunctionEmitter ~work, %Span %rhs, %Span %
 	&if icmp ne i64 %implicit/end, 0 {
 		&ret @move.alias_root(~work, %implicit, ~alias)
 	}
-	~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], &~work/arena)
+	~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], ~work/arena)
 	~parts: %Type.Parts
 	; Inspect the address root without re-evaluating indices.
-	&try @type.parts(&~parser, %rhs, &~parts)
+	&try @type.parts(~parser, %rhs, ~parts)
 	; Skip the same optional type prefix accepted during operand expansion.
-	%operand = @typed.prefix(&~work, &~parts, 0)
+	%operand = @typed.prefix(~work, ~parts, 0)
 	%root = add i64 %operand, 1
 	; A bare pointer value has no following storage root.
 	&if icmp uge i64 %root, ~parts/len { &ret true }
 	; Direct address expressions preserve the original root through aliases.
 	%marker = @span.bytes(~parser/sources[], ~parts/first[%operand])
-	%explicit = @str.equal(%marker, &s"&addr")
-	&if or i1 %explicit, &(@str.equal(%marker, &s"&")) {
+	&if @str.equal(%marker, &s"&addr") {
 		~site: %Span = ~parts/first[%root]
-		; Look through the balanced argument only after successful materialization.
-		&if %explicit {
-			~inner: %Type.Parts
-			; Recover the same binding without evaluating its path again.
-			&try @type.parts(&~parser, @type.interior(~site), &~inner)
-			~site = ~inner/first[0]
-		}
+		~inner: %Type.Parts
+		; Recover the same binding without evaluating its path again.
+		&try @type.parts(~parser, @type.interior(~site), ~inner)
+		~site = ~inner/first[0]
 		&ret @move.alias_root(~work, ~site, ~alias)
 	}
 	&ret true
@@ -113,10 +109,10 @@ define internal i1 @move.borrow(&ref %FunctionEmitter ~work, %Span %rhs, %Span %
 
 ; References can share a slot but cannot transfer its cleanup responsibility.
 define internal ptr(%Owner) @move.binding(&ref %FunctionEmitter ~work, %Str %name) {
-	~binding: ptr(%Binding) = @bindings.find(&~work/bindings, %name)
+	~binding: ptr(%Binding) = @bindings.find(~work/bindings, %name)
 	; The name must refer to an existing local.
 	&if icmp eq ptr ~binding, null { &ret null }
-	~owner: ptr(%Owner) = @owner.find(&~work, ~binding[]/storage/address)
+	~owner: ptr(%Owner) = @owner.find(~work, ~binding[]/storage/address)
 	; Only the declaring binding may move or reactivate this slot.
 	&if icmp ne ptr ~owner, null {
 		; Compare declaration locations independently of table relocation.
@@ -133,19 +129,19 @@ define internal i1 @move.source(&ref %FunctionEmitter ~work, &ref %Type.Parts ~p
 	&if or i1 &(xor i1 %bare, true), &(xor i1 &(@lexical.storage_name(@str.slice(%name, 1, %name/len))), true) {
 		&ret @diagnostics.error(~work/inputs/diagnostics[], ~rhs, &s"invalid_move", &s"move requires one whole binding", &s"write &move ~name as a complete initializer, transfer argument or owning return")
 	}
-	~owner: ptr(%Owner) = @move.binding(&~work, %name)
+	~owner: ptr(%Owner) = @move.binding(~work, %name)
 	; A shallow value or borrow cannot donate responsibility.
 	&if icmp eq ptr ~owner, null {
 		&ret @diagnostics.error(~work/inputs/diagnostics[], ~parts/last, &s"not_owner", &s"move source is not an owner", &s"move the original owning local")
 	}
 	; Reject a second transfer before inspecting its destination.
-	&try @move.available(&~work, ~owner, ~parts/last)
+	&try @move.available(~work, ~owner, ~parts/last)
 	~borrow: ptr(%DeferredUse) = ~work/borrowed
 	; A captured address must remain valid until its enclosing call or store.
 	&while icmp ne ptr ~borrow, null {
 		; Compare original roots even for references to fields.
 		&if icmp eq ptr ~borrow[]/owner, ~owner {
-			&ret @flow.error(&~work, ~rhs, ~borrow[]/site, &s"borrowed here", &s"borrowed_move", &s"a pending operation borrows this owner", &s"finish the borrowing call or store before transferring ownership")
+			&ret @flow.error(~work, ~rhs, ~borrow[]/site, &s"borrowed here", &s"borrowed_move", &s"a pending operation borrows this owner", &s"finish the borrowing call or store before transferring ownership")
 		}
 		~borrow = ~borrow[]/next
 	}
@@ -157,7 +153,7 @@ define internal i1 @move.source(&ref %FunctionEmitter ~work, &ref %Type.Parts ~p
 		&while icmp ne ptr ~use, null {
 			; The deferred call must still find its original owner at exit.
 			&if icmp eq ptr ~use[]/owner, ~owner {
-				&ret @flow.error(&~work, ~rhs, ~use[]/site, &s"deferred use here", &s"deferred_move", &s"pending defer requires this owner", &s"move after the deferred call leaves scope")
+				&ret @flow.error(~work, ~rhs, ~use[]/site, &s"deferred use here", &s"deferred_move", &s"pending defer requires this owner", &s"move after the deferred call leaves scope")
 			}
 			~use = ~use[]/next
 		}
@@ -187,7 +183,7 @@ define internal i1 @move.commit(&ref %FunctionEmitter ~work) {
 	; Fresh results do not release an existing source.
 	&if icmp eq ptr ~owner, null { &ret true }
 	; A local move publishes a new owner after releasing its source.
-	&try @move.release(&~work, ~owner, ~work/move_site, &s"move")
+	&try @move.release(~work, ~owner, ~work/move_site, &s"move")
 	~work/acquired = true
 	~work/moving = null
 	&ret true
@@ -198,16 +194,16 @@ define internal i1 @move.release(&ref %FunctionEmitter ~work, ptr(%Owner) ~owner
 	; A release may be conditional on successful argument acceptance.
 	&if icmp ne ptr ~work/inspection, null {
 		; Distinguish committed transfers from earlier reservations.
-		&try @observation.change(&~work, ~owner[], %site, %kind)
+		&try @observation.change(~work, ~owner[], %site, %kind)
 	}
 	~owner[]/state/site = %site
 	; A provisional snapshot has only a compile-time obligation.
 	&if ~owner[]/provisional { &ret true }
 	~work/scratch/len = 0
 	; The former owner remains registered but inactive.
-	&try icmp eq i32 &(@fmt.write1(&~work/scratch, &s"\0A\09store i1 false, ptr {}\0A\09", ~owner[]/active)), &Fmt::Ok
+	&try icmp eq i32 &(@fmt.write1(~work/scratch, &s"\0A\09store i1 false, ptr {}\0A\09", ~owner[]/active)), &Fmt::Ok
 	; Attribute the transfer to its entire directive.
-	&try @section.generated(&~work/body, @buffer.view(&~work/scratch), %site)
+	&try @section.generated(~work/body, @buffer.view(~work/scratch), %site)
 	&ret true
 }
 
@@ -219,7 +215,7 @@ define internal i1 @move.snapshot(&ref %FunctionEmitter ~work, &ref ptr(%OwnerJo
 	&while icmp ne ptr ~entry, null {
 		; One node per outer owner is shared by all sibling arms.
 		&if icmp ne ptr ~entry[]/owner, null {
-			~node: ptr(%OwnerJoin) = @arena.alloc(&~work/arena, 1, &sizeof(%OwnerJoin))
+			~node: ptr(%OwnerJoin) = @arena.alloc(~work/arena, 1, &sizeof(%OwnerJoin))
 			; Recursive selections must keep the outer snapshot stable.
 			&try icmp ne ptr ~node, null
 			~node[] = zeroinitializer
@@ -253,14 +249,14 @@ define private i1 @move.same(&ref %MoveState ~a, &ref %MoveState ~b) {
 define internal void @move.merge(ptr(%OwnerJoin) ~node, i1 %reachable, i1 %rewind) {
 	; Each owner joins independently of the others.
 	&while icmp ne ptr ~node, null {
-		&ref ~state: %MoveState = &~node[]/owner[]/state
+		&ref ~state: %MoveState = ~node[]/owner[]/state
 		; A terminated arm contributes no continuation.
 		&if %reachable {
 			; The first live edge seeds the join without the pre-branch state.
 			&if !~node[]/seen {
 				~node[]/after = ~state
 				~node[]/seen = true
-			} &elif !@move.same(&~node[]/after, &~state) {
+			} &elif !@move.same(~node[]/after, ~state) {
 				; Preserve a real move location when the first edge was available.
 				&if icmp eq i64 ~node[]/after/site/end, 0 { ~node[]/after/site = ~state/site }
 				~node[]/after/maybe = true
@@ -282,21 +278,21 @@ define internal i1 @move.finish(&ref %FunctionEmitter ~work, ptr(%OwnerJoin) ~no
 		&if ~node[]/seen {
 			~node[]/owner[]/state = ~node[]/after
 			; One new region suffices even for multiple changed owners.
-			&if !@move.same(&~node[]/before, &~node[]/after) {
+			&if !@move.same(~node[]/before, ~node[]/after) {
 				~changed = true
 				; Preserve only changes at reachable joins.
 				&if icmp ne ptr ~work/inspection, null {
 					%state = select i1 &(icmp eq i64 ~node[]/after/site/end, 0), %Str &s"join_available", %Str &s"join_moved"
 					%kind = select i1 ~node[]/after/maybe, %Str &s"join_possibly_moved", %Str %state
 					; A mixed join retains the runtime guard.
-					&try @observation.change(&~work, ~node[]/owner[], %site, %kind)
+					&try @observation.change(~work, ~node[]/owner[], %site, %kind)
 				}
 			}
 		}
 		~node = ~node[]/next
 	}
 	; Keep unchanged native branches in their original region.
-	&if ~changed { @region.enter(&~work, %site) }
+	&if ~changed { @region.enter(~work, %site) }
 	&ret true
 }
 
@@ -305,8 +301,8 @@ define internal i1 @move.backedge(&ref %FunctionEmitter ~work, ptr(%OwnerJoin) ~
 	; Iteration-local owners have already left scope on this edge.
 	&while icmp ne ptr ~node, null {
 		; Require restoration before another iteration can start.
-		&if !@move.same(&~node[]/before, &~node[]/owner[]/state) {
-			&ret @flow.error(&~work, %site, ~node[]/owner[]/call/site, &s"outer owner declared here", &s"loop_owner_state", &s"loop backedge changes owner availability", &s"restore the original availability before repeating or exit the loop")
+		&if !@move.same(~node[]/before, ~node[]/owner[]/state) {
+			&ret @flow.error(~work, %site, ~node[]/owner[]/call/site, &s"outer owner declared here", &s"loop_owner_state", &s"loop backedge changes owner availability", &s"restore the original availability before repeating or exit the loop")
 		}
 		~node = ~node[]/next
 	}

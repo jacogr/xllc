@@ -18,7 +18,7 @@ define internal %Str @context.type(&ref %Impl ~impl, i64 %field) {
 ; Copy a serialized initializer or symbol before the worker reuses scratch.
 define internal i1 @context.keep(&ref %Arena ~arena, &ref %Buffer ~scratch, &ref %Str ~result) {
 	~result/len = ~scratch/len
-	~result/data = @arena.alloc(&~arena, ~result/len, 1)
+	~result/data = @arena.alloc(~arena, ~result/len, 1)
 	; Never retain pointers into a worker's transient buffer.
 	&try icmp ne ptr ~result/data, null
 	@memcpy(~result/data, ~scratch/data, ~result/len)
@@ -44,22 +44,22 @@ define internal i1 @context.shape(&ref %Type.Parser ~parser, &ref %Impl ~impl) {
 	}
 	~parser/scratch/len = 0
 	; LLVM computes the padding between pointers and scalar layouts.
-	&try @buffer.append(&~parser/scratch, &s"{ ")
+	&try @buffer.append(~parser/scratch, &s"{ ")
 	~i = 0
 	; Use the exact same field types for globals, locals and adapter loads.
 	&while icmp ult i64 ~i, ~impl/count {
 		; Separate all but the first field.
 		&if icmp ne i64 ~i, 0 {
 			; The record has no trailing comma.
-			&try @buffer.append(&~parser/scratch, &s", ")
+			&try @buffer.append(~parser/scratch, &s", ")
 		}
 		; The payload starts only after the entire method prefix.
-		&try @buffer.append(&~parser/scratch, @context.type(&~impl, ~i))
+		&try @buffer.append(~parser/scratch, @context.type(~impl, ~i))
 		~i = add i64 ~i, 1
 	}
 	; Keep the record unpacked for target-correct alignment.
-	&try @buffer.append(&~parser/scratch, &s" }")
-	&ret @context.keep(~parser/arena[], &~parser/scratch, &~impl/shape)
+	&try @buffer.append(~parser/scratch, &s" }")
+	&ret @context.keep(~parser/arena[], ~parser/scratch, ~impl/shape)
 }
 
 ; Match by binder position and trait identity, allowing a method to request
@@ -102,7 +102,7 @@ define internal i1 @context.map(&ref %Type.Parser ~parser, &ref %Impl ~impl, &re
 		~bound: ptr(%Bound) = ~slot/target[]/generics[]/data[~i]/bounds
 		; Reorder behaviour operands without changing the table layout.
 		&while icmp ne ptr ~bound, null {
-			%index = @context.index(&~impl, ~i, ~bound[]/trait)
+			%index = @context.index(~impl, ~i, ~bound[]/trait)
 			; An implementation cannot infer extra obligations from its targets.
 			&if icmp eq i64 %index, -1 {
 				&ret @resolve.conflict(~parser/diagnostics[], ~bound[]/site, ~impl/site, &s"missing_constraint", &s"method requires an undeclared bound", &s"add the bound to the corresponding implementation variable")

@@ -13,46 +13,42 @@
 &include "../../src/source/source.xlls"
 &include "../../src/source/span.xlls"
 
-; Parse a directly referenced view using the same API as a future parameter.
-define private i1 @test.view(&ref %Context ~ctx) {
+; Parse a fixed array using the same API as a future parameter.
+define private i1 @test.array(&ref %Context ~ctx) {
 	~range: %Span = zeroinitializer
 	; Load a separate source to exercise the stored file ID.
-	&try icmp eq i32 &(@sources.load(&~ctx/sources, &~ctx/inputs, &s"build/view.xlls", zeroinitializer, &~range/file)), &File::Ok
+	&try icmp eq i32 &(@sources.load(&addr(~ctx/sources), &addr(~ctx/inputs), &s"build/array.xlls", zeroinitializer, &addr(~range/file))), &File::Ok
 	%id = zext i32 ~range/file to i64
 	~range/end = ~ctx/sources/data[%id]/bytes/len
-	~parser: %Type.Parser = @type.init(&~ctx/sources, &~ctx/diagnostics, &~ctx/arena)
-	~view: %Type
-	%ok = @type.parse(&~parser, ~range, true, &~view)
-	@type.destroy(&~parser)
+	~parser: %Type.Parser = @type.init(&addr(~ctx/sources), &addr(~ctx/diagnostics), &addr(~ctx/arena))
+	~array: %Type
+	%ok = @type.parse(&addr(~parser), ~range, ~array)
+	@type.destroy(&addr(~parser))
 	; Never inspect a partial record after cleanup.
 	&try %ok
-	; A view carries an immediate element but no standalone LLVM spelling.
-	&try icmp eq i32 ~view/kind, &Type::View
-	; Empty llvm distinguishes a reference view from a fixed array.
-	&try icmp eq i64 ~view/llvm/len, 0
-	; Views retain one child without allocating count metadata.
-	&try icmp eq i64 ~view/len, 1
-	; An absent sequence distinguishes a view from a fixed array.
-	&try icmp eq ptr ~view/sequence, null
+	; The fixed array keeps a count and a single annotated element.
+	&try icmp eq i32 ~array/kind, &Type::Array
+	; A zero count still requires a complete array layout.
+	&try icmp ne ptr ~array/sequence, null
 	; Its element is an annotated pointer to a forward named occurrence.
-	&try icmp eq i32 ~view/children[]/kind, &Type::Pointer
-	&ret @str.equal(~view/children[]/children[]/llvm, &s"%Later")
+	&try icmp eq i32 ~array/children[]/kind, &Type::Pointer
+	&ret @str.equal(~array/children[]/children[]/llvm, &s"%Later")
 }
 
 ; Inspect roots only after collection has reused and destroyed its scratch buffer.
 define private i1 @test.fields(&ref %Context ~ctx) {
-	~node: ptr(%TypeDef) = @module.find_type(&~ctx/module, &s"%Node")
+	~node: ptr(%TypeDef) = @module.find_type(&addr(~ctx/module), &s"%Node")
 	; The managed record owns precisely the original field list.
 	&try icmp ne ptr ~node, null
 	; Nested commas and the trailing comma must not contribute new fields.
 	&try icmp eq i64 ~node[]/count, 8
 	; A name lookup returns the same inline field as its source ordinal.
-	&try icmp eq ptr &(@typedef.find(~node[], &s"links")), &~node[]/fields[1]
+	&try icmp eq ptr &(@typedef.find(~node[], &s"links")), &addr(~node[]/fields[1])
 	; Ordinals begin at zero and follow declaration order.
 	&try icmp eq i64 ~node[]/fields[1]/ordinal, 1
-	&ref ~links: %Type = &~node[]/fields[1]/typ
+	&ref ~links: %Type = &addr(~node[]/fields[1]/typ)
 	; Erasing annotations must not change the stored source spelling.
-	&try @str.equal(@span.bytes(&~ctx/sources, ~links/span), &s"[2x ptr(ptr(%Node))]")
+	&try @str.equal(@span.bytes(&addr(~ctx/sources), ~links/span), &s"[2x ptr(ptr(%Node))]")
 	; Later compound lowerings must not overwrite this first generated spelling.
 	&try @str.equal(~links/llvm, &s"[2x ptr]")
 	; The array retains two pointer layers before reaching the recursive name.
@@ -62,7 +58,7 @@ define private i1 @test.fields(&ref %Context ~ctx) {
 	; A counted wrapper owns its source count and resolved digits.
 	&try icmp ne ptr ~links/sequence, null
 	; Only the numeric token belongs to the compact count.
-	&try @str.equal(@span.bytes(&~ctx/sources, ~links/sequence[]/count), &s"2")
+	&try @str.equal(@span.bytes(&addr(~ctx/sources), ~links/sequence[]/count), &s"2")
 	; The immediate element remains annotated after erasure.
 	&try icmp eq i32 ~links/children[]/kind, &Type::Pointer
 	; An annotated pointer carries a child but no sequence metadata.
@@ -84,20 +80,20 @@ define private i1 @test.fields(&ref %Context ~ctx) {
 	; A symbolic count stays pending even if the key exists later in this module.
 	&try icmp eq i64 ~node[]/fields[4]/typ/llvm/len, 0
 	; Preserve the full qualified key with its ampersand.
-	&try @str.equal(@span.bytes(&~ctx/sources, ~node[]/fields[4]/typ/sequence[]/count), &s"&Size.Count")
+	&try @str.equal(@span.bytes(&addr(~ctx/sources), ~node[]/fields[4]/typ/sequence[]/count), &s"&Size.Count")
 	; A forward name retains its own source spelling until I11.
 	&try @str.equal(~node[]/fields[4]/typ/children[]/llvm, &s"%Later")
 	; Preserve interior comments around a changed element.
 	&try @str.equal(~node[]/fields[5]/typ/llvm, &s"[3 x ; item\0A ptr]")
 	; Untouched native syntax should still point directly at its source.
-	%native = @span.bytes(&~ctx/sources, ~node[]/fields[6]/typ/span)
+	%native = @span.bytes(&addr(~ctx/sources), ~node[]/fields[6]/typ/span)
 	; Borrowing avoids allocating a second copy of the native spelling.
 	&try icmp eq ptr %native/data, ~node[]/fields[6]/typ/llvm/data
 	; An inline aggregate retains ordered members in addition to its spelling.
 	&try icmp eq i64 ~node[]/fields[7]/typ/len, 2
 	; A scalable vector in the aggregate lowers its element only.
 	&try @str.equal(~node[]/fields[7]/typ/llvm, &s"{ i8, <vscale x 4 x ptr> }")
-	~raw: ptr(%TypeDef) = @module.find_type(&~ctx/module, &s"%Raw")
+	~raw: ptr(%TypeDef) = @module.find_type(&addr(~ctx/module), &s"%Raw")
 	; A native named declaration has identity but no managed field names.
 	&try icmp ne ptr ~raw, null
 	; Native definitions remain distinguishable from empty managed structs.
@@ -109,7 +105,7 @@ define private i1 @test.fields(&ref %Context ~ctx) {
 define private i1 @test.duplicate(&ref %Diagnostics ~items) {
 	; All invalid fixtures should have exactly one primary.
 	&try icmp eq i64 ~items/len, 1
-	&ref ~item: %Diagnostic = &~items/data[0]
+	&ref ~item: %Diagnostic = &addr(~items/data[0])
 	; Other header errors have no field metadata requirement.
 	&if !@str.equal(~item/code, &s"duplicate_field") { &ret true }
 	; Both the spelling and original position must fit inline.
@@ -127,27 +123,27 @@ define private i1 @test.duplicate(&ref %Diagnostics ~items) {
 	&ret icmp eq i64 ~item/facts[1]/integer, 0
 }
 
-; Separate malformed-source runs from successful field and view assertions.
+; Separate malformed-source runs from successful field and fixed array assertions.
 define i32 @main(i32 %argc, ptr %argv) {
 	~ctx: %Context = zeroinitializer
 	~path: %Str = &s"build/types.xlls"
 	; Keep the successful source available for standalone optimized checks.
 	&if icmp eq i32 %argc, 2 { ~path = &s"build/types-invalid.xlls" }
 	; Do not collect an incomplete source graph.
-	&if !@include.load(&~ctx/inputs, &~ctx/sources, &~ctx/diagnostics, &~ctx/fragments, ~path) {
-		&ret @context.finish(&~ctx, 2)
+	&if !@include.load(&addr(~ctx/inputs), &addr(~ctx/sources), &addr(~ctx/diagnostics), &addr(~ctx/fragments), ~path) {
+		&ret @context.finish(&addr(~ctx), 2)
 	}
 	; Return the production diagnostic when the test supplies an invalid type.
-	&if !@module.collect(&~ctx) {
-		%valid = @test.duplicate(&~ctx/diagnostics)
-		%status = @context.finish(&~ctx, 1)
+	&if !@module.collect(&addr(~ctx)) {
+		%valid = @test.duplicate(&addr(~ctx/diagnostics))
+		%status = @context.finish(&addr(~ctx), 1)
 		; Distinguish invalid facts from the expected source failure.
 		&if !%valid { &ret 5 }
 		&ret %status
 	}
 	; Successful collection must leave all field pointers and spellings valid.
-	&if !@test.fields(&~ctx) { &ret @context.finish(&~ctx, 3) }
+	&if !@test.fields(&addr(~ctx)) { &ret @context.finish(&addr(~ctx), 3) }
 	; Reference permission is explicit and applies only at the root.
-	&if !@test.view(&~ctx) { &ret @context.finish(&~ctx, 4) }
-	&ret @context.finish(&~ctx, 0)
+	&if !@test.array(&addr(~ctx)) { &ret @context.finish(&addr(~ctx), 4) }
+	&ret @context.finish(&addr(~ctx), 0)
 }

@@ -17,7 +17,7 @@ define internal i1 @lifetime.backedge(&ref %FunctionEmitter ~work, ptr(%Lifetime
 		~cell: ptr(%Origin) = @origin.root(~use[]/cell)
 		; An assignment on a repeating edge may have introduced a managed target.
 		&if ~cell[]/borrowed {
-			&ret @flow.error(&~work, ~use[]/site, %edge, &s"loop repeats here", &s"managed_lifetime", &s"another iteration can reach borrowed storage", &s"keep the backing pointer independent of borrowed and tracked objects")
+			&ret @flow.error(~work, ~use[]/site, %edge, &s"loop repeats here", &s"managed_lifetime", &s"another iteration can reach borrowed storage", &s"keep the backing pointer independent of borrowed and tracked objects")
 		}
 		~use = ~use[]/next
 	}
@@ -47,7 +47,7 @@ define internal i1 @lifetime.capture(&ref %FunctionEmitter ~work, %Span %site, &
 	%previous = ~work/borrow_site
 	~work/preparing = true
 	~work/borrow_site = %site
-	%ok = @storage.resolve(&~work, %site, &~slot, null, %write)
+	%ok = @storage.resolve(~work, %site, ~slot, null, %write)
 	~work/borrow_site = %previous
 	~work/preparing = %preparing
 	&ret %ok
@@ -59,13 +59,13 @@ define internal i1 @lifetime.check(&ref %FunctionEmitter ~work, %Span %site, &re
 	&if ~slot/readonly {
 		&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"readonly_lifetime", &s"lifetime operation requires writable storage", &s"use a pointer to a writable backing slot")
 	}
-	; Inline arrays, views and addresses of managed objects retain their lifetime.
+	; Inline arrays and addresses of managed objects retain their lifetime.
 	&if or i1 ~slot/managed, &(xor i1 ~slot/external, true) {
 		&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"managed_lifetime", &s"slot has no independent external lifetime", &s"use a pointer to externally managed storage or move a whole local owner")
 	}
 	; Retain the pointer cell until all enclosing backedges are known.
 	&if ~work/repeating {
-		~use: ptr(%LifetimeUse) = @arena.alloc(&~work/arena, 1, &sizeof(%LifetimeUse))
+		~use: ptr(%LifetimeUse) = @arena.alloc(~work/arena, 1, &sizeof(%LifetimeUse))
 		; The binding table is restored before fallthrough validation.
 		&try icmp ne ptr ~use, null
 		~use[]/cell = ~slot/base
@@ -85,17 +85,17 @@ define internal i1 @lifetime.invalid(&ref %FunctionEmitter ~work, %Span %site) {
 define internal i1 @lifetime.extract(&ref %FunctionEmitter ~work, %Span %site, ptr(%Type) %expected, &ref %Storage ~source) {
 	%borrows = ~work/borrowed
 	; An effectful source index must not move its own base.
-	&try @lifetime.capture(&~work, %site, &~source, null)
+	&try @lifetime.capture(~work, %site, ~source, null)
 	~work/borrowed = %borrows
 	; Both a borrow and a protected pointer forbid extraction.
-	&try @lifetime.check(&~work, %site, &~source)
+	&try @lifetime.check(~work, %site, ~source)
 	&ref ~actual: %Type = @type.canonical(~source/type[])
 	; The extracted payload must admit the same ownership shape as a result.
 	&if and i1 &(icmp ne i32 ~actual/kind, &Type::Named), &(icmp ne i32 ~actual/kind, &Type::Variable) {
 		&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"invalid_extracted_type", &s"expected an object for extraction", &s"extract a named resource or a generic object")
 	}
 	; A relocation must not change the destructor or the element layout.
-	&if !@type.equal(&~actual, @type.canonical(%expected)) {
+	&if !@type.equal(~actual, @type.canonical(%expected)) {
 		&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"extraction_type_mismatch", &s"extracted object does not match the destination", &s"use the same object type for both slots")
 	}
 	~work/acquired = true
@@ -106,8 +106,8 @@ define internal i1 @lifetime.extract(&ref %FunctionEmitter ~work, %Span %site, p
 define internal i1 @lifetime.value(&ref %FunctionEmitter ~work, %Span %site, ptr(%Type) %expected, &ref %Value ~value) {
 	~source: %Storage
 	; Validate the source before reading its bytes.
-	&try @lifetime.extract(&~work, %site, %expected, &~source)
+	&try @lifetime.extract(~work, %site, %expected, ~source)
 	~value = zeroinitializer
 	~value/origin = ~source/origin
-	&ret @storage.finish(&~work, &~source, %site, false, zeroinitializer, &~value)
+	&ret @storage.finish(~work, ~source, %site, false, zeroinitializer, ~value)
 }

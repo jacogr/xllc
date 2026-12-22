@@ -10,7 +10,7 @@
 
 ; Specialize only the source expectations. The slot ABI remains address-based.
 define internal i1 @dispatch.select(&ref %FunctionEmitter ~work, &ref %Type ~owner, &ref %ResolvedCall ~call) {
-	&ret @dispatch.method(&~work, &~owner, &~call, @span.bytes(~work/inputs/sources[], ~call/receiver/operation), false)
+	&ret @dispatch.method(~work, ~owner, ~call, @span.bytes(~work/inputs/sources[], ~call/receiver/operation), false)
 }
 
 ; Synthetic destruction requires the compiler role even when other traits share its name.
@@ -27,14 +27,14 @@ define internal i1 @dispatch.method(&ref %FunctionEmitter ~work, &ref %Type ~own
 			~bound = ~bound[]/next
 			&continue
 		}
-		%slot = @trait.slot(&~trait, %name)
+		%slot = @trait.slot(~trait, %name)
 		; Two traits declaring an operation require disambiguation.
 		&if icmp ne i64 %slot, -1 {
 			; Never select by bound order alone.
 			&if icmp ne ptr ~selected, null {
 				&ret @resolve.conflict(~work/inputs/diagnostics[], %site, ~selected[]/site, &s"ambiguous_trait_method", &s"ambiguous method", &s"use a helper constrained by one trait")
 			}
-			~selected = &~trait/methods[%slot]
+			~selected = &addr(~trait/methods[%slot])
 			~context = ~bound[]/argument
 		}
 		~bound = ~bound[]/next
@@ -43,24 +43,24 @@ define internal i1 @dispatch.method(&ref %FunctionEmitter ~work, &ref %Type ~own
 	&if icmp eq ptr ~selected, null {
 		&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"missing_constraint", &s"no bound provides this method", &s"add the required trait to the generic parameter")
 	}
-	~call/fn = @arena.alloc(&~work/arena, 1, &sizeof(%Function))
+	~call/fn = @arena.alloc(~work/arena, 1, &sizeof(%Function))
 	; A worker cannot modify the shared trait signature.
 	&try icmp ne ptr ~call/fn, null
 	&ref ~fn: %Function = &addr(~call/fn[])
 	~fn = ~selected[]/signature
 	~fn/context = ~context
-	~fn/args = @arena.alloc(&~work/arena, ~fn/count, &sizeof(%Parameter))
+	~fn/args = @arena.alloc(~work/arena, ~fn/count, &sizeof(%Parameter))
 	; Parameter addresses must survive nested calls.
 	&try icmp ne ptr ~fn/args, null
 	~i: i64 = 0
 	; Replace every Self with the caller's rigid type variable.
 	&while icmp ult i64 ~i, ~fn/count {
-		&ref ~arg: %Parameter = &~fn/args[~i]
+		&ref ~arg: %Parameter = ~fn/args[~i]
 		~arg = ~selected[]/signature/args[~i]
 		; Concrete parameters can retain their immutable expectations.
 		&if icmp eq i32 ~arg/typ/kind, &Type::Variable {
 			~arg/typ = ~owner
-			~arg/expected = @type.address(&~work/arena, &~arg/typ, ~arg/span, &(icmp eq i32 ~arg/mode, &Parameter::Input))
+			~arg/expected = @type.address(~work/arena, ~arg/typ, ~arg/span, &(icmp eq i32 ~arg/mode, &Parameter::Input))
 			; Preserve the full access annotation for ordinary argument checks.
 			&try icmp ne ptr ~arg/expected, null
 		}
@@ -73,7 +73,7 @@ define internal i1 @dispatch.method(&ref %FunctionEmitter ~work, &ref %Type ~own
 ; Bare receivers can accept ordinary applications but cannot erase protected children.
 define internal i1 @dispatch.access(&ref %FunctionEmitter ~work, &ref %Type ~formal, &ref %Type ~actual, %Span %site, %Span %declaration) {
 	; Structural matching selected the receiver before this directional check.
-	&if @type.compatible(&~formal, &~actual) { &ret true }
+	&if @type.compatible(~formal, ~actual) { &ret true }
 	&ret @resolve.conflict(~work/inputs/diagnostics[], %site, %declaration, &s"invalid_reference_argument", &s"implementation would erase protected access", &s"preserve the applied receiver type in the implementation")
 }
 
@@ -83,9 +83,9 @@ define internal i1 @dispatch.reachable(&ref %FunctionEmitter ~work, %Span %site,
 	%requester = zext i32 ~work/fn[]/return_span/file to i64
 	%file = zext i32 %provider/file to i64
 	; An import can supply behaviour without exposing a single spelling.
-	&if @bitrows.test(&~work/inputs/module[]/access/view[]/reachable, %requester, %file) {
+	&if @bitrows.test(~work/inputs/module[]/access/view[]/reachable, %requester, %file) {
 		; The owning signature identifies the requester even for nested evidence.
-		&ret @usage.behavior(&~work/inputs/module[]/usage, ~work/fn[]/return_span/file, %site, %provider, %kind, %name)
+		&ret @usage.behavior(~work/inputs/module[]/usage, ~work/fn[]/return_span/file, %site, %provider, %kind, %name)
 	}
 	&ret @resolve.conflict(~work/inputs/diagnostics[], %site, %provider, &s"unreachable_implementation", &s"trait implementation is not reachable from this file", &s"add an empty import of the implementation provider with &import \22provider.xlls\22 {}")
 }
@@ -97,9 +97,9 @@ define private i1 @dispatch.prove(&ref %FunctionEmitter ~work, &ref %Impl ~impl,
 	; A nested application of the same constructor can still make progress.
 	&while icmp ne ptr ~active, null {
 		; Compare canonical owners only for the same unfinished registration.
-		&if and i1 &(icmp eq ptr ~active[]/impl, &~impl), &(icmp eq i64 ~active[]/name/len, 0) {
+		&if and i1 &(icmp eq ptr ~active[]/impl, &addr(~impl)), &(icmp eq i64 ~active[]/name/len, 0) {
 			; Re-entering the same obligation cannot establish its own proof.
-			&if @type.equal(~active[]/owner[], &~owner) {
+			&if @type.equal(~active[]/owner[], ~owner) {
 				&ret @resolve.conflict(~work/inputs/diagnostics[], %site, ~impl/site, &s"implementation_cycle", &s"recursive implementation request", &s"require behaviour on a smaller receiver argument")
 			}
 		}
@@ -107,13 +107,13 @@ define private i1 @dispatch.prove(&ref %FunctionEmitter ~work, &ref %Impl ~impl,
 	}
 	~args: ptr(%TypeArgument)
 	; Recover the pattern's binders rather than requiring every child to own.
-	&try @capture.arguments(&~work, &~impl, &~owner, %site, &~args)
+	&try @capture.arguments(~work, ~impl, ~owner, %site, ~args)
 	~frame: %Witness = zeroinitializer
-	~frame/impl = &~impl
-	~frame/owner = &~owner
+	~frame/impl = &addr(~impl)
+	~frame/owner = &addr(~owner)
 	~frame/next = ~work/witnesses
-	~work/witnesses = &~frame
-	%valid = @dispatch.bounds(&~work, ~impl/scope[], ~args, false)
+	~work/witnesses = &addr(~frame)
+	%valid = @dispatch.bounds(~work, ~impl/scope[], ~args, false)
 	~work/witnesses = ~frame/next
 	&ret %valid
 }
@@ -138,27 +138,27 @@ define internal i1 @dispatch.table(&ref %FunctionEmitter ~work, &ref %Bound ~bou
 		&ref ~trait: %Trait = &addr(~module/data[~bound/trait]/trait[])
 		~entry: ptr(%Impl)
 		; Match canonical applications with rigid caller variables.
-		&try @impl.find(&~module, &~trait, &~owner, null, false, &~entry)
+		&try @impl.find(~module, ~trait, ~owner, null, false, ~entry)
 		; Only a referenced implementation needs a physical table.
 		&if icmp ne ptr ~entry, null {
 			; Validate before any used flag, worker cache or shared constant lookup.
-			&try @dispatch.reachable(&~work, %site, ~entry[]/site, &s"implementation", ~module/data[~bound/trait]/name)
+			&try @dispatch.reachable(~work, %site, ~entry[]/site, &s"implementation", ~module/data[~bound/trait]/name)
 			; Structural overlap includes every application of a bare header.
 			; At use sites the ordinary access rule also applies to nested requests.
 			&if icmp eq ptr ~entry[]/scope, null {
 				; A concrete adapter cannot discard protected type arguments.
-				&try @dispatch.access(&~work, ~entry[]/owner[], &~owner, %site, ~entry[]/site)
+				&try @dispatch.access(~work, ~entry[]/owner[], ~owner, %site, ~entry[]/site)
 			}
 			; Association-only bounds must not introduce symbols or link dependencies.
 			&if !%emit {
 				; The concrete receiver already passed its access check.
 				&if icmp eq ptr ~entry[]/scope, null { &ret true }
-				&ret @dispatch.prove(&~work, ~entry[], &~owner, %site)
+				&ret @dispatch.prove(~work, ~entry[], ~owner, %site)
 			}
 			~entry[]/used = true
 			; A generic implementation borrows a record with its hidden operands.
 			&if icmp ne ptr ~entry[]/scope, null {
-				&ret @capture.resolve(&~work, ~entry[], &~owner, %site, &~name)
+				&ret @capture.resolve(~work, ~entry[], ~owner, %site, ~name)
 			}
 			~name = ~entry[]/table
 			&ret true
@@ -169,7 +169,7 @@ define internal i1 @dispatch.table(&ref %FunctionEmitter ~work, &ref %Bound ~bou
 
 ; Insert ordered behaviour pointers only after the complete layout prefix.
 define internal i1 @dispatch.arguments(&ref %FunctionEmitter ~work, &ref %Substitution ~env) {
-	&ret @dispatch.bounds(&~work, ~env/scope[], ~env/args, true)
+	&ret @dispatch.bounds(~work, ~env/scope[], ~env/args, true)
 }
 
 ; Association binders correspond by position even when a target uses fewer bounds.
@@ -178,18 +178,18 @@ define internal i1 @dispatch.bounds(&ref %FunctionEmitter ~work, &ref %Generics 
 	; Each incoming type argument owns its declared sequence of bounds.
 	&while icmp ult i64 ~i, ~scope/len {
 		~bound: ptr(%Bound) = ~scope/data[~i]/bounds
-		&ref ~arg: %TypeArgument = &~args[~i]
+		&ref ~arg: %TypeArgument = ~args[~i]
 		; No table is required for an unconstrained argument.
 		&while icmp ne ptr ~bound, null {
 			~name: %Str
 			; Validate membership even when the callee never calls a slot.
-			&try @dispatch.table(&~work, ~bound[], @type.canonical(~arg/typ[]), ~arg/origin, %emit, &~name)
+			&try @dispatch.table(~work, ~bound[], @type.canonical(~arg/typ[]), ~arg/origin, %emit, ~name)
 			; Direct destruction checks the association without extending its method ABI.
 			&if %emit {
 				; The layout prefix is always nonempty here.
-				&try @section.generated(&~work/body, &s", ptr ", ~arg/origin)
+				&try @section.generated(~work/body, &s", ptr ", ~arg/origin)
 				; Keep the witness tied to the type argument that selected it.
-				&try @section.generated(&~work/body, ~name, ~arg/origin)
+				&try @section.generated(~work/body, ~name, ~arg/origin)
 			}
 			~bound = ~bound[]/next
 		}
@@ -202,15 +202,15 @@ define internal i1 @dispatch.bounds(&ref %FunctionEmitter ~work, &ref %Generics 
 define internal i1 @dispatch.load(&ref %FunctionEmitter ~work, &ref %Function ~fn, %Span %site, &ref %Str ~callee) {
 	~address: %Str
 	; The entry address and function pointer are distinct SSA values.
-	&try @name.temp(&~work, &~address)
+	&try @name.temp(~work, ~address)
 	; Reserve the callee through any subsequent result allocation.
-	&try @name.temp(&~work, &~callee)
+	&try @name.temp(~work, ~callee)
 	~work/scratch/len = 0
 	; Every table starts with a contiguous prefix of opaque pointers.
-	&try icmp eq i32 &(@fmt.write2(&~work/scratch, &s"{} = getelementptr ptr, ptr {}, i64 ", ~address, ~fn/context)), &Fmt::Ok
+	&try icmp eq i32 &(@fmt.write2(~work/scratch, &s"{} = getelementptr ptr, ptr {}, i64 ", ~address, ~fn/context)), &Fmt::Ok
 	; Slot order comes from the trait declaration.
-	&try @buffer.append_decimal(&~work/scratch, ~fn/slot)
+	&try @buffer.append_decimal(~work/scratch, ~fn/slot)
 	; The original table remains available as the final context.
-	&try icmp eq i32 &(@fmt.write2(&~work/scratch, &s"\0A\09{} = load ptr, ptr {}\0A\09", ~callee, ~address)), &Fmt::Ok
-	&ret @section.generated(&~work/body, @buffer.view(&~work/scratch), %site)
+	&try icmp eq i32 &(@fmt.write2(~work/scratch, &s"\0A\09{} = load ptr, ptr {}\0A\09", ~callee, ~address)), &Fmt::Ok
+	&ret @section.generated(~work/body, @buffer.view(~work/scratch), %site)
 }

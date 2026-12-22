@@ -17,7 +17,7 @@ define internal i64 @system.monotonic_ns(i32 %clock) {
 	&if icmp eq i32 %clock, 0 { &ret -1 }
 	~ts: [2 x i64]
 	; Instrumentation errors must not change the command's status.
-	&if icmp ne i32 &(@clock_gettime(%clock, &~ts[0])), 0 { &ret -1 }
+	&if icmp ne i32 &(@clock_gettime(%clock, &addr(~ts[0]))), 0 { &ret -1 }
 	&ret add i64 &(mul i64 ~ts[0], 1000000000), ~ts[1]
 }
 

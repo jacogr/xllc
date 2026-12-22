@@ -43,10 +43,10 @@ define i32 @main() {
 	~last: %Identity(%Identity(%Record)) = zeroinitializer
 	~last/value = 41
 	~first: %Record = zeroinitializer
-	~first/next = &~last
-	~slot: %Link(%Record) = &~first
+	~first/next = &addr(~last)
+	~slot: %Link(%Record) = &addr(~first)
 	~nodes: %Nodes
-	~nodes/data = &~slot
+	~nodes/data = &addr(~slot)
 	; An explicit generic alias and its ordinary alias must agree on layout.
 	&if icmp ne i64 &(@stride<%Pointers(%Record)>()), &sizeof(%Nodes) { &ret 1 }
 	%copy = @copy(~nodes)

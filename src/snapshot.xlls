@@ -59,7 +59,7 @@ define internal void @snapshot.arena(&ref %ArenaStats ~out, &ref %Arena ~arena) 
 		~out/blocks = add i64 ~out/blocks, 1
 		~out/used = add i64 ~out/used, ~block[]/used
 		~out/reserved = add i64 ~out/reserved, ~block[]/size
-		@snapshot.maximum(&~out/largest, ~block[]/size)
+		@snapshot.maximum(~out/largest, ~block[]/size)
 		~block = ~block[]/previous
 	}
 	~out/slack = sub i64 ~out/reserved, ~out/used

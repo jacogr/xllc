@@ -55,18 +55,18 @@ define i32 @main() {
 	%read = %cell.value.read()
 	; The entire dotted SSA name belongs to the receiver.
 	&if icmp ne i32 %read, 40 { &ret 1 }
-	%sum = ~group/current.plus(@change(&~group/current))
+	%sum = ~group/current.plus(@change(&addr(~group/current)))
 	; A late load would add two to the mutated value instead.
 	&if icmp ne i32 %sum, 42 { &ret 2 }
 	; Updating the mutable copy cannot write back to the original.
 	&if icmp ne i32 ~group/current/value, 1 { &ret 3 }
 	~count: i32 = 0
-	~group/cells[@next(&~count)].set(@next(&~count))
+	~group/cells[@next(&addr(~count))].set(@next(&addr(~count)))
 	; The index and ordinary argument execute once each in that order.
 	&if icmp ne i32 ~count, 2 { &ret 4 }
 	; The receiver selected element zero before the argument returned one.
 	&if icmp ne i32 ~group/cells[0]/value, 1 { &ret 5 }
-	%ptr = &~group/cells[1]
+	%ptr = &addr(~group/cells[1])
 	%ptr.set(42)
 	; An exact pointer value can also satisfy an ordinary pointer formal.
 	&if icmp ne i32 &(%ptr.peek()), 42 { &ret 6 }
@@ -74,7 +74,7 @@ define i32 @main() {
 	&if icmp ne i32 &(%ptr[].read()), 42 { &ret 7 }
 	; Inference may inspect a side-effecting path without evaluating its index.
 	~count = 0
-	%stride = ~group/cells[@next(&~count)].stride(&~count)
+	%stride = ~group/cells[@next(&addr(~count))].stride(&addr(~count))
 	; Only materialization may advance the counter.
 	&if icmp ne i32 ~count, 1 { &ret 8 }
 	; The hint provides i32 despite the unrelated receiver.

@@ -9,7 +9,7 @@
 ; Print the internal inventory without extending the public inspection schema.
 define private i1 @test.edges(&ref %Context ~ctx, %Str %path) {
 	; Complete ordinary traversal and resolve even unused providers.
-	&try @module.prepare(&~ctx, %path)
+	&try @module.prepare(&addr(~ctx), %path)
 	; A repeated peer and a back edge contribute only one function and one global.
 	&try icmp eq i64 ~ctx/module/len, 2
 	; Two ordinary sources and four provider sources share one ID space.
@@ -18,11 +18,11 @@ define private i1 @test.edges(&ref %Context ~ctx, %Str %path) {
 	&try icmp eq i64 ~ctx/inputs/data[1]/source, -1
 	; The asset adds exactly one input beyond the physical sources.
 	&try icmp eq i64 ~ctx/inputs/len, &(add i64 ~ctx/sources/len, 1)
-	&ref ~edges: %SourceEdges = &~ctx/sources/edges
+	&ref ~edges: %SourceEdges = &addr(~ctx/sources/edges)
 	~i: i64 = 0
 	; Read the rows after all source and edge reallocations have finished.
 	&while icmp ult i64 ~i, ~edges/len {
-		&ref ~edge: %SourceEdge = &~edges/data[~i]
+		&ref ~edge: %SourceEdge = &addr(~edges/data[~i])
 		%written = call i32 (i32, ptr, ...) @dprintf(i32 1, ptr &"%u %u %u %llu %llu\0A", i32 ~edge/site/file, i32 ~edge/target, i32 ~edge/kind, i64 ~edge/site/start, i64 ~edge/site/end)
 		; Avoid accepting a partial trace.
 		&try icmp sgt i32 %written, 0
@@ -39,6 +39,6 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	~root: %Str
 	~root/data = %argv[1]
 	~root/len = @strlen(~root/data)
-	%ok = @test.edges(&~ctx, ~root)
-	&ret @context.finish(&~ctx, &(select i1 %ok, i32 0, i32 1))
+	%ok = @test.edges(&addr(~ctx), ~root)
+	&ret @context.finish(&addr(~ctx), &(select i1 %ok, i32 0, i32 1))
 }

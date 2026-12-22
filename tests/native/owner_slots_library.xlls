@@ -57,7 +57,7 @@ define internal &own ?T @slots.remove(&ref %Slots(T) ~slots, i1 %present) {
 	; Absence must not dereference an uninitialized position.
 	&if !%present { &none }
 	&init ~slots/data[1] = &extract ~slots/data[0]
-	&defer @poison(&~slots/data[1])
+	&defer @poison(&addr(~slots/data[1]))
 	&ret &extract ~slots/data[1]
 }
 

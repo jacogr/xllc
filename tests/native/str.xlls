@@ -8,10 +8,10 @@ define i32 @main() {
 	~a: [4 x i8] = c"A\00BA"
 	~b: [4 x i8] = c"A\00BA"
 	~left: %Str
-	~left/data = &~a[0]
+	~left/data = &addr(~a[0])
 	~left/len = 4
 	~right: %Str
-	~right/data = &~b[0]
+	~right/data = &addr(~b[0])
 	~right/len = 4
 	; Equal payloads must compare equal across independent allocations.
 	&if !@str.equal(~left, ~right) { &ret 1 }
@@ -23,7 +23,7 @@ define i32 @main() {
 
 	%middle = @str.slice(~left, 1, 3)
 	; A slice borrows the exact interior address without copying.
-	&if icmp ne ptr %middle/data, &~a[1] { &ret 4 }
+	&if icmp ne ptr %middle/data, &addr(~a[1]) { &ret 4 }
 	; The exclusive end leaves exactly the zero and B.
 	&if !@str.equal(%middle, &s"\00B") { &ret 5 }
 	; A zero byte at the start is a valid match.

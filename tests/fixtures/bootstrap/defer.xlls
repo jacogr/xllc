@@ -11,7 +11,7 @@ define internal void @record(&ref i32 ~trace, i32 %digit) {
 
 ; An argument with a side effect exposes early or repeated evaluation.
 define internal i32 @observe(&ref i32 ~trace, i32 %digit) {
-	@record(&~trace, 3)
+	@record(&addr(~trace), 3)
 	&ret %digit
 }
 
@@ -27,10 +27,10 @@ define internal i32 @capture(&ref i32 ~trace) {
 	~i: i32 = 0
 	~cells[1]/n = 1
 	%saved = ~cells[1]/n
-	&defer @record(&~trace, %saved)
+	&defer @record(&addr(~trace), %saved)
 	&defer @record(
-		&~trace,
-		@observe(&~trace, ~cells[1]/n)
+		&addr(~trace),
+		@observe(&addr(~trace), ~cells[1]/n)
 	)
 	&defer ~cells[~i].finish()
 	~i = 1
@@ -40,25 +40,25 @@ define internal i32 @capture(&ref i32 ~trace) {
 
 ; Keep the outer registration across fallthrough, continue and break.
 define internal void @iterations(&ref i32 ~trace) {
-	&defer @record(&~trace, 9)
+	&defer @record(&addr(~trace), 9)
 	~i: i32 = 0
 	; Each iteration registers a fresh late read.
 	&while icmp ult i32 ~i, 4 {
-		&defer @record(&~trace, ~i)
+		&defer @record(&addr(~trace), ~i)
 		~i = add i32 ~i, 1
 		; Exiting an arm unwinds its own cleanup before the loop body.
 		&if icmp eq i32 ~i, 2 {
-			&defer @record(&~trace, 4)
+			&defer @record(&addr(~trace), 4)
 			&continue
 		}
 		; A nested loop exit must leave the outer iteration active.
 		&if icmp eq i32 ~i, 3 {
 			; The inner break runs only the inner action.
 			&while true {
-				&defer @record(&~trace, 5)
+				&defer @record(&addr(~trace), 5)
 				&break
 			}
-			&defer @record(&~trace, 6)
+			&defer @record(&addr(~trace), 6)
 			&break
 		}
 	}
@@ -67,21 +67,21 @@ define internal void @iterations(&ref i32 ~trace) {
 
 ; Only successful guards reach the second registration.
 define internal !i32 @produce(&ref i32 ~trace, i1 %ok) {
-	&defer @record(&~trace, 1)
+	&defer @record(&addr(~trace), 1)
 	&try %ok
-	&defer @record(&~trace, 2)
+	&defer @record(&addr(~trace), 2)
 	&ret add i32 ~trace, 42
 }
 
 ; Forward a payload through a nested scope or fail before entering it.
 define internal !i32 @forward(&ref i32 ~trace, i1 %enter, i1 %ok) {
-	&defer @record(&~trace, 5)
+	&defer @record(&addr(~trace), 5)
 	; An early failure must leave the caller's sentinel untouched.
 	&if !%enter { &fail }
 	; Both propagation edges run the arm cleanup before the function cleanup.
 	&if %enter {
-		&defer @record(&~trace, 4)
-		&ret &try @produce(&~trace, %ok)
+		&defer @record(&addr(~trace), 4)
+		&ret &try @produce(&addr(~trace), %ok)
 	}
 	&fail
 }
@@ -89,18 +89,18 @@ define internal !i32 @forward(&ref i32 ~trace, i1 %enter, i1 %ok) {
 ; Observe the physical status independently of the caller's output slot.
 define i32 @main() {
 	~trace: i32 = 0
-	%value = @capture(&~trace)
+	%value = @capture(&addr(~trace))
 	; Mutating the cell at exit cannot change the captured return value.
 	&if icmp ne i32 %value, 2 { &ret 1 }
 	; The saved digit is frozen while the receiver and arguments are late.
 	&if icmp ne i32 ~trace, 371 { &ret 2 }
 	~trace = 0
-	@iterations(&~trace)
+	@iterations(&addr(~trace))
 	; Every loop transfer must unwind the correct suffix exactly once.
 	&if icmp ne i32 ~trace, 1425639 { &ret 3 }
 	~trace = 0
 	~out: i32 = 91
-	%early = call i1 @forward(ptr &~out, ptr &~trace, i1 false, i1 true)
+	%early = call i1 @forward(ptr &addr(~out), ptr &addr(~trace), i1 false, i1 true)
 	; Explicit failure reaches only the outer registration.
 	&if %early { &ret 4 }
 	; Failure must not publish the output.
@@ -108,7 +108,7 @@ define i32 @main() {
 	; A skipped scope contributes no actions.
 	&if icmp ne i32 ~trace, 5 { &ret 6 }
 	~trace = 0
-	%failed = call i1 @forward(ptr &~out, ptr &~trace, i1 true, i1 false)
+	%failed = call i1 @forward(ptr &addr(~out), ptr &addr(~trace), i1 true, i1 false)
 	; A failed guard propagates through the caller.
 	&if %failed { &ret 7 }
 	; No intermediate slot may leak into the destination.
@@ -116,11 +116,11 @@ define i32 @main() {
 	; The producer exits before either caller scope.
 	&if icmp ne i32 ~trace, 145 { &ret 9 }
 	~trace = 0
-	%ok = call i1 @forward(ptr &~out, ptr &~trace, i1 true, i1 true)
+	%ok = call i1 @forward(ptr &addr(~out), ptr &addr(~trace), i1 true, i1 true)
 	; Success keeps earlier registrations live.
 	&if !%ok { &ret 10 }
 	; Normal arm fallthrough runs before the next statement.
-	&if %ok { &defer @record(&~trace, 6) }
+	&if %ok { &defer @record(&addr(~trace), 6) }
 	; Verify both the successful producer and the arm cleanup.
 	&if icmp ne i32 ~trace, 21456 { &ret 11 }
 	&ret ~out
