@@ -6914,9 +6914,18 @@ def check_pointer_operands(driver):
 declare void @fill(ptr(T), i64, T)
 &generic T
 define void @probe(ptr(i8) %bytes, ptr(&const i8) %ro, ptr(ptr(&const i8)) %nested,
-	ptr(%Box(i32)) %box, ptr addrspace(1) %remote, T ~x) {
+	ptr(%Box(i32)) %box, ptr addrspace(1) %remote, T ~x,
+	ptr(ptr addrspace(1)) %slot, ptr([2 x %Box(i32)]) %array, ptr({ i32, %Box(i32) }) %record) {
 """
-	source.write_text(header + " %other = ptr addrspace(1) %remote\n ~copy: T = T ~x\n @fill(ptr(i32) %bytes, 64, 42)\n &ret\n}\n")
+	source.write_text(header + """ %other = ptr addrspace(1) %remote
+ %a = ptr(ptr addrspace(1)) %slot
+ %b = ptr([2 x %Box(i32)]) %array
+ %c = ptr({ i32, %Box(i32) }) %record
+ ~copy: T = T ~x
+ @fill(ptr(i32) %bytes, 64, 42)
+ &ret
+}
+""")
 	ir = subprocess.check_output([driver, "expand", source], timeout=15)
 	if b"call void @llvm.memmove" not in ir or b"store i32 42," not in ir:
 		# The erased source keeps its address and the pointer settles the literal width.
@@ -6929,6 +6938,10 @@ define void @probe(ptr(i8) %bytes, ptr(&const i8) %ro, ptr(ptr(&const i8)) %nest
 		("%p = ptr(%Box(i8)) %box", "storage_type_mismatch"),
 		("%p = ptr(i32) %remote", "storage_type_mismatch"),
 		("%p = ptr addrspace(2) %remote", "storage_type_mismatch"),
+		("%p = ptr(ptr addrspace(2)) %slot", "storage_type_mismatch"),
+		("%p = ptr(ptr) %slot", "storage_type_mismatch"),
+		("%p = ptr([2 x %Box(i8)]) %array", "storage_type_mismatch"),
+		("%p = ptr({ i32, %Box(i8) }) %record", "storage_type_mismatch"),
 		("@fill(ptr(i32) %bytes, 64, i64 42)", "conflicting_type_arguments"),
 		("@fill<i32>(%bytes, 64, 42)", "argument_type_mismatch"),
 	):

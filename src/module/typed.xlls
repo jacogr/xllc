@@ -107,6 +107,31 @@ define internal i1 @typed.split(&ref %FunctionEmitter ~work, &ref %Type.Parts ~p
 	&ret true
 }
 
+; Inspect corresponding storage members without following nominal field
+; tables. Only the finite source annotations participate in this comparison.
+define private i1 @typed.members(&ref %Type ~left, &ref %Type ~right) {
+	; A qualified slot must retain its address space in either direction.
+	&if or i1 &(@type.native_pointer(&~left)), &(@type.native_pointer(&~right)) {
+		&ret @type.equal(&~left, &~right)
+	}
+	; Different object layouts can be selected explicitly at this use.
+	&if icmp ne i32 ~left/kind, ~right/kind { &ret true }
+	; A repeated header keeps all its type arguments, even inside an array.
+	&if icmp eq i32 ~left/kind, &Type::Named {
+		; Unrelated declarations have no corresponding application arguments.
+		&if icmp ne ptr ~left/identity, ~right/identity { &ret true }
+		&ret @type.equal(&~left, &~right)
+	}
+	~i: i64 = 0
+	; Compare each shared position in pointers, sequences and inline records.
+	&while and i1 &(icmp ult i64 ~i, ~left/len), &(icmp ult i64 ~i, ~right/len) {
+		; Resolve aliases before comparing a nested member.
+		&try @typed.members(@type.canonical(&~left/children[~i]), @type.canonical(&~right/children[~i]))
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
 ; Reinterpret only a pointer value. Ordinary destination checks still apply
 ; to the result, and neither the source slot nor its definition changes.
 define internal i1 @typed.reinterpret(&ref %Type ~target, &ref %Type ~source) {
@@ -120,19 +145,7 @@ define internal i1 @typed.reinterpret(&ref %Type ~target, &ref %Type ~source) {
 	&if @type.protected_children(&~source) { &ret false }
 	; Introducing nested protection could change what can be stored.
 	&if @type.protected_children(&~target) { &ret false }
-	; Follow matching pointer layers to the first concrete object.
-	&if or i1 &(icmp eq i64 ~target/len, 0), &(icmp eq i64 ~source/len, 0) { &ret true }
-	%left = @type.canonical(~target/children)
-	%right = @type.canonical(~source/children)
-	; Deeper slots must also retain arguments of the same generic header.
-	&if and i1 &(icmp eq i32 %left[]/kind, &Type::Pointer), &(icmp eq i32 %right[]/kind, &Type::Pointer) {
-		&ret @typed.reinterpret(%left, %right)
-	}
-	; Different object layouts may be selected explicitly at this use.
-	&if icmp eq ptr %left[]/identity, null { &ret true }
-	; Conflicting applications of one declaration require exact agreement.
-	&if icmp ne ptr %left[]/identity, %right[]/identity { &ret true }
-	&ret @type.equal(%left, %right)
+	&ret @typed.members(&~target, &~source)
 }
 
 ; Give an SSA pointer snapshot a physical definition for native and managed
