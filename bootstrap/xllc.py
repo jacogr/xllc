@@ -543,8 +543,11 @@ def collect(source, types):
 
 
 def layout_type(group, types):
-	"""Parse the type inside a balanced layout query without resolving variables."""
+	"""Read a balanced type operand before layout or explicit ABI substitution."""
 	parts = pieces(group, 1, len(group) - 1)
+	if not group.startswith(b"(") or not parts:
+		# A marker requires a nonempty parenthesized type.
+		raise ValueError("expected parenthesized type")
 	return types.get(group[parts[0].start:parts[-1].stop])
 
 
@@ -708,10 +711,22 @@ def constants(text, literals, types, layouts=None):
 		# Use the shared scanner so delimiters inside literals remain ordinary bytes.
 		token = match[0]
 		start, end = match.span()
-		if token in (b"&sizeof", b"&alignof"):
-			# The operand is one balanced type group, possibly with nested annotations.
-			a, end = next(units(text, end, len(text)))
-			value = layout_value(layout_type(text[a:end], types), token, layouts)
+		if start < cursor:
+			# An earlier query already consumed this token inside its type.
+			continue
+		if token in (b"&sizeof", b"&alignof", b"&type"):
+			# Only explicit markers consume a type, leaving LLVM function types intact.
+			a, end = next(units(text, end, len(text)), (end, end))
+			info = layout_type(text[a:end], types)
+			if token == b"&type":
+				# Aggregate constants cannot depend on a generic caller's bindings.
+				if any(info.variables()) or not info.llvm:
+					# Reject open types before erasing their arguments.
+					raise ValueError(f"expected closed type in {token!r}")
+				value = info.llvm
+			else:
+				# Layout queries keep their ordinary target-dependent representation.
+				value = layout_value(info, token, layouts)
 		elif token.startswith(b"'"):
 			# Character literals are untyped integers, never addresses.
 			value = byte_value(token)
@@ -1348,8 +1363,11 @@ class Function:
 			if part.startswith((b"'", b'&"', b'&s"', b'&z"')):
 				# Decode only the current site so an index can materialize its own literals.
 				value = constants(part, self.literals, self.types, self.layouts)
-			elif part in (b"&sizeof", b"&alignof"):
-				# A size operand consumes the balanced type immediately after it.
+			elif part in (b"&sizeof", b"&alignof", b"&type"):
+				# A marked operand consumes the balanced type immediately after it.
+				if i + 1 == len(parts):
+					# Reject a trailing marker without indexing past the statement.
+					raise ValueError("expected parenthesized type")
 				end = parts[i + 1].stop
 				value = constants(text[span.start:end], self.literals, self.types, self.layouts)
 			elif part == b"&" and following == b"(":
@@ -1846,18 +1864,18 @@ def canonical_path(requested):
 		_libc.free(address)
 
 
-# Match only literal zero-terminated requests outside comments and quoted tokens.
-_embed = re.compile(rb'&embed[ \t]+z"([^"\r\n\x00]+)"|' + _atom.pattern)
+# Match literal slice and zero-terminated requests outside comments and quoted tokens.
+_embed = re.compile(rb'&embed[ \t]+([sz]?)"([^"\r\n\x00]+)"|' + _atom.pattern)
 
 
 def embed_bytes(source, parent, dependencies):
-	"""Lower bootstrap file operands to ordinary escaped pointer literals."""
+	"""Lower bootstrap file operands to ordinary escaped slice or pointer literals."""
 	def replace(match):
 		"""Retain every unrelated token and load relative to the containing file."""
 		if match[1] is None:
 			# The shared scanner consumes quoted text and comments as whole tokens.
 			return match[0]
-		child = match[1].decode("utf-8")
+		child = match[2].decode("utf-8")
 		if os.path.isabs(child):
 			# Absolute paths cannot be relocated with the source tree.
 			raise ValueError(f"{parent}: expected relative embed path: {child}")
@@ -1866,7 +1884,9 @@ def embed_bytes(source, parent, dependencies):
 		if dependencies is not None:
 			# Record binary assets without adding them to the include-once set.
 			remember(dependencies, requested, str(path), False)
-		return b'&"' + b"".join(b"\\%02X" % byte for byte in path.read_bytes()) + b'"'
+		# Default and explicit s requests share byte-counted literal lowering.
+		prefix = b'&"' if match[1] == b"z" else b'&s"'
+		return prefix + b"".join(b"\\%02X" % byte for byte in path.read_bytes()) + b'"'
 
 	return _embed.sub(replace, source) if b"&embed" in source else source
 
