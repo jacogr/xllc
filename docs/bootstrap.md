@@ -28,6 +28,8 @@ The [G track](implementation.md#extension-plan-for-review) starts with recursive
 
 Python accepts quoted file imports with explicit selections or empty braces. For example, `&import "lexer.xlls" { %Token, &Token::Identifier, @token.read }` and `&import "helpers.xlls" {}` both compose the entire file. For quoted files the bootstrap checks the list syntax and discards the selections. Includes and imports share one depth-first walk, canonical visited set and dependency list. A repeated request or cycle emits no second copy.
 
+When composing distinct files, Python emits one definition for matching public `%FILE = type opaque` declarations. It tracks the declaring file across include boundaries so a duplicate in the same file still fails. Concrete layouts remain subject to LLVM validation. The bootstrap does not check handle assignments or enforce native module visibility.
+
 Header imports also require explicit braces. For example, `&import <sys/wait.h> { @waitpid }` selects from `bindings/sys/wait.xlls` relative to the checkout containing `bootstrap/xllc.py`. Each slash-separated component uses ASCII letters, digits, underscores or hyphens, with a final `.h` suffix. Selection uses the same canonical visit and dependency records as file imports.
 
 An active `&export @physical as @logical` in a header maps selected `@logical` tokens in the importing file to `@physical`. This includes earlier uses, raw LLVM calls, global addresses and function pointers. The declaration keeps its physical spelling. Siblings have independent selections. See the [isolated two-host fixture](../tests/fixtures/bootstrap/headers/main.xlls).

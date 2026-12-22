@@ -1995,6 +1995,59 @@ def selected_ranges(source, path, host, start=0, end=None, depth=0):
 	yield cursor, end
 
 
+def share_opaque(source, path, providers):
+	"""Suppress only repeated public native opaque layouts in composed source gaps."""
+	if b"opaque" not in source:
+		# Most fragments contain no potential declarations.
+		return source
+	output = []
+	cursor = 0
+	pending = None
+	for first, last in boundaries(source, 0, len(source), b"\n"):
+		if pending is not None and source[first] in (b"=", b"type", b"opaque"):
+			# A native type prefix may continue across blank lines and comments.
+			first = pending
+		pending = None
+		name = source[first]
+		if not name.startswith(b"%"):
+			# Directives, linkage modifiers and balanced bodies cannot introduce a public handle.
+			continue
+		if first == last or source[last] in (b"=", b"type"):
+			# Recheck the entire prefix before accepting a later opaque token.
+			pending = first
+			continue
+		if source[last] != b"opaque":
+			# Concrete layouts stay in the stream for normal LLVM validation.
+			continue
+		parts = pieces(source, first.start, last.stop)
+		if [source[part] for part in parts[1:]] != [b"=", b"type", b"opaque"]:
+			# Do not infer identity from a suffix or a managed type.
+			continue
+		if name.startswith(b'%"'):
+			# Quoted LLVM names share the decoded key, including quoted digits.
+			key = decode_bytes(name[2:-1])
+		elif re.fullmatch(rb"%[-a-zA-Z$._][-a-zA-Z$._0-9]*", name):
+			# Unquoted numeric slots belong to LLVM's numbering.
+			key = name[1:]
+		else:
+			# Leave malformed spellings to the assembler.
+			continue
+		if not key:
+			# An anonymous type has no public identity.
+			continue
+		files = providers.setdefault(key, set())
+		if path in files:
+			# A prior provider must not hide a second declaration in this physical file.
+			raise ValueError(f"{path}: duplicate opaque type {name!r}")
+		if files:
+			# Keep comments and line boundaries, including trivia after the equals sign.
+			for part in parts:
+				output.append(source[cursor:part.start])
+				cursor = part.stop
+		files.add(path)
+	return b"".join(output) + source[cursor:]
+
+
 def read_module(root, dependencies=None, *, host=sys.platform):
 	"""Compose each file once and defer local substitutions until all imports are known."""
 	seen = {}
@@ -2014,7 +2067,7 @@ def read_module(root, dependencies=None, *, host=sys.platform):
 		source = path.read_bytes()
 		if b"&include" not in source and b"&cfg" not in source and b"&import" not in source and b"&export" not in source:
 			# Ordinary modules need no extra scanner pass.
-			output.append((embed_bytes(source, path, dependencies), aliases))
+			output.append((embed_bytes(source, path, dependencies), aliases, path))
 			return exports
 		ranges = selected_ranges(source, path, host) if b"&cfg" in source else [(0, len(source))]
 		for start, end in ranges:
@@ -2030,7 +2083,7 @@ def read_module(root, dependencies=None, *, host=sys.platform):
 			if source[first] not in (b"&include", b"&cfg", b"&import", b"&export"):
 				# Keep unrelated module text in the gap before the next directive.
 				continue
-			output.append((embed_bytes(source[cursor:first.start], path, dependencies), aliases))
+			output.append((embed_bytes(source[cursor:first.start], path, dependencies), aliases, path))
 			cursor = last.stop
 			if source[first] == b"&export":
 				# Consume the directive, leaving the physical declaration unchanged.
@@ -2072,10 +2125,17 @@ def read_module(root, dependencies=None, *, host=sys.platform):
 						# Two headers cannot give one caller contradictory rewrites.
 						raise ValueError(f"{path}: conflicting imports for {name!r}")
 		# Retain the directive's newline even if the child ends in a comment.
-		output.append((embed_bytes(source[cursor:end], path, dependencies), aliases))
+		output.append((embed_bytes(source[cursor:end], path, dependencies), aliases, path))
 
 	visit(os.fspath(root))
-	return b"".join(apply_exports(text, aliases) for text, aliases in output)
+	providers = {}
+	result = []
+	for text, aliases, path in output:
+		if len(seen) > 1:
+			# A canonical path can contribute several fragments around nested imports.
+			text = share_opaque(text, path, providers)
+		result.append(apply_exports(text, aliases))
+	return b"".join(result)
 
 
 def remember(paths, requested, canonical, root):
