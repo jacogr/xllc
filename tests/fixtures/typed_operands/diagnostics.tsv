@@ -1,0 +1,27 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# case	code	selection
+null	missing_type_arguments	@width
+zero	missing_type_arguments	@width
+undef	missing_type_arguments	@width
+poison	missing_type_arguments	@width
+aggregate	missing_type_arguments	@width
+instruction	missing_type_arguments	@width
+second-use	missing_type_arguments	@width
+wrong-ssa	storage_type_mismatch	%fixed
+typed-null	storage_type_mismatch	null
+duplicate-same	duplicate_operand_type	%Bad
+duplicate-other	duplicate_operand_type	%Other
+literal-conflict	conflicting_type_arguments	42
+integer-width	storage_type_mismatch	i64 42
+typed-instruction	typed_instruction	add i32 1, 2
+boolean	storage_type_mismatch	true
+float	storage_type_mismatch	1.0
+integer	storage_type_mismatch	5
+string-pointer	storage_type_mismatch	&z"x"
+string-record	storage_type_mismatch	&s"x"
+embed-bytes	storage_type_mismatch	&embed "typed-asset.bin"
+embed-string	storage_type_mismatch	&embed z"typed-asset.bin"
+symbolic-overflow	integer_literal_overflow	&Huge
+signed-overflow	integer_literal_overflow	-129
+unsigned-overflow	integer_literal_overflow	18446744073709551616

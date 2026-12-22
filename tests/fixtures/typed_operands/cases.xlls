@@ -1,0 +1,93 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; template
+
+%Bad = &type { data: ptr, len: i32 }
+%Other = &alias %Bad
+&const Byte = '*'
+&const Huge = 256
+&generic T
+declare i64 @width(T)
+&generic T
+declare i64 @pair(T, T)
+
+; The raw instruction has no registered source type.
+define i32 @probe(i16 %fixed) {
+ %raw = add i32 1, 2
+  ; body
+&ret 0
+}
+
+; case statement null
+@width(null)
+
+; case statement zero
+@width(zeroinitializer)
+
+; case statement undef
+@width(undef)
+
+; case statement poison
+@width(poison)
+
+; case statement aggregate
+@width({ i32 1 })
+
+; case statement instruction
+@width(&(add i32 1, 2))
+
+; case statement second-use
+@width(i32 %raw)
+@width(%raw)
+
+; case statement wrong-ssa
+@width(i32 %fixed)
+
+; case statement typed-null
+@width(i32 null)
+
+; case statement duplicate-same
+~a: %Bad = %Bad %Bad zeroinitializer
+
+; case statement duplicate-other
+~a: %Bad = %Bad %Other zeroinitializer
+
+; case statement literal-conflict
+@pair(&Byte, 42)
+
+; case statement integer-width
+~a: i32 = i64 42
+
+; case statement typed-instruction
+~a: i32 = i32 add i32 1, 2
+
+; case statement boolean
+~a: i32 = true
+
+; case statement float
+~a: i32 = 1.0
+
+; case statement integer
+~a: double = 5
+
+; case statement string-pointer
+~a: ptr(i32) = &z"x"
+
+; case statement string-record
+~a: %Bad = &s"x"
+
+; case statement embed-bytes
+~a: i32 = &embed "typed-asset.bin"
+
+; case statement embed-string
+~a: %Bad = &embed z"typed-asset.bin"
+
+; case statement symbolic-overflow
+~a: i8 = &Huge
+
+; case statement signed-overflow
+~a: i8 = -129
+
+; case statement unsigned-overflow
+@width(18446744073709551616)
