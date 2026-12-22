@@ -18,6 +18,7 @@ from binding_tests import (
 	native_catalogue, native_provider, native_catalogue_report, native_catalogue_link,
 	binding_inventory, native_header_inventory,
 )
+from execution_tests import execute_fixture, execute_fixtures
 from rejection_tests import check_rejections, rejections
 from runner_support import bootstrap, build, fingerprint, llvm, report, selected, source_build, unique
 from reproduction import compiler_root, native_fixpoint, native_reproduction
@@ -5205,20 +5206,8 @@ def native_expand_operands():
 	driver = build / "xllc"
 	program = build / "operands.bc"
 
-	def execute(path):
-		"""Ask LLVM to verify the expanded program and run its observable checks."""
-		result = subprocess.run([driver, "expand", path], capture_output=True, timeout=15)
-		if result.returncode or result.stderr:
-			# Native expansion must succeed independently of the verification command.
-			sys.exit(f"native_expand_operands: expansion failed: {result}")
-		subprocess.run([llvm / "llvm-as", "-o", program], input=result.stdout, check=True)
-		if subprocess.run([llvm / "lli", program], timeout=10).returncode != 42:
-			# The original variables example also detects duplicated or reversed native calls.
-			sys.exit(f"native_expand_operands: wrong execution result for {path}")
-		return result.stdout
-
-	execute("tests/run/variables.xlls")
-	ir = execute("tests/native/operands.xlls")
+	programs = execute_fixtures("native_expand_operands", program)
+	ir = programs["operands"]
 	write = ir.split(b"define void @write(", 1)[1].split(b"}", 1)[0]
 	gep = b"ptr getelementptr ([4 x i32], ptr @items, i64 0, i64 1)"
 	if write.count(b"load i32, ptr") != 1 or write.count(gep) != 1 or b"store i32 %" not in write:
@@ -5252,14 +5241,15 @@ def native_expand_operands():
 	source = build / "operand-cases.xlls"
 	source.write_bytes(good + b"define i32 @first(i32 %x, ...) { ret i32 %x }\n"
 		b"define i32 @main() { ret i32 &(call i32 @good(i32 21)) }\n")
-	execute(source)
+	execute_fixture("native_expand_operands", source, program, 42)
 
 	source.write_bytes(
 		b"@a = global i32 42\n"
 		b"define fastcc i32 @read(ptr %p) { %v = load i32, ptr %p ret i32 %v }\n"
 		b"define i32 @main() {\n ret i32 &(call fastcc i32 @read(ptr getelementptr ; ignored (\r\n"
 		b" inbounds ; ignored )\n (i32, ptr @a, i32 0)))\n}\n")
-	if b"call fastcc i32 @read(ptr getelementptr ; ignored (\r\n" not in execute(source):
+	constant = execute_fixture("native_expand_operands", source, program, 42)
+	if b"call fastcc i32 @read(ptr getelementptr ; ignored (\r\n" not in constant:
 		# A nonvoid result and literal index keep the convention and surrounding trivia.
 		sys.exit("native_expand_operands: lost multiline constant expression")
 
@@ -5825,25 +5815,12 @@ def native_expand_loops():
 	driver = build / "xllc"
 	program = build / "loops-native.bc"
 
-	def execute(path):
-		"""Ask LLVM to check every block and execute the fixture's observable counters."""
-		result = subprocess.run([driver, "expand", path], capture_output=True, timeout=15)
-		if result.returncode or result.stderr:
-			# Preserve the native diagnostic independently of any LLVM failure.
-			sys.exit(f"native_expand_loops: failed expansion of {path}: {result}")
-		subprocess.run([llvm / "llvm-as", "-o", program], input=result.stdout, check=True)
-		status = subprocess.run([llvm / "lli", program], timeout=10).returncode
-		if status != 42:
-			# Each failure path in the execution fixtures has its own return code.
-			sys.exit(f"native_expand_loops: {path} returned {status}, expected 42")
-		return result.stdout
-
-	execute("tests/run/control.xlls")
-	guard = execute("tests/run/try.xlls")
+	programs = execute_fixtures("native_expand_loops", program)
+	guard = programs["try"]
 	if guard.count(b"call i1 @advance(") != 1 or guard.count(b"ret i1 false") != 1:
 		# All three guards share one failure return without duplicating the operand.
 		sys.exit(f"native_expand_loops: duplicated guard or failure path: {guard!r}")
-	shared = execute("tests/native/shared_failure.xlls")
+	shared = programs["shared_failure"]
 	run = shared.split(b"define internal i1 @run(", 1)[1].split(b"\n}", 1)[0]
 	check = shared.split(b"define internal i1 @check(", 1)[1].split(b"\n}", 1)[0]
 	if run.count(b"ret i1 false") != 3 or run.count(b"call void @count(") != 3:
@@ -5852,7 +5829,7 @@ def native_expand_loops():
 	if check.count(b"ret i1 false") != 1:
 		# Repeated guards in a second function need their own definition.
 		sys.exit(f"native_expand_loops: missing function-local return: {check!r}")
-	ir = execute("tests/native/loops.xlls")
+	ir = programs["loops"]
 	closed = ir.split(b"define void @closed()", 1)[1].split(b"}", 1)[0]
 	if closed.count(b"br label %") != 1 or b"ret void" not in closed or b"unreachable" not in closed:
 		# LLVM accepts anonymous dead blocks, so also forbid a redundant back edge.
