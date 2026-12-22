@@ -225,6 +225,21 @@ int unknown(Other *);
 			# Missing tools must invalidate prior successful object evidence.
 			self.assertIsNone(AUDIT["object_symbols"]("clang", [], "", "c", "reference"))
 
+	def test_allocation_size(self):
+		"""Accept a size index while retaining ABI differences and unknown group facts."""
+		symbol = "@allocate"
+		names = {AUDIT["linker_name"](symbol)}
+		line = "declare ptr @allocate(i64, i64)"
+		probe = line + " #0\nattributes #0 = { allocsize(1) nounwind }"
+		compare = AUDIT["compare_evidence"]
+		self.assertEqual(compare(probe, line, symbol, symbol, names, names)["status"], "matched")
+		changed = line.replace("i64)", "i64 inreg)")
+		self.assertEqual(compare(probe, changed, symbol, symbol, names, names)["status"], "mismatch")
+		for fact in ("allocsize(x)", "allocsize(1) unknown", "allocsize(1, 0)"):
+			# Keep unreviewed attribute forms out of the verified count.
+			unknown = probe.replace("allocsize(1)", fact)
+			self.assertEqual(compare(unknown, line, symbol, symbol, names, names)["status"], "unverified")
+
 	def test_abi(self):
 		"""Keep unsupported conventions, symbol redirects and missing evidence distinct."""
 		compare = AUDIT["compare_evidence"]

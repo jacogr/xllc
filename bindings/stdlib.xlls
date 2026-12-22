@@ -25,6 +25,10 @@ declare i64 @strtoul(ptr(&const i8), ptr(ptr(&const i8)), i32)
 ; Parse an unsigned C long long with the same end-slot contract.
 declare i64 @strtoull(ptr(&const i8), ptr(ptr(&const i8)), i32)
 
+; Pass a supported alignment and a byte count divisible by it.
+; Release the returned storage with free. Allocation failure returns null.
+declare ptr @aligned_alloc(i64, i64)
+
 ; Allocate size_t bytes on either supported 64-bit host.
 declare ptr @malloc(i64)
 
