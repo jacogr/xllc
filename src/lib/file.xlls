@@ -3,14 +3,14 @@
 
 &include "buffer.xlls"
 &include "str.xlls"
-&import <stdio.h> { @fopen, @fread, @fwrite, @ferror, @fclose }
+&import <stdio.h> { %FILE, @fopen, @fread, @fwrite, @ferror, @fclose }
 &import <unistd.h> { @write }
 
 ; The caller retains the attempted path for diagnostics on failure.
 &enum File { Ok, InvalidPath, OpenError, ReadError, CloseError, NoSpace, WriteError }
 
 ; Read without seeking or assuming a file size. Partial output belongs to the caller.
-define internal i32 @file.read_stream(ptr %stream, &ref %Buffer ~out) {
+define internal i32 @file.read_stream(ptr(%FILE) %stream, &ref %Buffer ~out) {
 	~chunk: [4096 x i8]
 	~part: %Str
 	~part/data = &~chunk[0]

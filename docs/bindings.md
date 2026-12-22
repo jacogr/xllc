@@ -30,6 +30,8 @@ The original C9 audit covers 40 compiler externals on Darwin and 39 on Linux. Th
 
 Both hosts use 64-bit `size_t`, `ssize_t`, `long` and `off_t`, 32-bit C `int` and opaque stream pointers. `%Timespec` contains two signed 64-bit fields. Pass promoted arguments to the native variadics `printf`, `dprintf`, `sscanf` and `fcntl`. The compiler retains its plain Darwin `realpath` spelling and frees the allocation returned for a null destination.
 
+Stream operations use `ptr(%FILE)`. Importing `@tmpfile` and `@fclose` is enough to pass an inferred stream between them. Select `%FILE` too when writing the type explicitly, or use `ptr(io::%FILE)` with `&import <stdio.h> as io`. A known pointer to another named handle fails the stream argument check. Paths, modes and data buffers keep their plain `ptr` signatures. The annotation preserves the C pointer ABI and carries no ownership policy. Check for null before using a newly opened stream and close it on every exit after a successful open.
+
 Import `@sscanf` on both hosts. [OS guards](inputs.md#host-guards) select Darwin's `@sscanf` or glibc's `@__isoc99_sscanf`. The Linux export replaces the old lookup name while preserving the physical call target. Likewise, `@errno_location` returns the thread's `ptr(i32)` through Darwin's `@__error` or glibc's `@__errno_location`. Read it immediately after an error.
 
 The `@skip` comments record deliberate omissions. Both hosts use the accessor for the `errno` macro and the process library for `WIFEXITED`, `WEXITSTATUS`, `WIFSIGNALED` and `WTERMSIG`. Linux also omits Darwin's `F_GETPATH` and `_NSGetExecutablePath` in favor of procfs. Host selection preserves these comments for review.
@@ -66,7 +68,7 @@ An unknown builtin key produces `unknown_header`. When a header exists but a nam
 
 Run `make test TEST=native_embedded_bindings` for cache, activation, source ranges, reports and depfiles. Run `make test TEST=native_installed_bindings` to stage the executable and link a consumer outside the checkout with both embedded and explicit disk bindings. The test also checks invalid and incomplete overrides.
 
-Run `make test TEST=native_c_bindings` with a matched LLVM toolchain. The test compares both hosts' physical declarations with the audited C9 signatures. It checks declaration locations and links all active functions on the current host. The [host probe](../tests/native/c_bindings.xlls) checks allocation, errno, monotonic time and variadic conversions before printing `42`.
+Run `make test TEST=native_c_bindings` with a matched LLVM toolchain. The test compares both hosts' physical declarations with the audited C9 signatures. It checks declaration locations and links all active functions on the current host. The [host probe](../tests/native/c_bindings.xlls) checks a temporary stream round trip, allocation, errno, monotonic time and variadic conversions before printing `42`.
 
 ## Testing disk catalogues
 

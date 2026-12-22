@@ -4,7 +4,7 @@
 &include "../../src/lib/process.xlls"
 &import <errno.h> { &ENOENT }
 &import <fcntl.h> { @fcntl }
-&import <stdio.h> { @fclose, @tmpfile, @fileno, @fseek }
+&import <stdio.h> { %FILE, @fclose, @tmpfile, @fileno, @fseek }
 &import <string.h> { @strcmp }
 &import <unistd.h> { @write, @dup2, @close, @lseek }
 
@@ -146,7 +146,7 @@ define private i1 @test.cleanup(&ref %Process.Result ~result) {
 }
 
 ; Exercise failures, reuse, redirection and complete binary capture on borrowed files.
-define private i1 @test.run(ptr %program, ptr %in, ptr %out, &ref %Process.Result ~result) {
+define private i1 @test.run(ptr %program, ptr(%FILE) %in, ptr(%FILE) %out, &ref %Process.Result ~result) {
 	; Check result precedence before reusing the result for real launches.
 	&try @test.cleanup(&~result)
 	%input = @fileno(%in)
@@ -237,7 +237,7 @@ define private i1 @test.low(ptr %program, &ref %Process.Result ~result) {
 }
 
 ; These changes to standard descriptors are confined to the fixture process.
-define private i1 @test.swap(ptr %in, ptr %out) {
+define private i1 @test.swap(ptr(%FILE) %in, ptr(%FILE) %out) {
 	; Rewind the staged input before lending it as descriptor one.
 	&try icmp eq i32 &(@fseek(%in, 0, 0)), 0
 	; Start the output offset at zero so both advances are observable.
