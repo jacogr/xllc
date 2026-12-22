@@ -128,7 +128,13 @@ define private void @process.record(&ref %Process.Result ~result) {
 	&if icmp ne i32 ~result/code, 127 { &ret }
 	; Reject short records and records followed by additional tool output.
 	&if icmp ne i64 ~result/stderr/len, &sizeof(%Process.Launch) { &ret }
-	&ref ~record: %Process.Launch = ~result/stderr/data
+	; Check alignment before interpreting the captured bytes as a launch record.
+	%bytes = ~result/stderr/data
+	%address = ptrtoint ptr %bytes to i64
+	; An unaligned buffer remains ordinary tool output.
+	&if icmp ne i64 &(urem i64 %address, &alignof(%Process.Launch)), 0 { &ret }
+	%launch = ptr(%Process.Launch) %bytes
+	&ref ~record: %Process.Launch = %launch
 	; The magic word distinguishes ordinary text of the same size.
 	&if icmp ne i32 ~record/magic, &Process.Magic { &ret }
 	; Only the contiguous child operations can appear in the private protocol.
@@ -143,7 +149,7 @@ define private void @process.record(&ref %Process.Result ~result) {
 }
 
 ; Keep all redirection sources above the three targets before creating a child.
-define private void @process.start(ptr(ptr) %argv, &ref [i32] ~fds, &ref %Process.Result ~result) {
+define private void @process.start(ptr(ptr) %argv, &ref [3 x i32] ~fds, &ref %Process.Result ~result) {
 	~i: i32 = 0
 	; Duplicate only low descriptors. The owner tracks each replacement for cleanup.
 	&while icmp ult i32 ~i, 3 {
@@ -215,7 +221,7 @@ define private void @process.redirect(ptr(ptr) %argv, i32 %input, i32 %output, p
 	~original[1] = %output
 	~original[2] = %error
 	~fds: [3 x i32] = ~original
-	@process.start(%argv, &~fds[0], &~result)
+	@process.start(%argv, &addr(~fds), &~result)
 	; Only a terminal child status makes the capture complete.
 	&if icmp ne i32 ~result/kind, &Process::Failed {
 		@process.capture(%stream, &~result)

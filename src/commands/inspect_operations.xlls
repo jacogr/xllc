@@ -23,7 +23,7 @@ define private i1 @operations.match(&ref %Function ~fn, &ref %Type ~owner, ptr(%
 	~found = false
 	; Factories and parameterless utilities have no receiver.
 	&if icmp eq i64 ~fn/count, 0 { &ret true }
-	&ref ~param: %Parameter = ~fn/args
+	&ref ~param: %Parameter = &addr(~fn/args[])
 	%formal = @type.canonical(&~param/typ)
 	; A borrowed pointer would require a second level of indirection.
 	&if and i1 &(icmp eq i32 %formal[]/kind, &Type::Pointer), &(icmp eq i32 ~param/passing, &Passing::Reference) { &ret true }
@@ -37,7 +37,7 @@ define private i1 @operations.match(&ref %Function ~fn, &ref %Type ~owner, ptr(%
 ; Determine whether a root receiver would select this exact authored contract.
 define private void @operations.lookup(&ref %Context ~ctx, ptr(%Match) ~matches, &ref %Decl ~target, &ref %InspectOperation ~row) {
 	&ref ~module: %Module = &~ctx/module
-	&ref ~fn: %Function = ~target/function
+	&ref ~fn: %Function = &addr(~target/function[])
 	~row/eligible = false
 	~row/reason = &s"ineligible_call"
 	; Raw calling conventions cannot be used in a managed receiver call.

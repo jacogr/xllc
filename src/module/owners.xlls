@@ -67,7 +67,7 @@ define private i1 @owner.prepare(&ref %FunctionEmitter ~work, &ref %Type ~typ, &
 
 ; Resolve a concrete role without treating an unrelated method name as ownership.
 define private i1 @owner.concrete(&ref %FunctionEmitter ~work, &ref %Type ~typ, &ref %ResolvedCall ~call) {
-	&ref ~module: %Module = ~work/inputs/module
+	&ref ~module: %Module = &addr(~work/inputs/module[])
 	; Pointer annotations never grant responsibility for the pointee.
 	&if icmp eq i32 ~typ/kind, &Type::Named {
 		; Direct builtin registrations work even without a trait declaration.
@@ -85,7 +85,7 @@ define private i1 @owner.concrete(&ref %FunctionEmitter ~work, &ref %Type ~typ, 
 		~pending: ptr(%Impl) = ~module/implementations
 		; An explicit association can supply the role without a builtin on its target.
 		&while icmp ne ptr ~pending, null {
-			&ref ~impl: %Impl = ~pending
+			&ref ~impl: %Impl = &addr(~pending[])
 			~pending = ~impl/next
 			; Skip implementations lacking the designated role.
 			&if !~impl/trait[]/destroy { &continue }

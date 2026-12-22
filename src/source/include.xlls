@@ -29,9 +29,8 @@ define internal void @fragments.destroy(&ref %Fragments ~parts) {
 define private i1 @fragments.append(&ref %Fragments ~parts, i32 %file, i64 %start, i64 %end) {
 	; Adjacent replacements need no empty fragments.
 	&if icmp eq i64 %start, %end { &ret true }
-	&ref ~slot_ptr: ptr = &~parts/data
 	; Reserve before taking any address in the movable span array.
-	&try @array.reserve(&~slot_ptr, &~parts/cap, ~parts/len, 1, &sizeof(%Span))
+	&try @array.reserve(ptr(ptr) &addr(~parts/data), &~parts/cap, ~parts/len, 1, &sizeof(%Span))
 	~parts/data[~parts/len]/file = %file
 	~parts/data[~parts/len]/start = %start
 	~parts/data[~parts/len]/end = %end

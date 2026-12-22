@@ -370,7 +370,7 @@ define private i1 @collect.publish(&ref %Context ~ctx, &ref %Head ~head) {
 	&if and i1 %equals, &(@str.equal(%keyword, &s"type")) {
 		; The declaration retains its entire native spelling as its header.
 		&try @collect.add(&~ctx, &~head, &Decl::Type, ~head/first[0], zeroinitializer)
-		&ref ~native: %TypeDef = ~ctx/module/data[%id]/type_def
+		&ref ~native: %TypeDef = &addr(~ctx/module/data[%id]/type_def[])
 		~native/native = true
 		; Only a complete named opaque declaration has a shareable public identity.
 		&if icmp eq i64 ~head/count, 4 {
@@ -395,7 +395,7 @@ define private i1 @collect.publish(&ref %Context ~ctx, &ref %Head ~head) {
 		}
 		; Use the same namespace and stable identity as a named struct.
 		&try @collect.add(&~ctx, &~head, &Decl::Type, ~head/first[0], zeroinitializer)
-		&ref ~alias: %TypeDef = ~ctx/module/data[%id]/type_def
+		&ref ~alias: %TypeDef = &addr(~ctx/module/data[%id]/type_def[])
 		~alias/generics = ~head/generics
 		~alias/rhs = ~head/full
 		~alias/rhs/start = ~head/first[3]/start

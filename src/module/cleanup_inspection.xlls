@@ -40,10 +40,10 @@ define internal i1 @observation.register(&ref %FunctionEmitter ~work, &ref %Clea
 		~row[]/target = ~entry/target
 		~row[]/slot = ~entry/slot
 	} &else {
-		&ref ~owner: %Owner = ~entry/owner
+		&ref ~owner: %Owner = &addr(~entry/owner[])
 		~owner/action = ~row[]/id
 		~row[]/kind = select i1 ~owner/provisional, %Str &s"provisional", %Str &s"owner"
-		&ref ~fn: %Function = ~owner/call/fn
+		&ref ~fn: %Function = &addr(~owner/call/fn[])
 		~row[]/target = ~work/inputs/module[]/data[~fn/decl]/name
 		; A generic destructor uses a slot on its declaring trait.
 		&if ~fn/method { ~row[]/slot = ~fn/slot }
@@ -106,7 +106,7 @@ define internal i1 @observation.exit(&ref %FunctionEmitter ~work, ptr(%Cleanup) 
 		~state: %Str = &s"direct"
 		; Runtime flag tests remain present even for a known moved source.
 		&if icmp ne ptr ~entry[]/owner, null {
-			&ref ~owner: %Owner = ~entry[]/owner
+			&ref ~owner: %Owner = &addr(~entry[]/owner[])
 			; A rejected transfer leaves the obligation with the caller.
 			&if ~owner/provisional {
 				~entry = ~entry[]/next

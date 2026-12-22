@@ -22,7 +22,7 @@ define private i1 @inspect.select(&ref %Context ~ctx, &ref %Registration ~row, &
 	~use: ptr(%Qualified) = ~ctx/imports/uses
 	; No catalogue traversal or fresh lookup by namespace is needed here.
 	&while icmp ne ptr ~use, null {
-		&ref ~ref: %Qualified = ~use
+		&ref ~ref: %Qualified = &addr(~use[])
 		~use = ~ref/next
 		; Exclude identical spellings from other physical files.
 		&if icmp ne i32 ~ref/site/file, ~row/site/file { &continue }

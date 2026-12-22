@@ -49,9 +49,8 @@ define internal i1 @requests.keep(&ref %Requests ~paths, &ref %Buffer ~name, %St
 	&if !@requests.link(&~name) { &ret true }
 	; Exact repetitions need only one key and one fallback rule.
 	&if icmp ne i64 &(@index.find(&~paths/paths, ~path)), -1 { &ret true }
-	&ref ~data: ptr = &~paths/data
 	; Both allocations must succeed before taking ownership.
-	&try @array.reserve(&~data, &~paths/cap, ~paths/len, 1, &sizeof(%RequestedPath))
+	&try @array.reserve(ptr(ptr) &addr(~paths/data), &~paths/cap, ~paths/len, 1, &sizeof(%RequestedPath))
 	~previous: i64
 	; The index borrows immutable bytes from the transferred buffer.
 	&try @index.insert(&~paths/paths, ~path, ~paths/len, &~previous)
@@ -85,9 +84,8 @@ define private void @requests.destroy(&ref %Requests ~paths) {
 ; Record every use independently of the first request and first inclusion.
 define internal i1 @inputs.embed(&ref %Inputs ~inputs, i64 %input, %Span %site, i1 %terminated) {
 	&ref ~uses: %Embeds = &~inputs/embeds
-	&ref ~data: ptr = &~uses/data
 	; Publish the embedded flag only after the use has storage.
-	&try @array.reserve(&~data, &~uses/cap, ~uses/len, 1, &sizeof(%EmbedUse))
+	&try @array.reserve(ptr(ptr) &addr(~uses/data), &~uses/cap, ~uses/len, 1, &sizeof(%EmbedUse))
 	~uses/data[~uses/len]/site = %site
 	~uses/data[~uses/len]/input = %input
 	~uses/data[~uses/len]/terminated = %terminated
@@ -137,9 +135,8 @@ define internal i32 @inputs.snapshot(&ref %Inputs ~inputs, %Str %path, %Span %si
 		~id = %found
 		&ret &File::Ok
 	}
-	&ref ~slot_ptr: ptr = &~inputs/data
 	; Reserve before reading so publication needs only an index insertion.
-	&if !@array.reserve(&~slot_ptr, &~inputs/cap, ~inputs/len, 1, &sizeof(%Input)) {
+	&if !@array.reserve(ptr(ptr) &addr(~inputs/data), &~inputs/cap, ~inputs/len, 1, &sizeof(%Input)) {
 		&ret &File::NoSpace
 	}
 	~item: %Input = zeroinitializer

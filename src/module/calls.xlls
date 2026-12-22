@@ -142,7 +142,7 @@ define internal i1 @call.argument_error(&ref %FunctionEmitter ~work, &ref %Param
 
 ; Check arity before accessing any parameter, then bind independent evidence.
 define private i1 @call.prepare(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, &ref %Scanner ~scan, %Span %site) {
-	&ref ~fn: %Function = ~call/fn
+	&ref ~fn: %Function = &addr(~call/fn[])
 	&ref ~env: %Substitution = &~call/env
 	~count: i64
 	; Validate list syntax and rewind before any side effects.
@@ -197,7 +197,7 @@ define internal i1 @call.snapshot(&ref %FunctionEmitter ~work, &ref %Parameter ~
 
 ; Materialize a complete argument before appending its stable replacement.
 define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, &ref %Scanner ~scan) {
-	&ref ~fn: %Function = ~call/fn
+	&ref ~fn: %Function = &addr(~call/fn[])
 	&ref ~env: %Substitution = &~call/env
 	~edits: %Edits = zeroinitializer
 	~edits/staged = &~work/replacements
@@ -274,7 +274,7 @@ define private i1 @call.layouts(&ref %FunctionEmitter ~work, &ref %Substitution 
 
 ; Emit the callee and its retained ABI spellings only after all children finish.
 define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, i64 %mark, %Str %dest, i1 %discard, &ref %Value ~out, ptr(%Storage) ~object) {
-	&ref ~fn: %Function = ~call/fn
+	&ref ~fn: %Function = &addr(~call/fn[])
 	%name = ~call/name
 	%site = ~call/site
 	%use = ~call/use
@@ -594,7 +594,7 @@ define private i1 @call.condition(&ref %FunctionEmitter ~work, &ref %Function ~f
 define private i1 @call.outcome(&ref %FunctionEmitter ~work, &ref %Function ~fn, %Span %head, %Span %site, i1 %discard, i1 %marked, &ref i32 ~use) {
 	; Compare both ends so an argument cannot borrow its parent's local handler.
 	&if and i1 &(icmp ne ptr ~work/condition, null), &(xor i1 %marked, true) {
-		&ref ~test: %Condition = ~work/condition
+		&ref ~test: %Condition = &addr(~work/condition[])
 		; Local handling does not depend on the enclosing function result.
 		&if and i1 &(icmp eq i64 ~test/call/start, %site/start), &(icmp eq i64 ~test/call/end, %site/end) {
 			; Ordinary predicates still supply their own boolean payload.
@@ -767,7 +767,7 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 		} &else {
 			; A selected import never grants unqualified shorthand access.
 			~call/name = @span.bytes(~work/inputs/sources, ~head)
-			&ref ~module: %Module = ~work/inputs/module
+			&ref ~module: %Module = &addr(~work/inputs/module[])
 			~id: i64
 			; A provider-only prototype may exist without a local registration.
 			&try @access.ordinary(&~module, ~work/inputs/diagnostics, ~head, ~call/name, &~id)

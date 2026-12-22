@@ -33,7 +33,7 @@ define internal i1 @inspect.position(&ref %Buffer ~out, &ref %Sources ~files, %S
 
 ; Constants and enum members use the same computed values as interface counts.
 define private i1 @inspect.literal(&ref %Buffer ~out, &ref %Sources ~files, &ref %Symbols ~symbols, &ref %Decl ~item) {
-	&ref ~literal: %Literal = ~item/literal
+	&ref ~literal: %Literal = &addr(~item/literal[])
 	; A standalone constant owns exactly one value at the declaration site.
 	&if icmp eq i32 ~item/kind, &Decl::Constant {
 		&ret icmp eq i32 &(@fmt.write2(&~out, &s"&const {} = {}\0A", ~item/name, ~symbols/data[~literal/first]/value)), &Fmt::Ok
@@ -81,7 +81,7 @@ define private i1 @inspect.generics(&ref %Buffer ~out, &ref %Sources ~files, ptr
 
 ; Native definitions retain their full header. Managed types expose ordered fields.
 define private i1 @inspect.type(&ref %Buffer ~out, &ref %Sources ~files, &ref %Decl ~item) {
-	&ref ~def: %TypeDef = ~item/type_def
+	&ref ~def: %TypeDef = &addr(~item/type_def[])
 	; Keep both the authored alias name and its target before expansion.
 	&if icmp ne ptr ~def/target, null {
 		; The target may be another alias or a nested application.
@@ -147,7 +147,7 @@ define private i1 @inspect.locals(&ref %Buffer ~out, &ref %Sources ~files, ptr(%
 
 ; Render a signature without ever reading its optional body.
 define private i1 @inspect.function(&ref %Buffer ~out, &ref %Sources ~files, &ref %Decl ~item, %Span %scope) {
-	&ref ~fn: %Function = ~item/function
+	&ref ~fn: %Function = &addr(~item/function[])
 	~status: %Str = &s"declare"
 	; Definition status is independent of the effective linkage.
 	&if ~fn/definition { ~status = &s"define" }
@@ -349,7 +349,7 @@ define private i1 @inspect.calls(&ref %Buffer ~out, &ref %Sources ~files, &ref %
 
 ; Print only established source properties, never an initializer or backing data.
 define private i1 @inspect.global(&ref %Buffer ~out, &ref %Decl ~item) {
-	&ref ~global: %Global = ~item/global
+	&ref ~global: %Global = &addr(~item/global[])
 	; A definition may have the same external linkage as a declaration.
 	&if icmp eq i32 ~global/status, &GlobalStatus::Definition {
 		; Mark a source definition without inspecting its initializer.

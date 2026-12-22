@@ -635,7 +635,7 @@ define private i1 @resolve.declaration(&ref %Type.Parser ~parser, &ref %Module ~
 	}
 	; Each field is a root, independent of uses of this definition elsewhere.
 	&if icmp eq i32 ~item/kind, &Decl::Type {
-		&ref ~def: %TypeDef = ~item/type_def
+		&ref ~def: %TypeDef = &addr(~item/type_def[])
 		; Even an unused alias must have a valid target and no definition cycle.
 		&if icmp ne ptr ~def/target, null { &ret @alias.prepare(&~parser, &~module, &~def, ~item/name_span) }
 		~parser/generics = ~def/generics
@@ -652,7 +652,7 @@ define private i1 @resolve.declaration(&ref %Type.Parser ~parser, &ref %Module ~
 	}
 	; Literal keys were checked separately and raw globals have no signature.
 	&if icmp ne i32 ~item/kind, &Decl::Function { &ret true }
-	&ref ~fn: %Function = ~item/function
+	&ref ~fn: %Function = &addr(~item/function[])
 	; Compare only completed interfaces with all dependent counts available.
 	&try @resolve.function(&~parser, &~module, &~fn)
 	; Managed signatures require the body opener on the final header line.

@@ -6,7 +6,7 @@
 
 ; An ordinary physical spelling requires both a visible candidate and inclusion.
 define internal i1 @access.visible(&ref %Module ~module, i32 %source, i64 %id) {
-	&ref ~view: %Visibility = ~module/access/view
+	&ref ~view: %Visibility = &addr(~module/access/view[])
 	; Selections do not implicitly expose the original spelling.
 	&try @visibility.candidate(&~view, %source, %id)
 	&ref ~decl: %Decl = @candidate.origin(&~module, %id)
@@ -79,7 +79,7 @@ define internal i1 @access.layout(&ref %Module ~module, &ref %Diagnostics ~items
 
 ; Check the authored spelling independently of physical ownership and usage filters.
 define private i1 @access.check(&ref %Module ~module, &ref %Diagnostics ~items, %Span %site, i64 %id, i64 %symbol) {
-	&ref ~view: %Visibility = ~module/access/view
+	&ref ~view: %Visibility = &addr(~module/access/view[])
 	&ref ~decl: %Decl = @candidate.origin(&~module, %id)
 	; A namespace grants only the occurrence matched at this exact source location.
 	%selected = @module.selection(&~module, %site)

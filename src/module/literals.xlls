@@ -319,7 +319,7 @@ define internal i1 @literal.length(&ref %Type.Parser ~parser, &ref %Module ~modu
 	; Check the exact written member before consuming its value.
 	&try @access.literal(&~module, ~parser/diagnostics, ~parts/span, %id)
 	%decl = ~module/symbols/data[%id]/decl
-	&ref ~literal: %Literal = ~module/data[%decl]/literal
+	&ref ~literal: %Literal = &addr(~module/data[%decl]/literal[])
 	; No scalar or enum member has a byte descriptor.
 	&if icmp eq ptr ~literal/bytes, null { &ret true }
 	&ret @literal.unsigned(~parser/arena, ~literal/bytes[]/data/len, &~out)

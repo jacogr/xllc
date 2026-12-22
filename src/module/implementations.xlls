@@ -317,7 +317,7 @@ define private i1 @impl.explicit(&ref %Type.Parser ~parser, &ref %Context ~ctx, 
 	&if xor i1 &(or i1 %named, %scalar), true {
 		&ret @diagnostics.error(~parser/diagnostics, ~head, &s"invalid_implementation", &s"invalid implementation type", &s"use a concrete named object or scalar")
 	}
-	&ref ~trait: %Trait = ~module/data[~id]/trait
+	&ref ~trait: %Trait = &addr(~module/data[~id]/trait[])
 	&ret @impl.register(&~parser, &~ctx, &~trait, ~owner, ~item/full, ~item/body, ~item/scope, null, &~number)
 }
 

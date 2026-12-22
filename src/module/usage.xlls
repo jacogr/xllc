@@ -92,8 +92,7 @@ define internal i1 @usage.record(&ref %Usage ~uses, %Span %site, i64 %candidate,
 	~key/source = zext i32 %site/file to i64
 	~key/candidate = %candidate
 	~bytes: %Str
-	&ref ~first: i8 = &~key
-	~bytes/data = &~first
+	~bytes/data = ptr(i8) &addr(~key)
 	~bytes/len = &sizeof(%UsageKey)
 	%id = @index.find(&~uses/keys, ~bytes)
 	; Semantic analysis may visit a later use before replaying an earlier one.
@@ -106,15 +105,13 @@ define internal i1 @usage.record(&ref %Usage ~uses, %Span %site, i64 %candidate,
 		}
 		&ret true
 	}
-	&ref ~data: ptr = &~uses/data
 	; Reserve the ordered slot before publishing its ID.
-	&try @array.reserve(&~data, &~uses/cap, ~uses/len, 1, &sizeof(%UsageRow))
+	&try @array.reserve(ptr(ptr) &addr(~uses/data), &~uses/cap, ~uses/len, 1, &sizeof(%UsageRow))
 	~saved: ptr(%UsageKey) = @arena.alloc(~uses/arena, 1, &sizeof(%UsageKey))
 	; The index borrows its key beyond worker teardown and array growth.
 	&try icmp ne ptr ~saved, null
 	~saved[] = ~key
-	&ref ~stored: i8 = ~saved
-	~bytes/data = &~stored
+	~bytes/data = ptr(i8) ~saved
 	~previous: i64
 	; Only a new group consumes an inventory slot.
 	&try @index.insert(&~uses/keys, ~bytes, ~uses/len, &~previous)
