@@ -90,7 +90,7 @@ define private i1 @test.overflow(&ref %Buffer ~buf) {
 	%base = ~buf/data
 	%cap = ~buf/cap
 	; Bind the slot once so failed growth must leave its typed pointer intact.
-	&ref ~slot_ptr: ptr = &~buf/data
+	&ref ~slot_ptr: ptr = ptr(ptr) &addr(~buf/data)
 	; Length plus extra exceeds the index limit.
 	&try !@array.reserve(&~slot_ptr, &~buf/cap, ~buf/len, &Array.Max, 1)
 	; A large stride makes the next capacity unrepresentable in bytes.

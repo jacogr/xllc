@@ -188,13 +188,13 @@ define internal i1 @operand.misplaced(&ref %Diagnostics ~items, %Span %site) {
 define internal i1 @operand.typed(&ref %FunctionEmitter ~work, &ref %Edits ~edits, &ref %Scanner ~scan, %Span ~site) {
 	; Bound the request before inspecting any nested operand.
 	&if icmp ne i8 &(@path.follow(&~scan, true)), '(' {
-		&ret @diagnostics.error(~scan/diagnostics, ~site, &s"invalid_typed_operand", &s"missing typed operand", &s"write &typed(value)")
+		&ret @diagnostics.error(~scan/diagnostics[], ~site, &s"invalid_typed_operand", &s"missing typed operand", &s"write &typed(value)")
 	}
 	~group: %Span
 	; The outer scanner must never revisit the operand during replay.
 	&try @path.group(&~scan, &~group)
 	~site/end = ~group/end
-	~inner: %Scanner = @scanner.init(~work/inputs/sources, ~scan/diagnostics, @type.interior(~group))
+	~inner: %Scanner = @scanner.init(~work/inputs/sources[], ~scan/diagnostics[], @type.interior(~group))
 	~expr: %Span
 	%ok = @scanner.element(&~inner, &~expr)
 	; A top-level separator ends the first element, even at the last byte.
@@ -204,7 +204,7 @@ define internal i1 @operand.typed(&ref %FunctionEmitter ~work, &ref %Edits ~edit
 	&try %ok
 	; Keep commas inside nested calls and aggregates opaque.
 	&if or i1 %extra, &(icmp eq i64 ~expr/start, ~expr/end) {
-		&ret @diagnostics.error(~scan/diagnostics, ~site, &s"invalid_typed_operand", &s"expected one typed operand", &s"write &typed(value) for each argument")
+		&ret @diagnostics.error(~scan/diagnostics[], ~site, &s"invalid_typed_operand", &s"expected one typed operand", &s"write &typed(value) for each argument")
 	}
 	~value: %Value
 	~fallback: i1 = false
@@ -212,15 +212,15 @@ define internal i1 @operand.typed(&ref %FunctionEmitter ~work, &ref %Edits ~edit
 	&try @evidence.operand(&~work, ~expr, &~value, &~fallback, null)
 	; Native SSA results and context-only literals require explicit evidence.
 	&if icmp eq ptr ~value/type, null {
-		&ret @diagnostics.error(~scan/diagnostics, ~expr, &s"missing_typed_operand_type", &s"cannot determine operand type", &s"annotate the definition or write &typed(i32 %value) or &typed(ptr null)")
+		&ret @diagnostics.error(~scan/diagnostics[], ~expr, &s"missing_typed_operand_type", &s"cannot determine operand type", &s"annotate the definition or write &typed(i32 %value) or &typed(ptr null)")
 	}
 	; Never present an indirect ABI address as the value of an erased type.
-	&if @type.runtime_sized(~value/type) {
-		&ret @diagnostics.error(~scan/diagnostics, ~expr, &s"erased_value", &s"bare type variable has no direct LLVM value", &s"use &typed(&~item) for its address or pass it to a managed by-value call")
+	&if @type.runtime_sized(~value/type[]) {
+		&ret @diagnostics.error(~scan/diagnostics[], ~expr, &s"erased_value", &s"bare type variable has no direct LLVM value", &s"use &typed(&~item) for its address or pass it to a managed by-value call")
 	}
 	; Views and void results have no independently materializable value.
-	&if !@typed.direct(&~work, ~value/type) {
-		&ret @diagnostics.error(~scan/diagnostics, ~expr, &s"invalid_typed_operand", &s"expected a direct LLVM value", &s"select an element or pass an explicitly typed value")
+	&if !@typed.direct(&~work, ~value/type[]) {
+		&ret @diagnostics.error(~scan/diagnostics[], ~expr, &s"invalid_typed_operand", &s"expected a direct LLVM value", &s"select an element or pass an explicitly typed value")
 	}
 	~typ: ptr(%Type) = ~value/type
 	; This is the only emitting traversal, including base capture and all indices.

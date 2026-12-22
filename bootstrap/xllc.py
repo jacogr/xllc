@@ -1174,6 +1174,23 @@ class Function:
 			return None, default
 		return default, None
 
+	def borrow(self, text):
+		"""Select storage without evaluating the path until materialization."""
+		typed = self.pointer_operand(text)
+		value = typed[1] if typed else text
+		storage = value.startswith(b"~")
+		if ssa_path(value):
+			# Only an actual index steps from an SSA field into storage.
+			steps = pieces(value, 0, len(value))[1:]
+			storage = any(value[step].startswith(b"[") for step in steps)
+		if not storage or bare_call(value):
+			# Plain SSA pointers, results, extracted fields and explicit addresses pass directly.
+			return text
+		if typed and self.evidence(value)[0] != typed[0]:
+			# A changed pointer interpretation reads the slot as a value.
+			return text
+		return b"&" + value
+
 	def receiver(self, path):
 		"""Discover a canonical owner and adapt the first operand without effects."""
 		value, _, operation = path.rpartition(b".")
@@ -1192,13 +1209,21 @@ class Function:
 			raise ValueError(f"missing receiver signature for {name!r}")
 		first = signature["args"][0]
 		formal = first["type"]
-		if first["mode"] == b"&ref" and actual.kind != "pointer":
-			# Borrow only stable storage, never a temporary copy of an SSA aggregate.
-			if not (value.startswith(b"~") or ssa_path(value)):
-				# A writable reference must reach the original object.
+		if first["mode"] == b"&ref":
+			# Borrow a slot as a whole, including when it contains a pointer.
+			selected = self.borrow(value)
+			if selected != value:
+				# A pointer slot can only match a reference to the pointer itself.
+				if actual.kind == "pointer":
+					if formal.kind != "pointer":
+						# Select the pointee explicitly with [] instead.
+						raise ValueError(f"incompatible receiver for {name!r}")
+					formal = formal.element
+				value = selected
+				actual = self.types.address_type(actual)
+			elif actual.kind != "pointer":
+				# Never spill a register to satisfy a reference.
 				raise ValueError(f"receiver requires storage for {name!r}")
-			value = b"&" + value
-			actual = self.types.address_type(actual)
 		if first["mode"] != b"&ref":
 			# Value parameters never take an implicit address or dereference a pointer.
 			if (formal.kind == "pointer") != (actual.kind == "pointer"):
@@ -1235,6 +1260,9 @@ class Function:
 		if len(args) != len(signature["abi"]):
 			# Never silently truncate extra arguments and their side effects.
 			raise ValueError(f"wrong argument count for {name!r}")
+		# Normalize references before evidence collection and actual evaluation.
+		args = [self.borrow(arg) if param["mode"] == b"&ref" else arg
+			for arg, param in zip(args, signature["args"])]
 		bindings = dict.fromkeys(signature["layouts"])
 		if explicit is not None:
 			# An explicit list must still supply every variable in declaration order.
@@ -1497,6 +1525,9 @@ class Function:
 		info = None
 		reference = text.startswith(b"&ref")
 		attempt = try_site(rhs)
+		if reference and rhs:
+			# A local reference snapshots the selected address immediately.
+			rhs = self.borrow(rhs)
 		if reference and attempt:
 			# Propagation produces a value, not a reference declaration.
 			raise ValueError("unsupported &try reference binding")

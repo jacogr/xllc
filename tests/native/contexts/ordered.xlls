@@ -27,15 +27,15 @@ define i64 @leaf.second(&const %Leaf ~leaf) {
 ; Reverse two requirements and read a second binder through its own table.
 &generic K: %Second + %First, V: %First
 define i64 @pair.total(&const %Pair(K, V) ~p) {
-	%a = ~p/a.second()
-	%b = ~p/b.first()
+	%a = ~p/a[].second()
+	%b = ~p/b[].first()
 	&ret add i64 %a, %b
 }
 
 ; The other slot uses just one of the three captured bounds.
 &generic K: %First, V
 define i64 @pair.partial(&const %Pair(K, V) ~p) {
-	&ret ~p/a.first()
+	&ret ~p/a[].first()
 }
 
 ; Call both slots through the same borrowed context.

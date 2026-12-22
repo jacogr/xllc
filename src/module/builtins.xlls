@@ -132,7 +132,7 @@ define private i1 @builtin.match(&ref %RoleMatch ~match, ptr(%Type) ~left, ptr(%
 		&if icmp eq i32 ~left[]/kind, &Type::Variable {
 			%bound = @builtin.lookup(&~match, ~left[]/variable)
 			; Never follow or bind a caller variable inside the captured type.
-			&if icmp ne ptr %bound, null { &ret @type.equal(%bound, ~right) }
+			&if icmp ne ptr %bound, null { &ret @type.equal(%bound, ~right[]) }
 		}
 	} &else {
 		; Normalize both sides before extending the common substitution.
@@ -152,7 +152,7 @@ define private i1 @builtin.match(&ref %RoleMatch ~match, ptr(%Type) ~left, ptr(%
 	; Preserve qualifications even though physical pointers share one ABI.
 	&try icmp eq i1 ~left[]/readonly, ~right[]/readonly
 	; Compare identities, normalized counts and arity before indexing children.
-	&try @type.shape(~left, ~right)
+	&try @type.shape(~left[], ~right[])
 	~i: i64 = 0
 	; Earlier bindings constrain all subsequent positions.
 	&while icmp ult i64 ~i, ~left[]/len {
@@ -218,7 +218,7 @@ define internal i1 @builtin.resolve(&ref %Diagnostics ~items, &ref %Module ~modu
 		; A conventional name alone establishes no membership.
 		&if icmp eq i64 ~fn[]/destroy/end, 0 { &continue }
 		; Validate even unused registrations at the marker.
-		&if !@builtin.valid(~fn, %name) {
+		&if !@builtin.valid(~fn[], %name) {
 			&ret @diagnostics.error(&~items, ~fn[]/destroy, &s"invalid_destroy_signature", &s"invalid destroy signature", &s"declare void with one &ref named object and infer every generic parameter from it")
 		}
 		~prior: ptr(%Function) = ~module/destroyers

@@ -49,29 +49,29 @@ define internal i1 @block.jump(&ref %FunctionEmitter ~work, %Str %target, %Span 
 
 ; A branch tests one materialized value. Negation reverses the successors.
 define internal i1 @block.test(&ref %FunctionEmitter ~work, %Span %site, %Span ~condition, %Str %yes, %Str %no) {
-	%text = @span.bytes(~work/inputs/sources, ~condition)
+	%text = @span.bytes(~work/inputs/sources[], ~condition)
 	; An empty condition must not read beyond its bounded selection.
 	&if icmp eq i64 %text/len, 0 {
-		&ret @diagnostics.error(~work/inputs/diagnostics, %site, &s"missing_condition", &s"missing condition", &s"provide an i1 value after the directive")
+		&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"missing_condition", &s"missing condition", &s"provide an i1 value after the directive")
 	}
 	%negate = icmp eq i8 %text/data[0], '!'
 	; Only a single leading exclamation mark is a condition operator.
 	&if %negate {
 		~condition/start = add i64 ~condition/start, 1
-		~parser: %Type.Parser = @type.init(~work/inputs/sources, ~work/inputs/diagnostics, &~work/arena)
+		~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], &~work/arena)
 		~parts: %Type.Parts
 		; Remove intervening trivia without losing the source operand location.
 		&try @type.parts(&~parser, ~condition, &~parts)
 		~condition = ~parts/span
 		; Require a value after negation.
 		&if icmp eq i64 ~parts/len, 0 {
-			&ret @diagnostics.error(~work/inputs/diagnostics, %site, &s"missing_condition", &s"missing condition after !", &s"provide a boolean operand")
+			&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"missing_condition", &s"missing condition after !", &s"provide a boolean operand")
 		}
 	}
-	%word = @span.bytes(~work/inputs/sources, ~condition)
+	%word = @span.bytes(~work/inputs/sources[], ~condition)
 	; A second negation or bare parenthesized expression is ambiguous.
 	&if icmp ne i64 &(@str.find_byte(&s"!(", %word/data[0])), -1 {
-		&ret @diagnostics.error(~work/inputs/diagnostics, ~condition, &s"invalid_condition", &s"expected a boolean condition", &s"use a value, instruction or call with at most one leading !")
+		&ret @diagnostics.error(~work/inputs/diagnostics[], ~condition, &s"invalid_condition", &s"expected a boolean condition", &s"use a value, instruction or call with at most one leading !")
 	}
 	~value: %Value
 	~context: %Type
@@ -82,7 +82,7 @@ define internal i1 @block.test(&ref %FunctionEmitter ~work, %Span %site, %Span ~
 	&if icmp ne ptr ~value/type, null {
 		; Known conditions never gain an implicit comparison or conversion.
 		&if !@str.equal(~value/type[]/llvm, &s"i1") {
-			&ret @diagnostics.error(~work/inputs/diagnostics, ~condition, &s"condition_type_mismatch", &s"condition must have type i1", &s"use an explicit comparison or an i1 value")
+			&ret @diagnostics.error(~work/inputs/diagnostics[], ~condition, &s"condition_type_mismatch", &s"condition must have type i1", &s"use an explicit comparison or an i1 value")
 		}
 	}
 	; Negation changes successors without computing an extra boolean.
@@ -245,7 +245,7 @@ define internal i1 @control.chain(&ref %FunctionEmitter ~work, &ref %Scanner ~sc
 		; Ignore line endings inside an already bounded selection.
 		&if icmp eq i32 ~token/kind, &Token::Newline { &continue }
 		%op = ~token/span
-		%word = @span.bytes(~work/inputs/sources, %op)
+		%word = @span.bytes(~work/inputs/sources[], %op)
 		; Every later directive must consume the preceding false edge.
 		&if icmp ne i64 ~pending/len, 0 {
 			%otherwise = @str.equal(%word, &s"&else")
@@ -257,7 +257,7 @@ define internal i1 @control.chain(&ref %FunctionEmitter ~work, &ref %Scanner ~sc
 			%later = or i1 %otherwise, &(@str.equal(%word, &s"&elif"))
 			; The optional final arm cannot itself have another successor.
 			&if or i1 ~final, &(xor i1 %later, true) {
-				&ret @diagnostics.error(~scan/diagnostics, %op, &s"unexpected_arm", &s"unexpected conditional arm", &s"place each &elif before a single final &else")
+				&ret @diagnostics.error(~scan/diagnostics[], %op, &s"unexpected_arm", &s"unexpected conditional arm", &s"place each &elif before a single final &else")
 			}
 			~final = %otherwise
 			; A live earlier arm must skip all remaining tests.
@@ -279,14 +279,14 @@ define internal i1 @control.chain(&ref %FunctionEmitter ~work, &ref %Scanner ~sc
 		&try @control.arm(&~scan, &~condition, &~body)
 		; An empty body has equal nonzero offsets, a missing opener has neither.
 		&if icmp eq i64 ~body/end, 0 {
-			&ret @diagnostics.error(~scan/diagnostics, %op, &s"missing_arm_body", &s"missing conditional body", &s"open the body with { on the same logical line")
+			&ret @diagnostics.error(~scan/diagnostics[], %op, &s"missing_arm_body", &s"missing conditional body", &s"open the body with { on the same logical line")
 		}
 		~test: %Condition = zeroinitializer
 		; The final else uses the already opened false block.
 		&if ~final {
 			; A conditional alternate requires the elif spelling.
 			&if icmp ne i64 ~condition/end, 0 {
-				&ret @diagnostics.error(~scan/diagnostics, ~condition, &s"unexpected_condition", &s"else does not take a condition", &s"use &elif for another condition")
+				&ret @diagnostics.error(~scan/diagnostics[], ~condition, &s"unexpected_condition", &s"else does not take a condition", &s"use &elif for another condition")
 			}
 		} &else {
 			~yes: %Str

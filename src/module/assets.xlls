@@ -27,16 +27,16 @@ define private i1 @asset.name(&ref %Buffer ~buf, i64 %depth, i64 %input) {
 
 ; Consume exactly the discovered spelling without resolving or reopening a path.
 define internal i1 @asset.operand(&ref %FunctionEmitter ~work, &ref %Span ~site, i64 %end, i1 %exact, &ref %Str ~out) {
-	%id = @literal.request(~work/inputs/module, ~site)
+	%id = @literal.request(~work/inputs/module[], ~site)
 	; Never infer a different request from partial or synthetic text.
-	&if icmp eq i64 %id, -1 { &ret @emit.unsupported(~work/inputs/diagnostics, ~site) }
+	&if icmp eq i64 %id, -1 { &ret @emit.unsupported(~work/inputs/diagnostics[], ~site) }
 	~use: ptr(%EmbedUse) = &~work/inputs/files[]/embeds/data[%id]
 	%limit = ~use[]/site/end
 	; A bounded scan may continue after the operand but cannot split it.
-	&if icmp ugt i64 %limit, %end { &ret @emit.unsupported(~work/inputs/diagnostics, ~site) }
+	&if icmp ugt i64 %limit, %end { &ret @emit.unsupported(~work/inputs/diagnostics[], ~site) }
 	~site/end = %limit
 	; A scalar expression cannot silently drop trailing tokens.
-	&if and i1 %exact, &(icmp ne i64 %limit, %end) { &ret @emit.unsupported(~work/inputs/diagnostics, ~site) }
+	&if and i1 %exact, &(icmp ne i64 %limit, %end) { &ret @emit.unsupported(~work/inputs/diagnostics[], ~site) }
 	%input = ~use[]/input
 	&ret @asset.reference(&~work, ~site, %input, ~work/inputs/files[]/data[%input]/bytes, ~use[]/terminated, &~out)
 }

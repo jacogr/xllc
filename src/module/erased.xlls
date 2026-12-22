@@ -81,12 +81,12 @@ define internal i1 @erased.offset(&ref %FunctionEmitter ~work, &ref %Type ~eleme
 ; binders need not describe the same type even when their layout pairs agree.
 define internal i1 @erased.copy(&ref %FunctionEmitter ~work, &ref %Storage ~target, &ref %Storage ~source, %Span %rhs, %Span %site) {
 	; Compare source identities before losing their annotations to opaque pointers.
-	&if !@type.equal(~target/type, ~source/type) {
-		&ret @diagnostics.error(~work/inputs/diagnostics, %rhs, &s"incompatible_erased_copy", &s"erased copy requires matching storage types", &s"select an object of the same type variable as the destination")
+	&if !@type.equal(~target/type[], ~source/type[]) {
+		&ret @diagnostics.error(~work/inputs/diagnostics[], %rhs, &s"incompatible_erased_copy", &s"erased copy requires matching storage types", &s"select an object of the same type variable as the destination")
 	}
 	~size: %Str
 	; The byte count excludes alignment padding added by the slot allocator.
-	&try @type.layout(&~work, ~target/type, %site, &~size, null, zeroinitializer)
+	&try @type.layout(&~work, ~target/type[], %site, &~size, null, zeroinitializer)
 	~work/scratch/len = 0
 	; Self-assignment and overlapping ranges both require move semantics.
 	&try @buffer.append(&~work/scratch, &s"call void @llvm.memmove.p0.p0.i64(ptr ")

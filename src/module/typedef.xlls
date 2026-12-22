@@ -32,20 +32,20 @@ define private i1 @typedef.field(&ref %Type.Parser ~parser, &ref %TypeDef ~def, 
 	&try @type.parts(&~parser, %span, &~parts)
 	; A field needs a name, colon and at least one type unit.
 	&if icmp ult i64 ~parts/len, 3 {
-		&ret @diagnostics.error(~parser/diagnostics, %span, &s"incomplete_field", &s"incomplete field", &s"write name: type")
+		&ret @diagnostics.error(~parser/diagnostics[], %span, &s"incomplete_field", &s"incomplete field", &s"write name: type")
 	}
-	%name = @span.bytes(~parser/sources, ~parts/first[0])
+	%name = @span.bytes(~parser/sources[], ~parts/first[0])
 	; A malformed spelling must not enter the lookup prefix.
 	&if !@lexical.storage_name(%name) {
-		&ret @diagnostics.error(~parser/diagnostics, ~parts/first[0], &s"invalid_field_name", &s"invalid field name", &s"use a letter or underscore followed by letters, digits or underscores")
+		&ret @diagnostics.error(~parser/diagnostics[], ~parts/first[0], &s"invalid_field_name", &s"invalid field name", &s"use a letter or underscore followed by letters, digits or underscores")
 	}
 	; Keep any colon nested in a type out of the field boundary.
-	&if !@str.equal(@span.bytes(~parser/sources, ~parts/first[1]), &s":") {
-		&ret @diagnostics.error(~parser/diagnostics, ~parts/first[1], &s"missing_field_colon", &s"expected ':' after field name", &s"write name: type")
+	&if !@str.equal(@span.bytes(~parser/sources[], ~parts/first[1]), &s":") {
+		&ret @diagnostics.error(~parser/diagnostics[], ~parts/first[1], &s"missing_field_colon", &s"expected ':' after field name", &s"write name: type")
 	}
 	; An omitted comma must not fold the next field into opaque native syntax.
 	&if icmp ne i64 ~parts/extra_colon/end, 0 {
-		&ret @diagnostics.error(~parser/diagnostics, ~parts/extra_colon, &s"missing_field_separator", &s"unexpected ':' in field type", &s"insert a comma between fields")
+		&ret @diagnostics.error(~parser/diagnostics[], ~parts/extra_colon, &s"missing_field_separator", &s"unexpected ':' in field type", &s"insert a comma between fields")
 	}
 	~prior: ptr(%Field) = @typedef.find(&~def, %name)
 	; Report the second name together with the original field location.
@@ -59,7 +59,7 @@ define private i1 @typedef.field(&ref %Type.Parser ~parser, &ref %TypeDef ~def, 
 		~item/related = ~prior[]/name_span
 		~item/note = &s"first field declared here"
 		~item/help = &s"rename or remove the duplicate field"
-		@diagnostics.add(~parser/diagnostics, &~item)
+		@diagnostics.add(~parser/diagnostics[], &~item)
 		&ret false
 	}
 	&ref ~field: %Field = &~def/fields[~def/count]
@@ -83,7 +83,7 @@ define private i1 @typedef.fields(&ref %Type.Parser ~parser, &ref %TypeDef ~def,
 	&try @type.count_list(&~scan, &~count)
 	; A managed empty struct is distinct from a native named type.
 	&if icmp eq i64 ~count, 0 { &ret true }
-	~def/fields = @arena.alloc(~parser/arena, ~count, &sizeof(%Field))
+	~def/fields = @arena.alloc(~parser/arena[], ~count, &sizeof(%Field))
 	; A failed allocation must not advance the populated count.
 	&try icmp ne ptr ~def/fields, null
 	~span: %Span
@@ -99,7 +99,7 @@ define private i1 @typedef.fields(&ref %Type.Parser ~parser, &ref %TypeDef ~def,
 
 ; Collect managed fields while keeping cursor lifetime local to the definition.
 define internal i1 @typedef.collect(&ref %Type.Parser ~parser, &ref %TypeDef ~def, %Span %body) {
-	~scan: %Scanner = @scanner.init(~parser/sources, ~parser/diagnostics, @type.interior(%body))
+	~scan: %Scanner = @scanner.init(~parser/sources[], ~parser/diagnostics[], @type.interior(%body))
 	%ok = @typedef.fields(&~parser, &~def, &~scan)
 	@scanner.destroy(&~scan)
 	&ret %ok

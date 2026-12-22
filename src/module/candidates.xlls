@@ -29,7 +29,7 @@ define internal i64 @candidate.usage(&ref %Module ~module, i32 %source, i64 %hea
 		; Save the first eligible include but keep looking for a local occurrence.
 		&if icmp eq i64 ~included, -1 {
 			; The audit borrows the frozen visibility rows for the second pass.
-			&if @bitrows.test(~module/usage/visible, &(zext i32 %source to i64), ~id) { ~included = ~id }
+			&if @bitrows.test(~module/usage/visible[], &(zext i32 %source to i64), ~id) { ~included = ~id }
 		}
 		~id = ~module/candidates/data[~id]/next
 	}

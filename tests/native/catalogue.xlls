@@ -35,38 +35,38 @@ define private i1 @probe.load(&ref %Context ~ctx, &ref %Catalogues ~cache, %Str 
 	; Canonical aliases share one completed record.
 	&try icmp eq ptr ~a, &(@catalogues.load(&~ctx, &~cache, %site, false, &s"./a.xlls", zeroinitializer))
 	; A forward mapping replaces the physical default.
-	&try @probe.name(~a, &s"@create", &s"@factory")
+	&try @probe.name(~a[], &s"@create", &s"@factory")
 	; No unrequested physical synonym survives.
-	&try icmp eq i64 &(@catalogue.find(~a, &s"@factory")), -1
+	&try icmp eq i64 &(@catalogue.find(~a[], &s"@factory")), -1
 	; Unrelated defaults survive the mapping.
-	&try @probe.name(~a, &s"@shared", &s"@shared")
+	&try @probe.name(~a[], &s"@shared", &s"@shared")
 	; Decoded lookup preserves the exact source spelling.
-	&try @probe.name(~a, &s"@safe", &s"@\22a.b\22")
+	&try @probe.name(~a[], &s"@safe", &s"@\22a.b\22")
 	; Quoted simple names expose their decoded spelling by default.
-	&try @probe.name(~a, &s"@simple", &s"@\22simple\22")
+	&try @probe.name(~a[], &s"@simple", &s"@\22simple\22")
 	; Escape decoding affects lookup without changing source spelling.
-	&try @probe.name(~a, &s"@escaped", &s"@\22\5C65scaped\22")
+	&try @probe.name(~a[], &s"@escaped", &s"@\22\5C65scaped\22")
 	; A quoted numeric name is an external symbol and accepts an alias.
-	&try @probe.name(~a, &s"@zero", &s"@\220\22")
+	&try @probe.name(~a[], &s"@zero", &s"@\220\22")
 	; Neither side of a swap can conflict with the displaced default.
-	&try @probe.name(~a, &s"@left", &s"@right")
+	&try @probe.name(~a[], &s"@left", &s"@right")
 	; The inverse mapping must be independent of source order.
-	&try @probe.name(~a, &s"@right", &s"@left")
+	&try @probe.name(~a[], &s"@right", &s"@left")
 	~b: ptr(%Catalogue) = @catalogues.load(&~ctx, &~cache, %site, false, &s"b.xlls", zeroinitializer)
 	; A second catalogue must see the same shared fragment independently.
 	&try icmp ne ptr ~b, null
 	; Mapping state belongs only to the requesting catalogue.
-	&try @probe.name(~b, &s"@factory", &s"@factory")
+	&try @probe.name(~b[], &s"@factory", &s"@factory")
 	; No alias from the first catalogue leaks into the second.
-	&try icmp eq i64 &(@catalogue.find(~b, &s"@create")), -1
+	&try icmp eq i64 &(@catalogue.find(~b[], &s"@create")), -1
 	; Ordinary collection and both catalogues share a physical source ID.
-	%shared = @catalogue.find(~b, &s"@shared")
+	%shared = @catalogue.find(~b[], &s"@shared")
 	; Check presence before indexing the shared location.
 	&try icmp ne i64 %shared, -1
 	; Sharing a path must reuse its registered location.
 	&try icmp eq i32 ~b[]/module/data[%shared]/name_span/file, ~ctx/module/data[1]/name_span/file
 	; A catalogue visit cannot suppress either file during ordinary expansion.
-	&try @probe.revisit(&~ctx, ~b[]/module/data[&(@catalogue.find(~b, &s"@factory"))]/name_span)
+	&try @probe.revisit(&~ctx, ~b[]/module/data[&(@catalogue.find(~b[], &s"@factory"))]/name_span)
 	; Root, requester, shared fragment and two catalogues are the only inputs.
 	&try icmp eq i64 ~ctx/inputs/len, 5
 	~alloc: ptr(%Catalogue) = @catalogues.load(&~ctx, &~cache, %site, true, &s"stdlib.h", %headers)
@@ -75,24 +75,24 @@ define private i1 @probe.load(&ref %Context ~ctx, &ref %Catalogues ~cache, %Str 
 	; A quoted alias of a shipped root must reuse the completed interface.
 	&try icmp eq ptr ~alloc, &(@catalogues.load(&~ctx, &~cache, %site, false, &s"allocator.ll", zeroinitializer))
 	; Check the allocation interface.
-	&try @probe.name(~alloc, &s"@malloc", &s"@malloc")
+	&try @probe.name(~alloc[], &s"@malloc", &s"@malloc")
 	~strings: ptr(%Catalogue) = @catalogues.load(&~ctx, &~cache, %site, false, &s"strings.ll", zeroinitializer)
 	; The string provider must load independently.
 	&try icmp ne ptr ~strings, null
 	; A shipped request must also reuse a root first discovered through a file.
 	&try icmp eq ptr ~strings, &(@catalogues.load(&~ctx, &~cache, %site, true, &s"string.h", %headers))
 	; Check the string interface.
-	&try @probe.name(~strings, &s"@strlen", &s"@strlen")
+	&try @probe.name(~strings[], &s"@strlen", &s"@strlen")
 	~io: ptr(%Catalogue) = @catalogues.load(&~ctx, &~cache, %site, true, &s"stdio.h", %headers)
 	; Guarded declarations select the host scanner.
 	&try icmp ne ptr ~io, null
 	; A variadic declaration is a valid native export.
-	&try @probe.name(~io, &s"@printf", &s"@printf")
+	&try @probe.name(~io[], &s"@printf", &s"@printf")
 	~scanner: %Str = &s"@__isoc99_sscanf"
 	; Darwin binds the undecorated scanner.
 	&if icmp eq i32 &System.IsDarwin, 1 { ~scanner = &s"@sscanf" }
 	; The host declaration must retain its physical identity.
-	&try @probe.name(~io, &s"@sscanf", ~scanner)
+	&try @probe.name(~io[], &s"@sscanf", ~scanner)
 	; Only the requester and the shared declaration entered the ordinary index.
 	&try icmp eq i64 ~ctx/module/len, 2
 	; Private physical keys remain invisible to ordinary resolution.

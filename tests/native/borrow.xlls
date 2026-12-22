@@ -1,0 +1,80 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Cell = &type { p: ptr(i32) }
+
+; Count only indices actually evaluated by a selected cleanup.
+define i64 @choose(&ref i32 ~calls, i64 %i) {
+	~calls = add i32 ~calls, 1
+	&ret %i
+}
+
+; Mutate the caller's object without copying it.
+define void @bump(&ref i32 ~n) {
+	~n = add i32 ~n, 1
+	&ret
+}
+
+; Both address spellings evaluate the current index only at successful exit.
+define i1 @later(ptr(i32) %p, &ref i32 ~calls, i1 %ok) {
+	~index: i64 = 0
+	&ref ~early = %p[~index]
+	&defer(success) @bump(%p[@choose(~calls, ~index)])
+	&defer(success) @bump(&addr(%p[@choose(~calls, ~index)]))
+	&defer(success) @bump(~early)
+	~index = 1
+	&ret %ok
+}
+
+; A pointer slot supplies a complete pointer as the generic object.
+&generic T
+define i64 @width(&ref T ~object) {
+	&ret &sizeof(T)
+}
+
+; This call forwards an address with no prerequisite instruction or spill.
+define void @forward(&ref i32 ~n) {
+	@bump(~n)
+	&ret
+}
+
+; Brackets in a quoted name do not turn an extracted pointer into a slot.
+define void @quoted(%Cell %"c[0]") {
+	@bump(%"c[0]"/p)
+	@bump(%"c[0]"/p[0])
+	&ret
+}
+
+; Distinguish the pointer slot, its captured pointee and later dereferences.
+define i32 @main() {
+	~values: [2 x i32] = zeroinitializer
+	~calls: i32 = 0
+	~p: ptr(i32) = &addr(~values[0])
+	&ref ~slot = ~p
+	&ref ~old = ~p[]
+	; A pointer and an i32 have different sizes on supported hosts.
+	&if icmp ne i64 &(@width(~p)), 8 { &ret 1 }
+	; A selected pointee supplies only the i32 layout.
+	&if icmp ne i64 &(@width(~p[])), 4 { &ret 2 }
+	; A skipped cleanup cannot even evaluate its index.
+	&if @later(~p, ~calls, false) { &ret 3 }
+	; Skipped conditional operands have no effects.
+	&if icmp ne i32 ~calls, 0 { &ret 4 }
+	; Select the two late addresses and the one early snapshot.
+	&if !@later(~p, ~calls, true) { &ret 5 }
+	; Each selected index executes exactly once.
+	&if icmp ne i32 ~calls, 2 { &ret 6 }
+	; Only the explicit early binding selected element zero.
+	&if icmp ne i32 ~values[0], 1 { &ret 7 }
+	; Both direct operands observed the new index.
+	&if icmp ne i32 ~values[1], 2 { &ret 8 }
+	~slot = &addr(~values[1])
+	~old = 40
+	@forward(~p[])
+	; Replacing the slot redirects later borrows alone.
+	&if icmp ne i32 ~values[1], 3 { &ret 9 }
+	~cell: %Cell
+	~cell/p = &addr(~values[0])
+	@quoted(~cell)
+	&ret ~values[0]
+}

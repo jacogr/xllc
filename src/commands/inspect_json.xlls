@@ -89,7 +89,7 @@ define private i1 @inspect.json.type(&ref %Json ~out, &ref %Sources ~files, &ref
 		; The child owns its own range inside the wrapper.
 		&try @json.key(&~out, &s"element")
 		; Preserve nested pointer and array annotations.
-		&try @inspect.json.type(&~out, &~files, &~module, ~typ/children)
+		&try @inspect.json.type(&~out, &~files, &~module, ~typ/children[])
 	} &elif %list {
 		; Bare names preserve the original compact inventory.
 		&if and i1 %named, &(icmp eq i64 ~typ/len, 0) { &ret @json.end_object(&~out) }
@@ -244,7 +244,7 @@ define private i1 @inspect.json.layout(&ref %Json ~out, &ref %Sources ~files, &r
 		; Preserve the full semantic type alongside the written target.
 		&if ~module/focus/symbol_only {
 			~scratch: %Buffer = zeroinitializer
-			~ok: i1 = @type.describe(&~scratch, &~files, ~def/target, true)
+			~ok: i1 = @type.describe(&~scratch, &~files, ~def/target[], true)
 			; Release the temporary spelling even when publication fails.
 			&if ~ok { ~ok = @json.field.string(&~out, &s"canonical", @buffer.view(&~scratch)) }
 			@buffer.destroy(&~scratch)
@@ -253,7 +253,7 @@ define private i1 @inspect.json.layout(&ref %Json ~out, &ref %Sources ~files, &r
 		}
 		; Inspect original occurrences without recursively expanding definitions.
 		&try @json.key(&~out, &s"target")
-		&ret @inspect.json.type(&~out, &~files, &~module, ~def/target)
+		&ret @inspect.json.type(&~out, &~files, &~module, ~def/target[])
 	}
 	; Both native and managed names can be referenced by source types.
 	&try @json.field.string(&~out, &s"kind", &s"type")
@@ -389,7 +389,7 @@ define private i1 @inspect.json.specialized(&ref %Json ~out, &ref %Sources ~file
 	; The return contract keeps its original outcome and ownership flags.
 	&try @json.field.object(&~out, &s"specialized")
 	; A projected type may combine spans from several files.
-	&try @type.describe(&~scratch, &~files, ~row/types[0], true)
+	&try @type.describe(&~scratch, &~files, ~row/types[0][], true)
 	; Avoid assigning a synthetic source range to the rendered result.
 	&try @json.field.string(&~out, &s"return", @buffer.view(&~scratch))
 	; Parameter positions align with the ordinary inline descriptors.
@@ -399,7 +399,7 @@ define private i1 @inspect.json.specialized(&ref %Json ~out, &ref %Sources ~file
 	&while icmp ule i64 ~i, %count {
 		~scratch/len = 0
 		; Retain free variables in their authored spelling.
-		&try @type.describe(&~scratch, &~files, ~row/types[~i], true)
+		&try @type.describe(&~scratch, &~files, ~row/types[~i][], true)
 		; Each element is one canonical type string.
 		&try @json.string(&~out, @buffer.view(&~scratch))
 		~i = add i64 ~i, 1
@@ -427,14 +427,14 @@ define private i1 @inspect.json.operations(&ref %Json ~out, &ref %Sources ~files
 		; Known receiver arguments never replace original source descriptors.
 		&if icmp ne ptr ~row[]/types, null {
 			; The projected parameter order follows the original signature.
-			&try @inspect.json.specialized(&~out, &~files, ~row, ~target/function[]/count)
+			&try @inspect.json.specialized(&~out, &~files, ~row[], ~target/function[]/count)
 		}
 		; Ranges refer to the declaring file.
 		&try @json.field.unsigned(&~out, &s"source", &(zext i32 ~target/full/file to i64))
 		; Preserve quoting and escapes in the source spelling.
 		&try @inspect.json.site(&~out, ~target/full, ~target/name, ~target/name_span)
 		; No parameter scope is introduced by listing an interface.
-		&try @inspect.json.function(&~out, &~files, &~module, ~target/function, false)
+		&try @inspect.json.function(&~out, &~files, &~module, ~target/function[], false)
 		; End this signature before advancing.
 		&try @json.end_object(&~out)
 		~row = ~row[]/next
@@ -551,7 +551,7 @@ define private i1 @inspect.json.calls(&ref %Json ~out, &ref %Sources ~files, &re
 		; Unknown and indirect operands supply no invented signature.
 		&if icmp ne i64 ~row[]/candidate, -1 {
 			~target: %Decl
-			@outgoing.interface(&~files, &~module, ~row, &~target)
+			@outgoing.interface(&~files, &~module, ~row[], &~target)
 			; A target's ranges belong to its own declaration file.
 			&try @json.field.object(&~out, &s"target")
 			; Keep original file indices for included sources.
@@ -566,7 +566,7 @@ define private i1 @inspect.json.calls(&ref %Json ~out, &ref %Sources ~files, &re
 				&try @json.field.unsigned(&~out, &s"slot", ~row[]/slot)
 			}
 			; Callee parameters have no lexical scope inside the caller.
-			&try @inspect.json.function(&~out, &~files, &~module, ~target/function, false)
+			&try @inspect.json.function(&~out, &~files, &~module, ~target/function[], false)
 			; End the target before closing the original site.
 			&try @json.end_object(&~out)
 		}
@@ -639,7 +639,7 @@ define private i1 @inspect.json.row(&ref %Json ~out, &ref %Sources ~files, &ref 
 		&try @json.end_array(&~out)
 	} &elif icmp eq i32 ~item/kind, &Decl::Function {
 		; Include source signatures for declarations and definitions.
-		&try @inspect.json.function(&~out, &~files, &~module, ~item/function, ~module/focus/symbol_only)
+		&try @inspect.json.function(&~out, &~files, &~module, ~item/function[], ~module/focus/symbol_only)
 		; Prototypes and whole-module inventories have no observation rows.
 		&if and i1 ~module/focus/symbol_only, ~item/function[]/definition {
 			; Only a successfully committed definition reaches this renderer.
@@ -651,7 +651,7 @@ define private i1 @inspect.json.row(&ref %Json ~out, &ref %Sources ~files, &ref 
 		}
 	} &elif icmp eq i32 ~item/kind, &Decl::Type {
 		; The layout owns either fields or a native RHS.
-		&try @inspect.json.layout(&~out, &~files, &~module, ~item/type_def)
+		&try @inspect.json.layout(&~out, &~files, &~module, ~item/type_def[])
 		; Leave ordinary declaration and usage reports unchanged.
 		&if ~module/focus/symbol_only {
 			; Receiver-shaped declarations follow candidate order.
@@ -661,7 +661,7 @@ define private i1 @inspect.json.row(&ref %Json ~out, &ref %Sources ~files, &ref 
 		}
 	} &elif icmp eq i32 ~item/kind, &Decl::Global {
 		; Never visit global initializer operands.
-		&try @inspect.json.global(&~out, ~item/global)
+		&try @inspect.json.global(&~out, ~item/global[])
 	} &elif or i1 &(icmp eq i32 ~item/kind, &Decl::Constant), &(icmp eq i32 ~item/kind, &Decl::Enum) {
 		; Both literal kinds own a contiguous symbol range.
 		&try @inspect.json.literal(&~out, &~module/symbols, &~item)
@@ -756,7 +756,7 @@ define private i1 @inspect.json.imports(&ref %Json ~out, &ref %Context ~ctx) {
 	&while icmp ne ptr ~row, null {
 		~first: ptr(%Selection)
 		; Only report names selected through this particular registration.
-		&try @inspect.selections(&~ctx, ~row, &~first)
+		&try @inspect.selections(&~ctx, ~row[], &~first)
 		; The owning source defines the namespace scope.
 		&try @json.object(&~out)
 		; Index into the same canonical source table as declarations.
@@ -764,7 +764,7 @@ define private i1 @inspect.json.imports(&ref %Json ~out, &ref %Context ~ctx) {
 		; The original directive excludes trailing comments and whitespace.
 		&try @json.range(&~out, &s"range", ~row[]/site)
 		; Report the authored clause separately from catalogue usage.
-		&try @inspect.json.clause(&~out, &~ctx/sources, ~row)
+		&try @inspect.json.clause(&~out, &~ctx/sources, ~row[])
 		; Distinguish a shipped key from a relative catalogue path.
 		&if ~row[]/shipped {
 			; The key remains independent of the development installation path.
@@ -794,7 +794,7 @@ define private i1 @inspect.json.imports(&ref %Json ~out, &ref %Context ~ctx) {
 		; Walk the same list without repeating resolution.
 		&while icmp ne ptr ~item, null {
 			; Keep navigation fields together in one record per selection.
-			&try @inspect.json.binding(&~out, ~item)
+			&try @inspect.json.binding(&~out, ~item[])
 			~item = ~item[]/next
 		}
 		; Finish the selection details before closing this registration.

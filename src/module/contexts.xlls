@@ -59,7 +59,7 @@ define internal i1 @context.shape(&ref %Type.Parser ~parser, &ref %Impl ~impl) {
 	}
 	; Keep the record unpacked for target-correct alignment.
 	&try @buffer.append(&~parser/scratch, &s" }")
-	&ret @context.keep(~parser/arena, &~parser/scratch, &~impl/shape)
+	&ret @context.keep(~parser/arena[], &~parser/scratch, &~impl/shape)
 }
 
 ; Match by binder position and trait identity, allowing a method to request
@@ -86,7 +86,7 @@ define private i64 @context.index(&ref %Impl ~impl, i64 %ordinal, i64 %trait) {
 define internal i1 @context.map(&ref %Type.Parser ~parser, &ref %Impl ~impl, &ref %Slot ~slot) {
 	; A concrete method never consumes hidden arguments.
 	&if icmp eq ptr ~impl/scope, null { &ret true }
-	~slot/fields = @arena.alloc(~parser/arena, ~impl/count, &sizeof(i64))
+	~slot/fields = @arena.alloc(~parser/arena[], ~impl/count, &sizeof(i64))
 	; Distinct validated bounds fit within the complete capture record.
 	&try icmp ne ptr ~slot/fields, null
 	~i: i64 = ~impl/trait[]/len
@@ -105,7 +105,7 @@ define internal i1 @context.map(&ref %Type.Parser ~parser, &ref %Impl ~impl, &re
 			%index = @context.index(&~impl, ~i, ~bound[]/trait)
 			; An implementation cannot infer extra obligations from its targets.
 			&if icmp eq i64 %index, -1 {
-				&ret @resolve.conflict(~parser/diagnostics, ~bound[]/site, ~impl/site, &s"missing_constraint", &s"method requires an undeclared bound", &s"add the bound to the corresponding implementation variable")
+				&ret @resolve.conflict(~parser/diagnostics[], ~bound[]/site, ~impl/site, &s"missing_constraint", &s"method requires an undeclared bound", &s"add the bound to the corresponding implementation variable")
 			}
 			~slot/fields[~slot/count] = %index
 			~slot/count = add i64 ~slot/count, 1

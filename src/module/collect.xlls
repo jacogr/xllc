@@ -246,7 +246,7 @@ define private i1 @collect.literal(&ref %Context ~ctx, &ref %Head ~head, i1 %con
 	&if %length { ~ctx/module/data[%id]/literal[]/length = ~token }
 	; Preserve byte defaults even after converting the symbol to decimal digits.
 	~ctx/module/data[%id]/literal[]/character = icmp eq i8 %value/data[0], '\27'
-	&ret @module.add_symbol(&~ctx/module/symbols, ~ctx/module/data[%id]/literal, ~entry)
+	&ret @module.add_symbol(&~ctx/module/symbols, ~ctx/module/data[%id]/literal[], ~entry)
 }
 
 ; Recognize source modifiers separately from linkage inside native signatures.
@@ -326,7 +326,7 @@ define private i1 @collect.publish(&ref %Context ~ctx, &ref %Head ~head) {
 		%global_id = ~ctx/module/len
 		; Only module.add establishes the permanent payload and declaration ID.
 		&try @collect.add(&~ctx, &~head, &Decl::Global, ~head/first[0], zeroinitializer)
-		@global.classify(~ctx/module/data[%global_id]/global, &~head/global)
+		@global.classify(~ctx/module/data[%global_id]/global[], &~head/global)
 		&ret true
 	}
 	; Both native and managed type declarations begin with a local name.
@@ -405,7 +405,7 @@ define private i1 @collect.publish(&ref %Context ~ctx, &ref %Head ~head) {
 		~reader: %Type.Parser = @type.init(&~ctx/sources, &~ctx/diagnostics, &~ctx/arena)
 		~reader/managed = true
 		~reader/generics = ~head/generics
-		%parsed = @type.parse(&~reader, ~alias/rhs, false, ~alias/target)
+		%parsed = @type.parse(&~reader, ~alias/rhs, false, ~alias/target[])
 		@type.destroy(&~reader)
 		&ret %parsed
 	}
@@ -423,7 +423,7 @@ define private i1 @collect.publish(&ref %Context ~ctx, &ref %Head ~head) {
 	~parser/managed = true
 	~parser/generics = ~head/generics
 	~ctx/module/data[%id]/type_def[]/generics = ~head/generics
-	%ok = @typedef.collect(&~parser, ~ctx/module/data[%id]/type_def, ~head/body)
+	%ok = @typedef.collect(&~parser, ~ctx/module/data[%id]/type_def[], ~head/body)
 	@type.destroy(&~parser)
 	&ret %ok
 }
@@ -679,7 +679,7 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan) {
 			; Neither EOF nor an include can complete a pending role.
 			&if icmp ne i64 ~destroy/end, 0 { &ret @collect.missing_builtin(&~ctx, ~destroy) }
 			; Never transfer a pending directive to another source fragment.
-			&if icmp ne ptr ~pending, null { &ret @collect.misplaced(&~ctx, ~pending) }
+			&if icmp ne ptr ~pending, null { &ret @collect.misplaced(&~ctx, ~pending[]) }
 			&ret true
 		}
 		@collect.visibility(&~ctx, &~head)
@@ -726,13 +726,13 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan) {
 					~index = add i64 ~index, 1
 				}
 				; Reject raw text before examining the fixed keyword slot.
-				&if or i1 &(icmp ult i64 ~head/count, 3), &(icmp ne i8 %first/data[0], '%') { &ret @collect.misplaced(&~ctx, ~pending) }
+				&if or i1 &(icmp ult i64 ~head/count, 3), &(icmp ne i8 %first/data[0], '%') { &ret @collect.misplaced(&~ctx, ~pending[]) }
 				; Native type definitions cannot introduce type variables.
 				%directive = @span.bytes(&~ctx/sources, ~head/first[2])
 				; Both managed declarations introduce their own binder scope.
 				&if !@str.equal(%directive, &s"&type") {
 					; A native type cannot introduce a template.
-					&if !@str.equal(%directive, &s"&alias") { &ret @collect.misplaced(&~ctx, ~pending) }
+					&if !@str.equal(%directive, &s"&alias") { &ret @collect.misplaced(&~ctx, ~pending[]) }
 				}
 			}
 			~head/generics = ~pending
@@ -760,7 +760,7 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan) {
 			~names: %Span = ~head/full
 			~names/start = ~head/first[0]/end
 			~list: %Scanner = @scanner.init(&~ctx/sources, &~ctx/diagnostics, ~names)
-			%valid = @collect.binders(&~ctx, &~list, ~pending)
+			%valid = @collect.binders(&~ctx, &~list, ~pending[])
 			@scanner.destroy(&~list)
 			; Release the list scanner on both success and failure.
 			&try %valid

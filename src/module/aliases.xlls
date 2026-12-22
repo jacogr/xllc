@@ -19,17 +19,17 @@ define internal i1 @alias.prepare(&ref %Type.Parser ~parser, &ref %Module ~modul
 	&if icmp eq i32 ~def/state, &Alias::Resolved { &ret true }
 	; Re-entering a target through a pointer is still a definition cycle.
 	&if icmp eq i32 ~def/state, &Alias::Resolving {
-		&ret @resolve.conflict(~parser/diagnostics, %site, ~module/data[~def/decl]/name_span, &s"alias_cycle", &s"cyclic type alias", &s"break the alias chain with a named &type and use a pointer for recursive fields")
+		&ret @resolve.conflict(~parser/diagnostics[], %site, ~module/data[~def/decl]/name_span, &s"alias_cycle", &s"cyclic type alias", &s"break the alias chain with a named &type and use a pointer for recursive fields")
 	}
 	; Bound the live expansion stack even for a long acyclic forward chain.
 	&if icmp uge i64 ~parser/alias_depth, &Substitution.MaxDepth {
-		&ret @diagnostics.error(~parser/diagnostics, %site, &s"type_substitution_limit", &s"alias chain is too deep", &s"shorten the chain or name an intermediate struct")
+		&ret @diagnostics.error(~parser/diagnostics[], %site, &s"type_substitution_limit", &s"alias chain is too deep", &s"shorten the chain or name an intermediate struct")
 	}
 	~def/state = &Alias::Resolving
 	%outer = ~parser/generics
 	~parser/generics = ~def/generics
 	~parser/alias_depth = add i64 ~parser/alias_depth, 1
-	%ok = @resolve.type(&~parser, &~module, ~def/target)
+	%ok = @resolve.type(&~parser, &~module, ~def/target[])
 	~parser/alias_depth = sub i64 ~parser/alias_depth, 1
 	~parser/generics = %outer
 	; Do not expose a failed target to a later use.
@@ -44,7 +44,7 @@ define internal i1 @alias.apply(&ref %Type.Parser ~parser, &ref %Module ~module,
 	&ref ~def: %TypeDef = &addr(~typ/identity[])
 	; An alias has no erased base. Its entire argument list is required.
 	&if and i1 &(icmp ne ptr ~def/generics, null), &(icmp eq i64 ~typ/len, 0) {
-		&ret @resolve.conflict(~parser/diagnostics, ~typ/span, ~def/generics[]/site, &s"missing_type_arguments", &s"missing type arguments for alias", &s"supply one parenthesized type argument per declared variable")
+		&ret @resolve.conflict(~parser/diagnostics[], ~typ/span, ~def/generics[]/site, &s"missing_type_arguments", &s"missing type arguments for alias", &s"supply one parenthesized type argument per declared variable")
 	}
 	; Finish the template before substituting any arguments into it.
 	&try @alias.prepare(&~parser, &~module, &~def, ~typ/span)
@@ -54,9 +54,9 @@ define internal i1 @alias.apply(&ref %Type.Parser ~parser, &ref %Module ~module,
 	~env/site = ~typ/span
 	~env/remaining = &Substitution.MaxNodes
 	; Rebuild dependent wrappers in the same arena as the written occurrence.
-	&try @substitution.apply(~parser/arena, ~parser/diagnostics, &~env, ~def/target, &~typ/canonical)
+	&try @substitution.apply(~parser/arena, ~parser/diagnostics, &~env, ~def/target[], &~typ/canonical)
 	; A qualified alias supplies its own provider without mutating its target.
-	&try @type.provenance(~parser/arena, ~typ/provider, &~typ/canonical)
+	&try @type.provenance(~parser/arena[], ~typ/provider, &~typ/canonical)
 	~typ/llvm = ~typ/canonical[]/llvm
 	~typ/has_variables = ~typ/canonical[]/has_variables
 	&ret true
@@ -65,11 +65,11 @@ define internal i1 @alias.apply(&ref %Type.Parser ~parser, &ref %Module ~module,
 ; Preserve the authored children for inspection. Only a wrapper that actually
 ; contains replacements needs a second array of canonical inline roots.
 define internal i1 @alias.wrapper(&ref %Type.Parser ~parser, &ref %Type ~typ) {
-	~root: ptr(%Type) = @arena.alloc(~parser/arena, 1, &sizeof(%Type))
+	~root: ptr(%Type) = @arena.alloc(~parser/arena[], 1, &sizeof(%Type))
 	; Keep every canonical wrapper stable until the owner arena is released.
 	&try icmp ne ptr ~root, null
 	~root[] = ~typ
-	~root[]/children = @arena.alloc(~parser/arena, ~typ/len, &sizeof(%Type))
+	~root[]/children = @arena.alloc(~parser/arena[], ~typ/len, &sizeof(%Type))
 	; No child may borrow temporary substitution storage.
 	&try icmp ne ptr ~root[]/children, null
 	~i: i64 = 0
@@ -104,5 +104,5 @@ define internal ptr(%LocalAlias) @alias.local(ptr(%LocalAliases) ~aliases, ptr(%
 	~key: %Str
 	; Use the same namespace and escape rules as module type lookup.
 	&if !@module.key(%arena, %name, &~key) { &ret null }
-	&ret @alias.find(~aliases, ~key, 0)
+	&ret @alias.find(~aliases[], ~key, 0)
 }

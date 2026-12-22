@@ -153,7 +153,7 @@ define internal i1 @operations.collect(&ref %Context ~ctx, &ref %Decl ~item) {
 	~owner: ptr(%Type) = &~header
 	; Keep the authored alias intact while looking up its canonical namespace.
 	&if icmp ne ptr ~item/type_def[]/target, null {
-		~actual = @type.canonical(~item/type_def[]/target)
+		~actual = @type.canonical(~item/type_def[]/target[])
 		~owner = @receiver.owner(~actual)
 		; Some aliases have no named receiver.
 		&if icmp eq ptr ~owner, null { &ret true }
@@ -163,7 +163,7 @@ define internal i1 @operations.collect(&ref %Context ~ctx, &ref %Decl ~item) {
 	~matches: ptr(%Match) = ~ctx/imports/query
 	; A qualified alias target can carry its own source namespace.
 	&if icmp eq ptr ~matches, null {
-		%provider = @receiver.provider(~actual, ~owner)
+		%provider = @receiver.provider(~actual[], ~owner[])
 		; An unqualified root has no implicit provider.
 		&if icmp ne i64 %provider/end, 0 { ~matches = @imports.contributors(&~ctx, %provider) }
 	}
@@ -174,7 +174,7 @@ define internal i1 @operations.collect(&ref %Context ~ctx, &ref %Decl ~item) {
 	%prefix = @buffer.view(&~name)
 	~destroy: ptr(%Function)
 	; A registered destructor takes precedence over a conventional spelling.
-	&try @builtin.find(&~module, ~owner, &~destroy)
+	&try @builtin.find(&~module, ~owner[], &~destroy)
 	~id: i64 = ~module/candidates/len
 	; Candidate identity survives provider activation and output relocation.
 	&while icmp ne i64 ~id, 0 {
@@ -187,7 +187,7 @@ define internal i1 @operations.collect(&ref %Context ~ctx, &ref %Decl ~item) {
 		; A bare generic header has no single application for builtin lookup.
 		&if and i1 &(icmp eq ptr ~destroy, null), &(icmp ne i64 ~target/function[]/destroy/end, 0) {
 			; Include registrations for matching specializations of an open owner.
-			&try @operations.match(~target/function, ~owner, ~item/type_def[]/generics, &~receiver)
+			&try @operations.match(~target/function[], ~owner[], ~item/type_def[]/generics, &~receiver)
 		}
 		; A registered function appears once under its role regardless of spelling.
 		&if !~receiver {
@@ -199,7 +199,7 @@ define internal i1 @operations.collect(&ref %Context ~ctx, &ref %Decl ~item) {
 			; Only a single valid operation word can follow the last dot.
 			&if @lexical.storage_name(~suffix) {
 				; Preserve generic constraints when the alias fixes arguments.
-				&try @operations.match(~target/function, ~owner, ~item/type_def[]/generics, &~receiver)
+				&try @operations.match(~target/function[], ~owner[], ~item/type_def[]/generics, &~receiver)
 			}
 			; The selected owner or the fallback's entire domain may be covered.
 			&if and i1 ~receiver, &(@str.equal(~suffix, &s"destroy")) {
@@ -222,9 +222,9 @@ define internal i1 @operations.collect(&ref %Context ~ctx, &ref %Decl ~item) {
 		~row[]/suffix = ~suffix
 		; Keep prefix-only helpers separate from receiver-shaped operations.
 		&if ~receiver {
-			@operations.lookup(&~ctx, ~matches, &~target, ~row)
+			@operations.lookup(&~ctx, ~matches, &~target, ~row[])
 			; Project the interface even when the root cannot call it.
-			&try @operations.specialize(&~ctx, ~owner, ~target/function, ~row)
+			&try @operations.specialize(&~ctx, ~owner[], ~target/function[], ~row[])
 			~row[]/next = ~module/focus/operations
 			~module/focus/operations = ~row
 		} &else {

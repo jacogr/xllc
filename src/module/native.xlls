@@ -12,9 +12,9 @@
 ; Qualified and selected operands have already passed provider lookup.
 define internal i1 @native.global(&ref %Emission ~ctx, %Span %site, %Str %word) {
 	; Provider-local prototype activations also retain an exact site binding.
-	&if icmp ne i64 &(@module.reference(~ctx/module, %site, %word)), -1 { &ret true }
+	&if icmp ne i64 &(@module.reference(~ctx/module[], %site, %word)), -1 { &ret true }
 	~id: i64
-	&ret @access.ordinary(~ctx/module, ~ctx/diagnostics, %site, %word, &~id)
+	&ret @access.ordinary(~ctx/module[], ~ctx/diagnostics[], %site, %word, &~id)
 }
 
 ; Numeric slots cannot collide with named types, including quoted digits.
@@ -28,13 +28,13 @@ define private i64 @native.hidden(&ref %Module ~module, i32 %file, %Str %word) {
 	&if icmp eq ptr ~def, null { &ret -1 }
 	%id = @access.type(&~module, %file, ~def[]/decl)
 	; Visible types need no per-function storage.
-	&if @visibility.candidate(~module/access/view, %file, %id) { &ret -1 }
+	&if @visibility.candidate(~module/access/view[], %file, %id) { &ret -1 }
 	&ret %id
 }
 
 ; Outside bodies only parameter names can shadow a type in an interface.
 define internal i1 @native.interface(&ref %Emission ~ctx, ptr(%Function) ~fn, %Span %site, %Str %word) {
-	%id = @native.hidden(~ctx/module, %site/file, %word)
+	%id = @native.hidden(~ctx/module[], %site/file, %word)
 	; Avoid walking parameter lists for unrelated spellings.
 	&if icmp eq i64 %id, -1 { &ret true }
 	; A byval type and its parameter can have identical text.
@@ -47,12 +47,12 @@ define internal i1 @native.interface(&ref %Emission ~ctx, ptr(%Function) ~fn, %S
 			~i = add i64 ~i, 1
 		}
 	}
-	&ret @access.require(~ctx/module, ~ctx/diagnostics, %site, %id, -1)
+	&ret @access.require(~ctx/module[], ~ctx/diagnostics[], %site, %id, -1)
 }
 
 ; Fold repeated references by decoded declaration ID, retaining the first use.
 define private i1 @native.observe(&ref %FunctionEmitter ~work, &ref ptr(%NativeName) ~names, %Span %site, %Str %word, i1 %local) {
-	%id = @native.hidden(~work/inputs/module, %site/file, %word)
+	%id = @native.hidden(~work/inputs/module[], %site/file, %word)
 	; Ordinary SSA values do not require a symbol table.
 	&if icmp eq i64 %id, -1 { &ret true }
 	~row: ptr(%NativeName) = ~names
@@ -116,7 +116,7 @@ define private i1 @native.scan(&ref %FunctionEmitter ~work, &ref %Scanner ~scan)
 		&if icmp eq i32 ~token/kind, &Token::Eof { &break }
 		; Qualified spellings already refer to their matched public declaration.
 		&if icmp ne i64 ~token/split, 0 { &continue }
-		%word = @span.bytes(~work/inputs/sources, ~token/span)
+		%word = @span.bytes(~work/inputs/sources[], ~token/span)
 		%byte = %word/data[0]
 		%label = ~foreign
 		@native.context(&~scan, %word, %byte, &~foreign)
@@ -154,12 +154,12 @@ define private i1 @native.scan(&ref %FunctionEmitter ~work, &ref %Scanner ~scan)
 	}
 	; Most functions have no collisions at all.
 	&if icmp eq ptr ~first, null { &ret true }
-	&ret @access.require(~work/inputs/module, ~work/inputs/diagnostics, ~first[]/site, ~first[]/id, -1)
+	&ret @access.require(~work/inputs/module[], ~work/inputs/diagnostics[], ~first[]/site, ~first[]/id, -1)
 }
 
 ; Release the delimiter stack on either a diagnostic or successful validation.
 define internal i1 @native.body(&ref %FunctionEmitter ~work, %Span %body) {
-	~scan: %Scanner = @scanner.init(~work/inputs/sources, ~work/inputs/diagnostics, %body)
+	~scan: %Scanner = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], %body)
 	%ok = @native.scan(&~work, &~scan)
 	@scanner.destroy(&~scan)
 	&ret %ok

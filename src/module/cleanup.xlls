@@ -40,7 +40,7 @@ define private i1 @cleanup.filter(&ref %FunctionEmitter ~work, &ref %Type.Parser
 	~word: %Type.Parts
 	; Keep argument groups separate from the selector and its diagnostics.
 	&try @type.parts(&~parser, @type.interior(%group), &~word)
-	%name = @span.bytes(~work/inputs/sources, ~word/span)
+	%name = @span.bytes(~work/inputs/sources[], ~word/span)
 	; The outcome describes the exit status even when the payload is false.
 	&if @str.equal(%name, &s"success") {
 		~when = &CleanupWhen::Success
@@ -49,12 +49,12 @@ define private i1 @cleanup.filter(&ref %FunctionEmitter ~work, &ref %Type.Parser
 		~when = &CleanupWhen::Failure
 	} &else {
 		; Never silently widen a misspelled condition to unconditional cleanup.
-		&ret @diagnostics.error(~work/inputs/diagnostics, %group, &s"invalid_defer_filter", &s"unknown cleanup condition", &s"use &defer(success) or &defer(failure)")
+		&ret @diagnostics.error(~work/inputs/diagnostics[], %group, &s"invalid_defer_filter", &s"unknown cleanup condition", &s"use &defer(success) or &defer(failure)")
 	}
 	; Plain booleans select by value. Other ordinary results have no status.
 	%ordinary = icmp eq i32 ~work/fn[]/outcome, &Outcome::Ordinary
 	&if and i1 %ordinary, &(xor i1 &(@str.equal(~work/fn[]/result/llvm, &s"i1")), true) {
-		&ret @diagnostics.error(~work/inputs/diagnostics, %group, &s"invalid_defer_outcome", &s"conditional cleanup requires i1 or a fallible or optional result", &s"use unconditional &defer in this function")
+		&ret @diagnostics.error(~work/inputs/diagnostics[], %group, &s"invalid_defer_outcome", &s"conditional cleanup requires i1 or a fallible or optional result", &s"use unconditional &defer in this function")
 	}
 	&ret true
 }
@@ -63,14 +63,14 @@ define private i1 @cleanup.filter(&ref %FunctionEmitter ~work, &ref %Type.Parser
 ; first expansion separately so no argument instruction executes here.
 define internal i1 @cleanup.register(&ref %FunctionEmitter ~work, %Span ~site, %Span ~op) {
 	~site/start = ~op/end
-	~parser: %Type.Parser = @type.init(~work/inputs/sources, ~work/inputs/diagnostics, &~work/arena)
+	~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], &~work/arena)
 	~parts: %Type.Parts
 	; Trim trivia without losing the callee and argument spans.
 	&try @type.parts(&~parser, ~site, &~parts)
 	~when: i32 = &CleanupWhen::Always
 	; A parenthesized selector can occur only before the call head.
 	&if icmp ne i64 ~parts/len, 0 {
-		%head = @span.bytes(~work/inputs/sources, ~parts/first[0])
+		%head = @span.bytes(~work/inputs/sources[], ~parts/first[0])
 		; Strip exactly one selector and validate the remaining call normally.
 		&if icmp eq i8 %head/data[0], '(' {
 			; The enclosing function decides which outcomes are meaningful.
@@ -83,12 +83,12 @@ define internal i1 @cleanup.register(&ref %FunctionEmitter ~work, %Span ~site, %
 	~valid: i1 = false
 	; Blocks, bare names and indirect instructions are not cleanup calls.
 	&if icmp uge i64 ~parts/len, 2 {
-		%first = @span.bytes(~work/inputs/sources, ~parts/first[0])
+		%first = @span.bytes(~work/inputs/sources[], ~parts/first[0])
 		~valid = @call.head(&~work, &~parts, %first/data[0])
 	}
 	; Keep the directive as the primary location even for an empty operand.
 	&if !~valid {
-		&ret @diagnostics.error(~work/inputs/diagnostics, ~op, &s"invalid_defer", &s"&defer requires a direct or receiver call", &s"use &defer @cleanup() or &defer ~object.destroy()")
+		&ret @diagnostics.error(~work/inputs/diagnostics[], ~op, &s"invalid_defer", &s"&defer requires a direct or receiver call", &s"use &defer @cleanup() or &defer ~object.destroy()")
 	}
 	~entry: ptr(%Cleanup) = @arena.alloc(&~work/arena, 1, &sizeof(%Cleanup))
 	; The chain must outlive recursive arms and binding table growth.
@@ -105,7 +105,7 @@ define internal i1 @cleanup.register(&ref %FunctionEmitter ~work, %Span ~site, %
 	%body = ~work/body
 	~work/body = zeroinitializer
 	~work/registering = ~entry
-	%ok = @cleanup.emit(&~work, ~entry)
+	%ok = @cleanup.emit(&~work, ~entry[])
 	~work/registering = null
 	~entry[]/first = ~work/body
 	~work/body = %body
@@ -115,7 +115,7 @@ define internal i1 @cleanup.register(&ref %FunctionEmitter ~work, %Span ~site, %
 	; Capture once after validation, never when replaying the saved call.
 	&if icmp ne ptr ~work/inspection, null {
 		; Retain the original declaration independently of the emitted section.
-		&try @observation.register(&~work, ~entry)
+		&try @observation.register(&~work, ~entry[])
 	}
 	@region.enter(&~work, ~op)
 	&ret true
@@ -144,7 +144,7 @@ define internal i1 @cleanup.exit(&ref %FunctionEmitter ~work, ptr(%Cleanup) %mar
 	; The newest registration always runs before the preceding one.
 	&while icmp ne ptr ~entry, %mark {
 		; Leave skipped entries intact for sibling exits with another outcome.
-		&if !@cleanup.selected(~entry, %outcome) {
+		&if !@cleanup.selected(~entry[], %outcome) {
 			~entry = ~entry[]/next
 			&continue
 		}
@@ -153,7 +153,7 @@ define internal i1 @cleanup.exit(&ref %FunctionEmitter ~work, ptr(%Cleanup) %mar
 		; Only synthetic entries have an activation flag.
 		&if icmp ne ptr ~entry[]/owner, null {
 			; Do not consume the registration while emitting a sibling exit.
-			&try @owner.destroy(&~work, ~entry[]/owner)
+			&try @owner.destroy(&~work, ~entry[]/owner[])
 		} &elif icmp ne i64 ~entry[]/first/len, 0 {
 			; Consume the validated expansion once to keep SSA names unique.
 			; Rebase the saved mappings onto this exit.
@@ -161,7 +161,7 @@ define internal i1 @cleanup.exit(&ref %FunctionEmitter ~work, ptr(%Cleanup) %mar
 			@section.destroy(&~entry[]/first)
 		} &else {
 			; Other exits need a fresh expansion under the captured bindings.
-			&try @cleanup.emit(&~work, ~entry)
+			&try @cleanup.emit(&~work, ~entry[])
 		}
 		~entry = ~entry[]/next
 	}

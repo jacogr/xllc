@@ -176,8 +176,8 @@ statement   = localAlias | declaration | reference | ssaDef | assignment | call
 - If no `~x` is visible, `~x = rhs` declares a slot with the type of the initializer. For example, `~word = ~record/word` copies the field with its declared type. Resolve and evaluate the initializer once before making the binding visible. If the initializer has no known type or literal default, use an annotation such as `~x: i32 = %raw`. Later uses cannot supply a missing type.
 - If `~x` is visible, `~x = rhs` updates that binding even inside a nested scope. Field and index assignments always require an existing root. As with `~x: T = rhs`, the destination determines the store type. There are no implicit conversions.
 - `&addr(path)` takes the address of a local, field, indexed element or dereferenced pointer. Indices run once. A bare SSA value or extracted SSA field has no address. A pointer read from an SSA field can still select storage. The existing `&~x` and `&%p[]` forms remain available during migration.
-- `&ref ~x: T = addressValue` binds the existing address once, with no allocation or copy. Reassigning `~x` writes into that storage. The binding does not follow later changes to the pointer used to initialize it. The address must remain valid while used. In `&ref ~x = addressValue`, a typed pointer supplies its pointee type. An opaque pointer requires an explicit annotation.
-- `&const ~x = addressValue` and `&const ~x: T = addressValue` borrow read-only storage. A parameter such as `&const %Box ~item` uses the caller's address. Fields, array elements and view elements inherit this restriction. Loading a pointer starts a new path with that pointer's own access. See [shallow input access](ownership.md#access-through-a-binding).
+- `&ref ~x: T = operand` captures the selected address once, with no allocation or copy. Assigning to `~x` writes into that storage. In `&ref ~x = operand`, a path supplies its object type and an address value supplies its pointee type. An opaque SSA pointer needs an independent type.
+- `&const ~x = operand` and `&const ~x: T = operand` borrow read-only storage. Fields, array elements and view elements inherit this restriction. Loading a pointer starts a new path with that pointer's own access. See [shallow input access](ownership.md#access-through-a-binding).
 - Mutable names are visible after declaration until the enclosing function, arm or loop body ends. Parameters are in the function scope. A binding is invisible in its own initializer. Reject duplicate active bindings and use outside scope. A hoisted slot does not extend source visibility. SSA definitions retain LLVM's function-wide naming and dominance rules.
 - `%p: T = instruction` records a source annotation and emits `%p = instruction`. An annotation is an author assertion for expansion. It need not be derivable from the opcode and does not guarantee validity. No general SSA aliases, constant assignments or implicit allocation for SSA names.
 - `%words: ptr(i32) = %bytes` accepts opaque `ptr` and checks any known element type. Use `%words = ptr(i32) %bytes` to interpret a known byte pointer as a pointer to words. Both forms define a usable pointer without reading through it. The original definition keeps its own stride.
@@ -301,15 +301,18 @@ Apply the same checks to XLLC initializers, assignments, explicit annotations, s
 | Unknown SSA result or unrecognized raw spelling | Defer what cannot be established to LLVM. An unknown value cannot be indexed without a suitable annotation |
 | Literal | Use compatible context for numeric and character widths. Require pointer context for `null` and leave native LLVM operands to the assembler |
 
-A **local** `&ref` explicitly reinterprets an existing address. Reject a known non-pointer and any attempt to regain protected access. Allow a different element annotation when it preserves access. The author is responsible for alignment, object size, lifetime and permitted access. A **reference parameter** instead checks the supplied pointer against the expected address type under the table above. For example `&ref %Buffer ~out` expects `ptr(%Buffer)`, and `&ref [i8] ~data` expects `ptr(i8)`.
+Local references and reference parameters check the same address type. Borrow matching storage directly. For a pointer slot `~p: ptr(i32)`, `&ref ~slot = ~p` selects the pointer itself and `&ref ~word = ~p[]` selects its current pointee. Replacing the slot leaves the captured word address unchanged. A matching prefix such as `i32 ~word` preserves storage and permissions. An explicit change of pointer interpretation produces a pointer value.
+
+An SSA pointer, returned pointer or explicit address already supplies the address. Reject known mismatches, scalars and aggregates without storage, and direct `null`, `undef`, `poison` and `zeroinitializer`. The caller remains responsible for alignment, object size, lifetime and permitted access.
 
 ```llvm
 declare ptr @malloc(i64)
 %bytes: ptr(i8) = @malloc(4096)
-&ref ~words: [i32] = %bytes
+%words = ptr(i32) %bytes
+&ref ~first: i32 = %words
 ```
 
-Here the allocator returns generic storage. The annotated call result refines `ptr`. Only the local reference explicitly reinterprets the bytes as words. A direct assignment of `%bytes` to `ptr(i32)` would fail. An opaque allocator result without the annotation cannot be indexed directly.
+The annotated call result refines the allocator's opaque pointer. The explicit pointer interpretation selects words. A direct checked assignment of `%bytes` to `ptr(i32)` would fail.
 
 ### Explicit native types
 
@@ -436,7 +439,7 @@ The compiler substitutes all parameters simultaneously. A caller variable forwar
 
 Bare calls are supported as standalone statements, initializers, assignments, conditions, returns and nested arguments. Lookup determines the return type and each argument's LLVM type, including integer width, character width and the named type for a slice. Evaluate arguments left to right. Calls may consume an ordinary SSA value with no local annotation. Bind a named SSA result to the callee's return annotation. A standalone call can discard an ordinary unowned non-void result while preserving its true call type. Assign every discarded direct non-void result a fresh named temporary so it consumes no numeric SSA ID.
 
-In direct calls, reference parameters take an explicit address such as `&~buf` or an existing pointer value. Passing `~buf` alone reads the value. Never silently take its address. No implicit integer conversions, ownership transfer, alias promises or nullability checks. Report wrong arity, void used as a value, unknown shorthand targets and known incompatible types. Unknown SSA types are not inferred. LLVM verification cannot prove that memory behind an opaque pointer matches an annotation.
+In direct calls, reference parameters borrow matching storage such as `~buf` or accept its address, including `&addr(~buf)`. Ordinary pointer parameters read pointer values. No implicit integer conversions, ownership transfer, alias promises or nullability checks. Report wrong arity, void used as a value, unknown shorthand targets and known incompatible types. Unknown SSA types are not inferred. LLVM verification cannot prove that memory behind an opaque pointer matches an annotation.
 
 In a managed call, the final dot separates the operation from a typed path or known SSA value. In `~parser/output.append(%text)` the receiver is the selected output field. For example, `%cell.value.read()` calls `@data.cell.read(%cell.value)` when the entire SSA name `%cell.value` has type `%Data.Cell`. Resolve transparent aliases, use the named type or its immediate named pointee, drop the percent sign, lowercase ASCII letters in the owner and preserve dots and operation case. Look up only that global unless the operation has an explicit builtin registration. Native calls and dotted SSA operands retain their LLVM meaning.
 
@@ -459,7 +462,7 @@ define void @close(&ref %Box(i32) ~box) {
 
 A matching registration takes precedence over `@box.destroy`. Check writable access after selection. A failed borrow is an error. When no registration matches, use the conventional name. A conventional method alone grants no builtin role. Direct calls such as `@box.destroy(&~box)` keep their literal targets. Registrations may not overlap, including through aliases or different generic patterns that match the same application. Ordinary bindings need explicit cleanup. [Owned bindings](#owned-bindings) schedule destruction automatically.
 
-The receiver supplies the first parameter and participates in ordinary generic inference. Evaluate it once before the written arguments. For a writable reference, borrow existing storage as in `~items.append(&~source)` for `@array.append(&~items, &~source)`, or pass an existing typed pointer. Value parameters read the receiver normally. Use explicit `[]` for pointer-to-value conversion or extra pointer levels. Opaque pointers supply no owner. Bind an intermediate result before another operation. Use direct calls for other namespaces.
+The receiver supplies the first parameter and participates in ordinary generic inference. Evaluate it once before the written arguments. For a reference, borrow storage as in `~items.append(~source)` for `@array.append(~items, ~source)`, or pass an existing SSA pointer. Use `~p[].operation()` to borrow the pointee of a mutable pointer slot. Value parameters read the receiver normally. Use explicit `[]` for pointer-to-value conversion or extra pointer levels. Opaque pointers supply no owner. Bind an intermediate result before another operation. Use direct calls for other namespaces.
 
 Limit shorthand to fixed-arity direct functions with ordinary calling convention and no unsupported ABI attributes. Use raw LLVM for variadics, indirect calls, special conventions, tail calls and attribute-sensitive calls. Preserve unsupported native constructs and reject shorthand attempts that would lose ABI information. No `&call` keyword.
 
@@ -483,10 +486,10 @@ declare i64 @custom(i64)
 ; Convention supplies the second slot, with one address and one value.
 declare i1 @i64.equal(&const i64, i64)
 
-; The receiver is implicit. Other borrowed operands need addresses.
+; Both references borrow their original objects.
 &generic K: %Key
 define i1 @same(&const K ~a, &const K ~b) {
-    &ret ~a.equal(&~b)
+    &ret ~a.equal(~b)
 }
 ```
 
@@ -542,7 +545,7 @@ Use `&defer` with one ordinary direct or receiver call. Reaching the statement r
 &ret ~n
 ```
 
-In native `i1`, `!T`, `!void` and `?T` functions, use `&defer(success)` or `&defer(failure)` to select calls by exit status. Ordinary defers and owner destruction keep their positions in the same reverse order. Only selected calls evaluate their arguments. All registrations still require valid bindings and prevent moves of values they borrow.
+In native `i1`, `!T`, `!void` and `?T` functions, use `&defer(success)` or `&defer(failure)` to select calls by exit status. Ordinary defers and owner destruction keep their positions in the same reverse order. Only selected calls evaluate their arguments, including borrowed indices and explicit addresses. Bind a local reference before registration to capture an address early. All registrations still require valid bindings and prevent moves of values they borrow.
 
 A normal scope end selects success for that scope. Each loop iteration starts fresh. `&break` and `&continue` select success through the nearest loop body, leaving outer registrations active. A plain `i1` return evaluates its operand once before cleanup. The saved bit selects success for `true` and failure for `false`, even if cleanup changes the source. In fallible and optional functions, `&ret` selects success even for a `false` payload. Keep any referenced storage alive for the caller. `&fail`, `&none` and failed `&try` operands, including nested arguments, select failure for all scopes being left without publishing a result. Handling a rejection locally leaves the outer scope active. A later failure cannot replay cleanup from a completed scope.
 

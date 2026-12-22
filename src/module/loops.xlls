@@ -24,11 +24,11 @@ define private i1 @loop.expand(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 	&try @control.arm(&~scan, &~condition, &~body)
 	; An empty body has a valid interior span even when it contains no bytes.
 	&if icmp eq i64 ~body/end, 0 {
-		&ret @diagnostics.error(~scan/diagnostics, ~op, &s"missing_loop_body", &s"missing loop body", &s"open the body with { on the same logical line")
+		&ret @diagnostics.error(~scan/diagnostics[], ~op, &s"missing_loop_body", &s"missing loop body", &s"open the body with { on the same logical line")
 	}
 	; A loop cannot consume an alternate or a following statement.
 	&if icmp ne i8 &(@path.follow(&~scan, true)), 0 {
-		&ret @diagnostics.error(~scan/diagnostics, ~op, &s"unexpected_loop_suffix", &s"unexpected text after loop body", &s"start the next statement on a new line")
+		&ret @diagnostics.error(~scan/diagnostics[], ~op, &s"unexpected_loop_suffix", &s"unexpected text after loop body", &s"start the next statement on a new line")
 	}
 	~targets: %Loop = zeroinitializer
 	%checks = ~work/checks
@@ -53,7 +53,7 @@ define private i1 @loop.expand(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 	; Resolve the condition in the enclosing scope on every visit.
 	&try @control.test(&~work, ~op, ~condition, ~entry, ~targets/exit, &~test)
 	; A literal true loop can reach its exit only through break.
-	@move.merge(~targets/join, &(xor i1 &(@str.equal(@span.bytes(~work/inputs/sources, ~condition), &s"true")), true), false)
+	@move.merge(~targets/join, &(xor i1 &(@str.equal(@span.bytes(~work/inputs/sources[], ~condition), &s"true")), true), false)
 	; Only the successful test reaches the body.
 	&try @block.label(&~work, ~entry, ~op)
 	; Borrow the new targets until the body restores its bindings and region.
@@ -86,11 +86,11 @@ define private i1 @loop.expand(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 define private i1 @loop.transfer(&ref %FunctionEmitter ~work, ptr(%Loop) ~loop, %Span ~site, %Span ~op, i1 %exit) {
 	; The directive takes no destination or condition operand.
 	&if icmp ne i64 ~site/end, ~op/end {
-		&ret @diagnostics.error(~work/inputs/diagnostics, ~site, &s"unexpected_loop_operand", &s"loop transfer takes no operands", &s"place the transfer inside an &if arm for a conditional exit")
+		&ret @diagnostics.error(~work/inputs/diagnostics[], ~site, &s"unexpected_loop_operand", &s"loop transfer takes no operands", &s"place the transfer inside an &if arm for a conditional exit")
 	}
 	; A nullable borrowed pointer distinguishes the function root from a loop.
 	&if icmp eq ptr ~loop, null {
-		&ret @diagnostics.error(~work/inputs/diagnostics, ~op, &s"outside_loop", &s"loop transfer outside a loop", &s"use &break or &continue inside an enclosing &while body")
+		&ret @diagnostics.error(~work/inputs/diagnostics[], ~op, &s"outside_loop", &s"loop transfer outside a loop", &s"use &break or &continue inside an enclosing &while body")
 	}
 	; Break contributes to the exit while continue repeats the header.
 	&if %exit {
@@ -131,15 +131,15 @@ define private i1 @control.propagate(&ref %FunctionEmitter ~work, %Span %site, %
 	}
 	~range: %Span = %site
 	~range/start = ~op/end
-	~parser: %Type.Parser = @type.init(~work/inputs/sources, ~work/inputs/diagnostics, &~work/arena)
+	~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], &~work/arena)
 	~parts: %Type.Parts
 	; Trim trivia while retaining the complete condition and its original offsets.
 	&try @type.parts(&~parser, ~range, &~parts)
 	; A standalone call tests its status directly, without reading its payload.
 	&if icmp uge i64 ~parts/len, 2 {
-		%first = @span.bytes(~parser/sources, ~parts/first[0])
+		%first = @span.bytes(~parser/sources[], ~parts/first[0])
 		; Negations, typed operands and instruction wrappers remain boolean tests.
-		&if icmp ne i64 &(@str.find_byte(&s"@~%", @module.sigil(~work/inputs/module, ~parts/first[0], %first/data[0]))), -1 {
+		&if icmp ne i64 &(@str.find_byte(&s"@~%", @module.sigil(~work/inputs/module[], ~parts/first[0], %first/data[0]))), -1 {
 			~work/propagation = ~parts/span
 			~work/guard = true
 		}
@@ -197,7 +197,7 @@ define private i1 @control.resume(&ref %FunctionEmitter ~work, %Span %site, %Spa
 
 ; Only constructs that recursively enter another scope consume nesting depth.
 define internal i1 @control.statement(&ref %FunctionEmitter ~work, %Span %site, %Span %op, ptr(%Loop) %loop) {
-	%word = @span.bytes(~work/inputs/sources, %op)
+	%word = @span.bytes(~work/inputs/sources[], %op)
 	; Registration changes lexical state without running the saved operand.
 	&if @str.equal(%word, &s"&defer") { &ret @cleanup.register(&~work, %site, %op) }
 	; A guard only splits the current block.
@@ -209,10 +209,10 @@ define internal i1 @control.statement(&ref %FunctionEmitter ~work, %Span %site, 
 	}
 	; Bound the combined conditional and loop depth at the offending opener.
 	&if icmp uge i64 ~work/flow/depth, &Control.MaxDepth {
-		&ret @diagnostics.error(~work/inputs/diagnostics, %op, &s"control_depth", &s"structured nesting is too deep", &s"move inner arms or loops into a helper function")
+		&ret @diagnostics.error(~work/inputs/diagnostics[], %op, &s"control_depth", &s"structured nesting is too deep", &s"move inner arms or loops into a helper function")
 	}
 	~work/flow/depth = add i64 ~work/flow/depth, 1
-	~scan: %Scanner = @scanner.init(~work/inputs/sources, ~work/inputs/diagnostics, %site)
+	~scan: %Scanner = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], %site)
 	~ok: i1
 	; A loop owns new targets, while each conditional arm borrows its caller's.
 	&if @str.equal(%word, &s"&while") {

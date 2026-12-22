@@ -12,7 +12,7 @@ define i32 @read(ptr(%Node) %root.ptr) {
 
 ; The deliberately different element annotation reuses the supplied address.
 define void @write(ptr(i8) %bytes) {
-	&ref ~words: [i32] = %bytes
+	&ref ~words: [i32] = ptr(i32) %bytes
 	~words[0] = 20
 	ret void
 }
@@ -24,7 +24,7 @@ define i32 @main() {
 	~root/next = &~child
 	~root/leaf/value = 0
 	~child/rows[1]/value = 0
-	&ref ~saved: %Node = ~root/next
+	&ref ~saved: %Node = ~root/next[]
 	~root/next = &~root
 	~saved/rows[1]/value = 22
 	%captured = &~saved

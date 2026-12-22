@@ -10,7 +10,7 @@
 
 ; Specialize only the source expectations. The slot ABI remains address-based.
 define internal i1 @dispatch.select(&ref %FunctionEmitter ~work, &ref %Type ~owner, &ref %ResolvedCall ~call) {
-	&ret @dispatch.method(&~work, &~owner, &~call, @span.bytes(~work/inputs/sources, ~call/receiver/operation), false)
+	&ret @dispatch.method(&~work, &~owner, &~call, @span.bytes(~work/inputs/sources[], ~call/receiver/operation), false)
 }
 
 ; Synthetic destruction requires the compiler role even when other traits share its name.
@@ -32,7 +32,7 @@ define internal i1 @dispatch.method(&ref %FunctionEmitter ~work, &ref %Type ~own
 		&if icmp ne i64 %slot, -1 {
 			; Never select by bound order alone.
 			&if icmp ne ptr ~selected, null {
-				&ret @resolve.conflict(~work/inputs/diagnostics, %site, ~selected[]/site, &s"ambiguous_trait_method", &s"ambiguous method", &s"use a helper constrained by one trait")
+				&ret @resolve.conflict(~work/inputs/diagnostics[], %site, ~selected[]/site, &s"ambiguous_trait_method", &s"ambiguous method", &s"use a helper constrained by one trait")
 			}
 			~selected = &~trait/methods[%slot]
 			~context = ~bound[]/argument
@@ -41,7 +41,7 @@ define internal i1 @dispatch.method(&ref %FunctionEmitter ~work, &ref %Type ~own
 	}
 	; Never infer a new constraint from a use.
 	&if icmp eq ptr ~selected, null {
-		&ret @diagnostics.error(~work/inputs/diagnostics, %site, &s"missing_constraint", &s"no bound provides this method", &s"add the required trait to the generic parameter")
+		&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"missing_constraint", &s"no bound provides this method", &s"add the required trait to the generic parameter")
 	}
 	~call/fn = @arena.alloc(&~work/arena, 1, &sizeof(%Function))
 	; A worker cannot modify the shared trait signature.
@@ -74,7 +74,7 @@ define internal i1 @dispatch.method(&ref %FunctionEmitter ~work, &ref %Type ~own
 define internal i1 @dispatch.access(&ref %FunctionEmitter ~work, &ref %Type ~formal, &ref %Type ~actual, %Span %site, %Span %declaration) {
 	; Structural matching selected the receiver before this directional check.
 	&if @type.compatible(&~formal, &~actual) { &ret true }
-	&ret @resolve.conflict(~work/inputs/diagnostics, %site, %declaration, &s"invalid_reference_argument", &s"implementation would erase protected access", &s"preserve the applied receiver type in the implementation")
+	&ret @resolve.conflict(~work/inputs/diagnostics[], %site, %declaration, &s"invalid_reference_argument", &s"implementation would erase protected access", &s"preserve the applied receiver type in the implementation")
 }
 
 ; A deferred declaration has no ordinary output slot. Its authored signature
@@ -87,7 +87,7 @@ define internal i1 @dispatch.reachable(&ref %FunctionEmitter ~work, %Span %site,
 		; The owning signature identifies the requester even for nested evidence.
 		&ret @usage.behavior(&~work/inputs/module[]/usage, ~work/fn[]/return_span/file, %site, %provider, %kind, %name)
 	}
-	&ret @resolve.conflict(~work/inputs/diagnostics, %site, %provider, &s"unreachable_implementation", &s"trait implementation is not reachable from this file", &s"add an empty import of the implementation provider with &import \22provider.xlls\22 {}")
+	&ret @resolve.conflict(~work/inputs/diagnostics[], %site, %provider, &s"unreachable_implementation", &s"trait implementation is not reachable from this file", &s"add an empty import of the implementation provider with &import \22provider.xlls\22 {}")
 }
 
 ; Check only the requirements of this application. A proof never materializes
@@ -99,8 +99,8 @@ define private i1 @dispatch.prove(&ref %FunctionEmitter ~work, &ref %Impl ~impl,
 		; Compare canonical owners only for the same unfinished registration.
 		&if and i1 &(icmp eq ptr ~active[]/impl, &~impl), &(icmp eq i64 ~active[]/name/len, 0) {
 			; Re-entering the same obligation cannot establish its own proof.
-			&if @type.equal(~active[]/owner, &~owner) {
-				&ret @resolve.conflict(~work/inputs/diagnostics, %site, ~impl/site, &s"implementation_cycle", &s"recursive implementation request", &s"require behaviour on a smaller receiver argument")
+			&if @type.equal(~active[]/owner[], &~owner) {
+				&ret @resolve.conflict(~work/inputs/diagnostics[], %site, ~impl/site, &s"implementation_cycle", &s"recursive implementation request", &s"require behaviour on a smaller receiver argument")
 			}
 		}
 		~active = ~active[]/next
@@ -113,7 +113,7 @@ define private i1 @dispatch.prove(&ref %FunctionEmitter ~work, &ref %Impl ~impl,
 	~frame/owner = &~owner
 	~frame/next = ~work/witnesses
 	~work/witnesses = &~frame
-	%valid = @dispatch.bounds(&~work, ~impl/scope, ~args, false)
+	%valid = @dispatch.bounds(&~work, ~impl/scope[], ~args, false)
 	~work/witnesses = ~frame/next
 	&ret %valid
 }
@@ -147,29 +147,29 @@ define internal i1 @dispatch.table(&ref %FunctionEmitter ~work, &ref %Bound ~bou
 			; At use sites the ordinary access rule also applies to nested requests.
 			&if icmp eq ptr ~entry[]/scope, null {
 				; A concrete adapter cannot discard protected type arguments.
-				&try @dispatch.access(&~work, ~entry[]/owner, &~owner, %site, ~entry[]/site)
+				&try @dispatch.access(&~work, ~entry[]/owner[], &~owner, %site, ~entry[]/site)
 			}
 			; Association-only bounds must not introduce symbols or link dependencies.
 			&if !%emit {
 				; The concrete receiver already passed its access check.
 				&if icmp eq ptr ~entry[]/scope, null { &ret true }
-				&ret @dispatch.prove(&~work, ~entry, &~owner, %site)
+				&ret @dispatch.prove(&~work, ~entry[], &~owner, %site)
 			}
 			~entry[]/used = true
 			; A generic implementation borrows a record with its hidden operands.
 			&if icmp ne ptr ~entry[]/scope, null {
-				&ret @capture.resolve(&~work, ~entry, &~owner, %site, &~name)
+				&ret @capture.resolve(&~work, ~entry[], &~owner, %site, &~name)
 			}
 			~name = ~entry[]/table
 			&ret true
 		}
 	}
-	&ret @resolve.conflict(~work/inputs/diagnostics, %site, ~bound/site, &s"missing_implementation", &s"missing trait implementation", &s"provide an implementation or declare the bound on the caller")
+	&ret @resolve.conflict(~work/inputs/diagnostics[], %site, ~bound/site, &s"missing_implementation", &s"missing trait implementation", &s"provide an implementation or declare the bound on the caller")
 }
 
 ; Insert ordered behaviour pointers only after the complete layout prefix.
 define internal i1 @dispatch.arguments(&ref %FunctionEmitter ~work, &ref %Substitution ~env) {
-	&ret @dispatch.bounds(&~work, ~env/scope, ~env/args, true)
+	&ret @dispatch.bounds(&~work, ~env/scope[], ~env/args, true)
 }
 
 ; Association binders correspond by position even when a target uses fewer bounds.
@@ -183,7 +183,7 @@ define internal i1 @dispatch.bounds(&ref %FunctionEmitter ~work, &ref %Generics 
 		&while icmp ne ptr ~bound, null {
 			~name: %Str
 			; Validate membership even when the callee never calls a slot.
-			&try @dispatch.table(&~work, ~bound, @type.canonical(~arg/typ), ~arg/origin, %emit, &~name)
+			&try @dispatch.table(&~work, ~bound[], @type.canonical(~arg/typ[]), ~arg/origin, %emit, &~name)
 			; Direct destruction checks the association without extending its method ABI.
 			&if %emit {
 				; The layout prefix is always nonempty here.

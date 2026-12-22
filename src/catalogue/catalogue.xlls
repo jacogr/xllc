@@ -252,14 +252,14 @@ define private ptr(%Catalogue) @catalogues.open(&ref %Context ~ctx, &ref %Catalo
 	~view/sources = ~ctx/sources
 	~view/arena = ~ctx/arena
 	~view/diagnostics = ~ctx/diagnostics
-	%ok = @catalogue.collect(&~view, ~cat, &~parts)
+	%ok = @catalogue.collect(&~view, ~cat[], &~parts)
 	~ctx/arena = ~view/arena
 	~ctx/diagnostics = ~view/diagnostics
 	~cat[]/module = ~view/module
 	@fragments.destroy(&~parts)
 	; Discard partial indexes before returning a failed lookup.
 	&if !%ok {
-		@catalogue.destroy(~cat)
+		@catalogue.destroy(~cat[])
 		&ret null
 	}
 	~cat[]/root = ~root

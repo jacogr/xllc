@@ -25,11 +25,11 @@
 
 ; Start a storage path at an active mutable binding.
 define internal i1 @storage.binding(&ref %FunctionEmitter ~work, %Span %site, &ref %Storage ~out) {
-	%name = @span.bytes(~work/inputs/sources, %site)
+	%name = @span.bytes(~work/inputs/sources[], %site)
 	~binding: ptr(%Binding) = @bindings.find(&~work/bindings, %name)
 	; The binding under initialization is deliberately absent from lookup.
 	&if icmp eq ptr ~binding, null {
-		&ret @diagnostics.error(~work/inputs/diagnostics, %site, &s"unknown_binding", &s"mutable binding is not active", &s"declare the binding before using it, outside its own initializer")
+		&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"unknown_binding", &s"mutable binding is not active", &s"declare the binding before using it, outside its own initializer")
 	}
 	~out = ~binding[]/storage
 	~owner: ptr(%Owner) = @owner.find(&~work, ~binding[]/root)
@@ -53,13 +53,13 @@ define internal i1 @value.check(&ref %FunctionEmitter ~work, %Span %site, ptr(%T
 	&if icmp eq ptr %actual, null { &ret true }
 	; Compare source types before erasing nested pointer annotations.
 	&if @type.compatible(%expected, %actual) { &ret true }
-	&ret @diagnostics.error(~work/inputs/diagnostics, %site, &s"storage_type_mismatch", &s"value does not match the destination type", &s"use a compatible value or an explicit LLVM conversion")
+	&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"storage_type_mismatch", &s"value does not match the destination type", &s"use a compatible value or an explicit LLVM conversion")
 }
 
 ; A reference view already points at its first element. Other objects acquire
 ; a single pointer layer when their address is used as a value.
 define private i1 @storage.pointer(&ref %FunctionEmitter ~work, &ref %Storage ~object, %Span %site, &ref %Value ~out) {
-	~out/type = @type.address(&~work/arena, ~object/type, %site, ~object/readonly)
+	~out/type = @type.address(&~work/arena, ~object/type[], %site, ~object/readonly)
 	~out/value = ~object/address
 	&ret icmp ne ptr ~out/type, null
 }
@@ -113,15 +113,15 @@ define internal i1 @storage.finish(&ref %FunctionEmitter ~work, &ref %Storage ~o
 		~element = ~out/type[]/children
 	} &else {
 		; A reference may expose an opaque handle only by address.
-		&try @access.layout(~work/inputs/module, ~work/inputs/diagnostics, ~object/type, ~site)
+		&try @access.layout(~work/inputs/module[], ~work/inputs/diagnostics[], ~object/type[], ~site)
 		; Reading an entire tracked value would silently duplicate its resource.
 		&try @owner.copy(&~work, ~object/address, ~site)
 		; A whole view cannot be read as a value.
 		&if icmp eq i32 ~object/type[]/kind, &Type::View {
-			&ret @diagnostics.error(~work/inputs/diagnostics, ~site, &s"invalid_view_access", &s"cannot load an entire view", &s"select an element or use its address")
+			&ret @diagnostics.error(~work/inputs/diagnostics[], ~site, &s"invalid_view_access", &s"cannot load an entire view", &s"select an element or use its address")
 		}
 		; An erased object is addressable but cannot supply an SSA load.
-		&try @emitter.direct(&~work, ~object/type, ~site)
+		&try @emitter.direct(&~work, ~object/type[], ~site)
 		~out/type = ~object/type
 	}
 	~out/value = %dest
@@ -143,9 +143,9 @@ define internal i1 @storage.finish(&ref %FunctionEmitter ~work, &ref %Storage ~o
 	}
 	~base: %Str = ~element[]/llvm
 	; Address identity needs only a zero byte offset for an erased object.
-	&if @type.runtime_sized(~element) { ~base = &s"i8" } &elif %address {
+	&if @type.runtime_sized(~element[]) { ~base = &s"i8" } &elif %address {
 		; Naming a handle address does not require the object's stride.
-		&if icmp ne ptr &(@access.opaque(~work/inputs/module, ~element)), null { ~base = &s"i8" }
+		&if icmp ne ptr &(@access.opaque(~work/inputs/module[], ~element[])), null { ~base = &s"i8" }
 	}
 	; Direct loads use their resolved value spelling.
 	&try @buffer.append(&~work/scratch, ~base)
@@ -169,10 +169,10 @@ define internal i1 @storage.finish(&ref %FunctionEmitter ~work, &ref %Storage ~o
 ; Rewrite a scalar operand and queue its stable result until all reads finish.
 define internal i1 @storage.operand(&ref %FunctionEmitter ~work, &ref %Edits ~edits, &ref %Scanner ~scan, %Span ~site, i1 %address) {
 	; The named form consumes its entire group as one native operand.
-	&if @str.equal(@span.bytes(~work/inputs/sources, ~site), &s"&addr") {
+	&if @str.equal(@span.bytes(~work/inputs/sources[], ~site), &s"&addr") {
 		; Keep malformed markers from consuming another native operand.
 		&if icmp ne i8 &(@path.follow(&~scan, true)), '(' {
-			&ret @diagnostics.error(~scan/diagnostics, ~site, &s"invalid_address", &s"expected an addressable path", &s"write &addr(path)")
+			&ret @diagnostics.error(~scan/diagnostics[], ~site, &s"invalid_address", &s"expected an addressable path", &s"write &addr(path)")
 		}
 		~argument: %Span
 		; Balance nested paths and replace the marker along with its parentheses.
@@ -201,7 +201,7 @@ define internal i1 @storage.operand(&ref %FunctionEmitter ~work, &ref %Edits ~ed
 define internal i1 @storage.store(&ref %FunctionEmitter ~work, &ref %Storage ~target, %Str %value, %Span %site) {
 	~work/scratch/len = 0
 	; The store needs the destination object layout.
-	&try @access.layout(~work/inputs/module, ~work/inputs/diagnostics, ~target/type, %site)
+	&try @access.layout(~work/inputs/module[], ~work/inputs/diagnostics[], ~target/type[], %site)
 	; Assignments always produce a single final store.
 	&try @buffer.append(&~work/scratch, &s"store ")
 	; The destination supplies the erased LLVM type.

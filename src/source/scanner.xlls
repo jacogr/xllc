@@ -51,7 +51,7 @@ define private i1 @scanner.fail(&ref %Scanner ~scan, %Span %where, %Str %code, %
 		~item/note = &s"group opened here"
 	}
 	; Failure to retain the diagnostic must still stop the caller.
-	@diagnostics.add(~scan/diagnostics, &~item)
+	@diagnostics.add(~scan/diagnostics[], &~item)
 	&ret false
 }
 

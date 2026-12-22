@@ -37,7 +37,7 @@ define internal i1 @imports.binding(&ref %Context ~ctx, %Span %use, %Span %produ
 			~match = ~match[]/next
 			; Direct references already carry the selected local declaration.
 			&if %receiver {
-				%local = @catalogue.find(~reg/provider, %operation)
+				%local = @catalogue.find(~reg/provider[], %operation)
 				; The operation may be supplied by another namespace contributor.
 				&if icmp eq i64 %local, -1 { &continue }
 				; Distinguish providers sharing an LLVM output slot.

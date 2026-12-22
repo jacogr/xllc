@@ -60,7 +60,7 @@ define i32 @main() {
 	~b: %Box(i32) = zeroinitializer
 	~b/data = &~v
 	~p: ptr(%Box(i32)) = &~b
-	%r = @identity(~p.get())
+	%r = @identity(~p[].get())
 	; A pointer to the pointer slot would read the wrong object.
 	&if icmp ne i32 %r, 42 { &ret 1 }
 	&ret @via(&~b)

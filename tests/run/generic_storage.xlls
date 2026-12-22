@@ -102,8 +102,8 @@ define i32 @main() {
 	; A zero stride must not suppress either index expression.
 	&if icmp ne i64 &(@ordered(&~empty)), 2 { &ret 14 }
 	~bytes: [5 x i8] = [i8 1, i8 2, i8 3, i8 4, i8 5]
-	&ref ~src: [4 x i8] = &~bytes[0]
-	&ref ~dst: [4 x i8] = &~bytes[1]
+	&ref ~src: [4 x i8] = ptr([4 x i8]) &addr(~bytes[0])
+	&ref ~dst: [4 x i8] = ptr([4 x i8]) &addr(~bytes[1])
 	@move(&~dst, &~src)
 	; Check the overlapping region against the original four-byte snapshot.
 	&if icmp ne i8 ~bytes[1], 1 { &ret 8 }

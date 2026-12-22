@@ -80,7 +80,7 @@ define private i1 @default.slice(&ref %FunctionEmitter ~work, &ref %Type ~expect
 	&if icmp eq i32 ~expected/kind, &Type::Named {
 		; Inspect an unpacked native record only at the actual slice use.
 		&if ~expected/identity[]/native {
-			%body = @span.bytes(~work/inputs/sources, ~expected/identity[]/rhs)
+			%body = @span.bytes(~work/inputs/sources[], ~expected/identity[]/rhs)
 			; A missing body supplies no shape evidence.
 			&if icmp eq i64 %body/len, 0 { &ret true }
 			; Packed, opaque and non-record types cannot take this initializer.
@@ -104,7 +104,7 @@ define private i1 @default.slice(&ref %FunctionEmitter ~work, &ref %Type ~expect
 			; Resolve each field in the consumer's declaration scope.
 			&try @type.field(&~work, &~expected, &~expected/identity[]/fields[~i], ~expected/span, &~field)
 			; The pointer and length must retain their exact order.
-			&if !@type.compatible(~field, &~shape/children[~i]) { &ret true }
+			&if !@type.compatible(~field[], &~shape/children[~i]) { &ret true }
 			~i = add i64 ~i, 1
 		}
 		~match = true
@@ -117,14 +117,14 @@ define private i1 @default.slice(&ref %FunctionEmitter ~work, &ref %Type ~expect
 define internal i1 @default.resolve(&ref %FunctionEmitter ~work, %Span %site, %Str %word, ptr(%Type) ~expected, i1 %legacy, &ref ptr(%Type) ~actual) {
 	%kind = @default.category(&~work, %site, %word)
 	; A missing declaration cannot be repaired by annotating the destination.
-	&if icmp eq i32 %kind, &Default::UnknownSymbol { &ret @literal.unknown(~work/inputs/diagnostics, ~work/inputs/module, %site, %word, false) }
+	&if icmp eq i32 %kind, &Default::UnknownSymbol { &ret @literal.unknown(~work/inputs/diagnostics[], ~work/inputs/module[], %site, %word, false) }
 	; Null, aggregate literals, undef, poison and raw results supply no default.
 	&if icmp eq i32 %kind, &Default::None { &ret true }
 	; Queries may consume the type of a literal without ever emitting its value.
 	&if icmp eq i8 %word/data[0], '&' {
-		%id = @module.find_literal(~work/inputs/module, @str.slice(%word, 1, %word/len))
+		%id = @module.find_literal(~work/inputs/module[], @str.slice(%word, 1, %word/len))
 		; Inline literals and embed directives have no named declaration.
-		&if icmp ne i64 %id, -1 { &try @access.literal(~work/inputs/module, ~work/inputs/diagnostics, %site, %id) }
+		&if icmp ne i64 %id, -1 { &try @access.literal(~work/inputs/module[], ~work/inputs/diagnostics[], %site, %id) }
 	}
 	%number = or i1 &(icmp eq i32 %kind, &Default::Integer), &(icmp eq i32 %kind, &Default::Character)
 	; A known compatible scalar fixes the width without any conversion.
@@ -146,16 +146,16 @@ define internal i1 @default.resolve(&ref %FunctionEmitter ~work, %Span %site, %S
 	&try icmp ne ptr ~actual, null
 	; Positive and negative integers share the same fallback.
 	&if %number {
-		@default.native(~actual, &(select i1 &(icmp eq i32 %kind, &Default::Character), %Str &s"i8", %Str &s"i64"), %site)
+		@default.native(~actual[], &(select i1 &(icmp eq i32 %kind, &Default::Character), %Str &s"i8", %Str &s"i64"), %site)
 		&ret true
 	}
 	; Booleans have a fixed width and ordinary decimal floats default to double.
 	&if or i1 &(icmp eq i32 %kind, &Default::Boolean), &(icmp eq i32 %kind, &Default::Float) {
-		@default.native(~actual, &(select i1 &(icmp eq i32 %kind, &Default::Boolean), %Str &s"i1", %Str &s"double"), %site)
+		@default.native(~actual[], &(select i1 &(icmp eq i32 %kind, &Default::Boolean), %Str &s"i1", %Str &s"double"), %site)
 		&ret true
 	}
-	@default.native(~actual, &s"i8", %site)
-	~pointer: ptr(%Type) = @type.address(&~work/arena, ~actual, %site, true)
+	@default.native(~actual[], &s"i8", %site)
+	~pointer: ptr(%Type) = @type.address(&~work/arena, ~actual[], %site, true)
 	; Both byte representations carry a byte pointer.
 	&try icmp ne ptr ~pointer, null
 	; Only a direct literal with a legacy destination can use the historical
@@ -181,7 +181,7 @@ define internal i1 @default.resolve(&ref %FunctionEmitter ~work, %Span %site, %S
 	&if icmp ne ptr ~expected, null {
 		~match: i1
 		; Check substituted fields before selecting the named representation.
-		&try @default.slice(&~work, ~expected, ~actual, &~match)
+		&try @default.slice(&~work, ~expected[], ~actual[], &~match)
 		; An incompatible consumer receives the ordinary type mismatch.
 		&if ~match { ~actual = ~expected }
 	}
@@ -194,7 +194,7 @@ define internal i1 @default.check(&ref %FunctionEmitter ~work, %Span %expr, &ref
 	&if and i1 &(@type.integer(~typ/llvm)), &(@literal.decimal(%value)) {
 		; Keep signed negatives and unsigned positive bit patterns exact.
 		&if !@literal.fits(&~work/arena, %value, ~typ/llvm) {
-			&ret @diagnostics.error(~work/inputs/diagnostics, %expr, &s"integer_literal_overflow", &s"integer literal does not fit its type", &s"choose a wider integer type explicitly or use a value that fits")
+			&ret @diagnostics.error(~work/inputs/diagnostics[], %expr, &s"integer_literal_overflow", &s"integer literal does not fit its type", &s"choose a wider integer type explicitly or use a value that fits")
 		}
 	}
 	&ret true

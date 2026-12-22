@@ -61,10 +61,17 @@ define private i1 @move.remember(&ref %FunctionEmitter ~work, ptr(%Owner) ~owner
 }
 
 ; A local reference to a field must retain the owner's availability checks.
-define internal i1 @move.borrow(&ref %FunctionEmitter ~work, %Span %rhs, &ref %Binding ~alias) {
+define internal i1 @move.borrow(&ref %FunctionEmitter ~work, %Span %rhs, %Span %implicit, &ref %Binding ~alias) {
 	; No currently visible binding can require cleanup without an entry.
 	&if icmp eq ptr ~work/cleanup, null { &ret true }
-	~parser: %Type.Parser = @type.init(~work/inputs/sources, ~work/inputs/diagnostics, &~work/arena)
+	; Implicit storage uses the root already selected before evaluating indices.
+	&if icmp ne i64 %implicit/end, 0 {
+		~binding: ptr(%Binding) = @bindings.find(&~work/bindings, @span.bytes(~work/inputs/sources[], %implicit))
+		; SSA pointer paths have no mutable owner binding.
+		&if icmp ne ptr ~binding, null { ~alias/root = ~binding[]/root }
+		&ret true
+	}
+	~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], &~work/arena)
 	~parts: %Type.Parts
 	; Inspect the address root without re-evaluating indices.
 	&try @type.parts(&~parser, %rhs, &~parts)
@@ -74,7 +81,7 @@ define internal i1 @move.borrow(&ref %FunctionEmitter ~work, %Span %rhs, &ref %B
 	; A bare pointer value has no following storage root.
 	&if icmp uge i64 %root, ~parts/len { &ret true }
 	; Direct address expressions preserve the original root through aliases.
-	%marker = @span.bytes(~parser/sources, ~parts/first[%operand])
+	%marker = @span.bytes(~parser/sources[], ~parts/first[%operand])
 	%explicit = @str.equal(%marker, &s"&addr")
 	&if or i1 %explicit, &(@str.equal(%marker, &s"&")) {
 		~site: %Span = ~parts/first[%root]
@@ -85,7 +92,7 @@ define internal i1 @move.borrow(&ref %FunctionEmitter ~work, %Span %rhs, &ref %B
 			&try @type.parts(&~parser, @type.interior(~site), &~inner)
 			~site = ~inner/first[0]
 		}
-		~base: ptr(%Binding) = @bindings.find(&~work/bindings, @span.bytes(~parser/sources, ~site))
+		~base: ptr(%Binding) = @bindings.find(&~work/bindings, @span.bytes(~parser/sources[], ~site))
 		; SSA pointer paths and nested instructions have no mutable base.
 		&if icmp ne ptr ~base, null { ~alias/root = ~base[]/root }
 	}
@@ -108,16 +115,16 @@ define internal ptr(%Owner) @move.binding(&ref %FunctionEmitter ~work, %Str %nam
 
 ; Normalize only a complete move so ordinary evidence and loading see the name.
 define internal i1 @move.source(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, &ref %Span ~rhs) {
-	%name = @span.bytes(~work/inputs/sources, ~parts/last)
+	%name = @span.bytes(~work/inputs/sources[], ~parts/last)
 	%bare = and i1 &(icmp eq i64 ~parts/len, 2), &(icmp eq i8 %name/data[0], '~')
 	; Field, index and dereference paths cannot transfer a whole obligation.
 	&if or i1 &(xor i1 %bare, true), &(xor i1 &(@lexical.storage_name(@str.slice(%name, 1, %name/len))), true) {
-		&ret @diagnostics.error(~work/inputs/diagnostics, ~rhs, &s"invalid_move", &s"move requires one whole binding", &s"write &move ~name as a complete initializer, transfer argument or owning return")
+		&ret @diagnostics.error(~work/inputs/diagnostics[], ~rhs, &s"invalid_move", &s"move requires one whole binding", &s"write &move ~name as a complete initializer, transfer argument or owning return")
 	}
 	~owner: ptr(%Owner) = @move.binding(&~work, %name)
 	; A shallow value or borrow cannot donate responsibility.
 	&if icmp eq ptr ~owner, null {
-		&ret @diagnostics.error(~work/inputs/diagnostics, ~parts/last, &s"not_owner", &s"move source is not an owner", &s"move the original owning local")
+		&ret @diagnostics.error(~work/inputs/diagnostics[], ~parts/last, &s"not_owner", &s"move source is not an owner", &s"move the original owning local")
 	}
 	; Reject a second transfer before inspecting its destination.
 	&try @move.available(&~work, ~owner, ~parts/last)
@@ -157,9 +164,9 @@ define internal i1 @move.target(&ref %FunctionEmitter ~work, ptr(%Type) %typ, i1
 	; Ordinary stores and unowned results cannot retain the obligation.
 	&if %owned {
 		; Type aliases preserve the original destructor.
-		&if @type.equal(@type.canonical(%typ), @type.canonical(~work/moving[]/object/type)) { &ret true }
+		&if @type.equal(@type.canonical(%typ), @type.canonical(~work/moving[]/object/type[])) { &ret true }
 	}
-	&ret @diagnostics.error(~work/inputs/diagnostics, ~work/move_site, &s"invalid_move_target", &s"move requires a matching owning destination", &s"initialize a fresh local, restore a moved owner or return an &own result")
+	&ret @diagnostics.error(~work/inputs/diagnostics[], ~work/move_site, &s"invalid_move_target", &s"move requires a matching owning destination", &s"initialize a fresh local, restore a moved owner or return an &own result")
 }
 
 ; Transfer only after the value is captured and before any exit cleanup.
@@ -179,7 +186,7 @@ define internal i1 @move.release(&ref %FunctionEmitter ~work, ptr(%Owner) ~owner
 	; A release may be conditional on successful argument acceptance.
 	&if icmp ne ptr ~work/inspection, null {
 		; Distinguish committed transfers from earlier reservations.
-		&try @observation.change(&~work, ~owner, %site, %kind)
+		&try @observation.change(&~work, ~owner[], %site, %kind)
 	}
 	~owner[]/state/site = %site
 	; A provisional snapshot has only a compile-time obligation.
@@ -270,7 +277,7 @@ define internal i1 @move.finish(&ref %FunctionEmitter ~work, ptr(%OwnerJoin) ~no
 					%state = select i1 &(icmp eq i64 ~node[]/after/site/end, 0), %Str &s"join_available", %Str &s"join_moved"
 					%kind = select i1 ~node[]/after/maybe, %Str &s"join_possibly_moved", %Str %state
 					; A mixed join retains the runtime guard.
-					&try @observation.change(&~work, ~node[]/owner, %site, %kind)
+					&try @observation.change(&~work, ~node[]/owner[], %site, %kind)
 				}
 			}
 		}

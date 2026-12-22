@@ -55,7 +55,7 @@ define private i1 @contract.validate(&ref %Context ~ctx) {
 		; No body or call site is required to exercise the contract.
 		&if icmp ne ptr ~decl/function, null {
 			; Check this declaration independently of the physical LLVM owner.
-			&try @contract.function(&~ctx, ~decl/function)
+			&try @contract.function(&~ctx, ~decl/function[])
 		}
 		; A trait can expose concrete owning results or transfer arguments too.
 		&if icmp eq ptr ~decl/trait, null { &continue }

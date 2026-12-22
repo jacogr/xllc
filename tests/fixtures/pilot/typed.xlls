@@ -27,6 +27,6 @@ define internal i1 @array.reserve_typed(&ref ptr(T) ~data, &ref i64 ~cap, i64 %l
 	; Reject zero stride and impossible capacity even on the raw reuse path.
 	&try @array.bytes(~cap, &sizeof(T), &~bytes)
 	; Only the raw allocator needs an opaque view of the typed pointer slot.
-	&ref ~raw: ptr = &~data
+	&ref ~raw: ptr = ptr(ptr) &addr(~data)
 	&ret @array.reserve(&~raw, &~cap, %len, %extra, &sizeof(T))
 }
