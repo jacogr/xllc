@@ -5869,8 +5869,9 @@ def native_generic_evidence():
 			# Retain the first disagreement, including its initial binding site.
 			sys.exit(f"native_generic_evidence: wrong conflict origins for {call}: {error}")
 	for _, context, result, _ in rejections("native_generic_evidence", driver, path):
-		if b":6:" not in result.stderr:
-			# The diagnostic must still point at the call after generic declarations.
+		primary = result.stderr.partition(b"\n")[0]
+		if not re.search(rb":6:[1-9]\d*: error\[", primary):
+			# A column or a related note on line six cannot establish the call's location.
 			sys.exit(f"{context}, expected line 6, got {result.stderr!r}")
 
 
