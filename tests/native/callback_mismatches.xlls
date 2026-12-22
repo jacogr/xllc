@@ -72,6 +72,11 @@ define %Read @storage() { &ret @data }
 ; A type marker supplies a contract to a constant initializer.
 @invalid = constant &type(%Read) @write
 
+; A physical newline cannot erase the contract of a marked definition.
+@invalid_split = internal global &type(%Read) ; retain the marker across comments
+
+	@write
+
 ; The element marker also constrains each explicit aggregate address.
 @invalid_list = constant [1 x ptr] [ &type(%Read) @two ]
 

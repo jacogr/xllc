@@ -305,7 +305,7 @@ Use an explicit LLVM call for an indirect operand, as in [the runnable fixture](
 
 ### Callback contracts
 
-In managed assignments, initializers, shorthand arguments and `&ret`, a known function address must implement the destination signature. The compiler checks the selected import's declaration before lowering its name. In global or aggregate constants, write `&type(%Callback) @target` to check the address. Native `ptr @target` and explicit LLVM calls and returns remain available for raw interfaces.
+In managed assignments, initializers, shorthand arguments and `&ret`, a known function address must implement the destination signature. The compiler checks the selected import's declaration before lowering its name. In global or aggregate constants, write `&type(%Callback) @target` to check the address. A global definition may place the address on the next line, including after comments. External declarations end at the type. Native `ptr @target` and explicit LLVM calls and returns remain available for raw interfaces.
 
 ```llvm
 %Read = &alias ptr(i32 (&ref i32))

@@ -7,7 +7,11 @@
 %Factory = &alias ptr(ptr(&const i32) ())
 
 ; Only explicit type markers constrain global and aggregate initializers.
-@initial = constant &type(%Read) @read.pointer
+@declaration = external global &type(%Read)
+@weak = extern_weak constant &type(%Read)
+@initial = constant &type(%Read)
+	; The explicit type and address belong to the same initializer.
+	@read.pointer
 @readers = constant [2 x ptr] [ &type(%Read) @read.borrow, &type(%Read) @read.pointer ]
 @word = global i32 42
 
