@@ -1,0 +1,46 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Write an explicit byte count, returning progress or a negative error.
+declare i64 @write(i32, ptr, i64)
+
+; Create a child with the prepared descriptor table.
+declare i32 @fork()
+
+; Atomically replace one of the child's standard descriptors.
+declare i32 @dup2(i32, i32)
+
+; Release an owned descriptor without flushing inherited stdio buffers.
+declare i32 @close(i32)
+
+; Replace the child with an executable and a null-terminated argument vector.
+declare i32 @execvp(ptr, ptr)
+
+; Terminate a failed launch without running the parent's exit handlers.
+declare void @_exit(i32) noreturn
+
+; Surface delayed write failures before closing a pending output.
+declare i32 @fsync(i32)
+
+; Remove a single owned staging name without following links.
+declare i32 @unlink(ptr)
+
+; Read a bounded link payload without following the last path component.
+declare i64 @readlink(ptr, ptr, i64)
+
+; Remove an empty directory.
+declare i32 @rmdir(ptr)
+
+; Create a second name exclusively without replacing a preexisting entry.
+declare i32 @link(ptr, ptr)
+
+; Query a completed regular output without consuming its contents.
+declare i64 @lseek(i32, i64, i32)
+
+; Check the permissions selected by the host linker without changing the user's umask.
+declare i32 @access(ptr, i32)
+
+&const STDIN_FILENO = 0
+&const STDOUT_FILENO = 1
+&const STDERR_FILENO = 2
+&const X_OK = 1

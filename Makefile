@@ -76,13 +76,11 @@ endif
 .PHONY: FORCE build bootstrap bench test clean install package
 build: build/xllc
 
-# Package both host fragments so a staged tree has the same layout on either host.
+# Stage every self-contained header at its original relative path.
 install: build/xllc
-	install -d "$(DESTDIR)$(PREFIX)/bin" "$(BINDINGS_DIR)/darwin" "$(BINDINGS_DIR)/linux"
+	install -d "$(DESTDIR)$(PREFIX)/bin"
 	install -m 755 build/xllc "$(DESTDIR)$(PREFIX)/bin/xllc"
-	install -m 644 bindings/stdlib.ll bindings/string.ll bindings/stdio.ll bindings/stdio.xlls "$(BINDINGS_DIR)/"
-	install -m 644 bindings/darwin/stdio.ll "$(BINDINGS_DIR)/darwin/"
-	install -m 644 bindings/linux/stdio.ll "$(BINDINGS_DIR)/linux/"
+	python3 tools/bindings.py "$(BINDINGS_DIR)"
 
 # Stage the same final executable as install, reusing an up-to-date build.
 package: build/xllc

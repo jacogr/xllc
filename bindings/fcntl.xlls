@@ -1,0 +1,16 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Inspect descriptor flags, duplicate above stderr or set close-on-exec.
+declare i32 @fcntl(i32, i32, ...)
+
+&const F_DUPFD = 0
+&const F_GETFD = 1
+&const F_SETFD = 2
+&const FD_CLOEXEC = 1
+&cfg(os = "darwin") {
+	&const F_GETPATH = 50
+}
+&cfg(os = "linux") {
+	; @skip F_GETPATH — use /proc/self/fd for descriptor paths
+}

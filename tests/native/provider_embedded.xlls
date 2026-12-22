@@ -12,8 +12,8 @@ define private ptr(%Catalogue) @provider.load(&ref %Context ~ctx, %Str %director
 	}
 	~item: %Input = zeroinitializer
 	~item/source = -1
-	~item/path = &s"builtin/v1/stdlib.ll"
-	~item/bytes = &embed "../../bindings/stdlib.ll"
+	~item/path = &s"builtin/v1/stdlib.xlls"
+	~item/bytes = &embed "../../bindings/stdlib.xlls"
 	~borrowed: %Inputs = zeroinitializer
 	~borrowed/data = &~item
 	~borrowed/len = 1

@@ -1,0 +1,29 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Allocate size_t bytes on either supported 64-bit host.
+declare ptr @malloc(i64)
+
+; Allocate cleared storage for a checked count and element size.
+declare ptr @calloc(i64, i64)
+
+; Resize owned storage or allocate from null on a 64-bit host.
+declare ptr @realloc(ptr, i64)
+
+; Release one allocation, accepting null for empty containers.
+declare void @free(ptr)
+
+; Terminate normally with the supplied C int status.
+declare void @exit(i32)
+
+; Borrow a process environment value until the next environment change.
+declare ptr(i8) @getenv(ptr)
+
+; Resolve a POSIX path, allocating the canonical spelling for a null destination.
+declare ptr @realpath(ptr, ptr)
+
+; Replace a trailing XXXXXX in a writable template and open the new private file.
+declare i32 @mkstemp(ptr)
+
+; Create a private directory by replacing the template suffix.
+declare ptr @mkdtemp(ptr)

@@ -1,12 +1,12 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-; Exercise the disk fragments through ordinary includes in both compiler generations.
-&include "../../bindings/stdlib.ll"
-&include "../../bindings/string.ll"
-&include "../../bindings/stdio.xlls"
-&cfg(os = "darwin") &include "c_bindings/darwin.xlls"
-&cfg(os = "linux") &include "c_bindings/linux.xlls"
+; Use the same public selections on both hosts.
+&import <stdlib.h> { @malloc, @free, @realpath }
+&import <string.h> { @memcpy, @strlen, @strcmp }
+&import <stdio.h> { @printf, @sscanf }
+&import <errno.h> { @errno_location, &ENOENT }
+&import <time.h> { %Timespec, &CLOCK_MONOTONIC, @clock_gettime }
 
 @digits = private constant [3 x i8] c"42\00"
 @decimal = private constant [3 x i8] c"%d\00"
@@ -23,9 +23,8 @@ define internal i32 @exercise(ptr %storage) {
 	&if icmp ne i64 &(@strlen(%storage)), 2 { &ret 4 }
 	; Both strings must contain the same bytes.
 	&if icmp ne i32 &(@strcmp(%storage, @digits)), 0 { &ret 5 }
-	%scan = load ptr, ptr @scanner
 	%value = alloca i32
-	%read = call i32 (ptr, ptr, ...) %scan(ptr %storage, ptr @decimal, ptr %value)
+	%read = call i32 (ptr, ptr, ...) @sscanf(ptr %storage, ptr @decimal, ptr %value)
 	; Only a successful conversion initializes the destination.
 	&if icmp ne i32 %read, 1 { &ret 6 }
 	%number = load i32, ptr %value
@@ -38,6 +37,23 @@ define internal i32 @exercise(ptr %storage) {
 
 ; Own and release the allocation across every check in the borrowing helper.
 define i32 @main() {
+	; A null destination asks libc to allocate the canonical directory name.
+	%path = @realpath(&".", null)
+	; The host must support this allocation convention.
+	&if icmp eq ptr %path, null { &ret 8 }
+	@free(%path)
+	; Read the calling thread's errno immediately after a missing path.
+	%missing = @realpath(&"", null)
+	; An empty path cannot resolve.
+	&if icmp ne ptr %missing, null { &ret 9 }
+	%slot = @errno_location()
+	; Check both the accessor mapping and the host error constant.
+	&if icmp ne i32 %slot[], &ENOENT { &ret 10 }
+	~ts: %Timespec
+	; Exercise the native clock and its output layout.
+	&if icmp ne i32 &(@clock_gettime(&CLOCK_MONOTONIC, &~ts)), 0 { &ret 11 }
+	; A normalized nanosecond field is always within a second.
+	&if icmp uge i64 ~ts/tv_nsec, 1000000000 { &ret 12 }
 	%storage = @malloc(3)
 	; No byte operation can proceed after a failed allocation.
 	&if icmp eq ptr %storage, null { &ret 1 }
