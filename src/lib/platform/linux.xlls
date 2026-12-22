@@ -15,11 +15,3 @@ define internal i32 @system.errno() {
 
 ; Select guarded includes for the host running this compiler.
 &const System.IsDarwin = 0
-
-; Discover libc during the ordinary source walk in both bootstrap generations.
-&include "../libc.xlls"
-
-; Follow the kernel's executable link without searching PATH or the working directory.
-define internal ptr(i8) @system.executable() {
-	&ret @realpath(&"/proc/self/exe", null)
-}

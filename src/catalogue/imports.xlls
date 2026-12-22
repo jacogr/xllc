@@ -5,9 +5,12 @@
 &include "../module/implementations.xlls"
 &include "providers.xlls"
 &include "../module/candidates.xlls"
-&include "../lib/platform.xlls"
 &include "../lib/file.xlls"
 &include "../lib/buffer.xlls"
+
+; Only installed binding discovery needs the physical executable path.
+&cfg(os = "darwin") &include "executable/darwin.xlls"
+&cfg(os = "linux") &include "executable/linux.xlls"
 
 ; Look beside the physical bin directory, even when invoked through a symlink.
 define private ptr(i8) @imports.installed() {
