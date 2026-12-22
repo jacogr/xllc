@@ -1,0 +1,45 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "table.xlls"
+&import "operations.xlls" { %Bytes, @bytes, @slice.empty, @slice.has_zero }
+
+; Check static indexing, binary length and sorted key order without parsing headers.
+define internal i1 @inventory() {
+	%items: %Bindings = load %Slice, ptr @bindings.inventory
+	; The generic receiver is available through the table alias.
+	&try !%items.empty()
+	; Bound both descriptor reads.
+	&try icmp eq i64 %items/len, 2
+	; Compare the full keys through the existing named string operation.
+	&try @str.equal(%items/data[0]/key, &s"a.h")
+	; Empty storage requires no indexing.
+	&try icmp eq i64 %items/data[0]/source/len, 0
+	; The second descriptor follows in key order.
+	&try @str.equal(%items/data[1]/key, &s"b.h")
+	; Count bytes past the embedded zero.
+	&try icmp eq i64 %items/data[1]/source/len, 3
+	; Check each byte through the indexed string descriptor.
+	&try icmp eq i8 %items/data[1]/source/data[0], 255
+	; Embedded zeros are payload.
+	&try icmp eq i8 %items/data[1]/source/data[1], 0
+	&ret icmp eq i8 %items/data[1]/source/data[2], 42
+}
+
+; Compare explicit calls, canonical receivers and inferred alias receivers.
+define i32 @main() {
+	; The view is ready before any runtime setup.
+	&if !@inventory() { &ret 1 }
+	~plain: %Slice(i8) = &s"abc"
+	~alias: %Bytes = &s"a\00b"
+	~inferred = @bytes(~alias)
+	; The trailing sentinel alone is outside the payload.
+	&if ~plain.has_zero() { &ret 2 }
+	; A direct call accepts the same byte alias.
+	&if !@slice.has_zero(~alias) { &ret 3 }
+	; The inferred alias resolves to the same canonical operation.
+	&if !~inferred.has_zero() { &ret 4 }
+	; The generic operation accepts a concrete byte view too.
+	&if ~alias.empty() { &ret 5 }
+	&ret 42
+}

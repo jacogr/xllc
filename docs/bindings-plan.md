@@ -86,15 +86,25 @@ Extend Python's existing terminated embed support with default and explicit slic
 
 A slice borrows its elements. Copying the header leaves their lifetime unchanged. Use canonical `@slice.*` receiver lookup and a concrete first parameter for byte-specific operations. Keep the existing named `%Str` through the pilot. Review conversion to `%Str = &alias %Slice(i8)` against explicit LLVM positions, literals, imports, direct and inferred receiver calls and inspection before adopting it. No receiver registration or second string implementation.
 
+### String adoption review
+
+At `6a43179`, `inspect src/xllc.xlls --symbol %Str` lists six eligible operations. Their individual `--refs` queries report 581 calls across `@str.equal` (400), `@str.slice` (90), `@str.find_byte` (85), `@str.hash` (3), `@str.utf8_next` (2) and `@str.utf8` (1). A byte alias would use `@slice.*` for receiver lookup. Review the direct names and the explicit import in `src/lib/buffer.xlls` before changing the type.
+
+The type query `--refs %Str` finds 679 managed references in 96 files. A separate search for `select .*%Str` finds 58 explicit LLVM operand types on 28 lines in 15 files. These raw positions need marked substitutions if the named layout goes away. Recheck both counts against the adoption base. The pilot keeps `%Str` intact and exercises literals, imports, inferred receivers and rejection of non-byte elements in `make test TEST=native_slice_inventory`.
+
+### Generated inventory
+
 Make runs a Python standard-library tool before bootstrap. Enumerate keys in stable order, reuse guard selection for the build host and write compacted files under `build/bindings/`. Remove comments, blank lines and horizontal margins outside literals. Preserve internal spacing, token boundaries, escapes and statement boundaries. Retain notices in maintained files and licenses in distributions.
 
-For an inventory containing just one header, `build/bindings.xlls` would contain these two globals.
+The [static pilot](../tests/fixtures/inventory/table.xlls) includes the layouts it uses. Keep entries private and use internal linkage for the view read by a separate including file. Include the layout dependencies before the embedded assets so Python and native traversal agree on depfile order. Selective imports can be visited after the assets in native builds.
+
+For an inventory containing just one header, `build/bindings.xlls` would contain these two globals after its layout dependencies.
 
 ```llvm
 @bindings.entries = private constant [1 x %Binding] [
   %Binding { %Str &s"stdlib.h", %Str &embed "bindings/stdlib.xlls" }
 ]
-@bindings.inventory = private constant &type(%Bindings) { ptr @bindings.entries, i64 1 }
+@bindings.inventory = internal constant &type(%Bindings) { ptr @bindings.entries, i64 1 }
 ```
 
 Include the generated file in the compiler. Read the immutable view with `%items: %Bindings = load %Slice, ptr @bindings.inventory`. There is no runtime registration or directory embed operation. Test changes to host, tool, contents and file membership including renames and deletions. Retire stale outputs, preserve unchanged timestamps and verify a clean build and an incremental no-op.
