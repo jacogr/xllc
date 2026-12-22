@@ -9,6 +9,8 @@ This document defines the user-facing Stage 2 language. The [Python bootstrap](b
 
 See [native queries and substitutions](queries.md), [named embedded assets](inputs.md#named-bytes) and [extension design](extensions.md). The grammar includes experimental native [access and ownership](ownership.md) facilities. The [bootstrap contract](bootstrap.md) defines the smaller subset available to compiler sources.
 
+For planned changes to address syntax, borrowing and reference views, see the [storage migration](storage-operands.md).
+
 ## Source and compatibility
 
 The unit of expansion is one textual LLVM module using opaque pointers. Collect named types and function signatures before expanding bodies. Forward references and mutual recursion through direct calls work within the module.

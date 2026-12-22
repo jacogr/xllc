@@ -17,6 +17,7 @@ The [implementation plan](implementation.md) tracks the Python bootstrap and nat
 | [External declaration catalogues](bindings.md) | File-local imports, export aliases, shared symbols and explicit linking |
 | [Extending libc coverage](libc-coverage.md) | Header batches, host ABI checks and coverage accounting |
 | [Shared opaque handles](opaque-handles.md) and [binding suggestions](binding-suggestions.md) | Shared type identity and Clang-assisted declarations |
+| [Storage operand plan](storage-operands.md) | Y10–Y16, explicit addresses, borrowing, typed paths and view retirement |
 | [Callable signature plan](callable-plan.md) | Y9, FP1–FP8, decision record, open questions and review points |
 | [Driver, reporting and performance](driver.md) | Output selection, tool invocations, saved artifacts, statistics and benchmarks |
 | [Inputs and named bytes](inputs.md) | Ownership, dependency files, embedding and shared globals |

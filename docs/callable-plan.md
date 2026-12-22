@@ -35,7 +35,7 @@ define i32 @read(&const i32 ~value) {
 }
 ```
 
-The module collector recognizes a constant name. The local parser recognizes a storage binding. A local `&const ~value: i32 = %address` binds existing storage and requires an address. It never creates an immutable copy of an integer literal. Local compile-time constants remain outside scope. Apply the same qualifier to views, opaque pointers, nested pointers and trait parameters. Protect the addressed slot at the marked depth. A pointer read from that slot retains its own permissions.
+The module collector recognizes a constant name. The local parser recognizes a storage binding. A local `&const ~value: i32 = %address` binds existing storage and requires an address. It never creates an immutable copy of an integer literal. Local compile-time constants remain outside scope. Until Y13 migrates compiler views and Y16 retires them, apply the same qualifier to views, opaque pointers, nested pointers and trait parameters. Protect the addressed slot at the marked depth. A pointer read from that slot retains its own permissions.
 
 Keep Python's constant collection intact. [Bootstrap read-only support](https://github.com/jacogr/xllc/issues/335) stays deferred until compiler sources need it. Preserve a clean source build without a previous executable.
 
@@ -70,7 +70,7 @@ Normalize address modes for comparison and inference only. Preserve authored mod
 
 ## Invocation and library boundary
 
-Resolve direct names, indirect operands and trait slots into a signature and a target. Discover types without emitting effects. Materialize the target exactly once before arguments, then evaluate arguments left to right. Keep explicit address operands for borrows. Start with `%compare(&~a, &~b)` and `~compare(&~a, &~b)`, then support fields and indexed targets. Preserve raw LLVM for unsupported forms. Inspection can distinguish a dynamic call without claiming a statically known callee.
+Resolve direct names, indirect operands and trait slots into a signature and a target. Discover types without emitting effects. Materialize the target exactly once before arguments, then evaluate arguments left to right. Reuse automatic borrowing and explicit `&addr(path)` from the [storage plan](storage-operands.md). Start with `%compare(~a, ~b)` and `~compare(~a, ~b)` for reference parameters, then support fields and indexed targets. Preserve raw LLVM for unsupported forms. Inspection can distinguish a dynamic call without claiming a statically known callee.
 
 A C comparator for `qsort` receives two `ptr(&const)` arguments. Interpret addresses explicitly with local read-only bindings, or use a library wrapper that connects the base, element size and comparator type. Keep that deliberate native call inside the wrapper. Pilot `qsort` and `bsearch` on integers and non-owning records before considering compiler adoption. No assumption about relocation of owning elements follows from these examples.
 
@@ -78,7 +78,7 @@ A C comparator for `qsort` receives two `ptr(&const)` arguments. Interpret addre
 
 | Step | Requires | Scope |
 |---|---|---|
-| [FP1](https://github.com/jacogr/xllc/issues/499) | Y9 | Extract the shared %Signature record |
+| [FP1](https://github.com/jacogr/xllc/issues/499) | [Y16](storage-operands.md#delivery-and-migration) | Extract the shared %Signature record |
 | [FP2](https://github.com/jacogr/xllc/issues/500) | FP1 | Share signature comparison and substitution |
 | [FP3](https://github.com/jacogr/xllc/issues/501) | FP2 | Represent structural function types and expose them in inspect |
 | [FP4](https://github.com/jacogr/xllc/issues/502) | FP3 | Validate function addresses against callback contracts |
