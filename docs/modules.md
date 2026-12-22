@@ -85,6 +85,8 @@ Ordinary candidate visibility costs a bit test. Namespace lookup checks the prov
 
 Distinct files composed through includes, quoted imports or angle catalogues may each declare the same public `%FILE = type opaque`. The declarations share one named type and emit one LLVM definition. A caller that imports only a maker and a consumer can pass an inferred `ptr(%FILE)` between them. To spell `%FILE`, include or select the type from either provider, or qualify the name through a namespace. Each file retains its own access checks.
 
+A `ptr(%FILE)` can be stored, passed, compared and measured. With `ptr(ptr(%FILE)) %p`, the expression `%p[]` reads a pointer slot. A second dereference requires the unknown layout of `%FILE`. Managed storage, indexing, layout queries and generic arguments that need this layout report `unsized_type` at the operation and identify the opaque declaration. Use the provider’s handle operations to access the object. Ordinary LLVM instructions remain subject to LLVM validation.
+
 A different name such as `%DIR` remains a distinct type. Repeating the declaration in one file of a composed module or mixing it with a concrete or managed definition is an error. Standalone raw IR retains LLVM validation.
 
 ## Mixed sources and external declarations

@@ -1716,6 +1716,63 @@ def bootstrap_opaque_types(driver, work):
 		sys.exit("bootstrap opaque: changed standalone input")
 
 
+def opaque_layouts(driver, work):
+	"""Require managed layout errors at the operation with the opaque declaration attached."""
+	root = work / "layout.xlls"
+	header = ("%FILE = type opaque\n%Alias = &alias %FILE\n&generic T\ndeclare i32 @query(ptr(T))\n"
+		"declare void @take(ptr(%FILE))\ndeclare void @raw(ptr)\n")
+	signature = "define void @test(ptr(%Alias) %p, ptr(ptr(%FILE)) %q, ptr %raw) {\n"
+
+	def invalid(source, site, owner=root):
+		"""Check expansion independently of LLVM and validate both JSON ranges."""
+		root.write_text(source)
+		result = subprocess.run([driver, "expand", root], capture_output=True, timeout=15)
+		if result.returncode != 1 or result.stdout or b"error[unsized_type]" not in result.stderr:
+			# No partial module should reach the assembler.
+			sys.exit(f"opaque_layouts: accepted {source!r} or wrong error {result}")
+		result = subprocess.run([driver, "check", root, "--json"], capture_output=True, timeout=15)
+		error = report(result, 1)["diagnostics"][0]
+		primary = error["location"]
+		related = error["related"]["location"]
+		if (error["code"] != "unsized_type" or Path(primary["path"]) != root or
+				source[slice(*primary["range"])] != site or Path(related["path"]) != owner or
+				related["range"] != [0, 5] or "pointer" not in error["help"] or "handle" not in error["help"]):
+			# The use and the actual declaration must be actionable even through aliases.
+			sys.exit(f"opaque_layouts: expected {site!r} and {owner}, got {error}")
+
+	for line, site in (
+			("~v = %p[]", "[]"), ("~v = %p[1]", "[1]"), ("~v = %q[][]", "[]"),
+			("~v = &%p[]", "[]"), ("~v = &sizeof(%FILE)", "&sizeof(%FILE)"),
+			("~v = &alignof(%Alias)", "&alignof(%Alias)"),
+			("~v = @query<%FILE>(%p)", "%FILE"), ("~v = @query(%p)", "%p")):
+		invalid(header + signature + line + "\n &ret\n}\n", site)
+	for typ in ("%FILE", "%Alias", "[3 x %Alias]", "{ i32, %FILE }"):
+		line = f"~v: {typ} = zeroinitializer"
+		invalid(header + signature + line + "\n &ret\n}\n", line)
+	invalid(header + "%Box = &type { file: %Alias }\n", "%Alias")
+	invalid(header + "@n = constant i64 &sizeof(%FILE)\n", "&sizeof(%FILE)")
+	for imports, name in (('as b', 'b::%FILE'), ('{ %FILE }', '%FILE')):
+		invalid(f'&import "a.xlls" {{ @make }}\n&import "b.xlls" {imports}\n'
+			f'define void @bad(ptr({name}) %p) {{\n ~v = %p[2]\n &ret\n}}\n', "[2]", work / "b.xlls")
+	mixed = '&include "a.xlls"\n&import "b.xlls" { %FILE }\n'
+	invalid(mixed + "%Alias = &alias %FILE\ndefine void @bad(ptr(%Alias) %p) {\n ~v = %p[]\n &ret\n}\n",
+		"[]", work / "b.xlls")
+	invalid(mixed + "%Box = &type { file: %FILE }\n", "%FILE", work / "b.xlls")
+	invalid(mixed + '&import "a.xlls" as a\n%Box = &type { file: a::%FILE }\n', "a::%FILE", work / "a.xlls")
+	address = "define void @address(&ref %Alias ~v) {\n %addr = &~v\n @take(%addr)\n &ret\n}\n"
+	root.write_text(header + address + signature +
+		" ~slot: ptr(%FILE) = null\n ~slot = %p\n @take(~slot)\n @raw(%p)\n @take(%raw)\n"
+		" ~v = %q[]\n ~n = &sizeof(ptr(%Alias))\n ~a = &alignof(ptr(%FILE))\n"
+		" ~result = @query<ptr(%FILE)>(%q)\n &ret\n}\n")
+	ir = subprocess.check_output([driver, "expand", root], timeout=15)
+	subprocess.run([llvm / "llvm-as", "-o", os.devnull], input=ir, check=True, timeout=15)
+	raw = b"%FILE = type opaque\ndefine void @raw(ptr %p) {\n %v = load %FILE, ptr %p\n ret void\n}\n"
+	root.write_bytes(raw)
+	if subprocess.check_output([driver, "expand", root], timeout=15) != raw:
+		# Raw LLVM operations still pass through to LLVM's own verifier.
+		sys.exit("opaque_layouts: changed raw load")
+
+
 def native_opaque_types():
 	"""Share public opaque identities without sharing access between files."""
 	driver = build / "xllc"
@@ -1730,6 +1787,7 @@ def native_opaque_types():
 		taker = layout + "declare void @take(ptr(%FILE))\n"
 		left.write_text(maker)
 		right.write_text(taker)
+		opaque_layouts(driver, work)
 		body = "define void @use() {\n %v = @make()\n @take(%v)\n &ret\n}\n"
 		raw = "@z = external global %FILE\n"
 

@@ -1,6 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&include "access.xlls"
 &include "../diagnostics/diagnostic.xlls"
 &include "../lib/arena.xlls"
 &include "../lib/buffer.xlls"
@@ -103,6 +104,8 @@ define internal i1 @storage.finish(&ref %FunctionEmitter ~work, &ref %Storage ~o
 		&if @str.equal(~object/address, %dest) { &ret true }
 		~element = ~out/type[]/children
 	} &else {
+		; A reference may expose an opaque handle only by address.
+		&try @access.layout(~work/inputs/module, ~work/inputs/diagnostics, ~object/type, ~site)
 		; Reading an entire tracked value would silently duplicate its resource.
 		&try @owner.copy(&~work, ~object/address, ~site)
 		; A whole view cannot be read as a value.
@@ -132,7 +135,10 @@ define internal i1 @storage.finish(&ref %FunctionEmitter ~work, &ref %Storage ~o
 	}
 	~base: %Str = ~element[]/llvm
 	; Address identity needs only a zero byte offset for an erased object.
-	&if @type.runtime_sized(~element) { ~base = &s"i8" }
+	&if @type.runtime_sized(~element) { ~base = &s"i8" } &elif %address {
+		; Naming a handle address does not require the object's stride.
+		&if icmp ne ptr &(@access.opaque(~work/inputs/module, ~element)), null { ~base = &s"i8" }
+	}
 	; Direct loads use their resolved value spelling.
 	&try @buffer.append(&~work/scratch, ~base)
 	; The storage operand is always an opaque LLVM pointer.
@@ -177,6 +183,8 @@ define internal i1 @storage.operand(&ref %FunctionEmitter ~work, &ref %Edits ~ed
 ; Store the already materialized operand into the destination captured first.
 define internal i1 @storage.store(&ref %FunctionEmitter ~work, &ref %Storage ~target, %Str %value, %Span %site) {
 	~work/scratch/len = 0
+	; The store needs the destination object layout.
+	&try @access.layout(~work/inputs/module, ~work/inputs/diagnostics, ~target/type, %site)
 	; Assignments always produce a single final store.
 	&try @buffer.append(&~work/scratch, &s"store ")
 	; The destination supplies the erased LLVM type.
