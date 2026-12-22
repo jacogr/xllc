@@ -58,6 +58,7 @@ define private i1 @bindings.walk(&ref %Context ~ctx, &ref %BindingKeys ~keys, %S
 		&ret @include.unreadable(&~ctx/diagnostics, zeroinitializer, @buffer.view(&~path))
 	}
 	&defer @closedir(%dir)
+	%directory_len = sub i64 ~path/len, 1
 	~slot: ptr(i32) = @errno_location()
 	; Directory streams signal both end and error through a null entry.
 	&while true {
@@ -94,7 +95,20 @@ define private i1 @bindings.walk(&ref %Context ~ctx, &ref %BindingKeys ~keys, %S
 		&if !@str.equal(@str.slice(%name, %end, %name/len), &s".xlls") { &continue }
 		%stem = @str.slice(%name, 0, %end)
 		; Apply the import grammar to each file stem.
-		&if @catalogue.stem(%stem) { &try @bindings.insert(&~ctx/arena, &~keys, %prefix, %stem) }
+		&if !@catalogue.stem(%stem) { &continue }
+		; A link named like a header can still target a directory, including this one.
+		&if icmp eq i8 %kind, &DT_LNK {
+			~path/len = %directory_len
+			&try @buffer.append(&~path, %name)
+			&try @buffer.append_byte(&~path, 0)
+			%target = @opendir(~path/data)
+			; Never enumerate the target. Leave file aliases to canonical input lookup.
+			&if icmp ne ptr %target, null {
+				@closedir(%target)
+				&continue
+			}
+		}
+		&try @bindings.insert(&~ctx/arena, &~keys, %prefix, %stem)
 	}
 	&ret @imports.header_error(&~ctx, zeroinitializer, &s"unreadable_source", &s"cannot enumerate bindings directory", &s"select a header explicitly")
 }

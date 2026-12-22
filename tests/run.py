@@ -2365,6 +2365,8 @@ def native_inspect_bindings():
 		inventory(disk, "disk", {})
 		(root / "sys").mkdir()
 		(root / "sys/back").symlink_to(root, target_is_directory=True)
+		# A directory link with a header suffix must not hide valid sibling files.
+		(root / "dir.xlls").symlink_to(".", target_is_directory=True)
 		(root / "bad.name.xlls").touch()
 		(root / "ignored.txt").touch()
 		(root / "z.xlls").write_bytes(b"bad\x00bytes")
