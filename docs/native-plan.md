@@ -199,6 +199,31 @@ Observe the relevant paths in Python-built A and native-built B separately. Bitc
 
 These pilots need no general borrow checker. Keep lifetime analysis separate. A destructor registration identifies an operation but cannot establish whether a library retained an escaping view.
 
+### Ownership validation
+
+[OV (#403)](https://github.com/jacogr/xllc/issues/403) adds focused tests to the existing native harness. Keep compiler semantics, bootstrap support and compiler source adoption unchanged. Report compiler defects separately.
+
+**Existing evidence.** [Parameter transfers](../tests/native/owner_parameters.xlls) distinguish failed argument preparation, rejection after entry and successful acceptance. They exercise mixed `&own` and `&take`, forwarding, paired rejection and retry. [Moves](../tests/native/owner_moves.xlls) cover joins and failed reacquisition. [Array tests](../tests/native/owned_array.xlls) cover relocation, extraction and retry. [Nested clones](../tests/native/owned_clone.xlls) check selected rollback points, source integrity and independent mutation. [Conditional cleanup](../tests/native/conditional_defer.xlls) checks ordinary defers interleaved with owner destruction.
+
+Run `build/xllc inspect tests/native/owner_parameters.xlls --symbol @retry` to see the caller retain both actions on final rejection and mark both moved on success. Run `make test TEST=native_owner_parameters` to check execution. A static action ID identifies a registration. A runtime resource ID identifies one acquisition, even across moves or repeated execution of the same registration.
+
+**Scratch baseline.** On Darwin arm64 with LLVM 22 at `c81d629`, two local extensions of the fixtures passed when compiled by both intermediate A and final B, before and after O2. One rejected each of eight allocation attempts and nine element producers individually in a three-by-three clone, preserved the original and eventually retried successfully. The other joined acceptance and rejection of a forwarded pair before an independent `&try`. The table describes caller obligations after the join.
+
+| Transfer | Later operation | Selected defer | Caller releases |
+|---|---|---|---|
+| Accepted | Succeeds | Success | Neither resource |
+| Accepted | Fails | Failure | Neither resource |
+| Rejected | Succeeds | Success | Both in reverse order |
+| Rejected | Fails | Failure | Both in reverse order |
+
+These probes used the existing digit traces and allocation counts. Equal payloads can hide a wrong release, and a duplicate can offset a leak. The probes are local evidence only. Add permanent coverage in order.
+
+1. [OV1 #424](https://github.com/jacogr/xllc/issues/424) tracks unique acquisition IDs in a bounded test registry. Moves retain identity and clones acquire new IDs. Check live sets and release order separately for resources and backing storage. Exercise duplicate, unknown and missed releases without performing invalid frees.
+2. [OV2 #425](https://github.com/jacogr/xllc/issues/425) counts allocation and producer attempts on a successful run. Fail each ordinal independently, confirm the injection fired and verify pending values, committed prefixes, source identity and backing storage. Retry successfully after each failure and check final teardown.
+3. [OV3 #426](https://github.com/jacogr/xllc/issues/426) makes the four paths above permanent. Check gaps around loop retries, reinitialization, mixed transfers and generic forwarding. Compare A- and B-generated program traces before and after optimization with the possible exits from `inspect --symbol`.
+
+**Stop after OV3.** Record the tested hosts, versions, traces, discrepancies and remaining assumptions on #403 for review. Executing generated programs does not establish how A would manage automatic owners inside the compiler itself. [OV4 #427](https://github.com/jacogr/xllc/issues/427) remains a deferred, opt-in sanitizer experiment. Confirm instrumentation with isolated negative controls before interpreting a clean run. OV4 and [guard optimization #404](https://github.com/jacogr/xllc/issues/404) each require separate approval.
+
 ### Planned conditional cleanup and inspection
 
 Native [lexical cleanup](language.md#lexical-cleanup) supports [fallible and optional outcomes](https://github.com/jacogr/xllc/issues/399) and [boolean returns](https://github.com/jacogr/xllc/issues/400). [Bootstrap parity and inspection](https://github.com/jacogr/xllc/issues/401) cover the [controlled subset](bootstrap.md#conditional-cleanup) and [static outcomes](tooling.md#cleanup-in-selected-definitions). Keep the [adoption gates](#internal-review-sequence-for-ownership-adoption) in place.
@@ -228,6 +253,6 @@ Deliver and review in small steps.
 
 Observe existing compiler decisions at registration, transfer, merge and exit. Exclude speculative validation and duplicate replay observations. Static inspection cannot establish what an external destructor frees or whether an alias escapes.
 
-**Level 1 pilot.** Defer [ownership validation](https://github.com/jacogr/xllc/issues/403) and the subsequent [guard optimization](https://github.com/jacogr/xllc/issues/404) until separate review. Keep flag allocation and updates. Where the compiler proves the owner live, emit direct destruction. Omit it for a definitely moved source. Preserve the guard at ambiguous joins and skip provisional snapshots. Preserve all transfer diagnostics. Two failures can require different cleanup if a successful `&take` intervenes. Compare a rejected append, a later failure after acceptance, a handled retry and a common exit after a conditional transfer.
+**Level 1 pilot.** Keep [guard optimization](https://github.com/jacogr/xllc/issues/404) deferred pending separate approval after the [OV3 review](#ownership-validation). Keep flag allocation and updates. Where the compiler proves the owner live, emit direct destruction. Omit it for a definitely moved source. Preserve the guard at ambiguous joins and skip provisional snapshots. Preserve all transfer diagnostics. Two failures can require different cleanup if a successful `&take` intervenes. Compare a rejected append, a later failure after acceptance, a handled retry and a common exit after a conditional transfer.
 
 An exploratory LLVM 22 run on the fixtures at `831480e` found 271 static destructor guard sites across `owned_bindings`, `owner_moves`, `owner_parameters` and `owner_slots`. After `mem2reg`, 149 branch conditions were true, 121 false and one remained dynamic. The remaining case in `owner_slots` joins acceptance and rejection before a common exit. Repeat on matched sources and compare emitted guards, object sizes and observable cleanup. LLVM's results do not prove that the emitter knows each state. Defer lazy flag allocation and explicit ownership SSA.
