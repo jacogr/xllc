@@ -211,9 +211,9 @@ def native_inspect_bindings():
 	# Use an actual import site to locate a declaration in the compacted source.
 	probe = Path("tests/native/c_bindings.xlls")
 	doc = report(subprocess.run([driver, "inspect", probe, "--json"], env=env, capture_output=True, timeout=15), 0)
-	row = next(item for item in doc["declarations"] if item["name"] == "@strlen")
+	row = next(item for item in doc["declarations"] if item["name"] == "@memchr")
 	raw = run("string.h", "--source").stdout
-	if doc["sources"][row["source"]] != "builtin/string.xlls" or selected(raw, row, "name_range") != "@strlen":
+	if doc["sources"][row["source"]] != "builtin/string.xlls" or selected(raw, row, "name_range") != "@memchr":
 		# Offsets in maintained headers include comments absent from the embedded source.
 		sys.exit("native_inspect_bindings: wrong embedded declaration range")
 	for args in (("--source",), ("stdio.h", "time.h"), ("--source", "--json"), ("stdio.h", "--json", "--source")):
