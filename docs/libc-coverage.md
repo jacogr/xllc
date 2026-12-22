@@ -71,6 +71,12 @@ The C prototype for `strerror` returns `char *`. The [maintained binding](bindin
 
 S6 withheld `strchr`, `strpbrk`, `strrchr` and `strstr` because their C result types could expose writes through a protected input. Like `memchr`, the maintained declarations preserve read-only access on a hit. They retain the C pointer ABI. The native Darwin arm64 check and glibc 2.36 cross-target probes for Linux arm64 and x86-64 agreed on the public symbols and lowered signatures. The source permission check covers each protected input and result independently of LLVM pointer erasure.
 
+### Restricted string operations
+
+The [S6 review](binding-suggestions.md#results-at-2a15149) withheld six Linux drafts for `restrict`. The maintained declarations keep the destination writable and the second string read-only. The [caller contracts](bindings.md#installed-libc-bindings) cover non-overlap, capacity and token lifetime. No LLVM alias attributes are added. The shared consumer copies a separate literal with `strcpy` before using `memmove` for the overlapping move.
+
+The Darwin arm64 native probe and glibc 2.36 cross-target probes for Linux arm64 and x86-64 agreed on the symbols and lowered signatures. This completes the reviewed C11 `string.h` function inventory. The separate `strings.h` inventory is outside that denominator.
+
 ## B3 narrow characters
 
 The [C11 7.4 catalogue](../bindings/ctype.xlls) uses the public function addresses. Taking each address with `&name` bypasses function-like macros. Every reviewed name had a callable symbol with C `int` input and result, so the narrow inventory has no macro-only omissions or redirects.

@@ -23,8 +23,8 @@ WIDE_CHARACTERS = """iswalnum iswalpha iswblank iswcntrl iswdigit iswgraph iswlo
 REQUIRED = {
 	"ctype.h": CHARACTERS,
 	"wctype.h": WIDE_CHARACTERS,
-	"string.h": """memchr memcmp memcpy memmove memset strchr strcoll strcmp strcspn strerror
-		strlen strncmp strpbrk strrchr strspn strstr""".split(),
+	"string.h": """memchr memcmp memcpy memmove memset strcat strchr strcmp strcoll strcpy strcspn
+		strerror strlen strncat strncmp strncpy strpbrk strrchr strspn strstr strtok strxfrm""".split(),
 	"stdio.h": "fopen fread fwrite ferror fclose tmpfile fseek fflush".split(),
 }
 # ISO C11 7.24 excludes optional Annex K. Streams cover a sample of 7.21.
@@ -33,7 +33,7 @@ PILOTS = {
 	"wctype.h": WIDE_CHARACTERS,
 	# ISO C11 7.22.5 exercises fixed-arity comparison callbacks.
 	"stdlib.h": ["qsort", "bsearch"],
-	"string.h": sorted(REQUIRED["string.h"] + "strcat strcpy strncat strncpy strtok strxfrm".split()),
+	"string.h": REQUIRED["string.h"],
 	"stdio.h": REQUIRED["stdio.h"] + "fgetc fputc feof clearerr ftell rewind fgets fputs".split(),
 }
 

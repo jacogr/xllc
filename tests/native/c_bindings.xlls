@@ -3,7 +3,7 @@
 
 &import <ctype.h> { @isalpha, @tolower, @toupper }
 &import <wctype.h> { &WEOF, @towlower, @wctype, @iswctype, @wctrans, @towctrans }
-&import <string.h> { @memmove, @memchr, @strerror, @strcspn, @strchr }
+&import <string.h> { @memmove, @memchr, @strerror, @strcspn, @strchr, @strcpy }
 &import <stdio.h> { @sscanf, @printf }
 &import <errno.h> { @errno_location }
 
@@ -28,9 +28,9 @@ define i32 @main() {
 	%end = @strchr(@strerror(0), 0)
 	@strcspn(%end, &"\0A")
 	~digits: [4 x i8] = zeroinitializer
-	~digits[0] = '4'
-	~digits[1] = '2'
-	%text = @memmove(&addr(~digits[1]), &addr(~digits[0]), 3)
+	; Copy from a separate literal and feed the returned pointer to the overlapping move.
+	%copy = @strcpy(&addr(~digits[0]), &"42")
+	%text = @memmove(&addr(~digits[1]), %copy, 3)
 	; The selected address must survive the opaque pointer return.
 	&if icmp ne ptr &(@memchr(%text, 0, 3)), &addr(~digits[3]) { &ret 1 }
 	; A bounded miss exercises a null result without dereferencing it.
