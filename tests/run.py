@@ -10863,6 +10863,16 @@ def native_development():
 			# An explicit bootstrap run must not require a linked compiler.
 			sys.exit("native_development: bootstrap selection built the native driver")
 		make("clean")
+		(root / "tests/native").mkdir()
+		for group in ("native_candidates", "native_visibility", "native_external_views"):
+			# Each isolated filter must generate the loader inventory without linking xllc.
+			path = Path("tests/native") / (group + ".xlls")
+			shutil.copyfile(path, root / path)
+			make("test", "TEST=" + group, "COMPILER=bootstrap/xllc.py", "CLANG=false")
+			if driver.exists() or not (root / "build/bindings.xlls").is_file():
+				# A prior filter must never supply a missing prerequisite.
+				sys.exit(f"native_development: wrong bootstrap prerequisites for {group}")
+			make("clean")
 		# Both roots already exist before the first build, so only selection can invalidate it.
 		alternate = root / "src/alternate root #1.xlls"
 		shutil.copyfile(compiler_root, alternate)

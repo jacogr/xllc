@@ -7,7 +7,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 [Build the compiler](#build-the-compiler) · [Stage an installation](#stage-an-installation) · [Run a program](#run-a-program)
 
-The [README loop](../README.md#a-loop-in-xllc) imports `@printf` from the checkout. Here you’ll use the installed bindings to print the length of a string from a separate project.
+The [README loop](../README.md#a-loop-in-xllc) imports `@printf` from the compiler’s embedded bindings. Here you’ll use the same bindings to print the length of a string from a separate project.
 
 ## Build the compiler
 
@@ -48,7 +48,7 @@ unset XLLC_BINDINGS_DIR
 command -v xllc
 ```
 
-The path should end in `build/stage/opt/xllc/bin/xllc`. With the override unset, xllc finds its bindings in `share/xllc/bindings` beside the `bin` directory. If you move the installation, move both directories together.
+The path should end in `build/stage/opt/xllc/bin/xllc`. With `XLLC_BINDINGS_DIR` unset, xllc uses its embedded bindings, so you can move the executable on its own. To use the staged files instead, set `XLLC_BINDINGS_DIR` to the absolute path of the installed `share/xllc/bindings` directory. This [override](bindings.md#installation-and-lookup) replaces the entire embedded set.
 
 ## Run a program
 
