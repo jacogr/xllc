@@ -69,6 +69,33 @@ jobs:
           retention-days: 1
           compression-level: 0
 
+  # LLVM 23 is stable. Two majors back is already the native Linux x86-64 job (21).
+  test-llvm-23:
+    name: Test / linux-x86_64 / LLVM 23
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-26.04
+    env:
+      LLVM_BIN: /usr/lib/llvm-23/bin
+    steps:
+      - uses: actions/checkout@v6.1.0
+        with:
+          persist-credentials: false
+      - name: Install LLVM 23 from the versioned Ubuntu 26.04 repository
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key -o llvm.asc
+          echo '8b2a587ffd672c4687e7581dad4b2f6c1bb2ad6b480cd9771ba2ff48e0b8c75d  llvm.asc' | sha256sum --check
+          sudo install -m 0644 llvm.asc /etc/apt/keyrings/llvm.asc
+          echo 'deb [signed-by=/etc/apt/keyrings/llvm.asc] https://apt.llvm.org/resolute/ llvm-toolchain-resolute-23 main' | sudo tee /etc/apt/sources.list.d/llvm-23.list
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends llvm-23 clang-23
+      - name: Show test toolchain
+        run: |
+          "$LLVM_BIN/llvm-as" --version
+          "$LLVM_BIN/clang" --version
+      - run: make test
+
   packages:
     name: Verify native package set
     needs: test
