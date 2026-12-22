@@ -43,6 +43,29 @@ define internal i1 @origin.ensure(&ref %FunctionEmitter ~work, &ref ptr(%Origin)
 	&ret true
 }
 
+; Untyped LLVM names share one cell per decoded key without acquiring a definition.
+define internal i1 @origin.raw(&ref %FunctionEmitter ~work, %Str %key, &ref ptr(%Origin) ~out) {
+	~entry: ptr(%RawOrigin) = ~work/raw_origins
+	; Two use-site assertions can independently select the same backing slot.
+	&while icmp ne ptr ~entry, null {
+		; Retain the identity even across different quoted spellings.
+		&if @str.equal(~entry[]/key, %key) {
+			~out = &addr(~entry[]/cell)
+			&ret true
+		}
+		~entry = ~entry[]/next
+	}
+	~entry = @arena.alloc(~work/arena, 1, &sizeof(%RawOrigin))
+	; Retain the cell for loop checks and subsequent paths.
+	&try icmp ne ptr ~entry, null
+	~entry[]/key = %key
+	~entry[]/cell = zeroinitializer
+	~entry[]/next = ~work/raw_origins
+	~work/raw_origins = ~entry
+	~out = &addr(~entry[]/cell)
+	&ret true
+}
+
 ; Follow merged aliases iteratively, shortening each traversed chain.
 define internal ptr(%Origin) @origin.root(ptr(%Origin) ~cell) {
 	; The canonical cell has no parent.

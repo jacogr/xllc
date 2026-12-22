@@ -13,6 +13,7 @@
 ; A pointer value and its pointee are distinct cells. A field projection
 ; stays stable across separate address calculations and binding growth.
 %Origin = &type { parent: ptr(%Origin), children: ptr(%Projection), borrowed: i1 }
+%RawOrigin = &type { key: %Str, cell: %Origin, next: ptr(%RawOrigin) }
 %Projection = &type { key: i64, child: ptr(%Origin), other: ptr(%Origin), next: ptr(%Projection) }
 %LifetimeUse = &type { cell: ptr(%Origin), site: %Span, next: ptr(%LifetimeUse) }
 

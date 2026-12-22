@@ -91,6 +91,9 @@ define internal i1 @value.direct(&ref %FunctionEmitter ~work, %Span %site, %Str 
 				&try @origin.ensure(&~work, &~def[]/origin)
 			}
 			~out/origin = ~def[]/origin
+		} &elif ~work/tracking {
+			; A grouped assertion can select storage through an unannotated result.
+			&ret @origin.raw(~work, ~key, ~out/origin)
 		}
 	}
 	&ret true
