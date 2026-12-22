@@ -5132,20 +5132,14 @@ def native_expand_scalar():
 	run_example("native_scalar", 0, "tests/native", stderr=b"")
 	driver = build / "xllc"
 	output = build / "scalar-native.bc"
-	result = subprocess.run([driver, "expand", "tests/run/scalar.xlls"], capture_output=True, timeout=15)
-	if result.returncode or result.stderr:
-		# The native compiler must accept the same reference update as the bootstrap.
-		sys.exit(f"native_expand_scalar: failed to expand: {result}")
-	subprocess.run([llvm / "llvm-as", "-o", output], input=result.stdout, check=True)
-	if subprocess.run([llvm / "lli", output], timeout=10).returncode != 42:
-		# The two reads double 20 and the reference assignment adds two.
-		sys.exit("native_expand_scalar: wrong scalar execution result")
-	before, label, body = result.stdout.partition(b"start:")
+	# The two reads double 20 and the reference assignment adds two.
+	ir = execute_fixtures("native_expand_scalar", output)["scalar"]
+	before, label, body = ir.partition(b"start:")
 	entry, marker, rest = body.partition(b"%marker = add")
 	if (not label or not marker or b"alloca " in before or entry.count(b"alloca ") != 3
 			or b"store " in entry or b"alloca " in rest or rest.count(b"store ") != 4):
 		# The uninitialized slot gets only its later assignment and references have no slot.
-		sys.exit(f"native_expand_scalar: wrong slot or store placement: {result.stdout!r}")
+		sys.exit(f"native_expand_scalar: wrong slot or store placement: {ir!r}")
 	loads = re.findall(rb"(%[\w.]+) = load i32, ptr (%[\w.]+)", rest)
 	if len(loads) != 4 or loads[0][1] != loads[1][1] or loads[0][0] == loads[1][0]:
 		# Address arguments, named addresses and pointer initializers add no reads.
@@ -5421,15 +5415,8 @@ def native_expand_paths():
 	check_grouped_paths(driver)
 	check_opaque_elements(driver)
 	program = build / "paths.bc"
-	result = subprocess.run([driver, "expand", "tests/native/paths.xlls"], capture_output=True, timeout=15)
-	if result.returncode or result.stderr:
-		# Expansion must succeed before asking LLVM to verify the generated paths.
-		sys.exit(f"native_expand_paths: expansion failed: {result}")
-	ir = result.stdout
-	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True)
-	if subprocess.run([llvm / "lli", program], timeout=10).returncode != 42:
-		# A late base load or recomputed destination changes the observed matrix.
-		sys.exit("native_expand_paths: wrong pointer or index evaluation order")
+	# A late base load or recomputed destination changes the observed matrix.
+	ir = execute_fixtures("native_expand_paths", program)["paths"]
 	if any(word in ir for word in (b"inbounds", b"sext ", b"zext ", b"trunc ")):
 		# Neither bounds guarantees nor signedness can be inferred from a path.
 		sys.exit("native_expand_paths: implicit bounds or index conversion")
@@ -5553,15 +5540,8 @@ def native_expand_fields():
 	check_ssa_fields(driver)
 	check_removed_syntax(driver)
 	program = build / "fields.bc"
-	result = subprocess.run([driver, "expand", "tests/native/fields.xlls"], capture_output=True, timeout=15)
-	if result.returncode or result.stderr:
-		# Do not let an assembly failure obscure a path resolution error.
-		sys.exit(f"native_expand_fields: expansion failed: {result}")
-	ir = result.stdout
-	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True)
-	if subprocess.run([llvm / "lli", program], timeout=10).returncode != 42:
-		# The saved reference must retain its first address across pointer reassignment.
-		sys.exit("native_expand_fields: wrong nested write or reference snapshot")
+	# The saved reference must retain its first address across pointer reassignment.
+	ir = execute_fixtures("native_expand_fields", program)["fields"]
 	if ir.count(b" = alloca ") != 2 or b" = load %" in ir or b" = load [" in ir:
 		# Only the two original nodes require slots and all reads are scalar.
 		sys.exit(f"native_expand_fields: implicit storage or aggregate load: {ir!r}")
@@ -5732,15 +5712,8 @@ def native_expand_conditionals():
 		source.write_bytes(data)
 		return subprocess.run([driver, "expand", source], capture_output=True, timeout=15)
 
-	result = expand(Path("tests/native/conditional.xlls").read_bytes())
-	if result.returncode or result.stderr:
-		# Include the original diagnostic for any unexpected rejection.
-		sys.exit(f"native_expand_conditionals: expansion failed: {result}")
-	ir = result.stdout
-	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True)
-	if subprocess.run([llvm / "lli", program], timeout=10).returncode != 42:
-		# Both outcomes of the first test must avoid eager alternate evaluation.
-		sys.exit("native_expand_conditionals: incorrect branching or scope restoration")
+	# Both outcomes of the first test must avoid eager alternate evaluation.
+	ir = execute_fixtures("native_expand_conditionals", program)["conditional"]
 	finish = ir.split(b"define i32 @finish(", 1)[1].split(b"}", 1)[0]
 	if finish.count(b"br i1 ") != 1 or finish.count(b"ret i32 ") != 2 or b"br label" in finish or b"xor i1" in finish:
 		# Fully terminated arms need neither a synthetic continuation nor an inversion.
