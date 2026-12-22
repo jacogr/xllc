@@ -245,7 +245,7 @@ Field selections substitute arguments in declaration order. On a bare receiver, 
 
 | Source type | LLVM representation | Indexing rule |
 |---|---|---|
-| `ptr` | `ptr` | Unknown element type, use an annotation or explicit LLVM |
+| `ptr` | `ptr` | Use context for a final unknown element or write explicit LLVM |
 | `ptr(&const)` | `ptr` | Opaque read-only address |
 | `ptr(&const T)` | `ptr` | Read a `T` through this pointer, including by indexing |
 | `ptr(T)` | `ptr` | Use the pointer value as the base, advancing by elements of lowered `T` |
@@ -272,6 +272,10 @@ Annotations are legal in managed type positions. Erase them recursively, includi
 | `~first = %other` | Replace the caller's first pointer |
 
 Access paths evaluate from left to right. `[]` dereferences one annotated pointer and selects the same storage as `[0]`. It never implicitly traverses a second pointer. Use `/field` for a declared field of a managed record. Use `~p[]/len` or `%p[]/len` for a struct pointer. `~items[~i][]/slot` indexes an array of pointers and dereferences the selected pointer. A single scalar reference is not an array.
+
+In native expansion, only a final unknown index or dereference can take its element type from a local or SSA annotation, parameter, reference, return, typed address or explicit operand. For example, `&ref ~n: i32 = %opaque[1]` binds the second word directly. A `ptr(ptr)` base can support `%v: i32 = %p[][1]`. A plain `ptr` lacks the intermediate stride. Each use leaves the base unchanged.
+
+A write through an unknown element requires an explicit RHS type, even for known values. Write `%p[~i] = i32 42` or `%dst[~i] = T %src[~j]`. Capture the destination once before evaluating the RHS. A known `ptr(i8)` always indexes bytes. For a possibly unaligned byte offset, use explicit LLVM such as `load i32, ptr &addr(%bytes[~offset]), align 1` with sufficient accessible storage.
 
 The final object determines the operation. Read it for a value, store into it for assignment or prefix the entire path with `&` for an address. `&%p` alone is invalid. An SSA pointer is immutable but `%p[0] = 42` can write to writable memory. Use plain GEP without inferred `inbounds`. Indexing performs no checks. Use a known integer index type when available, otherwise `i64` for literals and unknown SSA indices. An explicit width such as `[i32 %i]` overrides the default and performs no cast. LLVM's [index semantics](https://llvm.org/docs/LangRef.html#getelementptr-instruction) apply.
 

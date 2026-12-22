@@ -42,12 +42,12 @@ define internal i1 @lifetime.path(&ref %FunctionEmitter ~work, &ref %Type.Parts 
 }
 
 ; Capture one path and retain its root until the enclosing operation finishes.
-define internal i1 @lifetime.capture(&ref %FunctionEmitter ~work, %Span %site, &ref %Storage ~slot) {
+define internal i1 @lifetime.capture(&ref %FunctionEmitter ~work, %Span %site, &ref %Storage ~slot, ptr(%Span) %write) {
 	%preparing = ~work/preparing
 	%previous = ~work/borrow_site
 	~work/preparing = true
 	~work/borrow_site = %site
-	%ok = @storage.resolve(&~work, %site, zeroinitializer, &~slot, true)
+	%ok = @storage.resolve(&~work, %site, &~slot, null, %write)
 	~work/borrow_site = %previous
 	~work/preparing = %preparing
 	&ret %ok
@@ -85,7 +85,7 @@ define internal i1 @lifetime.invalid(&ref %FunctionEmitter ~work, %Span %site) {
 define internal i1 @lifetime.extract(&ref %FunctionEmitter ~work, %Span %site, ptr(%Type) %expected, &ref %Storage ~source) {
 	%borrows = ~work/borrowed
 	; An effectful source index must not move its own base.
-	&try @lifetime.capture(&~work, %site, &~source)
+	&try @lifetime.capture(&~work, %site, &~source, null)
 	~work/borrowed = %borrows
 	; Both a borrow and a protected pointer forbid extraction.
 	&try @lifetime.check(&~work, %site, &~source)

@@ -65,7 +65,7 @@ define private i1 @storage.pointer(&ref %FunctionEmitter ~work, &ref %Storage ~o
 }
 
 ; Reserve the requested destination for the last GEP or the final load.
-define internal i1 @storage.read(&ref %FunctionEmitter ~work, %Span ~site, i1 %address, %Str %dest, &ref %Value ~out) {
+define internal i1 @storage.read(&ref %FunctionEmitter ~work, %Span ~site, i1 %address, %Str %dest, &ref %Value ~out, ptr(%Type) %expected) {
 	~object: %Storage
 	~direct: ptr(%Value) = null
 	; Only value reads may finish directly at an SSA field.
@@ -73,8 +73,16 @@ define internal i1 @storage.read(&ref %FunctionEmitter ~work, %Span ~site, i1 %a
 	%previous = ~work/borrow_site
 	; An implicit receiver borrow starts directly at the mutable root.
 	&if and i1 %address, ~work/preparing { ~work/borrow_site = ~site }
+	~context: %Path.Context = zeroinitializer
+	~context/element = %expected
+	; An address context describes a pointer to the selected object.
+	&if and i1 %address, &(icmp ne ptr %expected, null) {
+		~context/element = null
+		; Peel exactly one pointer and never treat an aggregate member as a hint.
+		&if icmp eq i32 %expected[]/kind, &Type::Pointer { ~context/element = %expected[]/children }
+	}
 	; Resolve once even when the caller only wants the address.
-	&try @path.resolve(&~work, ~site, %dest, &~object, true, false, ~direct)
+	&try @path.resolve(&~work, ~site, %dest, &~object, true, false, ~direct, ~context)
 	~work/borrow_site = %previous
 	; An extraction already defined the requested result.
 	&if !%address {
