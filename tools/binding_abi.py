@@ -26,10 +26,10 @@ PILOTS = {
 }
 
 
-def address_probe(header):
+def address_probe(header, names=None):
 	"""Take each public address so macros cannot substitute a call or hide a redirect."""
 	return f"#include <{header}>\n" + "".join(
-		f"__typeof__(&{name}) probe_{name} = &{name};\n" for name in PILOTS[header])
+		f"__typeof__(&{name}) probe_{name} = &{name};\n" for name in (PILOTS[header] if names is None else names))
 
 
 def addresses(ir):

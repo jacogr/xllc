@@ -72,6 +72,11 @@ jobs:
           print("Verified signatures", {name: row["clang_signature"] for name, row in report["bound"].items()})
           print("Skipped", report["skipped"], "Missing", report["missing"])
           PYTHON
+      # Collect S6 evidence on the measurement squash only. Remove with the report.
+      - name: Measure binding suggestions once
+        if: "startsWith(github.event.head_commit.message, 'ci: measure S6 binding suggestions')"
+        continue-on-error: true
+        run: python3 tools/measure_bindings.py "$LLVM_BIN/clang"
       - name: Package the tested compiler and run the installed libc consumer
         run: |
           make -o build/xllc package

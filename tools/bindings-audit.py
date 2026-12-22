@@ -178,16 +178,16 @@ def recover_types(compile_c, header, names, macros, *, source_path=None):
 	return probe_types(dump.stdout, names, macros)
 
 
-def probe(clang, *, types=None, header_name="string.h"):
+def probe(clang, *, types=None, header_name="string.h", names=None):
 	"""Probe reviewed addresses and optionally populate the caller's recursive type evidence."""
 	flags = ["-std=c11", "-O0", "-fno-builtin"]
 	if sys.platform == "darwin":
 		# Use the selected macOS SDK even with a non-Apple Clang.
 		sdk = os.environ.get("SDKROOT") or subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip()
 		flags.extend(["-isysroot", sdk])
-	names = PILOTS[header_name]
+	names = PILOTS[header_name] if names is None else names
 	header = f"#include <{header_name}>\n"
-	source = ABI["address_probe"](header_name)
+	source = ABI["address_probe"](header_name, names)
 	(WORK / "probe.c").write_text(source)
 
 	def compile_c(text, *args):
@@ -713,12 +713,13 @@ def review_text(report):
 	return "\n".join(line.rstrip() for line in lines) + "\n"
 
 
-def audit(clang, path, *, suggest=False, header="string.h"):
+def audit(clang, path, *, suggest=False, header="string.h", sample=None):
 	"""Partition reviewed names first, then verify only comparable bound entries."""
-	names = PILOTS[header]
+	names = PILOTS[header] if sample is None else sample[1]
 	types, declarations = ({}, {}) if suggest else (None, None)
-	host, visible, addresses, native = probe(clang, types=types, header_name=header)
-	public, skips, ir = binding(path, declarations=declarations)
+	host, visible, addresses, native = probe(clang, types=types, header_name=header, names=names)
+	# A reviewed sample may precede the first maintained binding for a header.
+	public, skips, ir = ({}, {}, "") if path is None else binding(path, declarations=declarations)
 	extended = header != "string.h"
 	expected, actual = signatures(native, extended=extended), signatures(ir, extended=extended)
 	bound, skipped, missing = {}, {}, []
@@ -746,7 +747,7 @@ def audit(clang, path, *, suggest=False, header="string.h"):
 			# Unimplemented work remains missing.
 			missing.append(name)
 	inventory = runpy.run_path(str(ROOT / "tools/bindings.py"))["inventory"]
-	scope = {"stdio.h": "ISO C11 7.21 stream sample", "stdlib.h": "ISO C11 7.22.5 searching and sorting",
+	scope = sample[0] if sample is not None else {"stdio.h": "ISO C11 7.21 stream sample", "stdlib.h": "ISO C11 7.22.5 searching and sorting",
 		"string.h": "ISO C11 7.24 functions"}[header]
 	report = dict(header=header, scope=scope, host=host, bound=bound,
 		unreviewed_headers=sorted(set(inventory(ROOT / "bindings")) - {header}),
