@@ -8153,39 +8153,29 @@ def native_generic_calls():
 		"&generic Z\ndeclare i32 @deep(" + "ptr(" * 65 + "Z" + ")" * 65 + ")\n"
 		"declare i32 @plain()\n&generic Caller\n"
 		"define i32 @bad(ptr(i16) %p, ptr(ptr(i16)) %pp) {\n &ret ")
-	line = header.count("\n") + 1
-	column = len(header.split("\n")[-1]) + 1
-	for call, code, site in (
-		("@query(%p)", "missing_type_arguments", "@query"),
-		("@query<>(%p)", "wrong_type_arity", "<>"),
-		("@query<i16>(~missing)", "wrong_type_arity", "<i16>"),
-		("@query<i16,i32,i8>(%p)", "wrong_type_arity", "<i16,i32,i8>"),
-		("@query<i16,i32>", "missing_call_arguments", "<i16,i32>"),
-		("@query<i16,i32>()", "wrong_arity", "@query"),
-		("@query<i16,i32>(%p, %p)", "wrong_arity", "@query"),
-		("@query<i32,i8>(%p)", "argument_type_mismatch", "%p"),
-		("@query<i32,i8>(@forward<i16>(%p))", "argument_type_mismatch", "@forward"),
-		("@slot<i32>(%pp)", "invalid_reference_argument", "%pp"),
-		("@query<i16,void>(%p)", "unsized_type", "void"),
-		("@query<Caller,i16>(%p)", "argument_type_mismatch", "%p"),
-		("@output<i16>()", "return_type_mismatch", "@output"),
-		("@snapshot<i32>(%p)", "argument_type_mismatch", "%p"),
-		("@deep<i8>(null)", "type_substitution_limit", "<i8>"),
-		("@plain<i8>()", "unexpected_type_arguments", "<i8>"),
-	):
-		# Require a located source diagnostic before LLVM sees any partial module.
-		path.write_text(header + call + "\n}\n")
+	sources, expected = rejection_cases("native_generic_calls", Path("tests/fixtures/generic_calls"))
+	for case, call in sources.items():
+		code, site = expected[case]
+		# Locate the requested spelling inside the call, excluding the generated declarations.
+		before, marker, _ = call.partition(site)
+		if not marker:
+			# A stale selection must identify the fixture before invoking the compiler.
+			sys.exit(f"native_generic_calls: {case} missing {site!r} in {call!r} for {code}")
+		prefix = (header + before).encode()
+		line = prefix.count(b"\n") + 1
+		column = len(prefix) - prefix.rfind(b"\n")
+		path.write_text(header + call + "}\n")
 		result = subprocess.run([driver, "expand", path], capture_output=True, timeout=15)
-		location = f":{line}:{column + call.index(site)}: error[{code}]".encode()
+		location = f":{line}:{column}: error[{code}]".encode()
 		if result.returncode != 1 or result.stdout or location not in result.stderr or b"help:" not in result.stderr:
 			# Separate call syntax errors from declaration and assembly failures.
-			sys.exit(f"native_generic_calls: expected {location!r} for {call}: {result}")
+			sys.exit(f"native_generic_calls: {case} expected {location!r} for {site!r} in {call!r}: {result}")
 		if code == "wrong_type_arity" and b":1:1: note:" not in result.stderr:
 			# The declaration note must select the callee's binder list.
-			sys.exit(f"native_generic_calls: missing type declaration: {result}")
+			sys.exit(f"native_generic_calls: {case} missing type declaration: {result}")
 		if code == "invalid_reference_argument" and b"expected ptr(ptr(i32)), got ptr(ptr(i16))" not in result.stderr:
 			# Render the substituted nested type even though both operands lower to ptr.
-			sys.exit(f"native_generic_calls: stale template annotation: {result}")
+			sys.exit(f"native_generic_calls: {case} stale template annotation: {result}")
 
 
 def native_generic_abi():
@@ -8218,22 +8208,18 @@ def native_generic_abi():
 		sys.exit(f"lost generic source interface: {external}")
 
 	path = build / "generic-abi-invalid.xlls"
-	for body, code in (
-		("define void @bad(T %arg) { ret void }", "erased_ssa_parameter"),
-		("define T @bad(T ~x) { &ret }", "missing_return_value"),
-		("define void @bad(&ref T ~x) {\n %v = ~x\n ret void\n}", "erased_value"),
-		("define i64 @bad() { &ret &alignof(Missing) }", "unknown_type_variable"),
-		("define i64 @bad() { &ret &alignof(void) }", "unsized_type"),
-		("define i64 @bad() { &ret &alignof }", "invalid_alignof"),
-		("define i64 @bad(ptr %p) {\n %v = load i64, ptr %p, align &alignof(T)\n ret i64 %v\n}", "constant_operand_required"),
-	):
-		# An unsupported operation must leave no partial header or body.
-		path.write_text("&generic T\n" + body + "\n")
+	sources, expected = rejection_cases("native_generic_abi", Path("tests/fixtures/generic_abi"))
+	for case, body in sources.items():
+		code, site = expected[case]
+		if site != "-":
+			# These stderr checks accept either the parameter or the first body line.
+			sys.exit(f"native_generic_abi: {case} expected '-' for {code}, got {site!r}")
+		path.write_text(body)
 		result = subprocess.run([driver, "expand", path], capture_output=True, timeout=15)
 		if (result.returncode != 1 or result.stdout or b"help:" not in result.stderr or
 				not re.search(rb":[23]:\d+: error\[" + code.encode() + rb"\]", result.stderr)):
 			# Check the original body or parameter site after directive removal.
-			sys.exit(f"wrong generic diagnostic for {body!r}: {result}")
+			sys.exit(f"native_generic_abi: {case} expected {code} at line 2 or 3 for {body!r}: {result}")
 
 
 def native_expand_literals():
