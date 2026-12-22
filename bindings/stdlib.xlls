@@ -19,6 +19,12 @@ declare i64 @strtol(ptr(&const i8), ptr(ptr(&const i8)), i32)
 ; Parse a signed C long long with the same end-slot contract.
 declare i64 @strtoll(ptr(&const i8), ptr(ptr(&const i8)), i32)
 
+; Parse an unsigned C long. Interpret all 64 result bits as unsigned.
+declare i64 @strtoul(ptr(&const i8), ptr(ptr(&const i8)), i32)
+
+; Parse an unsigned C long long with the same end-slot contract.
+declare i64 @strtoull(ptr(&const i8), ptr(ptr(&const i8)), i32)
+
 ; Allocate size_t bytes on either supported 64-bit host.
 declare ptr @malloc(i64)
 
