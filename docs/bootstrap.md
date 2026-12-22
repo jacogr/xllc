@@ -18,7 +18,9 @@ python3 bootstrap/xllc.py build src/xllc.xlls -o build/a.bc --depfile build/a.d
 
 `build` is the only command. Read one root and its dependencies as one module, expand it in memory and invoke `llvm-as` to produce bitcode. Propagate tool failures. A short error with a source location when available is sufficient for translation failures. Do not recover from malformed input. Reject unsupported computational constructs. The G11 contract below applies to ordinary deferred calls in controlled compiler sources.
 
-For [build metadata](tooling.md#compiler-version), Python supports the literal `&embed z"relative/path"` operand. Resolve it in the containing file during the include walk, record its dependency and lower its bytes to an escaped pointer literal. Slice embeds and byte queries remain native features.
+Python resolves literal `&embed` paths relative to their containing file during the include walk and records each dependency. Both `&embed "file"` and `&embed s"file"` use slice literals with the exact byte count, including embedded zeros. For [build metadata](tooling.md#compiler-version), `&embed z"file"` retains the zero-terminated pointer form. Byte queries remain native features.
+
+In aggregate initializers, mark closed managed types explicitly with `&type(%Alias)` or `&type(%Span(i8))`. Python substitutes their LLVM representation and preserves unmarked LLVM function types. See the [nested constant fixture](../tests/fixtures/bootstrap/embed/nested/data.xlls).
 
 The [G track](implementation.md#extension-plan-for-review) starts with recursive types and generic layouts. G4 and G6 reviews retained the pilots. The [G9 decision](https://github.com/jacogr/xllc/issues/107#issuecomment-7891971349) retains G1–G9. [F0](inputs.md#host-guards) adds only OS-guarded includes for the shared compiler root. The [optional Make depfile](inputs.md#reports-and-make) reuses the Python include walk and adds no language features. Keep B1–B11 as the baseline for live sources until each [adoption gate](native-plan.md#compiler-adoption-r) passes. Python may keep its own scratch storage until exit.
 
