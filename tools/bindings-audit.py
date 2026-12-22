@@ -409,9 +409,202 @@ def suggestions(report, types, addresses, expected, declarations):
 	return rows
 
 
+def qualified_type(node):
+	"""Find the type and read-only access at a single pointer depth."""
+	readonly = False
+	while node.get("kind") in ("ElaboratedType", "ParenType", "TypedefType", "QualType"):
+		# Qualifiers on a typedef apply to the aliased slot.
+		readonly |= "const" in node.get("qualifiers", [])
+		node = node.get("inner", {})
+	return node, readonly
+
+
+def source_matches(node, inspected):
+	"""Compare each access level independently of the renderer and LLVM's opaque pointers."""
+	node, _ = qualified_type(node)
+	if node.get("kind") == "PointerType":
+		# Inspect stores read-only access on the pointer, Clang on the pointee.
+		if inspected.get("kind") != "pointer":
+			# A scalar of pointer width does not preserve the source contract.
+			return False
+		inner, access = qualified_type(node["inner"])
+		if access != inspected.get("readonly", False):
+			# Lowering alone cannot detect misplaced or missing read-only access.
+			return False
+		if inner.get("spelling") == "void":
+			# Untyped storage cannot acquire an invented element.
+			return "element" not in inspected
+		return source_matches(inner, inspected.get("element", {}))
+	if node.get("kind") != "BuiltinType":
+		# Records and callbacks require their own source checks.
+		return False
+	expected = "void" if node.get("spelling") == "void" else f'i{node.get("bits")}'
+	return inspected.get("spelling") == expected
+
+
+def prototype_matches(tree, item):
+	"""Check result, fixed arguments, access modes and the variadic boundary."""
+	args = item["parameters"]
+	return (tree["variadic"] == item["variadic"] and source_matches(tree["result"], item["return"])
+		and len(tree["parameters"]) == len(args) and all(arg["mode"] == "ordinary"
+			and source_matches(node, arg["type"]) for node, arg in zip(tree["parameters"], args)))
+
+
+def abi_declaration(ir, symbol):
+	"""Accept only simple C prototypes, keeping ABI attributes distinct from optimizer facts."""
+	lines = [line.strip() for line in ir.splitlines() if line.strip().startswith("declare ") and f" {symbol}(" in line]
+	if len(lines) != 1:
+		# A duplicated or missing declaration cannot prove a match.
+		return None
+	line = lines[0]
+	match = re.fullmatch(r"declare (?:ccc )?((?:(?:signext|zeroext|inreg|noundef|noalias|nonnull) )*(?:void|ptr|i\d+)) "
+		+ re.escape(symbol) + r"\(([^()]*)\)(?: #(\d+))?", line)
+	if not match:
+		# Unfamiliar conventions, aggregates and parameterized attributes require manual review.
+		return None
+	if match[3]:
+		# Reject ABI modifiers hidden in an unknown function attribute group.
+		group = re.search(r"^attributes #" + match[3] + r" = \{ (.*) \}$", ir, re.M)
+		facts = (r'"(?:frame-pointer|no-builtins|no-trapping-math|probe-stack|stack-protector-buffer-size|'
+			r'target-cpu|target-features|tune-cpu)"(?:="[^"]*")?|memory\((?:read|none)\)|'
+			r'\b(?:nounwind|willreturn|mustprogress|readonly|readnone)\b')
+		if not group or re.sub(facts, "", group[1]).strip():
+			# Unknown group facts must not disappear behind the numeric reference.
+			return None
+	args = [arg.strip() for arg in match[2].split(",")] if match[2] else []
+	variadic = args[-1:] == ["..."]
+	if variadic:
+		# Compare the tail marker separately from the fixed parameters.
+		args.pop()
+	parts = [match[1].split()[::-1]] + [arg.split() for arg in args]
+	attributes = []
+	for part in parts:
+		# Fail closed on any argument fact outside the reviewed subset.
+		if not part or not re.fullmatch(r"ptr|void|i\d+", part[0]):
+			# Reject aggregates and unfamiliar scalar types.
+			return None
+		facts = set(part[1:]) - {"noundef", "noalias", "nonnull", "nocapture", "readonly", "writeonly"}
+		if not facts <= {"signext", "zeroext", "inreg"}:
+			# Only compare attributes with known ABI significance.
+			return None
+		attributes.append(sorted(facts))
+	return dict(result=parts[0][0], arguments=[part[0] for part in parts[1:]], variadic=variadic,
+		cc="cdecl", abi_attributes=attributes)
+
+
+def object_symbols(clang, flags, source, language, stem):
+	"""Compile address references without linking and read undefined names from the object."""
+	path = WORK / (stem + ".o")
+	try:
+		# Use the same Clang for C and expanded IR so both objects target the selected host.
+		subprocess.run([clang, *flags, "-x", language, "-c", "-", "-o", path],
+			input=source, text=True, capture_output=True, check=True)
+		output = subprocess.check_output(["nm", "-u", path], text=True, stderr=subprocess.PIPE)
+	except (OSError, subprocess.CalledProcessError):
+		# Never reuse a previous object after a failing build or a missing symbol reader.
+		return None
+	return {line.split()[-1] for line in output.splitlines() if line.strip()}
+
+
+def compare_evidence(native, expanded, target, symbol, c_names, x_names):
+	"""Separate object redirects from ABI mismatches and absent target evidence."""
+	clang_abi = abi_declaration(native, target) if target else None
+	xllc_abi = abi_declaration(expanded, symbol)
+	c_name = linker_name(target) if target else None
+	x_name = linker_name(symbol)
+	c_seen = c_name if c_name in (c_names or set()) else None
+	x_seen = x_name if x_name in (x_names or set()) else None
+	if not c_seen or not x_seen or not clang_abi or not xllc_abi:
+		# Missing symbols and unrecognized signatures are inconclusive.
+		status = "unverified"
+	elif c_seen != x_seen:
+		# Matching erased signatures cannot establish that two entry points are interchangeable.
+		status = "redirect"
+	elif clang_abi != xllc_abi:
+		# Includes the variadic marker and ABI-affecting result and argument attributes.
+		status = "mismatch"
+	else:
+		status = "matched"
+	return dict(status=status, clang_object=c_seen, xllc_object=x_seen, clang_abi=clang_abi, xllc_abi=xllc_abi)
+
+
+def redirect_case(clang, flags, header, name):
+	"""Check a profile-sensitive libc entry point separately from the suggestion denominator."""
+	source = f"#include <{header}.h>\n__typeof__(&{name}) probe_{name} = &{name};\n"
+	try:
+		# Ask the selected headers and the active binding independently for the physical symbol.
+		native = subprocess.run([clang, *flags, "-x", "c", "-S", "-emit-llvm", "-", "-o", "-"],
+			input=source, text=True, capture_output=True, check=True).stdout
+		public, _, expanded = binding(ROOT / f"bindings/{header}.xlls")
+		symbol = public[name]
+		line = next(line for line in expanded.splitlines() if line.strip().startswith("declare ") and f" {symbol}(" in line)
+	except (KeyError, StopIteration, ValueError, OSError, subprocess.CalledProcessError):
+		# Some language profiles do not expose this public name.
+		return dict(status="unverified", reason="missing reference or active binding")
+	target = re.search(r"^@probe_" + name + r" = .*?ptr (@[^, ]+)", native, re.M)
+	refs = line + f"\n@address = global ptr {symbol}\n"
+	return compare_evidence(native, refs, target[1] if target else None, symbol,
+		object_symbols(clang, flags, source, "c", name + "-c"),
+		object_symbols(clang, flags, refs, "ir", name + "-xllc"))
+
+
+def verify_suggestions(report, clang, native):
+	"""Assemble the unedited draft and count only complete matches in its original category."""
+	rows = report["suggestions"]
+	flags = report["host"]["flags"]
+	eligible = {name: row for name, row in rows.items() if row["category"] in ("missing", "annotation")}
+	path = WORK / "candidates.xlls"
+	path.write_text("".join(row["declaration"] + "\n" for row in eligible.values()))
+	xllc = ROOT / "build/xllc"
+	inspected, expanded = {}, ""
+	try:
+		# Inspect the exact same bytes as the expansion, before LLVM erases the pointer annotations.
+		doc = json.loads(subprocess.check_output([xllc, "inspect", path, "--json"], stderr=subprocess.PIPE))
+		expanded = subprocess.check_output([xllc, "expand", path], text=True, stderr=subprocess.PIPE)
+		inspected = {item["name"]: item for item in doc["declarations"] if item["kind"] == "function"}
+	except (ValueError, subprocess.CalledProcessError):
+		# No candidate in a rejected batch can count as assembled.
+		expanded = ""
+	symbols = {name: report["bound"].get(name, {}).get("binding_symbol", "@" + name) for name in eligible}
+	refs = expanded + "".join(f"\n@address_{name} = global ptr {symbol}\n" for name, symbol in symbols.items())
+	(WORK / "candidates.ll").write_text(refs)
+	c_names = object_symbols(clang, flags, (WORK / "probe.c").read_text(), "c", "reference")
+	x_names = object_symbols(clang, flags, refs, "ir", "candidates") if expanded else None
+	for name, row in eligible.items():
+		# Compare the actual declarations independently of S2's predicted signature.
+		symbol = symbols[name]
+		check = compare_evidence(native, expanded, row["clang_symbol"], symbol, c_names, x_names)
+		row["evidence"] = check
+		check["source_matches"] = symbol in inspected and prototype_matches(row["type"], inspected[symbol])
+		if check["status"] == "matched" and check["source_matches"]:
+			# Verification never promotes partial or skipped drafts.
+			row["verification"] = "verified"
+		else:
+			# A source mismatch can survive perfect agreement at the object level.
+			row["category"] = "review"
+			row["verification"] = check["status"] if check["status"] != "matched" else "source mismatch"
+			row["reasons"].append("candidate verification: " + row["verification"])
+			if not check["clang_object"] or not check["xllc_object"]:
+				# Distinguish tool or assembly failures from an unsupported signature.
+				row["reasons"].append("missing object symbol evidence")
+			if not check["clang_abi"] or not check["xllc_abi"]:
+				# Preserve unknown ABI details for manual review.
+				row["reasons"].append("missing or unsupported ABI evidence")
+	cases = {"realpath": "stdlib"} if sys.platform == "darwin" else {"sscanf": "stdio"}
+	report["verification"] = dict(missing=len(report["missing"]),
+		verified_missing=sum(row["category"] == "missing" for row in eligible.values()),
+		verified_annotations=sum(row["category"] == "annotation" for row in eligible.values()),
+		platform_reviews={name: redirect_case(clang, flags, header, name) for name, header in cases.items()})
+
+
 def review_text(report):
 	"""Print only eligible declarations as code, with omissions explained in comments."""
-	lines = ["; string.h review draft, unverified on " + report["host"]["target"]]
+	stats = report["verification"]
+	lines = ["; string.h review draft on " + report["host"]["target"],
+		f'; Verified {stats["verified_missing"]}/{stats["missing"]} missing, {stats["verified_annotations"]} annotations']
+	for name, case in stats["platform_reviews"].items():
+		# Report alias observations separately from the string.h pilot.
+		lines.append(f'; Platform review {name} {case["status"]}')
 	for category, title in (("missing", "Missing declarations"), ("annotation", "Existing annotation improvements"),
 			("review", "Needs review"), ("skipped", "Explicit skips"), ("unchanged", "Already annotated")):
 		# Keep sections stable even when a selected binding has no entries in one group.
@@ -472,6 +665,7 @@ def audit(clang, path, *, suggest=False):
 	if suggest:
 		# Reports on proposed declarations are independent of the bound verification count.
 		report["suggestions"] = suggestions(report, types, addresses, expected, declarations)
+		verify_suggestions(report, clang, native)
 	return report
 
 
