@@ -21,7 +21,7 @@ Run from the repository root. Use `--clang /path/to/clang` or `--binding path/to
 
 Both suggestion commands save `build/bindings-audit/suggestions.json`. The text draft groups missing declarations separately from possible annotation changes to existing declarations. Comments explain withheld candidates and list active skips. Compare the sections separately to avoid declaring a symbol twice. Neither command changes maintained bindings.
 
-For example, the existing `strlen` could gain an annotation while `memmove` could be added.
+For example, the initial pilot at `cb34500` proposed annotating `strlen` and adding `memmove`. The maintained header now includes `memmove`. Run the audit against the current revision for live counts.
 
 ```llvm
 ; Existing declaration to review
