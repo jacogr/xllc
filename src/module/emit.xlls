@@ -12,6 +12,8 @@
 &include "../source/span.xlls"
 &include "annotations.xlls"
 &include "assets.xlls"
+&include "callbacks.xlls"
+&include "candidates.xlls"
 &include "constants.xlls"
 &include "edits.xlls"
 &include "functions.xlls"
@@ -138,7 +140,7 @@ define internal i1 @emit.symbol(&ref %Emission ~ctx, ptr(%FunctionEmitter) %owne
 
 ; Raw module fragments have no owner. Keep their temporary type storage
 ; alive through the edit, while staged instructions borrow the function arena.
-define private i1 @emit.marker(&ref %Emission ~ctx, &ref %Edits ~edits, ptr(%FunctionEmitter) %owner, %Span %site) {
+define private i1 @emit.marker(&ref %Emission ~ctx, &ref %Edits ~edits, ptr(%FunctionEmitter) %owner, %Span %site, &ref ptr(%Signature) ~callback) {
 	~module: %FunctionEmitter
 	~work: ptr(%FunctionEmitter) = %owner
 	; Native layouts and module gaps can request explicit type substitutions.
@@ -157,6 +159,8 @@ define private i1 @emit.marker(&ref %Emission ~ctx, &ref %Edits ~edits, ptr(%Fun
 	}
 	; A pure replacement never generates a prerequisite on a phi edge.
 	&if ~ok { ~ok = @edits.pointer(~edits, %site, ~typ[]/llvm) }
+	; Only a staged initializer can keep the marker type for its next token.
+	&if and i1 ~ok, &(icmp ne ptr %owner, null) { ~callback = @type.callback(~typ) }
 	; A module edit copies its output immediately.
 	&if icmp eq ptr %owner, null { @emitter.release(~module) }
 	&ret ~ok
@@ -177,6 +181,7 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 	~line: i1 = true
 	~native: i1 = false
 	~result: i1 = false
+	~callback: ptr(%Signature) = null
 	; A balanced candidate can contain arbitrary nested operands.
 	&while true {
 		; The shared scanner keeps quoted punctuation and comments inert.
@@ -225,6 +230,21 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 		}
 		%raw = @span.bytes(~edits/files[], ~token/span)
 		%word = @str.slice(%raw, &(sub i64 %tokenStart, ~token/span/start), %raw/len)
+		; Only the immediate address after an explicit type marker in a
+		; constant initializer receives its contract. Native calls stay raw.
+		&if icmp ne ptr ~callback, null {
+			; Ignore constants and expressions without a known direct symbol.
+			&if and i1 &(icmp eq ptr %work, null), &(icmp eq i8 %byte, '@') {
+				~id: i64 = @module.reference(~ctx/module[], ~token/span, %raw)
+				; The native visibility pass already validated ordinary names.
+				&if icmp eq i64 ~id, -1 { ~id = @access.lookup(~ctx/module[], ~token/span/file, %raw) }
+				; A selected provider can share another declaration's output name.
+				&if icmp ne i64 ~id, -1 {
+					&try @callback.address(%owner, ~token/span, ~callback[], @candidate.origin(~ctx/module[], ~id))
+				}
+			}
+			~callback = null
+		}
 		; A native type operand can be qualified outside a managed signature.
 		&if and i1 &(icmp ne i64 ~token/split, 0), &(icmp eq i8 %byte, '%') {
 			; The mapped replacement covers the entire original spelling.
@@ -318,7 +338,7 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 			~marker: %Span = ~token/span
 			~marker/end = ~argument/end
 			; Use the original marker as the source of the complete spelling.
-			&try @emit.marker(~ctx, ~edits, %owner, ~marker)
+			&try @emit.marker(~ctx, ~edits, %owner, ~marker, ~callback)
 		} &elif or i1 %bytes, &(icmp eq i8 %byte, '&') {
 			; Constant edits never require an instruction, even on a phi edge.
 			~literal: %Str

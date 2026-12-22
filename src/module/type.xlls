@@ -756,7 +756,18 @@ define internal i1 @type.match(&ref %Type ~left, &ref %Type ~right, ptr(%Generic
 ; Callable flows may weaken access but cannot infer a missing pointee or
 ; discard a type argument. Pair only the declared binders at each end.
 define internal i1 @type.flows(&ref %Type ~actual, &ref %Type ~formal, ptr(%Generics) ~a, ptr(%Generics) ~b) {
-	&ret @type.walk(@type.canonical(~formal), @type.canonical(~actual), ~b, ~a, null, zeroinitializer, false, true)
+	&ref ~source: %Type = @type.canonical(~actual)
+	&ref ~dest: %Type = @type.canonical(~formal)
+	; An opaque consumer needs no pointee assumption. Only the outermost
+	; pointer can lose its annotation, with all protected access preserved.
+	&if and i1 &(icmp eq i32 ~dest/kind, &Type::Pointer), &(icmp eq i64 ~dest/len, 0) {
+		; Never refine an unrelated scalar to an address.
+		&try icmp eq i32 ~source/kind, &Type::Pointer
+		; Opaque access cannot recover write permission.
+		&try or i1 ~dest/readonly, &(xor i1 ~source/readonly, true)
+		&ret xor i1 &(@type.protected_children(~source)), true
+	}
+	&ret @type.walk(~dest, ~source, ~b, ~a, null, zeroinitializer, false, true)
 }
 
 ; Exact comparison has no declaration correspondence.
@@ -868,6 +879,19 @@ define private i1 @type.base(&ref %Type ~left, &ref %Type ~right) {
 	&ret icmp eq ptr ~left/identity, ~right/identity
 }
 
+; Only the immediate pointed-to function supplies a callback contract.
+define internal ptr(%Signature) @type.callback(ptr(%Type) ~written) {
+	; An unconstrained operand has no declared callback type.
+	&if icmp eq ptr ~written, null { &ret null }
+	&ref ~typ: %Type = @type.canonical(~written[])
+	; Stop at opaque pointers, aggregate fields and deeper storage layers.
+	&if icmp ne i32 ~typ/kind, &Type::Pointer { &ret null }
+	; Nullary functions still have one pointee.
+	&if icmp eq i64 ~typ/len, 0 { &ret null }
+	&ref ~child: %Type = @type.canonical(~typ/children[])
+	&ret ~child/signature
+}
+
 ; Assignment and inference relax opaque pointers only at the operand boundary.
 define internal i1 @type.accept(&ref %Type ~left, &ref %Type ~right, ptr(%Generics) ~scope, ptr(%TypeArgument) ~args, %Span %origin, i1 %provisional) {
 	; Unknown SSA results defer checking until LLVM verification.
@@ -884,6 +908,14 @@ define internal i1 @type.accept(&ref %Type ~left, &ref %Type ~right, ptr(%Generi
 		; A writable opaque slot must not be used to install protected pointers.
 		&if icmp eq i64 ~right/len, 0 {
 			&ret or i1 ~left/readonly, &(xor i1 &(@type.protected_children(~left)), true)
+		}
+		; A stored callback value still has a source contract. Nested writable
+		; slots remain invariant through the normal structural walk.
+		~required: ptr(%Signature) = @type.callback(&addr(~left))
+		&if icmp ne ptr ~required, null {
+			~actual: ptr(%Signature) = @type.callback(&addr(~right))
+			; Use the same directional check as a known global address.
+			&if icmp ne ptr ~actual, null { &ret @signature.compatible(~required[], ~actual[]) }
 		}
 		; Exactly one direct pointer or reference may reach the bare base.
 		&if @type.base(~left/children[], ~right/children[]) { &ret xor i1 &(@type.protected_children(~right/children[])), true }

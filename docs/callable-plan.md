@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Callable signatures and function pointers
 
-This is a plan for [typed callbacks](https://github.com/jacogr/xllc/issues/498). The [language reference](language.md) describes the current compiler. The compiler now recognizes [structural function types](language.md#function-types). A successful build still gives no guarantee that a supplied address matches the declared signature. The generic and invocation examples below describe proposed behavior.
+This is a plan for [typed callbacks](https://github.com/jacogr/xllc/issues/498). The [language reference](language.md) describes the current compiler. The compiler recognizes [structural function types](language.md#function-types) and checks known function addresses in managed callback positions. Explicit native LLVM can still erase a contract. The generic and invocation examples below describe proposed behavior.
 
 ## Decision record
 
@@ -14,11 +14,11 @@ This is a plan for [typed callbacks](https://github.com/jacogr/xllc/issues/498).
 | Delivered | [C8–C15](bindings-plan.md) provide embedded headers, compiler adoption, standalone packaging and catalogue inspection. [H1–H5](opaque-handles.md) provide shared opaque handles and typed streams. |
 | Delivered | [S1](https://github.com/jacogr/xllc/pull/496) recovers recursive Clang types. The [B0 evidence](https://github.com/jacogr/xllc/issues/453#issuecomment-7942849091) still needs native Linux audit runs. Cross-target probes cover a different question. |
 | Agreed | Use `&const` for read-only access. Keep `&ref` writable. Share a source signature across functions, trait slots and callback types. |
-| Proposed for review | Directional callback checking, explicit erased C boundaries, indirect shorthand and the library pilot below. |
+| Proposed for review | Indirect shorthand and the library pilot below. |
 | FP1 | [Embed the signature](#fp1-measurement) in stable function and method records. Allocate independent parameter storage for substitutions. |
 | FP2 | [Compare and specialize signatures](#fp2-signature-operations) independently of direct and bound targets. |
 | FP3 | [Inspect structural function types](tooling.md#symbol-inspection) in aliases and nested pointer annotations. Keep bare functions unsized. |
-| Open before FP4 | Specify which pointer contracts guarantee valid storage for a borrowed implementation. Matching LLVM pointer types alone provides no such guarantee. |
+| FP4 | [Check known callback addresses](#callback-storage-guarantees). Only an explicit borrow mode promises live object storage. Keep the opaque C comparator boundary. |
 
 ## Y9 read-only access
 
@@ -66,7 +66,7 @@ On Darwin arm64, `build/xllc expand src/xllc.xlls --stats` compared Y16 at `9276
 
 Repeated declarations use `@signature.equal`. It pairs generic binders by position, checks every ordered bound and preserves the distinction between copying, borrowing and transferring ownership. `@signature.implements` matches whole borrowed `Self` against the association pattern. A trait adapter may load a read-only input for a value parameter. A writable slot still requires a writable implementation. The context mapper checks the target's required subset of captured bounds.
 
-`@signature.compatible` compares supported signatures in the direction of use. Arguments flow into the implementation and the result flows back. A writable borrow may supply a reader. Writable slots keep invariant children. This helper has direct tests. Wiring it into callback checking and deciding when raw pointers can supply borrows remain future work.
+`@signature.compatible` compares supported signatures in the direction of use. Arguments flow into the implementation and the result flows back. A writable borrow may supply a reader. Writable slots keep invariant children. FP4 uses this helper for known callback addresses. Direct argument borrowing keeps its existing rules.
 
 `@signature.substitute` borrows an unchanged signature. A result-only substitution shares the original parameter array. A changed array receives fresh storage and rebuilt expectations, including fixed siblings. Inspection uses the module arena for receiver projections. Bound calls use the worker arena and retain the context and a pointer to the permanent method that owns the slot. Neither retains the temporary substitution map.
 
@@ -90,23 +90,31 @@ The compiler gained seven functions. Its expanded IR changed from 3,808,709 to 3
 
 The alias owns `T`. Its callback references that binder. Instantiating `%Compare(i32)` yields a two-address function with no hidden layout arguments. A trait method similarly references its trait's `Self`. A generic implementation that owns binders receives size, alignment and any bound tables even when its visible parameters look identical. Use a concrete wrapper before passing that implementation to C.
 
+### Callback storage guarantees
+
+FP4 checks known function addresses in managed calls, assignments, returns and explicit `&type(...)` initializers. A selected import contributes its source declaration even when the emitted symbol belongs to another provider. A typed callback value retains its contract across a load. An ordinary native instruction or an initializer written with a raw LLVM `ptr` supplies no managed callback contract.
+
+Only `&ref T` and `&const T` promise live object storage for callback substitution. An address annotation describes access and element type. A `nonnull` attribute alone establishes neither object validity nor lifetime. This rule applies to the contract offered to the implementation. Ordinary direct calls still use their existing borrowing and explicit address rules.
+
 Check the physical ABI first, including arity, variadic status, calling convention and relevant attributes. Preserve exact scalar types. For a supplied implementation, check each argument from contract to implementation and the result from implementation to contract.
 
-| Contract offers | Implementation requires | Proposed outcome |
+| Contract offers | Implementation requires | Outcome |
 |---|---|---|
 | `&ref T` | `&const T` | Accept read-only use of writable storage |
 | `&const T` | `ptr(&const T)` | Accept the address while retaining its permissions |
 | `&const T` | `&ref T` | Reject acquired write access |
 | `ptr(&const)` | `ptr(&const i32)` | Reject an unsupported element assumption |
-| Possibly null pointer | Borrowed object | Require evidence of valid storage or an explicit wrapper |
+| `ptr`, `ptr(T)`, `ptr(&const)` or `ptr(&const T)` | `&ref T` or `&const T` | Reject the missing storage guarantee |
+| `&ref T` | `ptr(T)` or `ptr(&const T)` | Accept an address within its permissions |
+| `&const T` | `ptr(T)` | Reject acquired write access |
 
-Normalize address modes for comparison and inference only. Preserve authored modes for invocation, diagnostics and inspection. Writable nested slots require exact child types. Never erase protected children or infer a borrow from an indirectly passed by-value parameter. Collect exact evidence from the base and callback before contextual completion. Diagnose conflicting evidence at both arguments.
+Normalize address modes for comparison and inference only. Preserve authored modes for invocation, diagnostics and inspection. Writable nested slots require exact child types. Never erase protected children or infer a borrow from an indirectly passed by-value parameter. For FP6, collect exact evidence from the base and callback before contextual completion. Diagnose conflicting evidence at both arguments.
 
 ## Invocation and library boundary
 
 Resolve direct names, indirect operands and trait slots into a signature and a target. Discover types without emitting effects. Materialize the target exactly once before arguments, then evaluate arguments left to right. Reuse automatic borrowing and explicit `&addr(path)` from the [storage plan](storage-operands.md). Start with `%compare(~a, ~b)` and `~compare(~a, ~b)` for reference parameters, then support fields and indexed targets. Preserve raw LLVM for unsupported forms. Inspection can distinguish a dynamic call without claiming a statically known callee.
 
-A C comparator for `qsort` receives two `ptr(&const)` arguments. Interpret addresses explicitly with local read-only bindings, or use a library wrapper that connects the base, element size and comparator type. Keep that deliberate native call inside the wrapper. Pilot `qsort` and `bsearch` on integers and non-owning records before considering compiler adoption. No assumption about relocation of owning elements follows from these examples.
+Keep the `qsort` comparator at `ptr(i32 (ptr(&const), ptr(&const)))`. Interpret addresses explicitly with local read-only bindings as in [the comparator example](../tests/native/callback_contracts.xlls), or use a future checked wrapper that connects the base, element size and comparator type. Keep that deliberate native call inside the wrapper. Pilot `qsort` and `bsearch` on integers and non-owning records before considering compiler adoption. No assumption about relocation of owning elements follows from these examples.
 
 ## Delivery and reviews
 

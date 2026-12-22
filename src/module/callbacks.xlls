@@ -1,0 +1,65 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../lib/buffer.xlls"
+&include "diagnostics.xlls"
+&include "emitter.xlls"
+&include "signatures.xlls"
+
+; Compare the authored declaration or a stored callback contract. The
+; source site belongs to the provider even when the LLVM symbol is shared.
+define private i1 @callback.match(&ref %FunctionEmitter ~work, %Span %site, &ref %Signature ~required, ptr(%Signature) ~actual, %Span %origin, %Str %data) {
+	; A data global never supplies a callable implementation.
+	&if icmp ne ptr ~actual, null {
+		; Compare source permissions only after the physical shape agrees.
+		&if @signature.compatible(~required, ~actual[]) { &ret true }
+	}
+	~message: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~message)
+	; Diagnostics retain a copy before this temporary buffer is released.
+	&try @buffer.append(~message, &s"expected callback ")
+	; Describe the selected contract even when it came through an alias.
+	&try @signature.describe(~message, ~work/inputs/sources[], ~required, true)
+	; Point at the written address and relate its original provider declaration.
+	&try @buffer.append(~message, &s", got ")
+	~help: %Str = &s"use a function with a matching signature or supply an explicit wrapper"
+	; A data declaration has a name but no return type or parameters.
+	&if icmp eq ptr ~actual, null {
+		&try @buffer.append(~message, &s"data address ")
+		; Keep the actual data symbol in the primary message.
+		&try @buffer.append(~message, %data)
+	} &else {
+		; Distinguish hidden operands from an otherwise identical fixed list.
+		&if icmp ne ptr ~actual[]/generics, null {
+			&try @buffer.append(~message, &s"generic function with hidden arguments ")
+			~help = &s"provide a concrete wrapper without generic layout or witness arguments"
+		} &elif !~actual[]/plain_signature {
+			; The mode list alone cannot describe native conventions or attributes.
+			&try @buffer.append(~message, &s"unsupported native ABI for ")
+		}
+		; Render actual borrow modes and result conventions before erasure.
+		&try @signature.describe(~message, ~work/inputs/sources[], ~actual[], true)
+	}
+	&ret @resolve.conflict(~work/inputs/diagnostics[], %site, %origin, &s"incompatible_callback", @buffer.view(~message), ~help)
+}
+
+; Explicit and imported addresses use the selected source signature.
+define internal i1 @callback.address(&ref %FunctionEmitter ~work, %Span %site, &ref %Signature ~required, &ref %Decl ~decl) {
+	~actual: ptr(%Signature) = null
+	; Distinguish a known storage address from an unknown native symbol.
+	&if icmp ne ptr ~decl/function, null { ~actual = &addr(~decl/function[]/signature) }
+	&ret @callback.match(~work, %site, ~required, ~actual, ~decl/name_span, ~decl/name)
+}
+
+; A pointer value can retain its own contract through a load or SSA binding.
+define internal i1 @callback.value(&ref %FunctionEmitter ~work, %Span %site, ptr(%Type) %expected, ptr(%Type) %type, ptr(%Decl) ~symbol) {
+	~required: ptr(%Signature) = @type.callback(%expected)
+	; Ordinary operands retain their existing conversion and borrowing rules.
+	&if icmp eq ptr ~required, null { &ret true }
+	; A type prefix cannot conceal an incompatible known address.
+	&if icmp ne ptr ~symbol, null { &ret @callback.address(~work, %site, ~required[], ~symbol[]) }
+	~actual: ptr(%Signature) = @type.callback(%type)
+	; Native values without a known signature remain under LLVM checking.
+	&if icmp eq ptr ~actual, null { &ret true }
+	&ret @callback.match(~work, %site, ~required[], ~actual, ~actual[]/parameters, zeroinitializer)
+}

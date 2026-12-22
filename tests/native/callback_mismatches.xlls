@@ -1,0 +1,95 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Read = &alias ptr(i32 (&const i32))
+%Compare = &alias ptr(i32 (ptr(&const), ptr(&const)))
+%Resource = &type { n: i32 }
+&builtin destroy
+declare void @drop(&ref %Resource)
+
+declare void @accept(%Read)
+declare i32 @write(&ref i32)
+declare i32 @two(&const i32, i32)
+declare i64 @wide(&const i32)
+declare i32 @specialized(ptr(&const i32), ptr(&const i32))
+declare i32 @nested(ptr(ptr(&const i32)))
+declare i32 @borrow(&const i32)
+declare ptr(&const i32) @protected()
+declare void @consume(&own %Resource)
+declare !i32 @status(&const i32)
+declare fastcc i32 @native(&const i32)
+declare i32 @variadic(&const i32, ...)
+&generic T
+declare i32 @generic(&const i32)
+@data = global i32 0
+
+; A protected borrow cannot supply a writer.
+define void @argument() {
+	@accept(@write)
+	&ret
+}
+
+; An existing destination retains its signature on reassignment.
+define void @assignment() {
+	~slot: %Read = null
+	~slot = @two
+	&ret
+}
+
+; Return direction preserves the caller's payload width.
+define %Read @result() { &ret @wide }
+
+; Erased comparator operands carry no concrete element evidence.
+define %Compare @opaque() { &ret @specialized }
+
+; A writable outer slot prevents weakening its stored pointer.
+define ptr(i32 (ptr(ptr(i32)))) @slot() { &ret @nested }
+
+; Even a matching element annotation cannot promise live storage.
+define ptr(i32 (ptr(&const i32))) @pointer() { &ret @borrow }
+
+; An implementation cannot return less access than promised.
+define ptr(ptr(i32) ()) @access() { &ret @protected }
+
+; A plain value contract has no ownership transfer.
+define ptr(void (%Resource)) @ownership() { &ret @consume }
+
+; LLVM pointers alone cannot describe status or calling convention.
+define %Read @fallible() { &ret @status }
+
+; An explicit native convention needs its own wrapper.
+define %Read @convention() { &ret @native }
+
+; A fixed contract cannot silently grow an ellipsis.
+define %Read @tail() { &ret @variadic }
+
+; Even an unused binder introduces layout arguments.
+define %Read @layouts() { &ret @generic }
+
+; Data addresses remain distinct from function addresses.
+define %Read @storage() { &ret @data }
+
+; A type marker supplies a contract to a constant initializer.
+@invalid = constant &type(%Read) @write
+
+; The element marker also constrains each explicit aggregate address.
+@invalid_list = constant [1 x ptr] [ &type(%Read) @two ]
+
+; A bare pointer supplies no storage guarantee.
+define ptr(i32 (ptr)) @untyped() { &ret @borrow }
+
+; A writable element type still permits a null pointer.
+define ptr(i32 (ptr(i32))) @typed() { &ret @borrow }
+
+; Opaque protection does not establish a borrow.
+define ptr(i32 (ptr(&const))) @readonly() { &ret @borrow }
+
+; An explicit pointer prefix cannot hide the selected declaration.
+define void @prefixed() {
+	@accept(ptr @write)
+	&ret
+}
+
+; A nonnull attribute alone cannot require the caller to supply live storage.
+declare i32 @nonnull(ptr(i32) nonnull)
+define ptr(i32 (ptr(i32))) @attribute() { &ret @nonnull }

@@ -1,0 +1,67 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Read = &alias ptr(i32 (&ref i32))
+%Reader = &alias ptr(i32 (&const i32))
+%Compare = &alias ptr(i32 (ptr(&const), ptr(&const)))
+%Factory = &alias ptr(ptr(&const i32) ())
+
+; Only explicit type markers constrain global and aggregate initializers.
+@initial = constant &type(%Read) @read.pointer
+@readers = constant [2 x ptr] [ &type(%Read) @read.borrow, &type(%Read) @read.pointer ]
+@word = global i32 42
+
+; A writable argument can feed a reader without a generated adapter.
+define internal i32 @read.borrow(&const i32 ~word) {
+	&ret ~word
+}
+
+; A pointer implementation can consume the offered object's address.
+define internal i32 @read.pointer(ptr(&const i32) %word) {
+	&ret %word[]
+}
+
+; A protected result contract can receive a writable pointer.
+define internal ptr(i32) @provide() {
+	&ret @word
+}
+
+; The erased C boundary retains two opaque read-only pointers.
+define internal i32 @compare(ptr(&const) %a, ptr(&const) %b) {
+	&const ~left: i32 = %a
+	&const ~right: i32 = %b
+	&ret sub i32 ~left, ~right
+}
+
+; The callback contract is checked on return.
+define internal %Reader @select() {
+	&ret @read.pointer
+}
+
+; Explicit native syntax still performs the indirect call.
+define internal i32 @invoke(%Read %read, &ref i32 ~value) {
+	%result = call i32 %read(ptr &addr(~value))
+	&ret %result
+}
+
+; Exercise known addresses, stored signatures and ordinary direct borrowing.
+define i32 @main() {
+	~n: i32 = 42
+	~callback: %Read = @read.borrow
+	~callback = @select()
+	~factory: %Factory = @provide
+	~comparator: %Compare = @compare
+	%a = @invoke(@read.pointer, ~n)
+	%b = @invoke(~callback, ~n)
+	%c = @read.borrow(ptr(i32) @word)
+	%same = icmp eq i32 %a, %b
+	&ret select i1 %same, i32 %c, i32 0
+}
+
+; A matching variadic contract supports taking the address.
+define internal i32 @log_event(ptr(&const) %message, ...) { &ret 0 }
+@log_address = constant &type(ptr(i32 (ptr(&const), ...))) @log_event
+
+; Native initializers and returns remain available for explicit LLVM.
+@raw = constant ptr @provide
+define ptr @native_address() { ret ptr @read.borrow }

@@ -17,7 +17,8 @@
 &include "scalar.xlls"
 
 ; A direct operand can lack a source annotation. Storage always has one.
-%Value = &type { type: ptr(%Type), value: %Str, origin: ptr(%Origin) }
+; A known address retains the authored declaration through operand prefixes.
+%Value = &type { type: ptr(%Type), value: %Str, origin: ptr(%Origin), symbol: ptr(%Decl) }
 
 &include "path.xlls"
 &include "moves.xlls"
