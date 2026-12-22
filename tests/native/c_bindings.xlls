@@ -5,7 +5,7 @@
 &import <wctype.h> { &WEOF, @towlower, @wctype, @iswctype, @wctrans, @towctrans }
 &import <string.h> { @memmove, @memchr, @strerror, @strcspn, @strchr, @strcpy }
 &import <strings.h> { @bcopy }
-&import <stdlib.h> { @atoi }
+&import <stdlib.h> { @atoi, @strtol }
 &import <stdio.h> { @sscanf, @printf }
 &import <errno.h> { @errno_location }
 
@@ -30,6 +30,10 @@ define i32 @main() {
 	; A match in the borrowed message remains readable through a second import.
 	%end = @strchr(@strerror(@atoi(&"0")), 0)
 	@strcspn(%end, &"\0A")
+	; Pass the borrowed suffix to a read-only consumer through a writable slot.
+	~tail: ptr(&const i8) = null
+	@strtol(&"-42tail", &addr(~tail), 10)
+	@strcspn(~tail, &"\0A")
 	; The legacy copy accepts a protected source before the writable destination.
 	~literal: [3 x i8]
 	@bcopy(&"42", &addr(~literal[0]), 3)

@@ -101,7 +101,13 @@ The [S6 native jobs](binding-suggestions.md#results-at-2a15149) identified three
 | Linux arm64, glibc 2.36 | Cross-target, same symbols, signed result types and widths. |
 | Linux x86-64, glibc 2.36 | Cross-target, same symbols, signed result types and widths. |
 
-End-pointer access, unsigned results, `inttypes.h`, alignment requirements and floating-point ABIs remain separate reviews. The comparator fixtures remain outside B2.
+### Signed conversions with end pointers
+
+Clang 22 C11 address and prototype probes matched the public names `strtol` and `strtoll` on native Darwin arm64 (SDK 27.2), cross-target Linux arm64 (glibc 2.36) and cross-target Linux x86-64 (glibc 2.36). The signed C `long` and `long long` results both lower to `i64(ptr, ptr, i32)` on these profiles.
+
+The [end slot](bindings.md#installed-libc-bindings) is writable but the stored pointer borrows protected bytes. The source checks cover both levels because LLVM erases their access. The suggestion tool withholds the C `char **` draft even on SDKs without explicit `restrict`. The shared consumer passes a signed prefix with trailing text and forwards the suffix to a read-only parameter.
+
+Unsigned results, `inttypes.h`, alignment requirements and floating-point ABIs remain separate reviews. The comparator fixtures remain outside B2.
 
 ## B3 narrow characters
 

@@ -24,7 +24,7 @@ CALLBACKS = ["qsort", "bsearch"]
 # Protect the shipped subset independently of the files under review. Other
 # reviewed names can be added without changing the runner or its tests.
 REQUIRED = {
-	"stdlib.h": ["atoi", "atol", "atoll"],
+	"stdlib.h": ["atoi", "atol", "atoll", "strtol", "strtoll"],
 	"ctype.h": CHARACTERS,
 	"wctype.h": WIDE_CHARACTERS,
 	"string.h": """memchr memcmp memcpy memmove memset strcat strchr strcmp strcoll strcpy strcspn
