@@ -81,6 +81,12 @@ For each intermediate source k, union row k into every row containing k. Repeat 
 
 Ordinary candidate visibility costs a bit test. Namespace lookup checks the provider's include row and public eligibility. Imports and the consumer's own aliases never leak via inclusion. Retain small explicit export or alias mappings only where exposed and physical spellings differ.
 
+## Shared opaque types
+
+Distinct files composed through includes, quoted imports or angle catalogues may each declare the same public `%FILE = type opaque`. The declarations share one named type and emit one LLVM definition. A caller that imports only a maker and a consumer can pass an inferred `ptr(%FILE)` between them. To spell `%FILE`, include or select the type from either provider, or qualify the name through a namespace. Each file retains its own access checks.
+
+A different name such as `%DIR` remains a distinct type. Repeating the declaration in one file of a composed module or mixing it with a concrete or managed definition is an error. Standalone raw IR retains LLVM validation.
+
 ## Mixed sources and external declarations
 
 Sources can contain declarations, definitions, types and behaviours together. Definitions always participate. There is no call graph pruning. `&export @foo_create as @create` changes the public spelling only. Preserve the local physical name, signature and ABI. Reject unknown, inaccessible, contradictory or colliding exports. Unmapped public names remain exposed. Only explicit mapped uses and namespace references need substitution. Preserve source origins for native callbacks, address uses and calls.

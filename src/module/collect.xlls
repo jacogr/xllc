@@ -372,6 +372,14 @@ define private i1 @collect.publish(&ref %Context ~ctx, &ref %Head ~head) {
 		&try @collect.add(&~ctx, &~head, &Decl::Type, ~head/first[0], zeroinitializer)
 		&ref ~native: %TypeDef = ~ctx/module/data[%id]/type_def
 		~native/native = true
+		; Only a complete named opaque declaration has a shareable public identity.
+		&if icmp eq i64 ~head/count, 4 {
+			%key = ~ctx/module/data[%id]/key
+			; Numeric slots and empty names belong to LLVM's local numbering.
+			&if and i1 &(icmp eq i8 %key/data[0], '%'), &(icmp ugt i64 %key/len, 1) {
+				~ctx/module/data[%id]/opaque = @str.equal(@span.bytes(&~ctx/sources, ~head/first[3]), &s"opaque")
+			}
+		}
 		; Preserve the exact layout after type, including balanced packed groups.
 		&if icmp uge i64 ~head/count, 4 {
 			~native/rhs = ~head/full

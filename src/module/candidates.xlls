@@ -2,6 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "module.xlls"
+&include "diagnostics.xlls"
 &include "../lib/array.xlls"
 &include "../lib/index.xlls"
 
@@ -96,7 +97,7 @@ define internal i1 @candidate.claim(&ref %Module ~module, i64 %id, i64 %emission
 
 ; Preserve the authored prefix and register definitions before any external
 ; prototype. Non-symbol declarations stay in the inventory for semantic lookup.
-define internal i1 @candidate.ordinary(&ref %Module ~module) {
+define internal i1 @candidate.ordinary(&ref %Module ~module, &ref %Diagnostics ~items) {
 	~i: i64 = 0
 	; Resolution already checked collisions in source order for diagnostics.
 	&while icmp ult i64 ~i, ~module/len {
@@ -105,6 +106,20 @@ define internal i1 @candidate.ordinary(&ref %Module ~module) {
 		~i = add i64 ~i, 1
 		; Ordinary IDs remain stable across growth of either array.
 		&try @candidate.append(&~module/candidates, ~item/previous, null)
+		; The head alone cannot catch two declarations in a later provider.
+		&if ~item/shared_opaque {
+			~prior: i64 = ~item/previous
+			; Walk only earlier occurrences of this decoded name.
+			&while icmp ne i64 ~prior, %id {
+				; Report the earlier declaration in this exact physical file.
+				&if icmp eq i32 ~module/data[~prior]/full/file, ~item/full/file {
+					&ret @resolve.conflict(&~items, ~item/name_span, ~module/data[~prior]/name_span,
+						&s"duplicate_type_definition", &s"duplicate type definition", &s"declare this opaque type once per file")
+				}
+				~prior = ~module/candidates/data[~prior]/next
+			}
+			&continue
+		}
 		; A function prototype must yield to a later definition.
 		&if icmp eq i32 ~item/kind, &Decl::Function {
 			; The external pass handles bodyless signatures.
