@@ -1,0 +1,15 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# case	code	selection (- for stderr only)
+opaque-index	missing_element_annotation	-
+unknown-pointer	unknown_pointer_type	-
+ssa-address	invalid_ssa_address	-
+empty-address	invalid_address	-
+phi-index	direct_operand_required	-
+deref-view	invalid_dereference	-
+nested-index	invalid_index_base	-
+typed-index	invalid_index_type	-
+pointer-index	invalid_index_type	-
+missing-index	missing_index	-
+wrong-store	storage_type_mismatch	-
+phi-view	direct_operand_required	-

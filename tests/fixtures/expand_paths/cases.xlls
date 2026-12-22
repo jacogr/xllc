@@ -1,0 +1,43 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; template
+define i32 @bad(ptr %opaque, ptr(i32) %p, i16 %i, &ref [2 x i32] ~view) {
+  ; body
+}
+
+; case statement opaque-index
+ ret i32 %opaque[1]
+
+; case statement unknown-pointer
+ ret i32 %unknown[]
+
+; case statement ssa-address
+ ret ptr &addr(%p)
+
+; case statement empty-address
+ ret ptr &addr()
+
+; case statement phi-index
+ %v = phi ptr [ &addr(%p[1]), %start ]
+
+; case statement deref-view
+ ret i32 ~view[]
+
+; case statement nested-index
+ ret i32 %p[0][]
+
+; case statement typed-index
+ ret i32 %p[i32 %i]
+
+; case statement pointer-index
+ ret i32 %p[%p]
+
+; case statement missing-index
+ ret i32 %p[i32]
+
+; case statement wrong-store
+ %p[0] = %p
+
+; case statement phi-view
+ %v = phi ptr [ &addr(~view[0]), %start ]

@@ -106,3 +106,10 @@ def rejections(group, driver, bad, report=None):
 			# The primary error must point into the submitted source.
 			sys.exit(f"{context}, got {error} selecting {actual!r}")
 		yield name, context, result, error
+
+
+def check_rejections(group, driver, source):
+	"""Run every case when the group needs no additional checks."""
+	for _ in rejections(group, driver, source):
+		# The iterator validates each diagnostic before yielding it.
+		pass
