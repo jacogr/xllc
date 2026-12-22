@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Callable signatures and function pointers
 
-This is a plan for [typed callbacks](https://github.com/jacogr/xllc/issues/498). The [language reference](language.md) describes the current compiler. The compiler recognizes [structural function types](language.md#function-types) and checks known function addresses in managed callback positions. Explicit native LLVM can still erase a contract. The generic and invocation examples below describe proposed behavior.
+This is a plan for [typed callbacks](https://github.com/jacogr/xllc/issues/498). The [language reference](language.md) describes the current compiler. The compiler recognizes [structural function types](language.md#function-types) and checks known function addresses in managed callback positions. Explicit native LLVM can still erase a contract. Generic callbacks and invocation through fields or indices remain planned work.
 
 ## Decision record
 
@@ -14,7 +14,7 @@ This is a plan for [typed callbacks](https://github.com/jacogr/xllc/issues/498).
 | Delivered | [C8–C15](bindings-plan.md) provide embedded headers, compiler adoption, standalone packaging and catalogue inspection. [H1–H5](opaque-handles.md) provide shared opaque handles and typed streams. |
 | Delivered | [S1](https://github.com/jacogr/xllc/pull/496) recovers recursive Clang types. The [B0 evidence](https://github.com/jacogr/xllc/issues/453#issuecomment-7942849091) still needs native Linux audit runs. Cross-target probes cover a different question. |
 | Agreed | Use `&const` for read-only access. Keep `&ref` writable. Share a source signature across functions, trait slots and callback types. |
-| Proposed for review | Indirect shorthand and the library pilot below. |
+| Proposed for review | Generic callback aliases, field and indexed targets and the library pilot below. |
 | FP1 | [Embed the signature](#fp1-measurement) in stable function and method records. Allocate independent parameter storage for substitutions. |
 | FP2 | [Compare and specialize signatures](#fp2-signature-operations) independently of direct and bound targets. |
 | FP3 | [Inspect structural function types](tooling.md#symbol-inspection) in aliases and nested pointer annotations. Keep bare functions unsized. |
@@ -112,7 +112,7 @@ Normalize address modes for comparison and inference only. Preserve authored mod
 
 ## Invocation and library boundary
 
-Resolve direct names, indirect operands and trait slots into a signature and a target. Discover types without emitting effects. Materialize the target exactly once before arguments, then evaluate arguments left to right. Reuse automatic borrowing and explicit `&addr(path)` from the [storage plan](storage-operands.md). Start with `%compare(~a, ~b)` and `~compare(~a, ~b)` for reference parameters, then support fields and indexed targets. Preserve raw LLVM for unsupported forms. Inspection can distinguish a dynamic call without claiming a statically known callee.
+FP5 resolves direct names, [indirect operands](language.md#indirect-calls) and trait slots into a signature and a target. Discovery emits no loads. A local callback loads exactly once before the arguments, which evaluate left to right. SSA targets already hold their value. Both forms share automatic borrowing and explicit `&addr(path)` with direct calls. Inspection records dynamic sites without claiming a statically known callee. A final dot retains receiver dispatch. FP7 covers field and indexed targets.
 
 Keep the `qsort` comparator at `ptr(i32 (ptr(&const), ptr(&const)))`. Interpret addresses explicitly with local read-only bindings as in [the comparator example](../tests/native/callback_contracts.xlls), or use a future checked wrapper that connects the base, element size and comparator type. Keep that deliberate native call inside the wrapper. Pilot `qsort` and `bsearch` on integers and non-owning records before considering compiler adoption. No assumption about relocation of owning elements follows from these examples.
 

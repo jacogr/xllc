@@ -8,6 +8,7 @@
 &include "../source/scanner.xlls"
 &include "../source/span.xlls"
 &include "annotations.xlls"
+&include "bindings.xlls"
 &include "candidates.xlls"
 &include "constants.xlls"
 &include "edits.xlls"
@@ -17,6 +18,7 @@
 &include "functions.xlls"
 &include "loops.xlls"
 &include "module.xlls"
+&include "outcomes.xlls"
 &include "receivers.xlls"
 &include "section.xlls"
 &include "slots.xlls"
@@ -678,8 +680,11 @@ define private i1 @call.observe(&ref %FunctionEmitter ~work, &ref %ResolvedCall 
 	~row/candidate = %candidate
 	~row/slot = -1
 	~row/kind = &s"direct"
-	; Trait dispatch names the stable contract, never a worker-local substitution.
-	&if icmp ne ptr ~call/dispatch, null {
+	; A dynamic operand identifies a site without claiming a static function.
+	&if icmp ne ptr ~call/callback, null {
+		~row/kind = &s"indirect"
+	} &elif icmp ne ptr ~call/dispatch, null {
+		; Trait dispatch names the permanent contract.
 		~row/kind = &s"trait"
 		~row/slot = ~call/dispatch[]/method[]/slot
 	} &elif icmp ne i64 ~call/receiver/operation/end, 0 {
@@ -692,8 +697,13 @@ define private i1 @call.observe(&ref %FunctionEmitter ~work, &ref %ResolvedCall 
 		%outer = ~work/registering[]/parts/span
 		; Retain just the physical name. The outgoing site carries the signature.
 		&if and i1 &(icmp eq i64 ~call/site/start, %outer/start), &(icmp eq i64 ~call/site/end, %outer/end) {
-			&ref ~decl: %Decl = @candidate.origin(~work/inputs/module[], %candidate)
-			~work/registering[]/target = ~decl/name
+			; The authored callback name remains valid across cleanup replay.
+			~work/registering[]/target = ~call/name
+			&if icmp ne i64 %candidate, -1 {
+				; Direct and trait calls retain the permanent declaration name.
+				&ref ~decl: %Decl = @candidate.origin(~work/inputs/module[], %candidate)
+				~work/registering[]/target = ~decl/name
+			}
 			~work/registering[]/slot = ~row/slot
 		}
 	}
@@ -711,6 +721,42 @@ define private i1 @call.observe(&ref %FunctionEmitter ~work, &ref %ResolvedCall 
 	&ret @outgoing.add(~work/inspection[], ~work/inputs/permanent[], ~row)
 }
 
+; A single undotted operand is a callback. Leave paths and final
+; operation suffixes to the existing receiver selector.
+define private i1 @call.local(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, i1 %explicit, &ref %ResolvedCall ~call) {
+	%extra = zext i1 %explicit to i64
+	; An indexed or projected path still needs an operation.
+	&if icmp ne i64 ~parts/len, &(add i64 %extra, 2) { &ret true }
+	%site = ~parts/first[0]
+	%word = @span.bytes(~work/inputs/sources[], %site)
+	; The final dot always belongs to receiver syntax.
+	&if icmp ne i64 &(@str.find_byte(%word, '.')), -1 { &ret true }
+	~call/name = %word
+	~typ: ptr(%Type) = null
+	; Discovery borrows the type without loading or retaining a movable slot.
+	&if icmp eq i8 %word/data[0], '~' {
+		~binding: ptr(%Binding) = @bindings.find(~work/bindings, %word)
+		; A missing binding cannot supply an inferred signature.
+		&if icmp ne ptr ~binding, null { ~typ = ~binding[]/storage/type }
+	} &else {
+		~key: %Str
+		; Respect the same SSA namespace and condition scope as value reads.
+		&try @module.key(~work/arena, %word, ~key)
+		~def: ptr(%Definition) = @definitions.find(~work/definitions, ~key)
+		; Native instructions may define an SSA result with no annotation.
+		&if icmp ne ptr ~def, null {
+			&try @outcome.visible(~work, ~def[], %site)
+			~typ = ~def[]/typ
+		}
+	}
+	~call/callback = @type.callback(~typ)
+	; Never infer a prototype from arguments or the result destination.
+	&if icmp eq ptr ~call/callback, null {
+		&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"invalid_callback", &s"indirect shorthand requires a typed function pointer", &s"provide a fixed callback signature or use an explicit LLVM call")
+	}
+	&ret true
+}
+
 ; A nested call discovered by its parent must reuse the exact same bindings.
 define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, %Span %site, i1 %discard, ptr(%Type) %context, ptr(ptr(%Type)) ~defaults, &ref %ResolvedCall ~call) {
 	~saved: ptr(%ResolvedCall) = @call.find(~work, %site)
@@ -723,12 +769,12 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 	}
 	; Retain the whole marked argument as the cache key while selecting its callee.
 	%marked = @str.equal(@span.bytes(~work/inputs/sources[], ~parts/first[0]), &s"&try")
-	; Discovery and emission must inspect the same direct or receiver call.
+	; Discovery and emission must inspect the same call target.
 	&if %marked {
 		; Strip only this operand's marker, never one in a child argument.
 		&try @call.strip(~work, ~parts)
 	}
-	; Both call forms end with the same optional type list and argument group.
+	; All call forms end with the same optional type list and argument group.
 	&if icmp ult i64 ~parts/len, 2 { &ret @emit.unsupported(~work/inputs/diagnostics[], %site) }
 	%types = @span.bytes(~work/inputs/sources[], ~parts/previous)
 	%explicit = icmp eq i8 %types/data[0], '<'
@@ -743,8 +789,11 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 	~call/site = %site
 	~head: %Span = ~parts/first[0]
 	~selected: ptr(%Decl) = null
-	; Resolve only a final operation in managed operand position.
-	&if @receiver.syntax(~work, ~parts) {
+	%local = @receiver.syntax(~work, ~parts)
+	; Classify a bare local before attempting receiver selection.
+	&if %local { &try @call.local(~work, ~parts, %explicit, ~call) }
+	; A callback already carries its own contract and target spelling.
+	&if and i1 %local, &(icmp eq ptr ~call/callback, null) {
 		; Select the canonical owner without emitting loads or index effects.
 		&try @receiver.select(~work, ~parts, %explicit, ~call)
 		~head = ~call/receiver/operation
@@ -755,7 +804,7 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 		} &elif icmp ne i64 ~call/fn[]/destroy/end, 0 {
 			~selected = &addr(~work/inputs/module[]/data[~call/fn[]/decl])
 		}
-	} &else {
+	} &elif xor i1 %local, true {
 		%extra = zext i1 %explicit to i64
 		; Direct calls have a single global name before their groups.
 		&if icmp ne i64 ~parts/len, &(add i64 %extra, 2) { &ret @emit.unsupported(~work/inputs/diagnostics[], %site) }
@@ -788,26 +837,29 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 		}
 	}
 	&ref ~signature: %Signature = @call.signature(~call)
-	~origin: ptr(%Decl) = ~selected
-	; Only local functions have declaration IDs in the caller's table.
-	&if icmp eq ptr ~origin, null { ~origin = &addr(~work/inputs/module[]/data[~call/fn[]/decl]) }
-	%decl = ~origin[]/name_span
+	~decl: %Span = ~signature/parameters
+	~candidate_id: i64 = -1
+	~allowed: i1 = ~signature/ordinary_abi
+	; Only a statically resolved target has a physical declaration.
+	&if icmp eq ptr ~call/callback, null {
+		~origin: ptr(%Decl) = ~selected
+		; Preserve direct name restrictions and the caller's declaration IDs.
+		&if icmp eq ptr ~origin, null {
+			~origin = &addr(~work/inputs/module[]/data[~call/fn[]/decl])
+			~allowed = and i1 ~call/fn[]/eligible, &(icmp ne i8 ~call/name/data[1], '"')
+		}
+		~decl = ~origin[]/name_span
+		~candidate_id = ~origin[]/candidate
+	}
 	; Validate propagation before inferring any layout from the destination.
 	&try @call.outcome(~work, ~signature, ~head, %site, %discard, %marked, ~call/use)
 	; Capture a decision once before its cached materialization.
 	&if icmp ne ptr ~work/inspection, null {
-		; A later failure suppresses the complete report.
-		&try @call.observe(~work, ~call, ~head, ~origin[]/candidate)
-	}
-	; A validated alias can select a quoted physical name with an ordinary ABI.
-	~allowed: i1 = ~signature/ordinary_abi
-	; Preserve the existing name restrictions for unqualified calls.
-	&if icmp eq ptr ~selected, null {
-		~allowed = and i1 ~call/fn[]/eligible, &(icmp ne i8 ~call/name/data[1], '"')
+		&try @call.observe(~work, ~call, ~head, ~candidate_id)
 	}
 	; Raw ABI calls still require explicit LLVM argument and result types.
 	&if !~allowed {
-		&ret @call.error(~work, ~head, %decl, &s"ineligible_call", &s"cannot reproduce this call interface in shorthand", &s"use a native LLVM call with its full ABI")
+		&ret @call.error(~work, ~head, ~decl, &s"ineligible_call", &s"cannot reproduce this call interface in shorthand", &s"use a native LLVM call with its full ABI")
 	}
 	&ref ~env: %Substitution = ~call/env
 	~env/scope = ~signature/generics
@@ -827,7 +879,7 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 		}
 	} &elif %explicit {
 		; Even an empty type list is unexpected on an ordinary function.
-		&ret @call.error(~work, ~parts/previous, %decl, &s"unexpected_type_arguments", &s"function has no generic parameters", &s"remove the angle-bracketed type list")
+		&ret @call.error(~work, ~parts/previous, ~decl, &s"unexpected_type_arguments", &s"function has no generic parameters", &s"remove the angle-bracketed type list")
 	}
 	; A void instruction cannot supply a replacement operand.
 	&if and i1 &(xor i1 &(or i1 %discard, ~signature/indirect), true), &(@str.equal(~signature/abi, &s"void")) {
@@ -881,6 +933,8 @@ define private i1 @call.acquire(&ref %FunctionEmitter ~work, &ref %ResolvedCall 
 ; Reject an explicit second destruction of a still tracked object.
 define private i1 @call.live(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, i64 %mark) {
 	&ref ~signature: %Signature = @call.signature(~call)
+	; A dynamic signature has no statically registered destruction role.
+	&if icmp ne ptr ~call/callback, null { &ret true }
 	; Only a single writable borrow can match a destructor signature.
 	&if icmp ne i64 ~signature/count, 1 { &ret true }
 	~owner: ptr(%Owner) = @owner.find(~work, ~work/replacements/data[%mark]/value)
@@ -923,6 +977,16 @@ define internal i1 @call.expand(&ref %FunctionEmitter ~work, &ref %Type.Parts ~p
 	; Generic arity was checked when the decision was made.
 	&if icmp eq ptr ~call/env/scope, null {
 		~ok = @call.prepare(~work, ~call, ~scan, %site)
+	}
+	; Capture a local target after list validation but before any argument
+	; can replace its contents. An SSA target already names the value.
+	&if and i1 ~ok, &(icmp ne ptr ~call/callback, null) {
+		; The target is a bare binding, independent of receiver arguments.
+		&if icmp eq i8 ~call/name/data[0], '~' {
+			~target: %Value = zeroinitializer
+			~ok = @storage.read(~work, ~parts/first[0], false, zeroinitializer, ~target, null)
+			~call/name = ~target/value
+		}
 	}
 	%cleanup = ~work/cleanup
 	%preparing = ~work/preparing

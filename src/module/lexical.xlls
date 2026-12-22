@@ -136,18 +136,16 @@ define internal void @lexical.prefix(%Str %name, i64 ~pos, %Str %prefix, &ref i6
 	ret void
 }
 
-; Recognize both a separate operation suffix and a dotted SSA token
-; followed by type or value arguments. Statement context decides dispatch.
+; Recognize possible SSA calls and receiver suffixes. Only a managed
+; statement or operand can reinterpret a native call target.
 define internal i1 @lexical.receiver(%Str %previous, i8 %next) {
 	; The first token has no preceding spelling.
 	&if icmp eq i64 %previous/len, 0 { &ret false }
-	; Only SSA receivers can appear without another extension marker.
+	; Only SSA calls can appear without another extension marker.
 	&if icmp ne i8 %previous/data[0], '%' { &ret false }
-	; Horizontal trivia can separate the suffix from the SSA name.
-	&if icmp eq i8 %next, '.' { &ret true }
-	; A dotted name alone is still an ordinary LLVM operand.
-	&if icmp eq i64 &(@str.find_byte(&s"(<", %next)), -1 { &ret false }
-	&ret icmp ne i64 &(@str.find_byte(%previous, '.')), -1
+	; Preserve receiver suffixes and route even an invalid explicit type
+	; list on a callback to the ordinary call diagnostics.
+	&ret icmp ne i64 &(@str.find_byte(&s".(<", %next)), -1
 }
 
 ; Observe all significant tokens, including nested groups and raw regions.

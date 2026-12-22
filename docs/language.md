@@ -143,7 +143,8 @@ path        = namedPath | "(" type (local | namedPath) ")" access { access }
 address     = "&addr" "(" storage ")"
 typeArgs    = "<" type { "," type } [ "," ] ">"
 receiver    = (namedPath | local) "." name
-call        = (global | qualified | receiver) [ typeArgs ] "(" [ argument { "," argument } [ "," ] ] ")"
+callHead    = (global | qualified | receiver) [ typeArgs ] | local | mutable
+call        = callHead "(" [ argument { "," argument } [ "," ] ] ")"
 argument    = [ type ] (operand | [ "&try" ] call) | "&move" mutable
 rhs         = argument | instruction | "&extract" path
 condition   = [ "!" ] rhs | (local | [ "&own" ] mutable) "=" call
@@ -301,7 +302,25 @@ Repeated declarations compare the result, the ordered parameter types and passin
 
 Scalar and aggregate results can precede a parameter group directly. An annotated pointer result takes a second group, as in `ptr(i8) (i32)`. A single `ptr(T)` still describes a pointer to `T`, and `%Box(T)` retains its existing application rules. Dependent function types currently report `generic_callback`. Use a concrete signature.
 
-Use an explicit LLVM call for an indirect operand, as in [the runnable fixture](../tests/native/callable_types.xlls). Indirect shorthand remains [planned work](callable-plan.md). Unsupported native calling conventions and address spaces retain native syntax.
+### Indirect calls
+
+Call a typed SSA value with `%callback(...)` or a local binding with `~callback(...)`. The immediate pointee must be a fixed function signature with an ordinary ABI. Use [explicit LLVM calls](../tests/native/callable_types.xlls) for opaque pointers, variadic calls, unsupported calling conventions and address spaces. The compiler does not insert a null check.
+
+```llvm
+%Update = &alias ptr(void (&ref i32))
+
+; Invoke the same callback through an SSA name and a local binding.
+define void @twice(%Update %update, &ref i32 ~n) {
+    %update(~n)
+    ~slot: %Update = %update
+    ~slot(&addr(~n))
+    &ret
+}
+```
+
+The compiler checks arity and argument types using the callback signature. Reference parameters accept the same automatic borrows and explicit addresses as direct calls. A void call is a statement. Use a value call as an operand or wrap it in `&(...)` inside an LLVM instruction.
+
+Each invocation captures its target once before evaluating arguments from left to right. Replacing the binding during the first argument changes only later invocations. A final dot still selects a receiver operation. Bind a callback from a field or indexed path to a local before invoking it. See [the executable example](../tests/native/callback_calls.xlls).
 
 ### Callback contracts
 
@@ -475,7 +494,7 @@ The compiler substitutes all parameters simultaneously. A caller variable forwar
 
 Bare calls are supported as standalone statements, initializers, assignments, conditions, returns and nested arguments. Lookup determines the return type and each argument's LLVM type, including integer width, character width and the named type for a slice. Evaluate arguments left to right. Calls may consume an ordinary SSA value with no local annotation. Bind a named SSA result to the callee's return annotation. A standalone call can discard an ordinary unowned non-void result while preserving its true call type. Assign every discarded direct non-void result a fresh named temporary so it consumes no numeric SSA ID.
 
-In direct calls, reference parameters borrow matching storage such as `~buf` or accept its address, including `&addr(~buf)`. Ordinary pointer parameters read pointer values. No implicit integer conversions, ownership transfer, alias promises or nullability checks. Report wrong arity, void used as a value, unknown shorthand targets and known incompatible types. Unknown SSA types are not inferred. LLVM verification cannot prove that memory behind an opaque pointer matches an annotation.
+In direct and typed indirect calls, reference parameters borrow matching storage such as `~buf` or accept its address, including `&addr(~buf)`. Ordinary pointer parameters read pointer values. No implicit integer conversions, ownership transfer, alias promises or nullability checks. Report wrong arity, void used as a value, unknown shorthand targets and known incompatible types. Unknown SSA types are not inferred. LLVM verification cannot prove that memory behind an opaque pointer matches an annotation.
 
 In a managed call, the final dot separates the operation from a typed path or known SSA value. In `~parser/output.append(%text)` the receiver is the selected output field. For example, `%cell.value.read()` calls `@data.cell.read(%cell.value)` when the entire SSA name `%cell.value` has type `%Data.Cell`. Resolve transparent aliases, use the named type or its immediate named pointee, drop the percent sign, lowercase ASCII letters in the owner and preserve dots and operation case. Look up only that global unless the operation has an explicit builtin registration. Native calls and dotted SSA operands retain their LLVM meaning.
 
@@ -500,7 +519,7 @@ A matching registration takes precedence over `@box.destroy`. Check writable acc
 
 The receiver supplies the first parameter and participates in ordinary generic inference. Evaluate it once before the written arguments. For a reference, borrow storage as in `~items.append(~source)` for `@array.append(~items, ~source)`, or pass an existing SSA pointer. Use `~p[].operation()` to borrow the pointee of a mutable pointer slot. Value parameters read the receiver normally. Use explicit `[]` for pointer-to-value conversion or extra pointer levels. Opaque pointers supply no owner. Bind an intermediate result before another operation. Use direct calls for other namespaces.
 
-Limit shorthand to fixed-arity direct functions with ordinary calling convention and no unsupported ABI attributes. Use raw LLVM for variadics, indirect calls, special conventions, tail calls and attribute-sensitive calls. Preserve unsupported native constructs and reject shorthand attempts that would lose ABI information. No `&call` keyword.
+Limit shorthand to fixed-arity signatures with an ordinary calling convention and no unsupported ABI attributes. Use raw LLVM for variadics, opaque indirect targets, special conventions, tail calls and attribute-sensitive calls. Preserve unsupported native constructs and reject shorthand attempts that would lose ABI information. No `&call` keyword.
 
 `&ret rhs` materializes a value and emits `ret` with the enclosing function's lowered return type. `&ret` alone emits `ret void` in a void function. Reject a missing or surplus return value. Native typed `ret` remains available with expanded operands. A void call is a statement, never a return value.
 
@@ -569,7 +588,7 @@ The physical result is an LLVM `i1`. For value results, pass an independent outp
 
 ## Lexical cleanup
 
-Use `&defer` with one ordinary direct or receiver call. Reaching the statement registers the call in the current function, conditional arm or loop body. The compiler resolves names there. It evaluates the receiver and arguments when leaving that scope, in reverse order of registration.
+Use `&defer` with one ordinary direct, callback or receiver call. Reaching the statement registers the call in the current function, conditional arm or loop body. The compiler resolves names there. It evaluates the target or receiver and then the arguments when leaving that scope, in reverse order of registration.
 
 ```llvm
 ~n: i32 = 1
