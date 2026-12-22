@@ -216,6 +216,23 @@ class Suggestions(unittest.TestCase):
 			self.assertIn("stale skip old_name", error.exception.output)
 			self.assertNotIn("@strlen(", error.exception.output)
 
+	def test_export_collision(self):
+		"""Do not redeclare a physical function already exported under another public name."""
+		AUDIT["WORK"].mkdir(parents=True, exist_ok=True)
+		with tempfile.TemporaryDirectory(dir=AUDIT["WORK"]) as directory:
+			path = Path(directory) / "alias.xlls"
+			current = "declare i64 @strlen(ptr(i8))"
+			path.write_text(current + "\n&export @strlen as @length\n")
+			report = json.loads(self.command("--suggest", "--json", "--binding", path))
+			self.assertIn("strlen", report["missing"])
+			row = report["suggestions"]["strlen"]
+			self.assertEqual(row["category"], "review")
+			self.assertEqual(row["current"], current)
+			self.assertIn("already exported", " ".join(row["reasons"]))
+			draft = self.command("--suggest", "--binding", path)
+			self.assertNotIn("@strlen(", draft)
+			self.assertIn("already exported", draft)
+
 	def test_selected_binding(self):
 		"""Leave explicit skips, matching declarations and stronger contracts alone."""
 		AUDIT["WORK"].mkdir(parents=True, exist_ok=True)

@@ -386,6 +386,9 @@ def suggestions(report, types, addresses, expected, declarations):
 		if name in ("memchr", "strchr", "strpbrk", "strrchr", "strstr"):
 			# These functions can expose a writable alias into read-only input.
 			reasons.append("result may alias protected input")
+		if not bound and symbol in declarations:
+			# An export can hide the public name while the physical declaration remains occupied.
+			reasons.append("physical declaration already exported under another name")
 		if bound and bound["status"] != "verified":
 			# Never present a disputed binding as an annotation-only improvement.
 			reasons.append("existing binding is not verified")
