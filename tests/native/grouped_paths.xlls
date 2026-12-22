@@ -37,6 +37,16 @@ define i64 @redirect(&ref ptr ~slot) {
 	&ret 0
 }
 
+; All three copies must use the runtime stride and the original source address.
+&generic T
+define void @copies(ptr(T) %dst, ptr(T) %src, ptr %raw) {
+	%dst[] = (ptr(T) %src)[1]
+	~tmp: T = (ptr(T) %raw)[1]
+	%dst[1] = ~tmp
+	@put(%dst[2], (ptr(T) %src)[1])
+	&ret
+}
+
 ; Substitute nested header arguments and exercise both address forms.
 define i32 @main() {
 	~calls: i32 = 0
@@ -51,5 +61,13 @@ define i32 @main() {
 	%p = &addr((%Cell ~item)/n)
 	~slot: ptr = %p
 	~copy = (ptr(i32) ~slot)[@redirect(~slot)]
-	&ret add i32 ~copy, ~calls
+	~src: [2 x i32] = zeroinitializer
+	~dst: [3 x i32] = zeroinitializer
+	~src[1] = ~copy
+	@copies(&addr(~dst[0]), &addr(~src[0]), &addr(~src[0]))
+	; Each route must copy the second element into a different slot.
+	&if icmp ne i32 ~dst[0], 38 { &ret 1 }
+	; A misinterpreted raw pointer would select the first element.
+	&if icmp ne i32 ~dst[1], 38 { &ret 2 }
+	&ret add i32 ~dst[2], ~calls
 }

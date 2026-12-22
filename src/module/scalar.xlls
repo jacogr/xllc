@@ -376,7 +376,7 @@ define internal i1 @erased.source(&ref %FunctionEmitter ~work, %Span %rhs, ptr(%
 		&ret @erased.source(&~work, ~operand, %expected, &~source)
 	}
 	; An erased path can end in an operation returning independent storage.
-	&if icmp ne i64 &(@str.find_byte(&s"~%", %bytes/data[0])), -1 {
+	&if icmp ne i64 &(@str.find_byte(&s"~%(", %bytes/data[0])), -1 {
 		; Plain storage still supplies its original address.
 		&if !@receiver.syntax(&~work, &~parts) {
 			; The erased path must not duplicate a live owned slot.
