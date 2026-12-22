@@ -136,11 +136,14 @@ define internal i1 @function.abi(&ref %Type.Parser ~parser, &ref %Function ~fn) 
 	&ret true
 }
 
+; An annotated pointer or applied named result can precede a second group.
+define internal i1 @function.grouped_result(%Str %word) {
+	&ret or i1 &(@str.equal(%word, &s"ptr")), &(icmp eq i8 %word/data[0], '%')
+}
+
 ; These base tokens own a grouped suffix without requiring a native call.
 define private i1 @function.grouped(%Str %word) {
-	; A named application can be confirmed only after forward lookup.
-	&if icmp eq i8 %word/data[0], '%' { &ret true }
-	&ret or i1 &(@str.equal(%word, &s"ptr")), &(@type.marker(%word))
+	&ret or i1 &(@function.grouped_result(%word)), &(@type.marker(%word))
 }
 
 ; Read the result from the right so native modifiers cannot displace it.
@@ -174,6 +177,12 @@ define private i1 @function.result(&ref %Type.Parser ~parser, &ref %Function ~fn
 		~range/start = ~parts/previous/start
 		; A native address space belongs to the entire pointer spelling.
 		&if @str.equal(%prev, &s"addrspace") { ~range/start = ~parts/earlier/start }
+		; Keep both groups for a bare function result so its layout is checked.
+		&if and i1 &(icmp ugt i64 ~parts/len, 2), &(icmp eq i8 %prev/data[0], '(') {
+			%constructor = @lexical.local(@span.bytes(~parser/sources[], ~parts/earlier))
+			; Other native prefixes still belong to the declaration.
+			&if @function.grouped_result(%constructor) { ~range/start = ~parts/earlier/start }
+		}
 		; A named constructor can be confirmed only after forward lookup.
 		&if !@function.grouped(%prev) { ~fn/eligible = false }
 	}
@@ -365,6 +374,16 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 		&if icmp eq i8 %next/data[0], '(' {
 			~range/end = ~parts/first[~index]/end
 			~index = add i64 ~index, 1
+			; A second parameter group belongs to the function type, not an
+			; attribute. Preserve any subsequent native suffix for its parser.
+			&if and i1 &(icmp ult i64 ~index, ~parts/len), &(@function.grouped_result(@lexical.local(%base))) {
+				%group = @span.bytes(~parser/sources[], ~parts/first[~index])
+				; Names and attributes still begin after the first group.
+				&if icmp eq i8 %group/data[0], '(' {
+					~range/end = ~parts/first[~index]/end
+					~index = add i64 ~index, 1
+				}
+			}
 			; Other grouped native types stay available for raw calls.
 			&if !@function.grouped(%base) { ~fn/eligible = false }
 		} &elif @str.equal(%next, &s"addrspace") {
@@ -508,6 +527,55 @@ define private i1 @function.arguments(&ref %Type.Parser ~parser, &ref %Function 
 		&try @function.parameter(~parser, ~fn, ~fn/signature/args[~i], ~span)
 		~i = add i64 ~i, 1
 	}
+	&ret true
+}
+
+; Parse an unnamed function type through the same bounded argument scanner
+; as a declaration. Temporary header state never owns the final parameters.
+define internal i1 @function.type(&ref %Type.Parser ~parser, &ref %Type.Parts ~parts, &ref %Type ~out) {
+	~fn: %Function = zeroinitializer
+	~fn/eligible = true
+	~fn/signature/parameters = ~parts/last
+	~result: %Span = ~parts/span
+	~result/end = ~parts/previous/end
+	; The result can itself carry a pointer annotation.
+	&try @type.parse(~parser, ~result, ~fn/signature/result)
+	~fn/signature/return_span = ~result
+	~scan: %Scanner = @scanner.init(~parser/sources[], ~parser/diagnostics[], @type.interior(~parts/last))
+	%managed = ~parser/managed
+	%ok = @function.arguments(~parser, ~fn, ~scan)
+	~parser/managed = %managed
+	@scanner.destroy(~scan)
+	; Keep ordinary parameter diagnostics such as a misplaced ellipsis.
+	&try %ok
+	~i: i64 = 0
+	; A function type introduces no parameter bindings or ownership plan.
+	&while icmp ult i64 ~i, ~fn/signature/count {
+		&ref ~arg: %Parameter = ~fn/signature/args[~i]
+		; A complete bare signature has no parameter layout. A longer native
+		; operand can still add syntax such as a legacy pointer suffix.
+		&if icmp eq i64 ~arg/typ/span/end, ~arg/span/end {
+			; Catch direct nested signatures before native group fallback.
+			&try @type.object(~parser/diagnostics[], ~arg/typ, ~arg/typ/span)
+		}
+		; Leave extended native operands outside structural comparison.
+		&if icmp ne i64 ~arg/name/len, 0 { &ret true }
+		; Ownership requires a declaration with an explicit transfer contract.
+		&if @parameter.transfers(~arg/mode) {
+			&ret @diagnostics.error(~parser/diagnostics[], ~arg/span, &s"invalid_callback_parameter", &s"unsupported ownership in function type", &s"use a value, &const or &ref parameter")
+		}
+		~i = add i64 ~i, 1
+	}
+	; Unmodeled attributes and address spaces retain the native spelling.
+	&if !~fn/eligible { &ret true }
+	~fn/signature/plain_signature = true
+	~fn/signature/ordinary_abi = xor i1 ~fn/signature/variadic, true
+	~out/signature = @arena.alloc(~parser/arena[], 1, &sizeof(%Signature))
+	; Store the result inline in its stable signature before resolution.
+	&try icmp ne ptr ~out/signature, null
+	~out/signature[] = ~fn/signature
+	~out/kind = &Type::Function
+	~out/llvm = zeroinitializer
 	&ret true
 }
 

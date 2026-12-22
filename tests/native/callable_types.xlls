@@ -1,0 +1,39 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; The function has no layout. Its pointer can be stored in an ordinary record.
+%Compare = &alias i32 (ptr, ptr)
+%Comparator = &alias ptr(%Compare)
+%Hooks = &type { compare: %Comparator, flush: ptr(void ()) }
+
+; Preserve the outer tail, nested access modes and the annotated pointer result.
+%Visit = &alias ptr(ptr(i8) (
+	ptr(i32 (&const %Item, &ref ptr(&const i32))),
+	...
+))
+%Item = &type { key: i32 }
+
+; Only the enclosing pointer supplies a value for this annotated result.
+declare void @factory(ptr(ptr(i8) (i32)))
+
+; The unsupported address space keeps the nested native spelling.
+declare void @native(ptr(i32 (ptr addrspace(1))))
+
+; These two contracts agree after resolving the alias and ignoring trivia.
+declare i32 @invoke(%Comparator)
+define i32 @invoke(ptr(i32(ptr,ptr)) %callback) {
+	; Native indirect calls retain their explicit function type.
+	%result = call i32 (ptr, ptr) %callback(ptr null, ptr null)
+	&ret %result
+}
+
+; The raw caller below supplies a concrete address without shorthand.
+define internal i32 @compare(ptr %left, ptr %right) {
+	&ret 42
+}
+
+; Execute the indirect call through its erased LLVM pointer.
+define i32 @main() {
+	%result = call i32 @invoke(ptr @compare)
+	&ret %result
+}

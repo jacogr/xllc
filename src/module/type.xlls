@@ -10,6 +10,7 @@
 &include "../source/source.xlls"
 &include "../source/span.xlls"
 &include "lexical.xlls"
+&include "signatures.xlls"
 &import <string.h> { @memcpy }
 
 ; Each binder lives at a stable address in its declaration's ordered array.
@@ -45,10 +46,10 @@ define internal i1 @generic.owns(ptr(%Generics) ~scope, &ref %Generic ~variable)
 
 ; Roots stay inline. Children occupy their final arena slots in source order.
 ; A zero-length llvm slice means pending or not a standalone value type.
-&enum Type { Unknown, Native, Pointer, Array, Named, Aggregate, Packed, Vector, Variable, Substitution }
+&enum Type { Unknown, Native, Pointer, Array, Named, Aggregate, Packed, Vector, Variable, Substitution, Function }
 %Type = &type {
 	provider: %Span,
-	kind: i32, readonly: i1, has_variables: i1, partial: i1, variable: ptr(%Generic), scalable: i1, span: %Span, llvm: %Str, identity: ptr(%TypeDef), canonical: ptr(%Type),
+	kind: i32, readonly: i1, has_variables: i1, partial: i1, scalable: i1, variable: ptr(%Generic), signature: ptr(%Signature), span: %Span, llvm: %Str, identity: ptr(%TypeDef), canonical: ptr(%Type),
 	children: ptr(%Type), len: i64, sequence: ptr(%TypeSequence)
 }
 
@@ -273,8 +274,18 @@ define private i1 @type.child(&ref %Type.Parser ~parser, &ref %Type ~out, %Span 
 	&ret true
 }
 
+; Function signatures describe code. Only pointers to them have a layout.
+define internal i1 @type.object(&ref %Diagnostics ~items, &ref %Type ~typ, %Span %site) {
+	&ref ~actual: %Type = @type.canonical(~typ)
+	; All other types keep their own layout and access checks.
+	&if icmp ne i32 ~actual/kind, &Type::Function { &ret true }
+	&ret @diagnostics.error(~items, %site, &s"unsized_type", &s"function type has no object layout", &s"store or pass a pointer to the function type")
+}
+
 ; A fixed container cannot embed a dynamically sized element by value.
 define internal i1 @type.fixed_member(&ref %Type.Parser ~parser, &ref %Type ~typ) {
+	; A function alias cannot supply an inline field or element.
+	&try @type.object(~parser/diagnostics[], ~typ, ~typ/span)
 	; Pointer annotations may still mention variables behind the pointer.
 	&if @type.runtime_sized(~typ) {
 		&ret @diagnostics.error(~parser/diagnostics[], ~typ/span, &s"dynamic_member", &s"member requires a fixed layout", &s"use ptr(T) to store a pointer to a variable-sized object")
@@ -497,6 +508,24 @@ define internal i1 @type.parse(&ref %Type.Parser ~parser, %Span %range, &ref %Ty
 		~out/has_variables = ~out/canonical[]/has_variables
 		&ret true
 	}
+	; A complete scalar or aggregate result followed by a parameter list
+	; is a function type. Single ptr and named groups keep their own grammar.
+	&if or i1 &(icmp eq i64 ~parts/len, 2), &(icmp eq i64 ~parts/len, 3) {
+		%tail = @span.bytes(~parser/sources[], ~parts/last)
+		; Native suffixes without a parameter group remain opaque.
+		&if icmp eq i8 %tail/data[0], '(' {
+			%aggregate = icmp ne i64 &(@str.find_byte(&s"[{<", %first/data[0])), -1
+			%bound = icmp ne ptr &(@generic.find(~parser/generics, %first)), null
+			%plain = or i1 %bound, &(or i1 %aggregate, &(@type.scalar(%first)))
+			%annotated = @function.grouped_result(%first)
+			%second = @span.bytes(~parser/sources[], ~parts/first[1])
+			%grouped = and i1 %annotated, &(icmp eq i8 %second/data[0], '(')
+			; A second group can follow an annotated pointer or applied result.
+			&if select i1 &(icmp eq i64 ~parts/len, 2), i1 %plain, i1 %grouped {
+				&ret @function.type(~parser, ~parts, ~out)
+			}
+		}
+	}
 	; A plain opaque pointer is known even without a pointee annotation.
 	&if @str.equal(%first, &s"ptr") {
 		; Address spaces and unrelated native suffixes are not annotations.
@@ -645,6 +674,10 @@ define internal void @type.capture(&ref %TypeArgument ~arg, &ref %Type ~actual, 
 ; Compare matching non-variable constructors before visiting their children.
 ; Role overlap and ordinary interface checks must agree on count normalization.
 define internal i1 @type.shape(&ref %Type ~left, &ref %Type ~right) {
+	; A callback's source contract survives pointer erasure and trivia.
+	&if icmp eq i32 ~left/kind, &Type::Function {
+		&ret @signature.equal(~left/signature[], ~right/signature[])
+	}
 	; Compare constructor identity and arguments without descending into fields.
 	&if icmp eq i32 ~left/kind, &Type::Named {
 		; Distinct headers never agree even if their LLVM layouts coincide.
@@ -739,6 +772,9 @@ define internal i1 @type.runtime_sized(&ref %Type ~typ) {
 
 ; A pointer has a direct representation even when its pointee is dynamic.
 define internal i1 @type.direct(&ref %Type ~typ) {
+	&ref ~root: %Type = @type.canonical(~typ)
+	; Function types themselves have no value representation.
+	&if icmp eq i32 ~root/kind, &Type::Function { &ret false }
 	; Unknown operands provide no standalone type.
 	&if !@type.known(~typ) { &ret false }
 	; Void supplies no value for an LLVM operand.
@@ -891,6 +927,10 @@ define internal i1 @type.describe(&ref %Buffer ~out, &ref %Sources ~files, &ref 
 	}
 	; An unresolved sibling has no source spelling to slice.
 	&if icmp eq i32 ~typ/kind, &Type::Unknown { &ret @buffer.append(~out, &s"?") }
+	; Render canonical nested type spellings independently of source trivia.
+	&if icmp eq i32 ~typ/kind, &Type::Function {
+		&ret @signature.describe(~out, ~files, ~typ/signature[], %canonical)
+	}
 	; An opaque input has no child from which to reconstruct its qualifier.
 	&if and i1 ~typ/readonly, &(icmp eq i64 ~typ/len, 0) { &ret @buffer.append(~out, &s"ptr(&const)") }
 	; Synthesized address types may have only a use span of their own.

@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Callable signatures and function pointers
 
-This is a plan for [typed callbacks](https://github.com/jacogr/xllc/issues/498). The [language reference](language.md) describes the current compiler. The examples below use the proposed spelling. A successful build of a callback today proves very little about its type. The compiler can erase the annotation while treating the function type inside it as native text.
+This is a plan for [typed callbacks](https://github.com/jacogr/xllc/issues/498). The [language reference](language.md) describes the current compiler. The compiler now recognizes [structural function types](language.md#function-types). A successful build still gives no guarantee that a supplied address matches the declared signature. The generic and invocation examples below describe proposed behavior.
 
 ## Decision record
 
@@ -17,6 +17,7 @@ This is a plan for [typed callbacks](https://github.com/jacogr/xllc/issues/498).
 | Proposed for review | Directional callback checking, explicit erased C boundaries, indirect shorthand and the library pilot below. |
 | FP1 | [Embed the signature](#fp1-measurement) in stable function and method records. Allocate independent parameter storage for substitutions. |
 | FP2 | [Compare and specialize signatures](#fp2-signature-operations) independently of direct and bound targets. |
+| FP3 | [Inspect structural function types](tooling.md#symbol-inspection) in aliases and nested pointer annotations. Keep bare functions unsized. |
 | Open before FP4 | Specify which pointer contracts guarantee valid storage for a borrowed implementation. Matching LLVM pointer types alone provides no such guarantee. |
 
 ## Y9 read-only access
@@ -44,7 +45,7 @@ Keep Python's constant collection intact. [Bootstrap read-only support](https://
 
 FP1 embeds `%Signature` in the arena-allocated `%Function` and the fixed `%Method` array. The contract contains the result and its span, outcome, ownership, parameter group and count, variadic flag, generic scope and supported ABI facts. Declaration identity, linkage, body, generated names, prologue and implementation metadata stay with their owners. A method carries its own declaration index, slot and builtin marker. Dispatch context stays outside the contract.
 
-Allocate `%Parameter` arrays in their final arena before binding expectations. A direct expectation may address the inline type. A borrowed expectation can point back through its children. Copies that share an immutable array also share its lifetime. When specializing a method, populate each worker-owned parameter first and then rebuild its expectation with `@parameter.expect`. Preserve canonical aliases and binder identities. Worker storage must never escape into a permanent signature. A future callback type can refer to a signature indirectly to break the recursive dependency with `%Type`.
+Allocate `%Parameter` arrays in their final arena before binding expectations. A direct expectation may address the inline type. A borrowed expectation can point back through its children. Copies that share an immutable array also share its lifetime. When specializing a method, populate each worker-owned parameter first and then rebuild its expectation with `@parameter.expect`. Preserve canonical aliases and binder identities. Worker storage must never escape into a permanent signature. A function type holds a pointer to its signature to break the recursive dependency with `%Type`.
 
 ### FP1 measurement
 

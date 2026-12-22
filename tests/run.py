@@ -4600,6 +4600,77 @@ def inspect_generics(path):
 			sys.exit(f"unexpected generic diagnostic for {source!r}: {error}")
 
 
+def native_callable_types():
+	"""Check structural signatures, native fallback and unsized function aliases."""
+	driver = build / "xllc"
+	path = Path("tests/native/callable_types.xlls")
+	data = path.read_bytes()
+	rows = {row["name"]: row for row in inspect_json(path)["declarations"]}
+	visit = rows["%Visit"]["target"]["element"]
+	callback, = visit["parameters"]
+	nested = callback["type"]["element"]
+	reader, writer = nested["parameters"]
+	if (visit["kind"] != "function" or not visit["variadic"] or visit["return"]["element"]["spelling"] != "i8"
+			or nested["variadic"] or nested["return"]["spelling"] != "i32" or reader["mode"] != "&const"
+			or reader["abi"] != "ptr" or reader["type"]["name"] != "%Item" or writer["mode"] != "&ref"
+			or not writer["type"]["readonly"] or selected(data, writer) != "&ref ptr(&const i32)" or "name" in writer):
+		# The pointer, function and each anonymous argument own distinct ranges.
+		sys.exit(f"native_callable_types: incorrect nested callback: {visit}")
+	flush = rows["%Hooks"]["fields"][1]["type"]["element"]
+	if flush["parameters"] or flush["return"]["spelling"] != "void":
+		# An empty list has no implicit void parameter.
+		sys.exit(f"native_callable_types: wrong nullary signature: {flush}")
+	factory = rows["@factory"]["parameters"][0]["type"]["element"]
+	if factory["return"]["element"]["spelling"] != "i8" or factory["parameters"][0]["type"]["spelling"] != "i32":
+		# The result annotation and the argument group belong to one signature.
+		sys.exit(f"native_callable_types: lost pointer result: {factory}")
+	raw = rows["@native"]["parameters"][0]["type"]["element"]
+	if raw["kind"] != "native" or selected(data, raw) != "i32 (ptr addrspace(1))":
+		# Unsupported native conventions must not acquire an ordinary signature.
+		sys.exit(f"native_callable_types: lost native syntax: {raw}")
+	text = subprocess.check_output([driver, "inspect", path, "--symbol", "%Comparator"], timeout=15)
+	if b"canonical ptr(i32 (ptr, ptr))" not in text:
+		# The alias resolves through a bare function type.
+		sys.exit(f"native_callable_types: missing canonical callback: {text!r}")
+	ir = subprocess.check_output([driver, "expand", path], timeout=15)
+	if b"call i32 (ptr, ptr) %callback(ptr null, ptr null)" not in ir:
+		# The signature annotation erases while native call syntax survives.
+		sys.exit("native_callable_types: changed raw indirect call")
+	program = build / "callable-types.bc"
+	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True, timeout=15)
+	if subprocess.run([llvm / "lli", program], timeout=15).returncode != 42:
+		# Exercise the declaration and definition with equivalent spellings.
+		sys.exit("native_callable_types: unexpected indirect result")
+
+	source = build / "callable-type-error.xlls"
+	header = "%Fn = &alias i32 (&const ptr(i8), ...)\ndeclare void @apply(ptr(%Fn))\n"
+	for change in ("i64 (&const ptr(i8), ...)", "i32 (&ref ptr(i8), ...)", "i32 (&const ptr(i32), ...)", "i32 (&const ptr(i8))"):
+		# Change exactly one source fact while preserving the erased outer pointer.
+		source.write_text(header + f"declare void @apply(ptr({change}))\n")
+		error, = inspect_json(source, 1)["diagnostics"]
+		if error["code"] != "conflicting_function_signatures":
+			# The disagreement must be diagnosed before assembly.
+			sys.exit(f"native_callable_types: accepted {change}: {error}")
+	for signature in ("i32 (&const T)", "T (i8)", "ptr(T) (i8)"):
+		# A dependent result and a dependent argument both need substitution.
+		source.write_text(f"&generic T\n%Dependent = &alias ptr({signature})\ndeclare void @apply(%Dependent(i32))\n")
+		error, = inspect_json(source, 1)["diagnostics"]
+		if error["code"] != "generic_callback":
+			# Do not lose a binder while erasing its enclosing pointer.
+			sys.exit(f"native_callable_types: incorrect dependent callback diagnostic: {error}")
+	for use in ("%Bad = &type { stored: %Fn }", "declare void @bad(%Fn)", "declare void @bad(ptr(void (i32 (i64))))",
+			"declare void @bad(ptr(i8) (i32))", "declare void @bad(ptr(void (ptr(i8) (i32))))",
+			"declare ptr(i8) (i32) @bad()", "define i64 @bad() { &ret &sizeof(%Fn) }",
+			"define i32 @bad(ptr(%Fn) %p) { &ret %p[] }"):
+		# Aliasing a function cannot create a size, stride or value representation.
+		source.write_text(header + use + "\n")
+		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+		error, = report(result, 1)["diagnostics"]
+		if error["code"] != "unsized_type":
+			# An LLVM failure cannot establish source-level rejection.
+			sys.exit(f"native_callable_types: wrong layout diagnostic for {use}: {error}")
+
+
 def native_inspect_json():
 	"""Check source navigation, nested descriptors and independent diagnostics."""
 	inspect_generics(build / "generics.xlls")
@@ -11337,7 +11408,7 @@ def main():
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
 			constants, constants_errors, native_cli, native_c_bindings, native_inspect_bindings, native_embedded_bindings, native_installed_bindings, native_package, native_catalogue, native_imports, native_opaque_types, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_standalone, native_check, native_depfile, bootstrap_embed, native_slice_inventory, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
 			native_fmt, native_json, native_diagnostic, native_scanner, native_bitrows, native_index, native_edges, native_include, native_module,
-			native_types, native_functions, native_candidates, native_visibility, native_managed_visibility, native_managed_access, native_operand_access, native_selective, native_mixed, native_mixed_headers, native_external_views, native_physical, native_resolve, native_inspect, native_inspect_usage, native_inspect_symbol, native_inspect_refs, native_inspect_type_refs, native_inspect_literal_refs, native_inspect_json, native_expand,
+			native_types, native_functions, native_candidates, native_visibility, native_managed_visibility, native_managed_access, native_operand_access, native_selective, native_mixed, native_mixed_headers, native_external_views, native_physical, native_resolve, native_inspect, native_inspect_usage, native_inspect_symbol, native_inspect_refs, native_inspect_type_refs, native_inspect_literal_refs, native_callable_types, native_inspect_json, native_expand,
 			native_expand_module, native_record_order, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_defer, native_conditional_defer, native_owned_bindings, native_owner_contracts, native_owner_moves, native_owner_parameters, native_owner_slots, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_witness_access, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
 			binding_inventory, native_header_inventory, native_development, native_bootstrap, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.

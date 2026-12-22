@@ -128,3 +128,36 @@ define internal i1 @signature.implements(&ref %Signature ~required, &ref %Signat
 	&try ~target/ordinary_abi
 	&ret @signature.compare(~required, ~target, ~scope, ~owner, &SignatureCheck::Trait)
 }
+
+; Reconstruct a function type from source modes and canonical child shapes.
+define internal i1 @signature.describe(&ref %Buffer ~out, &ref %Sources ~files, &ref %Signature ~signature, i1 %canonical) {
+	; Results appear before the ordered parameter group.
+	&try @type.describe(~out, ~files, ~signature/result, %canonical)
+	; Separate an annotated return pointer from the next group.
+	&try @buffer.append(~out, &s" (")
+	~i: i64 = 0
+	; Every fixed argument has a type even when its binding is anonymous.
+	&while icmp ult i64 ~i, ~signature/count {
+		&ref ~arg: %Parameter = ~signature/args[~i]
+		; Keep separators outside nested type syntax.
+		&if icmp ne i64 ~i, 0 { &try @buffer.append(~out, &s", ") }
+		; Only borrowed positions need an explicit access marker.
+		&if icmp eq i32 ~arg/passing, &Passing::Reference {
+			; Preserve the authored permission independently of the object type.
+			&try @buffer.append(~out, @parameter.mode(~arg/mode))
+			; Separate the directive from the object.
+			&try @buffer.append_byte(~out, ' ')
+		}
+		; Nested callback pointers recurse through their own signatures.
+		&try @type.describe(~out, ~files, ~arg/typ, %canonical)
+		~i = add i64 ~i, 1
+	}
+	; The ellipsis is outside the fixed argument array.
+	&if ~signature/variadic {
+		; A purely variadic type has no leading comma.
+		&if icmp ne i64 ~i, 0 { &try @buffer.append(~out, &s", ") }
+		; Preserve the tail even when there are no fixed arguments.
+		&try @buffer.append(~out, &s"...")
+	}
+	&ret @buffer.append_byte(~out, ')')
+}

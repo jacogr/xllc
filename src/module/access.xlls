@@ -49,6 +49,8 @@ define internal ptr(%Type) @access.opaque(&ref %Module ~module, &ref %Type ~writ
 
 ; Report the operation and the provider of the opaque spelling independently.
 define internal i1 @access.layout(&ref %Module ~module, &ref %Diagnostics ~items, &ref %Type ~written, %Span %site) {
+	; No allocation, index or dereference may assign a stride to code.
+	&try @type.object(~items, ~written, %site)
 	%opaque = @access.opaque(~module, ~written)
 	; Sized objects and ordinary LLVM types keep their existing validation paths.
 	&if icmp eq ptr %opaque, null { &ret true }

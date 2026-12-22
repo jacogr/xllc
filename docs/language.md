@@ -249,6 +249,7 @@ Field selections substitute arguments in declaration order. On a bare receiver, 
 | `ptr` | `ptr` | Use context for a final unknown element or write explicit LLVM |
 | `ptr(&const)` | `ptr` | Opaque read-only address |
 | `ptr(&const T)` | `ptr` | Read a `T` through this pointer, including by indexing |
+| `ptr(i32 (ptr, ptr))` | `ptr` | Function pointer with no element stride |
 | `ptr(T)` | `ptr` | Use the pointer value as the base, advancing by elements of lowered `T` |
 | `[N x T]` | `[N x lowered(T)]` | GEP through the array object with leading zero and element index |
 | `%T` | `%T` | Named fields if declared with `&type` |
@@ -285,6 +286,22 @@ A typed aggregate SSA value supports field reads. Given `%Token = &type { span: 
 At a managed operand boundary a parenthesized type and name or path can take a field or index suffix. For example, `(%Cell %opaque[~i])/n` selects the field in storage without loading a complete record. Write through it with `(ptr(%Cell) %opaque)[~i]/n = 42`. A pointer slot supplies its value once before the next index runs. A grouped SSA aggregate such as `(%Cell %result)/n` still uses extraction. The group requires an explicit type and a suffix. Calls and instructions cannot serve as grouped roots.
 
 A field of an SSA aggregate has no storage address. Reject `&addr(%token/span)` and assignment to `%token/span/start`. An extracted pointer can select storage with `[]` or an index, preserving its access permissions. For instance, `%view/data[~i]/start` extracts the pointer, evaluates the index once and then selects a field in the pointed-to record. Indexing a fixed array held directly in SSA is outside this path syntax.
+
+### Function types
+
+A function type consists of a result followed by a parenthesized list of unnamed parameters. A function pointer stores an address. The function itself has no object layout, so a bare function type cannot be a field, a value parameter, an array element or the operand of `&sizeof`. Indexing or dereferencing a pointer to a function as data also fails with `unsized_type`.
+
+```llvm
+%Compare = &alias i32 (ptr, ptr)
+%Comparator = &alias ptr(%Compare)
+%Hooks = &type { compare: %Comparator, flush: ptr(void ()) }
+```
+
+Repeated declarations compare the result, the ordered parameter types and passing modes, and the variadic tail. For instance `ptr(i32(ptr,ptr))` agrees with `%Comparator`. Preserve `&const` and `&ref` on unnamed parameters, including nested annotations. A final `...` denotes a variadic tail. Use `()` for zero arguments.
+
+Scalar and aggregate results can precede a parameter group directly. An annotated pointer result takes a second group, as in `ptr(i8) (i32)`. A single `ptr(T)` still describes a pointer to `T`, and `%Box(T)` retains its existing application rules. Dependent function types currently report `generic_callback`. Use a concrete signature.
+
+Use an explicit LLVM call for an indirect operand, as in [the runnable fixture](../tests/native/callable_types.xlls). Function address validation and indirect shorthand remain [planned work](callable-plan.md). Unsupported native calling conventions and address spaces retain native syntax.
 
 ### Annotation propagation and compatibility
 
