@@ -10679,6 +10679,22 @@ def binding_inventory():
 			# Direct regeneration must also preserve every unchanged file.
 			sys.exit("binding_inventory: unchanged inputs touched outputs")
 
+		for old, new in (("stdio.xlls", "Stdio.xlls"), ("sys", "Sys")):
+			# Case-insensitive lookups can hide missing or incorrectly cased directory entries.
+			(sources / old).rename(sources / new)
+			generate()
+			expected = {file.relative_to(root) for file in sources.rglob("*.xlls")}
+			actual = {file.relative_to(output) for file in (output / "bindings").rglob("*.xlls")}
+			if actual != expected:
+				# Check exact spellings immediately, before any second pass can repair the tree.
+				sys.exit(f"binding_inventory: case-only rename lost {actual ^ expected}")
+			for _ in range(2):
+				# Queries must stay clean after just one generation.
+				subprocess.run([*tool, "--check"], cwd=root, env=env, check=True)
+			(sources / new).rename(sources / old)
+			generate()
+			generate("-q")
+
 		extra = sources / "sys/quoted.xlls"
 		payload = b'declare  void @"a;  \\22{;}"()\n@"multi  \n  line" = constant [2 x i8] c";}"\n'
 		extra.write_bytes(b'\t; comment\r\n\n  ' + payload.replace(b'()\n', b'()  ; trailing\r\n\t') +
