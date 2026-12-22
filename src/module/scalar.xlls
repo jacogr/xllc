@@ -221,7 +221,7 @@ define private i1 @value.emit(&ref %FunctionEmitter ~work, &ref %Type.Parser ~pa
 		&ret true
 	}
 	; Explicit addresses use the same path and permissions as a prefix borrow.
-	&if @str.equal(%word, &s"&addr") { &ret @storage.read(&~work, %expr, true, %dest, &~out) }
+	&if @str.equal(%word, &s"&addr") { &ret @storage.read(&~work, %expr, true, %dest, &~out, %expected) }
 	%address = @str.equal(%word, &s"&")
 	%indexed = and i1 &(icmp eq i8 %word/data[0], '%'), &(icmp ugt i64 ~parts/len, 1)
 	; The final path step can take the requested destination directly.
@@ -259,7 +259,7 @@ define private i1 @value.emit(&ref %FunctionEmitter ~work, &ref %Type.Parser ~pa
 			&if icmp eq i64 &(@str.find_byte(&s"~%", %next/data[0])), -1 { &ret @emit.unsupported(~parser/diagnostics, %expr) }
 		}
 		; A snapshot consumes its storage exactly once.
-		&try @storage.read(&~work, %expr, %address, %dest, &~out)
+		&try @storage.read(&~work, %expr, %address, %dest, &~out, %expected)
 	} &elif @str.equal(%word, &s"&embed") {
 		; A direct assignment or call argument must consume exactly one request.
 		~request: %Span = ~parts/first[0]
@@ -380,7 +380,7 @@ define internal i1 @erased.source(&ref %FunctionEmitter ~work, %Span %rhs, ptr(%
 		; Plain storage still supplies its original address.
 		&if !@receiver.syntax(&~work, &~parts) {
 			; The erased path must not duplicate a live owned slot.
-			&try @storage.resolve(&~work, %rhs, zeroinitializer, &~source, true)
+			&try @storage.resolve(&~work, %rhs, &~source, %expected, null)
 			&ret @owner.copy(&~work, ~source/address, %rhs)
 		}
 	}
@@ -420,6 +420,28 @@ define private i1 @scalar.type(&ref %FunctionEmitter ~work, &ref %Statement ~stm
 	&ret @annotation.type(&~work, ~range, ~stmt/reference, &~typ)
 }
 
+; A final opaque selection can take its object layout from a reference.
+; Keep known pointer-valued paths on the existing address-value convention.
+define internal i1 @value.reference(&ref %FunctionEmitter ~work, %Span %site, ptr(%Type) %expected, &ref %Value ~out) {
+	%text = @span.bytes(~work/inputs/sources, %site)
+	; Only an independently known reference can complete a missing element.
+	&if and i1 &(icmp ne ptr %expected, null), &(icmp ne i64 %text/len, 0) {
+		%root = icmp ne i64 &(@str.find_byte(&s"~%", %text/data[0])), -1
+		; An index or dereference must end the entire path.
+		&if and i1 %root, &(icmp eq i8 %text/data[&(sub i64 %text/len, 1)], ']') {
+			~actual: ptr(%Type)
+			; Discover only the final type without executing an index.
+			&try @path.inspect(&~work, %site, false, false, &~actual)
+			; Take the address directly instead of loading a pointer from this object.
+			&if icmp eq ptr ~actual, null {
+				~out = zeroinitializer
+				&ret @storage.read(&~work, %site, true, zeroinitializer, &~out, %expected)
+			}
+		}
+	}
+	&ret @value.constrained(&~work, %site, %expected, zeroinitializer, false, &~out)
+}
+
 ; Capture a local reference once, allowing deliberate pointee reinterpretation.
 define private i1 @scalar.reference(&ref %FunctionEmitter ~work, &ref %Statement ~stmt, %Str %name, &ref %Storage ~target) {
 	; An address is required even when the object has no initial contents.
@@ -435,7 +457,7 @@ define private i1 @scalar.reference(&ref %FunctionEmitter ~work, &ref %Statement
 		&try icmp ne ptr ~context, null
 	}
 	; Capture the address once, before the binding can be found by name.
-	&try @value.constrained(&~work, ~stmt/rhs, ~context, zeroinitializer, false, &~address)
+	&try @value.reference(&~work, ~stmt/rhs, ~context, &~address)
 	; Only a known typed pointer determines a single inferred object.
 	&if icmp eq ptr ~target/type, null {
 		; Untyped native results and opaque pointers cannot establish a pointee.
@@ -578,7 +600,7 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 			~work/acquisition = ~stmt/rhs
 		} &else {
 			; The destination root stays borrowed through index evaluation and the store.
-			&try @lifetime.capture(&~work, ~lhs, &~target)
+			&try @lifetime.capture(&~work, ~lhs, &~target, &~stmt/rhs)
 		}
 		; An external slot can receive an owned producer after successful evaluation.
 		&if ~stmt/initialize {

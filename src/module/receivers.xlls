@@ -105,7 +105,7 @@ define private i1 @receiver.split(&ref %FunctionEmitter ~work, &ref %Type.Parts 
 		~object: %Storage
 		~selected: %Value
 		; Discover selected fields without producing any instructions.
-		&try @path.resolve(&~work, ~path/span, zeroinitializer, &~object, false, false, &~selected)
+		&try @path.resolve(&~work, ~path/span, zeroinitializer, &~object, false, false, &~selected, zeroinitializer)
 		~storage = icmp eq ptr ~selected/type, null
 		~receiver/actual = ~object/type
 		~receiver/readonly = ~object/readonly

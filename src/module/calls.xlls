@@ -161,7 +161,9 @@ define private i1 @call.prepare(&ref %FunctionEmitter ~work, &ref %ResolvedCall 
 ; literal permissions intact even if the caller supplied a writable result type.
 define internal i1 @call.value(&ref %FunctionEmitter ~work, &ref %Parameter ~param, %Span %site, ptr(%Type) ~expected, &ref %Value ~value) {
 	%reference = icmp eq i32 ~param/passing, &Passing::Reference
-	%legacy = xor i1 &(or i1 %reference, ~param/expected[]/has_variables), true
+	; A reference may supply the object type of a final opaque selection.
+	&if %reference { &ret @value.reference(&~work, %site, ~expected, &~value) }
+	%legacy = xor i1 ~param/expected[]/has_variables, true
 	&ret @value.constrained(&~work, %site, ~expected, zeroinitializer, %legacy, &~value)
 }
 
@@ -228,7 +230,7 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 			; Borrow only a storage receiver selected for a reference formal.
 			&if and i1 %receiver, ~call/receiver/borrow {
 				; Resolve and evaluate each index once, before the next argument.
-				&try @storage.read(&~work, ~arg, true, zeroinitializer, &~value)
+				&try @storage.read(&~work, ~arg, true, zeroinitializer, &~value, ~expected)
 			} &else {
 				; Value receivers and existing pointers use ordinary materialization.
 				&try @call.value(&~work, &~param, ~arg, ~expected, &~value)

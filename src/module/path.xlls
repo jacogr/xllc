@@ -18,9 +18,14 @@
 &include "section.xlls"
 &include "substitution.xlls"
 &include "type.xlls"
+&include "typed.xlls"
 &include "origins.xlls"
 &include "diagnostics.xlls"
 &include "scalar.xlls"
+
+; Only the last selection may use an independent element type. A write
+; carries its unevaluated RHS so known paths keep ordinary assignment rules.
+%Path.Context = &type { element: ptr(%Type), write: ptr(%Span), discover: i1 }
 
 ; Inspect the next byte without consuming the surrounding instruction.
 define internal i8 @path.follow(&ref %Scanner ~scan, i1 %bounded) {
@@ -210,7 +215,7 @@ define private i1 @path.gep(&ref %FunctionEmitter ~work, &ref %Storage ~object, 
 
 ; The SSA root already holds a pointer. Subsequent objects, including selected
 ; pointer elements and reference parameters, are storage at a known address.
-define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object, i1 %ssa, %Span %group, %Str %dest, %Span %site, i1 %emit, i1 %query) {
+define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object, i1 %ssa, %Span %group, %Str %dest, %Span %site, i1 %emit, i1 %query, ptr(%Path.Context) %context) {
 	&ref ~typ: %Type = ~object/type
 	%pointer = icmp eq i32 ~typ/kind, &Type::Pointer
 	%array = icmp eq i32 ~typ/kind, &Type::Array
@@ -237,11 +242,31 @@ define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object,
 	; their enclosing storage permission, including in discovery-only walks.
 	&if %pointer { ~object/readonly = ~typ/readonly }
 	; Opaque pointers cannot determine the stride or the final load type.
-	&if icmp eq ptr ~typ/children, null {
-		&ret @diagnostics.error(~work/inputs/diagnostics, %group, &s"missing_element_annotation", &s"opaque pointer has no element annotation", &s"annotate the pointer as ptr(T) or use explicit LLVM")
+	~element: ptr(%Type) = ~typ/children
+	; An intermediate unknown pointer cannot provide a stride.
+	&if and i1 &(icmp eq ptr ~element, null), &(icmp ne ptr %context, null) {
+		~element = %context[]/element
+		; Only a written prefix supplies layout for a write, even for known SSA.
+		&if icmp ne ptr %context[]/write, null {
+			~parser: %Type.Parser = @type.init(~work/inputs/sources, ~work/inputs/diagnostics, &~work/arena)
+			~parts: %Type.Parts
+			~operand: %Span
+			; Discover syntax without executing a call or reading any storage.
+			&try @type.parts(&~parser, %context[]/write[], &~parts)
+			; The ordinary RHS pass still checks and evaluates the actual operand.
+			&try @typed.split(&~work, &~parts, &~element, &~operand)
+		}
+		; Generic inference can obtain evidence from another argument later.
+		&if %context[]/discover {
+			~object/type = null
+			&ret true
+		}
+	}
+	&if icmp eq ptr ~element, null {
+		&ret @diagnostics.error(~work/inputs/diagnostics, %group, &s"missing_element_annotation", &s"opaque pointer has no element annotation", &s"supply an element type, use an explicit RHS type for a write or annotate the pointer as ptr(T)")
 	}
 	; Both dereference and indexing require the selected element layout.
-	&try @access.layout(~work/inputs/module, ~work/inputs/diagnostics, ~typ/children, %group)
+	&try @access.layout(~work/inputs/module, ~work/inputs/diagnostics, ~element, %group)
 	; Ordinary discovery skips indices. An unevaluated query must still
 	; reject invalid names, non-integer indices and calls inside brackets.
 	&if !%emit {
@@ -250,9 +275,9 @@ define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object,
 			~width: %Str
 			~index: %Str
 			; The selected child has the same type as in the emitting walk.
-			&try @path.index(&~work, %group, %pointer, ~typ/children, &~width, &~index, true)
+			&try @path.index(&~work, %group, %pointer, ~element, &~width, &~index, true)
 		}
-		~object/type = ~typ/children
+		~object/type = ~element
 		&ret true
 	}
 	; Capture a stored pointer before evaluating any effects in the index.
@@ -265,8 +290,8 @@ define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object,
 	~width: %Str
 	~index: %Str
 	; All prerequisites for this index precede the next path step.
-	&try @path.index(&~work, %group, %pointer, ~typ/children, &~width, &~index, false)
-	~object/type = ~typ/children
+	&try @path.index(&~work, %group, %pointer, ~element, &~width, &~index, false)
+	~object/type = ~element
 	~base: %Str = ~object/type[]/llvm
 	; An erased object has only a byte address, even for an explicit dereference.
 	&if @type.runtime_sized(~object/type) { ~base = &s"i8" }
@@ -415,7 +440,7 @@ define private i1 @path.field(&ref %FunctionEmitter ~work, &ref %Storage ~object
 }
 
 ; Resolve a bounded path iteratively. Only nested index expressions recurse.
-define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %Str %dest, &ref %Storage ~object, i1 %emit, i1 %query, ptr(%Value) %direct, &ref %Buffer ~indices) {
+define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %Str %dest, &ref %Storage ~object, i1 %emit, i1 %query, ptr(%Value) %direct, &ref %Buffer ~indices, &ref %Path.Context ~context) {
 	~root: %Token
 	; The first significant token selects the source namespace.
 	&try @scanner.next(&~scan, &~root)
@@ -503,7 +528,7 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 		; A bracket consumes an SSA pointer or an addressable storage level.
 		&if icmp eq i8 ~scan/data[~group/start], '[' {
 			; The selected pointee is storage for all subsequent steps.
-			&try @path.step(&~work, &~object, ~ssa, ~group, ~target, ~site, %emit, %query)
+			&try @path.step(&~work, &~object, ~ssa, ~group, ~target, ~site, %emit, %query, &(select i1 %last, ptr &~context, ptr null))
 			~ssa = false
 			~ordinals = null
 			&continue
@@ -542,20 +567,23 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 }
 
 ; The caller owns an independent delimiter stack for each bounded path.
-define internal i1 @path.resolve(&ref %FunctionEmitter ~work, %Span %range, %Str %dest, &ref %Storage ~object, i1 %emit, i1 %query, ptr(%Value) %direct) {
+define internal i1 @path.resolve(&ref %FunctionEmitter ~work, %Span %range, %Str %dest, &ref %Storage ~object, i1 %emit, i1 %query, ptr(%Value) %direct, %Path.Context ~context) {
 	~scan: %Scanner = @scanner.init(~work/inputs/sources, ~work/inputs/diagnostics, %range)
 	~indices: %Buffer = zeroinitializer
 	; A null result requires storage. Otherwise a final SSA field supplies its type.
 	&if icmp ne ptr %direct, null { %direct[]/type = null }
-	%ok = @path.walk(&~work, &~scan, %dest, &~object, %emit, %query, %direct, &~indices)
+	%ok = @path.walk(&~work, &~scan, %dest, &~object, %emit, %query, %direct, &~indices, &~context)
 	@buffer.destroy(&~indices)
 	@scanner.destroy(&~scan)
 	&ret %ok
 }
 
 ; Evaluated operands may include effectful indices, skipped during inference.
-define internal i1 @storage.resolve(&ref %FunctionEmitter ~work, %Span %range, %Str %dest, &ref %Storage ~object, i1 %emit) {
-	&ret @path.resolve(&~work, %range, %dest, &~object, %emit, false, null)
+define internal i1 @storage.resolve(&ref %FunctionEmitter ~work, %Span %range, &ref %Storage ~object, ptr(%Type) %element, ptr(%Span) %write) {
+	~context: %Path.Context = zeroinitializer
+	~context/element = %element
+	~context/write = %write
+	&ret @path.resolve(&~work, %range, zeroinitializer, &~object, true, false, null, ~context)
 }
 
 ; Share discovery between unevaluated queries and call argument inference.
@@ -566,8 +594,12 @@ define internal i1 @path.inspect(&ref %FunctionEmitter ~work, %Span %site, i1 %a
 	; Address operands require a path that reaches storage.
 	&if %address { ~direct = null }
 	; Query indices are checked but never evaluated.
-	&try @path.resolve(&~work, %site, zeroinitializer, &~object, false, %query, ~direct)
+	~context: %Path.Context = zeroinitializer
+	~context/discover = xor i1 %query, true
+	&try @path.resolve(&~work, %site, zeroinitializer, &~object, false, %query, ~direct, ~context)
 	~out = ~object/type
+	; An unresolved address contributes no independent type evidence.
+	&if icmp eq ptr ~out, null { &ret true }
 	; Preserve the selected pointee permissions on an explicit borrow.
 	&if %address {
 		~out = @type.address(&~work/arena, ~object/type, %site, ~object/readonly)

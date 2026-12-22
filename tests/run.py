@@ -5922,10 +5922,57 @@ def check_address_paths(driver):
 		sys.exit(f"address lost read-only access: {result}")
 
 
+def check_opaque_elements(driver):
+	"""Check final element context, destination order and erased strides."""
+	path = Path("tests/native/opaque_elements.xlls")
+	ir = subprocess.check_output([driver, "expand", path], timeout=15)
+	for fragment in (b"call i64 @index()", b"call i32 @next()", b"mul i64 2, %xllc.size.0",
+			b"mul i64 1, %xllc.size.0", b"call void @llvm.memmove", b"store i32 42,"):
+		if ir.count(fragment) != 1:
+			# Both sides of the erased copy need their own element-based offset.
+			sys.exit(f"opaque element count for {fragment}: {ir!r}")
+	start = ir.index(b"call i64 @index()")
+	end = ir.index(b"call i32 @next()")
+	if b"getelementptr i32, ptr %p, i64 %" not in ir[start:end] or b"getelementptr ptr, ptr %p," in ir:
+		# Capture the destination first and never load a pointer to borrow a word.
+		sys.exit(f"opaque element evaluation order or stride: {ir!r}")
+	output = build / "opaque-elements.bc"
+	subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
+	if subprocess.run([llvm / "lli", output], timeout=15).returncode != 42:
+		# The result depends on the selected word, both borrows and the erased copy.
+		sys.exit("incorrect opaque element execution")
+	source = build / "opaque-element-cases.xlls"
+	header = """&generic T, U
+define void @test(ptr %p, ptr(i8) %bytes, ptr(&const) %ro, ptr(U) %src, i32 %n) {
+"""
+	for statement, code in (
+		("%p[] = 42", "missing_element_annotation"),
+		("%p[1] = %n", "missing_element_annotation"),
+		("%p[][0] = i32 42", "missing_element_annotation"),
+		("%a: i32 = %p[0][1]", "missing_element_annotation"),
+		("%p[] = i32 42\n %a = %p[]", "missing_element_annotation"),
+		("%p[] = i64 %n", "storage_type_mismatch"),
+		("%bytes[1] = i32 42", "storage_type_mismatch"),
+		("%a = i32 %bytes[1]", "storage_type_mismatch"),
+		("%ro[] = i32 42", "readonly_store"),
+		("%p[] = T %src[]", "incompatible_erased_copy"),
+		("%p[] = T 42", "erased_value"),
+		("%p[] = T zeroinitializer", "erased_value"),
+	):
+		# A prefix supplies only the missing final layout for this operation.
+		source.write_text(header + statement + "\n &ret\n}\n")
+		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+		error, = report(result, 1)["diagnostics"]
+		if error["code"] != code:
+			# Keep parser failures distinct from rejected storage operations.
+			sys.exit(f"{statement}: {error}")
+
+
 def native_expand_paths():
 	"""Check storage traversal, index widths and evaluation order through LLVM."""
 	driver = build / "xllc"
 	check_address_paths(driver)
+	check_opaque_elements(driver)
 	program = build / "paths.bc"
 	result = subprocess.run([driver, "expand", "tests/native/paths.xlls"], capture_output=True, timeout=15)
 	if result.returncode or result.stderr:
@@ -8776,7 +8823,7 @@ def native_generic_headers():
 		("declare void @bad(%Box(%Missing))", "unknown_named_type", "%Missing"),
 		("&generic U\n%Bad = &type { value: U }", "dynamic_member", "U"),
 		("&generic U\n%Bad = &type { value: [2 x U] }", "dynamic_member", "U"),
-		("define i32 @bad(&ref %Box ~b) { &ret ~b/data[] }", "missing_element_annotation", "[]"),
+		("define i32 @bad(&ref %Box ~b) { &ret ~b/data[][0] }", "missing_element_annotation", "[]"),
 		("declare void @sink(%Box(i8))\ndefine void @bad(%Box %x) {\n @sink(%x)\n ret void\n}",
 			"argument_type_mismatch", "%x"),
 		("declare void @sink(ptr(ptr(%Box)))\ndefine void @bad(ptr(ptr(%Box(i8))) %x) {\n @sink(%x)\n ret void\n}",
