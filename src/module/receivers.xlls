@@ -142,7 +142,7 @@ define internal %Span @receiver.provider(&ref %Type ~actual, &ref %Type ~owner) 
 
 ; Prefer a namespace producer, then an explicitly selected or included extension.
 define private i1 @receiver.operation(&ref %FunctionEmitter ~work, &ref %Type ~owner, &ref %ResolvedCall ~call) {
-	&ref ~module: %Module = ~work/inputs/module
+	&ref ~module: %Module = &addr(~work/inputs/module[])
 	%site = ~call/receiver/operation
 	~provider: %Span = @receiver.provider(~call/receiver/actual, &~owner)
 	~id: i64 = -1
@@ -249,7 +249,7 @@ define internal i1 @receiver.select(&ref %FunctionEmitter ~work, &ref %Type.Part
 	&if icmp eq i64 ~call/fn[]/count, 0 {
 		&ret @resolve.conflict(~work/inputs/diagnostics, ~receiver/operation, ~call/fn[]/parameters, &s"missing_receiver_parameter", &s"operation has no receiver parameter", &s"use a direct call or declare a matching first parameter")
 	}
-	&ref ~param: %Parameter = ~call/fn[]/args
+	&ref ~param: %Parameter = &addr(~call/fn[]/args[])
 	&ref ~formal: %Type = @type.canonical(&~param/typ)
 	%reference = icmp eq i32 ~param/passing, &Passing::Reference
 	%pointer = icmp eq i32 ~receiver/actual[]/kind, &Type::Pointer

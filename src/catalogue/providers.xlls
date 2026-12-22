@@ -53,9 +53,8 @@ define private i1 @providers.add(&ref %Context ~ctx, &ref %Module ~items, &ref %
 		&if @providers.same(&~first, &~source) { &ret true }
 		&ret @resolve.conflict(&~ctx/diagnostics, %site, ~first/name_span, &s"conflicting_import", &s"conflicting public interfaces", &s"use a single exact interface or distinct physical names")
 	}
-	&ref ~data: ptr = &~items/data
 	; Nothing in the canonical module borrows these movable projection rows.
-	&try @array.reserve(&~data, &~items/cap, %id, 1, &sizeof(%Decl))
+	&try @array.reserve(ptr(ptr) &addr(~items/data), &~items/cap, %id, 1, &sizeof(%Decl))
 	~items/data[%id] = ~source
 	~items/data[%id]/key = %key
 	~items/data[%id]/name_span = %site
@@ -138,7 +137,7 @@ define internal i1 @providers.freeze(&ref %Context ~ctx) {
 	~row: ptr(%Registration) = ~ctx/imports/first
 	; Build each canonical root once, in registration order.
 	&while icmp ne ptr ~row, null {
-		&ref ~cat: %Catalogue = ~row[]/provider
+		&ref ~cat: %Catalogue = &addr(~row[]/provider[])
 		~row = ~row[]/next
 		; Repeated aliases share the finalized table.
 		&if ~cat/indexed { &continue }

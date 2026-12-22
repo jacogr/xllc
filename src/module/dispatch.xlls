@@ -21,7 +21,7 @@ define internal i1 @dispatch.method(&ref %FunctionEmitter ~work, &ref %Type ~own
 	~context: %Str
 	; Search only constraints written on this variable.
 	&while icmp ne ptr ~bound, null {
-		&ref ~trait: %Trait = ~work/inputs/module[]/data[~bound[]/trait]/trait
+		&ref ~trait: %Trait = &addr(~work/inputs/module[]/data[~bound[]/trait]/trait[])
 		; An unrelated method named destroy cannot discharge ownership.
 		&if and i1 %destroy, &(xor i1 ~trait/destroy, true) {
 			~bound = ~bound[]/next
@@ -46,7 +46,7 @@ define internal i1 @dispatch.method(&ref %FunctionEmitter ~work, &ref %Type ~own
 	~call/fn = @arena.alloc(&~work/arena, 1, &sizeof(%Function))
 	; A worker cannot modify the shared trait signature.
 	&try icmp ne ptr ~call/fn, null
-	&ref ~fn: %Function = ~call/fn
+	&ref ~fn: %Function = &addr(~call/fn[])
 	~fn = ~selected[]/signature
 	~fn/context = ~context
 	~fn/args = @arena.alloc(&~work/arena, ~fn/count, &sizeof(%Parameter))
@@ -120,7 +120,7 @@ define private i1 @dispatch.prove(&ref %FunctionEmitter ~work, &ref %Impl ~impl,
 
 ; Validate the bound and materialize its witness only for a physical operand.
 define internal i1 @dispatch.table(&ref %FunctionEmitter ~work, &ref %Bound ~bound, &ref %Type ~owner, %Span %site, i1 %emit, &ref %Str ~name) {
-	&ref ~module: %Module = ~work/inputs/module
+	&ref ~module: %Module = &addr(~work/inputs/module[])
 	; Caller variables supply exactly the tables declared in their own ABI.
 	&if icmp eq i32 ~owner/kind, &Type::Variable {
 		~incoming: ptr(%Bound) = ~owner/variable[]/bounds
@@ -135,7 +135,7 @@ define internal i1 @dispatch.table(&ref %FunctionEmitter ~work, &ref %Bound ~bou
 			~incoming = ~incoming[]/next
 		}
 	} &else {
-		&ref ~trait: %Trait = ~module/data[~bound/trait]/trait
+		&ref ~trait: %Trait = &addr(~module/data[~bound/trait]/trait[])
 		~entry: ptr(%Impl)
 		; Match canonical applications with rigid caller variables.
 		&try @impl.find(&~module, &~trait, &~owner, null, false, &~entry)

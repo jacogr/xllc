@@ -91,7 +91,7 @@ define private i1 @target.qualified(&ref %Context ~ctx, %Str %word) {
 	~last: ptr(%Match) = null
 	; Resolve unused exports too, without activating their LLVM prototypes.
 	&while icmp ne ptr ~row, null {
-		&ref ~entry: %Registration = ~row
+		&ref ~entry: %Registration = &addr(~row[])
 		~row = ~row[]/next
 		; Namespace registrations never propagate across includes.
 		&if icmp ne i32 ~entry/site/file, 0 { &continue }

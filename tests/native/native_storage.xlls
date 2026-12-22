@@ -104,8 +104,25 @@ define private i1 @test.overflow(&ref %Buffer ~buf) {
 	&ret icmp eq i64 ~buf/cap, %cap
 }
 
+; Replacing the slot must leave a previously captured pointee in place.
+define private i1 @test.slot() {
+	~first: i32 = 1
+	~second: i32 = 2
+	~pointer: ptr(i32) = &addr(~first)
+	&ref ~pointee: i32 = &addr(~pointer[])
+	&ref ~slot: ptr = ptr(ptr) &addr(~pointer)
+	~slot = &addr(~second)
+	~pointee = 41
+	~pointer[] = 42
+	; The old address survives replacement of the pointer.
+	&try icmp eq i32 ~first, 41
+	&ret icmp eq i32 ~second, 42
+}
+
 ; Own both containers across all worker exits and check repeated destruction.
 define i32 @main() {
+	; Distinguish slot replacement from mutation through the old pointer.
+	&if !@test.slot() { &ret 4 }
 	~arena: %Arena = zeroinitializer
 	~buf: %Buffer = zeroinitializer
 	@arena.destroy(&~arena)

@@ -31,7 +31,7 @@ define private i1 @inspect.json.type(&ref %Json ~out, &ref %Sources ~files, &ref
 	; A named reference stops at the defining name, including its sigil.
 	&if icmp eq i32 ~typ/kind, &Type::Named {
 		~kind = &s"named"
-		&ref ~identity: %TypeDef = ~typ/identity
+		&ref ~identity: %TypeDef = &addr(~typ/identity[])
 		%name = ~module/data[~identity/decl]/name
 		; Use the declaration spelling even for alternate quoted references.
 		&try @json.field.string(&~out, &s"name", %name)
@@ -314,14 +314,14 @@ define private i1 @inspect.json.global(&ref %Json ~out, &ref %Global ~global) {
 
 ; Keep computed values as strings so large integers survive every consumer.
 define private i1 @inspect.json.literal(&ref %Json ~out, &ref %Symbols ~symbols, &ref %Decl ~item) {
-	&ref ~literal: %Literal = ~item/literal
+	&ref ~literal: %Literal = &addr(~item/literal[])
 	; A standalone literal has exactly one value.
 	&if icmp eq i32 ~item/kind, &Decl::Constant {
 		; Separate compile-time constants from global storage.
 		&try @json.field.string(&~out, &s"kind", &s"constant")
 		; Byte metadata describes the authored operand without serializing file contents.
 		&if icmp ne ptr ~literal/bytes, null {
-			&ref ~bytes: %ByteLiteral = ~literal/bytes
+			&ref ~bytes: %ByteLiteral = &addr(~literal/bytes[])
 			; The value range selects the complete RHS including any prefix.
 			&try @json.range(&~out, &s"value_range", ~bytes/site)
 			; Count decoded bytes before the backing terminator.

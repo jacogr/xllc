@@ -102,9 +102,8 @@ define internal i1 @region.target(&ref %FunctionEmitter ~work, %Span %site, i1 %
 		}
 		~i = add i64 ~i, 1
 	}
-	&ref ~slot_ptr: ptr = &~flow/targets
 	; Grow before taking any address in the new slot.
-	&try @array.reserve(&~slot_ptr, &~flow/cap, ~flow/len, 1, &sizeof(%Target))
+	&try @array.reserve(ptr(ptr) &addr(~flow/targets), &~flow/cap, ~flow/len, 1, &sizeof(%Target))
 	~flow/targets[~i]/key = ~key
 	~flow/targets[~i]/region = ~flow/region
 	~flow/targets[~i]/site = %site

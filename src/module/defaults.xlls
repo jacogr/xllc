@@ -19,7 +19,7 @@
 
 ; Recover the category without decoding storage, allocating a name or emitting data.
 define private i32 @default.category(&ref %FunctionEmitter ~work, %Span ~site, %Str %word) {
-	&ref ~module: %Module = ~work/inputs/module
+	&ref ~module: %Module = &addr(~work/inputs/module[])
 	; A quoted character represents exactly one byte.
 	&if icmp eq i8 %word/data[0], '\27' { &ret &Default::Character }
 	; Named constants retain their declaration category through substitution.
@@ -42,7 +42,7 @@ define private i32 @default.category(&ref %FunctionEmitter ~work, %Span ~site, %
 			&ret select i1 &(@literal.reference(%key)), i32 &Default::UnknownSymbol, i32 &Default::None
 		}
 		&ref ~symbol: %Symbol = &~module/symbols/data[%id]
-		&ref ~literal: %Literal = ~module/data[~symbol/decl]/literal
+		&ref ~literal: %Literal = &addr(~module/data[~symbol/decl]/literal[])
 		; Backing storage and spelling are independent of the operand's type.
 		&if icmp ne ptr ~literal/bytes, null {
 			&ret select i1 ~literal/bytes[]/terminated, i32 &Default::String, i32 &Default::Slice

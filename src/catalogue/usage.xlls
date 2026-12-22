@@ -33,7 +33,7 @@ define internal i1 @imports.binding(&ref %Context ~ctx, %Span %use, %Span %produ
 		~match: ptr(%Match) = @imports.contributors(&~ctx, ~site)
 		; Only a contributor exporting this operation can explain the receiver.
 		&while icmp ne ptr ~match, null {
-			&ref ~reg: %Registration = ~match[]/registration
+			&ref ~reg: %Registration = &addr(~match[]/registration[])
 			~match = ~match[]/next
 			; Direct references already carry the selected local declaration.
 			&if %receiver {
@@ -56,7 +56,7 @@ define internal i1 @imports.binding(&ref %Context ~ctx, %Span %use, %Span %produ
 	~reg: ptr(%Registration) = ~ctx/imports/first
 	; Only explicit entries from the requesting file supply selective access.
 	&while icmp ne ptr ~reg, null {
-		&ref ~current: %Registration = ~reg
+		&ref ~current: %Registration = &addr(~reg[])
 		~reg = ~current/next
 		; Included files keep their own selection tables.
 		&if icmp ne i32 ~current/site/file, %use/file { &continue }

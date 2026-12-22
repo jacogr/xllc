@@ -40,9 +40,8 @@ define internal i64 @candidate.usage(&ref %Module ~module, i32 %source, i64 %hea
 ; Each head tracks its tail so arbitrarily many prototypes append in order.
 define private i1 @candidate.append(&ref %Candidates ~rows, i64 %head, ptr(%Decl) %origin) {
 	%id = ~rows/len
-	&ref ~data: ptr = &~rows/data
 	; Do not retain a row pointer across growth.
-	&try @array.reserve(&~data, &~rows/cap, %id, 1, &sizeof(%Candidate))
+	&try @array.reserve(ptr(ptr) &addr(~rows/data), &~rows/cap, %id, 1, &sizeof(%Candidate))
 	~rows/data[%id]/origin = %origin
 	~rows/data[%id]/next = -1
 	~rows/data[%id]/tail = %id

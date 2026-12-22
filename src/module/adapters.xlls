@@ -13,7 +13,7 @@ define private i1 @adapter.load(&ref %Parameter ~from, &ref %Parameter ~to) {
 
 ; Generate a contextual entry point without changing the physical target.
 define private i1 @adapter.write(&ref %Buffer ~out, &ref %Impl ~impl, &ref %Function ~method, &ref %Slot ~slot, %Str %target) {
-	&ref ~fn: %Function = ~slot/target
+	&ref ~fn: %Function = &addr(~slot/target[])
 	; Method ABI includes status and independent output when required.
 	&try icmp eq i32 &(@fmt.write2(&~out, &s"\0Adefine internal {} {}(", ~method/abi, ~slot/adapter)), &Fmt::Ok
 	; Forward the original payload address before the receiver.

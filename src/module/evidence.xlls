@@ -104,7 +104,7 @@ define internal i1 @evidence.operand(&ref %FunctionEmitter ~work, %Span %site, &
 
 ; Match all independently known arguments before selecting layout operands.
 define internal i1 @evidence.collect(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, &ref %Scanner ~scan) {
-	&ref ~fn: %Function = ~call/fn
+	&ref ~fn: %Function = &addr(~call/fn[])
 	&ref ~env: %Substitution = &~call/env
 	%start = ~scan/pos
 	~i: i64 = 0

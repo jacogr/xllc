@@ -27,9 +27,8 @@ define internal i1 @sources.edge(&ref %Sources ~files, %Span %site, i32 %target,
 		&if ~files/data[%parent]/scanned { &ret true }
 	}
 	&ref ~edges: %SourceEdges = &~files/edges
-	&ref ~data: ptr = &~edges/data
 	; Reserve before taking any address in the growing inventory.
-	&try @array.reserve(&~data, &~edges/cap, ~edges/len, 1, &sizeof(%SourceEdge))
+	&try @array.reserve(ptr(ptr) &addr(~edges/data), &~edges/cap, ~edges/len, 1, &sizeof(%SourceEdge))
 	~edges/data[~edges/len]/site = %site
 	~edges/data[~edges/len]/target = %target
 	~edges/data[~edges/len]/kind = %kind
@@ -41,9 +40,8 @@ define internal i1 @sources.edge(&ref %Sources ~files, %Span %site, i32 %target,
 ; including the empty line at EOF. CR in CRLF remains on the preceding line.
 define internal i1 @source.index(&ref %Source ~src) {
 	~cap: i64 = 0
-	&ref ~slot_ptr: ptr = &~src/starts
 	; Seed line one so every offset through EOF has a predecessor.
-	&try @array.reserve(&~slot_ptr, &~cap, 0, 1, &sizeof(i64))
+	&try @array.reserve(ptr(ptr) &addr(~src/starts), &~cap, 0, 1, &sizeof(i64))
 	~src/starts[0] = 0
 	~src/lines = 1
 	~i: i64 = 0
@@ -52,7 +50,7 @@ define internal i1 @source.index(&ref %Source ~src) {
 		; Only LF advances the line number, including in a CRLF pair.
 		&if icmp eq i8 ~src/bytes/data[~i], '\0A' {
 			; Grow before indexing because the starts allocation may move.
-			&try @array.reserve(&~slot_ptr, &~cap, ~src/lines, 1, &sizeof(i64))
+			&try @array.reserve(ptr(ptr) &addr(~src/starts), &~cap, ~src/lines, 1, &sizeof(i64))
 			~src/starts[~src/lines] = add i64 ~i, 1
 			~src/lines = add i64 ~src/lines, 1
 		}
@@ -71,9 +69,8 @@ define internal i32 @sources.register(&ref %Sources ~files, &ref %Inputs ~inputs
 	}
 	; Check representability before narrowing the next descriptor index.
 	&if icmp ugt i64 ~files/len, 4294967295 { &ret &File::NoSpace }
-	&ref ~slot_ptr: ptr = &~files/data
 	; Reserve before allocating the line index. Only source descriptors can move here.
-	&if !@array.reserve(&~slot_ptr, &~files/cap, ~files/len, 1, &sizeof(%Source)) {
+	&if !@array.reserve(ptr(ptr) &addr(~files/data), &~files/cap, ~files/len, 1, &sizeof(%Source)) {
 		; No descriptor has been initialized yet.
 		&ret &File::NoSpace
 	}

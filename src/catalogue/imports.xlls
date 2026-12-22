@@ -276,7 +276,7 @@ define private i1 @imports.lookup(&ref %Context ~ctx, &ref %Qualified ~use) {
 define private i1 @imports.accepts(&ref %Decl ~item, &ref %Function ~expected) {
 	; Storage, aliases and indirect functions cannot satisfy a prototype.
 	&try icmp eq i32 ~item/kind, &Decl::Function
-	&ref ~fn: %Function = ~item/function
+	&ref ~fn: %Function = &addr(~item/function[])
 	; A local implementation is unrelated to the requested external symbol.
 	&try @str.equal(~fn/linkage, &s"external")
 	; Neither activation order can turn weak linkage into a strong external.
@@ -292,9 +292,8 @@ define private i1 @imports.accepts(&ref %Decl ~item, &ref %Function ~expected) {
 define private i1 @imports.append(&ref %Context ~ctx, &ref %Decl ~source) {
 	&ref ~module: %Module = &~ctx/module
 	%id = ~module/len
-	&ref ~data: ptr = &~module/data
 	; Only the ordinary table can move. The provider is already frozen.
-	&try @array.reserve(&~data, &~module/cap, %id, 1, &sizeof(%Decl))
+	&try @array.reserve(ptr(ptr) &addr(~module/data), &~module/cap, %id, 1, &sizeof(%Decl))
 	~module/data[%id] = ~source
 	; External storage is a native header without a callable signature.
 	&if icmp ne ptr ~source/function, null {
@@ -554,9 +553,8 @@ define internal i1 @imports.resolve(&ref %Context ~ctx) {
 	; Selections are now final, including forward references from signatures.
 	&try @access.freeze(&~ctx/module, &~ctx/diagnostics, &~ctx/visibility)
 	; A receiver may activate a prototype while workers borrow declaration slots.
-	&ref ~data: ptr = &~ctx/module/data
 	; Reserve the remaining dormant suffix before handing out any borrows.
-	&try @array.reserve(&~data, &~ctx/module/cap, ~ctx/module/len, &(sub i64 ~ctx/module/candidates/len, ~ctx/module/len), &sizeof(%Decl))
+	&try @array.reserve(ptr(ptr) &addr(~ctx/module/data), &~ctx/module/cap, ~ctx/module/len, &(sub i64 ~ctx/module/candidates/len, ~ctx/module/len), &sizeof(%Decl))
 	; Bind implementation methods after their source's complete import scope
 	; is available and any late prototype activation can no longer move slots.
 	~parser: %Type.Parser = @type.init(&~ctx/sources, &~ctx/diagnostics, &~ctx/arena)

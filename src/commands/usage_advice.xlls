@@ -78,7 +78,7 @@ define private i1 @advice.public(&ref %Context ~ctx, &ref %UsageRow ~row, &ref %
 	~map: ptr(%ExportMapping) = ~ctx/imports/mappings/first
 	; A physical name hidden by an export override is not a legal selection.
 	&while icmp ne ptr ~map, null {
-		&ref ~mapping: %ExportMapping = ~map
+		&ref ~mapping: %ExportMapping = &addr(~map[])
 		~map = ~map[]/next
 		; Overrides in unrelated providers do not change this leaf's interface.
 		&if !@bitrows.test(&~ctx/visibility/includes, &(zext i32 ~item/full/file to i64), &(zext i32 ~mapping/physical/file to i64)) { &continue }

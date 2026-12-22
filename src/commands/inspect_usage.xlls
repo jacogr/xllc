@@ -233,7 +233,7 @@ define private %Str @usage.kind(&ref %Context ~ctx, &ref %UsageKey ~key, &ref %D
 
 ; Resolve display data only after every emission slot has been finalized.
 define private void @usage.describe(&ref %Context ~ctx, &ref %UsageRow ~row, &ref %UsageDetail ~detail) {
-	&ref ~key: %UsageKey = ~row/key
+	&ref ~key: %UsageKey = &addr(~row/key[])
 	&ref ~item: %Decl = @candidate.origin(&~ctx/module, ~key/candidate)
 	~detail = zeroinitializer
 	~detail/member = -1
@@ -264,7 +264,7 @@ define private i1 @usage.plan(&ref %Context ~ctx) {
 	&while icmp ult i64 ~i, ~uses/len {
 		&ref ~row: %UsageRow = &~uses/data[~i]
 		~i = add i64 ~i, 1
-		&ref ~key: %UsageKey = ~row/key
+		&ref ~key: %UsageKey = &addr(~row/key[])
 		&ref ~item: %Decl = @candidate.origin(&~ctx/module, ~key/candidate)
 		; Only unqualified opaque contracts were grouped before visibility froze.
 		&if and i1 ~item/opaque, &(icmp eq i64 ~key/provenance, &UsageSource::Ordinary) {

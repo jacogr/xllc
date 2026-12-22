@@ -216,7 +216,7 @@ define private i1 @path.gep(&ref %FunctionEmitter ~work, &ref %Storage ~object, 
 ; The SSA root already holds a pointer. Subsequent objects, including selected
 ; pointer elements and reference parameters, are storage at a known address.
 define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object, i1 %ssa, %Span %group, %Str %dest, %Span %site, i1 %emit, i1 %query, ptr(%Path.Context) %context) {
-	&ref ~typ: %Type = ~object/type
+	&ref ~typ: %Type = &addr(~object/type[])
 	%pointer = icmp eq i32 ~typ/kind, &Type::Pointer
 	%array = icmp eq i32 ~typ/kind, &Type::Array
 	%view = icmp eq i32 ~typ/kind, &Type::View
@@ -324,7 +324,7 @@ define private i1 @path.guidance(&ref %Buffer ~out, &ref %TypeDef ~layout) {
 
 ; Point at the failed selection and retain the original type declaration.
 define private i1 @path.unknown(&ref %FunctionEmitter ~work, &ref %Type ~typ, %Span %site, %Str %name) {
-	&ref ~layout: %TypeDef = ~typ/identity
+	&ref ~layout: %TypeDef = &addr(~typ/identity[])
 	~item: %Diagnostic = zeroinitializer
 	~item/code = &s"unknown_field"
 	~item/primary = %site
@@ -396,7 +396,7 @@ define private i1 @path.field(&ref %FunctionEmitter ~work, &ref %Storage ~object
 	&if !@lexical.storage_name(%name) {
 		&ret @diagnostics.error(~work/inputs/diagnostics, ~site, &s"invalid_field_name", &s"invalid field name", &s"write a field name immediately after the field separator")
 	}
-	&ref ~typ: %Type = ~object/type
+	&ref ~typ: %Type = &addr(~object/type[])
 	; A stored pointer requires an explicit dereference even for a struct.
 	&if icmp eq i32 ~typ/kind, &Type::Pointer {
 		&ret @diagnostics.error(~work/inputs/diagnostics, ~group, &s"missing_dereference", &s"field selection requires struct storage", &s"dereference the pointer with [] before selecting a field")

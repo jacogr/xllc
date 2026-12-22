@@ -118,7 +118,7 @@ define internal i1 @emitter.direct(&ref %FunctionEmitter ~work, &ref %Type ~typ,
 ; Retain the resolved object type before a lexical scope or worker disappears.
 ; The report is published only after the selected definition commits.
 define internal i1 @emitter.local(&ref %FunctionEmitter ~work, %Span %site, %Span %declaration, %Span %scope, %Str %mode, &ref %Type ~typ, i1 %inferred) {
-	&ref ~target: %InspectTarget = ~work/inspection
+	&ref ~target: %InspectTarget = &addr(~work/inspection[])
 	~row: ptr(%InspectLocal) = @arena.alloc(~work/inputs/permanent, 1, &sizeof(%InspectLocal))
 	; A partial record is never linked into the query.
 	&try icmp ne ptr ~row, null
