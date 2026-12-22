@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Clang-assisted binding suggestions
 
-This [development tool](https://github.com/jacogr/xllc/issues/482) builds on the [string.h audit pilot](libc-coverage.md#b0-pilot-for-stringh). The maintained `.xlls` files remain authoritative. Suggestion generation runs separately from compiler startup, ordinary builds and CI. The native master jobs run only the [default string.h audit](libc-coverage.md#b0-pilot-for-stringh).
+This [development tool](https://github.com/jacogr/xllc/issues/482) builds on the [string.h audit pilot](libc-coverage.md#b0-pilot-for-stringh). The maintained `.xlls` files remain authoritative. Suggestion generation runs separately from compiler startup, ordinary builds and routine CI. Outside the one-time S6 measurement the native master jobs run only the [default string.h audit](libc-coverage.md#b0-pilot-for-stringh).
 
 [S1](https://github.com/jacogr/xllc/pull/496) delivered recursive Clang type recovery. Examples use the [Y9 spelling](callable-plan.md#y9-read-only-access). The [callback pilot](#callback-pilot) checks structural types before LLVM removes their annotations.
 
@@ -102,6 +102,22 @@ Apple Clang 21 and LLVM 22 on macOS SDK 27.2 produced the following results with
 The string draft adds access annotations to `memcpy`, `strcmp` and `strlen`. Five possible writable aliases remain for review. The stream draft matches the existing `ferror`, `fclose`, `tmpfile`, `fseek` and `fflush` declarations. It proposes `fgetc`, `fputc`, `feof`, `clearerr`, `ftell` and `rewind`. The existing `fopen`, `fread` and `fwrite` and missing `fgets` and `fputs` retain `restrict` review hints.
 
 LLVM 22 cross-checks against Debian headers matched the six stream declarations on Linux arm64 and x86_64. Native Linux reports are still needed to establish the common count. Review those reports and the remaining semantic questions before expanding the pilot. Generated declarations do not count as shipped coverage.
+
+## S6 native measurement
+
+The [measurement driver](../tools/measure_bindings.py) freezes five disjoint samples before comparing hosts. It counts public function names once. Each row retains its sample even when two samples use the same header.
+
+| Sample | Names | Boundary |
+|---|---:|---|
+| Strings | 22 | C11 7.24, excluding Annex K and POSIX extensions |
+| Streams | 16 | Existing stream pilot, excluding formatted I/O and other stdio operations |
+| Callbacks | 2 | Only `qsort` and `bsearch` |
+| Allocation and conversion | 16 | All C11 7.22.3 and 7.22.1 functions, including floating conversions. Exclude multibyte conversions, `inttypes.h` and extensions |
+| Characters | 14 | C11 7.4 function addresses, excluding macro expansions, wide characters and locale extensions |
+
+Run `python3 tools/measure_bindings.py "$LLVM_BIN/clang"` after `make build`. The driver writes five full reports under `build/bindings-audit/`. The one-time master measurement logs compact summaries in the existing default native Test jobs. Use Darwin arm64 and glibc Linux arm64 and x86-64 on the same revision. Exclude the extra LLVM 23 compatibility job and local trials. A missing host leaves the common count unknown.
+
+Test the 80% hypothesis against all missing names. Count an addition only when the exact declaration verifies unchanged on all three hosts. Separate platform guards, symbol redirects, manual decisions, unsupported types and explicit skips. Track missing evidence even when a draft exists. Count existing bindings and possible annotation upgrades separately. No proposal changes shipped coverage.
 
 ## Delivery
 
