@@ -13,6 +13,9 @@
 ))
 %Item = &type { key: i32 }
 
+; Only the enclosing pointer supplies a value for this annotated result.
+declare void @factory(ptr(ptr(i8) (i32)))
+
 ; The unsupported address space keeps the nested native spelling.
 declare void @native(ptr(i32 (ptr addrspace(1))))
 

@@ -4620,6 +4620,10 @@ def native_callable_types():
 	if flush["parameters"] or flush["return"]["spelling"] != "void":
 		# An empty list has no implicit void parameter.
 		sys.exit(f"native_callable_types: wrong nullary signature: {flush}")
+	factory = rows["@factory"]["parameters"][0]["type"]["element"]
+	if factory["return"]["element"]["spelling"] != "i8" or factory["parameters"][0]["type"]["spelling"] != "i32":
+		# The result annotation and the argument group belong to one signature.
+		sys.exit(f"native_callable_types: lost pointer result: {factory}")
 	raw = rows["@native"]["parameters"][0]["type"]["element"]
 	if raw["kind"] != "native" or selected(data, raw) != "i32 (ptr addrspace(1))":
 		# Unsupported native conventions must not acquire an ordinary signature.
@@ -4647,14 +4651,16 @@ def native_callable_types():
 		if error["code"] != "conflicting_function_signatures":
 			# The disagreement must be diagnosed before assembly.
 			sys.exit(f"native_callable_types: accepted {change}: {error}")
-	# A dependent signature has no concrete projection yet.
-	source.write_text("&generic T\n%Dependent = &alias ptr(i32 (&const T))\n")
-	error, = inspect_json(source, 1)["diagnostics"]
-	if error["code"] != "generic_callback":
-		# Do not lose a binder while erasing its enclosing pointer.
-		sys.exit(f"native_callable_types: incorrect dependent callback diagnostic: {error}")
+	for signature in ("i32 (&const T)", "T (i8)", "ptr(T) (i8)"):
+		# A dependent result and a dependent argument both need substitution.
+		source.write_text(f"&generic T\n%Dependent = &alias ptr({signature})\ndeclare void @apply(%Dependent(i32))\n")
+		error, = inspect_json(source, 1)["diagnostics"]
+		if error["code"] != "generic_callback":
+			# Do not lose a binder while erasing its enclosing pointer.
+			sys.exit(f"native_callable_types: incorrect dependent callback diagnostic: {error}")
 	for use in ("%Bad = &type { stored: %Fn }", "declare void @bad(%Fn)", "declare void @bad(ptr(void (i32 (i64))))",
-			"define i64 @bad() { &ret &sizeof(%Fn) }",
+			"declare void @bad(ptr(i8) (i32))", "declare void @bad(ptr(void (ptr(i8) (i32))))",
+			"declare ptr(i8) (i32) @bad()", "define i64 @bad() { &ret &sizeof(%Fn) }",
 			"define i32 @bad(ptr(%Fn) %p) { &ret %p[] }"):
 		# Aliasing a function cannot create a size, stride or value representation.
 		source.write_text(header + use + "\n")

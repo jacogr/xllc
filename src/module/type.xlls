@@ -515,8 +515,9 @@ define internal i1 @type.parse(&ref %Type.Parser ~parser, %Span %range, &ref %Ty
 		; Native suffixes without a parameter group remain opaque.
 		&if icmp eq i8 %tail/data[0], '(' {
 			%aggregate = icmp ne i64 &(@str.find_byte(&s"[{<", %first/data[0])), -1
-			%plain = or i1 %aggregate, &(@type.scalar(%first))
-			%annotated = or i1 &(@str.equal(%first, &s"ptr")), &(icmp eq i8 %first/data[0], '%')
+			%bound = icmp ne ptr &(@generic.find(~parser/generics, %first)), null
+			%plain = or i1 %bound, &(or i1 %aggregate, &(@type.scalar(%first)))
+			%annotated = @function.grouped_result(%first)
 			%second = @span.bytes(~parser/sources[], ~parts/first[1])
 			%grouped = and i1 %annotated, &(icmp eq i8 %second/data[0], '(')
 			; A second group can follow an annotated pointer or applied result.
