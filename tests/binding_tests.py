@@ -458,6 +458,7 @@ def check_binding_annotations(functions):
 	# Slot zero denotes the result. Test both sides of the access contract
 	# without imposing a particular spelling on unrelated pointer arguments.
 	protected = {"memchr": (0, 1), "memcmp": (1, 2), "memmove": (2,), "strerror": (0,),
+		"strchr": (0, 1), "strpbrk": (0, 1, 2), "strrchr": (0, 1), "strstr": (0, 1, 2),
 		"wctype": (1,), "wctrans": (1,)}
 	if sys.platform == "linux":
 		# glibc lends a read-only transformation descriptor, erased to ptr in LLVM.

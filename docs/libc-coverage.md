@@ -65,7 +65,11 @@ The [three-host measurement](binding-suggestions.md#results-at-2a15149) supports
 
 The [S6 native jobs](binding-suggestions.md#results-at-2a15149) independently verified the same physical names and lowered signatures for `strcoll`, `strcspn`, `strerror`, `strncmp` and `strspn` on Darwin arm64, glibc Linux arm64 and glibc Linux x86-64. The existing [native ABI check](#b0-pilot-for-stringh) covers the maintained declarations. All three profiles agree without a guard.
 
-The C prototype for `strerror` returns `char *`. The [maintained binding](bindings.md#installed-libc-bindings) protects the borrowed message. The suggestion audit can therefore flag an existing source annotation for review even when the physical ABI matches. Keep this protection when reviewing drafts. The shared consumer passes the message to `strcspn` without inspecting locale-dependent output.
+The C prototype for `strerror` returns `char *`. The [maintained binding](bindings.md#installed-libc-bindings) protects the borrowed message. The suggestion audit can therefore flag an existing source annotation for review even when the physical ABI matches. Keep this protection when reviewing drafts. The shared consumer finds the terminator of the message with `strchr` and passes the result to `strcspn` without assuming locale-dependent text.
+
+### Search results
+
+S6 withheld `strchr`, `strpbrk`, `strrchr` and `strstr` because their C result types could expose writes through a protected input. Like `memchr`, the maintained declarations preserve read-only access on a hit. They retain the C pointer ABI. The native Darwin arm64 check and glibc 2.36 cross-target probes for Linux arm64 and x86-64 agreed on the public symbols and lowered signatures. The source permission check covers each protected input and result independently of LLVM pointer erasure.
 
 ## B3 narrow characters
 
