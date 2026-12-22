@@ -82,8 +82,8 @@ define private i1 @parameter.bind(&ref %FunctionEmitter ~work, &ref %Parameter ~
 define internal i1 @parameters.emit(&ref %FunctionEmitter ~work) {
 	~i: i64 = 0
 	; Unnamed ordinary arguments have no source-visible binding.
-	&while icmp ult i64 ~i, ~work/fn[]/count {
-		&ref ~arg: %Parameter = ~work/fn[]/args[~i]
+	&while icmp ult i64 ~i, ~work/fn[]/signature/count {
+		&ref ~arg: %Parameter = ~work/fn[]/signature/args[~i]
 		%ordinal = ~i
 		~i = add i64 ~i, 1
 		; Leave implicit numeric slots under LLVM's control.

@@ -282,7 +282,7 @@ define private i1 @imports.accepts(&ref %Decl ~item, &ref %Function ~expected) {
 	; Neither activation order can turn weak linkage into a strong external.
 	&try @str.equal(~expected/linkage, ~fn/linkage)
 	; Unsupported calling conventions and attributes cannot be reproduced safely.
-	&try and i1 ~fn/plain_signature, ~expected/plain_signature
+	&try and i1 ~fn/signature/plain_signature, ~expected/signature/plain_signature
 	; Both headers are now within the supported ABI model.
 	&if @resolve.same(~fn, ~expected) { &ret true }
 	&ret @resolve.external_views(~fn, ~expected)

@@ -12,7 +12,7 @@ define private i1 @adapter.load(&ref %Parameter ~from, &ref %Parameter ~to) {
 }
 
 ; Generate a contextual entry point without changing the physical target.
-define private i1 @adapter.write(&ref %Buffer ~out, &ref %Impl ~impl, &ref %Function ~method, &ref %Slot ~slot, %Str %target) {
+define private i1 @adapter.write(&ref %Buffer ~out, &ref %Impl ~impl, &ref %Signature ~method, &ref %Slot ~slot, %Str %target) {
 	&ref ~fn: %Function = &addr(~slot/target[])
 	; Method ABI includes status and independent output when required.
 	&try icmp eq i32 &(@fmt.write2(~out, &s"\0Adefine internal {} {}(", ~method/abi, ~slot/adapter)), &Fmt::Ok
@@ -62,13 +62,13 @@ define private i1 @adapter.write(&ref %Buffer ~out, &ref %Impl ~impl, &ref %Func
 	; Load each by-value operand exactly once, in parameter order.
 	&while icmp ult i64 ~i, ~method/count {
 		; Preserve borrowed addresses without a round trip through storage.
-		&if @adapter.load(~method/args[~i], ~fn/args[~i]) {
+		&if @adapter.load(~method/args[~i], ~fn/signature/args[~i]) {
 			; The loaded value and incoming argument have distinct namespaces.
 			&try @buffer.append(~out, &s"\09%value")
 			; Select the target operand by its original position.
 			&try @buffer.append_decimal(~out, ~i)
 			; The concrete ABI supplies the load type.
-			&try icmp eq i32 &(@fmt.write1(~out, &s" = load {}, ptr %arg", ~fn/args[~i]/abi)), &Fmt::Ok
+			&try icmp eq i32 &(@fmt.write1(~out, &s" = load {}, ptr %arg", ~fn/signature/args[~i]/abi)), &Fmt::Ok
 			; Read from the actual caller-provided address.
 			&try @buffer.append_decimal(~out, ~i)
 			; Finish the load before generating the next instruction.
@@ -76,7 +76,7 @@ define private i1 @adapter.write(&ref %Buffer ~out, &ref %Impl ~impl, &ref %Func
 		}
 		~i = add i64 ~i, 1
 	}
-	%void = @str.equal(~fn/abi, &s"void")
+	%void = @str.equal(~fn/signature/abi, &s"void")
 	; Indent the call instruction for every result convention.
 	&try @buffer.append_byte(~out, 9)
 	; Only a status or a direct value occupies a result register.
@@ -85,7 +85,7 @@ define private i1 @adapter.write(&ref %Buffer ~out, &ref %Impl ~impl, &ref %Func
 		&try @buffer.append(~out, &s"%result = ")
 	}
 	; Preserve the exact physical spelling including quoted names.
-	&try icmp eq i32 &(@fmt.write2(~out, &s"call {} {}(", ~fn/abi, %target)), &Fmt::Ok
+	&try icmp eq i32 &(@fmt.write2(~out, &s"call {} {}(", ~fn/signature/abi, %target)), &Fmt::Ok
 	; No payload load is permitted on failure.
 	&if ~method/indirect {
 		; The physical function writes directly to the caller's slot.
@@ -101,9 +101,9 @@ define private i1 @adapter.write(&ref %Buffer ~out, &ref %Impl ~impl, &ref %Func
 		}
 		~prefix: %Str = &s"%arg"
 		; Reuse the loaded value for an adapted parameter.
-		&if @adapter.load(~method/args[~i], ~fn/args[~i]) { ~prefix = &s"%value" }
+		&if @adapter.load(~method/args[~i], ~fn/signature/args[~i]) { ~prefix = &s"%value" }
 		; The destination ABI decides the actual operand type.
-		&try icmp eq i32 &(@fmt.write2(~out, &s"{} {}", ~fn/args[~i]/abi, ~prefix)), &Fmt::Ok
+		&try icmp eq i32 &(@fmt.write2(~out, &s"{} {}", ~fn/signature/args[~i]/abi, ~prefix)), &Fmt::Ok
 		; Keep each operand tied to its source position.
 		&try @buffer.append_decimal(~out, ~i)
 		~i = add i64 ~i, 1
@@ -119,7 +119,7 @@ define private i1 @adapter.write(&ref %Buffer ~out, &ref %Impl ~impl, &ref %Func
 	}
 	; A void call has no SSA result.
 	&if %void { &ret @buffer.append(~out, &s")\0A\09ret void\0A}\0A") }
-	&ret icmp eq i32 &(@fmt.write1(~out, &s")\0A\09ret {} %result\0A}\0A", ~fn/abi)), &Fmt::Ok
+	&ret icmp eq i32 &(@fmt.write1(~out, &s")\0A\09ret {} %result\0A}\0A", ~fn/signature/abi)), &Fmt::Ok
 }
 
 ; Emit either a prefix-only table or all concrete records sharing one adapter set.

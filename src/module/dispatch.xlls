@@ -47,23 +47,24 @@ define internal i1 @dispatch.method(&ref %FunctionEmitter ~work, &ref %Type ~own
 	; A worker cannot modify the shared trait signature.
 	&try icmp ne ptr ~call/fn, null
 	&ref ~fn: %Function = &addr(~call/fn[])
-	~fn = ~selected[]/signature
+	@method.interface(~selected[], ~fn)
 	~fn/context = ~context
-	~fn/args = @arena.alloc(~work/arena, ~fn/count, &sizeof(%Parameter))
+	~fn/signature/args = @arena.alloc(~work/arena, ~fn/signature/count, &sizeof(%Parameter))
 	; Parameter addresses must survive nested calls.
-	&try icmp ne ptr ~fn/args, null
+	&try icmp ne ptr ~fn/signature/args, null
 	~i: i64 = 0
 	; Replace every Self with the caller's rigid type variable.
-	&while icmp ult i64 ~i, ~fn/count {
-		&ref ~arg: %Parameter = ~fn/args[~i]
+	&while icmp ult i64 ~i, ~fn/signature/count {
+		&ref ~arg: %Parameter = ~fn/signature/args[~i]
 		~arg = ~selected[]/signature/args[~i]
-		; Concrete parameters can retain their immutable expectations.
+		~site: %Span = ~arg/typ/span
+		; Self substitution keeps the authored slot's passing convention.
 		&if icmp eq i32 ~arg/typ/kind, &Type::Variable {
 			~arg/typ = ~owner
-			~arg/expected = @type.address(~work/arena, ~arg/typ, ~arg/span, &(icmp eq i32 ~arg/mode, &Parameter::Input))
-			; Preserve the full access annotation for ordinary argument checks.
-			&try icmp ne ptr ~arg/expected, null
+			~site = ~arg/span
 		}
+		; Repair direct and borrowed self-references without changing the trait.
+		&try @parameter.expect(~work/arena, ~arg, ~site)
 		~i = add i64 ~i, 1
 	}
 	~call/name = %name
@@ -80,12 +81,12 @@ define internal i1 @dispatch.access(&ref %FunctionEmitter ~work, &ref %Type ~for
 ; A deferred declaration has no ordinary output slot. Its authored signature
 ; still supplies the requester for every nested lookup, including inferred types.
 define internal i1 @dispatch.reachable(&ref %FunctionEmitter ~work, %Span %site, %Span %provider, %Str %kind, %Str %name) {
-	%requester = zext i32 ~work/fn[]/return_span/file to i64
+	%requester = zext i32 ~work/fn[]/signature/return_span/file to i64
 	%file = zext i32 %provider/file to i64
 	; An import can supply behaviour without exposing a single spelling.
 	&if @bitrows.test(~work/inputs/module[]/access/view[]/reachable, %requester, %file) {
 		; The owning signature identifies the requester even for nested evidence.
-		&ret @usage.behavior(~work/inputs/module[]/usage, ~work/fn[]/return_span/file, %site, %provider, %kind, %name)
+		&ret @usage.behavior(~work/inputs/module[]/usage, ~work/fn[]/signature/return_span/file, %site, %provider, %kind, %name)
 	}
 	&ret @resolve.conflict(~work/inputs/diagnostics[], %site, %provider, &s"unreachable_implementation", &s"trait implementation is not reachable from this file", &s"add an empty import of the implementation provider with &import \22provider.xlls\22 {}")
 }

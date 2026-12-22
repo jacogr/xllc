@@ -99,7 +99,7 @@ define internal i1 @context.map(&ref %Type.Parser ~parser, &ref %Impl ~impl, &re
 	~i = 0
 	; Binder correspondence was validated against the canonical receiver.
 	&while icmp ult i64 ~i, ~impl/scope[]/len {
-		~bound: ptr(%Bound) = ~slot/target[]/generics[]/data[~i]/bounds
+		~bound: ptr(%Bound) = ~slot/target[]/signature/generics[]/data[~i]/bounds
 		; Reorder behaviour operands without changing the table layout.
 		&while icmp ne ptr ~bound, null {
 			%index = @context.index(~impl, ~i, ~bound[]/trait)

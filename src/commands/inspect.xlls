@@ -151,7 +151,7 @@ define private i1 @inspect.function(&ref %Buffer ~out, &ref %Sources ~files, &re
 	~status: %Str = &s"declare"
 	; Definition status is independent of the effective linkage.
 	&if ~fn/definition { ~status = &s"define" }
-	%result = @span.bytes(~files, ~fn/return_span)
+	%result = @span.bytes(~files, ~fn/signature/return_span)
 	; Report the source result even when a call would emit only ptr.
 	&try icmp eq i32 &(@fmt.write4(~out, &s"{} {} {} -> {}\0A", ~status, ~fn/linkage, ~item/name, %result)), &Fmt::Ok
 	; Report role membership only for explicitly marked callables.
@@ -162,11 +162,11 @@ define private i1 @inspect.function(&ref %Buffer ~out, &ref %Sources ~files, &re
 		&try @buffer.append(~out, &s"builtin destroy\0A")
 	}
 	; List any type variables before their uses.
-	&try @inspect.generics(~out, ~files, ~fn/generics)
+	&try @inspect.generics(~out, ~files, ~fn/signature/generics)
 	~i: i64 = 0
 	; Fixed parameters precede any variadic tail.
-	&while icmp ult i64 ~i, ~fn/count {
-		&ref ~arg: %Parameter = ~fn/args[~i]
+	&while icmp ult i64 ~i, ~fn/signature/count {
+		&ref ~arg: %Parameter = ~fn/signature/args[~i]
 		; The entire parameter has a location even for an anonymous declaration.
 		&try @inspect.position(~out, ~files, ~arg/span, true)
 		%typ = @span.bytes(~files, ~arg/typ/span)
@@ -190,7 +190,7 @@ define private i1 @inspect.function(&ref %Buffer ~out, &ref %Sources ~files, &re
 		~i = add i64 ~i, 1
 	}
 	; The ellipsis is not a fixed parameter with its own type.
-	&if ~fn/variadic { &ret @buffer.append(~out, &s"  ...\0A") }
+	&if ~fn/signature/variadic { &ret @buffer.append(~out, &s"  ...\0A") }
 	&ret true
 }
 
@@ -214,7 +214,7 @@ define private i1 @inspect.operations(&ref %Buffer ~out, &ref %Sources ~files, &
 			&try @buffer.append(~out, &s"    specialized (")
 			~i: i64 = 1
 			; The result precedes the parameters in storage.
-			&while icmp ule i64 ~i, ~target/function[]/count {
+			&while icmp ule i64 ~i, ~target/function[]/signature/count {
 				; Separate consecutive parameters.
 				&if icmp ne i64 ~i, 1 {
 					; No trailing comma follows the last operand.
@@ -329,7 +329,8 @@ define private i1 @inspect.calls(&ref %Buffer ~out, &ref %Sources ~files, &ref %
 			&try @buffer.append(~out, &s" -> unknown\0A")
 		} &else {
 			~target: %Decl
-			@outgoing.interface(~files, ~module, ~row[], ~target)
+			~prototype: %Function
+			@outgoing.interface(~files, ~module, ~row[], ~target, ~prototype)
 			; Trait methods are scoped by their declaring contract.
 			&if icmp ne i64 ~row[]/slot, -1 {
 				; The method name alone need not be unique.

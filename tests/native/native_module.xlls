@@ -174,7 +174,7 @@ define private i1 @test.facts(&ref %Context ~ctx) {
 	; Retain the brace-inclusive body without interpreting the instruction.
 	&try @str.equal(@span.bytes(&addr(~ctx/sources), ~decl/body), &s"{ bogus (%\22xllc__\5C2E1\22, &(bad)) }")
 	; The parameter group retains its own span for signature collection.
-	&try @str.equal(@span.bytes(&addr(~ctx/sources), ~fn[]/parameters), &s"(i8 %x)")
+	&try @str.equal(@span.bytes(&addr(~ctx/sources), ~fn[]/signature/parameters), &s"(i8 %x)")
 	~fn = @module.find_function(&addr(~module), &s"@raw")
 	; A comment and an ordinary string cannot force expansion or reserve names.
 	&try icmp ne ptr ~fn, null

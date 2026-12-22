@@ -27,12 +27,19 @@ define internal i1 @parameter.transfers(i32 %mode) {
 
 ; Only ordinary results can use a direct LLVM return for the payload.
 &enum Outcome { Ordinary, Fallible, Optional }
+; The source contract owns stable binders and a fixed parameter array. A shallow
+; copy shares both until substitution creates new parameters in their final arena.
+%Signature = &type {
+	result: %Type, return_span: %Span, parameters: %Span, abi: %Str,
+	generics: ptr(%Generics), args: ptr(%Parameter), count: i64, outcome: i32,
+	owned: i1, indirect: i1, variadic: i1, plain_signature: i1, ordinary_abi: i1
+}
+; A declaration keeps its identity, body, emission names and dispatch state.
 %Function = &type {
-	context: %Str, slot: i64, method: i1, decl: i64, destroy: %Span, next_destroy: ptr(%Function), generics: ptr(%Generics), parameters: %Span, definition: i1,
+	context: %Str, slot: i64, method: i1, decl: i64, destroy: %Span, next_destroy: ptr(%Function), definition: i1,
 	body_candidate: i1, local_depth: i64, header_rewrite: i1, prologue: i1, split_body: i1,
-	layout_start: i64, layouts: ptr(%Layout), output: %Str, indirect: i1, abi: %Str,
-	linkage: %Str, owned: i1, outcome: i32, return_span: %Span, result: %Type, args: ptr(%Parameter), count: i64,
-	variadic: i1, plain_signature: i1, ordinary_abi: i1, eligible: i1, implementation: ptr(%Function)
+	layout_start: i64, layouts: ptr(%Layout), output: %Str, linkage: %Str,
+	eligible: i1, implementation: ptr(%Function), signature: %Signature
 }
 
 ; Report both a missing definition body and a misplaced managed opener.
@@ -71,52 +78,52 @@ define private i1 @function.hidden(&ref %Type.Parser ~parser, i64 %depth, %Str %
 
 ; Resolve the result and all hidden operands without consulting body uses.
 define internal i1 @function.abi(&ref %Type.Parser ~parser, &ref %Function ~fn) {
-	~fn/abi = ~fn/result/llvm
-	%status = icmp ne i32 ~fn/outcome, &Outcome::Ordinary
+	~fn/signature/abi = ~fn/signature/result/llvm
+	%status = icmp ne i32 ~fn/signature/outcome, &Outcome::Ordinary
 	; Every non-void status payload uses caller-owned storage, even a scalar.
 	&if %status {
-		~fn/abi = &s"i1"
-		~fn/indirect = xor i1 &(@str.equal(~fn/result/llvm, &s"void")), true
+		~fn/signature/abi = &s"i1"
+		~fn/signature/indirect = xor i1 &(@str.equal(~fn/signature/result/llvm, &s"void")), true
 		; Only a fallible operation may succeed without supplying a payload.
-		&if and i1 &(xor i1 ~fn/indirect, true), &(icmp eq i32 ~fn/outcome, &Outcome::Optional) {
-			&ret @diagnostics.error(~parser/diagnostics[], ~fn/return_span, &s"invalid_optional_void", &s"optional result requires a value", &s"use i1 for a predicate or !void for fallible work")
+		&if and i1 &(xor i1 ~fn/signature/indirect, true), &(icmp eq i32 ~fn/signature/outcome, &Outcome::Optional) {
+			&ret @diagnostics.error(~parser/diagnostics[], ~fn/signature/return_span, &s"invalid_optional_void", &s"optional result requires a value", &s"use i1 for a predicate or !void for fallible work")
 		}
 		; The success path must be able to store a complete object.
-		&if ~fn/indirect {
-			&ref ~payload: %Type = @type.canonical(~fn/result)
+		&if ~fn/signature/indirect {
+			&ref ~payload: %Type = @type.canonical(~fn/signature/result)
 			; Preserve native address spaces as well as managed storage types.
 			&if !@type.storable(~payload) {
 				; A malformed native fragment must not disappear during status lowering.
 				&if !@type.qualified_pointer(~parser, ~payload/span) {
-					&ret @diagnostics.error(~parser/diagnostics[], ~fn/result/span, &s"invalid_result_payload", &s"expected a storable result type", &s"use a concrete payload or a declared generic variable")
+					&ret @diagnostics.error(~parser/diagnostics[], ~fn/signature/result/span, &s"invalid_result_payload", &s"expected a storable result type", &s"use a concrete payload or a declared generic variable")
 				}
 			}
 		}
 	} &else {
 		; Ordinary erased results still use void and a single output address.
-		~fn/indirect = @type.runtime_sized(~fn/result)
+		~fn/signature/indirect = @type.runtime_sized(~fn/signature/result)
 		; Concrete ordinary returns retain their native spelling.
-		&if ~fn/indirect { ~fn/abi = &s"void" }
+		&if ~fn/signature/indirect { ~fn/signature/abi = &s"void" }
 	}
 	; Allocate exactly one collision-free result name ahead of all inputs.
-	&if ~fn/indirect {
+	&if ~fn/signature/indirect {
 		; Declarations and definitions share the same hidden parameter order.
 		&try @function.hidden(~parser, ~fn/local_depth, &s".out.", 0, ~fn/output)
 	}
 	; Only generic functions carry layout pairs after the source parameters.
-	&if icmp eq ptr ~fn/generics, null { &ret true }
+	&if icmp eq ptr ~fn/signature/generics, null { &ret true }
 	~ordinal: i64 = 0
-	~fn/layouts = @arena.alloc(~parser/arena[], ~fn/generics[]/len, &sizeof(%Layout))
+	~fn/layouts = @arena.alloc(~parser/arena[], ~fn/signature/generics[]/len, &sizeof(%Layout))
 	; Every binder has a pair, including unused variables.
 	&try icmp ne ptr ~fn/layouts, null
 	~i: i64 = 0
 	; Align the environment with the stable declaration ordinals.
-	&while icmp ult i64 ~i, ~fn/generics[]/len {
+	&while icmp ult i64 ~i, ~fn/signature/generics[]/len {
 		; Size precedes alignment for every variable.
 		&try @function.hidden(~parser, ~fn/local_depth, &s".size.", ~i, ~fn/layouts[~i]/size)
 		; Keep the two incoming scalar names distinct.
 		&try @function.hidden(~parser, ~fn/local_depth, &s".align.", ~i, ~fn/layouts[~i]/alignment)
-		~bound: ptr(%Bound) = ~fn/generics[]/data[~i]/bounds
+		~bound: ptr(%Bound) = ~fn/signature/generics[]/data[~i]/bounds
 		; Number implementation pointers independently of the layout pairs.
 		&while icmp ne ptr ~bound, null {
 			; The same name is used by the header and indirect calls.
@@ -179,11 +186,11 @@ define private i1 @function.result(&ref %Type.Parser ~parser, &ref %Function ~fn
 		&ret @diagnostics.error(~parser/diagnostics[], ~name, &s"missing_return_type", &s"missing return type", &s"add a type before the function name")
 	}
 	; A status marker belongs to the source result, outside its payload type.
-	~fn/return_span = ~range
+	~fn/signature/return_span = ~range
 	%prefix = ~parts/first[~index]
-	~fn/owned = @str.equal(@span.bytes(~parser/sources[], %prefix), &s"&own")
+	~fn/signature/owned = @str.equal(@span.bytes(~parser/sources[], %prefix), &s"&own")
 	; Ownership precedes any status marker and consumes no physical argument.
-	&if ~fn/owned {
+	&if ~fn/signature/owned {
 		~index = add i64 ~index, 1
 		; Avoid treating a final ownership marker as a native return type.
 		&if icmp uge i64 ~index, ~parts/len {
@@ -206,8 +213,8 @@ define private i1 @function.result(&ref %Type.Parser ~parser, &ref %Function ~fn
 		%fallible = @str.equal(%marker, &s"!")
 		; Only a result prefix introduces status. Body negation and metadata stay native.
 		&if or i1 %fallible, &(@str.equal(%marker, &s"?")) {
-			~fn/outcome = select i1 %fallible, i32 &Outcome::Fallible, i32 &Outcome::Optional
-			~fn/return_span/start = ~parts/last/start
+			~fn/signature/outcome = select i1 %fallible, i32 &Outcome::Fallible, i32 &Outcome::Optional
+			~fn/signature/return_span/start = ~parts/last/start
 			; Other calling conventions and result attributes need raw calls.
 			&if icmp ugt i64 ~parts/len, 1 {
 				%prior = @span.bytes(~parser/sources[], ~parts/previous)
@@ -218,28 +225,40 @@ define private i1 @function.result(&ref %Type.Parser ~parser, &ref %Function ~fn
 			}
 		}
 		; Keep attributes outside the replacement and out of shorthand calls.
-		&if icmp ne i64 ~fn/return_span/start, %start/start {
+		&if icmp ne i64 ~fn/signature/return_span/start, %start/start {
 			; Never erase unrecognized tokens between ownership and the result.
-			&if ~fn/owned {
+			&if ~fn/signature/owned {
 				&ret @diagnostics.error(~parser/diagnostics[], %start, &s"invalid_owned_result", &s"unexpected owned result prefix", &s"write &own Type, &own !Type or &own ?Type")
 			}
 			~fn/eligible = false
 		}
 	}
 	; Erase the ownership marker together with any status marker.
-	&if ~fn/owned { ~fn/return_span/start = %prefix/start }
+	&if ~fn/signature/owned { ~fn/signature/return_span/start = %prefix/start }
 	; The result retains both its source annotation and its lowered spelling.
-	&try @type.parse(~parser, ~range, ~fn/result)
+	&try @type.parse(~parser, ~range, ~fn/signature/result)
 	; A pending application may still resolve to untouched native syntax.
-	&if icmp ne i64 ~fn/result/llvm/len, 0 {
-		~fn/header_rewrite = xor i1 &(@str.equal(@span.bytes(~parser/sources[], ~fn/return_span), ~fn/result/llvm)), true
+	&if icmp ne i64 ~fn/signature/result/llvm/len, 0 {
+		~fn/header_rewrite = xor i1 &(@str.equal(@span.bytes(~parser/sources[], ~fn/signature/return_span), ~fn/signature/result/llvm)), true
 	}
+	&ret true
+}
+
+; Bind expectations only after the parameter occupies its final slot. A direct
+; copy can point back into its source and a borrowed copy can do so via children.
+define internal i1 @parameter.expect(&ref %Arena ~arena, &ref %Parameter ~arg, %Span %site) {
+	&ref ~actual: %Type = @type.canonical(~arg/typ)
+	; Reference roots belong to the same arena as the effective parameter.
+	&if icmp eq i32 ~arg/passing, &Passing::Reference {
+		~arg/expected = @type.address(~arena, ~actual, %site, &(icmp eq i32 ~arg/mode, &Parameter::Input))
+		&ret icmp ne ptr ~arg/expected, null
+	}
+	~arg/expected = &addr(~actual)
 	&ret true
 }
 
 ; Separate the emitted operand spelling from the source argument constraint.
 define internal i1 @function.interface(&ref %Type.Parser ~parser, &ref %Parameter ~arg, i1 %definition) {
-	&ref ~actual: %Type = @type.canonical(~arg/typ)
 	; Erased values cannot supply an immutable LLVM register.
 	&if and i1 &(icmp eq i32 ~arg/mode, &Parameter::Ordinary), &(@type.runtime_sized(~arg/typ)) {
 		; An unnamed prototype still communicates indirect passing.
@@ -258,13 +277,12 @@ define internal i1 @function.interface(&ref %Type.Parser ~parser, &ref %Paramete
 			~arg/passing = &Passing::Indirect
 			~arg/abi = &s"ptr"
 		}
-		~arg/expected = &addr(~actual)
-		&ret true
+	} &else {
+		; Both mutable and read-only borrows lower to an address.
+		~arg/passing = &Passing::Reference
+		~arg/abi = &s"ptr"
 	}
-	~arg/passing = &Passing::Reference
-	~arg/abi = &s"ptr"
-	~arg/expected = @type.address(~parser/arena[], ~actual, ~arg/typ/span, %input)
-	&ret icmp ne ptr ~arg/expected, null
+	&ret @parameter.expect(~parser/arena[], ~arg, ~arg/typ/span)
 }
 
 ; Native attributes may contain nested types, but a top-level binding or
@@ -323,7 +341,7 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 		~arg/mode = &Parameter::Own
 	} &elif @str.equal(%first, &s"&take") {
 		; Only a distinct failure status can reject provisional resources.
-		&if icmp ne i32 ~fn/outcome, &Outcome::Fallible {
+		&if icmp ne i32 ~fn/signature/outcome, &Outcome::Fallible {
 			&ret @diagnostics.error(~parser/diagnostics[], %span, &s"invalid_take", &s"&take requires a fallible function", &s"declare !void or !Type, or use &own for unconditional consumption")
 		}
 		~arg/mode = &Parameter::Take
@@ -449,7 +467,7 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 define private i1 @function.arguments(&ref %Type.Parser ~parser, &ref %Function ~fn, &ref %Scanner ~scan) {
 	%start = ~scan/pos
 	~span: %Span
-	~tail: %Span = @type.interior(~fn/parameters)
+	~tail: %Span = @type.interior(~fn/signature/parameters)
 	~fn/layout_start = ~tail/end
 	; Count only fixed arguments and remember the end of the last spelling.
 	&while true {
@@ -459,16 +477,16 @@ define private i1 @function.arguments(&ref %Type.Parser ~parser, &ref %Function 
 		&if icmp eq i64 ~span/start, ~span/end { &break }
 		~tail/start = ~span/end
 		; No fixed argument can follow an ellipsis.
-		&if ~fn/variadic {
+		&if ~fn/signature/variadic {
 			&ret @diagnostics.error(~parser/diagnostics[], ~span, &s"parameter_after_ellipsis", &s"parameter after ellipsis", &s"put ... last")
 		}
 		; A variadic tail has no argument descriptor or shorthand ABI.
 		&if @str.equal(@span.bytes(~parser/sources[], ~span), &s"...") {
 			~fn/layout_start = ~span/start
-			~fn/variadic = true
+			~fn/signature/variadic = true
 			&continue
 		}
-		~fn/count = add i64 ~fn/count, 1
+		~fn/signature/count = add i64 ~fn/signature/count, 1
 	}
 	~parts: %Type.Parts
 	; Distinguish the final separator from commas in comments.
@@ -476,18 +494,18 @@ define private i1 @function.arguments(&ref %Type.Parser ~parser, &ref %Function 
 	; A managed trailing comma requires removal even on a native header.
 	&if icmp ne i64 ~parts/len, 0 { ~fn/header_rewrite = true }
 	; Avoid allocating empty storage for a nullary or purely variadic function.
-	&if icmp eq i64 ~fn/count, 0 { &ret true }
-	~fn/args = @arena.alloc(~parser/arena[], ~fn/count, &sizeof(%Parameter))
+	&if icmp eq i64 ~fn/signature/count, 0 { &ret true }
+	~fn/signature/args = @arena.alloc(~parser/arena[], ~fn/signature/count, &sizeof(%Parameter))
 	; Every inline type must be at its final address before binding expectations.
-	&try icmp ne ptr ~fn/args, null
+	&try icmp ne ptr ~fn/signature/args, null
 	~scan/pos = %start
 	~i: i64 = 0
 	; Fill exactly the fixed slots measured above.
-	&while icmp ult i64 ~i, ~fn/count {
+	&while icmp ult i64 ~i, ~fn/signature/count {
 		; Reuse the bounded scanner and its delimiter stack.
 		&try @scanner.element(~scan, ~span)
 		; Preserve the first header diagnostic on an invalid parameter.
-		&try @function.parameter(~parser, ~fn, ~fn/args[~i], ~span)
+		&try @function.parameter(~parser, ~fn, ~fn/signature/args[~i], ~span)
 		~i = add i64 ~i, 1
 	}
 	&ret true
@@ -501,19 +519,19 @@ define internal i1 @function.collect(&ref %Type.Parser ~parser, &ref %Function ~
 	%named = icmp eq i64 &(@str.find_byte(&s"0123456789\22", %text/data[1])), -1
 	; Linkage and result modifiers precede the name.
 	&try @function.result(~parser, ~fn, ~header, %name)
-	~header/start = ~fn/parameters/end
+	~header/start = ~fn/signature/parameters/end
 	~suffix: %Type.Parts
 	; Exclude whitespace and comments after the parameter list.
 	&try @type.parts(~parser, ~header, ~suffix)
 	; Unhandled trailing attributes may affect call lowering.
 	&if icmp ne i64 ~suffix/len, 0 { ~fn/eligible = false }
-	~scan: %Scanner = @scanner.init(~parser/sources[], ~parser/diagnostics[], @type.interior(~fn/parameters))
+	~scan: %Scanner = @scanner.init(~parser/sources[], ~parser/diagnostics[], @type.interior(~fn/signature/parameters))
 	%ok = @function.arguments(~parser, ~fn, ~scan)
 	@scanner.destroy(~scan)
 	; Native catalogues accept plain variadic declarations even without shorthand.
-	~fn/plain_signature = ~fn/eligible
-	~fn/ordinary_abi = and i1 ~fn/eligible, &(xor i1 ~fn/variadic, true)
-	~fn/eligible = and i1 ~fn/ordinary_abi, %named
+	~fn/signature/plain_signature = ~fn/eligible
+	~fn/signature/ordinary_abi = and i1 ~fn/eligible, &(xor i1 ~fn/signature/variadic, true)
+	~fn/eligible = and i1 ~fn/signature/ordinary_abi, %named
 	&ret %ok
 }
 

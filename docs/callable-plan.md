@@ -15,7 +15,7 @@ This is a plan for [typed callbacks](https://github.com/jacogr/xllc/issues/498).
 | Delivered | [S1](https://github.com/jacogr/xllc/pull/496) recovers recursive Clang types. The [B0 evidence](https://github.com/jacogr/xllc/issues/453#issuecomment-7942849091) still needs native Linux audit runs. Cross-target probes cover a different question. |
 | Agreed | Use `&const` for read-only access. Keep `&ref` writable. Share a source signature across functions, trait slots and callback types. |
 | Proposed for review | Directional callback checking, explicit erased C boundaries, indirect shorthand and the library pilot below. |
-| Open before FP1 | Embed the signature in functions and methods, or give all consumers stable arena pointers. Measure copy cost, allocations and lifetime constraints before choosing. |
+| FP1 | [Embed the signature](#fp1-measurement) in stable function and method records. Allocate independent parameter storage for substitutions. |
 | Open before FP4 | Specify which pointer contracts guarantee valid storage for a borrowed implementation. Matching LLVM pointer types alone provides no such guarantee. |
 
 ## Y9 read-only access
@@ -41,9 +41,24 @@ Keep Python's constant collection intact. [Bootstrap read-only support](https://
 
 ## Shared signature
 
-Extract the source contract carried by `%Function` and the full function record embedded in `%Method`. Keep the result type and span, outcome, ownership, parameter array and count, variadic flag, owned generic binders and supported ABI facts together. Keep declaration identity, linkage, body, generated names, prologue and implementation metadata with their owners. Store the dispatch context, slot and evaluated target separately from the contract.
+FP1 embeds `%Signature` in the arena-allocated `%Function` and the fixed `%Method` array. The contract contains the result and its span, outcome, ownership, parameter group and count, variadic flag, generic scope and supported ABI facts. Declaration identity, linkage, body, generated names, prologue and implementation metadata stay with their owners. A method carries its own declaration index, slot and builtin marker. Dispatch context stays outside the contract.
 
-Reuse `%Parameter` with its authored mode, passing convention, type and effective expected address. Unnamed callback parameters can have empty names. A populated expectation may point into its own record. Allocate at a stable address and repair dependent pointers when substituting a copy. Function types are unsized and can reference a signature indirectly, breaking the recursive layout dependency with `%Type`.
+Allocate `%Parameter` arrays in their final arena before binding expectations. A direct expectation may address the inline type. A borrowed expectation can point back through its children. Copies that share an immutable array also share its lifetime. When specializing a method, populate each worker-owned parameter first and then rebuild its expectation with `@parameter.expect`. Preserve canonical aliases and binder identities. Worker storage must never escape into a permanent signature. A future callback type can refer to a signature indirectly to break the recursive dependency with `%Type`.
+
+### FP1 measurement
+
+LLVM 22 folded record strides from the expanded compiler IR for Darwin arm64, Linux arm64 and Linux x86-64. All three target layouts agreed.
+
+| Record | Before FP1 | Embedded FP1 |
+|---|---:|---:|
+| `%Function` | 392 B | 392 B |
+| `%Method` | 456 B | 336 B |
+| `%Parameter` | 224 B | 224 B |
+| `%Signature` | — | 232 B |
+
+Before Y16, a scratch compiler at `f497337` counted 981 original function allocations and 42 shallow import copies during self-expansion. An estimated 168-byte pointer owner sharing all imported signatures would reduce the copied payload from 16,464 to 7,056 bytes. With a separate 232-byte signature for each original, total function and signature payload would fall from 401,016 to 399,456 bytes at the cost of 981 extra arena requests and an indirection. These estimates exclude arena slack and do not measure elapsed time. The trait fixture had four slots in two arrays and four dispatch copies involving six parameters.
+
+On Darwin arm64, `build/xllc expand src/xllc.xlls --stats` compared Y16 at `927637a` with FP1. Permanent arena use rose from 1,712,152 to 1,716,088 bytes (449 to 451 blocks), peak worker use from 74,408 to 74,536 bytes, and expanded IR from 3,784,727 to 3,808,709 bytes. The changed compiler source includes two more functions. Eight representative inputs produced byte-identical expanded IR and inspection JSON. The query callback still takes three pointers.
 
 Share type traversal while retaining distinct operations for exact redeclaration equality, directional callback compatibility and trait implementation matching. Preserve existing trait adapters. Reuse an unchanged signature. When needed, materialize a substituted signature in the arena appropriate to its lifetime. Never mutate the declaration or retain function-local evidence in permanent records.
 

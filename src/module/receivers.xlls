@@ -246,10 +246,10 @@ define internal i1 @receiver.select(&ref %FunctionEmitter ~work, &ref %Type.Part
 		&ret @diagnostics.error(~work/inputs/diagnostics[], ~receiver/operation, &s"unknown_receiver_operation", &s"unknown receiver operation", &s"declare the operation under the lowercase type name or use a direct call")
 	}
 	; A receiver must occupy an existing first parameter.
-	&if icmp eq i64 ~call/fn[]/count, 0 {
-		&ret @resolve.conflict(~work/inputs/diagnostics[], ~receiver/operation, ~call/fn[]/parameters, &s"missing_receiver_parameter", &s"operation has no receiver parameter", &s"use a direct call or declare a matching first parameter")
+	&if icmp eq i64 ~call/fn[]/signature/count, 0 {
+		&ret @resolve.conflict(~work/inputs/diagnostics[], ~receiver/operation, ~call/fn[]/signature/parameters, &s"missing_receiver_parameter", &s"operation has no receiver parameter", &s"use a direct call or declare a matching first parameter")
 	}
-	&ref ~param: %Parameter = &addr(~call/fn[]/args[])
+	&ref ~param: %Parameter = &addr(~call/fn[]/signature/args[])
 	&ref ~formal: %Type = @type.canonical(~param/typ)
 	%reference = icmp eq i32 ~param/passing, &Passing::Reference
 	%pointer = icmp eq i32 ~receiver/actual[]/kind, &Type::Pointer

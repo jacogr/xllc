@@ -11,34 +11,34 @@
 &include "diagnostics.xlls"
 
 ; Compare declared source types before considering any address-to-value adapter.
-define private i1 @impl.compatible(&ref %Impl ~impl, &ref %Function ~required, &ref %Function ~target) {
+define private i1 @impl.compatible(&ref %Impl ~impl, &ref %Signature ~required, &ref %Function ~target) {
 	; Neither an extra parameter nor a status convention can be adapted.
-	&try icmp eq i64 ~required/count, ~target/count
+	&try icmp eq i64 ~required/count, ~target/signature/count
 	; Only ordinary fixed call instructions are generated.
-	&try ~target/ordinary_abi
+	&try ~target/signature/ordinary_abi
 	; Receiver binders correspond by position across independent declarations.
-	&try icmp eq i1 &(icmp eq ptr ~impl/scope, null), &(icmp eq ptr ~target/generics, null)
+	&try icmp eq i1 &(icmp eq ptr ~impl/scope, null), &(icmp eq ptr ~target/signature/generics, null)
 	; Every target layout must have a matching capture in the record.
 	&if icmp ne ptr ~impl/scope, null {
 		; Unused target parameters cannot acquire arbitrary layouts.
-		&try icmp eq i64 ~impl/scope[]/len, ~target/generics[]/len
+		&try icmp eq i64 ~impl/scope[]/len, ~target/signature/generics[]/len
 	}
 	; An adapter cannot erase responsibility for a returned resource.
-	&try icmp eq i1 ~required/owned, ~target/owned
+	&try icmp eq i1 ~required/owned, ~target/signature/owned
 	; Fallibility survives adaptation unchanged.
-	&try icmp eq i32 ~required/outcome, ~target/outcome
+	&try icmp eq i32 ~required/outcome, ~target/signature/outcome
 	; Compare payloads even when both applications physically return i1.
-	&try @type.equal(~required/result, ~target/result)
+	&try @type.equal(~required/result, ~target/signature/result)
 	~i: i64 = 0
 	; Decide independently for each parameter of a mixed signature.
 	&while icmp ult i64 ~i, ~required/count {
 		&ref ~from: %Parameter = ~required/args[~i]
-		&ref ~to: %Parameter = ~target/args[~i]
+		&ref ~to: %Parameter = ~target/signature/args[~i]
 		~expected: ptr(%Type) = &addr(~from/typ)
 		; Only Self varies with the association.
 		&if icmp eq i32 ~from/typ/kind, &Type::Variable { ~expected = ~impl/owner }
 		; Opaque pointers cannot erase a source type mismatch.
-		&try @type.match(~expected[], ~to/typ, ~impl/scope, ~target/generics)
+		&try @type.match(~expected[], ~to/typ, ~impl/scope, ~target/signature/generics)
 		; An adapter cannot change which party destroys the argument.
 		&if or i1 &(@parameter.transfers(~from/mode)), &(@parameter.transfers(~to/mode)) {
 			; Preserve the commitment point across dispatch.
@@ -344,7 +344,7 @@ define internal i1 @impl.resolve(&ref %Type.Parser ~parser, &ref %Context ~ctx) 
 		; Generic destroyers remain available to direct calls without captures.
 		&while icmp ne ptr ~fn, null {
 			; The adapter captures the same layout and bound order as a direct call.
-			&try @impl.register(~parser, ~ctx, ~item/trait[], @type.canonical(~fn[]/args[]/typ), ~fn[]/destroy, zeroinitializer, ~fn[]/generics, ~fn, ~number)
+			&try @impl.register(~parser, ~ctx, ~item/trait[], @type.canonical(~fn[]/signature/args[]/typ), ~fn[]/destroy, zeroinitializer, ~fn[]/signature/generics, ~fn, ~number)
 			~fn = ~fn[]/next_destroy
 		}
 	}

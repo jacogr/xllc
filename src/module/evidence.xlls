@@ -108,7 +108,7 @@ define internal i1 @evidence.collect(&ref %FunctionEmitter ~work, &ref %Resolved
 	%start = ~scan/pos
 	~i: i64 = 0
 	; Arity has already been checked on this bounded list.
-	&while icmp ult i64 ~i, ~fn/count {
+	&while icmp ult i64 ~i, ~fn/signature/count {
 		~site: %Span = ~call/receiver/site
 		%receiver = and i1 &(icmp eq i64 ~i, 0), &(icmp ne ptr ~call/receiver/actual, null)
 		; Only explicit operands consume an element of the bounded list.
@@ -116,7 +116,7 @@ define internal i1 @evidence.collect(&ref %FunctionEmitter ~work, &ref %Resolved
 			; Use the argument expression itself as the origin of any evidence.
 			&try @scanner.element(~scan, ~site)
 		}
-		&ref ~param: %Parameter = ~fn/args[~i]
+		&ref ~param: %Parameter = ~fn/signature/args[~i]
 		~i = add i64 ~i, 1
 		; Fixed parameters still undergo normal validation during materialization.
 		&if !~param/expected[]/has_variables { &continue }

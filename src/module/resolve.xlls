@@ -293,7 +293,7 @@ define private i1 @resolve.signature(&ref %Type.Parser ~parser, &ref %Module ~mo
 	&try @resolve.type(~parser, ~module, ~typ)
 	; A grouped native type still requires its original LLVM calling convention.
 	&if and i1 %named, &(icmp eq i32 ~typ/kind, &Type::Native) {
-		~fn/ordinary_abi = false
+		~fn/signature/ordinary_abi = false
 		~fn/eligible = false
 	} &elif or i1 %pending, &(icmp ne ptr ~typ/canonical, null) {
 		; Confirm a rewrite only after resolving grouped and symbolic children.
@@ -304,28 +304,28 @@ define private i1 @resolve.signature(&ref %Type.Parser ~parser, &ref %Module ~mo
 
 ; The expected pointers installed during collection already target final storage.
 define internal i1 @resolve.function(&ref %Type.Parser ~parser, &ref %Module ~module, &ref %Function ~fn) {
-	~parser/generics = ~fn/generics
+	~parser/generics = ~fn/signature/generics
 	; Resolve table identities before comparing repeated prototypes.
-	&if icmp ne ptr ~fn/generics, null {
+	&if icmp ne ptr ~fn/signature/generics, null {
 		; Unused constraints still contribute to the ABI.
-		&try @trait.bounds(~parser, ~module, ~fn/generics[])
+		&try @trait.bounds(~parser, ~module, ~fn/signature/generics[])
 	}
 	; Finalize the result even for a declaration without parameters.
-	&try @resolve.signature(~parser, ~module, ~fn, ~fn/result)
+	&try @resolve.signature(~parser, ~module, ~fn, ~fn/signature/result)
 	; A pointer never transfers ownership of its pointee implicitly.
-	&if ~fn/owned {
-		&ref ~result: %Type = @type.canonical(~fn/result)
+	&if ~fn/signature/owned {
+		&ref ~result: %Type = @type.canonical(~fn/signature/result)
 		; Only named objects and rigid variables can have a destroy capability.
 		&if and i1 &(icmp ne i32 ~result/kind, &Type::Named), &(icmp ne i32 ~result/kind, &Type::Variable) {
-			&ret @diagnostics.error(~parser/diagnostics[], ~fn/return_span, &s"invalid_owned_result", &s"expected an owned object result", &s"return a named resource or a generic object with a destroy operation")
+			&ret @diagnostics.error(~parser/diagnostics[], ~fn/signature/return_span, &s"invalid_owned_result", &s"expected an owned object result", &s"return a named resource or a generic object with a destroy operation")
 		}
 	}
 	~i: i64 = 0
 	; Freeze the declared ABI before any body is emitted.
 	&try @function.abi(~parser, ~fn)
 	; Finish argument types in place before exposing the interface.
-	&while icmp ult i64 ~i, ~fn/count {
-		&ref ~arg: %Parameter = ~fn/args[~i]
+	&while icmp ult i64 ~i, ~fn/signature/count {
+		&ref ~arg: %Parameter = ~fn/signature/args[~i]
 		; References retain the original object type.
 		&try @resolve.signature(~parser, ~module, ~fn, ~arg/typ)
 		; Transfer contracts apply only to destructible object shapes.
@@ -377,40 +377,40 @@ define private i1 @trait.same(&ref %Generics ~a, &ref %Generics ~b) {
 ; address and retain their original object annotation.
 define internal i1 @resolve.same(&ref %Function ~left, &ref %Function ~right) {
 	; Repeated headers must agree on who cleans the successful result.
-	&try icmp eq i1 ~left/owned, ~right/owned
+	&try icmp eq i1 ~left/signature/owned, ~right/signature/owned
 	; Equal status bits cannot make failure and absence interchangeable.
-	&try icmp eq i32 ~left/outcome, ~right/outcome
+	&try icmp eq i32 ~left/signature/outcome, ~right/signature/outcome
 	; A changed fixed prefix or variadic tail changes the call contract.
-	&try icmp eq i64 ~left/count, ~right/count
+	&try icmp eq i64 ~left/signature/count, ~right/signature/count
 	; A variadic declaration cannot stand in for a fixed signature.
-	&try icmp eq i1 ~left/variadic, ~right/variadic
+	&try icmp eq i1 ~left/signature/variadic, ~right/signature/variadic
 	; A raw-only header must not leave an earlier shorthand target callable.
-	&try icmp eq i1 ~left/ordinary_abi, ~right/ordinary_abi
+	&try icmp eq i1 ~left/signature/ordinary_abi, ~right/signature/ordinary_abi
 	; Arity includes parameters unused by either declaration.
-	&try icmp eq i1 &(icmp eq ptr ~left/generics, null), &(icmp eq ptr ~right/generics, null)
+	&try icmp eq i1 &(icmp eq ptr ~left/signature/generics, null), &(icmp eq ptr ~right/signature/generics, null)
 	; Only generic signatures own parameter arrays.
-	&if icmp ne ptr ~left/generics, null {
+	&if icmp ne ptr ~left/signature/generics, null {
 		; Correspondence is positional and total.
-		&try icmp eq i64 ~left/generics[]/len, ~right/generics[]/len
+		&try icmp eq i64 ~left/signature/generics[]/len, ~right/signature/generics[]/len
 		; Matching layouts alone do not ensure matching table arguments.
-		&try @trait.same(~left/generics[], ~right/generics[])
+		&try @trait.same(~left/signature/generics[], ~right/signature/generics[])
 	}
 	; The two results must agree before pointer erasure.
-	&try @type.match(~left/result, ~right/result, ~left/generics, ~right/generics)
+	&try @type.match(~left/signature/result, ~right/signature/result, ~left/signature/generics, ~right/signature/generics)
 	~i: i64 = 0
 	; Ignore parameter names and definition-local by-value modes.
-	&while icmp ult i64 ~i, ~left/count {
+	&while icmp ult i64 ~i, ~left/signature/count {
 		; A borrowed address must never substitute for an independent snapshot.
-		&try icmp eq i32 ~left/args[~i]/passing, ~right/args[~i]/passing
+		&try icmp eq i32 ~left/signature/args[~i]/passing, ~right/signature/args[~i]/passing
 		; Borrow permissions must agree even though both modes lower to ptr.
-		&try icmp eq i1 &(icmp eq i32 ~left/args[~i]/mode, &Parameter::Input), &(icmp eq i32 ~right/args[~i]/mode, &Parameter::Input)
+		&try icmp eq i1 &(icmp eq i32 ~left/signature/args[~i]/mode, &Parameter::Input), &(icmp eq i32 ~right/signature/args[~i]/mode, &Parameter::Input)
 		; Matching ABI operands must also transfer at the same point.
-		&if or i1 &(@parameter.transfers(~left/args[~i]/mode)), &(@parameter.transfers(~right/args[~i]/mode)) {
+		&if or i1 &(@parameter.transfers(~left/signature/args[~i]/mode)), &(@parameter.transfers(~right/signature/args[~i]/mode)) {
 			; Ordinary copies cannot substitute for either transfer contract.
-			&try icmp eq i32 ~left/args[~i]/mode, ~right/args[~i]/mode
+			&try icmp eq i32 ~left/signature/args[~i]/mode, ~right/signature/args[~i]/mode
 		}
 		; Assignment compatibility would incorrectly relax nested annotations.
-		&try @type.match(~left/args[~i]/typ, ~right/args[~i]/typ, ~left/generics, ~right/generics)
+		&try @type.match(~left/signature/args[~i]/typ, ~right/signature/args[~i]/typ, ~left/signature/generics, ~right/signature/generics)
 		~i = add i64 ~i, 1
 	}
 	&ret true
@@ -435,21 +435,21 @@ define internal i1 @resolve.plain_external(&ref %Function ~fn) {
 	; Definitions must satisfy the exact managed contract.
 	&try xor i1 ~fn/definition, true
 	; Exclude variadics, calling conventions and unsupported attributes.
-	&try ~fn/ordinary_abi
+	&try ~fn/signature/ordinary_abi
 	; Internal symbols never share an external contract.
 	&try @str.equal(~fn/linkage, &s"external")
 	; Generic signatures may require layout or trait arguments.
-	&try icmp eq ptr ~fn/generics, null
+	&try icmp eq ptr ~fn/signature/generics, null
 	; Ownership and status are part of the source contract.
-	&try xor i1 ~fn/owned, true
+	&try xor i1 ~fn/signature/owned, true
 	; A status result may introduce another output argument.
-	&try icmp eq i32 ~fn/outcome, &Outcome::Ordinary
+	&try icmp eq i32 ~fn/signature/outcome, &Outcome::Ordinary
 	; The result must also have a supported representation.
-	&try @resolve.external_value(~fn/result)
+	&try @resolve.external_value(~fn/signature/result)
 	~i: i64 = 0
 	; Even equal lowered pointers can represent references or transfers.
-	&while icmp ult i64 ~i, ~fn/count {
-		&ref ~arg: %Parameter = ~fn/args[~i]
+	&while icmp ult i64 ~i, ~fn/signature/count {
+		&ref ~arg: %Parameter = ~fn/signature/args[~i]
 		; Admit only plain by-value parameter declarations.
 		&try icmp eq i32 ~arg/mode, &Parameter::Ordinary
 		; No operand may require an implicit address.
@@ -469,14 +469,14 @@ define internal i1 @resolve.external_views(&ref %Function ~left, &ref %Function 
 	; The proof must be independent of registration order.
 	&try @resolve.plain_external(~right)
 	; Compare every fixed operand and the direct result.
-	&try icmp eq i64 ~left/count, ~right/count
+	&try icmp eq i64 ~left/signature/count, ~right/signature/count
 	; A matching parameter list cannot compensate for a different return ABI.
-	&try @str.equal(~left/abi, ~right/abi)
+	&try @str.equal(~left/signature/abi, ~right/signature/abi)
 	~i: i64 = 0
 	; Only pointer annotations may differ after validation.
-	&while icmp ult i64 ~i, ~left/count {
+	&while icmp ult i64 ~i, ~left/signature/count {
 		; Preserve exact scalar widths and pointer address spaces.
-		&try @str.equal(~left/args[~i]/abi, ~right/args[~i]/abi)
+		&try @str.equal(~left/signature/args[~i]/abi, ~right/signature/args[~i]/abi)
 		~i = add i64 ~i, 1
 	}
 	&ret true
@@ -523,8 +523,8 @@ define private i1 @trait.methods(&ref %Type.Parser ~parser, &ref %Module ~module
 			&if or i1 &(icmp ne i64 ~count, 1), &(icmp ne i64 ~parts/len, 5) { &ret @trait.invalid(~parser, ~site) }
 			; Only destroy has a compiler role.
 			&if !@str.equal(@span.bytes(~parser/sources[], ~parts/first[1]), &s"destroy") { &ret @trait.invalid(~parser, ~site) }
-			~method/signature/destroy = ~parts/first[0]
-			~method/signature/destroy/end = ~parts/first[1]/end
+			~method/destroy = ~parts/first[0]
+			~method/destroy/end = ~parts/first[1]/end
 			~site/start = ~parts/first[2]/start
 			~trait/destroy = true
 		}
@@ -541,24 +541,27 @@ define private i1 @trait.methods(&ref %Type.Parser ~parser, &ref %Module ~module
 		&if icmp ne i64 %old, -1 {
 			&ret @resolve.conflict(~parser/diagnostics[], ~method/site, ~trait/methods[%old]/site, &s"duplicate_trait_method", &s"duplicate method", &s"keep one signature per operation")
 		}
-		&ref ~fn: %Function = ~method/signature
-		~fn/decl = ~trait/decl
-		~fn/parameters = ~parts/last
-		~fn/method = true
-		~fn/slot = ~trait/len
+		~method/decl = ~trait/decl
+		~method/slot = ~trait/len
+		~method/signature/parameters = ~parts/last
+		; Collect with temporary header state. Parameters are allocated directly
+		; in the permanent arena, so no expected type points into this local.
+		~fn: %Function
+		@method.interface(~method, ~fn)
 		~parser/generics = &addr(~trait/self)
 		; Share result syntax, access modes and status lowering with ordinary functions.
 		&try @function.collect(~parser, ~fn, ~site, ~method/site)
-		~fn/generics = &addr(~trait/self)
+		~fn/signature/generics = &addr(~trait/self)
 		; Finish aliases and ABI spellings before comparing implementations.
 		&try @resolve.function(~parser, ~module, ~fn)
-		~fn/generics = null
+		~fn/signature/generics = null
+		~method/signature = ~fn/signature
 		; This increment has no type-dependent returns or variadic slots.
-		&if or i1 ~fn/result/has_variables, &(or i1 &(icmp eq i64 ~fn/count, 0), &(xor i1 ~fn/ordinary_abi, true)) { &ret @trait.invalid(~parser, ~site) }
+		&if or i1 ~fn/signature/result/has_variables, &(or i1 &(icmp eq i64 ~fn/signature/count, 0), &(xor i1 ~fn/signature/ordinary_abi, true)) { &ret @trait.invalid(~parser, ~site) }
 		~j: i64 = 0
 		; Only whole borrowed Self positions are substituted at dispatch.
-		&while icmp ult i64 ~j, ~fn/count {
-			&ref ~arg: %Parameter = ~fn/args[~j]
+		&while icmp ult i64 ~j, ~fn/signature/count {
+			&ref ~arg: %Parameter = ~fn/signature/args[~j]
 			; The receiver always names Self, even if later parameters are concrete.
 			&if or i1 &(icmp eq i64 ~j, 0), ~arg/typ/has_variables {
 				; Nested or copied Self would need additional layout evidence.
@@ -569,9 +572,9 @@ define private i1 @trait.methods(&ref %Type.Parser ~parser, &ref %Module ~module
 		; Match the registered callable's complete source contract.
 		&if ~trait/destroy {
 			; The context cannot hide extra arguments or a status bit.
-			&if or i1 &(icmp ne i64 ~fn/count, 1), &(icmp ne i32 ~fn/args[]/mode, &Parameter::Reference) { &ret @trait.invalid(~parser, ~site) }
+			&if or i1 &(icmp ne i64 ~fn/signature/count, 1), &(icmp ne i32 ~fn/signature/args[]/mode, &Parameter::Reference) { &ret @trait.invalid(~parser, ~site) }
 			; A destroy slot has neither payload nor status.
-			&if !@str.equal(~fn/abi, &s"void") { &ret @trait.invalid(~parser, ~site) }
+			&if !@str.equal(~fn/signature/abi, &s"void") { &ret @trait.invalid(~parser, ~site) }
 			; The receiver operation must agree with the role.
 			&if !@str.equal(~method/name, &s"destroy") { &ret @trait.invalid(~parser, ~site) }
 		}
@@ -663,7 +666,7 @@ define private i1 @resolve.declaration(&ref %Type.Parser ~parser, &ref %Module ~
 	; Later declarations can refer to a definition or an earlier prototype.
 	&if icmp ne i64 %id, -1 {
 		~first = ~module/data[%id]/function
-		%callable = or i1 ~first[]/ordinary_abi, ~fn/ordinary_abi
+		%callable = or i1 ~first[]/signature/ordinary_abi, ~fn/signature/ordinary_abi
 		%managed = or i1 ~first[]/header_rewrite, ~fn/header_rewrite
 		; Leave unrelated raw-only interfaces to LLVM.
 		&if or i1 %callable, %managed {
