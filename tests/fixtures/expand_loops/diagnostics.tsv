@@ -1,0 +1,30 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# case	code	selection (- for stderr only)
+outside-break	outside_loop	-
+nested-continue	outside_loop	-
+after-loop	outside_loop	-
+break-value	unexpected_loop_operand	-
+continue-end	missing_terminator	-
+return-end	missing_terminator	-
+after-break	instruction_after_terminator	-
+after-continue	instruction_after_terminator	-
+local-escape	unknown_binding	-
+jump-entry	native_region_mismatch	-
+jump-out	native_region_mismatch	-
+jump-in	native_region_mismatch	-
+switch-out	native_region_mismatch	-
+jump-outer	native_region_mismatch	-
+condition-type	condition_type_mismatch	-
+missing-condition	missing_condition	-
+missing-body	missing_loop_body	-
+else-suffix	unexpected_loop_suffix	-
+ret-suffix	unexpected_loop_suffix	-
+if-suffix	unexpected_loop_suffix	-
+unknown-suffix	unexpected_loop_suffix	-
+arm-suffix	unexpected_arm	-
+try-integer	invalid_try_result	-
+try-void	invalid_try_result	-
+try-missing	missing_condition	-
+try-negation	condition_type_mismatch	-
+try-end	missing_terminator	-

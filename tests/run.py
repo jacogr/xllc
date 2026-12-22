@@ -5800,42 +5800,24 @@ def native_expand_conditionals():
 	subprocess.run([llvm / "llvm-as", "-o", program], input=result.stdout, check=True)
 
 	header = b"define void @bad(i1 %flag, i32 %n, ptr %ptr) {\nentry:\n"
-	for body, code in (
-		(b"br i1 %flag, label %init\n , label %end\ninit:\n ~x: i32 = 1\n &ret\nend:\n &ret", b"native_region_mismatch"),
-		(b"br i1 %flag, label %end, label %init\ninit:\n &ref ~x: i32 = %ptr\n &ret\nend:\n &ret", b"native_region_mismatch"),
-		(b"br i1 %flag, label %end, label %init init:\n ~x: i32 = 1\n ret void end: ret void", b"native_region_mismatch"),
-		(b"~x: i32\n br label %entry", b"native_region_mismatch"),
-		(b'br label %"in\\6Eer"\n &if %flag { inner: &ret }', b"native_region_mismatch"),
-		(b"&if %flag { br label %right } &else { right: &ret }", b"native_region_mismatch"),
-		(b"&if %flag { br label %after }\nafter:\n &ret", b"native_region_mismatch"),
-		(b"switch i32 %n, label %init [\n i32 1, label %end\n]\ninit:\n ~x: i32\n &ret\nend:\n &ret", b"native_region_mismatch"),
-		(b"switch i32 %n, label %end[]\n ~x: i32\nend:\n &ret", b"native_region_mismatch"),
-		(b"~x: i32\n indirectbr ptr %ptr, [label %end]\nend:\n &ret", b"unsupported_native_edge"),
-		(b"invoke void @f() to label %ok unwind label %err\nok:\n ~x: i32\n &ret", b"unsupported_native_edge"),
-		(b"~x: i32 = 1\n switch i32 ~x, label %end [ i32 %n, label %end ]\nend:\n &ret", b"constant_operand_required"),
-		(b"~x: i32 = 1\n switch i32 ~x, label %end\n [ i32 ~x, label %end ]\nend:\n &ret", b"constant_operand_required"),
-		(b"&if %flag { &ret } &else { unreachable }\n ; blank\n &ret", b"instruction_after_terminator"),
-		(b"&ret\n unreachable", b"instruction_after_terminator"),
-		(b"&if %flag { &ret }", b"missing_terminator"),
-		(b"&if %flag { ~x: i32 = 0 }\n ~x = ~x", b"unknown_binding"),
-		(b"&if %n { &ret }", b"condition_type_mismatch"),
-		(b"&if !!%flag { &ret }", b"invalid_condition"),
-		(b"&if { &ret }", b"missing_condition"),
-		(b"&if %flag", b"missing_arm_body"),
-		(b"&if %flag { &ret }\n &else { &ret }", b"unexpected_arm"),
-		(b"&if %flag {} &else {} &else {}", b"unexpected_arm"),
-		(b"&if true { " * 80 + b"&ret" + b" }" * 80, b"control_depth")):
-		# Each failure must withhold already staged instructions and labels.
-		result = expand(header + b" " + body + b"\n}\n")
-		if result.returncode != 1 or result.stdout or b"error[" + code + b"]" not in result.stderr or b"help:" not in result.stderr:
-			# Checking the rule prevents unrelated parsing errors from passing.
-			sys.exit(f"native_expand_conditionals: expected {code!r} for {body!r}: {result}")
-		if code == b"native_region_mismatch" and (b"note:" not in result.stderr or b"at line " not in result.stderr):
+	for name, context, result, _ in rejections("native_expand_conditionals", driver, source):
+		if b"help:" not in result.stderr:
+			# Every conditional rejection must give corrective guidance.
+			sys.exit(f"{context}, missing help: {result.stderr!r}")
+		if b"error[native_region_mismatch]" in result.stderr and (b"note:" not in result.stderr or b"at line " not in result.stderr):
 			# Retain the branch, conflicting target and region boundary together.
-			sys.exit(f"native_expand_conditionals: incomplete jump diagnostic: {result}")
-		if body.startswith(b"&if %flag { &ret } &else") and b":3:2: note:" not in result.stderr:
+			sys.exit(f"{context}, incomplete jump diagnostic: {result.stderr!r}")
+		if name == "closed-arms" and b":3:2: note:" not in result.stderr:
 			# The whole conditional closed the block, not just its last return.
-			sys.exit(f"native_expand_conditionals: wrong terminator origin: {result}")
+			sys.exit(f"{context}, wrong terminator origin: {result.stderr!r}")
+
+	# Exercise the generated nesting limit without a long literal fixture.
+	(body, code) = (b'&if true { ' * 80 + b'&ret' + b' }' * 80, b'control_depth')
+	# Each failure must withhold already staged instructions and labels.
+	result = expand(header + b" " + body + b"\n}\n")
+	if result.returncode != 1 or result.stdout or b"error[" + code + b"]" not in result.stderr or b"help:" not in result.stderr:
+		# Checking the rule prevents unrelated parsing errors from passing.
+		sys.exit(f"native_expand_conditionals: expected {code!r} for {body!r}: {result}")
 
 
 def native_expand_loops():
@@ -5880,46 +5862,22 @@ def native_expand_loops():
 		sys.exit("native_expand_loops: incorrect condition lowering")
 
 	source = build / "loop-cases.xlls"
-	for result_type, body, code in (
-		(b"void", b"&break", b"outside_loop"),
-		(b"void", b"&if %flag { &continue }", b"outside_loop"),
-		(b"void", b"&while false { &break }\n &continue", b"outside_loop"),
-		(b"void", b"&while true { &break %flag }", b"unexpected_loop_operand"),
-		(b"void", b"&while true { &continue }", b"missing_terminator"),
-		(b"void", b"&while true { &ret }", b"missing_terminator"),
-		(b"void", b"&while true { &break\n &ret }", b"instruction_after_terminator"),
-		(b"void", b"&while true { &continue\n &ret }", b"instruction_after_terminator"),
-		(b"void", b"&while true { ~n: i32 = 1\n &break }\n ~n = ~n", b"unknown_binding"),
-		(b"void", b"&while true { br label %entry }\n &ret", b"native_region_mismatch"),
-		(b"void", b"&while true { br label %done }\ndone: &ret", b"native_region_mismatch"),
-		(b"void", b"br i1 %flag, label %inside, label %start\nstart:\n &while %flag { inside: &break }\n &ret",
-			b"native_region_mismatch"),
-		(b"void", b"&while true { switch i1 %flag, label %next [i1 true, label %end]\nnext: &continue }\nend: &ret",
-			b"native_region_mismatch"),
-		(b"void", b"&while true { &while false { br label %outer }\nouter: &break }\n &ret", b"native_region_mismatch"),
-		(b"void", b"&while %n { &break }", b"condition_type_mismatch"),
-		(b"void", b"&while { &break }", b"missing_condition"),
-		(b"void", b"&while true", b"missing_loop_body"),
-		(b"void", b"&while true {} &else {}", b"unexpected_loop_suffix"),
-		(b"void", b"&while true {} &ret", b"unexpected_loop_suffix"),
-		(b"void", b"&while true {} &if true { &ret }", b"unexpected_loop_suffix"),
-		(b"void", b"&while true {} &unknown", b"unexpected_loop_suffix"),
-		(b"void", b"&if true {} &ret", b"unexpected_arm"),
-		(b"i32", b"&try %flag", b"invalid_try_result"),
-		(b"void", b"&try true", b"invalid_try_result"),
-		(b"i1", b"&try", b"missing_condition"),
-		(b"i1", b"&try !%n", b"condition_type_mismatch"),
-		(b"i1", b"&try true", b"missing_terminator"),
-		(b"void", b"&while true { &if true { " * 34 + b"&break" + b" } }" * 34, b"control_depth")):
-		# The binding and transfer scope must be correct even after earlier arms close.
-		source.write_bytes(b"define " + result_type + b" @bad(i1 %flag, i32 %n) {\nentry:\n " + body + b"\n}\n")
-		result = subprocess.run([driver, "expand", source], capture_output=True, timeout=15)
-		if result.returncode != 1 or result.stdout or b"error[" + code + b"]" not in result.stderr or b"help:" not in result.stderr:
-			# Reject silent failures, partial IR and unrelated syntax diagnostics.
-			sys.exit(f"native_expand_loops: expected {code!r} for {body!r}: {result}")
-		if code == b"invalid_try_result" and (b":3:2: error[" not in result.stderr or b":1:8: note:" not in result.stderr):
+	for name, context, result, _ in rejections("native_expand_loops", driver, source):
+		if b"help:" not in result.stderr:
+			# Every loop rejection must give corrective guidance.
+			sys.exit(f"{context}, missing help: {result.stderr!r}")
+		if b"error[invalid_try_result]" in result.stderr and (b":3:2: error[" not in result.stderr or b":1:8: note:" not in result.stderr):
 			# Cite both the propagation directive and the incompatible return type.
-			sys.exit(f"native_expand_loops: missing guard locations: {result}")
+			sys.exit(f"{context}, missing guard locations: {result.stderr!r}")
+
+	# Exercise the generated nesting limit without a long literal fixture.
+	(result_type, body, code) = (b'void', b'&while true { &if true { ' * 34 + b'&break' + b' } }' * 34, b'control_depth')
+	# The binding and transfer scope must be correct even after earlier arms close.
+	source.write_bytes(b"define " + result_type + b" @bad(i1 %flag, i32 %n) {\nentry:\n " + body + b"\n}\n")
+	result = subprocess.run([driver, "expand", source], capture_output=True, timeout=15)
+	if result.returncode != 1 or result.stdout or b"error[" + code + b"]" not in result.stderr or b"help:" not in result.stderr:
+		# Reject silent failures, partial IR and unrelated syntax diagnostics.
+		sys.exit(f"native_expand_loops: expected {code!r} for {body!r}: {result}")
 
 
 def native_generic_evidence():

@@ -1,0 +1,115 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; template
+define void @bad(i1 %flag, i32 %n) {
+entry:
+  ; body
+}
+
+; case statement outside-break
+ &break
+
+; case statement nested-continue
+ &if %flag { &continue }
+
+; case statement after-loop
+ &while false { &break }
+ &continue
+
+; case statement break-value
+ &while true { &break %flag }
+
+; case statement continue-end
+ &while true { &continue }
+
+; case statement return-end
+ &while true { &ret }
+
+; case statement after-break
+ &while true { &break
+ &ret }
+
+; case statement after-continue
+ &while true { &continue
+ &ret }
+
+; case statement local-escape
+ &while true { ~n: i32 = 1
+ &break }
+ ~n = ~n
+
+; case statement jump-entry
+ &while true { br label %entry }
+ &ret
+
+; case statement jump-out
+ &while true { br label %done }
+done: &ret
+
+; case statement jump-in
+ br i1 %flag, label %inside, label %start
+start:
+ &while %flag { inside: &break }
+ &ret
+
+; case statement switch-out
+ &while true { switch i1 %flag, label %next [i1 true, label %end]
+next: &continue }
+end: &ret
+
+; case statement jump-outer
+ &while true { &while false { br label %outer }
+outer: &break }
+ &ret
+
+; case statement condition-type
+ &while %n { &break }
+
+; case statement missing-condition
+ &while { &break }
+
+; case statement missing-body
+ &while true
+
+; case statement else-suffix
+ &while true {} &else {}
+
+; case statement ret-suffix
+ &while true {} &ret
+
+; case statement if-suffix
+ &while true {} &if true { &ret }
+
+; case statement unknown-suffix
+ &while true {} &unknown
+
+; case statement arm-suffix
+ &if true {} &ret
+
+; case module try-integer
+define i32 @bad(i1 %flag, i32 %n) {
+entry:
+ &try %flag
+}
+
+; case statement try-void
+ &try true
+
+; case module try-missing
+define i1 @bad(i1 %flag, i32 %n) {
+entry:
+ &try
+}
+
+; case module try-negation
+define i1 @bad(i1 %flag, i32 %n) {
+entry:
+ &try !%n
+}
+
+; case module try-end
+define i1 @bad(i1 %flag, i32 %n) {
+entry:
+ &try true
+}
