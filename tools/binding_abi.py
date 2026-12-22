@@ -14,16 +14,22 @@ BOOTSTRAP = runpy.run_path(str(Path(__file__).resolve().parents[1] / "bootstrap/
 CHARACTERS = """isalnum isalpha isblank iscntrl isdigit isgraph islower isprint
 	ispunct isspace isupper isxdigit tolower toupper""".split()
 
+# C11 7.30 also exposes named character classes and transformations.
+WIDE_CHARACTERS = """iswalnum iswalpha iswblank iswcntrl iswdigit iswgraph iswlower iswprint
+	iswpunct iswspace iswupper iswxdigit towlower towupper wctype iswctype wctrans towctrans""".split()
+
 # Protect the shipped subset independently of the files under review. Other
 # reviewed names can be added without changing the runner or its tests.
 REQUIRED = {
 	"ctype.h": CHARACTERS,
+	"wctype.h": WIDE_CHARACTERS,
 	"string.h": "memchr memcmp memcpy memmove memset strcmp strlen".split(),
 	"stdio.h": "fopen fread fwrite ferror fclose tmpfile fseek fflush".split(),
 }
 # ISO C11 7.24 excludes optional Annex K. Streams cover a sample of 7.21.
 PILOTS = {
 	"ctype.h": CHARACTERS,
+	"wctype.h": WIDE_CHARACTERS,
 	# ISO C11 7.22.5 exercises fixed-arity comparison callbacks.
 	"stdlib.h": ["qsort", "bsearch"],
 	"string.h": sorted(REQUIRED["string.h"] + """strcat strchr strcoll strcpy strcspn strerror
@@ -34,7 +40,11 @@ PILOTS = {
 
 def address_probe(header, names=None):
 	"""Take each public address so macros cannot substitute a call or hide a redirect."""
-	return f"#include <{header}>\n" + "".join(
+	source = f"#include <{header}>\n"
+	if header == "wctype.h":
+		# WEOF has no linkable address. Check the bits used by the wide import smoke test.
+		source += '_Static_assert(sizeof(wint_t) == 4 && WEOF == (wint_t)-1, "unexpected wide sentinel");\n'
+	return source + "".join(
 		f"__typeof__(&{name}) probe_{name} = &{name};\n" for name in (PILOTS[header] if names is None else names))
 
 
