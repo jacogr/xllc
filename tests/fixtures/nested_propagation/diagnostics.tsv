@@ -1,0 +1,24 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# case	code	selection
+unchecked	unchecked_result	@f
+optional	try_optional	@opt
+void-payload	try_payload_mismatch	@g
+ordinary-call	invalid_try_operand	@regular
+literal	invalid_try_operand	&try
+missing-operand	invalid_try_operand	&try
+deep-unchecked	unchecked_result	@f
+void-condition	try_payload_mismatch	@g
+plain-bool	invalid_try_result	@f
+plain-value	invalid_try_result	@f
+optional-caller	invalid_try_result	@f
+phi-inline	direct_operand_required	&
+phi-typed	direct_operand_required	&typed
+metadata	constant_operand_required	&typed
+immediate	constant_operand_required	&
+constant-expression	constant_operand_required	&
+switch	constant_operand_required	&typed
+invoke	constant_operand_required	&typed
+musttail	musttail_adjacency	%v = &try @outer(&try @f())
+raw-try	unsupported_extension	&try
+unchecked-condition	unchecked_result	@f

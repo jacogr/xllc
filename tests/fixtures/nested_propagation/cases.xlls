@@ -1,0 +1,131 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; template
+declare !i32 @f()
+declare !void @g()
+declare ?i32 @opt()
+declare i32 @regular()
+declare !i32 @outer(i32)
+declare i32 @consume(i32)
+declare i1 @cond(i32)
+declare void @sink(i32)
+  ; body
+
+; case statement unchecked
+define !i32 @test() {
+&ret &try @outer(@f())
+}
+
+; case statement optional
+define !i32 @test() {
+&ret &try @outer(&try @opt())
+}
+
+; case statement void-payload
+define !i32 @test() {
+&ret @consume(&try @g())
+}
+
+; case statement ordinary-call
+define !i32 @test() {
+&ret @consume(&try @regular())
+}
+
+; case statement literal
+define !i32 @test() {
+&ret @consume(&try true)
+}
+
+; case statement missing-operand
+define !i32 @test() {
+&ret @consume(&try)
+}
+
+; case statement deep-unchecked
+define !i32 @test() {
+&ret &try @outer(&try @outer(@f()))
+}
+
+; case statement void-condition
+define !void @test() {
+&try @cond(&try @g())
+&ret
+}
+
+; case statement plain-bool
+define i1 @test() {
+&try @cond(&try @f())
+&ret true
+}
+
+; case statement plain-value
+define i32 @test() {
+&ret @consume(&try @f())
+}
+
+; case statement optional-caller
+define ?i32 @test() {
+&ret @consume(&try @f())
+}
+
+; case statement phi-inline
+define !void @test() {
+%n = phi i32 [ &(&try @f()), %start ]
+&ret
+}
+
+; case statement phi-typed
+define !void @test() {
+%n = phi i32 [ &typed(&try @f()), %start ]
+&ret
+}
+
+; case statement metadata
+define !void @test() {
+call void @sink(metadata &typed(&try @f()))
+&ret
+}
+
+; case statement immediate
+define !void @test() {
+call void @sink(i32 immarg &(&try @f()))
+&ret
+}
+
+; case statement constant-expression
+define !void @test() {
+call void @sink(i32 add (i32 &(&try @f()), i32 1))
+&ret
+}
+
+; case statement switch
+define !void @test() {
+switch i32 0, label %done [ &typed(&try @f()), label %done ]
+done:
+&ret
+}
+
+; case statement invoke
+define !void @test() {
+invoke void @sink(&typed(&try @f())) to label %ok unwind label %bad
+}
+
+; case statement musttail
+define !void @test() {
+%n = musttail call i32 @regular()
+%v = &try @outer(&try @f())
+&ret
+}
+
+; case statement raw-try
+define !void @test() {
+%n = add i32 &try @f(), 1
+&ret
+}
+
+; case statement unchecked-condition
+define !void @test() {
+&if %x = @outer(@f()) {} &else {}
+&ret
+}

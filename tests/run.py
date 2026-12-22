@@ -7018,35 +7018,15 @@ def native_result_propagation():
 			sys.exit("native_result_propagation: incorrect publication or call count")
 
 	source = build / "result-propagation-cases.xlls"
-	header = ("declare !i32 @f()\ndeclare !void @g()\ndeclare ?i32 @opt()\n"
-		"declare i32 @regular()\ndeclare !i32 @outer(i32)\ndeclare i1 @cond(i32)\n")
-	for result_type, body, code, site in (
-		("!i32", "&ret &try @opt()", "try_optional", "@opt"),
-		("!void", "&try @opt()\n&ret", "try_optional", "@opt"),
-		("!void", "~n = &try @opt()\n&ret", "try_optional", "@opt"),
-		("i1", "&try @f()\n&ret true", "invalid_try_result", "@f"),
-		("i32", "&ret &try @f()", "invalid_try_result", "@f"),
-		("?i32", "&ret &try @f()", "invalid_try_result", "@f"),
-		("!void", "&ret &try @f()", "try_payload_mismatch", "@f"),
-		("!i32", "&ret &try @g()", "try_payload_mismatch", "@g"),
-		("!void", "%n = &try @g()\n&ret", "try_payload_mismatch", "@g"),
-		("!i32", "&ret &try @regular()", "invalid_try_operand", "@regular"),
-		("!i32", "&ret &try true", "invalid_try_operand", "&try"),
-		("!i32", "&ret &try", "invalid_try_operand", "&try"),
-		("!i32", "&ret &try @outer(@f())", "unchecked_result", "@f"),
-		("!void", "&try @cond(@f())\n&ret", "unchecked_result", "@f"),
-		("!void", "&try !@f()\n&ret", "unchecked_result", "@f"),
-		("!i64", "&ret &try @f()", "return_type_mismatch", "@f()"),
-		("!void", "~n: i64 = &try @f()\n&ret", "storage_type_mismatch", "@f()"),
-		("!void", "%n: i64 = &try @f()\n&ret", "storage_type_mismatch", "@f()"),
-	):
-		# Require a source diagnostic before handing any physical types to LLVM.
-		source.write_text(header + "define " + result_type + " @test() {\n" + body + "\n}\n")
+	sources, expected = rejection_cases("native_result_propagation", Path("tests/fixtures/result_propagation"))
+	for case, body in sources.items():
+		code, site = expected[case]
+		source.write_text(body)
 		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
 		error, = report(result, 1)["diagnostics"]
 		if error["code"] != code or selected(source.read_bytes(), error["location"]) != site or not error.get("help"):
 			# Keep the marker or original call site available for correction.
-			sys.exit(f"native_result_propagation: {body}: {error}")
+			sys.exit(f"native_result_propagation: {case} expected {code} at {site!r} for\n{body}got {error}")
 
 
 def native_result_bindings():
@@ -7164,36 +7144,15 @@ def native_nested_propagation():
 			# Point to both the stale predecessor and the propagation requiring a bridge.
 			sys.exit(f"native_nested_propagation: stale predecessor: {error}")
 
-	for result_type, body, code, site in (
-		("!i32", "&ret &try @outer(@f())", "unchecked_result", "@f"),
-		("!i32", "&ret &try @outer(&try @opt())", "try_optional", "@opt"),
-		("!i32", "&ret @consume(&try @g())", "try_payload_mismatch", "@g"),
-		("!i32", "&ret @consume(&try @regular())", "invalid_try_operand", "@regular"),
-		("!i32", "&ret @consume(&try true)", "invalid_try_operand", "&try"),
-		("!i32", "&ret @consume(&try)", "invalid_try_operand", "&try"),
-		("!i32", "&ret &try @outer(&try @outer(@f()))", "unchecked_result", "@f"),
-		("!void", "&try @cond(&try @g())\n&ret", "try_payload_mismatch", "@g"),
-		("i1", "&try @cond(&try @f())\n&ret true", "invalid_try_result", "@f"),
-		("i32", "&ret @consume(&try @f())", "invalid_try_result", "@f"),
-		("?i32", "&ret @consume(&try @f())", "invalid_try_result", "@f"),
-		("!void", "%n = phi i32 [ &(&try @f()), %start ]\n&ret", "direct_operand_required", "&"),
-		("!void", "%n = phi i32 [ &typed(&try @f()), %start ]\n&ret", "direct_operand_required", "&typed"),
-		("!void", "call void @sink(metadata &typed(&try @f()))\n&ret", "constant_operand_required", "&typed"),
-		("!void", "call void @sink(i32 immarg &(&try @f()))\n&ret", "constant_operand_required", "&"),
-		("!void", "call void @sink(i32 add (i32 &(&try @f()), i32 1))\n&ret", "constant_operand_required", "&"),
-		("!void", "switch i32 0, label %done [ &typed(&try @f()), label %done ]\ndone:\n&ret", "constant_operand_required", "&typed"),
-		("!void", "invoke void @sink(&typed(&try @f())) to label %ok unwind label %bad", "constant_operand_required", "&typed"),
-		("!void", "%n = musttail call i32 @regular()\n%v = &try @outer(&try @f())\n&ret", "musttail_adjacency", "%v = &try @outer(&try @f())"),
-		("!void", "%n = add i32 &try @f(), 1\n&ret", "unsupported_extension", "&try"),
-		("!void", "&if %x = @outer(@f()) {} &else {}\n&ret", "unchecked_result", "@f"),
-	):
-		# Reject missing handlers and protected placements before LLVM verification.
-		source.write_text(header + "define " + result_type + " @test() {\n" + body + "\n}\n")
+	sources, expected = rejection_cases("native_nested_propagation", Path("tests/fixtures/nested_propagation"))
+	for case, body in sources.items():
+		code, site = expected[case]
+		source.write_text(body)
 		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
 		error, = report(result, 1)["diagnostics"]
 		if error["code"] != code or selected(source.read_bytes(), error["location"]) != site or not error.get("help"):
 			# Diagnostics identify the original child or the protected operand boundary.
-			sys.exit(f"native_nested_propagation: {body}: {error}")
+			sys.exit(f"native_nested_propagation: {case} expected {code} at {site!r} for\n{body}got {error}")
 
 
 def native_defer():
@@ -7329,27 +7288,27 @@ def native_conditional_defer():
 		sys.exit(f"native_conditional_defer: {cleanup}")
 
 	source = build / "conditional-defer-cases.xlls"
-	header = ("%H = &type { n: i32 }\n&builtin destroy\ndeclare void @drop(&ref %H)\n"
-		"declare void @read(i32)\ndeclare !i32 @f()\n")
-	for result_type, body, code, site in (
-		("void", "&defer(success) @read(1)", "invalid_defer_outcome", "(success)"),
-		("i32", "&defer(failure) @read(1)", "invalid_defer_outcome", "(failure)"),
-		("!void", "&defer() @read(1)", "invalid_defer_filter", "()"),
-		("!void", "&defer(always) @read(1)", "invalid_defer_filter", "(always)"),
-		("!void", "&defer(success)", "invalid_defer", "&defer"),
-		("!void", "&defer(failure) @read(&try @f())", "defer_propagation", "&try"),
-		("!void", "&defer(failure) @read(~later)\n ~later: i32 = 1", "unknown_binding", "~later"),
-		("!void", "&own ~a: %H = zeroinitializer\n &defer(failure) @read(~a/n)\n ~b = &move ~a",
-			"deferred_move", "&move ~a"),
-	):
-		# Validate even a failure-only action in a function that always succeeds.
-		source.write_text(header + "; Exercise an invalid registration or move.\ndefine " + result_type +
-			" @test() {\n " + body + "\n &ret\n}\n")
+	sources, expected = rejection_cases("native_conditional_defer", Path("tests/fixtures/conditional_defer"))
+	for case, body in sources.items():
+		code, site = expected[case]
+		source.write_text(body)
 		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
 		error, = report(result, 1)["diagnostics"]
 		if error["code"] != code or selected(source.read_bytes(), error["location"]) != site or not error.get("help"):
 			# Keep selector, operand and ownership errors independently actionable.
-			sys.exit(f"native_conditional_defer: {body}: {error}")
+			sys.exit(f"native_conditional_defer: {case} expected {code} at {site!r} for\n{body}got {error}")
+
+	header = ("%H = &type { n: i32 }\n&builtin destroy\ndeclare void @drop(&ref %H)\n"
+		"declare void @read(i32)\ndeclare !i32 @f()\n")
+	# A failure-only action still holds the owner even when this function always succeeds.
+	source.write_text(header + "; Exercise an invalid registration or move.\ndefine !void @test() {\n"
+		" &own ~a: %H = zeroinitializer\n &defer(failure) @read(~a/n)\n ~b = &move ~a\n &ret\n}\n")
+	result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+	error, = report(result, 1)["diagnostics"]
+	if (error["code"] != "deferred_move" or selected(source.read_bytes(), error["location"]) != "&move ~a"
+			or not error.get("help")):
+		# The diagnostic must select the move that would invalidate cleanup.
+		sys.exit(f"native_conditional_defer: wrong deferred move diagnostic: {error}")
 
 
 def native_owner_contracts():
