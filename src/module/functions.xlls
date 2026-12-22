@@ -511,6 +511,55 @@ define private i1 @function.arguments(&ref %Type.Parser ~parser, &ref %Function 
 	&ret true
 }
 
+; Parse an unnamed function type through the same bounded argument scanner
+; as a declaration. Temporary header state never owns the final parameters.
+define internal i1 @function.type(&ref %Type.Parser ~parser, &ref %Type.Parts ~parts, &ref %Type ~out) {
+	~fn: %Function = zeroinitializer
+	~fn/eligible = true
+	~fn/signature/parameters = ~parts/last
+	~result: %Span = ~parts/span
+	~result/end = ~parts/previous/end
+	; The result can itself carry a pointer annotation.
+	&try @type.parse(~parser, ~result, ~fn/signature/result)
+	~fn/signature/return_span = ~result
+	~scan: %Scanner = @scanner.init(~parser/sources[], ~parser/diagnostics[], @type.interior(~parts/last))
+	%managed = ~parser/managed
+	%ok = @function.arguments(~parser, ~fn, ~scan)
+	~parser/managed = %managed
+	@scanner.destroy(~scan)
+	; Keep ordinary parameter diagnostics such as a misplaced ellipsis.
+	&try %ok
+	~i: i64 = 0
+	; A function type introduces no parameter bindings or ownership plan.
+	&while icmp ult i64 ~i, ~fn/signature/count {
+		&ref ~arg: %Parameter = ~fn/signature/args[~i]
+		; A complete bare signature has no parameter layout. A longer native
+		; operand can still add syntax such as a legacy pointer suffix.
+		&if icmp eq i64 ~arg/typ/span/end, ~arg/span/end {
+			; Catch direct nested signatures before native group fallback.
+			&try @type.object(~parser/diagnostics[], ~arg/typ, ~arg/typ/span)
+		}
+		; Leave extended native operands outside structural comparison.
+		&if icmp ne i64 ~arg/name/len, 0 { &ret true }
+		; Ownership requires a declaration with an explicit transfer contract.
+		&if @parameter.transfers(~arg/mode) {
+			&ret @diagnostics.error(~parser/diagnostics[], ~arg/span, &s"invalid_callback_parameter", &s"unsupported ownership in function type", &s"use a value, &const or &ref parameter")
+		}
+		~i = add i64 ~i, 1
+	}
+	; Unmodeled attributes and address spaces retain the native spelling.
+	&if !~fn/eligible { &ret true }
+	~fn/signature/plain_signature = true
+	~fn/signature/ordinary_abi = xor i1 ~fn/signature/variadic, true
+	~out/signature = @arena.alloc(~parser/arena[], 1, &sizeof(%Signature))
+	; Store the result inline in its stable signature before resolution.
+	&try icmp ne ptr ~out/signature, null
+	~out/signature[] = ~fn/signature
+	~out/kind = &Type::Function
+	~out/llvm = zeroinitializer
+	&ret true
+}
+
 ; Complete a lexical function record without looking inside its body.
 define internal i1 @function.collect(&ref %Type.Parser ~parser, &ref %Function ~fn, %Span ~header, %Span %name) {
 	%text = @span.bytes(~parser/sources[], %name)

@@ -160,6 +160,41 @@ define private i1 @resolve.observe_type(&ref %Type.Parser ~parser, &ref %Module 
 	&ret @usage.record(~module/usage, ~written, %id, -1, &UsageSource::Ordinary, -1, false, zeroinitializer)
 }
 
+; Resolve a callback in its enclosing declaration scope. A function type
+; owns no hidden layout arguments or implementation-specific names.
+define private i1 @resolve.callback(&ref %Type.Parser ~parser, &ref %Module ~module, &ref %Type ~typ) {
+	&ref ~signature: %Signature = ~typ/signature[]
+	; Follow forward references and reject a function returning bare code.
+	&try @resolve.type(~parser, ~module, ~signature/result)
+	; Void can be a result, but another function must be behind a pointer.
+	&try @type.object(~parser/diagnostics[], ~signature/result, ~signature/return_span)
+	~signature/abi = ~signature/result/llvm
+	~typ/has_variables = ~signature/result/has_variables
+	~i: i64 = 0
+	; Resolve nested annotations in the same permanent or worker arena.
+	&while icmp ult i64 ~i, ~signature/count {
+		&ref ~arg: %Parameter = ~signature/args[~i]
+		; Unnamed arguments have the same object and ABI rules as declarations.
+		&try @resolve.type(~parser, ~module, ~arg/typ)
+		; A function parameter requires an explicit pointer.
+		&try @type.object(~parser/diagnostics[], ~arg/typ, ~arg/typ/span)
+		; A nullary signature uses an empty list.
+		&if @str.equal(~arg/typ/llvm, &s"void") {
+			&ret @diagnostics.error(~parser/diagnostics[], ~arg/span, &s"invalid_callback_parameter", &s"void parameter in function type", &s"use () for an empty parameter list")
+		}
+		; Aliases can change the object type behind a borrowed argument.
+		&try @resolve.parameter(~parser, ~arg, false)
+		~typ/has_variables = or i1 ~typ/has_variables, ~arg/typ/has_variables
+		~i = add i64 ~i, 1
+	}
+	; A callback cannot borrow a generic declaration's hidden layout operands.
+	; Reject dependent signatures until callback substitution maps their binders.
+	&if ~typ/has_variables {
+		&ret @diagnostics.error(~parser/diagnostics[], ~typ/span, &s"generic_callback", &s"dependent function type is not supported", &s"use a concrete function signature")
+	}
+	&ret true
+}
+
 ; Resolve a final occurrence bottom up. Named edges terminate at stable records,
 ; so mutually recursive definitions never recursively visit each other's fields.
 define internal i1 @resolve.type(&ref %Type.Parser ~parser, &ref %Module ~module, &ref %Type ~typ) {
@@ -183,6 +218,8 @@ define internal i1 @resolve.type(&ref %Type.Parser ~parser, &ref %Module ~module
 		~typ/span = %site
 		&ret true
 	}
+	; Function types carry a signature instead of inline storage children.
+	&if icmp eq i32 ~typ/kind, &Type::Function { &ret @resolve.callback(~parser, ~module, ~typ) }
 	; A bound variable has no independent LLVM spelling.
 	&if @type.runtime_sized(~typ) { &ret true }
 	; Opaque fragments in erased annotations cannot be checked later by LLVM.
@@ -292,6 +329,8 @@ define private i1 @resolve.signature(&ref %Type.Parser ~parser, &ref %Module ~mo
 	%pending = icmp eq i64 ~typ/llvm/len, 0
 	; Resolve parameter and result annotations before selecting the ABI.
 	&try @resolve.type(~parser, ~module, ~typ)
+	; An unsized alias cannot appear by value in a declaration.
+	&try @type.object(~parser/diagnostics[], ~typ, ~typ/span)
 	; A grouped native type still requires its original LLVM calling convention.
 	&if and i1 %named, &(icmp eq i32 ~typ/kind, &Type::Native) {
 		~fn/signature/ordinary_abi = false
@@ -300,6 +339,20 @@ define private i1 @resolve.signature(&ref %Type.Parser ~parser, &ref %Module ~mo
 		; Confirm a rewrite only after resolving grouped and symbolic children.
 		&if !@str.equal(@span.bytes(~parser/sources[], ~typ/span), ~typ/llvm) { ~fn/header_rewrite = true }
 	}
+	&ret true
+}
+
+; Finish an argument in its final array for declarations and function types.
+define private i1 @resolve.parameter(&ref %Type.Parser ~parser, &ref %Parameter ~arg, i1 %definition) {
+	; Recompute the passing shape if an alias hid the actual argument type.
+	&if icmp ne ptr ~arg/typ/canonical, null {
+		; Validation and the ABI must agree on direct versus indirect values.
+		&try @function.interface(~parser, ~arg, %definition)
+	}
+	; Synthesized reference roots predate resolution of forward applications.
+	&if icmp eq i32 ~arg/passing, &Passing::Reference { ~arg/expected[]/has_variables = ~arg/typ/has_variables }
+	; Only a direct operand inherits the resolved object spelling.
+	&if icmp eq i32 ~arg/passing, &Passing::Direct { ~arg/abi = ~arg/typ/llvm }
 	&ret true
 }
 
@@ -337,15 +390,8 @@ define internal i1 @resolve.function(&ref %Type.Parser ~parser, &ref %Module ~mo
 				&ret @diagnostics.error(~parser/diagnostics[], ~arg/span, &s"invalid_transfer_type", &s"expected an object parameter", &s"transfer a named resource or a generic object with a destroy operation")
 			}
 		}
-		; Recompute the passing shape if an alias hid the actual argument type.
-		&if icmp ne ptr ~arg/typ/canonical, null {
-			; Validation and the ABI must agree on direct versus indirect values.
-			&try @function.interface(~parser, ~arg, ~fn/definition)
-		}
-		; Synthesized reference roots predate resolution of forward applications.
-		&if icmp eq i32 ~arg/passing, &Passing::Reference { ~arg/expected[]/has_variables = ~arg/typ/has_variables }
-		; Only a direct operand inherits the resolved object spelling.
-		&if icmp eq i32 ~arg/passing, &Passing::Direct { ~arg/abi = ~arg/typ/llvm }
+		; Refresh the normalized type and ABI after resolving aliases.
+		&try @resolve.parameter(~parser, ~arg, ~fn/definition)
 		~i = add i64 ~i, 1
 	}
 	&ret true

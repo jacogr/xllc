@@ -44,6 +44,9 @@ define private i1 @inspect.json.type(&ref %Json ~out, &ref %Sources ~files, &ref
 		; A variable retains its use-site spelling and range.
 		&if icmp eq i32 ~typ/kind, &Type::Variable {
 			~kind = &s"variable"
+		} &elif icmp eq i32 ~typ/kind, &Type::Function {
+			; The nested signature has no declaration identity or linkage.
+			~kind = &s"function"
 		} &elif icmp eq i32 ~typ/kind, &Type::Pointer {
 			; A bare pointer has no element annotation.
 			~kind = &s"pointer"
@@ -64,6 +67,12 @@ define private i1 @inspect.json.type(&ref %Json ~out, &ref %Sources ~files, &ref
 	}
 	; Expose a stable schema word independently of compiler enum values.
 	&try @json.field.string(~out, &s"kind", ~kind)
+	; A function occurrence has source parameters but no definition scope.
+	&if icmp ne ptr ~typ/signature, null {
+		; Reuse the declaration schema, including parameter ranges and modes.
+		&try @inspect.json.signature(~out, ~files, ~module, ~typ/signature[], false)
+		&ret @json.end_object(~out)
+	}
 	; An erased variable has no standalone LLVM spelling.
 	&if icmp ne i64 ~typ/llvm/len, 0 {
 		; Equal source and LLVM spellings need only one string.
@@ -179,33 +188,38 @@ define private i1 @inspect.json.function(&ref %Json ~out, &ref %Sources ~files, 
 	&try @json.field.boolean(~out, &s"definition", ~fn/definition)
 	; Include effective default linkage.
 	&try @json.field.string(~out, &s"linkage", ~fn/linkage)
+	&ret @inspect.json.signature(~out, ~files, ~module, ~fn/signature, &(and i1 %scoped, ~fn/definition))
+}
+
+; Render a source signature inside either a declaration or a function type.
+define private i1 @inspect.json.signature(&ref %Json ~out, &ref %Sources ~files, &ref %Module ~module, &ref %Signature ~signature, i1 %scoped) {
 	; The variadic tail has no corresponding fixed argument.
-	&try @json.field.boolean(~out, &s"variadic", ~fn/signature/variadic)
+	&try @json.field.boolean(~out, &s"variadic", ~signature/variadic)
 	; Keep ordinary inventories unchanged and distinguish the authored
 	; convention from the successful payload and its own narrower range.
-	&if icmp ne i32 ~fn/signature/outcome, &Outcome::Ordinary {
-		%outcome = select i1 &(icmp eq i32 ~fn/signature/outcome, &Outcome::Fallible), %Str &s"fallible", %Str &s"optional"
+	&if icmp ne i32 ~signature/outcome, &Outcome::Ordinary {
+		%outcome = select i1 &(icmp eq i32 ~signature/outcome, &Outcome::Fallible), %Str &s"fallible", %Str &s"optional"
 		; Source consumers must distinguish absence from failure.
 		&try @json.field.string(~out, &s"outcome", %outcome)
 		; Include the marker without exposing the hidden output parameter.
-		&try @json.range(~out, &s"return_range", ~fn/signature/return_span)
+		&try @json.range(~out, &s"return_range", ~signature/return_span)
 	}
 	; The result descriptor preserves source annotations.
 	&try @json.key(~out, &s"return")
 	; Render the same occurrence used for interface resolution.
-	&try @inspect.json.type(~out, ~files, ~module, ~fn/signature/result)
+	&try @inspect.json.type(~out, ~files, ~module, ~signature/result)
 	; Empty signatures still have an ordered parameter array.
 	&try @json.field.array(~out, &s"parameters")
 	~i: i64 = 0
 	; Walk only the fixed parameters in declaration order.
-	&while icmp ult i64 ~i, ~fn/signature/count {
-		&ref ~arg: %Parameter = ~fn/signature/args[~i]
+	&while icmp ult i64 ~i, ~signature/count {
+		&ref ~arg: %Parameter = ~signature/args[~i]
 		; Each fixed argument retains its own binding information.
 		&try @json.object(~out)
 		; The full parameter includes attributes and optional binding.
 		&try @inspect.json.site(~out, ~arg/span, ~arg/name, ~arg/name_span)
 		; Named parameters of the inspected definition cover its body interior.
-		&if and i1 %scoped, ~fn/definition {
+		&if %scoped {
 			; An unnamed argument introduces no lexical binding.
 			&if icmp ne i64 ~arg/name/len, 0 {
 				; The declaration site itself belongs to the signature.
