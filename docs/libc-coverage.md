@@ -1,0 +1,68 @@
+<!--
+Copyright (c) 2026 xllc contributors
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
+
+# Extending libc coverage
+
+The [libc backlog](https://github.com/jacogr/xllc/issues/452) extends the [bindings track](bindings-plan.md) beyond the compiler's own dependencies. These are planned batches. See the [catalogue reference](bindings.md) for what ships today.
+
+Pick up one batch when capacity permits. No batch gates publication. The libc B numbers below are local to this backlog and separate from the bootstrap milestones.
+
+## Entry points
+
+- After [C9](https://github.com/jacogr/xllc/issues/437), record the baseline and pilot the audit on a small header.
+- After [C12](https://github.com/jacogr/xllc/issues/441), start with strings, conversions, character handling or I/O. Exercise the embedded provider as well as the disk override.
+- After [C14](https://github.com/jacogr/xllc/issues/443), choose the remaining groups by demand. Split large groups into reviewable changes when their ABI requirements are clear.
+
+The numbers suggest an order. Batches can proceed independently once their entry point is reached. The audit tool can grow alongside the declarations.
+
+| Batch | Area | Headers or scope |
+|---|---|---|
+| [B0](https://github.com/jacogr/xllc/issues/453) | Audit the C9 baseline | C9 inventory |
+| [B1](https://github.com/jacogr/xllc/issues/454) | Strings and memory | `string.h`, `strings.h` |
+| [B2](https://github.com/jacogr/xllc/issues/455) | Allocation and conversions | `stdlib.h`, `inttypes.h` |
+| [B3](https://github.com/jacogr/xllc/issues/456) | Character classification | `ctype.h`, `wctype.h` |
+| [B4](https://github.com/jacogr/xllc/issues/457) | Standard I/O | `stdio.h` |
+| [B5](https://github.com/jacogr/xllc/issues/458) | Mathematics | `math.h` |
+| [B6](https://github.com/jacogr/xllc/issues/459) | Errors and limits | `errno.h`, `limits.h`, `float.h` |
+| [B7](https://github.com/jacogr/xllc/issues/460) | Files and descriptors | `unistd.h`, `fcntl.h` |
+| [B8](https://github.com/jacogr/xllc/issues/461) | Time and dates | `time.h`, `sys/time.h` |
+| [B9](https://github.com/jacogr/xllc/issues/462) | Filesystem and directories | `sys/stat.h`, `dirent.h` |
+| [B10](https://github.com/jacogr/xllc/issues/463) | Processes and signals | `sys/wait.h`, `spawn.h`, `signal.h` |
+| [B11](https://github.com/jacogr/xllc/issues/464) | Wide strings and locales | `wchar.h`, `locale.h` |
+| [B12](https://github.com/jacogr/xllc/issues/465) | Networking | `sys/socket.h`, `netinet/*`, `arpa/*`, `netdb.h` |
+| [B13](https://github.com/jacogr/xllc/issues/466) | Threads and synchronization | `pthread.h`, `semaphore.h` |
+| [B14](https://github.com/jacogr/xllc/issues/467) | Memory mapping and dynamic loading | `sys/mman.h`, `dlfcn.h` |
+| [B15](https://github.com/jacogr/xllc/issues/468) | Platform extensions | `Darwin and Linux-specific headers` |
+
+## One catalogue, three targets
+
+Check Darwin arm64, Linux arm64 with glibc and Linux x86-64 with glibc independently. Treat each host SDK and its feature settings as evidence for that target only.
+
+| Finding | Action |
+|---|---|
+| Same symbol and lowered ABI | Share one declaration. |
+| Same contract, different symbol | Select the physical declaration with an OS guard and expose the common spelling through `&export`. |
+| Different constant values | Guard the values in the header. Check each against a native probe. |
+| Different semantics under one spelling | Choose and document the supported interface or record the omission. An alias cannot reconcile incompatible contracts. |
+| Platform-only entry | Expose it only where supported. Document its availability. |
+| Different layouts | Keep records opaque where possible. Measure size, alignment and accessed field offsets before exposing storage. |
+
+At the first verified difference between the two Linux architectures, pause only the affected entries. Compare build-time selection with extending guard syntax. Never infer a layout from pointer width alone. Preserve the existing library boundary for computed macros and wrappers. Document any extra link flags alongside the affected functions.
+
+## Development audit
+
+Pilot a standalone `tools/bindings-audit.py` using host Clang and the selected SDK. Keep it outside compiler startup, ordinary builds and the default test suite. Start with one reproducible host probe and one reviewed public header inventory. Store probe output under `build/`.
+
+Record the target triple, compiler, SDK or libc version, language mode, feature macros and include paths. Limit comparisons to the chosen header's public surface. Avoid counting transitive declarations, private names or duplicate physical aliases as extra public coverage.
+
+1. Compare public names against active exports and maintained skip comments before compaction. Report missing names, stale skips and contradictory entries.
+2. Check emitted C references against the physical symbols and LLVM signatures. Exercise actual calls so redirects, argument promotions and ABI attributes are visible.
+3. Add constant and layout probes when a batch first needs them. Use a small native fixture and a matching XLLC use site to check observable behavior.
+
+For each reviewed header and target, partition the inventory into **bound**, **deliberately skipped** and **missing**. Count unsupported work awaiting implementation as missing. Show ABI mismatches and unverified entries separately and keep affected entries out of the verified total. A fully accounted header can still have deliberate omissions. Report unreviewed headers separately without extrapolating a libc-wide percentage.
+
+## Finishing a batch
+
+Update maintained sources, the public catalogue reference and any relevant skip reasons together. Preserve previously supported declarations and names. Check a representative success and boundary case, confirm the shipped header can be imported and report which targets actually ran. Keep the tests proportional to the ABI risk. Reuse existing platform jobs and leave broader LLVM version coverage for its own rollout.
