@@ -1,0 +1,83 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; template
+&generic T
+define void @probe(&ref T ~item, ptr %fn, i32 %n) {
+ %raw = add i32 1, 2
+  ; body
+ret void
+}
+
+; case module global
+@g = global &typed(42)
+
+; case module declaration
+declare &typed(42) @bad()
+
+; case statement standalone
+&typed(42)
+
+; case statement assignment
+%v = &typed(42)
+
+; case statement nested-type
+%v = alloca &type(ptr(&typed(42)))
+
+; case statement erased-item
+call void %fn(&typed(~item))
+
+; case statement raw-reuse
+call void %fn(&typed(i32 %raw), &typed(%raw))
+
+; case statement null
+call void %fn(&typed(null))
+
+; case statement undef
+call void %fn(&typed(undef))
+
+; case statement instruction
+call void %fn(&typed(&(add i32 1, 2)))
+
+; case statement address-space
+call void %fn(&typed(ptr addrspace(1)))
+
+; case statement duplicate-pointer
+call void %fn(&typed(ptr addrspace(1) ptr addrspace(2) null))
+
+; case statement duplicate-named
+call void %fn(&typed(ptr addrspace(1) %Box(i32) %n))
+
+; case statement wrong-width
+call void %fn(&typed(i16 %n))
+
+; case statement empty
+call void %fn(&typed())
+
+; case statement extra-value
+call void %fn(&typed(1, 2))
+
+; case statement missing-list
+call void %fn(&typed)
+
+; case statement phi
+%v = phi i32 [ &typed(1), %pred ]
+
+; case statement alignment
+call void %fn(ptr align &typed(1) %fn)
+
+; case statement metadata
+call void %fn(metadata &typed(%n))
+
+; case statement constant-cast
+call void %fn(ptr inttoptr (&typed(1) to ptr))
+
+; case statement switch
+switch i32 %n, label %out [ &typed(1), label %out ]
+
+; case statement invoke
+invoke void %fn(&typed(1)) to label %ok unwind label %bad
+
+; case statement musttail
+%v = musttail call i32 %fn()
+ret &typed(i32 %v)

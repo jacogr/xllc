@@ -6239,47 +6239,18 @@ def native_materialized_operands():
 		sys.exit("native_materialized_operands: incorrect result")
 
 	source = build / "materialized-operand-cases.xlls"
-	header = """&generic T
-define void @probe(&ref T ~item, ptr %fn, i32 %n) {
- %raw = add i32 1, 2
-"""
-	for statement, code, site in (
-		("@g = global &typed(42)", "invalid_typed_placement", "&typed"),
-		("declare &typed(42) @bad()", "invalid_typed_placement", "&typed"),
-		("&typed(42)", "invalid_typed_placement", "&typed"),
-		("%v = &typed(42)", "invalid_typed_placement", "&typed"),
-		("%v = alloca &type(ptr(&typed(42)))", "invalid_typed_placement", "&typed"),
-		("call void %fn(&typed(~item))", "erased_value", "~item"),
-		("call void %fn(&typed(i32 %raw), &typed(%raw))", "missing_typed_operand_type", "%raw"),
-		("call void %fn(&typed(null))", "missing_typed_operand_type", "null"),
-		("call void %fn(&typed(undef))", "missing_typed_operand_type", "undef"),
-		("call void %fn(&typed(&(add i32 1, 2)))", "missing_typed_operand_type", "&(add i32 1, 2)"),
-		("call void %fn(&typed(ptr addrspace(1)))", "invalid_operand_type", "ptr addrspace(1)"),
-		("call void %fn(&typed(ptr addrspace(1) ptr addrspace(2) null))", "duplicate_operand_type", "ptr"),
-		("call void %fn(&typed(ptr addrspace(1) %Box(i32) %n))", "duplicate_operand_type", "%Box"),
-		("call void %fn(&typed(i16 %n))", "storage_type_mismatch", "%n"),
-		("call void %fn(&typed())", "invalid_typed_operand", "&typed()"),
-		("call void %fn(&typed(1, 2))", "invalid_typed_operand", "&typed(1, 2)"),
-		("call void %fn(&typed)", "invalid_typed_operand", "&typed"),
-		("%v = phi i32 [ &typed(1), %pred ]", "direct_operand_required", "&typed"),
-		("call void %fn(ptr align &typed(1) %fn)", "constant_operand_required", "&typed"),
-		("call void %fn(metadata &typed(%n))", "constant_operand_required", "&typed"),
-		("call void %fn(ptr inttoptr (&typed(1) to ptr))", "constant_operand_required", "&typed"),
-		("switch i32 %n, label %out [ &typed(1), label %out ]", "constant_operand_required", "&typed"),
-		("invoke void %fn(&typed(1)) to label %ok unwind label %bad", "constant_operand_required", "&typed"),
-		("%v = musttail call i32 %fn()\nret &typed(i32 %v)", "musttail_adjacency", "ret &typed(i32 %v)"),
-	):
-		# Exercise module and body diagnostics before any LLVM verification.
-		module = statement.startswith(("@", "declare"))
-		source.write_text(statement + "\n" if module else header + statement + "\nret void\n}\n")
+	sources, expected = rejection_cases("native_materialized_operands", Path("tests/fixtures/materialized_operands"))
+	for case, body in sources.items():
+		code, site = expected[case]
+		source.write_text(body)
 		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
 		error, = report(result, 1)["diagnostics"]
 		if error["code"] != code or selected(source.read_bytes(), error["location"]) != site or not error.get("help"):
 			# The correction must identify the original marker or operand.
-			sys.exit(f"native_materialized_operands: {statement}: {error}")
+			sys.exit(f"native_materialized_operands: {case} expected {code} at {site!r} for\n{body}got {error}")
 		if code == "erased_value" and "&typed(&addr(~item))" not in error["help"]:
 			# Address extraction is the direct alternative for an erased value.
-			sys.exit(f"native_materialized_operands: missing address correction: {error}")
+			sys.exit(f"native_materialized_operands: {case} missing address correction: {error}")
 
 
 def check_pointer_operands(driver):
@@ -6381,60 +6352,22 @@ def native_typed_operands():
 		if error["code"] != "invalid_ssa_operand" or selected(source.read_bytes(), error["location"]) != "%n":
 			# The assertion cannot invent an instruction to define the destination.
 			sys.exit(f"native_typed_operands: unchecked assertion with {terminator}: {error}")
-	header = """
-%Bad = &type { data: ptr, len: i32 }
-%Other = &alias %Bad
-&const Byte = '*'
-&const Huge = 256
-&generic T
-declare i64 @width(T)
-&generic T
-declare i64 @pair(T, T)
-
-; The raw instruction has no registered source type.
-define i32 @probe(i16 %fixed) {
- %raw = add i32 1, 2
-"""
-	for statement, code, site in (
-		("@width(null)", "missing_type_arguments", "@width"),
-		("@width(zeroinitializer)", "missing_type_arguments", "@width"),
-		("@width(undef)", "missing_type_arguments", "@width"),
-		("@width(poison)", "missing_type_arguments", "@width"),
-		("@width({ i32 1 })", "missing_type_arguments", "@width"),
-		("@width(&(add i32 1, 2))", "missing_type_arguments", "@width"),
-		("@width(i32 %raw)\n@width(%raw)", "missing_type_arguments", "@width"),
-		("@width(i32 %fixed)", "storage_type_mismatch", "%fixed"),
-		("@width(i32 null)", "storage_type_mismatch", "null"),
-		("~a: %Bad = %Bad %Bad zeroinitializer", "duplicate_operand_type", "%Bad"),
-		("~a: %Bad = %Bad %Other zeroinitializer", "duplicate_operand_type", "%Other"),
-		("@pair(&Byte, 42)", "conflicting_type_arguments", "42"),
-		("~a: i32 = i64 42", "storage_type_mismatch", "i64 42"),
-		("~a: i32 = i32 add i32 1, 2", "typed_instruction", "add i32 1, 2"),
-		("~a: i32 = true", "storage_type_mismatch", "true"),
-		("~a: i32 = 1.0", "storage_type_mismatch", "1.0"),
-		("~a: double = 5", "storage_type_mismatch", "5"),
-		('~a: ptr(i32) = &z"x"', "storage_type_mismatch", '&z"x"'),
-		('~a: %Bad = &s"x"', "storage_type_mismatch", '&s"x"'),
-		('~a: i32 = &embed "typed-asset.bin"', "storage_type_mismatch", '&embed "typed-asset.bin"'),
-		('~a: %Bad = &embed z"typed-asset.bin"', "storage_type_mismatch", '&embed z"typed-asset.bin"'),
-		("~a: i8 = &Huge", "integer_literal_overflow", "&Huge"),
-		("~a: i8 = -129", "integer_literal_overflow", "-129"),
-		("@width(18446744073709551616)", "integer_literal_overflow", "18446744073709551616"),
-	):
-		# The second call must remain unresolved after an assertion on the first use.
-		source.write_text(header + statement + "\n&ret 0\n}\n")
+	sources, expected = rejection_cases("native_typed_operands", Path("tests/fixtures/typed_operands"))
+	for case, body in sources.items():
+		code, site = expected[case]
+		source.write_text(body)
 		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
 		error, = report(result, 1)["diagnostics"]
 		location = error["location"]
 		if code == "conflicting_type_arguments" and "i8 and i64" not in error["message"]:
 			# The original literals remain selectable while the message explains their defaults.
-			sys.exit(f"native_typed_operands: missing provisional types: {error}")
+			sys.exit(f"native_typed_operands: {case} missing provisional types: {error}")
 		if error["code"] != code or selected(source.read_bytes(), location) != site or not error.get("help"):
 			# Require a correction and the original source operand before LLVM assembly.
-			sys.exit(f"native_typed_operands: {statement}: {error}")
-		if location["line"] != header.count("\n") + statement.count("\n") + 1:
+			sys.exit(f"native_typed_operands: {case} expected {code} at {site!r} for\n{body}got {error}")
+		if location["line"] != body.removesuffix("&ret 0\n}\n").count("\n"):
 			# Repeated names must point at the failing use.
-			sys.exit(f"native_typed_operands: wrong occurrence for {statement}")
+			sys.exit(f"native_typed_operands: {case} wrong occurrence for {site!r} in\n{body}got {location}")
 
 
 def native_contexts():
