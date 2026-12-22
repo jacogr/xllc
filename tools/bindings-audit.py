@@ -254,10 +254,16 @@ def binding(path, *, declarations=None):
 		# Compare the active source spelling before offering annotation changes.
 		for item in doc["declarations"]:
 			# Inspect ranges are byte offsets in the standalone header.
-			if item["name"] in HANDLES.values() and item.get("rhs") != "opaque":
+			identity = item["name"]
+			if identity.startswith('%"'):
+				# Use the bootstrap's LLVM byte decoder so quoted providers share the same identity.
+				key = BOOTSTRAP["decode_bytes"](identity[2:-1].encode())
+				identity = "%" + key.decode("utf-8", errors="surrogateescape")
+			if identity in HANDLES.values() and item.get("rhs") != "opaque":
 				# A concrete or managed identity cannot be shared with a generated opaque provider.
-				declarations[item["name"]] = source[slice(*item["range"])].decode()
+				declarations[identity] = source[slice(*item["range"])].decode()
 			if item["name"] in names:
+				# Retain the physical function spelling for source comparisons.
 				declarations[item["name"]] = source[slice(*item["range"])].decode()
 	renamed = {name.decode(): alias[1:].decode() for alias, name in exports.items()}
 	public = {renamed.get(name, name[1:]): name for name in names}

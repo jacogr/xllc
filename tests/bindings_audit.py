@@ -333,11 +333,18 @@ define i32 @example() {
 		"""A concrete FILE declaration prevents sharing the proposed opaque identity."""
 		AUDIT["WORK"].mkdir(parents=True, exist_ok=True)
 		with tempfile.TemporaryDirectory(dir=AUDIT["WORK"]) as directory:
-			path = Path(directory) / "concrete.xlls"
-			path.write_text("%FILE = type { i32 }\n")
-			report = json.loads(self.command("--suggest", "--header", "stdio.h", "--json", "--binding", path))
-			self.assertEqual(report["verification"]["verified_missing"], 0)
-			self.assertIn("non-opaque", " ".join(report["suggestions"]["fgetc"]["reasons"]))
+			path = Path(directory) / "provider.xlls"
+			for identity in ("%FILE", '%"FILE"', r'%"F\49LE"'):
+				# A quoted spelling must not bypass a conflicting concrete layout.
+				with self.subTest(identity=identity):
+					path.write_text(identity + " = type { i32 }\n")
+					report = json.loads(self.command("--suggest", "--header", "stdio.h", "--json", "--binding", path))
+					self.assertEqual(report["verification"]["verified_missing"], 0)
+					self.assertIn("non-opaque", " ".join(report["suggestions"]["fgetc"]["reasons"]))
+					# Matching public opaque providers remain shareable under every spelling.
+					path.write_text(identity + " = type opaque\n")
+					report = json.loads(self.command("--suggest", "--header", "stdio.h", "--json", "--binding", path))
+					self.assertEqual(report["suggestions"]["fgetc"]["verification"], "verified")
 
 	def test_comparison(self):
 		"""Use synthetic profiles to test intersection without claiming native host coverage."""
