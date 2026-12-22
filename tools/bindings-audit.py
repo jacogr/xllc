@@ -24,8 +24,145 @@ FEATURES = """__STDC_VERSION__ __STRICT_ANSI__ _POSIX_C_SOURCE _XOPEN_SOURCE _GN
 _DEFAULT_SOURCE _DARWIN_C_SOURCE __DARWIN_C_LEVEL __DARWIN_C_FULL _FILE_OFFSET_BITS _FORTIFY_SOURCE""".split()
 
 
-def probe(clang):
-	"""Take each public address so redirects and otherwise unused prototypes survive."""
+TYPE_PREFIX = "XllcAuditType_"
+
+
+def ast_roots(text):
+	"""Decode Clang's filtered dump, which separates JSON objects with whitespace."""
+	decoder = json.JSONDecoder()
+	offset = 0
+	while offset < len(text):
+		# raw_decode starts exactly at a value, including after the previous root.
+		if text[offset].isspace():
+			offset += 1
+			continue
+		root, offset = decoder.raw_decode(text, offset)
+		yield root
+
+
+def type_tree(node, macros):
+	"""Retain the source type at each level, excluding addresses and other unstable AST IDs."""
+	kind = node.get("kind")
+	spelling = (node.get("type") or {}).get("qualType")
+	tree = dict(kind=kind, spelling=spelling)
+	children = node.get("inner") or []
+
+	def width(name):
+		"""Convert target storage bytes to bits without consulting the Python host."""
+		size = macros.get("__SIZEOF_" + name + "__")
+		bits = macros.get("__CHAR_BIT__")
+		if not all(value and value.isdecimal() and int(value) > 0 for value in (size, bits)):
+			# Missing target evidence must never default to the build machine's widths.
+			tree["review"] = "missing target width"
+			return None
+		return int(size) * int(bits)
+
+	if kind == "FunctionProtoType":
+		# The result precedes all fixed arguments, even in a variadic callback.
+		tree.update(cc=node.get("cc"), variadic=node.get("variadic", False))
+		if not children:
+			# An absent result is not evidence for a void function.
+			tree["review"] = "missing function result"
+		else:
+			tree["result"] = type_tree(children[0], macros)
+			tree["parameters"] = [type_tree(child, macros) for child in children[1:]]
+			if tree["cc"] != "cdecl":
+				# Unknown and non-C conventions require independent ABI review.
+				tree["review"] = "missing or unsupported calling convention"
+	elif kind in ("PointerType", "QualType", "TypedefType", "ElaboratedType", "ParenType"):
+		# Keep typedefs and qualifiers in place rather than flattening pointer chains.
+		if kind == "PointerType":
+			# Consult target pointer storage even for pointers to incomplete types.
+			tree["bits"] = width("POINTER")
+		elif kind == "QualType":
+			# Use the AST's qualifiers, including platform-specific restrict spellings.
+			tree["qualifiers"] = (node.get("qualifiers") or "").split()
+			if tree["qualifiers"] != ["const"]:
+				# Never silently discard unknown, volatile or restrictive annotations.
+				tree["review"] = "missing or unsupported qualifiers"
+		elif kind == "TypedefType":
+			# Retain the public name independently of the underlying SDK aliases.
+			tree["name"] = (node.get("decl") or {}).get("name") or spelling
+		if len(children) == 1:
+			# A single nested type is required at every level of indirection.
+			tree["inner"] = type_tree(children[0], macros)
+		else:
+			tree["review"] = "missing or ambiguous underlying type"
+	elif kind == "BuiltinType":
+		# Plain char signedness is target-dependent. Explicit signed char never is.
+		base = (spelling or "").removeprefix("unsigned ").removeprefix("signed ")
+		if base == "char" and macros.get("__CHAR_BIT__", "").isdecimal():
+			tree["bits"] = int(macros["__CHAR_BIT__"])
+			tree["signed"] = spelling == "signed char" or (spelling == "char" and "__CHAR_UNSIGNED__" not in macros)
+		elif base in ("short", "int", "long", "long long", "__int128"):
+			# All integer storage widths come from the same preprocessing profile.
+			tree["bits"] = width(base.strip("_").upper().replace(" ", "_"))
+			tree["signed"] = not spelling.startswith("unsigned ")
+		elif spelling in ("float", "double", "long double"):
+			# A storage size does not establish a floating-point representation or calling ABI.
+			tree["bits"] = width(spelling.upper().replace(" ", "_"))
+			tree.setdefault("review", "floating-point ABI requires review")
+		elif spelling != "void":
+			# Void is a complete description of an absent result or untyped pointee.
+			tree["review"] = "unsupported builtin type"
+	elif kind == "RecordType":
+		# A tag alone establishes neither layout nor a reviewed opaque mapping.
+		tree["name"] = (node.get("decl") or {}).get("name")
+		tree["review"] = "record requires layout or handle review"
+	else:
+		# Keep recoverable child evidence without guessing an unknown wrapper's meaning.
+		tree["review"] = "unsupported type node"
+		tree["children"] = [type_tree(child, macros) for child in children]
+	if not spelling:
+		# Incomplete ASTs must be distinguishable from ordinary unqualified types.
+		tree["review"] = "missing source spelling"
+	return tree
+
+
+def probe_types(text, names, macros):
+	"""Associate only requested typedef roots with public names, ignoring redeclaration IDs."""
+	result = dict.fromkeys(names)
+	for root in ast_roots(text):
+		# Clang's filter is a substring search. Exclude unrelated SDK declarations.
+		label = root.get("name") or ""
+		if root.get("kind") != "TypedefDecl" or not label.startswith(TYPE_PREFIX):
+			continue
+		name = label[len(TYPE_PREFIX):]
+		if name not in result:
+			# An incidental declaration cannot enlarge the reviewed inventory.
+			continue
+		# The expression subtree contains a reference, not a second signature.
+		nodes = [node for wrapper in (root.get("inner") or []) if wrapper.get("kind") == "TypeOfExprType"
+			for node in (wrapper.get("inner") or []) if (node.get("kind") or "").endswith("Type")]
+		if len(nodes) == 1:
+			# Follow the type child, never the ParenExpr reference beside it.
+			tree = type_tree(nodes[0], macros)
+		else:
+			# Do not attempt to reconstruct a pointer chain from display text.
+			tree = {"review": "missing or ambiguous typeof detail"}
+		if result[name] is None or result[name] == tree:
+			# Identical redeclarations count exactly once.
+			result[name] = tree
+		else:
+			# A disagreement is unresolved regardless of which declaration came first.
+			result[name] = {"review": "conflicting type probes"}
+	return {name: tree or {"review": "missing typedef probe"} for name, tree in result.items()}
+
+
+def recover_types(compile_c, header, names, macros, *, source_path=None):
+	"""Batch one filtered typeof probe per distinct public name using the audit profile."""
+	names = list(dict.fromkeys(names))
+	source = header + "".join(f"typedef __typeof__({name}) {TYPE_PREFIX}{name};\n" for name in names)
+	if source_path is not None:
+		# Synthetic probes must not overwrite the retained public-header batch.
+		source_path.write_text(source)
+	dump = compile_c(source, "-fsyntax-only", "-Xclang", "-ast-dump=json",
+		"-Xclang", "-ast-dump-filter=" + TYPE_PREFIX)
+	return probe_types(dump.stdout, names, macros)
+
+
+def probe(clang, *, types=None):
+	"""Probe reviewed addresses and optionally populate the caller's recursive type evidence."""
 	flags = ["-std=c11", "-O0", "-fno-builtin"]
 	if sys.platform == "darwin":
 		# Use the selected macOS SDK even with a non-Apple Clang.
@@ -66,6 +203,9 @@ def probe(clang):
 	metadata = dict(target=triple, sdk_or_libc=libc, flags=flags,
 		compiler=subprocess.check_output([clang, "--version"], text=True).splitlines()[0],
 		features={key: macros.get(key) for key in FEATURES}, includes=[line.strip() for line in paths[1].strip().splitlines()])
+	if types is not None:
+		# The default audit neither requests recursive AST evidence nor changes its report.
+		types.update(recover_types(compile_c, header, REVIEWED, macros, source_path=WORK / "types.c"))
 	# Extra declarations may be transitive. They never increase the reviewed count.
 	ast = json.loads(compile_c(header, "-fsyntax-only", "-Xclang", "-ast-dump=json").stdout)
 	visible = {node["name"] for node in ast["inner"] if node["kind"] == "FunctionDecl"

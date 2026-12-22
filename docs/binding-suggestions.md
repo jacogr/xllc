@@ -30,6 +30,8 @@ Keep unresolved proposals out of the copyable declaration list. Include an expla
 
 ## Recover source types
 
+The audit now accepts an empty dictionary through its internal `probe(clang, types=evidence)` call. It fills that dictionary by public name and saves the batch in `build/bindings-audit/types.c`. The default command skips this step and keeps its existing JSON output. Run `python3 -B tests/bindings_audit.py` to check recovery and compare sample signatures with Clang IR. Set `CLANG` to select another compiler.
+
 Reuse the audit's reviewed surface and exact target settings. Generate temporary C probes under `build/` with a common prefix, for example `typedef __typeof__(strtol) Probe_strtol;`. Request filtered JSON AST output from Clang. Handle multiple top-level JSON objects and repeated SDK declarations. Walk function prototype, pointer, qualifier, typedef, builtin and record nodes recursively. Preserve both the authored typedef and its underlying type where available. Mark incomplete or unfamiliar forms for review.
 
 | C spelling | Proposed XLLC | Constraint |
