@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Clang-assisted binding suggestions
 
-This [development tool](https://github.com/jacogr/xllc/issues/482) builds on the [string.h audit pilot](libc-coverage.md#b0-pilot-for-stringh). The maintained `.xlls` files remain authoritative. Suggestion generation runs separately from compiler startup, ordinary builds and routine CI. Outside the one-time S6 measurement the native master jobs run only the [default string.h audit](libc-coverage.md#b0-pilot-for-stringh).
+This [development tool](https://github.com/jacogr/xllc/issues/482) builds on the [string.h audit pilot](libc-coverage.md#b0-pilot-for-stringh). The maintained `.xlls` files remain authoritative. Suggestion generation runs separately from compiler startup, ordinary builds and routine CI. The native master jobs run only the [default string.h audit](libc-coverage.md#b0-pilot-for-stringh).
 
 [S1](https://github.com/jacogr/xllc/pull/496) delivered recursive Clang type recovery. Examples use the [Y9 spelling](callable-plan.md#y9-read-only-access). The [callback pilot](#callback-pilot) checks structural types before LLVM removes their annotations.
 
@@ -115,9 +115,40 @@ The [measurement driver](../tools/measure_bindings.py) freezes five disjoint sam
 | Allocation and conversion | 16 | All C11 7.22.3 and 7.22.1 functions, including floating conversions. Exclude multibyte conversions, `inttypes.h` and extensions |
 | Characters | 14 | C11 7.4 function addresses, excluding macro expansions, wide characters and locale extensions |
 
-Run `python3 tools/measure_bindings.py "$LLVM_BIN/clang"` after `make build`. The driver writes five full reports under `build/bindings-audit/`. The one-time master measurement logs compact summaries in the existing default native Test jobs. Use Darwin arm64 and glibc Linux arm64 and x86-64 on the same revision. Exclude the extra LLVM 23 compatibility job and local trials. A missing host leaves the common count unknown.
+Run `python3 tools/measure_bindings.py "$LLVM_BIN/clang"` after `make build`. The driver writes five full reports under `build/bindings-audit/`. The [one-time master run](https://github.com/jacogr/xllc/actions/runs/51141960689) logged compact summaries in the three default native Test jobs. The temporary step has been removed. Use Darwin arm64 and glibc Linux arm64 and x86-64 on the same revision. Exclude the extra LLVM 23 compatibility job and local trials. A missing host leaves the common count unknown.
 
 Test the 80% hypothesis against all missing names. Count an addition only when the exact declaration verifies unchanged on all three hosts. Separate platform guards, symbol redirects, manual decisions, unsupported types and explicit skips. Track missing evidence even when a draft exists. Count existing bindings and possible annotation upgrades separately. No proposal changes shipped coverage.
+
+### Results at 2a15149
+
+**29 of 51 missing declarations (56.9%) verified unchanged on all three hosts.** The 80% hypothesis would require 41. This sample measures the audit's ability to propose declarations. It leaves 19 of 70 names shipped and adds none.
+
+The [measurement revision](https://github.com/jacogr/xllc/commit/2a151497acf995cd6193cee9d82f680d13488a1d) used `-std=c11 -O0 -fno-builtin` and the selected SDK on Darwin. Read the five `S6` JSON lines in **Measure binding suggestions once** in each linked job. Match each sample's complete name set, shipped names and skips before intersecting the verified `missing` maps by both public name and exact declaration. Compare `annotation` separately. The two Linux profiles gave identical results.
+
+| Native job | Target | Compiler and headers | Ready / missing | Manual | Unsupported | Incomplete ABI evidence |
+|---|---|---|---:|---:|---:|---:|
+| [Darwin arm64](https://github.com/jacogr/xllc/actions/runs/51141960689/job/157939964081) | `arm64-apple-macosx16.0.0` | Homebrew Clang 20.1.8, macOS SDK 26.5 | 39 / 51 | 7 | 4 | 1 |
+| [Linux arm64](https://github.com/jacogr/xllc/actions/runs/51141960689/job/157939963925) | `aarch64-unknown-linux-gnu` | Ubuntu Clang 21.1.8 (6ubuntu1), glibc 2.43 | 30 / 51 | 17 | 4 | 0 |
+| [Linux x86-64](https://github.com/jacogr/xllc/actions/runs/51141960689/job/157939963645) | `x86_64-pc-linux-gnu` | Ubuntu Clang 21.1.8 (6ubuntu1), glibc 2.43 | 30 / 51 | 17 | 4 | 0 |
+| All three | | | **29 / 51** | **17** | **4** | **1** |
+
+| Sample | Shipped | Missing | Darwin | Linux arm64 | Linux x86-64 | Common verified additions |
+|---|---:|---:|---:|---:|---:|---|
+| Strings | 7 | 15 | 11 | 5 | 5 | `strcoll`, `strcspn`, `strerror`, `strncmp`, `strspn` |
+| Streams | 8 | 8 | 6 | 6 | 6 | `clearerr`, `feof`, `fgetc`, `fputc`, `ftell`, `rewind` |
+| Callbacks | 0 | 2 | 1 | 1 | 1 | `qsort` |
+| Allocation and conversion | 4 | 12 | 7 | 4 | 4 | `atoi`, `atol`, `atoll` |
+| Characters | 0 | 14 | 14 | 14 | 14 | All 12 classification predicates plus `tolower` and `toupper` |
+
+No sample contained explicit skips, physical symbol aliases or verified alternatives requiring platform guards. A qualifier review or incomplete evidence on one platform does not establish a need for a guard. The 22 withheld additions break down as follows.
+
+- **17 manual decisions.** Writable results can alias protected inputs for `strchr`, `strpbrk`, `strrchr`, `strstr` and `bsearch`. Both profiles retained `restrict` concerns for `fgets` and `fputs`. Linux also withheld `strcat`, `strcpy`, `strncat`, `strncpy`, `strtok`, `strxfrm`, `strtol`, `strtoll`, `strtoul` and `strtoull` for `restrict`.
+- **4 unsupported signatures.** Count `atof`, `strtod`, `strtof` and `strtold` once under floating-point ABI support even where a qualifier also needs review.
+- **1 evidence gap.** Darwin lacked a complete ABI comparison for `aligned_alloc`. Both Linux jobs verified the draft. No candidate reported missing object symbols.
+
+All 19 shipped names passed the simple binding ABI check on each host. Twelve matched the draft unchanged. Darwin verified three annotation upgrades and retained four manual reviews. Both Linux hosts verified two upgrades and retained five reviews. Only `strcmp` and `strlen` were common upgrades. Linux withheld `memcpy` for `restrict`. All hosts retained `memchr` for result aliasing and `fopen`, `fread` and `fwrite` for qualifier review.
+
+See the [batch recommendations](libc-coverage.md#s6-batch-recommendations) before adopting any drafts.
 
 ## Delivery
 
