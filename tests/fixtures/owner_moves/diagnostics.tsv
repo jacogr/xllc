@@ -1,0 +1,35 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# case	code	selection
+double-move	use_after_move	~a
+read-field	use_after_move	~a
+write-field	use_after_move	~a
+address	use_after_move	~a
+restore-without-owner	missing_acquisition	zeroinitializer
+self-move	live_owner_assignment	~a
+move-field	invalid_move	&move ~a/n
+move-index	invalid_move	&move ~a[0]
+move-deref	invalid_move	&move ~p[]
+move-borrow	not_owner	~borrow
+move-alias	not_owner	~alias
+assign-local	invalid_move_target	&move ~a
+assign-ssa	invalid_move_target	&move ~a
+return-move	invalid_move_target	&move ~a
+call-move	invalid_move	&move ~a
+defer-field	deferred_move	&move ~a
+read-alias	use_after_move	~field
+read-path	use_after_move	~field
+read-group	use_after_move	~field
+read-group-address	use_after_move	~field
+read-typed	use_after_move	~field
+defer-typed-pointer	deferred_move	&move ~a
+read-typed-pointer	use_after_move	~f
+defer-raw-pointer	deferred_move	&move ~a
+read-raw-pointer	use_after_move	~f
+defer-read	deferred_move	&move ~a
+defer-address	deferred_move	&move ~a
+branch-read	possibly_moved	~a
+branch-restore	possibly_moved	~a
+return-else	use_after_move	~a
+loop-break	possibly_moved	~a
+loop-continue	loop_owner_state	&continue

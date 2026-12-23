@@ -6149,54 +6149,36 @@ def native_owner_moves():
 			sys.exit(f"native_owner_moves: {binary} returned {result.returncode}")
 
 	source = build / "move-cases.xlls"
-	header = ("%R = &type { n: i32 }\n&builtin destroy\ndeclare void @drop(&ref %R)\n"
-		"declare &own %R @make()\ndeclare void @use(%R)\ndeclare void @read(i32)\ndeclare void @see(&const %R)\n")
-	move = "~b = &move ~a\n"
-	for body, code, site, prior in (
-		(move + "~c = &move ~a", "use_after_move", "~a", "&move ~a"),
-		(move + "@read(~a/n)", "use_after_move", "~a", "&move ~a"),
-		(move + "~a/n = 1", "use_after_move", "~a", "&move ~a"),
-		(move + "@see(&addr(~a))", "use_after_move", "~a", "&move ~a"),
-		(move + "~a = zeroinitializer", "missing_acquisition", "zeroinitializer", None),
-		("~a = &move ~a", "live_owner_assignment", "~a", "~a"),
-		("~b = &move ~a/n", "invalid_move", "&move ~a/n", None),
-		("~b = &move ~a[0]", "invalid_move", "&move ~a[0]", None),
-		("~b = &move ~p[]", "invalid_move", "&move ~p[]", None),
-		("~b = &move ~borrow", "not_owner", "~borrow", None),
-		("&ref ~alias = &addr(~a)\n~b = &move ~alias", "not_owner", "~alias", None),
-		("~v: %R = zeroinitializer\n~v = &move ~a", "invalid_move_target", "&move ~a", None),
-		("%b = &move ~a", "invalid_move_target", "&move ~a", None),
-		("&ret &move ~a", "invalid_move_target", "&move ~a", None),
-		("@use(&move ~a)", "invalid_move", "&move ~a", None),
-		("&ref ~field = &addr(~a/n)\n&defer @read(~field)\n" + move, "deferred_move", "&move ~a", "~field"),
-		("&ref ~field = &addr(~a/n)\n" + move + "@read(~field)", "use_after_move", "~field", "&move ~a"),
-		("&ref ~field = ~a/n\n" + move + "@read(~field)", "use_after_move", "~field", "&move ~a"),
-		("&ref ~field = (%R ~a)/n\n" + move + "@read(~field)", "use_after_move", "~field", "&move ~a"),
-		("&ref ~field = &addr((%R ~a)/n)\n" + move + "@read(~field)", "use_after_move", "~field", "&move ~a"),
-		("&ref ~field = i32 ~a/n\n" + move + "@read(~field)", "use_after_move", "~field", "&move ~a"),
-		("&ref ~f: i32 = ptr(i32) &addr(~a/n)\n&defer @read(~f)\n" + move, "deferred_move", "&move ~a", "~f"),
-		("&ref ~f: i32 = ptr(i32) &addr(~a/n)\n" + move + "@read(~f)", "use_after_move", "~f", "&move ~a"),
-		("&ref ~f: i32 = ptr &addr(~a/n)\n&defer @read(~f)\n" + move, "deferred_move", "&move ~a", "~f"),
-		("&ref ~f: i32 = ptr &addr(~a/n)\n" + move + "@read(~f)", "use_after_move", "~f", "&move ~a"),
-		("&defer @read(~a/n)\n" + move, "deferred_move", "&move ~a", "~a"),
-		("&defer @see(&addr(~a))\n" + move, "deferred_move", "&move ~a", "~a"),
-		("&if %c { ~b = &move ~a }\n@read(~a/n)", "possibly_moved", "~a", "&move ~a"),
-		("&if %c { ~b = &move ~a }\n~a = @make()", "possibly_moved", "~a", "&move ~a"),
-		("&if %c { &ret } &else { ~b = &move ~a }\n@see(&addr(~a))", "use_after_move", "~a", "&move ~a"),
-		("&while %c { ~b = &move ~a\n&break }\n@see(&addr(~a))", "possibly_moved", "~a", "&move ~a"),
-		("&while %c { ~b = &move ~a\n&continue }", "loop_owner_state", "&continue", "~a"),
-	):
-		# Isolate each error so secondary diagnostics cannot satisfy the case.
-		source.write_text(header + "define void @test(i1 %c, &ref %R ~borrow) {\n~a = @make()\n" + body + "\n&ret\n}\n")
-		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
-		error, = report(result, 1)["diagnostics"]
-		data = source.read_bytes()
-		if error["code"] != code or selected(data, error["location"]) != site or not error.get("help"):
-			# Report the offending body together with its actual source location.
-			sys.exit(f"native_owner_moves: {body}: {error}")
-		if prior and selected(data, error["related"]["location"]) != prior:
-			# A move or pending borrow must be actionable at both sites.
-			sys.exit(f"native_owner_moves: missing related location: {error}")
+	# Distinguish the rejected use from the acquisition, move or alias declaration.
+	positions = {
+		"double-move": (11, 12), "read-field": (11, 7), "write-field": (11, 1), "address": (11, 12),
+		"self-move": (10, 1), "move-borrow": (10, 12), "move-alias": (11, 12),
+		"read-alias": (12, 7), "read-path": (12, 7), "read-group": (12, 7), "read-group-address": (12, 7),
+		"read-typed": (12, 7), "read-typed-pointer": (12, 7), "read-raw-pointer": (12, 7),
+		"branch-read": (11, 7), "branch-restore": (11, 1), "return-else": (11, 12), "loop-break": (12, 12),
+	}
+	# A pending borrow points at the deferred operand, while a later use points at the move.
+	first_move = ("&move ~a", (10, 6))
+	alias_move = ("&move ~a", (11, 6))
+	origins = {
+		"double-move": first_move, "read-field": first_move, "write-field": first_move, "address": first_move,
+		"self-move": ("~a", (9, 1)), "defer-field": ("~field", (11, 14)),
+		"read-alias": alias_move, "read-path": alias_move, "read-group": alias_move,
+		"read-group-address": alias_move, "read-typed": alias_move,
+		"defer-typed-pointer": ("~f", (11, 14)), "read-typed-pointer": alias_move,
+		"defer-raw-pointer": ("~f", (11, 14)), "read-raw-pointer": alias_move,
+		"defer-read": ("~a", (10, 14)), "defer-address": ("~a", (10, 19)),
+		"branch-read": ("&move ~a", (10, 15)), "branch-restore": ("&move ~a", (10, 15)),
+		"return-else": ("&move ~a", (10, 30)), "loop-break": ("&move ~a", (10, 18)),
+		"loop-continue": ("~a", (9, 1)),
+	}
+	inputs, expected = rejection_cases("native_owner_moves", Path("tests/fixtures/owner_moves"))
+	if origins.keys() - inputs.keys():
+		# Renaming a case must not silently drop its related-location assertion.
+		sys.exit(f"native_owner_moves: missing cases for {origins.keys() - inputs.keys()}")
+	for name, body in inputs.items():
+		# Keep both ends of a failed transfer actionable.
+		check_type_rejection(driver, source, name, body, *expected[name], position=positions.get(name), origin=origins.get(name))
 
 
 def native_owner_parameters():
@@ -6220,58 +6202,32 @@ def native_owner_parameters():
 			sys.exit(f"native_owner_parameters: {binary} returned {result.returncode}")
 
 	source = build / "transfer-cases.xlls"
-	header = ("%R = &type { n: i32, slots: [2 x i32] }\n&builtin destroy\ndeclare void @drop(&ref %R)\n"
-		"declare &own %R @make()\ndeclare void @use(&own %R)\ndeclare !void @accept(&take %R)\n"
-		"declare !void @enter(&own %R)\ndeclare void @pair(&own %R, &own %R)\n"
-		"declare i32 @eat(&own %R)\ndeclare !i32 @grab(&take %R)\ndeclare i32 @id(i32)\n"
-		"declare void @borrow(&const i32, &own %R)\ndeclare void @observe(&own %R, i32)\n"
-		"declare void @write(&ref %R)\ndeclare void @read(i32)\n")
-	local = "define !void @test(i1 %ok) {\n~a = @make()\n"
-	take = "define !void @test(&take %R ~r, i1 %ok) {\n"
-	for body, code, site, prior in (
-		("declare void @bad(&take %R)", "invalid_take", "&take %R", None),
-		("declare ?%R @bad(&take %R)", "invalid_take", "&take %R", None),
-		("declare void @bad(&own ptr)", "invalid_transfer_type", "&own ptr", None),
-		("define void @bad(&own %R %r) { &ret }", "invalid_owner", "%r", None),
-		("define void @bad(&own %R) { &ret }", "missing_parameter_binding", "&own %R", None),
-		("define void @use(%R ~r) { &ret }", "conflicting_function_signatures", "@use", None),
-		(local + "@use(~a)\n&ret\n}", "owned_copy", "~a", "~a"),
-		(local + "@use(zeroinitializer)\n&ret\n}", "missing_transfer", "zeroinitializer", None),
-		(local + "&try @accept(@make())\n&ret\n}", "take_requires_move", "@make()", None),
-		(local + "@accept(&move ~a)\n&ret\n}", "unchecked_result", "@accept", None),
-		(local + "@pair(&move ~a, &move ~a)\n&ret\n}", "reserved_owner", "~a", "&move ~a"),
-		(local + "@observe(&move ~a, ~a/n)\n&ret\n}", "reserved_owner", "~a", "&move ~a"),
-		(local + "@borrow(&addr(~a/n), &move ~a)\n&ret\n}", "borrowed_move", "&move ~a", "~a"),
-		(local + "~a/slots[@eat(&move ~a)] = 1\n&ret\n}", "borrowed_move", "&move ~a", "~a"),
-		(local + "~a/n = @eat(&move ~a)\n&ret\n}", "borrowed_move", "&move ~a", "~a"),
-		(local + "~a/n = &try @grab(&move ~a)\n&ret\n}", "borrowed_move", "&move ~a", "~a"),
-		(local + "&ref ~f = &addr(~a/n)\n~f = @eat(&move ~a)\n&ret\n}", "borrowed_move", "&move ~a", "~f"),
-		(local + "&ref ~f: i32 = ptr(i32) &addr(~a/n)\n~f = @id(&try @grab(&move ~a))\n&ret\n}", "borrowed_move", "&move ~a", "~f"),
-		(local + "~a/n = @id(@eat(&move ~a))\n&ret\n}", "borrowed_move", "&move ~a", "~a"),
-		(local + "&defer @use(&move ~a)\n&ret\n}", "deferred_transfer", "&move ~a", None),
-		(local + "&try @accept(&move ~a)\n@read(~a/n)\n&ret\n}", "use_after_move", "~a", "&move ~a"),
-		(local + "&if @accept(&move ~a) { } &else { }\n@read(~a/n)\n&ret\n}", "possibly_moved", "~a", "&move ~a"),
-		(local + "&if @enter(&move ~a) { &ret } &else { @read(~a/n) }\n&ret\n}", "use_after_move", "~a", "&move ~a"),
-		(take + "&ret\n}", "unconsumed_take", "&ret", "~r"),
-		(take + "~r/n = 1\n&fail\n}", "readonly_store", "~r/n", None),
-		(take + "@write(&addr(~r))\n&fail\n}", "invalid_reference_argument", "&addr(~r)", None),
-		(take + "~a = &move ~r\n&fail\n}", "failure_after_take", "&fail", "&move ~r"),
-		(take + "@use(&move ~r)\n&try %ok\n&ret\n}", "failure_after_take", "&try", "&move ~r"),
-		(take + "&try @enter(&move ~r)\n&ret\n}", "failure_after_take", "&try", "&move ~r"),
-		(take + "&if %ok { @use(&move ~r) }\n&fail\n}", "failure_after_take", "&fail", "&move ~r"),
-		("define !void @test(&take %R ~a, &take %R ~b) {\n@use(&move ~a)\n&ret\n}", "unconsumed_take", "&ret", "~b"),
-	):
+	# The second argument can invalidate a reservation made earlier on the same line.
+	positions = {
+		"take-infallible": (16, 19), "take-optional": (16, 18), "unnamed-owner": (16, 18),
+		"signature": (16, 13), "copy-owner": (18, 6), "take-temporary": (18, 14), "unchecked": (18, 1),
+		"double-reservation": (18, 23), "read-reserved": (18, 20),
+		"accepted-use": (19, 7), "conditional-use": (19, 7), "entered-use": (18, 45),
+	}
+	# Preserve the original borrow, reservation or commitment even across a failing edge.
+	origins = {
+		"copy-owner": ("~a", (17, 1)), "double-reservation": ("&move ~a", (18, 7)),
+		"read-reserved": ("&move ~a", (18, 10)), "borrow-and-move": ("~a", (18, 15)),
+		"index-borrow": ("~a", (18, 1)), "field-borrow": ("~a", (18, 1)), "try-borrow": ("~a", (18, 1)),
+		"alias-borrow": ("~f", (19, 1)), "typed-alias-borrow": ("~f", (19, 1)), "nested-borrow": ("~a", (18, 1)),
+		"accepted-use": ("&move ~a", (18, 14)), "conditional-use": ("&move ~a", (18, 13)),
+		"entered-use": ("&move ~a", (18, 12)), "unconsumed": ("~r", (16, 29)),
+		"fail-after-move": ("&move ~r", (17, 6)), "try-after-use": ("&move ~r", (17, 6)),
+		"try-enter": ("&move ~r", (17, 13)), "conditional-fail": ("&move ~r", (17, 16)),
+		"second-unconsumed": ("~b", (16, 42)),
+	}
+	inputs, expected = rejection_cases("native_owner_parameters", Path("tests/fixtures/owner_parameters"))
+	if origins.keys() - inputs.keys():
+		# Renaming a case must not silently drop its related-location assertion.
+		sys.exit(f"native_owner_parameters: missing cases for {origins.keys() - inputs.keys()}")
+	for name, body in inputs.items():
 		# Check the complete contract in isolation, including the failing edge.
-		source.write_text(header + body + "\n")
-		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
-		error, = report(result, 1)["diagnostics"]
-		data = source.read_bytes()
-		if error["code"] != code or selected(data, error["location"]) != site or not error.get("help"):
-			# A downstream verifier failure cannot diagnose ownership.
-			sys.exit(f"native_owner_parameters: {body}: {error}")
-		if prior and selected(data, error["related"]["location"]) != prior:
-			# Keep the original reservation or commitment visible for repair.
-			sys.exit(f"native_owner_parameters: missing related location: {error}")
+		check_type_rejection(driver, source, name, body, *expected[name], position=positions.get(name), origin=origins.get(name))
 
 
 def native_owner_slots():

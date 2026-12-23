@@ -1,0 +1,152 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; template
+%R = &type { n: i32 }
+&builtin destroy
+declare void @drop(&ref %R)
+declare &own %R @make()
+declare void @use(%R)
+declare void @read(i32)
+declare void @see(&const %R)
+define void @test(i1 %c, &ref %R ~borrow) {
+~a = @make()
+  ; body
+&ret
+}
+
+; case statement double-move
+~b = &move ~a
+~c = &move ~a
+
+; case statement read-field
+~b = &move ~a
+@read(~a/n)
+
+; case statement write-field
+~b = &move ~a
+~a/n = 1
+
+; case statement address
+~b = &move ~a
+@see(&addr(~a))
+
+; case statement restore-without-owner
+~b = &move ~a
+~a = zeroinitializer
+
+; case statement self-move
+~a = &move ~a
+
+; case statement move-field
+~b = &move ~a/n
+
+; case statement move-index
+~b = &move ~a[0]
+
+; case statement move-deref
+~b = &move ~p[]
+
+; case statement move-borrow
+~b = &move ~borrow
+
+; case statement move-alias
+&ref ~alias = &addr(~a)
+~b = &move ~alias
+
+; case statement assign-local
+~v: %R = zeroinitializer
+~v = &move ~a
+
+; case statement assign-ssa
+%b = &move ~a
+
+; case statement return-move
+&ret &move ~a
+
+; case statement call-move
+@use(&move ~a)
+
+; case statement defer-field
+&ref ~field = &addr(~a/n)
+&defer @read(~field)
+~b = &move ~a
+
+
+; case statement read-alias
+&ref ~field = &addr(~a/n)
+~b = &move ~a
+@read(~field)
+
+; case statement read-path
+&ref ~field = ~a/n
+~b = &move ~a
+@read(~field)
+
+; case statement read-group
+&ref ~field = (%R ~a)/n
+~b = &move ~a
+@read(~field)
+
+; case statement read-group-address
+&ref ~field = &addr((%R ~a)/n)
+~b = &move ~a
+@read(~field)
+
+; case statement read-typed
+&ref ~field = i32 ~a/n
+~b = &move ~a
+@read(~field)
+
+; case statement defer-typed-pointer
+&ref ~f: i32 = ptr(i32) &addr(~a/n)
+&defer @read(~f)
+~b = &move ~a
+
+
+; case statement read-typed-pointer
+&ref ~f: i32 = ptr(i32) &addr(~a/n)
+~b = &move ~a
+@read(~f)
+
+; case statement defer-raw-pointer
+&ref ~f: i32 = ptr &addr(~a/n)
+&defer @read(~f)
+~b = &move ~a
+
+
+; case statement read-raw-pointer
+&ref ~f: i32 = ptr &addr(~a/n)
+~b = &move ~a
+@read(~f)
+
+; case statement defer-read
+&defer @read(~a/n)
+~b = &move ~a
+
+
+; case statement defer-address
+&defer @see(&addr(~a))
+~b = &move ~a
+
+
+; case statement branch-read
+&if %c { ~b = &move ~a }
+@read(~a/n)
+
+; case statement branch-restore
+&if %c { ~b = &move ~a }
+~a = @make()
+
+; case statement return-else
+&if %c { &ret } &else { ~b = &move ~a }
+@see(&addr(~a))
+
+; case statement loop-break
+&while %c { ~b = &move ~a
+&break }
+@see(&addr(~a))
+
+; case statement loop-continue
+&while %c { ~b = &move ~a
+&continue }

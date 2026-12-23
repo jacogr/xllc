@@ -1,0 +1,34 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# case	code	selection
+take-infallible	invalid_take	&take %R
+take-optional	invalid_take	&take %R
+own-pointer	invalid_transfer_type	&own ptr
+ssa-owner	invalid_owner	%r
+unnamed-owner	missing_parameter_binding	&own %R
+signature	conflicting_function_signatures	@use
+copy-owner	owned_copy	~a
+missing-transfer	missing_transfer	zeroinitializer
+take-temporary	take_requires_move	@make()
+unchecked	unchecked_result	@accept
+double-reservation	reserved_owner	~a
+read-reserved	reserved_owner	~a
+borrow-and-move	borrowed_move	&move ~a
+index-borrow	borrowed_move	&move ~a
+field-borrow	borrowed_move	&move ~a
+try-borrow	borrowed_move	&move ~a
+alias-borrow	borrowed_move	&move ~a
+typed-alias-borrow	borrowed_move	&move ~a
+nested-borrow	borrowed_move	&move ~a
+deferred-transfer	deferred_transfer	&move ~a
+accepted-use	use_after_move	~a
+conditional-use	possibly_moved	~a
+entered-use	use_after_move	~a
+unconsumed	unconsumed_take	&ret
+store-take	readonly_store	~r/n
+write-take	invalid_reference_argument	&addr(~r)
+fail-after-move	failure_after_take	&fail
+try-after-use	failure_after_take	&try
+try-enter	failure_after_take	&try
+conditional-fail	failure_after_take	&fail
+second-unconsumed	unconsumed_take	&ret

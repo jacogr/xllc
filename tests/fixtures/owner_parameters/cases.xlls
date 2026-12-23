@@ -1,0 +1,209 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; template
+%R = &type { n: i32, slots: [2 x i32] }
+&builtin destroy
+declare void @drop(&ref %R)
+declare &own %R @make()
+declare void @use(&own %R)
+declare !void @accept(&take %R)
+declare !void @enter(&own %R)
+declare void @pair(&own %R, &own %R)
+declare i32 @eat(&own %R)
+declare !i32 @grab(&take %R)
+declare i32 @id(i32)
+declare void @borrow(&const i32, &own %R)
+declare void @observe(&own %R, i32)
+declare void @write(&ref %R)
+declare void @read(i32)
+  ; body
+
+; case statement take-infallible
+declare void @bad(&take %R)
+
+; case statement take-optional
+declare ?%R @bad(&take %R)
+
+; case statement own-pointer
+declare void @bad(&own ptr)
+
+; case statement ssa-owner
+define void @bad(&own %R %r) { &ret }
+
+; case statement unnamed-owner
+define void @bad(&own %R) { &ret }
+
+; case statement signature
+define void @use(%R ~r) { &ret }
+
+; case statement copy-owner
+define !void @test(i1 %ok) {
+~a = @make()
+@use(~a)
+&ret
+}
+
+; case statement missing-transfer
+define !void @test(i1 %ok) {
+~a = @make()
+@use(zeroinitializer)
+&ret
+}
+
+; case statement take-temporary
+define !void @test(i1 %ok) {
+~a = @make()
+&try @accept(@make())
+&ret
+}
+
+; case statement unchecked
+define !void @test(i1 %ok) {
+~a = @make()
+@accept(&move ~a)
+&ret
+}
+
+; case statement double-reservation
+define !void @test(i1 %ok) {
+~a = @make()
+@pair(&move ~a, &move ~a)
+&ret
+}
+
+; case statement read-reserved
+define !void @test(i1 %ok) {
+~a = @make()
+@observe(&move ~a, ~a/n)
+&ret
+}
+
+; case statement borrow-and-move
+define !void @test(i1 %ok) {
+~a = @make()
+@borrow(&addr(~a/n), &move ~a)
+&ret
+}
+
+; case statement index-borrow
+define !void @test(i1 %ok) {
+~a = @make()
+~a/slots[@eat(&move ~a)] = 1
+&ret
+}
+
+; case statement field-borrow
+define !void @test(i1 %ok) {
+~a = @make()
+~a/n = @eat(&move ~a)
+&ret
+}
+
+; case statement try-borrow
+define !void @test(i1 %ok) {
+~a = @make()
+~a/n = &try @grab(&move ~a)
+&ret
+}
+
+; case statement alias-borrow
+define !void @test(i1 %ok) {
+~a = @make()
+&ref ~f = &addr(~a/n)
+~f = @eat(&move ~a)
+&ret
+}
+
+; case statement typed-alias-borrow
+define !void @test(i1 %ok) {
+~a = @make()
+&ref ~f: i32 = ptr(i32) &addr(~a/n)
+~f = @id(&try @grab(&move ~a))
+&ret
+}
+
+; case statement nested-borrow
+define !void @test(i1 %ok) {
+~a = @make()
+~a/n = @id(@eat(&move ~a))
+&ret
+}
+
+; case statement deferred-transfer
+define !void @test(i1 %ok) {
+~a = @make()
+&defer @use(&move ~a)
+&ret
+}
+
+; case statement accepted-use
+define !void @test(i1 %ok) {
+~a = @make()
+&try @accept(&move ~a)
+@read(~a/n)
+&ret
+}
+
+; case statement conditional-use
+define !void @test(i1 %ok) {
+~a = @make()
+&if @accept(&move ~a) { } &else { }
+@read(~a/n)
+&ret
+}
+
+; case statement entered-use
+define !void @test(i1 %ok) {
+~a = @make()
+&if @enter(&move ~a) { &ret } &else { @read(~a/n) }
+&ret
+}
+
+; case statement unconsumed
+define !void @test(&take %R ~r, i1 %ok) {
+&ret
+}
+
+; case statement store-take
+define !void @test(&take %R ~r, i1 %ok) {
+~r/n = 1
+&fail
+}
+
+; case statement write-take
+define !void @test(&take %R ~r, i1 %ok) {
+@write(&addr(~r))
+&fail
+}
+
+; case statement fail-after-move
+define !void @test(&take %R ~r, i1 %ok) {
+~a = &move ~r
+&fail
+}
+
+; case statement try-after-use
+define !void @test(&take %R ~r, i1 %ok) {
+@use(&move ~r)
+&try %ok
+&ret
+}
+
+; case statement try-enter
+define !void @test(&take %R ~r, i1 %ok) {
+&try @enter(&move ~r)
+&ret
+}
+
+; case statement conditional-fail
+define !void @test(&take %R ~r, i1 %ok) {
+&if %ok { @use(&move ~r) }
+&fail
+}
+
+; case statement second-unconsumed
+define !void @test(&take %R ~a, &take %R ~b) {
+@use(&move ~a)
+&ret
+}
