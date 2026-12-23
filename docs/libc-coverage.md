@@ -356,6 +356,20 @@ epoch seconds with gmtime_r and passes the returned alias to strftime.
 The static and reentrant asctime and ctime variants are omitted in favor
 of bounded formatting.
 
+### Wall time and interval timers
+
+Run `python3 tools/bindings-audit.py --header sys/time.h` to check the four
+native entry points. Darwin arm64 and both glibc Linux profiles use the
+public symbols with the target's normal linker prefix. The smoke test
+reads wall time without checking the date or assuming a clock resolution.
+
+All three profiles place tv_sec and tv_usec at offsets 0 and 8 in a 16-byte
+timeval aligned to 8 bytes. Darwin arm64 uses signed 32-bit microseconds
+and trailing padding. Linux arm64 and x86-64 use signed 64-bit microseconds.
+The layout probe also checks both nested timeval fields in itimerval at
+offsets 0 and 16, with total size 32 and alignment 8. The integer probe
+checks the timer identifiers without installing a process timer.
+
 ## B9 directory streams
 
 Run `python3 tools/bindings-audit.py --header dirent.h` to check the native

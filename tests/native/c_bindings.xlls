@@ -11,6 +11,7 @@
 &import <fcntl.h> { @open, &O_RDONLY, &O_WRONLY, &O_CREAT, &O_EXCL, &O_CLOEXEC, &S_IRUSR, &S_IWUSR }
 &import <unistd.h> { @read, @write, @dup, @close, @lseek }
 &import <stdio.h> { @fileno, &SEEK_SET, @sscanf, @printf, @snprintf, @tmpfile, @fputc, @rewind, @fgetc, @fputs, @fgets, @fclose }
+&import <sys/time.h> { %Timeval, @gettimeofday }
 &import <time.h> { %Tm, @gmtime_r, @strftime, %Timespec, @clock_gettime, @clock_getres, &CLOCK_MONOTONIC }
 &import <float.h> { &FLT_TRUE_MIN, &DBL_TRUE_MIN }
 &import <limits.h> { &LLONG_MAX, &ULLONG_MAX }
@@ -63,6 +64,9 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	~year: [5 x i8]
 	%formatted = @strftime(&addr(~year[0]), 5, &"%Y", %calendar)
 	&if icmp ne i64 %formatted, 4 { &ret 40 }
+	; Supply a writable wall-clock record without assuming a particular instant.
+	~wall: %Timeval
+	&if icmp ne i32 &(@gettimeofday(&addr(~wall), null)), 0 { &ret 41 }
 	; Widen the smallest float subnormal before comparing the two precisions.
 	%tiny = fpext float &FLT_TRUE_MIN to double
 	&if fcmp ole double %tiny, &DBL_TRUE_MIN { &ret 21 }

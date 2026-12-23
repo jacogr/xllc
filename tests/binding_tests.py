@@ -495,7 +495,9 @@ def check_record_layout(abi, driver, env, clang, work, header, record, tag, fiel
 	# Layout alone cannot distinguish an integer from a floating field of equal width.
 	doc = json.loads(subprocess.check_output([driver, "inspect", path, "--symbol", "%" + record, "--json"],
 		env=env, timeout=30))
-	actual = {field["name"]: field["type"]["spelling"] for field in doc["symbol"]["fields"]}
+	# Nested records carry a type name in place of a scalar spelling.
+	actual = {field["name"]: field["type"].get("spelling", field["type"].get("name"))
+		for field in doc["symbol"]["fields"]}
 	if actual != {name: spelling for name, (_, spelling) in fields.items()}:
 		sys.exit(f"native_c_bindings: unexpected {record} fields {actual}")
 	bitcode = path.with_suffix(".bc")
@@ -638,7 +640,10 @@ def check_binding_annotations(abi, functions):
 			item = functions[name + suffix]
 			if item["return"]["spelling"] != result or [p["type"]["spelling"] for p in item["parameters"]] != inputs:
 				sys.exit(f"native_c_bindings: changed calendar storage for {name}{suffix}")
-	for name, slot, spelling in (("clock_gettime", 1, "ptr"), ("clock_getres", 1, "ptr(%Timespec)"),
+	for name, slot, spelling in (("gettimeofday", 0, "ptr(%Timeval)"), ("gettimeofday", 1, "ptr"),
+			("getitimer", 1, "ptr(%Itimerval)"), ("setitimer", 1, "ptr(&const %Itimerval)"),
+			("setitimer", 2, "ptr(%Itimerval)"), ("utimes", 0, "ptr(&const i8)"),
+			("utimes", 1, "ptr(&const %Timeval)"), ("clock_gettime", 1, "ptr"), ("clock_getres", 1, "ptr(%Timespec)"),
 			("timespec_get", 0, "ptr(%Timespec)"), ("time", 0, "ptr(i64)"), ("mktime", 0, "ptr(%Tm)"),
 			("strftime", 0, "ptr(i8)"), ("strftime", 2, "ptr(&const i8)"), ("strftime", 3, "ptr(&const %Tm)")):
 		# Preserve the raw timing buffer and the typed calendar arguments.
@@ -835,6 +840,12 @@ def native_c_bindings():
 			calendar["tm_gmtoff"] = ("long", "i64")
 			calendar["tm_zone"] = ("char *" if host == "darwin" else "const char *", "ptr(&const i8)")
 			check_record_layout(abi, driver, env, clang, work, "time.h", "Tm", "tm", calendar)
+			# Equal sizes conceal the narrower microsecond field on Darwin.
+			usec = ("int", "i32") if host == "darwin" else ("long", "i64")
+			check_record_layout(abi, driver, env, clang, work, "sys/time.h", "Timeval", "timeval",
+				{"tv_sec": ("long", "i64"), "tv_usec": usec})
+			check_record_layout(abi, driver, env, clang, work, "sys/time.h", "Itimerval", "itimerval",
+				dict.fromkeys(("it_interval", "it_value"), ("struct timeval", "%Timeval")))
 			check_binding_abi(abi, clang, reviewed, expanded)
 			functions = {item["name"][1:]: item for item in doc["declarations"] if item["kind"] == "function"}
 			for public, physical in reviewed["stdio.h"].items():

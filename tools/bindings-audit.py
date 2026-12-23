@@ -780,6 +780,7 @@ def audit(clang, path, *, suggest=False, header="string.h", sample=None):
 		"inttypes.h": "ISO C11 7.8.2 narrow integer conversions", "math.h": "ISO C11 7.12 scalar sample",
 		"stdio.h": "ISO C11 7.21 stream sample", "stdlib.h": "ISO C11 7.22 allocation, conversion and comparator samples",
 		"string.h": "ISO C11 7.24 functions", "strings.h": "Shared strings.h and legacy functions",
+		"sys/time.h": "Wall time, interval timers and file timestamps",
 		"time.h": "C11 and POSIX clocks and calendar conversions",
 		"dirent.h": "POSIX directory streams and entry selection",
 		"fcntl.h": "POSIX file opening and descriptor control", "unistd.h": "POSIX fixed descriptor operations"}[header]
