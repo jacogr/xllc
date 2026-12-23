@@ -103,7 +103,7 @@ def fingerprint(data):
 	return f"{value:016x}"
 
 
-def development_source(config):
+def development_paths(config):
 	"""Map the selected checkout source to a path inside each private copy."""
 	source = config.root / config.env.get("XLLC_ROOT", "src/xllc.xlls")
 	try:
@@ -112,7 +112,15 @@ def development_source(config):
 	except ValueError:
 		# The development checks deliberately edit this file during the build.
 		raise ValueError(f"native_development: XLLC_ROOT must be under src: {source}") from None
-	return Path("src") / relative
+	selected = Path("src") / relative
+	# Keep relative includes valid when switching roots, even for nested sources.
+	index = 1
+	alternate = selected.with_name(f"alternate root #{index}.xlls")
+	while (config.root / alternate).exists():
+		# Never replace a maintained input while preparing the alternate copy.
+		index += 1
+		alternate = selected.with_name(f"alternate root #{index}.xlls")
+	return selected, alternate, os.path.relpath("alias.ll", selected.parent)
 
 
 def source_build(root, *, source=compiler_root, environ=None):

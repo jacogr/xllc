@@ -34,7 +34,7 @@ from module_tests import (
 )
 from rejection_tests import case_diagnostics, case_sources, cases as rejection_cases, check_rejections, check_type_rejection, rejections
 from runner_support import (
-	bootstrap, build, compiler, development_source, fingerprint, inspect_json, llvm, report, run_example,
+	bootstrap, build, compiler, development_paths, fingerprint, inspect_json, llvm, report, run_example,
 	selected, source_build, unique,
 )
 from runner import Config
@@ -6762,7 +6762,7 @@ def _development(job, *, recovery):
 	root = job.group.work.resolve() / "development tree"
 	root.mkdir()
 	config = job.group.config
-	source = development_source(config)
+	source, alternate, alias_include = development_paths(config)
 	args, env = source_build(root, source=source, environ=config.env)
 	# Use the actual runner and only the inputs needed for these filtered builds.
 	(root / "tests/run").mkdir(parents=True)
@@ -6852,8 +6852,7 @@ exec make "$@"
 	def cold():
 		"""Start each sequence from an independently verified three-generation build."""
 		# Both roots already exist before the first build, so only selection can invalidate it.
-		alternate = root / "src/alternate root #1.xlls"
-		shutil.copyfile(root / source, alternate)
+		shutil.copyfile(root / source, root / alternate)
 		trace.write_text("")
 		# A fresh source tree cannot depend on an existing driver or a selected test compiler.
 		if (root / "build").exists():
@@ -7034,7 +7033,7 @@ exec make "$@"
 		alias.symlink_to(external.name)
 		selected = root / source
 		original = selected.read_bytes()
-		selected.write_bytes(original + b'\n&include "../alias.ll"\n')
+		selected.write_bytes(original + f'\n&include "{alias_include}"\n'.encode())
 		rebuild("-W", str(source))
 		parity()
 		for graph in (python_deps, native_deps):
@@ -7126,20 +7125,21 @@ exec $REAL_CLANG "$@"
 			sys.exit("native_development: skipped recovery after restoring an include")
 		# Changing the selected root must also invalidate otherwise current artifacts.
 		trace.write_text("")
-		probe = subprocess.run([*args, "-q", "XLLC_ROOT=src/alternate root #1.xlls"], cwd=root, env=env, capture_output=True, timeout=15)
+		switch = f"XLLC_ROOT={alternate}"
+		probe = subprocess.run([*args, "-q", switch], cwd=root, env=env, capture_output=True, timeout=15)
 		if probe.returncode != 1:
 			# Configuration changes must be visible before any timestamp update.
 			sys.exit("native_development: changed root should require a rebuild")
-		make("XLLC_ROOT=src/alternate root #1.xlls")
-		make("-q", "XLLC_ROOT=src/alternate root #1.xlls")
-		if trace.read_text().splitlines() != [*expected[:2], "src/alternate root #1.xlls", *expected[3:]]:
+		make(switch)
+		make("-q", switch)
+		if trace.read_text().splitlines() != [*expected[:2], str(alternate), *expected[3:]]:
 			# Source discovery alone cannot track a root selection change.
 			sys.exit("native_development: ignored the selected host root")
 
 		# Refresh a clean build using only an archive metadata change.
 		version = root / "build/version.txt"
 		updated = "240229.2359-012abcd"
-		make("build", "XLLC_ROOT=src/alternate root #1.xlls", "XLLC_BUILD_VERSION=" + updated)
+		make("build", switch, "XLLC_BUILD_VERSION=" + updated)
 		versions(updated)
 		for invalid in ("230229.1200-012abcd", "240229.2400-012abcd", "bad"):
 			# Refuse invalid metadata without replacing the last good asset.
