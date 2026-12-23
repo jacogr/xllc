@@ -188,7 +188,7 @@ def probe(clang, *, types=None, header_name="string.h", names=None):
 		sdk = os.environ.get("SDKROOT") or subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip()
 		flags.extend(["-isysroot", sdk])
 	names = PILOTS[header_name] if names is None else names
-	header = f"#include <{header_name}>\n"
+	header = ABI["probe_header"](header_name)
 	source = ABI["address_probe"](header_name, names)
 	(WORK / "probe.c").write_text(source)
 
@@ -780,6 +780,7 @@ def audit(clang, path, *, suggest=False, header="string.h", sample=None):
 		"inttypes.h": "ISO C11 7.8.2 narrow integer conversions", "math.h": "ISO C11 7.12 scalar sample",
 		"stdio.h": "ISO C11 7.21 stream sample", "stdlib.h": "ISO C11 7.22 allocation, conversion and comparator samples",
 		"string.h": "ISO C11 7.24 functions", "strings.h": "Shared strings.h and legacy functions",
+		"time.h": "C11 and POSIX clocks",
 		"fcntl.h": "POSIX file opening and descriptor control", "unistd.h": "POSIX fixed descriptor operations"}[header]
 	report = dict(header=header, scope=scope, host=host, bound=bound,
 		unreviewed_headers=sorted(set(inventory(ROOT / "bindings")) - {header}),
