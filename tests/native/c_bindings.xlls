@@ -1,6 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import <dirent.h> { @opendir, @dirfd, @readdir, @closedir, &DirentNameOffset }
 &import <ctype.h> { @isalpha, @tolower, @toupper }
 &import <wctype.h> { &WEOF, @towlower, @wctype, @iswctype, @wctrans, @towctrans }
 &import <string.h> { @memmove, @memchr, @strerror, @strcspn, @strchr, @strcpy }
@@ -17,8 +18,8 @@
 
 ; Exercise protected results and both host-selected aliases through one consumer.
 define i32 @main(i32 %argc, ptr(ptr) %argv) {
-	; The runner supplies a fresh path inside its private directory.
-	&if icmp ne i32 %argc, 2 { &ret 27 }
+	; The runner supplies a fresh path and its private parent directory.
+	&if icmp ne i32 %argc, 3 { &ret 27 }
 	; Create exclusively and pass the mode after the two fixed arguments.
 	%create = or i32 &O_CREAT, &O_EXCL
 	%access = or i32 &O_WRONLY, &O_CLOEXEC
@@ -153,6 +154,26 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	%read = call i32 (ptr, ptr, ...) @sscanf(ptr %input, ptr &"%d", ptr &addr(~value))
 	; Only a successful variadic call initialized the output slot.
 	&if icmp ne i32 %read, 1 { &ret 4 }
+	; Read one name without assuming an entry order or filesystem type support.
+	%directory = @opendir(%argv[2])
+	; A failed open leaves no stream to release.
+	&if icmp eq ptr %directory, null { &ret 50 }
+	%descriptor = @dirfd(%directory)
+	~entry: ptr(i8) = @readdir(%directory)
+	; Release the stream even if the populated directory produced no entry.
+	&if icmp eq ptr ~entry, null {
+		@closedir(%directory)
+		&ret 51
+	}
+	; Copy the byte while the stream still owns the entry.
+	%initial = ~entry[&DirentNameOffset]
+	%directoryClosed = @closedir(%directory)
+	; Only the copied values remain valid here.
+	&if icmp slt i32 %descriptor, 0 { &ret 52 }
+	; Directory entry names are nonempty.
+	&if icmp eq i8 %initial, 0 { &ret 53 }
+	; A successful close also releases the borrowed descriptor.
+	&if icmp ne i32 %directoryClosed, 0 { &ret 54 }
 	call i32 (ptr, ...) @printf(ptr &"%d\0A", i32 ~value)
 	&ret 0
 }

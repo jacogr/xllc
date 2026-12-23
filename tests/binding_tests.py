@@ -449,6 +449,10 @@ def check_integer_constants(abi, clang, constants, expanded):
 	for key, groups in constants.items():
 		# Use a separate translation unit per header to avoid incidental macro definitions.
 		probe = [abi["probe_header"](key)]
+		if key == "dirent.h":
+			# Compare the two public byte offsets directly with the native record.
+			probe.extend(["#include <stddef.h>", "#define DirentTypeOffset offsetof(struct dirent, d_type)",
+				"#define DirentNameOffset offsetof(struct dirent, d_name)"])
 		for (ctype, bits), names in groups.items():
 			# Check the C type before widening both sides to avoid unsigned wraparound.
 			for name in names:
@@ -640,6 +644,14 @@ def check_binding_annotations(abi, functions):
 		# Preserve the raw timing buffer and the typed calendar arguments.
 		if functions[name]["parameters"][slot]["type"]["spelling"] != spelling:
 			sys.exit(f"native_c_bindings: changed time argument for {name} slot {slot}")
+	for name, slot, spelling in (("opendir", 0, "ptr"), ("opendir", 1, "ptr"), ("fdopendir", 0, "ptr"),
+			("readdir", 0, "ptr(i8)"), ("readdir", 1, "ptr"), ("closedir", 1, "ptr"), ("dirfd", 1, "ptr"),
+			("rewinddir", 1, "ptr"), ("telldir", 1, "ptr"), ("seekdir", 1, "ptr")):
+		# Keep the original raw handles and byte-addressable borrowed entry.
+		item = functions[name]
+		arg = item["parameters"][slot - 1] if slot else None
+		if (arg and arg["mode"] != "ordinary") or (arg["type"] if arg else item["return"])["spelling"] != spelling:
+			sys.exit(f"native_c_bindings: changed directory pointer for {name} slot {slot}")
 	for name, slot in {"fopen": 0, "tmpfile": 0, "fread": 4, "fwrite": 4, "fclose": 1,
 			"ferror": 1, "fflush": 1, "fseek": 1, "fileno": 1, "fgetc": 1, "fputc": 2,
 			"feof": 1, "clearerr": 1, "ftell": 1, "rewind": 1, "fgets": 3, "fputs": 2,
@@ -663,7 +675,6 @@ def native_c_bindings():
 	abi = runpy.run_path("tools/binding_abi.py")
 	# Keep independent prototypes only for functions outside the reviewed C probes.
 	common = {
-		"declare ptr @opendir(ptr)", "declare ptr(i8) @readdir(ptr)", "declare i32 @closedir(ptr)",
 		"declare i32 @access(ptr, i32)",
 		"declare i32 @dprintf(i32, ptr, ...)",
 		"declare i32 @execvp(ptr, ptr)",
@@ -783,6 +794,10 @@ def native_c_bindings():
 			missing = set(names) - reviewed[key].keys()
 			if missing:
 				sys.exit(f"native_c_bindings: {host} missing {key} {sorted(missing)}")
+		for name in ("readdir_r", "scandir", "alphasort"):
+			# Keep the deferred directory APIs visible until their contracts are reviewed.
+			if ("dirent.h", name) not in skips:
+				sys.exit(f"native_c_bindings: {host} missing {name} deferral")
 		if ("stdlib.h", "strtold") not in skips:
 			# The Linux targets require different long double return types.
 			sys.exit(f"native_c_bindings: {host} missing strtold deferral")
@@ -890,7 +905,7 @@ def native_c_bindings():
 			subprocess.run([*link, obj, work / "all.bc", *libraries, "-o", app], check=True, timeout=30)
 			# A private directory and deterministic child umask allow an exclusive create and reopen.
 			path = work / "descriptor input"
-			result = subprocess.run([app, path], capture_output=True, timeout=10, umask=0o077)
+			result = subprocess.run([app, path, work], capture_output=True, timeout=10, umask=0o077)
 			if result.returncode or result.stdout != b"42\n" or result.stderr:
 				# A correct exit alone cannot demonstrate that the variadic conversion worked.
 				sys.exit(f"native_c_bindings: host calls failed: {result}")
