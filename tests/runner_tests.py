@@ -12,6 +12,7 @@ import tempfile
 from unittest import TestCase
 
 from runner import Config, Run
+from runner_support import development_paths
 
 
 def runner_context():
@@ -20,6 +21,27 @@ def runner_context():
 	cwd, env = Path.cwd(), dict(os.environ)
 	with tempfile.TemporaryDirectory(dir="build", prefix="runner context ") as directory:
 		root = Path(directory).absolute()
+		# Development checks must never edit an absolute checkout path or an escaped copy.
+		(root / "src").mkdir()
+		relative = Path("src/main.xlls")
+		(root / relative).touch()
+		(root / "src/link").symlink_to("../outside")
+		for source in (relative, root / relative, "src/../src/main.xlls"):
+			# The nested build and all edits must use the same private spelling.
+			settings = Config(root, {"XLLC_ROOT": str(source)})
+			check.assertEqual(development_paths(settings), (relative, Path("src/alternate root #1.xlls"), "../alias.ll"))
+			check.assertIn(f"XLLC_ROOT={source}", settings.make_settings)
+		# A nested wrapper keeps its sibling includes and reaches the tree-level alias.
+		nested = Path("src/sub/main.xlls")
+		(root / nested.parent).mkdir()
+		(root / nested).write_text('&include "../main.xlls"\n')
+		(root / "src/sub/alternate root #1.xlls").touch()
+		check.assertEqual(development_paths(Config(root, {"XLLC_ROOT": str(root / nested)})),
+			(nested, Path("src/sub/alternate root #2.xlls"), "../../alias.ll"))
+		for source in ("src/../outside", root / "outside", "src/link"):
+			# Reject paths outside the copied source tree before running Make.
+			with check.assertRaisesRegex(ValueError, "XLLC_ROOT"):
+				development_paths(Config(root, {"XLLC_ROOT": str(source)}))
 		fixture = root / "shared input"
 		fixture.mkdir()
 		source = fixture / "write.py"
