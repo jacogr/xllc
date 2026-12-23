@@ -21,6 +21,7 @@ The [maintained disk bindings](../bindings) cover the compiler's libc and POSIX 
 | [sys/socket.h](../bindings/sys/socket.xlls) | Socket descriptors, addresses, options, transfers and shutdown |
 | [netdb.h](../bindings/netdb.xlls) | getaddrinfo, freeaddrinfo, getnameinfo, gai_strerror, %Addrinfo and conversion flags and errors |
 | [netinet/in.h](../bindings/netinet/in.xlls) | %SockaddrIn, %SockaddrIn6, IPPROTO_TCP and IPPROTO_UDP |
+| [sys/mman.h](../bindings/sys/mman.xlls) | Memory mapping, page protection, synchronization, locking and advice |
 | [semaphore.h](../bindings/semaphore.xlls) | Named semaphore operations and glibc unnamed semaphores |
 | [pthread.h](../bindings/pthread.xlls) | pthread_create, pthread_join, pthread_detach, pthread_equal, pthread_self and reader-writer locks |
 | [locale.h](../bindings/locale.xlls) | setlocale, localeconv and the six C11 category constants |
@@ -318,6 +319,24 @@ Pair every successful acquisition with `@pthread_rwlock_unlock` on the
 same thread. A failed try-lock gives no ownership. Destroy the unlocked
 object after all participants have finished. Never copy a live lock or
 read its storage field.
+
+### Memory mapping
+
+For a private anonymous mapping, pass null for the address, a nonzero
+byte length, the desired protection bits, `&MAP_PRIVATE` combined with
+`&MAP_ANONYMOUS`, descriptor -1 and offset zero. For a file mapping use
+a page-aligned byte offset and a descriptor compatible with the access
+mode. Avoid `&MAP_FIXED` unless replacing an existing range is intentional.
+
+Check for `MAP_FAILED` before using the address. On all supported targets,
+convert the returned pointer to `i64` and compare it with -1. A null check
+alone misses this error. Keep the original address and length for
+`@munmap`. After a successful unmap, stop using all pointers into the range.
+
+Use the matching advice constants for each API. `@posix_madvise` takes
+`&POSIX_MADV_*` and returns an error number directly. `@madvise` takes
+`&MADV_*` and returns -1 on error with errno set. Native advice can
+change the contents of a mapping.
 
 ### Semaphores
 

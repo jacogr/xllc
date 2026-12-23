@@ -2,6 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <netdb.h> { %Addrinfo, @getaddrinfo, @freeaddrinfo, @getnameinfo, &AI_NUMERICHOST, &AI_NUMERICSERV, &NI_NUMERICHOST, &NI_NUMERICSERV }
+&import <sys/mman.h> { @mmap, @munmap, &PROT_READ, &PROT_WRITE, &MAP_PRIVATE, &MAP_ANONYMOUS }
 &import <semaphore.h> { @sem_open, @sem_unlink, @sem_post, @sem_trywait, @sem_close }
 &import <pthread.h> { %Pthread, @pthread_create, @pthread_join, %PthreadRwlock, @pthread_rwlock_init, @pthread_rwlock_destroy, @pthread_rwlock_trywrlock, @pthread_rwlock_unlock }
 &import <arpa/inet.h> { @inet_pton, @inet_ntop, &INET_ADDRSTRLEN, &INET6_ADDRSTRLEN }
@@ -138,6 +139,19 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	%privateResult = @checkPrivateSemaphore()
 	; Propagate the platform-specific lifecycle result.
 	&if icmp ne i32 %privateResult, 0 { &ret %privateResult }
+	; Map one byte without assuming a page size or creating a file.
+	%protection = or i32 &PROT_READ, &PROT_WRITE
+	%mappingFlags = or i32 &MAP_PRIVATE, &MAP_ANONYMOUS
+	%region = @mmap(null, 1, %protection, %mappingFlags, -1, 0)
+	; MAP_FAILED has every address bit set on both hosts.
+	&if icmp eq i64 &(ptrtoint ptr %region to i64), -1 { &ret 140 }
+	store volatile i8 42, ptr %region
+	%byteRead = load volatile i8, ptr %region
+	%unmap = @munmap(%region, 1)
+	; Release the mapping before checking the saved byte.
+	&if icmp ne i32 %unmap, 0 { &ret 141 }
+	; Require a successful write and read through the imported pointer.
+	&if icmp ne i8 %byteRead, 42 { &ret 142 }
 	; Compare both loopback representations with their literal network bytes.
 	%ipv4 = @loopback(&AF_INET, &"127.0.0.1", &"\7F\00\00\01", 4, &INET_ADDRSTRLEN, 10)
 	&if icmp ne i32 %ipv4, 0 { &ret %ipv4 }
