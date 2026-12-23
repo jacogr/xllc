@@ -493,7 +493,8 @@ def check_binding_annotations(abi, functions):
 						or typ.get("readonly", False) != readonly):
 					sys.exit(f"native_c_bindings: changed pointer access for {name} slot {slot}")
 	for name, slot in {"fopen": 0, "tmpfile": 0, "fread": 4, "fwrite": 4, "fclose": 1,
-			"ferror": 1, "fflush": 1, "fseek": 1, "fileno": 1}.items():
+			"ferror": 1, "fflush": 1, "fseek": 1, "fileno": 1, "fgetc": 1, "fputc": 2,
+			"feof": 1, "clearerr": 1, "ftell": 1, "rewind": 1}.items():
 		# A bare ptr or an unrelated handle would erase to the same LLVM type.
 		item = functions[name]
 		typ = item["return"] if not slot else item["parameters"][slot - 1]["type"]

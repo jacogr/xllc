@@ -22,6 +22,18 @@ declare i64 @fread(ptr, i64, i64, ptr(%FILE))
 ; Write up to count elements, returning the number completed.
 declare i64 @fwrite(ptr, i64, i64, ptr(%FILE))
 
+; Read an unsigned byte as a C int or return EOF.
+declare i32 @fgetc(ptr(%FILE))
+
+; Write the low byte of a C int to the stream.
+declare i32 @fputc(i32, ptr(%FILE))
+
+; Test the stream's end-of-file indicator.
+declare i32 @feof(ptr(%FILE))
+
+; Clear both error and end-of-file indicators.
+declare void @clearerr(ptr(%FILE))
+
 ; Distinguish a read failure from ordinary end of file.
 declare i32 @ferror(ptr(%FILE))
 
@@ -36,6 +48,12 @@ declare i32 @fileno(ptr(%FILE))
 
 ; Reposition a stream using the host's 64-bit long offset.
 declare i32 @fseek(ptr(%FILE), i64, i32)
+
+; Return a stream position as a signed C long, or -1 on failure.
+declare i64 @ftell(ptr(%FILE))
+
+; Return to the beginning and clear the stream error indicator.
+declare void @rewind(ptr(%FILE))
 
 ; Commit pending stream output before lending its descriptor to a child.
 declare i32 @fflush(ptr(%FILE))
