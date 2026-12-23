@@ -215,6 +215,27 @@ sys.exit(3)
 				check.assertNotIn("PATH=", commands)
 
 
+def check_host_layout(job):
+	"""Compare fixed and dynamic strides and preserve non-host layout choices."""
+	from runner.operations import Operations
+
+	case = job.group.case("layout")
+	ops = Operations(job, case)
+	ir = (job.group.fixture / "fixtures/runner/host_layout.ll").read_bytes()
+	program = ops.assemble(ir, Path("raw.bc"))
+	ops.execute(program, status=42, stdout=b"", stderr=b"")
+	optimized = ops.optimize(program, Path("host.bc"))
+	ops.execute(optimized, optimized=True, status=42, stdout=b"", stderr=b"")
+	# Do not execute a deliberately different ABI on the host JIT.
+	layout = b'target datalayout = "e-i64:32"'
+	explicit = ops.assemble(layout + b"\n" + ir, Path("explicit.bc"))
+	preserved = ops.optimize(explicit, Path("preserved.bc"))
+	config = job.group.config
+	result = job.run("verify-layout", [config.tools["llvm-dis"], preserved, "-o", "-"],
+		case=case, cwd=case.cwd, timeout=config.compile_timeout)
+	TestCase().assertIn(layout, result.stdout.splitlines())
+
+
 def runner_operations(job):
 	"""Exercise shared builds and local native commands on the same plain fixture."""
 	from runner.operations import Operations
@@ -231,6 +252,7 @@ def runner_operations(job):
 	optimized = ops.optimize(program, Path("optimized.bc"))
 	check.assertEqual(optimized, case.work / "optimized.bc")
 	ops.execute(optimized, optimized=True, status=42, stdout=b"", stderr=b"")
+	check_host_layout(job)
 	check.assertEqual(ops.check(source)["diagnostics"], [])
 	check.assertEqual(ops.inspect("run/plain.xlls")["declarations"][0]["name"], "@main")
 	# Negative machine reports must agree with the process status in both modes.

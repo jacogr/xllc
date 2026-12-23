@@ -57,7 +57,7 @@ class Config:
 			# The compiler also needs the same tool directory from a case cwd.
 			env["LLVM_BIN"] = str(root / env["LLVM_BIN"])
 		tools = {}
-		for name in ("llvm-as", "opt", "lli", "clang"):
+		for name in ("llvm-as", "llvm-dis", "opt", "lli", "clang"):
 			# A bootstrap-only selection need not have every native tool installed.
 			value = str(Path(env.get("LLVM_BIN", "")) / name)
 			if name == "clang" and env.get("CLANG"):
@@ -119,6 +119,7 @@ class Run:
 
 	config: Config
 	_groups: set = field(default_factory=set, init=False, repr=False)
+	host_layouts: dict = field(default_factory=dict, init=False, repr=False)
 
 	@cached_property
 	def work(self):
