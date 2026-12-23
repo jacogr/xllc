@@ -604,7 +604,7 @@ def native_c_bindings():
 			# Linux uses procfs in place of both Darwin path queries.
 			omissions.update({("fcntl.h", "F_GETPATH"), ("mach-o/dyld.h", "_NSGetExecutablePath")})
 		requests = []
-		error_names = []
+		error_names = abi["ERROR_NUMBERS"]
 		skips = set()
 		for index, (key, source) in enumerate(headers.items()):
 			# Reuse the bootstrap selector without opening dependencies on the other host.
@@ -624,8 +624,11 @@ def native_c_bindings():
 					sys.exit(f"native_c_bindings: unexpected {host} alias {physical} as {public}")
 			requests.append(f"&import <{key}> as h{index}")
 			if key == "errno.h":
-				# Derive the probe from the active declarations without copying their values.
-				error_names = re.findall(r"^\s*&const (\w+) =", body, re.M)
+				# Check both OS selections even when only one can run the native probe.
+				active = re.findall(r"^\s*&const\s+(\w+)\s*=", body, re.M)
+				if sorted(active) != sorted(error_names):
+					# Reject missing, duplicate or unreviewed names before importing the public set.
+					sys.exit(f"native_c_bindings: {host} errno names differ {set(active) ^ set(error_names)}")
 				requests.extend(f"@error_{name} = constant i32 h{index}::&{name}" for name in error_names)
 			for line in map(str.strip, body.splitlines()):
 				# The public spelling may differ from the physical declaration.

@@ -249,7 +249,8 @@ values for ENOTSUP and EOPNOTSUPP. The two Linux targets agree. Platform-only
 extensions are outside this shared set. The errno macro still uses
 `@errno_location` for thread-local access.
 
-The native binding test imports each active error number as an i32 and
+The native binding test checks both OS selections against the reviewed
+public names in `tools/binding_abi.py`. It imports each number as an i32 and
 compiles C11 assertions against the host header for both value and int type.
 The same consumer must produce identical disk and embedded bitcode.
 
