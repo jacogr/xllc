@@ -475,6 +475,15 @@ def check_binding_annotations(abi, functions):
 		protected["towctrans"] = (2,)
 	writable = {"memcpy": (0, 1), "memmove": (0, 1), "memset": (0, 1), "fread": (1,),
 		"bcopy": (2,), "bzero": (1,), "fgets": (0, 1), "snprintf": (1,)}
+	for suffix, scalar in (("", "double"), ("f", "float")):
+		# LLVM erases output widths as well as access to the borrowed NaN tag.
+		for base, slot, spelling in (("frexp", 2, "ptr(i32)"), ("modf", 2, f"ptr({scalar})"),
+				("remquo", 3, "ptr(i32)"), ("nan", 1, "ptr(&const i8)")):
+			name = base + suffix
+			arg = functions[name]["parameters"][slot - 1]
+			if arg["mode"] != "ordinary" or arg["type"]["spelling"] != spelling:
+				# A same-width integer or an opaque pointer loses the source contract.
+				sys.exit(f"native_c_bindings: changed math pointer for {name} slot {slot}")
 	for name in ("strcat", "strcpy", "strncat", "strncpy", "strtok", "strxfrm"):
 		# The second string is read-only. Only strxfrm returns a length instead of an alias.
 		protected[name] = (2,)
@@ -571,6 +580,9 @@ def native_c_bindings():
 			for name in ("WIFEXITED", "WEXITSTATUS", "WIFSIGNALED", "WTERMSIG")}
 		# Long double arguments and results require target selection beyond OS guards.
 		omissions.update(("math.h", name + "l") for name in abi["MATH"])
+		# Every nexttoward variant takes a long double direction, even nexttowardf.
+		omissions.update(("math.h", name) for name in ("nexttoward", "nexttowardf", "nexttowardl"))
+		omissions.update(("math.h", name) for name in abi["MATH_MACROS"])
 		# Unbounded output and va_list forwarding are deliberate coverage gaps.
 		omissions.update(("stdio.h", name) for name in
 			("sprintf", "vprintf", "vfprintf", "vsnprintf", "vsprintf", "vscanf", "vfscanf", "vsscanf"))

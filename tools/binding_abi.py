@@ -35,7 +35,11 @@ MATH = """sqrt fabs floor ceil sin cos exp log pow hypot
 	acos asin atan atan2 tan acosh asinh atanh cosh sinh tanh
 	exp2 expm1 log10 log1p log2 logb ilogb ldexp scalbn scalbln
 	cbrt erf erfc tgamma lgamma nearbyint rint lrint llrint round lround llround trunc
-	fmod remainder copysign nextafter fdim fmax fmin fma""".split()
+	fmod remainder copysign nextafter fdim fmax fmin fma frexp modf remquo nan""".split()
+
+# C11 classification and comparison macros do not provide a fixed scalar prototype.
+MATH_MACROS = """fpclassify isfinite isinf isnan isnormal signbit
+	isgreater isgreaterequal isless islessequal islessgreater isunordered""".split()
 
 # Protect the shipped subset independently of the files under review. Other
 # reviewed names can be added without changing the runner or its tests.

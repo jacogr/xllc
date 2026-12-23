@@ -313,6 +313,30 @@ declare double @fma(double, double, double)
 ; Multiply the first two arguments and add the third with one rounding (float input).
 declare float @fmaf(float, float, float)
 
+; Split a double and store the base-two exponent in a writable C int.
+declare double @frexp(double, ptr(i32))
+
+; Split a float and store the base-two exponent in a writable C int.
+declare float @frexpf(float, ptr(i32))
+
+; Store the integral part of a double and return its fractional part.
+declare double @modf(double, ptr(double))
+
+; Store the integral part of a float and return its fractional part.
+declare float @modff(float, ptr(float))
+
+; Return a double remainder and store signed low quotient bits in a C int.
+declare double @remquo(double, double, ptr(i32))
+
+; Return a float remainder and store signed low quotient bits in a C int.
+declare float @remquof(float, float, ptr(i32))
+
+; Read a NUL-terminated tag for a double NaN.
+declare double @nan(ptr(&const i8))
+
+; Read a NUL-terminated tag for a float NaN.
+declare float @nanf(ptr(&const i8))
+
 ; @skip sqrtl — long double argument and result ABIs differ by target (#589).
 ; @skip fabsl — long double argument and result ABIs differ by target (#589).
 ; @skip floorl — long double argument and result ABIs differ by target (#589).
@@ -365,3 +389,23 @@ declare float @fmaf(float, float, float)
 ; @skip fmaxl — long double ABI varies by target (#589).
 ; @skip fminl — long double ABI varies by target (#589).
 ; @skip fmal — long double ABI varies by target (#589).
+; @skip frexpl — long double ABI varies by target (#589).
+; @skip modfl — long double value and output storage vary by target (#589).
+; @skip remquol — long double ABI varies by target (#589).
+; @skip nanl — long double result varies by target (#589).
+; @skip nexttoward — direction uses target-specific long double (#589).
+; @skip nexttowardf — direction uses target-specific long double (#589).
+; @skip nexttowardl — both arguments and the result use target-specific long double (#589).
+
+; @skip fpclassify — C macro dispatches on argument type, with no single portable prototype.
+; @skip isfinite — C macro dispatches on argument type, with no single portable prototype.
+; @skip isinf — C macro dispatches on argument type, with no single portable prototype.
+; @skip isnan — C macro dispatches on argument type, with no single portable prototype.
+; @skip isnormal — C macro dispatches on argument type, with no single portable prototype.
+; @skip signbit — C macro dispatches on argument type, with no single portable prototype.
+; @skip isgreater — C macro dispatches on argument type, with no single portable prototype.
+; @skip isgreaterequal — C macro dispatches on argument type, with no single portable prototype.
+; @skip isless — C macro dispatches on argument type, with no single portable prototype.
+; @skip islessequal — C macro dispatches on argument type, with no single portable prototype.
+; @skip islessgreater — C macro dispatches on argument type, with no single portable prototype.
+; @skip isunordered — C macro dispatches on argument type, with no single portable prototype.

@@ -45,6 +45,7 @@ Reuse the audit's reviewed surface and exact target settings. Generate temporary
 |---|---|---|
 | Scalar `float` or `double` result or fixed argument | `float` or `double` | Require 32 or 64 bits respectively and the matching LLVM type. Keep `long double` under review. |
 | `size_t` | `i64` | Confirm width on the selected target and retain signedness in evidence |
+| `float *`, `double *` | `ptr(float)`, `ptr(double)` | Check the element type before LLVM erases it |
 | `void *`, `const void *` | `ptr`, `ptr(&const)` | No invented element type |
 | `char *`, `const char *` | `ptr(i8)`, `ptr(&const i8)` | No inferred length or termination |
 | `char **` | `ptr(ptr(i8))` | Preserve both levels |
