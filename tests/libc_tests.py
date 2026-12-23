@@ -710,12 +710,12 @@ def native_c_bindings():
 				sys.exit(f"native_c_bindings: wrong stream diagnostic {error}")
 			subprocess.run([driver, "build", all_headers, *binding_args(), "-o", work / "all.bc"], env=env, check=True, timeout=30)
 			check_float_constants(clang, abi["FLOAT_VALUES"], work / "all.bc")
-			embedded = env.copy()
-			embedded.pop("XLLC_BINDINGS_DIR", None)
-			subprocess.run([driver, "build", all_headers, "-o", work / "embedded.bc"], env=embedded, check=True, timeout=30)
-			if (work / "embedded.bc").read_bytes() != (work / "all.bc").read_bytes():
-				# Every physical function must lower identically with either provider.
-				sys.exit("native_c_bindings: embedded and disk binding inventories differ")
+			# A complete directory and the individual registered files must agree.
+			files = [arg for path in headers.values() for arg in ("-I", path)]
+			subprocess.run([driver, "build", all_headers, *files, "-o", work / "files.bc"], env=env, check=True, timeout=30)
+			if (work / "files.bc").read_bytes() != (work / "all.bc").read_bytes():
+				# Every physical function must lower identically with either spelling.
+				sys.exit("native_c_bindings: file and directory binding inventories differ")
 			invalid = work / "invalid/bad.name.xlls"
 			invalid.parent.mkdir()
 			invalid.touch()
@@ -739,8 +739,8 @@ def native_c_bindings():
 			# Use the same selective import on both sides of the host guard.
 			ticks = Path("tests/native/mach_time.xlls")
 			if host == "darwin":
-				# Exercise the actual SDK symbol with the embedded provider.
-				subprocess.run([driver, "build", ticks, "-o", work / "ticks.bc"], env=embedded, check=True, timeout=30)
+				# Exercise the actual SDK symbol with explicit bindings.
+				subprocess.run([driver, "build", ticks, *binding_args(), "-o", work / "ticks.bc"], env=env, check=True, timeout=30)
 				subprocess.run([*link, work / "ticks.bc", "-o", work / "ticks"], check=True, timeout=30)
 				refs = subprocess.check_output(["nm", "-u", work / "ticks"], text=True, timeout=15).split()
 				if abi["linker_name"]("@mach_absolute_time") not in refs:
@@ -749,7 +749,7 @@ def native_c_bindings():
 				subprocess.run([work / "ticks"], check=True, timeout=15)
 			else:
 				# Reject the unavailable name before lowering or linking.
-				result = subprocess.run([driver, "inspect", ticks, "--json"], env=embedded, capture_output=True, timeout=15)
+				result = subprocess.run([driver, "inspect", ticks, *binding_args(), "--json"], env=env, capture_output=True, timeout=15)
 				error = report(result, 1)["diagnostics"][0]
 				if error["code"] != "missing_import_export" or selected(ticks.read_bytes(), error["location"]) != "@mach_absolute_time":
 					sys.exit(f"native_c_bindings: wrong Mach clock diagnostic {error}")
@@ -757,10 +757,10 @@ def native_c_bindings():
 			bitcode = work / "probe.bc"
 			app = work / "probe"
 			subprocess.run([driver, "build", probe, *binding_args(), "-o", bitcode], env=env, check=True, timeout=30)
-			subprocess.run([driver, "build", probe, "-o", work / "builtin.bc"], env=embedded, check=True, timeout=30)
-			if bitcode.read_bytes() != (work / "builtin.bc").read_bytes():
+			subprocess.run([driver, "build", probe, *files, "-o", work / "files.bc"], env=env, check=True, timeout=30)
+			if bitcode.read_bytes() != (work / "files.bc").read_bytes():
 				# Compare the active aliases, layouts and constants before linking.
-				sys.exit("native_c_bindings: embedded and disk consumer bitcode differs")
+				sys.exit("native_c_bindings: file and directory consumer bitcode differs")
 			check_open_calls(abi, clang, bitcode)
 			# Inspect the consumer separately so the address inventory cannot mask folded calls.
 			obj = work / "probe.o"

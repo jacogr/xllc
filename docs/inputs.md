@@ -81,8 +81,8 @@ An example input entry for a source also embedded as bytes follows. Source indic
 
 ```sh
 make build
-build/xllc build src/xllc.xlls -o build/main.bc --depfile build/main.d
-python3 bootstrap/xllc.py build src/xllc.xlls -o build/a.bc --depfile build/a.d
+build/xllc build src/xllc.xlls -I bindings -o build/main.bc --depfile build/main.d
+python3 bootstrap/xllc.py build src/xllc.xlls -I bindings -o build/a.bc --depfile build/a.d
 ```
 
 Native and Python `build` each accept one `--depfile PATH` before or after its source and output arguments. By default the first Make rule uses the literal `-o` destination.
@@ -97,11 +97,11 @@ All prerequisites except the first have empty fallback rules, including a former
 
 GNU Make words escape spaces and hashes with a backslash and double dollar signs. Percent signs are quoted on the target side. GNU Make 3.81 does not reliably match tabbed targets or preserve final prerequisite spaces. The writer rejects trailing spaces, ASCII control bytes below 32 (including tabs and newlines), backslashes, leading tildes, trailing ampersands and operators that could change rule interpretation, including colons, semicolons, pipes, equals signs, wildcards, brackets and parentheses. The depfile destination itself never enters the rule. Use a separate path from the primary output, inputs and any JSON report.
 
-The [development build](tooling.md#source-bootstrap) uses a single native graph. All three translations take `-I "$BINDINGS_DIR"`. Stage 1 writes `build/xllc.d` with `--dep-target build/xllc` while emitting stage-2 bitcode. This captures directories and candidates in the selected tree as well as generated fallback assets. Make includes the graph only for a complete build with matching `build/settings`. The Makefile, selected root, bootstrap, resolved tools and generated inputs remain explicit prerequisites. The development test generates a separate Python depfile and compares the active inventories independently of import order.
+The [development build](tooling.md#source-bootstrap) uses a single native graph. All three translations take `-I "$BINDINGS_DIR"`. Stage 1 writes `build/xllc.d` with `--dep-target build/xllc` while emitting stage-2 bitcode. This captures directories and candidates in the selected tree as well as generated assets. Make includes the graph only for a complete build with matching `build/settings`. The Makefile, selected root, bootstrap, resolved tools and generated inputs remain explicit prerequisites. The development test generates a separate Python depfile and compares the active inventories independently of import order.
 
 Stage depfiles only for successful full builds. Protect existing output on failure. Two independent renames cannot commit atomically together. Stage both first, retain the previous dependency file for rollback and publish the primary output last. If rollback fails invalidate the sidecar and force regeneration. Reject colliding output and sidecar paths.
 
-Native angle imports normally borrow compacted bytes from the compiler. Each requested header has a stable virtual name such as `builtin/sys/wait.xlls`, an independent source ID and ranges into the compacted bytes. The report includes the byte count, hash, `catalogue: true`, `provider: "embedded"` and `compiler_version`. Consumer depfiles omit virtual paths. The `embedded` input flag remains specific to ordinary `&embed` assets.
+Native angle imports resolve only registered keys. A loaded header uses its canonical physical path and byte ranges into the authored file. A missing key produces `unknown_header` at the request. There is no implicit directory search.
 
 Native [imports](bindings.md#discovery-and-lowering) add every on-disk catalogue and transitive declaration fragment to the hashed inputs and Make prerequisites, even if the module uses none of its exports. A file shared with an ordinary include keeps its first inclusion site and source index. The report marks the shared snapshot with `catalogue: true`. Header keys and quoted paths share a source ID and declaration index when they select the same physical root. Distinct catalogue roots have independent traversal state and declaration indexes.
 

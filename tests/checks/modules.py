@@ -487,7 +487,7 @@ def native_resolve(job):
 	)
 	ops.execute(program, stdout=b"", stderr=b"")
 	# Self-inspection exercises the compiler's complete real include graph.
-	ops.execute(program, ops.config.root / compiler_root, timeout=20)
+	ops.execute(program, ops.config.root / compiler_root, ops.bindings[1], timeout=20)
 	path = work / "resolve-invalid.xlls"
 	child = work / "resolve-first.xlls"
 	for source, diagnostic in (

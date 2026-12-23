@@ -6,39 +6,22 @@
 &include "machine.xlls"
 &include "report.xlls"
 &include "usage.xlls"
-&import <dirent.h> { @opendir, @readdir, @closedir, &DT_DIR, &DT_REG, &DT_LNK, &DT_UNKNOWN, &DirentTypeOffset, &DirentNameOffset }
-&import <errno.h> { @errno_location }
-&import <string.h> { @strcmp, @memcpy }
+&import <string.h> { @strcmp }
 
-; Arena-owned keys survive the next readdir call and the closing of the directory.
 %BindingKey = &struct { key: %Str, next: ptr(%BindingKey) }
 %BindingKeys = &struct { first: ptr(%BindingKey) }
 
-; Insert the complete key in byte order, independently of filesystem traversal order.
-define private i1 @bindings.insert(&ref %Arena ~arena, &ref %BindingKeys ~keys, %Str %prefix, %Str %stem, %Str %suffix) {
+; Standalone registration scans copy terminated keys into the context arena.
+define private i1 @bindings.insert(&ref %Arena ~arena, &ref %BindingKeys ~keys, %Str %key) {
 	~node: ptr(%BindingKey) = @arena.alloc(~arena, 1, &sizeof(%BindingKey))
-	; Registered keys are complete. Only legacy disk entries need a suffix.
-	&try icmp ne ptr ~node, null
-	%end = add i64 %prefix/len, %stem/len
-	%len = add i64 %end, %suffix/len
-	~name: ptr(i8) = @arena.alloc(~arena, &(add i64 %len, 1), 1)
 	; Do not link a partially constructed node.
-	&try icmp ne ptr ~name, null
-	; The top-level directory has no prefix storage.
-	&if icmp ne i64 %prefix/len, 0 { @memcpy(~name, %prefix/data, %prefix/len) }
-	@memcpy(&addr(~name[%prefix/len]), %stem/data, %stem/len)
-	; Avoid reading an absent suffix.
-	&if icmp ne i64 %suffix/len, 0 { @memcpy(&addr(~name[%end]), %suffix/data, %suffix/len) }
-	~name[%len] = 0
-	~node[]/key/data = ~name
-	~node[]/key/len = %len
+	&try icmp ne ptr ~node, null
+	~node[]/key = %key
 	~prior: ptr(%BindingKey) = null
 	~next: ptr(%BindingKey) = ~keys/first
 	; Sort by key, including the suffix and slash in nested names.
 	&while icmp ne ptr ~next, null {
-		%order = @strcmp(~name, ~next[]/key/data)
-		; Replacements reuse the base key. Selection happens once during rendering.
-		&if icmp eq i32 %order, 0 { &ret true }
+		%order = @strcmp(%key/data, ~next[]/key/data)
 		; The first larger entry becomes this node's successor.
 		&if icmp slt i32 %order, 0 { &break }
 		~prior = ~next
@@ -50,262 +33,67 @@ define private i1 @bindings.insert(&ref %Arena ~arena, &ref %BindingKeys ~keys, 
 	&ret true
 }
 
-; A nonempty target restricts discovery to the components of one relative header path.
-; Both modes skip directory links and special files without opening their contents.
-define private i1 @bindings.walk(&ref %Context ~ctx, &ref %BindingKeys ~keys, %Str %prefix, %Str %target) {
-	%single = icmp ne i64 %target/len, 0
-	~path: %Buffer = zeroinitializer
-	&defer @buffer.destroy(~path)
-	&try @buffer.append(~path, ~ctx/imports/directory)
-	&try @buffer.append(~path, %prefix)
-	&try @buffer.append_byte(~path, 0)
-	%dir = @opendir(~path/data)
-	; An unreadable override cannot fall back to the embedded table.
-	&if icmp eq ptr %dir, null {
-		; An explicit key needs no readable base directory to supply its bytes.
-		&if %single { &ret true }
-		~path/len = sub i64 ~path/len, 1
-		&ret @include.unreadable(&addr(~ctx/diagnostics), zeroinitializer, @buffer.view(~path))
+; Listing a marker does not load the payload or expose its unresolved file ID.
+define private i1 @bindings.item(&ref %Context ~ctx, &ref %Json ~out, %Str %key, i1 %json, i1 %source) {
+	~file: ptr(%BindingFile)
+	&try @imports.header(~ctx, zeroinitializer, %key, ~file)
+	; Only raw output needs the immutable full source.
+	&if %source {
+		&try @registry.resolve(~ctx, ~file[])
+		%id = zext i32 ~file[]/identity/site/file to i64
+		&ret @buffer.append(~out/buffer, ~ctx/sources/data[%id]/bytes)
 	}
-	&defer @closedir(%dir)
-	%directory_len = sub i64 ~path/len, 1
-	%slash = @str.find_byte(%target, '/')
-	~component: %Str = %target
-	; A nested selection descends only through the matching real directory.
-	&if icmp ne i64 %slash, -1 { ~component = @str.slice(%target, 0, %slash) }
-	~slot: ptr(i32) = @errno_location()
-	; Directory streams signal both end and error through a null entry.
-	&while true {
-		~slot[] = 0
-		~entry: ptr(i8) = @readdir(%dir)
-		; Check errno before closing the stream or constructing another path.
-		&if icmp eq ptr ~entry, null {
-			; A null entry with unchanged errno marks normal completion.
-			&if icmp eq i32 ~slot[], 0 { &ret true }
-			&break
-		}
-		%name = @machine.string(&addr(~entry[&DirentNameOffset]))
-		; Ignore unrelated entries before inspecting their type or opening a subtree.
-		&if %single {
-			; The name must match the next component exactly.
-			&if !@str.equal(%name, ~component) { &continue }
-		}
-		%kind = ~entry[&DirentTypeOffset]
-		; An unknown type cannot establish membership in the base inventory.
-		&if icmp eq i8 %kind, &DT_UNKNOWN { &break }
-		; A non-directory cannot provide a descendant of the requested path.
-		&if and i1 &(icmp ne i64 %slash, -1), &(icmp ne i8 %kind, &DT_DIR) { &ret true }
-		; Directory names cannot contain dots, including the two traversal entries.
-		&if icmp eq i8 %kind, &DT_DIR {
-			; Skip invalid subtrees before opening any children.
-			&if !@catalogue.stem(%name) { &continue }
-			~sub: %Buffer = zeroinitializer
-			&defer @buffer.destroy(~sub)
-			&try @buffer.append(~sub, %prefix)
-			&try @buffer.append(~sub, %name)
-			&try @buffer.append_byte(~sub, '/')
-			; The selected component has no other candidate in this directory.
-			&if %single {
-				%rest = @str.slice(%target, &(add i64 %slash, 1), %target/len)
-				&ret @bindings.walk(~ctx, ~keys, @buffer.view(~sub), %rest)
-			}
-			&try @bindings.walk(~ctx, ~keys, @buffer.view(~sub), zeroinitializer)
-			&continue
-		}
-		; File aliases use the same canonical lookup as an explicit import.
-		&if and i1 &(icmp ne i8 %kind, &DT_REG), &(icmp ne i8 %kind, &DT_LNK) {
-			; The selected name is a special file, so no base header exists.
-			&if %single { &ret true }
-			&continue
-		}
-		; Ignore unrelated files and names the header grammar cannot address.
-		&if icmp ule i64 %name/len, 5 { &continue }
-		%end = sub i64 %name/len, 5
-		; Only .xlls leaves have a corresponding public header key.
-		&if !@str.equal(@str.slice(%name, %end, %name/len), &s".xlls") { &continue }
-		%stem = @str.slice(%name, 0, %end)
-		; Apply the import grammar to each file stem.
-		&if !@catalogue.stem(%stem) { &continue }
-		; A link named like a header can still target a directory, including this one.
-		&if icmp eq i8 %kind, &DT_LNK {
-			~path/len = %directory_len
-			&try @buffer.append(~path, %name)
-			&try @buffer.append_byte(~path, 0)
-			%link = @opendir(~path/data)
-			; Never enumerate the target. Leave file aliases to canonical input lookup.
-			&if icmp ne ptr %link, null {
-				@closedir(%link)
-				&continue
-			}
-		}
-		&try @bindings.insert(~ctx/arena, ~keys, %prefix, %stem, &s".h")
-		; A selected leaf completes the probe without visiting any more siblings.
-		&if %single { &ret true }
-	}
-	&ret @imports.header_error(~ctx, zeroinitializer, &s"unreadable_source", &s"cannot enumerate bindings directory", &s"select a header explicitly")
-}
-
-; Copy a validated identity into the same terminated key list used by disk discovery.
-define private i1 @bindings.add_key(&ref %Arena ~arena, &ref %BindingKeys ~keys, %Str %key) {
-	&ret @bindings.insert(~arena, ~keys, zeroinitializer, %key, zeroinitializer)
-}
-
-; Combine base and registered names without touching the declarations of either.
-define private i1 @bindings.keys(&ref %Context ~ctx, &ref %BindingKeys ~keys) {
-	; A configured directory replaces the embedded inventory in full.
-	&if icmp ne i64 ~ctx/imports/directory/len, 0 {
-		&try @bindings.walk(~ctx, ~keys, zeroinitializer, zeroinitializer)
-	} &else {
-		%items: %HeaderBindings = load %Slice, ptr @bindings.inventory
-		~i: i64 = 0
-		; Embedded keys are already validated by the generator.
-		&while icmp ult i64 ~i, %items/len {
-			&try @bindings.add_key(~ctx/arena, ~keys, %items/data[~i]/key)
-			~i = add i64 ~i, 1
-		}
-	}
-	~index: i64 = 0
-	; Registration order cannot affect the final inventory order.
-	&while icmp ult i64 ~index, ~ctx/imports/files/entries/len {
-		%file = ~ctx/imports/files/entries/data[~index]/file
-		; Only complete keys can enter the ordered listing.
-		&try @bindings.add_key(~ctx/arena, ~keys, %file[]/identity/key)
-		~index = add i64 ~index, 1
-	}
-	&ret true
-}
-
-; Probe just the base name for a selected override. Never read a shadowed payload.
-define private i1 @bindings.shadow(&ref %Context ~ctx, %Str %key, %Str %relative, &ref i1 ~shadow) {
-	; The immutable table also distinguishes an empty builtin from an absent key.
-	&if icmp eq i64 ~ctx/imports/directory/len, 0 {
-		~unused: %Str
-		~shadow = @imports.builtin(%key, ~unused)
-		&ret true
-	}
-	~keys: %BindingKeys = zeroinitializer
-	; Use the same entry types and directory-link policy as the complete inventory.
-	&try @bindings.walk(~ctx, ~keys, zeroinitializer, %relative)
-	~shadow = icmp ne ptr ~keys/first, null
-	&ret true
-}
-
-; Keep the original three fields first in both projections.
-define private i1 @bindings.row(&ref %Json ~out, %Str %key, %Str %origin, i64 %size, %Str %ecosystem, i1 %registered, i1 %shadow, i1 %json) {
-	%registration = select i1 %registered, %Str &s"cli", %Str &s"base"
-	; Structured output preserves path boundaries and byte counts.
+	&ref ~identity: %BindingIdentity = ~file[]/identity
+	; Preserve byte offsets and the canonical filename in both projections.
 	&if %json {
 		&try @json.object(~out)
 		&try @json.field.string(~out, &s"key", %key)
-		&try @json.field.unsigned(~out, &s"bytes", %size)
-		&try @json.field.string(~out, &s"origin", %origin)
-		&try @json.field.string(~out, &s"ecosystem", %ecosystem)
-		&try @json.field.string(~out, &s"registration", %registration)
-		&try @json.field.boolean(~out, &s"shadows_base", %shadow)
+		&try @json.field.string(~out, &s"origin", ~file[]/path)
+		&try @json.field.string(~out, &s"ecosystem", ~identity/ecosystem)
+		&try @json.range(~out, &s"range", ~identity/site)
 		&ret @json.end_object(~out)
 	}
 	&try @buffer.append(~out/buffer, %key)
 	&try @buffer.append_byte(~out/buffer, 9)
-	&try @buffer.append_decimal(~out/buffer, %size)
+	&try @buffer.append(~out/buffer, ~file[]/path)
 	&try @buffer.append_byte(~out/buffer, 9)
-	&try @buffer.append(~out/buffer, %origin)
+	&try @buffer.append(~out/buffer, ~identity/ecosystem)
 	&try @buffer.append_byte(~out/buffer, 9)
-	&try @buffer.append(~out/buffer, %ecosystem)
+	&try @buffer.append_decimal(~out/buffer, ~identity/site/start)
 	&try @buffer.append_byte(~out/buffer, 9)
-	&try @buffer.append(~out/buffer, %registration)
-	%flag = select i1 %shadow, %Str &s"\09true\0A", %Str &s"\09false\0A"
-	&ret @buffer.append(~out/buffer, %flag)
+	&try @buffer.append_decimal(~out/buffer, ~identity/site/end)
+	&ret @buffer.append_byte(~out/buffer, 10)
 }
 
-; Select through the module resolver and render exactly one physical or virtual source.
-define private i1 @bindings.item(&ref %Context ~ctx, &ref %Json ~out, %Str %key, i1 %json, i1 %source) {
-	~replacement: ptr(%BindingFile)
-	~bytes: %Str = zeroinitializer
-	; Share key precedence and unknown-header diagnostics with angle imports.
-	&try @imports.header(~ctx, zeroinitializer, %key, ~replacement, ~bytes)
-	~path: %Buffer = zeroinitializer
-	&defer @buffer.destroy(~path)
-	%embedded = icmp eq i64 ~ctx/imports/directory/len, 0
-	; Metadata uses the discovery length. Only raw output needs the immutable body.
-	&if icmp ne ptr ~replacement, null {
-		; Raw retrieval has no provenance fields and needs no base lookup.
-		&if %source {
-			; Only a resolved marker has a usable file ID.
-			&try @registry.resolve(~ctx, ~replacement[])
-			%id = zext i32 ~replacement[]/identity/site/file to i64
-			&ret @buffer.append(~out/buffer, ~ctx/sources/data[%id]/bytes)
-		}
-		~shadow: i1 = false
-		; Only a C-shaped key can shadow a transitional base header.
-		&if @binding.header(%key) {
-			&try @catalogue.header(%key, %embedded, ~path)
-			&try @bindings.shadow(~ctx, %key, @buffer.view(~path), ~shadow)
-		}
-		%entry = @index.find(~ctx/imports/files/keys, %key)
-		%size = ~ctx/imports/files/entries/data[%entry]/size
-		; Never render an unavailable legacy byte count as an unsigned length.
-		&if icmp slt i64 %size, 0 {
-			&ret @include.unreadable(&addr(~ctx/diagnostics), zeroinitializer, ~replacement[]/path)
-		}
-		&ret @bindings.row(~out, %key, ~replacement[]/path, %size, ~replacement[]/identity/ecosystem, true, ~shadow, %json)
-	}
-	; Derive filenames only for unregistered C headers.
-	&if !@catalogue.header(%key, %embedded, ~path) {
-		&ret @imports.header_error(~ctx, zeroinitializer, &s"unknown_header", &s"unknown header key", &s"select a valid header")
-	}
-	; Borrow immutable compacted bytes directly from the generated table.
-	&if %embedded {
-		; Raw source preserves embedded zeros and the final newline.
-		&if %source { &ret @buffer.append(~out/buffer, ~bytes) }
-		&ret @bindings.row(~out, %key, @buffer.view(~path), ~bytes/len, &s"c", false, false, %json)
-	}
-	~walk: %Inclusion = zeroinitializer
-	~walk/inputs = &addr(~ctx/inputs)
-	~walk/items = &addr(~ctx/diagnostics)
-	~id: i64
-	; Base disk entries share the same input cache as explicit files.
-	&try @include.input(~walk, zeroinitializer, ~ctx/imports/directory, @buffer.view(~path), ~id)
-	&ref ~input: %Input = ~ctx/inputs/data[~id]
-	; Preserve the full disk payload for a selected source.
-	&if %source { &ret @buffer.append(~out/buffer, ~input/bytes) }
-	&ret @bindings.row(~out, %key, ~input/path, ~input/bytes/len, &s"c", false, false, %json)
-}
-
-; Buffer the complete response so a registration or lookup error publishes no partial list.
+; Emit an empty inventory unless the caller supplied registrations.
 define private i1 @bindings.render(&ref %Context ~ctx, &ref %Json ~out, %Str %key, i1 %json, i1 %source) {
-	; Standalone inspection discovers explicit files and trees without a source root.
 	&try @registry.load(~ctx, true)
-	; Validate the configured base even when a registration wins.
-	&try @imports.directory(~ctx, zeroinitializer)
-	%embedded = icmp eq i64 ~ctx/imports/directory/len, 0
-	~provider: %Str = &s"disk"
-	; The unset environment selects only the static inventory.
-	&if %embedded { ~provider = &s"embedded" }
-	; Raw source never includes metadata.
+	; Diagnostics and rows share a single response.
 	&if %json {
 		&try @json.object(~out)
 		&try @diagnostics.json(~out, ~ctx/sources, ~ctx/diagnostics, true)
-		&try @json.field.string(~out, &s"provider", ~provider)
 		&try @json.field.array(~out, &s"bindings")
-	} &elif !%source {
-		&try @buffer.append(~out/buffer, ~provider)
-		&try @buffer.append_byte(~out/buffer, 10)
 	}
-	; Selection never opens unrelated headers or subtrees.
+	; A filter must select an existing key.
 	&if icmp ne ptr %key/data, null {
 		&try @bindings.item(~ctx, ~out, %key, %json, %source)
 	} &else {
 		~keys: %BindingKeys = zeroinitializer
-		; Resolve the effective names only after all registrations are valid.
-		&try @bindings.keys(~ctx, ~keys)
+		~index: i64 = 0
+		; Sort independently of registration order.
+		&while icmp ult i64 ~index, ~ctx/imports/files/entries/len {
+			%file = ~ctx/imports/files/entries/data[~index]/file
+			&try @bindings.insert(~ctx/arena, ~keys, %file[]/identity/key)
+			~index = add i64 ~index, 1
+		}
+		; Listing does not resolve or validate unused declaration bodies.
 		~node: ptr(%BindingKey) = ~keys/first
-		; An empty directory yields a successful empty inventory.
 		&while icmp ne ptr ~node, null {
 			&try @bindings.item(~ctx, ~out, ~node[]/key, %json, false)
 			~node = ~node[]/next
 		}
 	}
-	; Finish only structured output, leaving raw bytes untouched.
+	; Text and raw bytes are already complete.
 	&if %json {
 		&try @json.end_array(~out)
 		&try @json.end_object(~out)
@@ -313,6 +101,7 @@ define private i1 @bindings.render(&ref %Context ~ctx, &ref %Json ~out, %Str %ke
 	}
 	&ret true
 }
+
 
 ; Parse the input-free inspect form and keep usage errors distinct from lookup failures.
 define internal i32 @inspect.bindings(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) {

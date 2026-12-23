@@ -7,7 +7,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 [Build the compiler](#build-the-compiler) · [Stage an installation](#stage-an-installation) · [Run a program](#run-a-program)
 
-The [README loop](../README.md#a-loop-in-xllc) imports `@printf` from the compiler’s embedded bindings. Here you’ll use the same bindings to print the length of a string from a separate project.
+The [README loop](../README.md#a-loop-in-xllc) imports `@printf` from the checkout’s libc bindings. Here you’ll use the same bindings to print the length of a string from a separate project.
 
 ## Hosts and tools
 
@@ -19,7 +19,7 @@ The [CI workflow](../.github/workflows/ci.yml) tests the following combinations.
 | Linux arm64 | 21 | glibc development files and system linker |
 | macOS Apple silicon | Homebrew LLVM 20 | Active developer tools and macOS SDK |
 
-An installed compiler carries its own [libc declarations](bindings.md#installed-libc-bindings). You can inspect or expand source without invoking LLVM tools. Verification and bitcode assembly use `llvm-as`. Host code generation, optimization and linking also use Clang. To use a packaged executable, see [native archives](distribution.md).
+This example uses the checkout’s [libc declarations](bindings.md#installed-libc-bindings). You can inspect or expand source without invoking LLVM tools. Verification and bitcode assembly use `llvm-as`. Host code generation, optimization and linking also use Clang. To use a packaged executable, see [native archives](distribution.md).
 
 ## Build the compiler
 
@@ -56,11 +56,11 @@ Install under `build/stage` so you can try the compiler without writing to the s
 ```sh
 make install DESTDIR="$PWD/build/stage" PREFIX=/opt/xllc
 export PATH="$PWD/build/stage/opt/xllc/bin:$PATH"
-unset XLLC_BINDINGS_DIR
+export BINDINGS_DIR="$PWD/bindings"
 command -v xllc
 ```
 
-The path should end in `build/stage/opt/xllc/bin/xllc`. With `XLLC_BINDINGS_DIR` unset, xllc uses its embedded bindings, so you can move the executable on its own. For development, an [absolute override](bindings.md#installation-and-lookup) can point to the source checkout’s `bindings/` directory. Leave it unset for this example.
+The path should end in `build/stage/opt/xllc/bin/xllc`. Keep the absolute path to the bindings when you change directories. The executable can move independently. Only the explicit `-I` argument registers this tree.
 
 ## Run a program
 
@@ -88,13 +88,13 @@ define i32 @main() {
 `text` and `io` are local names for the imported declarations. The C library supplies both functions. `strlen` counts the five bytes in `hello` and leaves out the terminating zero.
 
 ```sh
-xllc check length.xlls
-xllc build length.xlls
+xllc check length.xlls -I "$BINDINGS_DIR"
+xllc build length.xlls -I "$BINDINGS_DIR"
 ./length
 # 5
 ```
 
-Run `xllc expand length.xlls` to see the LLVM declarations and calls to `@strlen` and `@printf` without the local names.
+Run `xllc expand length.xlls -I "$BINDINGS_DIR"` to see the LLVM declarations and calls to `@strlen` and `@printf` without the local names.
 
 ## Read further
 

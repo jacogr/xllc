@@ -302,9 +302,19 @@ define private i1 @test.stable(&ref %Context ~ctx, &ref %Function ~fn) {
 ; A supplied path requests resolution alone for diagnostics and compiler smoke tests.
 define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	~ctx: %Context = zeroinitializer
+	; Register the requested physical provider before traversing the module.
+	&if icmp eq i32 %argc, 3 {
+		~headers: %Str
+		~headers/data = %argv[2]
+		~headers/len = @strlen(~headers/data)
+		; Failed registration must not continue with a partial inventory.
+		&if !@registry.append(~ctx, ~headers) { &ret @context.finish(&addr(~ctx), 1) }
+		; This probe performs the preparation passes individually.
+		&if !@registry.load(~ctx, true) { &ret @context.finish(&addr(~ctx), 1) }
+	}
 	~path: %Str = &s"resolve.xlls"
 	; Keep the positive fixture available for standalone optimized checks.
-	&if icmp eq i32 %argc, 2 {
+	&if icmp uge i32 %argc, 2 {
 		~path/data = %argv[1]
 		~path/len = @strlen(~path/data)
 	}
@@ -324,7 +334,7 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 		&ret @context.finish(&addr(~ctx), 1)
 	}
 	; Arbitrary roots have no fixture-specific assumptions.
-	&if icmp eq i32 %argc, 2 { &ret @context.finish(&addr(~ctx), 0) }
+	&if icmp uge i32 %argc, 2 { &ret @context.finish(&addr(~ctx), 0) }
 	; Never inspect an absent prototype.
 	&if icmp eq ptr ~fn, null { &ret @context.finish(&addr(~ctx), 4) }
 	; Validate cross-file identities after arena and index growth.

@@ -149,7 +149,7 @@ def runner_process(current):
 		tools.mkdir()
 		(tools / "runner-echo").symlink_to(sys.executable)
 		script = """import os, pathlib, subprocess, sys
-assert os.environ['XLLC_BINDINGS_DIR'] == sys.argv[1]
+assert os.environ['BINDINGS_DIR'] == sys.argv[1]
 pathlib.Path('product').write_bytes(pathlib.Path(sys.argv[2]).read_bytes())
 subprocess.run(["runner-echo", "-c", "import sys; sys.stdout.buffer.write(sys.stdin.buffer.read())"], check=True)
 sys.stderr.buffer.write(b'notice')
@@ -160,7 +160,7 @@ sys.exit(3)
 			with run_group(group) as job:
 				job.run("execute", [sys.executable, "-c", script, value, source], cwd=case.cwd,
 					case=case, line=7, timeout=10, stdin=data, inputs=[source], status=3,
-					env={"PATH": str(tools), "XLLC_BINDINGS_DIR": value, "OTHER": "private-override"},
+					env={"PATH": str(tools), "BINDINGS_DIR": value, "OTHER": "private-override"},
 					stdout=data[:5000] + b"!", stderr=b"notice")
 		record = group.work / "command-1"
 		check.assertEqual((record / "input-0-input file").read_bytes(), b"fixture")

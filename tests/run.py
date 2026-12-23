@@ -15,7 +15,7 @@ import tempfile
 from asset_tests import bootstrap_embed, native_assets, native_byte_lengths, native_embed, native_named_bytes, native_slice_inventory
 from callback_tests import native_callback_calls, native_callback_contracts, native_callback_inference, native_callback_paths, native_callback_pilot
 from binding_tests import (
-	native_binding_files, native_web_bindings, native_binding_directories, native_binding_includes, native_inspect_bindings, native_embedded_bindings, native_installed_bindings,
+	native_binding_files, native_web_bindings, native_binding_directories, native_binding_includes, native_inspect_bindings, native_explicit_bindings, native_installed_bindings,
 	native_catalogue, native_provider, native_catalogue_report, native_catalogue_link,
 	bootstrap_bindings, binding_inventory, native_header_inventory,
 )
@@ -709,12 +709,12 @@ def bootstrap_headers():
 		driver = runpy.run_path(str(script))
 		root = repo / "main.xlls"
 		api = repo / "bindings/sys/test-api_2.xlls"
-		expected = list(map(str, (root, repo / "sibling.xlls", api)))
+		expected = list(map(str, (root, api, repo / "sibling.xlls")))
 		output = base / "module.bc"
 		for host, other in (("darwin", "linux"), ("linux", "darwin")):
 			# Select the source OS independently of the filesystem's real platform.
 			deps = {}
-			source = driver["read_module"](root, deps, host=host)
+			source = driver["read_module"](root, deps, host=host, registrations=[api])
 			if list(deps) != expected or b"; Leave @read here" not in source or b"&export" in source:
 				# Repeated imports share the physical file but keep separate local selections.
 				sys.exit(f"bootstrap_headers: {host} traversal or comment mismatch: {deps}, {source!r}")
@@ -740,7 +740,7 @@ def bootstrap_headers():
 			"""Require the intended failure before translation or assembler invocation."""
 			root.write_text(source)
 			try:
-				driver["read_module"](root)
+				driver["read_module"](root, registrations=[api, other])
 			except ValueError as error:
 				# A missing file error would still mean the key reached the filesystem.
 				if message not in str(error):
@@ -751,9 +751,9 @@ def bootstrap_headers():
 				sys.exit(f"bootstrap_headers: expected {message} for {source!r}")
 
 		other = repo / "bindings/other.xlls"
-		other.write_text("&export @one as @read\n&export @two as @read\n")
+		other.write_text("&binding c <other.h>\n&export @one as @read\n&export @two as @read\n")
 		reject("&import <other.h> { @read }", "conflicting export")
-		other.write_text("&export @different as @read\n")
+		other.write_text("&binding c <other.h>\n&export @different as @read\n")
 		reject("&import <sys/test-api_2.h> { @read }\n&import <other.h> { @read }", "conflicting imports")
 		for key in ("../escape.h", "/sys/test.h", "sys//test.h", "sys/./test.h", "sys/../test.h",
 				"sys/test.xlls", "a.b.h", ".h", "test h.h", "café.h", "sys\\test.h"):
@@ -1352,8 +1352,8 @@ def native_inspect_imports():
 		# Control availability independently of the installed catalogue.
 		headers = work / "headers"
 		headers.mkdir()
-		(headers / "stdlib.xlls").write_text("declare ptr @malloc(i64)\n")
-		env = dict(os.environ, XLLC_BINDINGS_DIR=str(headers))
+		(headers / "stdlib.xlls").write_text("&binding c <stdlib.h>\ndeclare ptr @malloc(i64)\n")
+		env = os.environ.copy()
 		root = work / "root.xlls"
 		child = work / "child.xlls"
 		api = work / "api.xlls"
@@ -1373,7 +1373,7 @@ def native_inspect_imports():
 
 		def inspect_once(path, status):
 			"""Require stable text, JSON and exit status across fresh compiler processes."""
-			args = [driver, "inspect", path]
+			args = [driver, "inspect", path, "-I", headers]
 			outputs = []
 			for flags in ([], ["--json"]):
 				# Separate executions detect hash order and accidental pointer identities.
@@ -1502,11 +1502,11 @@ def native_inspect_imports():
 		# a symlink is the first request and nested paths belong to its target.
 		bindings = work / "bindings"
 		bindings.mkdir()
-		env["XLLC_BINDINGS_DIR"] = str(bindings)
+		headers = bindings
 		shipped = bindings / "stdlib.xlls"
 		(work / "alias.ll").symlink_to(shipped)
 		fragment.write_text("declare void @shared()\n")
-		shipped.write_text('&include "../functions.ll"\n&export @shared as @run\n')
+		shipped.write_text('&binding c <stdlib.h>\n&include "../functions.ll"\n&export @shared as @run\n')
 		other.write_text('&include "functions.ll"\n&export @shared as @call\n')
 		root.write_text('&include "functions.ll"\n&include "child.xlls"\n')
 		header = '&import <stdlib.h> as sys'
@@ -1539,19 +1539,24 @@ def native_inspect_imports():
 						or sources[binding["target_source"]] != fragment):
 					sys.exit(f"native_inspect_imports: lost provider origin {row}")
 				offset += len(directive) + 1
-			ir = subprocess.check_output([driver, "expand", root], env=env, timeout=15)
+			ir = subprocess.check_output([driver, "expand", root, "-I", headers], env=env, timeout=15)
 			# All aliases resolve to one native declaration shared with ordinary inclusion.
 			if ir.count(b"declare void @shared()") != 1 or ir.count(b"global ptr @shared") != 3:
 				sys.exit(f"native_inspect_imports: duplicate or unresolved declaration {ir!r}")
 
 		for directive, missing in (('&import "absent.ll" as lib', work / "absent.ll"),
-				('&import <string.h> as lib', bindings / "string.xlls")):
+				('&import <string.h> as lib', None)):
 			# A missing provider reports the original requester even after a valid import.
 			child.write_text(header + "\n" + directive + "\n")
 			_, failed = inspect_once(root, 1)
 			error, = failed["diagnostics"]
-			# The path identifies the attempted physical file, the span the authored directive.
-			if (error["code"] != "unreadable_source" or error["data"]["path"] != str(missing)
+			# A missing logical key has no attempted physical file.
+			if missing is None:
+				valid = error["code"] == "unknown_header" and "<string.h>" in error["message"]
+			else:
+				# Quoted requests retain the exact attempted path.
+				valid = error["code"] == "unreadable_source" and error["data"]["path"] == str(missing)
+			if (not valid
 					or error["location"]["path"] != str(child) or selected(child.read_bytes(), error["location"]) != directive):
 				sys.exit(f"native_inspect_imports: wrong provider diagnostic {error}")
 
@@ -1665,7 +1670,7 @@ def bootstrap_opaque_types(driver, work):
 	python = runpy.run_path(str(script))
 	headers = work / "bindings"
 	headers.mkdir()
-	env = dict(os.environ, XLLC_BINDINGS_DIR=str(headers))
+	env = os.environ.copy()
 	root = work / "main.xlls"
 	left, right = headers / "a.xlls", headers / "b.xlls"
 	layout = b"%FILE = type opaque\n"
@@ -1676,14 +1681,19 @@ def bootstrap_opaque_types(driver, work):
 	body = b"define void @use() {\n %v = @make()\n @take(%v)\n &ret\n}\n"
 	for edges in ([b'&include "bindings/a.xlls"\n', b'&include "bindings/b.xlls"\n'],
 			[b'&import "bindings/a.xlls" { @make }\n', b'&import <b.h> { @take }\n']):
+		# Keep ordinary includes unmarked and register only the angle-import variant.
+		flags = []
+		if edges[1].startswith(b"&import"):
+			right.write_bytes(b"&binding c <b.h>\n" + right.read_bytes())
+			flags = ["-I", right]
 		for order in (1, -1):
 			root.write_bytes(b"".join(edges[::order]) + body)
 			deps = {}
-			source = python["read_module"](root, deps)
-			if list(deps) != list(map(str, [root] + [left, right][::order])) or b"; retain this comment" not in source:
+			source = python["read_module"](root, deps, registrations=flags[1:])
+			if list(deps) != list(dict.fromkeys(map(str, [root, *flags[1:]] + [left, right][::order]))) or b"; retain this comment" not in source:
 				# Removing repeated tokens must preserve dependencies and intervening comments.
 				sys.exit(f"bootstrap opaque: traversal or trivia lost {deps} {source!r}")
-			native = subprocess.check_output([driver, "expand", root], env=env, timeout=15)
+			native = subprocess.check_output([driver, "expand", root, *flags], env=env, timeout=15)
 			for ir in (python["expand"](source), native):
 				if comment not in ir or string not in ir or ir.count(b"opaque") != 3:
 					# One declaration and two lookalikes must survive in either order.
@@ -1783,7 +1793,8 @@ def native_opaque_types():
 	with tempfile.TemporaryDirectory(dir=build) as folder:
 		work = Path(folder).resolve()
 		bootstrap_opaque_types(driver, work)
-		env = dict(os.environ, XLLC_BINDINGS_DIR=str(work))
+		env = os.environ.copy()
+		flags = []
 		root = work / "main.xlls"
 		left, right = work / "a.xlls", work / "b.xlls"
 		layout = "%FILE = type opaque\n"
@@ -1798,7 +1809,7 @@ def native_opaque_types():
 		def accept(source):
 			"""Require a single layout in valid LLVM output."""
 			root.write_text(source)
-			ir = subprocess.check_output([driver, "expand", root], env=env, timeout=15)
+			ir = subprocess.check_output([driver, "expand", root, *flags], env=env, timeout=15)
 			if ir.count(b"type opaque") != 1:
 				# LLVM acceptance alone would miss a dropped, unused layout.
 				sys.exit(f"native_opaque_types: wrong layout count {ir!r}")
@@ -1807,7 +1818,7 @@ def native_opaque_types():
 		def reject(source, code, path=root):
 			"""Check the first diagnostic at the offending physical source."""
 			root.write_text(source)
-			result = subprocess.run([driver, "check", root, "--json"], env=env, capture_output=True, timeout=15)
+			result = subprocess.run([driver, "check", root, *flags, "--json"], env=env, capture_output=True, timeout=15)
 			error = report(result, 1)["diagnostics"][0]
 			if error["code"] != code or Path(error["location"]["path"]) != path:
 				# A provider failure could otherwise mask an invalid consumer.
@@ -1816,7 +1827,7 @@ def native_opaque_types():
 
 		def inspect(*args, status=0):
 			"""Collect one complete inspection report from the current root."""
-			result = subprocess.run([driver, "inspect", root, *args, "--json"], env=env, capture_output=True, timeout=15)
+			result = subprocess.run([driver, "inspect", root, *flags, *args, "--json"], env=env, capture_output=True, timeout=15)
 			return report(result, status)
 
 		def navigation(source, providers, queries):
@@ -1874,6 +1885,11 @@ def native_opaque_types():
 			sys.exit(f"native_opaque_types: wrong suggestion {doc['suggestions']}")
 
 		accept('&include "a.xlls"\n&include "b.xlls"\n' + raw + body)
+		# Mirror the two physical interfaces as independently registered headers.
+		a_header, b_header = work / "left", work / "right"
+		a_header.write_text("&binding c <a.h>\n" + maker)
+		b_header.write_text("&binding c <b.h>\n" + taker)
+		flags = ["-I", a_header, "-I", b_header]
 		for a, b in (('"a.xlls"', '"b.xlls"'), ("<a.h>", "<b.h>"), ('"a.xlls"', "<b.h>")):
 			for order in (1, -1):
 				imports = [f"&import {a} {{ @make }}\n", f"&import {b} {{ @take }}\n"]
@@ -1891,6 +1907,7 @@ def native_opaque_types():
 					body.replace("%v = @make", "%v: ptr(a::%FILE) = a::@make").replace("@take", "b::@take"))
 				reject(qualified + raw, "missing_import")
 
+		flags = []
 		both = '&import "a.xlls" { @make }\n&import "b.xlls" { @take }\n'
 		child = work / "child.xlls"
 		child.write_text(both + raw)
@@ -1911,7 +1928,7 @@ def native_opaque_types():
 			# The first provider must never mask a duplicate in the second.
 			sys.exit(f"native_opaque_types: wrong duplicate spans {error}")
 		root.write_text(layout * 2)
-		if subprocess.check_output([driver, "expand", root], env=env, timeout=15) != root.read_bytes():
+		if subprocess.check_output([driver, "expand", root, *flags], env=env, timeout=15) != root.read_bytes():
 			# Standalone raw IR retains LLVM's own validation.
 			sys.exit("native_opaque_types: standalone IR changed")
 
@@ -2058,7 +2075,7 @@ def native_edges():
 		files[2].write_text('&include "sub/common.ll"\n')
 		files[3].write_text('&include "../leaf.ll"\n')
 		files[4].write_text('declare void @leaf()\n')
-		files[5].write_text('&include "./sub/common.ll"\n')
+		files[5].write_text('&binding c <stdlib.h>\n&include "./sub/common.ll"\n')
 
 		def edge(source, target, directive, last=False):
 			"""Locate the complete directive independently in the original bytes."""
@@ -2074,15 +2091,15 @@ def native_edges():
 			edge(0, 2, first), edge(2, 3, '&include "sub/common.ll"'), edge(3, 4, '&include "../leaf.ll"'),
 			edge(0, 2, alias), edge(0, 5, second), edge(5, 3, '&include "./sub/common.ll"'),
 		]
-		env = dict(os.environ, XLLC_BINDINGS_DIR=str(base.resolve()))
-		trace = subprocess.check_output([llvm / "lli", helper, files[0]], env=env, timeout=15)
+		env = os.environ.copy()
+		trace = subprocess.check_output([llvm / "lli", helper, files[0], files[5]], env=env, timeout=15)
 		actual = [tuple(map(int, row.split())) for row in trace.splitlines()]
 		# A second provider may replay common.ll without duplicating its nested edge.
 		if actual != expected:
 			sys.exit(f"native_edges: expected {expected}, got {actual}")
 
 		# Compare the two projections against independently located physical sites.
-		args = [build / "xllc", "inspect", files[0]]
+		args = [build / "xllc", "inspect", files[0], "-I", files[5]]
 		doc = report(subprocess.run([*args, "--json"], env=env, capture_output=True, timeout=15), 0)
 		text = subprocess.check_output(args, env=env, timeout=15).decode()
 		paths = [str(path.resolve()) for path in files]
@@ -6118,7 +6135,7 @@ def native_standalone(job):
 
 	inventory = audit(compiler_root)
 	# Virtual catalogues are checked through their importers and have no filesystem root.
-	sources = [path for path in inventory["sources"] if not path.startswith("builtin/")]
+	sources = inventory["sources"]
 	for path in sources:
 		root = Path(path)
 		result = subprocess.run([driver, "check", root, *binding_args()], capture_output=True, timeout=30)
@@ -6858,7 +6875,7 @@ exec make "$@"
 		if (root / "build").exists():
 			sys.exit("native_development: expected a clean source tree")
 		# Both native stages must select their provider independently of the caller.
-		make("-j4", "build", "build/stage-1/xllc", "build/stage-2/xllc.bc", "XLLC_BINDINGS_DIR=invalid", "COMPILER=build/absent")
+		make("-j4", "build", "build/stage-1/xllc", "build/stage-2/xllc.bc", "COMPILER=build/absent")
 		if trace.read_text().splitlines() != expected:
 			# Only A may be built through Python.
 			sys.exit("native_development: unexpected bootstrap translation")
@@ -7156,7 +7173,7 @@ exec $REAL_CLANG "$@"
 		if (root / "build").exists():
 			# No prebuilt stage or generated inventory may supply this translation.
 			sys.exit("native_development: expected clean relocated build")
-		make(switch, option, "XLLC_BINDINGS_DIR=invalid")
+		make(switch, option)
 		make("verify")
 		query(0, switch, option)
 		query(1, switch)
@@ -7190,13 +7207,13 @@ exec $REAL_CLANG "$@"
 					for path in paths.values())):
 			# An embedded or checkout provider must not satisfy the relocated build.
 			sys.exit(f"native_development: unexpected relocated inputs: {evidence}")
-		# Remove both spellings together so lookup reaches the missing fallback.
+		# Remove both spellings together so the key has no registration.
 		saved = headers.parent / "saved probe"
 		provider.parent.rename(saved)
 		query(1, switch, option)
 		failed = subprocess.run([*args, switch, option], cwd=root, env=env, capture_output=True, timeout=120)
-		if not failed.returncode or b"bindings/build_probe.xlls" not in failed.stderr or settings.exists():
-			# Missing fallbacks must reach the translator and invalidate the completion record.
+		if not failed.returncode or b"unknown_header" not in failed.stderr or b"<build_probe.h>" not in failed.stderr or settings.exists():
+			# Missing registrations must reach the translator and invalidate the completion record.
 			sys.exit(f"native_development: ignored missing binding: {failed}")
 		saved.rename(provider.parent)
 		query(1, switch, option)
@@ -7691,7 +7708,7 @@ def native_cli():
 	if not re.fullmatch(rb"[0-9]{6}\.[0-9]{4}-[0-9a-f]{7}\n", version):
 		# Reject a malformed asset even if the driver faithfully reproduces it.
 		sys.exit(f"native_cli: malformed version: {version!r}")
-	for option, expected in (("--help", (b"Usage: xllc", b"inspect input.xlls", b"expand input.xlls", b"check input.xlls [--json]", b"build input.xlls -o output.bc", b"--help", b"--version")),
+	for option, expected in (("--help", (b"Usage: xllc", b"inspect input.xlls", b"expand input.xlls", b"check input.xlls [--json]", b"build input.xlls -o output.bc", b"no default headers", b"--help", b"--version")),
 			("--version", (b"xllc 0.0." + version,))):
 		# Each standalone option must produce its own response on stdout alone.
 		result = subprocess.run([driver, option], capture_output=True)
@@ -7763,7 +7780,7 @@ def registered():
 		*groups(native_c_bindings, native=True, bindings=True),
 		*groups(
 			native_binding_files, native_web_bindings, native_binding_directories, native_binding_includes,
-			native_inspect_bindings, native_embedded_bindings, native_installed_bindings, native=True
+			native_inspect_bindings, native_explicit_bindings, native_installed_bindings, native=True
 		),
 		# Nightly packaging patches the process environment, module path and clock.
 		*groups(native_package, native=True, barrier=True),

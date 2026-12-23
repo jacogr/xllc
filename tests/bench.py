@@ -196,7 +196,6 @@ def main():
 	binding_args = Config(Path.cwd()).binding_args
 	llvm = Path(os.environ.get("LLVM_BIN", ""))
 	# Benchmark the same physical header inputs as Python so each hash can be verified.
-	os.environ.pop("XLLC_BINDINGS_DIR", None)
 	base = Path("build/bench")
 	base.mkdir(exist_ok=True)
 	out = Path(tempfile.mkdtemp(prefix="run-", dir=base))

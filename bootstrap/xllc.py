@@ -2148,15 +2148,13 @@ def import_file(source, first, last, path, headers):
 		return os.path.join(path.parent, child), ()
 	key = match[2]
 	if key in headers:
-		# Explicit providers replace the whole header before the transitional fallback.
+		# Only registered identities can supply angle imports.
 		return str(headers[key]), names
-	if not _header.fullmatch(key):
-		# Only legacy C headers can fall back to a checkout path.
-		if _web_key.fullmatch(key):
-			raise ValueError(f"{path}: unknown_header at byte {first.start}: register <{key.decode()}>")
+	if not (_header.fullmatch(key) or _web_key.fullmatch(key)):
+		# Preserve the syntax diagnostic for malformed requests.
 		raise ValueError(f"{path}: invalid header key at byte {first.start}")
-	bindings = Path(__file__).resolve().parent.parent / "bindings"
-	return os.path.join(bindings, key[:-2].decode("ascii") + ".xlls"), names
+	raise ValueError(f"{path}: unknown_header at byte {first.start}: register <{key.decode()}> "
+		"with -I FILE, -I DIRECTORY or a marked &include")
 
 
 def export_name(source, first, last, path, exports):

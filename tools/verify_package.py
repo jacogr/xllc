@@ -63,7 +63,6 @@ def verify(directory, platform, version, revision, work=None, downloaded=False):
 def smoke(root, version, cwd):
 	"""Relocate the executable and link a local provider outside the package."""
 	env = os.environ.copy()
-	env.pop("XLLC_BINDINGS_DIR", None)
 	env.pop("BINDINGS_DIR", None)
 	if sys.platform == "darwin" and not env.get("SDKROOT"):
 		# Make's SDK flags are local to the build, so select the active SDK here.

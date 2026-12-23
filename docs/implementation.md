@@ -189,4 +189,4 @@ Keep combined fallible optionals, arbitrary call chaining, specialized code gene
 
 ## External declarations
 
-The [C track](native-plan.md#external-bindings) uses [file-local imports and declaration catalogues](bindings.md). The [embedded bindings plan](bindings-plan.md) stages the transition from ordinary bootstrap includes to shared headers and a static inventory.
+The [C track](native-plan.md#external-bindings) uses [file-local imports and declaration catalogues](bindings.md). Both stages require explicit [binding registration](bindings.md#installation-and-lookup). See the [extraction plan](extraction.md) for the transition from the static inventory.

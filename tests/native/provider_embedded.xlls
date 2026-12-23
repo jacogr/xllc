@@ -8,7 +8,7 @@
 define private ptr(%Catalogue) @provider.load(&ref %Context ~ctx, %Str %directory) {
 	; An explicit directory still selects disk so both optimized binaries retain the loader.
 	&if icmp ne i64 %directory/len, 0 {
-		&ret @catalogues.load(&addr(~ctx), &addr(~ctx/imports/cache), zeroinitializer, true, &s"stdlib.h", %directory)
+		&ret @catalogues.load(&addr(~ctx), &addr(~ctx/imports/cache), zeroinitializer, &s"stdlib.xlls", %directory)
 	}
 	~item: %Input = zeroinitializer
 	~item/source = -1

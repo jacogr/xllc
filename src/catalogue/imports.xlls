@@ -7,9 +7,6 @@
 &include "../module/candidates.xlls"
 &include "../lib/file.xlls"
 &include "../lib/buffer.xlls"
-&import <stdlib.h> { @getenv }
-&import <string.h> { @memcpy, @strlen }
-
 &include "../../build/bindings.xlls"
 
 ; Direct inventory queries have no importing source in which to locate a failure.
@@ -24,58 +21,16 @@ define internal i1 @imports.header_error(&ref %Context ~ctx, %Span %site, %Str %
 	&ret false
 }
 
-; An unset override selects the immutable inventory. A configured directory is exclusive.
-define internal i1 @imports.directory(&ref %Context ~ctx, %Span %site) {
-	; Embedders may supply a slash-terminated directory directly.
-	&if icmp ne i64 ~ctx/imports/directory/len, 0 { &ret true }
-	~path: ptr(i8) = @getenv(&z"XLLC_BINDINGS_DIR")
-	; Only absence allows the builtin provider.
-	&if icmp eq ptr ~path, null { &ret true }
-	; Empty and relative overrides never fall back to embedded bytes.
-	&if icmp ne i8 ~path[0], '/' {
-		&ret @imports.header_error(~ctx, %site, &s"missing_bindings_directory", &s"no absolute bindings directory", &s"set XLLC_BINDINGS_DIR to the absolute directory containing shipped bindings")
-	}
-	%len = @strlen(~path)
-	&ref ~root: %Str = ~ctx/imports/directory
-	~root/data = @arena.alloc(~ctx/arena, &(add i64 %len, 1), 1)
-	; Keep a stable directory prefix for all subsequent requests.
-	&try icmp ne ptr ~root/data, null
-	@memcpy(~root/data, ~path, %len)
-	~root/len = %len
-	; Absolute paths always contain at least one byte.
-	&if icmp ne i8 ~path[&(sub i64 %len, 1)], '/' {
-		~root/data[%len] = '/'
-		~root/len = add i64 %len, 1
-	}
-	&ret true
-}
-
-; A missing builtin may be a user addition during effective inventory inspection.
-define internal i1 @imports.builtin(%Str %key, &ref %Str ~bytes) {
-	%items: %HeaderBindings = load %Slice, ptr @bindings.inventory
-	~i: i64 = 0
-	; Keys are unique and the immutable table is small.
-	&while icmp ult i64 ~i, %items/len {
-		; Borrow the compacted slice, including a possible zero-length header.
-		&if @str.equal(%items/data[~i]/key, %key) {
-			~bytes = %items/data[~i]/source
-			&ret true
-		}
-		~i = add i64 ~i, 1
-	}
-	&ret false
-}
-
-; Resolve a key against the validated directory setting for both inspection and imports.
-define internal i1 @imports.header(&ref %Context ~ctx, %Span %site, %Str %key, &ref ptr(%BindingFile) ~replacement, &ref %Str ~bytes) {
-	~replacement = @registry.find(~ctx/imports/files, %key)
-	; Never open a base header for an explicitly supplied identity.
-	&if icmp ne ptr ~replacement, null { &ret true }
-	; Disk selection resolves the physical file in the caller's input inventory.
-	&if icmp ne i64 ~ctx/imports/directory/len, 0 { &ret true }
-	; Embedded selection must find the key before resolving any export.
-	&if @imports.builtin(%key, ~bytes) { &ret true }
-	&ret @imports.header_error(~ctx, %site, &s"unknown_header", &s"unknown header key", &s"select a shipped binding")
+; Report an absent key at the import, or without a location for a standalone query.
+define internal i1 @imports.header(&ref %Context ~ctx, %Span %site, %Str %key, &ref ptr(%BindingFile) ~binding) {
+	~binding = @registry.find(~ctx/imports/files, %key)
+	; Registrations from marked includes and command line paths share this index.
+	&if icmp ne ptr ~binding, null { &ret true }
+	~message: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~message)
+	; Include the requested spelling even for standalone queries.
+	&try icmp eq i32 &(@fmt.write1(~message, &s"unknown header <{}>", %key)), &Fmt::Ok
+	&ret @imports.header_error(~ctx, %site, &s"unknown_header", @buffer.view(~message), &s"register the header with -I FILE, -I DIRECTORY or a marked &include")
 }
 
 ; Attach actionable context to a qualified reference without relocating it.
@@ -170,7 +125,7 @@ define private i1 @imports.absent(&ref %Context ~ctx, i32 %root, %Span %site, %S
 }
 
 ; Bind one entry in the requesting file without leaking through its include edges.
-define internal i1 @imports.select(&ref %Context ~ctx, i32 %root, ptr(%Catalogue) %catalogue, ptr(%BindingFile) %replacement, &ref %ImportEntry ~entry) {
+define internal i1 @imports.select(&ref %Context ~ctx, i32 %root, ptr(%Catalogue) %catalogue, ptr(%BindingFile) %binding, &ref %ImportEntry ~entry) {
 	&ref ~module: %Module = ~ctx/module
 	%requester = ~entry/site/file
 	%word = @span.bytes(~ctx/sources, ~entry/site)
@@ -183,8 +138,8 @@ define internal i1 @imports.select(&ref %Context ~ctx, i32 %root, ptr(%Catalogue
 	&if icmp eq i64 ~entry/id, -1 {
 		; Distinguish a known hidden name from an unknown public spelling.
 		&try @imports.absent(~ctx, %root, ~entry/site, ~key)
-		; A replacement cannot inherit an absent export from the base header.
-		&if icmp ne ptr %replacement, null { &ret @registry.missing(~ctx, %replacement[], ~entry/site, ~key) }
+		; Identify the selected physical provider on export failure.
+		&if icmp ne ptr %binding, null { &ret @registry.missing(~ctx, %binding[], ~entry/site, ~key) }
 		&ret @diagnostics.error(~ctx/diagnostics, ~entry/site, &s"missing_import_export", &s"selection is not a public export", &s"select an exposed name from the provider or its includes")
 	}
 	; A source index records only its own explicit spellings.
@@ -234,7 +189,7 @@ define private i1 @imports.namespace_miss(&ref %Context ~ctx, &ref %Qualified ~u
 	~message: %Buffer = zeroinitializer
 	&defer @buffer.destroy(~message)
 	~index: i64 = 0
-	; Only a failed lookup needs to enumerate the replacement paths.
+	; Only a failed lookup needs to enumerate the binding paths.
 	&while icmp ult i64 ~index, ~ctx/imports/files/entries/len {
 		%file = ~ctx/imports/files/entries/data[~index]/file
 		~row: ptr(%Registration) = ~ctx/imports/first
@@ -242,8 +197,8 @@ define private i1 @imports.namespace_miss(&ref %Context ~ctx, &ref %Qualified ~u
 		&while icmp ne ptr ~row, null {
 			%current = ~row
 			~row = ~row[]/next
-			; Quoted and base imports have no replacement identity.
-			&if icmp ne ptr %current[]/replacement, %file { &continue }
+			; Quoted imports have no binding identity.
+			&if icmp ne ptr %current[]/binding, %file { &continue }
 			; A sibling may use the same local namespace.
 			&if icmp ne i32 %current[]/site/file, ~use/site/file { &continue }
 			; Another namespace in the same file is independent.
@@ -258,11 +213,11 @@ define private i1 @imports.namespace_miss(&ref %Context ~ctx, &ref %Qualified ~u
 		}
 		~index = add i64 ~index, 1
 	}
-	; Keep the original error for namespaces composed entirely of base or quoted imports.
+	; Keep the original error for namespaces composed entirely of quoted imports.
 	&if icmp eq i64 ~message/len, 0 {
 		&ret @imports.error(~ctx/diagnostics, ~use/site, %first, &s"missing_import_export", &s"unknown exported name", &s"namespace imported here", &s"check the exposed name or import another catalogue into this namespace")
 	}
-	&ret @imports.error(~ctx/diagnostics, ~use/site, %first, &s"missing_import_export", @buffer.view(~message), &s"namespace imported here", &s"each registered file replaces its entire header, select a name exported by this namespace")
+	&ret @imports.error(~ctx/diagnostics, ~use/site, %first, &s"missing_import_export", @buffer.view(~message), &s"namespace imported here", &s"select a name exported by the registered files in this namespace")
 }
 
 ; Retain all compatible contributors in local order without activating symbols.
@@ -512,20 +467,17 @@ define internal i1 @imports.resolve(&ref %Context ~ctx) {
 	~row: ptr(%Registration) = ~ctx/imports/first
 	; Resolve all requested providers, including namespaces with no selected names.
 	&while icmp ne ptr ~row, null {
-		~bytes: %Str = zeroinitializer
-		; Every angle request validates the override, including registered keys.
-		&if ~row[]/shipped {
-			&try @imports.directory(~ctx, ~row[]/site)
-			; Preserve the requesting site on a failed inventory lookup.
-			&try @imports.header(~ctx, ~row[]/site, ~row[]/name, ~row[]/replacement, ~bytes)
+		; Resolve every angle key before opening its physical source.
+		&if ~row[]/angle {
+			&try @imports.header(~ctx, ~row[]/site, ~row[]/name, ~row[]/binding)
 		}
 		%before = ~ctx/diagnostics/len
-		~row[]/provider = @catalogues.discover(~ctx, ~row[], ~bytes)
-		; Preserve the physical diagnostic and identify a failed replacement.
+		~row[]/provider = @catalogues.discover(~ctx, ~row[])
+		; Preserve the physical diagnostic and identify a failed binding.
 		&if icmp eq ptr ~row[]/provider, null {
-			; Base and quoted providers already describe their own errors.
-			&if icmp eq ptr ~row[]/replacement, null { &ret false }
-			&ret @registry.failure(~ctx, ~row[]/replacement[], %before)
+			; Quoted providers already describe their own errors.
+			&if icmp eq ptr ~row[]/binding, null { &ret false }
+			&ret @registry.failure(~ctx, ~row[]/binding[], %before)
 		}
 		~row = ~row[]/next
 	}
@@ -563,7 +515,7 @@ define internal i1 @imports.resolve(&ref %Context ~ctx) {
 		; Empty braces contribute only the already discovered reachability edge.
 		&while icmp ne ptr ~entry, null {
 			; Retain each authored entry even when earlier spellings agree.
-			&try @imports.select(~ctx, ~row[]/provider[]/root, ~row[]/provider, ~row[]/replacement, ~entry[])
+			&try @imports.select(~ctx, ~row[]/provider[]/root, ~row[]/provider, ~row[]/binding, ~entry[])
 			~entry = ~entry[]/next
 		}
 		~row = ~row[]/next

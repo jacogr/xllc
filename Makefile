@@ -48,9 +48,9 @@ build/xllc: Makefile bootstrap/xllc.py $(ROOT_PREREQUISITE) build/version.txt bu
 	@$(RM) build/settings build/fixpoint/record.json build/reproduction/record.json
 	python3 bootstrap/xllc.py build "$$XLLC_ROOT" -I "$$BINDINGS_DIR" -o build/stage-1/xllc.bc
 	$(CLANG) $(LDFLAGS) build/stage-1/xllc.bc -o build/stage-1/xllc
-	env -u XLLC_BINDINGS_DIR build/stage-1/xllc build "$$XLLC_ROOT" -I "$$BINDINGS_DIR" -o build/stage-2/xllc.bc --depfile build/xllc.d --dep-target build/xllc$(NATIVE_STATS)
+	build/stage-1/xllc build "$$XLLC_ROOT" -I "$$BINDINGS_DIR" -o build/stage-2/xllc.bc --depfile build/xllc.d --dep-target build/xllc$(NATIVE_STATS)
 	$(CLANG) $(LDFLAGS) build/stage-2/xllc.bc -o build/stage-2/xllc
-	env -u XLLC_BINDINGS_DIR build/stage-2/xllc build "$$XLLC_ROOT" -I "$$BINDINGS_DIR" -o build/xllc.bc$(NATIVE_STATS)
+	build/stage-2/xllc build "$$XLLC_ROOT" -I "$$BINDINGS_DIR" -o build/xllc.bc$(NATIVE_STATS)
 	# Publish a complete executable first and mark the generation current last.
 	set -e; \
 	settings=; binary=$$(mktemp build/xllc.XXXXXX); \
@@ -96,7 +96,7 @@ build: build/xllc
 verify:
 	cmp build/stage-2/xllc.bc build/xllc.bc
 
-# The linked compiler carries its own host bindings.
+# Install only the compiler. Applications supply their own bindings.
 install: build/xllc
 	install -d "$(DESTDIR)$(PREFIX)/bin"
 	install -m 755 build/xllc "$(DESTDIR)$(PREFIX)/bin/xllc"

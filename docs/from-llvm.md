@@ -89,7 +89,7 @@ The examples in the table are fragments. For complete loops and aggregate access
 
 ## Calling C
 
-Use `xllc inspect --bindings` to see which headers the active compiler provides. Run `xllc inspect --bindings stdio.h --source` to see the actual declarations. Select just the names your file uses. An import supplies declarations. The host linker supplies the implementation.
+From the checkout, run `xllc inspect --bindings -I bindings` to list registered headers and `xllc inspect --bindings stdio.h -I bindings --source` to read the declarations. Pass the same `-I bindings` when compiling. Select just the names your file uses. The host linker supplies the implementation.
 
 ```llvm
 &import <stdio.h> { @printf }

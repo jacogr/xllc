@@ -19,12 +19,11 @@ from runner_support import bootstrap, build, inspect_json, llvm, report, run_exa
 def native_imports():
 	"""Check file-local imports and pass-one discovery outside the repository cwd."""
 	driver = (build / "xllc").resolve()
-	# The fixture executable separately probes the legacy disk provider.
-	headers = Path("bindings").resolve()
+	# The fixture registers the same project directory before module preparation.
+	headers = binding_args()[1]
 	clang = shlex.split(os.environ.get("CLANG") or str(llvm / "clang"))
 	link = clang + shlex.split(os.environ.get("LDFLAGS", ""))
 	env = dict(os.environ)
-	env.pop("XLLC_BINDINGS_DIR", None)
 	with tempfile.TemporaryDirectory(dir=build, prefix="imports ") as folder:
 		work = Path(folder).resolve()
 		sub = work / "child"
@@ -49,7 +48,7 @@ def native_imports():
 
 		def inspect_file(status, environment=None):
 			"""Run from a directory that contains neither the user nor shipped provider."""
-			# Explicit environment probes exercise legacy fallback without registrations.
+			# The unregistered probes exercise quoted imports and unknown keys.
 			flags = binding_args() if environment is None else ()
 			return report(subprocess.run([driver, "inspect", root, *flags, "--json"], cwd=work,
 				env=env if environment is None else environment,
@@ -71,15 +70,12 @@ def native_imports():
 		if b"prefix ptr @strlen" not in result.stdout or ordinary.encode() not in result.stdout:
 			# Header references change while quoted and dotted native spellings survive.
 			sys.exit(f"native_imports: unexpected expansion {result}")
-		for environment in (dict(env, XLLC_BINDINGS_DIR=""), dict(env, XLLC_BINDINGS_DIR="relative")):
-			# Empty and cwd-relative overrides both need a located correction.
-			error = inspect_file(1, environment)["diagnostics"][0]
-			if error["code"] != "missing_bindings_directory" or "XLLC_BINDINGS_DIR" not in error["help"]:
-				# The remedy must identify the development configuration.
-				sys.exit(f"native_imports: provider configuration {error}")
+		# A missing registration must identify the requesting child, even for an installed key.
+		error = inspect_file(1, env)["diagnostics"][0]
+		if error["code"] != "unknown_header" or error["location"]["path"] != str(child):
+			sys.exit(f"native_imports: missing provider {error}")
 		child.write_text(ordinary + '&import "user api.xlls" as local\n@p = constant ptr local::@free\n')
 		inspect_file(0, env)
-		inspect_file(0, dict(env, XLLC_BINDINGS_DIR="relative"))
 		sources, expected = cases("native_imports", Path("tests/fixtures/imports"))
 		for case, source in sources.items():
 			code, token = expected[case]

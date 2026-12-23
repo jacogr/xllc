@@ -20,7 +20,7 @@ make build/version.txt build/bindings.xlls
 python3 bootstrap/xllc.py build src/xllc.xlls -I bindings -o build/bootstrap-example.bc
 ```
 
-Repeat `-I PATH` or `-IPATH` on Python `build` to [register a file or directory](bootstrap.md#controlled-imports). The bootstrap still uses checkout headers for unregistered keys. Run `make test TEST=bootstrap_bindings` to check registration, conflicts and depfiles without building a native driver.
+Repeat `-I PATH` or `-IPATH` on Python `build` to [register a file or directory](bootstrap.md#controlled-imports). Both stages reject unregistered keys. Run `make test TEST=bootstrap_bindings` to check registration, conflicts and depfiles without building a native driver.
 
 Expand one root and its included sources into a single module and assemble it with `llvm-as`. Success produces verified bitcode. Return a nonzero status on detected translation, tool or I/O failure and preserve the assembler's error output. Stage 1 exposes no text output mode, validation command, inspection API, test discovery, optimizer or linker. Make owns the native build.
 
@@ -37,7 +37,7 @@ The [native driver](driver.md) builds verified bitcode, LLVM text, assembly, obj
 | `xllc check input.xlls` | Expand and verify through LLVM, silent on success, no persistent output |
 | `xllc expand input.xlls` | Write readable LLVM IR to stdout without requiring LLVM tools. Support `-o build/output.ll` |
 | `xllc expand input.xlls --function @name` | Lower one definition to stdout or `-o FILE` |
-| `xllc inspect --bindings [HEADER] [-I PATH] [--stats] [--json]` | List the active provider and header metadata without loading a module |
+| `xllc inspect --bindings [HEADER] [-I PATH] [--stats] [--json]` | List registered keys, paths, ecosystems and marker ranges without loading a module |
 | `xllc inspect --bindings HEADER [-I PATH] [--stats] --source` | Write the exact selected header bytes to stdout |
 | `xllc inspect input.xlls` | List constants, enums, types, fields, source globals, functions and external declarations from the declaration scan |
 | `xllc check input.xlls --json` | Emit a machine-readable diagnostic report and retain the normal exit status |
@@ -50,7 +50,7 @@ Use `xllc --help` for options and `xllc --version` for the installed version. Hu
 
 `expand` preserves ordinary LLVM text and lowers extensions into a single module before publishing output. It does not invoke LLVM. Translation failures leave existing output untouched. Use [check](#native-verification) to verify the result. For source rules, see [native instruction compatibility](language.md#native-llvm-compatibility), [storage paths](language.md#types-fields-and-indexing) and [control-flow boundaries](language.md#native-branches-and-lexical-regions).
 
-Use `build/xllc expand src/xllc.xlls --function @cli.expand -o build/cli-expand.ll` to examine a single definition. The root and all interfaces must pass the first pass. The command uses the same authored name lookup as `inspect --symbol`, then lowers only the selected body. Errors in unrelated bodies can therefore stay local. An ambiguous name, a missing symbol or a declaration without a body fails before publication. The two option pairs may appear in either order.
+Use `build/xllc expand src/xllc.xlls -I bindings --function @cli.expand -o build/cli-expand.ll` to examine a single definition. The root and all interfaces must pass the first pass. The command uses the same authored name lookup as `inspect --symbol`, then lowers only the selected body. Errors in unrelated bodies can therefore stay local. An ambiguous name, a missing symbol or a declaration without a body fails before publication. The two option pairs may appear in either order.
 
 Run `build/xllc expand tests/native/materialized_operands.xlls --function @dispatch` to trace `&operand` evaluation. Each index calls `@advance` once. The first argument loads the indexed value, the second takes its address, and the final counter load observes both calls.
 
@@ -60,9 +60,9 @@ Keep extended instructions on separate logical lines. Nested operands materializ
 
 Plain `inspect` collects interfaces in source order, including private helpers. It reports structural and signature errors but can succeed with an invalid expression in a balanced body. Use [symbol inspection](#symbol-inspection) to analyze one definition, [references](#function-type-and-literal-references) or [usage](#cross-file-usage-and-import-suggestions) to examine uses across bodies, and `check` to validate the module.
 
-On native or Python `build`, use [`--depfile PATH`](inputs.md#reports-and-make) to publish GNU Make dependencies alongside the bitcode. For example, run `build/xllc build src/xllc.xlls -o build/main.bc --depfile build/main.d`.
+On native or Python `build`, use [`--depfile PATH`](inputs.md#reports-and-make) to publish GNU Make dependencies alongside the bitcode. For example, run `build/xllc build src/xllc.xlls -I bindings -o build/main.bc --depfile build/main.d`.
 
-When a Make recipe tracks a separate stamp, use native `build/xllc build src/xllc.xlls -o build/main.bc --depfile build/main.d --dep-target 'build/main stamp'`. The compiler escapes the stamp name in the first rule. The recipe is responsible for updating the stamp after success.
+When a Make recipe tracks a separate stamp, use native `build/xllc build src/xllc.xlls -I bindings -o build/main.bc --depfile build/main.d --dep-target 'build/main stamp'`. The compiler escapes the stamp name in the first rule. The recipe is responsible for updating the stamp after success.
 
 Use [`--report PATH`](driver.md#version-2-command-reports) on any native source command to write a separate JSON file with input fingerprints, diagnostics, statistics, committed functions and tool attempts. Slice the expanded IR as bytes with each function’s `output_range` pair (start inclusive, end exclusive). Use `location.range` for the name in the original source. The command still writes its usual output, including independent `--json` documents on inspect and check.
 
@@ -122,7 +122,7 @@ Each diagnostic has a stable [code](#diagnostic-codes), a human-readable `messag
 
 ### Cross-file usage and import suggestions
 
-Run `xllc inspect src/xllc.xlls --usage --json` on a whole module. Omit `--json` for text. This mode runs the compiler’s second pass, discards generated sections and invokes no assembler or linker. A malformed body can therefore fail usage inspection while ordinary inspection still lists its interface.
+Run `xllc inspect src/xllc.xlls -I bindings --usage --json` on a whole module. Omit `--json` for text. This mode runs the compiler’s second pass, discards generated sections and invokes no assembler or linker. A malformed body can therefore fail usage inspection while ordinary inspection still lists its interface.
 
 On success the additional `usage` array groups observations by requesting `source`, authored `candidate`, optional enum member, provenance `kind` and import binding. Each group retains the earliest half-open byte `range` in the requester. The target’s `name`, `target_source` and `target_range` identify its original declaration or member. When present, `declaration` indexes `declarations` and `member` indexes that declaration’s members. A namespace provider can share another occurrence’s LLVM definition and have no separate declaration row. Its candidate ID still identifies the selected contract within this compilation.
 
@@ -140,9 +140,9 @@ The audit skips uncertain edits, including private names, ambiguous native perce
 
 ### Symbol inspection
 
-For a managed record, `build/xllc inspect src/xllc.xlls --symbol %Buffer` prints `&struct %Buffer` followed by its fields in declaration order. With `--json`, read `symbol.fields` under the existing `"kind": "type"`. Native LLVM layouts retain their written headers in text output.
+For a managed record, `build/xllc inspect src/xllc.xlls -I bindings --symbol %Buffer` prints `&struct %Buffer` followed by its fields in declaration order. With `--json`, read `symbol.fields` under the existing `"kind": "type"`. Native LLVM layouts retain their written headers in text output.
 
-Use `xllc inspect src/xllc.xlls --symbol @cli.usage` for one signature or `--symbol %Buffer` for a layout. Choose one of `--symbol NAME`, `--refs NAME` and `--usage`. Put `--json` last. The entire source graph must load and resolve its interfaces. A selected function definition runs through ordinary expansion in temporary storage. Invalid bindings in that body fail inspection. Broken sibling and callee bodies do not, provided their interfaces are valid. External declarations and non-functions remain interface-only. Selection never activates an unused external.
+Use `xllc inspect src/xllc.xlls -I bindings --symbol @cli.usage` for one signature or `--symbol %Buffer` for a layout. Choose one of `--symbol NAME`, `--refs NAME` and `--usage`. Put `--json` last. The entire source graph must load and resolve its interfaces. A selected function definition runs through ordinary expansion in temporary storage. Invalid bindings in that body fail inspection. Broken sibling and callee bodies do not, provided their interfaces are valid. External declarations and non-functions remain interface-only. Selection never activates an unused external.
 
 Run `build/xllc inspect tests/native/callable_types.xlls --symbol %Visit --json` to follow a [function pointer](language.md#function-types). The alias's `target.element` has `kind` equal to `function`. Its `return`, `parameters` and `variadic` fields use the declaration schema. Follow `parameters[0].type.element` to reach the inner function. Each fixed parameter has a source `range`, `mode` and `type`. A distinct lowered operand appears as `abi`. The ellipsis has no parameter row. Function types have no declaration name, linkage or body. Named references stop at their written occurrence. Inspect the named alias to follow its target.
 
@@ -176,7 +176,7 @@ Native recognition looks for a named global or SSA operand followed by an argume
 
 #### Cleanup in selected definitions
 
-Run `xllc inspect src/module/edits.xlls --symbol @edits.incoming` to see one deferred call referenced by two static exits. The failed `&try` and the final return each replay action #1. Only one path runs per invocation.
+Run `xllc inspect src/module/edits.xlls -I bindings --symbol @edits.incoming` to see one deferred call referenced by two static exits. The failed `&try` and the final return each replay action #1. Only one path runs per invocation.
 
 The JSON `cleanup.actions` array assigns one-based IDs in registration order. Each action includes its source `range`, lexical `scope_range`, `kind` and resolved `target`. A trait target also gives its method `slot`. A `defer` uses the signature already shown in `calls`. Its `filter` is `always`, `success` or `failure`. Owners and provisional parameters omit this field. An `owner` has the generated `live_flag` tested at cleanup. A `provisional` parameter keeps its identity for transfers and adds no local destruction step.
 
@@ -188,13 +188,13 @@ Transitions refer to one `action`. A reservation (`reserve_own` or `reserve_take
 
 ### Function, type and literal references
 
-Run `xllc inspect src/xllc.xlls --refs @cli.usage` to see each use of a function, including repeated calls, recursion and uses in its own file. Choose either `--refs NAME` or `--usage`. Add `--json` last for machine output. Both modes resolve bodies without invoking LLVM or a linker.
+Run `xllc inspect src/xllc.xlls -I bindings --refs @cli.usage` to see each use of a function, including repeated calls, recursion and uses in its own file. Choose either `--refs NAME` or `--usage`. Add `--json` last for machine output. Both modes resolve bodies without invoking LLVM or a linker.
 
 For a [shared opaque type](modules.md#shared-opaque-types), `--refs %FILE` groups explicit sites from all providers under one identity. A qualified query such as `--refs io::%FILE` points to the namespace’s declaration and returns the same sites. The declaration inventory keeps each occurrence. Use `--usage` for the provider visible at each cross-file use and for import suggestions. A provider’s own signature creates no dependency on another copy of the type.
 
-Run `xllc inspect src/xllc.xlls --refs %Buffer` for explicitly written type names in signatures, fields, nested pointers, generic arguments and local annotations. A root namespace such as `--refs api::%Buffer` selects the same authored type and preserves each use’s full written spelling. An alias query follows the written alias identity. Querying the underlying type includes its spelling in the alias declaration. Inferred types, generated lowering and ambiguous native percent tokens are excluded. Resolved provider signatures are included even when an external prototype remains inactive. Those sites can lack an enclosing inventory row. Each type site has kind `reference` and contributes no callers.
+Run `xllc inspect src/xllc.xlls -I bindings --refs %Buffer` for explicitly written type names in signatures, fields, nested pointers, generic arguments and local annotations. A root namespace such as `--refs api::%Buffer` selects the same authored type and preserves each use’s full written spelling. An alias query follows the written alias identity. Querying the underlying type includes its spelling in the alias declaration. Inferred types, generated lowering and ambiguous native percent tokens are excluded. Resolved provider signatures are included even when an external prototype remains inactive. Those sites can lack an enclosing inventory row. Each type site has kind `reference` and contributes no callers.
 
-Use `xllc inspect src/xllc.xlls --refs '&Status.Success'` for a standalone dotted constant or `xllc inspect src/xllc.xlls --refs '&Token::Word'` for one enum member. Quote the entire operand so the shell passes the ampersand literally. A dotted key cannot select an enum member. For a namespace registered in the root, use a spelling such as `'ns::&Code::Ready'`. The result includes references through other spellings of that symbol. Import registrations and declarations do not count as sites.
+Use `xllc inspect src/xllc.xlls -I bindings --refs '&Status.Success'` for a standalone dotted constant or `xllc inspect src/xllc.xlls -I bindings --refs '&Token::Word'` for one enum member. Quote the entire operand so the shell passes the ampersand literally. A dotted key cannot select an enum member. For a namespace registered in the root, use a spelling such as `'ns::&Code::Ready'`. The result includes references through other spellings of that symbol. Import registrations and declarations do not count as sites.
 
 Use a unique authored function name anywhere in the active graph, including private helpers. A selective alias registered in the root takes precedence over an ordinary spelling. A root namespace also works, for example `--refs api::@open`. Distinct authored prototypes can be ambiguous even when they share one LLVM symbol. An unused function succeeds with zero sites.
 
@@ -328,7 +328,7 @@ Use one Makefile, the Python standard library, a matched LLVM toolchain and a na
 | `make verify` | Compare existing stage-2 and final bitcode byte for byte. Missing or different files fail without rebuilding |
 | `make test` | Run shared fixtures through the final compiler by default. Use `TEST=buffer` for a subset or `COMPILER=bootstrap/xllc.py` to run shared builds through Python |
 | `make build/bindings.xlls` | Generate the host header table, compacted sources and active omission list |
-| `make install` | Stage only `$(DESTDIR)$(PREFIX)/bin/xllc` with its embedded host bindings |
+| `make install` | Stage only `$(DESTDIR)$(PREFIX)/bin/xllc`. |
 | `make package` | Create the [native archive and checksum](distribution.md) with the executable, manifest, README and both licenses |
 | `make bench` | Verify the shipping compiler and [measure repeated workloads](bench.md) |
 | `make clean` | Remove generated artifacts under `build/` |
@@ -339,9 +339,9 @@ Make tracks active inputs outside `src/` as well as the compiler sources. Unrela
 
 Make passes `-I "$BINDINGS_DIR"` to Python and both native translations. The default is `bindings`. To select another tree, run `make build BINDINGS_DIR="vendor/compiler headers"`. Use the same setting with `make test` and `make bench`. Changing the path invalidates the settings record even if all files are older than the compiler. The native depfile tracks directories and candidate files under the selected root.
 
-Both native translations clear `XLLC_BINDINGS_DIR`, the runtime override. Make continues to generate the embedded inventory from the maintained headers. The existing base still supplies unregistered keys. Run `make verify` to compare the two native translations without rebuilding.
+Only explicit registrations supply headers. Run `make verify` to compare the two native translations without rebuilding.
 
-Python-specific tests, including the generic pilots and raw assembler forwarding, always use the bootstrap. Native CLI tests use the final `build/xllc`. Run `make test TEST=native_development` to exercise clean builds, recovery, graph parity and compiler selection. The recovery test copies the selected tree to a temporary directory with spaces, adds a header absent from the fallback and runs a clean build and fixpoint. It checks each required provider against the native depfile before exercising removal and recovery. To verify the compiler source directly after a build, run `build/xllc check src/xllc.xlls -I bindings` or substitute the selected tree.
+Python-specific tests, including the generic pilots and raw assembler forwarding, always use the bootstrap. Native CLI tests use the final `build/xllc`. Run `make test TEST=native_development` to exercise clean builds, recovery, graph parity and compiler selection. The recovery test copies the selected tree to a temporary directory with spaces, adds a header unique to the test and runs a clean build and fixpoint. It checks each required provider against the native depfile before exercising removal and recovery. To verify the compiler source directly after a build, run `build/xllc check src/xllc.xlls -I bindings` or substitute the selected tree.
 
 Run `make -q` to check freshness without writing files. A missing intermediate, graph or settings record, changed settings or stale inputs trigger all three translations and links. Make invalidates settings before rebuilding and replaces the final executable only after linking succeeds. Settings are published last. After a failure, retry with `make`. Use `make verify` for comparison alone, including after a suspected mismatch.
 
@@ -353,35 +353,29 @@ Use `-I PATH` or `-IPATH` with native module `inspect`, `expand`, `check` and `b
 
 A directory contributes regular `*.xlls` files in full relative path byte order. Discovery skips hidden entries, unmarked helpers, sockets, FIFOs and nested directory symlinks. An explicit directory symlink and symlinks to regular files are followed. Explicit files require a marker even if discovered earlier as helpers. The native walker uses directory entry types. It needs readable parent directories for explicit paths and symlink targets and diagnoses an unknown entry type before opening a possible stream.
 
-The registered file replaces that entire key, including when a requested export is missing. Other keys use the usual disk or embedded provider. Quoted imports remain relative to their requester. Build depfiles track explicit files, every visited directory and every candidate, including helpers that could gain a marker. Only fully loaded providers have source IDs and content hashes in reports. Supply the implementation separately when linking. The [installed consumer guide](bindings.md#registering-application-headers) shows how to link an archive and track registration changes with Make. Standalone `inspect --bindings` sees the base provider and registrations from explicit files and trees. Use module inspection for registrations from active includes.
+Each key has one provider. Missing exports fail against that file. Quoted imports remain relative to their requester. Build depfiles track explicit files, every visited directory and every candidate, including helpers that could gain a marker. Only fully loaded providers have source IDs and content hashes in reports. Supply the implementation separately when linking. The [installed consumer guide](bindings.md#registering-application-headers) shows how to link an archive and track registration changes with Make. Standalone `inspect --bindings` sees registrations from explicit files and trees. Use module inspection for registrations from active includes.
 
-To check module selection with a known file, run `build/xllc inspect src/xllc.xlls -I bindings/stdio.xlls --symbol @cli.run --json`. Run `make test TEST=native_binding_files` for precedence, lazy loading and dependency tracking.
+To check module selection with a known file, run `build/xllc inspect src/xllc.xlls -I bindings --symbol @cli.run --json`. Run `make test TEST=native_binding_files` for precedence, lazy loading and dependency tracking.
 
 Use a header key such as `stdio.h` or `sys/wait.h` without angle brackets. The command needs neither an input module nor LLVM. It does not parse declarations. Use these commands from the checkout.
 
 ```sh
-build/xllc inspect --bindings
-build/xllc inspect --bindings sys/wait.h --json
-build/xllc inspect --bindings stdio.h --source
-build/xllc inspect --bindings -I bindings/stdio.xlls --json
+build/xllc inspect --bindings --json
 build/xllc inspect --bindings -I bindings --stats --json
 build/xllc inspect --bindings stdio.h -Ibindings/stdio.xlls --source
-XLLC_BINDINGS_DIR="$PWD/bindings" build/xllc inspect --bindings --json
 ```
 
-Text starts with the base provider (`embedded` or `disk`), then one tab-separated row per effective key in byte order. JSON adds `provider` and a `bindings` array to the usual `success` and `diagnostics` fields. The text columns follow the JSON field order of `key`, `bytes`, `origin`, `ecosystem`, `registration` and `shadows_base`. Selection keeps the same format with a single entry.
+With no registrations the command prints zero text bytes or `{"success":true,"diagnostics":[],"bindings":[]}`. Repeat `-I` for files or directories. Results are ordered by key in byte order. Filtering by one registered key keeps the same format. Distinct files claiming one key fail before output. With the [web interface example](bindings.md#logical-binding-keys), run `build/xllc inspect --bindings web/dom -I interface.xlls --json` and expect ecosystem `web`.
 
-Repeat `-I PATH` or `-IPATH` to register C or web bindings. With the [web interface example](bindings.md#logical-binding-keys), run `build/xllc inspect --bindings web/dom -I interface.xlls --json`. Expect `ecosystem` to be `web` and `key` to be `web/dom`. Use the same key with `--source` to retrieve its bytes. Run `make test TEST=native_web_bindings` for both compilers. A registered key appears once with `registration` set to `cli`, the file’s canonical path and its original byte length. Only replacements have `shadows_base` set to true. Unchanged headers use `base` for `registration`. Listing uses registration metadata without reading explicit provider bodies. Distinct files claiming one key fail before output.
+Each JSON row has `key`, `origin` (canonical path), `ecosystem` and `range` (half-open marker byte offsets). Text uses five tab-separated columns in that order, with separate start and end offsets. Readers of older listings should drop the provider heading and the fields `provider`, `bytes`, `registration` and `shadows_base`.
 
-An unset override uses compacted sources with origins such as `builtin/stdio.xlls`. An absolute [disk override](bindings.md#installation-and-lookup) lists its own valid `.xlls` files, including nested and additional headers. Origins are canonical paths. The walk skips directory symlinks. Selecting a key validates all explicit registrations. For a registered C-shaped key, disk metadata checks the directory entry types along the requested path. If the filesystem omits these types, inventory and registered metadata queries can fail. Select a base key directly or use `--source` with either kind of key to skip the directory checks.
-
-For a diagnostic range in `builtin/stdio.xlls`, run `--source` with that compiler and the same environment. Apply the half-open byte range to stdout before decoding. The command preserves all bytes, including any final newline. Disk bytes can include comments and guards omitted from the embedded source. For a registered header, repeat the same `-I` options. Use `--source` with one key and omit `--json`. The inventory form accepts `--stats` and excludes module queries and `--report`. Counters on stderr distinguish candidate paths, registrations and loaded providers. Listing explicit registrations reports zero loads. Selecting one registered source reports one load.
+Use `--source` with one key and omit `--json`. Apply diagnostic offsets to the exact stdout bytes before decoding. Repeat the same registration flags as the module command. The inventory form accepts `--stats` and excludes module queries and `--report`. Counters on stderr distinguish candidate paths, registrations and loads. Listing scans prefixes without loading providers. Retrieving one source loads that file alone.
 
 ### Generated binding inventory
 
 All three generations include `build/bindings.xlls`. Run `make build/version.txt build/bindings.xlls` before using a separately built compiler to inspect the compiler root. The [generator](../tools/generate_bindings.py) reads the [maintained headers](../bindings) in declared key order. Begin each maintained header with one unconditional `&binding c <name.h>` after the license. The generator retains this line in the compacted source. It selects host guards before trimming comments, blank lines and horizontal margins. Quoted bytes and spacing between tokens are preserved.
 
-Review the selected source under `build/bindings/` and the active omissions by header in `build/bindings.skips`. Edit the maintained headers. Make regenerates missing or changed output, retires removed headers and preserves unchanged file timestamps. The compiler embeds the generated table and bytes. Native angle imports read these bytes on demand. A [disk override](bindings.md#installation-and-lookup) replaces the entire inventory. In inspection output, `builtin/stdlib.xlls` identifies the compacted source inside that compiler. Use the matching build’s `build/bindings/stdlib.xlls` for byte offsets.
+Review the selected source under `build/bindings/` and the active omissions by header in `build/bindings.skips`. Edit the maintained headers. Make regenerates missing or changed output, retires removed headers and preserves unchanged file timestamps. The generated table remains a build input and cannot supply unregistered keys.
 
 Run `make test TEST=binding_inventory` to check both host selections, quoting, addition, rename, edits, removal and unchanged timestamps. Run `make test TEST=native_header_inventory` to compare each compiled key and payload against the generated files in both stages.
 
@@ -405,7 +399,7 @@ The summary reports the host, root count and number of usage groups in the full 
 
 ### Native fixpoint
 
-Run `make test TEST=native_fixpoint LLVM_BIN=/path/to/llvm/bin` to check the ordinary build. The test compares existing stage-2 and final bitcode before running stage 1 (A), stage 2 (B) and the final compiler (C). All three must emit identical compiler text using the same explicit `BINDINGS_DIR` as the build. Each compiler inspects its registrations and module imports. Every required key must resolve to its registered file, and all generations must report the same ordered sources and header paths. A missing registration fails the check even if the embedded fallback produces identical text.
+Run `make test TEST=native_fixpoint LLVM_BIN=/path/to/llvm/bin` to check the ordinary build. The test compares existing stage-2 and final bitcode before running stage 1 (A), stage 2 (B) and the final compiler (C). All three must emit identical compiler text using the same explicit `BINDINGS_DIR` as the build. Each compiler inspects its registrations and module imports. Every required key must resolve to its registered file, and all generations must report the same ordered sources and header paths. A missing registration fails the check.
 
 Each generation builds and executes control, include and storage examples. Each must reject invalid source and invalid LLVM IR at the expected locations without replacing earlier output. The fixture filenames distinguish `stage-1`, `stage-2` and `final` even though the executables share a basename.
 
