@@ -234,6 +234,9 @@ def probe(clang, *, types=None, header_name="string.h", names=None):
 		# Darwin supplies macros where glibc exposes addressable byte-order functions.
 		dispatch = set(re.findall(r"^#define (\w+)\(", pre.stdout, re.M))
 		visible.update(dispatch.intersection(ABI["BYTE_ORDER"]))
+	if header_name == "dlfcn.h":
+		# Special lookup handles are macros, not addressable functions.
+		visible.update(macros.keys() & {"RTLD_DEFAULT", "RTLD_NEXT"})
 	if header_name == "sys/mman.h" and "MAP_FAILED" in macros:
 		# The failure sentinel is a pointer macro on both systems.
 		visible.add("MAP_FAILED")
@@ -797,6 +800,7 @@ def audit(clang, path, *, suggest=False, header="string.h", sample=None):
 		"wchar.h": "ISO C11 7.29 wide functions",
 		"mach/mach_time.h": "Darwin uptime tick sampling",
 		"netdb.h": "POSIX address and name conversion",
+		"dlfcn.h": "POSIX dynamic loading",
 		"sys/mman.h": "POSIX memory mapping and page operations",
 		"semaphore.h": "POSIX semaphore operations",
 		"pthread.h": "POSIX thread lifecycle and synchronization",

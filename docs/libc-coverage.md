@@ -584,6 +584,29 @@ Named shared memory remains separate. Darwin declares a variadic
 `shm_open` and glibc takes a fixed mode argument. Its matching
 `shm_unlink` operation is deferred with it.
 
+## B14 dynamic loading
+
+`python3 tools/bindings-audit.py --header dlfcn.h --suggest` compares the
+four loader functions. C prototype checks preserve the difference between
+names, handles, symbol addresses and error text. XLLC models a live handle
+as `ptr(%DlHandle)` and the loader-owned message as `ptr(&const i8)`.
+The special pointer macros `RTLD_NEXT` and `RTLD_DEFAULT` remain omitted.
+
+| Flag | Darwin arm64 | glibc arm64 and x86-64 |
+|---|---:|---:|
+| RTLD_LAZY | 1 | 1 |
+| RTLD_NOW | 2 | 2 |
+| RTLD_LOCAL | 4 | 0 |
+| RTLD_GLOBAL | 8 | 256 |
+| RTLD_NOLOAD | 16 | 4 |
+| RTLD_NODELETE | 128 | 4096 |
+
+`make test TEST=native_c_bindings` verifies the six constants and builds
+a temporary shared library. The consumer opens it by absolute path, checks
+the lookup error, reads the exported integer and closes the handle before
+comparing the saved value. The executable links with `-ldl` on Linux.
+Darwin uses libSystem.
+
 ## B0 pilot for string.h
 
 See the [suggestion plan](binding-suggestions.md) for proposed declaration generation and independent ABI checks.

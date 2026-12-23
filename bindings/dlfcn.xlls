@@ -1,0 +1,35 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&binding c <dlfcn.h>
+
+; Only the dynamic loader interprets the handle.
+%DlHandle = type opaque
+
+; Choose a binding mode and a visibility policy.
+&const RTLD_LAZY = 1
+&const RTLD_NOW = 2
+&cfg(os = "darwin") {
+	&const RTLD_LOCAL = 4
+	&const RTLD_GLOBAL = 8
+	&const RTLD_NOLOAD = 16
+	&const RTLD_NODELETE = 128
+}
+&cfg(os = "linux") {
+	&const RTLD_LOCAL = 0
+	&const RTLD_GLOBAL = 256
+	&const RTLD_NOLOAD = 4
+	&const RTLD_NODELETE = 4096
+}
+
+; Each successful open returns a reference that the caller must close.
+declare ptr(%DlHandle) @dlopen(ptr(&const i8), i32)
+; Look up a NUL-terminated symbol name. Check dlerror to distinguish a null value.
+declare ptr @dlsym(ptr(%DlHandle), ptr(&const i8))
+; Consume the thread's pending error. The loader owns the returned message.
+declare ptr(&const i8) @dlerror()
+; Release one reference after the last use of its symbol addresses.
+declare i32 @dlclose(ptr(%DlHandle))
+
+; @skip RTLD_DEFAULT — the special lookup handle is a platform-specific pointer macro.
+; @skip RTLD_NEXT — this pointer macro selects a search scope without acquiring a reference.

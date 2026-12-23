@@ -1046,6 +1046,16 @@ def check_binding_annotations(abi, functions):
 		arg = item["parameters"][slot - 1] if slot else None
 		if (arg and arg["mode"] != "ordinary") or (arg["type"] if arg else item["return"])["spelling"] != spelling:
 			sys.exit(f"native_c_bindings: changed resolver pointer for {name} slot {slot}")
+	handle = "ptr(%DlHandle)"
+	text = "ptr(&const i8)"
+	for name, result, args in (("dlopen", handle, [text, "i32"]), ("dlsym", "ptr", [handle, text]),
+			("dlerror", text, []), ("dlclose", "i32", [handle])):
+		# LLVM erases the difference between names, handles and symbol addresses.
+		item = functions[name]
+		params = item["parameters"]
+		if (item["return"]["spelling"] != result or [p["type"]["spelling"] for p in params] != args or
+				any(p["mode"] != "ordinary" for p in params)):
+			sys.exit(f"native_c_bindings: changed loader contract for {name}")
 	for name in abi["REQUIRED"]["sys/mman.h"]:
 		# Only page locking takes a const address.
 		address = functions[name]["parameters"][0]
@@ -1274,6 +1284,7 @@ def native_c_bindings():
 			missing = set(names) - reviewed[key].keys()
 			if missing:
 				sys.exit(f"native_c_bindings: {host} missing {key} {sorted(missing)}")
+		omissions.update(("dlfcn.h", name) for name in ("RTLD_DEFAULT", "RTLD_NEXT"))
 		omissions.add(("sys/mman.h", "MAP_FAILED"))
 		for name in ("shm_open", "shm_unlink"):
 			# Keep named shared memory separate from descriptor-backed mappings.
@@ -1357,6 +1368,9 @@ def native_c_bindings():
 				if item["kind"] == "function":
 					source = Path(doc["sources"][item["source"]])
 					actual[selected(source.read_bytes(), item)] = source
+			# Loader handles expose no caller-owned storage.
+			if not any(item["name"] == "%DlHandle" and item.get("rhs") == "opaque" for item in doc["declarations"]):
+				sys.exit("native_c_bindings: expected opaque loader handle")
 			# Attribute storage is private and varies between glibc architectures.
 			if not any(item["name"] == "%PthreadAttr" and item.get("rhs") == "opaque" for item in doc["declarations"]):
 				sys.exit("native_c_bindings: expected opaque thread attributes")
@@ -1488,14 +1502,19 @@ def native_c_bindings():
 				# The runtime probe must exercise both scalar calling conventions.
 				if abi["linker_name"](name) not in refs:
 					sys.exit(f"native_c_bindings: missing math reference {name}")
-			# Darwin supplies both through libSystem. Keep Linux libraries after both inputs.
-			libraries = ["-lm", "-pthread"] if host == "linux" else []
+			# Export a known integer only from the temporary library, never the executable.
+			library = work / ("fixture.dylib" if host == "darwin" else "fixture.so")
+			mode = "-dynamiclib" if host == "darwin" else "-shared"
+			subprocess.run([*link, *binding_sdk_flags(), "-fPIC", mode, "-x", "c", "-", "-o", library],
+				input=b"int xllc_fixture_value = 42;\n", check=True, timeout=30)
+			# Darwin supplies these through libSystem. Keep Linux libraries after both inputs.
+			libraries = ["-lm", "-pthread", "-ldl"] if host == "linux" else []
 			subprocess.run([*link, obj, work / "all.bc", *libraries, "-o", app], check=True, timeout=30)
 			# A private directory and deterministic child umask allow an exclusive create and reopen.
 			path = work / "descriptor input"
 			# Keep the exclusive semaphore name within Darwin's length limit.
 			name = "/xllc-" + os.urandom(10).hex()
-			result = subprocess.run([app, path, work, name], capture_output=True, timeout=10, umask=0o077)
+			result = subprocess.run([app, path, work, name, library.resolve()], capture_output=True, timeout=10, umask=0o077)
 			if result.returncode or result.stdout != b"42\n" or result.stderr:
 				# A correct exit alone cannot demonstrate that the variadic conversion worked.
 				sys.exit(f"native_c_bindings: host calls failed: {result}")

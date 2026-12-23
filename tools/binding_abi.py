@@ -52,6 +52,7 @@ def fcntl_omissions(host):
 
 # C11 promotes the narrow limits to int. Preserve distinct LP64 types at equal widths.
 INTEGER_CONSTANTS = {
+	"dlfcn.h": {("int", 32): "RTLD_LAZY RTLD_NOW RTLD_LOCAL RTLD_GLOBAL RTLD_NOLOAD RTLD_NODELETE".split()},
 	"sys/mman.h": {("int", 32): """PROT_NONE PROT_READ PROT_WRITE PROT_EXEC MAP_SHARED MAP_PRIVATE
 		MAP_FIXED MAP_ANONYMOUS MS_ASYNC MS_INVALIDATE MS_SYNC MADV_NORMAL MADV_RANDOM MADV_SEQUENTIAL
 		MADV_WILLNEED MADV_DONTNEED POSIX_MADV_NORMAL POSIX_MADV_RANDOM POSIX_MADV_SEQUENTIAL
@@ -154,6 +155,7 @@ SYNC_DEFERRED = """pthread_mutex_init pthread_mutex_destroy pthread_mutex_lock p
 # Protect the shipped subset independently of the files under review. Other
 # reviewed names can be added without changing the runner or its tests.
 REQUIRED = {
+	"dlfcn.h": ["dlopen", "dlsym", "dlerror", "dlclose"],
 	"sys/mman.h": "mmap munmap mprotect msync mlock munlock madvise posix_madvise".split(),
 	"semaphore.h": "sem_open sem_close sem_unlink sem_post sem_wait sem_trywait".split(),
 	"pthread.h": RWLOCK + """pthread_create pthread_join pthread_detach pthread_equal pthread_self
@@ -188,6 +190,7 @@ REQUIRED = {
 }
 # ISO C11 7.24 excludes optional Annex K. Streams cover a sample of 7.21.
 PILOTS = {
+	"dlfcn.h": REQUIRED["dlfcn.h"],
 	"sys/mman.h": REQUIRED["sys/mman.h"] + ["shm_open", "shm_unlink"],
 	"mach/mach_time.h": """mach_absolute_time mach_timebase_info mach_wait_until mach_approximate_time
 		mach_continuous_time mach_continuous_approximate_time""".split(),
@@ -247,6 +250,13 @@ def probe_header(header):
 def address_probe(header, names=None):
 	"""Take each public address so macros cannot substitute a call or hide a redirect."""
 	source = probe_header(header)
+	if header == "dlfcn.h":
+		# Distinguish borrowed names, loader handles, error text and symbol addresses.
+		source += """_Static_assert(_Generic(&dlopen, void *(*)(const char *, int): 1, default: 0), "dlopen");
+_Static_assert(_Generic(&dlsym, void *(*)(void *, const char *): 1, default: 0), "dlsym");
+_Static_assert(_Generic(&dlerror, char *(*)(void): 1, default: 0), "dlerror");
+_Static_assert(_Generic(&dlclose, int (*)(void *): 1, default: 0), "dlclose");
+"""
 	if header == "sys/mman.h":
 		# Check the failure pointer and contracts hidden by opaque LLVM pointers.
 		source += """#include <stddef.h>
