@@ -29,6 +29,7 @@ The [maintained disk bindings](../bindings) cover the compiler's libc and POSIX 
 | [dirent.h](../bindings/dirent.xlls) | opendir, fdopendir, dirfd, readdir, rewinddir, telldir, seekdir, closedir |
 | [fcntl.h](../bindings/fcntl.xlls) | open, fcntl, access modes and descriptor flags |
 | [sys/stat.h](../bindings/sys/stat.xlls) | futimens, utimensat |
+| [spawn.h](../bindings/spawn.xlls) | posix_spawn, posix_spawnp, %SpawnAttr and %SpawnFileActions initialization and destruction, addclose, adddup2 |
 | [signal.h](../bindings/signal.xlls) | raise, kill, signal and selected signal numbers |
 | [sys/wait.h](../bindings/sys/wait.xlls) | wait, waitpid, WNOHANG, WUNTRACED, WCONTINUED |
 | [sys/time.h](../bindings/sys/time.xlls) | gettimeofday, getitimer, setitimer, utimes and interval timer identifiers |
@@ -166,6 +167,19 @@ Otherwise pass a writable `i32` slot and read it only after a positive result.
 With `&WNOHANG`, zero means no requested status is available yet. A stopped
 or continued child still needs a terminal wait. The [process library](../src/lib/process.xlls)
 decodes terminal statuses and retries interrupted waits.
+
+Use `@posix_spawn` with an executable path or `@posix_spawnp` to search
+PATH for a bare name. Supply a writable `i32` child ID and null-terminated
+argument and environment vectors. Pass null for default file actions or
+attributes. For custom file actions, initialize `%SpawnFileActions` with
+`@posix_spawn_file_actions_init` before appending close or dup2 operations.
+Initialize `%SpawnAttr` with `@posix_spawnattr_init`. Keep both objects in
+place, leave their storage to libc and call the matching destroy function
+once for each successful initialization.
+
+Spawn calls return an error number directly. Only a zero result supplies a
+child ID. Collect that child with `@waitpid` even if releasing the spawn
+objects fails. See the [process fixture](../tests/native/process.xlls).
 
 Use `@raise` for the calling thread or `@kill` with a positive process ID
 for a specific process. Pass a `void (i32)` handler to `@signal`. Its return

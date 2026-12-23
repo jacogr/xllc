@@ -2,9 +2,10 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "../../src/lib/process.xlls"
-&import <errno.h> { &ENOENT, &ECHILD }
+&import <errno.h> { &ENOENT, &ECHILD, &EINTR }
 &import <fcntl.h> { @fcntl }
 &import <signal.h> { @raise, @signal, &SIGTERM, &SIGUSR1 }
+&import <spawn.h> { %SpawnAttr, %SpawnFileActions, @posix_spawn, @posix_spawnattr_init, @posix_spawnattr_destroy, @posix_spawn_file_actions_init, @posix_spawn_file_actions_destroy }
 &import <stdio.h> { %FILE, @fclose, @tmpfile, @fileno, @fseek }
 &import <string.h> { @strcmp }
 &import <sys/wait.h> { @waitpid, &WNOHANG }
@@ -47,6 +48,8 @@ define private i32 @test.copy(ptr %argument) {
 
 ; These tool outcomes use no compiler diagnostics or command interpreter.
 define private i32 @test.child(ptr(ptr) %argv) {
+	; Return a zero wait status only after reaching the requested child mode.
+	&if icmp eq i32 &(@strcmp(%argv[1], &"spawn")), 0 { &ret 0 }
 	; The success path also tests argv boundaries.
 	&if icmp eq i32 &(@strcmp(%argv[1], &"copy")), 0 {
 		&ret @test.copy(%argv[2])
@@ -261,10 +264,50 @@ define private i1 @test.swap(ptr(%FILE) %in, ptr(%FILE) %out) {
 	&ret icmp eq i32 &(@dup2(@fileno(%in), 1)), 1
 }
 
+; Launch this fixture with initialized opaque objects and an empty environment.
+define private i1 @test.spawn(ptr %program) {
+	~attr: %SpawnAttr
+	~actions: %SpawnFileActions
+	~pid: i32
+	~args: [3 x ptr] = zeroinitializer
+	~args[0] = %program
+	~args[1] = &"spawn"
+	~env: [1 x ptr] = zeroinitializer
+	; Only initialized objects can be destroyed.
+	&try icmp eq i32 &(@posix_spawnattr_init(&addr(~attr))), 0
+	; Release the first object on partial initialization.
+	&if icmp ne i32 &(@posix_spawn_file_actions_init(&addr(~actions))), 0 {
+		@posix_spawnattr_destroy(&addr(~attr))
+		&ret false
+	}
+	%error = @posix_spawn(&addr(~pid), %program, &addr(~actions), &addr(~attr), &addr(~args[0]), &addr(~env[0]))
+	%first = @posix_spawn_file_actions_destroy(&addr(~actions))
+	%second = @posix_spawnattr_destroy(&addr(~attr))
+	; A launch error leaves the child ID unspecified.
+	&try icmp eq i32 %error, 0
+	~status: i32
+	; Reap the child even when either destructor failed.
+	&while true {
+		%got = @waitpid(~pid, &addr(~status), 0)
+		; Only a successful wait provides a status.
+		&if icmp eq i32 %got, ~pid { &break }
+		; Retry an interrupted blocking wait for this specific child.
+		&if icmp ne i32 &(@system.errno()), &EINTR { &ret false }
+	}
+	; Check both releases before accepting the exit status.
+	&try icmp eq i32 %first, 0
+	; Attributes have their own lifetime.
+	&try icmp eq i32 %second, 0
+	; A normal zero exit has an all-zero status on both platforms.
+	&ret icmp eq i32 ~status, 0
+}
+
 ; Close both streams and release the result buffer regardless of test outcome.
 define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	; Children execute the same binary with an explicit mode.
 	&if icmp sgt i32 %argc, 1 { &ret @test.child(%argv) }
+	; Exercise spawn before the descriptor redirection cases.
+	&if !@test.spawn(%argv[0]) { &ret 11 }
 	%in = @tmpfile()
 	; No stream is owned if the first allocation fails.
 	&if icmp eq ptr %in, null { &ret 1 }
