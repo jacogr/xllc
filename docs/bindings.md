@@ -96,7 +96,13 @@ path in `%path`, import `@open`, `&O_RDONLY` and `&O_CLOEXEC` from `<fcntl.h>`.
 ```
 
 Check for a negative result before using the descriptor. Close each successful
-open with `@close`. When using `&O_CREAT`, also pass a promoted `i32` mode.
+open with `@close`. When using `&O_CREAT`, pass the mode as a third `i32`
+operand even on Darwin arm64, where C promotes the narrower `mode_t`.
+Combine `&S_IRUSR` and `&S_IWUSR` for owner read and write permission.
+The process umask can remove requested permissions. Use `&O_EXCL` with
+`&O_CREAT` to fail if the path already exists. The [consumer](../tests/native/c_bindings.xlls)
+uses this combination before reopening the file without a mode argument.
+
 `&F_GETFL` and `&F_SETFL` operate on file status flags. Use `&F_GETFD` and
 `&F_SETFD` for descriptor flags such as `&FD_CLOEXEC`.
 

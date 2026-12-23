@@ -7,8 +7,8 @@
 &import <strings.h> { @bcopy }
 &import <math.h> { @hypot, @sinf }
 &import <stdlib.h> { @aligned_alloc, @free, @atoi, @strtol, @strtod }
-&import <fcntl.h> { @open, &O_RDONLY, &O_CLOEXEC }
-&import <unistd.h> { @read, @dup, @close, @lseek }
+&import <fcntl.h> { @open, &O_RDONLY, &O_WRONLY, &O_CREAT, &O_EXCL, &O_CLOEXEC, &S_IRUSR, &S_IWUSR }
+&import <unistd.h> { @read, @write, @dup, @close, @lseek }
 &import <stdio.h> { @fileno, &SEEK_SET, @sscanf, @printf, @snprintf, @tmpfile, @fputc, @rewind, @fgetc, @fputs, @fgets, @fclose }
 &import <float.h> { &FLT_TRUE_MIN, &DBL_TRUE_MIN }
 &import <limits.h> { &LLONG_MAX, &ULLONG_MAX }
@@ -16,8 +16,22 @@
 
 ; Exercise protected results and both host-selected aliases through one consumer.
 define i32 @main(i32 %argc, ptr(ptr) %argv) {
-	; The runner supplies a private path for the two-argument open call.
+	; The runner supplies a fresh path inside its private directory.
 	&if icmp ne i32 %argc, 2 { &ret 27 }
+	; Create exclusively and pass the mode after the two fixed arguments.
+	%create = or i32 &O_CREAT, &O_EXCL
+	%access = or i32 &O_WRONLY, &O_CLOEXEC
+	%options = or i32 %create, %access
+	%mode = or i32 &S_IRUSR, &S_IWUSR
+	%output = call i32 (ptr, i32, ...) @open(ptr %argv[1], i32 %options, i32 %mode)
+	; Never write through a failed open.
+	&if icmp slt i32 %output, 0 { &ret 32 }
+	~byte: i8 = '#'
+	%written = @write(%output, &addr(~byte), 1)
+	%finished = @close(%output)
+	; Release the writer before checking the transfer and reopening for input.
+	&if icmp ne i64 %written, 1 { &ret 33 }
+	&if icmp ne i32 %finished, 0 { &ret 34 }
 	%flags = or i32 &O_RDONLY, &O_CLOEXEC
 	%file = call i32 (ptr, i32, ...) @open(ptr %argv[1], i32 %flags)
 	; A failed open leaves no descriptor to release.

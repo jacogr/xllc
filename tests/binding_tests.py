@@ -487,6 +487,40 @@ def check_float_constants(clang, groups, bitcode):
 				sys.exit(f"native_c_bindings: {name} expected {ctype} from {expected.get(name)}, got {actual.get(name)}")
 
 
+def check_open_calls(abi, clang, bitcode):
+	"""Check the promoted creation mode and the mode-free reopen against Clang."""
+	probe = """#ifdef __linux__
+#define _POSIX_C_SOURCE 200809L
+#endif
+#include <fcntl.h>
+int create(const char *p) {
+	return open(p, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, (mode_t)(S_IRUSR | S_IWUSR));
+}
+int reopen(const char *p) {
+	return open(p, O_RDONLY | O_CLOEXEC);
+}
+"""
+	flags = [*binding_sdk_flags(), "-S", "-emit-llvm", "-o", "-"]
+	native = subprocess.check_output([*clang, *flags, "-std=c11", "-O0", "-fno-builtin", "-x", "c", "-"],
+		input=probe, text=True, timeout=30)
+	# Fold the consumer's flag expressions without changing the executable under test.
+	imported = subprocess.check_output([*clang, *flags, "-O1", bitcode], text=True, timeout=30)
+
+	def arguments(ir):
+		"""Retain the integer widths and values after the path in each variadic open call."""
+		calls = []
+		for symbol, args in re.findall(r"call i32 \(ptr, i32, \.\.\.\) (@\S+?)\(ptr [^,\n]+, ([^)]+)\)", ir):
+			# Darwin may spell the same external name with an explicit assembler prefix.
+			if abi["linker_name"](symbol) == abi["linker_name"]("@open"):
+				calls.append(args.replace("noundef ", ""))
+		return calls
+
+	expected, actual = arguments(native), arguments(imported)
+	if len(expected) != 2 or actual != expected:
+		# Missing calls must fail even when both sets of operands are empty.
+		sys.exit(f"native_c_bindings: expected open arguments {expected}, got {actual}")
+
+
 def check_binding_abi(abi, clang, reviewed, expanded):
 	"""Check physical symbols and lowered prototypes against the native C headers."""
 	flags = [*binding_sdk_flags(), "-std=c11", "-O0", "-fno-builtin", "-S", "-emit-llvm", "-x", "c", "-", "-o", "-"]
@@ -779,6 +813,7 @@ def native_c_bindings():
 			if bitcode.read_bytes() != (work / "builtin.bc").read_bytes():
 				# Compare the active aliases, layouts and constants before linking.
 				sys.exit("native_c_bindings: embedded and disk consumer bitcode differs")
+			check_open_calls(abi, clang, bitcode)
 			# Inspect the consumer separately so the address inventory cannot mask folded calls.
 			obj = work / "probe.o"
 			subprocess.run([*clang, *binding_sdk_flags(), "-c", bitcode, "-o", obj], check=True, timeout=30)
@@ -790,10 +825,9 @@ def native_c_bindings():
 			# Darwin supplies math through libSystem. Linux needs libm after both inputs.
 			libraries = ["-lm"] if host == "linux" else []
 			subprocess.run([*link, obj, work / "all.bc", *libraries, "-o", app], check=True, timeout=30)
-			# Keep the named descriptor input inside this run's private directory.
+			# A private directory and deterministic child umask allow an exclusive create and reopen.
 			path = work / "descriptor input"
-			path.write_bytes(b"#")
-			result = subprocess.run([app, path], capture_output=True, timeout=10)
+			result = subprocess.run([app, path], capture_output=True, timeout=10, umask=0o077)
 			if result.returncode or result.stdout != b"42\n" or result.stderr:
 				# A correct exit alone cannot demonstrate that the variadic conversion worked.
 				sys.exit(f"native_c_bindings: host calls failed: {result}")
