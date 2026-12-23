@@ -26,7 +26,9 @@ from module_tests import (
 )
 from rejection_tests import case_diagnostics, case_sources, cases as rejection_cases, check_rejections, rejections
 from runner_support import bootstrap, build, compiler, fingerprint, inspect_json, llvm, report, run_example, selected, source_build, unique
-from runner_tests import runner_context
+from runner import Config, Run
+from runner.process import Failure, run_group
+from runner_tests import runner_context, runner_process
 from reproduction import compiler_root, native_fixpoint, native_reproduction
 from symbol_tests import native_inspect_symbol
 
@@ -8179,7 +8181,8 @@ def main():
 	build.mkdir(exist_ok=True)
 	selection = os.environ.get("TEST", "")
 	count = 0
-	for test in (runner_context, benchmark_helpers, plain, assembly_error, scanner, scanner_lists, managed_types, bootstrap_imports, bootstrap_headers, bootstrap_record_order, generic, generic_allocation, generic_aliases,
+	run = Run(Config(Path.cwd()))
+	for test in (runner_context, runner_process, benchmark_helpers, plain, assembly_error, scanner, scanner_lists, managed_types, bootstrap_imports, bootstrap_headers, bootstrap_record_order, generic, generic_allocation, generic_aliases,
 		generic_reserve, bootstrap_fallible, bootstrap_defer, generic_locals, generic_receivers, generic_storage, erased_errors, generic_collections,
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
@@ -8191,9 +8194,24 @@ def main():
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
 			continue
-		test()
+		try:
+			# Existing groups keep their invocation until migrated to job operations.
+			with run_group(run.group(test.__name__, "tests")) as job:
+				if test is runner_process:
+					# The process group exercises the same evidence path as migrated checks.
+					test(job)
+				else:
+					# Legacy groups still own their subprocess calls.
+					test()
+		except Failure as exc:
+			# The CLI owns termination, after the group has retained its evidence.
+			sys.exit(str(exc))
+		if run.config.env.get("KEEP") == "1":
+			# Report the unique directory without changing the PASS line.
+			print(f"artifacts: {job.group.work}")
 		print(f"PASS {test.__name__}")
 		count += 1
+	run.finish()
 	if not count:
 		# A misspelled filter should never give a green build.
 		sys.exit(f"No tests matched {selection!r}")
