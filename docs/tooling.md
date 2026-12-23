@@ -331,6 +331,8 @@ Run `make -q` to check freshness without writing files. A missing intermediate, 
 
 ### Inspect the active bindings
 
+The [registration plan](bindings-plan.md#user-binding-registration) covers the proposed `-I FILE` option and inspection of registered headers.
+
 Use a header key such as `stdio.h` or `sys/wait.h` without angle brackets. The command needs neither an input module nor LLVM. It does not parse declarations. Use these commands from the checkout.
 
 ```sh

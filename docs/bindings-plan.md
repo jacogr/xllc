@@ -132,3 +132,79 @@ The [libc coverage backlog](libc-coverage.md) starts with a C9 audit and stages 
 ## Later module work
 
 [Declaration-only imports](https://github.com/jacogr/xllc/issues/445) concern which interfaces cross a dependency edge. [Selective activation of definitions](https://github.com/jacogr/xllc/issues/446) concerns which bodies and transitive helpers reach LLVM. Neither blocks the rollout. Today even an empty import can bring in definitions. Keep executable helpers out of shipped headers so catalogue lookup can stay lazy without changing that rule.
+
+## User binding registration
+
+[Planned work, UB1–UB5](https://github.com/jacogr/xllc/issues/675). The examples in this section describe the proposed native interface. The [current provider](bindings.md#installation-and-lookup) supports quoted catalogues and a whole-directory override.
+
+### Supply a binding in source
+
+A library author can ship a file named `vendor/acme.xlls` with these contents.
+
+```llvm
+&binding c <funky.h>
+
+declare i32 @funky(i32)
+declare void @funky_reset()
+```
+
+A consumer can register it in the source itself. No compiler flag or Makefile is needed for discovery.
+
+```llvm
+&include "vendor/acme.xlls"
+&import <funky.h> { @funky }
+
+define i32 @main() {
+    %result = @funky(42)
+    ret i32 %result
+}
+```
+
+The marker changes how inclusion works for this file. The include registers the header. It does not splice the body into the module or expose either function. The import selects `@funky` in the requesting file. The unused external declaration stays inactive. An unmarked include still composes ordinary source. Quoted imports remain direct source imports.
+
+### Supply a binding at build time
+
+Omit the include and keep the import unchanged. Each native `-I FILE` or `-IFILE` registers one file relative to the invocation directory or by absolute path. Repeat the flag to supply more files. Directories are invalid. There is no implicit search of the working directory.
+
+```sh
+xllc inspect main.xlls -I vendor/acme.xlls --symbol @main
+xllc expand main.xlls -Ivendor/acme.xlls
+xllc check main.xlls -I vendor/acme.xlls
+xllc build main.xlls -I vendor/acme.xlls -Llib -lfunky -o app
+```
+
+The binding describes an interface. The application still supplies the implementation through [ordinary link inputs](driver.md). The driver consumes the registration flags itself. No header parser, ABI inference or linker flags follow from the marker.
+
+### Identity and selection
+
+1. A registered file starts with exactly one unconditional `&binding c <name.h>` line after comments and blank lines. Use the existing header-key grammar, including nested keys such as `<sys/socket.h>`. The required ecosystem token and key form the identity. Angle imports imply `c`, the only supported ecosystem initially. Diagnose unsupported ecosystems and misplaced or repeated metadata at the source. Never emit the marker into LLVM.
+2. Collect explicit files and marked targets encountered through the root's active ordinary include graph before resolving angle imports. Resolve includes relative to the including file. Respect host guards and existing cycle handling. The registry applies to the whole compilation, including uses earlier in source order. Names still require a local import. Loading a catalogue on demand cannot change registrations retroactively.
+3. Read identity metadata during registration. Defer declaration parsing until import. An explicit file must be readable and marked even when unused. Reject duplicate CLI identities. Repeated include paths to the same canonical source, including one already supplied by CLI, are idempotent. Reject two different providers for one user identity and report both registration sites. Order never decides a winner.
+4. Use the registered file for the entire identity. Otherwise use the existing base provider, either embedded or the complete disk replacement selected by `XLLC_BINDINGS_DIR`. Preserve validation of the override. No merging, extension or retry against the base on error. Keep existing namespace activation, explicit selections, `&export` names and LLVM symbols.
+5. For example, a user `<stdio.h>` declaring only `@printf` makes `@puts` unavailable. A missing-export diagnostic should name the requested key, missing name, selected file and replacement of the base header. An unrelated `<stdlib.h>` still comes from the base.
+
+### Inspection and dependencies
+
+Record all registration files in the input inventory, reports and Make dependencies, including unused files whose identity could change. Reuse canonical file identities and keep requesting sites. Use the selected source's actual bytes for locations and edits. Module inspection should show how a selected declaration resolves through a registered file.
+
+```sh
+xllc inspect --bindings -I vendor/acme.xlls --json
+xllc inspect --bindings funky.h -I vendor/acme.xlls --source
+```
+
+Standalone inventory inspection has no source root. It sees explicit CLI registrations and the base inventory. Show a single sorted entry per effective identity, including user additions. Preserve existing key, byte length and origin fields. Expose ecosystem and registration provenance, distinguish a shadowed base entry and return the selected bytes verbatim with `--source`. Use module inspection for source-level registrations.
+
+### Migration and review
+
+Deliver in order. Each row depends on the preceding row. Keep the three-generation source build working throughout.
+
+| Step | Scope | Evidence |
+|---|---|---|
+| [UB1](https://github.com/jacogr/xllc/issues/676) | Recognize metadata in both stages. Python consumes it without adding user registration flags. | Existing unmarked sources still build. Markers produce no IR. |
+| [UB2](https://github.com/jacogr/xllc/issues/677) | Mark every maintained header recursively, including new libc batches. Generate the inventory from declared identities. | Compare keys, exports, guards and omission records. Review clean bootstrap, disk and embedded fixpoint and native CI before UB3. |
+| [UB3](https://github.com/jacogr/xllc/issues/678) | Register CLI files and share one lookup across commands. | Test new and replaced headers, duplicate origins, lazy parsing and dependency invalidation. |
+| [UB3a](https://github.com/jacogr/xllc/issues/682) | Register marked includes through the same lookup. | Exercise nested, inactive, repeated and forward cases, CLI overlap and ordinary include behavior. |
+| [UB4](https://github.com/jacogr/xllc/issues/679) | Expose the effective inventory and module origins. | Compare exact selected bytes, text and JSON. Update agent guidance. |
+| [UB5](https://github.com/jacogr/xllc/issues/680) | Publish the user guide and run a relocated consumer with both registration methods. | Review explicit linking, missing exports and untouched embedded headers on all three native hosts. |
+
+For the maintained tree only, check that declared identities agree with the paths still used by the bootstrap and disk comparison. Reject duplicate and case-folded collisions. Keep the marker in compacted source. Preserve existing unmarked external disk trees. A file supplied by flag or marked include can have any filename. Keep the installed executable self-contained.
