@@ -43,7 +43,7 @@ NATIVE_STATS = $(if $(filter 1,$(STATS)), --stats)
 build/xllc: Makefile bootstrap/xllc.py $(ROOT_PREREQUISITE) build/version.txt build/bindings.xlls \
 		$(call prerequisite,$(PYTHON_TOOL)) $(call prerequisite,$(ASSEMBLER_TOOL)) $(call prerequisite,$(CLANG_TOOL))
 	@mkdir -p build/stage-1 build/stage-2
-	@$(RM) build/settings build/fixpoint/record.json
+	@$(RM) build/settings build/fixpoint/record.json build/reproduction/record.json
 	python3 bootstrap/xllc.py build "$$XLLC_ROOT" -o build/stage-1/xllc.bc
 	$(CLANG) $(LDFLAGS) build/stage-1/xllc.bc -o build/stage-1/xllc
 	XLLC_BINDINGS_DIR="$$PWD/bindings" build/stage-1/xllc build "$$XLLC_ROOT" -o build/stage-2/xllc.bc --depfile build/xllc.d --dep-target build/xllc$(NATIVE_STATS)
@@ -86,7 +86,7 @@ build/xllc: FORCE
 endif
 endif
 
-.PHONY: FORCE build verify bootstrap bench test clean install package
+.PHONY: FORCE build verify bench test clean install package
 build: build/xllc
 
 # Compare the existing artifacts without rebuilding away a discrepancy.
@@ -132,25 +132,14 @@ build/bindings.xlls:
 	@$(RM) build/settings
 	$(BINDINGS_GENERATOR)
 
-# Independent reproduction also needs both generated assets.
-bootstrap: build/version.txt build/bindings.xlls
-
 FORCE:
-
-# Rebuild both generations together so stale binaries or flags cannot seed a bootstrap.
-bootstrap: Makefile bootstrap/xllc.py $(ROOT_PREREQUISITE)
-	mkdir -p build/bootstrap
-	python3 bootstrap/xllc.py build "$$XLLC_ROOT" -o build/bootstrap/a.bc
-	$(CLANG) $(LDFLAGS) build/bootstrap/a.bc -o build/bootstrap/a
-	XLLC_BINDINGS_DIR="$$PWD/bindings" build/bootstrap/a build "$$XLLC_ROOT" -o build/bootstrap/b.bc
-	$(CLANG) $(LDFLAGS) build/bootstrap/b.bc -o build/bootstrap/b
 
 # Verify the ordinary compiler generations inside each benchmark run.
 bench: build/xllc
 	python3 -B tests/bench.py
 
 # These tests load the compiler source even with a separately selected compiler.
-ifeq ($(findstring $(TEST),native_reproduction native_module native_resolve),$(TEST))
+ifeq ($(findstring $(TEST),native_module native_resolve),$(TEST))
 test: build/version.txt build/bindings.xlls
 endif
 
@@ -160,7 +149,7 @@ test: build/bindings.xlls
 endif
 
 # CLI tests always exercise the local native executable. Shared builds respect COMPILER.
-DRIVER_TESTS := native_fixpoint native_header_inventory native_cli native_c_bindings native_inspect_bindings native_embedded_bindings native_installed_bindings native_package native_catalogue native_imports native_opaque_types native_import_calls native_inspect_imports native_edges native_stats native_machine_report native_standalone native_check native_depfile native_embed native_assets native_named_bytes native_byte_lengths native_driver native_workspace native_optimized native_codegen native_link native_catalogue_link native_catalogue_report native_provider native_forward native_saved_reports native_build native_inspect native_inspect_usage native_inspect_symbol native_inspect_refs native_inspect_type_refs native_inspect_literal_refs native_callable_types native_callback_contracts native_callback_calls native_callback_inference native_callback_paths native_callback_pilot native_inspect_json native_expand native_expand_function native_expand_module native_record_order native_expand_sections native_expand_bindings native_expand_scalar native_expand_operands native_expand_paths native_expand_fields native_expand_calls native_expand_conditionals native_expand_loops native_expand_literals native_generic_abi native_generic_calls native_generic_evidence native_generic_paths native_generic_headers native_aliases native_slots native_erased native_result_producers native_result_propagation native_result_bindings native_nested_propagation native_defer native_conditional_defer native_owned_bindings native_owner_contracts native_owner_moves native_owner_parameters native_owner_slots native_indirect native_receivers native_input_access native_builtin_destroy native_traits native_witness_access native_contexts native_typed_operands native_inferred_bindings native_append_parity native_nested_inference native_local_queries native_local_aliases native_type_substitution native_materialized_operands native_allocation
+DRIVER_TESTS := native_reproduction native_fixpoint native_header_inventory native_cli native_c_bindings native_inspect_bindings native_embedded_bindings native_installed_bindings native_package native_catalogue native_imports native_opaque_types native_import_calls native_inspect_imports native_edges native_stats native_machine_report native_standalone native_check native_depfile native_embed native_assets native_named_bytes native_byte_lengths native_driver native_workspace native_optimized native_codegen native_link native_catalogue_link native_catalogue_report native_provider native_forward native_saved_reports native_build native_inspect native_inspect_usage native_inspect_symbol native_inspect_refs native_inspect_type_refs native_inspect_literal_refs native_callable_types native_callback_contracts native_callback_calls native_callback_inference native_callback_paths native_callback_pilot native_inspect_json native_expand native_expand_function native_expand_module native_record_order native_expand_sections native_expand_bindings native_expand_scalar native_expand_operands native_expand_paths native_expand_fields native_expand_calls native_expand_conditionals native_expand_loops native_expand_literals native_generic_abi native_generic_calls native_generic_evidence native_generic_paths native_generic_headers native_aliases native_slots native_erased native_result_producers native_result_propagation native_result_bindings native_nested_propagation native_defer native_conditional_defer native_owned_bindings native_owner_contracts native_owner_moves native_owner_parameters native_owner_slots native_indirect native_receivers native_input_access native_builtin_destroy native_traits native_witness_access native_contexts native_typed_operands native_inferred_bindings native_append_parity native_nested_inference native_local_queries native_local_aliases native_type_substitution native_materialized_operands native_allocation
 ifeq ($(COMPILER),build/xllc)
 DRIVER_TESTS += generic_allocation generic_aliases generic_reserve generic_storage generic_receivers generic_collections generic_inference plain headers variables storage control literals sizeof calls skip buffer try_condition include include_missing constants constants_errors
 DRIVER_TESTS += native_str native_storage native_process native_assembler native_source native_fmt native_json native_diagnostic native_scanner native_bitrows native_index native_include native_module native_types native_functions native_candidates native_visibility native_managed_visibility native_managed_access native_operand_access native_selective native_mixed native_mixed_headers native_external_views native_physical native_resolve

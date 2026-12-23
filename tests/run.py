@@ -7432,8 +7432,11 @@ def native_development():
 		shutil.copyfile(compiler_root, alternate)
 		trace = root / "python.args"
 		trace.write_text("")
+		# A fresh source tree cannot depend on an existing driver or a selected test compiler.
+		if (root / "build").exists():
+			sys.exit("native_development: expected a clean source tree")
 		# Both native stages must select their provider independently of the caller.
-		make("-j4", "build", "build/stage-1/xllc", "build/stage-2/xllc.bc", "XLLC_BINDINGS_DIR=invalid")
+		make("-j4", "build", "build/stage-1/xllc", "build/stage-2/xllc.bc", "XLLC_BINDINGS_DIR=invalid", "COMPILER=build/absent")
 		expected = ["bootstrap/xllc.py", "build", str(compiler_root), "-o", "build/stage-1/xllc.bc"]
 		if trace.read_text().splitlines() != expected:
 			# Only A may be built through Python.
@@ -7466,13 +7469,29 @@ def native_development():
 				sys.exit(f"native_development: expected one full rebuild for {options}")
 			make("verify")
 
+		def versions(expected):
+			"""Require complete bitcode and a working executable for every generation."""
+			for binary in (intermediate, stage2, driver):
+				# Every compiler must carry the archive version outside the source tree.
+				result = subprocess.run([binary, "--version"], capture_output=True, timeout=15)
+				if (not binary.with_suffix(".bc").stat().st_size or result.returncode or result.stderr
+						or result.stdout != f"xllc 0.0.{expected}\n".encode()):
+					sys.exit(f"native_development: invalid generation {binary}: {result}")
+
 		make("verify")
+		versions(env["XLLC_BUILD_VERSION"])
 		# A mismatch must fail verification without rebuilding the changed stage.
 		stage2.with_suffix(".bc").write_bytes(b"mismatch")
 		failed = subprocess.run([*args, "verify"], cwd=root, env=env, capture_output=True, timeout=15)
 		if not failed.returncode or stage2.with_suffix(".bc").read_bytes() != b"mismatch":
 			# Verification must leave the evidence available for inspection.
 			sys.exit("native_development: verification hid a bitcode mismatch")
+		# Independent assembly must detect a mismatch before executing the fixture suite.
+		failed = subprocess.run([*args, "test", "TEST=native_reproduction", "COMPILER=bootstrap/xllc.py"],
+			cwd=root, env=env, capture_output=True, timeout=120)
+		if (not failed.returncode or b"external.bc and build/stage-2/xllc.bc first differ" not in failed.stderr
+				or stage2.with_suffix(".bc").read_bytes() != b"mismatch"):
+			sys.exit(f"native_development: missed independent assembly mismatch: {failed}")
 		stage2.with_suffix(".bc").unlink()
 		query(1)
 		rebuild("build/stage-2/xllc.bc")
@@ -7674,11 +7693,7 @@ exec $REAL_CLANG "$@"
 		version = root / "build/version.txt"
 		updated = "240229.2359-012abcd"
 		make("build", "XLLC_ROOT=src/alternate root #1.xlls", "XLLC_BUILD_VERSION=" + updated)
-		for binary in (intermediate, stage2, driver):
-			# All three executables must carry the new line even outside the checkout.
-			if subprocess.check_output([binary, "--version"]) != f"xllc 0.0.{updated}\n".encode():
-				# Identify which generation missed the asset update.
-				sys.exit(f"native_development: stale version in {binary}")
+		versions(updated)
 		for invalid in ("230229.1200-012abcd", "240229.2400-012abcd", "bad"):
 			# Refuse invalid metadata without replacing the last good asset.
 			result = subprocess.run([*args, "build/version.txt", "XLLC_BUILD_VERSION=" + invalid],
@@ -7686,29 +7701,6 @@ exec $REAL_CLANG "$@"
 			if not result.returncode or version.read_text() != updated + "\n":
 				# Failed validation must leave the previous version intact.
 				sys.exit(f"native_development: invalid override published: {invalid}")
-
-
-def native_bootstrap():
-	"""Run the Make bootstrap with only source inputs and no prior build directory."""
-	with tempfile.TemporaryDirectory(dir=build, prefix="bootstrap ") as directory:
-		root = Path(directory).resolve()
-		args, env = source_build(root)
-		args.extend(["bootstrap", "COMPILER=build/absent", "XLLC_BUILD_VERSION=" + env["XLLC_BUILD_VERSION"]])
-		subprocess.run(args, cwd=root, env=env, check=True, timeout=120)
-		if (root / "python.args").read_text().splitlines() != [
-				"bootstrap/xllc.py", "build", str(compiler_root), "-o", "build/bootstrap/a.bc"]:
-			# B must use A's native build command without a second Python translation.
-			sys.exit("native_bootstrap: expected one Python translation for A")
-		for name in ("a", "b"):
-			# Both stages must leave linkable bitcode and a working executable.
-			driver = root / "build/bootstrap" / name
-			if not driver.with_suffix(".bc").stat().st_size:
-				# A successful link must not mask an empty intermediate artifact.
-				sys.exit(f"native_bootstrap: missing bitcode for {name}")
-			result = subprocess.run([driver, "--version"], cwd=root, capture_output=True, timeout=15)
-			if result.returncode or result.stderr or result.stdout != b"xllc 0.0.261219.1114-2e5445d\n":
-				# Exercise the linked compiler without running the separate fixpoint comparison.
-				sys.exit(f"native_bootstrap: invalid compiler {name}: {result}")
 
 
 def benchmark_helpers():
@@ -8193,7 +8185,7 @@ def main():
 			native_fmt, native_json, native_diagnostic, native_scanner, native_bitrows, native_index, native_edges, native_include, native_module,
 			native_types, native_functions, native_candidates, native_visibility, native_managed_visibility, native_managed_access, native_operand_access, native_selective, native_mixed, native_mixed_headers, native_external_views, native_physical, native_resolve, native_inspect, native_inspect_usage, native_inspect_symbol, native_inspect_refs, native_inspect_type_refs, native_inspect_literal_refs, native_callable_types, native_callback_contracts, native_callback_calls, native_callback_inference, native_callback_paths, native_callback_pilot, native_inspect_json, native_expand,
 			native_expand_function, native_expand_module, native_record_order, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_defer, native_conditional_defer, native_owned_bindings, native_owner_contracts, native_owner_moves, native_owner_parameters, native_owner_slots, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_witness_access, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
-			binding_inventory, native_header_inventory, native_development, native_bootstrap, native_fixpoint, native_reproduction):
+			binding_inventory, native_header_inventory, native_development, native_fixpoint, native_reproduction):
 		# Skip unrelated cases so targeted runs need only their own tools.
 		if selection not in test.__name__:
 			continue
