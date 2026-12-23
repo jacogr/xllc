@@ -385,8 +385,8 @@ def render_type(node, reasons, *, parameter=False, pointee=False):
 		# Only a result can use literal void. A void pointee contributes no element.
 		source, lowered = ("" if pointee else "void"), "void"
 	elif (kind == "BuiltinType" and node["spelling"] in ("float", "double")
-			and not (parameter or pointee or "review" in node)):
-		# Only scalar results are reviewed. The emitted C declaration must agree.
+			and not (pointee or "review" in node)):
+		# Only ordinary scalar slots are reviewed. The emitted C declaration must agree.
 		source = lowered = node["spelling"]
 	elif kind == "BuiltinType" and "signed" in node and node.get("bits"):
 		# Signedness remains in the evidence even though LLVM integers are signless.
@@ -573,10 +573,10 @@ def abi_declaration(ir, symbol):
 		args.pop()
 	parts = [match[1].split()[::-1]] + [arg.split() for arg in args]
 	attributes = []
-	for index, part in enumerate(parts):
+	for part in parts:
 		# Fail closed on any argument fact outside the reviewed subset.
-		if part and index == 0 and part[0] in ("float", "double"):
-			# Permit only ordinary floating results without integer ABI extensions.
+		if part and part[0] in ("float", "double"):
+			# Permit only ordinary floating slots without integer ABI extensions.
 			if set(part[1:]) - {"noundef"}:
 				# An unfamiliar attribute still needs independent evidence.
 				return None
@@ -769,7 +769,7 @@ def audit(clang, path, *, suggest=False, header="string.h", sample=None):
 			missing.append(name)
 	inventory = runpy.run_path(str(ROOT / "tools/bindings.py"))["inventory"]
 	scope = sample[0] if sample is not None else {"ctype.h": "ISO C11 7.4 functions", "wctype.h": "ISO C11 7.30 functions",
-		"inttypes.h": "ISO C11 7.8.2 narrow integer conversions",
+		"inttypes.h": "ISO C11 7.8.2 narrow integer conversions", "math.h": "ISO C11 7.12 scalar sample",
 		"stdio.h": "ISO C11 7.21 stream sample", "stdlib.h": "ISO C11 7.22 allocation, conversion and comparator samples",
 		"string.h": "ISO C11 7.24 functions", "strings.h": "Shared strings.h and legacy functions"}[header]
 	report = dict(header=header, scope=scope, host=host, bound=bound,

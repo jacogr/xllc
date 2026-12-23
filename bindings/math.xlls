@@ -1,0 +1,73 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Take the square root in double precision.
+declare double @sqrt(double)
+
+; Take the square root in single precision.
+declare float @sqrtf(float)
+
+; Take the absolute value in double precision.
+declare double @fabs(double)
+
+; Take the absolute value in single precision.
+declare float @fabsf(float)
+
+; Round toward negative infinity in double precision.
+declare double @floor(double)
+
+; Round toward negative infinity in single precision.
+declare float @floorf(float)
+
+; Round toward positive infinity in double precision.
+declare double @ceil(double)
+
+; Round toward positive infinity in single precision.
+declare float @ceilf(float)
+
+; Compute the sine of an angle in radians in double precision.
+declare double @sin(double)
+
+; Compute the sine of an angle in radians in single precision.
+declare float @sinf(float)
+
+; Compute the cosine of an angle in radians in double precision.
+declare double @cos(double)
+
+; Compute the cosine of an angle in radians in single precision.
+declare float @cosf(float)
+
+; Raise e to the given power in double precision.
+declare double @exp(double)
+
+; Raise e to the given power in single precision.
+declare float @expf(float)
+
+; Compute the natural logarithm in double precision.
+declare double @log(double)
+
+; Compute the natural logarithm in single precision.
+declare float @logf(float)
+
+; Raise the first argument to the power given by the second in double precision.
+declare double @pow(double, double)
+
+; Raise the first argument to the power given by the second in single precision.
+declare float @powf(float, float)
+
+; Compute the length of a two-dimensional vector in double precision.
+declare double @hypot(double, double)
+
+; Compute the length of a two-dimensional vector in single precision.
+declare float @hypotf(float, float)
+
+; @skip sqrtl — long double argument and result ABIs differ by target (#589).
+; @skip fabsl — long double argument and result ABIs differ by target (#589).
+; @skip floorl — long double argument and result ABIs differ by target (#589).
+; @skip ceill — long double argument and result ABIs differ by target (#589).
+; @skip sinl — long double argument and result ABIs differ by target (#589).
+; @skip cosl — long double argument and result ABIs differ by target (#589).
+; @skip expl — long double argument and result ABIs differ by target (#589).
+; @skip logl — long double argument and result ABIs differ by target (#589).
+; @skip powl — long double argument and result ABIs differ by target (#589).
+; @skip hypotl — long double argument and result ABIs differ by target (#589).

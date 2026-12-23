@@ -564,6 +564,8 @@ def native_c_bindings():
 		reviewed = {key: {} for key in abi["PILOTS"]}
 		omissions = {("errno.h", "errno")} | {("sys/wait.h", name)
 			for name in ("WIFEXITED", "WEXITSTATUS", "WIFSIGNALED", "WTERMSIG")}
+		# Long double arguments and results require target selection beyond OS guards.
+		omissions.update(("math.h", name + "l") for name in abi["MATH"])
 		# Unbounded output and va_list forwarding are deliberate coverage gaps.
 		omissions.update(("stdio.h", name) for name in
 			("sprintf", "vprintf", "vfprintf", "vsnprintf", "vsprintf", "vscanf", "vfscanf", "vsscanf"))
@@ -697,8 +699,17 @@ def native_c_bindings():
 			if bitcode.read_bytes() != (work / "builtin.bc").read_bytes():
 				# Compare the active aliases, layouts and constants before linking.
 				sys.exit("native_c_bindings: embedded and disk consumer bitcode differs")
-			# Link every physical reference, including the ones the runtime probe does not call.
-			subprocess.run([*link, bitcode, work / "all.bc", "-o", app], check=True, timeout=30)
+			# Inspect the consumer separately so the address inventory cannot mask folded calls.
+			obj = work / "probe.o"
+			subprocess.run([*clang, "-c", bitcode, "-o", obj], check=True, timeout=30)
+			refs = subprocess.check_output(["nm", "-u", obj], text=True, timeout=15).split()
+			for name in ("@hypot", "@sinf"):
+				# The runtime probe must exercise both scalar calling conventions.
+				if abi["linker_name"](name) not in refs:
+					sys.exit(f"native_c_bindings: missing math reference {name}")
+			# Darwin supplies math through libSystem. Linux needs libm after both inputs.
+			libraries = ["-lm"] if host == "linux" else []
+			subprocess.run([*link, obj, work / "all.bc", *libraries, "-o", app], check=True, timeout=30)
 			result = subprocess.run([app], capture_output=True, timeout=10)
 			if result.returncode or result.stdout != b"42\n" or result.stderr:
 				# A correct exit alone cannot demonstrate that the variadic conversion worked.

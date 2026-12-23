@@ -30,9 +30,13 @@ END_POINTERS = {
 # Keep the original S6 stream sample independent of formatted I/O.
 STREAMS = "fopen fread fwrite ferror fclose tmpfile fseek fflush fgetc fputc feof clearerr ftell rewind fgets fputs".split()
 
+# C11 scalar functions pair a double entry point with its float suffix.
+MATH = "sqrt fabs floor ceil sin cos exp log pow hypot".split()
+
 # Protect the shipped subset independently of the files under review. Other
 # reviewed names can be added without changing the runner or its tests.
 REQUIRED = {
+	"math.h": [name + suffix for name in MATH for suffix in ("", "f")],
 	"stdlib.h": ["aligned_alloc", "atof", "atoi", "atol", "atoll"] + END_POINTERS["stdlib.h"],
 	"inttypes.h": END_POINTERS["inttypes.h"],
 	"ctype.h": CHARACTERS,
@@ -44,6 +48,7 @@ REQUIRED = {
 }
 # ISO C11 7.24 excludes optional Annex K. Streams cover a sample of 7.21.
 PILOTS = {
+	"math.h": REQUIRED["math.h"],
 	"inttypes.h": REQUIRED["inttypes.h"],
 	"ctype.h": CHARACTERS,
 	"wctype.h": WIDE_CHARACTERS,
@@ -71,7 +76,7 @@ def addresses(ir):
 
 
 def signatures(ir, *, extended=False):
-	"""Check simple C prototypes, including scalar floating results in extended mode."""
+	"""Check simple C prototypes, including fixed floating slots in extended mode."""
 	result = {}
 	source = ir.encode()
 	for span in BOOTSTRAP["spans"](source, 0, len(source)):
@@ -88,7 +93,9 @@ def signatures(ir, *, extended=False):
 			continue
 		# Require at least one fixed parameter before an optional final C ellipsis.
 		fixed = match[3].removesuffix(", ...") if extended else match[3]
-		if (extended and not match[3]) or re.fullmatch(r"(?:ptr|i32|i64)(?:, (?:ptr|i32|i64))*", fixed):
+		# Floating slots are fixed arguments. No variadic promotions are inferred.
+		slot = r"(?:ptr|i32|i64|float|double)" if extended else r"(?:ptr|i32|i64)"
+		if (extended and not match[3]) or re.fullmatch(rf"{slot}(?:, {slot})*", fixed):
 			# Preserve argument order and arity independently of the physical name.
 			result[match[2]] = f"{match[1]}({match[3]})"
 	return result

@@ -118,8 +118,8 @@ class TypeRecovery(unittest.TestCase):
 		self.assertIn("opaque callback", reasons)
 		self.assertIn("opaque record", reasons)
 
-	def test_floating_results(self):
-		"""Check scalar floating results independently of same-width integer returns."""
+	def test_floating_slots(self):
+		"""Distinguish floating results and fixed arguments from same-width integers."""
 		macros = {"__CHAR_BIT__": "8", "__SIZEOF_FLOAT__": "4", "__SIZEOF_DOUBLE__": "8",
 			"__SIZEOF_LONG_DOUBLE__": "8"}
 		for spelling, integer in (("float", "i32"), ("double", "i64")):
@@ -128,7 +128,12 @@ class TypeRecovery(unittest.TestCase):
 			self.assertEqual(AUDIT["render_type"](node, []), (spelling, spelling))
 			self.assertTrue(AUDIT["source_matches"](node, dict(spelling=spelling)))
 			self.assertFalse(AUDIT["source_matches"](node, dict(spelling=integer)))
-			self.assertEqual(AUDIT["render_type"](node, [], parameter=True), (None, None))
+			self.assertEqual(AUDIT["render_type"](node, [], parameter=True), (spelling, spelling))
+			self.assertEqual(AUDIT["render_type"](node, [], pointee=True), (None, None))
+			fixed = f"declare {spelling} @pair({spelling}, {spelling})"
+			self.assertEqual(AUDIT["signatures"](fixed, extended=True), {"@pair": f"{spelling}({spelling}, {spelling})"})
+			changed = fixed.replace(f", {spelling})", f", {integer})")
+			self.assertNotEqual(AUDIT["abi_declaration"](fixed, "@pair"), AUDIT["abi_declaration"](changed, "@pair"))
 			line = f"declare {spelling} @parse(ptr)"
 			names = {AUDIT["linker_name"]("@parse")}
 			for result, status in ((spelling, "matched"), (integer, "mismatch"), ("fp128", "unverified")):
@@ -255,7 +260,7 @@ int unknown(Other *);
 		line = "declare i32 @format(ptr noundef, i64, ptr, ...)"
 		self.assertEqual(signatures(line, extended=True), {"@format": "i32(ptr, i64, ptr, ...)"})
 		self.assertEqual(signatures(line), {})
-		for args in ("...", "ptr, ..., i32", "ptr, ..., ...", "ptr, float, ...", "ptr inreg, ..."):
+		for args in ("...", "ptr, ..., i32", "ptr, ..., ...", "ptr, fp128, ...", "ptr inreg, ..."):
 			# Unsupported or malformed prefixes cannot verify a declaration.
 			self.assertEqual(signatures(f"declare i32 @format({args})", extended=True), {})
 

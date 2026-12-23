@@ -215,6 +215,18 @@ The [ordinary variadic bindings](bindings.md#installed-libc-bindings) add stream
 
 The initial catalogue omits unbounded `sprintf` because the Darwin SDK deprecates it. This is a coverage choice. The seven `va_list` variants are deferred for a separate [argument forwarding review](https://github.com/jacogr/xllc/issues/601). Although all three profiles lower the final argument to a pointer, Linux arm64 copies a structure before forwarding it. Linux x86-64 adjusts an array parameter to a pointer and Darwin arm64 passes a pointer value.
 
+## B5 scalar math
+
+The [math.h bindings](bindings.md#installed-libc-bindings) use fixed scalar parameters. Run `python3 tools/bindings-audit.py --header math.h` after building the compiler. The native test checks the consumer object for undefined references to `hypot` and `sinf` before linking the separate address inventory. The input comes from a runtime conversion. This checks call lowering without testing mathematical accuracy.
+
+| Clang 22 C11 profile | Evidence and link inputs |
+|---|---|
+| Darwin arm64, SDK 27.2 | Native prototypes and symbols matched. The consumer linked through libSystem and ran without an extra library argument. |
+| Linux arm64, glibc 2.36 | Cross-target prototypes and object references matched. The sysroot’s libm exports the reviewed functions. Link with `-lm`. |
+| Linux x86-64, glibc 2.36 | Independent cross-target probes and object references matched. The sysroot’s libm exports the reviewed functions. Link with `-lm`. |
+
+The corresponding long double functions use `double` on Darwin arm64, `fp128` on Linux arm64 and `x86_fp80` on Linux x86-64 for both arguments and results. The catalogue defers those signatures under [#589](https://github.com/jacogr/xllc/issues/589).
+
 ## B0 pilot for string.h
 
 See the [suggestion plan](binding-suggestions.md) for proposed declaration generation and independent ABI checks.
