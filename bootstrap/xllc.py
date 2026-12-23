@@ -1986,6 +1986,35 @@ _selection = re.compile(rb'[@%](?:"[^"]*"|[-a-zA-Z_.$][-\w.$]*|[0-9]+)|&[A-Z]\w*
 
 # A header key is a portable relative path, independent of the host filesystem.
 _header = re.compile(rb'(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.h')
+_binding = re.compile(rb'&binding[ \t]+([^\s;]+)[ \t]+<([^>\r\n]+)>(?=[ \t\r]*(?:;|\n|$))')
+
+
+def binding_identity(source, path):
+	"""Return (ecosystem, key, directive slice) or None for an unmarked file."""
+	if b"&binding" not in source:
+		# Ordinary modules need no metadata scan.
+		return None
+	first = True
+	identity = None
+	for token in _atom.finditer(source):
+		# Ignore trivia and keep quoted tokens opaque even in inactive guards.
+		if token[0] == b"\n" or token[0].startswith(b";"):
+			continue
+		# Match the exact directive, leaving longer words alone.
+		if token[0] == b"&binding":
+			# Only the first token of the physical file can introduce metadata.
+			if not first:
+				raise ValueError(f"{path}: misplaced or repeated &binding at byte {token.start()}")
+			match = _binding.match(source, token.start())
+			if not match or not _header.fullmatch(match[2]):
+				# Use the angle import grammar even for unused headers.
+				raise ValueError(f"{path}: invalid &binding at byte {token.start()}")
+			if match[1] != b"c":
+				# An unknown ecosystem cannot silently select C.
+				raise ValueError(f"{path}: unsupported binding ecosystem at byte {token.start()}")
+			identity = match[1], match[2], slice(*match.span())
+		first = False
+	return identity
 
 
 def import_file(source, first, last, path):
@@ -2151,6 +2180,11 @@ def read_module(root, dependencies=None, *, host=sys.platform):
 		exports = seen[path] = {}
 		aliases = {}
 		source = path.read_bytes()
+		identity = binding_identity(source, path)
+		if identity:
+			# Blank the directive without shifting later byte locations.
+			site = identity[2]
+			source = source[:site.start] + b" " * (site.stop - site.start) + source[site.stop:]
 		if b"&include" not in source and b"&cfg" not in source and b"&import" not in source and b"&export" not in source:
 			# Ordinary modules need no extra scanner pass.
 			output.append((embed_bytes(source, path, dependencies), aliases, path))

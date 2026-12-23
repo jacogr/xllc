@@ -9,6 +9,7 @@
 &include "../lib/fmt.xlls"
 &include "../lib/index.xlls"
 &include "../lib/str.xlls"
+&include "binding.xlls"
 &include "scanner.xlls"
 &include "source.xlls"
 &include "span.xlls"
@@ -316,7 +317,9 @@ define private i1 @include.embed(%Inclusion %walk, &ref %Scanner ~scan, %Str %ba
 }
 
 ; Observe body tokens during the existing statement walk, before later includes.
-define private i1 @include.statement(%Inclusion %walk, &ref %Scanner ~scan, %Str %base, &ref %Span ~site) {
+define private i1 @include.statement(%Inclusion %walk, &ref %Scanner ~scan, %Str %base, &ref %Span ~site, &ref i1 ~binding) {
+	%first = icmp eq i64 ~scan/pos, 0
+	~binding = false
 	~site/file = ~scan/file
 	~site/start = ~scan/end
 	~site/end = ~scan/end
@@ -342,6 +345,14 @@ define private i1 @include.statement(%Inclusion %walk, &ref %Scanner ~scan, %Str
 		; Avoid constructing views for ordinary names.
 		&if icmp ne i8 ~scan/data[~token/span/start], '&' { &continue }
 		%word = @span.bytes(%walk/files, ~token/span)
+		; Check placement even inside inactive guards before skipping their bodies.
+		&if @str.equal(%word, &s"&binding") {
+			; The scanner skips leading comments and blank lines on its first step.
+			&if or i1 &(xor i1 %first, true), &(icmp ne i64 ~site/start, ~token/span/start) {
+				&ret @diagnostics.error(%walk/items, ~token/span, &s"misplaced_binding", &s"misplaced or repeated binding declaration", &s"place one unconditional &binding first")
+			}
+			~binding = true
+		}
 		; Validate complete directives before any possible path lookup.
 		&if icmp eq i64 ~site/start, ~token/span/start {
 			~directive = or i1 &(@str.equal(%word, &s"&cfg")), &(@str.equal(%word, &s"&include"))
@@ -378,12 +389,21 @@ define private i1 @include.expand(%Inclusion %walk, &ref %Scanner ~scan, %Str %b
 	; Walk the original module in order without joining the source buffers.
 	&while true {
 		; Structural errors already carry the scanner's original source spans.
-		&try @include.statement(%walk, ~scan, %base, ~site)
+		~binding: i1
+		&try @include.statement(%walk, ~scan, %base, ~site, ~binding)
 		; At EOF retain the entire raw suffix, including a final comment.
 		&if icmp eq i64 ~site/start, ~site/end {
 			&ret @fragments.append(%walk/parts, ~scan/file, ~start, ~scan/end)
 		}
 		%line = @span.bytes(%walk/files, ~site)
+		; Keep the marker out of module fragments without changing source offsets.
+		&if ~binding {
+			%id = zext i32 ~site/file to i64
+			&try @binding.record(%walk/files[]/data[%id], %walk/items, ~site, %line)
+			&try @fragments.append(%walk/parts, ~scan/file, ~start, ~site/start)
+			~start = ~site/end
+			&continue
+		}
 		~directive: %Str = %line
 		~active: i1 = true
 		; Validate guarded statements before deciding whether to visit the path.

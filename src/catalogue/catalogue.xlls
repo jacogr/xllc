@@ -121,38 +121,11 @@ define internal i1 @catalogue.collect(&ref %Context ~ctx, &ref %Catalogue ~cat, 
 	&ret @catalogue.exports(~ctx, ~cat, ~ctx/imports/mappings/first, ~ctx/module, false)
 }
 
-; Validate a relative header stem for both lookup and directory enumeration.
-define internal i1 @catalogue.stem(%Str %key) {
-	~i: i64 = 0
-	~empty: i1 = true
-	; Validate every component before resolving any filesystem path.
-	&while icmp ult i64 ~i, %key/len {
-		%byte = %key/data[~i]
-		; Reject absolute paths and doubled separators.
-		&if icmp eq i8 %byte, '/' {
-			&try xor i1 ~empty, true
-			~empty = true
-		} &else {
-			; Permit letters, digits, hyphens and underscores only.
-			&try @scanner.word(%byte)
-			; Exclude dots (including traversal) and LLVM dollar names.
-			&try icmp eq i64 &(@str.find_byte(&s".$", %byte)), -1
-			~empty = false
-		}
-		~i = add i64 ~i, 1
-	}
-	; A trailing slash would leave the file stem empty.
-	&ret xor i1 ~empty, true
-}
-
 ; Map each nonempty ASCII header component to the same relative disk stem.
 define internal i1 @catalogue.header(%Str %key, i1 %builtin, &ref %Buffer ~path) {
-	; Require a stem before the literal header suffix.
-	&try icmp ugt i64 %key/len, 2
+	; Metadata and lookup accept the same portable keys.
+	&try @binding.key(%key)
 	%end = sub i64 %key/len, 2
-	; No other extension can select a disk provider.
-	&try @str.equal(@str.slice(%key, %end, %key/len), &s".h")
-	&try @catalogue.stem(@str.slice(%key, 0, %end))
 	; Use one virtual spelling for source reports, diagnostics and inventory queries.
 	&if %builtin { &try @buffer.append(~path, &s"builtin/") }
 	; Retain the relative directory structure for nested headers.

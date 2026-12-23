@@ -1329,8 +1329,57 @@ def native_catalogue_link():
 				source.write_text(original)
 
 
+def check_binding_metadata():
+	"""Check physical placement and omission in both loaders before inventory migration."""
+	stage = runpy.run_path(bootstrap)
+	with tempfile.TemporaryDirectory(dir=build, prefix="metadata ") as folder:
+		leaf = Path(folder).resolve() / "leaf.xlls"
+		root = leaf.with_name("main.xlls")
+		root.write_bytes(b'&import "leaf.xlls" { @probe }\n@address = constant ptr @probe\n')
+		body = b'declare i32 @probe()\n'
+		marker = b'&binding\tc <sys/test-api_2.h>'
+		prefix = b'; license\r\n\r\n  '
+		leaf.write_bytes(prefix + marker + b' ; comment\r\n' + body)
+		identity = stage["binding_identity"](leaf.read_bytes(), leaf)
+		if identity != (b"c", b"sys/test-api_2.h", slice(len(prefix), len(prefix) + len(marker))):
+			# The generator needs the original key and byte range independent of the filename.
+			sys.exit(f"binding metadata: wrong identity {identity}")
+		for header in (leaf.read_bytes(), body):
+			# Quoted imports remain ordinary direct sources with or without a marker.
+			leaf.write_bytes(header)
+			python = stage["expand"](stage["read_module"](root))
+			native = subprocess.check_output([build / "xllc", "expand", root], timeout=15)
+			for ir in (python, native):
+				# The declaration must survive while the marker disappears.
+				if b"&binding" in ir or b"declare i32 @probe()" not in ir:
+					sys.exit(f"binding metadata: wrong expansion {ir!r}")
+		for text, code in (
+				(b"&binding <foo.h>", b"invalid_binding"),
+				(b"&binding c <sys/../foo.h>", b"invalid_binding"),
+				(marker + b" extra", b"invalid_binding"),
+				(b"&binding rust <foo.h>", b"unsupported_binding_ecosystem"),
+				(marker + b"\n" + marker, b"misplaced_binding"),
+				(body + marker, b"misplaced_binding"),
+				(b'&cfg(os = "linux") {\n' + marker + b'\n}', b"misplaced_binding")):
+			# Validate physical placement before host selection or declaration collection.
+			leaf.write_bytes(text)
+			try:
+				stage["read_module"](leaf)
+			except ValueError as error:
+				# Attribute the failure to the original source.
+				if str(leaf) not in str(error) or "binding" not in str(error):
+					raise
+			else:
+				sys.exit(f"binding metadata: bootstrap accepted {text!r}")
+			result = subprocess.run([build / "xllc", "expand", leaf], capture_output=True, timeout=15)
+			if not result.returncode or code not in result.stderr or b"leaf.xlls:" not in result.stderr:
+				# Reject unrelated scanner errors as evidence of metadata validation.
+				sys.exit(f"binding metadata: wrong diagnostic for {text!r}: {result}")
+
+
 def native_header_inventory():
-	"""Read every generated descriptor through the compiled slice in both stages."""
+	"""Check source identities and every generated descriptor in both stages."""
+	check_binding_metadata()
 	headers = runpy.run_path("tools/bindings.py")["inventory"]()
 	expected = b"".join(key.encode() + b"\0" + (build / path).read_bytes() + b"\0" for key, path in headers.items())
 	for label, command in (("bootstrap", [sys.executable, bootstrap]), ("native", [build / "xllc"])):
