@@ -1004,6 +1004,15 @@ def check_binding_annotations(abi, functions):
 		arg = item["parameters"][slot - 1] if slot else None
 		if (arg and arg["mode"] != "ordinary") or (arg["type"] if arg else item["return"])["spelling"] != spelling:
 			sys.exit(f"native_c_bindings: changed resolver pointer for {name} slot {slot}")
+	for name in abi["REQUIRED"]["sys/mman.h"]:
+		# Only page locking takes a const address.
+		address = functions[name]["parameters"][0]
+		expected = "ptr(&const)" if name in ("mlock", "munlock") else "ptr"
+		if address["mode"] != "ordinary" or address["type"]["spelling"] != expected:
+			sys.exit(f"native_c_bindings: changed mapping address for {name}")
+	if functions["mmap"]["return"]["spelling"] != "ptr":
+		# The returned address has no prescribed pointee type.
+		sys.exit("native_c_bindings: changed mmap result")
 	sem = "ptr(%Semaphore)"
 	pointers = {"sem_open": {0: sem, 1: "ptr(&const i8)"}, "sem_unlink": {1: "ptr(&const i8)"},
 		"sem_close": {1: sem}, "sem_post": {1: sem}, "sem_wait": {1: sem}, "sem_trywait": {1: sem}}
@@ -1223,6 +1232,11 @@ def native_c_bindings():
 			missing = set(names) - reviewed[key].keys()
 			if missing:
 				sys.exit(f"native_c_bindings: {host} missing {key} {sorted(missing)}")
+		omissions.add(("sys/mman.h", "MAP_FAILED"))
+		for name in ("shm_open", "shm_unlink"):
+			# Keep named shared memory separate from descriptor-backed mappings.
+			if ("sys/mman.h", name) not in skips:
+				sys.exit(f"native_c_bindings: {host} missing {name} deferral")
 		omissions.add(("semaphore.h", "SEM_FAILED"))
 		if host == "linux":
 			# The timed operation needs the timespec type from another header.

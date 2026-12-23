@@ -52,6 +52,10 @@ def fcntl_omissions(host):
 
 # C11 promotes the narrow limits to int. Preserve distinct LP64 types at equal widths.
 INTEGER_CONSTANTS = {
+	"sys/mman.h": {("int", 32): """PROT_NONE PROT_READ PROT_WRITE PROT_EXEC MAP_SHARED MAP_PRIVATE
+		MAP_FIXED MAP_ANONYMOUS MS_ASYNC MS_INVALIDATE MS_SYNC MADV_NORMAL MADV_RANDOM MADV_SEQUENTIAL
+		MADV_WILLNEED MADV_DONTNEED POSIX_MADV_NORMAL POSIX_MADV_RANDOM POSIX_MADV_SEQUENTIAL
+		POSIX_MADV_WILLNEED POSIX_MADV_DONTNEED""".split()},
 	"netdb.h": {("int", 32): """AI_PASSIVE AI_CANONNAME AI_NUMERICHOST AI_NUMERICSERV AI_ADDRCONFIG
 		AI_V4MAPPED AI_ALL NI_NUMERICHOST NI_NUMERICSERV NI_NAMEREQD NI_DGRAM NI_NOFQDN EAI_AGAIN
 		EAI_BADFLAGS EAI_FAIL EAI_FAMILY EAI_MEMORY EAI_NONAME EAI_SERVICE EAI_SOCKTYPE EAI_SYSTEM EAI_OVERFLOW""".split()},
@@ -150,6 +154,7 @@ SYNC_DEFERRED = """pthread_mutex_init pthread_mutex_destroy pthread_mutex_lock p
 # Protect the shipped subset independently of the files under review. Other
 # reviewed names can be added without changing the runner or its tests.
 REQUIRED = {
+	"sys/mman.h": "mmap munmap mprotect msync mlock munlock madvise posix_madvise".split(),
 	"semaphore.h": "sem_open sem_close sem_unlink sem_post sem_wait sem_trywait".split(),
 	"pthread.h": RWLOCK + """pthread_create pthread_join pthread_detach pthread_equal pthread_self
 		pthread_rwlockattr_init pthread_rwlockattr_destroy""".split(),
@@ -183,6 +188,7 @@ REQUIRED = {
 }
 # ISO C11 7.24 excludes optional Annex K. Streams cover a sample of 7.21.
 PILOTS = {
+	"sys/mman.h": REQUIRED["sys/mman.h"] + ["shm_open", "shm_unlink"],
 	"semaphore.h": REQUIRED["semaphore.h"] + UNNAMED_SEMAPHORES,
 	"pthread.h": REQUIRED["pthread.h"] + SYNC_DEFERRED + ["pthread_attr_init", "pthread_attr_destroy", "pthread_exit", "pthread_cancel"],
 	"netdb.h": REQUIRED["netdb.h"] + ["gethostbyname", "gethostbyaddr"],
@@ -230,8 +236,8 @@ def probe_header(header):
 	if header in ("time.h", "semaphore.h", "pthread.h", "netdb.h", "sys/socket.h", "fcntl.h", "spawn.h", "sys/wait.h", "unistd.h"):
 		# Keep Darwin's full SDK profile including F_GETPATH.
 		prefix = "#ifdef __linux__\n#define _POSIX_C_SOURCE 200809L\n#endif\n"
-	if header in ("time.h", "signal.h"):
-		# Expose public tm fields and select glibc signal instead of the strict __sysv_signal redirect.
+	if header in ("time.h", "signal.h", "sys/mman.h"):
+		# Expose public tm fields, glibc signal and the native anonymous mapping flags.
 		prefix += "#ifdef __linux__\n#define _DEFAULT_SOURCE 1\n#endif\n"
 	return prefix + f"#include <{header}>\n"
 
@@ -239,6 +245,16 @@ def probe_header(header):
 def address_probe(header, names=None):
 	"""Take each public address so macros cannot substitute a call or hide a redirect."""
 	source = probe_header(header)
+	if header == "sys/mman.h":
+		# Check the failure pointer and contracts hidden by opaque LLVM pointers.
+		source += """#include <stddef.h>
+typedef void *(*map_fn)(void *, size_t, int, int, int, off_t);
+typedef int (*lock_fn)(const void *, size_t);
+_Static_assert(_Generic(&mmap, map_fn: 1, default: 0), "mmap");
+_Static_assert(_Generic(&mlock, lock_fn: 1, default: 0), "mlock");
+_Static_assert(_Generic(&munlock, lock_fn: 1, default: 0), "munlock");
+_Static_assert(MAP_FAILED == (void *)-1, "mapping failure sentinel");
+"""
 	if header == "semaphore.h":
 		# Check the handle and name before pointer erasure, including the variadic boundary.
 		source += """typedef sem_t *(*open_sem_fn)(const char *, int, ...);

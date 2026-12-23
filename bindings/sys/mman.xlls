@@ -1,0 +1,58 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&binding c <sys/mman.h>
+
+; Combine access bits or request no access.
+&const PROT_NONE = 0
+&const PROT_READ = 1
+&const PROT_WRITE = 2
+&const PROT_EXEC = 4
+
+; Choose one sharing mode. MAP_FIXED can replace existing mappings.
+&const MAP_SHARED = 1
+&const MAP_PRIVATE = 2
+&const MAP_FIXED = 16
+&const MS_ASYNC = 1
+&const MS_INVALIDATE = 2
+&cfg(os = "darwin") {
+	&const MAP_ANONYMOUS = 4096
+	&const MS_SYNC = 16
+}
+&cfg(os = "linux") {
+	&const MAP_ANONYMOUS = 32
+	&const MS_SYNC = 4
+}
+
+; Keep native and POSIX advice names distinct even where the values match.
+&const MADV_NORMAL = 0
+&const MADV_RANDOM = 1
+&const MADV_SEQUENTIAL = 2
+&const MADV_WILLNEED = 3
+&const MADV_DONTNEED = 4
+&const POSIX_MADV_NORMAL = 0
+&const POSIX_MADV_RANDOM = 1
+&const POSIX_MADV_SEQUENTIAL = 2
+&const POSIX_MADV_WILLNEED = 3
+&const POSIX_MADV_DONTNEED = 4
+
+; Map length bytes at a byte offset. Release successful mappings with munmap.
+declare ptr @mmap(ptr, i64, i32, i32, i32, i64)
+; Release a mapped range at a page-aligned address.
+declare i32 @munmap(ptr, i64)
+; Change access permissions for a mapped range.
+declare i32 @mprotect(ptr, i64, i32)
+; Synchronize mapped data with its backing object.
+declare i32 @msync(ptr, i64, i32)
+; Keep the pages covering a range resident.
+declare i32 @mlock(ptr(&const), i64)
+; Release the residency requirement for a range.
+declare i32 @munlock(ptr(&const), i64)
+; Apply native advice with platform-specific effects.
+declare i32 @madvise(ptr, i64, i32)
+; Return the error number directly for POSIX advice.
+declare i32 @posix_madvise(ptr, i64, i32)
+
+; @skip MAP_FAILED — the pointer sentinel requires comparing all address bits with -1.
+; @skip shm_open — Darwin takes variadic arguments and glibc takes a fixed mode.
+; @skip shm_unlink — defer named shared memory cleanup with shm_open.

@@ -566,6 +566,24 @@ unlinks it immediately and closes it after a post and nonblocking acquisition.
 The glibc consumer also initializes private storage, reads the count and
 destroys the semaphore.
 
+## B14 memory mapping
+
+`python3 tools/bindings-audit.py --header sys/mman.h --suggest` checks
+eight mapping and page operations. The C probe checks the pointer value of
+`MAP_FAILED` and the prototypes of `mmap`, `mlock` and `munlock`.
+Darwin arm64 and both glibc targets use 64-bit lengths and file offsets.
+Darwin uses 4096 for `MAP_ANONYMOUS` and 16 for `MS_SYNC`. Both glibc
+targets use 32 and 4 respectively.
+
+`make test TEST=native_c_bindings` compares the types and values of 21
+constants with the host header. The XLLC consumer maps a private anonymous
+region, checks for failure, writes and reads a byte, then unmaps the region
+before checking the saved value. No extra link library is needed.
+
+Named shared memory remains separate. Darwin declares a variadic
+`shm_open` and glibc takes a fixed mode argument. Its matching
+`shm_unlink` operation is deferred with it.
+
 ## B0 pilot for string.h
 
 See the [suggestion plan](binding-suggestions.md) for proposed declaration generation and independent ABI checks.
