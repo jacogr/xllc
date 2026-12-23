@@ -339,6 +339,13 @@ define private i1 @machine.function(&ref %Json ~out, &ref %Sources ~files, &ref 
 	&try @json.field.string(~out, &s"name", ~row/name)
 	; Resolve the function name span while the line index remains live.
 	&try @diagnostic.json.location(~out, ~files, ~row/site)
+	; Output offsets select the contiguous definition before deferred literals.
+	~range: %Span = zeroinitializer
+	~range/start = ~row/output_start
+	%entry = add i64 ~row/header, ~row/allocations
+	%code = add i64 ~row/prologue, ~row/body
+	~range/end = add i64 ~range/start, &(add i64 %entry, %code)
+	&try @json.range(~out, &s"output_range", ~range)
 	; Measure the signature as written into the entry section.
 	&try @json.field.unsigned(~out, &s"header", ~row/header)
 	; Retain allocation bytes even when no setup code was needed.
