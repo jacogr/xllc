@@ -48,7 +48,7 @@ Leave optional results, conditional bindings, nested value propagation, erased g
 
 ## Bootstrap, intermediate and final
 
-Every clean build starts from checked-in source, Python and the LLVM and host toolchain. Never require a previous XLLC binary, including after self-hosting. The default build links three executables from the same native source. Python produces the bitcode for A (`build/stage-1/xllc`). Python reads the maintained headers. A builds B (`build/stage-2/xllc`) with an absolute override pointing to the same headers, then B builds the distributable `build/xllc` with its embedded inventory. Run `make verify` after the build to compare the bitcode emitted by A and B. The isolated `make bootstrap` fixtures retain their own A/B pair.
+Every clean build starts from checked-in source, Python and the LLVM and host toolchain. Never require a previous XLLC binary, including after self-hosting. The default build links three executables from the same native source. Python produces the bitcode for A (`build/stage-1/xllc`). Python reads the maintained headers. A builds B (`build/stage-2/xllc`) with an absolute override pointing to the same headers, then B builds the distributable `build/xllc` with its embedded inventory. Run `make verify` after the build to compare the bitcode emitted by A and B. Use `make test TEST=native_development` to exercise this sequence in an isolated source tree and [native reproduction](tooling.md#native-expansion-reproduction) to compare the independent assembly with stage-2 bitcode.
 
 The bootstrap must preserve the code that generates full native semantics in A and B. Keep compiler sources within the supported subset. Read-only qualifiers and ownership transfers remain separate, deferred decisions.
 

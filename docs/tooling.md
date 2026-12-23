@@ -320,7 +320,6 @@ Use one Makefile, the Python standard library, a matched LLVM toolchain and a na
 | `make verify` | Compare existing stage-2 and final bitcode byte for byte. Missing or different files fail without rebuilding |
 | `make test` | Run shared fixtures through the final compiler by default. Use `TEST=buffer` for a subset or `COMPILER=bootstrap/xllc.py` to run shared builds through Python |
 | `make build/bindings.xlls` | Generate the host header table, compacted sources and active omission list |
-| `make bootstrap` | Rebuild the independent A/B test pair under `build/bootstrap/` |
 | `make install` | Stage only `$(DESTDIR)$(PREFIX)/bin/xllc` with its embedded host bindings |
 | `make package` | Create the [native archive and checksum](distribution.md) with the executable, manifest, README and both licenses |
 | `make bench` | Verify the shipping compiler and [measure repeated workloads](bench.md) |
@@ -365,15 +364,15 @@ Run `make test TEST=binding_inventory` to check both host selections, quoting, a
 
 ### Compiler version
 
-`make build` writes `build/version.txt` using the latest commit’s UTC author date and time and the first seven hexadecimal digits of its revision. Both compiler generations embed this one-line file with `&embed z"../build/version.txt"`. The CLI supplies the major and minor components. For example, `build/xllc --version` prints `xllc 0.0.261219.1114-2e5445d`. Running the binary requires no Git checkout or version file.
+`make build` writes `build/version.txt` using the latest commit’s UTC author date and time and the first seven hexadecimal digits of its revision. All three compiler generations embed this one-line file with `&embed z"../build/version.txt"`. The CLI supplies the major and minor components. For example, `build/xllc --version` prints `xllc 0.0.261219.1114-2e5445d`. Running the binary requires no Git checkout or version file.
 
 Make checks the metadata on each build and preserves the file timestamp when its contents match. For an archive without Git metadata, supply the build component explicitly with `make build XLLC_BUILD_VERSION=261219.1114-2e5445d`. Invalid overrides fail before replacing the file.
 
 ### Source bootstrap
 
-Run `make bootstrap LLVM_BIN=/path/to/llvm/bin` from the repository root. Each invocation starts from source, even if `build/xllc` or earlier bootstrap artifacts exist. Python translates the selected host root once to `build/bootstrap/a.bc`. External Clang links `build/bootstrap/a`, which runs its native `build` with the checkout bindings on the same root to produce `build/bootstrap/b.bc`. Clang links the final compiler at `build/bootstrap/b`. Both links use the same `CLANG` and `LDFLAGS`.
+Run `make build LLVM_BIN=/path/to/llvm/bin` from the repository root, followed by `make verify`. A clean checkout needs only Python and the host toolchain to start the [three-generation build](#keep-make-small). No prebuilt XLLC executable is required.
 
-Run `make test TEST=native_bootstrap` to exercise this path without an existing compiler. The [external reproduction test](#native-expansion-reproduction) remains independent.
+Run `make test TEST=native_development` to check a source-only tree with one Python translation, all three executable versions, bitcode equality and failure recovery. The [external reproduction test](#native-expansion-reproduction) checks assembly independently.
 
 ### Standalone compiler checks
 
@@ -412,8 +411,8 @@ Routine tests cover the contract and observed regressions. Use selected disassem
 
 ## Native expansion reproduction
 
-Run `make test TEST=native_reproduction LLVM_BIN=/path/to/llvm/bin` with a matched toolchain. The test also runs in the full suite. It builds intermediate A with the Python bootstrap and links it with `CLANG` and `LDFLAGS`. A expands the same host root that Make selected for the compiler using the checkout headers. External `llvm-as` and the same linker driver produce B. B expands the same root. The test compares A and B byte for byte with checkout headers and repeats the comparison with embedded headers. Neither native executable needs a build or check command.
+Run `make test TEST=native_reproduction LLVM_BIN=/path/to/llvm/bin` with a matched toolchain. The test uses the ordinary stage-1 and stage-2 executables. Stage 1 expands the compiler root with the checkout bindings. The runner feeds that text directly to external `llvm-as -o -` on stdin, matching the native driver's input naming while bypassing its assembler wrapper. The result must match `build/stage-2/xllc.bc` byte for byte. The runner also compares both stages' expansions separately for disk and embedded bindings.
 
-Inspect `build/reproduction/a.ll` and `b.ll` or their `*.embedded.ll` counterparts at the reported first differing byte if the comparison fails. A successful run writes `build/reproduction/record.json` with the revision when available, source hashes in include order, tool versions, target, commands and fixture results. The two `.link.log` files retain linker versions. Run each toolchain separately and save the directory before switching versions.
+Inspect `build/reproduction/external.bc` for the independently assembled compiler, `a.ll` and `b.ll` for stage-1 and stage-2 disk expansions, and `*.embedded.ll` for embedded expansions. A mismatch reports the first differing byte. A successful run writes `build/reproduction/record.json` with the external bitcode hash, revision when available, source hashes in include order, tool versions, target, commands and fixture results. Save the directory before switching toolchains.
 
 The shared execution fixtures compare exit status, stdout and stderr with Stage 1. The headers fixture requires assembly only. The storage test exercises explicit pointer slot references, and a negative fixture checks that a nested pointer mismatch still fails. Generic fixtures cover explicit calls, argument inference, forwarding and single evaluation of indices. Later bootstrap pilots remain outside this comparison.

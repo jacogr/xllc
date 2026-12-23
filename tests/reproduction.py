@@ -28,7 +28,7 @@ def digest(path):
 
 
 def native_reproduction():
-	"""Build A with Stage 1 and B from A's IR, then exercise both expanders."""
+	"""Assemble stage 1 output independently before exercising both expanders."""
 	compare_generations(Path("build/reproduction"), native=False)
 
 
@@ -38,7 +38,7 @@ def native_fixpoint(out=Path("build/fixpoint")):
 
 
 def compare_generations(out, *, native):
-	"""Share expansion comparison and settings without changing how E13 builds B."""
+	"""Use the same shipping pair for external assembly and native fixpoint checks."""
 	label = "native_fixpoint" if native else "native_reproduction"
 	out.mkdir(parents=True, exist_ok=True)
 	root = compiler_root
@@ -48,12 +48,7 @@ def compare_generations(out, *, native):
 	lli = llvm / "lli"
 	clang = shlex.split(os.environ.get("CLANG") or str(llvm / "clang"))
 	link = clang + shlex.split(os.environ.get("LDFLAGS", ""))
-	if native:
-		# Compare the actual artifacts without rebuilding away a discrepancy.
-		a, b, c = generations.values()
-	else:
-		# The independent reproduction still builds its own pair.
-		a, b = out / "a", out / "b"
+	a, b, c = generations.values()
 	first, second = out / "a.ll", out / "b.ll"
 	commands = []
 
@@ -62,19 +57,14 @@ def compare_generations(out, *, native):
 	embedded.pop("XLLC_BINDINGS_DIR", None)
 	disk = dict(embedded, XLLC_BINDINGS_DIR=str(Path("bindings").resolve()))
 
-	def run(*args, check=True, env=embedded):
+	def run(*args, check=True, env=embedded, stdin=None):
 		"""Retain the actual argument order and show tool diagnostics on failure."""
 		commands.append(list(map(str, args)))
-		result = subprocess.run(args, env=env, capture_output=True, timeout=120)
+		result = subprocess.run(args, env=env, stdin=stdin, capture_output=True, timeout=120)
 		if check and result.returncode:
 			# Include driver and assembler errors without dumping the compiler IR.
 			sys.exit(f"{label}: {args} failed: {result.stderr.decode(errors='replace')}")
 		return result
-
-	def link_native(executable):
-		"""Use identical link flags and retain the actual linker's version banner."""
-		result = run(*link, "-Wl,-v", executable.with_suffix(".bc"), "-o", executable)
-		executable.with_suffix(".link.log").write_bytes(result.stdout + result.stderr)
 
 	def expand(driver, source, target, env=embedded):
 		"""Keep generated text on disk for byte comparison and failure diagnosis."""
@@ -99,15 +89,14 @@ def compare_generations(out, *, native):
 		# Verify disk-built and embedded-built bitcode before invoking either compiler.
 		compare(b.with_suffix(".bc"), c.with_suffix(".bc"))
 		fingerprints = {name: digest(path) for name, path in generations.items()}
-	else:
-		# E13 builds its own A independently of Make's bootstrap and LLVM selection.
-		run(sys.executable, bootstrap, "build", root, "-o", a.with_suffix(".bc"))
-		link_native(a)
 	expand(a, root, first, disk)
 	if not native:
-		# E13 deliberately bypasses the compiler's native assembler wrapper.
-		run(assembler, first, "-o", b.with_suffix(".bc"))
-		link_native(b)
+		# Match the driver's unnamed input and stdout while bypassing its assembler wrapper.
+		external = out / "external.bc"
+		with first.open("rb") as source:
+			external.write_bytes(run(assembler, "-o", "-", stdin=source).stdout)
+		# Keep both files available on failure. Never relink or replace the shipping stage.
+		compare(external, b.with_suffix(".bc"))
 	expand(b, root, second, disk)
 	compare(first, second)
 	# Compaction drops header comments. Compare exact IR within each provider.
@@ -162,6 +151,8 @@ def compare_generations(out, *, native):
 		print(f"{label}: {root}, {record['ir_bytes']} bytes, SHA-256 {record['a_sha256']}")
 		return record
 
+	# Retain the identity of the independently assembled compiler alongside its IR.
+	record["external_sha256"] = digest(external)
 	# Compare shared examples including generic calls without requiring identical
 	# instruction selection or generated names from the Python implementation.
 	fixtures = ("plain", "variables", "scalar", "storage", "control", "literals",
@@ -194,15 +185,16 @@ def compare_generations(out, *, native):
 			if baseline.returncode != expected:
 				# Distinguish a broken baseline from a native translation failure.
 				sys.exit(f"{label}: unexpected Stage 1 result for {path}: {baseline}")
-		for driver in (a, b):
+		for generation, driver in (("stage-1", a), ("stage-2", b)):
 			# Both generations must independently produce externally valid IR.
-			text = out / f"{path.stem}.{driver.name}.ll"
+			text = out / f"{path.stem}.{generation}.ll"
 			expand(driver, path, text, disk if driver == a else embedded)
-			run(assembler, text, "-o", bitcode)
+			assembled = text.with_suffix(".bc")
+			run(assembler, text, "-o", assembled)
 			if expected is None:
 				# Header declarations have no executable behaviour.
 				continue
-			actual = run(lli, bitcode, check=False)
+			actual = run(lli, assembled, check=False)
 			if (actual.returncode, actual.stdout, actual.stderr) != (expected, baseline.stdout, baseline.stderr):
 				# Identify which generation differed without relying on IR naming.
 				sys.exit(f"{label}: {driver} disagrees with Stage 1 for {path}: {actual}")
