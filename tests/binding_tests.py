@@ -1057,7 +1057,7 @@ def check_installed_registrations(driver, cwd, env):
 	project = cwd.parent / "project"
 	project.mkdir()
 	api = project / "acme"
-	api.write_text("&binding c <funky.h>\ndeclare i32 @funky(i32)\n")
+	api.write_text("&binding c <funky.h>\n&const INPUT = 8\ndeclare i32 @funky(i32)\n")
 	replacement = project / "output.xlls"
 	replacement.write_text("&binding c <stdio.h>\ndeclare i32 @finish(i32)\n")
 	obj = project / "local.o"
@@ -1066,8 +1066,8 @@ def check_installed_registrations(driver, cwd, env):
 	subprocess.run([*clang, "-x", "c", "-c", "-", "-o", obj], check=True, env=env, timeout=20,
 		input=b"int funky(int x) { return x * 5; }\nint finish(int x) { return x + 2; }\n")
 	subprocess.run([llvm / "llvm-ar", "rcs", archive, obj], check=True, timeout=15)
-	body = ("&import <funky.h> { @funky }\n&import <stdio.h> { @finish }\n&import <limits.h> { &CHAR_BIT }\n"
-		"define i32 @main() {\n %value = @funky(&CHAR_BIT)\n %code = @finish(%value)\n &ret %code\n}\n")
+	body = ("&import <funky.h> { @funky, &INPUT }\n&import <stdio.h> { @finish }\n"
+		"define i32 @main() {\n %value = @funky(&INPUT)\n %code = @finish(%value)\n &ret %code\n}\n")
 	includes = '&include "acme"\n&include "output.xlls"\n'
 	for mode, prefix, flags in (("cli", "", ["-I", api, f"-I{replacement}"]), ("include", includes, [])):
 		# Each method must select the same physical providers from an unrelated working directory.
@@ -1076,8 +1076,8 @@ def check_installed_registrations(driver, cwd, env):
 		inspect = [driver, "inspect", source, *flags, "--json"]
 		doc = report(subprocess.run(inspect, cwd=cwd, env=env, capture_output=True, timeout=15), 0)
 		origins = [doc["sources"][row["provider_source"]] for row in doc["imports"]]
-		if origins != [str(api), str(replacement), "builtin/limits.xlls"]:
-			# A replacement cannot change the base for unrelated keys.
+		if origins != [str(api), str(replacement)]:
+			# Both registrations must select the application files.
 			sys.exit(f"native_installed_bindings: wrong {mode} providers {origins}")
 		app = project / mode
 		build_app = [driver, "build", source, *flags, "--emit=exe", "-o", app]
@@ -1089,7 +1089,7 @@ def check_installed_registrations(driver, cwd, env):
 		subprocess.run([*build_app, "--link-input", archive], cwd=cwd, env=env, check=True, timeout=30)
 		result = subprocess.run([app], cwd=cwd, env=env, capture_output=True, timeout=15)
 		if result.returncode != 42 or result.stdout or result.stderr:
-			# Both calls and the embedded constant contribute to the exit status.
+			# Both calls and the application constant contribute to the exit status.
 			sys.exit(f"native_installed_bindings: unexpected {mode} result {result}")
 		source.write_text(prefix + "&import <stdio.h> { @puts }\n")
 		error = report(subprocess.run(inspect, cwd=cwd, env=env, capture_output=True, timeout=15), 1)["diagnostics"][0]
@@ -1120,52 +1120,35 @@ def native_installed_bindings():
 		if files != [installed] or installed.is_symlink():
 			# Installation must honor both prefix settings and stage a single real file.
 			sys.exit(f"unexpected installed files: {files}")
-		driver = work / "relocated compiler/bin/xllc"
-		driver.parent.mkdir(parents=True)
-		# The consumer has only the copied executable and the external toolchain.
-		shutil.copy2(installed, driver)
+		# Exercise the exact package and download consumer with only the staged binary.
+		smoke = runpy.run_path("tools/verify_package.py")["smoke"]
+		driver = smoke(installed.parent.parent, "0.0." + (build / "version.txt").read_text().strip(), work)
 		cwd = work / "unrelated"
 		cwd.mkdir()
+		check_installed_registrations(driver, cwd, env)
+
+		# Keep transitional override diagnostics independent of the maintained catalogue.
 		source = work / "consumer.xlls"
-		source.write_text('&import <stdlib.h> { @exit }\n&import <string.h> as text\n&import <stdio.h> as io\n'
-			'@msg = private constant [4 x i8] c"ok\\0A\\00"\n'
-			'; Exercise normal exit after buffered output.\ndefine i32 @main() {\n'
-			' %size = text::@strlen(@msg)\n %written = call i32 (ptr, ...) io::@printf(ptr @msg)\n'
-			' %code = trunc i64 %size to i32\n @exit(%code)\n unreachable\n}\n')
+		source.write_text("&import <installed_probe.h> { @installed_probe }\n")
+		headers = work / "override"
+		headers.mkdir()
+		leaf = headers / "installed_probe.xlls"
+		leaf.write_text("&binding c <installed_probe.h>\ndeclare void @installed_probe()\n")
 
 		def inspect_binding(status, **settings):
 			"""Resolve the same consumer with an isolated environment."""
 			return report(subprocess.run([driver, "inspect", source, "--json"], cwd=cwd,
 				env={**env, **settings}, capture_output=True, timeout=15), status)
 
-		doc = inspect_binding(0)
-		if doc["sources"] != [str(source), "builtin/stdlib.xlls", "builtin/string.xlls", "builtin/stdio.xlls"]:
-			# A lone executable resolves only its requested builtins.
-			sys.exit(f"unexpected installed sources: {doc['sources']}")
-		# Exercise application registrations before any disk inventory is available.
-		check_installed_registrations(driver, cwd, env)
-		# Supply a separate development tree only after verifying embedded origins.
-		headers = work / "override"
-		shutil.copytree("bindings", headers)
-		override = dict(env, XLLC_BINDINGS_DIR=str(headers))
-		expected = [str(source), *(str(headers / name) for name in ("stdlib.xlls", "string.xlls", "stdio.xlls"))]
-		if inspect_binding(0, XLLC_BINDINGS_DIR=str(headers))["sources"] != expected:
-			# Every requested header must come from the absolute override.
+		if inspect_binding(0, XLLC_BINDINGS_DIR=str(headers))["sources"] != [str(source), str(leaf)]:
+			# The requested header must come from the absolute override.
 			sys.exit("installed compiler ignored the bindings override")
-		for name, settings in (("embedded", env), ("disk", override)):
-			# Separate outputs prevent one successful build from masking the other.
-			app = work / name
-			subprocess.run([driver, "build", source, "--emit=exe", "-o", app], cwd=cwd, env=settings, check=True, timeout=30)
-			result = subprocess.run([app], cwd=cwd, capture_output=True, timeout=15)
-			if result.returncode != 3 or result.stdout != b"ok\n" or result.stderr:
-				# The status comes from strlen and exit must flush the printf stream.
-				sys.exit(f"unexpected {name} consumer result: {result}")
-		# Simulate an upgrade that left a stale sibling tree under the old prefix.
+		# A stale sibling tree must never implicitly supply an application declaration.
 		legacy = driver.parent.parent / "share/xllc/bindings"
 		legacy.mkdir(parents=True)
-		(legacy / "stdlib.xlls").write_text("invalid legacy header\n")
-		if inspect_binding(0)["sources"] != doc["sources"]:
-			# A nearby tree must never implicitly replace the embedded provider.
+		shutil.copyfile(leaf, legacy / leaf.name)
+		if inspect_binding(1)["diagnostics"][0]["code"] != "unknown_header":
+			# Only the explicit override exports this name during the transition.
 			sys.exit("installed compiler discovered legacy sibling bindings")
 		for value in ("", "relative"):
 			# Invalid explicit settings never fall through to a working installation.
@@ -1177,13 +1160,12 @@ def native_installed_bindings():
 		empty = work / "empty"
 		empty.mkdir()
 		error = inspect_binding(1, XLLC_BINDINGS_DIR=str(empty))["diagnostics"][0]
-		if error["code"] != "unreadable_source" or error["data"]["path"] != str(empty / "stdlib.xlls"):
+		if error["code"] != "unreadable_source" or error["data"]["path"] != str(empty / "installed_probe.xlls"):
 			# Report the exact absolute directory selected by the caller.
 			sys.exit(f"unexpected override fallback: {error}")
 		# A cwd copy cannot rescue a missing file in an explicit disk provider.
 		shutil.copytree(headers, cwd / "bindings")
-		leaf = headers / "stdlib.xlls"
-		leaf.rename(cwd / "stdlib.xlls")
+		leaf.rename(cwd / "installed_probe.xlls")
 		error = inspect_binding(1, XLLC_BINDINGS_DIR=str(headers))["diagnostics"][0]
 		if (error["code"] != "unreadable_source" or error["data"]["path"] != str(leaf)
 				or error["location"]["line"] != 1):
