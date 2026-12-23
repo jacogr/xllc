@@ -8,11 +8,15 @@
 &import <math.h> { @hypot, @sinf }
 &import <stdlib.h> { @aligned_alloc, @free, @atoi, @strtol, @strtod }
 &import <stdio.h> { @sscanf, @printf, @snprintf, @tmpfile, @fputc, @rewind, @fgetc, @fputs, @fgets, @fclose }
+&import <float.h> { &FLT_TRUE_MIN, &DBL_TRUE_MIN }
 &import <limits.h> { &LLONG_MAX, &ULLONG_MAX }
 &import <errno.h> { @errno_location, &EILSEQ }
 
 ; Exercise protected results and both host-selected aliases through one consumer.
 define i32 @main() {
+	; Widen the smallest float subnormal before comparing the two precisions.
+	%tiny = fpext float &FLT_TRUE_MIN to double
+	&if fcmp ole double %tiny, &DBL_TRUE_MIN { &ret 21 }
 	; An unsigned comparison must retain the high bit of the full-width maximum.
 	&if icmp ule i64 &ULLONG_MAX, &LLONG_MAX { &ret 20 }
 	; Forward the allocation result directly to free, which also accepts null.

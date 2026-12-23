@@ -465,6 +465,25 @@ def check_integer_constants(clang, constants, expanded):
 			input="\n".join(probe) + "\n", text=True, check=True, timeout=30)
 
 
+def check_float_constants(clang, groups, bitcode):
+	"""Compare LLVM's exact printed operands after both front ends round the literals."""
+	probe = ["#include <float.h>"]
+	for names in groups.values():
+		# Preserve the macro type so a promotion to double remains visible.
+		probe.extend(f"const __typeof__({name}) real_{name} = {name};" for name in names)
+	flags = [*binding_sdk_flags(), "-std=c11", "-S", "-emit-llvm", "-x", "c", "-", "-o", "-"]
+	native = subprocess.check_output([*clang, *flags], input="\n".join(probe), text=True, timeout=30)
+	imported = subprocess.check_output([llvm / "llvm-dis", bitcode, "-o", "-"], text=True, timeout=30)
+	pattern = r"^@real_(\w+) = .*?constant ((?:float|double) [^,\s]+)"
+	expected = dict(re.findall(pattern, native, re.M))
+	actual = dict(re.findall(pattern, imported, re.M))
+	for ctype, names in groups.items():
+		# Require every reviewed operand even if both producers omitted a global.
+		for name in names:
+			if not expected.get(name, "").startswith(ctype + " ") or actual.get(name) != expected[name]:
+				sys.exit(f"native_c_bindings: {name} expected {ctype} from {expected.get(name)}, got {actual.get(name)}")
+
+
 def check_binding_abi(abi, clang, reviewed, expanded):
 	"""Check physical symbols and lowered prototypes against the native C headers."""
 	flags = [*binding_sdk_flags(), "-std=c11", "-O0", "-fno-builtin", "-S", "-emit-llvm", "-x", "c", "-", "-o", "-"]
@@ -601,6 +620,9 @@ def native_c_bindings():
 		reviewed = {key: {} for key in abi["PILOTS"]}
 		omissions = {("errno.h", "errno"), ("limits.h", "CHAR_MIN"), ("limits.h", "CHAR_MAX")} | {("sys/wait.h", name)
 			for name in ("WIFEXITED", "WEXITSTATUS", "WIFSIGNALED", "WTERMSIG")}
+		# Rounding mode is dynamic and long double precision varies within Linux.
+		omissions.update(("float.h", name) for name in ("FLT_ROUNDS", "DECIMAL_DIG", "LDBL_MANT_DIG",
+			"LDBL_DIG", "LDBL_DECIMAL_DIG", "LDBL_MAX", "LDBL_MIN", "LDBL_TRUE_MIN", "LDBL_EPSILON"))
 		# Long double arguments and results require target selection beyond OS guards.
 		omissions.update(("math.h", name + "l") for name in abi["MATH"])
 		# Every nexttoward variant takes a long double direction, even nexttowardf.
@@ -636,6 +658,11 @@ def native_c_bindings():
 				# Check both OS selections even when only one can run the native probe.
 				active = re.findall(r"^\s*&const\s+(\w+)\s*=", body, re.M)
 				expected_names = [name for names in constants[key].values() for name in names]
+				if key == "float.h":
+					# Compile real operands at their declared precision alongside the integer limits.
+					for ctype, names in abi["FLOAT_VALUES"].items():
+						expected_names.extend(names)
+						requests.extend(f"@real_{name} = constant {ctype} h{index}::&{name}" for name in names)
 				if sorted(active) != sorted(expected_names):
 					# Reject missing, duplicate or unreviewed names before importing the public set.
 					sys.exit(f"native_c_bindings: {host} {key} names differ {set(active) ^ set(expected_names)}")
@@ -718,6 +745,7 @@ def native_c_bindings():
 				# The physical pointer ABI must not erase a known handle mismatch.
 				sys.exit(f"native_c_bindings: wrong stream diagnostic {error}")
 			subprocess.run([driver, "build", all_headers, "-o", work / "all.bc"], env=env, check=True, timeout=30)
+			check_float_constants(clang, abi["FLOAT_VALUES"], work / "all.bc")
 			embedded = env.copy()
 			embedded.pop("XLLC_BINDINGS_DIR")
 			subprocess.run([driver, "build", all_headers, "-o", work / "embedded.bc"], env=embedded, check=True, timeout=30)

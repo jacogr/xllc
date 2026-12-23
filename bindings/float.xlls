@@ -1,0 +1,59 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&const FLT_RADIX = 2
+&const FLT_EVAL_METHOD = 0
+; @skip FLT_ROUNDS — Clang queries the current rounding mode at runtime
+; @skip DECIMAL_DIG — the widest type needs 36 digits on Linux arm64 and 21 on Linux x86-64
+
+; LLVM decimal float operands must round to the exact widened binary32 value.
+&const FLT_MANT_DIG = 24
+&const FLT_DIG = 6
+&const FLT_DECIMAL_DIG = 9
+&const FLT_HAS_SUBNORM = 1
+&const FLT_MIN_EXP = -125
+&const FLT_MAX_EXP = 128
+&const FLT_MIN_10_EXP = -37
+&const FLT_MAX_10_EXP = 38
+&const FLT_MAX = 3.4028234663852886e+38
+&const FLT_MIN = 1.1754943508222875e-38
+&const FLT_TRUE_MIN = 1.4012984643248171e-45
+&const FLT_EPSILON = 1.1920928955078125e-07
+
+; DBL_MIN is the smallest positive normal and DBL_TRUE_MIN is subnormal.
+&const DBL_MANT_DIG = 53
+&const DBL_DIG = 15
+&const DBL_DECIMAL_DIG = 17
+&const DBL_HAS_SUBNORM = 1
+&const DBL_MIN_EXP = -1021
+&const DBL_MAX_EXP = 1024
+&const DBL_MIN_10_EXP = -307
+&const DBL_MAX_10_EXP = 308
+&const DBL_MAX = 1.7976931348623157e+308
+&const DBL_MIN = 2.2250738585072014e-308
+&const DBL_TRUE_MIN = 4.9406564584124654e-324
+&const DBL_EPSILON = 2.2204460492503131e-16
+
+; Long double exponent limits agree across the two Linux architectures.
+&const LDBL_HAS_SUBNORM = 1
+&cfg(os = "darwin") {
+	; Darwin arm64 uses binary64 for long double.
+	&const LDBL_MIN_EXP = -1021
+	&const LDBL_MAX_EXP = 1024
+	&const LDBL_MIN_10_EXP = -307
+	&const LDBL_MAX_10_EXP = 308
+}
+&cfg(os = "linux") {
+	; Binary128 and x87 extended precision have the same exponent range.
+	&const LDBL_MIN_EXP = -16381
+	&const LDBL_MAX_EXP = 16384
+	&const LDBL_MIN_10_EXP = -4931
+	&const LDBL_MAX_10_EXP = 4932
+}
+; @skip LDBL_MANT_DIG — Linux arm64 and x86-64 have different significand widths
+; @skip LDBL_DIG — decimal precision depends on the Linux architecture
+; @skip LDBL_DECIMAL_DIG — round-trip precision depends on the Linux architecture
+; @skip LDBL_MAX — binary128 and x87 extended precision have different maxima
+; @skip LDBL_MIN — the long double operand type depends on the Linux architecture
+; @skip LDBL_TRUE_MIN — the smallest subnormal depends on the Linux architecture
+; @skip LDBL_EPSILON — spacing at one depends on the Linux architecture
