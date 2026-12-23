@@ -7700,8 +7700,9 @@ def registered():
 			legacy(native_imports), native_opaque_types, native_import_calls, native_inspect_imports, native_stats,
 			native_machine_report, native=True
 		),
-		# Standalone reads the compiler tree. The verifier writes only in its private tool tree.
-		*groups(native_standalone, native_check, native=True, context=True, parallel=True),
+		# Standalone only reads the prepared compiler and sources and buffers its report.
+		*groups(native_standalone, native=True, context=True, isolated=True),
+		*groups(native_check, native=True, context=True, parallel=True),
 		*groups(native_depfile, native=True),
 		*groups(bootstrap_embed),
 		*groups(
@@ -7774,11 +7775,11 @@ def registered():
 		),
 		*groups(binding_inventory),
 		*groups(native_header_inventory, native=True),
-		# Only the private source builds can start alongside serial procedures.
+		# Both source builds edit and rebuild only their private copies.
 		*groups(native_development_graph, native_development_recovery, context=True, isolated=True),
-		# Both comparisons read prepared generations and publish distinct evidence.
 		*groups(native_fixpoint, native=True, context=True, parallel=True),
-		*groups(native_reproduction, native=True, parallel=True),
+		# Reproduction reads the prepared stages and alone writes build/reproduction.
+		*groups(native_reproduction, native=True, isolated=True),
 	)
 
 
