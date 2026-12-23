@@ -254,6 +254,19 @@ public names in `tools/binding_abi.py`. It imports each number as an i32 and
 compiles C11 assertions against the host header for both value and int type.
 The same consumer must produce identical disk and embedded bitcode.
 
+## B6 integer limits
+
+The [limits.h binding](../bindings/limits.xlls) covers C11 integer limits
+except CHAR_MIN and CHAR_MAX. Darwin arm64 and glibc x86-64 use signed plain
+char, while glibc arm64 uses unsigned plain char. The shared binding defers
+both names until target selection can distinguish those Linux architectures.
+MB_LEN_MAX uses OS guards for Darwin (6) and glibc (16).
+
+The native C probe checks the promoted expression type and width, then widens
+both operands to signed 128-bit integers for comparison. This distinguishes
+an unsigned maximum from a negative literal with the same bit pattern. The
+XLLC consumer compares the two long long maxima using unsigned ordering.
+
 ## B0 pilot for string.h
 
 See the [suggestion plan](binding-suggestions.md) for proposed declaration generation and independent ABI checks.

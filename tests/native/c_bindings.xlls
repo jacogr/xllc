@@ -8,10 +8,13 @@
 &import <math.h> { @hypot, @sinf }
 &import <stdlib.h> { @aligned_alloc, @free, @atoi, @strtol, @strtod }
 &import <stdio.h> { @sscanf, @printf, @snprintf, @tmpfile, @fputc, @rewind, @fgetc, @fputs, @fgets, @fclose }
+&import <limits.h> { &LLONG_MAX, &ULLONG_MAX }
 &import <errno.h> { @errno_location, &EILSEQ }
 
 ; Exercise protected results and both host-selected aliases through one consumer.
 define i32 @main() {
+	; An unsigned comparison must retain the high bit of the full-width maximum.
+	&if icmp ule i64 &ULLONG_MAX, &LLONG_MAX { &ret 20 }
 	; Forward the allocation result directly to free, which also accepts null.
 	@free(@aligned_alloc(16, 32))
 	; The startup C locale maps ASCII through a promoted byte.
