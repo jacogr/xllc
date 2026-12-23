@@ -71,6 +71,8 @@ The program prints nothing and exits with **42**. Run the last two lines in a sh
 
 ## Quick reference
 
+See [all built-in `&` identifiers](builtins.md) for a complete list by role and compiler stage.
+
 | Intent | Spelling | Details |
 |---|---|---|
 | Keep an SSA value or declare a mutable local | `%n`, `~n: i32 = 0` | [Declarations and values](language.md#declarations-and-values) |

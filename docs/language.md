@@ -9,7 +9,7 @@ This document defines the user-facing Stage 2 language. The [Python bootstrap](b
 
 See [native queries and substitutions](queries.md), [named embedded assets](inputs.md#named-bytes) and [extension design](extensions.md). The grammar includes experimental native [access and ownership](ownership.md) facilities. The [bootstrap contract](bootstrap.md) defines the smaller subset available to compiler sources.
 
-For a first edit, see [From LLVM IR to XLLC](from-llvm.md). See the [storage migration](storage-operands.md) for the design and migration examples.
+See the [built-in identifier index](builtins.md) for all `&` forms and their bootstrap coverage. For a first edit, see [From LLVM IR to XLLC](from-llvm.md). See the [storage migration](storage-operands.md) for the design and migration examples.
 
 ## Source and compatibility
 
