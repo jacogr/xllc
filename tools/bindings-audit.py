@@ -752,6 +752,10 @@ def audit(clang, path, *, suggest=False, header="string.h", sample=None):
 	expected, actual = signatures(native, extended=extended), signatures(ir, extended=extended)
 	bound, skipped, missing = {}, {}, []
 	stale = {name: skips[name] for name in skips.keys() - visible - set(names)}
+	if header == "wchar.h":
+		# The function inventory excludes the limit macros and shared WEOF sentinel.
+		for macro in ABI["WIDE_MACROS"]:
+			stale.pop(macro, None)
 	if header == "fcntl.h":
 		# The native integer probe accounts for intentional flag omissions separately.
 		for flag in ABI["fcntl_omissions"](sys.platform):
@@ -780,6 +784,7 @@ def audit(clang, path, *, suggest=False, header="string.h", sample=None):
 			missing.append(name)
 	inventory = runpy.run_path(str(ROOT / "tools/bindings.py"))["inventory"]
 	scope = sample[0] if sample is not None else {"ctype.h": "ISO C11 7.4 functions", "wctype.h": "ISO C11 7.30 functions",
+		"wchar.h": "ISO C11 7.29 wide functions",
 		"locale.h": "ISO C11 7.11 locale functions",
 		"inttypes.h": "ISO C11 7.8.2 narrow integer conversions", "math.h": "ISO C11 7.12 scalar sample",
 		"stdio.h": "ISO C11 7.21 stream sample", "stdlib.h": "ISO C11 7.22 allocation, conversion and comparator samples",

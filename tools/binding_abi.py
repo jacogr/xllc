@@ -100,6 +100,17 @@ MATH = """sqrt fabs floor ceil sin cos exp log pow hypot
 MATH_MACROS = """fpclassify isfinite isinf isnan isnormal signbit
 	isgreater isgreaterequal isless islessequal islessgreater isunordered""".split()
 
+# C11 7.29 wide string, numeric, memory and conversion functions.
+WIDE_STRINGS = """wcscpy wcsncpy wcscat wcsncat wcscmp wcscoll wcsncmp wcsxfrm
+	wcschr wcscspn wcspbrk wcsrchr wcsspn wcsstr wcstok wcslen
+	wmemchr wmemcmp wmemcpy wmemmove wmemset""".split()
+WIDE_NUMBERS = "wcstod wcstof wcstol wcstoll wcstoul wcstoull".split()
+WIDE_CONVERSIONS = "btowc wctob mbsinit mbrlen mbrtowc wcrtomb mbsrtowcs wcsrtombs".split()
+WIDE_MACROS = ["WCHAR_MIN", "WCHAR_MAX", "WEOF"]
+WIDE_DEFERRED = """wcstold wcsftime fwide fwprintf fwscanf swprintf swscanf vfwprintf vfwscanf
+	vswprintf vswscanf vwprintf vwscanf wprintf wscanf fgetwc fgetws fputwc fputws
+	getwc getwchar putwc putwchar ungetwc""".split()
+
 # These operations require architecture-specific layouts or fixed mode_t attributes.
 STAT_DEFERRED = """stat lstat fstat fstatat chmod fchmod fchmodat mkdir mkdirat
 	mkfifo mkfifoat mknod mknodat umask""".split()
@@ -113,6 +124,7 @@ WAIT_MACROS = "WIFEXITED WEXITSTATUS WIFSIGNALED WTERMSIG WIFSTOPPED WSTOPSIG WI
 # Protect the shipped subset independently of the files under review. Other
 # reviewed names can be added without changing the runner or its tests.
 REQUIRED = {
+	"wchar.h": WIDE_STRINGS + WIDE_NUMBERS + WIDE_CONVERSIONS,
 	"locale.h": ["setlocale", "localeconv"],
 	"sys/time.h": ["gettimeofday", "getitimer", "setitimer", "utimes"],
 	"sys/stat.h": ["futimens", "utimensat"],
@@ -135,6 +147,7 @@ REQUIRED = {
 }
 # ISO C11 7.24 excludes optional Annex K. Streams cover a sample of 7.21.
 PILOTS = {
+	"wchar.h": REQUIRED["wchar.h"] + WIDE_DEFERRED,
 	"locale.h": REQUIRED["locale.h"],
 	"sys/stat.h": REQUIRED["sys/stat.h"] + STAT_DEFERRED,
 	"dirent.h": REQUIRED["dirent.h"] + ["readdir_r", "scandir", "alphasort"],
@@ -184,6 +197,17 @@ def probe_header(header):
 def address_probe(header, names=None):
 	"""Take each public address so macros cannot substitute a call or hide a redirect."""
 	source = probe_header(header)
+	if header == "wchar.h":
+		# The conversion state remains opaque. Only pointed-to code units use this layout.
+		source += """_Static_assert(sizeof(wchar_t) == 4 && _Alignof(wchar_t) == 4, "wide code unit");
+_Static_assert(sizeof(wint_t) == 4 && WEOF == (wint_t)-1, "wide sentinel");
+_Static_assert(sizeof(size_t) == 8, "wide counts");
+_Static_assert(_Generic(&mbsinit, int (*)(const mbstate_t *): 1, default: 0), "state query");
+_Static_assert(_Generic(&mbrtowc, size_t (*)(wchar_t *, const char *, size_t, mbstate_t *): 1, default: 0), "decode");
+_Static_assert(_Generic(&wcrtomb, size_t (*)(char *, wchar_t, mbstate_t *): 1, default: 0), "encode");
+_Static_assert(_Generic(&mbsrtowcs, size_t (*)(wchar_t *, const char **, size_t, mbstate_t *): 1, default: 0), "byte cursor");
+_Static_assert(_Generic(&wcsrtombs, size_t (*)(char *, const wchar_t **, size_t, mbstate_t *): 1, default: 0), "wide cursor");
+"""
 	if header == "locale.h":
 		# Verify the borrowed record identity and the input qualification before pointer erasure.
 		source += """_Static_assert(_Generic(&localeconv, struct lconv *(*)(void): 1, default: 0), "localeconv");

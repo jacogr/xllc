@@ -5,6 +5,7 @@
 &import <dirent.h> { @opendir, @dirfd, @readdir, @closedir, &DirentNameOffset }
 &import <locale.h> { @setlocale, @localeconv, &LC_ALL }
 &import <ctype.h> { @isalpha, @tolower, @toupper }
+&import <wchar.h> { @mbrtowc, @wcslen }
 &import <wctype.h> { &WEOF, @towlower, @wctype, @iswctype, @wctrans, @towctrans }
 &import <string.h> { @memmove, @memchr, @strerror, @strcspn, @strchr, @strcpy }
 &import <strings.h> { @bcopy }
@@ -34,6 +35,15 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	; Leave the borrowed conventions opaque.
 	%conventions = @localeconv()
 	&if icmp eq ptr %conventions, null { &ret 82 }
+	; Decode one byte in the C locale using the internal conversion state.
+	~wide: [2 x i32] = zeroinitializer
+	%consumed = @mbrtowc(&addr(~wide[0]), &"A", 1, null)
+	; Only a complete conversion initializes the first code unit.
+	&if icmp ne i64 %consumed, 1 { &ret 83 }
+	; The C locale preserves this basic character.
+	&if icmp ne i32 ~wide[0], 'A' { &ret 84 }
+	; The second code unit remains the terminator.
+	&if icmp ne i64 &(@wcslen(&addr(~wide[0]))), 1 { &ret 85 }
 	; Create exclusively and pass the mode after the two fixed arguments.
 	%create = or i32 &O_CREAT, &O_EXCL
 	%access = or i32 &O_WRONLY, &O_CLOEXEC
