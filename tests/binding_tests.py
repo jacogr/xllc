@@ -429,38 +429,47 @@ def native_inspect_bindings():
 		"""Invoke the input-free form without any external tools available."""
 		return subprocess.run([driver, "inspect", "--bindings", *args], env=settings, capture_output=True, timeout=15)
 
-	def inventory(settings, provider, files):
+	def inventory(settings, provider, files, registered=None):
 		"""Require identical ordered metadata for text, JSON and single-key selection."""
+		registered = registered or {}
+		flags = []
+		for index, path in enumerate(registered.values()):
+			# Mix both option spellings in the same inventory.
+			flags.extend([f"-I{path}"] if index % 2 else ["-I", path])
 		rows = []
 		text = provider + "\n"
-		for key, path in sorted(files.items()):
+		for key, path in sorted({**files, **registered}.items()):
 			# Embedded offsets refer to compacted bytes. Disk aliases retain canonical origins.
-			origin = "builtin/" + key[:-2] + ".xlls" if provider == "embedded" else str(path.resolve())
+			origin = "builtin/" + key[:-2] + ".xlls" if provider == "embedded" and key not in registered else str(path.resolve())
 			data = path.read_bytes()
-			row = {"key": key, "bytes": len(data), "origin": origin}
+			registration = "cli" if key in registered else "base"
+			shadow = key in files and key in registered
+			row = {"key": key, "bytes": len(data), "origin": origin, "ecosystem": "c",
+				"registration": registration, "shadows_base": shadow}
 			rows.append(row)
-			line = f"{key}\t{len(data)}\t{origin}\n"
+			line = f"{key}\t{len(data)}\t{origin}\tc\t{registration}\t{str(shadow).lower()}\n"
 			text += line
-			single = report(run(key, "--json", settings=settings), 0)
+			single = report(run(key, *flags, "--json", settings=settings), 0)
 			if single["bindings"] != [row] or single["provider"] != provider:
 				# Selection must never include a sibling.
 				sys.exit(f"native_inspect_bindings: wrong selection {single}")
 			for args, expected in (((key,), (provider + "\n" + line).encode()), ((key, "--source"), data)):
 				# Raw mode must not add separators or even one trailing newline.
-				result = run(*args, settings=settings)
+				result = run(*flags, *args, settings=settings)
 				if result.returncode or result.stderr or result.stdout != expected:
 					sys.exit(f"native_inspect_bindings: unexpected {args} output {result}")
 		for _ in range(2):
 			# Filesystem enumeration order must not affect either rendering.
-			doc = report(run("--json", settings=settings), 0)
-			listing = run(settings=settings)
+			doc = report(run(*flags, "--json", settings=settings), 0)
+			listing = run(*flags, settings=settings)
 			if (doc["bindings"] != rows or doc["provider"] != provider or listing.returncode or
 					listing.stderr or listing.stdout != text.encode()):
 				# Include the actual rows to diagnose ordering and path differences.
 				sys.exit(f"native_inspect_bindings: wrong inventory {doc}, {listing}")
 
 	headers = runpy.run_path("tools/bindings.py")["inventory"]()
-	inventory(env, "embedded", {key: build / path for key, path in headers.items()})
+	embedded = {key: build / path for key, path in headers.items()}
+	inventory(env, "embedded", embedded)
 	# Use an actual import site to locate a declaration in the compacted source.
 	probe = Path("tests/native/c_bindings.xlls")
 	doc = report(subprocess.run([driver, "inspect", probe, "--json"], env=env, capture_output=True, timeout=15), 0)
@@ -497,13 +506,42 @@ def native_inspect_bindings():
 		(root / "alias.xlls").symlink_to(root / "z.xlls")
 		files = {name + ".h": root / (name + ".xlls") for name in ("z", "sys/custom", "--empty", "alias")}
 		inventory(disk, "disk", files)
+		# The inventory reads markers only, even when the remaining bytes are malformed.
+		unused = work / "unused"
+		unused.write_bytes(b"&binding c <z.h>\r\nbad\x00bytes")
+		api = work / "api"
+		api.write_bytes(b"; original\r\n&binding c <stdio.h>\r\ndeclare void @custom()\r\n")
+		alias = work / "alias"
+		alias.symlink_to(api)
+		extra = work / "extra"
+		extra.write_text("&binding c <app/new.h>\ndeclare void @extra()\n")
+		registered = {"z.h": unused, "stdio.h": alias, "app/new.h": extra}
+		inventory(env, "embedded", embedded, registered)
+		inventory(disk, "disk", files, registered)
+		error = report(run("-I", api, f"-I{alias}", "--json"), 1)["diagnostics"][0]
+		if (error["code"] != "duplicate_binding" or error["location"]["path"] != str(api)
+				or error["related"]["location"]["path"] != str(api)):
+			# Both sites identify the same physical marker even through an alias.
+			sys.exit(f"native_inspect_bindings: wrong duplicate {error}")
+		main = work / "main.xlls"
+		main.write_text('&include "api"\n&import <stdio.h> { @custom }\n&import <app/new.h> { @extra }\n')
+		for flags in ([], ["-I", alias]):
+			# Module queries see the include, with or without a matching explicit file.
+			doc = report(subprocess.run([driver, "inspect", main, f"-I{extra}", *flags, "--json"],
+				env=env, capture_output=True, timeout=15), 0)
+			for key, path, name in (("stdio.h", alias, "@custom"), ("app/new.h", extra, "@extra")):
+				# Declaration ranges refer to the exact bytes selected by standalone inspection.
+				raw = run("-I", path, key, "--source").stdout
+				row = next(item for item in doc["declarations"] if item["name"] == name)
+				if (doc["sources"][row["source"]] != str(path.resolve()) or selected(raw, row, "name_range") != name
+						or not any(item["provider_source"] == row["source"] for item in doc["imports"])):
+					sys.exit(f"native_inspect_bindings: wrong registered range {row}")
 		# A selected source must not open even an unreadable sibling.
 		(root / "broken.xlls").symlink_to(root / "absent")
 		result = run("z.h", "--source", settings=disk)
 		if result.returncode or result.stderr or result.stdout != (root / "z.xlls").read_bytes():
 			# Fetching a valid key is independent of directory traversal.
 			sys.exit("native_inspect_bindings: selected source depends on other headers")
-		main = work / "main.xlls"
 		main.write_text("&import <sys/custom.h> as api\n")
 		doc = report(subprocess.run([driver, "inspect", main, "--json"], env=disk, capture_output=True, timeout=15), 1)
 		error = doc["diagnostics"][0]
@@ -515,8 +553,8 @@ def native_inspect_bindings():
 				(disk, "stdio.h", "unreadable_source"), (dict(env, XLLC_BINDINGS_DIR=""), "stdio.h", "missing_bindings_directory"),
 				(dict(env, XLLC_BINDINGS_DIR="relative"), "stdio.h", "missing_bindings_directory")):
 			# All failures are unlocated. No header was imported by a source file.
-			error = report(run(key, "--json", settings=settings), 1)["diagnostics"][0]
-			failure = run(key, "--source", settings=settings)
+			error = report(run(key, "-I", unused, "--json", settings=settings), 1)["diagnostics"][0]
+			failure = run(key, f"-I{unused}", "--source", settings=settings)
 			if (error["code"] != code or "location" in error or failure.returncode != 1 or
 					failure.stdout or code.encode() not in failure.stderr):
 				# Never fall through to a builtin or emit a partial payload.

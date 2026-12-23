@@ -7,6 +7,7 @@
 &include "report.xlls"
 &include "usage.xlls"
 &import <dirent.h> { @opendir, @readdir, @closedir, &DT_DIR, &DT_REG, &DT_LNK, &DT_UNKNOWN, &DirentTypeOffset, &DirentNameOffset }
+&import <unistd.h> { @access }
 &import <errno.h> { @errno_location }
 &import <string.h> { @strcmp, @memcpy }
 
@@ -33,8 +34,11 @@ define private i1 @bindings.insert(&ref %Arena ~arena, &ref %BindingKeys ~keys, 
 	~next: ptr(%BindingKey) = ~keys/first
 	; Sort by key, including the suffix and slash in nested names.
 	&while icmp ne ptr ~next, null {
+		%order = @strcmp(~name, ~next[]/key/data)
+		; Replacements reuse the base key. Selection happens once during rendering.
+		&if icmp eq i32 %order, 0 { &ret true }
 		; The first larger entry becomes this node's successor.
-		&if icmp slt i32 &(@strcmp(~name, ~next[]/key/data)), 0 { &break }
+		&if icmp slt i32 %order, 0 { &break }
 		~prior = ~next
 		~next = ~next[]/next
 	}
@@ -113,16 +117,74 @@ define private i1 @bindings.walk(&ref %Context ~ctx, &ref %BindingKeys ~keys, %S
 	&ret @imports.header_error(~ctx, zeroinitializer, &s"unreadable_source", &s"cannot enumerate bindings directory", &s"select a header explicitly")
 }
 
-; Render one source without scanning any declaration or evaluating host guards.
-define private i1 @bindings.row(&ref %Json ~out, %Str %key, %Str %origin, %Str %bytes, i1 %json, i1 %source) {
+; Copy a validated identity into the same terminated key list used by disk discovery.
+define private i1 @bindings.add_key(&ref %Arena ~arena, &ref %BindingKeys ~keys, %Str %key) {
+	&ret @bindings.insert(~arena, ~keys, zeroinitializer, @str.slice(%key, 0, &(sub i64 %key/len, 2)))
+}
+
+; Combine base and registered names without touching the declarations of either.
+define private i1 @bindings.keys(&ref %Context ~ctx, &ref %BindingKeys ~keys) {
+	; A configured directory replaces the embedded inventory in full.
+	&if icmp ne i64 ~ctx/imports/directory/len, 0 {
+		&try @bindings.walk(~ctx, ~keys, zeroinitializer)
+	} &else {
+		%items: %HeaderBindings = load %Slice, ptr @bindings.inventory
+		~i: i64 = 0
+		; Embedded keys are already validated by the generator.
+		&while icmp ult i64 ~i, %items/len {
+			&try @bindings.add_key(~ctx/arena, ~keys, %items/data[~i]/key)
+			~i = add i64 ~i, 1
+		}
+	}
+	~file: ptr(%BindingFile) = ~ctx/imports/files/first
+	; Registration order cannot affect the final inventory order.
+	&while icmp ne ptr ~file, null {
+		&try @bindings.add_key(~ctx/arena, ~keys, ~file[]/key)
+		~file = ~file[]/next
+	}
+	&ret true
+}
+
+; Probe just the base name for a selected override. Never read a shadowed payload.
+define private i1 @bindings.shadow(&ref %Context ~ctx, %Str %key, %Str %relative, &ref i1 ~shadow) {
+	; The immutable table also distinguishes an empty builtin from an absent key.
+	&if icmp eq i64 ~ctx/imports/directory/len, 0 {
+		~unused: %Str
+		~shadow = @imports.builtin(%key, ~unused)
+		&ret true
+	}
+	~path: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~path)
+	; Build the same slash-terminated directory and relative name as disk lookup.
+	&try @buffer.append(~path, ~ctx/imports/directory)
+	&try @buffer.append(~path, %relative)
+	&try @buffer.append_byte(~path, 0)
+	; A new key may have no corresponding file or parent directory.
+	&if icmp ne i32 &(@access(~path/data, 0)), 0 { &ret true }
+	%dir = @opendir(~path/data)
+	; Directories with header-like names are not base entries.
+	&if icmp ne ptr %dir, null {
+		@closedir(%dir)
+		&ret true
+	}
+	~shadow = true
+	&ret true
+}
+
+; Keep the original three fields first in both projections.
+define private i1 @bindings.row(&ref %Json ~out, %Str %key, %Str %origin, %Str %bytes, i1 %registered, i1 %shadow, i1 %json, i1 %source) {
 	; Exact source includes embedded zeros and any original trailing newline.
 	&if %source { &ret @buffer.append(~out/buffer, %bytes) }
+	%registration = select i1 %registered, %Str &s"cli", %Str &s"base"
 	; Structured output preserves path boundaries and byte counts.
 	&if %json {
 		&try @json.object(~out)
 		&try @json.field.string(~out, &s"key", %key)
 		&try @json.field.unsigned(~out, &s"bytes", %bytes/len)
 		&try @json.field.string(~out, &s"origin", %origin)
+		&try @json.field.string(~out, &s"ecosystem", &s"c")
+		&try @json.field.string(~out, &s"registration", %registration)
+		&try @json.field.boolean(~out, &s"shadows_base", %shadow)
 		&ret @json.end_object(~out)
 	}
 	&try @buffer.append(~out/buffer, %key)
@@ -130,11 +192,18 @@ define private i1 @bindings.row(&ref %Json ~out, %Str %key, %Str %origin, %Str %
 	&try @buffer.append_decimal(~out/buffer, %bytes/len)
 	&try @buffer.append_byte(~out/buffer, 9)
 	&try @buffer.append(~out/buffer, %origin)
-	&ret @buffer.append_byte(~out/buffer, 10)
+	&try @buffer.append(~out/buffer, &s"\09c\09")
+	&try @buffer.append(~out/buffer, %registration)
+	%flag = select i1 %shadow, %Str &s"\09true\0A", %Str &s"\09false\0A"
+	&ret @buffer.append(~out/buffer, %flag)
 }
 
-; Resolve a validated key through the same virtual or canonical path used for imports.
-define private i1 @bindings.item(&ref %Context ~ctx, &ref %Json ~out, %Str %key, %Str %bytes, i1 %json, i1 %source) {
+; Select through the module resolver and render exactly one physical or virtual source.
+define private i1 @bindings.item(&ref %Context ~ctx, &ref %Json ~out, %Str %key, i1 %json, i1 %source) {
+	~replacement: ptr(%BindingFile)
+	~bytes: %Str = zeroinitializer
+	; Share key precedence and unknown-header diagnostics with angle imports.
+	&try @imports.header(~ctx, zeroinitializer, %key, ~replacement, ~bytes)
 	~path: %Buffer = zeroinitializer
 	&defer @buffer.destroy(~path)
 	%embedded = icmp eq i64 ~ctx/imports/directory/len, 0
@@ -142,19 +211,31 @@ define private i1 @bindings.item(&ref %Context ~ctx, &ref %Json ~out, %Str %key,
 	&if !@catalogue.header(%key, %embedded, ~path) {
 		&ret @imports.header_error(~ctx, zeroinitializer, &s"unknown_header", &s"unknown header key", &s"select a valid header")
 	}
+	; Explicit files already have canonical paths and immutable source bytes.
+	&if icmp ne ptr ~replacement, null {
+		~shadow: i1 = false
+		; Raw retrieval has no provenance fields and needs no base lookup.
+		&if !%source { &try @bindings.shadow(~ctx, %key, @buffer.view(~path), ~shadow) }
+		&ref ~src: %Source = ~ctx/sources/data[&(zext i32 ~replacement[]/source to i64)]
+		&ret @bindings.row(~out, %key, ~src/path, ~src/bytes, true, ~shadow, %json, %source)
+	}
 	; Borrow immutable compacted bytes directly from the generated table.
-	&if %embedded { &ret @bindings.row(~out, %key, @buffer.view(~path), %bytes, %json, %source) }
+	&if %embedded { &ret @bindings.row(~out, %key, @buffer.view(~path), ~bytes, false, false, %json, %source) }
 	~walk: %Inclusion = zeroinitializer
 	~walk/inputs = &addr(~ctx/inputs)
 	~walk/items = &addr(~ctx/diagnostics)
 	~id: i64
+	; Base disk entries share the same input cache as explicit files.
 	&try @include.input(~walk, zeroinitializer, ~ctx/imports/directory, @buffer.view(~path), ~id)
 	&ref ~input: %Input = ~ctx/inputs/data[~id]
-	&ret @bindings.row(~out, %key, ~input/path, ~input/bytes, %json, %source)
+	&ret @bindings.row(~out, %key, ~input/path, ~input/bytes, false, false, %json, %source)
 }
 
-; Buffer a complete listing or a single selected payload before writing to stdout.
+; Buffer the complete response so a registration or lookup error publishes no partial list.
 define private i1 @bindings.render(&ref %Context ~ctx, &ref %Json ~out, %Str %key, i1 %json, i1 %source) {
+	; Standalone inspection has no root graph, only explicit file registrations.
+	&try @registry.load(~ctx)
+	; Validate the configured base even when a registration wins.
 	&try @imports.directory(~ctx, zeroinitializer)
 	%embedded = icmp eq i64 ~ctx/imports/directory/len, 0
 	~provider: %Str = &s"disk"
@@ -172,25 +253,15 @@ define private i1 @bindings.render(&ref %Context ~ctx, &ref %Json ~out, %Str %ke
 	}
 	; Selection must not enumerate or touch any other header.
 	&if icmp ne ptr %key/data, null {
-		~bytes: %Str = zeroinitializer
-		; Disk selection opens the requested key directly, including override-only names.
-		&if %embedded { &try @imports.builtin(~ctx, zeroinitializer, %key, ~bytes) }
-		&try @bindings.item(~ctx, ~out, %key, ~bytes, %json, %source)
-	} &elif %embedded {
-		%items: %HeaderBindings = load %Slice, ptr @bindings.inventory
-		~i: i64 = 0
-		; The generator already ordered all embedded keys.
-		&while icmp ult i64 ~i, %items/len {
-			&try @bindings.item(~ctx, ~out, %items/data[~i]/key, %items/data[~i]/source, %json, false)
-			~i = add i64 ~i, 1
-		}
+		&try @bindings.item(~ctx, ~out, %key, %json, %source)
 	} &else {
 		~keys: %BindingKeys = zeroinitializer
-		&try @bindings.walk(~ctx, ~keys, zeroinitializer)
+		; Resolve the effective names only after all registrations are valid.
+		&try @bindings.keys(~ctx, ~keys)
 		~node: ptr(%BindingKey) = ~keys/first
 		; An empty directory yields a successful empty inventory.
 		&while icmp ne ptr ~node, null {
-			&try @bindings.item(~ctx, ~out, ~node[]/key, zeroinitializer, %json, false)
+			&try @bindings.item(~ctx, ~out, ~node[]/key, %json, false)
 			~node = ~node[]/next
 		}
 	}
@@ -227,7 +298,7 @@ define internal i32 @inspect.bindings(&ref %Context ~ctx, i32 %argc, ptr(ptr) %a
 	~status: i32 = &Status.Failure
 	; Source-only flags and extra positional arguments have no meaning here.
 	&if ~invalid {
-		~status = @cli.usage(~ctx, &s"unexpected_arguments", &s"expected inspect --bindings [HEADER] [--json | --source]")
+		~status = @cli.usage(~ctx, &s"unexpected_arguments", &s"expected inspect --bindings [HEADER] [-I FILE] [--json | --source]")
 	} &else {
 		~out: %Json = zeroinitializer
 		&defer @json.destroy(~out)

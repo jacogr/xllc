@@ -15,7 +15,7 @@
 ; Direct inventory queries have no importing source in which to locate a failure.
 define internal i1 @imports.header_error(&ref %Context ~ctx, %Span %site, %Str %code, %Str %message, %Str %help) {
 	~item: %Diagnostic = zeroinitializer
-	~item/unlocated = icmp eq i64 ~ctx/sources/len, 0
+	~item/unlocated = icmp eq i64 %site/end, 0
 	~item/primary = %site
 	~item/code = %code
 	~item/message = %message
@@ -50,8 +50,8 @@ define internal i1 @imports.directory(&ref %Context ~ctx, %Span %site) {
 	&ret true
 }
 
-; Resolve only a requested key, leaving all other source bytes unparsed.
-define internal i1 @imports.builtin(&ref %Context ~ctx, %Span %site, %Str %key, &ref %Str ~bytes) {
+; A missing builtin may be a user addition during effective inventory inspection.
+define internal i1 @imports.builtin(%Str %key, &ref %Str ~bytes) {
 	%items: %HeaderBindings = load %Slice, ptr @bindings.inventory
 	~i: i64 = 0
 	; Keys are unique and the immutable table is small.
@@ -63,6 +63,18 @@ define internal i1 @imports.builtin(&ref %Context ~ctx, %Span %site, %Str %key, 
 		}
 		~i = add i64 ~i, 1
 	}
+	&ret false
+}
+
+; Resolve a key against the validated directory setting for both inspection and imports.
+define internal i1 @imports.header(&ref %Context ~ctx, %Span %site, %Str %key, &ref ptr(%BindingFile) ~replacement, &ref %Str ~bytes) {
+	~replacement = @registry.find(~ctx/imports/files, %key)
+	; Never open a base header for an explicitly supplied identity.
+	&if icmp ne ptr ~replacement, null { &ret true }
+	; Disk selection resolves the physical file in the caller's input inventory.
+	&if icmp ne i64 ~ctx/imports/directory/len, 0 { &ret true }
+	; Embedded selection must find the key before resolving any export.
+	&if @imports.builtin(%key, ~bytes) { &ret true }
 	&ret @imports.header_error(~ctx, %site, &s"unknown_header", &s"unknown header key", &s"select a shipped binding")
 }
 
@@ -503,12 +515,8 @@ define internal i1 @imports.resolve(&ref %Context ~ctx) {
 		; Every angle request validates the override, including registered keys.
 		&if ~row[]/shipped {
 			&try @imports.directory(~ctx, ~row[]/site)
-			~row[]/replacement = @registry.find(~ctx/imports/files, ~row[]/name)
-			; Never open a base header for an explicitly supplied identity.
-			&if and i1 &(icmp eq ptr ~row[]/replacement, null), &(icmp eq i64 ~ctx/imports/directory/len, 0) {
-				; Diagnose a missing header before resolving any export.
-				&try @imports.builtin(~ctx, ~row[]/site, ~row[]/name, ~bytes)
-			}
+			; Preserve the requesting site on a failed inventory lookup.
+			&try @imports.header(~ctx, ~row[]/site, ~row[]/name, ~row[]/replacement, ~bytes)
 		}
 		%before = ~ctx/diagnostics/len
 		~row[]/provider = @catalogues.discover(~ctx, ~row[], ~bytes)
