@@ -461,7 +461,7 @@ def check_binding_annotations(abi, functions):
 	protected = {"memchr": (0, 1), "memcmp": (1, 2), "memmove": (2,), "strerror": (0,),
 		"strchr": (0, 1), "strpbrk": (0, 1, 2), "strrchr": (0, 1), "strstr": (0, 1, 2),
 		"bcmp": (1, 2), "bcopy": (1,), "index": (0, 1), "rindex": (0, 1),
-		"strcasecmp": (1, 2), "strncasecmp": (1, 2), "atoi": (1,), "atol": (1,), "atoll": (1,),
+		"strcasecmp": (1, 2), "strncasecmp": (1, 2), "atof": (1,), "atoi": (1,), "atol": (1,), "atoll": (1,),
 		"wctype": (1,), "wctrans": (1,)}
 	if sys.platform == "linux":
 		# glibc lends a read-only transformation descriptor, erased to ptr in LLVM.
@@ -608,6 +608,9 @@ def native_c_bindings():
 			missing = set(names) - reviewed[key].keys()
 			if missing:
 				sys.exit(f"native_c_bindings: {host} missing {key} {sorted(missing)}")
+		if ("stdlib.h", "strtold") not in skips:
+			# The Linux targets require different long double return types.
+			sys.exit(f"native_c_bindings: {host} missing strtold deferral")
 		other = {(key, name) for key, name in skips if name not in abi["PILOTS"].get(key, ())}
 		if other != omissions:
 			# Host-specific omissions must remain inside their corresponding guards.

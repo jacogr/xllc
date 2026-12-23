@@ -118,7 +118,9 @@ def type_tree(node, macros):
 		elif spelling in ("float", "double", "long double"):
 			# A storage size does not establish a floating-point representation or calling ABI.
 			tree["bits"] = width(spelling.upper().replace(" ", "_"))
-			tree.setdefault("review", "floating-point ABI requires review")
+			if spelling == "long double" or tree["bits"] != {"float": 32, "double": 64}[spelling]:
+				# Even an eight-byte long double can differ across the supported profiles.
+				tree.setdefault("review", "floating-point ABI requires review")
 		elif spelling != "void":
 			# Void is a complete description of an absent result or untyped pointee.
 			tree["review"] = "unsupported builtin type"
@@ -382,6 +384,10 @@ def render_type(node, reasons, *, parameter=False, pointee=False):
 	elif kind == "BuiltinType" and node["spelling"] == "void" and not parameter:
 		# Only a result can use literal void. A void pointee contributes no element.
 		source, lowered = ("" if pointee else "void"), "void"
+	elif (kind == "BuiltinType" and node["spelling"] in ("float", "double")
+			and not (parameter or pointee or "review" in node)):
+		# Only scalar results are reviewed. The emitted C declaration must agree.
+		source = lowered = node["spelling"]
 	elif kind == "BuiltinType" and "signed" in node and node.get("bits"):
 		# Signedness remains in the evidence even though LLVM integers are signless.
 		source = lowered = f'i{node["bits"]}'
@@ -521,6 +527,10 @@ def source_matches(node, inspected):
 	if node.get("kind") != "BuiltinType":
 		# Unknown records require separate source checks.
 		return False
+	if node.get("spelling") in ("float", "double", "long double"):
+		# Equal-width integers cannot substitute for floating-point registers.
+		return (node["spelling"] != "long double" and "review" not in node
+			and inspected.get("spelling") == node["spelling"])
 	expected = "void" if node.get("spelling") == "void" else f'i{node.get("bits")}'
 	return inspected.get("spelling") == expected
 
@@ -540,7 +550,7 @@ def abi_declaration(ir, symbol):
 		# A duplicated or missing declaration cannot prove a match.
 		return None
 	line = lines[0]
-	match = re.fullmatch(r"declare (?:ccc )?((?:(?:signext|zeroext|inreg|noundef|noalias|nonnull) )*(?:void|ptr|i\d+)) "
+	match = re.fullmatch(r"declare (?:ccc )?((?:(?:signext|zeroext|inreg|noundef|noalias|nonnull) )*(?:void|ptr|i\d+|float|double)) "
 		+ re.escape(symbol) + r"\(([^()]*)\)(?: #(\d+))?", line)
 	if not match:
 		# Unfamiliar conventions, aggregates and parameterized attributes require manual review.
@@ -563,8 +573,15 @@ def abi_declaration(ir, symbol):
 		args.pop()
 	parts = [match[1].split()[::-1]] + [arg.split() for arg in args]
 	attributes = []
-	for part in parts:
+	for index, part in enumerate(parts):
 		# Fail closed on any argument fact outside the reviewed subset.
+		if part and index == 0 and part[0] in ("float", "double"):
+			# Permit only ordinary floating results without integer ABI extensions.
+			if set(part[1:]) - {"noundef"}:
+				# An unfamiliar attribute still needs independent evidence.
+				return None
+			attributes.append([])
+			continue
 		if not part or not re.fullmatch(r"ptr|void|i\d+", part[0]):
 			# Reject aggregates and unfamiliar scalar types.
 			return None
