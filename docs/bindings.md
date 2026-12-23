@@ -15,6 +15,7 @@ The [maintained disk bindings](../bindings) cover the compiler's libc and POSIX 
 
 | Header | Functions exposed to callers |
 |---|---|
+| [locale.h](../bindings/locale.xlls) | setlocale, localeconv and the six C11 category constants |
 | [ctype.h](../bindings/ctype.xlls) | C11 narrow character predicates and case conversions |
 | [wctype.h](../bindings/wctype.xlls) | C11 wide character predicates, case conversions, named classes and transformations, plus `&WEOF` |
 | [stdlib.h](../bindings/stdlib.xlls) | malloc, calloc, realloc, aligned_alloc, free, exit, getenv, realpath, mkstemp, mkdtemp, atoi, atol, atoll, strtol, strtoll, strtoul, strtoull, atof, strtod, strtof |
@@ -55,6 +56,13 @@ Use `@strtoul` or `@strtoull` for an unsigned result with the same input, end sl
 For floating conversions, `@atof` returns `double` without an end pointer. Use `@strtod` for `double` or `@strtof` for `float` with an optional end slot and no base argument. The same protection and lifetime rules apply to the suffix. The [long double ABI](https://github.com/jacogr/xllc/issues/589) varies across targets, so the catalogue omits `strtold`.
 
 For `<inttypes.h>`, use `@strtoimax` for signed `intmax_t` and `@strtoumax` for unsigned `uintmax_t`. Both use `i64` on the supported targets. The same end-slot and lifetime rules apply. A conversion can pass its protected suffix directly to the next conversion.
+
+Use `@setlocale(&LC_ALL, &"C")` to select the C locale for the process.
+Pass null as the second argument to query a category. A null result indicates
+failure. Copy the borrowed name before the next call to `@setlocale`.
+`@localeconv()` lends a read-only opaque `%Lconv` pointer. A locale change
+or another call to `@localeconv` may overwrite its data. Never modify or free
+either result.
 
 For `<ctype.h>`, pass EOF or an unsigned byte promoted to C `int`. Use `zext i8 %byte to i32` for a byte loaded from storage. Test classification results against zero because the implementation can return a mask. The [import example](../tests/native/c_bindings.xlls) uses the callable symbols even when the SDK also provides function-like macros.
 

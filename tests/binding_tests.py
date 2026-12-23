@@ -664,6 +664,14 @@ def check_binding_annotations(abi, functions):
 		# Preserve the raw timing buffer and the typed calendar arguments.
 		if functions[name]["parameters"][slot]["type"]["spelling"] != spelling:
 			sys.exit(f"native_c_bindings: changed time argument for {name} slot {slot}")
+	for name, spelling in (("setlocale", "ptr(&const i8)"), ("localeconv", "ptr(&const %Lconv)")):
+		# Both C results borrow libc storage even though their C pointees are mutable.
+		if functions[name]["return"]["spelling"] != spelling:
+			sys.exit(f"native_c_bindings: changed borrowed result for {name}")
+	locale = functions["setlocale"]["parameters"][1]
+	if locale["mode"] != "ordinary" or locale["type"]["spelling"] != "ptr(&const i8)":
+		# A nullable string argument supports queries without changing the locale.
+		sys.exit("native_c_bindings: changed locale name argument")
 	for name, slot, spelling in (("futimens", 1, "ptr(&const)"), ("utimensat", 1, "ptr(&const i8)"),
 			("utimensat", 2, "ptr(&const)")):
 		# Require ordinary read-only pointers so callers can also pass null.
@@ -851,6 +859,9 @@ def native_c_bindings():
 				if item["kind"] == "function":
 					source = Path(doc["sources"][item["source"]])
 					actual[selected(source.read_bytes(), item)] = source
+			# Locale data belongs to libc. The public handle exposes no fields.
+			if not any(item["name"] == "%Lconv" and item.get("rhs") == "opaque" for item in doc["declarations"]):
+				sys.exit("native_c_bindings: expected opaque locale conventions")
 			if actual != origins:
 				# Missing or misplaced functions indicate a provider or alias mismatch.
 				sys.exit(f"native_c_bindings: wrong host declarations {actual.items() ^ origins.items()}")
