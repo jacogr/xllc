@@ -27,6 +27,7 @@ The [maintained disk bindings](../bindings) cover the compiler's libc and POSIX 
 | [dirent.h](../bindings/dirent.xlls) | opendir, fdopendir, dirfd, readdir, rewinddir, telldir, seekdir, closedir |
 | [fcntl.h](../bindings/fcntl.xlls) | open, fcntl, access modes and descriptor flags |
 | [sys/wait.h](../bindings/sys/wait.xlls) | waitpid |
+| [sys/time.h](../bindings/sys/time.xlls) | gettimeofday, getitimer, setitimer, utimes and interval timer identifiers |
 | [time.h](../bindings/time.xlls) | clock, clock_gettime, clock_getres, timespec_get, clock identifiers, time, difftime, gmtime, localtime, gmtime_r, localtime_r, mktime, strftime |
 | [float.h](../bindings/float.xlls) | float and double limits, precision and exponent ranges |
 | [limits.h](../bindings/limits.xlls) | integer bounds, CHAR_BIT and MB_LEN_MAX |
@@ -114,6 +115,18 @@ name if it must survive changes to the timezone. `@mktime` interprets and
 normalizes a writable record in local time. Use `@strftime` with a separate
 writable output buffer, its byte capacity, a format and a readable record.
 A zero result gives no usable length.
+
+For wall time in microseconds, import `%Timeval` and `@gettimeofday` from
+`<sys/time.h>`. Call `@gettimeofday(&addr(~now), null)` with writable
+`~now: %Timeval` and check for zero. The first field holds seconds. The
+fractional field `tv_usec` uses `i32` on Darwin and `i64` on glibc.
+For `@utimes`, supply a path and a pointer to the first of two consecutive
+`%Timeval` records in access and modification order, or null for current time.
+
+`@getitimer` writes to an `%Itimerval` record. Its `it_interval` field holds
+the repeat interval and `it_value` holds the remaining time. `@setitimer`
+changes the process timer and accepts a separate output for the old settings
+or null. A timer expiration can deliver a signal to the process.
 
 Use an explicit variadic call for `@open`. Combine one access mode with any
 optional flags using `or i32`. To read an existing file with a NUL-terminated

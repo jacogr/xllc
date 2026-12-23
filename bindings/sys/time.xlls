@@ -1,0 +1,30 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&cfg(os = "darwin") {
+	; Darwin uses signed 32-bit microseconds followed by tail padding.
+	%Timeval = &type { tv_sec: i64, tv_usec: i32 }
+}
+&cfg(os = "linux") {
+	; Both glibc profiles use signed long for seconds and microseconds.
+	%Timeval = &type { tv_sec: i64, tv_usec: i64 }
+}
+
+; The repeat interval precedes the remaining time until expiration.
+%Itimerval = &type { it_interval: %Timeval, it_value: %Timeval }
+
+; Read wall time into writable storage. Pass null for the obsolete timezone.
+declare i32 @gettimeofday(ptr(%Timeval), ptr)
+
+; Read a process interval timer into caller-owned storage.
+declare i32 @getitimer(i32, ptr(%Itimerval))
+
+; Replace a process timer and optionally capture its previous settings.
+declare i32 @setitimer(i32, ptr(&const %Itimerval), ptr(%Itimerval))
+
+; Supply two consecutive records for access and modification times, or null for now.
+declare i32 @utimes(ptr(&const i8), ptr(&const %Timeval))
+
+&const ITIMER_REAL = 0
+&const ITIMER_VIRTUAL = 1
+&const ITIMER_PROF = 2

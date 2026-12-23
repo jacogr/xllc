@@ -56,6 +56,7 @@ INTEGER_CONSTANTS = {
 		("int", 32): "DT_UNKNOWN DT_DIR DT_REG DT_LNK".split(),
 		("size_t", 64): ["DirentTypeOffset", "DirentNameOffset"],
 	},
+	"sys/time.h": {("int", 32): ["ITIMER_REAL", "ITIMER_VIRTUAL", "ITIMER_PROF"]},
 	"time.h": {
 		("int", 32): "CLOCK_REALTIME CLOCK_MONOTONIC CLOCK_PROCESS_CPUTIME_ID CLOCK_THREAD_CPUTIME_ID TIME_UTC".split(),
 		("clock_t", 64): ["CLOCKS_PER_SEC"],
@@ -98,6 +99,7 @@ MATH_MACROS = """fpclassify isfinite isinf isnan isnormal signbit
 # Protect the shipped subset independently of the files under review. Other
 # reviewed names can be added without changing the runner or its tests.
 REQUIRED = {
+	"sys/time.h": ["gettimeofday", "getitimer", "setitimer", "utimes"],
 	"time.h": """clock clock_gettime clock_getres timespec_get time difftime
 		gmtime localtime gmtime_r localtime_r mktime strftime""".split(),
 	"dirent.h": "opendir fdopendir dirfd readdir rewinddir telldir seekdir closedir".split(),
@@ -116,6 +118,7 @@ REQUIRED = {
 # ISO C11 7.24 excludes optional Annex K. Streams cover a sample of 7.21.
 PILOTS = {
 	"dirent.h": REQUIRED["dirent.h"] + ["readdir_r", "scandir", "alphasort"],
+	"sys/time.h": REQUIRED["sys/time.h"],
 	"time.h": REQUIRED["time.h"],
 	"fcntl.h": REQUIRED["fcntl.h"],
 	"unistd.h": REQUIRED["unistd.h"],
