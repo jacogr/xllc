@@ -31,6 +31,8 @@ Use ordinary unquoted named LLVM identifiers for annotated SSA names and shortha
 
 ### Source inclusion
 
+The planned [`&binding c <name.h>` directive](bindings-plan.md#user-binding-registration) lets a marked include register a header for explicit import.
+
 `&include` composes one module from a root file and its dependencies. By convention each file lists its own dependencies at the top.
 
 ```llvm

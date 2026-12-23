@@ -7,6 +7,8 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 The [C track](native-plan.md#external-bindings) lets a source file name external functions through a local namespace. Each declaration keeps the actual LLVM symbol. An import makes the interface available, a qualified use selects a declaration, and the final link supplies its implementation.
 
+For the planned per-file alternative to a directory override, see [user binding registration](bindings-plan.md#user-binding-registration).
+
 See the [embedded bindings plan](bindings-plan.md) for the compiler adoption and remaining distribution steps.
 
 ## Installed libc bindings
