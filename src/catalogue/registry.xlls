@@ -142,6 +142,8 @@ define private i1 @registry.visit(&ref %Context ~ctx, %Str %path) {
 	~id: i64 = @index.find(~files/paths, ~canonical)
 	; Only a new path needs a prefix read.
 	&if icmp eq i64 ~id, -1 {
+		; A malformed or conflicting candidate still incurred discovery work.
+		~files/candidates = add i64 ~files/candidates, 1
 		~id = ~files/entries/len
 		; Stop on a bad marker even when no import selects the file.
 		&try @registry.scan(~ctx, ~canonical)
@@ -167,6 +169,8 @@ define internal i1 @registry.load(&ref %Context ~ctx) {
 		&try @registry.visit(~ctx, ~args/data[~i])
 		~i = add i64 ~i, 1
 	}
+	; The canonical index now protects all arguments from report publication.
+	~args/len = 0
 	&ret true
 }
 
@@ -188,6 +192,8 @@ define internal i1 @registry.includes(&ref %Context ~ctx) {
 			&try @registry.resolve(~ctx, ~files/entries/data[%id]/file[])
 			&continue
 		}
+		; Count distinct active providers even when their logical keys conflict.
+		~files/candidates = add i64 ~files/candidates, 1
 		~record: %BindingFile
 		~record/path = ~src/path
 		~record/identity = ~src/binding

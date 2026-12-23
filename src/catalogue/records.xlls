@@ -19,7 +19,7 @@
 %BindingEntry = &struct { file: ptr(%BindingFile), size: i64 }
 %BindingFiles = &struct {
 	pending: %Array(%Str), entries: %Array(%BindingEntry), paths: %Index, keys: %Index,
-	marker: %Buffer, loads: i64
+	marker: %Buffer, candidates: i64, loads: i64
 }
 
 ; A registration retains its containing file and original directive even on a cache hit.

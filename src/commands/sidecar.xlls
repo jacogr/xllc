@@ -211,6 +211,13 @@ define private i1 @sidecar.safe(&ref %Context ~ctx, %Str %path, ptr %resolved) {
 		}
 		~i = add i64 ~i, 1
 	}
+	~pending: i64 = 0
+	; An early failure can leave later CLI candidates outside the canonical index.
+	&while icmp ult i64 ~pending, ~ctx/imports/files/pending/len {
+		; Protect each spelling including a missing target and any intervening symlinks.
+		&try @sidecar.separate(%path, ~ctx/imports/files/pending/data[~pending])
+		~pending = add i64 ~pending, 1
+	}
 	; The requested root might itself be missing.
 	&try @sidecar.separate(%path, @machine.string(~ctx/report/source))
 	; A failed build can leave an absent output or an earlier artifact.
@@ -218,14 +225,16 @@ define private i1 @sidecar.safe(&ref %Context ~ctx, %Str %path, ptr %resolved) {
 		; Refuse identical entries even before either file exists.
 		&try @sidecar.separate(%path, @machine.string(~ctx/report/output))
 	}
-	; Never create the missing dependency responsible for a load failure.
-	&if icmp ne i64 ~ctx/diagnostics/len, 0 {
-		&ref ~first: %Diagnostic = ~ctx/diagnostics/data[0]
+	~diagnostic: i64 = 0
+	; Registration and ordinary source discovery can each encounter a missing input.
+	&while icmp ult i64 ~diagnostic, ~ctx/diagnostics/len {
+		&ref ~item: %Diagnostic = ~ctx/diagnostics/data[~diagnostic]
 		; Both source and link loaders retain the attempted path as their first fact.
-		&if or i1 &(@str.equal(~first/code, &s"unreadable_source")), &(@str.equal(~first/code, &s"unreadable_link_input")) {
-			; Check relative spellings independently of realpath success.
-			&try @sidecar.separate(%path, ~first/facts[0]/string)
+		&if or i1 &(@str.equal(~item/code, &s"unreadable_source")), &(@str.equal(~item/code, &s"unreadable_link_input")) {
+			; Never create a missing dependency through a failure report.
+			&try @sidecar.separate(%path, ~item/facts[0]/string)
 		}
+		~diagnostic = add i64 ~diagnostic, 1
 	}
 	; A new report cannot be an existing input.
 	&if icmp eq ptr %resolved, null { &ret true }

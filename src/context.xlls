@@ -21,7 +21,7 @@
 ; Snapshot the available prefix even when loading or declaration collection failed.
 define internal void @context.snapshot(&ref %Context ~ctx, &ref %Snapshot ~out) {
 	~out/files = ~ctx/sources/len
-	~out/candidates = ~ctx/imports/files/paths/len
+	~out/candidates = ~ctx/imports/files/candidates
 	~out/registrations = ~ctx/imports/files/keys/len
 	~out/loads = ~ctx/imports/files/loads
 	~out/fragments = ~ctx/fragments/len

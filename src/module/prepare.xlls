@@ -83,9 +83,14 @@ define private i1 @module.load(&ref %Context ~ctx, %Str %path) {
 	; Make requires the requested root before any optional prerequisite.
 	&try @include.source(~walk, zeroinitializer, zeroinitializer, %path, &SourceEdge::Include, ~id)
 	; Discover explicit keys before the first include without loading their bodies.
-	&try @registry.load(~ctx)
-	; Active includes retain all physical edges and their own source IDs.
-	&try @include.descend(~walk, ~id)
+	%discovered = @registry.load(~ctx)
+	; A failure report must still protect active includes and embedded assets.
+	&if or i1 %discovered, ~ctx/report/enabled {
+		; Walk only the ordinary graph, never imports from a partial registry.
+		&try @include.descend(~walk, ~id)
+	}
+	; Never reconcile or collect a failed registration inventory.
+	&try %discovered
 	&ret @registry.includes(~ctx)
 }
 

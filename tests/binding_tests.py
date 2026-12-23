@@ -442,6 +442,28 @@ def native_binding_files():
 			if unused.read_bytes() != original:
 				# A failed publication must leave registration metadata and payload intact.
 				sys.exit("native_binding_files: overwrote unloaded provider")
+		# A failed registration can precede both later flags and active source discovery.
+		leaf = root.parent / "lib.xlls"
+		leaf.write_text("declare void @helper()\n")
+		asset = root.parent / "bytes"
+		asset.write_bytes(b"payload")
+		root.write_text('&include "lib.xlls"\n@data = constant ptr &embed z"bytes"\n')
+		missing = work / "absent"
+		failed = ["-Iabsent", "-Ialias", "-Inew", "-o", "failed.bc", "--report"]
+		for destination in (leaf, asset, unused, alias, extra, missing):
+			# Retain both the requested alias and the referent, even for later arguments.
+			before = destination.read_bytes() if destination.exists() else None
+			result = run("build", root, *failed, destination, status=1)
+			after = destination.read_bytes() if destination.exists() else None
+			if b"report_write_failed" not in result.stderr or before != after or not alias.is_symlink():
+				# A failure report cannot overwrite or create a dependency.
+				sys.exit(f"native_binding_files: unsafe failure report at {destination}: {result}")
+		failure = work / "failure.json"
+		run("build", root, *failed, failure, status=1)
+		doc = json.loads(failure.read_bytes())
+		if doc["success"] or doc["diagnostics"][0]["code"] != "unreadable_source":
+			# Independent destinations still receive the original registration error.
+			sys.exit(f"native_binding_files: missing independent failure report {doc}")
 		second = work / "second"
 		second.write_text("&binding c <stdio.h>\n")
 		error = reject("duplicate_binding", "-I", custom, "-Isecond")
@@ -712,6 +734,13 @@ def native_inspect_bindings():
 		registered = {"sys/custom.h": unused, "stdio.h": alias, "app/new.h": extra, "pipe.h": pipe}
 		inventory(env, "embedded", embedded, registered)
 		inventory(disk, "disk", files, registered)
+		conflict = work / "conflict"
+		conflict.write_text("&binding c <stdio.h>\n")
+		duplicate = run("-I", alias, "-I", api, "-I", conflict, "--json", "--stats")
+		if (duplicate.returncode != 1 or json.loads(duplicate.stdout)["diagnostics"][0]["code"] != "duplicate_binding"
+				or b"bindings: candidates=2 registrations=1 loads=2" not in duplicate.stderr):
+			# Count the rejected provider, coalescing both spellings of the original.
+			sys.exit(f"native_inspect_bindings: wrong conflict counts {duplicate}")
 		# Cross several stdio buffers before the first significant token.
 		extra.write_bytes(b";" + b"x" * 32765 + b"\r\n\t&binding c <app/new.h>  ; note\r\n\x00")
 		flags = ["-I", api, f"-I{alias}", "-I", extra, "-I", unused, "-I", api, "--stats"]
