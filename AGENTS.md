@@ -48,6 +48,7 @@ Follow the [T0–T5 build and test plan](docs/testing-plan.md) for migration wor
 - Identify the defect in XLLC or its tooling that each test would catch. Use representative calls to check lowering, access permissions and linking. Leave libc behavior to its own suite.
 - Use independent ABI evidence for reviewed bindings. Keep tool behavior tests on controlled inputs so ordinary catalogue additions need no test changes.
 - Keep subsystem tests in focused modules as those areas change. Register groups in `tests/run.py` and preserve their names, ordering and `TEST` filtering. Declare prerequisites beside the check in `registered()`. Use `native=True` for local driver commands, `shared=True` for selected builds and `assets=` for independent generated inputs. Confirm selection with `make -s test TEST=plain PLAN=1` or list names with `make -s test LIST=1`.
+- Use `make -s test LIST=cases` for qualified fixture selectors. Declare legacy table ownership with `legacy(check)` beside registration. Keep each table under one owner and run `make test TEST=runner_discovery` when changing discovery.
 
 ## Copyright headers
 
