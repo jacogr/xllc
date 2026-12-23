@@ -3,10 +3,10 @@
 
 """Shared runner paths, source builds and checks for compiler reports."""
 
+from importlib.util import module_from_spec, spec_from_file_location
 import os
 from pathlib import Path
 import re
-import runpy
 import shutil
 import subprocess
 import sys
@@ -22,16 +22,30 @@ build = Path("build")
 compiler = os.environ.get("COMPILER", "build/xllc")
 
 
+def bootstrap_api():
+	"""Load an independent translator without runpy changing sys.argv or sys.modules."""
+	spec = spec_from_file_location("fixture_bootstrap", bootstrap)
+	driver = module_from_spec(spec)
+	spec.loader.exec_module(driver)
+	return driver
+
+
+def stable_expansion(name, path):
+	"""Require two identical expansions from the same bootstrap instance."""
+	driver = bootstrap_api()
+	source = driver.read_module(path)
+	ir = driver.expand(source)
+	if ir != driver.expand(source):
+		# Counters and literal collections must start fresh for each module.
+		sys.exit(f"{name}: unstable generated text")
+	return ir
+
+
 def run_example(name, expected, directory="tests/run", stderr=None, *, builder=compiler):
 	"""Check deterministic bootstrap output and run the selected compiler's bitcode."""
 	path = Path(directory) / (name + ".xlls")
 	output = build / (name + ".bc")
-	driver = runpy.run_path("bootstrap/xllc.py")
-	source = driver["read_module"](path)
-	ir = driver["expand"](source)
-	if ir != driver["expand"](source):
-		# Counters and literal collections must start fresh for each module.
-		sys.exit(f"{name}: unstable generated text")
+	ir = stable_expansion(name, path)
 	subprocess.run([builder, "build", path, "-o", output], check=True)
 	result = subprocess.run([llvm / "lli", output], timeout=10, capture_output=stderr is not None)
 	if result.returncode != expected:
@@ -43,17 +57,26 @@ def run_example(name, expected, directory="tests/run", stderr=None, *, builder=c
 	return ir
 
 
-def inspect_json(path, status=0):
+def inspect_json(path, status=0, *, ops=None):
 	"""Run without LLVM on PATH and check text parity for each primary error."""
-	args = [build / "xllc", "inspect"]
-	if path is not None:
-		# Omit the positional argument only for the usage case.
-		args.append(path)
-	env = {**os.environ, "PATH": str(build / "no-tools"), "LLVM_BIN": str(build / "no-tools")}
-	doc = report(subprocess.run([*args, "--json"], env=env, capture_output=True, timeout=15), status)
+	# Omit the positional argument only for the usage case.
+	inputs = [] if path is None else [path]
+
+	def invoke(*flags):
+		"""Retain both renderings in the job when the caller owns a private fixture."""
+		if ops is not None:
+			# No child may consult a sibling's tool directory or mutable environment.
+			missing = str(ops.case.cwd / "no-tools")
+			return ops.run("inspect", [ops.config.native, "inspect", *inputs, *flags], status=status,
+				env={"PATH": missing, "LLVM_BIN": missing}, inputs=inputs)
+		args = [build / "xllc", "inspect", *inputs]
+		env = {**os.environ, "PATH": str(build / "no-tools"), "LLVM_BIN": str(build / "no-tools")}
+		return subprocess.run([*args, *flags], env=env, capture_output=True, timeout=15)
+
+	doc = report(invoke("--json"), status)
 	if status:
 		# Failed collection must never publish incomplete declarations.
-		text = subprocess.run(args, env=env, capture_output=True, timeout=15)
+		text = invoke()
 		codes = re.findall(rb"error\[([a-z0-9_]+)\]", text.stderr)
 		if (text.returncode != status or text.stdout or set(doc) != {"success", "diagnostics"} or
 				codes != [item["code"].encode() for item in doc["diagnostics"]]):

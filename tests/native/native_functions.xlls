@@ -142,9 +142,9 @@ define private i1 @test.raw(&ref %Context ~ctx, %Str %name, i1 %variadic) {
 ; Distinct statuses identify the failing group even in optimized native runs.
 define i32 @main(i32 %argc, ptr %argv) {
 	~ctx: %Context = zeroinitializer
-	~path: %Str = &s"build/functions.xlls"
+	~path: %Str = &s"functions.xlls"
 	; Separate malformed headers from the fixture used by optimized runs.
-	&if icmp eq i32 %argc, 2 { ~path = &s"build/functions-invalid.xlls" }
+	&if icmp eq i32 %argc, 2 { ~path = &s"functions-invalid.xlls" }
 	; Collect only a complete source graph.
 	&if !@include.load(&addr(~ctx/inputs), &addr(~ctx/sources), &addr(~ctx/diagnostics), &addr(~ctx/fragments), ~path) {
 		&ret @context.finish(&addr(~ctx), 2)

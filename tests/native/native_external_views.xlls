@@ -7,7 +7,7 @@
 ; Compare independently resolved signatures before exercising qualified calls.
 define private i1 @test.views(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 	; Real imports establish the candidate chains and a single typed owner.
-	&try @module.prepare(&addr(~ctx), &s"build/external-views/root.xlls")
+	&try @module.prepare(&addr(~ctx), &s"external-views/root.xlls")
 	&ref ~module: %Module = &addr(~ctx/module)
 	&ref ~a: %Decl = @candidate.origin(&addr(~module), @module.selection(&addr(~module), ~ctx/imports/uses[]/site))
 	&ref ~b: %Decl = @candidate.origin(&addr(~module), @module.selection(&addr(~module), ~ctx/imports/tail[]/site))

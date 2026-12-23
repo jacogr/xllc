@@ -302,7 +302,7 @@ define private i1 @test.stable(&ref %Context ~ctx, &ref %Function ~fn) {
 ; A supplied path requests resolution alone for diagnostics and compiler smoke tests.
 define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	~ctx: %Context = zeroinitializer
-	~path: %Str = &s"build/resolve.xlls"
+	~path: %Str = &s"resolve.xlls"
 	; Keep the positive fixture available for standalone optimized checks.
 	&if icmp eq i32 %argc, 2 {
 		~path/data = %argv[1]
