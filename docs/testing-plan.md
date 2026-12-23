@@ -9,6 +9,8 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 An ordinary compiler test should take one fixture directory to add. Name the defect the test catches, keep the input readable and put the expected behaviour next to it. Keep Python for orchestration, independent evidence and checks that relate several results. Measure the total maintenance cost across the suite.
 
+The [external bindings plan](extraction.md) coordinates X8 with the runner. Hold libc-specific T4 migration until X8 separates library and compiler checks. Keep registration and dependency tests in XLLC.
+
 ## Delivery order
 
 | Issue | Deliverable | After |
