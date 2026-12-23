@@ -7242,37 +7242,53 @@ def native_fixpoint(job):
 	verify_fixpoint(emit=job.messages.append)
 
 
-def native_development(job):
-	"""Verify the default source chain, incremental reuse and compiler selection."""
+def native_development_graph(job):
+	"""Check compiler selection, incremental reuse and dependency invalidation."""
+	_development(job, recovery=False)
 
-	def exercise(root):
-		"""Keep a failed incremental build available for inspection."""
-		root.mkdir()
-		args, env = source_build(root)
-		# Use the actual runner and only the inputs needed for these filtered builds.
-		(root / "tests/run").mkdir(parents=True)
-		# The runner imports subsystem modules before applying the test filter.
-		for package in ("tests/runner", "tests/checks"):
-			# Include registered procedures but leave fixture validators undiscovered.
-			shutil.copytree(package, root / package, ignore=shutil.ignore_patterns("__pycache__"))
-		for path in ("tests/run.py", "tests/reproduction.py", *Path("tests").glob("*_tests.py"),
-				"tests/runner_support.py", "tests/run/plain.xlls"):
-			# No prebuilt compiler or fixture output is copied.
-			shutil.copyfile(path, root / path)
-		# Keep the nested default independent of the outer test filter and compiler.
-		for key in ("MAKEFLAGS", "MFLAGS", "GNUMAKEFLAGS", "MAKEOVERRIDES", "JOBS", "XLLC_TEST_TIMING", "COMPILER", "TEST", "LIST", "PLAN", "KEEP"):
-			# The fixture supplies command-line settings explicitly below.
-			env.pop(key, None)
 
-		def make(*targets):
-			"""Run from the isolated source tree and keep build failures actionable."""
-			result = subprocess.run([*args, *targets], cwd=root, env=env, capture_output=True, timeout=120)
-			if result.returncode:
-				# Preserve Make and tool diagnostics in the enclosing harness.
-				sys.exit(f"native_development: {result}")
-			return result.stdout
+def native_development_recovery(job):
+	"""Check bootstrap prerequisites and recover from tool and source failures."""
+	_development(job, recovery=True)
 
-		driver = root / "build/xllc"
+
+def _development(job, *, recovery):
+	"""Keep the entire Make history of each sequence in its own retained tree."""
+	root = job.group.work.resolve() / "development tree"
+	root.mkdir()
+	args, env = source_build(root)
+	# Use the actual runner and only the inputs needed for these filtered builds.
+	(root / "tests/run").mkdir(parents=True)
+	# The runner imports subsystem modules before applying the test filter.
+	for package in ("tests/runner", "tests/checks"):
+		# Include registered procedures but leave fixture validators undiscovered.
+		shutil.copytree(package, root / package, ignore=shutil.ignore_patterns("__pycache__"))
+	for path in ("tests/run.py", "tests/reproduction.py", *Path("tests").glob("*_tests.py"),
+			"tests/runner_support.py", "tests/run/plain.xlls"):
+		# No prebuilt compiler or fixture output is copied.
+		shutil.copyfile(path, root / path)
+	# Keep the nested default independent of the outer test filter and compiler.
+	for key in ("MAKEFLAGS", "MFLAGS", "GNUMAKEFLAGS", "MAKEOVERRIDES", "JOBS", "XLLC_TEST_TIMING", "COMPILER", "TEST", "LIST", "PLAN", "KEEP"):
+		# The fixture supplies command-line settings explicitly below.
+		env.pop(key, None)
+
+	def make(*targets):
+		"""Run from the isolated source tree and keep build failures actionable."""
+		result = subprocess.run([*args, *targets], cwd=root, env=env, capture_output=True, timeout=120)
+		if result.returncode:
+			# Preserve Make and tool diagnostics in the enclosing harness.
+			sys.exit(f"native_development: {result}")
+		return result.stdout
+
+	driver = root / "build/xllc"
+	trace = root / "python.args"
+	expected = ["bootstrap/xllc.py", "build", str(compiler_root), "-o", "build/stage-1/xllc.bc"]
+	intermediate = root / "build/stage-1/xllc"
+	stage2 = root / "build/stage-2/xllc"
+	settings = root / "build/settings"
+
+	def selection():
+		"""Exercise clean selector probes and the nested native Make invocation."""
 		# Listing and misses must work without creating even an empty output tree.
 		listed = make("test", "TEST=plain", "LIST=1", "MAKE=false")
 		missed = subprocess.run([*args, "test", "TEST=plain no-match", "MAKE=false"],
@@ -7294,18 +7310,6 @@ def native_development(job):
 			# An explicit bootstrap run must not require a linked compiler.
 			sys.exit("native_development: bootstrap selection built the native driver")
 		make("clean")
-		(root / "tests/native").mkdir()
-		for group in ("native_candidates", "native_visibility", "native_external_views", "native_module", "native_resolve"):
-			# Each isolated filter must generate the loader inventory without linking xllc.
-			path = Path("tests/native") / (group + ".xlls")
-			shutil.copyfile(path, root / path)
-			make("test", "TEST=" + group, "COMPILER=bootstrap/xllc.py", "CLANG=false")
-			version_needed = group in ("native_module", "native_resolve")
-			if (driver.exists() or not (root / "build/bindings.xlls").is_file() or
-					(root / "build/version.txt").exists() != version_needed):
-				# A prior filter must never supply a missing prerequisite.
-				sys.exit(f"native_development: wrong bootstrap prerequisites for {group}")
-			make("clean")
 		# Trace the runner's selected Make, including a parallel outer invocation.
 		probe = root / "nested make"
 		probe.write_text("""#!/bin/sh
@@ -7322,59 +7326,74 @@ exec make "$@"
 			# A native-only check must never invoke the selected external compiler.
 			sys.exit(f"native_development: nested native preparation failed: {native.stderr[-512:]!r}")
 		make("clean")
+
+	def filters(*groups):
+		"""Start and finish every bootstrap-only filter without a build directory."""
+		(root / "tests/native").mkdir()
+		for group in groups:
+			# Each isolated filter must generate the loader inventory without linking xllc.
+			path = Path("tests/native") / (group + ".xlls")
+			shutil.copyfile(path, root / path)
+			make("test", "TEST=" + group, "COMPILER=bootstrap/xllc.py", "CLANG=false")
+			version_needed = group in ("native_module", "native_resolve")
+			if (driver.exists() or not (root / "build/bindings.xlls").is_file() or
+					(root / "build/version.txt").exists() != version_needed):
+				# A prior filter must never supply a missing prerequisite.
+				sys.exit(f"native_development: wrong bootstrap prerequisites for {group}")
+			make("clean")
+
+	def cold():
+		"""Start each sequence from an independently verified three-generation build."""
 		# Both roots already exist before the first build, so only selection can invalidate it.
 		alternate = root / "src/alternate root #1.xlls"
 		shutil.copyfile(compiler_root, alternate)
-		trace = root / "python.args"
 		trace.write_text("")
 		# A fresh source tree cannot depend on an existing driver or a selected test compiler.
 		if (root / "build").exists():
 			sys.exit("native_development: expected a clean source tree")
 		# Both native stages must select their provider independently of the caller.
 		make("-j4", "build", "build/stage-1/xllc", "build/stage-2/xllc.bc", "XLLC_BINDINGS_DIR=invalid", "COMPILER=build/absent")
-		expected = ["bootstrap/xllc.py", "build", str(compiler_root), "-o", "build/stage-1/xllc.bc"]
 		if trace.read_text().splitlines() != expected:
 			# Only A may be built through Python.
 			sys.exit("native_development: unexpected bootstrap translation")
-		intermediate = root / "build/stage-1/xllc"
-		stage2 = root / "build/stage-2/xllc"
-		artifacts = (intermediate.with_suffix(".bc"), intermediate, stage2.with_suffix(".bc"),
-			stage2, driver.with_suffix(".bc"), driver, root / "build/version.txt")
-		settings = root / "build/settings"
-		native_deps = root / "build/xllc.d"
-		artifacts += (settings, native_deps, root / "build/bindings.xlls")
-
-		def query(status, *options):
-			"""Check freshness without changing any generated files, including on failure."""
-			def snapshot():
-				"""Detect replacements even if file sizes are unchanged."""
-				return {path: path.stat().st_mtime_ns for path in (root / "build").rglob("*")}
-			before = snapshot()
-			probe = subprocess.run([*args, "-q", *options], cwd=root, env=env, capture_output=True, timeout=15)
-			if probe.returncode != status or snapshot() != before:
-				# A stale result must leave the entire repair for the next build.
-				sys.exit(f"native_development: expected read-only query status {status}: {probe}")
-
-		def rebuild(*options):
-			"""Require a single bootstrap translation followed by a matching final pair."""
-			trace.write_text("")
-			make(*options)
-			if trace.read_text().splitlines() != expected:
-				# Partial recovery can reuse a generation from an incompatible toolchain.
-				sys.exit(f"native_development: expected one full rebuild for {options}")
-			make("verify")
-
-		def versions(expected):
-			"""Require complete bitcode and a working executable for every generation."""
-			for binary in (intermediate, stage2, driver):
-				# Every compiler must carry the archive version outside the source tree.
-				result = subprocess.run([binary, "--version"], capture_output=True, timeout=15)
-				if (not binary.with_suffix(".bc").stat().st_size or result.returncode or result.stderr
-						or result.stdout != f"xllc 0.0.{expected}\n".encode()):
-					sys.exit(f"native_development: invalid generation {binary}: {result}")
-
 		make("verify")
 		versions(env["XLLC_BUILD_VERSION"])
+
+	def query(status, *options):
+		"""Check freshness without changing any generated files, including on failure."""
+		def snapshot():
+			"""Detect replacements even if file sizes are unchanged."""
+			return {path: path.stat().st_mtime_ns for path in (root / "build").rglob("*")}
+		before = snapshot()
+		probe = subprocess.run([*args, "-q", *options], cwd=root, env=env, capture_output=True, timeout=15)
+		if probe.returncode != status or snapshot() != before:
+			# A stale result must leave the entire repair for the next build.
+			sys.exit(f"native_development: expected read-only query status {status}: {probe}")
+
+	def rebuild(*options):
+		"""Require a single bootstrap translation followed by a matching final pair."""
+		trace.write_text("")
+		make(*options)
+		if trace.read_text().splitlines() != expected:
+			# Partial recovery can reuse a generation from an incompatible toolchain.
+			sys.exit(f"native_development: expected one full rebuild for {options}")
+		make("verify")
+
+	def versions(expected):
+		"""Require complete bitcode and a working executable for every generation."""
+		for binary in (intermediate, stage2, driver):
+			# Every compiler must carry the archive version outside the source tree.
+			result = subprocess.run([binary, "--version"], capture_output=True, timeout=15)
+			if (not binary.with_suffix(".bc").stat().st_size or result.returncode or result.stderr
+					or result.stdout != f"xllc 0.0.{expected}\n".encode()):
+				sys.exit(f"native_development: invalid generation {binary}: {result}")
+
+	def check_graph():
+		"""Keep the no-op, missing outputs and graph mutations on a single build history."""
+		native_deps = root / "build/xllc.d"
+		artifacts = (intermediate.with_suffix(".bc"), intermediate, stage2.with_suffix(".bc"),
+			stage2, driver.with_suffix(".bc"), driver, root / "build/version.txt",
+			settings, native_deps, root / "build/bindings.xlls")
 		# A mismatch must fail verification without rebuilding the changed stage.
 		stage2.with_suffix(".bc").write_bytes(b"mismatch")
 		failed = subprocess.run([*args, "verify"], cwd=root, env=env, capture_output=True, timeout=15)
@@ -7434,8 +7453,11 @@ exec make "$@"
 			return rule.removeprefix(target + b": ").removesuffix(suffix), sorted(paths)
 
 		# Keep one end-to-end CLI depfile as a byte-exact check on the inventory probe.
-		subprocess.run([sys.executable, "bootstrap/xllc.py", "build", compiler_root,
-			"-o", "build/parity.bc", "--depfile", python_deps], cwd=root, env=env, check=True, timeout=120)
+		translation = subprocess.run([sys.executable, "bootstrap/xllc.py", "build", compiler_root,
+			"-o", "build/parity.bc", "--depfile", python_deps], cwd=root, env=env, capture_output=True, timeout=120)
+		if translation.returncode:
+			# Report the isolated translator's output through the coordinator.
+			sys.exit(f"native_development: {translation}")
 		# Keep the fixture private to this worker without touching argv or the module registry.
 		from importlib.util import module_from_spec, spec_from_file_location
 		spec = spec_from_file_location("development_bootstrap", root / bootstrap)
@@ -7493,7 +7515,7 @@ exec make "$@"
 		make("-q", "-W", str(unrelated))
 		unrelated.unlink()
 		# A maintained header edit must invalidate the build even without an asset change.
-		probe = subprocess.run([*args, "-q", "-W", str(root / "bindings/errno.xlls")], cwd=root, env=env, timeout=15)
+		probe = subprocess.run([*args, "-q", "-W", str(root / "bindings/errno.xlls")], cwd=root, env=env, capture_output=True, timeout=15)
 		if probe.returncode != 1:
 			# Make must see the real prerequisite as well as its fallback rule.
 			sys.exit("native_development: ignored maintained header edit")
@@ -7528,10 +7550,14 @@ exec make "$@"
 			# Fallback rules permit rebuilding after a simultaneous include and file removal.
 			sys.exit("native_development: retained deleted external input")
 		# Replacing the actual translator must invalidate A without editing source files.
-		probe = subprocess.run([*args, "-q", "-W", str(root / "python3")], cwd=root, env=env, timeout=15)
+		probe = subprocess.run([*args, "-q", "-W", str(root / "python3")], cwd=root, env=env, capture_output=True, timeout=15)
 		if probe.returncode != 1:
 			# The fixture puts its instrumented Python executable first on PATH.
 			sys.exit("native_development: missing interpreter prerequisite")
+
+	def check_recovery():
+		"""Prove the linker change alone invalidates a current default build before failing it."""
+		query(0)
 		# Fail only the final link after writing a partial executable and a fresh graph.
 		linker = root / "linker"
 		linker.write_text("""#!/bin/sh
@@ -7592,7 +7618,7 @@ exec $REAL_CLANG "$@"
 			sys.exit("native_development: skipped recovery after restoring an include")
 		# Changing the selected root must also invalidate otherwise current artifacts.
 		trace.write_text("")
-		probe = subprocess.run([*args, "-q", "XLLC_ROOT=src/alternate root #1.xlls"], cwd=root, env=env, timeout=15)
+		probe = subprocess.run([*args, "-q", "XLLC_ROOT=src/alternate root #1.xlls"], cwd=root, env=env, capture_output=True, timeout=15)
 		if probe.returncode != 1:
 			# Configuration changes must be visible before any timestamp update.
 			sys.exit("native_development: changed root should require a rebuild")
@@ -7615,8 +7641,17 @@ exec $REAL_CLANG "$@"
 				# Failed validation must leave the previous version intact.
 				sys.exit(f"native_development: invalid override published: {invalid}")
 
-	# Nested clean and rebuild operations must stay entirely inside this job.
-	exercise(job.group.work.resolve() / "development tree")
+	if recovery:
+		# Pair the longer resolver filter with the shorter recovery history.
+		filters("native_external_views", "native_module", "native_resolve")
+		cold()
+		check_recovery()
+	else:
+		# The selector probes and the two candidate filters each clean their own outputs.
+		selection()
+		filters("native_candidates", "native_visibility")
+		cold()
+		check_graph()
 
 
 def benchmark_helpers():
@@ -8220,9 +8255,9 @@ def registered():
 		),
 		*groups(binding_inventory),
 		*groups(native_header_inventory, native=True),
-		# Development builds a private source copy. Both comparisons read the
+		# Each development sequence owns a source copy. Both comparisons read the
 		# prepared generations and own distinct published evidence directories.
-		*groups(native_development, context=True, parallel=True),
+		*groups(native_development_graph, native_development_recovery, context=True, parallel=True),
 		*groups(native_fixpoint, native=True, context=True, parallel=True),
 		*groups(native_reproduction, native=True, parallel=True),
 	)

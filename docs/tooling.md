@@ -390,7 +390,7 @@ Make checks the metadata on each build and preserves the file timestamp when its
 
 Run `make build LLVM_BIN=/path/to/llvm/bin` from the repository root, followed by `make verify`. A clean checkout needs only Python and the host toolchain to start the [three-generation build](#keep-make-small). No prebuilt XLLC executable is required.
 
-Run `make test TEST=native_development` to check a source-only tree with one Python translation, all three executable versions, bitcode equality and failure recovery. The [external reproduction test](#native-expansion-reproduction) checks assembly independently.
+Run `make test TEST=native_development` for two independent source trees. Each checks clean bootstrap filters, one Python translation per cold build, all three executable versions and bitcode equality. Use `TEST=native_development_graph` for compiler selection, no-op builds and dependency changes or `TEST=native_development_recovery` for link and include failures, retries and root or version changes. With multiple workers the sequences can overlap. Each retains its own artifacts on failure. The [external reproduction test](#native-expansion-reproduction) checks assembly independently.
 
 ### Standalone compiler checks
 
