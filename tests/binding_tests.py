@@ -288,6 +288,13 @@ def bootstrap_bindings():
 				capture_output=True, timeout=15)
 			if result.returncode != 1 or b"protected destination" not in result.stderr or helper.read_text() != "; helper":
 				sys.exit(f"bootstrap_bindings: unprotected candidate {result}")
+		# An include-only provider remains an input even without a depfile or angle import.
+		root.write_text('&include "new"\ndefine i32 @main() { ret i32 0 }\n')
+		original = api.read_bytes()
+		result = subprocess.run([*command, root, "-o", api], capture_output=True, timeout=15)
+		if result.returncode != 1 or b"protected destination" not in result.stderr or api.read_bytes() != original:
+			# Check the original bytes as well as status in case of a late refusal.
+			sys.exit(f"bootstrap_bindings: unprotected marked include {result}")
 
 
 def native_binding_files():

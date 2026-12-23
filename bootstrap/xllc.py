@@ -2600,16 +2600,17 @@ def main(args):
 
 	assembler = Path(os.environ.get("LLVM_BIN", "")) / "llvm-as"
 	try:
-		# Preserve raw bytes throughout both passes and inherit assembler stderr.
-		# Protect discovered candidates even when the assembler writes without a depfile.
-		paths = {} if depfile is not None or registrations else None
+		# Include-only providers need output protection even without flags or a depfile.
+		paths = {}
 		source = expand(read_module(args[1], paths, registrations=registrations))
 		if depfile is not None:
 			# Only dependency-enabled builds stage a pair of files.
 			return publish(assembler, source, args[3], depfile, paths)
-		if paths and os.path.exists(args[3]) and any(os.path.samefile(args[3], path) for path in paths):
-			# A hard-linked output can truncate an unused registration just like its actual path.
-			raise ValueError(f"protected destination: {args[3]}")
+		if args[3] != "-" and os.path.exists(args[3]):
+			# A hard-linked output can truncate an unused provider just like its actual path.
+			info = os.stat(args[3])
+			if any(os.path.samestat(info, os.stat(path)) for path in paths):
+				raise ValueError(f"protected destination: {args[3]}")
 		return subprocess.run([assembler, "-o", args[3]], input=source).returncode
 	except KeyError as error:
 		# A missing field or SSA annotation prevents storage expansion.
