@@ -60,6 +60,8 @@ jobs:
           "$LLVM_BIN/llvm-as" --version
           "$LLVM_BIN/clang" --version
       - id: tests
+        env:
+          XLLC_TEST_TIMING: '1'
         run: make test JOBS=${{ matrix.workers }}
       - name: Archive failed test groups
         if: failure() && steps.tests.outcome == 'failure'
@@ -125,6 +127,8 @@ jobs:
           "$LLVM_BIN/llvm-as" --version
           "$LLVM_BIN/clang" --version
       - id: tests
+        env:
+          XLLC_TEST_TIMING: '1'
         run: make test JOBS=4
       - name: Archive failed test groups
         if: failure() && steps.tests.outcome == 'failure'

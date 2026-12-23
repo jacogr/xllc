@@ -7260,7 +7260,7 @@ def native_development(job):
 			# No prebuilt compiler or fixture output is copied.
 			shutil.copyfile(path, root / path)
 		# Keep the nested default independent of the outer test filter and compiler.
-		for key in ("MAKEFLAGS", "MFLAGS", "GNUMAKEFLAGS", "MAKEOVERRIDES", "JOBS", "COMPILER", "TEST", "LIST", "PLAN", "KEEP"):
+		for key in ("MAKEFLAGS", "MFLAGS", "GNUMAKEFLAGS", "MAKEOVERRIDES", "JOBS", "XLLC_TEST_TIMING", "COMPILER", "TEST", "LIST", "PLAN", "KEEP"):
 			# The fixture supplies command-line settings explicitly below.
 			env.pop(key, None)
 

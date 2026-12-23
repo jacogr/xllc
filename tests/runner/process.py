@@ -10,6 +10,7 @@ import shlex
 import shutil
 import signal
 import subprocess
+from time import monotonic
 
 from . import tool_settings
 
@@ -42,6 +43,21 @@ class Job:
 		self.records = records
 		self.details = []
 		self.messages = []
+		self.timings = []
+
+	@contextmanager
+	def measure(self, kind, name=""):
+		"""Time disjoint work on its owning thread, including unsuccessful attempts."""
+		if self.group.config.env.get("XLLC_TEST_TIMING") != "1":
+			# Ordinary runs keep their original output without reading the clock.
+			yield
+			return
+		start = monotonic()
+		try:
+			yield
+		finally:
+			# Do not charge a blocked case or another worker's queue delay.
+			self.timings.append((monotonic() - start, kind, self.group.name + name))
 
 	def run(self, stage, argv, *, cwd, timeout, env=None, stdin=b"", status=0,
 			stdout=None, stderr=None, case=None, line=None, inputs=()):

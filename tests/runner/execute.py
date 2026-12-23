@@ -136,24 +136,26 @@ def _program(job, task, cases):
 	first = task.profiles[0]
 	ops = Operations(job, cases[first.name], line=first.line)
 	program = optimized = None
-	try:
-		source = _source(ops.case, first)
-		ir = ops.expand(source, cwd=work)
-		(work / "program.ll").write_bytes(ir)
-		program = ops.assemble(ir, work / "program.bc", cwd=work)
-	except (SystemExit, Exception) as exc:
-		# Every mode requires the same assembled program. Report the cause once.
-		yield _failure(first, f"programs/{task.program} preparation", exc)
-
-	owner = task.optimizer
-	if program is not None and owner is not None:
-		# Attribute optional preparation to a case that actually requests O2.
+	# All selected modes share this preparation, including optional optimization.
+	with job.measure("prepare", f"/programs/{task.program}"):
 		try:
-			optimizer = Operations(job, cases[owner.name], line=owner.line)
-			optimized = optimizer.optimize(program, work / "optimized.bc", cwd=work)
+			source = _source(ops.case, first)
+			ir = ops.expand(source, cwd=work)
+			(work / "program.ll").write_bytes(ir)
+			program = ops.assemble(ir, work / "program.bc", cwd=work)
 		except (SystemExit, Exception) as exc:
-			# Ordinary bitcode remains valid when an optimized build fails.
-			yield _failure(owner, f"programs/{task.program} optimization", exc)
+			# Every mode requires the same assembled program. Report the cause once.
+			yield _failure(first, f"programs/{task.program} preparation", exc)
+
+		owner = task.optimizer
+		if program is not None and owner is not None:
+			# Attribute optional preparation to a case that actually requests O2.
+			try:
+				optimizer = Operations(job, cases[owner.name], line=owner.line)
+				optimized = optimizer.optimize(program, work / "optimized.bc", cwd=work)
+			except (SystemExit, Exception) as exc:
+				# Ordinary bitcode remains valid when an optimized build fails.
+				yield _failure(owner, f"programs/{task.program} optimization", exc)
 
 	for profile in task.profiles:
 		# Only executable products are shared. Writable state belongs to this case.
@@ -168,7 +170,8 @@ def _program(job, task, cases):
 				yield Outcome(profile.line, profile.name, mode, "BLOCKED", f"programs/{task.program}")
 				continue
 			try:
-				result = _runtime(ops, profile, source, ir, path, mode == "run-o2", status)
+				with job.measure("case", f"/{profile.name} {mode}"):
+					result = _runtime(ops, profile, source, ir, path, mode == "run-o2", status)
 			except (SystemExit, Exception) as exc:
 				# A failing execution cannot invalidate another mode or sibling.
 				yield _failure(profile, mode, exc)
@@ -196,8 +199,9 @@ def _task(parent, task, cases):
 			# Driver failures are local to this invocation.
 			case = cases[first.name]
 			try:
-				result = _driver(Operations(job, case, line=first.line), first, _source(case, first))
-				first.io.verify(case.cwd, f"line {first.line} {first.command}")
+				with job.measure("case", f"/{first.name} {first.command}"):
+					result = _driver(Operations(job, case, line=first.line), first, _source(case, first))
+					first.io.verify(case.cwd, f"line {first.line} {first.command}")
 			except (SystemExit, Exception) as exc:
 				yield _failure(first, first.command, exc)
 			else:
@@ -206,6 +210,7 @@ def _task(parent, task, cases):
 	finally:
 		# The coordinator retains exact command history even on interruption.
 		parent.commands.extend(job.commands)
+		parent.timings.extend(job.timings)
 
 
 def _validate(group, outcomes):
@@ -246,7 +251,7 @@ def execute(job, spec):
 		raise Failure("missing execution plan")
 	if spec.jobs[0].kind == "python":
 		# Keep every registered Python group indivisible, including legacy owners.
-		with owner(spec.legacy):
+		with owner(spec.legacy), job.measure("parallel" if spec.parallel else "exclusive"):
 			if spec.context:
 				# Migrated checks use the same job for execution and validation.
 				spec.check(job)
@@ -286,7 +291,8 @@ def summarize(job, spec, outcomes):
 	if hybrid:
 		# Never re-run cases for validation or pass incomplete results after a failure.
 		try:
-			_validate(job.group, outcomes)
+			with job.measure("validate"):
+				_validate(job.group, outcomes)
 		except (SystemExit, Exception) as exc:
 			# Retain the entire group and its replay even for an import error.
 			raise Failure(f"validate.py: {str(exc) or type(exc).__name__}") from exc

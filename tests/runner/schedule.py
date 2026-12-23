@@ -9,6 +9,7 @@ from functools import partial
 from itertools import groupby
 import re
 import sys
+from time import monotonic
 
 from . import Run
 from .execute import execute, reserve, run_task, summarize
@@ -46,13 +47,14 @@ def _submit(pool, job, spec):
 		for child, _ in pending:
 			# Record commands in plan order even when a worker raised unexpectedly.
 			job.commands.extend(child.commands)
+			job.timings.extend(child.timings)
 		outcomes = [item for _, future in pending for item in future.result()]
 		summarize(job, spec, outcomes)
 
 	return collect
 
 
-def _phase(run, specs, pool, emit):
+def _phase(run, specs, pool, emit, samples):
 	"""Dispatch a complete independent interval, or one exclusive check inline."""
 	pending = []
 	for spec in specs:
@@ -74,6 +76,9 @@ def _phase(run, specs, pool, emit):
 			emit(str(exc), file=sys.stderr)
 			yield False
 			continue
+		finally:
+			# Only the coordinator aggregates completed workers, in submission order.
+			samples.extend(job.timings)
 		for message in job.messages:
 			# Reviewed procedures defer their progress lines until discovery order.
 			emit(message)
@@ -84,11 +89,35 @@ def _phase(run, specs, pool, emit):
 		yield True
 
 
+def _summary(samples, wall, exclusive, count, emit):
+	"""Count each busy interval once, with one occupied slot during serial work."""
+	busy = sum(seconds for seconds, _, _ in samples)
+	capacity = wall * count
+	idle = max(0, capacity - busy)
+	emit(f"Test timing  scheduled {wall:.2f}s  exclusive phases {exclusive:.2f}s  "
+		f"workers {count}  busy {busy:.2f}  idle {idle:.2f} worker-seconds")
+	for kind in ("prepare", "case", "validate"):
+		# Keep short fixture work visible even when procedures dominate the ranking.
+		values = [seconds for seconds, category, _ in samples if category == kind]
+		if values:
+			# An unselected category contributes neither work nor a misleading row.
+			emit(f"  {kind}  {len(values)} units  {sum(values):.2f} worker-seconds")
+	for seconds, kind, name in sorted(samples, key=lambda row: -row[0])[:10]:
+		# Stable sorting keeps equally long units in discovery order.
+		emit(f"  {seconds:8.2f}s  {kind}  {name}")
+
+
 def run_selected(config, selected, count, *, emit=print):
 	"""Use one bounded pool and drain each phase before crossing a barrier."""
 	run = Run(config)
 	success = True
 	pool = None
+	samples = []
+	timed = config.env.get("XLLC_TEST_TIMING") == "1"
+	exclusive = 0
+	if timed:
+		# Exclude discovery and the initial synchronous Make from worker capacity.
+		start = monotonic()
 	with ExitStack() as stack:
 		for parallel, specs in groupby(selected, key=lambda spec: spec.parallel and count > 1):
 			if parallel:
@@ -97,8 +126,17 @@ def run_selected(config, selected, count, *, emit=print):
 				if pool is None:
 					# A purely exclusive selection needs no worker threads.
 					pool = stack.enter_context(ThreadPoolExecutor(max_workers=count))
-			for passed in _phase(run, specs, pool if parallel else None, emit):
+			elif timed:
+				# Include the entire barrier interval, even for failed procedures.
+				phase = monotonic()
+			for passed in _phase(run, specs, pool if parallel else None, emit, samples):
 				# Do not short circuit after an earlier failure.
 				success &= passed
+			if timed and not parallel:
+				# The coordinator has drained this exclusive sequence.
+				exclusive += monotonic() - phase
 	run.finish()
+	if timed:
+		# Reporting occurs after ordered results and before propagating failure.
+		_summary(samples, monotonic() - start, exclusive, count, emit)
 	return success
