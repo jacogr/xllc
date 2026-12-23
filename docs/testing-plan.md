@@ -31,7 +31,7 @@ The [external bindings plan](extraction.md) coordinates X8 with the runner. Hold
 | [T1j](https://github.com/jacogr/xllc/issues/654) | Prepare shared programs once and plan Level 2 jobs | T1i |
 | [T1k](https://github.com/jacogr/xllc/issues/655) | Pilot declarative migration, legacy adapters and fixture-local validators | T1j |
 | [T1l](https://github.com/jacogr/xllc/issues/656) | Run independent jobs in a bounded Level 2 executor | T1k |
-| [T1m](https://github.com/jacogr/xllc/issues/657) | Measure 1/2/4 workers and enable measured CI Test concurrency | T1l |
+| [T1m](https://github.com/jacogr/xllc/issues/657) | Verify CI worker settings and retain failed test artifacts | T1l |
 | [T2a](https://github.com/jacogr/xllc/issues/658) | Move remaining static inputs and ordinary execution expectations to fixtures | T1k |
 | [T2b](https://github.com/jacogr/xllc/issues/659) | Migrate diagnostic, inspection and driver cases in reviewable batches | T2a |
 | [T3a](https://github.com/jacogr/xllc/issues/660) | Expose function-only expand `--function` for focused lowering | T0a |
@@ -48,7 +48,7 @@ The [external bindings plan](extraction.md) coordinates X8 with the runner. Hold
 - After T0b, review the clean build, no-op, query, tool switch, failure and recovery evidence on macOS and Linux before changing reproduction. Accept the cost of rebuilding all generations for a missing intermediate.
 - After T1d, compare three existing group migrations against their old invocations and assertions. Check prerequisite selection from a clean tree and reproduce an intentional failure before adding manifest discovery.
 - After T1k, review a declarative execution, a driver or rejection group and a hybrid validator. Check coverage, single ownership, retained failures, selection and Python maintenance before concurrency or bulk conversions.
-- T1m measures one, two and four workers before enabling parallel CI. Review the T3c literal pilot before adopting structural checks. T5b checks the full suite and the contributor experience before closing the track.
+- T1l uses the configured CI Test limits of four workers on Linux and three on Darwin. T1m verifies the rollout and failure artifacts. Review the T3c literal pilot before adopting structural checks. T5b checks the full suite and the contributor experience before closing the track.
 
 T3a and T3b are independent compiler improvements after T0a. Only T3b blocks function-scoped IR matching. T2, T3 runner work and T4 can proceed by subsystem after the T1k review. Keep edits to shared registration and runner interfaces coordinated.
 
@@ -202,7 +202,7 @@ Use immutable configuration and group contexts with lightweight children under `
 2. Keep program artifacts under `programs/<index>/` and writable state under `cases/<name>/run/` and `run-o2/`. Run cases sharing a program sequentially within one job. Each driver invocation is a separate job. A hybrid or procedural group owns its entire job.
 3. Run the same plan serially by default. Level 2 uses one bounded thread pool for reviewed independent work with `JOBS` workers. Keep exclusive procedures outside concurrent phases. No nested pools or workers waiting on sibling jobs. Aggregate results in discovery order. Report a shared failure once with blocked dependants. Preserve independent results if optimization or a sibling execution fails.
 4. Retain relevant failed inputs, actual command vectors rendered with shell quoting, cwd, stdin, selected safe environment overrides, raw streams outside writable directories, generated files, reports and shared program artifacts. Write `commands.txt` and `failure.txt` on retention. Include selector, TSV line, stage, timeout or signal, bounded first difference and a copyable fresh `make test TEST=...` command with relevant overrides. Never dump inherited secrets. Keep interrupted work where available. Remove successful work after validation unless `KEEP=1`. Only the coordinator cleans shared parents.
-5. CI Test uploads retained failures under unique matrix names with short retention. Measure jobs, process counts and elapsed time for serial and parallel runs. Defer Level 3, persistent caching, failure.json and an aggregate machine report until evidence warrants them.
+5. CI Test uploads retained failures under unique matrix names with short retention. Check coverage and elapsed time in normal CI runs. Defer Level 3, persistent caching, failure.json and an aggregate machine report until evidence warrants them.
 
 ## T2–T5 · Adoption and tooling
 
