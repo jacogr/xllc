@@ -1,0 +1,54 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# case	code	selection
+init-pointer	invalid_lifetime_path	&init %p
+missing-initializer	missing_slot_initializer	&init
+extract-pointer	invalid_lifetime_path	&extract %p
+init-reference	invalid_lifetime_path	&init ~ref
+extract-reference	invalid_lifetime_path	&extract ~ref
+extract-const-reference	invalid_lifetime_path	&extract ~in
+init-readonly	readonly_lifetime	%ro[]
+init-cast-readonly	readonly_lifetime	(ptr(&const %R) %ro)[]
+extract-cast-reference	managed_lifetime	(ptr(%R) %alias)[]
+extract-quoted-pointer	managed_lifetime	(ptr(ptr(%R)) %"raw")[][]
+init-cast-owner	managed_lifetime	(ptr(%R) ~alias)[]
+extract-cast-owner	managed_lifetime	(ptr(%R) ~alias)[]
+extract-readonly	readonly_lifetime	%ro[]
+relocate-readonly	readonly_lifetime	%ro[]
+init-view	managed_lifetime	~view[0]
+extract-view	managed_lifetime	~view[0]
+init-owner	invalid_lifetime_path	&init ~r
+extract-owner	invalid_lifetime_path	&extract ~r
+init-field	invalid_lifetime_path	&init ~h/field
+extract-field	invalid_lifetime_path	&extract ~h/field
+init-inline	managed_lifetime	~h/inline[0]
+extract-field-alias	managed_lifetime	%alias[]
+init-owner-alias	managed_lifetime	~alias[]
+init-reference-alias	managed_lifetime	%alias[]
+extract-reference-alias	managed_lifetime	~alias[]
+extract-borrowed-pointer	managed_lifetime	~b[]
+init-rebound-pointer	managed_lifetime	~a[]
+extract-double-owner	managed_lifetime	~b[][]
+init-double-reference	managed_lifetime	%b[][]
+extract-retargeted-owner	managed_lifetime	~b[][]
+extract-stored-owner	managed_lifetime	~h/data[]
+init-borrowed-field	managed_lifetime	~h/data[]
+loop-extract	managed_lifetime	~a[]
+loop-continue-extract	managed_lifetime	~a[]
+loop-continue-init	managed_lifetime	~a[]
+loop-indirect	managed_lifetime	~b[][]
+loop-field	managed_lifetime	~h/data[]
+loop-element-alias	managed_lifetime	~b[]
+extract-restored-field	managed_lifetime	~dest/data[]
+init-restored-field	managed_lifetime	~dest/data[]
+relocate-mismatch	extraction_type_mismatch	%p[]
+extract-mismatch	extraction_type_mismatch	%p[]
+extract-reassignment	invalid_extraction	%p[]
+extract-ssa	invalid_extraction	%p[]
+extract-argument	invalid_extraction	&extract %p[]
+extract-return	invalid_extraction	%p[]
+move-in-index	use_after_move	~r
+extract-borrowed-move	borrowed_move	&move ~h
+init-borrowed-move	borrowed_move	&move ~h
+copy-owner	owned_copy	~r
+use-after-init	use_after_move	~r

@@ -1,0 +1,92 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; template
+
+%Name = &type { rows: [2 x [4 x i16]] }
+declare i32 @effect()
+&generic T
+define void @f(i32 %i, ptr([4 x i32]) %ptr, ptr %opaque, ptr(i8) ~view, &ref T ~item, &ref %Name ~n) {
+ %raw = add i32 1, 2
+ ~slice = &s"abc"
+  ; body
+ret void
+}
+
+; case statement type-name
+~x: &typeof(%Name)
+
+; case statement raw-ssa
+~x = &sizeof(%raw)
+
+; case statement missing-value
+~x = &alignof(%missing)
+
+; case statement pointer-length
+~x = &len(~view)
+
+; case statement generic-length
+~x = &len(~item)
+
+; case statement record-length
+~x = &len(~n)
+
+; case statement slice-length
+~x = &len(~slice)
+
+; case statement array-pointer-length
+~x = &len(%ptr)
+
+; case statement opaque-element
+~x = &len(%opaque[])
+
+; case statement array-dereference
+~x = &len(~n/rows[])
+
+; case statement missing-index
+~x = &len(~n/rows[~missing])
+
+; case statement pointer-index
+~x = &len(~n/rows[%opaque])
+
+; case statement overflow-index
+~x = &len(~n/rows[i8 300])
+
+; case statement index-width
+~x = &len(~n/rows[i64 %i])
+
+; case statement raw-index
+~x = &sizeof(~n/rows[%raw])
+
+; case statement call-index
+~x: &typeof(~n/rows[@effect()])
+
+; case statement call-size
+~x = &sizeof(@effect())
+
+; case statement receiver-alignment
+~x = &alignof(~n.run())
+
+; case statement inline-expression
+~x: &typeof(&(add i32 1, 2))
+
+; case statement dynamic-element
+~x: [2 x &typeof(~item)]
+
+; case statement address-layout
+~x: &typeof(&addr(~n/rows[0][0])) = &addr(~n/rows)
+
+; case statement field-suffix
+~x: &typeof(~n).rows
+
+; case statement missing-operand
+~x = &len
+
+; case statement length-overflow
+~x = &len([18446744073709551616 x i8])
+
+; case statement unknown-constant
+~x = &alignof(&Unknown)
+
+; case statement invalid-escape
+~x = &sizeof(&z"\GG")

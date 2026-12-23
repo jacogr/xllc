@@ -1,0 +1,265 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; template
+%R = &type { n: i32 }
+%Other = &type { n: i32 }
+%Holder = &type { field: %R, inline: [2 x %R], data: ptr(%R) }
+&builtin destroy
+declare void @drop(&ref %R)
+&builtin destroy
+declare void @release(&ref %Holder)
+declare &own %R @make()
+declare void @use(%R)
+declare i64 @eat(&own %R)
+declare i64 @consume(&own %Holder)
+define void @test(ptr(%R) %p, ptr(&const %R) %ro, &ref %R ~ref, &const %R ~in, &ref [2 x %R] ~view, ptr(%Other) %q) {
+  ; body
+&ret
+}
+
+; case statement init-pointer
+&init %p = @make()
+
+; case statement missing-initializer
+&init %p[]
+
+; case statement extract-pointer
+~a = &extract %p
+
+; case statement init-reference
+&init ~ref = @make()
+
+; case statement extract-reference
+~a = &extract ~ref
+
+; case statement extract-const-reference
+~a = &extract ~in
+
+; case statement init-readonly
+&init %ro[] = @make()
+
+; case statement init-cast-readonly
+&init (ptr(&const %R) %ro)[] = @make()
+
+; case statement extract-cast-reference
+%alias = &addr(~ref)
+~a = &extract (ptr(%R) %alias)[]
+
+; case statement extract-quoted-pointer
+%raw = getelementptr i8, ptr %p, i64 0
+(ptr(ptr(%R)) %raw)[] = &addr(~ref)
+~a = &extract (ptr(ptr(%R)) %"raw")[][]
+
+; case statement init-cast-owner
+~r = @make()
+~alias = &addr(~r)
+&init (ptr(%R) ~alias)[] = @make()
+
+; case statement extract-cast-owner
+~r = @make()
+~alias = &addr(~r)
+~a = &extract (ptr(%R) ~alias)[]
+
+; case statement extract-readonly
+~a = &extract %ro[]
+
+; case statement relocate-readonly
+&init %p[] = &extract %ro[]
+
+; case statement init-view
+&init ~view[0] = @make()
+
+; case statement extract-view
+~a = &extract ~view[0]
+
+; case statement init-owner
+~r = @make()
+&init ~r = @make()
+
+; case statement extract-owner
+~r = @make()
+~a = &extract ~r
+
+; case statement init-field
+&own ~h: %Holder = zeroinitializer
+&init ~h/field = @make()
+
+; case statement extract-field
+&own ~h: %Holder = zeroinitializer
+~a = &extract ~h/field
+
+; case statement init-inline
+&own ~h: %Holder = zeroinitializer
+&init ~h/inline[0] = @make()
+
+; case statement extract-field-alias
+&own ~h: %Holder = zeroinitializer
+%alias = &addr(~h/field)
+~a = &extract %alias[]
+
+; case statement init-owner-alias
+~r = @make()
+~alias = &addr(~r)
+&init ~alias[] = @make()
+
+; case statement init-reference-alias
+%alias = &addr(~ref)
+&init %alias[] = @make()
+
+; case statement extract-reference-alias
+~alias = &addr(~ref)
+~a = &extract ~alias[]
+
+; case statement extract-borrowed-pointer
+~a = &addr(~ref)
+&ref ~b = &addr(~a)
+~x = &extract ~b[]
+
+; case statement init-rebound-pointer
+~a = %p
+&ref ~b = &addr(~a)
+~b = &addr(~ref)
+&init ~a[] = @make()
+
+; case statement extract-double-owner
+~r = @make()
+~a = &addr(~r)
+~b = &addr(~a)
+~x = &extract ~b[][]
+
+; case statement init-double-reference
+~a = &addr(~ref)
+%b = &addr(~a)
+&init %b[][] = @make()
+
+; case statement extract-retargeted-owner
+~r = @make()
+~a = %p
+~b = &addr(~a)
+~a = &addr(~r)
+~x = &extract ~b[][]
+
+; case statement extract-stored-owner
+~r = @make()
+~h: %Holder = zeroinitializer
+~h/data = &addr(~r)
+~x = &extract ~h/data[]
+
+; case statement init-borrowed-field
+~h: %Holder = zeroinitializer
+&ref ~f = &addr(~h/data)
+~f = &addr(~ref)
+&init ~h/data[] = @make()
+
+; case statement loop-extract
+~r = @make()
+~a = %p
+~i: i32 = 0
+&while icmp ult i32 ~i, 2 {
+~x = &extract ~a[]
+~a = &addr(~r)
+~i = add i32 ~i, 1
+}
+
+; case statement loop-continue-extract
+~r = @make()
+~a = %p
+&while true {
+~x = &extract ~a[]
+~a = &addr(~r)
+&continue
+}
+
+; case statement loop-continue-init
+~a = %p
+&while true {
+&init ~a[] = @make()
+~a = &addr(~ref)
+&continue
+}
+
+; case statement loop-indirect
+~r = @make()
+~a = %p
+~b = &addr(~a)
+&while true {
+~x = &extract ~b[][]
+~a = &addr(~r)
+}
+
+; case statement loop-field
+~r = @make()
+~h: %Holder = zeroinitializer
+~h/data = %p
+&while true {
+~x = &extract ~h/data[]
+~h/data = &addr(~r)
+}
+
+; case statement loop-element-alias
+~r = @make()
+~a = %p
+&while true {
+~b = &addr(~a[])
+~x = &extract ~b[]
+~a = &addr(~r)
+}
+
+; case statement extract-restored-field
+~r = @make()
+&own ~src: %Holder = zeroinitializer
+~src/data = &addr(~r)
+&own ~dest: %Holder = zeroinitializer
+~prev = &move ~dest
+~dest = &move ~src
+~x = &extract ~dest/data[]
+
+; case statement init-restored-field
+~r = @make()
+&own ~src: %Holder = zeroinitializer
+~src/data = &addr(~r)
+&own ~dest: %Holder = zeroinitializer
+~prev = &move ~dest
+~dest = &move ~src
+&init ~dest/data[] = @make()
+
+; case statement relocate-mismatch
+&init %q[] = &extract %p[]
+
+; case statement extract-mismatch
+~a: %Other = &extract %p[]
+
+; case statement extract-reassignment
+~a: %R = zeroinitializer
+~a = &extract %p[]
+
+; case statement extract-ssa
+%a = &extract %p[]
+
+; case statement extract-argument
+@use(&extract %p[])
+
+; case statement extract-return
+&ret &extract %p[]
+
+; case statement move-in-index
+~r = @make()
+&init %p[@eat(&move ~r)] = &move ~r
+
+; case statement extract-borrowed-move
+&own ~h: %Holder = zeroinitializer
+~a = &extract ~h/data[@consume(&move ~h)]
+
+; case statement init-borrowed-move
+&own ~h: %Holder = zeroinitializer
+&init ~h/data[@consume(&move ~h)] = @make()
+
+; case statement copy-owner
+~r = @make()
+&init %p[] = ~r
+
+; case statement use-after-init
+~r = @make()
+&init %p[] = &move ~r
+@use(~r)
