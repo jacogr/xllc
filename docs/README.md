@@ -13,7 +13,7 @@ XLLC extends textual LLVM IR. Start with an existing module or build a small pro
 |---|---|
 | Build from source and run my first program | [Getting started](getting-started.md) and [tested hosts and tools](getting-started.md#hosts-and-tools) |
 | Try an extension in existing LLVM IR | [From LLVM IR to XLLC](from-llvm.md) |
-| Look up a spelling or check feature status | [Quick reference](from-llvm.md#quick-reference) and [language specification](language.md) |
+| Look up a spelling or check feature status | [Quick reference](from-llvm.md#quick-reference), [all built-in `&` identifiers](builtins.md) and [language specification](language.md) |
 | See a whole program alongside its LLVM IR | [Worked examples](examples.md) |
 | Use a packaged compiler | [Native archives](distribution.md) |
 

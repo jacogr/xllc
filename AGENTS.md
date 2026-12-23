@@ -33,6 +33,10 @@ When a change affects how agents use the compiler, update these instructions and
 
 When inspection cannot answer a relevant question or gives a misleading answer, continue with a fallback. Agents have standing permission to log reproducible `inspect` gaps directly in this repository without asking the user first. Search existing GitHub issues before filing. Add new evidence to a matching issue or open a focused issue with the question, exact command, expected and observed results, fallback and a verification case. When fixing the gap, repeat the original query and check the answer against the source.
 
+## Language changes
+
+Check the [built-in identifier index](docs/builtins.md) before introducing an `&` spelling. When a form changes, update the index, its stage coverage and the matching language reference in the same PR.
+
 ## Testing
 
 Follow the [T0–T5 build and test plan](docs/testing-plan.md) for migration work. Keep the current runner conventions until the replacement for that group lands. Give each fixture one owner and preserve focused selectors throughout migration.
