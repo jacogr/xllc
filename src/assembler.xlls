@@ -17,7 +17,7 @@
 define internal i1 @tool.resolve(&ref %Buffer ~path, %Str %name, &ref %Str ~selection) {
 	~path/len = 0
 	~selection = &s"PATH"
-	%bin = @getenv(&"LLVM_BIN")
+	%bin = @getenv(&z"LLVM_BIN")
 	; An unset or empty directory leaves execvp to search PATH.
 	&if icmp ne ptr %bin, null {
 		~dir: %Str
@@ -72,8 +72,8 @@ define private void @assembler.invoke(ptr(%FILE) %stream, %Str %ir, i32 %output,
 	}
 	~argv: [4 x ptr] = zeroinitializer
 	~argv[0] = ~result/executable/data
-	~argv[1] = &"-o"
-	~argv[2] = &"-"
+	~argv[1] = &z"-o"
+	~argv[2] = &z"-"
 	; A failed verbose write must not launch an unreported process.
 	&if !@invocation.show(~result/verbose, &s"assemble", &addr(~argv[0]), 3) {
 		~result/noticeFailed = true

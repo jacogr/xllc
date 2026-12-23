@@ -763,7 +763,7 @@ def native_expand_function(job):
 	env = {"PATH": str(root), "LLVM_BIN": str(root)}
 	native = b"define i32 @native() { ret i32 77 }"
 	module = (b"@value = global i32 1\ndeclare void @many()\ndeclare void @many()\ndeclare void @other()\n"
-		b"define i32 @bad() { &ret &Missing }\ndefine ptr @lit() { &ret &\"hello\" }\n" + native + b"\n")
+		b"define i32 @bad() { &ret &Missing }\ndefine ptr @lit() { &ret &z\"hello\" }\n" + native + b"\n")
 	source.write_bytes(module)
 
 	def expand(*args, **expected):

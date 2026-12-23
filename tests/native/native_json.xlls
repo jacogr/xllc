@@ -77,7 +77,7 @@ define i32 @main() {
 	; Discard must leave the writer reusable.
 	&if icmp ne ptr ~json/buffer/data, null { &ret 2 }
 	~input: %Buffer = zeroinitializer
-	%read = @file.read(&"build/json-input.bin", &addr(~input))
+	%read = @file.read(&z"build/json-input.bin", &addr(~input))
 	~ok: i1 = false
 	; Render only after the complete arbitrary byte sequence is available.
 	&if icmp eq i32 %read, &File::Ok {

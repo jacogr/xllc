@@ -4,7 +4,7 @@
 &include "./nested/../shared data.ll"
 &include "nested/left.xlls"
 
-@right_msg = private constant ptr &"right"
+@right_msg = private constant ptr &z"right"
 
 ; Resolve the field declared by the earlier arm of the diamond.
 define i32 @right(&ref %Box ~box) {

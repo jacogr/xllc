@@ -72,7 +72,7 @@ For floating conversions, `@atof` returns `double` without an end pointer. Use `
 
 For `<inttypes.h>`, use `@strtoimax` for signed `intmax_t` and `@strtoumax` for unsigned `uintmax_t`. Both use `i64` on the supported targets. The same end-slot and lifetime rules apply. A conversion can pass its protected suffix directly to the next conversion.
 
-Use `@setlocale(&LC_ALL, &"C")` to select the C locale for the process.
+Use `@setlocale(&LC_ALL, &z"C")` to select the C locale for the process.
 Pass null as the second argument to query a category. A null result indicates
 failure. Copy the borrowed name before the next call to `@setlocale`.
 `@localeconv()` lends a read-only opaque `%Lconv` pointer. A locale change
@@ -238,7 +238,7 @@ Use `@exit(i32)` for normal C process termination. The following example selects
 
 ; Exit with the byte length of the string.
 define i32 @main() {
-    %length = text::@strlen(&"abc")
+    %length = text::@strlen(&z"abc")
     %status = trunc i64 %length to i32
     @exit(%status)
     unreachable
@@ -611,7 +611,7 @@ define i32 @main() {
     &if icmp eq ptr ~ctx, null {
         &ret 1
     }
-    ~result: i32 = foo::@process(~ctx, &"hello")
+    ~result: i32 = foo::@process(~ctx, &z"hello")
     foo::@destroy(~ctx)
     &ret ~result
 }
@@ -673,7 +673,7 @@ A namespace belongs to the physical source containing the directive and is visib
 ~release: ptr = libc::@free
 call void @register_cleanup(ptr libc::@free)
 %same = icmp eq ptr %callback, libc::@free
-call i32 (ptr, ...) libc::@printf(ptr &"%d\0A", i32 42)
+call i32 (ptr, ...) libc::@printf(ptr &z"%d\0A", i32 42)
 ```
 
 ## Linking and provenance

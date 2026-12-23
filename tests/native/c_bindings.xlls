@@ -92,7 +92,7 @@ define internal i32 @checkLibrary(ptr(&const i8) %path) {
 	&if icmp eq ptr %library, null { &ret 150 }
 	; Clear any earlier loader error before resolving the data symbol.
 	@dlerror()
-	%symbol = @dlsym(%library, &"xllc_fixture_value")
+	%symbol = @dlsym(%library, &z"xllc_fixture_value")
 	%error = @dlerror()
 	; Check the loader's result before any other loader call.
 	&if icmp ne ptr %error, null {
@@ -186,10 +186,10 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	; Require a successful write and read through the imported pointer.
 	&if icmp ne i8 %byteRead, 42 { &ret 142 }
 	; Compare both loopback representations with their literal network bytes.
-	%ipv4 = @loopback(&AF_INET, &"127.0.0.1", &"\7F\00\00\01", 4, &INET_ADDRSTRLEN, 10)
+	%ipv4 = @loopback(&AF_INET, &z"127.0.0.1", &z"\7F\00\00\01", 4, &INET_ADDRSTRLEN, 10)
 	&if icmp ne i32 %ipv4, 0 { &ret %ipv4 }
 	; IPv6 loopback has only its final bit set.
-	%ipv6 = @loopback(&AF_INET6, &"::1", &"\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\01", 16, &INET6_ADDRSTRLEN, 4)
+	%ipv6 = @loopback(&AF_INET6, &z"::1", &z"\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\01", 16, &INET6_ADDRSTRLEN, 4)
 	&if icmp ne i32 %ipv6, 0 { &ret %ipv6 }
 	; Create two local descriptors without an external endpoint.
 	~pair: [2 x i32]
@@ -215,7 +215,7 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	~hints/ai_family = &AF_INET
 	~hints/ai_socktype = &SOCK_STREAM
 	~head: ptr(%Addrinfo) = null
-	%lookup = @getaddrinfo(&"127.0.0.1", &"1234", &addr(~hints), &addr(~head))
+	%lookup = @getaddrinfo(&z"127.0.0.1", &z"1234", &addr(~hints), &addr(~head))
 	; A failed lookup provides no list to release.
 	&if icmp ne i32 %lookup, 0 { &ret 100 }
 	; Only a nonempty result supplies address storage.
@@ -227,9 +227,9 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	; The service buffer belongs to the caller after list release.
 	&if icmp ne i32 %named, 0 { &ret 102 }
 	; Check the numeric port and its terminator.
-	&if icmp ne i32 &(@memcmp(&addr(~service[0]), &"1234", 5)), 0 { &ret 103 }
+	&if icmp ne i32 &(@memcmp(&addr(~service[0]), &z"1234", 5)), 0 { &ret 103 }
 	; Select the portable C locale before classification and conversion.
-	%locale = @setlocale(&LC_ALL, &"C")
+	%locale = @setlocale(&LC_ALL, &z"C")
 	; Check the borrowed name before another call can overwrite it.
 	&if icmp eq ptr %locale, null { &ret 80 }
 	; A null input queries the active category without changing it.
@@ -241,7 +241,7 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	&if icmp eq ptr %conventions, null { &ret 82 }
 	; Decode one byte in the C locale using the internal conversion state.
 	~wide: [2 x i32] = zeroinitializer
-	%consumed = @mbrtowc(&addr(~wide[0]), &"A", 1, null)
+	%consumed = @mbrtowc(&addr(~wide[0]), &z"A", 1, null)
 	; Only a complete conversion initializes the first code unit.
 	&if icmp ne i64 %consumed, 1 { &ret 83 }
 	; The C locale preserves this basic character.
@@ -293,7 +293,7 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	&if icmp ne i32 ~utc/tm_year, 70 { &ret 39 }
 	; Pass the returned alias to a read-only calendar parameter.
 	~year: [5 x i8]
-	%formatted = @strftime(&addr(~year[0]), 5, &"%Y", %calendar)
+	%formatted = @strftime(&addr(~year[0]), 5, &z"%Y", %calendar)
 	&if icmp ne i64 %formatted, 4 { &ret 40 }
 	; Supply a writable wall-clock record without assuming a particular instant.
 	~wall: %Timeval
@@ -313,32 +313,32 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	; Both supported libc profiles pass EOF as -1, outside the byte range.
 	&if icmp ne i32 &(@toupper(-1)), -1 { &ret 7 }
 	; Inferred descriptors keep their host types across both call pairs.
-	%class = @wctype(&"alpha")
+	%class = @wctype(&z"alpha")
 	&if icmp eq i32 &(@iswctype(%lower, %class)), 0 { &ret 8 }
 	; The transformation descriptor can be a pointer or an integer.
-	%upper = @wctrans(&"toupper")
+	%upper = @wctrans(&z"toupper")
 	&if icmp ne i32 &(@towctrans(%lower, %upper)), 'A' { &ret 9 }
 	; Keep the full sentinel across the wide call.
 	&if icmp ne i32 &(@towlower(&WEOF)), -1 { &ret 10 }
 	; Pass a protected literal through the C int conversion to the message lookup.
 	; A match in the borrowed message remains readable through a second import.
-	%end = @strchr(@strerror(@atoi(&"0")), 0)
-	@strcspn(%end, &"\0A")
+	%end = @strchr(@strerror(@atoi(&z"0")), 0)
+	@strcspn(%end, &z"\0A")
 	; Pass the borrowed suffix to a read-only consumer through a writable slot.
 	~tail: ptr(&const i8) = null
-	@strtol(&"-42.5tail", &addr(~tail), 10)
+	@strtol(&z"-42.5tail", &addr(~tail), 10)
 	; Reuse the slot to consume the fractional suffix as a double.
 	%fraction = @strtod(~tail, &addr(~tail))
 	; Feed a runtime double through a binary call and a fixed single-precision argument.
 	%length = @hypot(%fraction, %fraction)
 	%angle = fptrunc double %length to float
 	@sinf(%angle)
-	@strcspn(~tail, &"\0A")
+	@strcspn(~tail, &z"\0A")
 	; Promote an unsigned byte and a float before passing them through the C ellipsis.
 	%first = zext i8 4 to i32
 	%second = fpext float 2.0 to double
 	~out: [3 x i8]
-	%size = call i32 (ptr, i64, ptr, ...) @snprintf(ptr &addr(~out[0]), i64 3, ptr &"%d%.0f", i32 %first, double %second)
+	%size = call i32 (ptr, i64, ptr, ...) @snprintf(ptr &addr(~out[0]), i64 3, ptr &z"%d%.0f", i32 %first, double %second)
 	; Reject a formatting error or truncation before consuming the output.
 	&if icmp uge i32 %size, 3 { &ret 13 }
 	; The legacy copy takes its source before the writable destination.
@@ -386,7 +386,7 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	; Only a successful read yields a string for the scanner.
 	&if icmp eq ptr %input, null { &ret 12 }
 	~value: i32
-	%read = call i32 (ptr, ptr, ...) @sscanf(ptr %input, ptr &"%d", ptr &addr(~value))
+	%read = call i32 (ptr, ptr, ...) @sscanf(ptr %input, ptr &z"%d", ptr &addr(~value))
 	; Only a successful variadic call initialized the output slot.
 	&if icmp ne i32 %read, 1 { &ret 4 }
 	; Read one name without assuming an entry order or filesystem type support.
@@ -406,7 +406,7 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	~times: [2 x %Timespec] = zeroinitializer
 	~times[0]/tv_sec = 1000000000
 	~times[1]/tv_sec = 1100000000
-	%updated = @utimensat(%descriptor, &"descriptor input", &addr(~times), 0)
+	%updated = @utimensat(%descriptor, &z"descriptor input", &addr(~times), 0)
 	%directoryClosed = @closedir(%directory)
 	; The runner checks both values after the consumer exits.
 	&if icmp ne i32 %updated, 0 { &ret 56 }
@@ -416,6 +416,6 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	&if icmp eq i8 %initial, 0 { &ret 53 }
 	; A successful close also releases the borrowed descriptor.
 	&if icmp ne i32 %directoryClosed, 0 { &ret 54 }
-	call i32 (ptr, ...) @printf(ptr &"%d\0A", i32 ~value)
+	call i32 (ptr, ...) @printf(ptr &z"%d\0A", i32 ~value)
 	&ret 0
 }

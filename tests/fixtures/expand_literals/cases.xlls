@@ -3,7 +3,7 @@
 
 ; A later failure must discard the first initializer too.
 ; template
-@ok = constant ptr &"ok"
+@ok = constant ptr &z"ok"
   ; body
 
 ; case statement empty-character

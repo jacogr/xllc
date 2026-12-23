@@ -50,13 +50,13 @@ define private i32 @cli.expand(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) {
 		%arg = %argv[~i]
 		~i = add i64 ~i, 1
 		; Choose the source definition independently of the destination.
-		&if icmp eq i32 &(@strcmp(%arg, &"--function")), 0 {
+		&if icmp eq i32 &(@strcmp(%arg, &z"--function")), 0 {
 			; Never silently replace a previous selection.
 			&if or i1 &(icmp eq i64 ~i, %end), &(icmp ne ptr ~function, null) {
 				&ret @cli.usage(~ctx, &s"invalid_function_count", &s"expected one --function @name")
 			}
 			~function = %argv[~i]
-		} &elif icmp eq i32 &(@strcmp(%arg, &"-o")), 0 {
+		} &elif icmp eq i32 &(@strcmp(%arg, &z"-o")), 0 {
 			; Validate the destination before loading any source.
 			&if or i1 &(icmp eq i64 ~i, %end), &(icmp ne ptr ~output, null) {
 				&ret @cli.usage(~ctx, &s"invalid_output_count", &s"-o expects one output file")
@@ -93,15 +93,15 @@ define private i32 @cli.dispatch(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) 
 	&if icmp ult i32 %argc, 2 { &ret @cli.usage(~ctx, &s"missing_command", &s"expected a command or option") }
 	%option: ptr(i8) = %argv[1]
 	; Expansion owns its output destination independently of inspection.
-	&if icmp eq i32 &(@strcmp(%option, &"expand")), 0 { &ret @cli.expand(~ctx, %argc, %argv) }
+	&if icmp eq i32 &(@strcmp(%option, &z"expand")), 0 { &ret @cli.expand(~ctx, %argc, %argv) }
 	; Plan build arguments independently of their position around the root.
-	&if icmp eq i32 &(@strcmp(%option, &"build")), 0 { &ret @driver.build(~ctx, %argc, %argv) }
-	%check = icmp eq i32 &(@strcmp(%option, &"check")), 0
-	%inspect = icmp eq i32 &(@strcmp(%option, &"inspect")), 0
+	&if icmp eq i32 &(@strcmp(%option, &z"build")), 0 { &ret @driver.build(~ctx, %argc, %argv) }
+	%check = icmp eq i32 &(@strcmp(%option, &z"check")), 0
+	%inspect = icmp eq i32 &(@strcmp(%option, &z"inspect")), 0
 	; Binding inspection has no source root or module preparation step.
 	&if and i1 %inspect, &(icmp uge i32 %argc, 3) {
 		; Other inspect options retain their positional source syntax.
-		&if icmp eq i32 &(@strcmp(%argv[2], &"--bindings")), 0 {
+		&if icmp eq i32 &(@strcmp(%argv[2], &z"--bindings")), 0 {
 			&ret @inspect.bindings(~ctx, %argc, %argv)
 		}
 	}
@@ -109,7 +109,7 @@ define private i32 @cli.dispatch(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) 
 	&if or i1 %check, %inspect {
 		~count: i32 = %argc
 		%last = sub i32 %argc, 1
-		%json = icmp eq i32 &(@strcmp(%argv[&(zext i32 %last to i64)], &"--json")), 0
+		%json = icmp eq i32 &(@strcmp(%argv[&(zext i32 %last to i64)], &z"--json")), 0
 		; Remove only the final format flag before checking input arity.
 		&if %json { ~count = %last }
 		~status: i32
@@ -125,7 +125,7 @@ define private i32 @cli.dispatch(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) 
 			; Enable observation before interface resolution, only for the trailing flag.
 			&if icmp eq i32 ~count, 4 {
 				; Keep the input positional and the optional JSON flag last.
-				&if icmp eq i32 &(@strcmp(%argv[3], &"--usage")), 0 {
+				&if icmp eq i32 &(@strcmp(%argv[3], &z"--usage")), 0 {
 					~ctx/module/usage/arena = &addr(~ctx/arena)
 					~count = 3
 				}
@@ -133,9 +133,9 @@ define private i32 @cli.dispatch(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) 
 			; Borrow the requested spelling until candidates have been collected.
 			&if icmp eq i32 ~count, 5 {
 				; The optional JSON flag was already removed from the logical count.
-				~ctx/module/focus/symbol_only = icmp eq i32 &(@strcmp(%argv[3], &"--symbol")), 0
+				~ctx/module/focus/symbol_only = icmp eq i32 &(@strcmp(%argv[3], &z"--symbol")), 0
 				; Both focused queries select an authored interface.
-				&if or i1 ~ctx/module/focus/symbol_only, &(icmp eq i32 &(@strcmp(%argv[3], &"--refs")), 0) {
+				&if or i1 ~ctx/module/focus/symbol_only, &(icmp eq i32 &(@strcmp(%argv[3], &z"--refs")), 0) {
 					@cli.focus(~ctx/module/focus, %argv[4])
 					; Only references borrow the target for filtering observed sites.
 					&if !~ctx/module/focus/symbol_only { ~ctx/module/usage/filter = &addr(~ctx/module/focus) }
@@ -174,13 +174,13 @@ define private i32 @cli.dispatch(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) 
 	; Informational options accept no additional arguments.
 	&if icmp ne i32 %argc, 2 { &ret @cli.usage(~ctx, &s"unexpected_arguments", &s"unexpected arguments") }
 	; Advertise only commands that this executable can already perform.
-	&if icmp eq i32 &(@strcmp(%option, &"--help")), 0 {
-		@puts(&"Usage: xllc inspect input.xlls [--usage | --refs NAME | --symbol NAME] [--json] | inspect --bindings [HEADER] [-I FILE] [--json | --source] | expand input.xlls [--function @name] [-o output.ll] | build input.xlls [-o PATH] [--emit=KIND] [-OLEVEL] [--verbose] [--save-temps] [--depfile PATH [--dep-target TARGET]] | check input.xlls [--json] | --help | --version (source commands accept --stats and --report PATH)\0A  inspect input.xlls [--usage | --refs NAME | --symbol NAME] [--json]  List interfaces and optional explicit uses\0A  expand input.xlls [--function @name] [-o output.ll]  Write LLVM IR to stdout or a file\0A  --function @name                  Expand only one definition without module support\0A  build input.xlls -o output.bc     Write verified bitcode\0A  --emit=bc|ll|asm|obj|exe          Select output (default exe)\0A  --link-input PATH | -Ldir | -lname  Add ordered executable link inputs\0A  -O0|-O1|-O2|-O3|-Os|-Oz          Select optimization (default -O0)\0A  check input.xlls [--json]         Verify through LLVM\0A  --clang-arg=ARG | --link-arg=ARG  Forward one argument to the selected phase\0A  --verbose                         Print invocation JSON lines to stderr\0A  --save-temps                      Keep artifacts, build.json and tool stderr\0A  --depfile PATH                    Write Make dependencies for build\0A  --dep-target TARGET               Set one Make target for --depfile (default -o)\0A  --report PATH                     Write a versioned JSON report\0A  -I FILE | -IFILE                  Register one binding file per option\0A  --stats                           Print timings and counters to stderr\0A  --help                            Show this help\0A  --version                         Show the compiler version")
+	&if icmp eq i32 &(@strcmp(%option, &z"--help")), 0 {
+		@puts(&z"Usage: xllc inspect input.xlls [--usage | --refs NAME | --symbol NAME] [--json] | inspect --bindings [HEADER] [-I FILE] [--json | --source] | expand input.xlls [--function @name] [-o output.ll] | build input.xlls [-o PATH] [--emit=KIND] [-OLEVEL] [--verbose] [--save-temps] [--depfile PATH [--dep-target TARGET]] | check input.xlls [--json] | --help | --version (source commands accept --stats and --report PATH)\0A  inspect input.xlls [--usage | --refs NAME | --symbol NAME] [--json]  List interfaces and optional explicit uses\0A  expand input.xlls [--function @name] [-o output.ll]  Write LLVM IR to stdout or a file\0A  --function @name                  Expand only one definition without module support\0A  build input.xlls -o output.bc     Write verified bitcode\0A  --emit=bc|ll|asm|obj|exe          Select output (default exe)\0A  --link-input PATH | -Ldir | -lname  Add ordered executable link inputs\0A  -O0|-O1|-O2|-O3|-Os|-Oz          Select optimization (default -O0)\0A  check input.xlls [--json]         Verify through LLVM\0A  --clang-arg=ARG | --link-arg=ARG  Forward one argument to the selected phase\0A  --verbose                         Print invocation JSON lines to stderr\0A  --save-temps                      Keep artifacts, build.json and tool stderr\0A  --depfile PATH                    Write Make dependencies for build\0A  --dep-target TARGET               Set one Make target for --depfile (default -o)\0A  --report PATH                     Write a versioned JSON report\0A  -I FILE | -IFILE                  Register one binding file per option\0A  --stats                           Print timings and counters to stderr\0A  --help                            Show this help\0A  --version                         Show the compiler version")
 		&ret &Status.Success
 	}
 	; Keep the version on one line for scripts that capture stdout.
-	&if icmp eq i32 &(@strcmp(%option, &"--version")), 0 {
-		%version = call i32 (i32, ptr, ...) @dprintf(i32 1, ptr &"xllc 0.0.%s", ptr &embed z"../build/version.txt")
+	&if icmp eq i32 &(@strcmp(%option, &z"--version")), 0 {
+		%version = call i32 (i32, ptr, ...) @dprintf(i32 1, ptr &z"xllc 0.0.%s", ptr &embed z"../build/version.txt")
 		&ret &Status.Success
 	}
 	; An unknown flag has the same correction before or after a command.
@@ -223,16 +223,16 @@ define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) ~argv, &ref
 			&continue
 		}
 		; Human and machine reports share one measurement interval.
-		&if icmp eq i32 &(@strcmp(%arg, &"--stats")), 0 {
+		&if icmp eq i32 &(@strcmp(%arg, &z"--stats")), 0 {
 			; Do not silently accept duplicate switches.
 			&if ~ctx/human { &ret @cli.usage(~ctx, &s"unexpected_arguments", &s"duplicate --stats") }
 			~ctx/human = true
 			&continue
 		}
 		; Retention requests a full report even without an explicit sidecar.
-		&if icmp eq i32 &(@strcmp(%arg, &"--save-temps")), 0 {
+		&if icmp eq i32 &(@strcmp(%arg, &z"--save-temps")), 0 {
 			; Other commands have no build workspace.
-			&if icmp ne i32 &(@strcmp(~command, &"build")), 0 {
+			&if icmp ne i32 &(@strcmp(~command, &z"build")), 0 {
 				&ret @cli.usage(~ctx, &s"unknown_option", &s"--save-temps requires build")
 			}
 			; One invocation owns exactly one retained workspace.
@@ -241,9 +241,9 @@ define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) ~argv, &ref
 			&continue
 		}
 		; Only build publishes a file with a Make target.
-		&if icmp eq i32 &(@strcmp(%arg, &"--depfile")), 0 {
+		&if icmp eq i32 &(@strcmp(%arg, &z"--depfile")), 0 {
 			; Diagnose unsupported commands before any source or output access.
-			&if icmp ne i32 &(@strcmp(~command, &"build")), 0 {
+			&if icmp ne i32 &(@strcmp(~command, &z"build")), 0 {
 				&ret @cli.usage(~ctx, &s"unknown_option", &s"--depfile requires build")
 			}
 			; A second destination cannot supersede the first one.
@@ -255,9 +255,9 @@ define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) ~argv, &ref
 			&continue
 		}
 		; Keep the logical Make target separate from all filesystem paths.
-		&if icmp eq i32 &(@strcmp(%arg, &"--dep-target")), 0 {
+		&if icmp eq i32 &(@strcmp(%arg, &z"--dep-target")), 0 {
 			; Other commands never emit a dependency rule.
-			&if icmp ne i32 &(@strcmp(~command, &"build")), 0 {
+			&if icmp ne i32 &(@strcmp(~command, &z"build")), 0 {
 				&ret @cli.usage(~ctx, &s"unknown_option", &s"--dep-target requires build with --depfile PATH")
 			}
 			; A rule has exactly one target and consumes one literal argv word.
@@ -273,7 +273,7 @@ define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) ~argv, &ref
 			&continue
 		}
 		; A report consumes exactly one filename regardless of flag-like spelling.
-		&if icmp eq i32 &(@strcmp(%arg, &"--report")), 0 {
+		&if icmp eq i32 &(@strcmp(%arg, &z"--report")), 0 {
 			; Reject ambiguity before opening any output.
 			&if or i1 &(icmp eq i64 ~i, %limit), &(icmp ne ptr ~ctx/report/path, null) {
 				&ret @cli.usage(~ctx, &s"invalid_report_path", &s"expected one --report PATH")
@@ -284,9 +284,9 @@ define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) ~argv, &ref
 		}
 		~argv[~count] = %arg
 		~count = add i64 ~count, 1
-		%paired = or i1 &(icmp eq i32 &(@strcmp(%arg, &"-o")), 0), &(icmp eq i32 &(@strcmp(%arg, &"--emit")), 0)
+		%paired = or i1 &(icmp eq i32 &(@strcmp(%arg, &z"-o")), 0), &(icmp eq i32 &(@strcmp(%arg, &z"--emit")), 0)
 		; Preserve a literal filename even when it spells an auxiliary option.
-		&if or i1 %paired, &(icmp eq i32 &(@strcmp(%arg, &"--link-input")), 0) {
+		&if or i1 %paired, &(icmp eq i32 &(@strcmp(%arg, &z"--link-input")), 0) {
 			; Missing output arguments remain for command-specific validation.
 			&if icmp ult i64 ~i, %limit {
 				~argv[~count] = ~argv[~i]

@@ -3,7 +3,7 @@
 
 &include "../../../run/./include.xlls"
 &include "../shared data.ll"
-@left_msg = private constant ptr &"&include \22ignored.xlls\22"
+@left_msg = private constant ptr &z"&include \22ignored.xlls\22"
 %Box = &struct { value: i32 }
 
 ; The type must survive the shared leaf's final unterminated comment.

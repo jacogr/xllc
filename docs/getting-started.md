@@ -79,8 +79,8 @@ Save this as `length.xlls`.
 
 ; Print the byte length of the string.
 define i32 @main() {
-    %length = text::@strlen(&"hello")
-    call i32 (ptr, ...) io::@printf(ptr &"%zu\0A", i64 %length)
+    %length = text::@strlen(&z"hello")
+    call i32 (ptr, ...) io::@printf(ptr &z"%zu\0A", i64 %length)
     ret i32 0
 }
 ```

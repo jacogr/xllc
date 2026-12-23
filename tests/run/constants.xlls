@@ -4,7 +4,7 @@
 %Type = &struct { bytes: [&Buffer.InitialCapacity x i8] }
 @kind = constant i32 &Type::Pointer
 @"&Type.Pointer" = constant i32 &InvalidIndex
-@text = private constant ptr &"&Type.Pointer"
+@text = private constant ptr &z"&Type.Pointer"
 
 ; Accept only the pointer discriminator defined in the later dependency.
 define i1 @is_pointer(i32 %kind) {

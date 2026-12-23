@@ -40,6 +40,8 @@ When inspection cannot answer a relevant question or gives a misleading answer, 
 
 ## Language changes
 
+Write `&z"hello"` for a terminated pointer and `&s"hello"` for a slice. Use `&embed z"file"` for a terminated file pointer. Check generated source and the [installed consumer](tools/verify_package.py) when changing byte syntax.
+
 Use `&operand(value)` to emit a complete LLVM type and value inside a native instruction. For a nested instruction, write the result type explicitly, as in `store i32 &(mul i32 %a, %b), ptr %out`. Run `make test TEST=native_materialized_operands` for placement and evaluation order.
 
 Declare managed records with `%Name = &struct { field: Type }`. Run `make test TEST=native_types` for layouts and `make test TEST=native_expand_fields` for field access.

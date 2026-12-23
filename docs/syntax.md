@@ -99,7 +99,7 @@ Python remains build-only and needs no catalogue implementation. The compiler bu
 
 ## Y17–Y23
 
-[Migration tracker](https://github.com/jacogr/xllc/issues/697). Y17 through Y20 have landed. The remaining migrations describe upcoming changes. Use the [language reference](language.md) for the forms accepted by the current compiler. Update that reference and the built-in index as each step lands.
+[Migration tracker](https://github.com/jacogr/xllc/issues/697). Y17 through Y21 have landed. The remaining migrations describe upcoming changes. Use the [language reference](language.md) for the forms accepted by the current compiler. Update that reference and the built-in index as each step lands.
 
 ### Declarations and operands
 
@@ -155,6 +155,8 @@ This retires both the type-first preference and the old `&typeof(%Name)` escape.
 
 ### Byte literals and files
 
+The table shows the Y22 target. At Y21 the bare inline form still produces a terminated pointer.
+
 | Representation | Inline | File |
 |---|---|---|
 | Default slice | `&"hello"` | `&embed "file"` |
@@ -164,6 +166,22 @@ This retires both the type-first preference and the old `&typeof(%Name)` escape.
 Only the bare inline form changes meaning. Slice lengths count decoded or embedded bytes, including authored zeroes and excluding the extra backing terminator. Keep the existing contextual slice representation. A pointer destination never changes the default. Write `@strlen(&z"hello")` for a pointer, including in generated examples and smoke tests.
 
 Migrate pointer uses while the old default is still active. At `cdf4d7b` a token scan found 90 bare inline literals in compiler sources and 61 in checked-in `.xlls` tests. These counts exclude generated inputs such as the installed consumer in `tools/verify_package.py`. Classify remaining sites by intent before switching the default. Preserve comments, quoted LLVM text and deliberately invalid fixtures.
+
+#### Y21 pointer audit
+
+At `2b52aba` the bootstrap token scanner found 90 bare inline literals in `src/`, 62 in checked-in XLLC tests and none in maintained bindings. Y21 made all 90 compiler pointers and 59 test pointers explicit. It also updated ten generated test operands, the two installed smoke operands, the bootstrap rewrite of terminated file requests and nine examples in the README and guides. Neither generated host inventory needs an implicit inline pointer.
+
+| Remaining bare source | Intent at Y21 | Action at Y22 |
+|---|---|---|
+| `tests/run/generic_locals.xlls`, inferred `~text` | Tests the current pointer default by dereferencing the byte | Test inferred slice length and data instead |
+| `tests/fixtures/expand/cases.xlls` and `tests/fixtures/expand_literals/cases.xlls` | Invalid hex and short escapes | Keep the escape diagnostics |
+| `tests/asset_tests.py`, `native_byte_lengths` | Count two decoded bytes through `&len` without creating a backing global | Keep the representation-independent count |
+| `tests/run.py`, `native_diagnostic` | Two UTF-8 input samples and their expected excerpts pin byte offsets | Preserve the bytes |
+| `tests/run.py`, inactive host guard | Deliberately unterminated quoted input | Keep the scanner error |
+| `bootstrap/xllc.py` | Five token recognition and lowering checks, including pointer inference | Switch the inline default in both translators |
+| [Built-ins](builtins.md), [language](language.md#strings-and-characters), [inputs](inputs.md#named-bytes) and the Y22 table above | Describe the current default or the planned change | Align the references with the new default |
+
+Quoted LLVM text, comments and ampersands at the end of slice payloads are data. The generator check includes decoded Python strings, so it covers escaped quotes and adjacent source fragments.
 
 ### Delivery and dependencies
 

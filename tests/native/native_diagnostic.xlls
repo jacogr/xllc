@@ -131,7 +131,7 @@ define private i1 @test.worker(&ref %Context ~ctx, &ref %Buffer ~scratch, &ref %
 	~item/help/data = @arena.alloc(&addr(~local), 7, 1)
 	; Use a worker-owned suggestion so a borrowed pointer would dangle.
 	&try icmp ne ptr ~item/help/data, null
-	@memcpy(~item/help/data, &"use i32", 7)
+	@memcpy(~item/help/data, &z"use i32", 7)
 	~item/help/len = 7
 	@diagnostic.string(&addr(~item), &s"suggestion", ~item/help)
 	@diagnostic.integer(&addr(~item), &s"suggestion", 0)

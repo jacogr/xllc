@@ -20,7 +20,7 @@ define private void @test.handler(i32 %number) {
 ; Produce more than two capture chunks, including embedded zero bytes.
 define private i32 @test.copy(ptr %argument) {
 	; One space-containing argument must arrive byte for byte.
-	&if icmp ne i32 &(@strcmp(%argument, &"two words *")), 0 { &ret 71 }
+	&if icmp ne i32 &(@strcmp(%argument, &z"two words *")), 0 { &ret 71 }
 	~fd: i32 = 3
 	; The harness starts with only standard descriptors and uses the next three slots.
 	&while icmp ult i32 ~fd, 6 {
@@ -42,31 +42,31 @@ define private i32 @test.copy(ptr %argument) {
 	; A second full chunk rules out a one-buffer capture.
 	&if icmp ne i64 &(@write(2, &addr(~chunk[0]), 4096)), 4096 { &ret 75 }
 	; Include an unterminated final byte.
-	&if icmp ne i64 &(@write(2, &"!", 1)), 1 { &ret 76 }
+	&if icmp ne i64 &(@write(2, &z"!", 1)), 1 { &ret 76 }
 	&ret 0
 }
 
 ; These tool outcomes use no compiler diagnostics or command interpreter.
 define private i32 @test.child(ptr(ptr) %argv) {
 	; Return a zero wait status only after reaching the requested child mode.
-	&if icmp eq i32 &(@strcmp(%argv[1], &"spawn")), 0 { &ret 0 }
+	&if icmp eq i32 &(@strcmp(%argv[1], &z"spawn")), 0 { &ret 0 }
 	; The success path also tests argv boundaries.
-	&if icmp eq i32 &(@strcmp(%argv[1], &"copy")), 0 {
+	&if icmp eq i32 &(@strcmp(%argv[1], &z"copy")), 0 {
 		&ret @test.copy(%argv[2])
 	}
 	; Change only this fixture child's disposition and exit through the callback.
-	&if icmp eq i32 &(@strcmp(%argv[1], &"handler")), 0 {
+	&if icmp eq i32 &(@strcmp(%argv[1], &z"handler")), 0 {
 		@signal(&SIGUSR1, @test.handler)
 		@raise(&SIGUSR1)
 		&ret 78
 	}
 	; A signal is distinct from an ordinary exit with the same number.
-	&if icmp eq i32 &(@strcmp(%argv[1], &"signal")), 0 {
+	&if icmp eq i32 &(@strcmp(%argv[1], &z"signal")), 0 {
 		@raise(&SIGTERM)
 		&ret 77
 	}
 	; A record-sized ordinary diagnostic must survive exit 127.
-	&if icmp eq i32 &(@strcmp(%argv[1], &"ordinary")), 0 {
+	&if icmp eq i32 &(@strcmp(%argv[1], &z"ordinary")), 0 {
 		@file.write_all(2, &s"not a record")
 		&ret 127
 	}
@@ -75,12 +75,12 @@ define private i32 @test.child(ptr(ptr) %argv) {
 	~record/operation = &ProcessOp::Exec
 	~record/error = &ENOENT
 	; An incomplete launch record is ordinary stderr.
-	&if icmp eq i32 &(@strcmp(%argv[1], &"short")), 0 {
+	&if icmp eq i32 &(@strcmp(%argv[1], &z"short")), 0 {
 		@write(2, &addr(~record), 7)
 		&ret 127
 	}
 	; A parent-only operation cannot describe a child launch failure.
-	&if icmp eq i32 &(@strcmp(%argv[1], &"operation")), 0 {
+	&if icmp eq i32 &(@strcmp(%argv[1], &z"operation")), 0 {
 		~record/operation = &ProcessOp::Wait
 	} &else {
 		; Zero is never a system error.
@@ -164,36 +164,36 @@ define private i1 @test.run(ptr %program, ptr(%FILE) %in, ptr(%FILE) %out, &ref 
 	%output = @fileno(%out)
 	~args: [4 x ptr] = zeroinitializer
 	~args[0] = %program
-	~args[1] = &"copy"
-	~args[2] = &"two words *"
+	~args[1] = &z"copy"
+	~args[2] = &z"two words *"
 	@process.run(&addr(~args[0]), -1, %output, &addr(~result))
 	; The parent rejects an invalid descriptor before acquiring a stream.
 	&try icmp eq i32 ~result/kind, &Process::Failed
 	; The failing operation must identify the bad input.
 	&try icmp eq i32 ~result/operation, &ProcessOp::Input
 	; Preserve tool stderr even at the reserved child failure code.
-	&try @test.ordinary(%program, &"ordinary", 12, %input, &addr(~result))
+	&try @test.ordinary(%program, &z"ordinary", 12, %input, &addr(~result))
 	; Compare the actual bytes of the record-sized diagnostic.
 	&try @str.equal(@buffer.view(&addr(~result/stderr)), &s"not a record")
 	; A truncated message cannot carry a system error.
-	&try @test.ordinary(%program, &"short", 7, %input, &addr(~result))
+	&try @test.ordinary(%program, &z"short", 7, %input, &addr(~result))
 	; Reject a matching magic word with an invalid operation.
-	&try @test.ordinary(%program, &"operation", 12, %input, &addr(~result))
+	&try @test.ordinary(%program, &z"operation", 12, %input, &addr(~result))
 	; Reject a matching operation with no system error.
-	&try @test.ordinary(%program, &"errno", 12, %input, &addr(~result))
+	&try @test.ordinary(%program, &z"errno", 12, %input, &addr(~result))
 	; A handled signal exits through the registered void(int) callback.
-	~args[1] = &"handler"
+	~args[1] = &z"handler"
 	@process.run(&addr(~args[0]), %input, %output, &addr(~result))
 	&try icmp eq i32 ~result/kind, &Process::Exited
 	; The callback forwards the signal number as the child exit code.
 	&try icmp eq i32 ~result/code, &SIGUSR1
-	~args[1] = &"signal"
+	~args[1] = &z"signal"
 	@process.run(&addr(~args[0]), %input, %output, &addr(~result))
 	; A signaled process has no exit code.
 	&try icmp eq i32 ~result/kind, &Process::Signaled
 	; The unhandled child must report the terminating signal.
 	&try icmp eq i32 ~result/code, &SIGTERM
-	~args[0] = &"/nonexistent/xllc-v1a-missing"
+	~args[0] = &z"/nonexistent/xllc-v1a-missing"
 	@process.run(&addr(~args[0]), %input, %output, &addr(~result))
 	; Only a complete validated record can turn 127 into a launch failure.
 	&try icmp eq i32 ~result/kind, &Process::Failed
@@ -204,7 +204,7 @@ define private i1 @test.run(ptr %program, ptr(%FILE) %in, ptr(%FILE) %out, &ref 
 	; The private protocol never escapes as tool stderr.
 	&try icmp eq i64 ~result/stderr/len, 0
 	~args[0] = %program
-	~args[1] = &"copy"
+	~args[1] = &z"copy"
 	; Both original descriptors remain valid after successful and failed launches.
 	&try @file.write_all(%input, &s"hello")
 	; Position the input before borrowing it again.
@@ -217,7 +217,7 @@ define private i1 @test.run(ptr %program, ptr(%FILE) %in, ptr(%FILE) %out, &ref 
 	~echo: [6 x i8] = zeroinitializer
 	; Require precisely the five input bytes and immediate EOF.
 	&try icmp eq i64 &(@read(%output, &addr(~echo[0]), 6)), 5
-	&ret icmp eq i32 &(@strcmp(&addr(~echo[0]), &"hello")), 0
+	&ret icmp eq i32 &(@strcmp(&addr(~echo[0]), &z"hello")), 0
 }
 
 ; Return the first available high descriptor without keeping the probe open.
@@ -234,8 +234,8 @@ define private i32 @test.available(i32 %fd) {
 define private i1 @test.low(ptr %program, &ref %Process.Result ~result) {
 	~args: [4 x ptr] = zeroinitializer
 	~args[0] = %program
-	~args[1] = &"copy"
-	~args[2] = &"two words *"
+	~args[1] = &z"copy"
+	~args[2] = &z"two words *"
 	%before = @test.available(0)
 	; The next temporary stream must use a low descriptor too.
 	&try icmp eq i32 &(@close(2)), 0
@@ -271,7 +271,7 @@ define private i1 @test.spawn(ptr %program) {
 	~pid: i32
 	~args: [3 x ptr] = zeroinitializer
 	~args[0] = %program
-	~args[1] = &"spawn"
+	~args[1] = &z"spawn"
 	~env: [1 x ptr] = zeroinitializer
 	; Only initialized objects can be destroyed.
 	&try icmp eq i32 &(@posix_spawnattr_init(&addr(~attr))), 0

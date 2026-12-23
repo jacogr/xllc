@@ -26,7 +26,7 @@ define private i1 @bindings.insert(&ref %Arena ~arena, &ref %BindingKeys ~keys, 
 	; The top-level directory has no prefix storage.
 	&if icmp ne i64 %prefix/len, 0 { @memcpy(~name, %prefix/data, %prefix/len) }
 	@memcpy(&addr(~name[%prefix/len]), %stem/data, %stem/len)
-	@memcpy(&addr(~name[%end]), &".h", 3)
+	@memcpy(&addr(~name[%end]), &z".h", 3)
 	~node[]/key/data = ~name
 	~node[]/key/len = add i64 %end, 2
 	~prior: ptr(%BindingKey) = null
@@ -291,8 +291,8 @@ define private i1 @bindings.render(&ref %Context ~ctx, &ref %Json ~out, %Str %ke
 ; Parse the input-free inspect form and keep usage errors distinct from lookup failures.
 define internal i32 @inspect.bindings(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) {
 	%last = %argv[&(sub i64 &(zext i32 %argc to i64), 1)]
-	%json = icmp eq i32 &(@strcmp(%last, &"--json")), 0
-	%source = icmp eq i32 &(@strcmp(%last, &"--source")), 0
+	%json = icmp eq i32 &(@strcmp(%last, &z"--json")), 0
+	%source = icmp eq i32 &(@strcmp(%last, &z"--source")), 0
 	%count = sub i32 %argc, &(zext i1 &(or i1 %json, %source) to i32)
 	~key: %Str = zeroinitializer
 	; A single remaining argument selects a header.

@@ -3902,7 +3902,7 @@ def native_expand_sections():
 	subprocess.run([llvm / "llvm-as", output, "-o", build / "sections.bc"], check=True)
 
 	source.write_bytes(
-		b'define i32 @bad() { store ptr &"discard", ptr null\n ret i32 &Missing }\n'
+		b'define i32 @bad() { store ptr &z"discard", ptr null\n ret i32 &Missing }\n'
 		b'define void @other() { &ret void }\n'
 		b'define ptr(i8) @good(ptr(i8) %"xllc\\2E1",) { ; entry\n'
 		b'"start": ret ptr %"xllc\\2E1" }\n'
@@ -6518,11 +6518,11 @@ def native_expand_literals():
 	(build / "literal-leaf.xlls").write_bytes(
 		b'@".xllc\\2Estr.1" = global i8 0\n@leaf = constant ptr &z"last"\n')
 	root.write_bytes(
-		b'@first = constant ptr &"one"\n'
+		b'@first = constant ptr &z"one"\n'
 		b'; Return both constant pointers without instruction prerequisites.\n'
-		b'define { ptr, ptr } @pair() { &ret { ptr &z"two", ptr &"three" } }\n'
+		b'define { ptr, ptr } @pair() { &ret { ptr &z"two", ptr &z"three" } }\n'
 		b'; Raw returns also participate in the module sequence.\n'
-		b'define ptr @raw() { ret ptr &"four" }\n'
+		b'define ptr @raw() { ret ptr &z"four" }\n'
 		b'&include "literal-leaf.xlls"\n; &s"ignored"')
 	ir = assemble(root)
 	# Each occurrence owns one terminated array in source order across files.
@@ -6732,7 +6732,7 @@ def native_check():
 				"<stdin>:18446744073709551617:1: error:", "other:1:1: error:", "note: <stdin>:1:1: error:"):
 			# Invalid coordinates and unrelated messages must stay unlocated.
 			reject(header.encode(), b"xllc: error[llvm_rejected_ir]")
-		source.write_bytes(b'@text = global ptr &"hello"\n')
+		source.write_bytes(b'@text = global ptr &z"hello"\n')
 		reject(b"<stdin>:2:1: error: separator", b"xllc: error[llvm_generated_ir]")
 		tool.write_text("#!/bin/sh\nprintf partial >&2\nkill -TERM $$\n")
 		check(1, b"error[llvm_signaled]", b"partial", b"signal 15", LLVM_BIN=str(root))
@@ -7968,7 +7968,7 @@ def native_stats():
 		rows(result.stderr, verified)
 
 		# A failed function allocates scratch, names and a literal before rollback.
-		bad = (b'define ptr @bad(i32 ~n) {\n ~s: ptr = &"discard"\n'
+		bad = (b'define ptr @bad(i32 ~n) {\n ~s: ptr = &z"discard"\n'
 			b' &if icmp eq i32 ~n, 0 { &ret ~s }\n &ret ~missing\n}\n')
 		source.write_bytes(bad)
 		_, failed = compare(["expand", source], expanded, 1)
@@ -7981,8 +7981,8 @@ def native_stats():
 
 		child = root / "definitions.xlls"
 		data = (b'&const Width = 4\n&enum Code { First, Last }\n'
-			b'%Pair = &struct { left: i32, right: i32 }\n@text = global ptr &"outside"\n'
-			b'declare void @sink(ptr)\ndefine i32 @good(i32 ~n) {\n @sink(&"inside")\n'
+			b'%Pair = &struct { left: i32, right: i32 }\n@text = global ptr &z"outside"\n'
+			b'declare void @sink(ptr)\ndefine i32 @good(i32 ~n) {\n @sink(&z"inside")\n'
 			b' &if icmp eq i32 ~n, 0 { &ret 1 }\n &ret ~n\n}\n')
 		child.write_bytes(data)
 		include = b'&include "definitions.xlls"\n'

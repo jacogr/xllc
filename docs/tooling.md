@@ -70,6 +70,8 @@ Use [`--stats`](driver.md#native-phase-timing) for phase timings and aggregate s
 
 ## Native executables
 
+The [installed example](getting-started.md) and [package smoke test](../tools/verify_package.py) use `&z"hello"` for `strlen` and an explicit `z` prefix on the `printf` format. Run `make test TEST=native_installed_bindings` to check a relocated consumer with application headers.
+
 Run `xllc build main.xlls -O2 -o main` to produce a host executable. Add objects and libraries in dependency order, for example `--link-input helper.o -Llib -lmathhelper`. The driver runs Clang separately for code generation and linking. On Darwin, export `SDKROOT="$(xcrun --show-sdk-path)"` if Clang cannot locate the system libraries. See [output and tool selection](driver.md#output-and-tool-selection) for explicit formats and link arguments.
 
 Use [argument forwarding and verbose output](driver.md#forwarding-arguments-and-inspecting-invocations) to inspect the exact arguments passed to each tool. For example, `xllc build main.xlls --clang-arg=-g --link-arg=-Llib --verbose -o main` sends `-g` to code generation and `-Llib` to linking. Each invocation appears on stderr as a JSON line.

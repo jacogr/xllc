@@ -40,8 +40,8 @@ define internal i1 @verify.run(&ref %Context ~ctx, &ref %Section ~ir, i32 %fd) {
 		&if icmp ne ptr ~ctx/report/output, null { ~tool/output = &s"staged_bitcode" }
 		~tool/argv = &addr(~tool/local[0])
 		~tool/argv[0] = ~ctx/report/executable/data
-		~tool/argv[1] = &"-o"
-		~tool/argv[2] = &"-"
+		~tool/argv[1] = &z"-o"
+		~tool/argv[2] = &z"-"
 		~tool/count = 3
 		~tool/kind = ~result/process/kind
 		~tool/code = ~result/process/code
@@ -56,7 +56,7 @@ define internal i1 @verify.run(&ref %Context ~ctx, &ref %Section ~ir, i32 %fd) {
 define private i1 @check.discard(&ref %Context ~ctx, &ref %Section ~ir) {
 	; Preserve the failing phase even when the clock is unavailable.
 	&if ~ctx/report/enabled { ~ctx/report/stage = &s"assemble" }
-	%stream = @fopen(&"/dev/null", &"wb")
+	%stream = @fopen(&z"/dev/null", &z"wb")
 	; An unopened stream has no descriptor or close obligation.
 	&if icmp eq ptr %stream, null {
 		&ret @stage.error(~ctx/diagnostics, &s"output_open_failed", &s"cannot open /dev/null", &s"check device permissions")
