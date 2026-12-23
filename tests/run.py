@@ -4222,30 +4222,12 @@ def check_opaque_elements(driver):
 		# The result depends on the selected word, both borrows and the erased copy.
 		sys.exit("incorrect opaque element execution")
 	source = build / "opaque-element-cases.xlls"
-	header = """&generic T, U
-define void @test(ptr %p, ptr(i8) %bytes, ptr(&const) %ro, ptr(U) %src, i32 %n) {
-"""
-	for statement, code in (
-		("%p[] = 42", "missing_element_annotation"),
-		("%p[1] = %n", "missing_element_annotation"),
-		("%p[][0] = i32 42", "missing_element_annotation"),
-		("%a: i32 = %p[0][1]", "missing_element_annotation"),
-		("%p[] = i32 42\n %a = %p[]", "missing_element_annotation"),
-		("%p[] = i64 %n", "storage_type_mismatch"),
-		("%bytes[1] = i32 42", "storage_type_mismatch"),
-		("%a = i32 %bytes[1]", "storage_type_mismatch"),
-		("%ro[] = i32 42", "readonly_store"),
-		("%p[] = T %src[]", "incompatible_erased_copy"),
-		("%p[] = T 42", "erased_value"),
-		("%p[] = T zeroinitializer", "erased_value"),
-	):
+	# The second dereference has no inherited layout, and the width conflict is at the use of %n.
+	positions = {"reused-layout": (4, 9), "scalar-width": (3, 12)}
+	inputs, expected = rejection_cases("native_expand_paths", Path("tests/fixtures/opaque_elements"))
+	for name, body in inputs.items():
 		# A prefix supplies only the missing final layout for this operation.
-		source.write_text(header + statement + "\n &ret\n}\n")
-		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
-		error, = report(result, 1)["diagnostics"]
-		if error["code"] != code:
-			# Keep parser failures distinct from rejected storage operations.
-			sys.exit(f"{statement}: {error}")
+		check_type_rejection(driver, source, name, body, *expected[name], position=positions.get(name))
 
 
 def check_grouped_paths(driver):
@@ -4343,30 +4325,8 @@ def check_ssa_fields(driver):
 		sys.exit("native_expand_fields: unexpected SSA field result")
 
 	source = build / "ssa-fields-negative.xlls"
-	for body, code in (
-		(b"%t/value = 1", b"invalid_ssa_address"),
-		(b"%x = &addr(%t/value)", b"invalid_ssa_address"),
-		(b"%x = &sizeof(&addr(%t/value))", b"invalid_ssa_address"),
-		(b"%x = %t/absent", b"unknown_field"),
-		(b"%x = %t/inner.value", b"invalid_field_name"),
-		(b"%x = %t/inner .value", b"invalid_field_name"),
-		(b"%x = add i32 %t/inner.value, 1", b"invalid_field_name"),
-		(b"%x = &sizeof(%t/inner.value)", b"invalid_field_name"),
-		(b"%raw = freeze %N %t\n %x = %raw/value", b"unknown_ssa_type"),
-		(b"br label %join\njoin:\n %x = phi i32 [ %t/value, %before ]", b"direct_operand_required"),
-		(b"%t/p[] = 1", b"readonly_store"),
-		(b"%t/inner.mutate()", b"receiver_requires_storage"),
-		(b"%x = %t/p/value", b"missing_dereference"),
-		(b"%x = %t/values[0]", b"invalid_index_base")):
-		# Keep every rejected operation independent of earlier diagnostics.
-		source.write_bytes(b"%Inner = &type { value: i32 }\n"
-			b"%N = &type { value: i32, p: ptr(&const i32), inner: %Inner, values: [2 x i32] }\n"
-			b"define void @inner.mutate(&ref %Inner ~i) { ret void }\n"
-			b"define void @bad(%N %t) {\nbefore:\n " + body + b"\n ret void\n}\n")
-		result = subprocess.run([driver, "expand", source], capture_output=True, timeout=10)
-		if result.returncode != 1 or result.stdout or b"error[" + code + b"]" not in result.stderr:
-			# No partial extraction can escape on a failed path.
-			sys.exit(f"native_expand_fields: expected {code!r} for {body!r}: {result}")
+	# Failed extraction must leave stdout empty and the primary diagnostic on stderr.
+	check_rejections("ssa_fields", driver, source, timeout=10)
 
 
 def check_removed_syntax(driver):
