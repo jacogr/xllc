@@ -515,7 +515,7 @@ def check_binding_annotations(abi, functions):
 		# glibc lends a read-only transformation descriptor, erased to ptr in LLVM.
 		protected["wctrans"] = (0, 1)
 		protected["towctrans"] = (2,)
-	writable = {"memcpy": (0, 1), "memmove": (0, 1), "memset": (0, 1), "fread": (1,),
+	writable = {"memcpy": (0, 1), "memmove": (0, 1), "memset": (0, 1), "fread": (1,), "read": (2,),
 		"bcopy": (2,), "bzero": (1,), "fgets": (0, 1), "snprintf": (1,)}
 	for suffix, scalar in (("", "double"), ("f", "float")):
 		# LLVM erases output widths as well as access to the borrowed NaN tag.
@@ -575,14 +575,11 @@ def native_c_bindings():
 		"declare ptr @opendir(ptr)", "declare ptr(i8) @readdir(ptr)", "declare i32 @closedir(ptr)",
 		"declare i32 @access(ptr, i32)",
 		"declare i32 @clock_gettime(i32, ptr)",
-		"declare i32 @close(i32)",
 		"declare i32 @dprintf(i32, ptr, ...)",
-		"declare i32 @dup2(i32, i32)",
 		"declare i32 @execvp(ptr, ptr)",
 		"declare i32 @fcntl(i32, i32, ...)",
 		"declare i32 @fileno(ptr(%FILE))",
 		"declare i32 @fork()",
-		"declare i32 @fsync(i32)",
 		"declare i32 @link(ptr, ptr)",
 		"declare i32 @mkstemp(ptr)",
 		"declare i32 @puts(ptr)",
@@ -590,9 +587,7 @@ def native_c_bindings():
 		"declare i32 @rmdir(ptr)",
 		"declare i32 @unlink(ptr)",
 		"declare i32 @waitpid(i32, ptr, i32)",
-		"declare i64 @lseek(i32, i64, i32)",
 		"declare i64 @readlink(ptr, ptr, i64)",
-		"declare i64 @write(i32, ptr, i64)",
 		"declare ptr @calloc(i64, i64)",
 		"declare ptr @mkdtemp(ptr)",
 		"declare ptr @realloc(ptr, i64)",

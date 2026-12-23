@@ -7,7 +7,8 @@
 &import <strings.h> { @bcopy }
 &import <math.h> { @hypot, @sinf }
 &import <stdlib.h> { @aligned_alloc, @free, @atoi, @strtol, @strtod }
-&import <stdio.h> { @sscanf, @printf, @snprintf, @tmpfile, @fputc, @rewind, @fgetc, @fputs, @fgets, @fclose }
+&import <unistd.h> { @read, @dup, @close, @lseek }
+&import <stdio.h> { @fileno, &SEEK_SET, @sscanf, @printf, @snprintf, @tmpfile, @fputc, @rewind, @fgetc, @fputs, @fgets, @fclose }
 &import <float.h> { &FLT_TRUE_MIN, &DBL_TRUE_MIN }
 &import <limits.h> { &LLONG_MAX, &ULLONG_MAX }
 &import <errno.h> { @errno_location, &EILSEQ }
@@ -84,7 +85,21 @@ define i32 @main() {
 	@fgetc(%stream)
 	~line: [3 x i8]
 	%input = @fgets(&addr(~line[0]), 3, %stream)
+	; Duplicate the borrowed descriptor before closing its stream.
+	%fd = @dup(@fileno(%stream))
 	@fclose(%stream)
+	; Only a successful duplicate needs closing.
+	&if icmp slt i32 %fd, 0 { &ret 22 }
+	; Reposition the shared offset after stdio has released its buffer.
+	%offset = @lseek(%fd, 0, &SEEK_SET)
+	~prefix: i8
+	%bytes = @read(%fd, &addr(~prefix), 1)
+	%closed = @close(%fd)
+	; Check the descriptor results after releasing the only remaining handle.
+	&if icmp ne i64 %offset, 0 { &ret 23 }
+	&if icmp ne i64 %bytes, 1 { &ret 24 }
+	&if icmp ne i32 %closed, 0 { &ret 25 }
+	&if icmp ne i8 ~prefix, '#' { &ret 26 }
 	; Only a successful read yields a string for the scanner.
 	&if icmp eq ptr %input, null { &ret 12 }
 	~value: i32

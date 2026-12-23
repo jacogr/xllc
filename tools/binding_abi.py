@@ -77,6 +77,7 @@ MATH_MACROS = """fpclassify isfinite isinf isnan isnormal signbit
 # Protect the shipped subset independently of the files under review. Other
 # reviewed names can be added without changing the runner or its tests.
 REQUIRED = {
+	"unistd.h": "read write dup dup2 close fsync lseek".split(),
 	"math.h": [name + suffix for name in MATH for suffix in ("", "f")],
 	"stdlib.h": ["aligned_alloc", "atof", "atoi", "atol", "atoll"] + END_POINTERS["stdlib.h"],
 	"inttypes.h": END_POINTERS["inttypes.h"],
@@ -89,6 +90,7 @@ REQUIRED = {
 }
 # ISO C11 7.24 excludes optional Annex K. Streams cover a sample of 7.21.
 PILOTS = {
+	"unistd.h": REQUIRED["unistd.h"],
 	"math.h": REQUIRED["math.h"],
 	"inttypes.h": REQUIRED["inttypes.h"],
 	"ctype.h": CHARACTERS,

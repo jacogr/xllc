@@ -284,6 +284,19 @@ distinguish the [long double formats](https://github.com/jacogr/xllc/issues/589)
 Both Linux profiles agree on the exponent limits, so existing OS guards
 suffice for those integers. All three profiles support subnormals.
 
+## B7 fixed descriptor operations
+
+Run `python3 tools/bindings-audit.py --header unistd.h` to check the fixed
+descriptor imports. The native address probe checks the linker spelling and
+lowered signature. Darwin arm64 Clang explicitly supplies the leading
+underscore for read, write, close and fsync. Both glibc Linux arm64 and
+x86-64 use the public spellings directly. All three profiles agree on the
+signed 64-bit transfer results and file offset.
+
+The [native consumer](../tests/native/c_bindings.xlls) duplicates the temporary
+stream's descriptor before closing the stream, seeks the duplicate to the
+start, reads the prefix into writable storage and closes the duplicate.
+
 ## B0 pilot for string.h
 
 See the [suggestion plan](binding-suggestions.md) for proposed declaration generation and independent ABI checks.

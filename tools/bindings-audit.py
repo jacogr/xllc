@@ -775,7 +775,8 @@ def audit(clang, path, *, suggest=False, header="string.h", sample=None):
 	scope = sample[0] if sample is not None else {"ctype.h": "ISO C11 7.4 functions", "wctype.h": "ISO C11 7.30 functions",
 		"inttypes.h": "ISO C11 7.8.2 narrow integer conversions", "math.h": "ISO C11 7.12 scalar sample",
 		"stdio.h": "ISO C11 7.21 stream sample", "stdlib.h": "ISO C11 7.22 allocation, conversion and comparator samples",
-		"string.h": "ISO C11 7.24 functions", "strings.h": "Shared strings.h and legacy functions"}[header]
+		"string.h": "ISO C11 7.24 functions", "strings.h": "Shared strings.h and legacy functions",
+		"unistd.h": "POSIX fixed descriptor operations"}[header]
 	report = dict(header=header, scope=scope, host=host, bound=bound,
 		unreviewed_headers=sorted(set(inventory(ROOT / "bindings")) - {header}),
 		skipped=skipped, missing=missing, stale_skips=stale, conflicts=conflicts,

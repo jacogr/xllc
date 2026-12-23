@@ -23,7 +23,7 @@ The [maintained disk bindings](../bindings) cover the compiler's libc and POSIX 
 | [string.h](../bindings/string.xlls) | C11 memory and string functions from §7.24, excluding optional Annex K |
 | [strings.h](../bindings/strings.xlls) | ffs, strcasecmp, strncasecmp and the legacy bcmp, bcopy, bzero, index, rindex |
 | [stdio.h](../bindings/stdio.xlls) | printf, fprintf, snprintf, puts, dprintf, fopen, fread, fwrite, fgets, fputs, fgetc, fputc, feof, clearerr, ferror, fclose, tmpfile, fileno, fseek, ftell, rewind, fflush, rename, scanf, fscanf, sscanf |
-| [unistd.h](../bindings/unistd.xlls) | write, fork, dup2, close, execvp, _exit, fsync, unlink, readlink, rmdir, link, lseek, access |
+| [unistd.h](../bindings/unistd.xlls) | read, write, fork, dup, dup2, close, execvp, _exit, fsync, unlink, readlink, rmdir, link, lseek, access |
 | [dirent.h](../bindings/dirent.xlls) | opendir, readdir, closedir |
 | [fcntl.h](../bindings/fcntl.xlls) | fcntl |
 | [sys/wait.h](../bindings/sys/wait.xlls) | waitpid |
@@ -85,6 +85,17 @@ Pass `@fgets` a writable byte buffer, a positive `i32` capacity including room f
 Use explicit LLVM calls for formatted I/O. Pass a read-only NUL-terminated format. For output, promote a `float` to `double` with `fpext` and narrow integers to C `int` with `sext` or `zext` according to signedness. The [shared consumer](../tests/native/c_bindings.xlls) passes both promoted types to `@snprintf`. Supply a writable buffer and its `i64` byte capacity including the terminator. Keep the destination disjoint from the format and any string inputs. A negative result indicates failure. A nonnegative result at least as large as capacity indicates that the full string did not fit. For `@fprintf`, pass the stream before the format and keep the format separate from stream storage.
 
 Import `@scanf`, `@fscanf` and `@sscanf` by their public names. [OS guards](inputs.md#host-guards) select direct Darwin calls or glibc’s `__isoc99_` symbols. Supply writable pointers matching the format, such as a pointer to `i32` for `%d`, `float` for `%f` or `double` for `%lf`. Bound string fields to leave space for the terminator. Keep input, format and output storage separate and check the assignment count before reading outputs. Explicit LLVM calls leave these contracts with the caller.
+
+Use `@read` with an `i32` descriptor, writable byte storage and an `i64` byte
+count. The signed `i64` result is the number of bytes read or a negative
+error. A positive-length read can return fewer bytes than requested or zero
+at end of file.
+
+`@fileno` lends the stream's descriptor. Use `@dup` to acquire a separate
+descriptor before `@fclose` if you need to keep the file open. Check for a
+negative result and close a successful duplicate with `@close`. The two
+descriptors share a file offset. The [consumer](../tests/native/c_bindings.xlls)
+closes the stream before repositioning the duplicate with `@lseek`.
 
 Import floating bounds with `&import <float.h> { &FLT_MIN, &DBL_TRUE_MIN }`.
 Use `float` for `&FLT_MIN` and `double` for `&DBL_TRUE_MIN`. The `MIN` values

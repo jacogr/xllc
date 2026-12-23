@@ -1,11 +1,17 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+; Read into writable storage, returning a byte count, zero at EOF or a negative error.
+declare i64 @read(i32, ptr, i64)
+
 ; Write an explicit byte count, returning progress or a negative error.
 declare i64 @write(i32, ptr, i64)
 
 ; Create a child with the prepared descriptor table.
 declare i32 @fork()
+
+; Acquire a separately owned descriptor sharing the original file offset.
+declare i32 @dup(i32)
 
 ; Atomically replace one of the child's standard descriptors.
 declare i32 @dup2(i32, i32)
