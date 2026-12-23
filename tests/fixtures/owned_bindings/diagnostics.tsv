@@ -1,0 +1,20 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# case	code	selection
+no-initializer	missing_owner_initializer	&own
+typed-no-initializer	missing_owner_initializer	~r
+ssa-owner	invalid_owner	%x
+plain-type	missing_destroy	~x
+pointer-type	missing_destroy	~x
+discarded	unbound_owner	@make()
+assigned-ssa	unbound_owner	@make()
+nested-call	unbound_owner	@make()
+conditional-ssa	invalid_owner	%x
+reassign	live_owner_assignment	~r
+copy-local	owned_copy	~r
+copy-argument	owned_copy	~r
+explicit-destroy	duplicate_destroy	~r.destroy()
+deferred-destroy	duplicate_destroy	@drop(&addr(~r))
+raw-return	pending_cleanup	ret
+branch	native_region_mismatch	%entry
+unconstrained	missing_constraint	~x

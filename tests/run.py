@@ -3430,9 +3430,9 @@ def native_inspect():
 
 def inspect_generics(path):
 	"""Bind only the next declaration and compare its interface before erasure."""
-	path.write_text("%T = type opaque\n&generic T, Value_2\n%Pair = &type { data: [2 x ptr(Value_2)] }\n"
-		"&generic T, U\ndeclare T @copy(ptr(U), &ref T, %T)\n"
-		"&generic V, W\ndefine V @copy(ptr(W) %src, &ref V ~dest, %T %n) { unreachable }\n")
+	folder = Path("tests/fixtures/inspect_generics")
+	inputs = case_sources(folder.name, folder)
+	path.write_text(inputs.pop("interface"))
 	data = path.read_bytes()
 	native, pair, decl, impl = inspect_json(path)["declarations"]
 	element = pair["fields"][0]["type"]["element"]["element"]
@@ -3447,28 +3447,26 @@ def inspect_generics(path):
 	if b":2:13  generic Value_2\n" not in text.stdout:
 		# The second parameter starts at its own byte column.
 		sys.exit(f"missing binder location: {text}")
-	prefix = "&generic T, U\ndeclare T @f(ptr(ptr(U)))\n"
-	for source, code, site in (
-		("&generic", "missing_generic_parameter", "&generic"),
-		("&generic T, T", "duplicate_generic_parameter", "T"),
-		("&generic K.x", "invalid_generic_parameter", "K.x"),
-		("&generic lower", "invalid_generic_parameter", "lower"),
-		("&generic T\n%T = type opaque", "misplaced_generic", "&generic T"),
-		("&generic T\ndeclare U @f()", "unknown_type_variable", "U"),
-		("&generic T\ndeclare T @a()\ndeclare void @b(ptr(T))", "unknown_type_variable", "T"),
-		("&generic T\n%Box = &type { data: [2 x T] }", "dynamic_member", "T"),
-		("&generic T\ndeclare void @f(T)\n&generic U\ndeclare void @f(&ref U)", "conflicting_function_signatures", "@f"),
-		(prefix + "&generic U, T\ndeclare T @f(ptr(ptr(U)))", "conflicting_function_signatures", "@f"),
-		(prefix + "&generic K, V\ndeclare K @f(ptr(ptr))", "conflicting_function_signatures", "@f"),
-		(prefix + "&generic K, V, W\ndeclare K @f(ptr(ptr(V)))", "conflicting_function_signatures", "@f"),
-	):
+	# Duplicate binders, escaped variables and conflicting signatures cite the later occurrence.
+	positions = {
+		"duplicate": (1, 13), "escaped": (3, 21), "dynamic-member": (2, 27), "reference-mode": (4, 14),
+		"binder-order": (4, 11), "pointer-depth": (4, 11), "binder-count": (4, 11),
+	}
+	expected = case_diagnostics(folder.name, folder, inputs)
+	for name, source in inputs.items():
 		# Exercise invalid binders and mismatches with identical erased pointers.
-		path.write_text(source + "\n")
+		code, site = expected[name]
+		path.write_text(source)
 		error, = inspect_json(path, 1)["diagnostics"]
-		if (error["code"] != code or not error.get("help") or
-				error["location"]["range"] != [source.rindex(site), source.rindex(site) + len(site)]):
-			# Select the later occurrence for duplicates and conflicting signatures.
-			sys.exit(f"unexpected generic diagnostic for {source!r}: {error}")
+		data = source.encode()
+		location = error["location"]
+		start = location["range"][0]
+		point = data.count(b"\n", 0, start) + 1, start - data.rfind(b"\n", 0, start)
+		if (error["code"] != code or not error.get("help") or selected(data, location) != site
+				or point != (location["line"], location["column"])
+				or data.count(site.encode()) > 1 and point != positions.get(name)):
+			# The selected bytes and reported coordinates must identify the same authored token.
+			sys.exit(f"inspect_generics: {name} expected {code} at {site!r} in\n{source}got {error}")
 
 
 def native_callable_types():
@@ -6055,37 +6053,17 @@ def native_owned_bindings():
 		subprocess.run([*link, "-O0", program, "-o", executable], check=True, timeout=30)
 		subprocess.run([executable], check=True, timeout=15)
 
-	header = ("%R = &type { n: i32 }\n%Plain = &type { n: i32 }\n"
-		"&builtin destroy\ndeclare void @drop(&ref %R)\ndeclare &own %R @make()\n"
-		"declare &own ?%R @next()\ndeclare void @use(%R)\n")
-	owner = "&own ~r: %R = zeroinitializer\n"
-	for prefix, body, code, site in (
-		("", "&own ~r", "missing_owner_initializer", "&own"),
-		("", "&own ~r: %R", "missing_owner_initializer", "~r"),
-		("", "&own %x = @make()", "invalid_owner", "%x"),
-		("", "&own ~x: %Plain = zeroinitializer", "missing_destroy", "~x"),
-		("", "&own ~x: ptr = null", "missing_destroy", "~x"),
-		("", "@make()", "unbound_owner", "@make()"),
-		("", "%x = @make()", "unbound_owner", "@make()"),
-		("", "@use(@make())", "unbound_owner", "@make()"),
-		("", "&if %x = @next() {}", "invalid_owner", "%x"),
-		("", owner + "~r = zeroinitializer", "live_owner_assignment", "~r"),
-		("", owner + "~copy = ~r", "owned_copy", "~r"),
-		("", owner + "@use(~r)", "owned_copy", "~r"),
-		("", owner + "~r.destroy()", "duplicate_destroy", "~r.destroy()"),
-		("", owner + "&defer @drop(&addr(~r))", "duplicate_destroy", "@drop(&addr(~r))"),
-		("", owner + "ret void", "pending_cleanup", "ret"),
-		("", owner + "br label %entry", "native_region_mismatch", "%entry"),
-		("&generic T\n", "&own ~x = ~arg", "missing_constraint", "~x"),
-	):
-		# An unconstrained rigid variable cannot select a destructor by spelling alone.
-		params = "T ~arg" if prefix else ""
-		source.write_text(header + prefix + "define void @test(" + params + ") {\nentry:\n" + body + "\n&ret\n}\n")
-		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
-		error, = report(result, 1)["diagnostics"]
-		if error["code"] != code or selected(source.read_bytes(), error["location"]) != site or not error.get("help"):
-			# A later verifier failure cannot stand in for the ownership diagnostic.
-			sys.exit(f"native_owned_bindings: {body}: {error}")
+	# The native return precedes the template's managed return. Other sites follow their declarations.
+	positions = {
+		"no-initializer": (10, 1), "discarded": (10, 1), "assigned-ssa": (10, 6), "nested-call": (10, 6),
+		"reassign": (11, 1), "copy-local": (11, 9), "copy-argument": (11, 6), "raw-return": (11, 1),
+	}
+	inputs, expected = rejection_cases("native_owned_bindings", Path("tests/fixtures/owned_bindings"))
+	for name, body in inputs.items():
+		if name == "unconstrained":
+			# Only this probe needs a rigid parameter without a destruction constraint.
+			body = body.replace("define void @test()", "&generic T\ndefine void @test(T ~arg)")
+		check_type_rejection(driver, source, name, body, *expected[name], position=positions.get(name))
 
 
 def native_owner_moves():
