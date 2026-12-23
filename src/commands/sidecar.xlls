@@ -241,6 +241,8 @@ define private i1 @sidecar.safe(&ref %Context ~ctx, %Str %path, ptr %resolved) {
 	}
 	; Canonical link dependencies do not belong to the front-end snapshot table.
 	&try icmp eq i64 &(@index.find(~ctx/report/plan/files/index, ~target)), -1
+	; Keep unloaded binding candidates safe from auxiliary writes.
+	&try icmp eq i64 &(@index.find(~ctx/imports/files/paths, ~target)), -1
 	&ret icmp eq i64 &(@index.find(~ctx/inputs/paths, ~target)), -1
 }
 

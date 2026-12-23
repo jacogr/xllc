@@ -3,6 +3,7 @@
 
 """Exercise the maintained C bindings and their catalogue providers."""
 
+import errno
 import itertools
 import json
 import os
@@ -14,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 from runner_support import bootstrap, build, fingerprint, llvm, report, selected, source_build, unique
 
@@ -347,11 +349,13 @@ def native_binding_files():
 		if paths != [str(extra), str(custom), "builtin/stdlib.xlls"]:
 			# A complete replacement affects only its own key.
 			sys.exit(f"native_binding_files: wrong providers {paths}")
-		run("build", root, *flags, "-o", "main.bc", "--depfile", "main.d", "--report", "report.json")
+		run("build", root, *flags, "-Iunused", "-Ialias", "-o", "main.bc", "--depfile", "main.d", "--report", "report.json")
 		record = json.loads((work / "report.json").read_bytes())
 		files = [item["path"] for item in record["inputs"] if item.get("catalogue") and item.get("provider") != "embedded"]
-		if files != list(map(str, (custom, extra, unused))) or not record["sources_complete"]:
-			# The unused provider is still an input and the symlink has one canonical snapshot.
+		counts = record["stats"]["sources"]
+		if (files != list(map(str, (extra, custom))) or not record["sources_complete"]
+				or [counts["binding_" + name] for name in ("candidates", "registrations", "loads")] != [3, 3, 2]):
+			# Only selected providers have hashes or source IDs, in first use order.
 			sys.exit(f"native_binding_files: wrong registration inputs {files}")
 		(work / "Makefile").write_text("include main.d\nmain.bc:\n\t@echo rebuild\n")
 		if subprocess.run(["make", "-q", "main.bc"], cwd=work, timeout=10).returncode:
@@ -362,9 +366,10 @@ def native_binding_files():
 			probe = subprocess.run(["make", "-q", "-W", path, "main.bc"], cwd=work, timeout=10)
 			if probe.returncode != 1:
 				sys.exit(f"native_binding_files: untracked path {path}")
-		if "alias" not in (work / "main.d").read_text():
-			# Retargeting a path can change the key even when its old referent survives.
-			sys.exit("native_binding_files: lost symlink dependency")
+		rule = (work / "main.d").read_text().splitlines()[0]
+		if shlex.split(rule.replace("$$", "$")) != ["main.bc:", str(root), str(custom), str(extra), str(unused), "alias"]:
+			# Preserve CLI order independently of import order, including a single late alias.
+			sys.exit(f"native_binding_files: wrong discovery order {rule!r}")
 
 		# A disk override must not reintroduce a missing selection either.
 		disk = work / "disk"
@@ -427,7 +432,16 @@ def native_binding_files():
 		run("check", root, "-Iouter", "-Inew")
 		reject("unreadable_source", "-I", disk)
 		reject("unreadable_source", "-Iabsent")
-		reject("duplicate_binding", "-Ialias", "-Iunused")
+		# Protect a prefix-only file from primary and auxiliary writes.
+		original = unused.read_bytes()
+		root.write_text("; no imports\n")
+		run("check", root, "-Ialias", "-Iunused", "-I", unused)
+		for options in (["-o", unused], ["-o", "main.bc", "--depfile", unused], ["-o", "main.bc", "--report", unused]):
+			# Canonical paths remain protected through symlink spellings.
+			run("build", root, "-Ialias", *options, status=1)
+			if unused.read_bytes() != original:
+				# A failed publication must leave registration metadata and payload intact.
+				sys.exit("native_binding_files: overwrote unloaded provider")
 		second = work / "second"
 		second.write_text("&binding c <stdio.h>\n")
 		error = reject("duplicate_binding", "-I", custom, "-Isecond")
@@ -440,6 +454,52 @@ def native_binding_files():
 			second.write_text(text)
 			if reject(code, "-Isecond")["location"]["path"] != str(second):
 				sys.exit(f"native_binding_files: wrong location for {text}")
+		# A final FIFO blocks discovery after the first marker without a timing race.
+		gate = work / "gate"
+		os.mkfifo(gate)
+		root.write_text("&import <stdio.h> {}\n")
+		for replacement, code in (("&binding c <changed.h>\n", "changed_binding"),
+				(None, "unreadable_source"), ("; shifted\n&binding c <stdio.h>\n", None)):
+			# Restore the discovered identity before each independent load.
+			second.write_text("&binding c <stdio.h>\n")
+			process = subprocess.Popen([driver, "check", root, "-Isecond", "-Igate", "--json"],
+				cwd=work, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+			try:
+				deadline = time.monotonic() + 15
+				while True:
+					# Only a reader already waiting on this FIFO permits a nonblocking writer.
+					try:
+						writer = os.open(gate, os.O_WRONLY | os.O_NONBLOCK)
+						break
+					except OSError as error:
+						# Bound the wait even if registration failed before reaching the gate.
+						if error.errno != errno.ENXIO or process.poll() is not None or time.monotonic() > deadline:
+							raise
+						time.sleep(0.01)
+				with os.fdopen(writer, "wb") as stream:
+					if replacement is None:
+						# A missing file has no source ID for a located diagnostic.
+						second.unlink()
+					else:
+						# Preserve the key in one run to check adoption of the new offsets.
+						second.write_text(replacement)
+					stream.write(b"&binding c <gate.h>\n")
+				output, errors = process.communicate(timeout=15)
+			finally:
+				if process.poll() is None:
+					# Reap a failed probe even when the child is blocked on the FIFO.
+					process.kill()
+					process.wait()
+			doc = json.loads(output)
+			if process.returncode != int(code is not None):
+				# A changed key cannot satisfy the old import.
+				sys.exit(f"native_binding_files: unexpected refresh {doc} {errors}")
+			if code:
+				# Failures must report real locations or an unlocated path, never a sentinel.
+				error = doc["diagnostics"][0]
+				if (error["code"] != code or str(second) not in error["message"]
+						or (code == "unreadable_source") != ("location" not in error)):
+					sys.exit(f"native_binding_files: unresolved marker {error}")
 		run("check", root, "-I", status=2)
 
 
@@ -524,16 +584,16 @@ def native_binding_includes():
 		if reject("missing_import")["location"]["path"] != str(sibling):
 			sys.exit("native_binding_includes: leaked the parent selection")
 		root.write_text(include + '&include "other"\n')
-		for flags, prior in (([], shared), (["-I", alias], api)):
+		for flags in ([], ["-I", alias]):
 			# Distinct providers conflict even when unused. Report the first origin too.
 			error = reject("duplicate_binding", *flags)
-			if (error["location"]["path"] != str(root) or error["location"]["line"] != 2
-					or error["related"]["location"]["path"] != str(prior)):
+			if (error["location"]["path"] != str(conflict) or error["location"]["line"] != 1
+					or error["related"]["location"]["path"] != str(api)):
 				sys.exit(f"native_binding_includes: wrong conflict sites {error}")
 		root.write_text(include)
 		error = reject("duplicate_binding", "-I", conflict)
-		if error["location"]["path"] != str(shared) or error["related"]["location"]["path"] != str(conflict):
-			# The registration inside the active guard must keep its own requester.
+		if error["location"]["path"] != str(api) or error["related"]["location"]["path"] != str(conflict):
+			# Conflicts point at physical markers independently of the requesting include.
 			sys.exit(f"native_binding_includes: wrong CLI conflict {error}")
 		root.write_text(f'&cfg(os = "{inactive}") &include "api"\n' + request)
 		reject("unknown_header")
@@ -652,11 +712,23 @@ def native_inspect_bindings():
 		registered = {"sys/custom.h": unused, "stdio.h": alias, "app/new.h": extra, "pipe.h": pipe}
 		inventory(env, "embedded", embedded, registered)
 		inventory(disk, "disk", files, registered)
-		error = report(run("-I", api, f"-I{alias}", "--json"), 1)["diagnostics"][0]
-		if (error["code"] != "duplicate_binding" or error["location"]["path"] != str(api)
-				or error["related"]["location"]["path"] != str(api)):
-			# Both sites identify the same physical marker even through an alias.
-			sys.exit(f"native_inspect_bindings: wrong duplicate {error}")
+		# Cross several stdio buffers before the first significant token.
+		extra.write_bytes(b";" + b"x" * 32765 + b"\r\n\t&binding c <app/new.h>  ; note\r\n\x00")
+		flags = ["-I", api, f"-I{alias}", "-I", extra, "-I", unused, "-I", api, "--stats"]
+		listing = run(*flags, "--json")
+		rows = json.loads(listing.stdout)["bindings"]
+		if ([row["key"] for row in rows].count("stdio.h") != 1
+				or b"bindings: candidates=3 registrations=3 loads=0" not in listing.stderr
+				or b"sources: files=0 " not in listing.stderr):
+			# Listing cannot create a single registered source, including for aliases.
+			sys.exit(f"native_inspect_bindings: eager registration {listing}")
+		raw = run(*flags, "app/new.h", "--source")
+		if (raw.returncode or raw.stdout != extra.read_bytes()
+				or b"bindings: candidates=3 registrations=3 loads=1" not in raw.stderr
+				or b"sources: files=1 " not in raw.stderr):
+			# Read exactly the selected provider without parsing the trailing body.
+			sys.exit(f"native_inspect_bindings: wrong selected load {raw}")
+		extra.write_text("&binding c <app/new.h>\ndeclare void @extra()\n")
 		main = work / "main.xlls"
 		main.write_text('&include "api"\n&import <stdio.h> { @custom }\n&import <app/new.h> { @extra }\n')
 		for flags in ([], ["-I", alias]):

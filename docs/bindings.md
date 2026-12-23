@@ -504,7 +504,7 @@ echo "$?"
 
 In the module JSON, follow each import’s `provider_source` index into `sources`. Expect the canonical paths of `acme` and `output.xlls`, followed by `builtin/limits.xlls` for the third import.
 
-To supply interfaces at build time, **remove the two include lines** and keep the imports. Repeat `-I FILE` or `-IFILE` for individual files. Relative flag paths start in the invocation directory. Each file must be readable and marked even when unused. The compiler reads declarations on import.
+To supply interfaces at build time, **remove the two include lines** and keep the imports. Repeat `-I FILE` or `-IFILE` for individual files. Relative flag paths start in the invocation directory. Each file must be readable and marked even when unused. The compiler scans the initial marker and reads the full file on demand. A changed key produces `changed_binding`. Keep the marker stable during compilation and retry.
 
 ```sh
 xllc inspect main.xlls -I acme -Ioutput.xlls --json
@@ -532,7 +532,7 @@ The generated depfile records explicit registrations, including unused files who
 
 ### Resolve registration errors
 
-- For `duplicate_binding`, compare both reported sites. Remove repeated command-line registrations even if they name the same file. Repeated includes of one canonical file, including a file also supplied once by flag, share a registration. If two different files claim one key, keep one provider or give one a distinct key and update its imports. Changing flag order cannot resolve a conflict.
+- For `duplicate_binding`, compare both reported sites. Repeated flags, aliases and active includes of the same canonical file share one registration. The diagnostic points to both conflicting markers. If two different files claim one key, keep one provider or give one a distinct key and update its imports. Changing flag order cannot resolve a conflict.
 - For `missing_import_export`, check the selected file. In this example, importing `@puts` from `<stdio.h>` fails. Remove the replacement to restore the base header or supply the required declarations in the replacement. There is no fallback for missing names.
 - For `missing_bindings_directory`, unset `XLLC_BINDINGS_DIR` to use the embedded base or set an absolute directory for the entire base. The first header request validates the setting even when a registration wins.
 

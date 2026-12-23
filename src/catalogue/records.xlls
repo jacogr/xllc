@@ -13,9 +13,14 @@
 ; Authored selections keep their sigils, duplicates and exact source ranges.
 %ImportEntry = &struct { site: %Span, id: i64, next: ptr(%ImportEntry) }
 
-; Borrow argv or a canonical path. The site is the CLI file marker or first include.
-%BindingFile = &struct { path: %Str, key: %Str, source: i32, site: %Span, next: ptr(%BindingFile) }
-%BindingFiles = &struct { first: ptr(%BindingFile), last: ptr(%BindingFile) }
+; Only loaded identities may be used for source locations. Records live in the context arena.
+%BindingFile = &struct { path: %Str, identity: %BindingIdentity }
+; Keep the legacy listing length outside the permanent provider record.
+%BindingEntry = &struct { file: ptr(%BindingFile), size: i64 }
+%BindingFiles = &struct {
+	pending: %Array(%Str), entries: %Array(%BindingEntry), paths: %Index, keys: %Index,
+	marker: %Buffer, loads: i64
+}
 
 ; A registration retains its containing file and original directive even on a cache hit.
 %Registration = &struct {

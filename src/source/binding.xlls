@@ -50,7 +50,7 @@ define private i1 @binding.space(%Str %line, &ref i64 ~pos) {
 }
 
 ; Borrow identity bytes from the physical source, excluding the angle brackets.
-define private i1 @binding.parse(%Str %line, &ref %BindingIdentity ~identity) {
+define internal i1 @binding.parse(%Str %line, &ref %BindingIdentity ~identity) {
 	~pos: i64 = 8
 	; The ecosystem is mandatory.
 	&try @binding.space(%line, ~pos)
