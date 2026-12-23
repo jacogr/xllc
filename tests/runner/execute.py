@@ -3,8 +3,14 @@
 
 """Execute selected manifest profiles using the shared process recorder."""
 
-from dataclasses import dataclass
+from __future__ import annotations
 
+from dataclasses import dataclass
+from importlib.util import module_from_spec, spec_from_file_location
+from pathlib import Path
+from subprocess import CompletedProcess
+
+from .legacy import owner
 from .pointers import MISSING
 from .operations import Operations, decode
 from .process import Failure, Job
@@ -34,17 +40,27 @@ def validate_diagnostic(profile, source, doc):
 		raise Failure(f"expected {selection[0]!r}, got {data[start:end][:80]!r}")
 
 
+@dataclass(frozen=True)
+class Result:
+	"""The exact invocation and products available to a fixture's validator."""
+
+	source: Path | None
+	cwd: Path
+	process: CompletedProcess
+	document: object = MISSING
+	ir: bytes | None = None
+	program: Path | None = None
+
+
 def _driver(ops, profile, source):
 	"""Run one native command, keeping machine and raw driver contracts distinct."""
 	command = profile.command
 	io = profile.io
 	io.prepare(ops.case.cwd)
 	doc = MISSING
-	stdout = b""
 	if command in ("inspect", "check"):
 		# Machine commands validate JSON framing and diagnostics even on success.
-		machine = ops.inspect if command == "inspect" else ops.check
-		doc = machine(source, *profile.args, status=profile.exit, stdin=io.stdin)
+		result, doc = ops.machine(command, source, profile.args, profile.exit, stdin=io.stdin)
 	else:
 		# Raw vectors own all arguments. Presets place the source before flags.
 		args = list(profile.args) if command == "driver" else [command, source, *profile.args]
@@ -55,7 +71,6 @@ def _driver(ops, profile, source):
 		result = ops.run(command, [ops.config.native, *args], status=profile.exit,
 			inputs=[source] if source else (), stdin=io.stdin, stdout=profile.stdout,
 			stderr=None if profile.error else io.stderr or b"")
-		stdout = result.stdout
 		if profile.error:
 			# Read the runner-owned rejection report once for both kinds of checks.
 			doc = decode(report.read_bytes())
@@ -67,7 +82,8 @@ def _driver(ops, profile, source):
 		validate_diagnostic(profile, source, doc)
 	if profile.document:
 		# Machine and rejection reports have already passed their command contracts.
-		profile.document.verify(ops.case.cwd, stdout, doc, source=source)
+		doc = profile.document.verify(ops.case.cwd, result.stdout, doc, source=source)
+	return Result(source, ops.case.cwd, result, doc)
 
 
 @dataclass(frozen=True)
@@ -79,6 +95,7 @@ class Outcome:
 	stage: str
 	state: str
 	detail: str = ""
+	result: Result | None = None
 
 
 def _source(case, profile):
@@ -91,7 +108,7 @@ def _source(case, profile):
 	return profile.source
 
 
-def _runtime(ops, profile, source, program, optimized, status):
+def _runtime(ops, profile, source, ir, program, optimized, status):
 	"""Apply one case's inputs and expectations in its own mode directory."""
 	cwd = ops.case.optimized_cwd if optimized else ops.case.cwd
 	io = profile.io
@@ -99,9 +116,11 @@ def _runtime(ops, profile, source, program, optimized, status):
 	result = ops.execute(program, *profile.args, cwd=cwd, status=status,
 		stdin=io.stdin, stdout=profile.stdout, stderr=io.stderr or b"")
 	io.verify(cwd, f"line {profile.line} {cwd.name}")
+	doc = MISSING
 	if profile.document:
 		# Assertions always consume this execution's stdout and files.
-		profile.document.verify(cwd, result.stdout, source=source)
+		doc = profile.document.verify(cwd, result.stdout, source=source)
+	return Result(source, cwd, result, doc, ir, program)
 
 
 def _failure(profile, stage, exc):
@@ -149,13 +168,13 @@ def _program(job, task, cases):
 				yield Outcome(profile.line, profile.name, mode, "BLOCKED", f"programs/{task.program}")
 				continue
 			try:
-				_runtime(ops, profile, source, path, mode == "run-o2", status)
+				result = _runtime(ops, profile, source, ir, path, mode == "run-o2", status)
 			except (SystemExit, Exception) as exc:
 				# A failing execution cannot invalidate another mode or sibling.
 				yield _failure(profile, mode, exc)
 			else:
 				# A later sibling failure must not erase a successful mode.
-				yield Outcome(profile.line, profile.name, mode, "PASS")
+				yield Outcome(profile.line, profile.name, mode, "PASS", result=result)
 
 
 def _task(parent, task, cases):
@@ -177,16 +196,31 @@ def _task(parent, task, cases):
 			# Driver failures are local to this invocation.
 			case = cases[first.name]
 			try:
-				_driver(Operations(job, case, line=first.line), first, _source(case, first))
+				result = _driver(Operations(job, case, line=first.line), first, _source(case, first))
 				first.io.verify(case.cwd, f"line {first.line} {first.command}")
 			except (SystemExit, Exception) as exc:
 				yield _failure(first, first.command, exc)
 			else:
 				# Include driver successes in the ordered group summary.
-				yield Outcome(first.line, first.name, first.command, "PASS")
+				yield Outcome(first.line, first.name, first.command, "PASS", result=result)
 	finally:
 		# The coordinator retains exact command history even on interruption.
 		parent.commands.extend(job.commands)
+
+
+def _validate(group, outcomes):
+	"""Load only this successful fixture's validator while all artifacts still exist."""
+	path = group.fixture / "validate.py"
+	module = spec_from_file_location("fixture_validator", path)
+	validator = module_from_spec(module)
+	module.loader.exec_module(validator)
+	results = {}
+	for outcome in outcomes:
+		# Keep both execution modes and preserve manifest order across shared programs.
+		results.setdefault(outcome.name, {})[outcome.stage] = outcome.result
+	if validator.validate(group, results) is not None:
+		# A returned boolean cannot silently dismiss a failed comparison.
+		raise Failure("validate(ctx, results) must raise on failure and return None")
 
 
 def execute(job, spec):
@@ -196,25 +230,24 @@ def execute(job, spec):
 		raise Failure("missing execution plan")
 	if spec.jobs[0].kind == "python":
 		# Keep every registered Python group indivisible, including legacy owners.
-		if spec.context:
-			# Migrated checks use the same job for execution and validation.
-			spec.check(job)
-		else:
-			# Unmigrated procedures still own all of their subprocess calls.
-			spec.check()
+		with owner(spec.legacy):
+			if spec.context:
+				# Migrated checks use the same job for execution and validation.
+				spec.check(job)
+			else:
+				# Unmigrated procedures still own all of their subprocess calls.
+				spec.check()
 		return
-	if spec.jobs[0].kind == "hybrid":
-		# Never run a manifest without its required validator.
-		raise Failure("validate.py execution is not available yet")
-
+	hybrid = spec.jobs[0].kind == "hybrid"
+	steps = spec.jobs[0].steps if hybrid else spec.jobs
 	cases = {profile.name: job.group.case(profile.name) for profile in spec.profiles}
 	outcomes = []
-	for task in spec.jobs:
+	for task in steps:
 		# Task order follows first use. Reports restore interleaved case order.
 		outcomes.extend(_task(job, task, cases))
 	outcomes.sort(key=lambda result: result.line)
 	failures = [result for result in outcomes if result.state == "FAIL"]
-	if len(spec.profiles) == 1 or len(failures) == 1:
+	if not hybrid and (len(spec.profiles) == 1 or len(failures) == 1):
 		# A single failing member replays the stages it alone needs.
 		name = failures[0].name if failures else spec.profiles[0].name
 		job.selector = f"{spec.name}/{name}"
@@ -228,4 +261,11 @@ def execute(job, spec):
 	if failures:
 		# Only the coordinator retains or removes the shared group tree.
 		raise Failure("1 stage failed" if len(failures) == 1 else f"{len(failures)} stages failed")
+	if hybrid:
+		# Never re-run cases for validation or pass incomplete results after a failure.
+		try:
+			_validate(job.group, outcomes)
+		except (SystemExit, Exception) as exc:
+			# Retain the entire group and its replay even for an import error.
+			raise Failure(f"validate.py: {str(exc) or type(exc).__name__}") from exc
 	return tuple(outcomes)

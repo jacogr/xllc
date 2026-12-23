@@ -26,14 +26,24 @@ class Task:
 	profiles: tuple
 	program: Optional[int] = None
 	optimizer: Optional[Profile] = None
+	steps: tuple = ()
 
 
 def tasks(spec, selected):
 	"""Partition only after filtering, preserving the first use of each program."""
-	if not spec.manifest or spec.manifest.hybrid:
-		# Python owners can validate relationships across the entire fixture.
-		yield Task("hybrid" if spec.manifest else "python", selected)
-		return
+	if not spec.manifest:
+		# Procedural owners retain their complete custom invocation.
+		yield Task("python", ())
+	elif spec.manifest.hybrid:
+		# A validator owns one indivisible job, including all preparation steps.
+		yield Task("hybrid", selected, steps=tuple(_case_tasks(selected)))
+	else:
+		# Declarative jobs can fail independently without a shared validator.
+		yield from _case_tasks(selected)
+
+
+def _case_tasks(selected):
+	"""Use the same preparation rules inside and outside a hybrid group."""
 	units = {}
 	for profile in selected:
 		# All programs here share one immutable toolchain and expansion settings.
@@ -72,6 +82,7 @@ class Spec:
 	requested: tuple = ()
 	profiles: tuple = ()
 	jobs: tuple = ()
+	legacy: tuple = ()
 
 	@property
 	def name(self):
@@ -98,7 +109,12 @@ def plan(config, registered, selection):
 	except (OSError, ValueError) as exc:
 		# Invalid ownership must fail even when filtering would hide the conflict.
 		sys.exit(f"fixture discovery failed: {exc}")
-	items = [replace(spec, members=tuple(owned.get(spec.name, ()))) for spec in registered]
+	items = []
+	for spec in registered:
+		# Keep discovery order across multiple tables belonging to one Python owner.
+		tables = tuple(owned.get(spec.name, ()))
+		names = tuple(name for table in tables for name in table.selectors)
+		items.append(replace(spec, members=names, legacy=tables))
 	for manifest in manifests:
 		# Directory selectors are relative to the fixture root, independent of Python names.
 		members = tuple(f"{manifest.name}/{name}" for name in manifest.members)
@@ -151,10 +167,6 @@ def resolve(selected):
 
 def prepare(config, selected):
 	"""Run one synchronous Make without inheriting a closed parent jobserver."""
-	for spec in selected:
-		# Keep hybrid execution closed until the validator adapter is available.
-		if spec.manifest and spec.manifest.hybrid:
-			sys.exit(f"{spec.name}: validate.py execution is not available yet")
 	targets = {target for spec in selected for target in spec.targets}
 	if not targets:
 		# Bootstrap and external builds may require no preparation at all.

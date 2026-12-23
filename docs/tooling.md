@@ -416,7 +416,7 @@ A separate master-only Linux x86-64 Test job installs LLVM 23 from the [versione
 
 Use `make -s test LIST=cases` to see qualified selectors. For example, `make test TEST=native_expand_calls/borrowing/pointer-slot` selects the registered owner and runs it once, including its cross-case assertions. Existing Python groups run as a unit and announce member selections. Exact qualified names take precedence over substring matches.
 
-The runner scans `tests/fixtures` in directory order before requesting Make targets. Register a legacy table with `legacy(check)` in `registered()`, add `execute=True` for an execution table and supply the directory names explicitly for exceptional mappings. A new `cases.tsv` gets its selector from the relative directory. A sibling `validate.py` marks a hybrid group without loading Python during discovery. Hybrid execution remains disabled until the [validator adapter](https://github.com/jacogr/xllc/issues/655) lands.
+The runner scans `tests/fixtures` in directory order before requesting Make targets. Register a legacy table with `legacy(check)` in `registered()`, add `execute=True` for an execution table and supply the directory names explicitly for exceptional mappings. A new `cases.tsv` gets its selector from the relative directory. The owning procedure consumes each legacy table once from the discovery snapshot. Keep custom preparation and multi-command procedures in [checks](../tests/checks/operands.py).
 
 The [shared program](../tests/fixtures/runner/shared/cases.tsv) and [independent cases](../tests/fixtures/runner/profiles/cases.tsv) run directly from their manifests. Use literal tabs between the case name, property and values. The first occurrence sets the order. A bare name needs an external expectation such as `standalone.stdout`. The runner reads `<case>.stdout` and `<case>.stderr` as exact bytes. Unspecified program streams must be empty.
 
@@ -425,6 +425,14 @@ Run `make test TEST=runner/shared/other` to execute just one member. The runner 
 Use `args` for program arguments or put an optional JSON array of strings after `driver`, `inspect`, `check`, `expand` or `build`. A leading `{fixtures}/` resolves to the fixture directory. Raw `driver` passes the array directly to XLLC. Other commands insert the source first. Inspect and check append `--json` and validate the machine response. Run `make test TEST=runner/profiles/bad` for an `error` row that checks a single expansion rejection by code and selected text. An explicit command such as `check` can also take an `error` row.
 
 Run `make test TEST=string_set` for the [ordered string set](extraction.md#ordered-paths-and-lifetimes) in ordinary and optimized builds. The fixture checks duplicate IDs at both growth thresholds, scratch reuse and failed publication. Run `make test TEST=generic_reserve` when changing the shared `%Array` header.
+
+### Fixture validators
+
+Add a sibling [validate.py](../tests/fixtures/native_expand_paths/traversal/validate.py) when assertions need results across cases. No registration is required. Discovery only checks for the file. Selecting `make test TEST=native_expand_paths/traversal/opaque` announces and runs the entire group as one job. After every case succeeds, the runner loads the module and calls `validate(ctx, results)` once while the files are still available.
+
+Use `ctx.fixture`, `ctx.work` and `ctx.config` for the fixture directory, job directory and runner configuration. Results are keyed first by case in manifest order, then by stage (`run`, `run-o2` or the command name). Each result exposes `source`, `cwd`, the completed `process` with captured bytes and the decoded `document` when parsed (otherwise `runner.pointers.MISSING`). For example, `results["grouped"]["run"].ir` holds the expanded bytes used to assemble the executed `program` path. Inspect these products without invoking the compiler again.
+
+Return `None` on success or raise an exception describing the mismatch. A validation failure retains the group's artifacts and reports a whole-group replay command. Use `KEEP=1` to retain successful jobs too.
 
 ### Byte and file expectations
 

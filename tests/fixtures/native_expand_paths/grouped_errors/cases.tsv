@@ -1,0 +1,9 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+ssa-write	error	invalid_ssa_address
+ssa-address	error	invalid_ssa_address
+readonly	error	readonly_store
+missing-type	error	unsupported_extension
+computed-root	error	unsupported_extension
+wrong-type	error	storage_type_mismatch

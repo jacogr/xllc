@@ -9,6 +9,7 @@ from unittest import TestCase
 
 from runner import Config
 from runner.discovery import legacy
+from runner.legacy import case_diagnostics, owner as bind_tables
 from runner.plan import groups, plan, resolve
 
 
@@ -86,6 +87,19 @@ def runner_discovery():
 			plan(config, (*registered, *groups(legacy(runner_discovery, "extra"))), "")
 		with check.assertRaisesRegex(SystemExit, "ambiguous selector"):
 			plan(config, registered * 2, "")
+
+		# The adapter consumes the original discovery snapshot, even after a disk edit.
+		table = next(t for t in procedural.legacy if t.path == root / "extra/diagnostics.tsv")
+		table.path.write_text("bad\tchanged\t-\n")
+		with bind_tables((table,)):
+			expected = case_diagnostics("extra", table.path.parent, {"bad": "source"})
+			check.assertEqual(expected, {"bad": ("wrong_type", "-")})
+			with check.assertRaisesRegex(ValueError, "repeated"):
+				case_diagnostics("extra", table.path.parent, {})
+		with check.assertRaisesRegex(ValueError, "unconsumed"):
+			with bind_tables((table,)):
+				# A claimed but skipped table cannot silently pass.
+				pass
 
 		_check_profiles(config, registered, write, check)
 
