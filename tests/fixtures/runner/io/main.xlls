@@ -1,0 +1,38 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+@path = private constant [15 x i8] c"nested/out.bin\00"
+@mode = private constant [3 x i8] c"ab\00"
+declare i32 @getchar()
+declare i32 @putchar(i32)
+declare ptr @fopen(ptr, ptr)
+declare i32 @fputc(i32, ptr)
+declare i32 @fclose(ptr)
+
+; Echo stdin and append it to the seed so a reused cwd duplicates the payload.
+define i32 @main() {
+  %file = call ptr @fopen(ptr @path, ptr @mode)
+  %failed = icmp eq ptr %file, null
+  ; A missing initial parent must fail before writing any output.
+  br i1 %failed, label %missing, label %read
+
+missing:
+  ret i32 1
+
+read:
+  %byte = call i32 @getchar()
+  %eof = icmp eq i32 %byte, -1
+  ; Keep byte 255 distinct from EOF.
+  br i1 %eof, label %done, label %copy
+
+copy:
+  call i32 @putchar(i32 %byte)
+  call i32 @fputc(i32 %byte, ptr %file)
+  ; Consume all input, including embedded zero bytes.
+  br label %read
+
+done:
+  ; Flush the output before the runner compares it.
+  %status = call i32 @fclose(ptr %file)
+  ret i32 %status
+}

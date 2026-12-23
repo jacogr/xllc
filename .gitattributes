@@ -2,3 +2,10 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
 *.xlls linguist-language=LLVM linguist-detectable
+
+# Preserve exact byte samples even with automatic line ending conversion.
+tests/fixtures/**/stdin -text
+tests/fixtures/**/*.stdin -text
+tests/fixtures/**/*.stdout -text
+tests/fixtures/**/*.stderr -text
+tests/fixtures/**/*.files/** -text

@@ -11,3 +11,6 @@ define i32 @main() {
 
 ; case module broken
 define void @broken { ret void }
+
+; case module preserve
+define void @broken { ret void }

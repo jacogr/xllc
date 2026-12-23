@@ -10,6 +10,8 @@ import json
 from pathlib import Path
 import re
 
+from .fixture_io import CaseIO, FILE_FIELDS, STREAMS, relative, resolve_io
+
 
 COMMANDS = ("driver", "inspect", "check", "expand", "build")
 
@@ -26,8 +28,7 @@ class Profile:
 	exit: int | None
 	optimized: int | None
 	error: tuple
-	stdout: bytes | None
-	stderr: bytes | None
+	io: CaseIO
 
 
 def snippets(path):
@@ -60,11 +61,7 @@ def _source(folder, name, explicit, blocks):
 	"""Resolve actual sources in place so their relative includes remain intact."""
 	if explicit is not None:
 		# Explicit paths must stay inside the fixture, including through symlinks.
-		relative = Path(explicit)
-		if relative.is_absolute() or ".." in relative.parts:
-			# Disallow paths whose meaning depends on an external tree.
-			raise ValueError(f"unsafe source {explicit!r}")
-		path = folder / relative
+		path = folder / relative(explicit)
 	elif (folder / "main.xlls").is_file():
 		# Other files in a shared fixture are helpers unless selected explicitly.
 		path = folder / "main.xlls"
@@ -92,11 +89,22 @@ def _arguments(fields, folder):
 	if not isinstance(args, list) or any(type(arg) is not str or "\0" in arg for arg in args):
 		# Every entry must map to exactly one process argument.
 		raise ValueError("expected an array of strings without NUL")
+	result = []
 	for arg in args:
 		# Reject lone JSON surrogate escapes before crossing the process boundary.
 		arg.encode("utf-8")
-	return tuple(arg.replace("{fixtures}/", str(folder) + "/", 1) if arg.startswith("{fixtures}/")
-		else arg for arg in args)
+		if arg.startswith("{fixtures}/"):
+			# Preserve directory arguments and all bytes following the leading prefix.
+			suffix = arg.removeprefix("{fixtures}/")
+			if suffix:
+				# The expanded argument may name a child, including a contained link.
+				path = folder / relative(suffix.removesuffix("/"))
+				if not path.resolve().is_relative_to(folder.resolve()):
+					# Reject a link into an unrelated directory.
+					raise ValueError(f"unsafe fixture argument {arg!r}")
+			arg = str(folder) + "/" + suffix
+		result.append(arg)
+	return tuple(result)
 
 
 def _exit(fields):
@@ -140,25 +148,24 @@ def _profile(folder, name, line, props, blocks):
 			# Only the runner may choose the rejection report path.
 			raise ValueError("error requires exit 1 and controls its report")
 		status = 1
-	out, err = folder / f"{name}.stdout", folder / f"{name}.stderr"
+	io = resolve_io(folder, name, props)
 	if status is None and optimized is None:
-		# External expectations imply an ordinary successful execution.
-		if not out.is_file() and not err.is_file():
+		# Runtime expectations imply an ordinary successful execution.
+		if io.stdout is None and io.stderr is None and not io.final:
 			# Inputs alone do not describe an observable result.
 			raise ValueError("case has no expectation")
 		status = 0
-	if (machine or error) and out.exists():
+	if (machine or error) and io.stdout is not None:
 		# The command already owns JSON framing or stdout silence.
 		raise ValueError("diagnostic output cannot have a raw stdout expectation")
-	if (machine or error) and err.exists():
+	if (machine or error) and io.stderr is not None:
 		# Machine silence and human diagnostic checks cannot be overridden.
 		raise ValueError("diagnostic streams are controlled by the command")
 	source = None
 	if command != "driver":
 		# Only a raw command can omit its source.
 		source = _source(folder, name, props.get("source", (None,))[0], blocks)
-	return Profile(name, line, source, command, args, status, optimized, error,
-		out.read_bytes() if out.is_file() else None, err.read_bytes() if err.is_file() else None)
+	return Profile(name, line, source, command, args, status, optimized, error, io)
 
 
 def profiles(manifest, requested):
@@ -173,6 +180,10 @@ def profiles(manifest, requested):
 			# The discovery pass already checks duplicate standalone declarations.
 			continue
 		key, *args = fields
+		if key in FILE_FIELDS and len(args) == FILE_FIELDS[key]:
+			# Repeated rows can name distinct paths. Check collisions after loading the tree.
+			props.setdefault(key, []).append(tuple(args))
+			continue
 		if key in props:
 			# Do not let later rows overwrite earlier assertions.
 			raise ValueError(f"{table}:{line}: duplicate {key} for {name}")
@@ -184,14 +195,14 @@ def profiles(manifest, requested):
 			valid = len(args) in (1, 2)
 		else:
 			# Scalar properties require exactly one TSV value.
-			valid = key in ("args", "exit", "exit-o2", "source") and len(args) == 1
+			valid = key in ("args", "exit", "exit-o2", "source", *STREAMS) and len(args) == 1
 		if not valid:
 			# Reject surplus fields before any JSON decoding.
 			raise ValueError(f"{table}:{line}: unknown or malformed property {key!r}")
 		props[key] = tuple(args)
 	path = folder / "cases.xlls"
 	blocks = snippets(path) if path.is_file() else {}
-	for suffix in (".stdout", ".stderr"):
+	for suffix in (".stdin", ".stdout", ".stderr", ".files"):
 		# A renamed case must not strand its expected output.
 		for output in folder.glob("*" + suffix):
 			# External files never register cases on their own.

@@ -101,7 +101,7 @@ def _check_profiles(config, registered, write, check):
 		("a", "no expectation"),
 		("a\targs\t[]", "no expectation"),
 		("a\texit\t0", "missing or unsafe source"),
-		("a\tsource\t../bad\na\texit\t0", "unsafe source"),
+		("a\tsource\t../bad\na\texit\t0", "unsafe fixture path"),
 		("a\texit\t0\na\texit\t1", "duplicate exit"),
 		("a\texit\t256", "invalid exit"),
 		("a\texit\t0\textra", "malformed property"),
@@ -131,3 +131,72 @@ def _check_profiles(config, registered, write, check):
 	with check.assertRaisesRegex(SystemExit, "ambiguous file"):
 		selected()
 	check.assertFalse((config.root / "build").exists())
+	_check_io(write, selected, check)
+
+
+def _check_io(write, selected, check):
+	"""Exercise invalid byte definitions and filesystem expectations before Make."""
+	from runner.process import Failure
+
+	folder = write("zeta/main.xlls", "shared").parent
+	for value in ("true", "42", "[true]", "[1.0]", "[-1]", "[256]", '["x"]', '"\\ud800"'):
+		# No numeric coercion or replacement of invalid UTF-8 is permitted.
+		write("zeta/cases.tsv", f"a\tstdout\t{value}\n")
+		with check.assertRaisesRegex(SystemExit, "invalid fixture"):
+			selected()
+	for rows, message in (
+		("stdin\t[]", "no expectation"),
+		("initial\tx\t[]", "no expectation"),
+		("initial\tx\t[]\na\tinitial\tx\t[]", "duplicate initial"),
+		("unchanged\tx", "requires initial"),
+		("file\tx\t[]\na\texists\tx", "conflicting"),
+		("absent\tx\na\tabsent\tx", "conflicting"),
+		("absent\tx\na\tfile\tx/y\t[]", "conflicting"),
+		("exists\t/absolute", "unsafe"),
+		("absent\t../escape", "unsafe"),
+		("file\tx/../y\t[]", "unsafe"),
+		("initial\tC:/escape\t[]", "unsafe"),
+		('args\t["{fixtures}/../escape"]', "unsafe"),
+	):
+		# Validate path and input conflicts independently of command selection.
+		write("zeta/cases.tsv", "a\t" + rows + "\n")
+		with check.assertRaisesRegex(SystemExit, message):
+			selected()
+	for key in ("stdin", "stdout", "stderr"):
+		# Empty external files still own a stream.
+		external = write("zeta/a." + key, "")
+		write("zeta/cases.tsv", f"a\t{key}\t[]\na\texit\t0\n")
+		with check.assertRaisesRegex(SystemExit, "duplicate"):
+			selected()
+		external.unlink()
+	for suffix in ("stdin", "stdout", "stderr", "files"):
+		# An external fixture cannot implicitly register an unknown member.
+		orphan = write("zeta/orphan." + suffix, "")
+		with check.assertRaisesRegex(SystemExit, "orphaned"):
+			selected()
+		orphan.unlink()
+
+	write("zeta/a.files/sub/result", "abc")
+	write("zeta/cases.tsv", "a\tfile\tsub/result\t\"abc\"\n")
+	with check.assertRaisesRegex(SystemExit, "conflicting"):
+		selected()
+	write("zeta/cases.tsv", "a\na\tabsent\tmissing\n")
+	profile, = selected()
+	cwd = folder.parent / "output"
+	cwd.mkdir()
+	(cwd / "sub").symlink_to(folder)
+	with check.assertRaisesRegex(ValueError, "unsafe"):
+		profile.io.verify(cwd, "test")
+	(cwd / "sub").unlink()
+	(cwd / "sub").mkdir()
+	output = cwd / "sub/result"
+	output.write_bytes(b"ab\x00")
+	with check.assertRaisesRegex(Failure, "sub/result differs at byte 2"):
+		profile.io.verify(cwd, "test")
+	output.write_bytes(b"abc")
+	(cwd / "missing").symlink_to("dangling")
+	with check.assertRaisesRegex(Failure, "expected absent"):
+		profile.io.verify(cwd, "test")
+	(folder / "a.stdin").symlink_to(output)
+	with check.assertRaisesRegex(SystemExit, "unsafe"):
+		selected()
