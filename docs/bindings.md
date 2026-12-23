@@ -7,7 +7,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 The [C track](native-plan.md#external-bindings) lets a source file name external functions through a local namespace. Each declaration keeps the actual LLVM symbol. An import makes the interface available, a qualified use selects a declaration, and the final link supplies its implementation.
 
-Native module commands register individual files through active [marked includes, `-I FILE` or `-IFILE`](tooling.md#inspect-the-active-bindings). A registered file replaces its declared header in full. The first angle import still validates `XLLC_BINDINGS_DIR`, even when a registration supplies that key.
+Native module commands [register individual files](#registering-application-headers) through active marked includes, `-I FILE` or `-IFILE`. A registered file replaces its declared header in full. The first angle import still validates `XLLC_BINDINGS_DIR`, even when a registration supplies that key.
 
 See the [embedded bindings plan](bindings-plan.md) for the compiler adoption and remaining distribution steps.
 
@@ -448,9 +448,93 @@ An absolute `XLLC_BINDINGS_DIR` replaces the embedded provider entirely. A missi
 
 An unknown builtin key produces `unknown_header`. When a header exists but a namespace reference requests a missing export, the diagnostic is `missing_import_export`. Explicit selections activate declarations even if unused. Namespace imports activate functions on use.
 
-Run `make test TEST=native_embedded_bindings` for cache, activation, source ranges, reports and depfiles. Run `make test TEST=native_installed_bindings` to stage the executable and link a consumer outside the checkout with both embedded and explicit disk bindings. The test also checks invalid and incomplete overrides.
+Run `make test TEST=native_embedded_bindings` for cache, activation, source ranges, reports and depfiles. Run `make test TEST=native_installed_bindings` to stage the executable and link a consumer outside the checkout with both embedded and explicit disk bindings. The test also checks invalid and incomplete overrides and runs the [local archive example](#registering-application-headers) through both registration methods.
 
 Run `make test TEST=native_c_bindings` with a matched LLVM toolchain. The test compares reviewed symbols and signatures with the host C headers, checks declaration locations and links all active functions. The [host probe](../tests/native/c_bindings.xlls) exercises character imports, memory operations, errno and variadic conversions before printing `42`.
+
+## Registering application headers
+
+With a native compiler, you can add a header or replace one installed header without maintaining a copy of the full inventory. The following project uses two functions from a local library and `CHAR_BIT` from the embedded `<limits.h>`. Start in an empty project directory with `xllc`, Clang and `llvm-ar` on your path and `XLLC_BINDINGS_DIR` unset.
+
+Save the first interface as `acme`. Its first non-comment, nonblank line declares the identity. Use exactly one unconditional `&binding c <key.h>` per registered file. Only C headers are supported. The filename is independent of the key.
+
+```llvm
+&binding c <funky.h>
+declare i32 @funky(i32)
+```
+
+Save the second interface as `output.xlls`. This replaces **all** of `<stdio.h>` for this compilation.
+
+```llvm
+&binding c <stdio.h>
+declare i32 @finish(i32)
+```
+
+Save the consumer as `main.xlls`. An active marked include registers its header across the module. Each file that uses a name still selects it with an import.
+
+```llvm
+&include "acme"
+&include "output.xlls"
+&import <funky.h> { @funky }
+&import <stdio.h> { @finish }
+&import <limits.h> { &CHAR_BIT }
+
+define i32 @main() {
+    %value = @funky(&CHAR_BIT)
+    %code = @finish(%value)
+    &ret %code
+}
+```
+
+Includes resolve relative to the including file. The compiler discovers registrations through active includes before resolving angle imports, so an import may precede the include. A marked include registers the interface without inserting its body. Ordinary includes and quoted imports retain their existing behavior.
+
+### Build and inspect the consumer
+
+Create the implementation and pass the archive explicitly at link time. A successful run exits with status 42.
+
+```sh
+printf '%s\n' 'int funky(int x) { return x * 5; }' 'int finish(int x) { return x + 2; }' > local.c
+clang -c local.c -o local.o
+llvm-ar rcs liblocal.a local.o
+xllc inspect main.xlls --json
+xllc build main.xlls --link-input liblocal.a -o app
+./app
+echo "$?"
+```
+
+In the module JSON, follow each import’s `provider_source` index into `sources`. Expect the canonical paths of `acme` and `output.xlls`, followed by `builtin/limits.xlls` for the third import.
+
+To supply interfaces at build time, **remove the two include lines** and keep the imports. Repeat `-I FILE` or `-IFILE` for individual files. Relative flag paths start in the invocation directory. Each file must be readable and marked even when unused. The compiler reads declarations on import.
+
+```sh
+xllc inspect main.xlls -I acme -Ioutput.xlls --json
+xllc inspect --bindings -I acme -Ioutput.xlls --json
+xllc inspect --bindings stdio.h -Ioutput.xlls --source
+xllc build main.xlls -I acme -Ioutput.xlls --link-input liblocal.a -o app
+```
+
+Standalone inspection sees only explicit files and the base provider. In this example both user keys have `registration` set to `cli`. Only `stdio.h` has `shadows_base` set to true. Use `--source` to retrieve the exact bytes for a diagnostic range. Use module inspection for headers registered through includes.
+
+### Track changes with Make
+
+For the flag-based version, put this rule in `Makefile` alongside the archive. Keep the registration list as a prerequisite so Make can run the first build. Changes to the list itself also require a rebuild, so the rule depends on the Makefile.
+
+```make
+bindings := acme output.xlls
+
+app: main.xlls $(bindings) liblocal.a Makefile
+	xllc build main.xlls $(addprefix -I,$(bindings)) --link-input liblocal.a --depfile app.d -o $@
+
+-include app.d
+```
+
+The generated depfile records explicit registrations, including unused files whose keys could change, and active includes. For the source version, restore the includes and remove the `bindings` variable and its two uses. Keep the archive as a link input and prerequisite.
+
+### Resolve registration errors
+
+- For `duplicate_binding`, compare both reported sites. Remove repeated command-line registrations even if they name the same file. Repeated includes of one canonical file, including a file also supplied once by flag, share a registration. If two different files claim one key, keep one provider or give one a distinct key and update its imports. Changing flag order cannot resolve a conflict.
+- For `missing_import_export`, check the selected file. In this example, importing `@puts` from `<stdio.h>` fails. Remove the replacement to restore the base header or supply the required declarations in the replacement. There is no fallback for missing names.
+- For `missing_bindings_directory`, unset `XLLC_BINDINGS_DIR` to use the embedded base or set an absolute directory for the entire base. The first header request validates the setting even when a registration wins.
 
 ## Maintaining the header inventory
 

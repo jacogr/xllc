@@ -637,6 +637,53 @@ def native_embedded_bindings():
 				sys.exit(f"native_embedded_bindings: expected {code}, got {error}")
 
 
+def check_installed_registrations(driver, cwd, env):
+	"""Use the relocated compiler with a local archive and two application-owned headers."""
+	project = cwd.parent / "project"
+	project.mkdir()
+	api = project / "acme"
+	api.write_text("&binding c <funky.h>\ndeclare i32 @funky(i32)\n")
+	replacement = project / "output.xlls"
+	replacement.write_text("&binding c <stdio.h>\ndeclare i32 @finish(i32)\n")
+	obj = project / "local.o"
+	archive = project / "liblocal.a"
+	clang = shlex.split(env.get("CLANG") or str(llvm / "clang"))
+	subprocess.run([*clang, "-x", "c", "-c", "-", "-o", obj], check=True, env=env, timeout=20,
+		input=b"int funky(int x) { return x * 5; }\nint finish(int x) { return x + 2; }\n")
+	subprocess.run([llvm / "llvm-ar", "rcs", archive, obj], check=True, timeout=15)
+	body = ("&import <funky.h> { @funky }\n&import <stdio.h> { @finish }\n&import <limits.h> { &CHAR_BIT }\n"
+		"define i32 @main() {\n %value = @funky(&CHAR_BIT)\n %code = @finish(%value)\n &ret %code\n}\n")
+	includes = '&include "acme"\n&include "output.xlls"\n'
+	for mode, prefix, flags in (("cli", "", ["-I", api, f"-I{replacement}"]), ("include", includes, [])):
+		# Each method must select the same physical providers from an unrelated working directory.
+		source = project / f"{mode}.xlls"
+		source.write_text(prefix + body)
+		inspect = [driver, "inspect", source, *flags, "--json"]
+		doc = report(subprocess.run(inspect, cwd=cwd, env=env, capture_output=True, timeout=15), 0)
+		origins = [doc["sources"][row["provider_source"]] for row in doc["imports"]]
+		if origins != [str(api), str(replacement), "builtin/limits.xlls"]:
+			# A replacement cannot change the base for unrelated keys.
+			sys.exit(f"native_installed_bindings: wrong {mode} providers {origins}")
+		app = project / mode
+		build_app = [driver, "build", source, *flags, "--emit=exe", "-o", app]
+		record = project / f"{mode}.json"
+		failed = subprocess.run([*build_app, "--report", record], cwd=cwd, env=env, capture_output=True, timeout=30)
+		if failed.returncode != 1 or json.loads(record.read_bytes()).get("failed_stage") != "link" or app.exists():
+			# Discovering the declarations must not link the adjacent archive.
+			sys.exit(f"native_installed_bindings: expected {mode} link failure {failed}")
+		subprocess.run([*build_app, "--link-input", archive], cwd=cwd, env=env, check=True, timeout=30)
+		result = subprocess.run([app], cwd=cwd, env=env, capture_output=True, timeout=15)
+		if result.returncode != 42 or result.stdout or result.stderr:
+			# Both calls and the embedded constant contribute to the exit status.
+			sys.exit(f"native_installed_bindings: unexpected {mode} result {result}")
+		source.write_text(prefix + "&import <stdio.h> { @puts }\n")
+		error = report(subprocess.run(inspect, cwd=cwd, env=env, capture_output=True, timeout=15), 1)["diagnostics"][0]
+		if error["code"] != "missing_import_export" or not all(
+				part in error["message"] for part in ("stdio.h", "@puts", str(replacement))):
+			# The installed stdio catalogue must never fill a hole in the replacement.
+			sys.exit(f"native_installed_bindings: wrong {mode} replacement error {error}")
+
+
 def native_installed_bindings():
 	"""Relocate a staged compiler and link a consumer outside the source tree."""
 	env = dict(os.environ)
@@ -680,6 +727,8 @@ def native_installed_bindings():
 		if doc["sources"] != [str(source), "builtin/stdlib.xlls", "builtin/string.xlls", "builtin/stdio.xlls"]:
 			# A lone executable resolves only its requested builtins.
 			sys.exit(f"unexpected installed sources: {doc['sources']}")
+		# Exercise application registrations before any disk inventory is available.
+		check_installed_registrations(driver, cwd, env)
 		# Supply a separate development tree only after verifying embedded origins.
 		headers = work / "override"
 		shutil.copytree("bindings", headers)

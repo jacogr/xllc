@@ -135,7 +135,7 @@ The [libc coverage backlog](libc-coverage.md) starts with a C9 audit and stages 
 
 ## User binding registration
 
-[Planned work, UB1–UB5](https://github.com/jacogr/xllc/issues/675). The examples in this section describe the proposed native interface. The [current provider](bindings.md#installation-and-lookup) supports quoted catalogues and a whole-directory override.
+See the [delivery tracker](https://github.com/jacogr/xllc/issues/675) and the [installed consumer guide](bindings.md#registering-application-headers) for the native interface.
 
 ### Supply a binding in source
 
