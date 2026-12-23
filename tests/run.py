@@ -5670,7 +5670,13 @@ def native_result_bindings():
 			sys.exit(f"native_result_bindings: wrong namespace: {error}")
 
 
-def native_nested_propagation():
+def optimize_host(job, program, output):
+	"""Keep legacy paths and deadlines while recording host optimization for replay."""
+	ops = Operations(job, job.group.case(program.stem))
+	ops.optimize(program.absolute(), output.absolute(), cwd=Path.cwd(), timeout=15)
+
+
+def native_nested_propagation(job):
 	"""Check nested call continuations, snapshots and placement restrictions."""
 	driver = build / "xllc"
 	path = Path("tests/native/nested_propagation.xlls")
@@ -5687,7 +5693,7 @@ def native_nested_propagation():
 	program = build / "nested-propagation.bc"
 	optimized = build / "nested-propagation-opt.bc"
 	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True, timeout=15)
-	subprocess.run([llvm / "opt", "-passes=default<O2>", program, "-o", optimized], check=True, timeout=15)
+	optimize_host(job, program, optimized)
 	for binary in (program, optimized):
 		# Failure produces trace 12, success produces 1234 and returns the earlier snapshot.
 		if subprocess.run([llvm / "lli", binary], timeout=15).returncode != 42:
@@ -5736,7 +5742,7 @@ def native_nested_propagation():
 			sys.exit(f"native_nested_propagation: {case} expected {code} at {site!r} for\n{body}got {error}")
 
 
-def native_defer():
+def native_defer(job):
 	"""Check the shared bootstrap fixture and native lexical cleanup on all exits."""
 	driver = build / "xllc"
 	# Use the local driver built by the native_defer Make dependency.
@@ -5754,7 +5760,7 @@ def native_defer():
 	program = build / "defer.bc"
 	optimized = build / "defer-opt.bc"
 	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True, timeout=15)
-	subprocess.run([llvm / "opt", "-passes=default<O2>", program, "-o", optimized], check=True, timeout=15)
+	optimize_host(job, program, optimized)
 	for binary in (program, optimized):
 		# Verify dynamic path counts, captured bindings, snapshots and failure publication.
 		result = subprocess.run([llvm / "lli", binary], timeout=15)
@@ -5793,14 +5799,14 @@ def native_defer():
 			sys.exit(f"native_defer: {case} expected {code} at {site!r} for\n{body}got {error}")
 
 
-def run_defer_trace(path):
+def run_defer_trace(job, path):
 	"""Assemble each cleanup trace and run it before and after optimization."""
 	driver = build / "xllc"
 	program = build / (path.stem + ".bc")
 	optimized = build / (path.stem + "-opt.bc")
 	ir = subprocess.check_output([driver, "expand", path], timeout=15)
 	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True, timeout=15)
-	subprocess.run([llvm / "opt", "-passes=default<O2>", program, "-o", optimized], check=True, timeout=15)
+	optimize_host(job, program, optimized)
 	for binary in (program, optimized):
 		# Compare the observable argument effects and cleanup order before and after optimization.
 		result = subprocess.run([llvm / "lli", binary], timeout=15)
@@ -5810,9 +5816,9 @@ def run_defer_trace(path):
 	return ir
 
 
-def check_boolean_defer():
+def check_boolean_defer(job):
 	"""Check the shape of boolean exits as well as their observable traces."""
-	ir = run_defer_trace(Path("tests/native/boolean_defer.xlls"))
+	ir = run_defer_trace(job, Path("tests/native/boolean_defer.xlls"))
 
 	def body(name):
 		"""Isolate one fixture function without depending on generated names."""
@@ -5853,12 +5859,12 @@ def check_defer_parity():
 			sys.exit(f"native_conditional_defer: {name} expected {expected!r}, got {result}")
 
 
-def native_conditional_defer():
+def native_conditional_defer(job):
 	"""Verify selected exit calls, ownership obligations and selector diagnostics."""
 	driver = build / "xllc"
 	path = Path("tests/native/conditional_defer.xlls")
-	run_defer_trace(path)
-	check_boolean_defer()
+	run_defer_trace(job, path)
+	check_boolean_defer(job)
 	check_defer_parity()
 
 	doc = json.loads(subprocess.check_output([driver, "inspect", path, "--symbol", "@mixed", "--json"], timeout=15))
@@ -5969,7 +5975,7 @@ def native_owner_contracts():
 	subprocess.run([llvm / "lli", program], check=True, timeout=15)
 
 
-def native_owned_bindings():
+def native_owned_bindings(job):
 	"""Verify acquisition, lexical ordering and physical destructor calls."""
 	driver = build / "xllc"
 	path = Path("tests/native/owned_bindings.xlls")
@@ -5993,7 +5999,7 @@ def native_owned_bindings():
 	program = build / "owned-bindings.bc"
 	optimized = build / "owned-bindings-opt.bc"
 	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True, timeout=15)
-	subprocess.run([llvm / "opt", "-passes=default<O2>", program, "-o", optimized], check=True, timeout=15)
+	optimize_host(job, program, optimized)
 	for binary in (program, optimized):
 		# Observe successful and failed acquisitions both before and after optimization.
 		result = subprocess.run([llvm / "lli", binary], timeout=15)
@@ -6078,7 +6084,7 @@ def native_owned_bindings():
 		check_type_rejection(driver, source, name, body, *expected[name], position=positions.get(name))
 
 
-def native_owner_moves():
+def native_owner_moves(job):
 	"""Verify whole transfers, reachable joins and registration reuse."""
 	driver = build / "xllc"
 	path = Path("tests/native/owner_moves.xlls")
@@ -6090,7 +6096,7 @@ def native_owner_moves():
 	program = build / "owner-moves.bc"
 	optimized = build / "owner-moves-opt.bc"
 	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True, timeout=15)
-	subprocess.run([llvm / "opt", "-passes=default<O2>", program, "-o", optimized], check=True, timeout=15)
+	optimize_host(job, program, optimized)
 	for binary in (program, optimized):
 		# Observe successful and failed acquisitions both before and after optimization.
 		result = subprocess.run([llvm / "lli", binary], timeout=15)
@@ -6131,7 +6137,7 @@ def native_owner_moves():
 		check_type_rejection(driver, source, name, body, *expected[name], position=positions.get(name), origin=origins.get(name))
 
 
-def native_owner_parameters():
+def native_owner_parameters(job):
 	"""Verify entry commitments, grouped acceptance and retry cleanup."""
 	driver = build / "xllc"
 	path = Path("tests/native/owner_parameters.xlls")
@@ -6143,7 +6149,7 @@ def native_owner_parameters():
 	program = build / "owner-parameters.bc"
 	optimized = build / "owner-parameters-opt.bc"
 	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True, timeout=15)
-	subprocess.run([llvm / "opt", "-passes=default<O2>", program, "-o", optimized], check=True, timeout=15)
+	optimize_host(job, program, optimized)
 	for binary in (program, optimized):
 		# Observe successful and failed acquisitions both before and after optimization.
 		result = subprocess.run([llvm / "lli", binary], timeout=15)
@@ -6180,7 +6186,7 @@ def native_owner_parameters():
 		check_type_rejection(driver, source, name, body, *expected[name], position=positions.get(name), origin=origins.get(name))
 
 
-def native_owner_slots():
+def native_owner_slots(job):
 	"""Verify external slot lifetimes, overlapping relocation and return preservation."""
 	driver = build / "xllc"
 	path = Path("tests/native/owner_slots.xlls")
@@ -6198,7 +6204,7 @@ def native_owner_slots():
 	program = build / "owner-slots.bc"
 	optimized = build / "owner-slots-opt.bc"
 	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True, timeout=15)
-	subprocess.run([llvm / "opt", "-passes=default<O2>", program, "-o", optimized], check=True, timeout=15)
+	optimize_host(job, program, optimized)
 	for binary in (program, optimized):
 		# Observe successful and failed acquisitions both before and after optimization.
 		result = subprocess.run([llvm / "lli", binary], timeout=15)
@@ -6215,7 +6221,7 @@ def native_owner_slots():
 		check_type_rejection(driver, source, name, body, *expected[name], position=positions.get(name))
 
 
-def native_indirect():
+def native_indirect(job):
 	"""Check independent snapshots and hidden outputs for fixed and erased callers."""
 	driver = build / "xllc"
 	path = Path("tests/native/generic_indirect.xlls")
@@ -6227,7 +6233,7 @@ def native_indirect():
 		sys.exit("native_indirect: wrong snapshot or result")
 
 	optimized = build / "generic-indirect-opt.bc"
-	subprocess.run([llvm / "opt", "-passes=default<O2>", output, "-o", optimized], check=True, timeout=15)
+	optimize_host(job, output, optimized)
 	if subprocess.run([llvm / "lli", optimized], timeout=15).returncode != 42:
 		# Optimization may fold distinct zero-byte allocas to identical addresses.
 		sys.exit("native_indirect: optimized snapshots lost their identity")
@@ -8324,9 +8330,15 @@ def registered():
 			native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals,
 			native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths,
 			native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers,
-			native_result_propagation, native_result_bindings, native_nested_propagation, native_defer,
-			native_conditional_defer, native_owned_bindings, native_owner_contracts, native_owner_moves,
-			native_owner_parameters, native_owner_slots, native_indirect, native_receivers, native_input_access,
+			native_result_propagation, native_result_bindings, native=True
+		),
+		*groups(native_nested_propagation, native_defer, native_conditional_defer, native_owned_bindings,
+			native=True, context=True),
+		*groups(native_owner_contracts, native=True),
+		*groups(native_owner_moves, native_owner_parameters, native_owner_slots, native_indirect,
+			native=True, context=True),
+		*groups(
+			native_receivers, native_input_access,
 			native_builtin_destroy, native_traits, native_witness_access, native_contexts,
 			native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference,
 			native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands,
