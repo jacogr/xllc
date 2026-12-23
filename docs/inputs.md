@@ -37,7 +37,7 @@ Use the same root for all commands, tests and generations. The compiler shares o
 
 ```llvm
 %Input = &struct {
-    path: %Str, bytes: %Str, site: %Span, source: i64, embedded: i1, catalogue: i1, builtin: i1
+    path: %Str, bytes: %Str, site: %Span, source: i64, embedded: i1, catalogue: i1
 }
 %Inputs = &struct {
     requests: %Requests, embeds: %Embeds, data: ptr(%Input), len: i64, cap: i64, paths: %Index
@@ -97,7 +97,7 @@ All prerequisites except the first have empty fallback rules, including a former
 
 GNU Make words escape spaces and hashes with a backslash and double dollar signs. Percent signs are quoted on the target side. GNU Make 3.81 does not reliably match tabbed targets or preserve final prerequisite spaces. The writer rejects trailing spaces, ASCII control bytes below 32 (including tabs and newlines), backslashes, leading tildes, trailing ampersands and operators that could change rule interpretation, including colons, semicolons, pipes, equals signs, wildcards, brackets and parentheses. The depfile destination itself never enters the rule. Use a separate path from the primary output, inputs and any JSON report.
 
-The [development build](tooling.md#source-bootstrap) uses a single native graph. All three translations take `-I "$BINDINGS_DIR"`. Stage 1 writes `build/xllc.d` with `--dep-target build/xllc` while emitting stage-2 bitcode. This captures directories and candidates in the selected tree as well as generated assets. Make includes the graph only for a complete build with matching `build/settings`. The Makefile, selected root, bootstrap, resolved tools and generated inputs remain explicit prerequisites. The development test generates a separate Python depfile and compares the active inventories independently of import order.
+The [development build](tooling.md#source-bootstrap) uses a single native graph. All three translations take `-I "$BINDINGS_DIR"`. Stage 1 writes `build/xllc.d` with `--dep-target build/xllc` while emitting stage-2 bitcode. This captures directories and candidates in the selected tree and the version asset. Make includes the graph only for a complete build with matching `build/settings`. The Makefile, selected root, bootstrap, resolved tools and version file remain explicit prerequisites. The development test generates a separate Python depfile and compares the active inventories independently of import order.
 
 Stage depfiles only for successful full builds. Protect existing output on failure. Two independent renames cannot commit atomically together. Stage both first, retain the previous dependency file for rollback and publish the primary output last. If rollback fails invalidate the sidecar and force regeneration. Reject colliding output and sidecar paths.
 

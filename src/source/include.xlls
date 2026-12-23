@@ -229,7 +229,7 @@ define internal i1 @include.source(%Inclusion %walk, %Span %site, %Str %director
 	&ret @include.register(%walk, %site, ~input, %kind, ~id)
 }
 
-; Assign one physical or builtin source ID but retain every request edge.
+; Assign one physical source ID but retain every request edge.
 define internal i1 @include.register(%Inclusion %walk, %Span %site, i64 %input, i32 %kind, &ref i32 ~id) {
 	; A shared snapshot can serve both ordinary source and catalogue traversals.
 	&if %walk/catalogue { %walk/inputs[]/data[%input]/catalogue = true }

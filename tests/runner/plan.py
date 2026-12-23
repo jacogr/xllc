@@ -14,7 +14,6 @@ from .profiles import Profile, profiles
 
 
 VERSION = "build/version.txt"
-BINDINGS = "build/bindings.xlls"
 NATIVE = "build/xllc"
 
 
@@ -151,7 +150,7 @@ def plan(config, registered, selection):
 			# Reduced source trees may list unrelated Python checks without legacy fixtures.
 			sys.exit(f"{spec.name}: missing registered fixture tables")
 		if spec.shared and config.local_compiler:
-			# The native target owns both stages and all generated source inputs.
+			# The native target owns both stages and the version asset.
 			spec = replace(spec, targets=(NATIVE,))
 		selected.append(spec)
 	if not selected:

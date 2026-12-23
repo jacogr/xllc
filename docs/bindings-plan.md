@@ -7,7 +7,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 This historical plan records [the bindings track](https://github.com/jacogr/xllc/issues/435). See the [catalogue reference](bindings.md) for current usage.
 
-The [X1–X14 extraction plan](extraction.md) supersedes the embedded distribution goal. Since X10, both compilers require explicit registration for angle imports.
+The [X1–X14 extraction plan](extraction.md) supersedes the embedded distribution goal. X10 required explicit registration for angle imports. X11 removed the generated inventory and its build rules.
 
 ## Delivery
 
@@ -96,7 +96,7 @@ The type query `--refs %Str` finds 679 managed references in 96 files. A separat
 
 ### Generated inventory
 
-Make runs the [inventory generator](../tools/generate_bindings.py) before bootstrap. See [generated inputs](tooling.md#generated-binding-inventory) for the developer commands. Enumerate keys in stable order, reuse guard selection for the build host and write compacted files under `build/bindings/`. Remove comments, blank lines and horizontal margins outside literals. Preserve internal spacing, token boundaries, escapes and statement boundaries. Retain notices in maintained files and licenses in distributions.
+The former build compacted the active headers and generated a static table before bootstrap. The following design records how the retired implementation worked.
 
 The [static pilot](../tests/fixtures/inventory/table.xlls) includes the layouts it uses. Keep entries private and use internal linkage for the view read by a separate including file. Include the layout dependencies before the embedded assets so Python and native traversal agree on depfile order. Selective imports can be visited after the assets in native builds.
 
@@ -124,7 +124,7 @@ Use [`inspect --bindings`](tooling.md#inspect-the-active-bindings) to list order
 ## Adoption and distribution review
 
 1. Compiler callers use explicit brace imports and one errno wrapper. The C9 audit remains the independent signature baseline.
-2. Python builds stage 1, stage 1 builds stage 2 and stage 2 builds the final executable. Each translation registers the same explicit `BINDINGS_DIR` tree. The generated inventory remains available for unregistered keys. Run `make verify` to compare bitcode and `make test TEST=native_fixpoint` to compare expansions and runtime behavior.
+2. Python builds stage 1, stage 1 builds stage 2 and stage 2 builds the final executable. Each translation registers the same explicit `BINDINGS_DIR` tree. Run `make verify` to compare bitcode and `make test TEST=native_fixpoint` to compare expansions and runtime behavior.
 3. Install only the executable under the selected prefix. Keep both licenses in the archive. Exercise a lone relocated executable outside the checkout with and without overrides on Darwin arm64 and Linux arm64 and x86-64. Keep nightly publication separate.
 
 ## Beyond compiler dependencies
@@ -209,4 +209,4 @@ Deliver in order. Each row depends on the preceding row. Keep the three-generati
 | [UB4](https://github.com/jacogr/xllc/issues/679) | Expose the effective inventory and module origins. | Compare exact selected bytes, text and JSON. Update agent guidance. |
 | [UB5](https://github.com/jacogr/xllc/issues/680) | Publish the user guide and run a relocated consumer with both registration methods. | Review explicit linking, missing exports and untouched embedded headers on all three native hosts. |
 
-For the maintained tree only, check that declared identities agree with the paths still used by the bootstrap and disk comparison. Reject duplicate and case-folded collisions. Keep the marker in compacted source. Preserve existing unmarked external disk trees. A file supplied by flag or marked include can have any filename. Keep the installed executable self-contained.
+The [maintained inventory](../tools/bindings.py) checks matching paths and keys and rejects case-folded collisions. A file supplied by flag or marked include can have any filename.

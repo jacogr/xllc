@@ -1,7 +1,7 @@
 # Copyright (c) 2026 xllc contributors
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
-"""Enumerate maintained headers for generation and disk comparisons."""
+"""Enumerate maintained headers for ABI checks and source audits."""
 
 from pathlib import Path
 import runpy
@@ -12,7 +12,7 @@ BOOTSTRAP = runpy.run_path(str(Path(__file__).resolve().parents[1] / "bootstrap/
 
 
 def inventory(root=Path("bindings")):
-	"""Index declared C identities, then verify bootstrap and disk reachability."""
+	"""Index declared C identities, then verify maintained path conventions."""
 	headers = {}
 	seen = {}
 	for source in sorted(root.rglob("*.xlls")):
@@ -22,7 +22,7 @@ def inventory(root=Path("bindings")):
 			raise ValueError(f"invalid binding path: {source}")
 		identity = BOOTSTRAP["binding_identity"](source.read_bytes(), source)
 		if identity is None:
-			# External disk overrides bypass this maintained-tree requirement.
+			# Every maintained source must declare its identity.
 			raise ValueError(f"{source}: missing &binding declaration")
 		key = identity[1].decode("ascii")
 		folded = key.casefold()
@@ -35,7 +35,7 @@ def inventory(root=Path("bindings")):
 		# A missing source tree must never yield an empty inventory.
 		raise ValueError(f"no bindings under {root}")
 	for key, source in headers.items():
-		# Bootstrap and native disk lookup still derive the path from the import.
+		# The maintained catalogue follows a stricter layout than external registrations.
 		expected = source.relative_to(root).with_suffix(".h").as_posix()
 		if key != expected:
 			raise ValueError(f"{source}: declared <{key}>, expected <{expected}>")
