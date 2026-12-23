@@ -449,6 +449,9 @@ def check_integer_constants(clang, constants, expanded):
 	for key, groups in constants.items():
 		# Use a separate translation unit per header to avoid incidental macro definitions.
 		probe = [f"#include <{key}>"]
+		if key == "fcntl.h" and sys.platform == "linux":
+			# glibc exposes close-on-exec flags under POSIX.1-2008.
+			probe.insert(0, "#define _POSIX_C_SOURCE 200809L")
 		for (ctype, bits), names in groups.items():
 			# Check the C type before widening both sides to avoid unsigned wraparound.
 			for name in names:
@@ -505,7 +508,7 @@ def check_binding_annotations(abi, functions):
 	"""Preserve source contracts that have identical opaque pointer ABIs."""
 	# Slot zero denotes the result. Test both sides of the access contract
 	# without imposing a particular spelling on unrelated pointer arguments.
-	protected = {"memchr": (0, 1), "memcmp": (1, 2), "memmove": (2,), "strerror": (0,),
+	protected = {"open": (1,), "memchr": (0, 1), "memcmp": (1, 2), "memmove": (2,), "strerror": (0,),
 		"strchr": (0, 1), "strpbrk": (0, 1, 2), "strrchr": (0, 1), "strstr": (0, 1, 2),
 		"bcmp": (1, 2), "bcopy": (1,), "index": (0, 1), "rindex": (0, 1),
 		"strcasecmp": (1, 2), "strncasecmp": (1, 2), "atof": (1,), "atoi": (1,), "atol": (1,), "atoll": (1,),
@@ -577,7 +580,6 @@ def native_c_bindings():
 		"declare i32 @clock_gettime(i32, ptr)",
 		"declare i32 @dprintf(i32, ptr, ...)",
 		"declare i32 @execvp(ptr, ptr)",
-		"declare i32 @fcntl(i32, i32, ...)",
 		"declare i32 @fileno(ptr(%FILE))",
 		"declare i32 @fork()",
 		"declare i32 @link(ptr, ptr)",
@@ -627,10 +629,13 @@ def native_c_bindings():
 		omissions.update(("stdio.h", name) for name in
 			("sprintf", "vprintf", "vfprintf", "vsnprintf", "vsprintf", "vscanf", "vfscanf", "vsscanf"))
 		if host == "linux":
-			# Linux uses procfs in place of both Darwin path queries.
-			omissions.update({("fcntl.h", "F_GETPATH"), ("mach-o/dyld.h", "_NSGetExecutablePath")})
+			# Linux uses procfs in place of the Darwin executable path query.
+			omissions.add(("mach-o/dyld.h", "_NSGetExecutablePath"))
+		omissions.update(("fcntl.h", name) for name in abi["fcntl_omissions"](host))
 		requests = []
-		constants = abi["INTEGER_CONSTANTS"]
+		# Only Darwin includes the descriptor path command.
+		flags = abi["FCNTL_FLAGS"] + (["F_GETPATH"] if host == "darwin" else [])
+		constants = {**abi["INTEGER_CONSTANTS"], "fcntl.h": {("int", 32): flags}}
 		skips = set()
 		for index, (key, source) in enumerate(headers.items()):
 			# Reuse the bootstrap selector without opening dependencies on the other host.
@@ -785,7 +790,10 @@ def native_c_bindings():
 			# Darwin supplies math through libSystem. Linux needs libm after both inputs.
 			libraries = ["-lm"] if host == "linux" else []
 			subprocess.run([*link, obj, work / "all.bc", *libraries, "-o", app], check=True, timeout=30)
-			result = subprocess.run([app], capture_output=True, timeout=10)
+			# Keep the named descriptor input inside this run's private directory.
+			path = work / "descriptor input"
+			path.write_bytes(b"#")
+			result = subprocess.run([app, path], capture_output=True, timeout=10)
 			if result.returncode or result.stdout != b"42\n" or result.stderr:
 				# A correct exit alone cannot demonstrate that the variadic conversion worked.
 				sys.exit(f"native_c_bindings: host calls failed: {result}")

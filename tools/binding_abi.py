@@ -37,6 +37,17 @@ FLOAT_INTEGERS.extend(prefix + suffix for prefix in ("FLT_", "DBL_", "LDBL_")
 FLOAT_INTEGERS.extend(prefix + suffix for prefix in ("FLT_", "DBL_")
 	for suffix in ("MANT_DIG", "DIG", "DECIMAL_DIG"))
 
+# POSIX flags shared by both OS selections. The values come from the host header.
+FCNTL_FLAGS = """F_DUPFD F_GETFD F_SETFD F_GETFL F_SETFL FD_CLOEXEC F_DUPFD_CLOEXEC
+	O_RDONLY O_WRONLY O_RDWR O_ACCMODE O_APPEND O_CLOEXEC O_CREAT O_DSYNC O_EXCL
+	O_NOCTTY O_NONBLOCK O_SYNC O_TRUNC""".split()
+
+
+def fcntl_omissions(host):
+	"""Separate architecture-specific flags and the Darwin-only descriptor path command."""
+	return {"O_DIRECTORY", "O_NOFOLLOW"} | ({"F_GETPATH"} if host == "linux" else set())
+
+
 # C11 promotes the narrow limits to int. Preserve distinct LP64 types at equal widths.
 INTEGER_CONSTANTS = {
 	"errno.h": {("int", 32): ERROR_NUMBERS},
@@ -77,6 +88,7 @@ MATH_MACROS = """fpclassify isfinite isinf isnan isnormal signbit
 # Protect the shipped subset independently of the files under review. Other
 # reviewed names can be added without changing the runner or its tests.
 REQUIRED = {
+	"fcntl.h": ["open", "fcntl"],
 	"unistd.h": "read write dup dup2 close fsync lseek".split(),
 	"math.h": [name + suffix for name in MATH for suffix in ("", "f")],
 	"stdlib.h": ["aligned_alloc", "atof", "atoi", "atol", "atoll"] + END_POINTERS["stdlib.h"],
@@ -90,6 +102,7 @@ REQUIRED = {
 }
 # ISO C11 7.24 excludes optional Annex K. Streams cover a sample of 7.21.
 PILOTS = {
+	"fcntl.h": REQUIRED["fcntl.h"],
 	"unistd.h": REQUIRED["unistd.h"],
 	"math.h": REQUIRED["math.h"],
 	"inttypes.h": REQUIRED["inttypes.h"],

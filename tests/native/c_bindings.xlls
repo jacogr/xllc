@@ -7,6 +7,7 @@
 &import <strings.h> { @bcopy }
 &import <math.h> { @hypot, @sinf }
 &import <stdlib.h> { @aligned_alloc, @free, @atoi, @strtol, @strtod }
+&import <fcntl.h> { @open, &O_RDONLY, &O_CLOEXEC }
 &import <unistd.h> { @read, @dup, @close, @lseek }
 &import <stdio.h> { @fileno, &SEEK_SET, @sscanf, @printf, @snprintf, @tmpfile, @fputc, @rewind, @fgetc, @fputs, @fgets, @fclose }
 &import <float.h> { &FLT_TRUE_MIN, &DBL_TRUE_MIN }
@@ -14,7 +15,20 @@
 &import <errno.h> { @errno_location, &EILSEQ }
 
 ; Exercise protected results and both host-selected aliases through one consumer.
-define i32 @main() {
+define i32 @main(i32 %argc, ptr(ptr) %argv) {
+	; The runner supplies a private path for the two-argument open call.
+	&if icmp ne i32 %argc, 2 { &ret 27 }
+	%flags = or i32 &O_RDONLY, &O_CLOEXEC
+	%file = call i32 (ptr, i32, ...) @open(ptr %argv[1], i32 %flags)
+	; A failed open leaves no descriptor to release.
+	&if icmp slt i32 %file, 0 { &ret 28 }
+	~marker: i8
+	%count = @read(%file, &addr(~marker), 1)
+	%released = @close(%file)
+	; Check the transfer before accessing the byte.
+	&if icmp ne i64 %count, 1 { &ret 29 }
+	&if icmp ne i32 %released, 0 { &ret 30 }
+	&if icmp ne i8 ~marker, '#' { &ret 31 }
 	; Widen the smallest float subnormal before comparing the two precisions.
 	%tiny = fpext float &FLT_TRUE_MIN to double
 	&if fcmp ole double %tiny, &DBL_TRUE_MIN { &ret 21 }

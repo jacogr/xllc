@@ -25,7 +25,7 @@ The [maintained disk bindings](../bindings) cover the compiler's libc and POSIX 
 | [stdio.h](../bindings/stdio.xlls) | printf, fprintf, snprintf, puts, dprintf, fopen, fread, fwrite, fgets, fputs, fgetc, fputc, feof, clearerr, ferror, fclose, tmpfile, fileno, fseek, ftell, rewind, fflush, rename, scanf, fscanf, sscanf |
 | [unistd.h](../bindings/unistd.xlls) | read, write, fork, dup, dup2, close, execvp, _exit, fsync, unlink, readlink, rmdir, link, lseek, access |
 | [dirent.h](../bindings/dirent.xlls) | opendir, readdir, closedir |
-| [fcntl.h](../bindings/fcntl.xlls) | fcntl |
+| [fcntl.h](../bindings/fcntl.xlls) | open, fcntl, access modes and descriptor flags |
 | [sys/wait.h](../bindings/sys/wait.xlls) | waitpid |
 | [time.h](../bindings/time.xlls) | clock_gettime |
 | [float.h](../bindings/float.xlls) | float and double limits, precision and exponent ranges |
@@ -85,6 +85,20 @@ Pass `@fgets` a writable byte buffer, a positive `i32` capacity including room f
 Use explicit LLVM calls for formatted I/O. Pass a read-only NUL-terminated format. For output, promote a `float` to `double` with `fpext` and narrow integers to C `int` with `sext` or `zext` according to signedness. The [shared consumer](../tests/native/c_bindings.xlls) passes both promoted types to `@snprintf`. Supply a writable buffer and its `i64` byte capacity including the terminator. Keep the destination disjoint from the format and any string inputs. A negative result indicates failure. A nonnegative result at least as large as capacity indicates that the full string did not fit. For `@fprintf`, pass the stream before the format and keep the format separate from stream storage.
 
 Import `@scanf`, `@fscanf` and `@sscanf` by their public names. [OS guards](inputs.md#host-guards) select direct Darwin calls or glibc’s `__isoc99_` symbols. Supply writable pointers matching the format, such as a pointer to `i32` for `%d`, `float` for `%f` or `double` for `%lf`. Bound string fields to leave space for the terminator. Keep input, format and output storage separate and check the assignment count before reading outputs. Explicit LLVM calls leave these contracts with the caller.
+
+Use an explicit variadic call for `@open`. Combine one access mode with any
+optional flags using `or i32`. To read an existing file with a NUL-terminated
+path in `%path`, import `@open`, `&O_RDONLY` and `&O_CLOEXEC` from `<fcntl.h>`.
+
+```llvm
+%flags = or i32 &O_RDONLY, &O_CLOEXEC
+%fd = call i32 (ptr, i32, ...) @open(ptr %path, i32 %flags)
+```
+
+Check for a negative result before using the descriptor. Close each successful
+open with `@close`. When using `&O_CREAT`, also pass a promoted `i32` mode.
+`&F_GETFL` and `&F_SETFL` operate on file status flags. Use `&F_GETFD` and
+`&F_SETFD` for descriptor flags such as `&FD_CLOEXEC`.
 
 Use `@read` with an `i32` descriptor, writable byte storage and an `i64` byte
 count. The signed `i64` result is the number of bytes read or a negative
