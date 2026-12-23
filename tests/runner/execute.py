@@ -223,6 +223,22 @@ def _validate(group, outcomes):
 		raise Failure("validate(ctx, results) must raise on failure and return None")
 
 
+def reserve(group, spec):
+	"""Reserve every case and initialize shared parents before sibling submissions."""
+	cases = {profile.name: group.case(profile.name) for profile in spec.profiles}
+	# Individual work directories remain lazy and belong to just one task.
+	group.cases
+	if any(task.kind == "program" for task in spec.jobs):
+		# Multiple program tasks may start simultaneously on Python 3.12 and later.
+		group.programs
+	return cases
+
+
+def run_task(job, task, cases):
+	"""Consume the whole task in one worker, including every shared execution."""
+	return tuple(_task(job, task, cases))
+
+
 def execute(job, spec):
 	"""Dispatch the resolved plan serially and report outcomes in discovery order."""
 	if not spec.jobs:
@@ -240,11 +256,17 @@ def execute(job, spec):
 		return
 	hybrid = spec.jobs[0].kind == "hybrid"
 	steps = spec.jobs[0].steps if hybrid else spec.jobs
-	cases = {profile.name: job.group.case(profile.name) for profile in spec.profiles}
+	cases = reserve(job.group, spec)
 	outcomes = []
 	for task in steps:
 		# Task order follows first use. Reports restore interleaved case order.
-		outcomes.extend(_task(job, task, cases))
+		outcomes.extend(run_task(job, task, cases))
+	return summarize(job, spec, outcomes)
+
+
+def summarize(job, spec, outcomes):
+	"""Restore manifest order across independent jobs before reporting failures."""
+	hybrid = spec.jobs[0].kind == "hybrid"
 	outcomes.sort(key=lambda result: result.line)
 	failures = [result for result in outcomes if result.state == "FAIL"]
 	if not hybrid and (len(spec.profiles) == 1 or len(failures) == 1):

@@ -41,6 +41,7 @@ class Job:
 		self.commands = []
 		self.records = records
 		self.details = []
+		self.messages = []
 
 	def run(self, stage, argv, *, cwd, timeout, env=None, stdin=b"", status=0,
 			stdout=None, stderr=None, case=None, line=None, inputs=()):
@@ -118,9 +119,11 @@ class Job:
 
 
 @contextmanager
-def run_group(group):
+def run_group(group, *, job=None):
 	"""Keep legacy exits local and defer cleanup until all assertions finish."""
-	job = Job(group)
+	if job is None:
+		# Direct callers have no previously dispatched command records.
+		job = Job(group)
 	try:
 		yield job
 	except KeyboardInterrupt:

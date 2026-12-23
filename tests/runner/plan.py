@@ -83,6 +83,7 @@ class Spec:
 	profiles: tuple = ()
 	jobs: tuple = ()
 	legacy: tuple = ()
+	parallel: bool = False
 
 	@property
 	def name(self):
@@ -90,15 +91,15 @@ class Spec:
 		return self.manifest.name if self.manifest else self.check.__name__
 
 
-def groups(*checks, native=False, shared=False, assets=(), context=False):
+def groups(*checks, native=False, shared=False, assets=(), context=False, parallel=False):
 	"""Declare adjacent checks once, next to their shared build requirements."""
 	targets = (NATIVE,) if native else assets
 	for check in checks:
 		if isinstance(check, Legacy):
 			# Keep the original callback, context flag and requirements together.
-			yield Spec(check.check, context, shared, targets, check.tables)
+			yield Spec(check.check, context, shared, targets, check.tables, parallel=parallel)
 		else:
-			yield Spec(check, context, shared, targets)
+			yield Spec(check, context, shared, targets, parallel=parallel)
 
 
 def plan(config, registered, selection):
@@ -118,7 +119,7 @@ def plan(config, registered, selection):
 	for manifest in manifests:
 		# Directory selectors are relative to the fixture root, independent of Python names.
 		members = tuple(f"{manifest.name}/{name}" for name in manifest.members)
-		items.append(Spec(None, True, False, (NATIVE,), manifest=manifest, members=members))
+		items.append(Spec(None, True, False, (NATIVE,), manifest=manifest, members=members, parallel=True))
 	qualified = "/" in selection
 	exact = qualified and any(selection == spec.name or selection in spec.members for spec in items)
 
@@ -172,7 +173,7 @@ def prepare(config, selected):
 		# Bootstrap and external builds may require no preparation at all.
 		return
 	env = dict(config.env)
-	for key in ("MAKEFLAGS", "MFLAGS", "GNUMAKEFLAGS", "MAKEOVERRIDES"):
+	for key in ("MAKEFLAGS", "MFLAGS", "GNUMAKEFLAGS", "MAKEOVERRIDES", "JOBS"):
 		# The runner is a normal recipe. Its children have no jobserver descriptors.
 		env.pop(key, None)
 	for setting in config.make_settings:

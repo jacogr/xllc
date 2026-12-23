@@ -113,15 +113,17 @@ class Operations:
 			return []
 		clang = tools["clang"]
 		layouts = self.job.group.run.host_layouts
-		if clang not in layouts:
-			# Ask the selected Clang once, without an SDK or a source file.
-			probe = self.run("host-layout", [clang, "-S", "-emit-llvm", "-x", "c", "-", "-o", "-"], **options)
-			match = re.search(rb'^target datalayout = "([^"]+)"', probe.stdout, re.M)
-			if not match:
-				# Bare opt can fold offsets that disagree with the subsequent JIT.
-				raise Failure(f"{clang} emitted no host data layout")
-			layouts[clang] = match[1].decode("ascii")
-		return [f"--data-layout={layouts[clang]}"]
+		# Concurrent optimizers must publish a single successful probe per run.
+		with self.job.group.run.layout_lock:
+			if clang not in layouts:
+				# Ask the selected Clang once, without an SDK or a source file.
+				probe = self.run("host-layout", [clang, "-S", "-emit-llvm", "-x", "c", "-", "-o", "-"], **options)
+				match = re.search(rb'^target datalayout = "([^"]+)"', probe.stdout, re.M)
+				if not match:
+					# Bare opt can fold offsets that disagree with the subsequent JIT.
+					raise Failure(f"{clang} emitted no host data layout")
+				layouts[clang] = match[1].decode("ascii")
+			return [f"--data-layout={layouts[clang]}"]
 
 	def optimize(self, program: Path, output: Path, **options) -> Path:
 		"""Optimize host bitcode without changing the original program."""

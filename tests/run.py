@@ -21,7 +21,7 @@ from binding_tests import (
 )
 from discovery_tests import runner_discovery
 from document_tests import runner_documents
-from job_tests import runner_jobs
+from job_tests import runner_jobs, runner_schedule
 from range_tests import runner_ranges
 from driver_tests import native_build, native_codegen, native_expand_function, native_forward, native_link, native_optimized, native_saved_reports
 from checks.operands import native_expand_operands, native_expand_paths
@@ -31,14 +31,13 @@ from module_tests import (
 )
 from rejection_tests import case_diagnostics, case_sources, cases as rejection_cases, check_rejections, check_type_rejection, rejections
 from runner_support import bootstrap, build, compiler, fingerprint, inspect_json, llvm, report, run_example, selected, source_build, unique
-from runner import Config, Run
+from runner import Config
 from runner.discovery import legacy
-from runner.execute import execute
+from runner.schedule import run_selected, workers
 from runner.operations import Operations
 from runner.plan import BINDINGS, VERSION, groups, plan, prepare, resolve
-from runner.process import Failure, run_group
 from runner_tests import runner_context, runner_operations, runner_process
-from reproduction import compiler_root, native_fixpoint, native_reproduction
+from reproduction import compiler_root, native_fixpoint as verify_fixpoint, native_reproduction
 from symbol_tests import native_inspect_symbol
 
 
@@ -6591,7 +6590,7 @@ def native_expand_literals():
 	check_rejections("native_expand_literals", driver, root)
 
 
-def native_standalone():
+def native_standalone(job):
 	"""Verify the active compiler and each of its sources without sibling entry points."""
 	driver = build / "xllc"
 
@@ -6625,15 +6624,17 @@ def native_standalone():
 		if path != sources[0]:
 			# A different root can resolve a different declaration for the same spelling.
 			audit(root)
-	print(f"native_standalone: {sys.platform}, {len(sources)} roots, "
+	job.messages.append(f"native_standalone: {sys.platform}, {len(sources)} roots, "
 		f"{len(inventory['usage'])} compiler usage groups, no inaccessible references")
 
 
-def native_check():
+def native_check(job):
 	"""Verify real IR and isolate mapping and process failures with a controlled tool."""
 	driver = (build / "xllc").resolve()
-	with tempfile.TemporaryDirectory(dir=build, prefix="check tool ") as directory:
-		root = Path(directory).resolve()
+
+	def exercise(root):
+		"""Keep the controlled assembler and its inputs until the coordinator finishes."""
+		root.mkdir()
 		source = root / "main.xlls"
 		tool = root / "llvm-as"
 
@@ -6755,6 +6756,9 @@ def native_check():
 		if "location" in error or "origin" in error["data"] or "ret i32 %n" not in error["message"]:
 			# An instruction dump does not imply a source position.
 			sys.exit(f"native_check: wrong verifier report: {error}")
+
+	# A space in the tool path exercises argument handling.
+	exercise(job.group.work.resolve() / "check tool")
 
 
 def native_depfile():
@@ -7233,10 +7237,17 @@ exec "$REAL_AS" -o -
 				sys.exit(f"native_workspace: accepted invalid retention: {bad}")
 
 
-def native_development():
+def native_fixpoint(job):
+	"""Queue status output for the coordinator while retaining published evidence."""
+	verify_fixpoint(emit=job.messages.append)
+
+
+def native_development(job):
 	"""Verify the default source chain, incremental reuse and compiler selection."""
-	with tempfile.TemporaryDirectory(dir=build, prefix="development ") as directory:
-		root = Path(directory).resolve()
+
+	def exercise(root):
+		"""Keep a failed incremental build available for inspection."""
+		root.mkdir()
 		args, env = source_build(root)
 		# Use the actual runner and only the inputs needed for these filtered builds.
 		(root / "tests/run").mkdir(parents=True)
@@ -7249,7 +7260,7 @@ def native_development():
 			# No prebuilt compiler or fixture output is copied.
 			shutil.copyfile(path, root / path)
 		# Keep the nested default independent of the outer test filter and compiler.
-		for key in ("MAKEFLAGS", "MFLAGS", "GNUMAKEFLAGS", "MAKEOVERRIDES", "COMPILER", "TEST", "LIST", "PLAN", "KEEP"):
+		for key in ("MAKEFLAGS", "MFLAGS", "GNUMAKEFLAGS", "MAKEOVERRIDES", "JOBS", "COMPILER", "TEST", "LIST", "PLAN", "KEEP"):
 			# The fixture supplies command-line settings explicitly below.
 			env.pop(key, None)
 
@@ -7298,11 +7309,13 @@ def native_development():
 		# Trace the runner's selected Make, including a parallel outer invocation.
 		probe = root / "nested make"
 		probe.write_text("""#!/bin/sh
+# Nested preparation must not inherit the runner's worker budget.
+test -z "$JOBS" || exit 35
 printf '%s\\n' "$@" >> make.args
 exec make "$@"
 """)
 		probe.chmod(0o755)
-		native = subprocess.run([*args, "-j4", "test", "TEST=native_cli", "COMPILER=absent",
+		native = subprocess.run([*args, "-j4", "test", "JOBS=2", "TEST=native_cli", "COMPILER=absent",
 			"MAKE=" + str(probe)], cwd=root, env=env, capture_output=True, timeout=120)
 		if (native.returncode or b"jobserver" in native.stderr or b"PASS native_cli" not in native.stdout
 				or (root / "make.args").read_text().splitlines().count("build/xllc") != 1):
@@ -7583,6 +7596,9 @@ exec $REAL_CLANG "$@"
 			if not result.returncode or version.read_text() != updated + "\n":
 				# Failed validation must leave the previous version intact.
 				sys.exit(f"native_development: invalid override published: {invalid}")
+
+	# Nested clean and rebuild operations must stay entirely inside this job.
+	exercise(job.group.work.resolve() / "development tree")
 
 
 def benchmark_helpers():
@@ -8091,7 +8107,7 @@ def registered():
 	"""Keep selector order and build requirements together during migration."""
 	return (
 		*groups(runner_context, runner_discovery, runner_documents, runner_ranges),
-		*groups(runner_process, context=True),
+		*groups(runner_process, runner_schedule, context=True),
 		*groups(runner_operations, runner_jobs, native=True, context=True),
 		*groups(benchmark_helpers),
 		*groups(plain, shared=True, context=True),
@@ -8113,8 +8129,11 @@ def registered():
 			native_cli, native_c_bindings, native_binding_files, native_binding_includes, native_inspect_bindings,
 			native_embedded_bindings, native_installed_bindings, native_package, native_catalogue,
 			legacy(native_imports), native_opaque_types, native_import_calls, native_inspect_imports, native_stats,
-			native_machine_report, native_standalone, native_check, native_depfile, native=True
+			native_machine_report, native=True
 		),
+		# Standalone reads the compiler tree. The verifier writes only in its private tool tree.
+		*groups(native_standalone, native_check, native=True, context=True, parallel=True),
+		*groups(native_depfile, native=True),
 		*groups(bootstrap_embed),
 		*groups(
 			native_slice_inventory, native_embed, native_assets, legacy(native_named_bytes), native_byte_lengths,
@@ -8183,8 +8202,11 @@ def registered():
 		),
 		*groups(binding_inventory),
 		*groups(native_header_inventory, native=True),
-		*groups(native_development),
-		*groups(native_fixpoint, native_reproduction, native=True),
+		# Development builds a private source copy. Both comparisons read the
+		# prepared generations and own distinct published evidence directories.
+		*groups(native_development, context=True, parallel=True),
+		*groups(native_fixpoint, native=True, context=True, parallel=True),
+		*groups(native_reproduction, native=True, parallel=True),
 	)
 
 
@@ -8202,32 +8224,11 @@ def main():
 				print(name, *(spec.targets if show_targets else ()), sep="\t")
 		return
 	selected = tuple(resolve(selected))
+	count = workers(config)
 	prepare(config, selected)
 	build.mkdir(exist_ok=True)
-	run = Run(config)
-	failed = False
-	for spec in selected:
-		name = spec.name
-		if spec.requested and (not spec.manifest or spec.manifest.hybrid):
-			# Both legacy owners and hybrid validators require all their cases.
-			print(f"Running whole group {name} for {', '.join(spec.requested)}")
-		try:
-			# Existing groups keep their invocation until migrated to job operations.
-			folder = spec.manifest.folder if spec.manifest else "tests"
-			with run_group(run.group(name, folder, hierarchical=bool(spec.manifest))) as job:
-				execute(job, spec)
-		except Failure as exc:
-			# Report in group order and preserve subsequent independent results.
-			print(exc, file=sys.stderr)
-			failed = True
-			continue
-		if config.env.get("KEEP") == "1":
-			# Report the unique directory without changing the PASS line.
-			print(f"artifacts: {job.group.work}")
-		print(f"PASS {name}")
-	run.finish()
-	if failed:
-		# The coordinator owns the final status after all independent work.
+	if not run_selected(config, selected, count):
+		# Report every independent result before failing the invocation.
 		sys.exit(1)
 
 

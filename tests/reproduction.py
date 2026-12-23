@@ -32,12 +32,12 @@ def native_reproduction():
 	compare_generations(Path("build/reproduction"), native=False)
 
 
-def native_fixpoint(out=Path("build/fixpoint")):
+def native_fixpoint(out=Path("build/fixpoint"), *, emit=print):
 	"""Verify the shipping generations, keeping evidence in the caller's directory."""
-	return compare_generations(out, native=True)
+	return compare_generations(out, native=True, emit=emit)
 
 
-def compare_generations(out, *, native):
+def compare_generations(out, *, native, emit=print):
 	"""Use the same shipping pair for external assembly and native fixpoint checks."""
 	label = "native_fixpoint" if native else "native_reproduction"
 	out.mkdir(parents=True, exist_ok=True)
@@ -148,7 +148,7 @@ def compare_generations(out, *, native):
 			if digest(path) != fingerprints[name]:
 				sys.exit(f"{label}: {path} changed during verification")
 		(out / "record.json").write_text(json.dumps(record, indent=2) + "\n")
-		print(f"{label}: {root}, {record['ir_bytes']} bytes, SHA-256 {record['a_sha256']}")
+		emit(f"{label}: {root}, {record['ir_bytes']} bytes, SHA-256 {record['a_sha256']}")
 		return record
 
 	# Retain the identity of the independently assembled compiler alongside its IR.
