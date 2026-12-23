@@ -58,7 +58,11 @@ class Job:
 		record.mkdir()
 		infile = record / "stdin"
 		infile.write_bytes(stdin)
-		command = shlex.join(["env", *tool_settings(child_env), *args])
+		settings = list(tool_settings(child_env))
+		if env is not None and "PATH" in env:
+			# Preserve child lookups for this invocation without logging inherited PATH.
+			settings.append(f"PATH={env['PATH']}")
+		command = shlex.join(["env", *settings, *args])
 		self.commands.append(f"# {label} (timeout {timeout}s)\n"
 			f"(cd {shlex.quote(str(cwd))} && {command} < {shlex.quote(str(infile))})")
 		out, err = record / "stdout", record / "stderr"
