@@ -53,7 +53,9 @@ def fcntl_omissions(host):
 # C11 promotes the narrow limits to int. Preserve distinct LP64 types at equal widths.
 INTEGER_CONSTANTS = {
 	"arpa/inet.h": {("int", 32): ["INET_ADDRSTRLEN", "INET6_ADDRSTRLEN"]},
-	"sys/socket.h": {("int", 32): ["AF_INET", "AF_INET6"]},
+	"sys/socket.h": {("int", 32): """AF_INET AF_INET6 AF_UNIX AF_UNSPEC SOCK_STREAM SOCK_DGRAM
+		SHUT_RD SHUT_WR SHUT_RDWR MSG_PEEK SOL_SOCKET SO_TYPE SO_ERROR SO_REUSEADDR""".split()},
+	"netinet/in.h": {("int", 32): ["IPPROTO_TCP", "IPPROTO_UDP"]},
 	"signal.h": {("int", 32): """SIGHUP SIGINT SIGQUIT SIGILL SIGTRAP SIGABRT SIGFPE SIGKILL SIGSEGV
 		SIGPIPE SIGALRM SIGTERM SIGTTIN SIGTTOU SIGBUS SIGSTOP SIGTSTP SIGCONT SIGCHLD SIGUSR1 SIGUSR2""".split()},
 	"locale.h": {("int", 32): "LC_ALL LC_COLLATE LC_CTYPE LC_MONETARY LC_NUMERIC LC_TIME".split()},
@@ -135,6 +137,8 @@ WAIT_MACROS = "WIFEXITED WEXITSTATUS WIFSIGNALED WTERMSIG WIFSTOPPED WSTOPSIG WI
 # Protect the shipped subset independently of the files under review. Other
 # reviewed names can be added without changing the runner or its tests.
 REQUIRED = {
+	"sys/socket.h": """socket socketpair bind listen accept connect shutdown sockatmark getsockname
+		getpeername getsockopt setsockopt send recv sendto recvfrom""".split(),
 	"arpa/inet.h": ["inet_pton", "inet_ntop"],
 	"wchar.h": WIDE_STRINGS + WIDE_NUMBERS + WIDE_CONVERSIONS,
 	"locale.h": ["setlocale", "localeconv"],
@@ -162,6 +166,7 @@ REQUIRED = {
 }
 # ISO C11 7.24 excludes optional Annex K. Streams cover a sample of 7.21.
 PILOTS = {
+	"sys/socket.h": REQUIRED["sys/socket.h"] + ["sendmsg", "recvmsg"],
 	"arpa/inet.h": REQUIRED["arpa/inet.h"] + LEGACY_INET,
 	"wchar.h": REQUIRED["wchar.h"] + WIDE_DEFERRED,
 	"locale.h": REQUIRED["locale.h"],
@@ -202,7 +207,7 @@ def probe_header(header):
 #endif
 #endif
 """
-	if header in ("time.h", "fcntl.h", "spawn.h", "sys/wait.h", "unistd.h"):
+	if header in ("time.h", "sys/socket.h", "fcntl.h", "spawn.h", "sys/wait.h", "unistd.h"):
 		# Keep Darwin's full SDK profile including F_GETPATH.
 		prefix = "#ifdef __linux__\n#define _POSIX_C_SOURCE 200809L\n#endif\n"
 	if header in ("time.h", "signal.h"):
@@ -214,6 +219,12 @@ def probe_header(header):
 def address_probe(header, names=None):
 	"""Take each public address so macros cannot substitute a call or hide a redirect."""
 	source = probe_header(header)
+	if header == "sys/socket.h":
+		# Result lengths and descriptor slots pass through opaque pointers.
+		source += """_Static_assert(sizeof(int) == 4 && sizeof(socklen_t) == 4 && (socklen_t)-1 > 0, "socket lengths");
+_Static_assert(sizeof(size_t) == 8 && sizeof(ssize_t) == 8 && (ssize_t)-1 < 0, "transfer counts");
+_Static_assert(_Generic(&socketpair, int (*)(int, int, int, int *): 1, default: 0), "descriptor pair");
+"""
 	if header == "arpa/inet.h":
 		# Verify family-specific storage and C pointer types before LLVM erases them.
 		source += """#include <stddef.h>

@@ -789,6 +789,7 @@ def audit(clang, path, *, suggest=False, header="string.h", sample=None):
 	inventory = runpy.run_path(str(ROOT / "tools/bindings.py"))["inventory"]
 	scope = sample[0] if sample is not None else {"ctype.h": "ISO C11 7.4 functions", "wctype.h": "ISO C11 7.30 functions",
 		"wchar.h": "ISO C11 7.29 wide functions",
+		"sys/socket.h": "POSIX socket interfaces",
 		"arpa/inet.h": "POSIX numeric address conversion",
 		"locale.h": "ISO C11 7.11 locale functions",
 		"inttypes.h": "ISO C11 7.8.2 narrow integer conversions", "math.h": "ISO C11 7.12 scalar sample",

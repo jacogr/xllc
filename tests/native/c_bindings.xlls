@@ -2,7 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <arpa/inet.h> { @inet_pton, @inet_ntop, &INET_ADDRSTRLEN, &INET6_ADDRSTRLEN }
-&import <sys/socket.h> { &AF_INET, &AF_INET6 }
+&import <sys/socket.h> { &AF_INET, &AF_INET6, &AF_UNIX, &SOCK_STREAM, &SOL_SOCKET, &SO_TYPE, @socketpair, @getsockopt }
 &import <sys/stat.h> { @futimens, @utimensat }
 &import <dirent.h> { @opendir, @dirfd, @readdir, @closedir, &DirentNameOffset }
 &import <locale.h> { @setlocale, @localeconv, &LC_ALL }
@@ -49,6 +49,24 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	; IPv6 loopback has only its final bit set.
 	%ipv6 = @loopback(&AF_INET6, &"::1", &"\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\01", 16, &INET6_ADDRSTRLEN, 4)
 	&if icmp ne i32 %ipv6, 0 { &ret %ipv6 }
+	; Create two local descriptors without an external endpoint.
+	~pair: [2 x i32]
+	&if icmp ne i32 &(@socketpair(&AF_UNIX, &SOCK_STREAM, 0, &addr(~pair))), 0 { &ret 94 }
+	~kind: i32
+	~capacity: i32 = 4
+	%option = @getsockopt(~pair[0], &SOL_SOCKET, &SO_TYPE, &addr(~kind), &addr(~capacity))
+	%left = @close(~pair[0])
+	%right = @close(~pair[1])
+	; Check all results after releasing both descriptors.
+	&if icmp ne i32 %left, 0 { &ret 95 }
+	; The second descriptor must also be closed.
+	&if icmp ne i32 %right, 0 { &ret 96 }
+	; Only a successful query with the full width supplies an integer.
+	&if icmp ne i32 %option, 0 { &ret 97 }
+	; Check the returned byte count before reading the option.
+	&if icmp ne i32 ~capacity, 4 { &ret 98 }
+	; Verify the option against the requested socket type.
+	&if icmp ne i32 ~kind, &SOCK_STREAM { &ret 99 }
 	; Select the portable C locale before classification and conversion.
 	%locale = @setlocale(&LC_ALL, &"C")
 	; Check the borrowed name before another call can overwrite it.

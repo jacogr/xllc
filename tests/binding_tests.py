@@ -592,6 +592,28 @@ def check_binding_abi(abi, clang, reviewed, expanded):
 				sys.exit(f"native_c_bindings: {key} {name} expected {target} {expected.get(target)}, got {physical} {actual.get(physical)}")
 
 
+def check_socket_layouts(abi, driver, env, clang, work, host):
+	"""Measure each address field, including the host-specific family prefix."""
+	darwin = host == "darwin"
+	for record, tag, prefix in (("SockaddrIn", "sockaddr_in", "sin"), ("SockaddrIn6", "sockaddr_in6", "sin6")):
+		fields = {}
+		if darwin:
+			# The macOS length field occupies the first byte.
+			fields[prefix + "_len"] = ("unsigned char", "i8")
+		fields[prefix + "_family"] = ("sa_family_t", "i8" if darwin else "i16")
+		fields[prefix + "_port"] = ("in_port_t", "i16")
+		if prefix == "sin":
+			# The address bytes start at offset zero within the native in_addr.
+			fields["sin_addr"] = ("struct in_addr", "i32")
+			fields["sin_zero"] = ("char *" if darwin else "unsigned char *", "[8 x i8]")
+		else:
+			# The IPv6 array preserves the native alignment and network byte order.
+			fields["sin6_flowinfo"] = ("uint32_t", "i32")
+			fields["sin6_addr"] = ("struct in6_addr", "[4 x i32]")
+			fields["sin6_scope_id"] = ("uint32_t", "i32")
+		check_record_layout(abi, driver, env, clang, work, "netinet/in.h", record, tag, fields)
+
+
 def check_wide_annotations(abi, functions):
 	"""Check permissions, element widths and borrowed aliases erased by LLVM."""
 	wide = "ptr(&const i32)"
@@ -715,6 +737,17 @@ def check_binding_annotations(abi, functions):
 		# Preserve the raw timing buffer and the typed calendar arguments.
 		if functions[name]["parameters"][slot]["type"]["spelling"] != spelling:
 			sys.exit(f"native_c_bindings: changed time argument for {name} slot {slot}")
+	# Addresses and option payloads vary by family or option. Length slots are socklen_t.
+	for name, slots in {"socketpair": {3: "ptr([2 x i32])"}, "bind": {1: "ptr(&const)"}, "connect": {1: "ptr(&const)"},
+			"accept": {1: "ptr", 2: "ptr(i32)"}, "getsockname": {1: "ptr", 2: "ptr(i32)"},
+			"getpeername": {1: "ptr", 2: "ptr(i32)"}, "getsockopt": {3: "ptr", 4: "ptr(i32)"},
+			"setsockopt": {3: "ptr(&const)"}, "send": {1: "ptr(&const)"}, "recv": {1: "ptr"},
+			"sendto": {1: "ptr(&const)", 4: "ptr(&const)"}, "recvfrom": {1: "ptr", 4: "ptr", 5: "ptr(i32)"}}.items():
+		for slot, spelling in slots.items():
+			arg = functions[name]["parameters"][slot]
+			if arg["mode"] != "ordinary" or arg["type"]["spelling"] != spelling:
+				# LLVM erases output widths and input protection.
+				sys.exit(f"native_c_bindings: changed socket pointer for {name} slot {slot}")
 	for name, slot, spelling in (("inet_pton", 2, "ptr(&const i8)"), ("inet_pton", 3, "ptr"),
 			("inet_ntop", 0, "ptr(&const i8)"), ("inet_ntop", 2, "ptr(&const)"), ("inet_ntop", 3, "ptr(i8)")):
 		# Preserve the text and binary access contracts across opaque LLVM pointers.
@@ -891,6 +924,10 @@ def native_c_bindings():
 			if missing:
 				sys.exit(f"native_c_bindings: {host} missing {key} {sorted(missing)}")
 		omissions.update(("arpa/inet.h", name) for name in abi["BYTE_ORDER"])
+		for name in ("sendmsg", "recvmsg"):
+			# Require an explicit deferral until the message records are available.
+			if ("sys/socket.h", name) not in skips:
+				sys.exit(f"native_c_bindings: {host} missing {name} deferral")
 		for name in abi["LEGACY_INET"]:
 			# Preserve the two legacy deferrals independently of the shipped declarations.
 			if ("arpa/inet.h", name) not in skips:
@@ -943,6 +980,7 @@ def native_c_bindings():
 				sys.exit(f"native_c_bindings: wrong host declarations {actual.items() ^ origins.items()}")
 			expanded = subprocess.check_output([driver, "expand", all_headers], env=env, timeout=30).decode()
 			check_integer_constants(abi, clang, constants, expanded)
+			check_socket_layouts(abi, driver, env, clang, work, host)
 			check_record_layout(abi, driver, env, clang, work, "time.h", "Timespec", "timespec",
 				{"tv_sec": ("long", "i64"), "tv_nsec": ("long", "i64")})
 			# Darwin declares a mutable zone pointer. Both bindings protect the borrowed name.

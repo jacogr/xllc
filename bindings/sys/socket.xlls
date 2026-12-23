@@ -9,3 +9,66 @@
 &cfg(os = "linux") {
 	&const AF_INET6 = 10
 }
+
+; Local endpoints and protocol-independent family selection.
+&const AF_UNIX = 1
+&const AF_UNSPEC = 0
+&const SOCK_STREAM = 1
+&const SOCK_DGRAM = 2
+&const SHUT_RD = 0
+&const SHUT_WR = 1
+&const SHUT_RDWR = 2
+&const MSG_PEEK = 2
+
+; Socket option levels and names are host values.
+&cfg(os = "darwin") {
+	&const SOL_SOCKET = 65535
+	&const SO_TYPE = 4104
+	&const SO_ERROR = 4103
+	&const SO_REUSEADDR = 4
+}
+&cfg(os = "linux") {
+	&const SOL_SOCKET = 1
+	&const SO_TYPE = 3
+	&const SO_ERROR = 4
+	&const SO_REUSEADDR = 2
+}
+
+; Close every descriptor returned by socket or accept with close from <unistd.h>.
+declare i32 @socket(i32, i32, i32)
+; Success transfers two connected descriptors to the caller.
+declare i32 @socketpair(i32, i32, i32, ptr([2 x i32]))
+; Supply the complete local address and its byte length.
+declare i32 @bind(i32, ptr(&const), i32)
+; Set the pending connection backlog.
+declare i32 @listen(i32, i32)
+; Accept a new descriptor. Omit the peer address with two null pointers.
+declare i32 @accept(i32, ptr, ptr(i32))
+; Supply the complete peer address and its byte length.
+declare i32 @connect(i32, ptr(&const), i32)
+; Disable one or both directions without releasing the descriptor.
+declare i32 @shutdown(i32, i32)
+; Check whether the read position is at the out-of-band mark.
+declare i32 @sockatmark(i32)
+
+; Initialize each length slot with the available bytes before requesting output.
+; Retrieve the local address and its actual length.
+declare i32 @getsockname(i32, ptr, ptr(i32))
+; Retrieve the connected peer address and its actual length.
+declare i32 @getpeername(i32, ptr, ptr(i32))
+; Retrieve an option into caller storage and update the length slot.
+declare i32 @getsockopt(i32, i32, i32, ptr, ptr(i32))
+; Supply an option value and its byte length.
+declare i32 @setsockopt(i32, i32, i32, ptr(&const), i32)
+
+; Send up to the supplied byte count. Check for partial writes.
+declare i64 @send(i32, ptr(&const), i64, i32)
+; Receive bytes into caller storage.
+declare i64 @recv(i32, ptr, i64, i32)
+; Send a message to the supplied destination address.
+declare i64 @sendto(i32, ptr(&const), i64, i32, ptr(&const), i32)
+; Receive a message and optionally fill the sender address and its length.
+declare i64 @recvfrom(i32, ptr, i64, i32, ptr, ptr(i32))
+
+; @skip sendmsg — scatter/gather input and control data require a verified msghdr layout.
+; @skip recvmsg — ancillary output requires verified msghdr and cmsghdr layouts.
