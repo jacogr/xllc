@@ -59,7 +59,19 @@ jobs:
           uname -sm
           "$LLVM_BIN/llvm-as" --version
           "$LLVM_BIN/clang" --version
-      - run: make test JOBS=${{ matrix.workers }}
+      - id: tests
+        run: make test JOBS=${{ matrix.workers }}
+      - name: Archive failed test groups
+        if: failure() && steps.tests.outcome == 'failure'
+        run: sh tools/test-failures.sh
+      - name: Upload failed test groups
+        if: failure() && steps.tests.outcome == 'failure'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: test-failures-${{ matrix.platform }}
+          path: build/test-failures.tar
+          if-no-files-found: ignore
+          retention-days: 3
       - name: Compare two native string.h audits
         run: |
           python3 tools/bindings-audit.py --clang "$LLVM_BIN/clang" > build/string-first.json
@@ -112,7 +124,19 @@ jobs:
         run: |
           "$LLVM_BIN/llvm-as" --version
           "$LLVM_BIN/clang" --version
-      - run: make test JOBS=4
+      - id: tests
+        run: make test JOBS=4
+      - name: Archive failed test groups
+        if: failure() && steps.tests.outcome == 'failure'
+        run: sh tools/test-failures.sh
+      - name: Upload failed test groups
+        if: failure() && steps.tests.outcome == 'failure'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: test-failures-linux-x86_64-llvm23
+          path: build/test-failures.tar
+          if-no-files-found: ignore
+          retention-days: 3
 
   packages:
     name: Verify native package set
