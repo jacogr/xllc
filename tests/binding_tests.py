@@ -472,14 +472,16 @@ def check_integer_constants(abi, clang, constants, expanded):
 def check_record_layout(abi, driver, env, clang, work, header, record, tag, fields):
 	"""Compare imported storage and field addresses with the native record definition."""
 	source = [f"&import <{header}> {{ %{record} }}"]
-	checks = {"size": (f"&sizeof(%{record})", f"sizeof(struct {tag})"),
-		"alignment": (f"&alignof(%{record})", f"_Alignof(struct {tag})")}
+	# Opaque spawn typedefs have no public members or portable struct tag.
+	native = tag if fields is None else f"struct {tag}"
+	checks = {"size": (f"&sizeof(%{record})", f"sizeof({native})"),
+		"alignment": (f"&alignof(%{record})", f"_Alignof({native})")}
 	if header == "time.h" and record == "Timespec":
 		# File timestamps borrow two consecutive records from the caller.
 		checks["pair_size"] = ("&sizeof([2 x %Timespec])", "sizeof(struct timespec[2])")
 		checks["pair_alignment"] = ("&alignof([2 x %Timespec])", "_Alignof(struct timespec[2])")
 	probe = [abi["probe_header"](header), "#include <stddef.h>"]
-	for field, (ctype, _) in fields.items():
+	for field, (ctype, _) in (fields or {}).items():
 		# Measure the address selected by the field name rather than assuming declaration order.
 		source.append(f"""define i64 @offset_{field}(ptr(%{record}) %p) {{
 	%base = ptrtoint ptr %p to i64
@@ -496,14 +498,15 @@ def check_record_layout(abi, driver, env, clang, work, header, record, tag, fiel
 			source.append(f"define i64 @{name}(ptr(%{record}) %p) {{ &ret {expression} }}")
 	path = work / f"{tag}.xlls"
 	path.write_text("\n".join(source) + "\n")
-	# Layout alone cannot distinguish an integer from a floating field of equal width.
-	doc = json.loads(subprocess.check_output([driver, "inspect", path, "--symbol", "%" + record, "--json"],
-		env=env, timeout=30))
-	# Nested records carry a type name in place of a scalar spelling.
-	actual = {field["name"]: field["type"].get("spelling", field["type"].get("name"))
-		for field in doc["symbol"]["fields"]}
-	if actual != {name: spelling for name, (_, spelling) in fields.items()}:
-		sys.exit(f"native_c_bindings: unexpected {record} fields {actual}")
+	if fields is not None:
+		# Layout alone cannot distinguish an integer from a floating field of equal width.
+		doc = json.loads(subprocess.check_output([driver, "inspect", path, "--symbol", "%" + record, "--json"],
+			env=env, timeout=30))
+		# Nested records carry a type name in place of a scalar spelling.
+		actual = {field["name"]: field["type"].get("spelling", field["type"].get("name"))
+			for field in doc["symbol"]["fields"]}
+		if actual != {name: spelling for name, (_, spelling) in fields.items()}:
+			sys.exit(f"native_c_bindings: unexpected {record} fields {actual}")
 	bitcode = path.with_suffix(".bc")
 	subprocess.run([driver, "build", path, "-o", bitcode], env=env, check=True, timeout=30)
 	# Fold the target's layout expressions into integer returns for C static assertions.
@@ -679,6 +682,19 @@ def check_binding_annotations(abi, functions):
 			item = functions[name + suffix]
 			if item["return"]["spelling"] != result or [p["type"]["spelling"] for p in item["parameters"]] != inputs:
 				sys.exit(f"native_c_bindings: changed calendar storage for {name}{suffix}")
+	# LLVM erases the writable PID, borrowed vectors and the two distinct storage identities.
+	for name in abi["REQUIRED"]["spawn.h"]:
+		if name in ("posix_spawn", "posix_spawnp"):
+			# The launch calls borrow both initialized objects and the pointer arrays.
+			pointers = ("ptr(i32)", "ptr(&const i8)", "ptr(&const %SpawnFileActions)",
+				"ptr(&const %SpawnAttr)", "ptr(&const ptr)", "ptr(&const ptr)")
+		else:
+			# Initialization, destruction and action edits require writable storage.
+			pointers = ("ptr(%SpawnAttr)" if name.startswith("posix_spawnattr_") else "ptr(%SpawnFileActions)",)
+		for slot, spelling in enumerate(pointers):
+			arg = functions[name]["parameters"][slot]
+			if arg["mode"] != "ordinary" or arg["type"]["spelling"] != spelling:
+				sys.exit(f"native_c_bindings: changed spawn argument for {name} slot {slot}")
 	# The callback parameter and previous disposition share one exact callable type.
 	handler = functions["signal"]
 	arg = handler["parameters"][1]
@@ -781,6 +797,8 @@ def native_c_bindings():
 		reviewed = {key: {} for key in abi["PILOTS"]}
 		omissions = {("errno.h", "errno"), ("limits.h", "CHAR_MIN"), ("limits.h", "CHAR_MAX")} | {("sys/wait.h", name)
 			for name in [*abi["WAIT_MACROS"], "waitid"]}
+		# Require reasons for deferred spawn configuration.
+		omissions.update(("spawn.h", name) for name in abi["SPAWN_DEFERRED"])
 		# Omit pointer sentinels and the separate signal action record.
 		omissions.update(("signal.h", name) for name in [*abi["SIGNAL_SENTINELS"], "sigaction"])
 		# The fixed-format string conversions lack an explicit output capacity.
@@ -797,6 +815,9 @@ def native_c_bindings():
 		omissions.update(("stdio.h", name) for name in
 			("sprintf", "vprintf", "vfprintf", "vsnprintf", "vsprintf", "vscanf", "vfscanf", "vsscanf"))
 		if host == "linux":
+			# Only glibc declares the priority scheduling operations.
+			omissions.update(("spawn.h", "posix_spawnattr_" + op + field)
+				for op in ("get", "set") for field in ("schedparam", "schedpolicy"))
 			# Linux uses procfs in place of the Darwin executable path query.
 			omissions.add(("mach-o/dyld.h", "_NSGetExecutablePath"))
 		omissions.update(("fcntl.h", name) for name in abi["fcntl_omissions"](host))
@@ -924,6 +945,9 @@ def native_c_bindings():
 				{"tv_sec": ("long", "i64"), "tv_usec": usec})
 			check_record_layout(abi, driver, env, clang, work, "sys/time.h", "Itimerval", "itimerval",
 				dict.fromkeys(("it_interval", "it_value"), ("struct timeval", "%Timeval")))
+			# Verify opaque storage without depending on libc's private members.
+			for record, typedef in (("SpawnAttr", "posix_spawnattr_t"), ("SpawnFileActions", "posix_spawn_file_actions_t")):
+				check_record_layout(abi, driver, env, clang, work, "spawn.h", record, typedef, None)
 			check_binding_abi(abi, clang, reviewed, expanded)
 			functions = {item["name"][1:]: item for item in doc["declarations"] if item["kind"] == "function"}
 			for public, physical in reviewed["stdio.h"].items():

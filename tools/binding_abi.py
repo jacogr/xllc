@@ -115,6 +115,11 @@ WIDE_DEFERRED = """wcstold wcsftime fwide fwprintf fwscanf swprintf swscanf vfwp
 STAT_DEFERRED = """stat lstat fstat fstatat chmod fchmod fchmodat mkdir mkdirat
 	mkfifo mkfifoat mknod mknodat umask""".split()
 
+# Defer narrow fixed arguments and configuration requiring flags or additional records.
+SPAWN_DEFERRED = ["posix_spawn_file_actions_addopen"] + [
+	"posix_spawnattr_" + op + field for op in ("get", "set")
+	for field in ("flags", "sigmask", "sigdefault", "pgroup")]
+
 # Disposition sentinels have pointer values and cannot be called as handlers.
 SIGNAL_SENTINELS = ["SIG_DFL", "SIG_IGN", "SIG_ERR"]
 
@@ -132,6 +137,9 @@ REQUIRED = {
 		gmtime localtime gmtime_r localtime_r mktime strftime""".split(),
 	"dirent.h": "opendir fdopendir dirfd readdir rewinddir telldir seekdir closedir".split(),
 	"fcntl.h": ["open", "fcntl"],
+	"spawn.h": """posix_spawn posix_spawnp posix_spawnattr_init posix_spawnattr_destroy
+		posix_spawn_file_actions_init posix_spawn_file_actions_destroy
+		posix_spawn_file_actions_addclose posix_spawn_file_actions_adddup2""".split(),
 	"signal.h": ["raise", "kill", "signal"],
 	"sys/wait.h": ["wait", "waitpid"],
 	"unistd.h": "read write dup dup2 close fsync lseek fork execvp getpid getppid".split(),
@@ -154,6 +162,7 @@ PILOTS = {
 	"sys/time.h": REQUIRED["sys/time.h"],
 	"time.h": REQUIRED["time.h"],
 	"fcntl.h": REQUIRED["fcntl.h"],
+	"spawn.h": REQUIRED["spawn.h"],
 	"signal.h": REQUIRED["signal.h"],
 	"sys/wait.h": REQUIRED["sys/wait.h"],
 	"unistd.h": REQUIRED["unistd.h"],
@@ -185,7 +194,7 @@ def probe_header(header):
 #endif
 #endif
 """
-	if header in ("time.h", "fcntl.h", "sys/wait.h", "unistd.h"):
+	if header in ("time.h", "fcntl.h", "spawn.h", "sys/wait.h", "unistd.h"):
 		# Keep Darwin's full SDK profile including F_GETPATH.
 		prefix = "#ifdef __linux__\n#define _POSIX_C_SOURCE 200809L\n#endif\n"
 	if header in ("time.h", "signal.h"):
@@ -225,7 +234,7 @@ _Static_assert(sizeof(struct timespec[2]) == 32 && _Alignof(struct timespec[2]) 
 		source += """typedef void (*handler_t)(int);
 _Static_assert(_Generic(&signal, handler_t (*)(int, handler_t): 1, default: 0), "signal callback");
 """
-	if header in ("sys/wait.h", "unistd.h", "signal.h"):
+	if header in ("sys/wait.h", "unistd.h", "signal.h", "spawn.h"):
 		# Negative process selectors and errors require a signed pid_t.
 		source += '_Static_assert(_Generic((pid_t)0, int: 1, default: 0) && sizeof(pid_t) == 4, "pid_t");\n'
 	if header == "dirent.h":

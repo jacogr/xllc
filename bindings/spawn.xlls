@@ -1,0 +1,55 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; libc owns the contents. Initialize in place and destroy once without copying.
+&cfg(os = "darwin") {
+	; Both Darwin typedefs hold a single opaque pointer.
+	%SpawnAttr = &type { storage: ptr }
+	%SpawnFileActions = &type { storage: ptr }
+}
+&cfg(os = "linux") {
+	; Reserve aligned storage for the two glibc records on arm64 and x86-64.
+	%SpawnAttr = &type { storage: [42 x i64] }
+	%SpawnFileActions = &type { storage: [10 x i64] }
+}
+
+; Launch a path with optional actions and attributes and two null-terminated vectors.
+declare i32 @posix_spawn(ptr(i32), ptr(&const i8), ptr(&const %SpawnFileActions), ptr(&const %SpawnAttr), ptr(&const ptr), ptr(&const ptr))
+
+; Search PATH when the executable name contains no slash.
+declare i32 @posix_spawnp(ptr(i32), ptr(&const i8), ptr(&const %SpawnFileActions), ptr(&const %SpawnAttr), ptr(&const ptr), ptr(&const ptr))
+
+; Initialize default attributes in caller-provided storage.
+declare i32 @posix_spawnattr_init(ptr(%SpawnAttr))
+
+; Release initialized attributes.
+declare i32 @posix_spawnattr_destroy(ptr(%SpawnAttr))
+
+; Initialize an empty sequence of descriptor operations.
+declare i32 @posix_spawn_file_actions_init(ptr(%SpawnFileActions))
+
+; Release an initialized sequence and its internal allocations.
+declare i32 @posix_spawn_file_actions_destroy(ptr(%SpawnFileActions))
+
+; Append a close in the child.
+declare i32 @posix_spawn_file_actions_addclose(ptr(%SpawnFileActions), i32)
+
+; Append a descriptor duplication in the child.
+declare i32 @posix_spawn_file_actions_adddup2(ptr(%SpawnFileActions), i32, i32)
+
+; @skip posix_spawn_file_actions_addopen — fixed mode_t needs Darwin narrow argument lowering
+; @skip posix_spawnattr_setflags — short requires target-specific argument extension
+; @skip posix_spawnattr_getflags — defer flag access until setters and flag constants are available
+; @skip posix_spawnattr_getsigmask — needs verified sigset_t storage
+; @skip posix_spawnattr_setsigmask — needs verified sigset_t storage
+; @skip posix_spawnattr_getsigdefault — needs verified sigset_t storage
+; @skip posix_spawnattr_setsigdefault — needs verified sigset_t storage
+; @skip posix_spawnattr_getpgroup — defer process groups until spawn flags are available
+; @skip posix_spawnattr_setpgroup — process group selection requires a spawn flag
+&cfg(os = "linux") {
+	; Darwin's SDK disables priority scheduling declarations.
+	; @skip posix_spawnattr_getschedparam — needs verified sched_param storage
+	; @skip posix_spawnattr_setschedparam — needs verified sched_param storage
+	; @skip posix_spawnattr_getschedpolicy — defer scheduling until spawn flags are available
+	; @skip posix_spawnattr_setschedpolicy — scheduling policy selection requires a spawn flag
+}

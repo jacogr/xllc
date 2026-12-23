@@ -426,6 +426,29 @@ defers sigaction pending verification of its record and signal mask.
 The process fixture distinguishes a handler exiting with the signal
 number from a child terminated by an unhandled signal.
 
+### Spawn storage and launch
+
+The spawn.h probe checks the launch, initialization, destruction and
+descriptor action symbols and lowered signatures. The layout test compares
+XLLC storage with C `sizeof` and `_Alignof` for each opaque typedef.
+The table gives size and alignment in bytes.
+
+| Target | posix_spawnattr_t | posix_spawn_file_actions_t |
+| --- | --- | --- |
+| Darwin arm64 | 8 / 8 | 8 / 8 |
+| glibc Linux arm64 | 336 / 8 | 80 / 8 |
+| glibc Linux x86-64 | 336 / 8 | 80 / 8 |
+
+Darwin stores opaque pointers. Both glibc targets use inline records.
+The process fixture passes initialized objects to posix_spawn, destroys
+both and waits for the child by ID. The final ECHILD check covers this
+launch too.
+
+The binding defers addopen and flag setters pending narrow argument
+support. Process group and scheduling changes need their enabling flags.
+Signal sets and scheduling parameters need separate layout checks.
+Darwin disables the scheduling declarations in its SDK.
+
 ## B11 locale selection
 
 The `locale.h` inventory covers both C11 functions. Run
