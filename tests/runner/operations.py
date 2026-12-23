@@ -142,16 +142,17 @@ class Operations:
 		options.setdefault("timeout", self.config.execute_timeout)
 		return self.run("execute", [self.config.tools["lli"], program, *args], **options)
 
-	def _machine(self, command: str, source: str | Path, flags: Sequence[str], status: int, **options) -> dict:
-		"""Validate the complete JSON document before returning structured fields."""
+	def machine(self, command: str, source: str | Path, flags: Sequence[str], status: int, **options) -> tuple:
+		"""Retain the original process and the validated single machine document."""
 		path = self._source(source)
 		args = [self.config.native, command, path, *flags, "--json"]
-		return report(self.run(command, args, inputs=[path], status=status, stderr=b"", **options), status)
+		result = self.run(command, args, inputs=[path], status=status, stderr=b"", **options)
+		return result, report(result, status)
 
 	def check(self, source: str | Path, *flags: str, status: int = 0, **options) -> dict:
 		"""Check with the native compiler and the configured assembler."""
-		return self._machine("check", source, flags, status, **options)
+		return self.machine("check", source, flags, status, **options)[1]
 
 	def inspect(self, source: str | Path, *flags: str, status: int = 0, **options) -> dict:
 		"""Inspect without requiring an assembly step."""
-		return self._machine("inspect", source, flags, status, **options)
+		return self.machine("inspect", source, flags, status, **options)[1]

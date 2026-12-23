@@ -154,6 +154,7 @@ class Document:
 			except Failure as exc:
 				# The first registration line can differ from the failing row.
 				raise Failure(f"{origin}: {assertion.pointer!r}: {exc}") from exc
+		return parsed
 
 
 def resolve_document(folder, name, props, io, path, sources):

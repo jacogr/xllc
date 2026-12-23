@@ -9,7 +9,8 @@ import re
 import subprocess
 import sys
 
-from runner_support import selected, unique
+from runner.legacy import case_diagnostics
+from runner_support import report, selected, unique
 
 
 def case_sources(group, folder):
@@ -34,27 +35,6 @@ def case_sources(group, folder):
 		sources[name] = source
 
 	return sources
-
-
-def case_diagnostics(group, folder, sources):
-	"""Require one expectation for each input that should be rejected."""
-	path = folder / "diagnostics.tsv"
-	expected = {}
-	for number, row in enumerate(path.read_text().splitlines(), 1):
-		if row.startswith("#"):
-			# The header records the column order and the location-only sentinel.
-			continue
-		match = re.fullmatch(r"([a-z][a-z0-9-]*)\t([a-z][a-z0-9_]*)\t([^\t]+)", row)
-		if not match or not match[3].strip() or match[1] in expected:
-			# Reject ambiguous expectations before invoking the compiler.
-			sys.exit(f"{group}: {path}:{number} malformed or duplicate row {row!r}")
-		name, code, selection = match.groups()
-		expected[name] = (code, selection)
-	if sources.keys() != expected.keys():
-		# Either direction can leave a case untested after a rename.
-		sys.exit(f"{group}: {folder} missing expectations {sorted(sources.keys() - expected.keys())}, "
-			f"missing inputs {sorted(expected.keys() - sources.keys())}")
-	return expected
 
 
 def cases(group, folder):
@@ -124,3 +104,29 @@ def check_rejections(group, driver, source, *, timeout=15):
 	for _ in rejections(group, driver, source, timeout=timeout):
 		# The iterator validates each diagnostic before yielding it.
 		pass
+
+
+def check_type_rejection(driver, source, case, body, code, site, *, position=None, origin=None):
+	"""Check the written type or operand and any earlier constraint that explains the failure."""
+	source.write_text(body)
+	result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+	error, = report(result, 1)["diagnostics"]
+	data = source.read_bytes()
+
+	def matches(location, spelling, point):
+		"""Disambiguate repeated spellings independently of the reported range."""
+		if point is None and data.count(spelling.encode()) > 1:
+			# New repeated uses need an explicit location in the owning test.
+			sys.exit(f"{source}: {case}: specify the occurrence of {spelling!r} in\n{body}")
+		start = location["range"][0]
+		actual = data.count(b"\n", 0, start) + 1, start - data.rfind(b"\n", 0, start)
+		return (selected(data, location) == spelling and actual == (location["line"], location["column"])
+			and (point is None or actual == point))
+
+	if error["code"] != code or not error.get("help") or not matches(error["location"], site, position):
+		# Guidance must identify the original operand even after substitution.
+		sys.exit(f"{source}: {case}: expected {code} at {site!r} {position} in\n{body}got {error}")
+	if origin and not matches(error["related"]["location"], *origin):
+		# A later declaration or conflicting argument must not replace the first origin.
+		sys.exit(f"{source}: {case}: expected earlier {origin} in\n{body}got {error}")
+	return error

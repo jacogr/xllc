@@ -9,6 +9,8 @@ from pathlib import Path
 import re
 from typing import Callable
 
+from .legacy import Table
+
 
 @dataclass(frozen=True)
 class Legacy:
@@ -152,10 +154,15 @@ def discover(root, registered):
 				raise ValueError(f"{relative}: unclaimed legacy table")
 			# Exceptional folders keep their identity under their procedural owner.
 			prefix = owner if owner == "native_" + name else f"{owner}/{name}"
-			for member in _members(folder / table, _rows(folder / table)):
-				selector = f"{prefix}/{member}"
+			path = folder / table
+			# Legacy formats reject blank rows and use their original line splitting.
+			rows = tuple((line, *row.split("\t")) for line, row in enumerate(path.read_text().splitlines(), 1)
+				if not row.startswith("#"))
+			names = tuple(f"{prefix}/{member}" for member in _members(path, rows))
+			for selector in names:
+				# Reserve each qualified name once before binding the execution adapter.
 				reserve(selector)
-				owned.setdefault(owner, []).append(selector)
+			owned.setdefault(owner, []).append(Table(path, rows, names))
 	if claims and root.exists():
 		# Reduced source-only development trees omit the entire fixtures directory.
 		raise ValueError(f"missing registered fixture tables: {sorted(claims)}")

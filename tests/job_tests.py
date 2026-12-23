@@ -134,3 +134,44 @@ def runner_jobs(job):
 	check.assertEqual((hybrid.kind, len(hybrid.profiles)), ("hybrid", 2))
 	python, = resolve(groups(runner_jobs, context=True))
 	check.assertEqual([task.kind for task in python.jobs], ["python"])
+
+	# Selecting one member must validate every mode and driver exactly once.
+	table.write_text("both\tsource\tother.xlls\nboth\texit\t42\nboth\texit-o2\t42\n"
+		"probe\tsource\tother.xlls\nprobe\tinspect\nprobe\texit\t0\n")
+	validator = folder / "validate.py"
+	validator.write_text('''def validate(ctx, results):
+	"""Require live shared products and the original parsed driver document."""
+	assert list(results) == ["both", "probe"]
+	plain = results["both"]["run"]
+	fast = results["both"]["run-o2"]
+	probe = results["probe"]["inspect"]
+	assert plain.process.returncode == fast.process.returncode == 42
+	assert plain.ir == fast.ir and b"@main" in plain.ir
+	assert plain.program.is_file() and fast.program.is_file()
+	assert plain.cwd != fast.cwd and plain.cwd.is_dir() and fast.cwd.is_dir()
+	assert probe.source == ctx.fixture / "other.xlls"
+	assert probe.document["success"] and probe.process.stdout and not probe.process.stderr
+	# Exclusive creation detects a second validator invocation.
+	(ctx.work / "validated").touch(exist_ok=False)
+''')
+	work = run(selected("sample/probe"))
+	check.assertTrue((work / "validated").exists())
+	check.assertEqual(stages(work).count("execute"), 2)
+	check.assertEqual(stages(work).count("expand"), 1)
+	check.assertEqual(stages(work).count("inspect"), 1)
+
+	# Failure must keep all evidence and a group replay, without retrying commands.
+	validator.write_text('''def validate(ctx, results):
+	"""Inject an error after every case succeeds."""
+	raise AssertionError("cross-case mismatch")
+''')
+	work = run(selected("sample/probe"), fails=True)
+	message = (work / "failure.txt").read_text()
+	check.assertIn("validate.py: cross-case mismatch", message)
+	check.assertIn("TEST=sample ", message)
+	check.assertTrue((work / "programs/0/optimized.bc").is_file())
+	check.assertTrue((work / "cases/probe/command-1/stdout").is_file())
+	check.assertEqual(stages(work).count("execute"), 2)
+	table.write_text("broken\tsource\tother.xlls\nbroken\texit\t1\n")
+	work = run(selected(), fails=True)
+	check.assertNotIn("cross-case mismatch", (work / "failure.txt").read_text())
