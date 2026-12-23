@@ -1,0 +1,14 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+refs	inspect	["--refs","@answer"]
+refs	range-all	/references	@calls	"@answer"
+refs	range	/target/target_range	lib/helper.xlls	"@answer"
+refs	range	/target/target_range	@definition	"@answer"
+refs	range	/declarations/0/return	"i32"
+conflict	source	conflict.xlls
+conflict	inspect
+conflict	exit	1
+conflict	json	/diagnostics/0/code	"conflicting_global_and_function"
+conflict	range	/diagnostics/0/location	conflict.xlls	"@answer"
+conflict	range	/diagnostics/0/related/location/range	lib/helper.xlls	"@answer"
