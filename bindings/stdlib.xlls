@@ -1,6 +1,8 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&binding c <stdlib.h>
+
 ; Convert a NUL-terminated string to a C double without returning an end pointer.
 declare double @atof(ptr(&const i8))
 

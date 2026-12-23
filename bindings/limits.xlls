@@ -1,6 +1,8 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&binding c <limits.h>
+
 ; @skip CHAR_MIN — plain char is unsigned on Linux arm64 and signed on Linux x86-64
 ; @skip CHAR_MAX — plain char is unsigned on Linux arm64 and signed on Linux x86-64
 &const CHAR_BIT = 8

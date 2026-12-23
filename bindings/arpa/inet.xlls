@@ -1,6 +1,8 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&binding c <arpa/inet.h>
+
 ; Parse a numeric address into 4 or 16 bytes in network order. Only 1 means success.
 declare i32 @inet_pton(i32, ptr(&const i8), ptr)
 

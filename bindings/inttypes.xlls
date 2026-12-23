@@ -1,6 +1,8 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&binding c <inttypes.h>
+
 ; Pass null or a writable slot disjoint from the input. The stored end
 ; pointer borrows the original bytes with read-only access.
 

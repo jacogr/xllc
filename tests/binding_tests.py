@@ -1065,11 +1065,12 @@ def native_c_bindings():
 			if (work / "embedded.bc").read_bytes() != (work / "all.bc").read_bytes():
 				# Every physical function must lower identically with either provider.
 				sys.exit("native_c_bindings: embedded and disk binding inventories differ")
-			invalid = work / "bad.name.xlls"
+			invalid = work / "invalid/bad.name.xlls"
+			invalid.parent.mkdir()
 			invalid.touch()
 			try:
 				# The inventory must reject sources the disk loader cannot address.
-				inventory(work)
+				inventory(invalid.parent)
 			except ValueError as error:
 				# A missing directory would not exercise the component grammar.
 				if "invalid binding path" not in str(error):
@@ -1461,9 +1462,17 @@ def binding_inventory():
 			# Direct regeneration must also preserve every unchanged file.
 			sys.exit("binding_inventory: unchanged inputs touched outputs")
 
+		def rename(old, new):
+			"""Keep case-only filename and directory changes in sync with their keys."""
+			target = (sources / old).rename(sources / new)
+			for path in ([target] if target.is_file() else target.rglob("*.xlls")):
+				# Update the physical spelling using the requested directory case.
+				key = path.relative_to(sources).with_suffix(".h").as_posix()
+				path.write_text(re.sub(r"^&binding c <.*>$", f"&binding c <{key}>", path.read_text(), flags=re.M))
+
 		for old, new in (("stdio.xlls", "Stdio.xlls"), ("sys", "Sys")):
 			# Case-insensitive lookups can hide missing or incorrectly cased directory entries.
-			(sources / old).rename(sources / new)
+			rename(old, new)
 			generate()
 			expected = {file.relative_to(root) for file in sources.rglob("*.xlls")}
 			actual = {file.relative_to(output) for file in (output / "bindings").rglob("*.xlls")}
@@ -1473,12 +1482,24 @@ def binding_inventory():
 			for _ in range(2):
 				# Queries must stay clean after just one generation.
 				subprocess.run([*tool, "--check"], cwd=root, env=env, check=True)
-			(sources / new).rename(sources / old)
+			rename(new, old)
 			generate()
 			generate("-q")
 
 		extra = sources / "sys/quoted.xlls"
-		payload = b'declare  void @"a;  \\22{;}"()\n@"multi  \n  line" = constant [2 x i8] c";}"\n'
+		marker = b"&binding c <sys/quoted.h>\n"
+		for directive, reason in (
+				(b"", b"missing &binding"),
+				(b"&binding c <other.h>", b"expected <sys/quoted.h>"),
+				(b"&binding c <stdio.h>", b"binding collision"),
+				(b"&binding c <STDIO.h>", b"binding collision")):
+			# Distinct paths exercise both kinds of collision even on case-insensitive hosts.
+			extra.write_bytes(directive + b"\ndeclare void @unused()\n")
+			rejected = subprocess.run(tool, cwd=root, env=env, capture_output=True, timeout=15)
+			if not rejected.returncode or reason not in rejected.stderr or b"sys/quoted.xlls" not in rejected.stderr:
+				# The diagnostic must identify the offending provider and reason.
+				sys.exit(f"binding_inventory: wrong rejection for {directive!r}: {rejected}")
+		payload = marker + b'declare  void @"a;  \\22{;}"()\n@"multi  \n  line" = constant [2 x i8] c";}"\n'
 		extra.write_bytes(b'\t; comment\r\n\n  ' + payload.replace(b'()\n', b'()  ; trailing\r\n\t') +
 			'; @skip EXAMPLE — example reason\n'.encode())
 		generate("-q", status=1)
@@ -1488,12 +1509,13 @@ def binding_inventory():
 			# Embedded punctuation and multiline margins belong to the quoted token.
 			sys.exit(f"binding_inventory: damaged literal or omission {asset.read_bytes()}")
 		stamp = table.stat().st_mtime_ns
-		extra.write_bytes(b"declare void @updated()")
+		extra.write_bytes(marker + b"declare void @updated()")
 		generate()
-		if asset.read_bytes() != b"declare void @updated()\n" or table.stat().st_mtime_ns != stamp:
+		if asset.read_bytes() != marker + b"declare void @updated()\n" or table.stat().st_mtime_ns != stamp:
 			# An edit to one payload does not change the globals.
 			sys.exit("binding_inventory: unstable table or stale payload")
 		moved = extra.rename(sources / "new.xlls")
+		moved.write_bytes(moved.read_bytes().replace(b"sys/quoted.h", b"new.h"))
 		generate()
 		if asset.exists() or '"new.h"' not in table.read_text() or '"sys/quoted.h"' in table.read_text():
 			# A rename must retire the old path and its table row together.

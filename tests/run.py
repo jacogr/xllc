@@ -7556,7 +7556,7 @@ def native_development():
 		parity()
 		# Membership changes must invalidate the build even at the previous timestamp.
 		added = root / "bindings/new.xlls"
-		added.write_text("declare void @added()\n")
+		added.write_text("&binding c <new.h>\ndeclare void @added()\n")
 		stamp = driver.stat().st_mtime_ns
 		os.utime(added, ns=(stamp, stamp))
 		query(1)

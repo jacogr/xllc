@@ -1,6 +1,8 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&binding c <string.h>
+
 ; Copy a non-overlapping byte range into already reserved storage.
 declare ptr @memcpy(ptr, ptr, i64)
 

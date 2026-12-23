@@ -376,6 +376,14 @@ Run `make test TEST=native_embedded_bindings` for cache, activation, source rang
 
 Run `make test TEST=native_c_bindings` with a matched LLVM toolchain. The test compares reviewed symbols and signatures with the host C headers, checks declaration locations and links all active functions. The [host probe](../tests/native/c_bindings.xlls) exercises character imports, memory operations, errno and variadic conversions before printing `42`.
 
+## Maintaining the header inventory
+
+Start every `.xlls` file under `bindings/` with one unconditional binding declaration after the license and any blank lines. For example, `bindings/sys/wait.xlls` declares `&binding c <sys/wait.h>` before any host guards. The [inventory generator](../tools/generate_bindings.py) sorts by declared key and keeps this line in the compacted source. The compiler consumes the line during source collection.
+
+Match the key to the relative path, including case, with `.h` replacing `.xlls`. Update both on rename. Bootstrap and disk imports use that path. Duplicate keys and keys differing only in ASCII case are rejected. External disk overrides can still supply unmarked files.
+
+Run `make test TEST=binding_inventory` to check both host selections and `make test TEST=native_header_inventory` to compare the generated sources with the embedded bytes. Check active omission reasons in `build/bindings.skips`.
+
 ## Testing disk catalogues
 
 For a disk override the [internal loader](../src/catalogue/catalogue.xlls) replaces the final `.h` with `.xlls` beneath the selected directory. For example, `<sys/wait.h>` loads `sys/wait.xlls`. Each slash-separated stem component must contain one or more ASCII letters, digits, underscores or hyphens. The [maintained header inventory](../tools/bindings.py) rejects case-insensitive collisions. Quoted paths resolve relative to the requesting source.
