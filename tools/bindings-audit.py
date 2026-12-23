@@ -749,6 +749,10 @@ def audit(clang, path, *, suggest=False, header="string.h", sample=None):
 	expected, actual = signatures(native, extended=extended), signatures(ir, extended=extended)
 	bound, skipped, missing = {}, {}, []
 	stale = {name: skips[name] for name in skips.keys() - visible - set(names)}
+	if header == "fcntl.h":
+		# The native integer probe accounts for intentional flag omissions separately.
+		for flag in ABI["fcntl_omissions"](sys.platform):
+			stale.pop(flag, None)
 	conflicts = {name: skips[name] for name in skips.keys() & public.keys()}
 	for name in names:
 		# A reviewed declaration and a skip are contradictory, never a verified match.
@@ -776,7 +780,7 @@ def audit(clang, path, *, suggest=False, header="string.h", sample=None):
 		"inttypes.h": "ISO C11 7.8.2 narrow integer conversions", "math.h": "ISO C11 7.12 scalar sample",
 		"stdio.h": "ISO C11 7.21 stream sample", "stdlib.h": "ISO C11 7.22 allocation, conversion and comparator samples",
 		"string.h": "ISO C11 7.24 functions", "strings.h": "Shared strings.h and legacy functions",
-		"unistd.h": "POSIX fixed descriptor operations"}[header]
+		"fcntl.h": "POSIX file opening and descriptor control", "unistd.h": "POSIX fixed descriptor operations"}[header]
 	report = dict(header=header, scope=scope, host=host, bound=bound,
 		unreviewed_headers=sorted(set(inventory(ROOT / "bindings")) - {header}),
 		skipped=skipped, missing=missing, stale_skips=stale, conflicts=conflicts,

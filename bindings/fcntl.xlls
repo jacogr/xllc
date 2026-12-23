@@ -1,16 +1,52 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+; Open a NUL-terminated path. O_CREAT requires a promoted mode argument.
+declare i32 @open(ptr(&const i8), i32, ...)
+
 ; Inspect descriptor flags, duplicate above stderr or set close-on-exec.
 declare i32 @fcntl(i32, i32, ...)
 
 &const F_DUPFD = 0
 &const F_GETFD = 1
 &const F_SETFD = 2
+&const F_GETFL = 3
+&const F_SETFL = 4
 &const FD_CLOEXEC = 1
+
+; Select one access mode and combine it with the optional status flags.
+&const O_RDONLY = 0
+&const O_WRONLY = 1
+&const O_RDWR = 2
+&const O_ACCMODE = 3
+; @skip O_DIRECTORY — Linux arm64 and x86-64 use different flag bits
+; @skip O_NOFOLLOW — Linux arm64 and x86-64 use different flag bits
+
 &cfg(os = "darwin") {
+	; Darwin file status and descriptor flags.
 	&const F_GETPATH = 50
+	&const F_DUPFD_CLOEXEC = 67
+	&const O_APPEND = 8
+	&const O_CLOEXEC = 16777216
+	&const O_CREAT = 512
+	&const O_DSYNC = 4194304
+	&const O_EXCL = 2048
+	&const O_NOCTTY = 131072
+	&const O_NONBLOCK = 4
+	&const O_SYNC = 128
+	&const O_TRUNC = 1024
 }
 &cfg(os = "linux") {
+	; These flags agree on both supported glibc architectures.
+	&const F_DUPFD_CLOEXEC = 1030
+	&const O_APPEND = 1024
+	&const O_CLOEXEC = 524288
+	&const O_CREAT = 64
+	&const O_DSYNC = 4096
+	&const O_EXCL = 128
+	&const O_NOCTTY = 256
+	&const O_NONBLOCK = 2048
+	&const O_SYNC = 1052672
+	&const O_TRUNC = 512
 	; @skip F_GETPATH — use /proc/self/fd for descriptor paths
 }

@@ -297,6 +297,20 @@ The [native consumer](../tests/native/c_bindings.xlls) duplicates the temporary
 stream's descriptor before closing the stream, seeks the duplicate to the
 start, reads the prefix into writable storage and closes the duplicate.
 
+## B7 file opening and flags
+
+Run `python3 tools/bindings-audit.py --header fcntl.h` for the fixed arguments
+and variadic declarations of open and fcntl. Darwin arm64 uses explicit
+underscore prefixes. Both glibc Linux architectures use the public names.
+The native integer probe enables POSIX.1-2008 on glibc to expose close-on-exec
+flags and compares each selected value with the host header.
+
+The access mode and close-on-exec combination was checked separately on
+Darwin arm64 and on glibc arm64 and x86-64. O_DIRECTORY and O_NOFOLLOW have
+different values on the two Linux architectures and are deferred in
+[#622](https://github.com/jacogr/xllc/issues/622). The Darwin-only F_GETPATH
+remains available under its original guard.
+
 ## B0 pilot for string.h
 
 See the [suggestion plan](binding-suggestions.md) for proposed declaration generation and independent ABI checks.
