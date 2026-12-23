@@ -2,8 +2,10 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "../diagnostics/diagnostic.xlls"
+&include "../lib/arena.xlls"
 &include "../lib/buffer.xlls"
 &include "../lib/str.xlls"
+&include "../source/scanner.xlls"
 &include "../source/span.xlls"
 &include "access.xlls"
 &include "aliases.xlls"
@@ -19,6 +21,61 @@
 &include "type.xlls"
 &include "diagnostics.xlls"
 &include "scalar.xlls"
+
+; A declaration contributes its name and span without inferring a result type.
+define private i1 @query.record(&ref %FunctionEmitter ~work, %Span %site) {
+	~entry: ptr(%QueryName) = @arena.alloc(~work/arena, 1, &sizeof(%QueryName))
+	; Retain the decoded name and its original definition for ambiguity notes.
+	&try icmp ne ptr ~entry, null
+	&try @module.key(~work/arena, @span.bytes(~work/inputs/sources[], %site), ~entry[]/key)
+	~entry[]/site = %site
+	~entry[]/next = ~work/query_names
+	~work/query_names = ~entry
+	&ret true
+}
+
+; A dominating block can follow its use in source order. Scan significant
+; tokens once, without entering expressions or resolving future annotations.
+define private i1 @query.index(&ref %FunctionEmitter ~work, &ref %Scanner ~scan) {
+	~token: %Token
+	~name: %Span = zeroinitializer
+	~assignment: i1 = false
+	~binding: i1 = false
+	~skip: i1 = false
+	&while true {
+		; Quoted identifiers stay whole and literals never contribute names.
+		&try @scanner.next(~scan, ~token)
+		; The entire function has now contributed its ordinary SSA definitions.
+		&if icmp eq i32 ~token/kind, &Token::Eof { &ret true }
+		; Allow comments and continued lines around the assignment separator.
+		&if or i1 &(icmp eq i32 ~token/kind, &Token::Comment), &(icmp eq i32 ~token/kind, &Token::Newline) { &continue }
+		%word = @span.bytes(~work/inputs/sources[], ~token/span)
+		; The first RHS token distinguishes a lexical alias from a definition.
+		&if ~assignment {
+			; Local aliases belong exclusively to the type namespace.
+			&if !@str.equal(%word, &s"&alias") { &try @query.record(~work, ~name) }
+			~assignment = false
+		} &elif icmp ne i64 ~name/end, 0 {
+			; An annotated result already has an unambiguous declaration prefix.
+			&if @str.equal(%word, &s":") {
+				&try @query.record(~work, ~name)
+			} &elif @str.equal(%word, &s"=") {
+				; Keep the name until the next significant token.
+				~assignment = true
+				&continue
+			}
+		}
+		~name = zeroinitializer
+		; Condition bindings use the scoped definition table exclusively.
+		&if and i1 &(icmp eq i8 %word/data[0], '%'), &(xor i1 ~skip, true) { ~name = ~token/span }
+		; A type between a binding colon and equals is never an SSA definition.
+		%annotation = and i1 ~binding, &(@str.equal(%word, &s":"))
+		~binding = or i1 &(icmp eq i8 %word/data[0], '%'), &(icmp eq i8 %word/data[0], '~')
+		%condition = or i1 &(@str.equal(%word, &s"&if")), &(or i1 &(@str.equal(%word, &s"&elif")), &(@str.equal(%word, &s"&while")))
+		~skip = or i1 %condition, %annotation
+	}
+	unreachable
+}
 
 ; An outcome binding is visible only in its successful arm. Ordinary SSA
 ; results, including those with no reusable type, remain function-wide.
@@ -37,11 +94,21 @@ define private i1 @query.ssa(&ref %FunctionEmitter ~work, %Span %site, %Str %wor
 		~found = ~def[]/site
 		&ret true
 	}
-	~raw: ptr(%RawDefinition) = ~work/raw_definitions
-	; Only a declaration preceding this query can introduce an untyped name.
+	; Build the function-wide index only for a possible name collision.
+	&if !~work/query_indexed {
+		%body = @type.interior(~work/inputs/module[]/data[~work/fn[]/decl]/body)
+		~scan: %Scanner = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], %body)
+		%ok = @query.index(~work, ~scan)
+		@scanner.destroy(~scan)
+		; Never use a partial index after a scanning failure.
+		&try %ok
+		~work/query_indexed = true
+	}
+	~raw: ptr(%QueryName) = ~work/query_names
+	; Forward and earlier definitions have the same decoded identity.
 	&while icmp ne ptr ~raw, null {
-		; Deferred operands retain their original source positions.
-		&if and i1 &(icmp ult i64 ~raw[]/site/start, %site/start), &(@str.equal(~raw[]/key, ~key)) {
+		; Retain the authored range for the SSA declaration note.
+		&if @str.equal(~raw[]/key, ~key) {
 			~found = ~raw[]/site
 			&break
 		}

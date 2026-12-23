@@ -4846,13 +4846,33 @@ def native_local_queries():
 	if (text.returncode != 1 or b":1:1: note: type declared here" not in text.stderr
 			or b"note: SSA value declared here" not in text.stderr):
 		sys.exit(f"native_local_queries: missing declaration notes: {text}")
+	# A dominating block can precede or follow the use in the source file.
+	for annotation in ("", ": i32"):
+		init = f'init:\n %"X"{annotation} = add i32 1, 2\n br label %use\n'
+		for query in ("typeof", "sizeof", "alignof", "len"):
+			expr = f"&{query}(%X)"
+			instruction = f"alloca {expr}" if query == "typeof" else f"add i64 {expr}, 0"
+			use = f"use:\n %out = {instruction}\n ret i32 %X\n"
+			for blocks in (init + use, use + init):
+				# Changing textual order leaves the control-flow edges intact.
+				body = "%X = &alias [4 x i16]\ndefine i32 @f() {\nentry:\n br label %init\n" + blocks + "}\n"
+				lines = body.splitlines()
+				row = lines.index("use:") + 2
+				error = check_type_rejection(driver, source, query, body, "ambiguous_query_name", "%X",
+					position=(row, lines[row - 1].index("%X") + 1), origin=("%X", (1, 1)))
+				value = error["secondary"]["location"]
+				if (selected(body.encode(), value) != '%"X"' or value["line"] != lines.index("init:") + 2
+						or value["column"] != 2):
+					# Both block orders must identify the definition rather than its return use.
+					sys.exit(f"native_local_queries: wrong SSA site in {body}: {error}")
 	# An inaccessible type and an expired condition binding each leave one option.
 	with tempfile.TemporaryDirectory(dir=build) as directory:
 		root = Path(directory) / "scope.xlls"
 		(root.parent / "hidden.xlls").write_text("private %Hidden = &alias i32\n")
 		root.write_text('&include "hidden.xlls"\n%Value = &alias [4 x i16]\ndeclare ?i32 @opt()\n'
 			'define i64 @scope([2 x i8] %Hidden) {\n &if %Value = @opt() {}\n'
-			' %size = add i64 &len(%Hidden), &len(%Value)\n &ret %size\n}\n')
+			' %size = add i64 &len(%Hidden), &len(%Value)\n ~slot: %Value = zeroinitializer\n'
+			' %copy: %Value = load %Value, ptr &addr(~slot)\n &ret %size\n}\n')
 		if b"%size = add i64 2, 4" not in subprocess.check_output([driver, "expand", root], timeout=15):
 			# The first length uses a value and the second uses a type.
 			sys.exit("native_local_queries: incorrect query visibility")

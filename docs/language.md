@@ -427,7 +427,7 @@ Use this form where a native instruction accepts a complete type and operand. In
 
 In a function body, `&typeof(value)` supplies the resolved source type of an annotated SSA value, storage path, address or known literal. Use it in local declarations, references, SSA annotations, nested types and explicit type arguments. It preserves generic identity and pointer annotations. A new slot has its own storage and initialization.
 
-In functions, `&typeof`, `&sizeof`, `&alignof` and `&len` resolve a type or discoverable value before applying their own restrictions. A bare `%Name` is ambiguous if both a type and an in-scope SSA value have that name, even when their types agree. Rename the SSA value or introduce a distinct alias for the intended type. An unannotated LLVM result needs an explicit type before a query can use it. Ordinary LLVM references keep their usual meaning.
+In functions, `&typeof`, `&sizeof`, `&alignof` and `&len` resolve a type or discoverable value before applying their own restrictions. A bare `%Name` is ambiguous if both a type and an in-scope SSA value have that name, even when their types agree. Ordinary SSA names participate across the function even when the defining block appears later in the file. Condition bindings participate only inside their successful arm. Rename the SSA value or introduce a distinct alias for the intended type. An unannotated LLVM result needs an explicit type before a query can use it. Ordinary LLVM references keep their usual meaning.
 
 Outside a function, supply a type for type and layout queries. The [known byte length rules](inputs.md#named-bytes) also allow length queries on byte literals and named bytes.
 

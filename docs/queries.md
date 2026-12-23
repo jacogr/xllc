@@ -19,7 +19,7 @@ The native compiler supports [layout and length queries](language.md#local-type-
 
 Size, alignment and length produce i64. Parse an explicit type, discover a storage or annotated SSA path, or decode a known literal. Keep the resolved type and optional byte descriptor. Walk fields with generic substitution, allow simple indices, explicit `[]` and address extraction. Validate names and index types without loads, generated names, GEPs, calls or moves. Reject effectful indices, calls and nested instructions inside unevaluated value queries initially. No inference from native opcodes.
 
-For a bare `%Name`, all four queries look for a visible type and an in-scope SSA value. A match in both namespaces is ambiguous even when the types agree. An unannotated native result still contributes its name. If only that value matches, annotate the definition. Quoted and dotted identifiers retain LLVM naming rules. Capitalization has no semantic role.
+For a bare `%Name`, all four queries look for a visible type and an in-scope SSA value. A match in both namespaces is ambiguous even when the types agree. Ordinary SSA names participate across the function even when the defining block appears later in the file. Condition bindings participate only inside their successful arm. An unannotated native result still contributes its name. If only that value matches, annotate the definition. Quoted and dotted identifiers retain LLVM naming rules. Capitalization has no semantic role.
 
 For a type alias `%Row = &alias [4 x i16]` and parameter `%Row %input`, the following inputs resolve independently. The final column assumes an additional parameter named `%Row`.
 

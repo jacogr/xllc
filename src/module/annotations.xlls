@@ -17,18 +17,6 @@
 &include "resolve.xlls"
 &include "type.xlls"
 
-; Keep unannotated LLVM results separate from type and ownership evidence.
-define internal i1 @annotation.raw(&ref %FunctionEmitter ~work, %Span %site) {
-	~entry: ptr(%RawDefinition) = @arena.alloc(~work/arena, 1, &sizeof(%RawDefinition))
-	; Retain the decoded name and its original definition for ambiguity notes.
-	&try icmp ne ptr ~entry, null
-	&try @module.key(~work/arena, @span.bytes(~work/inputs/sources[], %site), ~entry[]/key)
-	~entry[]/site = %site
-	~entry[]/next = ~work/raw_definitions
-	~work/raw_definitions = ~entry
-	&ret true
-}
-
 ; Preserve managed type occurrences for the late condition-name check.
 define internal i1 @annotation.record(&ref %FunctionEmitter ~work, %Span %site) {
 	; Only a percent-prefixed name can coincide with an SSA binding.
