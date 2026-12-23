@@ -4758,7 +4758,7 @@ def native_inferred_bindings():
 			sys.exit(f"native_inferred_bindings: {case} expected {code} at {site!r} for\n{body}got {error}")
 
 
-def check_type_rejection(driver, source, body, code, site, *, position=None, origin=None):
+def check_type_rejection(driver, source, case, body, code, site, *, position=None, origin=None):
 	"""Check the written type or operand and any earlier constraint that explains the failure."""
 	source.write_text(body)
 	result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
@@ -4767,9 +4767,9 @@ def check_type_rejection(driver, source, body, code, site, *, position=None, ori
 
 	def matches(location, spelling, point):
 		"""Disambiguate repeated spellings independently of the reported range."""
-		if point is None and data.count(spelling.encode()) != 1:
+		if point is None and data.count(spelling.encode()) > 1:
 			# New repeated uses need an explicit location in the owning test.
-			sys.exit(f"{source}: specify the occurrence of {spelling!r} in\n{body}")
+			sys.exit(f"{source}: {case}: specify the occurrence of {spelling!r} in\n{body}")
 		start = location["range"][0]
 		actual = data.count(b"\n", 0, start) + 1, start - data.rfind(b"\n", 0, start)
 		return (selected(data, location) == spelling and actual == (location["line"], location["column"])
@@ -4777,10 +4777,10 @@ def check_type_rejection(driver, source, body, code, site, *, position=None, ori
 
 	if error["code"] != code or not error.get("help") or not matches(error["location"], site, position):
 		# Guidance must identify the original operand even after substitution.
-		sys.exit(f"{source}: expected {code} at {site!r} {position} in\n{body}got {error}")
+		sys.exit(f"{source}: {case}: expected {code} at {site!r} {position} in\n{body}got {error}")
 	if origin and not matches(error["related"]["location"], *origin):
 		# A later declaration or conflicting argument must not replace the first origin.
-		sys.exit(f"{source}: expected earlier {origin} in\n{body}got {error}")
+		sys.exit(f"{source}: {case}: expected earlier {origin} in\n{body}got {error}")
 
 
 def native_nested_inference():
@@ -4820,7 +4820,7 @@ def native_nested_inference():
 	if chain.count(b"call void @id(") != 63:
 		# Each nested result needs one independent output slot and invocation.
 		sys.exit("native_nested_inference: incomplete or repeated call chain")
-	check_type_rejection(driver, source, nested(65), "expression_depth", "@id(42)")
+	check_type_rejection(driver, source, "chain", nested(65), "expression_depth", "@id(42)")
 	# Distinguish callee and argument uses from their declarations in the shared signature.
 	positions = {
 		"opaque-select": (19, 40), "no-evidence": (19, 6), "later-binding": (19, 6), "hidden-result": (19, 12),
@@ -4833,7 +4833,7 @@ def native_nested_inference():
 	expected = case_diagnostics(folder.name, folder, inputs)
 	for name, body in inputs.items():
 		# The first constraint remains visible even if the second operand conflicts.
-		check_type_rejection(driver, source, body, *expected[name], position=positions.get(name), origin=origins.get(name))
+		check_type_rejection(driver, source, name, body, *expected[name], position=positions.get(name), origin=origins.get(name))
 
 
 def native_local_queries():
@@ -4949,7 +4949,7 @@ def native_local_aliases():
 	inputs, expected = rejection_cases("native_local_aliases", Path("tests/fixtures/local_aliases"))
 	for name, body in inputs.items():
 		# Reject unresolved targets at the declaration even if nobody uses them.
-		check_type_rejection(driver, source, body, *expected[name], position=positions.get(name), origin=origins.get(name))
+		check_type_rejection(driver, source, name, body, *expected[name], position=positions.get(name), origin=origins.get(name))
 
 
 def native_type_substitution():
@@ -5000,7 +5000,7 @@ def native_type_substitution():
 	for name, body in inputs.items():
 		# The array uses the local alias one line after its declaration.
 		position = (4, 27) if name == "dynamic-array" else None
-		check_type_rejection(driver, source, body, *expected[name], position=position)
+		check_type_rejection(driver, source, name, body, *expected[name], position=position)
 
 
 def native_materialized_operands():
