@@ -7436,13 +7436,17 @@ exec make "$@"
 		# Keep one end-to-end CLI depfile as a byte-exact check on the inventory probe.
 		subprocess.run([sys.executable, "bootstrap/xllc.py", "build", compiler_root,
 			"-o", "build/parity.bc", "--depfile", python_deps], cwd=root, env=env, check=True, timeout=120)
-		stage = runpy.run_path(str(root / bootstrap))
+		# Keep the fixture private to this worker without touching argv or the module registry.
+		from importlib.util import module_from_spec, spec_from_file_location
+		spec = spec_from_file_location("development_bootstrap", root / bootstrap)
+		stage = module_from_spec(spec)
+		spec.loader.exec_module(stage)
 
 		def parity(*, baseline=False):
 			"""Rediscover the isolated bootstrap graph without reassembling unused bitcode."""
 			paths = {}
-			stage["read_module"](root / compiler_root, paths)
-			rule = stage["make_rule"]("build/parity.bc", paths)
+			stage.read_module(root / compiler_root, paths)
+			rule = stage.make_rule("build/parity.bc", paths)
 			if baseline:
 				# Check the CLI output before any later edit replaces it.
 				if python_deps.read_bytes() != rule:
