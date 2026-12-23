@@ -29,8 +29,9 @@ from rejection_tests import case_diagnostics, case_sources, cases as rejection_c
 from runner_support import bootstrap, build, compiler, fingerprint, inspect_json, llvm, report, run_example, selected, source_build, unique
 from runner import Config, Run
 from runner.discovery import legacy
+from runner.execute import execute
 from runner.operations import Operations
-from runner.plan import BINDINGS, VERSION, groups, plan, prepare
+from runner.plan import BINDINGS, VERSION, groups, plan, prepare, resolve
 from runner.process import Failure, run_group
 from runner_tests import runner_context, runner_operations, runner_process
 from reproduction import compiler_root, native_fixpoint, native_reproduction
@@ -8387,18 +8388,23 @@ def main():
 			for name in names or (spec.name,):
 				print(name, *(spec.targets if show_targets else ()), sep="\t")
 		return
+	selected = tuple(resolve(selected))
 	prepare(config, selected)
 	build.mkdir(exist_ok=True)
 	run = Run(config)
 	for spec in selected:
 		name = spec.name
-		if spec.requested:
+		if spec.requested and not spec.manifest:
 			# Legacy checks keep their cross-case assertions during migration.
 			print(f"Running whole group {name} for {', '.join(spec.requested)}")
 		try:
 			# Existing groups keep their invocation until migrated to job operations.
-			with run_group(run.group(name, "tests")) as job:
-				if spec.context:
+			folder = spec.manifest.folder if spec.manifest else "tests"
+			with run_group(run.group(name, folder, hierarchical=bool(spec.manifest))) as job:
+				if spec.manifest:
+					# Declarative cases run directly without additional Python registration.
+					execute(job, spec.profiles)
+				elif spec.context:
 					# Migrated checks use the same job for execution and validation.
 					spec.check(job)
 				else:

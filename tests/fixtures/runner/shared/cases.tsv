@@ -1,0 +1,20 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+first	exit	1
+other	args	["", "two words"]
+optimized	exit-o2	1
+other	exit	3
+other	exit-o2	3
+alternate	source	helpers/answer.xlls
+alternate	exit	42
+symbols	inspect	["--symbol","@main"]
+symbols	exit	0
+valid	check
+valid	exit	0
+compile	build	["-o","out.bc"]
+compile	exit	0
+lower	expand	["-o","out.ll"]
+lower	exit	0
+raw	driver	["expand","{fixtures}/main.xlls","-o","raw.ll"]
+raw	exit	0
