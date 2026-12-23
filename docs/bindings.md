@@ -16,7 +16,8 @@ The [maintained disk bindings](../bindings) cover the compiler's libc and POSIX 
 | Header | Functions exposed to callers |
 |---|---|
 | [arpa/inet.h](../bindings/arpa/inet.xlls) | inet_pton, inet_ntop and text buffer capacities |
-| [sys/socket.h](../bindings/sys/socket.xlls) | AF_INET and AF_INET6 |
+| [sys/socket.h](../bindings/sys/socket.xlls) | Socket descriptors, addresses, options, transfers and shutdown |
+| [netinet/in.h](../bindings/netinet/in.xlls) | %SockaddrIn, %SockaddrIn6, IPPROTO_TCP and IPPROTO_UDP |
 | [locale.h](../bindings/locale.xlls) | setlocale, localeconv and the six C11 category constants |
 | [ctype.h](../bindings/ctype.xlls) | C11 narrow character predicates and case conversions |
 | [wchar.h](../bindings/wchar.xlls) | Wide strings, memory, numeric parsing and multibyte conversions |
@@ -247,6 +248,26 @@ Pass the same family and address to `@inet_ntop` with a separate writable
 text buffer and its capacity in bytes. Use `&INET_ADDRSTRLEN` for IPv4
 or `&INET6_ADDRSTRLEN` for IPv6. The read-only result aliases the buffer
 on success and is null on failure. Neither call performs name resolution.
+
+### Socket descriptors and addresses
+
+Close every descriptor returned by `@socket` or `@accept` with `@close`
+from `<unistd.h>`. A successful `@socketpair` fills a writable
+`[2 x i32]` and transfers both descriptors to the caller. `@shutdown`
+disables one or both directions and leaves the descriptor open.
+
+For IPv4 and IPv6, zero the entire address record from `<netinet/in.h>`.
+Set the family from `<sys/socket.h>` and the length byte on Darwin.
+Store the port in network order. Pass the address of `sin_addr` or
+`sin6_addr` to `@inet_pton`. The latter uses four aligned words to hold
+16 network bytes. Pass the complete record and its byte length to socket
+calls that take a destination.
+
+For address and option outputs, initialize the writable `i32` length slot
+with the buffer capacity in bytes. Check the returned length before
+reading the output. A returned address length greater than capacity
+indicates truncation. For transfers, check the signed `i64` byte count
+for errors and partial progress.
 
 ### Wide strings and conversion state
 

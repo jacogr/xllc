@@ -501,6 +501,20 @@ The consumer checks the network bytes, returned alias and terminated text.
 | Darwin arm64 | 2 / 30 | 4 / 16 | 4 | 16 / 46 |
 | glibc Linux arm64 and x86-64 | 2 / 10 | 4 / 16 | 4 | 16 / 46 |
 
+### Socket interfaces
+
+`python3 tools/bindings-audit.py --header sys/socket.h --suggest` reviews 18
+functions. The two message-vector calls await control data layout checks.
+`make test TEST=native_c_bindings` measures the imported address records
+against C, creates a local socket pair, checks its type and closes both
+descriptors. No connection to another process is required.
+
+Both records have four-byte alignment. IPv4 uses 16 bytes with the port at
+offset 2 and address at 4. IPv6 uses 28 bytes with the port at 2, flow
+information at 4, address at 8 and scope identifier at 24. Darwin places a
+length byte before its one-byte family. Both glibc targets place a two-byte
+family at offset zero. All three profiles use unsigned 32-bit socket lengths.
+
 ## B0 pilot for string.h
 
 See the [suggestion plan](binding-suggestions.md) for proposed declaration generation and independent ABI checks.
