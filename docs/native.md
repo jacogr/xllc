@@ -5,7 +5,9 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Native extension architecture
 
-Design for the [L, O and R plan](native-plan.md). Extend the existing [two passes](architecture.md#pass-1--collect-interfaces). Keep the [language changes](extensions.md) and [ownership contract](ownership.md) separate from the current E baseline.
+This design record covers implemented mechanisms and proposals. See the [native language](language.md) for supported syntax and [ownership](ownership.md) for experimental features.
+
+The [delivery plan](native-plan.md) tracks adoption across the [two compiler passes](architecture.md#pass-1--collect-interfaces) and the library.
 
 | Responsibility | Boundary |
 |---|---|

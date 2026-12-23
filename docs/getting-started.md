@@ -9,9 +9,21 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 The [README loop](../README.md#a-loop-in-xllc) imports `@printf` from the compiler’s embedded bindings. Here you’ll use the same bindings to print the length of a string from a separate project.
 
+## Hosts and tools
+
+The [CI workflow](../.github/workflows/ci.yml) tests the following combinations. These versions describe CI coverage. Other versions may work with the same opaque-pointer IR.
+
+| Host | LLVM in CI | Host requirements for linking |
+|---|---|---|
+| Linux x86-64 | 21 and 23 | glibc development files and system linker |
+| Linux arm64 | 21 | glibc development files and system linker |
+| macOS Apple silicon | Homebrew LLVM 20 | Active developer tools and macOS SDK |
+
+An installed compiler carries its own [libc declarations](bindings.md#installed-libc-bindings). You can inspect or expand source without invoking LLVM tools. Verification and bitcode assembly use `llvm-as`. Host code generation, optimization and linking also use Clang. To use a packaged executable, see [native archives](distribution.md).
+
 ## Build the compiler
 
-Start in the root of a clean Git checkout. You need Git, GNU Make, Python 3 and a matching pair of `llvm-as` and `clang`. CI covers Linux with glibc on x86-64 and arm64, and macOS on Apple silicon.
+Start in the root of a clean Git checkout. You need Git, GNU Make, Python 3 and a matching pair of `llvm-as` and `clang`.
 
 Choose the setup for your host. Keep the same shell open for the rest of the guide.
 
@@ -86,6 +98,7 @@ Run `xllc expand length.xlls` to see the LLVM declarations and calls to `@strlen
 
 ## Read further
 
+- [From LLVM IR to XLLC](from-llvm.md) walks through a small migration and the C calling conventions.
 - [Installed libc bindings](bindings.md#installed-libc-bindings) lists the available functions and explains lookup.
 - [Worked examples](examples.md) show more programs alongside their LLVM IR.
 - [Command reference](tooling.md) covers inspection, diagnostics and output formats.

@@ -126,12 +126,13 @@ Try the last command from the repository root. Add `--stats` to a build for phas
 
 ## Read further
 
+- [From LLVM IR to XLLC](docs/from-llvm.md) changes one function at a time and includes a syntax cheat sheet.
 - [Worked examples](docs/examples.md) pair XLLC programs with their LLVM IR.
 - [Language reference](docs/language.md) covers syntax, types and control flow.
 - [Command reference](docs/tooling.md) covers diagnostics, inspection and build options.
 - [Compiler architecture](docs/architecture.md) explains how source becomes LLVM IR.
 
-For design notes and project history, see the [engineering index](docs/README.md).
+The [documentation index](docs/README.md) separates user guides, compiler internals and design history.
 
 ## License
 

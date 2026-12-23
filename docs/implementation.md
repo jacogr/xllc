@@ -5,6 +5,8 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Staged implementation plan
 
+This milestone history records the original scope of each increment. For current work see the [build and test plan](testing-plan.md). For shipped behaviour see the [language](language.md) and [commands](tooling.md#stage-2).
+
 Stages identify the two compilers. Each milestone includes focused tests and follows the [function and branch comment requirements](architecture.md#code-comments). Record the LLVM tools used when reporting results.
 
 ## Stage 1 — Python bootstrap
@@ -176,14 +178,14 @@ Keep combined fallible optionals, arbitrary call chaining, specialized code gene
 
 - Revisit unions after self-hosting using the four typed `%Decl` payload pointers as a concrete example. Explore overlapping pointer storage and checked tagged access separately. General members would require size and alignment rules. Keep I12c on ordinary typed fields.
 
-- [F0](inputs.md#host-guards) supports OS guards on includes. Defer architecture and ABI selectors, combinations and guards on declarations until a cross-target design exists.
+- [Host guards](inputs.md#host-guards) support inline includes and braced groups of module statements. Architecture and ABI selection remain [under review](https://github.com/jacogr/xllc/issues/622).
 
-- Consider `&scope { ... }` for explicit case-local lifetimes and future cleanup. Native labels remain independent of lexical scope. When `&defer` lands, start a fresh region at registration and revisit native exits that could bypass cleanup.
+- Consider `&scope { ... }` for explicit case-local lifetimes. Native labels remain independent of lexical scope. See the [current cleanup boundaries](language.md#native-branches-and-lexical-regions).
 - Explore array argument shorthand such as `@fmt.write(&addr(~out), %format, [%a, %b])` for an adjacent view and count. A possible lowering fills a temporary fixed array left to right and passes its base and length for the call. Settle empty arrays, inference and lifetime rules before adopting syntax. I5 uses explicit wrappers.
 - Defer `&offsetof` and language-level test discovery.
 - Revisit `&for`, `&switch` and short-circuit conditions against real scanner or dispatch code. Use `&while true` for unconditional loops. Leave implicit dereferencing, slice ranges and bounds checks out of the initial subset.
 - Keep byte-prefix literals, interpolation, user macros, general infix expressions and whole-program inference out until workloads justify them. String manipulation belongs in XLLC libraries initially.
-- Keep arbitrary indirect, variadic and special-ABI calls in LLVM. Modules, separate compilation, direct bitcode emission and LLVM parser modifications are outside the bootstrap.
+- [Typed indirect calls](language.md#indirect-calls) and [module composition](modules.md) are available. Keep variadic and special-ABI calls in LLVM. Separate compilation and direct bitcode emission remain outside the bootstrap.
 
 ## External declarations
 

@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # M · Module composition and visibility
 
-This is the agreed first round after [Y8](syntax.md#delivery-and-gates). See the [M and MA issue index](module-plan.md) for staging and review points. The existing [language](language.md), [catalogue](bindings.md) and [driver](driver.md) references describe shipped behaviour until their corresponding issues land.
+The [language reference](language.md#source-inclusion) describes current source composition. This note explains visibility and resolution. See [binding lookup](bindings.md) for shipped headers and the [module delivery plan](module-plan.md) for adoption history.
 
 ## One compilation, explicit dependencies
 
@@ -189,7 +189,7 @@ Illustrative usage rows, with declaration and member positions referring to the 
 
 ### Reference queries
 
-M17 adds a targeted, native-only mode for planning edits across the active module. The examples below are planned in delivery order. Use the root that selects the relevant files and OS guards.
+Use `inspect --refs` to find uses of a function, type or symbolic literal before editing its declaration. Use the root that selects the relevant files and OS guards.
 
 ```sh
 build/xllc inspect src/xllc.xlls --refs @cli.usage
@@ -213,7 +213,7 @@ Check the result against the original signature-change question. At revision `17
 
 ### Symbol inspection
 
-M18 plans one native query for an agent exploring a declaration. Use ordinary inspection for the module inventory, `--usage` for dependencies and `--refs` for inbound references. Select one mode per invocation.
+Use `inspect --symbol` to explore a single declaration. Use ordinary inspection for the module inventory, `--usage` for dependencies and `--refs` for inbound references. Select one mode per invocation.
 
 ```sh
 build/xllc inspect src/xllc.xlls --symbol @edits.incoming --json
@@ -227,7 +227,7 @@ Return `success`, `diagnostics`, `sources` and, on successful selection, one `sy
 
 - **Declarations.** Show globals, constants, enum owners and individual members with their owner. Keep dotted constants distinct from members. External functions have a signature only.
 - **Definitions.** Add scoped parameters and locals, outgoing calls and cleanup to the same report. Preserve inferred bindings, shadowing and sparse SSA annotations. Report direct, receiver, trait, deferred and propagated calls at their original sites. Use bounded recognition for native calls. Keep indirect targets unknown when unresolved. Taking an address alone is never a call. Explain [cleanup](native-plan.md) with ordered action IDs, exit sites and live guards. Distinguish possible cleanup from guaranteed execution.
-- **Types and aliases.** Preserve the immediate alias target and canonical type. Show canonical fields with indices where known. Stop recursion at named references and leave target byte offsets to LLVM. Scan ordered candidates once for associated operations. Separate prefix-only helpers from compatible receivers using the canonical naming convention, first parameter and registered operations with normal builtin precedence. Include each signature inline once. A matching first parameter alone does not establish association. Substitute known generic arguments, retain free parameters and explain eligibility in the root context once M12 lands. Selecting a type never imports its operations.
+- **Types and aliases.** Preserve the immediate alias target and canonical type. Show canonical fields with indices where known. Stop recursion at named references and leave target byte offsets to LLVM. Scan ordered candidates once for associated operations. Separate prefix-only helpers from compatible receivers using the canonical naming convention, first parameter and registered operations with normal builtin precedence. Include each signature inline once. A matching first parameter alone does not establish association. Substitute known generic arguments, retain free parameters and explain eligibility in the root context. Selecting a type never imports its operations.
 
 **One body.** Start with interface-only results. For a selected definition reuse `@module.prepare`, normal module emitter and asset setup, then invoke `@emit.item` only for the selected authored origin. Check diagnostics after recovery. Keep preparation errors such as broken delimiters or missing imports and errors in the selected body. An invalid local in a sibling or callee with a valid signature should have no effect. Skip whole-module replay, publication and LLVM tools. Serialize before function teardown or retain stable identities and copied facts. Ordinary builds need no observation buffers.
 

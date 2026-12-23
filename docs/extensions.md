@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Proposed language extensions
 
-See the [delivery index](native-plan.md), [local queries and aliases](queries.md) and [named bytes](inputs.md#named-bytes) for the planned native extensions. The [current language](language.md) and [bootstrap contract](bootstrap.md) still govern builds. The [three implementation groups](implementation.md#extension-plan-for-review) separate computational translation, simplified bootstrap semantics and features for later evaluation. Examples below use proposed syntax and illustrative library interfaces. They are design cases, not runnable fixtures.
+These design examples mix shipped features with proposed syntax and illustrative library interfaces. Check the [language reference](language.md) for current native behaviour and the [bootstrap contract](bootstrap.md) for compiler sources. The [delivery index](native-plan.md) records implementation and adoption decisions.
 
 ## One implementation for every layout
 

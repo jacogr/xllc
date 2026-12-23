@@ -5,7 +5,9 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Stage 2 — inspect the compiler
 
-The first native milestone is a compiler that can describe its own interfaces. Build it with Stage 1. Run both commands without invoking LLVM at inspection time.
+This is the original inspection design. For current commands, JSON fields and selection rules use [the inspection reference](tooling.md#inspection-json).
+
+After a source build, the compiler can describe its own interfaces without invoking LLVM at inspection time.
 
 On macOS and Linux with glibc, use `src/xllc.xlls`. Its [OS guards](inputs.md#host-guards) select the host platform before loading common code.
 
