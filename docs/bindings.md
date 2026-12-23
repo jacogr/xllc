@@ -21,6 +21,7 @@ The [maintained disk bindings](../bindings) cover the compiler's libc and POSIX 
 | [sys/socket.h](../bindings/sys/socket.xlls) | Socket descriptors, addresses, options, transfers and shutdown |
 | [netdb.h](../bindings/netdb.xlls) | getaddrinfo, freeaddrinfo, getnameinfo, gai_strerror, %Addrinfo and conversion flags and errors |
 | [netinet/in.h](../bindings/netinet/in.xlls) | %SockaddrIn, %SockaddrIn6, IPPROTO_TCP and IPPROTO_UDP |
+| [pthread.h](../bindings/pthread.xlls) | pthread_create, pthread_join, pthread_detach, pthread_equal, pthread_self |
 | [locale.h](../bindings/locale.xlls) | setlocale, localeconv and the six C11 category constants |
 | [ctype.h](../bindings/ctype.xlls) | C11 narrow character predicates and case conversions |
 | [wchar.h](../bindings/wchar.xlls) | Wide strings, memory, numeric parsing and multibyte conversions |
@@ -287,6 +288,23 @@ canonical name borrow storage from the list. Pass `ai_addr` and
 `&NI_NUMERICSERV` for numeric output. Supply separate buffers and byte
 capacities, using null and zero for an unwanted output. Release the list
 once with `@freeaddrinfo` after the last use of its contents.
+
+### Thread lifecycle
+
+Import `%Pthread` from `<pthread.h>` for the handle slot. Pass its address,
+null for default attributes, a `ptr(ptr (ptr))` worker and a live argument
+to `@pthread_create`. Check the returned error number directly. Only zero
+provides a thread handle. Use `@pthread_equal` to compare live handles.
+
+Join a joinable worker exactly once or detach it. A successful join
+synchronizes the worker's writes and optionally returns its pointer through
+a writable slot. Keep the argument alive until the worker has finished.
+A detached worker needs its own lifetime arrangement. Never return the
+address of the worker's stack storage.
+
+Darwin supplies pthreads through libSystem. On Linux use `-pthread` when
+linking with Clang. Use null or native attributes because the glibc
+attribute size varies by architecture.
 
 ### Wide strings and conversion state
 

@@ -140,6 +140,7 @@ WAIT_MACROS = "WIFEXITED WEXITSTATUS WIFSIGNALED WTERMSIG WIFSTOPPED WSTOPSIG WI
 # Protect the shipped subset independently of the files under review. Other
 # reviewed names can be added without changing the runner or its tests.
 REQUIRED = {
+	"pthread.h": "pthread_create pthread_join pthread_detach pthread_equal pthread_self".split(),
 	"netdb.h": ["getaddrinfo", "freeaddrinfo", "getnameinfo", "gai_strerror"],
 	"sys/socket.h": """socket socketpair bind listen accept connect shutdown sockatmark getsockname
 		getpeername getsockopt setsockopt send recv sendto recvfrom""".split(),
@@ -170,6 +171,7 @@ REQUIRED = {
 }
 # ISO C11 7.24 excludes optional Annex K. Streams cover a sample of 7.21.
 PILOTS = {
+	"pthread.h": REQUIRED["pthread.h"] + ["pthread_attr_init", "pthread_attr_destroy", "pthread_exit", "pthread_cancel"],
 	"netdb.h": REQUIRED["netdb.h"] + ["gethostbyname", "gethostbyaddr"],
 	"sys/socket.h": REQUIRED["sys/socket.h"] + ["sendmsg", "recvmsg"],
 	"arpa/inet.h": REQUIRED["arpa/inet.h"] + LEGACY_INET,
@@ -212,7 +214,7 @@ def probe_header(header):
 #endif
 #endif
 """
-	if header in ("time.h", "netdb.h", "sys/socket.h", "fcntl.h", "spawn.h", "sys/wait.h", "unistd.h"):
+	if header in ("time.h", "pthread.h", "netdb.h", "sys/socket.h", "fcntl.h", "spawn.h", "sys/wait.h", "unistd.h"):
 		# Keep Darwin's full SDK profile including F_GETPATH.
 		prefix = "#ifdef __linux__\n#define _POSIX_C_SOURCE 200809L\n#endif\n"
 	if header in ("time.h", "signal.h"):
@@ -224,6 +226,17 @@ def probe_header(header):
 def address_probe(header, names=None):
 	"""Take each public address so macros cannot substitute a call or hide a redirect."""
 	source = probe_header(header)
+	if header == "pthread.h":
+		# Compare the callback and output pointer depth before LLVM erases their types.
+		source += """typedef void *(*worker_fn)(void *);
+typedef int (*start_fn)(pthread_t *, const pthread_attr_t *, worker_fn, void *);
+_Static_assert(_Generic(&pthread_create, start_fn: 1, default: 0), "pthread_create");
+_Static_assert(_Generic(&pthread_join, int (*)(pthread_t, void **): 1, default: 0), "pthread_join");
+_Static_assert(sizeof(pthread_t) == 8 && _Alignof(pthread_t) == 8, "thread handle");
+#ifdef __linux__
+_Static_assert(_Generic((pthread_t)0, unsigned long: 1, default: 0), "glibc handle");
+#endif
+"""
 	if header == "netdb.h":
 		# Verify the list output depth and length slots before LLVM erases the pointees.
 		source += """typedef int (*lookup)(const char *, const char *, const struct addrinfo *, struct addrinfo **);

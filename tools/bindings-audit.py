@@ -790,6 +790,7 @@ def audit(clang, path, *, suggest=False, header="string.h", sample=None):
 	scope = sample[0] if sample is not None else {"ctype.h": "ISO C11 7.4 functions", "wctype.h": "ISO C11 7.30 functions",
 		"wchar.h": "ISO C11 7.29 wide functions",
 		"netdb.h": "POSIX address and name conversion",
+		"pthread.h": "POSIX thread lifecycle",
 		"sys/socket.h": "POSIX socket interfaces",
 		"arpa/inet.h": "POSIX numeric address conversion",
 		"locale.h": "ISO C11 7.11 locale functions",

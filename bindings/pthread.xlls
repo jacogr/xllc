@@ -1,0 +1,29 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Pass null for default attributes or borrow an initialized native object.
+%PthreadAttr = type opaque
+
+; The pthread_t handle is a pointer on Darwin and unsigned long on glibc.
+&cfg(os = "darwin") {
+	%Pthread = &alias ptr
+}
+&cfg(os = "linux") {
+	%Pthread = &alias i64
+}
+
+; On success, join or detach the thread once. Keep the callback argument live.
+declare i32 @pthread_create(ptr(%Pthread), ptr(&const %PthreadAttr), ptr(ptr (ptr)), ptr)
+; Wait for termination and optionally collect the pointer returned by the worker.
+declare i32 @pthread_join(%Pthread, ptr(ptr))
+; Release the join obligation without waiting for termination.
+declare i32 @pthread_detach(%Pthread)
+; Compare two live handles. A nonzero result denotes the same thread.
+declare i32 @pthread_equal(%Pthread, %Pthread)
+; Borrow the calling thread's identity.
+declare %Pthread @pthread_self()
+
+; @skip pthread_attr_init — native attribute storage differs across glibc architectures.
+; @skip pthread_attr_destroy — keep the entire attribute lifecycle with its native owner.
+; @skip pthread_exit — a non-returning worker exit requires an explicit control-flow contract.
+; @skip pthread_cancel — cancellation requires cleanup and result sentinel handling.
