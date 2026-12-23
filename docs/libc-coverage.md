@@ -241,6 +241,19 @@ Every `nexttoward` variant takes a `long double` direction, including `nexttowar
 
 All three C11 profiles expose the classification and comparison operations as function-like macros. Their argument types select the operation. The catalogue records reasoned omissions, and the audit checks the preprocessor output for those names without treating them as callable symbols. The reviewed scope covers C11 real functions, excluding constants, types and host extensions.
 
+## B6 error numbers
+
+The errno binding covers error codes common to the Darwin and glibc C11 header
+profiles. OS guards select differing values, including the distinct Darwin
+values for ENOTSUP and EOPNOTSUPP. The two Linux targets agree. Platform-only
+extensions are outside this shared set. The errno macro still uses
+`@errno_location` for thread-local access.
+
+The native binding test checks both OS selections against the reviewed
+public names in `tools/binding_abi.py`. It imports each number as an i32 and
+compiles C11 assertions against the host header for both value and int type.
+The same consumer must produce identical disk and embedded bitcode.
+
 ## B0 pilot for string.h
 
 See the [suggestion plan](binding-suggestions.md) for proposed declaration generation and independent ABI checks.

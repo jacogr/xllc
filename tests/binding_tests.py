@@ -442,6 +442,20 @@ def binding_sdk_flags():
 	return ["-isysroot", sdk]
 
 
+def check_errno_constants(clang, names, expanded):
+	"""Check imported error numbers and their C type against the host header."""
+	values = dict(re.findall(r"^@error_(\w+) = constant i32 (\d+)$", expanded, re.M))
+	if not names or values.keys() != set(names):
+		# A missing or malformed expansion must not silently reduce the C probe.
+		sys.exit(f"native_c_bindings: incomplete errno expansion {values.keys() ^ set(names)}")
+	probe = ["#include <errno.h>"]
+	for name, value in values.items():
+		# Resolve aliases such as EWOULDBLOCK using the C preprocessor.
+		probe.append(f'_Static_assert(_Generic(({name}), int: 1, default: 0) && ({name}) == {value}, "{name}");')
+	subprocess.run([*clang, *binding_sdk_flags(), "-std=c11", "-fsyntax-only", "-x", "c", "-"],
+		input="\n".join(probe) + "\n", text=True, check=True, timeout=30)
+
+
 def check_binding_abi(abi, clang, reviewed, expanded):
 	"""Check physical symbols and lowered prototypes against the native C headers."""
 	flags = [*binding_sdk_flags(), "-std=c11", "-O0", "-fno-builtin", "-S", "-emit-llvm", "-x", "c", "-", "-o", "-"]
@@ -590,6 +604,7 @@ def native_c_bindings():
 			# Linux uses procfs in place of both Darwin path queries.
 			omissions.update({("fcntl.h", "F_GETPATH"), ("mach-o/dyld.h", "_NSGetExecutablePath")})
 		requests = []
+		error_names = abi["ERROR_NUMBERS"]
 		skips = set()
 		for index, (key, source) in enumerate(headers.items()):
 			# Reuse the bootstrap selector without opening dependencies on the other host.
@@ -608,6 +623,13 @@ def native_c_bindings():
 				if public[1:] not in abi["PILOTS"].get(key, ()) and exports.pop((key, physical), None) != public:
 					sys.exit(f"native_c_bindings: unexpected {host} alias {physical} as {public}")
 			requests.append(f"&import <{key}> as h{index}")
+			if key == "errno.h":
+				# Check both OS selections even when only one can run the native probe.
+				active = re.findall(r"^\s*&const\s+(\w+)\s*=", body, re.M)
+				if sorted(active) != sorted(error_names):
+					# Reject missing, duplicate or unreviewed names before importing the public set.
+					sys.exit(f"native_c_bindings: {host} errno names differ {set(active) ^ set(error_names)}")
+				requests.extend(f"@error_{name} = constant i32 h{index}::&{name}" for name in error_names)
 			for line in map(str.strip, body.splitlines()):
 				# The public spelling may differ from the physical declaration.
 				if not line.startswith("declare "):
@@ -661,6 +683,7 @@ def native_c_bindings():
 				# Missing or misplaced functions indicate a provider or alias mismatch.
 				sys.exit(f"native_c_bindings: wrong host declarations {actual.items() ^ origins.items()}")
 			expanded = subprocess.check_output([driver, "expand", all_headers], env=env, timeout=30).decode()
+			check_errno_constants(clang, error_names, expanded)
 			check_binding_abi(abi, clang, reviewed, expanded)
 			functions = {item["name"][1:]: item for item in doc["declarations"] if item["kind"] == "function"}
 			for public, physical in reviewed["stdio.h"].items():
@@ -688,7 +711,7 @@ def native_c_bindings():
 			subprocess.run([driver, "build", all_headers, "-o", work / "embedded.bc"], env=embedded, check=True, timeout=30)
 			if (work / "embedded.bc").read_bytes() != (work / "all.bc").read_bytes():
 				# Every physical function must lower identically with either provider.
-				sys.exit("native_c_bindings: embedded and disk function inventories differ")
+				sys.exit("native_c_bindings: embedded and disk binding inventories differ")
 			invalid = work / "bad.name.xlls"
 			invalid.touch()
 			try:

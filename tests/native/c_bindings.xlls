@@ -8,7 +8,7 @@
 &import <math.h> { @hypot, @sinf }
 &import <stdlib.h> { @aligned_alloc, @free, @atoi, @strtol, @strtod }
 &import <stdio.h> { @sscanf, @printf, @snprintf, @tmpfile, @fputc, @rewind, @fgetc, @fputs, @fgets, @fclose }
-&import <errno.h> { @errno_location }
+&import <errno.h> { @errno_location, &EILSEQ }
 
 ; Exercise protected results and both host-selected aliases through one consumer.
 define i32 @main() {
@@ -61,6 +61,8 @@ define i32 @main() {
 	&if icmp ne ptr &(@memchr(%text, 0, 3)), &addr(~digits[3]) { &ret 1 }
 	; A bounded miss exercises a null result without dereferencing it.
 	&if icmp ne ptr &(@memchr(%text, 0, 2)), null { &ret 2 }
+	; Pass a host-specific error number through an explicit constant import.
+	@strerror(&EILSEQ)
 	%slot = @errno_location()
 	; Both host accessors expose the same typed result.
 	&if icmp eq ptr %slot, null { &ret 3 }
