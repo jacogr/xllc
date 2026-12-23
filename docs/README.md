@@ -11,6 +11,7 @@ The [implementation plan](implementation.md) tracks the Python bootstrap and nat
 
 | Document | What to review |
 |---|---|
+| [Build and test plan](testing-plan.md) | T0–T5 delivery order, review gates, fixture conventions and runner ownership |
 | [Extension plan for review](implementation.md#extension-plan-for-review) | Python scope, completed G4 and G6 reviews and the R5 decision and G11 pilot |
 | [Native delivery and adoption](native-plan.md) | Linked V, S, L, O, F, P, D, C and R work with prerequisites |
 | [Native extension architecture](native.md) | Pass boundaries, types, inference, calls, slots and reuse |

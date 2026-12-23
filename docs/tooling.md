@@ -5,6 +5,8 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Commands, diagnostics and build workflow
 
+The [T0–T5 plan](testing-plan.md) tracks upcoming changes to Make, expansion reports and fixture discovery. The commands below describe the current workflow.
+
 ## Stage 1
 
 The [Python bootstrap](bootstrap.md) has **one command**.
