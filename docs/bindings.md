@@ -21,7 +21,7 @@ The [maintained disk bindings](../bindings) cover the compiler's libc and POSIX 
 | [inttypes.h](../bindings/inttypes.xlls) | strtoimax, strtoumax |
 | [string.h](../bindings/string.xlls) | C11 memory and string functions from §7.24, excluding optional Annex K |
 | [strings.h](../bindings/strings.xlls) | ffs, strcasecmp, strncasecmp and the legacy bcmp, bcopy, bzero, index, rindex |
-| [stdio.h](../bindings/stdio.xlls) | printf, puts, dprintf, fopen, fread, fwrite, ferror, fclose, tmpfile, fileno, fseek, fflush, rename, sscanf |
+| [stdio.h](../bindings/stdio.xlls) | printf, puts, dprintf, fopen, fread, fwrite, fgetc, fputc, feof, clearerr, ferror, fclose, tmpfile, fileno, fseek, ftell, rewind, fflush, rename, sscanf |
 | [unistd.h](../bindings/unistd.xlls) | write, fork, dup2, close, execvp, _exit, fsync, unlink, readlink, rmdir, link, lseek, access |
 | [dirent.h](../bindings/dirent.xlls) | opendir, readdir, closedir |
 | [fcntl.h](../bindings/fcntl.xlls) | fcntl |
@@ -64,6 +64,8 @@ Treat the message returned by `@strerror` as a read-only loan from libc. Do not 
 The original C9 audit covers 40 compiler externals on Darwin and 39 on Linux. The original eight disk functions overlap on `free`, `memcpy`, `strlen` and `strcmp`, giving 44 and 43 distinct physical functions respectively. The directory stream subset adds three functions for [binding inspection](tooling.md#inspect-the-active-bindings). On Darwin arm64, `d_type` and `d_name` start at offsets 20 and 21. On glibc arm64 and x86-64 they start at 18 and 19. The returned entry is borrowed until the next read or close on that stream.
 
 Both hosts use 64-bit `size_t`, `ssize_t`, `long` and `off_t`, 32-bit C `int` and opaque stream pointers. `%Timespec` contains two signed 64-bit fields. Pass promoted arguments to the native variadics `printf`, `dprintf`, `sscanf` and `fcntl`. The compiler retains its plain Darwin `realpath` spelling and frees the allocation returned for a null destination.
+
+Keep the `@fgetc` result as `i32` until checking for EOF. Use `@feof` and `@ferror` to distinguish end of file from an error. Pass a C `int` to `@fputc` before the stream argument. The [shared consumer](../tests/native/c_bindings.xlls) uses `@rewind` to switch from writing to reading. `@ftell` returns the signed C `long` position as `i64`. `@clearerr` clears the stream indicators.
 
 Stream operations use `ptr(%FILE)`. Importing `@tmpfile` and `@fclose` is enough to pass an inferred stream between them. Select `%FILE` too when writing the type explicitly, or use `ptr(io::%FILE)` with `&import <stdio.h> as io`. A known pointer to another named handle fails the stream argument check. Paths, modes and data buffers keep their plain `ptr` signatures. The annotation preserves the C pointer ABI and carries no ownership policy. Check for null before using a newly opened stream and close it on every exit after a successful open.
 

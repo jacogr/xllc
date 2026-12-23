@@ -6,7 +6,7 @@
 &import <string.h> { @memmove, @memchr, @strerror, @strcspn, @strchr, @strcpy }
 &import <strings.h> { @bcopy }
 &import <stdlib.h> { @aligned_alloc, @free, @atoi, @strtol, @strtod }
-&import <stdio.h> { @sscanf, @printf }
+&import <stdio.h> { @sscanf, @printf, @tmpfile, @fputc, @rewind, @fgetc, @fclose }
 &import <errno.h> { @errno_location }
 
 ; Exercise protected results and both host-selected aliases through one consumer.
@@ -56,6 +56,14 @@ define i32 @main() {
 	%read = call i32 (ptr, ptr, ...) @sscanf(ptr %text, ptr &"%d", ptr &addr(~value))
 	; Only a successful variadic call initialized the output slot.
 	&if icmp ne i32 %read, 1 { &ret 4 }
-	call i32 (ptr, ...) @printf(ptr &"%d\0A", i32 ~value)
+	; Pass one inferred FILE handle through output, repositioning and input.
+	%stream = @tmpfile()
+	; A failed open leaves no stream to close.
+	&if icmp eq ptr %stream, null { &ret 11 }
+	@fputc(~value, %stream)
+	@rewind(%stream)
+	%byte = @fgetc(%stream)
+	@fclose(%stream)
+	call i32 (ptr, ...) @printf(ptr &"%d\0A", i32 %byte)
 	&ret 0
 }

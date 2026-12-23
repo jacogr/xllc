@@ -185,6 +185,18 @@ For each reviewed header and target, partition the inventory into **bound**, **d
 
 Update maintained sources, the public catalogue reference and any relevant skip reasons together. Preserve previously supported declarations and names. Check a representative success and boundary case, confirm the shipped header can be imported and report which targets actually ran. Keep the tests proportional to the ABI risk. Reuse existing platform jobs and leave broader LLVM version coverage for its own rollout.
 
+## B4 stream functions
+
+The [S6 native jobs](binding-suggestions.md#results-at-2a15149) identified six common stream drafts. The maintained [stdio.h catalogue](../bindings/stdio.xlls) keeps the stream opaque. Source checks cover the position of each `ptr(%FILE)` because LLVM erases the handle identity. The shared consumer sends its existing value through a temporary stream before printing it.
+
+| Clang 22 C11 profile | Address and prototype evidence |
+|---|---|
+| Darwin arm64, SDK 27.2 | All six public names and lowered signatures matched. A native consumer distinguished a promoted byte from EOF. |
+| Linux arm64, glibc 2.36 | Cross-target prototypes matched and the consumer object references the public names directly. |
+| Linux x86-64, glibc 2.36 | Cross-target prototypes matched and the consumer object references the public names directly. |
+
+On all three targets `ftell` returns a signed 64-bit `long`. The byte operations and `feof` return C `int`. Both `clearerr` and `rewind` return `void`. Buffer access and formatted I/O remain separate reviews.
+
 ## B0 pilot for string.h
 
 See the [suggestion plan](binding-suggestions.md) for proposed declaration generation and independent ABI checks.
