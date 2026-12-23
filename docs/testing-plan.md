@@ -1,0 +1,224 @@
+<!--
+Copyright (c) 2026 xllc contributors
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
+
+# Compiler build and test plan
+
+[Tracking issue #640](https://github.com/jacogr/xllc/issues/640) covers T0–T5. This is the agreed implementation plan. [Tooling](tooling.md) describes the commands available today. Update that reference and [AGENTS.md](../AGENTS.md) as each interface lands.
+
+An ordinary compiler test should take one fixture directory to add. Name the defect the test catches, keep the input readable and put the expected behaviour next to it. Keep Python for orchestration, independent evidence and checks that relate several results. Measure the total maintenance cost across the suite.
+
+## Delivery order
+
+| Issue | Deliverable | After |
+|---|---|---|
+| [T0a](https://github.com/jacogr/xllc/issues/641) | Add native build `--dep-target` for one escaped Make target | Open |
+| [T0b](https://github.com/jacogr/xllc/issues/642) | Build all three generations as one Make unit using the native depfile | T0a |
+| [T0c](https://github.com/jacogr/xllc/issues/643) | Run fixpoint checks and benchmarks against the shipping generations | T0b |
+| [T0d](https://github.com/jacogr/xllc/issues/644) | Consolidate clean source builds and independent assembly, retire make bootstrap | T0c |
+| [T1a](https://github.com/jacogr/xllc/issues/645) | Introduce immutable configuration and isolated group and case contexts | T0d |
+| [T1b](https://github.com/jacogr/xllc/issues/646) | Centralize process failures, reproduction commands and retained artifacts | T1a |
+| [T1c](https://github.com/jacogr/xllc/issues/647) | Share compiler operations and let selected jobs request Make prerequisites | T1b |
+| [T1d](https://github.com/jacogr/xllc/issues/648) | Pilot the context and prerequisite changes on three existing groups | T1c |
+| [T1e](https://github.com/jacogr/xllc/issues/649) | Discover fixture groups recursively and enforce one owner per fixture | T1d |
+| [T1f](https://github.com/jacogr/xllc/issues/650) | Resolve cases.tsv sources and execution profiles | T1e |
+| [T1g](https://github.com/jacogr/xllc/issues/651) | Resolve program arguments, byte streams and filesystem expectations | T1f |
+| [T1h](https://github.com/jacogr/xllc/issues/652) | Add partial JSON matching, pointers and collection counts | T1g |
+| [T1i](https://github.com/jacogr/xllc/issues/653) | Validate source selections and unordered reference markers | T1h |
+| [T1j](https://github.com/jacogr/xllc/issues/654) | Prepare shared programs once and plan Level 2 jobs | T1i |
+| [T1k](https://github.com/jacogr/xllc/issues/655) | Pilot declarative migration, legacy adapters and fixture-local validators | T1j |
+| [T1l](https://github.com/jacogr/xllc/issues/656) | Run independent jobs in a bounded Level 2 executor | T1k |
+| [T1m](https://github.com/jacogr/xllc/issues/657) | Measure 1/2/4 workers and enable measured CI Test concurrency | T1l |
+| [T2a](https://github.com/jacogr/xllc/issues/658) | Move remaining static inputs and ordinary execution expectations to fixtures | T1k |
+| [T2b](https://github.com/jacogr/xllc/issues/659) | Migrate diagnostic, inspection and driver cases in reviewable batches | T2a |
+| [T3a](https://github.com/jacogr/xllc/issues/660) | Expose function-only expand `--function` for focused lowering | T0a |
+| [T3b](https://github.com/jacogr/xllc/issues/661) | Expose `output_range` on committed function records in expansion reports | T0a |
+| [T3c](https://github.com/jacogr/xllc/issues/662) | Select emitted functions and sections for literal IR expectations | T1k, T3b |
+| [T3d](https://github.com/jacogr/xllc/issues/663) | Migrate structural IR checks where FileCheck earns its keep | T3c |
+| [T4a](https://github.com/jacogr/xllc/issues/664) | Separate binding inventory data from independent ABI and tool probes | T1k |
+| [T4b](https://github.com/jacogr/xllc/issues/665) | Consolidate binding smoke fixtures and remove redundant libc tests | T4a |
+| [T5a](https://github.com/jacogr/xllc/issues/666) | Finish the runner split and retire unused legacy paths | T1m, T2b, T3d, T4b |
+| [T5b](https://github.com/jacogr/xllc/issues/667) | Review test maintenance and publish the contributor workflow | T5a |
+
+**Review points**
+
+- After T0b, review the clean build, no-op, query, tool switch, failure and recovery evidence on macOS and Linux before changing reproduction. Accept the cost of rebuilding all generations for a missing intermediate.
+- After T1d, compare three existing group migrations against their old invocations and assertions. Check prerequisite selection from a clean tree and reproduce an intentional failure before adding manifest discovery.
+- After T1k, review a declarative execution, a driver or rejection group and a hybrid validator. Check coverage, single ownership, retained failures, selection and Python maintenance before concurrency or bulk conversions.
+- T1m measures one, two and four workers before enabling parallel CI. Review the T3c literal pilot before adopting structural checks. T5b checks the full suite and the contributor experience before closing the track.
+
+T3a and T3b are independent compiler improvements after T0a. Only T3b blocks function-scoped IR matching. T2, T3 runner work and T4 can proceed by subsystem after the T1k review. Keep edits to shared registration and runner interfaces coordinated.
+
+## T0 · One source build
+
+The real Make target is `build/xllc`. Keep the actual commands visible in one recipe. No previous binary seeds a build. Link each bitcode file with the same configured Clang and flags before running the next compiler.
+
+| Translator | Provider | Result |
+|---|---|---|
+| Python bootstrap | Maintained files | `build/stage-1/xllc.bc` and executable |
+| Stage 1 executable | Explicit disk bindings | `build/stage-2/xllc.bc` and executable, plus `build/xllc.d` |
+| Stage 2 executable | Embedded bindings, override unset | `build/xllc.bc` and shipping executable |
+
+The second translation records maintained headers that the embedded provider would omit.
+
+```sh
+XLLC_BINDINGS_DIR="$PWD/bindings" build/stage-1/xllc build "$XLLC_ROOT" \
+    -o build/stage-2/xllc.bc --depfile build/xllc.d --dep-target build/xllc
+```
+
+Native `build` accepts one nonempty `--dep-target TARGET` with `--depfile PATH` in either order. The default remains the exact output spelling. Use existing target escaping for one literal Make word. Reject invalid spellings and option combinations. Change only the primary rule's left side. Never open the logical target. Preserve actual output paths, collision checks, transactional publication, input aliases and fallback rules. Python retains its existing depfile option for independent parity tests.
+
+### Freshness and failure
+
+- Make owns one readable `build/settings` record. Include host OS and architecture, checkout, selected root, LLVM directory, Clang and effective link flags, and resolved interpreter, assembler and Clang paths. Keep actual tools, Makefile, bootstrap, root and generated inputs as prerequisites. Timing and test options do not affect build identity.
+- Trust the native graph only when settings match and the expected artifacts exist. A changed configuration, missing or incomplete record, missing graph, absent intermediate or stale version/binding content forces the whole recipe. Make handles an absent final executable directly. Intermediate aliases can order-depend on the owner. Concurrent target requests within one Make run must execute the recipe once.
+- Preserve read-only content probes for generated assets, including additions and removals. Limit expensive checks to goals that need compiler preparation where practical. Respect mixed goals and GNU Make 3.81. Querying `make -q` must observe stale state without modifying files. Once rebuilding, run all six commands even with equal timestamps. Ordinary file changes invisible to Make's timestamps may still require a clean build.
+- Invalidate completion before modifying generations. Link the final executable to a temporary sibling and rename on success. Publish settings atomically last. Clean temporary files on failure. Retry the full chain after interruption, even if a new graph exists or the user restores the input timestamp. Intermediates can be disposable. Preserve the previous executable on a failed final link.
+- Compare bootstrap and native active inventories independently in development tests, including escaped paths, symlinks, external includes, generated assets, maintained headers and deletions. Require the native graph to cover all bootstrap inputs. Keep equality for the compiler while both providers agree. Revisit the single graph if these diverge.
+
+### Reproduction and CI
+
+Keep `make verify` a bare comparison of existing stage-2 and final bitcode. Never rebuild a mismatch. CI Build runs `make STATS=1` then `make verify`. All other checks belong to CI Test.
+
+Use the three ordinary executables in `native_fixpoint`. Compare compiler text across generations within each provider, distinct provider inventories, bitcode, representative behavior, diagnostics and output preservation. Keep evidence paths distinct by generation. Benchmark the verified final binary with fingerprints and workload evidence local to each benchmark run.
+
+In `native_reproduction`, independently assemble stage 1 expansion with external llvm-as under equivalent input naming, tool settings and disk bindings. Demonstrate equivalence before removing redundant generation links. Preserve cross-generation coverage until reviewed. Consolidate clean source-only checks into `native_development`, including no prior binary, one Python translation, all three linked versions, unchanged builds, configuration changes and failed retries. Retire the separate A/B recipe, its record consumers and `make bootstrap` together.
+
+## T1 · Runner contract
+
+### Discovery, ownership and prerequisites
+
+Keep `tests/run.py` a thin entry point. Collect configuration, processes, compiler operations, discovery, planning, assertions and reporting in `tests/runner/` as they acquire real consumers. Use the Python standard library. Avoid empty modules or a second framework.
+
+| Owner | Discovery and execution |
+|---|---|
+| Declarative | Recursively discover `tests/fixtures/**/cases.tsv`. Plan ordinary jobs automatically. |
+| Hybrid | A sibling `validate.py` provides `validate(ctx, results)`. Run the cases once, retain their results through validation and schedule the group as one job. Selecting a member explicitly reports and runs the whole group. |
+| Procedural | Register domain groups in `tests/checks/`. Keep custom preparation, mutations, independent ABI checks and multi-command procedures here. Declare exceptional prerequisites and parallel safety locally. |
+
+Each manifest has exactly one owner. Preserve existing selectors, order and explicit legacy exceptions such as `borrowing` under `native_expand_calls`. Adapt `diagnostics.tsv` and `execute.tsv` with their original invocation, timeout and stream semantics. They may coexist with each other. Reject mixing either with `cases.tsv`, nested groups, unknown tables, collisions and unclaimed manifests. Never discover groups from support files or expected artifacts. A case dropped or run twice is a migration failure.
+
+Derive names from relative directories, e.g. `native_imports/diamond`. Preserve substring filtering and support `make test TEST=native_imports/diamond/duplicate`. Fail unmatched selectors before any build. Listing and plan inspection must be read-only.
+
+Make exports selected settings and starts the runner. Discover, filter and plan once. Union known prerequisites and request them through one synchronous Make invocation if needed, before workers start. Remove `DRIVER_TESTS` and test-specific Make conditions. Preserve Make/tool selections and avoid passing unusable jobserver descriptors. Never invoke the test target recursively.
+
+- Native driver commands require the local final executable. Ordinary shared builds respect COMPILER. Local stage paths depend on the complete native unit. External compilers use their supplied path.
+- Python bootstrap supports build only. A bootstrap-only test must work without linking XLLC. Keep native expansion requirements explicit. Source-loading procedures may request `build/version.txt` and/or `build/bindings.xlls` independently.
+- Preserve compiler-specific stderr, timeouts, machine output and diagnostic validation. Offer reusable expand, assemble, optimize, execute, compile-to-bitcode, check and inspect operations. Treat fixture-relative strings and explicit paths consistently.
+
+### Manifest and input selection
+
+Use literal tab separators. Split before decoding JSON. Ignore blank lines and whole-line # comments. No inline comments, shell expressions, conditionals, inheritance or sequencing. First occurrence establishes order. Any property registers the case. A single name suffices with external expectations. Reject duplicate standalone registrations, duplicate singular properties, contradictory expectations, orphaned expectations and cases with inputs alone. An explicit `exit 0` is a meaningful smoke test.
+
+```text
+calculator/
+  cases.tsv
+  main.xlls
+  arithmetic.xlls
+  stdin
+  add.stdout
+  overflow.stdin
+  overflow.stderr
+```
+
+```tsv
+add	args	["add"]
+overflow	args	["add","2147483647","1"]
+overflow	exit	1
+```
+
+Resolve an explicit fixture-relative `source` first, then shared `main.xlls`, then an individual `<case>.xlls` or named statement/module snippet in `cases.xlls`. Reject ambiguous matches and missing required sources. Compile real files in place for include resolution. Materialize snippets privately, keeping exact compiled bytes. Raw driver invocations can omit source. With a shared main, other source files are helpers unless selected explicitly.
+
+Expectations always use case names. Share inputs only. A case-specific stdin replaces shared `stdin`. No implicit output inheritance or special naming for a single case. Preserve binary fixture bytes across Git checkouts. Apply repository headers using the format's comment syntax where supported, keeping byte-exact samples intact.
+
+### Profiles and assertions
+
+A case has one execution profile. Program is the default. Driver rows select a single compiler invocation. Extra columns in the following examples are tabs.
+
+```tsv
+hello
+loop	exit	42
+loop	exit-o2	42
+version	driver	["--version"]
+version	exit	0
+refs	inspect	["--refs","@lexer.next"]
+refs	json-count	/references	2
+refs	range-all	/references	@ref	"@lexer.next"
+bad	check
+bad	error	missing_import	@missing
+publish	build	["-o","out.bc","--report","result.json"]
+publish	exists	out.bc
+publish	document	result.json
+publish	json	{"success":true,"diagnostics":[]}
+```
+
+Here `hello` needs an external expectation such as `hello.stdout`. The two `ref` markers belong to the fixture sources. Use `driver` for raw CLI behaviour. The `inspect`, `check`, `expand` and `build` presets insert the resolved source before optional arguments. Inspect and check append `--json` last. The standalone `error CODE [selection]` shorthand defaults to the standard expansion rejection report. Preserve one primary, required exit, diagnostic code, location, message, help and stream contracts where applicable. Use explicit JSON checks for several diagnostics.
+
+- Program `args` and optional driver row arguments are JSON arrays of strings. Reject NULs and non-strings. Only replace a leading `{fixtures}/` with the fixture directory. Preserve whitespace, empty arguments and metacharacters. Pass argv directly. Use a fresh cwd per execution.
+- Program IR assertions require expansion and assembly. `exit N` requests ordinary execution and `exit-o2 N` requests optimized execution. Request both explicitly to get both. Runtime expectations without a mode imply ordinary exit zero. Feed each requested mode identical fresh inputs and assertions. Driver exit checks apply to the selected command. Reject incompatible modes and profiles.
+- Decode inline `stdin`, `stdout`, `stderr`, `file PATH VALUE` and `initial PATH VALUE` as strict UTF-8 JSON strings or arrays of integers 0–255. Reject booleans and floats. Read external `<case>.stdin`, `.stdout` and `.stderr` as bytes. No trimming, interpolation or newline conversion. New executions default to EOF and empty unspecified streams. External and inline definitions at the same level conflict even when empty.
+- Compare `<case>.files/` recursively by relative path, allowing extra outputs. `exists PATH` requires a regular file. `absent PATH` forbids any entry. `unchanged PATH` compares with the bytes supplied by `initial`. Reject duplicate or conflicting final assertions, absolute paths, traversal and escapes through symlinks. Defer external initial trees until needed.
+
+### JSON and source locations
+
+Select stdout or one `document PATH` per case. Parse once with unique keys and strict JSON. Preserve XLLC machine command framing, exit/success consistency, empty stderr and diagnostic integrity where required. A JSON comparison replaces raw byte checking of its selected destination. A file document leaves stdout checks intact.
+
+| Row after case name | Assertion |
+|---|---|
+| `json VALUE` or `<case>.json` | Partial root expectation, mutually exclusive |
+| `json POINTER VALUE` | Partial match at a selected node |
+| `json-has POINTER`, `json-lacks POINTER` | Present or absent, including explicit null as present |
+| `json-has POINTER VALUE`, `json-lacks POINTER VALUE` | Some or no matching array elements |
+| `json-count POINTER N [VALUE]` | Exact array length or count of recursively matching elements |
+
+Use [JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901) with strict escaping and array indices. A negative existence check still needs the parent to resolve. A missing collection or wrong type fails every collection check. Use nonnegative decimal counts. Objects constrain listed keys, arrays retain exact length and order, numbers compare numerically, and booleans and null remain distinct. Report the failing pointer and bounded match indices. Keep dynamic timing relationships and cross-document invariants in Python.
+
+| Row after case name | Selection |
+|---|---|
+| `range POINTER [SOURCE] BYTES` | One range pair or record with a range, optionally asserting the source path |
+| `range POINTER @NAME BYTES` | Exact marked occurrence |
+| `range-all POINTER BYTES` | All selections in a nonempty collection |
+| `range-all POINTER @NAME BYTES` | Exact unordered multiset of marked occurrences |
+
+Resolve reported sources independently of expected paths. Use diagnostic path, paired target_source for target_range, or nearest applicable enclosing source index into sources. Reject unknown origins. Verify half-open integer bounds before slicing original bytes, including zero-width cursors. Check one-based diagnostic lines and byte columns from LF boundaries. Preserve snippet wrapper offsets.
+
+```llvm
+    %a = @lexer.next()          ; @mark ref
+    %b = add i32 %value, %value ; @mark rhs 2
+```
+
+Read annotations from actual trailing comments outside quoted data. Keep source unchanged. Search the code portion of the marked line for the expected nonempty bytes. Select all occurrences unless a one-based occurrence is supplied. Every requested marker must resolve, a singular match must be unique and an unmatched annotation for the requested name fails. Compare file, start and end with multiplicity. Report missing and unexpected sites. Unused names may serve other cases.
+
+Discover expected annotations from fixture inputs independently of the compiler inventory. Scan shared-main fixture sources recursively (.xlls and .ll), excluding expected outputs and artifact trees. Isolate individual sources and materialized snippets. Cache immutable marker data only when requested. A missing reported dependency must never erase its own expectations.
+
+### Shared preparation, jobs and failures
+
+Use immutable configuration and group contexts with lightweight children under `build/tests/<unique-run>/<group>/`. Reject unsafe names, traversal and collisions. Create work lazily. Use absolute tools and immutable env defaults with per-invocation overrides. Never mutate global cwd or environment in parallel jobs.
+
+1. Within each fixture, group selected program cases by resolved source and identical compilation settings. Expand once, request a report for scoped IR, assemble once and optimize once if requested. No cross-fixture or persistent cache. Distinct materialized snippets remain independent.
+2. Keep program artifacts under `programs/<index>/` and writable state under `cases/<name>/run/` and `run-o2/`. Run cases sharing a program sequentially within one job. Each driver invocation is a separate job. A hybrid or procedural group owns its entire job.
+3. Run the same plan serially by default. Level 2 uses one bounded thread pool for reviewed independent work with `JOBS` workers. Keep exclusive procedures outside concurrent phases. No nested pools or workers waiting on sibling jobs. Aggregate results in discovery order. Report a shared failure once with blocked dependants. Preserve independent results if optimization or a sibling execution fails.
+4. Retain relevant failed inputs, actual command vectors rendered with shell quoting, cwd, stdin, selected safe environment overrides, raw streams outside writable directories, generated files, reports and shared program artifacts. Write `commands.txt` and `failure.txt` on retention. Include selector, TSV line, stage, timeout or signal, bounded first difference and a copyable fresh `make test TEST=...` command with relevant overrides. Never dump inherited secrets. Keep interrupted work where available. Remove successful work after validation unless `KEEP=1`. Only the coordinator cleans shared parents.
+5. CI Test uploads retained failures under unique matrix names with short retention. Measure jobs, process counts and elapsed time for serial and parallel runs. Defer Level 3, persistent caching, failure.json and an aggregate machine report until evidence warrants them.
+
+## T2–T5 · Adoption and tooling
+
+**T2.** Convert static programs and snippets in subsystem batches, then ordinary diagnostics, inspection and driver assertions. Preserve byte and invocation parity, observable failures, selected compiler and include topology. Review intentional coverage changes separately. Keep specialized procedures until equivalent replacements exist.
+
+**T3.** Native `expand INPUT --function @name` reuses interface resolution and selected lowering. Publish only the selected definition after success. Skip unrelated body lowering while retaining pass-1 constraints. Diagnose unknown, ambiguous and bodyless selections. Generated names can differ from module expansion. The fragment may reference missing globals, types or callees and need not assemble independently. Defer support material and source annotations.
+
+Add only `output_range` to existing detailed function rows. Record the start at commit and derive the exclusive end from header, allocations, prologue and body byte sizes. Preserve authored locations and literal counts. Exclude deferred globals, prototypes and rolled-back definitions. Offsets always refer to expanded IR, including retained build IR. Check independent examples for bounds, ordering and non-overlap. Keep source mappings internal.
+
+```tsv
+slots	ir-count	@main/allocations	2	"alloca i32"
+slots	ir-absent	@main/body	" = alloca "
+slots	ir-contains	*	"define i32 @main("
+slots	exit	42
+```
+
+Use raw, non-overlapping literal occurrences in the single expanded module. Select `*`, a uniquely named function or its `/header`, `/allocations`, `/prologue` or `/body` section. Derive boundaries from existing sizes and reject missing, ambiguous or invalid ranges even for negative checks. Sections describe emission and can span basic blocks. Literal counts include comments and strings. Keep true instruction checks separate. Assess external `<case>.check` FileCheck files for SSA captures and order only when justified and available. Bound exact counts and exclude extra matches. No optimized IR policy or new pattern language.
+
+**T4.** Use maintained catalogues and independent ABI evidence. Keep controlled audit-tool cases, representative lowering, access, import and link coverage. Remove mirrored inventories, total-count assertions and redundant libc behaviour tests. Avoid a test per binding.
+
+**T5.** Retire unused readers and central lists after migration. Keep remaining Python beside fixtures or in domain modules according to ownership. Compare total maintained Python, meaningful coverage, subprocess counts, wall time and reproduction quality. Demonstrate a new ordinary case requiring only fixture changes. Publish the contributor workflow and record deferred work.

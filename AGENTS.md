@@ -32,6 +32,8 @@ When inspection cannot answer a relevant question or gives a misleading answer, 
 
 ## Testing
 
+Follow the [T0–T5 build and test plan](docs/testing-plan.md) for migration work. Keep the current runner conventions until the replacement for that group lands. Give each fixture one owner and preserve focused selectors throughout migration.
+
 - Identify the defect in XLLC or its tooling that each test would catch. Use representative calls to check lowering, access permissions and linking. Leave libc behavior to its own suite.
 - Use independent ABI evidence for reviewed bindings. Keep tool behavior tests on controlled inputs so ordinary catalogue additions need no test changes.
 - Keep subsystem tests in focused modules as those areas change. Register groups in `tests/run.py` and preserve their names, ordering and `TEST` filtering.
