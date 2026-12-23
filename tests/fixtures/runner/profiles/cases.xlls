@@ -7,7 +7,7 @@ define i32 @main() {
 }
 
 ; case statement bad
-  &ret &Missing
+  &ret &Missing ; @mark unknown
 
 ; case module broken
 define void @broken { ret void }

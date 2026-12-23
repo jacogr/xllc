@@ -441,6 +441,16 @@ Use literal tabs between the fields below. Pointers start with `/` or are empty 
 
 Run `make test TEST=runner/io/document` to check escaped keys and exact arrays on both ordinary and optimized stdout.
 
+### Source range expectations
+
+Run `make test TEST=runner/ranges/refs` for [a reference query across two files](../tests/fixtures/runner/ranges/cases.tsv). Use tabs between fields. The runner compares the original bytes at half-open offsets, using the reported diagnostic path, paired `target_source` or nearest enclosing `source` index. It checks diagnostic lines and byte columns from LF boundaries. Run `make test TEST=runner/ranges/conflict` to check a primary and related location in separate files.
+
+- `range POINTER BYTES` selects a pair or a record containing `range`. Use a JSON string or byte array. An empty value checks a zero-width cursor. Insert a fixture-relative source before the bytes to check the file as well.
+- `range-all POINTER BYTES` requires a nonempty array. Every member must select the expected bytes.
+- Insert `@NAME` before nonempty bytes to check exact sites. Add a trailing comment such as `; @mark calls` to the corresponding source line. All occurrences before the comment count. Use `; @mark calls 2` for just the second occurrence. A singular range needs one site. A collection must match all marked sites with the same multiplicities, in any order.
+
+For a shared `main.xlls`, marker discovery scans fixture `.xlls` and `.ll` inputs recursively, independently of the compiler’s reported files. Expected output and artifact directories are skipped. Individual files and snippets use only the submitted source. Run `make test TEST=runner/profiles/bad` to check a marked statement in its generated wrapper.
+
 ### Preparation and replay
 
 Declare each group's requirements alongside its check in `registered()`. A native driver command always needs the local final executable. Shared builds use `COMPILER`, including either local stage or an external executable. The Python bootstrap supports only `build`. Source-loading checks can request generated version and binding inputs independently. After filtering, the runner requests all required targets in one synchronous Make call, skipping it entirely when no targets are needed. It passes the selected toolchain and effective host flags without reusing the outer Make jobserver.

@@ -5,9 +5,10 @@
 
 from pathlib import Path
 
-from .documents import MISSING
+from .pointers import MISSING
 from .operations import Operations, decode
 from .process import Failure
+from .ranges import bounds
 
 
 def validate_diagnostic(profile, source, doc):
@@ -24,18 +25,10 @@ def validate_diagnostic(profile, source, doc):
 		raise Failure(f"expected actionable {code}, got {error!r}")
 	location = error.get("location", {})
 	data = source.read_bytes()
-	start, end = location.get("range", (None, None))
-	# XLLC canonicalizes diagnostic origins even when argv names a fixture symlink.
-	if (location.get("path") != str(source.resolve()) or type(start) is not int or type(end) is not int
-			or not 0 <= start < end <= len(data)):
-		# Reject empty or clipped ranges and locations in another file.
+	start, end = bounds(data, location.get("range"), location)
+	if location.get("path") != str(source.resolve()) or start == end:
+		# Rejection shorthand requires a nonempty primary in the canonical input.
 		raise Failure(f"invalid diagnostic location {location!r} in {source}")
-	line = data.count(b"\n", 0, start) + 1
-	column = start - data.rfind(b"\n", 0, start)
-	if (type(location.get("line")) is not int or type(location.get("column")) is not int or
-			location["line"] != line or location["column"] != column):
-		# The human coordinates and byte range must agree.
-		raise Failure(f"expected line {line}, byte column {column}, got {location!r}")
 	if selection and data[start:end] != selection[0].encode():
 		# Compare the exact bytes before any newline conversion.
 		raise Failure(f"expected {selection[0]!r}, got {data[start:end][:80]!r}")
@@ -74,7 +67,7 @@ def _driver(ops, profile, source):
 		validate_diagnostic(profile, source, doc)
 	if profile.document:
 		# Machine and rejection reports have already passed their command contracts.
-		profile.document.verify(ops.case.cwd, stdout, doc)
+		profile.document.verify(ops.case.cwd, stdout, doc, source=source)
 
 
 def _program(ops, profile, source):
@@ -96,7 +89,7 @@ def _program(ops, profile, source):
 		io.verify(cwd, f"line {profile.line} {cwd.name}")
 		if profile.document:
 			# Each execution owns its stdout and generated files.
-			profile.document.verify(cwd, result.stdout)
+			profile.document.verify(cwd, result.stdout, source=source)
 
 
 def execute(job, profiles):

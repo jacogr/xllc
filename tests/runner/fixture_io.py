@@ -16,7 +16,7 @@ STREAMS = ("stdin", "stdout", "stderr")
 FILE_FIELDS = {"initial": 2, "file": 2, "exists": 1, "absent": 1, "unchanged": 1}
 
 
-def _bytes(text):
+def decode_bytes(text):
 	"""Decode only JSON text and literal octets, including empty values."""
 	value = json.loads(text)
 	if isinstance(value, str):
@@ -64,7 +64,7 @@ def _stream(folder, name, key, props):
 		return read_file(folder, path)
 	if key in props:
 		# Even an empty override replaces shared stdin.
-		return _bytes(props[key][0])
+		return decode_bytes(props[key][0])
 	if key == "stdin":
 		# Only input can be shared across the group.
 		shared = folder / "stdin"
@@ -147,7 +147,7 @@ def resolve_io(folder, name, props, *, document=None):
 		if path in initial:
 			# A path may be initialized just once per run.
 			raise ValueError(f"duplicate initial {path}")
-		initial[path] = _bytes(value)
+		initial[path] = decode_bytes(value)
 	_check_paths(initial)
 
 	final = {}
@@ -162,7 +162,7 @@ def resolve_io(folder, name, props, *, document=None):
 			if path in final:
 				# Duplicate definitions conflict even when their bytes agree.
 				raise ValueError(f"duplicate or conflicting expectation for {path}")
-			data = _bytes(values[0]) if values else None
+			data = decode_bytes(values[0]) if values else None
 			if kind == "unchanged":
 				# Compare the original bytes even when execution replaced the file.
 				if path not in initial:

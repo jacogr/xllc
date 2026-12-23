@@ -11,48 +11,12 @@ import re
 
 from .fixture_io import read_file
 from .operations import decode
+from .pointers import MISSING, lookup, tokens
 from .process import Failure
+from .ranges import Range, range_row
 
 
-ROWS = ("json", "json-has", "json-lacks", "json-count")
-MISSING = object()
-
-
-def tokens(pointer):
-	"""Split before unescaping so a quoted slash remains inside its key."""
-	if pointer == "":
-		# The empty pointer selects the root, including a null document.
-		return ()
-	if not pointer.startswith("/") or re.search(r"~(?![01])", pointer):
-		# URI fragments and partially escaped tokens are outside JSON Pointer.
-		raise ValueError(f"invalid JSON pointer {pointer!r}")
-	return tuple(part.replace("~1", "/").replace("~0", "~") for part in pointer[1:].split("/"))
-
-
-def lookup(root, pointer, *, allow_missing=False):
-	"""Resolve each parent strictly, permitting only the last member to be absent."""
-	value = root
-	parts = tokens(pointer)
-	for index, key in enumerate(parts):
-		# Numeric object keys are ordinary strings. Only arrays require an index.
-		if isinstance(value, dict):
-			# A sentinel keeps explicit null distinct from a missing field.
-			value = value.get(key, MISSING)
-		elif isinstance(value, list):
-			# Leading zeroes, signs and append syntax never identify array entries.
-			if not re.fullmatch(r"0|[1-9][0-9]*", key):
-				# A malformed token is never proof of absence.
-				raise Failure(f"invalid array index {key!r} in {pointer!r}")
-			# Bound conversion even for indices larger than Python's integer input limit.
-			offset = int(key) if len(key) <= len(str(len(value))) else len(value)
-			value = value[offset] if offset < len(value) else MISSING
-		else:
-			# A scalar cannot serve as the parent of an absent member.
-			raise Failure(f"expected a container at token {index} of {pointer!r}")
-		if value is MISSING and not (allow_missing and index == len(parts) - 1):
-			# Negative existence requires every ancestor to exist.
-			raise Failure(f"missing token {index} of {pointer!r}")
-	return value
+ROWS = ("json", "json-has", "json-lacks", "json-count", "range", "range-all")
 
 
 def _mismatch(actual, expected, pointer):
@@ -138,8 +102,11 @@ class Assertion:
 					f"got {matches} of {len(value)}, matching indices {indices}")
 
 
-def _assertion(kind, fields):
+def _assertion(kind, fields, sources):
 	"""Decode the value after splitting literal TSV fields and validating arity."""
+	if kind in ("range", "range-all"):
+		# Use the same parsed document and table origins for byte selections.
+		return range_row(kind, fields, sources)
 	if kind == "json" and len(fields) == 1:
 		# A single value is shorthand for the root pointer.
 		return Assertion(kind, "", decode(fields[0]))
@@ -167,7 +134,7 @@ class Document:
 	path: Path | None
 	assertions: tuple
 
-	def verify(self, cwd, stdout, parsed=MISSING):
+	def verify(self, cwd, stdout, parsed=MISSING, *, source=None):
 		"""Reuse validated machine output or read the selected bytes exactly once."""
 		if self.path is not None:
 			# File assertions leave ordinary stdout checking intact.
@@ -178,13 +145,18 @@ class Document:
 		for origin, assertion in self.assertions:
 			# Preserve the assertion location even when several rows share a pointer.
 			try:
-				assertion.verify(parsed)
+				if isinstance(assertion, Range):
+					# Snippets acquire their private filename only at execution time.
+					assertion.verify(parsed, source)
+				else:
+					# Structural comparisons need no filesystem inputs.
+					assertion.verify(parsed)
 			except Failure as exc:
 				# The first registration line can differ from the failing row.
-				raise Failure(f"{origin}: {exc}") from exc
+				raise Failure(f"{origin}: {assertion.pointer!r}: {exc}") from exc
 
 
-def resolve_document(folder, name, props, io, path):
+def resolve_document(folder, name, props, io, path, sources):
 	"""Reject contradictory raw byte checks before any compiler invocation."""
 	rows = []
 	for key in ROWS:
@@ -192,7 +164,7 @@ def resolve_document(folder, name, props, io, path):
 		for line, fields in props.get(key, ()):
 			# Keep the assertion's own line for replay diagnostics.
 			try:
-				rows.append((f"cases.tsv:{line}", _assertion(key, fields)))
+				rows.append((f"cases.tsv:{line}", _assertion(key, fields, sources)))
 			except ValueError as exc:
 				# Attribute malformed fields to the row where they were authored.
 				raise ValueError(f"cases.tsv:{line}: {exc}") from exc
@@ -206,7 +178,7 @@ def resolve_document(folder, name, props, io, path):
 			# Reject a selector that would otherwise be ignored.
 			raise ValueError("document requires a JSON assertion")
 		return None
-	if sum(row.kind == "json" and not row.pointer for _, row in rows) > 1:
+	if sum(isinstance(row, Assertion) and row.kind == "json" and not row.pointer for _, row in rows) > 1:
 		# Both inline root forms and the external file own the same assertion.
 		raise ValueError("duplicate JSON root expectation")
 	if path is None and io.stdout is not None:

@@ -73,6 +73,12 @@ def _members(path, rows):
 	return tuple(members)
 
 
+def input_directories(children):
+	"""Keep generated trees and expected outputs outside both discovery passes."""
+	return sorted(child for child in children if child not in
+		("__pycache__", "build", "artifacts", "expected") and not child.endswith(".files"))
+
+
 def _directories(root):
 	"""Traverse in stable order, pruning output trees before examining their contents."""
 	if not root.exists():
@@ -85,8 +91,7 @@ def _directories(root):
 
 	parents = set()
 	for directory, children, files in os.walk(root, onerror=unreadable):
-		children[:] = sorted(child for child in children if child not in
-			("__pycache__", "build", "artifacts", "expected") and not child.endswith(".files"))
+		children[:] = input_directories(children)
 		tables = sorted(name for name in files if name.endswith(".tsv"))
 		if not tables:
 			# Sources, expected files and validate.py alone do not define groups.

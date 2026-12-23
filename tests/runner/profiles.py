@@ -12,6 +12,7 @@ import re
 
 from .documents import Document, ROWS, resolve_document
 from .fixture_io import CaseIO, FILE_FIELDS, STREAMS, relative, resolve_io
+from .ranges import Sources
 
 
 COMMANDS = ("driver", "inspect", "check", "expand", "build")
@@ -128,7 +129,7 @@ def _exit(fields):
 	return int(fields[0])
 
 
-def _profile(folder, name, line, props, blocks):
+def _profile(folder, name, line, props, blocks, sources):
 	"""Check profile compatibility and meaningful expectations before preparation."""
 	commands = [key for key in COMMANDS if key in props]
 	if len(commands) > 1:
@@ -160,7 +161,7 @@ def _profile(folder, name, line, props, blocks):
 		status = 1
 	path = relative(props["document"][0]) if "document" in props else None
 	io = resolve_io(folder, name, props, document=path)
-	document = resolve_document(folder, name, props, io, path)
+	document = resolve_document(folder, name, props, io, path, sources)
 	if status is None and optimized is None:
 		# Runtime expectations imply an ordinary successful execution.
 		if io.stdout is None and io.stderr is None and not io.final and not document:
@@ -183,6 +184,7 @@ def _profile(folder, name, line, props, blocks):
 def profiles(manifest, requested):
 	"""Group property rows in first-seen order and resolve the selected cases."""
 	folder = manifest.folder
+	sources = Sources(folder)
 	table = folder / "cases.tsv"
 	values = {}
 	for line, name, *fields in manifest.rows:
@@ -231,7 +233,7 @@ def profiles(manifest, requested):
 			# Do not load sources for unrelated members.
 			continue
 		try:
-			yield _profile(folder, name, line, props, blocks)
+			yield _profile(folder, name, line, props, blocks, sources)
 		except (OSError, ValueError) as exc:
 			# Include the original table position even for a generated source.
 			raise ValueError(f"{table}:{line}: {name}: {exc}") from exc

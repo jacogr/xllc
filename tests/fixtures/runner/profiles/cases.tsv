@@ -13,3 +13,4 @@ broken	json	{"success":false}
 broken	json-count	/diagnostics	1	{"code":"missing_parameter_list"}
 broken	json-has	/diagnostics/0/location/path
 bad	json	/diagnostics/0/code	"unknown_symbolic_literal"
+bad	range	/diagnostics/0/location	@unknown	"&Missing"
