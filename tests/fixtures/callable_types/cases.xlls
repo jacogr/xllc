@@ -1,0 +1,30 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Each use follows the same %Fn alias and @apply declaration as the signature probes.
+; template
+  ; body
+
+; case statement stored
+%Bad = &type { stored: %Fn }
+
+; case statement parameter
+declare void @bad(%Fn)
+
+; case statement nested-parameter
+declare void @bad(ptr(void (i32 (i64))))
+
+; case statement pointer-result
+declare void @bad(ptr(i8) (i32))
+
+; case statement nested-pointer-result
+declare void @bad(ptr(void (ptr(i8) (i32))))
+
+; case statement return
+declare ptr(i8) (i32) @bad()
+
+; case statement sizeof
+define i64 @bad() { &ret &sizeof(%Fn) }
+
+; case statement dereference
+define i32 @bad(ptr(%Fn) %p) { &ret %p[] }

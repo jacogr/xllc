@@ -1,0 +1,11 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# case	code	selection
+stored	unsized_type	%Fn
+parameter	unsized_type	%Fn
+nested-parameter	unsized_type	i32 (i64)
+pointer-result	unsized_type	ptr(i8) (i32)
+nested-pointer-result	unsized_type	ptr(i8) (i32)
+return	unsized_type	ptr(i8) (i32)
+sizeof	unsized_type	&sizeof(%Fn)
+dereference	unsized_type	[]
