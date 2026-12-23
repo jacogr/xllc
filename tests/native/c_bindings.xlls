@@ -3,6 +3,7 @@
 
 &import <sys/stat.h> { @futimens, @utimensat }
 &import <dirent.h> { @opendir, @dirfd, @readdir, @closedir, &DirentNameOffset }
+&import <locale.h> { @setlocale, @localeconv, &LC_ALL }
 &import <ctype.h> { @isalpha, @tolower, @toupper }
 &import <wctype.h> { &WEOF, @towlower, @wctype, @iswctype, @wctrans, @towctrans }
 &import <string.h> { @memmove, @memchr, @strerror, @strcspn, @strchr, @strcpy }
@@ -22,6 +23,17 @@
 define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	; The runner supplies a fresh path and its private parent directory.
 	&if icmp ne i32 %argc, 3 { &ret 27 }
+	; Select the portable C locale before classification and conversion.
+	%locale = @setlocale(&LC_ALL, &"C")
+	; Check the borrowed name before another call can overwrite it.
+	&if icmp eq ptr %locale, null { &ret 80 }
+	; A null input queries the active category without changing it.
+	%active = @setlocale(&LC_ALL, null)
+	; The query must also return a name.
+	&if icmp eq ptr %active, null { &ret 81 }
+	; Leave the borrowed conventions opaque.
+	%conventions = @localeconv()
+	&if icmp eq ptr %conventions, null { &ret 82 }
 	; Create exclusively and pass the mode after the two fixed arguments.
 	%create = or i32 &O_CREAT, &O_EXCL
 	%access = or i32 &O_WRONLY, &O_CLOEXEC

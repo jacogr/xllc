@@ -54,6 +54,7 @@ def fcntl_omissions(host):
 INTEGER_CONSTANTS = {
 	"signal.h": {("int", 32): """SIGHUP SIGINT SIGQUIT SIGILL SIGTRAP SIGABRT SIGFPE SIGKILL SIGSEGV
 		SIGPIPE SIGALRM SIGTERM SIGTTIN SIGTTOU SIGBUS SIGSTOP SIGTSTP SIGCONT SIGCHLD SIGUSR1 SIGUSR2""".split()},
+	"locale.h": {("int", 32): "LC_ALL LC_COLLATE LC_CTYPE LC_MONETARY LC_NUMERIC LC_TIME".split()},
 	"sys/wait.h": {("int", 32): ["WNOHANG", "WUNTRACED", "WCONTINUED"]},
 	"dirent.h": {
 		("int", 32): "DT_UNKNOWN DT_DIR DT_REG DT_LNK".split(),
@@ -112,6 +113,7 @@ WAIT_MACROS = "WIFEXITED WEXITSTATUS WIFSIGNALED WTERMSIG WIFSTOPPED WSTOPSIG WI
 # Protect the shipped subset independently of the files under review. Other
 # reviewed names can be added without changing the runner or its tests.
 REQUIRED = {
+	"locale.h": ["setlocale", "localeconv"],
 	"sys/time.h": ["gettimeofday", "getitimer", "setitimer", "utimes"],
 	"sys/stat.h": ["futimens", "utimensat"],
 	"time.h": """clock clock_gettime clock_getres timespec_get time difftime
@@ -133,6 +135,7 @@ REQUIRED = {
 }
 # ISO C11 7.24 excludes optional Annex K. Streams cover a sample of 7.21.
 PILOTS = {
+	"locale.h": REQUIRED["locale.h"],
 	"sys/stat.h": REQUIRED["sys/stat.h"] + STAT_DEFERRED,
 	"dirent.h": REQUIRED["dirent.h"] + ["readdir_r", "scandir", "alphasort"],
 	"sys/time.h": REQUIRED["sys/time.h"],
@@ -181,6 +184,11 @@ def probe_header(header):
 def address_probe(header, names=None):
 	"""Take each public address so macros cannot substitute a call or hide a redirect."""
 	source = probe_header(header)
+	if header == "locale.h":
+		# Verify the borrowed record identity and the input qualification before pointer erasure.
+		source += """_Static_assert(_Generic(&localeconv, struct lconv *(*)(void): 1, default: 0), "localeconv");
+_Static_assert(_Generic(&setlocale, char *(*)(int, const char *): 1, default: 0), "setlocale");
+"""
 	if header == "sys/stat.h":
 		# C array parameters decay to pointers. LLVM also erases pointee constness.
 		source += """#include <time.h>

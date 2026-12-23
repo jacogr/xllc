@@ -426,6 +426,19 @@ defers sigaction pending verification of its record and signal mask.
 The process fixture distinguishes a handler exiting with the signal
 number from a child terminated by an unhandled signal.
 
+## B11 locale selection
+
+The `locale.h` inventory covers both C11 functions. Run
+`python3 tools/bindings-audit.py --header locale.h --suggest` to compare
+the C prototypes with the bindings. Keep the read-only borrowed returns
+and opaque conventions record when reviewing suggestions.
+
+`make test TEST=native_c_bindings` checks both symbols, C pointer types
+and all six category values. In the order `LC_ALL`, `LC_COLLATE`, `LC_CTYPE`,
+`LC_MONETARY`, `LC_NUMERIC`, `LC_TIME`, Darwin arm64 uses 0, 1, 2, 3, 4, 5.
+Both glibc targets use 6, 3, 0, 4, 1, 2. The consumer selects and queries
+the C locale without depending on installed locale data.
+
 ## B0 pilot for string.h
 
 See the [suggestion plan](binding-suggestions.md) for proposed declaration generation and independent ABI checks.
