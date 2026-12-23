@@ -3677,6 +3677,9 @@ def native_expand():
 			sys.exit(f"native_expand: incorrect call boundary: {result}")
 	output.write_bytes(b"keep")
 	inputs, expected = rejection_cases("native_expand", Path("tests/fixtures/expand"))
+	if not inputs.get("comment-only", "").endswith("\n"):
+		# A coordinated fixture rename must not silently lose the newline-terminated failure.
+		sys.exit("native_expand: missing newline-terminated comment-only case")
 	for name, tail in inputs.items():
 		code, site = expected[name]
 		if site != "-":
