@@ -19,6 +19,7 @@ from binding_tests import (
 	native_catalogue, native_provider, native_catalogue_report, native_catalogue_link,
 	binding_inventory, native_header_inventory,
 )
+from discovery_tests import runner_discovery
 from driver_tests import native_build, native_codegen, native_expand_function, native_forward, native_link, native_optimized, native_saved_reports
 from execution_tests import execute_fixture, execute_fixtures
 from module_tests import (
@@ -27,6 +28,7 @@ from module_tests import (
 from rejection_tests import case_diagnostics, case_sources, cases as rejection_cases, check_rejections, rejections
 from runner_support import bootstrap, build, compiler, fingerprint, inspect_json, llvm, report, run_example, selected, source_build, unique
 from runner import Config, Run
+from runner.discovery import legacy
 from runner.operations import Operations
 from runner.plan import BINDINGS, VERSION, groups, plan, prepare
 from runner.process import Failure, run_group
@@ -8267,7 +8269,7 @@ def native_cli():
 def registered():
 	"""Keep selector order and build requirements together during migration."""
 	return (
-		*groups(runner_context),
+		*groups(runner_context, runner_discovery),
 		*groups(runner_process, context=True),
 		*groups(runner_operations, native=True, context=True),
 		*groups(benchmark_helpers),
@@ -8289,12 +8291,12 @@ def registered():
 		*groups(
 			native_cli, native_c_bindings, native_binding_files, native_binding_includes, native_inspect_bindings,
 			native_embedded_bindings, native_installed_bindings, native_package, native_catalogue,
-			native_imports, native_opaque_types, native_import_calls, native_inspect_imports, native_stats,
+			legacy(native_imports), native_opaque_types, native_import_calls, native_inspect_imports, native_stats,
 			native_machine_report, native_standalone, native_check, native_depfile, native=True
 		),
 		*groups(bootstrap_embed),
 		*groups(
-			native_slice_inventory, native_embed, native_assets, native_named_bytes, native_byte_lengths,
+			native_slice_inventory, native_embed, native_assets, legacy(native_named_bytes), native_byte_lengths,
 			native_driver, native_workspace, native_optimized, native_codegen, native_link,
 			native_catalogue_link, native_catalogue_report, native_provider, native_forward,
 			native_saved_reports, native_build, native=True
@@ -8309,7 +8311,7 @@ def registered():
 		*groups(native_candidates, native_visibility, shared=True, assets=(BINDINGS,)),
 		*groups(
 			native_managed_visibility, native_managed_access, native_operand_access, native_selective,
-			native_mixed, native_mixed_headers, native=True
+			legacy(native_mixed), native_mixed_headers, native=True
 		),
 		*groups(native_external_views, shared=True, assets=(BINDINGS,)),
 		*groups(native_physical, native=True),
@@ -8320,28 +8322,42 @@ def registered():
 		),
 		*groups(native_inspect_literal_refs, native=True, context=True),
 		*groups(
-			native_callable_types, native_callback_contracts, native_callback_calls, native_callback_inference,
-			native_callback_paths, native_callback_pilot, native_inspect_json, native_expand, native=True
+			legacy(native_callable_types), native_callback_contracts, legacy(native_callback_calls),
+			legacy(native_callback_inference),
+			native_callback_paths, legacy(native_callback_pilot), legacy(native_inspect_json, "inspect_generics"),
+			legacy(native_expand), native=True
 		),
 		*groups(native_expand_function, native=True, context=True),
 		*groups(
-			native_expand_module, native_record_order, native_expand_sections, native_expand_bindings,
-			native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields,
-			native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals,
-			native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths,
-			native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers,
-			native_result_propagation, native_result_bindings, native=True
+			native_expand_module, native_record_order, native_expand_sections, legacy(native_expand_bindings),
+			legacy(native_expand_scalar, execute=True), legacy(native_expand_operands, execute=True),
+			legacy(native_expand_paths, "expand_paths", "opaque_elements", execute=True),
+			legacy(native_expand_fields, "expand_fields", "ssa_fields", execute=True),
+			legacy(native_expand_calls, "expand_calls", "borrowing"),
+			legacy(native_expand_conditionals, execute=True), legacy(native_expand_loops, execute=True),
+			legacy(native_expand_literals, execute=True),
+			legacy(native_generic_abi), legacy(native_generic_calls), legacy(native_generic_evidence),
+			native_generic_paths,
+			legacy(native_generic_headers), legacy(native_aliases), native_slots, legacy(native_erased),
+			legacy(native_result_producers),
+			legacy(native_result_propagation), legacy(native_result_bindings), native=True
 		),
-		*groups(native_nested_propagation, native_defer, native_conditional_defer, native_owned_bindings,
-			native=True, context=True),
-		*groups(native_owner_contracts, native=True),
-		*groups(native_owner_moves, native_owner_parameters, native_owner_slots, native_indirect,
-			native=True, context=True),
 		*groups(
-			native_receivers, native_input_access,
+			legacy(native_nested_propagation), legacy(native_defer), legacy(native_conditional_defer),
+			legacy(native_owned_bindings), native=True, context=True
+		),
+		*groups(native_owner_contracts, native=True),
+		*groups(
+			legacy(native_owner_moves), legacy(native_owner_parameters), legacy(native_owner_slots),
+			legacy(native_indirect), native=True, context=True
+		),
+		*groups(
+			legacy(native_receivers), legacy(native_input_access),
 			native_builtin_destroy, native_traits, native_witness_access, native_contexts,
-			native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference,
-			native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands,
+			legacy(native_typed_operands, "typed_operands", "pointer_operands"), legacy(native_inferred_bindings),
+			native_append_parity, legacy(native_nested_inference),
+			legacy(native_local_queries), legacy(native_local_aliases), legacy(native_type_substitution),
+			legacy(native_materialized_operands),
 			native_allocation, native=True
 		),
 		*groups(binding_inventory),
@@ -8355,20 +8371,23 @@ def main():
 	"""Plan once, then prepare the selected groups before any work starts."""
 	config = Config(Path.cwd())
 	selected = plan(config, registered(), config.env.get("TEST", ""))
-	if config.env.get("LIST") == "1" or config.env.get("PLAN") == "1":
-		# Both views are read-only even on a clean source tree.
+	listing = config.env.get("LIST")
+	show_targets = config.env.get("PLAN") == "1"
+	if listing in ("1", "cases") or show_targets:
+		# Keep group listings stable and expose individual selectors on request.
 		for spec in selected:
-			columns = [spec.check.__name__]
-			if config.env.get("PLAN") == "1":
-				# Show each group's own targets before taking their union.
-				columns.extend(spec.targets)
-			print("\t".join(columns))
+			names = spec.requested or (spec.members if listing == "cases" else ())
+			for name in names or (spec.name,):
+				print(name, *(spec.targets if show_targets else ()), sep="\t")
 		return
 	prepare(config, selected)
 	build.mkdir(exist_ok=True)
 	run = Run(config)
 	for spec in selected:
-		name = spec.check.__name__
+		name = spec.name
+		if spec.requested:
+			# Legacy checks keep their cross-case assertions during migration.
+			print(f"Running whole group {name} for {', '.join(spec.requested)}")
 		try:
 			# Existing groups keep their invocation until migrated to job operations.
 			with run_group(run.group(name, "tests")) as job:
