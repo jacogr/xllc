@@ -11,6 +11,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 
 from verify_package import PLATFORMS
 
@@ -30,16 +31,74 @@ def gh(*args):
 	return subprocess.check_output(["gh", *args], text=True).strip()
 
 
-def current():
-	"""Fail closed if master advanced while jobs were queued or checking downloads."""
-	if gh("api", API + "/commits/master", "--jq", ".sha") != SHA:
-		# Keep a queued or delayed run from publishing a superseded revision.
-		raise ValueError("master advanced, dispatch a new nightly")
+def ci_run():
+	"""Wait up to 30 minutes for the selected push, including workflow registration."""
+	path = API + f"/actions/workflows/ci.yml/runs?branch=master&event=push&head_sha={SHA}&per_page=1"
+	deadline = time.monotonic() + 1800
+	while True:
+		# Once a run appears follow its ID, even when other commits land.
+		data = json.loads(gh("api", path))
+		runs = data.get("workflow_runs", [data])
+		if runs:
+			run = runs[0]
+			if run["head_sha"] != SHA or run["head_branch"] != "master" or run["event"] != "push":
+				# Never substitute the most recent green run for the selected push.
+				raise ValueError("unexpected CI run for " + SHA)
+			if run["status"] == "completed":
+				# A completed failure remains a real release blocker.
+				if run["conclusion"] != "success":
+					raise ValueError(f"CI run {run['id']} ended with {run['conclusion']} for {SHA}")
+				return str(run["id"])
+			path = API + "/actions/runs/" + str(run["id"])
+		if time.monotonic() >= deadline:
+			# Bound the wait when CI is missing or stalled.
+			raise TimeoutError("timed out waiting for master CI at " + SHA)
+		print("Waiting for", path, flush=True)
+		time.sleep(30)
 
 
-def release():
+def ancestry(previous):
+	"""Compare against a specific release commit, independent of the live branch."""
+	if not re.fullmatch(r"[0-9a-f]{40}", previous):
+		# Compare only complete commit IDs.
+		raise ValueError("invalid nightly target")
+	return gh("api", API + f"/compare/{previous}...{SHA}", "--jq", ".status")
+
+
+def superseded(items):
+	"""Prevent rollback even when a previous pointer upload was interrupted."""
+	pointer = items.get("nightly")
+	if pointer and pointer["assets"] and not pointer["draft"]:
+		# Normally only the selected release needs comparison.
+		version = gh("release", "download", "nightly", "-p", "version.txt", "-O", "-")
+		if version == VERSION:
+			# The pointer already selects this snapshot.
+			return False
+		tag = "nightly-" + version
+		selected = items.get(tag)
+		if not selected or selected["name"] != "Nightly " + version or selected["draft"] or not selected["prerelease"]:
+			# Do not guess ancestry from a dangling pointer.
+			raise ValueError("pointer does not select a verified nightly")
+		prior = [selected]
+	else:
+		# Recover only when the pinned commit follows every other verified release.
+		prior = [item for tag, item in items.items() if tag != TAG and tag.startswith("nightly-")
+			and item["prerelease"] and not item["draft"] and item["name"] == "Nightly " + tag[8:]]
+	for item in prior:
+		status = ancestry(item["target_commitish"])
+		if status == "behind":
+			# Serialized runs can still be dispatched out of order.
+			print("Already superseded by", item["name"])
+			return True
+		if status != "ahead":
+			# Diverged histories require an explicit release decision.
+			raise ValueError("unexpected nightly ancestry: " + status)
+	return False
+
+
+def release(items=None):
 	"""Include drafts so interrupted uploads can resume before the tag exists."""
-	item = inventory().get(TAG)
+	item = (inventory() if items is None else items).get(TAG)
 	if not item:
 		# No matching draft or published release exists.
 		return None
@@ -69,19 +128,16 @@ def check_assets(item, digests=None):
 
 def publish():
 	"""Resume drafts, recheck pending releases and skip an already verified revision."""
-	current()
-	item = release()
+	items = inventory()
+	if superseded(items):
+		return
+	item = release(items)
 	if item and item["name"] == VERIFIED:
 		# Avoid depending on expired CI artifacts for unchanged revisions.
 		maintain()
 		print("Already verified", TAG)
 		return
-	runs = json.loads(gh("api", API + "/actions/workflows/ci.yml/runs"
-		f"?branch=master&event=push&head_sha={SHA}&per_page=1"))["workflow_runs"]
-	if not runs or runs[0]["head_sha"] != SHA or runs[0]["conclusion"] != "success":
-		# Never fall back to an older green run.
-		raise ValueError("wait for a successful master CI push at " + SHA)
-	run = str(runs[0]["id"])
+	run = ci_run()
 	root = Path("build/nightly")
 	root.mkdir()
 	gh("run", "download", run, "--pattern", "xllc-*", "--dir", str(root))
@@ -95,7 +151,6 @@ def publish():
 
 def stage(item, run, files, digests):
 	"""Retry incomplete drafts without modifying any published files."""
-	current()
 	if not item:
 		# Upload privately before exposing any of this revision's assets.
 		notes = f"Source {SHA} · [CI packages](https://github.com/{REPO}/actions/runs/{run}). Wait for native checks to finish before using this build."
@@ -108,7 +163,6 @@ def stage(item, run, files, digests):
 		# Only a private draft can have an interrupted set replaced.
 		gh("release", "upload", TAG, "--clobber", *map(str, files))
 		check_assets(release(), digests)
-		current()
 		gh("release", "edit", TAG, "--draft=false", "--title", PENDING, "--latest=false")
 	check_public(release(), digests)
 
@@ -144,7 +198,6 @@ def finalize():
 	"""Promote only the unchanged candidate after the entire native matrix passed."""
 	item = release()
 	check_public(item, json.loads(os.environ["DIGESTS"]))
-	current()
 	gh("release", "edit", TAG, "--title", VERIFIED, "--latest=false")
 	maintain()
 
@@ -172,8 +225,9 @@ def retirement(items):
 			# Ignore releases outside this producer even if the tag looks familiar.
 			continue
 		if item["name"] == "Pending native checks " + version:
-			# A successful replacement supersedes interrupted drafts and failed checks.
-			yield item
+			# Retrying an older release must preserve newer or divergent candidates.
+			if ancestry(sha) == "ahead":
+				yield item
 		elif item["name"] == "Nightly " + version and not item["draft"]:
 			verified.append(item)
 	# Author timestamps in versions can be out of order.
@@ -225,14 +279,14 @@ def maintain():
 		# A failed or delayed promotion cannot replace the last working pointer.
 		raise ValueError("nightly promotion not confirmed")
 	check_public(item)
-	current()
+	if superseded(items):
+		return
 	update_pointer(items.get("nightly"))
 	for old in retirement(items):
 		tag = old["tag_name"]
 		if not old["draft"] and gh("api", API + "/git/ref/tags/" + tag, "--jq", ".object.sha") != old["target_commitish"]:
 			# Preserve a ref that has moved independently of the release.
 			raise ValueError("unexpected retirement target " + tag)
-		current()
 		if old["draft"]:
 			# A draft may have no tag. Never remove an independent ref for it.
 			gh("api", "--method", "DELETE", API + "/releases/" + str(old["id"]))
@@ -241,5 +295,8 @@ def maintain():
 
 
 if __name__ == "__main__":
+	if subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() != SHA:
+		# Every job must use the original event revision, including finalization.
+		raise ValueError("nightly checkout differs from " + SHA)
 	# Dispatch only the fixed workflow entry points.
 	{"publish": publish, "download": download, "finalize": finalize}[sys.argv[1]](*sys.argv[2:])

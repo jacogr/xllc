@@ -51,7 +51,7 @@ def check_recovery():
 			nightly.publish()
 			pointer.assert_called_once_with(None)
 			# A mismatched tag or missing assets must fail without fetching CI artifacts.
-			gh.side_effect = [sha, "b" * 40]
+			gh.side_effect = ["b" * 40]
 			with check.assertRaisesRegex(ValueError, "tag target"):
 				nightly.publish()
 			gh.side_effect = None
@@ -65,9 +65,8 @@ def check_recovery():
 			with check.assertRaisesRegex(ValueError, "draft title"):
 				nightly.stage(item, "1", digests, digests)
 			check.assertTrue(all(c.args[0] == "api" for c in gh.call_args_list))
-			gh.return_value = "b" * 40
-			with check.assertRaisesRegex(ValueError, "advanced"):
-				nightly.publish()
+			check.assertFalse(any("/commits/master" in arg for call in gh.call_args_list for arg in call.args))
+		check_snapshot(nightly, check)
 		check_retention(nightly, check)
 
 
@@ -86,8 +85,16 @@ def check_retention(nightly, check):
 	rows[0]["prerelease"] = False
 	rows[1]["name"] = "Pending native checks " + rows[1]["tag_name"][8:]
 	items["nightly"] = {"name": nightly.POINTER}
-	with mock.patch.object(nightly, "TAG", rows[2]["tag_name"]):
+	with mock.patch.object(nightly, "TAG", rows[2]["tag_name"]), mock.patch.object(
+			nightly, "ancestry", return_value="ahead") as ancestry:
 		check.assertEqual([r["id"] for r in nightly.retirement(items)], [1])
+		# Both public and draft candidates survive older and unrelated retries.
+		for status in ("behind", "diverged"):
+			ancestry.return_value = status
+			for draft in (False, True):
+				rows[1]["draft"] = draft
+				check.assertEqual(list(nightly.retirement(items)), [])
+		ancestry.return_value = "ahead"
 		rows[0]["prerelease"] = True
 		check.assertEqual([r["id"] for r in nightly.retirement(items)], [1, 0])
 
@@ -109,3 +116,38 @@ def check_retention(nightly, check):
 		with check.assertRaises(subprocess.CalledProcessError):
 			nightly.update_pointer(pointer)
 	check.assertEqual(uploads, [nightly.VERSION + "\n", previous + "\n"])
+
+def check_snapshot(nightly, check):
+	"""Keep one push selected through CI registration, execution and later merges."""
+	run = dict(id=42, head_sha=nightly.SHA, head_branch="master", event="push", status="in_progress")
+	done = dict(run, status="completed", conclusion="success")
+	with mock.patch.object(nightly, "gh") as gh, mock.patch.object(nightly.time, "sleep"):
+		# A newer push cannot change the run being watched.
+		gh.side_effect = [json.dumps({"workflow_runs": []}), json.dumps({"workflow_runs": [run]}), json.dumps(done)]
+		check.assertEqual(nightly.ci_run(), "42")
+		check.assertIn("head_sha=" + nightly.SHA, gh.call_args_list[0].args[1])
+		gh.assert_called_with("api", nightly.API + "/actions/runs/42")
+		for invalid in (dict(done, head_sha="b" * 40), dict(done, conclusion="failure")):
+			# A different revision or failed CI must block publication.
+			gh.side_effect = [json.dumps({"workflow_runs": [invalid]})]
+			with check.assertRaises(ValueError):
+				nightly.ci_run()
+
+		# A retry of an older snapshot cannot move the verified pointer backwards.
+		items = {"nightly": {"assets": [1], "draft": False},
+			"nightly-v": dict(name="Nightly v", prerelease=True, draft=False, target_commitish="b" * 40)}
+		for status in ("ahead", "behind"):
+			gh.side_effect = ["v", status]
+			check.assertEqual(nightly.superseded(items), status == "behind")
+			check.assertTrue(gh.call_args.args[1].endswith("b" * 40 + "..." + nightly.SHA))
+
+		# Missing pointer bytes cannot let an old retry roll back a verified descendant.
+		items["nightly"]["assets"] = []
+		with mock.patch.object(nightly, "inventory", return_value=items):
+			gh.side_effect = ["behind"]
+			nightly.publish()
+			gh.side_effect = ["diverged"]
+			with check.assertRaisesRegex(ValueError, "ancestry"):
+				nightly.publish()
+			gh.side_effect = ["ahead"]
+			check.assertFalse(nightly.superseded(items))
