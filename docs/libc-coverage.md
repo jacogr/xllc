@@ -356,6 +356,19 @@ epoch seconds with gmtime_r and passes the returned alias to strftime.
 The static and reentrant asctime and ctime variants are omitted in favor
 of bounded formatting.
 
+## B9 directory streams
+
+Run `python3 tools/bindings-audit.py --header dirent.h` to check the native
+symbols and lowered signatures for eight stream functions. Three skips cover
+deprecated caller storage and the separate selection and sorting interfaces.
+
+`make test TEST=native_c_bindings` checks the native record size and alignment,
+compares the two imported byte offsets with C `offsetof` and checks four
+`DT_*` values before reading a borrowed name in a temporary directory.
+Darwin arm64 uses size 1048, alignment 8 and offsets 20 and 21 for `d_type`
+and `d_name`. Both glibc targets use size 280, alignment 8 and offsets 18
+and 19. The binding keeps the original opaque stream and byte pointer.
+
 ## B0 pilot for string.h
 
 See the [suggestion plan](binding-suggestions.md) for proposed declaration generation and independent ABI checks.

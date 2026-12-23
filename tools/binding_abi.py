@@ -52,6 +52,10 @@ def fcntl_omissions(host):
 
 # C11 promotes the narrow limits to int. Preserve distinct LP64 types at equal widths.
 INTEGER_CONSTANTS = {
+	"dirent.h": {
+		("int", 32): "DT_UNKNOWN DT_DIR DT_REG DT_LNK".split(),
+		("size_t", 64): ["DirentTypeOffset", "DirentNameOffset"],
+	},
 	"time.h": {
 		("int", 32): "CLOCK_REALTIME CLOCK_MONOTONIC CLOCK_PROCESS_CPUTIME_ID CLOCK_THREAD_CPUTIME_ID TIME_UTC".split(),
 		("clock_t", 64): ["CLOCKS_PER_SEC"],
@@ -96,6 +100,7 @@ MATH_MACROS = """fpclassify isfinite isinf isnan isnormal signbit
 REQUIRED = {
 	"time.h": """clock clock_gettime clock_getres timespec_get time difftime
 		gmtime localtime gmtime_r localtime_r mktime strftime""".split(),
+	"dirent.h": "opendir fdopendir dirfd readdir rewinddir telldir seekdir closedir".split(),
 	"fcntl.h": ["open", "fcntl"],
 	"unistd.h": "read write dup dup2 close fsync lseek".split(),
 	"math.h": [name + suffix for name in MATH for suffix in ("", "f")],
@@ -110,6 +115,7 @@ REQUIRED = {
 }
 # ISO C11 7.24 excludes optional Annex K. Streams cover a sample of 7.21.
 PILOTS = {
+	"dirent.h": REQUIRED["dirent.h"] + ["readdir_r", "scandir", "alphasort"],
 	"time.h": REQUIRED["time.h"],
 	"fcntl.h": REQUIRED["fcntl.h"],
 	"unistd.h": REQUIRED["unistd.h"],
@@ -126,8 +132,21 @@ PILOTS = {
 
 
 def probe_header(header):
-	"""Expose POSIX clocks and file flags alongside the C11 declarations on glibc."""
+	"""Select the native feature profile needed by each reviewed header."""
 	prefix = ""
+	if header == "dirent.h":
+		# Include the directory position functions and DT_* extensions under strict C11.
+		# Older Clang exposes only the macOS deployment macro. New SDKs test the
+		# generic spelling and otherwise select the pre-10.8 dirfd macro.
+		prefix = """#ifdef __linux__
+#define _DEFAULT_SOURCE
+#else
+#define _DARWIN_C_SOURCE
+#if !defined(__ENVIRONMENT_OS_VERSION_MIN_REQUIRED__) && defined(__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__)
+#define __ENVIRONMENT_OS_VERSION_MIN_REQUIRED__ __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__
+#endif
+#endif
+"""
 	if header in ("time.h", "fcntl.h"):
 		# Keep Darwin's full SDK profile including F_GETPATH.
 		prefix = "#ifdef __linux__\n#define _POSIX_C_SOURCE 200809L\n#endif\n"
@@ -140,6 +159,17 @@ def probe_header(header):
 def address_probe(header, names=None):
 	"""Take each public address so macros cannot substitute a call or hide a redirect."""
 	source = probe_header(header)
+	if header == "dirent.h":
+		# The offsets describe a borrowed entry. Never use sizeof as a read length.
+		source += """_Static_assert(_Alignof(struct dirent) == 8, "dirent alignment");
+#ifdef __APPLE__
+_Static_assert(sizeof(struct dirent) == 1048, "Darwin dirent size");
+#else
+_Static_assert(sizeof(struct dirent) == 280, "glibc dirent size");
+#endif
+_Static_assert(sizeof(((struct dirent *)0)->d_type) == 1, "entry type byte");
+_Static_assert(sizeof(((struct dirent *)0)->d_name[0]) == 1, "entry name byte");
+"""
 	if header == "time.h":
 		# LLVM integers erase the host signedness of clock ticks and identifiers.
 		source += """_Static_assert(sizeof(clockid_t) == 4 && sizeof(clock_t) == 8, "clock widths");

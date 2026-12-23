@@ -781,6 +781,7 @@ def audit(clang, path, *, suggest=False, header="string.h", sample=None):
 		"stdio.h": "ISO C11 7.21 stream sample", "stdlib.h": "ISO C11 7.22 allocation, conversion and comparator samples",
 		"string.h": "ISO C11 7.24 functions", "strings.h": "Shared strings.h and legacy functions",
 		"time.h": "C11 and POSIX clocks and calendar conversions",
+		"dirent.h": "POSIX directory streams and entry selection",
 		"fcntl.h": "POSIX file opening and descriptor control", "unistd.h": "POSIX fixed descriptor operations"}[header]
 	report = dict(header=header, scope=scope, host=host, bound=bound,
 		unreviewed_headers=sorted(set(inventory(ROOT / "bindings")) - {header}),

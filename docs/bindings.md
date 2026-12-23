@@ -24,7 +24,7 @@ The [maintained disk bindings](../bindings) cover the compiler's libc and POSIX 
 | [strings.h](../bindings/strings.xlls) | ffs, strcasecmp, strncasecmp and the legacy bcmp, bcopy, bzero, index, rindex |
 | [stdio.h](../bindings/stdio.xlls) | printf, fprintf, snprintf, puts, dprintf, fopen, fread, fwrite, fgets, fputs, fgetc, fputc, feof, clearerr, ferror, fclose, tmpfile, fileno, fseek, ftell, rewind, fflush, rename, scanf, fscanf, sscanf |
 | [unistd.h](../bindings/unistd.xlls) | read, write, fork, dup, dup2, close, execvp, _exit, fsync, unlink, readlink, rmdir, link, lseek, access |
-| [dirent.h](../bindings/dirent.xlls) | opendir, readdir, closedir |
+| [dirent.h](../bindings/dirent.xlls) | opendir, fdopendir, dirfd, readdir, rewinddir, telldir, seekdir, closedir |
 | [fcntl.h](../bindings/fcntl.xlls) | open, fcntl, access modes and descriptor flags |
 | [sys/wait.h](../bindings/sys/wait.xlls) | waitpid |
 | [time.h](../bindings/time.xlls) | clock, clock_gettime, clock_getres, timespec_get, clock identifiers, time, difftime, gmtime, localtime, gmtime_r, localtime_r, mktime, strftime |
@@ -178,6 +178,21 @@ define i32 @main() {
     unreachable
 }
 ```
+
+### Directory streams
+
+Close each successful `@opendir` or `@fdopendir` with `@closedir`. A successful
+`@fdopendir` takes ownership of its descriptor. On failure the caller keeps it.
+`@dirfd` borrows the descriptor. Leave closing and repositioning to the stream.
+
+Clear errno before `@readdir` to distinguish a null result at end of directory
+(errno still zero) from an error. Read the name at `&DirentNameOffset` and
+the type byte at `&DirentTypeOffset`. Allow `&DT_UNKNOWN`. Treat the entry as
+read-only and copy any data you need before reading again, repositioning or
+closing. Never free the entry or assume that a full record is readable.
+
+Pass a position from `@telldir` unchanged to `@seekdir` on the same stream.
+Discard saved positions after `@rewinddir`.
 
 ### Installation and lookup
 

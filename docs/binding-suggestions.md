@@ -78,7 +78,7 @@ python3 tools/bindings-audit.py --header stdio.h --suggest --json >build/streams
 python3 tools/bindings-audit.py --compare build/streams.json
 ```
 
-The reviewed public typedefs `FILE` and `DIR` map to `%FILE` and `%DIR` behind pointers. The underlying SDK record name and layout do not determine identity. A concrete type collision, unknown record, by-value handle or unsupported callback requires review. The directory mapping is exercised in a fixture. The pilot does not inventory `dirent.h`.
+The reviewed public typedefs `FILE` and `DIR` map to `%FILE` and `%DIR` behind pointers. The underlying SDK record name and layout do not determine identity. A concrete type collision, unknown record, by-value handle or unsupported callback requires review. The directory mapping is exercised in a fixture. The separate `dirent.h` audit retains the existing raw stream handles.
 
 Run each pilot natively on each host. Save each JSON report separately, then pass the three files for one header to `--compare`. The output separates verified missing names, annotation candidates, unchanged declarations, review reasons, skips and missing evidence for each target. Only identical verified missing declarations contribute to `common_verified`. With fewer than three hosts, that field is `null` and `missing_targets` lists the gaps. Duplicate hosts and mixed inventories are rejected.
 
