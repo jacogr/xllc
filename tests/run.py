@@ -20,6 +20,7 @@ from binding_tests import (
 	binding_inventory, native_header_inventory,
 )
 from discovery_tests import runner_discovery
+from document_tests import runner_documents
 from driver_tests import native_build, native_codegen, native_expand_function, native_forward, native_link, native_optimized, native_saved_reports
 from execution_tests import execute_fixture, execute_fixtures
 from module_tests import (
@@ -8277,7 +8278,7 @@ def native_cli():
 def registered():
 	"""Keep selector order and build requirements together during migration."""
 	return (
-		*groups(runner_context, runner_discovery),
+		*groups(runner_context, runner_discovery, runner_documents),
 		*groups(runner_process, context=True),
 		*groups(runner_operations, native=True, context=True),
 		*groups(benchmark_helpers),

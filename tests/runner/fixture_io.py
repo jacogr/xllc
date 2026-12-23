@@ -45,8 +45,8 @@ def _contained(root, path):
 	return path
 
 
-def _external(folder, path):
-	"""Never treat a dangling link, directory or special file as an empty sample."""
+def read_file(folder, path):
+	"""Never treat a dangling link, directory or special file as a byte sample."""
 	if not _contained(folder, path).is_file():
 		# Refuse to block on devices or pipes in place of byte fixtures.
 		raise ValueError(f"expected regular fixture file {path}")
@@ -61,14 +61,14 @@ def _stream(folder, name, key, props):
 		if key in props:
 			# Equal bytes are still two definitions.
 			raise ValueError(f"duplicate {key} for {name}")
-		return _external(folder, path)
+		return read_file(folder, path)
 	if key in props:
 		# Even an empty override replaces shared stdin.
 		return _bytes(props[key][0])
 	if key == "stdin":
 		# Only input can be shared across the group.
 		shared = folder / "stdin"
-		return _external(folder, shared) if shared.exists() or shared.is_symlink() else b""
+		return read_file(folder, shared) if shared.exists() or shared.is_symlink() else b""
 	return None
 
 
@@ -126,7 +126,7 @@ def _tree(folder, name):
 		# Directory names are structural, only leaves carry expectations.
 		if path.is_dir() and not path.is_symlink():
 			continue
-		yield relative(path.relative_to(root).as_posix()), _external(root, path)
+		yield relative(path.relative_to(root).as_posix()), read_file(root, path)
 
 
 def _check_paths(entries, absent=()):
@@ -138,7 +138,7 @@ def _check_paths(entries, absent=()):
 			raise ValueError(f"conflicting fixture paths for {path}")
 
 
-def resolve_io(folder, name, props):
+def resolve_io(folder, name, props, *, document=None):
 	"""Resolve all inputs before matching unchanged rows, regardless of row order."""
 	initial = {}
 	for text, value in props.get("initial", ()):
@@ -170,6 +170,12 @@ def resolve_io(folder, name, props):
 					raise ValueError(f"unchanged requires initial {path}")
 				data = initial[path]
 			final[path] = (kind, data)
+	if document is not None:
+		# A document is a required regular file, including for ancestor conflicts.
+		kind, _ = final.setdefault(document, ("exists", None))
+		if kind != "exists":
+			# Only an explicit existence check can share the document path.
+			raise ValueError(f"document conflicts with {kind} {document}")
 	_check_paths(final, {path for path, (kind, _) in final.items() if kind == "absent"})
 	streams = tuple(_stream(folder, name, key, props) for key in STREAMS)
 	return CaseIO(*streams, tuple(initial.items()), tuple((path, *rule) for path, rule in final.items()))

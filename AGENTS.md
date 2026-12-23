@@ -53,6 +53,7 @@ Follow the [T0–T5 build and test plan](docs/testing-plan.md) for migration wor
 - Use `make -s test LIST=cases` for qualified fixture selectors. Declare legacy table ownership with `legacy(check)` beside registration. Keep each table under one owner and run `make test TEST=runner_discovery` when changing discovery.
 - For a declarative fixture, put literal tab-separated rows in `tests/fixtures/<group>/cases.tsv`. Follow the [profile examples](docs/tooling.md#shared-tests) and run a single member with `make test TEST=runner/shared/other`. The table owns registration and requests the native driver automatically.
 - Use [byte and file expectations](docs/tooling.md#byte-and-file-expectations) for declarative runtime checks. Keep raw samples byte-exact. Run `make test TEST=runner/io` for shared input, case overrides and independent ordinary and optimized outputs.
+- Use [JSON expectations](docs/tooling.md#json-expectations) for partial object matches, exact arrays and counts over one document. Keep cross-document relationships in Python. Run `make test TEST=runner_documents` when changing pointer or matching semantics.
 
 ## Copyright headers
 

@@ -17,3 +17,10 @@ inline	stdin	[0,255]
 inline	stdout	[0,255]
 inline	initial	nested/out.bin	""
 inline	file	nested/out.bin	[0,255]
+document	stdin	"{\"a/b\":{\"~key\":[null,1,false]}}"
+document	initial	nested/out.bin	[]
+document	json	/a~1b/~0key	[null,1.0,false]
+document	json-has	/a~1b/~0key	null
+document	json-count	/a~1b/~0key	1	false
+document	exit	0
+document	exit-o2	0

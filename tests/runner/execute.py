@@ -3,10 +3,10 @@
 
 """Execute selected manifest profiles using the shared process recorder."""
 
-import json
 from pathlib import Path
 
-from .operations import Operations, unique
+from .documents import MISSING
+from .operations import Operations, decode
 from .process import Failure
 
 
@@ -46,6 +46,8 @@ def _driver(ops, profile, source):
 	command = profile.command
 	io = profile.io
 	io.prepare(ops.case.cwd)
+	doc = MISSING
+	stdout = b""
 	if command in ("inspect", "check"):
 		# Machine commands validate JSON framing and diagnostics even on success.
 		machine = ops.inspect if command == "inspect" else ops.check
@@ -58,18 +60,21 @@ def _driver(ops, profile, source):
 			# Expansion and build failures publish their machine diagnostics to a file.
 			args.extend(["--report", report])
 		result = ops.run(command, [ops.config.native, *args], status=profile.exit,
-			inputs=[source] if source else (), stdin=io.stdin, stdout=io.stdout or b"",
+			inputs=[source] if source else (), stdin=io.stdin, stdout=profile.stdout,
 			stderr=None if profile.error else io.stderr or b"")
-		if not profile.error:
-			# Ordinary stream and exit assertions were checked by the recorder.
-			return
-		doc = json.loads(report.read_bytes(), object_pairs_hook=unique)
-		if doc.get("command") != command or f"error[{profile.error[0]}]".encode() not in result.stderr:
-			# The machine report and the human diagnostic must agree.
-			raise Failure(f"expected {command} rejection {profile.error[0]}")
+		stdout = result.stdout
+		if profile.error:
+			# Read the runner-owned rejection report once for both kinds of checks.
+			doc = decode(report.read_bytes())
+			if doc.get("command") != command or f"error[{profile.error[0]}]".encode() not in result.stderr:
+				# The machine report and the human diagnostic must agree.
+				raise Failure(f"expected {command} rejection {profile.error[0]}")
 	if profile.error:
 		# Both report channels must identify the same source bytes.
 		validate_diagnostic(profile, source, doc)
+	if profile.document:
+		# Machine and rejection reports have already passed their command contracts.
+		profile.document.verify(ops.case.cwd, stdout, doc)
 
 
 def _program(ops, profile, source):
@@ -86,9 +91,12 @@ def _program(ops, profile, source):
 		cwd = ops.case.optimized_cwd if optimized else ops.case.cwd
 		io = profile.io
 		io.prepare(cwd)
-		ops.execute(path, *profile.args, cwd=cwd, status=status,
-			stdin=io.stdin, stdout=io.stdout or b"", stderr=io.stderr or b"")
+		result = ops.execute(path, *profile.args, cwd=cwd, status=status,
+			stdin=io.stdin, stdout=profile.stdout, stderr=io.stderr or b"")
 		io.verify(cwd, f"line {profile.line} {cwd.name}")
+		if profile.document:
+			# Each execution owns its stdout and generated files.
+			profile.document.verify(cwd, result.stdout)
 
 
 def execute(job, profiles):
