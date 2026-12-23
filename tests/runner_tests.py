@@ -12,6 +12,7 @@ import tempfile
 from unittest import TestCase
 
 from runner import Config, Run
+from runner_support import development_source
 
 
 def runner_context():
@@ -20,6 +21,20 @@ def runner_context():
 	cwd, env = Path.cwd(), dict(os.environ)
 	with tempfile.TemporaryDirectory(dir="build", prefix="runner context ") as directory:
 		root = Path(directory).absolute()
+		# Development checks must never edit an absolute checkout path or an escaped copy.
+		(root / "src").mkdir()
+		relative = Path("src/main.xlls")
+		(root / relative).touch()
+		(root / "src/link").symlink_to("../outside")
+		for source in (relative, root / relative, "src/../src/main.xlls"):
+			# The nested build and all edits must use the same private spelling.
+			settings = Config(root, {"XLLC_ROOT": str(source)})
+			check.assertEqual(development_source(settings), relative)
+			check.assertIn(f"XLLC_ROOT={source}", settings.make_settings)
+		for source in ("src/../outside", root / "outside", "src/link"):
+			# Reject paths outside the copied source tree before running Make.
+			with check.assertRaisesRegex(ValueError, "XLLC_ROOT"):
+				development_source(Config(root, {"XLLC_ROOT": str(source)}))
 		fixture = root / "shared input"
 		fixture.mkdir()
 		source = fixture / "write.py"

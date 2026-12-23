@@ -33,7 +33,10 @@ from module_tests import (
 	native_imports, native_managed_access, native_managed_visibility, native_mixed, native_operand_access, native_visibility,
 )
 from rejection_tests import case_diagnostics, case_sources, cases as rejection_cases, check_rejections, check_type_rejection, rejections
-from runner_support import bootstrap, build, compiler, fingerprint, inspect_json, llvm, report, run_example, selected, source_build, unique
+from runner_support import (
+	bootstrap, build, compiler, development_source, fingerprint, inspect_json, llvm, report, run_example,
+	selected, source_build, unique,
+)
 from runner import Config
 from runner.discovery import legacy
 from runner.schedule import run_selected, workers
@@ -6758,7 +6761,9 @@ def _development(job, *, recovery):
 	"""Keep the entire Make history of each sequence in its own retained tree."""
 	root = job.group.work.resolve() / "development tree"
 	root.mkdir()
-	args, env = source_build(root)
+	config = job.group.config
+	source = development_source(config)
+	args, env = source_build(root, source=source, environ=config.env)
 	# Use the actual runner and only the inputs needed for these filtered builds.
 	(root / "tests/run").mkdir(parents=True)
 	# The runner imports subsystem modules before applying the test filter.
@@ -6784,7 +6789,7 @@ def _development(job, *, recovery):
 
 	driver = root / "build/xllc"
 	trace = root / "python.args"
-	expected = ["bootstrap/xllc.py", "build", str(compiler_root), "-o", "build/stage-1/xllc.bc"]
+	expected = ["bootstrap/xllc.py", "build", str(source), "-o", "build/stage-1/xllc.bc"]
 	intermediate = root / "build/stage-1/xllc"
 	stage2 = root / "build/stage-2/xllc"
 	settings = root / "build/settings"
@@ -6848,7 +6853,7 @@ exec make "$@"
 		"""Start each sequence from an independently verified three-generation build."""
 		# Both roots already exist before the first build, so only selection can invalidate it.
 		alternate = root / "src/alternate root #1.xlls"
-		shutil.copyfile(compiler_root, alternate)
+		shutil.copyfile(root / source, alternate)
 		trace.write_text("")
 		# A fresh source tree cannot depend on an existing driver or a selected test compiler.
 		if (root / "build").exists():
@@ -6885,7 +6890,8 @@ exec make "$@"
 		"""Require complete bitcode and a working executable for every generation."""
 		for binary in (intermediate, stage2, driver):
 			# Every compiler must carry the archive version outside the source tree.
-			result = subprocess.run([binary, "--version"], capture_output=True, timeout=15)
+			result = subprocess.run([binary, "--version"], cwd=job.group.work, env=env,
+				capture_output=True, timeout=15)
 			if (not binary.with_suffix(".bc").stat().st_size or result.returncode or result.stderr
 					or result.stdout != f"xllc 0.0.{expected}\n".encode()):
 				sys.exit(f"native_development: invalid generation {binary}: {result}")
@@ -6955,7 +6961,7 @@ exec make "$@"
 			return rule.removeprefix(target + b": ").removesuffix(suffix), sorted(paths)
 
 		# Keep one end-to-end CLI depfile as a byte-exact check on the inventory probe.
-		translation = subprocess.run([sys.executable, "bootstrap/xllc.py", "build", compiler_root,
+		translation = subprocess.run([sys.executable, "bootstrap/xllc.py", "build", source,
 			"-o", "build/parity.bc", "--depfile", python_deps], cwd=root, env=env, capture_output=True, timeout=120)
 		if translation.returncode:
 			# Report the isolated translator's output through the coordinator.
@@ -6969,7 +6975,7 @@ exec make "$@"
 		def parity(*, baseline=False):
 			"""Rediscover the isolated bootstrap graph without reassembling unused bitcode."""
 			paths = {}
-			stage.read_module(root / compiler_root, paths)
+			stage.read_module(root / source, paths)
 			rule = stage.make_rule("build/parity.bc", paths)
 			if baseline:
 				# Check the CLI output before any later edit replaces it.
@@ -7026,10 +7032,10 @@ exec make "$@"
 		external.write_text("; dependency\n")
 		alias = root / "alias.ll"
 		alias.symlink_to(external.name)
-		selected = root / compiler_root
+		selected = root / source
 		original = selected.read_bytes()
 		selected.write_bytes(original + b'\n&include "../alias.ll"\n')
-		rebuild("-W", str(compiler_root))
+		rebuild("-W", str(source))
 		parity()
 		for graph in (python_deps, native_deps):
 			# A matching escaped byte sequence alone cannot prove Make tracked the file.
@@ -7768,9 +7774,9 @@ def registered():
 		),
 		*groups(binding_inventory),
 		*groups(native_header_inventory, native=True),
-		# Each development sequence owns a source copy. Both comparisons read the
-		# prepared generations and own distinct published evidence directories.
-		*groups(native_development_graph, native_development_recovery, context=True, parallel=True),
+		# Only the private source builds can start alongside serial procedures.
+		*groups(native_development_graph, native_development_recovery, context=True, isolated=True),
+		# Both comparisons read prepared generations and publish distinct evidence.
 		*groups(native_fixpoint, native=True, context=True, parallel=True),
 		*groups(native_reproduction, native=True, parallel=True),
 	)

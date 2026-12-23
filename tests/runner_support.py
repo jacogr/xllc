@@ -103,7 +103,19 @@ def fingerprint(data):
 	return f"{value:016x}"
 
 
-def source_build(root):
+def development_source(config):
+	"""Map the selected checkout source to a path inside each private copy."""
+	source = config.root / config.env.get("XLLC_ROOT", "src/xllc.xlls")
+	try:
+		# Resolve both absolute overrides and symlinks before joining a writable tree.
+		relative = source.resolve().relative_to(config.root.resolve() / "src")
+	except ValueError:
+		# The development checks deliberately edit this file during the build.
+		raise ValueError(f"native_development: XLLC_ROOT must be under src: {source}") from None
+	return Path("src") / relative
+
+
+def source_build(root, *, source=compiler_root, environ=None):
 	"""Prepare a source-only Make fixture and trace each Python invocation."""
 	shutil.copyfile("Makefile", root / "Makefile")
 	shutil.copytree("src", root / "src")
@@ -125,11 +137,13 @@ fi
 exec "$INTERPRETER" "$@"
 """)
 	probe.chmod(0o755)
-	env = {**os.environ, "PATH": str(root) + os.pathsep + os.environ["PATH"], "INTERPRETER": sys.executable}
+	env = dict(os.environ if environ is None else environ)
+	env["PATH"] = str(root) + os.pathsep + env["PATH"]
+	env["INTERPRETER"] = sys.executable
 	# A source archive has no .git and must not inherit the parent checkout's revision.
 	env["XLLC_BUILD_VERSION"] = "261219.1114-2e5445d"
 	# The outer Make has already applied host SDK flags. Pass them through once.
-	args = ["make", f"XLLC_ROOT={compiler_root}"]
+	args = ["make", f"XLLC_ROOT={source}"]
 	if "LDFLAGS" in env:
 		# Command-line assignment prevents appending the SDK options a second time.
 		args.append("LDFLAGS=" + env["LDFLAGS"])
