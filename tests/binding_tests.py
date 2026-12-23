@@ -627,11 +627,19 @@ def check_binding_annotations(abi, functions):
 				if (arg and arg["mode"] != "ordinary" or typ["kind"] != "pointer"
 						or typ.get("readonly", False) != readonly):
 					sys.exit(f"native_c_bindings: changed pointer access for {name} slot {slot}")
+	# Static results are borrowed. The reentrant calls return the caller's writable record.
+	for name in ("gmtime", "localtime"):
+		for suffix, result, inputs in (("", "ptr(&const %Tm)", ["ptr(&const i64)"]),
+				("_r", "ptr(%Tm)", ["ptr(&const i64)", "ptr(%Tm)"])):
+			item = functions[name + suffix]
+			if item["return"]["spelling"] != result or [p["type"]["spelling"] for p in item["parameters"]] != inputs:
+				sys.exit(f"native_c_bindings: changed calendar storage for {name}{suffix}")
 	for name, slot, spelling in (("clock_gettime", 1, "ptr"), ("clock_getres", 1, "ptr(%Timespec)"),
-			("timespec_get", 0, "ptr(%Timespec)")):
-		# Keep the raw timing buffer compatible and require typed storage on the new calls.
+			("timespec_get", 0, "ptr(%Timespec)"), ("time", 0, "ptr(i64)"), ("mktime", 0, "ptr(%Tm)"),
+			("strftime", 0, "ptr(i8)"), ("strftime", 2, "ptr(&const i8)"), ("strftime", 3, "ptr(&const %Tm)")):
+		# Preserve the raw timing buffer and the typed calendar arguments.
 		if functions[name]["parameters"][slot]["type"]["spelling"] != spelling:
-			sys.exit(f"native_c_bindings: changed clock output for {name}")
+			sys.exit(f"native_c_bindings: changed time argument for {name} slot {slot}")
 	for name, slot in {"fopen": 0, "tmpfile": 0, "fread": 4, "fwrite": 4, "fclose": 1,
 			"ferror": 1, "fflush": 1, "fseek": 1, "fileno": 1, "fgetc": 1, "fputc": 2,
 			"feof": 1, "clearerr": 1, "ftell": 1, "rewind": 1, "fgets": 3, "fputs": 2,
@@ -696,6 +704,8 @@ def native_c_bindings():
 		reviewed = {key: {} for key in abi["PILOTS"]}
 		omissions = {("errno.h", "errno"), ("limits.h", "CHAR_MIN"), ("limits.h", "CHAR_MAX")} | {("sys/wait.h", name)
 			for name in ("WIFEXITED", "WEXITSTATUS", "WIFSIGNALED", "WTERMSIG")}
+		# The fixed-format string conversions lack an explicit output capacity.
+		omissions.update(("time.h", name) for name in ("asctime", "ctime", "asctime_r", "ctime_r"))
 		# Rounding mode is dynamic and long double precision varies within Linux.
 		omissions.update(("float.h", name) for name in ("FLT_ROUNDS", "DECIMAL_DIG", "LDBL_MANT_DIG",
 			"LDBL_DIG", "LDBL_DECIMAL_DIG", "LDBL_MAX", "LDBL_MIN", "LDBL_TRUE_MIN", "LDBL_EPSILON"))
@@ -804,6 +814,12 @@ def native_c_bindings():
 			check_integer_constants(abi, clang, constants, expanded)
 			check_record_layout(abi, driver, env, clang, work, "time.h", "Timespec", "timespec",
 				{"tv_sec": ("long", "i64"), "tv_nsec": ("long", "i64")})
+			# Darwin declares a mutable zone pointer. Both bindings protect the borrowed name.
+			calendar = dict.fromkeys("tm_sec tm_min tm_hour tm_mday tm_mon tm_year tm_wday tm_yday tm_isdst".split(),
+				("int", "i32"))
+			calendar["tm_gmtoff"] = ("long", "i64")
+			calendar["tm_zone"] = ("char *" if host == "darwin" else "const char *", "ptr(&const i8)")
+			check_record_layout(abi, driver, env, clang, work, "time.h", "Tm", "tm", calendar)
 			check_binding_abi(abi, clang, reviewed, expanded)
 			functions = {item["name"][1:]: item for item in doc["declarations"] if item["kind"] == "function"}
 			for public, physical in reviewed["stdio.h"].items():

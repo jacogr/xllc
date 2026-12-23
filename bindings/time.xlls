@@ -32,3 +32,39 @@ declare i64 @clock()
 	&const CLOCK_PROCESS_CPUTIME_ID = 2
 	&const CLOCK_THREAD_CPUTIME_ID = 3
 }
+
+; Broken-down calendar time. The zone name is borrowed even in a caller-owned record.
+%Tm = &type {
+	tm_sec: i32, tm_min: i32, tm_hour: i32, tm_mday: i32, tm_mon: i32,
+	tm_year: i32, tm_wday: i32, tm_yday: i32, tm_isdst: i32,
+	tm_gmtoff: i64, tm_zone: ptr(&const i8)
+}
+
+; Return epoch seconds and optionally store them in the supplied time_t slot.
+declare i64 @time(ptr(i64))
+
+; Return the difference in seconds between two time_t values.
+declare double @difftime(i64, i64)
+
+; Borrow static UTC storage that a later calendar conversion can overwrite.
+declare ptr(&const %Tm) @gmtime(ptr(&const i64))
+
+; Borrow static local storage that a later calendar conversion can overwrite.
+declare ptr(&const %Tm) @localtime(ptr(&const i64))
+
+; Fill the caller's UTC record and return its address or null.
+declare ptr(%Tm) @gmtime_r(ptr(&const i64), ptr(%Tm))
+
+; Fill the caller's local record and return its address or null.
+declare ptr(%Tm) @localtime_r(ptr(&const i64), ptr(%Tm))
+
+; Interpret and normalize a writable local calendar record.
+declare i64 @mktime(ptr(%Tm))
+
+; Format into a caller-owned buffer with a byte capacity including the terminator.
+declare i64 @strftime(ptr(i8), i64, ptr(&const i8), ptr(&const %Tm))
+
+; @skip asctime — fixed format and shared output storage, use strftime
+; @skip ctime — fixed format and shared output storage, use localtime_r and strftime
+; @skip asctime_r — no output capacity argument, use strftime
+; @skip ctime_r — no output capacity argument, use localtime_r and strftime

@@ -10,7 +10,7 @@
 &import <fcntl.h> { @open, &O_RDONLY, &O_WRONLY, &O_CREAT, &O_EXCL, &O_CLOEXEC, &S_IRUSR, &S_IWUSR }
 &import <unistd.h> { @read, @write, @dup, @close, @lseek }
 &import <stdio.h> { @fileno, &SEEK_SET, @sscanf, @printf, @snprintf, @tmpfile, @fputc, @rewind, @fgetc, @fputs, @fgets, @fclose }
-&import <time.h> { %Timespec, @clock_gettime, @clock_getres, &CLOCK_MONOTONIC }
+&import <time.h> { %Tm, @gmtime_r, @strftime, %Timespec, @clock_gettime, @clock_getres, &CLOCK_MONOTONIC }
 &import <float.h> { &FLT_TRUE_MIN, &DBL_TRUE_MIN }
 &import <limits.h> { &LLONG_MAX, &ULLONG_MAX }
 &import <errno.h> { @errno_location, &EILSEQ }
@@ -51,6 +51,17 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	&if icmp ne i32 &(@clock_gettime(&CLOCK_MONOTONIC, &addr(~sample))), 0 { &ret 36 }
 	; Nanoseconds must be nonnegative and below one second.
 	&if icmp uge i64 ~sample/tv_nsec, 1000000000 { &ret 37 }
+	; Convert a fixed epoch into caller-owned UTC storage independently of local time.
+	~epoch: i64 = 0
+	~utc: %Tm
+	%calendar = @gmtime_r(&addr(~epoch), &addr(~utc))
+	; Only a successful conversion initializes the calendar fields.
+	&if icmp ne ptr %calendar, &addr(~utc) { &ret 38 }
+	&if icmp ne i32 ~utc/tm_year, 70 { &ret 39 }
+	; Pass the returned alias to a read-only calendar parameter.
+	~year: [5 x i8]
+	%formatted = @strftime(&addr(~year[0]), 5, &"%Y", %calendar)
+	&if icmp ne i64 %formatted, 4 { &ret 40 }
 	; Widen the smallest float subnormal before comparing the two precisions.
 	%tiny = fpext float &FLT_TRUE_MIN to double
 	&if fcmp ole double %tiny, &DBL_TRUE_MIN { &ret 21 }

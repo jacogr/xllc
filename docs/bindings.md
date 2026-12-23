@@ -27,7 +27,7 @@ The [maintained disk bindings](../bindings) cover the compiler's libc and POSIX 
 | [dirent.h](../bindings/dirent.xlls) | opendir, readdir, closedir |
 | [fcntl.h](../bindings/fcntl.xlls) | open, fcntl, access modes and descriptor flags |
 | [sys/wait.h](../bindings/sys/wait.xlls) | waitpid |
-| [time.h](../bindings/time.xlls) | clock, clock_gettime, clock_getres, timespec_get and clock identifiers |
+| [time.h](../bindings/time.xlls) | clock, clock_gettime, clock_getres, timespec_get, clock identifiers, time, difftime, gmtime, localtime, gmtime_r, localtime_r, mktime, strftime |
 | [float.h](../bindings/float.xlls) | float and double limits, precision and exponent ranges |
 | [limits.h](../bindings/limits.xlls) | integer bounds, CHAR_BIT and MB_LEN_MAX |
 | [errno.h](../bindings/errno.xlls) | errno_location and shared error codes |
@@ -99,6 +99,21 @@ UTC with C11, call `@timespec_get(&addr(~sample), &TIME_UTC)` and check for
 value before converting with `&CLOCKS_PER_SEC`. Use unsigned conversion on
 Darwin and signed conversion on glibc. The process and thread CPU clock
 identifiers instead select `%Timespec` readings via `@clock_gettime`.
+
+Use a signed `i64` for `time_t` seconds. `@time` can store the result in a
+writable slot or accept null. `@difftime` returns the difference in seconds
+as a `double`. For UTC, pass a pointer to the seconds and caller-owned
+`%Tm` storage to `@gmtime_r`. Use `@localtime_r` for local time. Check the
+returned pointer for null before reading the record. The year counts from
+1900 and the month counts from zero.
+
+`@gmtime` and `@localtime` return borrowed, read-only pointers into static
+storage that another conversion can overwrite. Never free those pointers.
+Even in a caller-owned record, `tm_zone` borrows the zone name. Copy the
+name if it must survive changes to the timezone. `@mktime` interprets and
+normalizes a writable record in local time. Use `@strftime` with a separate
+writable output buffer, its byte capacity, a format and a readable record.
+A zero result gives no usable length.
 
 Use an explicit variadic call for `@open`. Combine one access mode with any
 optional flags using `or i32`. To read an existing file with a NUL-terminated
