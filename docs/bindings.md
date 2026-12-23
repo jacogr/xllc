@@ -28,6 +28,7 @@ The [maintained disk bindings](../bindings) cover the compiler's libc and POSIX 
 | [fcntl.h](../bindings/fcntl.xlls) | fcntl |
 | [sys/wait.h](../bindings/sys/wait.xlls) | waitpid |
 | [time.h](../bindings/time.xlls) | clock_gettime |
+| [limits.h](../bindings/limits.xlls) | integer bounds, CHAR_BIT and MB_LEN_MAX |
 | [errno.h](../bindings/errno.xlls) | errno_location and shared error codes |
 | [mach-o/dyld.h](../bindings/mach-o/dyld.xlls) | _NSGetExecutablePath on Darwin |
 
@@ -83,6 +84,12 @@ Pass `@fgets` a writable byte buffer, a positive `i32` capacity including room f
 Use explicit LLVM calls for formatted I/O. Pass a read-only NUL-terminated format. For output, promote a `float` to `double` with `fpext` and narrow integers to C `int` with `sext` or `zext` according to signedness. The [shared consumer](../tests/native/c_bindings.xlls) passes both promoted types to `@snprintf`. Supply a writable buffer and its `i64` byte capacity including the terminator. Keep the destination disjoint from the format and any string inputs. A negative result indicates failure. A nonnegative result at least as large as capacity indicates that the full string did not fit. For `@fprintf`, pass the stream before the format and keep the format separate from stream storage.
 
 Import `@scanf`, `@fscanf` and `@sscanf` by their public names. [OS guards](inputs.md#host-guards) select direct Darwin calls or glibc’s `__isoc99_` symbols. Supply writable pointers matching the format, such as a pointer to `i32` for `%d`, `float` for `%f` or `double` for `%lf`. Bound string fields to leave space for the terminator. Keep input, format and output storage separate and check the assignment count before reading outputs. Explicit LLVM calls leave these contracts with the caller.
+
+Import integer bounds with `&import <limits.h> { &INT_MIN, &ULLONG_MAX }`.
+Use `i32` for the promoted character, short and int limits and `i64` for long
+and long long. The operands are decimal constants. Choose signed or unsigned
+LLVM operations to match the value. Use explicit signed or unsigned character
+bounds since plain `char` varies by architecture.
 
 Import error numbers such as `&EDOM`, `&ERANGE` and `&EILSEQ` from `<errno.h>`. Values follow the selected OS.
 

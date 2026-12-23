@@ -28,6 +28,19 @@ ERROR_NUMBERS = """E2BIG EACCES EADDRINUSE EADDRNOTAVAIL EAFNOSUPPORT EAGAIN EAL
 	EPROTO EPROTONOSUPPORT EPROTOTYPE ERANGE EREMOTE EROFS ESHUTDOWN ESOCKTNOSUPPORT ESPIPE ESRCH ESTALE
 	ETIME ETIMEDOUT ETOOMANYREFS ETXTBSY EUSERS EWOULDBLOCK EXDEV""".split()
 
+# C11 promotes the narrow limits to int. Preserve distinct LP64 types at equal widths.
+INTEGER_CONSTANTS = {
+	"errno.h": {("int", 32): ERROR_NUMBERS},
+	"limits.h": {
+		("int", 32): "CHAR_BIT MB_LEN_MAX SCHAR_MIN SCHAR_MAX UCHAR_MAX SHRT_MIN SHRT_MAX USHRT_MAX INT_MIN INT_MAX".split(),
+		("unsigned int", 32): ["UINT_MAX"],
+		("long", 64): ["LONG_MIN", "LONG_MAX"],
+		("unsigned long", 64): ["ULONG_MAX"],
+		("long long", 64): ["LLONG_MIN", "LLONG_MAX"],
+		("unsigned long long", 64): ["ULLONG_MAX"],
+	},
+}
+
 # Keep the S6 comparator sample separate from shipped conversions.
 CALLBACKS = ["qsort", "bsearch"]
 

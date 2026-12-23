@@ -442,18 +442,27 @@ def binding_sdk_flags():
 	return ["-isysroot", sdk]
 
 
-def check_errno_constants(clang, names, expanded):
-	"""Check imported error numbers and their C type against the host header."""
-	values = dict(re.findall(r"^@error_(\w+) = constant i32 (\d+)$", expanded, re.M))
-	if not names or values.keys() != set(names):
-		# A missing or malformed expansion must not silently reduce the C probe.
-		sys.exit(f"native_c_bindings: incomplete errno expansion {values.keys() ^ set(names)}")
-	probe = ["#include <errno.h>"]
-	for name, value in values.items():
-		# Resolve aliases such as EWOULDBLOCK using the C preprocessor.
-		probe.append(f'_Static_assert(_Generic(({name}), int: 1, default: 0) && ({name}) == {value}, "{name}");')
-	subprocess.run([*clang, *binding_sdk_flags(), "-std=c11", "-fsyntax-only", "-x", "c", "-"],
-		input="\n".join(probe) + "\n", text=True, check=True, timeout=30)
+def check_integer_constants(clang, constants, expanded):
+	"""Compare imported decimal operands with the host's C types and mathematical values."""
+	values = {(name, int(width)): int(value) for name, width, value in
+		re.findall(r"^@integer_(\w+) = constant i(\d+) (-?\d+)$", expanded, re.M)}
+	for key, groups in constants.items():
+		# Use a separate translation unit per header to avoid incidental macro definitions.
+		probe = [f"#include <{key}>"]
+		for (ctype, bits), names in groups.items():
+			# Check the C type before widening both sides to avoid unsigned wraparound.
+			for name in names:
+				if (name, bits) not in values:
+					# A missing or malformed expansion must not silently reduce the probe.
+					sys.exit(f"native_c_bindings: missing integer expansion {key} {name}")
+				value = values[name, bits]
+				# Apply the sign after widening so even the minimum signed long is exact.
+				literal = f"(__int128){abs(value)}ULL"
+				sign = "-" if value < 0 else ""
+				probe.append(f'_Static_assert(_Generic(({name}), {ctype}: 1, default: 0) && '
+					f'sizeof({name}) * __CHAR_BIT__ == {bits} && (__int128)({name}) == {sign}{literal}, "{name}");')
+		subprocess.run([*clang, *binding_sdk_flags(), "-std=c11", "-fsyntax-only", "-x", "c", "-"],
+			input="\n".join(probe) + "\n", text=True, check=True, timeout=30)
 
 
 def check_binding_abi(abi, clang, reviewed, expanded):
@@ -590,7 +599,7 @@ def native_c_bindings():
 		origins = {}
 		unprobed = set()
 		reviewed = {key: {} for key in abi["PILOTS"]}
-		omissions = {("errno.h", "errno")} | {("sys/wait.h", name)
+		omissions = {("errno.h", "errno"), ("limits.h", "CHAR_MIN"), ("limits.h", "CHAR_MAX")} | {("sys/wait.h", name)
 			for name in ("WIFEXITED", "WEXITSTATUS", "WIFSIGNALED", "WTERMSIG")}
 		# Long double arguments and results require target selection beyond OS guards.
 		omissions.update(("math.h", name + "l") for name in abi["MATH"])
@@ -604,7 +613,7 @@ def native_c_bindings():
 			# Linux uses procfs in place of both Darwin path queries.
 			omissions.update({("fcntl.h", "F_GETPATH"), ("mach-o/dyld.h", "_NSGetExecutablePath")})
 		requests = []
-		error_names = abi["ERROR_NUMBERS"]
+		constants = abi["INTEGER_CONSTANTS"]
 		skips = set()
 		for index, (key, source) in enumerate(headers.items()):
 			# Reuse the bootstrap selector without opening dependencies on the other host.
@@ -623,13 +632,16 @@ def native_c_bindings():
 				if public[1:] not in abi["PILOTS"].get(key, ()) and exports.pop((key, physical), None) != public:
 					sys.exit(f"native_c_bindings: unexpected {host} alias {physical} as {public}")
 			requests.append(f"&import <{key}> as h{index}")
-			if key == "errno.h":
+			if key in constants:
 				# Check both OS selections even when only one can run the native probe.
 				active = re.findall(r"^\s*&const\s+(\w+)\s*=", body, re.M)
-				if sorted(active) != sorted(error_names):
+				expected_names = [name for names in constants[key].values() for name in names]
+				if sorted(active) != sorted(expected_names):
 					# Reject missing, duplicate or unreviewed names before importing the public set.
-					sys.exit(f"native_c_bindings: {host} errno names differ {set(active) ^ set(error_names)}")
-				requests.extend(f"@error_{name} = constant i32 h{index}::&{name}" for name in error_names)
+					sys.exit(f"native_c_bindings: {host} {key} names differ {set(active) ^ set(expected_names)}")
+				for (_, bits), names in constants[key].items():
+					# Use the width of the promoted expression in the bitcode consumer.
+					requests.extend(f"@integer_{name} = constant i{bits} h{index}::&{name}" for name in names)
 			for line in map(str.strip, body.splitlines()):
 				# The public spelling may differ from the physical declaration.
 				if not line.startswith("declare "):
@@ -683,7 +695,7 @@ def native_c_bindings():
 				# Missing or misplaced functions indicate a provider or alias mismatch.
 				sys.exit(f"native_c_bindings: wrong host declarations {actual.items() ^ origins.items()}")
 			expanded = subprocess.check_output([driver, "expand", all_headers], env=env, timeout=30).decode()
-			check_errno_constants(clang, error_names, expanded)
+			check_integer_constants(clang, constants, expanded)
 			check_binding_abi(abi, clang, reviewed, expanded)
 			functions = {item["name"][1:]: item for item in doc["declarations"] if item["kind"] == "function"}
 			for public, physical in reviewed["stdio.h"].items():
