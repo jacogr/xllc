@@ -40,6 +40,8 @@ When inspection cannot answer a relevant question or gives a misleading answer, 
 
 ## Language changes
 
+Use `&operand(value)` to emit a complete LLVM type and value inside a native instruction. For a nested instruction, write the result type explicitly, as in `store i32 &(mul i32 %a, %b), ptr %out`. Run `make test TEST=native_materialized_operands` for placement and evaluation order.
+
 Declare managed records with `%Name = &struct { field: Type }`. Keep `&type(T)` for type substitution. Run `make test TEST=native_types` for layouts and `make test TEST=native_expand_fields` for field access.
 
 Write `%Name = &alias Type` at module and function scope. Run `make test TEST=native_local_aliases` for lexical scope, shadowing and SSA name reuse.

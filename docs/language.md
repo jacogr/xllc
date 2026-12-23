@@ -132,7 +132,7 @@ declaration = mutable (":" type [ "=" rhs ] | "=" rhs) | "&own" mutable [ ":" ty
 reference   = ("&ref" | "&const") mutable [ ":" type ] "=" operand
 ssaDef      = local [ ":" type ] "=" (instruction | [ type ] ([ "&try" ] call | path | address | size | nested))
 size        = ("&sizeof" | "&alignof" | "&len") "(" (type | queryValue) ")"
-nativePair  = "&typed" "(" operand ")"
+nativePair  = "&operand" "(" operand ")"
 nativeType  = "&type" "(" type ")" | localType
 localType   = "&typeof" "(" queryValue ")"
 localAlias  = namedType "=" "&alias" type
@@ -411,14 +411,16 @@ A bare generic variable has no fixed LLVM representation. Use `&type(ptr(T))` fo
 
 ### Typed native operands
 
-Inside a function, `&typed(value)` inserts the resolved LLVM type, a space and the materialized value. It evaluates once in left-to-right operand order. A path captures its base before evaluating the index. Taking the address skips the final load.
+Inside a function, `&operand(value)` inserts the resolved LLVM type, a space and the materialized value. It evaluates once in left-to-right operand order. A path captures its base before evaluating the index. Taking the address skips the final load.
 
 ```llvm
-store &typed(~items[@next()]), ptr %destination
-%result = call i32 %callback(&typed(~count), &typed(&addr(~entry)), ptr nonnull %context)
+store &operand(~items[@next()]), ptr %destination
+%result = call i32 %callback(&operand(~count), &operand(&addr(~entry)), ptr nonnull %context)
 ```
 
-Literal defaults apply independently of the surrounding opcode or callee. Supply an explicit type for an unknown SSA result or a context-only literal, as in `&typed(i32 %raw)` or `&typed(ptr null)`. For an erased object, use `&typed(&addr(~item))` or a managed by-value call. Variadic arguments retain their chosen widths. Write attributes between the type and value explicitly.
+A nested instruction or call written as `&(...)` supplies only the value. In `store i32 &(mul i32 %a, %b), ptr %out`, the author supplies the result type.
+
+Literal defaults apply independently of the surrounding opcode or callee. Supply an explicit type for an unknown SSA result or a context-only literal, as in `&operand(i32 %raw)` or `&operand(ptr null)`. For an erased object, use `&operand(&addr(~item))` or a managed by-value call. Variadic arguments retain their chosen widths. Write attributes between the type and value explicitly.
 
 Use this form where a native instruction accepts a complete type and operand. Initializers, phi edges, constant expressions, metadata and other positions that cannot stage instructions reject it. Use `&type` or `&typeof` when only the type is needed.
 
@@ -765,7 +767,7 @@ Capture the destination before evaluating arguments. Call once with independent 
 
 Nested calls require their own markers. In `&ret &try @combine(~first, &try @read(), @last())`, capture the first argument before calling `@read`. If it fails, return false without executing `@last` or `@combine`. An outer guard or local failure arm handles only its own call. A nested failure propagates from the enclosing fallible function. In a native plain `i1` return expression such as `&ret @operation(&try @read())`, rejection skips `@operation`, runs failure cleanup and returns `false`. A successful read lets the result of `@operation` select the outcome.
 
-In a native instruction, use `&(&try @read())` for a value or `&typed(&try @read())` for the type and value together. The [native operand policy](#native-llvm-compatibility) must allow prerequisite instructions. For a phi input, bind the result on its incoming path. Propagation splits the block. After the last propagation, branch through a fresh explicit label such as `%incoming` before jumping to the phi block. Use `%incoming` as the predecessor in the phi pair.
+In a native instruction, use `&(&try @read())` for a value or `&operand(&try @read())` for the type and value together. The [native operand policy](#native-llvm-compatibility) must allow prerequisite instructions. For a phi input, bind the result on its incoming path. Propagation splits the block. After the last propagation, branch through a fresh explicit label such as `%incoming` before jumping to the phi block. Use `%incoming` as the predecessor in the phi pair.
 
 ### Boolean propagation
 

@@ -13,12 +13,12 @@ plain-bool	invalid_try_result	@f
 plain-value	invalid_try_result	@f
 optional-caller	invalid_try_result	@f
 phi-inline	direct_operand_required	&
-phi-typed	direct_operand_required	&typed
-metadata	constant_operand_required	&typed
+phi-typed	direct_operand_required	&operand
+metadata	constant_operand_required	&operand
 immediate	constant_operand_required	&
 constant-expression	constant_operand_required	&
-switch	constant_operand_required	&typed
-invoke	constant_operand_required	&typed
+switch	constant_operand_required	&operand
+invoke	constant_operand_required	&operand
 musttail	musttail_adjacency	%v = &try @outer(&try @f())
 raw-try	unsupported_extension	&try
 unchecked-condition	unchecked_result	@f

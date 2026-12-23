@@ -83,7 +83,7 @@ define internal !i32 @nested(i1 %ok) {
 	&try @check(&try @number(true))
 	; Local handling belongs only to identity. Failure of number escapes this function.
 	&if %n = @identity(&try @identity(&try @number(%ok))) {
-		%value = call i32 @sum(&typed(&try @identity(%n)), i32 &(&try @number(true)))
+		%value = call i32 @sum(&operand(&try @identity(%n)), i32 &(&try @number(true)))
 		&ret %value
 	} &else {
 		; Supplying a success here makes a misdirected failure observable.

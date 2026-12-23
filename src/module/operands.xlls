@@ -180,7 +180,7 @@ define internal i1 @operand.nested(&ref %FunctionEmitter ~work, &ref %Edits ~edi
 
 ; A type/value pair cannot replace a managed expression or stand alone.
 define internal i1 @operand.misplaced(&ref %Diagnostics ~items, %Span %site) {
-	&ret @diagnostics.error(~items, %site, &s"invalid_typed_placement", &s"typed operand requires a native instruction in a function", &s"use &typed(value) in a native instruction or supply the operand directly in a managed expression")
+	&ret @diagnostics.error(~items, %site, &s"invalid_typed_placement", &s"typed operand requires a native instruction in a function", &s"use &operand(value) in a native instruction or supply the operand directly in a managed expression")
 }
 
 ; A typed operand supplies both halves of a native type/value pair. Discover
@@ -188,7 +188,7 @@ define internal i1 @operand.misplaced(&ref %Diagnostics ~items, %Span %site) {
 define internal i1 @operand.typed(&ref %FunctionEmitter ~work, &ref %Edits ~edits, &ref %Scanner ~scan, %Span ~site) {
 	; Bound the request before inspecting any nested operand.
 	&if icmp ne i8 &(@path.follow(~scan, true)), '(' {
-		&ret @diagnostics.error(~scan/diagnostics[], ~site, &s"invalid_typed_operand", &s"missing typed operand", &s"write &typed(value)")
+		&ret @diagnostics.error(~scan/diagnostics[], ~site, &s"invalid_typed_operand", &s"missing typed operand", &s"write &operand(value)")
 	}
 	~group: %Span
 	; The outer scanner must never revisit the operand during replay.
@@ -204,7 +204,7 @@ define internal i1 @operand.typed(&ref %FunctionEmitter ~work, &ref %Edits ~edit
 	&try %ok
 	; Keep commas inside nested calls and aggregates opaque.
 	&if or i1 %extra, &(icmp eq i64 ~expr/start, ~expr/end) {
-		&ret @diagnostics.error(~scan/diagnostics[], ~site, &s"invalid_typed_operand", &s"expected one typed operand", &s"write &typed(value) for each argument")
+		&ret @diagnostics.error(~scan/diagnostics[], ~site, &s"invalid_typed_operand", &s"expected one typed operand", &s"write &operand(value) for each argument")
 	}
 	~value: %Value
 	~fallback: i1 = false
@@ -212,11 +212,11 @@ define internal i1 @operand.typed(&ref %FunctionEmitter ~work, &ref %Edits ~edit
 	&try @evidence.operand(~work, ~expr, ~value, ~fallback, null)
 	; Native SSA results and context-only literals require explicit evidence.
 	&if icmp eq ptr ~value/type, null {
-		&ret @diagnostics.error(~scan/diagnostics[], ~expr, &s"missing_typed_operand_type", &s"cannot determine operand type", &s"annotate the definition or write &typed(i32 %value) or &typed(ptr null)")
+		&ret @diagnostics.error(~scan/diagnostics[], ~expr, &s"missing_typed_operand_type", &s"cannot determine operand type", &s"annotate the definition or write &operand(i32 %value) or &operand(ptr null)")
 	}
 	; Never present an indirect ABI address as the value of an erased type.
 	&if @type.runtime_sized(~value/type[]) {
-		&ret @diagnostics.error(~scan/diagnostics[], ~expr, &s"erased_value", &s"bare type variable has no direct LLVM value", &s"use &typed(&addr(~item)) for its address or pass it to a managed by-value call")
+		&ret @diagnostics.error(~scan/diagnostics[], ~expr, &s"erased_value", &s"bare type variable has no direct LLVM value", &s"use &operand(&addr(~item)) for its address or pass it to a managed by-value call")
 	}
 	; Void results have no independently materializable value.
 	&if !@typed.direct(~work, ~value/type[]) {

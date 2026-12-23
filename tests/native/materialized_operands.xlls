@@ -23,25 +23,25 @@ define i32 @combine(i32 %first, ptr %second, i32 %calls, ptr nonnull %expected) 
 
 ; A known argument retains its complete native address space.
 define ptr addrspace(1) @qualified(ptr addrspace(1) %p) {
-	ret &typed(%p)
+	ret &operand(%p)
 }
 
 ; An explicit assertion consumes the qualifier before the operand.
 define ptr addrspace(1) @explicit(ptr addrspace(1) %p) {
-	ret &typed(ptr addrspace(1) %p)
+	ret &operand(ptr addrspace(1) %p)
 }
 
 ; A pointer to an erased object is still a direct operand.
 &generic T
 define ptr @address(&ref T ~item) {
-	ret &typed(&addr(~item))
+	ret &operand(&addr(~item))
 }
 
 ; Variadic arguments keep their source widths, with no implicit promotions.
 define void @defaults(ptr %sink) {
 	%raw = add i32 40, 2
-	call void (...) %sink(&typed(42), &typed(true), &typed('A'), &typed(1.5),
-		&typed(ptr null), &typed(%Word %raw), &typed(i16 &(add i16 40, 2)))
+	call void (...) %sink(&operand(42), &operand(true), &operand('A'), &operand(1.5),
+		&operand(ptr null), &operand(%Word %raw), &operand(i16 &(add i16 40, 2)))
 	ret void
 }
 
@@ -50,17 +50,19 @@ define i32 @dispatch(ptr %callback, ptr(i32) %first, ptr(i32) %next) {
 	~base: ptr(i32) = %first
 	~calls: i32 = 0
 	%answer: %Word = call i32 %callback(
-		&typed(~base[@advance(&addr(~base), %next, &addr(~calls))]),
-		&typed(&addr(~base[@advance(&addr(~base), %next, &addr(~calls))])),
-		&typed(~calls), ptr nonnull %next)
-	ret &typed(%answer)
+		&operand(~base[@advance(&addr(~base), %next, &addr(~calls))]),
+		&operand(&addr(~base[@advance(&addr(~base), %next, &addr(~calls))])),
+		&operand(~calls), ptr nonnull %next)
+	ret &operand(%answer)
 }
 
-; Quoted text and comments keep &typed(~unknown) verbatim.
+; Quoted text and comments keep &operand(~unknown) verbatim.
 define i32 @main() {
-	~first: %Word = 39
+	~first: %Word = 0
+	; The nested instruction supplies only a value. The store supplies its type.
+	store i32 &(mul i32 3, 13), ptr &addr(~first)
 	~next: %Word = 0
-	store &typed(i32 1), &typed(&addr(~next))
-	%"&typed(~unknown)" = call i32 @dispatch(ptr @combine, &typed(&addr(~first)), &typed(&addr(~next)))
-	ret &typed(i32 %"&typed(~unknown)")
+	store &operand(i32 1), &operand(&addr(~next))
+	%"&operand(~unknown)" = call i32 @dispatch(ptr @combine, &operand(&addr(~first)), &operand(&addr(~next)))
+	ret &operand(i32 %"&operand(~unknown)")
 }

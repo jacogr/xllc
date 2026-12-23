@@ -4962,8 +4962,8 @@ def native_materialized_operands():
 	for fragment in (
 		b"ptr nonnull %next)", b"ret i32 %answer", b"ret ptr %xllc.arg.0",
 		b"call void (...) %sink(i64 42, i1 true, i8 65, double 1.5,",
-		b"ptr null, i32 %raw, i16 %", b'%"&typed(~unknown)" = call i32 @dispatch(',
-		b"comments keep &typed(~unknown) verbatim.",
+		b"ptr null, i32 %raw, i16 %", b'%"&operand(~unknown)" = call i32 @dispatch(',
+		b"comments keep &operand(~unknown) verbatim.",
 	):
 		# Preserve explicit attributes, defaults, quoted names and comments.
 		if fragment not in ir:
@@ -4984,7 +4984,10 @@ def native_materialized_operands():
 		if error["code"] != code or selected(source.read_bytes(), error["location"]) != site or not error.get("help"):
 			# The correction must identify the original marker or operand.
 			sys.exit(f"native_materialized_operands: {case} expected {code} at {site!r} for\n{body}got {error}")
-		if code == "erased_value" and "&typed(&addr(~item))" not in error["help"]:
+		if code == "removed_typed_operand" and "&operand(value)" not in error["help"]:
+			# The retired marker needs a concrete replacement in every context.
+			sys.exit(f"native_materialized_operands: {case} missing migration hint: {error}")
+		if code == "erased_value" and "&operand(&addr(~item))" not in error["help"]:
 			# Address extraction is the direct alternative for an erased value.
 			sys.exit(f"native_materialized_operands: {case} missing address correction: {error}")
 

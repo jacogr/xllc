@@ -16,7 +16,7 @@ The native compiler supports [layout and length queries](language.md#local-type-
 | `&len(X)` | Known logical element count | No |
 | `&typeof(value)` | Resolved source type, lowered to its LLVM spelling only in native text | No |
 | `&type(T)` | Explicit LLVM spelling of a managed type | No |
-| `&typed(value)` | LLVM type, a space and the materialized operand | Yes |
+| `&operand(value)` | LLVM type, a space and the materialized operand | Yes |
 
 Size, alignment and length produce i64. Parse an explicit type, discover a storage or annotated SSA path, or decode a known literal. Keep the resolved type and optional byte descriptor. Walk fields with generic substitution, allow simple indices, explicit `[]` and address extraction. Validate names and index types without loads, generated names, GEPs, calls or moves. Reject effectful indices, calls and nested instructions inside unevaluated value queries initially. No inference from native opcodes.
 
@@ -69,11 +69,11 @@ Reject same-scope duplicates, module type or constructor collisions and unresolv
 ; Explicit markers preserve the surrounding native instruction.
 %Index = &alias i64
 %next = add &type(%Index) %current, 1
-%wide = zext &typed(~small) to &type(%Index)
-store &typed(~items/data[@next_index()]), ptr %destination
-%ok = call i1 %callback(&typed(~ctx), &typed(&addr(~entry)))
+%wide = zext &operand(~small) to &type(%Index)
+store &operand(~items/data[@next_index()]), ptr %destination
+%ok = call i1 %callback(&operand(~ctx), &operand(&addr(~entry)))
 ```
 
 Distinguish `&struct {` declarations from `&type(...)`. Reuse balanced spans and replacement edits outside strings and comments. Resolve aliases, erase annotations and substitute the static LLVM spelling, including in global initializers and already parsed type positions. Pure substitutions can appear in phi operands without inserting instructions. An unevaluated `&typeof` may resolve to bare T in a managed annotation or layout query. Reject it when a native spelling is requested. `ptr(T)` lowers to ptr, `%Array(T)` to its fixed header and `[16 x ptr(T)]` to an array of ptr. Reject bare T and arrays containing it by value. Recommend a pointer, byte offset or managed call as appropriate. Never substitute the indirect ABI pointer for T itself.
 
-Inside functions `&typed` requests an independently materializable managed value. Evaluate exactly once in ordinary left-to-right order, capture bases before indices, then format the resolved LLVM type and operand together. An address avoids the final load. Require explicit annotations for unknown SSA values and context-only literals. Use L9 defaults otherwise. Preserve existing restrictions on placement, ownership and managed failure. Reject erased by-value operands and suggest `&typed(&addr(~item))` for an address or a managed by-value call. Leave attributes between type and value explicit, e.g. `ptr nonnull %p`. No C variadic promotions, implicit address extraction, call ABI inference or opcode changes. LLVM still validates the resulting instruction.
+Inside functions `&operand` requests an independently materializable managed value. Evaluate exactly once in ordinary left-to-right order, capture bases before indices, then format the resolved LLVM type and operand together. An address avoids the final load. Require explicit annotations for unknown SSA values and context-only literals. Use L9 defaults otherwise. Preserve existing restrictions on placement, ownership and managed failure. Reject erased by-value operands and suggest `&operand(&addr(~item))` for an address or a managed by-value call. Leave attributes between type and value explicit, e.g. `ptr nonnull %p`. No C variadic promotions, implicit address extraction, call ABI inference or opcode changes. LLVM still validates the resulting instruction.
