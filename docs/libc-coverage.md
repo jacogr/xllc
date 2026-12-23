@@ -195,7 +195,13 @@ The [S6 native jobs](binding-suggestions.md#results-at-2a15149) identified six c
 | Linux arm64, glibc 2.36 | Cross-target prototypes matched and the consumer object references the public names directly. |
 | Linux x86-64, glibc 2.36 | Cross-target prototypes matched and the consumer object references the public names directly. |
 
-On all three targets `ftell` returns a signed 64-bit `long`. The byte operations and `feof` return C `int`. Both `clearerr` and `rewind` return `void`. Buffer access and formatted I/O remain separate reviews.
+On all three targets `ftell` returns a signed 64-bit `long`. The byte operations and `feof` return C `int`. Both `clearerr` and `rewind` return `void`.
+
+### Stream buffers
+
+S6 withheld `fgets` and `fputs` for C `restrict`. The [buffer contracts](bindings.md#installed-libc-bindings) leave non-overlap and capacity with the caller. Source checks cover the writable input buffer and result of `fgets`, the protected string passed to `fputs` and both opaque stream arguments. The shared consumer reads into a separate buffer and passes the returned pointer to the scanner after closing the stream.
+
+Native Darwin arm64 (SDK 27.2) selected `fgets` and an explicitly prefixed `_fputs` that resolves to the ordinary Darwin symbol. Cross-target Linux arm64 and Linux x86-64 (glibc 2.36) each selected both public names directly. Clang 22 C11 probes agreed on `ptr(ptr, i32, ptr)` and `i32(ptr, ptr)` respectively on all three profiles.
 
 ## B0 pilot for string.h
 

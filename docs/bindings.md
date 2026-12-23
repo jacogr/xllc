@@ -21,7 +21,7 @@ The [maintained disk bindings](../bindings) cover the compiler's libc and POSIX 
 | [inttypes.h](../bindings/inttypes.xlls) | strtoimax, strtoumax |
 | [string.h](../bindings/string.xlls) | C11 memory and string functions from §7.24, excluding optional Annex K |
 | [strings.h](../bindings/strings.xlls) | ffs, strcasecmp, strncasecmp and the legacy bcmp, bcopy, bzero, index, rindex |
-| [stdio.h](../bindings/stdio.xlls) | printf, puts, dprintf, fopen, fread, fwrite, fgetc, fputc, feof, clearerr, ferror, fclose, tmpfile, fileno, fseek, ftell, rewind, fflush, rename, sscanf |
+| [stdio.h](../bindings/stdio.xlls) | printf, puts, dprintf, fopen, fread, fwrite, fgets, fputs, fgetc, fputc, feof, clearerr, ferror, fclose, tmpfile, fileno, fseek, ftell, rewind, fflush, rename, sscanf |
 | [unistd.h](../bindings/unistd.xlls) | write, fork, dup2, close, execvp, _exit, fsync, unlink, readlink, rmdir, link, lseek, access |
 | [dirent.h](../bindings/dirent.xlls) | opendir, readdir, closedir |
 | [fcntl.h](../bindings/fcntl.xlls) | fcntl |
@@ -67,7 +67,9 @@ Both hosts use 64-bit `size_t`, `ssize_t`, `long` and `off_t`, 32-bit C `int` an
 
 Keep the `@fgetc` result as `i32` until checking for EOF. Use `@feof` and `@ferror` to distinguish end of file from an error. Pass a C `int` to `@fputc` before the stream argument. The [shared consumer](../tests/native/c_bindings.xlls) uses `@rewind` to switch from writing to reading. `@ftell` returns the signed C `long` position as `i64`. `@clearerr` clears the stream indicators.
 
-Stream operations use `ptr(%FILE)`. Importing `@tmpfile` and `@fclose` is enough to pass an inferred stream between them. Select `%FILE` too when writing the type explicitly, or use `ptr(io::%FILE)` with `&import <stdio.h> as io`. A known pointer to another named handle fails the stream argument check. Paths, modes and data buffers keep their plain `ptr` signatures. The annotation preserves the C pointer ABI and carries no ownership policy. Check for null before using a newly opened stream and close it on every exit after a successful open.
+Stream operations use `ptr(%FILE)`. Importing `@tmpfile` and `@fclose` is enough to pass an inferred stream between them. Select `%FILE` too when writing the type explicitly, or use `ptr(io::%FILE)` with `&import <stdio.h> as io`. A known pointer to another named handle fails the stream argument check. The original `fopen` path and mode and the `fread` and `fwrite` buffers retain their plain `ptr` signatures. The annotation preserves the C pointer ABI and carries no ownership policy. Check for null before using a newly opened stream and close it on every exit after a successful open.
+
+Pass `@fgets` a writable byte buffer, a positive `i32` capacity including room for the terminating NUL, and the stream. Keep the capacity within the allocation. Check the result for null before use. A successful call returns a writable pointer to the same buffer, which remains owned by the caller after the stream closes. `@fputs` accepts a read-only NUL-terminated string and leaves newline handling to the caller. For both functions keep the byte range separate from storage used by the stream to satisfy C `restrict`.
 
 Import `@sscanf` on both hosts. [OS guards](inputs.md#host-guards) select Darwin's `@sscanf` or glibc's `@__isoc99_sscanf`. The Linux export replaces the old lookup name while preserving the physical call target. Likewise, `@errno_location` returns the thread's `ptr(i32)` through Darwin's `@__error` or glibc's `@__errno_location`. Read it immediately after an error.
 

@@ -22,6 +22,15 @@ declare i64 @fread(ptr, i64, i64, ptr(%FILE))
 ; Write up to count elements, returning the number completed.
 declare i64 @fwrite(ptr, i64, i64, ptr(%FILE))
 
+; Keep both buffers disjoint from stream storage as required by C restrict.
+
+; Read into writable storage. The capacity includes the terminating NUL.
+; Return the same writable buffer on success or null on failure or immediate EOF.
+declare ptr(i8) @fgets(ptr(i8), i32, ptr(%FILE))
+
+; Write a NUL-terminated string without appending a newline.
+declare i32 @fputs(ptr(&const i8), ptr(%FILE))
+
 ; Read an unsigned byte as a C int or return EOF.
 declare i32 @fgetc(ptr(%FILE))
 

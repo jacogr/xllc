@@ -462,13 +462,13 @@ def check_binding_annotations(abi, functions):
 		"strchr": (0, 1), "strpbrk": (0, 1, 2), "strrchr": (0, 1), "strstr": (0, 1, 2),
 		"bcmp": (1, 2), "bcopy": (1,), "index": (0, 1), "rindex": (0, 1),
 		"strcasecmp": (1, 2), "strncasecmp": (1, 2), "atof": (1,), "atoi": (1,), "atol": (1,), "atoll": (1,),
-		"wctype": (1,), "wctrans": (1,)}
+		"wctype": (1,), "wctrans": (1,), "fputs": (1,)}
 	if sys.platform == "linux":
 		# glibc lends a read-only transformation descriptor, erased to ptr in LLVM.
 		protected["wctrans"] = (0, 1)
 		protected["towctrans"] = (2,)
 	writable = {"memcpy": (0, 1), "memmove": (0, 1), "memset": (0, 1), "fread": (1,),
-		"bcopy": (2,), "bzero": (1,)}
+		"bcopy": (2,), "bzero": (1,), "fgets": (0, 1)}
 	for name in ("strcat", "strcpy", "strncat", "strncpy", "strtok", "strxfrm"):
 		# The second string is read-only. Only strxfrm returns a length instead of an alias.
 		protected[name] = (2,)
@@ -494,7 +494,7 @@ def check_binding_annotations(abi, functions):
 					sys.exit(f"native_c_bindings: changed pointer access for {name} slot {slot}")
 	for name, slot in {"fopen": 0, "tmpfile": 0, "fread": 4, "fwrite": 4, "fclose": 1,
 			"ferror": 1, "fflush": 1, "fseek": 1, "fileno": 1, "fgetc": 1, "fputc": 2,
-			"feof": 1, "clearerr": 1, "ftell": 1, "rewind": 1}.items():
+			"feof": 1, "clearerr": 1, "ftell": 1, "rewind": 1, "fgets": 3, "fputs": 2}.items():
 		# A bare ptr or an unrelated handle would erase to the same LLVM type.
 		item = functions[name]
 		typ = item["return"] if not slot else item["parameters"][slot - 1]["type"]
