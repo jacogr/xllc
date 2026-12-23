@@ -1,0 +1,16 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Node = &type { n: i32 }
+%Alias = &alias %Node
+%Native = type opaque
+&generic T
+%Box = &type { item: ptr(T) }
+&generic T
+%Wrap = &alias ptr(%Box(T))
+%Outer = &alias %Wrap(%Alias)
+&const Status.Success = 7
+&enum Status { Zero, One }
+private &enum Secret { Hidden }
+@store = internal global i32 1
+define private void @"hello.world"() { &ret }
