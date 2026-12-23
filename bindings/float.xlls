@@ -1,6 +1,8 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&binding c <float.h>
+
 &const FLT_RADIX = 2
 &const FLT_EVAL_METHOD = 0
 ; @skip FLT_ROUNDS — Clang queries the current rounding mode at runtime

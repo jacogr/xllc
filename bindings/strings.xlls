@@ -1,6 +1,8 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&binding c <strings.h>
+
 ; Return the one-based position of the lowest set bit, or zero.
 declare i32 @ffs(i32)
 

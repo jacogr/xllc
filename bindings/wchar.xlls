@@ -1,6 +1,8 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&binding c <wchar.h>
+
 ; Borrow a native state or pass null where libc supplies internal state.
 %Mbstate = type opaque
 

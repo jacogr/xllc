@@ -356,7 +356,7 @@ For a diagnostic range in `builtin/stdio.xlls`, run `--source` with that compile
 
 ### Generated binding inventory
 
-All three generations include `build/bindings.xlls`. Run `make build/version.txt build/bindings.xlls` before using a separately built compiler to inspect the compiler root. The [generator](../tools/generate_bindings.py) reads the [maintained headers](../bindings) in key order. It selects host guards before trimming comments, blank lines and horizontal margins. Quoted bytes and spacing between tokens are preserved.
+All three generations include `build/bindings.xlls`. Run `make build/version.txt build/bindings.xlls` before using a separately built compiler to inspect the compiler root. The [generator](../tools/generate_bindings.py) reads the [maintained headers](../bindings) in declared key order. Begin each maintained header with one unconditional `&binding c <name.h>` after the license. The generator retains this line in the compacted source. It selects host guards before trimming comments, blank lines and horizontal margins. Quoted bytes and spacing between tokens are preserved.
 
 Review the selected source under `build/bindings/` and the active omissions by header in `build/bindings.skips`. Edit the maintained headers. Make regenerates missing or changed output, retires removed headers and preserves unchanged file timestamps. The compiler embeds the generated table and bytes. Native angle imports read these bytes on demand. A [disk override](bindings.md#installation-and-lookup) replaces the entire inventory. In inspection output, `builtin/stdlib.xlls` identifies the compacted source inside that compiler. Use the matching build’s `build/bindings/stdlib.xlls` for byte offsets.
 

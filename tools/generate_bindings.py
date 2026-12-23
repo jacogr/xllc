@@ -6,17 +6,15 @@
 import argparse
 from pathlib import Path
 import re
-import runpy
 import sys
 import tempfile
 
-from bindings import inventory
+from bindings import BOOTSTRAP, inventory
 
 
 BUILD = Path("build")
 TABLE = BUILD / "bindings.xlls"
 SKIPS = BUILD / "bindings.skips"
-BOOTSTRAP = runpy.run_path("bootstrap/xllc.py")
 
 
 def compact(source, host, skips, key):

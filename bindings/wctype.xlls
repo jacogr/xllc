@@ -1,6 +1,8 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&binding c <wctype.h>
+
 ; Pass a valid wide character or WEOF. Both hosts use the same i32
 ; sentinel bits even though only Darwin's wint_t is signed.
 &const WEOF = -1

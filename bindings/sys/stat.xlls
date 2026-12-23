@@ -1,6 +1,8 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&binding c <sys/stat.h>
+
 ; Pass null or borrow [2 x %Timespec] from <time.h>.
 ; Access time comes first. The opaque pointer cannot check element type or count.
 

@@ -1,6 +1,8 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&binding c <math.h>
+
 ; Take the square root in double precision.
 declare double @sqrt(double)
 
