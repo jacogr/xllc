@@ -137,10 +137,18 @@ SIGNAL_SENTINELS = ["SIG_DFL", "SIG_IGN", "SIG_ERR"]
 # These function-like macros compute status values and have no address to import.
 WAIT_MACROS = "WIFEXITED WEXITSTATUS WIFSIGNALED WTERMSIG WIFSTOPPED WSTOPSIG WIFCONTINUED".split()
 
+# Group the lock contracts separately from operations that need a native mutex.
+RWLOCK = """pthread_rwlock_init pthread_rwlock_destroy pthread_rwlock_rdlock pthread_rwlock_wrlock
+	pthread_rwlock_tryrdlock pthread_rwlock_trywrlock pthread_rwlock_unlock""".split()
+SYNC_DEFERRED = """pthread_mutex_init pthread_mutex_destroy pthread_mutex_lock pthread_mutex_trylock
+	pthread_mutex_unlock pthread_cond_init pthread_cond_destroy pthread_cond_signal pthread_cond_broadcast
+	pthread_cond_wait pthread_cond_timedwait""".split()
+
 # Protect the shipped subset independently of the files under review. Other
 # reviewed names can be added without changing the runner or its tests.
 REQUIRED = {
-	"pthread.h": "pthread_create pthread_join pthread_detach pthread_equal pthread_self".split(),
+	"pthread.h": RWLOCK + """pthread_create pthread_join pthread_detach pthread_equal pthread_self
+		pthread_rwlockattr_init pthread_rwlockattr_destroy""".split(),
 	"netdb.h": ["getaddrinfo", "freeaddrinfo", "getnameinfo", "gai_strerror"],
 	"sys/socket.h": """socket socketpair bind listen accept connect shutdown sockatmark getsockname
 		getpeername getsockopt setsockopt send recv sendto recvfrom""".split(),
@@ -171,7 +179,7 @@ REQUIRED = {
 }
 # ISO C11 7.24 excludes optional Annex K. Streams cover a sample of 7.21.
 PILOTS = {
-	"pthread.h": REQUIRED["pthread.h"] + ["pthread_attr_init", "pthread_attr_destroy", "pthread_exit", "pthread_cancel"],
+	"pthread.h": REQUIRED["pthread.h"] + SYNC_DEFERRED + ["pthread_attr_init", "pthread_attr_destroy", "pthread_exit", "pthread_cancel"],
 	"netdb.h": REQUIRED["netdb.h"] + ["gethostbyname", "gethostbyaddr"],
 	"sys/socket.h": REQUIRED["sys/socket.h"] + ["sendmsg", "recvmsg"],
 	"arpa/inet.h": REQUIRED["arpa/inet.h"] + LEGACY_INET,
@@ -229,6 +237,8 @@ def address_probe(header, names=None):
 	if header == "pthread.h":
 		# Compare the callback and output pointer depth before LLVM erases their types.
 		source += """typedef void *(*worker_fn)(void *);
+typedef int (*init_lock_fn)(pthread_rwlock_t *, const pthread_rwlockattr_t *);
+_Static_assert(_Generic(&pthread_rwlock_init, init_lock_fn: 1, default: 0), "pthread_rwlock_init");
 typedef int (*start_fn)(pthread_t *, const pthread_attr_t *, worker_fn, void *);
 _Static_assert(_Generic(&pthread_create, start_fn: 1, default: 0), "pthread_create");
 _Static_assert(_Generic(&pthread_join, int (*)(pthread_t, void **): 1, default: 0), "pthread_join");

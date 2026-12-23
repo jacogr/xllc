@@ -746,6 +746,15 @@ def check_binding_annotations(abi, functions):
 		arg = item["parameters"][slot - 1] if slot else None
 		if (arg and arg["mode"] != "ordinary") or (arg["type"] if arg else item["return"])["spelling"] != spelling:
 			sys.exit(f"native_c_bindings: changed resolver pointer for {name} slot {slot}")
+	for name in abi["RWLOCK"] + ["pthread_rwlockattr_init", "pthread_rwlockattr_destroy"]:
+		# Lock and attribute pointers have distinct identities even when both lower to ptr.
+		types = ["ptr(%PthreadRwlock)" if name in abi["RWLOCK"] else "ptr(%PthreadRwlockAttr)"]
+		if name == "pthread_rwlock_init":
+			# Initialization borrows optional read-only attributes.
+			types.append("ptr(&const %PthreadRwlockAttr)")
+		params = functions[name]["parameters"]
+		if [p["type"]["spelling"] for p in params] != types or any(p["mode"] != "ordinary" for p in params):
+			sys.exit(f"native_c_bindings: changed lock contract for {name}")
 	for name, types in {"pthread_create": ["ptr(%Pthread)", "ptr(&const %PthreadAttr)", "ptr(ptr (ptr))", "ptr"],
 			"pthread_join": ["%Pthread", "ptr(ptr)"], "pthread_detach": ["%Pthread"],
 			"pthread_equal": ["%Pthread", "%Pthread"]}.items():
@@ -948,8 +957,8 @@ def native_c_bindings():
 			# Preserve the legacy hostent deferrals.
 			if ("netdb.h", name) not in skips:
 				sys.exit(f"native_c_bindings: {host} missing {name} deferral")
-		for name in ("pthread_attr_init", "pthread_attr_destroy", "pthread_exit", "pthread_cancel"):
-			# Preserve the attribute and cancellation deferrals.
+		for name in (*abi["SYNC_DEFERRED"], "pthread_attr_init", "pthread_attr_destroy", "pthread_exit", "pthread_cancel"):
+			# Preserve thread and synchronization deferrals.
 			if ("pthread.h", name) not in skips:
 				sys.exit(f"native_c_bindings: {host} missing {name} deferral")
 		for name in ("sendmsg", "recvmsg"):
@@ -1035,6 +1044,9 @@ def native_c_bindings():
 			# Verify opaque storage without depending on libc's private members.
 			for record, typedef in (("SpawnAttr", "posix_spawnattr_t"), ("SpawnFileActions", "posix_spawn_file_actions_t")):
 				check_record_layout(abi, driver, env, clang, work, "spawn.h", record, typedef, None)
+			for record, typedef in (("PthreadRwlock", "pthread_rwlock_t"), ("PthreadRwlockAttr", "pthread_rwlockattr_t")):
+				# Measure the native typedef without accessing its private representation.
+				check_record_layout(abi, driver, env, clang, work, "pthread.h", record, typedef, None)
 			check_binding_abi(abi, clang, reviewed, expanded)
 			functions = {item["name"][1:]: item for item in doc["declarations"] if item["kind"] == "function"}
 			for public, physical in reviewed["stdio.h"].items():

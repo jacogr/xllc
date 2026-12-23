@@ -540,6 +540,18 @@ arm64 and 56 bytes on Linux x86-64, so it remains opaque.
 join output pointer before LLVM erases their pointees. A worker writes to
 caller storage and returns its address. The caller checks both after join.
 
+### Reader-writer locks
+
+Darwin arm64 requires 200 bytes for a reader-writer lock and 24 bytes for
+its attributes. Both glibc targets require 56 and 8 bytes respectively.
+All four storage types require eight-byte alignment. The layout checks
+compare imported size and alignment with the native typedefs before
+the consumer initializes, acquires, releases and destroys a private lock.
+
+The glibc mutex takes 48 bytes on arm64 and 40 on x86-64. Defer the mutex
+and associated condition operations until the catalogue can select a
+verified layout for each architecture.
+
 ## B0 pilot for string.h
 
 See the [suggestion plan](binding-suggestions.md) for proposed declaration generation and independent ABI checks.
