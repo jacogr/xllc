@@ -3,11 +3,11 @@
 
 """Execute selected manifest profiles using the shared process recorder."""
 
-from pathlib import Path
+from dataclasses import dataclass
 
 from .pointers import MISSING
 from .operations import Operations, decode
-from .process import Failure
+from .process import Failure, Job
 from .ranges import bounds
 
 
@@ -70,47 +70,162 @@ def _driver(ops, profile, source):
 		profile.document.verify(ops.case.cwd, stdout, doc, source=source)
 
 
-def _program(ops, profile, source):
-	"""Prepare unoptimized bitcode and run only explicitly requested modes."""
-	work = ops.case.work
-	ir = ops.expand(source, cwd=work)
-	program = ops.assemble(ir, Path("program.bc"), cwd=work)
-	for optimized, status in ((False, profile.exit), (True, profile.optimized)):
-		# Only the bitcode is shared between the two runs.
-		if status is None:
-			# An optimized-only expectation must not run the plain program.
-			continue
-		path = ops.optimize(program, Path("optimized.bc"), cwd=work) if optimized else program
-		cwd = ops.case.optimized_cwd if optimized else ops.case.cwd
-		io = profile.io
-		io.prepare(cwd)
-		result = ops.execute(path, *profile.args, cwd=cwd, status=status,
-			stdin=io.stdin, stdout=profile.stdout, stderr=io.stderr or b"")
-		io.verify(cwd, f"line {profile.line} {cwd.name}")
-		if profile.document:
-			# Each execution owns its stdout and generated files.
-			profile.document.verify(cwd, result.stdout, source=source)
+@dataclass(frozen=True)
+class Outcome:
+	"""One command result or blocked mode, ordered by the case's first TSV row."""
+
+	line: int
+	name: str
+	stage: str
+	state: str
+	detail: str = ""
 
 
-def execute(job, profiles):
-	"""Materialize only selected snippets and retain the failing member's selector."""
-	for profile in profiles:
-		# Set the replay target before any case-specific work can fail.
-		job.selector = f"{job.group.name}/{profile.name}"
-		case = job.group.case(profile.name)
-		ops = Operations(job, case, line=profile.line)
-		source = profile.source
-		if isinstance(source, bytes):
-			# Never rewrite a checked-in file or share generated snippets.
-			source = case.work / "source.xlls"
-			source.write_bytes(profile.source)
-		if profile.command == "program":
-			# Program assertions apply to lli after expansion and assembly.
-			_program(ops, profile, source)
+def _source(case, profile):
+	"""Keep real paths and materialize each snippet only in its owning case."""
+	if isinstance(profile.source, bytes):
+		# Identical bytes from separate snippets still need distinct source identities.
+		path = case.work / "source.xlls"
+		path.write_bytes(profile.source)
+		return path
+	return profile.source
+
+
+def _runtime(ops, profile, source, program, optimized, status):
+	"""Apply one case's inputs and expectations in its own mode directory."""
+	cwd = ops.case.optimized_cwd if optimized else ops.case.cwd
+	io = profile.io
+	io.prepare(cwd)
+	result = ops.execute(program, *profile.args, cwd=cwd, status=status,
+		stdin=io.stdin, stdout=profile.stdout, stderr=io.stderr or b"")
+	io.verify(cwd, f"line {profile.line} {cwd.name}")
+	if profile.document:
+		# Assertions always consume this execution's stdout and files.
+		profile.document.verify(cwd, result.stdout, source=source)
+
+
+def _failure(profile, stage, exc):
+	"""Bound individual failures without dropping later selectors from the summary."""
+	reason = str(exc) or type(exc).__name__
+	prefix = f"{profile.name} line {profile.line} "
+	return Outcome(profile.line, profile.name, stage, "FAIL", reason.removeprefix(prefix).removeprefix(stage + " ")[:1024])
+
+
+def _program(job, task, cases):
+	"""Prepare the selected union once, then isolate each dependent execution."""
+	work = job.records
+	first = task.profiles[0]
+	ops = Operations(job, cases[first.name], line=first.line)
+	program = optimized = None
+	try:
+		source = _source(ops.case, first)
+		ir = ops.expand(source, cwd=work)
+		(work / "program.ll").write_bytes(ir)
+		program = ops.assemble(ir, work / "program.bc", cwd=work)
+	except (SystemExit, Exception) as exc:
+		# Every mode requires the same assembled program. Report the cause once.
+		yield _failure(first, f"programs/{task.program} preparation", exc)
+
+	owner = task.optimizer
+	if program is not None and owner is not None:
+		# Attribute optional preparation to a case that actually requests O2.
+		try:
+			optimizer = Operations(job, cases[owner.name], line=owner.line)
+			optimized = optimizer.optimize(program, work / "optimized.bc", cwd=work)
+		except (SystemExit, Exception) as exc:
+			# Ordinary bitcode remains valid when an optimized build fails.
+			yield _failure(owner, f"programs/{task.program} optimization", exc)
+
+	for profile in task.profiles:
+		# Only executable products are shared. Writable state belongs to this case.
+		ops = Operations(job, cases[profile.name], line=profile.line)
+		for mode, status, path in (("run", profile.exit, program), ("run-o2", profile.optimized, optimized)):
+			# Each mode can succeed, fail or be blocked independently.
+			if status is None:
+				# Do not run a mode merely because another member requested it.
+				continue
+			if path is None:
+				# Keep blocked dependants distinct from additional failures.
+				yield Outcome(profile.line, profile.name, mode, "BLOCKED", f"programs/{task.program}")
+				continue
+			try:
+				_runtime(ops, profile, source, path, mode == "run-o2", status)
+			except (SystemExit, Exception) as exc:
+				# A failing execution cannot invalidate another mode or sibling.
+				yield _failure(profile, mode, exc)
+			else:
+				# A later sibling failure must not erase a successful mode.
+				yield Outcome(profile.line, profile.name, mode, "PASS")
+
+
+def _task(parent, task, cases):
+	"""Run one independent task with private command records under its artifacts."""
+	first = task.profiles[0]
+	if task.kind == "program":
+		# Preparation output is separate from all writable execution directories.
+		records = parent.group.programs / str(task.program)
+		records.mkdir()
+	else:
+		# Each native driver invocation owns exactly one case.
+		records = cases[first.name].work
+	job = Job(parent.group, records=records)
+	try:
+		if task.kind == "program":
+			# Members of one program always run serially.
+			yield from _program(job, task, cases)
 		else:
-			# Driver assertions apply directly to the single native invocation.
-			_driver(ops, profile, source)
-			profile.io.verify(case.cwd, f"line {profile.line} {profile.command}")
-	if len(profiles) > 1:
-		# A retained whole group should replay every successful member.
-		job.selector = job.group.name
+			# Driver failures are local to this invocation.
+			case = cases[first.name]
+			try:
+				_driver(Operations(job, case, line=first.line), first, _source(case, first))
+				first.io.verify(case.cwd, f"line {first.line} {first.command}")
+			except (SystemExit, Exception) as exc:
+				yield _failure(first, first.command, exc)
+			else:
+				# Include driver successes in the ordered group summary.
+				yield Outcome(first.line, first.name, first.command, "PASS")
+	finally:
+		# The coordinator retains exact command history even on interruption.
+		parent.commands.extend(job.commands)
+
+
+def execute(job, spec):
+	"""Dispatch the resolved plan serially and report outcomes in discovery order."""
+	if not spec.jobs:
+		# An unresolved selection must never look like a successful empty group.
+		raise Failure("missing execution plan")
+	if spec.jobs[0].kind == "python":
+		# Keep every registered Python group indivisible, including legacy owners.
+		if spec.context:
+			# Migrated checks use the same job for execution and validation.
+			spec.check(job)
+		else:
+			# Unmigrated procedures still own all of their subprocess calls.
+			spec.check()
+		return
+	if spec.jobs[0].kind == "hybrid":
+		# Never run a manifest without its required validator.
+		raise Failure("validate.py execution is not available yet")
+
+	cases = {profile.name: job.group.case(profile.name) for profile in spec.profiles}
+	outcomes = []
+	for task in spec.jobs:
+		# Task order follows first use. Reports restore interleaved case order.
+		outcomes.extend(_task(job, task, cases))
+	outcomes.sort(key=lambda result: result.line)
+	failures = [result for result in outcomes if result.state == "FAIL"]
+	if len(spec.profiles) == 1 or len(failures) == 1:
+		# A single failing member replays the stages it alone needs.
+		name = failures[0].name if failures else spec.profiles[0].name
+		job.selector = f"{spec.name}/{name}"
+	for result in outcomes:
+		# Preserve successes alongside blocked members when retaining the group.
+		selector = f"{spec.name}/{result.name}"
+		job.details.append(f"{result.state} {selector} line {result.line} {result.stage} {result.detail}".rstrip())
+		if result.state == "FAIL" and selector != job.selector:
+			# Multiple failures also get individually copyable focused retries.
+			job.details.append(job.replay(selector))
+	if failures:
+		# Only the coordinator retains or removes the shared group tree.
+		raise Failure("1 stage failed" if len(failures) == 1 else f"{len(failures)} stages failed")
+	return tuple(outcomes)

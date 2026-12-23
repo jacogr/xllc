@@ -169,6 +169,11 @@ class Group:
 		"""Create the shared parent once, before individual cases write files."""
 		return _fresh(self.work / "cases")
 
+	@cached_property
+	def programs(self):
+		"""Keep shared preparation outside every member's writable case tree."""
+		return _fresh(self.work / "programs")
+
 	def case(self, name):
 		"""Reserve a child without touching the fixture or creating its work."""
 		return Case(self, name)

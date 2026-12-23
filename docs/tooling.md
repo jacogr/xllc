@@ -463,7 +463,13 @@ For a shared `main.xlls`, marker discovery scans fixture `.xlls` and `.ll` input
 
 Declare each group's requirements alongside its check in `registered()`. A native driver command always needs the local final executable. Shared builds use `COMPILER`, including either local stage or an external executable. The Python bootstrap supports only `build`. Source-loading checks can request generated version and binding inputs independently. After filtering, the runner requests all required targets in one synchronous Make call, skipping it entirely when no targets are needed. It passes the selected toolchain and effective host flags without reusing the outer Make jobserver.
 
-A failed group reports a fresh Make command and an artifact directory under `build/tests/<run>/<group>/`. The process helper records shell-quoted commands in `commands.txt`, the result and replay selector in `failure.txt`, and raw stdin, stdout and stderr in numbered command directories outside the program's working directory. Legacy groups still manage their own subprocesses and outputs. Use `make test TEST=runner_process KEEP=1` to inspect a successful run. Without `KEEP=1` the runner removes successful group work after validation.
+After filtering, the runner plans serial jobs within each group. Program cases sharing a resolved source and compiler settings expand and assemble once. Only selected cases with `exit-o2` request optimization. Each materialized snippet has its own program. Each driver invocation is a separate job. Registered Python checks stay together with their cross-case assertions.
+
+Run `make test TEST=runner/shared KEEP=1` to see shared IR and bitcode in `programs/<index>/`, with private writable directories in `cases/<name>/run/` and `run-o2/`. Compare `make test TEST=runner/shared/first KEEP=1` to see preparation for just the ordinary selection. Nested group names use `+` in artifact directory names and `/` in test selectors.
+
+A failed group reports a fresh Make command and an artifact directory under `build/tests/<run>/<group>/`. The process helper records shell-quoted commands in `commands.txt`, outcomes and replay selectors in `failure.txt`, and raw stdin, stdout and stderr in numbered command directories outside the program's working directory. Legacy groups still manage their own subprocesses and outputs. Use `make test TEST=runner_process KEEP=1` to inspect a successful run. Without `KEEP=1` the runner removes successful group work after validation.
+
+If preparation fails, the summary reports the failed stage once and marks affected modes `BLOCKED`. Ordinary runs can still use assembled bitcode after optimization fails. Independent cases continue after an execution failure. The runner reports outcomes in fixture order and retains the group's shared products for diagnosis. Run `make test TEST=runner_jobs` to exercise this behavior with controlled failures.
 
 | Directory | Expected result |
 |---|---|

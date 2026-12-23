@@ -61,6 +61,7 @@ Follow the [T0–T5 build and test plan](docs/testing-plan.md) for migration wor
 - Use [byte and file expectations](docs/tooling.md#byte-and-file-expectations) for declarative runtime checks. Keep raw samples byte-exact. Run `make test TEST=runner/io` for shared input, case overrides and independent ordinary and optimized outputs.
 - Use [JSON expectations](docs/tooling.md#json-expectations) for partial object matches, exact arrays and counts over one document. Keep cross-document relationships in Python. Run `make test TEST=runner_documents` when changing pointer or matching semantics.
 - Use [source range expectations](docs/tooling.md#source-range-expectations) for reported locations and trailing `; @mark NAME` comments to check exact reference sites. Run `make test TEST=runner_ranges` when changing byte bounds, source resolution or marker discovery.
+- Keep [shared program preparation](docs/tooling.md#preparation-and-replay) local to selected members of one group. Put writable outputs under the case and mode. Run `make test TEST=runner_jobs` when changing task planning, stage dependencies or failure reporting.
 
 ## Copyright headers
 
