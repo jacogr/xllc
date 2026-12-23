@@ -1,0 +1,90 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; template
+
+%Native = type { i32 }
+%Word = &alias i32
+&generic T
+%Box = &type { item: ptr(T) }
+&generic T
+%Link = &alias ptr(T)
+
+; A local alias can use T, but it cannot declare another generic template.
+&generic T
+define void @probe(&ref T ~item) {
+ %raw = add i32 1, 2
+  ; body
+ret void
+}
+
+; case statement inner-duplicate
+&alias %A = i32
+&if true {
+ &alias %A = ptr(%A)
+ &alias %A = i8
+}
+
+; case statement duplicate
+&alias %A = i32
+&alias %A = i8
+
+; case statement quoted-duplicate
+&alias %"A" = i32
+&alias %A = i8
+
+; case statement after-label
+&alias %A = i32
+br label %next
+next:
+&alias %A = i8
+
+; case statement native-name
+&alias %Native = i32
+
+; case statement alias-name
+&alias %Word = i32
+
+; case statement generic-name
+&alias %Box = i32
+
+; case statement generic-alias
+&alias %Link = i32
+
+; case statement self-reference
+&alias %A = %A
+
+; case statement forward-reference
+&alias %A = ptr(%B)
+&alias %B = i32
+
+; case statement missing-template
+&alias %A = ptr(%Missing(i32))
+
+; case statement raw-query
+&alias %A = &typeof(%raw)
+
+; case statement trailing-token
+&alias %A = ptr(i32 garbage)
+
+; case statement local-parameter
+&alias %A(T) = ptr(T)
+
+; case statement generic-binder
+&generic U
+&alias %A = ptr(U)
+
+; case statement alias-arguments
+&alias %A = i32
+~x: %A(i16)
+
+; case statement dynamic-array
+&alias %A = T
+~x: [2 x %A]
+
+; case statement sibling-arm
+&if true { &alias %A = i8 } &else { ~x: %A }
+
+; case statement loop-scope
+&while false { &alias %A = i8 }
+~x: %A

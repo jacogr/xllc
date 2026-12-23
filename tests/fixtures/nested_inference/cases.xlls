@@ -1,0 +1,62 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; template
+
+&generic T
+declare T @id(T)
+&generic T
+declare T @choose(T, T)
+&generic T
+declare ptr(T) @make()
+&generic T
+declare ptr(T) @pass(ptr(T))
+&generic T
+declare ptr(T) @first(ptr(T), ptr(T))
+&generic T
+declare i64 @only(T)
+&generic T
+declare i32 @hidden()
+
+; Provide established evidence independently of any literal defaults.
+define void @probe(i16 %small, i32 %wide, ptr(i16) %short, ptr(i32) %word) {
+  ; body
+ret void
+}
+
+; case statement chain
+~x: i32 = @id(42)
+
+; case statement opaque-select
+~x: ptr(i32) = &(select i1 true, ptr &(@pass(@make())), ptr null)
+
+; case statement no-evidence
+~x = @first(@make(), @make())
+
+; case statement later-binding
+~x = @pass(@make())
+~y: ptr(i16) = ~x
+
+; case statement hidden-result
+~x = @only(@hidden())
+
+; case statement typed-literal
+~x: i32 = @id(@id(i16 42))
+
+; case statement explicit-inner
+~x: i32 = @id(@id<i16>(42))
+
+; case statement conflicting-arguments
+~x = @id(@choose(%small, %wide))
+
+; case statement conflicting-result
+~x: i32 = @choose(@id(%small), %wide)
+
+; case statement default-width
+~x = @choose(@id('*'), @id(42))
+
+; case statement pointer-width
+~x = @first(@pass(%short), %word)
+
+; case statement byte-pointer
+~x = @first(@pass(&z"x"), %word)
