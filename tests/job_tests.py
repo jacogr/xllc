@@ -1,14 +1,16 @@
 # Copyright (c) 2026 xllc contributors
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
-"""Exercise the serial plan against real compiler and LLVM subprocesses."""
+"""Exercise the serial and concurrent plans against real compiler and LLVM subprocesses."""
 
+import os
+from pathlib import Path
+from threading import Barrier, Event, current_thread, main_thread
 from unittest import TestCase
 
-from runner import Config, Run
-from runner.execute import execute
+from runner import Config
 from runner.plan import groups, plan, resolve
-from runner.process import Failure, run_group
+from runner.schedule import run_selected, workers
 
 
 def runner_jobs(job):
@@ -37,22 +39,20 @@ def runner_jobs(job):
 		return spec
 
 	def run(spec, settings=config, *, fails=False):
-		"""Leave child evidence under this check until all assertions complete."""
-		context = Run(settings)
-		group = context.group(spec.name, folder)
-		try:
-			with run_group(group) as child:
-				execute(child, spec)
-		except Failure:
-			# Only intentionally failing runs may proceed to evidence checks.
-			if not fails:
-				# Preserve the original replay message for an unexpected failure.
-				raise
-		else:
-			# Unexpected success means a requested stage was silently lost.
-			check.assertFalse(fails)
-		context.finish()
-		return group.work
+		"""Compare retained serial and concurrent evidence for each injected failure."""
+		evidence = []
+		for count in (1, 3):
+			# Capture only the coordinator's output without redirecting global streams.
+			lines = []
+			passed = run_selected(settings, [spec], count, emit=lambda text, **kw: lines.extend(text.splitlines()))
+			check.assertEqual(passed, not fails, lines)
+			path, = [line.removeprefix("artifacts: ") for line in lines if line.startswith("artifacts: ")]
+			work = Path(path)
+			message = (work / "failure.txt").read_text()
+			# The fresh run directory is the only expected difference in the summary.
+			evidence.append((stages(work), message.replace(str(work), "<group>")))
+		check.assertEqual(*evidence)
+		return work
 
 	def stages(work):
 		"""Use the recorded stage labels independently of configured executable paths."""
@@ -175,3 +175,98 @@ def runner_jobs(job):
 	table.write_text("broken\tsource\tother.xlls\nbroken\texit\t1\n")
 	work = run(selected(), fails=True)
 	check.assertNotIn("cross-case mismatch", (work / "failure.txt").read_text())
+
+
+def runner_schedule(job):
+	"""Force overlapping procedures, an exclusive barrier and a second phase."""
+	check = TestCase()
+	cwd, env = Path.cwd(), dict(os.environ)
+	root = job.group.work
+	config = Config(root, {})
+	check.assertEqual(workers(config), 1)
+	for value in ("0", "-1", "two", "", "1.5"):
+		# Invalid values must fail before any preparation or submission.
+		with check.assertRaisesRegex(SystemExit, "positive integer"):
+			workers(Config(root, {"JOBS": value}))
+	check.assertEqual(workers(Config(root, {"JOBS": "4"})), 4)
+	together = Barrier(2, timeout=10)
+	second_ready = Event()
+	crossed = Event()
+	lines = []
+
+	def first(child):
+		"""Hold the first report until the sibling has written its own file."""
+		path = child.group.work / "same"
+		path.write_text("first")
+		together.wait()
+		check.assertTrue(second_ready.wait(10))
+		check.assertEqual(path.read_text(), "first")
+		check.assertFalse(crossed.is_set())
+		child.messages.append("first completed")
+
+	def second(child):
+		"""A legacy exit must retain just this group and allow later work."""
+		(child.group.work / "same").write_text("second")
+		together.wait()
+		second_ready.set()
+		raise SystemExit("deliberate parallel failure")
+
+	def exclusive(child):
+		"""The coordinator must finish cleanup and retention before entering."""
+		check.assertIs(current_thread(), main_thread())
+		parent = child.group.run.work
+		check.assertFalse((parent / "first").exists())
+		check.assertEqual((parent / "second/same").read_text(), "second")
+		check.assertTrue((parent / "second/failure.txt").is_file())
+		crossed.set()
+
+	def last(child):
+		"""No work from the next parallel phase can precede the barrier."""
+		check.assertTrue(crossed.is_set())
+		check.assertIsNot(current_thread(), main_thread())
+
+	def record(text, **options):
+		"""Check that workers never publish status directly."""
+		check.assertIs(current_thread(), main_thread())
+		lines.append(text.splitlines()[0])
+
+	specs = (*groups(first, second, context=True, parallel=True), *groups(exclusive, context=True),
+		*groups(last, context=True, parallel=True))
+	check.assertFalse(run_selected(config, resolve(specs), 2, emit=record))
+	check.assertEqual(lines, ["first completed", "PASS first", "second: deliberate parallel failure",
+		"PASS exclusive", "PASS last"])
+	check.assertEqual((Path.cwd(), dict(os.environ)), (cwd, env))
+
+	# Neither raw driver can finish without its sibling running at the same time.
+	drivers = root / "tests/fixtures/drivers"
+	drivers.mkdir(parents=True)
+	(drivers / "cases.tsv").write_text('read\tdriver\t["read"]\nread\texit\t0\n'
+		'write\tdriver\t["write"]\nwrite\texit\t0\n')
+	pipe = root / "ready"
+	os.mkfifo(pipe)
+	tool = root / "build/xllc"
+	tool.write_text("""#!/bin/sh
+set -e
+# Exclusive creation detects shared working directories.
+set -C
+echo "$1" > same
+if [ "$1" = read ]; then
+	# Wait for the independent writer without relying on process launch timing.
+	read word < "$PIPE"
+	test "$word" = write
+else
+	# Both children must see the same invocation-local environment override.
+	echo "$1" > "$PIPE"
+fi
+""")
+	tool.chmod(0o755)
+	settings = Config(root, {"PIPE": str(pipe)}, compile_timeout=5)
+	lines.clear()
+	selected = resolve(plan(settings, (), "drivers"))
+	try:
+		check.assertTrue(run_selected(settings, selected, 2, emit=record), lines)
+	finally:
+		# Retained artifacts must never include a blocking FIFO.
+		pipe.unlink()
+	check.assertEqual(lines, ["PASS drivers"])
+	check.assertEqual((Path.cwd(), dict(os.environ)), (cwd, env))

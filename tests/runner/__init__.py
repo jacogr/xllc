@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import shutil
 import tempfile
+from threading import Lock
 from types import MappingProxyType
 from typing import Mapping, Optional
 
@@ -120,6 +121,7 @@ class Run:
 
 	config: Config
 	_groups: set = field(default_factory=set, init=False, repr=False)
+	layout_lock: Lock = field(default_factory=Lock, init=False, repr=False)
 	host_layouts: dict = field(default_factory=dict, init=False, repr=False)
 
 	@cached_property
