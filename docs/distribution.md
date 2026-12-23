@@ -9,11 +9,33 @@ Extract the archive for your host and run `bin/xllc --version`. You can move the
 
 ## Nightly downloads
 
-Choose the newest **Verified nightly-…** prerelease on [GitHub Releases](https://github.com/jacogr/xllc/releases). Download the archive for your platform and its matching `.sha256` file from the same release. Check the digest [before extracting](#build-a-local-archive). Each tag includes the full master commit. A release marked **Pending native checks** is still under test or failed verification. To roll back, reinstall the previous verified archive. Nightlies leave the stable release selection alone.
+Read [version.txt](https://github.com/jacogr/xllc/releases/download/nightly/version.txt) once per downstream build. It contains the full version, for example `0.0.261223.0811-3318284`. Use that value for both the release tag and filenames so a publication during the download cannot mix versions. The rolling `nightly` tag anchors the pointer file. Its Git commit does not track the latest compiler.
 
-[Nightly](https://github.com/jacogr/xllc/actions/workflows/nightly.yml) runs daily at 03:17 UTC and supports **Run workflow** on `master`. It skips an already verified revision. The selected master push must have passed CI and still have all three artifacts. Publication runs one at a time. A draft holds all six files until their digests match CI. Each native runner then downloads its pair anonymously, compares both files against CI and runs the installed compiler check. Only after all three pass does the workflow recheck master, the tag and all six digests and mark the release verified.
+Run this example in an empty directory. Choose `linux-x86_64`, `linux-arm64` or `darwin-arm64` and use the matching host tools.
 
-If a run stops, dispatch again on master. An interrupted draft can resume uploads. A pending public set can repeat verification with the original bytes. If master moved, wait for the new push to pass CI. If its artifacts expired, rerun the complete master CI run before dispatching. For mismatched public assets, leave the previous verified release in use and investigate before publishing a corrected revision. The workflow retains earlier releases.
+```sh
+set -eu
+platform=darwin-arm64
+base=https://github.com/jacogr/xllc/releases/download
+version=$(curl -fsSL --retry 4 --retry-all-errors "$base/nightly/version.txt")
+archive="xllc-$version-$platform.tar.gz"
+for file in "$archive" "$archive.sha256"; do
+    curl -fsSL --retry 4 --retry-all-errors "$base/nightly-$version/$file" -o "$file"
+done
+shasum -a 256 -c "$archive.sha256"
+tar -xzf "$archive"
+"./${archive%.tar.gz}/bin/xllc" --version
+```
+
+On Linux use `sha256sum -c "$archive.sha256"` if `shasum` is unavailable. For rollback, select an earlier **Nightly <version>** on [GitHub Releases](https://github.com/jacogr/xllc/releases) and set `version` directly. Cache the archive and checksum if you need it beyond the 14 verified builds retained. The manifest contains the full source commit.
+
+### Publication and recovery
+
+[Nightly](https://github.com/jacogr/xllc/actions/workflows/nightly.yml) runs daily at 03:17 UTC and supports **Run workflow** on `master`. The current master push must have passed CI and still have all three artifacts for a new publication. A draft holds all six files until their digests match CI. A **Pending native checks** prerelease allows anonymous downloads on each host. Each runner compares the public files with CI and runs the installed compiler check.
+
+After all three checks pass, the workflow confirms master, the tag and all six digests, promotes the title to **Nightly <version>** and updates the pointer. The pointer replacement can briefly interrupt downloads, so retry reads. Only after reading back the new version does cleanup retire superseded pending candidates and old verified releases with their tags. It keeps the pointer target and the 13 most recently published predecessors. Stable releases and unrelated tags are untouched.
+
+Dispatch again on master after an interruption. An already verified revision retries pointer maintenance and cleanup without CI artifacts. A private draft can resume uploads. A pending public set must match the original CI bytes. If master moved, wait for the new push to pass CI. If its artifacts expired, rerun the complete master CI run before dispatching. Investigate any public asset mismatch before publishing a corrected revision.
 
 ## Host requirements
 

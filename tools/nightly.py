@@ -6,17 +6,22 @@
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 
 from verify_package import PLATFORMS
 
 SHA = os.environ["GITHUB_SHA"]
 REPO = os.environ["GITHUB_REPOSITORY"]
-TAG = "nightly-" + SHA
-PENDING = "Pending native checks " + TAG
-VERIFIED = "Verified " + TAG
+VERSION = "0.0." + Path("build/version.txt").read_text().strip()
+TAG = "nightly-" + VERSION
+PENDING = "Pending native checks " + VERSION
+VERIFIED = "Nightly " + VERSION
+POINTER = "Latest verified nightly"
+KEEP = 14
 API = "repos/" + REPO
 
 
@@ -34,12 +39,10 @@ def current():
 
 def release():
 	"""Include drafts so interrupted uploads can resume before the tag exists."""
-	query = f'.[] | select(.tag_name == "{TAG}")'
-	raw = gh("api", API + "/releases?per_page=100", "--paginate", "--jq", query)
-	if not raw:
+	item = inventory().get(TAG)
+	if not item:
 		# No matching draft or published release exists.
 		return None
-	item = json.loads(raw)
 	if (item["target_commitish"] != SHA or not item["prerelease"]
 			or item["name"] not in (PENDING, VERIFIED)):
 		# Never take over an unrelated release sharing this tag.
@@ -49,7 +52,7 @@ def release():
 
 def archive_name(platform):
 	"""Use the checkout version for both discovery and anonymous download."""
-	return f"xllc-0.0.{Path('build/version.txt').read_text().strip()}-{platform}.tar.gz"
+	return f"xllc-{VERSION}-{platform}.tar.gz"
 
 
 def check_assets(item, digests=None):
@@ -70,7 +73,7 @@ def publish():
 	item = release()
 	if item and item["name"] == VERIFIED:
 		# Avoid depending on expired CI artifacts for unchanged revisions.
-		check_public(item)
+		maintain()
 		print("Already verified", TAG)
 		return
 	runs = json.loads(gh("api", API + "/actions/workflows/ci.yml/runs"
@@ -95,7 +98,7 @@ def stage(item, run, files, digests):
 	current()
 	if not item:
 		# Upload privately before exposing any of this revision's assets.
-		notes = f"Source {SHA} · [CI packages](https://github.com/{REPO}/actions/runs/{run}). Use only releases titled Verified."
+		notes = f"Source {SHA} · [CI packages](https://github.com/{REPO}/actions/runs/{run}). Wait for native checks to finish before using this build."
 		gh("release", "create", TAG, "--draft", "--prerelease", "--target", SHA,
 			"--title", PENDING, "--notes", notes)
 	if item and item["draft"] and item["name"] != PENDING:
@@ -143,6 +146,98 @@ def finalize():
 	check_public(item, json.loads(os.environ["DIGESTS"]))
 	current()
 	gh("release", "edit", TAG, "--title", VERIFIED, "--latest=false")
+	maintain()
+
+
+def inventory():
+	"""Fetch every release, including private drafts left by interrupted uploads."""
+	pages = json.loads(gh("api", API + "/releases?per_page=100", "--paginate", "--slurp"))
+	return {item["tag_name"]: item for page in pages for item in page}
+
+
+def retirement(items):
+	"""Keep the pointer target and the thirteen most recently published predecessors."""
+	verified = []
+	for tag, item in items.items():
+		match = re.fullmatch(r"nightly-(\d+\.\d+\.\d{6}\.\d{4}-([0-9a-f]{7}))", tag)
+		if not match or tag == TAG or not item["prerelease"]:
+			# Stable releases, the rolling pointer and unrelated tags are out of scope.
+			continue
+		version, short = match.groups()
+		sha = item["target_commitish"]
+		if not re.fullmatch(r"[0-9a-f]{40}", sha) or not sha.startswith(short):
+			# Only consider releases whose target agrees with their version.
+			continue
+		if not (item["body"] or "").startswith(f"Source {sha} · [CI packages]"):
+			# Ignore releases outside this producer even if the tag looks familiar.
+			continue
+		if item["name"] == "Pending native checks " + version:
+			# A successful replacement supersedes interrupted drafts and failed checks.
+			yield item
+		elif item["name"] == "Nightly " + version and not item["draft"]:
+			verified.append(item)
+	# Author timestamps in versions can be out of order.
+	verified.sort(key=lambda item: (item["published_at"], item["id"]), reverse=True)
+	yield from verified[KEEP - 1:]
+
+
+def update_pointer(item):
+	"""Publish one complete version line and recover the old bytes on upload failure."""
+	if item and (not item["prerelease"] or item["name"] != POINTER or
+			any(a["name"] != "version.txt" for a in item["assets"])):
+		# Refuse to modify an unrelated release occupying the reserved tag.
+		raise ValueError("unexpected nightly pointer")
+	data = (VERSION + "\n").encode()
+	digest = "sha256:" + hashlib.sha256(data).hexdigest()
+	with tempfile.TemporaryDirectory(dir="build") as directory:
+		path = Path(directory) / "version.txt"
+		path.write_bytes(data)
+		if not item:
+			# First publication in a fresh repository.
+			gh("release", "create", "nightly", str(path), "--target", SHA, "--prerelease",
+				"--latest=false", "--title", POINTER, "--notes", "Read version.txt for the latest verified nightly.")
+		elif not item["assets"] or item["assets"][0]["digest"] != digest:
+			# GitHub replaces an asset by deleting it first. Save the previous version.
+			old = None
+			if item["assets"]:
+				old = gh("release", "download", "nightly", "-p", "version.txt", "-O", "-")
+			try:
+				gh("release", "upload", "nightly", str(path), "--clobber")
+			except subprocess.CalledProcessError:
+				if old:
+					# Restore the pointer even if the upload stopped after deletion.
+					path.write_text(old + "\n")
+					gh("release", "upload", "nightly", str(path), "--clobber")
+				raise
+		if item and item["draft"]:
+			# Resume an interrupted initial publication.
+			gh("release", "edit", "nightly", "--draft=false", "--latest=false")
+		if gh("release", "download", "nightly", "-p", "version.txt", "-O", "-") != VERSION:
+			# Never retire downloads while the pointer is unconfirmed.
+			raise ValueError("nightly pointer mismatch")
+
+
+def maintain():
+	"""Retry pointer publication and cleanup even when CI artifacts have expired."""
+	items = inventory()
+	item = items[TAG]
+	if item["name"] != VERIFIED or item["target_commitish"] != SHA or not item["prerelease"]:
+		# A failed or delayed promotion cannot replace the last working pointer.
+		raise ValueError("nightly promotion not confirmed")
+	check_public(item)
+	current()
+	update_pointer(items.get("nightly"))
+	for old in retirement(items):
+		tag = old["tag_name"]
+		if not old["draft"] and gh("api", API + "/git/ref/tags/" + tag, "--jq", ".object.sha") != old["target_commitish"]:
+			# Preserve a ref that has moved independently of the release.
+			raise ValueError("unexpected retirement target " + tag)
+		current()
+		if old["draft"]:
+			# A draft may have no tag. Never remove an independent ref for it.
+			gh("api", "--method", "DELETE", API + "/releases/" + str(old["id"]))
+		else:
+			gh("release", "delete", tag, "--yes", "--cleanup-tag")
 
 
 if __name__ == "__main__":
