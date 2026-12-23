@@ -23,14 +23,22 @@ jobs:
       contents: write
       actions: read
     outputs:
+      revision: ${{ steps.snapshot.outputs.revision }}
       digests: ${{ steps.stage.outputs.digests }}
     steps:
       - uses: actions/checkout@v6.1.0
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
-      - run: sh tools/build-info.sh
+      - id: snapshot
+        name: Pin this master push for the full nightly
+        run: |
+          revision=$(git rev-parse HEAD)
+          test "$revision" = "$GITHUB_SHA"
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+          sh tools/build-info.sh
       - id: stage
-        name: Publish the verified master package set if needed
+        name: Wait for the pinned CI packages and publish if needed
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 tools/nightly.py publish
@@ -55,6 +63,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6.1.0
         with:
+          ref: ${{ needs.publish.outputs.revision }}
           persist-credentials: false
       - name: Check anonymous downloads and run the installed libc consumer
         env:
@@ -74,6 +83,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6.1.0
         with:
+          ref: ${{ needs.publish.outputs.revision }}
           persist-credentials: false
       - run: sh tools/build-info.sh
       - name: Mark only the checked assets as verified
