@@ -15,7 +15,7 @@ import tempfile
 from asset_tests import bootstrap_embed, native_assets, native_byte_lengths, native_embed, native_named_bytes, native_slice_inventory
 from callback_tests import native_callback_calls, native_callback_contracts, native_callback_inference, native_callback_paths, native_callback_pilot
 from binding_tests import (
-	native_c_bindings, native_binding_files, native_binding_includes, native_inspect_bindings, native_embedded_bindings, native_installed_bindings,
+	native_c_bindings, native_binding_files, native_binding_directories, native_binding_includes, native_inspect_bindings, native_embedded_bindings, native_installed_bindings,
 	native_catalogue, native_provider, native_catalogue_report, native_catalogue_link,
 	bootstrap_bindings, binding_inventory, native_header_inventory,
 )
@@ -7690,7 +7690,7 @@ def registered():
 			include_missing, constants, constants_errors, shared=True
 		),
 		*groups(
-			native_cli, native_c_bindings, native_binding_files, native_binding_includes, native_inspect_bindings,
+			native_cli, native_c_bindings, native_binding_files, native_binding_directories, native_binding_includes, native_inspect_bindings,
 			native_embedded_bindings, native_installed_bindings, native=True
 		),
 		# Nightly packaging patches the process environment, module path and clock.

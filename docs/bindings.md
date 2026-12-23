@@ -7,7 +7,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 The [C track](native-plan.md#external-bindings) lets a source file name external functions through a local namespace. Each declaration keeps the actual LLVM symbol. An import makes the interface available, a qualified use selects a declaration, and the final link supplies its implementation.
 
-Native module commands [register individual files](#registering-application-headers) through active marked includes, `-I FILE` or `-IFILE`. A registered file replaces its declared header in full. The first angle import still validates `XLLC_BINDINGS_DIR`, even when a registration supplies that key.
+Native module commands [register application headers](#registering-application-headers) through active marked includes or explicit file and directory paths with `-I PATH` or `-IPATH`. A registered file replaces its declared header in full. The first angle import still validates `XLLC_BINDINGS_DIR`, even when a registration supplies that key.
 
 See the [embedded bindings plan](bindings-plan.md) for the compiler adoption and remaining distribution steps.
 
@@ -504,7 +504,11 @@ echo "$?"
 
 In the module JSON, follow each import’s `provider_source` index into `sources`. Expect the canonical paths of `acme` and `output.xlls`, followed by `builtin/limits.xlls` for the third import.
 
-To supply interfaces at build time, **remove the two include lines** and keep the imports. Repeat `-I FILE` or `-IFILE` for individual files. Relative flag paths start in the invocation directory. Each file must be readable and marked even when unused. The compiler scans the initial marker and reads the full file on demand. A changed key produces `changed_binding`. Keep the marker stable during compilation and retry.
+To supply interfaces at build time, **remove the two include lines** and keep the imports. Repeat `-I PATH` or `-IPATH` for individual files or directories. Relative paths start in the invocation directory. Each explicitly named file must be readable and marked even when unused, regardless of its extension.
+
+For a tree of application headers, run `xllc inspect --bindings -I vendor --json` and pass the same `-I vendor` to the build. Discovery descends into visible directories and considers regular `.xlls` files, including file symlinks. It skips nested directory links, special entries and unmarked helpers. An explicit directory link is followed. Overlapping trees share registrations. An invalid initial marker or a broken candidate link fails discovery even when the key is unused.
+
+The compiler scans the initial marker and reads the full file on demand. A changed key produces `changed_binding`. Keep the marker stable during compilation and retry.
 
 ```sh
 xllc inspect main.xlls -I acme -Ioutput.xlls --json
@@ -513,7 +517,7 @@ xllc inspect --bindings stdio.h -Ioutput.xlls --source
 xllc build main.xlls -I acme -Ioutput.xlls --link-input liblocal.a -o app
 ```
 
-Standalone inspection sees only explicit files and the base provider. In this example both user keys have `registration` set to `cli`. Only `stdio.h` has `shadows_base` set to true. Use `--source` to retrieve the exact bytes for a diagnostic range. Use module inspection for headers registered through includes.
+Standalone inspection sees explicit files, discovered trees and the base provider. In this example both user keys have `registration` set to `cli`. Only `stdio.h` has `shadows_base` set to true. Use `--source` to retrieve the exact bytes for a diagnostic range. Use module inspection for headers registered through includes.
 
 ### Track changes with Make
 
@@ -528,7 +532,7 @@ app: main.xlls $(bindings) liblocal.a Makefile
 -include app.d
 ```
 
-The generated depfile records explicit registrations, including unused files whose keys could change, and active includes. For the source version, restore the includes and remove the `bindings` variable and its two uses. Keep the archive as a link input and prerequisite.
+The generated depfile records visited directories, every candidate file including unmarked helpers, explicit files and active includes. For the source version, restore the includes and remove the `bindings` variable and its two uses. Keep the archive as a link input and prerequisite.
 
 ### Resolve registration errors
 

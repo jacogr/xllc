@@ -2,6 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "../module/module.xlls"
+&include "../lib/string_set.xlls"
 
 ; Physical declarations and exposed @names have independent lookup tables.
 %Catalogue = &struct {
@@ -19,7 +20,7 @@
 %BindingEntry = &struct { file: ptr(%BindingFile), size: i64 }
 %BindingFiles = &struct {
 	pending: %Array(%Str), entries: %Array(%BindingEntry), paths: %Index, keys: %Index,
-	marker: %Buffer, candidates: i64, loads: i64
+	marker: %Buffer, directories: %StringSet, candidates: %StringSet, loads: i64
 }
 
 ; A registration retains its containing file and original directive even on a cache hit.

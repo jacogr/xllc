@@ -74,12 +74,13 @@ define private i1 @discovery.line(ptr(%FILE) %stream, &ref %Buffer ~line, &ref %
 	unreachable
 }
 
-; An empty key requests normal located validation for a required file.
-define internal i1 @discovery.scan(ptr(%FILE) %stream, &ref %Buffer ~line, &ref %BindingIdentity ~identity) {
+; Distinguish an absent marker from a malformed one requiring located validation.
+define internal i1 @discovery.scan(ptr(%FILE) %stream, &ref %Buffer ~line, &ref %BindingIdentity ~identity, &ref i1 ~marked) {
 	; A stream failure cannot be interpreted as an absent marker.
 	&try @discovery.line(%stream, ~line, ~identity/site)
+	~marked = icmp uge i64 ~line/len, 8
 	; An ordinary file has no registered key.
-	&if icmp ult i64 ~line/len, 8 { &ret true }
+	&if !~marked { &ret true }
 	~line/len = sub i64 ~identity/site/end, ~identity/site/start
 	~parsed: %BindingIdentity = zeroinitializer
 	; Defer malformed marker diagnostics to the full scanner.

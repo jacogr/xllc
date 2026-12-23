@@ -265,8 +265,8 @@ define private i1 @bindings.item(&ref %Context ~ctx, &ref %Json ~out, %Str %key,
 
 ; Buffer the complete response so a registration or lookup error publishes no partial list.
 define private i1 @bindings.render(&ref %Context ~ctx, &ref %Json ~out, %Str %key, i1 %json, i1 %source) {
-	; Standalone inspection has no root graph, only explicit file registrations.
-	&try @registry.load(~ctx)
+	; Standalone inspection discovers explicit files and trees without a source root.
+	&try @registry.load(~ctx, true)
 	; Validate the configured base even when a registration wins.
 	&try @imports.directory(~ctx, zeroinitializer)
 	%embedded = icmp eq i64 ~ctx/imports/directory/len, 0
@@ -330,7 +330,7 @@ define internal i32 @inspect.bindings(&ref %Context ~ctx, i32 %argc, ptr(ptr) %a
 	~status: i32 = &Status.Failure
 	; Source-only flags and extra positional arguments have no meaning here.
 	&if ~invalid {
-		~status = @cli.usage(~ctx, &s"unexpected_arguments", &s"expected inspect --bindings [HEADER] [-I FILE] [--stats] [--json | --source]")
+		~status = @cli.usage(~ctx, &s"unexpected_arguments", &s"expected inspect --bindings [HEADER] [-I PATH] [--stats] [--json | --source]")
 	} &else {
 		~out: %Json = zeroinitializer
 		&defer @json.destroy(~out)
