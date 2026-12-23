@@ -53,6 +53,9 @@ def inspect_selected_definition(env, root):
 	ir = subprocess.check_output([driver, "expand", root, "--report", sidecar], env=env, timeout=15)
 	full = json.loads(sidecar.read_bytes())
 	expected, = [row for row in full["functions"] if row["name"] == "@pick"]
+	# Focused inspection stages only @pick, starting at byte zero.
+	start, end = expected["output_range"]
+	expected["output_range"] = [0, end - start]
 	if not all(token in ir for token in (b"call ptr @pass", b"call i32 @cell.read", b"@.xllc.embed.", b"@.xllc.str.")):
 		# The comparison needs both kinds of calls and both kinds of backing bytes.
 		sys.exit(f"missing selected definition coverage: {ir}")
