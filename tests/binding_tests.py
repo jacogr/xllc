@@ -167,6 +167,129 @@ def native_catalogue():
 					sys.exit(f"native_catalogue: {label} expected {expected} for {source!r}, got {result}")
 
 
+def check_binding_discovery(command):
+	"""Run the same registration, dependency and failure cases with either build driver."""
+	with tempfile.TemporaryDirectory(dir=build, prefix="discovery-") as directory:
+		work = Path(directory).resolve()
+		tree = work / "tree"
+		nested = tree / "a"
+		empty = nested / "empty"
+		empty.mkdir(parents=True)
+		alias = work / "alias"
+		alias.symlink_to(tree, target_is_directory=True)
+		api = work / "arbitrary"
+		api.write_bytes(b";" + b"x" * 70000 + b"\r\n\t&binding c <sys/probe.h> ; api\r\n"
+			b"declare i32 @physical()\n&export @physical as @probe\n")
+		link = nested / "provider.xlls"
+		link.symlink_to(api)
+		# Compare the full relative bytes rather than visiting all of a/ first.
+		sibling = tree / "a.xlls"
+		sibling.touch()
+		helper = tree / "blank.xlls"
+		helper.touch()
+		(tree / "comment.xlls").write_text("; comment only")
+		(tree / "helper.xlls").write_text("ordinary text\n&binding invalid\n")
+		unused = tree / "unused.xlls"
+		unused.write_text("&binding c <unused.h>\n&binding c <repeated.h>\n")
+		# None of these entries can introduce a key or a prerequisite.
+		os.mkfifo(tree / "fifo.xlls")
+		(tree / "cycle.xlls").symlink_to(tree, target_is_directory=True)
+		(tree / ".hidden").mkdir()
+		for path in (tree / ".hidden/bad.xlls", tree / ".bad.xlls", tree / "bad.txt"):
+			# A mistaken visit would diagnose the malformed marker during discovery.
+			path.write_text("&binding invalid\n")
+		root = work / "main.xlls"
+		(work / "entry").symlink_to(root)
+		other = "linux" if sys.platform == "darwin" else "darwin"
+		shared = work / "shared"
+		shared.write_text(f'&cfg(os="{other}") &include "missing"\n')
+		root.write_text('&import <sys/probe.h> { @probe }\n&include "shared"\n@address = constant ptr @probe\n')
+		flags = ["-I", "alias", "-Itree/a", "-Iarbitrary", "-I", "alias/a/../a/provider.xlls"]
+
+		def run(*options, error=None):
+			"""Require the requested discovery diagnostic before invoking the assembler."""
+			result = subprocess.run([*command, "entry", *options, "-o", "result.bc", "--depfile", "result.d"],
+				cwd=work, capture_output=True, timeout=15)
+			if error is None:
+				# Successful registration is silent and uses the selected physical symbol.
+				if result.returncode or result.stderr or result.stdout:
+					sys.exit(f"binding discovery: {result}")
+			elif result.returncode != 1 or error.encode() not in result.stderr or b"Traceback" in result.stderr:
+				# A generic assembler failure cannot stand in for registration diagnostics.
+				sys.exit(f"binding discovery: expected {error}, got {result}")
+			return result.stderr
+
+		run(*flags)
+		paths = ["entry", root, tree, "alias", nested, sibling, empty, api, link, helper, tree / "comment.xlls",
+			tree / "helper.xlls", unused, flags[-1], shared]
+		words = [str(path).replace(" ", "\\ ").replace("#", "\\#").replace("$", "$$") for path in paths]
+		expected = "result.bc: " + " ".join(words) + "\n" + "".join(word + ":\n" for word in words[1:])
+		if (work / "result.d").read_text() != expected:
+			# Alias requests and empty directories must survive canonical deduplication.
+			sys.exit(f"binding discovery: wrong prerequisites {(work / 'result.d').read_text()}")
+		# First exercise the directory alone, then activate the forward marked include.
+		run("-Itree")
+		shared.write_text('&include "arbitrary"\n')
+		for options in ([], ["-I", "arbitrary", "-Iarbitrary"]):
+			# The forward include must work alone and coalesce with repeated explicit files.
+			run(*options)
+			ir = subprocess.check_output([llvm / "llvm-dis", work / "result.bc", "-o", "-"], timeout=15)
+			if b"@address = constant ptr @physical" not in ir or ir.count(b"declare i32 @physical()") != 1:
+				sys.exit(f"binding discovery: wrong provider {ir!r}")
+		run("-Itree", "-I", helper, error="missing_binding")
+		run("-Iabsent", error="unreadable_source")
+		for marker, code in (("&binding c <../bad.h>", "invalid_binding"),
+				("&binding rust <unused.h>", "unsupported_binding_ecosystem")):
+			# Unused candidates must still validate their first meaningful line.
+			helper.write_text(marker + "\n")
+			run("-Itree", error=code)
+		helper.unlink()
+		os.link(api, helper)
+		error = run("-Itree", error="duplicate_binding")
+		if not all(os.fsencode(path) in error for path in (api, helper)):
+			# Hard links have different canonical paths even with identical payloads.
+			sys.exit(f"binding discovery: missing conflict origins {error!r}")
+		helper.unlink()
+		root.write_text("&import <unused.h> {}\n")
+		run("-Itree", error="misplaced_binding")
+
+
+def bootstrap_bindings():
+	"""Exercise discovery without requiring an existing native compiler."""
+	command = [sys.executable, Path(bootstrap).resolve(), "build"]
+	check_binding_discovery(command)
+	with tempfile.TemporaryDirectory(dir=build) as directory:
+		work = Path(directory).resolve()
+		# Use an isolated transition base so this test never depends on the libc inventory.
+		script = work / bootstrap
+		script.parent.mkdir()
+		shutil.copyfile(bootstrap, script)
+		command = [sys.executable, script, "build"]
+		base = work / "bindings"
+		base.mkdir()
+		(base / "old.xlls").write_text("declare void @old()\n")
+		(base / "keep.xlls").write_text("&const VALUE = 8\n")
+		root = work / "main"
+		root.write_text("&import <old.h> { @custom }\n&import <keep.h> { &VALUE }\n"
+			"@value = constant i32 &VALUE\n@address = constant ptr @custom\n")
+		api = work / "new"
+		api.write_text("&binding c <old.h>\ndeclare void @custom()\n")
+		output = work / "result.bc"
+		subprocess.run([*command, "-I", api, root, "-o", output], check=True, timeout=15)
+		ir = subprocess.check_output([llvm / "llvm-dis", output, "-o", "-"], timeout=15)
+		if b"@value = constant i32 8" not in ir or b"@address = constant ptr @custom" not in ir or b"@old(" in ir:
+			# Explicit replacement preserves the old default for unrelated keys only.
+			sys.exit(f"bootstrap_bindings: wrong fallback {ir!r}")
+		helper = work / "unused.xlls"
+		helper.write_text("; helper")
+		for options in ([], ["--depfile", work / "result.d"]):
+			# Even an unmarked candidate must be protected from assembler output.
+			result = subprocess.run([*command, root, "-I", api, "-I", work, "-o", helper, *options],
+				capture_output=True, timeout=15)
+			if result.returncode != 1 or b"protected destination" not in result.stderr or helper.read_text() != "; helper":
+				sys.exit(f"bootstrap_bindings: unprotected candidate {result}")
+
+
 def native_binding_files():
 	"""Check explicit provider precedence, lazy parsing and input tracking across commands."""
 	driver = (build / "xllc").resolve()

@@ -17,8 +17,10 @@ On macOS and Linux with glibc, use `src/xllc.xlls`. Its [guarded includes](input
 
 ```sh
 make build/version.txt build/bindings.xlls
-python3 bootstrap/xllc.py build src/xllc.xlls -o build/bootstrap-example.bc
+python3 bootstrap/xllc.py build src/xllc.xlls -I bindings -o build/bootstrap-example.bc
 ```
+
+Repeat `-I PATH` or `-IPATH` on Python `build` to [register a file or directory](bootstrap.md#controlled-imports). The bootstrap still uses checkout headers for unregistered keys. Run `make test TEST=bootstrap_bindings` to check registration, conflicts and depfiles without building a native driver.
 
 Expand one root and its included sources into a single module and assemble it with `llvm-as`. Success produces verified bitcode. Return a nonzero status on detected translation, tool or I/O failure and preserve the assembler's error output. Stage 1 exposes no text output mode, validation command, inspection API, test discovery, optimizer or linker. Make owns the native build.
 

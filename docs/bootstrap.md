@@ -13,7 +13,7 @@ On macOS and Linux with glibc, use `src/xllc.xlls`. Its [guarded includes](input
 
 ```sh
 make build/version.txt build/bindings.xlls
-python3 bootstrap/xllc.py build src/xllc.xlls -o build/a.bc --depfile build/a.d
+python3 bootstrap/xllc.py build src/xllc.xlls -I bindings -o build/a.bc --depfile build/a.d
 ```
 
 `build` is the only command. Read one root and its dependencies as one module, expand it in memory and invoke `llvm-as` to produce bitcode. Propagate tool failures. A short error with a source location when available is sufficient for translation failures. Do not recover from malformed input. Reject unsupported computational constructs. The G11 contract below applies to ordinary deferred calls in controlled compiler sources.
@@ -26,11 +26,15 @@ The [G track](implementation.md#extension-plan-for-review) starts with recursive
 
 ## Controlled imports
 
-Python accepts quoted file imports with explicit selections or empty braces. For example, `&import "lexer.xlls" { %Token, &Token::Identifier, @token.read }` and `&import "helpers.xlls" {}` both compose the entire file. For quoted files the bootstrap checks the list syntax and discards the selections. Includes and imports share one depth-first walk, canonical visited set and dependency list. A repeated request or cycle emits no second copy.
+Python accepts quoted file imports with explicit selections or empty braces. For example, `&import "lexer.xlls" { %Token, &Token::Identifier, @token.read }` and `&import "helpers.xlls" {}` both compose the entire file. For quoted files the bootstrap checks the list syntax and discards the selections. Composition uses one depth-first walk, canonical visited set and dependency list for includes and imports. A repeated request or cycle emits no second copy.
 
 When composing distinct files, Python emits one definition for matching public `%FILE = type opaque` declarations. It tracks the declaring file across include boundaries so a duplicate in the same file still fails. Concrete layouts remain subject to LLVM validation. The bootstrap does not check handle assignments or enforce native module visibility.
 
-Header imports also require explicit braces. For example, `&import <sys/wait.h> { @waitpid }` selects from `bindings/sys/wait.xlls` relative to the checkout containing `bootstrap/xllc.py`. Each slash-separated component uses ASCII letters, digits, underscores or hyphens, with a final `.h` suffix. Selection uses the same canonical visit and dependency records as file imports.
+Header imports also require explicit braces. For example, `&import <sys/wait.h> { @waitpid }` selects the file registered for `sys/wait.h`. Each slash-separated component uses ASCII letters, digits, underscores or hyphens, with a final `.h` suffix. Unregistered keys still fall back to the checkout containing `bootstrap/xllc.py`, here `bindings/sys/wait.xlls`.
+
+Repeat `-I PATH` or `-IPATH` on Python `build`. Relative arguments start in the invocation directory. A file can have any name and must begin with a valid `&binding c <key.h>` after comments and whitespace. A directory contributes marked regular `*.xlls` files recursively. Discovery follows an explicit directory link and file aliases, skips hidden entries and nested directory links, and ignores unmarked helpers. A malformed leading marker fails even if unused. The body is validated on import.
+
+An active marked include in the root’s ordinary include graph registers its key before angle lookup, even for an earlier import. It contributes no declarations on its own. Aliases, overlaps and repeated arguments share one canonical registration. Distinct canonical paths claiming the same key fail with `duplicate_binding`, including hard links. See [Make dependencies](inputs.md#reports-and-make) for the recorded paths.
 
 An active `&export @physical as @logical` in a header maps selected `@logical` tokens in the importing file to `@physical`. This includes earlier uses, raw LLVM calls, global addresses and function pointers. The declaration keeps its physical spelling. Siblings have independent selections. See the [isolated two-host fixture](../tests/fixtures/bootstrap/headers/main.xlls).
 
