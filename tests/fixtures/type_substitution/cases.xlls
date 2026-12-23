@@ -4,7 +4,7 @@
 ; template
 &generic T
 define void @probe(&ref T ~item) {
-&alias %Cell = T
+%Cell = &alias T
   ; body
 ret void
 }

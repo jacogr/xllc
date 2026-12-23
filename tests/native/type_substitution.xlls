@@ -23,7 +23,7 @@ define &type(%Word) @get(&type(%Word) %x) {
 ; A generic pointee needs no standalone LLVM spelling.
 &generic T
 define &type(ptr(T)) @forward(&type(ptr(T)) %p) {
-	&alias %Cell = &typeof(%p[])
+	%Cell = &alias &typeof(%p[])
 	%box = alloca &type(%Box(%Cell))
 	%links = alloca &type(%Links(%Cell))
 	%a = alloca &type([16 x ptr(&typeof(%p[]))])
@@ -33,7 +33,7 @@ define &type(ptr(T)) @forward(&type(ptr(T)) %p) {
 ; Quoted names and this comment keep &type(%Missing) and &typeof(%missing).
 define i32 @main() {
 entry:
-	&alias %Local = %Word
+	%Local = &alias %Word
 	~x: &type(%Local) = 42
 	%v: %Word = load &type(%Local), ptr @answer
 	; Both predecessors supply an incoming scalar.

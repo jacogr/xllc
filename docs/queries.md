@@ -53,8 +53,8 @@ For [known bytes](inputs.md#named-bytes), count decoded bytes including embedded
 
 ```llvm
 ; Resolve aliases in order and preserve the original generic identity.
-&alias %Element = &typeof(~items/data[0])
-&alias %Address = ptr(%Element)
+%Element = &alias &typeof(~items/data[0])
+%Address = &alias ptr(%Element)
 ~scratch: %Element
 ~next = @arena.create<%Element>(&addr(~arena))
 ```
@@ -67,7 +67,7 @@ Reject same-scope duplicates, module type or constructor collisions and unresolv
 
 ```llvm
 ; Explicit markers preserve the surrounding native instruction.
-&alias %Index = i64
+%Index = &alias i64
 %next = add &type(%Index) %current, 1
 %wide = zext &typed(~small) to &type(%Index)
 store &typed(~items/data[@next_index()]), ptr %destination

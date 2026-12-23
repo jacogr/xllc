@@ -391,7 +391,7 @@ declare i32 @box.read(%Box)
 				(ns + alias, "@box.read", "namespace"),
 				('&import "api.xlls" { %Box, @box.read }\n' + body, "@box.read", "selective"),
 				(ns + '&import "ext.xlls" { @box.extra }\n' + extra, "@box.extra", "selective"),
-				(ns + "define i32 @run() {\n %v = ns::@make()\n &alias %Local = &typeof(%v)\n"
+				(ns + "define i32 @run() {\n %v = ns::@make()\n %Local = &alias &typeof(%v)\n"
 					" ~copy: %Local = %v\n &ret ~copy.get()\n}\n", "@hidden.get", "namespace")):
 			# Verify actual prototype activation as well as the selected source identity.
 			root.write_text(source)

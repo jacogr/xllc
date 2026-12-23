@@ -16,10 +16,10 @@ define i64 @width() {
 ; The local %T differs from T, the second binder in the enclosing function.
 &generic First, T
 define i64 @measure(&ref %Box(T) ~box) {
-	&alias %T = i8
-	&alias %Element = &typeof(~box/item[])
-	&alias %Address = %Link(%Element)
-	&alias %Header = %Box(T)
+	%T = &alias i8
+	%Element = &alias &typeof(~box/item[])
+	%Address = &alias %Link(%Element)
+	%Header = &alias %Box(T)
 	&ref ~same: %Header = &addr(~box)
 	~address: %Address = ~same/item
 	%a = @width<%Element>()
@@ -29,21 +29,21 @@ define i64 @measure(&ref %Box(T) ~box) {
 
 ; Each sibling shadows the same outer name using its previous definition.
 define i64 @branch(i1 %flag) {
-	&alias %Cell = i16
+	%Cell = &alias i16
 	~size: i64 = 0
 	&if %flag {
-		&alias %Cell = [3 x %Cell]
-		&alias %Inner = %Cell
+		%Cell = &alias [3 x %Cell]
+		%Inner = &alias %Cell
 		~size = &sizeof(%Inner)
 		; A nested declaration cannot change the active parent binding.
 		&if true {
-			&alias %Cell = [2 x %Cell]
+			%Cell = &alias [2 x %Cell]
 			~size = add i64 ~size, &sizeof(%Cell)
 		}
 		~size = add i64 ~size, &len(%Cell)
 	} &else {
-		&alias %Cell = [4 x %Cell]
-		&alias %Inner = &typeof(~size)
+		%Cell = &alias [4 x %Cell]
+		%Inner = &alias &typeof(~size)
 		~size = add i64 &len(%Cell), &sizeof(%Inner)
 	}
 	&ret add i64 ~size, &sizeof(%Cell)
@@ -51,24 +51,39 @@ define i64 @branch(i1 %flag) {
 
 ; Labels do not start a scope. A native SSA name keeps its own spelling.
 define i64 @labels(i16 %Shared) {
-	&alias %Shared = i64
+	%Shared = &alias i64
 	%increment: i16 = add i16 %Shared, 1
-	&alias %"Dotted.Name" = &typeof(%increment)
+	%"Dotted.Name" = &alias &typeof(%increment)
 	br label %next
 next:
 	%a = add i64 &sizeof(%Shared), &sizeof(&typeof(%Shared))
 	&ret add i64 %a, &sizeof(%Dotted.Name)
 }
 
+; A field query leaves the same spelling free for an adjacent native result.
+define i32 @field(&ref %Box(i32) ~box) {
+	%Element = &alias &typeof(~box/item[])
+	%Element = add i32 20, 22
+	&if true {
+		; Resolve the element against the enclosing type before shadowing it.
+		%Element = &alias [2 x %Element]
+		&if icmp ne i64 &sizeof(%Element), 8 { &ret 0 }
+	}
+	&ret %Element
+}
+
 ; Exercise alias use in storage, operands, SSA types and explicit calls.
 define i32 @main() {
-	&alias %Element = %Word
-	&alias %Address = ptr(%Element)
-	&alias %Header = %Box(%Element)
+	%Element = &alias %Word
+	%Address = &alias ptr(%Element)
+	%Header = &alias %Box(%Element)
 	~word = %Element 40
 	~ptr: %Address = &addr(~word)
 	~box: %Header = zeroinitializer
 	~box/item = ~ptr
+	%field = @field(&addr(~box))
+	; The type declarations must leave the native result intact.
+	&if icmp ne i32 %field, 42 { &ret 5 }
 	%width = @measure<i8, %Element>(&addr(~box))
 	; The two incoming strides are four, while the independent %T is one.
 	&if icmp ne i64 %width, 9 { &ret 1 }
@@ -83,14 +98,14 @@ define i32 @main() {
 	&if icmp ne i64 %labels, 12 { &ret 4 }
 	; A loop may hide an outer alias and introduce independent temporary names.
 	&while true {
-		&alias %Element = [2 x %Element]
-		&alias %Step = i8
+		%Element = &alias [2 x %Element]
+		%Step = &alias i8
 		~one: %Step = 1
 		%inc = zext i8 ~one to i32
 		~word = add i32 ~word, %inc
 		&break
 	}
-	&alias %Step = %Element
+	%Step = &alias %Element
 	%answer: %Step = add i32 ~word, 1
 	&ret %answer
 }

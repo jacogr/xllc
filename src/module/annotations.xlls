@@ -65,21 +65,21 @@ define internal i1 @annotation.type(&ref %FunctionEmitter ~work, %Span %range, &
 define internal i1 @annotation.alias(&ref %FunctionEmitter ~work, %Span %statement) {
 	~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], ~work/arena)
 	~parts: %Type.Parts
-	; Bound the directive, name and equals without splitting the target type.
+	; Bound the name, equals and directive without splitting the target type.
 	&try @type.parts(~parser, %statement, ~parts)
 	; Never look beyond an incomplete declaration.
 	&if icmp ult i64 ~parts/len, 4 {
-		&ret @diagnostics.error(~parser/diagnostics[], %statement, &s"invalid_local_alias", &s"incomplete local alias", &s"write &alias %Name = Type")
+		&ret @diagnostics.error(~parser/diagnostics[], %statement, &s"invalid_local_alias", &s"incomplete local alias", &s"write %Name = &alias Type")
 	}
-	%site = ~parts/first[1]
+	%site = ~parts/first[0]
 	%name = @span.bytes(~parser/sources[], %site)
 	; The sigil distinguishes a type name from an enclosing generic parameter.
 	&if or i1 &(icmp ne i8 %name/data[0], '%'), &(icmp ult i64 %name/len, 2) {
 		&ret @diagnostics.error(~parser/diagnostics[], %site, &s"invalid_local_alias", &s"expected a local type name", &s"use a percent-prefixed name such as %Element")
 	}
 	; Local templates and additional parameters have no lexical application.
-	&if !@str.equal(@span.bytes(~parser/sources[], ~parts/first[2]), &s"=") {
-		&ret @diagnostics.error(~parser/diagnostics[], ~parts/first[2], &s"invalid_local_alias", &s"expected '=' after the local alias name", &s"write &alias %Name = Type or declare a generic alias at module scope")
+	&if !@str.equal(@span.bytes(~parser/sources[], ~parts/first[1]), &s"=") {
+		&ret @diagnostics.error(~parser/diagnostics[], ~parts/first[1], &s"invalid_local_alias", &s"expected '=' after the local alias name", &s"write %Name = &alias Type or declare a generic alias at module scope")
 	}
 	~module: ptr(%TypeDef) = @module.find_type(~work/inputs/module[], %name)
 	; Include native types, managed constructors and transparent module aliases.
