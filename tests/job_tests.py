@@ -1,0 +1,136 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+"""Exercise the serial plan against real compiler and LLVM subprocesses."""
+
+from unittest import TestCase
+
+from runner import Config, Run
+from runner.execute import execute
+from runner.plan import groups, plan, resolve
+from runner.process import Failure, run_group
+
+
+def runner_jobs(job):
+	"""Count real stages and inject independent, shared and optimization failures."""
+	check = TestCase()
+	root = job.group.work / "sandbox"
+	folder = root / "tests/fixtures/sample"
+	folder.mkdir(parents=True)
+	(root / "build").mkdir()
+	base = job.group.config
+	(root / "build/xllc").symlink_to(base.native)
+	config = Config(root, {**base.env, "KEEP": "1"})
+	table = folder / "cases.tsv"
+	main = folder / "main.xlls"
+	source = "define i32 @main() { ret i32 42 }\n"
+	main.write_text(source)
+	(folder / "alias.xlls").symlink_to(main.name)
+	(folder / "other.xlls").write_text(source)
+	table.write_text("first\texit\t42\ninspect\tinspect\ninspect\texit\t0\n"
+		"both\tsource\talias.xlls\nboth\texit\t42\nboth\texit-o2\t42\n"
+		"other\tsource\tother.xlls\nother\texit\t42\nlast\texit-o2\t42\ncheck\tcheck\ncheck\texit\t0\n")
+
+	def selected(selector="sample"):
+		"""Use the production discovery and filtering path before building jobs."""
+		spec, = resolve(plan(config, (), selector))
+		return spec
+
+	def run(spec, settings=config, *, fails=False):
+		"""Leave child evidence under this check until all assertions complete."""
+		context = Run(settings)
+		group = context.group(spec.name, folder)
+		try:
+			with run_group(group) as child:
+				execute(child, spec)
+		except Failure:
+			# Only intentionally failing runs may proceed to evidence checks.
+			if not fails:
+				# Preserve the original replay message for an unexpected failure.
+				raise
+		else:
+			# Unexpected success means a requested stage was silently lost.
+			check.assertFalse(fails)
+		context.finish()
+		return group.work
+
+	def stages(work):
+		"""Use the recorded stage labels independently of configured executable paths."""
+		return [line.split()[4] for line in (work / "commands.txt").read_text().splitlines() if line.startswith("# ")]
+
+	spec = selected()
+	check.assertEqual([(task.kind, [p.name for p in task.profiles]) for task in spec.jobs], [
+		("program", ["first", "both", "last"]), ("driver", ["inspect"]),
+		("program", ["other"]), ("driver", ["check"])])
+	check.assertEqual(spec.jobs[0].optimizer.name, "both")
+	check.assertIsNone(selected("sample/first").jobs[0].optimizer)
+	work = run(spec)
+	commands = stages(work)
+	for stage, count in (("expand", 2), ("assemble", 2), ("optimize", 1), ("execute", 5),
+			("inspect", 1), ("check", 1)):
+		# Distinct source paths with equal bytes must not alias each other.
+		check.assertEqual(commands.count(stage), count)
+	for path in ("programs/0/program.ll", "programs/0/program.bc", "programs/0/optimized.bc",
+			"programs/1/program.bc", "cases/both/run", "cases/both/run-o2"):
+		# Prepared products and private run directories have different lifetimes.
+		check.assertTrue((work / path).exists(), path)
+	check.assertFalse((work / "cases/last/run").exists())
+	check.assertFalse((work / "programs/1/optimized.bc").exists())
+	check.assertEqual(stages(run(selected("sample/first"))), ["expand", "assemble", "execute"])
+	check.assertEqual(stages(run(selected("sample/check"))), ["check"])
+
+	# Keep both independent failures and report interleaved jobs in table order.
+	table.write_text(table.read_text().replace("first\texit\t42", "first\texit\t1").replace(
+		"inspect\texit\t0", "inspect\texit\t1"))
+	work = run(selected(), fails=True)
+	message = (work / "failure.txt").read_text()
+	check.assertLess(message.index("FAIL sample/first"), message.index("FAIL sample/inspect"))
+	check.assertLess(message.index("FAIL sample/inspect"), message.index("PASS sample/both"))
+	check.assertIn("PASS sample/check", message)
+	check.assertIn("TEST=sample/first", message)
+	check.assertIn("TEST=sample/inspect", message)
+	check.assertEqual(stages(work).count("execute"), 5)
+	check.assertTrue((work / "programs/0/optimized.bc").is_file())
+
+	# A broken input blocks its own modes once and leaves the other source usable.
+	main.write_text("define void @broken { ret void }\n")
+	table.write_text("first\texit\t42\nboth\texit\t42\nboth\texit-o2\t42\n"
+		"other\tsource\tother.xlls\nother\texit\t42\n")
+	work = run(selected(), fails=True)
+	message = (work / "failure.txt").read_text()
+	check.assertEqual(message.count("FAIL "), 1)
+	check.assertEqual(message.count("BLOCKED "), 3)
+	check.assertIn("PASS sample/other", message)
+	check.assertEqual(stages(work), ["expand", "expand", "assemble", "execute"])
+	check.assertTrue((work / "programs/0/command-1/input-0-main.xlls").is_file())
+
+	# Fail only opt, keeping the real assembler, layout probe and JIT.
+	main.write_text(source)
+	tools = root / "tools"
+	tools.mkdir()
+	for name in ("lli", "llvm-as", "llvm-dis", "clang"):
+		# Preserve the original absolute tool selection in this child only.
+		(tools / name).symlink_to(base.tools[name])
+	(tools / "opt").write_text("#!/bin/sh\nexit 13\n")
+	(tools / "opt").chmod(0o755)
+	bad_opt = Config(root, {**config.env, "LLVM_BIN": str(tools)})
+	table.write_text("both\texit\t42\nboth\texit-o2\t42\nlast\texit-o2\t42\n")
+	work = run(selected(), bad_opt, fails=True)
+	message = (work / "failure.txt").read_text()
+	check.assertEqual(message.count("FAIL "), 1)
+	check.assertEqual(message.count("BLOCKED "), 2)
+	check.assertIn("PASS sample/both line 1 run", message)
+	check.assertIn("got 13", message)
+	check.assertEqual(stages(work).count("execute"), 1)
+	check.assertTrue((work / "programs/0/program.bc").is_file())
+
+	# Byte-identical snippets are distinct programs with independent origins.
+	main.unlink()
+	(folder / "cases.xlls").write_text(f"; case module one\n{source}; case module two\n{source}")
+	table.write_text("one\texit\t42\ntwo\texit\t42\n")
+	check.assertEqual(stages(run(selected())).count("expand"), 2)
+	(folder / "validate.py").write_text("raise AssertionError('imported during planning')\n")
+	hybrid, = selected("sample/one").jobs
+	check.assertEqual((hybrid.kind, len(hybrid.profiles)), ("hybrid", 2))
+	python, = resolve(groups(runner_jobs, context=True))
+	check.assertEqual([task.kind for task in python.jobs], ["python"])

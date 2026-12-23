@@ -4,17 +4,58 @@
 """Select checks and prepare only their shared Make prerequisites."""
 
 from dataclasses import dataclass, replace
+from pathlib import Path
 import subprocess
 import sys
 from typing import Callable, Optional
 
 from .discovery import Legacy, Manifest, discover
-from .profiles import profiles
+from .profiles import Profile, profiles
 
 
 VERSION = "build/version.txt"
 BINDINGS = "build/bindings.xlls"
 NATIVE = "build/xllc"
+
+
+@dataclass(frozen=True)
+class Task:
+	"""One serial unit, with all selected users of a shared program together."""
+
+	kind: str
+	profiles: tuple
+	program: Optional[int] = None
+	optimizer: Optional[Profile] = None
+
+
+def tasks(spec, selected):
+	"""Partition only after filtering, preserving the first use of each program."""
+	if not spec.manifest or spec.manifest.hybrid:
+		# Python owners can validate relationships across the entire fixture.
+		yield Task("hybrid" if spec.manifest else "python", selected)
+		return
+	units = {}
+	for profile in selected:
+		# All programs here share one immutable toolchain and expansion settings.
+		# Arguments, input bytes and requested execution modes are runtime choices.
+		if profile.command == "program" and isinstance(profile.source, Path):
+			# Alias paths resolve to a single input. Keep the original paths in profiles.
+			key = profile.source.resolve()
+		else:
+			# Every driver and every materialized snippet owns a distinct invocation.
+			key = profile.name
+		units.setdefault(key, []).append(profile)
+	index = 0
+	for members in units.values():
+		# Number programs locally so driver jobs do not consume artifact indices.
+		if members[0].command == "program":
+			# One requesting member owns the union's optional optimization stage.
+			owner = next((p for p in members if p.optimized is not None), None)
+			yield Task("program", tuple(members), index, owner)
+			index += 1
+		else:
+			# Even repeated driver inputs must run separately.
+			yield Task("driver", tuple(members))
 
 
 @dataclass(frozen=True)
@@ -30,6 +71,7 @@ class Spec:
 	members: tuple = ()
 	requested: tuple = ()
 	profiles: tuple = ()
+	jobs: tuple = ()
 
 	@property
 	def name(self):
@@ -94,20 +136,25 @@ def plan(config, registered, selection):
 def resolve(selected):
 	"""Validate selected manifests after read-only listing and before Make."""
 	for spec in selected:
-		if not spec.manifest:
-			yield spec
-			continue
-		if spec.manifest.hybrid:
-			# Never skip the validator while the hybrid adapter is pending.
-			sys.exit(f"{spec.name}: validate.py execution is not available yet")
-		try:
-			yield replace(spec, profiles=tuple(profiles(spec.manifest, spec.requested)))
-		except (OSError, ValueError) as exc:
-			sys.exit(f"invalid fixture: {exc}")
+		# A hybrid validator always sees the full manifest, even on a member selection.
+		members = ()
+		if spec.manifest:
+			# Resolve just the selected declarative members before grouping sources.
+			requested = () if spec.manifest.hybrid else spec.requested
+			try:
+				members = tuple(profiles(spec.manifest, requested))
+			except (OSError, ValueError) as exc:
+				# Reject invalid inputs before any build or job can start.
+				sys.exit(f"invalid fixture: {exc}")
+		yield replace(spec, profiles=members, jobs=tuple(tasks(spec, members)))
 
 
 def prepare(config, selected):
 	"""Run one synchronous Make without inheriting a closed parent jobserver."""
+	for spec in selected:
+		# Keep hybrid execution closed until the validator adapter is available.
+		if spec.manifest and spec.manifest.hybrid:
+			sys.exit(f"{spec.name}: validate.py execution is not available yet")
 	targets = {target for spec in selected for target in spec.targets}
 	if not targets:
 		# Bootstrap and external builds may require no preparation at all.

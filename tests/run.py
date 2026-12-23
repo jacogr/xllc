@@ -21,6 +21,7 @@ from binding_tests import (
 )
 from discovery_tests import runner_discovery
 from document_tests import runner_documents
+from job_tests import runner_jobs
 from range_tests import runner_ranges
 from driver_tests import native_build, native_codegen, native_expand_function, native_forward, native_link, native_optimized, native_saved_reports
 from execution_tests import execute_fixture, execute_fixtures
@@ -8295,7 +8296,7 @@ def registered():
 	return (
 		*groups(runner_context, runner_discovery, runner_documents, runner_ranges),
 		*groups(runner_process, context=True),
-		*groups(runner_operations, native=True, context=True),
+		*groups(runner_operations, runner_jobs, native=True, context=True),
 		*groups(benchmark_helpers),
 		*groups(plain, shared=True, context=True),
 		*groups(
@@ -8408,6 +8409,7 @@ def main():
 	prepare(config, selected)
 	build.mkdir(exist_ok=True)
 	run = Run(config)
+	failed = False
 	for spec in selected:
 		name = spec.name
 		if spec.requested and not spec.manifest:
@@ -8417,23 +8419,20 @@ def main():
 			# Existing groups keep their invocation until migrated to job operations.
 			folder = spec.manifest.folder if spec.manifest else "tests"
 			with run_group(run.group(name, folder, hierarchical=bool(spec.manifest))) as job:
-				if spec.manifest:
-					# Declarative cases run directly without additional Python registration.
-					execute(job, spec.profiles)
-				elif spec.context:
-					# Migrated checks use the same job for execution and validation.
-					spec.check(job)
-				else:
-					# Legacy groups still own their subprocess calls.
-					spec.check()
+				execute(job, spec)
 		except Failure as exc:
-			# The CLI owns termination, after the group has retained its evidence.
-			sys.exit(str(exc))
+			# Report in group order and preserve subsequent independent results.
+			print(exc, file=sys.stderr)
+			failed = True
+			continue
 		if config.env.get("KEEP") == "1":
 			# Report the unique directory without changing the PASS line.
 			print(f"artifacts: {job.group.work}")
 		print(f"PASS {name}")
 	run.finish()
+	if failed:
+		# The coordinator owns the final status after all independent work.
+		sys.exit(1)
 
 
 if __name__ == "__main__":

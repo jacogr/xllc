@@ -34,11 +34,13 @@ def difference(label, expected, actual):
 class Job:
 	"""Record one group's serial commands, including setup and validation."""
 
-	def __init__(self, group):
+	def __init__(self, group, *, records=None):
 		"""Keep legacy groups lazy until they need evidence."""
 		self.group = group
 		self.selector = group.name
 		self.commands = []
+		self.records = records
+		self.details = []
 
 	def run(self, stage, argv, *, cwd, timeout, env=None, stdin=b"", status=0,
 			stdout=None, stderr=None, case=None, line=None, inputs=()):
@@ -55,7 +57,7 @@ class Job:
 			# Line numbers refer to the unfiltered source table.
 			label += f" line {line}"
 		label = (label + f" {stage}").strip()
-		record = self.group.work / f"command-{len(self.commands) + 1}"
+		record = (self.records or self.group.work) / f"command-{len(self.commands) + 1}"
 		record.mkdir()
 		infile = record / "stdin"
 		infile.write_bytes(stdin)
@@ -98,11 +100,18 @@ class Job:
 				raise Failure(f"{label} {difference(stream, expected, actual)}")
 		return result
 
+	def replay(self, selector):
+		"""Keep the same tool settings for a group or a qualified member retry."""
+		return shlex.join(["make", "test", f"TEST={selector}", *self.group.config.make_settings])
+
 	def retain(self, reason):
 		"""Publish a fresh selector replay alongside the exact individual invocations."""
 		group = self.group
-		replay = shlex.join(["make", "test", f"TEST={self.selector}", *group.config.make_settings])
+		replay = self.replay(self.selector)
 		message = f"{self.selector}: {reason[:1024]}\n{replay}\nartifacts: {group.work}"
+		if self.details:
+			# Bound each outcome separately so later independent failures remain visible.
+			message += "\n" + "\n".join(self.details)
 		(group.work / "commands.txt").write_text("\n".join(self.commands) + "\n")
 		(group.work / "failure.txt").write_text(message + "\n")
 		return message
