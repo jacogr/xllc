@@ -1,7 +1,7 @@
 # Copyright (c) 2026 xllc contributors
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
-"""Measure a freshly reproduced final compiler on one fixed, linkable input."""
+"""Measure the verified shipping compiler on one fixed, linkable input."""
 
 import hashlib
 import json
@@ -15,7 +15,7 @@ import sys
 import tempfile
 import time
 
-from reproduction import compiler_root, digest, native_fixpoint
+from reproduction import compiler_root, digest, generations, native_fixpoint
 
 
 def instructions(path):
@@ -94,12 +94,13 @@ def medians(rows):
 def sample(directory, root, fixed, llvm, expected):
 	"""Run identical external and native operations, retaining all original reports."""
 	directory.mkdir()
-	driver = Path("build/bootstrap/b")
+	driver = generations["final"]
 	link = fixed["link"]
 	steps = {}
 	phases = {}
 	sizes = {}
 	structure = {}
+	checks = []
 
 	def run(name, *args, **streams):
 		"""Keep one timed external boundary and its exact argv for each named step."""
@@ -142,9 +143,9 @@ def sample(directory, root, fixed, llvm, expected):
 	if digest(assembled) != digest(bc):
 		# Native build and expansion must describe the very same module.
 		raise ValueError(f"bench: native bitcode mismatch in {directory}")
-	if root.resolve() == compiler_root.resolve() and digest(raw) != fixed["b_sha256"]:
+	if root.resolve() == compiler_root.resolve() and digest(raw) != fixed["c_sha256"]:
 		# A compiler self-workload must also match its independently verified fixpoint.
-		raise ValueError("bench: expansion differs from the clean fixpoint")
+		raise ValueError("bench: expansion differs from the shipping fixpoint")
 	compile_and_link("raw", bc)
 	optimized = directory / "optimized.ll"
 	optimized_bc = directory / "optimized.bc"
@@ -162,12 +163,13 @@ def sample(directory, root, fixed, llvm, expected):
 		if root.resolve() == compiler_root.resolve():
 			# Only execute known compiler artifacts. Arbitrary benchmark programs stay inert.
 			check = directory / (label + ".verify.ll")
-			subprocess.run([directory / label, "expand", root, "-o", check], check=True, timeout=120)
-			if digest(check) != fixed["b_sha256"]:
+			checks.append(list(map(str, [directory / label, "expand", root, "-o", check])))
+			subprocess.run(checks[-1], check=True, timeout=120)
+			if digest(check) != fixed["c_sha256"]:
 				# Transformations must preserve the compiler's own expansion.
 				raise ValueError(f"bench: {label} failed self-reproduction")
 	return {"steps": steps, "phases_ns": phases, "sizes_bytes": sizes, "structure": structure,
-		"inputs": expected}
+		"inputs": expected, "checks": checks}
 
 
 def identities(inputs):
@@ -184,7 +186,7 @@ def identities(inputs):
 
 
 def main():
-	"""Verify the fresh bootstrap, then publish medians only after every comparison passes."""
+	"""Verify the shipping generations, then publish medians only after every comparison passes."""
 	repeats = int(os.environ.get("BENCH_RUNS", "3"))
 	if repeats < 2:
 		# A single observation is not the repeated baseline.
@@ -193,17 +195,18 @@ def main():
 	llvm = Path(os.environ.get("LLVM_BIN", ""))
 	# Benchmark the same physical header inputs as Python so each hash can be verified.
 	os.environ["XLLC_BINDINGS_DIR"] = str(Path("bindings").resolve())
-	native_fixpoint()
-	fixed = json.loads(Path("build/bootstrap/record.json").read_bytes())
 	base = Path("build/bench")
 	base.mkdir(exist_ok=True)
 	out = Path(tempfile.mkdtemp(prefix="run-", dir=base))
 	print(f"bench: {root}, {repeats} samples in {out}", flush=True)
+	# Keep verification artifacts and the commands that produced them local to this run.
+	fixed = native_fixpoint(out / "fixpoint")
 	# Freeze the common workload before Python or any timed invocation can consume it.
-	driver = Path("build/bootstrap/b")
-	driver_hash = digest(driver)
+	driver = generations["final"]
+	driver_hash = fixed["generations"]["final"]["sha256"]
 	initial = out / "workload.json"
-	subprocess.run([driver, "inspect", root, "--json", "--report", initial],
+	initial_command = list(map(str, [driver, "inspect", root, "--json", "--report", initial]))
+	subprocess.run(initial_command,
 		stdout=subprocess.DEVNULL, check=True, timeout=120)
 	expected = inventory(json.loads(initial.read_bytes()))
 	sources = identities(expected)
@@ -226,7 +229,7 @@ def main():
 	record = {"version": 1, "fixpoint": fixed, "machine": platform.platform(),
 		"optimization": "clang -O2 -S -emit-llvm",
 		"linker": (out / "1/raw_link.log").read_text(errors="replace"),
-		"driver_sha256": driver_hash, "workload": str(root), "sources": sources, "medians": summary, "samples": results}
+		"driver_sha256": driver_hash, "workload_command": initial_command, "workload": str(root), "sources": sources, "medians": summary, "samples": results}
 	(out / "record.json").write_text(json.dumps(record, indent=2) + "\n")
 	print(json.dumps({**summary, "instructions": {key: results[0]["structure"][key]
 		for key in ("raw", "optimized")}}, indent=2))

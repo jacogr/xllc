@@ -17,6 +17,11 @@ import sys
 compiler_root = Path(os.environ.get("XLLC_ROOT", "src/xllc.xlls"))
 
 
+# Keep generation identities independent of the shared executable basename.
+generations = {"stage-1": Path("build/stage-1/xllc"), "stage-2": Path("build/stage-2/xllc"),
+	"final": Path("build/xllc")}
+
+
 def digest(path):
 	"""Identify the exact bytes even in a dirty checkout or source archive."""
 	return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -27,9 +32,9 @@ def native_reproduction():
 	compare_generations(Path("build/reproduction"), native=False)
 
 
-def native_fixpoint():
-	"""Verify the two Make bootstrap generations and the next native rebuild."""
-	compare_generations(Path("build/bootstrap"), native=True)
+def native_fixpoint(out=Path("build/fixpoint")):
+	"""Verify the shipping generations, keeping evidence in the caller's directory."""
+	return compare_generations(out, native=True)
 
 
 def compare_generations(out, *, native):
@@ -43,7 +48,12 @@ def compare_generations(out, *, native):
 	lli = llvm / "lli"
 	clang = shlex.split(os.environ.get("CLANG") or str(llvm / "clang"))
 	link = clang + shlex.split(os.environ.get("LDFLAGS", ""))
-	a, b = out / "a", out / "b"
+	if native:
+		# Compare the actual artifacts without rebuilding away a discrepancy.
+		a, b, c = generations.values()
+	else:
+		# The independent reproduction still builds its own pair.
+		a, b = out / "a", out / "b"
 	first, second = out / "a.ll", out / "b.ll"
 	commands = []
 
@@ -85,7 +95,11 @@ def compare_generations(out, *, native):
 
 	# A failed rerun must never leave a previous successful comparison on display.
 	(out / "record.json").unlink(missing_ok=True)
-	if not native:
+	if native:
+		# Verify disk-built and embedded-built bitcode before invoking either compiler.
+		compare(b.with_suffix(".bc"), c.with_suffix(".bc"))
+		fingerprints = {name: digest(path) for name, path in generations.items()}
+	else:
 		# E13 builds its own A independently of Make's bootstrap and LLVM selection.
 		run(sys.executable, bootstrap, "build", root, "-o", a.with_suffix(".bc"))
 		link_native(a)
@@ -129,27 +143,24 @@ def compare_generations(out, *, native):
 		record["tools"][str(tool[0])] = run(*tool, "--version").stdout.decode().strip()
 
 	if native:
-		# Rebuild with B and the same host linker settings used for A and B.
-		c = out / "c"
-		bitcode = c.with_suffix(".bc")
-		# A command that exits successfully without writing must not reuse stale C.
-		bitcode.unlink(missing_ok=True)
-		c.unlink(missing_ok=True)
-		run(b, "build", root, "-o", bitcode)
-		# B was built with disk headers. C must be identical through embedded headers.
-		compare(b.with_suffix(".bc"), bitcode)
-		record["bindings"]["bitcode_sha256"] = digest(bitcode)
-		run(*link, bitcode, "-o", c)
+		# Use the shipping executable and retain its own evidence alongside both stages.
+		record["bindings"]["bitcode_sha256"] = digest(c.with_suffix(".bc"))
+		record["generations"] = {name: {"path": str(path), "sha256": fingerprints[name]}
+			for name, path in generations.items()}
 		third = out / "c.ll"
 		expand(c, root, third, disk)
 		compare(second, third)
 		expand(c, root, out / "c.embedded.ll")
 		compare(out / "b.embedded.ll", out / "c.embedded.ll")
 		record["c_sha256"] = digest(third)
-		verify_native_builds(run, out, (b, c), lli, record["fixtures"])
+		verify_native_builds(run, out, generations, lli, record["fixtures"])
+		for name, path in generations.items():
+			# A simultaneous rebuild invalidates a comparison across toolchains.
+			if digest(path) != fingerprints[name]:
+				sys.exit(f"{label}: {path} changed during verification")
 		(out / "record.json").write_text(json.dumps(record, indent=2) + "\n")
 		print(f"{label}: {root}, {record['ir_bytes']} bytes, SHA-256 {record['a_sha256']}")
-		return
+		return record
 
 	# Compare shared examples including generic calls without requiring identical
 	# instruction selection or generated names from the Python implementation.
@@ -214,13 +225,13 @@ def compare_generations(out, *, native):
 
 
 def verify_native_builds(run, out, drivers, lli, fixtures):
-	"""Require working native builds and specific failures from both B and C."""
+	"""Require working builds and specific failures from each named generation."""
 	for name in ("control", "include", "storage"):
 		# Execute control flow, source composition and pointer operations independently.
 		source = Path(f"tests/run/{name}.xlls")
-		for driver in drivers:
+		for generation, driver in drivers.items():
 			# Require fresh output even if a previous run left valid bitcode behind.
-			target = out / f"{name}.{driver.name}.bc"
+			target = out / f"{name}.{generation}.bc"
 			target.unlink(missing_ok=True)
 			result = run(driver, "build", source, "-o", target)
 			if result.stdout or result.stderr:
@@ -239,9 +250,9 @@ def verify_native_builds(run, out, drivers, lli, fixtures):
 		# Exercise both translator diagnostics and mapped downstream rejection.
 		source = out / f"{code}.xlls"
 		source.write_text(text)
-		for driver in drivers:
+		for generation, driver in drivers.items():
 			# Failure must preserve old output rather than publishing a partial module.
-			target = out / f"{code}.{driver.name}.bc"
+			target = out / f"{code}.{generation}.bc"
 			target.write_bytes(b"previous")
 			result = run(driver, "build", source, "-o", target, check=False)
 			prefix = f"{source.resolve()}:{position}: error[{code}]: ".encode()
