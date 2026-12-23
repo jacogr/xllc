@@ -49,6 +49,8 @@ Inspection reads the same interface table used by calls. Include constant and en
 
 On native or Python `build`, use [`--depfile PATH`](inputs.md#reports-and-make) to publish GNU Make dependencies alongside the bitcode. For example, run `build/xllc build src/xllc.xlls -o build/main.bc --depfile build/main.d`.
 
+When a Make recipe tracks a separate stamp, use native `build/xllc build src/xllc.xlls -o build/main.bc --depfile build/main.d --dep-target 'build/main stamp'`. The compiler escapes the stamp name in the first rule. The recipe is responsible for updating the stamp after success.
+
 Use [`--report PATH`](driver.md#version-2-command-reports) on any native source command to write a separate JSON file with input fingerprints, diagnostics, statistics, committed functions and tool attempts. The command still writes its usual output, including independent `--json` documents on inspect and check.
 
 Use [`--stats`](driver.md#native-phase-timing) for phase timings and aggregate source, memory and emission counts on stderr with any native source command. The flag preserves stdout and the ordinary command status, including for JSON reports.

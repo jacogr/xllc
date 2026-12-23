@@ -62,9 +62,9 @@ define private i1 @depfile.add(&ref %Buffer ~rule, &ref %Buffer ~fallback, %Str 
 }
 
 ; Merge canonical inputs with the original symlink spellings at their visit positions.
-define private i1 @depfile.render(&ref %Inputs ~inputs, &ref %LinkFiles ~files, %Str %output, &ref %Buffer ~rule, &ref %Buffer ~fallback) {
-	; Preserve the exact -o target spelling including relative directories.
-	&try @depfile.word(~rule, %output, true)
+define private i1 @depfile.render(&ref %Inputs ~inputs, &ref %LinkFiles ~files, %Str %target, &ref %Buffer ~rule, &ref %Buffer ~fallback) {
+	; Escape the selected target as one word, preserving relative directories.
+	&try @depfile.word(~rule, %target, true)
 	; The first prerequisite supplies its own separating space.
 	&try @buffer.append_byte(~rule, ':')
 	~i: i64 = 0
@@ -215,8 +215,11 @@ define internal i1 @depfile.publish(&ref %Context ~ctx, ptr %name, ptr %output) 
 	~temp: %Buffer = zeroinitializer
 	~backup: %Buffer = zeroinitializer
 	~ok: i1 = false
+	; Override only the primary rule's spelling. Commit and rollback still use %output.
+	%override = ~ctx/inputs/requests/dep_target
+	%target = select i1 &(icmp eq ptr %override, null), ptr %output, ptr %override
 	; Never stage a partial rule or an ambiguous Make word.
-	&if @depfile.render(~ctx/inputs, ~ctx/report/plan/files, @machine.string(%output), ~rule, ~fallback) {
+	&if @depfile.render(~ctx/inputs, ~ctx/report/plan/files, @machine.string(%target), ~rule, ~fallback) {
 		%dest = @machine.string(%path)
 		~ready: i1 = @build.template(~temp, %dest)
 		; Prepare both sibling names before writing any dependency bytes.
@@ -232,7 +235,7 @@ define internal i1 @depfile.publish(&ref %Context ~ctx, ptr %name, ptr %output) 
 		}
 	} &else {
 		; Unsupported names must fail visibly instead of changing Make syntax.
-		@stage.error(~ctx/diagnostics, &s"invalid_depfile_name", &s"cannot encode Make dependency rule", &s"use representable filenames without newlines or Make operators")
+		@stage.error(~ctx/diagnostics, &s"invalid_depfile_name", &s"cannot encode Make dependency rule", &s"use Make-compatible inputs and a single target without newlines or Make operators")
 	}
 	@buffer.destroy(~backup)
 	@buffer.destroy(~temp)

@@ -143,7 +143,7 @@ define private i32 @cli.dispatch(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) 
 	&if icmp ne i32 %argc, 2 { &ret @cli.usage(~ctx, &s"unexpected_arguments", &s"unexpected arguments") }
 	; Advertise only commands that this executable can already perform.
 	&if icmp eq i32 &(@strcmp(%option, &"--help")), 0 {
-		@puts(&"Usage: xllc inspect input.xlls [--usage | --refs NAME | --symbol NAME] [--json] | inspect --bindings [HEADER] [--json | --source] | expand input.xlls [-o output.ll] | build input.xlls [-o PATH] [--emit=KIND] [-OLEVEL] [--verbose] [--save-temps] [--depfile PATH] | check input.xlls [--json] | --help | --version (source commands accept --stats and --report PATH)\0A  inspect input.xlls [--usage | --refs NAME | --symbol NAME] [--json]  List interfaces and optional explicit uses\0A  expand input.xlls [-o output.ll]  Write LLVM IR to stdout or a file\0A  build input.xlls -o output.bc     Write verified bitcode\0A  --emit=bc|ll|asm|obj|exe          Select output (default exe)\0A  --link-input PATH | -Ldir | -lname  Add ordered executable link inputs\0A  -O0|-O1|-O2|-O3|-Os|-Oz          Select optimization (default -O0)\0A  check input.xlls [--json]         Verify through LLVM\0A  --clang-arg=ARG | --link-arg=ARG  Forward one argument to the selected phase\0A  --verbose                         Print invocation JSON lines to stderr\0A  --save-temps                      Keep artifacts, build.json and tool stderr\0A  --depfile PATH                    Write Make dependencies for build\0A  --report PATH                     Write a versioned JSON report\0A  --stats                           Print timings and counters to stderr\0A  --help                            Show this help\0A  --version                         Show the compiler version")
+		@puts(&"Usage: xllc inspect input.xlls [--usage | --refs NAME | --symbol NAME] [--json] | inspect --bindings [HEADER] [--json | --source] | expand input.xlls [-o output.ll] | build input.xlls [-o PATH] [--emit=KIND] [-OLEVEL] [--verbose] [--save-temps] [--depfile PATH [--dep-target TARGET]] | check input.xlls [--json] | --help | --version (source commands accept --stats and --report PATH)\0A  inspect input.xlls [--usage | --refs NAME | --symbol NAME] [--json]  List interfaces and optional explicit uses\0A  expand input.xlls [-o output.ll]  Write LLVM IR to stdout or a file\0A  build input.xlls -o output.bc     Write verified bitcode\0A  --emit=bc|ll|asm|obj|exe          Select output (default exe)\0A  --link-input PATH | -Ldir | -lname  Add ordered executable link inputs\0A  -O0|-O1|-O2|-O3|-Os|-Oz          Select optimization (default -O0)\0A  check input.xlls [--json]         Verify through LLVM\0A  --clang-arg=ARG | --link-arg=ARG  Forward one argument to the selected phase\0A  --verbose                         Print invocation JSON lines to stderr\0A  --save-temps                      Keep artifacts, build.json and tool stderr\0A  --depfile PATH                    Write Make dependencies for build\0A  --dep-target TARGET               Set one Make target for --depfile (default -o)\0A  --report PATH                     Write a versioned JSON report\0A  --stats                           Print timings and counters to stderr\0A  --help                            Show this help\0A  --version                         Show the compiler version")
 		&ret &Status.Success
 	}
 	; Keep the version on one line for scripts that capture stdout.
@@ -205,6 +205,24 @@ define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) ~argv, &ref
 			~i = add i64 ~i, 1
 			&continue
 		}
+		; Keep the logical Make target separate from all filesystem paths.
+		&if icmp eq i32 &(@strcmp(%arg, &"--dep-target")), 0 {
+			; Other commands never emit a dependency rule.
+			&if icmp ne i32 &(@strcmp(~command, &"build")), 0 {
+				&ret @cli.usage(~ctx, &s"unknown_option", &s"--dep-target requires build with --depfile PATH")
+			}
+			; A rule has exactly one target and consumes one literal argv word.
+			&if or i1 &(icmp eq i64 ~i, %limit), &(icmp ne ptr ~ctx/inputs/requests/dep_target, null) {
+				&ret @cli.usage(~ctx, &s"invalid_dep_target", &s"expected one --dep-target TARGET")
+			}
+			~ctx/inputs/requests/dep_target = ~argv[~i]
+			; An empty override must not silently fall back to the output path.
+			&if icmp eq i8 ~ctx/inputs/requests/dep_target[0], 0 {
+				&ret @cli.usage(~ctx, &s"invalid_dep_target", &s"--dep-target requires a nonempty TARGET")
+			}
+			~i = add i64 ~i, 1
+			&continue
+		}
 		; A report consumes exactly one filename regardless of flag-like spelling.
 		&if icmp eq i32 &(@strcmp(%arg, &"--report")), 0 {
 			; Reject ambiguity before opening any output.
@@ -227,6 +245,10 @@ define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) ~argv, &ref
 				~i = add i64 ~i, 1
 			}
 		}
+	}
+	; Check the pair after scanning so either option can come first.
+	&if and i1 &(icmp ne ptr ~ctx/inputs/requests/dep_target, null), &(icmp eq ptr ~ctx/inputs/requests/depfile, null) {
+		&ret @cli.usage(~ctx, &s"invalid_dep_target", &s"--dep-target requires --depfile PATH")
 	}
 	~argv[~count] = null
 	~ctx/report/enabled = or i1 ~ctx/report/workspace/save, &(icmp ne ptr ~ctx/report/path, null)

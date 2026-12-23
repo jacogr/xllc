@@ -6971,11 +6971,12 @@ def native_depfile():
 				# Compare the entire escaped rule, including requested aliases and fallbacks.
 				sys.exit(f"native_depfile: Python rule differs: {python_deps.read_bytes()!r}")
 
-		def query(expected):
+		def query(expected, target=output.name):
 			"""Run the actual Make parser, distinguishing stale targets from syntax errors."""
+			(root / "rules").write_text(f"include graph.d\n{word(target, True)}:\n\t@echo rebuild\n")
 			# Parent options such as -B must not force a current fixture to rebuild.
 			env = dict(os.environ, MAKEFLAGS="", MFLAGS="", GNUMAKEFLAGS="", MAKEFILES="")
-			result = subprocess.run(["make", "-q", "-f", "rules", output.name], cwd=root,
+			result = subprocess.run(["make", "-q", "-f", "rules", target], cwd=root,
 				env=env, capture_output=True, timeout=15)
 			if result.returncode != expected:
 				# Status two usually means a broken escape or missing fallback rule.
@@ -6992,17 +6993,33 @@ def native_depfile():
 		if [item["path"] for item in json.loads(report.read_bytes())["inputs"]] != list(map(str, (main, left, leaf, active))):
 			# Aliases do not introduce new snapshots or source IDs.
 			sys.exit("native_depfile: changed canonical inventory")
-		(root / "rules").write_text(f"include graph.d\n{word(output.name, True)}:\n\t@echo rebuild\n")
 		query(0)
 		future = output.stat().st_mtime + 10
 		os.utime(inactive, (future, future))
 		query(0)
 		os.utime(leaf, (future, future))
 		query(1)
+		# A logical target borrows the same prerequisites and fallback rules.
+		stamp = root / "logical #$% stamp"
+		output.unlink()
+		report.unlink()
+		result = run("build", "--dep-target", stamp.name, entry.name, "-o", output.name,
+			"--depfile", deps.name, "--report", report)
+		if (result.returncode or stamp.exists() or not output.read_bytes().startswith(b"BC")
+				or json.loads(report.read_bytes())["output"] != output.name
+				or deps.read_text() != word(stamp.name, True) + expected.removeprefix(word(output.name, True))):
+			# Only the rule's first word may change, including the target-only percent escape.
+			sys.exit(f"native_depfile: unexpected target override: {result}, {deps.read_text()!r}")
+		stamp.touch()
+		os.utime(stamp, (future, future))
+		query(0, stamp.name)
+		leaf.write_text("; edited")
+		os.utime(leaf, (future + 10, future + 10))
+		query(1, stamp.name)
 		# A stale graph must allow Make to rebuild after removing an obsolete include.
 		main.write_text(body)
 		leaf.unlink()
-		query(1)
+		query(1, stamp.name)
 		build_rule()
 		query(0)
 		if word(leaf) in deps.read_text() or word(active) in deps.read_text():
@@ -7075,9 +7092,19 @@ def native_depfile():
 		main.write_text(body)
 		# Renaming regular bitcode over a directory fails after publishing the rule.
 		reject(b"output_publish_failed", sub, deps)
+		# A logical name never participates in output collision checks or rollback.
+		reject(b"output_publish_failed", sub, deps, "--dep-target", main)
+		reject(b"invalid_depfile_name", output, deps, "--dep-target", "bad:target")
 		reject(b"output_publish_failed", sub, root / "new.d")
 		(root / "dangling").symlink_to("new.bc")
 		reject(b"invalid_depfile_path", root / "new.bc", root / "dangling")
+		base = ["build", main, "-o", output, "--depfile", deps, "--dep-target"]
+		for args in (base, [*base, ""], [*base, "one", "--dep-target", "two"],
+				["build", main, "-o", output, "--dep-target", "one"], ["check", main, "--dep-target", "one"]):
+			# Usage diagnostics must identify the offending option before compilation.
+			result = run(*args)
+			if result.returncode != 2 or b"--dep-target" not in result.stderr.partition(b"\n")[0]:
+				sys.exit(f"native_depfile: unexpected target diagnostic: {result}")
 		for args in (["check", main, "--depfile", deps], ["build", main, "-o", output, "--depfile"],
 				["build", main, "-o", output, "--depfile", deps, "--depfile", deps]):
 			# Option errors precede all input and output activity.
