@@ -136,7 +136,17 @@ def probe_header(header):
 	prefix = ""
 	if header == "dirent.h":
 		# Include the directory position functions and DT_* extensions under strict C11.
-		prefix = "#ifdef __linux__\n#define _DEFAULT_SOURCE\n#else\n#define _DARWIN_C_SOURCE\n#endif\n"
+		# Older Clang exposes only the macOS deployment macro. New SDKs test the
+		# generic spelling and otherwise select the pre-10.8 dirfd macro.
+		prefix = """#ifdef __linux__
+#define _DEFAULT_SOURCE
+#else
+#define _DARWIN_C_SOURCE
+#if !defined(__ENVIRONMENT_OS_VERSION_MIN_REQUIRED__) && defined(__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__)
+#define __ENVIRONMENT_OS_VERSION_MIN_REQUIRED__ __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__
+#endif
+#endif
+"""
 	if header in ("time.h", "fcntl.h"):
 		# Keep Darwin's full SDK profile including F_GETPATH.
 		prefix = "#ifdef __linux__\n#define _POSIX_C_SOURCE 200809L\n#endif\n"
