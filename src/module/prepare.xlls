@@ -72,18 +72,38 @@ define private i1 @contract.validate(&ref %Context ~ctx) {
 	&ret true
 }
 
+; Record the root before registration and its active children afterwards.
+define private i1 @module.load(&ref %Context ~ctx, %Str %path) {
+	~walk: %Inclusion = zeroinitializer
+	~walk/inputs = &addr(~ctx/inputs)
+	~walk/files = &addr(~ctx/sources)
+	~walk/items = &addr(~ctx/diagnostics)
+	~walk/parts = &addr(~ctx/fragments)
+	~id: i32
+	; Make requires the requested root before any optional prerequisite.
+	&try @include.source(~walk, zeroinitializer, zeroinitializer, %path, &SourceEdge::Include, ~id)
+	; Discover explicit keys before the first include without loading their bodies.
+	%discovered = @registry.load(~ctx)
+	; A failure report must still protect active includes and embedded assets.
+	&if or i1 %discovered, ~ctx/report/enabled {
+		; Walk only the ordinary graph, never imports from a partial registry.
+		&try @include.descend(~walk, ~id)
+	}
+	; Never reconcile or collect a failed registration inventory.
+	&try %discovered
+	&ret @registry.includes(~ctx)
+}
+
 ; A command may consume the index only after every interface has resolved.
 define internal i1 @module.prepare(&ref %Context ~ctx, %Str %path) {
 	; Keep original file bytes alive through output and diagnostics.
 	; Preserve the failing phase even when the clock is unavailable.
 	&if ~ctx/report/enabled { ~ctx/report/stage = &s"load" }
 	%loadStart = @system.monotonic_ns(~ctx/timing/clock)
-	%loaded = @include.load(~ctx/inputs, ~ctx/sources, ~ctx/diagnostics, ~ctx/fragments, %path)
+	%loaded = @module.load(~ctx, %path)
 	@timing.stop(~ctx/timing/clock, %loadStart, ~ctx/timing/load)
 	; A failed include graph never reaches collection.
 	&try %loaded
-	; Root and include IDs precede explicit files in reports and depfiles.
-	&try @registry.load(~ctx)
 	; A later interface error still has a complete input graph.
 	&if ~ctx/report/enabled { ~ctx/report/complete = true }
 	; Preserve the failing phase even when the clock is unavailable.

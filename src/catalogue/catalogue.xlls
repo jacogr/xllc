@@ -174,9 +174,11 @@ define private ptr(%Catalogue) @catalogues.open(&ref %Context ~ctx, &ref %Catalo
 		~walk/parts = &addr(~ctx/fragments)
 	}
 	~root: i32
-	; A registered snapshot replaces the entire key without reopening its path.
+	; A registration replaces the entire key and shares its first loaded snapshot.
 	&if icmp ne ptr %replacement, null {
-		~root = %replacement[]/source
+		; Materialize this identity before using its span as a source ID.
+		&if !@registry.resolve(~ctx, %replacement[]) { &ret null }
+		~root = %replacement[]/identity/site/file
 		; Record each import even when the provider is already cached.
 		&if !@sources.edge(~ctx/sources, %site, ~root, &SourceEdge::Import) { &ret null }
 	} &elif %builtin {

@@ -89,10 +89,12 @@ define internal i1 @build.destination(&ref %Context ~ctx, ptr %path) {
 	}
 	~canonical/len = @strlen(~canonical/data)
 	%id = @index.find(~ctx/inputs/paths, ~canonical)
+	; A prefix-only registration is protected even without an input snapshot.
+	%candidate = @index.find(~ctx/imports/files/paths, ~canonical)
 	%linked = @index.find(~ctx/report/plan/files/index, ~canonical)
 	@free(~canonical/data)
 	; Protect front-end snapshots and path-only link inputs equally.
-	&if or i1 &(icmp ne i64 %id, -1), &(icmp ne i64 %linked, -1) {
+	&if or i1 &(icmp ne i64 %candidate, -1), &(or i1 &(icmp ne i64 %id, -1), &(icmp ne i64 %linked, -1)) {
 		&ret @stage.error(~ctx/diagnostics, &s"output_is_source", &s"build destination is an input file", &s"choose a separate output path")
 	}
 	&ret true

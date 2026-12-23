@@ -233,16 +233,17 @@ define private i1 @imports.compatible(&ref %Match ~first, &ref %Decl ~other) {
 define private i1 @imports.namespace_miss(&ref %Context ~ctx, &ref %Qualified ~use, %Span %first) {
 	~message: %Buffer = zeroinitializer
 	&defer @buffer.destroy(~message)
-	~file: ptr(%BindingFile) = ~ctx/imports/files/first
+	~index: i64 = 0
 	; Only a failed lookup needs to enumerate the replacement paths.
-	&while icmp ne ptr ~file, null {
+	&while icmp ult i64 ~index, ~ctx/imports/files/entries/len {
+		%file = ~ctx/imports/files/entries/data[~index]/file
 		~row: ptr(%Registration) = ~ctx/imports/first
 		; Restrict contributors to this source and namespace, just as in lookup.
 		&while icmp ne ptr ~row, null {
 			%current = ~row
 			~row = ~row[]/next
 			; Quoted and base imports have no replacement identity.
-			&if icmp ne ptr %current[]/replacement, ~file { &continue }
+			&if icmp ne ptr %current[]/replacement, %file { &continue }
 			; A sibling may use the same local namespace.
 			&if icmp ne i32 %current[]/site/file, ~use/site/file { &continue }
 			; Another namespace in the same file is independent.
@@ -251,11 +252,11 @@ define private i1 @imports.namespace_miss(&ref %Context ~ctx, &ref %Qualified ~u
 			&if icmp eq i64 ~message/len, 0 {
 				&try icmp eq i32 &(@fmt.write2(~message, &s"namespace '{}' does not export '{}'. Registered bindings:", ~use/namespace, ~use/key)), &Fmt::Ok
 			}
-			%path = ~ctx/sources/data[&(zext i32 ~file[]/source to i64)]/path
-			&try icmp eq i32 &(@fmt.write2(~message, &s" <{}> from '{}'", ~file[]/key, %path)), &Fmt::Ok
+			%path = %file[]/path
+			&try icmp eq i32 &(@fmt.write2(~message, &s" <{}> from '{}'", %file[]/identity/key, %path)), &Fmt::Ok
 			&break
 		}
-		~file = ~file[]/next
+		~index = add i64 ~index, 1
 	}
 	; Keep the original error for namespaces composed entirely of base or quoted imports.
 	&if icmp eq i64 ~message/len, 0 {
@@ -509,7 +510,7 @@ define private i1 @imports.required(&ref %Context ~ctx) {
 ; Resolve after ordinary collection and before consumers enter pass two.
 define internal i1 @imports.resolve(&ref %Context ~ctx) {
 	~row: ptr(%Registration) = ~ctx/imports/first
-	; Load even unused providers so a broken registration cannot escape inspection.
+	; Resolve all requested providers, including namespaces with no selected names.
 	&while icmp ne ptr ~row, null {
 		~bytes: %Str = zeroinitializer
 		; Every angle request validates the override, including registered keys.

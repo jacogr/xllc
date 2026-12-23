@@ -161,11 +161,13 @@ define private i1 @bindings.keys(&ref %Context ~ctx, &ref %BindingKeys ~keys) {
 			~i = add i64 ~i, 1
 		}
 	}
-	~file: ptr(%BindingFile) = ~ctx/imports/files/first
+	~index: i64 = 0
 	; Registration order cannot affect the final inventory order.
-	&while icmp ne ptr ~file, null {
-		&try @bindings.add_key(~ctx/arena, ~keys, ~file[]/key)
-		~file = ~file[]/next
+	&while icmp ult i64 ~index, ~ctx/imports/files/entries/len {
+		%file = ~ctx/imports/files/entries/data[~index]/file
+		; Only complete keys can enter the ordered listing.
+		&try @bindings.add_key(~ctx/arena, ~keys, %file[]/identity/key)
+		~index = add i64 ~index, 1
 	}
 	&ret true
 }
@@ -186,15 +188,13 @@ define private i1 @bindings.shadow(&ref %Context ~ctx, %Str %key, %Str %relative
 }
 
 ; Keep the original three fields first in both projections.
-define private i1 @bindings.row(&ref %Json ~out, %Str %key, %Str %origin, %Str %bytes, i1 %registered, i1 %shadow, i1 %json, i1 %source) {
-	; Exact source includes embedded zeros and any original trailing newline.
-	&if %source { &ret @buffer.append(~out/buffer, %bytes) }
+define private i1 @bindings.row(&ref %Json ~out, %Str %key, %Str %origin, i64 %size, i1 %registered, i1 %shadow, i1 %json) {
 	%registration = select i1 %registered, %Str &s"cli", %Str &s"base"
 	; Structured output preserves path boundaries and byte counts.
 	&if %json {
 		&try @json.object(~out)
 		&try @json.field.string(~out, &s"key", %key)
-		&try @json.field.unsigned(~out, &s"bytes", %bytes/len)
+		&try @json.field.unsigned(~out, &s"bytes", %size)
 		&try @json.field.string(~out, &s"origin", %origin)
 		&try @json.field.string(~out, &s"ecosystem", &s"c")
 		&try @json.field.string(~out, &s"registration", %registration)
@@ -203,7 +203,7 @@ define private i1 @bindings.row(&ref %Json ~out, %Str %key, %Str %origin, %Str %
 	}
 	&try @buffer.append(~out/buffer, %key)
 	&try @buffer.append_byte(~out/buffer, 9)
-	&try @buffer.append_decimal(~out/buffer, %bytes/len)
+	&try @buffer.append_decimal(~out/buffer, %size)
 	&try @buffer.append_byte(~out/buffer, 9)
 	&try @buffer.append(~out/buffer, %origin)
 	&try @buffer.append(~out/buffer, &s"\09c\09")
@@ -225,16 +225,32 @@ define private i1 @bindings.item(&ref %Context ~ctx, &ref %Json ~out, %Str %key,
 	&if !@catalogue.header(%key, %embedded, ~path) {
 		&ret @imports.header_error(~ctx, zeroinitializer, &s"unknown_header", &s"unknown header key", &s"select a valid header")
 	}
-	; Explicit files already have canonical paths and immutable source bytes.
+	; Metadata uses the discovery length. Only raw output needs the immutable body.
 	&if icmp ne ptr ~replacement, null {
-		~shadow: i1 = false
 		; Raw retrieval has no provenance fields and needs no base lookup.
-		&if !%source { &try @bindings.shadow(~ctx, %key, @buffer.view(~path), ~shadow) }
-		&ref ~src: %Source = ~ctx/sources/data[&(zext i32 ~replacement[]/source to i64)]
-		&ret @bindings.row(~out, %key, ~src/path, ~src/bytes, true, ~shadow, %json, %source)
+		&if %source {
+			; Only a resolved marker has a usable file ID.
+			&try @registry.resolve(~ctx, ~replacement[])
+			%id = zext i32 ~replacement[]/identity/site/file to i64
+			&ret @buffer.append(~out/buffer, ~ctx/sources/data[%id]/bytes)
+		}
+		~shadow: i1 = false
+		; The transition base still reports shadowing.
+		&try @bindings.shadow(~ctx, %key, @buffer.view(~path), ~shadow)
+		%entry = @index.find(~ctx/imports/files/keys, %key)
+		%size = ~ctx/imports/files/entries/data[%entry]/size
+		; Never render an unavailable legacy byte count as an unsigned length.
+		&if icmp slt i64 %size, 0 {
+			&ret @include.unreadable(&addr(~ctx/diagnostics), zeroinitializer, ~replacement[]/path)
+		}
+		&ret @bindings.row(~out, %key, ~replacement[]/path, %size, true, ~shadow, %json)
 	}
 	; Borrow immutable compacted bytes directly from the generated table.
-	&if %embedded { &ret @bindings.row(~out, %key, @buffer.view(~path), ~bytes, false, false, %json, %source) }
+	&if %embedded {
+		; Raw source preserves embedded zeros and the final newline.
+		&if %source { &ret @buffer.append(~out/buffer, ~bytes) }
+		&ret @bindings.row(~out, %key, @buffer.view(~path), ~bytes/len, false, false, %json)
+	}
 	~walk: %Inclusion = zeroinitializer
 	~walk/inputs = &addr(~ctx/inputs)
 	~walk/items = &addr(~ctx/diagnostics)
@@ -242,7 +258,9 @@ define private i1 @bindings.item(&ref %Context ~ctx, &ref %Json ~out, %Str %key,
 	; Base disk entries share the same input cache as explicit files.
 	&try @include.input(~walk, zeroinitializer, ~ctx/imports/directory, @buffer.view(~path), ~id)
 	&ref ~input: %Input = ~ctx/inputs/data[~id]
-	&ret @bindings.row(~out, %key, ~input/path, ~input/bytes, false, false, %json, %source)
+	; Preserve the full disk payload for a selected source.
+	&if %source { &ret @buffer.append(~out/buffer, ~input/bytes) }
+	&ret @bindings.row(~out, %key, ~input/path, ~input/bytes/len, false, false, %json)
 }
 
 ; Buffer the complete response so a registration or lookup error publishes no partial list.
@@ -297,7 +315,7 @@ define internal i32 @inspect.bindings(&ref %Context ~ctx, i32 %argc, ptr(ptr) %a
 	~key: %Str = zeroinitializer
 	; A single remaining argument selects a header.
 	&if icmp eq i32 %count, 4 { ~key = @machine.string(%argv[3]) }
-	~invalid: i1 = or i1 ~ctx/human, ~ctx/report/enabled
+	~invalid: i1 = ~ctx/report/enabled
 	; A source request requires a key and raw output excludes JSON.
 	&if or i1 &(icmp ugt i32 %count, 4), &(and i1 %source, &(icmp ne i32 %count, 4)) { ~invalid = true }
 	; Recognize extra flags even when they occupy the key position.
@@ -312,7 +330,7 @@ define internal i32 @inspect.bindings(&ref %Context ~ctx, i32 %argc, ptr(ptr) %a
 	~status: i32 = &Status.Failure
 	; Source-only flags and extra positional arguments have no meaning here.
 	&if ~invalid {
-		~status = @cli.usage(~ctx, &s"unexpected_arguments", &s"expected inspect --bindings [HEADER] [-I FILE] [--json | --source]")
+		~status = @cli.usage(~ctx, &s"unexpected_arguments", &s"expected inspect --bindings [HEADER] [-I FILE] [--stats] [--json | --source]")
 	} &else {
 		~out: %Json = zeroinitializer
 		&defer @json.destroy(~out)

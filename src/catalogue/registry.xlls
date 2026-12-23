@@ -6,111 +6,202 @@
 &include "../source/binding.xlls"
 &include "../source/include.xlls"
 &include "records.xlls"
+&include "discovery.xlls"
+&import <stdlib.h> { @free, @realpath }
+&import <stdio.h> { @fopen, @fclose, @fileno, &SEEK_END }
+&import <string.h> { @strlen }
+&import <unistd.h> { @lseek }
 
-; Keep command order for diagnostics while deferring reads until options are valid.
+; Defer I/O until command syntax is valid. Each path borrows a terminated argv string.
 define internal i1 @registry.append(&ref %Context ~ctx, %Str %path) {
-	~file: ptr(%BindingFile) = @arena.alloc(~ctx/arena, 1, &sizeof(%BindingFile))
-	; A failed allocation cannot publish a partial request.
-	&try icmp ne ptr ~file, null
-	~file[] = zeroinitializer
-	~file[]/path = %path
-	&ref ~files: %BindingFiles = ~ctx/imports/files
-	; Establish the first request separately from subsequent appends.
-	&if icmp eq ptr ~files/last, null {
-		~files/first = ~file
-	} &else {
-		; Preserve repeated spellings for duplicate diagnostics.
-		~files/last[]/next = ~file
-	}
-	~files/last = ~file
+	&ref ~args: %Array(%Str) = ~ctx/imports/files/pending
+	; Preserve repeated spellings for dependency tracking.
+	&try @array.reserve(ptr(ptr) &addr(~args/data), ~args/cap, ~args/len, 1, &sizeof(%Str))
+	~args/data[~args/len] = %path
+	~args/len = add i64 ~args/len, 1
 	&ret true
 }
 
-; Only requests with validated nonempty C keys participate in lookup.
+; Resolve a logical key independently of the physical path index.
 define internal ptr(%BindingFile) @registry.find(&ref %BindingFiles ~files, %Str %key) {
-	~file: ptr(%BindingFile) = ~files/first
-	; Registration lists are normally empty or contain just a few files.
-	&while icmp ne ptr ~file, null {
-		; A pending file has no key and ends the validated prefix.
-		&if icmp eq i64 ~file[]/key/len, 0 { &break }
-		; Case and every path component are part of the identity.
-		&if @str.equal(~file[]/key, %key) { &ret ~file }
-		~file = ~file[]/next
-	}
-	&ret null
+	%id = @index.find(~files/keys, %key)
+	; Unregistered keys still consult the transition base.
+	&if icmp eq i64 %id, -1 { &ret null }
+	&ret ~files/entries/data[%id]/file
 }
 
-; Preserve both registration sites and path spellings, including CLI aliases.
-define private i1 @registry.conflict(&ref %Context ~ctx, &ref %BindingFile ~prior, %Span %site, %Str %path) {
+; Adopt the immutable source and current offsets only after checking its identity.
+define internal i1 @registry.resolve(&ref %Context ~ctx, &ref %BindingFile ~file) {
+	; Zero is a valid source ID, including during standalone inspection.
+	&if icmp ne i32 ~file/identity/site/file, -1 { &ret true }
+	~walk: %Inclusion = zeroinitializer
+	~walk/inputs = &addr(~ctx/inputs)
+	~walk/files = &addr(~ctx/sources)
+	~walk/items = &addr(~ctx/diagnostics)
+	~walk/catalogue = true
+	~id: i32
+	~input: i64
+	; Prefer an existing canonical snapshot even if the spelling has disappeared.
+	&if icmp ne i32 &(@inputs.load(~ctx/inputs, ~file/path, zeroinitializer, ~input)), &File::Ok {
+		&ret @include.unreadable(&addr(~ctx/diagnostics), zeroinitializer, ~file/path)
+	}
+	; The registration itself contributes no requesting edge.
+	&try @include.register(~walk, zeroinitializer, ~input, &SourceEdge::Import, ~id)
+	; The ordinary scanner supplies precise diagnostics for malformed or missing markers.
+	&try @binding.probe(~ctx/sources, ~ctx/diagnostics, ~id, true)
+	%actual = ~ctx/sources/data[&(zext i32 ~id to i64)]/binding
+	; Never associate the discovered key with a different declaration.
+	&if !@str.equal(~file/identity/key, %actual/key) {
+		&ret @diagnostics.error(~ctx/diagnostics, %actual/site, &s"changed_binding", &s"binding changed during discovery", &s"keep the binding marker stable and retry")
+	}
+	~file/identity = %actual
+	~ctx/imports/files/loads = add i64 ~ctx/imports/files/loads, 1
+	&ret true
+}
+
+; Resolve just the conflicting pair before building a located diagnostic.
+define private i1 @registry.conflict(&ref %Context ~ctx, &ref %BindingFile ~prior, &ref %BindingFile ~other) {
+	; The first marker supplies the related location.
+	&try @registry.resolve(~ctx, ~prior)
+	; A failed read must never expose an unloaded span.
+	&try @registry.resolve(~ctx, ~other)
 	~item: %Diagnostic = zeroinitializer
 	~item/code = &s"duplicate_binding"
-	~item/primary = %site
-	~item/related = ~prior/site
+	~item/primary = ~other/identity/site
+	~item/related = ~prior/identity/site
 	~item/note = &s"first registered here"
 	~item/help = &s"supply only one file per header key"
 	~message: %Buffer = zeroinitializer
 	&defer @buffer.destroy(~message)
-	; The two CLI spellings may refer to a single canonical file.
-	&try icmp eq i32 &(@fmt.write3(~message, &s"duplicate binding <{}> from '{}' and '{}'", ~prior/key, ~prior/path, %path)), &Fmt::Ok
+	; The two canonical paths identify different providers.
+	&try icmp eq i32 &(@fmt.write3(~message, &s"duplicate binding <{}> from '{}' and '{}'", ~prior/identity/key, ~prior/path, ~other/path)), &Fmt::Ok
 	~item/message = @buffer.view(~message)
 	@diagnostics.add(~ctx/diagnostics, ~item)
 	&ret false
 }
 
-; Freeze active marked includes before any import can load another catalogue.
-define private i1 @registry.includes(&ref %Context ~ctx) {
+; Publish a new physical file in discovery order with a stable arena address.
+define private i1 @registry.publish(&ref %Context ~ctx, %BindingFile %record, i64 %size) {
+	&ref ~files: %BindingFiles = ~ctx/imports/files
+	%prior = @registry.find(~files, %record/identity/key)
+	; A second physical provider must not replace the first one.
+	&if icmp ne ptr %prior, null {
+		~other: %BindingFile = %record
+		&ret @registry.conflict(~ctx, %prior[], ~other)
+	}
+	~file: ptr(%BindingFile) = @arena.alloc(~ctx/arena, 1, &sizeof(%BindingFile))
+	; Neither index may point at movable array storage.
+	&try icmp ne ptr ~file, null
+	~file[] = %record
+	&ref ~entries: %Array(%BindingEntry) = ~files/entries
+	%id = ~entries/len
+	; Reserve the descriptor before publishing either index.
+	&try @array.reserve(ptr(ptr) &addr(~entries/data), ~entries/cap, %id, 1, &sizeof(%BindingEntry))
+	~previous: i64
+	; Path and key share one ordered entry.
+	&try @index.insert(~files/paths, %record/path, %id, ~previous)
+	; Abort the command on allocation failure.
+	&try @index.insert(~files/keys, %record/identity/key, %id, ~previous)
+	~entries/data[%id]/file = ~file
+	~entries/data[%id]/size = %size
+	~entries/len = add i64 %id, 1
+	&ret true
+}
+
+; Scan only the prefix of a previously unseen explicit file.
+define private i1 @registry.scan(&ref %Context ~ctx, %Str %path) {
+	~record: %BindingFile = zeroinitializer
+	~record/path = %path
+	; Retain the canonical path beyond the caller's realpath allocation.
+	&try @discovery.copy(~ctx/arena, ~record/path)
+	%stream = @fopen(~record/path/data, &z"rb")
+	; No source exists for a failed open.
+	&if icmp eq ptr %stream, null { &ret @include.unreadable(&addr(~ctx/diagnostics), zeroinitializer, %path) }
+	%ok = @discovery.scan(%stream, ~ctx/imports/files/marker, ~record/identity)
+	; The transition listing needs a length without reading the remaining bytes.
+	%size = @lseek(@fileno(%stream), 0, &SEEK_END)
+	%closed = @fclose(%stream)
+	; Preserve the path on stream failures without consulting an unresolved span.
+	&if or i1 &(xor i1 %ok, true), &(icmp ne i32 %closed, 0) { &ret @include.unreadable(&addr(~ctx/diagnostics), zeroinitializer, %path) }
+	; Missing or malformed declarations require the normal full-source diagnostic.
+	&if icmp eq i64 ~record/identity/key/len, 0 { &ret @registry.resolve(~ctx, ~record) }
+	; The next candidate reuses the marker buffer.
+	&try @discovery.copy(~ctx/arena, ~record/identity/key)
+	&ret @registry.publish(~ctx, ~record, %size)
+}
+
+; Canonical aliases share discovery but every request may contribute a Make spelling.
+define private i1 @registry.visit(&ref %Context ~ctx, %Str %path) {
+	~canonical: %Str
+	~canonical/data = @realpath(%path/data, null)
+	; No canonical identity can be inferred for a missing argument.
+	&if icmp eq ptr ~canonical/data, null { &ret @include.unreadable(&addr(~ctx/diagnostics), zeroinitializer, %path) }
+	&defer @free(~canonical/data)
+	~canonical/len = @strlen(~canonical/data)
+	&ref ~files: %BindingFiles = ~ctx/imports/files
+	~id: i64 = @index.find(~files/paths, ~canonical)
+	; Only a new path needs a prefix read.
+	&if icmp eq i64 ~id, -1 {
+		; A malformed or conflicting candidate still incurred discovery work.
+		~files/candidates = add i64 ~files/candidates, 1
+		~id = ~files/entries/len
+		; Stop on a bad marker even when no import selects the file.
+		&try @registry.scan(~ctx, ~canonical)
+	}
+	; Skip alias probing entirely without Make output.
+	&if icmp eq ptr ~ctx/inputs/requests/depfile, null { &ret true }
+	~name: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~name)
+	; Only the private spelling may be temporarily split at slashes.
+	&try @buffer.append(~name, %path)
+	; Include the final sentinel for readlink probes.
+	&try @buffer.append_byte(~name, 0)
+	&ret @requests.keep(~ctx/inputs/requests, ~name, ~files/entries/data[~id]/file[]/path, false)
+}
+
+; Visit explicit paths in argument order before processing active includes.
+define internal i1 @registry.load(&ref %Context ~ctx) {
+	&ref ~args: %Array(%Str) = ~ctx/imports/files/pending
 	~i: i64 = 0
-	; Discovery already retained each physical site, including aliases and cycles.
+	; Repeated paths retain their original CLI positions.
+	&while icmp ult i64 ~i, ~args/len {
+		; Never expose a partial registration inventory.
+		&try @registry.visit(~ctx, ~args/data[~i])
+		~i = add i64 ~i, 1
+	}
+	; The canonical index now protects all arguments from report publication.
+	~args/len = 0
+	&ret true
+}
+
+; Reconcile marked includes without introducing names or discarding physical edges.
+define internal i1 @registry.includes(&ref %Context ~ctx) {
+	~i: i64 = 0
+	&ref ~files: %BindingFiles = ~ctx/imports/files
+	; Only the active graph can contribute marked include providers.
 	&while icmp ult i64 ~i, ~ctx/sources/edges/len {
 		%edge = ~ctx/sources/edges/data[~i]
 		~i = add i64 ~i, 1
 		; Ordinary source dependencies do not introduce header identities.
 		&if icmp ne i32 %edge/kind, &SourceEdge::Binding { &continue }
 		&ref ~src: %Source = ~ctx/sources/data[&(zext i32 %edge/target to i64)]
-		%prior = @registry.find(~ctx/imports/files, ~src/binding/key)
-		; Includes coalesce with earlier includes and explicit files by source ID.
-		&if icmp ne ptr %prior, null {
-			; Never choose between distinct providers by traversal order.
-			&if icmp ne i32 %prior[]/source, %edge/target {
-				&ret @registry.conflict(~ctx, %prior[], %edge/site, ~src/path)
-			}
+		%id = @index.find(~files/paths, ~src/path)
+		; A matching registration adopts the loaded identity exactly once.
+		&if icmp ne i64 %id, -1 {
+			; The existing snapshot must still declare the scanned key.
+			&try @registry.resolve(~ctx, ~files/entries/data[%id]/file[])
 			&continue
 		}
-		; All CLI entries are validated before these complete records are appended.
-		&try @registry.append(~ctx, ~src/path)
-		&ref ~file: %BindingFile = ~ctx/imports/files/last[]
-		~file/source = %edge/target
-		~file/key = ~src/binding/key
-		~file/site = %edge/site
+		; Count distinct active providers even when their logical keys conflict.
+		~files/candidates = add i64 ~files/candidates, 1
+		~record: %BindingFile
+		~record/path = ~src/path
+		~record/identity = ~src/binding
+		; Retain the marker span independently of the requesting edge.
+		&try @registry.publish(~ctx, ~record, ~src/bytes/len)
+		~files/loads = add i64 ~files/loads, 1
 	}
 	&ret true
-}
-
-; Snapshot each file through the normal canonical input and alias inventory.
-define internal i1 @registry.load(&ref %Context ~ctx) {
-	~walk: %Inclusion = zeroinitializer
-	~walk/inputs = &addr(~ctx/inputs)
-	~walk/files = &addr(~ctx/sources)
-	~walk/items = &addr(~ctx/diagnostics)
-	~walk/catalogue = true
-	~file: ptr(%BindingFile) = ~ctx/imports/files/first
-	; All explicit identities are mandatory even when no import selects them.
-	&while icmp ne ptr ~file, null {
-		; A command-line file has no requesting source edge.
-		&try @include.source(~walk, zeroinitializer, zeroinitializer, ~file[]/path, &SourceEdge::Import, ~file[]/source)
-		; Do not collect declarations or nested paths during registration.
-		&try @binding.probe(~ctx/sources, ~ctx/diagnostics, ~file[]/source, true)
-		%identity = ~ctx/sources/data[&(zext i32 ~file[]/source to i64)]/binding
-		%prior = @registry.find(~ctx/imports/files, %identity/key)
-		; Even two aliases of one physical file are duplicate explicit registrations.
-		&if icmp ne ptr %prior, null {
-			&ret @registry.conflict(~ctx, %prior[], %identity/site, ~file[]/path)
-		}
-		~file[]/site = %identity/site
-		~file[]/key = %identity/key
-		~file = ~file[]/next
-	}
-	&ret @registry.includes(~ctx)
 }
 
 ; Keep the original error code, range and related span when a selected body fails.
@@ -118,11 +209,11 @@ define internal i1 @registry.failure(&ref %Context ~ctx, &ref %BindingFile ~file
 	; An allocation failure may not have supplied a diagnostic to annotate.
 	&if icmp eq i64 ~ctx/diagnostics/len, %before { &ret false }
 	&ref ~item: %Diagnostic = ~ctx/diagnostics/data[%before]
-	%path = ~ctx/sources/data[&(zext i32 ~file/source to i64)]/path
+	%path = ~file/path
 	~message: %Buffer = zeroinitializer
 	&defer @buffer.destroy(~message)
 	; A nested failure can originate outside the selected file itself.
-	&try icmp eq i32 &(@fmt.write3(~message, &s"replacement for <{}> from '{}': {}", ~file/key, %path, ~item/message)), &Fmt::Ok
+	&try icmp eq i32 &(@fmt.write3(~message, &s"replacement for <{}> from '{}': {}", ~file/identity/key, %path, ~item/message)), &Fmt::Ok
 	~text: %Str = @buffer.view(~message)
 	; Replace the message only after the diagnostic owns the complete text.
 	&try @diagnostics.copy(~ctx/diagnostics/text, ~text)
@@ -134,8 +225,8 @@ define internal i1 @registry.failure(&ref %Context ~ctx, &ref %BindingFile ~file
 define internal i1 @registry.missing(&ref %Context ~ctx, &ref %BindingFile ~file, %Span %site, %Str %key) {
 	~message: %Buffer = zeroinitializer
 	&defer @buffer.destroy(~message)
-	%path = ~ctx/sources/data[&(zext i32 ~file/source to i64)]/path
+	%path = ~file/path
 	; Avoid implying that a base entry exists for a newly supplied key.
-	&try icmp eq i32 &(@fmt.write3(~message, &s"binding <{}> from '{}' does not export '{}'", ~file/key, %path, %key)), &Fmt::Ok
+	&try icmp eq i32 &(@fmt.write3(~message, &s"binding <{}> from '{}' does not export '{}'", ~file/identity/key, %path, %key)), &Fmt::Ok
 	&ret @diagnostics.error(~ctx/diagnostics, %site, &s"missing_import_export", @buffer.view(~message), &s"the registered file replaces the entire header, select a name it exports")
 }
