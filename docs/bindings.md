@@ -565,11 +565,11 @@ The generated depfile records visited directories, every candidate file includin
 
 ## Maintaining the header inventory
 
-Start every `.xlls` file under `bindings/` with one unconditional binding declaration after the license and any blank lines. For example, `bindings/sys/wait.xlls` declares `&binding c <sys/wait.h>` before any host guards. The [inventory generator](../tools/generate_bindings.py) sorts by declared key and keeps this line in the compacted source. The compiler consumes the line during source collection.
+Start every `.xlls` file under `bindings/` with one unconditional binding declaration after the license and any blank lines. For example, `bindings/sys/wait.xlls` declares `&binding c <sys/wait.h>` before any host guards. Each compiler reads the authored file directly.
 
-For the maintained inventory, match the key to its relative path with `.h` replacing `.xlls`. Update both on rename. The generator rejects duplicate keys and ASCII case collisions. Registration itself uses the declared key independently of the filename.
+For the maintained inventory, match the key to its relative path with `.h` replacing `.xlls`. Update both on rename. The [maintained inventory check](../tools/bindings.py) rejects duplicate keys and ASCII case collisions. Registration itself uses the declared key independently of the filename.
 
-Run `make test TEST=binding_inventory` to check both host selections and `make test TEST=native_header_inventory` to compare the generated sources with the embedded bytes. Check active omission reasons in `build/bindings.skips`.
+Run `make test TEST=native_binding_metadata` for marker placement, exact ranges and diagnostics in both stages. Use `make test TEST=native_c_bindings` for the maintained interfaces and `make test TEST=native_development` for build dependencies.
 
 ## Testing disk catalogues
 
@@ -723,9 +723,9 @@ For example, the following fields summarize the allocator registration when a ca
 
 **Original C5 recommendation.** The pilot retained the disk provider. It already handles guarded includes and preserves paths for tools. The embedded prototype removes one deployment file and saves about 52–64 microseconds per fresh lookup in this experiment. A catalogue is already cached within a compilation. These measurements do not establish an end-to-end compiler speedup. Revisit bundling if shipping a separate bindings directory proves costly, after defining versioning, virtual include resolution and diagnostic source access for each supported target.
 
-### What the probes compare
+### Historical probes
 
-The [disk fixture](../tests/native/provider_disk.xlls) calls `@catalogues.load` for `stdlib.xlls`. The [embedded fixture](../tests/native/provider_embedded.xlls) borrows the same [leaf](../bindings/stdlib.xlls) as a single indexed source. An explicit directory still selects disk in the bundled executable. Both paths use `@catalogue.collect` and `@catalogue.find`. The [shared probe](../tests/native/provider_probe.xlls) reports fixture version `v1`, host ABI (`darwin64` or `linux64`) and any consumer file path, then prints the chosen source span. The test compares each selection byte for byte against `declare ptr @malloc(i64)` and `declare void @free(ptr)`.
+The disk probe loaded `stdlib.xlls` through the catalogue loader. The prototype embedded the same leaf in a separate executable. Both probes were retired with [X11](https://github.com/jacogr/xllc/issues/739).
 
 | Property | Disk | Embedded prototype |
 |---|---|---|
@@ -734,11 +734,11 @@ The [disk fixture](../tests/native/provider_disk.xlls) calls `@catalogues.load` 
 | Deployment and consumer inputs | Install the bindings directory. Consumers read and track the canonical leaf, so an edit takes effect on the next invocation | The probe works after deletion of the leaf and adds no consumer file. Updating it requires rebuilding and redistributing the binary |
 | Diagnostics | A missing file fails lookup. The parser names the physical file | The parser names `builtin/v1/stdlib.xlls`. A malformed export produces the same `unknown_export` at line 2, column 9 after rebuilding |
 
-The source-only bootstrap continues to build the compiler with Python before the native test builds either probe. The prototype adds no Python syntax, previous binary requirement or live compiler option. A future bundled provider should carry its version and target in consumer reports and keep the original asset dependencies on the compiler build.
+The [slice fixture](../tests/fixtures/inventory/table.xlls) continues to exercise ordinary embedded assets independently of header registration.
 
 ### Measurements
 
-Run `XLLC_PROVIDER_BENCH=1 make test TEST=native_provider` with a matched LLVM toolchain. The ordinary test omits timings. These historical samples used the original 246-byte allocator leaf before adding `@exit`. They used macOS arm64, Python 3.14.2 and Clang `-O2` on native bitcode. Each number is the median of 11 timed batches after one warm-up batch, divided by 1,000 fresh contexts per batch. Each context loads, indexes, parses, selects `@malloc` and frees its state. Each batch includes one process launch and one output. Disk reads use a warm filesystem cache.
+These historical samples used the original 246-byte allocator leaf before adding `@exit`. They used macOS arm64, Python 3.14.2 and Clang `-O2` on native bitcode. Each number is the median of 11 timed batches after one warm-up batch, divided by 1,000 fresh contexts per batch. Each context loads, indexes, parses, selects `@malloc` and frees its state. Each batch includes one process launch and one output. Disk reads use a warm filesystem cache.
 
 | LLVM | Disk executable | With bundle | Disk per load | Bundle per load |
 |---|---:|---:|---:|---:|

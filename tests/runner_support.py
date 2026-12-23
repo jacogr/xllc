@@ -137,19 +137,14 @@ def source_build(root, *, source=compiler_root, environ=None):
 	shutil.copytree("src", root / "src")
 	shutil.copytree("bindings", root / "bindings")
 	(root / "tools").mkdir()
-	for tool in ("build-info.sh", "bindings.py", "generate_bindings.py"):
-		# Source-only builds must regenerate both inputs without prebuilt files.
-		shutil.copy(Path("tools") / tool, root / "tools" / tool)
+	shutil.copy("tools/build-info.sh", root / "tools/build-info.sh")
 	(root / "bootstrap").mkdir()
 	shutil.copy("bootstrap/xllc.py", root / "bootstrap/xllc.py")
 	# Record Python's actual invocation independently of Make's recipe echo.
 	probe = root / "python3"
 	probe.write_text("""#!/bin/sh
 # Record the bootstrap translation and delegate to the harness interpreter.
-# Inventory checks and generation are independent of compiler selection.
-if [ "$2" != tools/generate_bindings.py ]; then
-	printf '%s\\n' "$@" >> python.args
-fi
+printf '%s\\n' "$@" >> python.args
 exec "$INTERPRETER" "$@"
 """)
 	probe.chmod(0o755)

@@ -62,7 +62,7 @@ The real Make target is `build/xllc`. Keep the actual commands visible in one re
 | Stage 1 executable | `-I "$BINDINGS_DIR"` | `build/stage-2/xllc.bc` and executable, plus `build/xllc.d` |
 | Stage 2 executable | `-I "$BINDINGS_DIR"` | `build/xllc.bc` and shipping executable |
 
-The second translation records the explicit tree and the generated assets.
+The second translation records the explicit tree and the version asset.
 
 ```sh
 build/stage-1/xllc build "$XLLC_ROOT" -I "$BINDINGS_DIR" \
@@ -73,11 +73,11 @@ Native `build` accepts one nonempty `--dep-target TARGET` with `--depfile PATH` 
 
 ### Freshness and failure
 
-- Make owns one readable `build/settings` record. Include host OS and architecture, checkout, selected root, `BINDINGS_DIR`, LLVM directory, Clang and effective link flags, and resolved interpreter, assembler and Clang paths. Keep actual tools, Makefile, bootstrap, root and generated inputs as prerequisites. Timing and test options do not affect build identity.
-- Trust the native graph only when settings match and the expected artifacts exist. A changed configuration, missing or incomplete record, missing graph, absent intermediate or stale version/binding content forces the whole recipe. Make handles an absent final executable directly. Intermediate aliases can order-depend on the owner. Concurrent target requests within one Make run must execute the recipe once.
-- Preserve read-only content probes for generated assets, including additions and removals. Limit expensive checks to goals that need compiler preparation where practical. Respect mixed goals and GNU Make 3.81. Querying `make -q` must observe stale state without modifying files. Once rebuilding, run all six commands even with equal timestamps. Ordinary file changes invisible to Make's timestamps may still require a clean build.
+- Make owns one readable `build/settings` record. Include host OS and architecture, checkout, selected root, `BINDINGS_DIR`, LLVM directory, Clang and effective link flags, and resolved interpreter, assembler and Clang paths. Keep actual tools, Makefile, bootstrap, root and the version file as prerequisites. Timing and test options do not affect build identity.
+- Trust the native graph only when settings match and the expected artifacts exist. A changed configuration, missing or incomplete record, missing graph, absent intermediate or stale version or binding prerequisites forces the whole recipe. Make handles an absent final executable directly. Intermediate aliases can order-depend on the owner. Concurrent target requests within one Make run must execute the recipe once.
+- Check version metadata without writing files. Track additions and removals through registered directory and candidate prerequisites. Limit expensive checks to goals that need compiler preparation where practical. Respect mixed goals and GNU Make 3.81. Querying `make -q` must observe stale state without modifying files. Once rebuilding, run all six commands even with equal timestamps. Ordinary file changes invisible to Make's timestamps may still require a clean build.
 - Invalidate completion before modifying generations. Link the final executable to a temporary sibling and rename on success. Publish settings atomically last. Clean temporary files on failure. Retry the full chain after interruption, even if a new graph exists or the user restores the input timestamp. Intermediates can be disposable. Preserve the previous executable on a failed final link.
-- Compare bootstrap and native active inventories independently in development tests, including escaped paths, symlinks, external includes, generated assets, maintained headers and deletions. Require the native graph to cover all bootstrap inputs. Keep equality for the compiler while both providers agree. Revisit the single graph if these diverge.
+- Compare bootstrap and native active inventories independently in development tests, including escaped paths, symlinks, external includes, the version asset, maintained headers and deletions. Require the native graph to cover all bootstrap inputs. Keep equality for the compiler while both providers agree. Revisit the single graph if these diverge.
 
 ### Reproduction and CI
 
@@ -106,7 +106,7 @@ Derive names from relative directories, e.g. `native_imports/diamond`. Preserve 
 Make exports selected settings and starts the runner. Discover, filter and plan once. Union known prerequisites and request them through one synchronous Make invocation if needed, before workers start. Remove `DRIVER_TESTS` and test-specific Make conditions. Preserve Make/tool selections and avoid passing unusable jobserver descriptors. Never invoke the test target recursively.
 
 - Native driver commands require the local final executable. Ordinary shared builds respect COMPILER. Local stage paths depend on the complete native unit. External compilers use their supplied path.
-- Python bootstrap supports build only. A bootstrap-only test must work without linking XLLC. Keep native expansion requirements explicit. Source-loading procedures may request `build/version.txt` and/or `build/bindings.xlls` independently.
+- Python bootstrap supports build only. A bootstrap-only test must work without linking XLLC. Keep native expansion requirements explicit. Source-loading procedures may request `build/version.txt` independently.
 - Preserve compiler-specific stderr, timeouts, machine output and diagnostic validation. Offer reusable expand, assemble, optimize, execute, compile-to-bitcode, check and inspect operations. Treat fixture-relative strings and explicit paths consistently.
 
 ### Manifest and input selection

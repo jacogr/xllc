@@ -110,8 +110,8 @@ define internal i1 @catalogue.exports(&ref %Context ~ctx, &ref %Catalogue ~cat, 
 	&ret true
 }
 
-; Standalone disk and embedded probes borrow one fragment list for collection.
-define internal i1 @catalogue.collect(&ref %Context ~ctx, &ref %Catalogue ~cat, &ref %Fragments ~parts) {
+; Collect the provider interface from its isolated fragment list.
+define private i1 @catalogue.collect(&ref %Context ~ctx, &ref %Catalogue ~cat, &ref %Fragments ~parts) {
 	~ctx/fragments = ~parts
 	%ok = @module.collect(~ctx)
 	~ctx/fragments = zeroinitializer
@@ -123,19 +123,7 @@ define internal i1 @catalogue.collect(&ref %Context ~ctx, &ref %Catalogue ~cat, 
 }
 
 ; A registered binding supplies its canonical file. Other requests name physical paths.
-define private ptr(%Catalogue) @catalogues.open(&ref %Context ~ctx, &ref %Catalogues ~cache, %Span %site, %Str %name, %Str %directory, i1 %compose, ptr(%BindingFile) %binding) {
-	~base: %Str = %directory
-	~path: %Str = %name
-	; Only a standalone loader probe supplies an explicit physical directory.
-	&if and i1 &(icmp eq ptr %binding, null), &(icmp eq i64 %directory/len, 0) {
-		; Resolve against the physical requester even when it was included.
-		~base = @file.directory(~ctx/sources/data[&(zext i32 %site/file to i64)]/path)
-		; Keep the same path grammar as ordinary includes.
-		&if !@include.relative(~path) {
-			@diagnostics.error(~ctx/diagnostics, %site, &s"invalid_catalogue_path", &s"invalid catalogue path", &s"use a relative catalogue path")
-			&ret null
-		}
-	}
+define private ptr(%Catalogue) @catalogues.open(&ref %Context ~ctx, &ref %Catalogues ~cache, %Span %site, %Str %name, i1 %compose, ptr(%BindingFile) %binding) {
 	~parts: %Fragments = zeroinitializer
 	~seen: %Index = zeroinitializer
 	~walk: %Inclusion
@@ -159,8 +147,15 @@ define private ptr(%Catalogue) @catalogues.open(&ref %Context ~ctx, &ref %Catalo
 		; Record each import even when the provider is already cached.
 		&if !@sources.edge(~ctx/sources, %site, ~root, &SourceEdge::Import) { &ret null }
 	} &else {
-		; Disk aliases and quoted paths keep their ordinary dependency tracking.
-		&if !@include.source(~walk, %site, ~base, ~path, &SourceEdge::Import, ~root) { &ret null }
+		; Resolve every quoted path against its physical requester.
+		%base = @file.directory(~ctx/sources/data[&(zext i32 %site/file to i64)]/path)
+		; Keep the same path grammar as ordinary includes.
+		&if !@include.relative(%name) {
+			@diagnostics.error(~ctx/diagnostics, %site, &s"invalid_catalogue_path", &s"invalid catalogue path", &s"use a relative catalogue path")
+			&ret null
+		}
+		; Record each dependency spelling before resolving aliases.
+		&if !@include.source(~walk, %site, %base, %name, &SourceEdge::Import, ~root) { &ret null }
 	}
 	~cat: ptr(%Catalogue) = ~cache/first
 	; Header keys and relative paths can name the same source.
@@ -220,11 +215,11 @@ define private ptr(%Catalogue) @catalogues.open(&ref %Context ~ctx, &ref %Catalo
 }
 
 ; Standalone binding probes can request a private snapshot after module freeze.
-define internal ptr(%Catalogue) @catalogues.load(&ref %Context ~ctx, &ref %Catalogues ~cache, %Span %site, %Str %name, %Str %directory) {
-	&ret @catalogues.open(~ctx, ~cache, %site, %name, %directory, false, null)
+define internal ptr(%Catalogue) @catalogues.load(&ref %Context ~ctx, &ref %Catalogues ~cache, %Span %site, %Str %name) {
+	&ret @catalogues.open(~ctx, ~cache, %site, %name, false, null)
 }
 
 ; Both registered and quoted imports participate in the same source graph.
 define internal ptr(%Catalogue) @catalogues.discover(&ref %Context ~ctx, &ref %Registration ~row) {
-	&ret @catalogues.open(~ctx, ~ctx/imports/cache, ~row/site, ~row/name, zeroinitializer, true, ~row/binding)
+	&ret @catalogues.open(~ctx, ~ctx/imports/cache, ~row/site, ~row/name, true, ~row/binding)
 }

@@ -175,7 +175,7 @@ Pilot a standalone `tools/bindings-audit.py` using host Clang and the selected S
 
 Record the target triple, compiler, SDK or libc version, language mode, feature macros and include paths. Limit comparisons to the chosen header's public surface. Avoid counting transitive declarations, private names or duplicate physical aliases as extra public coverage.
 
-1. Compare public names against active exports and maintained skip comments before compaction. Report missing names, stale skips and contradictory entries.
+1. Compare public names against active exports and maintained skip comments. Report missing names, stale skips and contradictory entries.
 2. Check emitted C references against the physical symbols and LLVM signatures. Exercise actual calls so redirects, argument promotions and ABI attributes are visible.
 3. Add constant and layout probes when a batch first needs them. Use a small native fixture and a matching XLLC use site to check observable behavior.
 

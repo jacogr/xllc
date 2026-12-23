@@ -26,15 +26,15 @@ define private i1 @probe.revisit(&ref %Context ~ctx, %Span %site) {
 }
 
 ; Exercise all providers after ordinary collection has frozen its module.
-define private i1 @probe.load(&ref %Context ~ctx, &ref %Catalogues ~cache, %Str %root, %Str %headers) {
+define private i1 @probe.load(&ref %Context ~ctx, &ref %Catalogues ~cache, %Str %root) {
 	; The requester is included from another directory.
 	&try @module.prepare(&addr(~ctx), %root)
 	%site = ~ctx/module/data[0]/name_span
-	~a: ptr(%Catalogue) = @catalogues.load(&addr(~ctx), &addr(~cache), %site, &s"a.xlls", zeroinitializer)
+	~a: ptr(%Catalogue) = @catalogues.load(&addr(~ctx), &addr(~cache), %site, &s"a.xlls")
 	; Invalid fixture runs must stop with the catalogue diagnostic.
 	&try icmp ne ptr ~a, null
 	; Canonical aliases share one completed record.
-	&try icmp eq ptr ~a, &(@catalogues.load(&addr(~ctx), &addr(~cache), %site, &s"./a.xlls", zeroinitializer))
+	&try icmp eq ptr ~a, &(@catalogues.load(&addr(~ctx), &addr(~cache), %site, &s"./a.xlls"))
 	; A forward mapping replaces the physical default.
 	&try @probe.name(~a[], &s"@create", &s"@factory")
 	; No unrequested physical synonym survives.
@@ -53,7 +53,7 @@ define private i1 @probe.load(&ref %Context ~ctx, &ref %Catalogues ~cache, %Str 
 	&try @probe.name(~a[], &s"@left", &s"@right")
 	; The inverse mapping must be independent of source order.
 	&try @probe.name(~a[], &s"@right", &s"@left")
-	~b: ptr(%Catalogue) = @catalogues.load(&addr(~ctx), &addr(~cache), %site, &s"b.xlls", zeroinitializer)
+	~b: ptr(%Catalogue) = @catalogues.load(&addr(~ctx), &addr(~cache), %site, &s"b.xlls")
 	; A second catalogue must see the same shared fragment independently.
 	&try icmp ne ptr ~b, null
 	; Mapping state belongs only to the requesting catalogue.
@@ -70,21 +70,21 @@ define private i1 @probe.load(&ref %Context ~ctx, &ref %Catalogues ~cache, %Str 
 	&try @probe.revisit(&addr(~ctx), ~b[]/module/data[&(@catalogue.find(~b[], &s"@factory"))]/name_span)
 	; Root, requester, shared fragment and two catalogues are the only inputs.
 	&try icmp eq i64 ~ctx/inputs/len, 5
-	~alloc: ptr(%Catalogue) = @catalogues.load(&addr(~ctx), &addr(~cache), %site, &s"stdlib.xlls", %headers)
-	; Each shipped key supplies its own private default names.
+	~alloc: ptr(%Catalogue) = @catalogues.load(&addr(~ctx), &addr(~cache), %site, &s"stdlib.xlls")
+	; Each physical catalogue supplies its own private default names.
 	&try icmp ne ptr ~alloc, null
-	; A quoted alias of a shipped root must reuse the completed interface.
-	&try icmp eq ptr ~alloc, &(@catalogues.load(&addr(~ctx), &addr(~cache), %site, &s"allocator.ll", zeroinitializer))
+	; An alias of a registered file must reuse the completed interface.
+	&try icmp eq ptr ~alloc, &(@catalogues.load(&addr(~ctx), &addr(~cache), %site, &s"allocator.ll"))
 	; Check the allocation interface.
 	&try @probe.name(~alloc[], &s"@malloc", &s"@malloc")
-	~strings: ptr(%Catalogue) = @catalogues.load(&addr(~ctx), &addr(~cache), %site, &s"strings.ll", zeroinitializer)
+	~strings: ptr(%Catalogue) = @catalogues.load(&addr(~ctx), &addr(~cache), %site, &s"strings.ll")
 	; The string provider must load independently.
 	&try icmp ne ptr ~strings, null
-	; A shipped request must also reuse a root first discovered through a file.
-	&try icmp eq ptr ~strings, &(@catalogues.load(&addr(~ctx), &addr(~cache), %site, &s"string.xlls", %headers))
+	; Reversing the alias order must also reuse the same catalogue.
+	&try icmp eq ptr ~strings, &(@catalogues.load(&addr(~ctx), &addr(~cache), %site, &s"string.xlls"))
 	; Check the string interface.
 	&try @probe.name(~strings[], &s"@strlen", &s"@strlen")
-	~io: ptr(%Catalogue) = @catalogues.load(&addr(~ctx), &addr(~cache), %site, &s"stdio.xlls", %headers)
+	~io: ptr(%Catalogue) = @catalogues.load(&addr(~ctx), &addr(~cache), %site, &s"stdio.xlls")
 	; Guarded declarations select the host scanner.
 	&try icmp ne ptr ~io, null
 	; A variadic declaration is a valid native export.
@@ -103,17 +103,14 @@ define private i1 @probe.load(&ref %Context ~ctx, &ref %Catalogues ~cache, %Str 
 
 ; Report failures using the ordinary source renderer while all inputs are live.
 define i32 @main(i32 %argc, ptr(ptr) %argv) {
-	; Both the module path and the shipped fixture directory are required.
-	&if icmp ne i32 %argc, 3 { &ret 2 }
+	; The requester supplies the base directory for every physical path.
+	&if icmp ne i32 %argc, 2 { &ret 2 }
 	~ctx: %Context = zeroinitializer
 	~cache: %Catalogues = zeroinitializer
 	~root: %Str
 	~root/data = %argv[1]
 	~root/len = @strlen(~root/data)
-	~headers: %Str
-	~headers/data = %argv[2]
-	~headers/len = @strlen(~headers/data)
-	%ok = @probe.load(&addr(~ctx), &addr(~cache), ~root, ~headers)
+	%ok = @probe.load(&addr(~ctx), &addr(~cache), ~root)
 	@catalogues.destroy(&addr(~cache))
 	&ret @context.finish(&addr(~ctx), &(zext i1 &(xor i1 %ok, true) to i32))
 }

@@ -16,8 +16,8 @@ from asset_tests import bootstrap_embed, native_assets, native_byte_lengths, nat
 from callback_tests import native_callback_calls, native_callback_contracts, native_callback_inference, native_callback_paths, native_callback_pilot
 from binding_tests import (
 	native_binding_files, native_web_bindings, native_binding_directories, native_binding_includes, native_inspect_bindings, native_explicit_bindings, native_installed_bindings,
-	native_catalogue, native_provider, native_catalogue_report, native_catalogue_link,
-	bootstrap_bindings, binding_inventory, native_header_inventory,
+	native_catalogue, native_catalogue_report, native_catalogue_link,
+	bootstrap_bindings, native_binding_metadata,
 )
 from libc_tests import native_c_bindings
 from discovery_tests import runner_discovery
@@ -42,7 +42,7 @@ from runner import Config
 from runner.discovery import legacy
 from runner.schedule import run_selected, workers
 from runner.operations import Operations, binding_args
-from runner.plan import BINDINGS, VERSION, groups, plan, prepare, resolve
+from runner.plan import VERSION, groups, plan, prepare, resolve
 from runner_tests import runner_context, runner_operations, runner_process
 from reproduction import compiler_root, native_fixpoint as verify_fixpoint, native_reproduction
 from symbol_tests import native_inspect_symbol
@@ -6855,12 +6855,12 @@ exec make "$@"
 		"""Start and finish every bootstrap-only filter without a build directory."""
 		(root / "tests/native").mkdir()
 		for group in groups:
-			# Each isolated filter must generate the loader inventory without linking xllc.
+			# Each isolated filter needs only its own assets and no native compiler.
 			path = Path("tests/native") / (group + ".xlls")
 			shutil.copyfile(path, root / path)
 			make("test", "TEST=" + group, "COMPILER=bootstrap/xllc.py", "CLANG=false")
 			version_needed = group in ("native_module", "native_resolve")
-			if (driver.exists() or not (root / "build/bindings.xlls").is_file() or
+			if (driver.exists() or (root / "build/bindings.xlls").exists() or
 					(root / "build/version.txt").exists() != version_needed):
 				# A prior filter must never supply a missing prerequisite.
 				sys.exit(f"native_development: wrong bootstrap prerequisites for {group}")
@@ -6928,7 +6928,16 @@ exec make "$@"
 		native_deps = root / "build/xllc.d"
 		artifacts = (intermediate.with_suffix(".bc"), intermediate, stage2.with_suffix(".bc"),
 			stage2, driver.with_suffix(".bc"), driver, root / "build/version.txt",
-			settings, native_deps, root / "build/bindings.xlls")
+			settings, native_deps)
+		# A clean build needs only the version asset alongside the explicit binding tree.
+		for name in ("bindings.xlls", "bindings.skips", "bindings"):
+			if (root / "build" / name).exists():
+				# Reject regenerated files even if they do not occur in the graph.
+				sys.exit(f"native_development: unexpected generated build/{name}")
+		# An old checkout may leave an invalid generated table behind. Ignore it even on rebuild.
+		stale = root / "build/bindings.xlls"
+		stale.write_text("invalid IR\n")
+		query(0)
 		# A mismatch must fail verification without rebuilding the changed stage.
 		stage2.with_suffix(".bc").write_bytes(b"mismatch")
 		failed = subprocess.run([*args, "verify"], cwd=root, env=env, capture_output=True, timeout=15)
@@ -6944,6 +6953,10 @@ exec make "$@"
 		stage2.with_suffix(".bc").unlink()
 		query(1)
 		rebuild("build/stage-2/xllc.bc")
+		if stale.read_text() != "invalid IR\n" or b"/build/bindings." in native_deps.read_bytes():
+			# The rebuild must neither replace the table nor track it as a prerequisite.
+			sys.exit("native_development: stale table affected the compiler build")
+		stale.unlink()
 		before = [path.stat().st_mtime_ns for path in artifacts]
 		make()
 		if before != [path.stat().st_mtime_ns for path in artifacts]:
@@ -7007,9 +7020,8 @@ exec make "$@"
 			if python_files != native_files:
 				# Both disk translations must track the same files.
 				sys.exit("native_development: compiler dependency inventories differ")
-			# Check that a maintained header and its generated payload remain distinct.
-			if not any(path.endswith(b"/bindings/errno.xlls") and b"/build/bindings/" not in path
-					for path in native_files[1]):
+			# Both graphs must depend on the actual registered file.
+			if not any(path.endswith(b"/bindings/errno.xlls") for path in native_files[1]):
 				sys.exit("native_development: missing disk dependency for errno.h")
 
 		parity(baseline=True)
@@ -7022,14 +7034,14 @@ exec make "$@"
 		rebuild()
 		parity()
 		for graph in (python_deps, native_deps):
-			# The generated asset is loaded through an ordinary embed in both stages.
-			if b"/build/bindings/new.xlls" not in graph.read_bytes():
-				sys.exit(f"native_development: missing generated asset in {graph}")
+			# Both translators track the candidate even before its first import.
+			if b"/bindings/new.xlls" not in graph.read_bytes():
+				sys.exit(f"native_development: missing candidate in {graph}")
 		added.unlink()
 		rebuild()
 		parity()
 		query(0)
-		if b"/build/bindings/new.xlls" in python_deps.read_bytes() + native_deps.read_bytes():
+		if b"/bindings/new.xlls" in python_deps.read_bytes() + native_deps.read_bytes():
 			# Depfile fallback rules must allow retirement of the missing input.
 			sys.exit("native_development: deleted header remained in dependency graph")
 
@@ -7171,7 +7183,7 @@ exec $REAL_CLANG "$@"
 		# Build all three generations from source against the relocated catalogue.
 		make("clean")
 		if (root / "build").exists():
-			# No prebuilt stage or generated inventory may supply this translation.
+			# No prebuilt stage may supply this translation.
 			sys.exit("native_development: expected clean relocated build")
 		make(switch, option)
 		make("verify")
@@ -7186,7 +7198,7 @@ exec $REAL_CLANG "$@"
 		if (option not in settings.read_text().splitlines() or word(str(provider)).encode() not in graph
 				or word(str(alias)).encode() not in graph or not alias.samefile(provider)
 				or word(str(root / "bindings/errno.xlls")).encode() in graph):
-			# The generated inventory remains a separate set of embedded inputs.
+			# Only the selected tree may supply binding dependencies.
 			sys.exit("native_development: incorrect selected binding prerequisites")
 		# Run the shipping fixpoint against these binaries and the same external inputs.
 		for name in ("control", "include", "storage"):
@@ -7764,9 +7776,9 @@ def registered():
 			assembly_error, scanner, scanner_lists, managed_types, bootstrap_imports, bootstrap_headers, bootstrap_bindings,
 			bootstrap_record_order, generic
 		),
-		*groups(generic_allocation, shared=True, assets=(BINDINGS,), bindings=True),
+		*groups(generic_allocation, shared=True, bindings=True),
 		*groups(generic_aliases, shared=True),
-		*groups(generic_reserve, shared=True, assets=(BINDINGS,), bindings=True),
+		*groups(generic_reserve, shared=True, bindings=True),
 		*groups(bootstrap_fallible, bootstrap_defer, generic_locals),
 		*groups(generic_receivers, generic_storage, shared=True),
 		*groups(erased_errors),
@@ -7801,7 +7813,6 @@ def registered():
 			legacy(native_named_bytes), native_byte_lengths, native_driver, native_workspace, native_optimized,
 			native_codegen, native_link, native_catalogue_link, native_catalogue_report, native=True
 		),
-		*groups(native_provider, native=True, bindings=True),
 		*groups(native_forward, native_saved_reports, native_build, native=True),
 		*groups(native_str, shared=True),
 		*groups(
@@ -7811,18 +7822,18 @@ def registered():
 		*groups(native_edges, native=True, bindings=True),
 		# The include walker, collector and interface checks own separate generated inputs.
 		*groups(native_include, native=True, context=True, parallel=True, bindings=True),
-		*groups(native_module, shared=True, assets=(VERSION, BINDINGS), context=True, parallel=True, bindings=True),
+		*groups(native_module, shared=True, assets=(VERSION,), context=True, parallel=True, bindings=True),
 		*groups(native_types, native_functions, shared=True, context=True, parallel=True, bindings=True),
-		*groups(native_candidates, native_visibility, shared=True, assets=(BINDINGS,), bindings=True),
+		*groups(native_candidates, native_visibility, shared=True, bindings=True),
 		*groups(
 			native_managed_visibility, native_managed_access, native_operand_access, native_selective,
 			legacy(native_mixed), native_mixed_headers, native=True
 		),
 		# Private provider and resolver roots allow these adjacent checks to overlap.
-		*groups(native_external_views, shared=True, assets=(BINDINGS,), context=True, parallel=True, bindings=True),
+		*groups(native_external_views, shared=True, context=True, parallel=True, bindings=True),
 		*groups(native_physical, native=True, context=True, parallel=True),
 		*groups(
-			native_resolve, shared=True, assets=(VERSION, BINDINGS), context=True, parallel=True,
+			native_resolve, shared=True, assets=(VERSION,), context=True, parallel=True,
 			bindings=True
 		),
 		*groups(native_inspect, native=True, bindings=True),
@@ -7884,8 +7895,7 @@ def registered():
 		*groups(legacy(native_type_substitution), native=True, bindings=True),
 		*groups(legacy(native_materialized_operands), native=True),
 		*groups(native_allocation, native=True, bindings=True),
-		*groups(binding_inventory),
-		*groups(native_header_inventory, native=True, bindings=True),
+		*groups(native_binding_metadata, native=True),
 		# Both source builds edit and rebuild only their private copies.
 		*groups(native_development_graph, native_development_recovery, context=True, isolated=True),
 		*groups(native_fixpoint, native=True, context=True, parallel=True),

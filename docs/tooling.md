@@ -16,7 +16,7 @@ The [Python bootstrap](bootstrap.md) has **one command**.
 On macOS and Linux with glibc, use `src/xllc.xlls`. Its [guarded includes](inputs.md#host-guards) select the host platform before loading common code.
 
 ```sh
-make build/version.txt build/bindings.xlls
+make build/version.txt
 python3 bootstrap/xllc.py build src/xllc.xlls -I bindings -o build/bootstrap-example.bc
 ```
 
@@ -327,7 +327,6 @@ Use one Makefile, the Python standard library, a matched LLVM toolchain and a na
 | `make` or `make build` | Build both numbered stages and the distributable `build/xllc` from the selected host root |
 | `make verify` | Compare existing stage-2 and final bitcode byte for byte. Missing or different files fail without rebuilding |
 | `make test` | Run shared fixtures through the final compiler by default. Use `TEST=buffer` for a subset or `COMPILER=bootstrap/xllc.py` to run shared builds through Python |
-| `make build/bindings.xlls` | Generate the host header table, compacted sources and active omission list |
 | `make install` | Stage only `$(DESTDIR)$(PREFIX)/bin/xllc`. |
 | `make package` | Create the [native archive and checksum](distribution.md) with the executable, manifest, README and both licenses |
 | `make bench` | Verify the shipping compiler and [measure repeated workloads](bench.md) |
@@ -370,14 +369,6 @@ With no registrations the command prints zero text bytes or `{"success":true,"di
 Each JSON row has `key`, `origin` (canonical path), `ecosystem` and `range` (half-open marker byte offsets). Text uses five tab-separated columns in that order, with separate start and end offsets. Readers of older listings should drop the provider heading and the fields `provider`, `bytes`, `registration` and `shadows_base`.
 
 Use `--source` with one key and omit `--json`. Apply diagnostic offsets to the exact stdout bytes before decoding. Repeat the same registration flags as the module command. The inventory form accepts `--stats` and excludes module queries and `--report`. Counters on stderr distinguish candidate paths, registrations and loads. Listing scans prefixes without loading providers. Retrieving one source loads that file alone.
-
-### Generated binding inventory
-
-All three generations include `build/bindings.xlls`. Run `make build/version.txt build/bindings.xlls` before using a separately built compiler to inspect the compiler root. The [generator](../tools/generate_bindings.py) reads the [maintained headers](../bindings) in declared key order. Begin each maintained header with one unconditional `&binding c <name.h>` after the license. The generator retains this line in the compacted source. It selects host guards before trimming comments, blank lines and horizontal margins. Quoted bytes and spacing between tokens are preserved.
-
-Review the selected source under `build/bindings/` and the active omissions by header in `build/bindings.skips`. Edit the maintained headers. Make regenerates missing or changed output, retires removed headers and preserves unchanged file timestamps. The generated table remains a build input and cannot supply unregistered keys.
-
-Run `make test TEST=binding_inventory` to check both host selections, quoting, addition, rename, edits, removal and unchanged timestamps. Run `make test TEST=native_header_inventory` to compare each compiled key and payload against the generated files in both stages.
 
 ### Compiler version
 
@@ -486,7 +477,7 @@ For a shared `main.xlls`, marker discovery scans fixture `.xlls` and `.ll` input
 
 ### Preparation and replay
 
-Declare each group's requirements alongside its check in `registered()`. A native driver command always needs the local final executable. Shared builds use `COMPILER`, including either local stage or an external executable. The Python bootstrap supports only `build`. Source-loading checks can request generated version and binding inputs independently. After filtering, the runner requests all required targets in one synchronous Make call, skipping it entirely when no targets are needed. It passes the selected toolchain and effective host flags without reusing the outer Make jobserver.
+Declare each group's requirements alongside its check in `registered()`. A native driver command always needs the local final executable. Shared builds use `COMPILER`, including either local stage or an external executable. The Python bootstrap supports only `build`. Source-loading checks can request the version asset separately. Use `bindings=True` to pass the selected binding tree to compiler commands. After filtering, the runner requests all required targets in one synchronous Make call, skipping it entirely when no targets are needed. It passes the selected toolchain and effective host flags without reusing the outer Make jobserver.
 
 Register a Python procedure with `bindings=True` to use the project directory for shared builds and native compiler operations. Legacy helpers can unpack `binding_args()` on individual compiler calls. The selection is local to the procedure and leaves tools, program arguments and custom providers alone. Replay retains the original directory spelling. Use `make test TEST=generic_reserve COMPILER=bootstrap/xllc.py BINDINGS_DIR=bindings` to exercise a bootstrap-only selection.
 

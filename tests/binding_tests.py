@@ -17,116 +17,24 @@ import tempfile
 import time
 
 from runner.operations import binding_args
-from runner_support import bootstrap, build, fingerprint, llvm, report, selected, source_build, unique
-
-
-def native_provider():
-	"""Compare one leaf through the production disk loader and a fixture-only byte provider."""
-	clang = shlex.split(os.environ.get("CLANG") or str(llvm / "clang"))
-	link = clang + shlex.split(os.environ.get("LDFLAGS", ""))
-	with tempfile.TemporaryDirectory(dir=build, prefix="provider ") as folder:
-		work = Path(folder).resolve()
-		native = work / "tests/native"
-		headers = work / "bindings"
-		native.mkdir(parents=True)
-		headers.mkdir(parents=True)
-		# Keep relative paths intact while mutating only the private payload.
-		(work / "src").symlink_to(Path("src").resolve())
-		for name in ("provider_disk", "provider_embedded", "provider_probe"):
-			# Both builds must use the same selection and rendering code.
-			shutil.copy(Path("tests/native") / (name + ".xlls"), native)
-		leaf = headers / "stdlib.xlls"
-		shutil.copy("bindings/stdlib.xlls", leaf)
-		directory = str(headers) + "/"
-		target = f"stdlib.h v1 {sys.platform}64".encode()
-
-		# Both probes now compile the real loader with its generated static inventory.
-		generated = [str((build / path).resolve()) for path in runpy.run_path("tools/bindings.py")["inventory"]().values()]
-
-		def compile_probe(kind):
-			"""Check compiler-build inputs before linking each optimized test binary."""
-			bc = work / (kind + ".bc")
-			app = work / kind
-			report = work / "build.json"
-			deps = work / "build.d"
-			subprocess.run([build / "xllc", "build", native / f"provider_{kind}.xlls", *binding_args(), "-o", bc,
-				"--report", report, "--depfile", deps], check=True, timeout=30)
-			items = json.loads(report.read_bytes(), object_pairs_hook=unique)["inputs"]
-			assets = [item["path"] for item in items if item.get("embedded")]
-			expected = [str(leaf)] if kind == "embedded" else []
-			payloads = [item["path"] for item in items if item["path"] == str(leaf)]
-			# Imported compiler sources also have a catalogue role. The runtime
-			# binding must remain an opaque asset, never a compiled catalogue.
-			catalogues = [item["path"] for item in items if item.get("catalogue")
-				and ("source" not in item or item.get("embedded") or not item["path"].endswith(".xlls"))]
-			if (assets != generated + expected or payloads != expected or catalogues
-					or (str(leaf).replace(" ", "\\ ") in deps.read_text()) != bool(expected)):
-				# The bundle is an opaque asset during compilation, parsed only at lookup.
-				sys.exit(f"native_provider: unexpected build inventory {assets} {payloads} {catalogues} {deps.read_text()}")
-			subprocess.run([*link, "-O2", bc, "-o", app], check=True, timeout=60)
-			return app
-
-		def lookup(app, path, key, *args, status=0):
-			"""Run from an unrelated directory so missing assets cannot resolve by accident."""
-			result = subprocess.run([app, path, key, *args], cwd=work, capture_output=True, timeout=20)
-			if result.returncode != status:
-				# Include parser diagnostics when a provider fails unexpectedly.
-				sys.exit(f"native_provider: unexpected lookup {result}")
-			return result
-
-		disk = compile_probe("disk")
-		bundle = compile_probe("embedded")
-		for key, decl in (("@malloc", b"declare ptr @malloc(i64)"), ("@free", b"declare void @free(ptr)")):
-			# Exercise the disk override too, keeping the disk loader live in both executables.
-			for app, path in ((disk, directory), (bundle, ""), (bundle, directory)):
-				# Only runtime disk loads should report a consumer file.
-				meta = target + (b" " + os.fsencode(leaf) if path else b"")
-				result = lookup(app, path, key)
-				if result.stdout != meta + b"\n" + decl or result.stderr:
-					# Compare the entire selected span, excluding every unrequested declaration.
-					sys.exit(f"native_provider: wrong selection {result}")
-		if os.environ.get("XLLC_PROVIDER_BENCH"):
-			# Keep machine-dependent timings informational and outside ordinary CI.
-			from statistics import median
-			from time import perf_counter_ns
-			for app, path in ((disk, directory), (bundle, "")):
-				# Warm up the binary and filesystem before measuring fresh contexts.
-				lookup(app, path, "@malloc", "batch")
-				samples = []
-				for _ in range(11):
-					# One process per thousand parses amortizes launch and output costs.
-					start = perf_counter_ns()
-					lookup(app, path, "@malloc", "batch")
-					samples.append((perf_counter_ns() - start) / 1000)
-				print(f"{app.name}: {app.stat().st_size} bytes, median {median(samples):.0f} ns/load")
-		leaf.unlink()
-		lookup(disk, directory, "@malloc", status=1)
-		if lookup(bundle, "", "@malloc").stdout != target + b"\ndeclare ptr @malloc(i64)":
-			# The embedded build must remain deployable without its original payload.
-			sys.exit("native_provider: lost bundled bytes")
-		leaf.write_bytes(b"; broken mapping\n&export @missing as @local\n")
-		broken = compile_probe("embedded")
-		for app, path, source in ((disk, directory, str(leaf)), (broken, "", "builtin/v1/stdlib.xlls")):
-			# Rebuilding the bundle must expose the same location and parser error as disk.
-			result = lookup(app, path, "@malloc", status=1)
-			if result.stdout or os.fsencode(source + ":2:9") not in result.stderr or b"unknown_export" not in result.stderr:
-				# Virtual source identities retain ordinary byte and line coordinates.
-				sys.exit(f"native_provider: wrong diagnostic {result}")
+from runner_support import bootstrap, build, fingerprint, llvm, project_headers, report, selected, unique
 
 
 def native_catalogue():
 	"""Verify isolated disk catalogues with both bootstrap and native collection."""
-	# The runtime fixture exercises the legacy filename-based loader independently.
-	headers = str(Path("bindings").resolve()) + "/"
+	# Map declared keys to the paths used by the standalone loader probe.
+	headers = project_headers()
 	clang = shlex.split(os.environ.get("CLANG") or str(llvm / "clang"))
 	link = clang + shlex.split(os.environ.get("LDFLAGS", ""))
 	with tempfile.TemporaryDirectory(dir=build, prefix="catalogue ") as folder:
 		work = Path(folder).resolve()
 		src = work / "sub"
 		src.mkdir()
-		# Resolve both header-first and path-first requests through canonical aliases.
-		(src / "allocator.ll").symlink_to(Path(headers) / "stdlib.xlls")
-		(src / "strings.ll").symlink_to(Path(headers) / "string.xlls")
+		for name in ("stdlib", "string", "stdio"):
+			# The probe resolves all aliases relative to the same requester.
+			(src / f"{name}.xlls").symlink_to(headers[f"{name}.h"])
+		(src / "allocator.ll").symlink_to(headers["stdlib.h"])
+		(src / "strings.ll").symlink_to(headers["string.h"])
 		root = work / "root.xlls"
 		root.write_text('&include "sub/request.xlls"\n')
 		(src / "request.xlls").write_text('declare void @request()\n&include "../shared.ll"\n')
@@ -149,7 +57,7 @@ def native_catalogue():
 			subprocess.run([*compiler, "build", "tests/native/catalogue.xlls", *binding_args(), "-o", bc], check=True, timeout=30)
 			subprocess.run([*link, bc, "-o", app], check=True, timeout=30)
 			catalogue.write_text(valid)
-			subprocess.run([app, root, headers], check=True, timeout=10)
+			subprocess.run([app, root], check=True, timeout=10)
 			for source, code, location, related in (
 				("&export @missing as @local", "unknown_export", "1:9", None),
 				("&export @x as @bad.name", "invalid_export", "1:1", None),
@@ -159,7 +67,7 @@ def native_catalogue():
 			):
 				# Use fresh processes so each failure sees a new immutable snapshot.
 				catalogue.write_text(source + "\n")
-				result = subprocess.run([app, root, headers], capture_output=True, text=True, timeout=10)
+				result = subprocess.run([app, root], capture_output=True, text=True, timeout=10)
 				primary = f"{catalogue}:{location}" if location else f"{work / 'shared.ll'}:1:14"
 				expected = [primary, f"error[{code}]"]
 				if related:
@@ -1345,8 +1253,8 @@ def native_catalogue_link():
 				source.write_text(original)
 
 
-def check_binding_metadata():
-	"""Check physical placement and omission in both loaders before inventory migration."""
+def native_binding_metadata():
+	"""Check physical placement and omission in both loaders."""
 	stage = runpy.run_path(bootstrap)
 	with tempfile.TemporaryDirectory(dir=build, prefix="metadata ") as folder:
 		leaf = Path(folder).resolve() / "leaf.xlls"
@@ -1358,7 +1266,7 @@ def check_binding_metadata():
 		leaf.write_bytes(prefix + marker + b' ; comment\r\n' + body)
 		identity = stage["binding_identity"](leaf.read_bytes(), leaf)
 		if identity != (b"c", b"sys/test-api_2.h", slice(len(prefix), len(prefix) + len(marker))):
-			# The generator needs the original key and byte range independent of the filename.
+			# Registration needs the original key and byte range independent of the filename.
 			sys.exit(f"binding metadata: wrong identity {identity}")
 		for header in (leaf.read_bytes(), body):
 			# Quoted imports remain ordinary direct sources with or without a marker.
@@ -1391,147 +1299,3 @@ def check_binding_metadata():
 			if not result.returncode or code not in result.stderr or b"leaf.xlls:" not in result.stderr:
 				# Reject unrelated scanner errors as evidence of metadata validation.
 				sys.exit(f"binding metadata: wrong diagnostic for {text!r}: {result}")
-
-
-def native_header_inventory():
-	"""Check source identities and every generated descriptor in both stages."""
-	check_binding_metadata()
-	headers = runpy.run_path("tools/bindings.py")["inventory"]()
-	expected = b"".join(key.encode() + b"\0" + (build / path).read_bytes() + b"\0" for key, path in headers.items())
-	for label, command in (("bootstrap", [sys.executable, bootstrap]), ("native", [build / "xllc"])):
-		# Exercise the generated globals and actual embedded lengths, including empty headers.
-		bc = build / f"header-inventory-{label}.bc"
-		subprocess.run([*command, "build", "tests/native/header_inventory.xlls", *binding_args(), "-o", bc], check=True, timeout=30)
-		if subprocess.check_output([llvm / "lli", bc], timeout=15) != expected:
-			# Truncation or a mismatched key must be visible even when the table assembled.
-			sys.exit(f"native_header_inventory: {label} inventory differs from generated sources")
-
-
-def binding_inventory():
-	"""Exercise the Make generator without a prior compiler or generated files."""
-	with tempfile.TemporaryDirectory(dir=build, prefix="headers ") as folder:
-		root = Path(folder)
-		args, env = source_build(root)
-		output = root / "build"
-		table = output / "bindings.xlls"
-		skips = output / "bindings.skips"
-		sources = root / "bindings"
-		tool = [sys.executable, "-B", "tools/generate_bindings.py"]
-
-		def generate(*options, status=0):
-			"""Check Make query results separately from actual generation."""
-			result = subprocess.run([*args, *options, "build/bindings.xlls"], cwd=root,
-				env=env, capture_output=True, timeout=15)
-			if result.returncode != status:
-				# Keep generator diagnostics visible on a failed clean build.
-				sys.exit(f"binding_inventory: {result}")
-
-		generate()
-		headers = runpy.run_path("tools/bindings.py")["inventory"](sources)
-		select = runpy.run_path(bootstrap)["selected_ranges"]
-		for host in ("linux", "darwin"):
-			# Select both platforms from the same maintained inputs.
-			subprocess.run([*tool, "--host", host], cwd=root, env=env, check=True)
-			rows = re.findall(r'&s"([^"]+)", %Str &embed "([^"]+)"', table.read_text())
-			if rows != [(key, path.relative_to(root).as_posix()) for key, path in headers.items()]:
-				# Include nested keys and their actual paths in the ordering check.
-				sys.exit(f"binding_inventory: unexpected entries {rows}")
-			for key, path in headers.items():
-				# Maintained headers use full-line comments and one declaration per line.
-				data = path.read_bytes()
-				active = b"".join(data[a:b] for a, b in select(data, path, host))
-				expected = b"".join(line.strip() + b"\n" for line in active.splitlines()
-					if line.strip() and not line.lstrip().startswith(b";"))
-				if (output / path.relative_to(root)).read_bytes() != expected:
-					# Compare the full payload, including final statement boundaries.
-					sys.exit(f"binding_inventory: wrong {host} source for {key}")
-			if ("F_GETPATH —" in skips.read_text()) != (host == "linux"):
-				# Darwin defines the constant while Linux documents its replacement.
-				sys.exit(f"binding_inventory: wrong skips for {host}")
-
-		# Restore the host and verify a clean Make query and stable timestamps.
-		generate()
-		generate("-q")
-		files = [table, skips, *(output / "bindings").rglob("*.xlls")]
-		before = [path.stat().st_mtime_ns for path in files]
-		subprocess.run(tool, cwd=root, env=env, check=True)
-		if before != [path.stat().st_mtime_ns for path in files]:
-			# Direct regeneration must also preserve every unchanged file.
-			sys.exit("binding_inventory: unchanged inputs touched outputs")
-
-		def rename(old, new):
-			"""Keep case-only filename and directory changes in sync with their keys."""
-			target = (sources / old).rename(sources / new)
-			for path in ([target] if target.is_file() else target.rglob("*.xlls")):
-				# Update the physical spelling using the requested directory case.
-				key = path.relative_to(sources).with_suffix(".h").as_posix()
-				path.write_text(re.sub(r"^&binding c <.*>$", f"&binding c <{key}>", path.read_text(), flags=re.M))
-
-		for old, new in (("stdio.xlls", "Stdio.xlls"), ("sys", "Sys")):
-			# Case-insensitive lookups can hide missing or incorrectly cased directory entries.
-			rename(old, new)
-			generate()
-			expected = {file.relative_to(root) for file in sources.rglob("*.xlls")}
-			actual = {file.relative_to(output) for file in (output / "bindings").rglob("*.xlls")}
-			if actual != expected:
-				# Check exact spellings immediately, before any second pass can repair the tree.
-				sys.exit(f"binding_inventory: case-only rename lost {actual ^ expected}")
-			for _ in range(2):
-				# Queries must stay clean after just one generation.
-				subprocess.run([*tool, "--check"], cwd=root, env=env, check=True)
-			rename(new, old)
-			generate()
-			generate("-q")
-
-		extra = sources / "sys/quoted.xlls"
-		marker = b"&binding c <sys/quoted.h>\n"
-		for directive, reason in (
-				(b"", b"missing &binding"),
-				(b"&binding c <other.h>", b"expected <sys/quoted.h>"),
-				(b"&binding c <stdio.h>", b"binding collision"),
-				(b"&binding c <STDIO.h>", b"binding collision")):
-			# Distinct paths exercise both kinds of collision even on case-insensitive hosts.
-			extra.write_bytes(directive + b"\ndeclare void @unused()\n")
-			rejected = subprocess.run(tool, cwd=root, env=env, capture_output=True, timeout=15)
-			if not rejected.returncode or reason not in rejected.stderr or b"sys/quoted.xlls" not in rejected.stderr:
-				# The diagnostic must identify the offending provider and reason.
-				sys.exit(f"binding_inventory: wrong rejection for {directive!r}: {rejected}")
-		payload = marker + b'declare  void @"a;  \\22{;}"()\n@"multi  \n  line" = constant [2 x i8] c";}"\n'
-		extra.write_bytes(b'\t; comment\r\n\n  ' + payload.replace(b'()\n', b'()  ; trailing\r\n\t') +
-			'; @skip EXAMPLE — example reason\n'.encode())
-		generate("-q", status=1)
-		generate()
-		asset = output / "bindings/sys/quoted.xlls"
-		if asset.read_bytes() != payload or "sys/quoted.h: EXAMPLE — example reason" not in skips.read_text():
-			# Embedded punctuation and multiline margins belong to the quoted token.
-			sys.exit(f"binding_inventory: damaged literal or omission {asset.read_bytes()}")
-		stamp = table.stat().st_mtime_ns
-		extra.write_bytes(marker + b"declare void @updated()")
-		generate()
-		if asset.read_bytes() != marker + b"declare void @updated()\n" or table.stat().st_mtime_ns != stamp:
-			# An edit to one payload does not change the globals.
-			sys.exit("binding_inventory: unstable table or stale payload")
-		moved = extra.rename(sources / "new.xlls")
-		moved.write_bytes(moved.read_bytes().replace(b"sys/quoted.h", b"new.h"))
-		generate()
-		if asset.exists() or '"new.h"' not in table.read_text() or '"sys/quoted.h"' in table.read_text():
-			# A rename must retire the old path and its table row together.
-			sys.exit("binding_inventory: stale renamed header")
-		moved.unlink()
-		generate()
-		if (output / "bindings/new.xlls").exists() or '"new.h"' in table.read_text():
-			# A deleted file cannot survive in the compiler's input graph.
-			sys.exit("binding_inventory: stale deleted header")
-		# Missing compacted output must be regenerated without touching the table.
-		asset = output / "bindings/stdlib.xlls"
-		asset.unlink()
-		generate()
-		generate("-q")
-		# Change only the isolated generator to check Make's tool invalidation.
-		script = root / "tools/generate_bindings.py"
-		script.write_text(script.read_text().replace("Only the immutable slice", "Updated immutable slice"))
-		generate("-q", status=1)
-		generate()
-		if "Updated immutable slice" not in table.read_text():
-			# Source membership and mtimes alone cannot detect a generator change.
-			sys.exit("binding_inventory: stale generator output")
