@@ -49,7 +49,7 @@ define internal U @capture(&ref U ~source, &ref U ~other) {
 }
 
 ; A named layout can be empty even when it contains a field.
-%Empty = &type { bytes: [0 x i64] }
+%Empty = &struct { bytes: [0 x i64] }
 
 ; Both private copies need distinct addresses with the declared alignment.
 &generic T

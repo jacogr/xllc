@@ -3,7 +3,7 @@
 
 ; template
 
-%Bad = &type { data: ptr, len: i32 }
+%Bad = &struct { data: ptr, len: i32 }
 %Other = &alias %Bad
 &const Byte = '*'
 &const Huge = 256

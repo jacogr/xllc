@@ -7,7 +7,7 @@
 
 ; Keep both concrete production headers available for a side-by-side comparison.
 &generic T
-%Array = &type { data: ptr(T), len: i64, cap: i64 }
+%Array = &struct { data: ptr(T), len: i64, cap: i64 }
 %Pilot.Bindings = &alias %Array(%Binding)
 %Pilot.Definitions = &alias %Array(%Definition)
 

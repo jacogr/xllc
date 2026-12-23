@@ -1,10 +1,10 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-%Span = &type { start: i32 }
+%Span = &struct { start: i32 }
 &generic T
-%View = &type { data: ptr(T) }
-%Buffer = &type { items: [2 x %Span] }
+%View = &struct { data: ptr(T) }
+%Buffer = &struct { items: [2 x %Span] }
 
 ; Instantiate the pointee before indexing and resume ordinary field addressing.
 define internal i32 @view.read(%View(%Span) %text, i32 ~i) {

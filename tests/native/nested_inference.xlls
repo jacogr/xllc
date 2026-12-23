@@ -2,7 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &generic A, B
-%Pair = &type { left: ptr(A), right: ptr(B) }
+%Pair = &struct { left: ptr(A), right: ptr(B) }
 
 ; A generic snapshot returns an independent copy of the input.
 &generic T

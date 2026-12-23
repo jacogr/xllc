@@ -81,8 +81,8 @@ Extend Python's existing terminated embed support with default and explicit slic
 
 ```llvm
 &generic T
-%Slice = &type { data: ptr(T), len: i64 }
-%Binding = &type { key: %Str, source: %Str }
+%Slice = &struct { data: ptr(T), len: i64 }
+%Binding = &struct { key: %Str, source: %Str }
 %Bindings = &alias %Slice(%Binding)
 ```
 

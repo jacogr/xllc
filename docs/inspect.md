@@ -67,7 +67,7 @@ Retain function linkage in the signature index independently of declaration or d
 The driver owns one `%Context` per invocation. Initialize it in its final storage and pass it by reference. Keep its address stable until destruction so workers can borrow individual fields. Use no mutable global state. Add fields as their implementations arrive, starting with the context at I5 and the module at I8.
 
 ```llvm
-%Context = &type {
+%Context = &struct {
 	options:     %Options,
 	arena:       %Arena,
 	inputs:      %Inputs,

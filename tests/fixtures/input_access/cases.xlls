@@ -4,14 +4,14 @@
 ; Each statement replaces the body marker below. Modules stand alone.
 ; Add a matching row to diagnostics.tsv for each named case.
 ; template
-%Box = &type { n: i32, p: ptr(i32), cells: [3 x i32] }
-%Wrapper = &type { node: %Node }
-%Node = &type { parent: ptr(%Wrapper), texts: [2 x %Alias] }
+%Box = &struct { n: i32, p: ptr(i32), cells: [3 x i32] }
+%Wrapper = &struct { node: %Node }
+%Node = &struct { parent: ptr(%Wrapper), texts: [2 x %Alias] }
 %Alias = &alias %Text
-%Text = &type { data: ptr(&const i8), len: i64 }
-%Legacy = &type { data: ptr(i8), len: i64 }
+%Text = &struct { data: ptr(&const i8), len: i64 }
+%Legacy = &struct { data: ptr(i8), len: i64 }
 &generic T
-%Array = &type { data: ptr(T) }
+%Array = &struct { data: ptr(T) }
 ; Forward the captured subtree through the erased value ABI.
 &generic T
 define T @identity(T ~value) {

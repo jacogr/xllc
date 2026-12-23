@@ -6,7 +6,7 @@ source_filename = "record_order"
 &include "peer.xlls"
 
 %Word = type i32
-%Node = &type { peer: ptr(%Peer), value: i32, tag: %Word }
+%Node = &struct { peer: ptr(%Peer), value: i32, tag: %Word }
 
 ; Exercise the peer's field access through the completed layout.
 define i32 @main() {

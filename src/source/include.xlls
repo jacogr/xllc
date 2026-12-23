@@ -17,7 +17,7 @@
 &import <string.h> { @strlen }
 
 ; Fragments borrow the original source bytes in depth-first expansion order.
-%Fragments = &type { data: ptr(%Span), len: i64, cap: i64 }
+%Fragments = &struct { data: ptr(%Span), len: i64, cap: i64 }
 
 ; Release the ordered spans separately from the source buffers.
 define internal void @fragments.destroy(&ref %Fragments ~parts) {
@@ -153,7 +153,7 @@ define internal i1 @include.relative(%Str ~path) {
 }
 
 ; Borrow only the stable owners shared across recursive visits.
-%Inclusion = &type { inputs: ptr(%Inputs), files: ptr(%Sources), items: ptr(%Diagnostics), parts: ptr(%Fragments), visited: ptr(%Index), catalogue: i1 }
+%Inclusion = &struct { inputs: ptr(%Inputs), files: ptr(%Sources), items: ptr(%Diagnostics), parts: ptr(%Fragments), visited: ptr(%Index), catalogue: i1 }
 
 ; Record the attempted path even when canonicalization failed before opening.
 define internal i1 @include.unreadable(ptr %items, %Span ~site, %Str %path) {

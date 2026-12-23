@@ -11,7 +11,7 @@ define internal %Str @inspect.edge_kind(i32 %kind) {
 
 ; An inspection row borrows the first use, the catalogue origin and the actual
 ; declaration selected for the module. All three can belong to distinct files.
-%Selection = &type {
+%Selection = &struct {
 	name: %Str, site: %Span, origin: %Span, physical: %Str, exposed: %Span,
 	target: %Span, renamed: i1, next: ptr(%Selection)
 }

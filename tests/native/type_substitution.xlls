@@ -6,7 +6,7 @@
 %Link = &alias ptr(A)
 &generic V
 %Links = &alias [2 x %Link(V)]
-%Data = &type { n: &type(%Word), list: &type(%Links(%Word)) }
+%Data = &struct { n: &type(%Word), list: &type(%Links(%Word)) }
 %Native = type { &type(%Word), &type(ptr(%Word)) }
 @answer = constant &type(%Word) 42
 @list = constant [2 x &type(%Word)] [ &type(%Word) 41, &type(%Word) 42 ]
@@ -18,7 +18,7 @@ define &type(%Word) @get(&type(%Word) %x) {
 }
 
 &generic E
-%Box = &type { p: &type(ptr(E)) }
+%Box = &struct { p: &type(ptr(E)) }
 
 ; A generic pointee needs no standalone LLVM spelling.
 &generic T

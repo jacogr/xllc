@@ -5,15 +5,15 @@
 
 &cfg(os = "darwin") {
 	; Darwin uses signed 32-bit microseconds followed by tail padding.
-	%Timeval = &type { tv_sec: i64, tv_usec: i32 }
+	%Timeval = &struct { tv_sec: i64, tv_usec: i32 }
 }
 &cfg(os = "linux") {
 	; Both glibc profiles use signed long for seconds and microseconds.
-	%Timeval = &type { tv_sec: i64, tv_usec: i64 }
+	%Timeval = &struct { tv_sec: i64, tv_usec: i64 }
 }
 
 ; The repeat interval precedes the remaining time until expiration.
-%Itimerval = &type { it_interval: %Timeval, it_value: %Timeval }
+%Itimerval = &struct { it_interval: %Timeval, it_value: %Timeval }
 
 ; Read wall time into writable storage. Pass null for the obsolete timezone.
 declare i32 @gettimeofday(ptr(%Timeval), ptr)

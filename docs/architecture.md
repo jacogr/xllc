@@ -65,7 +65,7 @@ Recognize module, function and structured block boundaries only in structural co
 ## Pass 1 — collect interfaces
 
 1. Walk the top level once. Record declaration kind, full span, header and optional body span in source order alongside the parsed interface. Identify the function parameter list before its body opener so aggregate return types work. Skip bodies by balanced scanning without parsing statements. Index global initializers needing substitution as well. Leave intervening raw text in the source buffer.
-2. Collect `&type` names and ordered fields as source type, ordinal and span. Retain named references symbolically, including self-references through `ptr(T)`. No layout recursion is necessary.
+2. Collect `&struct` names and ordered fields as source type, ordinal and span. Retain named references symbolically, including self-references through `ptr(T)`. No layout recursion is necessary.
 3. Collect definition and declaration signatures. Keep source return type, ordered parameter types, by-value versus reference mode, shorthand eligibility and source location. Preserve enough header context to refuse unsupported conventions. Parameter names and `~` copies have no effect on the calling ABI. Stage 2 retains names, modes, function linkage and spans for diagnostics and inspection. Linkage does not create per-file scopes.
 4. Resolve forward names after collection. Stage 2 diagnoses duplicate extended definitions and incompatible interfaces. Do not synthesize duplicate LLVM declarations to enable forward calls. Ordinary LLVM declaration validity remains LLVM's responsibility.
 

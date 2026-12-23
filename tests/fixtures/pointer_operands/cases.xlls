@@ -3,7 +3,7 @@
 
 ; template
 &generic T
-%Box = &type { p: ptr(T) }
+%Box = &struct { p: ptr(T) }
 &generic T
 declare void @fill(ptr(T), i64, T)
 &generic T

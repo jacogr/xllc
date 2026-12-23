@@ -2,7 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 ; template
-%Cell = &type { n: i32 }
+%Cell = &struct { n: i32 }
 declare void @inc(&ref i32)
 declare void @read(&const i32)
 declare void @cell.write(&ref %Cell)

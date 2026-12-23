@@ -1,12 +1,12 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-%Record = &type { word: i32, out: ptr(i32) }
+%Record = &struct { word: i32, out: ptr(i32) }
 &generic T
-%Box = &type { data: ptr(T) }
+%Box = &struct { data: ptr(T) }
 
 &generic A, B
-%Pair = &type { left: ptr(A), right: ptr(B) }
+%Pair = &struct { left: ptr(A), right: ptr(B) }
 
 ; Use one known pointer and obtain only B from the result.
 &generic A, B

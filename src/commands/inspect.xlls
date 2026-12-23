@@ -93,7 +93,7 @@ define private i1 @inspect.type(&ref %Buffer ~out, &ref %Sources ~files, &ref %D
 		&ret icmp eq i32 &(@fmt.write1(~out, &s"{}\0A", @span.bytes(~files, ~item/header))), &Fmt::Ok
 	}
 	; Show the original sigil and quoting even when the lookup key differs.
-	&try icmp eq i32 &(@fmt.write1(~out, &s"&type {}\0A", ~item/name)), &Fmt::Ok
+	&try icmp eq i32 &(@fmt.write1(~out, &s"&struct {}\0A", ~item/name)), &Fmt::Ok
 	; List any type variables before their uses.
 	&try @inspect.generics(~out, ~files, ~def/generics)
 	~i: i64 = 0

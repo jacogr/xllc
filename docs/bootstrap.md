@@ -34,7 +34,7 @@ Header imports also require explicit braces. For example, `&import <sys/wait.h> 
 
 An active `&export @physical as @logical` in a header maps selected `@logical` tokens in the importing file to `@physical`. This includes earlier uses, raw LLVM calls, global addresses and function pointers. The declaration keeps its physical spelling. Siblings have independent selections. See the [isolated two-host fixture](../tests/fixtures/bootstrap/headers/main.xlls).
 
-The translator consumes one leading `private` or `internal` on managed `&type`, `&alias`, `&const` and `&enum` declarations. Native LLVM linkage stays intact. Visibility enforcement, namespace lookup, declaration activation, ABI coalescing and traits remain outside this subset. Keep compiler sources within the [shared subset](modules.md#bootstrap-and-boundaries).
+The translator consumes one leading `private` or `internal` on managed `&struct`, `&alias`, `&const` and `&enum` declarations. Native LLVM linkage stays intact. Visibility enforcement, namespace lookup, declaration activation, ABI coalescing and traits remain outside this subset. Keep compiler sources within the [shared subset](modules.md#bootstrap-and-boundaries).
 
 ## G10 fallible results
 
@@ -87,7 +87,7 @@ Run `make test TEST=native_conditional_defer` to compare the observable output o
 | Area | Bootstrap source can rely on |
 |---|---|
 | Structure | One UTF-8 `.xlls` root with module-level includes and explicit file or header imports, balanced logical statements and predictable headers. Use managed multiline lists and trailing commas according to the spec |
-| Types and signatures | Named `&type` fields, annotated pointers, fixed arrays, SSA and mutable parameters, and `&ref` |
+| Types and signatures | Named `&struct` fields, annotated pointers, fixed arrays, SSA and mutable parameters, and `&ref` |
 | Storage | Explicit declarations, assignments, snapshots, `&addr(path)`, indexing, dereferencing and member access. Use `~obj/field` for storage and `%obj/field` for typed SSA values. Use checked pointer snapshots and explicit `ptr(T)` operands for pointer values. Give native instruction results an explicit annotation when needed. Use `[]` before selecting a pointee field |
 | Computation | Ordinary value-producing LLVM instructions, extended operands and nested materialization. No need for arithmetic opcode tables |
 | Control flow | Structured arms and loops, negation, break, continue, [`&try`](language.md#boolean-propagation) in `i1` functions, `&ret`, native `ret` and `unreachable`. Avoid hand-written branches, phi nodes, switches or exceptional control flow mixed with generated blocks |

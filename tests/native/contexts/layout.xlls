@@ -6,7 +6,7 @@
 	void @destroy(&ref Self)
 }
 &generic U
-%List = &type { p: ptr(U), n: i64 }
+%List = &struct { p: ptr(U), n: i64 }
 
 ; A layout-only registration has no nested behaviour fields.
 &generic U

@@ -2,7 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 ; Bit zero is reserved for untracked legacy scenarios. IDs never recycle within a run.
-%Ledger = &type {
+%Ledger = &struct {
 	active: i1, invalid: i1, issued: i64, live: i64, count: i64,
 	address: [64 x ptr], releases: [64 x i64]
 }

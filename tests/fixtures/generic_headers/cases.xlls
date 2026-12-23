@@ -3,7 +3,7 @@
 
 ; template
 &generic T
-%Box = &type { data: ptr(T) }
+%Box = &struct { data: ptr(T) }
   ; body
 
 ; case statement empty-arguments
@@ -20,11 +20,11 @@ declare void @bad(%Box(%Missing))
 
 ; case statement direct-member
 &generic U
-%Bad = &type { value: U }
+%Bad = &struct { value: U }
 
 ; case statement array-member
 &generic U
-%Bad = &type { value: [2 x U] }
+%Bad = &struct { value: [2 x U] }
 
 ; case statement untyped-index
 define i32 @bad(&ref %Box ~b) { &ret ~b/data[][0] }

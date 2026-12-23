@@ -6,7 +6,7 @@
 %Native = type { i32 }
 %Word = &alias i32
 &generic T
-%Box = &type { item: ptr(T) }
+%Box = &struct { item: ptr(T) }
 &generic T
 %Link = &alias ptr(T)
 

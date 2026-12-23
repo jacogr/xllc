@@ -5,7 +5,7 @@
 &include "array.xlls"
 
 ; Fixed rows share one arena allocation. Width counts bits, stride counts words.
-%BitRows = &type { data: ptr(i64), rows: i64, width: i64, stride: i64 }
+%BitRows = &struct { data: ptr(i64), rows: i64, width: i64, stride: i64 }
 
 ; Publish a zero-filled table only after both dimensions and allocation succeed.
 define internal i1 @bitrows.init(&ref %BitRows ~out, &ref %Arena ~arena, i64 %rows, i64 %width) {

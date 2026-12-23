@@ -11,8 +11,8 @@
 &import <string.h> { @strcmp, @memcpy }
 
 ; Arena-owned keys survive the next readdir call and the closing of the directory.
-%BindingKey = &type { key: %Str, next: ptr(%BindingKey) }
-%BindingKeys = &type { first: ptr(%BindingKey) }
+%BindingKey = &struct { key: %Str, next: ptr(%BindingKey) }
+%BindingKeys = &struct { first: ptr(%BindingKey) }
 
 ; Insert the complete key in byte order, independently of filesystem traversal order.
 define private i1 @bindings.insert(&ref %Arena ~arena, &ref %BindingKeys ~keys, %Str %prefix, %Str %stem) {

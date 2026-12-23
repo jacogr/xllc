@@ -11,7 +11,7 @@
 
 &cfg(os = "darwin") {
 	; The canonical name precedes the address in the Darwin list.
-	%Addrinfo = &type {
+	%Addrinfo = &struct {
 		ai_flags: i32, ai_family: i32, ai_socktype: i32, ai_protocol: i32, ai_addrlen: i32,
 		ai_canonname: ptr(&const i8), ai_addr: ptr(&const), ai_next: ptr(%Addrinfo)
 	}
@@ -36,7 +36,7 @@
 }
 &cfg(os = "linux") {
 	; Both glibc targets place the address before the canonical name.
-	%Addrinfo = &type {
+	%Addrinfo = &struct {
 		ai_flags: i32, ai_family: i32, ai_socktype: i32, ai_protocol: i32, ai_addrlen: i32,
 		ai_addr: ptr(&const), ai_canonname: ptr(&const i8), ai_next: ptr(%Addrinfo)
 	}

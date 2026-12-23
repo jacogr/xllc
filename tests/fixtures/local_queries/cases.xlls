@@ -3,7 +3,7 @@
 
 ; template
 
-%Name = &type { rows: [2 x [4 x i16]] }
+%Name = &struct { rows: [2 x [4 x i16]] }
 declare i32 @effect()
 &generic T
 define void @f(i32 %i, ptr([4 x i32]) %ptr, ptr %opaque, ptr(i8) ~view, &ref T ~item, &ref %Name ~n) {

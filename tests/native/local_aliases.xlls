@@ -5,7 +5,7 @@
 &generic A
 %Link = &alias ptr(A)
 &generic E
-%Box = &type { item: ptr(E) }
+%Box = &struct { item: ptr(E) }
 
 ; A generic alias argument forwards its incoming layout by binder identity.
 &generic U

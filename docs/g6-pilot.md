@@ -14,8 +14,8 @@ This historical report preserves the syntax and measurements from the pilot. See
 The [executable comparison](../tests/fixtures/pilot/collections.xlls) imports the actual [binding and definition records](../src/module/bindings.xlls), the [G4 wrapper](../tests/fixtures/pilot/typed.xlls) and the [raw allocator](../src/lib/array.xlls). Production uses these two headers and five-argument calls.
 
 ```llvm
-%Bindings = &type { data: ptr(%Binding), len: i64, cap: i64 }
-%Definitions = &type { data: ptr(%Definition), len: i64, cap: i64 }
+%Bindings = &struct { data: ptr(%Binding), len: i64, cap: i64 }
+%Definitions = &struct { data: ptr(%Definition), len: i64, cap: i64 }
 
 ; Each stride must agree with the corresponding pointer field.
 &try @array.reserve(&~bindings.data, &~bindings.cap, ~bindings.len, 1, &sizeof(%Binding))
@@ -36,7 +36,7 @@ The alternative uses descriptive aliases with a pilot prefix so both versions co
 
 ```llvm
 &generic T
-%Array = &type { data: ptr(T), len: i64, cap: i64 }
+%Array = &struct { data: ptr(T), len: i64, cap: i64 }
 %Pilot.Bindings = &alias %Array(%Binding)
 %Pilot.Definitions = &alias %Array(%Definition)
 

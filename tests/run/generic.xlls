@@ -1,7 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-%Item = &type { first: i8, data: ptr(i8), last: i8 }
+%Item = &struct { first: i8, data: ptr(i8), last: i8 }
 
 ; Give the same implementation two distinct layouts through a forward call.
 define i32 @main() {

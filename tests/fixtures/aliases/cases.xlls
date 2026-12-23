@@ -41,4 +41,4 @@
 &generic T
 %A = &alias T
 &generic U
-%B = &type { value: %A(U) }
+%B = &struct { value: %A(U) }

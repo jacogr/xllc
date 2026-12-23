@@ -70,7 +70,7 @@ def outputs(host):
 &include "../src/lib/slice.xlls"
 &include "../src/lib/str.xlls"
 
-%HeaderBinding = &type {{ key: %Str, source: %Str }}
+%HeaderBinding = &struct {{ key: %Str, source: %Str }}
 %HeaderBindings = &alias %Slice(%HeaderBinding)
 
 ; Only the immutable slice is shared outside this generated file.

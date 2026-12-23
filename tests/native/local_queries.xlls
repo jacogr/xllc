@@ -6,9 +6,9 @@
 &const Text = &z"no backing"
 %Row = &alias [&Columns x i16]
 %Matrix = &alias [3 x %Row]
-%lower = &type { rows: %Matrix }
+%lower = &struct { rows: %Matrix }
 &generic T
-%Box = &type { data: ptr(T) }
+%Box = &struct { data: ptr(T) }
 
 ; Use distinct namespaces for %lower and decode quoted and dotted SSA keys.
 define i64 @names(i32 %lower, i16 %Upper.Name, i8 %"quoted value") {

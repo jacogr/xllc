@@ -9,7 +9,7 @@ declare T @f(ptr(ptr(U)))
 ; case module interface
 %T = type opaque
 &generic T, Value_2
-%Pair = &type { data: [2 x ptr(Value_2)] }
+%Pair = &struct { data: [2 x ptr(Value_2)] }
 &generic T, U
 declare T @copy(ptr(U), &ref T, %T)
 &generic V, W
@@ -42,7 +42,7 @@ declare void @b(ptr(T))
 
 ; case module dynamic-member
 &generic T
-%Box = &type { data: [2 x T] }
+%Box = &struct { data: [2 x T] }
 
 ; case module reference-mode
 &generic T

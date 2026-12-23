@@ -258,7 +258,7 @@ def inspect_symbol_operations(env, root):
 		sys.exit(f"unexpected associated text: {text}")
 
 	header = """&generic T
-%Box = &type { value: ptr(T) }
+%Box = &struct { value: ptr(T) }
 &generic T
 %View = &alias %Box(T)
 %Int = &alias %Box(i32)
@@ -283,7 +283,7 @@ def inspect_symbol_operations(env, root):
 				# A registration must cover the entire queried receiver or fallback.
 				sys.exit(f"wrong generic destruction precedence for {name}: {symbol}")
 
-	(root.parent / "type.xlls").write_text("%Box = &type { n: i32 }\n")
+	(root.parent / "type.xlls").write_text("%Box = &struct { n: i32 }\n")
 	include = '&include "type.xlls"\n'
 	(root.parent / "raw.xlls").write_text(include + "declare i32 @box.read(ptr)\n")
 	(root.parent / "typed.xlls").write_text(include + "declare i32 @box.read(ptr(%Box))\n")

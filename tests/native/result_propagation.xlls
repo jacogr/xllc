@@ -1,7 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-%Cell = &type { value: i32 }
+%Cell = &struct { value: i32 }
 
 ; Count each evaluation even on failure. The harness also simulates partial output.
 define internal !i32 @produce(&ref i32 ~calls, i1 %ok) {

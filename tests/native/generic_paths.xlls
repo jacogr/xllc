@@ -1,7 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-%Box = &type { base: ptr(i32) }
+%Box = &struct { base: ptr(i32) }
 
 ; Replace the very pointer being indexed so a late base load selects the wrong item.
 define i32 @redirect(&ref ptr(i32) ~base, ptr(i32) %other, &ref i32 ~calls) {

@@ -7,13 +7,13 @@
 ; Pass the address field directly to inet_pton or inet_ntop.
 &cfg(os = "darwin") {
 	; Set the leading length to the record size before supplying an address.
-	%SockaddrIn = &type { sin_len: i8, sin_family: i8, sin_port: i16, sin_addr: i32, sin_zero: [8 x i8] }
-	%SockaddrIn6 = &type { sin6_len: i8, sin6_family: i8, sin6_port: i16, sin6_flowinfo: i32, sin6_addr: [4 x i32], sin6_scope_id: i32 }
+	%SockaddrIn = &struct { sin_len: i8, sin_family: i8, sin_port: i16, sin_addr: i32, sin_zero: [8 x i8] }
+	%SockaddrIn6 = &struct { sin6_len: i8, sin6_family: i8, sin6_port: i16, sin6_flowinfo: i32, sin6_addr: [4 x i32], sin6_scope_id: i32 }
 }
 &cfg(os = "linux") {
 	; Both glibc profiles use a two-byte family at the start of the record.
-	%SockaddrIn = &type { sin_family: i16, sin_port: i16, sin_addr: i32, sin_zero: [8 x i8] }
-	%SockaddrIn6 = &type { sin6_family: i16, sin6_port: i16, sin6_flowinfo: i32, sin6_addr: [4 x i32], sin6_scope_id: i32 }
+	%SockaddrIn = &struct { sin_family: i16, sin_port: i16, sin_addr: i32, sin_zero: [8 x i8] }
+	%SockaddrIn6 = &struct { sin6_family: i16, sin6_port: i16, sin6_flowinfo: i32, sin6_addr: [4 x i32], sin6_scope_id: i32 }
 }
 
 ; Protocol numbers for stream and datagram sockets.

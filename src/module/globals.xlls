@@ -7,10 +7,10 @@
 ; The declaration retains its spelling and source spans even for unknown forms.
 &enum GlobalKind { Unknown, Variable, Constant, Alias, IFunc }
 &enum GlobalStatus { Unknown, Declaration, Definition }
-%Global = &type { decl: i64, kind: i32, status: i32, linkage: %Str }
+%Global = &struct { decl: i64, kind: i32, status: i32, linkage: %Str }
 
 ; Keep only transient assignment-prefix state during the balanced item walk.
-%Global.Prefix = &type { assignment: i1, active: i1, group: i1, kind: i32, linkage: %Str, marker: i64 }
+%Global.Prefix = &struct { assignment: i1, active: i1, group: i1, kind: i32, linkage: %Str, marker: i64 }
 
 ; Classify only complete top-level storage keywords.
 define private i32 @global.kind(%Str %word) {

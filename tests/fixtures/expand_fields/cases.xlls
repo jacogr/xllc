@@ -2,7 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 ; template
-%N = &type { value: i32, next: ptr(%N), deep: ptr(ptr(i32)) }
+%N = &struct { value: i32, next: ptr(%N), deep: ptr(ptr(i32)) }
 define i32 @bad(&ref %N ~obj, ptr(ptr(i8)) %other) {
   ; body
 }

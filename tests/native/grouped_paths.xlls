@@ -1,9 +1,9 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-%Cell = &type { n: i32 }
+%Cell = &struct { n: i32 }
 &generic T
-%Array = &type { data: ptr(T) }
+%Array = &struct { data: ptr(T) }
 
 ; Every evaluated index contributes one to the final result.
 define i64 @index(&ref i32 ~calls) {

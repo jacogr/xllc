@@ -10,9 +10,9 @@
 
 ; Tokens borrow original spellings through absolute, half-open byte spans.
 &enum Token { Eof, Word, QuotedName, String, ByteString, Character, Comment, Newline, Open, Close, Punctuation }
-%Token = &type { kind: i32, span: %Span, split: i64 }
-%Scanner.Delimiter = &type { span: %Span, expected: i8 }
-%Scanner = &type {
+%Token = &struct { kind: i32, span: %Span, split: i64 }
+%Scanner.Delimiter = &struct { span: %Span, expected: i8 }
+%Scanner = &struct {
 	data: ptr(i8), file: i32, pos: i64, end: i64,
 	diagnostics: ptr(%Diagnostics),
 	stack: ptr(%Scanner.Delimiter), depth: i64, cap: i64

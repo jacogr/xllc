@@ -65,7 +65,7 @@ def scanner():
 	driver = runpy.run_path("bootstrap/xllc.py")
 	prefix = "; π }\r\n".encode()
 	fields = b"{ a: i32, b: [2 x i8], }"
-	typedef = b"%Pair = ; {\n &type " + fields
+	typedef = b"%Pair = ; {\n &struct " + fields
 	gap = b'\n%Raw = type { i32 }\nmodule asm "a;{\nb}"\n'
 	global_var = b'@msg = constant [2 x i8] c"}{"'
 	prototype = b"declare void @put(\n i8, ptr,\n)"
@@ -85,7 +85,7 @@ def scanner():
 	source = prefix + typedef + gap + global_var + b"\n" + prototype + b"\n" + header + body + b" ; tail"
 	items = driver["index_module"](source)
 	expected = [
-		(b"&type", typedef, fields),
+		(b"&struct", typedef, fields),
 		(b"type", b"%Raw = type { i32 }", None),
 		(b"global", global_var, None),
 		(b"declare", prototype, None),
@@ -400,7 +400,7 @@ def generic_receivers():
 		sys.exit("generic_receivers: changed native call")
 	expand = runpy.run_path("bootstrap/xllc.py")["expand"]
 	header = b"""
-%Cell = &type { value: i32 }
+%Cell = &struct { value: i32 }
 declare void @cell.write(&ref %Cell)
 declare void @cell.consume(%Cell)
 declare void @cell.pointer(ptr(%Cell))
@@ -528,7 +528,7 @@ def generic_collections():
 		sys.exit("generic_collections: unexpected erased ABI")
 	expand = runpy.run_path("bootstrap/xllc.py")["expand"]
 	# A bare receiver cannot supply an element type through a dependent field.
-	header = b"&generic T\n%Box = &type { value: "
+	header = b"&generic T\n%Box = &struct { value: "
 	erased = header + b"""ptr(T) }
 
 ; An erased data pointer has no element stride for indexing.
@@ -625,10 +625,20 @@ def bootstrap_imports():
 	"""Build a cyclic selective graph using only the Python bootstrap and LLVM."""
 	driver = runpy.run_path(bootstrap)
 	# Type-only sources need modifier handling even without a symbolic literal.
-	types = b"private %Word = &alias i32\ninternal %Pair = &type { value: %Word }\n"
+	types = b"private %Word = &alias i32\ninternal %Pair = &struct { value: %Word }\n"
 	if driver["expand"](types).strip() != b"%Pair = type { i32 }":
 		# The layout pass must see the alias and record after stripping modifiers.
 		sys.exit("bootstrap_imports: type-only visibility")
+	# Reject the retired spelling even after stripping a visibility modifier.
+	try:
+		driver["expand"](b"internal %Pair = &type { value: i32 }\n")
+	except ValueError as error:
+		# Point the author to the replacement directive.
+		if "use &struct" not in str(error):
+			raise
+	else:
+		# A legacy declaration must never reach LLVM as raw text.
+		sys.exit("bootstrap_imports: accepted obsolete record syntax")
 	with tempfile.TemporaryDirectory(dir=build) as directory:
 		base = Path(directory).resolve()
 		sub = base / "sub"
@@ -646,7 +656,7 @@ def bootstrap_imports():
 		api.write_bytes(
 			b'&import "../root.xlls" {}\n&import "../shared.xlls" {}\n'
 			b'internal &enum Code { Base = 41, Answer }\n'
-			b'private %Box = &type { value: %Word, extra: [&Count x i8] }\n'
+			b'private %Box = &struct { value: %Word, extra: [&Count x i8] }\n'
 			b'define internal i32 @box.read(&ref %Box ~box) {\n  &ret ~box/value\n}\n')
 		leaf.write_bytes(
 			b'internal %Word = &alias i32\nprivate &const Count = 2\n'
@@ -768,7 +778,7 @@ def bootstrap_record_order():
 	if driver["expand"](native) != native:
 		# A native-only module must keep its late opaque declaration verbatim.
 		sys.exit("bootstrap_record_order: reordered native types")
-	mixed = driver["expand"](native + b"%Box = &type { value: i32 }\n")
+	mixed = driver["expand"](native + b"%Box = &struct { value: i32 }\n")
 	if not mixed.startswith(preamble + b'%"late.type" = type opaque\n%Box = type { i32 }\n@g ='):
 		# A global can be the first layout user even without a function body.
 		sys.exit(f"bootstrap_record_order: lost preamble or global order: {mixed!r}")
@@ -1683,7 +1693,7 @@ def bootstrap_opaque_types(driver, work):
 	else:
 		# The earlier provider must never hide this duplicate.
 		sys.exit("bootstrap opaque: accepted duplicate in later provider")
-	for other in (b"%FILE = type { i8 }\n", b"%FILE = &type { n: i8 }\n"):
+	for other in (b"%FILE = type { i8 }\n", b"%FILE = &struct { n: i8 }\n"):
 		right.write_bytes(other)
 		ir = python["expand"](python["read_module"](root))
 		result = subprocess.run([llvm / "llvm-as", "-o", os.devnull], input=ir, capture_output=True, timeout=15)
@@ -1735,7 +1745,7 @@ def opaque_layouts(driver, work):
 	for typ in ("%FILE", "%Alias", "[3 x %Alias]", "{ i32, %FILE }"):
 		line = f"~v: {typ} = zeroinitializer"
 		invalid(header + signature + line + "\n &ret\n}\n", line)
-	invalid(header + "%Box = &type { file: %Alias }\n", "%Alias")
+	invalid(header + "%Box = &struct { file: %Alias }\n", "%Alias")
 	invalid(header + "@n = constant i64 &sizeof(%FILE)\n", "&sizeof(%FILE)")
 	for imports, name in (('as b', 'b::%FILE'), ('{ %FILE }', '%FILE')):
 		invalid(f'&import "a.xlls" {{ @make }}\n&import "b.xlls" {imports}\n'
@@ -1743,8 +1753,8 @@ def opaque_layouts(driver, work):
 	mixed = '&include "a.xlls"\n&import "b.xlls" { %FILE }\n'
 	invalid(mixed + "%Alias = &alias %FILE\ndefine void @bad(ptr(%Alias) %p) {\n ~v = %p[]\n &ret\n}\n",
 		"[]", work / "b.xlls")
-	invalid(mixed + "%Box = &type { file: %FILE }\n", "%FILE", work / "b.xlls")
-	invalid(mixed + '&import "a.xlls" as a\n%Box = &type { file: a::%FILE }\n', "a::%FILE", work / "a.xlls")
+	invalid(mixed + "%Box = &struct { file: %FILE }\n", "%FILE", work / "b.xlls")
+	invalid(mixed + '&import "a.xlls" as a\n%Box = &struct { file: a::%FILE }\n', "a::%FILE", work / "a.xlls")
 	address = "define void @address(&ref %Alias ~v) {\n %addr = &addr(~v)\n @take(%addr)\n &ret\n}\n"
 	root.write_text(header + address + signature +
 		" ~slot: ptr(%FILE) = null\n ~slot = %p\n @take(~slot)\n @raw(%p)\n @take(%raw)\n"
@@ -1883,7 +1893,7 @@ def native_opaque_types():
 			sys.exit(f"native_opaque_types: wrong requester {error}")
 		right.write_text(taker.replace("%FILE", "%DIR"))
 		reject(both + body, "argument_type_mismatch")
-		for concrete in ("type { i8 }", "&type { n: i8 }"):
+		for concrete in ("type { i8 }", "&struct { n: i8 }"):
 			right.write_text(taker.replace("type opaque", concrete))
 			reject(both, "duplicate_type_definition", right)
 		right.write_text(taker + layout)
@@ -2277,7 +2287,7 @@ def native_module():
 	)
 	root.write_text(
 		"@forward = constant i32 &Code::Answer\n"
-		"%Pair = &type { bytes: [&Code::Answer x i8] }\n"
+		"%Pair = &struct { bytes: [&Code::Answer x i8] }\n"
 		'&include "child.xlls"\n'
 		"&const Code.Alias = 99\n"
 		"&enum Wide { Base = 99999999999999999999, Next }\n"
@@ -2325,7 +2335,7 @@ def native_functions():
 		"declare fastcc void @fast(i32)\n"
 		"declare void @attr(i8 signext %x)\n"
 		"declare void @nested_attr(ptr noundef byval(%Pair) align 8 %x)\n"
-		"%Pair = &type { left: i32, right: i32 }\n"
+		"%Pair = &struct { left: i32, right: i32 }\n"
 		# Force declaration growth after publishing inline parameter addresses.
 		+ "".join(f"declare {{ ptr(i32), i8 }} @later{i}()\n" for i in range(64))
 	)
@@ -2357,25 +2367,25 @@ def native_types():
 	path = build / "types.xlls"
 	(build / "array.xlls").write_text("[0 x ptr(%Later)]")
 	path.write_text(
-		"%Node = &type { raw: ptr, links: [2x ptr(ptr(%Node))],\n"
+		"%Node = &struct { raw: ptr, links: [2x ptr(ptr(%Node))],\n"
 		"  packed: <{ i32, [4 x ptr(i8)] }>, vector: <2 x ptr(i8)>,\n"
 		"  pending: [&Size.Count x %Later], comment: [3 x ; item\n ptr(i8)],\n"
 		"  native: i32, pair: { i8, <vscale x 4 x ptr(i8)> }, }\n"
-		"%Raw = type { i32 }\n%Later = &type {}\n&const Size.Count = 4\n"
+		"%Raw = type { i32 }\n%Later = &struct {}\n&const Size.Count = 4\n"
 		# Only top-level colons separate names from types in managed fields.
-		'%Punctuation = &type { quoted: %"a:b", nested: opaque(a:b), next: i8 }\n'
+		'%Punctuation = &struct { quoted: %"a:b", nested: opaque(a:b), next: i8 }\n'
 	)
 	run_example("native_types", 0, "tests/native", stderr=b"")
 	for fields, errors in (
-		("a: i32,\n  a: i64", (b":2:3: error[duplicate_field]: duplicate field name", b":1:16: note: first field declared here")),
-		("a: i32 a: i64", (b":1:24: error[missing_field_separator]: unexpected ':'", b"insert a comma between fields")),
-		("a: ptr(i8) b: [i8]", (b":1:28: error[missing_field_separator]: unexpected ':'", b"insert a comma between fields")),
-		("a: ptr addrspace(1) b: i64", (b":1:37: error[missing_field_separator]: unexpected ':'", b"insert a comma between fields")),
+		("a: i32,\n  a: i64", (b":2:3: error[duplicate_field]: duplicate field name", b":1:18: note: first field declared here")),
+		("a: i32 a: i64", (b":1:26: error[missing_field_separator]: unexpected ':'", b"insert a comma between fields")),
+		("a: ptr(i8) b: [i8]", (b":1:30: error[missing_field_separator]: unexpected ':'", b"insert a comma between fields")),
+		("a: ptr addrspace(1) b: i64", (b":1:39: error[missing_field_separator]: unexpected ':'", b"insert a comma between fields")),
 		("a: [i8]", (b"array requires a count",)),
 		("a: ptr([i8])", (b"array requires a count",)),
 	):
 		# Each failure must come from the production collector with its own source span.
-		(build / "types-invalid.xlls").write_text(f"%Bad = &type {{ {fields} }}\n")
+		(build / "types-invalid.xlls").write_text(f"%Bad = &struct {{ {fields} }}\n")
 		result = subprocess.run([llvm / "lli", build / "native_types.bc", "invalid"], capture_output=True, timeout=10)
 		if result.returncode != 1 or result.stdout or not all(error in result.stderr for error in errors):
 			# A crash or unrelated parser error cannot stand in for the expected diagnostic.
@@ -2424,7 +2434,7 @@ def native_mixed_headers():
 			# A sibling's declaration alone cannot authorize an override.
 			if inspect_json(root, 1)["diagnostics"][0]["code"] != "unknown_export":
 				sys.exit("native_mixed_headers: sibling export accepted")
-		left.write_text("%T = &type { n: i32 }\n&enum Len { Two = 2 }\n")
+		left.write_text("%T = &struct { n: i32 }\n&enum Len { Two = 2 }\n")
 		for name, header, lowered, sites in (
 			("@g", "@g = external global [&Count x i8]", "@g = external global [2 x i8]", []),
 			("@g", "@g = external global [ty::&Len::Two x ty::%T]", "@g = external global [2 x %T]",
@@ -2556,7 +2566,7 @@ def native_external_views():
 	(base / "words.ll").write_text("declare ptr(ptr(i32)) @convert(ptr(ptr(i32)), i32)\n")
 	(base / "root.xlls").write_text("""&import "bytes.ll" as bytes
 &import "words.ll" as words
-%R = &type { n: i32 }
+%R = &struct { n: i32 }
 &builtin destroy
 declare void @drop(&ref %R)
 declare ptr @opaque(ptr, i32)
@@ -2674,7 +2684,7 @@ def native_resolve():
 		# LLVM preserves incomplete escapes in names, including a final backslash.
 		'%"a\\q" = type { i32 }\n%"b\\5C1z" = type { i32 }\n%"c\\5C" = type { i32 }\n'
 		'declare void @slashes(%"a\\5Cq", %"a\\\\q", %"b\\1z", %"c\\")\n'
-		"%Node = &type { next: ptr(%Link), bytes: [&Size::Count x ptr(%Raw)] }\n"
+		"%Node = &struct { next: ptr(%Link), bytes: [&Size::Count x ptr(%Raw)] }\n"
 		"declare { [&Size::Count x ptr(%Node)], ptr } @forward([&Size::Count x ptr(%Link)],\n"
 		"  &ref [&Length x i8], &ref [&Length x i8])\n"
 		# Compare the same nested children under packed, inline and counted wrappers.
@@ -2692,10 +2702,10 @@ def native_resolve():
 		+ "".join(f"declare [2 x [&Length x i8]] @later{i}()\n" for i in range(64))
 	)
 	(build / "resolve-child.xlls").write_text(
-		'%Pair = type { i32 }\n%"Qu\\6Fted" = &type {}\n'
-		'%0 = &type {}\n%"0" = &type {}\n'
-		"%Link = &type { back: ptr(%Node) }\n%Raw = type opaque\n"
-		"%A = &type { n: i8 }\n%B = &type { n: i8 }\n"
+		'%Pair = type { i32 }\n%"Qu\\6Fted" = &struct {}\n'
+		'%0 = &struct {}\n%"0" = &struct {}\n'
+		"%Link = &struct { back: ptr(%Node) }\n%Raw = type opaque\n"
+		"%A = &struct { n: i8 }\n%B = &struct { n: i8 }\n"
 		"&enum Size { Base = 3, Count }\n&const Length = 5\n"
 		"define {[4x ptr(%Node)],ptr} @forward([4 x ptr(%Link)] ~copy,\n"
 		"  &ref [5 x i8] ~array, &ref [5 x i8] ~other) { invalid &Missing }\n"
@@ -2709,7 +2719,7 @@ def native_resolve():
 	for source, diagnostic in (
 		("&const Bad = '\\q'", b":1:14: error[invalid_constant_value]: invalid constant value"),
 		("declare ptr(%Missing) @f()", b":1:13: error[unknown_named_type]: unknown named type"),
-		("%A = &type { a: [&Absent x i8] }", b":1:18: error[unknown_symbolic_count]: unknown symbolic count"),
+		("%A = &struct { a: [&Absent x i8] }", b":1:20: error[unknown_symbolic_count]: unknown symbolic count"),
 		("&const Bad = -1\ndeclare void @f([&Bad x i8])", b":2:18: error[invalid_symbolic_count]: invalid symbolic count"),
 	):
 		# Check use-site locations even inside erased return annotations.
@@ -2725,11 +2735,11 @@ def native_resolve():
 		("declare ptr(i8) @f()", "declare ptr(i32) @f()", "conflicting_function_signatures", "conflicting function signatures", 17, 18),
 		("declare ptr(i8) @f()", "define ptr(i32) @f() { &ret null }", "conflicting_function_signatures", "conflicting function signatures", 17, 17),
 		("declare void @f(&ref i8)", "declare void @f(ptr(i8))", "conflicting_function_signatures", "conflicting function signatures", 14, 14),
-		('%Pair = &type { a: i32 }', '%"Pair" = &type { b: i8 }', "duplicate_type_definition", "duplicate type definition", 1, 1),
-		('%"P\\61ir" = &type {}', '%Pair = &type {}', "duplicate_type_definition", "duplicate type definition", 1, 1),
+		('%Pair = &struct { a: i32 }', '%"Pair" = &struct { b: i8 }', "duplicate_type_definition", "duplicate type definition", 1, 1),
+		('%"P\\61ir" = &struct {}', '%Pair = &struct {}', "duplicate_type_definition", "duplicate type definition", 1, 1),
 		('declare ptr(i32) @f()', 'declare ptr(i8) @"f"()', "conflicting_function_signatures", "conflicting function signatures", 18, 17),
 		('declare ptr(i32) @"\\66"()', 'declare ptr(i8) @f()', "conflicting_function_signatures", "conflicting function signatures", 18, 17),
-		("%A = &type {}", "%A = &type {}", "duplicate_type_definition", "duplicate type definition", 1, 1),
+		("%A = &struct {}", "%A = &struct {}", "duplicate_type_definition", "duplicate type definition", 1, 1),
 		("&enum Size { Count }", "&const Size.Count = 2", "duplicate_symbolic_key", "duplicate symbolic key", 14, 8),
 		("&const Size.Count = 2", "&enum Size { Count }", "duplicate_symbolic_key", "duplicate symbolic key", 8, 14),
 		# Intervening aliases must not replace the first body or cross-kind diagnostic site.
@@ -2864,10 +2874,10 @@ def native_inspect_type_refs():
 	with tempfile.TemporaryDirectory(dir=build) as directory:
 		base = Path(directory).resolve()
 		root, leaf = base / "root.xlls", base / "leaf.xlls"
-		leaf.write_bytes(b"%Node = &type { next: ptr(%Node), value: i32 }\n"
-			b"%Alias = &alias %Node\n&generic T\n%Box = &type { value: ptr(T) }\n"
-			b"%Holder = &type { p: ptr(ptr(%Node)), q: %Box(%Node), alias: %Alias }\n")
-		root.write_bytes(b'&include "leaf.xlls"\n%Unused = &type { value: i32 }\n'
+		leaf.write_bytes(b"%Node = &struct { next: ptr(%Node), value: i32 }\n"
+			b"%Alias = &alias %Node\n&generic T\n%Box = &struct { value: ptr(T) }\n"
+			b"%Holder = &struct { p: ptr(ptr(%Node)), q: %Box(%Node), alias: %Alias }\n")
+		root.write_bytes(b'&include "leaf.xlls"\n%Unused = &struct { value: i32 }\n'
 			b'&generic T\ndefine internal void @take(ptr(T) %p) { &ret }\n'
 			b'define ptr(%Node) @sample(ptr(%Node) %arg, ptr(%Alias) %other, i32 %Node) {\n'
 			b'  ~x: ptr(%Node) = %arg\n  ~y: ptr(%Alias) = %other\n  @take<%Node>(%arg)\n  @take(%arg)\n'
@@ -2889,13 +2899,13 @@ def native_inspect_type_refs():
 
 		check("%Node", [(root, "@sample", line, col, b"%Node") for line, col in
 			((5, 12), (5, 31), (6, 11), (8, 9))] + [
-			(leaf, "%Node", 1, 27, b"%Node"), (leaf, "%Alias", 2, 17, b"%Node"),
-			(leaf, "%Holder", 5, 30, b"%Node"), (leaf, "%Holder", 5, 47, b"%Node")])
+			(leaf, "%Node", 1, 29, b"%Node"), (leaf, "%Alias", 2, 17, b"%Node"),
+			(leaf, "%Holder", 5, 32, b"%Node"), (leaf, "%Holder", 5, 49, b"%Node")])
 		check("%Alias", [(root, "@sample", 5, 48, b"%Alias"), (root, "@sample", 7, 11, b"%Alias"),
-			(leaf, "%Holder", 5, 62, b"%Alias")])
-		check("%Box", [(leaf, "%Holder", 5, 42, b"%Box")])
+			(leaf, "%Holder", 5, 64, b"%Alias")])
+		check("%Box", [(leaf, "%Holder", 5, 44, b"%Box")])
 		check("%Unused", [])
-		leaf.write_bytes(b"%Node = &type { value: i32 }\n")
+		leaf.write_bytes(b"%Node = &struct { value: i32 }\n")
 		root.write_bytes(b'&import "leaf.xlls" as ns\n&import "leaf.xlls" { %Node }\n'
 			b'@zero = global ns::%Node zeroinitializer\n'
 			b'define void @visit(ptr(%Node) %arg, ptr(ns::%Node) %next) { &ret }\n')
@@ -2989,7 +2999,7 @@ def native_inspect_refs():
 			'define void @visit() {\n  @visit()\n  &ret\n}\n'
 			'define void @one() {\n  @visit()\n  @visit()\n  &defer @visit()\n  &ret\n}\n'
 			'define void @two() {\n  call void @visit()\n  ret void\n}\n'
-			'declare void @idle()\n@early = global ptr @cell.read\n%Cell = &type { value: i32 }\n'
+			'declare void @idle()\n@early = global ptr @cell.read\n%Cell = &struct { value: i32 }\n'
 			'define i32 @cell.read(%Cell %v) {\n  &ret 1\n}\n'
 			'define i32 @read(%Cell %v) {\n  &ret %v.read()\n}\n').encode()
 		root.write_bytes(source)
@@ -3074,7 +3084,7 @@ def inspect_usage_guidance(driver, env, base):
 		doc = report(result, 0)
 		return doc, [group for group in doc["suggestions"] if group["source"] == 0]
 
-	leaf.write_text("%Cell = &type { n: i32 }\ndeclare i32 @cell.read(ptr(%Cell))\n"
+	leaf.write_text("%Cell = &struct { n: i32 }\ndeclare i32 @cell.read(ptr(%Cell))\n"
 		"declare void @public()\ndefine internal void @local() { &ret }\ndefine private void @secret() { &ret }\n")
 	api.write_text('&include "values.xlls"\ndeclare void @physical()\n&export @physical as @go\n')
 	source = ('&include "../provider.xlls"\n@p = global ptr @public\n@q = global ptr @local\n'
@@ -3165,7 +3175,7 @@ def native_inspect_usage():
 			'@text = constant [8 x i8] c"@sibling" ; @hidden\n').encode())
 		mid.write_text('&include "leaf.xlls"\ndeclare void @direct()\n@link = global ptr @sibling\n'
 			'@also = global ptr @hidden\ndefine i32 @via(%Cell %v) {\n  &ret %v.read()\n}\n')
-		leaf.write_text('&enum Code { First, Next }\n%Cell = &type { value: i32 }\n%cell.read = type opaque\n'
+		leaf.write_text('&enum Code { First, Next }\n%Cell = &struct { value: i32 }\n%cell.read = type opaque\n'
 			'declare void @remote()\ndefine i32 @cell.read(%Cell %cell) {\n  %v = extractvalue %Cell %cell, 0\n  ret i32 %v\n}\n')
 		peer.write_text('declare void @sibling()\ndeclare void @touch()\n@hidden = private global i8 0\n')
 		api.write_text('declare void @open()\n')
@@ -3243,7 +3253,7 @@ def native_inspect_usage():
 			sys.exit("native_inspect_usage: unexpected local usage")
 
 		# Same-name declarations can precede their requester's own or included prototype.
-		(base / "cell.xlls").write_text("%Cell = &type { value: i32 }\n")
+		(base / "cell.xlls").write_text("%Cell = &struct { value: i32 }\n")
 		peer.write_text('&include "cell.xlls"\ndeclare void @f()\ndeclare void @dup()\ndeclare void @chosen()\n'
 			'declare i32 @cell.read(%Cell)\ndeclare i32 @cell.peek(%Cell)\ndeclare void @only()\n')
 		leaf.write_text('&include "cell.xlls"\ndeclare void @chosen()\ndeclare i32 @cell.peek(%Cell)\n')
@@ -3303,7 +3313,7 @@ def native_inspect():
 	for source, name, entry in (
 		("lib/platform.xlls", "@system.errno", "define internal @system.errno -> i32"),
 		(headers / "string.xlls", "@strcmp", "declare external @strcmp -> i32"),
-		("lib/buffer.xlls", "%Buffer", "&type %Buffer"),
+		("lib/buffer.xlls", "%Buffer", "&struct %Buffer"),
 		("lib/buffer.xlls", "@buffer.append", "define internal @buffer.append -> i1"),
 		("module/type.xlls", "Type", "Type.Pointer = 2"),
 		("commands/usage.xlls", "Status.Usage", "&const Status.Usage = 2"),
@@ -3322,14 +3332,14 @@ def native_inspect():
 	root.write_text(
 		"&const Width = 4\n"
 		'&include "inspect-child.xlls"\n'
-		'@data = global i8 0 ; %Ignored &type {}\n'
+		'@data = global i8 0 ; %Ignored &struct {}\n'
 		"define ptr(%Pair) @main(i8 %a, i32 ~n, &ref [2 x i8] ~data, %Pair %p) {\n"
 		"  invalid &Missing\n}\n"
 	)
 	child.write_text(
 		"&enum Code { Base = 8, Next }\n"
 		"%Raw = type opaque\n"
-		"%Pair = &type { left: ptr(%Raw), right: [&Width x i8] }\n"
+		"%Pair = &struct { left: ptr(%Raw), right: [&Width x i8] }\n"
 		"declare i32 @external(ptr, ...)\n"
 		"define internal void @helper() { ret void }\n"
 		"define private void @local() { ret void }\n"
@@ -3359,9 +3369,9 @@ def native_inspect():
 		f"  {child}:1:14  Code.Base = 8\n"
 		f"  {child}:1:24  Code.Next = 9\n"
 		f"{child}:2:1  %Raw = type opaque\n"
-		f"{child}:3:1  &type %Pair\n"
-		f"  {child}:3:17  field left: ptr(%Raw)\n"
-		f"  {child}:3:34  field right: [&Width x i8]\n"
+		f"{child}:3:1  &struct %Pair\n"
+		f"  {child}:3:19  field left: ptr(%Raw)\n"
+		f"  {child}:3:36  field right: [&Width x i8]\n"
 		f"{child}:4:13  declare external @external -> i32\n"
 		f"  {child}:4:23  param ordinary ptr\n"
 		"  ...\n"
@@ -3393,7 +3403,7 @@ def native_inspect():
 		f"  {root}:4:61  param ordinary %Pair %p\n"
 	)
 	edges = f"{root}:2:1  edge include source 0 provider 1 range [17, 46)  {child}\n"
-	edges += f"{child}:32:1  edge include source 1 provider 0 range [915, 938)  {root}\n"
+	edges += f"{child}:32:1  edge include source 1 provider 0 range [917, 940)  {root}\n"
 	result = inspect(root)
 	if result.returncode or result.stderr or result.stdout != (edges + expected).encode():
 		# Exact rows check locations, interleaved includes and skipped body expressions.
@@ -3425,8 +3435,9 @@ def native_inspect():
 		("declare void @f()\n@f = private\n  constant i8 1", b":3:1: error[conflicting_global_and_function]"),
 		("declare @bad()", b":2:1: error[missing_return_type]: missing function name or return type"),
 		("declare external @bad()", b":2:18: error[missing_return_type]: missing return type"),
-		("%Bad &type { x: i32 }", b":2:6: error[missing_equals]: expected '=' before &type"),
-		("%Bad &type", b":2:6: error[missing_equals]: expected '=' before &type"),
+		("private %Bad = &type { x: i32 }", b":2:16: error[removed_record_type]: use &struct"),
+		("%Bad &struct { x: i32 }", b":2:6: error[missing_equals]: expected '=' before &struct"),
+		("%Bad &struct", b":2:6: error[missing_equals]: expected '=' before &struct"),
 		("define void @bad(&ref i8 %x) {}", b":2:26: error[invalid_reference_binding]: expected mutable reference binding"),
 		("declare ptr(%Absent) @bad()", b":2:13: error[unknown_named_type]: unknown named type"),
 	):
@@ -3459,7 +3470,7 @@ def inspect_generics(path):
 		sys.exit(f"missing binder location: {text}")
 	# Duplicate binders, escaped variables and conflicting signatures cite the later occurrence.
 	positions = {
-		"duplicate": (1, 13), "escaped": (3, 21), "dynamic-member": (2, 27), "reference-mode": (4, 14),
+		"duplicate": (1, 13), "escaped": (3, 21), "dynamic-member": (2, 29), "reference-mode": (4, 14),
 		"binder-order": (4, 11), "pointer-depth": (4, 11), "binder-count": (4, 11),
 	}
 	expected = case_diagnostics(folder.name, folder, inputs)
@@ -3538,7 +3549,7 @@ def native_callable_types():
 			# Do not lose a binder while erasing its enclosing pointer.
 			sys.exit(f"native_callable_types: incorrect dependent callback diagnostic: {error}")
 	# Select the attempted value use of %Fn after its alias and pointer declaration.
-	positions = {"stored": (3, 24), "parameter": (3, 19)}
+	positions = {"stored": (3, 26), "parameter": (3, 19)}
 	inputs, expected = rejection_cases("native_callable_types", Path("tests/fixtures/callable_types"))
 	for name, use in inputs.items():
 		# Aliasing a function cannot create a size, stride or value representation.
@@ -3559,7 +3570,7 @@ def native_inspect_json():
 		sys.exit("native_inspect_json: unexpected edge for empty root")
 	root.write_text('&const Width = 3\n&include "empty.xlls"\n&include "café.xlls"\n'
 		'&include "empty.xlls"\n@tail = external global i8\n')
-	child.write_bytes(('; 雪\r\n%Node = &type { next: ptr(%Node) }\r\n'
+	child.write_bytes(('; 雪\r\n%Node = &struct { next: ptr(%Node) }\r\n'
 		'declare ptr(%Node) @walk(&ref [2 x ptr([&Width x %Node])] ~nodes, ptr, ...)\n'
 		'%Packed = type\n  <{ i32, i8 }>\n'
 		'@"quoted\\22" = private constant %Str &s"hidden initializer"\n'
@@ -3574,7 +3585,7 @@ def native_inspect_json():
 	width, node, walk, packed, quoted, future, tail = items
 	data = child.read_bytes()
 	field, = node["fields"]
-	if (width["value"] != "3" or selected(data, node) != "%Node = &type { next: ptr(%Node) }" or
+	if (width["value"] != "3" or selected(data, node) != "%Node = &struct { next: ptr(%Node) }" or
 			selected(data, node, "name_range") != "%Node" or selected(data, field) != "next: ptr(%Node)" or
 			selected(data, field, "name_range") != "next" or field["type"]["element"]["name"] != "%Node" or
 			selected(data, packed, "rhs_range") != packed["rhs"] or packed["rhs"] != "<{ i32, i8 }>" or "fields" in packed):
@@ -3606,7 +3617,7 @@ def native_inspect_json():
 			error["related"]["location"] != {"path": str(child), "line": 1, "column": 14, "range": [13, 15]}):
 		# Each site must remain navigable without the inspection source table.
 		sys.exit(f"unexpected conflict: {error}")
-	root.write_text("%Bad = &type { a: i8, b: i8, b: i32 }\n")
+	root.write_text("%Bad = &struct { a: i8, b: i8, b: i32 }\n")
 	error, = inspect_json(root, 1)["diagnostics"]
 	if error["code"] != "duplicate_field" or error["data"] != {"field": "b", "first_ordinal": 1} or type(error["data"]["first_ordinal"]) is not int:
 		# An ordinal is a JSON integer even when its value is one.
@@ -3738,7 +3749,7 @@ def native_expand_module():
 	# Revisit the parent and a metadata-only leaf without duplicating either one.
 	leaf.write_bytes(b'&include "root.xlls"\r\n!0 = !{i32 &Code::Next, i8 &Char.Semi, i1 &On, !"&Unknown"}\r\n; leaf')
 	child.write_bytes(
-		b'%Node = &type { next: ptr(%Node), links: [&Width x ptr(i8)], ; &Unknown\r\n}\r\n'
+		b'%Node = &struct { next: ptr(%Node), links: [&Width x ptr(i8)], ; &Unknown\r\n}\r\n'
 		b'&include "leaf.xlls"\r\n'
 		b'declare fastcc ptr(%Node) @external(ptr(i8) align &Align %xllc.arg.1, &ref [2 x i8] ~data, ; keep\r\n)\r\n'
 		b'declare void @other(%Node %node, i8 ~b, &ref i32, ...)\r\n'
@@ -3841,7 +3852,7 @@ def native_record_order():
 	with tempfile.TemporaryDirectory(dir=build) as temp:
 		entry = Path(temp) / "root.xlls"
 		peer = Path(temp) / "peer.xlls"
-		entry.write_text('%Box = &type { embedded: %Native, value: i32 }\n'
+		entry.write_text('%Box = &struct { embedded: %Native, value: i32 }\n'
 			'&include "peer.xlls"\n%Native = type { i32 }\n')
 		peer.write_text('&include "root.xlls"\n'
 			'; Select a field after the embedded native record.\n'
@@ -3862,9 +3873,9 @@ def native_record_order():
 		entry = Path(temp) / "global.xlls"
 		record = Path(temp) / "layout.xlls"
 		entry.write_text('@field = global ptr getelementptr (%Row, ptr null, i32 0, i32 0)\n&include "layout.xlls"\n')
-		record.write_text("%Row = &type { value: i32 }\n")
+		record.write_text("%Row = &struct { value: i32 }\n")
 		subprocess.run([driver, "check", entry], check=True, timeout=15)
-		record.write_text("%Row = &type { value: i0 }\n")
+		record.write_text("%Row = &struct { value: i0 }\n")
 		result = subprocess.run([driver, "check", entry, "--json"], capture_output=True, timeout=15)
 		error, = report(result, 1)["diagnostics"]
 		# LLVM reports the invalid width in the reordered output.
@@ -3916,7 +3927,7 @@ def native_expand_bindings():
 	"""Verify entry setup, source annotations and sparse collision checks."""
 	source = build / "local-bindings.xlls"
 	output = build / "bindings.bc"
-	layout = b"%Pair = &type { left: i32, right: ptr(i8) }\n"
+	layout = b"%Pair = &struct { left: i32, right: ptr(i8) }\n"
 
 	def expand(data):
 		"""Exercise the same standalone expansion path for success and diagnostics."""
@@ -4178,7 +4189,7 @@ def check_address_paths(driver):
 		else:
 			sys.exit(f"bootstrap accepted retired syntax {data!r}")
 	for path in (b"%p", b"%box/n"):
-		data = b"%Box = &type { n: i32 }\ndefine ptr @bad(ptr %p, %Box %box) {\n &ret &addr(" + path + b")\n}\n"
+		data = b"%Box = &struct { n: i32 }\ndefine ptr @bad(ptr %p, %Box %box) {\n &ret &addr(" + path + b")\n}\n"
 		source.write_bytes(data)
 		result = subprocess.run([driver, "expand", source], capture_output=True, timeout=15)
 		if result.returncode != 1 or result.stdout or b"invalid_ssa_address" not in result.stderr:
@@ -4249,7 +4260,7 @@ def check_grouped_paths(driver):
 		(b"%x = (%Cell @f())/n", b"unsupported_extension"),
 		(b"%x = (i32 %s)/n", b"storage_type_mismatch")):
 		# Every invalid root must fail before producing any IR.
-		source.write_bytes(b"%Cell = &type { n: i32 }\ndefine ptr @bad(%Cell %s, &const %Cell ~ro) { " + body + b" }\n")
+		source.write_bytes(b"%Cell = &struct { n: i32 }\ndefine ptr @bad(%Cell %s, &const %Cell ~ro) { " + body + b" }\n")
 		result = subprocess.run([driver, "expand", source], capture_output=True, timeout=15)
 		if result.returncode != 1 or result.stdout or b"error[" + code + b"]" not in result.stderr:
 			# Check the actual diagnostic rather than a later LLVM failure.
@@ -4331,7 +4342,7 @@ def check_removed_syntax(driver):
 	"""Both front ends reject retired spellings before invoking LLVM."""
 	expand = runpy.run_path(bootstrap)["expand"]
 	source = build / "removed-syntax.xlls"
-	prefix = b"%S = &type { x: i32 }\n&enum E { X }\n"
+	prefix = b"%S = &struct { x: i32 }\n&enum E { X }\n"
 	for body, code, hint, reason in (
 		(b"define i32 @f(&unpack %S %s) { &ret 0 }", b"removed_unpack", b"%name/field", "removed &unpack parameter"),
 		(b"define i32 @f(%S %s) {\n &unpack %s\n &ret %s.x\n}", b"removed_unpack", b"%name/field", "removed &unpack statement"),
@@ -4339,7 +4350,7 @@ def check_removed_syntax(driver):
 		(b"define void @f(%S ~s) {\n ~s.x = 2\n &ret\n}", b"invalid_field_name", b"use /", "use /"),
 		(b"define i32 @f(ptr(%S) %p) { &ret %p[].x }", b"invalid_field_name", b"use /", "use /"),
 		(b"@x = global i32 &E.X", b"invalid_enum_reference", b"&Owner::Member", "&E::X"),
-		(b"%A = &type { a: [&E.X x i8] }", b"invalid_enum_reference", b"&Owner::Member", "&E::X"),
+		(b"%A = &struct { a: [&E.X x i8] }", b"invalid_enum_reference", b"&Owner::Member", "&E::X"),
 	):
 		# Isolate each use so an earlier failure cannot mask acceptance.
 		data = prefix + body + b"\n"
@@ -4381,7 +4392,7 @@ def native_expand_fields():
 	source = build / "fields-missing.xlls"
 	names = ["z", "a", "m", "b", "c", "d", "e", "f", "g"]
 	layout = ", ".join(name + ": i32" for name in names)
-	text = "%Node = &type { " + layout + " }\ndefine i32 @bad(&ref %Node ~node) {\n ret i32 ~node/nope\n}\n"
+	text = "%Node = &struct { " + layout + " }\ndefine i32 @bad(&ref %Node ~node) {\n ret i32 ~node/nope\n}\n"
 	source.write_text(text)
 	result = subprocess.run([driver, "expand", source], capture_output=True, timeout=10)
 	if result.returncode != 1 or result.stdout or ", ".join(names).encode() not in result.stderr:
@@ -5149,7 +5160,7 @@ def native_contexts():
 			+ "; Forward the original writable address.\ndefine void @apply(&ref V ~v) {\n ~v.touch()\n &ret\n}\n")
 		destroy = ("&builtin destroy\ndeclare void @release(&ref %Box)\n"
 			+ "&generic V: %Destroy\ndeclare void @apply(&ref V)\n")
-		nested = (destroy + "&generic W\n%Outer = &type { p: ptr(W) }\n"
+		nested = (destroy + "&generic W\n%Outer = &struct { p: ptr(W) }\n"
 			+ "&generic W: %Destroy\n&builtin destroy\ndeclare void @outer.drop(&ref %Outer(W))\n")
 		# Resolve explicit, derived and recursively captured implementations through the same access check.
 		for declarations, owner in ((touch, "%Box(E)"), (destroy, "%Box(E)"), (nested, "%Outer(%Box(E))")):
@@ -5170,10 +5181,10 @@ def native_witness_access():
 		root, cell, box, client, warm, other = (base / (name + ".xlls") for name in
 			("main", "cell", "box", "client", "warm", "other"))
 		(base / "contracts.xlls").write_text("""%Key = &trait { i64 @hash(&const Self) }
-%Cell = &type { n: i64 }
+%Cell = &struct { n: i64 }
 %Alias = &alias %Cell
 &generic T
-%Box = &type { value: ptr(T) }
+%Box = &struct { value: ptr(T) }
 &generic T: %Key
 declare void @use(&const T)
 """)
@@ -5314,7 +5325,7 @@ def native_traits():
 		report = work / "report.json"
 		key = "%Key = &trait { i64 @hash(&const Self) }\n"
 		role = "%Destroy = &trait { &builtin destroy\n void @destroy(&ref Self) }\n"
-		head = "%Box = &type { n: i64 }\n%Alias = &alias %Box\n"
+		head = "%Box = &struct { n: i64 }\n%Alias = &alias %Box\n"
 		method = "declare i64 @box.hash(&const %Box)\n"
 		impl = "&impl %Key for %Box\n"
 		use = "&generic T: %Key\ndeclare void @use(&const T)\n"
@@ -5342,7 +5353,7 @@ def native_traits():
 		reject(key + key.replace("%Key", "%Other") + "&generic T: %Key + %Other\ndefine i64 @f(&const T ~t) {\n &ret ~t.hash()\n}\n", "ambiguous_trait_method", True)
 		reject(key + "&generic T: %Key + %Key\ndeclare void @f(&const T)\n", "duplicate_constraint", True)
 		reject(use, "unknown_trait")
-		reject(key + "&generic T: %Key\n%Holder = &type { value: ptr(T) }\n", "invalid_constraint")
+		reject(key + "&generic T: %Key\n%Holder = &struct { value: ptr(T) }\n", "invalid_constraint")
 		reject(key + "&impl %Key for void\n", "invalid_implementation")
 		reject(key + "&impl %Key for %Box {} extra\n", "invalid_implementation")
 		reject(key + use + "&generic U\ndefine void @f(&const U ~v) {\n @use(&addr(~v))\n &ret\n}\n", "missing_implementation", True)
@@ -5398,10 +5409,10 @@ def native_builtin_destroy():
 		subprocess.run([llvm / "lli", output], check=True, timeout=15)
 		source = work / "probe.xlls"
 		report = work / "report.json"
-		head = "%Box = &type { n: i32 }\n%Alias = &alias %Box\n"
+		head = "%Box = &struct { n: i32 }\n%Alias = &alias %Box\n"
 		role = "&builtin destroy\n"
 		drop = "declare void @drop(&ref %Box)\n"
-		pair = "&generic A, B\n%Pair = &type { a: ptr(A), b: ptr(B) }\n"
+		pair = "&generic A, B\n%Pair = &struct { a: ptr(A), b: ptr(B) }\n"
 
 		def reject(body, code="invalid_destroy_signature"):
 			"""Require a located rejection before any partial output escapes."""
@@ -5431,7 +5442,7 @@ def native_builtin_destroy():
 		reject("&builtin other\n" + drop, "unknown_builtin")
 		reject("&builtin destroy extra\n" + drop, "invalid_builtin")
 		reject(role, "misplaced_builtin")
-		reject(role + "%Other = &type { n: i32 }\n", "misplaced_builtin")
+		reject(role + "%Other = &struct { n: i32 }\n", "misplaced_builtin")
 		reject(role + role + drop, "duplicate_builtin")
 		reject(role + drop + role + "declare void @other(&ref %Alias)\n", "duplicate_builtin")
 		reject(pair + "&generic T\n" + role + "declare void @first(&ref %Pair(T, i32))\n"
@@ -5654,7 +5665,7 @@ def native_result_bindings():
 	# Module types and local aliases may share the condition's spelling.
 	header = ("declare ?i32 @opt()\ndeclare !i32 @fall()\ndeclare !void @check()\n"
 		"declare i32 @regular()\ndeclare ?i32 @outer(i32)\n")
-	named = "%v = &type { n: i32 }\ndeclare void @sink(%v)\ndeclare fastcc %v @val()\n"
+	named = "%v = &struct { n: i32 }\ndeclare void @sink(%v)\ndeclare fastcc %v @val()\n"
 	for types, body in (
 		(named, "&if %v = @opt() {}\n%p = alloca { i32, %v }"),
 		(named, "&if %v = @opt() {}\n%p = call fastcc %v @val()"),
@@ -5897,7 +5908,7 @@ def native_conditional_defer(job):
 			# Keep selector, operand and ownership errors independently actionable.
 			sys.exit(f"native_conditional_defer: {case} expected {code} at {site!r} for\n{body}got {error}")
 
-	header = ("%H = &type { n: i32 }\n&builtin destroy\ndeclare void @drop(&ref %H)\n"
+	header = ("%H = &struct { n: i32 }\n&builtin destroy\ndeclare void @drop(&ref %H)\n"
 		"declare void @read(i32)\ndeclare !i32 @f()\n")
 	# A failure-only action still holds the owner even when this function always succeeds.
 	source.write_text(header + "; Exercise an invalid registration or move.\ndefine !void @test() {\n"
@@ -5928,7 +5939,7 @@ def native_owner_contracts():
 				# Inference must preserve the requester and the complete annotation.
 				sys.exit(f"native_owner_contracts: {source}: {error}")
 
-		handle = "%H = &type { n: i32 }\n"
+		handle = "%H = &struct { n: i32 }\n"
 		for signature, spelling in (
 			("declare &own %H @make()", "&own %H"),
 			("declare &own !%H @acquire()", "&own !%H"),
@@ -5945,7 +5956,7 @@ def native_owner_contracts():
 		reject(role + bare, "missing_constraint", "&own V")
 		api.write_text(role + bare.replace("generic V", "generic V: %Destroy"))
 		inspect_json(root)
-		pair = role + "&generic T, U\n%Pair = &type { p: ptr(T), q: ptr(U) }\n"
+		pair = role + "&generic T, U\n%Pair = &struct { p: ptr(T), q: ptr(U) }\n"
 		result = "&own %Pair(%Pair(V,i8),i32)"
 		for registration in (
 			"&generic T: %Destroy, U\n&impl %Destroy for %Pair(T,U) { destroy = @drop }\n"
@@ -6021,7 +6032,7 @@ def native_owned_bindings(job):
 
 	source = build / "owner-cases.xlls"
 	base = ("%Destroy = &trait { &builtin destroy\n void @destroy(&ref Self) }\n"
-		"&generic T\n%Box = &type { p: ptr(T) }\n&generic V: %Destroy\ndeclare void @use(&ref V)\n")
+		"&generic T\n%Box = &struct { p: ptr(T) }\n&generic V: %Destroy\ndeclare void @use(&ref V)\n")
 	# Two bound operations can share a slot number while using distinct contexts.
 	bound = (base + "%Touch = &trait { void @touch(&ref Self) }\n&generic T: %Destroy + %Touch\n"
 		"define void @test(T ~arg) {\n &own ~x = ~arg\n ~x.touch()\n &ret\n}\n")
@@ -6040,7 +6051,7 @@ def native_owned_bindings(job):
 	bare = "declare void @drop(&ref %Box)\n"
 	subset = ("&generic T: %Destroy\n&impl %Destroy for %Box(T) { destroy = @drop }\n"
 		"&generic U\ndeclare void @drop(&ref %Box(U))\n")
-	leaf = "%Leaf = &type { n: i32 }\n&builtin destroy\ndeclare void @leaf(&ref %Leaf)\n"
+	leaf = "%Leaf = &struct { n: i32 }\n&builtin destroy\ndeclare void @leaf(&ref %Leaf)\n"
 	for declarations, invalid, valid, code in (
 		("&builtin destroy\n" + bare, "ptr(&const i8)", "i32", "invalid_reference_argument"),
 		("&impl %Destroy for %Box { destroy = @drop }\n" + bare, "ptr(&const i8)", "i32", "invalid_reference_argument"),
@@ -6726,7 +6737,7 @@ def native_expand_literals():
 	for bits, stride in ((32, 12), (64, 24)):
 		# Set the intended pointer width before any optimization takes place.
 		root.write_bytes(f'target datalayout = "e-p:{bits}:{bits}"\n'.encode() +
-			b'%Node = &type { tag: i8, next: ptr(%Node), flag: i8 }\n'
+			b'%Node = &struct { tag: i8, next: ptr(%Node), flag: i8 }\n'
 			b'&const Count = 2\n@nodes = constant i64 &sizeof([&Count x %Node])\n'
 			b'@node_align = constant i64 &alignof(%Node)\n'
 			b'@packed = constant i64 &sizeof(<{i8,ptr(i8)}>)\n'
@@ -6769,8 +6780,8 @@ def native_expand_literals():
 		sys.exit(f"native_expand_literals: wrong address-space layout: {folded!r}")
 
 	root.write_bytes(
-		b'%Loop = &type { item: %Loop }\n'
-		b'%Scalable = &type { items: <vscale x 2 x i32> }\n'
+		b'%Loop = &struct { item: %Loop }\n'
+		b'%Scalable = &struct { items: <vscale x 2 x i32> }\n'
 		b'@recursive = constant i64 &sizeof(%Loop)\n'
 		b'@varying = constant i64 &sizeof(%Scalable)\n'
 		b'@pointer = constant i64 &sizeof(ptr(%Scalable))\n')
@@ -6876,7 +6887,7 @@ def native_check():
 			sys.exit(f"native_check: expected both function errors: {doc}")
 		check(2, b"invalid_input_count", inputs=())
 		check(2, b"unknown_option", inputs=("--unknown",))
-		source.write_bytes(b"%Node = &type { x: i32, y: i32 }\ndefine i32 @f(&ref %Node ~node) {\n ret i32 ~node/nope\n}\n")
+		source.write_bytes(b"%Node = &struct { x: i32, y: i32 }\ndefine i32 @f(&ref %Node ~node) {\n ret i32 ~node/nope\n}\n")
 		error = check(1, b"unknown_field", b"x, y")
 		if (error["data"] != {"type": "%Node", "field": "nope", "available": ["x", "y"]} or
 				selected(source.read_bytes(), error["location"]) != "nope" or
@@ -8127,9 +8138,9 @@ def native_stats():
 			return timed.stdout, counts
 
 		compare(["inspect", source], ["load"], 1)
-		source.write_text("%Bad = &type { a: i32, a: i64 }\n")
+		source.write_text("%Bad = &struct { a: i32, a: i64 }\n")
 		compare(["inspect", source, "--json"], prepared[:2], 1)
-		source.write_text("%Bad = &type { a: %Missing }\n")
+		source.write_text("%Bad = &struct { a: %Missing }\n")
 		compare(["inspect", source], prepared, 1)
 		source.write_text("define i32 @bad() { &ret ~missing }\n")
 		compare(["check", source], expanded, 1)
@@ -8170,7 +8181,7 @@ def native_stats():
 
 		child = root / "definitions.xlls"
 		data = (b'&const Width = 4\n&enum Code { First, Last }\n'
-			b'%Pair = &type { left: i32, right: i32 }\n@text = global ptr &"outside"\n'
+			b'%Pair = &struct { left: i32, right: i32 }\n@text = global ptr &"outside"\n'
 			b'declare void @sink(ptr)\ndefine i32 @good(i32 ~n) {\n @sink(&"inside")\n'
 			b' &if icmp eq i32 ~n, 0 { &ret 1 }\n &ret ~n\n}\n')
 		child.write_bytes(data)

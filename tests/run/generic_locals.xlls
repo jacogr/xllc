@@ -1,9 +1,9 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-%Result = &type { out: ptr(i32), word: i32 }
+%Result = &struct { out: ptr(i32), word: i32 }
 &generic T
-%Box = &type { data: ptr(T) }
+%Box = &struct { data: ptr(T) }
 
 ; Only the destination knows the result layout. Record that stride as a digit.
 &generic T
@@ -63,7 +63,7 @@ define i64 @index(&ref i64 ~trace) {
 
 ; A nested result has independent evidence for each type argument.
 &generic A, B
-%Pair = &type { left: ptr(A), right: ptr(B) }
+%Pair = &struct { left: ptr(A), right: ptr(B) }
 
 ; The first pointer can be known while the second waits for context.
 &generic A, B

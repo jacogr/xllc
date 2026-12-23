@@ -6,7 +6,7 @@ source_filename = "record_order.xlls"
 &include "peer.xlls"
 
 %Word = type i32
-%Node = &type { peer: ptr(%Peer), value: i32, tag: %Word }
+%Node = &struct { peer: ptr(%Peer), value: i32, tag: %Word }
 
 ; The included reader needs both layouts before its first field address.
 define i32 @main() {

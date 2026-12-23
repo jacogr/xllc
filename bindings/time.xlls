@@ -4,7 +4,7 @@
 &binding c <time.h>
 
 ; Both fields are signed long. The fractional field counts nanoseconds.
-%Timespec = &type { tv_sec: i64, tv_nsec: i64 }
+%Timespec = &struct { tv_sec: i64, tv_nsec: i64 }
 
 ; Keep the raw output pointer for callers using two adjacent i64 slots.
 declare i32 @clock_gettime(i32, ptr)
@@ -36,7 +36,7 @@ declare i64 @clock()
 }
 
 ; Broken-down calendar time. The zone name is borrowed even in a caller-owned record.
-%Tm = &type {
+%Tm = &struct {
 	tm_sec: i32, tm_min: i32, tm_hour: i32, tm_mday: i32, tm_mon: i32,
 	tm_year: i32, tm_wday: i32, tm_yday: i32, tm_isdst: i32,
 	tm_gmtoff: i64, tm_zone: ptr(&const i8)

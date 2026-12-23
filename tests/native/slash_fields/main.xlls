@@ -1,10 +1,10 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-%Output = &type { total: i32 }
-%Parser = &type { output: %Output, rows: ptr(%Output) }
+%Output = &struct { total: i32 }
+%Parser = &struct { output: %Output, rows: ptr(%Output) }
 &generic T
-%Box = &type { data: ptr(T) }
+%Box = &struct { data: ptr(T) }
 
 @a.b = internal constant [5 x i8] c"~x/y\00"
 

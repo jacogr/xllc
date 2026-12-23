@@ -236,7 +236,7 @@ def native_assets():
 		asset.write_bytes(bytes(range(256)))
 		empty.write_bytes(b"")
 		(nested / "alias").symlink_to(asset)
-		leaf.write_bytes(br'''%Bytes = &type { data: ptr(i8), len: i64 }
+		leaf.write_bytes(br'''%Bytes = &struct { data: ptr(i8), len: i64 }
 @slice = internal constant %Bytes &embed "binary"
 @pointer = internal constant ptr &embed z"alias"
 @empty = internal constant %Bytes &embed s"empty"
@@ -329,7 +329,7 @@ def native_byte_lengths():
 		report = work / "report.json"
 		output = work / "app.bc"
 		deps = work / "app.d"
-		main.write_bytes(br'''%Packet = &type { data: [&Size x i8], tag: [&Tag.Size x i8] }
+		main.write_bytes(br'''%Packet = &struct { data: [&Size x i8], tag: [&Tag.Size x i8] }
 &const Empty = &len(&embed "empty.bin")
 &const Size = &len(&File.Data)
 &include "nested/part.xlls"
@@ -439,7 +439,7 @@ def native_named_bytes():
 &enum Code { First = 4, Second }
 '''
 		names.write_bytes(definitions)
-		root.write_bytes(br'''%Bytes = &type { data: ptr(i8), len: i64 }
+		root.write_bytes(br'''%Bytes = &struct { data: ptr(i8), len: i64 }
 @global = private constant %Bytes &File.Data
 @inline = private constant %Bytes &Inline
 @pointer = private constant ptr &Pointer

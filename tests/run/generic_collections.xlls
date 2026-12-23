@@ -3,11 +3,11 @@
 
 ; Resolve the forward header and keep its two applications independent.
 &generic K, V
-%Map = &type { keys: %Array(K), values: %Array(V), hashes: %Array(i64) }
+%Map = &struct { keys: %Array(K), values: %Array(V), hashes: %Array(i64) }
 
 ; Every instantiation shares this fixed header.
 &generic T
-%Array = &type { data: ptr(T), len: i64 }
+%Array = &struct { data: ptr(T), len: i64 }
 
 ; Infer both strides from the header even before the first insertion.
 &generic K, V

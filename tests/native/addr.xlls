@@ -1,7 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-%Box = &type { n: i32 }
+%Box = &struct { n: i32 }
 @look = private constant [9 x i8] c"&addr(~x)"
 @calls = global i32 0
 

@@ -2,7 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 ; Borrow len readable bytes for the lifetime of the view. Empty views may use null.
-%Str = &type { data: ptr(i8), len: i64 }
+%Str = &struct { data: ptr(i8), len: i64 }
 
 ; Compare the full payload, including any embedded zero bytes.
 define internal i1 @str.equal(%Str %left, %Str %right) {

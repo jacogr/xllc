@@ -43,7 +43,7 @@ define void @bad(ptr(void ()) %fn) {
 }
 
 ; case module field-data
-%Entry = &type { value: i32 }
+%Entry = &struct { value: i32 }
 define void @bad(%Entry %item) {
   %item/value()
   &ret

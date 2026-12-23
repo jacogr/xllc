@@ -14,47 +14,47 @@
 &enum UsageSource { Ordinary, Namespace, Selective }
 
 ; All key bytes are initialized. A symbol ID distinguishes individual members.
-%UsageKey = &type { registration_file: i64, registration: i64, source: i64, candidate: i64, symbol: i64, provenance: i64, start: i64, end: i64 }
+%UsageKey = &struct { registration_file: i64, registration: i64, source: i64, candidate: i64, symbol: i64, provenance: i64, start: i64, end: i64 }
 ; A namespace directive or selection entry distinguishes shared declarations.
-%UsageBinding = &type { site: %Span, provider: i32, exposed: %Str, space: %Str }
+%UsageBinding = &struct { site: %Span, provider: i32, exposed: %Str, space: %Str }
 ; Earliest ordinary use and earliest receiver selection are independent facts.
-%UsageRow = &type { binding: %UsageBinding, guidance: %Str, receiver: %Span, operation: %Str, key: ptr(%UsageKey), site: %Span, enclosing: i64, call: i1 }
+%UsageRow = &struct { binding: %UsageBinding, guidance: %Str, receiver: %Span, operation: %Str, key: ptr(%UsageKey), site: %Span, enclosing: i64, call: i1 }
 ; Only stable source offsets and permanent type spellings outlive a worker.
-%InspectLocal = &type {
+%InspectLocal = &struct {
 	site: %Span, declaration: %Span, scope: %Span, mode: %Str, typ: %Str, inferred: i1, next: ptr(%InspectLocal)
 }
 ; A candidate and optional trait slot survive substitution and worker release.
-%InspectCall = &type {
+%InspectCall = &struct {
 	site: %Span, kind: %Str, use: %Str, deferred: i1, candidate: i64, slot: i64, next: ptr(%InspectCall)
 }
 ; Operation suffixes borrow decoded candidate keys or a static builtin name.
-%InspectOperation = &type { candidate: i64, suffix: %Str, eligible: i1, reason: %Str, specialized: ptr(%Signature), next: ptr(%InspectOperation) }
+%InspectOperation = &struct { candidate: i64, suffix: %Str, eligible: i1, reason: %Str, specialized: ptr(%Signature), next: ptr(%InspectOperation) }
 ; One declaration survives the worker. Per-exit rows refer only to its ID.
-%InspectAction = &type {
+%InspectAction = &struct {
 	id: i64, site: %Span, scope: %Span, kind: %Str, filter: %Str, target: %Str, slot: i64, flag: %Str, next: ptr(%InspectAction)
 }
 ; State is a static fact at one exit, independent of the emitted live test.
-%InspectStep = &type { id: i64, state: %Str, next: ptr(%InspectStep) }
+%InspectStep = &struct { id: i64, state: %Str, next: ptr(%InspectStep) }
 ; Transitions identify one owner. Exits carry the ordered suffix instead.
-%InspectEvent = &type { site: %Span, kind: %Str, outcome: %Str, id: i64, steps: ptr(%InspectStep), next: ptr(%InspectEvent) }
-%InspectCleanup = &type {
+%InspectEvent = &struct { site: %Span, kind: %Str, outcome: %Str, id: i64, steps: ptr(%InspectStep), next: ptr(%InspectEvent) }
+%InspectCleanup = &struct {
 	count: i64, first: ptr(%InspectAction), last: ptr(%InspectAction), events: ptr(%InspectEvent), tail: ptr(%InspectEvent)
 }
 ; The module owns one authored identity independent of optional site collection.
-%InspectTarget = &type { cleanup: %InspectCleanup, query: %Str, symbol_only: i1, candidate: i64, member: i64,
+%InspectTarget = &struct { cleanup: %InspectCleanup, query: %Str, symbol_only: i1, candidate: i64, member: i64,
 	operations: ptr(%InspectOperation), helpers: ptr(%InspectOperation),
 	body: %Span, first: ptr(%InspectLocal), last: ptr(%InspectLocal), calls: ptr(%InspectCall), count: i64
 }
 ; A resolved registration supplies behaviour independently of named visibility.
-%UsageBehavior = &type {
+%UsageBehavior = &struct {
 	source: i32, site: %Span, provider: %Span, kind: %Str, name: %Str, next: ptr(%UsageBehavior)
 }
 ; Group suggested names by requester and legal provider in encounter order.
-%UsageName = &type { name: %Str, next: ptr(%UsageName) }
-%UsageAdvice = &type {
+%UsageName = &struct { name: %Str, next: ptr(%UsageName) }
+%UsageAdvice = &struct {
 	source: i32, provider: i32, path: %Str, kind: %Str, names: ptr(%UsageName), last: ptr(%UsageName), next: ptr(%UsageAdvice)
 }
-%Usage = &type {
+%Usage = &struct {
 	recent: i64, behavior: ptr(%UsageBehavior), tail: ptr(%UsageBehavior), advice: ptr(%UsageAdvice), last: ptr(%UsageAdvice),
 	filter: ptr(%InspectTarget),
 	arena: ptr(%Arena), visible: ptr(%BitRows), keys: %Index, data: ptr(%UsageRow), len: i64, cap: i64, inventory: ptr(i64)

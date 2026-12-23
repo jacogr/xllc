@@ -16,7 +16,7 @@ The byte sequence is space, tab, `x`, zero. The first non-space is at offset **2
 ```llvm
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
-%Str = &type {
+%Str = &struct {
 	data: ptr(i8),
 	len: i64
 }
@@ -109,7 +109,7 @@ The caller uses `&sizeof([1 x i8])` to supply one byte of capacity. The managed 
 ```llvm
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
-%Buffer = &type {
+%Buffer = &struct {
 	data: ptr(i8),
 	len: i64,
 	cap: i64

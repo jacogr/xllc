@@ -14,9 +14,9 @@
 &import <string.h> { @memcpy }
 
 ; Each binder lives at a stable address in its declaration's ordered array.
-%Bound = &type { name: %Str, site: %Span, argument: %Str, trait: i64, next: ptr(%Bound) }
-%Generic = &type { bounds: ptr(%Bound), name: %Str, span: %Span, ordinal: i64 }
-%Generics = &type { data: ptr(%Generic), len: i64, site: %Span }
+%Bound = &struct { name: %Str, site: %Span, argument: %Str, trait: i64, next: ptr(%Bound) }
+%Generic = &struct { bounds: ptr(%Bound), name: %Str, span: %Span, ordinal: i64 }
+%Generics = &struct { data: ptr(%Generic), len: i64, site: %Span }
 
 ; Only the initialized prefix participates in duplicate checks and lookup.
 define internal ptr(%Generic) @generic.find(ptr(%Generics) ~scope, %Str %name) {
@@ -42,22 +42,22 @@ define internal i1 @generic.owns(ptr(%Generics) ~scope, &ref %Generic ~variable)
 }
 
 ; Only counted arrays and vectors retain an extent and its original token.
-%TypeSequence = &type { count: %Span, extent: %Str }
+%TypeSequence = &struct { count: %Span, extent: %Str }
 
 ; Roots stay inline. Children occupy their final arena slots in source order.
 ; A zero-length llvm slice means pending or not a standalone value type.
 &enum Type { Unknown, Native, Pointer, Array, Named, Aggregate, Packed, Vector, Variable, Substitution, Function }
-%Type = &type {
+%Type = &struct {
 	provider: %Span,
 	kind: i32, readonly: i1, has_variables: i1, partial: i1, scalable: i1, variable: ptr(%Generic), signature: ptr(%Signature), span: %Span, llvm: %Str, identity: ptr(%TypeDef), canonical: ptr(%Type),
 	children: ptr(%Type), len: i64, sequence: ptr(%TypeSequence)
 }
 
 ; Every field owns its root occurrence in the final, ordered arena array.
-%Field = &type { name: %Str, name_span: %Span, span: %Span, ordinal: i64, typ: %Type }
+%Field = &struct { name: %Str, name_span: %Span, span: %Span, ordinal: i64, typ: %Type }
 
 ; Native definitions have identity and source syntax but no managed fields.
-%TypeDef = &type {
+%TypeDef = &struct {
 	decl: i64, generics: ptr(%Generics), native: i1, state: i32, target: ptr(%Type), rhs: %Span,
 	fields: ptr(%Field), count: i64, protected_fields: i1
 }
@@ -70,8 +70,8 @@ define internal ptr(%Type) @type.canonical(&ref %Type ~typ) {
 }
 
 ; Keep argument use sites separate from the captured type's declaration span.
-%Layout = &type { size: %Str, alignment: %Str }
-%TypeArgument = &type {
+%Layout = &struct { size: %Str, alignment: %Str }
+%TypeArgument = &struct {
 	typ: ptr(%Type), origin: %Span, provisional: i1, conflict: ptr(%Type), other: %Span, layout: %Layout
 }
 
@@ -94,11 +94,11 @@ define internal ptr(%Type) @type.address(&ref %Arena ~arena, &ref %Type ~object,
 
 ; Lexical names refer to stable canonical roots in the function arena.
 ; The active prefix ends at len. Only entries from start belong to this scope.
-%LocalAlias = &type { key: %Str, typ: ptr(%Type), site: %Span }
-%LocalAliases = &type { data: ptr(%LocalAlias), len: i64, cap: i64, start: i64 }
+%LocalAlias = &struct { key: %Str, typ: ptr(%Type), site: %Span }
+%LocalAliases = &struct { data: ptr(%LocalAlias), len: i64, cap: i64, start: i64 }
 
 ; Share scratch only while collecting a batch. No occurrence may borrow it.
-%Type.Parser = &type {
+%Type.Parser = &struct {
 	sources: ptr(%Sources), diagnostics: ptr(%Diagnostics), arena: ptr(%Arena),
 	generics: ptr(%Generics), managed: i1, alias_depth: i64, scratch: %Buffer,
 	local: ptr, lookup: ptr, aliases: ptr(%LocalAliases), alias_target: i1, substitution: i1
@@ -106,7 +106,7 @@ define internal ptr(%Type) @type.address(&ref %Arena ~arena, &ref %Type ~object,
 
 ; Retain the leading top-level units for a type or field, plus the full extent.
 ; The last three cover ptr addrspace(1) even after a long attribute list.
-%Type.Parts = &type {
+%Type.Parts = &struct {
 	first: [6 x %Span], len: i64, span: %Span, extra_colon: %Span,
 	earlier: %Span, previous: %Span, last: %Span
 }

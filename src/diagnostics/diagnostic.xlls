@@ -11,10 +11,10 @@
 ; Keys and codes borrow static literals. Only string payloads need stabilization.
 &const Diagnostic.MaxFacts = 8
 &enum Fact { String, Integer, Strings }
-%Fact = &type { key: %Str, kind: i32, string: %Str, integer: i64, strings: ptr(%Str), count: i64 }
+%Fact = &struct { key: %Str, kind: i32, string: %Str, integer: i64, strings: ptr(%Str), count: i64 }
 
 ; An empty note omits the related location. Help is optional when no fix is known.
-%Diagnostic = &type {
+%Diagnostic = &struct {
 	code: %Str, primary: %Span,
 	unlocated: i1, ; A root open failure has no source bytes.
 	message: %Str,
@@ -25,7 +25,7 @@
 }
 
 ; Text lives independently of worker arenas and the movable record array.
-%Diagnostics = &type { data: ptr(%Diagnostic), len: i64, cap: i64, text: %Arena }
+%Diagnostics = &struct { data: ptr(%Diagnostic), len: i64, cap: i64, text: %Arena }
 
 ; Codes and fact keys are nonempty lower snake_case identifiers.
 define internal i1 @diagnostic.identifier(%Str %word) {

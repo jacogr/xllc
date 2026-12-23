@@ -3,7 +3,7 @@
 
 %Read = &alias ptr(i32 (&const i32))
 %Compare = &alias ptr(i32 (ptr(&const), ptr(&const)))
-%Resource = &type { n: i32 }
+%Resource = &struct { n: i32 }
 &builtin destroy
 declare void @drop(&ref %Resource)
 

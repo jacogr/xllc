@@ -124,7 +124,7 @@ def native_mixed():
 &import "other.xlls" {}
 """)
 		leaf.write_text("""&include "api.xlls"
-%Token = &type { n: i32 }
+%Token = &struct { n: i32 }
 &const Size = 2
 &enum Code { One, Two }
 @counter = global i32 1
@@ -268,7 +268,7 @@ def native_visibility():
 		# Change both source and candidate IDs while retaining the same graph.
 		(base / f"{order}.xlls").write_text("".join(f'&include "{key}.xlls"\n' for key in order))
 	(base / "a.xlls").write_text('&include "leaf.xlls"\ndeclare void @left()\n')
-	(base / "leaf.xlls").write_text('&include "a.xlls"\n%Token = &type { n: i32 }\n&enum Code { One, Two }\n&const Code.Other = 3\n'
+	(base / "leaf.xlls").write_text('&include "a.xlls"\n%Token = &struct { n: i32 }\n&enum Code { One, Two }\n&const Code.Other = 3\n'
 		'define private void @secret() { ret void }\ndefine internal void @inside() { ret void }\n'
 		'@local = private global i8 1\n@shared = internal global i8 2\n')
 	(base / "b.xlls").write_text('; %Token &Code::One\n@right = global ptr api::@on\n&import "api.xlls" as api\n')
@@ -283,7 +283,7 @@ def native_managed_visibility():
 	with tempfile.TemporaryDirectory(dir=build, prefix="managed visibility ") as folder:
 		leaf = Path(folder) / "leaf.xlls"
 		root = Path(folder) / "main.xlls"
-		forms = ("%Box = &type { value: i32 }", "%Alias = &alias i32", '&const Label = &s"ok"',
+		forms = ("%Box = &struct { value: i32 }", "%Alias = &alias i32", '&const Label = &s"ok"',
 			"&enum State { Ready, Done }", "%Key = &trait { i32 @hash(&const Self) }")
 		for linkage in ("private", "internal", "public"):
 			# Public declarations have no written prefix.
@@ -299,15 +299,15 @@ def native_managed_visibility():
 				sys.exit(f"incorrect managed linkage or spans: {items}")
 			subprocess.run([driver, "check", leaf], check=True)
 
-		leaf.write_text("&generic T\ninternal %Box\n = &type { value: ptr(T) }\n")
-		if b"internal &type %Box" not in subprocess.check_output([driver, "inspect", leaf]):
+		leaf.write_text("&generic T\ninternal %Box\n = &struct { value: ptr(T) }\n")
+		if b"internal &struct %Box" not in subprocess.check_output([driver, "inspect", leaf]):
 			# Trivia before the equals must not discard the modifier or binder.
 			sys.exit("lost visibility on split generic layout")
-		leaf.write_text("private %Box &type { value: i32 }\n")
+		leaf.write_text("private %Box &struct { value: i32 }\n")
 		if inspect_json(leaf, 1)["diagnostics"][0]["code"] != "missing_equals":
 			# Prefixes must preserve existing managed syntax diagnostics.
 			sys.exit("missing separator after private type name")
-		leaf.write_text("""private %Hidden = &type { value: i32 }
+		leaf.write_text("""private %Hidden = &struct { value: i32 }
 internal %Alias = &alias i32
 private &enum Secret { One, Two }
 internal &enum State { Ready, Done }
@@ -354,7 +354,7 @@ def native_managed_access():
 	with tempfile.TemporaryDirectory(dir=build) as folder:
 		base = Path(folder).resolve()
 		root, api, ext = [base / name for name in ("main.xlls", "api.xlls", "ext.xlls")]
-		api.write_text("""private %Hidden = &type { value: i32 }
+		api.write_text("""private %Hidden = &struct { value: i32 }
 internal %Inside = &alias i32
 private %Key = &trait { i32 @hash(&const Self) }
 private &const Width = 2
@@ -362,7 +362,7 @@ private &const Width = 2
 define private i32 @secret() { ret i32 1 }
 define %Hidden @make() { ret %Hidden { i32 42 } }
 define i32 @hidden.get(%Hidden %x) { &ret %x/value }
-%Box = &type { field: i32 }
+%Box = &struct { field: i32 }
 %Alias = &alias %Box
 declare i32 @box.read(%Box)
 """)
@@ -373,7 +373,7 @@ declare i32 @box.read(%Box)
 				("%Bad = &alias %Hidden", "%Hidden", "%Hidden"),
 				("declare void @take(ptr(%Hidden))", "%Hidden", "%Hidden"),
 				("&generic T: %Key\ndefine void @use(ptr(T) %x) { ret void }", "%Key", "%Key"),
-				("%Bad = &type { bytes: [&Width x i8] }", "&Width", "Width"),
+				("%Bad = &struct { bytes: [&Width x i8] }", "&Width", "Width"),
 				("define i32 @use() { &ret @secret() }", "@secret", "@secret"),
 				("define ptr @use() { &ret @secret }", "@secret", "@secret")):
 			# Includes cannot repair private access, even in unused contracts.
@@ -416,7 +416,7 @@ def native_operand_access():
 	with tempfile.TemporaryDirectory(dir=build) as folder:
 		base = Path(folder).resolve()
 		root, leaf = base / "root.xlls", base / "leaf.xlls"
-		leaf.write_text("""private %Hidden = &type { n: i32 }
+		leaf.write_text("""private %Hidden = &struct { n: i32 }
 %Remote = type { i32 }
 @count = internal global i32 1
 define private void @secret() { ret void }

@@ -7,7 +7,7 @@
 
 ; Keep only collisions with inaccessible types. A local marker is permanent
 ; for this function, even when a phi operand precedes its definition.
-%NativeName = &type { id: i64, site: %Span, local: i1, next: ptr(%NativeName) }
+%NativeName = &struct { id: i64, site: %Span, local: i1, next: ptr(%NativeName) }
 
 ; Qualified and selected operands have already passed provider lookup.
 define internal i1 @native.global(&ref %Emission ~ctx, %Span %site, %Str %word) {

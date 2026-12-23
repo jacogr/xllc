@@ -3,7 +3,7 @@
 
 &include "root.xlls"
 
-%Peer = &type { node: ptr(%Node) }
+%Peer = &struct { node: ptr(%Node) }
 
 ; The include cycle places this GEP before the definition of its base type.
 define internal i32 @read(&ref %Node ~node) {

@@ -16,9 +16,9 @@
 %Identity = &alias T
 
 ; A recursive field ends at the named record without expanding its fields.
-%Node = &type { next: %Link(%Record), value: %Word }
+%Node = &struct { next: %Link(%Record), value: %Word }
 &generic T
-%Array = &type { data: ptr(T) }
+%Array = &struct { data: ptr(T) }
 
 ; Use the same alias spelling for an unrelated native SSA value.
 define %Word @increment(%Word %Word) {

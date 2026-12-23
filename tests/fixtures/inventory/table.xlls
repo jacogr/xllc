@@ -4,7 +4,7 @@
 &include "../../../src/lib/slice.xlls"
 &include "../../../src/lib/str.xlls"
 
-%Binding = &type { key: %Str, source: %Str }
+%Binding = &struct { key: %Str, source: %Str }
 %Bindings = &alias %Slice(%Binding)
 
 ; Only the view crosses the include boundary. Both backing assets are immutable.

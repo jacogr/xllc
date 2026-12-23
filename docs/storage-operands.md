@@ -105,6 +105,6 @@ The count-free reference view `[T]` has been removed. Use `ptr(T) %items` for a 
 
 ## Deferred packed records
 
-[Future work #516](https://github.com/jacogr/xllc/issues/516) explores `%Header = &type <{ version: i8, length: i32 }>`. Preserve LLVM layout. Carry possible byte alignment through embedded fields, fixed arrays and local aliases. Load an embedded pointer using the slot's alignment, then resume the pointee's contract. SSA extraction needs no load. Review address escape, forwarding and generic copies before permitting cross-function borrows of potentially misaligned fields. Avoid hidden copy-back.
+[Future work #516](https://github.com/jacogr/xllc/issues/516) explores `%Header = &struct <{ version: i8, length: i32 }>`. Preserve LLVM layout. Carry possible byte alignment through embedded fields, fixed arrays and local aliases. Load an embedded pointer using the slot's alignment, then resume the pointee's contract. SSA extraction needs no load. Review address escape, forwarding and generic copies before permitting cross-function borrows of potentially misaligned fields. Avoid hidden copy-back.
 
 A scratch experiment on Darwin ARM64 with LLVM 22.1.8 at `fb72dbb` changed 4,318 loads and 966 stores derived from reference parameters to `align 1`. The unoptimized machine code was identical. Optimized text grew by 44 bytes. This measured one compiler workload with no read-only parameters. It does not settle the reference ABI. No alignment changes gate Y or FP.

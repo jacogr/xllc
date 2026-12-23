@@ -2,9 +2,9 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &generic T
-%Span = &type { data: ptr(T), len: i64 }
+%Span = &struct { data: ptr(T), len: i64 }
 %Bytes = &alias %Span(i8)
-%Entry = &type { first: %Bytes, second: %Bytes, empty: %Bytes, z: ptr(i8) }
+%Entry = &struct { first: %Bytes, second: %Bytes, empty: %Bytes, z: ptr(i8) }
 
 ; &embed "missing" and &type(%Missing) are inert here.
 @entries = internal constant [1 x %Entry] [

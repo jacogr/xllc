@@ -2,7 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &generic T
-%Box = &type { data: ptr(T) }
+%Box = &struct { data: ptr(T) }
 
 ; Return the pointee through an independent hidden result.
 &generic T
@@ -22,7 +22,7 @@ define T @identity(T ~t) {
 	&ret ~t
 }
 
-%Cell = &type { value: i32 }
+%Cell = &struct { value: i32 }
 
 ; Return the field of a by-value SSA receiver.
 define i32 @cell.read(%Cell %cell) {

@@ -42,7 +42,7 @@ Keep LLVM physical names unchanged. No mangling, reserved module prefixes, new n
 Derive function and global visibility from LLVM linkage, retaining the actual linkage for emission and inspection. Add one optional leading modifier to managed declarations. Consume it during expansion.
 
 ```llvm
-private %ParserState = &type { position: i64 }
+private %ParserState = &struct { position: i64 }
 internal %Offset = &alias i64
 private &const MaxDepth = 32
 internal &enum State { Initial, Complete }

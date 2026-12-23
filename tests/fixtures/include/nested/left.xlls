@@ -4,7 +4,7 @@
 &include "../../../run/./include.xlls"
 &include "../shared data.ll"
 @left_msg = private constant ptr &"&include \22ignored.xlls\22"
-%Box = &type { value: i32 }
+%Box = &struct { value: i32 }
 
 ; The type must survive the shared leaf's final unterminated comment.
 define i32 @left() {

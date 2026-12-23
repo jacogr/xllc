@@ -7,8 +7,8 @@
 
 ; Keys borrow immutable bytes until destruction. Zero denotes a vacant slot,
 ; leaving every nonnegative signed ID representable as its unsigned successor.
-%Index.Entry = &type { key: %Str, hash: i64, encoded: i64 }
-%Index = &type { data: ptr(%Index.Entry), len: i64, cap: i64 }
+%Index.Entry = &struct { key: %Str, hash: i64, encoded: i64 }
+%Index = &struct { data: ptr(%Index.Entry), len: i64, cap: i64 }
 
 ; Find a matching or vacant slot in a nonempty power-of-two allocation.
 ; No deletions and spare capacity guarantee a terminating vacant slot.

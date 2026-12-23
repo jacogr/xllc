@@ -42,14 +42,14 @@ Use `ptr(&const)` for a read-only opaque address. A top-level opaque pointer alo
 ### Views and strings
 
 ```llvm
-%Buffer = &type { data: ptr(i8), len: i64, cap: i64 }
-%Str = &type { data: ptr(&const i8), len: i64 }
+%Buffer = &struct { data: ptr(i8), len: i64, cap: i64 }
+%Str = &struct { data: ptr(&const i8), len: i64 }
 
 &generic T
-%Slice = &type { data: ptr(&const T), len: i64 }
+%Slice = &struct { data: ptr(&const T), len: i64 }
 
 &generic T
-%SliceMut = &type { data: ptr(T), len: i64 }
+%SliceMut = &struct { data: ptr(T), len: i64 }
 ```
 
 Keep `%Str` named for its own operations. String backing globals grant read-only byte access, including zero-terminated and byte literals. Slice literals retain the structural pointer and length representation with protected bytes. For bootstrap compatibility, a direct literal may still initialize a legacy unqualified pointer or slice destination, including `ptr`, `ptr(i8)` and the existing `%Str`. These direct conversions remain unchecked until R6 audits and migrates consumers. Never write into literal backing bytes. This exception does not apply to a protected value after binding or inference, a writable borrow or a generic forwarding argument. An unrelated `&const` declaration does not change conversions elsewhere in a module. Read-only data still requires valid backing storage.

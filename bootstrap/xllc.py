@@ -103,8 +103,12 @@ def index_module(source):
 			# Inspect only the prefix before the candidate body, never its contents.
 			named = False
 			for a, b in units(source, first.stop, last.start):
+				# Diagnose the retired record header before it can pass through as LLVM.
+				if kind.startswith(b"%") and source[a:b] == b"&type" and source[last.start:last.start + 1] == b"{":
+					# Type substitutions inside an alias follow its own directive.
+					raise ValueError("use &struct for managed record declarations")
 				# Aggregate return types are opaque until the function name and parameters.
-				if kind.startswith(b"%") and source[a:b] in (b"&type", b"&alias", b"type"):
+				if kind.startswith(b"%") and source[a:b] in (b"&struct", b"&alias", b"type"):
 					# The directive distinguishes managed declarations from LLVM types.
 					kind = source[a:b]
 					break
@@ -508,7 +512,7 @@ def collect(source, types):
 					# Type variables have a declaration-local uppercase namespace.
 					raise ValueError(f"invalid or duplicate generic variable {name!r}")
 				layouts[name] = (b"%xllc.size." + name, b"%xllc.align." + name)
-		elif item["kind"] in (b"&type", b"&alias", b"declare", b"define"):
+		elif item["kind"] in (b"&struct", b"&alias", b"declare", b"define"):
 			# Register all constructors before parsing any forward applications.
 			item["layouts"] = layouts
 			if item["kind"] == b"&alias":
@@ -517,7 +521,7 @@ def collect(source, types):
 				parts = pieces(source, header.start, header.stop)
 				item.update(target=source[parts[3].start:header.stop], lowered=b"")
 				types.aliases[item["name"]] = item
-			if item["kind"] == b"&alias" or (item["kind"] == b"&type" and layouts):
+			if item["kind"] == b"&alias" or (item["kind"] == b"&struct" and layouts):
 				# Only named headers support an erased application.
 				types.constructors[item["name"]] = tuple(layouts)
 			layouts = {}
@@ -526,7 +530,7 @@ def collect(source, types):
 		if item["kind"] == b"&alias":
 			# Reject cycles even in declarations that no function uses.
 			types.template(item["name"])
-		elif item["kind"] == b"&type":
+		elif item["kind"] == b"&struct":
 			# Keep field lookup independent of the order of named type definitions.
 			collect_fields(source, item, types)
 			fields[item["name"]] = item["fields"]
@@ -651,7 +655,7 @@ def substitute_symbols(source):
 				continue
 			op = source[parts[0]]
 			managed_type = (op.startswith(b"%") and len(parts) >= 3 and source[parts[1]] == b"="
-				and source[parts[2]] in (b"&type", b"&alias"))
+				and source[parts[2]] in (b"&struct", b"&alias", b"&type"))
 			if not managed_type and op not in (b"&const", b"&enum"):
 				# Native types and unsupported declarations keep their original bytes.
 				continue
@@ -1897,7 +1901,7 @@ def expand(source):
 		else:
 			# Native type definitions keep their exact spelling.
 			text = source[item["full"]] if kind == b"type" else item["lowered"]
-			if anchor is not None and kind in (b"type", b"&type"):
+			if anchor is not None and kind in (b"type", b"&struct"):
 				# Keep native aliases ahead of the managed records that use them.
 				layouts.append(text)
 			else:

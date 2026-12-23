@@ -1,7 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-%Cursor = &type { calls: i32 }
+%Cursor = &struct { calls: i32 }
 
 ; Return two values, then report absence. Count the absent attempt too.
 define internal ?i32 @cursor.next(&ref %Cursor ~cursor) {

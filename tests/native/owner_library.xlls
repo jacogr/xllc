@@ -7,10 +7,10 @@
 	&builtin destroy
 	void @destroy(&ref Self)
 }
-%Resource = &type { digit: i32, id: i32 }
+%Resource = &struct { digit: i32, id: i32 }
 %Alias = &alias %Resource
 &generic T
-%Box = &type { p: ptr(T) }
+%Box = &struct { p: ptr(T) }
 @trace = internal global i32 0
 
 ; Decimal digits record the exact interleaving of ordinary and automatic cleanup.

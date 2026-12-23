@@ -10,7 +10,7 @@ declare T @pick(T, T)
 &generic T
 declare ptr(T) @id(ptr(T))
 &generic A, B
-%Pair = &type { left: ptr(A), right: ptr(B) }
+%Pair = &struct { left: ptr(A), right: ptr(B) }
 &generic A, B
 declare %Pair(A, B) @pair(ptr(A))
 &generic T

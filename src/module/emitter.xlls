@@ -20,11 +20,11 @@
 &import <string.h> { @memcpy }
 
 ; Pending instruction operands borrow stable source or function-arena bytes.
-%Replacement = &type { site: %Span, value: %Str }
-%Replacements = &type { data: ptr(%Replacement), len: i64, cap: i64 }
+%Replacement = &struct { site: %Span, value: %Str }
+%Replacements = &struct { data: ptr(%Replacement), len: i64, cap: i64 }
 
 ; Receiver discovery records only the path and its normalized first-argument type.
-%Receiver = &type { site: %Span, operation: %Span, actual: ptr(%Type), readonly: i1, borrow: i1 }
+%Receiver = &struct { site: %Span, operation: %Span, actual: ptr(%Type), readonly: i1, borrow: i1 }
 
 ; Only complete decisions can be materialized. Other states describe the
 ; evidence a generic result can offer its parent in this statement.
@@ -33,8 +33,8 @@
 &enum CallUse { Ordinary, Propagate, Guard, Local }
 ; Only a bound call needs a table and a specialized contract. Its slot and
 ; declaration identity remain on the permanent method.
-%Dispatch = &type { method: ptr(%Method), context: %Str, signature: ptr(%Signature) }
-%ResolvedCall = &type {
+%Dispatch = &struct { method: ptr(%Method), context: %Str, signature: ptr(%Signature) }
+%ResolvedCall = &struct {
 	provider: %Span, selected: ptr(%Decl), callback: ptr(%Signature), callback_site: %Span,
 	transfers: ptr(%Transfer), site: %Span, group: %Span, state: i32, use: i32, name: %Str, receiver: %Receiver, fn: ptr(%Function), dispatch: ptr(%Dispatch), env: %Substitution, result: ptr(%Type), next: ptr(%ResolvedCall)
 }
@@ -49,11 +49,11 @@ define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
 }
 
 ; Lexical region identity is independent of basic blocks and SSA visibility.
-%Region = &type { id: i64, site: %Span }
-%Target = &type { key: %Str, region: %Region, site: %Span, defined: i1, split: %Span }
-%PhiEdge = &type { site: %Span, next: ptr(%PhiEdge) }
-%BlockState = &type { terminated: i1, origin: %Span }
-%Flow = &type {
+%Region = &struct { id: i64, site: %Span }
+%Target = &struct { key: %Str, region: %Region, site: %Span, defined: i1, split: %Span }
+%PhiEdge = &struct { site: %Span, next: ptr(%PhiEdge) }
+%BlockState = &struct { terminated: i1, origin: %Span }
+%Flow = &struct {
 	block: %BlockState, managed: i1, depth: i64, region: %Region, fresh: i64,
 	current: i64, implicit_split: %Span, edges: ptr(%PhiEdge), split: i1,
 	targets: ptr(%Target), len: i64, cap: i64, boundary: %Span,
@@ -61,46 +61,46 @@ define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
 }
 
 ; Only the worker owns pending links. The module retains stable byte views.
-%Backing = &type { data: %Str, site: %Span }
-%PendingAsset = &type { slot: i64, backing: %Backing, next: ptr(%PendingAsset) }
+%Backing = &struct { data: %Str, site: %Span }
+%PendingAsset = &struct { slot: i64, backing: %Backing, next: ptr(%PendingAsset) }
 
 ; A worker borrows only resolved inputs and the long-lived diagnostic sink.
-%Emission = &type { context: ptr(%Context), permanent: ptr(%Arena), files: ptr(%Inputs), module: ptr(%Module), sources: ptr(%Sources), diagnostics: ptr(%Diagnostics) }
-%ModuleEmitter = &type {
+%Emission = &struct { context: ptr(%Context), permanent: ptr(%Arena), files: ptr(%Inputs), module: ptr(%Module), sources: ptr(%Sources), diagnostics: ptr(%Diagnostics) }
+%ModuleEmitter = &struct {
 	asset_count: i64, assets: ptr(%Backing), inputs: %Emission,
 	output: %Section, literals: %Section, next_literal: i64, needs_memmove: i1
 }
 ; Retain the original type position even after a lexical alias leaves scope.
-%TypeSite = &type { span: %Span, next: ptr(%TypeSite) }
+%TypeSite = &struct { span: %Span, next: ptr(%TypeSite) }
 
 ; A condition borrows one call output until its success edge opens.
-%Condition = &type { accepts: ptr(%Transfer), call: %Span, name: %Span, slot: %Storage, owned: i1, fallible: i1, loop: i1 }
+%Condition = &struct { accepts: ptr(%Transfer), call: %Span, name: %Span, slot: %Storage, owned: i1, fallible: i1, loop: i1 }
 
 ; In-progress entries detect recursive evidence requests. Completed entries
 ; share a single invocation-local slot across statements and branches.
-%Witness = &type { impl: ptr(%Impl), owner: ptr(%Type), name: %Str, next: ptr(%Witness) }
+%Witness = &struct { impl: ptr(%Impl), owner: ptr(%Type), name: %Str, next: ptr(%Witness) }
 ; Availability is independent of the runtime flag used by cleanup.
-%MoveState = &type { site: %Span, maybe: i1 }
-%OwnerJoin = &type { owner: ptr(%Owner), before: %MoveState, after: %MoveState, seen: i1, next: ptr(%OwnerJoin) }
-%DeferredUse = &type { owner: ptr(%Owner), site: %Span, next: ptr(%DeferredUse) }
+%MoveState = &struct { site: %Span, maybe: i1 }
+%OwnerJoin = &struct { owner: ptr(%Owner), before: %MoveState, after: %MoveState, seen: i1, next: ptr(%OwnerJoin) }
+%DeferredUse = &struct { owner: ptr(%Owner), site: %Span, next: ptr(%DeferredUse) }
 ; An owner borrows one initialized slot and a preselected destructor.
-%Owner = &type { action: i64, provisional: i1, reserved: %Span, state: %MoveState, object: %Storage, active: %Str, call: %ResolvedCall }
+%Owner = &struct { action: i64, provisional: i1, reserved: %Span, state: %MoveState, object: %Storage, active: %Str, call: %ResolvedCall }
 
 ; Prepared moves are private to the pending call, including nested calls.
-%Transfer = &type { owner: ptr(%Owner), site: %Span, take: i1, next: ptr(%Transfer) }
+%Transfer = &struct { owner: ptr(%Owner), site: %Span, take: i1, next: ptr(%Transfer) }
 
 ; Zero-initialized owner entries and ordinary defers always participate.
 ; Either describes a shared dynamic return with no filter to distinguish its paths.
 &enum CleanupWhen { Always, Success, Failure, Either }
 
 ; A lexical mark is a pointer into this stable, newest-first arena chain.
-%Cleanup = &type {
+%Cleanup = &struct {
 	when: i32, action: i64, target: %Str, slot: i64,
 	op: %Span, parts: %Type.Parts, bindings: i64, aliases: i64, definitions: i64,
 	owner: ptr(%Owner), uses: ptr(%DeferredUse), first: %Section, next: ptr(%Cleanup)
 }
 
-%FunctionEmitter = &type {
+%FunctionEmitter = &struct {
 	inspection: ptr(%InspectTarget), inspection_scope: %Span,
 	witnesses: ptr(%Witness), cleanup: ptr(%Cleanup),
 	; A nested argument can reach the reserved failure label before its outer guard.

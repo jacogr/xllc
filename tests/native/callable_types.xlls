@@ -4,14 +4,14 @@
 ; The function has no layout. Its pointer can be stored in an ordinary record.
 %Compare = &alias i32 (ptr, ptr)
 %Comparator = &alias ptr(%Compare)
-%Hooks = &type { compare: %Comparator, flush: ptr(void ()) }
+%Hooks = &struct { compare: %Comparator, flush: ptr(void ()) }
 
 ; Preserve the outer tail, nested access modes and the annotated pointer result.
 %Visit = &alias ptr(ptr(i8) (
 	ptr(i32 (&const %Item, &ref ptr(&const i32))),
 	...
 ))
-%Item = &type { key: i32 }
+%Item = &struct { key: i32 }
 
 ; Only the enclosing pointer supplies a value for this annotated result.
 declare void @factory(ptr(ptr(i8) (i32)))

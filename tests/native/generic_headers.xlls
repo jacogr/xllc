@@ -3,11 +3,11 @@
 
 ; Resolve a forward constructor and keep nested applications in source order.
 &generic K, V
-%Map = &type { pair: %Pair(V, K), nested: %Pair(%Pair(K, V), i64), fixed: %Pair(i16, i32) }
+%Map = &struct { pair: %Pair(V, K), nested: %Pair(%Pair(K, V), i64), fixed: %Pair(i16, i32) }
 
 ; The same record layout covers pointers, headers and recursive links.
 &generic T, U
-%Pair = &type { items: [2 x ptr(T)], other: ptr(U), next: ptr(%Pair(T, U)) }
+%Pair = &struct { items: [2 x ptr(T)], other: ptr(U), next: ptr(%Pair(T, U)) }
 
 ; A bare by-value consumer sees only the fixed header.
 define i64 @stride(%Pair %pair) {
