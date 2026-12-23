@@ -1,0 +1,15 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# case	code	selection
+annotation	storage_type_mismatch	%bytes
+readonly	storage_type_mismatch	%ro
+nested-readonly	storage_type_mismatch	%nested
+generic-box	storage_type_mismatch	%box
+address-space	storage_type_mismatch	%remote
+wrong-space	storage_type_mismatch	%remote
+nested-space	storage_type_mismatch	%slot
+erased-space	storage_type_mismatch	%slot
+array-element	storage_type_mismatch	%array
+record-field	storage_type_mismatch	%record
+conflicting-evidence	conflicting_type_arguments	i64 42
+explicit-type	argument_type_mismatch	%bytes

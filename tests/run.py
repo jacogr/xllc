@@ -24,7 +24,7 @@ from execution_tests import execute_fixture, execute_fixtures
 from module_tests import (
 	native_imports, native_managed_access, native_managed_visibility, native_mixed, native_operand_access, native_visibility,
 )
-from rejection_tests import cases as rejection_cases, check_rejections, rejections
+from rejection_tests import case_diagnostics, case_sources, cases as rejection_cases, check_rejections, rejections
 from runner_support import bootstrap, build, compiler, fingerprint, inspect_json, llvm, report, run_example, selected, source_build, unique
 from reproduction import compiler_root, native_fixpoint, native_reproduction
 from symbol_tests import native_inspect_symbol
@@ -4449,6 +4449,22 @@ def native_expand_fields():
 	check_rejections("native_expand_fields", driver, source, timeout=10)
 
 
+def check_operand_rejections(driver, source, folder, inputs):
+	"""Check the code and original operand after the valid body exercised the same signature."""
+	expected = case_diagnostics(folder.name, folder, inputs)
+	for name, body in inputs.items():
+		code, site = expected[name]
+		source.write_text(body)
+		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+		error, = report(result, 1)["diagnostics"]
+		location = error["location"]
+		data = body.encode()
+		if (error["code"] != code or selected(data, location) != site
+				or location["range"][0] != data.rfind(site.encode())):
+			# A parameter declaration can have the same spelling as the rejected operand.
+			sys.exit(f"{folder.name}: {name} expected {code} at {site!r} in\n{body}got {error}")
+
+
 def check_borrowing(driver):
 	"""Compare implicit paths and explicit addresses through both translators."""
 	path = Path("tests/native/borrow.xlls")
@@ -4464,53 +4480,11 @@ def check_borrowing(driver):
 			sys.exit("borrowed the wrong object or evaluated a skipped cleanup")
 
 	source = build / "borrow-cases.xlls"
-	header = """%Cell = &type { n: i32 }
-declare void @inc(&ref i32)
-declare void @read(&const i32)
-declare void @cell.write(&ref %Cell)
-declare void @cell.swap(&ref ptr(%Cell))
-&generic T
-declare void @generic(&ref T)
-define void @test(ptr %raw, ptr(i8) %bytes, ptr(%Cell) ~slot, i32 %scalar, %Cell %cell,
-	&const i32 ~ro, &const ptr(i32) ~pc, ptr(i32) ~p, ptr ~unknown) {
-"""
-	source.write_text(header + """ %ssa = alloca i32
- @inc(%ssa)
- @inc(%raw)
- @inc(~p[])
- @inc(~pc[])
- @read(i32 ~ro)
- @generic(~unknown)
- @generic<i32>(%raw)
- ~slot[].write()
- ~slot.swap()
- &ret
-}
-""")
+	folder = Path("tests/fixtures/borrowing")
+	inputs = case_sources(folder.name, folder)
+	source.write_text(inputs.pop("valid"))
 	subprocess.run([driver, "build", source, "-o", output], check=True, timeout=15)
-	for body, code in (
-		("@inc(~p)", "invalid_reference_argument"),
-		("@inc(&addr(~p))", "invalid_reference_argument"),
-		("@inc(%scalar)", "invalid_reference_argument"),
-		("@inc(%cell/n)", "invalid_reference_argument"),
-		("@inc(i32 ~ro)", "invalid_reference_argument"),
-		("@inc(null)", "invalid_reference_argument"),
-		("@inc(undef)", "invalid_reference_argument"),
-		("@inc(poison)", "invalid_reference_argument"),
-		("@inc(ptr(i32) null)", "invalid_reference_argument"),
-		("@generic(%raw)", "missing_type_arguments"),
-		("~slot.write()", "incompatible_receiver"),
-		("&ref ~alias: i32 = %bytes", "storage_type_mismatch"),
-		("&ref ~alias: i32 = null", "invalid_reference_address"),
-		("&ref ~alias = i32 ~ro", "readonly_reference"),
-	):
-		# Supply a complete block so a missing terminator cannot mask acceptance.
-		source.write_text(header + body + "\n &ret\n}\n")
-		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
-		error, = report(result, 1)["diagnostics"]
-		if error["code"] != code:
-			# Require the semantic failure before erasure to LLVM pointers.
-			sys.exit(f"{body}: {error}")
+	check_operand_rejections(driver, source, folder, inputs)
 
 
 def native_expand_calls():
@@ -5135,50 +5109,15 @@ def check_pointer_operands(driver):
 			sys.exit("incorrect pointer snapshot")
 
 	source = build / "pointer-operand-cases.xlls"
-	header = """&generic T
-%Box = &type { p: ptr(T) }
-&generic T
-declare void @fill(ptr(T), i64, T)
-&generic T
-define void @probe(ptr(i8) %bytes, ptr(&const i8) %ro, ptr(ptr(&const i8)) %nested,
-	ptr(%Box(i32)) %box, ptr addrspace(1) %remote, T ~x,
-	ptr(ptr addrspace(1)) %slot, ptr([2 x %Box(i32)]) %array, ptr({ i32, %Box(i32) }) %record) {
-"""
-	source.write_text(header + """ %other = ptr addrspace(1) %remote
- %a = ptr(ptr addrspace(1)) %slot
- %b = ptr([2 x %Box(i32)]) %array
- %c = ptr({ i32, %Box(i32) }) %record
- ~copy: T = T ~x
- @fill(ptr(i32) %bytes, 64, 42)
- &ret
-}
-""")
+	folder = Path("tests/fixtures/pointer_operands")
+	inputs = case_sources(folder.name, folder)
+	source.write_text(inputs.pop("valid"))
 	ir = subprocess.check_output([driver, "expand", source], timeout=15)
 	if b"call void @llvm.memmove" not in ir or b"store i32 42," not in ir:
 		# The erased source keeps its address and the pointer settles the literal width.
 		sys.exit(f"lost typed storage or evidence: {ir!r}")
 	subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
-	for statement, code in (
-		("%p: ptr(i32) = %bytes", "storage_type_mismatch"),
-		("%p = ptr(i32) %ro", "storage_type_mismatch"),
-		("%p = ptr(ptr(i8)) %nested", "storage_type_mismatch"),
-		("%p = ptr(%Box(i8)) %box", "storage_type_mismatch"),
-		("%p = ptr(i32) %remote", "storage_type_mismatch"),
-		("%p = ptr addrspace(2) %remote", "storage_type_mismatch"),
-		("%p = ptr(ptr addrspace(2)) %slot", "storage_type_mismatch"),
-		("%p = ptr(ptr) %slot", "storage_type_mismatch"),
-		("%p = ptr([2 x %Box(i8)]) %array", "storage_type_mismatch"),
-		("%p = ptr({ i32, %Box(i8) }) %record", "storage_type_mismatch"),
-		("@fill(ptr(i32) %bytes, 64, i64 42)", "conflicting_type_arguments"),
-		("@fill<i32>(%bytes, 64, 42)", "argument_type_mismatch"),
-	):
-		# Reject a known conflict before asking LLVM to assemble anything.
-		source.write_text(header + statement + "\n &ret\n}\n")
-		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
-		error, = report(result, 1)["diagnostics"]
-		if error["code"] != code:
-			# A parser error would hide a missing compatibility check.
-			sys.exit(f"{statement}: {error}")
+	check_operand_rejections(driver, source, folder, inputs)
 
 
 def native_typed_operands():
