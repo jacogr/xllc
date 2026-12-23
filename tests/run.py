@@ -7433,9 +7433,8 @@ def native_development():
 		trace = root / "python.args"
 		trace.write_text("")
 		# Both native stages must select their provider independently of the caller.
-		make("XLLC_BINDINGS_DIR=invalid")
-		expected = ["bootstrap/xllc.py", "build", str(compiler_root), "-o", "build/stage-1/xllc.bc",
-			"--depfile", "build/stage-1/xllc.d"]
+		make("-j4", "build", "build/stage-1/xllc", "build/stage-2/xllc.bc", "XLLC_BINDINGS_DIR=invalid")
+		expected = ["bootstrap/xllc.py", "build", str(compiler_root), "-o", "build/stage-1/xllc.bc"]
 		if trace.read_text().splitlines() != expected:
 			# Only A may be built through Python.
 			sys.exit("native_development: unexpected bootstrap translation")
@@ -7443,6 +7442,30 @@ def native_development():
 		stage2 = root / "build/stage-2/xllc"
 		artifacts = (intermediate.with_suffix(".bc"), intermediate, stage2.with_suffix(".bc"),
 			stage2, driver.with_suffix(".bc"), driver, root / "build/version.txt")
+		settings = root / "build/settings"
+		native_deps = root / "build/xllc.d"
+		artifacts += (settings, native_deps, root / "build/bindings.xlls")
+
+		def query(status, *options):
+			"""Check freshness without changing any generated files, including on failure."""
+			def snapshot():
+				"""Detect replacements even if file sizes are unchanged."""
+				return {path: path.stat().st_mtime_ns for path in (root / "build").rglob("*")}
+			before = snapshot()
+			probe = subprocess.run([*args, "-q", *options], cwd=root, env=env, capture_output=True, timeout=15)
+			if probe.returncode != status or snapshot() != before:
+				# A stale result must leave the entire repair for the next build.
+				sys.exit(f"native_development: expected read-only query status {status}: {probe}")
+
+		def rebuild(*options):
+			"""Require a single bootstrap translation followed by a matching final pair."""
+			trace.write_text("")
+			make(*options)
+			if trace.read_text().splitlines() != expected:
+				# Partial recovery can reuse a generation from an incompatible toolchain.
+				sys.exit(f"native_development: expected one full rebuild for {options}")
+			make("verify")
+
 		make("verify")
 		# A mismatch must fail verification without rebuilding the changed stage.
 		stage2.with_suffix(".bc").write_bytes(b"mismatch")
@@ -7451,84 +7474,83 @@ def native_development():
 			# Verification must leave the evidence available for inspection.
 			sys.exit("native_development: verification hid a bitcode mismatch")
 		stage2.with_suffix(".bc").unlink()
-		make()
-		make("verify")
+		query(1)
+		rebuild("build/stage-2/xllc.bc")
 		before = [path.stat().st_mtime_ns for path in artifacts]
 		make()
 		if before != [path.stat().st_mtime_ns for path in artifacts]:
 			# Identical sources and settings must reuse all three generations.
 			sys.exit("native_development: unchanged invocation rebuilt the compiler")
 		# Query mode must see a clean build without touching a settings stamp.
-		make("-q")
+		query(0, "STATS=1")
 		make("test", "TEST=plain")
 		if trace.read_text().splitlines() != expected + ["-B", "tests/run.py"]:
 			# A shared fixture uses the final compiler, leaving only the runner itself to Python.
 			sys.exit("native_development: shared test reran the translator")
-		# Simulate a different cached host without overriding the running compiler.
-		settings = root / "build/stage-1/settings"
+		# A different host, architecture, checkout or truncated record cannot authorize this graph.
 		current = settings.read_text()
-		settings.write_text(current.replace(os.uname().sysname + "|", "Other|", 1))
-		probe = subprocess.run([*args, "-q"], cwd=root, env=env, timeout=15)
-		if probe.returncode != 1:
-			# A shared root path cannot establish that the saved platform still matches.
-			sys.exit("native_development: stale host settings reused")
-		# Preserve tool paths but simulate absolute graphs from a different checkout.
-		settings.write_text(current.replace(f"|{root}|", "|/moved/source|", 1))
-		probe = subprocess.run([*args, "-q"], cwd=root, env=env, timeout=15)
-		if probe.returncode != 1:
-			# Loading another checkout's graph could mask edits to local includes.
-			sys.exit("native_development: foreign checkout graph reused")
+		graph = native_deps.read_bytes()
+		native_deps.write_text("$(error loaded a foreign dependency graph)\n")
+		for field in ("host", "arch", "checkout"):
+			# Poisoned graph contents make accidental inclusion visible even on stale builds.
+			settings.write_text(current.replace(field + "=", field + "=other-", 1))
+			query(1)
+		settings.write_text(current.rstrip())
+		query(1)
 		settings.write_text(current)
-		# Removing either graph must invalidate its generation without a source edit.
-		python_deps = intermediate.with_suffix(".d")
-		native_deps = stage2.with_suffix(".d")
+		native_deps.write_bytes(graph)
+		# Missing intermediates and a lost graph both require a complete retry.
+		for missing in (intermediate, native_deps):
+			missing.unlink()
+			query(1)
+			rebuild()
+			query(0)
 
-		def dependencies(graph):
+		python_deps = root / "build/parity.d"
+
+		def dependencies(graph, target):
 			"""Check the real prerequisite list against its escaped fallback rules."""
 			rule, *fallbacks = graph.read_bytes().splitlines()
 			paths = [line.removesuffix(b":") for line in fallbacks]
 			# The compiler root is the only dependency with no empty fallback.
-			if not paths or not rule.endswith(b" " + b" ".join(paths)):
+			suffix = b" " + b" ".join(paths)
+			if not paths or not rule.startswith(target + b": ") or not rule.endswith(suffix):
 				# A missing real prerequisite would let header edits go unnoticed.
 				sys.exit(f"native_development: inconsistent prerequisites in {graph}")
-			return sorted(paths)
+			return rule.removeprefix(target + b": ").removesuffix(suffix), sorted(paths)
 
-		for missing in (native_deps, python_deps):
-			# The native sidecar alone can be recovered through the existing intermediate.
-			trace.write_text("")
-			missing.unlink()
-			probe = subprocess.run([*args, "-q"], cwd=root, env=env, timeout=15)
-			if probe.returncode != 1:
-				# Query mode must see a missing rule without regenerating it.
-				sys.exit(f"native_development: missing sidecar ignored: {missing}")
-			make()
-			if trace.read_text().splitlines() != (expected if missing == python_deps else []):
-				# A missing B rule must not force another bootstrap translation.
-				sys.exit(f"native_development: wrong generation regenerated: {missing}")
-			# Discovery order differs for imports. Compare complete escaped fallback rules.
-			python_files = dependencies(python_deps)
-			native_files = dependencies(native_deps)
+		def parity():
+			"""Generate the bootstrap inventory independently of the development recipe."""
+			subprocess.run([sys.executable, "bootstrap/xllc.py", "build", compiler_root,
+				"-o", "build/parity.bc", "--depfile", python_deps], cwd=root, env=env, check=True, timeout=120)
+			# Import discovery order differs, so compare complete escaped fallback rules.
+			python_files = dependencies(python_deps, b"build/parity.bc")
+			native_files = dependencies(native_deps, b"build/xllc")
 			if python_files != native_files:
 				# Both disk translations must track the same files.
 				sys.exit("native_development: compiler dependency inventories differ")
-			for header in ("dirent", "errno", "fcntl", "stdio", "stdlib", "string", "sys/wait", "time", "unistd"):
-				# A compacted asset under build/bindings cannot substitute for its maintained input.
-				suffix = f"/bindings/{header}.xlls".encode()
-				if not any(path.endswith(suffix) and b"/build/bindings/" not in path for path in python_files):
-					sys.exit(f"native_development: missing disk dependency for {header}")
-			make("-q")
+			# Check that a maintained header and its generated payload remain distinct.
+			if not any(path.endswith(b"/bindings/errno.xlls") and b"/build/bindings/" not in path
+					for path in native_files[1]):
+				sys.exit("native_development: missing disk dependency for errno.h")
 
-		# Membership changes must invalidate both compilers and both dependency graphs.
+		parity()
+		# Membership changes must invalidate the build even at the previous timestamp.
 		added = root / "bindings/new.xlls"
 		added.write_text("declare void @added()\n")
-		make()
+		stamp = driver.stat().st_mtime_ns
+		os.utime(added, ns=(stamp, stamp))
+		query(1)
+		rebuild()
+		parity()
 		for graph in (python_deps, native_deps):
 			# The generated asset is loaded through an ordinary embed in both stages.
 			if b"/build/bindings/new.xlls" not in graph.read_bytes():
 				sys.exit(f"native_development: missing generated asset in {graph}")
 		added.unlink()
-		make()
-		make("-q")
+		rebuild()
+		parity()
+		query(0)
 		if b"/build/bindings/new.xlls" in python_deps.read_bytes() + native_deps.read_bytes():
 			# Depfile fallback rules must allow retirement of the missing input.
 			sys.exit("native_development: deleted header remained in dependency graph")
@@ -7546,13 +7568,16 @@ def native_development():
 		# Adding a real include outside src invalidates both graphs through the root.
 		external = root / "external #$.ll"
 		external.write_text("; dependency\n")
+		alias = root / "alias.ll"
+		alias.symlink_to(external.name)
 		selected = root / compiler_root
 		original = selected.read_bytes()
-		selected.write_bytes(original + b'\n&include "../external #$.ll"\n')
-		make("-W", str(compiler_root))
+		selected.write_bytes(original + b'\n&include "../alias.ll"\n')
+		rebuild("-W", str(compiler_root))
+		parity()
 		for graph in (python_deps, native_deps):
 			# A matching escaped byte sequence alone cannot prove Make tracked the file.
-			if b"external\\ \\#$$.ll" not in graph.read_bytes():
+			if b"external\\ \\#$$.ll" not in graph.read_bytes() or b"/alias.ll" not in graph.read_bytes():
 				# A directory scan would never observe this external file.
 				sys.exit(f"native_development: missing external input in {graph}")
 		trace.write_text("")
@@ -7562,9 +7587,11 @@ def native_development():
 			# The external dependency must invalidate the Python translation too.
 			sys.exit("native_development: ignored external edit")
 		selected.write_bytes(original)
+		alias.unlink()
 		external.unlink()
-		make()
-		make("-q")
+		rebuild()
+		parity()
+		query(0)
 		if b"external\\ \\#$$.ll" in python_deps.read_bytes() + native_deps.read_bytes():
 			# Fallback rules permit rebuilding after a simultaneous include and file removal.
 			sys.exit("native_development: retained deleted external input")
@@ -7573,20 +7600,38 @@ def native_development():
 		if probe.returncode != 1:
 			# The fixture puts its instrumented Python executable first on PATH.
 			sys.exit("native_development: missing interpreter prerequisite")
-		# Observe a real partial rebuild through A, with no second Python translation.
-		intermediate.rename(intermediate.with_suffix(".real"))
-		intermediate.write_text("""#!/bin/sh
-# Record the native build and delegate to the source-built intermediate.
-printf '%s\\n' "$@" > native.args
-exec build/stage-1/xllc.real "$@"
+		# Fail only the final link after writing a partial executable and a fresh graph.
+		linker = root / "linker"
+		linker.write_text("""#!/bin/sh
+case "$FAIL_FINAL $* " in
+	1*" build/xllc.bc "*)
+		# A partial output must never replace the shipping executable.
+		for last do :; done
+		echo partial > "$last"
+		echo deliberate-final-failure >&2
+		exit 42 ;;
+esac
+exec $REAL_CLANG "$@"
 """)
-		intermediate.chmod(0o755)
-		stage2.with_suffix(".bc").unlink()
-		make()
-		if (root / "native.args").read_text().splitlines() != ["build", str(compiler_root), "-o", "build/stage-2/xllc.bc",
-				"--depfile", "build/stage-2/xllc.d"]:
-			# B must use the same selected source root as A.
-			sys.exit("native_development: wrong native translation")
+		linker.chmod(0o755)
+		env["REAL_CLANG"] = env.get("CLANG", "clang")
+		# Switch linkers on an otherwise current tree and check the new identity is reusable.
+		switched = "CLANG=./linker"
+		query(1, switched)
+		rebuild(switched)
+		query(0, switched)
+		query(1)
+		previous = driver.read_bytes()
+		names = set(driver.parent.iterdir())
+		failed = subprocess.run([*args, switched, "-W", "Makefile"], cwd=root,
+			env={**env, "FAIL_FINAL": "1"}, capture_output=True, timeout=120)
+		if (not failed.returncode or driver.read_bytes() != previous or settings.exists()
+				or set(driver.parent.iterdir()) != names - {settings} or b"deliberate-final-failure" not in failed.stderr):
+			# Both temporary siblings must be removed after the failed link.
+			sys.exit(f"native_development: unsafe final link failure: {failed}")
+		query(1, switched)
+		rebuild(switched)
+		rebuild()
 		# A fresh source timestamp must invalidate both stages without relying on sleeps.
 		prior = driver.stat().st_mtime_ns
 		trace.write_text("")

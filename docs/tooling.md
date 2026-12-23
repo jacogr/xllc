@@ -319,13 +319,15 @@ Use one Makefile, the Python standard library, a matched LLVM toolchain and a na
 | `make bench` | Verify a fresh compiler and [measure repeated workloads](bench.md) |
 | `make clean` | Remove generated artifacts under `build/` |
 
-On a clean checkout, Python emits `build/stage-1/xllc.bc`. After each translation Clang links the corresponding executable. Run `build/stage-1/xllc` on the same host root to produce `build/stage-2/xllc.bc`, then `build/stage-2/xllc` to produce `build/xllc.bc`. Make runs all three steps and reuses unchanged outputs. Make reads [generated dependency rules](inputs.md#reports-and-make) for the active inputs of each generation, including files outside `src/`. A change to an included file triggers a rebuild. Unrelated files and inactive platform inputs do not. Make also tracks the selected root, translator, resolved tool executables and the checkout directory, host, `LLVM_BIN`, `CLANG` and `LDFLAGS` settings. Run `make clean` after changes invisible to timestamps or tool paths.
+One Make recipe owns `build/xllc`. Python emits `build/stage-1/xllc.bc`. Stage 1 emits `build/stage-2/xllc.bc` and the [dependency graph](inputs.md#reports-and-make) `build/xllc.d`. Stage 2 emits `build/xllc.bc`. Clang links each generation before the next runs. Requesting an intermediate directly uses the same recipe, including under parallel Make.
+
+Make tracks active inputs outside `src/` as well as the compiler sources. Unrelated files and inactive platform inputs do not trigger a rebuild. The readable `build/settings` records the host OS and architecture, checkout, root, LLVM directory, Clang, link flags and resolved tool paths. Run `make clean` after changes invisible to timestamps or tool paths.
 
 Python reads the maintained headers in `bindings/`. Make sets `XLLC_BINDINGS_DIR` to that absolute directory when stage 1 builds stage 2, then unsets it when stage 2 builds the final executable. Run `make verify` to compare disk and embedded output. The benchmark uses disk headers so it can independently hash the workload.
 
-Python-specific tests, including the generic pilots and raw assembler forwarding, always use the bootstrap. Native CLI tests use the final `build/xllc`. Run `make test TEST=native_development` to exercise clean builds, partial rebuilds and compiler selection. To verify the compiler source directly after a build, run `build/xllc check src/xllc.xlls`.
+Python-specific tests, including the generic pilots and raw assembler forwarding, always use the bootstrap. Native CLI tests use the final `build/xllc`. Run `make test TEST=native_development` to exercise clean builds, recovery, graph parity and compiler selection. To verify the compiler source directly after a build, run `build/xllc check src/xllc.xlls`.
 
-When `build/stage-1/xllc.d` is missing, Make rebuilds the full chain. When only `build/stage-2/xllc.d` is missing, Make reuses stage 1 and rebuilds stage 2 and the final compiler. Use `make -q` to check whether a rebuild is due.
+Run `make -q` to check freshness without writing files. A missing intermediate, graph or settings record, changed settings or stale inputs trigger all three translations and links. Make invalidates settings before rebuilding and replaces the final executable only after linking succeeds. Settings are published last. After a failure, retry with `make`. Use `make verify` for comparison alone, including after a suspected mismatch.
 
 ### Inspect the active bindings
 
