@@ -27,8 +27,8 @@ Each row is a separately reviewable change. Every commit must bootstrap from cle
 | [X10](https://github.com/jacogr/xllc/issues/738) | X7, X8, X9 after review | Remove implicit providers and replacement semantics |
 | [X11](https://github.com/jacogr/xllc/issues/739) | X10 | Delete generated catalogue and obsolete build machinery |
 | [X12](https://github.com/jacogr/xllc/issues/740) | X11 | Prove the entire toolchain works outside the catalogue tree |
-| [X13](https://github.com/jacogr/xllc/issues/741) | X12 after review | Establish independent ll-libc sources and verification |
-| [X14](https://github.com/jacogr/xllc/issues/742) | X13 | Pin ll-libc and retire the in-tree catalogue |
+| [X13](https://github.com/jacogr/xllc/issues/741) | X12 after review | Establish independent xllc-bindings-libc sources and verification |
+| [X14](https://github.com/jacogr/xllc/issues/742) | X13 | Pin xllc-bindings-libc and retire the in-tree catalogue |
 
 ## Review points
 
@@ -126,7 +126,7 @@ Use the same relocated smoke test for native archives and downloaded nightlies. 
 1. **X10** removes implicit resolution in both stages. Retire `XLLC_BINDINGS_DIR`, disk overrides and embedded fallback. Update diagnostics, snapshots, help, README, agent commands, references and release guidance together. An unregistered header suggests `-I FILE`, `-I DIRECTORY` or a marked include. Show a missing export against the selected provider.
 2. **X11** removes the generated include and its Make prerequisite together, plus compaction, virtual catalogue support and obsolete tests. Preserve ordinary `&embed`, version information and independent compiler coverage.
 3. **X12** rehearses extraction with no in-tree catalogue or generated leftovers in an isolated source tree. Run clean Make, verification, tests, reproduction and package checks against a separate directory with spaces. Check an installed compiler with zero registrations and an ordinary standalone input. Compare bitcode at a fixed version after editing an unused declaration.
-4. **X13** establishes `jacogr/ll-libc` with the reviewed files, licences, coverage evidence, ABI probes, suggestions and library tests. Verify the same keys and bytes and run independent CI before removing duplicates from XLLC.
+4. **X13** populates [jacogr/xllc-bindings-libc](https://github.com/jacogr/xllc-bindings-libc) with the reviewed files, licences, coverage evidence, ABI probes, suggestions and library tests. Verify the same keys and bytes and run independent CI before removing duplicates from XLLC.
 5. **X14** pins the tested revision under `vendor/ll-libc`. Change the default to `BINDINGS_DIR ?= vendor/ll-libc/bindings`. Update source checkout, CI and archive instructions. Support an explicit local override and offline builds after checkout. The compiler implementation remains unchanged.
 
 Remote fetching, manifests, override precedence and [comment annotations](https://github.com/jacogr/xllc/issues/288) are outside this migration.
