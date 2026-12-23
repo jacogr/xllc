@@ -82,16 +82,16 @@ export LLVM_BIN="$(brew --prefix llvm)/bin"
 export SDKROOT="$(xcrun --show-sdk-path)"
 ```
 
-From the repository root, build the compiler and add it to your current shell.
+From the repository root, build the compiler and add it to your current shell. If you keep the bindings elsewhere, export their absolute path as `BINDINGS_DIR` first.
 
 ```sh
+export BINDINGS_DIR="${BINDINGS_DIR:-$PWD/bindings}"
 make build
 export PATH="$PWD/build:$PATH"
-export BINDINGS_DIR="$PWD/bindings"
 xllc --version
 ```
 
-The example imports `<stdio.h>`. Pass the checkout’s [libc bindings](docs/bindings.md#installation-and-lookup) with `-I "$BINDINGS_DIR"`. The compiler starts with no registered headers. Programs without angle imports need no binding flags.
+The example imports `<stdio.h>`. Pass the selected [libc bindings](docs/bindings.md#installation-and-lookup) with `-I "$BINDINGS_DIR"`. The compiler starts with no registered headers. Programs without angle imports need no binding flags.
 
 xllc is [self-hosting](docs/bootstrap.md). Python builds `build/stage-1/xllc`, which compiles the same sources into `build/stage-2/xllc`. That compiler builds the final `build/xllc`. Run `make verify` to compare the last two bitcode files. You can start from a clean Git checkout without a previous compiler binary.
 
@@ -123,7 +123,7 @@ xllc build sum.xlls -I "$BINDINGS_DIR" -O2 -o sum.o
 | What does this module declare? | `xllc inspect sum.xlls -I "$BINDINGS_DIR"` |
 | What are the locals and outgoing calls in this function? | `xllc inspect sum.xlls -I "$BINDINGS_DIR" --symbol @sum` |
 | Where is this function used? | `xllc inspect sum.xlls -I "$BINDINGS_DIR" --refs @sum` |
-| Which files does the compiler use? | `xllc inspect src/xllc.xlls -I bindings --usage` |
+| Which files does the compiler use? | `xllc inspect src/xllc.xlls -I "${BINDINGS_DIR:-bindings}" --usage` |
 
 Try the last command from the repository root. Add `--stats` to a build for phase timings, or run `make test` to exercise the compiler and verify that it can rebuild itself.
 

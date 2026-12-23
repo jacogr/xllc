@@ -6806,7 +6806,11 @@ def _development(job, *, recovery):
 
 	driver = root / "build/xllc"
 	trace = root / "python.args"
-	expected = ["bootstrap/xllc.py", "build", str(source), "-I", "bindings", "-o", "build/stage-1/xllc.bc"]
+	catalogue = Path(env["BINDINGS_DIR"])
+	registry = bootstrap_api().BindingRegistry(None)
+	registry.discover(str(catalogue))
+	errno_header = registry.headers[b"errno.h"]
+	expected = ["bootstrap/xllc.py", "build", str(source), "-I", str(catalogue), "-o", "build/stage-1/xllc.bc"]
 	intermediate = root / "build/stage-1/xllc"
 	stage2 = root / "build/stage-2/xllc"
 	settings = root / "build/settings"
@@ -6991,7 +6995,7 @@ exec make "$@"
 
 		# Keep one end-to-end CLI depfile as a byte-exact check on the inventory probe.
 		translation = subprocess.run([sys.executable, "bootstrap/xllc.py", "build", source,
-			"-I", "bindings", "-o", "build/parity.bc", "--depfile", python_deps], cwd=root, env=env, capture_output=True, timeout=120)
+			"-I", str(catalogue), "-o", "build/parity.bc", "--depfile", python_deps], cwd=root, env=env, capture_output=True, timeout=120)
 		if translation.returncode:
 			# Report the isolated translator's output through the coordinator.
 			sys.exit(f"native_development: {translation}")
@@ -7004,7 +7008,7 @@ exec make "$@"
 		def parity(*, baseline=False):
 			"""Rediscover the isolated bootstrap graph without reassembling unused bitcode."""
 			paths = {}
-			stage.read_module(root / source, paths, registrations=[str(root / "bindings")])
+			stage.read_module(root / source, paths, registrations=[str(catalogue)])
 			rule = stage.make_rule("build/parity.bc", paths)
 			if baseline:
 				# Check the CLI output before any later edit replaces it.
@@ -7021,13 +7025,16 @@ exec make "$@"
 				# Both disk translations must track the same files.
 				sys.exit("native_development: compiler dependency inventories differ")
 			# Both graphs must depend on the actual registered file.
-			if not any(path.endswith(b"/bindings/errno.xlls") for path in native_files[1]):
+			if stage.make_word(str(errno_header)).encode() not in native_files[1]:
 				sys.exit("native_development: missing disk dependency for errno.h")
 
 		parity(baseline=True)
 		# Membership changes must invalidate the build even at the previous timestamp.
-		added = root / "bindings/new.xlls"
-		added.write_text("&binding c <new.h>\ndeclare void @added()\n")
+		added = catalogue / "new.xlls"
+		prerequisite = stage.make_word(str(added)).encode()
+		# Never overwrite an existing provider or follow a copied symlink.
+		with added.open("x") as stream:
+			stream.write("&binding c <new.h>\ndeclare void @added()\n")
 		stamp = driver.stat().st_mtime_ns
 		os.utime(added, ns=(stamp, stamp))
 		query(1)
@@ -7035,13 +7042,13 @@ exec make "$@"
 		parity()
 		for graph in (python_deps, native_deps):
 			# Both translators track the candidate even before its first import.
-			if b"/bindings/new.xlls" not in graph.read_bytes():
+			if prerequisite not in graph.read_bytes():
 				sys.exit(f"native_development: missing candidate in {graph}")
 		added.unlink()
 		rebuild()
 		parity()
 		query(0)
-		if b"/bindings/new.xlls" in python_deps.read_bytes() + native_deps.read_bytes():
+		if prerequisite in python_deps.read_bytes() + native_deps.read_bytes():
 			# Depfile fallback rules must allow retirement of the missing input.
 			sys.exit("native_development: deleted header remained in dependency graph")
 
@@ -7051,7 +7058,7 @@ exec make "$@"
 		make("-q", "-W", str(unrelated))
 		unrelated.unlink()
 		# A maintained header edit must invalidate the build even without an asset change.
-		probe = subprocess.run([*args, "-q", "-W", str(root / "bindings/errno.xlls")], cwd=root, env=env, capture_output=True, timeout=15)
+		probe = subprocess.run([*args, "-q", "-W", str(errno_header)], cwd=root, env=env, capture_output=True, timeout=15)
 		if probe.returncode != 1:
 			# Make must see the real prerequisite as well as its fallback rule.
 			sys.exit("native_development: ignored maintained header edit")
@@ -7168,7 +7175,7 @@ exec $REAL_CLANG "$@"
 		shutil.copyfile(probe_tree / "probe.xlls", probe_tree / ".hidden/duplicate.xlls")
 		(probe_tree / "nested").symlink_to(".hidden")
 		# Copy both trees the same way, keeping the probe separate from arbitrary provider names.
-		selected = config.root / config.env.get("BINDINGS_DIR", "bindings")
+		selected = Path(config.binding_args[1])
 		for folder, name in ((selected, "catalogue"), (probe_tree, "probe")):
 			# Dereferencing would duplicate the file and recurse through the directory link.
 			shutil.copytree(folder, headers / name, symlinks=True)
@@ -7197,7 +7204,7 @@ exec $REAL_CLANG "$@"
 		_, graph = dependencies(root / "build/xllc.d", b"build/xllc")
 		if (option not in settings.read_text().splitlines() or word(str(provider)).encode() not in graph
 				or word(str(alias)).encode() not in graph or not alias.samefile(provider)
-				or word(str(root / "bindings/errno.xlls")).encode() in graph):
+				or word(str(errno_header)).encode() in graph):
 			# Only the selected tree may supply binding dependencies.
 			sys.exit("native_development: incorrect selected binding prerequisites")
 		# Run the shipping fixpoint against these binaries and the same external inputs.

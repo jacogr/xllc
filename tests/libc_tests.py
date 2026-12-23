@@ -417,10 +417,11 @@ def check_binding_annotations(abi, functions):
 
 def native_c_bindings():
 	"""Check both inventories against the compiler ABI and exercise host imports."""
-	inventory = runpy.run_path("tools/bindings.py")["inventory"]
-	# Keep the maintained coverage set while checking the chosen files by logical key.
-	providers = project_headers()
-	headers = {key: providers[key] for key in inventory()}
+	tools = runpy.run_path("tools/bindings.py")
+	headers = tools["selected_headers"]()
+	if not headers or headers != project_headers():
+		# Compare the two discovery implementations before probing any declarations.
+		sys.exit("native_c_bindings: bootstrap and native provider inventories differ")
 	select = runpy.run_path(bootstrap)["selected_ranges"]
 	driver = build / "xllc"
 	env = dict(os.environ)
@@ -721,7 +722,7 @@ def native_c_bindings():
 			invalid.touch()
 			try:
 				# The inventory must reject sources the disk loader cannot address.
-				inventory(invalid.parent)
+				tools["inventory"](invalid.parent)
 			except ValueError as error:
 				# A missing directory would not exercise the component grammar.
 				if "invalid binding path" not in str(error):

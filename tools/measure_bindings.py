@@ -28,7 +28,7 @@ def measure(clang):
 	work.mkdir(parents=True, exist_ok=True)
 	for sample, (header, names) in SAMPLES.items():
 		# Read the current declarations for the frozen sample.
-		path = AUDIT["ROOT"] / "bindings" / Path(header).with_suffix(".xlls")
+		path = AUDIT["selected_headers"]()[header]
 		report = AUDIT["audit"](clang, path, suggest=True, header=header, sample=(sample, names))
 		(work / f"{sample}.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
 		rows = report["suggestions"]

@@ -3,6 +3,7 @@
 
 """Enumerate maintained headers for ABI checks and source audits."""
 
+import os
 from pathlib import Path
 import runpy
 
@@ -11,7 +12,21 @@ import runpy
 BOOTSTRAP = runpy.run_path(str(Path(__file__).resolve().parents[1] / "bootstrap/xllc.py"))
 
 
-def inventory(root=Path("bindings")):
+def selected_headers():
+	"""Compare maintained layout at the default path and follow markers in a selected tree."""
+	default = Path(__file__).resolve().parents[1] / "bindings"
+	root = Path(os.environ.get("BINDINGS_DIR", default))
+	if root.resolve() == default.resolve():
+		# Keep strict layout and collision checks for the maintained sources.
+		return inventory(default)
+	registry = BOOTSTRAP["BindingRegistry"](None)
+	registry.discover(str(root))
+	# Ignore helpers and web keys in a mixed application directory.
+	return {key.decode("ascii"): path for key, path in sorted(registry.headers.items())
+		if registry.files[path][0] == b"c"}
+
+
+def inventory(root):
 	"""Index declared C identities, then verify maintained path conventions."""
 	headers = {}
 	seen = {}

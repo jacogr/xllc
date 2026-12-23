@@ -58,7 +58,7 @@ Use `i32` for the C `int` exponent in `ldexp` and `scalbn` and for the result of
 
 Use a separate writable `i32` slot for the exponent from `@frexp` or `@frexpf` and for the quotient bits from `@remquo` or `@remquof`. Match the integral output of `@modf` to a `double` slot and `@modff` to a `float` slot. Pass the address with `&addr(~slot)`. Both `@nan` and `@nanf` accept a protected NUL-terminated tag. The host chooses how to interpret it.
 
-On glibc Linux link with `xllc build main.xlls -I bindings -o main -lm`. Put `-lm` after any other inputs that reference math functions. On Darwin use `xllc build main.xlls -I bindings -o main`. Clang links libSystem by default. If Clang cannot find the SDK, set `export SDKROOT="$(xcrun --show-sdk-path)"`. Importing a header does not add libraries to the link command.
+On glibc Linux link with `xllc build main.xlls -I "${BINDINGS_DIR:-bindings}" -o main -lm`. Put `-lm` after any other inputs that reference math functions. On Darwin use `xllc build main.xlls -I "${BINDINGS_DIR:-bindings}" -o main`. Clang links libSystem by default. If Clang cannot find the SDK, set `export SDKROOT="$(xcrun --show-sdk-path)"`. Importing a header does not add libraries to the link command.
 
 For `@aligned_alloc` in `<stdlib.h>`, pass the alignment first and the byte count second. Use an alignment supported by the host and a size that is an integral multiple of it. Both arguments are `size_t` (`i64`). Check for null before use and release the storage with `@free`. The [shared consumer](../tests/native/c_bindings.xlls) passes the result directly to `@free`.
 
@@ -439,10 +439,10 @@ follow the final symlink. Both calls return zero on success.
 
 ```sh
 make install DESTDIR="$PWD/build/stage" PREFIX=/opt/xllc
-build/stage/opt/xllc/bin/xllc inspect example.xlls -I bindings
+build/stage/opt/xllc/bin/xllc inspect example.xlls -I "${BINDINGS_DIR:-bindings}"
 ```
 
-Both stages start with an empty registry. Use `-I bindings` from the checkout or supply the path to your own marked files or directory. An active marked `&include` also registers its key. Repeated imports share one source and keep their own locations. Quoted paths resolve relative to the importing file.
+Both stages start with an empty registry. Use `-I "${BINDINGS_DIR:-bindings}"` from the checkout or supply the path to your own marked files or directory. An active marked `&include` also registers its key. Repeated imports share one source and keep their own locations. Quoted paths resolve relative to the importing file.
 
 The former `XLLC_BINDINGS_DIR` override has no effect. Neither the executable location nor the working directory supplies implicit headers. The Make variable `BINDINGS_DIR` selects the explicit tree passed by the compiler build.
 
@@ -589,7 +589,7 @@ Native `inspect` validates imports and qualified names after collecting the enti
 ```
 
 ```sh
-build/xllc inspect example.xlls -I bindings
+build/xllc inspect example.xlls -I "${BINDINGS_DIR:-bindings}"
 ```
 
 Quoted paths resolve relative to the file containing the import and need no environment setting. Each physical file supplies its own registrations. Several imports can contribute to one namespace when overlapping exports agree on the physical function and signature.

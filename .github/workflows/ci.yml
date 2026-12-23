@@ -103,22 +103,27 @@ jobs:
           uname -sm
           "$LLVM_BIN/llvm-as" --version
           "$LLVM_BIN/clang" --version
-      - id: tests
+      - name: Run make test JOBS=${{ matrix.workers }} with external bindings
+        id: tests
         env:
           XLLC_TEST_TIMING: '1'
-        run: make test JOBS=${{ matrix.workers }}
+        run: sh tools/rehearse-bindings.sh build/rehearsal ${{ matrix.workers }}
       - name: Archive failed test groups
         if: failure() && steps.tests.outcome == 'failure'
+        working-directory: build/rehearsal/source
         run: sh tools/test-failures.sh
       - name: Upload failed test groups
         if: failure() && steps.tests.outcome == 'failure'
         uses: actions/upload-artifact@v7.0.2
         with:
           name: test-failures-${{ matrix.platform }}
-          path: build/test-failures.tar
+          path: build/rehearsal/source/build/test-failures.tar
           if-no-files-found: ignore
           retention-days: 3
       - name: Compare two native string.h audits
+        working-directory: build/rehearsal/source
+        env:
+          BINDINGS_DIR: ${{ github.workspace }}/build/rehearsal/external headers
         run: |
           python3 tools/bindings-audit.py --clang "$LLVM_BIN/clang" > build/string-first.json
           python3 tools/bindings-audit.py --clang "$LLVM_BIN/clang" > build/string-second.json

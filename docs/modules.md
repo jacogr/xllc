@@ -164,7 +164,7 @@ Importing the constructor therefore brings its concrete cleanup dependency. At t
 
 Keep ordinary `inspect` shallow. Report ordered direct edges against the source inventory with directive ranges, including duplicate edges and empty selections. Retain exposed and physical identity, declaration origin, activation and qualified first-use provenance. Distinguish an authored declaration from its emitted owner. Keep reported source and member IDs independent of internal bit offsets.
 
-Run `xllc inspect src/xllc.xlls -I bindings --usage --json` for the whole discovered graph. Reuse body resolution and discard generated sections. Do not invoke LLVM or the linker. The extra mode may diagnose incomplete bodies. M16a must work before visibility enforcement, recording resolvable sibling uses even when the new policy would reject them. Never rely on successfully checking a file in isolation to find its missing dependencies.
+Run `xllc inspect src/xllc.xlls -I "${BINDINGS_DIR:-bindings}" --usage --json` for the whole discovered graph. Reuse body resolution and discard generated sections. Do not invoke LLVM or the linker. The extra mode may diagnose incomplete bodies. M16a must work before visibility enforcement, recording resolvable sibling uses even when the new policy would reject them. Never rely on successfully checking a file in isolation to find its missing dependencies.
 
 - Group by referencing source, authored target and usage kind. Retain the first original half-open byte range and optional enum member ordinal. Counts can wait. Avoid double counting discovery and replay.
 - Identify direct includes, transitive includes, selective and namespace uses and inaccessible candidates. Preserve the target's originating declaration even when the physical owner differs. Direct edges suffice for reconstructing paths. Do not serialize closure matrices.
@@ -192,11 +192,11 @@ Illustrative usage rows, with declaration and member positions referring to the 
 Use `inspect --refs` to find uses of a function, type or symbolic literal before editing its declaration. Use the root that selects the relevant files and OS guards.
 
 ```sh
-build/xllc inspect src/xllc.xlls -I bindings --refs @cli.usage
-build/xllc inspect src/xllc.xlls -I bindings --refs @usage.describe --json
-build/xllc inspect src/xllc.xlls -I bindings --refs %Buffer
-build/xllc inspect src/xllc.xlls -I bindings --refs '&Status.Success'
-build/xllc inspect src/xllc.xlls -I bindings --refs '&Token::Word'
+build/xllc inspect src/xllc.xlls -I "${BINDINGS_DIR:-bindings}" --refs @cli.usage
+build/xllc inspect src/xllc.xlls -I "${BINDINGS_DIR:-bindings}" --refs @usage.describe --json
+build/xllc inspect src/xllc.xlls -I "${BINDINGS_DIR:-bindings}" --refs %Buffer
+build/xllc inspect src/xllc.xlls -I "${BINDINGS_DIR:-bindings}" --refs '&Status.Success'
+build/xllc inspect src/xllc.xlls -I "${BINDINGS_DIR:-bindings}" --refs '&Token::Word'
 ```
 
 Keep ordinary inspection shallow and `--usage` grouped by dependency. Choose either `--refs NAME` or `--usage`, with optional `--json` last. Resolve the sigil-bearing target once using authored identity. Use the root's registrations for exposed and qualified spellings. Allow a unique authored name elsewhere in the graph for private helper searches. Diagnose unknown or ambiguous targets with actionable locations where available. A known target with no observed sites succeeds with an empty list.
@@ -216,9 +216,9 @@ Check the result against the original signature-change question. At revision `17
 Use `inspect --symbol` to explore a single declaration. Use ordinary inspection for the module inventory, `--usage` for dependencies and `--refs` for inbound references. Select one mode per invocation.
 
 ```sh
-build/xllc inspect src/xllc.xlls -I bindings --symbol @edits.incoming --json
-build/xllc inspect src/xllc.xlls -I bindings --symbol %Buffer
-build/xllc inspect src/xllc.xlls -I bindings --symbol '&Token::Word'
+build/xllc inspect src/xllc.xlls -I "${BINDINGS_DIR:-bindings}" --symbol @edits.incoming --json
+build/xllc inspect src/xllc.xlls -I "${BINDINGS_DIR:-bindings}" --symbol %Buffer
+build/xllc inspect src/xllc.xlls -I "${BINDINGS_DIR:-bindings}" --symbol '&Token::Word'
 ```
 
 **Selection and output.** Share authored target selection with `--refs`. Keep the query spelling, candidate identity and optional member separate from usage collection. Leave reference-specific observations with that mode. Respect root registrations, qualified names, unique private helpers and ambiguity diagnostics. Looking up a declaration never activates it or substitutes a physical name.
