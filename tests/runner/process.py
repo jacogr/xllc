@@ -18,7 +18,7 @@ class Failure(Exception):
 	"""An unsuccessful test that the coordinator can report without exiting."""
 
 
-def _difference(label, expected, actual):
+def difference(label, expected, actual):
 	"""Show the first differing byte or the shorter stream's end, even for binary data."""
 	for offset, (left, right) in enumerate(zip(expected, actual)):
 		if left != right:
@@ -95,7 +95,7 @@ class Job:
 			actual = getattr(result, stream)
 			if expected is not None and actual != expected:
 				(record / f"expected-{stream}").write_bytes(expected)
-				raise Failure(f"{label} {_difference(stream, expected, actual)}")
+				raise Failure(f"{label} {difference(stream, expected, actual)}")
 		return result
 
 	def retain(self, reason):

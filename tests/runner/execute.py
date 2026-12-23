@@ -44,10 +44,12 @@ def validate_diagnostic(profile, source, doc):
 def _driver(ops, profile, source):
 	"""Run one native command, keeping machine and raw driver contracts distinct."""
 	command = profile.command
+	io = profile.io
+	io.prepare(ops.case.cwd)
 	if command in ("inspect", "check"):
 		# Machine commands validate JSON framing and diagnostics even on success.
 		machine = ops.inspect if command == "inspect" else ops.check
-		doc = machine(source, *profile.args, status=profile.exit)
+		doc = machine(source, *profile.args, status=profile.exit, stdin=io.stdin)
 	else:
 		# Raw vectors own all arguments. Presets place the source before flags.
 		args = list(profile.args) if command == "driver" else [command, source, *profile.args]
@@ -56,8 +58,8 @@ def _driver(ops, profile, source):
 			# Expansion and build failures publish their machine diagnostics to a file.
 			args.extend(["--report", report])
 		result = ops.run(command, [ops.config.native, *args], status=profile.exit,
-			inputs=[source] if source else (), stdout=profile.stdout or b"",
-			stderr=None if profile.error else profile.stderr or b"")
+			inputs=[source] if source else (), stdin=io.stdin, stdout=io.stdout or b"",
+			stderr=None if profile.error else io.stderr or b"")
 		if not profile.error:
 			# Ordinary stream and exit assertions were checked by the recorder.
 			return
@@ -81,8 +83,12 @@ def _program(ops, profile, source):
 			# An optimized-only expectation must not run the plain program.
 			continue
 		path = ops.optimize(program, Path("optimized.bc"), cwd=work) if optimized else program
-		ops.execute(path, *profile.args, optimized=optimized, status=status,
-			stdout=profile.stdout or b"", stderr=profile.stderr or b"")
+		cwd = ops.case.optimized_cwd if optimized else ops.case.cwd
+		io = profile.io
+		io.prepare(cwd)
+		ops.execute(path, *profile.args, cwd=cwd, status=status,
+			stdin=io.stdin, stdout=io.stdout or b"", stderr=io.stderr or b"")
+		io.verify(cwd, f"line {profile.line} {cwd.name}")
 
 
 def execute(job, profiles):
@@ -103,6 +109,7 @@ def execute(job, profiles):
 		else:
 			# Driver assertions apply directly to the single native invocation.
 			_driver(ops, profile, source)
+			profile.io.verify(case.cwd, f"line {profile.line} {profile.command}")
 	if len(profiles) > 1:
 		# A retained whole group should replay every successful member.
 		job.selector = job.group.name

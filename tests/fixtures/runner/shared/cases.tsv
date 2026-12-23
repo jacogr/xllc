@@ -18,3 +18,7 @@ lower	expand	["-o","out.ll"]
 lower	exit	0
 raw	driver	["expand","{fixtures}/main.xlls","-o","raw.ll"]
 raw	exit	0
+publish	expand	["-o","out.ll","--report","result.json"]
+publish	exists	out.ll
+publish	exists	result.json
+publish	absent	out.bc

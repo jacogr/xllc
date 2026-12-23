@@ -414,9 +414,20 @@ The runner scans `tests/fixtures` in directory order before requesting Make targ
 
 The [shared program](../tests/fixtures/runner/shared/cases.tsv) and [independent cases](../tests/fixtures/runner/profiles/cases.tsv) run directly from their manifests. Use literal tabs between the case name, property and values. The first occurrence sets the order. A bare name needs an external expectation such as `standalone.stdout`. The runner reads `<case>.stdout` and `<case>.stderr` as exact bytes. Unspecified program streams must be empty.
 
-Run `make test TEST=runner/shared/other` to execute just one member. The runner resolves a fixture-relative `source`, then `main.xlls`, then either `<case>.xlls` or a named statement or module in `cases.xlls`. Real files keep their original paths. Only snippets are written to private case directories. An `exit` row runs the ordinary program and `exit-o2` runs the optimized one. Supply both for both executions. Stream expectations alone imply ordinary exit zero.
+Run `make test TEST=runner/shared/other` to execute just one member. The runner resolves a fixture-relative `source`, then `main.xlls`, then either `<case>.xlls` or a named statement or module in `cases.xlls`. Real files keep their original paths. Only snippets are written to private case directories. An `exit` row runs the ordinary program and `exit-o2` runs the optimized one. Supply both for both executions. Stream or file expectations alone imply ordinary exit zero.
 
 Use `args` for program arguments or put an optional JSON array of strings after `driver`, `inspect`, `check`, `expand` or `build`. A leading `{fixtures}/` resolves to the fixture directory. Raw `driver` passes the array directly to XLLC. Other commands insert the source first. Inspect and check append `--json` and validate the machine response. Run `make test TEST=runner/profiles/bad` for an `error` row that checks a single expansion rejection by code and selected text. An explicit command such as `check` can also take an `error` row.
+
+### Byte and file expectations
+
+Use `make test TEST=runner/io/binary KEEP=1` to see the [binary fixture](../tests/fixtures/runner/io/cases.tsv) in separate `run` and `run-o2` directories. Both start with the same input and initial files. The runner compares exact bytes and reports the first differing offset, starting at zero.
+
+- Write `stdin`, `stdout` or `stderr` followed by a tab and a JSON string or array of bytes. Strings use UTF-8. An empty string or `[]` means zero bytes. Keep tabs and newlines escaped inside JSON.
+- Alternatively use `<case>.stdin`, `<case>.stdout` or `<case>.stderr`. A case input replaces the shared `stdin` file, including when empty. Without input the command receives EOF. Each stream has at most one case definition.
+- Use `initial PATH VALUE` to seed a file before each run and `unchanged PATH` to compare its final bytes with that seed. Use tabs between fields. Run `make test TEST=runner/profiles/preserve` to check a rejected expansion preserves the original output.
+- Use `file PATH VALUE` or a file under `<case>.files/` to compare output bytes. The runner checks nested files and allows extra outputs. Use `exists PATH` for a regular file and `absent PATH` to forbid any entry. Give each path one final expectation. Paths must stay inside the working directory. Run `make test TEST=runner/shared/publish` to check both IR and report publication.
+
+### Preparation and replay
 
 Declare each group's requirements alongside its check in `registered()`. A native driver command always needs the local final executable. Shared builds use `COMPILER`, including either local stage or an external executable. The Python bootstrap supports only `build`. Source-loading checks can request generated version and binding inputs independently. After filtering, the runner requests all required targets in one synchronous Make call, skipping it entirely when no targets are needed. It passes the selected toolchain and effective host flags without reusing the outer Make jobserver.
 

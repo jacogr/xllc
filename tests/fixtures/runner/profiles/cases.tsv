@@ -5,3 +5,7 @@ standalone
 bad	error	unknown_symbolic_literal	&Missing
 broken	check
 broken	error	missing_parameter_list	@broken
+preserve	expand	["-o","out.ll"]
+preserve	error	missing_parameter_list	@broken
+preserve	initial	out.ll	[13,10,0,255]
+preserve	unchanged	out.ll
