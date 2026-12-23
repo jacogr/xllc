@@ -498,6 +498,8 @@ def native_inspect_bindings():
 		(root / "sys/back").symlink_to(root, target_is_directory=True)
 		# A directory link with a header suffix must not hide valid sibling files.
 		(root / "dir.xlls").symlink_to(".", target_is_directory=True)
+		# A FIFO contributes no base key and must never be opened for shadow metadata.
+		os.mkfifo(root / "pipe.xlls")
 		(root / "bad.name.xlls").touch()
 		(root / "ignored.txt").touch()
 		(root / "z.xlls").write_bytes(b"bad\x00bytes")
@@ -508,14 +510,16 @@ def native_inspect_bindings():
 		inventory(disk, "disk", files)
 		# The inventory reads markers only, even when the remaining bytes are malformed.
 		unused = work / "unused"
-		unused.write_bytes(b"&binding c <z.h>\r\nbad\x00bytes")
+		unused.write_bytes(b"&binding c <sys/custom.h>\r\nbad\x00bytes")
 		api = work / "api"
 		api.write_bytes(b"; original\r\n&binding c <stdio.h>\r\ndeclare void @custom()\r\n")
 		alias = work / "alias"
 		alias.symlink_to(api)
 		extra = work / "extra"
 		extra.write_text("&binding c <app/new.h>\ndeclare void @extra()\n")
-		registered = {"z.h": unused, "stdio.h": alias, "app/new.h": extra}
+		pipe = work / "pipe"
+		pipe.write_text("&binding c <pipe.h>\n")
+		registered = {"sys/custom.h": unused, "stdio.h": alias, "app/new.h": extra, "pipe.h": pipe}
 		inventory(env, "embedded", embedded, registered)
 		inventory(disk, "disk", files, registered)
 		error = report(run("-I", api, f"-I{alias}", "--json"), 1)["diagnostics"][0]

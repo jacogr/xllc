@@ -7,7 +7,6 @@
 &include "report.xlls"
 &include "usage.xlls"
 &import <dirent.h> { @opendir, @readdir, @closedir, &DT_DIR, &DT_REG, &DT_LNK, &DT_UNKNOWN, &DirentTypeOffset, &DirentNameOffset }
-&import <unistd.h> { @access }
 &import <errno.h> { @errno_location }
 &import <string.h> { @strcmp, @memcpy }
 
@@ -48,8 +47,10 @@ define private i1 @bindings.insert(&ref %Arena ~arena, &ref %BindingKeys ~keys, 
 	&ret true
 }
 
-; Visit only real directories with valid header components. Never follow directory links.
-define private i1 @bindings.walk(&ref %Context ~ctx, &ref %BindingKeys ~keys, %Str %prefix) {
+; A nonempty target restricts discovery to the components of one relative header path.
+; Both modes skip directory links and special files without opening their contents.
+define private i1 @bindings.walk(&ref %Context ~ctx, &ref %BindingKeys ~keys, %Str %prefix, %Str %target) {
+	%single = icmp ne i64 %target/len, 0
 	~path: %Buffer = zeroinitializer
 	&defer @buffer.destroy(~path)
 	&try @buffer.append(~path, ~ctx/imports/directory)
@@ -58,11 +59,17 @@ define private i1 @bindings.walk(&ref %Context ~ctx, &ref %BindingKeys ~keys, %S
 	%dir = @opendir(~path/data)
 	; An unreadable override cannot fall back to the embedded table.
 	&if icmp eq ptr %dir, null {
+		; An explicit key needs no readable base directory to supply its bytes.
+		&if %single { &ret true }
 		~path/len = sub i64 ~path/len, 1
 		&ret @include.unreadable(&addr(~ctx/diagnostics), zeroinitializer, @buffer.view(~path))
 	}
 	&defer @closedir(%dir)
 	%directory_len = sub i64 ~path/len, 1
+	%slash = @str.find_byte(%target, '/')
+	~component: %Str = %target
+	; A nested selection descends only through the matching real directory.
+	&if icmp ne i64 %slash, -1 { ~component = @str.slice(%target, 0, %slash) }
 	~slot: ptr(i32) = @errno_location()
 	; Directory streams signal both end and error through a null entry.
 	&while true {
@@ -75,7 +82,16 @@ define private i1 @bindings.walk(&ref %Context ~ctx, &ref %BindingKeys ~keys, %S
 			&break
 		}
 		%name = @machine.string(&addr(~entry[&DirentNameOffset]))
+		; Ignore unrelated entries before inspecting their type or opening a subtree.
+		&if %single {
+			; The name must match the next component exactly.
+			&if !@str.equal(%name, ~component) { &continue }
+		}
 		%kind = ~entry[&DirentTypeOffset]
+		; An unknown type cannot establish membership in the base inventory.
+		&if icmp eq i8 %kind, &DT_UNKNOWN { &break }
+		; A non-directory cannot provide a descendant of the requested path.
+		&if and i1 &(icmp ne i64 %slash, -1), &(icmp ne i8 %kind, &DT_DIR) { &ret true }
 		; Directory names cannot contain dots, including the two traversal entries.
 		&if icmp eq i8 %kind, &DT_DIR {
 			; Skip invalid subtrees before opening any children.
@@ -85,13 +101,20 @@ define private i1 @bindings.walk(&ref %Context ~ctx, &ref %BindingKeys ~keys, %S
 			&try @buffer.append(~sub, %prefix)
 			&try @buffer.append(~sub, %name)
 			&try @buffer.append_byte(~sub, '/')
-			&try @bindings.walk(~ctx, ~keys, @buffer.view(~sub))
+			; The selected component has no other candidate in this directory.
+			&if %single {
+				%rest = @str.slice(%target, &(add i64 %slash, 1), %target/len)
+				&ret @bindings.walk(~ctx, ~keys, @buffer.view(~sub), %rest)
+			}
+			&try @bindings.walk(~ctx, ~keys, @buffer.view(~sub), zeroinitializer)
 			&continue
 		}
-		; Refuse an incomplete listing on filesystems without entry type information.
-		&if icmp eq i8 %kind, &DT_UNKNOWN { &break }
 		; File aliases use the same canonical lookup as an explicit import.
-		&if and i1 &(icmp ne i8 %kind, &DT_REG), &(icmp ne i8 %kind, &DT_LNK) { &continue }
+		&if and i1 &(icmp ne i8 %kind, &DT_REG), &(icmp ne i8 %kind, &DT_LNK) {
+			; The selected name is a special file, so no base header exists.
+			&if %single { &ret true }
+			&continue
+		}
 		; Ignore unrelated files and names the header grammar cannot address.
 		&if icmp ule i64 %name/len, 5 { &continue }
 		%end = sub i64 %name/len, 5
@@ -105,14 +128,16 @@ define private i1 @bindings.walk(&ref %Context ~ctx, &ref %BindingKeys ~keys, %S
 			~path/len = %directory_len
 			&try @buffer.append(~path, %name)
 			&try @buffer.append_byte(~path, 0)
-			%target = @opendir(~path/data)
+			%link = @opendir(~path/data)
 			; Never enumerate the target. Leave file aliases to canonical input lookup.
-			&if icmp ne ptr %target, null {
-				@closedir(%target)
+			&if icmp ne ptr %link, null {
+				@closedir(%link)
 				&continue
 			}
 		}
 		&try @bindings.insert(~ctx/arena, ~keys, %prefix, %stem)
+		; A selected leaf completes the probe without visiting any more siblings.
+		&if %single { &ret true }
 	}
 	&ret @imports.header_error(~ctx, zeroinitializer, &s"unreadable_source", &s"cannot enumerate bindings directory", &s"select a header explicitly")
 }
@@ -126,7 +151,7 @@ define private i1 @bindings.add_key(&ref %Arena ~arena, &ref %BindingKeys ~keys,
 define private i1 @bindings.keys(&ref %Context ~ctx, &ref %BindingKeys ~keys) {
 	; A configured directory replaces the embedded inventory in full.
 	&if icmp ne i64 ~ctx/imports/directory/len, 0 {
-		&try @bindings.walk(~ctx, ~keys, zeroinitializer)
+		&try @bindings.walk(~ctx, ~keys, zeroinitializer, zeroinitializer)
 	} &else {
 		%items: %HeaderBindings = load %Slice, ptr @bindings.inventory
 		~i: i64 = 0
@@ -153,21 +178,10 @@ define private i1 @bindings.shadow(&ref %Context ~ctx, %Str %key, %Str %relative
 		~shadow = @imports.builtin(%key, ~unused)
 		&ret true
 	}
-	~path: %Buffer = zeroinitializer
-	&defer @buffer.destroy(~path)
-	; Build the same slash-terminated directory and relative name as disk lookup.
-	&try @buffer.append(~path, ~ctx/imports/directory)
-	&try @buffer.append(~path, %relative)
-	&try @buffer.append_byte(~path, 0)
-	; A new key may have no corresponding file or parent directory.
-	&if icmp ne i32 &(@access(~path/data, 0)), 0 { &ret true }
-	%dir = @opendir(~path/data)
-	; Directories with header-like names are not base entries.
-	&if icmp ne ptr %dir, null {
-		@closedir(%dir)
-		&ret true
-	}
-	~shadow = true
+	~keys: %BindingKeys = zeroinitializer
+	; Use the same entry types and directory-link policy as the complete inventory.
+	&try @bindings.walk(~ctx, ~keys, zeroinitializer, %relative)
+	~shadow = icmp ne ptr ~keys/first, null
 	&ret true
 }
 
@@ -251,7 +265,7 @@ define private i1 @bindings.render(&ref %Context ~ctx, &ref %Json ~out, %Str %ke
 		&try @buffer.append(~out/buffer, ~provider)
 		&try @buffer.append_byte(~out/buffer, 10)
 	}
-	; Selection must not enumerate or touch any other header.
+	; Selection never opens unrelated headers or subtrees.
 	&if icmp ne ptr %key/data, null {
 		&try @bindings.item(~ctx, ~out, %key, %json, %source)
 	} &else {
