@@ -12,8 +12,8 @@ import sys
 from runner_support import selected, unique
 
 
-def cases(group, folder):
-	"""Pair every standalone module or statement with one diagnostic expectation."""
+def case_sources(group, folder):
+	"""Expand the shared template for statements and retain standalone modules verbatim."""
 	path = folder / "cases.xlls"
 	template, *blocks = path.read_text().split("\n; case")
 	_, marker, template = template.partition("; template\n")
@@ -33,6 +33,11 @@ def cases(group, folder):
 			source = template.replace("  ; body\n", source)
 		sources[name] = source
 
+	return sources
+
+
+def case_diagnostics(group, folder, sources):
+	"""Require one expectation for each input that should be rejected."""
 	path = folder / "diagnostics.tsv"
 	expected = {}
 	for number, row in enumerate(path.read_text().splitlines(), 1):
@@ -49,7 +54,13 @@ def cases(group, folder):
 		# Either direction can leave a case untested after a rename.
 		sys.exit(f"{group}: {folder} missing expectations {sorted(sources.keys() - expected.keys())}, "
 			f"missing inputs {sorted(expected.keys() - sources.keys())}")
-	return sources, expected
+	return expected
+
+
+def cases(group, folder):
+	"""Pair every standalone module or statement with one diagnostic expectation."""
+	sources = case_sources(group, folder)
+	return sources, case_diagnostics(group, folder, sources)
 
 
 def rejections(group, driver, bad, report=None, *, timeout=15):
