@@ -7853,6 +7853,39 @@ def native_machine_report():
 			if doc["invocations"][0].get(key) != value:
 				# The original process result must outlive captured stderr.
 				sys.exit(f"native_machine_report: lost process outcome: {doc}")
+		# UTF-8 trivia, a prototype and a global separate the three definitions.
+		raw = b'define i32 @"raw id"(i32 %x) { ret i32 %x }'
+		last = b'define void @last() { ret void }'
+		source.write_bytes(b'; \xcf\x80\n' + raw + b'\ndeclare void @skip()\n@flag = global i8 1\n'
+			b'define i32 @copy(i32 ~x) {\n ~s: ptr(i8) = &z"abc"\n &ret ~x\n}\n' + last + b'\n')
+		doc = compare("expand")
+		ir = run("expand", source).stdout
+		# Locate the rewritten definition independently of every reported count.
+		begin = ir.index(b"define i32 @copy(")
+		end = ir.index(b"\n}", begin) + 2
+		expected = [(b'@"raw id"', raw), (b"@copy", ir[begin:end]), (b"@last", last)]
+		rows = doc["functions"]
+		if [row["name"] for row in rows] != [name.decode() for name, _ in expected]:
+			sys.exit(f"native_machine_report: wrong definitions: {rows}")
+		previous = 0
+		for row, (name, definition) in zip(rows, expected):
+			start, stop = row["output_range"]
+			size = sum(row[key] for key in ("header", "allocations", "prologue", "body"))
+			if (not previous <= start < stop <= len(ir) or stop - start != size
+					or ir[start:stop] != definition or source.read_bytes()[slice(*row["location"]["range"])] != name):
+				sys.exit(f"native_machine_report: wrong definition range: {row}")
+			previous = stop
+		if (not all(rows[1][key] for key in ("allocations", "prologue", "literal_bytes"))
+				or b"@.xllc.str.1 =" not in ir[previous:]):
+			sys.exit(f"native_machine_report: missing generated sections: {rows}")
+		# Keep retained files outside the later checks for leaked workspaces.
+		(root / "saved").mkdir()
+		saved = run("build", source, "-o", root / "saved/test.bc", "--save-temps", "--report", report)
+		retained = json.loads(report.read_bytes())
+		if (saved.returncode or retained["functions"] != rows
+				or (root / retained["artifacts"]["expanded"]).read_bytes() != ir):
+			sys.exit(f"native_machine_report: retained IR mismatch: {saved}")
+
 		source.write_bytes(prefix + good + b"define i32 @bad() {\n &ret ~missing\n}\n")
 		doc = compare("expand", status=1)
 		if doc["failed_stage"] != "expand" or [row["name"] for row in doc["functions"]] != ["@main"]:
