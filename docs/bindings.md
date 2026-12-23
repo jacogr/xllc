@@ -19,6 +19,7 @@ The [maintained disk bindings](../bindings) cover the compiler's libc and POSIX 
 |---|---|
 | [arpa/inet.h](../bindings/arpa/inet.xlls) | inet_pton, inet_ntop and text buffer capacities |
 | [sys/socket.h](../bindings/sys/socket.xlls) | Socket descriptors, addresses, options, transfers and shutdown |
+| [netdb.h](../bindings/netdb.xlls) | getaddrinfo, freeaddrinfo, getnameinfo, gai_strerror, %Addrinfo and conversion flags and errors |
 | [netinet/in.h](../bindings/netinet/in.xlls) | %SockaddrIn, %SockaddrIn6, IPPROTO_TCP and IPPROTO_UDP |
 | [locale.h](../bindings/locale.xlls) | setlocale, localeconv and the six C11 category constants |
 | [ctype.h](../bindings/ctype.xlls) | C11 narrow character predicates and case conversions |
@@ -270,6 +271,22 @@ with the buffer capacity in bytes. Check the returned length before
 reading the output. A returned address length greater than capacity
 indicates truncation. For transfers, check the signed `i64` byte count
 for errors and partial progress.
+
+### Address lists
+
+Initialize `%Addrinfo` hints to zero before choosing a family, socket type
+and flags. Use `&AI_NUMERICHOST` and `&AI_NUMERICSERV` together for numeric
+input. Check the return code from `@getaddrinfo` before using its output.
+Zero indicates success. Pass other codes to `@gai_strerror` and copy the
+borrowed message before another lookup or thread exit. For `&EAI_SYSTEM`,
+save errno before another call.
+
+Keep the list head while following `ai_next`. The address and optional
+canonical name borrow storage from the list. Pass `ai_addr` and
+`ai_addrlen` to `@getnameinfo` with `&NI_NUMERICHOST` and
+`&NI_NUMERICSERV` for numeric output. Supply separate buffers and byte
+capacities, using null and zero for an unwanted output. Release the list
+once with `@freeaddrinfo` after the last use of its contents.
 
 ### Wide strings and conversion state
 

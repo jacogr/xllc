@@ -737,6 +737,15 @@ def check_binding_annotations(abi, functions):
 		# Preserve the raw timing buffer and the typed calendar arguments.
 		if functions[name]["parameters"][slot]["type"]["spelling"] != spelling:
 			sys.exit(f"native_c_bindings: changed time argument for {name} slot {slot}")
+	for name, slot, spelling in (("getaddrinfo", 1, "ptr(&const i8)"), ("getaddrinfo", 2, "ptr(&const i8)"),
+			("getaddrinfo", 3, "ptr(&const %Addrinfo)"), ("getaddrinfo", 4, "ptr(ptr(%Addrinfo))"),
+			("freeaddrinfo", 1, "ptr(%Addrinfo)"), ("gai_strerror", 0, "ptr(&const i8)"),
+			("getnameinfo", 1, "ptr(&const)"), ("getnameinfo", 3, "ptr(i8)"), ("getnameinfo", 5, "ptr(i8)")):
+		# Keep the writable list slot distinct from borrowed address data.
+		item = functions[name]
+		arg = item["parameters"][slot - 1] if slot else None
+		if (arg and arg["mode"] != "ordinary") or (arg["type"] if arg else item["return"])["spelling"] != spelling:
+			sys.exit(f"native_c_bindings: changed resolver pointer for {name} slot {slot}")
 	# Addresses and option payloads vary by family or option. Length slots are socklen_t.
 	for name, slots in {"socketpair": {3: "ptr([2 x i32])"}, "bind": {1: "ptr(&const)"}, "connect": {1: "ptr(&const)"},
 			"accept": {1: "ptr", 2: "ptr(i32)"}, "getsockname": {1: "ptr", 2: "ptr(i32)"},
@@ -924,6 +933,10 @@ def native_c_bindings():
 			if missing:
 				sys.exit(f"native_c_bindings: {host} missing {key} {sorted(missing)}")
 		omissions.update(("arpa/inet.h", name) for name in abi["BYTE_ORDER"])
+		for name in ("gethostbyname", "gethostbyaddr"):
+			# Preserve the legacy hostent deferrals.
+			if ("netdb.h", name) not in skips:
+				sys.exit(f"native_c_bindings: {host} missing {name} deferral")
 		for name in ("sendmsg", "recvmsg"):
 			# Require an explicit deferral until the message records are available.
 			if ("sys/socket.h", name) not in skips:
@@ -981,6 +994,12 @@ def native_c_bindings():
 			expanded = subprocess.check_output([driver, "expand", all_headers], env=env, timeout=30).decode()
 			check_integer_constants(abi, clang, constants, expanded)
 			check_socket_layouts(abi, driver, env, clang, work, host)
+			# Pointer order differs despite identical record size and alignment.
+			check_record_layout(abi, driver, env, clang, work, "netdb.h", "Addrinfo", "addrinfo", {
+				"ai_flags": ("int", "i32"), "ai_family": ("int", "i32"), "ai_socktype": ("int", "i32"),
+				"ai_protocol": ("int", "i32"), "ai_addrlen": ("socklen_t", "i32"),
+				"ai_addr": ("struct sockaddr *", "ptr(&const)"), "ai_canonname": ("char *", "ptr(&const i8)"),
+				"ai_next": ("struct addrinfo *", "ptr(%Addrinfo)")})
 			check_record_layout(abi, driver, env, clang, work, "time.h", "Timespec", "timespec",
 				{"tv_sec": ("long", "i64"), "tv_nsec": ("long", "i64")})
 			# Darwin declares a mutable zone pointer. Both bindings protect the borrowed name.

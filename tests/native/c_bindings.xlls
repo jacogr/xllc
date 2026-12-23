@@ -1,6 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import <netdb.h> { %Addrinfo, @getaddrinfo, @freeaddrinfo, @getnameinfo, &AI_NUMERICHOST, &AI_NUMERICSERV, &NI_NUMERICHOST, &NI_NUMERICSERV }
 &import <arpa/inet.h> { @inet_pton, @inet_ntop, &INET_ADDRSTRLEN, &INET6_ADDRSTRLEN }
 &import <sys/socket.h> { &AF_INET, &AF_INET6, &AF_UNIX, &SOCK_STREAM, &SOL_SOCKET, &SO_TYPE, @socketpair, @getsockopt }
 &import <sys/stat.h> { @futimens, @utimensat }
@@ -67,6 +68,25 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	&if icmp ne i32 ~capacity, 4 { &ret 98 }
 	; Verify the option against the requested socket type.
 	&if icmp ne i32 ~kind, &SOCK_STREAM { &ret 99 }
+	; Require numeric input and output to avoid DNS and service database lookups.
+	~hints: %Addrinfo = zeroinitializer
+	~hints/ai_flags = or i32 &AI_NUMERICHOST, &AI_NUMERICSERV
+	~hints/ai_family = &AF_INET
+	~hints/ai_socktype = &SOCK_STREAM
+	~head: ptr(%Addrinfo) = null
+	%lookup = @getaddrinfo(&"127.0.0.1", &"1234", &addr(~hints), &addr(~head))
+	; A failed lookup provides no list to release.
+	&if icmp ne i32 %lookup, 0 { &ret 100 }
+	; Only a nonempty result supplies address storage.
+	&if icmp eq ptr ~head, null { &ret 101 }
+	~service: [6 x i8]
+	%numeric = or i32 &NI_NUMERICHOST, &NI_NUMERICSERV
+	%named = @getnameinfo(~head[]/ai_addr, ~head[]/ai_addrlen, null, 0, &addr(~service[0]), 6, %numeric)
+	@freeaddrinfo(~head)
+	; The service buffer belongs to the caller after list release.
+	&if icmp ne i32 %named, 0 { &ret 102 }
+	; Check the numeric port and its terminator.
+	&if icmp ne i32 &(@memcmp(&addr(~service[0]), &"1234", 5)), 0 { &ret 103 }
 	; Select the portable C locale before classification and conversion.
 	%locale = @setlocale(&LC_ALL, &"C")
 	; Check the borrowed name before another call can overwrite it.
