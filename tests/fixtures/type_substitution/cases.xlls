@@ -1,0 +1,51 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; template
+&generic T
+define void @probe(&ref T ~item) {
+&alias %Cell = T
+  ; body
+ret void
+}
+
+; case module qualified
+&import <string.h> as libc
+%Size = &alias i64
+@address = global &type(ptr) libc::@strlen
+
+; The argument type is discovered without evaluating the mutable operand twice.
+define i64 @length(ptr ~value) {
+ %n = call &type(%Size) libc::@strlen(&typeof(~value) ~value)
+ ret &type(%Size) %n
+}
+
+; case statement generic-type
+%slot = alloca &type(T)
+
+; case statement local-alias
+%slot = alloca &type(%Cell)
+
+; case statement parameter-typeof
+%slot = alloca &typeof(~item)
+
+; case statement dynamic-array
+%slot = alloca &type([2 x %Cell])
+
+; case statement unbounded-array
+%slot = alloca &type([i32])
+
+; case statement missing-template
+%slot = alloca &type(ptr(%Missing(i32)))
+
+; case statement unknown-value
+%slot = alloca &typeof(%unknown)
+
+; case statement call-query
+%slot = alloca &typeof(@next())
+
+; case statement extra-operand
+%slot = alloca &type(i32, i16)
+
+; case statement bare-marker
+%slot = alloca &type

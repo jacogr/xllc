@@ -4758,6 +4758,31 @@ def native_inferred_bindings():
 			sys.exit(f"native_inferred_bindings: {case} expected {code} at {site!r} for\n{body}got {error}")
 
 
+def check_type_rejection(driver, source, body, code, site, *, position=None, origin=None):
+	"""Check the written type or operand and any earlier constraint that explains the failure."""
+	source.write_text(body)
+	result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+	error, = report(result, 1)["diagnostics"]
+	data = source.read_bytes()
+
+	def matches(location, spelling, point):
+		"""Disambiguate repeated spellings independently of the reported range."""
+		if point is None and data.count(spelling.encode()) != 1:
+			# New repeated uses need an explicit location in the owning test.
+			sys.exit(f"{source}: specify the occurrence of {spelling!r} in\n{body}")
+		start = location["range"][0]
+		actual = data.count(b"\n", 0, start) + 1, start - data.rfind(b"\n", 0, start)
+		return (selected(data, location) == spelling and actual == (location["line"], location["column"])
+			and (point is None or actual == point))
+
+	if error["code"] != code or not error.get("help") or not matches(error["location"], site, position):
+		# Guidance must identify the original operand even after substitution.
+		sys.exit(f"{source}: expected {code} at {site!r} {position} in\n{body}got {error}")
+	if origin and not matches(error["related"]["location"], *origin):
+		# A later declaration or conflicting argument must not replace the first origin.
+		sys.exit(f"{source}: expected earlier {origin} in\n{body}got {error}")
+
+
 def native_nested_inference():
 	"""Compare nested decisions with explicit layouts and preserve original diagnostic spans."""
 	driver = build / "xllc"
@@ -4781,56 +4806,34 @@ def native_nested_inference():
 		# The runtime trace covers evaluation order, widths and sibling completion.
 		sys.exit("native_nested_inference: wrong layout or repeated effect")
 
-	header = """
-&generic T
-declare T @id(T)
-&generic T
-declare T @choose(T, T)
-&generic T
-declare ptr(T) @make()
-&generic T
-declare ptr(T) @pass(ptr(T))
-&generic T
-declare ptr(T) @first(ptr(T), ptr(T))
-&generic T
-declare i64 @only(T)
-&generic T
-declare i32 @hidden()
+	folder = Path("tests/fixtures/nested_inference")
+	inputs = case_sources(folder.name, folder)
+	seed = inputs.pop("chain")
 
-; Provide established evidence independently of any literal defaults.
-define void @probe(i16 %small, i32 %wide, ptr(i16) %short, ptr(i32) %word) {
-"""
+	def nested(depth):
+		"""Generate both sides of the depth limit from the same probe."""
+		return seed.replace("@id(42)", "@id(" * depth + "42" + ")" * depth)
+
 	# A long chain must finish within one discovery and one completion per call.
-	source.write_text(header + "~x: i32 = " + "@id(" * 63 + "42" + ")" * 63 + "\nret void\n}\n")
+	source.write_text(nested(63))
 	chain = subprocess.check_output([driver, "expand", source], timeout=15)
 	if chain.count(b"call void @id(") != 63:
 		# Each nested result needs one independent output slot and invocation.
 		sys.exit("native_nested_inference: incomplete or repeated call chain")
-	for statement, code, site, first in (
-		("~x: i32 = " + "@id(" * 65 + "42" + ")" * 65, "expression_depth", "@id(42)", None),
-		("~x: ptr(i32) = &(select i1 true, ptr &(@pass(@make())), ptr null)", "missing_type_arguments", "@pass", None),
-		("~x = @first(@make(), @make())", "missing_type_arguments", "@first", None),
-		("~x = @pass(@make())\n~y: ptr(i16) = ~x", "missing_type_arguments", "@pass", None),
-		("~x = @only(@hidden())", "missing_type_arguments", "@hidden", None),
-		("~x: i32 = @id(@id(i16 42))", "storage_type_mismatch", "@id(@id(i16 42))", None),
-		("~x: i32 = @id(@id<i16>(42))", "storage_type_mismatch", "@id(@id<i16>(42))", None),
-		("~x = @id(@choose(%small, %wide))", "conflicting_type_arguments", "%wide", "%small"),
-		("~x: i32 = @choose(@id(%small), %wide)", "conflicting_type_arguments", "%wide", "@id(%small)"),
-		("~x = @choose(@id('*'), @id(42))", "conflicting_type_arguments", "@id(42)", "@id('*')"),
-		("~x = @first(@pass(%short), %word)", "conflicting_type_arguments", "%word", "@pass(%short)"),
-		('~x = @first(@pass(&z"x"), %word)', "argument_type_mismatch", '&z"x"', None),
-	):
-		# A weaker context cannot repair conflicting hard evidence or reinterpret a byte pointer.
-		source.write_text(header + statement + "\nret void\n}\n")
-		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
-		error, = report(result, 1)["diagnostics"]
-		data = source.read_bytes()
-		if error["code"] != code or selected(data, error["location"]) != site or not error.get("help"):
-			# Missing evidence and mismatches must cite the original operand or callee.
-			sys.exit(f"native_nested_inference: {statement}: {error}")
-		if first and selected(data, error["related"]["location"]) != first:
-			# A second argument must never replace the first constraint's origin.
-			sys.exit(f"native_nested_inference: lost first origin: {error}")
+	check_type_rejection(driver, source, nested(65), "expression_depth", "@id(42)")
+	# Distinguish callee and argument uses from their declarations in the shared signature.
+	positions = {
+		"opaque-select": (19, 40), "no-evidence": (19, 6), "later-binding": (19, 6), "hidden-result": (19, 12),
+		"conflicting-arguments": (19, 26), "conflicting-result": (19, 32), "pointer-width": (19, 28),
+	}
+	origins = {
+		"conflicting-arguments": ("%small", (19, 18)), "conflicting-result": ("@id(%small)", (19, 19)),
+		"default-width": ("@id('*')", (19, 14)), "pointer-width": ("@pass(%short)", (19, 13)),
+	}
+	expected = case_diagnostics(folder.name, folder, inputs)
+	for name, body in inputs.items():
+		# The first constraint remains visible even if the second operand conflicts.
+		check_type_rejection(driver, source, body, *expected[name], position=positions.get(name), origin=origins.get(name))
 
 
 def native_local_queries():
@@ -4928,54 +4931,25 @@ def native_local_aliases():
 		# The function-wide annotation outlives the arm that provided its alias.
 		sys.exit("native_local_aliases: alias array growth changed a saved type")
 
-	header = """
-%Native = type { i32 }
-%Word = &alias i32
-&generic T
-%Box = &type { item: ptr(T) }
-&generic T
-%Link = &alias ptr(T)
-
-; A local alias can use T, but it cannot declare another generic template.
-&generic T
-define void @probe(&ref T ~item) {
- %raw = add i32 1, 2
-"""
-	for statement, code, site, first in (
-		("&alias %A = i32\n&if true {\n &alias %A = ptr(%A)\n &alias %A = i8\n}", "duplicate_local_alias", "%A", "%A"),
-		("&alias %A = i32\n&alias %A = i8", "duplicate_local_alias", "%A", "%A"),
-		('&alias %"A" = i32\n&alias %A = i8', "duplicate_local_alias", "%A", '%"A"'),
-		("&alias %A = i32\nbr label %next\nnext:\n&alias %A = i8", "duplicate_local_alias", "%A", "%A"),
-		("&alias %Native = i32", "local_alias_conflict", "%Native", "%Native"),
-		("&alias %Word = i32", "local_alias_conflict", "%Word", "%Word"),
-		("&alias %Box = i32", "local_alias_conflict", "%Box", "%Box"),
-		("&alias %Link = i32", "local_alias_conflict", "%Link", "%Link"),
-		("&alias %A = %A", "unknown_named_type", "%A", None),
-		("&alias %A = ptr(%B)\n&alias %B = i32", "unknown_named_type", "%B", None),
-		("&alias %A = ptr(%Missing(i32))", "unknown_named_type", "%Missing", None),
-		("&alias %A = &typeof(%raw)", "unknown_query_value", "%raw", None),
-		("&alias %A = ptr(i32 garbage)", "invalid_local_alias", "i32 garbage", None),
-		("&alias %A(T) = ptr(T)", "invalid_local_alias", "(T)", None),
-		("&generic U\n&alias %A = ptr(U)", "misplaced_generic", "&generic", None),
-		("&alias %A = i32\n~x: %A(i16)", "unexpected_type_arguments", "(i16)", "%A"),
-		("&alias %A = T\n~x: [2 x %A]", "dynamic_member", "%A", None),
-		("&if true { &alias %A = i8 } &else { ~x: %A }", "unknown_named_type", "%A", None),
-		("&while false { &alias %A = i8 }\n~x: %A", "unknown_named_type", "%A", None),
-	):
+	# The inner duplicate has three earlier matching spellings, only one is its declaration.
+	positions = {
+		"inner-duplicate": (16, 9), "duplicate": (14, 8), "quoted-duplicate": (14, 8), "after-label": (16, 8),
+		"native-name": (13, 8), "alias-name": (13, 8), "generic-name": (13, 8), "generic-alias": (13, 8),
+		"self-reference": (13, 13), "forward-reference": (13, 17), "raw-query": (13, 21),
+		"local-parameter": (13, 10), "generic-binder": (13, 1), "dynamic-array": (14, 10),
+		"sibling-arm": (13, 41), "loop-scope": (14, 5),
+	}
+	origins = {
+		"inner-duplicate": ("%A", (15, 9)), "duplicate": ("%A", (13, 8)),
+		"quoted-duplicate": ('%"A"', (13, 8)), "after-label": ("%A", (13, 8)),
+		"native-name": ("%Native", (2, 1)), "alias-name": ("%Word", (3, 1)),
+		"generic-name": ("%Box", (5, 1)), "generic-alias": ("%Link", (7, 1)),
+		"alias-arguments": ("%A", (13, 8)),
+	}
+	inputs, expected = rejection_cases("native_local_aliases", Path("tests/fixtures/local_aliases"))
+	for name, body in inputs.items():
 		# Reject unresolved targets at the declaration even if nobody uses them.
-		source.write_text(header + statement + "\nret void\n}\n")
-		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
-		error, = report(result, 1)["diagnostics"]
-		data = source.read_bytes()
-		if error["code"] != code or selected(data, error["location"]) != site or not error.get("help"):
-			# Identify the original name or type fragment and a usable correction.
-			sys.exit(f"native_local_aliases: {statement}: {error}")
-		if first:
-			# A duplicate or template application must identify the earlier declaration.
-			related = error["related"]["location"]
-			if selected(data, related) != first or related["range"][0] >= error["location"]["range"][0]:
-				# Matching spellings alone cannot distinguish the two declaration sites.
-				sys.exit(f"native_local_aliases: missing original declaration: {error}")
+		check_type_rejection(driver, source, body, *expected[name], position=positions.get(name), origin=origins.get(name))
 
 
 def native_type_substitution():
@@ -5012,16 +4986,9 @@ def native_type_substitution():
 
 	source = build / "type-substitution-cases.xlls"
 	# Import resolution selects the qualified name while each adjacent type has its own edit.
-	source.write_text("""&import <string.h> as libc
-%Size = &alias i64
-@address = global &type(ptr) libc::@strlen
-
-; The argument type is discovered without evaluating the mutable operand twice.
-define i64 @length(ptr ~value) {
- %n = call &type(%Size) libc::@strlen(&typeof(~value) ~value)
- ret &type(%Size) %n
-}
-""")
+	folder = Path("tests/fixtures/type_substitution")
+	inputs = case_sources(folder.name, folder)
+	source.write_text(inputs.pop("qualified"))
 	env = dict(os.environ, XLLC_BINDINGS_DIR=str(Path("bindings").resolve()))
 	calls = subprocess.check_output([driver, "expand", source], env=env, timeout=15)
 	if b"@address = global ptr @strlen" not in calls or b"call i64 @strlen(ptr %" not in calls or calls.count(b"load ptr") != 1:
@@ -5029,26 +4996,11 @@ define i64 @length(ptr ~value) {
 		sys.exit(f"native_type_substitution: qualified operand edits: {calls!r}")
 	subprocess.run([llvm / "llvm-as", "-o", output], input=calls, check=True, timeout=15)
 
-	header = "&generic T\ndefine void @probe(&ref T ~item) {\n&alias %Cell = T\n%slot = alloca "
-	for expr, code, site in (
-		("&type(T)", "invalid_native_type", "&type(T)"),
-		("&type(%Cell)", "invalid_native_type", "&type(%Cell)"),
-		("&typeof(~item)", "invalid_native_type", "&typeof(~item)"),
-		("&type([2 x %Cell])", "dynamic_member", "%Cell"),
-		("&type([i32])", "unbounded_array", "[i32]"),
-		("&type(ptr(%Missing(i32)))", "unknown_named_type", "%Missing"),
-		("&typeof(%unknown)", "unknown_query_value", "%unknown"),
-		("&typeof(@next())", "invalid_query_operand", "@next()"),
-		("&type(i32, i16)", "invalid_native_type", "i32, i16"),
-		("&type", "invalid_type_marker", "&type"),
-	):
-		# Require a source correction before any invalid type reaches LLVM.
-		source.write_text(header + expr + "\nret void\n}\n")
-		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
-		error, = report(result, 1)["diagnostics"]
-		if error["code"] != code or selected(source.read_bytes(), error["location"]) != site or not error.get("help"):
-			# Select the original occurrence even for a transparent alias.
-			sys.exit(f"native_type_substitution: {expr}: {error}")
+	expected = case_diagnostics(folder.name, folder, inputs)
+	for name, body in inputs.items():
+		# The array uses the local alias one line after its declaration.
+		position = (4, 27) if name == "dynamic-array" else None
+		check_type_rejection(driver, source, body, *expected[name], position=position)
 
 
 def native_materialized_operands():
