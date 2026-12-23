@@ -6,6 +6,7 @@
 &include "../lib/file.xlls"
 &include "../lib/index.xlls"
 &include "../lib/str.xlls"
+&include "../lib/string_set.xlls"
 &import <stdlib.h> { @free }
 &import <unistd.h> { @readlink }
 
@@ -13,10 +14,8 @@
 ; Callers provide 0 <= start <= end <= file length, including empty EOF spans.
 %Span = &struct { file: i32, start: i64, end: i64 }
 
-; Retain only symlink spellings, in encounter order alongside the input IDs.
-%RequestedPath = &struct { path: %Str, after: i64 }
-; Borrow both argv strings. Only depfile names a publication destination.
-%Requests = &struct { depfile: ptr(i8), dep_target: ptr(i8), data: ptr(%RequestedPath), len: i64, cap: i64, paths: %Index }
+; Borrow argv and stable canonical paths. The arena owns temporary alias spellings.
+%Requests = &struct { depfile: ptr(i8), dep_target: ptr(i8), paths: %StringSet, aliases: %Arena }
 
 ; Examine each prefix before any lexical simplification. In particular a
 ; directory link followed by .. can leave the requesting directory.
@@ -39,38 +38,32 @@ define private i1 @requests.link(&ref %Buffer ~name) {
 	&ret false
 }
 
-; Transfer a unique requested spelling from the walker only for depfile builds.
-define internal i1 @requests.keep(&ref %Requests ~paths, &ref %Buffer ~name, %Str %canonical, i64 %after) {
-	; The walker keeps a C sentinel outside the dependency spelling.
+; Record immutable canonical bytes and any retargetable spelling at this visit.
+define internal i1 @requests.keep(&ref %Requests ~paths, &ref %Buffer ~name, %Str %canonical, i1 %root) {
+	; The requested root alone precedes its canonical referent.
+	&if !%root {
+		; Repeated visits may still introduce a new alias below.
+		&try icmp sge i64 &(@string_set.insert(~paths/paths, %canonical)), 0
+	}
 	~path: %Str = @buffer.view(~name)
 	~path/len = sub i64 ~path/len, 1
-	; Most includes already use the full canonical spelling.
-	&if @str.equal(~path, %canonical) { &ret true }
-	; Dot components alone require no extra Make prerequisite.
-	&if !@requests.link(~name) { &ret true }
-	; Exact repetitions need only one key and one fallback rule.
-	&if icmp ne i64 &(@index.find(~paths/paths, ~path)), -1 { &ret true }
-	; Both allocations must succeed before taking ownership.
-	&try @array.reserve(ptr(ptr) &addr(~paths/data), ~paths/cap, ~paths/len, 1, &sizeof(%RequestedPath))
-	~previous: i64
-	; The index borrows immutable bytes from the transferred buffer.
-	&try @index.insert(~paths/paths, ~path, ~paths/len, ~previous)
-	~paths/data[~paths/len]/path = ~path
-	~paths/data[~paths/len]/after = %after
-	~paths/len = add i64 ~paths/len, 1
-	~name = zeroinitializer
+	; Avoid probing canonical spellings for links.
+	&if !@str.equal(~path, %canonical) {
+		; Plain dot components add no prerequisite.
+		&if @requests.link(~name) {
+			; The caller reclaims the scratch buffer after this visit.
+			&try icmp sge i64 &(@string_set.intern(~paths/paths, ~paths/aliases, ~path)), 0
+		}
+	}
+	; Without a root alias the canonical path is itself mandatory.
+	&if %root { &ret icmp sge i64 &(@string_set.insert(~paths/paths, %canonical)), 0 }
 	&ret true
 }
 
-; Release borrowed keys before their original path buffers, even after load failure.
+; Drop descriptors before their borrowed spellings and snapshots.
 define private void @requests.destroy(&ref %Requests ~paths) {
-	@index.destroy(~paths/paths)
-	; Only successful transfers can be freed by the input owner.
-	&while icmp ne i64 ~paths/len, 0 {
-		~paths/len = sub i64 ~paths/len, 1
-		@free(~paths/data[~paths/len]/path/data)
-	}
-	@free(~paths/data)
+	@string_set.destroy(~paths/paths)
+	@arena.destroy(~paths/aliases)
 	&ret
 }
 

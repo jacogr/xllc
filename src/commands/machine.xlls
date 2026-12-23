@@ -448,14 +448,14 @@ define internal i1 @machine.render(&ref %Json ~out, &ref %Context ~ctx, i1 %succ
 	; Partial loads retain their published prefix.
 	&try @machine.inputs(~out, ~ctx)
 	; Explicit objects and archives have paths only, separate from hashed inputs.
-	&if icmp ne i64 ~run/plan/files/len, 0 {
+	&if icmp ne i64 ~run/plan/files/items/len, 0 {
 		; Report distinct canonical paths in first argument order.
 		&try @json.field.array(~out, &s"link_inputs")
 		~pathIndex: i64 = 0
 		; Repeated arguments are still visible in the actual link argv.
-		&while icmp ult i64 ~pathIndex, ~run/plan/files/len {
+		&while icmp ult i64 ~pathIndex, ~run/plan/files/items/len {
 			; The linker alone reads each payload.
-			&try @json.string(~out, ~run/plan/files/data[~pathIndex])
+			&try @json.string(~out, ~run/plan/files/items/data[~pathIndex])
 			~pathIndex = add i64 ~pathIndex, 1
 		}
 		; End path-only inputs before the invocation records.

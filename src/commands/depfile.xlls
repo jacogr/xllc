@@ -61,43 +61,17 @@ define private i1 @depfile.add(&ref %Buffer ~rule, &ref %Buffer ~fallback, %Str 
 	&ret @buffer.append(~fallback, &s":\0A")
 }
 
-; Merge canonical inputs with the original symlink spellings at their visit positions.
-define private i1 @depfile.render(&ref %Inputs ~inputs, &ref %LinkFiles ~files, %Str %target, &ref %Buffer ~rule, &ref %Buffer ~fallback) {
+; Serialize the recorded visit order without consulting input IDs or link reports.
+define private i1 @depfile.render(&ref %StringSet ~paths, %Str %target, &ref %Buffer ~rule, &ref %Buffer ~fallback) {
 	; Escape the selected target as one word, preserving relative directories.
 	&try @depfile.word(~rule, %target, true)
 	; The first prerequisite supplies its own separating space.
 	&try @buffer.append_byte(~rule, ':')
 	~i: i64 = 0
-	~j: i64 = 0
-	; Alias position zero is reserved for the requested root symlink.
-	&while true {
-		; Visits through additional links can follow an already loaded input.
-		&while icmp ult i64 ~j, ~inputs/requests/len {
-			; A later encounter must wait for the corresponding canonical prefix.
-			&if icmp ne i64 ~inputs/requests/data[~j]/after, ~i { &break }
-			; Only a requested root can precede the first canonical descriptor.
-			&try @depfile.add(~rule, ~fallback, ~inputs/requests/data[~j]/path, &(icmp eq i64 ~i, 0))
-			~j = add i64 ~j, 1
-		}
-		; Include any late aliases before finishing the last descriptor.
-		&if icmp eq i64 ~i, &(add i64 ~inputs/len, ~files/len) { &break }
-		; Front-end inputs precede path-only dependencies on the link command.
-		&if icmp ult i64 ~i, ~inputs/len {
-			%root = icmp eq i64 &(or i64 ~i, ~j), 0
-			; Virtual inputs occupy report IDs but have no filesystem prerequisite.
-			&if !~inputs/data[~i]/builtin {
-				; Keep disk request ordering independent of skipped builtins.
-				&try @depfile.add(~rule, ~fallback, ~inputs/data[~i]/path, %root)
-			}
-		} &else {
-			; Translate the shared dependency position into a link path index.
-			%path = ~files/data[&(sub i64 ~i, ~inputs/len)]
-			; A linked file may already be an embedded asset.
-			&if icmp eq i64 &(@index.find(~inputs/paths, %path)), -1 {
-				; Preserve one prerequisite and fallback per canonical path.
-				&try @depfile.add(~rule, ~fallback, %path, false)
-			}
-		}
+	; Only the first spelling is mandatory. Every other path gets a fallback.
+	&while icmp ult i64 ~i, ~paths/items/len {
+		; Stop before publication if any path cannot be represented.
+		&try @depfile.add(~rule, ~fallback, ~paths/items/data[~i], &(icmp eq i64 ~i, 0))
 		~i = add i64 ~i, 1
 	}
 	; Keep the primary rule first so the fallback targets cannot become the default.
@@ -219,7 +193,7 @@ define internal i1 @depfile.publish(&ref %Context ~ctx, ptr %name, ptr %output) 
 	%override = ~ctx/inputs/requests/dep_target
 	%target = select i1 &(icmp eq ptr %override, null), ptr %output, ptr %override
 	; Never stage a partial rule or an ambiguous Make word.
-	&if @depfile.render(~ctx/inputs, ~ctx/report/plan/files, @machine.string(%target), ~rule, ~fallback) {
+	&if @depfile.render(~ctx/inputs/requests/paths, @machine.string(%target), ~rule, ~fallback) {
 		%dest = @machine.string(%path)
 		~ready: i1 = @build.template(~temp, %dest)
 		; Prepare both sibling names before writing any dependency bytes.

@@ -386,6 +386,26 @@ exit "$LINK_STATUS"
 			# A late dependency failure retains the completed executable privately.
 			sys.exit(f"native_link: lost staged executable: {doc}")
 
+		# Visit the archive as an asset before the object, then link it through a late alias twice.
+		shared = base / "shared.xlls"
+		shared.write_text(src.read_text() + '@archive = constant ptr &embed z"middle.a"\n')
+		entry = base / "root.xlls"
+		entry.symlink_to(shared.name)
+		late = base / "late #$%.a"
+		late.symlink_to("middle.a")
+		extra = ["--link-input", late.name] * 2
+		doc = run(entry.name, *options, *extra, "--depfile", deps)
+		argv = linked(doc)["argv"]
+		paths = [entry.name, shared, late.resolve(), alias.resolve(), alias.name, late.name]
+		# A percent sign requires quoting only when a fallback repeats the path as a target.
+		words = [str(p).replace("$", "$$").replace(" ", "\\ ").replace("#", "\\#") for p in paths]
+		expected = "root: " + " ".join(words) + "\n"
+		expected += "".join(word.replace("%", "\\%") + ":\n" for word in words[1:])
+		if (deps.read_bytes() != expected.encode() or doc["link_inputs"] != [str(alias.resolve()), str(late.resolve())]
+				or argv[2:4 + len(ordered)] != [*ordered, late.name, late.name]):
+			# Make, the report and the linker each have their own ordering contract.
+			sys.exit(f"native_link: overlapping asset and link inputs: {deps.read_bytes()!r} {doc}")
+
 
 def native_forward():
 	"""Compare verbose stderr, reported argv and the arguments actually received by Clang."""

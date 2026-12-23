@@ -203,12 +203,10 @@ define internal i1 @include.input(%Inclusion %walk, %Span %site, %Str %directory
 	~canonical/len = @strlen(~canonical/data)
 	%status = @inputs.load(%walk/inputs, ~canonical, %site, ~input)
 	~kept: i1 = true
-	; Depfiles also need aliases of already registered files, including cycles.
-	&if icmp ne ptr %walk/inputs[]/requests/depfile, null {
-		~after: i64 = %walk/inputs[]/len
-		; A symlinked root must precede its replaceable canonical referent.
-		&if and i1 &(icmp eq i64 %site/start, %site/end), &(xor i1 %walk/catalogue, true) { ~after = 0 }
-		~kept = @requests.keep(%walk/inputs[]/requests, ~name, ~canonical, ~after)
+	; Each successful disk visit may add a new spelling, even on a cache hit.
+	&if and i1 &(icmp eq i32 %status, &File::Ok), &(icmp ne ptr %walk/inputs[]/requests/depfile, null) {
+		%root = and i1 &(icmp eq i64 %site/start, %site/end), &(xor i1 %walk/catalogue, true)
+		~kept = @requests.keep(%walk/inputs[]/requests, ~name, %walk/inputs[]/data[~input]/path, %root)
 	}
 	@buffer.destroy(~name)
 	; An existing path can still fail while opening or reading.
