@@ -1,0 +1,118 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../../src/lib/string_set.xlls"
+
+; Fill the descriptor array with borrowed bytes, including an embedded zero.
+define private i1 @test.full(&ref %StringSet ~set, &ref %Arena ~arena, %Str %keys) {
+	~i: i64 = 0
+	; Each prefix is distinct even when it extends past the zero byte.
+	&while icmp ult i64 ~i, 8 {
+		%key = @str.slice(%keys, 0, &(add i64 ~i, 1))
+		; New IDs follow first insertion order.
+		&try icmp eq i64 &(@string_set.insert(~set, %key)), ~i
+		~i = add i64 ~i, 1
+	}
+	; The next distinct key needs a larger descriptor allocation.
+	&try icmp eq i64 ~set/items/cap, 8
+	~scratch: i8 = 'a'
+	~other: %Str
+	~other/data = &addr(~scratch)
+	~other/len = 1
+	; Equal bytes at a different address reuse the original ID and storage.
+	&try icmp eq i64 &(@string_set.insert(~set, ~other)), 0
+	; Interning the duplicate must also avoid allocating.
+	&try icmp eq i64 &(@string_set.intern(~set, ~arena, ~other)), 0
+	~scratch = 'z'
+	; No descriptor growth or arena block was needed.
+	&try icmp eq i64 ~set/items/cap, 8
+	; The retained view must still point at the first key.
+	&try icmp eq ptr ~set/items/data[0]/data, %keys/data
+	; The index must retain the first backing bytes too.
+	&try icmp eq i64 &(@index.find(~set/index, &s"a")), 0
+	&ret icmp eq ptr ~arena/head, null
+}
+
+; Force the checked index count to fail after descriptor growth, then retry.
+define private i1 @test.failure(&ref %StringSet ~set) {
+	%count = ~set/index/len
+	~set/index/len = &Array.Max
+	%failed = @string_set.insert(~set, &s"retry")
+	~set/index/len = %count
+	; A failed insert must not consume the next ID.
+	&try icmp eq i64 %failed, -1
+	; Descriptor growth succeeded before the rejected index update.
+	&try icmp ugt i64 ~set/items/cap, 8
+	; Only the original eight entries may be visible.
+	&try icmp eq i64 ~set/items/len, 8
+	; The index must agree with the ordered view.
+	&try icmp eq i64 &(@index.find(~set/index, &s"retry")), -1
+	&ret icmp eq i64 &(@string_set.insert(~set, &s"retry")), 8
+}
+
+; Reuse one byte across both index rehashes and descriptor growth.
+define private i1 @test.scratch(&ref %StringSet ~set, &ref %Arena ~arena) {
+	~byte: i8 = 0
+	~key: %Str
+	~key/data = &addr(~byte)
+	~key/len = 0
+	; An empty key must not retain an unused scratch pointer.
+	&try icmp eq i64 &(@string_set.intern(~set, ~arena, ~key)), 9
+	; The empty descriptor remains valid after scratch goes out of scope.
+	&try icmp eq ptr ~set/items/data[9]/data, null
+	~key/len = 1
+	~i: i64 = 0
+	; None of these one-byte keys equals the borrowed first byte.
+	&while icmp ult i64 ~i, 64 {
+		~byte = trunc i64 ~i to i8
+		; Every spelling needs its own stable storage.
+		&try icmp eq i64 &(@string_set.intern(~set, ~arena, ~key)), &(add i64 ~i, 10)
+		; Twelve entries exactly fill the initial index load threshold.
+		&if icmp eq i64 ~i, 1 {
+			%used = ~arena/head[]/used
+			; The duplicate must retain its ID without reserving new slots.
+			&try icmp eq i64 &(@string_set.intern(~set, ~arena, ~key)), 11
+			; Only a distinct thirteenth key should double the index.
+			&try icmp eq i64 ~set/index/cap, 16
+			; No second copy may consume arena space.
+			&try icmp eq i64 ~arena/head[]/used, %used
+		}
+		~i = add i64 ~i, 1
+	}
+	~i = 0
+	; Revisit each ID after overwriting the scratch byte.
+	&while icmp ult i64 ~i, 64 {
+		~byte = trunc i64 ~i to i8
+		%id = add i64 ~i, 10
+		; Iteration and lookup must refer to the same bytes.
+		&try @str.equal(~set/items/data[%id], ~key)
+		; Check exact equality independently of descriptor order.
+		&try icmp eq i64 &(@index.find(~set/index, ~key)), %id
+		~i = add i64 ~i, 1
+	}
+	; The original borrowed prefix still has its first ID.
+	&try icmp eq i64 &(@string_set.insert(~set, &s"a\00b")), 2
+	; Each spelling occupies exactly one descriptor and one index entry.
+	&try icmp eq i64 ~set/items/len, 74
+	&ret icmp eq i64 ~set/index/len, 74
+}
+
+; Keep both backing stores alive until the borrowing set has been released.
+define i32 @main() {
+	~set: %StringSet = zeroinitializer
+	~arena: %Arena = zeroinitializer
+	&defer @arena.destroy(~arena)
+	&defer @string_set.destroy(~set)
+	; Exercise the threshold before any resize.
+	&if !@test.full(~set, ~arena, &s"a\00bcdefg") { &ret 1 }
+	; Retry after a failed insertion into a live set.
+	&if !@test.failure(~set) { &ret 2 }
+	; Check temporary storage and ordered iteration across resizes.
+	&if !@test.scratch(~set, ~arena) { &ret 3 }
+	@string_set.destroy(~set)
+	; Deferred destruction will also exercise the empty state.
+	&if icmp ne ptr ~set/items/data, null { &ret 4 }
+	; Releasing slots must clear the index.
+	&if icmp ne ptr ~set/index/data, null { &ret 5 }
+	&ret 0
+}

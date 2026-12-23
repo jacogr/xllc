@@ -422,6 +422,8 @@ Run `make test TEST=runner/shared/other` to execute just one member. The runner 
 
 Use `args` for program arguments or put an optional JSON array of strings after `driver`, `inspect`, `check`, `expand` or `build`. A leading `{fixtures}/` resolves to the fixture directory. Raw `driver` passes the array directly to XLLC. Other commands insert the source first. Inspect and check append `--json` and validate the machine response. Run `make test TEST=runner/profiles/bad` for an `error` row that checks a single expansion rejection by code and selected text. An explicit command such as `check` can also take an `error` row.
 
+Run `make test TEST=string_set` for the [ordered string set](extraction.md#ordered-paths-and-lifetimes) in ordinary and optimized builds. The fixture checks duplicate IDs at both growth thresholds, scratch reuse and failed publication. Run `make test TEST=generic_reserve` when changing the shared `%Array` header.
+
 ### Byte and file expectations
 
 Use `make test TEST=runner/io/binary KEEP=1` to see the [binary fixture](../tests/fixtures/runner/io/cases.tsv) in separate `run` and `run-o2` directories. Both start with the same input and initial files. The runner compares exact bytes and reports the first differing offset, starting at zero.

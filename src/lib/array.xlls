@@ -3,6 +3,10 @@
 
 &import <stdlib.h> { @realloc }
 
+; Own a growable allocation with an initialized prefix of len elements.
+&generic T
+%Array = &struct { data: ptr(T), len: i64, cap: i64 }
+
 ; Keep offsets representable as nonnegative signed indices on 64-bit hosts.
 &const Array.Max = 9223372036854775807
 
