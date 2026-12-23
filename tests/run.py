@@ -17,7 +17,7 @@ from callback_tests import native_callback_calls, native_callback_contracts, nat
 from binding_tests import (
 	native_c_bindings, native_binding_files, native_binding_includes, native_inspect_bindings, native_embedded_bindings, native_installed_bindings,
 	native_catalogue, native_provider, native_catalogue_report, native_catalogue_link,
-	binding_inventory, native_header_inventory,
+	bootstrap_bindings, binding_inventory, native_header_inventory,
 )
 from discovery_tests import runner_discovery
 from document_tests import runner_documents
@@ -8296,7 +8296,7 @@ def registered():
 		*groups(benchmark_helpers),
 		*groups(plain, shared=True, context=True),
 		*groups(
-			assembly_error, scanner, scanner_lists, managed_types, bootstrap_imports, bootstrap_headers,
+			assembly_error, scanner, scanner_lists, managed_types, bootstrap_imports, bootstrap_headers, bootstrap_bindings,
 			bootstrap_record_order, generic
 		),
 		*groups(generic_allocation, generic_aliases, generic_reserve, shared=True),
