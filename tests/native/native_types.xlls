@@ -17,7 +17,7 @@
 define private i1 @test.array(&ref %Context ~ctx) {
 	~range: %Span = zeroinitializer
 	; Load a separate source to exercise the stored file ID.
-	&try icmp eq i32 &(@sources.load(&addr(~ctx/sources), &addr(~ctx/inputs), &s"build/array.xlls", zeroinitializer, &addr(~range/file))), &File::Ok
+	&try icmp eq i32 &(@sources.load(&addr(~ctx/sources), &addr(~ctx/inputs), &s"array.xlls", zeroinitializer, &addr(~range/file))), &File::Ok
 	%id = zext i32 ~range/file to i64
 	~range/end = ~ctx/sources/data[%id]/bytes/len
 	~parser: %Type.Parser = @type.init(&addr(~ctx/sources), &addr(~ctx/diagnostics), &addr(~ctx/arena))
@@ -126,9 +126,9 @@ define private i1 @test.duplicate(&ref %Diagnostics ~items) {
 ; Separate malformed-source runs from successful field and fixed array assertions.
 define i32 @main(i32 %argc, ptr %argv) {
 	~ctx: %Context = zeroinitializer
-	~path: %Str = &s"build/types.xlls"
+	~path: %Str = &s"types.xlls"
 	; Keep the successful source available for standalone optimized checks.
-	&if icmp eq i32 %argc, 2 { ~path = &s"build/types-invalid.xlls" }
+	&if icmp eq i32 %argc, 2 { ~path = &s"types-invalid.xlls" }
 	; Do not collect an incomplete source graph.
 	&if !@include.load(&addr(~ctx/inputs), &addr(~ctx/sources), &addr(~ctx/diagnostics), &addr(~ctx/fragments), ~path) {
 		&ret @context.finish(&addr(~ctx), 2)
