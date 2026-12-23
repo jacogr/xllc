@@ -11,35 +11,23 @@
 ; Add one canonical input and retain any symlink spelling required by Make.
 define private i1 @link.input(&ref %Context ~ctx, ptr %path) {
 	&ref ~inputs: %Inputs = ~ctx/inputs
-	&ref ~files: %LinkFiles = ~ctx/report/plan/files
+	&ref ~files: %StringSet = ~ctx/report/plan/files
 	%resolved = @realpath(%path, null)
 	; A missing input has no canonical path.
 	&try icmp ne ptr %resolved, null
-	%canonical = @machine.string(%resolved)
-	~previous: i64
-	; Index the path without reading or hashing bytes owned by the linker.
-	&if !@index.insert(~files/paths, %canonical, ~files/len, ~previous) {
-		@free(%resolved)
-		&ret false
-	}
-	; The path list owns only the first realpath allocation for each path.
-	&if icmp eq i64 ~previous, -1 {
-		~files/data[~files/len] = %canonical
-		~files/len = add i64 ~files/len, 1
-	}
-	~ok: i1 = true
-	; Depfiles track retargetable aliases after their canonical descriptors.
-	&if icmp ne ptr ~inputs/requests/depfile, null {
-		~name: %Buffer = zeroinitializer
-		~ok = @buffer.append(~name, @machine.string(%path))
-		; Alias detection walks a private NUL-terminated copy.
-		&if ~ok { ~ok = @buffer.append_byte(~name, 0) }
-		; The request table takes ownership only for a new alias.
-		&if ~ok { ~ok = @requests.keep(~inputs/requests, ~name, %canonical, &(add i64 ~inputs/len, ~files/len)) }
-		@buffer.destroy(~name)
-	}
-	; Duplicate spellings borrow their own canonical string only through alias detection.
-	&if icmp ne i64 ~previous, -1 { @free(%resolved) }
+	%id = @string_set.intern(~files, ~ctx/arena, @machine.string(%resolved))
+	@free(%resolved)
+	; Keep reports independent of front-end visits to the same path.
+	&try icmp sge i64 %id, 0
+	; Alias probes are only needed for Make.
+	&if icmp eq ptr ~inputs/requests/depfile, null { &ret true }
+	~name: %Buffer = zeroinitializer
+	~ok: i1 = @buffer.append(~name, @machine.string(%path))
+	; Alias detection walks a private NUL-terminated copy.
+	&if ~ok { ~ok = @buffer.append_byte(~name, 0) }
+	; Even a repeated explicit input can introduce a distinct symlink.
+	&if ~ok { ~ok = @requests.keep(~inputs/requests, ~name, ~files/items/data[%id], false) }
+	@buffer.destroy(~name)
 	&ret ~ok
 }
 
@@ -53,14 +41,6 @@ define internal i1 @link.inputs(&ref %Context ~ctx) {
 		; The parser rejects option-like explicit paths.
 		&if icmp ne i8 ~path[0], '-' {
 			~ctx/report/stage = &s"link"
-			; The number of ordered arguments bounds the distinct path count.
-			&if icmp eq ptr ~plan/files/data, null {
-				~plan/files/data = @arena.alloc(~ctx/arena, ~plan/linkCount, &sizeof(%Str))
-				; Do not run tools with a partially tracked dependency list.
-				&if icmp eq ptr ~plan/files/data, null {
-					&ret @stage.error(~ctx/diagnostics, &s"link_plan_failed", &s"cannot record link paths", &s"check available memory")
-				}
-			}
 			; A missing dependency has no canonical identity.
 			&if !@link.input(~ctx, ~path) {
 				~item: %Diagnostic = zeroinitializer
