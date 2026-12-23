@@ -515,6 +515,19 @@ information at 4, address at 8 and scope identifier at 24. Darwin places a
 length byte before its one-byte family. Both glibc targets place a two-byte
 family at offset zero. All three profiles use unsigned 32-bit socket lengths.
 
+### Address lists
+
+`python3 tools/bindings-audit.py --header netdb.h --suggest` reviews four
+address list functions and two legacy hostent skips. Both Darwin and
+glibc use a 48-byte `struct addrinfo` with eight-byte alignment. Darwin
+places the canonical name at offset 24 and the address at 32. Both Linux
+targets reverse those two fields. The next pointer is at offset 40.
+
+`make test TEST=native_c_bindings` checks each imported field, twelve
+flags and ten error numbers. The consumer uses numeric flags in both
+directions, formats the port of a loopback address, releases the result
+list and checks the caller-owned service string.
+
 ## B0 pilot for string.h
 
 See the [suggestion plan](binding-suggestions.md) for proposed declaration generation and independent ABI checks.

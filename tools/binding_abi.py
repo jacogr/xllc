@@ -52,6 +52,9 @@ def fcntl_omissions(host):
 
 # C11 promotes the narrow limits to int. Preserve distinct LP64 types at equal widths.
 INTEGER_CONSTANTS = {
+	"netdb.h": {("int", 32): """AI_PASSIVE AI_CANONNAME AI_NUMERICHOST AI_NUMERICSERV AI_ADDRCONFIG
+		AI_V4MAPPED AI_ALL NI_NUMERICHOST NI_NUMERICSERV NI_NAMEREQD NI_DGRAM NI_NOFQDN EAI_AGAIN
+		EAI_BADFLAGS EAI_FAIL EAI_FAMILY EAI_MEMORY EAI_NONAME EAI_SERVICE EAI_SOCKTYPE EAI_SYSTEM EAI_OVERFLOW""".split()},
 	"arpa/inet.h": {("int", 32): ["INET_ADDRSTRLEN", "INET6_ADDRSTRLEN"]},
 	"sys/socket.h": {("int", 32): """AF_INET AF_INET6 AF_UNIX AF_UNSPEC SOCK_STREAM SOCK_DGRAM
 		SHUT_RD SHUT_WR SHUT_RDWR MSG_PEEK SOL_SOCKET SO_TYPE SO_ERROR SO_REUSEADDR""".split()},
@@ -137,6 +140,7 @@ WAIT_MACROS = "WIFEXITED WEXITSTATUS WIFSIGNALED WTERMSIG WIFSTOPPED WSTOPSIG WI
 # Protect the shipped subset independently of the files under review. Other
 # reviewed names can be added without changing the runner or its tests.
 REQUIRED = {
+	"netdb.h": ["getaddrinfo", "freeaddrinfo", "getnameinfo", "gai_strerror"],
 	"sys/socket.h": """socket socketpair bind listen accept connect shutdown sockatmark getsockname
 		getpeername getsockopt setsockopt send recv sendto recvfrom""".split(),
 	"arpa/inet.h": ["inet_pton", "inet_ntop"],
@@ -166,6 +170,7 @@ REQUIRED = {
 }
 # ISO C11 7.24 excludes optional Annex K. Streams cover a sample of 7.21.
 PILOTS = {
+	"netdb.h": REQUIRED["netdb.h"] + ["gethostbyname", "gethostbyaddr"],
 	"sys/socket.h": REQUIRED["sys/socket.h"] + ["sendmsg", "recvmsg"],
 	"arpa/inet.h": REQUIRED["arpa/inet.h"] + LEGACY_INET,
 	"wchar.h": REQUIRED["wchar.h"] + WIDE_DEFERRED,
@@ -207,7 +212,7 @@ def probe_header(header):
 #endif
 #endif
 """
-	if header in ("time.h", "sys/socket.h", "fcntl.h", "spawn.h", "sys/wait.h", "unistd.h"):
+	if header in ("time.h", "netdb.h", "sys/socket.h", "fcntl.h", "spawn.h", "sys/wait.h", "unistd.h"):
 		# Keep Darwin's full SDK profile including F_GETPATH.
 		prefix = "#ifdef __linux__\n#define _POSIX_C_SOURCE 200809L\n#endif\n"
 	if header in ("time.h", "signal.h"):
@@ -219,6 +224,15 @@ def probe_header(header):
 def address_probe(header, names=None):
 	"""Take each public address so macros cannot substitute a call or hide a redirect."""
 	source = probe_header(header)
+	if header == "netdb.h":
+		# Verify the list output depth and length slots before LLVM erases the pointees.
+		source += """typedef int (*lookup)(const char *, const char *, const struct addrinfo *, struct addrinfo **);
+typedef int (*format_address)(const struct sockaddr *, socklen_t, char *, socklen_t, char *, socklen_t, int);
+_Static_assert(_Generic(&getaddrinfo, lookup: 1, default: 0), "getaddrinfo");
+_Static_assert(_Generic(&getnameinfo, format_address: 1, default: 0), "getnameinfo");
+_Static_assert(_Generic(&freeaddrinfo, void (*)(struct addrinfo *): 1, default: 0), "freeaddrinfo");
+_Static_assert(_Generic(&gai_strerror, const char *(*)(int): 1, default: 0), "gai_strerror");
+"""
 	if header == "sys/socket.h":
 		# Result lengths and descriptor slots pass through opaque pointers.
 		source += """_Static_assert(sizeof(int) == 4 && sizeof(socklen_t) == 4 && (socklen_t)-1 > 0, "socket lengths");
