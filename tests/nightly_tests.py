@@ -5,6 +5,8 @@
 
 import json
 import os
+from pathlib import Path
+import subprocess
 import sys
 from unittest import TestCase, mock
 
@@ -18,9 +20,11 @@ def check_recovery():
 		digests = {nightly.archive_name(host) + ext: host for host in nightly.PLATFORMS
 			for ext in ("", ".sha256")}
 		os.environ["DIGESTS"] = json.dumps(digests)
-		item = {"draft": True, "name": nightly.PENDING, "assets": []}
+		item = {"target_commitish": sha, "prerelease": True, "draft": True, "name": nightly.PENDING, "assets": []}
 		with mock.patch.object(nightly, "gh", return_value=sha) as gh, mock.patch.object(
-				nightly, "release", return_value=item):
+				nightly, "release", return_value=item), mock.patch.object(
+				nightly, "inventory", return_value={nightly.TAG: item}), mock.patch.object(
+				nightly, "update_pointer") as pointer:
 			# An incomplete upload must never publish the draft.
 			with check.assertRaisesRegex(ValueError, "incomplete"):
 				nightly.stage(item, "1", digests, digests)
@@ -36,14 +40,16 @@ def check_recovery():
 			with check.assertRaisesRegex(ValueError, "changed"):
 				nightly.finalize()
 			item["assets"][0]["digest"] = digests[item["assets"][0]["name"]]
-			nightly.finalize()
+			with mock.patch.object(nightly, "maintain") as maintenance:
+				nightly.finalize()
+				maintenance.assert_called_once()
 			gh.assert_called_with("release", "edit", nightly.TAG, "--title", nightly.VERIFIED, "--latest=false")
 
 			# No artifact access on an unchanged head, even after CI retention expires.
 			item.update(name=nightly.VERIFIED)
 			gh.reset_mock()
 			nightly.publish()
-			gh.assert_called_with("api", nightly.API + "/git/ref/tags/" + nightly.TAG, "--jq", ".object.sha")
+			pointer.assert_called_once_with(None)
 			# A mismatched tag or missing assets must fail without fetching CI artifacts.
 			gh.side_effect = [sha, "b" * 40]
 			with check.assertRaisesRegex(ValueError, "tag target"):
@@ -62,3 +68,44 @@ def check_recovery():
 			gh.return_value = "b" * 40
 			with check.assertRaisesRegex(ValueError, "advanced"):
 				nightly.publish()
+		check_retention(nightly, check)
+
+
+def check_retention(nightly, check):
+	"""Exercise the 14-build cutoff, including a tie and a protected current tag."""
+	items = {}
+	for i in range(16):
+		# Give all releases the same publication date to force a deterministic tie break.
+		sha = f"{i:07x}" + "0" * 33
+		version = "0.0.260101.0000-" + sha[:7]
+		tag = "nightly-" + version
+		items[tag] = dict(tag_name=tag, name="Nightly " + version, id=i, draft=False,
+			prerelease=True, target_commitish=sha, published_at="2026-01-01T00:00:00Z",
+			body=f"Source {sha} · [CI packages](url)")
+	rows = list(items.values())
+	rows[0]["prerelease"] = False
+	rows[1]["name"] = "Pending native checks " + rows[1]["tag_name"][8:]
+	items["nightly"] = {"name": nightly.POINTER}
+	with mock.patch.object(nightly, "TAG", rows[2]["tag_name"]):
+		check.assertEqual([r["id"] for r in nightly.retirement(items)], [1])
+		rows[0]["prerelease"] = True
+		check.assertEqual([r["id"] for r in nightly.retirement(items)], [1, 0])
+
+	# Simulate a failed replacement after GitHub has removed the previous asset.
+	previous = "0.0.260101.0000-abcdef0"
+	uploads = []
+
+	def fail_once(*args):
+		"""Collect the attempted pointer bytes and permit only the recovery upload."""
+		if args[1] == "download":
+			return previous
+		uploads.append(Path(args[3]).read_text())
+		if len(uploads) == 1:
+			raise subprocess.CalledProcessError(1, args)
+
+	pointer = dict(name=nightly.POINTER, prerelease=True, draft=False,
+		assets=[dict(name="version.txt", digest="old")])
+	with mock.patch.object(nightly, "gh", side_effect=fail_once):
+		with check.assertRaises(subprocess.CalledProcessError):
+			nightly.update_pointer(pointer)
+	check.assertEqual(uploads, [nightly.VERSION + "\n", previous + "\n"])
