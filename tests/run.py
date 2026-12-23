@@ -7433,10 +7433,24 @@ exec make "$@"
 				sys.exit(f"native_development: inconsistent prerequisites in {graph}")
 			return rule.removeprefix(target + b": ").removesuffix(suffix), sorted(paths)
 
-		def parity():
-			"""Generate the bootstrap inventory independently of the development recipe."""
-			subprocess.run([sys.executable, "bootstrap/xllc.py", "build", compiler_root,
-				"-o", "build/parity.bc", "--depfile", python_deps], cwd=root, env=env, check=True, timeout=120)
+		# Keep one end-to-end CLI depfile as a byte-exact check on the inventory probe.
+		subprocess.run([sys.executable, "bootstrap/xllc.py", "build", compiler_root,
+			"-o", "build/parity.bc", "--depfile", python_deps], cwd=root, env=env, check=True, timeout=120)
+		stage = runpy.run_path(str(root / bootstrap))
+
+		def parity(*, baseline=False):
+			"""Rediscover the isolated bootstrap graph without reassembling unused bitcode."""
+			paths = {}
+			stage["read_module"](root / compiler_root, paths)
+			rule = stage["make_rule"]("build/parity.bc", paths)
+			if baseline:
+				# Check the CLI output before any later edit replaces it.
+				if python_deps.read_bytes() != rule:
+					# A different root spelling or provider would invalidate subsequent comparisons.
+					sys.exit("native_development: bootstrap probe differs from CLI depfile")
+			else:
+				# Each changed tree supplies fresh paths, including missing fallbacks and aliases.
+				python_deps.write_bytes(rule)
 			# Import discovery order differs, so compare complete escaped fallback rules.
 			python_files = dependencies(python_deps, b"build/parity.bc")
 			native_files = dependencies(native_deps, b"build/xllc")
@@ -7448,7 +7462,7 @@ exec make "$@"
 					for path in native_files[1]):
 				sys.exit("native_development: missing disk dependency for errno.h")
 
-		parity()
+		parity(baseline=True)
 		# Membership changes must invalidate the build even at the previous timestamp.
 		added = root / "bindings/new.xlls"
 		added.write_text("&binding c <new.h>\ndeclare void @added()\n")
