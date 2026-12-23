@@ -78,6 +78,15 @@ class Config:
 		object.__setattr__(self, "env", MappingProxyType(env))
 
 	@property
+	def binding_args(self):
+		"""Anchor explicit project inputs before entering a case working directory."""
+		directory = self.env.get("BINDINGS_DIR", "bindings")
+		if not directory:
+			# An empty override must never select the entire checkout.
+			raise ValueError("BINDINGS_DIR must name a project directory")
+		return ("-I", str(self.root / directory))
+
+	@property
 	def local_compiler(self):
 		"""Identify local generations before they exist without following external symlinks."""
 		if self._compiler is None:

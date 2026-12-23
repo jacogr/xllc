@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 from reproduction import compiler_root
-from runner.operations import report, unique
+from runner.operations import binding_args, report, unique
 
 
 # Bootstrap-only syntax and raw assembler forwarding still exercise Stage 1 directly.
@@ -33,7 +33,7 @@ def bootstrap_api():
 def stable_expansion(name, path):
 	"""Require two identical expansions from the same bootstrap instance."""
 	driver = bootstrap_api()
-	source = driver.read_module(path)
+	source = driver.read_module(path, registrations=binding_args()[1:])
 	ir = driver.expand(source)
 	if ir != driver.expand(source):
 		# Counters and literal collections must start fresh for each module.
@@ -46,7 +46,7 @@ def run_example(name, expected, directory="tests/run", stderr=None, *, builder=c
 	path = Path(directory) / (name + ".xlls")
 	output = build / (name + ".bc")
 	ir = stable_expansion(name, path)
-	subprocess.run([builder, "build", path, "-o", output], check=True)
+	subprocess.run([builder, "build", path, *binding_args(), "-o", output], check=True)
 	result = subprocess.run([llvm / "lli", output], timeout=10, capture_output=stderr is not None)
 	if result.returncode != expected:
 		# Use the unoptimized program's observable result as the integration gate.
@@ -55,6 +55,14 @@ def run_example(name, expected, directory="tests/run", stderr=None, *, builder=c
 		# A duplicated diagnostic or output on the wrong stream is a failure.
 		sys.exit(f"{name}: unexpected streams: {result}")
 	return ir
+
+
+def project_headers():
+	"""Find explicitly registered C providers by key, independent of file names."""
+	result = subprocess.run([build / "xllc", "inspect", "--bindings", *binding_args(), "--json"],
+		capture_output=True, timeout=15)
+	return {row["key"]: Path(row["origin"]) for row in report(result, 0)["bindings"]
+		if row.get("registration") == "cli" and row["ecosystem"] == "c"}
 
 
 def inspect_json(path, status=0, *, ops=None):
@@ -67,9 +75,9 @@ def inspect_json(path, status=0, *, ops=None):
 		if ops is not None:
 			# No child may consult a sibling's tool directory or mutable environment.
 			missing = str(ops.case.cwd / "no-tools")
-			return ops.run("inspect", [ops.config.native, "inspect", *inputs, *flags], status=status,
+			return ops.run("inspect", [ops.config.native, "inspect", *inputs, *ops.bindings, *flags], status=status,
 				env={"PATH": missing, "LLVM_BIN": missing}, inputs=inputs)
-		args = [build / "xllc", "inspect", *inputs]
+		args = [build / "xllc", "inspect", *inputs, *binding_args()]
 		env = {**os.environ, "PATH": str(build / "no-tools"), "LLVM_BIN": str(build / "no-tools")}
 		return subprocess.run([*args, *flags], env=env, capture_output=True, timeout=15)
 

@@ -12,6 +12,7 @@ import sys
 import tempfile
 
 from rejection_tests import cases as rejection_cases
+from runner.operations import binding_args
 from runner_support import bootstrap, build, llvm, report, selected, unique
 
 
@@ -320,7 +321,7 @@ define i32 @main() {
 			b'@b = constant { ptr, i64 } &embed "nested/binary"\n'
 			b'@unused = constant ptr &embed z"nested/empty"\n')
 		helper = base / "assets.bc"
-		subprocess.run([driver, "build", "tests/native/native_assets.xlls", "-o", helper], check=True)
+		subprocess.run([driver, "build", "tests/native/native_assets.xlls", *binding_args(), "-o", helper], check=True)
 		subprocess.run([llvm / "lli", helper, root], check=True, timeout=15)
 		root.write_bytes(b'define ptr @bad() {\n ~p: ptr = &embed z"nested/binary"\n &ret ~unknown\n}\n')
 		result = subprocess.run([driver, "expand", root], capture_output=True, timeout=15)

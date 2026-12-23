@@ -437,6 +437,16 @@ Run `make test TEST=runner/shared/other` to execute just one member. The runner 
 
 Use `args` for program arguments or put an optional JSON array of strings after `driver`, `inspect`, `check`, `expand` or `build`. A leading `{fixtures}/` resolves to the fixture directory. Raw `driver` passes the array directly to XLLC. Other commands insert the source first. Inspect and check append `--json` and validate the machine response. Run `make test TEST=runner/profiles/bad` for an `error` row that checks a single expansion rejection by code and selected text. An explicit command such as `check` can also take an `error` row.
 
+A case opts into project bindings with one value-free row, as in [string_set](../tests/fixtures/string_set/cases.tsv). Use literal tabs.
+
+```tsv
+ordered	bindings
+ordered	exit	0
+ordered	exit-o2	0
+```
+
+The runner passes `-I` and the absolute `BINDINGS_DIR` to that case’s compiler operation. Relative directories start at the checkout. Cases without the row receive no implicit flags. A raw `driver` row owns its entire argument vector and cannot use the preset. Programs with different binding selections get separate preparations even when they name the same source.
+
 Run `make test TEST=string_set` for the [ordered string set](extraction.md#ordered-paths-and-lifetimes) in ordinary and optimized builds. The fixture checks duplicate IDs at both growth thresholds, scratch reuse and failed publication. Run `make test TEST=generic_reserve` when changing the shared `%Array` header.
 
 ### Fixture validators
@@ -484,11 +494,13 @@ For a shared `main.xlls`, marker discovery scans fixture `.xlls` and `.ll` input
 
 Declare each group's requirements alongside its check in `registered()`. A native driver command always needs the local final executable. Shared builds use `COMPILER`, including either local stage or an external executable. The Python bootstrap supports only `build`. Source-loading checks can request generated version and binding inputs independently. After filtering, the runner requests all required targets in one synchronous Make call, skipping it entirely when no targets are needed. It passes the selected toolchain and effective host flags without reusing the outer Make jobserver.
 
+Register a Python procedure with `bindings=True` to use the project directory for shared builds and native compiler operations. Legacy helpers can unpack `binding_args()` on individual compiler calls. The selection is local to the procedure and leaves tools, program arguments and custom providers alone. Replay retains the original directory spelling. Use `make test TEST=generic_reserve COMPILER=bootstrap/xllc.py BINDINGS_DIR=bindings` to exercise a bootstrap-only selection.
+
 Local runs default to `JOBS=1`. Set a positive worker limit with `make test JOBS=3` on Darwin or `make test JOBS=4` on Linux to use the corresponding CI setting. The runner handles this limit separately from Make's `-j`. A single thread pool handles consecutive independent jobs and drains before each hard barrier. With multiple workers, isolated procedures can start early within the selected span between barriers. The coordinator counts as one slot while running a serial procedure. It collects completed jobs between procedures and while waiting for workers, cleaning up successes and retaining failures. It prints results in plan order, so a later group’s files can be ready before its status appears.
 
 CI Test sets `XLLC_TEST_TIMING=1`. Reproduce the summary locally with `make test TEST=runner/shared JOBS=3 XLLC_TEST_TIMING=1`. Scheduled wall time starts after prerequisite Make. Exclusive phases count inline checks started with no outstanding workers. A check started alongside isolated work appears as `serial` in the ranking. Busy worker-seconds count each procedure, shared program preparation, individual driver or runtime mode and hybrid validator once. A blocked mode contributes no work. Idle capacity is scheduled wall time times the worker count minus measured work, including unused slots during exclusive checks. The final ten longest units show where time went without relying on buffered PASS timestamps.
 
-After filtering, the runner plans jobs within each group. Program cases sharing a resolved source and compiler settings expand and assemble once. Only selected cases with `exit-o2` request optimization. Each materialized snippet has its own program. Each driver invocation is a separate job. Cases sharing a program run sequentially. A hybrid owns one worker through validation. Registered Python checks stay together with their cross-case assertions.
+After filtering, the runner plans jobs within each group. Program cases sharing a resolved source, binding selection and compiler settings expand and assemble once. Only selected cases with `exit-o2` request optimization. Each materialized snippet has its own program. Each driver invocation is a separate job. Cases sharing a program run sequentially. A hybrid owns one worker through validation. Registered Python checks stay together with their cross-case assertions.
 
 Python procedures run serially on the coordinator by default. Use `barrier=True` for process-wide changes or scheduler self-tests that need the full worker budget. Register independent procedures with `parallel=True` to run alongside other workers. Use `isolated=True` only after reviewing early execution alongside serial procedures as well. This implies parallel eligibility. Before opting in, review all paths and subprocesses. Keep writable files private or confined to a distinct published output directory. Set cwd and environment on individual commands, leave process globals alone and use `job.messages` for ordered status lines. Run `make test TEST=runner_schedule` to check worker overlap, failure isolation and exclusive boundaries.
 

@@ -12,7 +12,7 @@ from subprocess import CompletedProcess
 
 from .legacy import owner
 from .pointers import MISSING
-from .operations import Operations, decode
+from .operations import Operations, decode, project_bindings
 from .process import Failure, Job
 from .ranges import bounds
 
@@ -63,7 +63,7 @@ def _driver(ops, profile, source):
 		result, doc = ops.machine(command, source, profile.args, profile.exit, stdin=io.stdin)
 	else:
 		# Raw vectors own all arguments. Presets place the source before flags.
-		args = list(profile.args) if command == "driver" else [command, source, *profile.args]
+		args = list(profile.args) if command == "driver" else [command, source, *ops.bindings, *profile.args]
 		report = ops.case.work / "report.json"
 		if profile.error:
 			# Expansion and build failures publish their machine diagnostics to a file.
@@ -241,7 +241,9 @@ def reserve(group, spec):
 
 def run_task(job, task, cases):
 	"""Consume the whole task in one worker, including every shared execution."""
-	return tuple(_task(job, task, cases))
+	# All profiles sharing a preparation have the same provider selection.
+	with project_bindings(job.group.config, task.profiles[0].bindings):
+		return tuple(_task(job, task, cases))
 
 
 def execute(job, spec, *, overlapping=False):
@@ -252,7 +254,8 @@ def execute(job, spec, *, overlapping=False):
 	if spec.jobs[0].kind == "python":
 		# Keep every registered Python group indivisible, including legacy owners.
 		kind = "serial" if overlapping else "exclusive"
-		with owner(spec.legacy), job.measure("parallel" if spec.parallel else kind):
+		with owner(spec.legacy), project_bindings(job.group.config, spec.bindings), job.measure(
+				"parallel" if spec.parallel else kind):
 			if spec.context:
 				# Migrated checks use the same job for execution and validation.
 				spec.check(job)
