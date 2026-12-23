@@ -4857,49 +4857,15 @@ def native_local_queries():
 		sys.exit("native_local_queries: incorrect query result")
 
 	source = build / "local-query-cases.xlls"
-	header = """
-%Name = &type { rows: [2 x [4 x i16]] }
-declare i32 @effect()
-&generic T
-define void @f(i32 %i, ptr([4 x i32]) %ptr, ptr %opaque, ptr(i8) ~view, &ref T ~item, &ref %Name ~n) {
- %raw = add i32 1, 2
- ~slice = &s"abc"
-"""
-	for statement, code, site in (
-		("~x: &typeof(%Name)", "unknown_query_value", "%Name"),
-		("~x = &sizeof(%raw)", "unknown_query_value", "%raw"),
-		("~x = &alignof(%missing)", "unknown_query_value", "%missing"),
-		("~x = &len(~view)", "invalid_length_type", "&len(~view)"),
-		("~x = &len(~item)", "invalid_length_type", "&len(~item)"),
-		("~x = &len(~n)", "invalid_length_type", "&len(~n)"),
-		("~x = &len(~slice)", "invalid_length_type", "&len(~slice)"),
-		("~x = &len(%ptr)", "invalid_length_type", "&len(%ptr)"),
-		("~x = &len(%opaque[])", "missing_element_annotation", "[]"),
-		("~x = &len(~n/rows[])", "invalid_dereference", "[]"),
-		("~x = &len(~n/rows[~missing])", "unknown_binding", "~missing"),
-		("~x = &len(~n/rows[%opaque])", "invalid_index_type", "%opaque"),
-		("~x = &len(~n/rows[i8 300])", "integer_literal_overflow", "300"),
-		("~x = &len(~n/rows[i64 %i])", "invalid_index_type", "%i"),
-		("~x = &sizeof(~n/rows[%raw])", "unknown_query_value", "%raw"),
-		("~x: &typeof(~n/rows[@effect()])", "invalid_query_operand", "@effect()"),
-		("~x = &sizeof(@effect())", "invalid_query_operand", "@effect()"),
-		("~x = &alignof(~n.run())", "invalid_query_operand", "~n.run()"),
-		("~x: &typeof(&(add i32 1, 2))", "invalid_query_operand", "&(add i32 1, 2)"),
-		("~x: [2 x &typeof(~item)]", "dynamic_member", "&typeof(~item)"),
-		("~x: &typeof(&addr(~n/rows[0][0])) = &addr(~n/rows)", "storage_type_mismatch", "&addr(~n/rows)"),
-		("~x: &typeof(~n).rows", "invalid_typeof", "&typeof(~n).rows"),
-		("~x = &len", "invalid_len", "&len"),
-		("~x = &len([18446744073709551616 x i8])", "length_overflow", "&len([18446744073709551616 x i8])"),
-		("~x = &alignof(&Unknown)", "unknown_symbolic_literal", "&Unknown"),
-		('~x = &sizeof(&z"\\GG")', "invalid_string_escape", '&z"\\GG"'),
-	):
-		# Invalid uses must fail before an operand can reach LLVM verification.
-		source.write_text(header + statement + "\nret void\n}\n")
-		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
-		error, = report(result, 1)["diagnostics"]
-		if error["code"] != code or selected(source.read_bytes(), error["location"]) != site or not error.get("help"):
-			# Report the original index, type query or unresolved name with a correction.
-			sys.exit(f"native_local_queries: {statement}: {error}")
+	# These query operands also occur in the declarations above the probe body.
+	positions = {
+		"type-name": (8, 13), "raw-ssa": (8, 14), "pointer-index": (8, 19), "index-width": (8, 23),
+		"raw-index": (8, 22), "call-index": (8, 21), "call-size": (8, 14),
+	}
+	inputs, expected = rejection_cases("native_local_queries", Path("tests/fixtures/local_queries"))
+	for name, body in inputs.items():
+		# Check the authored operand and its guidance before LLVM verification.
+		check_type_rejection(driver, source, name, body, *expected[name], position=positions.get(name))
 
 
 def native_local_aliases():
@@ -6335,76 +6301,12 @@ def native_owner_slots():
 			sys.exit(f"native_owner_slots: {binary} returned {result.returncode}")
 
 	source = build / "slot-cases.xlls"
-	header = ("%R = &type { n: i32 }\n%Other = &type { n: i32 }\n"
-		"%Holder = &type { field: %R, inline: [2 x %R], data: ptr(%R) }\n"
-		"&builtin destroy\ndeclare void @drop(&ref %R)\n&builtin destroy\ndeclare void @release(&ref %Holder)\n"
-		"declare &own %R @make()\ndeclare void @use(%R)\ndeclare i64 @eat(&own %R)\ndeclare i64 @consume(&own %Holder)\n")
-	params = "ptr(%R) %p, ptr(&const %R) %ro, &ref %R ~ref, &const %R ~in, &ref [2 x %R] ~view, ptr(%Other) %q"
-	owner = "~r = @make()\n"
-	holder = "&own ~h: %Holder = zeroinitializer\n"
-	restore = (owner + "&own ~src: %Holder = zeroinitializer\n~src/data = &addr(~r)\n"
-		"&own ~dest: %Holder = zeroinitializer\n~prev = &move ~dest\n~dest = &move ~src\n")
-	for body, code, site in (
-		("&init %p = @make()", "invalid_lifetime_path", "&init %p"),
-		("&init %p[]", "missing_slot_initializer", "&init"),
-		("~a = &extract %p", "invalid_lifetime_path", "&extract %p"),
-		("&init ~ref = @make()", "invalid_lifetime_path", "&init ~ref"),
-		("~a = &extract ~ref", "invalid_lifetime_path", "&extract ~ref"),
-		("~a = &extract ~in", "invalid_lifetime_path", "&extract ~in"),
-		("&init %ro[] = @make()", "readonly_lifetime", "%ro[]"),
-		("&init (ptr(&const %R) %ro)[] = @make()", "readonly_lifetime", "(ptr(&const %R) %ro)[]"),
-		("%alias = &addr(~ref)\n~a = &extract (ptr(%R) %alias)[]", "managed_lifetime", "(ptr(%R) %alias)[]"),
-		('%raw = getelementptr i8, ptr %p, i64 0\n(ptr(ptr(%R)) %raw)[] = &addr(~ref)\n~a = &extract (ptr(ptr(%R)) %"raw")[][]',
-			"managed_lifetime", '(ptr(ptr(%R)) %"raw")[][]'),
-		(owner + "~alias = &addr(~r)\n&init (ptr(%R) ~alias)[] = @make()", "managed_lifetime", "(ptr(%R) ~alias)[]"),
-		(owner + "~alias = &addr(~r)\n~a = &extract (ptr(%R) ~alias)[]", "managed_lifetime", "(ptr(%R) ~alias)[]"),
-		("~a = &extract %ro[]", "readonly_lifetime", "%ro[]"),
-		("&init %p[] = &extract %ro[]", "readonly_lifetime", "%ro[]"),
-		("&init ~view[0] = @make()", "managed_lifetime", "~view[0]"),
-		("~a = &extract ~view[0]", "managed_lifetime", "~view[0]"),
-		(owner + "&init ~r = @make()", "invalid_lifetime_path", "&init ~r"),
-		(owner + "~a = &extract ~r", "invalid_lifetime_path", "&extract ~r"),
-		(holder + "&init ~h/field = @make()", "invalid_lifetime_path", "&init ~h/field"),
-		(holder + "~a = &extract ~h/field", "invalid_lifetime_path", "&extract ~h/field"),
-		(holder + "&init ~h/inline[0] = @make()", "managed_lifetime", "~h/inline[0]"),
-		(holder + "%alias = &addr(~h/field)\n~a = &extract %alias[]", "managed_lifetime", "%alias[]"),
-		(owner + "~alias = &addr(~r)\n&init ~alias[] = @make()", "managed_lifetime", "~alias[]"),
-		("%alias = &addr(~ref)\n&init %alias[] = @make()", "managed_lifetime", "%alias[]"),
-		("~alias = &addr(~ref)\n~a = &extract ~alias[]", "managed_lifetime", "~alias[]"),
-		("~a = &addr(~ref)\n&ref ~b = &addr(~a)\n~x = &extract ~b[]", "managed_lifetime", "~b[]"),
-		("~a = %p\n&ref ~b = &addr(~a)\n~b = &addr(~ref)\n&init ~a[] = @make()", "managed_lifetime", "~a[]"),
-		(owner + "~a = &addr(~r)\n~b = &addr(~a)\n~x = &extract ~b[][]", "managed_lifetime", "~b[][]"),
-		("~a = &addr(~ref)\n%b = &addr(~a)\n&init %b[][] = @make()", "managed_lifetime", "%b[][]"),
-		(owner + "~a = %p\n~b = &addr(~a)\n~a = &addr(~r)\n~x = &extract ~b[][]", "managed_lifetime", "~b[][]"),
-		(owner + "~h: %Holder = zeroinitializer\n~h/data = &addr(~r)\n~x = &extract ~h/data[]", "managed_lifetime", "~h/data[]"),
-		("~h: %Holder = zeroinitializer\n&ref ~f = &addr(~h/data)\n~f = &addr(~ref)\n&init ~h/data[] = @make()", "managed_lifetime", "~h/data[]"),
-		(owner + "~a = %p\n~i: i32 = 0\n&while icmp ult i32 ~i, 2 {\n~x = &extract ~a[]\n~a = &addr(~r)\n~i = add i32 ~i, 1\n}", "managed_lifetime", "~a[]"),
-		(owner + "~a = %p\n&while true {\n~x = &extract ~a[]\n~a = &addr(~r)\n&continue\n}", "managed_lifetime", "~a[]"),
-		("~a = %p\n&while true {\n&init ~a[] = @make()\n~a = &addr(~ref)\n&continue\n}", "managed_lifetime", "~a[]"),
-		(owner + "~a = %p\n~b = &addr(~a)\n&while true {\n~x = &extract ~b[][]\n~a = &addr(~r)\n}", "managed_lifetime", "~b[][]"),
-		(owner + "~h: %Holder = zeroinitializer\n~h/data = %p\n&while true {\n~x = &extract ~h/data[]\n~h/data = &addr(~r)\n}", "managed_lifetime", "~h/data[]"),
-		(owner + "~a = %p\n&while true {\n~b = &addr(~a[])\n~x = &extract ~b[]\n~a = &addr(~r)\n}", "managed_lifetime", "~b[]"),
-		(restore + "~x = &extract ~dest/data[]", "managed_lifetime", "~dest/data[]"),
-		(restore + "&init ~dest/data[] = @make()", "managed_lifetime", "~dest/data[]"),
-		("&init %q[] = &extract %p[]", "extraction_type_mismatch", "%p[]"),
-		("~a: %Other = &extract %p[]", "extraction_type_mismatch", "%p[]"),
-		("~a: %R = zeroinitializer\n~a = &extract %p[]", "invalid_extraction", "%p[]"),
-		("%a = &extract %p[]", "invalid_extraction", "%p[]"),
-		("@use(&extract %p[])", "invalid_extraction", "&extract %p[]"),
-		("&ret &extract %p[]", "invalid_extraction", "%p[]"),
-		(owner + "&init %p[@eat(&move ~r)] = &move ~r", "use_after_move", "~r"),
-		(holder + "~a = &extract ~h/data[@consume(&move ~h)]", "borrowed_move", "&move ~h"),
-		(holder + "&init ~h/data[@consume(&move ~h)] = @make()", "borrowed_move", "&move ~h"),
-		(owner + "&init %p[] = ~r", "owned_copy", "~r"),
-		(owner + "&init %p[] = &move ~r\n@use(~r)", "use_after_move", "~r"),
-	):
-		# Isolate the invalid operation from unrelated lifetime errors.
-		source.write_text(header + "define void @test(" + params + ") {\n" + body + "\n&ret\n}\n")
-		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
-		error, = report(result, 1)["diagnostics"]
-		if error["code"] != code or selected(source.read_bytes(), error["location"]) != site or not error.get("help"):
-			# Preserve the offending source path and actionable guidance.
-			sys.exit(f"native_owner_slots: {body}: {error}")
+	# In move-in-index the index consumes the owner before the initializer tries to move it again.
+	positions = {"move-in-index": (14, 34), "copy-owner": (14, 14), "use-after-init": (15, 6)}
+	inputs, expected = rejection_cases("native_owner_slots", Path("tests/fixtures/owner_slots"))
+	for name, body in inputs.items():
+		# Check the authored operand and its guidance before LLVM verification.
+		check_type_rejection(driver, source, name, body, *expected[name], position=positions.get(name))
 
 
 def native_indirect():

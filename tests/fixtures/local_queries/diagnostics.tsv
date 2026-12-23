@@ -1,0 +1,29 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# case	code	selection
+type-name	unknown_query_value	%Name
+raw-ssa	unknown_query_value	%raw
+missing-value	unknown_query_value	%missing
+pointer-length	invalid_length_type	&len(~view)
+generic-length	invalid_length_type	&len(~item)
+record-length	invalid_length_type	&len(~n)
+slice-length	invalid_length_type	&len(~slice)
+array-pointer-length	invalid_length_type	&len(%ptr)
+opaque-element	missing_element_annotation	[]
+array-dereference	invalid_dereference	[]
+missing-index	unknown_binding	~missing
+pointer-index	invalid_index_type	%opaque
+overflow-index	integer_literal_overflow	300
+index-width	invalid_index_type	%i
+raw-index	unknown_query_value	%raw
+call-index	invalid_query_operand	@effect()
+call-size	invalid_query_operand	@effect()
+receiver-alignment	invalid_query_operand	~n.run()
+inline-expression	invalid_query_operand	&(add i32 1, 2)
+dynamic-element	dynamic_member	&typeof(~item)
+address-layout	storage_type_mismatch	&addr(~n/rows)
+field-suffix	invalid_typeof	&typeof(~n).rows
+missing-operand	invalid_len	&len
+length-overflow	length_overflow	&len([18446744073709551616 x i8])
+unknown-constant	unknown_symbolic_literal	&Unknown
+invalid-escape	invalid_string_escape	&z"\GG"
