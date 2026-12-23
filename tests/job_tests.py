@@ -198,16 +198,18 @@ def runner_schedule(job):
 			workers(Config(root, {"JOBS": value}))
 	check.assertEqual(workers(Config(root, {"JOBS": "4"})), 4)
 	together = Barrier(2, timeout=10)
-	second_ready = Event()
+	retained = Event()
 	crossed = Event()
 	lines = []
 
 	def first(child):
-		"""Hold the first report until the sibling has written its own file."""
+		"""Keep the first worker active until its later sibling has been retained."""
 		path = child.group.work / "same"
 		path.write_text("first")
 		together.wait()
-		check.assertTrue(second_ready.wait(10))
+		check.assertTrue(retained.wait(10))
+		check.assertTrue((child.group.run.work / "second/failure.txt").is_file())
+		check.assertEqual(lines, [])
 		check.assertEqual(path.read_text(), "first")
 		check.assertFalse(crossed.is_set())
 		child.messages.append("first completed")
@@ -216,7 +218,16 @@ def runner_schedule(job):
 		"""A legacy exit must retain just this group and allow later work."""
 		(child.group.work / "same").write_text("second")
 		together.wait()
-		second_ready.set()
+		original = child.retain
+
+		def observe(reason):
+			"""Signal only after the coordinator has written both replay files."""
+			check.assertIs(current_thread(), main_thread())
+			message = original(reason)
+			retained.set()
+			return message
+
+		child.retain = observe
 		raise SystemExit("deliberate parallel failure")
 
 	def exclusive(child):

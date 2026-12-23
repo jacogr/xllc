@@ -3,7 +3,7 @@
 
 """Submit independent tasks between exclusive checks and collect in plan order."""
 
-from concurrent.futures import ThreadPoolExecutor, wait
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import ExitStack
 from functools import partial
 from itertools import groupby
@@ -26,13 +26,11 @@ def workers(config):
 
 
 def _submit(pool, job, spec):
-	"""Return a coordinator action, never a worker waiting for another worker."""
-	if pool is None:
-		# Exclusive procedures and local serial runs use the calling thread.
-		return partial(execute, job, spec)
+	"""Return the futures owned by one group and its coordinator action."""
 	if not spec.manifest or spec.manifest.hybrid:
 		# A hybrid keeps its cases and its validator together on one worker.
-		return pool.submit(execute, job, spec).result
+		future = pool.submit(execute, job, spec)
+		return (future,), future.result
 
 	cases = reserve(job.group, spec)
 	pending = []
@@ -42,8 +40,7 @@ def _submit(pool, job, spec):
 		pending.append((child, pool.submit(run_task, child, task, cases)))
 
 	def collect():
-		"""Join every sibling before a failure can trigger retention or cleanup."""
-		wait([future for _, future in pending])
+		"""All siblings are done, even if an earlier worker raised."""
 		for child, _ in pending:
 			# Record commands in plan order even when a worker raised unexpectedly.
 			job.commands.extend(child.commands)
@@ -51,40 +48,81 @@ def _submit(pool, job, spec):
 		outcomes = [item for _, future in pending for item in future.result()]
 		summarize(job, spec, outcomes)
 
-	return collect
+	return tuple(future for _, future in pending), collect
+
+
+def _job(run, spec):
+	"""Reserve group paths on the coordinator before dispatch."""
+	folder = spec.manifest.folder if spec.manifest else "tests"
+	return Job(run.group(spec.name, folder, hierarchical=bool(spec.manifest)))
+
+
+def _complete(job, collect):
+	"""Finalize the group immediately and keep only data needed for reporting."""
+	try:
+		with run_group(job.group, job=job):
+			collect()
+	except Failure as exc:
+		# The failure report and retained files are complete before publication.
+		return str(exc), (), job.timings
+	if job.group.config.env.get("KEEP") == "1":
+		# Include retained successes at their original position in the output.
+		job.messages.append(f"artifacts: {job.group.work}")
+	return None, job.messages, job.timings
+
+
+def _parallel(run, specs, pool):
+	"""Finish each group on the coordinator when its last future completes."""
+	owners = {}
+	pending = {}
+	remaining = {}
+	for spec in specs:
+		# A program, driver or whole hybrid contributes one completion.
+		job = _job(run, spec)
+		futures, collect = _submit(pool, job, spec)
+		pending[spec.name] = job, collect
+		remaining[spec.name] = len(futures)
+		owners.update((future, spec.name) for future in futures)
+	for future in as_completed(owners):
+		# Never clean shared parents while another task can still write to them.
+		name = owners.pop(future)
+		remaining[name] -= 1
+		if remaining[name] == 0:
+			# Consume command records in plan order and release the finished work.
+			job, collect = pending.pop(name)
+			yield name, _complete(job, collect)
 
 
 def _phase(run, specs, pool, emit, samples):
-	"""Dispatch a complete independent interval, or one exclusive check inline."""
-	pending = []
-	for spec in specs:
-		# Only the coordinator reserves names and initializes the shared run tree.
-		folder = spec.manifest.folder if spec.manifest else "tests"
-		group = run.group(spec.name, folder, hierarchical=bool(spec.manifest))
-		job = Job(group)
-		pending.append((spec, job, _submit(pool, job, spec)))
-	for spec, job, collect in pending:
-		# The next exclusive boundary cannot open until all earlier jobs have joined.
+	"""Report the longest completed prefix without delaying another group's cleanup."""
+	order = tuple(specs)
+	completions = _parallel(run, order, pool) if pool is not None else None
+	ready = {}
+	for spec in order:
+		# Announce a whole-group selection before its ordered results.
 		if spec.requested and (not spec.manifest or spec.manifest.hybrid):
-			# These owners must run their cross-case checks for any member selection.
+			# Cross-case checks still run for any individual member selection.
 			emit(f"Running whole group {spec.name} for {', '.join(spec.requested)}")
-		try:
-			with run_group(job.group, job=job):
-				collect()
-		except Failure as exc:
-			# Retain the failed group and continue with every independent result.
-			emit(str(exc), file=sys.stderr)
+		if completions is None:
+			# Exclusive and local serial checks still run inline in discovery order.
+			job = _job(run, spec)
+			result = _complete(job, partial(execute, job, spec))
+		else:
+			# Finish later groups while an earlier one is still running.
+			while spec.name not in ready:
+				name, result = next(completions)
+				ready[name] = result
+			result = ready.pop(spec.name)
+		error, messages, timings = result
+		samples.extend(timings)
+		if error is not None:
+			# Independent groups continue after a reported failure.
+			emit(error, file=sys.stderr)
 			yield False
 			continue
-		finally:
-			# Only the coordinator aggregates completed workers, in submission order.
-			samples.extend(job.timings)
-		for message in job.messages:
-			# Reviewed procedures defer their progress lines until discovery order.
+		for message in messages:
+			# Procedure messages and KEEP paths belong with their PASS line.
 			emit(message)
-		if run.config.env.get("KEEP") == "1":
-			# Successful retained jobs have the same artifact marker as serial runs.
-			emit(f"artifacts: {job.group.work}")
 		emit(f"PASS {spec.name}")
 		yield True
 
