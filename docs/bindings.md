@@ -26,6 +26,7 @@ The [maintained disk bindings](../bindings) cover the compiler's libc and POSIX 
 | [unistd.h](../bindings/unistd.xlls) | read, write, fork, dup, dup2, close, execvp, _exit, fsync, unlink, readlink, rmdir, link, lseek, access |
 | [dirent.h](../bindings/dirent.xlls) | opendir, fdopendir, dirfd, readdir, rewinddir, telldir, seekdir, closedir |
 | [fcntl.h](../bindings/fcntl.xlls) | open, fcntl, access modes and descriptor flags |
+| [sys/stat.h](../bindings/sys/stat.xlls) | futimens, utimensat |
 | [sys/wait.h](../bindings/sys/wait.xlls) | waitpid |
 | [sys/time.h](../bindings/sys/time.xlls) | gettimeofday, getitimer, setitimer, utimes and interval timer identifiers |
 | [time.h](../bindings/time.xlls) | clock, clock_gettime, clock_getres, timespec_get, clock identifiers, time, difftime, gmtime, localtime, gmtime_r, localtime_r, mktime, strftime |
@@ -206,6 +207,19 @@ closing. Never free the entry or assume that a full record is readable.
 
 Pass a position from `@telldir` unchanged to `@seekdir` on the same stream.
 Discard saved positions after `@rewinddir`.
+
+### File timestamps
+
+Import `@futimens` and `@utimensat` from `<sys/stat.h>` and `%Timespec` from
+`<time.h>`. Pass null to set both times to the current time. For explicit
+times pass the address of a `[2 x %Timespec]` array with access time first
+and modification time second. Both calls borrow the pair for the duration
+of the call. The standalone header uses `ptr(&const)`, so the caller must
+check the element type and count.
+
+Use `@futimens` with a file descriptor or `@utimensat` with a directory
+descriptor, a relative path, the timestamp argument and flags. Zero flags
+follow the final symlink. Both calls return zero on success.
 
 ### Installation and lookup
 

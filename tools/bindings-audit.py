@@ -783,6 +783,7 @@ def audit(clang, path, *, suggest=False, header="string.h", sample=None):
 		"sys/time.h": "Wall time, interval timers and file timestamps",
 		"time.h": "C11 and POSIX clocks and calendar conversions",
 		"dirent.h": "POSIX directory streams and entry selection",
+		"sys/stat.h": "POSIX file status and timestamps",
 		"fcntl.h": "POSIX file opening and descriptor control", "unistd.h": "POSIX fixed descriptor operations"}[header]
 	report = dict(header=header, scope=scope, host=host, bound=bound,
 		unreviewed_headers=sorted(set(inventory(ROOT / "bindings")) - {header}),

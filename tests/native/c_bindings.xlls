@@ -1,6 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import <sys/stat.h> { @futimens, @utimensat }
 &import <dirent.h> { @opendir, @dirfd, @readdir, @closedir, &DirentNameOffset }
 &import <ctype.h> { @isalpha, @tolower, @toupper }
 &import <wctype.h> { &WEOF, @towlower, @wctype, @iswctype, @wctrans, @towctrans }
@@ -31,7 +32,11 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	&if icmp slt i32 %output, 0 { &ret 32 }
 	~byte: i8 = '#'
 	%written = @write(%output, &addr(~byte), 1)
+	; A null timestamp pair asks the host to set both times to now.
+	%now = @futimens(%output, null)
 	%finished = @close(%output)
+	; Check the update after releasing the descriptor.
+	&if icmp ne i32 %now, 0 { &ret 55 }
 	; Release the writer before checking the transfer and reopening for input.
 	&if icmp ne i64 %written, 1 { &ret 33 }
 	&if icmp ne i32 %finished, 0 { &ret 34 }
@@ -171,7 +176,14 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	}
 	; Copy the byte while the stream still owns the entry.
 	%initial = ~entry[&DirentNameOffset]
+	; Set distinct access and modification times relative to the open directory.
+	~times: [2 x %Timespec] = zeroinitializer
+	~times[0]/tv_sec = 1000000000
+	~times[1]/tv_sec = 1100000000
+	%updated = @utimensat(%descriptor, &"descriptor input", &addr(~times), 0)
 	%directoryClosed = @closedir(%directory)
+	; The runner checks both values after the consumer exits.
+	&if icmp ne i32 %updated, 0 { &ret 56 }
 	; Only the copied values remain valid here.
 	&if icmp slt i32 %descriptor, 0 { &ret 52 }
 	; Directory entry names are nonempty.
