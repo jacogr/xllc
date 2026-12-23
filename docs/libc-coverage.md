@@ -484,6 +484,23 @@ current OS selection ([#622](https://github.com/jacogr/xllc/issues/622)).
 permissions and a one-byte conversion followed by a wide length query in
 the C locale.
 
+## B12 numeric addresses
+
+`python3 tools/bindings-audit.py --header arpa/inet.h --suggest` reviews
+four address functions. The bindings expose `inet_pton` and `inet_ntop`.
+The legacy `inet_addr` has an ambiguous failure value. The by-value
+`inet_ntoa` argument lowers to `i64` on arm64 and `i32` on Linux x86-64.
+Four separate skips cover byte-order functions exposed as macros on Darwin.
+
+`make test TEST=native_c_bindings` verifies C storage, pointer types,
+symbols and constants before converting `127.0.0.1` and `::1` in memory.
+The consumer checks the network bytes, returned alias and terminated text.
+
+| Target | AF_INET / AF_INET6 | IPv4 / IPv6 bytes | Alignment | Text capacities |
+|---|---|---|---|---|
+| Darwin arm64 | 2 / 30 | 4 / 16 | 4 | 16 / 46 |
+| glibc Linux arm64 and x86-64 | 2 / 10 | 4 / 16 | 4 | 16 / 46 |
+
 ## B0 pilot for string.h
 
 See the [suggestion plan](binding-suggestions.md) for proposed declaration generation and independent ABI checks.

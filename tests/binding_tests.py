@@ -715,6 +715,13 @@ def check_binding_annotations(abi, functions):
 		# Preserve the raw timing buffer and the typed calendar arguments.
 		if functions[name]["parameters"][slot]["type"]["spelling"] != spelling:
 			sys.exit(f"native_c_bindings: changed time argument for {name} slot {slot}")
+	for name, slot, spelling in (("inet_pton", 2, "ptr(&const i8)"), ("inet_pton", 3, "ptr"),
+			("inet_ntop", 0, "ptr(&const i8)"), ("inet_ntop", 2, "ptr(&const)"), ("inet_ntop", 3, "ptr(i8)")):
+		# Preserve the text and binary access contracts across opaque LLVM pointers.
+		item = functions[name]
+		arg = item["parameters"][slot - 1] if slot else None
+		if (arg and arg["mode"] != "ordinary") or (arg["type"] if arg else item["return"])["spelling"] != spelling:
+			sys.exit(f"native_c_bindings: changed address pointer for {name} slot {slot}")
 	for name, spelling in (("setlocale", "ptr(&const i8)"), ("localeconv", "ptr(&const %Lconv)")):
 		# Both C results borrow libc storage even though their C pointees are mutable.
 		if functions[name]["return"]["spelling"] != spelling:
@@ -883,6 +890,11 @@ def native_c_bindings():
 			missing = set(names) - reviewed[key].keys()
 			if missing:
 				sys.exit(f"native_c_bindings: {host} missing {key} {sorted(missing)}")
+		omissions.update(("arpa/inet.h", name) for name in abi["BYTE_ORDER"])
+		for name in abi["LEGACY_INET"]:
+			# Preserve the two legacy deferrals independently of the shipped declarations.
+			if ("arpa/inet.h", name) not in skips:
+				sys.exit(f"native_c_bindings: {host} missing {name} deferral")
 		omissions.update(("wchar.h", name) for name in abi["WIDE_MACROS"])
 		for name in abi["WIDE_DEFERRED"]:
 			# Account for every omitted wide function in both active catalogues.
