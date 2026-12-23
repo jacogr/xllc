@@ -3,9 +3,11 @@ Copyright (c) 2026 xllc contributors
 SPDX-License-Identifier: MIT OR Apache-2.0
 -->
 
-# Y · Field selection, enum members and namespaces
+# Y · Syntax migrations
 
 This record covers the syntax migration that preceded [module visibility](modules.md). The [language reference](language.md) describes the current spellings. Earlier forms below document the migration only. Both compilers use the same field and enum spellings. There is no compatibility mode.
+
+See [Y17–Y23](#y17y23) for the next migration of declarations, queries and byte literals.
 
 ## Reading the syntax
 
@@ -94,3 +96,91 @@ See [Y9](callable-plan.md#y9-read-only-access) for the read-only spelling migrat
 | [Y8 #296](https://github.com/jacogr/xllc/issues/296) | Y7 | Remove transitional support and unpack-only machinery. Verify before M. |
 
 Python remains build-only and needs no catalogue implementation. The compiler builds from clean source with Python and LLVM. Compare A and B expanding the same migrated inputs, reproduce C from B and run the existing tests. Check both host roots through CI. No prior binary is required.
+
+## Y17–Y23
+
+[Migration tracker](https://github.com/jacogr/xllc/issues/697). These are agreed changes for upcoming releases. Use the [language reference](language.md) for the forms accepted by the current compiler. Update that reference and the built-in index as each step lands.
+
+### Declarations and operands
+
+| Before | After | Meaning |
+|---|---|---|
+| `&alias %Word = i32` inside a function | `%Word = &alias i32` | Same spelling as a module alias, with local scope |
+| `%Pair = &type { left: i32, right: i32 }` | `%Pair = &struct { left: i32, right: i32 }` | Named fields with unchanged layout |
+| `store &typed(~n), ptr %p` | `store &operand(~n), ptr %p` | Materialize the LLVM type and value together |
+| `@size = constant &type(%Word) 42` | `@size = constant &typeof(%Word) 42` | Resolve a supplied type to its LLVM spelling |
+| `~copy: &typeof(~n)` | Unchanged | Discover the type of a value without reading it |
+
+Recognize a local alias by the keyword immediately after `=`. Resolve its right-hand side before installing the new binding so an inner alias can refer to an outer one. A type alias creates no SSA definition or storage. Continue to accept ordinary LLVM `%Pair = type { i32, i32 }` and `%Handle = type opaque` unchanged.
+
+```llvm
+%Word = &alias i32
+%Pair = &struct { left: %Word, right: %Word }
+
+define void @write(&ref %Pair ~pair, ptr %out) {
+    %Element = &alias &typeof(~pair/left)
+    ~value: %Element = ~pair/left
+    store &operand(~value), ptr %out
+    &ret
+}
+```
+
+Use the same evaluation and temporary handling for materialized values wherever possible. `&operand(~items[@next()])` evaluates the index once and supplies both the type and the loaded value. `&(instruction)` and `&(call)` still supply just a value. In `store i32 &(mul i32 %a, %b), ptr %out` the author supplies the result type. Do not infer native opcode results, insert prerequisites on phi edges or invent a direct representation for an erased value. Use `&operand(&addr(~item))` when a pointer is intended.
+
+### One query input rule
+
+| Query | Result |
+|---|---|
+| `&typeof(X)` | Resolved source type in managed positions, LLVM spelling in native text |
+| `&sizeof(X)` | Allocation stride in bytes |
+| `&alignof(X)` | ABI alignment in bytes |
+| `&len(X)` | Outer fixed array extent or known logical byte count |
+
+Accept a type or discoverable value wherever that kind of input is available. Preserve existing context limits, including named byte queries, local annotations and generic layout arguments. Determine the input before applying query-specific restrictions. A pointer has a size but no array extent. A bare generic parameter can supply layout from incoming arguments even when there is no concrete LLVM spelling for it. No query emits a load, executes an index, calls a function or moves an owner to find its input type.
+
+For a bare `%Name`, consider the visible type and in-scope SSA namespaces. If both match, reject the query even when the underlying types agree. Show the query site and both declarations where available. Suggest renaming the SSA value or using a distinct type alias for the intended type. If only a value matches but its type is unknown, request an annotation. Preserve ordinary LLVM outside query sites.
+
+```llvm
+%Index = &alias i64
+%Offset = &alias %Index
+
+define void @example(i32 %Index) {
+    ; &typeof(%Index) would be ambiguous here.
+    ~offset: &typeof(%Offset) = 0
+    &ret
+}
+```
+
+This retires both the type-first preference and the old `&typeof(%Name)` escape. Keep Python build-only. It must handle type substitutions used by the compiler, including aggregate initializers. General value discovery and comprehensive diagnostics remain native responsibilities.
+
+### Byte literals and files
+
+| Representation | Inline | File |
+|---|---|---|
+| Default slice | `&"hello"` | `&embed "file"` |
+| Explicit slice | `&s"hello"` | `&embed s"file"` |
+| Terminated pointer | `&z"hello"` | `&embed z"file"` |
+
+Only the bare inline form changes meaning. Slice lengths count decoded or embedded bytes, including authored zeroes and excluding the extra backing terminator. Keep the existing contextual slice representation. A pointer destination never changes the default. Write `@strlen(&z"hello")` for a pointer, including in generated examples and smoke tests.
+
+Migrate pointer uses while the old default is still active. At `cdf4d7b` a token scan found 90 bare inline literals in compiler sources and 61 in checked-in `.xlls` tests. These counts exclude generated inputs such as the installed consumer in `tools/verify_package.py`. Classify remaining sites by intent before switching the default. Preserve comments, quoted LLVM text and deliberately invalid fixtures.
+
+### Delivery and dependencies
+
+Follow [the completed storage migration](storage-operands.md#delivery-and-migration) and [callable work](callable-plan.md). Use [the inventory](https://github.com/jacogr/xllc/pull/695) as the baseline. Schedule this track after the [UB5 installed consumer](https://github.com/jacogr/xllc/issues/680) to avoid two concurrent migrations of the binding catalogue. That sequencing is a coordination choice. The syntax itself has no dependency on registration flags.
+
+[Libc coverage](libc-coverage.md) and [test runner work](testing-plan.md) can continue. Coordinate changes to the same header, generator or fixture with its current owner. Refresh open batches after the record and string changes. Keep one owner for each test as it moves out of Python. Neither track needs to finish first. Preserve existing ownership gates and deferred work.
+
+| Step | Needs | Deliverable |
+|---|---|---|
+| [Y17](https://github.com/jacogr/xllc/issues/698) | Inventory | Unify local and module aliases. |
+| [Y18](https://github.com/jacogr/xllc/issues/699) | Y17 | Migrate managed records in both stages, compiler sources, bindings and generators. Keep type substitutions intact. |
+| [Y19](https://github.com/jacogr/xllc/issues/700) | Y18 | Rename the native typed operand form and preserve evaluation order. |
+| [Y20](https://github.com/jacogr/xllc/issues/701) | Y19 | Consolidate type substitution and discovery. Review all four queries with type-only, value-only and ambiguous inputs. |
+| [Y21](https://github.com/jacogr/xllc/issues/702) | Y20 review | Spell existing pointer literals explicitly. Review the remaining bare sites and installed consumer before Y22. |
+| [Y22](https://github.com/jacogr/xllc/issues/703) | Y21 review | Switch inline defaults in both stages and check all six byte forms. |
+| [Y23](https://github.com/jacogr/xllc/issues/704) | Y22 | Retire transitional spellings and review the single-page reference, diagnostics and reproduction evidence. |
+
+Each step must build from clean source with Python and LLVM and pass `make verify` for stage-2 and final bitcode. Migrate affected live examples and producers with their consumers. Preserve explicit diagnostics for old syntax where practical. No permanent compatibility aliases. Check native passthrough, `native_fixpoint`, `native_reproduction` and the supported host matrix before closure.
+
+The final index still has **37 named built-ins**. Adding `&struct` and retiring `&type` cancel out. `&operand` replaces `&typed`. Keep both roles of `&const`, ordinary and filtered `&defer`, nested materialization and the explicit slice prefix.
