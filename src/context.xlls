@@ -21,7 +21,7 @@
 ; Snapshot the available prefix even when loading or declaration collection failed.
 define internal void @context.snapshot(&ref %Context ~ctx, &ref %Snapshot ~out) {
 	~out/files = ~ctx/sources/len
-	~out/candidates = ~ctx/imports/files/candidates
+	~out/candidates = ~ctx/imports/files/candidates/items/len
 	~out/registrations = ~ctx/imports/files/keys/len
 	~out/loads = ~ctx/imports/files/loads
 	~out/fragments = ~ctx/fragments/len
@@ -86,6 +86,8 @@ define internal i32 @context.finish(&ref %Context ~ctx, i32 %status) {
 	@buffer.destroy(~ctx/report/executable)
 	@diagnostics.destroy(~ctx/diagnostics)
 	; Drop registration indices before their arena and source keys.
+	@string_set.destroy(~ctx/imports/files/directories)
+	@string_set.destroy(~ctx/imports/files/candidates)
 	@index.destroy(~ctx/imports/files/paths)
 	@index.destroy(~ctx/imports/files/keys)
 	@buffer.destroy(~ctx/imports/files/marker)

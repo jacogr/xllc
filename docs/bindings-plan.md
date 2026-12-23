@@ -166,7 +166,7 @@ The marker changes how inclusion works for this file. The include registers the 
 
 ### Supply a binding at build time
 
-Omit the include and keep the import unchanged. Each native `-I FILE` or `-IFILE` registers one file relative to the invocation directory or by absolute path. Repeat the flag to supply more files. Directories are invalid. There is no implicit search of the working directory.
+Omit the include and keep the import unchanged. Each native `-I PATH` or `-IPATH` registers one file or recursively discovers a directory relative to the invocation directory or by absolute path. Repeat the flag to supply more paths. Both stages follow the [discovery contract](extraction.md#discovery-contract). There is no implicit search of the working directory.
 
 ```sh
 xllc inspect main.xlls -I vendor/acme.xlls --symbol @main

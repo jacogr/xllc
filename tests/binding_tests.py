@@ -299,6 +299,124 @@ def bootstrap_bindings():
 			sys.exit(f"bootstrap_bindings: unprotected marked include {result}")
 
 
+def native_binding_directories():
+	"""Check native discovery against the bootstrap contract and actual Make rebuilds."""
+	driver = (build / "xllc").resolve()
+	check_binding_discovery([driver, "build"])
+	with tempfile.TemporaryDirectory(dir=build, prefix="tree-") as directory:
+		work = Path(directory).resolve()
+		tree = work / "tree"
+		nested = tree / "empty"
+		nested.mkdir(parents=True)
+		main = work / "main.xlls"
+		main.write_text("@value = global i32 1\n")
+		helper = tree / "helper.xlls"
+		helper.write_text("; ordinary helper\n")
+		api = nested / "new.xlls"
+		moved = nested / "moved.xlls"
+		alias = work / "alias"
+		alias.symlink_to(tree, target_is_directory=True)
+		output = work / "result.bc"
+		deps = work / "result.d"
+		args = [str(driver), "build", main.name, "-Ialias", "-I", "tree", "-o", output.name, "--depfile", deps.name]
+		(work / "Makefile").write_text(f"-include result.d\nresult.bc:\n\t{shlex.join(args)}\n\t@echo built >> builds\n")
+		# Age existing files so even a backdated addition depends on its parent directory.
+		then = int(time.time()) - 120
+		for path in (main, helper, nested, tree):
+			# Avoid reliance on timestamp precision or scheduling delays.
+			os.utime(path, (then, then))
+
+		def rebuild(count, changed=None):
+			"""Require exactly one rebuild followed by a no-op, with real generated rules."""
+			if changed:
+				# Only the changed prerequisite should be newer than the existing output.
+				os.utime(output, (then + 10, then + 10))
+				os.utime(changed, (then + 20, then + 20))
+			for _ in range(2):
+				# Make must rediscover stale dependencies without a separate directory walk.
+				result = subprocess.run(["make", "result.bc"], cwd=work, capture_output=True, timeout=30)
+				if result.returncode or (work / "builds").read_text().splitlines() != ["built"] * count:
+					sys.exit(f"native_binding_directories: expected {count} builds after {changed}: {result}")
+
+		rebuild(1)
+		api.write_text("&binding c <added.h>\ndeclare void @added()\n")
+		os.utime(api, (then, then))
+		rebuild(2, nested)
+		if str(api) not in deps.read_text():
+			# A backdated file in a previously empty directory must enter the graph.
+			sys.exit("native_binding_directories: missed addition")
+		api.rename(moved)
+		rebuild(3, nested)
+		if str(api) in deps.read_text() or str(moved) not in deps.read_text():
+			# Stale fallback rules must disappear on regeneration.
+			sys.exit("native_binding_directories: stale rename")
+		moved.unlink()
+		rebuild(4, nested)
+		if str(moved) in deps.read_text():
+			# Missing names cannot survive another successful walk.
+			sys.exit("native_binding_directories: stale deletion")
+		helper.write_bytes(b"&binding c <promoted.h>\r\ndeclare void @promoted()\r\n")
+		os.utime(nested, (then, then))
+		rebuild(5, helper)
+
+		def inspect(*options, status=0):
+			"""Use the same directory through two spellings and an overlapping root."""
+			result = subprocess.run([driver, "inspect", "--bindings", "-Ialias", "-I", tree, "-Itree/empty",
+				*options, "--stats"], cwd=work, capture_output=True, timeout=15)
+			if result.returncode != status:
+				# Include the inventory command's diagnostic on failure.
+				sys.exit(f"native_binding_directories: unexpected selection {result}")
+			return result
+
+		# Nested aliases to special entries must never be opened, even when selected by suffix.
+		fifo = tree / "pipe"
+		os.mkfifo(fifo)
+		(tree / "pipe.xlls").symlink_to(fifo)
+		(tree / "self.xlls").symlink_to(tree, target_is_directory=True)
+		unused = nested / "unused.xlls"
+		unused.write_bytes(b"&binding c <unused.h>\nbad\x00body")
+		listing = inspect("promoted.h", "--json")
+		rows = json.loads(listing.stdout)["bindings"]
+		if ([row["origin"] for row in rows] != [str(helper)]
+				or b"candidates=2 registrations=2 loads=0" not in listing.stderr):
+			# Filtering consults metadata without opening the selected body.
+			sys.exit(f"native_binding_directories: wrong filtered inventory {listing}")
+		raw = inspect("promoted.h", "--source")
+		if raw.stdout != helper.read_bytes() or b"candidates=2 registrations=2 loads=1" not in raw.stderr:
+			# Exact bytes include CRLF, and the unused malformed body remains dormant.
+			sys.exit(f"native_binding_directories: unexpected payload {raw}")
+		main.write_text("&import <promoted.h> { @promoted }\n@fn = constant ptr @promoted\n")
+		for command in ("check", "expand", "inspect"):
+			# All native module commands must accept the same directory argument.
+			subprocess.run([driver, command, main, "-I", tree], cwd=work, check=True, capture_output=True, timeout=15)
+		# Protect helpers and linked providers even after discovery stops validating markers.
+		bad = tree / "a.xlls"
+		bad.write_text("&binding invalid\n")
+		outside = work / "outside"
+		outside.write_text("; independent target\n")
+		(tree / "last.xlls").symlink_to(outside)
+		for source, destination in ((main, helper), (main, unused), (main, outside), (work / "missing", outside)):
+			# Includes of later directories cannot be overwritten by failure JSON.
+			original = destination.read_bytes()
+			result = subprocess.run([driver, "check", source, "-I", alias, "--report", destination],
+				cwd=work, capture_output=True, timeout=15)
+			if result.returncode != 1 or b"report_write_failed" not in result.stderr or original != destination.read_bytes():
+				sys.exit(f"native_binding_directories: overwrote {destination}: {result}")
+		failure = work / "failure.json"
+		result = subprocess.run([driver, "check", main, "-I", tree, "--report", failure],
+			cwd=work, capture_output=True, timeout=15)
+		if result.returncode != 1 or json.loads(failure.read_bytes())["diagnostics"][0]["code"] != "invalid_binding":
+			# Independent reports retain the first registration failure.
+			sys.exit(f"native_binding_directories: lost failure report {result}")
+		bad.unlink()
+		broken = nested / "broken.xlls"
+		broken.symlink_to("absent")
+		error = inspect("promoted.h", "--json", status=1)
+		if json.loads(error.stdout)["diagnostics"][0]["code"] != "unreadable_source":
+			# A dangling candidate is a discovery failure even for a different selected key.
+			sys.exit(f"native_binding_directories: ignored broken candidate {error}")
+
+
 def native_binding_files():
 	"""Check explicit provider precedence, lazy parsing and input tracking across commands."""
 	driver = (build / "xllc").resolve()
@@ -430,7 +548,7 @@ def native_binding_files():
 		outer.write_text('&binding c <outer.h>\n&include "new"\n')
 		root.write_text('&import <outer.h> { @extra }\n')
 		run("check", root, "-Iouter", "-Inew")
-		reject("unreadable_source", "-I", disk)
+		run("check", root, "-Iouter", "-I", disk)
 		reject("unreadable_source", "-Iabsent")
 		# Protect a prefix-only file from primary and auxiliary writes.
 		original = unused.read_bytes()
@@ -476,15 +594,16 @@ def native_binding_files():
 			second.write_text(text)
 			if reject(code, "-Isecond")["location"]["path"] != str(second):
 				sys.exit(f"native_binding_files: wrong location for {text}")
-		# A final FIFO blocks discovery after the first marker without a timing race.
+		# An ordinary include pauses the source walk between discovery and import.
 		gate = work / "gate"
 		os.mkfifo(gate)
-		root.write_text("&import <stdio.h> {}\n")
+		reject("unreadable_source", "-Igate")
+		root.write_text('&include "../gate"\n&import <stdio.h> {}\n')
 		for replacement, code in (("&binding c <changed.h>\n", "changed_binding"),
 				(None, "unreadable_source"), ("; shifted\n&binding c <stdio.h>\n", None)):
 			# Restore the discovered identity before each independent load.
 			second.write_text("&binding c <stdio.h>\n")
-			process = subprocess.Popen([driver, "check", root, "-Isecond", "-Igate", "--json"],
+			process = subprocess.Popen([driver, "check", root, "-Isecond", "--json"],
 				cwd=work, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 			try:
 				deadline = time.monotonic() + 15
@@ -505,7 +624,7 @@ def native_binding_files():
 					else:
 						# Preserve the key in one run to check adoption of the new offsets.
 						second.write_text(replacement)
-					stream.write(b"&binding c <gate.h>\n")
+					stream.write(b"; resume the source walk\n")
 				output, errors = process.communicate(timeout=15)
 			finally:
 				if process.poll() is None:

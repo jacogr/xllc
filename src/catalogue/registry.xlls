@@ -7,6 +7,8 @@
 &include "../source/include.xlls"
 &include "records.xlls"
 &include "discovery.xlls"
+&include "directory.xlls"
+&import <dirent.h> { &DT_DIR, &DT_REG, &DT_LNK, &DT_UNKNOWN }
 &import <stdlib.h> { @free, @realpath }
 &import <stdio.h> { @fopen, @fclose, @fileno, &SEEK_END }
 &import <string.h> { @strlen }
@@ -108,21 +110,22 @@ define private i1 @registry.publish(&ref %Context ~ctx, %BindingFile %record, i6
 	&ret true
 }
 
-; Scan only the prefix of a previously unseen explicit file.
-define private i1 @registry.scan(&ref %Context ~ctx, %Str %path) {
+; Scan the prefix of a previously unseen file and skip optional unmarked helpers.
+define private i1 @registry.scan(&ref %Context ~ctx, %Str %path, i1 %required) {
 	~record: %BindingFile = zeroinitializer
 	~record/path = %path
-	; Retain the canonical path beyond the caller's realpath allocation.
-	&try @discovery.copy(~ctx/arena, ~record/path)
 	%stream = @fopen(~record/path/data, &z"rb")
 	; No source exists for a failed open.
 	&if icmp eq ptr %stream, null { &ret @include.unreadable(&addr(~ctx/diagnostics), zeroinitializer, %path) }
-	%ok = @discovery.scan(%stream, ~ctx/imports/files/marker, ~record/identity)
+	~marked: i1
+	%ok = @discovery.scan(%stream, ~ctx/imports/files/marker, ~record/identity, ~marked)
 	; The transition listing needs a length without reading the remaining bytes.
 	%size = @lseek(@fileno(%stream), 0, &SEEK_END)
 	%closed = @fclose(%stream)
 	; Preserve the path on stream failures without consulting an unresolved span.
 	&if or i1 &(xor i1 %ok, true), &(icmp ne i32 %closed, 0) { &ret @include.unreadable(&addr(~ctx/diagnostics), zeroinitializer, %path) }
+	; An optional helper can omit the marker but cannot declare an invalid one.
+	&if xor i1 &(or i1 %required, ~marked), true { &ret true }
 	; Missing or malformed declarations require the normal full-source diagnostic.
 	&if icmp eq i64 ~record/identity/key/len, 0 { &ret @registry.resolve(~ctx, ~record) }
 	; The next candidate reuses the marker buffer.
@@ -130,24 +133,8 @@ define private i1 @registry.scan(&ref %Context ~ctx, %Str %path) {
 	&ret @registry.publish(~ctx, ~record, %size)
 }
 
-; Canonical aliases share discovery but every request may contribute a Make spelling.
-define private i1 @registry.visit(&ref %Context ~ctx, %Str %path) {
-	~canonical: %Str
-	~canonical/data = @realpath(%path/data, null)
-	; No canonical identity can be inferred for a missing argument.
-	&if icmp eq ptr ~canonical/data, null { &ret @include.unreadable(&addr(~ctx/diagnostics), zeroinitializer, %path) }
-	&defer @free(~canonical/data)
-	~canonical/len = @strlen(~canonical/data)
-	&ref ~files: %BindingFiles = ~ctx/imports/files
-	~id: i64 = @index.find(~files/paths, ~canonical)
-	; Only a new path needs a prefix read.
-	&if icmp eq i64 ~id, -1 {
-		; A malformed or conflicting candidate still incurred discovery work.
-		~files/candidates = add i64 ~files/candidates, 1
-		~id = ~files/entries/len
-		; Stop on a bad marker even when no import selects the file.
-		&try @registry.scan(~ctx, ~canonical)
-	}
+; Record the stable canonical path followed by each retargetable spelling.
+define private i1 @registry.dependency(&ref %Context ~ctx, %Str %path, %Str %canonical) {
 	; Skip alias probing entirely without Make output.
 	&if icmp eq ptr ~ctx/inputs/requests/depfile, null { &ret true }
 	~name: %Buffer = zeroinitializer
@@ -156,22 +143,104 @@ define private i1 @registry.visit(&ref %Context ~ctx, %Str %path) {
 	&try @buffer.append(~name, %path)
 	; Include the final sentinel for readlink probes.
 	&try @buffer.append_byte(~name, 0)
-	&ret @requests.keep(~ctx/inputs/requests, ~name, ~files/entries/data[~id]/file[]/path, false)
+	&ret @requests.keep(~ctx/inputs/requests, ~name, %canonical, false)
+}
+
+; Retain the canonical path on its first encounter, including an unmarked result.
+define private i1 @registry.remember(&ref %Context ~ctx, &ref %StringSet ~seen, %Str %path, &ref %Str ~canonical, &ref i1 ~fresh) {
+	%id = @index.find(~seen/index, ~canonical)
+	~fresh = icmp eq i64 %id, -1
+	; Preserve a terminated copy for later source loading.
+	&if ~fresh {
+		; A successful insert borrows arena bytes for the full invocation.
+		&try @discovery.copy(~ctx/arena, ~canonical)
+		; A failed insert cannot publish an incomplete dependency set.
+		&try icmp sge i64 &(@string_set.insert(~seen, ~canonical)), 0
+	} &else {
+		; A later spelling must not borrow temporary realpath bytes.
+		~canonical = ~seen/items/data[%id]
+	}
+	&ret @registry.dependency(~ctx, %path, ~canonical)
+}
+
+; Resolve the entry only when it reaches the front of the relative path order.
+define private i1 @registry.visit(&ref %Context ~ctx, &ref %DirectoryWalk ~walk, %Str %path, i8 ~kind, i1 %explicit, i1 %scan) {
+	%resolved = @realpath(%path/data, null)
+	; An unresolved candidate cannot be classified as an unmarked helper.
+	&if icmp eq ptr %resolved, null { &ret @include.unreadable(&addr(~ctx/diagnostics), zeroinitializer, %path) }
+	&defer @free(%resolved)
+	~canonical: %Str
+	~canonical/data = %resolved
+	~canonical/len = @strlen(%resolved)
+	; Real child entries already carry their type from readdir.
+	&if or i1 %explicit, &(icmp eq i8 ~kind, &DT_LNK) {
+		~kind = @directory.kind(~canonical)
+		; Never open an unknown entry as a regular stream.
+		&if icmp eq i8 ~kind, &DT_UNKNOWN { &ret @include.unreadable(&addr(~ctx/diagnostics), zeroinitializer, %path) }
+		; Nested links to directories and special files do not introduce dependencies.
+		&if and i1 &(xor i1 %explicit, true), &(icmp ne i8 ~kind, &DT_REG) { &ret true }
+	}
+	&ref ~files: %BindingFiles = ~ctx/imports/files
+	~fresh: i1
+	; Directory mtimes track new names, including additions to empty subtrees.
+	&if icmp eq i8 ~kind, &DT_DIR {
+		; Repeated roots may still contribute distinct symlink spellings.
+		&try @registry.remember(~ctx, ~files/directories, %path, ~canonical, ~fresh)
+		; Walk each physical directory once across all flags.
+		&if !~fresh { &ret true }
+		; Preserve the directory path when enumeration fails.
+		&if !@directory.children(~walk, ~canonical) { &ret @include.unreadable(&addr(~ctx/diagnostics), zeroinitializer, ~canonical) }
+		&ret true
+	}
+	; Explicit streams, sockets and devices cannot provide stable binding files.
+	&if icmp ne i8 ~kind, &DT_REG { &ret @include.unreadable(&addr(~ctx/diagnostics), zeroinitializer, %path) }
+	; All regular candidates are dependencies even when no key is declared.
+	&try @registry.remember(~ctx, ~files/candidates, %path, ~canonical, ~fresh)
+	; After an earlier failure only protect candidate paths from report publication.
+	&if !%scan { &ret true }
+	; Only a new path needs a prefix read.
+	&if ~fresh { &ret @registry.scan(~ctx, ~canonical, %explicit) }
+	; A later explicit file cannot reuse an optional helper as a provider.
+	&if and i1 %explicit, &(icmp eq i64 &(@index.find(~files/paths, ~canonical)), -1) {
+		~missing: %BindingFile = zeroinitializer
+		~missing/path = ~canonical
+		~missing/identity/site/file = -1
+		&ret @registry.resolve(~ctx, ~missing)
+	}
+	&ret true
+}
+
+; Finish each argument before the next, ordering children by their full entry spelling.
+define private i1 @registry.root(&ref %Context ~ctx, %Str %path, i1 ~ok) {
+	~walk: %DirectoryWalk = zeroinitializer
+	&defer @directory.destroy(~walk)
+	; Explicit files require a marker regardless of filename.
+	&if !@registry.visit(~ctx, ~walk, %path, &DT_UNKNOWN, true, ~ok) { ~ok = false }
+	; An earlier directory may enqueue descendants after an existing sibling.
+	&while icmp ne i64 ~walk/queue/len, 0 {
+		; Only a failure report needs to know the remaining paths.
+		&if and i1 &(xor i1 ~ok, true), &(icmp eq ptr ~ctx/report/path, null) { &ret false }
+		%item = @directory.pop(~walk)
+		; Resolve aliases only after selecting the next physical spelling.
+		&if !@registry.visit(~ctx, ~walk, %item/path, %item/kind, false, ~ok) { ~ok = false }
+	}
+	&ret ~ok
 }
 
 ; Visit explicit paths in argument order before processing active includes.
-define internal i1 @registry.load(&ref %Context ~ctx) {
+define internal i1 @registry.load(&ref %Context ~ctx, i1 ~ok) {
 	&ref ~args: %Array(%Str) = ~ctx/imports/files/pending
 	~i: i64 = 0
 	; Repeated paths retain their original CLI positions.
 	&while icmp ult i64 ~i, ~args/len {
-		; Never expose a partial registration inventory.
-		&try @registry.visit(~ctx, ~args/data[~i])
+		; Protect later trees even if the source root or an earlier argument failed.
+		&if and i1 &(xor i1 ~ok, true), &(icmp eq ptr ~ctx/report/path, null) { &ret false }
+		~ok = @registry.root(~ctx, ~args/data[~i], ~ok)
 		~i = add i64 ~i, 1
 	}
-	; The canonical index now protects all arguments from report publication.
-	~args/len = 0
-	&ret true
+	; Failed arguments still require checks for unresolved spellings.
+	&if ~ok { ~args/len = 0 }
+	&ret ~ok
 }
 
 ; Reconcile marked includes without introducing names or discarding physical edges.
@@ -193,7 +262,7 @@ define internal i1 @registry.includes(&ref %Context ~ctx) {
 			&continue
 		}
 		; Count distinct active providers even when their logical keys conflict.
-		~files/candidates = add i64 ~files/candidates, 1
+		&try icmp sge i64 &(@string_set.insert(~files/candidates, ~src/path)), 0
 		~record: %BindingFile
 		~record/path = ~src/path
 		~record/identity = ~src/binding

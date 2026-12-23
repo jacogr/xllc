@@ -90,7 +90,7 @@ define internal i1 @build.destination(&ref %Context ~ctx, ptr %path) {
 	~canonical/len = @strlen(~canonical/data)
 	%id = @index.find(~ctx/inputs/paths, ~canonical)
 	; A prefix-only registration is protected even without an input snapshot.
-	%candidate = @index.find(~ctx/imports/files/paths, ~canonical)
+	%candidate = @index.find(~ctx/imports/files/candidates/index, ~canonical)
 	%linked = @index.find(~ctx/report/plan/files/index, ~canonical)
 	@free(~canonical/data)
 	; Protect front-end snapshots and path-only link inputs equally.
