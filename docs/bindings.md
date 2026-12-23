@@ -751,6 +751,6 @@ Both executables retain the disk loader. The 32 B and 64 B increases reflect fin
 
 The [adoption plan](bindings-plan.md) supersedes these initial restrictions in stages.
 
-The pilot used ordinary includes. The compiler now uses explicit brace imports from the maintained headers. The [bootstrap](bootstrap.md) resolves these from the checkout without a previous compiler binary.
+The pilot used ordinary includes. The compiler now uses explicit brace imports from the maintained headers. The [bootstrap](bootstrap.md) resolves these through the same explicit `BINDINGS_DIR` selection as both native translations. A previous compiler binary is unnecessary.
 
 Defer external globals, qualified type and constant imports, layout-sensitive records, implementation-module exports and automatic renaming of local definitions. A later separate Clang-based generator could translate vendor headers into reviewable .ll declarations plus .xlls mappings for a chosen target, include path and defines. Check ABI lowering and unsupported macros, inline functions and layouts explicitly. Use a C wrapper when necessary. Generating bindings and parsing arbitrary C headers are outside the initial compiler track.

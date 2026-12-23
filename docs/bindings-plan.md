@@ -124,7 +124,7 @@ Use [`inspect --bindings`](tooling.md#inspect-the-active-bindings) to list order
 ## Adoption and distribution review
 
 1. Compiler callers use explicit brace imports and one errno wrapper. The C9 audit remains the independent signature baseline.
-2. Python builds stage 1 from maintained sources. Stage 1 builds stage 2 with an absolute checkout override. Stage 2 builds the final executable through its embedded inventory. Run `make verify` to compare bitcode and `make test TEST=native_fixpoint` to compare expansions and runtime behavior.
+2. Python builds stage 1, stage 1 builds stage 2 and stage 2 builds the final executable. Each translation registers the same explicit `BINDINGS_DIR` tree. The generated inventory remains available for unregistered keys. Run `make verify` to compare bitcode and `make test TEST=native_fixpoint` to compare expansions and runtime behavior.
 3. Install only the executable under the selected prefix. Keep both licenses in the archive. Exercise a lone relocated executable outside the checkout with and without overrides on Darwin arm64 and Linux arm64 and x86-64. Keep nightly publication separate.
 
 ## Beyond compiler dependencies

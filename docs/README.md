@@ -38,10 +38,10 @@ The [architecture](architecture.md) describes the two passes. [Native implementa
 | Translator | Output executable |
 |---|---|
 | Python bootstrap | `build/stage-1/xllc` (A) |
-| A with disk bindings | `build/stage-2/xllc` (B) |
-| B with embedded bindings | `build/xllc` (shipping compiler) |
+| A | `build/stage-2/xllc` (B) |
+| B | `build/xllc` (shipping compiler) |
 
-All three generations start from `src/xllc.xlls`. Run `make verify` to compare existing stage-2 and final bitcode. Compiler sources must stay within the bootstrap subset even when the native compiler accepts more.
+All three generations start from `src/xllc.xlls` and use the same explicit binding path. Make defaults `BINDINGS_DIR` to `bindings`. Run `make verify` to compare existing stage-2 and final bitcode. Compiler sources must stay within the bootstrap subset even when the native compiler accepts more.
 
 ## Scope
 
