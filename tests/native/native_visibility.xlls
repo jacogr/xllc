@@ -55,7 +55,7 @@ define private i1 @test.public(&ref %Context ~ctx, i32 %a, i32 %b, i32 %leaf) {
 	~entry/site/start = 2
 	~entry/site/end = 8
 	; Select %Token by name from the provider's included fragment.
-	&try @imports.select(&addr(~ctx), %a, null, &addr(~entry))
+	&try @imports.select(&addr(~ctx), %a, null, null, &addr(~entry))
 	; Check the stable identity as well as the visibility row.
 	&try icmp eq i64 ~entry/id, %token
 	; Only the requester gained the selected type.
@@ -63,7 +63,7 @@ define private i1 @test.public(&ref %Context ~ctx, i32 %a, i32 %b, i32 %leaf) {
 	~entry/site/start = 9
 	~entry/site/end = 19
 	; Select &Code::One from the same include closure.
-	&try @imports.select(&addr(~ctx), %a, null, &addr(~entry))
+	&try @imports.select(&addr(~ctx), %a, null, null, &addr(~entry))
 	; Re-export remains forbidden after a successful explicit selection.
 	&try icmp eq i64 &(@imports.exposed(&addr(~ctx), %b, null, &s"&Code::One", &addr(~local))), -1
 	&ret icmp eq i64 ~entry/id, %one

@@ -10,7 +10,7 @@
 %BindingIdentity = &type { ecosystem: %Str, key: %Str, site: %Span }
 ; Borrow stable input views and own only line starts. The site records the
 ; first source inclusion, which can differ from the first input request.
-%Source = &type { input: i64, path: %Str, bytes: %Str, starts: ptr(i64), lines: i64, site: %Span, scanned: i1, binding: %BindingIdentity }
+%Source = &type { input: i64, path: %Str, bytes: %Str, starts: ptr(i64), lines: i64, site: %Span, scanned: i1, pending: i1, binding: %BindingIdentity }
 ; Each active directive owns a half-open site. Its file is the source ID.
 &enum SourceEdge { Include, Import }
 %SourceEdge = &type { site: %Span, target: i32, kind: i32 }
