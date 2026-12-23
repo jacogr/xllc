@@ -1,0 +1,11 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+@message = private constant [3 x i8] c"ok\00"
+declare i32 @puts(ptr)
+
+; Emit a known line for the external expectation on a bare case name.
+define i32 @main() {
+  call i32 @puts(ptr @message)
+  ret i32 0
+}

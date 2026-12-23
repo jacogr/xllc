@@ -9,6 +9,7 @@ import sys
 from typing import Callable, Optional
 
 from .discovery import Legacy, Manifest, discover
+from .profiles import profiles
 
 
 VERSION = "build/version.txt"
@@ -28,6 +29,7 @@ class Spec:
 	manifest: Optional[Manifest] = None
 	members: tuple = ()
 	requested: tuple = ()
+	profiles: tuple = ()
 
 	@property
 	def name(self):
@@ -89,12 +91,23 @@ def plan(config, registered, selection):
 	return selected
 
 
+def resolve(selected):
+	"""Validate selected manifests after read-only listing and before Make."""
+	for spec in selected:
+		if not spec.manifest:
+			yield spec
+			continue
+		if spec.manifest.hybrid:
+			# Never skip the validator while the hybrid adapter is pending.
+			sys.exit(f"{spec.name}: validate.py execution is not available yet")
+		try:
+			yield replace(spec, profiles=tuple(profiles(spec.manifest, spec.requested)))
+		except (OSError, ValueError) as exc:
+			sys.exit(f"invalid fixture: {exc}")
+
+
 def prepare(config, selected):
 	"""Run one synchronous Make without inheriting a closed parent jobserver."""
-	for spec in selected:
-		if spec.manifest:
-			# T1f adds profile execution. Never report a discovered case as passed by omission.
-			sys.exit(f"{spec.name}: cases.tsv execution is not available yet")
 	targets = {target for spec in selected for target in spec.targets}
 	if not targets:
 		# Bootstrap and external builds may require no preparation at all.

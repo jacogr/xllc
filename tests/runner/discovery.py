@@ -36,6 +36,7 @@ class Manifest:
 	folder: Path
 	members: tuple
 	hybrid: bool
+	rows: tuple
 
 
 def _component(value, source):
@@ -45,20 +46,22 @@ def _component(value, source):
 		raise ValueError(f"{source}: invalid fixture name {value!r}")
 
 
-def _members(path):
+def _rows(path):
+	"""Keep literal fields and original line numbers for later profile validation."""
+	return tuple((line, *row.split("\t")) for line, row in enumerate(path.read_text(encoding="utf-8").split("\n"), 1)
+		if row.strip() and not row.startswith("#"))
+
+
+def _members(path, rows):
 	"""Collect first occurrences without interpreting declarative property values."""
 	members = {}
 	standalone = set()
-	for line, row in enumerate(path.read_text().splitlines(), 1):
-		if row.startswith("#") or not row.strip():
-			# Header comments do not register cases.
-			continue
-		name, separator, _ = row.partition("\t")
+	for line, name, *fields in rows:
 		if path.name == "execute.tsv":
 			# Legacy execution results are keyed by the source file stem.
 			name = Path(name).stem
 		_component(name, f"{path}:{line}")
-		if path.name != "cases.tsv" or not separator:
+		if path.name != "cases.tsv" or not fields:
 			# A property may follow a standalone declaration, but not a second declaration.
 			if name in standalone:
 				raise ValueError(f"{path}:{line}: duplicate case {name!r}")
@@ -129,10 +132,11 @@ def discover(root, registered):
 		if tables == ["cases.tsv"]:
 			# Validators belong to the manifest. Never import them just to list cases.
 			reserve(name)
-			members = _members(folder / "cases.tsv")
+			rows = _rows(folder / "cases.tsv")
+			members = _members(folder / "cases.tsv", rows)
 			for member in members:
 				reserve(f"{name}/{member}")
-			manifests.append(Manifest(name, folder, members, hybrid))
+			manifests.append(Manifest(name, folder, members, hybrid, rows))
 			continue
 		if hybrid:
 			raise ValueError(f"{folder}: legacy tables already have a Python owner")
@@ -143,7 +147,7 @@ def discover(root, registered):
 				raise ValueError(f"{relative}: unclaimed legacy table")
 			# Exceptional folders keep their identity under their procedural owner.
 			prefix = owner if owner == "native_" + name else f"{owner}/{name}"
-			for member in _members(folder / table):
+			for member in _members(folder / table, _rows(folder / table)):
 				selector = f"{prefix}/{member}"
 				reserve(selector)
 				owned.setdefault(owner, []).append(selector)

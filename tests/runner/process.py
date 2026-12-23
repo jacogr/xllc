@@ -37,6 +37,7 @@ class Job:
 	def __init__(self, group):
 		"""Keep legacy groups lazy until they need evidence."""
 		self.group = group
+		self.selector = group.name
 		self.commands = []
 
 	def run(self, stage, argv, *, cwd, timeout, env=None, stdin=b"", status=0,
@@ -100,8 +101,8 @@ class Job:
 	def retain(self, reason):
 		"""Publish a fresh selector replay alongside the exact individual invocations."""
 		group = self.group
-		replay = shlex.join(["make", "test", f"TEST={group.name}", *group.config.make_settings])
-		message = f"{group.name}: {reason[:1024]}\n{replay}\nartifacts: {group.work}"
+		replay = shlex.join(["make", "test", f"TEST={self.selector}", *group.config.make_settings])
+		message = f"{self.selector}: {reason[:1024]}\n{replay}\nartifacts: {group.work}"
 		(group.work / "commands.txt").write_text("\n".join(self.commands) + "\n")
 		(group.work / "failure.txt").write_text(message + "\n")
 		return message

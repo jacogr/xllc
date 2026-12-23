@@ -94,9 +94,10 @@ class Config:
 		return self._compiler
 
 
-def _reserve(names, name):
-	"""Reserve a single portable component even on case-insensitive filesystems."""
-	if not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]*", name) or name.casefold() in names:
+def _reserve(names, name, *, hierarchical=False):
+	"""Check every component and reserve the complete selector once."""
+	parts = name.split("/") if hierarchical else (name,)
+	if name.casefold() in names or not all(re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]*", part) for part in parts):
 		# Reject aliases and traversal before allocating any output.
 		raise ValueError(f"unsafe or duplicate test name {name!r}")
 	names.add(name.casefold())
@@ -134,9 +135,9 @@ class Run:
 			# Leave retained groups and interrupted jobs intact.
 			self.work.rmdir()
 
-	def group(self, name, fixture):
+	def group(self, name, fixture, *, hierarchical=False):
 		"""Share the original fixture path so relative includes still resolve."""
-		return Group(self, name, self.config.root / fixture)
+		return Group(self, name, self.config.root / fixture, hierarchical)
 
 
 @dataclass(frozen=True)
@@ -146,11 +147,12 @@ class Group:
 	run: Run
 	name: str
 	fixture: Path
+	hierarchical: bool = False
 	_names: set = field(default_factory=set, init=False, repr=False, compare=False)
 
 	def __post_init__(self):
 		"""Check the component before it can enter any output path."""
-		_reserve(self.run._groups, self.name)
+		_reserve(self.run._groups, self.name, hierarchical=self.hierarchical)
 
 	@property
 	def config(self):
@@ -160,7 +162,7 @@ class Group:
 	@cached_property
 	def work(self):
 		"""Refuse to reuse any pre-existing group directory."""
-		return _fresh(self.run.work / self.name)
+		return _fresh(self.run.work / self.name.replace("/", "+"))
 
 	@cached_property
 	def cases(self):

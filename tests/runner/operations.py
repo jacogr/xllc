@@ -57,7 +57,7 @@ class Operations:
 		base = self.job.group.fixture if isinstance(source, str) else self.config.root
 		return base / source
 
-	def _run(self, stage: str, argv: Sequence[str | Path], **options) -> CompletedProcess:
+	def run(self, stage: str, argv: Sequence[str | Path], **options) -> CompletedProcess:
 		"""Keep invocation-specific deadlines and stream assertions overridable."""
 		if "cwd" not in options:
 			# Optimized-only cases need no ordinary run directory.
@@ -69,25 +69,25 @@ class Operations:
 		"""Use the native frontend even when shared builds use the bootstrap."""
 		path = self._source(source)
 		options.setdefault("stderr", b"")
-		return self._run("expand", [self.config.native, "expand", path, *flags], inputs=[path], **options).stdout
+		return self.run("expand", [self.config.native, "expand", path, *flags], inputs=[path], **options).stdout
 
 	def compile_bc(self, source: str | Path, output: Path, **options) -> Path:
 		"""Only the common build interface accepts the selected compiler."""
 		path = self._source(source)
 		output = self.case.work / output
-		self._run("build", [self.config.compiler, "build", path, "-o", output], inputs=[path], **options)
+		self.run("build", [self.config.compiler, "build", path, "-o", output], inputs=[path], **options)
 		return output
 
 	def assemble(self, ir: bytes, output: Path, **options) -> Path:
 		"""Assemble the exact expanded bytes on stdin without inventing a source filename."""
 		output = self.case.work / output
-		self._run("assemble", [self.config.tools["llvm-as"], "-o", output], stdin=ir, **options)
+		self.run("assemble", [self.config.tools["llvm-as"], "-o", output], stdin=ir, **options)
 		return output
 
 	def _layout_flags(self, program: Path, **options) -> list[str]:
 		"""Only supply a host layout when the input bitcode has none."""
 		tools = self.config.tools
-		module = self._run("read-layout", [tools["llvm-dis"], program, "-o", "-"], **options)
+		module = self.run("read-layout", [tools["llvm-dis"], program, "-o", "-"], **options)
 		if re.search(rb'^target datalayout = "[^"]+"', module.stdout, re.M):
 			# opt's --data-layout overrides even an explicit module layout.
 			return []
@@ -95,7 +95,7 @@ class Operations:
 		layouts = self.job.group.run.host_layouts
 		if clang not in layouts:
 			# Ask the selected Clang once, without an SDK or a source file.
-			probe = self._run("host-layout", [clang, "-S", "-emit-llvm", "-x", "c", "-", "-o", "-"], **options)
+			probe = self.run("host-layout", [clang, "-S", "-emit-llvm", "-x", "c", "-", "-o", "-"], **options)
 			match = re.search(rb'^target datalayout = "([^"]+)"', probe.stdout, re.M)
 			if not match:
 				# Bare opt can fold offsets that disagree with the subsequent JIT.
@@ -109,7 +109,7 @@ class Operations:
 		# Stream and exit expectations apply only to the optimization itself.
 		probe = {key: options[key] for key in ("cwd", "timeout", "env") if key in options}
 		flags = self._layout_flags(program, **probe)
-		self._run("optimize", [self.config.tools["opt"], *flags, "-passes=default<O2>", program, "-o", output], **options)
+		self.run("optimize", [self.config.tools["opt"], *flags, "-passes=default<O2>", program, "-o", output], **options)
 		return output
 
 	def execute(self, program: Path, *args: str, optimized: bool = False, **options) -> CompletedProcess:
@@ -120,17 +120,17 @@ class Operations:
 		# Resolve products before changing directories for the optimized run.
 		program = self.case.work / program
 		options.setdefault("timeout", self.config.execute_timeout)
-		return self._run("execute", [self.config.tools["lli"], program, *args], **options)
+		return self.run("execute", [self.config.tools["lli"], program, *args], **options)
 
 	def _machine(self, command: str, source: str | Path, flags: Sequence[str], status: int, **options) -> dict:
 		"""Validate the complete JSON document before returning structured fields."""
 		path = self._source(source)
 		args = [self.config.native, command, path, *flags, "--json"]
-		return report(self._run(command, args, inputs=[path], status=status, stderr=b"", **options), status)
+		return report(self.run(command, args, inputs=[path], status=status, stderr=b"", **options), status)
 
-	def check(self, source: str | Path, *, status: int = 0, **options) -> dict:
+	def check(self, source: str | Path, *flags: str, status: int = 0, **options) -> dict:
 		"""Check with the native compiler and the configured assembler."""
-		return self._machine("check", source, (), status, **options)
+		return self._machine("check", source, flags, status, **options)
 
 	def inspect(self, source: str | Path, *flags: str, status: int = 0, **options) -> dict:
 		"""Inspect without requiring an assembly step."""
