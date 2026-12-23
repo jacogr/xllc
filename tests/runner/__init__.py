@@ -17,7 +17,7 @@ from typing import Mapping, Optional
 
 def tool_settings(env):
 	"""Render only known tool selections, never the full inherited environment."""
-	keys = ("COMPILER", "LLVM_BIN", "CLANG", "SDKROOT", "XLLC_BINDINGS_DIR", "XLLC_ROOT")
+	keys = ("COMPILER", "LLVM_BIN", "CLANG", "SDKROOT", "BINDINGS_DIR", "XLLC_BINDINGS_DIR", "XLLC_ROOT")
 	return tuple(f"{key}={env[key]}" for key in keys if key in env)
 
 

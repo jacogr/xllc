@@ -6789,7 +6789,7 @@ def _development(job, *, recovery):
 
 	driver = root / "build/xllc"
 	trace = root / "python.args"
-	expected = ["bootstrap/xllc.py", "build", str(source), "-o", "build/stage-1/xllc.bc"]
+	expected = ["bootstrap/xllc.py", "build", str(source), "-I", "bindings", "-o", "build/stage-1/xllc.bc"]
 	intermediate = root / "build/stage-1/xllc"
 	stage2 = root / "build/stage-2/xllc"
 	settings = root / "build/settings"
@@ -6961,7 +6961,7 @@ exec make "$@"
 
 		# Keep one end-to-end CLI depfile as a byte-exact check on the inventory probe.
 		translation = subprocess.run([sys.executable, "bootstrap/xllc.py", "build", source,
-			"-o", "build/parity.bc", "--depfile", python_deps], cwd=root, env=env, capture_output=True, timeout=120)
+			"-I", "bindings", "-o", "build/parity.bc", "--depfile", python_deps], cwd=root, env=env, capture_output=True, timeout=120)
 		if translation.returncode:
 			# Report the isolated translator's output through the coordinator.
 			sys.exit(f"native_development: {translation}")
@@ -6974,7 +6974,7 @@ exec make "$@"
 		def parity(*, baseline=False):
 			"""Rediscover the isolated bootstrap graph without reassembling unused bitcode."""
 			paths = {}
-			stage.read_module(root / source, paths)
+			stage.read_module(root / source, paths, registrations=[str(root / "bindings")])
 			rule = stage.make_rule("build/parity.bc", paths)
 			if baseline:
 				# Check the CLI output before any later edit replaces it.
@@ -7130,16 +7130,43 @@ exec $REAL_CLANG "$@"
 		if probe.returncode != 1:
 			# Configuration changes must be visible before any timestamp update.
 			sys.exit("native_development: changed root should require a rebuild")
-		make(switch)
-		make("-q", switch)
-		if trace.read_text().splitlines() != [*expected[:2], str(alternate), *expected[3:]]:
-			# Source discovery alone cannot track a root selection change.
-			sys.exit("native_development: ignored the selected host root")
-
-		# Refresh a clean build using only an archive metadata change.
+		# Directory selection alone must invalidate an otherwise current build.
+		headers = root / "selected headers"
+		shutil.copytree(root / "bindings", headers)
+		option = f"BINDINGS_DIR={headers.name}"
+		query(1, option)
+		# Only this tree supplies the new key. Every translator must receive it as one argument.
+		provider = headers / "probe.xlls"
+		provider.write_text("&binding c <build/probe.h>\ndeclare void @build_probe()\n")
+		with (root / alternate).open("a") as stream:
+			stream.write("\n&import <build/probe.h> { @build_probe }\n")
+		make(switch, option, "XLLC_BINDINGS_DIR=invalid")
+		make("verify")
+		query(0, switch, option)
+		query(1, switch)
+		if trace.read_text().splitlines() != [*expected[:2], str(alternate), "-I", headers.name, *expected[5:]]:
+			# Source discovery alone cannot track a root or catalogue selection change.
+			sys.exit("native_development: ignored the selected host root or binding tree")
+		graph = (root / "build/xllc.d").read_text()
+		if (option not in settings.read_text().splitlines() or str(provider).replace(" ", "\\ ") not in graph
+				or str(root / "bindings/errno.xlls").replace(" ", "\\ ") in graph):
+			# The generated inventory remains a separate set of embedded inputs.
+			sys.exit("native_development: incorrect selected binding prerequisites")
+		saved = root / "probe.xlls"
+		provider.rename(saved)
+		query(1, switch, option)
+		failed = subprocess.run([*args, switch, option], cwd=root, env=env, capture_output=True, timeout=120)
+		if not failed.returncode or b"build/probe" not in failed.stderr or settings.exists():
+			# Missing fallbacks must reach the translator and invalidate the completion record.
+			sys.exit(f"native_development: ignored missing binding: {failed}")
+		saved.rename(provider)
+		query(1, switch, option)
+		# Restore a complete build and then check the version override independently.
+		make("build", switch, option)
+		query(0, switch, option)
 		version = root / "build/version.txt"
 		updated = "240229.2359-012abcd"
-		make("build", switch, "XLLC_BUILD_VERSION=" + updated)
+		make("build", switch, option, "XLLC_BUILD_VERSION=" + updated)
 		versions(updated)
 		for invalid in ("230229.1200-012abcd", "240229.2400-012abcd", "bad"):
 			# Refuse invalid metadata without replacing the last good asset.

@@ -52,7 +52,7 @@ Leave optional results, conditional bindings, nested value propagation, erased g
 
 ## Bootstrap, intermediate and final
 
-Every clean build starts from checked-in source, Python and the LLVM and host toolchain. Never require a previous XLLC binary, including after self-hosting. The default build links three executables from the same native source. Python produces the bitcode for A (`build/stage-1/xllc`). Python reads the maintained headers. A builds B (`build/stage-2/xllc`) with an absolute override pointing to the same headers, then B builds the distributable `build/xllc` with its embedded inventory. Run `make verify` after the build to compare the bitcode emitted by A and B. Use `make test TEST=native_development` to exercise this sequence in two independent source trees and [native reproduction](tooling.md#native-expansion-reproduction) to compare the independent assembly with stage-2 bitcode.
+Every clean build starts from checked-in source, Python and the LLVM and host toolchain. Never require a previous XLLC binary, including after self-hosting. The default build links three executables from the same native source. Python produces the bitcode for A (`build/stage-1/xllc`). A builds B (`build/stage-2/xllc`), then B builds the distributable `build/xllc`. All three translations use the same explicit `-I "$BINDINGS_DIR"` path. Each executable retains the generated fallback inventory. Run `make verify` after the build to compare the bitcode emitted by A and B. Use `make test TEST=native_development` to exercise this sequence in two independent source trees and [native reproduction](tooling.md#native-expansion-reproduction) to compare the independent assembly with stage-2 bitcode.
 
 The bootstrap must preserve the code that generates full native semantics in A and B. Keep compiler sources within the supported subset. Read-only qualifiers and ownership transfers remain separate, deferred decisions.
 
@@ -116,7 +116,7 @@ For example, Python may lower two incompatible pointer annotations to `ptr` on i
 ## Evidence of completion
 
 1. Build the small valid fixtures and execute the relevant programs without optimization. Check driver failures without requiring a Python negative-language suite.
-2. Use Python to produce the first native executable A. Run A with the maintained disk bindings to produce B.
-3. Build the shipping executable with B using embedded bindings. Compare stage-2 and final bitcode with `make verify`. Compare expanded text across native generations with the same binding provider. Python can differ in instruction sequence and naming.
+2. Use Python to produce the first native executable A. Run A to produce B. Both commands take `-I "$BINDINGS_DIR"`, which defaults to the maintained `bindings` tree in Make.
+3. Build the shipping executable with B using the same explicit bindings. Each executable still includes the generated fallback inventory. Compare stage-2 and final bitcode with `make verify`. Compare expanded text across native generations with the same binding provider. Python can differ in instruction sequence and naming.
 
 See [the build sequence](README.md#bootstrap-contract) and [original milestones](implementation.md#stage-1--python-bootstrap).

@@ -10,6 +10,7 @@ CLANG ?= $(if $(LLVM_BIN),$(LLVM_BIN)/)clang
 # Select the platform once for both the compiler and its reproduction tests.
 HOST_OS := $(shell uname -s)
 XLLC_ROOT := src/xllc.xlls
+BINDINGS_DIR ?= bindings
 ifeq ($(HOST_OS),Darwin)
 # Homebrew clang can point at a stale Command Line Tools SDK.
 SDKROOT ?= $(shell xcrun --show-sdk-path)
@@ -22,7 +23,7 @@ $(error Unsupported compiler host $(HOST_OS))
 endif
 
 # Both native generations use the same driver and SDK flags as Make.
-export CLANG LDFLAGS XLLC_ROOT
+export CLANG LDFLAGS XLLC_ROOT BINDINGS_DIR
 
 # Keep a root with spaces as one explicit prerequisite before either graph exists.
 empty :=
@@ -38,17 +39,18 @@ ASSEMBLER_TOOL := $(call tool_path,$(if $(LLVM_BIN),$(LLVM_BIN)/)llvm-as)
 CLANG_TOOL := $(call tool_path,$(firstword $(CLANG)))
 
 # The first target owns the three translations and links, even under parallel Make.
+# Explicit registrations select the same tree regardless of the runtime override.
 INTERMEDIATES := build/stage-1/xllc.bc build/stage-1/xllc build/stage-2/xllc.bc build/stage-2/xllc build/xllc.bc
 NATIVE_STATS = $(if $(filter 1,$(STATS)), --stats)
 build/xllc: Makefile bootstrap/xllc.py $(ROOT_PREREQUISITE) build/version.txt build/bindings.xlls \
 		$(call prerequisite,$(PYTHON_TOOL)) $(call prerequisite,$(ASSEMBLER_TOOL)) $(call prerequisite,$(CLANG_TOOL))
 	@mkdir -p build/stage-1 build/stage-2
 	@$(RM) build/settings build/fixpoint/record.json build/reproduction/record.json
-	python3 bootstrap/xllc.py build "$$XLLC_ROOT" -o build/stage-1/xllc.bc
+	python3 bootstrap/xllc.py build "$$XLLC_ROOT" -I "$$BINDINGS_DIR" -o build/stage-1/xllc.bc
 	$(CLANG) $(LDFLAGS) build/stage-1/xllc.bc -o build/stage-1/xllc
-	XLLC_BINDINGS_DIR="$$PWD/bindings" build/stage-1/xllc build "$$XLLC_ROOT" -o build/stage-2/xllc.bc --depfile build/xllc.d --dep-target build/xllc$(NATIVE_STATS)
+	env -u XLLC_BINDINGS_DIR build/stage-1/xllc build "$$XLLC_ROOT" -I "$$BINDINGS_DIR" -o build/stage-2/xllc.bc --depfile build/xllc.d --dep-target build/xllc$(NATIVE_STATS)
 	$(CLANG) $(LDFLAGS) build/stage-2/xllc.bc -o build/stage-2/xllc
-	env -u XLLC_BINDINGS_DIR build/stage-2/xllc build "$$XLLC_ROOT" -o build/xllc.bc$(NATIVE_STATS)
+	env -u XLLC_BINDINGS_DIR build/stage-2/xllc build "$$XLLC_ROOT" -I "$$BINDINGS_DIR" -o build/xllc.bc$(NATIVE_STATS)
 	# Publish a complete executable first and mark the generation current last.
 	set -e; \
 	settings=; binary=$$(mktemp build/xllc.XXXXXX); \
@@ -69,7 +71,8 @@ $(INTERMEDIATES): | build/xllc
 quote = '$(subst ','"'"',$(1))'
 HOST_ARCH := $(shell uname -m)
 WRITE_SETTINGS := printf '%s\n' $(call quote,host=$(HOST_OS)) $(call quote,arch=$(HOST_ARCH)) \
-	$(call quote,checkout=$(CURDIR)) $(call quote,root=$(XLLC_ROOT)) $(call quote,LLVM_BIN=$(LLVM_BIN)) \
+	$(call quote,checkout=$(CURDIR)) $(call quote,root=$(XLLC_ROOT)) $(call quote,BINDINGS_DIR=$(BINDINGS_DIR)) \
+	$(call quote,LLVM_BIN=$(LLVM_BIN)) \
 	$(call quote,CLANG=$(CLANG)) $(call quote,LDFLAGS=$(LDFLAGS)) $(call quote,python=$(PYTHON_TOOL)) \
 	$(call quote,assembler=$(ASSEMBLER_TOOL)) $(call quote,clang=$(CLANG_TOOL))
 
