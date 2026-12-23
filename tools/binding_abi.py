@@ -27,6 +27,9 @@ END_POINTERS = {
 	"inttypes.h": ["strtoimax", "strtoumax"],
 }
 
+# Keep the original S6 stream sample independent of formatted I/O.
+STREAMS = "fopen fread fwrite ferror fclose tmpfile fseek fflush fgetc fputc feof clearerr ftell rewind fgets fputs".split()
+
 # Protect the shipped subset independently of the files under review. Other
 # reviewed names can be added without changing the runner or its tests.
 REQUIRED = {
@@ -37,7 +40,7 @@ REQUIRED = {
 	"string.h": """memchr memcmp memcpy memmove memset strcat strchr strcmp strcoll strcpy strcspn
 		strerror strlen strncat strncmp strncpy strpbrk strrchr strspn strstr strtok strxfrm""".split(),
 	"strings.h": "bcmp bcopy bzero ffs index rindex strcasecmp strncasecmp".split(),
-	"stdio.h": "fopen fread fwrite ferror fclose tmpfile fseek fflush fgetc fputc feof clearerr ftell rewind fgets fputs".split(),
+	"stdio.h": STREAMS + ["fprintf", "snprintf", "scanf", "fscanf"],
 }
 # ISO C11 7.24 excludes optional Annex K. Streams cover a sample of 7.21.
 PILOTS = {
@@ -83,7 +86,9 @@ def signatures(ir, *, extended=False):
 		if not match or (not extended and match[1] in ("void", "float", "double")):
 			# Keep the original string.h subset unchanged.
 			continue
-		if (extended and not match[3]) or re.fullmatch(r"(?:ptr|i32|i64)(?:, (?:ptr|i32|i64))*", match[3]):
+		# Require at least one fixed parameter before an optional final C ellipsis.
+		fixed = match[3].removesuffix(", ...") if extended else match[3]
+		if (extended and not match[3]) or re.fullmatch(r"(?:ptr|i32|i64)(?:, (?:ptr|i32|i64))*", fixed):
 			# Preserve argument order and arity independently of the physical name.
 			result[match[2]] = f"{match[1]}({match[3]})"
 	return result

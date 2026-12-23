@@ -21,7 +21,7 @@ The [maintained disk bindings](../bindings) cover the compiler's libc and POSIX 
 | [inttypes.h](../bindings/inttypes.xlls) | strtoimax, strtoumax |
 | [string.h](../bindings/string.xlls) | C11 memory and string functions from §7.24, excluding optional Annex K |
 | [strings.h](../bindings/strings.xlls) | ffs, strcasecmp, strncasecmp and the legacy bcmp, bcopy, bzero, index, rindex |
-| [stdio.h](../bindings/stdio.xlls) | printf, puts, dprintf, fopen, fread, fwrite, fgets, fputs, fgetc, fputc, feof, clearerr, ferror, fclose, tmpfile, fileno, fseek, ftell, rewind, fflush, rename, sscanf |
+| [stdio.h](../bindings/stdio.xlls) | printf, fprintf, snprintf, puts, dprintf, fopen, fread, fwrite, fgets, fputs, fgetc, fputc, feof, clearerr, ferror, fclose, tmpfile, fileno, fseek, ftell, rewind, fflush, rename, scanf, fscanf, sscanf |
 | [unistd.h](../bindings/unistd.xlls) | write, fork, dup2, close, execvp, _exit, fsync, unlink, readlink, rmdir, link, lseek, access |
 | [dirent.h](../bindings/dirent.xlls) | opendir, readdir, closedir |
 | [fcntl.h](../bindings/fcntl.xlls) | fcntl |
@@ -63,7 +63,7 @@ Treat the message returned by `@strerror` as a read-only loan from libc. Do not 
 
 The original C9 audit covers 40 compiler externals on Darwin and 39 on Linux. The original eight disk functions overlap on `free`, `memcpy`, `strlen` and `strcmp`, giving 44 and 43 distinct physical functions respectively. The directory stream subset adds three functions for [binding inspection](tooling.md#inspect-the-active-bindings). On Darwin arm64, `d_type` and `d_name` start at offsets 20 and 21. On glibc arm64 and x86-64 they start at 18 and 19. The returned entry is borrowed until the next read or close on that stream.
 
-Both hosts use 64-bit `size_t`, `ssize_t`, `long` and `off_t`, 32-bit C `int` and opaque stream pointers. `%Timespec` contains two signed 64-bit fields. Pass promoted arguments to the native variadics `printf`, `dprintf`, `sscanf` and `fcntl`. The compiler retains its plain Darwin `realpath` spelling and frees the allocation returned for a null destination.
+Both hosts use 64-bit `size_t`, `ssize_t`, `long` and `off_t`, 32-bit C `int` and opaque stream pointers. `%Timespec` contains two signed 64-bit fields. Apply C default promotions to explicit variadic calls, including `fcntl`. The compiler retains its plain Darwin `realpath` spelling and frees the allocation returned for a null destination.
 
 Keep the `@fgetc` result as `i32` until checking for EOF. Use `@feof` and `@ferror` to distinguish end of file from an error. Pass a C `int` to `@fputc` before the stream argument. The [shared consumer](../tests/native/c_bindings.xlls) uses `@rewind` to switch from writing to reading. `@ftell` returns the signed C `long` position as `i64`. `@clearerr` clears the stream indicators.
 
@@ -71,7 +71,11 @@ Stream operations use `ptr(%FILE)`. Importing `@tmpfile` and `@fclose` is enough
 
 Pass `@fgets` a writable byte buffer, a positive `i32` capacity including room for the terminating NUL, and the stream. Keep the capacity within the allocation. Check the result for null before use. A successful call returns a writable pointer to the same buffer, which remains owned by the caller after the stream closes. `@fputs` accepts a read-only NUL-terminated string and leaves newline handling to the caller. For both functions keep the byte range separate from storage used by the stream to satisfy C `restrict`.
 
-Import `@sscanf` on both hosts. [OS guards](inputs.md#host-guards) select Darwin's `@sscanf` or glibc's `@__isoc99_sscanf`. The Linux export replaces the old lookup name while preserving the physical call target. Likewise, `@errno_location` returns the thread's `ptr(i32)` through Darwin's `@__error` or glibc's `@__errno_location`. Read it immediately after an error.
+Use explicit LLVM calls for formatted I/O. Pass a read-only NUL-terminated format. For output, promote a `float` to `double` with `fpext` and narrow integers to C `int` with `sext` or `zext` according to signedness. The [shared consumer](../tests/native/c_bindings.xlls) passes both promoted types to `@snprintf`. Supply a writable buffer and its `i64` byte capacity including the terminator. Keep the destination disjoint from the format and any string inputs. A negative result indicates failure. A nonnegative result at least as large as capacity indicates that the full string did not fit. For `@fprintf`, pass the stream before the format and keep the format separate from stream storage.
+
+Import `@scanf`, `@fscanf` and `@sscanf` by their public names. [OS guards](inputs.md#host-guards) select direct Darwin calls or glibc’s `__isoc99_` symbols. Supply writable pointers matching the format, such as a pointer to `i32` for `%d`, `float` for `%f` or `double` for `%lf`. Bound string fields to leave space for the terminator. Keep input, format and output storage separate and check the assignment count before reading outputs. Explicit LLVM calls leave these contracts with the caller.
+
+`@errno_location` returns the thread's `ptr(i32)` through Darwin's `@__error` or glibc's `@__errno_location`. Read it immediately after an error.
 
 The `@skip` comments record deliberate omissions. Both hosts use the accessor for the `errno` macro and the process library for `WIFEXITED`, `WEXITSTATUS`, `WIFSIGNALED` and `WTERMSIG`. Linux also omits Darwin's `F_GETPATH` and `_NSGetExecutablePath` in favor of procfs. Host selection preserves these comments for review.
 

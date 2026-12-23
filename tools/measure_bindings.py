@@ -15,7 +15,7 @@ ALLOCATIONS = "aligned_alloc calloc free malloc realloc".split()
 NUMBERS = "atof atoi atol atoll strtod strtof strtold strtol strtoll strtoul strtoull".split()
 SAMPLES = {
 	"strings": ("string.h", AUDIT["PILOTS"]["string.h"]),
-	"streams": ("stdio.h", AUDIT["PILOTS"]["stdio.h"]),
+	"streams": ("stdio.h", AUDIT["ABI"]["STREAMS"]),
 	"callbacks": ("stdlib.h", AUDIT["ABI"]["CALLBACKS"]),
 	"allocation-conversion": ("stdlib.h", ALLOCATIONS + NUMBERS),
 	"characters": ("ctype.h", AUDIT["PILOTS"]["ctype.h"]),

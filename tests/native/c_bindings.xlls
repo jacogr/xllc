@@ -6,7 +6,7 @@
 &import <string.h> { @memmove, @memchr, @strerror, @strcspn, @strchr, @strcpy }
 &import <strings.h> { @bcopy }
 &import <stdlib.h> { @aligned_alloc, @free, @atoi, @strtol, @strtod }
-&import <stdio.h> { @sscanf, @printf, @tmpfile, @fputc, @rewind, @fgetc, @fputs, @fgets, @fclose }
+&import <stdio.h> { @sscanf, @printf, @snprintf, @tmpfile, @fputc, @rewind, @fgetc, @fputs, @fgets, @fclose }
 &import <errno.h> { @errno_location }
 
 ; Exercise protected results and both host-selected aliases through one consumer.
@@ -38,9 +38,16 @@ define i32 @main() {
 	; Reuse the slot to consume the fractional suffix as a double.
 	@strtod(~tail, &addr(~tail))
 	@strcspn(~tail, &"\0A")
-	; The legacy copy accepts a protected source before the writable destination.
+	; Promote an unsigned byte and a float before passing them through the C ellipsis.
+	%first = zext i8 4 to i32
+	%second = fpext float 2.0 to double
+	~out: [3 x i8]
+	%size = call i32 (ptr, i64, ptr, ...) @snprintf(ptr &addr(~out[0]), i64 3, ptr &"%d%.0f", i32 %first, double %second)
+	; Reject a formatting error or truncation before consuming the output.
+	&if icmp uge i32 %size, 3 { &ret 13 }
+	; The legacy copy takes its source before the writable destination.
 	~literal: [3 x i8]
-	@bcopy(&"42", &addr(~literal[0]), 3)
+	@bcopy(&addr(~out[0]), &addr(~literal[0]), 3)
 	~digits: [4 x i8] = zeroinitializer
 	; Copy from a separate buffer and feed the returned pointer to the overlapping move.
 	%copy = @strcpy(&addr(~digits[0]), &addr(~literal[0]))
