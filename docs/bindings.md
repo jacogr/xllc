@@ -21,7 +21,7 @@ The [maintained disk bindings](../bindings) cover the compiler's libc and POSIX 
 | [sys/socket.h](../bindings/sys/socket.xlls) | Socket descriptors, addresses, options, transfers and shutdown |
 | [netdb.h](../bindings/netdb.xlls) | getaddrinfo, freeaddrinfo, getnameinfo, gai_strerror, %Addrinfo and conversion flags and errors |
 | [netinet/in.h](../bindings/netinet/in.xlls) | %SockaddrIn, %SockaddrIn6, IPPROTO_TCP and IPPROTO_UDP |
-| [pthread.h](../bindings/pthread.xlls) | pthread_create, pthread_join, pthread_detach, pthread_equal, pthread_self |
+| [pthread.h](../bindings/pthread.xlls) | pthread_create, pthread_join, pthread_detach, pthread_equal, pthread_self and reader-writer locks |
 | [locale.h](../bindings/locale.xlls) | setlocale, localeconv and the six C11 category constants |
 | [ctype.h](../bindings/ctype.xlls) | C11 narrow character predicates and case conversions |
 | [wchar.h](../bindings/wchar.xlls) | Wide strings, memory, numeric parsing and multibyte conversions |
@@ -305,6 +305,18 @@ address of the worker's stack storage.
 Darwin supplies pthreads through libSystem. On Linux use `-pthread` when
 linking with Clang. Use null or native attributes because the glibc
 attribute size varies by architecture.
+
+### Reader-writer locks
+
+Initialize a `%PthreadRwlock` at a stable address with
+`@pthread_rwlock_init`. Use null for default attributes. If supplying
+`%PthreadRwlockAttr`, initialize and destroy that object separately.
+Check the returned error number before using an initialized object.
+
+Pair every successful acquisition with `@pthread_rwlock_unlock` on the
+same thread. A failed try-lock gives no ownership. Destroy the unlocked
+object after all participants have finished. Never copy a live lock or
+read its storage field.
 
 ### Wide strings and conversion state
 

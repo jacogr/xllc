@@ -29,3 +29,44 @@ declare %Pthread @pthread_self()
 ; @skip pthread_attr_destroy — keep the entire attribute lifecycle with its native owner.
 ; @skip pthread_exit — a non-returning worker exit requires an explicit control-flow contract.
 ; @skip pthread_cancel — cancellation requires cleanup and result sentinel handling.
+
+; Initialize once at a stable address. Never copy or inspect the storage.
+&cfg(os = "darwin") {
+	%PthreadRwlock = &type { storage: [25 x i64] }
+	%PthreadRwlockAttr = &type { storage: [3 x i64] }
+}
+&cfg(os = "linux") {
+	%PthreadRwlock = &type { storage: [7 x i64] }
+	%PthreadRwlockAttr = &type { storage: i64 }
+}
+
+; Initialize a private attribute object before supplying it to a lock.
+declare i32 @pthread_rwlockattr_init(ptr(%PthreadRwlockAttr))
+; Release initialized attributes after the last initialization call.
+declare i32 @pthread_rwlockattr_destroy(ptr(%PthreadRwlockAttr))
+; Initialize a reader-writer lock. Null selects the default attributes.
+declare i32 @pthread_rwlock_init(ptr(%PthreadRwlock), ptr(&const %PthreadRwlockAttr))
+; Destroy an unlocked object after all participants have finished.
+declare i32 @pthread_rwlock_destroy(ptr(%PthreadRwlock))
+; Acquire shared access.
+declare i32 @pthread_rwlock_rdlock(ptr(%PthreadRwlock))
+; Try to acquire shared access without waiting.
+declare i32 @pthread_rwlock_tryrdlock(ptr(%PthreadRwlock))
+; Acquire exclusive access.
+declare i32 @pthread_rwlock_wrlock(ptr(%PthreadRwlock))
+; Try to acquire exclusive access without waiting.
+declare i32 @pthread_rwlock_trywrlock(ptr(%PthreadRwlock))
+; Release one acquisition by the calling thread.
+declare i32 @pthread_rwlock_unlock(ptr(%PthreadRwlock))
+
+; @skip pthread_mutex_init — mutex storage differs between Linux arm64 and x86-64.
+; @skip pthread_mutex_destroy — requires the architecture-specific mutex storage.
+; @skip pthread_mutex_lock — requires the architecture-specific mutex storage.
+; @skip pthread_mutex_trylock — requires the architecture-specific mutex storage.
+; @skip pthread_mutex_unlock — requires the architecture-specific mutex storage.
+; @skip pthread_cond_init — defer the condition lifecycle with its associated mutex.
+; @skip pthread_cond_destroy — defer the condition lifecycle with its associated mutex.
+; @skip pthread_cond_signal — defer condition signaling with the associated mutex.
+; @skip pthread_cond_broadcast — defer condition signaling with the associated mutex.
+; @skip pthread_cond_wait — requires the architecture-specific mutex storage.
+; @skip pthread_cond_timedwait — requires a mutex and shared timespec storage.

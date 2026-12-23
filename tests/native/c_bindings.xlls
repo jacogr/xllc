@@ -2,7 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <netdb.h> { %Addrinfo, @getaddrinfo, @freeaddrinfo, @getnameinfo, &AI_NUMERICHOST, &AI_NUMERICSERV, &NI_NUMERICHOST, &NI_NUMERICSERV }
-&import <pthread.h> { %Pthread, @pthread_create, @pthread_join }
+&import <pthread.h> { %Pthread, @pthread_create, @pthread_join, %PthreadRwlock, @pthread_rwlock_init, @pthread_rwlock_destroy, @pthread_rwlock_trywrlock, @pthread_rwlock_unlock }
 &import <arpa/inet.h> { @inet_pton, @inet_ntop, &INET_ADDRSTRLEN, &INET6_ADDRSTRLEN }
 &import <sys/socket.h> { &AF_INET, &AF_INET6, &AF_UNIX, &SOCK_STREAM, &SOL_SOCKET, &SO_TYPE, @socketpair, @getsockopt }
 &import <sys/stat.h> { @futimens, @utimensat }
@@ -65,6 +65,23 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	&if icmp ne ptr ~result, &addr(~slot) { &ret 112 }
 	; Check the worker write after the synchronization point.
 	&if icmp ne i32 ~slot, 42 { &ret 113 }
+	; Exercise the uncontended reader-writer lock lifecycle.
+	~lock: %PthreadRwlock
+	%init = @pthread_rwlock_init(&addr(~lock), null)
+	; Only initialized locks must be destroyed.
+	&if icmp ne i32 %init, 0 { &ret 120 }
+	%writeLock = @pthread_rwlock_trywrlock(&addr(~lock))
+	; A failed acquisition leaves the private object unlocked.
+	&if icmp ne i32 %writeLock, 0 {
+		@pthread_rwlock_destroy(&addr(~lock))
+		&ret 121
+	}
+	%unlock = @pthread_rwlock_unlock(&addr(~lock))
+	; Never destroy a lock that may still be held.
+	&if icmp ne i32 %unlock, 0 { &ret 122 }
+	%destroy = @pthread_rwlock_destroy(&addr(~lock))
+	; Release the lock's internal resources before leaving scope.
+	&if icmp ne i32 %destroy, 0 { &ret 123 }
 	; Compare both loopback representations with their literal network bytes.
 	%ipv4 = @loopback(&AF_INET, &"127.0.0.1", &"\7F\00\00\01", 4, &INET_ADDRSTRLEN, 10)
 	&if icmp ne i32 %ipv4, 0 { &ret %ipv4 }
