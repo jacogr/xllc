@@ -644,6 +644,12 @@ def check_binding_annotations(abi, functions):
 			item = functions[name + suffix]
 			if item["return"]["spelling"] != result or [p["type"]["spelling"] for p in item["parameters"]] != inputs:
 				sys.exit(f"native_c_bindings: changed calendar storage for {name}{suffix}")
+	# LLVM erases the difference between an ordinary pointer and a reference to a pointer.
+	for name, slot, spelling in (("wait", 0, "ptr(i32)"), ("waitpid", 1, "ptr"),
+			("execvp", 0, "ptr"), ("execvp", 1, "ptr")):
+		arg = functions[name]["parameters"][slot]
+		if arg["mode"] != "ordinary" or arg["type"]["spelling"] != spelling:
+			sys.exit(f"native_c_bindings: changed process argument for {name} slot {slot}")
 	for name, slot, spelling in (("gettimeofday", 0, "ptr(%Timeval)"), ("gettimeofday", 1, "ptr"),
 			("getitimer", 1, "ptr(%Itimerval)"), ("setitimer", 1, "ptr(&const %Itimerval)"),
 			("setitimer", 2, "ptr(%Itimerval)"), ("utimes", 0, "ptr(&const i8)"),
@@ -692,16 +698,13 @@ def native_c_bindings():
 	common = {
 		"declare i32 @access(ptr, i32)",
 		"declare i32 @dprintf(i32, ptr, ...)",
-		"declare i32 @execvp(ptr, ptr)",
 		"declare i32 @fileno(ptr(%FILE))",
-		"declare i32 @fork()",
 		"declare i32 @link(ptr, ptr)",
 		"declare i32 @mkstemp(ptr)",
 		"declare i32 @puts(ptr)",
 		"declare i32 @rename(ptr, ptr)",
 		"declare i32 @rmdir(ptr)",
 		"declare i32 @unlink(ptr)",
-		"declare i32 @waitpid(i32, ptr, i32)",
 		"declare i64 @readlink(ptr, ptr, i64)",
 		"declare ptr @calloc(i64, i64)",
 		"declare ptr @mkdtemp(ptr)",
@@ -729,7 +732,7 @@ def native_c_bindings():
 		unprobed = set()
 		reviewed = {key: {} for key in abi["PILOTS"]}
 		omissions = {("errno.h", "errno"), ("limits.h", "CHAR_MIN"), ("limits.h", "CHAR_MAX")} | {("sys/wait.h", name)
-			for name in ("WIFEXITED", "WEXITSTATUS", "WIFSIGNALED", "WTERMSIG")}
+			for name in [*abi["WAIT_MACROS"], "waitid"]}
 		# The fixed-format string conversions lack an explicit output capacity.
 		omissions.update(("time.h", name) for name in ("asctime", "ctime", "asctime_r", "ctime_r"))
 		# Rounding mode is dynamic and long double precision varies within Linux.

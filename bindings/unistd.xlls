@@ -7,6 +7,12 @@ declare i64 @read(i32, ptr, i64)
 ; Write an explicit byte count, returning progress or a negative error.
 declare i64 @write(i32, ptr, i64)
 
+; Return the calling process identifier.
+declare i32 @getpid()
+
+; Return the current parent process identifier.
+declare i32 @getppid()
+
 ; Create a child with the prepared descriptor table.
 declare i32 @fork()
 

@@ -1,9 +1,27 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+; Collect any child and optionally store its encoded status.
+declare i32 @wait(ptr(i32))
+
 ; Collect the specific child's status without consuming unrelated children.
 declare i32 @waitpid(i32, ptr, i32)
 
+&const WNOHANG = 1
+&const WUNTRACED = 2
+&cfg(os = "darwin") {
+	; Darwin reports continued children with this option.
+	&const WCONTINUED = 16
+}
+&cfg(os = "linux") {
+	; Both glibc targets use the same continuation flag.
+	&const WCONTINUED = 8
+}
+
+; @skip waitid — requires a verified siginfo_t output layout
+; @skip WIFSTOPPED — computed status predicate, leave decoding to library code
+; @skip WSTOPSIG — computed stop signal, leave decoding to library code
+; @skip WIFCONTINUED — host-specific status predicate, leave decoding to library code
 ; @skip WIFEXITED — the process library decodes normal termination
 ; @skip WEXITSTATUS — the process library extracts the exit code
 ; @skip WIFSIGNALED — the process library detects signal termination
