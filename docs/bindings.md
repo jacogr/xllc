@@ -89,7 +89,9 @@ Import `@scanf`, `@fscanf` and `@sscanf` by their public names. [OS guards](inpu
 Use `@clock_gettime(&CLOCK_MONOTONIC, &addr(~sample))` with caller-owned
 `~sample: %Timespec` for elapsed time. Check for zero before reading
 `~sample/tv_sec` (seconds) and `~sample/tv_nsec` (nanoseconds within the second).
-`@clock_getres` takes the same arguments and reports resolution. To sample
+For clock resolution, pass writable `%Timespec` storage on every supported
+host with `@clock_getres(&CLOCK_MONOTONIC, &addr(~sample))`. Passing null
+can crash on Darwin arm64. Check for zero before reading the result. To sample
 UTC with C11, call `@timespec_get(&addr(~sample), &TIME_UTC)` and check for
 `&TIME_UTC` on success.
 

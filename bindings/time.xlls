@@ -7,7 +7,7 @@
 ; Keep the raw output pointer for callers using two adjacent i64 slots.
 declare i32 @clock_gettime(i32, ptr)
 
-; Query a clock's resolution in caller-owned storage, or pass null.
+; Always pass writable %Timespec storage for the clock resolution.
 declare i32 @clock_getres(i32, ptr(%Timespec))
 
 ; Fill a caller-owned timespec and return the selected base or zero.
