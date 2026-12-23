@@ -37,54 +37,52 @@ PYTHON_TOOL := $(call tool_path,python3)
 ASSEMBLER_TOOL := $(call tool_path,$(if $(LLVM_BIN),$(LLVM_BIN)/)llvm-as)
 CLANG_TOOL := $(call tool_path,$(firstword $(CLANG)))
 
-# Absolute dependency names belong only to the checkout that generated them.
-DEVELOPMENT_SETTINGS := $(HOST_OS)|$(CURDIR)|$(XLLC_ROOT)|$(LLVM_BIN)|$(CLANG)|$(LDFLAGS)|$(PYTHON_TOOL)|$(ASSEMBLER_TOOL)|$(CLANG_TOOL)
-
-# Track every link explicitly so coarse timestamps cannot hide forced rebuilds.
-FINAL_OUTPUTS := build/xllc.bc build/xllc
-NATIVE_OUTPUTS := build/stage-2/xllc.bc build/stage-2/xllc $(FINAL_OUTPUTS)
-ALL_OUTPUTS := build/stage-1/xllc.bc build/stage-1/xllc $(NATIVE_OUTPUTS)
+# The first target owns the three translations and links, even under parallel Make.
+INTERMEDIATES := build/stage-1/xllc.bc build/stage-1/xllc build/stage-2/xllc.bc build/stage-2/xllc build/xllc.bc
 NATIVE_STATS = $(if $(filter 1,$(STATS)), --stats)
+build/xllc: Makefile bootstrap/xllc.py $(ROOT_PREREQUISITE) build/version.txt build/bindings.xlls \
+		$(call prerequisite,$(PYTHON_TOOL)) $(call prerequisite,$(ASSEMBLER_TOOL)) $(call prerequisite,$(CLANG_TOOL))
+	@mkdir -p build/stage-1 build/stage-2
+	@$(RM) build/settings
+	python3 bootstrap/xllc.py build "$$XLLC_ROOT" -o build/stage-1/xllc.bc
+	$(CLANG) $(LDFLAGS) build/stage-1/xllc.bc -o build/stage-1/xllc
+	XLLC_BINDINGS_DIR="$$PWD/bindings" build/stage-1/xllc build "$$XLLC_ROOT" -o build/stage-2/xllc.bc --depfile build/xllc.d --dep-target build/xllc$(NATIVE_STATS)
+	$(CLANG) $(LDFLAGS) build/stage-2/xllc.bc -o build/stage-2/xllc
+	env -u XLLC_BINDINGS_DIR build/stage-2/xllc build "$$XLLC_ROOT" -o build/xllc.bc$(NATIVE_STATS)
+	# Publish a complete executable first and mark the generation current last.
+	set -e; \
+	settings=; binary=$$(mktemp build/xllc.XXXXXX); \
+	trap 'rm -f "$$binary" "$$settings"' EXIT; \
+	trap 'exit 1' HUP INT TERM; \
+	settings=$$(mktemp build/settings.XXXXXX); \
+	$(CLANG) $(LDFLAGS) build/xllc.bc -o "$$binary"; \
+	$(WRITE_SETTINGS) > "$$settings"; \
+	test ! -d build/xllc && test ! -d build/settings || exit 1; \
+	mv -f "$$binary" build/xllc; \
+	mv -f "$$settings" build/settings
 
-# Publish settings only after the final link succeeds.
-build/xllc: build/xllc.bc $(call prerequisite,$(CLANG_TOOL))
-	$(CLANG) $(LDFLAGS) $< -o $@
-	@printf '%s\n' "$$XLLC_SETTINGS" > build/stage-1/settings
+# Preserve the last complete binary on interruption. Direct requests share its recipe.
+.PRECIOUS: build/xllc
+$(INTERMEDIATES): | build/xllc
 
-build/xllc: export XLLC_SETTINGS := $(DEVELOPMENT_SETTINGS)
+# Use identical shell quoting for the read-only comparison and atomic publication.
+quote = '$(subst ','"'"',$(1))'
+HOST_ARCH := $(shell uname -m)
+WRITE_SETTINGS := printf '%s\n' $(call quote,host=$(HOST_OS)) $(call quote,arch=$(HOST_ARCH)) \
+	$(call quote,checkout=$(CURDIR)) $(call quote,root=$(XLLC_ROOT)) $(call quote,LLVM_BIN=$(LLVM_BIN)) \
+	$(call quote,CLANG=$(CLANG)) $(call quote,LDFLAGS=$(LDFLAGS)) $(call quote,python=$(PYTHON_TOOL)) \
+	$(call quote,assembler=$(ASSEMBLER_TOOL)) $(call quote,clang=$(CLANG_TOOL))
 
-# Rebuild through the embedded inventory even when the caller uses an override.
-build/xllc.bc: build/stage-2/xllc $(ROOT_PREREQUISITE) $(call prerequisite,$(ASSEMBLER_TOOL))
-	env -u XLLC_BINDINGS_DIR $< build "$$XLLC_ROOT" -o $@$(NATIVE_STATS)
-
-build/stage-2/xllc: build/stage-2/xllc.bc $(call prerequisite,$(CLANG_TOOL))
-	$(CLANG) $(LDFLAGS) $< -o $@
-
-# Record the maintained headers in both the Python and native dependency graphs.
-build/stage-2/xllc.bc: build/stage-1/xllc $(ROOT_PREREQUISITE) $(call prerequisite,$(ASSEMBLER_TOOL))
-	@mkdir -p build/stage-2
-	XLLC_BINDINGS_DIR="$$PWD/bindings" $< build "$$XLLC_ROOT" -o $@ --depfile build/stage-2/xllc.d$(NATIVE_STATS)
-
-build/stage-1/xllc: build/stage-1/xllc.bc $(call prerequisite,$(CLANG_TOOL))
-	$(CLANG) $(LDFLAGS) $< -o $@
-
-build/stage-1/xllc.bc: Makefile bootstrap/xllc.py $(ROOT_PREREQUISITE) $(call prerequisite,$(PYTHON_TOOL)) $(call prerequisite,$(ASSEMBLER_TOOL))
-	@mkdir -p build/stage-1
-	@$(RM) build/stage-1/settings
-	python3 bootstrap/xllc.py build "$$XLLC_ROOT" -o $@ --depfile build/stage-1/xllc.d
-
-# Force the entire chain on a settings change even with second-resolution Make.
-ifneq ($(DEVELOPMENT_SETTINGS),$(shell cat build/stage-1/settings 2>/dev/null))
-$(ALL_OUTPUTS): FORCE
+# Never load absolute prerequisites from a different checkout or incomplete build.
+# Verification and cleanup work even if the previous graph is unreadable.
+PREPARE := $(filter-out clean verify,$(or $(MAKECMDGOALS),build))
+ifneq ($(PREPARE),)
+ifeq ($(shell test -s build/xllc.d && test -f build/settings && \
+	for file in $(INTERMEDIATES) build/xllc; do test -s "$$file" || exit 1; done && \
+	$(WRITE_SETTINGS) | cmp -s build/settings - && echo current),current)
+include build/xllc.d
 else
-# Read rules only for the selected settings, after establishing the default goal and $<.
--include build/stage-1/xllc.d build/stage-2/xllc.d
-# An interrupted or manually removed sidecar invalidates its generation and successors.
-ifeq ($(wildcard build/stage-1/xllc.d),)
-$(ALL_OUTPUTS): FORCE
-else ifeq ($(wildcard build/stage-2/xllc.d),)
-# Recover the native graph without invoking the bootstrap again.
-$(NATIVE_OUTPUTS): FORCE
+build/xllc: FORCE
 endif
 endif
 
@@ -104,6 +102,9 @@ install: build/xllc
 package: build/xllc
 	python3 tools/package.py
 
+BINDINGS_GENERATOR = python3 -B tools/generate_bindings.py
+# Skip generator probes for standalone cleanup and comparison goals.
+ifneq ($(PREPARE),)
 # Make 3.81 does not export command-line variables to $(shell ...).
 ifneq ($(origin XLLC_BUILD_VERSION),undefined)
 VERSION_ENV := XLLC_BUILD_VERSION='$(subst ','"'"',$(XLLC_BUILD_VERSION))'
@@ -112,22 +113,27 @@ endif
 # Check content even across worktree switches, without dirtying make -q.
 ifneq ($(shell $(VERSION_ENV) sh tools/build-info.sh --check 2>/dev/null && echo current),current)
 # Same-second updates must reach all three executables even with coarse timestamps.
-build/version.txt $(ALL_OUTPUTS): FORCE
+build/version.txt build/xllc: FORCE
 endif
-build/version.txt:
-	sh tools/build-info.sh
 
 # Compare generated bytes without writing during make -q. This also sees removals
 # and changes in the generator or the shared bootstrap selector.
-BINDINGS_GENERATOR = python3 -B tools/generate_bindings.py
 ifneq ($(shell $(BINDINGS_GENERATOR) --check 2>/dev/null && echo current),current)
-build/bindings.xlls $(ALL_OUTPUTS): FORCE
+build/bindings.xlls build/xllc: FORCE
 endif
+endif
+
+# Standalone asset refreshes can share a timestamp with the previous compiler.
+build/version.txt:
+	@$(RM) build/settings
+	sh tools/build-info.sh
+
 build/bindings.xlls:
+	@$(RM) build/settings
 	$(BINDINGS_GENERATOR)
 
-# Generate inputs before the first depfiles exist.
-build/stage-1/xllc.bc build/stage-2/xllc.bc build/xllc.bc bootstrap: build/version.txt build/bindings.xlls
+# Independent reproduction also needs both generated assets.
+bootstrap: build/version.txt build/bindings.xlls
 
 FORCE:
 
