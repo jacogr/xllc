@@ -1,0 +1,132 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../context.xlls"
+&include "../lib/fmt.xlls"
+&include "../source/binding.xlls"
+&include "../source/include.xlls"
+&include "records.xlls"
+
+; Keep command order for diagnostics while deferring reads until options are valid.
+define internal i1 @registry.append(&ref %Context ~ctx, %Str %path) {
+	~file: ptr(%BindingFile) = @arena.alloc(~ctx/arena, 1, &sizeof(%BindingFile))
+	; A failed allocation cannot publish a partial request.
+	&try icmp ne ptr ~file, null
+	~file[] = zeroinitializer
+	~file[]/path = %path
+	&ref ~files: %BindingFiles = ~ctx/imports/files
+	; Establish the first request separately from subsequent appends.
+	&if icmp eq ptr ~files/last, null {
+		~files/first = ~file
+	} &else {
+		; Preserve repeated spellings for duplicate diagnostics.
+		~files/last[]/next = ~file
+	}
+	~files/last = ~file
+	&ret true
+}
+
+; Only requests with validated nonempty C keys participate in lookup.
+define internal ptr(%BindingFile) @registry.find(&ref %BindingFiles ~files, %Str %key) {
+	~file: ptr(%BindingFile) = ~files/first
+	; Registration lists are normally empty or contain just a few files.
+	&while icmp ne ptr ~file, null {
+		; A pending file has no key and ends the validated prefix.
+		&if icmp eq i64 ~file[]/key/len, 0 { &break }
+		; Case and every path component are part of the identity.
+		&if @str.equal(~file[]/key, %key) { &ret ~file }
+		~file = ~file[]/next
+	}
+	&ret null
+}
+
+; Read only the first meaningful statement. Declaration syntax belongs to import.
+define private i1 @registry.identity(&ref %Context ~ctx, i32 %id) {
+	&ref ~src: %Source = ~ctx/sources/data[&(zext i32 %id to i64)]
+	; Ordinary traversal may already have consumed the same marker.
+	&if icmp ne i64 ~src/binding/site/end, 0 { &ret true }
+	~range: %Span = zeroinitializer
+	~range/file = %id
+	~range/end = ~src/bytes/len
+	~scan: %Scanner = @scanner.init(~ctx/sources, ~ctx/diagnostics, ~range)
+	&defer @scanner.destroy(~scan)
+	~site: %Span
+	; The scanner trims comments and preserves the physical range for diagnostics.
+	&try @scanner.statement(~scan, ~site)
+	%line = @span.bytes(~ctx/sources, ~site)
+	; Bound the keyword slice even on empty or comment-only input.
+	&if icmp uge i64 %line/len, 8 {
+		; Share the full grammar and original identity span with ordinary collection.
+		&if @str.equal(@str.slice(%line, 0, 8), &s"&binding") {
+			&try @binding.record(~src, ~ctx/diagnostics, ~site, %line)
+			~src/pending = true
+			&ret true
+		}
+	}
+	&ret @diagnostics.error(~ctx/diagnostics, ~site, &s"missing_binding", &s"missing binding declaration", &s"start the file with &binding c <name.h>")
+}
+
+; Snapshot each file through the normal canonical input and alias inventory.
+define internal i1 @registry.load(&ref %Context ~ctx) {
+	~walk: %Inclusion = zeroinitializer
+	~walk/inputs = &addr(~ctx/inputs)
+	~walk/files = &addr(~ctx/sources)
+	~walk/items = &addr(~ctx/diagnostics)
+	~walk/catalogue = true
+	~file: ptr(%BindingFile) = ~ctx/imports/files/first
+	; All explicit identities are mandatory even when no import selects them.
+	&while icmp ne ptr ~file, null {
+		; A command-line file has no requesting source edge.
+		&try @include.source(~walk, zeroinitializer, zeroinitializer, ~file[]/path, &SourceEdge::Import, ~file[]/source)
+		; Do not collect declarations or nested paths during registration.
+		&try @registry.identity(~ctx, ~file[]/source)
+		%identity = ~ctx/sources/data[&(zext i32 ~file[]/source to i64)]/binding
+		%prior = @registry.find(~ctx/imports/files, %identity/key)
+		; Even two aliases of one physical file are duplicate explicit registrations.
+		&if icmp ne ptr %prior, null {
+			~item: %Diagnostic = zeroinitializer
+			~item/code = &s"duplicate_binding"
+			~item/primary = %identity/site
+			~item/related = ~ctx/sources/data[&(zext i32 %prior[]/source to i64)]/binding/site
+			~item/note = &s"first registered here"
+			~item/help = &s"supply only one file per header key"
+			~message: %Buffer = zeroinitializer
+			&defer @buffer.destroy(~message)
+			; Preserve both argument spellings when their canonical paths coincide.
+			&try icmp eq i32 &(@fmt.write3(~message, &s"duplicate binding <{}> from '{}' and '{}'", %identity/key, %prior[]/path, ~file[]/path)), &Fmt::Ok
+			~item/message = @buffer.view(~message)
+			@diagnostics.add(~ctx/diagnostics, ~item)
+			&ret false
+		}
+		~file[]/key = %identity/key
+		~file = ~file[]/next
+	}
+	&ret true
+}
+
+; Keep the original error code, range and related span when a selected body fails.
+define internal i1 @registry.failure(&ref %Context ~ctx, &ref %BindingFile ~file, i64 %before) {
+	; An allocation failure may not have supplied a diagnostic to annotate.
+	&if icmp eq i64 ~ctx/diagnostics/len, %before { &ret false }
+	&ref ~item: %Diagnostic = ~ctx/diagnostics/data[%before]
+	%path = ~ctx/sources/data[&(zext i32 ~file/source to i64)]/path
+	~message: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~message)
+	; A nested failure can originate outside the selected file itself.
+	&try icmp eq i32 &(@fmt.write3(~message, &s"replacement for <{}> from '{}': {}", ~file/key, %path, ~item/message)), &Fmt::Ok
+	~text: %Str = @buffer.view(~message)
+	; Replace the message only after the diagnostic owns the complete text.
+	&try @diagnostics.copy(~ctx/diagnostics/text, ~text)
+	~item/message = ~text
+	&ret false
+}
+
+; Explain whole-key replacement at the failed selection, including the actual file.
+define internal i1 @registry.missing(&ref %Context ~ctx, &ref %BindingFile ~file, %Span %site, %Str %key) {
+	~message: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~message)
+	%path = ~ctx/sources/data[&(zext i32 ~file/source to i64)]/path
+	; Avoid implying that a base entry exists for a newly supplied key.
+	&try icmp eq i32 &(@fmt.write3(~message, &s"binding <{}> from '{}' does not export '{}'", ~file/key, %path, %key)), &Fmt::Ok
+	&ret @diagnostics.error(~ctx/diagnostics, %site, &s"missing_import_export", @buffer.view(~message), &s"the registered file replaces the entire header, select a name it exports")
+}

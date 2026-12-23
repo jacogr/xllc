@@ -8,6 +8,7 @@
 &include "../source/include.xlls"
 
 &include "records.xlls"
+&include "registry.xlls"
 
 ; Lookup returns the original declaration ID without rewriting the LLVM name.
 define internal i64 @catalogue.find(&ref %Catalogue ~cat, %Str %name) {
@@ -135,21 +136,21 @@ define internal i1 @catalogue.header(%Str %key, i1 %builtin, &ref %Buffer ~path)
 
 ; Select the requested path, then share a private interface per physical root.
 ; A composed header without a disk directory borrows the selected inventory bytes.
-define private ptr(%Catalogue) @catalogues.open(&ref %Context ~ctx, &ref %Catalogues ~cache, %Span %site, i1 %shipped, %Str %name, %Str %directory, i1 %compose, %Str %bytes) {
+define private ptr(%Catalogue) @catalogues.open(&ref %Context ~ctx, &ref %Catalogues ~cache, %Span %site, i1 %shipped, %Str %name, %Str %directory, i1 %compose, %Str %bytes, ptr(%BindingFile) %replacement) {
 	~base: %Str = %directory
 	~path: %Str = %name
 	~header: %Buffer = zeroinitializer
 	&defer @buffer.destroy(~header)
 	%builtin = and i1 %shipped, &(and i1 %compose, &(icmp eq i64 %directory/len, 0))
-	; Header keys never fall back to user files.
-	&if %shipped {
+	; Only base headers need a derived filename. Registered paths are already canonical.
+	&if and i1 %shipped, &(icmp eq ptr %replacement, null) {
 		; Reject malformed keys at the requesting site.
 		&if !@catalogue.header(%name, %builtin, ~header) {
 			@diagnostics.error(~ctx/diagnostics, %site, &s"unknown_header", &s"unknown header key", &s"select a shipped binding")
 			&ret null
 		}
 		~path = @buffer.view(~header)
-	} &else {
+	} &elif !%shipped {
 		; Resolve against the physical requester even when it was included.
 		~base = @file.directory(~ctx/sources/data[&(zext i32 %site/file to i64)]/path)
 		; Keep the same path grammar as ordinary includes.
@@ -173,8 +174,12 @@ define private ptr(%Catalogue) @catalogues.open(&ref %Context ~ctx, &ref %Catalo
 		~walk/parts = &addr(~ctx/fragments)
 	}
 	~root: i32
-	; Register the same source and edge metadata for both providers.
-	&if %builtin {
+	; A registered snapshot replaces the entire key without reopening its path.
+	&if icmp ne ptr %replacement, null {
+		~root = %replacement[]/source
+		; Record each import even when the provider is already cached.
+		&if !@sources.edge(~ctx/sources, %site, ~root, &SourceEdge::Import) { &ret null }
+	} &elif %builtin {
 		~input: i64
 		; Cache the borrowed bytes without file access or dependency requests.
 		&if icmp ne i32 &(@inputs.snapshot(~ctx/inputs, ~path, %site, true, %bytes, ~input)), &File::Ok { &ret null }
@@ -243,10 +248,10 @@ define private ptr(%Catalogue) @catalogues.open(&ref %Context ~ctx, &ref %Catalo
 
 ; Standalone binding probes can request a private snapshot after module freeze.
 define internal ptr(%Catalogue) @catalogues.load(&ref %Context ~ctx, &ref %Catalogues ~cache, %Span %site, i1 %shipped, %Str %name, %Str %directory) {
-	&ret @catalogues.open(~ctx, ~cache, %site, %shipped, %name, %directory, false, zeroinitializer)
+	&ret @catalogues.open(~ctx, ~cache, %site, %shipped, %name, %directory, false, zeroinitializer, null)
 }
 
 ; Both shipped and quoted imports participate in the same source graph.
 define internal ptr(%Catalogue) @catalogues.discover(&ref %Context ~ctx, &ref %Registration ~row, %Str %bytes) {
-	&ret @catalogues.open(~ctx, ~ctx/imports/cache, ~row/site, ~row/shipped, ~row/name, ~ctx/imports/directory, true, %bytes)
+	&ret @catalogues.open(~ctx, ~ctx/imports/cache, ~row/site, ~row/shipped, ~row/name, ~ctx/imports/directory, true, %bytes, ~row/replacement)
 }

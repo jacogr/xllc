@@ -82,6 +82,8 @@ define internal i1 @module.prepare(&ref %Context ~ctx, %Str %path) {
 	@timing.stop(~ctx/timing/clock, %loadStart, ~ctx/timing/load)
 	; A failed include graph never reaches collection.
 	&try %loaded
+	; Root and include IDs precede explicit files in reports and depfiles.
+	&try @registry.load(~ctx)
 	; A later interface error still has a complete input graph.
 	&if ~ctx/report/enabled { ~ctx/report/complete = true }
 	; Preserve the failing phase even when the clock is unavailable.

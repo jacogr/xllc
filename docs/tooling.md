@@ -337,7 +337,11 @@ Run `make -q` to check freshness without writing files. A missing intermediate, 
 
 ### Inspect the active bindings
 
-The [registration plan](bindings-plan.md#user-binding-registration) covers the proposed `-I FILE` option and inspection of registered headers.
+Use `-I FILE` or `-IFILE` with native module `inspect`, `expand`, `check` and `build`. Repeat it once per file. Each path is absolute or relative to the invocation directory. A file starts with one unconditional `&binding c <name.h>` after comments and blank lines. Its filename can differ from the key. Directories and duplicate keys are errors.
+
+The registered file replaces that entire key, including when a requested export is missing. Other keys use the usual disk or embedded provider. Quoted imports remain relative to their requester. The compiler tracks every explicit file in reports and build depfiles, and loads declarations on import. Supply the implementation separately when linking. Standalone `inspect --bindings` still lists the base provider.
+
+To check module selection with a known file, run `build/xllc inspect src/xllc.xlls -I bindings/stdio.xlls --symbol @cli.run --json`. Run `make test TEST=native_binding_files` for precedence, lazy loading and dependency tracking.
 
 Use a header key such as `stdio.h` or `sys/wait.h` without angle brackets. The command needs neither an input module nor LLVM. It does not parse declarations. Use these commands from the checkout.
 
