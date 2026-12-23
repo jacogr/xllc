@@ -31,7 +31,11 @@ END_POINTERS = {
 STREAMS = "fopen fread fwrite ferror fclose tmpfile fseek fflush fgetc fputc feof clearerr ftell rewind fgets fputs".split()
 
 # C11 scalar functions pair a double entry point with its float suffix.
-MATH = "sqrt fabs floor ceil sin cos exp log pow hypot".split()
+MATH = """sqrt fabs floor ceil sin cos exp log pow hypot
+	acos asin atan atan2 tan acosh asinh atanh cosh sinh tanh
+	exp2 expm1 log10 log1p log2 logb ilogb ldexp scalbn scalbln
+	cbrt erf erfc tgamma lgamma nearbyint rint lrint llrint round lround llround trunc
+	fmod remainder copysign nextafter fdim fmax fmin fma""".split()
 
 # Protect the shipped subset independently of the files under review. Other
 # reviewed names can be added without changing the runner or its tests.

@@ -433,13 +433,18 @@ def native_installed_bindings():
 			sys.exit(f"unexpected missing binding diagnostic: {error}")
 
 
+def binding_sdk_flags():
+	"""Select the same Darwin SDK for the C address probe and consumer object."""
+	if sys.platform != "darwin":
+		# Linux uses the native toolchain's default search paths.
+		return []
+	sdk = os.environ.get("SDKROOT") or subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip()
+	return ["-isysroot", sdk]
+
+
 def check_binding_abi(abi, clang, reviewed, expanded):
 	"""Check physical symbols and lowered prototypes against the native C headers."""
-	flags = ["-std=c11", "-O0", "-fno-builtin", "-S", "-emit-llvm", "-x", "c", "-", "-o", "-"]
-	if sys.platform == "darwin":
-		# Standalone LLVM installations need the selected SDK's C headers.
-		sdk = os.environ.get("SDKROOT") or subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip()
-		flags.extend(["-isysroot", sdk])
+	flags = [*binding_sdk_flags(), "-std=c11", "-O0", "-fno-builtin", "-S", "-emit-llvm", "-x", "c", "-", "-o", "-"]
 	linker = abi["linker_name"]
 	for key, functions in reviewed.items():
 		# Each header has its own probe, independent of the maintained XLLC declarations.
@@ -701,7 +706,7 @@ def native_c_bindings():
 				sys.exit("native_c_bindings: embedded and disk consumer bitcode differs")
 			# Inspect the consumer separately so the address inventory cannot mask folded calls.
 			obj = work / "probe.o"
-			subprocess.run([*clang, "-c", bitcode, "-o", obj], check=True, timeout=30)
+			subprocess.run([*clang, *binding_sdk_flags(), "-c", bitcode, "-o", obj], check=True, timeout=30)
 			refs = subprocess.check_output(["nm", "-u", obj], text=True, timeout=15).split()
 			for name in ("@hypot", "@sinf"):
 				# The runtime probe must exercise both scalar calling conventions.

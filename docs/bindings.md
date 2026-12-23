@@ -18,7 +18,7 @@ The [maintained disk bindings](../bindings) cover the compiler's libc and POSIX 
 | [ctype.h](../bindings/ctype.xlls) | C11 narrow character predicates and case conversions |
 | [wctype.h](../bindings/wctype.xlls) | C11 wide character predicates, case conversions, named classes and transformations, plus `&WEOF` |
 | [stdlib.h](../bindings/stdlib.xlls) | malloc, calloc, realloc, aligned_alloc, free, exit, getenv, realpath, mkstemp, mkdtemp, atoi, atol, atoll, strtol, strtoll, strtoul, strtoull, atof, strtod, strtof |
-| [math.h](../bindings/math.xlls) | sqrt, fabs, floor, ceil, sin, cos, exp, log, pow, hypot and their single-precision variants |
+| [math.h](../bindings/math.xlls) | Scalar trigonometry, hyperbolic functions, powers, logarithms, scaling, rounding, remainders, error and gamma functions, minimum and maximum and fused multiply-add |
 | [inttypes.h](../bindings/inttypes.xlls) | strtoimax, strtoumax |
 | [string.h](../bindings/string.xlls) | C11 memory and string functions from §7.24, excluding optional Annex K |
 | [strings.h](../bindings/strings.xlls) | ffs, strcasecmp, strncasecmp and the legacy bcmp, bcopy, bzero, index, rindex |
@@ -32,6 +32,8 @@ The [maintained disk bindings](../bindings) cover the compiler's libc and POSIX 
 | [mach-o/dyld.h](../bindings/mach-o/dyld.xlls) | _NSGetExecutablePath on Darwin |
 
 For `<math.h>`, use the unsuffixed names for `double` and the `f` suffix for `float`. A fixed `float` argument keeps its precision. The [shared consumer](../tests/native/c_bindings.xlls) explicitly narrows the result of `@hypot` with `fptrunc` before calling `@sinf`.
+
+Use `i32` for the C `int` exponent in `ldexp` and `scalbn` and for the result of `ilogb`. The `scalbln` exponent is a signed C `long` (`i64`). Both the `long` and `long long` rounding families return `i64` on these targets, including their single-precision forms. For example, `@llroundf` takes `float` and returns `i64`.
 
 On glibc Linux link with `xllc build main.xlls -o main -lm`. Put `-lm` after any other inputs that reference math functions. On Darwin use `xllc build main.xlls -o main`. Clang links libSystem by default. If Clang cannot find the SDK, set `export SDKROOT="$(xcrun --show-sdk-path)"`. Importing a header does not add libraries to the link command.
 

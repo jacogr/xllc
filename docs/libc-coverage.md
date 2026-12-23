@@ -227,6 +227,12 @@ The [math.h bindings](bindings.md#installed-libc-bindings) use fixed scalar para
 
 The corresponding long double functions use `double` on Darwin arm64, `fp128` on Linux arm64 and `x86_fp80` on Linux x86-64 for both arguments and results. The catalogue defers those signatures under [#589](https://github.com/jacogr/xllc/issues/589).
 
+### Scalar operations and integer slots
+
+The same three profiles matched the scalar trigonometric, hyperbolic, exponential, rounding, remainder, special function and fused multiply-add declarations. C11 prototype probes checked the C integer types separately from their LLVM widths. The native Darwin consumer passed a runtime value through `fmaf`, `ilogbf`, `ldexp`, `llround` and `scalbln`. The Linux arm64 and x86-64 objects each retained all five references and the corresponding glibc 2.36 libraries exported the reviewed names.
+
+The [integer slots](bindings.md#installed-libc-bindings) keep their own widths when a function has an `f` suffix. The long double variants remain deferred under [#589](https://github.com/jacogr/xllc/issues/589), including operations that return an integer but take a long double parameter.
+
 ## B0 pilot for string.h
 
 See the [suggestion plan](binding-suggestions.md) for proposed declaration generation and independent ABI checks.
