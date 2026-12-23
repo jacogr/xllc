@@ -2,10 +2,14 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "../diagnostics/diagnostic.xlls"
+&include "../lib/arena.xlls"
 &include "../lib/buffer.xlls"
 &include "../lib/str.xlls"
+&include "../source/scanner.xlls"
 &include "../source/span.xlls"
+&include "access.xlls"
 &include "aliases.xlls"
+&include "bindings.xlls"
 &include "defaults.xlls"
 &include "emitter.xlls"
 &include "literals.xlls"
@@ -18,35 +22,179 @@
 &include "diagnostics.xlls"
 &include "scalar.xlls"
 
-; Discover only source annotations and literal defaults. A type is also
-; permitted for layout and length, but never for typeof or a path index.
-define private i1 @query.read(&ref %FunctionEmitter ~work, %Span %range, i1 %types, ptr(%Type) %expected, &ref ptr(%Type) ~out) {
+; A declaration contributes its name and span without inferring a result type.
+define private i1 @query.record(&ref %FunctionEmitter ~work, %Span %site) {
+	~entry: ptr(%QueryName) = @arena.alloc(~work/arena, 1, &sizeof(%QueryName))
+	; Retain the decoded name and its original definition for ambiguity notes.
+	&try icmp ne ptr ~entry, null
+	&try @module.key(~work/arena, @span.bytes(~work/inputs/sources[], %site), ~entry[]/key)
+	~entry[]/site = %site
+	~entry[]/next = ~work/query_names
+	~work/query_names = ~entry
+	&ret true
+}
+
+; A dominating block can follow its use in source order. Scan significant
+; tokens once, without entering expressions or resolving future annotations.
+define private i1 @query.index(&ref %FunctionEmitter ~work, &ref %Scanner ~scan) {
+	~token: %Token
+	~name: %Span = zeroinitializer
+	~assignment: i1 = false
+	~binding: i1 = false
+	~skip: i1 = false
+	&while true {
+		; Quoted identifiers stay whole and literals never contribute names.
+		&try @scanner.next(~scan, ~token)
+		; The entire function has now contributed its ordinary SSA definitions.
+		&if icmp eq i32 ~token/kind, &Token::Eof { &ret true }
+		; Allow comments and continued lines around the assignment separator.
+		&if or i1 &(icmp eq i32 ~token/kind, &Token::Comment), &(icmp eq i32 ~token/kind, &Token::Newline) { &continue }
+		%word = @span.bytes(~work/inputs/sources[], ~token/span)
+		; The first RHS token distinguishes a lexical alias from a definition.
+		&if ~assignment {
+			; Local aliases belong exclusively to the type namespace.
+			&if !@str.equal(%word, &s"&alias") { &try @query.record(~work, ~name) }
+			~assignment = false
+		} &elif icmp ne i64 ~name/end, 0 {
+			; An annotated result already has an unambiguous declaration prefix.
+			&if @str.equal(%word, &s":") {
+				&try @query.record(~work, ~name)
+			} &elif @str.equal(%word, &s"=") {
+				; Keep the name until the next significant token.
+				~assignment = true
+				&continue
+			}
+		}
+		~name = zeroinitializer
+		; Condition bindings use the scoped definition table exclusively.
+		&if and i1 &(icmp eq i8 %word/data[0], '%'), &(xor i1 ~skip, true) { ~name = ~token/span }
+		; A type between a binding colon and equals is never an SSA definition.
+		%annotation = and i1 ~binding, &(@str.equal(%word, &s":"))
+		~binding = or i1 &(icmp eq i8 %word/data[0], '%'), &(icmp eq i8 %word/data[0], '~')
+		%condition = or i1 &(@str.equal(%word, &s"&if")), &(or i1 &(@str.equal(%word, &s"&elif")), &(@str.equal(%word, &s"&while")))
+		~skip = or i1 %condition, %annotation
+	}
+	unreachable
+}
+
+; An outcome binding is visible only in its successful arm. Ordinary SSA
+; results, including those with no reusable type, remain function-wide.
+define private i1 @query.ssa(&ref %FunctionEmitter ~work, %Span %site, %Str %word, &ref %Span ~found) {
+	~key: %Str
+	; Quoted and unquoted spellings share the definition table's identity.
+	&try @module.key(~work/arena, %word, ~key)
+	~def: ptr(%Definition) = @definitions.find(~work/definitions, ~key)
+	; Do not diagnose an out-of-scope value when a type is still usable.
+	&if icmp ne ptr ~def, null {
+		; Condition names stay reserved after their successful arm.
+		&if icmp eq i32 ~def[]/kind, &Definition::Outcome {
+			; The entire use must lie inside the successful body.
+			&if or i1 &(icmp ult i64 %site/start, ~def[]/scope/start), &(icmp ugt i64 %site/end, ~def[]/scope/end) { &ret true }
+		}
+		~found = ~def[]/site
+		&ret true
+	}
+	; Build the function-wide index only for a possible name collision.
+	&if !~work/query_indexed {
+		%body = @type.interior(~work/inputs/module[]/data[~work/fn[]/decl]/body)
+		~scan: %Scanner = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], %body)
+		%ok = @query.index(~work, ~scan)
+		@scanner.destroy(~scan)
+		; Never use a partial index after a scanning failure.
+		&try %ok
+		~work/query_indexed = true
+	}
+	~raw: ptr(%QueryName) = ~work/query_names
+	; Forward and earlier definitions have the same decoded identity.
+	&while icmp ne ptr ~raw, null {
+		; Retain the authored range for the SSA declaration note.
+		&if @str.equal(~raw[]/key, ~key) {
+			~found = ~raw[]/site
+			&break
+		}
+		~raw = ~raw[]/next
+	}
+	&ret true
+}
+
+; Resolve a bare name before applying any query-specific layout restrictions.
+define private i1 @query.named(&ref %FunctionEmitter ~work, %Span %site, %Str %word, &ref i1 ~named) {
+	~local: ptr(%LocalAlias) = @alias.local(&addr(~work/aliases), &addr(~work/arena), %word)
+	~type_site: %Span
+	~value_site: %Span = zeroinitializer
+	; A lexical alias has its own declaration even after canonicalization.
+	&if icmp ne ptr ~local, null {
+		~type_site = ~local[]/site
+	} &else {
+		; Preserve the usual unknown-value diagnostic when there is no type.
+		&ref ~module: %Module = &addr(~work/inputs/module[])
+		~typ: ptr(%TypeDef) = @module.find_type(~module, %word)
+		; Missing types leave the SSA lookup as the sole candidate.
+		&if icmp eq ptr ~typ, null { &ret true }
+		%id = @access.type(~module, %site/file, ~typ[]/decl)
+		~type_site = ~module/data[%id]/name_span
+		; Hidden types cannot make a visible SSA name ambiguous.
+		&if icmp ne ptr ~module/access/view, null {
+			; Keep the normal access error if neither namespace is available.
+			&if !@access.visible(~module, %site/file, %id) {
+				&try @query.ssa(~work, %site, %word, ~value_site)
+				~named = icmp eq i64 ~value_site/end, 0
+				&ret true
+			}
+		}
+	}
+	~named = true
+	; The existence of a value matters even when its type is unknown.
+	&try @query.ssa(~work, %site, %word, ~value_site)
+	; An unambiguous type uses ordinary annotation resolution.
+	&if icmp eq i64 ~value_site/end, 0 { &ret true }
+	~item: %Diagnostic = zeroinitializer
+	~item/primary = %site
+	~item/code = &s"ambiguous_query_name"
+	~item/message = &s"query name denotes both a type and an SSA value"
+	~item/related = ~type_site
+	~item/note = &s"type declared here"
+	~item/secondary = ~value_site
+	~item/secondary_note = &s"SSA value declared here"
+	~item/help = &s"rename the SSA value or introduce a distinct type alias for the intended type"
+	@diagnostics.add(~work/inputs/diagnostics[], ~item)
+	&ret false
+}
+
+; Indices take values only. Explicit substitutions also check erased types.
+&enum QueryInput { Index, Layout, Typeof }
+
+; All four queries accept type or value inputs. An index accepts only a value.
+define private i1 @query.read(&ref %FunctionEmitter ~work, %Span %range, i32 %mode, ptr(%Type) %expected, &ref ptr(%Type) ~out) {
 	~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], ~work/arena)
 	~parts: %Type.Parts
+	%types = icmp ne i32 %mode, &QueryInput::Index
+	%substitution = icmp eq i32 %mode, &QueryInput::Typeof
 	; Trim trivia without losing quoted identifiers or balanced brackets.
 	&try @type.parts(~parser, %range, ~parts)
 	; Empty groups have no first token or usable value.
 	&if icmp eq i64 ~parts/len, 0 {
-		&ret @diagnostics.error(~parser/diagnostics[], %range, &s"missing_query_operand", &s"missing query operand", &s"supply a storage path, annotated SSA value or literal")
+		&ret @diagnostics.error(~parser/diagnostics[], %range, &s"missing_query_operand", &s"missing query operand", &s"supply a type, storage path, annotated SSA value or literal")
 	}
 	%word = @span.bytes(~parser/sources[], ~parts/first[0])
 	%ssa = icmp eq i8 %word/data[0], '%'
 	%single = icmp eq i64 ~parts/len, 1
-	; Named types win only for a bare name or a type application. A
-	; following index always selects a value in the SSA namespace.
+	; A suffix selects an SSA path or a type application independently.
 	&if and i1 %types, %ssa {
-		%local = @alias.local(&addr(~work/aliases), &addr(~work/arena), %word)
-		; Both type namespaces take precedence over a like-named SSA value.
-		&if or i1 &(icmp ne ptr %local, null), &(icmp ne ptr &(@module.find_type(~work/inputs/module[], %word)), null) {
-			; Never look through a named type as if it were an instance.
-			&if or i1 %single, &(@receiver.syntax(~work, ~parts)) {
-				&ret @annotation.type(~work, ~parts/span, ~out)
-			}
+		~named: i1 = false
+		; Only a bare input must be unique across both namespaces.
+		&if %single {
+			&try @query.named(~work, ~parts/span, %word, ~named)
+		} &elif @receiver.syntax(~work, ~parts) {
+			; A grouped type constructor must resolve in the type namespace.
+			~named = icmp ne ptr &(@module.find_type(~work/inputs/module[], %word)), null
 		}
+		; Keep the complete application and its authored argument spans.
+		&if ~named { &ret @annotation.parse(~work, ~parts/span, false, %substitution, ~out) }
 	}
 	; Explicit type queries in a type position re-enter the local annotation parser.
 	&if and i1 %types, &(@type.marker(%word)) {
-		&ret @annotation.type(~work, ~parts/span, ~out)
+		&ret @annotation.parse(~work, ~parts/span, false, %substitution, ~out)
 	}
 	; Bare SSA operands use only previously registered annotations.
 	&if and i1 %ssa, %single {
@@ -116,7 +264,7 @@ define private i1 @query.read(&ref %FunctionEmitter ~work, %Span %range, i1 %typ
 		}
 	}
 	; Preserve the full type grammar for constructors, aliases and generic variables.
-	&if %types { &ret @annotation.type(~work, ~parts/span, ~out) }
+	&if %types { &ret @annotation.parse(~work, ~parts/span, false, %substitution, ~out) }
 	&ret @diagnostics.error(~parser/diagnostics[], ~parts/span, &s"unknown_query_value", &s"cannot determine the queried value type", &s"use a storage path, annotated SSA value or literal with a known type")
 }
 
@@ -124,7 +272,7 @@ define private i1 @query.read(&ref %FunctionEmitter ~work, %Span %range, i1 %typ
 define internal i1 @query.value(&ref %FunctionEmitter ~work, %Span %range, ptr(%Type) %expected, &ref ptr(%Type) ~out) {
 	; Count each recursively queried index exactly once.
 	&try @value.enter(~work, %range)
-	%ok = @query.read(~work, %range, false, %expected, ~out)
+	%ok = @query.read(~work, %range, &QueryInput::Index, %expected, ~out)
 	~work/depth = sub i64 ~work/depth, 1
 	&ret %ok
 }
@@ -139,18 +287,22 @@ define internal i1 @query.typeof(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 	}
 	; Reject trailing syntax rather than projecting a field from a type.
 	&if !~valid {
-		&ret @diagnostics.error(~work/inputs/diagnostics[], ~parts/span, &s"invalid_typeof", &s"expected one typeof operand", &s"write &typeof(value) with an annotated value or storage path")
+		&ret @diagnostics.error(~work/inputs/diagnostics[], ~parts/span, &s"invalid_typeof", &s"expected one typeof operand", &s"write &typeof(Type) or &typeof(value)")
 	}
-	; Value lookup never falls back to a named type with the same spelling.
-	&try @query.value(~work, @type.interior(~parts/last), null, ~out)
-	&ret true
+	%range = @type.interior(~parts/last)
+	; Each nested type query consumes the same depth budget as a path index.
+	&try @value.enter(~work, %range)
+	; Validate even constructors hidden under an erased pointer annotation.
+	%ok = @query.read(~work, %range, &QueryInput::Typeof, null, ~out)
+	~work/depth = sub i64 ~work/depth, 1
+	&ret %ok
 }
 
 ; Module queries remain type-only. Local layouts can use either namespace.
 define internal i1 @query.layout(&ref %FunctionEmitter ~work, %Span %range, &ref ptr(%Type) ~out) {
 	; Global initializers have neither SSA values nor lexical storage.
 	&if icmp eq ptr ~work/fn, null { &ret @annotation.type(~work, %range, ~out) }
-	&ret @query.read(~work, %range, true, null, ~out)
+	&ret @query.read(~work, %range, &QueryInput::Layout, null, ~out)
 }
 
 ; Byte lengths and array extents share decimal lowering and SSA destinations.

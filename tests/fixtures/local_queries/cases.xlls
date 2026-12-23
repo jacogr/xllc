@@ -13,8 +13,8 @@ define void @f(i32 %i, ptr([4 x i32]) %ptr, ptr %opaque, ptr(i8) ~view, &ref T ~
 ret void
 }
 
-; case statement type-name
-~x: &typeof(%Name)
+; case statement raw-typeof
+~x: &typeof(%raw)
 
 ; case statement raw-ssa
 ~x = &sizeof(%raw)

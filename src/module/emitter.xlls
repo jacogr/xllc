@@ -72,6 +72,8 @@ define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
 }
 ; Retain the original type position even after a lexical alias leaves scope.
 %TypeSite = &struct { span: %Span, next: ptr(%TypeSite) }
+; SSA names are indexed separately from annotations to handle forward definitions.
+%QueryName = &struct { key: %Str, site: %Span, next: ptr(%QueryName) }
 
 ; A condition borrows one call output until its success edge opens.
 %Condition = &struct { accepts: ptr(%Transfer), call: %Span, name: %Span, slot: %Storage, owned: i1, fallible: i1, loop: i1 }
@@ -106,7 +108,7 @@ define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
 	; A nested argument can reach the reserved failure label before its outer guard.
 	failure: %Str, failure_defined: i1,
 	inputs: %Emission, fn: ptr(%Function), arena: %Arena, scratch: %Buffer,
-	bindings: %Bindings, aliases: %LocalAliases, definitions: %Definitions, replacements: %Replacements, calls: ptr(%ResolvedCall), depth: i64,
+	bindings: %Bindings, aliases: %LocalAliases, definitions: %Definitions, query_names: ptr(%QueryName), query_indexed: i1, replacements: %Replacements, calls: ptr(%ResolvedCall), depth: i64,
 	; Track staged borrows separately from lexical defers and local moves.
 	tracking: i1, raw_origins: ptr(%RawOrigin), repeating: i1, checks: ptr(%LifetimeUse),
 	preparing: i1, borrow_site: %Span, borrowed: ptr(%DeferredUse),

@@ -42,7 +42,9 @@ When inspection cannot answer a relevant question or gives a misleading answer, 
 
 Use `&operand(value)` to emit a complete LLVM type and value inside a native instruction. For a nested instruction, write the result type explicitly, as in `store i32 &(mul i32 %a, %b), ptr %out`. Run `make test TEST=native_materialized_operands` for placement and evaluation order.
 
-Declare managed records with `%Name = &struct { field: Type }`. Keep `&type(T)` for type substitution. Run `make test TEST=native_types` for layouts and `make test TEST=native_expand_fields` for field access.
+Declare managed records with `%Name = &struct { field: Type }`. Run `make test TEST=native_types` for layouts and `make test TEST=native_expand_fields` for field access.
+
+Use `&typeof(X)` for type substitution or native value discovery. For a bare name shared by a type and an SSA value, rename the value or use a distinct type alias. Run `make test TEST=native_local_queries` and `make test TEST=native_type_substitution` when changing input resolution.
 
 Write `%Name = &alias Type` at module and function scope. Run `make test TEST=native_local_aliases` for lexical scope, shadowing and SSA name reuse.
 

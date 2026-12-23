@@ -11,7 +11,7 @@ define internal %Span @empty(i8 %unused) {
 ; Compare lengths, embedded NUL, high byte and trailing terminator.
 define i32 @main() {
 	%native = call %Span (i8) @empty(i8 0)
-	%row: %Entry = load &type(%Entry), ptr @entries
+	%row: %Entry = load &typeof(%Entry), ptr @entries
 	%a = icmp eq i64 %row/first/len, 4
 	%explicit = icmp eq i64 %row/second/len, 4
 	%empty = icmp eq i64 %row/empty/len, 0

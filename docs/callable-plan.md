@@ -92,7 +92,7 @@ The alias owns `T`. Its callback references that binder. Instantiating `%Compare
 
 ### Callback storage guarantees
 
-FP4 checks known function addresses in managed calls, assignments, returns and explicit `&type(...)` initializers. A selected import contributes its source declaration even when the emitted symbol belongs to another provider. A typed callback value retains its contract across a load. An ordinary native instruction or an initializer written with a raw LLVM `ptr` supplies no managed callback contract.
+FP4 checks known function addresses in managed calls, assignments, returns and explicit `&typeof(...)` initializers. A selected import contributes its source declaration even when the emitted symbol belongs to another provider. A typed callback value retains its contract across a load. An ordinary native instruction or an initializer written with a raw LLVM `ptr` supplies no managed callback contract.
 
 Only `&ref T` and `&const T` promise live object storage for callback substitution. An address annotation describes access and element type. A `nonnull` attribute alone establishes neither object validity nor lifetime. This rule applies to the contract offered to the implementation. Ordinary direct calls still use their existing borrowing and explicit address rules.
 

@@ -330,9 +330,11 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 		%bytes = or i1 &(icmp eq i32 ~token/kind, &Token::Character), &(icmp eq i32 ~token/kind, &Token::ByteString)
 		; Resolve an entire explicit type before the operand walk sees its value.
 		&if @type.marker(%word) {
+			; An obsolete marker needs a correction even without its group.
+			&if @str.equal(%word, &s"&type") { &ret @type.removed(~scan/diagnostics[], ~token/span) }
 			; Do not consume the next instruction as a missing marker argument.
 			&if icmp ne i8 &(@path.follow(~scan, true)), '(' {
-				&ret @diagnostics.error(~scan/diagnostics[], ~token/span, &s"invalid_type_marker", &s"missing type group", &s"write &type(Type) or &typeof(value)")
+				&ret @diagnostics.error(~scan/diagnostics[], ~token/span, &s"invalid_type_marker", &s"missing type group", &s"write &typeof(Type) or &typeof(value)")
 			}
 			~argument: %Span
 			; Group scanning keeps nested paths, comments and quoted names inert.

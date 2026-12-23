@@ -1,7 +1,7 @@
 # Copyright (c) 2026 xllc contributors
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # case	code	selection
-type-name	unknown_query_value	%Name
+raw-typeof	unknown_query_value	%raw
 raw-ssa	unknown_query_value	%raw
 missing-value	unknown_query_value	%missing
 pointer-length	invalid_length_type	&len(~view)

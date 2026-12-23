@@ -52,11 +52,12 @@ define i64 @branch(i1 %flag) {
 ; Labels do not start a scope. A native SSA name keeps its own spelling.
 define i64 @labels(i16 %Shared) {
 	%Shared = &alias i64
+	%Size = &alias &typeof(i64)
 	%increment: i16 = add i16 %Shared, 1
 	%"Dotted.Name" = &alias &typeof(%increment)
 	br label %next
 next:
-	%a = add i64 &sizeof(%Shared), &sizeof(&typeof(%Shared))
+	%a = add i64 &sizeof(%Size), &sizeof(&typeof(%increment))
 	&ret add i64 %a, &sizeof(%Dotted.Name)
 }
 
@@ -67,7 +68,8 @@ define i32 @field(&ref %Box(i32) ~box) {
 	&if true {
 		; Resolve the element against the enclosing type before shadowing it.
 		%Element = &alias [2 x %Element]
-		&if icmp ne i64 &sizeof(%Element), 8 { &ret 0 }
+		%Pair = &alias %Element
+		&if icmp ne i64 &sizeof(%Pair), 8 { &ret 0 }
 	}
 	&ret %Element
 }
@@ -94,7 +96,7 @@ define i32 @main() {
 	; The sibling sees the outer element rather than the previous array.
 	&if icmp ne i64 %right, 14 { &ret 3 }
 	%labels = @labels(0)
-	; The type namespace wins in a layout query unless typeof is explicit.
+	; The distinct alias and two i16 operands supply independent sizes.
 	&if icmp ne i64 %labels, 12 { &ret 4 }
 	; A loop may hide an outer alias and introduce independent temporary names.
 	&while true {

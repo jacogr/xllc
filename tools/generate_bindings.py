@@ -77,7 +77,7 @@ def outputs(host):
 @bindings.entries = private constant [{len(rows)} x %HeaderBinding] [
 {entries}
 ]
-@bindings.inventory = internal constant &type(%HeaderBindings) {{ ptr @bindings.entries, i64 {len(rows)} }}
+@bindings.inventory = internal constant &typeof(%HeaderBindings) {{ ptr @bindings.entries, i64 {len(rows)} }}
 '''.encode()
 	return files
 

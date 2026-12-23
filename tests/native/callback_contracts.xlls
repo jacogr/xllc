@@ -7,12 +7,12 @@
 %Factory = &alias ptr(ptr(&const i32) ())
 
 ; Only explicit type markers constrain global and aggregate initializers.
-@declaration = external global &type(%Read)
-@weak = extern_weak constant &type(%Read)
-@initial = constant &type(%Read)
+@declaration = external global &typeof(%Read)
+@weak = extern_weak constant &typeof(%Read)
+@initial = constant &typeof(%Read)
 	; The explicit type and address belong to the same initializer.
 	@read.pointer
-@readers = constant [2 x ptr] [ &type(%Read) @read.borrow, &type(%Read) @read.pointer ]
+@readers = constant [2 x ptr] [ &typeof(%Read) @read.borrow, &typeof(%Read) @read.pointer ]
 @word = global i32 42
 
 ; A writable argument can feed a reader without a generated adapter.
@@ -64,7 +64,7 @@ define i32 @main() {
 
 ; A matching variadic contract supports taking the address.
 define internal i32 @log_event(ptr(&const) %message, ...) { &ret 0 }
-@log_address = constant &type(ptr(i32 (ptr(&const), ...))) @log_event
+@log_address = constant &typeof(ptr(i32 (ptr(&const), ...))) @log_event
 
 ; Native initializers and returns remain available for explicit LLVM.
 @raw = constant ptr @provide

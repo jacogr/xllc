@@ -31,12 +31,13 @@ define internal i1 @annotation.record(&ref %FunctionEmitter ~work, %Span %site) 
 }
 
 ; Parse a local occurrence into stable function storage using the resolved index.
-define private i1 @annotation.parse(&ref %FunctionEmitter ~work, %Span %range, i1 %alias, &ref ptr(%Type) ~typ) {
+define internal i1 @annotation.parse(&ref %FunctionEmitter ~work, %Span %range, i1 %alias, i1 %substitution, &ref ptr(%Type) ~typ) {
 	~typ = @arena.alloc(~work/arena, 1, &sizeof(%Type))
 	; The root and all nested occurrences must outlive the transient parser.
 	&try icmp ne ptr ~typ, null
 	~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], ~work/arena)
 	~parser/alias_target = %alias
+	~parser/substitution = %substitution
 	~parser/managed = true
 	; Global layout queries have no function-local variables.
 	&if icmp ne ptr ~work/fn, null {
@@ -57,7 +58,7 @@ define private i1 @annotation.parse(&ref %FunctionEmitter ~work, %Span %range, i
 
 ; Ordinary annotations can retain native type spellings for LLVM verification.
 define internal i1 @annotation.type(&ref %FunctionEmitter ~work, %Span %range, &ref ptr(%Type) ~typ) {
-	&ret @annotation.parse(~work, %range, false, ~typ)
+	&ret @annotation.parse(~work, %range, false, false, ~typ)
 }
 
 ; Resolve a lexical alias against the environment before its declaration.
@@ -101,7 +102,7 @@ define internal i1 @annotation.alias(&ref %FunctionEmitter ~work, %Span %stateme
 	; An alias name preceding equals is a type declaration, never an SSA definition.
 	&try @annotation.record(~work, %site)
 	; The outer alias, if any, remains visible throughout the right-hand side.
-	&try @annotation.parse(~work, ~rhs, true, ~target)
+	&try @annotation.parse(~work, ~rhs, true, false, ~target)
 	; Publish only after all fallible resolution and allocation has succeeded.
 	&try @array.reserve(ptr(ptr) &addr(~aliases/data), ~aliases/cap, ~aliases/len, 1, &sizeof(%LocalAlias))
 	~aliases/data[~aliases/len]/key = ~key

@@ -106,7 +106,7 @@ The compiler already uses `%Binding` and `%Bindings` for lexical storage. The ge
 @bindings.entries = private constant [1 x %HeaderBinding] [
   %HeaderBinding { %Str &s"stdlib.h", %Str &embed "bindings/stdlib.xlls" }
 ]
-@bindings.inventory = internal constant &type(%HeaderBindings) { ptr @bindings.entries, i64 1 }
+@bindings.inventory = internal constant &typeof(%HeaderBindings) { ptr @bindings.entries, i64 1 }
 ```
 
 Include the generated file in the compiler. Read the immutable view with `%items: %HeaderBindings = load %Slice, ptr @bindings.inventory`. There is no runtime registration or directory embed operation. Test changes to host, tool, contents and file membership including renames and deletions. Retire stale outputs, preserve unchanged timestamps and verify a clean build and an incremental no-op.

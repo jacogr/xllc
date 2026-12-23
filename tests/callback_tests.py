@@ -25,7 +25,7 @@ def native_callback_contracts():
 	data = source.read_bytes()
 	spans = {item["name"]: selected(data, item) for item in doc["declarations"] if item["kind"] == "global"}
 	if (not spans["@initial"].endswith("@read.pointer") or
-			any(not spans[name].endswith("&type(%Read)") for name in ("@declaration", "@weak"))):
+			any(not spans[name].endswith("&typeof(%Read)") for name in ("@declaration", "@weak"))):
 		# Only the definition owns the address on the next physical line.
 		sys.exit(f"native_callback_contracts: unexpected global boundaries: {spans}")
 	subprocess.run([driver, "build", source, "-o", program], check=True, timeout=30)
@@ -67,7 +67,7 @@ def native_callback_contracts():
 		for directive, address in (("as ns", "ns::@read"), ("{ @read }", "@read")):
 			# The imported function must use its authored signature at both sites.
 			source = (f'&import "provider.xlls" {directive}\n%CB = &alias ptr(i32 (ptr(&const)))\n'
-				f'@entry = constant &type(%CB)\n    {address}\ndefine %CB @select() {{ &ret {address} }}\n')
+				f'@entry = constant &typeof(%CB)\n    {address}\ndefine %CB @select() {{ &ret {address} }}\n')
 			root.write_text(source)
 			global_error, return_error = mismatches(root)
 			for error in (global_error, return_error):
@@ -82,8 +82,8 @@ def native_callback_contracts():
 		provider.write_text("declare i32 @read(ptr(i32))\n")
 		other.write_text("declare i32 @read(ptr(i64))\n")
 		root.write_text('&import "provider.xlls" as a\n&import "other.xlls" as b\n'
-			'%CB = &alias ptr(i32 (ptr(i32)))\n@first = constant &type(%CB) a::@read\n'
-			'@second = constant &type(%CB) b::@read\n')
+			'%CB = &alias ptr(i32 (ptr(i32)))\n@first = constant &typeof(%CB) a::@read\n'
+			'@second = constant &typeof(%CB) b::@read\n')
 		error, = mismatches(root)
 		if selected(root.read_bytes(), error["location"]) != "b::@read" or "ptr(i64)" not in error["message"]:
 			# Physical symbol reuse must not select the first provider's type.

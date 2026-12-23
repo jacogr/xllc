@@ -714,11 +714,14 @@ def constants(text, literals, types, layouts=None):
 		if start < cursor:
 			# An earlier query already consumed this token inside its type.
 			continue
-		if token in (b"&sizeof", b"&alignof", b"&type"):
+		if token == b"&type":
+			# The bootstrap accepts only closed type inputs for substitution.
+			raise ValueError("use &typeof(Type) for type substitution")
+		if token in (b"&sizeof", b"&alignof", b"&typeof"):
 			# Only explicit markers consume a type, leaving LLVM function types intact.
 			a, end = next(units(text, end, len(text)), (end, end))
 			info = layout_type(text[a:end], types)
-			if token == b"&type":
+			if token == b"&typeof":
 				# Aggregate constants cannot depend on a generic caller's bindings.
 				if any(info.variables()) or not info.llvm:
 					# Reject open types before erasing their arguments.
@@ -1446,7 +1449,7 @@ class Function:
 			if part.startswith((b"'", b'&"', b'&s"', b'&z"')):
 				# Decode only the current site so an index can materialize its own literals.
 				value = constants(part, self.literals, self.types, self.layouts)
-			elif part in (b"&sizeof", b"&alignof", b"&type"):
+			elif part in (b"&sizeof", b"&alignof", b"&typeof", b"&type"):
 				# A marked operand consumes the balanced type immediately after it.
 				if i + 1 == len(parts):
 					# Reject a trailing marker without indexing past the statement.

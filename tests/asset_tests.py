@@ -66,11 +66,20 @@ def bootstrap_embed():
 		empty.write_bytes(b"")
 		check_embedded_program(root, [root, data, binary, empty])
 		ir = driver["expand"](driver["read_module"](root))
-		if b"call %Span (i8) @empty" not in ir or b'; &embed "missing" and &type(%Missing)' not in ir:
+		if b"call %Span (i8) @empty" not in ir or b'; &embed "missing" and &typeof(%Missing)' not in ir:
 			# Raw function types and commented markers must survive unchanged.
 			sys.exit("bootstrap_embed: rewrote unmarked syntax")
+		# A retired substitution requires a correction before LLVM assembly.
 		try:
-			driver["expand"](data.read_bytes().split(b"@entries")[0] + b"@bad = constant &type(%Span(T)) zeroinitializer\n")
+			driver["expand"](b"@bad = constant &type(i32) 42\n")
+		except ValueError as error:
+			# Preserve unrelated bootstrap failures.
+			if "&typeof(Type)" not in str(error):
+				raise
+		else:
+			sys.exit("bootstrap_embed: accepted retired type substitution")
+		try:
+			driver["expand"](data.read_bytes().split(b"@entries")[0] + b"@bad = constant &typeof(%Span(T)) zeroinitializer\n")
 		except ValueError as error:
 			# A fixed erased layout does not close a free type argument.
 			if "expected closed type" not in str(error):

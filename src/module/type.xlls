@@ -446,7 +446,12 @@ define internal i1 @operand.removed(&ref %Diagnostics ~items, %Span %site) {
 	&ret @diagnostics.error(~items, %site, &s"removed_typed_operand", &s"removed &typed marker", &s"use &operand(value) for an LLVM type and value")
 }
 
-; Both explicit spellings own a balanced group in any type position.
+; Give raw and parsed occurrences the same replacement and marker range.
+define internal i1 @type.removed(&ref %Diagnostics ~items, %Span %site) {
+	&ret @diagnostics.error(~items, %site, &s"removed_type_marker", &s"removed &type substitution", &s"use &typeof(Type) to substitute a type")
+}
+
+; Recognize the retired spelling only to diagnose it as a complete marker.
 define internal i1 @type.marker(%Str %word) {
 	&ret or i1 &(@str.equal(%word, &s"&type")), &(@str.equal(%word, &s"&typeof"))
 }
@@ -484,12 +489,26 @@ define internal i1 @type.parse(&ref %Type.Parser ~parser, %Span %range, &ref %Ty
 	&if @str.equal(%first, &s"&operand") {
 		&ret @diagnostics.error(~parser/diagnostics[], ~parts/first[0], &s"invalid_typed_placement", &s"typed operand in a type position", &s"use &typeof(value) for its type inside a function or write the type explicitly")
 	}
-	; Retain the outer range until forward names in the inner type resolve.
+	; A retired substitution must not disappear under an erased pointer.
 	&if @str.equal(%first, &s"&type") {
+		&ret @type.removed(~parser/diagnostics[], ~parts/first[0])
+	}
+	; Module types must delay resolution until forward declarations are known.
+	&if @str.equal(%first, &s"&typeof") {
+		%lookup = ~parser/lookup
+		; A local query can also discover a value in the active environment.
+		&if icmp ne ptr %lookup, null {
+			%queried = call i1 %lookup(ptr ~parser/local, ptr &addr(~parts), ptr &addr(~out/canonical))
+			; Borrow the resolved source type, including erased generic identity.
+			&try %queried
+			~out/llvm = ~out/canonical[]/llvm
+			~out/has_variables = ~out/canonical[]/has_variables
+			&ret true
+		}
 		%last = @span.bytes(~parser/sources[], ~parts/last)
 		; Only a single complete group can supply the requested type.
 		&if or i1 &(icmp ne i64 ~parts/len, 2), &(icmp ne i8 %last/data[0], '(') {
-			&ret @diagnostics.error(~parser/diagnostics[], ~parts/span, &s"invalid_type_marker", &s"expected one type", &s"write &type(Type) with a fixed LLVM representation")
+			&ret @diagnostics.error(~parser/diagnostics[], ~parts/span, &s"invalid_type_marker", &s"expected one type", &s"write &typeof(Type) with a fixed LLVM representation")
 		}
 		~out/kind = &Type::Substitution
 		~out/llvm = zeroinitializer
@@ -498,22 +517,6 @@ define internal i1 @type.parse(&ref %Type.Parser ~parser, %Span %range, &ref %Ty
 		%inner_ok = @type.child(~parser, ~out, @type.interior(~parts/last))
 		~parser/managed = %prior
 		&ret %inner_ok
-	}
-	; Only a local annotation parser supplies the value namespace. Keep the
-	; type layer independent of the emitter used to answer the query.
-	&if @str.equal(%first, &s"&typeof") {
-		%lookup = ~parser/lookup
-		; Module definitions and signatures have no active local environment.
-		&if icmp eq ptr %lookup, null {
-			&ret @diagnostics.error(~parser/diagnostics[], ~parts/span, &s"nonlocal_typeof", &s"typeof requires a function-local value", &s"write an explicit type outside a function body")
-		}
-		; Preserve this occurrence's span for lowering surrounding type syntax.
-		%queried = call i1 %lookup(ptr ~parser/local, ptr &addr(~parts), ptr &addr(~out/canonical))
-		; Only a successfully discovered type has a stable canonical root.
-		&try %queried
-		~out/llvm = ~out/canonical[]/llvm
-		~out/has_variables = ~out/canonical[]/has_variables
-		&ret true
 	}
 	; A complete scalar or aggregate result followed by a parameter list
 	; is a function type. Single ptr and named groups keep their own grammar.

@@ -4828,9 +4828,63 @@ def native_local_queries():
 		sys.exit("native_local_queries: incorrect query result")
 
 	source = build / "local-query-cases.xlls"
+	# Reject a shared name before testing its layout, even with identical types.
+	for query in ("typeof", "sizeof", "alignof", "len"):
+		expr = f"&{query}(%Same)"
+		instruction = f"alloca {expr}" if query == "typeof" else f"add i64 {expr}, 0"
+		body = ('%Same = &alias [2 x i16]\ndefine void @probe([2 x i16] %"Same") {\n'
+			f" %result = {instruction}\n ret void\n}}\n")
+		error = check_type_rejection(driver, source, query, body, "ambiguous_query_name", "%Same",
+			position=(3, body.splitlines()[2].index("%Same") + 1), origin=("%Same", (1, 1)))
+		value = error["secondary"]["location"]
+		if (selected(body.encode(), value) != '%"Same"' or value["line"] != 2
+				or "rename" not in error["help"] or "alias" not in error["help"]):
+			# The value location must retain its authored quotes and a usable fix.
+			sys.exit(f"native_local_queries: incomplete ambiguity diagnostic for {query}: {error}")
+	# The text renderer should identify both declarations beside one error.
+	text = subprocess.run([driver, "check", source], capture_output=True, timeout=15)
+	if (text.returncode != 1 or b":1:1: note: type declared here" not in text.stderr
+			or b"note: SSA value declared here" not in text.stderr):
+		sys.exit(f"native_local_queries: missing declaration notes: {text}")
+	# A dominating block can precede or follow the use in the source file.
+	for annotation in ("", ": i32"):
+		init = f'init:\n %"X"{annotation} = add i32 1, 2\n br label %use\n'
+		for query in ("typeof", "sizeof", "alignof", "len"):
+			expr = f"&{query}(%X)"
+			instruction = f"alloca {expr}" if query == "typeof" else f"add i64 {expr}, 0"
+			use = f"use:\n %out = {instruction}\n ret i32 %X\n"
+			for blocks in (init + use, use + init):
+				# Changing textual order leaves the control-flow edges intact.
+				body = "%X = &alias [4 x i16]\ndefine i32 @f() {\nentry:\n br label %init\n" + blocks + "}\n"
+				lines = body.splitlines()
+				row = lines.index("use:") + 2
+				error = check_type_rejection(driver, source, query, body, "ambiguous_query_name", "%X",
+					position=(row, lines[row - 1].index("%X") + 1), origin=("%X", (1, 1)))
+				value = error["secondary"]["location"]
+				if (selected(body.encode(), value) != '%"X"' or value["line"] != lines.index("init:") + 2
+						or value["column"] != 2):
+					# Both block orders must identify the definition rather than its return use.
+					sys.exit(f"native_local_queries: wrong SSA site in {body}: {error}")
+	# An inaccessible type and an expired condition binding each leave one option.
+	with tempfile.TemporaryDirectory(dir=build) as directory:
+		root = Path(directory) / "scope.xlls"
+		(root.parent / "hidden.xlls").write_text("private %Hidden = &alias i32\n")
+		root.write_text('&include "hidden.xlls"\n%Value = &alias [4 x i16]\ndeclare ?i32 @opt()\n'
+			'define i64 @scope([2 x i8] %Hidden) {\n &if %Value = @opt() {}\n'
+			' %size = add i64 &len(%Hidden), &len(%Value)\n ~slot: %Value = zeroinitializer\n'
+			' %copy: %Value = load %Value, ptr &addr(~slot)\n &ret %size\n}\n')
+		if b"%size = add i64 2, 4" not in subprocess.check_output([driver, "expand", root], timeout=15):
+			# The first length uses a value and the second uses a type.
+			sys.exit("native_local_queries: incorrect query visibility")
+	# A native type and a same-named SSA parameter stay independent outside queries.
+	raw = b"%Raw = type { i32 }\ndefine i32 @raw(i32 %Raw) {\n %p = alloca %Raw\n ret i32 %Raw\n}\n"
+	source.write_bytes(raw)
+	if subprocess.check_output([driver, "expand", source], timeout=15) != raw:
+		# Ordinary LLVM operands must never invoke the managed query resolver.
+		sys.exit("native_local_queries: changed native namespaces")
 	# These query operands also occur in the declarations above the probe body.
 	positions = {
-		"type-name": (8, 13), "raw-ssa": (8, 14), "pointer-index": (8, 19), "index-width": (8, 23),
+		"raw-typeof": (8, 13), "raw-ssa": (8, 14), "pointer-index": (8, 19), "index-width": (8, 23),
 		"raw-index": (8, 22), "call-index": (8, 21), "call-size": (8, 14),
 	}
 	inputs, expected = rejection_cases("native_local_queries", Path("tests/fixtures/local_queries"))
@@ -4871,7 +4925,7 @@ def native_local_aliases():
 
 	# The inner duplicate has three earlier matching spellings, only one is its declaration.
 	positions = {
-		"old-prefix": (13, 1), "alias-only": (14, 25),
+		"old-prefix": (13, 1), "alias-raw": (15, 25),
 		"inner-duplicate": (16, 2), "duplicate": (14, 1), "quoted-duplicate": (14, 1), "after-label": (16, 1),
 		"native-name": (13, 1), "alias-name": (13, 1), "generic-name": (13, 1), "generic-alias": (13, 1),
 		"self-reference": (13, 13), "forward-reference": (13, 17), "raw-query": (13, 21),
@@ -4903,8 +4957,8 @@ def native_type_substitution():
 	for fragment in (
 		b"%Data = type { i32, [2 x ptr] }", b"%Native = type { i32, ptr }",
 		b"@list = constant [2 x i32] [ i32 41, i32 42 ]",
-		b'@"&type(%Missing)" = constant [11 x i8] c"&typeof(%x)"',
-		b"comment keep &type(%Missing) and &typeof(%missing).",
+		b'@"&typeof(%Missing)" = constant [11 x i8] c"&typeof(%x)"',
+		b"comment keep &typeof(%Missing) and &typeof(%missing).",
 		b"%box = alloca %Box", b"%links = alloca [2 x ptr]", b"%a = alloca [16 x ptr]",
 		b"done:\n\t%r = phi i32 [ %v, %a ], [ 41, %b ]",
 		b'%"&typeof(~missing)" = add i32 0, %r',
@@ -4919,7 +4973,7 @@ def native_type_substitution():
 	fn = next(d for d in inspect_json(path)["declarations"] if d["name"] == "@get")
 	for typ in (fn["return"], fn["parameters"][0]["type"]):
 		# The range belongs to the entire marker even after alias resolution.
-		if selected(path.read_bytes(), typ) != "&type(%Word)" or typ["llvm"] != "i32":
+		if selected(path.read_bytes(), typ) != "&typeof(%Word)" or typ["llvm"] != "i32":
 			sys.exit(f"native_type_substitution: lost signature range: {typ}")
 	output = build / "type-substitution.bc"
 	subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
@@ -4942,8 +4996,11 @@ def native_type_substitution():
 	expected = case_diagnostics(folder.name, folder, inputs)
 	for name, body in inputs.items():
 		# The array uses the local alias one line after its declaration.
-		position = (4, 27) if name == "dynamic-array" else None
-		check_type_rejection(driver, source, name, body, *expected[name], position=position)
+		position = (4, 29) if name == "dynamic-array" else None
+		error = check_type_rejection(driver, source, name, body, *expected[name], position=position)
+		# Both declaration and instruction sites should suggest the same syntax.
+		if error["code"] == "removed_type_marker" and "&typeof(Type)" not in error["help"]:
+			sys.exit(f"native_type_substitution: missing migration hint: {error}")
 
 
 def native_materialized_operands():
@@ -5676,7 +5733,7 @@ def native_result_bindings():
 		(named, "&if %v = @opt() {}\ncall void @sink(%v\n zeroinitializer)"),
 		(named, "&if %v = @opt() {}\n%p = alloca %v\n%x = load %v, ptr %p\ncall void @sink(%v %x)"),
 		("", "%v = &alias i32\n&if %v = @opt() {}\n~n: %v = 2"),
-		("", "&if %v = @opt() {}\n%v = &alias i32\n%p = alloca &type(%v)"),
+		("", "&if %v = @opt() {}\n%v = &alias i32\n%p = alloca &typeof(%v)"),
 	):
 		# Type declarations and type operands must not reserve or consume a value.
 		source.write_text(types + header + "define i32 @test() {\n" + body + "\n&ret 0\n}\n")

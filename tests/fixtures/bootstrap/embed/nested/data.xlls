@@ -6,12 +6,12 @@
 %Bytes = &alias %Span(i8)
 %Entry = &struct { first: %Bytes, second: %Bytes, empty: %Bytes, z: ptr(i8) }
 
-; &embed "missing" and &type(%Missing) are inert here.
+; &embed "missing" and &typeof(%Missing) are inert here.
 @entries = internal constant [1 x %Entry] [
 	%Entry {
-		&type(%Bytes) &embed "binary",
-		&type(%Span(i8)) &embed s"binary",
-		&type(%Bytes) &embed "empty",
+		&typeof(%Bytes) &embed "binary",
+		&typeof(%Span(i8)) &embed s"binary",
+		&typeof(%Bytes) &embed "empty",
 		ptr &embed z"binary"
 	}
 ]

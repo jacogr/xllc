@@ -133,8 +133,7 @@ reference   = ("&ref" | "&const") mutable [ ":" type ] "=" operand
 ssaDef      = local [ ":" type ] "=" (instruction | [ type ] ([ "&try" ] call | path | address | size | nested))
 size        = ("&sizeof" | "&alignof" | "&len") "(" (type | queryValue) ")"
 nativePair  = "&operand" "(" operand ")"
-nativeType  = "&type" "(" type ")" | localType
-localType   = "&typeof" "(" queryValue ")"
+nativeType  = "&typeof" "(" (type | queryValue) ")"
 localAlias  = namedType "=" "&alias" type
 queryValue  = local | path | address | literal | constantUse
 nested      = "&(" (instruction | [ "&try" ] call) ")"
@@ -347,11 +346,11 @@ Each invocation captures its target once before evaluating arguments from left t
 
 ### Callback contracts
 
-In managed assignments, initializers, shorthand arguments and `&ret`, a known function address must implement the destination signature. The compiler checks the selected import's declaration before lowering its name. In global or aggregate constants, write `&type(%Callback) @target` to check the address. A global definition may place the address on the next line, including after comments. External declarations end at the type. Native `ptr @target` and explicit LLVM calls and returns remain available for raw interfaces.
+In managed assignments, initializers, shorthand arguments and `&ret`, a known function address must implement the destination signature. The compiler checks the selected import's declaration before lowering its name. In global or aggregate constants, write `&typeof(%Callback) @target` to check the address. A global definition may place the address on the next line, including after comments. External declarations end at the type. Native `ptr @target` and explicit LLVM calls and returns remain available for raw interfaces.
 
 ```llvm
 %Read = &alias ptr(i32 (&ref i32))
-@initial = constant &type(%Read) @read
+@initial = constant &typeof(%Read) @read
 
 ; Consume the offered storage through a read-only pointer.
 define internal i32 @read(ptr(&const i32) %p) {
@@ -394,20 +393,20 @@ The annotated call result refines the allocator's opaque pointer. The explicit p
 
 ### Explicit native types
 
-Use `&type(Type)` to insert a resolved LLVM spelling into an instruction, global initializer or parsed type position. Inside a function, `&typeof(value)` can supply that spelling from a value without evaluating it. Neither form inserts instructions, even on a phi edge. Bare LLVM names, comments and quoted text retain their original spelling.
+Use `&typeof(Type)` to insert a resolved LLVM spelling into an instruction, global initializer or parsed type position. Inside a function, `&typeof(value)` can supply that spelling from a value without evaluating it. Neither form inserts instructions, even on a phi edge. Bare LLVM names, comments and quoted text retain their original spelling.
 
 ```llvm
 %Index = &alias i32
-@limit = constant &type(%Index) 42
+@limit = constant &typeof(%Index) 42
 
 ; The SSA annotation supplies the return instruction's type.
-define &type(%Index) @read() {
-    %n: %Index = load &type(%Index), ptr @limit
+define &typeof(%Index) @read() {
+    %n: %Index = load &typeof(%Index), ptr @limit
     ret &typeof(%n) %n
 }
 ```
 
-A bare generic variable has no fixed LLVM representation. Use `&type(ptr(T))` for a pointer or a managed call for a by-value transfer. Fixed headers and arrays of pointers retain their static representation. Arrays of bare variables cannot supply a native type.
+A bare generic variable has no fixed LLVM representation. Use `&typeof(ptr(T))` for a pointer or a managed call for a by-value transfer. Fixed headers and arrays of pointers retain their static representation. Arrays of bare variables cannot supply a native type.
 
 ### Typed native operands
 
@@ -422,13 +421,15 @@ A nested instruction or call written as `&(...)` supplies only the value. In `st
 
 Literal defaults apply independently of the surrounding opcode or callee. Supply an explicit type for an unknown SSA result or a context-only literal, as in `&operand(i32 %raw)` or `&operand(ptr null)`. For an erased object, use `&operand(&addr(~item))` or a managed by-value call. Variadic arguments retain their chosen widths. Write attributes between the type and value explicitly.
 
-Use this form where a native instruction accepts a complete type and operand. Initializers, phi edges, constant expressions, metadata and other positions that cannot stage instructions reject it. Use `&type` or `&typeof` when only the type is needed.
+Use this form where a native instruction accepts a complete type and operand. Initializers, phi edges, constant expressions, metadata and other positions that cannot stage instructions reject it. Use `&typeof` when only the type is needed.
 
 ### Local type and length queries
 
 In a function body, `&typeof(value)` supplies the resolved source type of an annotated SSA value, storage path, address or known literal. Use it in local declarations, references, SSA annotations, nested types and explicit type arguments. It preserves generic identity and pointer annotations. A new slot has its own storage and initialization.
 
-Layout and length queries accept a type or a value in a function. For a bare `%Name`, a named type takes precedence. Write `&typeof(%Name)` to select the SSA value explicitly. Outside a function, supply a type.
+In functions, `&typeof`, `&sizeof`, `&alignof` and `&len` resolve a type or discoverable value before applying their own restrictions. A bare `%Name` is ambiguous if both a type and an in-scope SSA value have that name, even when their types agree. Ordinary SSA names participate across the function even when the defining block appears later in the file. Condition bindings participate only inside their successful arm. Rename the SSA value or introduce a distinct alias for the intended type. An unannotated LLVM result needs an explicit type before a query can use it. Ordinary LLVM references keep their usual meaning.
+
+Outside a function, supply a type for type and layout queries. The [known byte length rules](inputs.md#named-bytes) also allow length queries on byte literals and named bytes.
 
 ```llvm
 ; Query a field and its elements without reading the pointer or the index.
