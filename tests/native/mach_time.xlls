@@ -1,0 +1,10 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import <mach/mach_time.h> { @mach_absolute_time }
+
+; Link and take a native tick sample without assuming a clock frequency.
+define i32 @main() {
+	%ticks = @mach_absolute_time()
+	&ret 0
+}

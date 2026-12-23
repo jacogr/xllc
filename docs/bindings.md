@@ -47,6 +47,9 @@ The [maintained disk bindings](../bindings) cover the compiler's libc and POSIX 
 | [limits.h](../bindings/limits.xlls) | integer bounds, CHAR_BIT and MB_LEN_MAX |
 | [errno.h](../bindings/errno.xlls) | errno_location and shared error codes |
 | [mach-o/dyld.h](../bindings/mach-o/dyld.xlls) | _NSGetExecutablePath on Darwin |
+| [mach/mach_time.h](../bindings/mach/mach_time.xlls) | mach_absolute_time on Darwin |
+
+On Darwin, use `&import <mach/mach_time.h> { @mach_absolute_time }` to [sample uptime ticks](../tests/native/mach_time.xlls). Subtract two unsigned 64-bit samples to measure an interval excluding sleep. The units are hardware ticks. Converting to nanoseconds requires the timebase ratio, which this binding omits. Both glibc Linux targets retain the header key and reject the selective import. For a clock with seconds and nanoseconds, see `@clock_gettime` in `<time.h>`.
 
 For `<math.h>`, use the unsuffixed names for `double` and the `f` suffix for `float`. A fixed `float` argument keeps its precision. The [shared consumer](../tests/native/c_bindings.xlls) explicitly narrows the result of `@hypot` with `fptrunc` before calling `@sinf`.
 

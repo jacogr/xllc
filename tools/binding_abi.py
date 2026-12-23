@@ -189,6 +189,8 @@ REQUIRED = {
 # ISO C11 7.24 excludes optional Annex K. Streams cover a sample of 7.21.
 PILOTS = {
 	"sys/mman.h": REQUIRED["sys/mman.h"] + ["shm_open", "shm_unlink"],
+	"mach/mach_time.h": """mach_absolute_time mach_timebase_info mach_wait_until mach_approximate_time
+		mach_continuous_time mach_continuous_approximate_time""".split(),
 	"semaphore.h": REQUIRED["semaphore.h"] + UNNAMED_SEMAPHORES,
 	"pthread.h": REQUIRED["pthread.h"] + SYNC_DEFERRED + ["pthread_attr_init", "pthread_attr_destroy", "pthread_exit", "pthread_cancel"],
 	"netdb.h": REQUIRED["netdb.h"] + ["gethostbyname", "gethostbyaddr"],

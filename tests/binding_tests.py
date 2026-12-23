@@ -1237,6 +1237,20 @@ def native_c_bindings():
 			# Keep named shared memory separate from descriptor-backed mappings.
 			if ("sys/mman.h", name) not in skips:
 				sys.exit(f"native_c_bindings: {host} missing {name} deferral")
+		# Mach ticks have no Linux export, even though the catalogue key exists.
+		mach = "mach/mach_time.h"
+		if host == "darwin":
+			# Require the native entry point and reasons for the other clock APIs.
+			if "mach_absolute_time" not in reviewed[mach]:
+				sys.exit("native_c_bindings: missing Darwin tick sample")
+			for name in abi["PILOTS"][mach]:
+				# Keep every unbound SDK operation accounted for.
+				if name not in reviewed[mach] and (mach, name) not in skips:
+					sys.exit(f"native_c_bindings: missing Mach clock omission for {name}")
+		else:
+			# No Mach SDK header is available for a native Clang probe on Linux.
+			if reviewed.pop(mach) or (mach, "mach_absolute_time") not in skips:
+				sys.exit("native_c_bindings: expected Mach clock omission on Linux")
 		omissions.add(("semaphore.h", "SEM_FAILED"))
 		if host == "linux":
 			# The timed operation needs the timespec type from another header.
@@ -1398,6 +1412,23 @@ def native_c_bindings():
 				if report(result, 1)["diagnostics"][0]["code"] != "unknown_header":
 					# A missing file error would still imply an attempted lookup.
 					sys.exit(f"native_c_bindings: invalid header reached disk: {key}")
+			# Use the same selective import on both sides of the host guard.
+			ticks = Path("tests/native/mach_time.xlls")
+			if host == "darwin":
+				# Exercise the actual SDK symbol with the embedded provider.
+				subprocess.run([driver, "build", ticks, "-o", work / "ticks.bc"], env=embedded, check=True, timeout=30)
+				subprocess.run([*link, work / "ticks.bc", "-o", work / "ticks"], check=True, timeout=30)
+				refs = subprocess.check_output(["nm", "-u", work / "ticks"], text=True, timeout=15).split()
+				if abi["linker_name"]("@mach_absolute_time") not in refs:
+					# An unused import alone would also build and exit successfully.
+					sys.exit("native_c_bindings: missing Mach clock reference")
+				subprocess.run([work / "ticks"], check=True, timeout=15)
+			else:
+				# Reject the unavailable name before lowering or linking.
+				result = subprocess.run([driver, "inspect", ticks, "--json"], env=embedded, capture_output=True, timeout=15)
+				error = report(result, 1)["diagnostics"][0]
+				if error["code"] != "missing_import_export" or selected(ticks.read_bytes(), error["location"]) != "@mach_absolute_time":
+					sys.exit(f"native_c_bindings: wrong Mach clock diagnostic {error}")
 			probe = Path("tests/native/c_bindings.xlls")
 			bitcode = work / "probe.bc"
 			app = work / "probe"

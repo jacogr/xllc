@@ -1,0 +1,18 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&binding c <mach/mach_time.h>
+
+&cfg(os = "darwin") {
+	; Sample raw uptime ticks for intervals that exclude sleep.
+	declare i64 @mach_absolute_time()
+
+	; @skip mach_timebase_info — conversion needs the timebase ratio record
+	; @skip mach_wait_until — deadline waits require separate result handling
+	; @skip mach_approximate_time — cached samples can lag the current tick
+	; @skip mach_continuous_time — includes time spent asleep
+	; @skip mach_continuous_approximate_time — cached samples include sleep
+}
+&cfg(os = "linux") {
+	; @skip mach_absolute_time — Mach ticks are unavailable on Linux
+}

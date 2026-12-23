@@ -795,6 +795,7 @@ def audit(clang, path, *, suggest=False, header="string.h", sample=None):
 	inventory = runpy.run_path(str(ROOT / "tools/bindings.py"))["inventory"]
 	scope = sample[0] if sample is not None else {"ctype.h": "ISO C11 7.4 functions", "wctype.h": "ISO C11 7.30 functions",
 		"wchar.h": "ISO C11 7.29 wide functions",
+		"mach/mach_time.h": "Darwin uptime tick sampling",
 		"netdb.h": "POSIX address and name conversion",
 		"sys/mman.h": "POSIX memory mapping and page operations",
 		"semaphore.h": "POSIX semaphore operations",
@@ -888,6 +889,9 @@ def main():
 			raise ValueError("expected complete --suggest --json reports") from error
 		print(json.dumps(summary, indent=2, sort_keys=True))
 		return False
+	if args.header == "mach/mach_time.h" and sys.platform != "darwin":
+		# The native probe needs Mach declarations from the Darwin SDK.
+		parser.error("mach/mach_time.h requires a Darwin host")
 	WORK.mkdir(parents=True, exist_ok=True)
 	path = args.binding or ROOT / "bindings" / Path(args.header).with_suffix(".xlls")
 	report = audit(args.clang, path, suggest=args.suggest, header=args.header)
