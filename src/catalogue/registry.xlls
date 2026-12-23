@@ -10,9 +10,8 @@
 &include "directory.xlls"
 &import <dirent.h> { &DT_DIR, &DT_REG, &DT_LNK, &DT_UNKNOWN }
 &import <stdlib.h> { @free, @realpath }
-&import <stdio.h> { @fopen, @fclose, @fileno, &SEEK_END }
+&import <stdio.h> { @fopen, @fclose }
 &import <string.h> { @strlen }
-&import <unistd.h> { @lseek }
 
 ; Defer I/O until command syntax is valid. Each path borrows a terminated argv string.
 define internal i1 @registry.append(&ref %Context ~ctx, %Str %path) {
@@ -27,7 +26,7 @@ define internal i1 @registry.append(&ref %Context ~ctx, %Str %path) {
 ; Resolve a logical key independently of the physical path index.
 define internal ptr(%BindingFile) @registry.find(&ref %BindingFiles ~files, %Str %key) {
 	%id = @index.find(~files/keys, %key)
-	; Unregistered keys still consult the transition base.
+	; An unknown key has no provider.
 	&if icmp eq i64 %id, -1 { &ret null }
 	&ret ~files/entries/data[%id]/file
 }
@@ -84,7 +83,7 @@ define private i1 @registry.conflict(&ref %Context ~ctx, &ref %BindingFile ~prio
 }
 
 ; Publish a new physical file in discovery order with a stable arena address.
-define private i1 @registry.publish(&ref %Context ~ctx, %BindingFile %record, i64 %size) {
+define private i1 @registry.publish(&ref %Context ~ctx, %BindingFile %record) {
 	&ref ~files: %BindingFiles = ~ctx/imports/files
 	%prior = @registry.find(~files, %record/identity/key)
 	; A second physical provider must not replace the first one.
@@ -106,7 +105,6 @@ define private i1 @registry.publish(&ref %Context ~ctx, %BindingFile %record, i6
 	; Abort the command on allocation failure.
 	&try @index.insert(~files/keys, %record/identity/key, %id, ~previous)
 	~entries/data[%id]/file = ~file
-	~entries/data[%id]/size = %size
 	~entries/len = add i64 %id, 1
 	&ret true
 }
@@ -120,8 +118,6 @@ define private i1 @registry.scan(&ref %Context ~ctx, %Str %path, i1 %required) {
 	&if icmp eq ptr %stream, null { &ret @include.unreadable(&addr(~ctx/diagnostics), zeroinitializer, %path) }
 	~marked: i1
 	%ok = @discovery.scan(%stream, ~ctx/imports/files/marker, ~record/identity, ~marked)
-	; The transition listing needs a length without reading the remaining bytes.
-	%size = @lseek(@fileno(%stream), 0, &SEEK_END)
 	%closed = @fclose(%stream)
 	; Preserve the path on stream failures without consulting an unresolved span.
 	&if or i1 &(xor i1 %ok, true), &(icmp ne i32 %closed, 0) { &ret @include.unreadable(&addr(~ctx/diagnostics), zeroinitializer, %path) }
@@ -132,7 +128,7 @@ define private i1 @registry.scan(&ref %Context ~ctx, %Str %path, i1 %required) {
 	; The next candidate reuses the marker buffer.
 	&try @discovery.copy(~ctx/arena, ~record/identity/ecosystem)
 	&try @discovery.copy(~ctx/arena, ~record/identity/key)
-	&ret @registry.publish(~ctx, ~record, %size)
+	&ret @registry.publish(~ctx, ~record)
 }
 
 ; Record the stable canonical path followed by each retargetable spelling.
@@ -269,7 +265,7 @@ define internal i1 @registry.includes(&ref %Context ~ctx) {
 		~record/path = ~src/path
 		~record/identity = ~src/binding
 		; Retain the marker span independently of the requesting edge.
-		&try @registry.publish(~ctx, ~record, ~src/bytes/len)
+		&try @registry.publish(~ctx, ~record)
 		~files/loads = add i64 ~files/loads, 1
 	}
 	&ret true
@@ -284,7 +280,7 @@ define internal i1 @registry.failure(&ref %Context ~ctx, &ref %BindingFile ~file
 	~message: %Buffer = zeroinitializer
 	&defer @buffer.destroy(~message)
 	; A nested failure can originate outside the selected file itself.
-	&try icmp eq i32 &(@fmt.write3(~message, &s"replacement for <{}> from '{}': {}", ~file/identity/key, %path, ~item/message)), &Fmt::Ok
+	&try icmp eq i32 &(@fmt.write3(~message, &s"binding <{}> from '{}': {}", ~file/identity/key, %path, ~item/message)), &Fmt::Ok
 	~text: %Str = @buffer.view(~message)
 	; Replace the message only after the diagnostic owns the complete text.
 	&try @diagnostics.copy(~ctx/diagnostics/text, ~text)
@@ -292,12 +288,12 @@ define internal i1 @registry.failure(&ref %Context ~ctx, &ref %BindingFile ~file
 	&ret false
 }
 
-; Explain whole-key replacement at the failed selection, including the actual file.
+; Identify the registered provider at the failed selection, including the actual file.
 define internal i1 @registry.missing(&ref %Context ~ctx, &ref %BindingFile ~file, %Span %site, %Str %key) {
 	~message: %Buffer = zeroinitializer
 	&defer @buffer.destroy(~message)
 	%path = ~file/path
 	; Avoid implying that a base entry exists for a newly supplied key.
 	&try icmp eq i32 &(@fmt.write3(~message, &s"binding <{}> from '{}' does not export '{}'", ~file/identity/key, %path, %key)), &Fmt::Ok
-	&ret @diagnostics.error(~ctx/diagnostics, %site, &s"missing_import_export", @buffer.view(~message), &s"the registered file replaces the entire header, select a name it exports")
+	&ret @diagnostics.error(~ctx/diagnostics, %site, &s"missing_import_export", @buffer.view(~message), &s"select a name exported by this binding")
 }

@@ -122,35 +122,12 @@ define internal i1 @catalogue.collect(&ref %Context ~ctx, &ref %Catalogue ~cat, 
 	&ret @catalogue.exports(~ctx, ~cat, ~ctx/imports/mappings/first, ~ctx/module, false)
 }
 
-; Map each nonempty ASCII header component to the same relative disk stem.
-define internal i1 @catalogue.header(%Str %key, i1 %builtin, &ref %Buffer ~path) {
-	; Metadata and lookup accept the same portable keys.
-	&try @binding.header(%key)
-	%end = sub i64 %key/len, 2
-	; Use one virtual spelling for source reports, diagnostics and inventory queries.
-	&if %builtin { &try @buffer.append(~path, &s"builtin/") }
-	; Retain the relative directory structure for nested headers.
-	&try @buffer.append(~path, @str.slice(%key, 0, %end))
-	&ret @buffer.append(~path, &s".xlls")
-}
-
-; Select the requested path, then share a private interface per physical root.
-; A composed header without a disk directory borrows the selected inventory bytes.
-define private ptr(%Catalogue) @catalogues.open(&ref %Context ~ctx, &ref %Catalogues ~cache, %Span %site, i1 %shipped, %Str %name, %Str %directory, i1 %compose, %Str %bytes, ptr(%BindingFile) %replacement) {
+; A registered binding supplies its canonical file. Other requests name physical paths.
+define private ptr(%Catalogue) @catalogues.open(&ref %Context ~ctx, &ref %Catalogues ~cache, %Span %site, %Str %name, %Str %directory, i1 %compose, ptr(%BindingFile) %binding) {
 	~base: %Str = %directory
 	~path: %Str = %name
-	~header: %Buffer = zeroinitializer
-	&defer @buffer.destroy(~header)
-	%builtin = and i1 %shipped, &(and i1 %compose, &(icmp eq i64 %directory/len, 0))
-	; Only base headers need a derived filename. Registered paths are already canonical.
-	&if and i1 %shipped, &(icmp eq ptr %replacement, null) {
-		; Reject malformed keys at the requesting site.
-		&if !@catalogue.header(%name, %builtin, ~header) {
-			@diagnostics.error(~ctx/diagnostics, %site, &s"unknown_header", &s"unknown header key", &s"select a shipped binding")
-			&ret null
-		}
-		~path = @buffer.view(~header)
-	} &elif !%shipped {
+	; Only a standalone loader probe supplies an explicit physical directory.
+	&if and i1 &(icmp eq ptr %binding, null), &(icmp eq i64 %directory/len, 0) {
 		; Resolve against the physical requester even when it was included.
 		~base = @file.directory(~ctx/sources/data[&(zext i32 %site/file to i64)]/path)
 		; Keep the same path grammar as ordinary includes.
@@ -174,19 +151,13 @@ define private ptr(%Catalogue) @catalogues.open(&ref %Context ~ctx, &ref %Catalo
 		~walk/parts = &addr(~ctx/fragments)
 	}
 	~root: i32
-	; A registration replaces the entire key and shares its first loaded snapshot.
-	&if icmp ne ptr %replacement, null {
+	; All requests for a registration share its first loaded snapshot.
+	&if icmp ne ptr %binding, null {
 		; Materialize this identity before using its span as a source ID.
-		&if !@registry.resolve(~ctx, %replacement[]) { &ret null }
-		~root = %replacement[]/identity/site/file
+		&if !@registry.resolve(~ctx, %binding[]) { &ret null }
+		~root = %binding[]/identity/site/file
 		; Record each import even when the provider is already cached.
 		&if !@sources.edge(~ctx/sources, %site, ~root, &SourceEdge::Import) { &ret null }
-	} &elif %builtin {
-		~input: i64
-		; Cache the borrowed bytes without file access or dependency requests.
-		&if icmp ne i32 &(@inputs.snapshot(~ctx/inputs, ~path, %site, true, %bytes, ~input)), &File::Ok { &ret null }
-		; Repeated requests preserve their own sites on the original source.
-		&if !@include.register(~walk, %site, ~input, &SourceEdge::Import, ~root) { &ret null }
 	} &else {
 		; Disk aliases and quoted paths keep their ordinary dependency tracking.
 		&if !@include.source(~walk, %site, ~base, ~path, &SourceEdge::Import, ~root) { &ret null }
@@ -249,11 +220,11 @@ define private ptr(%Catalogue) @catalogues.open(&ref %Context ~ctx, &ref %Catalo
 }
 
 ; Standalone binding probes can request a private snapshot after module freeze.
-define internal ptr(%Catalogue) @catalogues.load(&ref %Context ~ctx, &ref %Catalogues ~cache, %Span %site, i1 %shipped, %Str %name, %Str %directory) {
-	&ret @catalogues.open(~ctx, ~cache, %site, %shipped, %name, %directory, false, zeroinitializer, null)
+define internal ptr(%Catalogue) @catalogues.load(&ref %Context ~ctx, &ref %Catalogues ~cache, %Span %site, %Str %name, %Str %directory) {
+	&ret @catalogues.open(~ctx, ~cache, %site, %name, %directory, false, null)
 }
 
-; Both shipped and quoted imports participate in the same source graph.
-define internal ptr(%Catalogue) @catalogues.discover(&ref %Context ~ctx, &ref %Registration ~row, %Str %bytes) {
-	&ret @catalogues.open(~ctx, ~ctx/imports/cache, ~row/site, ~row/shipped, ~row/name, ~ctx/imports/directory, true, %bytes, ~row/replacement)
+; Both registered and quoted imports participate in the same source graph.
+define internal ptr(%Catalogue) @catalogues.discover(&ref %Context ~ctx, &ref %Registration ~row) {
+	&ret @catalogues.open(~ctx, ~ctx/imports/cache, ~row/site, ~row/name, zeroinitializer, true, ~row/binding)
 }

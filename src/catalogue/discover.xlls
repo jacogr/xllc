@@ -79,10 +79,10 @@ define private i1 @imports.parse(&ref %Registration ~row, %Str %line) {
 	~pos: i64 = 7
 	; Separate the directive from the header key or quoted path.
 	&try @imports.space(%line, ~pos)
-	~row/shipped = icmp eq i8 %line/data[~pos], '<'
-	%close = select i1 ~row/shipped, i8 '>', i8 '"'
+	~row/angle = icmp eq i8 %line/data[~pos], '<'
+	%close = select i1 ~row/angle, i8 '>', i8 '"'
 	; A user path must begin with a quote.
-	&try or i1 ~row/shipped, &(icmp eq i8 %line/data[~pos], '"')
+	&try or i1 ~row/angle, &(icmp eq i8 %line/data[~pos], '"')
 	%start = add i64 ~pos, 1
 	%offset = @str.find_byte(@str.slice(%line, %start, %line/len), %close)
 	; Reject missing delimiters before computing an absolute end.

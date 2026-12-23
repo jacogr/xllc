@@ -779,8 +779,8 @@ define private i1 @inspect.json.imports(&ref %Json ~out, &ref %Context ~ctx) {
 		&try @json.range(~out, &s"range", ~row[]/site)
 		; Report the authored clause separately from catalogue usage.
 		&try @inspect.json.clause(~out, ~ctx/sources, ~row[])
-		; Distinguish a shipped key from a relative catalogue path.
-		&if ~row[]/shipped {
+		; Distinguish an angle import from a relative catalogue path.
+		&if ~row[]/angle {
 			; The key remains independent of the development installation path.
 			&try @json.field.string(~out, &s"header", ~row[]/name)
 		} &else {

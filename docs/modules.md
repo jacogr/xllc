@@ -5,11 +5,11 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # M · Module composition and visibility
 
-The [language reference](language.md#source-inclusion) describes current source composition. This note explains visibility and resolution. See [binding lookup](bindings.md) for shipped headers and the [module delivery plan](module-plan.md) for adoption history.
+The [language reference](language.md#source-inclusion) describes current source composition. This note explains visibility and resolution. See [binding lookup](bindings.md) for registered headers and the [module delivery plan](module-plan.md) for adoption history.
 
 ## One compilation, explicit dependencies
 
-Compose one textual LLVM module. Resolve paths relative to their containing physical source. Use canonical paths and dense source IDs for identity within this compilation, irrespective of suffix. A shipped header key selects a target-aware binding source. After that selection the same rules apply to both kinds of source. Keep every active dependency edge, including repeated directives, back edges and different aliases of one physical source. Process that source once. Keep source inventory distinct from binary assets. Apply OS guards before discovery.
+Compose one textual LLVM module. Resolve paths relative to their containing physical source. Use canonical paths and dense source IDs for identity within this compilation, irrespective of suffix. A registered header key selects a target-aware binding source. After that selection the same rules apply to both kinds of source. Keep every active dependency edge, including repeated directives, back edges and different aliases of one physical source. Process that source once. Keep source inventory distinct from binary assets. Apply OS guards before discovery.
 
 ```llvm
 &include "parser/state.xlls"
@@ -164,7 +164,7 @@ Importing the constructor therefore brings its concrete cleanup dependency. At t
 
 Keep ordinary `inspect` shallow. Report ordered direct edges against the source inventory with directive ranges, including duplicate edges and empty selections. Retain exposed and physical identity, declaration origin, activation and qualified first-use provenance. Distinguish an authored declaration from its emitted owner. Keep reported source and member IDs independent of internal bit offsets.
 
-Run `xllc inspect src/xllc.xlls --usage --json` for the whole discovered graph. Reuse body resolution and discard generated sections. Do not invoke LLVM or the linker. The extra mode may diagnose incomplete bodies. M16a must work before visibility enforcement, recording resolvable sibling uses even when the new policy would reject them. Never rely on successfully checking a file in isolation to find its missing dependencies.
+Run `xllc inspect src/xllc.xlls -I bindings --usage --json` for the whole discovered graph. Reuse body resolution and discard generated sections. Do not invoke LLVM or the linker. The extra mode may diagnose incomplete bodies. M16a must work before visibility enforcement, recording resolvable sibling uses even when the new policy would reject them. Never rely on successfully checking a file in isolation to find its missing dependencies.
 
 - Group by referencing source, authored target and usage kind. Retain the first original half-open byte range and optional enum member ordinal. Counts can wait. Avoid double counting discovery and replay.
 - Identify direct includes, transitive includes, selective and namespace uses and inaccessible candidates. Preserve the target's originating declaration even when the physical owner differs. Direct edges suffice for reconstructing paths. Do not serialize closure matrices.
@@ -192,11 +192,11 @@ Illustrative usage rows, with declaration and member positions referring to the 
 Use `inspect --refs` to find uses of a function, type or symbolic literal before editing its declaration. Use the root that selects the relevant files and OS guards.
 
 ```sh
-build/xllc inspect src/xllc.xlls --refs @cli.usage
-build/xllc inspect src/xllc.xlls --refs @usage.describe --json
-build/xllc inspect src/xllc.xlls --refs %Buffer
-build/xllc inspect src/xllc.xlls --refs '&Status.Success'
-build/xllc inspect src/xllc.xlls --refs '&Token::Word'
+build/xllc inspect src/xllc.xlls -I bindings --refs @cli.usage
+build/xllc inspect src/xllc.xlls -I bindings --refs @usage.describe --json
+build/xllc inspect src/xllc.xlls -I bindings --refs %Buffer
+build/xllc inspect src/xllc.xlls -I bindings --refs '&Status.Success'
+build/xllc inspect src/xllc.xlls -I bindings --refs '&Token::Word'
 ```
 
 Keep ordinary inspection shallow and `--usage` grouped by dependency. Choose either `--refs NAME` or `--usage`, with optional `--json` last. Resolve the sigil-bearing target once using authored identity. Use the root's registrations for exposed and qualified spellings. Allow a unique authored name elsewhere in the graph for private helper searches. Diagnose unknown or ambiguous targets with actionable locations where available. A known target with no observed sites succeeds with an empty list.
@@ -216,9 +216,9 @@ Check the result against the original signature-change question. At revision `17
 Use `inspect --symbol` to explore a single declaration. Use ordinary inspection for the module inventory, `--usage` for dependencies and `--refs` for inbound references. Select one mode per invocation.
 
 ```sh
-build/xllc inspect src/xllc.xlls --symbol @edits.incoming --json
-build/xllc inspect src/xllc.xlls --symbol %Buffer
-build/xllc inspect src/xllc.xlls --symbol '&Token::Word'
+build/xllc inspect src/xllc.xlls -I bindings --symbol @edits.incoming --json
+build/xllc inspect src/xllc.xlls -I bindings --symbol %Buffer
+build/xllc inspect src/xllc.xlls -I bindings --symbol '&Token::Word'
 ```
 
 **Selection and output.** Share authored target selection with `--refs`. Keep the query spelling, candidate identity and optional member separate from usage collection. Leave reference-specific observations with that mode. Respect root registrations, qualified names, unique private helpers and ambiguity diagnostics. Looking up a declaration never activates it or substitutes a physical name.

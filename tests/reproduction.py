@@ -53,15 +53,12 @@ def compare_generations(out, *, native, emit=print):
 	first, second = out / "a.ll", out / "b.ll"
 	commands = []
 
-	# Isolate explicit registrations from any override in the calling shell.
-	env = os.environ.copy()
-	env.pop("XLLC_BINDINGS_DIR", None)
 	directory = str(Path(binding_args[1]).resolve())
 
 	def run(*args, check=True, stdin=None):
 		"""Retain the actual argument order and show tool diagnostics on failure."""
 		commands.append(list(map(str, args)))
-		result = subprocess.run(args, env=env, stdin=stdin, capture_output=True, timeout=120)
+		result = subprocess.run(args, stdin=stdin, capture_output=True, timeout=120)
 		if check and result.returncode:
 			# Include driver and assembler errors without dumping the compiler IR.
 			sys.exit(f"{label}: {args} failed: {result.stderr.decode(errors='replace')}")
@@ -88,7 +85,7 @@ def compare_generations(out, *, native, emit=print):
 	def inputs(driver):
 		"""Collect actual sources and reject fallback headers before hashing inputs."""
 		inventory = json.loads(run(driver, "inspect", "--bindings", *binding_args, "--json").stdout)["bindings"]
-		registered = {row["key"]: row["origin"] for row in inventory if row["registration"] == "cli"}
+		registered = {row["key"]: row["origin"] for row in inventory}
 		module = json.loads(run(driver, "inspect", root, *binding_args, "--json").stdout)
 		sources = module["sources"]
 		headers = {}

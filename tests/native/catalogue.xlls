@@ -30,11 +30,11 @@ define private i1 @probe.load(&ref %Context ~ctx, &ref %Catalogues ~cache, %Str 
 	; The requester is included from another directory.
 	&try @module.prepare(&addr(~ctx), %root)
 	%site = ~ctx/module/data[0]/name_span
-	~a: ptr(%Catalogue) = @catalogues.load(&addr(~ctx), &addr(~cache), %site, false, &s"a.xlls", zeroinitializer)
+	~a: ptr(%Catalogue) = @catalogues.load(&addr(~ctx), &addr(~cache), %site, &s"a.xlls", zeroinitializer)
 	; Invalid fixture runs must stop with the catalogue diagnostic.
 	&try icmp ne ptr ~a, null
 	; Canonical aliases share one completed record.
-	&try icmp eq ptr ~a, &(@catalogues.load(&addr(~ctx), &addr(~cache), %site, false, &s"./a.xlls", zeroinitializer))
+	&try icmp eq ptr ~a, &(@catalogues.load(&addr(~ctx), &addr(~cache), %site, &s"./a.xlls", zeroinitializer))
 	; A forward mapping replaces the physical default.
 	&try @probe.name(~a[], &s"@create", &s"@factory")
 	; No unrequested physical synonym survives.
@@ -53,7 +53,7 @@ define private i1 @probe.load(&ref %Context ~ctx, &ref %Catalogues ~cache, %Str 
 	&try @probe.name(~a[], &s"@left", &s"@right")
 	; The inverse mapping must be independent of source order.
 	&try @probe.name(~a[], &s"@right", &s"@left")
-	~b: ptr(%Catalogue) = @catalogues.load(&addr(~ctx), &addr(~cache), %site, false, &s"b.xlls", zeroinitializer)
+	~b: ptr(%Catalogue) = @catalogues.load(&addr(~ctx), &addr(~cache), %site, &s"b.xlls", zeroinitializer)
 	; A second catalogue must see the same shared fragment independently.
 	&try icmp ne ptr ~b, null
 	; Mapping state belongs only to the requesting catalogue.
@@ -70,21 +70,21 @@ define private i1 @probe.load(&ref %Context ~ctx, &ref %Catalogues ~cache, %Str 
 	&try @probe.revisit(&addr(~ctx), ~b[]/module/data[&(@catalogue.find(~b[], &s"@factory"))]/name_span)
 	; Root, requester, shared fragment and two catalogues are the only inputs.
 	&try icmp eq i64 ~ctx/inputs/len, 5
-	~alloc: ptr(%Catalogue) = @catalogues.load(&addr(~ctx), &addr(~cache), %site, true, &s"stdlib.h", %headers)
+	~alloc: ptr(%Catalogue) = @catalogues.load(&addr(~ctx), &addr(~cache), %site, &s"stdlib.xlls", %headers)
 	; Each shipped key supplies its own private default names.
 	&try icmp ne ptr ~alloc, null
 	; A quoted alias of a shipped root must reuse the completed interface.
-	&try icmp eq ptr ~alloc, &(@catalogues.load(&addr(~ctx), &addr(~cache), %site, false, &s"allocator.ll", zeroinitializer))
+	&try icmp eq ptr ~alloc, &(@catalogues.load(&addr(~ctx), &addr(~cache), %site, &s"allocator.ll", zeroinitializer))
 	; Check the allocation interface.
 	&try @probe.name(~alloc[], &s"@malloc", &s"@malloc")
-	~strings: ptr(%Catalogue) = @catalogues.load(&addr(~ctx), &addr(~cache), %site, false, &s"strings.ll", zeroinitializer)
+	~strings: ptr(%Catalogue) = @catalogues.load(&addr(~ctx), &addr(~cache), %site, &s"strings.ll", zeroinitializer)
 	; The string provider must load independently.
 	&try icmp ne ptr ~strings, null
 	; A shipped request must also reuse a root first discovered through a file.
-	&try icmp eq ptr ~strings, &(@catalogues.load(&addr(~ctx), &addr(~cache), %site, true, &s"string.h", %headers))
+	&try icmp eq ptr ~strings, &(@catalogues.load(&addr(~ctx), &addr(~cache), %site, &s"string.xlls", %headers))
 	; Check the string interface.
 	&try @probe.name(~strings[], &s"@strlen", &s"@strlen")
-	~io: ptr(%Catalogue) = @catalogues.load(&addr(~ctx), &addr(~cache), %site, true, &s"stdio.h", %headers)
+	~io: ptr(%Catalogue) = @catalogues.load(&addr(~ctx), &addr(~cache), %site, &s"stdio.xlls", %headers)
 	; Guarded declarations select the host scanner.
 	&try icmp ne ptr ~io, null
 	; A variadic declaration is a valid native export.

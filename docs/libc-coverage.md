@@ -12,7 +12,7 @@ Pick up one batch when capacity permits. No batch gates publication. The libc B 
 ## Entry points
 
 - After [C9](https://github.com/jacogr/xllc/issues/437), record the baseline and pilot the audit on a small header.
-- After [C12](https://github.com/jacogr/xllc/issues/441), start with strings, conversions, character handling or I/O. Exercise the embedded provider as well as the disk override.
+- After [C12](https://github.com/jacogr/xllc/issues/441), start with strings, conversions, character handling or I/O. Exercise both file and directory registration.
 - After [C14](https://github.com/jacogr/xllc/issues/443), choose the remaining groups by demand. Split large groups into reviewable changes when their ABI requirements are clear.
 
 The numbers suggest an order. Batches can proceed independently once their entry point is reached. The audit tool can grow alongside the declarations.
@@ -183,7 +183,7 @@ For each reviewed header and target, partition the inventory into **bound**, **d
 
 ## Finishing a batch
 
-Update maintained sources, the public catalogue reference and any relevant skip reasons together. Preserve previously supported declarations and names. Check a representative success and boundary case, confirm the shipped header can be imported and report which targets actually ran. Keep the tests proportional to the ABI risk. Reuse existing platform jobs and leave broader LLVM version coverage for its own rollout.
+Update maintained sources, the public catalogue reference and any relevant skip reasons together. Preserve previously supported declarations and names. Check a representative success and boundary case, confirm the registered header can be imported and report which targets actually ran. Keep the tests proportional to the ABI risk. Reuse existing platform jobs and leave broader LLVM version coverage for its own rollout.
 
 ## B4 stream functions
 

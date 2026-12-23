@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Native xllc archives
 
-Extract the archive for your host and run `bin/xllc --version`. You can move the executable by itself. Leave `XLLC_BINDINGS_DIR` unset to use the embedded libc bindings. For development, set it to the absolute path of a separate bindings directory. This replaces the entire embedded set. Missing files in that directory cause an error.
+Extract the archive for your host and run `bin/xllc --version`. You can move the executable by itself. The archive registers no headers. For angle imports, pass `-I FILE` or `-I DIRECTORY` or use a marked `&include`. For the libc examples, use `-I /path/to/xllc/bindings` from the matching source revision. Verify the selected keys with `bin/xllc inspect --bindings -I /path/to/xllc/bindings`. See [binding lookup](bindings.md#installation-and-lookup).
 
 ## Nightly downloads
 

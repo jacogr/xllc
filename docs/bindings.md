@@ -7,9 +7,9 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 The [C track](native-plan.md#external-bindings) lets a source file name external functions through a local namespace. Each declaration keeps the actual LLVM symbol. An import makes the interface available, a qualified use selects a declaration, and the final link supplies its implementation.
 
-Native module commands [register application headers](#registering-application-headers) through active marked includes or explicit file and directory paths with `-I PATH` or `-IPATH`. A registered file replaces its declared header in full. The first angle import still validates `XLLC_BINDINGS_DIR`, even when a registration supplies that key.
+Native module commands [register application headers](#registering-application-headers) through active marked includes or explicit file and directory paths with `-I PATH` or `-IPATH`.
 
-See the [embedded bindings plan](bindings-plan.md) for the compiler adoption and remaining distribution steps.
+See the [extraction plan](extraction.md) for the transition to explicit registration.
 
 ## Installed libc bindings
 
@@ -58,7 +58,7 @@ Use `i32` for the C `int` exponent in `ldexp` and `scalbn` and for the result of
 
 Use a separate writable `i32` slot for the exponent from `@frexp` or `@frexpf` and for the quotient bits from `@remquo` or `@remquof`. Match the integral output of `@modf` to a `double` slot and `@modff` to a `float` slot. Pass the address with `&addr(~slot)`. Both `@nan` and `@nanf` accept a protected NUL-terminated tag. The host chooses how to interpret it.
 
-On glibc Linux link with `xllc build main.xlls -o main -lm`. Put `-lm` after any other inputs that reference math functions. On Darwin use `xllc build main.xlls -o main`. Clang links libSystem by default. If Clang cannot find the SDK, set `export SDKROOT="$(xcrun --show-sdk-path)"`. Importing a header does not add libraries to the link command.
+On glibc Linux link with `xllc build main.xlls -I bindings -o main -lm`. Put `-lm` after any other inputs that reference math functions. On Darwin use `xllc build main.xlls -I bindings -o main`. Clang links libSystem by default. If Clang cannot find the SDK, set `export SDKROOT="$(xcrun --show-sdk-path)"`. Importing a header does not add libraries to the link command.
 
 For `@aligned_alloc` in `<stdlib.h>`, pass the alignment first and the byte count second. Use an alignment supported by the host and a size that is an integral multiple of it. Both arguments are `size_t` (`i64`). Check for null before use and release the storage with `@free`. The [shared consumer](../tests/native/c_bindings.xlls) passes the result directly to `@free`.
 
@@ -439,16 +439,16 @@ follow the final symlink. Both calls return zero on success.
 
 ```sh
 make install DESTDIR="$PWD/build/stage" PREFIX=/opt/xllc
-build/stage/opt/xllc/bin/xllc inspect example.xlls
+build/stage/opt/xllc/bin/xllc inspect example.xlls -I bindings
 ```
 
-With `XLLC_BINDINGS_DIR` unset, a native compiler resolves angle imports from its embedded header inventory. Only requested catalogues are parsed. Repeated imports share the same source, while each directive keeps its own location. You can move the executable by itself. Older binding trees beside the executable are ignored. LLVM and system libraries are still required for the corresponding build steps.
+Both stages start with an empty registry. Use `-I bindings` from the checkout or supply the path to your own marked files or directory. An active marked `&include` also registers its key. Repeated imports share one source and keep their own locations. Quoted paths resolve relative to the importing file.
 
-An absolute `XLLC_BINDINGS_DIR` replaces the embedded provider entirely. A missing file produces `unreadable_source` with the attempted path. Empty or relative settings produce `missing_bindings_directory` at the first header request. Quoted paths resolve against the importing file independently of this setting. For a disk comparison, run `XLLC_BINDINGS_DIR="$PWD/bindings" build/xllc inspect example.xlls`.
+The former `XLLC_BINDINGS_DIR` override has no effect. Neither the executable location nor the working directory supplies implicit headers. The Make variable `BINDINGS_DIR` selects the explicit tree passed by the compiler build.
 
-An unknown builtin key produces `unknown_header`. When a header exists but a namespace reference requests a missing export, the diagnostic is `missing_import_export`. Explicit selections activate declarations even if unused. Namespace imports activate functions on use.
+An unregistered key produces `unknown_header`. When a header exists but a namespace reference requests a missing export, the diagnostic is `missing_import_export`. Explicit selections activate declarations even if unused. Namespace imports activate functions on use.
 
-Run `make test TEST=native_embedded_bindings` for cache, activation, source ranges, reports and depfiles. Run `make test TEST=native_installed_bindings` to stage the executable and link a consumer outside the checkout with a local header and its implementation. The test also checks invalid and incomplete overrides and runs the [local archive example](#registering-application-headers) through both registration methods.
+Run `make test TEST=native_explicit_bindings` for cache, activation, source ranges, reports and depfiles. Run `make test TEST=native_installed_bindings` to stage the executable and link a consumer outside the checkout with a local header and its implementation. The test also rejects implicit lookup and runs the [local archive example](#registering-application-headers) through both registration methods.
 
 Run `make test TEST=native_c_bindings` with a matched LLVM toolchain. The test compares reviewed symbols and signatures with the host C headers, checks declaration locations and links all active functions. The [host probe](../tests/native/c_bindings.xlls) exercises character imports, memory operations, errno and variadic conversions before printing `42`.
 
@@ -477,7 +477,7 @@ The consumer still supplies the implementation and target toolchain.
 
 ## Registering application headers
 
-With a native compiler, you can add a header or replace one installed header without maintaining a copy of the full inventory. The following project uses two functions from a local library and a constant from its interface. Start in an empty project directory with `xllc`, Clang and `llvm-ar` on your path and `XLLC_BINDINGS_DIR` unset.
+The following project uses two functions from a local library and a constant from its interface. Start in an empty project directory with `xllc`, Clang and `llvm-ar` on your path.
 
 Save the first interface as `acme`. Its first non-comment, nonblank line declares the identity. Use one unconditional `&binding c <key.h>` per C interface. The filename is independent of the key.
 
@@ -487,7 +487,7 @@ Save the first interface as `acme`. Its first non-comment, nonblank line declare
 declare i32 @funky(i32)
 ```
 
-Save the second interface as `output.xlls`. This replaces **all** of `<stdio.h>` for this compilation.
+Save the second interface as `output.xlls`. This file supplies all declarations for `<stdio.h>` in this compilation.
 
 ```llvm
 &binding c <stdio.h>
@@ -540,7 +540,7 @@ xllc inspect --bindings stdio.h -Ioutput.xlls --source
 xllc build main.xlls -I acme -Ioutput.xlls --link-input liblocal.a -o app
 ```
 
-Standalone inspection sees explicit files, discovered trees and the base provider. In this example both user keys have `registration` set to `cli`. Only `stdio.h` has `shadows_base` set to true. Use `--source` to retrieve the exact bytes for a diagnostic range. Use module inspection for headers registered through includes.
+Standalone inspection lists explicit files and discovered trees. Use `--source` to retrieve the exact bytes for a diagnostic range. Use module inspection for headers registered through includes.
 
 ### Track changes with Make
 
@@ -560,20 +560,20 @@ The generated depfile records visited directories, every candidate file includin
 ### Resolve registration errors
 
 - For `duplicate_binding`, compare both reported sites. Repeated flags, aliases and active includes of the same canonical file share one registration. The diagnostic points to both conflicting markers. If two different files claim one key, keep one provider or give one a distinct key and update its imports. Changing flag order cannot resolve a conflict.
-- For `missing_import_export`, check the selected file. In this example, importing `@puts` from `<stdio.h>` fails. Remove the replacement to restore the base header or supply the required declarations in the replacement. There is no fallback for missing names.
-- For `missing_bindings_directory`, unset `XLLC_BINDINGS_DIR` to use the embedded base or set an absolute directory for the entire base. The first header request validates the setting even when a registration wins.
+- For `missing_import_export`, check the selected file. In this example, importing `@puts` from `<stdio.h>` fails. Supply the required declaration or choose a different provider for that key.
+- For `unknown_header`, register the key with `-I FILE`, `-I DIRECTORY` or a marked `&include`. An incomplete tree supplies only its own keys.
 
 ## Maintaining the header inventory
 
 Start every `.xlls` file under `bindings/` with one unconditional binding declaration after the license and any blank lines. For example, `bindings/sys/wait.xlls` declares `&binding c <sys/wait.h>` before any host guards. The [inventory generator](../tools/generate_bindings.py) sorts by declared key and keeps this line in the compacted source. The compiler consumes the line during source collection.
 
-Match the key to the relative path, including case, with `.h` replacing `.xlls`. Update both on rename. Bootstrap and disk imports use that path. Duplicate keys and keys differing only in ASCII case are rejected. External disk overrides can still supply unmarked files.
+For the maintained inventory, match the key to its relative path with `.h` replacing `.xlls`. Update both on rename. The generator rejects duplicate keys and ASCII case collisions. Registration itself uses the declared key independently of the filename.
 
 Run `make test TEST=binding_inventory` to check both host selections and `make test TEST=native_header_inventory` to compare the generated sources with the embedded bytes. Check active omission reasons in `build/bindings.skips`.
 
 ## Testing disk catalogues
 
-For a disk override the [internal loader](../src/catalogue/catalogue.xlls) replaces the final `.h` with `.xlls` beneath the selected directory. For example, `<sys/wait.h>` loads `sys/wait.xlls`. Each slash-separated stem component must contain one or more ASCII letters, digits, underscores or hyphens. The [maintained header inventory](../tools/bindings.py) rejects case-insensitive collisions. Quoted paths resolve relative to the requesting source.
+The [internal loader](../src/catalogue/catalogue.xlls) opens the registered file for a logical key. For example, a file named `process.xlls` may declare `&binding c <sys/wait.h>`. Quoted paths resolve relative to the requesting source.
 
 Imports share the ordinary source graph, parser and resolver. Each provider exposes the public names of its own include closure. The standalone loader probe uses an isolated snapshot to test caching without changing an already frozen module.
 
@@ -589,7 +589,7 @@ Native `inspect` validates imports and qualified names after collecting the enti
 ```
 
 ```sh
-build/xllc inspect example.xlls
+build/xllc inspect example.xlls -I bindings
 ```
 
 Quoted paths resolve relative to the file containing the import and need no environment setting. Each physical file supplies its own registrations. Several imports can contribute to one namespace when overlapping exports agree on the physical function and signature.
@@ -672,7 +672,7 @@ define ptr @allocate(i64 %bytes) {
 }
 ```
 
-Use standalone module-scope directives. Angle brackets select a registered binding or a shipped header by key. Quoted paths select a user catalogue relative to the importing source. Apply the existing include path rules to file requests, including nested includes relative to their own containing file. No C header search, macro expansion or host header parsing. Providers may contain ordinary XLLC source. An `&export @physical as @local` directive replaces a public name in the provider interface and preserves its LLVM spelling. Private and internal names cannot be exported. A nested import never contributes to that public interface.
+Use standalone module-scope directives. Angle brackets select a registered binding by key. Quoted paths select a user catalogue relative to the importing source. Apply the existing include path rules to file requests, including nested includes relative to their own containing file. No C header search, macro expansion or host header parsing. Providers may contain ordinary XLLC source. An `&export @physical as @local` directive replaces a public name in the provider interface and preserves its LLVM spelling. Private and internal names cannot be exported. A nested import never contributes to that public interface.
 
 Every eligible declaration is exposed under its physical name by default. `&export @physical as @local` replaces only that entry. It refers to the declaration's original name regardless of order. Other declarations retain their default names. In the example `foo::@create` refers to `@foo_create`, `foo::@foo_version` remains available, and `foo::@foo_create` is unavailable. Diagnose unknown mapping targets, contradictory mappings and collisions with default names. Do not generate wrappers, LLVM aliases, renamed definitions or symbol mangling. Namespace imports require qualified lookup.
 
@@ -717,7 +717,7 @@ For example, the following fields summarize the allocator registration when a ca
 {"source":0,"namespace":"libc","header":"stdlib.h","symbols":["free","malloc"]}
 ```
 
-[Reports and depfiles](inputs.md#reports-and-make) record every on-disk catalogue and included fragment read, even when unused. Embedded headers have stable `builtin/` paths in reports and no consumer Make prerequisites. [Command reports](driver.md#version-2-command-reports) list explicit object and archive dependencies in `link_inputs` and retain the actual link invocation. Run `make test TEST=native_catalogue_report` to compare source inventories and Make dependencies.
+[Reports and depfiles](inputs.md#reports-and-make) record every on-disk catalogue and included fragment read, even when unused. [Command reports](driver.md#version-2-command-reports) list explicit object and archive dependencies in `link_inputs` and retain the actual link invocation. Run `make test TEST=native_catalogue_report` to compare source inventories and Make dependencies.
 
 ## Packaging comparison
 
@@ -725,7 +725,7 @@ For example, the following fields summarize the allocator registration when a ca
 
 ### What the probes compare
 
-The [disk fixture](../tests/native/provider_disk.xlls) calls `@catalogues.load` for `stdlib.h`. The [embedded fixture](../tests/native/provider_embedded.xlls) borrows the same [leaf](../bindings/stdlib.xlls) as a single indexed source. An explicit directory still selects disk in the bundled executable. Both paths use `@catalogue.collect` and `@catalogue.find`. The [shared probe](../tests/native/provider_probe.xlls) reports fixture version `v1`, host ABI (`darwin64` or `linux64`) and any consumer file path, then prints the chosen source span. The test compares each selection byte for byte against `declare ptr @malloc(i64)` and `declare void @free(ptr)`.
+The [disk fixture](../tests/native/provider_disk.xlls) calls `@catalogues.load` for `stdlib.xlls`. The [embedded fixture](../tests/native/provider_embedded.xlls) borrows the same [leaf](../bindings/stdlib.xlls) as a single indexed source. An explicit directory still selects disk in the bundled executable. Both paths use `@catalogue.collect` and `@catalogue.find`. The [shared probe](../tests/native/provider_probe.xlls) reports fixture version `v1`, host ABI (`darwin64` or `linux64`) and any consumer file path, then prints the chosen source span. The test compares each selection byte for byte against `declare ptr @malloc(i64)` and `declare void @free(ptr)`.
 
 | Property | Disk | Embedded prototype |
 |---|---|---|

@@ -263,7 +263,7 @@ def bootstrap_bindings():
 	check_binding_discovery(command)
 	with tempfile.TemporaryDirectory(dir=build) as directory:
 		work = Path(directory).resolve()
-		# Use an isolated transition base so this test never depends on the libc inventory.
+		# Even an adjacent tree with matching filenames requires registration.
 		script = work / bootstrap
 		script.parent.mkdir()
 		shutil.copyfile(bootstrap, script)
@@ -271,18 +271,24 @@ def bootstrap_bindings():
 		base = work / "bindings"
 		base.mkdir()
 		(base / "old.xlls").write_text("declare void @old()\n")
-		(base / "keep.xlls").write_text("&const VALUE = 8\n")
+		(base / "keep.xlls").write_text("&binding c <keep.h>\n&const VALUE = 8\n")
 		root = work / "main"
 		root.write_text("&import <old.h> { @custom }\n&import <keep.h> { &VALUE }\n"
 			"@value = constant i32 &VALUE\n@address = constant ptr @custom\n")
 		api = work / "new"
 		api.write_text("&binding c <old.h>\ndeclare void @custom()\n")
 		output = work / "result.bc"
-		subprocess.run([*command, "-I", api, root, "-o", output], check=True, timeout=15)
+		for flags, key in (([], "old.h"), (["-I", api], "keep.h")):
+			# No registration or a partial one must fail before invoking LLVM.
+			result = subprocess.run([*command, *flags, root, "-o", output], capture_output=True, timeout=15)
+			if result.returncode != 1 or output.exists() or not all(text in result.stderr.decode()
+					for text in ("unknown_header", key, "-I FILE", "-I DIRECTORY", "&include")):
+				sys.exit(f"bootstrap_bindings: missing registration diagnostic {result}")
+		subprocess.run([*command, "-I", api, "-I", base, root, "-o", output], check=True, timeout=15)
 		ir = subprocess.check_output([llvm / "llvm-dis", output, "-o", "-"], timeout=15)
 		if b"@value = constant i32 8" not in ir or b"@address = constant ptr @custom" not in ir or b"@old(" in ir:
-			# Explicit replacement preserves the old default for unrelated keys only.
-			sys.exit(f"bootstrap_bindings: wrong fallback {ir!r}")
+			# Each key must use the explicitly registered file.
+			sys.exit(f"bootstrap_bindings: wrong provider {ir!r}")
 		helper = work / "unused.xlls"
 		helper.write_text("; helper")
 		for options in ([], ["--depfile", work / "result.d"]):
@@ -325,13 +331,22 @@ def native_web_bindings():
 				sys.exit(f"web bindings expected {failure!r}: {result}")
 			return result.stderr
 
+		# A web key may begin with two hyphens and still select one marker and its exact bytes.
+		option = work / "api"
+		option.write_text("&binding web <--dom>\ndeclare i32 @read_dom()\n")
+		query = [driver, "inspect", "--bindings", "-Iapi", "-Itree", "--dom"]
+		rows = json.loads(run(query, "--json"))["bindings"]
+		if (rows != [{"key": "--dom", "origin": str(option), "ecosystem": "web", "range": [0, 20]}]
+				or run(query, "--source") != option.read_bytes()):
+			sys.exit(f"web binding filter lost option-shaped key: {rows}")
+
 		inspect = [driver, "inspect", "--bindings", "-Itree"]
 		rows = json.loads(run(inspect, "--json"))["bindings"]
 		found = [(row["key"], row["ecosystem"]) for row in rows if row["key"].startswith("web/")]
 		if found != [("web/dom", "web"), ("web/dom.h", "c")]:
 			sys.exit(f"web bindings changed keys or ecosystems: {found}")
 		if (run(inspect, "web/dom", "--source") != provider.read_bytes()
-				or b"\tweb\tcli\tfalse" not in run(inspect, "web/dom")):
+				or b"\tweb\t" not in run(inspect, "web/dom")):
 			sys.exit("web bindings lost raw source or text metadata")
 
 		# The quoted path and the logical key can have identical bytes.
@@ -486,7 +501,6 @@ def native_binding_files():
 	"""Check explicit provider precedence, lazy parsing and input tracking across commands."""
 	driver = (build / "xllc").resolve()
 	env = os.environ.copy()
-	env.pop("XLLC_BINDINGS_DIR", None)
 	with tempfile.TemporaryDirectory(dir=build, prefix="registered ") as directory:
 		work = Path(directory).resolve()
 		root = work / "src/main.xlls"
@@ -502,7 +516,9 @@ def native_binding_files():
 		alias.symlink_to(unused)
 		root.write_text("&import <sys/extra.h> { @extra }\n&import <stdio.h> { @local }\n"
 			"&import <stdlib.h> { @free }\n@refs = constant [3 x ptr] [ptr @extra, ptr @local, ptr @free]\n")
-		flags = ["-I", custom.name, f"-I{extra}", "-Ialias"]
+		alloc = work / "alloc"
+		alloc.write_text("&binding c <stdlib.h>\ndeclare void @free(ptr)\n")
+		flags = ["-I", custom.name, f"-I{extra}", "-Ialias", "-Ialloc"]
 
 		def run(command, *args, status=0):
 			"""Resolve CLI paths from the invocation directory independently of the source."""
@@ -520,7 +536,7 @@ def native_binding_files():
 				sys.exit(f"native_binding_files: expected {code}, got {error}")
 			return error
 
-		for options in (flags, ["-Ialias", "-Inew", "-I", custom]):
+		for options in (flags, ["-Ialias", "-Inew", "-Ialloc", "-I", custom]):
 			# Import order and argument order must not affect selection or activation.
 			ir = run("expand", *options, root).stdout
 			if (b"ptr @physical" not in ir or b"ptr @extra" not in ir or b"ptr @free" not in ir
@@ -529,15 +545,15 @@ def native_binding_files():
 		run("check", root, *flags)
 		doc = report(run("inspect", root, *flags, "--json"), 0)
 		paths = [doc["sources"][row["provider_source"]] for row in doc["imports"]]
-		if paths != [str(extra), str(custom), "builtin/stdlib.xlls"]:
-			# A complete replacement affects only its own key.
+		if paths != [str(extra), str(custom), str(alloc)]:
+			# Each import selects its registered physical source.
 			sys.exit(f"native_binding_files: wrong providers {paths}")
 		run("build", root, *flags, "-Iunused", "-Ialias", "-o", "main.bc", "--depfile", "main.d", "--report", "report.json")
 		record = json.loads((work / "report.json").read_bytes())
-		files = [item["path"] for item in record["inputs"] if item.get("catalogue") and item.get("provider") != "embedded"]
+		files = [item["path"] for item in record["inputs"] if item.get("catalogue")]
 		counts = record["stats"]["sources"]
-		if (files != list(map(str, (extra, custom))) or not record["sources_complete"]
-				or [counts["binding_" + name] for name in ("candidates", "registrations", "loads")] != [3, 3, 2]):
+		if (files != list(map(str, (extra, custom, alloc))) or not record["sources_complete"]
+				or [counts["binding_" + name] for name in ("candidates", "registrations", "loads")] != [4, 4, 3]):
 			# Only selected providers have hashes or source IDs, in first use order.
 			sys.exit(f"native_binding_files: wrong registration inputs {files}")
 		(work / "Makefile").write_text("include main.d\nmain.bc:\n\t@echo rebuild\n")
@@ -550,37 +566,20 @@ def native_binding_files():
 			if probe.returncode != 1:
 				sys.exit(f"native_binding_files: untracked path {path}")
 		rule = (work / "main.d").read_text().splitlines()[0]
-		if shlex.split(rule.replace("$$", "$")) != ["main.bc:", str(root), str(custom), str(extra), str(unused), "alias"]:
+		if shlex.split(rule.replace("$$", "$")) != ["main.bc:", str(root), str(custom), str(extra), str(unused), "alias", str(alloc)]:
 			# Preserve CLI order independently of import order, including a single late alias.
 			sys.exit(f"native_binding_files: wrong discovery order {rule!r}")
 
-		# A disk override must not reintroduce a missing selection either.
 		disk = work / "disk"
 		disk.mkdir()
-		(disk / "stdio.xlls").write_text("declare i32 @puts(ptr)\n")
-		for provider in (None, disk):
-			# The first pass has no override and exercises the embedded header.
-			if provider:
-				env["XLLC_BINDINGS_DIR"] = str(provider)
-			for source in ("&import <stdio.h> { @puts }", "&import <stdio.h> as io\n@p = constant ptr io::@puts"):
-				# Both braces and namespace use must explain which replacement won.
-				root.write_text(source + "\n")
-				run("check", root)
-				error = reject("missing_import_export", *flags)
-				if not all(text in error["message"] for text in ("stdio.h", "@puts", str(custom))) or "replaces" not in error["help"]:
-					sys.exit(f"native_binding_files: incomplete replacement diagnostic {error}")
-		for invalid in ("", "relative"):
-			# Validate the override even when no base header would be opened.
-			env["XLLC_BINDINGS_DIR"] = invalid
-			root.write_text("&import <stdio.h> {}\n")
-			reject("missing_bindings_directory", *flags)
-			# Quoted-only requests still bypass provider configuration.
-			root.write_text('&import "../new" { @extra }\n')
-			run("check", root, *flags)
-		env["XLLC_BINDINGS_DIR"] = str(work / "absent-base")
-		root.write_text("&import <stdio.h> {}\n")
-		run("check", root, *flags)
-		env.pop("XLLC_BINDINGS_DIR")
+		(disk / "stdio.xlls").write_text("&binding c <stdio.h>\ndeclare i32 @puts(ptr)\n")
+		for source in ("&import <stdio.h> { @puts }", "&import <stdio.h> as io\n@p = constant ptr io::@puts"):
+			# Both braces and namespace use must name the actual selected provider.
+			root.write_text(source + "\n")
+			run("check", root, "-I", disk)
+			error = reject("missing_import_export", *flags)
+			if not all(text in error["message"] for text in ("stdio.h", "@puts", str(custom))):
+				sys.exit(f"native_binding_files: incomplete selection diagnostic {error}")
 		for other in ("stdlib.h", "sys/extra.h"):
 			# A namespace miss must identify every registered contributor in either order.
 			messages = []
@@ -599,7 +598,7 @@ def native_binding_files():
 				sys.exit(f"native_binding_files: order-dependent messages {messages}")
 		root.write_text("&import <unused.h> {}\n")
 		error = reject("unclosed_delimiter", *flags)
-		if error["location"]["path"] != str(unused) or "replacement for <unused.h>" not in error["message"]:
+		if error["location"]["path"] != str(unused) or "binding <unused.h>" not in error["message"]:
 			# An unused malformed body fails only once the key is requested.
 			sys.exit("native_binding_files: expected deferred provider diagnostic")
 		root.write_text('&import "../new" { @extra }\n&import <sys/extra.h> { @extra }\n')
@@ -713,7 +712,6 @@ def native_binding_includes():
 	"""Exercise registration through the active ordinary include graph before lookup."""
 	driver = (build / "xllc").resolve()
 	env = os.environ.copy()
-	env.pop("XLLC_BINDINGS_DIR", None)
 	with tempfile.TemporaryDirectory(dir=build, prefix="marked-") as directory:
 		work = Path(directory).resolve()
 		root = work / "main.xlls"
@@ -807,73 +805,48 @@ def native_binding_includes():
 		(work / "late").write_text('&include "api"\n')
 		root.write_text('&import "late" {}\n' + request)
 		reject("unknown_header")
-		# A marked replacement still hides unselected exports of the base header.
+		# A marked provider must diagnose an absent export.
 		api.write_text("&binding c <stdio.h>\ndeclare void @custom()\n")
 		root.write_text('&include "api"\n&import <stdio.h> { @puts }\n')
 		error = reject("missing_import_export")
-		if str(api) not in error["message"] or "replaces" not in error["help"]:
-			sys.exit(f"native_binding_includes: lost whole-header replacement {error}")
+		if str(api) not in error["message"]:
+			sys.exit(f"native_binding_includes: lost selected provider {error}")
 
 
 def native_inspect_bindings():
 	"""Check both inventories and byte-exact retrieval independently of LLVM and parsing."""
 	driver = (build / "xllc").resolve()
 	env = dict(os.environ, PATH="", LLVM_BIN="")
-	env.pop("XLLC_BINDINGS_DIR", None)
 
 	def run(*args, settings=env):
 		"""Invoke the input-free form without any external tools available."""
 		return subprocess.run([driver, "inspect", "--bindings", *args], env=settings, capture_output=True, timeout=15)
 
-	def inventory(settings, provider, files, registered=None):
-		"""Require identical ordered metadata for text, JSON and single-key selection."""
-		registered = registered or {}
-		flags = []
-		for index, path in enumerate(registered.values()):
-			# Mix both option spellings in the same inventory.
-			flags.extend([f"-I{path}"] if index % 2 else ["-I", path])
-		rows = []
-		text = provider + "\n"
-		for key, path in sorted({**files, **registered}.items()):
-			# Embedded offsets refer to compacted bytes. Disk aliases retain canonical origins.
-			origin = "builtin/" + key[:-2] + ".xlls" if provider == "embedded" and key not in registered else str(path.resolve())
+	def inventory(registered):
+		"""Compare whole and filtered listings with the actual marker bytes."""
+		flags = [arg for path in registered.values() for arg in ("-I", path)]
+		rows, lines = [], []
+		for key, path in sorted(registered.items()):
+			# The half-open range excludes comments, indentation and line endings.
 			data = path.read_bytes()
-			registration = "cli" if key in registered else "base"
-			shadow = key in files and key in registered
-			row = {"key": key, "bytes": len(data), "origin": origin, "ecosystem": "c",
-				"registration": registration, "shadows_base": shadow}
+			marker = f"&binding c <{key}>".encode()
+			start = data.index(marker)
+			end = start + len(marker)
+			row = {"key": key, "origin": str(path.resolve()), "ecosystem": "c", "range": [start, end]}
 			rows.append(row)
-			line = f"{key}\t{len(data)}\t{origin}\tc\t{registration}\t{str(shadow).lower()}\n"
-			text += line
-			single = report(run(key, *flags, "--json", settings=settings), 0)
-			if single["bindings"] != [row] or single["provider"] != provider:
-				# Selection must never include a sibling.
-				sys.exit(f"native_inspect_bindings: wrong selection {single}")
-			for args, expected in (((key,), (provider + "\n" + line).encode()), ((key, "--source"), data)):
-				# Raw mode must not add separators or even one trailing newline.
-				result = run(*flags, *args, settings=settings)
-				if result.returncode or result.stderr or result.stdout != expected:
-					sys.exit(f"native_inspect_bindings: unexpected {args} output {result}")
-		for _ in range(2):
-			# Filesystem enumeration order must not affect either rendering.
-			doc = report(run(*flags, "--json", settings=settings), 0)
-			listing = run(*flags, settings=settings)
-			if (doc["bindings"] != rows or doc["provider"] != provider or listing.returncode or
-					listing.stderr or listing.stdout != text.encode()):
-				# Include the actual rows to diagnose ordering and path differences.
-				sys.exit(f"native_inspect_bindings: wrong inventory {doc}, {listing}")
+			line = f"{key}\t{path.resolve()}\tc\t{start}\t{end}\n".encode()
+			lines.append(line)
+			if (report(run(*flags, key, "--json"), 0)["bindings"] != [row]
+					or run(*flags, key).stdout != line or run(*flags, key, "--source").stdout != data):
+				sys.exit(f"native_inspect_bindings: incorrect selection {key}")
+		doc = report(run(*flags, "--json"), 0)
+		listing = run(*flags)
+		if (doc != {"success": True, "diagnostics": [], "bindings": rows}
+				or listing.returncode or listing.stderr or listing.stdout != b"".join(lines)):
+			# No flags produce an empty array and zero text bytes.
+			sys.exit(f"native_inspect_bindings: wrong inventory {doc} {listing}")
 
-	headers = runpy.run_path("tools/bindings.py")["inventory"]()
-	embedded = {key: build / path for key, path in headers.items()}
-	inventory(env, "embedded", embedded)
-	# Use an actual import site to locate a declaration in the compacted source.
-	probe = Path("tests/native/c_bindings.xlls")
-	doc = report(subprocess.run([driver, "inspect", probe, "--json"], env=env, capture_output=True, timeout=15), 0)
-	row = next(item for item in doc["declarations"] if item["name"] == "@memchr")
-	raw = run("string.h", "--source").stdout
-	if doc["sources"][row["source"]] != "builtin/string.xlls" or selected(raw, row, "name_range") != "@memchr":
-		# Offsets in maintained headers include comments absent from the embedded source.
-		sys.exit("native_inspect_bindings: wrong embedded declaration range")
+	inventory({})
 	for args in (("--source",), ("stdio.h", "time.h"), ("--source", "--json"), ("stdio.h", "--json", "--source")):
 		# Invalid combinations cannot publish raw source bytes.
 		result = run(*args)
@@ -886,24 +859,6 @@ def native_inspect_bindings():
 			sys.exit(f"native_inspect_bindings: accepted {args}")
 	with tempfile.TemporaryDirectory(dir=build, prefix="headers ") as folder:
 		work = Path(folder).resolve()
-		root = work / "override"
-		root.mkdir()
-		disk = dict(env, XLLC_BINDINGS_DIR=str(root))
-		inventory(disk, "disk", {})
-		(root / "sys").mkdir()
-		(root / "sys/back").symlink_to(root, target_is_directory=True)
-		# A directory link with a header suffix must not hide valid sibling files.
-		(root / "dir.xlls").symlink_to(".", target_is_directory=True)
-		# A FIFO contributes no base key and must never be opened for shadow metadata.
-		os.mkfifo(root / "pipe.xlls")
-		(root / "bad.name.xlls").touch()
-		(root / "ignored.txt").touch()
-		(root / "z.xlls").write_bytes(b"bad\x00bytes")
-		(root / "sys/custom.xlls").write_bytes(b"; test\r\n&export @missing as @api\n")
-		(root / "--empty.xlls").touch()
-		(root / "alias.xlls").symlink_to(root / "z.xlls")
-		files = {name + ".h": root / (name + ".xlls") for name in ("z", "sys/custom", "--empty", "alias")}
-		inventory(disk, "disk", files)
 		# The inventory reads markers only, even when the remaining bytes are malformed.
 		unused = work / "unused"
 		unused.write_bytes(b"&binding c <sys/custom.h>\r\nbad\x00bytes")
@@ -916,8 +871,7 @@ def native_inspect_bindings():
 		pipe = work / "pipe"
 		pipe.write_text("&binding c <pipe.h>\n")
 		registered = {"sys/custom.h": unused, "stdio.h": alias, "app/new.h": extra, "pipe.h": pipe}
-		inventory(env, "embedded", embedded, registered)
-		inventory(disk, "disk", files, registered)
+		inventory(registered)
 		conflict = work / "conflict"
 		conflict.write_text("&binding c <stdio.h>\n")
 		duplicate = run("-I", alias, "-I", api, "-I", conflict, "--json", "--stats")
@@ -955,101 +909,95 @@ def native_inspect_bindings():
 				if (doc["sources"][row["source"]] != str(path.resolve()) or selected(raw, row, "name_range") != name
 						or not any(item["provider_source"] == row["source"] for item in doc["imports"])):
 					sys.exit(f"native_inspect_bindings: wrong registered range {row}")
-		# A selected source must not open even an unreadable sibling.
-		(root / "broken.xlls").symlink_to(root / "absent")
-		result = run("z.h", "--source", settings=disk)
-		if result.returncode or result.stderr or result.stdout != (root / "z.xlls").read_bytes():
-			# Fetching a valid key is independent of directory traversal.
-			sys.exit("native_inspect_bindings: selected source depends on other headers")
+		# Diagnostics must select authored bytes including CRLF and comments.
+		unused.write_bytes(b"; test\r\n&binding c <sys/custom.h>\r\n&export @missing as @api\n")
 		main.write_text("&import <sys/custom.h> as api\n")
-		doc = report(subprocess.run([driver, "inspect", main, "--json"], env=disk, capture_output=True, timeout=15), 1)
+		doc = report(subprocess.run([driver, "inspect", main, "-I", unused, "--json"], env=env, capture_output=True, timeout=15), 1)
 		error = doc["diagnostics"][0]
-		raw = run("sys/custom.h", "--source", settings=disk).stdout
+		raw = run("sys/custom.h", "-I", unused, "--source").stdout
 		if error["code"] != "unknown_export" or selected(raw, error["location"]) != "@missing":
-			# The diagnostic points into the authored bytes, including CRLF and comments.
 			sys.exit(f"native_inspect_bindings: wrong source range {error}")
-		for settings, key, code in ((env, "missing.h", "unknown_header"), (disk, "../sys.h", "unknown_header"),
-				(disk, "stdio.h", "unreadable_source"), (dict(env, XLLC_BINDINGS_DIR=""), "stdio.h", "missing_bindings_directory"),
-				(dict(env, XLLC_BINDINGS_DIR="relative"), "stdio.h", "missing_bindings_directory")):
-			# All failures are unlocated. No header was imported by a source file.
-			error = report(run(key, "-I", unused, "--json", settings=settings), 1)["diagnostics"][0]
-			failure = run(key, f"-I{unused}", "--source", settings=settings)
-			if (error["code"] != code or "location" in error or failure.returncode != 1 or
-					failure.stdout or code.encode() not in failure.stderr):
-				# Never fall through to a builtin or emit a partial payload.
+		for key in ("missing.h", "../sys.h", "stdio.h"):
+			# Standalone misses have no source location and must not emit a partial payload.
+			error = report(run(key, "-I", unused, "--json"), 1)["diagnostics"][0]
+			failure = run(key, f"-I{unused}", "--source")
+			if (error["code"] != "unknown_header" or "location" in error or failure.returncode != 1 or
+					failure.stdout or b"unknown_header" not in failure.stderr):
 				sys.exit(f"native_inspect_bindings: wrong diagnostic {error} {failure}")
 
 
-def native_embedded_bindings():
-	"""Check lazy loading, compacted origins and source-only dependencies."""
+def native_explicit_bindings():
+	"""Check that only registered files can satisfy angle imports."""
 	driver = (build / "xllc").resolve()
-	env = os.environ.copy()
-	env.pop("XLLC_BINDINGS_DIR", None)
-	override = Path("bindings").resolve()
-	version = subprocess.check_output([driver, "--version"], env=env, text=True).split()[1]
-	with tempfile.TemporaryDirectory(dir=build) as folder:
+	with tempfile.TemporaryDirectory(dir=build, prefix="explicit ") as folder:
 		work = Path(folder).resolve()
 		main = work / "main.xlls"
+		headers = work / "bindings"
+		headers.mkdir()
+		alloc = headers / "stdlib.xlls"
+		alloc.write_text("&binding c <stdlib.h>\ndeclare ptr @malloc(i64)\ndeclare void @free(ptr)\n")
+		wait = headers / "wait.xlls"
+		wait.write_text("&binding c <sys/wait.h>\ndeclare void @idle()\n")
+		# Even an absolute legacy override and a matching cwd tree are inert.
+		env = dict(os.environ, XLLC_BINDINGS_DIR=str(headers))
 		quoted = work / "builtin/stdlib.xlls"
 		quoted.parent.mkdir()
 		quoted.write_text("declare void @local()\n")
 		main.write_text('&import <stdlib.h> { @malloc }\n&import <sys/wait.h> as unused\n'
 			'&import <stdlib.h> as mem\n&import "builtin/stdlib.xlls" { @local }\n'
 			'@release = global ptr mem::@free\n')
-		doc = report(subprocess.run([driver, "inspect", main, "--json"], env=env, capture_output=True, timeout=15), 0)
-		virtual = ["builtin/stdlib.xlls", "builtin/sys/wait.xlls"]
-		if (doc["sources"] != [str(main), *virtual, str(quoted)] or
+		partial = work / "partial"
+		partial.mkdir()
+		shutil.copyfile(alloc, partial / "renamed.xlls")
+		for flags, key in (([], "stdlib.h"), (["-I", partial], "sys/wait.h")):
+			# Reject fallback before invoking the assembler, including for unused namespaces.
+			fail = subprocess.run([driver, "inspect", main, *flags, "--json"], cwd=work, env=env, capture_output=True, timeout=15)
+			error = report(fail, 1)["diagnostics"][0]
+			if (error["code"] != "unknown_header" or key not in error["message"]
+					or key not in selected(main.read_bytes(), error["location"])
+					or not all(hint in error["help"] for hint in ("-I FILE", "-I DIRECTORY", "&include"))):
+				sys.exit(f"native_explicit_bindings: incorrect missing header {error}")
+		flags = ["-I", alloc, "-I", wait]
+		doc = report(subprocess.run([driver, "inspect", main, *flags, "--json"], env=env, capture_output=True, timeout=15), 0)
+		paths = [str(alloc), str(wait)]
+		if (doc["sources"] != [str(main), *paths, str(quoted)] or
 				[row["provider_source"] for row in doc["imports"]] != [1, 2, 1, 3]):
 			# One cache entry can serve multiple directives without hiding a disk namesake.
-			sys.exit(f"native_embedded_bindings: unexpected source graph {doc}")
+			sys.exit(f"native_explicit_bindings: unexpected source graph {doc}")
 		functions = [row for row in doc["declarations"] if row["kind"] == "function"]
 		if sorted(row["name"] for row in functions) != ["@free", "@local", "@malloc"]:
 			# Explicit imports activate unused declarations, idle namespaces do not.
-			sys.exit(f"native_embedded_bindings: wrong activation {functions}")
+			sys.exit(f"native_explicit_bindings: wrong activation {functions}")
 		for row in functions:
-			# The original physical name must be selectable from the compacted source.
-			data = quoted if row["source"] == 3 else build / "bindings/stdlib.xlls"
+			# The original physical name must be selectable from the registered source.
+			data = quoted if row["source"] == 3 else alloc
 			if selected(data.read_bytes(), row, "name_range") != row["name"]:
-				# Virtual ranges must index the selected file without a header prefix.
-				sys.exit(f"native_embedded_bindings: misplaced declaration {row}")
+				# Physical ranges must index the selected file without a header prefix.
+				sys.exit(f"native_explicit_bindings: misplaced declaration {row}")
 
-		for disk in (False, True):
-			# Rebuild the same consumer with each provider and compare input inventories.
-			settings = dict(env, XLLC_BINDINGS_DIR=str(override)) if disk else env
-			subprocess.run([driver, "build", main, "-o", "main.bc", "--depfile", "main.d", "--report", "main.json"],
-				cwd=work, env=settings, check=True, timeout=30)
-			items = json.loads((work / "main.json").read_bytes())["inputs"]
-			paths = [override / "stdlib.xlls", override / "sys/wait.xlls"] if disk else []
-			expected = [str(path).replace(" ", "\\ ") for path in [main, *paths, quoted]]
-			rule = "main.bc: " + " ".join(expected) + "\n" + "".join(path + ":\n" for path in expected[1:])
-			if (work / "main.d").read_text() != rule:
-				# Check both prerequisites and fallback targets, including the later quoted file.
-				sys.exit(f"native_embedded_bindings: wrong depfile {(work / 'main.d').read_text()}")
-			names = [str(main), *(list(map(str, paths)) if disk else virtual), str(quoted)]
-			if [item["path"] for item in items] != names:
-				# Quoted sources retain their absolute spelling under both providers.
-				sys.exit(f"native_embedded_bindings: wrong provider {items}")
-			for item in items:
-				# Disk catalogue and ordinary source inputs retain their original semantics.
-				if item["path"] not in virtual:
-					if "provider" in item or "compiler_version" in item:
-						# Compiler version metadata describes only borrowed inputs.
-						sys.exit(f"native_embedded_bindings: builtin provenance on disk {item}")
-					continue
-				raw = (build / "bindings" / item["path"].split("/", 1)[1]).read_bytes()
-				if (item["provider"] != "embedded" or item["compiler_version"] != version or
-						not item["catalogue"] or item["hash"] != fingerprint(raw) or item["bytes"] != len(raw)):
-					# Hash the exact compacted bytes used by this compiler.
-					sys.exit(f"native_embedded_bindings: wrong provenance {item}")
+		subprocess.run([driver, "build", main, *flags, "-o", "main.bc", "--depfile", "main.d", "--report", "main.json"],
+			cwd=work, env=env, check=True, timeout=30)
+		items = json.loads((work / "main.json").read_bytes())["inputs"]
+		expected = [str(main), *paths, str(quoted)]
+		if ([row["path"] for row in items] != expected or
+				shlex.split((work / "main.d").read_text().splitlines()[0])[1:] != expected):
+			# Each physical provider belongs to both inventories exactly once.
+			sys.exit(f"native_explicit_bindings: unexpected inputs {items}")
+		for item in items[1:3]:
+			# No versioned builtin or embedded payload may substitute for a physical file.
+			raw = Path(item["path"]).read_bytes()
+			if (not item["catalogue"] or item["hash"] != fingerprint(raw) or item["bytes"] != len(raw)
+					or any(key in item for key in ("provider", "compiler_version", "embedded"))):
+				sys.exit(f"native_explicit_bindings: wrong provenance {item}")
 
 		for request, code in (("<unknown.h> as unused", "unknown_header"),
 				("<stdlib.h> as libc\n@p = global ptr libc::@missing", "missing_import_export")):
 			# A missing provider and a missing export require distinct diagnostics.
 			main.write_text("&import " + request + "\n")
-			error = report(subprocess.run([driver, "inspect", main, "--json"], env=env, capture_output=True, timeout=15), 1)
+			error = report(subprocess.run([driver, "inspect", main, *flags, "--json"], env=env, capture_output=True, timeout=15), 1)
 			if error["diagnostics"][0]["code"] != code:
 				# Reject a generic parse error at the import site.
-				sys.exit(f"native_embedded_bindings: expected {code}, got {error}")
+				sys.exit(f"native_explicit_bindings: expected {code}, got {error}")
 
 
 def check_installed_registrations(driver, cwd, env):
@@ -1095,14 +1043,13 @@ def check_installed_registrations(driver, cwd, env):
 		error = report(subprocess.run(inspect, cwd=cwd, env=env, capture_output=True, timeout=15), 1)["diagnostics"][0]
 		if error["code"] != "missing_import_export" or not all(
 				part in error["message"] for part in ("stdio.h", "@puts", str(replacement))):
-			# The installed stdio catalogue must never fill a hole in the replacement.
+			# Only the registered file can supply stdio declarations.
 			sys.exit(f"native_installed_bindings: wrong {mode} replacement error {error}")
 
 
 def native_installed_bindings():
 	"""Relocate a staged compiler and link a consumer outside the source tree."""
 	env = dict(os.environ)
-	env.pop("XLLC_BINDINGS_DIR", None)
 	if sys.platform == "darwin":
 		# Use the host SDK even when Make supplied it only in LDFLAGS.
 		env["SDKROOT"] = env.get("SDKROOT") or subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip()
@@ -1127,50 +1074,18 @@ def native_installed_bindings():
 		cwd.mkdir()
 		check_installed_registrations(driver, cwd, env)
 
-		# Keep transitional override diagnostics independent of the maintained catalogue.
+		# An old installation or cwd catalogue must not silently supply a header.
 		source = work / "consumer.xlls"
-		source.write_text("&import <installed_probe.h> { @installed_probe }\n")
-		headers = work / "override"
-		headers.mkdir()
-		leaf = headers / "installed_probe.xlls"
-		leaf.write_text("&binding c <installed_probe.h>\ndeclare void @installed_probe()\n")
-
-		def inspect_binding(status, **settings):
-			"""Resolve the same consumer with an isolated environment."""
-			return report(subprocess.run([driver, "inspect", source, "--json"], cwd=cwd,
-				env={**env, **settings}, capture_output=True, timeout=15), status)
-
-		if inspect_binding(0, XLLC_BINDINGS_DIR=str(headers))["sources"] != [str(source), str(leaf)]:
-			# The requested header must come from the absolute override.
-			sys.exit("installed compiler ignored the bindings override")
-		# A stale sibling tree must never implicitly supply an application declaration.
+		source.write_text("&import <stdio.h> { @puts }\n")
 		legacy = driver.parent.parent / "share/xllc/bindings"
 		legacy.mkdir(parents=True)
-		shutil.copyfile(leaf, legacy / leaf.name)
-		if inspect_binding(1)["diagnostics"][0]["code"] != "unknown_header":
-			# Only the explicit override exports this name during the transition.
-			sys.exit("installed compiler discovered legacy sibling bindings")
-		for value in ("", "relative"):
-			# Invalid explicit settings never fall through to a working installation.
-			error = inspect_binding(1, XLLC_BINDINGS_DIR=value)["diagnostics"][0]
-			if error["code"] != "missing_bindings_directory":
-				# Diagnose the directory before resolving a header.
-				sys.exit(f"invalid bindings override accepted: {error}")
-		# A valid installation must not rescue a missing override file.
-		empty = work / "empty"
-		empty.mkdir()
-		error = inspect_binding(1, XLLC_BINDINGS_DIR=str(empty))["diagnostics"][0]
-		if error["code"] != "unreadable_source" or error["data"]["path"] != str(empty / "installed_probe.xlls"):
-			# Report the exact absolute directory selected by the caller.
-			sys.exit(f"unexpected override fallback: {error}")
-		# A cwd copy cannot rescue a missing file in an explicit disk provider.
-		shutil.copytree(headers, cwd / "bindings")
-		leaf.rename(cwd / "installed_probe.xlls")
-		error = inspect_binding(1, XLLC_BINDINGS_DIR=str(headers))["diagnostics"][0]
-		if (error["code"] != "unreadable_source" or error["data"]["path"] != str(leaf)
-				or error["location"]["line"] != 1):
-			# Missing override files must identify the actual path and requesting directive.
-			sys.exit(f"unexpected missing binding diagnostic: {error}")
+		(legacy / "stdio.xlls").write_text("&binding c <stdio.h>\ndeclare i32 @puts(ptr)\n")
+		shutil.copytree(legacy, cwd / "bindings")
+		error = report(subprocess.run([driver, "inspect", source, "--json"], cwd=cwd,
+			env=env, capture_output=True, timeout=15), 1)["diagnostics"][0]
+		if error["code"] != "unknown_header":
+			# An installed binary must use the same explicit lookup rules as a checkout build.
+			sys.exit(f"unexpected installed header lookup: {error}")
 
 
 def binding_sdk_flags():

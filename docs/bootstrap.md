@@ -30,7 +30,7 @@ Python accepts quoted file imports with explicit selections or empty braces. For
 
 When composing distinct files, Python emits one definition for matching public `%FILE = type opaque` declarations. It tracks the declaring file across include boundaries so a duplicate in the same file still fails. Concrete layouts remain subject to LLVM validation. The bootstrap does not check handle assignments or enforce native module visibility.
 
-Logical imports also require explicit braces. A registered web key such as `&import <web/dom> { @dom_text }` uses the exact [declared spelling](bindings.md#logical-binding-keys). For example, `&import <sys/wait.h> { @waitpid }` selects the file registered for `sys/wait.h`. Only unregistered C header spellings with a final `.h` fall back to the checkout containing `bootstrap/xllc.py`, here `bindings/sys/wait.xlls`.
+Logical imports also require explicit braces. A registered web key such as `&import <web/dom> { @dom_text }` uses the exact [declared spelling](bindings.md#logical-binding-keys). For example, `&import <sys/wait.h> { @waitpid }` selects the file registered for `sys/wait.h`. Both stages reject unregistered keys with `unknown_header`.
 
 Repeat `-I PATH` or `-IPATH` on Python `build`. Relative arguments start in the invocation directory. A file can have any name and must begin with `&binding c <key.h>` or `&binding web <web/dom>` after comments and whitespace. A directory contributes marked regular `*.xlls` files recursively. Discovery follows an explicit directory link and file aliases, skips hidden entries and nested directory links, and ignores unmarked helpers. A malformed leading marker fails even if unused. The body is validated on import.
 
@@ -52,7 +52,7 @@ Leave optional results, conditional bindings, nested value propagation, erased g
 
 ## Bootstrap, intermediate and final
 
-Every clean build starts from checked-in source, Python and the LLVM and host toolchain. Never require a previous XLLC binary, including after self-hosting. The default build links three executables from the same native source. Python produces the bitcode for A (`build/stage-1/xllc`). A builds B (`build/stage-2/xllc`), then B builds the distributable `build/xllc`. All three translations use the same explicit `-I "$BINDINGS_DIR"` path. Each executable retains the generated fallback inventory. Run `make verify` after the build to compare the bitcode emitted by A and B. Use `make test TEST=native_development` to exercise this sequence in two independent source trees and [native reproduction](tooling.md#native-expansion-reproduction) to compare the independent assembly with stage-2 bitcode.
+Every clean build starts from checked-in source, Python and the LLVM and host toolchain. Never require a previous XLLC binary, including after self-hosting. The default build links three executables from the same native source. Python produces the bitcode for A (`build/stage-1/xllc`). A builds B (`build/stage-2/xllc`), then B builds the distributable `build/xllc`. All three translations use the same explicit `-I "$BINDINGS_DIR"` path. Run `make verify` after the build to compare the bitcode emitted by A and B. Use `make test TEST=native_development` to exercise this sequence in two independent source trees and [native reproduction](tooling.md#native-expansion-reproduction) to compare the independent assembly with stage-2 bitcode.
 
 The bootstrap must preserve the code that generates full native semantics in A and B. Keep compiler sources within the supported subset. Read-only qualifiers and ownership transfers remain separate, deferred decisions.
 
@@ -117,6 +117,6 @@ For example, Python may lower two incompatible pointer annotations to `ptr` on i
 
 1. Build the small valid fixtures and execute the relevant programs without optimization. Check driver failures without requiring a Python negative-language suite.
 2. Use Python to produce the first native executable A. Run A to produce B. Both commands take `-I "$BINDINGS_DIR"`, which defaults to the maintained `bindings` tree in Make.
-3. Build the shipping executable with B using the same explicit bindings. Each executable still includes the generated fallback inventory. Compare stage-2 and final bitcode with `make verify`. Compare expanded text across native generations with the same binding provider. Python can differ in instruction sequence and naming.
+3. Build the shipping executable with B using the same explicit bindings. Each executable still includes the generated inventory as a build input only. Compare stage-2 and final bitcode with `make verify`. Compare expanded text across native generations with the same binding provider. Python can differ in instruction sequence and naming.
 
 See [the build sequence](README.md#bootstrap-contract) and [original milestones](implementation.md#stage-1--python-bootstrap).

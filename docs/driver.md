@@ -141,16 +141,16 @@ Include [inputs and completeness](inputs.md#reports-and-make), existing structur
 Use one `--report PATH` on any native source command, before or after the root, alongside `--json` where supported or `--stats` on any command. The argument after `--report` or `-o` is a literal filename. Keep the report private because paths, diagnostics and tool arguments can expose local information.
 
 ```sh
-build/xllc inspect src/xllc.xlls --json --report build/inspection.json >build/interfaces.json
-build/xllc expand src/xllc.xlls --report build/expansion.json -o build/compiler.ll
-build/xllc check --report build/check.json src/xllc.xlls --stats
-build/xllc build src/xllc.xlls -o build/compiler.bc --report build/translation.json
+build/xllc inspect src/xllc.xlls -I bindings --json --report build/inspection.json >build/interfaces.json
+build/xllc expand src/xllc.xlls -I bindings --report build/expansion.json -o build/compiler.ll
+build/xllc check --report build/check.json src/xllc.xlls -I bindings --stats
+build/xllc build src/xllc.xlls -I bindings -o build/compiler.bc --report build/translation.json
 ```
 
 The report is one UTF-8 JSON object. The command keeps its normal stdout, stderr and status when the report succeeds. Usage errors exit with status 2 before writing a report. A report failure adds `report_write_failed` on stderr and exits with status 1. Publication uses a private temporary file beside the requested destination and a final rename. Choose a separate writable file for the report. The compiler checks loaded sources, missing dependencies, command output and redirected standard streams. It follows dangling link chains and compares missing names inside a temporary private sibling directory so the filesystem determines case and Unicode equivalence. Linux stream checks use /proc/self/fd. Report failure leaves the command's publication outcome intact.
 
 - `version` is 2. `command`, `source` and optional `output` preserve argument spellings. Build records the selected `emit`, `optimization` (for example `O0`) and explicit or derived `output`. Expand sets `emit` to `ll`. `success` and `diagnostics` use the [command JSON contract](tooling.md). Failures include `failed_stage`.
-- `sources_complete`, `hash_algorithm` and [ordered inputs](inputs.md#reports-and-make) describe the loaded prefix. Each optional `site` or `include_site` contains a source index and a half-open byte `range`. The root omits both. An input with `catalogue: true` participated in a catalogue walk, possibly also as ordinary source. Builtin headers additionally record `provider: "embedded"` and `compiler_version` alongside their compacted source hash. A missing catalogue or fragment leaves `sources_complete` false. A missing implementation archive leaves it true.
+- `sources_complete`, `hash_algorithm` and [ordered inputs](inputs.md#reports-and-make) describe the loaded prefix. Each optional `site` or `include_site` contains a source index and a half-open byte `range`. The root omits both. An input with `catalogue: true` participated in a catalogue walk, possibly also as ordinary source. Registered headers use ordinary physical source paths and hashes. A missing catalogue or fragment leaves `sources_complete` false. A missing implementation archive leaves it true.
 - Version 2 removes the optional version 1 `link_requirements` field from every command report, including saved `build.json`. Consumers should branch on `version` and take library choices from the build configuration. For an attempted link, read the link invocation’s `argv` for the actual order and repetitions. The optional `link_inputs` array still lists distinct canonical paths of resolved explicit files in first-use order. It excludes library searches.
 - `stats` contains `sources`, `declarations`, `memory`, the diagnostic count, `timing_ns` and, when available, `expansion`. The command timer stops before serialization. Both `--report` and `--save-temps` enable payload fingerprints and individual function records.
 - When expansion ran, `functions` lists committed definitions in order, even after recovery. Each row has a name, name location, byte counts for header, allocations, prologue, body and deferred literals, and counts of temporaries and labels. Deferred bytes belong to the module literal total.

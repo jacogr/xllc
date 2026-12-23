@@ -62,7 +62,7 @@ def project_headers():
 	result = subprocess.run([build / "xllc", "inspect", "--bindings", *binding_args(), "--json"],
 		capture_output=True, timeout=15)
 	return {row["key"]: Path(row["origin"]) for row in report(result, 0)["bindings"]
-		if row.get("registration") == "cli" and row["ecosystem"] == "c"}
+		if row["ecosystem"] == "c"}
 
 
 def inspect_json(path, status=0, *, ops=None):

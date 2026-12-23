@@ -5,9 +5,9 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Embedded bindings and compiler adoption
 
-This is the delivery plan for [the bindings track](https://github.com/jacogr/xllc/issues/435). The [installed catalogue reference](bindings.md) describes the embedded provider and disk override. The goal is to move just the executable, import a header and build. LLVM and the target libraries remain external prerequisites.
+This historical plan records [the bindings track](https://github.com/jacogr/xllc/issues/435). See the [catalogue reference](bindings.md) for current usage.
 
-The [X1–X14 extraction plan](extraction.md) supersedes the embedded distribution goal for future work. Keep the existing catalogue in place through X12.
+The [X1–X14 extraction plan](extraction.md) supersedes the embedded distribution goal. Since X10, both compilers require explicit registration for angle imports.
 
 ## Delivery
 

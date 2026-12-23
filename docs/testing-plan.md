@@ -62,10 +62,10 @@ The real Make target is `build/xllc`. Keep the actual commands visible in one re
 | Stage 1 executable | `-I "$BINDINGS_DIR"` | `build/stage-2/xllc.bc` and executable, plus `build/xllc.d` |
 | Stage 2 executable | `-I "$BINDINGS_DIR"` | `build/xllc.bc` and shipping executable |
 
-The second translation records the explicit tree and the generated fallback assets. Make clears the runtime override for both native translations.
+The second translation records the explicit tree and the generated assets.
 
 ```sh
-env -u XLLC_BINDINGS_DIR build/stage-1/xllc build "$XLLC_ROOT" -I "$BINDINGS_DIR" \
+build/stage-1/xllc build "$XLLC_ROOT" -I "$BINDINGS_DIR" \
     -o build/stage-2/xllc.bc --depfile build/xllc.d --dep-target build/xllc
 ```
 

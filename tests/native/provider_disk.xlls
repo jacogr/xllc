@@ -5,7 +5,7 @@
 
 ; Resolve the shipped header through the ordinary consumer-side loader.
 define private ptr(%Catalogue) @provider.load(&ref %Context ~ctx, %Str %directory) {
-	&ret @catalogues.load(&addr(~ctx), &addr(~ctx/imports/cache), zeroinitializer, true, &s"stdlib.h", %directory)
+	&ret @catalogues.load(&addr(~ctx), &addr(~ctx/imports/cache), zeroinitializer, &s"stdlib.xlls", %directory)
 }
 
 ; Run the shared probe with this file's private loader.
