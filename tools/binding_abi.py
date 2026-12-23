@@ -40,7 +40,9 @@ FLOAT_INTEGERS.extend(prefix + suffix for prefix in ("FLT_", "DBL_")
 # POSIX flags shared by both OS selections. The values come from the host header.
 FCNTL_FLAGS = """F_DUPFD F_GETFD F_SETFD F_GETFL F_SETFL FD_CLOEXEC F_DUPFD_CLOEXEC
 	O_RDONLY O_WRONLY O_RDWR O_ACCMODE O_APPEND O_CLOEXEC O_CREAT O_DSYNC O_EXCL
-	O_NOCTTY O_NONBLOCK O_SYNC O_TRUNC""".split()
+	O_NOCTTY O_NONBLOCK O_SYNC O_TRUNC
+	S_IRUSR S_IWUSR S_IXUSR S_IRWXU S_IRGRP S_IWGRP S_IXGRP S_IRWXG
+	S_IROTH S_IWOTH S_IXOTH S_IRWXO""".split()
 
 
 def fcntl_omissions(host):

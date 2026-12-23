@@ -311,6 +311,21 @@ different values on the two Linux architectures and are deferred in
 [#622](https://github.com/jacogr/xllc/issues/622). The Darwin-only F_GETPATH
 remains available under its original guard.
 
+### Creation modes
+
+The binding supplies the read, write, execute and combined permission masks
+for owner, group and other. The integer probe checks each mask against
+`<fcntl.h>`. A separate C probe casts the owner read/write mask to `mode_t`
+before passing it through the ellipsis. Darwin arm64 promotes unsigned
+16-bit `mode_t` to `int`. Both glibc Linux arm64 and x86-64 pass unsigned
+32-bit `mode_t` directly. All three lower the operand to `i32`.
+
+The test compares both calls with Clang after folding the XLLC flag
+expressions. It also runs the original consumer in a child with a known
+umask. The consumer exclusively creates a file in the runner's private
+directory, writes a byte, closes, reopens without a mode, reads and closes.
+The runner removes the directory on exit.
+
 ## B0 pilot for string.h
 
 See the [suggestion plan](binding-suggestions.md) for proposed declaration generation and independent ABI checks.

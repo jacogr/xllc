@@ -14,6 +14,20 @@ declare i32 @fcntl(i32, i32, ...)
 &const F_SETFL = 4
 &const FD_CLOEXEC = 1
 
+; Combine owner, group and other permission bits for the promoted creation mode.
+&const S_IRUSR = 256
+&const S_IWUSR = 128
+&const S_IXUSR = 64
+&const S_IRWXU = 448
+&const S_IRGRP = 32
+&const S_IWGRP = 16
+&const S_IXGRP = 8
+&const S_IRWXG = 56
+&const S_IROTH = 4
+&const S_IWOTH = 2
+&const S_IXOTH = 1
+&const S_IRWXO = 7
+
 ; Select one access mode and combine it with the optional status flags.
 &const O_RDONLY = 0
 &const O_WRONLY = 1
