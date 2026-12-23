@@ -15,7 +15,8 @@
 
 ; Retain only symlink spellings, in encounter order alongside the input IDs.
 %RequestedPath = &type { path: %Str, after: i64 }
-%Requests = &type { depfile: ptr(i8), data: ptr(%RequestedPath), len: i64, cap: i64, paths: %Index }
+; Borrow both argv strings. Only depfile names a publication destination.
+%Requests = &type { depfile: ptr(i8), dep_target: ptr(i8), data: ptr(%RequestedPath), len: i64, cap: i64, paths: %Index }
 
 ; Examine each prefix before any lexical simplification. In particular a
 ; directory link followed by .. can leave the requesting directory.

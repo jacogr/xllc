@@ -26,6 +26,8 @@ Start with the [local compiler](docs/tooling.md) for questions about XLLC source
 - Use `build/xllc inspect src/xllc.xlls --refs @cli.usage --json` for references including repeated and same-file calls. Substitute the target function, type, alias, constant or enum member. Quote names containing `&`.
 - Use `rg` for text searches, implementation details and cross-checks.
 
+For a native build whose Make target differs from `-o`, pair `--depfile PATH` with `--dep-target TARGET`. Pass the literal target as one argument and let the driver escape it. Run `make test TEST=native_depfile` for rule and publication changes. The Python bootstrap uses the output path as its target.
+
 When a change affects how agents use the compiler, update these instructions and [tooling documentation](docs/tooling.md) in the same pull request. Run changed examples against the rebuilt compiler.
 
 When inspection cannot answer a relevant question or gives a misleading answer, continue with a fallback. Agents have standing permission to log reproducible `inspect` gaps directly in this repository without asking the user first. Search existing GitHub issues before filing. Add new evidence to a matching issue or open a focused issue with the question, exact command, expected and observed results, fallback and a verification case. When fixing the gap, repeat the original query and check the answer against the source.
