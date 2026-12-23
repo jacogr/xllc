@@ -129,7 +129,10 @@ class TypeRecovery(unittest.TestCase):
 			self.assertTrue(AUDIT["source_matches"](node, dict(spelling=spelling)))
 			self.assertFalse(AUDIT["source_matches"](node, dict(spelling=integer)))
 			self.assertEqual(AUDIT["render_type"](node, [], parameter=True), (spelling, spelling))
-			self.assertEqual(AUDIT["render_type"](node, [], pointee=True), (None, None))
+			pointer = dict(kind="PointerType", inner=node)
+			self.assertEqual(AUDIT["render_type"](pointer, [], parameter=True), (f"ptr({spelling})", "ptr"))
+			wrong = dict(kind="pointer", element=dict(spelling=integer))
+			self.assertFalse(AUDIT["source_matches"](pointer, wrong))
 			fixed = f"declare {spelling} @pair({spelling}, {spelling})"
 			self.assertEqual(AUDIT["signatures"](fixed, extended=True), {"@pair": f"{spelling}({spelling}, {spelling})"})
 			changed = fixed.replace(f", {spelling})", f", {integer})")

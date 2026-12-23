@@ -230,6 +230,10 @@ def probe(clang, *, types=None, header_name="string.h", names=None):
 	ast = json.loads(compile_c(header, "-fsyntax-only", "-Xclang", "-ast-dump=json").stdout)
 	visible = {node["name"] for node in ast["inner"] if node["kind"] == "FunctionDecl"
 		and not node.get("isImplicit") and not node["name"].startswith("_")}
+	if header_name == "math.h":
+		# Recognize only observed function-like macros for the deliberate dispatch omissions.
+		dispatch = set(re.findall(r"^#define (\w+)\(", pre.stdout, re.M))
+		visible.update(dispatch.intersection(ABI["MATH_MACROS"]))
 	addresses = ABI["addresses"](ir)
 	return metadata, visible, addresses, ir
 
@@ -385,8 +389,8 @@ def render_type(node, reasons, *, parameter=False, pointee=False):
 		# Only a result can use literal void. A void pointee contributes no element.
 		source, lowered = ("" if pointee else "void"), "void"
 	elif (kind == "BuiltinType" and node["spelling"] in ("float", "double")
-			and not (pointee or "review" in node)):
-		# Only ordinary scalar slots are reviewed. The emitted C declaration must agree.
+			and "review" not in node):
+		# Retain the scalar spelling inside typed output pointers as well as by value.
 		source = lowered = node["spelling"]
 	elif kind == "BuiltinType" and "signed" in node and node.get("bits"):
 		# Signedness remains in the evidence even though LLVM integers are signless.

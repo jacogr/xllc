@@ -233,6 +233,14 @@ The same three profiles matched the scalar trigonometric, hyperbolic, exponentia
 
 The [integer slots](bindings.md#installed-libc-bindings) keep their own widths when a function has an `f` suffix. The long double variants remain deferred under [#589](https://github.com/jacogr/xllc/issues/589), including operations that return an integer but take a long double parameter.
 
+### Math pointer arguments and omissions
+
+The [pointer contracts](bindings.md#installed-libc-bindings) preserve the element type and access of each output slot and input tag. Native Darwin arm64 (Clang 22, SDK 27.2) linked and ran the eight pointer-based imports. Cross-target Linux arm64 and Linux x86-64 (glibc 2.36) each matched the C prototypes, retained all eight object references and exported the symbols from libm.
+
+Every `nexttoward` variant takes a `long double` direction, including `nexttowardf`. The direction lowers to `double` on Darwin arm64, `fp128` on Linux arm64 and `x86_fp80` on Linux x86-64. These calls join the long double variants deferred under [#589](https://github.com/jacogr/xllc/issues/589).
+
+All three C11 profiles expose the classification and comparison operations as function-like macros. Their argument types select the operation. The catalogue records reasoned omissions, and the audit checks the preprocessor output for those names without treating them as callable symbols. The reviewed scope covers C11 real functions, excluding constants, types and host extensions.
+
 ## B0 pilot for string.h
 
 See the [suggestion plan](binding-suggestions.md) for proposed declaration generation and independent ABI checks.
