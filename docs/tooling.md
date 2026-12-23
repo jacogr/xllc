@@ -323,7 +323,7 @@ Use one Makefile, the Python standard library, a matched LLVM toolchain and a na
 | `make bootstrap` | Rebuild the independent A/B test pair under `build/bootstrap/` |
 | `make install` | Stage only `$(DESTDIR)$(PREFIX)/bin/xllc` with its embedded host bindings |
 | `make package` | Create the [native archive and checksum](distribution.md) with the executable, manifest, README and both licenses |
-| `make bench` | Verify a fresh compiler and [measure repeated workloads](bench.md) |
+| `make bench` | Verify the shipping compiler and [measure repeated workloads](bench.md) |
 | `make clean` | Remove generated artifacts under `build/` |
 
 One Make recipe owns `build/xllc`. Python emits `build/stage-1/xllc.bc`. Stage 1 emits `build/stage-2/xllc.bc` and the [dependency graph](inputs.md#reports-and-make) `build/xllc.d`. Stage 2 emits `build/xllc.bc`. Clang links each generation before the next runs. Requesting an intermediate directly uses the same recipe, including under parallel Make.
@@ -383,9 +383,11 @@ The summary reports the host, root count and number of usage groups in the full 
 
 ### Native fixpoint
 
-Run `make test TEST=native_fixpoint LLVM_BIN=/path/to/llvm/bin` to rebuild A and B through `make bootstrap`, compare A and B byte for byte within each provider, and have B build C with the override unset. Disk headers retain comments and whitespace removed during compaction, so compare B and C across providers using their assembled bitcode. The same Clang and link flags produce C. Its expansions must match B’s for both providers. Both B and C build and execute control, include and storage fixtures and must reject invalid source and invalid LLVM IR at the expected locations while preserving existing output.
+Run `make test TEST=native_fixpoint LLVM_BIN=/path/to/llvm/bin` to check the ordinary build. The test compares existing stage-2 and final bitcode before running stage 1 (A), stage 2 (B) and the final compiler (C). All three must emit identical compiler text within each provider. Compaction can remove comments and whitespace, so disk and embedded expansions are compared separately. The test also compares active header names across providers.
 
-Inspect `build/bootstrap/a.ll`, `b.ll` and `c.ll` for disk headers or the corresponding `*.embedded.ll` files for embedded headers at the reported first differing byte on failure. A successful comparison writes `build/bootstrap/record.json` with the host OS, selected root, revision when available, source hashes in include order, target, tool versions, link flags, comparison commands, IR hashes and fixture results. Every bootstrap invalidates the previous record before replacing artifacts. The full suite runs this check in `CI / Test` on pushes to master.
+Each generation builds and executes control, include and storage examples. Each must reject invalid source and invalid LLVM IR at the expected locations without replacing earlier output. The fixture filenames distinguish `stage-1`, `stage-2` and `final` even though the executables share a basename.
+
+Inspect `build/fixpoint/a.ll`, `b.ll` and `c.ll` for disk headers or the corresponding `*.embedded.ll` files for embedded headers at the first differing byte. A successful comparison writes `build/fixpoint/record.json` with compiler fingerprints, sources, tools, commands and fixture results. A rebuild or new comparison invalidates the previous record. Each [benchmark](bench.md) keeps a separate copy of the verification evidence inside its own run.
 
 On pull requests and pushes to master, `CI / Build` runs `make STATS=1` from checkout and then `make verify`. Both native compilations print statistics when they run. The separate verification step compares `build/stage-2/xllc.bc` and `build/xllc.bc` without modifying either. Keep fixture runs and all test groups in `CI / Test`.
 

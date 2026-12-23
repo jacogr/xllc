@@ -7621,11 +7621,15 @@ exec $REAL_CLANG "$@"
 		rebuild(switched)
 		query(0, switched)
 		query(1)
+		# A failed rebuild must invalidate the last successful shipping comparison.
+		record = root / "build/fixpoint/record.json"
+		record.parent.mkdir()
+		record.write_text('{"previous": true}\n')
 		previous = driver.read_bytes()
 		names = set(driver.parent.iterdir())
 		failed = subprocess.run([*args, switched, "-W", "Makefile"], cwd=root,
 			env={**env, "FAIL_FINAL": "1"}, capture_output=True, timeout=120)
-		if (not failed.returncode or driver.read_bytes() != previous or settings.exists()
+		if (not failed.returncode or driver.read_bytes() != previous or settings.exists() or record.exists()
 				or set(driver.parent.iterdir()) != names - {settings} or b"deliberate-final-failure" not in failed.stderr):
 			# Both temporary siblings must be removed after the failed link.
 			sys.exit(f"native_development: unsafe final link failure: {failed}")
@@ -7705,14 +7709,6 @@ def native_bootstrap():
 			if result.returncode or result.stderr or result.stdout != b"xllc 0.0.261219.1114-2e5445d\n":
 				# Exercise the linked compiler without running the separate fixpoint comparison.
 				sys.exit(f"native_bootstrap: invalid compiler {name}: {result}")
-
-		# A failed first link never reaches the comparison harness.
-		record = root / "build/bootstrap/record.json"
-		record.write_text('{"previous": true}\n')
-		failed = subprocess.run([*args, "CLANG=false"], cwd=root, env=env, capture_output=True, timeout=120)
-		if not failed.returncode or record.exists():
-			# A prior success must not describe a partially rebuilt generation.
-			sys.exit(f"native_bootstrap: stale comparison after link failure: {failed}")
 
 
 def benchmark_helpers():
