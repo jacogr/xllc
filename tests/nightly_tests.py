@@ -12,12 +12,13 @@ from unittest import TestCase, mock
 def check_recovery():
 	"""Simulate interruption, verification failure, retry and an unchanged master."""
 	sha = "a" * 40
-	digests = {str(i): str(i) for i in range(6)}
-	with mock.patch.dict(os.environ, GITHUB_SHA=sha, GITHUB_REPOSITORY="test/xllc",
-			DIGESTS=json.dumps(digests)), mock.patch.object(sys, "path", ["tools", *sys.path]):
+	with mock.patch.dict(os.environ, GITHUB_SHA=sha, GITHUB_REPOSITORY="test/xllc"), mock.patch.object(sys, "path", ["tools", *sys.path]):
 		import nightly
 		check = TestCase()
-		item = {"draft": True, "assets": []}
+		digests = {nightly.archive_name(host) + ext: host for host in nightly.PLATFORMS
+			for ext in ("", ".sha256")}
+		os.environ["DIGESTS"] = json.dumps(digests)
+		item = {"draft": True, "name": nightly.PENDING, "assets": []}
 		with mock.patch.object(nightly, "gh", return_value=sha) as gh, mock.patch.object(
 				nightly, "release", return_value=item):
 			# An incomplete upload must never publish the draft.
@@ -34,7 +35,7 @@ def check_recovery():
 			item["assets"][0]["digest"] = "changed"
 			with check.assertRaisesRegex(ValueError, "changed"):
 				nightly.finalize()
-			item["assets"][0]["digest"] = digests["0"]
+			item["assets"][0]["digest"] = digests[item["assets"][0]["name"]]
 			nightly.finalize()
 			gh.assert_called_with("release", "edit", nightly.TAG, "--title", nightly.VERIFIED, "--latest=false")
 
@@ -42,7 +43,22 @@ def check_recovery():
 			item.update(name=nightly.VERIFIED)
 			gh.reset_mock()
 			nightly.publish()
-			check.assertEqual(gh.call_count, 1)
+			gh.assert_called_with("api", nightly.API + "/git/ref/tags/" + nightly.TAG, "--jq", ".object.sha")
+			# A mismatched tag or missing assets must fail without fetching CI artifacts.
+			gh.side_effect = [sha, "b" * 40]
+			with check.assertRaisesRegex(ValueError, "tag target"):
+				nightly.publish()
+			gh.side_effect = None
+			item["assets"].clear()
+			with check.assertRaisesRegex(ValueError, "incomplete"):
+				nightly.publish()
+			# A draft with a verified title must never be published on retry.
+			item["draft"] = True
+			with check.assertRaisesRegex(ValueError, "missing public"):
+				nightly.publish()
+			with check.assertRaisesRegex(ValueError, "draft title"):
+				nightly.stage(item, "1", digests, digests)
+			check.assertTrue(all(c.args[0] == "api" for c in gh.call_args_list))
 			gh.return_value = "b" * 40
 			with check.assertRaisesRegex(ValueError, "advanced"):
 				nightly.publish()

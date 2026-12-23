@@ -47,10 +47,19 @@ def release():
 	return item
 
 
-def check_assets(item, digests):
-	"""Compare all six GitHub asset digests with the original CI downloads."""
+def archive_name(platform):
+	"""Use the checkout version for both discovery and anonymous download."""
+	return f"xllc-0.0.{Path('build/version.txt').read_text().strip()}-{platform}.tar.gz"
+
+
+def check_assets(item, digests=None):
+	"""Require the exact package pairs even after CI digests expire."""
 	assets = item["assets"]
-	if len(assets) != 6 or {a["name"]: a["digest"] for a in assets} != digests:
+	expected = {archive_name(host) + suffix for host in PLATFORMS for suffix in ("", ".sha256")}
+	if len(assets) != len(expected) or {a["name"] for a in assets} != expected:
+		# A verified title alone cannot establish that the set is still complete.
+		raise ValueError("nightly asset set changed or incomplete")
+	if digests is not None and {a["name"]: a["digest"] for a in assets} != digests:
 		# Reject omissions, duplicates and changes before promoting the set.
 		raise ValueError("nightly asset set changed or incomplete")
 
@@ -59,8 +68,9 @@ def publish():
 	"""Resume drafts, recheck pending releases and skip an already verified revision."""
 	current()
 	item = release()
-	if item and not item["draft"] and item["name"] == VERIFIED:
+	if item and item["name"] == VERIFIED:
 		# Avoid depending on expired CI artifacts for unchanged revisions.
+		check_public(item)
 		print("Already verified", TAG)
 		return
 	runs = json.loads(gh("api", API + "/actions/workflows/ci.yml/runs"
@@ -88,16 +98,19 @@ def stage(item, run, files, digests):
 		notes = f"Source {SHA} · [CI packages](https://github.com/{REPO}/actions/runs/{run}). Use only releases titled Verified."
 		gh("release", "create", TAG, "--draft", "--prerelease", "--target", SHA,
 			"--title", PENDING, "--notes", notes)
+	if item and item["draft"] and item["name"] != PENDING:
+		# Only pending candidates may become public before native checks.
+		raise ValueError("unexpected draft title")
 	if not item or item["draft"]:
 		# Only a private draft can have an interrupted set replaced.
 		gh("release", "upload", TAG, "--clobber", *map(str, files))
 		check_assets(release(), digests)
 		current()
-		gh("release", "edit", TAG, "--draft=false", "--latest=false")
+		gh("release", "edit", TAG, "--draft=false", "--title", PENDING, "--latest=false")
 	check_public(release(), digests)
 
 
-def check_public(item, digests):
+def check_public(item, digests=None):
 	"""The release tag must resolve to the commit in the package manifests."""
 	if not item or item["draft"] or gh("api", API + "/git/ref/tags/" + TAG, "--jq", ".object.sha") != SHA:
 		# Refuse an unexpected ref even if the release metadata matches.
@@ -113,7 +126,7 @@ def download(platform):
 	dest = Path("build/dist")
 	dest.mkdir()
 	digests = json.loads(os.environ["DIGESTS"])
-	name = f"xllc-0.0.{Path('build/version.txt').read_text().strip()}-{platform}.tar.gz"
+	name = archive_name(platform)
 	for filename in (name, name + ".sha256"):
 		# Allow the release CDN time to populate after publication.
 		path = dest / filename
