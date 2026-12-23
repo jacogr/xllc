@@ -3,7 +3,6 @@
 
 """Shared runner paths, source builds and checks for compiler reports."""
 
-import json
 import os
 from pathlib import Path
 import re
@@ -13,6 +12,7 @@ import subprocess
 import sys
 
 from reproduction import compiler_root
+from runner.operations import report, unique
 
 
 # Bootstrap-only syntax and raw assembler forwarding still exercise Stage 1 directly.
@@ -41,32 +41,6 @@ def run_example(name, expected, directory="tests/run", stderr=None, *, builder=c
 		# A duplicated diagnostic or output on the wrong stream is a failure.
 		sys.exit(f"{name}: unexpected streams: {result}")
 	return ir
-
-
-def unique(pairs):
-	"""Reject duplicate keys at every nesting depth before building a dictionary."""
-	obj = dict(pairs)
-	if len(obj) != len(pairs):
-		# A last-value-wins parse could hide an extra field.
-		sys.exit(f"native_json: repeated key in {pairs!r}")
-	return obj
-
-
-def report(result, status):
-	"""Require exactly one document with unique keys and stable primary codes."""
-	if result.returncode != status or result.stderr or result.stdout.count(b"\n") != 1 or not result.stdout.endswith(b"\n"):
-		# Machine output must stay on stdout even for a failed command.
-		sys.exit(f"unexpected JSON command result: {result}")
-	doc = json.loads(result.stdout.decode(), object_pairs_hook=unique)
-	if doc["success"] is not (status == 0) or bool(doc["diagnostics"]) != bool(status):
-		# The process and document must agree on the outcome.
-		sys.exit(f"inconsistent report: {doc}")
-	for error in doc["diagnostics"]:
-		# Validate every primary independently of the expected example code.
-		if not re.fullmatch(r"[a-z][a-z0-9]*(?:_[a-z][a-z0-9]*)*", error["code"]) or not isinstance(error["data"], dict):
-			# Missing machine identifiers cannot be recovered from English text.
-			sys.exit(f"invalid diagnostic: {error}")
-	return doc
 
 
 def inspect_json(path, status=0):

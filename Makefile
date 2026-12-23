@@ -3,7 +3,7 @@
 
 COMPILER ?= build/xllc
 PREFIX ?= /usr/local
-export COMPILER LLVM_BIN TEST
+export COMPILER LLVM_BIN TEST LIST PLAN MAKE STATS
 
 CLANG ?= $(if $(LLVM_BIN),$(LLVM_BIN)/)clang
 
@@ -75,7 +75,7 @@ WRITE_SETTINGS := printf '%s\n' $(call quote,host=$(HOST_OS)) $(call quote,arch=
 
 # Never load absolute prerequisites from a different checkout or incomplete build.
 # Verification and cleanup work even if the previous graph is unreadable.
-PREPARE := $(filter-out clean verify,$(or $(MAKECMDGOALS),build))
+PREPARE := $(filter-out clean verify test,$(or $(MAKECMDGOALS),build))
 ifneq ($(PREPARE),)
 ifeq ($(shell test -s build/xllc.d && test -f build/settings && \
 	for file in $(INTERMEDIATES) build/xllc; do test -s "$$file" || exit 1; done && \
@@ -103,7 +103,7 @@ package: build/xllc
 	python3 tools/package.py
 
 BINDINGS_GENERATOR = python3 -B tools/generate_bindings.py
-# Skip generator probes for standalone cleanup and comparison goals.
+# Skip generator probes for cleanup, comparison and test selection.
 ifneq ($(PREPARE),)
 # Make 3.81 does not export command-line variables to $(shell ...).
 ifneq ($(origin XLLC_BUILD_VERSION),undefined)
@@ -138,29 +138,9 @@ FORCE:
 bench: build/xllc
 	python3 -B tests/bench.py
 
-# These tests load the compiler source even with a separately selected compiler.
-ifeq ($(findstring $(TEST),native_module native_resolve),$(TEST))
-test: build/version.txt build/bindings.xlls
-endif
-
-# Shared module probes include the header loader even when built by the bootstrap.
-ifeq ($(findstring $(TEST),native_candidates native_visibility native_external_views),$(TEST))
-test: build/bindings.xlls
-endif
-
-# CLI tests always exercise the local native executable. Shared builds respect COMPILER.
-DRIVER_TESTS := native_reproduction native_fixpoint native_header_inventory native_cli native_c_bindings native_binding_files native_binding_includes native_inspect_bindings native_embedded_bindings native_installed_bindings native_package native_catalogue native_imports native_opaque_types native_import_calls native_inspect_imports native_edges native_stats native_machine_report native_standalone native_check native_depfile native_embed native_assets native_named_bytes native_byte_lengths native_driver native_workspace native_optimized native_codegen native_link native_catalogue_link native_catalogue_report native_provider native_forward native_saved_reports native_build native_inspect native_inspect_usage native_inspect_symbol native_inspect_refs native_inspect_type_refs native_inspect_literal_refs native_callable_types native_callback_contracts native_callback_calls native_callback_inference native_callback_paths native_callback_pilot native_inspect_json native_expand native_expand_function native_expand_module native_record_order native_expand_sections native_expand_bindings native_expand_scalar native_expand_operands native_expand_paths native_expand_fields native_expand_calls native_expand_conditionals native_expand_loops native_expand_literals native_generic_abi native_generic_calls native_generic_evidence native_generic_paths native_generic_headers native_aliases native_slots native_erased native_result_producers native_result_propagation native_result_bindings native_nested_propagation native_defer native_conditional_defer native_owned_bindings native_owner_contracts native_owner_moves native_owner_parameters native_owner_slots native_indirect native_receivers native_input_access native_builtin_destroy native_traits native_witness_access native_contexts native_typed_operands native_inferred_bindings native_append_parity native_nested_inference native_local_queries native_local_aliases native_type_substitution native_materialized_operands native_allocation
-ifeq ($(COMPILER),build/xllc)
-DRIVER_TESTS += generic_allocation generic_aliases generic_reserve generic_storage generic_receivers generic_collections generic_inference plain headers variables storage control literals sizeof calls skip buffer try_condition include include_missing constants constants_errors
-DRIVER_TESTS += native_str native_storage native_process native_assembler native_source native_fmt native_json native_diagnostic native_scanner native_bitrows native_index native_include native_module native_types native_functions native_candidates native_visibility native_managed_visibility native_managed_access native_operand_access native_selective native_mixed native_mixed_headers native_external_views native_physical native_resolve
-endif
-
-# Match the runner's substring filters without linking for Python-only tests.
-ifeq ($(findstring $(TEST),$(DRIVER_TESTS)),$(TEST))
-test: build/xllc
-endif
-
-test:
+# The runner requests its prerequisites once. Finish explicitly requested
+# builds first so parallel mixed goals cannot race a nested compiler recipe.
+test: | $(filter build build/% bench install package,$(MAKECMDGOALS))
 	python3 -B tests/run.py
 
 clean:
