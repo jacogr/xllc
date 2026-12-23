@@ -528,7 +528,7 @@ flags and ten error numbers. The consumer uses numeric flags in both
 directions, formats the port of a loopback address, releases the result
 list and checks the caller-owned service string.
 
-## B13 thread lifecycle
+## B13 threads and synchronization
 
 `python3 tools/bindings-audit.py --header pthread.h --suggest` compares
 the active thread interfaces. Darwin arm64 uses a pointer for `pthread_t`.
@@ -551,6 +551,20 @@ the consumer initializes, acquires, releases and destroys a private lock.
 The glibc mutex takes 48 bytes on arm64 and 40 on x86-64. Defer the mutex
 and associated condition operations until the catalogue can select a
 verified layout for each architecture.
+
+### Semaphores
+
+`python3 tools/bindings-audit.py --header semaphore.h --suggest` reviews
+six shared operations. Darwin arm64 deprecates the other three and uses
+opaque handles. Both glibc targets also support initialization, destruction
+and count queries. Their `sem_t` takes 32 bytes with eight-byte alignment.
+The Linux timed wait needs a shared declaration of `struct timespec`.
+
+`make test TEST=native_c_bindings` compares the failure pointer and
+variadic creation arguments with Clang. It creates a unique named semaphore,
+unlinks it immediately and closes it after a post and nonblocking acquisition.
+The glibc consumer also initializes private storage, reads the count and
+destroys the semaphore.
 
 ## B0 pilot for string.h
 

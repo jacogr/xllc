@@ -1,0 +1,38 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&binding c <semaphore.h>
+
+&cfg(os = "darwin") {
+	; Named semaphore handles belong to the system.
+	%Semaphore = type opaque
+	; @skip SEM_FAILED — the pointer sentinel has all bits set and requires a pointer comparison.
+	; @skip sem_init — Darwin does not support unnamed semaphores.
+	; @skip sem_destroy — Darwin does not support unnamed semaphores.
+	; @skip sem_getvalue — Darwin deprecates this unsupported operation.
+}
+&cfg(os = "linux") {
+	; Keep initialized storage at a stable address until destruction.
+	%Semaphore = &type { storage: [4 x i64] }
+	; @skip SEM_FAILED — compare the returned pointer with null on glibc.
+	; Initialize caller storage with the sharing flag and unsigned count.
+	declare i32 @sem_init(ptr(%Semaphore), i32, i32)
+	; Release an initialized unnamed semaphore after the last user has finished.
+	declare i32 @sem_destroy(ptr(%Semaphore))
+	; Store a snapshot of the current count.
+	declare i32 @sem_getvalue(ptr(%Semaphore), ptr(i32))
+	; @skip sem_timedwait — requires a shared timespec declaration from time.h.
+}
+
+; Supply the promoted mode and unsigned initial count together with O_CREAT.
+declare ptr(%Semaphore) @sem_open(ptr(&const i8), i32, ...)
+; Release the caller's reference to a named semaphore.
+declare i32 @sem_close(ptr(%Semaphore))
+; Remove the name while leaving existing references valid.
+declare i32 @sem_unlink(ptr(&const i8))
+; Increment the count and wake a waiter if needed.
+declare i32 @sem_post(ptr(%Semaphore))
+; Wait to acquire one unit.
+declare i32 @sem_wait(ptr(%Semaphore))
+; Acquire one available unit without waiting.
+declare i32 @sem_trywait(ptr(%Semaphore))

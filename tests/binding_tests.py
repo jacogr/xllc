@@ -688,11 +688,16 @@ def check_float_constants(clang, groups, bitcode):
 
 
 def check_open_calls(abi, clang, bitcode):
-	"""Check the promoted creation mode and the mode-free reopen against Clang."""
+	"""Compare promoted file and semaphore creation arguments and mode-free reopen with Clang."""
 	probe = """#ifdef __linux__
 #define _POSIX_C_SOURCE 200809L
 #endif
 #include <fcntl.h>
+#include <semaphore.h>
+/* Capture both promoted creation operands on this target. */
+sem_t *create_sem(const char *p) {
+	return sem_open(p, O_CREAT | O_EXCL, (mode_t)(S_IRUSR | S_IWUSR), 0u);
+}
 int create(const char *p) {
 	return open(p, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, (mode_t)(S_IRUSR | S_IWUSR));
 }
@@ -706,19 +711,20 @@ int reopen(const char *p) {
 	# Fold the consumer's flag expressions without changing the executable under test.
 	imported = subprocess.check_output([*clang, *flags, "-O1", bitcode], text=True, timeout=30)
 
-	def arguments(ir):
-		"""Retain the integer widths and values after the path in each variadic open call."""
+	def arguments(ir, name):
+		"""Retain the integer widths and values after the path in each variadic creation or reopen call."""
 		calls = []
-		for symbol, args in re.findall(r"call i32 \(ptr, i32, \.\.\.\) (@\S+?)\(ptr [^,\n]+, ([^)]+)\)", ir):
+		for symbol, args in re.findall(r"call (?:ptr|i32) \(ptr, i32, \.\.\.\) (@\S+?)\(ptr [^,\n]+, ([^)]+)\)", ir):
 			# Darwin may spell the same external name with an explicit assembler prefix.
-			if abi["linker_name"](symbol) == abi["linker_name"]("@open"):
+			if abi["linker_name"](symbol) == abi["linker_name"](name):
 				calls.append(args.replace("noundef ", ""))
 		return calls
 
-	expected, actual = arguments(native), arguments(imported)
-	if len(expected) != 2 or actual != expected:
+	for name, count in (("@open", 2), ("@sem_open", 1)):
 		# Missing calls must fail even when both sets of operands are empty.
-		sys.exit(f"native_c_bindings: expected open arguments {expected}, got {actual}")
+		expected, actual = arguments(native, name), arguments(imported, name)
+		if len(expected) != count or actual != expected:
+			sys.exit(f"native_c_bindings: expected {name} arguments {expected}, got {actual}")
 
 
 def check_binding_abi(abi, clang, reviewed, expanded):
@@ -892,6 +898,19 @@ def check_binding_annotations(abi, functions):
 		arg = item["parameters"][slot - 1] if slot else None
 		if (arg and arg["mode"] != "ordinary") or (arg["type"] if arg else item["return"])["spelling"] != spelling:
 			sys.exit(f"native_c_bindings: changed resolver pointer for {name} slot {slot}")
+	sem = "ptr(%Semaphore)"
+	pointers = {"sem_open": {0: sem, 1: "ptr(&const i8)"}, "sem_unlink": {1: "ptr(&const i8)"},
+		"sem_close": {1: sem}, "sem_post": {1: sem}, "sem_wait": {1: sem}, "sem_trywait": {1: sem}}
+	if sys.platform == "linux":
+		# The count output is distinct from the caller-owned semaphore.
+		pointers.update(sem_init={1: sem}, sem_destroy={1: sem}, sem_getvalue={1: sem, 2: "ptr(i32)"})
+	for name, slots in pointers.items():
+		# Preserve handle identity and the read-only name before LLVM erases pointers.
+		for slot, spelling in slots.items():
+			item = functions[name]
+			arg = item["parameters"][slot - 1] if slot else None
+			if (arg and arg["mode"] != "ordinary") or (arg["type"] if arg else item["return"])["spelling"] != spelling:
+				sys.exit(f"native_c_bindings: changed semaphore pointer for {name} slot {slot}")
 	for name in abi["RWLOCK"] + ["pthread_rwlockattr_init", "pthread_rwlockattr_destroy"]:
 		# Lock and attribute pointers have distinct identities even when both lower to ptr.
 		types = ["ptr(%PthreadRwlock)" if name in abi["RWLOCK"] else "ptr(%PthreadRwlockAttr)"]
@@ -1098,6 +1117,16 @@ def native_c_bindings():
 			missing = set(names) - reviewed[key].keys()
 			if missing:
 				sys.exit(f"native_c_bindings: {host} missing {key} {sorted(missing)}")
+		omissions.add(("semaphore.h", "SEM_FAILED"))
+		if host == "linux":
+			# The timed operation needs the timespec type from another header.
+			omissions.add(("semaphore.h", "sem_timedwait"))
+		for name in abi["UNNAMED_SEMAPHORES"]:
+			# Only glibc supports the unnamed lifecycle and count query.
+			if host == "linux" and name not in reviewed["semaphore.h"]:
+				sys.exit(f"native_c_bindings: missing Linux {name}")
+			if host == "darwin" and ("semaphore.h", name) not in skips:
+				sys.exit(f"native_c_bindings: missing Darwin {name} deferral")
 		omissions.update(("arpa/inet.h", name) for name in abi["BYTE_ORDER"])
 		for name in ("gethostbyname", "gethostbyaddr"):
 			# Preserve the legacy hostent deferrals.
@@ -1193,6 +1222,12 @@ def native_c_bindings():
 			for record, typedef in (("PthreadRwlock", "pthread_rwlock_t"), ("PthreadRwlockAttr", "pthread_rwlockattr_t")):
 				# Measure the native typedef without accessing its private representation.
 				check_record_layout(abi, driver, env, clang, work, "pthread.h", record, typedef, None)
+			if host == "linux":
+				# Only glibc exposes storage to the caller.
+				check_record_layout(abi, driver, env, clang, work, "semaphore.h", "Semaphore", "sem_t", None)
+			elif not any(item["name"] == "%Semaphore" and item.get("rhs") == "opaque" for item in doc["declarations"]):
+				# Darwin supplies only named handles.
+				sys.exit("native_c_bindings: expected opaque Darwin semaphore")
 			check_binding_abi(abi, clang, reviewed, expanded)
 			functions = {item["name"][1:]: item for item in doc["declarations"] if item["kind"] == "function"}
 			for public, physical in reviewed["stdio.h"].items():
@@ -1265,7 +1300,9 @@ def native_c_bindings():
 			subprocess.run([*link, obj, work / "all.bc", *libraries, "-o", app], check=True, timeout=30)
 			# A private directory and deterministic child umask allow an exclusive create and reopen.
 			path = work / "descriptor input"
-			result = subprocess.run([app, path, work], capture_output=True, timeout=10, umask=0o077)
+			# Keep the exclusive semaphore name within Darwin's length limit.
+			name = "/xllc-" + os.urandom(10).hex()
+			result = subprocess.run([app, path, work, name], capture_output=True, timeout=10, umask=0o077)
 			if result.returncode or result.stdout != b"42\n" or result.stderr:
 				# A correct exit alone cannot demonstrate that the variadic conversion worked.
 				sys.exit(f"native_c_bindings: host calls failed: {result}")

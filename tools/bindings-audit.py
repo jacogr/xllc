@@ -234,6 +234,9 @@ def probe(clang, *, types=None, header_name="string.h", names=None):
 		# Darwin supplies macros where glibc exposes addressable byte-order functions.
 		dispatch = set(re.findall(r"^#define (\w+)\(", pre.stdout, re.M))
 		visible.update(dispatch.intersection(ABI["BYTE_ORDER"]))
+	if header_name == "semaphore.h" and "SEM_FAILED" in macros:
+		# The failure sentinel is a pointer macro on both systems.
+		visible.add("SEM_FAILED")
 	if header_name == "signal.h":
 		# Recognize only the pointer sentinels present in the selected headers.
 		visible.update(macros.keys() & set(ABI["SIGNAL_SENTINELS"]))
@@ -790,6 +793,7 @@ def audit(clang, path, *, suggest=False, header="string.h", sample=None):
 	scope = sample[0] if sample is not None else {"ctype.h": "ISO C11 7.4 functions", "wctype.h": "ISO C11 7.30 functions",
 		"wchar.h": "ISO C11 7.29 wide functions",
 		"netdb.h": "POSIX address and name conversion",
+		"semaphore.h": "POSIX semaphore operations",
 		"pthread.h": "POSIX thread lifecycle and synchronization",
 		"sys/socket.h": "POSIX socket interfaces",
 		"arpa/inet.h": "POSIX numeric address conversion",
