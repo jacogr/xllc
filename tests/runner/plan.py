@@ -46,11 +46,11 @@ def _case_tasks(selected):
 	"""Use the same preparation rules inside and outside a hybrid group."""
 	units = {}
 	for profile in selected:
-		# All programs here share one immutable toolchain and expansion settings.
+		# A shared source can have different explicit provider selections.
 		# Arguments, input bytes and requested execution modes are runtime choices.
 		if profile.command == "program" and isinstance(profile.source, Path):
 			# Alias paths resolve to a single input. Keep the original paths in profiles.
-			key = profile.source.resolve()
+			key = profile.source.resolve(), profile.bindings
 		else:
 			# Every driver and every materialized snippet owns a distinct invocation.
 			key = profile.name
@@ -86,6 +86,7 @@ class Spec:
 	parallel: bool = False
 	isolated: bool = False
 	barrier: bool = False
+	bindings: bool = False
 
 	@property
 	def name(self):
@@ -94,7 +95,7 @@ class Spec:
 
 
 def groups(*checks, native=False, shared=False, assets=(), context=False, parallel=False,
-		isolated=False, barrier=False):
+		isolated=False, barrier=False, bindings=False):
 	"""Declare adjacent checks once, next to their shared build requirements."""
 	if barrier and (parallel or isolated):
 		# A process-wide change must never reach a worker.
@@ -108,7 +109,7 @@ def groups(*checks, native=False, shared=False, assets=(), context=False, parall
 			# Ordinary checks own no legacy tables.
 			tables = ()
 		yield Spec(check, context, shared, targets, tables, parallel=parallel or isolated,
-			isolated=isolated, barrier=barrier)
+			isolated=isolated, barrier=barrier, bindings=bindings)
 
 
 def plan(config, registered, selection):
@@ -190,7 +191,7 @@ def prepare(config, selected):
 		key, value = setting.split("=", 1)
 		env[key] = value
 	args = [env.get("MAKE", "make")]
-	for key in ("XLLC_ROOT", "LDFLAGS"):
+	for key in ("XLLC_ROOT", "BINDINGS_DIR", "LDFLAGS"):
 		if key in env:
 			# The outer Make already selected the root and appended platform flags.
 			args.append(f"{key}={env[key]}")

@@ -15,10 +15,11 @@ import tempfile
 from asset_tests import bootstrap_embed, native_assets, native_byte_lengths, native_embed, native_named_bytes, native_slice_inventory
 from callback_tests import native_callback_calls, native_callback_contracts, native_callback_inference, native_callback_paths, native_callback_pilot
 from binding_tests import (
-	native_c_bindings, native_binding_files, native_web_bindings, native_binding_directories, native_binding_includes, native_inspect_bindings, native_embedded_bindings, native_installed_bindings,
+	native_binding_files, native_web_bindings, native_binding_directories, native_binding_includes, native_inspect_bindings, native_embedded_bindings, native_installed_bindings,
 	native_catalogue, native_provider, native_catalogue_report, native_catalogue_link,
 	bootstrap_bindings, binding_inventory, native_header_inventory,
 )
+from libc_tests import native_c_bindings
 from discovery_tests import runner_discovery
 from document_tests import runner_documents
 from job_tests import runner_jobs, runner_schedule
@@ -34,13 +35,13 @@ from module_tests import (
 )
 from rejection_tests import case_diagnostics, case_sources, cases as rejection_cases, check_rejections, check_type_rejection, rejections
 from runner_support import (
-	bootstrap, bootstrap_api, build, compiler, development_paths, fingerprint, inspect_json, llvm, report, run_example,
-	selected, source_build, unique,
+	bootstrap, bootstrap_api, build, compiler, development_paths, fingerprint, inspect_json, llvm,
+	project_headers, report, run_example, selected, source_build, unique,
 )
 from runner import Config
 from runner.discovery import legacy
 from runner.schedule import run_selected, workers
-from runner.operations import Operations
+from runner.operations import Operations, binding_args
 from runner.plan import BINDINGS, VERSION, groups, plan, prepare, resolve
 from runner_tests import runner_context, runner_operations, runner_process
 from reproduction import compiler_root, native_fixpoint as verify_fixpoint, native_reproduction
@@ -173,8 +174,8 @@ def native_allocation():
 	driver = build / "xllc"
 	path = Path("tests/fixtures/pilot/allocation.xlls")
 	stage1 = runpy.run_path(bootstrap)
-	baseline = stage1["expand"](stage1["read_module"](path))
-	native = subprocess.check_output([driver, "expand", path], timeout=15)
+	baseline = stage1["expand"](stage1["read_module"](path, registrations=binding_args()[1:]))
+	native = subprocess.check_output([driver, "expand", path, *binding_args()], timeout=15)
 
 	def layouts(ir, name):
 		"""Collect only computed layout pairs, excluding injected raw overflow probes."""
@@ -195,11 +196,11 @@ def native_allocation():
 		' &ret @arena.create<i8>(&addr(~arena), &addr(~out))\n}\n')
 	output = build / "allocation-mismatch.ll"
 	output.write_bytes(b"previous output\n")
-	result = subprocess.run([driver, "expand", source, "-o", output], capture_output=True, timeout=15)
+	result = subprocess.run([driver, "expand", source, *binding_args(), "-o", output], capture_output=True, timeout=15)
 	if result.returncode != 1 or result.stdout or output.read_bytes() != b"previous output\n":
 		# A rejected call may not replace an earlier successful expansion.
 		sys.exit(f"native_allocation: failed output preservation: {result}")
-	result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+	result = subprocess.run([driver, "check", source, *binding_args(), "--json"], capture_output=True, timeout=15)
 	error, = report(result, 1)["diagnostics"]
 	if (error["code"] != "invalid_reference_argument" or not error.get("help")
 			or selected(source.read_bytes(), error["location"]) != "&addr(~out)"):
@@ -302,8 +303,8 @@ def native_append_parity():
 
 	def compare(*args):
 		"""Python lacks inspect. Compare its compiler A and native rebuild B on the same path."""
-		a = subprocess.check_output([build / "stage-1/xllc", *args], timeout=15)
-		b = subprocess.check_output([build / "stage-2/xllc", *args], timeout=15)
+		a = subprocess.check_output([build / "stage-1/xllc", *args, *binding_args()], timeout=15)
+		b = subprocess.check_output([build / "stage-2/xllc", *args, *binding_args()], timeout=15)
 		if a != b:
 			# Identify the failing command without dumping the included modules.
 			sys.exit(f"native_append_parity: A/B mismatch for {args}")
@@ -332,7 +333,7 @@ def native_append_parity():
 			sys.exit(f"native_append_parity: wrong inspected body for {stem}")
 
 		# Execute the exact IR being compared, including the shared failure and retry checks.
-		bootstrap_ir = python["expand"](python["read_module"](path))
+		bootstrap_ir = python["expand"](python["read_module"](path, registrations=binding_args()[1:]))
 		for label, ir in (("bootstrap", bootstrap_ir), ("native", compare("expand", path))):
 			# Receiver selection and local inference must add no instructions.
 			if ir != baseline.setdefault(label, ir):
@@ -1165,7 +1166,7 @@ def link_host_fixture(name):
 	source = Path("tests/native") / f"{name}.xlls"
 	program = build / f"native_{name}"
 	bitcode = program.with_suffix(".bc")
-	subprocess.run([compiler, "build", source, "-o", bitcode], check=True)
+	subprocess.run([compiler, "build", source, *binding_args(), "-o", bitcode], check=True)
 	clang = shlex.split(os.environ.get("CLANG") or str(llvm / "clang"))
 	flags = shlex.split(os.environ.get("LDFLAGS", ""))
 	subprocess.run([*clang, *flags, bitcode, "-o", program], check=True)
@@ -1253,7 +1254,7 @@ def native_source():
 def native_json():
 	"""Parse a compact native document with strict byte and key checks."""
 	output = build / "native_json.bc"
-	subprocess.run([compiler, "build", "tests/native/native_json.xlls", "-o", output], check=True)
+	subprocess.run([compiler, "build", "tests/native/native_json.xlls", *binding_args(), "-o", output], check=True)
 	data = (bytes(range(32)) + b'"\\' + "café雪🪴".encode() + b"x" * 512
 		+ b"\x80\xc0\xaf|\xed\xa0\x80|\xf4\x90\x80\x80|\xe2\x82Z\xf0\x9f")
 	(build / "json-input.bin").write_bytes(data)
@@ -1559,7 +1560,7 @@ def native_import_calls():
 	"""Verify selected declarations, mapped operands and execution through the host ABI."""
 	driver = build / "xllc"
 	probe = Path("tests/native/import_calls.xlls")
-	env = dict(os.environ, XLLC_BINDINGS_DIR=str(Path("bindings").resolve()))
+	env = dict(os.environ)
 	clang = shlex.split(os.environ.get("CLANG") or str(llvm / "clang"))
 	link = clang + shlex.split(os.environ.get("LDFLAGS", ""))
 	with tempfile.TemporaryDirectory(dir=build, prefix="import calls ") as folder:
@@ -1567,7 +1568,7 @@ def native_import_calls():
 
 		def expand(path):
 			"""Return exact expanded bytes so every untouched source gap is testable."""
-			return subprocess.run([driver, "expand", path], env=env, capture_output=True, check=True, timeout=15).stdout
+			return subprocess.run([driver, "expand", path, *binding_args()], env=env, capture_output=True, check=True, timeout=15).stdout
 
 		ir = expand(probe)
 		expected = [b"declare ptr @malloc(i64)", b"declare i64 @strlen(ptr)", b"declare void @free(ptr)", b"declare i32 @printf(ptr, ...)"]
@@ -1582,7 +1583,7 @@ def native_import_calls():
 				sys.exit(f"native_import_calls: missing {operand!r}")
 		bc = work / "host.bc"
 		app = work / "host"
-		subprocess.run([driver, "build", probe, "-o", bc], env=env, check=True, timeout=30)
+		subprocess.run([driver, "build", probe, *binding_args(), "-o", bc], env=env, check=True, timeout=30)
 		subprocess.run([*link, bc, "-o", app], check=True, timeout=30)
 		run = subprocess.run([app], capture_output=True, timeout=10)
 		if run.returncode or run.stdout != b"42\n" or run.stderr:
@@ -2037,7 +2038,7 @@ def native_package():
 def native_edges():
 	"""Compare physical directive ranges in discovery and both inspection formats."""
 	helper = build / "native_edges.bc"
-	subprocess.run([compiler, "build", "tests/native/native_edges.xlls", "-o", helper], check=True)
+	subprocess.run([compiler, "build", "tests/native/native_edges.xlls", *binding_args(), "-o", helper], check=True)
 	with tempfile.TemporaryDirectory(dir=build) as directory:
 		base = Path(directory)
 		(base / "sub").mkdir()
@@ -2797,7 +2798,7 @@ def native_inspect():
 
 	def inspect(path):
 		"""Collect the inventory and diagnostics independently for each invocation."""
-		return subprocess.run([driver, "inspect", path], env=env, capture_output=True, timeout=15)
+		return subprocess.run([driver, "inspect", path, *binding_args()], env=env, capture_output=True, timeout=15)
 
 	result = inspect(compiler_root)
 	if result.returncode or result.stderr:
@@ -2805,8 +2806,8 @@ def native_inspect():
 		sys.exit(f"native_inspect: compiler root failed: {result.stderr!r}")
 	compiler_doc = inspect_json(compiler_root)
 	# Match the selected provider without treating virtual paths as checkout files.
-	headers = Path(os.environ.get("XLLC_BINDINGS_DIR", "builtin"))
-	if str(headers / "errno.xlls") not in compiler_doc["sources"]:
+	headers = project_headers()
+	if str(headers["errno.h"]) not in compiler_doc["sources"]:
 		# The shared wrapper selects the host accessor through the errno header.
 		sys.exit("native_inspect: missing errno binding")
 	# The driver shares usage reporting without pulling in the CLI dispatcher.
@@ -2818,7 +2819,7 @@ def native_inspect():
 	anchors = {(compiler_doc["sources"][item["source"]], item["name"]) for item in compiler_doc["declarations"]}
 	for source, name, entry in (
 		("lib/platform.xlls", "@system.errno", "define internal @system.errno -> i32"),
-		(headers / "string.xlls", "@strcmp", "declare external @strcmp -> i32"),
+		(headers["string.h"], "@strcmp", "declare external @strcmp -> i32"),
 		("lib/buffer.xlls", "%Buffer", "&struct %Buffer"),
 		("lib/buffer.xlls", "@buffer.append", "define internal @buffer.append -> i1"),
 		("module/type.xlls", "Type", "Type.Pointer = 2"),
@@ -3136,7 +3137,7 @@ def native_inspect_json():
 		# Missing input and unreadable roots have no original byte locations.
 		sys.exit(f"unexpected unlocated errors: {error}, {usage}")
 	output = build / "native_report.bc"
-	subprocess.run([compiler, "build", "tests/native/native_report.xlls", "-o", output], check=True)
+	subprocess.run([compiler, "build", "tests/native/native_report.xlls", *binding_args(), "-o", output], check=True)
 	error, = report(subprocess.run([llvm / "lli", output], capture_output=True, timeout=10), 1)["diagnostics"]
 	if error["data"] != {"original": '"\\\0\n', "offset": -42} or error.get("data_truncated") is not True:
 		# The first value survives rejection of the duplicate integer key.
@@ -3421,7 +3422,7 @@ def native_expand_sections():
 			sys.exit(f"native_expand_sections: unexpected recovery: {result}")
 
 	helper = build / "native_sections.bc"
-	subprocess.run([compiler, "build", "tests/native/native_sections.xlls", "-o", helper], check=True)
+	subprocess.run([compiler, "build", "tests/native/native_sections.xlls", *binding_args(), "-o", helper], check=True)
 	result = subprocess.run([llvm / "lli", helper], capture_output=True, timeout=15)
 	if result.returncode or result.stderr or b'"start": %xllc_.1 = alloca i8\nbr label %xllc_.if.1' not in result.stdout:
 		# The helper checks private state and exposes its generated entry for assembly.
@@ -3667,7 +3668,7 @@ def native_expand_fields():
 		# Human guidance remains usable without the structured renderer.
 		sys.exit(f"native_expand_fields: missing field choices: {result}")
 	helper = build / "native_fields.bc"
-	subprocess.run([compiler, "build", "tests/native/native_fields.xlls", "-o", helper], check=True)
+	subprocess.run([compiler, "build", "tests/native/native_fields.xlls", *binding_args(), "-o", helper], check=True)
 	report = subprocess.run([llvm / "lli", helper], capture_output=True, check=True, timeout=15)
 	error, scratch = json.loads(report.stdout, object_pairs_hook=unique)["diagnostics"]
 	if error["code"] != "unknown_field" or "data_truncated" in error or error["data"] != {
@@ -3978,8 +3979,8 @@ def native_inferred_bindings():
 		sys.exit("native_inferred_bindings: incorrect result")
 
 	pilot = Path("tests/fixtures/pilot")
-	inferred = subprocess.check_output([driver, "expand", pilot / "collections.xlls"], timeout=15)
-	if inferred != subprocess.check_output([driver, "expand", pilot / "receiver.xlls"], timeout=15):
+	inferred = subprocess.check_output([driver, "expand", pilot / "collections.xlls", *binding_args()], timeout=15)
+	if inferred != subprocess.check_output([driver, "expand", pilot / "receiver.xlls", *binding_args()], timeout=15):
 		# Inferring an erased local must preserve the independent pre-growth snapshot.
 		sys.exit("native_inferred_bindings: changed erased snapshot")
 	check_append(inferred)
@@ -4227,8 +4228,7 @@ def native_type_substitution():
 	folder = Path("tests/fixtures/type_substitution")
 	inputs = case_sources(folder.name, folder)
 	source.write_text(inputs.pop("qualified"))
-	env = dict(os.environ, XLLC_BINDINGS_DIR=str(Path("bindings").resolve()))
-	calls = subprocess.check_output([driver, "expand", source], env=env, timeout=15)
+	calls = subprocess.check_output([driver, "expand", source, *binding_args()], timeout=15)
 	if b"@address = global ptr @strlen" not in calls or b"call i64 @strlen(ptr %" not in calls or calls.count(b"load ptr") != 1:
 		# The call requires one load and the global needs only a constant address.
 		sys.exit(f"native_type_substitution: qualified operand edits: {calls!r}")
@@ -4813,8 +4813,8 @@ def native_receivers():
 	"""Compare direct and borrowed collection calls and locate rejected receivers."""
 	driver = build / "xllc"
 	pilot = Path("tests/fixtures/pilot")
-	ir = subprocess.check_output([driver, "expand", pilot / "receiver.xlls"], timeout=15)
-	if ir != subprocess.check_output([driver, "expand", pilot / "append.xlls"], timeout=15):
+	ir = subprocess.check_output([driver, "expand", pilot / "receiver.xlls", *binding_args()], timeout=15)
+	if ir != subprocess.check_output([driver, "expand", pilot / "append.xlls", *binding_args()], timeout=15):
 		# Receiver selection must preserve hidden layout operands and reference identity.
 		sys.exit("native_receivers: receiver and direct append IR differ")
 	check_append(ir)
@@ -5515,7 +5515,7 @@ def native_owner_slots(job):
 	"""Verify external slot lifetimes, overlapping relocation and return preservation."""
 	driver = build / "xllc"
 	path = Path("tests/native/owner_slots.xlls")
-	ir = subprocess.check_output([driver, "expand", path], timeout=15)
+	ir = subprocess.check_output([driver, "expand", path, *binding_args()], timeout=15)
 	install = ir.split(b"define internal i1 @install(", 1)[1].split(b"\n}", 1)[0]
 	dst = re.search(rb"(%\S+) = getelementptr %Resource, ptr %dst,", install)
 	tmp = re.search(rb"call i1 @acquire\(ptr (%\S+),", install)
@@ -5618,7 +5618,7 @@ def native_erased():
 		(Path("tests/fixtures/pilot/append.xlls"), 0, check_append),
 	):
 		# Execute the same native IR whose instruction order was checked.
-		ir = subprocess.check_output([driver, "expand", path], timeout=15)
+		ir = subprocess.check_output([driver, "expand", path, *binding_args()], timeout=15)
 		verify(ir)
 		output = build / f"native-{path.stem}.bc"
 		subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
@@ -5691,7 +5691,7 @@ def native_aliases():
 	driver = build / "xllc"
 	path = Path("tests/run/generic_aliases.xlls")
 	check_aliases(subprocess.check_output([driver, "expand", path], timeout=15))
-	check_reserve(subprocess.check_output([driver, "expand", "tests/fixtures/pilot/reserve.xlls"], timeout=15))
+	check_reserve(subprocess.check_output([driver, "expand", "tests/fixtures/pilot/reserve.xlls", *binding_args()], timeout=15))
 	inventory = report(subprocess.run([driver, "inspect", path, "--json"], capture_output=True, timeout=15), 0)
 	data = path.read_bytes()
 	nodes = inventory["declarations"][0]
@@ -6101,7 +6101,7 @@ def native_standalone(job):
 
 	def audit(root):
 		"""Use each root's own source IDs to locate inaccessible references."""
-		result = subprocess.run([driver, "inspect", root, "--usage", "--json"], capture_output=True, timeout=30)
+		result = subprocess.run([driver, "inspect", root, *binding_args(), "--usage", "--json"], capture_output=True, timeout=30)
 		doc = report(result, 0)
 		sources = doc["sources"]
 		if not sources or sources[0] != str(root.resolve()):
@@ -6121,7 +6121,7 @@ def native_standalone(job):
 	sources = [path for path in inventory["sources"] if not path.startswith("builtin/")]
 	for path in sources:
 		root = Path(path)
-		result = subprocess.run([driver, "check", root], capture_output=True, timeout=30)
+		result = subprocess.run([driver, "check", root, *binding_args()], capture_output=True, timeout=30)
 		if result.returncode or result.stdout or result.stderr:
 			# Diagnostics may name an included leaf, so retain the failing entry point too.
 			detail = (result.stderr or result.stdout).decode(errors="replace")
@@ -6176,11 +6176,11 @@ def native_check(job):
 
 		# These roots must resolve platform and CLI declarations without compiler siblings.
 		for unit in ("lib/process", "assembler", "commands/forward", "commands/driver", "commands/usage"):
-			check(0, inputs=(Path(f"src/{unit}.xlls").resolve(),))
+			check(0, inputs=(Path(f"src/{unit}.xlls").resolve(), *binding_args()))
 
 		# Exercise field layouts, shared diagnostics and both recursive module families.
 		for unit in ("type", "contexts", "implementations", "aliases", "cleanup", "scalar", "path"):
-			check(0, inputs=(Path(f"src/module/{unit}.xlls").resolve(),))
+			check(0, inputs=(Path(f"src/module/{unit}.xlls").resolve(), *binding_args()))
 
 		# Recovery across functions must still produce one ordered document.
 		source.write_bytes(b"define i32 @one() {\n &ret ~unknown\n}\ndefine i32 @two() {\n &ret ~missing\n}\n")
@@ -7559,7 +7559,7 @@ def native_stats():
 
 	# Synthesize an all-zero clock reading independently of real command timings.
 	fixture = build / "timing.bc"
-	subprocess.run([driver, "build", "tests/native/native_timing.xlls", "-o", fixture], check=True)
+	subprocess.run([driver, "build", "tests/native/native_timing.xlls", *binding_args(), "-o", fixture], check=True)
 	zero = subprocess.run([llvm / "lli", fixture], capture_output=True, check=True)
 	if zero.stdout or any(rows(zero.stderr, ["load"])[0].values()):
 		# A skipped collect and a measured zero load must remain distinct.
@@ -7747,7 +7747,9 @@ def registered():
 			assembly_error, scanner, scanner_lists, managed_types, bootstrap_imports, bootstrap_headers, bootstrap_bindings,
 			bootstrap_record_order, generic
 		),
-		*groups(generic_allocation, generic_aliases, generic_reserve, shared=True),
+		*groups(generic_allocation, shared=True, assets=(BINDINGS,), bindings=True),
+		*groups(generic_aliases, shared=True),
+		*groups(generic_reserve, shared=True, assets=(BINDINGS,), bindings=True),
 		*groups(bootstrap_fallible, bootstrap_defer, generic_locals),
 		*groups(generic_receivers, generic_storage, shared=True),
 		*groups(erased_errors),
@@ -7757,92 +7759,116 @@ def registered():
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include,
 			include_missing, constants, constants_errors, shared=True
 		),
+		*groups(native_cli, native=True),
+		*groups(native_c_bindings, native=True, bindings=True),
 		*groups(
-			native_cli, native_c_bindings, native_binding_files, native_web_bindings, native_binding_directories, native_binding_includes, native_inspect_bindings,
-			native_embedded_bindings, native_installed_bindings, native=True
+			native_binding_files, native_web_bindings, native_binding_directories, native_binding_includes,
+			native_inspect_bindings, native_embedded_bindings, native_installed_bindings, native=True
 		),
 		# Nightly packaging patches the process environment, module path and clock.
 		*groups(native_package, native=True, barrier=True),
-		*groups(
-			native_catalogue,
-			legacy(native_imports), native_opaque_types, native_import_calls, native_inspect_imports, native_stats,
-			native_machine_report, native=True
-		),
+		*groups(native_catalogue, legacy(native_imports), native=True, bindings=True),
+		*groups(native_opaque_types, native=True),
+		*groups(native_import_calls, native=True, bindings=True),
+		*groups(native_inspect_imports, native=True),
+		*groups(native_stats, native=True, bindings=True),
+		*groups(native_machine_report, native=True),
 		# Standalone only reads the prepared compiler and sources and buffers its report.
-		*groups(native_standalone, native=True, context=True, isolated=True),
-		*groups(native_check, native=True, context=True, parallel=True),
+		*groups(native_standalone, native=True, context=True, isolated=True, bindings=True),
+		*groups(native_check, native=True, context=True, parallel=True, bindings=True),
 		*groups(native_depfile, native=True),
 		*groups(bootstrap_embed),
+		*groups(native_slice_inventory, native_embed, native=True),
+		*groups(native_assets, native=True, bindings=True),
 		*groups(
-			native_slice_inventory, native_embed, native_assets, legacy(native_named_bytes), native_byte_lengths,
-			native_driver, native_workspace, native_optimized, native_codegen, native_link,
-			native_catalogue_link, native_catalogue_report, native_provider, native_forward,
-			native_saved_reports, native_build, native=True
+			legacy(native_named_bytes), native_byte_lengths, native_driver, native_workspace, native_optimized,
+			native_codegen, native_link, native_catalogue_link, native_catalogue_report, native=True
 		),
+		*groups(native_provider, native=True, bindings=True),
+		*groups(native_forward, native_saved_reports, native_build, native=True),
+		*groups(native_str, shared=True),
 		*groups(
-			native_str, native_storage, native_process, native_assembler, native_source, native_fmt,
-			native_json, native_diagnostic, native_scanner, native_bitrows, native_index, shared=True
+			native_storage, native_process, native_assembler, native_source, native_fmt, native_json,
+			native_diagnostic, native_scanner, native_bitrows, native_index, shared=True, bindings=True
 		),
-		*groups(native_edges, native=True),
+		*groups(native_edges, native=True, bindings=True),
 		# The include walker, collector and interface checks own separate generated inputs.
-		*groups(native_include, native=True, context=True, parallel=True),
-		*groups(native_module, shared=True, assets=(VERSION, BINDINGS), context=True, parallel=True),
-		*groups(native_types, native_functions, shared=True, context=True, parallel=True),
-		*groups(native_candidates, native_visibility, shared=True, assets=(BINDINGS,)),
+		*groups(native_include, native=True, context=True, parallel=True, bindings=True),
+		*groups(native_module, shared=True, assets=(VERSION, BINDINGS), context=True, parallel=True, bindings=True),
+		*groups(native_types, native_functions, shared=True, context=True, parallel=True, bindings=True),
+		*groups(native_candidates, native_visibility, shared=True, assets=(BINDINGS,), bindings=True),
 		*groups(
 			native_managed_visibility, native_managed_access, native_operand_access, native_selective,
 			legacy(native_mixed), native_mixed_headers, native=True
 		),
 		# Private provider and resolver roots allow these adjacent checks to overlap.
-		*groups(native_external_views, shared=True, assets=(BINDINGS,), context=True, parallel=True),
+		*groups(native_external_views, shared=True, assets=(BINDINGS,), context=True, parallel=True, bindings=True),
 		*groups(native_physical, native=True, context=True, parallel=True),
-		*groups(native_resolve, shared=True, assets=(VERSION, BINDINGS), context=True, parallel=True),
 		*groups(
-			native_inspect, native_inspect_usage, native_inspect_symbol, native_inspect_refs,
-			native_inspect_type_refs, native=True
+			native_resolve, shared=True, assets=(VERSION, BINDINGS), context=True, parallel=True,
+			bindings=True
 		),
+		*groups(native_inspect, native=True, bindings=True),
+		*groups(native_inspect_usage, native=True),
+		*groups(native_inspect_symbol, native=True, bindings=True),
+		*groups(native_inspect_refs, native_inspect_type_refs, native=True),
 		*groups(native_inspect_literal_refs, native=True, context=True),
 		*groups(
 			legacy(native_callable_types), native_callback_contracts, legacy(native_callback_calls),
-			legacy(native_callback_inference),
-			native_callback_paths, legacy(native_callback_pilot), legacy(native_inspect_json, "inspect_generics"),
-			legacy(native_expand), native=True
+			legacy(native_callback_inference), native_callback_paths, legacy(native_callback_pilot),
+			native=True
 		),
+		*groups(legacy(native_inspect_json, "inspect_generics"), native=True, bindings=True),
+		*groups(legacy(native_expand), native=True),
 		*groups(native_expand_function, native=True, context=True),
+		*groups(native_expand_module, native_record_order, native=True),
 		*groups(
-			native_expand_module, native_record_order, native_expand_sections, legacy(native_expand_bindings),
-			legacy(native_expand_scalar, execute=True), legacy(native_expand_operands, execute=True),
-			legacy(native_expand_paths, "expand_paths", "opaque_elements", execute=True),
-			legacy(native_expand_fields, "expand_fields", "ssa_fields", execute=True),
+			native_expand_sections, legacy(native_expand_bindings), legacy(native_expand_scalar, execute=True),
+			legacy(native_expand_operands, execute=True), native=True, bindings=True
+		),
+		*groups(legacy(native_expand_paths, "expand_paths", "opaque_elements", execute=True), native=True),
+		*groups(
+			legacy(native_expand_fields, "expand_fields", "ssa_fields", execute=True), native=True,
+			bindings=True
+		),
+		*groups(
 			legacy(native_expand_calls, "expand_calls", "borrowing"),
 			legacy(native_expand_conditionals, execute=True), legacy(native_expand_loops, execute=True),
-			legacy(native_expand_literals, execute=True),
-			legacy(native_generic_abi), legacy(native_generic_calls), legacy(native_generic_evidence),
-			native_generic_paths,
-			legacy(native_generic_headers), legacy(native_aliases), native_slots, legacy(native_erased),
-			legacy(native_result_producers),
-			legacy(native_result_propagation), legacy(native_result_bindings), native=True
+			legacy(native_expand_literals, execute=True), legacy(native_generic_abi),
+			legacy(native_generic_calls), legacy(native_generic_evidence), native_generic_paths,
+			legacy(native_generic_headers), native=True
+		),
+		*groups(legacy(native_aliases), native=True, bindings=True),
+		*groups(native_slots, native=True),
+		*groups(legacy(native_erased), native=True, bindings=True),
+		*groups(
+			legacy(native_result_producers), legacy(native_result_propagation), legacy(native_result_bindings),
+			native=True
 		),
 		*groups(
 			legacy(native_nested_propagation), legacy(native_defer), legacy(native_conditional_defer),
 			legacy(native_owned_bindings), native=True, context=True
 		),
 		*groups(native_owner_contracts, native=True),
+		*groups(legacy(native_owner_moves), legacy(native_owner_parameters), native=True, context=True),
+		*groups(legacy(native_owner_slots), native=True, context=True, bindings=True),
+		*groups(legacy(native_indirect), native=True, context=True),
+		*groups(legacy(native_receivers), native=True, bindings=True),
 		*groups(
-			legacy(native_owner_moves), legacy(native_owner_parameters), legacy(native_owner_slots),
-			legacy(native_indirect), native=True, context=True
+			legacy(native_input_access), native_builtin_destroy, native_traits, native_witness_access,
+			native_contexts, legacy(native_typed_operands, "typed_operands", "pointer_operands"),
+			native=True
 		),
+		*groups(legacy(native_inferred_bindings), native_append_parity, native=True, bindings=True),
 		*groups(
-			legacy(native_receivers), legacy(native_input_access),
-			native_builtin_destroy, native_traits, native_witness_access, native_contexts,
-			legacy(native_typed_operands, "typed_operands", "pointer_operands"), legacy(native_inferred_bindings),
-			native_append_parity, legacy(native_nested_inference),
-			legacy(native_local_queries), legacy(native_local_aliases), legacy(native_type_substitution),
-			legacy(native_materialized_operands),
-			native_allocation, native=True
+			legacy(native_nested_inference), legacy(native_local_queries), legacy(native_local_aliases),
+			native=True
 		),
+		*groups(legacy(native_type_substitution), native=True, bindings=True),
+		*groups(legacy(native_materialized_operands), native=True),
+		*groups(native_allocation, native=True, bindings=True),
 		*groups(binding_inventory),
-		*groups(native_header_inventory, native=True),
+		*groups(native_header_inventory, native=True, bindings=True),
 		# Both source builds edit and rebuild only their private copies.
 		*groups(native_development_graph, native_development_recovery, context=True, isolated=True),
 		*groups(native_fixpoint, native=True, context=True, parallel=True),

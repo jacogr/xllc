@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from decimal import Decimal, InvalidOperation
 import json
 from pathlib import Path
@@ -15,6 +17,26 @@ from typing import Sequence
 
 from . import Case
 from .process import Failure, Job
+
+
+# Legacy procedures call shared helpers without passing a Job.
+_project = ContextVar("project_bindings", default=())
+
+
+@contextmanager
+def project_bindings(config, enabled):
+	"""Scope registrations to one Python procedure or declarative preparation."""
+	token = _project.set(config.binding_args if enabled else ())
+	try:
+		yield
+	finally:
+		# Neither failure nor thread reuse may affect a later selection.
+		_project.reset(token)
+
+
+def binding_args():
+	"""Return only this procedure's explicit compiler registration arguments."""
+	return _project.get()
 
 
 def unique(pairs):
@@ -71,6 +93,7 @@ class Operations:
 		self.case = case
 		self.config = job.group.config
 		self.line = line
+		self.bindings = binding_args()
 
 	def _source(self, source: str | Path) -> Path:
 		"""Fixture names are strings. Explicit relative paths start at the checkout."""
@@ -89,13 +112,13 @@ class Operations:
 		"""Use the native frontend even when shared builds use the bootstrap."""
 		path = self._source(source)
 		options.setdefault("stderr", b"")
-		return self.run("expand", [self.config.native, "expand", path, *flags], inputs=[path], **options).stdout
+		return self.run("expand", [self.config.native, "expand", path, *self.bindings, *flags], inputs=[path], **options).stdout
 
 	def compile_bc(self, source: str | Path, output: Path, **options) -> Path:
 		"""Only the common build interface accepts the selected compiler."""
 		path = self._source(source)
 		output = self.case.work / output
-		self.run("build", [self.config.compiler, "build", path, "-o", output], inputs=[path], **options)
+		self.run("build", [self.config.compiler, "build", path, *self.bindings, "-o", output], inputs=[path], **options)
 		return output
 
 	def assemble(self, ir: bytes, output: Path, **options) -> Path:
@@ -147,7 +170,7 @@ class Operations:
 	def machine(self, command: str, source: str | Path, flags: Sequence[str], status: int, **options) -> tuple:
 		"""Retain the original process and the validated single machine document."""
 		path = self._source(source)
-		args = [self.config.native, command, path, *flags, "--json"]
+		args = [self.config.native, command, path, *self.bindings, *flags, "--json"]
 		result = self.run(command, args, inputs=[path], status=status, stderr=b"", **options)
 		return result, report(result, status)
 

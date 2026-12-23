@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 
+from runner.operations import binding_args
 from runner_support import build, inspect_json, report, selected
 
 
@@ -25,7 +26,7 @@ def fixture(name):
 
 def symbol_json(env, path, name, status=0, *extra):
 	"""Validate one focused report, including any expected diagnostic."""
-	args = [driver, "inspect", path, "--symbol", name, "--json", *extra]
+	args = [driver, "inspect", path, *binding_args(), "--symbol", name, "--json", *extra]
 	return report(subprocess.run(args, env=env, capture_output=True, timeout=15), status)
 
 
@@ -36,7 +37,7 @@ def symbol_item(env, path, name):
 
 def symbol_text(env, path, name):
 	"""Read the successful text projection without requesting another JSON report."""
-	return subprocess.check_output([driver, "inspect", path, "--symbol", name], env=env, timeout=15)
+	return subprocess.check_output([driver, "inspect", path, *binding_args(), "--symbol", name], env=env, timeout=15)
 
 
 def symbol_views(env, path, name):

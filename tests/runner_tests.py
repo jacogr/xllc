@@ -57,6 +57,10 @@ def runner_context():
 		settings.clear()
 		check.assertEqual(config.compiler, root / "custom compiler")
 		check.assertEqual(config.native, root / "build/xllc")
+		# Only an enabled operation asks for the project path, independently of discovery.
+		check.assertEqual(Config(root, {}).binding_args, ("-I", str(root / "bindings")))
+		with check.assertRaisesRegex(ValueError, "BINDINGS_DIR"):
+			_ = Config(root, {"BINDINGS_DIR": ""}).binding_args
 		check.assertEqual(config.tools["lli"], root / "tool chain/lli")
 		check.assertEqual(config.env["LLVM_BIN"], str(root / "tool chain"))
 		check.assertEqual(Config(root, {"COMPILER": "bootstrap/xllc.py"}).compiler, root / "bootstrap/xllc.py")

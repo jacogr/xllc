@@ -12,18 +12,19 @@ import sys
 import tempfile
 
 from rejection_tests import cases
+from runner.operations import binding_args
 from runner_support import bootstrap, build, inspect_json, llvm, report, run_example, selected
 
 
 def native_imports():
 	"""Check file-local imports and pass-one discovery outside the repository cwd."""
 	driver = (build / "xllc").resolve()
+	# The fixture executable separately probes the legacy disk provider.
 	headers = Path("bindings").resolve()
 	clang = shlex.split(os.environ.get("CLANG") or str(llvm / "clang"))
 	link = clang + shlex.split(os.environ.get("LDFLAGS", ""))
 	env = dict(os.environ)
 	env.pop("XLLC_BINDINGS_DIR", None)
-	configured = dict(env, XLLC_BINDINGS_DIR=str(headers))
 	with tempfile.TemporaryDirectory(dir=build, prefix="imports ") as folder:
 		work = Path(folder).resolve()
 		sub = work / "child"
@@ -46,9 +47,12 @@ def native_imports():
 		)
 		child.write_text(source)
 
-		def inspect_file(status, environment=configured):
+		def inspect_file(status, environment=None):
 			"""Run from a directory that contains neither the user nor shipped provider."""
-			return report(subprocess.run([driver, "inspect", root, "--json"], cwd=work, env=environment,
+			# Explicit environment probes exercise legacy fallback without registrations.
+			flags = binding_args() if environment is None else ()
+			return report(subprocess.run([driver, "inspect", root, *flags, "--json"], cwd=work,
+				env=env if environment is None else environment,
 				capture_output=True, timeout=15), status)
 
 		doc = inspect_file(0)
@@ -59,10 +63,11 @@ def native_imports():
 			# Check resolved matches through internal records rather than extending inspect.
 			bc = work / (label + ".bc")
 			app = work / label
-			subprocess.run([*compiler, "build", "tests/native/imports.xlls", "-o", bc], check=True, timeout=30)
+			subprocess.run([*compiler, "build", "tests/native/imports.xlls", *binding_args(), "-o", bc], check=True, timeout=30)
 			subprocess.run([*link, bc, "-o", app], check=True, timeout=30)
 			subprocess.run([app, root, str(headers) + "/"], check=True, cwd=work, env=env, timeout=15)
-		result = subprocess.run([driver, "expand", root], cwd=work, env=configured, capture_output=True, check=True, timeout=15)
+		result = subprocess.run([driver, "expand", root, *binding_args()], cwd=work, env=env,
+			capture_output=True, check=True, timeout=15)
 		if b"prefix ptr @strlen" not in result.stdout or ordinary.encode() not in result.stdout:
 			# Header references change while quoted and dotted native spellings survive.
 			sys.exit(f"native_imports: unexpected expansion {result}")

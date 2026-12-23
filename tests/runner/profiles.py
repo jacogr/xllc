@@ -32,6 +32,7 @@ class Profile:
 	error: tuple
 	io: CaseIO
 	document: Document | None
+	bindings: bool = False
 
 	@property
 	def stdout(self):
@@ -143,6 +144,9 @@ def _profile(folder, name, line, props, blocks, sources):
 	if command != "program" and ("args" in props or optimized is not None):
 		# Driver rows own their argv and have no second execution mode.
 		raise ValueError("args and exit-o2 require a program")
+	if command == "driver" and "bindings" in props:
+		# Raw vectors must specify all registration flags themselves.
+		raise ValueError("raw driver cannot use bindings")
 	if command == "driver" and ("source" in props or error):
 		# The raw vector cannot acquire implicit source or report arguments.
 		raise ValueError("raw driver cannot use source or error presets")
@@ -178,7 +182,7 @@ def _profile(folder, name, line, props, blocks, sources):
 	if command != "driver":
 		# Only a raw command can omit its source.
 		source = _source(folder, name, props.get("source", (None,))[0], blocks)
-	return Profile(name, line, source, command, args, status, optimized, error, io, document)
+	return Profile(name, line, source, command, args, status, optimized, error, io, document, "bindings" in props)
 
 
 def profiles(manifest, requested):
@@ -208,6 +212,9 @@ def profiles(manifest, requested):
 		if key in COMMANDS:
 			# Only the optional JSON argument vector may follow a command.
 			valid = len(args) <= 1
+		elif key == "bindings":
+			# Presence alone selects the configured project directory.
+			valid = not args
 		elif key == "error":
 			# The primary code may be followed by the expected selected text.
 			valid = len(args) in (1, 2)

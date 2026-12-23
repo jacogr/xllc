@@ -15,7 +15,8 @@ import sys
 import tempfile
 import time
 
-from reproduction import binding_args, compiler_root, digest, generations, native_fixpoint
+from reproduction import compiler_root, digest, generations, native_fixpoint
+from runner import Config
 
 
 def instructions(path):
@@ -91,7 +92,7 @@ def medians(rows):
 	return median(rows)
 
 
-def sample(directory, root, fixed, llvm, expected):
+def sample(directory, root, fixed, llvm, expected, binding_args):
 	"""Run identical external and native operations, retaining all original reports."""
 	directory.mkdir()
 	driver = generations["final"]
@@ -192,6 +193,7 @@ def main():
 		# A single observation is not the repeated baseline.
 		sys.exit("bench: BENCH_RUNS must be at least 2")
 	root = Path(os.environ.get("BENCH_ROOT") or compiler_root)
+	binding_args = Config(Path.cwd()).binding_args
 	llvm = Path(os.environ.get("LLVM_BIN", ""))
 	# Benchmark the same physical header inputs as Python so each hash can be verified.
 	os.environ.pop("XLLC_BINDINGS_DIR", None)
@@ -213,7 +215,7 @@ def main():
 	results = []
 	for index in range(repeats):
 		# A fresh directory prevents any sample from accepting old artifacts.
-		result = sample(out / str(index + 1), root, fixed, llvm, expected)
+		result = sample(out / str(index + 1), root, fixed, llvm, expected, binding_args)
 		if results and result["structure"] != results[0]["structure"]:
 			# Reject input drift, unstable expansion and inconsistent structural totals.
 			raise ValueError(f"bench: sample {index + 1} differs from first sample")

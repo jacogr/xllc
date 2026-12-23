@@ -4,11 +4,13 @@
 """Exercise the serial and concurrent plans against real compiler and LLVM subprocesses."""
 
 import os
+import shlex
 from pathlib import Path
 from threading import Barrier, Event, current_thread, main_thread
 from unittest import TestCase
 
 from runner import Config
+from runner.operations import Operations, binding_args
 from runner.plan import groups, plan, resolve
 from runner.schedule import run_selected, workers
 
@@ -131,6 +133,53 @@ def runner_jobs(job):
 	check.assertIn("got 13", message)
 	check.assertEqual(stages(work).count("execute"), 1)
 	check.assertTrue((work / "programs/0/program.bc").is_file())
+
+	# The same physical input requires separate preparations for different registrations.
+	headers = root / "project headers"
+	headers.mkdir()
+	provider = headers / "api.xlls"
+	provider.write_text("&binding c <probe.h>\ndeclare i32 @abs(i32)\n")
+	settings = Config(root, {**config.env, "BINDINGS_DIR": headers.name})
+	table.write_text("plain\texit\t42\nbound\tbindings\nbound\texit\t42\nagain\tbindings\nagain\texit\t42\n")
+	work = run(selected(), settings)
+	check.assertEqual(stages(work).count("expand"), 2)
+	commands = (work / "commands.txt").read_text()
+	check.assertEqual(commands.count(" -I "), 1)
+	check.assertIn(f" -I {shlex.quote(str(headers))}", commands)
+	check.assertIn("'BINDINGS_DIR=project headers'", (work / "failure.txt").read_text())
+
+	# A unique header prevents an implicit provider from satisfying an omitted flag.
+	main.write_text("&import <probe.h> { @abs }\ndefine i32 @main() {\n  &ret @abs(-42)\n}\n")
+	table.write_text("app\tbindings\napp\texit\t42\nprobe\tbindings\nprobe\tinspect\nprobe\texit\t0\n")
+	work = run(selected(), settings)
+	check.assertIn(str(provider.resolve()), (work / "cases/probe/command-1/stdout").read_text())
+	# The unregistered sibling must still fail and replay just its own preparation.
+	table.write_text(table.read_text() + "unbound\texit\t42\n")
+	work = run(selected(), settings, fails=True)
+	failure = (work / "failure.txt").read_text()
+	check.assertIn("PASS sample/app", failure)
+	check.assertIn("TEST=sample/unbound", failure)
+	check.assertIn("'BINDINGS_DIR=project headers'", failure)
+	check.assertNotIn(" -I ", (run(selected("sample/unbound"), settings, fails=True) / "commands.txt").read_text())
+
+	def project(child):
+		"""Exercise the selected compiler and native-only operations on the same input."""
+		ops = Operations(child, child.group.case("bound"))
+		ops.compile_bc(main, Path("bound.bc"))
+		check.assertIn(str(provider.resolve()), ops.inspect(main)["sources"])
+		check.assertEqual(ops.check(main)["diagnostics"], [])
+
+	def ordinary(child):
+		"""The preceding group's registration must not reach a later default group."""
+		check.assertEqual(binding_args(), ())
+		check.assertEqual(Operations(child, child.group.case("plain")).bindings, ())
+
+	for compiler in (base.native, base.root / "bootstrap/xllc.py"):
+		# A native-only probe may use the local driver even with bootstrap selected.
+		selection = Config(root, {**settings.env, "COMPILER": str(compiler)})
+		specs = (*groups(project, shared=True, context=True, bindings=True), *groups(ordinary, context=True))
+		lines = []
+		check.assertTrue(run_selected(selection, resolve(specs), 1, emit=lambda text, **kw: lines.append(text)), lines)
 
 	# Byte-identical snippets are distinct programs with independent origins.
 	main.unlink()
@@ -352,6 +401,8 @@ def runner_schedule(job):
 	tool = root / "build/xllc"
 	tool.write_text("""#!/bin/sh
 set -e
+# Raw commands must not receive implicit binding flags or source arguments.
+test "$#" = 1
 # Exclusive creation detects shared working directories.
 set -C
 echo "$1" > same
