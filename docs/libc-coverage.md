@@ -439,6 +439,28 @@ and all six category values. In the order `LC_ALL`, `LC_COLLATE`, `LC_CTYPE`,
 Both glibc targets use 6, 3, 0, 4, 1, 2. The consumer selects and queries
 the C locale without depending on installed locale data.
 
+### Wide strings and conversions
+
+Run `python3 tools/bindings-audit.py --header wchar.h --suggest` to review
+the 59 C11 functions. The bindings cover 21 string and memory operations,
+six numeric parsers and eight conversion functions. The 24 skips cover
+wide I/O, `wcsftime` and `wcstold`. The latter returns `double` on Darwin
+arm64, `fp128` on Linux arm64 and `x86_fp80` on Linux x86-64.
+The three macro skips are separate from the function count.
+
+| Profile | wchar_t | mbstate_t size / alignment |
+|---|---|---|
+| Darwin arm64 | signed 32-bit | 128 / 8 |
+| glibc Linux arm64 | unsigned 32-bit | 8 / 4 |
+| glibc Linux x86-64 | signed 32-bit | 8 / 4 |
+
+All three align wide characters to four bytes. Keep conversion state opaque.
+The signedness difference prevents choosing both wide limits with the
+current OS selection ([#622](https://github.com/jacogr/xllc/issues/622)).
+`make test TEST=native_c_bindings` checks symbols, signatures, pointer
+permissions and a one-byte conversion followed by a wide length query in
+the C locale.
+
 ## B0 pilot for string.h
 
 See the [suggestion plan](binding-suggestions.md) for proposed declaration generation and independent ABI checks.

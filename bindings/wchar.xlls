@@ -1,0 +1,112 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Borrow a native state or pass null where libc supplies internal state.
+%Mbstate = type opaque
+
+; @skip WCHAR_MIN — wchar_t signedness differs on Linux arm64 and x86-64 (#622).
+; @skip WCHAR_MAX — wchar_t signedness differs on Linux arm64 and x86-64 (#622).
+; @skip WEOF — import the existing sentinel from <wctype.h>.
+
+; Counts below measure wide code units unless a byte count is specified.
+; Keep restricted input and output buffers disjoint.
+
+; Count wide characters before the terminator.
+declare i64 @wcslen(ptr(&const i32))
+; Copy a string with its terminator and return the destination.
+declare ptr(i32) @wcscpy(ptr(i32), ptr(&const i32))
+; Copy and pad to the limit. A full destination may lack a terminator.
+declare ptr(i32) @wcsncpy(ptr(i32), ptr(&const i32), i64)
+; Append a string and its terminator to a sufficiently large buffer.
+declare ptr(i32) @wcscat(ptr(i32), ptr(&const i32))
+; Append at most the limit plus a terminator.
+declare ptr(i32) @wcsncat(ptr(i32), ptr(&const i32), i64)
+; Compare terminated strings in native wide character order.
+declare i32 @wcscmp(ptr(&const i32), ptr(&const i32))
+; Compare up to the supplied limit or the first terminator.
+declare i32 @wcsncmp(ptr(&const i32), ptr(&const i32), i64)
+; Compare using the current collation locale.
+declare i32 @wcscoll(ptr(&const i32), ptr(&const i32))
+; Return the required transformed length excluding the terminator.
+declare i64 @wcsxfrm(ptr(i32), ptr(&const i32), i64)
+; Borrow the first match, possibly the terminator.
+declare ptr(&const i32) @wcschr(ptr(&const i32), i32)
+; Borrow the last match, possibly the terminator.
+declare ptr(&const i32) @wcsrchr(ptr(&const i32), i32)
+; Borrow the first occurrence of any character from the supplied set.
+declare ptr(&const i32) @wcspbrk(ptr(&const i32), ptr(&const i32))
+; Borrow the first substring match within the input.
+declare ptr(&const i32) @wcsstr(ptr(&const i32), ptr(&const i32))
+; Count the initial characters from the given set.
+declare i64 @wcsspn(ptr(&const i32), ptr(&const i32))
+; Count the initial characters outside the given set.
+declare i64 @wcscspn(ptr(&const i32), ptr(&const i32))
+; Split writable input in place. Keep the saved cursor for subsequent null input calls.
+declare ptr(i32) @wcstok(ptr(i32), ptr(&const i32), ptr(ptr(i32)))
+
+; Borrow the first matching code unit in a counted range.
+declare ptr(&const i32) @wmemchr(ptr(&const i32), i32, i64)
+; Compare exactly the requested number of code units.
+declare i32 @wmemcmp(ptr(&const i32), ptr(&const i32), i64)
+; Copy disjoint ranges and return the destination.
+declare ptr(i32) @wmemcpy(ptr(i32), ptr(&const i32), i64)
+; Copy ranges that may overlap and return the destination.
+declare ptr(i32) @wmemmove(ptr(i32), ptr(&const i32), i64)
+; Fill the destination with a repeated wide character.
+declare ptr(i32) @wmemset(ptr(i32), i32, i64)
+
+; A non-null end slot receives a borrowed alias into the protected input.
+; Parse a double in the current locale.
+declare double @wcstod(ptr(&const i32), ptr(ptr(&const i32)))
+; Parse a single-precision value in the current locale.
+declare float @wcstof(ptr(&const i32), ptr(ptr(&const i32)))
+; Parse a signed long using the supplied base.
+declare i64 @wcstol(ptr(&const i32), ptr(ptr(&const i32)), i32)
+; Parse a signed long long using the supplied base.
+declare i64 @wcstoll(ptr(&const i32), ptr(ptr(&const i32)), i32)
+; Parse an unsigned long using the supplied base.
+declare i64 @wcstoul(ptr(&const i32), ptr(ptr(&const i32)), i32)
+; Parse an unsigned long long using the supplied base.
+declare i64 @wcstoull(ptr(&const i32), ptr(ptr(&const i32)), i32)
+; @skip wcstold — long double returns double, fp128 or x86_fp80 by target (#589).
+
+; Convert one byte in the initial shift state or return WEOF.
+declare i32 @btowc(i32)
+; Convert a wide character to one byte or return EOF.
+declare i32 @wctob(i32)
+; Test for an initial state. Null also gives a nonzero result.
+declare i32 @mbsinit(ptr(&const %Mbstate))
+; Return the byte length of the next character, zero, -1 or -2.
+declare i64 @mbrlen(ptr(&const i8), i64, ptr(%Mbstate))
+; Decode one character from at most the supplied byte count.
+declare i64 @mbrtowc(ptr(i32), ptr(&const i8), i64, ptr(%Mbstate))
+; Encode one wide character into a sufficiently large byte buffer.
+declare i64 @wcrtomb(ptr(i8), i32, ptr(%Mbstate))
+; Decode up to the wide destination capacity. The cursor borrows the remaining bytes.
+declare i64 @mbsrtowcs(ptr(i32), ptr(ptr(&const i8)), i64, ptr(%Mbstate))
+; Encode up to the byte capacity. The cursor borrows the remaining wide input.
+declare i64 @wcsrtombs(ptr(i8), ptr(ptr(&const i32)), i64, ptr(%Mbstate))
+
+; @skip wcsftime — the standalone header cannot import the %Tm record from <time.h>.
+; @skip fwide — stream orientation requires shared %FILE identity with <stdio.h>.
+; @skip fgetwc — wide stream input requires shared %FILE identity and orientation.
+; @skip fgetws — wide stream input requires shared %FILE identity and orientation.
+; @skip fputwc — wide stream output requires shared %FILE identity and orientation.
+; @skip fputws — wide stream output requires shared %FILE identity and orientation.
+; @skip getwc — wide stream input requires shared %FILE identity and orientation.
+; @skip putwc — wide stream output requires shared %FILE identity and orientation.
+; @skip ungetwc — pushback requires shared %FILE identity and orientation.
+; @skip getwchar — defer implicit stdin orientation with wide stream input.
+; @skip putwchar — defer implicit stdout orientation with wide stream output.
+; @skip fwprintf — defer variadic formats with wide stream output.
+; @skip fwscanf — defer variadic formats and scanner redirects with wide stream input.
+; @skip wprintf — defer implicit stdout orientation with wide formatted output.
+; @skip wscanf — defer implicit stdin orientation and scanner redirects with wide input.
+; @skip swprintf — wide variadic output needs separate truncation and format checks.
+; @skip swscanf — wide variadic input needs format and scanner redirect checks.
+; @skip vfwprintf — target-specific va_list forwarding requires separate ABI review.
+; @skip vfwscanf — target-specific va_list forwarding requires separate ABI review.
+; @skip vswprintf — target-specific va_list forwarding requires separate ABI review.
+; @skip vswscanf — target-specific va_list forwarding requires separate ABI review.
+; @skip vwprintf — target-specific va_list forwarding requires separate ABI review.
+; @skip vwscanf — target-specific va_list forwarding requires separate ABI review.

@@ -589,6 +589,41 @@ def check_binding_abi(abi, clang, reviewed, expanded):
 				sys.exit(f"native_c_bindings: {key} {name} expected {target} {expected.get(target)}, got {physical} {actual.get(physical)}")
 
 
+def check_wide_annotations(abi, functions):
+	"""Check permissions, element widths and borrowed aliases erased by LLVM."""
+	wide = "ptr(&const i32)"
+	buffer = "ptr(i32)"
+	byte = "ptr(&const i8)"
+	state = "ptr(%Mbstate)"
+	# Slot zero is the result. Writable cursor slots retain read-only input pointers.
+	contracts = {
+		"wcslen": {1: wide}, "wcsxfrm": {1: buffer, 2: wide},
+		"wcstok": {0: buffer, 1: buffer, 2: wide, 3: "ptr(ptr(i32))"},
+		"wmemset": {0: buffer, 1: buffer},
+		"mbsinit": {1: "ptr(&const %Mbstate)"}, "mbrlen": {1: byte, 3: state},
+		"mbrtowc": {1: buffer, 2: byte, 4: state}, "wcrtomb": {1: "ptr(i8)", 3: state},
+		"mbsrtowcs": {1: buffer, 2: "ptr(ptr(&const i8))", 4: state},
+		"wcsrtombs": {1: "ptr(i8)", 2: "ptr(ptr(&const i32))", 4: state},
+	}
+	for name in ("wcscpy", "wcsncpy", "wcscat", "wcsncat", "wmemcpy", "wmemmove"):
+		contracts[name] = {0: buffer, 1: buffer, 2: wide}
+	for name in ("wcscmp", "wcscoll", "wcsncmp", "wcscspn", "wcsspn", "wmemcmp"):
+		contracts[name] = {1: wide, 2: wide}
+	for name in ("wcschr", "wcsrchr", "wmemchr"):
+		contracts[name] = {0: wide, 1: wide}
+	for name in ("wcspbrk", "wcsstr"):
+		contracts[name] = {0: wide, 1: wide, 2: wide}
+	for name in abi["WIDE_NUMBERS"]:
+		contracts[name] = {1: wide, 2: "ptr(ptr(&const i32))"}
+	for name, slots in contracts.items():
+		item = functions[name]
+		for slot, spelling in slots.items():
+			arg = item["parameters"][slot - 1] if slot else None
+			if (arg and arg["mode"] != "ordinary") or (arg["type"] if arg else item["return"])["spelling"] != spelling:
+				# Reject a lost qualifier even when the native signature still matches.
+				sys.exit(f"native_c_bindings: changed wide pointer for {name} slot {slot}")
+
+
 def check_binding_annotations(abi, functions):
 	"""Preserve source contracts that have identical opaque pointer ABIs."""
 	# Slot zero denotes the result. Test both sides of the access contract
@@ -827,6 +862,11 @@ def native_c_bindings():
 			missing = set(names) - reviewed[key].keys()
 			if missing:
 				sys.exit(f"native_c_bindings: {host} missing {key} {sorted(missing)}")
+		omissions.update(("wchar.h", name) for name in abi["WIDE_MACROS"])
+		for name in abi["WIDE_DEFERRED"]:
+			# Account for every omitted wide function in both active catalogues.
+			if ("wchar.h", name) not in skips:
+				sys.exit(f"native_c_bindings: {host} missing {name} deferral")
 		for name in abi["STAT_DEFERRED"]:
 			# Require an explanation for every layout or mode argument deferral.
 			if ("sys/stat.h", name) not in skips:
@@ -859,6 +899,9 @@ def native_c_bindings():
 				if item["kind"] == "function":
 					source = Path(doc["sources"][item["source"]])
 					actual[selected(source.read_bytes(), item)] = source
+			# Conversion state has different native storage on Darwin and glibc.
+			if not any(item["name"] == "%Mbstate" and item.get("rhs") == "opaque" for item in doc["declarations"]):
+				sys.exit("native_c_bindings: expected opaque conversion state")
 			# Locale data belongs to libc. The public handle exposes no fields.
 			if not any(item["name"] == "%Lconv" and item.get("rhs") == "opaque" for item in doc["declarations"]):
 				sys.exit("native_c_bindings: expected opaque locale conventions")
@@ -887,6 +930,7 @@ def native_c_bindings():
 				# Check scanner permissions by public name even on glibc redirects.
 				functions[public] = functions[physical[1:]]
 			check_binding_annotations(abi, functions)
+			check_wide_annotations(abi, functions)
 			bad = work / "protected-match.xlls"
 			bad.write_text('&import <string.h> { @memchr, @memset }\n'
 				'define void @bad(ptr(&const) %p) {\n %hit = @memchr(%p, 0, 1)\n @memset(%hit, 1, 1)\n &ret\n}\n')

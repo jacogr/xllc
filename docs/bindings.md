@@ -17,6 +17,7 @@ The [maintained disk bindings](../bindings) cover the compiler's libc and POSIX 
 |---|---|
 | [locale.h](../bindings/locale.xlls) | setlocale, localeconv and the six C11 category constants |
 | [ctype.h](../bindings/ctype.xlls) | C11 narrow character predicates and case conversions |
+| [wchar.h](../bindings/wchar.xlls) | Wide strings, memory, numeric parsing and multibyte conversions |
 | [wctype.h](../bindings/wctype.xlls) | C11 wide character predicates, case conversions, named classes and transformations, plus `&WEOF` |
 | [stdlib.h](../bindings/stdlib.xlls) | malloc, calloc, realloc, aligned_alloc, free, exit, getenv, realpath, mkstemp, mkdtemp, atoi, atol, atoll, strtol, strtoll, strtoul, strtoull, atof, strtod, strtof |
 | [math.h](../bindings/math.xlls) | Scalar trigonometry, hyperbolic functions, powers, logarithms, scaling, rounding, remainders, error and gamma functions, minimum and maximum, fused multiply-add, decomposition and NaN construction |
@@ -216,6 +217,29 @@ define i32 @main() {
     unreachable
 }
 ```
+
+### Wide strings and conversion state
+
+Store wide strings as NUL-terminated `i32` code units. `@wcslen` excludes the
+terminator. Wide memory counts are in code units. The signedness of
+`wchar_t` varies by target, so use the native comparison functions when
+ordering wide characters. Search results and numeric end pointers borrow
+the input. Keep it alive while using them. `@wcstok` modifies its input
+and saves a cursor into the same buffer.
+
+`@mbrtowc` consumes at most the given byte count. Check its `i64` result
+before using the output. Zero indicates the terminator, -1 an encoding
+error and -2 an incomplete character. A positive byte count indicates
+one decoded character. For `@mbsrtowcs` the destination capacity counts wide
+characters. For `@wcsrtombs` it counts bytes. Both take a writable cursor
+pointing to read-only input. A complete conversion through the terminator
+sets the cursor to null when writing output.
+
+`%Mbstate` is opaque. Pass a compatible state supplied by native code or
+null for the conversion function's internal state. Avoid sharing internal
+state across concurrent or interleaved conversions. `@mbsinit(null)`
+returns nonzero and does not inspect another function's internal state.
+Import `&WEOF` from `<wctype.h>`.
 
 ### Directory streams
 
