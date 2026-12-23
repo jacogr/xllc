@@ -13,8 +13,8 @@
 ; Authored selections keep their sigils, duplicates and exact source ranges.
 %ImportEntry = &type { site: %Span, id: i64, next: ptr(%ImportEntry) }
 
-; Explicit paths borrow argv. Only the canonical source ID survives descriptor growth.
-%BindingFile = &type { path: %Str, key: %Str, source: i32, next: ptr(%BindingFile) }
+; Borrow argv or a canonical path. The site is the CLI file marker or first include.
+%BindingFile = &type { path: %Str, key: %Str, source: i32, site: %Span, next: ptr(%BindingFile) }
 %BindingFiles = &type { first: ptr(%BindingFile), last: ptr(%BindingFile) }
 
 ; A registration retains its containing file and original directive even on a cache hit.

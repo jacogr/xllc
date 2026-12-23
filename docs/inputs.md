@@ -54,6 +54,8 @@ An input owns its path and bytes. Its site is the first request. Source ID −1 
 
 The native source inventory also owns the ordered direct edges. Each active directive contributes a site whose file identifies the requester, a target source ID and a kind (include or import). Record ordinary includes in depth-first discovery order, then resolve imports in registration order, descending into each new provider. Repeated requests and cycle edges have their own sites even when the target already has a body. A separate catalogue walk may replay a scanned source without duplicating its nested includes. Inactive guards, command roots and binary asset requests contribute no edges.
 
+In the native root’s active include graph, a target beginning with `&binding c <name.h>` supplies a [header registration](tooling.md#inspect-the-active-bindings). Track the marked file and the include site even when the header is unused. Repeated includes of one canonical source coalesce with each other and with an explicit `-I` file. Two distinct files claiming one key conflict. Registration closes before imports load any catalogues. Includes inside a catalogue cannot add registrations at that stage.
+
 Recognize literal-path `&embed` during pass 1 even in bodies, skipping comments and quoted text. Retain the use span and input ID for pass 2. Report missing assets at the directive, including unused declarations. No expression expansion in paths. Inspection can discover dependencies without evaluating bodies. Keep `inspect --json` source paths and ranges compatible.
 
 ## Reports and Make

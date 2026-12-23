@@ -40,30 +40,50 @@ define internal ptr(%BindingFile) @registry.find(&ref %BindingFiles ~files, %Str
 	&ret null
 }
 
-; Read only the first meaningful statement. Declaration syntax belongs to import.
-define private i1 @registry.identity(&ref %Context ~ctx, i32 %id) {
-	&ref ~src: %Source = ~ctx/sources/data[&(zext i32 %id to i64)]
-	; Ordinary traversal may already have consumed the same marker.
-	&if icmp ne i64 ~src/binding/site/end, 0 { &ret true }
-	~range: %Span = zeroinitializer
-	~range/file = %id
-	~range/end = ~src/bytes/len
-	~scan: %Scanner = @scanner.init(~ctx/sources, ~ctx/diagnostics, ~range)
-	&defer @scanner.destroy(~scan)
-	~site: %Span
-	; The scanner trims comments and preserves the physical range for diagnostics.
-	&try @scanner.statement(~scan, ~site)
-	%line = @span.bytes(~ctx/sources, ~site)
-	; Bound the keyword slice even on empty or comment-only input.
-	&if icmp uge i64 %line/len, 8 {
-		; Share the full grammar and original identity span with ordinary collection.
-		&if @str.equal(@str.slice(%line, 0, 8), &s"&binding") {
-			&try @binding.record(~src, ~ctx/diagnostics, ~site, %line)
-			~src/pending = true
-			&ret true
+; Preserve both registration sites and path spellings, including CLI aliases.
+define private i1 @registry.conflict(&ref %Context ~ctx, &ref %BindingFile ~prior, %Span %site, %Str %path) {
+	~item: %Diagnostic = zeroinitializer
+	~item/code = &s"duplicate_binding"
+	~item/primary = %site
+	~item/related = ~prior/site
+	~item/note = &s"first registered here"
+	~item/help = &s"supply only one file per header key"
+	~message: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~message)
+	; The two CLI spellings may refer to a single canonical file.
+	&try icmp eq i32 &(@fmt.write3(~message, &s"duplicate binding <{}> from '{}' and '{}'", ~prior/key, ~prior/path, %path)), &Fmt::Ok
+	~item/message = @buffer.view(~message)
+	@diagnostics.add(~ctx/diagnostics, ~item)
+	&ret false
+}
+
+; Freeze active marked includes before any import can load another catalogue.
+define private i1 @registry.includes(&ref %Context ~ctx) {
+	~i: i64 = 0
+	; Discovery already retained each physical site, including aliases and cycles.
+	&while icmp ult i64 ~i, ~ctx/sources/edges/len {
+		%edge = ~ctx/sources/edges/data[~i]
+		~i = add i64 ~i, 1
+		; Ordinary source dependencies do not introduce header identities.
+		&if icmp ne i32 %edge/kind, &SourceEdge::Binding { &continue }
+		&ref ~src: %Source = ~ctx/sources/data[&(zext i32 %edge/target to i64)]
+		%prior = @registry.find(~ctx/imports/files, ~src/binding/key)
+		; Includes coalesce with earlier includes and explicit files by source ID.
+		&if icmp ne ptr %prior, null {
+			; Never choose between distinct providers by traversal order.
+			&if icmp ne i32 %prior[]/source, %edge/target {
+				&ret @registry.conflict(~ctx, %prior[], %edge/site, ~src/path)
+			}
+			&continue
 		}
+		; All CLI entries are validated before these complete records are appended.
+		&try @registry.append(~ctx, ~src/path)
+		&ref ~file: %BindingFile = ~ctx/imports/files/last[]
+		~file/source = %edge/target
+		~file/key = ~src/binding/key
+		~file/site = %edge/site
 	}
-	&ret @diagnostics.error(~ctx/diagnostics, ~site, &s"missing_binding", &s"missing binding declaration", &s"start the file with &binding c <name.h>")
+	&ret true
 }
 
 ; Snapshot each file through the normal canonical input and alias inventory.
@@ -79,29 +99,18 @@ define internal i1 @registry.load(&ref %Context ~ctx) {
 		; A command-line file has no requesting source edge.
 		&try @include.source(~walk, zeroinitializer, zeroinitializer, ~file[]/path, &SourceEdge::Import, ~file[]/source)
 		; Do not collect declarations or nested paths during registration.
-		&try @registry.identity(~ctx, ~file[]/source)
+		&try @binding.probe(~ctx/sources, ~ctx/diagnostics, ~file[]/source, true)
 		%identity = ~ctx/sources/data[&(zext i32 ~file[]/source to i64)]/binding
 		%prior = @registry.find(~ctx/imports/files, %identity/key)
 		; Even two aliases of one physical file are duplicate explicit registrations.
 		&if icmp ne ptr %prior, null {
-			~item: %Diagnostic = zeroinitializer
-			~item/code = &s"duplicate_binding"
-			~item/primary = %identity/site
-			~item/related = ~ctx/sources/data[&(zext i32 %prior[]/source to i64)]/binding/site
-			~item/note = &s"first registered here"
-			~item/help = &s"supply only one file per header key"
-			~message: %Buffer = zeroinitializer
-			&defer @buffer.destroy(~message)
-			; Preserve both argument spellings when their canonical paths coincide.
-			&try icmp eq i32 &(@fmt.write3(~message, &s"duplicate binding <{}> from '{}' and '{}'", %identity/key, %prior[]/path, ~file[]/path)), &Fmt::Ok
-			~item/message = @buffer.view(~message)
-			@diagnostics.add(~ctx/diagnostics, ~item)
-			&ret false
+			&ret @registry.conflict(~ctx, %prior[], %identity/site, ~file[]/path)
 		}
+		~file[]/site = %identity/site
 		~file[]/key = %identity/key
 		~file = ~file[]/next
 	}
-	&ret true
+	&ret @registry.includes(~ctx)
 }
 
 ; Keep the original error code, range and related span when a selected body fails.
