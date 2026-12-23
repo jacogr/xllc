@@ -22,7 +22,7 @@ def runner_jobs(job):
 	(root / "build").mkdir()
 	base = job.group.config
 	(root / "build/xllc").symlink_to(base.native)
-	config = Config(root, {**base.env, "KEEP": "1"})
+	config = Config(root, {**base.env, "KEEP": "1", "XLLC_TEST_TIMING": "1"})
 	table = folder / "cases.tsv"
 	main = folder / "main.xlls"
 	source = "define i32 @main() { ret i32 42 }\n"
@@ -49,8 +49,16 @@ def runner_jobs(job):
 			path, = [line.removeprefix("artifacts: ") for line in lines if line.startswith("artifacts: ")]
 			work = Path(path)
 			message = (work / "failure.txt").read_text()
+			# Compare timed units with actual commands, including failures but no blocked modes.
+			commands = stages(work)
+			check.assertEqual(sum(line.startswith("Test timing ") for line in lines), 1)
+			for kind, expected in (("prepare", commands.count("expand")),
+					("case", sum(commands.count(stage) for stage in ("execute", "inspect", "check")))):
+				# Shared setup must never be charged again for each dependent execution.
+				counts = [int(line.split()[1]) for line in lines if line.startswith(f"  {kind}  ")]
+				check.assertEqual(counts, [expected] if expected else [])
 			# The fresh run directory is the only expected difference in the summary.
-			evidence.append((stages(work), message.replace(str(work), "<group>")))
+			evidence.append((commands, message.replace(str(work), "<group>")))
 		check.assertEqual(*evidence)
 		return work
 
