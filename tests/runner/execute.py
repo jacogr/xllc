@@ -10,7 +10,7 @@ from .operations import Operations, unique
 from .process import Failure
 
 
-def _diagnostic(profile, source, doc):
+def validate_diagnostic(profile, source, doc):
 	"""Require a single actionable primary pointing into the submitted bytes."""
 	code, *selection = profile.error
 	errors = doc.get("diagnostics")
@@ -25,7 +25,8 @@ def _diagnostic(profile, source, doc):
 	location = error.get("location", {})
 	data = source.read_bytes()
 	start, end = location.get("range", (None, None))
-	if (location.get("path") != str(source) or type(start) is not int or type(end) is not int
+	# XLLC canonicalizes diagnostic origins even when argv names a fixture symlink.
+	if (location.get("path") != str(source.resolve()) or type(start) is not int or type(end) is not int
 			or not 0 <= start < end <= len(data)):
 		# Reject empty or clipped ranges and locations in another file.
 		raise Failure(f"invalid diagnostic location {location!r} in {source}")
@@ -66,7 +67,7 @@ def _driver(ops, profile, source):
 			raise Failure(f"expected {command} rejection {profile.error[0]}")
 	if profile.error:
 		# Both report channels must identify the same source bytes.
-		_diagnostic(profile, source, doc)
+		validate_diagnostic(profile, source, doc)
 
 
 def _program(ops, profile, source):

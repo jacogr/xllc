@@ -263,3 +263,35 @@ def runner_operations(job):
 		diagnostic = command(broken, status=1)["diagnostics"][0]
 		check.assertEqual(diagnostic["code"], "missing_parameter_list")
 		check.assertEqual(diagnostic["location"]["path"], str(broken))
+	check_diagnostic_origin(ops)
+
+
+def check_diagnostic_origin(ops):
+	"""Keep the fixture alias in argv but require the compiler's canonical origin."""
+	from runner.discovery import discover
+	from runner.execute import validate_diagnostic
+	from runner.process import Failure
+	from runner.profiles import profiles
+
+	root = ops.case.work / "fixtures"
+	folder = root / "links"
+	folder.mkdir(parents=True)
+	target = folder / "bad.xlls"
+	target.write_text("define void @broken { ret void }\n")
+	alias = folder / "alias.xlls"
+	alias.symlink_to(target.name)
+	(folder / "cases.tsv").write_text(
+		"one\tcheck\none\tsource\talias.xlls\none\terror\tmissing_parameter_list\t@broken\n")
+	_, (manifest,) = discover(root, ())
+	profile, = profiles(manifest, ())
+	check = TestCase()
+	check.assertEqual(profile.source, alias)
+	doc = ops.check(profile.source, status=1)
+	check.assertIn(str(alias), ops.job.commands[-1])
+	validate_diagnostic(profile, profile.source, doc)
+
+	# Matching bytes and coordinates in another file must never satisfy this case.
+	other = folder / "other.xlls"
+	other.write_bytes(target.read_bytes())
+	with check.assertRaisesRegex(Failure, "invalid diagnostic location"):
+		validate_diagnostic(profile, profile.source, ops.check(other, status=1))
