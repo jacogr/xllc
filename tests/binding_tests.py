@@ -644,6 +644,11 @@ def check_binding_annotations(abi, functions):
 			item = functions[name + suffix]
 			if item["return"]["spelling"] != result or [p["type"]["spelling"] for p in item["parameters"]] != inputs:
 				sys.exit(f"native_c_bindings: changed calendar storage for {name}{suffix}")
+	# The callback parameter and previous disposition share one exact callable type.
+	handler = functions["signal"]
+	arg = handler["parameters"][1]
+	if arg["mode"] != "ordinary" or any(t["spelling"] != "ptr(void (i32))" for t in (arg["type"], handler["return"])):
+		sys.exit("native_c_bindings: changed signal callback")
 	# LLVM erases the difference between an ordinary pointer and a reference to a pointer.
 	for name, slot, spelling in (("wait", 0, "ptr(i32)"), ("waitpid", 1, "ptr"),
 			("execvp", 0, "ptr"), ("execvp", 1, "ptr")):
@@ -733,6 +738,8 @@ def native_c_bindings():
 		reviewed = {key: {} for key in abi["PILOTS"]}
 		omissions = {("errno.h", "errno"), ("limits.h", "CHAR_MIN"), ("limits.h", "CHAR_MAX")} | {("sys/wait.h", name)
 			for name in [*abi["WAIT_MACROS"], "waitid"]}
+		# Omit pointer sentinels and the separate signal action record.
+		omissions.update(("signal.h", name) for name in [*abi["SIGNAL_SENTINELS"], "sigaction"])
 		# The fixed-format string conversions lack an explicit output capacity.
 		omissions.update(("time.h", name) for name in ("asctime", "ctime", "asctime_r", "ctime_r"))
 		# Rounding mode is dynamic and long double precision varies within Linux.

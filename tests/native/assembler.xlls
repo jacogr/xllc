@@ -4,11 +4,9 @@
 &include "../../src/assembler.xlls"
 &import <errno.h> { &ENOENT }
 &import <fcntl.h> { @fcntl }
+&import <signal.h> { @raise, &SIGTERM }
 &import <string.h> { @strcmp }
 &import <unistd.h> { @close }
-
-; The fake assembler uses a real signal to test status preservation.
-declare i32 @raise(i32)
 
 ; Expose the result to the harness without imposing a production diagnostic format.
 define private i32 @test.assemble(%Str %ir, ptr %expected, &ref %Assembler.Result ~result) {
@@ -67,7 +65,7 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	&if icmp eq i32 &(@strcmp(%argv[1], &"-o")), 0 {
 		; No output filename should be passed through the wrapper.
 		&if icmp ne i32 &(@strcmp(%argv[2], &"-")), 0 { &ret 89 }
-		@raise(15)
+		@raise(&SIGTERM)
 		&ret 90
 	}
 	~module: %Buffer = zeroinitializer
