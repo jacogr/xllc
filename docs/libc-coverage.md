@@ -267,6 +267,23 @@ both operands to signed 128-bit integers for comparison. This distinguishes
 an unsigned maximum from a negative literal with the same bit pattern. The
 XLLC consumer compares the two long long maxima using unsigned ordering.
 
+## B6 floating limits
+
+The [float.h binding](../bindings/float.xlls) supplies the C11 float and
+double bounds, epsilon, radix, evaluation method, precision, exponent limits
+and subnormal support. The integer probe checks the metadata. For real values
+the test compares the type and operand in disassembled XLLC bitcode with
+Clang's LLVM output for the native macro. The consumer widens FLT_TRUE_MIN
+before comparing it with DBL_TRUE_MIN.
+
+Clang evaluates FLT_ROUNDS at runtime. A constant would freeze the rounding
+mode. Long double has 53 significand bits on Darwin arm64, 113 on glibc arm64
+and 64 on glibc x86-64. The binding defers DECIMAL_DIG, the long double
+precision macros and the long double operands until target selection can
+distinguish the [long double formats](https://github.com/jacogr/xllc/issues/589).
+Both Linux profiles agree on the exponent limits, so existing OS guards
+suffice for those integers. All three profiles support subnormals.
+
 ## B0 pilot for string.h
 
 See the [suggestion plan](binding-suggestions.md) for proposed declaration generation and independent ABI checks.

@@ -28,9 +28,19 @@ ERROR_NUMBERS = """E2BIG EACCES EADDRINUSE EADDRNOTAVAIL EAFNOSUPPORT EAGAIN EAL
 	EPROTO EPROTONOSUPPORT EPROTOTYPE ERANGE EREMOTE EROFS ESHUTDOWN ESOCKTNOSUPPORT ESPIPE ESRCH ESTALE
 	ETIME ETIMEDOUT ETOOMANYREFS ETXTBSY EUSERS EWOULDBLOCK EXDEV""".split()
 
+# C11 gives float and double the same families of limits at different precisions.
+FLOAT_VALUES = {ctype: [prefix + suffix for suffix in ("MAX", "MIN", "TRUE_MIN", "EPSILON")]
+	for ctype, prefix in (("float", "FLT_"), ("double", "DBL_"))}
+FLOAT_INTEGERS = ["FLT_RADIX", "FLT_EVAL_METHOD"]
+FLOAT_INTEGERS.extend(prefix + suffix for prefix in ("FLT_", "DBL_", "LDBL_")
+	for suffix in ("MIN_EXP", "MAX_EXP", "MIN_10_EXP", "MAX_10_EXP", "HAS_SUBNORM"))
+FLOAT_INTEGERS.extend(prefix + suffix for prefix in ("FLT_", "DBL_")
+	for suffix in ("MANT_DIG", "DIG", "DECIMAL_DIG"))
+
 # C11 promotes the narrow limits to int. Preserve distinct LP64 types at equal widths.
 INTEGER_CONSTANTS = {
 	"errno.h": {("int", 32): ERROR_NUMBERS},
+	"float.h": {("int", 32): FLOAT_INTEGERS},
 	"limits.h": {
 		("int", 32): "CHAR_BIT MB_LEN_MAX SCHAR_MIN SCHAR_MAX UCHAR_MAX SHRT_MIN SHRT_MAX USHRT_MAX INT_MIN INT_MAX".split(),
 		("unsigned int", 32): ["UINT_MAX"],
