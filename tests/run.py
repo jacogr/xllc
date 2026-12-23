@@ -26,6 +26,7 @@ from module_tests import (
 )
 from rejection_tests import case_diagnostics, case_sources, cases as rejection_cases, check_rejections, rejections
 from runner_support import bootstrap, build, compiler, fingerprint, inspect_json, llvm, report, run_example, selected, source_build, unique
+from runner_tests import runner_context
 from reproduction import compiler_root, native_fixpoint, native_reproduction
 from symbol_tests import native_inspect_symbol
 
@@ -7394,6 +7395,7 @@ def native_development():
 		# Use the actual runner and only the inputs needed for these filtered builds.
 		(root / "tests/run").mkdir(parents=True)
 		# The runner imports subsystem modules before applying the test filter.
+		shutil.copytree("tests/runner", root / "tests/runner", ignore=shutil.ignore_patterns("__pycache__"))
 		for path in ("tests/run.py", "tests/reproduction.py", *Path("tests").glob("*_tests.py"),
 				"tests/runner_support.py", "tests/run/plain.xlls"):
 			# No prebuilt compiler or fixture output is copied.
@@ -8177,7 +8179,7 @@ def main():
 	build.mkdir(exist_ok=True)
 	selection = os.environ.get("TEST", "")
 	count = 0
-	for test in (benchmark_helpers, plain, assembly_error, scanner, scanner_lists, managed_types, bootstrap_imports, bootstrap_headers, bootstrap_record_order, generic, generic_allocation, generic_aliases,
+	for test in (runner_context, benchmark_helpers, plain, assembly_error, scanner, scanner_lists, managed_types, bootstrap_imports, bootstrap_headers, bootstrap_record_order, generic, generic_allocation, generic_aliases,
 		generic_reserve, bootstrap_fallible, bootstrap_defer, generic_locals, generic_receivers, generic_storage, erased_errors, generic_collections,
 		generic_inference, generic_wrappers, generic_errors,
 			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
