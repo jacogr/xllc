@@ -11,11 +11,11 @@
 define internal i1 @clang.select(&ref %BuildPlan ~plan) {
 	; Only the Darwin driver consumes a configured SDK root.
 	&if icmp eq i32 &System.IsDarwin, 1 {
-		%sdk = @getenv(&"SDKROOT")
+		%sdk = @getenv(&z"SDKROOT")
 		; Absence leaves the tool's normal SDK selection intact.
 		&if icmp ne ptr %sdk, null { ~plan/sdk = @machine.string(%sdk) }
 	}
-	%override = @getenv(&"CLANG")
+	%override = @getenv(&z"CLANG")
 	; A nonempty override names one executable, including any spaces.
 	&if icmp ne ptr %override, null {
 		; Empty overrides fall back to the LLVM tool directory.
@@ -53,24 +53,24 @@ define private i1 @clang.arguments(&ref %Context ~ctx, &ref %Invocation ~tool, i
 	}
 	~tool/input = &s"assembled_bitcode"
 	@clang.arg(~tool, ~plan/clang/data)
-	@clang.arg(~tool, &"-x")
-	@clang.arg(~tool, &"ir")
+	@clang.arg(~tool, &z"-x")
+	@clang.arg(~tool, &z"ir")
 	@clang.arg(~tool, ~plan/level)
 	; Native code generation consumes verified bitcode directly.
-	&if @str.equal(~tool/stage, &s"optimize") { @clang.arg(~tool, &"-emit-llvm") }
+	&if @str.equal(~tool/stage, &s"optimize") { @clang.arg(~tool, &z"-emit-llvm") }
 	; Assembly and LLVM text share the textual output switch.
 	&if %text {
-		@clang.arg(~tool, &"-S")
+		@clang.arg(~tool, &z"-S")
 	} &else {
 		; Both binary formats stop before linking.
-		@clang.arg(~tool, &"-c")
+		@clang.arg(~tool, &z"-c")
 	}
-	@clang.arg(~tool, &"-o")
-	@clang.arg(~tool, &"-")
-	@clang.arg(~tool, &"-")
+	@clang.arg(~tool, &z"-o")
+	@clang.arg(~tool, &z"-")
+	@clang.arg(~tool, &z"-")
 	; Darwin's configured SDK path is a single argument.
 	&if icmp ne i64 ~plan/sdk/len, 0 {
-		@clang.arg(~tool, &"-isysroot")
+		@clang.arg(~tool, &z"-isysroot")
 		@clang.arg(~tool, ~plan/sdk/data)
 	}
 	~i: i64 = 0
@@ -137,7 +137,7 @@ define internal i1 @clang.outcome(&ref %Context ~ctx, &ref %Process.Result ~resu
 
 ; Redirect verified input and staged output without exposing the public path to Clang.
 define private i1 @clang.run(&ref %Context ~ctx, i32 %fd, i1 %text) {
-	%stream = @fopen(~ctx/report/workspace/assembled/owned, &"rb")
+	%stream = @fopen(~ctx/report/workspace/assembled/owned, &z"rb")
 	; The completed assembly must still be readable.
 	&if icmp eq ptr %stream, null {
 		@stage.error(~ctx/diagnostics, &s"input_read_failed", &s"cannot reopen assembled bitcode", &s"check the build directory")

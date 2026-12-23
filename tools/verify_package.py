@@ -86,8 +86,8 @@ define i32 @main() {
 	&if icmp eq ptr %stream, null { &ret 1 }
 	; Close the temporary stream before printing the length.
 	&if icmp ne i32 &(io::@fclose(%stream)), 0 { &ret 2 }
-	%length = text::@strlen(&"hello")
-	call i32 (ptr, ...) io::@printf(ptr &"%zu\0A", i64 %length)
+	%length = text::@strlen(&z"hello")
+	call i32 (ptr, ...) io::@printf(ptr &z"%zu\0A", i64 %length)
 	ret i32 0
 }
 ''')

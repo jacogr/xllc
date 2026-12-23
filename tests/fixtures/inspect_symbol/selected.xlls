@@ -8,6 +8,6 @@ define internal ptr(&const T) @pass(ptr(&const T) %p) { &ret %p }
 define i32 @cell.read(%Cell %c) { &ret %c/n }
 define i32 @pick(%Cell %c) {
  %a = @pass<i8>(&Blob)
- %b = @pass<i8>(&"abc")
+ %b = @pass<i8>(&z"abc")
  &ret %c.read()
 }

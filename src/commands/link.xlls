@@ -102,7 +102,7 @@ define private i1 @link.arguments(&ref %Context ~ctx) {
 		~i = add i64 ~i, 1
 		~n = add i64 ~n, 1
 	}
-	~tool/argv[~n] = &"-o"
+	~tool/argv[~n] = &z"-o"
 	~n = add i64 ~n, 1
 	~tool/argv[~n] = @link.path(~ctx, ~space/linked/owned)
 	; The linker receives only the private partial path.
@@ -110,7 +110,7 @@ define private i1 @link.arguments(&ref %Context ~ctx) {
 	~n = add i64 ~n, 1
 	; Match Make on Darwin, including Clang versions needing both SDK options.
 	&if icmp ne i64 ~plan/sdk/len, 0 {
-		~tool/argv[~n] = &"-isysroot"
+		~tool/argv[~n] = &z"-isysroot"
 		~n = add i64 ~n, 1
 		~tool/argv[~n] = ~plan/sdk/data
 		~n = add i64 ~n, 1
@@ -129,7 +129,7 @@ define private i1 @link.arguments(&ref %Context ~ctx) {
 
 ; The linker uses named files. Redirect both unused standard streams to the null device.
 define private i1 @link.invoke(&ref %Context ~ctx) {
-	%stream = @fopen(&"/dev/null", &"r+")
+	%stream = @fopen(&z"/dev/null", &z"r+")
 	; No descriptor is owned if the null device cannot be opened.
 	&if icmp eq ptr %stream, null {
 		&ret @stage.error(~ctx/diagnostics, &s"link_setup_failed", &s"cannot open /dev/null", &s"check device permissions")
@@ -191,7 +191,7 @@ define internal i1 @link.run(&ref %Context ~ctx) {
 	&if %symlink {
 		&ret @stage.error(~ctx/diagnostics, &s"invalid_link_output", &s"linker returned a symlink", &s"check the Clang driver")
 	}
-	%stream = @fopen(~file/owned, &"rb+")
+	%stream = @fopen(~file/owned, &z"rb+")
 	; A zero exit cannot substitute for an output file.
 	&if icmp eq ptr %stream, null {
 		; Suppress a stale artifact path when the linker removed the placeholder.

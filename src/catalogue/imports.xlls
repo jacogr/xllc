@@ -28,7 +28,7 @@ define internal i1 @imports.header_error(&ref %Context ~ctx, %Span %site, %Str %
 define internal i1 @imports.directory(&ref %Context ~ctx, %Span %site) {
 	; Embedders may supply a slash-terminated directory directly.
 	&if icmp ne i64 ~ctx/imports/directory/len, 0 { &ret true }
-	~path: ptr(i8) = @getenv(&"XLLC_BINDINGS_DIR")
+	~path: ptr(i8) = @getenv(&z"XLLC_BINDINGS_DIR")
 	; Only absence allows the builtin provider.
 	&if icmp eq ptr ~path, null { &ret true }
 	; Empty and relative overrides never fall back to embedded bytes.

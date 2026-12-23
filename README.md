@@ -38,7 +38,7 @@ define i32 @sum(i32 %n) {
 ; Print the sum of the first ten positive integers.
 define i32 @main() {
     %result = @sum(10)
-    call i32 (ptr, ...) @printf(ptr &"%d\0A", i32 %result)
+    call i32 (ptr, ...) @printf(ptr &z"%d\0A", i32 %result)
     ret i32 0
 }
 ```

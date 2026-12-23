@@ -29,7 +29,7 @@ define internal i32 @file.read_stream(ptr(%FILE) %stream, &ref %Buffer ~out) {
 
 ; Append binary contents from a NUL-terminated path. Close on every opened path.
 define internal i32 @file.read(ptr %path, &ref %Buffer ~out) {
-	%stream = @fopen(%path, &"rb")
+	%stream = @fopen(%path, &z"rb")
 	; A missing or inaccessible path has no stream to release.
 	&if icmp eq ptr %stream, null { &ret &File::OpenError }
 	%status = @file.read_stream(%stream, ~out)
@@ -56,7 +56,7 @@ define internal i1 @file.write_all(i32 %fd, %Str %text) {
 
 ; Open only after the caller has finished staging the complete byte sequence.
 define internal i32 @file.write(ptr %path, %Str %text) {
-	%stream = @fopen(%path, &"wb")
+	%stream = @fopen(%path, &z"wb")
 	; An inaccessible destination owns no stream.
 	&if icmp eq ptr %stream, null { &ret &File::OpenError }
 	~written: i64 = 0

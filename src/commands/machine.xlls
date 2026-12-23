@@ -382,12 +382,12 @@ define internal i1 @machine.render(&ref %Json ~out, &ref %Context ~ctx, i1 %succ
 		&try @json.field.string(~out, &s"output", @machine.string(~run/output))
 	}
 	; Distinguish the existing bitcode and textual emitters.
-	&if icmp eq i32 &(@strcmp(~run/command, &"build")), 0 {
+	&if icmp eq i32 &(@strcmp(~run/command, &z"build")), 0 {
 		; The plan can be valid even when a later stage is unavailable.
 		&try @json.field.string(~out, &s"emit", ~run/plan/emit)
 		; Use the optimization spelling without its command-line dash.
 		&try @json.field.string(~out, &s"optimization", ~run/plan/optimization)
-	} &elif icmp eq i32 &(@strcmp(~run/command, &"expand")), 0 {
+	} &elif icmp eq i32 &(@strcmp(~run/command, &z"expand")), 0 {
 		; Expansion can stream its output without an explicit path.
 		&try @json.field.string(~out, &s"emit", &s"ll")
 	}
@@ -395,7 +395,7 @@ define internal i1 @machine.render(&ref %Json ~out, &ref %Context ~ctx, i1 %succ
 	&ref ~space: %Workspace = ~run/workspace
 	; The same report can live in two directories, including after an early failure.
 	&if ~space/created {
-		%base = @realpath(&".", null)
+		%base = @realpath(&z".", null)
 		; Never guess how to resolve relative paths if the working directory disappeared.
 		&try icmp ne ptr %base, null
 		%recorded = @json.field.string(~out, &s"artifact_base", @machine.string(%base))
@@ -465,7 +465,7 @@ define internal i1 @machine.render(&ref %Json ~out, &ref %Context ~ctx, i1 %succ
 	&try @json.field.array(~out, &s"invocations")
 	; Only the actual process boundary records an invocation.
 	&if icmp ne i64 ~run/assemble/count, 0 {
-		%cwd = @realpath(&".", null)
+		%cwd = @realpath(&z".", null)
 		~ok: i1 = @machine.tool(~out, ~run/assemble, ~ctx/timing/assemble, %cwd)
 		; An assembler rejection precludes a second invocation.
 		&if and i1 ~ok, &(icmp ne i64 ~run/compile/count, 0) {

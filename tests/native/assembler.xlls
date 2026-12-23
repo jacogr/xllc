@@ -62,9 +62,9 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	; The same executable can stand in for llvm-as through a symlink.
 	&if icmp ne i32 %argc, 3 { &ret 88 }
 	; Confirm the exact tool arguments before terminating by signal.
-	&if icmp eq i32 &(@strcmp(%argv[1], &"-o")), 0 {
+	&if icmp eq i32 &(@strcmp(%argv[1], &z"-o")), 0 {
 		; No output filename should be passed through the wrapper.
-		&if icmp ne i32 &(@strcmp(%argv[2], &"-")), 0 { &ret 89 }
+		&if icmp ne i32 &(@strcmp(%argv[2], &z"-")), 0 { &ret 89 }
 		@raise(&SIGTERM)
 		&ret 90
 	}

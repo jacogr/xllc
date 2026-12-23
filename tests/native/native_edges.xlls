@@ -23,7 +23,7 @@ define private i1 @test.edges(&ref %Context ~ctx, %Str %path) {
 	; Read the rows after all source and edge reallocations have finished.
 	&while icmp ult i64 ~i, ~edges/len {
 		&ref ~edge: %SourceEdge = &addr(~edges/data[~i])
-		%written = call i32 (i32, ptr, ...) @dprintf(i32 1, ptr &"%u %u %u %llu %llu\0A", i32 ~edge/site/file, i32 ~edge/target, i32 ~edge/kind, i64 ~edge/site/start, i64 ~edge/site/end)
+		%written = call i32 (i32, ptr, ...) @dprintf(i32 1, ptr &z"%u %u %u %llu %llu\0A", i32 ~edge/site/file, i32 ~edge/target, i32 ~edge/kind, i64 ~edge/site/start, i64 ~edge/site/end)
 		; Avoid accepting a partial trace.
 		&try icmp sgt i32 %written, 0
 		~i = add i64 ~i, 1

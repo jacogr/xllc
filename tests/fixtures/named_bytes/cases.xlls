@@ -15,14 +15,14 @@ declare void @f([&N x i8])
 
 ; case module global-pointer
 @a = global [&N x i8] zeroinitializer
-&const N = &"2"
+&const N = &z"2"
 
 ; case module vector-pointer
 define void @f() {
  %a = alloca <vscale x &N x i32>
  ret void
 }
-&const N = &"4"
+&const N = &z"4"
 
 ; case module vector-boolean
 define void @f() {

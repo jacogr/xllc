@@ -65,7 +65,12 @@ def bootstrap_embed():
 		binary.write_bytes(b'\x00\xff"\\')
 		empty.write_bytes(b"")
 		check_embedded_program(root, [root, data, binary, empty])
-		ir = driver["expand"](driver["read_module"](root))
+		# Terminated embeds must stay pointers when the inline default changes.
+		module = driver["read_module"](root)
+		if b'ptr &z"' not in module:
+			# Checking IR alone cannot distinguish the two pointer spellings yet.
+			sys.exit("bootstrap_embed: missing explicit pointer prefix")
+		ir = driver["expand"](module)
 		if b"call %Span (i8) @empty" not in ir or b'; &embed "missing" and &typeof(%Missing)' not in ir:
 			# Raw function types and commented markers must survive unchanged.
 			sys.exit("bootstrap_embed: rewrote unmarked syntax")
@@ -439,7 +444,7 @@ def native_named_bytes():
 &const File.Alias = &embed s"./data"
 &const File.Z = &embed z"data"
 &const Inline = &s"I\00\22\\\FF"
-&const Pointer = &"plain"
+&const Pointer = &z"plain"
 &const Empty = &z""
 &const Unused = &embed "unused"
 &const Ignored = &s"unused inline"

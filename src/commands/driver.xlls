@@ -216,7 +216,7 @@ define private i32 @driver.options(&ref %Context ~ctx, i64 %limit, ptr(ptr) %arg
 	; Unoptimized builds retain the original direct assembly route.
 	&if icmp eq i64 ~run/plan/optimization/len, 0 {
 		~run/plan/optimization = &s"O0"
-		~run/plan/level = &"-O0"
+		~run/plan/level = &z"-O0"
 	}
 	&ret &Status.Success
 }

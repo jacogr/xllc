@@ -4,7 +4,7 @@
 %Str = &struct { data: ptr(i8), len: i64 }
 @message = private constant %Str &s"A\00\22\\é"
 @empty = private constant %Str &s""
-@text = private constant ptr &"&sizeof(i8); { &if }"
+@text = private constant ptr &z"&sizeof(i8); { &if }"
 @byte = private constant i8 '\2A'
 @stride = private constant i64 &sizeof([2 x ptr(i8)])
 

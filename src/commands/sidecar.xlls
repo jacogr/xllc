@@ -20,7 +20,7 @@ define internal i1 @build.template(&ref %Buffer ~name, %Str %path) {
 define private ptr @sidecar.parent(%Str %path) {
 	~dir: %Str = @file.directory(%path)
 	; A bare filename belongs to the command's current directory.
-	&if icmp eq i64 ~dir/len, 0 { &ret @realpath(&".", null) }
+	&if icmp eq i64 ~dir/len, 0 { &ret @realpath(&z".", null) }
 	~name: %Buffer = zeroinitializer
 	~resolved: ptr = null
 	; Resolve only a complete terminated directory spelling.
@@ -46,7 +46,7 @@ define private i1 @sidecar.probe(&ref %Buffer ~dir, %Str %first, %Str %second) {
 	&if @sidecar.name(~one, %base, %first) {
 		; Both arguments contain only a final component, never a slash.
 		&if @sidecar.name(~two, %base, %second) {
-			%stream = @fopen(~one/data, &"wx")
+			%stream = @fopen(~one/data, &z"wx")
 			; Never unlink an entry that was not exclusively created here.
 			&if icmp ne ptr %stream, null {
 				%closed = @fclose(%stream)
@@ -187,7 +187,7 @@ define private i1 @sidecar.stream(ptr %resolved, i32 %fd) {
 		~path = @realpath(&addr(~name[0]), null)
 	} &else {
 		; Linux exposes the descriptors through the process filesystem.
-		%link = select i1 &(icmp eq i32 %fd, 1), ptr &"/proc/self/fd/1", ptr &"/proc/self/fd/2"
+		%link = select i1 &(icmp eq i32 %fd, 1), ptr &z"/proc/self/fd/1", ptr &z"/proc/self/fd/2"
 		~path = @realpath(%link, null)
 	}
 	; Anonymous streams have no filesystem entry to replace.

@@ -1985,8 +1985,8 @@ def embed_bytes(source, parent, dependencies):
 		if dependencies is not None:
 			# Record binary assets without adding them to the include-once set.
 			remember(dependencies, requested, str(path), False)
-		# Default and explicit s requests share byte-counted literal lowering.
-		prefix = b'&"' if match[1] == b"z" else b'&s"'
+		# Spell both representations explicitly so file requests ignore inline defaults.
+		prefix = b'&z"' if match[1] == b"z" else b'&s"'
 		return prefix + b"".join(b"\\%02X" % byte for byte in path.read_bytes()) + b'"'
 
 	return _embed.sub(replace, source) if b"&embed" in source else source

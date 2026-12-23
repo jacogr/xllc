@@ -468,8 +468,11 @@ Native callers must supply a nonzero power-of-two alignment. The [padded size](e
 | Source | Expansion |
 |---|---|
 | `'A'`, `'\0A'` | Untyped decimal byte constants `65`, `10` |
-| `&"hello"`, `&z"hello"` | Pointer to a private, zero-terminated byte constant |
+| `&z"hello"` | Pointer to a private, zero-terminated byte constant |
+| `&"hello"` | Current inline default, also a terminated pointer until [Y22](syntax.md#byte-literals-and-files) |
 | `&s"hello"` | Aggregate value `{ ptr @.xllc.str.0, i64 5 }` with the enclosing LLVM type supplied by context |
+
+Use the explicit `z` prefix for pointer arguments, format strings and pointer initializers. For example, `@strlen(&z"hello")` receives a pointer to six bytes including the trailing zero.
 
 Decode bytes using [LLVM string escapes](https://llvm.org/docs/LangRef.html#string-constants). Two hex digits after a backslash denote one byte. `\\` denotes a backslash. Use `\22` for a double quote and `\27` for an apostrophe in a character literal. A character must decode to exactly one byte. Extended literals are single-line. Count encoded bytes, preserving embedded zeroes.
 

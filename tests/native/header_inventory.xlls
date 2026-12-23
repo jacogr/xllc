@@ -13,9 +13,9 @@ define i32 @main() {
 		%key = %items/data[~i]/key
 		%bytes = %items/data[~i]/source
 		@write(1, %key/data, %key/len)
-		@write(1, &"", 1)
+		@write(1, &z"", 1)
 		@write(1, %bytes/data, %bytes/len)
-		@write(1, &"", 1)
+		@write(1, &z"", 1)
 		~i = add i64 ~i, 1
 	}
 	&ret 0

@@ -82,7 +82,7 @@ See [all built-in `&` identifiers](builtins.md) for a complete list by role and 
 | Call a function or receiver | `@answer(40)`, `~buf.append(%ch)` | [Calls](language.md#functions-and-direct-calls) |
 | Test, loop or leave a loop | `&if !%valid`, `&while %more`, `&break`, `&continue` | [Control flow](language.md#structured-control-flow) |
 | Propagate failure or schedule cleanup | `&try @write()`, `&defer @close(%fd)` | [Propagation](language.md#boolean-propagation) and [cleanup](language.md#lexical-cleanup) |
-| Pass bytes | `&"hello"` for a terminated pointer, `&s"hello"` for a slice | [Strings](language.md#strings-and-characters) |
+| Pass bytes | `&z"hello"` for a terminated pointer, `&s"hello"` for a slice | [Strings](language.md#strings-and-characters) |
 | Compose a module or select names | `&include "types.xlls"`, `&import "io.xlls" { @write }` | [Visibility](modules.md#visibility-of-spellings) |
 
 The examples in the table are fragments. For complete loops and aggregate accesses see [worked examples](examples.md). Keep native SSA names and use explicit LLVM where an extension would insert instructions at an invalid position, such as a [phi input](language.md#native-llvm-compatibility).
@@ -96,7 +96,7 @@ Use `xllc inspect --bindings` to see which headers the active compiler provides.
 
 ; Supply the promoted C argument explicitly for the variadic call.
 define i32 @main() {
-    call i32 (ptr, ...) @printf(ptr &"%d\0A", i32 42)
+    call i32 (ptr, ...) @printf(ptr &z"%d\0A", i32 42)
     ret i32 0
 }
 ```
