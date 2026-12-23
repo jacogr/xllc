@@ -337,7 +337,7 @@ Run `make -q` to check freshness without writing files. A missing intermediate, 
 
 ### Inspect the active bindings
 
-A native module can register a file by including it from the root or an ordinary included source. If `vendor/api.xlls` starts with `&binding c <funky.h>`, an active `&include "vendor/api.xlls"` registers that header throughout the module. Each requester still needs its own `&import <funky.h> { @funky }`. The import can precede the include. A marked include contributes no declarations on its own. Run `make test TEST=native_binding_includes` to check this behavior.
+A native module can register a file by including it from the root or an ordinary included source. If `vendor/api.xlls` starts with `&binding c <funky.h>`, an active `&include "vendor/api.xlls"` registers that header throughout the module. Each requester still needs its own `&import <funky.h> { @funky }`. The import can precede the include. A marked include grants access to neither declarations nor trait implementations. Use an empty import such as `&import <cell.h> {}` for implementation access alone. Run `make test TEST=native_binding_includes` and `make test TEST=native_witness_access` to check these cases.
 
 Use `-I FILE` or `-IFILE` with native module `inspect`, `expand`, `check` and `build`. Repeat it once per file. Each path is absolute or relative to the invocation directory. A file starts with one unconditional `&binding c <name.h>` after comments and blank lines. Its filename can differ from the key. Directories and duplicate keys are errors.
 

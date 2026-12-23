@@ -5170,7 +5170,6 @@ declare void @use(&const T)
 		box_import = '&import "box.xlls" {}\n'
 		method = "define private i64 @cell.hash(&const %Cell ~c) { &ret ~c/n }\n"
 		registration = "&impl %Key for %Cell"
-		cell.write_text(common + method + registration + "\n")
 		box.write_text(common + """&generic T: %Key
 define private i64 @box.hash(&const %Box(T) ~b) { &ret ~b/value[].hash() }
 &generic T: %Key
@@ -5197,6 +5196,24 @@ define private i64 @box.hash(&const %Box(T) ~b) { &ret ~b/value[].hash() }
 				sys.exit(f"unexpected witness expansion: {ir}")
 
 		root.write_text('&include "warm.xlls"\n&include "client.xlls"\n')
+		# A sibling can load an implementation without granting it to the registering client.
+		cell.write_text("&binding c <cell.h>\n" + common + method + registration + "\n")
+		header = '&import <cell.h> {}\n'
+		warm.write_text(header)
+		client.write_text(common + '&include "cell.xlls"\n' + caller("client", "%Cell"))
+		reject("unreachable_implementation", client, cell, "&addr(~b)", "&import")
+		# Only the explicit import enables behavior. Keep the registration site in inspection.
+		client.write_text(client.read_text() + header)
+		doc = report(subprocess.run([driver, "inspect", root, "--usage", "--json"], capture_output=True), 0)
+		files = list(map(Path, doc["sources"]))
+		edges = [row["kind"] for row in doc["edges"]
+			if files[row["source"]] == client and files[row["provider_source"]] == cell]
+		if edges != ["include", "import"] or not any(files[row["source"]] == client
+				and files[row["provider_source"]] == cell for row in doc["behavior"]):
+			sys.exit(f"native_witness_access: missing registration or implementation dependency {doc}")
+		subprocess.run([driver, "expand", root], capture_output=True, check=True)
+		# Restore the ordinary quoted provider for the remaining visibility cases.
+		cell.write_text(common + method + registration + "\n")
 		for typ, available, missing in (("%Cell", "", cell), ("%Box(%Cell)", cell_import, box),
 				("%Box(%Cell)", box_import, cell)):
 			# Populate the module-wide table before the sibling makes an identical request.
