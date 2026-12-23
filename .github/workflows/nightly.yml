@@ -65,7 +65,7 @@ jobs:
         with:
           ref: ${{ needs.publish.outputs.revision }}
           persist-credentials: false
-      - name: Check anonymous downloads and run the installed libc consumer
+      - name: Check anonymous downloads and run the relocated consumer
         env:
           LLVM_BIN: ${{ matrix.llvm_bin }}
           DIGESTS: ${{ needs.publish.outputs.digests }}

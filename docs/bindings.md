@@ -448,7 +448,7 @@ An absolute `XLLC_BINDINGS_DIR` replaces the embedded provider entirely. A missi
 
 An unknown builtin key produces `unknown_header`. When a header exists but a namespace reference requests a missing export, the diagnostic is `missing_import_export`. Explicit selections activate declarations even if unused. Namespace imports activate functions on use.
 
-Run `make test TEST=native_embedded_bindings` for cache, activation, source ranges, reports and depfiles. Run `make test TEST=native_installed_bindings` to stage the executable and link a consumer outside the checkout with both embedded and explicit disk bindings. The test also checks invalid and incomplete overrides and runs the [local archive example](#registering-application-headers) through both registration methods.
+Run `make test TEST=native_embedded_bindings` for cache, activation, source ranges, reports and depfiles. Run `make test TEST=native_installed_bindings` to stage the executable and link a consumer outside the checkout with a local header and its implementation. The test also checks invalid and incomplete overrides and runs the [local archive example](#registering-application-headers) through both registration methods.
 
 Run `make test TEST=native_c_bindings` with a matched LLVM toolchain. The test compares reviewed symbols and signatures with the host C headers, checks declaration locations and links all active functions. The [host probe](../tests/native/c_bindings.xlls) exercises character imports, memory operations, errno and variadic conversions before printing `42`.
 
@@ -477,12 +477,13 @@ The consumer still supplies the implementation and target toolchain.
 
 ## Registering application headers
 
-With a native compiler, you can add a header or replace one installed header without maintaining a copy of the full inventory. The following project uses two functions from a local library and `CHAR_BIT` from the embedded `<limits.h>`. Start in an empty project directory with `xllc`, Clang and `llvm-ar` on your path and `XLLC_BINDINGS_DIR` unset.
+With a native compiler, you can add a header or replace one installed header without maintaining a copy of the full inventory. The following project uses two functions from a local library and a constant from its interface. Start in an empty project directory with `xllc`, Clang and `llvm-ar` on your path and `XLLC_BINDINGS_DIR` unset.
 
 Save the first interface as `acme`. Its first non-comment, nonblank line declares the identity. Use one unconditional `&binding c <key.h>` per C interface. The filename is independent of the key.
 
 ```llvm
 &binding c <funky.h>
+&const INPUT = 8
 declare i32 @funky(i32)
 ```
 
@@ -498,12 +499,11 @@ Save the consumer as `main.xlls`. An active marked include registers its header 
 ```llvm
 &include "acme"
 &include "output.xlls"
-&import <funky.h> { @funky }
+&import <funky.h> { @funky, &INPUT }
 &import <stdio.h> { @finish }
-&import <limits.h> { &CHAR_BIT }
 
 define i32 @main() {
-    %value = @funky(&CHAR_BIT)
+    %value = @funky(&INPUT)
     %code = @finish(%value)
     &ret %code
 }
@@ -525,7 +525,7 @@ xllc build main.xlls --link-input liblocal.a -o app
 echo "$?"
 ```
 
-In the module JSON, follow each import’s `provider_source` index into `sources`. Expect the canonical paths of `acme` and `output.xlls`, followed by `builtin/limits.xlls` for the third import.
+In the module JSON, follow each import’s `provider_source` index into `sources`. Expect the canonical paths of `acme` and `output.xlls`.
 
 To supply interfaces at build time, **remove the two include lines** and keep the imports. Repeat `-I PATH` or `-IPATH` for individual files or directories. Relative paths start in the invocation directory. Each explicitly named file must be readable and marked even when unused, regardless of its extension.
 

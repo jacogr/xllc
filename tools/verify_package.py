@@ -60,48 +60,51 @@ def verify(directory, platform, version, revision, work=None, downloaded=False):
 	return name
 
 
-def smoke(root, version):
-	"""Exercise the relocated compiler using its embedded libc bindings."""
+def smoke(root, version, cwd):
+	"""Relocate the executable and link a local provider outside the package."""
 	env = os.environ.copy()
 	env.pop("XLLC_BINDINGS_DIR", None)
+	env.pop("BINDINGS_DIR", None)
 	if sys.platform == "darwin" and not env.get("SDKROOT"):
 		# Make's SDK flags are local to the build, so select the active SDK here.
 		env["SDKROOT"] = subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip()
 	# Copy just the executable to an unrelated directory outside the extracted tree.
-	cwd = root.parent
-	driver = cwd / "relocated compiler/xllc"
-	driver.parent.mkdir()
+	driver = cwd / "relocated compiler/bin/xllc"
+	driver.parent.mkdir(parents=True)
 	shutil.copy2(root / "bin/xllc", driver)
 	if subprocess.check_output([driver, "--version"], cwd=cwd, env=env) != f"xllc {version}\n".encode():
 		# The manifest and the extracted program must agree.
 		raise ValueError("installed compiler version mismatch")
-	source = cwd / "length.xlls"
-	source.write_text(r'''&import <string.h> as text
-&import <stdio.h> as io
-
-; Exercise a typed temporary stream with the relocated compiler.
-define i32 @main() {
-	%stream: ptr(io::%FILE) = io::@tmpfile()
-	; Only a successfully opened stream needs cleanup.
-	&if icmp eq ptr %stream, null { &ret 1 }
-	; Close the temporary stream before printing the length.
-	&if icmp ne i32 &(io::@fclose(%stream)), 0 { &ret 2 }
-	%length = text::@strlen(&z"hello")
-	call i32 (ptr, ...) io::@printf(ptr &z"%zu\0A", i64 %length)
-	ret i32 0
-}
-''')
-	report = json.loads(subprocess.check_output([driver, "inspect", source, "--json"], cwd=cwd, env=env))
-	expected = {source, Path("builtin/string.xlls"), Path("builtin/stdio.xlls")}
-	if set(map(Path, report["sources"])) != expected:
-		# A working system installation must never rescue a broken package.
-		raise ValueError(f"unexpected binding origins: {report['sources']}")
-	app = cwd / "length"
-	subprocess.run([driver, "build", source, "--emit=exe", "-o", app], cwd=cwd, env=env, check=True)
-	if subprocess.check_output([app], cwd=cwd, env=env) != b"5\n":
-		# Observe a real libc result after linking and running outside the checkout.
-		raise ValueError("installed length consumer did not print 5")
-	print("Installed libc consumer printed 5")
+	# The key, provider filename and implementation are independent of any catalogue.
+	project = cwd / "local project"
+	project.mkdir()
+	provider = project / "answer.xlls"
+	provider.write_text("&binding c <package_probe.h>\n&const SEED = 35\ndeclare i32 @package_add(i32)\n")
+	source = project / "main.xlls"
+	source.write_text("&import <package_probe.h> { @package_add, &SEED }\n"
+		"define i32 @main() { &ret @package_add(&SEED) }\n")
+	module = [source, "-I", provider]
+	report = json.loads(subprocess.check_output([driver, "inspect", *module, "--json"], cwd=cwd, env=env))
+	origins = [(row.get("header"), row["provider_source"]) for row in report["imports"]]
+	if not report["success"] or report["sources"] != [str(source), str(provider)] or origins != [("package_probe.h", 1)]:
+		# The selected import must resolve to this file even if another provider exists.
+		raise ValueError(f"unexpected binding origins: {origins}, sources: {report['sources']}")
+	# Compile the implementation separately so the link needs the supplied object.
+	obj = project / "answer.o"
+	clang = [Path(env.get("LLVM_BIN", "")) / "clang"]
+	if sys.platform == "darwin":
+		# Use the same SDK for the C object and the relocated compiler's link.
+		clang.extend(["-isysroot", env["SDKROOT"]])
+	subprocess.run([*clang, "-x", "c", "-c", "-", "-o", obj], cwd=cwd, env=env, check=True,
+		input=b"int package_add(int seed) { return seed + 7; }\n")
+	app = project / "consumer"
+	subprocess.run([driver, "build", *module, "--emit=exe", "--link-input", obj, "-o", app],
+		cwd=cwd, env=env, check=True)
+	result = subprocess.run([app], cwd=cwd, env=env, capture_output=True, timeout=15)
+	if result.returncode != 42 or result.stdout or result.stderr:
+		# Both the imported constant and the external implementation determine the result.
+		raise ValueError(f"unexpected installed consumer result: {result}")
+	return driver
 
 
 def verify_set(directory, version, revision):
@@ -142,7 +145,9 @@ def main():
 			# Refuse to test relocation inside the source checkout.
 			raise ValueError("choose a temporary directory outside the checkout")
 		name = verify(Path("build/dist"), args.platform, version, args.revision, work, args.downloaded)
-		smoke(work / name, version)
+		smoke(work / name, version, work)
+		mode = "downloaded" if args.downloaded else "archive"
+		print(f"Verified {mode} consumer with <package_probe.h> from answer.xlls and linked exit status 42")
 		print(f"Verified {name} at {args.revision}")
 
 

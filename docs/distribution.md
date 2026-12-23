@@ -54,7 +54,9 @@ The top-level directory matches the archive name without `.tar.gz`. It contains 
 
 ## Verify a master build
 
-Each master Build job compares stage-2 and final bitcode, packages the final compiler, checks the archive against the build outputs and extracts it outside the checkout. The job copies only `bin/xllc` to a separate directory and clears binding overrides. That copy must report the expected version, resolve embedded libc bindings and build a program that prints `5`. The job uploads the archive and checksum together for three days.
+Each master Build job compares stage-2 and final bitcode, packages the final compiler, checks the archive against the build outputs and extracts it outside the checkout. The job copies only `bin/xllc` to a separate directory and clears binding overrides. The [verifier](../tools/verify_package.py) checks the version and creates an application outside the extracted tree. It passes a local `answer.xlls` with `-I`, checks that the import of `<package_probe.h>` resolves to that file and supplies a separate C object with `--link-input`. The program must exit with status 42 and no output. The archive contains neither the test provider nor the object.
+
+Each native job repeats the check with `--downloaded` on the verified pair before uploading the archive and checksum for three days. This exercises the same consumer as the pinned nightly. During publication, the nightly checks the anonymous downloads against CI digests before running that mode.
 
 Use a successful **Verify native package set** job from the same CI run. It checks all three downloads against one commit and version without compiling again. A single green platform or a partial download does not establish a complete set. Test runs independently. The nightly workflow reuses these temporary CI artifacts only after the entire CI run succeeds.
 

@@ -60,10 +60,13 @@ jobs:
         run: make STATS=1 2>&1
       - name: Compare stage-2 and final bitcode
         run: make verify
-      - name: Package the compiler and run the installed libc consumer
+      - name: Package the compiler and run the relocated consumer
         run: |
           make -o build/xllc package
           python3 tools/verify_package.py "$GITHUB_SHA" --platform "${{ matrix.platform }}"
+      - name: Exercise downloaded verification on the checked archive
+        # The nightly uses the same verifier after checking public download digests.
+        run: python3 tools/verify_package.py "$GITHUB_SHA" --platform "${{ matrix.platform }}" --downloaded
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: xllc-${{ matrix.platform }}
