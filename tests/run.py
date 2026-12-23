@@ -2740,6 +2740,51 @@ def native_resolve():
 			sys.exit(f"native_resolve: unexpected conflict for {second!r}: {result}")
 
 
+def reference_sites(doc, lines):
+	"""Match each JSON occurrence to its physical source and the corresponding text line."""
+	if len(lines) != len(doc["references"]) + 2:
+		# Even an unused target has a heading and a summary.
+		sys.exit(f"wrong reference listing for {doc['target']}: {lines}")
+	previous = (-1, -1)
+	for row, line in zip(doc["references"], lines[1:-1], strict=True):
+		path = Path(doc["sources"][row["source"]])
+		data = path.read_bytes()
+		start, end = row["range"]
+		owner = doc["declarations"][row["enclosing"]]
+		number = data.count(b"\n", 0, start) + 1
+		column = start - data.rfind(b"\n", 0, start)
+		expected = f'{path}:{number}:{column}  {row["kind"]} in {owner["name"]}'.encode()
+		if (line != expected or owner["source"] != row["source"] or (row["source"], start) <= previous
+				or not 0 <= owner["range"][0] <= start < end <= owner["range"][1] <= len(data)):
+			# Repeated spellings must still have distinct, ordered positions in their own declaration.
+			sys.exit(f"wrong reference site for {doc['target']}: {row} {owner} {line!r}, expected {expected!r}")
+		previous = row["source"], start
+		yield row, (path, owner["name"], number, column, data[start:end])
+
+
+def annotation_sites(name, doc, lines):
+	"""Resolve the authored type, constant or enum member before comparing its uses."""
+	target = doc["target"]
+	decl = doc["declarations"][target["declaration"]]
+	site = decl
+	spelling = decl["name"]
+	if "member" in target:
+		# Member positions are relative to the owning declaration.
+		site = decl["members"][target["member"]]
+		spelling += "::" + site["name"]
+	if (target["name"] != name.removeprefix("ns::") or target["name"].removeprefix("&") != spelling
+			or target["target_source"] != decl["source"] or target["target_range"] != site["name_range"]):
+		# Qualified names and aliases must navigate to their own physical declarations.
+		sys.exit(f"wrong reference target for {name}: {target} {site}")
+	sites = []
+	for row, site in reference_sites(doc, lines):
+		if row["kind"] != "reference":
+			# An annotation never contributes a caller.
+			sys.exit(f"unexpected annotation role: {row}")
+		sites.append(site)
+	return target.get("member"), sites
+
+
 def native_inspect_literal_refs():
 	"""Check exact constant and member identities without invoking LLVM."""
 	driver = build / "xllc"
@@ -2766,41 +2811,17 @@ def native_inspect_literal_refs():
 					# Reject a coincidental match on the enum or the declaration-only key.
 					sys.exit(f"native_inspect_literal_refs: wrong diagnostic {doc}")
 				return
-			target = doc["target"]
-			decl = doc["declarations"][target["declaration"]]
-			site = decl
-			if "member" in target:
-				# Member positions are relative to the owning declaration.
-				site = decl["members"][target["member"]]
-			if (target["target_source"] != decl["source"] or target["target_range"] != site["name_range"] or
-					target["name"] != name.removeprefix("ns::")):
-				# Both qualified and ordinary queries must navigate to the authored name.
-				sys.exit(f"native_inspect_literal_refs: wrong target {target}")
 			lines = subprocess.check_output(args, env=env, timeout=15).splitlines()
-			found = []
-			for row, line in zip(doc["references"], lines[1:-1], strict=True):
-				path = Path(doc["sources"][row["source"]])
-				data = path.read_bytes()
-				start, end = row["range"]
-				owner = doc["declarations"][row["enclosing"]]
-				number = data.count(b"\n", 0, start) + 1
-				column = start - data.rfind(b"\n", 0, start)
-				if (line != f'{path}:{number}:{column}  reference in {owner["name"]}'.encode() or
-						row["kind"] != "reference" or owner["source"] != row["source"] or
-						not owner["range"][0] <= start < end <= owner["range"][1]):
-					# Preserve physical sites for both repeated and same-file references.
-					sys.exit(f"native_inspect_literal_refs: wrong location {line} {row}")
-				found.append((owner["name"], column, selected(data, row)))
-			return target.get("member"), found
+			return annotation_sites(name, doc, lines)
 
-		ready = (1, [("@first", 21, "ns::&Status::Ready"), ("@read", 18, "&Status::Ready"),
-			("@read", 34, "&Status::Ready"), ("@local", 21, "&Status::Ready")])
-		dotted = (None, [("@second", 22, "ns::&Status.Success"), ("@read", 17, "&Status.Success"),
-			("@dotted", 22, "&Status.Success")])
+		ready = (1, [(root, "@first", 3, 21, b"ns::&Status::Ready"), (root, "@read", 9, 18, b"&Status::Ready"),
+			(root, "@read", 9, 34, b"&Status::Ready"), (leaf, "@local", 4, 21, b"&Status::Ready")])
+		dotted = (None, [(root, "@second", 4, 22, b"ns::&Status.Success"), (root, "@read", 7, 17, b"&Status.Success"),
+			(leaf, "@dotted", 5, 22, b"&Status.Success")])
 		for prefix in ("", "ns::"):
 			# Selective and namespace imports expose the same physical symbols.
 			for name, expected in (("&Status::Ready", ready), ("&Status.Success", dotted),
-					("&Peer::Ready", (0, [("@third", 21, "&Peer::Ready")])), ("&Status::Unused", (2, []))):
+					("&Peer::Ready", (0, [(root, "@third", 5, 21, b"&Peer::Ready")])), ("&Status::Unused", (2, []))):
 				actual = query(prefix + name)
 				if actual != expected:
 					# Siblings, strings, registrations and address markers cannot create extra sites.
@@ -2850,27 +2871,8 @@ def native_inspect_type_refs():
 			if result.stdout != subprocess.check_output([*args, "--json"], env=env, timeout=15):
 				# Forward and repeated resolution must not affect observation order.
 				sys.exit(f"native_inspect_type_refs: unstable report for {name}")
-			target = doc["target"]
-			decl = doc["declarations"][target["declaration"]]
-			if (decl["name"] != target["name"] or decl["name_range"] != target["target_range"] or
-					decl["source"] != target["target_source"] or len(text) != len(expected) + 2):
-				# An alias query navigates to the alias declaration itself.
-				sys.exit(f"native_inspect_type_refs: wrong target or text {target} {text}")
-			actual = []
-			for row, line in zip(doc["references"], text[1:-1], strict=True):
-				path = Path(doc["sources"][row["source"]])
-				data = path.read_bytes()
-				start, end = row["range"]
-				owner = doc["declarations"][row["enclosing"]]
-				number = data.count(b"\n", 0, start) + 1
-				column = start - data.rfind(b"\n", 0, start)
-				if (line != f'{path}:{number}:{column}  reference in {owner["name"]}'.encode() or
-						row["kind"] != "reference" or owner["source"] != row["source"] or
-						not owner["range"][0] <= start < end <= owner["range"][1]):
-					# Text and JSON must point at the same written constructor.
-					sys.exit(f"native_inspect_type_refs: wrong enclosure or site {row} {line}")
-				actual.append((path, owner["name"], number, column, data[start:end]))
-			if actual != expected:
+			member, actual = annotation_sites(name, doc, text)
+			if member is not None or actual != expected:
 				# Neither the repeated SSA token nor an expanded alias target is a type use.
 				sys.exit(f"native_inspect_type_refs: unexpected sites for {name}: {actual}")
 
@@ -3546,28 +3548,20 @@ def native_inspect_refs():
 				# The target range belongs to the provider even for an alias.
 				sys.exit(f"native_inspect_refs: target mismatch {target}")
 			actual = []
-			for row in doc["references"]:
-				item = doc["declarations"][row["enclosing"]]
-				start, end = row["range"]
-				lo, hi = item["range"]
-				if (row["source"] != item["source"] or
-						not lo <= start < end <= hi or
-						b" in " + item["name"].encode() + b"\n" not in text.stdout):
-					# A callback in a global is enclosed by that global, never the next function.
-					sys.exit(f"native_inspect_refs: mismatched enclosing declaration {row} {item}")
-				actual.append((item["name"], row["kind"], start, end))
-			order = [(r["source"], r["range"]) for r in doc["references"]]
-			if order != sorted(order):
-				# Receiver discovery precedes replay but cannot reorder the final sites.
-				sys.exit(f"native_inspect_refs: unstable site ordering {order}")
+			files = set()
+			for row, (path, owner, *_) in reference_sites(doc, text.stdout.splitlines()):
+				if path != root:
+					# Even an imported function is used in the consumer in these fixtures.
+					sys.exit(f"native_inspect_refs: unexpected consumer {path} for {row}")
+				files.add(row["source"])
+				actual.append((owner, row["kind"], *row["range"]))
 			callers = {owner for owner, kind, _, _ in actual if kind == "call"}
-			files = {source for source, _ in order}
 			summary = ", ".join(f"{n} {label}{'s' if n != 1 else ''}" for n, label in
 				((len(actual), "site"), (len(callers), "caller"), (len(files), "file")))
 			if not text.stdout.endswith((summary + "\n").encode()):
 				# Repetition and callbacks affect site totals independently of callers.
 				sys.exit(f"native_inspect_refs: wrong summary {text.stdout}")
-			return sorted(actual)
+			return actual
 
 		source = ('; 雪 @visit\r\n@callback = constant ptr @visit\n@text = constant [6 x i8] c"@visit"\n'
 			'define void @visit() {\n  @visit()\n  &ret\n}\n'
@@ -3578,8 +3572,8 @@ def native_inspect_refs():
 			'define i32 @read(%Cell %v) {\n  &ret %v.read()\n}\n').encode()
 		root.write_bytes(source)
 		positions = [m.start() for m in re.finditer(b"@visit", source)]
-		expected = sorted((owner, "address" if owner == "@callback" else "call", pos, pos + 6) for owner, pos in zip(
-			["@callback", "@visit", "@one", "@one", "@one", "@two"], [positions[1], *positions[4:]], strict=True))
+		expected = [(owner, "address" if owner == "@callback" else "call", pos, pos + 6) for owner, pos in zip(
+			["@callback", "@visit", "@one", "@one", "@one", "@two"], [positions[1], *positions[4:]], strict=True)]
 		actual = refs("@visit")
 		if actual != expected or refs("@idle") != []:
 			# Preserve repeated, recursive and deferred calls but skip opaque text and declarations.
@@ -3623,8 +3617,8 @@ def native_inspect_refs():
 		root.write_bytes(source)
 		first, second, callback = [m.start() for m in re.finditer(b"@visit", source)][1:]
 		actual = refs("@visit")
-		if actual != [("@register", "address", callback, callback + 6),
-				("@run", "call", first, first + 6), ("@run", "call", second, second + 6)]:
+		if actual != [("@run", "call", first, first + 6), ("@run", "call", second, second + 6),
+				("@register", "address", callback, callback + 6)]:
 			# Native argument groups can follow trivia, while passing a callback is an address use.
 			sys.exit(f"native_inspect_refs: wrong native roles {actual}")
 
